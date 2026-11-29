@@ -5,10 +5,104 @@ from __future__ import annotations
 from decimal import Decimal
 from typing import Literal
 
-from opendv.models.ontology import CanonicalBusinessConcept, GraphAOntology
+from opendv.grounding.providers.fibo.loader import (
+    FiboPackQueryAdapter,
+    get_bundled_fibo_pack_sha256,
+)
+from opendv.grounding.spi import KnowledgeSource
+from opendv.models.ontology import CanonicalBusinessConcept, ExternalMapping, GraphAOntology
 from opendv.models.wire_dtos_discovery import OntologyCommitReq, ValidationBumpSpec
 
 GROUNDING_MIN_CONFIDENCE: Decimal = Decimal("0.6500")
+
+
+def is_auto_generated_description(concept_name: str, description: str) -> bool:
+    """Return True if description is blank or matches a generated placeholder template."""
+    clean = " ".join(description.strip().split())
+    if not clean:
+        return True
+    lower = clean.casefold()
+    if lower == f"{concept_name.strip().casefold()} business concept.":
+        return True
+    return lower.startswith("staged (") and lower.endswith(")")
+
+
+def rescore_mapping(
+    concept: CanonicalBusinessConcept,
+    mapping: ExternalMapping,
+    matcher: KnowledgeSource | FiboPackQueryAdapter,
+    *,
+    clear_receipt: bool = False,
+) -> ExternalMapping:
+    """Recompute lexical score (and pack metadata on KnowledgeSource) for an ExternalMapping."""
+    if mapping.grounding_receipt_id is not None and not clear_receipt:
+        return mapping
+    if clear_receipt and mapping.grounding_receipt_id is not None:
+        mapping = mapping.model_copy(update={"grounding_receipt_id": None})
+    if mapping.mapping_type not in {"skos:exactMatch", "skos:closeMatch"}:
+        return mapping
+    terms = [t for t in (concept.concept_name, *concept.synonyms) if t.strip()]
+    if isinstance(matcher, FiboPackQueryAdapter):
+        best = max(
+            (h for t in terms if (h := matcher.score(t, mapping.standard_uri)) is not None),
+            default=None,
+        )
+        if best is None:
+            return mapping.model_copy(update={"confidence": Decimal("0.0000")})
+        return mapping.model_copy(
+            update={
+                "confidence": best,
+                "reference_pack_sha256": (
+                    mapping.reference_pack_sha256 or get_bundled_fibo_pack_sha256()
+                ),
+            }
+        )
+    if matcher.get_item(mapping.standard_uri) is None:
+        return mapping.model_copy(update={"confidence": Decimal("0.0000")})
+    best_score = max(
+        (matcher.score(t, mapping.standard_uri) for t in terms),
+        default=Decimal("0.0000"),
+    )
+    resolver = getattr(matcher, "resolve_entry_source", None)
+    meta = resolver(mapping.standard_uri) if callable(resolver) else None
+    if meta is None:
+        meta = matcher.metadata
+    pack_id = (
+        meta.source_id
+        if meta.origin_kind == "reference_standard"
+        else mapping.reference_pack_id
+    )
+    pack_sha = (
+        meta.sha256
+        if meta.origin_kind == "reference_standard"
+        else mapping.reference_pack_sha256
+    )
+    return mapping.model_copy(
+        update={
+            "confidence": best_score,
+            "reference_pack_id": pack_id,
+            "reference_pack_sha256": pack_sha,
+        }
+    )
+
+
+def rescore_concept(
+    concept: CanonicalBusinessConcept,
+    matcher: KnowledgeSource | FiboPackQueryAdapter,
+    *,
+    clear_receipts: bool = False,
+) -> CanonicalBusinessConcept:
+    """Rescore every ExternalMapping on concept against matcher."""
+    if not concept.external_mappings:
+        return concept
+    return concept.model_copy(
+        update={
+            "external_mappings": [
+                rescore_mapping(concept, m, matcher, clear_receipt=clear_receipts)
+                for m in concept.external_mappings
+            ]
+        }
+    )
 
 
 def _bump_semver(current: str, bump_kind: Literal["NONE", "PATCH", "MINOR", "MAJOR"]) -> str:

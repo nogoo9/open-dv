@@ -158,8 +158,14 @@ async def ground_ontology(request: Request, body: OntologyGroundReq) -> Groundin
         glossary_bytes = read_grounding_asset_bytes(
             r_path, r_root, max_bytes=_MAX_GLOSSARY_BYTES, label="glossary"
         )
+    doc_roots = tuple(dict.fromkeys((svc.raw_workspace_root, svc.workspace_root)))
+    resolved_doc_paths = [
+        str(enforce_grounding_asset_path(request, svc, raw_doc, default_roots=doc_roots)[0])
+        for raw_doc in body.doc_paths
+    ]
     sanitized_body = OntologyGroundReq.model_construct(
         request=body.request,
+        doc_paths=resolved_doc_paths,
         project_id=body.project_id,
         knowledge_source=body.knowledge_source,
         fibo_pack=None,

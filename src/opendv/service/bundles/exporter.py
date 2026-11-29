@@ -39,6 +39,7 @@ _REV_ARRAY_FILENAMES: dict[str, str] = {
     "concept_memory": "concept_memory.json",
     "staged_candidate": "staged_candidates.json",
     "ontology_proposal": "ontology_proposals.json",
+    "project_glossary": "project_glossary.json",
     "ontology_waiver": "ontology_waivers.json",
 }
 

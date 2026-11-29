@@ -15,7 +15,7 @@ from opendv.models.diagnostics import (
     StrictModel,
 )
 from opendv.models.modeling_preferences import ModelingPreferences
-from opendv.models.ontology import ConceptTableBinding
+from opendv.models.ontology import ConceptTableBinding, ExternalMapping
 from opendv.models.ontology_deltas import OntologyDelta
 from opendv.models.policy import VALID_MODEL_OVERRIDE_TARGETS, CegarPolicy, ModelTier
 from opendv.models.sources import ConnectorConfigPayload, SourceSummary
@@ -69,7 +69,15 @@ def validate_domain_namespace(value: str) -> str:
 
 
 _PATCH_NULLABLE_FIELDS: frozenset[str] = frozenset(
-    {"max_turns", "max_tokens", "timeout_seconds", "model_overrides", "business_context_hints"}
+    {
+        "max_turns",
+        "max_tokens",
+        "timeout_seconds",
+        "model_overrides",
+        "business_context_hints",
+        "glossary_yaml",
+        "glossary_label",
+    }
 )
 
 
@@ -194,6 +202,8 @@ class ProjectSettingsPatchReq(StrictModel):
     business_context_hints: str | None = Field(default=None, max_length=12_000)
     proving_sample_rows: int | None = Field(default=None, ge=1, le=5000)
     real_row_proving: bool | None = None
+    glossary_yaml: str | None = Field(default=None, max_length=2_097_152)
+    glossary_label: str | None = None
 
     @model_validator(mode="after")
     def _validate_patch(self) -> ProjectSettingsPatchReq:
@@ -204,6 +214,12 @@ class ProjectSettingsPatchReq(StrictModel):
             self.model_fields_set == {"model_overrides"} and self.model_overrides == {}
         ):
             raise ValueError("Patch must specify at least one field")
+        if "glossary_label" in self.model_fields_set and (
+            "glossary_yaml" not in self.model_fields_set or self.glossary_yaml is None
+        ):
+            raise ValueError("glossary_label requires a non-null glossary_yaml in the same patch")
+        if self.glossary_yaml is not None and not self.glossary_yaml.strip():
+            raise ValueError("glossary_yaml must be non-empty and non-whitespace when non-null")
         if self.cegar_policy == "strict" and self.v7_critic_tier == "STANDARD_WORKER":
             raise ValueError("v7_critic_tier must be FRONTIER_CRITIC when cegar_policy is strict")
         if self.model_overrides is not None:
@@ -229,6 +245,8 @@ class ProjectState(StrictModel):
     domain_namespace: str
     active_ontology_rev_id: str | None = None
     active_wave_id: str | None = None
+    active_glossary_sha256: str | None = None
+    active_glossary_label: str | None = None
     settings_snapshot: ProjectSettingsSnapshot
     source_count: int = Field(default=0, ge=0)
     table_count: int = Field(default=0, ge=0)
@@ -310,6 +328,27 @@ class ConceptMemorySpec(StrictModel):
     concept_uri: str | None = None
 
 
+class ProjectGlossarySpec(StrictModel):
+    """Monotonic project-scoped YAML glossary revision payload stored in SQLite/bundles."""
+
+    glossary_yaml: str
+    sha256: str
+    label: str | None = None
+    active: bool = True
+
+    @model_validator(mode="after")
+    def _validate_glossary_spec(self) -> ProjectGlossarySpec:
+        if self.active:
+            if not self.glossary_yaml.strip():
+                raise ValueError("glossary_yaml must be non-empty when active is True")
+            expected = hashlib.sha256(self.glossary_yaml.encode("utf-8")).hexdigest()
+            if self.sha256 != expected:
+                raise ValueError("sha256 must match UTF-8 SHA-256 of glossary_yaml")
+        elif self.glossary_yaml != "" or self.sha256 != "":
+            raise ValueError("glossary_yaml and sha256 must be empty when active is False")
+        return self
+
+
 class StagedCandidateSpec(StrictModel):
     """Quarantined, waived, or promoted discovery candidate stored in revisions."""
 
@@ -323,6 +362,10 @@ class StagedCandidateSpec(StrictModel):
     mcp_evidence: list[ExternalMcpEvidenceRef] = Field(default_factory=list)
     status: Literal["QUARANTINED", "WAIVED", "PROMOTED"]
     rationale: str | None = None
+    run_id: str | None = None
+    op_type: str = "AddConcept"
+    synonyms: list[str] = Field(default_factory=list)
+    external_mappings: list[ExternalMapping] = Field(default_factory=list)
 
 
 class OntologyProposalSpec(StrictModel):
@@ -433,6 +476,7 @@ __all__ = [
     "ImportReadinessReport",
     "OntologyProposalSpec",
     "OntologyWaiverSpec",
+    "ProjectGlossarySpec",
     "ProjectSettingsPatchReq",
     "ProjectSettingsSnapshot",
     "ProjectSettingsUpdateReq",

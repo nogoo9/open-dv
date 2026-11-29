@@ -563,6 +563,19 @@ class LexicalIndex:
         """Compute normalized quantized score in [0, 1] for query vs entry_id."""
         return self.score_detail(query, entry_id, context_tokens=context_tokens)[0]
 
+    def vocabulary_terms(self, *, entry_kinds: AbstractSet[str] | None = None) -> tuple[str, ...]:
+        """Return deduplicated normalized label and alias terms (>=3 chars, non-stopword)."""
+        seen: dict[str, None] = {}
+        for kind, scope in self._scopes.items():
+            if entry_kinds is not None and kind not in entry_kinds:
+                continue
+            for idx_item in scope.items_list:
+                for raw in (idx_item.item.label, *idx_item.item.aliases):
+                    norm = " ".join(raw.split()).casefold()
+                    if len(norm) >= 3 and norm not in STOPWORDS:
+                        seen.setdefault(norm, None)
+        return tuple(seen)
+
 
 __all__ = [
     "STOPWORDS",

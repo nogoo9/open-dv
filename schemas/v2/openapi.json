@@ -3280,7 +3280,8 @@
           "calibration_mode": {
             "enum": [
               "analytic_logit_normal",
-              "empirical_calibrated"
+              "empirical_calibrated",
+              "document_evidence"
             ],
             "title": "Calibration Mode",
             "type": "string"
@@ -3769,6 +3770,59 @@
         "title": "DocumentCitationRef",
         "type": "object"
       },
+      "DocumentGroundingResult": {
+        "additionalProperties": false,
+        "description": "Grounding outputs and readiness diagnostics for a single document.",
+        "properties": {
+          "doc_id": {
+            "title": "Doc Id",
+            "type": "string"
+          },
+          "embedded_tables": {
+            "items": {
+              "$ref": "#/components/schemas/DocumentTableGroundingResult"
+            },
+            "title": "Embedded Tables",
+            "type": "array"
+          },
+          "filename": {
+            "title": "Filename",
+            "type": "string"
+          },
+          "mentions": {
+            "items": {
+              "$ref": "#/components/schemas/DocumentMentionGroundingResult"
+            },
+            "title": "Mentions",
+            "type": "array"
+          },
+          "readiness_status": {
+            "enum": [
+              "READY",
+              "PARTIAL_SCAN_UNAPPROVED",
+              "BINARY_ABSENT",
+              "SCAN_UNAPPROVED",
+              "EMPTY_TEXT"
+            ],
+            "title": "Readiness Status",
+            "type": "string"
+          },
+          "unapproved_scan_pages": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Unapproved Scan Pages",
+            "type": "array"
+          }
+        },
+        "required": [
+          "doc_id",
+          "filename",
+          "readiness_status"
+        ],
+        "title": "DocumentGroundingResult",
+        "type": "object"
+      },
       "DocumentMap": {
         "additionalProperties": false,
         "description": "Structured map of an attached PDF, Markdown, DOCX, or domain note.",
@@ -3825,6 +3879,174 @@
           "page_count"
         ],
         "title": "DocumentMap",
+        "type": "object"
+      },
+      "DocumentMentionGroundingResult": {
+        "additionalProperties": false,
+        "description": "Grounding result for a single unstructured document mention.",
+        "properties": {
+          "choices": {
+            "items": {
+              "$ref": "#/components/schemas/CandidateMapping"
+            },
+            "title": "Choices",
+            "type": "array"
+          },
+          "citation": {
+            "$ref": "#/components/schemas/DocumentCitationRef"
+          },
+          "corroborating_occurrences": {
+            "default": 1,
+            "minimum": 1.0,
+            "title": "Corroborating Occurrences",
+            "type": "integer"
+          },
+          "existing_concept_uri": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Existing Concept Uri"
+          },
+          "grounding_receipt_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Grounding Receipt Id"
+          },
+          "is_scen04_candidate": {
+            "default": false,
+            "title": "Is Scen04 Candidate",
+            "type": "boolean"
+          },
+          "section_heading_path": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Section Heading Path",
+            "type": "array"
+          },
+          "status": {
+            "enum": [
+              "MATCHED",
+              "AMBIGUOUS",
+              "NO_MATCH"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "steward_summary": {
+            "default": "",
+            "title": "Steward Summary",
+            "type": "string"
+          },
+          "surface_form": {
+            "title": "Surface Form",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "surface_form",
+          "citation"
+        ],
+        "title": "DocumentMentionGroundingResult",
+        "type": "object"
+      },
+      "DocumentTableGroundingResult": {
+        "additionalProperties": false,
+        "description": "Grounding result for an embedded PDF/DOCX DocumentBlock table.",
+        "properties": {
+          "citation": {
+            "$ref": "#/components/schemas/DocumentCitationRef"
+          },
+          "concept_choices": {
+            "items": {
+              "$ref": "#/components/schemas/CandidateMapping"
+            },
+            "title": "Concept Choices",
+            "type": "array"
+          },
+          "existing_concept_uri": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Existing Concept Uri"
+          },
+          "grounding_receipt_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Grounding Receipt Id"
+          },
+          "headers": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Headers",
+            "type": "array"
+          },
+          "is_scen04_candidate": {
+            "default": false,
+            "title": "Is Scen04 Candidate",
+            "type": "boolean"
+          },
+          "status": {
+            "enum": [
+              "MATCHED",
+              "AMBIGUOUS",
+              "NO_MATCH"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "suggested_concept_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Suggested Concept Name"
+          },
+          "table_caption": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Table Caption"
+          }
+        },
+        "required": [
+          "status",
+          "citation"
+        ],
+        "title": "DocumentTableGroundingResult",
         "type": "object"
       },
       "DraftBridgeSpec": {
@@ -5133,8 +5355,15 @@
       },
       "GroundingResponse": {
         "additionalProperties": false,
-        "description": "Top-level response returned by the column grounding engine/service.",
+        "description": "Top-level response returned by the column/document grounding engine/service.",
         "properties": {
+          "documents": {
+            "items": {
+              "$ref": "#/components/schemas/DocumentGroundingResult"
+            },
+            "title": "Documents",
+            "type": "array"
+          },
           "engine_version": {
             "title": "Engine Version",
             "type": "string"
@@ -7355,6 +7584,14 @@
         "additionalProperties": false,
         "description": "Top-level API/CLI request for standalone or project-backed ontology grounding.",
         "properties": {
+          "doc_paths": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 20,
+            "title": "Doc Paths",
+            "type": "array"
+          },
           "fibo_pack": {
             "anyOf": [
               {
@@ -8862,6 +9099,29 @@
             ],
             "title": "Discovery Mode"
           },
+          "glossary_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Glossary Label"
+          },
+          "glossary_yaml": {
+            "anyOf": [
+              {
+                "maxLength": 2097152,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Glossary Yaml"
+          },
           "harness_provider": {
             "anyOf": [
               {
@@ -9155,6 +9415,28 @@
         "additionalProperties": false,
         "description": "Full project state projection returned by GET /projects/{id}.",
         "properties": {
+          "active_glossary_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Active Glossary Label"
+          },
+          "active_glossary_sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Active Glossary Sha256"
+          },
           "active_ontology_rev_id": {
             "anyOf": [
               {
@@ -11593,6 +11875,13 @@
             "title": "Concept Uri",
             "type": "string"
           },
+          "external_mappings": {
+            "items": {
+              "$ref": "#/components/schemas/ExternalMapping-Output"
+            },
+            "title": "External Mappings",
+            "type": "array"
+          },
           "grounding_path": {
             "enum": [
               "PATH_A1",
@@ -11610,6 +11899,11 @@
             "title": "Mcp Evidence",
             "type": "array"
           },
+          "op_type": {
+            "default": "AddConcept",
+            "title": "Op Type",
+            "type": "string"
+          },
           "rationale": {
             "anyOf": [
               {
@@ -11620,6 +11914,17 @@
               }
             ],
             "title": "Rationale"
+          },
+          "run_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run Id"
           },
           "source_citations": {
             "items": {
@@ -11636,6 +11941,13 @@
             ],
             "title": "Status",
             "type": "string"
+          },
+          "synonyms": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Synonyms",
+            "type": "array"
           },
           "table_bindings": {
             "items": {

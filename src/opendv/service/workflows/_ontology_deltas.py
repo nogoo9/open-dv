@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
+from collections.abc import Set as AbstractSet
 from typing import Any, Literal
 
 from opendv.grounding.providers.fibo.loader import FiboPackQueryAdapter
+from opendv.grounding.spi import KnowledgeSource
 from opendv.models.errors import ErrorCode, OpenDVError
 from opendv.models.events import GroundingReceipt
 from opendv.models.ontology import (
@@ -21,8 +23,14 @@ from opendv.models.ontology_deltas import (
     OntologyDelta,
 )
 from opendv.models.project import EvolutionLockSpec
-from opendv.models.sources import SourceProfile
-from opendv.service.workflows._ontology_grounding import GROUNDING_MIN_CONFIDENCE
+from opendv.models.sources import DocumentMap, SourceProfile
+from opendv.service.citations import ensure_no_redacted_placeholder
+from opendv.service.workflows._ontology_grounding import (
+    GROUNDING_MIN_CONFIDENCE,
+    is_auto_generated_description,
+    rescore_concept,
+    rescore_mapping,
+)
 from opendv.service.workflows._ontology_human_ops import (
     apply_human_delta_op,
     is_concept_locked,
@@ -30,10 +38,8 @@ from opendv.service.workflows._ontology_human_ops import (
     locked_link_keys,
     require_concept,
     require_enum,
-    rescore_concept,
-    rescore_mapping,
-    verify_grounding_receipt_binding,
 )
+from opendv.service.workflows._receipt_verification import verify_grounding_receipt_binding
 
 
 def check_evolution_locks_diff(
@@ -114,7 +120,7 @@ def _apply_additive_op(
     actor: Literal["human", "agent"],
     locked_hubs: set[str],
     locked_links: set[str],
-    bm25: FiboPackQueryAdapter,
+    bm25: KnowledgeSource | FiboPackQueryAdapter,
 ) -> None:
     if op.op_type == "AddConcept":
         if op.concept_uri in concepts:
@@ -190,11 +196,11 @@ def _apply_additive_op(
             concepts[op.concept_uri] = rescore_concept(
                 c.model_copy(update={"synonyms": [*c.synonyms, op.synonym]}),
                 bm25,
-                clear_receipts=True,
+                clear_receipts=False,
             )
     elif op.op_type == "AddExternalMapping":
         c = require_concept(concepts, op.concept_uri)
-        rescored_map = rescore_mapping(c, op.mapping, bm25)
+        rescored_map = rescore_mapping(c, op.mapping, bm25, clear_receipt=False)
         rest = [m for m in c.external_mappings if m.standard_uri != rescored_map.standard_uri]
         concepts[op.concept_uri] = c.model_copy(update={"external_mappings": [*rest, rescored_map]})
     elif op.op_type == "SetParentConcept":
@@ -208,10 +214,14 @@ def _apply_additive_op(
             update={"parent_concept_uri": op.parent_concept_uri}
         )
     elif op.op_type == "SetDescription":
+        ensure_no_redacted_placeholder(op.description)
         c = require_concept(concepts, op.concept_uri)
-        if actor == "agent" and c.description.strip():
+        if actor == "agent" and not is_auto_generated_description(
+            c.concept_name, c.description
+        ):
             raise OpenDVError(
-                f"SetDescription requires blank description for agent on '{op.concept_uri}'.",
+                f"SetDescription requires blank or auto-generated description for agent on "
+                f"'{op.concept_uri}'.",
                 error_code=ErrorCode.ONT_EVO_CONTRACT_VIOLATION,
             )
         concepts[op.concept_uri] = c.model_copy(update={"description": op.description})
@@ -311,12 +321,14 @@ def compile_and_apply_deltas(
     *,
     actor: Literal["human", "agent"] = "human",
     locks: Sequence[EvolutionLockSpec] = (),
-    matcher: FiboPackQueryAdapter | None = None,
+    matcher: KnowledgeSource | FiboPackQueryAdapter | None = None,
     receipts_by_id: Mapping[str, GroundingReceipt] | None = None,
     profiles: Sequence[SourceProfile] = (),
+    doc_maps_by_id: Mapping[str, DocumentMap] | None = None,
+    active_glossary_digests: AbstractSet[str] = frozenset(),
 ) -> GraphAOntology:
     """Validate and apply 36-op OntologyDelta list server-side onto base GraphAOntology."""
-    bm25 = matcher or FiboPackQueryAdapter()
+    bm25: KnowledgeSource | FiboPackQueryAdapter = matcher or FiboPackQueryAdapter()
     locked_hubs = locked_hub_keys(locks)
     locked_links = locked_link_keys(locks)
     concepts: dict[str, CanonicalBusinessConcept] = {c.concept_uri: c for c in base.concepts}
@@ -387,6 +399,8 @@ def compile_and_apply_deltas(
                     actor=actor,
                     receipts_by_id=receipts_by_id,
                     table_fp_map=table_fp_map,
+                    doc_maps_by_id=doc_maps_by_id,
+                    active_glossary_digests=active_glossary_digests,
                 )
     check_evolution_locks_diff(base, candidate, locks)
     return candidate

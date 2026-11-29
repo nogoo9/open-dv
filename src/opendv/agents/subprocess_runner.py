@@ -48,23 +48,62 @@ def build_empty_mcp_config_json() -> str:
     return json.dumps({"mcpServers": {}}, separators=(",", ":"))
 
 
-def build_broker_mcp_config_json(broker_url: str, *, role_kind: RoleKind) -> str:
+def build_broker_mcp_config_json(
+    broker_url: str,
+    *,
+    role_kind: RoleKind,
+    format_kind: Literal["claude_cli", "agy"] = "claude_cli",
+) -> str:
     """Build Step 4 MCP broker JSON referencing the role-scoped bearer env var."""
     if role_kind == "none":
         return build_empty_mcp_config_json()
     token_env = "OPENDV_MCP_COORD_TOKEN" if role_kind == "coord" else "OPENDV_MCP_SCOUT_TOKEN"
-    return json.dumps(
-        {
-            "mcpServers": {
-                "opendv_broker": {
-                    "type": "http",
-                    "url": broker_url,
-                    "headers": {"Authorization": f"Bearer ${{{token_env}}}"},
-                }
-            }
-        },
-        separators=(",", ":"),
+    headers = {"Authorization": f"Bearer ${{{token_env}}}"}
+    entry: dict[str, Any] = (
+        {"serverUrl": broker_url, "headers": headers}
+        if format_kind == "agy"
+        else {"type": "http", "url": broker_url, "headers": headers}
     )
+    return json.dumps({"mcpServers": {"opendv_broker": entry}}, separators=(",", ":"))
+
+
+def _prepare_agy_workspace_mcp(
+    temp_cwd: Path,
+    *,
+    broker_url: str | None,
+    step: RunStep,
+    role_kind: RoleKind,
+) -> Path | None:
+    if step != "step4" or role_kind == "none" or not broker_url:
+        return None
+    agents_dir = temp_cwd / ".agents"
+    agents_dir.mkdir(parents=True, exist_ok=True)
+    (agents_dir / "mcp_config.json").write_text(
+        build_broker_mcp_config_json(broker_url, role_kind=role_kind, format_kind="agy"),
+        encoding="utf-8",
+    )
+    settings_path = temp_cwd / ".opendv_agy_settings.json"
+    settings_path.write_text(
+        json.dumps(
+            {
+                "permissions": {
+                    "allow": ["mcp(opendv_broker/*)"],
+                    "deny": [
+                        "run_command",
+                        "read_file",
+                        "write_file",
+                        "edit_file",
+                        "list_dir",
+                        "grep_search",
+                        "find_by_name",
+                    ],
+                }
+            },
+            separators=(",", ":"),
+        ),
+        encoding="utf-8",
+    )
+    return settings_path
 
 
 _redact_telemetry_text = redact_telemetry_text
@@ -101,11 +140,11 @@ def build_agy_command(
     if settings_path:
         cmd.extend(["--settings", settings_path])
 
-    if len(prompt) <= _MAX_CLI_FLAG_CHARS:
+    if len(prompt) <= _MAX_CLI_FLAG_CHARS and "\n" not in prompt and "\r" not in prompt:
         cmd.append(f"--print={prompt}")
         stdin_text = ""
     else:
-        # agy 1.5.14 ignores stdin when --print=<text> is set; omit it to read stdin.
+        # agy 1.5.14 reads stdin when --print= is omitted; avoid Windows .cmd newline truncation.
         stdin_text = prompt
     return cmd, stdin_text
 
@@ -293,6 +332,18 @@ class SubprocessHarnessRunner(AgentHarnessPort):
         scout_dispatcher: ScoutToolDispatcher | None = None,
     ) -> AgentTurnResult:
         _ = scout_dispatcher
+        role_kind: RoleKind = request.role_kind if request.step == "step4" else "none"
+        if (
+            request.step == "step4"
+            and role_kind != "none"
+            and request.broker_url
+            and not (request.role_token and request.role_token.strip())
+        ):
+            raise OpenDVError(
+                "Step 4 broker turn requires a non-empty role_token.",
+                error_code=ErrorCode.AGENT_NOT_CONFIGURED,
+                run_id=request.run_id,
+            )
         binary = resolve_cli_binary(
             self._provider,
             explicit_bin=self._binary_path,
@@ -313,7 +364,6 @@ class SubprocessHarnessRunner(AgentHarnessPort):
             and resolved.source == "default"
         ):
             resolved = resolved.model_copy(update={"model_id": "gemini-3.8-flash-low"})
-        role_kind: RoleKind = request.role_kind if request.step == "step4" else "none"
         child_env = build_isolated_child_env(
             provider=self._provider,
             step=request.step,
@@ -347,9 +397,16 @@ class SubprocessHarnessRunner(AgentHarnessPort):
         with IsolatedTempCwd() as temp_cwd:
             schema_file: Path | None = None
             inline_agy_schema: str | None = None
+            has_agy_broker = (
+                self._provider == "agy"
+                and request.step == "step4"
+                and role_kind != "none"
+                and bool(request.broker_url)
+            )
             if schema_json and self._provider == "agy":
                 is_complex_schema = (
-                    len(schema_json) > 4096
+                    has_agy_broker
+                    or len(schema_json) > 4096
                     or '"$ref":"#/$defs/ArrayType"' in schema_json
                     or '"$ref":"#/$defs/MapType"' in schema_json
                 )
@@ -360,12 +417,19 @@ class SubprocessHarnessRunner(AgentHarnessPort):
                     schema_file.write_text(schema_json, encoding="utf-8")
 
             if self._provider == "agy":
+                agy_settings = _prepare_agy_workspace_mcp(
+                    temp_cwd,
+                    broker_url=request.broker_url,
+                    step=request.step,
+                    role_kind=role_kind,
+                )
                 full_prompt = _build_turn_prompt(request, inline_schema_json=inline_agy_schema)
                 cmd, stdin_text = build_agy_command(
                     binary,
                     model_id=resolved.model_id,
                     prompt=full_prompt,
                     json_schema_path=str(schema_file) if schema_file else None,
+                    settings_path=str(agy_settings) if agy_settings else None,
                 )
             else:
                 mcp_path = temp_cwd / "mcp_config.json"

@@ -458,10 +458,11 @@ def test_grounding_cli_ontology_ground_input_doc_and_rejections(
     assert code_proj_doc == int(CliExitCode.VALIDATION_ERROR)
     assert env_proj_doc.error_code == ErrorCode.SYNTAX_INVALID_ARGUMENT
 
-    # Standalone --doc rejected (SYNTAX_INVALID_ARGUMENT / exit 2)
+    # Standalone --doc succeeds statelessly without creating .opendv/projects
     code_solo, env_solo = _run_json_cli(["ontology", "ground", "--doc", str(CUSTODY_PDF)])
-    assert code_solo == int(CliExitCode.VALIDATION_ERROR)
-    assert env_solo.error_code == ErrorCode.SYNTAX_INVALID_ARGUMENT
+    assert code_solo == 0 and env_solo.ok is True
+    assert isinstance(env_solo.data, dict) and len(env_solo.data["documents"]) == 1
+    assert not (ws / ".opendv" / "projects").exists()
 
     # Containment escape via --doc rejected
     outside_pdf = _make_text_pdf(tmp_path / "outside_gnd" / "secret.pdf", "Outside.")

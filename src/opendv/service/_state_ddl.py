@@ -47,6 +47,7 @@ VALID_REV_KINDS: Final[frozenset[str]] = frozenset(
         "concept_memory",
         "staged_candidate",
         "ontology_proposal",
+        "project_glossary",
         "vault_waiver",
         "ontology_waiver",
     }

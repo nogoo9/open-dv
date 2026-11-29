@@ -2473,7 +2473,7 @@ export interface components {
              * Calibration Mode
              * @enum {string}
              */
-            calibration_mode: "analytic_logit_normal" | "empirical_calibrated";
+            calibration_mode: "analytic_logit_normal" | "empirical_calibrated" | "document_evidence";
             /** Level */
             level: number;
             /** Lower */
@@ -2688,6 +2688,27 @@ export interface components {
             verbatim_quote: string;
         };
         /**
+         * DocumentGroundingResult
+         * @description Grounding outputs and readiness diagnostics for a single document.
+         */
+        DocumentGroundingResult: {
+            /** Doc Id */
+            doc_id: string;
+            /** Embedded Tables */
+            embedded_tables?: components["schemas"]["DocumentTableGroundingResult"][];
+            /** Filename */
+            filename: string;
+            /** Mentions */
+            mentions?: components["schemas"]["DocumentMentionGroundingResult"][];
+            /**
+             * Readiness Status
+             * @enum {string}
+             */
+            readiness_status: "READY" | "PARTIAL_SCAN_UNAPPROVED" | "BINARY_ABSENT" | "SCAN_UNAPPROVED" | "EMPTY_TEXT";
+            /** Unapproved Scan Pages */
+            unapproved_scan_pages?: number[];
+        };
+        /**
          * DocumentMap
          * @description Structured map of an attached PDF, Markdown, DOCX, or domain note.
          */
@@ -2709,6 +2730,72 @@ export interface components {
             page_count: number;
             /** Pages */
             pages?: components["schemas"]["PageMapSpec"][];
+        };
+        /**
+         * DocumentMentionGroundingResult
+         * @description Grounding result for a single unstructured document mention.
+         */
+        DocumentMentionGroundingResult: {
+            /** Choices */
+            choices?: components["schemas"]["CandidateMapping"][];
+            citation: components["schemas"]["DocumentCitationRef"];
+            /**
+             * Corroborating Occurrences
+             * @default 1
+             */
+            corroborating_occurrences: number;
+            /** Existing Concept Uri */
+            existing_concept_uri?: string | null;
+            /** Grounding Receipt Id */
+            grounding_receipt_id?: string | null;
+            /**
+             * Is Scen04 Candidate
+             * @default false
+             */
+            is_scen04_candidate: boolean;
+            /** Section Heading Path */
+            section_heading_path?: string[];
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "MATCHED" | "AMBIGUOUS" | "NO_MATCH";
+            /**
+             * Steward Summary
+             * @default
+             */
+            steward_summary: string;
+            /** Surface Form */
+            surface_form: string;
+        };
+        /**
+         * DocumentTableGroundingResult
+         * @description Grounding result for an embedded PDF/DOCX DocumentBlock table.
+         */
+        DocumentTableGroundingResult: {
+            citation: components["schemas"]["DocumentCitationRef"];
+            /** Concept Choices */
+            concept_choices?: components["schemas"]["CandidateMapping"][];
+            /** Existing Concept Uri */
+            existing_concept_uri?: string | null;
+            /** Grounding Receipt Id */
+            grounding_receipt_id?: string | null;
+            /** Headers */
+            headers?: string[];
+            /**
+             * Is Scen04 Candidate
+             * @default false
+             */
+            is_scen04_candidate: boolean;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "MATCHED" | "AMBIGUOUS" | "NO_MATCH";
+            /** Suggested Concept Name */
+            suggested_concept_name?: string | null;
+            /** Table Caption */
+            table_caption?: string | null;
         };
         /**
          * DraftBridgeSpec
@@ -3389,9 +3476,11 @@ export interface components {
         };
         /**
          * GroundingResponse
-         * @description Top-level response returned by the column grounding engine/service.
+         * @description Top-level response returned by the column/document grounding engine/service.
          */
         GroundingResponse: {
+            /** Documents */
+            documents?: components["schemas"]["DocumentGroundingResult"][];
             /** Engine Version */
             engine_version: string;
             /** Knowledge Source Id */
@@ -4158,6 +4247,8 @@ export interface components {
          * @description Top-level API/CLI request for standalone or project-backed ontology grounding.
          */
         OntologyGroundReq: {
+            /** Doc Paths */
+            doc_paths?: string[];
             /** Fibo Pack */
             fibo_pack?: string | null;
             /** Glossary Path */
@@ -4692,6 +4783,10 @@ export interface components {
             dbt_sql_dialect?: ("duckdb" | "databricks" | "snowflake" | "postgres" | "bigquery" | "tsql" | "redshift" | "clickhouse") | null;
             /** Discovery Mode */
             discovery_mode?: ("incremental_new" | "incremental_reverify" | "full_rebuild") | null;
+            /** Glossary Label */
+            glossary_label?: string | null;
+            /** Glossary Yaml */
+            glossary_yaml?: string | null;
             /** Harness Provider */
             harness_provider?: ("agy" | "claude-cli" | "claude" | "gemini") | null;
             /** Max Tokens */
@@ -4784,6 +4879,10 @@ export interface components {
          * @description Full project state projection returned by GET /projects/{id}.
          */
         ProjectState: {
+            /** Active Glossary Label */
+            active_glossary_label?: string | null;
+            /** Active Glossary Sha256 */
+            active_glossary_sha256?: string | null;
             /** Active Ontology Rev Id */
             active_ontology_rev_id?: string | null;
             /** Active Wave Id */
@@ -5804,6 +5903,8 @@ export interface components {
             concept_name: string;
             /** Concept Uri */
             concept_uri: string;
+            /** External Mappings */
+            external_mappings?: components["schemas"]["ExternalMapping-Output"][];
             /**
              * Grounding Path
              * @enum {string}
@@ -5811,8 +5912,15 @@ export interface components {
             grounding_path: "PATH_A1" | "PATH_A2" | "PATH_B1" | "PATH_B2";
             /** Mcp Evidence */
             mcp_evidence?: components["schemas"]["ExternalMcpEvidenceRef"][];
+            /**
+             * Op Type
+             * @default AddConcept
+             */
+            op_type: string;
             /** Rationale */
             rationale?: string | null;
+            /** Run Id */
+            run_id?: string | null;
             /** Source Citations */
             source_citations?: components["schemas"]["DocumentCitationRef"][];
             /**
@@ -5820,6 +5928,8 @@ export interface components {
              * @enum {string}
              */
             status: "QUARANTINED" | "WAIVED" | "PROMOTED";
+            /** Synonyms */
+            synonyms?: string[];
             /** Table Bindings */
             table_bindings?: components["schemas"]["ConceptTableBinding"][];
         };

@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import ipaddress
 import json
+import re
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any, Literal, Protocol, runtime_checkable
@@ -17,6 +19,7 @@ from opendv.models.errors import ErrorCode, OpenDVError
 from opendv.models.events import RunStreamEvent
 from opendv.models.policy import STEP4_DEFAULT_BUDGET, HarnessBudget
 from opendv.models.project import (
+    EvolutionLockSpec,
     ProjectState,
     RevisionMetadata,
     SecretPrecedence,
@@ -258,6 +261,57 @@ class BrokerHoldCoordinator:
             await self._drain_event.wait()
 
 
+def _latest_rev_payload(
+    state: ProjectStatePort, project_id: str, rev_kind: str
+) -> dict[str, Any] | None:
+    revs = state.list_revisions(project_id, rev_kind=rev_kind)
+    if not revs:
+        return None
+    raw = revs[-1].get("payload", revs[-1].get("payload_json"))
+    if isinstance(raw, dict):
+        return raw
+    if isinstance(raw, str):
+        loaded = json.loads(raw)
+        return dict(loaded) if isinstance(loaded, dict) else None
+    if hasattr(raw, "model_dump") and raw is not None:
+        dumped = raw.model_dump(mode="json")
+        return dict(dumped) if isinstance(dumped, dict) else None
+    return None
+
+
+def _norm_slug(name: str) -> str:
+    low = name.strip().lower()
+    for prefix in ("hub_", "lnk_", "t_lnk_", "sal_", "hal_", "sat_", "mas_", "esat_", "ref_"):
+        if low.startswith(prefix):
+            low = low[len(prefix) :]
+            break
+    if low.endswith("_canonical"):
+        low = low[: -len("_canonical")]
+    return re.sub(r"[^a-z0-9]+", "", low)
+
+
+def _locked_hub_names(state: ProjectStatePort, project_id: str) -> set[str]:
+    raw_lock = _latest_rev_payload(state, project_id, "evolution_lock")
+    if not raw_lock:
+        return set()
+    locks = EvolutionLockSpec.model_validate(raw_lock)
+    return {_norm_slug(name) for name in locks.locked_hub_bks}
+
+
+def _locked_link_names(state: ProjectStatePort, project_id: str) -> set[str]:
+    raw_lock = _latest_rev_payload(state, project_id, "evolution_lock")
+    if not raw_lock:
+        return set()
+    locks = EvolutionLockSpec.model_validate(raw_lock)
+    return set(locks.locked_links.keys())
+
+
+def _slug_key(prefix: str, name: str) -> str:
+    slug = re.sub(r"[^a-z0-9_-]+", "_", name.lower()).strip("_")[:28] or "concept"
+    sha8 = hashlib.sha256(name.encode("utf-8")).hexdigest()[:8]
+    return f"{prefix}-{slug}-{sha8}"
+
+
 __all__ = [
     "Bm25MatcherPort",
     "BrokerBudgetTracker",
@@ -268,5 +322,10 @@ __all__ = [
     "ProjectStatePort",
     "SecretStorePort",
     "SettingsStorePort",
+    "_latest_rev_payload",
+    "_locked_hub_names",
+    "_locked_link_names",
+    "_norm_slug",
+    "_slug_key",
     "default_loopback_host",
 ]

@@ -454,5 +454,8 @@ class FiboKnowledgeSource:
     def score(self, query: str, entry_id: str) -> Decimal:
         return _ZERO if entry_id not in self._items else self._lex.score(query, entry_id)
 
+    def vocabulary_terms(self) -> tuple[str, ...]:
+        return self._lex.vocabulary_terms(entry_kinds=frozenset({"class"}))
+
 
 __all__ = ["FiboKnowledgeSource"]

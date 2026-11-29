@@ -3,8 +3,6 @@
 from __future__ import annotations
 
 import hashlib
-import json
-import re
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -12,6 +10,7 @@ from typing import TYPE_CHECKING, Any, Literal
 
 if TYPE_CHECKING:
     from opendv.grounding.spi import KnowledgeSource
+    from opendv.models.document_ir import ParsedDocumentIR
     from opendv.service.parsing_svc import ParsingService
 
 from opendv.agents.ports import ScoutToolDispatcher
@@ -28,7 +27,6 @@ from opendv.models.pii_tokenizer import REDACTED_LEAK_RE
 from opendv.models.project import (
     ConceptMemorySpec,
     DiscoveryMode,
-    EvolutionLockSpec,
     RevisionMetadata,
     StagedCandidateSpec,
 )
@@ -48,6 +46,11 @@ from opendv.service._mcp_ports import (
     ExternalMcpGatewayPort,
     OcrProviderFn,
     ProjectStatePort,
+    _latest_rev_payload,
+    _locked_hub_names,
+    _locked_link_names,
+    _norm_slug,
+    _slug_key,
 )
 from opendv.service._mcp_scout_tools import (
     scout_call_external_mcp,
@@ -74,6 +77,7 @@ class BrokerToolContext:
     workspace_seeds: list[ConceptSummary] = field(default_factory=list)
     parsed_pages: dict[str, dict[int, str]] = field(default_factory=dict)
     masked_doc_pages: dict[str, dict[int, str]] = field(default_factory=dict)
+    parsed_irs: dict[str, ParsedDocumentIR] = field(default_factory=dict)
     source_path_resolver: Callable[[str, str], Path | None] | None = None
     ocr_provider: OcrProviderFn | None = None
     parsing_service: ParsingService | None = None
@@ -91,57 +95,6 @@ class BrokerToolContext:
                 state_store=self.state_store,
             )
         return self.hold_coord
-
-
-def _latest_rev_payload(
-    state: ProjectStatePort, project_id: str, rev_kind: str
-) -> dict[str, Any] | None:
-    revs = state.list_revisions(project_id, rev_kind=rev_kind)
-    if not revs:
-        return None
-    raw = revs[-1].get("payload", revs[-1].get("payload_json"))
-    if isinstance(raw, dict):
-        return raw
-    if isinstance(raw, str):
-        loaded = json.loads(raw)
-        return dict(loaded) if isinstance(loaded, dict) else None
-    if hasattr(raw, "model_dump") and raw is not None:
-        dumped = raw.model_dump(mode="json")
-        return dict(dumped) if isinstance(dumped, dict) else None
-    return None
-
-
-def _norm_slug(name: str) -> str:
-    low = name.strip().lower()
-    for prefix in ("hub_", "lnk_", "t_lnk_", "sal_", "hal_", "sat_", "mas_", "esat_", "ref_"):
-        if low.startswith(prefix):
-            low = low[len(prefix) :]
-            break
-    if low.endswith("_canonical"):
-        low = low[: -len("_canonical")]
-    return re.sub(r"[^a-z0-9]+", "", low)
-
-
-def _locked_hub_names(state: ProjectStatePort, project_id: str) -> set[str]:
-    raw_lock = _latest_rev_payload(state, project_id, "evolution_lock")
-    if not raw_lock:
-        return set()
-    locks = EvolutionLockSpec.model_validate(raw_lock)
-    return {_norm_slug(name) for name in locks.locked_hub_bks}
-
-
-def _locked_link_names(state: ProjectStatePort, project_id: str) -> set[str]:
-    raw_lock = _latest_rev_payload(state, project_id, "evolution_lock")
-    if not raw_lock:
-        return set()
-    locks = EvolutionLockSpec.model_validate(raw_lock)
-    return set(locks.locked_links.keys())
-
-
-def _slug_key(prefix: str, name: str) -> str:
-    slug = re.sub(r"[^a-z0-9_-]+", "_", name.lower()).strip("_")[:28] or "concept"
-    sha8 = hashlib.sha256(name.encode("utf-8")).hexdigest()[:8]
-    return f"{prefix}-{slug}-{sha8}"
 
 
 def coord_search_concepts(
@@ -298,6 +251,7 @@ def coord_propose_ontology_delta(
 
     ctx.state_store.get_project(ctx.project_id)
     proj_tag = hashlib.sha256(ctx.project_id.encode("utf-8")).hexdigest()[:12]
+    run_tag = hashlib.sha256(ctx.run_id.encode("utf-8")).hexdigest()[:6]
     staged_records: list[tuple[str, str, StagedCandidateSpec, RevisionMetadata]] = []
     for item in ops:
         op = item.op
@@ -319,7 +273,10 @@ def coord_propose_ontology_delta(
             _check_quote_no_leaks(op.citation.verbatim_quote, context="AddSourceCitation")
         elif op.op_type == "AddMcpEvidence":
             _check_quote_no_leaks(op.evidence.masked_excerpt, context="AddMcpEvidence")
+        elif op.op_type == "SetDescription":
+            _check_quote_no_leaks(op.description, context="SetDescription")
         elif op.op_type == "AddConcept":
+            _check_quote_no_leaks(op.description, context="AddConcept.description")
             for cit in op.source_citations:
                 _check_quote_no_leaks(cit.verbatim_quote, context="AddConcept.source_citations")
             for ev in op.mcp_evidence:
@@ -353,9 +310,8 @@ def coord_propose_ontology_delta(
             )
 
         if op.op_type == "AddConcept":
-            c_name = op.concept_name
-            c_uri = op.concept_uri
-            cand_id = _slug_key("CAND", c_name)
+            c_name, c_uri = op.concept_name, op.concept_uri
+            cand_id = f"{_slug_key('CAND', c_name)}-{run_tag}"
             spec = StagedCandidateSpec(
                 candidate_id=cand_id,
                 concept_name=c_name,
@@ -364,7 +320,11 @@ def coord_propose_ontology_delta(
                 table_bindings=list(op.table_bindings),
                 source_citations=list(op.source_citations),
                 mcp_evidence=list(op.mcp_evidence),
+                synonyms=list(op.synonyms),
+                external_mappings=list(op.external_mappings),
                 status="QUARANTINED",
+                run_id=ctx.run_id,
+                op_type=op_type,
             )
         else:
             raw_ref = getattr(op, "concept_uri", "") or getattr(op, "relationship", None) or op_type
@@ -374,13 +334,16 @@ def coord_propose_ontology_delta(
                 or getattr(getattr(op, "attribute", None), "name", None)
                 or ""
             )
-            cand_id = _slug_key("CAND", f"{op_type}-{c_uri}-{op_attr}-{op.model_dump_json()}")
+            raw_key = f"{op_type}-{c_uri}-{op_attr}-{op.model_dump_json()}"
+            cand_id = f"{_slug_key('CAND', raw_key)}-{run_tag}"
             spec = StagedCandidateSpec(
                 candidate_id=cand_id,
                 concept_name=target_name or op_type,
                 concept_uri=str(target_uri or c_uri),
                 grounding_path=_derive_grounding_path(op),
                 status="QUARANTINED",
+                run_id=ctx.run_id,
+                op_type=op_type,
             )
 
         staged_records.append(
@@ -392,9 +355,17 @@ def coord_propose_ontology_delta(
             )
         )
 
+    existing_revs = ctx.state_store.list_revisions(ctx.project_id)
     existing_by_id = {
         str(r.get("revision_id")): (str(r.get("rev_kind")), str(r.get("rev_key")))
-        for r in ctx.state_store.list_revisions(ctx.project_id)
+        for r in existing_revs
+    }
+    promoted_keys = {
+        str(r.get("rev_key"))
+        for r in existing_revs
+        if str(r.get("rev_kind")) == "staged_candidate"
+        and (raw := r.get("payload", r.get("payload_json"))) is not None
+        and StagedCandidateSpec.model_validate(raw).status == "PROMOTED"
     }
     for rev_id, cand_id, _spec, _meta in staged_records:
         prev = existing_by_id.get(rev_id)
@@ -407,15 +378,16 @@ def coord_propose_ontology_delta(
 
     candidate_ids: list[str] = []
     for rev_id, cand_id, spec, rev_meta in staged_records:
-        ctx.state_store.save_revision(
-            ctx.project_id,
-            revision_id=rev_id,
-            rev_kind="staged_candidate",
-            rev_key=cand_id,
-            parent_rev_id=None,
-            payload=spec,
-            metadata=rev_meta,
-        )
+        if cand_id not in promoted_keys:
+            ctx.state_store.save_revision(
+                ctx.project_id,
+                revision_id=rev_id,
+                rev_kind="staged_candidate",
+                rev_key=cand_id,
+                parent_rev_id=None,
+                payload=spec,
+                metadata=rev_meta,
+            )
         candidate_ids.append(cand_id)
 
     resp = DeltaStageResp(

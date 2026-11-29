@@ -238,7 +238,7 @@ Install/verify a FIBO Pack v2 file locally and audit/repin project drift.
 
 ### `opendv ontology ground`
 
-Ground table columns against FIBO Pack v2 or a YAML glossary.
+Ground table columns or unstructured documents against FIBO Pack v2 or a YAML glossary.
 
 - **HTTP Route:** `POST /api/v1/ontology/ground`
 
@@ -246,12 +246,12 @@ Ground table columns against FIBO Pack v2 or a YAML glossary.
 | --- | --- | --- | --- | --- |
 | `--project` | `string` | no | — | Project identifier (mutually exclusive with --input). |
 | `--input` | `string` | no | — | Path to GroundingRequest JSON file (mutually exclusive with --project). |
-| `--knowledge-source` | `string` | no | `fibo` | Knowledge source: fibo or glossary. |
+| `--knowledge-source` | `string` | no | — | Knowledge source: fibo or glossary (inferred as glossary when --glossary is set). |
 | `--fibo-pack` | `string` | no | — | Path to custom FIBO Pack v2 JSON file. |
 | `--glossary` | `string` | no | — | Path to YAML glossary file (required with --knowledge-source glossary). |
 | `--mode` | `string` | no | — | Execution mode: agentic or deterministic_only. |
 | `--skip-reason` | `string` | no | — | Required rationale when --mode deterministic_only. |
-| `--doc` | `string` | no | — | Repeatable local document path (.pdf, .docx, .md, .txt) for --input grounding. |
+| `--doc` | `string` | no | — | Repeatable local document path (.pdf, .docx, .md, .txt) for document grounding. |
 
 ### `opendv ontology validate`
 
@@ -401,7 +401,7 @@ List all projects in the workspace.
 
 ### `opendv project settings set`
 
-Atomically patch per-project execution settings for future runs.
+Atomically patch per-project execution settings or persisted glossary.
 
 - **HTTP Route:** `PATCH /api/v1/projects/{project_id}/settings`
 
@@ -419,7 +419,9 @@ Atomically patch per-project execution settings for future runs.
 | `--discovery-mode` | `choice` | no | — | Default Step 4 ontology discovery mode. |
 | `--model-override` | `string` | no | — | Set TARGET=MODEL override (repeatable). |
 | `--clear-model-override` | `string` | no | — | Clear TARGET model override (repeatable). |
-| `--clear` | `choice` | no | — | Clear nullable fields (repeatable). |
+| `--glossary` | `path` | no | — | Path to YAML glossary file to persist on the project. |
+| `--glossary-label` | `string` | no | — | Optional display label for --glossary. |
+| `--clear` | `choice` | no | — | Clear nullable project fields (repeatable). |
 
 ### `opendv project settings show`
 

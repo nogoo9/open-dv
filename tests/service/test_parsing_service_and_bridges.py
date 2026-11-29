@@ -438,10 +438,9 @@ def test_step2_to_4_cutover_and_partial_window_cache(tmp_path: Path) -> None:
     _profs, ctx_pages, summaries = build_source_and_doc_context(
         svc.state_manager, "p_m3", ws, parsing_service=svc.parsing
     )
-    assert isinstance(ctx_pages[attached.source_id], dict)
-    assert ctx_pages[attached.source_id][4] == ""  # unapproved scanned page 4 gated
-    assert "CONFIDENTIAL STEWARDSHIP EXCEPTION CLAUSE" in ctx_pages[attached.source_id][5]
-    assert len(summaries) == 2 and uploaded.source_id in ctx_pages
+    assert ctx_pages == {}
+    assert len(summaries) == 2
+    assert any("PARTIAL_SCAN_UNAPPROVED" in s and "4" in s for s in summaries)
 
     # Partial-window cache fill on scout_read_document_pages
     seen_windows: list[list[int] | None] = []

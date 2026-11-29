@@ -44,6 +44,11 @@ from opendv.service.workflows._ontology_grounding import (
     compute_bump_spec,
 )
 from opendv.service.workflows._ontology_human_ops import reconcile_yaml_ontology
+from opendv.service.workflows._ontology_knowledge_ctx import build_reference_knowledge_source
+from opendv.service.workflows._receipt_verification import (
+    build_doc_maps_by_id,
+    collect_active_glossary_digests,
+)
 from opendv.service.workflows._source_docs import load_doc_pages_for_record
 from opendv.verifier import lint_ontology_antipatterns
 
@@ -244,24 +249,35 @@ class DiscoveryOntologyHelper:
         locks = self._load_locks(project_id)
         profiles = self._load_source_profiles(project_id)
         receipts_by_id = self._load_grounding_receipts(project_id)
+        active_source = build_reference_knowledge_source(
+            self._state, project_id, fibo_loader=self._matcher.loader
+        )
+        doc_maps_by_id, _ = build_doc_maps_by_id(self._state, project_id)
+        active_glossary_digests = collect_active_glossary_digests(
+            self._state, project_id, include_historical=False
+        )
         if req.operations is not None:
             candidate = compile_and_apply_deltas(
                 base,
                 req.operations,
                 actor="human",
                 locks=locks,
-                matcher=self._matcher,
+                matcher=active_source,
                 receipts_by_id=receipts_by_id,
                 profiles=profiles,
+                doc_maps_by_id=doc_maps_by_id,
+                active_glossary_digests=active_glossary_digests,
             )
         else:
             parsed = self._parse_yaml_ontology(req.yaml_text or "")
             candidate = reconcile_yaml_ontology(
                 base,
                 parsed,
-                self._matcher,
+                active_source,
                 receipts_by_id=receipts_by_id,
                 profiles=profiles,
+                doc_maps_by_id=doc_maps_by_id,
+                active_glossary_digests=active_glossary_digests,
             )
             check_evolution_locks_diff(base, candidate, locks)
 
@@ -301,24 +317,35 @@ class DiscoveryOntologyHelper:
         locks = self._load_locks(project_id)
         profiles = self._load_source_profiles(project_id)
         receipts_by_id = self._load_grounding_receipts(project_id)
+        active_source = build_reference_knowledge_source(
+            self._state, project_id, fibo_loader=self._matcher.loader
+        )
+        doc_maps_by_id, _ = build_doc_maps_by_id(self._state, project_id)
+        active_glossary_digests = collect_active_glossary_digests(
+            self._state, project_id, include_historical=False
+        )
         if req.operations is not None:
             candidate = compile_and_apply_deltas(
                 base,
                 req.operations,
                 actor="human",
                 locks=locks,
-                matcher=self._matcher,
+                matcher=active_source,
                 receipts_by_id=receipts_by_id,
                 profiles=profiles,
+                doc_maps_by_id=doc_maps_by_id,
+                active_glossary_digests=active_glossary_digests,
             )
         else:
             parsed = self._parse_yaml_ontology(req.yaml_text or "")
             candidate = reconcile_yaml_ontology(
                 base,
                 parsed,
-                self._matcher,
+                active_source,
                 receipts_by_id=receipts_by_id,
                 profiles=profiles,
+                doc_maps_by_id=doc_maps_by_id,
+                active_glossary_digests=active_glossary_digests,
             )
             check_evolution_locks_diff(base, candidate, locks)
 

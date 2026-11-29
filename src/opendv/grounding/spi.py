@@ -85,5 +85,9 @@ class KnowledgeSource(Protocol):
         """Compute normalized lexical match score in [0, 1] for query vs entry_id."""
         ...
 
+    def vocabulary_terms(self) -> tuple[str, ...]:
+        """Return deduplicated surface terms exposed for deterministic mention extraction."""
+        ...
+
 
 __all__ = ["KnowledgeSource"]

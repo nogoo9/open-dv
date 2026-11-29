@@ -30,6 +30,32 @@ _ONE_DEC: Final[Decimal] = Decimal("1.0000")
 _ZERO_DEC: Final[Decimal] = Decimal("0.0000")
 
 
+def _merge_ontologies(
+    base: GraphAOntology | None,
+    extra: GraphAOntology | None,
+) -> GraphAOntology | None:
+    if base is None:
+        return extra
+    if extra is None:
+        return base
+    concepts = {c.concept_uri: c for c in base.concepts}
+    for concept in extra.concepts:
+        concepts[concept.concept_uri] = concept
+    rels = {r.relationship_uri: r for r in base.relationships}
+    for rel in extra.relationships:
+        rels[rel.relationship_uri] = rel
+    enums = {e.enum_uri: e for e in base.enumerations}
+    for enum in extra.enumerations:
+        enums[enum.enum_uri] = enum
+    return base.model_copy(
+        update={
+            "concepts": list(concepts.values()),
+            "relationships": list(rels.values()),
+            "enumerations": list(enums.values()),
+        }
+    )
+
+
 class OverlayKnowledgeSource:
     """Composite KnowledgeSource folding Wave-1 Graph A entries over a base source."""
 
@@ -39,18 +65,29 @@ class OverlayKnowledgeSource:
         project_source: ProjectGraphASource | None = None,
         *,
         ontology: GraphAOntology | None = None,
+        in_run_ontology: GraphAOntology | None = None,
         concept_memory: Sequence[ConceptMemorySpec] = (),
         steward_answers: Mapping[str, str] | Sequence[str] | None = None,
         discovery_mode: DiscoveryMode = "incremental_new",
     ) -> None:
         self.base_source = base_source
-        self.project_source = project_source or ProjectGraphASource(
-            ontology=ontology,
-            concept_memory=concept_memory,
-            steward_answers=steward_answers,
-        )
+        has_in_run = in_run_ontology is not None
+        if project_source is not None:
+            self.project_source = project_source
+        elif discovery_mode == "full_rebuild":
+            self.project_source = ProjectGraphASource(
+                ontology=in_run_ontology,
+                concept_memory=(),
+                steward_answers=None,
+            )
+        else:
+            self.project_source = ProjectGraphASource(
+                ontology=_merge_ontologies(ontology, in_run_ontology),
+                concept_memory=concept_memory,
+                steward_answers=steward_answers,
+            )
         self.discovery_mode = discovery_mode
-        self.is_bypassed: bool = discovery_mode == "full_rebuild"
+        self.is_bypassed: bool = discovery_mode == "full_rebuild" and not has_in_run
 
     @property
     def metadata(self) -> KnowledgeSourceMetadata:
@@ -387,6 +424,32 @@ class OverlayKnowledgeSource:
         for std_uri in self.project_source.project_to_standard_uris.get(entry_id, ()):
             scores.append(self.base_source.score(query, std_uri))
         return max(scores)
+
+    def resolve_entry_source(self, entry_id: str) -> KnowledgeSourceMetadata | None:
+        """Resolve owning child metadata checking base_source recursively before project_source."""
+        sources: tuple[KnowledgeSource, ...] = (
+            (self.base_source,) if self.is_bypassed else (self.base_source, self.project_source)
+        )
+        for src in sources:
+            resolver = getattr(src, "resolve_entry_source", None)
+            if callable(resolver):
+                resolved = resolver(entry_id)
+                if isinstance(resolved, KnowledgeSourceMetadata):
+                    return resolved
+            elif src.get_item(entry_id) is not None:
+                return src.metadata
+        return None
+
+    def vocabulary_terms(self) -> tuple[str, ...]:
+        """Return unmuted union of project and base vocabulary surface terms."""
+        base_terms = self.base_source.vocabulary_terms()
+        if self.is_bypassed:
+            return base_terms
+        seen: dict[str, None] = dict.fromkeys(self.project_source.vocabulary_terms())
+        for term in base_terms:
+            if not self.project_source.is_muted("", term):
+                seen.setdefault(term, None)
+        return tuple(seen)
 
 
 __all__ = [

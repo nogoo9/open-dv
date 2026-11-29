@@ -8,11 +8,19 @@ from typing import Any, Literal
 
 from pydantic import Field, model_validator
 
-from opendv.models.diagnostics import StrictModel
+from opendv.models.diagnostics import DocumentCitationRef, StrictModel
 from opendv.models.sources import ColumnShapeStats
 from opendv.models.vault_ir import PortableLogicalType
 
 InferredLogicalType = PortableLogicalType | Literal["unknown"]
+
+DocumentReadinessStatus = Literal[
+    "READY",
+    "PARTIAL_SCAN_UNAPPROVED",
+    "BINARY_ABSENT",
+    "SCAN_UNAPPROVED",
+    "EMPTY_TEXT",
+]
 
 ArchetypeKind = Literal[
     "identifier",
@@ -163,6 +171,7 @@ class OntologyGroundReq(StrictModel):
     """Top-level API/CLI request for standalone or project-backed ontology grounding."""
 
     request: GroundingRequest | None = None
+    doc_paths: list[str] = Field(default_factory=list, max_length=20)
     project_id: str | None = None
     knowledge_source: Literal["fibo", "glossary"] = "fibo"
     fibo_pack: str | None = None
@@ -171,12 +180,20 @@ class OntologyGroundReq(StrictModel):
 
     @model_validator(mode="after")
     def _validate_request_and_source(self) -> OntologyGroundReq:
-        if (self.request is not None) == (self.project_id is not None):
-            raise ValueError("Exactly one of request or project_id must be provided")
-        if self.project_id is not None and not self.project_id.strip():
-            raise ValueError("project_id must be non-blank when provided")
+        for idx, doc_path in enumerate(self.doc_paths):
+            if not doc_path.strip():
+                raise ValueError(f"doc_paths[{idx}] must be non-blank")
+        if self.project_id is not None:
+            if not self.project_id.strip():
+                raise ValueError("project_id must be non-blank when provided")
+            if self.request is not None or self.doc_paths:
+                raise ValueError("project_id cannot be combined with request or doc_paths")
+        elif self.request is None and not self.doc_paths:
+            raise ValueError("Must specify project_id, request, or doc_paths")
         has_glossary = self.glossary_path is not None
         non_blank_glossary = self.glossary_path is not None and bool(self.glossary_path.strip())
+        if non_blank_glossary and "knowledge_source" not in self.model_fields_set:
+            self.knowledge_source = "glossary"
         if self.knowledge_source == "glossary" and not non_blank_glossary:
             raise ValueError("glossary_path must be non-blank when knowledge_source == 'glossary'")
         if self.knowledge_source == "fibo" and has_glossary:
@@ -228,7 +245,11 @@ class ConfidenceInterval(StrictModel):
     lower: float
     upper: float
     level: float
-    calibration_mode: Literal["analytic_logit_normal", "empirical_calibrated"]
+    calibration_mode: Literal[
+        "analytic_logit_normal",
+        "empirical_calibrated",
+        "document_evidence",
+    ]
 
     @model_validator(mode="after")
     def _validate_interval_bounds(self) -> ConfidenceInterval:
@@ -339,8 +360,48 @@ class TableGroundingResult(StrictModel):
     columns: list[ColumnGroundingResult] = Field(default_factory=list)
 
 
+class DocumentMentionGroundingResult(StrictModel):
+    """Grounding result for a single unstructured document mention."""
+
+    status: SelectionStatus
+    surface_form: str
+    section_heading_path: list[str] = Field(default_factory=list)
+    corroborating_occurrences: int = Field(default=1, ge=1)
+    choices: list[CandidateMapping] = Field(default_factory=list)
+    citation: DocumentCitationRef
+    existing_concept_uri: str | None = None
+    is_scen04_candidate: bool = False
+    steward_summary: str = ""
+    grounding_receipt_id: str | None = None
+
+
+class DocumentTableGroundingResult(StrictModel):
+    """Grounding result for an embedded PDF/DOCX DocumentBlock table."""
+
+    status: SelectionStatus
+    existing_concept_uri: str | None = None
+    is_scen04_candidate: bool = False
+    table_caption: str | None = None
+    headers: list[str] = Field(default_factory=list)
+    concept_choices: list[CandidateMapping] = Field(default_factory=list)
+    suggested_concept_name: str | None = None
+    citation: DocumentCitationRef
+    grounding_receipt_id: str | None = None
+
+
+class DocumentGroundingResult(StrictModel):
+    """Grounding outputs and readiness diagnostics for a single document."""
+
+    doc_id: str
+    filename: str
+    readiness_status: DocumentReadinessStatus
+    unapproved_scan_pages: list[int] = Field(default_factory=list)
+    mentions: list[DocumentMentionGroundingResult] = Field(default_factory=list)
+    embedded_tables: list[DocumentTableGroundingResult] = Field(default_factory=list)
+
+
 class GroundingResponse(StrictModel):
-    """Top-level response returned by the column grounding engine/service."""
+    """Top-level response returned by the column/document grounding engine/service."""
 
     knowledge_source_id: str
     knowledge_source_version: str
@@ -349,6 +410,7 @@ class GroundingResponse(StrictModel):
     mode_used: GroundingExecutionMode
     skip_reason: str | None = None
     tables: list[TableGroundingResult] = Field(default_factory=list)
+    documents: list[DocumentGroundingResult] = Field(default_factory=list)
 
 
 class FiboSyncReq(StrictModel):
@@ -398,6 +460,10 @@ __all__ = [
     "ColumnGroundingResult",
     "ColumnPair",
     "ConfidenceInterval",
+    "DocumentGroundingResult",
+    "DocumentMentionGroundingResult",
+    "DocumentReadinessStatus",
+    "DocumentTableGroundingResult",
     "EntryKind",
     "EvidenceContribution",
     "FiboDriftItem",

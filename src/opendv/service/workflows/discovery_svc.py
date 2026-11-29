@@ -3,30 +3,28 @@
 from __future__ import annotations
 
 import json
-import re
-import urllib.parse
 from pathlib import Path
 from typing import Literal
 
 import yaml
-from pydantic import BaseModel, ValidationError
+from pydantic import ValidationError
 
 from opendv.agents import AgentHarnessPort
-from opendv.grounding.kernel.overlay import OverlayKnowledgeSource
 from opendv.grounding.providers.fibo.loader import FiboPackQueryAdapter
-from opendv.grounding.spi import KnowledgeSource
+from opendv.grounding.unstructured import UnstructuredGroundingEngine
 from opendv.models.document_ir import DOC_SOURCE_KINDS, SourceBlob
 from opendv.models.errors import ErrorCode, OpenDVError
 from opendv.models.grounding import (
     FiboProjectDriftReport,
     FiboSyncReq,
     FiboSyncResp,
+    GroundingPolicy,
     GroundingResponse,
     OntologyGroundReq,
 )
-from opendv.models.ontology import CanonicalBusinessConcept, GraphAOntology
+from opendv.models.grounding_spi import DocumentGroundingInput
+from opendv.models.ontology import GraphAOntology
 from opendv.models.policy import STEP4_DEFAULT_BUDGET
-from opendv.models.project import ConceptMemorySpec, StagedCandidateSpec
 from opendv.models.sources import (
     ConnectorAdapterSpec,
     DocumentMap,
@@ -57,7 +55,7 @@ from opendv.models.wire_dtos_discovery import (
 )
 from opendv.service.citations import resolve_citation
 from opendv.service.fibo_pack_ops import check_project_drift, install_fibo_pack
-from opendv.service.parsing_svc import ParsingService
+from opendv.service.parsing_svc import ParsingService, _summarize_document_map
 from opendv.service.readiness import HarnessReadinessService
 from opendv.service.secrets import KeyringSecretStore
 from opendv.service.settings_store import SettingsStore
@@ -70,86 +68,23 @@ from opendv.service.workflows._discovery_sources import (
     list_adapters,
 )
 from opendv.service.workflows._grounding_orchestrator import ground_columns_orchestrated
+from opendv.service.workflows._ontology_knowledge_ctx import (
+    KnowledgeSourceQueryAdapter,
+    _merge_staged_candidates,
+    build_project_knowledge_source,
+    build_reference_knowledge_source,
+)
+from opendv.service.workflows._receipt_verification import resolve_document_map
 from opendv.service.workflows._run_adapters import load_latest_run_state, resolve_harness
 from opendv.service.workflows._source_docs import (
     load_doc_pages_for_record,
     resolve_readable_source_path,
 )
 from opendv.service.workflows.grounding_stateless import (
-    build_grounding_knowledge_source,
+    build_doc_only_grounding_response,
     ground_ontology_stateless,
 )
 from opendv.sources.grounding_adapter import source_profiles_to_grounding_request
-
-_RFC3987_IRI_RE = re.compile(
-    r"\A[A-Za-z][A-Za-z0-9+.-]*:[^\s<>\"{}|\\^`\x00-\x1f\x7f-\x9f]+\Z"
-)
-
-
-def _safe_staged_uri(raw_uri: str, namespace: str, candidate_id: str) -> str:
-    cleaned = raw_uri.strip()
-    if cleaned and _RFC3987_IRI_RE.match(cleaned):
-        parts = urllib.parse.urlsplit(cleaned)
-        if parts.scheme.lower() not in ("http", "https") or parts.netloc:
-            return cleaned
-    return f"urn:{namespace}:{urllib.parse.quote(candidate_id, safe='')}"
-
-
-def _dedupe_models[M: BaseModel](existing: list[M], extra: list[M]) -> list[M]:
-    seen = {x.model_dump_json() for x in existing}
-    merged = list(existing)
-    for item in extra:
-        key = item.model_dump_json()
-        if key not in seen:
-            seen.add(key)
-            merged.append(item)
-    return merged
-
-
-def _merge_staged_candidates(
-    state_manager: ProjectStateManager,
-    project_id: str,
-    ont: GraphAOntology,
-) -> GraphAOntology:
-    revs = state_manager.list_revisions(project_id, rev_kind="staged_candidate")
-    if not revs:
-        return ont
-    concepts = list(ont.concepts)
-    by_uri = {c.concept_uri: idx for idx, c in enumerate(concepts)}
-    for row in revs:
-        cand = StagedCandidateSpec.model_validate(row["payload"])
-        if cand.status == "PROMOTED":
-            continue
-        uri = _safe_staged_uri(cand.concept_uri, ont.domain_namespace, cand.candidate_id)
-        if uri in by_uri:
-            idx = by_uri[uri]
-            cur = concepts[idx]
-            syns = list(cur.synonyms)
-            if cand.concept_name != cur.concept_name and cand.concept_name not in syns:
-                syns.append(cand.concept_name)
-            concepts[idx] = cur.model_copy(
-                update={
-                    "synonyms": syns,
-                    "table_bindings": _dedupe_models(cur.table_bindings, cand.table_bindings),
-                    "source_citations": _dedupe_models(cur.source_citations, cand.source_citations),
-                    "mcp_evidence": _dedupe_models(cur.mcp_evidence, cand.mcp_evidence),
-                }
-            )
-        else:
-            by_uri[uri] = len(concepts)
-            concepts.append(
-                CanonicalBusinessConcept(
-                    concept_uri=uri,
-                    concept_name=cand.concept_name,
-                    description=cand.rationale or f"Staged ({cand.status}, {cand.grounding_path})",
-                    key_authority_tier="TIER_2_ENTERPRISE_SOR",
-                    governance_tags=[f"staged:{cand.status.lower()}"],
-                    table_bindings=list(cand.table_bindings),
-                    source_citations=list(cand.source_citations),
-                    mcp_evidence=list(cand.mcp_evidence),
-                )
-            )
-    return ont.model_copy(update={"concepts": concepts})
 
 
 class DiscoveryService:
@@ -326,7 +261,7 @@ class DiscoveryService:
         *,
         project_id: str | None = None,
     ) -> FiboQueryResp:
-        """Query bundled offline FIBO concepts with BM25, optionally scoped to project_id."""
+        """Query bundled offline FIBO (plus active project glossary when scoped)."""
         effective_req = req
         if project_id is not None:
             proj = self._state.get_project(project_id)
@@ -334,6 +269,10 @@ class DiscoveryService:
                 effective_req = req.model_copy(
                     update={"domain_namespace": proj.domain_namespace}
                 )
+            ref_source = build_reference_knowledge_source(
+                self._state, project_id, fibo_loader=self._matcher.loader
+            )
+            return KnowledgeSourceQueryAdapter(ref_source).query(effective_req)
         return self._matcher.query(effective_req)
 
     def resolve_citation_span(
@@ -407,8 +346,8 @@ class DiscoveryService:
         fibo_pack_bytes: bytes | None = None,
         glossary_bytes: bytes | None = None,
     ) -> GroundingResponse:
-        """Run standalone or project-backed column grounding via Layer-4 orchestrator."""
-        if req.request is not None:
+        """Run standalone or project-backed column/document grounding via Layer-4."""
+        if req.project_id is None:
             return await ground_ontology_stateless(
                 req,
                 fibo_pack_bytes=fibo_pack_bytes,
@@ -422,15 +361,36 @@ class DiscoveryService:
                 secret_store=self._secrets,
             )
 
-        assert req.project_id is not None
         proj = self._state.get_project(req.project_id)
+        if req.knowledge_source == "glossary" and glossary_bytes is None and (
+            req.glossary_path == "<preloaded>"
+        ):
+            raise OpenDVError(
+                "Missing preloaded glossary bytes.",
+                error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
+            )
+        gloss_path = None if req.glossary_path == "<preloaded>" else req.glossary_path
+        source = build_project_knowledge_source(
+            self._state,
+            req.project_id,
+            knowledge_source=req.knowledge_source,
+            fibo_pack_path=req.fibo_pack,
+            fibo_pack_bytes=fibo_pack_bytes,
+            fibo_loader=self._matcher.loader,
+            glossary_path=gloss_path,
+            glossary_bytes=glossary_bytes,
+            discovery_mode=proj.settings_snapshot.discovery_mode,
+        )
+
         profiles: list[SourceProfile] = []
-        doc_inputs: list[Path | str | SourceBlob | DocumentMap] = []
+        doc_inputs: list[DocumentGroundingInput] = []
+        doc_notes: list[str] = []
         for s in self._state.list_sources(req.project_id):
             rec = self._state.get_source_record(req.project_id, s.source_id)
             if (prof_raw := rec.get("profile")) is not None:
                 profiles.append(SourceProfile.model_validate(prof_raw))
-            if str(rec.get("kind")) in DOC_SOURCE_KINDS:
+            if str(rec.get("kind")) in DOC_SOURCE_KINDS or rec.get("document_map") is not None:
+                dmap = resolve_document_map(rec)
                 disk_path = (
                     None
                     if str(rec.get("status")) == "METADATA_ONLY_BINARY_ABSENT"
@@ -438,17 +398,59 @@ class DiscoveryService:
                         self._state, self._workspace_root, req.project_id, rec
                     )
                 )
-                if disk_path is not None:
-                    doc_inputs.append(SourceBlob.from_path(disk_path))
-                elif rec.get("document_map") is not None:
-                    doc_inputs.append(DocumentMap.model_validate(rec["document_map"]))
-        doc_notes = (
-            self._parsing.build_grounding_summary_notes(
-                doc_inputs, max_notes=5, max_chars_per_note=1500
+                approved = [
+                    int(p)
+                    for p in (
+                        rec.get("approved_scan_pages")
+                        or (dmap.approved_scan_pages if dmap is not None else [])
+                    )
+                ]
+                did = dmap.doc_id if dmap is not None else s.source_id
+                fname = (
+                    dmap.filename
+                    if dmap is not None
+                    else Path(str(rec.get("uri_or_filename") or s.source_id)).name
+                )
+                if disk_path is None:
+                    doc_inputs.append(
+                        DocumentGroundingInput(
+                            doc_id=did,
+                            filename=fname,
+                            parsed_ir=None,
+                            approved_scan_pages=approved,
+                            metadata_only_binary_absent=True,
+                        )
+                    )
+                else:
+                    ir = self._parsing.parse_document(
+                        SourceBlob.from_path(disk_path),
+                        sink_class="LOCAL_HUMAN_IO",
+                        redaction="off",
+                    )
+                    doc_inputs.append(
+                        DocumentGroundingInput(
+                            doc_id=did,
+                            filename=fname,
+                            parsed_ir=ir,
+                            approved_scan_pages=approved,
+                            metadata_only_binary_absent=False,
+                        )
+                    )
+                if dmap is not None and len(doc_notes) < 5:
+                    doc_notes.append(_summarize_document_map(dmap, max_chars=1500))
+
+        eff_policy = req.policy or GroundingPolicy()
+        doc_results = (
+            UnstructuredGroundingEngine(source).ground(
+                doc_inputs,
+                max_choices=eff_policy.max_choices,
             )
             if doc_inputs
             else []
         )
+        if not any(p.tables for p in profiles):
+            return build_doc_only_grounding_response(source, eff_policy, doc_results)
+
         try:
             ground_req = source_profiles_to_grounding_request(
                 profiles,
@@ -464,30 +466,6 @@ class DiscoveryService:
                 error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
             ) from exc
 
-        base_source = build_grounding_knowledge_source(
-            req,
-            fibo_pack_bytes=fibo_pack_bytes,
-            glossary_bytes=glossary_bytes,
-            default_loader=self._matcher.loader,
-        )
-        existing_ont = (
-            GraphAOntology.model_validate(
-                self._state.get_revision(req.project_id, proj.active_ontology_rev_id)["payload"]
-            )
-            if proj.active_ontology_rev_id is not None
-            else None
-        )
-        concept_memory = [
-            ConceptMemorySpec.model_validate(r["payload"])
-            for r in self._state.list_revisions(req.project_id, rev_kind="concept_memory")
-        ]
-        source: KnowledgeSource = OverlayKnowledgeSource(
-            base_source,
-            ontology=existing_ont,
-            concept_memory=concept_memory,
-            discovery_mode=proj.settings_snapshot.discovery_mode,
-        )
-
         harness = (
             None
             if ground_req.policy.mode == "deterministic_only"
@@ -498,9 +476,10 @@ class DiscoveryService:
                 readiness_service=self._readiness_service,
             )
         )
-        return await ground_columns_orchestrated(
+        tbl_resp = await ground_columns_orchestrated(
             ground_req, source=source, harness=harness, budget=STEP4_DEFAULT_BUDGET
         )
+        return tbl_resp.model_copy(update={"documents": doc_results})
 
     def run_fibo_sync(self, req: FiboSyncReq) -> FiboSyncResp:
         """Install/verify FIBO Pack v2 locally and optionally check/repin a project."""

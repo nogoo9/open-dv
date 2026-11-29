@@ -11,11 +11,13 @@ from typing import Any
 from pydantic import ValidationError
 
 from opendv.agents import compute_workspace_agents_sha256
+from opendv.grounding.providers.glossary.loader import load_glossary
 from opendv.modeling.prompts import MAX_BUSINESS_CONTEXT_HINTS_TOKENS
 from opendv.modeling.token_utils import count_tokens
 from opendv.models.errors import ErrorCode, OpenDVError
 from opendv.models.policy import VALID_V6B_RULE_IDS
 from opendv.models.project import (
+    ProjectGlossarySpec,
     ProjectSettingsPatchReq,
     ProjectSettingsSnapshot,
     ProjectState,
@@ -259,6 +261,28 @@ def apply_project_settings_update(
             error_code=ErrorCode.INTERNAL_SERVER_ERROR,
         )
     clean_pid = validate_project_id_or_error(project_id)
+    glossary_spec: ProjectGlossarySpec | None = None
+    if isinstance(patch, ProjectSettingsPatchReq) and "glossary_yaml" in patch.model_fields_set:
+        if patch.glossary_yaml is not None:
+            loaded = load_glossary(glossary_text=patch.glossary_yaml)
+            label = (
+                patch.glossary_label.strip()
+                if patch.glossary_label and patch.glossary_label.strip()
+                else None
+            )
+            glossary_spec = ProjectGlossarySpec(
+                glossary_yaml=patch.glossary_yaml,
+                sha256=loaded.sha256,
+                label=label,
+                active=True,
+            )
+        else:
+            glossary_spec = ProjectGlossarySpec(
+                glossary_yaml="",
+                sha256="",
+                label=None,
+                active=False,
+            )
 
     def _mut(snap: ProjectSettingsSnapshot) -> ProjectSettingsSnapshot:
         if isinstance(patch, ProjectSettingsSnapshot):
@@ -266,6 +290,8 @@ def apply_project_settings_update(
         else:
             data: dict[str, Any] = snap.model_dump(mode="python")
             patch_data = patch.model_dump(mode="python", exclude_unset=True)
+            patch_data.pop("glossary_yaml", None)
+            patch_data.pop("glossary_label", None)
             if "model_overrides" in patch.model_fields_set:
                 ovr_patch = patch_data.pop("model_overrides")
                 if ovr_patch is None:
@@ -298,6 +324,7 @@ def apply_project_settings_update(
         clean_pid,
         require_no_active_lease=require_no_active_lease,
         snapshot_mutator=_mut,
+        glossary_spec=glossary_spec,
     )
     snap = state.settings_snapshot
     append_audit_log(
