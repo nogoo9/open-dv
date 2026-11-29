@@ -533,6 +533,7 @@ async def test_broker_oauth_404_bearer_auth_and_sdk_parity_over_streamable_http(
         await broker.stop()
 
 
+@pytest.mark.live_provider
 @pytest.mark.live_agy
 @pytest.mark.skipif(os.environ.get("OPENDV_LIVE_AGY") != "1", reason="Requires OPENDV_LIVE_AGY=1")
 @pytest.mark.asyncio
