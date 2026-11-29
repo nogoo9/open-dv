@@ -59,7 +59,7 @@ flowchart LR
 | **Mode 1: Stateless CLI** | `uv run opendv --json parse ...` | No | `LOCAL_HUMAN_IO` (`--redact` opt-in) | Local extraction, visual inspection, validation, and DuckDB `chunks.jsonl` pipelines. |
 | **Inbound MCP Server** | `uv run opendv mcp serve --profile parsing` | No | `MODEL_EGRESS` (`--allow-unredacted` opt-in) | External MCP hosts (`6` parsing tools, or `23` tools with `--profile all --project <id>`). |
 | **Python Library SPI** | `ParsingService` / `ParsingEngine` | No | Configurable | Custom pipelines injecting `FormatParser`, `IRProjector`, or `OcrProviderFn`. |
-| **Grounding & Modeling Bridges** | `opendv ontology ground --input --doc`, `opendv model profile\|verify` | Optional | `strip_pii_spans` / `MODEL_EGRESS` | Adding document summary notes to grounding or profiling `DOC_SOURCE_KINDS` for Gate `V4`. |
+| **Grounding & Modeling Bridges** | `opendv ontology ground --doc`, `opendv model profile\|verify` | Optional | `LOCAL_HUMAN_IO` / `MODEL_EGRESS` | Grounding standalone or mixed documents (`--input --doc`) against ontologies/glossaries, or profiling `DOC_SOURCE_KINDS` for Gate `V4`. |
 
 ---
 
@@ -154,11 +154,11 @@ Sample `chunks.jsonl` output (each line is a fixed-schema `ChunkRecord` readable
 {"chunk_id":"a1b2c3d4e5f6:blk_1:0","doc_sha256":"a1b2c3d4e5f6","format_id":"pdf","page_number":1,"slice_kind":"physical_page","canonical_text_sha256":"9f86d081","heading_path":["Custody Guide"],"block_id":"blk_1","block_kind":"paragraph","reading_order":1,"text":"Institutional custody overview.","char_start":14,"char_end":45,"bbox_json":null,"table_json":null,"redacted":false}
 ```
 
-### 5.2 Grounding Notes (`--input --doc`) & Modeling Profiling (`model profile`)
+### 5.2 Grounding (`--doc` / `--input --doc`) & Modeling Profiling (`model profile`)
 
 ```bash
-# Attach repeatable --doc notes onto an ad-hoc GroundingRequest JSON run
-uv run opendv --json ontology ground --input grounding_req.json --doc data/public_am/am_custody_and_voting_guide.pdf --mode deterministic_only --skip-reason "doc_context"
+# Ground a local document directly (standalone or combined with --input / --glossary; see docs/components/grounding/user-guide.md)
+uv run opendv --json ontology ground --doc data/public_am/am_custody_and_voting_guide.pdf --mode deterministic_only --skip-reason "doc_context"
 
 # Profile mixed SQLite + PDF sources into ProfileBundle.document_maps
 uv run opendv --json model profile --source sqlite:data/public_am/am_sec_treasury_ibor.sqlite --source pdf:data/public_am/am_custody_and_voting_guide.pdf --out profile_bundle.json

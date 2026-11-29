@@ -5,7 +5,7 @@ The **Unstructured Parsing Component** (`src/opendv/parsing/`, Layer 2 + Layer-4
 - **Pure Layer-2 SPI (`FormatParser` & `IRProjector`):** `LiteParsePdfParser` (`liteparse`), `DocxParser` (`BoundedZipReader` + DOM-ordered `python-docx`), and `MarkdownTextParser` (stdlib) produce canonical `ParsedDocumentIR` projected by `DocumentMapProjector`, `MarkdownProjector`, and `ChunksProjector`.
 - **Sink-Class Isolation (`LOCAL_HUMAN_IO` vs. `MODEL_EGRESS`):** Keeps raw normalized `PageSlice` text immutable for Gate `V4` (`citations.py`), while producing redacted IR copies, masked projections, and span-aligned `Pillow` blackouts (plus optional `[ocr]` `pytesseract`) for outbound/agent flows.
 - **Stateless CLI & Unified Inbound MCP:** Exposes `opendv [--json] parse {spec, inspect, extract, render-page, validate, export}` and `opendv mcp serve --profile project|parsing|all` (`17`/`6`/`23` tools with atomic `SpilloverRef` output) with zero `.opendv/` project writes.
-- **Steps 2–4 & Cross-Component Bridges:** Powers project source attachment/preview, `DiscoveryService.ground_ontology()` (`--project` and `--input --doc`), and `ProfileBundle.document_maps` + Mode-1/Mode-2 Gate `V4` verification in `opendv.modeling`.
+- **Steps 2–4 & Cross-Component Bridges:** Powers project source attachment/preview, `DiscoveryService` unstructured grounding (`--doc`, `--input --doc`, `--project`, and Step-4 MCP `ground_documents`), and `ProfileBundle.document_maps` + Mode-1/Mode-2 Gate `V4` verification in `opendv.modeling`.
 
 ## Component Documentation Suite (`REQ-DOC-01`)
 

@@ -72,10 +72,10 @@ Every `.py` module below stays strictly under `5,000` `cl100k_base` tokens (`D16
 
 | Layer | File(s) | Role Relative to `opendv.parsing` |
 | :--- | :--- | :--- |
-| **Layer 1 (`models`)** | `document_ir.py`, `pii_tokenizer.py`, `wire_dtos_vault.py`, `__init__.py` | `SourceBlob`, `ParsedDocumentIR`, `ChunkRecord`, `OcrBox`, `OcrProviderFn`, `ProfileBundle.document_maps`, consolidated `REDACTED_LEAK_RE` / `strip_pii_spans`. |
+| **Layer 1 (`models`)** | `document_ir.py`, `pii_tokenizer.py`, `_pii_spans.py`, `wire_dtos_vault.py`, `__init__.py` | `SourceBlob`, `ParsedDocumentIR`, `ChunkRecord`, `OcrBox`, `OcrProviderFn`, `ProfileBundle.document_maps`, consolidated `REDACTED_LEAK_RE`, `find_pii_spans`, and `strip_pii_spans`. |
 | **Layer 2 (`verifier`)** | `verifier/_v4_unstructured.py` | Gate `V4` checks consuming Layer-1 normalization and `VerifierContext`. |
 | **Layer 4 (`service`)** | `parsing_svc.py`, `_mcp_parse_tools.py`, `_ext_mcp_guards.py`, `_mcp_ports.py`, `_remediation.py`, `citations.py`, `mcp_broker.py`, `_mcp_tools.py`, `_mcp_scout_tools.py`, `workflows/{discovery_svc,_discovery_*,_source_docs,_vault_helpers,modeling_stateless,_modeling_stateless_helpers}.py` | Workspace containment (`resolve_local_source_blob`), `ParsingService`, MCP parsing tools & `SpilloverRef`, `parsed_pages: dict[str, dict[int, str]]`, and grounding/modeling bridges. |
-| **Layer 5 (`cli`)** | `_commands_parse.py`, `_commands_grounding.py`, `commands_core.py`, `commands_model.py`, `mcp_stdio.py`, `main.py`, `export_contracts.py` | Stateless `opendv parse`, `--input --doc`, `model profile` plain summary, unified `opendv mcp serve --profile project\|parsing\|all`, and `schemas/v2/` exports. |
+| **Layer 5 (`cli`)** | `_commands_parse.py`, `_commands_grounding.py`, `commands_core.py`, `commands_model.py`, `mcp_stdio.py`, `main.py`, `export_contracts.py` | Stateless `opendv parse`, `--doc` / `--input --doc`, `model profile` plain summary, unified `opendv mcp serve --profile project\|parsing\|all`, and `schemas/v2/` exports. |
 
 ---
 
