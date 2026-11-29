@@ -1,6 +1,6 @@
 # Open-DV Ontology Grounding Contributor Guide (`src/opendv/grounding/`)
 
-> **User Guide:** [`user-guide.md`](user-guide.md) · **Architecture Design:** [`ontology-grounding-engine-and-fibo-pack.md`](../../designs/ontology-grounding-engine-and-fibo-pack.md) · **Repo Constitution:** [`AGENTS.md`](../../../AGENTS.md)
+> **User Guide:** [`user-guide.md`](user-guide.md) · **Architecture Designs:** [`ontology-grounding-engine-and-fibo-pack.md`](../../designs/ontology-grounding-engine-and-fibo-pack.md) · [`unstructured-ontology-grounding-and-step4-unification.md`](../../designs/unstructured-ontology-grounding-and-step4-unification.md) · **Repo Constitution:** [`AGENTS.md`](../../../AGENTS.md)
 
 This guide is for contributors modifying or extending **`src/opendv/grounding/`** (Layer 2a) and its integration points across Layer 1 (`models`), Layer 2b (`sources`), Layer 4 (`service`), Layer 5 (`api`, `cli`), and build-time `scripts/`.
 
@@ -38,8 +38,9 @@ Layer 1: models             (StrictModel DTOs, ColumnShapeStats, GroundingReceip
 - **Banned imports across `src/opendv/grounding/`:**
   `opendv.sources`, `opendv.verifier`, `opendv.storage`, `opendv.agents`, `opendv.modeling`, `opendv.service`, `opendv.api`, `opendv.cli`, `duckdb`, `sqlglot`, `sqlite3`, `pyarrow`, `openpyxl`, `pypdf`, `pypdfium2`, `docx`, `pytesseract`, `PIL`, `databricks`, `urllib`, `http`, `socket`, `subprocess`, `httpx`, `requests`, `aiohttp`, `anthropic`, `google`, `fastapi`, `starlette`, `typer`, `mcp`, `rdflib`, `yaml` (except `glossary/loader.py`), `opendv_*`.
 - **Subpackage layering inside `grounding/`:**
-  - `grounding/kernel/` bans `opendv.grounding.providers` and `opendv.grounding.structured`.
-  - `grounding/structured/` bans `opendv.grounding.providers` (consuming backends strictly through `KnowledgeSource` in `spi.py`).
+  - `grounding/kernel/` bans `opendv.grounding.providers`, `opendv.grounding.structured`, and `opendv.grounding.unstructured`.
+  - `grounding/structured/` bans `opendv.grounding.providers` and `opendv.grounding.unstructured` (consuming backends strictly through `KnowledgeSource` in `spi.py`).
+  - `grounding/unstructured/` bans `opendv.grounding.providers` and `opendv.grounding.structured` (consuming backends strictly through `KnowledgeSource` in `spi.py`).
 - **Reverse bans (`opendv.grounding` forbidden):**
   `models`, `verifier`, `storage`, `agents`, `modeling`, `api`, and `cli` all ban `opendv.grounding`. Only Layer 2b (`sources`), Layer 4 (`service`), and `tests/` may import `opendv.grounding`.
 - **Zero runtime `rdflib` (`scripts/` only):** `rdflib` is banned across the entire `src/opendv/` tree and confined exclusively to build-time compilation in [`scripts/vendor_fibo.py`](../../../scripts/vendor_fibo.py) and its helpers.
@@ -69,7 +70,7 @@ Every `.py` module below stays strictly under `5,000` `cl100k_base` tokens (`D16
 | [`kernel/overlay.py`](../../../src/opendv/grounding/kernel/overlay.py) | Wave-2+ `OverlayKnowledgeSource` composition (`in_run_ontology`) | `OverlayKnowledgeSource`, re-exports `ProjectGraphASource` |
 | [`kernel/iso_codes.json`](../../../src/opendv/grounding/kernel/iso_codes.json) | Bundled ISO 4217 / ISO 3166-1 reference table (wheel asset) | Loaded via `load_iso_codes` / `IsoCodesTable` in `kernel/__init__.py` |
 | [`unstructured/extract.py`](../../../src/opendv/grounding/unstructured/extract.py) | PII-safe unstructured mention/table extractor (`Gate V4` citations) | `extract_document_candidates`, `ExtractedMention`, `ExtractedTable` |
-| [`unstructured/engine.py`](../../../src/opendv/grounding/unstructured/engine.py) | Synchronous Module-1B unstructured grounding engine (`DocumentCalibrationParams`) | `UnstructuredGroundingEngine` |
+| [`unstructured/engine.py`](../../../src/opendv/grounding/unstructured/engine.py) | Synchronous unstructured document & table grounding engine (`DocumentCalibrationParams`) | `UnstructuredGroundingEngine` |
 | [`structured/__init__.py`](../../../src/opendv/grounding/structured/__init__.py) | Structured engine & profiler exports | Re-exports `ColumnGroundingEngine`, `SymbolicGroundingDraft`, `compute_column_shape_stats`, validators |
 | [`structured/validators.py`](../../../src/opendv/grounding/structured/validators.py) | Domain-neutral structural & checksum validators | `PATTERN_VALIDATORS`, `STRUCTURAL_PATTERN_KEYS`, `compute_structural_patterns`, `is_valid_{lei,isin,cusip,sedol,iban,aba_routing,swift_bic,figi,iso_4217_ccy,iso_3166_country,uuid_v4,iso_date,iso_timestamp}` |
 | [`structured/profiler.py`](../../../src/opendv/grounding/structured/profiler.py) | Pre-masking column shape statistics | `compute_column_shape_stats` |
@@ -147,8 +148,8 @@ Every `.py` module below stays strictly under `5,000` `cl100k_base` tokens (`D16
 Run these commands from the repository root after editing `src/opendv/grounding/` or its integrations:
 
 ```bash
-# 1. Grounding unit, projection, calibration & CLI/REST/MCP tests (non-live)
-uv run pytest tests/grounding/ -m "not live_provider" -o addopts="" -rs -q
+# 1. Grounding unit, projection, calibration, benchmark, Step-4 MCP parity & mixed E2E tests (non-live)
+uv run pytest tests/grounding/ tests/service/test_step4_harness_mcp_parity.py tests/service/test_project_glossary_and_deltas.py tests/e2e/test_mixed_grounding_to_vault_e2e.py -m "not live_provider" -o addopts="" -rs -q
 
 # 2. Calibration held-out benchmark gate
 uv run python scripts/calibrate_fibo_grounding.py --verify-heldout
@@ -165,8 +166,9 @@ uv run ruff check src tests scripts
 uv run mypy src tests/helpers
 ```
 
-For end-to-end live-agent validation against configured providers (`agy`, `claude-cli`), run the opt-in UAT suite explicitly:
+For end-to-end live-agent validation against configured providers (`agy`, `claude-cli`), run the opt-in UAT and live Step-4 MCP suites explicitly:
 
 ```bash
 uv run pytest tests/grounding/test_grounding_live_uat.py -m live_provider -v
+OPENDV_LIVE_AGY=1 uv run pytest -m live_agy -q -s
 ```
