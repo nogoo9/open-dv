@@ -156,6 +156,9 @@ class _StubBaseSource:
     def score(self, query: str, entry_id: str) -> Decimal:
         return self._index.score(query, entry_id)
 
+    def vocabulary_terms(self) -> tuple[str, ...]:
+        return self._index.vocabulary_terms()
+
 
 def test_iso_codes_table_completeness() -> None:
     """iso_codes.json loads full 249 ISO 3166-1 countries and major ISO 4217 currencies."""
@@ -1481,5 +1484,146 @@ def test_mas_child_guard_step3_excludes_fk_and_protects_cdk(seq_mode: str) -> No
     assert bond_c.key_authority_tier == "TIER_1_GLOBAL_STANDARD"
     assert {a.name for a in bond_c.attributes if a.is_business_key} == {"isin_code"}
     assert "leg_amt" in {a.name for a in bond_c.attributes}
+
+
+def test_composite_knowledge_source_and_overlay_in_run_and_provenance() -> None:
+    """Verify CompositeKnowledgeSource priority/partitioning & Overlay in_run_ontology/full_rebuild."""
+    from opendv.grounding.kernel import CompositeKnowledgeSource
+    from opendv.grounding.providers.fibo import FiboKnowledgeSource
+    from opendv.grounding.providers.glossary import GlossaryKnowledgeSource
+
+    glossary_yaml = (
+        "version: 1\n"
+        "terms:\n"
+        "  MarginCall:\n"
+        "    label: Margin Call\n"
+        "    kind: entity\n"
+        "    definition: Demand for additional collateral posted under an agreement.\n"
+        "    aliases:\n"
+        "      - Collateral Call\n"
+    )
+    gloss = GlossaryKnowledgeSource(glossary_text=glossary_yaml)
+    fibo = FiboKnowledgeSource()
+    comp = CompositeKnowledgeSource((gloss, fibo))
+    assert isinstance(comp, KnowledgeSource)
+    assert comp.calibration_params == fibo.calibration_params
+    assert comp.metadata.source_id.startswith("glossary+")
+
+    # Priority order & recursive per-URI provenance resolution
+    gloss_uri = "urn:opendv:glossary:MarginCall"
+    fibo_hits = fibo.recall_by_text("Corporation", entry_kinds=frozenset({"class"}), top_k=1)
+    fibo_uri = fibo_hits[0].entry_id
+    gloss_meta = comp.resolve_entry_source(gloss_uri)
+    fibo_meta = comp.resolve_entry_source(fibo_uri)
+    assert gloss_meta is not None and gloss_meta.source_id == "glossary"
+    assert gloss_meta.sha256 == gloss.metadata.sha256
+    assert fibo_meta is not None and fibo_meta.source_id == fibo.metadata.source_id
+    assert fibo_meta.sha256 == fibo.metadata.sha256
+    assert comp.resolve_entry_source("urn:missing:entry") is None
+
+    # evaluate_structured_candidates partitions children so Fibo does not veto glossary hits
+    col = ColumnEvidence(column_name="margin_call", data_type="VARCHAR")
+    prof = InferredValueProfile(
+        observed_sample_count=5,
+        non_null_count=5,
+        masked_count=0,
+        declared_logical_type="UTF8_STRING",
+        inferred_logical_type="UTF8_STRING",
+        type_confidence=1.0,
+        shape=ColumnShapeStats(profiled_non_null_count=5, distinct_ratio=0.5),
+    )
+    mixed_hits = [
+        RecallHit(
+            entry_id=gloss_uri,
+            label="Margin Call",
+            entry_kind="glossary_term",
+            raw_score=Decimal("0.9200"),
+            origin_source_id="glossary",
+            origin_kind="reference_standard",
+        ),
+        RecallHit(
+            entry_id=fibo_uri,
+            label="Corporation",
+            entry_kind="class",
+            raw_score=Decimal("0.8800"),
+            origin_source_id=fibo.metadata.source_id,
+            origin_kind="reference_standard",
+        ),
+    ]
+    evals = comp.evaluate_structured_candidates(col, prof, mixed_hits)
+    assert [e.entry_id for e in evals] == [gloss_uri, fibo_uri]
+    assert evals[0].hard_veto is False
+    fibo_item = fibo.get_item(fibo_uri)
+    assert fibo_item is not None
+    assert " ".join(fibo_item.label.split()).casefold() in fibo.vocabulary_terms()
+    assert "margin call" in gloss.vocabulary_terms()
+    assert "margin call" in comp.vocabulary_terms()
+
+    # OverlayKnowledgeSource keeps in_run_ontology under full_rebuild and delegates resolve_entry_source
+    committed_ont = GraphAOntology(
+        ontology_version="1.0.0",
+        domain_namespace="am_ibor",
+        concepts=[
+            CanonicalBusinessConcept(
+                concept_uri="urn:opendv:am_ibor:PriorConcept",
+                concept_name="PriorConcept",
+                description="Committed prior wave concept",
+                key_authority_tier="TIER_3_LOCAL_SCOPED",
+            )
+        ],
+    )
+    in_run_ont = GraphAOntology(
+        ontology_version="1.0.0",
+        domain_namespace="am_ibor",
+        concepts=[
+            CanonicalBusinessConcept(
+                concept_uri="urn:opendv:am_ibor:InRunConcept",
+                concept_name="InRunConcept",
+                description="Staged tabular candidate in current Step-4 run",
+                key_authority_tier="TIER_3_LOCAL_SCOPED",
+                external_mappings=[
+                    ExternalMapping(
+                        standard_uri=gloss_uri,
+                        reference_pack_id="glossary",
+                        reference_pack_sha256=gloss.metadata.sha256,
+                        mapping_type="skos:exactMatch",
+                        confidence=Decimal("0.9200"),
+                    )
+                ],
+            )
+        ],
+    )
+    inc_overlay = OverlayKnowledgeSource(
+        comp,
+        ontology=committed_ont,
+        in_run_ontology=in_run_ont,
+        discovery_mode="incremental_new",
+    )
+    assert inc_overlay.is_bypassed is False
+    assert inc_overlay.get_item("urn:opendv:am_ibor:PriorConcept") is not None
+    assert inc_overlay.get_item("urn:opendv:am_ibor:InRunConcept") is not None
+    assert inc_overlay.resolve_entry_source(gloss_uri) == gloss.metadata
+    assert inc_overlay.resolve_entry_source(fibo_uri) == fibo.metadata
+
+    rebuild_overlay = OverlayKnowledgeSource(
+        comp,
+        ontology=committed_ont,
+        in_run_ontology=in_run_ont,
+        concept_memory=[
+            ConceptMemorySpec(
+                term="Margin Call",
+                state="MUTED",
+                concept_uri=gloss_uri,
+            )
+        ],
+        discovery_mode="full_rebuild",
+    )
+    assert rebuild_overlay.is_bypassed is False
+    assert rebuild_overlay.get_item("urn:opendv:am_ibor:PriorConcept") is None
+    assert rebuild_overlay.get_item("urn:opendv:am_ibor:InRunConcept") is not None
+    assert "priorconcept" not in rebuild_overlay.vocabulary_terms()
+    assert "inrunconcept" in rebuild_overlay.vocabulary_terms()
+    assert rebuild_overlay.resolve_entry_source(gloss_uri) == gloss.metadata
+
 
 

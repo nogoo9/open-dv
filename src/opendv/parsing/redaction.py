@@ -12,6 +12,7 @@ from collections.abc import Mapping, Sequence
 
 from PIL import Image, ImageDraw
 
+from opendv.models._pii_spans import _merge_spans, find_pii_spans
 from opendv.models.document_ir import (
     DocumentBlock,
     DocumentOutlineNode,
@@ -31,18 +32,8 @@ from opendv.models.pii_tokenizer import (
     MASKED_PII_TOKEN,
     RE_ABA_CONTEXT,
     RE_ABA_DIGITS,
-    RE_CC_PAN,
-    RE_EIN,
-    RE_EMAIL,
-    RE_HEX_64,
-    RE_IBAN,
-    RE_PHONE,
-    RE_SSN,
-    find_high_entropy_tokens,
     find_pipe_table_aba_spans,
-    is_non_credential_digest_column,
     is_valid_aba_routing,
-    is_valid_luhn,
     mask_pii_text,
     mask_pipe_tables_in_text,
     table_has_aba_context,
@@ -50,7 +41,6 @@ from opendv.models.pii_tokenizer import (
 )
 from opendv.parsing._protocols import NormalizedWordBox
 
-_TOKEN_STRIP_CHARS = ",;()[]{}'\"<>"
 _WS_STRIP_RE = re.compile(r"\s+")
 
 
@@ -110,58 +100,6 @@ def mask_page_text_with_aba_tokens(
             lambda m: MASKED_PII_TOKEN if m.group(0) in aba_tokens else m.group(0), masked
         )
     return mask_pii_text(masked)
-
-
-def _merge_spans(raw_spans: list[tuple[int, int]]) -> list[tuple[int, int]]:
-    if not raw_spans:
-        return []
-    raw_spans.sort()
-    merged: list[tuple[int, int]] = [raw_spans[0]]
-    for start, end in raw_spans[1:]:
-        prev_s, prev_e = merged[-1]
-        if start <= prev_e:
-            merged[-1] = (prev_s, max(prev_e, end))
-        else:
-            merged.append((start, end))
-    return merged
-
-
-def find_pii_spans(text: str, *, col_name: str | None = None) -> list[tuple[int, int]]:
-    """Return sorted, merged [start, end) character spans of PII/secrets in text."""
-    if not text:
-        return []
-    raw_spans: list[tuple[int, int]] = []
-
-    for match in RE_ABA_DIGITS.finditer(text):
-        if is_valid_aba_routing(match.group(0)):
-            ctx_start = max(0, match.start() - 32)
-            ctx_end = min(len(text), match.end() + 32)
-            if RE_ABA_CONTEXT.search(text[ctx_start:ctx_end]):
-                raw_spans.append((match.start(), match.end()))
-    raw_spans.extend(find_pipe_table_aba_spans(text))
-
-    for pattern in (RE_SSN, RE_EIN, RE_EMAIL, RE_PHONE, RE_IBAN):
-        for match in pattern.finditer(text):
-            raw_spans.append((match.start(), match.end()))
-
-    for match in RE_CC_PAN.finditer(text):
-        if is_valid_luhn(match.group(0)):
-            raw_spans.append((match.start(), match.end()))
-
-    if not is_non_credential_digest_column(col_name):
-        for match in RE_HEX_64.finditer(text):
-            raw_spans.append((match.start(), match.end()))
-        secret_tokens = set(find_high_entropy_tokens(text))
-        if secret_tokens:
-            for match in re.finditer(r"\S+", text):
-                raw_tok = match.group(0)
-                stripped = raw_tok.strip(_TOKEN_STRIP_CHARS)
-                if stripped in secret_tokens:
-                    lead = len(raw_tok) - len(raw_tok.lstrip(_TOKEN_STRIP_CHARS))
-                    s_idx = match.start() + lead
-                    raw_spans.append((s_idx, s_idx + len(stripped)))
-
-    return _merge_spans(raw_spans)
 
 
 def _find_compact_windows(

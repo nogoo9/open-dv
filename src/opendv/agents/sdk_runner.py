@@ -3,17 +3,29 @@
 from __future__ import annotations
 
 import asyncio
-import contextlib
 import importlib
 import inspect
 import json
 import os
 from collections.abc import Callable, Mapping, Sequence
-from datetime import UTC, datetime
 from typing import Any, Literal
 
 import httpx
 
+from opendv.agents._sdk_helpers import (
+    OPTIONAL_HTTP_ERROR_SPECS,
+    SdkProvider,
+    close_sdk_client,
+    collect_sdk_error_types,
+    emit_sdk_event,
+    extract_sdk_text_and_usage,
+    resolve_optional_exception_types,
+    unwrap_opendv_error,
+)
+from opendv.agents._sdk_mcp_loop import (
+    McpSessionFactory,
+    run_sdk_mcp_loop,
+)
 from opendv.agents.cli_subprocess_base import (
     build_stateless_turn_prompt,
     count_cl100k_tokens,
@@ -34,86 +46,17 @@ from opendv.agents.ports import (
     resolve_model_for_agent,
 )
 from opendv.models.errors import ErrorCode, OpenDVError
-from opendv.models.events import RunStreamEvent
 from opendv.models.project import HarnessProvider
 from opendv.models.wire_dtos_discovery import ScoutDigest
 
-SdkProvider = Literal["claude", "gemini"]
 ModuleLoaderFn = Callable[[str], Any]
 SdkClientFactory = Callable[[SdkProvider, Any, str], Any]
-
-OPTIONAL_HTTP_ERROR_SPECS: tuple[tuple[str, str], ...] = (
-    ("aiohttp", "ClientError"),
-    ("httpx2", "HTTPError"),
-)
-_OPTIONAL_CLOSE_ERROR_SPECS: tuple[tuple[str, str], ...] = (
-    *OPTIONAL_HTTP_ERROR_SPECS,
-    ("anyio", "ClosedResourceError"),
-)
-
-
-def resolve_optional_exception_types(
-    specs: Sequence[tuple[str, str]],
-) -> tuple[type[BaseException], ...]:
-    """Resolve optional exception classes from third-party modules when installed."""
-    resolved: list[type[BaseException]] = []
-    for mod_name, attr_name in specs:
-        with contextlib.suppress(ImportError, AttributeError):
-            mod = importlib.import_module(mod_name)
-            cls_obj = getattr(mod, attr_name, None)
-            if isinstance(cls_obj, type) and issubclass(cls_obj, BaseException):
-                resolved.append(cls_obj)
-    return tuple(dict.fromkeys(resolved))
-
-
-def collect_sdk_error_types(sdk_mod: Any) -> tuple[type[BaseException], ...]:
-    """Collect typed SDK error classes from an imported anthropic or google.genai module."""
-    if sdk_mod is None:
-        return ()
-    found: list[type[BaseException]] = []
-    for cls_name in ("APIError", "AuthenticationError", "RateLimitError", "GenAIError"):
-        cls_obj = getattr(sdk_mod, cls_name, None)
-        if isinstance(cls_obj, type) and issubclass(cls_obj, BaseException):
-            found.append(cls_obj)
-    errors_sub = getattr(sdk_mod, "errors", None)
-    if errors_sub is not None:
-        for cls_name in ("APIError", "ClientError", "ServerError"):
-            cls_obj = getattr(errors_sub, cls_name, None)
-            if isinstance(cls_obj, type) and issubclass(cls_obj, BaseException):
-                found.append(cls_obj)
-    return tuple(dict.fromkeys(found))
-
-
-async def close_sdk_client(client: Any, *, used_aio: bool = False) -> None:
-    """Best-effort close of sync/async SDK clients suppressing transport teardown errors."""
-    suppress_types: tuple[type[BaseException], ...] = (
-        OSError,
-        RuntimeError,
-        ValueError,
-        TypeError,
-        httpx.HTTPError,
-        httpx.InvalidURL,
-        *resolve_optional_exception_types(_OPTIONAL_CLOSE_ERROR_SPECS),
-    )
-    if used_aio:
-        aio_obj = getattr(client, "aio", None)
-        aclose_fn = getattr(aio_obj, "aclose", None)
-        if callable(aclose_fn):
-            with contextlib.suppress(*suppress_types):
-                res = aclose_fn()
-                if inspect.isawaitable(res):
-                    await res
-    close_fn = getattr(client, "close", None)
-    if callable(close_fn):
-        with contextlib.suppress(*suppress_types):
-            res = close_fn()
-            if inspect.isawaitable(res):
-                await res
 
 _COORD_TOOL_NAMES: tuple[str, ...] = (
     "search_concepts",
     "search_fibo",
     "ground_columns",
+    "ground_documents",
     "propose_ontology_delta",
     "ask_domain_clarification",
     "dispatch_scout",
@@ -241,43 +184,6 @@ def build_sdk_client(
 _build_sdk_client = build_sdk_client
 
 
-def _extract_sdk_text_and_usage(response: Any) -> tuple[str, int, int, int, list[dict[str, Any]]]:
-    if isinstance(response, dict):
-        text_val = str(response.get("text") or response.get("output_text") or "")
-        if not text_val and isinstance(response.get("content"), list):
-            text_val = "".join(
-                str(b.get("text", ""))
-                for b in response["content"]
-                if isinstance(b, dict) and b.get("text")
-            )
-        if not text_val and (ti := _extract_tool_use_input(response)) is not None:
-            text_val = ti if isinstance(ti, str) else json.dumps(ti, separators=(",", ":"))
-        u = response["usage"] if isinstance(response.get("usage"), dict) else {}
-        in_t = int(u.get("input_tokens") or u.get("prompt_token_count") or 0)
-        out_t = int(u.get("output_tokens") or u.get("candidates_token_count") or 0)
-        tot_t = int(u.get("total_tokens") or u.get("total_token_count") or (in_t + out_t))
-        return text_val, in_t, out_t, tot_t, list(response.get("scout_calls") or [])
-
-    raw_text = getattr(response, "text", None)
-    if isinstance(raw_text, str):
-        text_out = raw_text
-    elif isinstance((content := getattr(response, "content", None)), list):
-        text_out = "".join(str(getattr(b, "text", "")) for b in content if getattr(b, "text", None))
-    else:
-        text_out = ""
-    if not text_out and (ti := _extract_tool_use_input(response)) is not None:
-        text_out = ti if isinstance(ti, str) else json.dumps(ti, separators=(",", ":"))
-    uobj = getattr(response, "usage", None) or getattr(response, "usage_metadata", None)
-    in_t = int(getattr(uobj, "input_tokens", 0) or getattr(uobj, "prompt_token_count", 0) or 0)
-    out_t = int(
-        getattr(uobj, "output_tokens", 0) or getattr(uobj, "candidates_token_count", 0) or 0
-    )
-    tot_t = int(
-        getattr(uobj, "total_tokens", 0) or getattr(uobj, "total_token_count", 0) or (in_t + out_t)
-    )
-    return text_out, in_t, out_t, tot_t, []
-
-
 class SdkHarnessRunner(AgentHarnessPort):
     """Bare optional-SDK implementation of AgentHarnessPort for claude and gemini."""
 
@@ -290,6 +196,7 @@ class SdkHarnessRunner(AgentHarnessPort):
         model_overrides: Mapping[str, str] | None = None,
         module_loader: ModuleLoaderFn | None = None,
         client_factory: SdkClientFactory | None = None,
+        mcp_session_factory: McpSessionFactory | None = None,
     ) -> None:
         self._provider: SdkProvider = provider
         self._api_key = api_key
@@ -297,6 +204,7 @@ class SdkHarnessRunner(AgentHarnessPort):
         self._model_overrides = dict(model_overrides or {})
         self._module_loader = module_loader
         self._client_factory = client_factory
+        self._mcp_session_factory = mcp_session_factory
 
     @property
     def provider_name(self) -> HarnessProvider:
@@ -309,7 +217,7 @@ class SdkHarnessRunner(AgentHarnessPort):
         model_id: str,
         request: AgentTurnRequest,
         user_prompt: str,
-        tools: list[dict[str, str]],
+        tools: list[dict[str, Any]],
     ) -> Any:
         kwargs: dict[str, Any] = {
             "model": model_id,
@@ -337,11 +245,8 @@ class SdkHarnessRunner(AgentHarnessPort):
                 error_code=ErrorCode.AGENT_EXECUTION_FAILED,
                 run_id=request.run_id,
             )
-        create_fn = messages_api.create
-        res = create_fn(**kwargs)
-        if asyncio.iscoroutine(res):
-            return await res
-        return res
+        res = messages_api.create(**kwargs)
+        return await res if inspect.isawaitable(res) else res
 
     async def _invoke_gemini(
         self,
@@ -350,7 +255,7 @@ class SdkHarnessRunner(AgentHarnessPort):
         model_id: str,
         request: AgentTurnRequest,
         user_prompt: str,
-        tools: list[dict[str, str]],
+        tools: list[dict[str, Any]],
     ) -> Any:
         config: dict[str, Any] = {}
         if request.system_instructions.strip():
@@ -361,14 +266,11 @@ class SdkHarnessRunner(AgentHarnessPort):
         if tools:
             config["tools"] = tools
 
-        aio_obj = getattr(client, "aio", None)
-        aio_models = getattr(aio_obj, "models", None)
+        aio_models = getattr(getattr(client, "aio", None), "models", None)
         aio_gen = getattr(aio_models, "generate_content", None)
         if callable(aio_gen):
             res = aio_gen(model=model_id, contents=user_prompt, config=config)
-            if inspect.isawaitable(res):
-                return await res
-            return res
+            return await res if inspect.isawaitable(res) else res
 
         models_api = getattr(client, "models", None)
         if models_api is None:
@@ -381,9 +283,7 @@ class SdkHarnessRunner(AgentHarnessPort):
         if inspect.iscoroutinefunction(gen_fn):
             return await gen_fn(model=model_id, contents=user_prompt, config=config)
         res = await asyncio.to_thread(gen_fn, model=model_id, contents=user_prompt, config=config)
-        if inspect.isawaitable(res):
-            return await res
-        return res
+        return await res if inspect.isawaitable(res) else res
 
     async def run_turn(
         self,
@@ -392,12 +292,17 @@ class SdkHarnessRunner(AgentHarnessPort):
         event_sink: RunEventSink | None = None,
         scout_dispatcher: ScoutToolDispatcher | None = None,
     ) -> AgentTurnResult:
+        role_kind = request.role_kind if request.step == "step4" else "none"
+        has_broker = request.step == "step4" and role_kind != "none" and bool(request.broker_url)
+        if has_broker and not (request.role_token and request.role_token.strip()):
+            raise OpenDVError(
+                "Step 4 broker turn requires a non-empty role_token.",
+                error_code=ErrorCode.AGENT_NOT_CONFIGURED,
+                run_id=request.run_id,
+            )
+
         sdk_mod = load_optional_sdk_module(self._provider, module_loader=self._module_loader)
-        resolved_key = resolve_sdk_api_key(
-            self._provider,
-            api_key=self._api_key,
-            env=self._env,
-        )
+        resolved_key = resolve_sdk_api_key(self._provider, api_key=self._api_key, env=self._env)
         resolved_model = resolve_model_for_agent(
             self._provider,
             request.model_tier,
@@ -406,11 +311,12 @@ class SdkHarnessRunner(AgentHarnessPort):
             cegar_policy=request.cegar_policy,
             env=self._env,
         )
-        tools = select_sdk_tools(request)
         base_url = self._env.get("ANTHROPIC_BASE_URL") if self._provider == "claude" else None
+        sdk_errors = collect_sdk_error_types(sdk_mod)
         catch_types: tuple[type[BaseException], ...] = tuple(
             dict.fromkeys(
                 [
+                    BaseExceptionGroup,
                     TimeoutError,
                     OSError,
                     RuntimeError,
@@ -418,7 +324,7 @@ class SdkHarnessRunner(AgentHarnessPort):
                     httpx.HTTPError,
                     httpx.InvalidURL,
                     *resolve_optional_exception_types(OPTIONAL_HTTP_ERROR_SPECS),
-                    *collect_sdk_error_types(sdk_mod),
+                    *sdk_errors,
                 ]
             )
         )
@@ -439,54 +345,64 @@ class SdkHarnessRunner(AgentHarnessPort):
                 )
             except catch_types as exc:
                 raise self._sdk_turn_error(exc, request.run_id) from exc
+
+            aio_models = getattr(getattr(client, "aio", None), "models", None)
             used_aio = self._provider == "gemini" and callable(
-                getattr(
-                    getattr(getattr(client, "aio", None), "models", None),
-                    "generate_content",
-                    None,
-                )
+                getattr(aio_models, "generate_content", None)
             )
-            user_prompt = build_stateless_turn_prompt(request, include_system=False)
+            seq_ref = [int(request.checkpoint.last_seq) if request.checkpoint else 0]
+            emit_sdk_event(
+                event_sink,
+                seq_ref,
+                request,
+                "SESSION_START",
+                {"provider": self._provider, "model_id": resolved_model.model_id},
+            )
 
-            seq = int(request.checkpoint.last_seq) if request.checkpoint else 0
-            current_seq_fn = getattr(event_sink, "current_seq", None)
-            if event_sink is not None:
-                if callable(current_seq_fn):
-                    seq = max(seq, int(current_seq_fn(request.run_id)))
-                seq += 1
-                event_sink.emit(
-                    RunStreamEvent(
-                        seq=seq,
-                        run_id=request.run_id,
-                        ts=datetime.now(tz=UTC).isoformat(),
-                        event_type="SESSION_START",
-                        step=request.step,
-                        payload={"provider": self._provider, "model_id": resolved_model.model_id},
+            if has_broker:
+                effective_allowed = {t["name"] for t in select_sdk_tools(request)}
+                try:
+                    return await run_sdk_mcp_loop(
+                        provider=self._provider,
+                        client=client,
+                        model_id=resolved_model.model_id,
+                        request=request,
+                        effective_allowed=effective_allowed,
+                        event_sink=event_sink,
+                        seq_ref=seq_ref,
+                        mcp_session_factory=self._mcp_session_factory,
+                        sdk_errors=sdk_errors,
                     )
-                )
+                except catch_types as exc:
+                    inner = unwrap_opendv_error(exc)
+                    if inner is not None:
+                        raise inner from exc
+                    raise self._sdk_turn_error(exc, request.run_id) from exc
 
+            user_prompt = build_stateless_turn_prompt(request, include_system=False)
             try:
                 async with asyncio.timeout(float(request.budget.timeout_seconds)):
-                    if self._provider == "claude":
-                        raw_resp = await self._invoke_claude(
+                    raw_resp = (
+                        await self._invoke_claude(
                             client,
                             model_id=resolved_model.model_id,
                             request=request,
                             user_prompt=user_prompt,
-                            tools=tools,
+                            tools=[],
                         )
-                    else:
-                        raw_resp = await self._invoke_gemini(
+                        if self._provider == "claude"
+                        else await self._invoke_gemini(
                             client,
                             model_id=resolved_model.model_id,
                             request=request,
                             user_prompt=user_prompt,
-                            tools=tools,
+                            tools=[],
                         )
+                    )
             except catch_types as exc:
                 raise self._sdk_turn_error(exc, request.run_id) from exc
 
-            text_out, in_tok, out_tok, tot_tok, scout_calls = _extract_sdk_text_and_usage(raw_resp)
+            text_out, in_tok, out_tok, tot_tok, scout_calls = extract_sdk_text_and_usage(raw_resp)
             tool_events: list[dict[str, Any]] = []
             if scout_calls and request.step == "step4" and scout_dispatcher is not None:
                 batch_reqs: list[tuple[Literal["table_cluster", "page_range"], Sequence[str]]] = [
@@ -501,9 +417,7 @@ class SdkHarnessRunner(AgentHarnessPort):
                     for sc in scout_calls
                 ]
                 digests = await dispatch_scouts_concurrently(
-                    scout_dispatcher,
-                    batch_reqs,
-                    run_id=request.run_id,
+                    scout_dispatcher, batch_reqs, run_id=request.run_id
                 )
                 tool_events.append(
                     {
@@ -513,13 +427,13 @@ class SdkHarnessRunner(AgentHarnessPort):
                     }
                 )
 
-            if tot_tok > 0:
-                tok_source: Literal["reported", "estimated"] = "reported"
-            else:
+            tok_source: Literal["reported", "estimated"] = (
+                "reported" if tot_tok > 0 else "estimated"
+            )
+            if tot_tok <= 0:
                 in_tok = count_cl100k_tokens(user_prompt)
                 out_tok = count_cl100k_tokens(text_out)
                 tot_tok = in_tok + out_tok
-                tok_source = "estimated"
 
             raw_structured: Any = None
             if isinstance(raw_resp, dict) and "structured_output" in raw_resp:
@@ -539,22 +453,14 @@ class SdkHarnessRunner(AgentHarnessPort):
                     if hasattr(validated, "model_dump_json")
                     else json.dumps(validated)
                 )
-
-            if event_sink is not None and text_out:
-                if callable(current_seq_fn):
-                    seq = max(seq, int(current_seq_fn(request.run_id)))
-                seq += 1
-                event_sink.emit(
-                    RunStreamEvent(
-                        seq=seq,
-                        run_id=request.run_id,
-                        ts=datetime.now(tz=UTC).isoformat(),
-                        event_type="TEXT_DELTA",
-                        step=request.step,
-                        payload={"delta_text": redact_telemetry_text(text_out)},
-                    )
+            if text_out:
+                emit_sdk_event(
+                    event_sink,
+                    seq_ref,
+                    request,
+                    "TEXT_DELTA",
+                    {"delta_text": redact_telemetry_text(text_out)},
                 )
-
             return AgentTurnResult(
                 agent_id=request.agent_id,
                 provider=self._provider,

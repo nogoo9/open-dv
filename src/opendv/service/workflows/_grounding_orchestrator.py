@@ -43,6 +43,7 @@ from opendv.service.workflows._grounding_reranker import (
     validate_table_rerank_result,
 )
 from opendv.service.workflows._ontology_deltas import index_existing_ontology_for_projection
+from opendv.service.workflows._ontology_knowledge_ctx import build_anchor_external_mapping
 from opendv.verifier._v6b_ontology_ap import SOURCE_PREFIX_RE
 
 _MAX_CONCURRENT_RERANKS = 4
@@ -253,6 +254,7 @@ class ProjectionState:
     tmap: Mapping[str, str]
     rcpts: Mapping[str, GroundingReceipt]
     locks: Sequence[EvolutionLockSpec]
+    src: KnowledgeSource | None = None
     ns: str = ""
     cn: dict[str, str] = field(default_factory=dict)
     pby: dict[str, str] = field(default_factory=dict)
@@ -336,22 +338,7 @@ class ProjectionState:
             self.dl.append(od.AddRelationship(relationship=rel))
 
     def ext_map(self, a: gm.TableAnchorCandidate, tid: str) -> om.ExternalMapping | None:
-        qc, rid = a.to_quantized_confidence(), a.grounding_receipt_id
-        if rid is not None:
-            r = self.rcpts.get(rid)
-            ok = (
-                r and r.provenance == "server_verified" and r.target_kind == "table_anchor"
-                and r.table_id == tid and r.standard_uri == a.entry_id and r.confidence == qc
-                and r.mapping_type in {"skos:exactMatch", "skos:closeMatch"}
-            )
-            if not ok:
-                return None
-        return om.ExternalMapping(
-            standard_uri=a.entry_id, reference_pack_id=self.resp.knowledge_source_id,
-            reference_pack_sha256=self.resp.knowledge_source_sha256,
-            mapping_type=a.suggested_predicate, confidence=qc,  # type: ignore[arg-type]
-            grounding_receipt_id=rid,
-        )
+        return build_anchor_external_mapping(a, tid, self.rcpts, self.src, self.resp)
 
     def fold_or_new(
         self, tid: str, nm: str, kc: str | None,

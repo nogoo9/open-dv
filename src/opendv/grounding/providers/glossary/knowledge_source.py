@@ -388,5 +388,8 @@ class GlossaryKnowledgeSource:
             return _ZERO_DEC
         return self._lexical.score(query, entry_id)
 
+    def vocabulary_terms(self) -> tuple[str, ...]:
+        return self._lexical.vocabulary_terms(entry_kinds=frozenset({"glossary_term"}))
+
 
 __all__ = ["GlossaryKnowledgeSource"]

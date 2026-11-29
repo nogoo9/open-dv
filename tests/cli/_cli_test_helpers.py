@@ -316,6 +316,7 @@ def create_fake_agy_binary(
 
 args = sys.argv[1:]
 schema = {{}}
+prompt = ""
 for i, a in enumerate(args):
     if a == "--json-schema" and i + 1 < len(args):
         raw_arg = args[i + 1]
@@ -324,10 +325,14 @@ for i, a in enumerate(args):
                 schema = json.load(fh)
         else:
             schema = json.loads(raw_arg)
+    elif a.startswith("--print="):
+        prompt = a[len("--print="):]
+if not prompt and not sys.stdin.isatty():
+    prompt = sys.stdin.read()
 title = schema.get("title", "")
-if "SemanticCriticVerdict" in title:
+if "SemanticCriticVerdict" in title or "SemanticCriticVerdict" in prompt:
     payload = {{"score": 95, "findings": [], "accepted_waiver_ids": []}}
-elif "HorizonCriticVerdict" in title:
+elif "HorizonCriticVerdict" in title or "HorizonCriticVerdict" in prompt:
     payload = {{
         "score": 95,
         "classification": "REASONABLY_STABLE",
@@ -336,7 +341,7 @@ elif "HorizonCriticVerdict" in title:
         "bucket_b_questions": [],
         "bucket_c_watchlist": [],
     }}
-elif "Step4CoordinatorOutput" in title:
+elif "Step4CoordinatorOutput" in title or "Step4CoordinatorOutput" in prompt:
     payload = {{
         "proposed_ops": [],
         "clarification_questions": [],

@@ -31,6 +31,7 @@ from opendv.models.ontology import (
     GraphAOntology,
 )
 from opendv.models.project import WINDOWS_RESERVED_NAMES
+from opendv.models.sources import DocumentMap
 from opendv.service.bundles.zip_guard import safe_open_no_follow, validate_containment
 from opendv.service.os_platform import (
     atomic_write_bytes,
@@ -39,6 +40,7 @@ from opendv.service.os_platform import (
     set_owner_only_permissions,
 )
 from opendv.service.state_store import ProjectStateManager
+from opendv.service.workflows._receipt_verification import verify_receipt_target_scope
 
 _DRIVE_PREFIX_RE: Final[re.Pattern[str]] = re.compile(r"^[A-Za-z]:")
 _HEX64_RE: Final[re.Pattern[str]] = re.compile(r"^[0-9a-f]{64}$")
@@ -284,56 +286,48 @@ def plan_repin_with_receipt_verification(
     lexical_score: Decimal,
     receipts_by_id: Mapping[str, GroundingReceipt],
     table_fingerprints: Mapping[str, str],
+    doc_maps_by_id: Mapping[str, DocumentMap] | None = None,
 ) -> tuple[GroundingReceipt | None, Decimal, str | None]:
-    """Compute R5-B1 repin confidence & receipt strictly from verified server receipts.
-
-    Mints a fresh ``server_verified`` ``GroundingReceipt`` carrying
-    ``max(prior_receipt.confidence, lexical_score)`` ONLY when the prior
-    ``grounding_receipt_id`` resolves to an existing ``server_verified`` receipt
-    matching ``(old_standard_uri, table_id, schema_fingerprint)`` and
-    ``concept.table_bindings``; otherwise returns ``(None, lexical_score, None)``.
-    """
+    """Compute R5-B1 repin confidence & receipt strictly from verified server receipts."""
     prior_id = prior_mapping.grounding_receipt_id
     prior_receipt = receipts_by_id.get(prior_id) if prior_id else None
 
-    verified = False
-    if (
+    verified = (
         prior_receipt is not None
         and prior_receipt.provenance == "server_verified"
         and prior_receipt.standard_uri == prior_mapping.standard_uri
-        and bool(concept.table_bindings)
-    ):
-        expected_fp = table_fingerprints.get(prior_receipt.table_id)
-        if expected_fp is not None and prior_receipt.schema_fingerprint == expected_fp:
-            for binding in concept.table_bindings:
-                if binding.table_id != prior_receipt.table_id:
-                    continue
-                if (
-                    prior_receipt.target_kind == "table_anchor"
-                    or binding.col_name == prior_receipt.source_column
-                ):
-                    verified = True
-                    break
+        and verify_receipt_target_scope(
+            prior_receipt,
+            concept,
+            table_fp_map=table_fingerprints,
+            doc_maps_by_id=doc_maps_by_id,
+        )
+    )
 
     if not verified or prior_receipt is None:
         return None, lexical_score, None
 
     carried_conf = max(prior_receipt.confidence, lexical_score)
+    is_doc_rcpt = prior_receipt.target_kind in ("document_concept", "document_table")
+    anchor_uri = (
+        replacement_uri
+        if prior_receipt.target_kind == "table_anchor"
+        else (None if is_doc_rcpt else prior_receipt.table_anchor_uri)
+    )
     fresh_receipt = GroundingReceipt(
         target_kind=prior_receipt.target_kind,
         table_id=prior_receipt.table_id,
         source_column=prior_receipt.source_column,
         schema_fingerprint=prior_receipt.schema_fingerprint,
+        doc_id=prior_receipt.doc_id,
+        doc_sha256=prior_receipt.doc_sha256,
+        page_number=prior_receipt.page_number,
         standard_uri=replacement_uri,
         reference_pack_id=new_pack_id,
         reference_pack_sha256=new_pack_sha256,
         confidence=carried_conf,
         mapping_type=prior_mapping.mapping_type,
-        table_anchor_uri=(
-            replacement_uri
-            if prior_receipt.target_kind == "table_anchor"
-            else prior_receipt.table_anchor_uri
-        ),
+        table_anchor_uri=anchor_uri,
         provenance="server_verified",
     )
     return fresh_receipt, carried_conf, fresh_receipt.receipt_id

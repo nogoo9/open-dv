@@ -330,6 +330,7 @@ async def test_layer3_sdk_emit_structured_output_and_subprocess_role_none(tmp_pa
         "search_concepts",
         "search_fibo",
         "ground_columns",
+        "ground_documents",
         "propose_ontology_delta",
         "ask_domain_clarification",
         "dispatch_scout",

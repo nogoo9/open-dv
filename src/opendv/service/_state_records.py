@@ -12,7 +12,7 @@ from pydantic import BaseModel, TypeAdapter
 
 from opendv.models.errors import ErrorCode, OpenDVError
 from opendv.models.json_hasher import sha256_jcs
-from opendv.models.project import RevisionMetadata
+from opendv.models.project import ProjectGlossarySpec, RevisionMetadata
 from opendv.models.sources import (
     ConnectorConfigPayload,
     DocumentMap,
@@ -437,8 +437,105 @@ def list_revision_rows(
         conn.close()
 
 
+def _next_glossary_rev_key(
+    conn: sqlite3.Connection,
+    project_id: str,
+    spec: ProjectGlossarySpec,
+) -> tuple[str, str, str | None]:
+    row = conn.execute(
+        """
+        SELECT rev_key, revision_id FROM revisions
+        WHERE project_id = ? AND rev_kind = 'project_glossary'
+        ORDER BY rev_key DESC
+        LIMIT 1
+        """,
+        (project_id,),
+    ).fetchone()
+    parent_rev_id: str | None = str(row["revision_id"]) if row is not None else None
+    next_seq = 1
+    if row is not None:
+        parts = str(row["rev_key"]).split("-", 2)
+        if len(parts) >= 2 and parts[1].isdigit():
+            next_seq = int(parts[1]) + 1
+    tag = spec.sha256[:8] if spec.sha256 else "cleared"
+    rev_key = f"gloss-{next_seq:06d}-{tag}"
+    return rev_key, f"rev-{rev_key}", parent_rev_id
+
+
+def append_project_glossary_revision_in_tx(
+    conn: sqlite3.Connection,
+    project_id: str,
+    spec: ProjectGlossarySpec,
+    *,
+    metadata: RevisionMetadata,
+    now_iso: str,
+) -> str:
+    """Append an immutable project_glossary revision inside an open write transaction."""
+    require_project_row(conn, project_id)
+    rev_key, revision_id, parent_rev_id = _next_glossary_rev_key(conn, project_id, spec)
+    content_sha256 = sha256_jcs(spec)
+    conn.execute(
+        """
+        INSERT INTO revisions (
+            revision_id, project_id, rev_kind, rev_key, parent_rev_id,
+            content_sha256, payload_json, metadata_json, created_at
+        ) VALUES (?, ?, 'project_glossary', ?, ?, ?, ?, ?, ?)
+        """,
+        (
+            revision_id,
+            project_id,
+            rev_key,
+            parent_rev_id,
+            content_sha256,
+            spec.model_dump_json(),
+            metadata.model_dump_json(),
+            now_iso,
+        ),
+    )
+    conn.execute(
+        "UPDATE projects SET updated_at = ? WHERE project_id = ?",
+        (now_iso, project_id),
+    )
+    return revision_id
+
+
+def get_latest_project_glossary_in_tx(
+    conn: sqlite3.Connection,
+    project_id: str,
+) -> ProjectGlossarySpec | None:
+    """Return the latest persisted ProjectGlossarySpec inside an active connection, or None."""
+    row = conn.execute(
+        """
+        SELECT payload_json FROM revisions
+        WHERE project_id = ? AND rev_kind = 'project_glossary'
+        ORDER BY rev_key DESC
+        LIMIT 1
+        """,
+        (project_id,),
+    ).fetchone()
+    if row is None:
+        return None
+    return ProjectGlossarySpec.model_validate_json(str(row["payload_json"]))
+
+
+def get_latest_project_glossary_row(
+    db_path: Path,
+    project_id: str,
+) -> ProjectGlossarySpec | None:
+    """Open WAL connection and return the latest ProjectGlossarySpec revision or None."""
+    conn = open_wal_connection(db_path)
+    try:
+        require_project_row(conn, project_id)
+        return get_latest_project_glossary_in_tx(conn, project_id)
+    finally:
+        conn.close()
+
+
 __all__ = [
+    "append_project_glossary_revision_in_tx",
     "delete_source_row",
+    "get_latest_project_glossary_in_tx",
+    "get_latest_project_glossary_row",
     "get_revision_by_key_row",
     "get_revision_row",
     "get_source_row",

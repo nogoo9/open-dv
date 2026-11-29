@@ -4,13 +4,15 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Set as AbstractSet
 from decimal import Decimal
 
+from opendv.grounding.providers.fibo.knowledge_source import FiboKnowledgeSource
 from opendv.grounding.providers.fibo.loader import (
     FiboPackQueryAdapter,
     FiboReferenceOntologyLoader,
-    get_bundled_fibo_pack_sha256,
 )
+from opendv.grounding.spi import KnowledgeSource
 from opendv.models.errors import ErrorCode, OpenDVError
 from opendv.models.events import GroundingReceipt
 from opendv.models.grounding import FiboDriftItem
@@ -33,9 +35,18 @@ from opendv.models.project import (
     RevisionMetadata,
     validate_domain_namespace,
 )
-from opendv.models.sources import SourceProfile
+from opendv.models.sources import DocumentMap, SourceProfile
 from opendv.service.state_store import ProjectStateManager
-from opendv.service.workflows._ontology_grounding import compute_bump_spec
+from opendv.service.workflows._ontology_grounding import (
+    compute_bump_spec,
+    rescore_concept,
+    rescore_mapping,
+)
+from opendv.service.workflows._receipt_verification import (
+    build_doc_maps_by_id,
+    collect_active_glossary_digests,
+    verify_grounding_receipt_binding,
+)
 
 
 def locked_hub_keys(locks: Sequence[EvolutionLockSpec]) -> set[str]:
@@ -61,57 +72,6 @@ def is_concept_locked(concept: CanonicalBusinessConcept | None, locked_hubs: set
         or concept.concept_name in locked_hubs
         or slug in locked_hubs
         or f"hub_{slug}" in locked_hubs
-    )
-
-
-def rescore_mapping(
-    concept: CanonicalBusinessConcept,
-    mapping: ExternalMapping,
-    matcher: FiboPackQueryAdapter,
-    *,
-    clear_receipt: bool = False,
-) -> ExternalMapping:
-    if mapping.grounding_receipt_id is not None and not clear_receipt:
-        return mapping
-    if clear_receipt and mapping.grounding_receipt_id is not None:
-        mapping = mapping.model_copy(update={"grounding_receipt_id": None})
-    if mapping.mapping_type not in {"skos:exactMatch", "skos:closeMatch"}:
-        return mapping
-    terms = [concept.concept_name, *concept.synonyms]
-    best: Decimal | None = None
-    for term in terms:
-        if not term.strip():
-            continue
-        hit = matcher.score(term, mapping.standard_uri)
-        if hit is not None and (best is None or hit > best):
-            best = hit
-    if best is None:
-        return mapping.model_copy(update={"confidence": Decimal("0.0000")})
-    return mapping.model_copy(
-        update={
-            "confidence": best,
-            "reference_pack_sha256": (
-                mapping.reference_pack_sha256 or get_bundled_fibo_pack_sha256()
-            ),
-        }
-    )
-
-
-def rescore_concept(
-    concept: CanonicalBusinessConcept,
-    matcher: FiboPackQueryAdapter,
-    *,
-    clear_receipts: bool = False,
-) -> CanonicalBusinessConcept:
-    if not concept.external_mappings:
-        return concept
-    return concept.model_copy(
-        update={
-            "external_mappings": [
-                rescore_mapping(concept, m, matcher, clear_receipt=clear_receipts)
-                for m in concept.external_mappings
-            ]
-        }
     )
 
 
@@ -149,7 +109,7 @@ def apply_human_delta_op(
     locks: Sequence[EvolutionLockSpec],
     locked_hubs: set[str],
     locked_links: set[str],
-    bm25: FiboPackQueryAdapter,
+    bm25: KnowledgeSource | FiboPackQueryAdapter,
     receipts_by_id: Mapping[str, GroundingReceipt] | None = None,
 ) -> str:
     """Execute one of the 19 HUMAN_ONLY_OPS onto mutable dicts and return updated namespace."""
@@ -219,7 +179,7 @@ def apply_human_delta_op(
         concepts[op.concept_uri] = rescore_concept(
             c.model_copy(update={"synonyms": [s for s in c.synonyms if s != op.synonym]}),
             bm25,
-            clear_receipts=True,
+            clear_receipts=False,
         )
     elif op.op_type == "DeleteRelationship":
         rel = rels.get(op.relationship_uri)
@@ -258,8 +218,13 @@ def apply_human_delta_op(
     elif op.op_type == "RepinExternalMapping":
         c = require_concept(concepts, op.concept_uri)
         if op.replaced_standard_uri is not None:
-            entry = bm25.lookup_concept(op.standard_uri)
-            if entry is None or op.replaced_standard_uri not in entry.get("replaces_uris", []):
+            if isinstance(bm25, FiboPackQueryAdapter):
+                entry = bm25.lookup_concept(op.standard_uri)
+                replaces = list(entry.get("replaces_uris", [])) if entry is not None else []
+            else:
+                item = bm25.get_item(op.standard_uri)
+                replaces = list(item.replaces_uris) if item is not None else []
+            if op.replaced_standard_uri not in replaces:
                 raise OpenDVError(
                     f"Repin '{op.standard_uri}' does not replace '{op.replaced_standard_uri}'.",
                     error_code=ErrorCode.ONT_EVO_CONTRACT_VIOLATION,
@@ -297,14 +262,42 @@ def apply_human_delta_op(
             b for b in c.table_bindings
             if (b.source_id, b.table_id, b.col_name) != (op.source_id, op.table_id, op.col_name)
         ]})
-        concepts[op.concept_uri] = rescore_concept(trimmed, bm25, clear_receipts=True)
+        upd_maps: list[ExternalMapping] = []
+        for m in trimmed.external_mappings:
+            rcpt = (
+                (receipts_by_id or {}).get(m.grounding_receipt_id)
+                if m.grounding_receipt_id
+                else None
+            )
+            if rcpt is not None and rcpt.target_kind in ("document_concept", "document_table"):
+                upd_maps.append(m)
+            else:
+                upd_maps.append(rescore_mapping(trimmed, m, bm25, clear_receipt=True))
+        concepts[op.concept_uri] = trimmed.model_copy(update={"external_mappings": upd_maps})
     elif op.op_type == "RemoveSourceCitation":
         c = require_concept(concepts, op.concept_uri)
-        concepts[op.concept_uri] = c.model_copy(update={"source_citations": [
+        trimmed = c.model_copy(update={"source_citations": [
             cit for cit in c.source_citations
             if not (cit.doc_id == op.doc_id and cit.page_number == op.page_number
                     and cit.verbatim_quote == op.verbatim_quote and cit.occurrence == op.occurrence)
         ]})
+        cit_pairs = {(cit.doc_id, cit.page_number) for cit in trimmed.source_citations}
+        upd_maps = []
+        for m in trimmed.external_mappings:
+            rcpt = (
+                (receipts_by_id or {}).get(m.grounding_receipt_id)
+                if m.grounding_receipt_id
+                else None
+            )
+            if (
+                rcpt is not None
+                and rcpt.target_kind in ("document_concept", "document_table")
+                and (rcpt.doc_id, rcpt.page_number) not in cit_pairs
+            ):
+                upd_maps.append(rescore_mapping(trimmed, m, bm25, clear_receipt=True))
+            else:
+                upd_maps.append(m)
+        concepts[op.concept_uri] = trimmed.model_copy(update={"external_mappings": upd_maps})
     elif op.op_type == "RemoveMcpEvidence":
         c = require_concept(concepts, op.concept_uri)
         concepts[op.concept_uri] = c.model_copy(update={
@@ -335,53 +328,15 @@ def apply_human_delta_op(
     return namespace
 
 
-def _evo_err(msg: str) -> OpenDVError:
-    return OpenDVError(msg, error_code=ErrorCode.ONT_EVO_CONTRACT_VIOLATION)
-
-
-def verify_grounding_receipt_binding(
-    mapping: ExternalMapping,
-    concept: CanonicalBusinessConcept,
-    *,
-    actor: str,
-    receipts_by_id: Mapping[str, GroundingReceipt] | None,
-    table_fp_map: Mapping[str, str],
-) -> None:
-    """Fail closed unless a non-null grounding_receipt_id matches server receipt + scope."""
-    rid = mapping.grounding_receipt_id
-    if rid is None:
-        return
-    rcpt = (receipts_by_id or {}).get(rid)
-    if (
-        rcpt is None
-        or rcpt.provenance != "server_verified"
-        or rcpt.mapping_type == "skos:relatedMatch"
-    ):
-        raise _evo_err(f"Invalid grounding_receipt_id '{rid}' on '{concept.concept_uri}'.")
-    pred_ok = (
-        rcpt.mapping_type == mapping.mapping_type
-        if actor == "agent"
-        else {rcpt.mapping_type, mapping.mapping_type} <= {"skos:exactMatch", "skos:closeMatch"}
-    )
-    if (
-        not pred_ok or rcpt.standard_uri != mapping.standard_uri
-        or rcpt.reference_pack_id != mapping.reference_pack_id
-        or rcpt.reference_pack_sha256 != mapping.reference_pack_sha256
-        or rcpt.confidence != mapping.confidence
-        or table_fp_map.get(rcpt.table_id) != rcpt.schema_fingerprint
-    ):
-        raise _evo_err(f"Grounding receipt '{rid}' mismatch on '{concept.concept_uri}'.")
-    if not any(
-        b.table_id == rcpt.table_id
-        and (rcpt.target_kind == "table_anchor" or b.col_name == rcpt.source_column)
-        for b in concept.table_bindings
-    ):
-        raise _evo_err(f"Grounding receipt '{rid}' scope mismatch on '{concept.concept_uri}'.")
-
-
 def reconcile_yaml_ontology(
-    base: GraphAOntology, candidate: GraphAOntology, matcher: FiboPackQueryAdapter, *,
-    receipts_by_id: Mapping[str, GroundingReceipt], profiles: Sequence[SourceProfile],
+    base: GraphAOntology,
+    candidate: GraphAOntology,
+    matcher: KnowledgeSource | FiboPackQueryAdapter,
+    *,
+    receipts_by_id: Mapping[str, GroundingReceipt],
+    profiles: Sequence[SourceProfile],
+    doc_maps_by_id: Mapping[str, DocumentMap] | None = None,
+    active_glossary_digests: AbstractSet[str] = frozenset(),
 ) -> GraphAOntology:
     """Preserve unchanged committed mappings while verifying/rescoring new/edited mappings."""
     base_by_uri = {c.concept_uri: c for c in base.concepts}
@@ -389,19 +344,47 @@ def reconcile_yaml_ontology(
     upd: list[CanonicalBusinessConcept] = []
     for c in candidate.concepts:
         bc = base_by_uri.get(c.concept_uri)
-        id_ok = (
-            bc is not None and c.concept_name == bc.concept_name and c.synonyms == bc.synonyms
-            and all(b in c.table_bindings for b in bc.table_bindings)
+        name_ok = bc is not None and c.concept_name == bc.concept_name
+        syns_ok = name_ok and bc is not None and c.synonyms == bc.synonyms
+        tabs_ok = (
+            name_ok and bc is not None and all(b in c.table_bindings for b in bc.table_bindings)
+        )
+        cits_ok = (
+            name_ok
+            and bc is not None
+            and all(cit in c.source_citations for cit in bc.source_citations)
         )
         bmaps = {m.standard_uri: m for m in bc.external_mappings} if bc else {}
         nmaps: list[ExternalMapping] = []
         for m in c.external_mappings:
             pm = bmaps.get(m.standard_uri)
             if pm is not None and m == pm:
-                nmaps.append(m if id_ok else rescore_mapping(c, m, matcher, clear_receipt=True))
+                if m.grounding_receipt_id is not None:
+                    rcpt = receipts_by_id.get(m.grounding_receipt_id)
+                    scope_ok = (
+                        cits_ok
+                        if rcpt is not None
+                        and rcpt.target_kind in ("document_concept", "document_table")
+                        else tabs_ok
+                    )
+                    nmaps.append(
+                        m if scope_ok else rescore_mapping(c, m, matcher, clear_receipt=True)
+                    )
+                else:
+                    nmaps.append(
+                        m
+                        if (syns_ok and tabs_ok)
+                        else rescore_mapping(c, m, matcher, clear_receipt=True)
+                    )
             elif m.grounding_receipt_id is not None:
                 verify_grounding_receipt_binding(
-                    m, c, actor="human", receipts_by_id=receipts_by_id, table_fp_map=fp_map,
+                    m,
+                    c,
+                    actor="human",
+                    receipts_by_id=receipts_by_id,
+                    table_fp_map=fp_map,
+                    doc_maps_by_id=doc_maps_by_id,
+                    active_glossary_digests=active_glossary_digests,
                 )
                 nmaps.append(m)
             else:
@@ -428,13 +411,17 @@ def apply_fibo_repin(
         profs.append(p)
         for t in p.tables:
             fps[t.table_id] = p.schema_fingerprint
+    doc_maps_by_id, _ = build_doc_maps_by_id(state_manager, project_id)
+    active_glossary_digests = collect_active_glossary_digests(
+        state_manager, project_id, include_historical=False
+    )
     rows = state_manager.list_events_or_receipts(project_id, record_kind="grounding_receipt")
     rcpts = {
         r.receipt_id: r
         for row in rows
         if (r := GroundingReceipt.model_validate(row["payload"]))
     }
-    adp = FiboPackQueryAdapter(loader=loader, verify_integrity=loader.integrity_verified)
+    fibo_src = FiboKnowledgeSource(loader=loader, verify_integrity=loader.integrity_verified)
     c_map = {c.concept_uri: c for c in ontology.concepts}
     deltas: list[OntologyDelta] = []
     for it in items:
@@ -450,15 +437,22 @@ def apply_fibo_repin(
                 continue
             lex = max(
                 (
-                    h for t in [c.concept_name, *c.synonyms]
-                    if t.strip() and (h := adp.score(t, repl)) is not None
+                    fibo_src.score(t, repl)
+                    for t in [c.concept_name, *c.synonyms]
+                    if t.strip()
                 ),
                 default=Decimal("0.0000"),
             )
             fresh, _cf, nrid = plan_fn(
-                concept=c, prior_mapping=pm, replacement_uri=repl, new_pack_id=loader.pack_id,
-                new_pack_sha256=loader.pack_sha256, lexical_score=lex,
-                receipts_by_id=rcpts, table_fingerprints=fps,
+                concept=c,
+                prior_mapping=pm,
+                replacement_uri=repl,
+                new_pack_id=loader.pack_id,
+                new_pack_sha256=loader.pack_sha256,
+                lexical_score=lex,
+                receipts_by_id=rcpts,
+                table_fingerprints=fps,
+                doc_maps_by_id=doc_maps_by_id,
             )
             if fresh is not None:
                 state_manager.append_event_or_receipt(
@@ -490,8 +484,15 @@ def apply_fibo_repin(
     lock_rows = state_manager.list_revisions(project_id, rev_kind="evolution_lock")
     locks = [EvolutionLockSpec.model_validate(r["payload"]) for r in lock_rows]
     upd = compile_and_apply_deltas(
-        ontology, deltas, actor="human", locks=locks,
-        matcher=adp, receipts_by_id=rcpts, profiles=profs,
+        ontology,
+        deltas,
+        actor="human",
+        locks=locks,
+        matcher=fibo_src,
+        receipts_by_id=rcpts,
+        profiles=profs,
+        doc_maps_by_id=doc_maps_by_id,
+        active_glossary_digests=active_glossary_digests,
     )
     b = compute_bump_spec(ontology, upd)
     fver = b.next_version if b.bump_kind != "NONE" else ontology.ontology_version

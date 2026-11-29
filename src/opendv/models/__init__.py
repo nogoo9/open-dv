@@ -59,6 +59,7 @@ from opendv.models.events import (
     RunStreamEvent,
 )
 from opendv.models.grounding import (
+    DocumentGroundingResult,
     FiboSyncReq,
     FiboSyncResp,
     GroundingRequest,
@@ -214,6 +215,7 @@ from opendv.models.project import (
     ImportReadinessReport,
     OntologyProposalSpec,
     OntologyWaiverSpec,
+    ProjectGlossarySpec,
     ProjectSettingsPatchReq,
     ProjectSettingsSnapshot,
     ProjectSettingsUpdateReq,
@@ -464,6 +466,7 @@ __all__ = [
     "DoctorResponse",
     "DocumentCitationRef",
     "DocumentFormat",
+    "DocumentGroundingResult",
     "DocumentMap",
     "DraftBridgeSpec",
     "DraftField",
@@ -561,6 +564,7 @@ __all__ = [
     "PredicateNode",
     "ProblemDetails",
     "ProfileBundle",
+    "ProjectGlossarySpec",
     "ProjectImportPathReq",
     "ProjectInitReq",
     "ProjectSettingsPatchReq",

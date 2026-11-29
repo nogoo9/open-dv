@@ -175,6 +175,7 @@ V2_LAYER_BANS: dict[str, tuple[bool, set[str], set[str]]] = {
         {
             "opendv.grounding.providers",
             "opendv.grounding.structured",
+            "opendv.grounding.unstructured",
         },
         set(),
     ),
@@ -182,6 +183,16 @@ V2_LAYER_BANS: dict[str, tuple[bool, set[str], set[str]]] = {
         True,
         {
             "opendv.grounding.providers",
+            "opendv.grounding.unstructured",
+        },
+        set(),
+    ),
+    "src/opendv/grounding/unstructured": (
+        True,
+        {
+            "opendv.grounding.providers",
+            "opendv.grounding.structured",
+            "opendv.parsing",
         },
         set(),
     ),

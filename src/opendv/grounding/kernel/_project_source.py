@@ -499,3 +499,17 @@ class ProjectGraphASource:
         if entry_id in self.pinned_project_terms and base > _ZERO_DEC:
             return min(_ONE_DEC, max(base, _PINNED_MIN_SCORE))
         return base
+
+    def vocabulary_terms(self) -> tuple[str, ...]:
+        """Return deduplicated surface terms across unmuted committed class entries."""
+        if not self.muted_uris and not self.muted_terms:
+            return self._index.vocabulary_terms(entry_kinds=frozenset({"class"}))
+        seen: dict[str, None] = {}
+        for item in self._items.values():
+            if item.entry_kind != "class" or self.is_muted(item.entry_id, item.label):
+                continue
+            for raw in (item.label, *item.aliases):
+                norm = " ".join(raw.split()).casefold()
+                if len(norm) >= 3 and norm not in STOPWORDS:
+                    seen.setdefault(norm, None)
+        return tuple(seen)

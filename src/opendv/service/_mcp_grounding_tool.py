@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Callable, Sequence
 from typing import Any
 
-from opendv.grounding.kernel.overlay import OverlayKnowledgeSource
-from opendv.grounding.providers.fibo.knowledge_source import FiboKnowledgeSource
+from opendv.grounding.spi import KnowledgeSource
 from opendv.grounding.structured.engine import ColumnGroundingEngine
 from opendv.models.errors import ErrorCode, OpenDVError
 from opendv.models.events import GroundingReceipt
@@ -19,10 +19,14 @@ from opendv.models.grounding import (
 )
 from opendv.models.ontology import GraphAOntology
 from opendv.models.ontology_deltas import OntologyDelta
-from opendv.models.project import ConceptMemorySpec, EvolutionLockSpec
+from opendv.models.project import EvolutionLockSpec
 from opendv.models.sources import SourceProfile, TableProfile
 from opendv.service._mcp_tools import BrokerToolContext
 from opendv.service.workflows._grounding_projection import project_grounding_to_deltas
+from opendv.service.workflows._ontology_knowledge_ctx import (
+    build_project_knowledge_source,
+    resolve_mapping_pack_meta,
+)
 from opendv.sources.grounding_adapter import source_profiles_to_grounding_request
 
 _MAX_MCP_GROUND_BYTES = 65536
@@ -56,9 +60,9 @@ def _parse_steward_notes(
     return table_notes, col_notes, global_notes
 
 
-def _hydrate_project_state(
+def _hydrate_ontology_and_locks(
     ctx: BrokerToolContext, domain_namespace: str
-) -> tuple[GraphAOntology, list[ConceptMemorySpec], list[EvolutionLockSpec]]:
+) -> tuple[GraphAOntology, list[EvolutionLockSpec]]:
     ont_revs = ctx.state_store.list_revisions(ctx.project_id, rev_kind="ontology_version")
     if ont_revs:
         raw_ont = ont_revs[-1].get("payload", ont_revs[-1].get("payload_json"))
@@ -72,16 +76,6 @@ def _hydrate_project_state(
             ontology_version="0.0.0", domain_namespace=domain_namespace
         )
 
-    mem_specs: list[ConceptMemorySpec] = []
-    for row in ctx.state_store.list_revisions(ctx.project_id, rev_kind="concept_memory"):
-        raw_m = row.get("payload", row.get("payload_json"))
-        if raw_m is not None:
-            mem_specs.append(
-                raw_m
-                if isinstance(raw_m, ConceptMemorySpec)
-                else ConceptMemorySpec.model_validate(raw_m)
-            )
-
     locks: list[EvolutionLockSpec] = []
     for row in ctx.state_store.list_revisions(ctx.project_id, rev_kind="evolution_lock"):
         raw_l = row.get("payload", row.get("payload_json"))
@@ -91,13 +85,14 @@ def _hydrate_project_state(
                 if isinstance(raw_l, EvolutionLockSpec)
                 else EvolutionLockSpec.model_validate(raw_l)
             )
-    return existing_ont, mem_specs, locks
+    return existing_ont, locks
 
 
 def _mint_receipts_for_response(
     ctx: BrokerToolContext,
     response: GroundingResponse,
     *,
+    source: KnowledgeSource | None = None,
     table_id_map: dict[str, str],
     table_fp_map: dict[str, str],
 ) -> tuple[GroundingResponse, dict[str, GroundingReceipt]]:
@@ -120,14 +115,21 @@ def _mint_receipts_for_response(
                 and anc.origin_kind == "reference_standard"
                 and anc.suggested_predicate in _ELIGIBLE_PREDICATES
             ):
+                pack_id, pack_sha = resolve_mapping_pack_meta(
+                    anc.entry_id,
+                    None,
+                    source,
+                    fallback_id=response.knowledge_source_id,
+                    fallback_sha256=response.knowledge_source_sha256,
+                )
                 rcpt = GroundingReceipt(
                     target_kind="table_anchor",
                     table_id=tid,
                     source_column=None,
                     schema_fingerprint=fp,
                     standard_uri=anc.entry_id,
-                    reference_pack_id=response.knowledge_source_id,
-                    reference_pack_sha256=response.knowledge_source_sha256,
+                    reference_pack_id=pack_id,
+                    reference_pack_sha256=pack_sha,
                     confidence=anc.to_quantized_confidence(),
                     mapping_type=anc.suggested_predicate,
                     table_anchor_uri=anc.entry_id,
@@ -158,14 +160,21 @@ def _mint_receipts_for_response(
                 and top.origin_kind == "reference_standard"
                 and top.suggested_predicate in _ELIGIBLE_PREDICATES
             ):
+                pack_id, pack_sha = resolve_mapping_pack_meta(
+                    top.entry_id,
+                    None,
+                    source,
+                    fallback_id=response.knowledge_source_id,
+                    fallback_sha256=response.knowledge_source_sha256,
+                )
                 rcpt = GroundingReceipt(
                     target_kind="column",
                     table_id=tid,
                     source_column=col_res.column_name,
                     schema_fingerprint=fp,
                     standard_uri=top.entry_id,
-                    reference_pack_id=response.knowledge_source_id,
-                    reference_pack_sha256=response.knowledge_source_sha256,
+                    reference_pack_id=pack_id,
+                    reference_pack_sha256=pack_sha,
                     confidence=top.to_quantized_confidence(),
                     mapping_type=top.suggested_predicate,
                     table_anchor_uri=top_anchor_uri,
@@ -253,47 +262,55 @@ def _serialize_choice(ch: Any) -> dict[str, Any]:
     }
 
 
-def _apply_size_cascade(
+def apply_size_cascade_items(
     payload: dict[str, Any],
     *,
-    column_offset: int,
+    items_key: str,
+    subitems_keys: Sequence[str],
+    id_getter: Callable[[dict[str, Any]], str],
+    truncated_ids_key: str,
+    next_offset_key: str,
+    offset: int,
     limit: int,
 ) -> None:
+    """Enforce <= limit JSON bytes via deterministic 5-stage pagination cascade."""
     if _json_bytes(payload) <= limit:
         return
     # Stage 1: Drop runner_ups (preserve runner_ups_count)
-    for tbl in payload["tables"]:
-        for col in tbl["columns"]:
-            col["runner_ups"] = []
+    for item in payload[items_key]:
+        for sub_key in subitems_keys:
+            for entry in item[sub_key]:
+                entry["runner_ups"] = []
     if _json_bytes(payload) <= limit:
         return
-    # Stage 2: Truncate steward_summary <= 160 chars
-    for tbl in payload["tables"]:
-        for col in tbl["columns"]:
-            summ = str(col.get("steward_summary") or "")
+    # Stage 2: Truncate steward_summary <= 160 chars (never citation quotes)
+    primary_key = subitems_keys[0]
+    for item in payload[items_key]:
+        for entry in item[primary_key]:
+            summ = str(entry.get("steward_summary") or "")
             if len(summ) > 160:
-                col["steward_summary"] = summ[:157] + "..."
+                entry["steward_summary"] = summ[:157] + "..."
     if _json_bytes(payload) <= limit:
         return
-    # Stage 3: Omit suggested_deltas in reverse table order
-    for tbl in reversed(payload["tables"]):
-        if tbl["suggested_deltas"]:
-            tbl["suggested_deltas"] = []
-            tbl["suggested_deltas_truncated"] = True
+    # Stage 3: Omit suggested_deltas in reverse item order
+    for item in reversed(payload[items_key]):
+        if item["suggested_deltas"]:
+            item["suggested_deltas"] = []
+            item["suggested_deltas_truncated"] = True
             if _json_bytes(payload) <= limit:
                 return
-    # Stage 4: Paginate excess tables (preserving table order in truncated_table_ids)
-    while len(payload["tables"]) > 1 and _json_bytes(payload) > limit:
-        popped = payload["tables"].pop()
-        payload["truncated_table_ids"].insert(0, popped.get("table_id") or popped["table_name"])
+    # Stage 4: Paginate excess items
+    while len(payload[items_key]) > 1 and _json_bytes(payload) > limit:
+        popped = payload[items_key].pop()
+        payload[truncated_ids_key].insert(0, id_getter(popped))
     if _json_bytes(payload) <= limit:
         return
-    # Stage 5: Paginate intra-table columns (keep at least 1 column)
-    if len(payload["tables"]) == 1:
-        tbl = payload["tables"][0]
-        while len(tbl["columns"]) > 1 and _json_bytes(payload) > limit:
-            tbl["columns"].pop()
-            tbl["next_column_offset"] = column_offset + len(tbl["columns"])
+    # Stage 5: Paginate intra-item subitems (keep at least 1 entry)
+    if len(payload[items_key]) == 1:
+        item = payload[items_key][0]
+        while len(item[primary_key]) > 1 and _json_bytes(payload) > limit:
+            item[primary_key].pop()
+            item[next_offset_key] = offset + len(item[primary_key])
 
 
 def coord_ground_columns(
@@ -386,22 +403,21 @@ def coord_ground_columns(
                 run_id=ctx.run_id,
             )
 
-    existing_ont, mem_specs, locks = _hydrate_project_state(ctx, proj.domain_namespace)
-    base_src = ctx.fibo_source or FiboKnowledgeSource(
-        loader=getattr(ctx.bm25_matcher, "loader", None)
-    )
-    overlay = OverlayKnowledgeSource(
-        base_src,
-        ontology=existing_ont,
-        concept_memory=mem_specs,
-        steward_answers=ctx.steward_answers,
+    existing_ont, locks = _hydrate_ontology_and_locks(ctx, proj.domain_namespace)
+    overlay = build_project_knowledge_source(
+        ctx.state_store,
+        ctx.project_id,
+        run_id=ctx.run_id,
+        base_source=ctx.fibo_source,
+        fibo_loader=getattr(ctx.bm25_matcher, "loader", None),
         discovery_mode=ctx.discovery_mode,
+        steward_answers=ctx.steward_answers,
     )
     engine = ColumnGroundingEngine(overlay)
     draft = engine.ground_symbolic(request)
     raw_resp = engine.finalize(request, draft, rerank_results=None)
     updated_resp, receipts_by_id = _mint_receipts_for_response(
-        ctx, raw_resp, table_id_map=table_id_map, table_fp_map=table_fp_map
+        ctx, raw_resp, source=overlay, table_id_map=table_id_map, table_fp_map=table_fp_map
     )
 
     proj_res = project_grounding_to_deltas(
@@ -411,6 +427,7 @@ def coord_ground_columns(
         table_id_map=table_id_map,
         receipts_by_id=receipts_by_id,
         evolution_locks=locks,
+        source=overlay,
     )
     resp_keys = [t.table_id or t.table_name for t in updated_resp.tables]
     deltas_by_table = _partition_deltas_by_table(proj_res.suggested_deltas, resp_keys)
@@ -469,7 +486,16 @@ def coord_ground_columns(
         "truncated_table_ids": [],
     }
     limit = min(_MAX_MCP_GROUND_BYTES, ctx.budget_tracker.budget.max_tool_payload_bytes)
-    _apply_size_cascade(payload, column_offset=column_offset, limit=limit)
+    apply_size_cascade_items(
+        payload,
+        items_key="tables",
+        subitems_keys=("columns",),
+        id_getter=lambda tbl: str(tbl.get("table_id") or tbl["table_name"]),
+        truncated_ids_key="truncated_table_ids",
+        next_offset_key="next_column_offset",
+        offset=column_offset,
+        limit=limit,
+    )
     ctx.budget_tracker.check_payload_size(payload, label="ground_columns result")
     ctx.coord().emit(
         "TOOL_RESULT",

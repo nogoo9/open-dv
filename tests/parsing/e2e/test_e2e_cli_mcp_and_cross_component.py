@@ -1160,16 +1160,23 @@ def test_f10_t2_cli_ontology_ground_rejects_project_plus_doc(
     assert res.envelope.error_code == ErrorCode.SYNTAX_INVALID_ARGUMENT
 
 
-def test_f10_t2_cli_ontology_ground_rejects_standalone_doc_without_input(
+def test_f10_t2_cli_ontology_ground_accepts_standalone_doc_and_rejects_empty(
     cli_runner: Callable[..., Any],
     e2e_workspace: E2EWorkspace,
 ) -> None:
-    """Standalone `ontology ground --doc <path>` without `--input` is rejected with exit 2."""
+    """Standalone `ontology ground --doc <path>` succeeds; empty `ontology ground` exits 2."""
     pdf = make_minimal_pdf(e2e_workspace.workspace / "solo_doc.pdf")
     res = cli_runner(["ontology", "ground", "--doc", str(pdf)])
-    assert res.returncode == int(CliExitCode.VALIDATION_ERROR)
+    assert res.returncode == 0
     assert res.envelope is not None
-    assert res.envelope.error_code == ErrorCode.SYNTAX_INVALID_ARGUMENT
+    assert res.envelope.ok is True
+    assert isinstance(res.envelope.data, dict)
+    assert len(res.envelope.data.get("documents", [])) == 1
+
+    res_empty = cli_runner(["ontology", "ground"])
+    assert res_empty.returncode == int(CliExitCode.VALIDATION_ERROR)
+    assert res_empty.envelope is not None
+    assert res_empty.envelope.error_code == ErrorCode.SYNTAX_INVALID_ARGUMENT
 
 
 def test_f10_t2_ground_ontology_respects_20_note_cap_with_preexisting_notes(

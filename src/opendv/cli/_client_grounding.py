@@ -86,7 +86,7 @@ def execute_ground_ontology(
             if bumped:
                 cast(Any, client).timeout_seconds = prev_timeout
         return GroundingResponse.model_validate(payload)
-    if req.request is not None and getattr(client, "_service", _UNSET) is None:
+    if req.project_id is None and getattr(client, "_service", _UNSET) is None:
         from opendv.service.workflows.grounding_stateless import ground_ontology_stateless
 
         return _run_awaitable(

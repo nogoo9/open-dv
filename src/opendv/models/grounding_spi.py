@@ -13,6 +13,7 @@ from pydantic import Field, model_validator
 from pydantic.json_schema import DEFAULT_REF_TEMPLATE, GenerateJsonSchema, JsonSchemaMode
 
 from opendv.models.diagnostics import StrictModel
+from opendv.models.document_ir import ParsedDocumentIR
 from opendv.models.grounding import (
     ColumnPair,
     EntryKind,
@@ -249,9 +250,49 @@ class TableRerankResult(StrictModel):
         return schema
 
 
+class DocumentCalibrationParams(StrictModel):
+    """Explicit analytical calibration parameters for Layer-2a Module 1B document grounding."""
+
+    w_lex: float = 0.65
+    w_ctx: float = 0.15
+    w_corr: float = 0.10
+    w_margin: float = 0.10
+    exact_threshold: float = 0.85
+    exact_margin_min: float = 0.15
+    matched_point_min: float = 0.65
+    matched_lower_min: float = 0.45
+    ambiguous_point_min: float = 0.35
+    scen04_body_min_occurrences: int = 2
+    base_half_width: float = 0.18
+    corroboration_shrink: float = 0.04
+    max_mentions_per_doc: int = 200
+    max_mentions_per_page: int = 40
+    max_tables_per_doc: int = 50
+
+
+class DocumentGroundingInput(StrictModel):
+    """Internal synchronous document input handed from Layer 4 to Module 1B."""
+
+    doc_id: str = Field(min_length=1)
+    filename: str = Field(min_length=1)
+    parsed_ir: ParsedDocumentIR | None = None
+    approved_scan_pages: list[int] = Field(default_factory=list)
+    metadata_only_binary_absent: bool = False
+
+    @model_validator(mode="after")
+    def _validate_ir_or_absent(self) -> DocumentGroundingInput:
+        if not self.metadata_only_binary_absent and self.parsed_ir is None:
+            raise ValueError(
+                "parsed_ir is required unless metadata_only_binary_absent is True"
+            )
+        return self
+
+
 __all__ = [
     "BackendReasoningResult",
     "CalibrationParams",
+    "DocumentCalibrationParams",
+    "DocumentGroundingInput",
     "KnowledgeItem",
     "KnowledgeSourceMetadata",
     "RecallHit",

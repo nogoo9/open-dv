@@ -774,6 +774,9 @@ def test_knowledge_source_protocol_conformance_and_sync_signatures() -> None:
             _ = (query, entry_id)
             return Decimal("0.0000")
 
+        def vocabulary_terms(self) -> tuple[str, ...]:
+            return ()
+
     stub = _StubKnowledgeSource()
     assert isinstance(stub, KnowledgeSource)
 
@@ -785,6 +788,7 @@ def test_knowledge_source_protocol_conformance_and_sync_signatures() -> None:
         "get_ancestors",
         "evaluate_structured_candidates",
         "score",
+        "vocabulary_terms",
     ):
         fn = getattr(KnowledgeSource, method_name)
         assert not inspect.iscoroutinefunction(fn), f"{method_name} must be synchronous"
@@ -1048,3 +1052,164 @@ def test_table_rerank_result_json_schema_conditional_invariant() -> None:
     abs_default = TableRerankAssignment(column_name="c", abstain=True, confidence=0.5)
     assert abs_default.selected_index is None
     assert TableRerankResult(assignments=[]).assignments == []
+
+
+def test_phase1_pii_spans_and_module1b_dtos() -> None:
+    """Verify Layer-1 _pii_spans relocation, Document* DTOs, GroundingReceipt & ProjectGlossarySpec."""
+    from opendv.grounding.kernel.pii_core import (
+        find_pii_spans as kernel_find_pii_spans,
+    )
+    from opendv.grounding.kernel.pii_core import (
+        find_pipe_table_aba_spans as kernel_pipe_aba,
+    )
+    from opendv.models._pii_spans import find_pii_spans
+    from opendv.models.diagnostics import DocumentCitationRef
+    from opendv.models.grounding import (
+        DocumentGroundingResult,
+        DocumentMentionGroundingResult,
+        DocumentTableGroundingResult,
+    )
+    from opendv.models.grounding_spi import DocumentCalibrationParams, DocumentGroundingInput
+    from opendv.models.project import ProjectGlossarySpec, ProjectSettingsPatchReq, StagedCandidateSpec
+    from opendv.parsing.redaction import find_pii_spans as redaction_find_pii_spans
+
+    assert kernel_find_pii_spans is find_pii_spans
+    assert redaction_find_pii_spans is find_pii_spans
+    assert callable(kernel_pipe_aba)
+
+    # include_redacted_leaks stays False by default for redaction alignment compatibility
+    masked = "Customer <MASKED_PII> id [REDACTED_SSN] email a@example.com"
+    default_spans = find_pii_spans(masked)
+    leak_spans = find_pii_spans(masked, include_redacted_leaks=True)
+    assert len(leak_spans) > len(default_spans)
+
+    # Exports boundary: DocumentGroundingResult + ProjectGlossarySpec public; calibration/input internal
+    assert hasattr(models_pkg, "DocumentGroundingResult")
+    assert hasattr(models_pkg, "ProjectGlossarySpec")
+    assert not hasattr(models_pkg, "DocumentCalibrationParams")
+    assert not hasattr(models_pkg, "DocumentGroundingInput")
+
+    cal = DocumentCalibrationParams()
+    assert cal.w_lex == 0.65 and cal.max_mentions_per_doc == 200
+    with pytest.raises(ValidationError):
+        DocumentGroundingInput(doc_id="d1", filename="doc.pdf", parsed_ir=None)
+    absent = DocumentGroundingInput(
+        doc_id="d1", filename="doc.pdf", parsed_ir=None, metadata_only_binary_absent=True
+    )
+    assert absent.metadata_only_binary_absent is True
+
+    # Symmetric GroundingReceipt validation for tabular vs document targets
+    with pytest.raises(ValidationError):
+        GroundingReceipt(
+            target_kind="column",
+            table_id="t1",
+            source_column="c1",
+            schema_fingerprint="a" * 64,
+            standard_uri="urn:x",
+            reference_pack_id="fibo-core",
+            reference_pack_sha256="   ",
+            confidence=Decimal("0.9000"),
+            mapping_type="skos:exactMatch",
+        )
+    with pytest.raises(ValidationError):
+        GroundingReceipt(
+            target_kind="column",
+            table_id="t1",
+            source_column="c1",
+            schema_fingerprint="a" * 64,
+            doc_id="d1",
+            standard_uri="urn:x",
+            reference_pack_id="fibo-core",
+            reference_pack_sha256="b" * 64,
+            confidence=Decimal("0.9000"),
+            mapping_type="skos:exactMatch",
+        )
+    doc_rcpt = GroundingReceipt(
+        target_kind="document_concept",
+        doc_id="doc-1",
+        doc_sha256="c" * 64,
+        page_number=1,
+        standard_uri="urn:opendv:glossary:MarginCall",
+        reference_pack_id="glossary",
+        reference_pack_sha256="d" * 64,
+        confidence=Decimal("0.8800"),
+        mapping_type="skos:closeMatch",
+    )
+    assert doc_rcpt.table_id is None
+    with pytest.raises(ValidationError):
+        GroundingReceipt(
+            target_kind="document_table",
+            doc_id="doc-1",
+            doc_sha256="c" * 64,
+            page_number=1,
+            table_anchor_uri="urn:bad",
+            standard_uri="urn:x",
+            reference_pack_id="glossary",
+            reference_pack_sha256="d" * 64,
+            confidence=Decimal("0.8800"),
+            mapping_type="skos:closeMatch",
+        )
+
+    # OntologyGroundReq doc_paths + glossary inference + mutually exclusive project_id
+    doc_req = OntologyGroundReq(doc_paths=["policy.md"], glossary_path="g.yaml")
+    assert doc_req.knowledge_source == "glossary"
+    with pytest.raises(ValidationError):
+        OntologyGroundReq(doc_paths=["   "])
+    with pytest.raises(ValidationError):
+        OntologyGroundReq(project_id="p1", doc_paths=["policy.md"])
+    with pytest.raises(ValidationError):
+        OntologyGroundReq()
+    with pytest.raises(ValidationError):
+        OntologyGroundReq(doc_paths=["policy.md"], knowledge_source="fibo", glossary_path="g.yaml")
+
+    cit = DocumentCitationRef(
+        doc_id="doc-1",
+        page_number=1,
+        char_start=0,
+        char_end=10,
+        verbatim_quote="Margin call",
+        occurrence=1,
+        content_sha256="e" * 64,
+    )
+    doc_res = DocumentGroundingResult(
+        doc_id="doc-1",
+        filename="policy.md",
+        readiness_status="READY",
+        mentions=[
+            DocumentMentionGroundingResult(
+                status="MATCHED",
+                surface_form="Margin call",
+                citation=cit,
+            )
+        ],
+        embedded_tables=[
+            DocumentTableGroundingResult(
+                status="NO_MATCH",
+                headers=["Col1"],
+                citation=cit,
+            )
+        ],
+    )
+    assert doc_res.mentions[0].surface_form == "Margin call"
+
+    # ProjectGlossarySpec + ProjectSettingsPatchReq + StagedCandidateSpec
+    yaml_body = "version: '1'\nterms: {}\n"
+    sha = hashlib.sha256(yaml_body.encode("utf-8")).hexdigest()
+    assert ProjectGlossarySpec(glossary_yaml=yaml_body, sha256=sha).active is True
+    assert ProjectGlossarySpec(glossary_yaml="", sha256="", active=False).active is False
+    with pytest.raises(ValidationError):
+        ProjectGlossarySpec(glossary_yaml=yaml_body, sha256="wrong")
+    with pytest.raises(ValidationError):
+        ProjectSettingsPatchReq(glossary_label="custom")
+    with pytest.raises(ValidationError):
+        ProjectSettingsPatchReq(glossary_yaml="   ")
+    assert StagedCandidateSpec(
+        candidate_id="c1",
+        concept_name="MarginCall",
+        concept_uri="urn:opendv:dom:MarginCall",
+        grounding_path="PATH_B1",
+        status="QUARANTINED",
+        run_id="run-1",
+        op_type="AddConcept",
+        synonyms=["Margin Notice"],
+    ).run_id == "run-1"

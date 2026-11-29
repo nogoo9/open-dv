@@ -99,8 +99,9 @@ Every grounded column returns a `ColumnGroundingResult` (`status` + `no_match_ca
 | Workflow | Command / Entry Point | Requires Project DB? | Supports Custom Glossaries? | Output Format |
 | :--- | :--- | :---: | :---: | :--- |
 | **Standalone Ad-Hoc Grounding** | `opendv --json ontology ground --input req.json` | No | Yes (`--knowledge-source glossary`) | `GroundingResponse` JSON or plain-text table |
-| **Project Profile Grounding** | `opendv --json ontology ground --project <id>` | Yes (`.opendv/projects/<id>/`) | Yes (`--glossary ...`) | `GroundingResponse` over attached `SourceProfile[]` |
-| **Full Step-4 -> Step-5 Discovery** | `opendv ontology construct --project <id> --wait` | Yes (writes `GraphAOntology` + receipts) | Via project pack / custom overlay | `GraphAOntology` revision with `GroundingReceipt`s |
+| **Standalone Document Grounding** | `opendv --json ontology ground --doc policy.pdf` | No | Yes (`--glossary ...`) | `GroundingResponse.documents` mentions, tables & citations |
+| **Project Profile & Doc Grounding** | `opendv --json ontology ground --project <id>` | Yes (`.opendv/projects/<id>/`) | Yes (`project settings set --glossary` or `--glossary`) | `GroundingResponse` over `SourceProfile[]` & attached docs |
+| **Full Step-4 -> Step-5 Discovery** | `opendv ontology construct --project <id> --wait` | Yes (writes `GraphAOntology` + receipts) | Via `CompositeKnowledgeSource` (project glossary + FIBO) | `GraphAOntology` revision with `GroundingReceipt`s |
 | **Read-Only FIBO Concept Search** | `opendv --json ontology fibo-qa --query "..."` | Optional (`--project`) | FIBO Pack v2 only | `FiboQueryResp` (`PATH_A1` / `PATH_A2` scores) |
 | **Pack Install & Drift Repin** | `opendv --json ontology fibo-sync --pack-file ... --check-project <id>` | Required for `--check-project` | FIBO Pack v2 only | `FiboSyncResp` + 3-tier `FiboProjectDriftReport` |
 

@@ -237,6 +237,7 @@ describe("Track C Step 5 Explorer, YAML CST, 409 Rebase, Graph Builders & Export
 					concept_uri: "urn:opendv:asset_management:ShareholderBallot",
 					concept_name: "ShareholderBallot",
 					grounding_path: "PATH_B1",
+					op_type: "AddConcept",
 					status: "WAIVED",
 				},
 			],

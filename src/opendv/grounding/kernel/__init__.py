@@ -28,6 +28,7 @@ from opendv.grounding.kernel.calibration import (
     select_and_calibrate,
     softmax_with_null,
 )
+from opendv.grounding.kernel.composite import CompositeKnowledgeSource
 from opendv.grounding.kernel.lexical import (
     STOPWORDS,
     LexicalIndex,
@@ -44,6 +45,8 @@ from opendv.grounding.kernel.pii_core import (
     detect_pii_in_value,
     ensure_no_redacted_placeholder,
     find_high_entropy_tokens,
+    find_pii_spans,
+    find_pipe_table_aba_spans,
     has_redacted_placeholder,
     is_non_credential_digest_column,
     is_valid_aba_routing,
@@ -106,6 +109,7 @@ __all__ = [
     "CalibrationOutcome",
     "CandidateChannelInputs",
     "ColumnCalibrationContext",
+    "CompositeKnowledgeSource",
     "IsoCodesTable",
     "LexicalIndex",
     "LexicalMatcherConfig",
@@ -128,6 +132,8 @@ __all__ = [
     "determine_suggested_predicate",
     "ensure_no_redacted_placeholder",
     "find_high_entropy_tokens",
+    "find_pii_spans",
+    "find_pipe_table_aba_spans",
     "has_redacted_placeholder",
     "is_non_credential_digest_column",
     "is_valid_aba_routing",

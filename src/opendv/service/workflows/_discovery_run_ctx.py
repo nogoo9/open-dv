@@ -9,14 +9,17 @@ from typing import Any
 from pydantic import BaseModel
 
 from opendv.grounding.providers.fibo.loader import get_bundled_fibo_pack_sha256
-from opendv.models.document_ir import SourceBlob
+from opendv.grounding.spi import KnowledgeSource
+from opendv.models.errors import ErrorCode, OpenDVError
 from opendv.models.ontology import GraphAOntology
 from opendv.models.project import ConceptMemorySpec
 from opendv.models.sources import DocumentMap, SourceProfile
 from opendv.models.vault_ir import map_sql_to_portable_type
 from opendv.models.wire_dtos_discovery import ConceptSummary
-from opendv.service.parsing_svc import ParsingService
+from opendv.service.fibo_pack_ops import _is_fibo_backed_uri
+from opendv.service.parsing_svc import ParsingService, _summarize_document_map
 from opendv.service.state_store import ProjectStateManager
+from opendv.service.workflows._ontology_knowledge_ctx import resolve_pack_metadata_for_uri
 from opendv.service.workflows._project_seeds import discover_workspace_seeds
 from opendv.service.workflows._source_docs import resolve_readable_source_path
 
@@ -106,7 +109,46 @@ def normalize_logical_type(raw_val: Any) -> Any:
     return raw_val
 
 
-def normalize_step4_raw_op(raw: dict[str, Any]) -> dict[str, Any]:
+def _normalize_step4_mapping(
+    raw_m: dict[str, Any],
+    knowledge_source: KnowledgeSource | None,
+) -> dict[str, Any]:
+    m = dict(raw_m)
+    std_uri = str(m.get("standard_uri") or "").strip()
+    if std_uri.startswith("urn:opendv:glossary:"):
+        meta = (
+            resolve_pack_metadata_for_uri(std_uri, knowledge_source)
+            if knowledge_source is not None
+            else None
+        )
+        if meta is None or meta.origin_kind != "reference_standard":
+            raise OpenDVError(
+                f"Glossary URI '{std_uri}' requires an active glossary in this run.",
+                error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
+            )
+        m.setdefault("reference_pack_id", meta.source_id)
+        m.setdefault("reference_pack_sha256", meta.sha256)
+        return m
+    if knowledge_source is not None and std_uri:
+        meta = resolve_pack_metadata_for_uri(std_uri, knowledge_source)
+        if meta is not None and meta.origin_kind == "reference_standard":
+            m.setdefault("reference_pack_id", meta.source_id)
+            m.setdefault("reference_pack_sha256", meta.sha256)
+            return m
+        if _is_fibo_backed_uri(std_uri, str(m.get("reference_pack_id") or "")):
+            m.setdefault("reference_pack_id", "fibo-core")
+            m.setdefault("reference_pack_sha256", get_bundled_fibo_pack_sha256())
+        return m
+    m.setdefault("reference_pack_id", "fibo-core")
+    m.setdefault("reference_pack_sha256", get_bundled_fibo_pack_sha256())
+    return m
+
+
+def normalize_step4_raw_op(
+    raw: dict[str, Any],
+    *,
+    knowledge_source: KnowledgeSource | None = None,
+) -> dict[str, Any]:
     """Normalize minor LLM JSON omissions on Step 4 additive op dicts before strict validation."""
     op = dict(raw["op"]) if isinstance(raw.get("op"), dict) else dict(raw)
     if "op_type" not in op:
@@ -114,19 +156,13 @@ def normalize_step4_raw_op(raw: dict[str, Any]) -> dict[str, Any]:
         if isinstance(alias, str) and alias:
             op["op_type"] = alias
     if isinstance(op.get("external_mappings"), list):
-        fixed_maps = []
-        for item in op["external_mappings"]:
-            if isinstance(item, dict):
-                m = dict(item)
-                m.setdefault("reference_pack_id", "fibo-core")
-                m.setdefault("reference_pack_sha256", get_bundled_fibo_pack_sha256())
-                fixed_maps.append(m)
-        op["external_mappings"] = fixed_maps
+        op["external_mappings"] = [
+            _normalize_step4_mapping(item, knowledge_source)
+            for item in op["external_mappings"]
+            if isinstance(item, dict)
+        ]
     if isinstance(op.get("mapping"), dict):
-        m = dict(op["mapping"])
-        m.setdefault("reference_pack_id", "fibo-core")
-        m.setdefault("reference_pack_sha256", get_bundled_fibo_pack_sha256())
-        op["mapping"] = m
+        op["mapping"] = _normalize_step4_mapping(op["mapping"], knowledge_source)
     if isinstance(op.get("attributes"), list):
         op["attributes"] = [
             _normalize_attr_dict(item) for item in op["attributes"] if isinstance(item, dict)
@@ -192,40 +228,51 @@ def build_source_and_doc_context(
     *,
     parsing_service: ParsingService | None = None,
 ) -> tuple[list[SourceProfile], dict[str, dict[int, str]], list[str]]:
-    """Collect structured SourceProfiles and scan-gated DocumentMap page texts."""
+    """Collect structured SourceProfiles and lazy scan-aware DocumentMap summaries."""
+    _ = parsing_service
     profiles: list[SourceProfile] = []
     parsed_pages: dict[str, dict[int, str]] = {}
     doc_summaries: list[str] = []
-    psvc = parsing_service or ParsingService(workspace_root=workspace_root)
 
     for src in state_store.list_sources(project_id):
         rec = state_store.get_source_record(project_id, src.source_id)
         prof = SourceProfile.model_validate(rec["profile"])
         if prof.tables:
             profiles.append(prof)
-        if rec["document_map"] is None or str(rec["status"]) == "METADATA_ONLY_BINARY_ABSENT":
+        if rec["document_map"] is None:
             continue
         dmap = DocumentMap.model_validate(rec["document_map"])
         approved = {int(p) for p in rec["approved_scan_pages"]} | set(dmap.approved_scan_pages)
         disk_path = resolve_readable_source_path(state_store, workspace_root, project_id, rec)
-        if disk_path is None:
-            continue
-        ir = psvc.parse_document(
-            SourceBlob.from_path(disk_path),
-            sink_class="LOCAL_HUMAN_IO",
-            redaction="off",
-        )
-        safe_pages: dict[int, str] = {
-            pg.page_number: (
-                "" if (pg.needs_ocr and pg.page_number not in approved) else pg.canonical_text
+        unapproved: list[int] = []
+        if str(rec["status"]) == "METADATA_ONLY_BINARY_ABSENT" or disk_path is None:
+            readiness = "BINARY_ABSENT"
+        else:
+            unapproved = sorted(
+                pg.page_number
+                for pg in dmap.pages
+                if pg.is_scanned_or_low_density and pg.page_number not in approved
             )
-            for pg in ir.pages
-        }
-        parsed_pages[src.source_id] = safe_pages
-        parsed_pages[dmap.doc_id] = safe_pages
+            readable_cnt = sum(
+                1
+                for pg in dmap.pages
+                if (not pg.is_scanned_or_low_density or pg.page_number in approved)
+                and pg.char_count > 0
+            )
+            if unapproved and readable_cnt == 0:
+                readiness = "SCAN_UNAPPROVED"
+            elif unapproved:
+                readiness = "PARTIAL_SCAN_UNAPPROVED"
+            elif readable_cnt == 0:
+                readiness = "EMPTY_TEXT"
+            else:
+                readiness = "READY"
+        dmap_summary = _summarize_document_map(
+            dmap, status=readiness, unapproved_pages=unapproved, max_chars=1500
+        )
         doc_summaries.append(
             f"- doc_id={dmap.doc_id} (source={src.source_id}, file={dmap.filename}, "
-            f"pages={dmap.page_count})"
+            f"pages={dmap.page_count})\n  {dmap_summary}"
         )
     return profiles, parsed_pages, doc_summaries
 
@@ -300,8 +347,10 @@ def format_step4_prompt(
         "Documents:\n" + ("\n".join(doc_summaries) if doc_summaries else "- none"),
         "INSTRUCTIONS: All available source schemas and documents are supplied above. "
         "Do NOT call local filesystem or shell tools (`read_file`, `run_command`, etc.). "
-        "If MCP Coordinator tools (`mcp__opendv_broker__*`) are attached, you may use them; "
-        "otherwise propose additive Graph A deltas directly inside JSON matching "
+        "If MCP Coordinator tools (`ground_columns`, `ground_documents`, `search_concepts`, "
+        "`search_fibo`, `propose_ontology_delta`, `dispatch_scout`, `ask_domain_clarification` "
+        "via `mcp__opendv_broker__*`) are attached, use them (call `ground_columns` on tables "
+        "and `ground_documents` on documents); otherwise propose additive Graph A deltas directly "
         "Step4CoordinatorOutput (`proposed_ops`, `clarification_questions`, `summary`) "
         "and finish immediately without committing Graph A. Every item in `proposed_ops` MUST "
         'include `"op_type"` (`AddConcept` with inline `attributes`/`table_bindings` and valid '

@@ -22,6 +22,7 @@ from opendv.models.events import (
     RunStreamEvent,
 )
 from opendv.models.project import (
+    ProjectGlossarySpec,
     ProjectSettingsSnapshot,
     ProjectState,
     ProjectSummary,
@@ -56,7 +57,9 @@ from opendv.service._state_leases import (
     renew_lease_row,
 )
 from opendv.service._state_records import (
+    append_project_glossary_revision_in_tx,
     delete_source_row,
+    get_latest_project_glossary_in_tx,
     get_revision_by_key_row,
     get_revision_row,
     get_source_row,
@@ -106,6 +109,7 @@ def _build_project_state(conn: sqlite3.Connection, row: sqlite3.Row) -> ProjectS
         (f"active_job_lease:{pid}", pid),
     ).fetchone()
     has_active = is_lease_row_live(lease_row, utc_now()) if lease_row is not None else False
+    latest_gloss = get_latest_project_glossary_in_tx(conn, pid)
 
     return ProjectState(
         project_id=pid,
@@ -116,6 +120,12 @@ def _build_project_state(conn: sqlite3.Connection, row: sqlite3.Row) -> ProjectS
             else None
         ),
         active_wave_id=str(row["active_wave_id"]) if row["active_wave_id"] is not None else None,
+        active_glossary_sha256=(
+            latest_gloss.sha256 if latest_gloss is not None and latest_gloss.active else None
+        ),
+        active_glossary_label=(
+            latest_gloss.label if latest_gloss is not None and latest_gloss.active else None
+        ),
         settings_snapshot=_parse_settings_snapshot(str(row["settings_snapshot_json"])),
         source_count=len(src_rows),
         table_count=table_count,
@@ -283,8 +293,10 @@ class ProjectStateManager:
         snapshot_mutator: (
             Callable[[ProjectSettingsSnapshot], ProjectSettingsSnapshot] | None
         ) = None,
+        glossary_spec: ProjectGlossarySpec | None = None,
+        glossary_metadata: RevisionMetadata | None = None,
     ) -> ProjectState:
-        """Atomically update active ontology/wave pointers or project settings snapshot."""
+        """Atomically update active ontology/wave pointers, snapshot, or glossary revision."""
         if settings_snapshot is not None and snapshot_mutator is not None:
             raise OpenDVError(
                 "Cannot supply both settings_snapshot and snapshot_mutator.",
@@ -329,6 +341,15 @@ class ProjectStateManager:
                 """,
                 (next_ont, next_wave, next_settings, now_iso, project_id),
             )
+            if glossary_spec is not None:
+                append_project_glossary_revision_in_tx(
+                    conn,
+                    project_id,
+                    glossary_spec,
+                    metadata=glossary_metadata
+                    or RevisionMetadata(actor="human", reason="project_glossary_update"),
+                    now_iso=now_iso,
+                )
             updated = require_project_row(conn, project_id)
             return _build_project_state(conn, updated)
 

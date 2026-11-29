@@ -32,6 +32,7 @@ from opendv.agents import (
     load_agent_pack_with_config,
     reap_process_tree,
     resolve_model_for_agent,
+    select_sdk_tools,
     unwrap_windows_npm_shim,
 )
 from opendv.agents.cli_subprocess_base import (
@@ -504,18 +505,20 @@ async def test_uat_v25_agt_04_sdk_runner_fail_closed_tool_scoping_and_tokens() -
         module_loader=lambda _n: object(),
         client_factory=lambda _p, _m, _k: _FakeClaudeClient(),
     )
+    step4_req = AgentTurnRequest(
+        run_id="r-sdk-4",
+        agent_id="ontology-first-mate",
+        step="step4",
+        role_kind="coord",
+        prompt="Coordinate discovery",
+    )
+    assert len(select_sdk_tools(step4_req)) == 7
+    assert "ground_documents" in {t["name"] for t in select_sdk_tools(step4_req)}
     res_step4 = await claude_runner.run_turn(
-        AgentTurnRequest(
-            run_id="r-sdk-4",
-            agent_id="ontology-first-mate",
-            step="step4",
-            role_kind="coord",
-            prompt="Coordinate discovery",
-        ),
+        step4_req,
         scout_dispatcher=dispatcher,
     )
-    assert "tools" in captured_calls[-1]
-    assert len(captured_calls[-1]["tools"]) == 6
+    assert "tools" not in captured_calls[-1]
     assert res_step4.token_count_source == "estimated"
     assert res_step4.total_tokens == (
         count_cl100k_tokens("Coordinate discovery") + count_cl100k_tokens(res_step4.text_output)

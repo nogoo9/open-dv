@@ -7,6 +7,7 @@ from collections.abc import Mapping, Sequence
 
 from pydantic import Field
 
+from opendv.grounding.spi import KnowledgeSource
 from opendv.models import grounding as gm
 from opendv.models import ontology as om
 from opendv.models import ontology_deltas as od
@@ -134,11 +135,13 @@ def project_grounding_to_deltas(
     table_id_map: Mapping[str, str],
     receipts_by_id: Mapping[str, GroundingReceipt],
     evolution_locks: Sequence[EvolutionLockSpec] = (),
+    source: KnowledgeSource | None = None,
 ) -> GroundingProjectionResult:
     """Project GroundingResponse into OntologyDelta ops in 4 deterministic steps."""
     cps = {(t.table_id, c.col_name): c for t in table_profiles for c in t.columns}
     st = ProjectionState(
         existing_ontology, response, cps, table_id_map, receipts_by_id, evolution_locks,
+        src=source,
     )
     tables: list[tuple[
         str, gm.TableGroundingResult, list[tuple[gm.ColumnGroundingResult, ColumnProfile | None]],

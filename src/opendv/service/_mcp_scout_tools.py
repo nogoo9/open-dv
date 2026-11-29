@@ -99,7 +99,29 @@ def _load_doc_record_and_path(
 ) -> tuple[dict[str, Any], DocumentMap, Path | None]:
     from pathlib import Path
 
-    rec = ctx.state_store.get_source_record(ctx.project_id, doc_id)
+    resolved_sid = doc_id
+    try:
+        rec = ctx.state_store.get_source_record(ctx.project_id, doc_id)
+    except OpenDVError as exc:
+        if exc.error_code != ErrorCode.RESOURCE_NOT_FOUND:
+            raise
+        matched_pair: tuple[str, dict[str, Any]] | None = None
+        for src in ctx.state_store.list_sources(ctx.project_id):
+            cand_rec = ctx.state_store.get_source_record(ctx.project_id, src.source_id)
+            dm_cand_raw = cand_rec.get("document_map")
+            if dm_cand_raw is None:
+                continue
+            dm_cand = (
+                dm_cand_raw
+                if isinstance(dm_cand_raw, DocumentMap)
+                else DocumentMap.model_validate(dm_cand_raw)
+            )
+            if dm_cand.doc_id == doc_id:
+                matched_pair = (src.source_id, cand_rec)
+                break
+        if matched_pair is None:
+            raise
+        resolved_sid, rec = matched_pair
     if rec.get("status") == "METADATA_ONLY_BINARY_ABSENT":
         raise OpenDVError(
             f"Source binary absent for '{doc_id}'.",
@@ -113,7 +135,7 @@ def _load_doc_record_and_path(
         )
     dm = dm_raw if isinstance(dm_raw, DocumentMap) else DocumentMap.model_validate(dm_raw)
     src_path = (
-        ctx.source_path_resolver(ctx.project_id, doc_id)
+        ctx.source_path_resolver(ctx.project_id, resolved_sid)
         if ctx.source_path_resolver is not None
         else None
     )
@@ -148,28 +170,40 @@ def scout_read_document_pages(
     missing = [n for n in target_nums if n not in page_map]
     is_pdf = dm.format == "pdf"
     if missing:
-        if src_path is None or not src_path.is_file():
-            raise OpenDVError(
-                f"Source file for '{doc_id}' is missing on disk.",
-                error_code=ErrorCode.SOURCE_BINARY_ABSENT,
-            )
-        psvc = ctx.parsing_service or ParsingService(allowed_roots=[src_path.parent])
-        parse_opts = ParseOptions(pages=missing) if is_pdf else None
-        ir = (
-            ctx.parsing_service.parse_document(
-                SourceBlob.from_path(src_path),
-                options=parse_opts,
-                sink_class="LOCAL_HUMAN_IO",
-                redaction="off",
-            )
-            if ctx.parsing_service is not None
-            else psvc.parse_document(
-                src_path,
-                options=parse_opts,
-                sink_class="LOCAL_HUMAN_IO",
-                redaction="off",
-            )
+        cached_irs = getattr(ctx, "parsed_irs", None)
+        cached_ir = (
+            cached_irs.get(doc_id) or cached_irs.get(dm.doc_id)
+            if isinstance(cached_irs, dict)
+            else None
         )
+        if cached_ir is not None:
+            ir = cached_ir
+            psvc = ctx.parsing_service or ParsingService(
+                allowed_roots=[src_path.parent] if src_path is not None else None
+            )
+        else:
+            if src_path is None or not src_path.is_file():
+                raise OpenDVError(
+                    f"Source file for '{doc_id}' is missing on disk.",
+                    error_code=ErrorCode.SOURCE_BINARY_ABSENT,
+                )
+            psvc = ctx.parsing_service or ParsingService(allowed_roots=[src_path.parent])
+            parse_opts = ParseOptions(pages=missing) if is_pdf else None
+            ir = (
+                ctx.parsing_service.parse_document(
+                    SourceBlob.from_path(src_path),
+                    options=parse_opts,
+                    sink_class="LOCAL_HUMAN_IO",
+                    redaction="off",
+                )
+                if ctx.parsing_service is not None
+                else psvc.parse_document(
+                    src_path,
+                    options=parse_opts,
+                    sink_class="LOCAL_HUMAN_IO",
+                    redaction="off",
+                )
+            )
         for pg in ir.pages:
             page_map[pg.page_number] = (
                 "" if (pg.needs_ocr and pg.page_number not in approved) else pg.canonical_text

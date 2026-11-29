@@ -23,6 +23,7 @@ from opendv.models.project import (
     HorizonAssumptionSpec,
     OntologyProposalSpec,
     OntologyWaiverSpec,
+    ProjectGlossarySpec,
     RevisionMetadata,
     StagedCandidateSpec,
 )
@@ -38,6 +39,7 @@ _REV_MODEL_BY_KIND: dict[str, type[BaseModel]] = {
     "concept_memory": ConceptMemorySpec,
     "staged_candidate": StagedCandidateSpec,
     "ontology_proposal": OntologyProposalSpec,
+    "project_glossary": ProjectGlossarySpec,
     "vault_waiver": AntiPatternJustification,
     "ontology_waiver": OntologyWaiverSpec,
 }
@@ -49,6 +51,7 @@ _OPTIONAL_REV_FILES: tuple[tuple[str, str], ...] = (
     ("concept_memory.json", "concept_memory"),
     ("staged_candidates.json", "staged_candidate"),
     ("ontology_proposals.json", "ontology_proposal"),
+    ("project_glossary.json", "project_glossary"),
     ("ontology_waivers.json", "ontology_waiver"),
 )
 

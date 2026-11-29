@@ -46,6 +46,11 @@ from opendv.service.workflows._discovery_run_ctx import (
     format_step4_prompt,
     normalize_step4_raw_op,
 )
+from opendv.service.workflows._ontology_knowledge_ctx import (
+    KnowledgeSourceQueryAdapter,
+    build_reference_knowledge_source,
+)
+from opendv.service.workflows._receipt_verification import resolve_document_map
 from opendv.service.workflows._run_adapters import (
     ServiceRunCheckpointStore,
     ServiceRunEventSink,
@@ -61,6 +66,7 @@ from opendv.service.workflows._run_adapters import (
     release_project_job_lease,
     resolve_harness,
 )
+from opendv.service.workflows._source_docs import resolve_readable_source_path
 
 _DELTA_ADAPTER: TypeAdapter[OntologyDelta] = TypeAdapter(OntologyDelta)
 
@@ -272,11 +278,37 @@ class DiscoveryRunHelper:
                 secret_store=self._secrets,
                 settings_store=self._settings,
             )
+            ref_source = build_reference_knowledge_source(
+                self._state,
+                project_id,
+                fibo_loader=self._matcher.loader,
+            )
+            query_adapter = KnowledgeSourceQueryAdapter(ref_source)
+
+            def _resolve_doc_path(pid: str, doc_or_source_id: str) -> Path | None:
+                try:
+                    rec = self._state.get_source_record(pid, doc_or_source_id)
+                except OpenDVError as exc:
+                    if exc.error_code != ErrorCode.RESOURCE_NOT_FOUND:
+                        raise
+                    rec = None
+                    for src in self._state.list_sources(pid):
+                        cand = self._state.get_source_record(pid, src.source_id)
+                        dm = resolve_document_map(cand)
+                        if dm is not None and dm.doc_id == doc_or_source_id:
+                            rec = cand
+                            break
+                    if rec is None:
+                        return None
+                return resolve_readable_source_path(
+                    self._state, self._workspace_root, pid, cast(dict[str, object], rec)
+                )
+
             broker = JobMcpBroker(
                 project_id=project_id,
                 run_id=run_id,
                 state_store=self._state,
-                bm25_matcher=self._matcher,
+                bm25_matcher=query_adapter,
                 external_gateway=ext_gateway,
                 budget=budget,
                 event_sink=sink,
@@ -284,10 +316,12 @@ class DiscoveryRunHelper:
                     self._state, project_id, self._workspace_root
                 ),
                 parsed_pages=parsed_pages,
+                source_path_resolver=_resolve_doc_path,
                 parsing_service=self._parsing,
                 ontology_rev_id=proj.active_ontology_rev_id,
                 sources_fingerprint=fp,
                 discovery_mode=eff_mode,
+                fibo_source=ref_source,
                 steward_answers=answers,
             )
             prior_events = self._state.tail_run_stream_events(project_id, run_id, since_seq=0)
@@ -370,7 +404,7 @@ class DiscoveryRunHelper:
             ):
                 wrapped_ops: list[ClientAdditiveOp] = []
                 for raw_op in parsed_out.proposed_ops:
-                    norm_op = normalize_step4_raw_op(raw_op)
+                    norm_op = normalize_step4_raw_op(raw_op, knowledge_source=ref_source)
                     op_type = str(norm_op.get("op_type", ""))
                     if op_type not in AGENT_ADDITIVE_OPS:
                         raise OpenDVError(

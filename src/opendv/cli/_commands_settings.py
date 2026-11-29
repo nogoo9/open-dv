@@ -1,22 +1,23 @@
-"""Workspace settings, connection profiles, and project settings CLI subcommands."""
+"""Workspace settings and project settings CLI subcommands."""
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from enum import StrEnum
+from pathlib import Path
 from typing import Annotated, Any
 
 import typer
 
 from opendv.cli._client import CliClient
-from opendv.cli._output import coerce_option_dict, parse_json_arg
-from opendv.cli.commands_core import ProjectOpt, SecretRefsOpt, run_cli_action
+from opendv.cli._commands_profiles import profile_app
+from opendv.cli.commands_core import ProjectOpt, run_cli_action
+from opendv.cli.commands_model import read_workspace_safe_text
 from opendv.models import (
     VALID_MODEL_OVERRIDE_TARGETS,
-    ConnectorConfigPayload,
     ErrorCode,
     OpenDVError,
     ProjectSettingsPatchReq,
-    SourceInspectReq,
     WorkspaceSettings,
 )
 
@@ -82,7 +83,7 @@ class DiscoveryModeOpt(StrEnum):
 
 
 class ClearFieldOpt(StrEnum):
-    """Nullable setting fields clearable via `--clear`."""
+    """Nullable workspace setting fields clearable via `--clear`."""
 
     MAX_TURNS = "max-turns"
     MAX_TOKENS = "max-tokens"
@@ -91,15 +92,15 @@ class ClearFieldOpt(StrEnum):
     ALL = "all"
 
 
-class StructuredAdapterOpt(StrEnum):
-    """Supported structured connector adapter IDs for connection profiles."""
+class ProjectClearFieldOpt(StrEnum):
+    """Nullable project setting fields clearable via `--clear`."""
 
-    SQLITE = "sqlite"
-    DUCKDB = "duckdb"
-    PARQUET = "parquet"
-    CSV = "csv"
-    XLSX = "xlsx"
-    DATABRICKS_UC = "databricks_uc"
+    MAX_TURNS = "max-turns"
+    MAX_TOKENS = "max-tokens"
+    TIMEOUT_SECONDS = "timeout-seconds"
+    MODEL_OVERRIDES = "model-overrides"
+    GLOSSARY = "glossary"
+    ALL = "all"
 
 
 HarnessProviderFlag = Annotated[
@@ -154,6 +155,10 @@ ClearFieldFlag = Annotated[
     list[ClearFieldOpt] | None,
     typer.Option("--clear", help="Clear nullable fields (repeatable)."),
 ]
+ProjectClearFieldFlag = Annotated[
+    list[ProjectClearFieldOpt] | None,
+    typer.Option("--clear", help="Clear nullable project fields (repeatable)."),
+]
 
 _CLEAR_SCALAR_MAP: dict[str, str] = {
     "max-turns": "max_turns",
@@ -164,11 +169,6 @@ _CLEAR_SCALAR_MAP: dict[str, str] = {
 settings_app = typer.Typer(
     name="settings",
     help="Inspect and update workspace settings.",
-    no_args_is_help=True,
-)
-profile_app = typer.Typer(
-    name="profile",
-    help="Manage user-global saved connection profiles.",
     no_args_is_help=True,
 )
 settings_app.add_typer(profile_app, name="profile")
@@ -227,20 +227,20 @@ def _parse_override_flags(
 
 
 def _validate_clear_flags(
-    clear: list[ClearFieldOpt] | None,
+    clear: Sequence[ClearFieldOpt | ProjectClearFieldOpt] | None,
     *,
     max_turns: int | None,
     max_tokens: int | None,
     timeout_seconds: int | None,
     model_override: list[str] | None,
     clear_model_override: list[str] | None,
+    include_glossary_in_all: bool = False,
 ) -> set[str]:
     raw_clears = {item.value for item in (clear or ())}
-    expanded = (
-        {"max-turns", "max-tokens", "timeout-seconds", "model-overrides"}
-        if "all" in raw_clears
-        else raw_clears
-    )
+    all_fields = {"max-turns", "max-tokens", "timeout-seconds", "model-overrides"}
+    if include_glossary_in_all:
+        all_fields.add("glossary")
+    expanded = all_fields if "all" in raw_clears else raw_clears
     scalar_vals: dict[str, int | None] = {
         "max-turns": max_turns,
         "max-tokens": max_tokens,
@@ -278,7 +278,9 @@ def _prepare_settings_mutation(
     timeout_seconds: int | None,
     model_override: list[str] | None,
     clear_model_override: list[str] | None,
-    clear: list[ClearFieldOpt] | None,
+    clear: Sequence[ClearFieldOpt | ProjectClearFieldOpt] | None,
+    include_glossary_in_all: bool = False,
+    allow_empty_when_glossary: bool = False,
 ) -> tuple[dict[str, Any], dict[str, str], list[str], set[str]]:
     updates = _collect_updates(
         {
@@ -296,8 +298,15 @@ def _prepare_settings_mutation(
         timeout_seconds=timeout_seconds,
         model_override=model_override,
         clear_model_override=clear_model_override,
+        include_glossary_in_all=include_glossary_in_all,
     )
-    if not updates and not set_map and not clear_targets and not cleared:
+    if (
+        not allow_empty_when_glossary
+        and not updates
+        and not set_map
+        and not clear_targets
+        and not cleared
+    ):
         raise OpenDVError(
             "At least one setting flag must be provided.",
             error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
@@ -416,152 +425,6 @@ def settings_trust_workspace(
     run_cli_action(ctx, _run)
 
 
-@profile_app.command("list")
-def settings_profile_list(ctx: typer.Context) -> None:
-    """List user-global saved connection profiles."""
-    run_cli_action(ctx, lambda c: c.get_settings().connection_profiles)
-
-
-@profile_app.command("set")
-def settings_profile_set(
-    ctx: typer.Context,
-    name: Annotated[str, typer.Option("--name", help="Unique connection profile name.")],
-    adapter: Annotated[
-        StructuredAdapterOpt,
-        typer.Option("--adapter", help="Structured connector adapter identifier."),
-    ],
-    display_name: Annotated[
-        str | None,
-        typer.Option("--display-name", help="Human-readable label (defaults to --name)."),
-    ] = None,
-    uri: Annotated[
-        str | None,
-        typer.Option(
-            "--uri",
-            help="Source path or host URI (optional for databricks_uc when options.host is set).",
-        ),
-    ] = None,
-    options_json: Annotated[
-        str | None,
-        typer.Option("--options-json", help="Connector options JSON object or file path."),
-    ] = None,
-    secret_ref: SecretRefsOpt = None,
-    selected_tables: Annotated[
-        list[str] | None,
-        typer.Option("--selected-tables", help="Selected table filter (repeatable)."),
-    ] = None,
-    timeout_seconds: Annotated[
-        int,
-        typer.Option("--timeout-seconds", help="Profile inspection timeout in seconds."),
-    ] = 30,
-) -> None:
-    """Create or replace a named user-global connection profile."""
-
-    def _run(client: CliClient) -> dict[str, Any]:
-        clean_name = name.strip()
-        if not clean_name:
-            raise OpenDVError(
-                "Profile --name must not be blank.",
-                error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
-            )
-        opts_raw = parse_json_arg(options_json, label="--options-json", expect_type=dict)
-        opts = coerce_option_dict(opts_raw, label="--options-json")
-        clean_uri = (uri or "").strip()
-        adapter_id = adapter.value
-        if adapter_id == "databricks_uc":
-            host_val = opts.get("host")
-            if not clean_uri and not (isinstance(host_val, str) and host_val.strip()):
-                raise OpenDVError(
-                    "databricks_uc profile requires --uri or a non-empty string options.host.",
-                    error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
-                )
-        elif not clean_uri:
-            raise OpenDVError(
-                f"Adapter '{adapter_id}' requires a non-empty --uri.",
-                error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
-            )
-
-        clean_label = display_name.strip() if display_name and display_name.strip() else clean_name
-        payload = ConnectorConfigPayload(
-            adapter_id=adapter_id,
-            display_name=clean_label,
-            uri_or_path=clean_uri,
-            options=opts,
-            secret_refs=list(secret_ref or ()),
-            selected_tables=list(selected_tables) if selected_tables is not None else None,
-            profile_timeout_seconds=timeout_seconds,
-        )
-        settings = client.get_settings()
-        profiles = dict(settings.connection_profiles)
-        profiles[clean_name] = payload
-        updated = settings.model_copy(update={"connection_profiles": profiles})
-        saved = client.update_settings(updated)
-        return {"name": clean_name, "profile": saved.connection_profiles[clean_name]}
-
-    run_cli_action(ctx, _run)
-
-
-@profile_app.command("delete")
-def settings_profile_delete(
-    ctx: typer.Context,
-    name: Annotated[str, typer.Option("--name", help="Connection profile name to delete.")],
-) -> None:
-    """Delete a saved user-global connection profile."""
-
-    def _run(client: CliClient) -> dict[str, Any]:
-        clean_name = name.strip()
-        settings = client.get_settings()
-        if clean_name not in settings.connection_profiles:
-            raise OpenDVError(
-                f"Connection profile '{clean_name}' not found.",
-                error_code=ErrorCode.RESOURCE_NOT_FOUND,
-            )
-        profiles = dict(settings.connection_profiles)
-        profiles.pop(clean_name)
-        client.update_settings(settings.model_copy(update={"connection_profiles": profiles}))
-        return {"deleted": True, "name": clean_name}
-
-    run_cli_action(ctx, _run)
-
-
-@profile_app.command("test")
-def settings_profile_test(
-    ctx: typer.Context,
-    name: Annotated[str, typer.Option("--name", help="Connection profile name to test.")],
-) -> None:
-    """Inspect and validate a saved connection profile via `sources/inspect`."""
-
-    def _run(client: CliClient) -> Any:
-        clean_name = name.strip()
-        settings = client.get_settings()
-        profile = settings.connection_profiles.get(clean_name)
-        if profile is None:
-            raise OpenDVError(
-                f"Connection profile '{clean_name}' not found.",
-                error_code=ErrorCode.RESOURCE_NOT_FOUND,
-            )
-        opts = dict(profile.options)
-        uri_or_path = profile.uri_or_path.strip()
-        if profile.adapter_id == "databricks_uc":
-            raw_host = opts.get("host")
-            host_str = raw_host.strip() if isinstance(raw_host, str) else ""
-            target = uri_or_path or host_str
-            if target and "://" not in target:
-                target = f"https://{target}"
-            if not host_str and target:
-                opts["host"] = target
-            uri_or_path = target
-        req = SourceInspectReq(
-            kind=profile.adapter_id,
-            uri_or_path=uri_or_path,
-            options=opts,
-            secret_refs=list(profile.secret_refs),
-        )
-        return client.inspect_source(req)
-
-    run_cli_action(ctx, _run)
-
-
 @project_settings_app.command("show")
 def project_settings_show(ctx: typer.Context, project: ProjectOpt) -> None:
     """Show persisted execution settings snapshot for a project."""
@@ -583,11 +446,24 @@ def project_settings_set(
     discovery_mode: DiscoveryModeFlag = None,
     model_override: ModelOverrideFlag = None,
     clear_model_override: ClearModelOverrideFlag = None,
-    clear: ClearFieldFlag = None,
+    glossary: Annotated[
+        Path | None,
+        typer.Option("--glossary", help="Path to YAML glossary file to persist on the project."),
+    ] = None,
+    glossary_label: Annotated[
+        str | None,
+        typer.Option("--glossary-label", help="Optional display label for --glossary."),
+    ] = None,
+    clear: ProjectClearFieldFlag = None,
 ) -> None:
-    """Atomically patch per-project execution settings for future runs."""
+    """Atomically patch per-project execution settings or persisted glossary."""
 
     def _run(client: CliClient) -> Any:
+        if glossary_label is not None and glossary is None:
+            raise OpenDVError(
+                "--glossary-label requires --glossary.",
+                error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
+            )
         patch_dict, set_map, clear_targets, cleared = _prepare_settings_mutation(
             {
                 "harness_provider": harness_provider,
@@ -603,7 +479,14 @@ def project_settings_set(
             model_override=model_override,
             clear_model_override=clear_model_override,
             clear=clear,
+            include_glossary_in_all=True,
+            allow_empty_when_glossary=glossary is not None,
         )
+        if "glossary" in cleared and (glossary is not None or glossary_label is not None):
+            raise OpenDVError(
+                "Cannot combine --glossary/--glossary-label with --clear glossary or --clear all.",
+                error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
+            )
         for flag_key, field_name in _CLEAR_SCALAR_MAP.items():
             if flag_key in cleared:
                 patch_dict[field_name] = None
@@ -613,6 +496,19 @@ def project_settings_set(
             ovr_patch: dict[str, str | None] = {target: None for target in clear_targets}
             ovr_patch.update(set_map)
             patch_dict["model_overrides"] = ovr_patch
+        if "glossary" in cleared:
+            patch_dict["glossary_yaml"] = None
+        elif glossary is not None:
+            ws_root = getattr(client, "workspace_root", None) or Path.cwd()
+            _, glossary_yaml = read_workspace_safe_text(
+                glossary,
+                workspace_root=ws_root,
+                label="--glossary",
+                max_bytes=2_097_152,
+            )
+            patch_dict["glossary_yaml"] = glossary_yaml
+            if glossary_label is not None:
+                patch_dict["glossary_label"] = glossary_label
         patch = ProjectSettingsPatchReq.model_validate(patch_dict)
         return client.update_project_settings(project, patch)
 

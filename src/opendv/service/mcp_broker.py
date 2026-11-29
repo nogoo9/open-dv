@@ -42,6 +42,7 @@ from opendv.models.wire_dtos_discovery import (
     ImageOcrResult,
     ScoutDigest,
 )
+from opendv.service._mcp_doc_grounding_tool import coord_ground_documents
 from opendv.service._mcp_grounding_tool import coord_ground_columns
 from opendv.service._mcp_ports import (
     Bm25MatcherPort,
@@ -190,6 +191,22 @@ def _build_coord_server(ctx: BrokerToolContext) -> MCPServer:
             ctx,
             table_ids=table_ids,
             column_offset=column_offset,
+            steward_notes=steward_notes,
+            max_choices=max_choices,
+        )
+
+    @srv.tool()
+    def ground_documents(
+        doc_ids: list[str] | None = None,
+        mention_offset: int = 0,
+        steward_notes: dict[str, str] | None = None,
+        max_choices: int = 3,
+    ) -> dict[str, Any]:
+        """Synchronously ground unstructured documents (<= 64 KB) and mint receipts."""
+        return coord_ground_documents(
+            ctx,
+            doc_ids=doc_ids,
+            mention_offset=mention_offset,
             steward_notes=steward_notes,
             max_choices=max_choices,
         )

@@ -15,11 +15,13 @@ from opendv.models.errors import ErrorCode, OpenDVError
 from opendv.models.project import (
     BundleProjectSnapshot,
     ImportReadinessReport,
+    ProjectGlossarySpec,
     TargetManifest,
     validate_project_id,
 )
 from opendv.models.sources import (
     ConnectorConfigPayload,
+    DocumentMap,
     SourceProfile,
     SourceStatus,
 )
@@ -362,12 +364,34 @@ def import_project_bundle(
                 unverified_receipt_ids.append(ocr_rec.receipt_id)
 
         if prevalidated.grounding_receipts:
+            from opendv.service.workflows._receipt_verification import (
+                verify_pack_digest,
+                verify_receipt_target_scope,
+            )
+
             bundled_sha = get_bundled_fibo_pack_sha256()
             table_fp_map = {
                 t.table_id: prof.schema_fingerprint
                 for prof in prevalidated.profiles_by_src.values()
                 for t in prof.tables
             }
+            glossary_digests = frozenset(
+                payload_obj.sha256.strip().lower()
+                for _rid, rk, _rkey, _parent, payload_obj, _meta in prevalidated.validated_revs
+                if rk == "project_glossary"
+                and isinstance(payload_obj, ProjectGlossarySpec)
+                and payload_obj.active
+                and payload_obj.sha256.strip()
+            )
+            doc_maps_by_id: dict[str, DocumentMap] = dict(prevalidated.doc_maps_by_id)
+            absent_doc_ids: set[str] = set(missing_set)
+            for src in snapshot.sources:
+                dm_src = prevalidated.doc_maps_by_id.get(src.source_id)
+                if dm_src is not None:
+                    doc_maps_by_id[src.source_id] = dm_src
+                    doc_maps_by_id[dm_src.doc_id] = dm_src
+                    if src.source_id in missing_set:
+                        absent_doc_ids.add(dm_src.doc_id)
             for g_rec in prevalidated.grounding_receipts:
                 imported_rec = g_rec.model_copy(update={"provenance": "imported_unverified"})
                 state_store.append_event_or_receipt(
@@ -376,10 +400,19 @@ def import_project_bundle(
                     run_id=None,
                     payload=imported_rec,
                 )
-                if (
-                    g_rec.reference_pack_sha256 != bundled_sha
-                    or table_fp_map.get(g_rec.table_id) != g_rec.schema_fingerprint
-                ):
+                digest_ok = verify_pack_digest(
+                    g_rec,
+                    expected_fibo_sha256=bundled_sha,
+                    allowed_glossary_digests=glossary_digests,
+                )
+                scope_ok = verify_receipt_target_scope(
+                    g_rec,
+                    None,
+                    table_fp_map=table_fp_map,
+                    doc_maps_by_id=doc_maps_by_id,
+                    absent_doc_ids=absent_doc_ids,
+                )
+                if not (digest_ok and scope_ok):
                     unverified_receipt_ids.append(g_rec.receipt_id)
 
         for audit_rec in prevalidated.audit_records:

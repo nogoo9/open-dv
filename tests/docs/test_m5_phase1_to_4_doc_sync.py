@@ -31,6 +31,7 @@ ACTIVE_V2_DOCS = [
     "docs/components/parsing/contributor-guide.md",
     "docs/designs/SITEMAP.md",
     "docs/designs/ontology-grounding-engine-and-fibo-pack.md",
+    "docs/designs/unstructured-ontology-grounding-and-step4-unification.md",
     "docs/designs/unstructured-parsing-engine.md",
     "docs/designs/v2-clean-sheet-architecture.md",
     "docs/designs/v2-workbench-ui-design.md",

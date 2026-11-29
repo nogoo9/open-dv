@@ -68,26 +68,72 @@ class GroundingReceipt(StrictModel):
         default_factory=lambda: f"grnd_{uuid4().hex[:16]}",
         min_length=1,
     )
-    target_kind: Literal["table_anchor", "column"]
-    table_id: str = Field(min_length=1)
+    target_kind: Literal["table_anchor", "column", "document_concept", "document_table"]
+    table_id: str | None = None
     source_column: str | None = None
-    schema_fingerprint: str = Field(min_length=1)
+    schema_fingerprint: str | None = None
+    doc_id: str | None = None
+    doc_sha256: str | None = None
+    page_number: int | None = Field(default=None, ge=1)
     standard_uri: str
     reference_pack_id: str
-    reference_pack_sha256: str
+    reference_pack_sha256: str = Field(min_length=1)
     confidence: Decimal = Field(ge=Decimal("0"), le=Decimal("1"))
     mapping_type: Literal["skos:exactMatch", "skos:closeMatch", "skos:relatedMatch"]
     table_anchor_uri: str | None = None
     provenance: Literal["server_verified", "imported_unverified"] = "server_verified"
 
     @model_validator(mode="after")
-    def _validate_target_source_column(self) -> GroundingReceipt:
-        has_source_col = self.source_column is not None
-        non_blank = self.source_column is not None and bool(self.source_column.strip())
-        if self.target_kind == "column" and not non_blank:
-            raise ValueError("source_column must be non-blank when target_kind == 'column'")
-        if self.target_kind == "table_anchor" and has_source_col:
-            raise ValueError("source_column must be None when target_kind == 'table_anchor'")
+    def _validate_target_fields(self) -> GroundingReceipt:
+        if not self.reference_pack_sha256.strip():
+            raise ValueError("reference_pack_sha256 must be non-blank")
+        if self.target_kind in ("table_anchor", "column"):
+            if self.table_id is None or not self.table_id.strip():
+                raise ValueError(
+                    f"table_id must be non-blank for target_kind == '{self.target_kind}'"
+                )
+            if self.schema_fingerprint is None or not self.schema_fingerprint.strip():
+                raise ValueError(
+                    f"schema_fingerprint must be non-blank for target_kind == '{self.target_kind}'"
+                )
+            if (
+                self.doc_id is not None
+                or self.doc_sha256 is not None
+                or self.page_number is not None
+            ):
+                raise ValueError(
+                    "doc_id, doc_sha256, and page_number must be None for "
+                    f"target_kind == '{self.target_kind}'"
+                )
+            has_col = self.source_column is not None
+            non_blank_col = self.source_column is not None and bool(self.source_column.strip())
+            if self.target_kind == "column" and not non_blank_col:
+                raise ValueError("source_column must be non-blank when target_kind == 'column'")
+            if self.target_kind == "table_anchor" and has_col:
+                raise ValueError("source_column must be None when target_kind == 'table_anchor'")
+        else:
+            if self.doc_id is None or not self.doc_id.strip():
+                raise ValueError(
+                    f"doc_id must be non-blank for target_kind == '{self.target_kind}'"
+                )
+            if self.doc_sha256 is None or not self.doc_sha256.strip():
+                raise ValueError(
+                    f"doc_sha256 must be non-blank for target_kind == '{self.target_kind}'"
+                )
+            if self.page_number is None or self.page_number < 1:
+                raise ValueError(
+                    f"page_number >= 1 required for target_kind == '{self.target_kind}'"
+                )
+            if (
+                self.table_id is not None
+                or self.schema_fingerprint is not None
+                or self.source_column is not None
+                or self.table_anchor_uri is not None
+            ):
+                raise ValueError(
+                    "table_id, schema_fingerprint, source_column, and table_anchor_uri "
+                    f"must be None for target_kind == '{self.target_kind}'"
+                )
         return self
 
 

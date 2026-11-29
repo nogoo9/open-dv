@@ -256,9 +256,20 @@ def _strip_outline_pii(
     return cleaned
 
 
-def _summarize_document_map(dmap: DocumentMap, snippets: Sequence[str] = ()) -> str:
+def _summarize_document_map(
+    dmap: DocumentMap,
+    snippets: Sequence[str] = (),
+    *,
+    status: str | None = None,
+    unapproved_pages: Sequence[int] = (),
+    max_chars: int = 1500,
+) -> str:
     clean_name = _strip_pii_clean(dmap.filename) or "document"
     parts = [f"Document {clean_name} ({dmap.format}, {dmap.page_count} pages)"]
+    if status is not None:
+        parts.append(f"Readiness: {status}")
+    if unapproved_pages:
+        parts.append("Unapproved scan pages: " + ", ".join(str(p) for p in unapproved_pages))
     outlines = [
         clean_t
         for node in dmap.outline[:8]
@@ -283,7 +294,13 @@ def _summarize_document_map(dmap: DocumentMap, snippets: Sequence[str] = ()) -> 
     clean_snippets = [clean_s for s in snippets if (clean_s := _strip_pii_clean(s))]
     if clean_snippets:
         parts.append("Context: " + " | ".join(clean_snippets[:6]))
-    return "\n".join(parts)
+    summary = "\n".join(parts)
+    if len(summary) <= max_chars:
+        return summary
+    total_bytes = len(summary.encode("utf-8"))
+    kept = summary[: max(1, max_chars - 32)]
+    trunc_bytes = max(1, total_bytes - len(kept.encode("utf-8")))
+    return f"{kept}... [truncated_bytes={trunc_bytes}]"
 
 
 class ParsingService:
