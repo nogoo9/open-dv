@@ -1,6 +1,6 @@
 # Open-DV Project State Contributor Guide (`src/opendv/project/`)
 
-> **User Guide:** [`user-guide.md`](user-guide.md) · **Architecture Design:** [`project-state-component.md`](../../designs/project-state-component.md) · **Repo Constitution:** [`AGENTS.md`](../../../AGENTS.md)
+> **User Guide:** [`user-guide.md`](user-guide.md) Â· **Architecture Design:** [`project-state-component.md`](../../designs/project-state-component.md) Â· **Repo Constitution:** [`AGENTS.md`](../../../AGENTS.md)
 
 This guide is for contributors modifying or extending **`src/opendv/project/`** (Layer 2) and its Layer-1 (`models/project_spi.py`, `_security_guards.py`, `errors.py`), Layer-4 (`service/bundles/`, `app_service.py`), and Layer-5 (`api/`, `cli/`, `web/`) integration surfaces.
 
@@ -20,13 +20,13 @@ This guide is for contributors modifying or extending **`src/opendv/project/`** 
 
 ```text
 Layer 5: cli / api          (REST routes, Typer CLI _commands_project, stdio MCP; BANNED from opendv.project)
-   │
+   â”‚
 Layer 4: service            (OpenDVService, bundles/ v2 codecs, workflows/*; ONLY caller of opendv.project; sqlite3 BANNED)
-   │
+   â”‚
 Layer 3: agents | modeling  (Siblings; BANNED from opendv.project)
-   │
-Layer 2: project            <── THIS COMPONENT: ProjectService, ProjectStore (13), RuntimeCoordinationStore (16)
-         │  peers: grounding | parsing | sources | verifier | storage (ZERO cross-imports with project)
+   â”‚
+Layer 2: project            <â”€â”€ THIS COMPONENT: ProjectService, ProjectStore (13), RuntimeCoordinationStore (16)
+         â”‚  peers: grounding | parsing | sources | verifier | storage (ZERO cross-imports with project)
 Layer 1: models             (project_spi.py, _security_guards.py, errors.py, project.py, sources.py)
 ```
 
@@ -80,7 +80,7 @@ Every `.py` module below stays strictly below `5,000` `cl100k_base` tokens (`D16
 
 | Layer | File(s) | Role Relative to `opendv.project` |
 | :--- | :--- | :--- |
-| **Layer 1 (`models`)** | `project_spi.py`, `_security_guards.py`, `errors.py`, `project.py`, `sources.py`, `wire_dtos_{vault,discovery,readiness}.py` | `18` `ArtifactKind` policies, `WaveRecord`, `ProjectChangeSet`, `InputProvenance`, `O_NOFOLLOW`/`stop_roots`/`ZipInfo` guards (excluded from `models/__init__.py` for `D16`), `36` `ErrorCode`s + `ProblemDetails.context`, `approved_scan_pages`, `StoreDiagnostics`. |
+| **Layer 1 (`models`)** | `project_spi.py`, `_security_guards.py`, `errors.py`, `project.py`, `sources.py`, `wire_dtos_{vault,discovery,readiness}.py` | `19` `ArtifactKind` policies, `WaveRecord`, `ProjectChangeSet`, `InputProvenance`, `O_NOFOLLOW`/`stop_roots`/`ZipInfo` guards (excluded from `models/__init__.py` for `D16`), `36` `ErrorCode`s + `ProblemDetails.context`, `approved_scan_pages`, `StoreDiagnostics`. |
 | **Layer 4 (`service`)** | `app_service.py`, `_project_facade.py`, `os_platform.py`, `bundles/{zip_guard,exporter,importer,_bundle_validate}.py`, `workflows/*` | `OpenDVService` composition root (`close()`), streaming `.opendv.zip` v2 codecs (`64 KB` chunks, `MAX_BUNDLE_ENTRIES = 500`, `target_manifest.json` exemption), workflow orchestration via `asyncio.to_thread()`. |
 | **Layer 5 (`api`, `cli`, `web`)** | `api/routes_projects.py`, `api/_routes_vault_storage.py`, `cli/_commands_project.py`, `cli/_commands_settings.py`, `cli/mcp_stdio.py`, `cli/_mcp_surface_{project,lifecycle}.py`, `cli/_mcp_resources.py`, `web/src/` | `6` new REST routes + `StreamingResponse` bundle + lifespan `close()`, `72` CLI subcommands (`13` groups), unified stdio MCP (`--profile` x `--capability`), React 19 `web/` cutover (`open_wave_id`, `latest_sealed_wave_id`, `active_vault_ir_rev_id`). |
 

@@ -1,6 +1,6 @@
 # Open-DV Project State User Guide (`opendv.project`)
 
-> **Component README:** [`README.md`](README.md) · **Contributor Guide:** [`contributor-guide.md`](contributor-guide.md) · **Architecture Design:** [`project-state-component.md`](../../designs/project-state-component.md) · **Full CLI Reference:** [`16-cli-reference.md`](../../16-cli-reference.md)
+> **Component README:** [`README.md`](README.md) Â· **Contributor Guide:** [`contributor-guide.md`](contributor-guide.md) Â· **Architecture Design:** [`project-state-component.md`](../../designs/project-state-component.md) Â· **Full CLI Reference:** [`16-cli-reference.md`](../../16-cli-reference.md)
 
 The Open-DV Project State Component (`src/opendv/project/` + Layer-4 `OpenDVService` & `service/bundles/` + Layer-5 CLI/REST/MCP surfaces) provides ACID per-project SQLite WAL persistence, explicit multi-wave sealing (`OPEN -> SEALED`), volatile runtime lease/event coordination, portable `.opendv.zip` v2 archives, and least-privilege `opendv mcp serve` access across Windows and POSIX hosts.
 
@@ -22,13 +22,13 @@ The Open-DV Project State Component (`src/opendv/project/` + Layer-4 `OpenDVServ
 
 ```text
 Layer 5: cli / api          (Typer CLI 72 subcommands, FastAPI REST :8420, unified stdio opendv mcp serve)
-   │
+   â”‚
 Layer 4: service            (OpenDVService, streaming .opendv.zip v2 bundles/, Steps 1-7 workflows; zero sqlite3)
-   │
+   â”‚
 Layer 3: agents | modeling  (Step 4/6 agent orchestration & DV 2.0 CEGAR modeling; never imports opendv.project)
-   │
-Layer 2: project            <── THIS COMPONENT: ProjectService, ProjectStore (13), RuntimeCoordinationStore (16)
-         │  peers: sources | grounding | parsing | verifier | storage (ZERO cross-imports with project)
+   â”‚
+Layer 2: project            <â”€â”€ THIS COMPONENT: ProjectService, ProjectStore (13), RuntimeCoordinationStore (16)
+         â”‚  peers: sources | grounding | parsing | verifier | storage (ZERO cross-imports with project)
 Layer 1: models             (project_spi.py, _security_guards.py, 36 ErrorCodes, ProblemDetails.context, DTOs)
 ```
 
@@ -47,7 +47,7 @@ flowchart LR
   - `waves`: Ordered `OPEN` / `SEALED` wave lifecycle (`wave_1..N`, partial unique index enforcing `<= 1` `OPEN` wave, `certification_status`, `frozen_consent_json`, `sealed_at`).
   - `wave_pinned_revisions`: Immutable bindings `(wave_id, revision_id, role, source_id)` with indexed `source_id` lookups.
   - `sources`: Attached source metadata, sanitized `connector_config_json`, `active_profile_rev_id`, `active_doc_map_rev_id`, and `approved_scan_pages_json`.
-  - `artifacts`: Typed revision envelopes across `18` closed `core.*` `ArtifactKind`s (`content_sha256` JCS digest, `input_provenance_json`, `is_active`, immutable `sources/<source_id>/<revision_id>/<safe_filename>` attachments).
+  - `artifacts`: Typed revision envelopes across `19` closed `core.*` `ArtifactKind`s (`content_sha256` JCS digest, `input_provenance_json`, `is_active`, immutable `sources/<source_id>/<revision_id>/<safe_filename>` attachments).
 - **Volatile Workspace Coordination (`.opendv/.runtime/runtime.sqlite`, `4` tables):**
   - `leases`: Bounded-TTL `active_job_lease`, exclusive `duckdb_write`, and shared `duckdb_export_read` rows (`< 1 ms` `list_active_leases()`).
   - `control_signals`: Ordered run signals (`pause`, `hint`, `raise-budget`, `accept-best`) polled by `WHERE seq > ?`.
@@ -131,7 +131,7 @@ If an older workspace still contains a legacy `.opendv/project.sqlite` file at t
   - `steward_full`: Unlocks all `17` lifecycle tools (including `seal=True`), all `17` state tools (including `artifact_put` validated against Layer-1 `StrictModel` + server JCS, `wave_seal`, `lease_release`, `project_init`/`delete`/`import`, `settings_patch`), and `--allow-unredacted` on parsing tools. Never bypasses `409 WAVE_SEALED`, CAS, active leases, or PII/path guards.
 - **Bounds & `opendv://` Resources:** Tool inputs cap at **`2 MB`** (`2,097,152` bytes); paginated collections (`artifact_list` default `limit=50`, max `200`, opaque `base64url` `cursor`), `storage_compile`, `artifact_get`, and `resources/read` enforce a **`<= 64 KB`** (`65,536` bytes) JSON response cap (returning `{truncated: true, total_bytes, sha256, summary, hint}` or `SpilloverRef` in `--spill-dir` for parsing outputs). `resources/list` emits `<= 25` concrete URIs separately from `5` `resources/templates/list` patterns (`opendv://projects/{project_id}`, `.../waves`, `.../waves/{wave_id}`, `.../artifacts/{kind}/{key}`, `.../sources`).
 
-### 4.4 Canonical `ArtifactKind` Governance Policies (`18` Closed `core.*` Kinds)
+### 4.4 Canonical `ArtifactKind` Governance Policies (`19` Closed `core.*` Kinds)
 
 | `ArtifactKind` | Scope | Mutability | Binary? | Export Policy | Sealed Wave Policy |
 | :--- | :--- | :--- | :---: | :--- | :--- |
@@ -139,6 +139,7 @@ If an older workspace still contains a legacy `.opendv/project.sqlite` file at t
 | `core.source_profile`, `core.document_map` | `source` | `immutable` | `False` | `core_project_state` | `freeze` |
 | `core.source_attachment` | `source` | `immutable` | `True` | `full_demo` | `freeze` |
 | `core.concept_memory` | `project` | `mutable` | `False` | `core_project_state` | `freeze` |
+| `core.project_glossary` | `project` | `mutable` | `False` | `core_project_state` | `freeze` |
 | `core.staged_candidate`, `core.ontology_proposal` | `wave` | `mutable` | `False` | `core_project_state` | `freeze` |
 | `core.vault_waiver`, `core.ontology_waiver` | `wave` | `append_only` | `False` | `core_project_state` | `freeze` |
 | `core.target_manifest` | `wave` | `append_only` | `False` | `core_project_state` | `append_only` |
