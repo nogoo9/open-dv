@@ -17,10 +17,18 @@ from opendv.models.grounding import (
     TableAnchorCandidate,
     TableGroundingResult,
 )
+from opendv.models.json_hasher import sha256_jcs
 from opendv.models.ontology import GraphAOntology
 from opendv.models.ontology_deltas import OntologyDelta
-from opendv.models.project import EvolutionLockSpec
+from opendv.models.project import EvolutionLockSpec, RevisionMetadata
+from opendv.models.project_spi import ArtifactKind, ArtifactWriteOp
 from opendv.models.sources import SourceProfile, TableProfile
+from opendv.service._mcp_ports import (
+    commit_project_artifacts,
+    latest_artifact_payload,
+    list_all_project_artifacts,
+    load_source_profiles_for_wave,
+)
 from opendv.service._mcp_tools import BrokerToolContext
 from opendv.service.workflows._grounding_projection import project_grounding_to_deltas
 from opendv.service.workflows._ontology_knowledge_ctx import (
@@ -63,28 +71,23 @@ def _parse_steward_notes(
 def _hydrate_ontology_and_locks(
     ctx: BrokerToolContext, domain_namespace: str
 ) -> tuple[GraphAOntology, list[EvolutionLockSpec]]:
-    ont_revs = ctx.state_store.list_revisions(ctx.project_id, rev_kind="ontology_version")
-    if ont_revs:
-        raw_ont = ont_revs[-1].get("payload", ont_revs[-1].get("payload_json"))
-        existing_ont = (
-            raw_ont
-            if isinstance(raw_ont, GraphAOntology)
-            else GraphAOntology.model_validate(raw_ont)
+    raw_ont = latest_artifact_payload(ctx.project_service, ctx.project_id, ArtifactKind.ONTOLOGY)
+    existing_ont = (
+        GraphAOntology.model_validate(raw_ont)
+        if raw_ont is not None
+        else GraphAOntology(ontology_version="0.0.0", domain_namespace=domain_namespace)
+    )
+    locks = [
+        EvolutionLockSpec.model_validate(art.payload)
+        for art in list_all_project_artifacts(
+            ctx.project_service,
+            ctx.project_id,
+            kind=ArtifactKind.EVOLUTION_LOCK,
+            is_active_only=False,
+            include_payload=True,
         )
-    else:
-        existing_ont = GraphAOntology(
-            ontology_version="0.0.0", domain_namespace=domain_namespace
-        )
-
-    locks: list[EvolutionLockSpec] = []
-    for row in ctx.state_store.list_revisions(ctx.project_id, rev_kind="evolution_lock"):
-        raw_l = row.get("payload", row.get("payload_json"))
-        if raw_l is not None:
-            locks.append(
-                raw_l
-                if isinstance(raw_l, EvolutionLockSpec)
-                else EvolutionLockSpec.model_validate(raw_l)
-            )
+        if art.payload is not None
+    ]
     return existing_ont, locks
 
 
@@ -92,12 +95,31 @@ def _mint_receipts_for_response(
     ctx: BrokerToolContext,
     response: GroundingResponse,
     *,
-    source: KnowledgeSource | None = None,
     table_id_map: dict[str, str],
     table_fp_map: dict[str, str],
+    wave_id: str | None,
+    source: KnowledgeSource | None = None,
 ) -> tuple[GroundingResponse, dict[str, GroundingReceipt]]:
     receipts_by_id: dict[str, GroundingReceipt] = {}
+    write_ops: list[ArtifactWriteOp] = []
     updated_tables: list[TableGroundingResult] = []
+
+    def _stage_receipt(rcpt: GroundingReceipt) -> None:
+        payload = rcpt.model_dump(mode="json")
+        write_ops.append(
+            ArtifactWriteOp(
+                revision_id=rcpt.receipt_id,
+                kind=ArtifactKind.GROUNDING_RECEIPT,
+                key=rcpt.receipt_id,
+                wave_id=wave_id,
+                run_id=ctx.run_id,
+                content_sha256=sha256_jcs(payload),
+                payload=payload,
+                metadata=RevisionMetadata(actor="system", reason="ground_columns"),
+                deactivate_prior_active=False,
+            )
+        )
+        receipts_by_id[rcpt.receipt_id] = rcpt
 
     for tbl_res in response.tables:
         tid = (
@@ -135,13 +157,7 @@ def _mint_receipts_for_response(
                     table_anchor_uri=anc.entry_id,
                     provenance="server_verified",
                 )
-                ctx.state_store.append_event_or_receipt(
-                    ctx.project_id,
-                    record_kind="grounding_receipt",
-                    run_id=ctx.run_id,
-                    payload=rcpt,
-                )
-                receipts_by_id[rcpt.receipt_id] = rcpt
+                _stage_receipt(rcpt)
                 updated_anchors.append(
                     anc.model_copy(update={"grounding_receipt_id": rcpt.receipt_id})
                 )
@@ -180,13 +196,7 @@ def _mint_receipts_for_response(
                     table_anchor_uri=top_anchor_uri,
                     provenance="server_verified",
                 )
-                ctx.state_store.append_event_or_receipt(
-                    ctx.project_id,
-                    record_kind="grounding_receipt",
-                    run_id=ctx.run_id,
-                    payload=rcpt,
-                )
-                receipts_by_id[rcpt.receipt_id] = rcpt
+                _stage_receipt(rcpt)
                 updated_cols.append(
                     col_res.model_copy(update={"grounding_receipt_id": rcpt.receipt_id})
                 )
@@ -203,6 +213,14 @@ def _mint_receipts_for_response(
             )
         )
 
+    if write_ops:
+        commit_project_artifacts(
+            ctx.project_service,
+            ctx.project_id,
+            run_id=ctx.run_id,
+            writes=write_ops,
+            expected_lease_epoch=ctx.expected_lease_epoch,
+        )
     return response.model_copy(update={"tables": updated_tables}), receipts_by_id
 
 
@@ -345,21 +363,14 @@ def coord_ground_columns(
             run_id=ctx.run_id,
         )
 
-    proj = ctx.state_store.get_project(ctx.project_id)
+    view, loaded_profiles = load_source_profiles_for_wave(
+        ctx.project_service, ctx.project_id, wave_id=ctx.wave_id
+    )
     source_profiles: list[SourceProfile] = []
     table_profiles: list[TableProfile] = []
     table_fp_map: dict[str, str] = {}
     table_id_map: dict[str, str] = {}
-    for src in ctx.state_store.list_sources(ctx.project_id):
-        rec = ctx.state_store.get_source_record(ctx.project_id, src.source_id)
-        prof_raw = rec.get("profile")
-        if prof_raw is None:
-            continue
-        prof = (
-            prof_raw
-            if isinstance(prof_raw, SourceProfile)
-            else SourceProfile.model_validate(prof_raw)
-        )
+    for prof in loaded_profiles:
         if prof.tables:
             source_profiles.append(prof)
             for tbl in prof.tables:
@@ -380,7 +391,7 @@ def coord_ground_columns(
     t_notes, c_notes, g_notes = _parse_steward_notes(steward_notes)
     request = source_profiles_to_grounding_request(
         source_profiles,
-        project_state=proj,
+        project_state=None,
         table_ids=set(table_ids) if table_ids is not None else None,
         table_steward_notes=t_notes,
         column_steward_notes=c_notes,
@@ -403,21 +414,26 @@ def coord_ground_columns(
                 run_id=ctx.run_id,
             )
 
-    existing_ont, locks = _hydrate_ontology_and_locks(ctx, proj.domain_namespace)
+    existing_ont, locks = _hydrate_ontology_and_locks(ctx, view.domain_namespace)
     overlay = build_project_knowledge_source(
-        ctx.state_store,
+        ctx.project_service,
         ctx.project_id,
         run_id=ctx.run_id,
         base_source=ctx.fibo_source,
         fibo_loader=getattr(ctx.bm25_matcher, "loader", None),
-        discovery_mode=ctx.discovery_mode,
         steward_answers=ctx.steward_answers,
+        discovery_mode=ctx.discovery_mode,
     )
     engine = ColumnGroundingEngine(overlay)
     draft = engine.ground_symbolic(request)
     raw_resp = engine.finalize(request, draft, rerank_results=None)
     updated_resp, receipts_by_id = _mint_receipts_for_response(
-        ctx, raw_resp, source=overlay, table_id_map=table_id_map, table_fp_map=table_fp_map
+        ctx,
+        raw_resp,
+        source=overlay,
+        table_id_map=table_id_map,
+        table_fp_map=table_fp_map,
+        wave_id=ctx.wave_id or view.open_wave_id,
     )
 
     proj_res = project_grounding_to_deltas(
@@ -427,7 +443,6 @@ def coord_ground_columns(
         table_id_map=table_id_map,
         receipts_by_id=receipts_by_id,
         evolution_locks=locks,
-        source=overlay,
     )
     resp_keys = [t.table_id or t.table_name for t in updated_resp.tables]
     deltas_by_table = _partition_deltas_by_table(proj_res.suggested_deltas, resp_keys)

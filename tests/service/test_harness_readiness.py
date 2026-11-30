@@ -22,12 +22,12 @@ from opendv.models import (
     OpenDVError,
     WorkspaceSettings,
 )
+from opendv.project import SqliteRuntimeStore
 from opendv.service import HarnessService, OpenDVService, SettingsService, scoped_env_first
 from opendv.service._remediation import build_remediation
 from opendv.service.readiness import HarnessReadinessService
 from opendv.service.secrets import KeyringSecretStore
 from opendv.service.settings_store import SettingsStore
-from opendv.service.state_store import ProjectStateManager
 from opendv.service.workflows._harness_factory import resolve_harness
 from tests.helpers.secret_backends import InMemoryKeyringBackend, OwnerAclStateHelper
 
@@ -65,7 +65,7 @@ class _RecordingStubHarness(AgentHarnessPort):
 
 
 def test_build_remediation_total_coverage_and_switch_order() -> None:
-    """build_remediation handles all 34 ErrorCodes and deterministic switch-provider order."""
+    """build_remediation handles all 36 ErrorCodes and deterministic switch-provider order."""
     for code in ErrorCode:
         rem = build_remediation(code)
         assert rem.summary
@@ -144,8 +144,7 @@ async def test_readiness_tier1_tier2_cache_clearing_and_single_flight(tmp_path: 
         keyring_backend=kr,
         environ=env,
     )
-    state_mgr = ProjectStateManager(ws)
-    state_mgr.initialize()
+    runtime_store = SqliteRuntimeStore(ws / ".opendv")
 
     probe_gate = asyncio.Event()
     probe_started = asyncio.Event()
@@ -165,7 +164,7 @@ async def test_readiness_tier1_tier2_cache_clearing_and_single_flight(tmp_path: 
     readiness = HarnessReadinessService(
         settings_store=settings_store,
         secret_store=secret_store,
-        db_path=state_mgr.db_path,
+        runtime_store=runtime_store,
         which_fn=lambda cmd: f"/bin/{cmd}" if cmd == "claude" else None,
         find_spec_fn=lambda name: object() if name == "anthropic" else None,
         probe_fn=fake_probe,
@@ -260,13 +259,12 @@ async def test_passive_wrapper_secret_invalidation_and_doctor(tmp_path: Path) ->
         ]
     )
     secret_store = KeyringSecretStore(ws, state_dir=state_dir, settings_store=settings_store, environ={})
-    state_mgr = ProjectStateManager(ws)
-    state_mgr.initialize()
+    runtime_store = SqliteRuntimeStore(ws / ".opendv")
 
     readiness = HarnessReadinessService(
         settings_store=settings_store,
         secret_store=secret_store,
-        db_path=state_mgr.db_path,
+        runtime_store=runtime_store,
         which_fn=lambda cmd: f"/bin/{cmd}" if cmd == "claude" else None,
         find_spec_fn=lambda name: object() if name == "anthropic" else None,
     )
@@ -349,7 +347,7 @@ async def test_standalone_settings_and_harness_components(tmp_path: Path) -> Non
         readiness_service=HarnessReadinessService(
             settings_store=settings_store,
             secret_store=secret_store,
-            db_path=ws / ".opendv" / "project.sqlite",
+            runtime_store=SqliteRuntimeStore(ws / ".opendv"),
             which_fn=lambda cmd: f"/bin/{cmd}" if cmd == "claude" else None,
             find_spec_fn=lambda name: object() if name == "anthropic" else None,
         ),

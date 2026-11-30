@@ -17,7 +17,12 @@ from opendv.models.diagnostics import (
 from opendv.models.modeling_preferences import ModelingPreferences
 from opendv.models.ontology import ConceptTableBinding, ExternalMapping
 from opendv.models.ontology_deltas import OntologyDelta
-from opendv.models.policy import VALID_MODEL_OVERRIDE_TARGETS, CegarPolicy, ModelTier
+from opendv.models.policy import (
+    VALID_MODEL_OVERRIDE_TARGETS,
+    VALID_V6B_RULE_IDS,
+    CegarPolicy,
+    ModelTier,
+)
 from opendv.models.sources import ConnectorConfigPayload, SourceSummary
 
 PROJECT_ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
@@ -47,6 +52,7 @@ DbtSqlDialect = Literal[
 SecretBackend = Literal["keyring", "user_state_file"]
 SecretPrecedence = Literal["store_first", "env_first"]
 DiscoveryMode = Literal["incremental_new", "incremental_reverify", "full_rebuild"]
+ActorKind = Literal["human", "agent", "system"]
 
 
 def validate_project_id(value: str) -> str:
@@ -133,6 +139,12 @@ class WorkspaceSettings(StrictModel):
     def _validate_strict_tier_lock(self) -> WorkspaceSettings:
         if self.cegar_policy == "strict" and self.v7_critic_tier != "FRONTIER_CRITIC":
             raise ValueError("v7_critic_tier must be FRONTIER_CRITIC when cegar_policy is strict")
+        dis = self.modeling_preferences.disabled_v6b_blocks
+        invalid_rules = [r for r in dis if r not in VALID_V6B_RULE_IDS]
+        if invalid_rules:
+            raise ValueError(f"Invalid disabled_v6b_blocks rule ID(s): {invalid_rules}")
+        if self.cegar_policy == "strict" and dis:
+            raise ValueError("disabled_v6b_blocks must be empty under strict CEGAR policy")
         return self
 
 
@@ -244,7 +256,9 @@ class ProjectState(StrictModel):
     project_id: str
     domain_namespace: str
     active_ontology_rev_id: str | None = None
-    active_wave_id: str | None = None
+    open_wave_id: str | None = None
+    latest_sealed_wave_id: str | None = None
+    active_vault_ir_rev_id: str | None = None
     active_glossary_sha256: str | None = None
     active_glossary_label: str | None = None
     settings_snapshot: ProjectSettingsSnapshot
@@ -271,7 +285,9 @@ class ProjectSummary(StrictModel):
     project_id: str
     domain_namespace: str
     active_ontology_rev_id: str | None = None
-    active_wave_id: str | None = None
+    open_wave_id: str | None = None
+    latest_sealed_wave_id: str | None = None
+    active_vault_ir_rev_id: str | None = None
     updated_at: str
 
     @field_validator("project_id")
@@ -288,7 +304,7 @@ class ProjectSummary(StrictModel):
 class RevisionMetadata(StrictModel):
     """Metadata envelope persisted alongside revisions.payload_json."""
 
-    actor: Literal["human", "agent"]
+    actor: ActorKind
     reason: str
     base_revision_id: str | None = None
     is_waiver_signed: bool = False
@@ -417,7 +433,9 @@ class BundleProjectSnapshot(StrictModel):
     project_id: str
     domain_namespace: str
     active_ontology_rev_id: str | None = None
-    active_wave_id: str | None = None
+    open_wave_id: str | None = None
+    latest_sealed_wave_id: str | None = None
+    active_vault_ir_rev_id: str | None = None
     settings_snapshot: ProjectSettingsSnapshot
     sources: list[SourceSummary]
     revision_keys: list[str]
@@ -464,6 +482,7 @@ __all__ = [
     "DOMAIN_NAMESPACE_RE",
     "PROJECT_ID_RE",
     "WINDOWS_RESERVED_NAMES",
+    "ActorKind",
     "BundleEntryDigest",
     "BundleManifest",
     "BundleProjectSnapshot",

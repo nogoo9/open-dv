@@ -21,7 +21,7 @@ The Open-DV Unstructured Parsing Engine (`src/opendv/parsing/` + `src/opendv/ser
 ### 1.1 Where `opendv.parsing` Sits in the 5-Layer DAG
 
 ```text
-Layer 5: cli / api          (opendv parse ... & opendv mcp serve --profile project|parsing|all)
+Layer 5: cli / api          (opendv parse ... & opendv mcp serve --profile project|state|parsing|all --capability ...)
    │
 Layer 4: service            (ParsingService, resolve_local_source_blob, _mcp_parse_tools, Steps 2-6 bridges)
    │
@@ -57,7 +57,7 @@ flowchart LR
 | Workflow | Entry Point | `.opendv/` State? | Default Sink | Best For |
 | :--- | :--- | :---: | :--- | :--- |
 | **Mode 1: Stateless CLI** | `uv run opendv --json parse ...` | No | `LOCAL_HUMAN_IO` (`--redact` opt-in) | Local extraction, visual inspection, validation, and DuckDB `chunks.jsonl` pipelines. |
-| **Inbound MCP Server** | `uv run opendv mcp serve --profile parsing` | No | `MODEL_EGRESS` (`--allow-unredacted` opt-in) | External MCP hosts (`6` parsing tools, or `23` tools with `--profile all --project <id>`). |
+| **Inbound MCP Server** | `uv run opendv mcp serve --profile parsing` | No | `MODEL_EGRESS` (`--allow-unredacted` opt-in under `steward_full`) | External MCP hosts (`6` parsing tools, or `36` active tools with `--profile all --capability steward_full --project <id>` across `37` unique tools). |
 | **Python Library SPI** | `ParsingService` / `ParsingEngine` | No | Configurable | Custom pipelines injecting `FormatParser`, `IRProjector`, or `OcrProviderFn`. |
 | **Grounding & Modeling Bridges** | `opendv ontology ground --input --doc`, `opendv model profile\|verify` | Optional | `strip_pii_spans` / `MODEL_EGRESS` | Adding document summary notes to grounding or profiling `DOC_SOURCE_KINDS` for Gate `V4`. |
 
@@ -99,14 +99,15 @@ All `opendv parse` commands reject `--api-url` and `OPENDV_API_URL` (`exit 2`, `
 
 ### 4.2 Unified Inbound MCP (`opendv mcp serve`)
 
-| Flag | Default (`project`) | Default (`parsing` / `all`) | Behavior |
+| Flag | Default (`project`) | Default (`state` / `parsing` / `all`) | Behavior |
 | :--- | :--- | :--- | :--- |
-| `--profile` | `project` | `parsing` or `all` | `project` = `17` tools, `parsing` = `6` tools, `all` = `23` tools. |
-| `--project` | Required | Forbidden (`parsing`) / Required (`all`) | Passing `--project` (even `""`) with `--profile parsing` exits `2`. |
-| `--allow-root` | Forbidden | `[cwd]` | Repeatable local root containment for parsing MCP tools. |
-| `--allow-unredacted` / `--no-allow-unredacted` | Forbidden | `False` | Required to permit `redact=False` or `approve_scan=True` unredacted views. |
-| `--max-inline-bytes` | Forbidden | `65536` | Threshold (`>= 1`) above which payloads spill to `SpilloverRef`. |
-| `--spill-dir` | Forbidden | `<OS_USER_STATE>/opendv/parse_spill` | Owner-only directory receiving `<uuid>.{json,jsonl,png}` spillover files. |
+| `--profile` | `project` | `state`, `parsing`, or `all` | `project` = `17` lifecycle tools, `state` = `17` (`16` with `--project`), `parsing` = `6` tools, `all` = `37` unique / `36` active tools with required `--project`. |
+| `--capability` | `read_only` | `read_only` (`read_only\|agent_stage\|steward_full`) | Fail-closed capability tier; disallowed tools/flags are hidden from `tools/list` and rejected with `403 CAPABILITY_DENIED` (`--allow-unredacted` requires `steward_full`). |
+| `--project` | Required | Optional (`state`) / Forbidden (`parsing`) / Required (`all`) | Passing `--project` (even `""`) with `--profile parsing` exits `2`. |
+| `--allow-root` | Forbidden | Forbidden (`state`) / `[cwd]` (`parsing`/`all`) | Repeatable local root containment for parsing MCP tools. |
+| `--allow-unredacted` / `--no-allow-unredacted` | Forbidden | Forbidden (`state`) / `False` (`parsing`/`all`) | Requires `--capability steward_full` (`403 CAPABILITY_DENIED` otherwise) to permit `redact=False` or `approve_scan=True` unredacted views. |
+| `--max-inline-bytes` | Forbidden | Forbidden (`state`) / `65536` (`parsing`/`all`) | Threshold (`>= 1`) above which payloads spill to `SpilloverRef`. |
+| `--spill-dir` | Forbidden | Forbidden (`state`) / `<OS_USER_STATE>/opendv/parse_spill` | Owner-only directory receiving `<uuid>.{json,jsonl,png}` spillover files. |
 
 ### 4.3 Hard Resource & Guard Ceilings
 
@@ -215,7 +216,8 @@ chunks_jsonl = "".join(svc.stream_export(ir, target="chunks", sink_class="MODEL_
 | Symptom / `ErrorCode` | Root Cause | Resolution |
 | :--- | :--- | :--- |
 | `SYNTAX_INVALID_ARGUMENT` (`exit 2`) on `parse` | Passed `--api-url` / `OPENDV_API_URL`, invalid `--pages`, `--dpi > 300`, or `--json --format jsonl` without `--out`. | Run `opendv parse` locally without `--api-url`, verify 1-based `--pages`, keep `--dpi <= 300`, and pass `--out chunks.jsonl`. |
-| `SYNTAX_INVALID_ARGUMENT` (`exit 2`) on `mcp serve` | Mixed `--project` with `--profile parsing`, omitted `--project` on `--profile project\|all`, or passed parsing flags under `--profile project`. | Match flags strictly to `--profile project`, `--profile parsing`, or `--profile all`. |
+| `SYNTAX_INVALID_ARGUMENT` (`exit 2`) on `mcp serve` | Mixed `--project` with `--profile parsing`, omitted `--project` on `--profile project\|all`, or passed parsing flags under `--profile project\|state`. | Match flags strictly to `--profile project`, `--profile state`, `--profile parsing`, or `--profile all`. |
+| `CAPABILITY_DENIED` (`exit 2` / `403`) on `mcp serve` | Passed `--allow-unredacted` or `redact=False` without `--capability steward_full`. | Re-run with `--capability steward_full --allow-unredacted` or omit unredacted flags under `read_only`/`agent_stage`. |
 | `UNREDACTED_SCAN_BLOCKED` (`exit 2`) | Scanned page rendered without `--approve-scan` (`LOCAL_HUMAN_IO`) or without `[ocr]`/`ocr_provider` (`MODEL_EGRESS`), or PII box alignment missed. | Pass `--approve-scan` only for local human viewing, or install `[ocr]` + `tesseract` and pass `--ocr` (or configure `--allow-unredacted` on MCP). |
 | `DRIVER_MISSING` (`exit 2`) | `--ocr` requested when `pytesseract` or `tesseract` binary is missing. | Run `uv sync --extra ocr` and install the system `tesseract` executable on `PATH` (human action). |
 | `VERIFICATION_GATE_FAILED` (`exit 2`) | Tampered `ParsedDocumentIR` in `parse validate`, password-locked/corrupt PDF, or OLE2 encrypted `.docx`. | Re-extract a clean IR from an unencrypted source or inspect emitted `ValidationDiagnostic[]`. |

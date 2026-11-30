@@ -199,9 +199,45 @@ def dumps_jcs(obj: Any) -> str:
     return dumps_jcs_bytes(obj).decode("utf-8")
 
 
+def _parse_jcs_int(raw: str) -> int | float:
+    """Restore ES6/JCS integral floats outside safe IEEE 754 integer bounds."""
+    try:
+        val = int(raw)
+    except ValueError as exc:
+        raise CanonicalizationError(f"JSON integer exceeds conversion bounds: {exc}") from exc
+    if val < _INT_MIN or val > _INT_MAX:
+        try:
+            return float(val)
+        except OverflowError as exc:
+            raise FloatDomainError(float("inf") if val > 0 else float("-inf")) from exc
+    return val
+
+
+def _parse_jcs_float(raw: str) -> float:
+    """Parse a JSON float and reject non-finite overflows (NaN/Infinity)."""
+    val = float(raw)
+    if not math.isfinite(val):
+        raise FloatDomainError(val)
+    return val
+
+
+def _parse_jcs_constant(raw: str) -> Any:
+    """Reject non-standard JSON constants (NaN, Infinity, -Infinity)."""
+    if raw == "-Infinity":
+        raise FloatDomainError(float("-inf"))
+    if raw == "Infinity":
+        raise FloatDomainError(float("inf"))
+    raise FloatDomainError(float("nan"))
+
+
 def loads_jcs(s: str | bytes) -> Any:
     """Parse a canonical or regular JSON payload into Python objects."""
-    return json.loads(s)
+    return json.loads(
+        s,
+        parse_int=_parse_jcs_int,
+        parse_float=_parse_jcs_float,
+        parse_constant=_parse_jcs_constant,
+    )
 
 
 def sha256_jcs(obj: Any) -> str:

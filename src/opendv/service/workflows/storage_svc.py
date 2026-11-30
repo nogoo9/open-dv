@@ -2,20 +2,20 @@
 
 from __future__ import annotations
 
-import hashlib
+import contextlib
 import json
 import re
 import shutil
 import uuid
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any
 
 from opendv.models.errors import ErrorCode, OpenDVError
-from opendv.models.project import DbtSqlDialect, EvolutionLockSpec, TargetManifest
-from opendv.models.sources import ConnectorConfigPayload, SourceKind
-from opendv.models.vault_ir_certified import CertifiedVaultIR
+from opendv.models.events import AuditLogRecord
+from opendv.models.json_hasher import sha256_jcs
+from opendv.models.project import DbtSqlDialect, RevisionMetadata, TargetManifest
+from opendv.models.project_spi import ArtifactKind, ArtifactWriteOp, ProjectChangeSet
 from opendv.models.wire_dtos_vault import (
-    ArtifactFileSpec,
     MigrationApplyResp,
     SqlQueryReq,
     SqlQueryResult,
@@ -23,16 +23,20 @@ from opendv.models.wire_dtos_vault import (
     StorageTargetReq,
     TargetBundleResp,
 )
+from opendv.project.core.service import ProjectService
+from opendv.project.spi import RuntimeCoordinationStore
+from opendv.service._mcp_ports import list_all_project_artifacts
 from opendv.service.os_platform import atomic_write_text
-from opendv.service.state_store import ProjectStateManager
-from opendv.service.workflows._run_adapters import (
-    append_audit_log,
-    duckdb_write_lease_key,
-    list_project_runs,
-    load_active_certified_ir,
-    load_latest_evolution_lock,
+from opendv.service.workflows._storage_helpers import (
+    StorageIrContext,
+    deterministic_receipt_id,
+    persist_target_manifest_artifact,
+    preflight_storage_seal,
+    resolve_storage_ir_context,
+    scan_target_artifacts,
+    stage_structured_source_attachments,
+    validate_target_id,
 )
-from opendv.service.workflows._source_docs import resolve_readable_source_path
 from opendv.storage import (
     ALL_TARGET_IDS,
     SQL_TARGET_IDS,
@@ -46,70 +50,8 @@ from opendv.storage import (
     materialize_duckdb_local,
     materialize_parquet_local,
 )
-from opendv.storage.local_runner import SourceAttachment
 
 _FORBIDDEN_CONFIG_KEY_RE = re.compile(r"(?:token|secret|password|api[_-]?key)", re.IGNORECASE)
-_STRUCTURED_KINDS: frozenset[str] = frozenset({"sqlite", "duckdb", "parquet", "csv", "xlsx"})
-
-
-def _validate_target_id(target_id: str) -> str:
-    if target_id not in ALL_TARGET_IDS:
-        raise OpenDVError(
-            f"Unsupported target_id '{target_id}'. Valid targets: {', '.join(ALL_TARGET_IDS)}",
-            error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
-        )
-    return target_id
-
-
-def _artifact_kind(
-    target_id: str,
-    relpath: str,
-) -> Literal["ddl", "dml", "manifest", "metadata", "parquet", "dbt"]:
-    lower = relpath.lower()
-    if lower.endswith("manifest.json"):
-        return "manifest"
-    if target_id == "parquet":
-        return "parquet" if lower.endswith(".parquet") else "manifest"
-    if target_id == "dbt":
-        return "dbt"
-    if target_id == "iceberg":
-        return "metadata"
-    if "ddl" in lower:
-        return "ddl"
-    return "dml"
-
-
-def _scan_artifacts(target_id: str, target_dir: Path) -> list[ArtifactFileSpec]:
-    specs: list[ArtifactFileSpec] = []
-    if not target_dir.is_dir():
-        return specs
-    for p in sorted(target_dir.rglob("*")):
-        if not p.is_file():
-            continue
-        rel = p.relative_to(target_dir).as_posix()
-        raw = p.read_bytes()
-        specs.append(
-            ArtifactFileSpec(
-                relpath=rel,
-                kind=_artifact_kind(target_id, rel),
-                size_bytes=len(raw),
-                sha256=hashlib.sha256(raw).hexdigest(),
-            )
-        )
-    return specs
-
-
-def _deterministic_receipt_id(
-    project_id: str,
-    wave_number: int,
-    target_id: str,
-    artifacts: list[ArtifactFileSpec],
-) -> str:
-    h = hashlib.sha256(f"{project_id}:w{wave_number}:{target_id}".encode())
-    for art in artifacts:
-        if art.relpath != "target_manifest.json":
-            h.update(f"{art.relpath}:{art.sha256}\n".encode())
-    return f"EVAL-{h.hexdigest()[:8]}"
 
 
 class StorageService:
@@ -118,90 +60,57 @@ class StorageService:
     def __init__(
         self,
         *,
-        state_manager: ProjectStateManager,
-        workspace_root: Path,
+        project_service: ProjectService,
+        runtime_store: RuntimeCoordinationStore,
+        workspace_root: Path | str,
     ) -> None:
-        self._state = state_manager
-        self._workspace_root = workspace_root
+        self._project = project_service
+        self._runtime = runtime_store
+        self._workspace_root = Path(workspace_root)
 
-    def _config_file(self, project_id: str) -> Path:
-        return self._state.targets_dir(project_id) / "target_configs.json"
+    def _targets_root(self, project_id: str) -> Path:
+        return self._runtime.runtime_project_dir(project_id) / "targets"
 
     def _load_configs(self, project_id: str) -> dict[str, dict[str, Any]]:
-        cfg_file = self._config_file(project_id)
-        if not cfg_file.is_file():
-            return {}
-        data = json.loads(cfg_file.read_text(encoding="utf-8"))
-        return data if isinstance(data, dict) else {}
+        arts = list_all_project_artifacts(
+            self._project,
+            project_id,
+            kind=ArtifactKind.TARGET_CONFIG,
+            is_active_only=True,
+            include_payload=True,
+        )
+        return {art.key: dict(art.payload) for art in arts if isinstance(art.payload, dict)}
 
-    def _load_active_ir_and_prior(
-        self,
-        project_id: str,
-    ) -> tuple[CertifiedVaultIR, CertifiedVaultIR | None, EvolutionLockSpec | None]:
-        ir = load_active_certified_ir(self._state, project_id)
-        revs = self._state.list_revisions(project_id, rev_kind="wave_ir")
-
-        prior_ir: CertifiedVaultIR | None = None
-        for rev in reversed(revs):
-            cand = CertifiedVaultIR.model_validate(rev["payload"])
-            if cand.wave_number < ir.wave_number:
-                prior_ir = cand
-                break
-        locks = load_latest_evolution_lock(self._state, project_id)
-        return ir, prior_ir, locks
-
-    def _certification_status(self, project_id: str) -> Literal["CERTIFIED", "CERTIFIED_FAST"]:
-        runs = list_project_runs(self._state, project_id)
-        step6 = [r for r in runs if r.step == "step6" and r.status == "COMPLETED"]
-        if step6 and step6[0].policy == "fast":
-            return "CERTIFIED_FAST"
-        return "CERTIFIED"
-
-    def _build_source_attachments(
-        self,
-        project_id: str,
-    ) -> tuple[list[SourceAttachment], bool]:
-        attachments: list[SourceAttachment] = []
-        meta_only = False
-        for src in self._state.list_sources(project_id):
-            rec = self._state.get_source_record(project_id, src.source_id)
-            kind = str(rec["kind"])
-            if kind not in _STRUCTURED_KINDS:
+    def _latest_manifests_by_target(self, project_id: str) -> dict[str, TargetManifest]:
+        arts = list_all_project_artifacts(
+            self._project,
+            project_id,
+            kind=ArtifactKind.TARGET_MANIFEST,
+            include_payload=True,
+        )
+        by_tid: dict[str, TargetManifest] = {}
+        for art in arts:
+            if art.payload is None:
                 continue
-            if str(rec["status"]) == "METADATA_ONLY_BINARY_ABSENT":
-                meta_only = True
-                continue
-            path = resolve_readable_source_path(
-                self._state, self._workspace_root, project_id, rec
-            )
-            if path is None:
-                cfg = ConnectorConfigPayload.model_validate(rec["connector_config"])
-                raw_uri = str(cfg.uri_or_path or rec["uri_or_filename"])
-                cand = Path(raw_uri)
-                path = cand if cand.is_absolute() else (self._workspace_root / cand)
-            typed_kind: SourceKind = kind  # type: ignore[assignment]
-            attachments.append(
-                SourceAttachment(
-                    source_id=src.source_id,
-                    kind=typed_kind,
-                    path=path,
-                )
-            )
-        return attachments, meta_only
+            tm = TargetManifest.model_validate(art.payload)
+            by_tid[tm.target_id] = tm
+        return by_tid
 
     def list_targets(self, project_id: str) -> list[dict[str, Any]]:
         """List status and manifest summaries across all 11 supported targets."""
-        self._state.get_project(project_id)
+        self._project.get_project_view(project_id)
         configs = self._load_configs(project_id)
-        targets_root = self._state.targets_dir(project_id)
+        by_tid = self._latest_manifests_by_target(project_id)
+        targets_root = self._targets_root(project_id)
         summaries: list[dict[str, Any]] = []
         for tid in ALL_TARGET_IDS:
             profile = get_dialect_profile(tid)
-            tdir = targets_root / tid
-            manifest_path = tdir / "target_manifest.json"
+            manifest_path = targets_root / tid / "target_manifest.json"
             manifest_obj: dict[str, Any] | None = None
             if manifest_path.is_file():
                 manifest_obj = json.loads(manifest_path.read_text(encoding="utf-8"))
+            elif tid in by_tid:
+                manifest_obj = by_tid[tid].model_dump(mode="json")
             summaries.append(
                 {
                     "target_id": tid,
@@ -215,17 +124,10 @@ class StorageService:
         return summaries
 
     def list_target_manifests(self, project_id: str) -> list[TargetManifest]:
-        """List validated TargetManifest records for all compiled targets of project_id."""
-        self._state.get_project(project_id)
-        targets_root = self._state.targets_dir(project_id)
-        manifests: list[TargetManifest] = []
-        for tid in ALL_TARGET_IDS:
-            manifest_path = targets_root / tid / "target_manifest.json"
-            if manifest_path.is_file():
-                manifests.append(
-                    TargetManifest.model_validate_json(manifest_path.read_text(encoding="utf-8"))
-                )
-        return manifests
+        """List validated TargetManifest records from ArtifactKind.TARGET_MANIFEST."""
+        self._project.get_project_view(project_id)
+        by_tid = self._latest_manifests_by_target(project_id)
+        return [by_tid[tid] for tid in ALL_TARGET_IDS if tid in by_tid]
 
     def upsert_target_config(
         self,
@@ -233,46 +135,91 @@ class StorageService:
         target_id: str,
         config: dict[str, Any],
     ) -> dict[str, Any]:
-        """Save non-secret target configuration under project targets/."""
-        self._state.get_project(project_id)
-        tid = _validate_target_id(target_id)
+        """Persist non-secret target configuration onto ArtifactKind.TARGET_CONFIG."""
+        tid = validate_target_id(target_id)
         for key in config:
             if _FORBIDDEN_CONFIG_KEY_RE.search(key):
                 raise OpenDVError(
                     f"Plaintext secret key '{key}' is forbidden in target config; use secret_refs.",
                     error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
                 )
-        configs = self._load_configs(project_id)
-        configs[tid] = dict(config)
-        cfg_file = self._config_file(project_id)
-        cfg_file.parent.mkdir(parents=True, exist_ok=True)
-        atomic_write_text(cfg_file, json.dumps(configs, indent=2, sort_keys=True))
-        return configs[tid]
+        payload = dict(config)
+        with self._project.project_lock(project_id):
+            view = self._project.get_project_view(project_id)
+            prior_rev_id: str | None = None
+            try:
+                prior = self._project.get_artifact(
+                    project_id,
+                    kind=ArtifactKind.TARGET_CONFIG,
+                    key=tid,
+                    include_payload=False,
+                )
+                prior_rev_id = prior.revision_id
+            except OpenDVError as exc:
+                if exc.error_code != ErrorCode.RESOURCE_NOT_FOUND:
+                    raise
+            op = ArtifactWriteOp(
+                revision_id=f"tcfg-{tid}-{uuid.uuid4().hex[:8]}",
+                kind=ArtifactKind.TARGET_CONFIG,
+                key=tid,
+                wave_id=None,
+                parent_rev_id=prior_rev_id,
+                content_sha256=sha256_jcs(payload),
+                payload=payload,
+                metadata=RevisionMetadata(actor="human", reason=f"Updated config for '{tid}'"),
+                deactivate_prior_active=True,
+            )
+            self._project.commit_changeset(
+                ProjectChangeSet(
+                    project_id=project_id,
+                    required_lease_epoch=view.lease_fence_epoch,
+                    artifact_writes=[op],
+                    expected_revisions={f"{ArtifactKind.TARGET_CONFIG}:{tid}": prior_rev_id},
+                ),
+                audit_records=[
+                    AuditLogRecord(
+                        event_type="TARGET_CONFIG_UPDATED",
+                        actor="human",
+                        step="step7",
+                        summary=f"Updated config for target '{tid}'.",
+                        details={"target_id": tid},
+                    )
+                ],
+            )
+        return payload
 
     def list_receipts(self, project_id: str) -> list[dict[str, Any]]:
         """List recorded Step 7 evaluation and migration audit receipts for project_id."""
-        self._state.get_project(project_id)
-        rows = self._state.list_events_or_receipts(project_id, record_kind="audit_log")
+        self._project.get_project_view(project_id)
+        arts = list_all_project_artifacts(
+            self._project,
+            project_id,
+            kind=ArtifactKind.AUDIT_LOG,
+            include_payload=True,
+        )
         receipts: list[dict[str, Any]] = []
-        for row in rows:
-            payload = row.get("payload") or {}
-            if isinstance(payload, dict) and str(payload.get("step") or "") == "step7":
-                receipts.append(payload)
+        for art in arts:
+            if isinstance(art.payload, dict) and str(art.payload.get("step") or "") == "step7":
+                receipts.append(dict(art.payload))
         return receipts
 
     def compile_target(
         self,
         project_id: str,
         req: StorageCompileReq,
+        *,
+        wave_id: str | None = None,
     ) -> TargetBundleResp | list[TargetBundleResp]:
-        """Compile DDL/DML or format bundle for target_id (or all 11 targets if 'all')."""
+        """Compile DDL/DML or format bundle for target_id (falling back to latest sealed IR)."""
+        req_wave_id = wave_id if wave_id is not None else getattr(req, "wave_id", None)
         if req.target_id == "all":
             return self.compile_all_targets(
                 project_id,
                 dbt_sql_dialect=req.dbt_sql_dialect,
                 verify_runtime=req.verify_runtime,
+                wave_id=req_wave_id,
             )
-        return self._compile_single_target(project_id, req)
+        return self._compile_single_target(project_id, req, wave_id=req_wave_id)
 
     def compile_all_targets(
         self,
@@ -280,9 +227,10 @@ class StorageService:
         *,
         dbt_sql_dialect: DbtSqlDialect = "duckdb",
         verify_runtime: bool = False,
+        wave_id: str | None = None,
     ) -> list[TargetBundleResp]:
         """Compile and gate all 11 supported targets deterministically."""
-        self._state.get_project(project_id)
+        self._project.get_project_view(project_id)
         return [
             self._compile_single_target(
                 project_id,
@@ -291,6 +239,7 @@ class StorageService:
                     dbt_sql_dialect=dbt_sql_dialect,
                     verify_runtime=verify_runtime,
                 ),
+                wave_id=wave_id,
             )
             for tid in ALL_TARGET_IDS
         ]
@@ -299,12 +248,23 @@ class StorageService:
         self,
         project_id: str,
         req: StorageCompileReq,
+        *,
+        wave_id: str | None = None,
+        ir_ctx: StorageIrContext | None = None,
+        holder_run_id: str | None = None,
+        expected_lease_epoch: int | None = None,
     ) -> TargetBundleResp:
-        """Compile DDL/DML or format bundle for a single target_id and gate via TargetEvalGate."""
-        tid = _validate_target_id(req.target_id)
-        ir, prior_ir, locks = self._load_active_ir_and_prior(project_id)
-        cert_status = self._certification_status(project_id)
-        target_dir = self._state.targets_dir(project_id) / tid
+        """Compile DDL/DML or format bundle into runtime targets/ and persist TARGET_MANIFEST."""
+        tid = validate_target_id(req.target_id)
+        ctx = ir_ctx or resolve_storage_ir_context(
+            self._project,
+            self._runtime,
+            project_id,
+            wave_id=wave_id,
+            require_explicit_or_open=False,
+        )
+        ir, prior_ir, locks, cert_status = ctx.ir, ctx.prior_ir, ctx.locks, ctx.cert_status
+        target_dir = self._targets_root(project_id) / tid
         target_dir.mkdir(parents=True, exist_ok=True)
         gate = TargetEvalGate()
 
@@ -351,8 +311,8 @@ class StorageService:
             gate.verify_format_bundle("dbt", target_dir, ir, dbt_sql_dialect=dbt_dialect)
             manifest = dbt_bundle.manifest
 
-        pre_artifacts = _scan_artifacts(tid, target_dir)
-        receipt_id = _deterministic_receipt_id(project_id, ir.wave_number, tid, pre_artifacts)
+        pre_artifacts = scan_target_artifacts(tid, target_dir)
+        receipt_id = deterministic_receipt_id(project_id, ir.wave_number, tid, pre_artifacts)
         receipts = list(manifest.eval_receipts)
         if receipt_id not in receipts:
             receipts.append(receipt_id)
@@ -367,20 +327,27 @@ class StorageService:
             target_dir / "target_manifest.json",
             final_manifest.model_dump_json(indent=2),
         )
-        artifacts = _scan_artifacts(tid, target_dir)
-        append_audit_log(
-            self._state,
+        artifacts = scan_target_artifacts(tid, target_dir)
+        persist_target_manifest_artifact(
+            self._project,
             project_id,
-            event_type="EVAL_RECEIPT",
-            actor="system",
-            step="step7",
-            summary=f"Compiled and verified target '{tid}' wave {ir.wave_number} ({receipt_id}).",
-            details={
-                "target_id": tid,
-                "wave_number": ir.wave_number,
-                "receipt_id": receipt_id,
-                "artifact_count": len(artifacts),
-            },
+            target_id=tid,
+            wave_id=ctx.eff_wave_id,
+            manifest=final_manifest,
+            audit_record=AuditLogRecord(
+                event_type="EVAL_RECEIPT",
+                actor="system",
+                step="step7",
+                summary=f"Compiled target '{tid}' wave {ir.wave_number} ({receipt_id}).",
+                details={
+                    "target_id": tid,
+                    "wave_number": ir.wave_number,
+                    "receipt_id": receipt_id,
+                    "artifact_count": len(artifacts),
+                },
+            ),
+            holder_run_id=holder_run_id,
+            expected_lease_epoch=expected_lease_epoch,
         )
         return TargetBundleResp(target_id=tid, manifest=final_manifest, artifacts=artifacts)
 
@@ -389,107 +356,227 @@ class StorageService:
         project_id: str,
         target_id: str,
         *,
+        wave_id: str | None,
         regenerate: bool,
+        seal: bool,
     ) -> MigrationApplyResp:
-        tid = _validate_target_id(target_id)
-        ir, prior_ir, locks = self._load_active_ir_and_prior(project_id)
-        target_dir = self._state.targets_dir(project_id) / tid
-
-        if regenerate and target_dir.exists() and tid not in ("duckdb_local", "parquet"):
-            shutil.rmtree(target_dir)
-
-        if tid == "duckdb_local":
-            attachments, meta_only = self._build_source_attachments(project_id)
-            lease_key = duckdb_write_lease_key(project_id, tid)
-            holder_id = f"mig-{uuid.uuid4().hex[:10]}"
-            self._state.claim_lease(project_id, lease_key=lease_key, holder_run_id=holder_id)
-            try:
-                resp = materialize_duckdb_local(
-                    ir,
-                    target_dir,
-                    attachments,
-                    prior_ir=prior_ir,
-                    locks=locks,
-                    metadata_only=meta_only,
-                    regenerate=regenerate,
-                )
-            finally:
-                self._state.release_lease(project_id, lease_key=lease_key, holder_run_id=holder_id)
-        elif tid == "parquet":
-            attachments, meta_only = self._build_source_attachments(project_id)
-            resp = materialize_parquet_local(
-                ir,
-                target_dir,
-                attachments,
-                locks=locks,
-                metadata_only=meta_only,
-                regenerate=regenerate,
-            )
-        else:
-            proj = self._state.get_project(project_id)
-            compiled = self._compile_single_target(
-                project_id,
-                StorageCompileReq(
-                    target_id=tid,
-                    dbt_sql_dialect=proj.settings_snapshot.dbt_sql_dialect,
-                ),
-            )
-            resp = MigrationApplyResp(
-                target_id=compiled.target_id,
-                wave_number=ir.wave_number,
-                rows_loaded=0,
-                verified=True,
-            )
-
-        append_audit_log(
-            self._state,
+        tid = validate_target_id(target_id)
+        ctx = resolve_storage_ir_context(
+            self._project,
+            self._runtime,
             project_id,
-            event_type="MIGRATION_REGENERATED" if regenerate else "MIGRATION_APPLIED",
-            actor="system",
-            step="step7",
-            summary=(
-                f"{'Regenerated' if regenerate else 'Migrated'} target '{tid}' "
-                f"wave {resp.wave_number} (rows_loaded={resp.rows_loaded})."
-            ),
-            details={
-                "target_id": tid,
-                "wave_number": resp.wave_number,
-                "rows_loaded": resp.rows_loaded,
-                "verified": resp.verified,
-            },
+            wave_id=wave_id,
+            require_explicit_or_open=not regenerate,
+            seal=seal,
         )
-        return resp
+        if seal:
+            preflight_storage_seal(self._project, ctx)
+
+        target_dir = self._targets_root(project_id) / tid
+        holder_id = f"{'reg' if regenerate else 'mig'}-{uuid.uuid4().hex[:10]}"
+        job_lease_key: str | None = None
+        duck_lease_key: str | None = None
+        fence_epoch: int | None = None
+
+        try:
+            if seal:
+                job_lease = self._project.claim_job_lease(
+                    project_id,
+                    lease_kind="active_job_lease",
+                    target_id=None,
+                    holder_run_id=holder_id,
+                    ttl_seconds=300,
+                    step="step7",
+                )
+                job_lease_key = job_lease.lease_key
+                fence_epoch = job_lease.lease_epoch
+
+            if tid == "duckdb_local":
+                duck_lease = self._project.claim_job_lease(
+                    project_id,
+                    lease_kind="duckdb_write",
+                    target_id=tid,
+                    holder_run_id=holder_id,
+                    ttl_seconds=300,
+                    step="step7",
+                )
+                duck_lease_key = duck_lease.lease_key
+                if fence_epoch is None:
+                    fence_epoch = duck_lease.lease_epoch
+
+            if regenerate and target_dir.exists() and tid not in ("duckdb_local", "parquet"):
+                shutil.rmtree(target_dir)
+
+            resp: MigrationApplyResp
+            if tid in ("duckdb_local", "parquet"):
+                with contextlib.ExitStack() as stack:
+                    attachments, meta_only = stage_structured_source_attachments(
+                        self._project,
+                        self._runtime,
+                        self._workspace_root,
+                        project_id,
+                        ctx.view,
+                        wave_id=ctx.eff_wave_id,
+                        exit_stack=stack,
+                    )
+                    if tid == "duckdb_local":
+                        resp = materialize_duckdb_local(
+                            ctx.ir,
+                            target_dir,
+                            attachments,
+                            prior_ir=ctx.prior_ir,
+                            locks=ctx.locks,
+                            metadata_only=meta_only,
+                            regenerate=regenerate,
+                        )
+                    else:
+                        resp = materialize_parquet_local(
+                            ctx.ir,
+                            target_dir,
+                            attachments,
+                            locks=ctx.locks,
+                            metadata_only=meta_only,
+                            regenerate=regenerate,
+                        )
+                manifest = TargetManifest.model_validate_json(
+                    (target_dir / "target_manifest.json").read_text(encoding="utf-8")
+                )
+                persist_target_manifest_artifact(
+                    self._project,
+                    project_id,
+                    target_id=tid,
+                    wave_id=ctx.eff_wave_id,
+                    manifest=manifest,
+                    audit_record=AuditLogRecord(
+                        event_type="MIGRATION_REGENERATED" if regenerate else "MIGRATION_APPLIED",
+                        actor="system",
+                        step="step7",
+                        summary=(
+                            f"{'Regenerated' if regenerate else 'Migrated'} target '{tid}' "
+                            f"wave {resp.wave_number} (rows_loaded={resp.rows_loaded})."
+                        ),
+                        details={
+                            "target_id": tid,
+                            "wave_number": resp.wave_number,
+                            "rows_loaded": resp.rows_loaded,
+                            "verified": resp.verified,
+                        },
+                    ),
+                    holder_run_id=holder_id if seal else None,
+                    expected_lease_epoch=fence_epoch,
+                )
+            else:
+                compiled = self._compile_single_target(
+                    project_id,
+                    StorageCompileReq(
+                        target_id=tid,
+                        dbt_sql_dialect=ctx.view.settings_snapshot.dbt_sql_dialect,
+                    ),
+                    wave_id=ctx.eff_wave_id,
+                    ir_ctx=ctx,
+                    holder_run_id=holder_id if seal else None,
+                    expected_lease_epoch=fence_epoch,
+                )
+                resp = MigrationApplyResp(
+                    target_id=compiled.target_id,
+                    wave_number=ctx.ir.wave_number,
+                    rows_loaded=0,
+                    verified=True,
+                )
+
+            if seal:
+                with self._project.project_lock(project_id):
+                    if duck_lease_key is not None:
+                        self._project.release_job_lease(
+                            project_id, lease_key=duck_lease_key, holder_run_id=holder_id
+                        )
+                        duck_lease_key = None
+                    self._project.seal_wave(
+                        project_id,
+                        wave_id=ctx.eff_wave_id,
+                        actor="human",
+                        release_lease_key=job_lease_key,
+                        holder_run_id=holder_id,
+                    )
+                    job_lease_key = None
+            return resp
+        finally:
+            if duck_lease_key is not None:
+                with contextlib.suppress(OpenDVError):
+                    self._project.release_job_lease(
+                        project_id, lease_key=duck_lease_key, holder_run_id=holder_id
+                    )
+            if job_lease_key is not None:
+                with contextlib.suppress(OpenDVError):
+                    self._project.release_job_lease(
+                        project_id, lease_key=job_lease_key, holder_run_id=holder_id
+                    )
 
     def migrate_target(
         self,
         project_id: str,
         req: StorageTargetReq,
+        *,
+        wave_id: str | None = None,
+        seal: bool = False,
     ) -> MigrationApplyResp:
-        """Apply migration/materialization onto target_id (acquiring DuckDB write lease)."""
-        return self._apply_materialization(project_id, req.target_id, regenerate=False)
+        """Materialize target_id (requires wave_id or open_wave_id; optionally seals atomically)."""
+        req_wave_id = wave_id if wave_id is not None else getattr(req, "wave_id", None)
+        req_seal = bool(seal or getattr(req, "seal", False))
+        return self._apply_materialization(
+            project_id,
+            req.target_id,
+            wave_id=req_wave_id,
+            regenerate=False,
+            seal=req_seal,
+        )
 
     def regenerate_target(
         self,
         project_id: str,
         req: StorageTargetReq,
+        *,
+        wave_id: str | None = None,
     ) -> MigrationApplyResp:
         """Cleanly wipe target_dir and deterministically regenerate all artifacts from Wave IR."""
-        return self._apply_materialization(project_id, req.target_id, regenerate=True)
+        req_wave_id = wave_id if wave_id is not None else getattr(req, "wave_id", None)
+        return self._apply_materialization(
+            project_id,
+            req.target_id,
+            wave_id=req_wave_id,
+            regenerate=True,
+            seal=False,
+        )
 
     def query_target(
         self,
         project_id: str,
         req: SqlQueryReq,
     ) -> SqlQueryResult:
-        """Execute a sandboxed read-only SQL query against the local DuckDB vault."""
-        self._state.get_project(project_id)
-        duckdb_dir = self._state.targets_dir(project_id) / "duckdb_local"
-        primary = duckdb_dir / f"{project_id}.duckdb"
-        fallback = duckdb_dir / "demo_vault.duckdb"
-        db_path = primary if primary.is_file() else fallback
-        if not db_path.is_file():
-            raise OpenDVError(
-                f"Local DuckDB database not found for project '{project_id}'. Run migrate first.",
-                error_code=ErrorCode.RESOURCE_NOT_FOUND,
-            )
-        return execute_readonly_query(db_path, req.sql, limit=req.limit)
+        """Execute a sandboxed read-only SQL query under a duckdb_export_read lease."""
+        self._project.get_project_view(project_id)
+        holder_id = f"qry-{uuid.uuid4().hex[:10]}"
+        lease = self._project.claim_job_lease(
+            project_id,
+            lease_kind="duckdb_export_read",
+            target_id="duckdb_local",
+            holder_run_id=holder_id,
+            ttl_seconds=60,
+            step="step7",
+        )
+        try:
+            duckdb_dir = self._targets_root(project_id) / "duckdb_local"
+            primary = duckdb_dir / f"{project_id}.duckdb"
+            fallback = duckdb_dir / "demo_vault.duckdb"
+            db_path = primary if primary.is_file() else fallback
+            if not db_path.is_file():
+                raise OpenDVError(
+                    f"Local DuckDB database not found for '{project_id}'. Run migrate first.",
+                    error_code=ErrorCode.RESOURCE_NOT_FOUND,
+                )
+            return execute_readonly_query(db_path, req.sql, limit=req.limit)
+        finally:
+            with contextlib.suppress(OpenDVError):
+                self._project.release_job_lease(
+                    project_id, lease_key=lease.lease_key, holder_run_id=holder_id
+                )

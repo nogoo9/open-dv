@@ -15,10 +15,10 @@ from opendv.models.errors import ErrorCode, OpenDVError
 from opendv.models.modeling_preferences import ProvingSampleCacheFile
 from opendv.models.project import validate_project_id
 from opendv.models.sources import SourceKind, SourceProfile
+from opendv.project.spi import RuntimeCoordinationStore
 from opendv.service.bundles.zip_guard import reject_symlinks_on_path_and_ancestors
 from opendv.service.os_platform import atomic_write_text, set_owner_only_permissions
 from opendv.service.secrets import KeyringSecretStore
-from opendv.service.state_store import ProjectStateManager
 from opendv.service.workflows._source_docs import attach_driver_remediation
 from opendv.sources import (
     build_proving_cache_file,
@@ -38,27 +38,31 @@ def _clean_project_id(project_id: str) -> str:
     return project_id
 
 
-def proving_samples_dir(state_manager: ProjectStateManager, project_id: str) -> Path:
-    """Return validated .opendv/projects/<project_id>/proving_samples/ directory path."""
+def proving_samples_dir(
+    store: RuntimeCoordinationStore,
+    project_id: str,
+) -> Path:
+    """Return validated proving_samples/ dir under RuntimeCoordinationStore."""
     clean_pid = _clean_project_id(project_id)
-    projects_root = os.path.realpath(os.fspath(state_manager.opendv_home / "projects"))
-    target_real = os.path.realpath(os.path.join(projects_root, clean_pid, "proving_samples"))
-    if not target_real.startswith(projects_root + os.sep):
+    base_dir = store.runtime_project_dir(clean_pid)
+    base_real = os.path.realpath(os.fspath(base_dir))
+    target_real = os.path.realpath(os.path.join(base_real, "proving_samples"))
+    if not target_real.startswith(base_real + os.sep):
         raise OpenDVError(
-            f"Proving samples directory escapes projects root '{projects_root}'.",
+            f"Proving samples directory escapes runtime root '{base_real}'.",
             error_code=ErrorCode.ARCHIVE_SECURITY_VIOLATION,
         )
     return Path(target_real)
 
 
 def proving_sample_path(
-    state_manager: ProjectStateManager,
+    store: RuntimeCoordinationStore,
     project_id: str,
     source_id: str,
 ) -> Path:
     """Return validated owner-contained JSON cache path for a source's proving samples."""
     safe_id = validate_source_id_slug(source_id)
-    base_dir = proving_samples_dir(state_manager, project_id)
+    base_dir = proving_samples_dir(store, project_id)
     base_real = os.path.realpath(os.fspath(base_dir))
     target_real = os.path.realpath(os.path.join(base_real, f"{safe_id}.json"))
     if not target_real.startswith(base_real + os.sep):
@@ -83,7 +87,7 @@ def get_or_create_proving_salt(
 
 
 def save_proving_sample_cache(
-    state_manager: ProjectStateManager,
+    store: RuntimeCoordinationStore,
     *,
     project_id: str,
     source_id: str,
@@ -122,8 +126,8 @@ def save_proving_sample_cache(
         salt_digest=salt_digest,
         cached_sample_rows_limit=proving_sample_rows,
     )
-    pdir_real = os.path.realpath(os.fspath(proving_samples_dir(state_manager, project_id)))
-    cache_path = proving_sample_path(state_manager, project_id, source_id)
+    pdir_real = os.path.realpath(os.fspath(proving_samples_dir(store, project_id)))
+    cache_path = proving_sample_path(store, project_id, source_id)
     cache_real = os.path.realpath(os.fspath(cache_path))
     if not cache_real.startswith(pdir_real + os.sep):
         raise OpenDVError(
@@ -139,14 +143,14 @@ def save_proving_sample_cache(
 
 
 def delete_proving_sample_cache(
-    state_manager: ProjectStateManager,
+    store: RuntimeCoordinationStore,
     project_id: str,
     source_id: str,
 ) -> None:
     """Remove cached proving samples for source_id if present."""
     try:
-        pdir_real = os.path.realpath(os.fspath(proving_samples_dir(state_manager, project_id)))
-        cache_path = proving_sample_path(state_manager, project_id, source_id)
+        pdir_real = os.path.realpath(os.fspath(proving_samples_dir(store, project_id)))
+        cache_path = proving_sample_path(store, project_id, source_id)
     except OpenDVError:
         return
     cache_real = os.path.realpath(os.fspath(cache_path))
@@ -155,7 +159,7 @@ def delete_proving_sample_cache(
 
 
 def load_cached_proving_samples(
-    state_manager: ProjectStateManager,
+    store: RuntimeCoordinationStore,
     secret_store: KeyringSecretStore | None,
     project_id: str,
     profiles: Sequence[SourceProfile],
@@ -166,16 +170,13 @@ def load_cached_proving_samples(
     """Load cached proving samples, auto-invalidating mismatched fingerprints or salt digests."""
     if not real_row_proving or not profiles:
         return {}, {}
-    pdir = proving_samples_dir(state_manager, project_id)
+    pdir = proving_samples_dir(store, project_id)
     pdir_real = os.path.realpath(os.fspath(pdir))
     if not os.path.isdir(pdir_real):
         return {}, {}
-    effective_secrets = (
-        secret_store
-        if secret_store is not None
-        else KeyringSecretStore(state_manager.workspace_root)
-    )
-    salt_hex = effective_secrets.get_secret(f"PROVING_SALT_{project_id}")
+    if secret_store is None:
+        return {}, {}
+    salt_hex = secret_store.get_secret(f"PROVING_SALT_{project_id}")
     if not salt_hex:
         return {}, {}
     expected_digest = compute_salt_digest(salt_hex)
@@ -184,7 +185,7 @@ def load_cached_proving_samples(
     sample_flags: dict[str, bool] = {}
     for prof in profiles:
         try:
-            cache_path = proving_sample_path(state_manager, project_id, prof.source_id)
+            cache_path = proving_sample_path(store, project_id, prof.source_id)
         except OpenDVError:
             continue
         cache_real = os.path.realpath(os.fspath(cache_path))
@@ -283,13 +284,13 @@ def profile_structured_with_proving(
 
 
 def sync_proving_sample_cache(
-    state_manager: ProjectStateManager,
+    store: RuntimeCoordinationStore,
     batch: ProvingSampleBatch,
 ) -> None:
     """Persist proving sample cache when rows exist, or clear stale cache if empty."""
     if batch.rows_by_table:
         save_proving_sample_cache(
-            state_manager,
+            store,
             project_id=batch.project_id,
             source_id=batch.source_id,
             profile=batch.profile,
@@ -301,7 +302,7 @@ def sync_proving_sample_cache(
             salt_digest=batch.salt_digest,
         )
     else:
-        delete_proving_sample_cache(state_manager, batch.project_id, batch.source_id)
+        delete_proving_sample_cache(store, batch.project_id, batch.source_id)
 
 
 __all__ = [

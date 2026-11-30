@@ -10,19 +10,21 @@ from pathlib import Path
 
 from opendv.models.errors import ErrorCode, OpenDVError
 from opendv.models.project import WINDOWS_RESERVED_NAMES
-from opendv.service._os_acl import (
+from opendv.project._os import (
+    ProcessLiveness,
     atomic_write_bytes,
     atomic_write_text,
+    check_wal_filesystem_safe,
+    current_process_start_ts,
+    get_process_start_ts,
+    is_process_instance_alive,
+    local_host_id,
+    locked_file_access,
+    parse_linux_proc_stat,
+    probe_process_liveness,
     replace_with_retry,
     set_owner_only_permissions,
     verify_owner_only_permissions,
-)
-from opendv.service._os_locks import locked_file_access
-from opendv.service._os_proc_fs import (
-    check_wal_filesystem_safe,
-    get_process_start_ts,
-    is_process_instance_alive,
-    parse_linux_proc_stat,
 )
 
 _DRIVE_PREFIX_RE = re.compile(r"^[A-Za-z]:")
@@ -79,21 +81,11 @@ def resolve_opendv_home(
     return Path.cwd() / ".opendv"
 
 
-def validate_workspace_containment(
-    workspace_path: Path | str,
-    allowed_roots: Sequence[Path | str] | None = None,
-    *,
-    is_remote_request: bool = False,
-) -> Path:
-    """Validate a local path against traversal, UNC, ADS, reserved names, and allowed roots."""
-    if is_remote_request:
-        raise OpenDVError(
-            "Server filesystem paths are forbidden on remote requests.",
-            error_code=ErrorCode.LOOPBACK_ORIGIN_FORBIDDEN,
-        )
-
+def validate_workspace_path_syntax(workspace_path: Path | str) -> str:
+    """Validate path syntax (empty, control chars, UNC, drive-relative, ADS, reserved names)."""
     raw = os.fspath(workspace_path)
-    if not raw or not raw.strip():
+    stripped = raw.strip()
+    if not stripped:
         raise OpenDVError(
             "Workspace path cannot be empty.",
             error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
@@ -103,13 +95,20 @@ def validate_workspace_containment(
             "Workspace path contains forbidden control or null bytes.",
             error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
         )
-    if raw.startswith(("\\\\", "//")):
+    if stripped.startswith(("\\\\", "//")):
         raise OpenDVError(
             f"UNC workspace paths are forbidden: '{raw}'.",
             error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
         )
 
-    remainder = raw[2:] if _DRIVE_PREFIX_RE.match(raw) else raw
+    has_drive = bool(_DRIVE_PREFIX_RE.match(stripped))
+    if has_drive and (len(stripped) < 3 or stripped[2] not in ("/", "\\")):
+        raise OpenDVError(
+            f"Drive-relative workspace paths are forbidden: '{raw}'.",
+            error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
+        )
+
+    remainder = stripped[2:] if has_drive else stripped
     if ":" in remainder:
         raise OpenDVError(
             f"Workspace path contains forbidden NTFS Alternate Data Stream ':': '{raw}'.",
@@ -125,9 +124,41 @@ def validate_workspace_containment(
                 f"Workspace path targets forbidden Windows reserved device '{seg}'.",
                 error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
             )
+    return stripped
+
+
+def anchor_workspace_path(raw_path: str | Path, workspace_root: Path) -> Path | str:
+    """Anchor relative path to workspace_root, preserving blank/UNC/drive paths."""
+    raw = os.fspath(raw_path)
+    stripped = raw.strip()
+    if not stripped or any(ord(ch) < 32 or ord(ch) == 127 for ch in raw):
+        return raw_path
+    if stripped.startswith(("\\\\", "//")) or _DRIVE_PREFIX_RE.match(stripped):
+        return stripped
+    cand = Path(stripped)
+    if cand.is_absolute() or cand.drive or stripped.startswith(("/", "\\")):
+        return cand
+    return workspace_root / cand
+
+
+def validate_workspace_containment(
+    workspace_path: Path | str,
+    allowed_roots: Sequence[Path | str] | None = None,
+    *,
+    is_remote_request: bool = False,
+) -> Path:
+    """Validate a local path against traversal, UNC, ADS, reserved names, and allowed roots."""
+    if is_remote_request:
+        raise OpenDVError(
+            "Server filesystem paths are forbidden on remote requests.",
+            error_code=ErrorCode.LOOPBACK_ORIGIN_FORBIDDEN,
+        )
+
+    raw = os.fspath(workspace_path)
+    stripped = validate_workspace_path_syntax(workspace_path)
 
     try:
-        resolved_str = os.path.realpath(raw)
+        resolved_str = os.path.realpath(stripped)
     except (OSError, ValueError) as exc:
         raise OpenDVError(
             f"Invalid workspace path '{raw}': {exc}",
@@ -190,17 +221,23 @@ def validate_workspace_containment(
 
 
 __all__ = [
+    "ProcessLiveness",
+    "anchor_workspace_path",
     "atomic_write_bytes",
     "atomic_write_text",
     "check_wal_filesystem_safe",
+    "current_process_start_ts",
     "get_process_start_ts",
     "is_process_instance_alive",
+    "local_host_id",
     "locked_file_access",
     "parse_linux_proc_stat",
+    "probe_process_liveness",
     "replace_with_retry",
     "resolve_opendv_home",
     "resolve_user_state_dir",
     "set_owner_only_permissions",
     "validate_workspace_containment",
+    "validate_workspace_path_syntax",
     "verify_owner_only_permissions",
 ]

@@ -23,7 +23,12 @@ from mcp.server.mcpserver.exceptions import ToolError
 from PIL import Image
 
 from opendv.cli.main import main as cli_main
-from opendv.cli.mcp_stdio import MCP_TOOL_NAMES, PARSING_MCP_TOOL_NAMES, create_mcp_stdio_server
+from opendv.cli.mcp_stdio import (
+    MCP_TOOL_NAMES,
+    PARSING_MCP_TOOL_NAMES,
+    STATE_MCP_TOOL_NAMES,
+    create_mcp_stdio_server,
+)
 from opendv.models import (
     CliEnvelope,
     CliExitCode,
@@ -382,6 +387,12 @@ def test_cuj2_mcp_profiles_17_6_23_and_flag_rejection(
         assert code_pr == int(CliExitCode.VALIDATION_ERROR)
         assert env_pr.error_code == ErrorCode.SYNTAX_INVALID_ARGUMENT
 
+    code_cap, env_cap = _run_json_cli(
+        ["mcp", "serve", "--profile", "parsing", "--allow-unredacted"]
+    )
+    assert code_cap == int(CliExitCode.VALIDATION_ERROR)
+    assert env_cap.error_code == ErrorCode.CAPABILITY_DENIED
+
     code_all_miss, env_all_miss = _run_json_cli(["mcp", "serve", "--profile", "all"])
     assert code_all_miss == int(CliExitCode.VALIDATION_ERROR)
     assert env_all_miss.error_code == ErrorCode.SYNTAX_INVALID_ARGUMENT
@@ -421,13 +432,22 @@ def test_cuj2_mcp_profiles_17_6_23_and_flag_rejection(
     asyncio.run(_check_parsing_stdio())
     assert not (ws / ".opendv").exists()
 
-    # Initialize project and verify --profile project (17) and --profile all (23)
+    # Initialize project and verify --profile project (9/17) and --profile all (36 under steward_full)
     svc = OpenDVService(ws, state_dir=state_dir)
     svc.init_project(ProjectInitReq(project_id="mcp-p1", domain_namespace="asset_management"))
 
     async def _check_project_and_all() -> None:
+        ro_srv = create_mcp_stdio_server(
+            profile="project",
+            project_id="mcp-p1",
+            workspace_root=ws,
+            state_dir=state_dir,
+        )
+        assert len(await ro_srv.list_tools()) == 9
+
         proj_srv = create_mcp_stdio_server(
             profile="project",
+            capability="steward_full",
             project_id="mcp-p1",
             workspace_root=ws,
             state_dir=state_dir,
@@ -447,6 +467,8 @@ def test_cuj2_mcp_profiles_17_6_23_and_flag_rejection(
                 "stdio",
                 "--profile",
                 "all",
+                "--capability",
+                "steward_full",
                 "--project",
                 "mcp-p1",
                 "--allow-root",
@@ -458,8 +480,11 @@ def test_cuj2_mcp_profiles_17_6_23_and_flag_rejection(
             await sess.initialize()
             listed = await sess.list_tools()
             all_names = {t.name for t in listed.tools}
-            assert len(all_names) == 23
-            assert all_names == set(MCP_TOOL_NAMES) | set(PARSING_MCP_TOOL_NAMES)
+            expected_all = (
+                set(MCP_TOOL_NAMES) | set(STATE_MCP_TOOL_NAMES) | set(PARSING_MCP_TOOL_NAMES)
+            ) - {"project_list"}
+            assert len(all_names) == 36
+            assert all_names == expected_all
             err_proj, proj_data, _ = await _call_mcp_tool(sess, "project_get", {})
             assert err_proj is False and proj_data["project_id"] == "mcp-p1"
 
@@ -504,12 +529,12 @@ def test_cuj2_mcp_allow_root_containment_allow_unredacted_and_approve_scan_gatin
             assert err_out is True and prob_out is not None
             assert prob_out.error_code == ErrorCode.ARCHIVE_SECURITY_VIOLATION
 
-            # Unredacted extract blocked without --allow-unredacted
+            # Unredacted extract blocked with CAPABILITY_DENIED under default read_only
             err_unred, _, prob_unred = await _call_mcp_tool(
                 sess, "parse_extract", {"uri": str(local_pii), "redact": False}
             )
             assert err_unred is True and prob_unred is not None
-            assert prob_unred.error_code == ErrorCode.SYNTAX_INVALID_ARGUMENT
+            assert prob_unred.error_code == ErrorCode.CAPABILITY_DENIED
 
             # Redacted extract succeeds with MODEL_EGRESS masking
             err_red, red_ir, _ = await _call_mcp_tool(
@@ -529,7 +554,7 @@ def test_cuj2_mcp_allow_root_containment_allow_unredacted_and_approve_scan_gatin
             assert err_scan is True and prob_scan is not None
             assert prob_scan.error_code == ErrorCode.UNREDACTED_SCAN_BLOCKED
 
-        # Opt-in --allow-unredacted permits approve_scan=True under LOCAL_HUMAN_IO
+        # Opt-in --allow-unredacted under steward_full permits approve_scan=True under LOCAL_HUMAN_IO
         unred_params = StdioServerParameters(
             command=sys.executable,
             args=[
@@ -541,6 +566,8 @@ def test_cuj2_mcp_allow_root_containment_allow_unredacted_and_approve_scan_gatin
                 "stdio",
                 "--profile",
                 "parsing",
+                "--capability",
+                "steward_full",
                 "--allow-root",
                 str(ws),
                 "--allow-unredacted",

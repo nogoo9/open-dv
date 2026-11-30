@@ -1,4 +1,4 @@
-"""Workspace settings and project settings CLI subcommands."""
+"""Workspace settings, connection profiles, and project settings CLI subcommands."""
 
 from __future__ import annotations
 
@@ -10,9 +10,9 @@ from typing import Annotated, Any
 import typer
 
 from opendv.cli._client import CliClient
-from opendv.cli._commands_profiles import profile_app
+from opendv.cli._commands_profiles import StructuredAdapterOpt, profile_app
 from opendv.cli.commands_core import ProjectOpt, run_cli_action
-from opendv.cli.commands_model import read_workspace_safe_text
+from opendv.cli.commands_model import apply_project_settings_cli, read_workspace_safe_text
 from opendv.models import (
     VALID_MODEL_OVERRIDE_TARGETS,
     ErrorCode,
@@ -83,7 +83,7 @@ class DiscoveryModeOpt(StrEnum):
 
 
 class ClearFieldOpt(StrEnum):
-    """Nullable workspace setting fields clearable via `--clear`."""
+    """Nullable setting fields clearable via `--clear`."""
 
     MAX_TURNS = "max-turns"
     MAX_TOKENS = "max-tokens"
@@ -151,13 +151,13 @@ ClearModelOverrideFlag = Annotated[
     list[str] | None,
     typer.Option("--clear-model-override", help="Clear TARGET model override (repeatable)."),
 ]
-ClearFieldFlag = Annotated[
-    list[ClearFieldOpt] | None,
-    typer.Option("--clear", help="Clear nullable fields (repeatable)."),
-]
 ProjectClearFieldFlag = Annotated[
     list[ProjectClearFieldOpt] | None,
     typer.Option("--clear", help="Clear nullable project fields (repeatable)."),
+]
+ClearFieldFlag = Annotated[
+    list[ClearFieldOpt] | None,
+    typer.Option("--clear", help="Clear nullable fields (repeatable)."),
 ]
 
 _CLEAR_SCALAR_MAP: dict[str, str] = {
@@ -279,8 +279,8 @@ def _prepare_settings_mutation(
     model_override: list[str] | None,
     clear_model_override: list[str] | None,
     clear: Sequence[ClearFieldOpt | ProjectClearFieldOpt] | None,
+    allow_empty: bool = False,
     include_glossary_in_all: bool = False,
-    allow_empty_when_glossary: bool = False,
 ) -> tuple[dict[str, Any], dict[str, str], list[str], set[str]]:
     updates = _collect_updates(
         {
@@ -300,13 +300,7 @@ def _prepare_settings_mutation(
         clear_model_override=clear_model_override,
         include_glossary_in_all=include_glossary_in_all,
     )
-    if (
-        not allow_empty_when_glossary
-        and not updates
-        and not set_map
-        and not clear_targets
-        and not cleared
-    ):
+    if not allow_empty and not updates and not set_map and not clear_targets and not cleared:
         raise OpenDVError(
             "At least one setting flag must be provided.",
             error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
@@ -455,8 +449,31 @@ def project_settings_set(
         typer.Option("--glossary-label", help="Optional display label for --glossary."),
     ] = None,
     clear: ProjectClearFieldFlag = None,
+    pref: Annotated[
+        list[str] | None,
+        typer.Option("--pref", help="Repeatable ModelingPreferences key=value update."),
+    ] = None,
+    hints_file: Annotated[
+        Path | None,
+        typer.Option("--hints-file", help="Path to business context hints file."),
+    ] = None,
+    hints_text: Annotated[
+        str | None,
+        typer.Option("--hints-text", help="Inline business context hints text."),
+    ] = None,
+    proving_sample_rows: Annotated[
+        int | None,
+        typer.Option("--proving-sample-rows", help="Proving sample row limit (1..5000)."),
+    ] = None,
+    real_row_proving: Annotated[
+        bool | None,
+        typer.Option(
+            "--real-row-proving/--no-real-row-proving",
+            help="Toggle Step 2/3 real-row proving capture.",
+        ),
+    ] = None,
 ) -> None:
-    """Atomically patch per-project execution settings or persisted glossary."""
+    """Atomically patch per-project execution, modeling, hints, proving, or glossary settings."""
 
     def _run(client: CliClient) -> Any:
         if glossary_label is not None and glossary is None:
@@ -464,6 +481,10 @@ def project_settings_set(
                 "--glossary-label requires --glossary.",
                 error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
             )
+        has_modeling = any(
+            v is not None
+            for v in (pref, hints_file, hints_text, proving_sample_rows, real_row_proving)
+        )
         patch_dict, set_map, clear_targets, cleared = _prepare_settings_mutation(
             {
                 "harness_provider": harness_provider,
@@ -479,8 +500,8 @@ def project_settings_set(
             model_override=model_override,
             clear_model_override=clear_model_override,
             clear=clear,
+            allow_empty=has_modeling or glossary is not None,
             include_glossary_in_all=True,
-            allow_empty_when_glossary=glossary is not None,
         )
         if "glossary" in cleared and (glossary is not None or glossary_label is not None):
             raise OpenDVError(
@@ -509,7 +530,26 @@ def project_settings_set(
             patch_dict["glossary_yaml"] = glossary_yaml
             if glossary_label is not None:
                 patch_dict["glossary_label"] = glossary_label
+        if has_modeling:
+            return apply_project_settings_cli(
+                client,
+                project,
+                pref=pref,
+                hints_file=hints_file,
+                hints_text=hints_text,
+                proving_sample_rows=proving_sample_rows,
+                real_row_proving=real_row_proving,
+                extra_updates=patch_dict or None,
+            )
         patch = ProjectSettingsPatchReq.model_validate(patch_dict)
         return client.update_project_settings(project, patch)
 
     run_cli_action(ctx, _run)
+
+
+__all__ = [
+    "StructuredAdapterOpt",
+    "profile_app",
+    "project_settings_app",
+    "settings_app",
+]

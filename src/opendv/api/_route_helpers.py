@@ -18,10 +18,15 @@ from opendv.models.sources import SourceSummary
 from opendv.models.wire_dtos_discovery import ProjectImportPathReq, SourceReattachReq
 from opendv.service.app_service import OpenDVService
 from opendv.service.bundles.zip_guard import (
+    build_stop_roots,
     reject_symlinks_on_path_and_ancestors,
     safe_open_no_follow,
 )
-from opendv.service.os_platform import atomic_write_bytes, validate_workspace_containment
+from opendv.service.os_platform import (
+    anchor_workspace_path,
+    atomic_write_bytes,
+    validate_workspace_containment,
+)
 
 from ._security import (
     MAX_REQUEST_BODY_BYTES,
@@ -69,9 +74,7 @@ def enforce_api_workspace_path(
                 "Source path cannot be empty.",
                 error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
             )
-        cand = Path(stripped)
-        if not cand.is_absolute():
-            cand = service.workspace_root / cand
+        cand = anchor_workspace_path(raw_path, service.workspace_root)
         resolved = validate_workspace_containment(
             cand,
             allowed_roots=env_roots,
@@ -257,13 +260,11 @@ def enforce_import_containment(
     request: Request,
     service: OpenDVService,
     bundle_path: str,
-) -> tuple[Path, list[Path] | None, bool]:
+) -> tuple[Path | str, list[Path] | None, bool]:
     """Resolve import bundle path and allowed_roots under OPENDV_WORKSPACE_ROOTS."""
     env_roots = parse_env_workspace_roots()
     remote = is_remote_request(request)
-    cand = Path(bundle_path)
-    if not cand.is_absolute():
-        cand = service.workspace_root / cand
+    cand = service.resolve_bundle_path(bundle_path)
     if env_roots is not None:
         resolved_roots = [Path(os.fspath(r)) for r in env_roots]
         return cand, resolved_roots, False
@@ -312,7 +313,7 @@ async def handle_project_import(
     request: Request,
     service: OpenDVService,
 ) -> tuple[
-    Path,
+    Path | str,
     Literal["fail", "rename", "replace"],
     bool,
     Path | None,
@@ -361,12 +362,16 @@ async def handle_project_import(
     conflict = cast(Literal["fail", "rename", "replace"], conflict_raw)
     trust_ws = _parse_bool_form(form.get("trust_workspace"), default=False)
     content = await read_upload_bounded(upload)
-    tmp_dir = service.state_manager.opendv_home / "tmp"
+    tmp_dir = service.opendv_home / "tmp"
     tmp_dir.mkdir(parents=True, exist_ok=True)
     fd, tmp_name = tempfile.mkstemp(prefix="opendv_import_", suffix=".opendv.zip", dir=tmp_dir)
-    os.close(fd)
     tmp_path = Path(tmp_name)
-    atomic_write_bytes(tmp_path, content)
+    try:
+        os.close(fd)
+        atomic_write_bytes(tmp_path, content)
+    except BaseException:
+        tmp_path.unlink(missing_ok=True)
+        raise
     return tmp_path, conflict, trust_ws, tmp_path, None, False, False
 
 
@@ -400,6 +405,13 @@ async def handle_source_reattach(
         )
 
     form = await request.form()
+    raw_wave = form.get("wave_id")
+    if raw_wave is not None and not isinstance(raw_wave, str):
+        raise OpenDVError(
+            "Form field 'wave_id' must be a string.",
+            error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
+        )
+    wave_id = raw_wave
     upload_obj = form.get("file")
     if upload_obj is None or not hasattr(upload_obj, "read"):
         raise OpenDVError(
@@ -414,23 +426,37 @@ async def handle_source_reattach(
             error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
         )
     content = await read_upload_bounded(upload)
-    src_dir = service.state_manager.sources_dir(project_id) / source_id
+    sources_root = service.opendv_home / "projects" / project_id / "sources"
+    src_dir = validate_workspace_containment(
+        sources_root / source_id,
+        allowed_roots=(sources_root,),
+    )
+    stop_roots = build_stop_roots([service.opendv_home])
+    reject_symlinks_on_path_and_ancestors(
+        sources_root / source_id,
+        stop_roots=stop_roots,
+    )
+    created_src_dir = not src_dir.exists()
     stage_dir = src_dir / f"_reattach_{uuid.uuid4().hex[:6]}"
-    stage_dir.mkdir(parents=True, exist_ok=True)
-    dest = validate_workspace_containment(stage_dir / safe_name, allowed_roots=(stage_dir,))
-    atomic_write_bytes(dest, content)
+    dest: Path | None = None
     try:
+        stage_dir.mkdir(parents=True, exist_ok=True)
+        dest = validate_workspace_containment(stage_dir / safe_name, allowed_roots=(stage_dir,))
+        reject_symlinks_on_path_and_ancestors(dest, stop_roots=stop_roots)
+        atomic_write_bytes(dest, content)
         return service.reattach_source(
             project_id,
             source_id,
-            SourceReattachReq(uri_or_filename=str(dest)),
+            SourceReattachReq(uri_or_filename=str(dest), wave_id=wave_id),
         )
-    except Exception:
-        if dest.is_file():
+    finally:
+        if dest is not None and dest.is_file():
             dest.unlink(missing_ok=True)
         with contextlib.suppress(OSError):
             stage_dir.rmdir()
-        raise
+        if created_src_dir:
+            with contextlib.suppress(OSError):
+                src_dir.rmdir()
 
 
 def dual_request_body_openapi(

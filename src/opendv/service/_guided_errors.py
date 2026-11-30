@@ -1,4 +1,4 @@
-"""Plain-language UX translations for all 34 closed V2 ErrorCodes & Guided templates."""
+"""Plain-language UX translations for all 36 closed V2 ErrorCodes & Guided templates."""
 
 from __future__ import annotations
 
@@ -240,6 +240,14 @@ _RAW_ERROR_COPY: dict[ErrorCode, tuple[str, str, str, bool]] = {
         "Enable external document access for that tool in Settings if you want to allow it.",
         True,
     ),
+    ErrorCode.CAPABILITY_DENIED: (
+        "Action Not Allowed Under Current Access Level",
+        "Your current assistant access profile does not permit this tool, flag, or "
+        "unmasked output.",
+        "Restart the assistant session with the required capability level or use an "
+        "allowed workflow tool.",
+        False,
+    ),
     ErrorCode.DRIVER_MISSING: (
         "Required Connector or Tool Missing",
         "An optional database driver, document scanner, or assistant command-line tool "
@@ -328,9 +336,10 @@ _RAW_ERROR_COPY: dict[ErrorCode, tuple[str, str, str, bool]] = {
         False,
     ),
     ErrorCode.PROJECT_JOB_ACTIVE: (
-        "Another Run Is Already Active",
-        "This project already has a discovery or build job running right now.",
-        "Wait for the active run to finish or pause it in Run Explorer before starting a new one.",
+        "Another Run or Lock Is Already Active",
+        "This project has an active job, local database lock, or an outdated lease session.",
+        "Wait for the active run to finish, or run 'opendv project lease release' "
+        "if the lock is orphaned.",
         True,
     ),
     ErrorCode.SOURCE_COMMITTED_IN_VAULT: (
@@ -347,11 +356,18 @@ _RAW_ERROR_COPY: dict[ErrorCode, tuple[str, str, str, bool]] = {
         False,
     ),
     ErrorCode.REVISION_CONFLICT: (
-        "Ontology Updated Elsewhere",
-        "Someone else or a background step committed a newer ontology revision since you "
+        "Project Revision Updated Elsewhere",
+        "Someone else or a background step committed a newer revision or input update since you "
         "opened this draft.",
-        "Review the latest server revision, validate your merged changes, and commit again.",
+        "Refresh the latest project state, validate your merged changes, and commit again.",
         True,
+    ),
+    ErrorCode.WAVE_SEALED: (
+        "Wave Is Already Sealed",
+        "The selected modeling wave has been sealed and can no longer be modified directly.",
+        "Start a new change without targeting the sealed wave so a fresh wave opens "
+        "automatically.",
+        False,
     ),
     ErrorCode.SOURCE_BINARY_ABSENT: (
         "Local Source File Not Attached",

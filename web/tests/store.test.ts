@@ -118,7 +118,9 @@ const mkProject = (
 	project_id: id,
 	domain_namespace: "asset_management",
 	active_ontology_rev_id: "v0.1.0",
-	active_wave_id: null,
+	open_wave_id: null,
+	latest_sealed_wave_id: null,
+	active_vault_ir_rev_id: null,
 	has_active_lease: false,
 	source_count: 1,
 	table_count: 2,
@@ -252,14 +254,18 @@ function installMockFetch(urls: string[]) {
 						project_id: "p1",
 						domain_namespace: "asset_management",
 						active_ontology_rev_id: "v0.1.0",
-						active_wave_id: null,
+						open_wave_id: null,
+						latest_sealed_wave_id: null,
+						active_vault_ir_rev_id: null,
 						updated_at: "2026-01-02T00:00:00Z",
 					},
 					{
 						project_id: "p2",
 						domain_namespace: "finance",
 						active_ontology_rev_id: "v0.2.0",
-						active_wave_id: "W001",
+						open_wave_id: "wave-1",
+						latest_sealed_wave_id: null,
+						active_vault_ir_rev_id: "ir-wave-1",
 						updated_at: "2026-01-01T00:00:00Z",
 					},
 				]),
@@ -665,7 +671,7 @@ describe("SSE, Logs, Controls & Budget Meter", () => {
 });
 
 describe("ProblemDetails, Readiness, Step 7 Gate & Thin-Client Guards", () => {
-	test("covers all 34 ErrorCodes (30 errors + 200/202 + SSE RUN_FAILED + non-HTTP)", async () => {
+	test("covers all 36 ErrorCodes (32 errors + 200/202 + SSE RUN_FAILED + non-HTTP)", async () => {
 		const codes: [ErrorCode, number | null][] = [
 			["OK", 200],
 			["HOLD_CHECKPOINTED", 202],
@@ -676,11 +682,13 @@ describe("ProblemDetails, Readiness, Step 7 Gate & Thin-Client Guards", () => {
 			["UNTRUSTED_WORKSPACE_OVERRIDE", 403],
 			["LOOPBACK_ORIGIN_FORBIDDEN", 403],
 			["EXTERNAL_MCP_DOC_OPT_IN_REQUIRED", 403],
+			["CAPABILITY_DENIED", 403],
 			["RESOURCE_NOT_FOUND", 404],
 			["PROJECT_JOB_ACTIVE", 409],
 			["SOURCE_COMMITTED_IN_VAULT", 409],
 			["PROJECT_ID_CONFLICT", 409],
 			["REVISION_CONFLICT", 409],
+			["WAVE_SEALED", 409],
 			["SOURCE_BINARY_ABSENT", 409],
 			["ARCHIVE_SIZE_LIMIT_EXCEEDED", 413],
 			["UNSUPPORTED_MEDIA_TYPE", 415],
@@ -702,11 +710,12 @@ describe("ProblemDetails, Readiness, Step 7 Gate & Thin-Client Guards", () => {
 			["EXTERNAL_MCP_GATEWAY_ERROR", 502],
 			["REMOTE_BIND_UNAUTHENTICATED", null],
 		];
-		expect(codes.length).toBe(34);
+		expect(codes.length).toBe(36);
 		for (const [code, status] of codes) {
 			const p = createProblemDetails(code, `detail:${code}`);
 			expect(p.error_code).toBe(code);
 			expect(p.status).toBe(status);
+			expect(p.context).toBeNull();
 		}
 		expect(
 			runFailedToProblem("r1", {
@@ -744,7 +753,10 @@ describe("ProblemDetails, Readiness, Step 7 Gate & Thin-Client Guards", () => {
 	test("Readiness pill precedence, hiddenProposalIds, Step 7 gate, race guards, and dirty reset", async () => {
 		useProjectStore.setState({
 			settings: mkSettings(),
-			activeProject: mkProject("p1", { active_wave_id: "W001" }),
+			activeProject: mkProject("p1", {
+				open_wave_id: "wave-1",
+				active_vault_ir_rev_id: "ir-wave-1",
+			}),
 			ontologyBundle: {
 				ontology: mkOnt(),
 				ontology_proposals: [
@@ -788,7 +800,7 @@ describe("ProblemDetails, Readiness, Step 7 Gate & Thin-Client Guards", () => {
 				ir_version: "1",
 				project_id: "p1",
 				ontology_rev_id: "v0.1.0",
-				wave_id: "W001",
+				wave_id: "wave-1",
 				bronze_tables: [],
 				staging_views: [],
 				hubs: [],
@@ -800,7 +812,7 @@ describe("ProblemDetails, Readiness, Step 7 Gate & Thin-Client Guards", () => {
 			} as never,
 		});
 		expect(useProjectStore.getState().deriveStep7Gate().unlocked).toBe(true);
-		useProjectStore.setState({ failedVerifyWaveId: "W001" });
+		useProjectStore.setState({ failedVerifyWaveId: "wave-1" });
 		expect(useProjectStore.getState().deriveStep7Gate().unlocked).toBe(false);
 
 		useProjectStore.setState({ missingSecretRefs: ["sec-1"] });
@@ -885,7 +897,9 @@ describe("ProblemDetails, Readiness, Step 7 Gate & Thin-Client Guards", () => {
 			settings: mkSettings({ harness_provider: "agy" }),
 			activeProject: mkProject("p1", {
 				active_ontology_rev_id: null,
-				active_wave_id: null,
+				open_wave_id: null,
+				latest_sealed_wave_id: null,
+				active_vault_ir_rev_id: null,
 			}),
 			currentUrl: "/projects/p1/step/1",
 		});
@@ -914,11 +928,12 @@ describe("ProblemDetails, Readiness, Step 7 Gate & Thin-Client Guards", () => {
 			useProjectStore.setState({
 				activeProject: mkProject("p1", {
 					active_ontology_rev_id: "v0.3.0",
-					active_wave_id: "W002",
+					open_wave_id: "wave-2",
+					active_vault_ir_rev_id: "ir-wave-2",
 				}),
 			});
 		});
-		expect(container.textContent).toContain("v0.3.0 · W002");
+		expect(container.textContent).toContain("v0.3.0 · wave-2");
 		root.unmount();
 		container.remove();
 	});

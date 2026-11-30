@@ -78,7 +78,9 @@ const mkProject = (over: Partial<ProjectState> = {}): ProjectState => ({
 	project_id: "am-ibor-2026",
 	domain_namespace: "asset_management",
 	active_ontology_rev_id: "ont-1.1.0-abc12345",
-	active_wave_id: "wave-2",
+	open_wave_id: "wave-2",
+	latest_sealed_wave_id: "wave-1",
+	active_vault_ir_rev_id: "ir-wave-2",
 	has_active_lease: false,
 	source_count: 2,
 	table_count: 4,
@@ -1303,5 +1305,335 @@ describe("Track C Guided UX, Observatory, Step 7, Explorers & Settings", () => {
 		await flush();
 		expect(useProjectStore.getState().activeRunPolicy).toBe("strict");
 		s6.unmount();
+	});
+
+	test("Step 7 passes resolved wave_id on compile, migrate, and regenerate for sealed projects (open_wave_id=null)", async () => {
+		const posted: { url: string; body: Record<string, unknown> }[] = [];
+		globalThis.fetch = (async (
+			input: RequestInfo | URL,
+			init?: RequestInit,
+		) => {
+			const url = String(input);
+			if (init?.method === "POST") {
+				posted.push({
+					url,
+					body: init.body
+						? (JSON.parse(String(init.body)) as Record<string, unknown>)
+						: {},
+				});
+			}
+			if (url.endsWith("/storage/targets")) {
+				return new Response(JSON.stringify([]));
+			}
+			if (url.endsWith("/storage/compile")) {
+				return new Response(
+					JSON.stringify({
+						target_id: "duckdb_local",
+						artifacts: [],
+						manifest: {},
+					}),
+				);
+			}
+			if (
+				url.endsWith("/storage/migrate") ||
+				url.endsWith("/storage/regenerate")
+			) {
+				return new Response(
+					JSON.stringify({
+						target_id: "duckdb_local",
+						wave_number: 1,
+						rows_loaded: 4,
+						verified: true,
+					}),
+				);
+			}
+			return new Response("{}");
+		}) as unknown as typeof fetch;
+
+		useProjectStore.setState({
+			activeProject: mkProject({
+				open_wave_id: null,
+				latest_sealed_wave_id: "wave-1",
+				active_vault_ir_rev_id: "ir-wave-1",
+			}),
+			currentUrl: "/projects/am-ibor-2026/step/7",
+			activeStep6OntologyRevId: null,
+			supersededRunIds: [],
+			vaultIr: mkIr(),
+		});
+
+		const { container, unmount } = mount(createElement(Step7Storage));
+		try {
+			await flush();
+
+			const compileBtn = findBtn(container, "Compile Selected");
+			flushSync(() => compileBtn.click());
+			await flushUntil(
+				() =>
+					posted.some((p) => p.url.endsWith("/storage/compile")) &&
+					!findBtn(container, "Migrate Selected Target").disabled,
+			);
+
+			const migrateBtn = findBtn(container, "Migrate Selected Target");
+			expect(migrateBtn.disabled).toBe(false);
+			flushSync(() => migrateBtn.click());
+			await flushUntil(
+				() =>
+					posted.some((p) => p.url.endsWith("/storage/migrate")) &&
+					!findBtn(container, "Reset & Test Full Regen").disabled,
+			);
+
+			const regenBtn = findBtn(container, "Reset & Test Full Regen");
+			flushSync(() => regenBtn.click());
+			await flushUntil(
+				() =>
+					posted.some((p) => p.url.endsWith("/storage/regenerate")) &&
+					!findBtn(container, "Reset & Test Full Regen").disabled,
+			);
+
+			expect(
+				posted.find((p) => p.url.endsWith("/storage/compile"))?.body,
+			).toEqual({
+				target_id: "duckdb_local",
+				dbt_sql_dialect: "duckdb",
+				verify_runtime: false,
+				wave_id: "wave-1",
+			});
+			expect(
+				posted.find((p) => p.url.endsWith("/storage/migrate"))?.body,
+			).toEqual({
+				target_id: "duckdb_local",
+				seal: false,
+				wave_id: "wave-1",
+			});
+			expect(
+				posted.find((p) => p.url.endsWith("/storage/regenerate"))?.body,
+			).toEqual({
+				target_id: "duckdb_local",
+				seal: false,
+				wave_id: "wave-1",
+			});
+			expect(container.textContent).toContain("rows_loaded=4");
+		} finally {
+			unmount();
+		}
+	});
+
+	test("Step 7 resolves certified wave_id in multi-wave pre-certification, multi-wave certified-open, and single-wave open states", async () => {
+		const scenarios = [
+			{
+				name: "multi-wave pre-certification with /waves",
+				open_wave_id: "wave-2",
+				latest_sealed_wave_id: "wave-1",
+				active_vault_ir_rev_id: "ir-wave-1",
+				irWaveNumber: 1,
+				wavesResp: [
+					{
+						wave_id: "wave-1",
+						wave_number: 1,
+						status: "SEALED",
+						certification_status: "CERTIFIED",
+						active_vault_ir_rev_id: "ir-wave-1",
+						created_at: "2026-11-24T00:00:00Z",
+						updated_at: "2026-11-24T00:00:00Z",
+					},
+					{
+						wave_id: "wave-2",
+						wave_number: 2,
+						status: "OPEN",
+						certification_status: null,
+						active_vault_ir_rev_id: null,
+						created_at: "2026-11-24T01:00:00Z",
+						updated_at: "2026-11-24T01:00:00Z",
+					},
+				],
+				expectedWaveId: "wave-1",
+				expectOpenNotice: true,
+			},
+			{
+				name: "multi-wave pre-certification fallback without /waves",
+				open_wave_id: "wave-2",
+				latest_sealed_wave_id: "wave-1",
+				active_vault_ir_rev_id: "ir-wave-1",
+				irWaveNumber: 1,
+				wavesResp: null,
+				expectedWaveId: "wave-1",
+				expectOpenNotice: true,
+			},
+			{
+				name: "multi-wave certified-open",
+				open_wave_id: "wave-2",
+				latest_sealed_wave_id: "wave-1",
+				active_vault_ir_rev_id: "ir-wave-2",
+				irWaveNumber: 2,
+				wavesResp: [
+					{
+						wave_id: "wave-1",
+						wave_number: 1,
+						status: "SEALED",
+						certification_status: "CERTIFIED",
+						active_vault_ir_rev_id: "ir-wave-1",
+						created_at: "2026-11-24T00:00:00Z",
+						updated_at: "2026-11-24T00:00:00Z",
+					},
+					{
+						wave_id: "wave-2",
+						wave_number: 2,
+						status: "OPEN",
+						certification_status: "CERTIFIED",
+						active_vault_ir_rev_id: "ir-wave-2",
+						created_at: "2026-11-24T01:00:00Z",
+						updated_at: "2026-11-24T01:00:00Z",
+					},
+				],
+				expectedWaveId: "wave-2",
+				expectOpenNotice: false,
+			},
+			{
+				name: "single-wave open certified",
+				open_wave_id: "wave-1",
+				latest_sealed_wave_id: null,
+				active_vault_ir_rev_id: "ir-wave-1",
+				irWaveNumber: 1,
+				wavesResp: [
+					{
+						wave_id: "wave-1",
+						wave_number: 1,
+						status: "OPEN",
+						certification_status: "CERTIFIED",
+						active_vault_ir_rev_id: "ir-wave-1",
+						created_at: "2026-11-24T00:00:00Z",
+						updated_at: "2026-11-24T00:00:00Z",
+					},
+				],
+				expectedWaveId: "wave-1",
+				expectOpenNotice: false,
+			},
+		];
+
+		for (const sc of scenarios) {
+			const posted: { url: string; body: Record<string, unknown> }[] = [];
+			globalThis.fetch = (async (
+				input: RequestInfo | URL,
+				init?: RequestInit,
+			) => {
+				const url = String(input);
+				if (init?.method === "POST") {
+					posted.push({
+						url,
+						body: init.body
+							? (JSON.parse(String(init.body)) as Record<string, unknown>)
+							: {},
+					});
+				}
+				if (url.endsWith("/waves")) {
+					return new Response(
+						sc.wavesResp ? JSON.stringify(sc.wavesResp) : "{}",
+					);
+				}
+				if (url.endsWith("/storage/targets")) return new Response("[]");
+				if (url.endsWith("/storage/compile")) {
+					return new Response(
+						JSON.stringify({
+							target_id: "duckdb_local",
+							artifacts: [],
+							manifest: {},
+						}),
+					);
+				}
+				if (
+					url.endsWith("/storage/migrate") ||
+					url.endsWith("/storage/regenerate")
+				) {
+					return new Response(
+						JSON.stringify({
+							target_id: "duckdb_local",
+							wave_number: sc.irWaveNumber,
+							rows_loaded: 4,
+							verified: true,
+						}),
+					);
+				}
+				return new Response("{}");
+			}) as unknown as typeof fetch;
+
+			useProjectStore.setState({
+				activeProject: mkProject({
+					open_wave_id: sc.open_wave_id,
+					latest_sealed_wave_id: sc.latest_sealed_wave_id,
+					active_vault_ir_rev_id: sc.active_vault_ir_rev_id,
+				}),
+				currentUrl: "/projects/am-ibor-2026/step/7",
+				activeStep6OntologyRevId: null,
+				supersededRunIds: [],
+				failedVerifyWaveId: null,
+				vaultIr: { ...mkIr(), wave_number: sc.irWaveNumber },
+			});
+
+			const { container, unmount } = mount(createElement(Step7Storage));
+			try {
+				await flush();
+				expect(container.textContent).not.toContain("Pre-Seal:");
+				expect(container.textContent).not.toContain("Stale Wave:");
+				if (sc.expectOpenNotice) {
+					expect(container.textContent).toContain(
+						`Targeting certified wave ${sc.expectedWaveId}`,
+					);
+				}
+
+				const compileBtn = findBtn(container, "Compile Selected");
+				const migrateBtn = findBtn(container, "Migrate Selected Target");
+				const regenBtn = findBtn(container, "Reset & Test Full Regen");
+				expect(compileBtn.disabled).toBe(false);
+				expect(migrateBtn.disabled).toBe(false);
+				expect(regenBtn.disabled).toBe(false);
+
+				flushSync(() => compileBtn.click());
+				await flushUntil(
+					() =>
+						posted.some((p) => p.url.endsWith("/storage/compile")) &&
+						!findBtn(container, "Migrate Selected Target").disabled,
+				);
+
+				flushSync(() => migrateBtn.click());
+				await flushUntil(
+					() =>
+						posted.some((p) => p.url.endsWith("/storage/migrate")) &&
+						!findBtn(container, "Reset & Test Full Regen").disabled,
+				);
+
+				flushSync(() => regenBtn.click());
+				await flushUntil(
+					() =>
+						posted.some((p) => p.url.endsWith("/storage/regenerate")) &&
+						!findBtn(container, "Reset & Test Full Regen").disabled,
+				);
+
+				expect(
+					posted.find((p) => p.url.endsWith("/storage/compile"))?.body,
+				).toEqual({
+					target_id: "duckdb_local",
+					dbt_sql_dialect: "duckdb",
+					verify_runtime: false,
+					wave_id: sc.expectedWaveId,
+				});
+				expect(
+					posted.find((p) => p.url.endsWith("/storage/migrate"))?.body,
+				).toEqual({
+					target_id: "duckdb_local",
+					seal: false,
+					wave_id: sc.expectedWaveId,
+				});
+				expect(
+					posted.find((p) => p.url.endsWith("/storage/regenerate"))?.body,
+				).toEqual({
+					target_id: "duckdb_local",
+					seal: false,
+					wave_id: sc.expectedWaveId,
+				});
+			} finally {
+				unmount();
+			}
+		}
 	});
 });

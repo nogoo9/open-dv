@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from pathlib import Path
 from typing import Any, Literal
 
 from opendv.grounding.spi import KnowledgeSource
@@ -19,6 +18,7 @@ from opendv.models.grounding import (
     DocumentTableGroundingResult,
 )
 from opendv.models.grounding_spi import DocumentGroundingInput
+from opendv.models.json_hasher import sha256_jcs
 from opendv.models.ontology import CanonicalBusinessConcept, ExternalMapping, GraphAOntology
 from opendv.models.ontology_deltas import (
     AddConcept,
@@ -27,28 +27,31 @@ from opendv.models.ontology_deltas import (
     AddSynonym,
     OntologyDelta,
 )
-from opendv.models.sources import DocumentMap
+from opendv.models.project import RevisionMetadata
+from opendv.models.project_spi import ArtifactKind, ArtifactWriteOp
+from opendv.models.sources import DocumentMap, SourceSummary
 from opendv.service._mcp_grounding_tool import (
     _ELIGIBLE_PREDICATES,
     _MAX_MCP_GROUND_BYTES,
     _serialize_choice,
     apply_size_cascade_items,
 )
+from opendv.service._mcp_ports import commit_project_artifacts, resolve_doc_source_path_or_bytes
 from opendv.service._mcp_tools import BrokerToolContext
 from opendv.service.parsing_svc import ParsingService
+from opendv.service.workflows._discovery_wave_ops import load_doc_map_for_source
 from opendv.service.workflows._grounding_reranker import pascal_identifier
 from opendv.service.workflows._ontology_knowledge_ctx import (
     build_in_run_ontology,
     build_project_knowledge_source,
     resolve_mapping_pack_meta,
 )
-from opendv.service.workflows._receipt_verification import resolve_document_map
 
 
 def _flat_steward_notes(
     ctx: BrokerToolContext,
     steward_notes: dict[str, str] | None,
-    doc_records: Sequence[tuple[str, DocumentMap, dict[str, Any]]],
+    doc_records: Sequence[tuple[str, DocumentMap, SourceSummary]],
 ) -> list[str]:
     notes: list[str] = []
     if ctx.steward_answers:
@@ -78,6 +81,8 @@ def _mint_doc_receipt(
     top: CandidateMapping | None,
     status: str,
     source: KnowledgeSource,
+    write_ops: list[ArtifactWriteOp],
+    wave_id: str | None,
 ) -> GroundingReceipt | None:
     if (
         status != "MATCHED"
@@ -111,11 +116,19 @@ def _mint_doc_receipt(
         table_anchor_uri=None,
         provenance="server_verified",
     )
-    ctx.state_store.append_event_or_receipt(
-        ctx.project_id,
-        record_kind="grounding_receipt",
-        run_id=ctx.run_id,
-        payload=rcpt,
+    payload = rcpt.model_dump(mode="json")
+    write_ops.append(
+        ArtifactWriteOp(
+            revision_id=rcpt.receipt_id,
+            kind=ArtifactKind.GROUNDING_RECEIPT,
+            key=rcpt.receipt_id,
+            wave_id=wave_id,
+            run_id=ctx.run_id,
+            content_sha256=sha256_jcs(payload),
+            payload=payload,
+            metadata=RevisionMetadata(actor="system", reason="ground_documents"),
+            deactivate_prior_active=False,
+        )
     )
     return rcpt
 
@@ -319,18 +332,23 @@ def coord_ground_documents(
             run_id=ctx.run_id,
         )
 
-    proj = ctx.state_store.get_project(ctx.project_id)
-    doc_records: list[tuple[str, DocumentMap, dict[str, Any]]] = []
+    view = ctx.project_service.get_project_view(ctx.project_id)
+    wave_id = ctx.wave_id or view.open_wave_id
+    doc_records: list[tuple[str, DocumentMap, SourceSummary]] = []
     index_by_key: dict[str, int] = {}
-    for src in ctx.state_store.list_sources(ctx.project_id):
-        rec = ctx.state_store.get_source_record(ctx.project_id, src.source_id)
-        if src.kind not in DOC_SOURCE_KINDS and rec.get("document_map") is None:
+    for src in view.sources:
+        if src.kind not in DOC_SOURCE_KINDS:
             continue
-        dmap = resolve_document_map(rec)
-        if dmap is None:
-            continue
+        try:
+            dmap, _rev_id = load_doc_map_for_source(
+                ctx.project_service, view, src, wave_id=ctx.wave_id
+            )
+        except OpenDVError as exc:
+            if exc.error_code == ErrorCode.RESOURCE_NOT_FOUND:
+                continue
+            raise
         idx = len(doc_records)
-        doc_records.append((src.source_id, dmap, rec))
+        doc_records.append((src.source_id, dmap, src))
         index_by_key[src.source_id] = idx
         index_by_key[dmap.doc_id] = idx
 
@@ -355,47 +373,43 @@ def coord_ground_documents(
         )
 
     doc_inputs: list[DocumentGroundingInput] = []
-    for sid, dmap, rec in target_docs:
-        approved = [int(p) for p in (rec.get("approved_scan_pages") or dmap.approved_scan_pages)]
-        if str(rec.get("status")) == "METADATA_ONLY_BINARY_ABSENT":
-            doc_inputs.append(
-                DocumentGroundingInput(
-                    doc_id=dmap.doc_id,
-                    filename=dmap.filename,
-                    parsed_ir=None,
-                    approved_scan_pages=approved,
-                    metadata_only_binary_absent=True,
-                )
-            )
+    for sid, dmap, src_row in target_docs:
+        approved = [int(p) for p in (src_row.approved_scan_pages or dmap.approved_scan_pages)]
+        absent = DocumentGroundingInput(
+            doc_id=dmap.doc_id,
+            filename=dmap.filename,
+            parsed_ir=None,
+            approved_scan_pages=approved,
+            metadata_only_binary_absent=True,
+        )
+        if src_row.status == "METADATA_ONLY_BINARY_ABSENT":
+            doc_inputs.append(absent)
             continue
         cached_ir = ctx.parsed_irs.get(dmap.doc_id) or ctx.parsed_irs.get(sid)
         if cached_ir is None:
-            src_path = (
-                ctx.source_path_resolver(ctx.project_id, sid)
-                if ctx.source_path_resolver is not None
-                else None
+            src_path, raw_bytes = resolve_doc_source_path_or_bytes(
+                ctx.project_service,
+                ctx.project_id,
+                src_row,
+                source_path_resolver=ctx.source_path_resolver,
+                wave_id=ctx.wave_id,
             )
-            if src_path is None:
-                cand = Path(str(rec.get("uri_or_filename") or ""))
-                src_path = cand if cand.is_file() else None
-            if src_path is None or not src_path.is_file():
-                doc_inputs.append(
-                    DocumentGroundingInput(
-                        doc_id=dmap.doc_id,
-                        filename=dmap.filename,
-                        parsed_ir=None,
-                        approved_scan_pages=approved,
-                        metadata_only_binary_absent=True,
-                    )
-                )
+            if (src_path is None or not src_path.is_file()) and raw_bytes is None:
+                doc_inputs.append(absent)
                 continue
-            psvc = ctx.parsing_service or ParsingService(allowed_roots=[src_path.parent])
-            cached_ir = psvc.parse_document(
-                SourceBlob.from_path(src_path),
-                options=None,
-                sink_class="LOCAL_HUMAN_IO",
-                redaction="off",
+            blob_ctx = (
+                SourceBlob.from_path(src_path)
+                if src_path is not None
+                else SourceBlob.from_bytes(raw_bytes or b"", filename_hint=dmap.filename)
             )
+            with blob_ctx as blob:
+                psvc = ctx.parsing_service or ParsingService(allowed_roots=[blob.path.parent])
+                cached_ir = psvc.parse_document(
+                    blob,
+                    options=None,
+                    sink_class="LOCAL_HUMAN_IO",
+                    redaction="off",
+                )
             ctx.parsed_irs[dmap.doc_id] = cached_ir
             ctx.parsed_irs[sid] = cached_ir
         doc_inputs.append(
@@ -410,7 +424,7 @@ def coord_ground_documents(
 
     flat_notes = _flat_steward_notes(ctx, steward_notes, target_docs)
     overlay = build_project_knowledge_source(
-        ctx.state_store,
+        ctx.project_service,
         ctx.project_id,
         run_id=ctx.run_id,
         base_source=ctx.fibo_source,
@@ -421,8 +435,9 @@ def coord_ground_documents(
     engine = UnstructuredGroundingEngine(overlay)
     raw_results = engine.ground(doc_inputs, max_choices=max_choices)
 
-    active_ont = build_in_run_ontology(ctx.state_store, ctx.project_id, run_id=ctx.run_id)
+    active_ont = build_in_run_ontology(ctx.project_service, ctx.project_id, run_id=ctx.run_id)
     receipts_by_id: dict[str, GroundingReceipt] = {}
+    write_ops: list[ArtifactWriteOp] = []
     out_docs: list[dict[str, Any]] = []
     for res in raw_results:
         upd_mentions: list[DocumentMentionGroundingResult] = []
@@ -436,6 +451,8 @@ def coord_ground_documents(
                 top=top,
                 status=m.status,
                 source=overlay,
+                write_ops=write_ops,
+                wave_id=wave_id,
             )
             if rcpt is not None:
                 receipts_by_id[rcpt.receipt_id] = rcpt
@@ -453,6 +470,8 @@ def coord_ground_documents(
                 top=top,
                 status=tbl.status,
                 source=overlay,
+                write_ops=write_ops,
+                wave_id=wave_id,
             )
             if rcpt is not None:
                 receipts_by_id[rcpt.receipt_id] = rcpt
@@ -472,7 +491,7 @@ def coord_ground_documents(
 
         deltas = _project_doc_deltas(
             upd_res,
-            domain_namespace=proj.domain_namespace,
+            domain_namespace=view.domain_namespace,
             active_ont=active_ont,
             receipts_by_id=receipts_by_id,
         )
@@ -526,6 +545,15 @@ def coord_ground_documents(
                 "suggested_deltas_truncated": False,
                 "next_mention_offset": None,
             }
+        )
+
+    if write_ops:
+        commit_project_artifacts(
+            ctx.project_service,
+            ctx.project_id,
+            run_id=ctx.run_id,
+            writes=write_ops,
+            expected_lease_epoch=ctx.expected_lease_epoch,
         )
 
     meta = overlay.metadata

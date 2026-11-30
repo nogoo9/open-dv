@@ -7,6 +7,7 @@ import json
 import logging
 import threading
 from collections.abc import Callable
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal
 
@@ -33,6 +34,7 @@ from opendv.agents._pii_redact import redact_telemetry_text
 from opendv.models.errors import ErrorCode, OpenDVError
 from opendv.models.project import HarnessProvider, SecretPrecedence
 from opendv.models.wire_dtos_readiness import ProviderReadinessRecord, ReadinessResponse
+from opendv.project.spi import RuntimeCoordinationStore
 from opendv.service._readiness_tier1 import (
     CredentialSource,
     ReadinessStatus,
@@ -42,10 +44,13 @@ from opendv.service._readiness_tier1 import (
     scan_active_provider_runs,
 )
 from opendv.service._remediation import build_remediation
-from opendv.service._state_records import utc_now
 from opendv.service.os_platform import atomic_write_text
 from opendv.service.secrets import KeyringSecretStore
 from opendv.service.settings_store import SettingsStore
+
+
+def _utc_now() -> datetime:
+    return datetime.now(tz=UTC)
 
 _LOGGER = logging.getLogger(__name__)
 _SECRET_TO_PROVIDERS: dict[str, tuple[HarnessProvider, ...]] = {
@@ -63,7 +68,7 @@ class HarnessReadinessService:
         *,
         settings_store: SettingsStore,
         secret_store: KeyringSecretStore,
-        db_path: Path,
+        runtime_store: RuntimeCoordinationStore | None = None,
         readiness_path: Path | None = None,
         which_fn: Callable[[str], str | None] | None = None,
         find_spec_fn: Callable[[str], object | None] | None = None,
@@ -75,7 +80,7 @@ class HarnessReadinessService:
     ) -> None:
         self._settings = settings_store
         self._secrets = secret_store
-        self._db_path = Path(db_path)
+        self._runtime_store: RuntimeCoordinationStore | None = runtime_store
         self._readiness_path = (
             Path(readiness_path)
             if readiness_path is not None
@@ -166,7 +171,7 @@ class HarnessReadinessService:
             find_spec_fn=self._find_spec_fn,
         )
         cache = self._read_cache_best_effort()
-        active_runs = scan_active_provider_runs(self._db_path)
+        active_runs = scan_active_provider_runs(self._runtime_store)
         return merge_tier1_with_cache(evals, cache, active_runs), evals
 
     def get_readiness(self) -> ReadinessResponse:
@@ -187,7 +192,7 @@ class HarnessReadinessService:
         """Persist VERIFIED status after a completed real turn."""
         if not record_to_disk:
             return
-        now_iso = utc_now().isoformat()
+        now_iso = _utc_now().isoformat()
 
         def _mut(providers: dict[str, dict[str, Any]]) -> bool:
             providers[provider] = {
@@ -210,7 +215,7 @@ class HarnessReadinessService:
     ) -> dict[HarnessProvider, str]:
         """Persist AUTH_FAILED status on auth failure and return updated provider statuses."""
         if record_to_disk:
-            now_iso = utc_now().isoformat()
+            now_iso = _utc_now().isoformat()
             summary = redact_telemetry_text(error_text)[:300]
 
             def _mut(providers: dict[str, dict[str, Any]]) -> bool:
@@ -262,7 +267,7 @@ class HarnessReadinessService:
     def _prepare_probe(
         self, provider: HarnessProvider
     ) -> tuple[bool, Tier1Eval, ProviderReadinessRecord, dict[HarnessProvider, str]]:
-        active_runs = scan_active_provider_runs(self._db_path)
+        active_runs = scan_active_provider_runs(self._runtime_store)
         if provider in active_runs:
             active_id = active_runs[provider]
             raise OpenDVError(
@@ -273,6 +278,11 @@ class HarnessReadinessService:
                     provider=provider,
                     active_run_id=active_id,
                 ),
+                context={
+                    "provider": provider,
+                    "holder_run_id": active_id,
+                    "reason": "lease_active",
+                },
             )
         record_to_disk = self.should_record_to_disk()
         resp, evals = self._evaluate_all()
@@ -338,7 +348,7 @@ class HarnessReadinessService:
         rec = next(r for r in resp.providers if r.provider == provider)
         return rec.model_copy(
             update={
-                "last_auth_error_at": utc_now().isoformat(),
+                "last_auth_error_at": _utc_now().isoformat(),
                 "last_auth_error_summary": redact_telemetry_text(error_summary or "")[:300],
             }
         )
@@ -352,7 +362,7 @@ class HarnessReadinessService:
         now_iso: str,
         err_summary: str | None,
     ) -> ProviderReadinessRecord:
-        active_runs = scan_active_provider_runs(self._db_path)
+        active_runs = scan_active_provider_runs(self._runtime_store)
         if provider in active_runs:
             resp = self.get_readiness()
             return next(r for r in resp.providers if r.provider == provider)
@@ -402,6 +412,7 @@ class HarnessReadinessService:
                         provider=provider,
                         active_run_id=None,
                     ),
+                    context={"provider": provider, "reason": "probe_in_progress"},
                 )
             self._probing.add(provider)
 
@@ -449,7 +460,7 @@ class HarnessReadinessService:
                     self._build_transient_record, provider, outcome.error_summary
                 )
 
-            now_iso = utc_now().isoformat()
+            now_iso = _utc_now().isoformat()
             err_summary = (
                 redact_telemetry_text(outcome.error_summary or "")[:300]
                 if outcome.kind == "auth_failed"
@@ -541,6 +552,7 @@ class ReadinessRecordingHarness(AgentHarnessPort):
                     defect_report=exc.defect_report,
                     run_id=exc.run_id,
                     remediation=remediation,
+                    context=exc.context,
                 ) from exc
             raise
 

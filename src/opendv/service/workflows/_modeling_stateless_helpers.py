@@ -42,7 +42,7 @@ from opendv.service.bundles.zip_guard import (
     reject_symlinks_on_path_and_ancestors,
     safe_open_no_follow,
 )
-from opendv.service.os_platform import validate_workspace_containment
+from opendv.service.os_platform import anchor_workspace_path, validate_workspace_containment
 from opendv.sources import validate_source_id_slug
 from opendv.verifier.ports import VerifierReport
 
@@ -442,9 +442,7 @@ def build_inv05_failure_result(
 
 def read_trusted_guide_file(guide_path: Path | str, ws_root: Path) -> str:
     """Validate containment, no-symlinks, O_NOFOLLOW, and token limit for --guide."""
-    cand = Path(guide_path)
-    if not cand.is_absolute():
-        cand = ws_root / cand
+    cand = anchor_workspace_path(guide_path, ws_root)
     contained = validate_workspace_containment(cand, allowed_roots=(ws_root,))
     reject_symlinks_on_path_and_ancestors(contained, stop_roots=(ws_root,))
     if not contained.is_file():

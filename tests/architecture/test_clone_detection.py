@@ -17,13 +17,14 @@ TARGET_DIRS = [
     "src/opendv/parsing",
     "src/opendv/grounding",
     "src/opendv/agents",
+    "src/opendv/project",
 ]
 
 
 @pytest.mark.architecture
 @pytest.mark.slow
 def test_zero_code_clones() -> None:
-    """Assert zero duplicate code clones (>= 8 lines) across V2 service, API, CLI, sources, agents."""
+    """Assert zero duplicate code clones (>= 8 lines) across V2 service, API, CLI, sources, agents, project."""
     cmd = [
         sys.executable,
         "-m",

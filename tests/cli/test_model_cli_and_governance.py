@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import hashlib
+import io
 import json
 import os
 import sqlite3
@@ -15,7 +17,9 @@ import yaml
 from typer.testing import CliRunner
 
 from opendv.agents.ports import AgentTurnRequest, AgentTurnResult
-from opendv.cli.main import app
+from opendv.cli._client import CliClient
+from opendv.cli._output import CliGlobalOptions
+from opendv.cli.main import app, main
 from opendv.modeling.token_utils import count_tokens
 from opendv.models import (
     BusinessKeyPart,
@@ -23,6 +27,7 @@ from opendv.models import (
     CliEnvelope,
     CliExitCode,
     ColumnTriageEntry,
+    DocumentMap,
     DraftField,
     DraftHubSpec,
     DraftSatelliteSpec,
@@ -30,6 +35,7 @@ from opendv.models import (
     DraftVaultIR,
     ErrorCode,
     HarnessProvider,
+    HoldAnswersReq,
     HorizonCriticVerdict,
     ModelingPreferences,
     OpenDVError,
@@ -37,6 +43,7 @@ from opendv.models import (
     ProfileBundle,
     ProjectInitReq,
     ProjectSettingsUpdateReq,
+    ScanApprovalReq,
     SemanticCriticVerdict,
     SourceAttachReq,
     VaultBuildReq,
@@ -805,7 +812,7 @@ def test_settings_project_set_and_vault_status_local_and_http_parity(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Verify `settings project-set`, `vault status`, and pre-cert `vault waive` parity."""
+    """Verify `project settings set`, retired `settings project-set`, `vault status`, and `vault waive` parity."""
     ws = tmp_path / "gov_ws"
     state_dir = _isolate_env(tmp_path, monkeypatch, ws)
     csv_path = ws / "accounts.csv"
@@ -864,11 +871,24 @@ def test_settings_project_set_and_vault_status_local_and_http_parity(
     assert rc == int(CliExitCode.OK) and local_pre_status is not None
     assert [w["rule_id"] for w in local_pre_status["data"]["waived_rules"]] == ["DV-AP-009"]
 
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        rc_ret = main(
+            ["--json", "settings", "project-set", "--project", "proj_gov", "--proving-sample-rows", "50"]
+        )
+    ret_env = json.loads(buf.getvalue())
+    CliEnvelope.model_validate(ret_env)
+    assert rc_ret == int(CliExitCode.VALIDATION_ERROR)
+    assert ret_env["error_code"] == ErrorCode.SYNTAX_INVALID_ARGUMENT.value
+
     project_set_args = [
+        "project",
         "settings",
-        "project-set",
+        "set",
         "--project",
         "proj_gov",
+        "--cegar-policy",
+        "fast",
         "--pref",
         "multi_source_hub_strategy=companion_hub_with_sal",
         "--pref",
@@ -880,59 +900,683 @@ def test_settings_project_set_and_vault_status_local_and_http_parity(
         "Customer CRM takes priority.",
     ]
 
-    with run_loopback_api_server(svc) as api_url:
-        rc, _, local_set_env = _invoke_cli(["--json", *project_set_args])
-        assert rc == int(CliExitCode.OK)
-        assert local_set_env is not None and local_set_env["ok"] is True
-
-        svc.update_project_settings(
-            "proj_gov",
-            ProjectSettingsUpdateReq(
-                modeling_preferences=ModelingPreferences(),
-                proving_sample_rows=200,
-                real_row_proving=False,
-                business_context_hints=None,
-            ),
-        )
-
-        rc, _, http_set_env = _invoke_cli(["--api-url", api_url, "--json", *project_set_args])
-        assert rc == int(CliExitCode.OK)
-        assert http_set_env is not None and http_set_env["ok"] is True
-
-        for env_payload in (local_set_env, http_set_env):
-            snap = env_payload["data"]["settings_snapshot"]
-            assert (
-                snap["modeling_preferences"]["multi_source_hub_strategy"]
-                == "companion_hub_with_sal"
+    try:
+        with run_loopback_api_server(svc) as api_url:
+            rc_pre_http, _, http_pre_status = _invoke_cli(
+                ["--api-url", api_url, "--json", "vault", "status", "--project", "proj_gov"]
             )
-            assert snap["modeling_preferences"]["disabled_v6b_blocks"] == ["DV-AP-001"]
-            assert snap["proving_sample_rows"] == 50
-            assert snap["real_row_proving"] is True
-            assert snap["business_context_hints"] == "Customer CRM takes priority."
+            assert rc_pre_http == int(CliExitCode.OK) and http_pre_status is not None
+            assert http_pre_status["data"] == local_pre_status["data"]
 
-        run_hold = asyncio.run(svc.build_vault("proj_gov", VaultBuildReq(policy="balanced")))
-        assert run_hold.status == "HOLD_CHECKPOINTED"
+            rc, _, local_set_env = _invoke_cli(["--json", *project_set_args])
+            assert rc == int(CliExitCode.OK)
+            assert local_set_env is not None and local_set_env["ok"] is True
 
-        rc, _, local_holds_env = _invoke_cli(
-            ["--json", "vault", "status", "--project", "proj_gov", "--holds-only"]
-        )
-        rc_http, _, http_holds_env = _invoke_cli(
-            [
-                "--api-url",
-                api_url,
-                "--json",
-                "vault",
-                "status",
-                "--project",
+            svc.update_project_settings(
                 "proj_gov",
-                "--holds-only",
-            ]
+                ProjectSettingsUpdateReq(
+                    modeling_preferences=ModelingPreferences(),
+                    proving_sample_rows=200,
+                    real_row_proving=False,
+                    business_context_hints=None,
+                ),
+            )
+
+            rc, _, http_set_env = _invoke_cli(["--api-url", api_url, "--json", *project_set_args])
+            assert rc == int(CliExitCode.OK)
+            assert http_set_env is not None and http_set_env["ok"] is True
+
+            for env_payload in (local_set_env, http_set_env):
+                snap = env_payload["data"]["settings_snapshot"]
+                assert snap["cegar_policy"] == "fast"
+                assert (
+                    snap["modeling_preferences"]["multi_source_hub_strategy"]
+                    == "companion_hub_with_sal"
+                )
+                assert snap["modeling_preferences"]["disabled_v6b_blocks"] == ["DV-AP-001"]
+                assert snap["proving_sample_rows"] == 50
+                assert snap["real_row_proving"] is True
+                assert snap["business_context_hints"] == "Customer CRM takes priority."
+
+            svc.update_project_settings(
+                "proj_gov",
+                ProjectSettingsUpdateReq(cegar_policy="balanced"),
+            )
+
+            run_hold = asyncio.run(svc.build_vault("proj_gov", VaultBuildReq(policy="balanced")))
+            assert run_hold.status == "HOLD_CHECKPOINTED"
+
+            rc, _, local_holds_env = _invoke_cli(
+                ["--json", "vault", "status", "--project", "proj_gov", "--holds-only"]
+            )
+            rc_http, _, http_holds_env = _invoke_cli(
+                [
+                    "--api-url",
+                    api_url,
+                    "--json",
+                    "vault",
+                    "status",
+                    "--project",
+                    "proj_gov",
+                    "--holds-only",
+                ]
+            )
+            assert rc == int(CliExitCode.OK) and rc_http == int(CliExitCode.OK)
+            assert local_holds_env is not None and http_holds_env is not None
+            assert local_holds_env["data"] == http_holds_env["data"]
+            assert local_holds_env["data"]["status"] == "HOLD_CHECKPOINTED"
+            assert local_holds_env["data"]["next_action"] == "ASK_HUMAN_HOLD"
+            assert len(local_holds_env["data"]["open_holds"]) == 1
+            assert local_holds_env["data"]["open_holds"][0]["question_id"] == "q1"
+            assert local_holds_env["data"]["waived_rules"] == []
+
+            resumed = asyncio.run(
+                svc.submit_vault_decisions(
+                    "proj_gov",
+                    run_hold.run_id,
+                    HoldAnswersReq(answers={"q1": "account_id"}),
+                )
+            )
+            assert resumed.status == "COMPLETED"
+
+            rc_cert_local, _, local_cert_status = _invoke_cli(
+                ["--json", "vault", "status", "--project", "proj_gov"]
+            )
+            rc_cert_http, _, http_cert_status = _invoke_cli(
+                ["--api-url", api_url, "--json", "vault", "status", "--project", "proj_gov"]
+            )
+            assert rc_cert_local == int(CliExitCode.OK) and rc_cert_http == int(CliExitCode.OK)
+            assert local_cert_status is not None and http_cert_status is not None
+            assert http_cert_status["data"] == local_cert_status["data"]
+            assert http_cert_status["data"]["certification_status"] == "CERTIFIED"
+            assert http_cert_status["data"]["status"] == "CERTIFIED"
+            assert http_cert_status["data"]["next_action"] == "READY_FOR_DOWNSTREAM"
+            assert any(
+                w["waiver_id"] == waive_env["data"]["waiver_id"]
+                for w in http_cert_status["data"]["waived_rules"]
+            )
+    finally:
+        svc.close()
+
+
+def test_vault_logs_and_get_run_logs_local_and_http_parity(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """GAP-R6-1: `get_run_logs` and `opendv vault logs` match in local and `--api-url` modes."""
+    ws = tmp_path / "logs_ws"
+    state_dir = _isolate_env(tmp_path, monkeypatch, ws)
+    csv_path = ws / "accounts.csv"
+    csv_path.write_text(
+        "account_id,account_name,status\nACC1,Alpha,OPEN\n",
+        encoding="utf-8",
+    )
+
+    harness = _DeterministicModelHarness(
+        project_id="proj_logs",
+        source_id="src_tmp",
+        table_id="tbl_tmp",
+        hold_once=False,
+    )
+    svc = OpenDVService(ws, state_dir=state_dir, harness=harness)
+    local_cli = CliClient(
+        CliGlobalOptions(json_mode=True),
+        workspace_root=ws,
+        state_dir=state_dir,
+    )
+    try:
+        svc.init_project(
+            ProjectInitReq(
+                project_id="proj_logs",
+                domain_namespace="ibor",
+                baseline_content=build_account_ontology_yaml(),
+                baseline_format="yaml",
+            )
         )
-        assert rc == int(CliExitCode.OK) and rc_http == int(CliExitCode.OK)
-        assert local_holds_env is not None and http_holds_env is not None
-        assert local_holds_env["data"] == http_holds_env["data"]
-        assert local_holds_env["data"]["status"] == "HOLD_CHECKPOINTED"
-        assert local_holds_env["data"]["next_action"] == "ASK_HUMAN_HOLD"
-        assert len(local_holds_env["data"]["open_holds"]) == 1
-        assert local_holds_env["data"]["open_holds"][0]["question_id"] == "q1"
-        assert local_holds_env["data"]["waived_rules"] == []
+        src = svc.attach_source(
+            "proj_logs",
+            SourceAttachReq(kind="csv", uri_or_filename=str(csv_path)),
+        )
+        tid = svc.list_tables_index("proj_logs")[0].table_id
+        harness.source_id = src.source_id
+        harness.table_id = tid
+        run = asyncio.run(svc.build_vault("proj_logs", VaultBuildReq(policy="fast")))
+
+        with run_loopback_api_server(svc) as api_url:
+            remote_cli = CliClient(
+                CliGlobalOptions(json_mode=True, api_url=api_url),
+                workspace_root=ws,
+                state_dir=state_dir,
+            )
+            try:
+                assert local_cli.get_run_logs("proj_logs", run.run_id) == remote_cli.get_run_logs(
+                    "proj_logs", run.run_id
+                )
+                assert local_cli.get_run_logs(
+                    "proj_logs", run.run_id, since_seq=1, limit=2
+                ) == remote_cli.get_run_logs(
+                    "proj_logs", run.run_id, since_seq=1, limit=2
+                )
+
+                rc_ok_l, _, env_ok_l = _invoke_cli(
+                    ["--json", "vault", "logs", "--project", "proj_logs", "--run", run.run_id]
+                )
+                rc_ok_r, _, env_ok_r = _invoke_cli(
+                    [
+                        "--api-url",
+                        api_url,
+                        "--json",
+                        "vault",
+                        "logs",
+                        "--project",
+                        "proj_logs",
+                        "--run",
+                        run.run_id,
+                    ]
+                )
+                assert rc_ok_l == int(CliExitCode.OK) and rc_ok_r == int(CliExitCode.OK)
+                assert env_ok_l is not None and env_ok_r is not None
+                assert env_ok_l["data"] == env_ok_r["data"]
+                assert len(env_ok_l["data"]["events"]) > 0
+
+                for cli in (local_cli, remote_cli):
+                    with pytest.raises(OpenDVError) as missing_exc:
+                        cli.get_run_logs("proj_logs", "bogus-run")
+                    assert missing_exc.value.error_code == ErrorCode.RESOURCE_NOT_FOUND
+
+                    with pytest.raises(OpenDVError) as seq_exc:
+                        cli.get_run_logs("proj_logs", run.run_id, since_seq=-1)
+                    assert seq_exc.value.error_code == ErrorCode.SYNTAX_INVALID_ARGUMENT
+
+                    with pytest.raises(OpenDVError) as limit_exc:
+                        cli.get_run_logs("proj_logs", run.run_id, limit=0)
+                    assert limit_exc.value.error_code == ErrorCode.SYNTAX_INVALID_ARGUMENT
+
+                for extra_args, expected_exit, expected_code in (
+                    (["--run", "bogus-run"], CliExitCode.NOT_FOUND, ErrorCode.RESOURCE_NOT_FOUND),
+                    (
+                        ["--run", run.run_id, "--since-seq", "-1"],
+                        CliExitCode.VALIDATION_ERROR,
+                        ErrorCode.SYNTAX_INVALID_ARGUMENT,
+                    ),
+                    (
+                        ["--run", run.run_id, "--limit", "0"],
+                        CliExitCode.VALIDATION_ERROR,
+                        ErrorCode.SYNTAX_INVALID_ARGUMENT,
+                    ),
+                ):
+                    rc_l, _, env_l = _invoke_cli(
+                        ["--json", "vault", "logs", "--project", "proj_logs", *extra_args]
+                    )
+                    rc_r, _, env_r = _invoke_cli(
+                        [
+                            "--api-url",
+                            api_url,
+                            "--json",
+                            "vault",
+                            "logs",
+                            "--project",
+                            "proj_logs",
+                            *extra_args,
+                        ]
+                    )
+                    assert rc_l == int(expected_exit) and rc_r == int(expected_exit)
+                    assert env_l is not None and env_r is not None
+                    assert env_l["ok"] is False and env_r["ok"] is False
+                    assert env_l["error_code"] == expected_code.value
+                    assert env_r["error_code"] == expected_code.value
+            finally:
+                remote_cli.close()
+    finally:
+        local_cli.close()
+        svc.close()
+
+
+def test_cli_client_approve_scan_pages_local_and_http_dto_parity(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """GAP-R6-2: `CliClient.approve_scan_pages` returns identical `DocumentMap` locally and remotely."""
+    from pypdf import PdfWriter
+
+    ws = tmp_path / "scan_ws"
+    state_dir = _isolate_env(tmp_path, monkeypatch, ws)
+    pdf_path = ws / "scan.pdf"
+    writer = PdfWriter()
+    writer.add_blank_page(width=612, height=792)
+    writer.add_blank_page(width=612, height=792)
+    with pdf_path.open("wb") as fh:
+        writer.write(fh)
+
+    svc = OpenDVService(ws, state_dir=state_dir)
+    local_cli = CliClient(
+        CliGlobalOptions(json_mode=True),
+        workspace_root=ws,
+        state_dir=state_dir,
+    )
+    try:
+        svc.init_project(ProjectInitReq(project_id="proj_scan", domain_namespace="ibor"))
+        src = svc.attach_source(
+            "proj_scan",
+            SourceAttachReq(kind="pdf", uri_or_filename=str(pdf_path)),
+        )
+        with run_loopback_api_server(svc) as api_url:
+            remote_cli = CliClient(
+                CliGlobalOptions(json_mode=True, api_url=api_url),
+                workspace_root=ws,
+                state_dir=state_dir,
+            )
+            try:
+                req1 = ScanApprovalReq(page_numbers=[1], rationale="Approve page 1")
+                local_dm = local_cli.approve_scan_pages("proj_scan", src.source_id, req1)
+                remote_dm = remote_cli.approve_scan_pages("proj_scan", src.source_id, req1)
+                assert isinstance(local_dm, DocumentMap)
+                assert isinstance(remote_dm, DocumentMap)
+                assert remote_dm == local_dm
+                assert remote_dm.doc_id == src.source_id
+                assert remote_dm.approved_scan_pages == [1]
+
+                req2 = ScanApprovalReq(page_numbers=[2], rationale="Approve page 2")
+                remote_dm2 = remote_cli.approve_scan_pages("proj_scan", src.source_id, req2)
+                local_dm2 = local_cli.approve_scan_pages("proj_scan", src.source_id, req2)
+                assert isinstance(remote_dm2, DocumentMap)
+                assert remote_dm2 == local_dm2
+                assert remote_dm2.approved_scan_pages == [1, 2]
+            finally:
+                remote_cli.close()
+    finally:
+        local_cli.close()
+        svc.close()
+
+
+def test_gap_r7_dual_mode_seal_post_seal_precedence_and_blank_identifiers_parity(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """GAP-R7-1/2/3: blank wave seal, post-seal precedence, and list_runs/blank ID parity."""
+    import httpx
+    from opendv.models import HorizonActionReq, RunStateResp
+    from opendv.service.workflows._run_telemetry import record_run_state
+
+    ws = tmp_path / "r7_ws"
+    state_dir = _isolate_env(tmp_path, monkeypatch, ws)
+    csv_path = ws / "accounts.csv"
+    csv_path.write_text("account_id,account_name,status\nACC1,Alpha,OPEN\n", encoding="utf-8")
+
+    harness = _DeterministicModelHarness(
+        project_id="proj_r7",
+        source_id="src_tmp",
+        table_id="tbl_tmp",
+        hold_once=False,
+    )
+    svc = OpenDVService(ws, state_dir=state_dir, harness=harness)
+    local_cli = CliClient(
+        CliGlobalOptions(json_mode=True),
+        workspace_root=ws,
+        state_dir=state_dir,
+    )
+    try:
+        svc.init_project(
+            ProjectInitReq(
+                project_id="proj_r7",
+                domain_namespace="ibor",
+                baseline_content=build_account_ontology_yaml(),
+                baseline_format="yaml",
+            )
+        )
+        src = svc.attach_source(
+            "proj_r7",
+            SourceAttachReq(kind="csv", uri_or_filename=str(csv_path)),
+        )
+        tid = svc.list_tables_index("proj_r7")[0].table_id
+        harness.source_id = src.source_id
+        harness.table_id = tid
+
+        # Build CERTIFIED wave-1 (remain OPEN) and seed a step4 + FAILED + HOLD_CHECKPOINTED run
+        run_done = asyncio.run(svc.build_vault("proj_r7", VaultBuildReq(policy="balanced")))
+        assert run_done.status == "COMPLETED"
+        run_step4 = run_done.model_copy(update={"run_id": "run4-r7-seed", "step": "step4"})
+        run_failed = run_done.model_copy(update={"run_id": "run6-r7-fail", "status": "FAILED"})
+        run_hold = run_done.model_copy(
+            update={"run_id": "run6-r7-hold", "status": "HOLD_CHECKPOINTED"}
+        )
+        for seeded in (run_step4, run_failed, run_hold):
+            record_run_state(svc.runtime_store, "proj_r7", seeded)
+
+        with run_loopback_api_server(svc) as api_url:
+            remote_cli = CliClient(
+                CliGlobalOptions(json_mode=True, api_url=api_url),
+                workspace_root=ws,
+                state_dir=state_dir,
+            )
+            try:
+                # --- GAP-R7-1: blank explicit wave_id never seals wave-1 ---
+                for blank in ("", "   "):
+                    for cli in (local_cli, remote_cli):
+                        with pytest.raises(OpenDVError) as seal_exc:
+                            cli.seal_wave("proj_r7", wave_id=blank)
+                        assert seal_exc.value.error_code == ErrorCode.SYNTAX_INVALID_ARGUMENT
+                        assert svc.get_project("proj_r7").open_wave_id == "wave-1"
+
+                    for prefix in ([], ["--api-url", api_url]):
+                        rc, _, env = _invoke_cli(
+                            [*prefix, "--json", "project", "wave", "seal", "--project", "proj_r7", "--wave", blank]
+                        )
+                        assert rc == int(CliExitCode.VALIDATION_ERROR)
+                        assert env is not None and env["ok"] is False
+                        assert env["error_code"] == ErrorCode.SYNTAX_INVALID_ARGUMENT.value
+                        assert svc.get_project("proj_r7").open_wave_id == "wave-1"
+
+                # --- GAP-R7-3: list_runs(step=...) & blank path-segment identifier parity ---
+                assert local_cli.list_runs("proj_r7") == remote_cli.list_runs("proj_r7")
+                assert local_cli.list_runs("proj_r7", step="step6") == remote_cli.list_runs(
+                    "proj_r7", step="step6"
+                )
+                assert local_cli.list_runs("proj_r7", step="step4") == remote_cli.list_runs(
+                    "proj_r7", step="step4"
+                )
+                for bad_step in ("", "bogus"):
+                    for cli in (local_cli, remote_cli):
+                        with pytest.raises(OpenDVError) as step_exc:
+                            cli.list_runs("proj_r7", step=bad_step)
+                        assert step_exc.value.error_code == ErrorCode.SYNTAX_INVALID_ARGUMENT
+                    resp_bad = httpx.get(
+                        f"{api_url}/api/v1/projects/proj_r7/runs",
+                        params={"step": bad_step},
+                    )
+                    assert resp_bad.status_code == 400
+                    assert resp_bad.json()["error_code"] == ErrorCode.SYNTAX_INVALID_ARGUMENT.value
+
+                for blank in ("", "   "):
+                    for fn_call in (
+                        lambda c, b=blank: c.get_wave_detail("proj_r7", b),
+                        lambda c, b=blank: c.force_release_lease("proj_r7", lease_key=b, reason="x"),
+                        lambda c, b=blank: c.get_agent(b),
+                        lambda c, b=blank: c.get_vault_run("proj_r7", b),
+                        lambda c, b=blank: c.remove_mcp_server(b),
+                        lambda c, b=blank: c.delete_secret(b),
+                        lambda c, b=blank: c.detach_source("proj_r7", b),
+                    ):
+                        for cli in (local_cli, remote_cli):
+                            with pytest.raises(OpenDVError) as blank_exc:
+                                fn_call(cli)
+                            assert blank_exc.value.error_code == ErrorCode.SYNTAX_INVALID_ARGUMENT
+
+                    for cli_args in (
+                        ["project", "wave", "show", "--project", "proj_r7", "--wave", blank],
+                        ["project", "lease", "release", "--project", "proj_r7", "--lease-key", blank],
+                        ["agents", "inspect", blank],
+                    ):
+                        rc_l, _, env_l = _invoke_cli(["--json", *cli_args])
+                        rc_r, _, env_r = _invoke_cli(["--api-url", api_url, "--json", *cli_args])
+                        assert rc_l == int(CliExitCode.VALIDATION_ERROR)
+                        assert rc_r == int(CliExitCode.VALIDATION_ERROR)
+                        assert env_l is not None and env_r is not None
+                        assert env_l["error_code"] == ErrorCode.SYNTAX_INVALID_ARGUMENT.value
+                        assert env_r["error_code"] == ErrorCode.SYNTAX_INVALID_ARGUMENT.value
+
+                # Now seal wave-1 legitimately for GAP-R7-2 post-seal parity checks
+                sealed = local_cli.seal_wave("proj_r7")
+                assert sealed.wave_id == "wave-1"
+                assert svc.get_project("proj_r7").open_wave_id is None
+
+                # --- GAP-R7-2: post-seal error-precedence parity ---
+                horizon_cases: list[tuple[str, str | None, ErrorCode, CliExitCode]] = [
+                    ("bogus-run", None, ErrorCode.RESOURCE_NOT_FOUND, CliExitCode.NOT_FOUND),
+                    (run_step4.run_id, None, ErrorCode.RESOURCE_NOT_FOUND, CliExitCode.NOT_FOUND),
+                    (
+                        run_failed.run_id,
+                        None,
+                        ErrorCode.SYNTAX_INVALID_ARGUMENT,
+                        CliExitCode.VALIDATION_ERROR,
+                    ),
+                    (
+                        run_done.run_id,
+                        None,
+                        ErrorCode.VERIFICATION_GATE_FAILED,
+                        CliExitCode.VALIDATION_ERROR,
+                    ),
+                    (
+                        run_done.run_id,
+                        "wave-1",
+                        ErrorCode.WAVE_SEALED,
+                        CliExitCode.CONFLICT_OR_LOCKED,
+                    ),
+                ]
+                for rid, wid, exp_code, exp_exit in horizon_cases:
+                    req = HorizonActionReq(action="accept", wave_id=wid)
+                    for cli in (local_cli, remote_cli):
+                        with pytest.raises(OpenDVError) as h_exc:
+                            cli.submit_horizon_steering("proj_r7", rid, req)
+                        assert h_exc.value.error_code == exp_code
+
+                    wave_flags = ["--wave", wid] if wid is not None else []
+                    for prefix in ([], ["--api-url", api_url]):
+                        rc, _, env = _invoke_cli(
+                            [
+                                *prefix,
+                                "--json",
+                                "vault",
+                                "horizon",
+                                "--project",
+                                "proj_r7",
+                                "--run",
+                                rid,
+                                "--action",
+                                "accept",
+                                *wave_flags,
+                            ]
+                        )
+                        assert rc == int(exp_exit)
+                        assert env is not None and env["ok"] is False
+                        assert env["error_code"] == exp_code.value
+
+                decision_cases: list[tuple[str, ErrorCode, CliExitCode]] = [
+                    ("bogus-run", ErrorCode.RESOURCE_NOT_FOUND, CliExitCode.NOT_FOUND),
+                    (run_step4.run_id, ErrorCode.RESOURCE_NOT_FOUND, CliExitCode.NOT_FOUND),
+                    (
+                        run_done.run_id,
+                        ErrorCode.SYNTAX_INVALID_ARGUMENT,
+                        CliExitCode.VALIDATION_ERROR,
+                    ),
+                    (
+                        run_failed.run_id,
+                        ErrorCode.SYNTAX_INVALID_ARGUMENT,
+                        CliExitCode.VALIDATION_ERROR,
+                    ),
+                    (
+                        run_hold.run_id,
+                        ErrorCode.VERIFICATION_GATE_FAILED,
+                        CliExitCode.VALIDATION_ERROR,
+                    ),
+                ]
+                for rid, exp_code, exp_exit in decision_cases:
+                    hold_req = HoldAnswersReq(answers={"q": "a"})
+                    for cli in (local_cli, remote_cli):
+                        with pytest.raises(OpenDVError) as d_exc:
+                            cli.submit_vault_decisions("proj_r7", rid, hold_req)
+                        assert d_exc.value.error_code == exp_code
+
+                    for prefix in ([], ["--api-url", api_url]):
+                        rc, _, env = _invoke_cli(
+                            [
+                                *prefix,
+                                "--json",
+                                "vault",
+                                "hold",
+                                "--project",
+                                "proj_r7",
+                                "--run",
+                                rid,
+                                "--answers-json",
+                                '{"q":"a"}',
+                            ]
+                        )
+                        assert rc == int(exp_exit)
+                        assert env is not None and env["ok"] is False
+                        assert env["error_code"] == exp_code.value
+            finally:
+                remote_cli.close()
+    finally:
+        local_cli.close()
+        svc.close()
+
+
+def test_gap_r8_fibo_qa_and_approve_scan_blank_id_dual_mode_parity(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """GAP-R8-1 & GAP-R8-3: `fibo_qa(project_id="")` and blank `doc_id` in `approve_scan_pages` parity."""
+    import httpx
+    from pypdf import PdfWriter
+
+    from opendv.models import FiboQueryReq
+
+    ws = tmp_path / "r8_ws"
+    state_dir = _isolate_env(tmp_path, monkeypatch, ws)
+    csv_path = ws / "accounts.csv"
+    csv_path.write_text("account_id,account_name,status\nACC1,Alpha,OPEN\n", encoding="utf-8")
+    pdf_path = ws / "scan.pdf"
+    writer = PdfWriter()
+    writer.add_blank_page(width=612, height=792)
+    with pdf_path.open("wb") as fh:
+        writer.write(fh)
+
+    harness = _DeterministicModelHarness(
+        project_id="proj_r8",
+        source_id="src_tmp",
+        table_id="tbl_tmp",
+        hold_once=False,
+    )
+    svc = OpenDVService(ws, state_dir=state_dir, harness=harness)
+    local_cli = CliClient(
+        CliGlobalOptions(json_mode=True),
+        workspace_root=ws,
+        state_dir=state_dir,
+    )
+    try:
+        svc.init_project(
+            ProjectInitReq(
+                project_id="proj_r8",
+                domain_namespace="ibor",
+                baseline_content=build_account_ontology_yaml(),
+                baseline_format="yaml",
+            )
+        )
+        csv_src = svc.attach_source(
+            "proj_r8",
+            SourceAttachReq(kind="csv", uri_or_filename=str(csv_path)),
+        )
+        harness.source_id = csv_src.source_id
+        harness.table_id = svc.list_tables_index("proj_r8")[0].table_id
+        pdf_src = svc.attach_source(
+            "proj_r8",
+            SourceAttachReq(kind="pdf", uri_or_filename=str(pdf_path)),
+        )
+        req_scan = ScanApprovalReq(page_numbers=[1], rationale="Blank doc guard check")
+
+        with run_loopback_api_server(svc) as api_url:
+            remote_cli = CliClient(
+                CliGlobalOptions(json_mode=True, api_url=api_url),
+                workspace_root=ws,
+                state_dir=state_dir,
+            )
+            try:
+                # --- GAP-R8-1: global project_id=None succeeds; blank project_id rejects in both modes ---
+                fibo_req = FiboQueryReq(query="account", top_k=3)
+                assert local_cli.fibo_qa(fibo_req, project_id=None) == remote_cli.fibo_qa(
+                    fibo_req, project_id=None
+                )
+                for prefix in ([], ["--api-url", api_url]):
+                    rc_ok, _, env_ok = _invoke_cli(
+                        [*prefix, "--json", "ontology", "fibo-qa", "--query", "account", "--top-k", "3"]
+                    )
+                    assert rc_ok == int(CliExitCode.OK)
+                    assert env_ok is not None and env_ok["ok"] is True
+
+                for blank in ("", "   "):
+                    for cli in (local_cli, remote_cli):
+                        with pytest.raises(OpenDVError) as fibo_exc:
+                            cli.fibo_qa(fibo_req, project_id=blank)
+                        assert fibo_exc.value.error_code == ErrorCode.SYNTAX_INVALID_ARGUMENT
+
+                    for prefix in ([], ["--api-url", api_url]):
+                        rc_bad, _, env_bad = _invoke_cli(
+                            [
+                                *prefix,
+                                "--json",
+                                "ontology",
+                                "fibo-qa",
+                                "--query",
+                                "account",
+                                "--project",
+                                blank,
+                            ]
+                        )
+                        assert rc_bad == int(CliExitCode.VALIDATION_ERROR)
+                        assert env_bad is not None and env_bad["ok"] is False
+                        assert env_bad["error_code"] == ErrorCode.SYNTAX_INVALID_ARGUMENT.value
+
+                resp_fibo_ws = httpx.post(
+                    f"{api_url}/api/v1/projects/%20/ontology/fibo-qa",
+                    json={"query": "account", "top_k": 3},
+                )
+                assert resp_fibo_ws.status_code == 400
+                assert resp_fibo_ws.json()["error_code"] == ErrorCode.SYNTAX_INVALID_ARGUMENT.value
+
+                # --- GAP-R8-3: blank doc_id rejects upfront with SYNTAX_INVALID_ARGUMENT (exit 2) ---
+                for blank in ("", "   "):
+                    with pytest.raises(OpenDVError) as svc_exc:
+                        svc.approve_scan_pages("proj_r8", blank, req_scan)
+                    assert svc_exc.value.error_code == ErrorCode.SYNTAX_INVALID_ARGUMENT
+
+                    for cli in (local_cli, remote_cli):
+                        with pytest.raises(OpenDVError) as cli_exc:
+                            cli.approve_scan_pages("proj_r8", blank, req_scan)
+                        assert cli_exc.value.error_code == ErrorCode.SYNTAX_INVALID_ARGUMENT
+
+                    for prefix in ([], ["--api-url", api_url]):
+                        rc_scan, _, env_scan = _invoke_cli(
+                            [
+                                *prefix,
+                                "--json",
+                                "source",
+                                "approve-scan",
+                                "--project",
+                                "proj_r8",
+                                "--doc",
+                                blank,
+                                "--pages",
+                                "1",
+                                "--rationale",
+                                "Blank doc guard check",
+                            ]
+                        )
+                        assert rc_scan == int(CliExitCode.VALIDATION_ERROR)
+                        assert env_scan is not None and env_scan["ok"] is False
+                        assert env_scan["error_code"] == ErrorCode.SYNTAX_INVALID_ARGUMENT.value
+
+                resp_scan_ws = httpx.post(
+                    f"{api_url}/api/v1/projects/proj_r8/evidence/documents/%20/approve-scan",
+                    json={"page_numbers": [1], "rationale": "Blank doc REST check"},
+                )
+                assert resp_scan_ws.status_code == 400
+                assert resp_scan_ws.json()["error_code"] == ErrorCode.SYNTAX_INVALID_ARGUMENT.value
+
+                # Valid consent still works and blank doc_id never auto-opens wave-2 after seal
+                approved_dm = remote_cli.approve_scan_pages("proj_r8", pdf_src.source_id, req_scan)
+                assert approved_dm.approved_scan_pages == [1]
+                run = asyncio.run(
+                    svc.build_vault("proj_r8", VaultBuildReq(policy="balanced"), seal=True)
+                )
+                assert run.status == "COMPLETED"
+                assert svc.get_project("proj_r8").open_wave_id is None
+                with pytest.raises(OpenDVError) as sealed_blank_exc:
+                    svc.approve_scan_pages("proj_r8", "   ", req_scan)
+                assert sealed_blank_exc.value.error_code == ErrorCode.SYNTAX_INVALID_ARGUMENT
+                assert svc.get_project("proj_r8").open_wave_id is None
+            finally:
+                remote_cli.close()
+    finally:
+        local_cli.close()
+        svc.close()

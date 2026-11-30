@@ -111,10 +111,10 @@ export function Step6Vault() {
 				runs[0] ??
 				null;
 			setActiveStep6Run(chosen);
-			const waveId = proj?.project_id
-				? proj.active_wave_id
-				: useProjectStore.getState().activeProject?.active_wave_id;
-			if (waveId) {
+			const irRevId = proj?.project_id
+				? proj.active_vault_ir_rev_id
+				: useProjectStore.getState().activeProject?.active_vault_ir_rev_id;
+			if (irRevId) {
 				try {
 					const ir = await api.getVaultIr(pid, sig);
 					if (!sig?.aborted) setVaultIr(ir);
@@ -200,7 +200,9 @@ export function Step6Vault() {
 			return;
 		}
 		await withBusy(async () =>
-			handleRunResp(await api.buildVault(pid, { policy: activeRunPolicy })),
+			handleRunResp(
+				await api.buildVault(pid, { policy: activeRunPolicy, seal: false }),
+			),
 		);
 	};
 

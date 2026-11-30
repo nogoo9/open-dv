@@ -1,4 +1,4 @@
-"""Closed 34-code ErrorCode catalog, CliExitCode, RFC 9457 ProblemDetails, and OpenDVError."""
+"""Closed 36-code ErrorCode catalog, CliExitCode, RFC 9457 ProblemDetails, and OpenDVError."""
 
 from __future__ import annotations
 
@@ -29,7 +29,7 @@ VALID_EXIT_CODES: frozenset[int] = frozenset(int(code) for code in CliExitCode)
 
 
 class ErrorCode(StrEnum):
-    """Closed 34-member V2 ErrorCode enumeration."""
+    """Closed 36-member V2 ErrorCode enumeration."""
 
     OK = "OK"
     AGENT_EXECUTION_FAILED = "AGENT_EXECUTION_FAILED"
@@ -43,6 +43,7 @@ class ErrorCode(StrEnum):
     UNTRUSTED_WORKSPACE_OVERRIDE = "UNTRUSTED_WORKSPACE_OVERRIDE"
     LOOPBACK_ORIGIN_FORBIDDEN = "LOOPBACK_ORIGIN_FORBIDDEN"
     EXTERNAL_MCP_DOC_OPT_IN_REQUIRED = "EXTERNAL_MCP_DOC_OPT_IN_REQUIRED"
+    CAPABILITY_DENIED = "CAPABILITY_DENIED"
     DRIVER_MISSING = "DRIVER_MISSING"
     NEEDS_LOCAL_SECRET_BINDING = "NEEDS_LOCAL_SECRET_BINDING"
     AGENT_NOT_CONFIGURED = "AGENT_NOT_CONFIGURED"
@@ -60,6 +61,7 @@ class ErrorCode(StrEnum):
     SOURCE_COMMITTED_IN_VAULT = "SOURCE_COMMITTED_IN_VAULT"
     PROJECT_ID_CONFLICT = "PROJECT_ID_CONFLICT"
     REVISION_CONFLICT = "REVISION_CONFLICT"
+    WAVE_SEALED = "WAVE_SEALED"
     SOURCE_BINARY_ABSENT = "SOURCE_BINARY_ABSENT"
     HOLD_CHECKPOINTED = "HOLD_CHECKPOINTED"
     UNCERTIFIED_DRAFT = "UNCERTIFIED_DRAFT"
@@ -210,6 +212,14 @@ _ENTRIES: tuple[ErrorMappingEntry, ...] = (
         waivable=True,
     ),
     _entry(
+        ErrorCode.CAPABILITY_DENIED,
+        "Preconditions",
+        403,
+        CliExitCode.VALIDATION_ERROR,
+        "Capability Denied",
+        "Caller capability profile forbids this MCP tool, flag, or unredacted egress.",
+    ),
+    _entry(
         ErrorCode.DRIVER_MISSING,
         "Preconditions",
         422,
@@ -322,7 +332,8 @@ _ENTRIES: tuple[ErrorMappingEntry, ...] = (
         409,
         CliExitCode.CONFLICT_OR_LOCKED,
         "Project Job Active",
-        "Leases table holds an unexpired live active_job_lease for this project.",
+        "Active project_job_lease, duckdb_write, duckdb_export_read lock, "
+        "or stale_lease_epoch blocks mutation.",
     ),
     _entry(
         ErrorCode.SOURCE_COMMITTED_IN_VAULT,
@@ -345,8 +356,17 @@ _ENTRIES: tuple[ErrorMappingEntry, ...] = (
         "Resolution",
         409,
         CliExitCode.CONFLICT_OR_LOCKED,
-        "Ontology Revision Conflict",
-        "OntologyCommitReq.base_revision_id does not match current active_ontology_rev_id.",
+        "Revision Conflict",
+        "Expected revision CAS, base_revision_id, or InputProvenance differs "
+        "from persisted state.",
+    ),
+    _entry(
+        ErrorCode.WAVE_SEALED,
+        "Resolution",
+        409,
+        CliExitCode.CONFLICT_OR_LOCKED,
+        "Wave Sealed",
+        "Target wave or pinned revision is SEALED and immutable to this write.",
     ),
     _entry(
         ErrorCode.SOURCE_BINARY_ABSENT,
@@ -424,6 +444,7 @@ class ProblemDetails(StrictModel):
     rationale_required: bool
     instance: str | None = None
     run_id: str | None = None
+    context: dict[str, str | int | bool | None] | None = None
     diagnostics: list[VerifierDiagnostic] = Field(default_factory=list)
     defect_report: EmitterDefectReport | None = None
     remediation: ErrorRemediation | None = None
@@ -456,6 +477,7 @@ def create_problem_details(
     *,
     instance: str | None = None,
     run_id: str | None = None,
+    context: dict[str, str | int | bool | None] | None = None,
     diagnostics: list[VerifierDiagnostic] | None = None,
     defect_report: EmitterDefectReport | None = None,
     remediation: ErrorRemediation | None = None,
@@ -473,6 +495,7 @@ def create_problem_details(
         rationale_required=entry.rationale_required,
         instance=instance,
         run_id=run_id,
+        context=dict(context) if context is not None else None,
         diagnostics=list(diagnostics or []),
         defect_report=defect_report,
         remediation=remediation,
@@ -495,6 +518,7 @@ class OpenDVError(Exception):
         defect_report: EmitterDefectReport | None = None,
         run_id: str | None = None,
         remediation: ErrorRemediation | None = None,
+        context: dict[str, str | int | bool | None] | None = None,
     ) -> None:
         super().__init__(message)
         self.message = message
@@ -508,6 +532,9 @@ class OpenDVError(Exception):
         self.defect_report = defect_report
         self.run_id = run_id
         self.remediation: ErrorRemediation | None = remediation
+        self.context: dict[str, str | int | bool | None] | None = (
+            dict(context) if context is not None else None
+        )
 
     def to_problem_details(self, *, instance: str | None = None) -> ProblemDetails:
         """Convert this exception into an RFC 9457 ProblemDetails model."""
@@ -516,6 +543,7 @@ class OpenDVError(Exception):
             self.detail,
             instance=instance,
             run_id=self.run_id,
+            context=self.context,
             diagnostics=self.diagnostics,
             defect_report=self.defect_report,
             remediation=self.remediation,

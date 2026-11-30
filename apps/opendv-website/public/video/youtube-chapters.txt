@@ -12,7 +12,7 @@ Quick Start (Apache-2.0):
 Web Workbench (Project Workflow | DV Schema Explorer | Run Explorer | Settings):
   http://127.0.0.1:8420  (zero-auth loopback open access; --allow-remote-unauthenticated required for non-loopback)
 
-Headless CLI & 17-Tool Stdio MCP (Unified `opendv` CLI):
+Headless CLI & 37-Tool Stdio MCP (Unified `opendv` CLI):
   uv run opendv project init my-vault --domain asset_management
   uv run opendv source attach my-vault --type sqlite --path ./data/public_am/am_sec_treasury_ibor.sqlite
   uv run opendv ontology fibo-qa "FinancialInstrument"
@@ -35,4 +35,4 @@ Resources & Specifications:
 - Discovery, Grounding & Evolution Scenarios (SCEN-01..09): https://github.com/nogoo9/open-dv/blob/main/docs/29-discovery-grounding-and-evolution-scenarios.md
 - Enterprise DV2 Modeling & Loop Engineering (L1 + V1–V8): https://github.com/nogoo9/open-dv/blob/main/docs/30-enterprise-dv2-modeling-and-loop-engineering.md
 - V2 User Experience & Scenario Guide: https://github.com/nogoo9/open-dv/blob/main/docs/32-v2-user-experience-and-scenario-guide.md
-- Unified CLI & 17-Tool MCP Reference: https://github.com/nogoo9/open-dv/blob/main/docs/16-cli-reference.md
+- Unified CLI & 37-Tool MCP Reference: https://github.com/nogoo9/open-dv/blob/main/docs/16-cli-reference.md

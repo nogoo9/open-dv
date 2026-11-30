@@ -8,20 +8,13 @@ import {
 	type SqlQueryResult,
 	type TargetManifest,
 	type VerifierDiagnostic,
+	type WaveRecord,
 } from "../api/openapi";
 import { useProjectStore } from "../store/projectStore";
+import { resolveCertifiedWaveId } from "../store/selectors";
+import { DIALECTS, keyQueryRows } from "./step7Helpers";
 
 type TargetId = (typeof STATIC_11_TARGETS)[number]["target_id"];
-const DIALECTS: readonly DbtSqlDialect[] = [
-	"duckdb",
-	"databricks",
-	"snowflake",
-	"postgres",
-	"bigquery",
-	"tsql",
-	"redshift",
-	"clickhouse",
-];
 
 export function Step7Storage() {
 	const proj = useProjectStore((s) => s.activeProject);
@@ -46,6 +39,7 @@ export function Step7Storage() {
 		proj?.project_id ?? /^\/projects\/([^/]+)/.exec(parsed.pathname)?.[1] ?? "";
 
 	const [manifests, setManifests] = useState<TargetManifest[]>([]);
+	const [waves, setWaves] = useState<WaveRecord[]>([]);
 	const [targetId, setTargetId] = useState<TargetId>("duckdb_local");
 	const [dialect, setDialect] = useState<DbtSqlDialect>(
 		proj?.settings_snapshot.dbt_sql_dialect ?? "duckdb",
@@ -72,8 +66,14 @@ export function Step7Storage() {
 	const refresh = useCallback(
 		async (sig?: AbortSignal) => {
 			if (!pid) return;
-			const list = await api.listStorageTargets(pid, sig);
-			if (!sig?.aborted) setManifests(list);
+			const [list, waveList] = await Promise.all([
+				api.listStorageTargets(pid, sig),
+				api.listWaves(pid, sig).catch(() => [] as WaveRecord[]),
+			]);
+			if (!sig?.aborted) {
+				setManifests(list);
+				if (Array.isArray(waveList)) setWaves(waveList);
+			}
 		},
 		[pid],
 	);
@@ -81,7 +81,7 @@ export function Step7Storage() {
 	useEffect(() => {
 		if (!pid) return;
 		const ac = new AbortController();
-		if (proj?.active_wave_id && !vaultIr) {
+		if (proj?.active_vault_ir_rev_id && !vaultIr) {
 			void api
 				.getVaultIr(pid, ac.signal)
 				.then((ir) => !ac.signal.aborted && setIr(ir))
@@ -91,7 +91,7 @@ export function Step7Storage() {
 			(err) => !ac.signal.aborted && setErr(parseProblemDetails(err)),
 		);
 		return () => ac.abort();
-	}, [pid, proj?.active_wave_id, vaultIr, setIr, refresh, setErr]);
+	}, [pid, proj?.active_vault_ir_rev_id, vaultIr, setIr, refresh, setErr]);
 
 	const gate = deriveGate();
 	const staleOnt = Boolean(
@@ -102,8 +102,8 @@ export function Step7Storage() {
 	);
 	const step6Failed =
 		run6?.status === "FAILED" && !superseded.includes(run6.run_id);
-	const verifyFailed =
-		Boolean(proj?.active_wave_id) && failedVerifyWave === proj?.active_wave_id;
+	const waveId = resolveCertifiedWaveId(proj, vaultIr, waves);
+	const verifyFailed = Boolean(waveId) && failedVerifyWave === waveId;
 	const locked = !gate.unlocked || staleOnt || busy;
 
 	const manMap = new Map(manifests.map((m) => [m.target_id, m]));
@@ -119,7 +119,7 @@ export function Step7Storage() {
 			const dr = p.defect_report;
 			setDefects((prev) => ({ ...prev, [dr.target_id]: dr }));
 		} else if (p.error_code === "VERIFICATION_GATE_FAILED") {
-			setFailedVerify(proj?.active_wave_id ?? null);
+			setFailedVerify(waveId);
 			setVerifyDiags(p.diagnostics ?? []);
 		} else if (!swallow) setErr(p);
 	};
@@ -135,16 +135,35 @@ export function Step7Storage() {
 		}
 	};
 
+	const wid = waveId ?? undefined;
+	const compileOne = (id: string) =>
+		api.compileStorageTarget(pid, {
+			target_id: id,
+			dbt_sql_dialect: dialect,
+			verify_runtime: verifyRt,
+			wave_id: wid,
+		});
+	const runMigrate = (regen: boolean) =>
+		withBusy(async () => {
+			const body = {
+				target_id: regen ? "duckdb_local" : targetId,
+				seal: false,
+				wave_id: wid,
+			};
+			setMigration(
+				await (regen
+					? api.regenerateStorageTarget(pid, body)
+					: api.migrateStorageTarget(pid, body)),
+			);
+			await refresh();
+		});
+
 	const compile = (id: string) =>
 		!pid || locked
 			? Promise.resolve()
 			: withBusy(async () => {
 					try {
-						await api.compileStorageTarget(pid, {
-							target_id: id,
-							dbt_sql_dialect: dialect,
-							verify_runtime: verifyRt,
-						});
+						await compileOne(id);
 						setDefects((prev) => {
 							if (id === "all") return {};
 							const next = { ...prev };
@@ -165,11 +184,7 @@ export function Step7Storage() {
 					for (const t of STATIC_11_TARGETS) {
 						if (defects[t.target_id]) continue;
 						try {
-							await api.compileStorageTarget(pid, {
-								target_id: t.target_id,
-								dbt_sql_dialect: dialect,
-								verify_runtime: verifyRt,
-							});
+							await compileOne(t.target_id);
 						} catch (err) {
 							onCompileErr(err, true);
 						}
@@ -177,27 +192,12 @@ export function Step7Storage() {
 					await refresh();
 				});
 
-	const qRows = useMemo(() => {
-		if (!queryRes) return [];
-		const seen = new Map<string, number>();
-		return queryRes.rows.map((row) => {
-			const sig = row.map(String).join("\0");
-			const n = (seen.get(sig) ?? 0) + 1;
-			seen.set(sig, n);
-			return {
-				key: `${sig}#${n}`,
-				cells: queryRes.columns.map((col, i) => ({
-					col,
-					text: row[i] === null ? "NULL" : String(row[i]),
-				})),
-			};
-		});
-	}, [queryRes]);
+	const qRows = useMemo(() => keyQueryRows(queryRes), [queryRes]);
 
 	const defectList = Object.values(defects);
 	const goStep6 = () => navigate(`/projects/${encodeURIComponent(pid)}/step/6`);
 	const gateAlert =
-		!proj?.active_wave_id || !vaultIr
+		!proj?.active_vault_ir_rev_id || !vaultIr
 			? {
 					cls: "callout-amber",
 					title: "Pre-Seal:",
@@ -270,12 +270,28 @@ export function Step7Storage() {
 				</output>
 			)}
 
+			{!gateAlert &&
+				proj?.open_wave_id &&
+				waveId &&
+				proj.open_wave_id !== waveId && (
+					<output className="callout-amber row-between">
+						<span>
+							Targeting certified wave <code>{waveId}</code>; open wave{" "}
+							<code>{proj.open_wave_id}</code> has not been certified in Step 6
+							yet.
+						</span>
+						<button type="button" className="btn btn-sm" onClick={goStep6}>
+							Go to Step 6 →
+						</button>
+					</output>
+				)}
+
 			{!gateAlert && verifyFailed && (
 				<div className="banner banner-danger stack-sm" role="alert">
 					<div className="row-between">
 						<span>
-							<strong>Verification Failed:</strong> Wave {proj?.active_wave_id}{" "}
-							failed Verify Vault.
+							<strong>Verification Failed:</strong> Wave {waveId} failed Verify
+							Vault.
 						</span>
 						<div className="row">
 							<button
@@ -411,16 +427,7 @@ export function Step7Storage() {
 							className="btn btn-primary btn-sm"
 							disabled={locked || !selMeta?.supports_migrate}
 							onClick={() =>
-								!locked &&
-								selMeta?.supports_migrate &&
-								void withBusy(async () => {
-									setMigration(
-										await api.migrateStorageTarget(pid, {
-											target_id: targetId,
-										}),
-									);
-									await refresh();
-								})
+								!locked && selMeta?.supports_migrate && void runMigrate(false)
 							}
 						>
 							Migrate Selected Target ({targetId})
@@ -429,17 +436,7 @@ export function Step7Storage() {
 							type="button"
 							className="btn btn-secondary btn-sm"
 							disabled={locked}
-							onClick={() =>
-								!locked &&
-								void withBusy(async () => {
-									setMigration(
-										await api.regenerateStorageTarget(pid, {
-											target_id: "duckdb_local",
-										}),
-									);
-									await refresh();
-								})
-							}
+							onClick={() => !locked && void runMigrate(true)}
 						>
 							Reset &amp; Test Full Regen (duckdb_local)
 						</button>

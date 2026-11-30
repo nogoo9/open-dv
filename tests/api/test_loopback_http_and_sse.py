@@ -21,14 +21,22 @@ from opendv.models.errors import ERROR_MAPPINGS, ErrorCode, OpenDVError
 from opendv.models.events import RunStreamEvent
 from opendv.models.ontology import ConceptAttribute, ConceptTableBinding
 from opendv.models.ontology_deltas import AddConcept
+from opendv.models.project_spi import ArtifactKind
 from opendv.models.wire_dtos_discovery import ProjectInitReq, SourceAttachReq
 from opendv.models.wire_dtos_vault import HorizonCriticVerdict, SemanticCriticVerdict
+from opendv.project import SqliteRuntimeStore
+from opendv.service._mcp_ports import list_all_project_artifacts
 from opendv.service.app_service import OpenDVService
 from opendv.service.external_mcp import ExternalMcpGateway
+from opendv.service.os_platform import local_host_id, resolve_opendv_home
 from opendv.service.readiness import HarnessReadinessService
 from opendv.service.secrets import KeyringSecretStore
 from opendv.service.settings_store import SettingsStore
-from opendv.service.state_store import ProjectStateManager
+from opendv.service.workflows._run_adapters import (
+    ServiceRunCheckpointStore,
+    acquire_project_job_lease,
+)
+from opendv.service.workflows._run_telemetry import record_run_state
 from tests.api._api_test_helpers import (
     build_wave1_am_draft,
     build_wave1_commit_ops,
@@ -317,12 +325,9 @@ async def test_uat_v26_api_02_content_type_415_413_bodyless_and_dual_routes(
         assert [[str(x) for x in row] for row in r_prev_json.json()["rows"]] == [
             ["9", "json_ok"],
         ]
-        assert (
-            svc.state_manager.get_source_record("p-media", csv_sid)[
-                "connector_config"
-            ].uploaded_relpath
-            is None
-        )
+        src_media = next(s for s in svc.list_sources("p-media") if s.source_id == csv_sid)
+        assert src_media.connector_config is not None
+        assert src_media.connector_config.uploaded_relpath is None
 
         # Dual POST /projects/import: JSON path + multipart upload
         bundle_zip, _ = svc.export_bundle("p-media", mode="core_project_state")
@@ -407,7 +412,7 @@ async def test_uat_v26_api_03_problem_details_34_codes_validation_500_and_roots(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    assert len(ERROR_MAPPINGS) == 34
+    assert len(ERROR_MAPPINGS) == 36
     svc = _make_svc(tmp_path)
     svc.init_project(ProjectInitReq(project_id="p-err", domain_namespace="asset_mgmt"))
     app = create_app(svc)
@@ -798,12 +803,9 @@ async def test_uat_v26_api_05_step4_step6_202_runs_logs_pause_and_sse_replay(
         runs_s6 = (await client.get("/api/v1/projects/p-sse/runs?step=step6")).json()
         assert len(runs_s6) == 2 and runs_s6[0]["run_id"] == rid6
 
-        # Logs pagination & SSE Last-Event-ID + incomplete trailing line guard
+        # Logs pagination & SSE Last-Event-ID replay
         logs_page = (await client.get(f"/api/v1/projects/p-sse/runs/{rid6}/logs?since_seq=1&limit=2")).json()
         assert len(logs_page["events"]) <= 2
-        log_path = svc.state_manager.run_log_path("p-sse", rid6)
-        with log_path.open("ab") as fh:
-            fh.write(b'{"seq": 9999, "incomplete')  # no trailing newline
 
         _assert_problem(
             await client.get(
@@ -819,7 +821,6 @@ async def test_uat_v26_api_05_step4_step6_202_runs_logs_pause_and_sse_replay(
             last_event_id="1",
         )
         assert all(int(f["id"]) > 1 for f in replay)
-        assert all(int(f["id"]) != 9999 for f in replay)
 
         # Offline METADATA_ONLY_BINARY_ABSENT cached sample_values preview
         bundle_zip, _ = svc.export_bundle("p-sse", mode="core_project_state")
@@ -846,10 +847,10 @@ async def test_uat_v26_api_05_step4_step6_202_runs_logs_pause_and_sse_replay(
 async def test_uat_v26_api_06_all_70_routes_scale_200_and_public_am_w001_w002(
     tmp_path: Path,
 ) -> None:
-    # Verify OpenAPI schema exposes exactly 72 operations and expected schemas
+    # Verify OpenAPI schema exposes exactly 79 operations and expected schemas
     schema = export_openapi_schema()
     op_count = sum(len(methods) for methods in schema["paths"].values())
-    assert op_count == 72
+    assert op_count == 79
     for comp in (
         "ProjectImportPathReq",
         "SourceReattachReq",
@@ -883,7 +884,7 @@ async def test_uat_v26_api_06_all_70_routes_scale_200_and_public_am_w001_w002(
         ) -> Any:
             if request.agent_id == "ontology-first-mate" and request.checkpoint is None:
                 gw = ExternalMcpGateway(
-                    state_store=svc.state_manager,
+                    project_service=svc.project_service,
                     secret_store=svc.secret_store,
                     settings_store=svc.settings_store,
                 )
@@ -1001,8 +1002,10 @@ async def test_uat_v26_api_06_all_70_routes_scale_200_and_public_am_w001_w002(
     state_dir = tmp_path / "state"
     settings_store = SettingsStore(user_state_dir=state_dir)
     secret_store = KeyringSecretStore(ws, state_dir=state_dir, settings_store=settings_store)
-    state_mgr = ProjectStateManager(ws)
-    state_mgr.initialize()
+    runtime_store = SqliteRuntimeStore(
+        resolve_opendv_home(ws),
+        host_id=local_host_id(state_dir=state_dir),
+    )
 
     async def _hermetic_probe(
         _provider: Any, _bin: str | None, _key: str | None, _env: Any
@@ -1012,7 +1015,7 @@ async def test_uat_v26_api_06_all_70_routes_scale_200_and_public_am_w001_w002(
     readiness_svc = HarnessReadinessService(
         settings_store=settings_store,
         secret_store=secret_store,
-        db_path=state_mgr.db_path,
+        runtime_store=runtime_store,
         which_fn=lambda _: None,
         find_spec_fn=lambda _: None,
         probe_fn=_hermetic_probe,
@@ -1045,7 +1048,7 @@ async def test_uat_v26_api_06_all_70_routes_scale_200_and_public_am_w001_w002(
                 _walk_routes(list(route.routes), f"{prefix}{sub_prefix}")
 
     _walk_routes(list(app.routes))
-    assert len(expected_ops) == 72
+    assert len(expected_ops) == 79
     called_ops: set[tuple[str, str]] = set()
 
     def _mark(method: str, path_tmpl: str) -> None:
@@ -1382,6 +1385,8 @@ async def test_uat_v26_api_06_all_70_routes_scale_200_and_public_am_w001_w002(
             _mark("GET", "/api/v1/projects/{project_id}/runs/{rid}/guided-view")
             assert (await client.get("/api/v1/projects/am-e2e/vault/ir")).status_code == 200
             _mark("GET", "/api/v1/projects/{project_id}/vault/ir")
+            assert (await client.get("/api/v1/projects/am-e2e/vault/status")).status_code == 200
+            _mark("GET", "/api/v1/projects/{project_id}/vault/status")
 
             waiv = (
                 await client.post(
@@ -1638,6 +1643,30 @@ async def test_uat_v26_api_06_all_70_routes_scale_200_and_public_am_w001_w002(
 
             assert (await client.delete("/api/v1/projects/am-e2e-copy")).status_code == 204
             _mark("DELETE", "/api/v1/projects/{project_id}")
+
+            # New M4 project/wave/lease/verify routes
+            r_waves = await client.get("/api/v1/projects/am-e2e/waves")
+            assert r_waves.status_code == 200 and len(r_waves.json()) >= 1
+            _mark("GET", "/api/v1/projects/{project_id}/waves")
+            cur_wave_id = r_waves.json()[-1]["wave_id"]
+            r_wave_detail = await client.get(f"/api/v1/projects/am-e2e/waves/{cur_wave_id}")
+            assert r_wave_detail.status_code == 200
+            _mark("GET", "/api/v1/projects/{project_id}/waves/{wave_id}")
+            r_verify = await client.post("/api/v1/projects/am-e2e/verify")
+            assert r_verify.status_code == 200 and r_verify.json()["ok"] is True
+            _mark("POST", "/api/v1/projects/{project_id}/verify")
+            r_seal = await client.post(f"/api/v1/projects/am-e2e/waves/{cur_wave_id}/seal")
+            assert r_seal.status_code == 200 and r_seal.json()["wave_id"] == cur_wave_id
+            _mark("POST", "/api/v1/projects/{project_id}/waves/{wave_id}/seal")
+            r_leases = await client.get("/api/v1/projects/am-e2e/leases")
+            assert r_leases.status_code == 200 and r_leases.json() == []
+            _mark("GET", "/api/v1/projects/{project_id}/leases")
+            r_rel = await client.delete(
+                "/api/v1/projects/am-e2e/leases/active_job_lease:am-e2e?reason=e2e-check"
+            )
+            assert r_rel.status_code == 200 and r_rel.json()["released"] is False
+            _mark("DELETE", "/api/v1/projects/{project_id}/leases/{lease_key}")
+
             assert (await client.delete("/api/v1/mcp/servers/fake-fibo-mcp")).status_code == 204
             _mark("DELETE", "/api/v1/mcp/servers/{server_id}")
 
@@ -2327,10 +2356,10 @@ async def test_remediation_s6_05_s6_06_resume_payload_and_step4_isolation(tmp_pa
         rid4 = r_s4.json()["run_id"]
         await wait_run_via_sse(client, f"/api/v1/projects/p-iso/ontology/runs/{rid4}/events")
 
-        before_states = svc.state_manager.list_events_or_receipts(
-            "p-iso", record_kind="run_state", run_id=rid4
+        before_states = svc.runtime_store.list_run_states("p-iso", "run_state", run_id=rid4)
+        before_hor = list_all_project_artifacts(
+            svc.project_service, "p-iso", kind=ArtifactKind.HORIZON_ASSUMPTION
         )
-        before_hor = svc.state_manager.list_revisions("p-iso", rev_kind="horizon_assumption")
 
         _assert_problem(
             await client.post(
@@ -2359,14 +2388,13 @@ async def test_remediation_s6_05_s6_06_resume_payload_and_step4_isolation(tmp_pa
             error_code="RESOURCE_NOT_FOUND",
         )
         assert (
-            svc.state_manager.list_revisions("p-iso", rev_kind="horizon_assumption") == before_hor
+            list_all_project_artifacts(
+                svc.project_service, "p-iso", kind=ArtifactKind.HORIZON_ASSUMPTION
+            )
+            == before_hor
         )
         assert (
-            len(
-                svc.state_manager.list_events_or_receipts(
-                    "p-iso", record_kind="run_state", run_id=rid4
-                )
-            )
+            len(svc.runtime_store.list_run_states("p-iso", "run_state", run_id=rid4))
             == len(before_states)
         )
         r_unified = await client.get(f"/api/v1/projects/p-iso/runs/{rid4}")
@@ -2401,10 +2429,11 @@ async def test_remediation_s6_05_s6_06_resume_payload_and_step4_isolation(tmp_pa
         a1_release.set()
 
         from opendv.models.policy import CEGAR_POLICY_SPECS
-        from opendv.service.state_store import ServiceRunCheckpointStore
 
         base_b = CEGAR_POLICY_SPECS["balanced"].budget
-        ckpt_store = ServiceRunCheckpointStore(svc.state_manager, "p-iso")
+        ckpt_store = ServiceRunCheckpointStore(
+            svc.runtime_store, "p-iso", project_service=svc.project_service
+        )
         await wait_run_via_sse(client, f"/api/v1/projects/p-iso/runs/{rid_a}/events")
         ckpt_a = ckpt_store.load_checkpoint(rid_a)
         assert ckpt_a is not None and ckpt_a.phase == "S6-05"
@@ -2526,7 +2555,6 @@ async def test_r4_active_run_resume_does_not_clobber_lease_and_horizon_no_rev_le
 ) -> None:
     from opendv.api._tasks import RunTaskManager
     from opendv.models.wire_dtos_discovery import OntologyCommitReq
-    from opendv.service.workflows._run_adapters import acquire_project_job_lease, record_run_state
 
     copy_public_am_wave1(tmp_path / "ws")
     s4_started = asyncio.Event()
@@ -2548,7 +2576,7 @@ async def test_r4_active_run_resume_does_not_clobber_lease_and_horizon_no_rev_le
                 await s4_release.wait()
             elif request.agent_id == "ship-vault":
                 if mode["s6"] == "fail":
-                    await asyncio.sleep(0.01)
+                    await asyncio.sleep(0.2)
                     raise RuntimeError("boom_for_failed_horizon_check")
                 if not s6_started.is_set():
                     s6_started.set()
@@ -2661,7 +2689,9 @@ async def test_r4_active_run_resume_does_not_clobber_lease_and_horizon_no_rev_le
         await asyncio.wait_for(s6_started.wait(), timeout=5.0)
         assert svc.get_project("p-r4-lease").has_active_lease is True
         hor_before = len(
-            svc.state_manager.list_revisions("p-r4-lease", rev_kind="horizon_assumption")
+            list_all_project_artifacts(
+                svc.project_service, "p-r4-lease", kind=ArtifactKind.HORIZON_ASSUMPTION
+            )
         )
 
         _assert_problem(
@@ -2683,7 +2713,11 @@ async def test_r4_active_run_resume_does_not_clobber_lease_and_horizon_no_rev_le
         assert (await client.get(f"/api/v1/projects/p-r4-lease/runs/{rid6}")).json()["status"] == "RUNNING"
         assert svc.get_project("p-r4-lease").has_active_lease is True
         assert (
-            len(svc.state_manager.list_revisions("p-r4-lease", rev_kind="horizon_assumption"))
+            len(
+                list_all_project_artifacts(
+                    svc.project_service, "p-r4-lease", kind=ArtifactKind.HORIZON_ASSUMPTION
+                )
+            )
             == hor_before
         )
         _assert_problem(
@@ -2720,7 +2754,9 @@ async def test_r4_active_run_resume_does_not_clobber_lease_and_horizon_no_rev_le
         await wait_run_via_sse(client, f"/api/v1/projects/p-r4-lease/runs/{rid_fail}/events")
         assert (await client.get(f"/api/v1/projects/p-r4-lease/runs/{rid_fail}")).json()["status"] == "FAILED"
         hor_before_fail = len(
-            svc.state_manager.list_revisions("p-r4-lease", rev_kind="horizon_assumption")
+            list_all_project_artifacts(
+                svc.project_service, "p-r4-lease", kind=ArtifactKind.HORIZON_ASSUMPTION
+            )
         )
         _assert_problem(
             await client.post(
@@ -2731,7 +2767,11 @@ async def test_r4_active_run_resume_does_not_clobber_lease_and_horizon_no_rev_le
             error_code="SYNTAX_INVALID_ARGUMENT",
         )
         assert (
-            len(svc.state_manager.list_revisions("p-r4-lease", rev_kind="horizon_assumption"))
+            len(
+                list_all_project_artifacts(
+                    svc.project_service, "p-r4-lease", kind=ArtifactKind.HORIZON_ASSUMPTION
+                )
+            )
             == hor_before_fail
         )
 
@@ -2740,11 +2780,11 @@ async def test_r4_active_run_resume_does_not_clobber_lease_and_horizon_no_rev_le
     fresh_rid = "run6-zeroawait1"
 
     async def _zero_await_boom(rid: str) -> Any:
-        acquire_project_job_lease(svc.state_manager, "p-r4-lease", rid)
+        acquire_project_job_lease(svc.project_service, "p-r4-lease", rid)
         from opendv.models.wire_dtos_discovery import RunStateResp
 
         record_run_state(
-            svc.state_manager,
+            svc.runtime_store,
             "p-r4-lease",
             RunStateResp(
                 run_id=rid,
@@ -2855,7 +2895,7 @@ async def test_r4_certified_fast_in_place_horizon_upgrade_wave1_and_wave2(
         await wait_run_via_sse(client, f"/api/v1/projects/p-fast-1/runs/{rid_f1}/events")
         st_f1 = (await client.get(f"/api/v1/projects/p-fast-1/runs/{rid_f1}")).json()
         assert st_f1["status"] == "COMPLETED" and st_f1["phase"] == "wave_certified_fast"
-        old_wave_id_1 = svc.get_project("p-fast-1").active_wave_id
+        old_ir_rev_1 = svc.get_project("p-fast-1").active_vault_ir_rev_id
 
         r_up1 = await client.post(
             f"/api/v1/projects/p-fast-1/runs/{rid_f1}/controls",
@@ -2864,8 +2904,8 @@ async def test_r4_certified_fast_in_place_horizon_upgrade_wave1_and_wave2(
         assert r_up1.status_code == 200
         up1 = r_up1.json()
         assert up1["status"] == "COMPLETED" and up1["phase"] == "wave_certified"
-        new_wave_id_1 = svc.get_project("p-fast-1").active_wave_id
-        assert new_wave_id_1 is not None and new_wave_id_1 != old_wave_id_1
+        new_ir_rev_1 = svc.get_project("p-fast-1").active_vault_ir_rev_id
+        assert new_ir_rev_1 is not None and new_ir_rev_1 != old_ir_rev_1
         ir1 = (await client.get("/api/v1/projects/p-fast-1/vault/ir")).json()
         assert ir1["wave_number"] == 1
         assert svc.get_project("p-fast-1").has_active_lease is False
@@ -2875,7 +2915,7 @@ async def test_r4_certified_fast_in_place_horizon_upgrade_wave1_and_wave2(
         assert r_f2.status_code == 202
         rid_f2 = r_f2.json()["run_id"]
         await wait_run_via_sse(client, f"/api/v1/projects/p-fast-2/runs/{rid_f2}/events")
-        old_wave_id_2 = svc.get_project("p-fast-2").active_wave_id
+        old_ir_rev_2 = svc.get_project("p-fast-2").active_vault_ir_rev_id
 
         r_hor2 = await client.post(
             f"/api/v1/projects/p-fast-2/runs/{rid_f2}/horizon",
@@ -2885,7 +2925,7 @@ async def test_r4_certified_fast_in_place_horizon_upgrade_wave1_and_wave2(
         await wait_run_via_sse(client, f"/api/v1/projects/p-fast-2/runs/{rid_f2}/events")
         st_hor2 = (await client.get(f"/api/v1/projects/p-fast-2/runs/{rid_f2}")).json()
         assert st_hor2["status"] == "COMPLETED" and st_hor2["phase"] == "wave_certified"
-        assert svc.get_project("p-fast-2").active_wave_id != old_wave_id_2
+        assert svc.get_project("p-fast-2").active_vault_ir_rev_id != old_ir_rev_2
         assert (await client.get("/api/v1/projects/p-fast-2/vault/ir")).json()["wave_number"] == 1
 
         # 3) Wave 1 CERTIFIED_FAST -> horizon-review -> S6-06 HOLD -> POST .../decisions (in-place Wave 1)
@@ -2949,8 +2989,10 @@ async def test_r4_certified_fast_in_place_horizon_upgrade_wave1_and_wave2(
         st_w1h = (await client.get(f"/api/v1/projects/p-fast-3/runs/{rid_w1h}")).json()
         assert st_w1h["status"] == "COMPLETED" and st_w1h["phase"] == "wave_certified"
         assert (await client.get("/api/v1/projects/p-fast-3/vault/ir")).json()["wave_number"] == 1
-        w1_revs = svc.state_manager.list_revisions("p-fast-3", rev_kind="wave_ir")
-        assert all(r["rev_key"].startswith(f"wave-1-{rid_w1h}") for r in w1_revs)
+        w1_revs = list_all_project_artifacts(
+            svc.project_service, "p-fast-3", kind=ArtifactKind.VAULT_IR
+        )
+        assert all(r.wave_id == "wave-1" and r.run_id == rid_w1h for r in w1_revs)
 
         # 4) Wave 2 CERTIFIED_FAST -> horizon-review -> S6-06 HOLD -> POST .../decisions AND POST .../horizon
         copy_public_am_wave2(tmp_path / "ws")
@@ -3211,8 +3253,10 @@ async def test_r5_post_waiver_wave2_horizon_preserves_locks_and_isolates_low_sco
             },
         )
         assert r_waiv.status_code == 200
-        waived_wave_id = svc.get_project("p-r5-waiv").active_wave_id
-        assert waived_wave_id is not None and waived_wave_id.startswith("wave-1-waived-")
+        waived_ir_rev = svc.get_project("p-r5-waiv").active_vault_ir_rev_id
+        assert waived_ir_rev is not None and waived_ir_rev.startswith("wave-1-waived-")
+        r_seal_w1 = await client.post("/api/v1/projects/p-r5-waiv/waves/wave-1/seal")
+        assert r_seal_w1.status_code == 200 and r_seal_w1.json()["wave_id"] == "wave-1"
 
         # 3) Attach Wave 2 sources, commit W2 ontology, and run Wave 2 fast -> COMPLETED
         for w2_kind, w2_file in (
@@ -3271,15 +3315,14 @@ async def test_r5_post_waiver_wave2_horizon_preserves_locks_and_isolates_low_sco
         assert "hub_filer" in v8_prompts[-1]["evolution_locks"]["locked_hub_bks"]
 
         # Verify prepare_resume_cegar_request preserves EvolutionLockSpec and enforces DV-EVO-*
-        from opendv.service.workflows._vault_helpers import (
-            load_cegar_result,
-            prepare_resume_cegar_request,
-        )
+        from opendv.service.workflows._vault_revisions import load_cegar_result
+        from opendv.service.workflows._vault_requests import prepare_resume_cegar_request
 
-        w2_res_hold = load_cegar_result(svc.state_manager, "p-r5-waiv", rid_w2)
+        w2_res_hold = load_cegar_result(svc.runtime_store, "p-r5-waiv", rid_w2)
         assert w2_res_hold is not None
         _, _, resume_req = prepare_resume_cegar_request(
-            svc.state_manager,
+            svc.project_service,
+            svc.runtime_store,
             svc.workspace_root,
             project_id="p-r5-waiv",
             run_id=rid_w2,
@@ -3318,7 +3361,8 @@ async def test_r5_horizon_assumptions_pause_watermark_and_out_of_order_active_wa
     tmp_path: Path,
 ) -> None:
     from opendv.models.wire_dtos_discovery import OntologyCommitReq
-    from opendv.service.workflows._vault_helpers import load_cegar_result, load_verifier_inputs
+    from opendv.service.workflows._vault_helpers import load_verifier_inputs
+    from opendv.service.workflows._vault_revisions import load_cegar_result
 
     copy_public_am_wave1(tmp_path / "ws")
     copy_public_am_wave2(tmp_path / "ws")
@@ -3469,7 +3513,7 @@ async def test_r5_horizon_assumptions_pause_watermark_and_out_of_order_active_wa
             and a["steward_decision"] == "ACCEPT"
             for a in v8_prompts[0]["horizon_assumptions"]
         )
-        fast_only_res = load_cegar_result(svc.state_manager, "p-r5-h345", rid_fast_only)
+        fast_only_res = load_cegar_result(svc.runtime_store, "p-r5-h345", rid_fast_only)
         assert fast_only_res is not None
         assert any(
             a.notes == "Immediate fast critic note" and a.added_fields == ["fast_audit_col"]
@@ -3494,14 +3538,16 @@ async def test_r5_horizon_assumptions_pause_watermark_and_out_of_order_active_wa
             and a["steward_decision"] == "ACCEPT"
             for a in v8_prompts[0]["horizon_assumptions"]
         )
-        w1_res = load_cegar_result(svc.state_manager, "p-r5-h345", rid_w1)
+        w1_res = load_cegar_result(svc.runtime_store, "p-r5-h345", rid_w1)
         assert w1_res is not None
         assert any(
             a.notes == "Immediate steward horizon guidance" and a.added_fields == ["audit_ts"]
             for a in w1_res.horizon_assumptions
         )
 
-        # 3) Finding 5: Wave 2 completes, then out-of-order POST .../horizon on Wave 1 does NOT regress active_wave_id
+        # 3) Finding 5: Seal Wave 1, complete Wave 2, then out-of-order POST .../horizon on Wave 1 fails 409 WAVE_SEALED
+        r_seal_h1 = await client.post("/api/v1/projects/p-r5-h345/waves/wave-1/seal")
+        assert r_seal_h1.status_code == 200 and r_seal_h1.json()["wave_id"] == "wave-1"
         for w2_kind, w2_file in (
             ("parquet", "public_am/wave2_eu_custody_lei_and_drift.parquet"),
             ("csv", "public_am/wave2_bitemporal_nav_restatements.csv"),
@@ -3542,21 +3588,27 @@ async def test_r5_horizon_assumptions_pause_watermark_and_out_of_order_active_wa
             "phase"
         ] == "wave_certified"
 
-        w2_active_wave = svc.get_project("p-r5-h345").active_wave_id
-        assert w2_active_wave is not None
+        w2_active_ir = svc.get_project("p-r5-h345").active_vault_ir_rev_id
+        assert w2_active_ir is not None
         assert (await client.get("/api/v1/projects/p-r5-h345/vault/ir")).json()["wave_number"] == 2
 
         r_ooo = await client.post(
             f"/api/v1/projects/p-r5-h345/runs/{rid_w1}/horizon",
             json={"action": "accept", "notes": "Out-of-order Wave 1 horizon"},
         )
-        assert r_ooo.status_code == 202
-        await wait_run_via_sse(client, f"/api/v1/projects/p-r5-h345/runs/{rid_w1}/events")
+        _assert_problem(r_ooo, status=409, error_code="WAVE_SEALED")
 
-        assert svc.get_project("p-r5-h345").active_wave_id == w2_active_wave
-        assert (await client.get("/api/v1/projects/p-r5-h345/vault/ir")).json()["wave_number"] == 2
-        _, _, _, resolved_locks, resolved_prior, _, _ = load_verifier_inputs(
-            svc.state_manager, svc.workspace_root, "p-r5-h345"
+        from opendv.models import CertifiedVaultIR
+        from opendv.service.workflows._vault_helpers import resolve_evolution_lock_for_wave
+
+        assert svc.get_project("p-r5-h345").active_vault_ir_rev_id == w2_active_ir
+        w2_ir = CertifiedVaultIR.model_validate(
+            (await client.get("/api/v1/projects/p-r5-h345/vault/ir")).json()
         )
-        assert resolved_prior is not None and resolved_prior.wave_number == 2
+        assert w2_ir.wave_number == 2
+        r_seal_h2 = await client.post("/api/v1/projects/p-r5-h345/waves/wave-2/seal")
+        assert r_seal_h2.status_code == 200 and r_seal_h2.json()["wave_id"] == "wave-2"
+        resolved_locks = resolve_evolution_lock_for_wave(
+            svc.project_service, "p-r5-h345", "wave-2", w2_ir
+        )
         assert resolved_locks is not None and resolved_locks.wave_number == 2

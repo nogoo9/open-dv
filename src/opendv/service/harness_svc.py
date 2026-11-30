@@ -25,6 +25,8 @@ from opendv.models.wire_dtos_readiness import (
     ProviderReadinessRecord,
     ReadinessResponse,
 )
+from opendv.project.core.service import ProjectService
+from opendv.project.spi import RuntimeCoordinationStore
 from opendv.service._remediation import build_remediation
 from opendv.service.readiness import HarnessReadinessService
 from opendv.service.secrets import KeyringSecretStore
@@ -42,20 +44,18 @@ class HarnessService:
         secret_store: KeyringSecretStore,
         readiness_service: HarnessReadinessService | None = None,
         *,
-        db_path: Path | None = None,
+        project_service: ProjectService | None = None,
+        runtime_store: RuntimeCoordinationStore | None = None,
     ) -> None:
         self.workspace_root: Path = Path(workspace_root).resolve()
         self.settings_store = settings_store
         self.secret_store = secret_store
-        effective_db_path = (
-            Path(db_path)
-            if db_path is not None
-            else self.workspace_root / ".opendv" / "project.sqlite"
-        )
+        self.project_service = project_service
+        self.runtime_store = runtime_store
         self.readiness: HarnessReadinessService = readiness_service or HarnessReadinessService(
             settings_store=settings_store,
             secret_store=secret_store,
-            db_path=effective_db_path,
+            runtime_store=runtime_store,
         )
 
     def get_readiness(self) -> ReadinessResponse:
@@ -97,6 +97,10 @@ class HarnessService:
 
     def get_pack(self, agent_id: str) -> AgentPackDetail:
         """Inspect a single SKILL.md agent pack."""
+        if not agent_id.strip():
+            raise OpenDVError(
+                "agent_id must not be blank.", error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT
+            )
         ws = self.settings_store.load_settings()
         return load_agent_pack(
             agent_id,
@@ -201,6 +205,9 @@ class HarnessService:
                     )
                 )
 
+        project_store_diag = (
+            self.project_service.diagnostics() if self.project_service is not None else None
+        )
         return DoctorResponse(
             status="ok",
             version=__version__,
@@ -211,6 +218,7 @@ class HarnessService:
             agents=agents_payload,
             mcp_servers=mcp_payload,
             readiness=readiness,
+            project_store=project_store_diag,
             remediation=remediations,
         )
 

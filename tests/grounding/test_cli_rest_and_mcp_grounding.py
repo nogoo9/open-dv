@@ -41,7 +41,15 @@ from opendv.models import (
     TableProfile,
 )
 from opendv.models.grounding import ColumnEvidence, GroundingPolicy, TableEvidence
+from opendv.models.project import ProjectSettingsSnapshot, RevisionMetadata
+from opendv.models.project_spi import (
+    ArtifactKind,
+    ArtifactPage,
+    ProjectChangeSet,
+    SourceMutation,
+)
 from opendv.models.sources import ColumnShapeStats
+from opendv.project import ProjectService, SqliteProjectStore, SqliteRuntimeStore
 from opendv.service._mcp_grounding_tool import coord_ground_columns
 from opendv.service._mcp_ports import BrokerBudgetTracker, BrokerHoldCoordinator
 from opendv.service._mcp_scout_tools import scout_inspect_table_profile
@@ -50,13 +58,9 @@ from opendv.service._mcp_tools import (
     coord_propose_ontology_delta,
 )
 from opendv.service.app_service import OpenDVService
-from opendv.service.state_store import ProjectStateManager
+from opendv.service.workflows._discovery_wave_ops import make_json_write_op
 from tests.cli._cli_test_helpers import run_loopback_api_server
 from tests.helpers.mock_harness import InMemoryRunEventSink
-from tests.service.test_mcp_broker_and_external import (
-    FakeBm25Matcher,
-    InMemoryBrokerStateStore,
-)
 
 _FIBO_BASE = "https://spec.edmcouncil.org/fibo/ontology"
 
@@ -208,14 +212,20 @@ def _sample_table_profile(
 
 
 def _make_broker_ctx(
+    tmp_path: Path,
     *,
     num_tables: int = 1,
     cols_per_table: int = 3,
     budget: HarnessBudget | None = None,
     with_shape: bool = False,
     discovery_mode: str = "incremental_new",
-) -> tuple[BrokerToolContext, InMemoryBrokerStateStore]:
-    store = InMemoryBrokerStateStore("p-gnd")
+) -> tuple[BrokerToolContext, ProjectService]:
+    opendv_home = tmp_path / ".opendv"
+    rstore = SqliteRuntimeStore(opendv_home)
+    psvc = ProjectService(SqliteProjectStore(opendv_home), rstore)
+    view = psvc.init_project("p-gnd", "asset_management", ProjectSettingsSnapshot())
+    src_muts: list[SourceMutation] = []
+    art_writes = []
     for t_idx in range(num_tables):
         tid = f"tbl_{t_idx}"
         tname = "holdings" if t_idx == 0 else f"positions_{t_idx}"
@@ -223,18 +233,45 @@ def _make_broker_ctx(
         extra = [f"col_extra_{c}" for c in range(max(0, cols_per_table - len(base_cols)))]
         col_names = (base_cols + extra)[:cols_per_table]
         tbl = _sample_table_profile(tid, tname, col_names, with_shape=with_shape)
-        store.add_source(
-            source_id=f"src_{t_idx}",
-            kind="csv",
-            uri=f"mem://{tname}.csv",
-            status="READY_OFFLINE",
-            profile=SourceProfile(
+        src_muts.append(
+            SourceMutation(
+                action="upsert",
                 source_id=f"src_{t_idx}",
-                schema_fingerprint=f"fp-{t_idx}-" + ("a" * 56),
+                kind="csv",
+                uri_or_filename=f"mem://{tname}.csv",
+                connector_config={
+                    "adapter_id": "csv",
+                    "display_name": "csv",
+                    "uri_or_path": f"mem://{tname}.csv",
+                },
+                status="READY_OFFLINE",
                 table_count=1,
-                tables=[tbl],
-            ),
+                page_count=0,
+            )
         )
+        art_writes.append(
+            make_json_write_op(
+                revision_id=f"sprof-src_{t_idx}",
+                kind=ArtifactKind.SOURCE_PROFILE,
+                key=f"src_{t_idx}",
+                wave_id=view.open_wave_id,
+                payload=SourceProfile(
+                    source_id=f"src_{t_idx}",
+                    schema_fingerprint=f"fp-{t_idx}-" + ("a" * 56),
+                    table_count=1,
+                    tables=[tbl],
+                ),
+                metadata=RevisionMetadata(actor="system", reason="seed broker test"),
+            )
+        )
+    psvc.commit_changeset(
+        ProjectChangeSet(
+            project_id="p-gnd",
+            required_lease_epoch=view.lease_fence_epoch,
+            source_mutations=src_muts,
+            artifact_writes=art_writes,
+        )
+    )
     sink = InMemoryRunEventSink()
     effective_budget = budget or HarnessBudget(
         max_turns=24, max_tokens=300_000, timeout_seconds=600, max_broker_calls=64
@@ -242,18 +279,19 @@ def _make_broker_ctx(
     ctx = BrokerToolContext(
         project_id="p-gnd",
         run_id="run4-test-1",
-        state_store=store,
-        bm25_matcher=FakeBm25Matcher(),
+        project_service=psvc,
+        runtime_store=rstore,
+        bm25_matcher=None,
         budget_tracker=BrokerBudgetTracker(budget=effective_budget),
         hold_coord=BrokerHoldCoordinator(
             project_id="p-gnd",
             run_id="run4-test-1",
-            state_store=store,
             event_sink=sink,
         ),
         discovery_mode=discovery_mode,  # type: ignore[arg-type]
+        wave_id=view.open_wave_id,
     )
-    return ctx, store
+    return ctx, psvc
 
 
 def _make_service(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> OpenDVService:
@@ -268,14 +306,14 @@ def _make_service(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> OpenDVServ
 
 
 # ---------------------------------------------------------------------------
-# 1. CLI Contract Parity (67 commands) + `ontology ground` + `ontology fibo-sync`
+# 1. CLI Contract Parity (72 commands) + `ontology ground` + `ontology fibo-sync`
 # ---------------------------------------------------------------------------
 
 
-def test_cli_spec_has_67_subcommands_including_ground_and_fibo_sync() -> None:
+def test_cli_spec_has_72_subcommands_including_ground_and_fibo_sync() -> None:
     spec = build_cli_spec()
     subcommands = spec["subcommands"]
-    assert len(subcommands) == 67
+    assert len(subcommands) == 72
     by_cmd = {" ".join(entry["path"]): entry for entry in subcommands}
     assert by_cmd["ontology ground"]["http_method"] == "POST"
     assert by_cmd["ontology ground"]["http_route"] == "/api/v1/ontology/ground"
@@ -927,7 +965,7 @@ async def test_rest_ground_default_env_raw_workspace_root_and_defensive_hardenin
     assert bad_inside.json()["error_code"] == "SYNTAX_INVALID_ARGUMENT"
 
     # Hardening 1: _mint_receipts_for_response must not mint receipts on AMBIGUOUS/unverified_masked_values
-    ctx, _ = _make_broker_ctx(num_tables=1, cols_per_table=1)
+    ctx, _ = _make_broker_ctx(tmp_path / "ambig_broker", num_tables=1, cols_per_table=1)
     ambig_resp = GroundingResponse(
         knowledge_source_id="fibo-core",
         knowledge_source_version="2.0.0",
@@ -985,6 +1023,7 @@ async def test_rest_ground_default_env_raw_workspace_root_and_defensive_hardenin
         ambig_resp,
         table_id_map={"tbl_0": "tbl_0"},
         table_fp_map={"tbl_0": "fp-0-" + ("a" * 56)},
+        wave_id="wave-1",
     )
     assert minted_resp.tables[0].columns[0].grounding_receipt_id is None
     assert minted_rcpts == {}
@@ -1028,15 +1067,19 @@ async def test_rest_ground_default_env_raw_workspace_root_and_defensive_hardenin
     doc_sum = svc2.attach_source(
         p2.project_id, SourceAttachReq(kind="markdown", uri_or_filename="notes.md")
     )
-    orig_get_rec = svc2.state_manager.get_source_record
+    orig_list_arts = svc2.project_service.list_artifacts
 
-    def _patched_get_rec(pid: str, sid: str) -> dict[str, Any]:
-        rec = orig_get_rec(pid, sid)
-        if sid == doc_sum.source_id:
-            return {**rec, "profile": None}
-        return rec
+    def _patched_list_arts(project_id: str, **kwargs: Any) -> ArtifactPage:
+        page = orig_list_arts(project_id, **kwargs)
+        if kwargs.get("kind") == ArtifactKind.SOURCE_PROFILE:
+            patched = [
+                (a.model_copy(update={"payload": None}) if a.key == doc_sum.source_id else a)
+                for a in page.items
+            ]
+            return page.model_copy(update={"items": patched})
+        return page
 
-    monkeypatch.setattr(svc2.state_manager, "get_source_record", _patched_get_rec)
+    monkeypatch.setattr(svc2.project_service, "list_artifacts", _patched_list_arts)
     doc_none_resp = await svc2.ground_ontology(
         OntologyGroundReq(
             project_id=p2.project_id,
@@ -1056,28 +1099,49 @@ async def test_rest_ground_caps_tables_columns_and_semaphore_concurrency(
         ProjectInitReq(project_id="cap-proj", domain_namespace="asset_management")
     )
     tables = [_sample_table_profile(f"t_{i}", f"table_{i}", ["cusip"]) for i in range(51)]
-    state_mgr = ProjectStateManager(svc.workspace_root)
-    state_mgr.upsert_source(
-        proj.project_id,
+    cap_view = svc.project_service.get_project_view(proj.project_id)
+    cap_cfg = ConnectorConfigPayload(
+        adapter_id="csv",
+        display_name="csv",
+        uri_or_path="mem://many.csv",
+        options={},
+    )
+    cap_prof = SourceProfile(
         source_id="src_many",
-        kind="csv",
-        uri_or_filename="mem://many.csv",
-        binary_sha256="b" * 64,
-        connector_config=ConnectorConfigPayload(
-            adapter_id="csv",
-            display_name="csv",
-            uri_or_path="mem://many.csv",
-            options={},
-        ),
-        status="READY_OFFLINE",
-        profile=SourceProfile(
-            source_id="src_many",
-            schema_fingerprint="c" * 64,
-            table_count=51,
-            tables=tables,
-        ),
-        document_map=None,
-        tables_index=[],
+        schema_fingerprint="c" * 64,
+        table_count=51,
+        tables=tables,
+    )
+    svc.project_service.commit_changeset(
+        ProjectChangeSet(
+            project_id=proj.project_id,
+            required_lease_epoch=cap_view.lease_fence_epoch,
+            source_mutations=[
+                SourceMutation(
+                    action="upsert",
+                    source_id="src_many",
+                    kind="csv",
+                    uri_or_filename="mem://many.csv",
+                    binary_sha256="b" * 64,
+                    connector_config=cap_cfg.model_dump(mode="json"),
+                    status="READY_OFFLINE",
+                    table_count=51,
+                    page_count=0,
+                    tables_index=[],
+                    approved_scan_pages=[],
+                )
+            ],
+            artifact_writes=[
+                make_json_write_op(
+                    revision_id="sprof-src_many-1",
+                    kind=ArtifactKind.SOURCE_PROFILE,
+                    key="src_many",
+                    wave_id=cap_view.open_wave_id,
+                    payload=cap_prof,
+                    metadata=RevisionMetadata(actor="system", reason="seed 51 tables"),
+                )
+            ],
+        )
     )
     with pytest.raises(OpenDVError) as exc_info:
         await svc.ground_ontology(OntologyGroundReq(project_id=proj.project_id))
@@ -1127,9 +1191,12 @@ async def test_rest_ground_caps_tables_columns_and_semaphore_concurrency(
 
 
 def test_mcp_ground_columns_receipts_offset_cascade_and_budget(
+    tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    ctx, store = _make_broker_ctx(num_tables=2, cols_per_table=3, with_shape=True)
+    ctx, psvc = _make_broker_ctx(
+        tmp_path / "b_main", num_tables=2, cols_per_table=3, with_shape=True
+    )
     res = coord_ground_columns(
         ctx,
         table_ids=["tbl_0"],
@@ -1143,12 +1210,16 @@ def test_mcp_ground_columns_receipts_offset_cascade_and_budget(
     receipt_id = tbl["columns"][0]["grounding_receipt_id"]
     assert receipt_id
 
-    # Receipts are minted server-side in events_and_receipts with provenance="server_verified"
-    receipts = store.list_events_or_receipts("p-gnd", record_kind="grounding_receipt")
+    # Receipts are minted server-side as GROUNDING_RECEIPT artifacts with provenance="server_verified"
+    receipts = psvc.list_artifacts(
+        "p-gnd", kind=ArtifactKind.GROUNDING_RECEIPT, include_payload=True
+    ).items
     assert len(receipts) >= 1
-    assert all(r["payload"]["provenance"] == "server_verified" for r in receipts)
-    matching = [r["payload"] for r in receipts if r["payload"]["receipt_id"] == receipt_id]
-    assert len(matching) == 1
+    assert all((r.payload or {})["provenance"] == "server_verified" for r in receipts)
+    matching = [
+        r.payload for r in receipts if r.payload is not None and r.payload["receipt_id"] == receipt_id
+    ]
+    assert len(matching) == 1 and matching[0] is not None
 
     # Propose ontology delta referencing minted receipt + verify grounding_path derived
     delta_resp = coord_propose_ontology_delta(
@@ -1192,8 +1263,10 @@ def test_mcp_ground_columns_receipts_offset_cascade_and_budget(
         ],
     )
     assert delta_resp.staged_count == 1
-    staged_revs = store.list_revisions("p-gnd", rev_kind="staged_candidate")
-    assert staged_revs[-1]["payload"]["grounding_path"] in {
+    staged_revs = psvc.list_artifacts(
+        "p-gnd", kind=ArtifactKind.STAGED_CANDIDATE, include_payload=True
+    ).items
+    assert (staged_revs[-1].payload or {})["grounding_path"] in {
         "PATH_A1",
         "PATH_A2",
         "PATH_B1",
@@ -1220,7 +1293,9 @@ def test_mcp_ground_columns_receipts_offset_cascade_and_budget(
         max_broker_calls=64,
         max_tool_payload_bytes=2200,
     )
-    ctx_tight, _ = _make_broker_ctx(num_tables=2, cols_per_table=8, budget=tight_budget)
+    ctx_tight, _ = _make_broker_ctx(
+        tmp_path / "b_tight", num_tables=2, cols_per_table=8, budget=tight_budget
+    )
     monkeypatch.setattr(
         "opendv.service._mcp_grounding_tool._MAX_MCP_GROUND_BYTES",
         2200,
@@ -1234,6 +1309,7 @@ def test_mcp_ground_columns_receipts_offset_cascade_and_budget(
 
     # Exceeding budget.max_broker_calls -> UNCERTIFIED_DRAFT
     exhausted_ctx, _ = _make_broker_ctx(
+        tmp_path / "b_exh",
         num_tables=1,
         cols_per_table=2,
         budget=HarnessBudget(
@@ -1246,8 +1322,10 @@ def test_mcp_ground_columns_receipts_offset_cascade_and_budget(
     assert exc_budget.value.error_code == ErrorCode.UNCERTIFIED_DRAFT
 
 
-def test_scout_inspect_table_profile_strips_shape_stats() -> None:
-    ctx, _ = _make_broker_ctx(num_tables=1, cols_per_table=3, with_shape=True)
+def test_scout_inspect_table_profile_strips_shape_stats(tmp_path: Path) -> None:
+    ctx, _ = _make_broker_ctx(
+        tmp_path / "b_scout", num_tables=1, cols_per_table=3, with_shape=True
+    )
     prof = scout_inspect_table_profile(ctx, "tbl_0")
     assert all(col.shape_stats is None for col in prof.columns)
 

@@ -39,6 +39,14 @@ from opendv.models import (
     SourceAttachReq,
     VaultBuildReq,
 )
+from opendv.models.json_hasher import sha256_jcs
+from opendv.models.project_spi import (
+    ArtifactKind,
+    ArtifactWriteOp,
+    ProjectChangeSet,
+    ProjectHeadUpdate,
+    WaveMutation,
+)
 from opendv.service import OpenDVService
 from tests.cli._cli_test_helpers import (
     ScriptedCliHarness,
@@ -577,16 +585,36 @@ def test_cli_02_all_8_exit_codes_and_serve_guard(
         bad_emit_ir = good_ir.model_copy(
             update={"hubs": [good_ir.hubs[0].model_copy(update={"source_bindings": [bad_binding]})]}
         )
-        svc.state_manager.save_revision(
-            "p_codes",
-            revision_id="wave-bad-emit",
-            rev_kind="wave_ir",
-            rev_key="wave-bad-emit",
-            parent_rev_id=None,
-            payload=bad_emit_ir,
-            metadata=RevisionMetadata(actor="human", reason="bad col for eval_gate"),
+        view_emit = svc.project_service.get_project_view("p_codes")
+        emit_wid = view_emit.open_wave_id or view_emit.latest_sealed_wave_id or "wave-1"
+        bad_emit_payload = bad_emit_ir.model_dump(mode="json")
+        svc.project_service.commit_changeset(
+            ProjectChangeSet(
+                project_id="p_codes",
+                required_lease_epoch=view_emit.lease_fence_epoch,
+                project_updates=ProjectHeadUpdate(active_vault_ir_rev_id="wave-bad-emit"),
+                wave_mutations=[
+                    WaveMutation(
+                        action="update",
+                        wave_id=emit_wid,
+                        certification_status="CERTIFIED",
+                        active_vault_ir_rev_id="wave-bad-emit",
+                    )
+                ],
+                artifact_writes=[
+                    ArtifactWriteOp(
+                        revision_id="wave-bad-emit",
+                        kind=ArtifactKind.VAULT_IR,
+                        key="default",
+                        wave_id=emit_wid,
+                        parent_rev_id=view_emit.active_vault_ir_rev_id,
+                        content_sha256=sha256_jcs(bad_emit_payload),
+                        payload=bad_emit_payload,
+                        metadata=RevisionMetadata(actor="human", reason="bad col for eval_gate"),
+                    )
+                ],
+            )
         )
-        svc.state_manager.update_project_pointers("p_codes", active_wave_id="wave-bad-emit")
         rc, _, env = _invoke_cli(
             [
                 *prefix,
@@ -616,16 +644,36 @@ def test_cli_02_all_8_exit_codes_and_serve_guard(
                 ]
             }
         )
-        svc.state_manager.save_revision(
-            "p_codes",
-            revision_id="wave-bad-verify",
-            rev_kind="wave_ir",
-            rev_key="wave-bad-verify",
-            parent_rev_id=None,
-            payload=bad_verify_ir,
-            metadata=RevisionMetadata(actor="human", reason="unresolved test"),
+        view_verify = svc.project_service.get_project_view("p_codes")
+        verify_wid = view_verify.open_wave_id or view_verify.latest_sealed_wave_id or "wave-1"
+        bad_verify_payload = bad_verify_ir.model_dump(mode="json")
+        svc.project_service.commit_changeset(
+            ProjectChangeSet(
+                project_id="p_codes",
+                required_lease_epoch=view_verify.lease_fence_epoch,
+                project_updates=ProjectHeadUpdate(active_vault_ir_rev_id="wave-bad-verify"),
+                wave_mutations=[
+                    WaveMutation(
+                        action="update",
+                        wave_id=verify_wid,
+                        certification_status="CERTIFIED",
+                        active_vault_ir_rev_id="wave-bad-verify",
+                    )
+                ],
+                artifact_writes=[
+                    ArtifactWriteOp(
+                        revision_id="wave-bad-verify",
+                        kind=ArtifactKind.VAULT_IR,
+                        key="default",
+                        wave_id=verify_wid,
+                        parent_rev_id=view_verify.active_vault_ir_rev_id,
+                        content_sha256=sha256_jcs(bad_verify_payload),
+                        payload=bad_verify_payload,
+                        metadata=RevisionMetadata(actor="human", reason="unresolved test"),
+                    )
+                ],
+            )
         )
-        svc.state_manager.update_project_pointers("p_codes", active_wave_id="wave-bad-verify")
         rc, _, env = _invoke_cli([*prefix, "vault", "verify", "--project", "p_codes"])
         assert rc == int(CliExitCode.VALIDATION_ERROR)
         assert env is not None and env["error_code"] == ErrorCode.VERIFICATION_GATE_FAILED.value
@@ -760,7 +808,18 @@ def test_cli_04_stdio_mcp_17_tools_end_to_end_and_error_survival(
     async def _run_stdio_e2e() -> None:
         server_params = StdioServerParameters(
             command=sys.executable,
-            args=["-m", "opendv.cli", "mcp", "serve", "--transport", "stdio", "--project", "mcp_p1"],
+            args=[
+                "-m",
+                "opendv.cli",
+                "mcp",
+                "serve",
+                "--transport",
+                "stdio",
+                "--capability",
+                "steward_full",
+                "--project",
+                "mcp_p1",
+            ],
             env=child_env,
             cwd=str(repo_root),
         )
@@ -940,7 +999,18 @@ def test_cli_mcp_snapshot_inheritance_and_remediation_survival(
     async def _run() -> None:
         snap_params = StdioServerParameters(
             command=sys.executable,
-            args=["-m", "opendv.cli", "mcp", "serve", "--transport", "stdio", "--project", "mcp_snap"],
+            args=[
+                "-m",
+                "opendv.cli",
+                "mcp",
+                "serve",
+                "--transport",
+                "stdio",
+                "--capability",
+                "steward_full",
+                "--project",
+                "mcp_snap",
+            ],
             env=child_env,
             cwd=str(repo_root),
         )
@@ -962,7 +1032,18 @@ def test_cli_mcp_snapshot_inheritance_and_remediation_survival(
 
         rem_params = StdioServerParameters(
             command=sys.executable,
-            args=["-m", "opendv.cli", "mcp", "serve", "--transport", "stdio", "--project", "mcp_rem"],
+            args=[
+                "-m",
+                "opendv.cli",
+                "mcp",
+                "serve",
+                "--transport",
+                "stdio",
+                "--capability",
+                "steward_full",
+                "--project",
+                "mcp_rem",
+            ],
             env=child_env,
             cwd=str(repo_root),
         )
@@ -998,7 +1079,7 @@ def test_cli_05_contract_exports_and_markdown_reference() -> None:
 
     top_groups = {cmd["path"][0] for cmd in cli_spec["subcommands"]}
     assert len(top_groups) == 13
-    assert len(cli_spec["subcommands"]) == 67
+    assert len(cli_spec["subcommands"]) == 72
     assert top_groups == {
         "serve",
         "doctor",
@@ -1023,7 +1104,14 @@ def test_cli_05_contract_exports_and_markdown_reference() -> None:
         "settings profile test",
         "project settings show",
         "project settings set",
+        "project verify",
+        "project wave list",
+        "project wave show",
+        "project wave seal",
+        "project lease list",
+        "project lease release",
     }.issubset(cmd_paths)
+    assert "settings project-set" not in cmd_paths
     settings_set_spec = next(c for c in cli_spec["subcommands"] if c["path"] == ["settings", "set"])
     hp_opt = next(o for o in settings_set_spec["options"] if o["flag"] == "--harness-provider")
     assert hp_opt["type"] == "choice"
@@ -1031,6 +1119,8 @@ def test_cli_05_contract_exports_and_markdown_reference() -> None:
 
     openapi = json.loads((schemas_v2 / "openapi.json").read_text(encoding="utf-8"))
     assert "/api/v1/health" in openapi["paths"]
+    assert "/api/v1/projects/{project_id}/waves" in openapi["paths"]
+    assert "/api/v1/projects/{project_id}/verify" in openapi["paths"]
     vault_ir_schema = json.loads(
         (schemas_v2 / "vault-schema-ir-v2.schema.json").read_text(encoding="utf-8")
     )
@@ -1048,11 +1138,11 @@ def test_cli_05_contract_exports_and_markdown_reference() -> None:
     assert "`EMITTER_VERIFICATION_FAILED`" in md
 
 
-def test_cli_06_stdio_mcp_profiles_parsing_6_and_all_23_tools(
+def test_cli_06_stdio_mcp_profiles_and_capability_matrix(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Verify `--profile parsing` (6 tools, no `.opendv/`) and `--profile all` (23 tools)."""
-    from opendv.cli.mcp_stdio import PARSING_MCP_TOOL_NAMES
+    """Verify `--profile parsing` (6 tools, no `.opendv/`), `state`, `project`, and `all` x capability."""
+    from opendv.cli.mcp_stdio import PARSING_MCP_TOOL_NAMES, STATE_MCP_TOOL_NAMES
 
     harness = ScriptedCliHarness(project_id="mcp_all_p1")
     ws, state_root, csv_path, svc = _setup_workspace(tmp_path, monkeypatch, harness=harness)
@@ -1092,7 +1182,8 @@ def test_cli_06_stdio_mcp_profiles_parsing_6_and_all_23_tools(
             assert set(p_tools) == set(PARSING_MCP_TOOL_NAMES)
         assert not (stateless_ws / ".opendv").exists()
 
-        all_params = StdioServerParameters(
+        # Default read_only on --profile all exposes 21 unique tools (project_list omitted).
+        all_ro_params = StdioServerParameters(
             command=sys.executable,
             args=[
                 "-m",
@@ -1112,15 +1203,52 @@ def test_cli_06_stdio_mcp_profiles_parsing_6_and_all_23_tools(
             cwd=str(ws),
         )
         async with (
-            stdio_client(all_params) as (r_a, w_a),
+            stdio_client(all_ro_params) as (r_ro, w_ro),
+            ClientSession(r_ro, w_ro) as sess_ro,
+        ):
+            await sess_ro.initialize()
+            ro_tools = {t.name for t in (await sess_ro.list_tools()).tools}
+            assert len(ro_tools) == 21
+            assert "project_list" not in ro_tools
+            assert "artifact_put" not in ro_tools
+
+        # steward_full on --profile all exposes 36 unique tools (project U state - {project_list} U parsing).
+        all_full_params = StdioServerParameters(
+            command=sys.executable,
+            args=[
+                "-m",
+                "opendv.cli",
+                "mcp",
+                "serve",
+                "--transport",
+                "stdio",
+                "--profile",
+                "all",
+                "--capability",
+                "steward_full",
+                "--project",
+                "mcp_all_p1",
+                "--allow-root",
+                str(ws),
+            ],
+            env=child_env,
+            cwd=str(ws),
+        )
+        async with (
+            stdio_client(all_full_params) as (r_a, w_a),
             ClientSession(r_a, w_a) as sess_a,
         ):
             await sess_a.initialize()
             a_tools = [t.name for t in (await sess_a.list_tools()).tools]
-            assert len(a_tools) == 23
-            assert set(a_tools) == set(MCP_TOOL_NAMES) | set(PARSING_MCP_TOOL_NAMES)
+            expected_all = (
+                set(MCP_TOOL_NAMES) | set(STATE_MCP_TOOL_NAMES) | set(PARSING_MCP_TOOL_NAMES)
+            ) - {"project_list"}
+            assert len(a_tools) == 36
+            assert set(a_tools) == expected_all
             proj_res = await sess_a.call_tool("project_get", {})
             assert not proj_res.is_error
+            wave_res = await sess_a.call_tool("wave_list", {})
+            assert not wave_res.is_error
             spec_res = await sess_a.call_tool("parse_spec", {})
             assert not spec_res.is_error
 

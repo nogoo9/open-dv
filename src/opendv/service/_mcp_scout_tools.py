@@ -10,17 +10,26 @@ from typing import TYPE_CHECKING, Any
 from opendv.models.document_ir import ParseOptions, SourceBlob, normalize_page_text
 from opendv.models.errors import ErrorCode, OpenDVError
 from opendv.models.events import OcrPageReceipt
+from opendv.models.json_hasher import sha256_jcs
+from opendv.models.project import RevisionMetadata
+from opendv.models.project_spi import ArtifactKind, ArtifactWriteOp, ProjectView
 from opendv.models.sources import (
     DocumentMap,
     PageTextView,
-    SourceProfile,
-    TableIndexEntry,
+    SourceSummary,
     TableProfile,
 )
 from opendv.models.wire_dtos_discovery import ExternalMcpToolResult, ImageOcrResult
 from opendv.parsing.redaction import mask_page_text_with_aba_tokens
 from opendv.service._ext_mcp_guards import run_ocr_on_pdf_bytes
+from opendv.service._mcp_ports import (
+    commit_project_artifacts,
+    load_hydrated_document_map,
+    load_source_profiles_for_wave,
+    resolve_doc_source_path_or_bytes,
+)
 from opendv.service.parsing_svc import ParsingService
+from opendv.sources.clustering import cluster_tables
 from opendv.sources.pii import mask_cell_value
 
 if TYPE_CHECKING:
@@ -45,25 +54,21 @@ def scout_inspect_table_cluster(ctx: BrokerToolContext, cluster_id: str) -> list
     ctx.budget_tracker.check_and_consume(
         {"cluster_id": cluster_id}, tool_name="inspect_table_cluster"
     )
-    out: list[TableProfile] = []
-    for src in ctx.state_store.list_sources(ctx.project_id):
-        rec = ctx.state_store.get_source_record(ctx.project_id, src.source_id)
-        t_idx = [
-            t if isinstance(t, TableIndexEntry) else TableIndexEntry.model_validate(t)
-            for t in (rec.get("tables_index") or [])
-        ]
-        wanted_tids = {t.table_id for t in t_idx if t.cluster_id == cluster_id}
-        if not wanted_tids:
-            continue
-        prof_raw = rec.get("profile")
-        prof = (
-            prof_raw
-            if isinstance(prof_raw, SourceProfile)
-            else SourceProfile.model_validate(prof_raw)
-        )
-        for tbl in prof.tables:
-            if tbl.table_id in wanted_tids:
-                out.append(_mask_table_profile(tbl))
+    _, profiles = load_source_profiles_for_wave(
+        ctx.project_service, ctx.project_id, wave_id=ctx.wave_id
+    )
+    all_tables = [tbl for prof in profiles for tbl in prof.tables]
+    if not all_tables:
+        cluster_map: dict[str, str] = {}
+    elif len(profiles) == 1 and all(tbl.cluster_id for tbl in all_tables):
+        cluster_map = {tbl.table_id: tbl.cluster_id or "cluster-0" for tbl in all_tables}
+    else:
+        cluster_map = cluster_tables(all_tables).table_to_cluster
+    out = [
+        _mask_table_profile(tbl)
+        for tbl in all_tables
+        if cluster_map.get(tbl.table_id) == cluster_id
+    ]
     ctx.budget_tracker.check_payload_size(
         [t.model_dump(mode="json") for t in out], label="inspect_table_cluster result"
     )
@@ -73,14 +78,10 @@ def scout_inspect_table_cluster(ctx: BrokerToolContext, cluster_id: str) -> list
 def scout_inspect_table_profile(ctx: BrokerToolContext, table_id: str) -> TableProfile:
     """Return a single masked TableProfile (<= 5 sample values/column)."""
     ctx.budget_tracker.check_and_consume({"table_id": table_id}, tool_name="inspect_table_profile")
-    for src in ctx.state_store.list_sources(ctx.project_id):
-        rec = ctx.state_store.get_source_record(ctx.project_id, src.source_id)
-        prof_raw = rec.get("profile")
-        prof = (
-            prof_raw
-            if isinstance(prof_raw, SourceProfile)
-            else SourceProfile.model_validate(prof_raw)
-        )
+    _, profiles = load_source_profiles_for_wave(
+        ctx.project_service, ctx.project_id, wave_id=ctx.wave_id
+    )
+    for prof in profiles:
         for tbl in prof.tables:
             if tbl.table_id == table_id:
                 masked = _mask_table_profile(tbl)
@@ -94,56 +95,44 @@ def scout_inspect_table_profile(ctx: BrokerToolContext, table_id: str) -> TableP
     )
 
 
+def _load_doc_by_canonical_doc_id(
+    ctx: BrokerToolContext, doc_id: str, original: OpenDVError
+) -> tuple[ProjectView, SourceSummary, DocumentMap, str]:
+    """Resolve a DocumentMap by canonical doc_id when it is not itself a source_id."""
+    view = ctx.project_service.get_project_view(ctx.project_id)
+    for cand in view.sources:
+        try:
+            hit = load_hydrated_document_map(
+                ctx.project_service, ctx.project_id, cand.source_id, wave_id=ctx.wave_id
+            )
+        except OpenDVError as exc:
+            if exc.error_code in (ErrorCode.RESOURCE_NOT_FOUND, ErrorCode.SOURCE_BINARY_ABSENT):
+                continue
+            raise
+        if hit[2].doc_id == doc_id:
+            return hit
+    raise original
+
+
 def _load_doc_record_and_path(
     ctx: BrokerToolContext, doc_id: str
-) -> tuple[dict[str, Any], DocumentMap, Path | None]:
-    from pathlib import Path
-
-    resolved_sid = doc_id
+) -> tuple[ProjectView, DocumentMap, Path | None, bytes | None, str]:
     try:
-        rec = ctx.state_store.get_source_record(ctx.project_id, doc_id)
+        view, src, dm, dm_rev_id = load_hydrated_document_map(
+            ctx.project_service, ctx.project_id, doc_id, wave_id=ctx.wave_id
+        )
     except OpenDVError as exc:
         if exc.error_code != ErrorCode.RESOURCE_NOT_FOUND:
             raise
-        matched_pair: tuple[str, dict[str, Any]] | None = None
-        for src in ctx.state_store.list_sources(ctx.project_id):
-            cand_rec = ctx.state_store.get_source_record(ctx.project_id, src.source_id)
-            dm_cand_raw = cand_rec.get("document_map")
-            if dm_cand_raw is None:
-                continue
-            dm_cand = (
-                dm_cand_raw
-                if isinstance(dm_cand_raw, DocumentMap)
-                else DocumentMap.model_validate(dm_cand_raw)
-            )
-            if dm_cand.doc_id == doc_id:
-                matched_pair = (src.source_id, cand_rec)
-                break
-        if matched_pair is None:
-            raise
-        resolved_sid, rec = matched_pair
-    if rec.get("status") == "METADATA_ONLY_BINARY_ABSENT":
-        raise OpenDVError(
-            f"Source binary absent for '{doc_id}'.",
-            error_code=ErrorCode.SOURCE_BINARY_ABSENT,
-        )
-    dm_raw = rec.get("document_map")
-    if dm_raw is None:
-        raise OpenDVError(
-            f"Source '{doc_id}' does not have a DocumentMap.",
-            error_code=ErrorCode.RESOURCE_NOT_FOUND,
-        )
-    dm = dm_raw if isinstance(dm_raw, DocumentMap) else DocumentMap.model_validate(dm_raw)
-    src_path = (
-        ctx.source_path_resolver(ctx.project_id, resolved_sid)
-        if ctx.source_path_resolver is not None
-        else None
+        view, src, dm, dm_rev_id = _load_doc_by_canonical_doc_id(ctx, doc_id, exc)
+    src_path, raw_bytes = resolve_doc_source_path_or_bytes(
+        ctx.project_service,
+        ctx.project_id,
+        src,
+        source_path_resolver=ctx.source_path_resolver,
+        wave_id=ctx.wave_id,
     )
-    if src_path is None:
-        uri = str(rec.get("uri_or_filename") or "")
-        cand = Path(uri)
-        src_path = cand if cand.is_file() else None
-    return rec, dm, src_path
+    return view, dm, src_path, raw_bytes, dm_rev_id
 
 
 def scout_read_document_pages(
@@ -159,8 +148,8 @@ def scout_read_document_pages(
             f"Invalid page range [{page_start}, {page_end}].",
             error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
         )
-    rec, dm, src_path = _load_doc_record_and_path(ctx, doc_id)
-    approved = set(rec.get("approved_scan_pages") or dm.approved_scan_pages or ())
+    _view, dm, src_path, raw_bytes, _ = _load_doc_record_and_path(ctx, doc_id)
+    approved = set(dm.approved_scan_pages)
     end = min(page_end, dm.page_count)
     target_nums = [p.page_number for p in dm.pages if page_start <= p.page_number <= end]
 
@@ -169,59 +158,56 @@ def scout_read_document_pages(
     masked_map = masked_store.setdefault(doc_id, {}) if isinstance(masked_store, dict) else {}
     missing = [n for n in target_nums if n not in page_map]
     is_pdf = dm.format == "pdf"
+    has_source = (src_path is not None and src_path.is_file()) or raw_bytes is not None
     if missing:
-        cached_irs = getattr(ctx, "parsed_irs", None)
-        cached_ir = (
-            cached_irs.get(doc_id) or cached_irs.get(dm.doc_id)
-            if isinstance(cached_irs, dict)
-            else None
-        )
+
+        def _fill_page_maps(ir: Any, psvc: ParsingService) -> None:
+            for pg in ir.pages:
+                page_map[pg.page_number] = (
+                    "" if (pg.needs_ocr and pg.page_number not in approved) else pg.canonical_text
+                )
+            proj = psvc.export_ir(
+                ir,
+                target="document_map",
+                sink_class="MODEL_EGRESS",
+                redaction="on",
+                doc_id=dm.doc_id,
+                filename=dm.filename,
+                approved_scan_pages=sorted(approved),
+            )
+            assert isinstance(proj, dict)
+            for v in proj["page_text_views"]:
+                masked_map[v.page_number] = (
+                    "" if (v.is_scanned and not v.scan_approved) else v.masked_text
+                )
+
+        cached_ir = ctx.parsed_irs.get(doc_id) or ctx.parsed_irs.get(dm.doc_id)
         if cached_ir is not None:
-            ir = cached_ir
-            psvc = ctx.parsing_service or ParsingService(
+            cached_psvc = ctx.parsing_service or ParsingService(
                 allowed_roots=[src_path.parent] if src_path is not None else None
             )
+            _fill_page_maps(cached_ir, cached_psvc)
         else:
-            if src_path is None or not src_path.is_file():
+            if not has_source:
                 raise OpenDVError(
                     f"Source file for '{doc_id}' is missing on disk.",
                     error_code=ErrorCode.SOURCE_BINARY_ABSENT,
                 )
-            psvc = ctx.parsing_service or ParsingService(allowed_roots=[src_path.parent])
-            parse_opts = ParseOptions(pages=missing) if is_pdf else None
-            ir = (
-                ctx.parsing_service.parse_document(
-                    SourceBlob.from_path(src_path),
+            blob_ctx = (
+                SourceBlob.from_path(src_path)
+                if src_path is not None
+                else SourceBlob.from_bytes(raw_bytes or b"", filename_hint=dm.filename)
+            )
+            with blob_ctx as blob:
+                psvc = ctx.parsing_service or ParsingService(allowed_roots=[blob.path.parent])
+                parse_opts = ParseOptions(pages=missing) if is_pdf else None
+                ir = psvc.parse_document(
+                    blob,
                     options=parse_opts,
                     sink_class="LOCAL_HUMAN_IO",
                     redaction="off",
                 )
-                if ctx.parsing_service is not None
-                else psvc.parse_document(
-                    src_path,
-                    options=parse_opts,
-                    sink_class="LOCAL_HUMAN_IO",
-                    redaction="off",
-                )
-            )
-        for pg in ir.pages:
-            page_map[pg.page_number] = (
-                "" if (pg.needs_ocr and pg.page_number not in approved) else pg.canonical_text
-            )
-        proj = psvc.export_ir(
-            ir,
-            target="document_map",
-            sink_class="MODEL_EGRESS",
-            redaction="on",
-            doc_id=dm.doc_id,
-            filename=dm.filename,
-            approved_scan_pages=sorted(approved),
-        )
-        assert isinstance(proj, dict)
-        for v in proj["page_text_views"]:
-            masked_map[v.page_number] = (
-                "" if (v.is_scanned and not v.scan_approved) else v.masked_text
-            )
+                _fill_page_maps(ir, psvc)
         if dm.doc_id != doc_id:
             ctx.parsed_pages.setdefault(dm.doc_id, {}).update(page_map)
             if isinstance(masked_store, dict):
@@ -229,28 +215,27 @@ def scout_read_document_pages(
 
     missing_masked = [n for n in target_nums if n not in masked_map]
     if missing_masked:
-        if src_path is not None and src_path.is_file():
-            psvc = ctx.parsing_service or ParsingService(allowed_roots=[src_path.parent])
-            parse_opts = ParseOptions(pages=missing_masked) if is_pdf else None
-            ir_red = (
-                ctx.parsing_service.parse_document(
-                    SourceBlob.from_path(src_path),
-                    options=parse_opts,
-                    sink_class="MODEL_EGRESS",
-                    redaction="on",
-                )
-                if ctx.parsing_service is not None
-                else psvc.parse_document(
-                    src_path,
-                    options=parse_opts,
-                    sink_class="MODEL_EGRESS",
-                    redaction="on",
-                )
+        if has_source:
+            blob_ctx = (
+                SourceBlob.from_path(src_path)
+                if src_path is not None
+                else SourceBlob.from_bytes(raw_bytes or b"", filename_hint=dm.filename)
             )
-            for pg in ir_red.pages:
-                masked_map[pg.page_number] = (
-                    "" if (pg.needs_ocr and pg.page_number not in approved) else pg.canonical_text
+            with blob_ctx as blob:
+                psvc = ctx.parsing_service or ParsingService(allowed_roots=[blob.path.parent])
+                parse_opts = ParseOptions(pages=missing_masked) if is_pdf else None
+                ir_red = psvc.parse_document(
+                    blob,
+                    options=parse_opts,
+                    sink_class="MODEL_EGRESS",
+                    redaction="on",
                 )
+                for pg in ir_red.pages:
+                    masked_map[pg.page_number] = (
+                        ""
+                        if (pg.needs_ocr and pg.page_number not in approved)
+                        else pg.canonical_text
+                    )
         else:
             for n in missing_masked:
                 masked_map[n] = mask_page_text_with_aba_tokens(page_map.get(n, ""))
@@ -285,7 +270,7 @@ def scout_view_page_image(
     ctx.budget_tracker.check_and_consume(
         {"doc_id": doc_id, "page_number": page_number}, tool_name="view_page_image"
     )
-    rec, dm, src_path = _load_doc_record_and_path(ctx, doc_id)
+    view, dm, src_path, raw_bytes, dm_rev_id = _load_doc_record_and_path(ctx, doc_id)
     page_spec = next((p for p in dm.pages if p.page_number == page_number), None)
     if page_spec is None:
         raise OpenDVError(
@@ -297,19 +282,19 @@ def scout_view_page_image(
             f"Page {page_number} of '{doc_id}' is text-dense; use read_document_pages.",
             error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
         )
-    approved = set(rec.get("approved_scan_pages") or dm.approved_scan_pages or ())
+    approved = set(dm.approved_scan_pages)
     if page_number not in approved:
         raise OpenDVError(
             f"Scanned page {page_number} of '{doc_id}' is not in approved_scan_pages.",
             error_code=ErrorCode.UNREDACTED_SCAN_BLOCKED,
         )
-    if src_path is None or not src_path.is_file():
+    if (src_path is None or not src_path.is_file()) and raw_bytes is None:
         raise OpenDVError(
             f"Source binary absent for '{doc_id}'.",
             error_code=ErrorCode.SOURCE_BINARY_ABSENT,
         )
 
-    pdf_bytes = src_path.read_bytes()
+    pdf_bytes = raw_bytes if raw_bytes is not None else (src_path.read_bytes() if src_path else b"")
     boxes, raw_ocr_text, png_bytes = run_ocr_on_pdf_bytes(
         pdf_bytes, page_number, ocr_provider=ctx.ocr_provider
     )
@@ -329,12 +314,28 @@ def scout_view_page_image(
         ocr_text_masked=masked_ocr,
         content_sha256=content_sha,
         ocr_box_count=len(boxes),
+        source_binary_sha256=hashlib.sha256(pdf_bytes).hexdigest(),
+        document_map_rev_id=dm_rev_id,
     )
-    ctx.state_store.append_event_or_receipt(
+    receipt_payload = receipt.model_dump(mode="json")
+    commit_project_artifacts(
+        ctx.project_service,
         ctx.project_id,
-        record_kind="ocr_receipt",
         run_id=ctx.run_id,
-        payload=receipt,
+        expected_lease_epoch=ctx.expected_lease_epoch,
+        writes=[
+            ArtifactWriteOp(
+                revision_id=receipt_id,
+                kind=ArtifactKind.OCR_RECEIPT,
+                key=doc_id,
+                wave_id=ctx.wave_id or view.open_wave_id,
+                run_id=ctx.run_id,
+                content_sha256=sha256_jcs(receipt_payload),
+                payload=receipt_payload,
+                metadata=RevisionMetadata(actor="system", reason="view_page_image"),
+                deactivate_prior_active=False,
+            )
+        ],
     )
     res = ImageOcrResult(
         redacted_png_b64=base64.b64encode(png_bytes).decode("ascii"),
@@ -382,6 +383,7 @@ async def scout_call_external_mcp(
 
 
 __all__ = [
+    "_mask_table_profile",
     "scout_call_external_mcp",
     "scout_inspect_table_cluster",
     "scout_inspect_table_profile",

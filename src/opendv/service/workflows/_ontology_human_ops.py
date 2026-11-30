@@ -2,20 +2,14 @@
 
 from __future__ import annotations
 
-import uuid
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from collections.abc import Set as AbstractSet
 from decimal import Decimal
 
-from opendv.grounding.providers.fibo.knowledge_source import FiboKnowledgeSource
-from opendv.grounding.providers.fibo.loader import (
-    FiboPackQueryAdapter,
-    FiboReferenceOntologyLoader,
-)
+from opendv.grounding.providers.fibo.loader import FiboPackQueryAdapter
 from opendv.grounding.spi import KnowledgeSource
 from opendv.models.errors import ErrorCode, OpenDVError
 from opendv.models.events import GroundingReceipt
-from opendv.models.grounding import FiboDriftItem
 from opendv.models.ontology import (
     CanonicalBusinessConcept,
     ExternalMapping,
@@ -23,30 +17,15 @@ from opendv.models.ontology import (
     OntologyEnumeration,
     OntologyRelationship,
 )
-from opendv.models.ontology_deltas import (
-    OntologyDelta,
-    RepinExternalMapping,
-    UpdateAttributeMetadata,
-    UpdateEnumerationMetadata,
-    UpdateRelationshipMetadata,
-)
+from opendv.models.ontology_deltas import OntologyDelta
 from opendv.models.project import (
     EvolutionLockSpec,
-    RevisionMetadata,
     validate_domain_namespace,
 )
 from opendv.models.sources import DocumentMap, SourceProfile
-from opendv.service.state_store import ProjectStateManager
-from opendv.service.workflows._ontology_grounding import (
-    compute_bump_spec,
-    rescore_concept,
-    rescore_mapping,
-)
-from opendv.service.workflows._receipt_verification import (
-    build_doc_maps_by_id,
-    collect_active_glossary_digests,
-    verify_grounding_receipt_binding,
-)
+from opendv.service.workflows._fibo_repin import apply_fibo_repin as apply_fibo_repin
+from opendv.service.workflows._ontology_grounding import rescore_concept, rescore_mapping
+from opendv.service.workflows._receipt_verification import verify_grounding_receipt_binding
 
 
 def locked_hub_keys(locks: Sequence[EvolutionLockSpec]) -> set[str]:
@@ -391,118 +370,3 @@ def reconcile_yaml_ontology(
                 nmaps.append(rescore_mapping(c, m, matcher, clear_receipt=True))
         upd.append(c.model_copy(update={"external_mappings": nmaps}))
     return candidate.model_copy(update={"concepts": upd})
-
-
-def apply_fibo_repin(
-    state_manager: ProjectStateManager,
-    project_id: str,
-    active_rev_id: str,
-    ontology: GraphAOntology,
-    loader: FiboReferenceOntologyLoader,
-    items: Sequence[FiboDriftItem],
-    *,
-    plan_fn: Callable[..., tuple[GroundingReceipt | None, Decimal, str | None]],
-) -> int:
-    """Compile and commit live 36-op repin deltas for deprecated_with_replacement FIBO items."""
-    profs, fps = [], {}
-    for src in state_manager.list_sources(project_id):
-        rec = state_manager.get_source_record(project_id, src.source_id)
-        p = SourceProfile.model_validate(rec["profile"])
-        profs.append(p)
-        for t in p.tables:
-            fps[t.table_id] = p.schema_fingerprint
-    doc_maps_by_id, _ = build_doc_maps_by_id(state_manager, project_id)
-    active_glossary_digests = collect_active_glossary_digests(
-        state_manager, project_id, include_historical=False
-    )
-    rows = state_manager.list_events_or_receipts(project_id, record_kind="grounding_receipt")
-    rcpts = {
-        r.receipt_id: r
-        for row in rows
-        if (r := GroundingReceipt.model_validate(row["payload"]))
-    }
-    fibo_src = FiboKnowledgeSource(loader=loader, verify_integrity=loader.integrity_verified)
-    c_map = {c.concept_uri: c for c in ontology.concepts}
-    deltas: list[OntologyDelta] = []
-    for it in items:
-        if it.tier != "deprecated_with_replacement" or it.replacement_uri is None:
-            continue
-        repl = it.replacement_uri
-        rat = f"FIBO repin {it.old_standard_uri} -> {repl}"
-        if it.target_kind == "concept":
-            c = c_map.get(it.target_id)
-            ou = it.old_standard_uri
-            pm = next((m for m in c.external_mappings if m.standard_uri == ou), None) if c else None
-            if c is None or pm is None:
-                continue
-            lex = max(
-                (
-                    fibo_src.score(t, repl)
-                    for t in [c.concept_name, *c.synonyms]
-                    if t.strip()
-                ),
-                default=Decimal("0.0000"),
-            )
-            fresh, _cf, nrid = plan_fn(
-                concept=c,
-                prior_mapping=pm,
-                replacement_uri=repl,
-                new_pack_id=loader.pack_id,
-                new_pack_sha256=loader.pack_sha256,
-                lexical_score=lex,
-                receipts_by_id=rcpts,
-                table_fingerprints=fps,
-                doc_maps_by_id=doc_maps_by_id,
-            )
-            if fresh is not None:
-                state_manager.append_event_or_receipt(
-                    project_id, record_kind="grounding_receipt", run_id=None, payload=fresh,
-                )
-                rcpts[fresh.receipt_id] = fresh
-            deltas.append(RepinExternalMapping(
-                concept_uri=c.concept_uri, standard_uri=repl, reference_pack_id=loader.pack_id,
-                reference_pack_sha256=loader.pack_sha256, mapping_type=pm.mapping_type,
-                replaced_standard_uri=it.old_standard_uri, grounding_receipt_id=nrid, rationale=rat,
-            ))
-        elif it.target_kind == "attribute" and "::" in it.target_id:
-            cu, an = it.target_id.rsplit("::", 1)
-            deltas.append(UpdateAttributeMetadata(
-                concept_uri=cu, attribute_name=an, standard_property_uri=repl, rationale=rat,
-            ))
-        elif it.target_kind == "relationship":
-            deltas.append(UpdateRelationshipMetadata(
-                relationship_uri=it.target_id, standard_property_uri=repl, rationale=rat,
-            ))
-        elif it.target_kind == "enumeration":
-            deltas.append(UpdateEnumerationMetadata(
-                enum_uri=it.target_id, standard_uri=repl, rationale=rat,
-            ))
-    if not deltas:
-        return 0
-    from opendv.service.workflows._ontology_deltas import compile_and_apply_deltas
-
-    lock_rows = state_manager.list_revisions(project_id, rev_kind="evolution_lock")
-    locks = [EvolutionLockSpec.model_validate(r["payload"]) for r in lock_rows]
-    upd = compile_and_apply_deltas(
-        ontology,
-        deltas,
-        actor="human",
-        locks=locks,
-        matcher=fibo_src,
-        receipts_by_id=rcpts,
-        profiles=profs,
-        doc_maps_by_id=doc_maps_by_id,
-        active_glossary_digests=active_glossary_digests,
-    )
-    b = compute_bump_spec(ontology, upd)
-    fver = b.next_version if b.bump_kind != "NONE" else ontology.ontology_version
-    rid = f"ont-{fver}-{uuid.uuid4().hex[:8]}"
-    state_manager.save_revision(
-        project_id, revision_id=rid, rev_kind="ontology_version", rev_key=rid,
-        parent_rev_id=active_rev_id, payload=upd.model_copy(update={"ontology_version": fver}),
-        metadata=RevisionMetadata(
-            actor="human", reason=f"FIBO repin ({len(deltas)})", base_revision_id=active_rev_id,
-        ),
-    )
-    state_manager.update_project_pointers(project_id, active_ontology_rev_id=rid)
-    return len(deltas)

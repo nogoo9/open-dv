@@ -235,10 +235,16 @@ async def test_live_agy_uat_case1_step4_to_7_project_workflow(
     broker_ctx = BrokerToolContext(
         project_id=pid,
         run_id="uat-scout-1",
-        state_store=svc.state_manager,
+        project_service=svc.project_service,
+        runtime_store=svc.runtime_store,
         parsing_service=svc.parsing,
         source_path_resolver=lambda p_id, d_id: resolve_readable_source_path(
-            svc.state_manager, env.ws, p_id, svc.state_manager.get_source_record(p_id, d_id)
+            svc.project_service,
+            env.ws,
+            p_id,
+            next(
+                s for s in svc.project_service.get_project_view(p_id).sources if s.source_id == d_id
+            ),
         ),
     )
     views = scout_read_document_pages(broker_ctx, pdf_src.source_id, 1, 5)
@@ -277,17 +283,20 @@ async def test_live_agy_uat_case1_step4_to_7_project_workflow(
     assert p4_view.scan_approved is True
 
     # 2. citations.resolve_citation on page 5 occurrence=2 and generated DOCX
-    pdf_rec = svc.state_manager.get_source_record(pid, pdf_src.source_id)
-    pdf_dmap = DocumentMap.model_validate(pdf_rec["document_map"])
+    pdf_src_summary = next(
+        s for s in svc.project_service.get_project_view(pid).sources if s.source_id == pdf_src.source_id
+    )
+    pdf_dmap = svc.get_document_map(pid, pdf_src.source_id)
     pdf_pages = load_doc_pages_for_record(
-        svc.state_manager,
+        svc.project_service,
         env.ws,
         pid,
         pdf_src.source_id,
-        pdf_rec,
+        pdf_src_summary,
         pdf_dmap,
         parsing_service=svc.parsing,
     )
+    assert pdf_pages is not None
     cit_pdf = resolve_citation(
         CitationResolveReq(
             doc_id=pdf_src.source_id,
@@ -409,7 +418,9 @@ async def test_live_agy_uat_case1_step4_to_7_project_workflow(
     assert svc.verify_vault(pid).passed is True
 
     # Explicit Gate V4 check on hydrated VerifierContext with page 5 occurrence=2 + DOCX citations
-    _, _, _, _, _, _, v4_ctx = load_verifier_inputs(svc.state_manager, env.ws, pid)
+    _, _, _, _, _, _, v4_ctx = load_verifier_inputs(
+        svc.project_service, svc.runtime_store, env.ws, pid
+    )
     assert set(v4_ctx.parsed_doc_pages[pdf_src.source_id].keys()) == {1, 2, 3, 4, 5, 6}
     prov_attrs = [
         DraftField(name="extractor_version", logical_type="UTF8_STRING", nullable=False, is_pii=False),
@@ -737,6 +748,8 @@ async def test_live_agy_uat_case2_standalone_agy_skill_cli_and_mcp_parsing(
             "stdio",
             "--profile",
             "parsing",
+            "--capability",
+            "steward_full",
             "--allow-root",
             str(REPO_ROOT),
             "--allow-root",

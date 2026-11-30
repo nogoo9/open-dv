@@ -78,6 +78,7 @@ def source_attach(
     profile_timeout: Annotated[int, typer.Option("--profile-timeout")] = 30,
     options_json: OptionsJsonOpt = None,
     secret_ref: SecretRefsOpt = None,
+    wave: Annotated[str | None, typer.Option("--wave", help="Target OPEN wave identifier.")] = None,
 ) -> None:
     """Attach and profile a data/document source for a project."""
 
@@ -90,6 +91,7 @@ def source_attach(
             secret_refs=list(secret_ref or []),
             selected_tables=parse_csv_list(selected_tables),
             profile_timeout_seconds=profile_timeout,
+            wave_id=wave,
         )
         return client.attach_source(project, req)
 
@@ -105,6 +107,7 @@ def source_reattach(
     selected_tables: Annotated[str | None, typer.Option("--selected-tables")] = None,
     options_json: OptionsJsonOpt = None,
     secret_ref: SecretRefsOpt = None,
+    wave: Annotated[str | None, typer.Option("--wave", help="Target OPEN wave identifier.")] = None,
 ) -> None:
     """Reattach or narrow selected tables on an existing source."""
 
@@ -119,6 +122,7 @@ def source_reattach(
             ),
             secret_refs=list(secret_ref) if secret_ref is not None else None,
             selected_tables=parse_csv_list(selected_tables),
+            wave_id=wave,
         )
         return client.reattach_source(project, source, req)
 

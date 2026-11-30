@@ -185,7 +185,7 @@ export const useProjectStore = create<ProjectStore>()((set, get) => {
 		} else if (
 			needsIr &&
 			get().vaultIr === null &&
-			get().activeProject?.active_wave_id
+			get().activeProject?.active_vault_ir_rev_id
 		) {
 			void api
 				.getVaultIr(r.projectId)
@@ -341,7 +341,7 @@ export const useProjectStore = create<ProjectStore>()((set, get) => {
 				]);
 				if (ac.signal.aborted || gen !== hydrateGen) return;
 				let ir: CertifiedVaultIR | null = null;
-				if (opts.loadVaultIr && proj.active_wave_id) {
+				if (opts.loadVaultIr && proj.active_vault_ir_rev_id) {
 					try {
 						ir = await api.getVaultIr(pid, ac.signal);
 					} catch (e) {

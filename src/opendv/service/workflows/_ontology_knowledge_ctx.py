@@ -7,7 +7,7 @@ import urllib.parse
 from collections.abc import Mapping, Sequence
 from decimal import ROUND_HALF_EVEN, Decimal
 from pathlib import Path
-from typing import Any, Final, Literal
+from typing import Final, Literal
 
 from pydantic import BaseModel
 
@@ -26,9 +26,11 @@ from opendv.models.project import (
     ProjectGlossarySpec,
     StagedCandidateSpec,
 )
+from opendv.models.project_spi import ArtifactKind
 from opendv.models.wire_dtos_discovery import FiboMatchSpec, FiboQueryReq, FiboQueryResp
-from opendv.service._mcp_ports import ProjectStatePort
-from opendv.service._state_records import get_latest_project_glossary_row
+from opendv.project.core.service import ProjectService
+from opendv.service._mcp_ports import list_all_project_artifacts
+from opendv.service._project_glossary import load_project_glossary
 from opendv.service.workflows._ontology_grounding import GROUNDING_MIN_CONFIDENCE
 
 _RFC3987_IRI_RE = re.compile(
@@ -57,10 +59,6 @@ def _dedupe_models[M: BaseModel](existing: list[M], extra: list[M]) -> list[M]:
     return merged
 
 
-def _rev_payload(row: Mapping[str, Any]) -> Any:
-    return row.get("payload", row.get("payload_json"))
-
-
 def _sanitize_export_mappings(
     mappings: list[ExternalMapping],
     rcpts_by_id: dict[str, GroundingReceipt] | None,
@@ -84,35 +82,44 @@ def _sanitize_export_mappings(
     return out
 
 
+def _active_payloads(
+    project_service: ProjectService, project_id: str, kind: ArtifactKind
+) -> list[dict[str, object]]:
+    return [
+        art.payload
+        for art in list_all_project_artifacts(
+            project_service,
+            project_id,
+            kind=kind,
+            is_active_only=True,
+            include_payload=True,
+        )
+        if art.payload is not None
+    ]
+
+
 def _merge_staged_candidates(
-    state_manager: ProjectStatePort,
+    project_service: ProjectService,
     project_id: str,
     ont: GraphAOntology,
     *,
     run_id: str | None = None,
 ) -> GraphAOntology:
     """Fold non-promoted AddConcept staged candidates onto GraphAOntology."""
-    revs = state_manager.list_revisions(project_id, rev_kind="staged_candidate")
+    revs = _active_payloads(project_service, project_id, ArtifactKind.STAGED_CANDIDATE)
     if not revs:
         return ont
     rcpts_by_id: dict[str, GroundingReceipt] | None = None
     if run_id is None:
         rcpts_by_id = {
             r.receipt_id: r
-            for row in state_manager.list_events_or_receipts(
-                project_id, record_kind="grounding_receipt"
-            )
-            if (r := GroundingReceipt.model_validate(_rev_payload(row)))
+            for raw in _active_payloads(project_service, project_id, ArtifactKind.GROUNDING_RECEIPT)
+            if (r := GroundingReceipt.model_validate(raw))
         }
     concepts = list(ont.concepts)
     by_uri = {c.concept_uri: idx for idx, c in enumerate(concepts)}
-    for row in revs:
-        raw_p = _rev_payload(row)
-        cand = (
-            raw_p
-            if isinstance(raw_p, StagedCandidateSpec)
-            else StagedCandidateSpec.model_validate(raw_p)
-        )
+    for raw_p in revs:
+        cand = StagedCandidateSpec.model_validate(raw_p)
         if cand.status == "PROMOTED" or cand.op_type != "AddConcept":
             continue
         if run_id is not None and cand.run_id != run_id:
@@ -155,59 +162,40 @@ def _merge_staged_candidates(
 
 
 def load_latest_project_glossary(
-    state_store: ProjectStatePort,
+    project_service: ProjectService,
     project_id: str,
 ) -> ProjectGlossarySpec | None:
-    """Return latest persisted ProjectGlossarySpec from SQLite or ProjectStatePort."""
-    db_path = getattr(state_store, "db_path", None)
-    if isinstance(db_path, Path):
-        return get_latest_project_glossary_row(db_path, project_id)
-    revs = state_store.list_revisions(project_id, rev_kind="project_glossary")
-    if not revs:
-        return None
-    latest = max(revs, key=lambda r: str(r.get("rev_key", "")))
-    raw_p = _rev_payload(latest)
-    return (
-        raw_p
-        if isinstance(raw_p, ProjectGlossarySpec)
-        else ProjectGlossarySpec.model_validate(raw_p)
-    )
+    """Return latest persisted ProjectGlossarySpec (active or cleared), or None."""
+    return load_project_glossary(project_service, project_id)
 
 
 def _load_committed_ontology(
-    state_store: ProjectStatePort,
+    project_service: ProjectService,
     project_id: str,
     active_rev_id: str | None,
 ) -> GraphAOntology | None:
     if active_rev_id is None:
         return None
-    revs = state_store.list_revisions(project_id, rev_kind="ontology_version")
-    if not revs:
-        return None
-    row = next(
-        (r for r in revs if str(r.get("revision_id")) == active_rev_id),
-        revs[-1],
-    )
-    raw_p = _rev_payload(row)
-    return raw_p if isinstance(raw_p, GraphAOntology) else GraphAOntology.model_validate(raw_p)
+    env = project_service.get_artifact(project_id, revision_id=active_rev_id)
+    return GraphAOntology.model_validate(env.payload) if env.payload is not None else None
 
 
 def build_in_run_ontology(
-    state_manager: ProjectStatePort,
+    project_service: ProjectService,
     project_id: str,
     *,
     run_id: str | None = None,
 ) -> GraphAOntology | None:
     """Build in-run GraphAOntology combining active revision + active-run staged candidates."""
-    proj = state_manager.get_project(project_id)
-    committed = _load_committed_ontology(state_manager, project_id, proj.active_ontology_rev_id)
+    view = project_service.get_project_view(project_id)
+    committed = _load_committed_ontology(project_service, project_id, view.active_ontology_rev_id)
     base_ont = committed or GraphAOntology(
         ontology_version="0.0.0",
-        domain_namespace=proj.domain_namespace,
+        domain_namespace=view.domain_namespace,
     )
-    merged = _merge_staged_candidates(state_manager, project_id, base_ont, run_id=run_id)
+    merged = _merge_staged_candidates(project_service, project_id, base_ont, run_id=run_id)
     if (
-        proj.active_ontology_rev_id is None
+        view.active_ontology_rev_id is None
         and not merged.concepts
         and not merged.relationships
         and not merged.enumerations
@@ -217,7 +205,7 @@ def build_in_run_ontology(
 
 
 def build_reference_knowledge_source(
-    state_store: ProjectStatePort,
+    project_service: ProjectService,
     project_id: str,
     *,
     knowledge_source: Literal["fibo", "glossary"] = "fibo",
@@ -228,7 +216,7 @@ def build_reference_knowledge_source(
     glossary_bytes: bytes | None = None,
 ) -> KnowledgeSource:
     """Build reference KnowledgeSource honoring explicit overrides ahead of project glossary."""
-    proj_gloss = load_latest_project_glossary(state_store, project_id)
+    proj_gloss = load_project_glossary(project_service, project_id)
     gloss_src: KnowledgeSource | None = (
         GlossaryKnowledgeSource(glossary_text=proj_gloss.glossary_yaml)
         if proj_gloss is not None and proj_gloss.active
@@ -255,7 +243,7 @@ def build_reference_knowledge_source(
 
 
 def build_project_knowledge_source(
-    state_store: ProjectStatePort,
+    project_service: ProjectService,
     project_id: str,
     *,
     run_id: str | None = None,
@@ -270,13 +258,13 @@ def build_project_knowledge_source(
     steward_answers: Mapping[str, str] | Sequence[str] | None = None,
 ) -> KnowledgeSource:
     """Construct project-aware OverlayKnowledgeSource over active reference/glossary layers."""
-    proj = state_store.get_project(project_id)
-    mode = discovery_mode or proj.settings_snapshot.discovery_mode
+    view = project_service.get_project_view(project_id)
+    mode = discovery_mode or view.settings_snapshot.discovery_mode
     resolved_base = (
         base_source
         if base_source is not None
         else build_reference_knowledge_source(
-            state_store,
+            project_service,
             project_id,
             knowledge_source=knowledge_source,
             fibo_pack_path=fibo_pack_path,
@@ -286,23 +274,24 @@ def build_project_knowledge_source(
             glossary_bytes=glossary_bytes,
         )
     )
-    committed = _load_committed_ontology(state_store, project_id, proj.active_ontology_rev_id)
+    committed = _load_committed_ontology(project_service, project_id, view.active_ontology_rev_id)
 
     in_run: GraphAOntology | None = None
-    if run_id is not None or state_store.list_revisions(project_id, rev_kind="staged_candidate"):
+    has_staged = bool(_active_payloads(project_service, project_id, ArtifactKind.STAGED_CANDIDATE))
+    if run_id is not None or has_staged:
         empty_ont = GraphAOntology(
             ontology_version=committed.ontology_version if committed else "0.0.0",
-            domain_namespace=proj.domain_namespace,
+            domain_namespace=view.domain_namespace,
         )
-        staged_only = _merge_staged_candidates(state_store, project_id, empty_ont, run_id=run_id)
+        staged_only = _merge_staged_candidates(
+            project_service, project_id, empty_ont, run_id=run_id
+        )
         if staged_only.concepts:
             in_run = staged_only
 
     memories = [
-        raw_p
-        if isinstance(raw_p := _rev_payload(r), ConceptMemorySpec)
-        else ConceptMemorySpec.model_validate(raw_p)
-        for r in state_store.list_revisions(project_id, rev_kind="concept_memory")
+        ConceptMemorySpec.model_validate(raw_p)
+        for raw_p in _active_payloads(project_service, project_id, ArtifactKind.CONCEPT_MEMORY)
     ]
     return OverlayKnowledgeSource(
         resolved_base,

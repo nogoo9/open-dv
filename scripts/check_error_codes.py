@@ -119,14 +119,14 @@ class ErrorCatalogValidator:
             if (
                 isinstance(total_declared, bool)
                 or not isinstance(total_declared, int)
-                or total_declared != 34
+                or total_declared != 36
             ):
                 self.errors.append(
-                    f"V2 catalog 'total_error_codes' must equal 34, got {total_declared!r}"
+                    f"V2 catalog 'total_error_codes' must equal 36, got {total_declared!r}"
                 )
-            if len(entries) != 34:
+            if len(entries) != 36:
                 self.errors.append(
-                    f"V2 catalog must define exactly 34 error_codes, got {len(entries)}"
+                    f"V2 catalog must define exactly 36 error_codes, got {len(entries)}"
                 )
         elif total_declared is not None and total_declared != len(entries):
             self.errors.append(

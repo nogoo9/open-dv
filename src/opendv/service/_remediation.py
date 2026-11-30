@@ -1,4 +1,4 @@
-"""Deterministic Layer-4 ErrorRemediation builder covering all 34 ErrorCodes."""
+"""Deterministic Layer-4 ErrorRemediation builder covering all 36 ErrorCodes."""
 
 from __future__ import annotations
 
@@ -65,6 +65,9 @@ def build_remediation(
     workspace_root: str | None = None,
     extra_name: str = "databricks",
     tesseract_missing: bool = False,
+    project_id: str | None = None,
+    lease_key: str | None = None,
+    reason: str | None = None,
 ) -> ErrorRemediation:
     """Build deterministic agent-vs-human remediation guidance for a given ErrorCode."""
     if trigger == ErrorCode.DRIVER_MISSING:
@@ -247,12 +250,57 @@ def build_remediation(
         )
 
     if trigger == ErrorCode.PROJECT_JOB_ACTIVE:
+        if lease_key is not None or project_id is not None or reason is not None:
+            cmd = "uv run opendv project lease release"
+            if project_id and lease_key:
+                cmd = f"uv run opendv project lease release {project_id} {lease_key}"
+            elif project_id:
+                cmd = f"uv run opendv project lease list {project_id}"
+            msg = (
+                f"Active project lock or stale lease ({reason or lease_key}) blocks this action; "
+                "wait for completion or release an orphaned lease."
+            )
+            return ErrorRemediation(
+                summary=msg,
+                actions=[
+                    RemediationAction(
+                        actor="human",
+                        label="Inspect or release orphaned project lease",
+                        command=cmd,
+                        requires_tty=False,
+                    )
+                ],
+            )
         msg = (
             f"Wait for active run '{active_run_id}' to complete before retrying."
             if active_run_id
             else "Wait for the in-progress probe to complete before retrying."
         )
         return ErrorRemediation(summary=msg, actions=[])
+
+    if trigger == ErrorCode.WAVE_SEALED:
+        return ErrorRemediation(
+            summary=(
+                "Target wave is SEALED and immutable; omit --wave to open the next wave."
+            ),
+            actions=[],
+        )
+
+    if trigger == ErrorCode.CAPABILITY_DENIED:
+        return ErrorRemediation(
+            summary=(
+                "Caller capability profile forbids this operation; restart with an "
+                "elevated --capability profile or use a permitted workflow tool."
+            ),
+            actions=[
+                RemediationAction(
+                    actor="human",
+                    label="Inspect MCP capability flags",
+                    command="uv run opendv mcp serve --help",
+                    requires_tty=False,
+                )
+            ],
+        )
 
     return ErrorRemediation(summary="Inspect ProblemDetails.detail and retry.", actions=[])
 

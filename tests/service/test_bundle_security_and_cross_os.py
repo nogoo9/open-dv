@@ -15,8 +15,6 @@ from pathlib import Path
 from typing import Any, Literal
 
 import pytest
-from pydantic import BaseModel
-
 from opendv.models import (
     AuditLogRecord,
     BusinessKeyPart,
@@ -40,241 +38,37 @@ from opendv.models import (
     PageMapSpec,
     PhysicalLayoutHints,
     ProjectSettingsSnapshot,
-    ProjectState,
-    ProjectSummary,
     RevisionMetadata,
     SecretPrecedence,
     SeedRecordsSpec,
     SourceBindingSpec,
     SourceProfile,
-    SourceStatus,
     SourceSummary,
-    TableIndexEntry,
     TableProfile,
     sha256_jcs,
 )
+from opendv.models.project_spi import (
+    ArtifactKind,
+    ArtifactWriteOp,
+    SourceMutation,
+    WavePinOp,
+    WaveRecord,
+)
+from opendv.project import ProjectService, SqliteProjectStore, SqliteRuntimeStore
 from opendv.service.bundles import (
-    BundleSecretStorePort,
-    BundleStateStorePort,
     export_project_bundle,
     import_project_bundle,
 )
 from opendv.service.bundles import importer as bundle_importer
+from opendv.service.bundles._bundle_validate import make_revision_id
 from opendv.storage.local_runner import execute_readonly_query, materialize_duckdb_local
 from opendv.verifier._v4_unstructured import compute_canonical_text_sha256, verify_v4_unstructured
 from opendv.verifier.ports import VerifierContext
 from tests.helpers.archive_builder import ArchiveFixtureBuilder
 
 
-class InMemoryBundleStateStore(BundleStateStorePort):
-    """Lightweight in-memory BundleStateStorePort double matching M2A contracts."""
-
-    def __init__(self) -> None:
-        self.projects: dict[str, ProjectState] = {}
-        self.sources: dict[str, dict[str, dict[str, Any]]] = {}
-        self.revisions: dict[str, list[dict[str, Any]]] = {}
-        self.events: dict[str, list[dict[str, Any]]] = {}
-
-    def get_project(self, project_id: str) -> ProjectState:
-        if project_id not in self.projects:
-            raise OpenDVError(f"Missing project {project_id}", error_code=ErrorCode.RESOURCE_NOT_FOUND)
-        return self.projects[project_id]
-
-    def list_projects(self) -> list[ProjectSummary]:
-        return [
-            ProjectSummary(
-                project_id=p.project_id,
-                domain_namespace=p.domain_namespace,
-                active_ontology_rev_id=p.active_ontology_rev_id,
-                active_wave_id=p.active_wave_id,
-                updated_at=p.updated_at,
-            )
-            for p in self.projects.values()
-        ]
-
-    def create_project(
-        self,
-        project_id: str,
-        domain_namespace: str,
-        settings_snapshot: ProjectSettingsSnapshot,
-    ) -> ProjectState:
-        now = datetime.now(tz=UTC).isoformat()
-        state = ProjectState(
-            project_id=project_id,
-            domain_namespace=domain_namespace,
-            settings_snapshot=settings_snapshot,
-            created_at=now,
-            updated_at=now,
-        )
-        self.projects[project_id] = state
-        self.sources.setdefault(project_id, {})
-        self.revisions.setdefault(project_id, [])
-        self.events.setdefault(project_id, [])
-        return state
-
-    def delete_project(self, project_id: str) -> None:
-        self.projects.pop(project_id, None)
-        self.sources.pop(project_id, None)
-        self.revisions.pop(project_id, None)
-        self.events.pop(project_id, None)
-
-    def update_project_pointers(
-        self,
-        project_id: str,
-        *,
-        active_ontology_rev_id: str | None = None,
-        active_wave_id: str | None = None,
-        settings_snapshot: ProjectSettingsSnapshot | None = None,
-    ) -> ProjectState:
-        cur = self.get_project(project_id)
-        upd: dict[str, Any] = {"updated_at": datetime.now(tz=UTC).isoformat()}
-        if active_ontology_rev_id is not None:
-            upd["active_ontology_rev_id"] = active_ontology_rev_id
-        if active_wave_id is not None:
-            upd["active_wave_id"] = active_wave_id
-        if settings_snapshot is not None:
-            upd["settings_snapshot"] = settings_snapshot
-        self.projects[project_id] = cur.model_copy(update=upd)
-        return self.projects[project_id]
-
-    def upsert_source(
-        self,
-        project_id: str,
-        *,
-        source_id: str,
-        kind: str,
-        uri_or_filename: str,
-        binary_sha256: str | None,
-        connector_config: ConnectorConfigPayload,
-        status: SourceStatus,
-        profile: SourceProfile,
-        document_map: DocumentMap | None,
-        tables_index: list[TableIndexEntry],
-        approved_scan_pages: list[int] | None = None,
-    ) -> SourceSummary:
-        now = datetime.now(tz=UTC).isoformat()
-        self.sources.setdefault(project_id, {})[source_id] = {
-            "source_id": source_id,
-            "kind": kind,
-            "uri_or_filename": uri_or_filename,
-            "binary_sha256": binary_sha256,
-            "connector_config": connector_config,
-            "status": status,
-            "profile": profile,
-            "document_map": document_map,
-            "tables_index": list(tables_index),
-            "approved_scan_pages": list(approved_scan_pages or []),
-            "attached_at": now,
-        }
-        cur = self.get_project(project_id)
-        self.projects[project_id] = cur.model_copy(
-            update={"source_count": len(self.sources[project_id])}
-        )
-        return SourceSummary(
-            source_id=source_id,
-            kind=kind,
-            uri_or_filename=uri_or_filename,
-            status=status,
-            table_count=profile.table_count,
-            page_count=document_map.page_count if document_map else None,
-            attached_at=now,
-            connector_config=connector_config,
-        )
-
-    def get_source_record(self, project_id: str, source_id: str) -> dict[str, Any]:
-        return self.sources[project_id][source_id]
-
-    def list_sources(self, project_id: str) -> list[SourceSummary]:
-        out: list[SourceSummary] = []
-        for rec in self.sources.get(project_id, {}).values():
-            prof: SourceProfile = rec["profile"]
-            dm: DocumentMap | None = rec["document_map"]
-            out.append(
-                SourceSummary(
-                    source_id=rec["source_id"],
-                    kind=rec["kind"],
-                    uri_or_filename=rec["uri_or_filename"],
-                    status=rec["status"],
-                    table_count=prof.table_count,
-                    page_count=dm.page_count if dm else None,
-                    attached_at=rec["attached_at"],
-                    connector_config=rec["connector_config"],
-                )
-            )
-        return out
-
-    def save_revision(
-        self,
-        project_id: str,
-        *,
-        revision_id: str,
-        rev_kind: str,
-        rev_key: str,
-        parent_rev_id: str | None,
-        payload: BaseModel,
-        metadata: RevisionMetadata,
-    ) -> str:
-        digest = sha256_jcs(payload)
-        self.revisions.setdefault(project_id, []).append(
-            {
-                "revision_id": revision_id,
-                "rev_kind": rev_kind,
-                "rev_key": rev_key,
-                "parent_rev_id": parent_rev_id,
-                "content_sha256": digest,
-                "payload": payload.model_dump(mode="json"),
-                "metadata": metadata.model_dump(mode="json"),
-                "created_at": datetime.now(tz=UTC).isoformat(),
-            }
-        )
-        return digest
-
-    def list_revisions(
-        self, project_id: str, *, rev_kind: str | None = None
-    ) -> list[dict[str, Any]]:
-        rows = self.revisions.get(project_id, [])
-        if rev_kind is None:
-            return list(rows)
-        return [r for r in rows if r["rev_kind"] == rev_kind]
-
-    def append_event_or_receipt(
-        self,
-        project_id: str,
-        *,
-        record_kind: str,
-        run_id: str | None,
-        payload: BaseModel,
-    ) -> int:
-        rows = self.events.setdefault(project_id, [])
-        seq = len(rows) + 1
-        rows.append(
-            {
-                "seq_id": seq,
-                "record_kind": record_kind,
-                "run_id": run_id,
-                "payload": payload.model_dump(mode="json"),
-            }
-        )
-        return seq
-
-    def list_events_or_receipts(
-        self,
-        project_id: str,
-        *,
-        record_kind: str | None = None,
-        run_id: str | None = None,
-    ) -> list[dict[str, Any]]:
-        rows = self.events.get(project_id, [])
-        return [
-            r
-            for r in rows
-            if (record_kind is None or r["record_kind"] == record_kind)
-            and (run_id is None or r["run_id"] == run_id)
-        ]
-
-
-class InMemoryBundleSecretStore(BundleSecretStorePort):
-    """Lightweight in-memory secret store double."""
+class _LocalSecretStore:
+    """Lightweight in-memory secret store double for bundle tests."""
 
     def __init__(self, secrets: dict[str, str] | None = None) -> None:
         self._secrets = dict(secrets or {})
@@ -288,6 +82,14 @@ class InMemoryBundleSecretStore(BundleSecretStorePort):
     ) -> str | None:
         _ = (project_precedence, cli_env_first)
         return self._secrets.get(key)
+
+
+def _make_bundle_env(opendv_home: Path) -> tuple[ProjectService, SqliteProjectStore, SqliteRuntimeStore]:
+    """Instantiate isolated ProjectService + SqliteProjectStore + SqliteRuntimeStore."""
+    proj_store = SqliteProjectStore(opendv_home)
+    rt_store = SqliteRuntimeStore(opendv_home)
+    svc = ProjectService(proj_store, rt_store, opendv_home=opendv_home, sweep_on_init=False)
+    return svc, proj_store, rt_store
 
 
 def _make_sample_ir(project_id: str, doc_sha: str, quote: str) -> CertifiedVaultIR:
@@ -396,162 +198,252 @@ def _make_sample_ir(project_id: str, doc_sha: str, quote: str) -> CertifiedVault
     )
 
 
-def _seed_project(store: InMemoryBundleStateStore, project_dir: Path, pid: str = "am-ibor-2026") -> tuple[str, str]:
-    store.create_project(pid, "asset_management", ProjectSettingsSnapshot())
+def _seed_project(project_service: ProjectService, pid: str = "am-ibor-2026") -> tuple[str, str]:
+    now = datetime.now(tz=UTC).isoformat()
     quote = "Custody account voting policy"
     doc_sha = compute_canonical_text_sha256(quote)
 
     db_bytes = b"SQLite format 3\x00dummy"
     db_sha = hashlib.sha256(db_bytes).hexdigest()
-    src_db_file = project_dir / "sources" / "src_db" / "ibor.sqlite"
-    src_db_file.parent.mkdir(parents=True, exist_ok=True)
-    src_db_file.write_bytes(db_bytes)
 
-    store.upsert_source(
-        pid,
+    prof_db = SourceProfile(
         source_id="src_db",
-        kind="sqlite",
-        uri_or_filename="ibor.sqlite",
-        binary_sha256=db_sha,
-        connector_config=ConnectorConfigPayload(adapter_id="sqlite", display_name="SQLite", uri_or_path="ibor.sqlite"),
-        status="READY_OFFLINE",
-        profile=SourceProfile(
-            source_id="src_db",
-            schema_fingerprint="fp1",
-            table_count=1,
-            tables=[
-                TableProfile(
-                    table_id="src_db:accounts",
-                    table_name="accounts",
-                    row_count_est=10,
-                    columns=[
-                        ColumnProfile(
-                            col_name="account_id",
-                            sql_type="VARCHAR",
-                            nullable=False,
-                            is_pk=True,
-                            null_ratio=0.0,
-                            distinct_count_est=10,
-                            sample_values=["ACC-1"],
-                        )
-                    ],
-                )
-            ],
-        ),
-        document_map=None,
-        tables_index=[
-            TableIndexEntry(
+        schema_fingerprint="fp1",
+        table_count=1,
+        tables=[
+            TableProfile(
                 table_id="src_db:accounts",
-                source_id="src_db",
                 table_name="accounts",
-                cluster_id="cluster_00",
-                col_count=1,
-                pii_col_count=0,
-                pk_cols=["account_id"],
-                badge="NEW",
+                row_count_est=10,
+                columns=[
+                    ColumnProfile(
+                        col_name="account_id",
+                        sql_type="VARCHAR",
+                        nullable=False,
+                        is_pk=True,
+                        null_ratio=0.0,
+                        distinct_count_est=10,
+                        sample_values=["ACC-1"],
+                    )
+                ],
             )
         ],
     )
-    store.upsert_source(
-        pid,
-        source_id="src_doc",
-        kind="pdf",
-        uri_or_filename="guide.pdf",
-        binary_sha256="deadbeef" * 8,
-        connector_config=ConnectorConfigPayload(adapter_id="pdf", display_name="PDF", uri_or_path="guide.pdf"),
-        status="READY_OFFLINE",
-        profile=SourceProfile(source_id="src_doc", schema_fingerprint="fp2", table_count=0, tables=[]),
-        document_map=DocumentMap(
-            doc_id="src_doc",
-            filename="guide.pdf",
-            format="pdf",
-            page_count=1,
-            approved_scan_pages=[1],
-            pages=[
-                PageMapSpec(
-                    page_number=1,
-                    char_count=len(quote),
-                    has_images=False,
-                    is_scanned_or_low_density=False,
-                    ocr_box_count=0,
-                    canonical_text_sha256=doc_sha,
-                )
-            ],
-        ),
-        tables_index=[],
+    prof_doc = SourceProfile(source_id="src_doc", schema_fingerprint="fp2", table_count=0, tables=[])
+    doc_map = DocumentMap(
+        doc_id="src_doc",
+        filename="guide.pdf",
+        format="pdf",
+        page_count=1,
         approved_scan_pages=[1],
+        pages=[
+            PageMapSpec(
+                page_number=1,
+                char_count=len(quote),
+                has_images=False,
+                is_scanned_or_low_density=False,
+                ocr_box_count=0,
+                canonical_text_sha256=doc_sha,
+            )
+        ],
     )
-    store.upsert_source(
-        pid,
-        source_id="src_dbx",
-        kind="databricks_uc",
-        uri_or_filename="dbc://host",
-        binary_sha256=None,
-        connector_config=ConnectorConfigPayload(
-            adapter_id="databricks_uc",
-            display_name="Databricks",
-            uri_or_path="https://dbc.example.com",
-            secret_refs=["DATABRICKS_TOKEN"],
-        ),
-        status="READY_OFFLINE",
-        profile=SourceProfile(source_id="src_dbx", schema_fingerprint="fp3", table_count=0, tables=[]),
-        document_map=None,
-        tables_index=[],
-    )
+    prof_dbx = SourceProfile(source_id="src_dbx", schema_fingerprint="fp3", table_count=0, tables=[])
     ir = _make_sample_ir(pid, doc_sha, quote)
     ont = GraphAOntology(ontology_version="1.0.0", domain_namespace="asset_management")
-    store.save_revision(
-        pid,
-        revision_id="rev-1",
-        rev_kind="ontology_version",
-        rev_key="v1.0.0",
-        parent_rev_id=None,
-        payload=ont,
-        metadata=RevisionMetadata(actor="human", reason="init"),
+    mcp_rec = ExternalMcpReceipt(
+        receipt_id="mcp-r1",
+        server_id="ext_doc",
+        tool_name="read_clause",
+        doc_id="src_doc",
+        page_number=1,
+        args_sha256="a" * 64,
+        content_sha256="b" * 64,
+        masked_excerpt="Clean excerpt",
     )
-    store.save_revision(
-        pid,
-        revision_id="wave-1",
-        rev_kind="wave_ir",
-        rev_key="W001",
-        parent_rev_id=None,
-        payload=ir,
-        metadata=RevisionMetadata(actor="agent", reason="certify"),
+    ocr_rec = OcrPageReceipt(
+        receipt_id="ocr-r1",
+        doc_id="src_doc",
+        page_number=1,
+        ocr_text_masked=quote,
+        content_sha256=doc_sha,
+        ocr_box_count=3,
     )
-    store.update_project_pointers(pid, active_ontology_rev_id="rev-1", active_wave_id="wave-1")
-    store.append_event_or_receipt(
-        pid,
-        record_kind="mcp_receipt",
-        run_id="r1",
-        payload=ExternalMcpReceipt(
-            receipt_id="mcp-r1",
-            server_id="ext_doc",
-            tool_name="read_clause",
-            doc_id="src_doc",
-            page_number=1,
-            args_sha256="a" * 64,
-            content_sha256="b" * 64,
-            masked_excerpt="Clean excerpt",
+    audit_rec = AuditLogRecord(event_type="INIT", actor="human", step="step1", summary="Created")
+
+    sys_meta = RevisionMetadata(actor="system", reason="seed")
+    sources = [
+        SourceMutation(
+            action="upsert",
+            source_id="src_db",
+            kind="sqlite",
+            uri_or_filename="ibor.sqlite",
+            binary_sha256=db_sha,
+            connector_config=ConnectorConfigPayload(
+                adapter_id="sqlite", display_name="SQLite", uri_or_path="ibor.sqlite"
+            ).model_dump(mode="json"),
+            status="READY_OFFLINE",
+            table_count=1,
+            page_count=0,
+            tables_index=[],
+            approved_scan_pages=[],
+            attached_at=now,
         ),
-    )
-    store.append_event_or_receipt(
-        pid,
-        record_kind="ocr_receipt",
-        run_id="r1",
-        payload=OcrPageReceipt(
-            receipt_id="ocr-r1",
-            doc_id="src_doc",
-            page_number=1,
-            ocr_text_masked=quote,
-            content_sha256=doc_sha,
-            ocr_box_count=3,
+        SourceMutation(
+            action="upsert",
+            source_id="src_doc",
+            kind="pdf",
+            uri_or_filename="guide.pdf",
+            binary_sha256="deadbeef" * 8,
+            connector_config=ConnectorConfigPayload(
+                adapter_id="pdf", display_name="PDF", uri_or_path="guide.pdf"
+            ).model_dump(mode="json"),
+            status="READY_OFFLINE",
+            table_count=0,
+            page_count=1,
+            tables_index=[],
+            approved_scan_pages=[1],
+            attached_at=now,
         ),
+        SourceMutation(
+            action="upsert",
+            source_id="src_dbx",
+            kind="databricks_uc",
+            uri_or_filename="dbc://host",
+            binary_sha256=None,
+            connector_config=ConnectorConfigPayload(
+                adapter_id="databricks_uc",
+                display_name="Databricks",
+                uri_or_path="https://dbc.example.com",
+                secret_refs=["DATABRICKS_TOKEN"],
+            ).model_dump(mode="json"),
+            status="READY_OFFLINE",
+            table_count=0,
+            page_count=0,
+            tables_index=[],
+            approved_scan_pages=[],
+            attached_at=now,
+        ),
+    ]
+    artifacts = [
+        ArtifactWriteOp(
+            revision_id="att-src_db-seed",
+            kind=ArtifactKind.SOURCE_ATTACHMENT,
+            key="src_db",
+            wave_id="wave-1",
+            content_sha256=db_sha,
+            attachment_bytes=db_bytes,
+            attachment_filename="ibor.sqlite",
+            metadata=sys_meta,
+        ),
+        ArtifactWriteOp(
+            revision_id=make_revision_id("source_profile", "src_db", prof_db),
+            kind=ArtifactKind.SOURCE_PROFILE,
+            key="src_db",
+            wave_id="wave-1",
+            content_sha256=sha256_jcs(prof_db),
+            payload=prof_db.model_dump(mode="json"),
+            metadata=sys_meta,
+        ),
+        ArtifactWriteOp(
+            revision_id=make_revision_id("source_profile", "src_doc", prof_doc),
+            kind=ArtifactKind.SOURCE_PROFILE,
+            key="src_doc",
+            wave_id="wave-1",
+            content_sha256=sha256_jcs(prof_doc),
+            payload=prof_doc.model_dump(mode="json"),
+            metadata=sys_meta,
+        ),
+        ArtifactWriteOp(
+            revision_id=make_revision_id("document_map", "src_doc", doc_map),
+            kind=ArtifactKind.DOCUMENT_MAP,
+            key="src_doc",
+            wave_id="wave-1",
+            content_sha256=sha256_jcs(doc_map),
+            payload=doc_map.model_dump(mode="json"),
+            metadata=sys_meta,
+        ),
+        ArtifactWriteOp(
+            revision_id=make_revision_id("source_profile", "src_dbx", prof_dbx),
+            kind=ArtifactKind.SOURCE_PROFILE,
+            key="src_dbx",
+            wave_id="wave-1",
+            content_sha256=sha256_jcs(prof_dbx),
+            payload=prof_dbx.model_dump(mode="json"),
+            metadata=sys_meta,
+        ),
+        ArtifactWriteOp(
+            revision_id="rev-1",
+            kind=ArtifactKind.ONTOLOGY,
+            key="v1.0.0",
+            wave_id="wave-1",
+            content_sha256=sha256_jcs(ont),
+            payload=ont.model_dump(mode="json"),
+            metadata=RevisionMetadata(actor="human", reason="init"),
+        ),
+        ArtifactWriteOp(
+            revision_id="wave-1",
+            kind=ArtifactKind.VAULT_IR,
+            key="W001",
+            wave_id="wave-1",
+            content_sha256=sha256_jcs(ir),
+            payload=ir.model_dump(mode="json"),
+            metadata=RevisionMetadata(actor="agent", reason="certify"),
+        ),
+        ArtifactWriteOp(
+            revision_id="mcp-r1",
+            kind=ArtifactKind.MCP_RECEIPT,
+            key="mcp-r1",
+            run_id="r1",
+            content_sha256=sha256_jcs(mcp_rec),
+            payload=mcp_rec.model_dump(mode="json"),
+            metadata=sys_meta,
+            deactivate_prior_active=False,
+        ),
+        ArtifactWriteOp(
+            revision_id="ocr-r1",
+            kind=ArtifactKind.OCR_RECEIPT,
+            key="ocr-r1",
+            wave_id="wave-1",
+            run_id="r1",
+            content_sha256=sha256_jcs(ocr_rec),
+            payload=ocr_rec.model_dump(mode="json"),
+            metadata=sys_meta,
+            deactivate_prior_active=False,
+        ),
+        ArtifactWriteOp(
+            revision_id="aud-seed-1",
+            kind=ArtifactKind.AUDIT_LOG,
+            key="aud-seed-1",
+            content_sha256=sha256_jcs(audit_rec),
+            payload=audit_rec.model_dump(mode="json"),
+            metadata=RevisionMetadata(actor="human", reason="Created"),
+            deactivate_prior_active=False,
+        ),
+    ]
+    wave1 = WaveRecord(
+        wave_id="wave-1",
+        wave_number=1,
+        status="OPEN",
+        certification_status="CERTIFIED",
+        ontology_rev_id="rev-1",
+        active_vault_ir_rev_id="wave-1",
+        created_at=now,
+        updated_at=now,
     )
-    store.append_event_or_receipt(
+    pins = [
+        WavePinOp(wave_id="wave-1", revision_id="rev-1", role="ontology"),
+        WavePinOp(wave_id="wave-1", revision_id="wave-1", role="vault_ir"),
+        WavePinOp(wave_id="wave-1", revision_id="att-src_db-seed", role="source_attachment", source_id="src_db"),
+    ]
+    project_service.replace_project(
         pid,
-        record_kind="audit_log",
-        run_id=None,
-        payload=AuditLogRecord(event_type="INIT", actor="human", step="step1", summary="Created"),
+        "asset_management",
+        ProjectSettingsSnapshot(),
+        waves=[wave1],
+        pins=pins,
+        sources=sources,
+        artifacts=artifacts,
+        allow_new=True,
     )
     return doc_sha, quote
 
@@ -584,10 +476,11 @@ def test_malicious_archives_fail_with_zero_extracted_files(
     tmp_path: Path, attack_name: str, expected_code: ErrorCode
 ) -> None:
     builder = ArchiveFixtureBuilder(tmp_path / "fixtures")
-    projects_root = tmp_path / "projects"
-    projects_root.mkdir()
-    store = InMemoryBundleStateStore()
-    secrets = InMemoryBundleSecretStore()
+    opendv_home = tmp_path / "ws"
+    projects_root = opendv_home / "projects"
+    projects_root.mkdir(parents=True)
+    svc, _, rt_store = _make_bundle_env(opendv_home)
+    secrets = _LocalSecretStore()
 
     if attack_name == "zip_slip":
         zpath = builder.build_custom_zipinfo_attack("slip.zip", member_name="../evil.txt")
@@ -629,25 +522,24 @@ def test_malicious_archives_fail_with_zero_extracted_files(
         zpath = builder.build_hash_tamper()
 
     with pytest.raises(OpenDVError) as exc_info:
-        import_project_bundle(store, secrets, zpath, projects_root=projects_root)
+        import_project_bundle(svc, rt_store, zpath, secret_store=secrets, projects_root=projects_root)
 
     assert exc_info.value.error_code == expected_code
     assert list(projects_root.iterdir()) == []
-    assert store.list_projects() == []
+    assert svc.list_projects() == []
 
 
 def test_core_bundle_roundtrip_offline_v4_and_step7_zero_row(tmp_path: Path) -> None:
-    src_store = InMemoryBundleStateStore()
-    src_proj_dir = tmp_path / "src_ws" / "projects" / "am-ibor-2026"
-    doc_sha, quote = _seed_project(src_store, src_proj_dir)
+    src_svc, _, src_rt = _make_bundle_env(tmp_path / "src_ws")
+    _seed_project(src_svc)
 
     out_zip = tmp_path / "exports" / "am-ibor-2026.core.opendv.zip"
     _, manifest = export_project_bundle(
-        src_store,
+        src_svc,
+        src_rt,
         "am-ibor-2026",
         out_zip,
         mode="core_project_state",
-        project_dir=src_proj_dir,
     )
     assert out_zip.stat().st_size < 50_000
     assert "external_mcp_receipts.jsonl" in manifest.entries
@@ -655,12 +547,17 @@ def test_core_bundle_roundtrip_offline_v4_and_step7_zero_row(tmp_path: Path) -> 
     assert "vault_waivers.json" in manifest.entries
     assert "versions/v1.0.0.json" in manifest.entries
     assert "waves/W001.json" in manifest.entries
+    assert "waves.json" in manifest.entries
+    assert "sources.json" in manifest.entries
     assert all(not name.endswith((".sqlite", ".duckdb")) for name in manifest.entries)
 
-    dst_store = InMemoryBundleStateStore()
-    dst_secrets = InMemoryBundleSecretStore(secrets={})  # Missing DATABRICKS_TOKEN
-    dst_projects_root = tmp_path / "dst_ws" / "projects"
-    report = import_project_bundle(dst_store, dst_secrets, out_zip, projects_root=dst_projects_root)
+    dst_home = tmp_path / "dst_ws"
+    dst_svc, _, dst_rt = _make_bundle_env(dst_home)
+    dst_secrets = _LocalSecretStore(secrets={})  # Missing DATABRICKS_TOKEN
+    dst_projects_root = dst_home / "projects"
+    report = import_project_bundle(
+        dst_svc, dst_rt, out_zip, secret_store=dst_secrets, projects_root=dst_projects_root
+    )
 
     assert report.project_id == "am-ibor-2026"
     assert report.resolved_conflict == "none"
@@ -675,11 +572,10 @@ def test_core_bundle_roundtrip_offline_v4_and_step7_zero_row(tmp_path: Path) -> 
     assert "producer-asserted" in report.audit_claim_notice
 
     # Step 6 V4 stored-digest verification succeeds offline when metadata_only_binary_absent=True
-    wave_revs = dst_store.list_revisions("am-ibor-2026", rev_kind="wave_ir")
-    imported_ir = CertifiedVaultIR.model_validate(wave_revs[0]["payload"])
-    src_doc_rec = dst_store.get_source_record("am-ibor-2026", "src_doc")
-    dm: DocumentMap = src_doc_rec["document_map"]
-    # Verify V4 stored-digest pass (citation has content_sha256 matching DocumentMap)
+    ir_env = dst_svc.get_artifact("am-ibor-2026", kind=ArtifactKind.VAULT_IR, key="W001")
+    imported_ir = CertifiedVaultIR.model_validate(ir_env.payload)
+    dm_env = dst_svc.get_artifact("am-ibor-2026", kind=ArtifactKind.DOCUMENT_MAP, key="src_doc")
+    dm = DocumentMap.model_validate(dm_env.payload)
     v4_diags = verify_v4_unstructured(
         imported_ir,
         VerifierContext(
@@ -691,7 +587,7 @@ def test_core_bundle_roundtrip_offline_v4_and_step7_zero_row(tmp_path: Path) -> 
     assert v4_diags == []
 
     # Step 7 zero-row DDL succeeds with metadata_only=True, while metadata_only=False fails absent binary
-    step7_dir = dst_projects_root / "am-ibor-2026" / "targets" / "duckdb_local"
+    step7_dir = dst_rt.runtime_project_dir("am-ibor-2026") / "targets" / "duckdb_local"
     mig_resp = materialize_duckdb_local(imported_ir, step7_dir, metadata_only=True)
     assert mig_resp.verified is True
     assert mig_resp.rows_loaded == 0
@@ -716,73 +612,95 @@ def test_core_bundle_roundtrip_offline_v4_and_step7_zero_row(tmp_path: Path) -> 
 
 
 def test_full_demo_zip_stored_conflict_fail_rename_replace(tmp_path: Path) -> None:
-    store = InMemoryBundleStateStore()
-    proj_dir = tmp_path / "ws1" / "projects" / "am-ibor-2026"
-    _seed_project(store, proj_dir)
+    src_svc, _, src_rt = _make_bundle_env(tmp_path / "ws1")
+    _seed_project(src_svc)
 
-    wave_ir = CertifiedVaultIR.model_validate(
-        store.list_revisions("am-ibor-2026", rev_kind="wave_ir")[0]["payload"]
-    )
-    duck_dir = proj_dir / "targets" / "duckdb_local"
+    ir_env = src_svc.get_artifact("am-ibor-2026", kind=ArtifactKind.VAULT_IR, key="W001")
+    wave_ir = CertifiedVaultIR.model_validate(ir_env.payload)
+    duck_dir = src_rt.runtime_project_dir("am-ibor-2026") / "targets" / "duckdb_local"
     materialize_duckdb_local(wave_ir, duck_dir, metadata_only=True)
 
     full_zip = tmp_path / "am-ibor-2026.full_demo.opendv.zip"
     export_project_bundle(
-        store,
+        src_svc,
+        src_rt,
         "am-ibor-2026",
         full_zip,
         mode="full_demo",
-        project_dir=proj_dir,
     )
     with zipfile.ZipFile(full_zip, "r") as zf:
         db_info = zf.getinfo("targets/duckdb_local/am-ibor-2026.duckdb")
         assert db_info.compress_type == zipfile.ZIP_STORED
 
-    dst_store = InMemoryBundleStateStore()
-    dst_secrets = InMemoryBundleSecretStore({"DATABRICKS_TOKEN": "tok-123"})
-    dst_root = tmp_path / "ws2" / "projects"
+    dst_home = tmp_path / "ws2"
+    dst_svc, _, dst_rt = _make_bundle_env(dst_home)
+    dst_secrets = _LocalSecretStore({"DATABRICKS_TOKEN": "tok-123"})
+    dst_root = dst_home / "projects"
 
-    rep1 = import_project_bundle(dst_store, dst_secrets, full_zip, projects_root=dst_root)
+    rep1 = import_project_bundle(
+        dst_svc, dst_rt, full_zip, secret_store=dst_secrets, projects_root=dst_root
+    )
     assert rep1.project_id == "am-ibor-2026"
     assert rep1.missing_secret_refs == []
 
     # conflict=fail raises PROJECT_ID_CONFLICT
     with pytest.raises(OpenDVError) as exc_conf:
         import_project_bundle(
-            dst_store, dst_secrets, full_zip, projects_root=dst_root, conflict="fail"
+            dst_svc,
+            dst_rt,
+            full_zip,
+            secret_store=dst_secrets,
+            projects_root=dst_root,
+            conflict="fail",
         )
     assert exc_conf.value.error_code == ErrorCode.PROJECT_ID_CONFLICT
 
     # conflict=rename renames project_id, .duckdb filename, and CertifiedVaultIR.project_id
     rep_ren = import_project_bundle(
-        dst_store, dst_secrets, full_zip, projects_root=dst_root, conflict="rename"
+        dst_svc,
+        dst_rt,
+        full_zip,
+        secret_store=dst_secrets,
+        projects_root=dst_root,
+        conflict="rename",
     )
     assert rep_ren.project_id == "am-ibor-2026-copy"
     assert rep_ren.resolved_conflict == "renamed"
-    renamed_db = dst_root / "am-ibor-2026-copy" / "targets" / "duckdb_local" / "am-ibor-2026-copy.duckdb"
+    renamed_db = dst_rt.runtime_project_dir("am-ibor-2026-copy") / "targets" / "duckdb_local" / "am-ibor-2026-copy.duckdb"
     assert renamed_db.is_file()
     q_res = execute_readonly_query(renamed_db, "SELECT COUNT(*) AS cnt FROM raw_vault.hub_account")
     assert q_res.row_count == 1
     renamed_ir = CertifiedVaultIR.model_validate(
-        dst_store.list_revisions("am-ibor-2026-copy", rev_kind="wave_ir")[0]["payload"]
+        dst_svc.get_artifact("am-ibor-2026-copy", kind=ArtifactKind.VAULT_IR, key="W001").payload
     )
     assert renamed_ir.project_id == "am-ibor-2026-copy"
 
     # conflict=replace checks active_job_lease -> PROJECT_JOB_ACTIVE
-    dst_store.projects["am-ibor-2026"] = dst_store.projects["am-ibor-2026"].model_copy(
-        update={"has_active_lease": True}
+    lease = dst_svc.claim_job_lease(
+        "am-ibor-2026",
+        lease_kind="active_job_lease",
+        holder_run_id="run-busy",
+        ttl_seconds=120,
     )
     with pytest.raises(OpenDVError) as exc_active:
         import_project_bundle(
-            dst_store, dst_secrets, full_zip, projects_root=dst_root, conflict="replace"
+            dst_svc,
+            dst_rt,
+            full_zip,
+            secret_store=dst_secrets,
+            projects_root=dst_root,
+            conflict="replace",
         )
     assert exc_active.value.error_code == ErrorCode.PROJECT_JOB_ACTIVE
 
-    dst_store.projects["am-ibor-2026"] = dst_store.projects["am-ibor-2026"].model_copy(
-        update={"has_active_lease": False}
-    )
+    dst_svc.release_job_lease("am-ibor-2026", lease_key=lease.lease_key, holder_run_id="run-busy")
     rep_rep = import_project_bundle(
-        dst_store, dst_secrets, full_zip, projects_root=dst_root, conflict="replace"
+        dst_svc,
+        dst_rt,
+        full_zip,
+        secret_store=dst_secrets,
+        projects_root=dst_root,
+        conflict="replace",
     )
     assert rep_rep.resolved_conflict == "replaced"
 
@@ -836,19 +754,22 @@ def test_nul_byte_orig_filename_smuggling_rejected_with_zero_files(
             compress_type=zipfile.ZIP_DEFLATED,
         )
 
-    projects_root = tmp_path / "projects"
-    projects_root.mkdir()
-    store = InMemoryBundleStateStore()
-    secrets = InMemoryBundleSecretStore()
+    ws_home = tmp_path / "ws_nul"
+    projects_root = ws_home / "projects"
+    projects_root.mkdir(parents=True)
+    svc, _, rt_store = _make_bundle_env(ws_home)
+    secrets = _LocalSecretStore()
 
     with pytest.raises(OpenDVError) as exc_nul:
-        import_project_bundle(store, secrets, zpath, projects_root=projects_root)
+        import_project_bundle(svc, rt_store, zpath, secret_store=secrets, projects_root=projects_root)
     assert exc_nul.value.error_code == ErrorCode.ARCHIVE_SECURITY_VIOLATION
     assert list(projects_root.iterdir()) == []
-    assert store.list_projects() == []
+    assert svc.list_projects() == []
 
 
-def test_malformed_revision_prevalidation_and_rollback_leave_zero_orphans(tmp_path: Path) -> None:
+def test_malformed_revision_prevalidation_and_rollback_leave_zero_orphans(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     builder = ArchiveFixtureBuilder(tmp_path / "fixtures")
     bad_entries = builder._base_core_entries(
         extra_entries={
@@ -861,58 +782,61 @@ def test_malformed_revision_prevalidation_and_rollback_leave_zero_orphans(tmp_pa
     bad_zip = builder.build_valid_bundle("bad_rev.opendv.zip", entries=bad_entries)
 
     # Fresh workspace: fails closed with ARCHIVE_SECURITY_VIOLATION and 0 extracted files
-    fresh_root = tmp_path / "fresh_projects"
-    store = InMemoryBundleStateStore()
-    secrets = InMemoryBundleSecretStore()
+    fresh_home = tmp_path / "fresh_ws"
+    fresh_root = fresh_home / "projects"
+    svc, _, rt_store = _make_bundle_env(fresh_home)
+    secrets = _LocalSecretStore()
     with pytest.raises(OpenDVError) as exc_bad:
-        import_project_bundle(store, secrets, bad_zip, projects_root=fresh_root)
+        import_project_bundle(svc, rt_store, bad_zip, secret_store=secrets, projects_root=fresh_root)
     assert exc_bad.value.error_code == ErrorCode.ARCHIVE_SECURITY_VIOLATION
     assert not fresh_root.exists() or list(fresh_root.iterdir()) == []
-    assert store.list_projects() == []
+    assert svc.list_projects() == []
 
     # Existing project with conflict="replace": must NOT delete existing project on invalid revision
+    svc.init_project("am-ibor-2026", "asset_management", ProjectSettingsSnapshot())
     existing_dir = fresh_root / "am-ibor-2026" / "sources" / "keep"
     existing_dir.mkdir(parents=True, exist_ok=True)
     sentinel_file = existing_dir / "keep.txt"
     sentinel_file.write_text("do-not-delete", encoding="utf-8")
-    store.create_project("am-ibor-2026", "asset_management", ProjectSettingsSnapshot())
 
     with pytest.raises(OpenDVError) as exc_rep_bad:
         import_project_bundle(
-            store, secrets, bad_zip, projects_root=fresh_root, conflict="replace"
+            svc, rt_store, bad_zip, secret_store=secrets, projects_root=fresh_root, conflict="replace"
         )
     assert exc_rep_bad.value.error_code == ErrorCode.ARCHIVE_SECURITY_VIOLATION
-    assert store.get_project("am-ibor-2026").project_id == "am-ibor-2026"
+    assert svc.get_project_view("am-ibor-2026").project_id == "am-ibor-2026"
     assert sentinel_file.read_text(encoding="utf-8") == "do-not-delete"
 
     # Persistence failure rollback leaves zero orphan project or directory
-    good_src_store = InMemoryBundleStateStore()
-    src_dir = tmp_path / "good_ws" / "projects" / "am-ibor-2026"
-    _seed_project(good_src_store, src_dir)
+    good_src_svc, _, good_src_rt = _make_bundle_env(tmp_path / "good_ws")
+    _seed_project(good_src_svc)
     good_zip = tmp_path / "good_full.opendv.zip"
     export_project_bundle(
-        good_src_store, "am-ibor-2026", good_zip, mode="full_demo", project_dir=src_dir
+        good_src_svc, good_src_rt, "am-ibor-2026", good_zip, mode="full_demo"
     )
 
-    class _FailingSaveRevStore(InMemoryBundleStateStore):
-        def save_revision(self, *args: Any, **kwargs: Any) -> str:
-            raise RuntimeError("injected DB write failure")
+    rollback_home = tmp_path / "rollback_ws"
+    rollback_root = rollback_home / "projects"
+    fail_svc, _, fail_rt = _make_bundle_env(rollback_home)
 
-    failing_store = _FailingSaveRevStore()
-    rollback_root = tmp_path / "rollback_projects"
+    def _fail_replace(*args: Any, **kwargs: Any) -> Any:
+        raise RuntimeError("injected DB write failure")
+
+    monkeypatch.setattr(fail_svc._project_store, "replace_project", _fail_replace)
     with pytest.raises(RuntimeError, match="injected DB write failure"):
-        import_project_bundle(failing_store, secrets, good_zip, projects_root=rollback_root)
-    assert failing_store.list_projects() == []
+        import_project_bundle(
+            fail_svc, fail_rt, good_zip, secret_store=secrets, projects_root=rollback_root
+        )
+    assert fail_svc.list_projects() == []
     assert not (rollback_root / "am-ibor-2026").exists()
 
 
 def test_demo_vault_duckdb_fallback_rename_on_conflict_rename(tmp_path: Path) -> None:
     from opendv.models.project import TargetManifest
 
-    store = InMemoryBundleStateStore()
-    proj_dir = tmp_path / "ws_demo" / "projects" / "am-ibor-2026"
-    _seed_project(store, proj_dir)
-    duck_dir = proj_dir / "targets" / "duckdb_local"
+    src_svc, _, src_rt = _make_bundle_env(tmp_path / "ws_demo")
+    _seed_project(src_svc)
+    duck_dir = src_rt.runtime_project_dir("am-ibor-2026") / "targets" / "duckdb_local"
     duck_dir.mkdir(parents=True, exist_ok=True)
     demo_db = duck_dir / "demo_vault.duckdb"
     demo_db.write_bytes(b"duckdb-demo-bytes")
@@ -927,19 +851,20 @@ def test_demo_vault_duckdb_fallback_rename_on_conflict_rename(tmp_path: Path) ->
 
     bundle_zip = tmp_path / "demo_fallback.full_demo.opendv.zip"
     _, manifest = export_project_bundle(
-        store, "am-ibor-2026", bundle_zip, mode="full_demo", project_dir=proj_dir
+        src_svc, src_rt, "am-ibor-2026", bundle_zip, mode="full_demo"
     )
     assert "targets/duckdb_local/demo_vault.duckdb" in manifest.entries
 
-    dst_store = InMemoryBundleStateStore()
-    dst_store.create_project("am-ibor-2026", "asset_management", ProjectSettingsSnapshot())
-    dst_secrets = InMemoryBundleSecretStore({"DATABRICKS_TOKEN": "tok-123"})
-    dst_root = tmp_path / "dst_demo" / "projects"
+    dst_home = tmp_path / "dst_demo"
+    dst_svc, _, dst_rt = _make_bundle_env(dst_home)
+    dst_svc.init_project("am-ibor-2026", "asset_management", ProjectSettingsSnapshot())
+    dst_secrets = _LocalSecretStore({"DATABRICKS_TOKEN": "tok-123"})
+    dst_root = dst_home / "projects"
     report = import_project_bundle(
-        dst_store, dst_secrets, bundle_zip, projects_root=dst_root, conflict="rename"
+        dst_svc, dst_rt, bundle_zip, secret_store=dst_secrets, projects_root=dst_root, conflict="rename"
     )
     assert report.project_id == "am-ibor-2026-copy"
-    renamed_duck_dir = dst_root / "am-ibor-2026-copy" / "targets" / "duckdb_local"
+    renamed_duck_dir = dst_rt.runtime_project_dir("am-ibor-2026-copy") / "targets" / "duckdb_local"
     assert (renamed_duck_dir / "am-ibor-2026-copy.duckdb").is_file()
     assert not (renamed_duck_dir / "demo_vault.duckdb").exists()
     updated_tm = TargetManifest.model_validate_json(
@@ -985,58 +910,63 @@ def test_malformed_source_digests_and_list_entries_preserve_existing_on_replace(
     )
     bad_zip = builder.build_valid_bundle("malformed_meta.opendv.zip", entries=bad_entries)
 
-    projects_root = tmp_path / "projects"
+    ws_home = tmp_path / "ws_malformed"
+    projects_root = ws_home / "projects"
+    svc, _, rt_store = _make_bundle_env(ws_home)
+    svc.init_project("am-ibor-2026", "asset_management", ProjectSettingsSnapshot())
     existing_dir = projects_root / "am-ibor-2026" / "sources" / "keep"
     existing_dir.mkdir(parents=True, exist_ok=True)
     sentinel_file = existing_dir / "keep.txt"
     sentinel_file.write_text("do-not-delete", encoding="utf-8")
-
-    store = InMemoryBundleStateStore()
-    store.create_project("am-ibor-2026", "asset_management", ProjectSettingsSnapshot())
-    secrets = InMemoryBundleSecretStore()
+    secrets = _LocalSecretStore()
 
     with pytest.raises(OpenDVError) as exc_info:
         import_project_bundle(
-            store, secrets, bad_zip, projects_root=projects_root, conflict="replace"
+            svc, rt_store, bad_zip, secret_store=secrets, projects_root=projects_root, conflict="replace"
         )
     assert exc_info.value.error_code == ErrorCode.ARCHIVE_SECURITY_VIOLATION
-    assert store.get_project("am-ibor-2026").project_id == "am-ibor-2026"
+    assert svc.get_project_view("am-ibor-2026").project_id == "am-ibor-2026"
     assert sentinel_file.read_text(encoding="utf-8") == "do-not-delete"
     assert [p.name for p in projects_root.iterdir()] == ["am-ibor-2026"]
 
 
-def test_conflict_replace_mid_db_failure_restores_disk_sentinel(tmp_path: Path) -> None:
-    good_src_store = InMemoryBundleStateStore()
-    src_dir = tmp_path / "src_ws" / "projects" / "am-ibor-2026"
-    _seed_project(good_src_store, src_dir)
+def test_conflict_replace_mid_db_failure_restores_disk_sentinel(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import opendv.project.stores.sqlite as sqlite_mod
+
+    src_svc, _, src_rt = _make_bundle_env(tmp_path / "src_ws")
+    _seed_project(src_svc)
     good_zip = tmp_path / "good_replace.opendv.zip"
     export_project_bundle(
-        good_src_store, "am-ibor-2026", good_zip, mode="full_demo", project_dir=src_dir
+        src_svc, src_rt, "am-ibor-2026", good_zip, mode="full_demo"
     )
 
-    class _FailingSaveRevStore(InMemoryBundleStateStore):
-        def save_revision(self, *args: Any, **kwargs: Any) -> str:
-            raise RuntimeError("injected DB write failure on replace")
-
-    failing_store = _FailingSaveRevStore()
-    failing_store.create_project("am-ibor-2026", "asset_management", ProjectSettingsSnapshot())
-    projects_root = tmp_path / "dst_ws" / "projects"
+    dst_home = tmp_path / "dst_ws"
+    projects_root = dst_home / "projects"
+    fail_svc, _, fail_rt = _make_bundle_env(dst_home)
+    fail_svc.init_project("am-ibor-2026", "asset_management", ProjectSettingsSnapshot())
     existing_dir = projects_root / "am-ibor-2026" / "sources" / "keep"
     existing_dir.mkdir(parents=True, exist_ok=True)
     sentinel_file = existing_dir / "keep.txt"
     sentinel_file.write_text("do-not-delete", encoding="utf-8")
 
-    secrets = InMemoryBundleSecretStore({"DATABRICKS_TOKEN": "tok-123"})
+    def _boom(*args: Any, **kwargs: Any) -> None:
+        raise RuntimeError("injected DB write failure on replace")
+
+    monkeypatch.setattr(sqlite_mod, "populate_staged_project", _boom)
+
+    secrets = _LocalSecretStore({"DATABRICKS_TOKEN": "tok-123"})
     with pytest.raises(RuntimeError, match="injected DB write failure on replace"):
         import_project_bundle(
-            failing_store, secrets, good_zip, projects_root=projects_root, conflict="replace"
+            fail_svc, fail_rt, good_zip, secret_store=secrets, projects_root=projects_root, conflict="replace"
         )
 
     assert sentinel_file.is_file()
     assert sentinel_file.read_text(encoding="utf-8") == "do-not-delete"
     assert not (projects_root / "am-ibor-2026" / "sources" / "src_db").exists()
     assert [p.name for p in projects_root.iterdir()] == ["am-ibor-2026"]
-    assert failing_store.list_projects() == []
+    assert fail_svc.get_project_view("am-ibor-2026").project_id == "am-ibor-2026"
 
 
 def _create_dir_link(link_path: Path, target_path: Path) -> None:
@@ -1078,12 +1008,11 @@ def test_preexisting_live_and_broken_dir_links_rejected_across_conflicts_and_mod
     conflict: Literal["fail", "replace"],
     broken_link: bool,
 ) -> None:
-    src_store = InMemoryBundleStateStore()
-    src_dir = tmp_path / "src_ws" / "projects" / "am-ibor-2026"
-    _seed_project(src_store, src_dir)
+    src_svc, _, src_rt = _make_bundle_env(tmp_path / "src_ws")
+    _seed_project(src_svc)
     bundle_zip = tmp_path / f"link_probe_{bundle_mode}.opendv.zip"
     export_project_bundle(
-        src_store, "am-ibor-2026", bundle_zip, mode=bundle_mode, project_dir=src_dir
+        src_svc, src_rt, "am-ibor-2026", bundle_zip, mode=bundle_mode
     )
 
     outside_dir = tmp_path / "outside_target"
@@ -1091,7 +1020,8 @@ def test_preexisting_live_and_broken_dir_links_rejected_across_conflicts_and_mod
     outside_sentinel = outside_dir / "outside.txt"
     outside_sentinel.write_text("outside", encoding="utf-8")
 
-    projects_root = tmp_path / "dst_ws" / "projects"
+    dst_home = tmp_path / "dst_ws"
+    projects_root = dst_home / "projects"
     projects_root.mkdir(parents=True, exist_ok=True)
     target_link = projects_root / "am-ibor-2026"
     _create_dir_link(target_link, outside_dir)
@@ -1100,23 +1030,18 @@ def test_preexisting_live_and_broken_dir_links_rejected_across_conflicts_and_mod
         assert not target_link.exists()
         assert os.path.lexists(target_link)
 
-    dst_store = InMemoryBundleStateStore()
-    if conflict == "replace":
-        dst_store.create_project("am-ibor-2026", "asset_management", ProjectSettingsSnapshot())
-    secrets = InMemoryBundleSecretStore({"DATABRICKS_TOKEN": "tok-123"})
+    dst_svc, _, dst_rt = _make_bundle_env(dst_home)
+    secrets = _LocalSecretStore({"DATABRICKS_TOKEN": "tok-123"})
 
     try:
         with pytest.raises(OpenDVError) as exc_link:
             import_project_bundle(
-                dst_store, secrets, bundle_zip, projects_root=projects_root, conflict=conflict
+                dst_svc, dst_rt, bundle_zip, secret_store=secrets, projects_root=projects_root, conflict=conflict
             )
         assert exc_link.value.error_code == ErrorCode.ARCHIVE_SECURITY_VIOLATION
         if not broken_link:
             assert outside_sentinel.read_text(encoding="utf-8") == "outside"
-        if conflict == "fail":
-            assert dst_store.list_projects() == []
-        else:
-            assert dst_store.get_project("am-ibor-2026").project_id == "am-ibor-2026"
+        assert dst_svc.list_projects() == []
         assert [p.name for p in projects_root.iterdir()] == ["am-ibor-2026"]
     finally:
         _remove_dir_link(target_link)
@@ -1142,18 +1067,20 @@ def test_non_dict_jsonl_lines_rejected_with_archive_security_violation(
     bad_entries = builder._base_core_entries(extra_entries={jsonl_name: jsonl_payload})
     bad_zip = builder.build_valid_bundle("bad_jsonl.opendv.zip", entries=bad_entries)
 
-    projects_root = tmp_path / "projects"
+    ws_home = tmp_path / "ws_jsonl"
+    projects_root = ws_home / "projects"
+    svc, _, rt_store = _make_bundle_env(ws_home)
+    svc.init_project("am-ibor-2026", "asset_management", ProjectSettingsSnapshot())
     existing_dir = projects_root / "am-ibor-2026" / "sources" / "keep"
     existing_dir.mkdir(parents=True, exist_ok=True)
     sentinel = existing_dir / "keep.txt"
     sentinel.write_text("do-not-delete", encoding="utf-8")
-
-    store = InMemoryBundleStateStore()
-    store.create_project("am-ibor-2026", "asset_management", ProjectSettingsSnapshot())
-    secrets = InMemoryBundleSecretStore()
+    secrets = _LocalSecretStore()
 
     with pytest.raises(OpenDVError) as exc_jsonl:
-        import_project_bundle(store, secrets, bad_zip, projects_root=projects_root, conflict="replace")
+        import_project_bundle(
+            svc, rt_store, bad_zip, secret_store=secrets, projects_root=projects_root, conflict="replace"
+        )
     assert exc_jsonl.value.error_code == ErrorCode.ARCHIVE_SECURITY_VIOLATION
     assert sentinel.read_text(encoding="utf-8") == "do-not-delete"
     assert [p.name for p in projects_root.iterdir()] == ["am-ibor-2026"]
@@ -1165,12 +1092,13 @@ def test_preexisting_live_backup_dir_junction_rejected_without_rollback(
     monkeypatch: pytest.MonkeyPatch,
     bundle_mode: Literal["core_project_state", "full_demo"],
 ) -> None:
-    src_store = InMemoryBundleStateStore()
-    src_dir = tmp_path / "src_ws" / "projects" / "am-ibor-2026"
-    _seed_project(src_store, src_dir)
+    import opendv.project.stores.sqlite as sqlite_mod
+
+    src_svc, _, src_rt = _make_bundle_env(tmp_path / "src_ws")
+    _seed_project(src_svc)
     bundle_zip = tmp_path / f"backup_link_{bundle_mode}.opendv.zip"
     export_project_bundle(
-        src_store, "am-ibor-2026", bundle_zip, mode=bundle_mode, project_dir=src_dir
+        src_svc, src_rt, "am-ibor-2026", bundle_zip, mode=bundle_mode
     )
 
     outside_dir = tmp_path / "outside_backup_target"
@@ -1178,7 +1106,10 @@ def test_preexisting_live_backup_dir_junction_rejected_without_rollback(
     outside_sentinel = outside_dir / "outside.txt"
     outside_sentinel.write_text("outside", encoding="utf-8")
 
-    projects_root = tmp_path / "dst_ws" / "projects"
+    dst_home = tmp_path / "dst_ws"
+    projects_root = dst_home / "projects"
+    dst_svc, _, dst_rt = _make_bundle_env(dst_home)
+    dst_svc.init_project("am-ibor-2026", "asset_management", ProjectSettingsSnapshot())
     existing_dir = projects_root / "am-ibor-2026" / "sources" / "keep"
     existing_dir.mkdir(parents=True, exist_ok=True)
     sentinel = existing_dir / "keep.txt"
@@ -1187,27 +1118,26 @@ def test_preexisting_live_backup_dir_junction_rejected_without_rollback(
     backup_link = projects_root / ".backup-replace-deadbeefcafe"
     _create_dir_link(backup_link, outside_dir)
 
-    dst_store = InMemoryBundleStateStore()
-    dst_store.create_project("am-ibor-2026", "asset_management", ProjectSettingsSnapshot())
-    secrets = InMemoryBundleSecretStore({"DATABRICKS_TOKEN": "tok-123"})
+    secrets = _LocalSecretStore({"DATABRICKS_TOKEN": "tok-123"})
 
     uuids = iter(
         [
+            uuid.UUID("00000000-0000-4000-8000-000000000000"),
             uuid.UUID("11111111-1111-4000-8000-000000000000"),
             uuid.UUID("deadbeef-cafe-4000-8000-000000000000"),
         ]
     )
-    monkeypatch.setattr(bundle_importer.uuid, "uuid4", lambda: next(uuids))
+    monkeypatch.setattr(sqlite_mod.uuid, "uuid4", lambda: next(uuids))
 
     try:
         with pytest.raises(OpenDVError) as exc_backup:
             import_project_bundle(
-                dst_store, secrets, bundle_zip, projects_root=projects_root, conflict="replace"
+                dst_svc, dst_rt, bundle_zip, secret_store=secrets, projects_root=projects_root, conflict="replace"
             )
         assert exc_backup.value.error_code == ErrorCode.ARCHIVE_SECURITY_VIOLATION
         assert sentinel.read_text(encoding="utf-8") == "do-not-delete"
         assert outside_sentinel.read_text(encoding="utf-8") == "outside"
-        assert dst_store.get_project("am-ibor-2026").project_id == "am-ibor-2026"
+        assert dst_svc.get_project_view("am-ibor-2026").project_id == "am-ibor-2026"
         assert sorted(p.name for p in projects_root.iterdir()) == [
             ".backup-replace-deadbeefcafe",
             "am-ibor-2026",
@@ -1221,12 +1151,11 @@ def test_nonexistent_projects_root_under_link_fails_without_creating_dir(
     tmp_path: Path,
     bundle_mode: Literal["core_project_state", "full_demo"],
 ) -> None:
-    src_store = InMemoryBundleStateStore()
-    src_dir = tmp_path / "src_ws" / "projects" / "am-ibor-2026"
-    _seed_project(src_store, src_dir)
+    src_svc, _, src_rt = _make_bundle_env(tmp_path / "src_ws")
+    _seed_project(src_svc)
     bundle_zip = tmp_path / f"mkdir_link_{bundle_mode}.opendv.zip"
     export_project_bundle(
-        src_store, "am-ibor-2026", bundle_zip, mode=bundle_mode, project_dir=src_dir
+        src_svc, src_rt, "am-ibor-2026", bundle_zip, mode=bundle_mode
     )
 
     outside_dir = tmp_path / "outside_mkdir"
@@ -1235,15 +1164,17 @@ def test_nonexistent_projects_root_under_link_fails_without_creating_dir(
     _create_dir_link(ws_link, outside_dir)
     projects_root = ws_link / "projects"
 
-    dst_store = InMemoryBundleStateStore()
-    secrets = InMemoryBundleSecretStore({"DATABRICKS_TOKEN": "tok-123"})
+    dst_svc, _, dst_rt = _make_bundle_env(ws_link)
+    secrets = _LocalSecretStore({"DATABRICKS_TOKEN": "tok-123"})
 
     try:
         with pytest.raises(OpenDVError) as exc_info:
-            import_project_bundle(dst_store, secrets, bundle_zip, projects_root=projects_root)
+            import_project_bundle(
+                dst_svc, dst_rt, bundle_zip, secret_store=secrets, projects_root=projects_root
+            )
         assert exc_info.value.error_code == ErrorCode.ARCHIVE_SECURITY_VIOLATION
         assert not (outside_dir / "projects").exists()
-        assert dst_store.list_projects() == []
+        assert dst_svc.list_projects() == []
     finally:
         _remove_dir_link(ws_link)
 
@@ -1262,27 +1193,25 @@ def test_target_project_dir_preexisting_regular_file_rejected(
     bundle_mode: Literal["core_project_state", "full_demo"],
     conflict: Literal["fail", "replace"],
 ) -> None:
-    src_store = InMemoryBundleStateStore()
-    src_dir = tmp_path / "src_ws" / "projects" / "am-ibor-2026"
-    _seed_project(src_store, src_dir)
+    src_svc, _, src_rt = _make_bundle_env(tmp_path / "src_ws")
+    _seed_project(src_svc)
     bundle_zip = tmp_path / f"file_target_{bundle_mode}.opendv.zip"
     export_project_bundle(
-        src_store, "am-ibor-2026", bundle_zip, mode=bundle_mode, project_dir=src_dir
+        src_svc, src_rt, "am-ibor-2026", bundle_zip, mode=bundle_mode
     )
 
-    projects_root = tmp_path / "dst_ws" / "projects"
+    dst_home = tmp_path / "dst_ws"
+    projects_root = dst_home / "projects"
     projects_root.mkdir(parents=True, exist_ok=True)
     target_file = projects_root / "am-ibor-2026"
     target_file.write_text("keep-file", encoding="utf-8")
 
-    dst_store = InMemoryBundleStateStore()
-    if conflict == "replace":
-        dst_store.create_project("am-ibor-2026", "asset_management", ProjectSettingsSnapshot())
-    secrets = InMemoryBundleSecretStore({"DATABRICKS_TOKEN": "tok-123"})
+    dst_svc, _, dst_rt = _make_bundle_env(dst_home)
+    secrets = _LocalSecretStore({"DATABRICKS_TOKEN": "tok-123"})
 
     with pytest.raises(OpenDVError) as exc_info:
         import_project_bundle(
-            dst_store, secrets, bundle_zip, projects_root=projects_root, conflict=conflict
+            dst_svc, dst_rt, bundle_zip, secret_store=secrets, projects_root=projects_root, conflict=conflict
         )
     assert exc_info.value.error_code == ErrorCode.ARCHIVE_SECURITY_VIOLATION
     assert target_file.read_text(encoding="utf-8") == "keep-file"
@@ -1305,13 +1234,849 @@ def test_windows_illegal_filename_chars_rejected_with_zero_extracted_files(
 ) -> None:
     builder = ArchiveFixtureBuilder(tmp_path / "fixtures")
     zpath = builder.build_custom_zipinfo_attack("win_bad_char.opendv.zip", member_name=bad_member)
-    projects_root = tmp_path / "projects"
-    projects_root.mkdir()
-    store = InMemoryBundleStateStore()
-    secrets = InMemoryBundleSecretStore()
+    ws_home = tmp_path / "ws_win_bad"
+    projects_root = ws_home / "projects"
+    projects_root.mkdir(parents=True)
+    svc, _, rt_store = _make_bundle_env(ws_home)
+    secrets = _LocalSecretStore()
 
     with pytest.raises(OpenDVError) as exc_info:
-        import_project_bundle(store, secrets, zpath, projects_root=projects_root)
+        import_project_bundle(svc, rt_store, zpath, secret_store=secrets, projects_root=projects_root)
     assert exc_info.value.error_code == ErrorCode.ARCHIVE_SECURITY_VIOLATION
     assert list(projects_root.iterdir()) == []
-    assert store.list_projects() == []
+    assert svc.list_projects() == []
+
+
+def test_single_handle_o_nofollow_and_post_open_swap_immunity(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import opendv.service.bundles.zip_guard as zg
+
+    src_svc, _, src_rt = _make_bundle_env(tmp_path / "src_ws")
+    _seed_project(src_svc)
+    bundle_zip = tmp_path / "single_handle.full_demo.opendv.zip"
+    export_project_bundle(
+        src_svc, src_rt, "am-ibor-2026", bundle_zip, mode="full_demo"
+    )
+
+    open_calls: list[Path] = []
+    orig_safe_open = zg.safe_open_no_follow
+    orig_extract = bundle_importer.safe_extract_binary_entries
+    extract_zf_args: list[Any] = []
+
+    def _spy_safe_open(
+        path: Path, flags: int, mode: int = 0o600, *, stop_roots: Any = ()
+    ) -> int:
+        if path == bundle_zip:
+            open_calls.append(path)
+        return orig_safe_open(path, flags, mode, stop_roots=stop_roots)
+
+    def _spy_extract(
+        zip_path: Path | None,
+        binary_entries: Any,
+        staging_root: Path,
+        *,
+        stop_roots: Any = (),
+        zf: zipfile.ZipFile | None = None,
+    ) -> list[Path]:
+        extract_zf_args.append(zf)
+        return orig_extract(
+            zip_path, binary_entries, staging_root, stop_roots=stop_roots, zf=zf
+        )
+
+    monkeypatch.setattr(zg, "safe_open_no_follow", _spy_safe_open)
+    monkeypatch.setattr(bundle_importer, "safe_extract_binary_entries", _spy_extract)
+
+    dst_home = tmp_path / "dst_ws"
+    dst_svc, _, dst_rt = _make_bundle_env(dst_home)
+    dst_secrets = _LocalSecretStore({"DATABRICKS_TOKEN": "tok-123"})
+    dst_root = dst_home / "projects"
+    rep = import_project_bundle(
+        dst_svc, dst_rt, bundle_zip, secret_store=dst_secrets, projects_root=dst_root
+    )
+    assert rep.project_id == "am-ibor-2026"
+    assert len(open_calls) == 1
+    assert len(extract_zf_args) == 1
+    assert extract_zf_args[0] is not None
+
+
+def test_os_open_eloop_maps_to_archive_security_violation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import errno
+    import opendv.models._security_guards as sg
+
+    builder = ArchiveFixtureBuilder(tmp_path / "fixtures")
+    zpath = builder.build_valid_bundle("eloop.opendv.zip")
+    orig_os_open = sg.os.open
+    eloop_err = getattr(errno, "ELOOP", 40)
+
+    def _mock_os_open(path: str, flags: int, mode: int = 0o777) -> int:
+        if os.path.normcase(path) == os.path.normcase(os.path.abspath(str(zpath))):
+            raise OSError(eloop_err, "Too many levels of symbolic links")
+        return orig_os_open(path, flags, mode)
+
+    monkeypatch.setattr(sg.os, "open", _mock_os_open)
+
+    ws_home = tmp_path / "ws_eloop"
+    projects_root = ws_home / "projects"
+    projects_root.mkdir(parents=True)
+    svc, _, rt_store = _make_bundle_env(ws_home)
+    secrets = _LocalSecretStore()
+
+    with pytest.raises(OpenDVError) as exc_info:
+        import_project_bundle(svc, rt_store, zpath, secret_store=secrets, projects_root=projects_root)
+    assert exc_info.value.error_code == ErrorCode.ARCHIVE_SECURITY_VIOLATION
+    assert list(projects_root.iterdir()) == []
+
+
+def test_explicit_stop_roots_allows_symlinked_outer_root_rejects_inner_and_leaf(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from opendv.service.bundles import inspect_and_verify_archive, safe_extract_binary_entries
+    import opendv.service.bundles.zip_guard as zg
+
+    real_parent = tmp_path / "real_parent"
+    real_ws = real_parent / "ws"
+    real_ws.mkdir(parents=True)
+    alias_parent = tmp_path / "alias_parent"
+    _create_dir_link(alias_parent, real_parent)
+    ws_alias = alias_parent / "ws"
+
+    try:
+        builder = ArchiveFixtureBuilder(real_ws / "bundles")
+        zpath_real = builder.build_valid_bundle(
+            "rooted.opendv.zip",
+            entries=builder._base_core_entries(extra_entries={"sources/s1/a.bin": b"abc"}),
+        )
+        zpath_alias = ws_alias / "bundles" / "rooted.opendv.zip"
+        verified = inspect_and_verify_archive(zpath_alias, stop_roots=[ws_alias])
+        assert "sources/s1/a.bin" in verified.binary_entries
+
+        staging_alias = ws_alias / "staging_ok"
+        staging_alias.mkdir()
+        extracted = safe_extract_binary_entries(
+            zpath_alias, verified.binary_entries, staging_alias, stop_roots=[ws_alias]
+        )
+        assert len(extracted) == 1
+        assert extracted[0].read_bytes() == b"abc"
+
+        # Inner symlink inside stop_root must still fail 422
+        outside_dir = tmp_path / "outside_inner"
+        outside_dir.mkdir()
+        inner_link = real_ws / "inner_link"
+        _create_dir_link(inner_link, outside_dir)
+        try:
+            inner_builder = ArchiveFixtureBuilder(outside_dir)
+            inner_builder.build_valid_bundle("inner.opendv.zip")
+            with pytest.raises(OpenDVError) as exc_inner:
+                inspect_and_verify_archive(
+                    ws_alias / "inner_link" / "inner.opendv.zip", stop_roots=[ws_alias]
+                )
+            assert exc_inner.value.error_code == ErrorCode.ARCHIVE_SECURITY_VIOLATION
+        finally:
+            _remove_dir_link(inner_link)
+
+        # Leaf symlink at archive itself must fail even with stop_roots
+        orig_reparse = zg._is_reparse_or_symlink
+        monkeypatch.setattr(
+            zg,
+            "_is_reparse_or_symlink",
+            lambda p: os.path.normcase(str(p)) == os.path.normcase(str(zpath_alias))
+            or orig_reparse(p),
+        )
+        with pytest.raises(OpenDVError) as exc_leaf:
+            inspect_and_verify_archive(zpath_alias, stop_roots=[ws_alias])
+        assert exc_leaf.value.error_code == ErrorCode.ARCHIVE_SECURITY_VIOLATION
+    finally:
+        _remove_dir_link(alias_parent)
+
+
+def test_manifest_first_single_zipinfo_streaming_and_missing_manifest(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from opendv.service.bundles import inspect_and_verify_archive
+    from opendv.service.bundles.zip_guard import MAX_MANIFEST_BYTES
+
+    # 1. Missing manifest.json -> 422 without reading other members
+    no_manifest = tmp_path / "no_manifest.opendv.zip"
+    with zipfile.ZipFile(no_manifest, "w") as zf:
+        zf.writestr("project.json", b"{}\n")
+    opened: list[str] = []
+    orig_open = zipfile.ZipFile.open
+
+    def _spy_open(self: zipfile.ZipFile, name: Any, mode: str = "r", pwd: Any = None) -> Any:
+        opened.append(name.filename if isinstance(name, zipfile.ZipInfo) else str(name))
+        return orig_open(self, name, mode, pwd)
+
+    monkeypatch.setattr(zipfile.ZipFile, "open", _spy_open)
+    with pytest.raises(OpenDVError) as exc_missing:
+        inspect_and_verify_archive(no_manifest)
+    assert exc_missing.value.error_code == ErrorCode.ARCHIVE_SECURITY_VIOLATION
+    assert opened == []
+
+    # 2. Oversized manifest.json (> 4 MB) fails 413 before opening any other member
+    big_manifest = tmp_path / "big_manifest.opendv.zip"
+    with zipfile.ZipFile(big_manifest, "w") as zf:
+        zf.writestr("project.json", b"{}\n", compress_type=zipfile.ZIP_DEFLATED)
+        zf.writestr(
+            "manifest.json",
+            b'{"pad":"' + (b"x" * (MAX_MANIFEST_BYTES + 1024)) + b'"}',
+            compress_type=zipfile.ZIP_STORED,
+        )
+    opened.clear()
+    with pytest.raises(OpenDVError) as exc_big_m:
+        inspect_and_verify_archive(big_manifest)
+    assert exc_big_m.value.error_code == ErrorCode.ARCHIVE_SIZE_LIMIT_EXCEEDED
+    assert opened == ["manifest.json"]
+
+    # 3. Manifest ratio bomb (> 100:1 above 1 MB) fails 422 before opening any other member
+    bomb_manifest = tmp_path / "bomb_manifest.opendv.zip"
+    with zipfile.ZipFile(bomb_manifest, "w") as zf:
+        zf.writestr("project.json", b"{}\n", compress_type=zipfile.ZIP_DEFLATED)
+        zf.writestr(
+            "manifest.json",
+            b'{"pad":"' + (b"a" * (2 * 1024 * 1024)) + b'"}',
+            compress_type=zipfile.ZIP_DEFLATED,
+        )
+    opened.clear()
+    with pytest.raises(OpenDVError) as exc_bomb_m:
+        inspect_and_verify_archive(bomb_manifest)
+    assert exc_bomb_m.value.error_code == ErrorCode.ARCHIVE_SECURITY_VIOLATION
+    assert opened == ["manifest.json"]
+
+    # 4. Case-variant Manifest.json (no lowercase manifest.json) rejected 422
+    case_manifest = tmp_path / "case_manifest.opendv.zip"
+    with zipfile.ZipFile(case_manifest, "w") as zf:
+        zf.writestr("Manifest.json", b"{}\n")
+    with pytest.raises(OpenDVError) as exc_case:
+        inspect_and_verify_archive(case_manifest)
+    assert exc_case.value.error_code == ErrorCode.ARCHIVE_SECURITY_VIOLATION
+
+
+@pytest.mark.parametrize(
+    "forbidden_member",
+    [
+        ".runtime/runtime.sqlite",
+        "sub/.runtime/x.json",
+        ".trash-abc/project.json",
+        ".backup-replace-xyz/a.json",
+        "runtime.sqlite",
+        "runtime.sqlite-wal",
+    ],
+)
+def test_extended_forbidden_prefixes_rejected_with_zero_extracted_files(
+    tmp_path: Path, forbidden_member: str
+) -> None:
+    builder = ArchiveFixtureBuilder(tmp_path / "fixtures")
+    zpath = builder.build_custom_zipinfo_attack(
+        "forbidden_prefix.opendv.zip", member_name=forbidden_member, payload=b"{}\n"
+    )
+    ws_home = tmp_path / "ws_ext_prefix"
+    projects_root = ws_home / "projects"
+    projects_root.mkdir(parents=True)
+    svc, _, rt_store = _make_bundle_env(ws_home)
+    secrets = _LocalSecretStore()
+
+    with pytest.raises(OpenDVError) as exc_info:
+        import_project_bundle(svc, rt_store, zpath, secret_store=secrets, projects_root=projects_root)
+    assert exc_info.value.error_code == ErrorCode.ARCHIVE_SECURITY_VIOLATION
+    assert list(projects_root.iterdir()) == []
+
+
+def test_entry_count_boundary_500_vs_501(tmp_path: Path) -> None:
+    from opendv.service.bundles import inspect_and_verify_archive
+
+    builder = ArchiveFixtureBuilder(tmp_path / "fixtures")
+    base = builder._base_core_entries()
+    needed_for_500 = 499 - len(base)  # +1 for manifest.json => 500
+    entries_500 = {**base, **{f"extra/f_{i:04d}.bin": b"x" for i in range(needed_for_500)}}
+    ok_zip = builder.build_valid_bundle("exact_500.opendv.zip", entries=entries_500)
+    verified = inspect_and_verify_archive(ok_zip)
+    assert len(verified.manifest.entries) == 499
+
+    entries_501 = {**entries_500, "extra/f_overflow.bin": b"x"}
+    bad_zip = builder.build_valid_bundle("over_501.opendv.zip", entries=entries_501)
+    with pytest.raises(OpenDVError) as exc_info:
+        inspect_and_verify_archive(bad_zip)
+    assert exc_info.value.error_code == ErrorCode.ARCHIVE_SECURITY_VIOLATION
+
+
+def test_target_manifest_binary_exemption_and_validation(tmp_path: Path) -> None:
+    from opendv.models.project import TargetManifest
+    from opendv.service.bundles import inspect_and_verify_archive
+    from opendv.service.bundles.zip_guard import MAX_JSON_OBJECT_BYTES, TARGET_MANIFEST_ENTRY
+
+    builder = ArchiveFixtureBuilder(tmp_path / "fixtures")
+    valid_tm = TargetManifest(
+        target_id="duckdb_local",
+        last_compiled_wave=1,
+        verification_tier="RUNTIME_VERIFIED",
+        certification_status="CERTIFIED",
+        generated_files=["am-ibor-2026.duckdb"],
+    )
+    ok_entries = builder._base_core_entries(
+        extra_entries={
+            TARGET_MANIFEST_ENTRY: (valid_tm.model_dump_json() + "\n").encode("utf-8"),
+            "targets/duckdb_local/am-ibor-2026.duckdb": b"duck",
+        }
+    )
+    ok_zip = builder.build_valid_bundle("tm_ok.opendv.zip", mode="full_demo", entries=ok_entries)
+    verified = inspect_and_verify_archive(ok_zip)
+    assert TARGET_MANIFEST_ENTRY in verified.json_entries
+    assert TARGET_MANIFEST_ENTRY not in verified.binary_entries
+    assert "targets/duckdb_local/am-ibor-2026.duckdb" in verified.binary_entries
+
+    ws_home = tmp_path / "ws_tm"
+    projects_root = ws_home / "projects"
+    projects_root.mkdir(parents=True)
+    svc, _, rt_store = _make_bundle_env(ws_home)
+    secrets = _LocalSecretStore()
+
+    # Invalid TargetManifest schema -> 422 with zero extracted files
+    bad_schema_zip = builder.build_valid_bundle(
+        "tm_bad_schema.opendv.zip",
+        mode="full_demo",
+        entries=builder._base_core_entries(
+            extra_entries={TARGET_MANIFEST_ENTRY: b'{"unexpected": true}\n'}
+        ),
+    )
+    with pytest.raises(OpenDVError) as exc_schema:
+        import_project_bundle(svc, rt_store, bad_schema_zip, secret_store=secrets, projects_root=projects_root)
+    assert exc_schema.value.error_code == ErrorCode.ARCHIVE_SECURITY_VIOLATION
+    assert list(projects_root.iterdir()) == []
+
+    # Depth 65 target_manifest.json -> 422
+    deep_tm = ("[" * 65) + "1" + ("]" * 65)
+    bad_depth_zip = builder.build_valid_bundle(
+        "tm_depth65.opendv.zip",
+        mode="full_demo",
+        entries=builder._base_core_entries(
+            extra_entries={TARGET_MANIFEST_ENTRY: deep_tm.encode("utf-8")}
+        ),
+    )
+    with pytest.raises(OpenDVError) as exc_depth:
+        import_project_bundle(svc, rt_store, bad_depth_zip, secret_store=secrets, projects_root=projects_root)
+    assert exc_depth.value.error_code == ErrorCode.ARCHIVE_SECURITY_VIOLATION
+    assert list(projects_root.iterdir()) == []
+
+    # > 16 MB target_manifest.json -> 413
+    oversize_tm = b'{"pad":"' + (b"a" * MAX_JSON_OBJECT_BYTES) + b'"}'
+    big_tm_zip = builder.build_valid_bundle(
+        "tm_over16mb.opendv.zip",
+        mode="full_demo",
+        entries=builder._base_core_entries(
+            extra_entries={TARGET_MANIFEST_ENTRY: oversize_tm}
+        ),
+    )
+    with pytest.raises(OpenDVError) as exc_big:
+        import_project_bundle(svc, rt_store, big_tm_zip, secret_store=secrets, projects_root=projects_root)
+    assert exc_big.value.error_code == ErrorCode.ARCHIVE_SIZE_LIMIT_EXCEEDED
+    assert list(projects_root.iterdir()) == []
+
+
+def test_json_depth_lexer_escapes_recursion_and_size_caps(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import opendv.service.bundles.zip_guard as zg
+    from opendv.service.bundles import inspect_and_verify_archive
+
+    builder = ArchiveFixtureBuilder(tmp_path / "fixtures")
+
+    # 1. String with > 64 '{'/'[' and escaped quotes/backslashes passes
+    tricky_str = ('{"k": "' + ("{" * 70) + r'\"' + ("[" * 70) + r'\\' + r'\"' + '"}').encode(
+        "utf-8"
+    )
+    tricky_zip = builder.build_valid_bundle(
+        "tricky_strings.opendv.zip",
+        entries=builder._base_core_entries(extra_entries={"extra/strings.json": tricky_str}),
+    )
+    assert "extra/strings.json" in inspect_and_verify_archive(tricky_zip).json_entries
+
+    # 2. Structural depth 64 passes; depth 65 fails WITHOUT calling json.loads
+    depth64 = (("[" * 64) + "0" + ("]" * 64)).encode("utf-8")
+    d64_zip = builder.build_valid_bundle(
+        "depth64.opendv.zip",
+        entries=builder._base_core_entries(extra_entries={"extra/d64.json": depth64}),
+    )
+    assert "extra/d64.json" in inspect_and_verify_archive(d64_zip).json_entries
+
+    depth65 = (("[" * 65) + "0" + ("]" * 65)).encode("utf-8")
+    d65_zip = builder.build_valid_bundle(
+        "depth65.opendv.zip",
+        entries=builder._base_core_entries(extra_entries={"extra/d65.json": depth65}),
+    )
+    loads_calls: list[str] = []
+    orig_loads = zg.json.loads
+
+    def _spy_loads(s: str, *args: Any, **kwargs: Any) -> Any:
+        loads_calls.append(s)
+        return orig_loads(s, *args, **kwargs)
+
+    monkeypatch.setattr(zg.json, "loads", _spy_loads)
+    with pytest.raises(OpenDVError) as exc_d65:
+        inspect_and_verify_archive(d65_zip)
+    assert exc_d65.value.error_code == ErrorCode.ARCHIVE_SECURITY_VIOLATION
+    assert not any(c.startswith("[" * 65) for c in loads_calls)
+
+    # 3. Depth 65 in .jsonl line -> 422
+    d65_jsonl = b'{"x":' + (b"[" * 64) + b"1" + (b"]" * 64) + b"}\n"
+    d65_jsonl_zip = builder.build_valid_bundle(
+        "depth65_jsonl.opendv.zip",
+        entries=builder._base_core_entries(extra_entries={"audit.jsonl": d65_jsonl}),
+    )
+    with pytest.raises(OpenDVError) as exc_jsonl_d65:
+        inspect_and_verify_archive(d65_jsonl_zip)
+    assert exc_jsonl_d65.value.error_code == ErrorCode.ARCHIVE_SECURITY_VIOLATION
+
+    # 4. RecursionError in json.loads -> 422 ARCHIVE_SECURITY_VIOLATION
+    def _rec_loads(s: str, *args: Any, **kwargs: Any) -> Any:
+        if '"trigger_rec"' in s:
+            raise RecursionError("max recursion depth exceeded")
+        return orig_loads(s, *args, **kwargs)
+
+    monkeypatch.setattr(zg.json, "loads", _rec_loads)
+    rec_zip = builder.build_valid_bundle(
+        "rec.opendv.zip",
+        entries=builder._base_core_entries(extra_entries={"extra/rec.json": b'{"trigger_rec":1}'}),
+    )
+    with pytest.raises(OpenDVError) as exc_rec:
+        inspect_and_verify_archive(rec_zip)
+    assert exc_rec.value.error_code == ErrorCode.ARCHIVE_SECURITY_VIOLATION
+    monkeypatch.setattr(zg.json, "loads", orig_loads)
+
+    # 5. > 16 MB single .json -> 413; > 16 MB single .jsonl line -> 413; 20 MB multi-line .jsonl passes
+    from opendv.models.json_hasher import dumps_jcs_bytes
+    from opendv.models.project import BundleEntryDigest, BundleManifest
+
+    def _stored_valid_zip(fname: str, extra: dict[str, bytes]) -> Path:
+        all_entries = builder._base_core_entries(extra_entries=extra)
+        m_entries: dict[str, BundleEntryDigest] = {}
+        dest = tmp_path / "fixtures" / fname
+        with zipfile.ZipFile(dest, "w") as zf:
+            for name, raw in sorted(all_entries.items()):
+                zf.writestr(name, raw, compress_type=zipfile.ZIP_STORED)
+                m_entries[name] = BundleEntryDigest(
+                    sha256=hashlib.sha256(raw).hexdigest(),
+                    uncompressed_bytes=len(raw),
+                )
+            manifest = BundleManifest(
+                bundle_version="2.0",
+                mode="core_project_state",
+                project_id="am-ibor-2026",
+                created_at=datetime.now(tz=UTC).isoformat(),
+                source_os="posix",
+                entries=m_entries,
+            )
+            zf.writestr(
+                "manifest.json",
+                dumps_jcs_bytes(manifest.model_dump(mode="json")) + b"\n",
+                compress_type=zipfile.ZIP_DEFLATED,
+            )
+        return dest
+
+    over_16mb = b'{"s":"' + (b"a" * zg.MAX_JSON_OBJECT_BYTES) + b'"}'
+    big_json_zip = _stored_valid_zip("big_json.opendv.zip", {"extra/big.json": over_16mb})
+    with pytest.raises(OpenDVError) as exc_16:
+        inspect_and_verify_archive(big_json_zip)
+    assert exc_16.value.error_code == ErrorCode.ARCHIVE_SIZE_LIMIT_EXCEEDED
+
+    big_line_zip = _stored_valid_zip(
+        "big_jsonl_line.opendv.zip", {"audit.jsonl": over_16mb + b"\n"}
+    )
+    with pytest.raises(OpenDVError) as exc_16_line:
+        inspect_and_verify_archive(big_line_zip)
+    assert exc_16_line.value.error_code == ErrorCode.ARCHIVE_SIZE_LIMIT_EXCEEDED
+
+    ten_mb_line = b'{"s":"' + (b"b" * (10 * 1024 * 1024)) + b'"}\n'
+    ok_20mb_jsonl_zip = _stored_valid_zip(
+        "ok_20mb_jsonl.opendv.zip", {"extra/lines.jsonl": ten_mb_line + ten_mb_line}
+    )
+    assert "extra/lines.jsonl" in inspect_and_verify_archive(ok_20mb_jsonl_zip).json_entries
+
+    # 6. > 32 MB cumulative decoded JSON (< 250 MB total) -> 413
+    twelve_mb = b'{"s":"' + (b"c" * (12 * 1024 * 1024)) + b'"}'
+    over_32mb_zip = _stored_valid_zip(
+        "over_32mb_json.opendv.zip",
+        {
+            "extra/j1.json": twelve_mb,
+            "extra/j2.json": twelve_mb,
+            "extra/j3.json": twelve_mb,
+        },
+    )
+    with pytest.raises(OpenDVError) as exc_32:
+        inspect_and_verify_archive(over_32mb_zip)
+    assert exc_32.value.error_code == ErrorCode.ARCHIVE_SIZE_LIMIT_EXCEEDED
+
+
+def test_cross_os_posix_and_windows_reparse_mocks(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import stat as stat_mod
+    import opendv.models._security_guards as sg
+    from opendv.service.bundles import inspect_and_verify_archive
+
+    builder = ArchiveFixtureBuilder(tmp_path / "fixtures")
+    zpath = builder.build_valid_bundle("cross_os.opendv.zip")
+
+    # 1. Mock Windows reparse point attribute (0x0400) via lstat
+    orig_lstat = Path.lstat
+
+    class _FakeWinReparseStat:
+        st_mode = stat_mod.S_IFREG | 0o600
+        st_file_attributes = sg.WIN_REPARSE_ATTR
+
+    monkeypatch.setattr(
+        Path,
+        "lstat",
+        lambda self: _FakeWinReparseStat()
+        if os.path.normcase(str(self)) == os.path.normcase(str(zpath))
+        else orig_lstat(self),
+    )
+    with pytest.raises(OpenDVError) as exc_win:
+        inspect_and_verify_archive(zpath)
+    assert exc_win.value.error_code == ErrorCode.ARCHIVE_SECURITY_VIOLATION
+    monkeypatch.setattr(Path, "lstat", orig_lstat)
+
+    # 2. Mock POSIX S_ISLNK on ancestor directory
+    class _FakePosixSymlinkStat:
+        st_mode = stat_mod.S_IFLNK | 0o777
+
+    monkeypatch.setattr(
+        Path,
+        "lstat",
+        lambda self: _FakePosixSymlinkStat()
+        if os.path.normcase(str(self)) == os.path.normcase(str(zpath.parent))
+        else orig_lstat(self),
+    )
+    with pytest.raises(OpenDVError) as exc_posix:
+        inspect_and_verify_archive(zpath)
+    assert exc_posix.value.error_code == ErrorCode.ARCHIVE_SECURITY_VIOLATION
+    monkeypatch.setattr(Path, "lstat", orig_lstat)
+
+    # 3. FIFO and socket ZipInfo entries rejected 422
+    for mode_bits, tag in ((stat_mod.S_IFIFO, "fifo"), (stat_mod.S_IFSOCK, "sock")):
+        bad_zip = builder.build_custom_zipinfo_attack(
+            f"{tag}.opendv.zip",
+            member_name=f"sources/s1/{tag}",
+            payload=b"",
+            external_attr=(mode_bits | 0o600) << 16,
+            create_system=3,
+        )
+        with pytest.raises(OpenDVError) as exc_spec:
+            inspect_and_verify_archive(bad_zip)
+        assert exc_spec.value.error_code == ErrorCode.ARCHIVE_SECURITY_VIOLATION
+
+
+@pytest.mark.parametrize(
+    "tm_entry_name",
+    [
+        "targets/duckdb_local/TARGET_MANIFEST.JSON",
+        "Targets/DuckDB_Local/Target_Manifest.Json",
+    ],
+)
+def test_target_manifest_case_variants_enforced_and_staged_canonically(
+    tmp_path: Path, tm_entry_name: str
+) -> None:
+    from opendv.models.project import TargetManifest
+    from opendv.service.bundles import inspect_and_verify_archive
+
+    builder = ArchiveFixtureBuilder(tmp_path / "fixtures")
+    projects_root = tmp_path / "projects"
+    projects_root.mkdir()
+
+    # 1. Depth 70 JSON in uppercase/mixed-case target_manifest -> 422 & 0 extracted files
+    deep_tm = (("[" * 70) + "1" + ("]" * 70)).encode("utf-8")
+    deep_zip = builder.build_valid_bundle(
+        "tm_case_depth70.opendv.zip",
+        mode="full_demo",
+        entries=builder._base_core_entries(
+            extra_entries={
+                tm_entry_name: deep_tm,
+                "targets/duckdb_local/am-ibor-2026.duckdb": b"duck",
+            }
+        ),
+    )
+
+    # 2. Invalid TargetManifest schema -> 422 & 0 extracted files
+    bad_schema_zip = builder.build_valid_bundle(
+        "tm_case_bad_schema.opendv.zip",
+        mode="full_demo",
+        entries=builder._base_core_entries(
+            extra_entries={
+                tm_entry_name: b'{"unexpected": true}\n',
+                "targets/duckdb_local/am-ibor-2026.duckdb": b"duck",
+            }
+        ),
+    )
+
+    for zpath in (deep_zip, bad_schema_zip):
+        fail_home = tmp_path / f"fail_tm_{zpath.stem}"
+        fail_root = fail_home / "projects"
+        fail_svc, _, fail_rt = _make_bundle_env(fail_home)
+        secrets = _LocalSecretStore()
+        with pytest.raises(OpenDVError) as exc_fail:
+            import_project_bundle(
+                fail_svc, fail_rt, zpath, secret_store=secrets, projects_root=fail_root, conflict="fail"
+            )
+        assert exc_fail.value.error_code == ErrorCode.ARCHIVE_SECURITY_VIOLATION
+        assert not fail_root.exists() or list(fail_root.iterdir()) == []
+
+        ren_home = tmp_path / f"ren_tm_{zpath.stem}"
+        ren_root = ren_home / "projects"
+        rename_svc, _, rename_rt = _make_bundle_env(ren_home)
+        rename_svc.init_project("am-ibor-2026", "asset_management", ProjectSettingsSnapshot())
+        with pytest.raises(OpenDVError) as exc_rename:
+            import_project_bundle(
+                rename_svc, rename_rt, zpath, secret_store=secrets, projects_root=ren_root, conflict="rename"
+            )
+        assert exc_rename.value.error_code == ErrorCode.ARCHIVE_SECURITY_VIOLATION
+        assert [p.name for p in ren_root.iterdir()] == ["am-ibor-2026"]
+
+    # 3. Valid mixed-case TargetManifest -> exempt from binary_entries & staged canonically in .runtime/
+    valid_tm = TargetManifest(
+        target_id="duckdb_local",
+        last_compiled_wave=1,
+        verification_tier="RUNTIME_VERIFIED",
+        certification_status="CERTIFIED",
+        generated_files=["am-ibor-2026.duckdb"],
+    )
+    ok_zip = builder.build_valid_bundle(
+        "tm_case_valid.opendv.zip",
+        mode="full_demo",
+        entries=builder._base_core_entries(
+            extra_entries={
+                tm_entry_name: (valid_tm.model_dump_json() + "\n").encode("utf-8"),
+                "targets/duckdb_local/am-ibor-2026.duckdb": b"duck",
+            }
+        ),
+    )
+    verified = inspect_and_verify_archive(ok_zip)
+    assert tm_entry_name in verified.json_entries
+    assert tm_entry_name not in verified.binary_entries
+
+    ok_home = tmp_path / "ok_tm_home"
+    ok_root = ok_home / "projects"
+    svc_fail, _, rt_fail = _make_bundle_env(ok_home)
+    rep_fail = import_project_bundle(
+        svc_fail, rt_fail, ok_zip, secret_store=_LocalSecretStore(), projects_root=ok_root, conflict="fail"
+    )
+    duck_dir_fail = rt_fail.runtime_project_dir(rep_fail.project_id) / "targets" / "duckdb_local"
+    assert [p.name for p in sorted(duck_dir_fail.iterdir())] == [
+        "am-ibor-2026.duckdb",
+        "target_manifest.json",
+    ]
+
+    rep_rename = import_project_bundle(
+        svc_fail,
+        rt_fail,
+        ok_zip,
+        secret_store=_LocalSecretStore(),
+        projects_root=ok_root,
+        conflict="rename",
+    )
+    assert rep_rename.project_id == "am-ibor-2026-copy"
+    tm_renamed_path = (
+        rt_fail.runtime_project_dir(rep_rename.project_id) / "targets" / "duckdb_local" / "target_manifest.json"
+    )
+    assert tm_renamed_path.is_file()
+    staged_tm = TargetManifest.model_validate_json(tm_renamed_path.read_text(encoding="utf-8"))
+    assert staged_tm.generated_files == ["am-ibor-2026-copy.duckdb"]
+
+
+@pytest.mark.parametrize(
+    "tm_entry_name",
+    [
+        "targets/duckdb_local/target_manifest.json",
+        "targets/duckdb_local/TARGET_MANIFEST.JSON",
+    ],
+)
+def test_target_manifest_null_rejected_by_inspect_and_verify_archive(
+    tmp_path: Path, tm_entry_name: str
+) -> None:
+    from opendv.service.bundles import inspect_and_verify_archive
+    from opendv.service.bundles.zip_guard import check_json_nesting_depth
+
+    builder = ArchiveFixtureBuilder(tmp_path / "fixtures")
+    null_zip = builder.build_valid_bundle(
+        "tm_null.opendv.zip",
+        mode="full_demo",
+        entries=builder._base_core_entries(extra_entries={tm_entry_name: b"null\n"}),
+    )
+    with pytest.raises(OpenDVError) as exc_info:
+        inspect_and_verify_archive(null_zip)
+    assert exc_info.value.error_code == ErrorCode.ARCHIVE_SECURITY_VIOLATION
+
+    # Verify re.DOTALL handles backslash+newline outside string cleanly
+    with pytest.raises(OpenDVError) as exc_esc:
+        check_json_nesting_depth("\\\n{}", label="dotall-test")
+    assert exc_esc.value.error_code == ErrorCode.ARCHIVE_SECURITY_VIOLATION
+
+
+def test_uppercase_json_and_jsonl_envelope_validation_in_bundle_validate() -> None:
+    from opendv.models.json_hasher import dumps_jcs_bytes
+    from opendv.models.project_spi import ArtifactEnvelope, ArtifactKind
+    from opendv.service.bundles._bundle_validate import prevalidate_bundle_entries
+
+    payload = {"notes": "ok"}
+    valid_env = ArtifactEnvelope(
+        revision_id="rev-art-1",
+        kind=ArtifactKind.AUDIT_LOG,
+        key="k1",
+        content_sha256=sha256_jcs(payload),
+        payload=payload,
+        metadata=RevisionMetadata(actor="human", reason="test"),
+        created_at=datetime.now(tz=UTC).isoformat(),
+        is_active=False,
+    )
+    valid_bytes = dumps_jcs_bytes(valid_env.model_dump(mode="json")) + b"\n"
+
+    # Valid uppercase .JSON and .JSONL artifact envelopes pass
+    res = prevalidate_bundle_entries(
+        {
+            "artifacts/ART_01.JSON": valid_bytes,
+            "artifacts/ART_02.JSONL": valid_bytes,
+        },
+        "am-ibor-2026",
+        "am-ibor-2026",
+    )
+    assert res.validated_revs == []
+
+    # Tampered JCS digest in uppercase .JSON and .JSONL -> 422 BUNDLE_HASH_MISMATCH
+    bad_env = valid_env.model_copy(update={"content_sha256": "0" * 64})
+    bad_bytes = dumps_jcs_bytes(bad_env.model_dump(mode="json")) + b"\n"
+    for entry_name in ("artifacts/ART_01.JSON", "artifacts/ART_02.JSONL"):
+        with pytest.raises(OpenDVError) as exc_hash:
+            prevalidate_bundle_entries({entry_name: bad_bytes}, "am-ibor-2026", "am-ibor-2026")
+        assert exc_hash.value.error_code == ErrorCode.BUNDLE_HASH_MISMATCH
+
+    # Invalid ArtifactEnvelope schema in uppercase .JSON and .JSONL -> 422 ARCHIVE_SECURITY_VIOLATION
+    for entry_name in ("artifacts/ART_01.JSON", "artifacts/ART_02.JSONL"):
+        with pytest.raises(OpenDVError) as exc_schema:
+            prevalidate_bundle_entries(
+                {entry_name: b'{"unexpected": 1}\n'}, "am-ibor-2026", "am-ibor-2026"
+            )
+        assert exc_schema.value.error_code == ErrorCode.ARCHIVE_SECURITY_VIOLATION
+
+    # Tampered JCS digest in uppercase versions/*.JSON and waves/*.JSON -> 422 BUNDLE_HASH_MISMATCH
+    bad_rev = dumps_jcs_bytes({"payload": {"x": 1}, "content_sha256": "0" * 64}) + b"\n"
+    for entry_name in ("versions/V1.JSON", "waves/W1.JSON"):
+        with pytest.raises(OpenDVError) as exc_rev:
+            prevalidate_bundle_entries({entry_name: bad_rev}, "am-ibor-2026", "am-ibor-2026")
+        assert exc_rev.value.error_code == ErrorCode.BUNDLE_HASH_MISMATCH
+
+
+def test_oversized_json_numbers_fail_closed_with_security_violation(tmp_path: Path) -> None:
+    from fastapi.testclient import TestClient
+
+    from opendv.api import create_app
+    from opendv.models.project_spi import ArtifactEnvelope, ArtifactKind
+    from opendv.service.app_service import OpenDVService
+    from opendv.service.bundles.zip_guard import parse_json_bounded
+
+    for payload in (
+        b'{"x": ' + (b"9" * 400) + b"}",
+        b'{"x": -' + (b"9" * 400) + b"}",
+        b'{"x": ' + (b"9" * 5000) + b"}",
+        b'{"x": 1e400}',
+        b'{"x": -1e400}',
+        b'{"x": NaN}',
+        b'{"x": Infinity}',
+        b'{"x": -Infinity}',
+    ):
+        with pytest.raises(OpenDVError) as exc_parse:
+            parse_json_bounded(payload, label="fuzz.json")
+        assert exc_parse.value.error_code == ErrorCode.ARCHIVE_SECURITY_VIOLATION
+
+    builder = ArchiveFixtureBuilder(tmp_path / "fixtures")
+    inf_env = ArtifactEnvelope(
+        revision_id="rev-inf-1",
+        kind=ArtifactKind.AUDIT_LOG,
+        key="k-inf",
+        content_sha256="0" * 64,
+        payload={"x": 1},
+        metadata=RevisionMetadata(actor="human", reason="test"),
+        created_at=datetime.now(tz=UTC).isoformat(),
+        is_active=False,
+    )
+    inf_env_bytes = (
+        inf_env.model_dump_json()
+        .replace('"payload":{"x":1}', '"payload":{"x":1e400}')
+        .replace('"payload": {"x": 1}', '"payload": {"x": 1e400}')
+        .encode("utf-8")
+    )
+    assert b"1e400" in inf_env_bytes
+
+    bin_inf_env = ArtifactEnvelope(
+        revision_id="rev-bin-inf-1",
+        kind=ArtifactKind.SOURCE_ATTACHMENT,
+        key="src_sqlite",
+        content_sha256="0" * 64,
+        payload={"x": 1},
+        attachment_ref="sources/src_sqlite/rev-bin-inf-1/data.csv",
+        metadata=RevisionMetadata(actor="human", reason="test"),
+        created_at=datetime.now(tz=UTC).isoformat(),
+        is_active=False,
+    )
+    bin_inf_bytes = (
+        bin_inf_env.model_dump_json()
+        .replace('"payload":{"x":1}', '"payload":{"x":1e400}')
+        .replace('"payload": {"x": 1}', '"payload": {"x": 1e400}')
+        .encode("utf-8")
+    )
+    assert b"1e400" in bin_inf_bytes
+
+    audit_inf_rec = AuditLogRecord(
+        event_type="TEST_INF",
+        actor="human",
+        step="step4",
+        summary="Test inf float rejection",
+        details={"x": 1},
+    )
+    audit_inf_bytes = (
+        (
+            audit_inf_rec.model_dump_json()
+            .replace('"details":{"x":1}', '"details":{"x":1e400}')
+            .replace('"details": {"x": 1}', '"details": {"x": 1e400}')
+            + "\n"
+        )
+        .encode("utf-8")
+    )
+    assert b"1e400" in audit_inf_bytes
+
+    cases: list[tuple[str, dict[str, bytes]]] = [
+        ("400_nines", {"artifacts/concept_memory.json": b'{"x": ' + (b"9" * 400) + b"}\n"}),
+        ("5000_nines", {"artifacts/concept_memory.json": b'{"x": ' + (b"9" * 5000) + b"}\n"}),
+        ("inf_1e400", {"artifacts/concept_memory.json": inf_env_bytes}),
+        ("bin_art_1e400", {"artifacts/source_attachment.json": bin_inf_bytes}),
+        ("audit_1e400", {"audit.jsonl": audit_inf_bytes}),
+    ]
+    for tag, extra in cases:
+        entries = builder._base_core_entries(extra_entries=extra)
+        zpath = builder.build_valid_bundle(f"bad_{tag}.opendv.zip", entries=entries)
+        ws_home = tmp_path / f"ws_{tag}"
+        projects_root = ws_home / "projects"
+        projects_root.mkdir(parents=True)
+        svc, _, rt_store = _make_bundle_env(ws_home)
+        with pytest.raises(OpenDVError) as exc_imp:
+            import_project_bundle(
+                svc, rt_store, zpath, secret_store=_LocalSecretStore(), projects_root=projects_root
+            )
+        assert exc_imp.value.error_code == ErrorCode.ARCHIVE_SECURITY_VIOLATION
+        assert list(projects_root.iterdir()) == []
+
+        if tag in ("bin_art_1e400", "audit_1e400"):
+            api_ws = tmp_path / f"api_ws_{tag}"
+            api_ws.mkdir(parents=True, exist_ok=True)
+            api_zpath = api_ws / zpath.name
+            shutil.copy2(zpath, api_zpath)
+            api_svc = OpenDVService(api_ws, state_dir=tmp_path / f"api_state_{tag}")
+            try:
+                with TestClient(create_app(api_svc), raise_server_exceptions=False) as client:
+                    resp = client.post(
+                        "/api/v1/projects/import", json={"bundle_path": str(api_zpath)}
+                    )
+                    assert resp.status_code == 422, resp.text
+                    assert resp.json()["error_code"] == ErrorCode.ARCHIVE_SECURITY_VIOLATION.value
+            finally:
+                api_svc.close()

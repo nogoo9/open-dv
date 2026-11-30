@@ -125,7 +125,7 @@ export function ExportImportModal() {
 			setReport(res);
 		} catch (err) {
 			const p = parseProblemDetails(err);
-			if (p.error_code === "PROJECT_ID_CONFLICT" || p.status === 409) {
+			if (p.error_code === "PROJECT_ID_CONFLICT") {
 				setConflict("rename");
 			}
 			setErrorMsg(`${p.error_code}: ${p.detail}`);

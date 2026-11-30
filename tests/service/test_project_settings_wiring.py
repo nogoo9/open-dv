@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import os
+import sqlite3
 from pathlib import Path
 from typing import Any
 
 import pytest
+from pydantic import ValidationError
 
 from opendv.agents import AgentHarnessPort, AgentTurnRequest, AgentTurnResult
 from opendv.models import (
@@ -29,7 +31,6 @@ from opendv.models import (
 )
 from opendv.models.wire_dtos_discovery import RunStateResp
 from opendv.service import OpenDVService
-from opendv.service._state_ddl import begin_immediate
 from opendv.service.external_mcp import ExternalMcpGateway
 from opendv.service.workflows._harness_factory import compute_job_lease_ttl
 from opendv.service.workflows._run_adapters import (
@@ -150,19 +151,27 @@ def test_workspace_trust_revoke_and_project_settings_patch(tmp_path: Path) -> No
     assert p3.settings_snapshot.model_overrides == {}
 
     # Active lease blocks settings mutation with 409 PROJECT_JOB_ACTIVE
-    acquire_project_job_lease(svc.state_manager, "proj-a", "run-active-1")
+    acquire_project_job_lease(svc.project_service, "proj-a", "run-active-1")
     with pytest.raises(OpenDVError) as active_exc:
         svc.update_project_settings(
             "proj-a", ProjectSettingsPatchReq.model_validate({"max_turns": 15})
         )
     assert active_exc.value.error_code == ErrorCode.PROJECT_JOB_ACTIVE
 
-    # Corrupt settings_snapshot_json surfaces INTERNAL_SERVER_ERROR
-    with begin_immediate(svc.state_manager.db_path) as conn:
+    # Corrupt settings_snapshot_json fails closed on get_project; corrupt DB surfaces INTERNAL_SERVER_ERROR
+    proj_db = svc.project_store.project_db_path("proj-a")
+    conn = sqlite3.connect(proj_db)
+    try:
         conn.execute(
             "UPDATE projects SET settings_snapshot_json = ? WHERE project_id = ?",
             ('{"bad": true}', "proj-a"),
         )
+        conn.commit()
+    finally:
+        conn.close()
+    with pytest.raises((OpenDVError, ValidationError)):
+        svc.get_project("proj-a")
+    proj_db.write_bytes(b"corrupt sqlite bytes")
     with pytest.raises(OpenDVError) as corrupt_exc:
         svc.get_project("proj-a")
     assert corrupt_exc.value.error_code == ErrorCode.INTERNAL_SERVER_ERROR
@@ -179,7 +188,7 @@ def test_lease_ttl_sizing_raise_budget_non_double_counting(tmp_path: Path) -> No
     svc.init_project(ProjectInitReq(project_id="proj-b", domain_namespace="asset_mgmt"))
 
     run_id = "run-rb-1"
-    acquire_project_job_lease(svc.state_manager, "proj-b", run_id, ttl_seconds=120)
+    acquire_project_job_lease(svc.project_service, "proj-b", run_id, ttl_seconds=120)
     row0 = RunStateResp(
         run_id=run_id,
         project_id="proj-b",
@@ -194,21 +203,22 @@ def test_lease_ttl_sizing_raise_budget_non_double_counting(tmp_path: Path) -> No
         effective_max_tokens=1000,
         effective_timeout_seconds=60,
     )
-    record_run_state(svc.state_manager, "proj-b", row0)
+    record_run_state(svc.runtime_store, "proj-b", row0)
     # Simulate appended RunStateResp row carrying policy defaults
     record_run_state(
-        svc.state_manager,
+        svc.runtime_store,
         "proj-b",
         row0.model_copy(update={"effective_max_turns": 999, "effective_max_tokens": 999_999}),
     )
 
     enqueue_control_signal(
-        svc.state_manager,
+        svc.runtime_store,
         "proj-b",
         run_id,
         RunControlReq(action="raise-budget", extra_turns=5, extra_tokens=500),
+        project_service=svc.project_service,
     )
-    latest = load_latest_run_state(svc.state_manager, "proj-b", run_id)
+    latest = load_latest_run_state(svc.runtime_store, "proj-b", run_id)
     assert latest.effective_max_turns == 15
     assert latest.effective_max_tokens == 1500
 
@@ -299,7 +309,7 @@ def test_databricks_host_validation_remediation_and_external_mcp(tmp_path: Path)
         ]
     )
     gw = ExternalMcpGateway(
-        state_store=svc.state_manager,
+        project_service=svc.project_service,
         secret_store=svc.secret_store,
         settings_store=svc.settings_store,
     )
@@ -394,8 +404,9 @@ def test_databricks_attach_reattach_sync_and_preview_access_token(
         SourceReattachReq(uri_or_filename="adb-222.azuredatabricks.net"),
     )
     assert reattached.uri_or_filename == "adb-222.azuredatabricks.net"
-    rec = svc.state_manager.get_source_record("proj-dbx", attached.source_id)
-    assert rec["connector_config"].options["host"] == "adb-222.azuredatabricks.net"
+    src_sum = next(s for s in svc.list_sources("proj-dbx") if s.source_id == attached.source_id)
+    assert src_sum.connector_config is not None
+    assert src_sum.connector_config.options["host"] == "adb-222.azuredatabricks.net"
 
     # Preview forwards access_token, and deleted secret fails closed even when status is READY_OFFLINE
     page = svc.preview_table("proj-dbx", attached.source_id, "holdings")

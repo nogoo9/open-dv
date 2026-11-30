@@ -35,7 +35,7 @@ router = APIRouter()
 
 _PATCH_SOURCE_OPENAPI = dual_request_body_openapi(
     "SourceReattachReq",
-    {"kind": {"type": "string"}},
+    {"kind": {"type": "string"}, "wave_id": {"type": "string"}},
 )
 
 
@@ -77,13 +77,20 @@ async def upload_source(
     project_id: str,
     file: Annotated[UploadFile, File()],
     kind: Annotated[str | None, Form()] = None,
+    wave_id: Annotated[str | None, Form()] = None,
 ) -> SourceSummary:
     content = await read_upload_bounded(file)
+    eff_wave_id = wave_id
+    if eff_wave_id is None:
+        form = await request.form()
+        if "wave_id" in form and isinstance(raw_wave := form.get("wave_id"), str):
+            eff_wave_id = raw_wave
     return get_service(request).upload_source(
         project_id,
         filename=file.filename or "upload",
         content=content,
         kind=kind,
+        wave_id=eff_wave_id,
     )
 
 

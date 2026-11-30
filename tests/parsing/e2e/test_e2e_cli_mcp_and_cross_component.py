@@ -260,11 +260,11 @@ def _build_v4_citation_draft(
 # ---------------------------------------------------------------------------
 
 
-def test_f08_t1_cli_root_help_and_spec_register_parse_group_13_entries_67_subcommands(
+def test_f08_t1_cli_root_help_and_spec_register_parse_group_13_entries_72_subcommands(
     cli_runner: Callable[..., Any],
     e2e_workspace: E2EWorkspace,
 ) -> None:
-    """Top-level `opendv --help` and `build_cli_spec()` expose 13 entries / 67 subcommands."""
+    """Top-level `opendv --help` and `build_cli_spec()` expose 13 entries / 72 subcommands."""
     from opendv.cli.export_contracts import build_cli_spec
 
     res = cli_runner(["--help"], expect_json=False)
@@ -275,7 +275,7 @@ def test_f08_t1_cli_root_help_and_spec_register_parse_group_13_entries_67_subcom
     subcommands = spec["subcommands"]
     top_entries = {cmd["path"][0] for cmd in subcommands}
     assert len(top_entries) == 13
-    assert len(subcommands) == 67
+    assert len(subcommands) == 72
     assert "parse" in top_entries
 
     by_path = {" ".join(cmd["path"]): cmd for cmd in subcommands}
@@ -572,15 +572,25 @@ def test_f09_t1_mcp_profile_parsing_exposes_exact_6_tools_without_project(
 def test_f09_t1_mcp_profile_project_default_preserves_17_tools(
     e2e_workspace: E2EWorkspace,
 ) -> None:
-    """Default and explicit `--profile project` expose exactly the 17 lifecycle tools."""
+    """Default `--capability read_only` exposes 9 tools; `steward_full` exposes 17 lifecycle tools."""
     from opendv.cli.mcp_stdio import MCP_TOOL_NAMES
 
     _init_project_with_baseline(e2e_workspace, "p_mcp_17")
 
     async def _run() -> None:
+        async with open_mcp_session(
+            "project",
+            workspace=e2e_workspace,
+            project="p_mcp_17",
+            explicit_profile_flag=False,
+        ) as (_session, tools_ro):
+            assert len(tools_ro) == 9
+            assert not any(name.startswith("parse_") for name in tools_ro)
+
         for explicit in (False, True):
             async with open_mcp_session(
                 "project",
+                capability="steward_full",
                 workspace=e2e_workspace,
                 project="p_mcp_17",
                 explicit_profile_flag=explicit,
@@ -592,20 +602,27 @@ def test_f09_t1_mcp_profile_project_default_preserves_17_tools(
     asyncio.run(_run())
 
 
-def test_f09_t1_mcp_profile_all_exposes_23_tools(
+def test_f09_t1_mcp_profile_all_exposes_36_tools(
     e2e_workspace: E2EWorkspace,
 ) -> None:
-    """`--profile all` serves all 23 tools (17 project + 6 parsing) concurrently."""
+    """`--profile all --capability steward_full --project <id>` exposes all 36 active tools."""
+    from opendv.cli.mcp_stdio import MCP_TOOL_NAMES, PARSING_MCP_TOOL_NAMES, STATE_MCP_TOOL_NAMES
+
     _init_project_with_baseline(e2e_workspace, "p_mcp_all")
+    expected_all = (
+        set(MCP_TOOL_NAMES) | set(STATE_MCP_TOOL_NAMES) | set(PARSING_MCP_TOOL_NAMES)
+    ) - {"project_list"}
 
     async def _run() -> None:
         async with open_mcp_session(
             "all",
+            capability="steward_full",
             workspace=e2e_workspace,
             project="p_mcp_all",
             allow_roots=[e2e_workspace.workspace],
         ) as (session, tools):
-            assert len(tools) == 23
+            assert len(tools) == 36
+            assert set(tools.keys()) == expected_all
             err_proj, proj_data, _ = await call_mcp_tool_json(session, "project_get", {})
             assert err_proj is False and proj_data["project_id"] == "p_mcp_all"
             err_spec, spec_data, _ = await call_mcp_tool_json(session, "parse_spec", {})
@@ -816,6 +833,7 @@ def test_f09_t2_mcp_scanned_page_approve_scan_blocked_without_allow_unredacted(
 
         async with open_mcp_session(
             "parsing",
+            capability="steward_full",
             workspace=e2e_workspace,
             allow_roots=[e2e_workspace.workspace],
             allow_unredacted=True,
@@ -1612,7 +1630,8 @@ def test_f11_t1_mode2_load_verifier_inputs_uses_1based_page_keys_and_passes_v4(
     pdf_src = svc.attach_source("p_m2_v4", SourceAttachReq(kind="pdf", uri_or_filename=str(pdf_p)))
 
     _, _, _, _, _, _, ctx = load_verifier_inputs(
-        svc.state_manager,
+        svc.project_service,
+        svc.runtime_store,
         e2e_workspace.workspace,
         "p_m2_v4",
     )
@@ -1776,7 +1795,8 @@ def test_f11_t2_mode2_load_verifier_inputs_offline_core_bundle_sets_meta_absent_
     )
 
     _, _, _, _, _, _, ctx = load_verifier_inputs(
-        svc.state_manager,
+        svc.project_service,
+        svc.runtime_store,
         e2e_workspace.workspace,
         "am-golden-w1",
     )

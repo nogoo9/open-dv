@@ -181,10 +181,12 @@ export function App() {
 		navigate(to);
 	};
 
+	const waveBadge =
+		activeProject?.open_wave_id ?? activeProject?.latest_sealed_wave_id;
 	const revLabel = !activeProject?.active_ontology_rev_id
 		? "Genesis v0.0.0"
-		: activeProject.active_wave_id
-			? `${activeProject.active_ontology_rev_id} · ${activeProject.active_wave_id}`
+		: waveBadge
+			? `${activeProject.active_ontology_rev_id} · ${waveBadge}`
 			: activeProject.active_ontology_rev_id;
 
 	const bLabel =

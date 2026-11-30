@@ -215,7 +215,7 @@
       ]
     },
     {
-      "help": "Serve the Open-DV lifecycle and/or stateless parsing MCP server over stdio.",
+      "help": "Serve the Open-DV lifecycle, state, and/or stateless parsing MCP server over stdio.",
       "http_method": null,
       "http_route": null,
       "options": [
@@ -232,13 +232,28 @@
         {
           "choices": [
             "project",
+            "state",
             "parsing",
             "all"
           ],
           "default": "project",
           "flag": "--profile",
-          "help": "Tool profile: project, parsing, or all.",
+          "help": "Tool profile: project, state, parsing, or all.",
           "name": "profile",
+          "required": false,
+          "short": null,
+          "type": "choice"
+        },
+        {
+          "choices": [
+            "read_only",
+            "agent_stage",
+            "steward_full"
+          ],
+          "default": "read_only",
+          "flag": "--capability",
+          "help": "Capability tier: read_only, agent_stage, or steward_full.",
+          "name": "capability",
           "required": false,
           "short": null,
           "type": "choice"
@@ -247,7 +262,7 @@
           "choices": null,
           "default": null,
           "flag": "--project",
-          "help": "Project identifier (required for project and all profiles).",
+          "help": "Project identifier (required for project and all, optional for state).",
           "name": "project",
           "required": false,
           "short": null,
@@ -628,6 +643,16 @@
           "required": false,
           "short": null,
           "type": "boolean"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--wave",
+          "help": "Target wave identifier.",
+          "name": "wave",
+          "required": false,
+          "short": null,
+          "type": "string"
         }
       ],
       "path": [
@@ -666,6 +691,16 @@
           "flag": "--hint",
           "help": "Optional steering hint.",
           "name": "hint",
+          "required": false,
+          "short": null,
+          "type": "string"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--wave",
+          "help": "Target wave identifier.",
+          "name": "wave",
           "required": false,
           "short": null,
           "type": "string"
@@ -1395,7 +1430,7 @@
       ]
     },
     {
-      "help": "Delete a project cleanly.",
+      "help": "Delete a project cleanly (or quarantine corrupt state with --allow-corrupt).",
       "http_method": "DELETE",
       "http_route": "/api/v1/projects/{project_id}",
       "options": [
@@ -1408,6 +1443,16 @@
           "required": true,
           "short": null,
           "type": "string"
+        },
+        {
+          "choices": null,
+          "default": false,
+          "flag": "--allow-corrupt",
+          "help": "Quarantine project folder directly if project.sqlite is corrupt or missing.",
+          "name": "allow_corrupt",
+          "required": false,
+          "short": null,
+          "type": "boolean"
         }
       ],
       "path": [
@@ -1569,6 +1614,70 @@
       ]
     },
     {
+      "help": "List active runtime leases for a project.",
+      "http_method": "GET",
+      "http_route": "/api/v1/projects/{project_id}/leases",
+      "options": [
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--project",
+          "help": "Project identifier.",
+          "name": "project",
+          "required": true,
+          "short": null,
+          "type": "string"
+        }
+      ],
+      "path": [
+        "project",
+        "lease",
+        "list"
+      ]
+    },
+    {
+      "help": "Force-release a runtime lease and record an audit entry when healthy.",
+      "http_method": "DELETE",
+      "http_route": "/api/v1/projects/{project_id}/leases/{lease_key}",
+      "options": [
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--project",
+          "help": "Project identifier.",
+          "name": "project",
+          "required": true,
+          "short": null,
+          "type": "string"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--lease-key",
+          "help": "Lease key to force-release.",
+          "name": "lease_key",
+          "required": true,
+          "short": null,
+          "type": "string"
+        },
+        {
+          "choices": null,
+          "default": "",
+          "flag": "--reason",
+          "help": "Audit reason for force-release.",
+          "name": "reason",
+          "required": false,
+          "short": null,
+          "type": "string"
+        }
+      ],
+      "path": [
+        "project",
+        "lease",
+        "release"
+      ]
+    },
+    {
       "help": "List all projects in the workspace.",
       "http_method": "GET",
       "http_route": "/api/v1/projects",
@@ -1579,7 +1688,7 @@
       ]
     },
     {
-      "help": "Atomically patch per-project execution settings or persisted glossary.",
+      "help": "Atomically patch per-project execution, modeling, hints, proving, or glossary settings.",
       "http_method": "PATCH",
       "http_route": "/api/v1/projects/{project_id}/settings",
       "options": [
@@ -1768,6 +1877,56 @@
           "required": false,
           "short": null,
           "type": "choice"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--pref",
+          "help": "Repeatable ModelingPreferences key=value update.",
+          "name": "pref",
+          "required": false,
+          "short": null,
+          "type": "string"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--hints-file",
+          "help": "Path to business context hints file.",
+          "name": "hints_file",
+          "required": false,
+          "short": null,
+          "type": "path"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--hints-text",
+          "help": "Inline business context hints text.",
+          "name": "hints_text",
+          "required": false,
+          "short": null,
+          "type": "string"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--proving-sample-rows",
+          "help": "Proving sample row limit (1..5000).",
+          "name": "proving_sample_rows",
+          "required": false,
+          "short": null,
+          "type": "integer"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--real-row-proving",
+          "help": "Toggle Step 2/3 real-row proving capture.",
+          "name": "real_row_proving",
+          "required": false,
+          "short": null,
+          "type": "boolean"
         }
       ],
       "path": [
@@ -1816,6 +1975,113 @@
       ],
       "path": [
         "project",
+        "show"
+      ]
+    },
+    {
+      "help": "Verify project SQLite integrity, wave invariants, JCS digests, and attachments.",
+      "http_method": "POST",
+      "http_route": "/api/v1/projects/{project_id}/verify",
+      "options": [
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--project",
+          "help": "Project identifier.",
+          "name": "project",
+          "required": true,
+          "short": null,
+          "type": "string"
+        }
+      ],
+      "path": [
+        "project",
+        "verify"
+      ]
+    },
+    {
+      "help": "List waves for a project.",
+      "http_method": "GET",
+      "http_route": "/api/v1/projects/{project_id}/waves",
+      "options": [
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--project",
+          "help": "Project identifier.",
+          "name": "project",
+          "required": true,
+          "short": null,
+          "type": "string"
+        }
+      ],
+      "path": [
+        "project",
+        "wave",
+        "list"
+      ]
+    },
+    {
+      "help": "Seal an active CERTIFIED OPEN wave.",
+      "http_method": "POST",
+      "http_route": "/api/v1/projects/{project_id}/waves/{wave_id}/seal",
+      "options": [
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--project",
+          "help": "Project identifier.",
+          "name": "project",
+          "required": true,
+          "short": null,
+          "type": "string"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--wave",
+          "help": "Optional wave identifier (defaults to active OPEN wave).",
+          "name": "wave",
+          "required": false,
+          "short": null,
+          "type": "string"
+        }
+      ],
+      "path": [
+        "project",
+        "wave",
+        "seal"
+      ]
+    },
+    {
+      "help": "Show wave details and pinned artifact revisions.",
+      "http_method": "GET",
+      "http_route": "/api/v1/projects/{project_id}/waves/{wave_id}",
+      "options": [
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--project",
+          "help": "Project identifier.",
+          "name": "project",
+          "required": true,
+          "short": null,
+          "type": "string"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--wave",
+          "help": "Wave identifier.",
+          "name": "wave",
+          "required": true,
+          "short": null,
+          "type": "string"
+        }
+      ],
+      "path": [
+        "project",
+        "wave",
         "show"
       ]
     },
@@ -2130,77 +2396,6 @@
         "settings",
         "profile",
         "test"
-      ]
-    },
-    {
-      "help": "Partially update per-project modeling preferences, hints, and proving settings.",
-      "http_method": "PATCH",
-      "http_route": "/api/v1/projects/{project_id}/settings",
-      "options": [
-        {
-          "choices": null,
-          "default": null,
-          "flag": "--project",
-          "help": "Project identifier.",
-          "name": "project",
-          "required": true,
-          "short": null,
-          "type": "string"
-        },
-        {
-          "choices": null,
-          "default": null,
-          "flag": "--pref",
-          "help": "Repeatable ModelingPreferences key=value update.",
-          "name": "pref",
-          "required": false,
-          "short": null,
-          "type": "string"
-        },
-        {
-          "choices": null,
-          "default": null,
-          "flag": "--hints-file",
-          "help": "Path to business context hints file.",
-          "name": "hints_file",
-          "required": false,
-          "short": null,
-          "type": "path"
-        },
-        {
-          "choices": null,
-          "default": null,
-          "flag": "--hints-text",
-          "help": "Inline business context hints text.",
-          "name": "hints_text",
-          "required": false,
-          "short": null,
-          "type": "string"
-        },
-        {
-          "choices": null,
-          "default": null,
-          "flag": "--proving-sample-rows",
-          "help": "Proving sample row limit (1..5000).",
-          "name": "proving_sample_rows",
-          "required": false,
-          "short": null,
-          "type": "integer"
-        },
-        {
-          "choices": null,
-          "default": null,
-          "flag": "--real-row-proving",
-          "help": "Toggle Step 2/3 real-row proving capture.",
-          "name": "real_row_proving",
-          "required": false,
-          "short": null,
-          "type": "boolean"
-        }
-      ],
-      "path": [
-        "settings",
-        "project-set"
       ]
     },
     {
@@ -2554,6 +2749,16 @@
           "required": false,
           "short": null,
           "type": "string"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--wave",
+          "help": "Target OPEN wave identifier.",
+          "name": "wave",
+          "required": false,
+          "short": null,
+          "type": "string"
         }
       ],
       "path": [
@@ -2769,6 +2974,16 @@
           "required": false,
           "short": null,
           "type": "string"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--wave",
+          "help": "Target OPEN wave identifier.",
+          "name": "wave",
+          "required": false,
+          "short": null,
+          "type": "string"
         }
       ],
       "path": [
@@ -2820,6 +3035,16 @@
           "required": false,
           "short": null,
           "type": "boolean"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--wave",
+          "help": "Target wave identifier.",
+          "name": "wave",
+          "required": false,
+          "short": null,
+          "type": "string"
         }
       ],
       "path": [
@@ -2851,6 +3076,26 @@
           "required": true,
           "short": null,
           "type": "string"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--wave",
+          "help": "Target wave identifier.",
+          "name": "wave",
+          "required": false,
+          "short": null,
+          "type": "string"
+        },
+        {
+          "choices": null,
+          "default": false,
+          "flag": "--seal",
+          "help": "Atomically seal target wave if CERTIFIED.",
+          "name": "seal",
+          "required": false,
+          "short": null,
+          "type": "boolean"
         }
       ],
       "path": [
@@ -2923,6 +3168,16 @@
           "required": true,
           "short": null,
           "type": "string"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--wave",
+          "help": "Target wave identifier.",
+          "name": "wave",
+          "required": false,
+          "short": null,
+          "type": "string"
         }
       ],
       "path": [
@@ -2931,7 +3186,7 @@
       ]
     },
     {
-      "help": "Launch Step 6 Data Vault 2.0 synthesis (`VaultBuildReq` carries only `policy`).",
+      "help": "Launch Step 6 Data Vault 2.0 synthesis (supports `--policy`, `--wave`, and `--seal`).",
       "http_method": "POST",
       "http_route": "/api/v1/projects/{project_id}/runs",
       "options": [
@@ -2954,6 +3209,26 @@
           "required": false,
           "short": null,
           "type": "string"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--wave",
+          "help": "Target wave identifier.",
+          "name": "wave",
+          "required": false,
+          "short": null,
+          "type": "string"
+        },
+        {
+          "choices": null,
+          "default": false,
+          "flag": "--seal",
+          "help": "Atomically seal target wave if CERTIFIED.",
+          "name": "seal",
+          "required": false,
+          "short": null,
+          "type": "boolean"
         },
         {
           "choices": null,
@@ -3170,6 +3445,16 @@
         },
         {
           "choices": null,
+          "default": null,
+          "flag": "--wave",
+          "help": "Target wave identifier.",
+          "name": "wave",
+          "required": false,
+          "short": null,
+          "type": "string"
+        },
+        {
+          "choices": null,
           "default": false,
           "flag": "--wait",
           "help": "Poll until run finishes or pauses.",
@@ -3238,7 +3523,7 @@
     {
       "help": "Inspect Step 6 vault governance, active wave, open Holds, and waived rules.",
       "http_method": "GET",
-      "http_route": "/api/v1/projects/{project_id}/runs",
+      "http_route": "/api/v1/projects/{project_id}/vault/status",
       "options": [
         {
           "choices": null,
@@ -3288,6 +3573,16 @@
           "help": "Project identifier.",
           "name": "project",
           "required": true,
+          "short": null,
+          "type": "string"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--wave",
+          "help": "Target wave identifier.",
+          "name": "wave",
+          "required": false,
           "short": null,
           "type": "string"
         }
@@ -3348,6 +3643,16 @@
           "flag": "--waiver-id",
           "help": "",
           "name": "waiver_id",
+          "required": false,
+          "short": null,
+          "type": "string"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--wave",
+          "help": "Target wave identifier.",
+          "name": "wave",
           "required": false,
           "short": null,
           "type": "string"

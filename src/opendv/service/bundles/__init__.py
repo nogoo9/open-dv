@@ -2,10 +2,6 @@
 
 from __future__ import annotations
 
-from opendv.service.bundles._bundle_ports import (
-    BundleSecretStorePort,
-    BundleStateStorePort,
-)
 from opendv.service.bundles.exporter import BundleMode, export_project_bundle
 from opendv.service.bundles.importer import ConflictPolicy, import_project_bundle
 from opendv.service.bundles.zip_guard import (
@@ -28,8 +24,6 @@ __all__ = [
     "MAX_COMPRESSION_RATIO",
     "RATIO_CHECK_THRESHOLD_BYTES",
     "BundleMode",
-    "BundleSecretStorePort",
-    "BundleStateStorePort",
     "ConflictPolicy",
     "VerifiedBundle",
     "export_project_bundle",

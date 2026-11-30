@@ -42,6 +42,8 @@ from opendv.models.pii_tokenizer import (
     REDACTED_LEAK_RE,
     ensure_no_redacted_placeholder,
 )
+from opendv.models.project import RevisionMetadata
+from opendv.models.project_spi import ArtifactKind, ProjectChangeSet
 from opendv.models.sources import DocumentMap, ExternalMcpServerSpec, PageMapSpec
 from opendv.models.vault_ir import (
     BusinessKeyPart,
@@ -63,6 +65,7 @@ from opendv.service._mcp_scout_tools import scout_read_document_pages
 from opendv.service._mcp_tools import BrokerToolContext
 from opendv.service.secrets import KeyringSecretStore, scoped_env_first
 from opendv.service.workflows._discovery_run_ctx import build_source_and_doc_context
+from opendv.service.workflows._discovery_wave_ops import make_json_write_op
 from opendv.service.workflows._modeling_stateless_helpers import merge_profile_bundle
 from opendv.service.workflows._vault_helpers import load_verifier_inputs
 from opendv.service.workflows.modeling_stateless import (
@@ -693,19 +696,27 @@ def test_modeling_mode2_vault_helpers_page_keys_and_offline_core_bundle_fallback
     ws, state_dir = _setup_isolated_cli_env(tmp_path, monkeypatch)
     svc = OpenDVService(ws, state_dir=state_dir)
     svc.init_project(ProjectInitReq(project_id="p_m2_keys", domain_namespace="asset_management"))
-    from opendv.models.project import RevisionMetadata
 
     ont = GraphAOntology(ontology_version="1.0.0", domain_namespace="asset_management", concepts=[])
-    svc.state_manager.save_revision(
-        "p_m2_keys",
-        revision_id="ont-v1",
-        rev_kind="ontology_version",
-        rev_key="ont-v1",
-        parent_rev_id=None,
-        payload=ont,
-        metadata=RevisionMetadata(actor="human", reason="init"),
+    view_m2 = svc.project_service.get_project_view("p_m2_keys")
+    svc.project_service.commit_changeset(
+        ProjectChangeSet(
+            project_id="p_m2_keys",
+            required_lease_epoch=view_m2.lease_fence_epoch,
+            expected_revisions={f"{ArtifactKind.ONTOLOGY}:default": view_m2.active_ontology_rev_id},
+            artifact_writes=[
+                make_json_write_op(
+                    revision_id="ont-v1",
+                    kind=ArtifactKind.ONTOLOGY,
+                    key="default",
+                    wave_id=view_m2.open_wave_id,
+                    parent_rev_id=view_m2.active_ontology_rev_id,
+                    payload=ont,
+                    metadata=RevisionMetadata(actor="human", reason="init"),
+                )
+            ],
+        )
     )
-    svc.state_manager.update_project_pointers("p_m2_keys", active_ontology_rev_id="ont-v1")
 
     local_pdf = ws / "custody.pdf"
     local_pdf.write_bytes(CUSTODY_PDF.read_bytes())
@@ -714,7 +725,9 @@ def test_modeling_mode2_vault_helpers_page_keys_and_offline_core_bundle_fallback
     svc.attach_source("p_m2_keys", SourceAttachReq(kind="sqlite", uri_or_filename=str(local_db)))
     pdf_src = svc.attach_source("p_m2_keys", SourceAttachReq(kind="pdf", uri_or_filename=str(local_pdf)))
 
-    _, _, _, _, _, _, ctx_live = load_verifier_inputs(svc.state_manager, ws, "p_m2_keys")
+    _, _, _, _, _, _, ctx_live = load_verifier_inputs(
+        svc.project_service, svc.runtime_store, ws, "p_m2_keys"
+    )
     assert ctx_live.metadata_only_binary_absent is False
     assert set(ctx_live.parsed_doc_pages[pdf_src.source_id].keys()) == {1, 2, 3, 4, 5, 6}
     p5 = ctx_live.parsed_doc_pages[pdf_src.source_id][5]
@@ -739,7 +752,7 @@ def test_modeling_mode2_vault_helpers_page_keys_and_offline_core_bundle_fallback
     off_svc = OpenDVService(off_ws, state_dir=tmp_path / "off_m2_state")
     off_svc.import_bundle(CORE_BUNDLE_ZIP, conflict="fail", allowed_roots=[REPO_ROOT, off_ws])
     _, _, _, _, _, _, ctx_off = load_verifier_inputs(
-        off_svc.state_manager, off_ws, "am-golden-w1"
+        off_svc.project_service, off_svc.runtime_store, off_ws, "am-golden-w1"
     )
     assert ctx_off.metadata_only_binary_absent is True
     assert ctx_off.parsed_doc_pages == {}
@@ -866,12 +879,15 @@ def test_adversarial_table_aba_and_cross_slice_redaction_across_grounding_scout_
         assert REDACTED_LEAK_RE.search(prompt) is None
 
     # Gap 2a: scout_read_document_pages (both empty cache and build_source_and_doc_context pre-fill)
-    _, pre_pages, _ = build_source_and_doc_context(svc.state_manager, "p_aba", ws, parsing_service=psvc)
+    _, pre_pages, _ = build_source_and_doc_context(
+        svc.project_service, "p_aba", ws, parsing_service=psvc
+    )
     for initial_pages in ({}, pre_pages):
         ctx = BrokerToolContext(
             project_id="p_aba",
             run_id="run-gap2",
-            state_store=svc.state_manager,
+            project_service=svc.project_service,
+            runtime_store=svc.runtime_store,
             parsing_service=psvc,
             parsed_pages={k: dict(v) for k, v in initial_pages.items()},
         )
@@ -900,7 +916,7 @@ def test_adversarial_table_aba_and_cross_slice_redaction_across_grounding_scout_
             {"doc": {"$opendv_handle": "doc_page", "doc_id": sid, "page_number": 1}},
             project_id="p_aba",
             server=srv,
-            state_store=svc.state_manager,
+            project_service=svc.project_service,
         )
         assert "021000021" not in resolved["doc"]["masked_text"]
         assert MASKED_PII_TOKEN in resolved["doc"]["masked_text"]
@@ -910,13 +926,13 @@ def test_adversarial_table_aba_and_cross_slice_redaction_across_grounding_scout_
             {"doc": {"$opendv_handle": "doc_page", "doc_id": sid, "page_number": 1}},
             project_id="p_aba",
             server=srv,
-            state_store=svc.state_manager,
+            project_service=svc.project_service,
         )
         p2, _, _ = resolve_doc_page_handles(
             {"doc": {"$opendv_handle": "doc_page", "doc_id": sid, "page_number": 2}},
             project_id="p_aba",
             server=srv,
-            state_store=svc.state_manager,
+            project_service=svc.project_service,
         )
         combined = p1["doc"]["masked_text"] + "\n" + p2["doc"]["masked_text"]
         assert "123-45-6789" not in combined

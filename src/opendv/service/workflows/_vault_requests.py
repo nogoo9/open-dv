@@ -1,0 +1,376 @@
+"""Step 6 CEGAR DVModelingRequest assembly and Hold/Horizon resume preparation."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping, Sequence
+from pathlib import Path
+from typing import cast
+
+from opendv.agents import AgentHarnessPort
+from opendv.agents.pack_loader import load_modeling_guide
+from opendv.modeling import (
+    DVModelingRequest,
+    DVModelingResult,
+    ModelingCheckpointStore,
+    ModelingControlReader,
+    ModelingEventSink,
+    ModelingHarnessPort,
+    ModelingResumeInput,
+    WaveEvolutionInput,
+)
+from opendv.models.events import RunCheckpointRecord
+from opendv.models.ontology import GraphAOntology
+from opendv.models.policy import CEGAR_POLICY_SPECS, CegarPolicy, HarnessBudget, ModelTier
+from opendv.models.project import (
+    EvolutionLockSpec,
+    HorizonAssumptionSpec,
+    ProjectSettingsSnapshot,
+    TrustedWorkspaceSpec,
+)
+from opendv.models.project_spi import ProjectView, WaveRecord
+from opendv.models.sources import SourceProfile
+from opendv.models.vault_ir_certified import CertifiedVaultIR
+from opendv.models.wire_dtos_discovery import HoldAnswersReq, RunStateResp
+from opendv.models.wire_dtos_vault import VaultBuildReq
+from opendv.project.core.service import ProjectService
+from opendv.project.spi import RuntimeCoordinationStore
+from opendv.service.parsing_svc import ParsingService
+from opendv.service.secrets import KeyringSecretStore
+from opendv.service.workflows._discovery_wave_ops import resolve_wave_record
+from opendv.service.workflows._run_adapters import (
+    ServiceControlSignalReader,
+    ServiceModelingPackLoader,
+    ServiceRunCheckpointStore,
+    ServiceRunEventSink,
+    coalesce_prior_state_budget,
+    coalesce_snapshot_budget,
+    wrap_modeling_harness,
+)
+from opendv.service.workflows._vault_revisions import resolve_pre_steer_fallback
+from opendv.storage.prover.duckdb_prover import DuckDbProverAdapter
+from opendv.verifier import VerifierContext
+
+
+def resolve_target_and_prior_wave(
+    view: ProjectView,
+    wave_id: str | None,
+) -> tuple[WaveRecord | None, WaveRecord | None]:
+    """Resolve target WaveRecord and its strictly preceding SEALED WaveRecord."""
+    if wave_id is not None:
+        target_wave = resolve_wave_record(view, wave_id)
+    elif view.open_wave_id is not None:
+        target_wave = resolve_wave_record(view, view.open_wave_id)
+    elif view.latest_sealed_wave_id is not None:
+        target_wave = resolve_wave_record(view, view.latest_sealed_wave_id)
+    else:
+        target_wave = None
+
+    prior_candidates = [
+        w
+        for w in view.waves
+        if w.status == "SEALED" and (target_wave is None or w.wave_number < target_wave.wave_number)
+    ]
+    prior_wave = max(prior_candidates, key=lambda w: w.wave_number, default=None)
+    return target_wave, prior_wave
+
+
+def resolve_step6_v7_tier(policy: CegarPolicy, snap: ProjectSettingsSnapshot) -> ModelTier:
+    """Enforce FRONTIER_CRITIC under strict CEGAR policy regardless of snapshot setting."""
+    return "FRONTIER_CRITIC" if policy == "strict" else snap.v7_critic_tier
+
+
+def _assemble_modeling_request(
+    project_service: ProjectService,
+    runtime_store: RuntimeCoordinationStore,
+    workspace_root: Path,
+    *,
+    view: ProjectView,
+    run_id: str,
+    policy: CegarPolicy,
+    harness: AgentHarnessPort | ModelingHarnessPort,
+    ontology: GraphAOntology,
+    profiles: Sequence[SourceProfile],
+    clusters: Sequence[tuple[str, Sequence[str]]],
+    locks: EvolutionLockSpec | None,
+    prior_ir: CertifiedVaultIR | None,
+    assumptions: Sequence[HorizonAssumptionSpec],
+    ctx: VerifierContext,
+    guide_text: str,
+    trusted_workspaces: Sequence[TrustedWorkspaceSpec],
+    model_overrides: Mapping[str, str] | None,
+    prior_wave_id: str | None = None,
+    wave_override: int | None = None,
+    business_context_hints: str | None = None,
+    ckpt_store: ServiceRunCheckpointStore | None = None,
+    resume: ModelingResumeInput | None = None,
+    explicit_budget: HarnessBudget | None = None,
+    v7_critic_tier: ModelTier | None = None,
+) -> DVModelingRequest:
+    return DVModelingRequest(
+        run_id=run_id,
+        project_id=view.project_id,
+        ontology=ontology,
+        profiles=profiles,
+        clusters=clusters,
+        policy=policy,
+        budget=explicit_budget,
+        harness=wrap_modeling_harness(harness),
+        pack_loader=ServiceModelingPackLoader(
+            workspace_root=workspace_root,
+            trusted_workspaces=trusted_workspaces,
+        ),
+        prover=DuckDbProverAdapter(),
+        verifier_ctx=ctx,
+        event_sink=cast(
+            ModelingEventSink, ServiceRunEventSink(runtime_store, view.project_id)
+        ),
+        control_reader=cast(
+            ModelingControlReader, ServiceControlSignalReader(runtime_store, view.project_id)
+        ),
+        checkpoint_store=cast(
+            ModelingCheckpointStore,
+            ckpt_store
+            or ServiceRunCheckpointStore(
+                runtime_store, view.project_id, project_service=project_service
+            ),
+        ),
+        modeling_preferences=view.settings_snapshot.modeling_preferences,
+        business_context_hints=business_context_hints,
+        guide_markdown=guide_text,
+        cdc_volatility_by_table=dict(ctx.cdc_volatility_by_table) or None,
+        fk_turnover_by_table=dict(ctx.fk_turnover_by_table) or None,
+        source_rows_by_table=ctx.source_rows_by_table,
+        table_sample_flags=ctx.table_sample_flags,
+        real_row_proving=ctx.real_row_proving,
+        persisted_waivers=list(ctx.persisted_waivers),
+        horizon_assumptions=list(assumptions),
+        wave=WaveEvolutionInput(
+            evolution_locks=locks,
+            prior_certified_ir=prior_ir,
+            prior_wave_id=prior_wave_id,
+            wave_number_override=wave_override,
+        ),
+        resume=resume or ModelingResumeInput(),
+        v7_critic_tier=v7_critic_tier
+        if v7_critic_tier is not None
+        else resolve_step6_v7_tier(policy, view.settings_snapshot),
+        model_overrides=model_overrides,
+    )
+
+
+def build_initial_modeling_request(
+    project_service: ProjectService,
+    runtime_store: RuntimeCoordinationStore,
+    workspace_root: Path,
+    *,
+    view: ProjectView,
+    run_id: str,
+    req: VaultBuildReq,
+    harness: AgentHarnessPort | ModelingHarnessPort,
+    secret_store: KeyringSecretStore | None = None,
+    trusted_workspaces: Sequence[TrustedWorkspaceSpec] = (),
+    model_overrides: Mapping[str, str] | None = None,
+    parsing_service: ParsingService | None = None,
+    wave_id: str | None = None,
+) -> DVModelingRequest:
+    """Hydrate initial Step 6 DVModelingRequest from ProjectService, runtime store, and req."""
+    from opendv.service.workflows._vault_helpers import load_verifier_inputs
+
+    snap = view.settings_snapshot
+    effective_policy: CegarPolicy = req.policy or snap.cegar_policy
+    eff_budget = coalesce_snapshot_budget(CEGAR_POLICY_SPECS[effective_policy].budget, snap)
+    v7_tier = resolve_step6_v7_tier(effective_policy, snap)
+    eff_overrides = (
+        dict(model_overrides)
+        if model_overrides is not None
+        else (dict(snap.model_overrides) or None)
+    )
+    target_wave, prior_wave = resolve_target_and_prior_wave(view, wave_id or view.open_wave_id)
+    eff_wave_id = target_wave.wave_id if target_wave is not None else None
+    ontology, profiles, clusters, locks, prior_ir, assumptions, ctx = load_verifier_inputs(
+        project_service,
+        runtime_store,
+        workspace_root,
+        view.project_id,
+        wave_id=eff_wave_id,
+        secret_store=secret_store,
+        real_row_proving_override=req.real_row_proving,
+        cdc_volatility_by_table=req.cdc_volatility_by_table,
+        fk_turnover_by_table=req.fk_turnover_by_table,
+        parsing_service=parsing_service,
+    )
+    guide_text, _ = load_modeling_guide(
+        workspace_root=workspace_root,
+        trusted_workspaces=trusted_workspaces,
+    )
+    eff_hints = (
+        req.business_context_hints
+        if req.business_context_hints is not None
+        else snap.business_context_hints
+    )
+    return _assemble_modeling_request(
+        project_service,
+        runtime_store,
+        workspace_root,
+        view=view,
+        run_id=run_id,
+        policy=effective_policy,
+        harness=harness,
+        ontology=ontology,
+        profiles=profiles,
+        clusters=clusters,
+        locks=locks,
+        prior_ir=prior_ir,
+        assumptions=assumptions,
+        ctx=ctx.model_copy(update={"policy": effective_policy}),
+        guide_text=guide_text,
+        trusted_workspaces=trusted_workspaces,
+        model_overrides=eff_overrides,
+        prior_wave_id=prior_wave.wave_id if prior_wave is not None else None,
+        wave_override=target_wave.wave_number if target_wave is not None else None,
+        business_context_hints=eff_hints,
+        explicit_budget=eff_budget,
+        v7_critic_tier=v7_tier,
+    )
+
+
+def prepare_resume_cegar_request(
+    project_service: ProjectService,
+    runtime_store: RuntimeCoordinationStore,
+    workspace_root: Path,
+    *,
+    project_id: str,
+    run_id: str,
+    policy: CegarPolicy,
+    harness: AgentHarnessPort | ModelingHarnessPort,
+    prior_res: DVModelingResult | None,
+    ckpt_store: ServiceRunCheckpointStore | None = None,
+    checkpoint: RunCheckpointRecord | None = None,
+    hold_answers: HoldAnswersReq | None = None,
+    secret_store: KeyringSecretStore | None = None,
+    trusted_workspaces: Sequence[TrustedWorkspaceSpec] = (),
+    model_overrides: Mapping[str, str] | None = None,
+    revert_to_pre_steer: bool = False,
+    prior_state: RunStateResp | None = None,
+    parsing_service: ParsingService | None = None,
+    wave_id: str | None = None,
+) -> tuple[str | None, str | None, DVModelingRequest]:
+    """Hydrate DVModelingRequest for Hold resume, Revert, or in-place V8 Horizon upgrade."""
+    from opendv.service.workflows._vault_helpers import load_verifier_inputs
+
+    view = project_service.get_project_view(project_id)
+    target_wave, prior_wave = resolve_target_and_prior_wave(view, wave_id or view.open_wave_id)
+    eff_wave_id = target_wave.wave_id if target_wave is not None else None
+    ontology, profiles, clusters, locks, prior_ir, assumptions, ctx = load_verifier_inputs(
+        project_service,
+        runtime_store,
+        workspace_root,
+        project_id,
+        wave_id=eff_wave_id,
+        secret_store=secret_store,
+        parsing_service=parsing_service,
+    )
+    guide_text, _ = load_modeling_guide(
+        workspace_root=workspace_root,
+        trusted_workspaces=trusted_workspaces,
+    )
+    wave_override = (
+        prior_res.wave_number
+        if prior_res is not None
+        else (target_wave.wave_number if target_wave is not None else None)
+    )
+    if prior_res is not None and prior_res.horizon_assumptions:
+        merged_assumptions = {a.assumption_id: a for a in assumptions}
+        for a in prior_res.horizon_assumptions:
+            merged_assumptions[a.assumption_id] = a
+        assumptions = list(merged_assumptions.values())
+
+    sig_watermark = (
+        len(runtime_store.poll_control_signals(project_id, run_id))
+        if checkpoint is None
+        else 0
+    )
+    snap = view.settings_snapshot
+    v7_tier = resolve_step6_v7_tier(policy, snap)
+    base_budget = CEGAR_POLICY_SPECS[policy].budget
+    budget: HarnessBudget | None
+    if checkpoint is not None:
+        if "budget_max_turns" in checkpoint.resume_payload:
+            budget = None
+        else:
+            run_rows = runtime_store.list_run_states(project_id, "run_state", run_id=run_id)
+            init_state = (
+                RunStateResp.model_validate_json(run_rows[0].payload_json)
+                if run_rows
+                else prior_state
+            )
+            budget = coalesce_prior_state_budget(base_budget, init_state)
+    elif prior_state is not None:
+        budget = coalesce_prior_state_budget(base_budget, prior_state)
+    else:
+        budget = coalesce_snapshot_budget(base_budget, snap)
+
+    eff_overrides = (
+        dict(model_overrides)
+        if model_overrides is not None
+        else (dict(snap.model_overrides) or None)
+    )
+    fb_draft, fb_cert = resolve_pre_steer_fallback(
+        project_service,
+        runtime_store,
+        project_id,
+        run_id,
+        prior_res,
+        checkpoint,
+        revert_requested=revert_to_pre_steer,
+    )
+    req = _assemble_modeling_request(
+        project_service,
+        runtime_store,
+        workspace_root,
+        view=view,
+        run_id=run_id,
+        policy=policy,
+        harness=harness,
+        ontology=ontology,
+        profiles=profiles,
+        clusters=clusters,
+        locks=locks,
+        prior_ir=prior_ir,
+        assumptions=assumptions,
+        ctx=ctx.model_copy(
+            update={
+                "policy": policy,
+                "prior_certified_ir": prior_ir,
+                "evolution_locks": locks,
+            }
+        ),
+        guide_text=guide_text,
+        trusted_workspaces=trusted_workspaces,
+        model_overrides=eff_overrides,
+        prior_wave_id=prior_wave.wave_id if prior_wave is not None else None,
+        wave_override=wave_override,
+        business_context_hints=snap.business_context_hints,
+        ckpt_store=ckpt_store,
+        resume=ModelingResumeInput(
+            checkpoint=checkpoint,
+            hold_answers=hold_answers,
+            revert_to_pre_steer=revert_to_pre_steer,
+            resumed_draft_ir=prior_res.draft_ir if prior_res else None,
+            resumed_certified_ir=prior_res.certified_ir if prior_res else None,
+            pre_steer_fallback_draft_ir=fb_draft,
+            pre_steer_fallback_certified_ir=fb_cert,
+            last_sig_seq=sig_watermark,
+        ),
+        explicit_budget=budget,
+        v7_critic_tier=v7_tier,
+    )
+    return view.active_ontology_rev_id, eff_wave_id, req
+
+
+__all__ = [
+    "build_initial_modeling_request",
+    "prepare_resume_cegar_request",
+    "resolve_step6_v7_tier",
+    "resolve_target_and_prior_wave",
+]

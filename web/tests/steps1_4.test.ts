@@ -256,7 +256,9 @@ describe("Step 1 · Scope, Seeds & Baseline Dropzone", () => {
 			project_id: "am-ibor-2026",
 			domain_namespace: "asset_management",
 			active_ontology_rev_id: null,
-			active_wave_id: null,
+			open_wave_id: null,
+			latest_sealed_wave_id: null,
+			active_vault_ir_rev_id: null,
 			has_active_lease: true,
 			source_count: 1,
 			table_count: 2,
@@ -418,7 +420,7 @@ describe("Step 1 · Scope, Seeds & Baseline Dropzone", () => {
 });
 
 describe("Step 2 · Connectors, Uploads, Inline Domain Notes & Recovery", () => {
-	test("UAT-V27-S2-01..07 enforces upload limits, 0 mount probes, LOCK-W00N & recovery dialogs", async () => {
+	test("UAT-V27-S2-01..07 enforces upload limits, 0 mount probes, LOCK-wave-N & recovery dialogs", async () => {
 		const calls: string[] = [];
 		const srcLocked = {
 			source_id: "src-locked",
@@ -427,7 +429,7 @@ describe("Step 2 · Connectors, Uploads, Inline Domain Notes & Recovery", () => 
 			status: "METADATA_ONLY_BINARY_ABSENT" as const,
 			table_count: 1,
 			page_count: 0,
-			locked_in_wave: "W001",
+			locked_in_wave: "wave-1",
 			attached_at: "2026-01-01T00:00:00Z",
 			connector_config: {
 				adapter_id: "sqlite",
@@ -623,7 +625,7 @@ describe("Step 2 · Connectors, Uploads, Inline Domain Notes & Recovery", () => 
 		await submitForm(noteForm);
 		expect(cap.note).toBe("custody-rules.md");
 
-		expect(host.textContent).toContain("LOCK-W001");
+		expect(host.textContent).toContain("LOCK-wave-1");
 		expect(btn(host, "Detach")?.disabled).toBe(true);
 
 		const inspBefore = calls.filter((c) =>

@@ -25,6 +25,7 @@ from opendv.models.wire_dtos_vault import (
     StorageTargetReq,
     TargetBundleResp,
     VaultBuildReq,
+    VaultStatusResp,
     VaultVerifyResp,
     WaiverSubmitReq,
 )
@@ -51,13 +52,22 @@ async def build_vault(
 ) -> RunStateResp:
     svc = get_service(request)
     effective_policy = body.policy or svc.get_project(project_id).settings_snapshot.cegar_policy
+    if body.seal and effective_policy in ("fast", "symbolic_only"):
+        raise OpenDVError(
+            f"Cannot seal wave with policy '{effective_policy}'; "
+            "requires 'balanced' or 'strict'.",
+            error_code=ErrorCode.VERIFICATION_GATE_FAILED,
+            context={"policy": effective_policy, "reason": "seal_requires_certified_policy"},
+        )
     task_mgr = get_task_manager(request)
     run_id = f"run6-{uuid.uuid4().hex[:10]}"
     return await task_mgr.launch_run(
         svc,
         project_id,
         run_id,
-        lambda rid: svc.build_vault(project_id, body, run_id=rid),
+        lambda rid: svc.build_vault(
+            project_id, body, run_id=rid, wave_id=body.wave_id, seal=body.seal
+        ),
         step="step6",
         policy=effective_policy,
     )
@@ -170,7 +180,7 @@ async def submit_horizon_steering(
         svc,
         project_id,
         rid,
-        lambda r: svc.submit_horizon_steering(project_id, r, body),
+        lambda r: svc.submit_horizon_steering(project_id, r, body, wave_id=body.wave_id),
         step="step6",
         policy=prior_state.policy,
         allow_sync_failure_cleanup=False,
@@ -184,7 +194,7 @@ async def submit_horizon_steering(
 def submit_vault_waiver(
     request: Request, project_id: str, body: WaiverSubmitReq
 ) -> AntiPatternJustification:
-    return get_service(request).submit_vault_waiver(project_id, body)
+    return get_service(request).submit_vault_waiver(project_id, body, wave_id=body.wave_id)
 
 
 @router.get("/projects/{project_id}/runs/{rid}/guided-view", response_model=GuidedRunView)
@@ -193,13 +203,33 @@ def get_guided_view(request: Request, project_id: str, rid: str) -> GuidedRunVie
 
 
 @router.get("/projects/{project_id}/vault/ir", response_model=CertifiedVaultIR)
-def get_vault_ir(request: Request, project_id: str) -> CertifiedVaultIR:
-    return get_service(request).get_vault_ir(project_id)
+def get_vault_ir(
+    request: Request,
+    project_id: str,
+    wave_id: str | None = Query(default=None),
+) -> CertifiedVaultIR:
+    return get_service(request).get_vault_ir(project_id, wave_id=wave_id)
+
+
+@router.get("/projects/{project_id}/vault/status", response_model=VaultStatusResp)
+def get_vault_status(
+    request: Request,
+    project_id: str,
+    run_id: str | None = Query(default=None),
+    holds_only: bool = Query(default=False),
+) -> VaultStatusResp:
+    return get_service(request).get_vault_status(
+        project_id, run_id=run_id, holds_only=holds_only
+    )
 
 
 @router.post("/projects/{project_id}/vault/verify", response_model=VaultVerifyResp)
-def verify_vault(request: Request, project_id: str) -> VaultVerifyResp:
-    return get_service(request).verify_vault(project_id)
+def verify_vault(
+    request: Request,
+    project_id: str,
+    wave_id: str | None = Query(default=None),
+) -> VaultVerifyResp:
+    return get_service(request).verify_vault(project_id, wave_id=wave_id)
 
 
 @router.get(
@@ -227,14 +257,16 @@ def list_external_mcp_receipts(
 def compile_target(
     request: Request, project_id: str, body: StorageCompileReq
 ) -> TargetBundleResp | list[TargetBundleResp]:
-    return get_service(request).compile_target(project_id, body)
+    return get_service(request).compile_target(project_id, body, wave_id=body.wave_id)
 
 
 @router.post("/projects/{project_id}/storage/migrate", response_model=MigrationApplyResp)
 def migrate_target(
     request: Request, project_id: str, body: StorageTargetReq
 ) -> MigrationApplyResp:
-    return get_service(request).migrate_target(project_id, body)
+    return get_service(request).migrate_target(
+        project_id, body, wave_id=body.wave_id, seal=body.seal
+    )
 
 
 @router.post(
@@ -244,7 +276,7 @@ def migrate_target(
 def regenerate_target(
     request: Request, project_id: str, body: StorageTargetReq
 ) -> MigrationApplyResp:
-    return get_service(request).regenerate_target(project_id, body)
+    return get_service(request).regenerate_target(project_id, body, wave_id=body.wave_id)
 
 
 @router.post("/projects/{project_id}/storage/query", response_model=SqlQueryResult)

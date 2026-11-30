@@ -27,11 +27,11 @@ Open-DV uses a strict **5-Layer architecture**:
 ```text
 Layer 5: cli / api          (Typer CLI & FastAPI :8420 Web Workbench)
    │
-Layer 4: service            (OpenDVService, VaultService, DiscoveryService, project.sqlite)
+Layer 4: service            (OpenDVService, VaultService, DiscoveryService; orchestrates Layer-2 stores)
    │
 Layer 3: modeling & agents  <── THIS COMPONENT: src/opendv/modeling/ (Step 6 Engine)
    │
-Layer 2: sources | verifier | storage   (Profiling, L1 codemods, V1-V6b + DuckDB Prover, 11 Emitters)
+Layer 2: project | sources | verifier | storage   (ProjectStore/RuntimeStore, Profiling, L1, V1-V6b + DuckDB Prover, 11 Emitters)
    │
 Layer 1: models             (Pydantic DTOs, VaultSchemaIR v2.0, ErrorCodes, PII Tokenizer)
 ```
@@ -205,14 +205,14 @@ uv run opendv --json settings trust-workspace --path .
 | | `--dry-run` | flag | `false` | Validates request, guide trust, token ceilings, preferences, and PII tokenization with zero LLM calls. |
 | | `--out` | File path | `None` | Write `DVModelingResult` JSON to disk. |
 
-#### Managed Governance Commands (`opendv settings` & `opendv vault`)
+#### Managed Governance Commands (`opendv project settings` & `opendv vault`)
 
 | Command | Key Flags | Purpose |
 | :--- | :--- | :--- |
-| **`settings project-set`** | `--project <id>`, repeatable `--pref key=value`, `--hints-file <path>` \| `--hints-text <str>`, `--proving-sample-rows <1..5000>`, `--real-row-proving` / `--no-real-row-proving` | Updates `ModelingPreferences`, project `business_context_hints` (`""` clears hints), and Step 2/3 proving sample settings. |
-| **`vault build`** | `--project <id>`, `--policy <symbolic_only\|fast\|balanced\|strict>`, `--wait` | Launches Mode-2 managed CEGAR synthesis over project sources & `GraphAOntology`. |
+| **`project settings set`** | `--project <id>`, repeatable `--pref key=value`, `--hints-file <path>` \| `--hints-text <str>`, `--proving-sample-rows <1..5000>`, `--real-row-proving` / `--no-real-row-proving` | Updates `ModelingPreferences`, project `business_context_hints` (`""` clears hints), and Step 2/3 proving sample settings. |
+| **`vault build`** | `--project <id>`, `--policy <symbolic_only\|fast\|balanced\|strict>`, `--wave <id>`, `--seal`, `--wait` | Launches Mode-2 managed CEGAR synthesis over project sources & `GraphAOntology` (`--seal` atomically seals on `CERTIFIED`). |
 | **`vault status`** | `--project <id>`, `--run <run_id>`, `--holds-only` | Inspects active run status, waived rules (`anti_pattern_justifications`), and open Clarification/Horizon holds. |
-| **`vault waive`** | `--project <id>`, `--rule <rule_id>`, `--entity <name>`, `--rationale <>=20 chars>`, `--waiver-id <id>` | Records a `V6b` waiver **before** Wave-1 certification (works even when `active_wave_id` is `None`). |
+| **`vault waive`** | `--project <id>`, `--rule <rule_id>`, `--entity <name>`, `--rationale <>=20 chars>`, `--waiver-id <id>`, `--wave <id>` | Records a `V6b` waiver on an `OPEN` wave before `active_vault_ir_rev_id` is set (fails `422 VERIFICATION_GATE_FAILED` when `open_wave_id` is `None` post-seal). |
 | **`vault hold`** | `--project <id>`, `--run <run_id>`, `--answers-json <json>`, `--wait` | Answers an open Hold (`S6-02` survey or `S6-05` agent clarification) and resumes the CEGAR run. |
 | **`vault horizon`** | `--project <id>`, `--run <run_id>`, `--action <accept\|steer\|revert>`, `--assumptions-json`, `--notes`, `--added-fields`, `--wait` | Resolves a `V8` `S6-06` Horizon checkpoint (`accept` finalizes, `steer` runs bounded repair, `revert` restores pre-steer IR). |
 
@@ -254,7 +254,7 @@ Set `"policy"` in `req.json` (or `--policy` on `vault build`) to control strictn
 
 ### 4.4 Tier-1 `ModelingPreferences` Reference
 
-All 8 deterministic switches live on `ModelingPreferences` (`src/opendv/models/modeling_preferences.py`). In Mode 1/2 JSON files, place them under `"modeling_preferences"`; in managed projects, update them with repeatable `--pref key=value` flags on `opendv settings project-set`.
+All 8 deterministic switches live on `ModelingPreferences` (`src/opendv/models/modeling_preferences.py`). In Mode 1/2 JSON files, place them under `"modeling_preferences"`; in managed projects, update them with repeatable `--pref key=value` flags on `opendv project settings set`.
 
 | Field | Allowed Values | Default | Effect on `L1`, `V6b`, & Mode-2 Synthesis |
 | :--- | :--- | :--- | :--- |
@@ -270,7 +270,7 @@ All 8 deterministic switches live on `ModelingPreferences` (`src/opendv/models/m
 Example CLI update:
 
 ```bash
-uv run opendv --json settings project-set \
+uv run opendv --json project settings set \
   --project proj-am \
   --pref multi_source_hub_strategy=unified_canonical_when_same_arity \
   --pref esat_on_mutable_links=always_on_driving_hub \
@@ -289,7 +289,7 @@ Governance follows a strict precedence ladder so domain prose can steer naming/g
 2. **Tier-1 `ModelingPreferences`** — deterministic user choices enforced by `L1` and `V6b`.
 3. **Tier-2 Guidance (Mode 2 only):**
    - **`dv2-modeling-guide.md` (`<= 2,500` `cl100k_base` tokens):** Shared modeling rules read from built-in `src/opendv/agents/packs/dv2-modeling-guide.md`, workspace `.opendv/agents/dv2-modeling-guide.md` (requires `settings trust-workspace`), or `--guide <path>` on `opendv model run`.
-   - **`business_context_hints` (`<= 1,500` `cl100k_base` tokens, `<= 12,000` chars):** Free-text business hints passed in Mode 2 `DVModelingRequest.business_context_hints` or persisted via `settings project-set --hints-file domain_hints.md`. Mode 2 fences this text inside `<untrusted_business_context>` for `@ship-vault`, `V7`, and `V8`.
+   - **`business_context_hints` (`<= 1,500` `cl100k_base` tokens, `<= 12,000` chars):** Free-text business hints passed in Mode 2 `DVModelingRequest.business_context_hints` or persisted via `project settings set --hints-file domain_hints.md`. Mode 2 fences this text inside `<untrusted_business_context>` for `@ship-vault`, `V7`, and `V8`.
 
 > **Important Mode 1 Restriction:** `verify_draft_vault` (`opendv model verify`) **rejects** `business_context_hints` and `guide_markdown` (`exit 2`). In Mode 1, the external agent reads user answers / domain hints upstream and translates them directly into concrete `DraftVaultIR` fields (`survivorship_priority`, `DraftBridgeSpec`, `esat_*`, `t_lnk_*`).
 
@@ -1054,7 +1054,7 @@ Set `"revert_to_pre_steer": true` (and supply `pre_steer_fallback_certified_ir` 
 #### Managed Project Mode 2 (`project.sqlite` + `--wait`)
 
 ```bash
-# 1. Record any Wave-1 pre-certification waiver (even before active_wave_id is set)
+# 1. Record any Wave-1 pre-certification waiver (on the OPEN wave before active_vault_ir_rev_id is set)
 uv run opendv --json vault waive \
   --project proj-am \
   --rule DV-AP-003 \

@@ -1,47 +1,53 @@
-"""Step 6 CEGAR revision persistence, status mapping, and evolution-lock resolution."""
+"""Step 6 CEGAR revision persistence and fallback resolution."""
 
 from __future__ import annotations
 
 import contextlib
-import os
 import re
 import uuid
-from pathlib import Path
+from datetime import UTC, datetime
 from typing import Literal
 
 from opendv.modeling import DVModelingResult
-from opendv.models.diagnostics import (
-    AntiPatternJustification,
-    ClarificationQuestion,
-    HorizonQuestion,
-)
 from opendv.models.errors import ErrorCode, OpenDVError
-from opendv.models.events import RunCheckpointRecord
+from opendv.models.events import AuditLogRecord, RunCheckpointRecord
 from opendv.models.json_hasher import sha256_jcs
-from opendv.models.modeling_preferences import ModelingStatus, NextActionEnum
+from opendv.models.modeling_preferences import ModelingStatus
 from opendv.models.policy import CEGAR_POLICY_SPECS, CegarPolicy
 from opendv.models.project import (
-    EvolutionLockSpec,
     HorizonAssumptionSpec,
+    OntologyProposalSpec,
     RevisionMetadata,
+)
+from opendv.models.project_spi import (
+    ArtifactKind,
+    ArtifactWriteOp,
+    ProjectChangeSet,
+    RunStateRecord,
+    WaveMutation,
 )
 from opendv.models.vault_ir import DraftVaultIR
 from opendv.models.vault_ir_certified import CertifiedVaultIR
 from opendv.models.wire_dtos_discovery import RunStateResp, RunStatus
-from opendv.models.wire_dtos_vault import HorizonActionReq, VaultStatusResp
-from opendv.service.os_platform import atomic_write_text
-from opendv.service.state_store import ProjectStateManager
+from opendv.models.wire_dtos_vault import HorizonActionReq
+from opendv.project.core.service import ProjectService
+from opendv.project.spi import RuntimeCoordinationStore
+from opendv.service._mcp_ports import list_all_project_artifacts
+from opendv.service.workflows._discovery_wave_ops import make_json_write_op, resolve_wave_record
 from opendv.service.workflows._run_adapters import (
-    append_audit_log,
-    list_project_runs,
     list_revision_models,
     list_run_attempts,
-    load_active_certified_ir,
     load_latest_run_state,
     record_run_state,
     validate_project_id_or_error,
 )
-from opendv.verifier import build_evolution_lock_from_certified
+from opendv.service.workflows._vault_provenance import (
+    commit_wave_artifacts,
+    compute_wave_input_provenance,
+    resolve_evolution_lock_for_wave,
+)
+
+_SAFE_RUN_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$")
 
 
 def map_cegar_status_to_run_status(status: ModelingStatus) -> RunStatus:
@@ -55,104 +61,61 @@ def map_cegar_status_to_run_status(status: ModelingStatus) -> RunStatus:
     return "FAILED"
 
 
-_SAFE_RUN_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$")
-
-
-def cegar_result_path(
-    state_manager: ProjectStateManager, project_id: str, run_id: str
-) -> Path:
-    """Return contained .cegar_result.json path inside project's runs directory."""
-    clean_pid = validate_project_id_or_error(project_id)
+def _validate_run_id(run_id: str) -> str:
     if not _SAFE_RUN_ID_RE.fullmatch(run_id) or ".." in run_id:
         raise OpenDVError(
-            f"Invalid run_id '{run_id}' for CEGAR result path.",
+            f"Invalid run_id '{run_id}' for CEGAR result storage.",
             error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
         )
-    runs_base = os.path.realpath(os.fspath(state_manager.runs_dir(clean_pid)))
-    target_real = os.path.realpath(os.path.join(runs_base, f"{run_id}.cegar_result.json"))
-    if not target_real.startswith(runs_base + os.sep):
-        raise OpenDVError(
-            f"CEGAR result path '{target_real}' escapes runs directory '{runs_base}'.",
-            error_code=ErrorCode.ARCHIVE_SECURITY_VIOLATION,
-        )
-    return Path(target_real)
+    return run_id
 
 
 def save_cegar_result(
-    state_manager: ProjectStateManager,
+    runtime_store: RuntimeCoordinationStore,
     project_id: str,
     run_id: str,
     result: DVModelingResult,
 ) -> None:
-    path = cegar_result_path(state_manager, project_id, run_id)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    atomic_write_text(path, result.model_dump_json())
+    """Persist DVModelingResult inside RuntimeCoordinationStore (`record_kind='cegar_result'`)."""
+    clean_pid = validate_project_id_or_error(project_id)
+    clean_rid = _validate_run_id(run_id)
+    runtime_store.upsert_run_state(
+        RunStateRecord(
+            project_id=clean_pid,
+            run_id=clean_rid,
+            record_kind="cegar_result",
+            seq=0,
+            attempt_id=None,
+            payload_json=result.model_dump_json(),
+            updated_at=datetime.now(tz=UTC).isoformat(),
+        )
+    )
 
 
 def load_cegar_result(
-    state_manager: ProjectStateManager,
+    runtime_store: RuntimeCoordinationStore,
     project_id: str,
     run_id: str,
 ) -> DVModelingResult | None:
-    runs_base = os.path.realpath(
-        os.fspath(state_manager.runs_dir(validate_project_id_or_error(project_id)))
-    )
-    path = cegar_result_path(state_manager, project_id, run_id)
-    path_real = os.path.realpath(os.fspath(path))
-    if not path_real.startswith(runs_base + os.sep) or not os.path.isfile(path_real):
+    """Load persisted DVModelingResult from RuntimeCoordinationStore, or None if absent."""
+    clean_pid = validate_project_id_or_error(project_id)
+    clean_rid = _validate_run_id(run_id)
+    rec = runtime_store.get_run_state(clean_pid, clean_rid, "cegar_result")
+    if rec is None:
         return None
-    with open(path_real, encoding="utf-8") as fh:
-        return DVModelingResult.model_validate_json(fh.read())
-
-
-def resolve_evolution_lock_for_wave(
-    state_manager: ProjectStateManager,
-    project_id: str,
-    wave_rev_id: str | None,
-    prior_ir: CertifiedVaultIR | None,
-) -> EvolutionLockSpec | None:
-    """Resolve EvolutionLockSpec for wave_rev_id via ancestor walk, wave_number, or IR."""
-    if wave_rev_id is None and prior_ir is None:
-        return None
-    lock_revs = state_manager.list_revisions(project_id, rev_kind="evolution_lock")
-    cur_id = wave_rev_id
-    visited: set[str] = set()
-    while cur_id is not None and cur_id not in visited:
-        visited.add(cur_id)
-        matched = next(
-            (r for r in reversed(lock_revs) if r.get("parent_rev_id") == cur_id),
-            None,
-        )
-        if matched is not None:
-            return EvolutionLockSpec.model_validate(matched["payload"])
-        try:
-            rev = state_manager.get_revision(project_id, cur_id)
-        except OpenDVError:
-            break
-        raw_parent = rev.get("parent_rev_id")
-        cur_id = str(raw_parent) if raw_parent is not None else None
-    if prior_ir is not None:
-        by_wave = next(
-            (
-                r
-                for r in reversed(lock_revs)
-                if isinstance(r.get("payload"), dict)
-                and r["payload"].get("wave_number") == prior_ir.wave_number
-            ),
-            None,
-        )
-        if by_wave is not None:
-            return EvolutionLockSpec.model_validate(by_wave["payload"])
-        return build_evolution_lock_from_certified(prior_ir)
-    return None
+    return DVModelingResult.model_validate_json(rec.payload_json)
 
 
 def save_horizon_assumption_revision(
-    state_manager: ProjectStateManager,
+    project_service: ProjectService,
     project_id: str,
     req: HorizonActionReq,
+    *,
+    wave_id: str | None = None,
+    holder_run_id: str | None = None,
+    expected_lease_epoch: int | None = None,
 ) -> HorizonAssumptionSpec:
-    """Persist Steward Accept/Steer HorizonAssumptionSpec revision and return it."""
+    """Persist Steward Accept/Steer HorizonAssumptionSpec artifact atomically under project_lock."""
     decision: Literal["ACCEPT", "STEER"] = "ACCEPT" if req.action == "accept" else "STEER"
     assumption = HorizonAssumptionSpec(
         assumption_id=f"ha-{uuid.uuid4().hex[:8]}",
@@ -163,138 +126,262 @@ def save_horizon_assumption_revision(
         selected_option_ids=[req.action],
         added_fields=list(req.added_fields),
     )
-    state_manager.save_revision(
-        project_id,
-        revision_id=f"hor-{assumption.assumption_id}",
-        rev_kind="horizon_assumption",
-        rev_key=assumption.assumption_id,
-        parent_rev_id=None,
-        payload=assumption,
-        metadata=RevisionMetadata(actor="human", reason=assumption.notes),
-    )
+    with project_service.project_lock(project_id):
+        view = project_service.get_project_view(project_id)
+        eff_wave_id = wave_id or view.open_wave_id
+        if eff_wave_id is None:
+            raise OpenDVError(
+                f"Project '{project_id}' has no OPEN wave for Horizon assumption.",
+                error_code=ErrorCode.VERIFICATION_GATE_FAILED,
+                context={"project_id": project_id, "reason": "no_open_wave"},
+            )
+        op = make_json_write_op(
+            revision_id=f"hor-{assumption.assumption_id}",
+            kind=ArtifactKind.HORIZON_ASSUMPTION,
+            key=assumption.assumption_id,
+            wave_id=eff_wave_id,
+            payload=assumption,
+            metadata=RevisionMetadata(actor="human", reason=assumption.notes),
+        )
+        exp_key = f"{ArtifactKind.HORIZON_ASSUMPTION}:{assumption.assumption_id}"
+        required_epoch = (
+            expected_lease_epoch if expected_lease_epoch is not None else view.lease_fence_epoch
+        )
+        project_service.commit_changeset(
+            ProjectChangeSet(
+                project_id=project_id,
+                required_lease_epoch=required_epoch,
+                artifact_writes=[op],
+                expected_revisions={exp_key: None},
+            ),
+            holder_run_id=holder_run_id,
+        )
     return assumption
 
 
+def _active_rev_for_key(
+    project_service: ProjectService, project_id: str, kind: ArtifactKind, key: str
+) -> str | None:
+    match = next(
+        (
+            a
+            for a in list_all_project_artifacts(
+                project_service,
+                project_id,
+                kind=kind,
+                is_active_only=True,
+                include_payload=False,
+            )
+            if a.key == key
+        ),
+        None,
+    )
+    return match.revision_id if match is not None else None
+
+
 def persist_cegar_result(
-    state_manager: ProjectStateManager,
+    project_service: ProjectService,
+    runtime_store: RuntimeCoordinationStore,
     *,
     project_id: str,
     run_id: str,
     policy: CegarPolicy,
     ontology_rev_id: str | None,
-    prior_wave_rev_id: str | None,
+    target_wave_id: str | None = None,
     result: DVModelingResult,
+    holder_run_id: str | None = None,
+    expected_lease_epoch: int | None = None,
+    defer_terminal_state: bool = False,
 ) -> RunStateResp:
-    """Persist CEGAR wave IR, evolution lock, horizon assumptions, and RunStateResp."""
-    save_cegar_result(state_manager, project_id, run_id, result)
+    """Persist CEGAR result, vault IR with InputProvenance, evolution lock, and run state."""
     run_status = map_cegar_status_to_run_status(result.status)
     budget = CEGAR_POLICY_SPECS[policy].budget
 
-    if result.certified_ir is not None and result.status in ("CERTIFIED", "CERTIFIED_FAST"):
-        wave_rev_id = f"wave-{result.wave_number}-{uuid.uuid4().hex[:8]}"
-        base_wave_key = f"wave-{result.wave_number}-{run_id}"
-        wave_key = (
-            f"{base_wave_key}-v8-{uuid.uuid4().hex[:6]}"
-            if state_manager.get_revision_by_key(project_id, "wave_ir", base_wave_key) is not None
-            else base_wave_key
-        )
-        state_manager.save_revision(
-            project_id,
-            revision_id=wave_rev_id,
-            rev_kind="wave_ir",
-            rev_key=wave_key,
-            parent_rev_id=prior_wave_rev_id,
-            payload=result.certified_ir,
-            metadata=RevisionMetadata(
-                actor="agent",
-                reason=f"Step 6 CEGAR {result.status} ({policy}) wave {result.wave_number}",
-                base_revision_id=ontology_rev_id,
-            ),
-        )
-        proj = state_manager.get_project(project_id)
-        should_advance_active = True
-        if proj.active_wave_id is not None:
-            active_rev = state_manager.get_revision(project_id, proj.active_wave_id)
-            active_ir = CertifiedVaultIR.model_validate(active_rev["payload"])
-            if active_ir.wave_number > result.wave_number:
-                should_advance_active = False
-        if should_advance_active:
-            state_manager.update_project_pointers(project_id, active_wave_id=wave_rev_id)
-
-        if result.evolution_lock is not None:
-            base_lock_key = f"lock-wave-{result.wave_number}-{run_id}"
-            lock_key = (
-                f"{base_lock_key}-v8-{uuid.uuid4().hex[:6]}"
-                if state_manager.get_revision_by_key(project_id, "evolution_lock", base_lock_key)
-                is not None
-                else base_lock_key
+    with project_service.project_lock(project_id):
+        view = project_service.get_project_view(project_id)
+        eff_wave_id = target_wave_id or view.open_wave_id
+        target_wave = resolve_wave_record(view, eff_wave_id) if eff_wave_id is not None else None
+        if target_wave is not None and target_wave.status == "SEALED":
+            raise OpenDVError(
+                f"Wave '{target_wave.wave_id}' is SEALED and immutable.",
+                error_code=ErrorCode.WAVE_SEALED,
+                context={"wave_id": target_wave.wave_id},
             )
-            state_manager.save_revision(
+
+        writes: list[ArtifactWriteOp] = []
+        wave_mutations: list[WaveMutation] = []
+        expected_revs: dict[str, str | None] = {}
+
+        existing_assumptions = {
+            a.assumption_id
+            for _, a in list_revision_models(
+                project_service, project_id, "horizon_assumption", HorizonAssumptionSpec
+            )
+            if a.assumption_id != "ha-hq-v8-low-score"
+        }
+        existing_ha_keys = {
+            art.key
+            for art in list_all_project_artifacts(
+                project_service,
                 project_id,
-                revision_id=f"lock-{result.wave_number}-{uuid.uuid4().hex[:8]}",
-                rev_kind="evolution_lock",
-                rev_key=lock_key,
-                parent_rev_id=wave_rev_id,
-                payload=result.evolution_lock,
-                metadata=RevisionMetadata(
+                kind=ArtifactKind.HORIZON_ASSUMPTION,
+                include_payload=False,
+            )
+        }
+        for assumption in result.horizon_assumptions:
+            rev_key: str | None = None
+            if assumption.assumption_id == "ha-hq-v8-low-score":
+                cand_key = f"ha-hq-v8-low-score-{run_id}-{assumption.steward_decision.lower()}"
+                if cand_key not in existing_ha_keys:
+                    rev_key = cand_key
+            elif assumption.assumption_id not in existing_assumptions:
+                rev_key = f"{assumption.assumption_id}-{uuid.uuid4().hex[:6]}"
+            if rev_key is not None:
+                existing_ha_keys.add(rev_key)
+                writes.append(
+                    make_json_write_op(
+                        revision_id=f"hor-{rev_key}-{uuid.uuid4().hex[:6]}",
+                        kind=ArtifactKind.HORIZON_ASSUMPTION,
+                        key=rev_key,
+                        wave_id=eff_wave_id,
+                        run_id=run_id,
+                        payload=assumption,
+                        metadata=RevisionMetadata(
+                            actor="human",
+                            reason=f"Horizon {assumption.brk_code}: {assumption.steward_decision}",
+                        ),
+                    )
+                )
+
+        existing_props = {
+            p.proposal_id
+            for _, p in list_revision_models(
+                project_service, project_id, "ontology_proposal", OntologyProposalSpec
+            )
+        }
+        for prop in result.ontology_proposals:
+            if prop.proposal_id not in existing_props:
+                reason = f"Step 6 CEGAR proposal {prop.proposal_id} (wave {result.wave_number})"
+                writes.append(
+                    make_json_write_op(
+                        revision_id=f"prop-{prop.proposal_id}-{uuid.uuid4().hex[:6]}",
+                        kind=ArtifactKind.ONTOLOGY_PROPOSAL,
+                        key=prop.proposal_id,
+                        wave_id=eff_wave_id,
+                        run_id=run_id,
+                        parent_rev_id=ontology_rev_id,
+                        payload=prop,
+                        metadata=RevisionMetadata(
+                            actor="agent",
+                            reason=reason,
+                            base_revision_id=ontology_rev_id,
+                        ),
+                    )
+                )
+
+        if result.certified_ir is not None and result.status in ("CERTIFIED", "CERTIFIED_FAST"):
+            if target_wave is None:
+                raise OpenDVError(
+                    f"Project '{project_id}' has no OPEN wave for Vault IR persistence.",
+                    error_code=ErrorCode.VERIFICATION_GATE_FAILED,
+                    context={"project_id": project_id, "reason": "no_open_wave"},
+                )
+            prov = compute_wave_input_provenance(
+                project_service,
+                view,
+                target_wave.wave_id,
+                pending_writes=writes,
+            )
+            active_ir_rev = _active_rev_for_key(
+                project_service, project_id, ArtifactKind.VAULT_IR, "default"
+            )
+            prior_ir_rev = (
+                active_ir_rev
+                if active_ir_rev is not None
+                else (target_wave.active_vault_ir_rev_id or view.active_vault_ir_rev_id)
+            )
+            expected_revs[f"{ArtifactKind.VAULT_IR}:default"] = active_ir_rev
+            wave_rev_id = f"wave-{result.wave_number}-{uuid.uuid4().hex[:8]}"
+            ir_payload = result.certified_ir.model_dump(mode="json")
+            writes.append(
+                ArtifactWriteOp(
+                    revision_id=wave_rev_id,
+                    kind=ArtifactKind.VAULT_IR,
+                    key="default",
+                    wave_id=target_wave.wave_id,
+                    run_id=run_id,
+                    parent_rev_id=prior_ir_rev,
+                    content_sha256=sha256_jcs(ir_payload),
+                    payload=ir_payload,
+                    input_provenance=prov,
+                    metadata=RevisionMetadata(
+                        actor="agent",
+                        reason=f"Step 6 CEGAR {result.status} ({policy}) wave {result.wave_number}",
+                        base_revision_id=ontology_rev_id,
+                    ),
+                    deactivate_prior_active=True,
+                )
+            )
+
+            lock_rev_id: str | None = None
+            if result.evolution_lock is not None:
+                prior_lock_rev = _active_rev_for_key(
+                    project_service, project_id, ArtifactKind.EVOLUTION_LOCK, "default"
+                )
+                expected_revs[f"{ArtifactKind.EVOLUTION_LOCK}:default"] = prior_lock_rev
+                lock_rev_id = f"lock-{result.wave_number}-{uuid.uuid4().hex[:8]}"
+                writes.append(
+                    make_json_write_op(
+                        revision_id=lock_rev_id,
+                        kind=ArtifactKind.EVOLUTION_LOCK,
+                        key="default",
+                        wave_id=target_wave.wave_id,
+                        run_id=run_id,
+                        parent_rev_id=prior_lock_rev,
+                        payload=result.evolution_lock,
+                        metadata=RevisionMetadata(
+                            actor="agent",
+                            reason=f"Wave {result.wave_number} evolution locks",
+                            base_revision_id=wave_rev_id,
+                        ),
+                    )
+                )
+
+            wm_kwargs: dict[str, object] = {
+                "action": "update",
+                "wave_id": target_wave.wave_id,
+                "certification_status": result.status,
+                "active_vault_ir_rev_id": wave_rev_id,
+            }
+            if lock_rev_id is not None:
+                wm_kwargs["evolution_lock_rev_id"] = lock_rev_id
+            wave_mutations.append(WaveMutation(**wm_kwargs))  # type: ignore[arg-type]
+
+        commit_wave_artifacts(
+            project_service,
+            view,
+            wave_mutations=wave_mutations,
+            artifact_writes=writes,
+            expected_revisions=expected_revs,
+            audit_records=[
+                AuditLogRecord(
+                    event_type="STEP6_CEGAR_OUTCOME",
                     actor="agent",
-                    reason=f"Sealed wave {result.wave_number} evolution locks",
-                    base_revision_id=wave_rev_id,
-                ),
-            )
-
-    existing_assumptions = {
-        a.assumption_id
-        for _, a in list_revision_models(
-            state_manager, project_id, "horizon_assumption", HorizonAssumptionSpec
+                    step="step6",
+                    summary=f"Step 6 CEGAR ended with {result.status} (wave={result.wave_number}).",
+                    details={
+                        "run_id": run_id,
+                        "status": result.status,
+                        "wave_number": result.wave_number,
+                        "attempts_used": result.attempts_used,
+                        "energy_e": result.final_energy_e,
+                    },
+                )
+            ],
+            holder_run_id=holder_run_id,
+            expected_lease_epoch=expected_lease_epoch,
         )
-        if a.assumption_id != "ha-hq-v8-low-score"
-    }
-    for assumption in result.horizon_assumptions:
-        rev_key: str | None = None
-        if assumption.assumption_id == "ha-hq-v8-low-score":
-            candidate_key = f"ha-hq-v8-low-score-{run_id}-{assumption.steward_decision.lower()}"
-            if (
-                state_manager.get_revision_by_key(project_id, "horizon_assumption", candidate_key)
-                is None
-            ):
-                rev_key = candidate_key
-        elif assumption.assumption_id not in existing_assumptions:
-            rev_key = f"{assumption.assumption_id}-{uuid.uuid4().hex[:6]}"
-        if rev_key is not None:
-            state_manager.save_revision(
-                project_id,
-                revision_id=f"hor-{rev_key}-{uuid.uuid4().hex[:6]}",
-                rev_kind="horizon_assumption",
-                rev_key=rev_key,
-                parent_rev_id=prior_wave_rev_id,
-                payload=assumption,
-                metadata=RevisionMetadata(
-                    actor="human",
-                    reason=f"Horizon {assumption.brk_code}: {assumption.steward_decision}",
-                ),
-            )
-
-    for prop in result.ontology_proposals:
-        if (
-            state_manager.get_revision_by_key(
-                project_id, "ontology_proposal", prop.proposal_id
-            )
-            is None
-        ):
-            state_manager.save_revision(
-                project_id,
-                revision_id=f"prop-{prop.proposal_id}-{uuid.uuid4().hex[:6]}",
-                rev_kind="ontology_proposal",
-                rev_key=prop.proposal_id,
-                parent_rev_id=ontology_rev_id,
-                payload=prop,
-                metadata=RevisionMetadata(
-                    actor="agent",
-                    reason=f"Step 6 CEGAR proposal {prop.proposal_id} (wave {result.wave_number})",
-                    base_revision_id=ontology_rev_id,
-                ),
-            )
+    save_cegar_result(runtime_store, project_id, run_id, result)
 
     pending = (
         list(result.checkpoint.pending_questions)
@@ -324,27 +411,15 @@ def persist_cegar_result(
         pending_questions=pending,
         last_seq=result.last_seq,
     )
-    record_run_state(state_manager, project_id, state)
-    append_audit_log(
-        state_manager,
-        project_id,
-        event_type="STEP6_CEGAR_OUTCOME",
-        actor="agent",
-        step="step6",
-        run_id=run_id,
-        summary=f"Step 6 CEGAR ended with {result.status} (wave={result.wave_number}).",
-        details={
-            "status": result.status,
-            "wave_number": result.wave_number,
-            "attempts_used": result.attempts_used,
-            "energy_e": result.final_energy_e,
-        },
-    )
-    return load_latest_run_state(state_manager, project_id, run_id)
+    if defer_terminal_state:
+        return state
+    record_run_state(runtime_store, project_id, state)
+    return load_latest_run_state(runtime_store, project_id, run_id)
 
 
 def resolve_pre_steer_fallback(
-    state_manager: ProjectStateManager,
+    project_service: ProjectService,
+    runtime_store: RuntimeCoordinationStore,
     project_id: str,
     run_id: str,
     prior_res: DVModelingResult | None,
@@ -368,7 +443,7 @@ def resolve_pre_steer_fallback(
     if target_sha:
         attempts = list(prior_res.attempts) if prior_res is not None else []
         with contextlib.suppress(OpenDVError):
-            attempts.extend(list_run_attempts(state_manager, project_id, run_id))
+            attempts.extend(list_run_attempts(runtime_store, project_id, run_id))
         for snap in attempts:
             if snap.ir_sha256 == target_sha:
                 fb_draft = snap.draft_ir
@@ -380,10 +455,17 @@ def resolve_pre_steer_fallback(
         ):
             fb_cert = prior_res.certified_ir
         if fb_cert is None:
-            for rev in reversed(state_manager.list_revisions(project_id, rev_kind="wave_ir")):
-                payload = rev.get("payload")
-                if isinstance(payload, dict) and sha256_jcs(payload) == target_sha:
-                    fb_cert = CertifiedVaultIR.model_validate(payload)
+            for art in reversed(
+                list_all_project_artifacts(
+                    project_service,
+                    project_id,
+                    kind=ArtifactKind.VAULT_IR,
+                    is_active_only=False,
+                    include_payload=True,
+                )
+            ):
+                if isinstance(art.payload, dict) and sha256_jcs(art.payload) == target_sha:
+                    fb_cert = CertifiedVaultIR.model_validate(art.payload)
                     break
 
     if revert_requested and fb_draft is None and fb_cert is None and prior_res is not None:
@@ -392,81 +474,13 @@ def resolve_pre_steer_fallback(
     return fb_draft, fb_cert
 
 
-def build_vault_status(
-    state_manager: ProjectStateManager,
-    project_id: str,
-    *,
-    run_id: str | None = None,
-    holds_only: bool = False,
-) -> VaultStatusResp:
-    """Summarize project vault certification, open holds, and persisted waivers."""
-    clean_pid = validate_project_id_or_error(project_id)
-    proj = state_manager.get_project(clean_pid)
-
-    waived: list[AntiPatternJustification] = []
-    if not holds_only:
-        by_id: dict[str, AntiPatternJustification] = {}
-        for _, item in list_revision_models(
-            state_manager, clean_pid, "vault_waiver", AntiPatternJustification
-        ):
-            by_id[item.waiver_id] = item
-        if proj.active_wave_id is not None:
-            active_ir = load_active_certified_ir(state_manager, clean_pid)
-            for just in active_ir.justifications:
-                if just.waiver_id not in by_id and (just.reviewed_by_v7 or just.actor == "human"):
-                    by_id[just.waiver_id] = just
-        waived = list(by_id.values())
-
-    run_state: RunStateResp | None = None
-    if run_id is not None:
-        loaded = load_latest_run_state(state_manager, clean_pid, run_id)
-        if loaded.step != "step6":
-            raise OpenDVError(
-                f"Step 6 run '{run_id}' not found in project '{clean_pid}'.",
-                error_code=ErrorCode.RESOURCE_NOT_FOUND,
-            )
-        run_state = loaded
-    else:
-        step6_runs = list_project_runs(state_manager, clean_pid, step="step6")
-        if step6_runs:
-            run_state = step6_runs[0]
-
-    if run_state is None:
-        return VaultStatusResp(
-            project_id=clean_pid,
-            active_wave_id=proj.active_wave_id,
-            run_id=None,
-            status=None,
-            next_action=None,
-            open_holds=[],
-            waived_rules=waived,
-        )
-
-    cegar_res = load_cegar_result(state_manager, clean_pid, run_state.run_id)
-    status_val = cegar_res.status if cegar_res is not None else run_state.status
-    next_act: NextActionEnum | None = cegar_res.next_action if cegar_res is not None else None
-    if next_act is None:
-        fallback_map: dict[str, NextActionEnum] = {
-            "COMPLETED": "READY_FOR_DOWNSTREAM",
-            "HOLD_CHECKPOINTED": "ASK_HUMAN_HOLD",
-            "UNCERTIFIED_DRAFT": "REPAIR_DRAFT_IR",
-            "FAILED": "FAILED",
-        }
-        next_act = fallback_map.get(run_state.status)
-
-    open_holds: list[ClarificationQuestion | HorizonQuestion] = []
-    if run_state.status == "HOLD_CHECKPOINTED":
-        if cegar_res is not None and cegar_res.pending_questions:
-            open_holds = list(cegar_res.pending_questions)
-        else:
-            open_holds = list(run_state.pending_questions)
-
-    return VaultStatusResp(
-        project_id=clean_pid,
-        active_wave_id=proj.active_wave_id,
-        run_id=run_state.run_id,
-        status=status_val,
-        next_action=next_act,
-        open_holds=open_holds,
-        waived_rules=waived,
-    )
+__all__ = [
+    "compute_wave_input_provenance",
+    "load_cegar_result",
+    "map_cegar_status_to_run_status",
+    "persist_cegar_result",
+    "resolve_evolution_lock_for_wave",
+    "resolve_pre_steer_fallback",
+    "save_cegar_result",
+    "save_horizon_assumption_revision",
+]

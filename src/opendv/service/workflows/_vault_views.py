@@ -1,4 +1,4 @@
-"""Guided UX view projection helper for Step 6 Vault workflows."""
+"""Vault status summary and Guided UX view projection helpers for Step 6."""
 
 from __future__ import annotations
 
@@ -7,32 +7,170 @@ from typing import Literal
 from opendv.models.diagnostics import (
     AntiPatternJustification,
     ClarificationQuestion,
-    VerifierDiagnostic,
+    HorizonQuestion,
 )
+from opendv.models.errors import ErrorCode, OpenDVError
+from opendv.models.modeling_preferences import NextActionEnum
+from opendv.models.project_spi import ArtifactKind
+from opendv.models.vault_ir_certified import CertifiedVaultIR
 from opendv.models.wire_dtos_discovery import RunStateResp
-from opendv.models.wire_dtos_vault import GuidedRunView
+from opendv.models.wire_dtos_vault import GuidedRunView, VaultStatusResp
+from opendv.project.core.service import ProjectService
+from opendv.project.spi import RuntimeCoordinationStore
+from opendv.service._mcp_ports import list_all_project_artifacts
 from opendv.service.guided_translator import GuidedUxTranslator
-from opendv.service.state_store import ProjectStateManager, ServiceRunCheckpointStore
 from opendv.service.workflows._run_adapters import (
+    ServiceRunCheckpointStore,
     list_project_runs,
-    list_revision_models,
     load_active_certified_ir,
     load_latest_run_state,
+    validate_project_id_or_error,
 )
 from opendv.service.workflows._vault_revisions import load_cegar_result
 
 
+def _load_waivers_for_wave(
+    project_service: ProjectService,
+    project_id: str,
+    eff_wave_id: str | None,
+) -> dict[str, AntiPatternJustification]:
+    by_id: dict[str, AntiPatternJustification] = {}
+    for art in list_all_project_artifacts(
+        project_service, project_id, kind=ArtifactKind.VAULT_WAIVER, include_payload=True
+    ):
+        if art.payload is None:
+            continue
+        if eff_wave_id is not None and art.wave_id not in (eff_wave_id, None):
+            continue
+        item = AntiPatternJustification.model_validate(art.payload)
+        by_id[item.waiver_id] = item
+    return by_id
+
+
+def build_vault_status(
+    project_service: ProjectService,
+    runtime_store: RuntimeCoordinationStore,
+    project_id: str,
+    *,
+    run_id: str | None = None,
+    holds_only: bool = False,
+) -> VaultStatusResp:
+    """Summarize project vault certification, wave pointers, open holds, and waivers."""
+    clean_pid = validate_project_id_or_error(project_id)
+    view = project_service.get_project_view(clean_pid)
+    open_wave = (
+        next((w for w in view.waves if w.wave_id == view.open_wave_id), None)
+        if view.open_wave_id is not None
+        else None
+    )
+    sealed_wave = (
+        next((w for w in view.waves if w.wave_id == view.latest_sealed_wave_id), None)
+        if view.latest_sealed_wave_id is not None
+        else None
+    )
+    cert_status = (
+        open_wave.certification_status
+        if open_wave is not None
+        else (sealed_wave.certification_status if sealed_wave is not None else None)
+    )
+    eff_wave = open_wave or sealed_wave
+
+    waived: list[AntiPatternJustification] = []
+    if not holds_only:
+        by_id = _load_waivers_for_wave(
+            project_service, clean_pid, eff_wave.wave_id if eff_wave is not None else None
+        )
+        eff_ir_rev_id = (
+            eff_wave.active_vault_ir_rev_id if eff_wave is not None else None
+        ) or view.active_vault_ir_rev_id
+        if eff_ir_rev_id is not None:
+            ir_env = project_service.get_artifact(
+                clean_pid, revision_id=eff_ir_rev_id, include_payload=True
+            )
+            if ir_env.payload is not None:
+                active_ir = CertifiedVaultIR.model_validate(ir_env.payload)
+                for just in active_ir.justifications:
+                    if just.waiver_id not in by_id and (
+                        just.reviewed_by_v7 or just.actor == "human"
+                    ):
+                        by_id[just.waiver_id] = just
+        waived = list(by_id.values())
+
+    run_state: RunStateResp | None = None
+    if run_id is not None:
+        loaded = load_latest_run_state(runtime_store, clean_pid, run_id)
+        if loaded.step != "step6":
+            raise OpenDVError(
+                f"Step 6 run '{run_id}' not found in project '{clean_pid}'.",
+                error_code=ErrorCode.RESOURCE_NOT_FOUND,
+            )
+        run_state = loaded
+    else:
+        step6_runs = list_project_runs(
+            runtime_store, clean_pid, step="step6", project_service=project_service
+        )
+        if step6_runs:
+            run_state = step6_runs[0]
+
+    if run_state is None:
+        return VaultStatusResp(
+            project_id=clean_pid,
+            open_wave_id=view.open_wave_id,
+            latest_sealed_wave_id=view.latest_sealed_wave_id,
+            active_vault_ir_rev_id=view.active_vault_ir_rev_id,
+            certification_status=cert_status,
+            run_id=None,
+            status=None,
+            next_action=None,
+            open_holds=[],
+            waived_rules=waived,
+        )
+
+    cegar_res = load_cegar_result(runtime_store, clean_pid, run_state.run_id)
+    status_val = cegar_res.status if cegar_res is not None else run_state.status
+    next_act: NextActionEnum | None = cegar_res.next_action if cegar_res is not None else None
+    if next_act is None:
+        fallback_map: dict[str, NextActionEnum] = {
+            "COMPLETED": "READY_FOR_DOWNSTREAM",
+            "HOLD_CHECKPOINTED": "ASK_HUMAN_HOLD",
+            "UNCERTIFIED_DRAFT": "REPAIR_DRAFT_IR",
+            "FAILED": "FAILED",
+        }
+        next_act = fallback_map.get(run_state.status)
+
+    open_holds: list[ClarificationQuestion | HorizonQuestion] = []
+    if run_state.status == "HOLD_CHECKPOINTED":
+        if cegar_res is not None and cegar_res.pending_questions:
+            open_holds = list(cegar_res.pending_questions)
+        else:
+            open_holds = list(run_state.pending_questions)
+
+    return VaultStatusResp(
+        project_id=clean_pid,
+        open_wave_id=view.open_wave_id,
+        latest_sealed_wave_id=view.latest_sealed_wave_id,
+        active_vault_ir_rev_id=view.active_vault_ir_rev_id,
+        certification_status=cert_status,
+        run_id=run_state.run_id,
+        status=status_val,
+        next_action=next_act,
+        open_holds=open_holds,
+        waived_rules=waived,
+    )
+
+
 def build_vault_guided_view(
-    state_manager: ProjectStateManager,
+    project_service: ProjectService,
+    runtime_store: RuntimeCoordinationStore,
     translator: GuidedUxTranslator,
     project_id: str,
     run_id: str | None = None,
 ) -> GuidedRunView:
     """Project latest Step 4/6 state into plain-English GuidedRunView."""
-    proj = state_manager.get_project(project_id)
-    all_runs = list_project_runs(state_manager, project_id)
+    view = project_service.get_project_view(project_id)
+    all_runs = list_project_runs(runtime_store, project_id, project_service=project_service)
     if run_id is not None:
-        run_state = load_latest_run_state(state_manager, project_id, run_id)
+        run_state = load_latest_run_state(runtime_store, project_id, run_id)
     elif all_runs:
         run_state = all_runs[0]
     else:
@@ -41,7 +179,7 @@ def build_vault_guided_view(
             project_id=project_id,
             step="step6",
             status="QUEUED",
-            policy=proj.settings_snapshot.cegar_policy,
+            policy=view.settings_snapshot.cegar_policy,
             phase="awaiting_build",
             attempt=0,
             budget_turns_used=0,
@@ -53,33 +191,33 @@ def build_vault_guided_view(
         None,
     )
     cegar_res = (
-        load_cegar_result(state_manager, project_id, run_state.run_id)
+        load_cegar_result(runtime_store, project_id, run_state.run_id)
         if run_state.run_id != "idle"
         else None
     )
     ckpt = (
-        ServiceRunCheckpointStore(state_manager, project_id).load_checkpoint(run_state.run_id)
+        ServiceRunCheckpointStore(
+            runtime_store, project_id, project_service=project_service
+        ).load_checkpoint(run_state.run_id)
         if run_state.run_id != "idle"
         else None
     )
     cert_ir = cegar_res.certified_ir if cegar_res is not None else None
-    if cert_ir is None and proj.active_wave_id is not None:
-        cert_ir = load_active_certified_ir(state_manager, project_id)
-    diags: list[VerifierDiagnostic] = []
-    if cegar_res is not None and cegar_res.verifier_report is not None:
-        diags = list(cegar_res.verifier_report.all_diagnostics)
+    if cert_ir is None and view.active_vault_ir_rev_id is not None:
+        cert_ir = load_active_certified_ir(project_service, project_id)
+    diags = (
+        list(cegar_res.verifier_report.all_diagnostics)
+        if cegar_res is not None and cegar_res.verifier_report is not None
+        else []
+    )
     cert_status: Literal["UNCERTIFIED", "CERTIFIED_FAST", "CERTIFIED"] | None = None
     if cegar_res is not None and cegar_res.status in ("CERTIFIED", "CERTIFIED_FAST"):
         cert_status = cegar_res.status
     elif cert_ir is not None and run_state.status == "COMPLETED":
         cert_status = "CERTIFIED_FAST" if run_state.policy == "fast" else "CERTIFIED"
 
-    persisted_waiver_ids = [
-        w.waiver_id
-        for _, w in list_revision_models(
-            state_manager, project_id, "vault_waiver", AntiPatternJustification
-        )
-    ]
+    eff_wave_id = view.open_wave_id or view.latest_sealed_wave_id
+    persisted_waiver_ids = list(_load_waivers_for_wave(project_service, project_id, eff_wave_id))
     ir_waiver_ids = [j.waiver_id for j in cert_ir.justifications] if cert_ir is not None else []
     merged_waiver_ids = list(dict.fromkeys([*ir_waiver_ids, *persisted_waiver_ids]))
 
@@ -97,8 +235,8 @@ def build_vault_guided_view(
             if step4_held is not None
             else ()
         ),
-        ontology_rev_id=proj.active_ontology_rev_id,
-        policy=run_state.policy or proj.settings_snapshot.cegar_policy,
+        ontology_rev_id=view.active_ontology_rev_id,
+        policy=run_state.policy or view.settings_snapshot.cegar_policy,
         certification_status=cert_status,
         wave_number=cert_ir.wave_number if cert_ir is not None else 1,
         attempt=run_state.attempt,
@@ -107,4 +245,4 @@ def build_vault_guided_view(
     )
 
 
-__all__ = ["build_vault_guided_view"]
+__all__ = ["build_vault_guided_view", "build_vault_status"]

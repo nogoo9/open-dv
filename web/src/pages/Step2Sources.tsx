@@ -536,7 +536,7 @@ export function Step2Sources() {
 								Object.keys(evo.locked_source_columns ?? {}).some((tid) =>
 									tid.startsWith(`${raw.source_id}:`),
 								)
-									? `W${String(evo.wave_number).padStart(3, "0")}`
+									? `wave-${evo.wave_number}`
 									: null);
 							const s =
 								inferred === raw.locked_in_wave

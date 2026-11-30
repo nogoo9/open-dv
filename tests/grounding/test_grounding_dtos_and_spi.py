@@ -58,6 +58,7 @@ from opendv.models.grounding_spi import (
     TableRerankAssignment,
     TableRerankResult,
 )
+from opendv.models.json_hasher import sha256_jcs
 from opendv.models.ontology import (
     ConceptAttribute,
     ExternalMapping,
@@ -69,11 +70,11 @@ from opendv.models.ontology_deltas import (
     HUMAN_ONLY_OPS,
     SERVER_ONLY_OPS,
 )
-from opendv.models.project import ProjectSettingsSnapshot
+from opendv.models.project import ProjectSettingsSnapshot, RevisionMetadata
+from opendv.models.project_spi import ArtifactKind, ArtifactWriteOp, ProjectChangeSet
 from opendv.models.sources import ColumnProfile, ColumnShapeStats
 from opendv.models.vault_ir import DecimalType, map_sql_to_portable_type
-from opendv.service._state_ddl import VALID_RECORD_KINDS
-from opendv.service.state_store import ProjectStateManager
+from opendv.project import ProjectService, SqliteProjectStore, SqliteRuntimeStore
 from opendv.verifier import map_sql_to_portable_type as verifier_map_sql
 from opendv.verifier._l1_drift_and_bucket_a import map_sql_to_portable_type as l1_map_sql
 
@@ -360,7 +361,8 @@ def test_column_shape_stats_and_profile_validation() -> None:
 
 
 def test_grounding_receipt_and_sqlite_persistence(tmp_path: Path) -> None:
-    assert "grounding_receipt" in VALID_RECORD_KINDS
+    assert ArtifactKind.GROUNDING_RECEIPT == "core.grounding_receipt"
+    assert ArtifactKind.GROUNDING_RECEIPT in set(ArtifactKind)
 
     col_receipt = GroundingReceipt(
         target_kind="column",
@@ -416,19 +418,33 @@ def test_grounding_receipt_and_sqlite_persistence(tmp_path: Path) -> None:
             mapping_type="skos:exactMatch",
         )
 
-    mgr = ProjectStateManager(tmp_path / "ws")
-    mgr.initialize()
-    mgr.create_project("proj-gnd-01", "asset_management", ProjectSettingsSnapshot())
-    seq_id = mgr.append_event_or_receipt(
-        "proj-gnd-01",
-        record_kind="grounding_receipt",
-        run_id="run-1",
-        payload=col_receipt,
+    opendv_home = tmp_path / "ws" / ".opendv"
+    psvc = ProjectService(SqliteProjectStore(opendv_home), SqliteRuntimeStore(opendv_home))
+    psvc.init_project("proj-gnd-01", "asset_management", ProjectSettingsSnapshot())
+    rcpt_payload = col_receipt.model_dump(mode="json")
+    psvc.commit_changeset(
+        ProjectChangeSet(
+            project_id="proj-gnd-01",
+            required_lease_epoch=0,
+            artifact_writes=[
+                ArtifactWriteOp(
+                    revision_id=col_receipt.receipt_id,
+                    kind=ArtifactKind.GROUNDING_RECEIPT,
+                    key=col_receipt.receipt_id,
+                    run_id="run-1",
+                    content_sha256=sha256_jcs(rcpt_payload),
+                    payload=rcpt_payload,
+                    metadata=RevisionMetadata(actor="system", reason="test grounding receipt"),
+                    deactivate_prior_active=False,
+                )
+            ],
+        )
     )
-    assert seq_id >= 1
-    rows = mgr.list_events_or_receipts("proj-gnd-01", record_kind="grounding_receipt")
+    rows = psvc.list_artifacts(
+        "proj-gnd-01", kind=ArtifactKind.GROUNDING_RECEIPT, include_payload=True
+    ).items
     assert len(rows) == 1
-    restored = GroundingReceipt.model_validate(rows[0]["payload"])
+    restored = GroundingReceipt.model_validate(rows[0].payload)
     assert restored == col_receipt
 
 

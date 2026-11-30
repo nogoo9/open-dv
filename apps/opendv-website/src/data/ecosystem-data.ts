@@ -155,7 +155,7 @@ WHEN NOT MATCHED THEN INSERT *;`,
 		label: "Unified opendv CLI",
 		lang: "bash",
 		filename: "opendv_workflow.sh",
-		code: `# Unified Python CLI (in-process or --api-url http://127.0.0.1:8420) & 17-tool stdio MCP
+		code: `# Unified Python CLI (in-process or --api-url http://127.0.0.1:8420) & 37-tool stdio MCP
 uv run opendv project init --project am-ibor-2026 --namespace asset_management --starter-pack core_spine
 uv run opendv source attach --project am-ibor-2026 --kind sqlite --uri ./data/public_am/am_sec_treasury_ibor.sqlite
 uv run opendv ontology fibo-qa --query "How does FIBO model CustodyAccount?"

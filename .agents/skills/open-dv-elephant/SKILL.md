@@ -1,8 +1,8 @@
 ---
 name: open-dv-elephant
 description: >-
-  Loads curated open-dv V2 architectural context, the 14 non-negotiable Data Vault
-  2.0 invariants, 4-layer src/opendv/ DAG boundaries, and the EGM design sitemap
+  Loads curated open-dv V2 architectural context, the 15 non-negotiable Data Vault
+  2.0 invariants, 5-layer src/opendv/ DAG boundaries, and the EGM design sitemap
   (docs/designs/SITEMAP.md) for Elephant-Goldfish Model (EGM) sessions. Use
   before /egm-brainstorm, /egm-draft, /egm-review, /egm-bootstrap, or
   /egm-drift-report on open-dv, or when onboarding an architecture session.
@@ -29,16 +29,16 @@ Per EGM guidance, Goldfish reviewers (`egm-review` / `egm-brainstorm`) start wit
 
 - **Zero LLM SQL (`OBJ-01`):** Agents emit/repair declarative `OntologyDelta` (`34` ops) and `VaultSchemaIR v2.0` (`UniversalVaultSchemaIR`) proposals only; deterministic `src/opendv/storage/emitters/` generate physical SQL/orchestrator deliverables across `11` Step-7 targets.
 - **Deterministic Hashing & DV 2.0 History (`FR-VER-01`, `INV-01..06`, `EVO-01..08`):** Length-prefixed collision-free hashing (`Algorithm A.5`), `3-Tier BKCC`, insert-only Raw Vault, and additive-only evolution.
-- **4-Layer DAG & Fail-Closed Core (`REQ-CORE-01`):** Core logic lives in `src/opendv/` enforcing strict downward imports (`models` -> `sources`/`verifier`/`storage` -> `agents` -> `service` -> `api`/`cli`). `cli` never imports `api`; zero prod mocks or silent fallbacks (`REQ-MOCK-01`, `REQ-FAIL-01`).
-- **Contract & Transport Parity:** Unified `opendv` CLI (`53` subcommands across `11` groups), FastAPI REST/SSE (`70` `/api/v1` endpoints under `/api/v1/...`), `opendv mcp serve`, and React 19 Workbench (`web/`) align strictly on `schemas/v2/{cli-spec,error-codes,openapi,baseline-digests}.json` and `StrictModel` (`extra="forbid"`) DTOs (`34` `ErrorCode`s, `8` `CliExitCode`s).
+- **5-Layer DAG & Fail-Closed Core (`REQ-CORE-01`):** Core logic lives in `src/opendv/` enforcing strict downward imports (`models` -> `project`/`grounding`/`parsing`/`sources`/`verifier`/`storage` -> `agents`/`modeling` -> `service` -> `api`/`cli`). `cli` never imports `api`; non-`service` layers never import `opendv.project`; zero prod mocks or silent fallbacks (`REQ-MOCK-01`, `REQ-FAIL-01`).
+- **Contract & Transport Parity:** Unified `opendv` CLI (`72` subcommands across `13` groups), FastAPI REST/SSE (`/api/v1/...`), `opendv mcp serve --profile project|state|parsing|all --capability ...`, and React 19 Workbench (`web/`) align strictly on `schemas/v2/{cli-spec,error-codes,openapi,baseline-digests}.json` and `StrictModel` (`extra="forbid"`) DTOs (`36` `ErrorCode`s, `8` `CliExitCode`s).
 - **Workbench UX & Module Ceilings:** Loopback open access (`D18`, exit `40` on non-loopback without `--allow-remote-unauthenticated`), 4-tab `:8420` Workbench (`Project Workflow` 7-Step `Guided ⇄ Observatory` + `Budget Meter`, `DV Schema Explorer` `5-Zone Z0–Z4` + `information_mart`, `Run Explorer`, `Settings`), WCAG 2.1 AA tokens (`DESIGN.md`), and strictly `< 5,000` `cl100k_base` tokens per active module (`D16`).
 
 ## 3. V2 Consolidated Package & Frontend Map
 
-- **Layer 1 (`src/opendv/models/`):** Pydantic v2 `StrictModel` DTOs (`GraphAOntology`, `34`-op `OntologyDelta`, `VaultSchemaIR v2.0`, `ProjectState`), `34` `ErrorCode`s, `8` `CliExitCode`s, RFC 8785 `json_hasher`.
-- **Layer 2 (`src/opendv/{sources,verifier,storage}/`):** Connector SPI (`SQLite`, `DuckDB`, `Postgres`, `CSV`, `Parquet`, `PDF`, `Text`, `Inline`), SSRF/PII guards, `fibo-core-pack.json` (`2,206` concepts), 3-Loop CEGAR prover, and `11` Step-7 dialect emitters.
-- **Layer 3–4 (`src/opendv/{agents,service}/`):** Agent CLI/SDK harnesses (`agy`, `claude-cli`, `claude`, `gemini`), `HarnessReadinessService`, `OpenDVService`, SQLite WAL `project.sqlite` (`5` tables), user-global `KeyringSecretStore` (`"opendv"`, `secret_keys.json`, `readiness.json`), `zip_guard.py` (`.opendv.zip`), and SSE streams.
-- **Layer 5 & UI (`src/opendv/{api,cli}/`, `web/`, `apps/opendv-website/`):** FastAPI REST/SSE host (`:8420`, `70` `/api/v1` routes), unified `opendv` CLI (`53` subcommands across `11` groups), React 19 Workbench (`web/`), and Astro docs site (`apps/opendv-website/`).
+- **Layer 1 (`src/opendv/models/`):** Pydantic v2 `StrictModel` DTOs (`GraphAOntology`, `36`-op `OntologyDelta`, `VaultSchemaIR v2.0`, `ProjectState`, `project_spi.py`, `_security_guards.py`), `36` `ErrorCode`s, `8` `CliExitCode`s, RFC 8785 `json_hasher`.
+- **Layer 2 (`src/opendv/{project,grounding,parsing,sources,verifier,storage}/`):** `ProjectStore`/`RuntimeCoordinationStore` SPIs + SQLite WAL/runtime stores (`project.sqlite` + `.runtime/runtime.sqlite`), two-module grounding + FIBO Pack v2, local parsing (`liteparse`, `python-docx`, `Pillow`), Connector SPI, 3-Loop CEGAR prover, and `11` Step-7 dialect emitters.
+- **Layer 3–4 (`src/opendv/{agents,modeling,service}/`):** Agent CLI/SDK harnesses (`agy`, `claude-cli`, `claude`, `gemini`), DV 2.0 modeling engine, `HarnessReadinessService`, `OpenDVService`, user-global `KeyringSecretStore` (`"opendv"`, `secret_keys.json`, `readiness.json`), streaming `.opendv.zip` v2 `bundles/` (`zip_guard.py`), and SSE streams.
+- **Layer 5 & UI (`src/opendv/{api,cli}/`, `web/`, `apps/opendv-website/`):** FastAPI REST/SSE host (`:8420`, `/api/v1` routes), unified `opendv` CLI (`72` subcommands across `13` groups), unified stdio `opendv mcp serve`, React 19 Workbench (`web/`), and Astro docs site (`apps/opendv-website/`).
 
 ## 4. Verification Gates
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 from pathlib import Path
 from typing import Literal
@@ -11,19 +12,21 @@ from pydantic import ValidationError
 
 from opendv.agents import AgentHarnessPort
 from opendv.grounding.providers.fibo.loader import FiboPackQueryAdapter
+from opendv.grounding.spi import KnowledgeSource
 from opendv.grounding.unstructured import UnstructuredGroundingEngine
 from opendv.models.document_ir import DOC_SOURCE_KINDS, SourceBlob
 from opendv.models.errors import ErrorCode, OpenDVError
 from opendv.models.grounding import (
+    DocumentGroundingResult,
     FiboProjectDriftReport,
     FiboSyncReq,
     FiboSyncResp,
     GroundingPolicy,
+    GroundingRequest,
     GroundingResponse,
     OntologyGroundReq,
 )
 from opendv.models.grounding_spi import DocumentGroundingInput
-from opendv.models.ontology import GraphAOntology
 from opendv.models.policy import STEP4_DEFAULT_BUDGET
 from opendv.models.sources import (
     ConnectorAdapterSpec,
@@ -53,13 +56,15 @@ from opendv.models.wire_dtos_discovery import (
     SourceInspectReq,
     SourceReattachReq,
 )
+from opendv.project.core.service import ProjectService
+from opendv.project.spi import RuntimeCoordinationStore
+from opendv.service._mcp_ports import load_source_profiles_for_wave
 from opendv.service.citations import resolve_citation
 from opendv.service.fibo_pack_ops import check_project_drift, install_fibo_pack
 from opendv.service.parsing_svc import ParsingService, _summarize_document_map
 from opendv.service.readiness import HarnessReadinessService
 from opendv.service.secrets import KeyringSecretStore
 from opendv.service.settings_store import SettingsStore
-from opendv.service.state_store import ProjectStateManager
 from opendv.service.turtle_writer import export_ontology_turtle
 from opendv.service.workflows._discovery_ontology import DiscoveryOntologyHelper
 from opendv.service.workflows._discovery_run import DiscoveryRunHelper
@@ -67,18 +72,21 @@ from opendv.service.workflows._discovery_sources import (
     DiscoverySourcesHelper,
     list_adapters,
 )
+from opendv.service.workflows._discovery_wave_ops import (
+    load_active_ontology_from_service,
+    load_doc_map_for_source,
+    merge_staged_candidates,
+)
 from opendv.service.workflows._grounding_orchestrator import ground_columns_orchestrated
 from opendv.service.workflows._ontology_knowledge_ctx import (
     KnowledgeSourceQueryAdapter,
-    _merge_staged_candidates,
     build_project_knowledge_source,
     build_reference_knowledge_source,
 )
-from opendv.service.workflows._receipt_verification import resolve_document_map
 from opendv.service.workflows._run_adapters import load_latest_run_state, resolve_harness
 from opendv.service.workflows._source_docs import (
-    load_doc_pages_for_record,
-    resolve_readable_source_path,
+    load_doc_pages_and_ocr_receipts,
+    resolve_doc_source_with_digest,
 )
 from opendv.service.workflows.grounding_stateless import (
     build_doc_only_grounding_response,
@@ -93,7 +101,8 @@ class DiscoveryService:
     def __init__(
         self,
         *,
-        state_manager: ProjectStateManager,
+        project_service: ProjectService,
+        runtime_store: RuntimeCoordinationStore,
         settings_store: SettingsStore,
         secret_store: KeyringSecretStore,
         workspace_root: Path,
@@ -103,7 +112,8 @@ class DiscoveryService:
         state_dir: Path | None = None,
         parsing_service: ParsingService | None = None,
     ) -> None:
-        self._state = state_manager
+        self._project = project_service
+        self._runtime = runtime_store
         self._settings = settings_store
         self._secrets = secret_store
         self._injected_harness = injected_harness
@@ -113,13 +123,18 @@ class DiscoveryService:
         self._workspace_root = workspace_root
         self._parsing = parsing_service or ParsingService(workspace_root=workspace_root)
         self._sources = DiscoverySourcesHelper(
-            state_manager, secret_store, workspace_root, parsing_service=self._parsing
+            project_service,
+            runtime_store,
+            secret_store,
+            workspace_root,
+            parsing_service=self._parsing,
         )
         self._ontology = DiscoveryOntologyHelper(
-            state_manager, self._matcher, workspace_root, parsing_service=self._parsing
+            project_service, self._matcher, workspace_root, parsing_service=self._parsing
         )
         self._runs = DiscoveryRunHelper(
-            state_manager=state_manager,
+            project_service=project_service,
+            runtime_store=runtime_store,
             settings_store=settings_store,
             secret_store=secret_store,
             matcher=self._matcher,
@@ -135,8 +150,10 @@ class DiscoveryService:
     def inspect_source(self, req: SourceInspectReq) -> SourceProfile:
         return self._sources.inspect_source(req)
 
-    def attach_source(self, project_id: str, req: SourceAttachReq) -> SourceSummary:
-        return self._sources.attach_source(project_id, req)
+    def attach_source(
+        self, project_id: str, req: SourceAttachReq, *, wave_id: str | None = None
+    ) -> SourceSummary:
+        return self._sources.attach_source(project_id, req, wave_id=wave_id)
 
     def upload_source(
         self,
@@ -145,24 +162,32 @@ class DiscoveryService:
         filename: str,
         content: bytes,
         kind: str | None = None,
+        wave_id: str | None = None,
     ) -> SourceSummary:
         return self._sources.upload_source(
-            project_id, filename=filename, content=content, kind=kind
+            project_id, filename=filename, content=content, kind=kind, wave_id=wave_id
         )
 
     def list_sources(self, project_id: str) -> list[SourceSummary]:
         return self._sources.list_sources(project_id)
 
     def reattach_source(
-        self, project_id: str, source_id: str, req: SourceReattachReq
+        self,
+        project_id: str,
+        source_id: str,
+        req: SourceReattachReq,
+        *,
+        wave_id: str | None = None,
     ) -> SourceSummary:
-        return self._sources.reattach_source(project_id, source_id, req)
+        return self._sources.reattach_source(project_id, source_id, req, wave_id=wave_id)
 
     def detach_source(self, project_id: str, source_id: str) -> None:
         self._sources.detach_source(project_id, source_id)
 
-    def list_tables_index(self, project_id: str) -> list[TableIndexEntry]:
-        return self._sources.list_tables_index(project_id)
+    def list_tables_index(
+        self, project_id: str, *, wave_id: str | None = None
+    ) -> list[TableIndexEntry]:
+        return self._sources.list_tables_index(project_id, wave_id=wave_id)
 
     def preview_table(
         self,
@@ -172,9 +197,10 @@ class DiscoveryService:
         *,
         offset: int = 0,
         limit: int = 50,
+        wave_id: str | None = None,
     ) -> TablePreviewPage:
         return self._sources.preview_table(
-            project_id, source_id, table_id, offset=offset, limit=limit
+            project_id, source_id, table_id, offset=offset, limit=limit, wave_id=wave_id
         )
 
     def preview_table_by_id(
@@ -185,16 +211,26 @@ class DiscoveryService:
         offset: int = 0,
         limit: int = 50,
         source_id: str | None = None,
+        wave_id: str | None = None,
     ) -> TablePreviewPage:
         return self._sources.preview_table_by_id(
-            project_id, table_id, offset=offset, limit=limit, source_id=source_id
+            project_id,
+            table_id,
+            offset=offset,
+            limit=limit,
+            source_id=source_id,
+            wave_id=wave_id,
         )
 
-    def list_document_maps(self, project_id: str) -> list[DocumentMap]:
-        return self._sources.list_document_maps(project_id)
+    def list_document_maps(
+        self, project_id: str, *, wave_id: str | None = None
+    ) -> list[DocumentMap]:
+        return self._sources.list_document_maps(project_id, wave_id=wave_id)
 
-    def get_document_map(self, project_id: str, source_id: str) -> DocumentMap:
-        return self._sources.get_document_map(project_id, source_id)
+    def get_document_map(
+        self, project_id: str, source_id: str, *, wave_id: str | None = None
+    ) -> DocumentMap:
+        return self._sources.get_document_map(project_id, source_id, wave_id=wave_id)
 
     def get_document_pages(
         self,
@@ -203,15 +239,25 @@ class DiscoveryService:
         *,
         page_start: int = 1,
         page_end: int | None = None,
+        wave_id: str | None = None,
     ) -> list[PageTextView]:
         return self._sources.get_document_pages(
-            project_id, source_id, page_start=page_start, page_end=page_end
+            project_id,
+            source_id,
+            page_start=page_start,
+            page_end=page_end,
+            wave_id=wave_id,
         )
 
     def approve_scan_pages(
-        self, project_id: str, source_id: str, req: ScanApprovalReq
+        self,
+        project_id: str,
+        source_id: str,
+        req: ScanApprovalReq,
+        *,
+        wave_id: str | None = None,
     ) -> DocumentMap:
-        return self._sources.approve_scan_pages(project_id, source_id, req)
+        return self._sources.approve_scan_pages(project_id, source_id, req, wave_id=wave_id)
 
     async def start_ontology_construction(
         self,
@@ -219,12 +265,16 @@ class DiscoveryService:
         req: OntologyConstructReq,
         *,
         run_id: str | None = None,
+        wave_id: str | None = None,
     ) -> RunStateResp:
-        return await self._runs.start_construction(project_id, req, run_id=run_id)
+        return await self._runs.start_construction(
+            project_id, req, run_id=run_id, wave_id=wave_id
+        )
 
     def get_ontology_run(self, project_id: str, run_id: str) -> RunStateResp:
         """Return latest RunStateResp for a Step 4 ontology discovery run."""
-        state = load_latest_run_state(self._state, project_id, run_id)
+        self._project.get_project_view(project_id)
+        state = load_latest_run_state(self._runtime, project_id, run_id)
         if state.step != "step4":
             raise OpenDVError(
                 f"Step 4 run '{run_id}' not found in project '{project_id}'.",
@@ -246,14 +296,22 @@ class DiscoveryService:
         return self._ontology.get_ontology_bundle(project_id)
 
     def validate_ontology(
-        self, project_id: str, req: OntologyValidateReq
+        self,
+        project_id: str,
+        req: OntologyValidateReq,
+        *,
+        wave_id: str | None = None,
     ) -> OntologyValidationResp:
-        return self._ontology.validate_ontology(project_id, req)
+        return self._ontology.validate_ontology(project_id, req, wave_id=wave_id)
 
     def commit_ontology(
-        self, project_id: str, req: OntologyCommitReq
+        self,
+        project_id: str,
+        req: OntologyCommitReq,
+        *,
+        wave_id: str | None = None,
     ) -> OntologyRevisionResp:
-        return self._ontology.commit_ontology(project_id, req)
+        return self._ontology.commit_ontology(project_id, req, wave_id=wave_id)
 
     def fibo_qa(
         self,
@@ -264,45 +322,51 @@ class DiscoveryService:
         """Query bundled offline FIBO (plus active project glossary when scoped)."""
         effective_req = req
         if project_id is not None:
-            proj = self._state.get_project(project_id)
+            view = self._project.get_project_view(project_id)
             if req.domain_namespace is None:
                 effective_req = req.model_copy(
-                    update={"domain_namespace": proj.domain_namespace}
+                    update={"domain_namespace": view.domain_namespace}
                 )
             ref_source = build_reference_knowledge_source(
-                self._state, project_id, fibo_loader=self._matcher.loader
+                self._project, project_id, fibo_loader=self._matcher.loader
             )
             return KnowledgeSourceQueryAdapter(ref_source).query(effective_req)
         return self._matcher.query(effective_req)
 
     def resolve_citation_span(
-        self, project_id: str, req: CitationResolveReq
+        self,
+        project_id: str,
+        req: CitationResolveReq,
+        *,
+        wave_id: str | None = None,
     ) -> CitationSpanResp:
         """Resolve a verbatim citation quote span against an attached project document."""
-        for src in self._state.list_sources(project_id):
-            rec = self._state.get_source_record(project_id, src.source_id)
-            if rec["document_map"] is None:
-                continue
-            dmap = DocumentMap.model_validate(rec["document_map"])
+        view = self._project.get_project_view(project_id)
+        for src in view.sources:
+            try:
+                dmap, dmap_rev_id = load_doc_map_for_source(
+                    self._project, view, src, wave_id=wave_id
+                )
+            except OpenDVError as exc:
+                if exc.error_code == ErrorCode.RESOURCE_NOT_FOUND:
+                    continue
+                raise
             if req.doc_id not in (src.source_id, dmap.doc_id):
                 continue
-            meta_only = str(rec["status"]) == "METADATA_ONLY_BINARY_ABSENT"
-            page_map = (
-                None
-                if meta_only
-                else load_doc_pages_for_record(
-                    self._state,
-                    self._workspace_root,
-                    project_id,
-                    src.source_id,
-                    rec,
-                    dmap,
-                    parsing_service=self._parsing,
-                )
+            page_map, ocr_receipts, meta_only = load_doc_pages_and_ocr_receipts(
+                self._project,
+                self._workspace_root,
+                view,
+                src,
+                dmap,
+                dmap_rev_id,
+                parsing_service=self._parsing,
+                wave_id=wave_id,
             )
             return resolve_citation(
                 req,
                 parsed_pages=page_map,
+                ocr_receipts=ocr_receipts,
                 metadata_only_binary_absent=meta_only,
                 document_map=dmap,
             )
@@ -319,14 +383,9 @@ class DiscoveryService:
         include_staged: bool = False,
     ) -> tuple[str, str]:
         """Serialize the active GraphAOntology as YAML, JSON, or Turtle (RDF)."""
-        proj = self._state.get_project(project_id)
-        if proj.active_ontology_rev_id is None:
-            ont = GraphAOntology(ontology_version="0.0.0", domain_namespace=proj.domain_namespace)
-        else:
-            rev = self._state.get_revision(project_id, proj.active_ontology_rev_id)
-            ont = GraphAOntology.model_validate(rev["payload"])
+        _, _, ont = load_active_ontology_from_service(self._project, project_id)
         if include_staged:
-            ont = _merge_staged_candidates(self._state, project_id, ont)
+            ont = merge_staged_candidates(self._project, project_id, ont)
         if fmt == "yaml":
             text = yaml.safe_dump(ont.model_dump(mode="json"), sort_keys=False)
             return text, "application/yaml"
@@ -338,6 +397,137 @@ class DiscoveryService:
             f"Unsupported ontology export format '{fmt}'.",
             error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
         )
+
+    def _prepare_project_grounding(
+        self,
+        req: OntologyGroundReq,
+        *,
+        fibo_pack_bytes: bytes | None,
+        glossary_bytes: bytes | None,
+    ) -> tuple[
+        GroundingRequest | None,
+        KnowledgeSource,
+        AgentHarnessPort | None,
+        list[DocumentGroundingResult],
+        GroundingPolicy,
+    ]:
+        assert req.project_id is not None
+        if (
+            req.knowledge_source == "glossary"
+            and glossary_bytes is None
+            and req.glossary_path == "<preloaded>"
+        ):
+            raise OpenDVError(
+                "Missing preloaded glossary bytes.",
+                error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
+            )
+        view, profiles = load_source_profiles_for_wave(self._project, req.project_id)
+        gloss_path = None if req.glossary_path == "<preloaded>" else req.glossary_path
+        source = build_project_knowledge_source(
+            self._project,
+            req.project_id,
+            knowledge_source=req.knowledge_source,
+            fibo_pack_path=req.fibo_pack,
+            fibo_pack_bytes=fibo_pack_bytes,
+            fibo_loader=self._matcher.loader,
+            glossary_path=gloss_path,
+            glossary_bytes=glossary_bytes,
+            discovery_mode=view.settings_snapshot.discovery_mode,
+        )
+
+        doc_inputs: list[DocumentGroundingInput] = []
+        doc_notes: list[str] = []
+        for src in view.sources:
+            if src.kind not in DOC_SOURCE_KINDS:
+                continue
+            dmap: DocumentMap | None = None
+            try:
+                dmap, _ = load_doc_map_for_source(self._project, view, src)
+            except OpenDVError as exc:
+                if exc.error_code != ErrorCode.RESOURCE_NOT_FOUND:
+                    raise
+            approved = [
+                int(p)
+                for p in (src.approved_scan_pages or (dmap.approved_scan_pages if dmap else []))
+            ]
+            did = dmap.doc_id if dmap is not None else src.source_id
+            fname = dmap.filename if dmap is not None else Path(src.uri_or_filename).name
+            disk_path: Path | None = None
+            raw_bytes: bytes | None = None
+            if src.status != "METADATA_ONLY_BINARY_ABSENT":
+                disk_path, raw_bytes, _sha = resolve_doc_source_with_digest(
+                    self._project, self._workspace_root, req.project_id, src
+                )
+            if disk_path is None and raw_bytes is None:
+                doc_inputs.append(
+                    DocumentGroundingInput(
+                        doc_id=did,
+                        filename=fname,
+                        parsed_ir=None,
+                        approved_scan_pages=approved,
+                        metadata_only_binary_absent=True,
+                    )
+                )
+            else:
+                blob_ctx = (
+                    SourceBlob.from_path(disk_path)
+                    if disk_path is not None
+                    else SourceBlob.from_bytes(raw_bytes or b"", filename_hint=fname)
+                )
+                with blob_ctx as blob:
+                    ir = self._parsing.parse_document(
+                        blob, sink_class="LOCAL_HUMAN_IO", redaction="off"
+                    )
+                doc_inputs.append(
+                    DocumentGroundingInput(
+                        doc_id=did,
+                        filename=fname,
+                        parsed_ir=ir,
+                        approved_scan_pages=approved,
+                        metadata_only_binary_absent=False,
+                    )
+                )
+            if dmap is not None and len(doc_notes) < 5:
+                doc_notes.append(_summarize_document_map(dmap, max_chars=1500))
+
+        eff_policy = req.policy or GroundingPolicy()
+        doc_results = (
+            UnstructuredGroundingEngine(source).ground(
+                doc_inputs, max_choices=eff_policy.max_choices
+            )
+            if doc_inputs
+            else []
+        )
+        if not any(p.tables for p in profiles):
+            return None, source, None, doc_results, eff_policy
+
+        from opendv.service._project_facade import project_view_to_state
+
+        try:
+            ground_req = source_profiles_to_grounding_request(
+                profiles,
+                project_state=project_view_to_state(view),
+                global_steward_notes=doc_notes[:20],
+                policy=req.policy,
+                max_tables=50,
+                max_columns=500,
+            )
+        except ValidationError as exc:
+            raise OpenDVError(
+                str(exc),
+                error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
+            ) from exc
+        harness = (
+            None
+            if ground_req.policy.mode == "deterministic_only"
+            else resolve_harness(
+                view.settings_snapshot,
+                self._secrets,
+                injected_harness=self._injected_harness,
+                readiness_service=self._readiness_service,
+            )
+        )
+        return ground_req, source, harness, doc_results, eff_policy
 
     async def ground_ontology(
         self,
@@ -361,121 +551,14 @@ class DiscoveryService:
                 secret_store=self._secrets,
             )
 
-        proj = self._state.get_project(req.project_id)
-        if req.knowledge_source == "glossary" and glossary_bytes is None and (
-            req.glossary_path == "<preloaded>"
-        ):
-            raise OpenDVError(
-                "Missing preloaded glossary bytes.",
-                error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
-            )
-        gloss_path = None if req.glossary_path == "<preloaded>" else req.glossary_path
-        source = build_project_knowledge_source(
-            self._state,
-            req.project_id,
-            knowledge_source=req.knowledge_source,
-            fibo_pack_path=req.fibo_pack,
+        ground_req, source, harness, doc_results, eff_policy = await asyncio.to_thread(
+            self._prepare_project_grounding,
+            req,
             fibo_pack_bytes=fibo_pack_bytes,
-            fibo_loader=self._matcher.loader,
-            glossary_path=gloss_path,
             glossary_bytes=glossary_bytes,
-            discovery_mode=proj.settings_snapshot.discovery_mode,
         )
-
-        profiles: list[SourceProfile] = []
-        doc_inputs: list[DocumentGroundingInput] = []
-        doc_notes: list[str] = []
-        for s in self._state.list_sources(req.project_id):
-            rec = self._state.get_source_record(req.project_id, s.source_id)
-            if (prof_raw := rec.get("profile")) is not None:
-                profiles.append(SourceProfile.model_validate(prof_raw))
-            if str(rec.get("kind")) in DOC_SOURCE_KINDS or rec.get("document_map") is not None:
-                dmap = resolve_document_map(rec)
-                disk_path = (
-                    None
-                    if str(rec.get("status")) == "METADATA_ONLY_BINARY_ABSENT"
-                    else resolve_readable_source_path(
-                        self._state, self._workspace_root, req.project_id, rec
-                    )
-                )
-                approved = [
-                    int(p)
-                    for p in (
-                        rec.get("approved_scan_pages")
-                        or (dmap.approved_scan_pages if dmap is not None else [])
-                    )
-                ]
-                did = dmap.doc_id if dmap is not None else s.source_id
-                fname = (
-                    dmap.filename
-                    if dmap is not None
-                    else Path(str(rec.get("uri_or_filename") or s.source_id)).name
-                )
-                if disk_path is None:
-                    doc_inputs.append(
-                        DocumentGroundingInput(
-                            doc_id=did,
-                            filename=fname,
-                            parsed_ir=None,
-                            approved_scan_pages=approved,
-                            metadata_only_binary_absent=True,
-                        )
-                    )
-                else:
-                    ir = self._parsing.parse_document(
-                        SourceBlob.from_path(disk_path),
-                        sink_class="LOCAL_HUMAN_IO",
-                        redaction="off",
-                    )
-                    doc_inputs.append(
-                        DocumentGroundingInput(
-                            doc_id=did,
-                            filename=fname,
-                            parsed_ir=ir,
-                            approved_scan_pages=approved,
-                            metadata_only_binary_absent=False,
-                        )
-                    )
-                if dmap is not None and len(doc_notes) < 5:
-                    doc_notes.append(_summarize_document_map(dmap, max_chars=1500))
-
-        eff_policy = req.policy or GroundingPolicy()
-        doc_results = (
-            UnstructuredGroundingEngine(source).ground(
-                doc_inputs,
-                max_choices=eff_policy.max_choices,
-            )
-            if doc_inputs
-            else []
-        )
-        if not any(p.tables for p in profiles):
+        if ground_req is None:
             return build_doc_only_grounding_response(source, eff_policy, doc_results)
-
-        try:
-            ground_req = source_profiles_to_grounding_request(
-                profiles,
-                project_state=proj,
-                global_steward_notes=doc_notes[:20],
-                policy=req.policy,
-                max_tables=50,
-                max_columns=500,
-            )
-        except ValidationError as exc:
-            raise OpenDVError(
-                str(exc),
-                error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
-            ) from exc
-
-        harness = (
-            None
-            if ground_req.policy.mode == "deterministic_only"
-            else resolve_harness(
-                proj.settings_snapshot,
-                self._secrets,
-                injected_harness=self._injected_harness,
-                readiness_service=self._readiness_service,
-            )
-        )
         tbl_resp = await ground_columns_orchestrated(
             ground_req, source=source, harness=harness, budget=STEP4_DEFAULT_BUDGET
         )
@@ -511,7 +594,7 @@ class DiscoveryService:
         drift: FiboProjectDriftReport | None = None
         if check_pid is not None:
             drift = check_project_drift(
-                self._state,
+                self._project,
                 check_pid,
                 pack_file=pack_file,
                 tag=req.tag,

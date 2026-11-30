@@ -35,8 +35,12 @@ def test_v2_contracts_match_exporters() -> None:
     live_spec = build_cli_spec()
     assert spec == live_spec
     cmd_paths = {" ".join(cmd["path"]) for cmd in spec["subcommands"]}
+    assert len(cmd_paths) == 72
     assert {
         "project init",
+        "project verify",
+        "project wave seal",
+        "project lease release",
         "source attach",
         "ontology construct",
         "vault build",
@@ -45,6 +49,7 @@ def test_v2_contracts_match_exporters() -> None:
         "doctor",
         "serve",
     }.issubset(cmd_paths)
+    assert "settings project-set" not in cmd_paths
 
 
 @pytest.mark.architecture
@@ -59,9 +64,11 @@ def test_cli_reference_docs_strict_sync() -> None:
         "Run 'uv run python scripts/generate_cli_reference.py' to synchronize."
     )
     assert "### `opendv project init`" in committed
+    assert "### `opendv project wave seal`" in committed
     assert "### `opendv vault build`" in committed
     assert "### `opendv storage compile`" in committed
     assert "### `opendv mcp serve`" in committed
+    assert "### `opendv settings project-set`" not in committed
 
 
 @pytest.mark.architecture

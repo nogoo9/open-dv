@@ -13,7 +13,8 @@ from typing import TYPE_CHECKING, Any, Literal
 import httpx
 from pydantic import ValidationError
 
-from opendv.cli._client_workflows import CliWorkflowMixin, esc, proj_route
+from opendv.cli._client_project import CliProjectMixin
+from opendv.cli._client_workflows import esc_non_blank, proj_route
 from opendv.cli._output import CliGlobalOptions, extract_json_error_payload
 from opendv.models import (
     AgentPackDetail,
@@ -21,6 +22,7 @@ from opendv.models import (
     BundleManifest,
     ConnectorAdapterSpec,
     DoctorResponse,
+    DocumentMap,
     ErrorCode,
     ExternalMcpServerSpec,
     HarnessProvider,
@@ -82,6 +84,7 @@ def _error_from_http_response(response: httpx.Response) -> OpenDVError:
                 defect_report=problem.defect_report,
                 run_id=problem.run_id,
                 remediation=problem.remediation,
+                context=problem.context,
             )
         except ValidationError:
             raw_code = str(payload.get("error_code", ""))
@@ -116,7 +119,7 @@ def _validate_workspace_arg(path: Path | str) -> str:
         ) from exc
 
 
-class CliClient(CliWorkflowMixin):
+class CliClient(CliProjectMixin):
     """Dispatch CLI operations either directly to `OpenDVService` or via `--api-url`."""
 
     def __init__(
@@ -155,6 +158,12 @@ class CliClient(CliWorkflowMixin):
 
             self._service = OpenDVService(self.workspace_root, state_dir=self.state_dir)
         return self._service
+
+    def close(self) -> None:
+        """Release any in-process `OpenDVService` resources."""
+        if self._service is not None:
+            self._service.close()
+            self._service = None
 
     def _base_url(self) -> str:
         assert self.opts.api_url is not None
@@ -344,7 +353,7 @@ class CliClient(CliWorkflowMixin):
             lambda s: s.get_agent_pack(agent_id),
             AgentPackDetail,
             "GET",
-            f"/api/v1/agents/{esc(agent_id)}",
+            f"/api/v1/agents/{esc_non_blank(agent_id, 'agent_id')}",
         )
 
     def list_mcp_servers(self) -> list[ExternalMcpServerSpec]:
@@ -368,8 +377,9 @@ class CliClient(CliWorkflowMixin):
 
     def remove_mcp_server(self, server_id: str) -> dict[str, Any]:
         """Delete an external MCP server."""
+        escaped = esc_non_blank(server_id, "server_id")
         if self.is_remote:
-            self._http("DELETE", f"/api/v1/mcp/servers/{esc(server_id)}")
+            self._http("DELETE", f"/api/v1/mcp/servers/{escaped}")
         else:
             self.service().delete_mcp_server(server_id)
         return {"deleted": True, "server_id": server_id}
@@ -398,8 +408,9 @@ class CliClient(CliWorkflowMixin):
 
     def delete_secret(self, key: str) -> dict[str, Any]:
         """Delete a secret by key."""
+        escaped = esc_non_blank(key, "key")
         if self.is_remote:
-            self._http("DELETE", f"/api/v1/secrets/{esc(key)}")
+            self._http("DELETE", f"/api/v1/secrets/{escaped}")
         else:
             self.service().delete_secret(key)
         return {"deleted": True, "key": key}
@@ -428,12 +439,15 @@ class CliClient(CliWorkflowMixin):
             lambda s: s.get_project(project_id), ProjectState, "GET", proj_route(project_id)
         )
 
-    def delete_project(self, project_id: str) -> dict[str, Any]:
+    def delete_project(self, project_id: str, *, allow_corrupt: bool = False) -> dict[str, Any]:
         """Delete a project."""
         if self.is_remote:
-            self._http("DELETE", proj_route(project_id))
+            params: dict[str, str | int | float | bool | None] | None = (
+                {"allow_corrupt": "true"} if allow_corrupt else None
+            )
+            self._http("DELETE", proj_route(project_id), params=params)
         else:
-            self.service().delete_project(project_id)
+            self.service().delete_project(project_id, allow_corrupt=allow_corrupt)
         return {"deleted": True, "project_id": project_id}
 
     def export_project(
@@ -540,7 +554,7 @@ class CliClient(CliWorkflowMixin):
             lambda s: s.reattach_source(project_id, source_id, req),
             SourceSummary,
             "PATCH",
-            proj_route(project_id, f"/sources/{esc(source_id)}"),
+            proj_route(project_id, f"/sources/{esc_non_blank(source_id, 'source_id')}"),
             json_body=req.model_dump(mode="json"),
         )
 
@@ -561,17 +575,24 @@ class CliClient(CliWorkflowMixin):
 
     def approve_scan_pages(
         self, project_id: str, doc_id: str, req: ScanApprovalReq
-    ) -> Any:
+    ) -> DocumentMap:
         """Approve scanned PDF pages for OCR processing."""
-        if self.is_remote:
-            route = proj_route(project_id, f"/evidence/documents/{esc(doc_id)}/approve-scan")
-            return self._http("POST", route, json_body=req.model_dump(mode="json")).json()
-        return self.service().approve_scan_pages(project_id, doc_id, req)
+        return self._call(
+            lambda s: s.approve_scan_pages(project_id, doc_id, req),
+            DocumentMap,
+            "POST",
+            proj_route(
+                project_id,
+                f"/evidence/documents/{esc_non_blank(doc_id, 'doc_id')}/approve-scan",
+            ),
+            json_body=req.model_dump(mode="json"),
+        )
 
     def detach_source(self, project_id: str, source_id: str) -> dict[str, Any]:
         """Detach an uncommitted source."""
+        escaped = esc_non_blank(source_id, "source_id")
         if self.is_remote:
-            self._http("DELETE", proj_route(project_id, f"/sources/{esc(source_id)}"))
+            self._http("DELETE", proj_route(project_id, f"/sources/{escaped}"))
         else:
             self.service().detach_source(project_id, source_id)
         return {"deleted": True, "project_id": project_id, "source_id": source_id}

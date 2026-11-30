@@ -33,7 +33,7 @@ export const QUICKSTART_STEPS: readonly QuickstartStep[] = [
 		step: 1,
 		title: "Install Python Engine & React 19 SPA",
 		command: "uv sync && bun install --cwd web",
-		note: "Requires Python >= 3.12 and Bun; installs src/opendv/ (34 ErrorCodes, 11 storage targets) and builds the standalone 7-Step Workbench.",
+		note: "Requires Python >= 3.12 and Bun; installs src/opendv/ (36 ErrorCodes, 11 storage targets) and builds the standalone 7-Step Workbench.",
 	},
 	{
 		step: 2,
@@ -58,7 +58,7 @@ export const DOC_REFS: readonly DocRef[] = [
 		id: "v2-arch",
 		path: "designs/v2-clean-sheet-architecture.md",
 		topic:
-			"Clean-sheet V2 architecture: 5-table project.sqlite, VaultSchemaIR v2.0, 11 targets & 34 ErrorCodes",
+			"Clean-sheet V2 architecture: 5-table project.sqlite, VaultSchemaIR v2.0, 11 targets & 36 ErrorCodes",
 	},
 	{
 		id: "v2-ui",
@@ -94,6 +94,6 @@ export const DOC_REFS: readonly DocRef[] = [
 		id: "docs/16",
 		path: "16-cli-reference.md",
 		topic:
-			"Unified Typer opendv CLI (in-process & --api-url) + 17-tool stdio MCP (schemas/v2/cli-spec.json)",
+			"Unified Typer opendv CLI (in-process & --api-url) + 37-tool stdio MCP (schemas/v2/cli-spec.json)",
 	},
 ];

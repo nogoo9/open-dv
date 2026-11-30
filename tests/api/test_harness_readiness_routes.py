@@ -24,11 +24,12 @@ from opendv.models import (
     WorkspaceSettings,
 )
 from opendv.models.wire_dtos_vault import HorizonCriticVerdict, SemanticCriticVerdict
+from opendv.project import SqliteRuntimeStore
 from opendv.service.app_service import OpenDVService
+from opendv.service.os_platform import local_host_id, resolve_opendv_home
 from opendv.service.readiness import HarnessReadinessService
 from opendv.service.secrets import KeyringSecretStore
 from opendv.service.settings_store import SettingsStore
-from opendv.service.state_store import ProjectStateManager
 from opendv.service.workflows._run_adapters import (
     acquire_project_job_lease,
     release_project_job_lease,
@@ -56,12 +57,14 @@ def _make_di_svc(
     state_dir = tmp_path / "state"
     settings_store = SettingsStore(user_state_dir=state_dir)
     secret_store = KeyringSecretStore(ws, state_dir=state_dir, settings_store=settings_store)
-    state_mgr = ProjectStateManager(ws)
-    state_mgr.initialize()
+    runtime_store = SqliteRuntimeStore(
+        resolve_opendv_home(ws),
+        host_id=local_host_id(state_dir=state_dir),
+    )
     readiness = HarnessReadinessService(
         settings_store=settings_store,
         secret_store=secret_store,
-        db_path=state_mgr.db_path,
+        runtime_store=runtime_store,
         which_fn=which_fn or (lambda _: None),
         find_spec_fn=find_spec_fn or (lambda _: None),
         probe_fn=probe_fn,
@@ -220,6 +223,8 @@ async def test_system_doctor_read_only_scoping_and_untrusted_override(tmp_path: 
         r_all = await client.get("/api/v1/system/doctor")
         assert r_all.status_code == 200
         doc = r_all.json()
+        assert doc["project_store"] is not None
+        assert doc["project_store"]["total_projects"] == 0
         assert doc["agents"] is not None
         assert doc["agents"]["workspace_overrides_trusted"] is False
         assert doc["agents"]["pack_count"] == 0
@@ -466,17 +471,26 @@ async def test_409_active_lease_and_concurrent_probe_conflicts(tmp_path: Path) -
         base_url="http://127.0.0.1:8420",
     ) as client:
         # Non-job duckdb_write lease does NOT block PATCH /settings
-        svc.state_manager.claim_lease(
-            "proj-409", lease_key="duckdb_write:proj-409", holder_run_id="r-db", ttl_seconds=60
+        db_lease = svc.project_service.claim_job_lease(
+            "proj-409",
+            lease_kind="duckdb_write",
+            target_id="duckdb_local",
+            holder_run_id="r-db",
+            ttl_seconds=60,
         )
         r_db_ok = await client.patch("/api/v1/projects/proj-409/settings", json={"max_turns": 15})
         assert r_db_ok.status_code == 200
-        svc.state_manager.release_lease(
-            "proj-409", lease_key="duckdb_write:proj-409", holder_run_id="r-db"
+        svc.project_service.release_job_lease(
+            "proj-409", lease_key=db_lease.lease_key, holder_run_id="r-db"
         )
 
         # Live active_job_lease blocks PATCH /settings and provider probe with 409
-        acquire_project_job_lease(svc.state_manager, "proj-409", "run-active-1")
+        acquire_project_job_lease(
+            svc.project_service,
+            "proj-409",
+            "run-active-1",
+            harness_provider="claude",
+        )
         r_patch_409 = await client.patch(
             "/api/v1/projects/proj-409/settings",
             json={"max_turns": 20},
@@ -498,7 +512,7 @@ async def test_409_active_lease_and_concurrent_probe_conflicts(tmp_path: Path) -
         r_other = await client.post("/api/v1/agents/readiness/test", json={"provider": "agy"})
         assert r_other.status_code == 200
 
-        release_project_job_lease(svc.state_manager, "proj-409", "run-active-1")
+        release_project_job_lease(svc.project_service, "proj-409", "run-active-1")
 
         # Concurrent single-flight probe conflict -> 409 PROJECT_JOB_ACTIVE
         first_task = asyncio.create_task(
@@ -589,12 +603,14 @@ async def test_vault_routes_launch_run_policy_propagation(tmp_path: Path) -> Non
     state_dir = tmp_path / "state"
     settings_store = SettingsStore(user_state_dir=state_dir)
     secret_store = KeyringSecretStore(ws, state_dir=state_dir, settings_store=settings_store)
-    state_mgr = ProjectStateManager(ws)
-    state_mgr.initialize()
+    runtime_store = SqliteRuntimeStore(
+        resolve_opendv_home(ws),
+        host_id=local_host_id(state_dir=state_dir),
+    )
     readiness = HarnessReadinessService(
         settings_store=settings_store,
         secret_store=secret_store,
-        db_path=state_mgr.db_path,
+        runtime_store=runtime_store,
         which_fn=lambda _: None,
         find_spec_fn=lambda _: None,
     )

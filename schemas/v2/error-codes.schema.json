@@ -15,11 +15,11 @@
     "$schema": { "type": "string" },
     "catalog_version": { "type": "string", "pattern": "^2\\.\\d+\\.\\d+$" },
     "title": { "type": "string", "minLength": 1 },
-    "total_error_codes": { "type": "integer", "const": 34 },
+    "total_error_codes": { "type": "integer", "const": 36 },
     "error_codes": {
       "type": "array",
-      "minItems": 34,
-      "maxItems": 34,
+      "minItems": 36,
+      "maxItems": 36,
       "items": {
         "type": "object",
         "additionalProperties": false,

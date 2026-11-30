@@ -3,59 +3,68 @@
 from __future__ import annotations
 
 import contextlib
-import uuid
+import threading
 from collections.abc import Sequence
 from datetime import UTC, datetime
-from pathlib import Path
-from typing import Any, cast
+from typing import Literal
 
 from pydantic import BaseModel
 
-from opendv.agents import (
-    AgentHarnessPort,
-    AgentTurnRequest,
-    load_agent_pack_with_config,
-)
-from opendv.agents.pack_loader import load_modeling_guide
-from opendv.modeling.ports import (
-    LoadedModelingPack,
-    ModelingEventSink,
-    ModelingHarnessPort,
-    ModelingPackLoader,
-    ModelingScoutDispatcher,
-    ModelingTurnRequest,
-    ModelingTurnResult,
-)
+from opendv.agents.ports import ControlSignalReader, RunCheckpointStore, RunEventSink
+from opendv.models.diagnostics import ClarificationQuestion
 from opendv.models.errors import ErrorCode, OpenDVError
 from opendv.models.events import (
     AuditLogRecord,
     ControlSignalRecord,
     ExternalMcpReceipt,
-    RunEventLogPage,
-    RunStep,
+    RunCheckpointRecord,
     RunStreamEvent,
 )
-from opendv.models.policy import CEGAR_POLICY_SPECS, STEP4_DEFAULT_BUDGET
-from opendv.models.project import (
-    EvolutionLockSpec,
-    HarnessProvider,
-    TrustedWorkspaceSpec,
-    validate_project_id,
+from opendv.models.project import EvolutionLockSpec, validate_project_id
+from opendv.models.project_spi import (
+    ArtifactEnvelope,
+    ArtifactKind,
+    ProjectChangeSet,
+    RunRecordKind,
+    RunStateRecord,
 )
 from opendv.models.vault_ir_certified import CertifiedVaultIR
-from opendv.models.wire_dtos_discovery import RunControlReq, RunStateResp
+from opendv.models.wire_dtos_discovery import RunStateResp
 from opendv.models.wire_dtos_vault import AttemptSnapshotSpec
-from opendv.service.state_store import (
-    ProjectStateManager,
-    ServiceControlSignalReader,
-    ServiceRunCheckpointStore,
-    ServiceRunEventSink,
-)
+from opendv.project.core.service import ProjectService
+from opendv.project.spi import RuntimeCoordinationStore
+from opendv.service.bundles._bundle_artifacts import LEGACY_KIND_TO_ARTIFACT
 from opendv.service.workflows._harness_factory import (
+    ServiceModelingHarnessAdapter,
+    ServiceModelingPackLoader,
+    acquire_project_job_lease,
+    active_job_lease_key,
     coalesce_prior_state_budget,
     coalesce_snapshot_budget,
     compute_job_lease_ttl,
+    duckdb_write_lease_key,
+    release_project_job_lease,
     resolve_harness,
+    wrap_modeling_harness,
+)
+from opendv.service.workflows._run_telemetry import (
+    RunPreflightCancelledError,
+    RunPreflightGate,
+    await_cancellable_preflight,
+    bind_run_preflight_gate,
+    cancel_run_preflight,
+    check_run_preflight_not_cancelled,
+    defer_run_preflight,
+    enqueue_control_signal,
+    is_run_preflight_cancelled,
+    list_project_runs,
+    list_run_attempts,
+    load_latest_run_state,
+    mark_run_failed,
+    mark_run_failed_from_exception,
+    record_run_state,
+    signal_run_preflight_ready,
+    tail_run_logs,
 )
 
 
@@ -67,98 +76,234 @@ def validate_project_id_or_error(project_id: str) -> str:
         raise OpenDVError(str(exc), error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT) from exc
 
 
-def active_job_lease_key(project_id: str) -> str:
-    """Return canonical active_job_lease key for a project."""
-    return f"active_job_lease:{project_id}"
+def _resolve_artifact_kind(rev_kind: str) -> ArtifactKind:
+    mapped = LEGACY_KIND_TO_ARTIFACT.get(rev_kind)
+    return mapped if mapped is not None else ArtifactKind(rev_kind)
 
 
-def duckdb_write_lease_key(project_id: str, target_id: str) -> str:
-    """Return canonical single-writer DuckDB lease key."""
-    return f"duckdb_write:{project_id}:{target_id}"
-
-
-def acquire_project_job_lease(
-    state_store: ProjectStateManager,
+def _drain_artifacts(
+    project_service: ProjectService,
     project_id: str,
-    run_id: str,
     *,
-    ttl_seconds: int = 120,
-) -> None:
-    """Claim active_job_lease:<project_id>, raising PROJECT_JOB_ACTIVE if already held."""
-    state_store.claim_lease(
-        project_id,
-        lease_key=active_job_lease_key(project_id),
-        holder_run_id=run_id,
-        ttl_seconds=ttl_seconds,
-    )
+    kind: ArtifactKind,
+    include_payload: bool = True,
+) -> list[ArtifactEnvelope]:
+    items: list[ArtifactEnvelope] = []
+    cursor: str | None = None
+    while True:
+        page = project_service.list_artifacts(
+            project_id, kind=kind, cursor=cursor, limit=200, include_payload=include_payload
+        )
+        items.extend(page.items)
+        if page.next_cursor is None:
+            return items
+        cursor = page.next_cursor
 
 
-def release_project_job_lease(
-    state_store: ProjectStateManager,
-    project_id: str,
-    run_id: str,
-) -> None:
-    """Release active_job_lease:<project_id> held by run_id."""
-    state_store.release_lease(
-        project_id,
-        lease_key=active_job_lease_key(project_id),
-        holder_run_id=run_id,
-    )
+class ServiceRunEventSink(RunEventSink):
+    """Concrete Layer-4 RunEventSink backed by RuntimeCoordinationStore."""
+
+    def __init__(
+        self,
+        runtime_store: RuntimeCoordinationStore,
+        project_id: str,
+        *,
+        defer_terminal_events: bool = False,
+    ) -> None:
+        self._runtime_store = runtime_store
+        self._project_id = project_id
+        self._defer_terminal_events = defer_terminal_events
+        self._seq_lock = threading.Lock()
+        self._last_seq_by_run: dict[str, int] = {}
+        self._deferred_events: list[RunStreamEvent] = []
+
+    def enable_deferred_terminal_events(self) -> None:
+        """Buffer RUN_COMPLETED and HOLD_CHECKPOINTED until flush_deferred_events()."""
+        with self._seq_lock:
+            self._defer_terminal_events = True
+
+    def _tail_highest_seq(self, run_id: str) -> int:
+        if run_id in self._last_seq_by_run:
+            return self._last_seq_by_run[run_id]
+        page = self._runtime_store.tail_run_events(self._project_id, run_id, since_seq=0)
+        highest = max((ev.seq for ev in page.events), default=0)
+        self._last_seq_by_run[run_id] = highest
+        return highest
+
+    def current_seq(self, run_id: str) -> int:
+        """Return highest persisted stream sequence for run_id."""
+        with self._seq_lock:
+            return self._tail_highest_seq(run_id)
+
+    def emit(self, event: RunStreamEvent) -> None:
+        with self._seq_lock:
+            seq = self._tail_highest_seq(event.run_id) + 1
+            out = event if event.seq == seq else event.model_copy(update={"seq": seq})
+            if self._defer_terminal_events and out.event_type in (
+                "RUN_COMPLETED",
+                "HOLD_CHECKPOINTED",
+            ):
+                self._deferred_events.append(out)
+                self._last_seq_by_run[event.run_id] = seq
+                return
+            persisted_seq = self._runtime_store.append_run_event(self._project_id, out)
+            self._last_seq_by_run[event.run_id] = max(seq, persisted_seq)
+
+    def flush_deferred_events(self) -> None:
+        """Persist buffered terminal events after lease release and terminal state write."""
+        with self._seq_lock:
+            pending = list(self._deferred_events)
+            self._deferred_events.clear()
+            for ev in pending:
+                persisted_seq = self._runtime_store.append_run_event(self._project_id, ev)
+                self._last_seq_by_run[ev.run_id] = max(
+                    self._last_seq_by_run.get(ev.run_id, 0), persisted_seq
+                )
+
+
+class ServiceControlSignalReader(ControlSignalReader):
+    """Concrete Layer-4 ControlSignalReader querying RuntimeCoordinationStore."""
+
+    def __init__(
+        self,
+        runtime_store: RuntimeCoordinationStore,
+        project_id: str,
+    ) -> None:
+        self._runtime_store = runtime_store
+        self._project_id = project_id
+
+    def poll_signals(self, run_id: str, *, after_seq: int = 0) -> list[ControlSignalRecord]:
+        signals = self._runtime_store.poll_control_signals(
+            self._project_id, run_id, after_seq=0
+        )
+        return signals[max(0, after_seq) :]
+
+
+class ServiceRunCheckpointStore(RunCheckpointStore):
+    """Concrete Layer-4 RunCheckpointStore backed by RuntimeCoordinationStore."""
+
+    def __init__(
+        self,
+        runtime_store: RuntimeCoordinationStore,
+        project_id: str,
+        *,
+        project_service: ProjectService | None = None,
+        expected_lease_epoch: int | None = None,
+    ) -> None:
+        self._runtime_store = runtime_store
+        self._project_id = project_id
+        self._project_service = project_service
+        self.expected_lease_epoch = expected_lease_epoch
+        self.lease_released_by_checkpoint = False
+
+    def _verify_lease(self, run_id: str) -> None:
+        if self._project_service is not None and self.expected_lease_epoch is not None:
+            self._project_service.commit_changeset(
+                ProjectChangeSet(
+                    project_id=self._project_id,
+                    required_lease_epoch=self.expected_lease_epoch,
+                ),
+                holder_run_id=run_id,
+            )
+
+    def _save_run_record(
+        self, record_kind: RunRecordKind, run_id: str, payload: BaseModel
+    ) -> None:
+        existing = self._runtime_store.list_run_states(
+            self._project_id, record_kind, run_id=run_id
+        )
+        next_seq = max((r.seq for r in existing), default=-1) + 1
+        self._runtime_store.upsert_run_state(
+            RunStateRecord(
+                project_id=self._project_id,
+                run_id=run_id,
+                record_kind=record_kind,
+                seq=next_seq,
+                attempt_id=None,
+                payload_json=payload.model_dump_json(),
+                updated_at=datetime.now(tz=UTC).isoformat(),
+            )
+        )
+
+    def save_checkpoint(self, record: RunCheckpointRecord) -> None:
+        self._verify_lease(record.run_id)
+        self._save_run_record("run_checkpoint", record.run_id, record)
+
+    def load_checkpoint(self, run_id: str) -> RunCheckpointRecord | None:
+        rec = self._runtime_store.get_run_state(
+            self._project_id, run_id, "run_checkpoint"
+        )
+        return RunCheckpointRecord.model_validate_json(rec.payload_json) if rec else None
+
+    def save_attempt_snapshot(self, run_id: str, snapshot: AttemptSnapshotSpec) -> None:
+        self._save_run_record("attempt_snapshot", run_id, snapshot)
+
+    def release_active_lease(self, run_id: str) -> None:
+        lease_key = active_job_lease_key(self._project_id)
+        if self._project_service is not None:
+            with self._project_service.project_lock(self._project_id):
+                self._verify_lease(run_id)
+                self._project_service.release_job_lease(
+                    self._project_id, lease_key=lease_key, holder_run_id=run_id
+                )
+            self.lease_released_by_checkpoint = True
+            return
+        self._runtime_store.release_lease(
+            self._project_id, lease_key=lease_key, holder_run_id=run_id
+        )
 
 
 def load_latest_revision_model[ModelT: BaseModel](
-    state_store: ProjectStateManager,
+    store: ProjectService,
     project_id: str,
     rev_kind: str,
     model_cls: type[ModelT],
 ) -> tuple[str, ModelT] | None:
     """Load the most recent revision payload of rev_kind validated as model_cls."""
-    revs = state_store.list_revisions(project_id, rev_kind=rev_kind)
-    if not revs:
+    arts = _drain_artifacts(store, project_id, kind=_resolve_artifact_kind(rev_kind))
+    if not arts:
         return None
-    latest = revs[-1]
-    return str(latest["revision_id"]), model_cls.model_validate(latest["payload"])
+    latest = arts[-1]
+    return latest.revision_id, model_cls.model_validate(latest.payload)
 
 
 def list_revision_models[ModelT: BaseModel](
-    state_store: ProjectStateManager,
+    store: ProjectService,
     project_id: str,
     rev_kind: str,
     model_cls: type[ModelT],
 ) -> list[tuple[str, ModelT]]:
     """Load all revisions of rev_kind validated as model_cls in creation order."""
-    revs = state_store.list_revisions(project_id, rev_kind=rev_kind)
-    return [(str(r["revision_id"]), model_cls.model_validate(r["payload"])) for r in revs]
+    arts = _drain_artifacts(store, project_id, kind=_resolve_artifact_kind(rev_kind))
+    return [(a.revision_id, model_cls.model_validate(a.payload)) for a in arts]
 
 
 def load_latest_evolution_lock(
-    state_store: ProjectStateManager,
+    store: ProjectService,
     project_id: str,
 ) -> EvolutionLockSpec | None:
     """Return latest EvolutionLockSpec for project_id, if any wave has sealed."""
-    loaded = load_latest_revision_model(
-        state_store, project_id, "evolution_lock", EvolutionLockSpec
-    )
+    loaded = load_latest_revision_model(store, project_id, "evolution_lock", EvolutionLockSpec)
     return loaded[1] if loaded is not None else None
 
 
 def load_active_certified_ir(
-    state_store: ProjectStateManager,
+    store: ProjectService,
     project_id: str,
 ) -> CertifiedVaultIR:
     """Return active CertifiedVaultIR for project_id or raise RESOURCE_NOT_FOUND."""
-    proj = state_store.get_project(project_id)
-    if proj.active_wave_id is None:
+    view = store.get_project_view(project_id)
+    if view.active_vault_ir_rev_id is None:
         raise OpenDVError(
             f"Project '{project_id}' has no active certified Vault IR.",
             error_code=ErrorCode.RESOURCE_NOT_FOUND,
         )
-    rev = state_store.get_revision(project_id, proj.active_wave_id)
-    return CertifiedVaultIR.model_validate(rev["payload"])
+    env = store.get_artifact(project_id, revision_id=view.active_vault_ir_rev_id)
+    return CertifiedVaultIR.model_validate(env.payload)
 
 
 def append_audit_log(
-    state_store: ProjectStateManager,
+    store: ProjectService,
     project_id: str,
     *,
     event_type: str,
@@ -167,8 +312,11 @@ def append_audit_log(
     summary: str,
     run_id: str | None = None,
     details: dict[str, str | int | float | bool | None] | None = None,
+    holder_run_id: str | None = None,
+    expected_lease_epoch: int | None = None,
 ) -> int:
-    """Append an AuditLogRecord to events_and_receipts."""
+    """Append an AuditLogRecord to core.audit_log via ProjectService."""
+    _ = run_id
     norm_actor = actor if actor in ("human", "agent", "system") else "system"
     rec = AuditLogRecord(
         event_type=event_type,
@@ -177,365 +325,197 @@ def append_audit_log(
         summary=summary,
         details=dict(details or {}),
     )
-    return state_store.append_event_or_receipt(
-        project_id,
-        record_kind="audit_log",
-        run_id=run_id,
-        payload=rec,
-    )
-
-
-def record_run_state(
-    state_store: ProjectStateManager,
-    project_id: str,
-    state: RunStateResp,
-) -> int:
-    """Persist a RunStateResp snapshot in events_and_receipts."""
-    return state_store.append_event_or_receipt(
-        project_id,
-        record_kind="run_state",
-        run_id=state.run_id,
-        payload=state,
-    )
-
-
-def mark_run_failed(
-    state_store: ProjectStateManager,
-    project_id: str,
-    state: RunStateResp,
-    *,
-    error_code: ErrorCode | str,
-    detail: str,
-) -> None:
-    """Persist FAILED RunStateResp and emit RUN_FAILED stream event if not already emitted."""
-    if state.status != "FAILED":
-        record_run_state(
-            state_store,
-            project_id,
-            state.model_copy(update={"status": "FAILED", "phase": "error"}),
+    with store.project_lock(project_id):
+        required_epoch = (
+            expected_lease_epoch
+            if expected_lease_epoch is not None
+            else store.get_project_view(project_id).lease_fence_epoch
         )
-    page = state_store.tail_run_stream_events(project_id, state.run_id, since_seq=0)
-    if page.events and page.events[-1].event_type == "RUN_FAILED":
-        return
-    ServiceRunEventSink(state_store, project_id).emit(
-        RunStreamEvent(
-            seq=1,
-            run_id=state.run_id,
-            ts=datetime.now(tz=UTC).isoformat(),
-            event_type="RUN_FAILED",
-            step=state.step,
-            payload={"error_code": str(error_code), "detail": detail},
+        res = store.commit_changeset(
+            ProjectChangeSet(project_id=project_id, required_lease_epoch=required_epoch),
+            audit_records=[rec],
+            holder_run_id=holder_run_id,
         )
-    )
-
-
-def mark_run_failed_from_exception(
-    state_store: ProjectStateManager,
-    project_id: str,
-    state: RunStateResp,
-    exc: BaseException,
-) -> None:
-    """Persist FAILED state and emit RUN_FAILED from an OpenDVError or generic Exception."""
-    err_code = (
-        str(exc.error_code)
-        if isinstance(exc, OpenDVError)
-        else str(ErrorCode.INTERNAL_SERVER_ERROR)
-    )
-    detail = exc.detail if isinstance(exc, OpenDVError) else str(exc)
-    mark_run_failed(state_store, project_id, state, error_code=err_code, detail=detail)
-
-
-def _compute_run_state_with_overlays(
-    state_store: ProjectStateManager,
-    project_id: str,
-    run_id: str,
-    rows: list[dict[str, object]],
-) -> RunStateResp:
-    latest_row = rows[-1]
-    base = RunStateResp.model_validate(latest_row["payload"])
-
-    start_iso = str(rows[0]["created_at"])
-    end_iso = (
-        datetime.now(tz=UTC).isoformat()
-        if base.status in ("QUEUED", "RUNNING", "HOLD_REQUESTED")
-        else str(latest_row["created_at"])
-    )
-    try:
-        start_dt = datetime.fromisoformat(start_iso)
-        end_dt = datetime.fromisoformat(end_iso)
-        elapsed = max(0, int((end_dt - start_dt).total_seconds()))
-    except ValueError:
-        elapsed = base.elapsed_seconds
-
-    base_budget = (
-        CEGAR_POLICY_SPECS[base.policy].budget
-        if base.step == "step6" and base.policy is not None
-        else STEP4_DEFAULT_BUDGET
-    )
-    initial = RunStateResp.model_validate(rows[0]["payload"])
-    eff_turns = initial.effective_max_turns or base_budget.max_turns
-    eff_tokens = initial.effective_max_tokens or base_budget.max_tokens
-    eff_timeout = initial.effective_timeout_seconds or base_budget.timeout_seconds
-
-    sig_rows = state_store.list_events_or_receipts(
-        project_id, record_kind="control_signal", run_id=run_id
-    )
-    for sr in sig_rows:
-        sig = ControlSignalRecord.model_validate(sr["payload"])
-        if sig.action == "raise-budget":
-            eff_turns += int(sig.extra_turns or 0)
-            eff_tokens += int(sig.extra_tokens or 0)
-            eff_timeout += int(sig.extra_timeout_seconds or 0)
-
-    log_page = state_store.tail_run_stream_events(project_id, run_id, since_seq=0)
-    max_seq = max([base.last_seq, *(ev.seq for ev in log_page.events)])
-
-    return base.model_copy(
-        update={
-            "project_id": base.project_id or project_id,
-            "elapsed_seconds": max(base.elapsed_seconds, elapsed),
-            "effective_max_turns": eff_turns,
-            "effective_max_tokens": eff_tokens,
-            "effective_timeout_seconds": eff_timeout,
-            "last_seq": max_seq,
-        }
-    )
-
-
-def load_latest_run_state(
-    state_store: ProjectStateManager,
-    project_id: str,
-    run_id: str,
-) -> RunStateResp:
-    """Return latest RunStateResp with elapsed time and raise-budget overlays."""
-    rows = state_store.list_events_or_receipts(project_id, record_kind="run_state", run_id=run_id)
-    if not rows:
-        raise OpenDVError(
-            f"Run '{run_id}' not found in project '{project_id}'.",
-            error_code=ErrorCode.RESOURCE_NOT_FOUND,
-        )
-    return _compute_run_state_with_overlays(state_store, project_id, run_id, rows)
-
-
-def list_project_runs(
-    state_store: ProjectStateManager,
-    project_id: str,
-    *,
-    step: RunStep | None = None,
-) -> list[RunStateResp]:
-    """Return latest RunStateResp for every run in project_id ordered newest-first."""
-    state_store.get_project(project_id)
-    rows = state_store.list_events_or_receipts(project_id, record_kind="run_state")
-    by_run: dict[str, list[dict[str, object]]] = {}
-    for row in rows:
-        rid = str(row.get("run_id") or "")
-        if rid:
-            by_run.setdefault(rid, []).append(row)
-
-    ordered = sorted(
-        by_run.items(),
-        key=lambda item: (
-            str(item[1][-1].get("created_at") or ""),
-            int(str(item[1][-1].get("seq_id") or 0)),
-            item[0],
-        ),
-        reverse=True,
-    )
-    runs: list[RunStateResp] = []
-    for rid, r_rows in ordered:
-        state = _compute_run_state_with_overlays(state_store, project_id, rid, r_rows)
-        if step is not None and state.step != step:
-            continue
-        runs.append(state)
-    return runs
+    return len(res.committed_revisions)
 
 
 def list_external_mcp_receipts(
-    state_store: ProjectStateManager,
+    store: ProjectService,
     project_id: str,
 ) -> list[ExternalMcpReceipt]:
     """List persisted ExternalMcpReceipt records for project_id."""
-    state_store.get_project(project_id)
-    rows = state_store.list_events_or_receipts(project_id, record_kind="mcp_receipt")
-    return [ExternalMcpReceipt.model_validate(row["payload"]) for row in rows]
+    store.get_project_view(project_id)
+    arts = _drain_artifacts(store, project_id, kind=ArtifactKind.MCP_RECEIPT)
+    return [ExternalMcpReceipt.model_validate(a.payload) for a in arts if a.payload is not None]
 
 
-def list_run_attempts(
-    state_store: ProjectStateManager,
+def release_lease_and_mark_run_failed(
+    project_service: ProjectService,
+    runtime_store: RuntimeCoordinationStore,
     project_id: str,
-    run_id: str,
-) -> list[AttemptSnapshotSpec]:
-    """Return persisted AttemptSnapshotSpec history for run_id."""
-    rows = state_store.list_events_or_receipts(
-        project_id, record_kind="attempt_snapshot", run_id=run_id
-    )
-    if not rows:
-        # Ensure run_id itself exists before returning empty list vs 404
-        load_latest_run_state(state_store, project_id, run_id)
-        return []
-    return [AttemptSnapshotSpec.model_validate(r["payload"]) for r in rows]
-
-
-def tail_run_logs(
-    state_store: ProjectStateManager,
-    project_id: str,
-    run_id: str,
+    running_state: RunStateResp,
+    exc: BaseException,
     *,
-    since_seq: int = 0,
-    limit: int | None = None,
-) -> RunEventLogPage:
-    """Tail JSONL RunStreamEvent log for run_id."""
-    state_store.get_project(project_id)
-    return state_store.tail_run_stream_events(project_id, run_id, since_seq=since_seq, limit=limit)
+    lease_released: bool = False,
+) -> bool:
+    """Release active_job_lease (idempotently) BEFORE writing FAILED state/event."""
+    if not lease_released:
+        with contextlib.suppress(OpenDVError):
+            release_project_job_lease(project_service, project_id, running_state.run_id)
+        lease_released = True
+    mark_run_failed_from_exception(runtime_store, project_id, running_state, exc)
+    return lease_released
 
 
-def enqueue_control_signal(
-    state_store: ProjectStateManager,
+def finalize_discovery_turn_records(
+    project_service: ProjectService,
+    runtime_store: RuntimeCoordinationStore,
+    *,
     project_id: str,
     run_id: str,
-    req: RunControlReq,
-) -> ControlSignalRecord:
-    """Validate run existence and persist a ControlSignalRecord."""
-    state = load_latest_run_state(state_store, project_id, run_id)
-    if req.action == "accept-best" and state.policy == "strict":
-        raise OpenDVError(
-            "Strict CEGAR policy forbids accept-best bypass.",
-            error_code=ErrorCode.VERIFICATION_GATE_FAILED,
-            run_id=run_id,
-        )
-    sig = ControlSignalRecord(
-        signal_id=f"sig-{uuid.uuid4().hex[:10]}",
-        run_id=run_id,
-        action=req.action,
-        hint=req.hint,
-        extra_turns=req.extra_turns,
-        extra_tokens=req.extra_tokens,
-        extra_timeout_seconds=req.extra_timeout_seconds,
-        created_at=datetime.now(tz=UTC).isoformat(),
-    )
-    state_store.append_event_or_receipt(
+    ontology_rev_id: str | None,
+    eff_wave_id: str,
+    eff_mode: str,
+    fp: str,
+    running_state: RunStateResp,
+    turns_used: int,
+    total_tokens: int,
+    token_count_source: Literal["reported", "estimated"],
+    clarification_questions: Sequence[ClarificationQuestion],
+    lease_released: bool,
+    hold_seq_watermark: int,
+    hold_requested: bool,
+    paused_by_control: bool,
+    pre_ckpt_count: int,
+    sink: ServiceRunEventSink,
+    ckpt_store: ServiceRunCheckpointStore,
+    expected_lease_epoch: int | None = None,
+) -> tuple[RunStateResp, bool]:
+    """Commit Step 4 audit/checkpoint, release job lease, and publish terminal state/events."""
+    all_ckpts = runtime_store.list_run_states(project_id, "run_checkpoint", run_id=run_id)
+    new_ckpt = ckpt_store.load_checkpoint(run_id) if len(all_ckpts) > pre_ckpt_count else None
+    pending_questions = list(new_ckpt.pending_questions) if new_ckpt is not None else []
+    if not pending_questions and clarification_questions:
+        pending_questions = list(clarification_questions)
+
+    is_hold = bool(pending_questions or hold_requested)
+    status_label = "HOLD_CHECKPOINTED" if is_hold else "COMPLETED"
+    fenced_run_id = None if lease_released else run_id
+    fenced_epoch = None if lease_released else expected_lease_epoch
+    append_audit_log(
+        project_service,
         project_id,
-        record_kind="control_signal",
+        event_type="STEP4_DISCOVERY_TURN",
+        actor="agent",
+        step="step4",
         run_id=run_id,
-        payload=sig,
+        summary=(
+            f"Step 4 turn finished with status {status_label} "
+            "(no autonomous Graph A commit)."
+        ),
+        holder_run_id=fenced_run_id,
+        expected_lease_epoch=fenced_epoch,
     )
-    if req.action == "raise-budget" and state.status in ("QUEUED", "RUNNING", "HOLD_REQUESTED"):
-        updated = load_latest_run_state(state_store, project_id, run_id)
-        with contextlib.suppress(OpenDVError):
-            state_store.renew_lease(
-                project_id,
-                lease_key=active_job_lease_key(project_id),
-                holder_run_id=run_id,
-                ttl_seconds=compute_job_lease_ttl(
-                    updated.effective_max_turns,
-                    updated.effective_timeout_seconds,
-                ),
+
+    if is_hold:
+        if new_ckpt is None:
+            hold_seq = max(hold_seq_watermark, sink.current_seq(run_id)) + 1
+            ckpt_store.save_checkpoint(
+                RunCheckpointRecord(
+                    run_id=run_id,
+                    step="step4",
+                    phase="steward_hold",
+                    status="HOLD_CHECKPOINTED",
+                    last_seq=hold_seq,
+                    ontology_rev_id=ontology_rev_id,
+                    sources_fingerprint=fp,
+                    pending_questions=pending_questions,
+                    budget_turns_used=turns_used,
+                    budget_tokens_used=total_tokens,
+                    token_count_source=token_count_source,
+                    resume_payload={"discovery_mode": eff_mode, "wave_id": eff_wave_id},
+                )
             )
-    return sig
-
-
-class ServiceModelingHarnessAdapter(ModelingHarnessPort):
-    """Layer-4 adapter bridging AgentHarnessPort to Layer-3 ModelingHarnessPort."""
-
-    def __init__(self, inner: AgentHarnessPort) -> None:
-        self._inner = inner
-
-    @property
-    def provider_name(self) -> HarnessProvider:
-        return self._inner.provider_name
-
-    async def run_turn(
-        self,
-        request: ModelingTurnRequest | AgentTurnRequest | Any,
-        *,
-        event_sink: ModelingEventSink | None = None,
-        scout_dispatcher: ModelingScoutDispatcher | None = None,
-    ) -> ModelingTurnResult:
-        if isinstance(request, AgentTurnRequest):
-            agent_req = request
-        elif isinstance(request, ModelingTurnRequest):
-            agent_req = AgentTurnRequest(
-                run_id=request.run_id,
-                agent_id=request.agent_id,
-                step=request.step,
-                prompt=request.prompt,
-                system_instructions=request.system_instructions,
-                output_schema=request.output_schema,
-                model_tier=request.model_tier,
-                model_override=request.model_override,
-                cegar_policy=request.cegar_policy,
-                role_kind=request.role_kind,
-                role_token=request.role_token,
-                broker_url=request.broker_url,
-                allowed_tools=list(request.allowed_tools),
-                budget=request.budget,
-                checkpoint=request.checkpoint,
-                attempt=request.attempt,
-                cluster_id=request.cluster_id,
-                metadata=dict(request.metadata),
+            if not lease_released:
+                ckpt_store.release_active_lease(run_id)
+                lease_released = True
+            final_state = running_state.model_copy(
+                update={
+                    "status": "HOLD_CHECKPOINTED",
+                    "phase": "steward_hold",
+                    "budget_turns_used": turns_used,
+                    "budget_tokens_used": total_tokens,
+                    "pending_questions": pending_questions,
+                    "last_seq": hold_seq,
+                }
+            )
+            record_run_state(runtime_store, project_id, final_state)
+            sink.emit(
+                RunStreamEvent(
+                    seq=hold_seq,
+                    run_id=run_id,
+                    ts=datetime.now(tz=UTC).isoformat(),
+                    event_type="HOLD_CHECKPOINTED",
+                    step="step4",
+                    payload={
+                        "pending_questions": [
+                            q.model_dump(mode="json") for q in pending_questions
+                        ],
+                        "reason": "steward_pause" if paused_by_control else "steward_hold",
+                    },
+                )
             )
         else:
-            agent_req = AgentTurnRequest.model_validate(request)
-
-        res = await self._inner.run_turn(
-            agent_req,
-            event_sink=event_sink,
-            scout_dispatcher=scout_dispatcher,
+            if not lease_released:
+                ckpt_store.release_active_lease(run_id)
+                lease_released = True
+            cur_seq = sink.current_seq(run_id)
+            final_state = running_state.model_copy(
+                update={
+                    "status": "HOLD_CHECKPOINTED",
+                    "phase": "steward_hold",
+                    "budget_turns_used": turns_used,
+                    "budget_tokens_used": total_tokens,
+                    "pending_questions": pending_questions,
+                    "last_seq": cur_seq,
+                }
+            )
+            record_run_state(runtime_store, project_id, final_state)
+    else:
+        if not lease_released:
+            ckpt_store.release_active_lease(run_id)
+            lease_released = True
+        next_seq = max(hold_seq_watermark, sink.current_seq(run_id)) + 1
+        final_state = running_state.model_copy(
+            update={
+                "status": "COMPLETED",
+                "phase": "proposals_ready_for_steward",
+                "budget_turns_used": turns_used,
+                "budget_tokens_used": total_tokens,
+                "last_seq": next_seq,
+            }
         )
-        return ModelingTurnResult.model_validate(res)
-
-
-def wrap_modeling_harness(
-    harness: AgentHarnessPort | ModelingHarnessPort,
-) -> ServiceModelingHarnessAdapter:
-    """Wrap an AgentHarnessPort in ServiceModelingHarnessAdapter without double-wrapping."""
-    if isinstance(harness, ServiceModelingHarnessAdapter):
-        return harness
-    return ServiceModelingHarnessAdapter(cast(AgentHarnessPort, harness))
-
-
-class ServiceModelingPackLoader(ModelingPackLoader):
-    """Layer-4 ModelingPackLoader delegating SKILL.md and guide loading to opendv.agents."""
-
-    def __init__(
-        self,
-        *,
-        workspace_root: Path | None = None,
-        trusted_workspaces: Sequence[TrustedWorkspaceSpec] = (),
-    ) -> None:
-        self._workspace_root = workspace_root
-        self._trusted_workspaces = tuple(trusted_workspaces)
-
-    def load_pack(
-        self,
-        agent_id: str,
-        *,
-        workspace_root: Any = None,
-        trusted_workspaces: Sequence[Any] = (),
-    ) -> LoadedModelingPack:
-        ws_root = Path(workspace_root) if workspace_root is not None else self._workspace_root
-        trusted = tuple(trusted_workspaces) if trusted_workspaces else self._trusted_workspaces
-        detail, cfg = load_agent_pack_with_config(
-            agent_id,
-            workspace_root=ws_root,
-            trusted_workspaces=trusted,
+        record_run_state(runtime_store, project_id, final_state)
+        sink.emit(
+            RunStreamEvent(
+                seq=next_seq,
+                run_id=run_id,
+                ts=datetime.now(tz=UTC).isoformat(),
+                event_type="RUN_COMPLETED",
+                step="step4",
+                payload={
+                    "status": "COMPLETED",
+                    "phase": "proposals_ready_for_steward",
+                },
+            )
         )
-        return LoadedModelingPack(
-            agent_id=cfg.agent_id,
-            instructions_markdown=detail.markdown_body,
-            allowed_tools=list(cfg.allowed_tools),
-            model_tier=cfg.model_tier,
-        )
-
-    def load_modeling_guide(self) -> str:
-        guide_text, _ = load_modeling_guide(
-            workspace_root=self._workspace_root,
-            trusted_workspaces=self._trusted_workspaces,
-        )
-        return guide_text
+    sink.flush_deferred_events()
+    return load_latest_run_state(runtime_store, project_id, run_id), lease_released
 
 
 __all__ = [
+    "RunPreflightCancelledError",
+    "RunPreflightGate",
     "ServiceControlSignalReader",
     "ServiceModelingHarnessAdapter",
     "ServiceModelingPackLoader",
@@ -544,11 +524,18 @@ __all__ = [
     "acquire_project_job_lease",
     "active_job_lease_key",
     "append_audit_log",
+    "await_cancellable_preflight",
+    "bind_run_preflight_gate",
+    "cancel_run_preflight",
+    "check_run_preflight_not_cancelled",
     "coalesce_prior_state_budget",
     "coalesce_snapshot_budget",
     "compute_job_lease_ttl",
+    "defer_run_preflight",
     "duckdb_write_lease_key",
     "enqueue_control_signal",
+    "finalize_discovery_turn_records",
+    "is_run_preflight_cancelled",
     "list_external_mcp_receipts",
     "list_project_runs",
     "list_revision_models",
@@ -560,8 +547,10 @@ __all__ = [
     "mark_run_failed",
     "mark_run_failed_from_exception",
     "record_run_state",
+    "release_lease_and_mark_run_failed",
     "release_project_job_lease",
     "resolve_harness",
+    "signal_run_preflight_ready",
     "tail_run_logs",
     "validate_project_id_or_error",
     "wrap_modeling_harness",

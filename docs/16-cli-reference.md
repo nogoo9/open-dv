@@ -74,15 +74,16 @@ Unregister an external MCP server.
 
 ### `opendv mcp serve`
 
-Serve the Open-DV lifecycle and/or stateless parsing MCP server over stdio.
+Serve the Open-DV lifecycle, state, and/or stateless parsing MCP server over stdio.
 
 - **Execution:** Local / In-process
 
 | Option | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
 | `--transport` | `string` | no | `stdio` | MCP transport (stdio). |
-| `--profile` | `choice` | no | `project` | Tool profile: project, parsing, or all. |
-| `--project` | `string` | no | — | Project identifier (required for project and all profiles). |
+| `--profile` | `choice` | no | `project` | Tool profile: project, state, parsing, or all. |
+| `--capability` | `choice` | no | `read_only` | Capability tier: read_only, agent_stage, or steward_full. |
+| `--project` | `string` | no | — | Project identifier (required for project and all, optional for state). |
 | `--allow-root` | `string` | no | — | Repeatable allowed root directory for parsing MCP tools. |
 | `--allow-unredacted` | `boolean` | no | — | Allow unredacted parse_extract or parse_render_page calls. |
 | `--max-inline-bytes` | `integer` | no | — | Maximum inline MCP response bytes before spillover (>= 1). |
@@ -168,6 +169,7 @@ Commit validated Graph A YAML revision with optimistic concurrency guard.
 | `--base-revision` | `string` | yes | — |  |
 | `--rationale` | `string` | yes | — |  |
 | `--waive-quarantine` | `boolean` | no | `False` |  |
+| `--wave` | `string` | no | — | Target wave identifier. |
 
 ### `opendv ontology construct`
 
@@ -180,6 +182,7 @@ Start Step 4 ontology construction discovery run.
 | `--project` | `string` | yes | — | Project identifier. |
 | `--discovery-mode` | `string` | no | — | incremental_new, incremental_reverify, or full_rebuild. |
 | `--hint` | `string` | no | — | Optional steering hint. |
+| `--wave` | `string` | no | — | Target wave identifier. |
 | `--wait` | `boolean` | no | `False` | Poll until run finishes or pauses. |
 
 ### `opendv ontology control`
@@ -346,13 +349,14 @@ Validate ParsedDocumentIR canonical hashes, span bounds, and outline structure.
 
 ### `opendv project delete`
 
-Delete a project cleanly.
+Delete a project cleanly (or quarantine corrupt state with --allow-corrupt).
 
 - **HTTP Route:** `DELETE /api/v1/projects/{project_id}`
 
 | Option | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
 | `--project` | `string` | yes | — | Project identifier. |
+| `--allow-corrupt` | `boolean` | no | `False` | Quarantine project folder directly if project.sqlite is corrupt or missing. |
 
 ### `opendv project export`
 
@@ -393,6 +397,28 @@ Initialize a new Open-DV project.
 | `--baseline` | `string` | no | — | Baseline ontology file. |
 | `--baseline-format` | `string` | no | `yaml` |  |
 
+### `opendv project lease list`
+
+List active runtime leases for a project.
+
+- **HTTP Route:** `GET /api/v1/projects/{project_id}/leases`
+
+| Option | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `--project` | `string` | yes | — | Project identifier. |
+
+### `opendv project lease release`
+
+Force-release a runtime lease and record an audit entry when healthy.
+
+- **HTTP Route:** `DELETE /api/v1/projects/{project_id}/leases/{lease_key}`
+
+| Option | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `--project` | `string` | yes | — | Project identifier. |
+| `--lease-key` | `string` | yes | — | Lease key to force-release. |
+| `--reason` | `string` | no | `` | Audit reason for force-release. |
+
 ### `opendv project list`
 
 List all projects in the workspace.
@@ -401,7 +427,7 @@ List all projects in the workspace.
 
 ### `opendv project settings set`
 
-Atomically patch per-project execution settings or persisted glossary.
+Atomically patch per-project execution, modeling, hints, proving, or glossary settings.
 
 - **HTTP Route:** `PATCH /api/v1/projects/{project_id}/settings`
 
@@ -422,6 +448,11 @@ Atomically patch per-project execution settings or persisted glossary.
 | `--glossary` | `path` | no | — | Path to YAML glossary file to persist on the project. |
 | `--glossary-label` | `string` | no | — | Optional display label for --glossary. |
 | `--clear` | `choice` | no | — | Clear nullable project fields (repeatable). |
+| `--pref` | `string` | no | — | Repeatable ModelingPreferences key=value update. |
+| `--hints-file` | `path` | no | — | Path to business context hints file. |
+| `--hints-text` | `string` | no | — | Inline business context hints text. |
+| `--proving-sample-rows` | `integer` | no | — | Proving sample row limit (1..5000). |
+| `--real-row-proving` | `boolean` | no | — | Toggle Step 2/3 real-row proving capture. |
 
 ### `opendv project settings show`
 
@@ -442,6 +473,48 @@ Show full metadata for one project.
 | Option | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
 | `--project` | `string` | yes | — | Project identifier. |
+
+### `opendv project verify`
+
+Verify project SQLite integrity, wave invariants, JCS digests, and attachments.
+
+- **HTTP Route:** `POST /api/v1/projects/{project_id}/verify`
+
+| Option | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `--project` | `string` | yes | — | Project identifier. |
+
+### `opendv project wave list`
+
+List waves for a project.
+
+- **HTTP Route:** `GET /api/v1/projects/{project_id}/waves`
+
+| Option | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `--project` | `string` | yes | — | Project identifier. |
+
+### `opendv project wave seal`
+
+Seal an active CERTIFIED OPEN wave.
+
+- **HTTP Route:** `POST /api/v1/projects/{project_id}/waves/{wave_id}/seal`
+
+| Option | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `--project` | `string` | yes | — | Project identifier. |
+| `--wave` | `string` | no | — | Optional wave identifier (defaults to active OPEN wave). |
+
+### `opendv project wave show`
+
+Show wave details and pinned artifact revisions.
+
+- **HTTP Route:** `GET /api/v1/projects/{project_id}/waves/{wave_id}`
+
+| Option | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `--project` | `string` | yes | — | Project identifier. |
+| `--wave` | `string` | yes | — | Wave identifier. |
 
 ### `opendv secrets delete`
 
@@ -541,21 +614,6 @@ Inspect and validate a saved connection profile via `sources/inspect`.
 | --- | --- | --- | --- | --- |
 | `--name` | `string` | yes | — | Connection profile name to test. |
 
-### `opendv settings project-set`
-
-Partially update per-project modeling preferences, hints, and proving settings.
-
-- **HTTP Route:** `PATCH /api/v1/projects/{project_id}/settings`
-
-| Option | Type | Required | Default | Description |
-| --- | --- | --- | --- | --- |
-| `--project` | `string` | yes | — | Project identifier. |
-| `--pref` | `string` | no | — | Repeatable ModelingPreferences key=value update. |
-| `--hints-file` | `path` | no | — | Path to business context hints file. |
-| `--hints-text` | `string` | no | — | Inline business context hints text. |
-| `--proving-sample-rows` | `integer` | no | — | Proving sample row limit (1..5000). |
-| `--real-row-proving` | `boolean` | no | — | Toggle Step 2/3 real-row proving capture. |
-
 ### `opendv settings set`
 
 Update workspace-level defaults with strict schema validation.
@@ -629,6 +687,7 @@ Attach and profile a data/document source for a project.
 | `--profile-timeout` | `integer` | no | `30` |  |
 | `--options-json` | `string` | no | — | Connector options JSON object or file path. |
 | `--secret-ref` | `string` | no | — | Secret key referenced by connector or MCP server. |
+| `--wave` | `string` | no | — | Target OPEN wave identifier. |
 
 ### `opendv source detach`
 
@@ -690,6 +749,7 @@ Reattach or narrow selected tables on an existing source.
 | `--selected-tables` | `string` | no | — |  |
 | `--options-json` | `string` | no | — | Connector options JSON object or file path. |
 | `--secret-ref` | `string` | no | — | Secret key referenced by connector or MCP server. |
+| `--wave` | `string` | no | — | Target OPEN wave identifier. |
 
 ### `opendv storage compile`
 
@@ -703,6 +763,7 @@ Compile CertifiedVaultIR into target SQL/dbt/Databricks/Iceberg bundles.
 | `--target` | `string` | yes | — | Target id or 'all'. |
 | `--dbt-dialect` | `string` | no | `duckdb` |  |
 | `--verify-runtime` | `boolean` | no | `False` |  |
+| `--wave` | `string` | no | — | Target wave identifier. |
 
 ### `opendv storage migrate`
 
@@ -714,6 +775,8 @@ Apply certified storage schema DDL and bronze/DV2 load into local DuckDB or Parq
 | --- | --- | --- | --- | --- |
 | `--project` | `string` | yes | — | Project identifier. |
 | `--target` | `string` | yes | — | duckdb_local or parquet. |
+| `--wave` | `string` | no | — | Target wave identifier. |
+| `--seal` | `boolean` | no | `False` | Atomically seal target wave if CERTIFIED. |
 
 ### `opendv storage query`
 
@@ -737,10 +800,11 @@ Re-verify and regenerate local storage artifacts against CertifiedVaultIR.
 | --- | --- | --- | --- | --- |
 | `--project` | `string` | yes | — | Project identifier. |
 | `--target` | `string` | yes | — | Target id or 'all'. |
+| `--wave` | `string` | no | — | Target wave identifier. |
 
 ### `opendv vault build`
 
-Launch Step 6 Data Vault 2.0 synthesis (`VaultBuildReq` carries only `policy`).
+Launch Step 6 Data Vault 2.0 synthesis (supports `--policy`, `--wave`, and `--seal`).
 
 - **HTTP Route:** `POST /api/v1/projects/{project_id}/runs`
 
@@ -748,6 +812,8 @@ Launch Step 6 Data Vault 2.0 synthesis (`VaultBuildReq` carries only `policy`).
 | --- | --- | --- | --- | --- |
 | `--project` | `string` | yes | — | Project identifier. |
 | `--policy` | `string` | no | — | balanced, strict, fast, or symbolic_only. |
+| `--wave` | `string` | no | — | Target wave identifier. |
+| `--seal` | `boolean` | no | `False` | Atomically seal target wave if CERTIFIED. |
 | `--wait` | `boolean` | no | `False` | Poll until run finishes or pauses. |
 
 ### `opendv vault control`
@@ -793,6 +859,7 @@ Accept, steer, or revert provisional horizon assumptions for a Step 6 run.
 | `--assumptions-json` | `string` | no | — | JSON object (or file) with horizon assumption answers or steering payload. |
 | `--notes` | `string` | no | `` |  |
 | `--added-fields` | `string` | no | — |  |
+| `--wave` | `string` | no | — | Target wave identifier. |
 | `--wait` | `boolean` | no | `False` | Poll until run finishes or pauses. |
 
 ### `opendv vault logs`
@@ -812,7 +879,7 @@ Fetch persisted JSONL run observability events.
 
 Inspect Step 6 vault governance, active wave, open Holds, and waived rules.
 
-- **HTTP Route:** `GET /api/v1/projects/{project_id}/runs`
+- **HTTP Route:** `GET /api/v1/projects/{project_id}/vault/status`
 
 | Option | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
@@ -829,6 +896,7 @@ Verify Draft/Certified Vault IR deterministically (exits 2 on gate failure).
 | Option | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
 | `--project` | `string` | yes | — | Project identifier. |
+| `--wave` | `string` | no | — | Target wave identifier. |
 
 ### `opendv vault waive`
 
@@ -843,6 +911,7 @@ Record a typed anti-pattern waiver rationale.
 | `--entity` | `string` | yes | — | Target DV2 entity name. |
 | `--rationale` | `string` | yes | — | Audit justification. |
 | `--waiver-id` | `string` | no | — |  |
+| `--wave` | `string` | no | — | Target wave identifier. |
 
 ## Exit Codes
 

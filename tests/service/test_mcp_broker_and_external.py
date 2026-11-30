@@ -5,8 +5,12 @@ from __future__ import annotations
 import asyncio
 import base64
 import hashlib
+import json
 import os
 import sys
+import tempfile
+import uuid
+import weakref
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -49,10 +53,8 @@ from opendv.models import (
     OpenDVError,
     PageMapSpec,
     ProjectSettingsSnapshot,
-    ProjectState,
     RescoreExternalMapping,
     RevisionMetadata,
-    RunStreamEvent,
     ScoutDigest,
     SecretPrecedence,
     SetConceptKeyAuthority,
@@ -64,11 +66,18 @@ from opendv.models import (
     UpdateAttributeMetadata,
     sha256_jcs,
 )
+from opendv.models.document_ir import DOC_SOURCE_KINDS, SourceBlob
+from opendv.models.project_spi import (
+    ArtifactKind,
+    ArtifactWriteOp,
+    ProjectChangeSet,
+    SourceMutation,
+)
+from opendv.project import ProjectService, SqliteProjectStore, SqliteRuntimeStore
 from opendv.service._ext_mcp_guards import scrub_outbound_arguments
 from opendv.service._mcp_ports import (
     Bm25MatcherPort,
     OcrBox,
-    ProjectStatePort,
     SecretStorePort,
     SettingsStorePort,
 )
@@ -83,10 +92,11 @@ from opendv.service._mcp_tools import (
     scout_read_document_pages,
     scout_view_page_image,
 )
+from opendv.service.bundles._bundle_artifacts import ARTIFACT_TO_LEGACY_KIND, LEGACY_KIND_TO_ARTIFACT
 from opendv.service.external_mcp import ExternalMcpGateway
 from opendv.service.mcp_broker import JobMcpBroker
 from opendv.service.parsing_svc import ParsingService
-from opendv.service.state_store import ProjectStateManager, ServiceRunEventSink
+from opendv.service.workflows._run_adapters import ServiceRunEventSink
 from tests.helpers.fake_external_mcp import LoopbackFakeExternalMcpServer
 from tests.helpers.mock_harness import (
     DeterministicMockHarness,
@@ -99,32 +109,47 @@ _REPO_ROOT = Path(__file__).resolve().parents[2]
 _CUSTODY_PDF = _REPO_ROOT / "data" / "public_am" / "am_custody_and_voting_guide.pdf"
 
 
-class InMemoryBrokerStateStore(ProjectStatePort):
-    """Lightweight in-memory ProjectStatePort double for M2B broker/gateway tests."""
+class InMemoryBrokerStateStore:
+    """Layer-2 SqliteProjectStore + SqliteRuntimeStore harness for broker/gateway tests."""
 
-    def __init__(self, project_id: str = "am-ibor-2026") -> None:
-        now = datetime.now(tz=UTC).isoformat()
-        self.project_id = project_id
-        self.projects: dict[str, ProjectState] = {
-            project_id: ProjectState(
-                project_id=project_id,
-                domain_namespace="asset_management",
-                settings_snapshot=ProjectSettingsSnapshot(),
-                has_active_lease=True,
-                created_at=now,
-                updated_at=now,
+    def __init__(self, project_id: str = "am-ibor-2026", base_dir: Path | None = None) -> None:
+        self._tmpdir: tempfile.TemporaryDirectory[str] | None = None
+        if base_dir is None:
+            self._tmpdir = tempfile.TemporaryDirectory(prefix="opendv-broker-test-")
+            root = Path(self._tmpdir.name)
+            self._finalizer: weakref.finalize[Any, Any] | None = weakref.finalize(
+                self, self._tmpdir.cleanup
             )
-        }
-        self.sources: dict[str, dict[str, dict[str, Any]]] = {project_id: {}}
-        self.revisions: dict[str, list[dict[str, Any]]] = {project_id: []}
-        self.events: dict[str, list[dict[str, Any]]] = {project_id: []}
-        self.stream_events: dict[str, list[RunStreamEvent]] = {project_id: []}
-        self.released_leases: list[tuple[str, str, str | None]] = []
+        else:
+            root = Path(base_dir)
+            self._finalizer = None
 
-    def get_project(self, project_id: str) -> ProjectState:
-        if project_id not in self.projects:
-            raise OpenDVError(f"Missing {project_id}", error_code=ErrorCode.RESOURCE_NOT_FOUND)
-        return self.projects[project_id]
+        self.opendv_home = root / ".opendv"
+        self.project_id = project_id
+        self.project_store = SqliteProjectStore(self.opendv_home)
+        self.runtime_store = SqliteRuntimeStore(self.opendv_home)
+        self.project_service = ProjectService(
+            self.project_store,
+            self.runtime_store,
+            opendv_home=self.opendv_home,
+            sweep_on_init=False,
+        )
+        self.project_service.init_project(
+            project_id,
+            "asset_management",
+            ProjectSettingsSnapshot(),
+        )
+
+    def close(self) -> None:
+        self.project_service.close()
+        if self._finalizer is not None:
+            self._finalizer()
+
+    def _active_holder(self, project_id: str) -> str | None:
+        for lease in self.runtime_store.list_active_leases(project_id=project_id):
+            if lease.lease_kind == "active_job_lease":
+                return lease.holder_run_id
+        return None
 
     def add_source(
         self,
@@ -138,51 +163,134 @@ class InMemoryBrokerStateStore(ProjectStatePort):
         tables_index: list[TableIndexEntry] = (),  # type: ignore[assignment]
         approved_scan_pages: list[int] = (),  # type: ignore[assignment]
         allow_unredacted_external_ocr: bool = False,
+        binary_sha256: str | None = None,
     ) -> None:
-        self.sources[self.project_id][source_id] = {
-            "source_id": source_id,
-            "kind": kind,
-            "uri_or_filename": uri,
-            "binary_sha256": "a" * 64,
-            "connector_config": ConnectorConfigPayload(
-                adapter_id=kind,
-                display_name=kind,
-                uri_or_path=uri,
-                options={"allow_unredacted_external_ocr": allow_unredacted_external_ocr},
-            ),
-            "status": status,
-            "profile": profile,
-            "document_map": document_map,
-            "tables_index": list(tables_index),
-            "approved_scan_pages": list(approved_scan_pages),
-            "allow_unredacted_external_ocr": allow_unredacted_external_ocr,
-            "attached_at": datetime.now(tz=UTC).isoformat(),
-        }
-
-    def get_source_record(self, project_id: str, source_id: str) -> dict[str, Any]:
-        rec = self.sources.get(project_id, {}).get(source_id)
-        if rec is None:
-            raise OpenDVError(f"Missing source {source_id}", error_code=ErrorCode.RESOURCE_NOT_FOUND)
-        return rec
-
-    def list_sources(self, project_id: str) -> list[SourceSummary]:
-        out: list[SourceSummary] = []
-        for rec in self.sources.get(project_id, {}).values():
-            prof: SourceProfile = rec["profile"]
-            dm: DocumentMap | None = rec["document_map"]
-            out.append(
-                SourceSummary(
-                    source_id=rec["source_id"],
-                    kind=rec["kind"],
-                    uri_or_filename=rec["uri_or_filename"],
-                    status=rec["status"],
-                    table_count=prof.table_count,
-                    page_count=dm.page_count if dm else None,
-                    attached_at=rec["attached_at"],
-                    connector_config=rec["connector_config"],
+        resolved_sha = binary_sha256
+        if resolved_sha is None and kind in DOC_SOURCE_KINDS and Path(uri).is_file():
+            resolved_sha = SourceBlob.from_path(Path(uri)).binary_sha256
+        view = self.project_service.get_project_view(self.project_id)
+        prof_payload = profile.model_dump(mode="json")
+        meta = RevisionMetadata(actor="human", reason="test_setup")
+        writes: list[ArtifactWriteOp] = [
+            ArtifactWriteOp(
+                revision_id=f"prof-{source_id}-{uuid.uuid4().hex[:6]}",
+                kind=ArtifactKind.SOURCE_PROFILE,
+                key=source_id,
+                wave_id=view.open_wave_id,
+                content_sha256=sha256_jcs(prof_payload),
+                payload=prof_payload,
+                metadata=meta,
+            )
+        ]
+        if document_map is not None:
+            dm_payload = document_map.model_dump(mode="json")
+            writes.append(
+                ArtifactWriteOp(
+                    revision_id=f"dmap-{source_id}-{uuid.uuid4().hex[:6]}",
+                    kind=ArtifactKind.DOCUMENT_MAP,
+                    key=source_id,
+                    wave_id=view.open_wave_id,
+                    content_sha256=sha256_jcs(dm_payload),
+                    payload=dm_payload,
+                    metadata=meta,
                 )
             )
-        return out
+        cfg = ConnectorConfigPayload(
+            adapter_id=kind,
+            display_name=kind,
+            uri_or_path=uri,
+            options={"allow_unredacted_external_ocr": allow_unredacted_external_ocr},
+        )
+        self.project_service.commit_changeset(
+            ProjectChangeSet(
+                project_id=self.project_id,
+                required_lease_epoch=view.lease_fence_epoch,
+                source_mutations=[
+                    SourceMutation(
+                        action="upsert",
+                        source_id=source_id,
+                        kind=kind,
+                        uri_or_filename=uri,
+                        binary_sha256=resolved_sha,
+                        connector_config=cfg.model_dump(mode="json"),
+                        status=status,
+                        table_count=profile.table_count,
+                        page_count=document_map.page_count if document_map else 0,
+                        tables_index=[t.model_dump(mode="json") for t in tables_index],
+                        approved_scan_pages=list(approved_scan_pages),
+                        attached_at=datetime.now(tz=UTC).isoformat(),
+                    )
+                ],
+                artifact_writes=writes,
+            ),
+            holder_run_id=self._active_holder(self.project_id),
+        )
+
+    def _update_source(
+        self,
+        project_id: str,
+        source_id: str,
+        *,
+        status: SourceStatus | None = None,
+        approved_scan_pages: list[int] | None = None,
+        allow_unredacted_external_ocr: bool | None = None,
+        document_map: DocumentMap | None = None,
+    ) -> None:
+        view = self.project_service.get_project_view(project_id)
+        src = next(s for s in view.sources if s.source_id == source_id)
+        cfg = src.connector_config
+        if allow_unredacted_external_ocr is not None and cfg is not None:
+            opts = dict(cfg.options)
+            opts["allow_unredacted_external_ocr"] = allow_unredacted_external_ocr
+            cfg = cfg.model_copy(update={"options": opts})
+        writes: list[ArtifactWriteOp] = []
+        if document_map is not None:
+            prior_dm = self.project_service.get_artifact(
+                project_id, kind=ArtifactKind.DOCUMENT_MAP, key=source_id, include_payload=False
+            )
+            dm_payload = document_map.model_dump(mode="json")
+            writes.append(
+                ArtifactWriteOp(
+                    revision_id=f"dmap-{source_id}-{uuid.uuid4().hex[:6]}",
+                    kind=ArtifactKind.DOCUMENT_MAP,
+                    key=source_id,
+                    wave_id=view.open_wave_id,
+                    parent_rev_id=prior_dm.revision_id,
+                    content_sha256=sha256_jcs(dm_payload),
+                    payload=dm_payload,
+                    metadata=RevisionMetadata(actor="human", reason="test_update"),
+                )
+            )
+        self.project_service.commit_changeset(
+            ProjectChangeSet(
+                project_id=project_id,
+                required_lease_epoch=view.lease_fence_epoch,
+                source_mutations=[
+                    SourceMutation(
+                        action="upsert",
+                        source_id=source_id,
+                        kind=src.kind,
+                        uri_or_filename=src.uri_or_filename,
+                        connector_config=cfg.model_dump(mode="json") if cfg is not None else None,
+                        status=status if status is not None else src.status,
+                        table_count=src.table_count,
+                        page_count=(
+                            document_map.page_count
+                            if document_map is not None
+                            else (src.page_count or 0)
+                        ),
+                        approved_scan_pages=(
+                            list(approved_scan_pages)
+                            if approved_scan_pages is not None
+                            else list(src.approved_scan_pages)
+                        ),
+                        attached_at=src.attached_at,
+                    )
+                ],
+                artifact_writes=writes,
+            ),
+            holder_run_id=self._active_holder(project_id),
+        )
 
     def save_revision(
         self,
@@ -195,25 +303,54 @@ class InMemoryBrokerStateStore(ProjectStatePort):
         payload: BaseModel,
         metadata: RevisionMetadata,
     ) -> str:
-        digest = sha256_jcs(payload)
-        self.revisions.setdefault(project_id, []).append(
-            {
-                "revision_id": revision_id,
-                "rev_kind": rev_kind,
-                "rev_key": rev_key,
-                "parent_rev_id": parent_rev_id,
-                "content_sha256": digest,
-                "payload": payload.model_dump(mode="json"),
-                "metadata": metadata.model_dump(mode="json"),
-            }
+        art_kind = LEGACY_KIND_TO_ARTIFACT.get(rev_kind) or ArtifactKind(rev_kind)
+        view = self.project_service.get_project_view(project_id)
+        data = payload.model_dump(mode="json")
+        digest = sha256_jcs(data)
+        self.project_service.commit_changeset(
+            ProjectChangeSet(
+                project_id=project_id,
+                required_lease_epoch=view.lease_fence_epoch,
+                artifact_writes=[
+                    ArtifactWriteOp(
+                        revision_id=revision_id,
+                        kind=art_kind,
+                        key=rev_key,
+                        wave_id=view.open_wave_id,
+                        parent_rev_id=parent_rev_id,
+                        content_sha256=digest,
+                        payload=data,
+                        metadata=metadata,
+                    )
+                ],
+            ),
+            holder_run_id=self._active_holder(project_id),
         )
         return digest
 
     def list_revisions(
         self, project_id: str, *, rev_kind: str | None = None
     ) -> list[dict[str, Any]]:
-        rows = self.revisions.get(project_id, [])
-        return [r for r in rows if rev_kind is None or r["rev_kind"] == rev_kind]
+        art_kind = (
+            LEGACY_KIND_TO_ARTIFACT.get(rev_kind) or ArtifactKind(rev_kind)
+            if rev_kind is not None
+            else None
+        )
+        items = self.project_service.list_artifacts(
+            project_id, kind=art_kind, limit=200, include_payload=True
+        ).items
+        return [
+            {
+                "revision_id": a.revision_id,
+                "rev_kind": ARTIFACT_TO_LEGACY_KIND.get(a.kind, str(a.kind)),
+                "rev_key": a.key,
+                "parent_rev_id": a.parent_rev_id,
+                "content_sha256": a.content_sha256,
+                "payload": a.payload,
+                "metadata": a.metadata.model_dump(mode="json"),
+            }
+            for a in items
+        ]
 
     def append_event_or_receipt(
         self,
@@ -223,17 +360,31 @@ class InMemoryBrokerStateStore(ProjectStatePort):
         run_id: str | None,
         payload: BaseModel,
     ) -> int:
-        rows = self.events.setdefault(project_id, [])
-        seq = len(rows) + 1
-        rows.append(
-            {
-                "seq_id": seq,
-                "record_kind": record_kind,
-                "run_id": run_id,
-                "payload": payload.model_dump(mode="json"),
-            }
+        art_kind = LEGACY_KIND_TO_ARTIFACT.get(record_kind) or ArtifactKind(record_kind)
+        view = self.project_service.get_project_view(project_id)
+        data = payload.model_dump(mode="json")
+        key = str(getattr(payload, "receipt_id", None) or f"{record_kind}-{uuid.uuid4().hex[:8]}")
+        self.project_service.commit_changeset(
+            ProjectChangeSet(
+                project_id=project_id,
+                required_lease_epoch=view.lease_fence_epoch,
+                artifact_writes=[
+                    ArtifactWriteOp(
+                        revision_id=f"ev-{uuid.uuid4().hex[:10]}",
+                        kind=art_kind,
+                        key=key,
+                        wave_id=view.open_wave_id,
+                        run_id=run_id,
+                        content_sha256=sha256_jcs(data),
+                        payload=data,
+                        metadata=RevisionMetadata(actor="system", reason=record_kind),
+                        deactivate_prior_active=False,
+                    )
+                ],
+            ),
+            holder_run_id=self._active_holder(project_id),
         )
-        return seq
+        return 1
 
     def list_events_or_receipts(
         self,
@@ -242,24 +393,36 @@ class InMemoryBrokerStateStore(ProjectStatePort):
         record_kind: str | None = None,
         run_id: str | None = None,
     ) -> list[dict[str, Any]]:
-        rows = self.events.get(project_id, [])
-        return [
-            r
-            for r in rows
-            if (record_kind is None or r["record_kind"] == record_kind)
-            and (run_id is None or r["run_id"] == run_id)
-        ]
-
-    def release_lease(
-        self, project_id: str, *, lease_key: str, holder_run_id: str | None = None
-    ) -> None:
-        self.released_leases.append((project_id, lease_key, holder_run_id))
-        self.projects[project_id] = self.projects[project_id].model_copy(
-            update={"has_active_lease": False}
+        if record_kind == "run_checkpoint":
+            recs = self.runtime_store.list_run_states(
+                project_id, "run_checkpoint", run_id=run_id
+            )
+            return [
+                {
+                    "seq_id": r.seq,
+                    "record_kind": "run_checkpoint",
+                    "run_id": r.run_id,
+                    "payload": json.loads(r.payload_json),
+                }
+                for r in recs
+            ]
+        art_kind = (
+            LEGACY_KIND_TO_ARTIFACT.get(record_kind) or ArtifactKind(record_kind)
+            if record_kind is not None
+            else None
         )
-
-    def append_run_stream_event(self, project_id: str, event: RunStreamEvent) -> None:
-        self.stream_events.setdefault(project_id, []).append(event)
+        items = self.project_service.list_artifacts(
+            project_id, kind=art_kind, run_id=run_id, limit=200, include_payload=True
+        ).items
+        return [
+            {
+                "seq_id": idx + 1,
+                "record_kind": ARTIFACT_TO_LEGACY_KIND.get(a.kind, str(a.kind)),
+                "run_id": a.run_id,
+                "payload": a.payload,
+            }
+            for idx, a in enumerate(items)
+        ]
 
 
 class InMemorySecretStore(SecretStorePort):
@@ -346,7 +509,7 @@ def _setup_pdf_and_table_state(state: InMemoryBrokerStateStore) -> DocumentMap:
                 table_id="src_tbl:holders",
                 source_id="src_tbl",
                 table_name="holders",
-                cluster_id="cluster_00",
+                cluster_id="cluster_001",
                 col_count=2,
                 pii_col_count=1,
                 pk_cols=["holder_id"],
@@ -371,8 +534,8 @@ def _setup_pdf_and_table_state(state: InMemoryBrokerStateStore) -> DocumentMap:
 
 
 @pytest.mark.asyncio
-async def test_broker_role_isolation_bearer_auth_and_http_tool_calls() -> None:
-    state = InMemoryBrokerStateStore()
+async def test_broker_role_isolation_bearer_auth_and_http_tool_calls(tmp_path: Path) -> None:
+    state = InMemoryBrokerStateStore(base_dir=tmp_path)
     _setup_pdf_and_table_state(state)
     sink = InMemoryRunEventSink()
     dispatcher = InMemoryScoutToolDispatcher(
@@ -390,7 +553,8 @@ async def test_broker_role_isolation_bearer_auth_and_http_tool_calls() -> None:
     async with JobMcpBroker(
         project_id="am-ibor-2026",
         run_id="run-s4-01",
-        state_store=state,
+        project_service=state.project_service,
+        runtime_store=state.runtime_store,
         bm25_matcher=FakeBm25Matcher(),
         scout_dispatcher=dispatcher,
         event_sink=sink,
@@ -469,8 +633,8 @@ async def test_broker_role_isolation_bearer_auth_and_http_tool_calls() -> None:
 
 
 @pytest.mark.asyncio
-async def test_delta_guards_budget_caps_and_drain_on_hold() -> None:
-    state = InMemoryBrokerStateStore()
+async def test_delta_guards_budget_caps_and_drain_on_hold(tmp_path: Path) -> None:
+    state = InMemoryBrokerStateStore(base_dir=tmp_path)
     _setup_pdf_and_table_state(state)
     state.save_revision(
         "am-ibor-2026",
@@ -481,6 +645,12 @@ async def test_delta_guards_budget_caps_and_drain_on_hold() -> None:
         payload=EvolutionLockSpec(wave_number=1, locked_hub_bks={"hub_account": ["account_id"]}),
         metadata=RevisionMetadata(actor="human", reason="lock"),
     )
+    state.project_service.claim_job_lease(
+        "am-ibor-2026",
+        lease_kind="active_job_lease",
+        holder_run_id="run-hold-01",
+        ttl_seconds=60,
+    )
 
     started = asyncio.Event()
     release = asyncio.Event()
@@ -489,7 +659,8 @@ async def test_delta_guards_budget_caps_and_drain_on_hold() -> None:
     broker = JobMcpBroker(
         project_id="am-ibor-2026",
         run_id="run-hold-01",
-        state_store=state,
+        project_service=state.project_service,
+        runtime_store=state.runtime_store,
         scout_dispatcher=dispatcher,
         budget=HarnessBudget(
             max_turns=10,
@@ -567,9 +738,8 @@ async def test_delta_guards_budget_caps_and_drain_on_hold() -> None:
     ack = await hold_task
     assert ack.status == "HOLD_CHECKPOINTED"
     assert ack.pending_question_ids == ["q-1"]
-    assert state.released_leases == [
-        ("am-ibor-2026", "active_job_lease:am-ibor-2026", "run-hold-01")
-    ]
+    assert state.project_service.list_leases("am-ibor-2026") == []
+    assert state.project_service.get_project_view("am-ibor-2026").lease_fence_epoch == 2
     assert any(e.event_type == "HOLD_CHECKPOINTED" for e in sink.events)
     cps = state.list_events_or_receipts("am-ibor-2026", record_kind="run_checkpoint")
     assert len(cps) == 1
@@ -583,8 +753,8 @@ async def test_delta_guards_budget_caps_and_drain_on_hold() -> None:
 
 
 @pytest.mark.asyncio
-async def test_service_scout_dispatcher_concurrent_gather() -> None:
-    state = InMemoryBrokerStateStore()
+async def test_service_scout_dispatcher_concurrent_gather(tmp_path: Path) -> None:
+    state = InMemoryBrokerStateStore(base_dir=tmp_path)
     harness = DeterministicMockHarness(
         scripts_by_agent={
             "table-cluster-scout": [
@@ -599,7 +769,12 @@ async def test_service_scout_dispatcher_concurrent_gather() -> None:
             ]
         }
     )
-    broker = JobMcpBroker(project_id="am-ibor-2026", run_id="run-gather", state_store=state)
+    broker = JobMcpBroker(
+        project_id="am-ibor-2026",
+        run_id="run-gather",
+        project_service=state.project_service,
+        runtime_store=state.runtime_store,
+    )
     dispatcher = broker.build_scout_dispatcher(harness)
     digests = await dispatcher.dispatch_scout("table_cluster", ["c1", "c2"], run_id="run-gather")
     assert len(digests) == 2
@@ -607,12 +782,17 @@ async def test_service_scout_dispatcher_concurrent_gather() -> None:
     assert all(r.role_kind == "scout" and r.role_token == broker.scout_token for r in harness.requests)
 
 
-def test_view_page_image_and_read_document_pages_on_real_pdf() -> None:
-    state = InMemoryBrokerStateStore()
+def test_view_page_image_and_read_document_pages_on_real_pdf(tmp_path: Path) -> None:
+    state = InMemoryBrokerStateStore(base_dir=tmp_path)
     dm = _setup_pdf_and_table_state(state)
     assert dm.pages[3].is_scanned_or_low_density is True  # 1-based page 4
 
-    broker = JobMcpBroker(project_id="am-ibor-2026", run_id="run-ocr", state_store=state)
+    broker = JobMcpBroker(
+        project_id="am-ibor-2026",
+        run_id="run-ocr",
+        project_service=state.project_service,
+        runtime_store=state.runtime_store,
+    )
     assert broker.context.parsing_service is None
     assert broker.context.parsed_pages == {}
 
@@ -633,7 +813,7 @@ def test_view_page_image_and_read_document_pages_on_real_pdf() -> None:
     assert exc_unapp.value.error_code == ErrorCode.UNREDACTED_SCAN_BLOCKED
 
     # Approved p4 with ocr_box_count=0 -> UNREDACTED_SCAN_BLOCKED
-    state.sources["am-ibor-2026"]["custody_pdf"]["approved_scan_pages"] = [4]
+    state._update_source("am-ibor-2026", "custody_pdf", approved_scan_pages=[4])
     with pytest.raises(OpenDVError) as exc_nobox:
         scout_view_page_image(broker.context, "custody_pdf", 4)
     assert exc_nobox.value.error_code == ErrorCode.UNREDACTED_SCAN_BLOCKED
@@ -661,15 +841,15 @@ def test_view_page_image_and_read_document_pages_on_real_pdf() -> None:
     assert parsed_rec.content_sha256 == hashlib.sha256(ocr_res.ocr_text.encode("utf-8")).hexdigest()
 
     # METADATA_ONLY_BINARY_ABSENT -> SOURCE_BINARY_ABSENT
-    state.sources["am-ibor-2026"]["custody_pdf"]["status"] = "METADATA_ONLY_BINARY_ABSENT"
+    state._update_source("am-ibor-2026", "custody_pdf", status="METADATA_ONLY_BINARY_ABSENT")
     with pytest.raises(OpenDVError) as exc_abs:
         scout_read_document_pages(broker.context, "custody_pdf", 1, 1)
     assert exc_abs.value.error_code == ErrorCode.SOURCE_BINARY_ABSENT
 
 
 @pytest.mark.asyncio
-async def test_external_mcp_gateway_gates_ssrf_pii_and_receipts() -> None:
-    state = InMemoryBrokerStateStore()
+async def test_external_mcp_gateway_gates_ssrf_pii_and_receipts(tmp_path: Path) -> None:
+    state = InMemoryBrokerStateStore(base_dir=tmp_path)
     _setup_pdf_and_table_state(state)
     secrets = InMemorySecretStore({"EXT_MCP_KEY": "super-secret-ext-token-value-12345"})
 
@@ -688,7 +868,7 @@ async def test_external_mcp_gateway_gates_ssrf_pii_and_receipts() -> None:
             ]
         )
         gw = ExternalMcpGateway(
-            state_store=state, secret_store=secrets, settings_store=settings
+            project_service=state.project_service, secret_store=secrets, settings_store=settings
         )
 
         # 1. allow_scout_calls=False -> EXTERNAL_MCP_DOC_OPT_IN_REQUIRED
@@ -746,7 +926,7 @@ async def test_external_mcp_gateway_gates_ssrf_pii_and_receipts() -> None:
         assert exc_scan.value.error_code == ErrorCode.UNREDACTED_SCAN_BLOCKED
 
         # 4. Approved p4 without OCR boxes & without allow_unredacted_external_ocr -> UNREDACTED_SCAN_BLOCKED
-        state.sources["am-ibor-2026"]["custody_pdf"]["approved_scan_pages"] = [4]
+        state._update_source("am-ibor-2026", "custody_pdf", approved_scan_pages=[4])
         with pytest.raises(OpenDVError) as exc_ocr_flag:
             await gw.invoke_tool(
                 project_id="am-ibor-2026",
@@ -761,7 +941,7 @@ async def test_external_mcp_gateway_gates_ssrf_pii_and_receipts() -> None:
         assert exc_ocr_flag.value.error_code == ErrorCode.UNREDACTED_SCAN_BLOCKED
 
         # 5. allow_unredacted_external_ocr=True succeeds, preserves redacted_png_b64, scrubs PII, persists receipt
-        state.sources["am-ibor-2026"]["custody_pdf"]["allow_unredacted_external_ocr"] = True
+        state._update_source("am-ibor-2026", "custody_pdf", allow_unredacted_external_ocr=True)
         res = await gw.invoke_tool(
             project_id="am-ibor-2026",
             run_id="r1",
@@ -820,8 +1000,8 @@ async def test_external_mcp_gateway_gates_ssrf_pii_and_receipts() -> None:
         "http://\uff11\uff10\uff0e\uff10\uff0e\uff10\uff0e\uff11/mcp",
     ],
 )
-async def test_external_mcp_ssrf_and_redirect_blocking(bad_url: str) -> None:
-    state = InMemoryBrokerStateStore()
+async def test_external_mcp_ssrf_and_redirect_blocking(bad_url: str, tmp_path: Path) -> None:
+    state = InMemoryBrokerStateStore(base_dir=tmp_path)
     secrets = InMemorySecretStore()
     settings = InMemorySettingsStore(
         [
@@ -834,7 +1014,7 @@ async def test_external_mcp_ssrf_and_redirect_blocking(bad_url: str) -> None:
         ]
     )
     gw = ExternalMcpGateway(
-        state_store=state,
+        project_service=state.project_service,
         secret_store=secrets,
         settings_store=settings,
         dns_resolver=lambda host, _port: ["10.20.30.40"] if "rebind" in host else [],
@@ -851,8 +1031,8 @@ async def test_external_mcp_ssrf_and_redirect_blocking(bad_url: str) -> None:
 
 
 @pytest.mark.asyncio
-async def test_external_mcp_redirect_302_blocked() -> None:
-    state = InMemoryBrokerStateStore()
+async def test_external_mcp_redirect_302_blocked(tmp_path: Path) -> None:
+    state = InMemoryBrokerStateStore(base_dir=tmp_path)
     secrets = InMemorySecretStore()
     with LoopbackFakeExternalMcpServer(
         server_id="redir_srv",
@@ -862,7 +1042,7 @@ async def test_external_mcp_redirect_302_blocked() -> None:
             [redir_srv.server_spec(allow_scout_calls=True)]
         )
         gw = ExternalMcpGateway(
-            state_store=state, secret_store=secrets, settings_store=settings
+            project_service=state.project_service, secret_store=secrets, settings_store=settings
         )
         with pytest.raises(OpenDVError) as exc_redir:
             await gw.invoke_tool(
@@ -876,7 +1056,9 @@ async def test_external_mcp_redirect_302_blocked() -> None:
 
 
 @pytest.mark.asyncio
-async def test_external_mcp_stdio_allowlisted_env(monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_external_mcp_stdio_allowlisted_env(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
     monkeypatch.setenv("ANTHROPIC_API_KEY", "leaked-anthropic-key")
     monkeypatch.setenv("DATABRICKS_TOKEN", "leaked-dbx-token")
     monkeypatch.setenv("OPENDV_MCP_COORD_TOKEN", "leaked-coord-token")
@@ -891,7 +1073,7 @@ def env_check(arg: str) -> str:
     return json.dumps({'keys': keys, 'arg': arg})
 srv.run(transport='stdio')
 """
-    state = InMemoryBrokerStateStore()
+    state = InMemoryBrokerStateStore(base_dir=tmp_path)
     secrets = InMemorySecretStore({"ALLOWED_EXT_SECRET": "ext-secret-ok"})
     settings = InMemorySettingsStore(
         [
@@ -906,7 +1088,7 @@ srv.run(transport='stdio')
         ]
     )
     gw = ExternalMcpGateway(
-        state_store=state, secret_store=secrets, settings_store=settings
+        project_service=state.project_service, secret_store=secrets, settings_store=settings
     )
     res = await gw.invoke_tool(
         project_id="am-ibor-2026",
@@ -922,17 +1104,21 @@ srv.run(transport='stdio')
 
 
 @pytest.mark.asyncio
-async def test_external_mcp_security_regressions_ocr_forged_b64_error_pii_bool_idna_ipv6() -> None:
-    state = InMemoryBrokerStateStore()
+async def test_external_mcp_security_regressions_ocr_forged_b64_error_pii_bool_idna_ipv6(
+    tmp_path: Path,
+) -> None:
+    state = InMemoryBrokerStateStore(base_dir=tmp_path)
     dm = _setup_pdf_and_table_state(state)
     # Force page 4 to have static ocr_box_count > 0 while runtime ocr_provider=None returns []
     patched_pages = [
         (p.model_copy(update={"ocr_box_count": 5}) if p.page_number == 4 else p) for p in dm.pages
     ]
-    state.sources["am-ibor-2026"]["custody_pdf"]["document_map"] = dm.model_copy(
-        update={"pages": patched_pages}
+    state._update_source(
+        "am-ibor-2026",
+        "custody_pdf",
+        approved_scan_pages=[4],
+        document_map=dm.model_copy(update={"pages": patched_pages}),
     )
-    state.sources["am-ibor-2026"]["custody_pdf"]["approved_scan_pages"] = [4]
 
     # Direct scrub_outbound_arguments must NOT exempt forged dict matching handle key shape
     forged = {
@@ -963,7 +1149,7 @@ async def test_external_mcp_security_regressions_ocr_forged_b64_error_pii_bool_i
             ]
         )
         gw = ExternalMcpGateway(
-            state_store=state, secret_store=secrets, settings_store=settings
+            project_service=state.project_service, secret_store=secrets, settings_store=settings
         )
 
         # 1. Runtime boxes==0 must fail closed even when page_spec.ocr_box_count > 0
@@ -1081,8 +1267,8 @@ async def test_external_mcp_security_regressions_ocr_forged_b64_error_pii_bool_i
 
 
 @pytest.mark.asyncio
-async def test_broker_ipv6_delta_leaks_locks_search_and_checkpoint_seq() -> None:
-    state = InMemoryBrokerStateStore()
+async def test_broker_ipv6_delta_leaks_locks_search_and_checkpoint_seq(tmp_path: Path) -> None:
+    state = InMemoryBrokerStateStore(base_dir=tmp_path)
     _setup_pdf_and_table_state(state)
     state.save_revision(
         "am-ibor-2026",
@@ -1131,7 +1317,7 @@ async def test_broker_ipv6_delta_leaks_locks_search_and_checkpoint_seq() -> None
     with LoopbackFakeExternalMcpServer(server_id="ext_scout", bind_host="::1") as ext_srv:
         settings = InMemorySettingsStore([ext_srv.server_spec(allow_scout_calls=True)])
         gw = ExternalMcpGateway(
-            state_store=state,
+            project_service=state.project_service,
             secret_store=InMemorySecretStore(),
             settings_store=settings,
         )
@@ -1139,7 +1325,8 @@ async def test_broker_ipv6_delta_leaks_locks_search_and_checkpoint_seq() -> None
         async with JobMcpBroker(
             project_id="am-ibor-2026",
             run_id="run-cov-01",
-            state_store=state,
+            project_service=state.project_service,
+            runtime_store=state.runtime_store,
             external_gateway=gw,
             event_sink=sink,
             workspace_seeds=[
@@ -1280,7 +1467,7 @@ async def test_broker_ipv6_delta_leaks_locks_search_and_checkpoint_seq() -> None
             assert by_layer["workspace_seed"].concept_name == "AccountSeed"
 
             # scout_inspect_table_cluster + scout_call_external_mcp over /scout HTTP MCP
-            cluster_profiles = scout_inspect_table_cluster(broker.context, "cluster_00")
+            cluster_profiles = scout_inspect_table_cluster(broker.context, "cluster_001")
             assert len(cluster_profiles) == 1
             assert "<MASKED_PII>" in cluster_profiles[0].columns[1].sample_values[0]
 
@@ -1345,8 +1532,8 @@ async def test_broker_ipv6_delta_leaks_locks_search_and_checkpoint_seq() -> None
 
 
 @pytest.mark.asyncio
-async def test_concurrent_duplicate_ask_domain_clarification_fails_closed() -> None:
-    state = InMemoryBrokerStateStore()
+async def test_concurrent_duplicate_ask_domain_clarification_fails_closed(tmp_path: Path) -> None:
+    state = InMemoryBrokerStateStore(base_dir=tmp_path)
     _setup_pdf_and_table_state(state)
     sink = InMemoryRunEventSink()
     started = asyncio.Event()
@@ -1356,7 +1543,8 @@ async def test_concurrent_duplicate_ask_domain_clarification_fails_closed() -> N
     async with JobMcpBroker(
         project_id="am-ibor-2026",
         run_id="run-concurrent-hold",
-        state_store=state,
+        project_service=state.project_service,
+        runtime_store=state.runtime_store,
         scout_dispatcher=dispatcher,
         event_sink=sink,
     ) as broker:
@@ -1397,8 +1585,8 @@ async def test_concurrent_duplicate_ask_domain_clarification_fails_closed() -> N
 
 
 @pytest.mark.asyncio
-async def test_camelcase_hub_lock_and_distinct_candidate_ids() -> None:
-    state = InMemoryBrokerStateStore()
+async def test_camelcase_hub_lock_and_distinct_candidate_ids(tmp_path: Path) -> None:
+    state = InMemoryBrokerStateStore(base_dir=tmp_path)
     _setup_pdf_and_table_state(state)
     state.save_revision(
         "am-ibor-2026",
@@ -1442,7 +1630,8 @@ async def test_camelcase_hub_lock_and_distinct_candidate_ids() -> None:
     async with JobMcpBroker(
         project_id="am-ibor-2026",
         run_id="run-camel-lock",
-        state_store=state,
+        project_service=state.project_service,
+        runtime_store=state.runtime_store,
     ) as broker:
         hits = coord_search_concepts(broker.context, "holder")
         assert len(hits) == 1
@@ -1510,16 +1699,19 @@ async def test_camelcase_hub_lock_and_distinct_candidate_ids() -> None:
 
 @pytest.mark.asyncio
 async def test_service_run_event_sink_writes_single_jsonl_event_per_emit(tmp_path: Path) -> None:
-    mgr = ProjectStateManager(tmp_path / "ws")
-    mgr.initialize()
-    mgr.create_project("am-ibor-2026", "asset_management", ProjectSettingsSnapshot())
-    sink = ServiceRunEventSink(mgr, "am-ibor-2026")
-    assert getattr(sink, "_state_manager", None) is mgr
+    opendv_home = tmp_path / "ws" / ".opendv"
+    proj_store = SqliteProjectStore(opendv_home)
+    rt_store = SqliteRuntimeStore(opendv_home)
+    proj_svc = ProjectService(proj_store, rt_store, opendv_home=opendv_home)
+    proj_svc.init_project("am-ibor-2026", "asset_management", ProjectSettingsSnapshot())
+    sink = ServiceRunEventSink(rt_store, "am-ibor-2026")
+    assert sink._runtime_store is rt_store
 
     async with JobMcpBroker(
         project_id="am-ibor-2026",
         run_id="run-single-jsonl",
-        state_store=mgr,
+        project_service=proj_svc,
+        runtime_store=rt_store,
         event_sink=sink,
     ) as broker:
         ack = await coord_ask_domain_clarification(
@@ -1537,20 +1729,20 @@ async def test_service_run_event_sink_writes_single_jsonl_event_per_emit(tmp_pat
         )
         assert ack.checkpoint_seq == 2
 
-    page = mgr.tail_run_stream_events("am-ibor-2026", "run-single-jsonl")
+    page = rt_store.tail_run_events("am-ibor-2026", "run-single-jsonl")
     assert [ev.seq for ev in page.events] == [1, 2]
     assert [ev.event_type for ev in page.events] == ["HOLD_REQUESTED", "HOLD_CHECKPOINTED"]
-    page1 = mgr.tail_run_stream_events("am-ibor-2026", "run-single-jsonl", since_seq=0, limit=1)
+    page1 = rt_store.tail_run_events("am-ibor-2026", "run-single-jsonl", since_seq=0, limit=1)
     assert [ev.event_type for ev in page1.events] == ["HOLD_REQUESTED"]
-    page2 = mgr.tail_run_stream_events(
-        "am-ibor-2026", "run-single-jsonl", since_seq=page1.next_since_seq
+    page2 = rt_store.tail_run_events(
+        "am-ibor-2026", "run-single-jsonl", since_seq=page1.next_since_seq or 0
     )
     assert [ev.event_type for ev in page2.events] == ["HOLD_CHECKPOINTED"]
 
 
 @pytest.mark.asyncio
-async def test_mixed_batch_propose_ontology_delta_is_atomic() -> None:
-    state = InMemoryBrokerStateStore()
+async def test_mixed_batch_propose_ontology_delta_is_atomic(tmp_path: Path) -> None:
+    state = InMemoryBrokerStateStore(base_dir=tmp_path)
     _setup_pdf_and_table_state(state)
     state.save_revision(
         "am-ibor-2026",
@@ -1614,7 +1806,8 @@ async def test_mixed_batch_propose_ontology_delta_is_atomic() -> None:
     async with JobMcpBroker(
         project_id="am-ibor-2026",
         run_id="run-atomic-delta",
-        state_store=state,
+        project_service=state.project_service,
+        runtime_store=state.runtime_store,
     ) as broker:
         with pytest.raises(OpenDVError) as exc_lock:
             coord_propose_ontology_delta(broker.context, [valid_add, locked_update])
@@ -1631,13 +1824,20 @@ async def test_mixed_batch_propose_ontology_delta_is_atomic() -> None:
 async def test_cross_project_propose_ontology_delta_and_punctuation_lock_regression(
     tmp_path: Path,
 ) -> None:
-    mgr = ProjectStateManager(tmp_path / "ws_cross")
-    mgr.initialize()
-    mgr.create_project("proj-alpha", "asset_management", ProjectSettingsSnapshot())
-    mgr.create_project("proj-beta", "asset_management", ProjectSettingsSnapshot())
+    opendv_home = tmp_path / "ws_cross" / ".opendv"
+    proj_store = SqliteProjectStore(opendv_home)
+    rt_store = SqliteRuntimeStore(opendv_home)
+    proj_svc = ProjectService(proj_store, rt_store, opendv_home=opendv_home)
+    proj_svc.init_project("proj-alpha", "asset_management", ProjectSettingsSnapshot())
+    proj_svc.init_project("proj-beta", "asset_management", ProjectSettingsSnapshot())
 
-    # Cross-project staging of identical concept_name must NOT collide on revisions.revision_id
-    async with JobMcpBroker(project_id="proj-alpha", run_id="r-a", state_store=mgr) as broker_a:
+    # Cross-project staging of identical concept_name must NOT collide on artifacts.revision_id
+    async with JobMcpBroker(
+        project_id="proj-alpha",
+        run_id="r-a",
+        project_service=proj_svc,
+        runtime_store=rt_store,
+    ) as broker_a:
         resp_a = coord_propose_ontology_delta(
             broker_a.context,
             [
@@ -1648,7 +1848,12 @@ async def test_cross_project_propose_ontology_delta_and_punctuation_lock_regress
         )
         assert resp_a.staged_count == 1
 
-    async with JobMcpBroker(project_id="proj-beta", run_id="r-b", state_store=mgr) as broker_b:
+    async with JobMcpBroker(
+        project_id="proj-beta",
+        run_id="r-b",
+        project_service=proj_svc,
+        runtime_store=rt_store,
+    ) as broker_b:
         resp_b = coord_propose_ontology_delta(
             broker_b.context,
             [
@@ -1662,53 +1867,68 @@ async def test_cross_project_propose_ontology_delta_and_punctuation_lock_regress
         )
         assert resp_b.staged_count == 2
 
-    revs_a = mgr.list_revisions("proj-alpha", rev_kind="staged_candidate")
-    revs_b = mgr.list_revisions("proj-beta", rev_kind="staged_candidate")
+    revs_a = proj_svc.list_artifacts("proj-alpha", kind=ArtifactKind.STAGED_CANDIDATE).items
+    revs_b = proj_svc.list_artifacts("proj-beta", kind=ArtifactKind.STAGED_CANDIDATE).items
     assert len(revs_a) == 1
     assert len(revs_b) == 2
-    assert revs_a[0]["revision_id"] != revs_b[1]["revision_id"]
+    assert revs_a[0].revision_id != revs_b[1].revision_id
 
     # Punctuation variants ("Account/Holder", "Account.Holder") must match hub_account_holder lock
-    mgr.save_revision(
-        "proj-alpha",
-        revision_id="ont-punct",
-        rev_kind="ontology_version",
-        rev_key="v1.0.0",
-        parent_rev_id=None,
-        payload=GraphAOntology(
-            ontology_version="1.0.0",
-            domain_namespace="asset_management",
-            concepts=[
-                CanonicalBusinessConcept(
-                    concept_uri="urn:slash",
-                    concept_name="Account/Holder",
-                    description="Slash holder",
-                    key_authority_tier="TIER_2_ENTERPRISE_SOR",
+    ont_punct_payload = GraphAOntology(
+        ontology_version="1.0.0",
+        domain_namespace="asset_management",
+        concepts=[
+            CanonicalBusinessConcept(
+                concept_uri="urn:slash",
+                concept_name="Account/Holder",
+                description="Slash holder",
+                key_authority_tier="TIER_2_ENTERPRISE_SOR",
+            ),
+            CanonicalBusinessConcept(
+                concept_uri="urn:dot",
+                concept_name="Account.Holder",
+                description="Dot holder",
+                key_authority_tier="TIER_2_ENTERPRISE_SOR",
+            ),
+        ],
+    ).model_dump(mode="json")
+    lock_punct_payload = EvolutionLockSpec(
+        wave_number=1,
+        locked_hub_bks={"hub_account_holder": ["holder_id"]},
+    ).model_dump(mode="json")
+    proj_svc.commit_changeset(
+        ProjectChangeSet(
+            project_id="proj-alpha",
+            required_lease_epoch=proj_svc.get_project_view("proj-alpha").lease_fence_epoch,
+            artifact_writes=[
+                ArtifactWriteOp(
+                    revision_id="ont-punct",
+                    kind=ArtifactKind.ONTOLOGY,
+                    key="default",
+                    wave_id="wave-1",
+                    content_sha256=sha256_jcs(ont_punct_payload),
+                    payload=ont_punct_payload,
+                    metadata=RevisionMetadata(actor="human", reason="init"),
                 ),
-                CanonicalBusinessConcept(
-                    concept_uri="urn:dot",
-                    concept_name="Account.Holder",
-                    description="Dot holder",
-                    key_authority_tier="TIER_2_ENTERPRISE_SOR",
+                ArtifactWriteOp(
+                    revision_id="lock-punct",
+                    kind=ArtifactKind.EVOLUTION_LOCK,
+                    key="LOCK-W001",
+                    wave_id="wave-1",
+                    content_sha256=sha256_jcs(lock_punct_payload),
+                    payload=lock_punct_payload,
+                    metadata=RevisionMetadata(actor="human", reason="lock"),
                 ),
             ],
-        ),
-        metadata=RevisionMetadata(actor="human", reason="init"),
-    )
-    mgr.save_revision(
-        "proj-alpha",
-        revision_id="lock-punct",
-        rev_kind="evolution_lock",
-        rev_key="LOCK-W001",
-        parent_rev_id=None,
-        payload=EvolutionLockSpec(
-            wave_number=1,
-            locked_hub_bks={"hub_account_holder": ["holder_id"]},
-        ),
-        metadata=RevisionMetadata(actor="human", reason="lock"),
+        )
     )
 
-    async with JobMcpBroker(project_id="proj-alpha", run_id="r-punct", state_store=mgr) as brk:
+    async with JobMcpBroker(
+        project_id="proj-alpha",
+        run_id="r-punct",
+        project_service=proj_svc,
+        runtime_store=rt_store,
+    ) as brk:
         hits = coord_search_concepts(brk.context, "holder")
         assert len(hits) == 2
         assert all(h.locked_in_vault for h in hits)
@@ -1733,21 +1953,28 @@ async def test_cross_project_propose_ontology_delta_and_punctuation_lock_regress
                     ],
                 )
             assert exc_lock.value.error_code == ErrorCode.ONT_EVO_CONTRACT_VIOLATION
-        assert len(mgr.list_revisions("proj-alpha", rev_kind="staged_candidate")) == 1
+        assert (
+            len(proj_svc.list_artifacts("proj-alpha", kind=ArtifactKind.STAGED_CANDIDATE).items)
+            == 1
+        )
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("empty_pages", ["", " , "])
-async def test_scan_approved_empty_pages_does_not_act_as_wildcard(empty_pages: str) -> None:
-    state = InMemoryBrokerStateStore()
+async def test_scan_approved_empty_pages_does_not_act_as_wildcard(
+    empty_pages: str, tmp_path: Path
+) -> None:
+    state = InMemoryBrokerStateStore(base_dir=tmp_path)
     dm = _setup_pdf_and_table_state(state)
     patched_pages = [
         (p.model_copy(update={"ocr_box_count": 5}) if p.page_number == 4 else p) for p in dm.pages
     ]
-    state.sources["am-ibor-2026"]["custody_pdf"]["document_map"] = dm.model_copy(
-        update={"pages": patched_pages}
+    state._update_source(
+        "am-ibor-2026",
+        "custody_pdf",
+        approved_scan_pages=[4],
+        document_map=dm.model_copy(update={"pages": patched_pages}),
     )
-    state.sources["am-ibor-2026"]["custody_pdf"]["approved_scan_pages"] = [4]
     state.append_event_or_receipt(
         "am-ibor-2026",
         record_kind="audit_log",
@@ -1770,7 +1997,9 @@ async def test_scan_approved_empty_pages_does_not_act_as_wildcard(empty_pages: s
         settings = InMemorySettingsStore(
             [fake_srv.server_spec(allow_scout_calls=True, allow_document_pages=True)]
         )
-        gw = ExternalMcpGateway(state_store=state, secret_store=secrets, settings_store=settings)
+        gw = ExternalMcpGateway(
+            project_service=state.project_service, secret_store=secrets, settings_store=settings
+        )
         with pytest.raises(OpenDVError) as exc_scan:
             await gw.invoke_tool(
                 project_id="am-ibor-2026",

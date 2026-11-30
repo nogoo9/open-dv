@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import hashlib
+import tempfile
 import uuid
 from pathlib import Path
 
 from opendv.models.document_ir import SourceBlob
 from opendv.models.errors import ErrorCode, OpenDVError
+from opendv.models.project_spi import ArtifactKind, ProjectChangeSet, SourceMutation
 from opendv.models.sources import (
     ConnectorAdapterSpec,
     ConnectorConfigPayload,
@@ -26,13 +28,26 @@ from opendv.models.wire_dtos_discovery import (
     SourceInspectReq,
     SourceReattachReq,
 )
-from opendv.service.os_platform import atomic_write_bytes, validate_workspace_containment
+from opendv.project.core.service import ProjectService
+from opendv.project.spi import RuntimeCoordinationStore
+from opendv.service.os_platform import resolve_opendv_home
 from opendv.service.parsing_svc import ParsingService
 from opendv.service.secrets import KeyringSecretStore
-from opendv.service.state_store import ProjectStateManager
+from opendv.service.workflows._discovery_source_ops import (
+    MAX_UPLOAD_BYTES as MAX_UPLOAD_BYTES,
+)
+from opendv.service.workflows._discovery_source_ops import (
+    commit_source_mutation,
+    get_active_artifact_or_none,
+    reattach_source_op,
+    require_source_summary,
+)
+from opendv.service.workflows._discovery_wave_ops import (
+    active_evolution_locks_for_project,
+    resolve_governed_write_wave,
+)
 from opendv.service.workflows._source_docs import (
     DOC_SOURCE_KINDS,
-    active_evolution_locks,
     approve_scan_pages,
     as_source_kind,
     get_document_map,
@@ -63,8 +78,6 @@ from opendv.sources import (
     list_source_adapters,
 )
 
-MAX_UPLOAD_BYTES: int = 250 * 1024 * 1024
-
 
 def list_adapters() -> list[ConnectorAdapterSpec]:
     """Return the catalog of supported structured source connector adapters."""
@@ -76,16 +89,24 @@ class DiscoverySourcesHelper:
 
     def __init__(
         self,
-        state_manager: ProjectStateManager,
+        project_service: ProjectService,
+        runtime_store: RuntimeCoordinationStore,
         secret_store: KeyringSecretStore,
         workspace_root: Path,
         *,
         parsing_service: ParsingService | None = None,
     ) -> None:
-        self._state = state_manager
+        self._project = project_service
+        self._runtime = runtime_store
         self._secrets = secret_store
         self._workspace_root = workspace_root
+        self._opendv_home = Path(
+            getattr(project_service, "_opendv_home", None) or resolve_opendv_home(workspace_root)
+        )
         self._parsing = parsing_service or ParsingService(workspace_root=workspace_root)
+
+    def _sources_extra_root(self, project_id: str) -> Path:
+        return self._opendv_home / "projects" / project_id / "sources"
 
     def inspect_source(self, req: SourceInspectReq) -> SourceProfile:
         """Inspect a candidate source before project attachment."""
@@ -113,11 +134,21 @@ class DiscoverySourcesHelper:
             access_token=access_token,
         )
 
-    def attach_source(self, project_id: str, req: SourceAttachReq) -> SourceSummary:
+    def attach_source(
+        self,
+        project_id: str,
+        req: SourceAttachReq,
+        *,
+        wave_id: str | None = None,
+    ) -> SourceSummary:
         """Attach an existing workspace file or remote connector to a project."""
-        proj = self._state.get_project(project_id)
-        proving_limit = proj.settings_snapshot.proving_sample_rows
-        real_row = proj.settings_snapshot.real_row_proving
+        req_wave_id = wave_id if wave_id is not None else getattr(req, "wave_id", None)
+        view = self._project.get_project_view(project_id)
+        resolve_governed_write_wave(
+            self._project, view, requested_wave_id=req_wave_id, allow_auto_open=True
+        )
+        proving_limit = view.settings_snapshot.proving_sample_rows
+        real_row = view.settings_snapshot.real_row_proving
         kind = as_source_kind(req.kind)
         source_id = f"src-{uuid.uuid4().hex[:10]}"
         status: SourceStatus = "READY_OFFLINE"
@@ -125,6 +156,7 @@ class DiscoverySourcesHelper:
         doc_map: DocumentMap | None = None
         tables_index: list[TableIndexEntry] = []
         proving_batch: ProvingSampleBatch | None = None
+        local_path: Path | None = None
 
         if kind == "databricks_uc":
             adapter_spec = get_source_adapter(kind)
@@ -133,7 +165,7 @@ class DiscoverySourcesHelper:
                 req.options,
                 req.secret_refs,
                 self._secrets,
-                project_precedence=proj.settings_snapshot.secret_precedence,
+                project_precedence=view.settings_snapshot.secret_precedence,
             )
             profile, proving_batch = profile_structured_with_proving(
                 self._secrets,
@@ -154,7 +186,7 @@ class DiscoverySourcesHelper:
             local_path = resolve_local_source_path(
                 req.uri_or_filename,
                 self._workspace_root,
-                (self._state.sources_dir(project_id),),
+                (self._sources_extra_root(project_id),),
             )
             if not local_path.is_file():
                 raise OpenDVError(
@@ -164,9 +196,7 @@ class DiscoverySourcesHelper:
             blob = SourceBlob.from_path(local_path)
             binary_sha256 = blob.binary_sha256
             doc_map, _ = self._parsing.build_document_map(
-                blob,
-                doc_id=source_id,
-                filename=local_path.name,
+                blob, doc_id=source_id, filename=local_path.name
             )
             profile = SourceProfile(
                 source_id=source_id, schema_fingerprint="", table_count=0, tables=[]
@@ -180,14 +210,14 @@ class DiscoverySourcesHelper:
             local_path = resolve_local_source_path(
                 req.uri_or_filename,
                 self._workspace_root,
-                (self._state.sources_dir(project_id),),
+                (self._sources_extra_root(project_id),),
             )
             if not local_path.is_file():
                 raise OpenDVError(
                     f"Source file '{req.uri_or_filename}' does not exist.",
                     error_code=ErrorCode.SOURCE_BINARY_ABSENT,
                 )
-            binary_sha256 = hashlib.sha256(local_path.read_bytes()).hexdigest()
+            binary_sha256 = SourceBlob.from_path(local_path).binary_sha256
             uri_str = str(local_path)
             profile, proving_batch = profile_structured_with_proving(
                 self._secrets,
@@ -204,29 +234,36 @@ class DiscoverySourcesHelper:
             )
             tables_index = build_table_index_entries(profile.tables, source_id)
 
-        if proving_batch is not None:
-            sync_proving_sample_cache(self._state, proving_batch)
         cfg = ConnectorConfigPayload(
             adapter_id=adapter_spec.adapter_id,
             display_name=adapter_spec.display_name,
             uri_or_path=uri_str,
             options=dict(req.options),
             secret_refs=list(req.secret_refs),
+            uploaded_relpath=None,
             selected_tables=req.selected_tables,
             profile_timeout_seconds=req.profile_timeout_seconds,
         )
-        return self._state.upsert_source(
-            project_id,
+        summary = commit_source_mutation(
+            self._project,
+            project_id=project_id,
             source_id=source_id,
             kind=kind,
             uri_or_filename=uri_str,
             binary_sha256=binary_sha256,
-            connector_config=cfg,
+            cfg=cfg,
             status=status,
             profile=profile,
-            document_map=doc_map,
+            doc_map=doc_map,
             tables_index=tables_index,
+            approved_scan_pages=[],
+            req_wave_id=req_wave_id,
+            reason=f"Attach source {source_id}",
+            local_path=local_path,
         )
+        if proving_batch is not None:
+            sync_proving_sample_cache(self._runtime, proving_batch)
+        return summary
 
     def upload_source(
         self,
@@ -235,11 +272,15 @@ class DiscoverySourcesHelper:
         filename: str,
         content: bytes,
         kind: str | None = None,
+        wave_id: str | None = None,
     ) -> SourceSummary:
         """Persist an uploaded source binary (<= 250 MB), profile/map it, and register it."""
-        proj = self._state.get_project(project_id)
-        proving_limit = proj.settings_snapshot.proving_sample_rows
-        real_row = proj.settings_snapshot.real_row_proving
+        view = self._project.get_project_view(project_id)
+        resolve_governed_write_wave(
+            self._project, view, requested_wave_id=wave_id, allow_auto_open=True
+        )
+        proving_limit = view.settings_snapshot.proving_sample_rows
+        real_row = view.settings_snapshot.real_row_proving
         if len(content) > MAX_UPLOAD_BYTES:
             raise OpenDVError(
                 f"Uploaded source '{filename}' exceeds 250 MB limit ({len(content)} bytes).",
@@ -257,29 +298,18 @@ class DiscoverySourcesHelper:
             else as_source_kind(infer_kind_from_filename(safe_name))
         )
         source_id = f"src-{uuid.uuid4().hex[:10]}"
-        src_dir = self._state.sources_dir(project_id) / source_id
-        src_dir.mkdir(parents=True, exist_ok=True)
-        dest = validate_workspace_containment(src_dir / safe_name, allowed_roots=(src_dir,))
-        atomic_write_bytes(dest, content)
+        att_rev_id = f"satt-{source_id}-{uuid.uuid4().hex[:8]}"
         binary_sha256 = hashlib.sha256(content).hexdigest()
-        relpath = f"sources/{source_id}/{safe_name}"
+        relpath = f"sources/{source_id}/{att_rev_id}/{safe_name}"
 
         doc_map: DocumentMap | None = None
         tables_index: list[TableIndexEntry] = []
-        adapter_id: str
-        display_name: str
+        proving_batch: ProvingSampleBatch | None = None
         if resolved_kind in DOC_SOURCE_KINDS:
-            blob = SourceBlob.from_path(
-                dest,
-                binary_sha256=binary_sha256,
-                byte_size=len(content),
-                filename_hint=safe_name,
-            )
-            doc_map, _ = self._parsing.build_document_map(
-                blob,
-                doc_id=source_id,
-                filename=safe_name,
-            )
+            with SourceBlob.from_bytes(content, filename_hint=safe_name) as blob:
+                doc_map, _ = self._parsing.build_document_map(
+                    blob, doc_id=source_id, filename=safe_name
+                )
             profile = SourceProfile(
                 source_id=source_id, schema_fingerprint="", table_count=0, tables=[]
             )
@@ -289,224 +319,110 @@ class DiscoverySourcesHelper:
             adapter_spec = get_source_adapter(resolved_kind)
             adapter_id = adapter_spec.adapter_id
             display_name = adapter_spec.display_name
-            profile, proving_batch = profile_structured_with_proving(
-                self._secrets,
-                project_id,
-                source_id,
-                resolved_kind,
-                str(dest),
-                proving_sample_rows=proving_limit,
-                real_row_proving=real_row,
-            )
+            with tempfile.TemporaryDirectory() as tmpdir:
+                tmp_file = Path(tmpdir) / safe_name
+                tmp_file.write_bytes(content)
+                profile, proving_batch = profile_structured_with_proving(
+                    self._secrets,
+                    project_id,
+                    source_id,
+                    resolved_kind,
+                    str(tmp_file),
+                    proving_sample_rows=proving_limit,
+                    real_row_proving=real_row,
+                )
             tables_index = build_table_index_entries(profile.tables, source_id)
-            sync_proving_sample_cache(self._state, proving_batch)
 
         cfg = ConnectorConfigPayload(
             adapter_id=adapter_id,
             display_name=display_name,
-            uri_or_path=str(dest),
+            uri_or_path=safe_name,
             uploaded_relpath=relpath,
         )
-        return self._state.upsert_source(
-            project_id,
+        summary = commit_source_mutation(
+            self._project,
+            project_id=project_id,
             source_id=source_id,
             kind=resolved_kind,
             uri_or_filename=safe_name,
             binary_sha256=binary_sha256,
-            connector_config=cfg,
+            cfg=cfg,
             status="READY_OFFLINE",
             profile=profile,
-            document_map=doc_map,
+            doc_map=doc_map,
             tables_index=tables_index,
+            approved_scan_pages=[],
+            req_wave_id=wave_id,
+            reason=f"Upload source {source_id}",
+            upload_bytes=(att_rev_id, safe_name, content),
         )
+        if proving_batch is not None:
+            sync_proving_sample_cache(self._runtime, proving_batch)
+        return summary
 
     def list_sources(self, project_id: str) -> list[SourceSummary]:
         """List all attached sources for a project."""
-        self._state.get_project(project_id)
-        return self._state.list_sources(project_id)
+        return list(self._project.get_project_view(project_id).sources)
 
     def reattach_source(
         self,
         project_id: str,
         source_id: str,
         req: SourceReattachReq,
+        *,
+        wave_id: str | None = None,
     ) -> SourceSummary:
         """Reattach/update a source, enforcing evolution_locks column compatibility."""
-        proj = self._state.get_project(project_id)
-        proving_limit = proj.settings_snapshot.proving_sample_rows
-        real_row = proj.settings_snapshot.real_row_proving
-        rec = self._state.get_source_record(project_id, source_id)
-        cfg = ConnectorConfigPayload.model_validate(rec["connector_config"])
-        kind = as_source_kind(str(rec["kind"]))
-        prior_profile = SourceProfile.model_validate(rec["profile"])
-
-        new_uri = req.uri_or_filename if req.uri_or_filename is not None else cfg.uri_or_path
-        new_uploaded_relpath: str | None = cfg.uploaded_relpath
-        new_opts = dict(req.options) if req.options is not None else dict(cfg.options)
-        new_refs = req.secret_refs if req.secret_refs is not None else list(cfg.secret_refs)
-        new_tables = (
-            req.selected_tables if req.selected_tables is not None else cfg.selected_tables
-        )
-        binary_sha256: str | None = rec["binary_sha256"]
-        doc_map: DocumentMap | None = (
-            DocumentMap.model_validate(rec["document_map"])
-            if rec["document_map"] is not None
-            else None
-        )
-        tables_index = [TableIndexEntry.model_validate(t) for t in rec["tables_index"]]
-        proving_batch: ProvingSampleBatch | None = None
-
-        if kind == "databricks_uc":
-            if req.uri_or_filename is not None:
-                new_uploaded_relpath = None
-                if req.options is None and "host" in new_opts:
-                    stripped_uri = new_uri.strip()
-                    if stripped_uri:
-                        new_opts["host"] = stripped_uri
-                    else:
-                        new_opts.pop("host", None)
-            eff_host, access_token = _check_databricks_binding(
-                new_uri,
-                new_opts,
-                new_refs,
-                self._secrets,
-                project_precedence=proj.settings_snapshot.secret_precedence,
+        if not source_id.strip():
+            raise OpenDVError(
+                "source_id must not be blank.", error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT
             )
-            new_uri = eff_host
-            new_profile, proving_batch = profile_structured_with_proving(
-                self._secrets,
-                project_id,
-                source_id,
-                kind,
-                new_uri,
-                proving_sample_rows=proving_limit,
-                real_row_proving=real_row,
-                options=new_opts,
-                secret_refs=new_refs,
-                selected_tables=new_tables,
-                profile_timeout_seconds=cfg.profile_timeout_seconds,
-                access_token=access_token,
-            )
-            tables_index = build_table_index_entries(new_profile.tables, source_id)
-        elif kind in DOC_SOURCE_KINDS:
-            local_path = resolve_local_source_path(
-                new_uri, self._workspace_root, (self._state.sources_dir(project_id),)
-            )
-            if not local_path.is_file():
-                raise OpenDVError(
-                    f"Document source '{new_uri}' does not exist.",
-                    error_code=ErrorCode.SOURCE_BINARY_ABSENT,
-                )
-            blob = SourceBlob.from_path(local_path)
-            binary_sha256 = blob.binary_sha256
-            approved = list(rec["approved_scan_pages"])
-            doc_map, _ = self._parsing.build_document_map(
-                blob,
-                doc_id=source_id,
-                filename=local_path.name,
-                approved_scan_pages=approved,
-            )
-            new_profile = prior_profile
-            new_uri = str(local_path)
-            if req.uri_or_filename is not None:
-                project_dir = self._state.project_dir(project_id).resolve()
-                resolved_local = local_path.resolve()
-                new_uploaded_relpath = (
-                    resolved_local.relative_to(project_dir).as_posix()
-                    if resolved_local.is_relative_to(project_dir)
-                    else None
-                )
-        else:
-            local_path = resolve_local_source_path(
-                new_uri, self._workspace_root, (self._state.sources_dir(project_id),)
-            )
-            if not local_path.is_file():
-                raise OpenDVError(
-                    f"Source file '{new_uri}' does not exist.",
-                    error_code=ErrorCode.SOURCE_BINARY_ABSENT,
-                )
-            binary_sha256 = hashlib.sha256(local_path.read_bytes()).hexdigest()
-            new_uri = str(local_path)
-            if req.uri_or_filename is not None:
-                project_dir = self._state.project_dir(project_id).resolve()
-                resolved_local = local_path.resolve()
-                new_uploaded_relpath = (
-                    resolved_local.relative_to(project_dir).as_posix()
-                    if resolved_local.is_relative_to(project_dir)
-                    else None
-                )
-            new_profile, proving_batch = profile_structured_with_proving(
-                self._secrets,
-                project_id,
-                source_id,
-                kind,
-                new_uri,
-                proving_sample_rows=proving_limit,
-                real_row_proving=real_row,
-                options=new_opts,
-                secret_refs=new_refs,
-                selected_tables=new_tables,
-                profile_timeout_seconds=cfg.profile_timeout_seconds,
-            )
-            locks = active_evolution_locks(self._state, project_id)
-            locked_cols = locked_columns_for_source(locks, source_id, prior_profile.tables)
-            by_table_id = {t.table_id: {c.col_name for c in t.columns} for t in new_profile.tables}
-            for table_id, req_cols in locked_cols.items():
-                present_cols = by_table_id.get(table_id)
-                if present_cols is None:
-                    raise OpenDVError(
-                        f"Reattached source omits committed vault table '{table_id}'.",
-                        error_code=ErrorCode.SOURCE_COMMITTED_IN_VAULT,
-                    )
-                missing_cols = [col for col in req_cols if col not in present_cols]
-                if missing_cols:
-                    raise OpenDVError(
-                        f"Reattached table '{table_id}' omits locked columns: {missing_cols}",
-                        error_code=ErrorCode.SOURCE_COMMITTED_IN_VAULT,
-                    )
-            tables_index = build_table_index_entries(new_profile.tables, source_id)
-
-        if proving_batch is not None:
-            sync_proving_sample_cache(self._state, proving_batch)
-        updated_cfg = ConnectorConfigPayload(
-            adapter_id=cfg.adapter_id,
-            display_name=cfg.display_name,
-            uri_or_path=new_uri,
-            options=new_opts,
-            secret_refs=new_refs,
-            uploaded_relpath=new_uploaded_relpath,
-            selected_tables=new_tables,
-            profile_timeout_seconds=cfg.profile_timeout_seconds,
-        )
-        return self._state.upsert_source(
-            project_id,
+        return reattach_source_op(
+            project_service=self._project,
+            runtime_store=self._runtime,
+            secret_store=self._secrets,
+            parsing_service=self._parsing,
+            workspace_root=self._workspace_root,
+            opendv_home=self._opendv_home,
+            project_id=project_id,
             source_id=source_id,
-            kind=kind,
-            uri_or_filename=new_uri,
-            binary_sha256=binary_sha256,
-            connector_config=updated_cfg,
-            status="READY_OFFLINE",
-            profile=new_profile,
-            document_map=doc_map,
-            tables_index=tables_index,
-            approved_scan_pages=list(rec["approved_scan_pages"]),
+            req=req,
+            wave_id=wave_id,
         )
 
     def detach_source(self, project_id: str, source_id: str) -> None:
-        """Detach a source unless its tables/columns are locked in a committed Vault wave."""
-        rec = self._state.get_source_record(project_id, source_id)
-        profile = SourceProfile.model_validate(rec["profile"])
-        locks = active_evolution_locks(self._state, project_id)
-        if locked_columns_for_source(locks, source_id, profile.tables):
+        """Detach a source unless pinned in a SEALED wave or locked by evolution_locks."""
+        if not source_id.strip():
             raise OpenDVError(
-                f"Cannot detach source '{source_id}': tables are committed in the Vault.",
-                error_code=ErrorCode.SOURCE_COMMITTED_IN_VAULT,
+                "source_id must not be blank.", error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT
             )
-        self._state.delete_source(project_id, source_id)
-        delete_proving_sample_cache(self._state, project_id, source_id)
+        with self._project.project_lock(project_id):
+            view = self._project.get_project_view(project_id)
+            require_source_summary(view, source_id)
+            prof_env = get_active_artifact_or_none(
+                self._project, project_id, ArtifactKind.SOURCE_PROFILE, source_id
+            )
+            if prof_env is not None and prof_env.payload is not None:
+                profile = SourceProfile.model_validate(prof_env.payload)
+                locks = active_evolution_locks_for_project(self._project, project_id)
+                if locked_columns_for_source(locks, source_id, profile.tables):
+                    raise OpenDVError(
+                        f"Cannot detach source '{source_id}': tables are committed in the Vault.",
+                        error_code=ErrorCode.SOURCE_COMMITTED_IN_VAULT,
+                    )
+            self._project.commit_changeset(
+                ProjectChangeSet(
+                    project_id=project_id,
+                    required_lease_epoch=view.lease_fence_epoch,
+                    source_mutations=[SourceMutation(action="delete", source_id=source_id)],
+                )
+            )
+        delete_proving_sample_cache(self._runtime, project_id, source_id)
 
-    def list_tables_index(self, project_id: str) -> list[TableIndexEntry]:
-        return list_tables_index(self._state, project_id)
+    def list_tables_index(
+        self, project_id: str, *, wave_id: str | None = None
+    ) -> list[TableIndexEntry]:
+        return list_tables_index(self._project, project_id, wave_id=wave_id)
 
     def preview_table(
         self,
@@ -516,9 +432,10 @@ class DiscoverySourcesHelper:
         *,
         offset: int = 0,
         limit: int = 50,
+        wave_id: str | None = None,
     ) -> TablePreviewPage:
         return preview_source_table(
-            self._state,
+            self._project,
             self._secrets,
             self._workspace_root,
             project_id,
@@ -526,6 +443,7 @@ class DiscoverySourcesHelper:
             table_id,
             offset=offset,
             limit=limit,
+            wave_id=wave_id,
         )
 
     def preview_table_by_id(
@@ -536,9 +454,10 @@ class DiscoverySourcesHelper:
         offset: int = 0,
         limit: int = 50,
         source_id: str | None = None,
+        wave_id: str | None = None,
     ) -> TablePreviewPage:
         return preview_table_by_id(
-            self._state,
+            self._project,
             self._secrets,
             self._workspace_root,
             project_id,
@@ -546,13 +465,18 @@ class DiscoverySourcesHelper:
             offset=offset,
             limit=limit,
             source_id=source_id,
+            wave_id=wave_id,
         )
 
-    def list_document_maps(self, project_id: str) -> list[DocumentMap]:
-        return list_document_maps(self._state, project_id)
+    def list_document_maps(
+        self, project_id: str, *, wave_id: str | None = None
+    ) -> list[DocumentMap]:
+        return list_document_maps(self._project, project_id, wave_id=wave_id)
 
-    def get_document_map(self, project_id: str, source_id: str) -> DocumentMap:
-        return get_document_map(self._state, project_id, source_id)
+    def get_document_map(
+        self, project_id: str, source_id: str, *, wave_id: str | None = None
+    ) -> DocumentMap:
+        return get_document_map(self._project, project_id, source_id, wave_id=wave_id)
 
     def get_document_pages(
         self,
@@ -561,18 +485,25 @@ class DiscoverySourcesHelper:
         *,
         page_start: int = 1,
         page_end: int | None = None,
+        wave_id: str | None = None,
     ) -> list[PageTextView]:
         return get_document_pages(
-            self._state,
+            self._project,
             self._workspace_root,
             project_id,
             source_id,
             page_start=page_start,
             page_end=page_end,
             parsing_service=self._parsing,
+            wave_id=wave_id,
         )
 
     def approve_scan_pages(
-        self, project_id: str, source_id: str, req: ScanApprovalReq
+        self,
+        project_id: str,
+        source_id: str,
+        req: ScanApprovalReq,
+        *,
+        wave_id: str | None = None,
     ) -> DocumentMap:
-        return approve_scan_pages(self._state, project_id, source_id, req)
+        return approve_scan_pages(self._project, project_id, source_id, req, wave_id=wave_id)

@@ -1,10 +1,10 @@
 # Consolidated Open-DV Project State Component
 
 *   **Author:** Eterna2
-*   **Status:** Proposed
+*   **Status:** Implemented
 *   **Date:** 2026-11-28
 *   **CLI Reference:** [`docs/16-cli-reference.md`](../16-cli-reference.md)
-*   **Planned REQ-DOC-01 Suite:** Component README `docs/components/project/README.md` · User Guide `docs/components/project/user-guide.md` · Contributor Guide `docs/components/project/contributor-guide.md` · [`docs/designs/project-state-component.md`](./project-state-component.md)
+*   **REQ-DOC-01 Suite:** Component README [`docs/components/project/README.md`](../components/project/README.md) · User Guide [`docs/components/project/user-guide.md`](../components/project/user-guide.md) · Contributor Guide [`docs/components/project/contributor-guide.md`](../components/project/contributor-guide.md) · Architecture Design [`docs/designs/project-state-component.md`](./project-state-component.md)
 
 --------------------------------------------------------------------------------
 

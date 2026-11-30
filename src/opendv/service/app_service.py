@@ -18,15 +18,11 @@ from opendv.models.grounding import (
     OntologyGroundReq,
 )
 from opendv.models.project import (
-    BundleManifest,
-    ConceptMemorySpec,
     DbtSqlDialect,
     HarnessProvider,
-    ImportReadinessReport,
     ProjectSettingsPatchReq,
     ProjectSettingsSnapshot,
     ProjectState,
-    ProjectSummary,
     TargetManifest,
     WorkspaceSettings,
 )
@@ -46,7 +42,6 @@ from opendv.models.wire_dtos_discovery import (
     AgentPackSummary,
     CitationResolveReq,
     CitationSpanResp,
-    ConceptMemoryUpdate,
     FiboQueryReq,
     FiboQueryResp,
     HealthResp,
@@ -57,7 +52,6 @@ from opendv.models.wire_dtos_discovery import (
     OntologyRevisionResp,
     OntologyValidateReq,
     OntologyValidationResp,
-    ProjectInitReq,
     RunControlReq,
     RunStateResp,
     ScanApprovalReq,
@@ -65,9 +59,6 @@ from opendv.models.wire_dtos_discovery import (
     SourceAttachReq,
     SourceInspectReq,
     SourceReattachReq,
-    StarterPackPreview,
-    StarterPackSummary,
-    WorkspaceSeedSummary,
 )
 from opendv.models.wire_dtos_readiness import (
     DoctorResponse,
@@ -89,15 +80,19 @@ from opendv.models.wire_dtos_vault import (
     VaultVerifyResp,
     WaiverSubmitReq,
 )
-from opendv.service.bundles import BundleMode, ConflictPolicy
+from opendv.project import ProjectService, SqliteProjectStore, SqliteRuntimeStore
+from opendv.service._project_facade import _ProjectFacadeMixin
 from opendv.service.harness_svc import HarnessService
-from opendv.service.os_platform import resolve_user_state_dir
+from opendv.service.os_platform import (
+    local_host_id,
+    resolve_opendv_home,
+    resolve_user_state_dir,
+)
 from opendv.service.parsing_svc import ParsingService
 from opendv.service.readiness import HarnessReadinessService
 from opendv.service.secrets import KeyringSecretStore
 from opendv.service.settings_store import SettingsStore
 from opendv.service.settings_svc import SettingsService
-from opendv.service.state_store import ProjectStateManager
 from opendv.service.workflows._run_adapters import (
     list_external_mcp_receipts,
     list_project_runs,
@@ -105,13 +100,12 @@ from opendv.service.workflows._run_adapters import (
     tail_run_logs,
 )
 from opendv.service.workflows.discovery_svc import DiscoveryService
-from opendv.service.workflows.projects_svc import ProjectsService
 from opendv.service.workflows.storage_svc import StorageService
 from opendv.service.workflows.vault_svc import VaultService
 
 
-class OpenDVService:
-    """Headless application service unifying Steps 1-7 over SQLite WAL and filesystem state."""
+class OpenDVService(_ProjectFacadeMixin):
+    """Headless application service unifying Steps 1-7 over ProjectService and RuntimeStore."""
 
     def __init__(
         self,
@@ -126,6 +120,8 @@ class OpenDVService:
         self.raw_workspace_root: Path = Path(workspace_root)
         self.workspace_root: Path = self.raw_workspace_root.resolve()
         self.state_dir: Path = resolve_user_state_dir(state_dir)
+        self.opendv_home: Path = resolve_opendv_home(self.workspace_root)
+        self.host_id: str = local_host_id(state_dir=self.state_dir)
         self.injected_harness: AgentHarnessPort | None = harness
 
         self.settings_store = SettingsStore(user_state_dir=self.state_dir)
@@ -136,35 +132,39 @@ class OpenDVService:
             keyring_backend=keyring_backend,
             allow_headless_fallback=allow_headless_fallback,
         )
-        self.state_manager = ProjectStateManager(self.workspace_root)
-        self.state_manager.initialize()
+        self.project_store = SqliteProjectStore(self.opendv_home)
+        self.runtime_store = SqliteRuntimeStore(self.opendv_home, host_id=self.host_id)
+        self.project_service = ProjectService(
+            self.project_store,
+            self.runtime_store,
+            opendv_home=self.opendv_home,
+            user_state_dir=self.state_dir,
+            host_id=self.host_id,
+        )
         self.matcher = FiboPackQueryAdapter()
         self.harnesses = HarnessService(
             self.workspace_root,
             self.settings_store,
             self.secret_store,
             readiness_service=readiness_service,
-            db_path=self.state_manager.db_path,
+            project_service=self.project_service,
+            runtime_store=self.runtime_store,
         )
         self._readiness = self.harnesses.readiness
         self.settings = SettingsService(
             self.workspace_root,
             self.settings_store,
             self.secret_store,
-            self.state_manager,
+            project_service=self.project_service,
+            runtime_store=self.runtime_store,
             on_secret_changed=self.harnesses.clear_for_secret,
             on_secret_policy_changed=self.harnesses.clear_all,
         )
 
-        self.projects = ProjectsService(
-            self.workspace_root,
-            self.state_manager,
-            self.settings_store,
-            self.secret_store,
-        )
         self.parsing = ParsingService(workspace_root=self.workspace_root)
         self.discovery = DiscoveryService(
-            state_manager=self.state_manager,
+            project_service=self.project_service,
+            runtime_store=self.runtime_store,
             settings_store=self.settings_store,
             secret_store=self.secret_store,
             workspace_root=self.workspace_root,
@@ -175,7 +175,8 @@ class OpenDVService:
             parsing_service=self.parsing,
         )
         self.vault = VaultService(
-            state_manager=self.state_manager,
+            project_service=self.project_service,
+            runtime_store=self.runtime_store,
             secret_store=self.secret_store,
             workspace_root=self.workspace_root,
             injected_harness=self.injected_harness,
@@ -184,7 +185,8 @@ class OpenDVService:
             parsing_service=self.parsing,
         )
         self.storage = StorageService(
-            state_manager=self.state_manager,
+            project_service=self.project_service,
+            runtime_store=self.runtime_store,
             workspace_root=self.workspace_root,
         )
 
@@ -254,10 +256,13 @@ class OpenDVService:
     def list_runs(
         self, project_id: str, *, step: RunStep | None = None
     ) -> list[RunStateResp]:
-        return list_project_runs(self.state_manager, project_id, step=step)
+        return list_project_runs(
+            self.runtime_store, project_id, step=step, project_service=self.project_service
+        )
 
     def get_run(self, project_id: str, run_id: str) -> RunStateResp:
-        return load_latest_run_state(self.state_manager, project_id, run_id)
+        self.project_service.get_project_view(project_id)
+        return load_latest_run_state(self.runtime_store, project_id, run_id)
 
     def get_run_logs(
         self,
@@ -267,76 +272,18 @@ class OpenDVService:
         since_seq: int = 0,
         limit: int | None = None,
     ) -> RunEventLogPage:
-        """Tail JSONL RunStreamEvent log records for run_id."""
+        """Tail RunStreamEvent log records for run_id."""
         return tail_run_logs(
-            self.state_manager, project_id, run_id, since_seq=since_seq, limit=limit
+            self.runtime_store,
+            project_id,
+            run_id,
+            since_seq=since_seq,
+            limit=limit,
+            project_service=self.project_service,
         )
-
-    # ------------------------------------------------------------------
-    # Step 1: Projects, Seeds, Starter Packs, Bundles, & Concept Memory
-    # ------------------------------------------------------------------
-
-    def list_projects(self) -> list[ProjectSummary]:
-        return self.projects.list_projects()
-
-    def get_project(self, project_id: str) -> ProjectState:
-        return self.projects.get_project(project_id)
-
-    def init_project(self, req: ProjectInitReq) -> ProjectState:
-        return self.projects.init_project(req)
-
-    def delete_project(self, project_id: str) -> None:
-        self.projects.delete_project(project_id)
-
-    def list_workspace_seeds(
-        self, domain_namespace: str | None = None
-    ) -> list[WorkspaceSeedSummary]:
-        return self.projects.list_workspace_seeds(domain_namespace=domain_namespace)
 
     def trust_workspace_path(self, path: Path | str | None = None) -> WorkspaceSettings:
         return self.settings.trust_workspace_path(path)
-
-    def list_starter_packs(self) -> list[StarterPackSummary]:
-        return self.projects.list_starter_packs()
-
-    def preview_starter_pack(self, pack_id: str) -> StarterPackPreview:
-        return self.projects.preview_starter_pack(pack_id)
-
-    def export_bundle(
-        self,
-        project_id: str,
-        *,
-        mode: BundleMode = "core_project_state",
-        output_path: Path | str | None = None,
-    ) -> tuple[Path, BundleManifest]:
-        return self.projects.export_bundle(project_id, mode=mode, output_path=output_path)
-
-    def import_bundle(
-        self,
-        bundle_path: Path | str,
-        *,
-        conflict: ConflictPolicy = "fail",
-        trust_workspace: bool = False,
-        enforce_workspace_containment: bool = True,
-        is_remote_request: bool = False,
-        allowed_roots: Sequence[Path | str] | None = None,
-    ) -> ImportReadinessReport:
-        return self.projects.import_bundle(
-            bundle_path,
-            conflict=conflict,
-            trust_workspace=trust_workspace,
-            enforce_workspace_containment=enforce_workspace_containment,
-            is_remote_request=is_remote_request,
-            allowed_roots=allowed_roots,
-        )
-
-    def get_concept_memory(self, project_id: str) -> list[ConceptMemorySpec]:
-        return self.projects.get_concept_memory(project_id)
-
-    def upsert_concept_memory(
-        self, project_id: str, req: ConceptMemoryUpdate
-    ) -> ConceptMemorySpec:
-        return self.projects.upsert_concept_memory(project_id, req)
 
     # ------------------------------------------------------------------
     # Steps 2-5: Sources, Documents, Scans, Discovery, Validate, Commit
@@ -358,9 +305,10 @@ class OpenDVService:
         filename: str,
         content: bytes,
         kind: str | None = None,
+        wave_id: str | None = None,
     ) -> SourceSummary:
         return self.discovery.upload_source(
-            project_id, filename=filename, content=content, kind=kind
+            project_id, filename=filename, content=content, kind=kind, wave_id=wave_id
         )
 
     def list_sources(self, project_id: str) -> list[SourceSummary]:
@@ -499,9 +447,17 @@ class OpenDVService:
     # ------------------------------------------------------------------
 
     async def build_vault(
-        self, project_id: str, req: VaultBuildReq, *, run_id: str | None = None
+        self,
+        project_id: str,
+        req: VaultBuildReq,
+        *,
+        run_id: str | None = None,
+        wave_id: str | None = None,
+        seal: bool | None = None,
     ) -> RunStateResp:
-        return await self.vault.build_vault(project_id, req, run_id=run_id)
+        return await self.vault.build_vault(
+            project_id, req, run_id=run_id, wave_id=wave_id, seal=seal
+        )
 
     def get_vault_run(self, project_id: str, run_id: str) -> RunStateResp:
         return self.vault.get_vault_run(project_id, run_id)
@@ -519,38 +475,65 @@ class OpenDVService:
         return self.vault.list_vault_attempts(project_id, run_id)
 
     async def send_vault_control(
-        self, project_id: str, run_id: str, req: RunControlReq
+        self,
+        project_id: str,
+        run_id: str,
+        req: RunControlReq,
+        *,
+        wave_id: str | None = None,
     ) -> RunStateResp:
-        return await self.vault.send_vault_control(project_id, run_id, req)
+        return await self.vault.send_vault_control(project_id, run_id, req, wave_id=wave_id)
 
     async def submit_vault_decisions(
-        self, project_id: str, run_id: str, req: HoldAnswersReq
+        self,
+        project_id: str,
+        run_id: str,
+        req: HoldAnswersReq,
+        *,
+        wave_id: str | None = None,
     ) -> RunStateResp:
-        return await self.vault.submit_vault_decisions(project_id, run_id, req)
+        return await self.vault.submit_vault_decisions(project_id, run_id, req, wave_id=wave_id)
 
     async def submit_horizon_steering(
-        self, project_id: str, run_id: str, req: HorizonActionReq
+        self,
+        project_id: str,
+        run_id: str,
+        req: HorizonActionReq,
+        *,
+        wave_id: str | None = None,
     ) -> RunStateResp:
-        return await self.vault.submit_horizon_steering(project_id, run_id, req)
+        return await self.vault.submit_horizon_steering(project_id, run_id, req, wave_id=wave_id)
 
     def submit_vault_waiver(
-        self, project_id: str, req: WaiverSubmitReq
+        self,
+        project_id: str,
+        req: WaiverSubmitReq,
+        *,
+        wave_id: str | None = None,
     ) -> AntiPatternJustification:
-        return self.vault.submit_vault_waiver(project_id, req)
+        return self.vault.submit_vault_waiver(project_id, req, wave_id=wave_id)
 
     def apply_vault_waivers(
-        self, project_id: str, waivers: Sequence[WaiverSubmitReq]
+        self,
+        project_id: str,
+        waivers: Sequence[WaiverSubmitReq],
+        *,
+        wave_id: str | None = None,
     ) -> VaultVerifyResp:
-        return self.vault.apply_vault_waivers(project_id, waivers)
+        return self.vault.apply_vault_waivers(project_id, waivers, wave_id=wave_id)
 
     def get_guided_view(self, project_id: str, run_id: str | None = None) -> GuidedRunView:
         return self.vault.get_guided_view(project_id, run_id=run_id)
 
-    def get_vault_ir(self, project_id: str) -> CertifiedVaultIR:
-        return self.vault.get_vault_ir(project_id)
+    def get_vault_ir(
+        self, project_id: str, *, wave_id: str | None = None
+    ) -> CertifiedVaultIR:
+        return self.vault.get_vault_ir(project_id, wave_id=wave_id)
 
-    def verify_vault(self, project_id: str) -> VaultVerifyResp:
-        return self.vault.verify_vault(project_id)
+    def verify_vault(
+        self, project_id: str, *, wave_id: str | None = None
+    ) -> VaultVerifyResp:
+        return self.vault.verify_vault(project_id, wave_id=wave_id)
 
     # ------------------------------------------------------------------
     # Step 7: Storage Compile, Migrate, Regenerate, Receipts, & Query
@@ -571,12 +554,16 @@ class OpenDVService:
         return self.storage.list_receipts(project_id)
 
     def list_external_mcp_receipts(self, project_id: str) -> list[ExternalMcpReceipt]:
-        return list_external_mcp_receipts(self.state_manager, project_id)
+        return list_external_mcp_receipts(self.project_service, project_id)
 
     def compile_target(
-        self, project_id: str, req: StorageCompileReq
+        self,
+        project_id: str,
+        req: StorageCompileReq,
+        *,
+        wave_id: str | None = None,
     ) -> TargetBundleResp | list[TargetBundleResp]:
-        return self.storage.compile_target(project_id, req)
+        return self.storage.compile_target(project_id, req, wave_id=wave_id)
 
     def compile_all_targets(
         self,
@@ -584,20 +571,33 @@ class OpenDVService:
         *,
         dbt_sql_dialect: DbtSqlDialect = "duckdb",
         verify_runtime: bool = False,
+        wave_id: str | None = None,
     ) -> list[TargetBundleResp]:
         return self.storage.compile_all_targets(
-            project_id, dbt_sql_dialect=dbt_sql_dialect, verify_runtime=verify_runtime
+            project_id,
+            dbt_sql_dialect=dbt_sql_dialect,
+            verify_runtime=verify_runtime,
+            wave_id=wave_id,
         )
 
     def migrate_target(
-        self, project_id: str, req: StorageTargetReq
+        self,
+        project_id: str,
+        req: StorageTargetReq,
+        *,
+        wave_id: str | None = None,
+        seal: bool = False,
     ) -> MigrationApplyResp:
-        return self.storage.migrate_target(project_id, req)
+        return self.storage.migrate_target(project_id, req, wave_id=wave_id, seal=seal)
 
     def regenerate_target(
-        self, project_id: str, req: StorageTargetReq
+        self,
+        project_id: str,
+        req: StorageTargetReq,
+        *,
+        wave_id: str | None = None,
     ) -> MigrationApplyResp:
-        return self.storage.regenerate_target(project_id, req)
+        return self.storage.regenerate_target(project_id, req, wave_id=wave_id)
 
     def query_target(
         self, project_id: str, req: SqlQueryReq
