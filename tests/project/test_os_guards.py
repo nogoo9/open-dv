@@ -258,6 +258,8 @@ def test_locked_file_access_timeout_maps_to_409_project_job_active(
 
     monkeypatch.setattr(sys, "platform", "win32")
     monkeypatch.setattr(time, "sleep", lambda _s: None)
+    # Simulated win32 must not reach real DACL syscalls on non-Windows hosts.
+    monkeypatch.setattr(locks, "verify_owner_only_permissions", lambda _p: True)
 
     class _WinLockError(OSError):
         def __init__(self, err_no: int, msg: str, winerror: int) -> None:

@@ -465,12 +465,10 @@ class DiscoveryRunHelper:
                 turn_res.structured_output, turn_res.text_output
             )
 
-            new_signals = await asyncio.to_thread(
-                self._runtime.poll_control_signals,
-                project_id,
-                run_id,
-                after_seq=pre_sig_count,
+            all_signals = await asyncio.to_thread(
+                self._runtime.poll_control_signals, project_id, run_id
             )
+            new_signals = all_signals[pre_sig_count:]
             paused_by_control = any(sig.action == "pause" for sig in new_signals)
 
             if (

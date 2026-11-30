@@ -11,6 +11,7 @@ import tempfile
 import time
 from collections.abc import Sequence
 from contextlib import ExitStack
+from ctypes import wintypes
 from pathlib import Path
 from typing import Any, Final
 
@@ -21,42 +22,43 @@ from opendv.models._security_guards import (
 )
 from opendv.models.errors import ErrorCode, OpenDVError
 
+
+class _WinAclConsts:
+    SE_FILE_OBJECT: Final[int] = 1
+    DACL_SEC_INFO: Final[int] = 0x00000004
+    PROTECTED_DACL_SEC_INFO: Final[int] = 0x80000000
+    SE_DACL_PROTECTED: Final[int] = 0x1000
+    ACL_REVISION: Final[int] = 2
+    ACCESS_ALLOWED_ACE_TYPE: Final[int] = 0
+    INHERITED_ACE: Final[int] = 0x10
+    OBJECT_INHERIT_ACE: Final[int] = 0x01
+    CONTAINER_INHERIT_ACE: Final[int] = 0x02
+    FILE_ALL_ACCESS: Final[int] = 0x001F01FF
+    GENERIC_ALL: Final[int] = 0x10000000
+    TOKEN_QUERY: Final[int] = 0x0008
+    TOKEN_USER_CLASS: Final[int] = 1
+    SYSTEM_SID: Final[str] = "S-1-5-18"
+    ADMINS_SID: Final[str] = "S-1-5-32-544"
+
+class _WinAclHeader(ctypes.Structure):
+    _fields_ = [
+        ("AclRevision", wintypes.BYTE),
+        ("Sbz1", wintypes.BYTE),
+        ("AclSize", wintypes.WORD),
+        ("AceCount", wintypes.WORD),
+        ("Sbz2", wintypes.WORD),
+    ]
+
+class _WinAceHeader(ctypes.Structure):
+    _fields_ = [
+        ("AceType", wintypes.BYTE),
+        ("AceFlags", wintypes.BYTE),
+        ("AceSize", wintypes.WORD),
+    ]
+
+_P_PTR = ctypes.POINTER(ctypes.c_void_p)
+
 if sys.platform == "win32":
-    from ctypes import wintypes
-
-    class _WinAclConsts:
-        SE_FILE_OBJECT: Final[int] = 1
-        DACL_SEC_INFO: Final[int] = 0x00000004
-        PROTECTED_DACL_SEC_INFO: Final[int] = 0x80000000
-        SE_DACL_PROTECTED: Final[int] = 0x1000
-        ACL_REVISION: Final[int] = 2
-        ACCESS_ALLOWED_ACE_TYPE: Final[int] = 0
-        INHERITED_ACE: Final[int] = 0x10
-        OBJECT_INHERIT_ACE: Final[int] = 0x01
-        CONTAINER_INHERIT_ACE: Final[int] = 0x02
-        FILE_ALL_ACCESS: Final[int] = 0x001F01FF
-        GENERIC_ALL: Final[int] = 0x10000000
-        TOKEN_QUERY: Final[int] = 0x0008
-        TOKEN_USER_CLASS: Final[int] = 1
-        SYSTEM_SID: Final[str] = "S-1-5-18"
-        ADMINS_SID: Final[str] = "S-1-5-32-544"
-
-    class _WinAclHeader(ctypes.Structure):
-        _fields_ = [
-            ("AclRevision", wintypes.BYTE),
-            ("Sbz1", wintypes.BYTE),
-            ("AclSize", wintypes.WORD),
-            ("AceCount", wintypes.WORD),
-            ("Sbz2", wintypes.WORD),
-        ]
-
-    class _WinAceHeader(ctypes.Structure):
-        _fields_ = [
-            ("AceType", wintypes.BYTE),
-            ("AceFlags", wintypes.BYTE),
-            ("AceSize", wintypes.WORD),
-        ]
-
     def _bind_specs(dll: Any, specs: tuple[tuple[str, list[Any], Any], ...]) -> Any:
         for fn_name, argtypes, restype in specs:
             fn = getattr(dll, fn_name)
@@ -65,7 +67,6 @@ if sys.platform == "win32":
         return dll
 
     _PTR = ctypes.c_void_p
-    _P_PTR = ctypes.POINTER(ctypes.c_void_p)
     _P_DWORD = ctypes.POINTER(wintypes.DWORD)
     _P_HANDLE = ctypes.POINTER(wintypes.HANDLE)
     _P_WORD = ctypes.POINTER(wintypes.WORD)
@@ -101,6 +102,14 @@ if sys.platform == "win32":
             ("GetAce", [_PTR, _D, _P_PTR], _B),
         ),
     )
+else:
+    _KERNEL32: Any = None
+    _ADVAPI32: Any = None
+
+
+def _last_win_error() -> int:
+    getter = getattr(ctypes, "get_last_error", None)
+    return int(getter()) if callable(getter) else 0
 
 
 def _raise_acl_error(message: str, cause: Exception | None = None) -> OpenDVError:
@@ -110,144 +119,143 @@ def _raise_acl_error(message: str, cause: Exception | None = None) -> OpenDVErro
     return err
 
 
-if sys.platform == "win32":
+def _sid_ptr_to_text(psid: ctypes.c_void_p | int) -> str | None:
+    out_ptr = ctypes.c_void_p()
+    if not _ADVAPI32.ConvertSidToStringSidW(psid, ctypes.byref(out_ptr)):
+        return None
+    try:
+        return ctypes.wstring_at(out_ptr.value) if out_ptr.value else None
+    finally:
+        if out_ptr.value:
+            _KERNEL32.LocalFree(out_ptr)
 
-    def _sid_ptr_to_text(psid: ctypes.c_void_p | int) -> str | None:
-        out_ptr = ctypes.c_void_p()
-        if not _ADVAPI32.ConvertSidToStringSidW(psid, ctypes.byref(out_ptr)):
-            return None
-        try:
-            return ctypes.wstring_at(out_ptr.value) if out_ptr.value else None
-        finally:
-            if out_ptr.value:
-                _KERNEL32.LocalFree(out_ptr)
-
-    @functools.lru_cache(maxsize=1)
-    def _current_process_sid() -> str:
-        token = wintypes.HANDLE()
-        if not _ADVAPI32.OpenProcessToken(
-            _KERNEL32.GetCurrentProcess(), _WinAclConsts.TOKEN_QUERY, ctypes.byref(token)
-        ):
+@functools.lru_cache(maxsize=1)
+def _current_process_sid() -> str:
+    token = wintypes.HANDLE()
+    if not _ADVAPI32.OpenProcessToken(
+        _KERNEL32.GetCurrentProcess(), _WinAclConsts.TOKEN_QUERY, ctypes.byref(token)
+    ):
+        return ""
+    with ExitStack() as stack:
+        stack.callback(_KERNEL32.CloseHandle, token)
+        size = wintypes.DWORD(0)
+        _ADVAPI32.GetTokenInformation(
+            token, _WinAclConsts.TOKEN_USER_CLASS, None, 0, ctypes.byref(size)
+        )
+        if size.value == 0:
             return ""
-        with ExitStack() as stack:
-            stack.callback(_KERNEL32.CloseHandle, token)
-            size = wintypes.DWORD(0)
-            _ADVAPI32.GetTokenInformation(
-                token, _WinAclConsts.TOKEN_USER_CLASS, None, 0, ctypes.byref(size)
-            )
-            if size.value == 0:
-                return ""
-            buf = ctypes.create_string_buffer(size.value)
-            ok = _ADVAPI32.GetTokenInformation(
-                token, _WinAclConsts.TOKEN_USER_CLASS, buf, size.value, ctypes.byref(size)
-            )
-            if not ok:
-                return ""
-            sid_ptr = ctypes.cast(buf, _P_PTR)[0]
-            return (_sid_ptr_to_text(sid_ptr) or "") if sid_ptr else ""
+        buf = ctypes.create_string_buffer(size.value)
+        ok = _ADVAPI32.GetTokenInformation(
+            token, _WinAclConsts.TOKEN_USER_CLASS, buf, size.value, ctypes.byref(size)
+        )
+        if not ok:
+            return ""
+        sid_ptr = ctypes.cast(buf, _P_PTR)[0]
+        return (_sid_ptr_to_text(sid_ptr) or "") if sid_ptr else ""
 
-    def _free_local_ptr(ptr: ctypes.c_void_p) -> None:
-        if ptr.value:
-            _KERNEL32.LocalFree(ptr)
+def _free_local_ptr(ptr: ctypes.c_void_p) -> None:
+    if ptr.value:
+        _KERNEL32.LocalFree(ptr)
 
-    def _resolve_win32_sids(target: Path, stack: ExitStack) -> tuple[list[ctypes.c_void_p], int]:
-        owner_sid = _current_process_sid()
-        if not owner_sid:
-            raise _raise_acl_error(f"Cannot resolve current user SID for '{target.name}'.")
-        psids: list[ctypes.c_void_p] = []
-        sid_bytes = 0
-        for sid_text in (owner_sid, _WinAclConsts.SYSTEM_SID, _WinAclConsts.ADMINS_SID):
-            psid = ctypes.c_void_p()
-            if not _ADVAPI32.ConvertStringSidToSidW(sid_text, ctypes.byref(psid)):
-                raise _raise_acl_error(
-                    f"ConvertStringSidToSidW failed for '{sid_text}' "
-                    f"(winerror={ctypes.get_last_error()})."
-                )
-            stack.callback(_free_local_ptr, psid)
-            psids.append(psid)
-            sid_bytes += int(_ADVAPI32.GetLengthSid(psid))
-        return psids, sid_bytes
-
-    def _build_protected_dacl(target: Path, psids: list[ctypes.c_void_p], sid_bytes: int) -> Any:
-        acl_size = ((8 + len(psids) * 16 + sid_bytes + 31) // 4) * 4
-        acl_buf = ctypes.create_string_buffer(acl_size)
-        if not _ADVAPI32.InitializeAcl(acl_buf, acl_size, _WinAclConsts.ACL_REVISION):
+def _resolve_win32_sids(target: Path, stack: ExitStack) -> tuple[list[ctypes.c_void_p], int]:
+    owner_sid = _current_process_sid()
+    if not owner_sid:
+        raise _raise_acl_error(f"Cannot resolve current user SID for '{target.name}'.")
+    psids: list[ctypes.c_void_p] = []
+    sid_bytes = 0
+    for sid_text in (owner_sid, _WinAclConsts.SYSTEM_SID, _WinAclConsts.ADMINS_SID):
+        psid = ctypes.c_void_p()
+        if not _ADVAPI32.ConvertStringSidToSidW(sid_text, ctypes.byref(psid)):
             raise _raise_acl_error(
-                f"InitializeAcl failed on '{target.name}' (winerror={ctypes.get_last_error()})."
+                f"ConvertStringSidToSidW failed for '{sid_text}' "
+                f"(winerror={_last_win_error()})."
             )
-        flags = (
-            (_WinAclConsts.OBJECT_INHERIT_ACE | _WinAclConsts.CONTAINER_INHERIT_ACE)
-            if target.is_dir()
-            else 0
+        stack.callback(_free_local_ptr, psid)
+        psids.append(psid)
+        sid_bytes += int(_ADVAPI32.GetLengthSid(psid))
+    return psids, sid_bytes
+
+def _build_protected_dacl(target: Path, psids: list[ctypes.c_void_p], sid_bytes: int) -> Any:
+    acl_size = ((8 + len(psids) * 16 + sid_bytes + 31) // 4) * 4
+    acl_buf = ctypes.create_string_buffer(acl_size)
+    if not _ADVAPI32.InitializeAcl(acl_buf, acl_size, _WinAclConsts.ACL_REVISION):
+        raise _raise_acl_error(
+            f"InitializeAcl failed on '{target.name}' (winerror={_last_win_error()})."
         )
-        for psid in psids:
-            if not _ADVAPI32.AddAccessAllowedAceEx(
-                acl_buf,
-                _WinAclConsts.ACL_REVISION,
-                flags,
-                _WinAclConsts.FILE_ALL_ACCESS,
-                psid,
-            ):
-                raise _raise_acl_error(
-                    f"AddAccessAllowedAceEx failed on '{target.name}' "
-                    f"(winerror={ctypes.get_last_error()})."
-                )
-        return acl_buf
+    flags = (
+        (_WinAclConsts.OBJECT_INHERIT_ACE | _WinAclConsts.CONTAINER_INHERIT_ACE)
+        if target.is_dir()
+        else 0
+    )
+    for psid in psids:
+        if not _ADVAPI32.AddAccessAllowedAceEx(
+            acl_buf,
+            _WinAclConsts.ACL_REVISION,
+            flags,
+            _WinAclConsts.FILE_ALL_ACCESS,
+            psid,
+        ):
+            raise _raise_acl_error(
+                f"AddAccessAllowedAceEx failed on '{target.name}' "
+                f"(winerror={_last_win_error()})."
+            )
+    return acl_buf
 
-    def _check_dacl_aces(p_dacl: ctypes.c_void_p, owner_upper: str) -> bool:
-        allowed = {owner_upper, _WinAclConsts.SYSTEM_SID, _WinAclConsts.ADMINS_SID}
-        acl_hdr = _WinAclHeader.from_address(int(p_dacl.value or 0))
-        owner_full = False
-        for idx in range(acl_hdr.AceCount):
-            p_ace = ctypes.c_void_p()
-            if not _ADVAPI32.GetAce(p_dacl, idx, ctypes.byref(p_ace)) or not p_ace.value:
-                return False
-            ace_hdr = _WinAceHeader.from_address(p_ace.value)
-            if (ace_hdr.AceFlags & _WinAclConsts.INHERITED_ACE) or (
-                ace_hdr.AceType != _WinAclConsts.ACCESS_ALLOWED_ACE_TYPE
-            ):
-                return False
-            mask = wintypes.DWORD.from_address(p_ace.value + 4).value
-            sid_text = _sid_ptr_to_text(ctypes.c_void_p(p_ace.value + 8))
-            if not sid_text:
-                return False
-            sid_up = sid_text.upper()
-            if sid_up not in allowed:
-                return False
-            has_full = (mask & _WinAclConsts.FILE_ALL_ACCESS) == _WinAclConsts.FILE_ALL_ACCESS
-            if sid_up == owner_upper and (has_full or (mask & _WinAclConsts.GENERIC_ALL) != 0):
-                owner_full = True
-        return owner_full
-
-    def _get_named_dacl(target: Path) -> tuple[ctypes.c_void_p, ctypes.c_void_p] | None:
-        dacl_p, sd_p = ctypes.c_void_p(), ctypes.c_void_p()
-        rc = _ADVAPI32.GetNamedSecurityInfoW(
-            str(target), _WinAclConsts.SE_FILE_OBJECT, _WinAclConsts.DACL_SEC_INFO,
-            None, None, ctypes.byref(dacl_p), None, ctypes.byref(sd_p),
-        )
-        return (dacl_p, sd_p) if rc == 0 and sd_p.value else None
-
-    def _verify_win32_dacl(target: Path) -> bool:
-        owner_sid = _current_process_sid()
-        if not owner_sid:
+def _check_dacl_aces(p_dacl: ctypes.c_void_p, owner_upper: str) -> bool:
+    allowed = {owner_upper, _WinAclConsts.SYSTEM_SID, _WinAclConsts.ADMINS_SID}
+    acl_hdr = _WinAclHeader.from_address(int(p_dacl.value or 0))
+    owner_full = False
+    for idx in range(acl_hdr.AceCount):
+        p_ace = ctypes.c_void_p()
+        if not _ADVAPI32.GetAce(p_dacl, idx, ctypes.byref(p_ace)) or not p_ace.value:
             return False
-        sec_ptrs = _get_named_dacl(target)
-        if sec_ptrs is None:
+        ace_hdr = _WinAceHeader.from_address(p_ace.value)
+        if (ace_hdr.AceFlags & _WinAclConsts.INHERITED_ACE) or (
+            ace_hdr.AceType != _WinAclConsts.ACCESS_ALLOWED_ACE_TYPE
+        ):
             return False
-        p_dacl, p_sd = sec_ptrs
-        with ExitStack() as stack:
-            stack.callback(_KERNEL32.LocalFree, p_sd)
-            if not p_dacl.value:
-                return False
-            ctrl = wintypes.WORD(0)
-            rev = wintypes.DWORD(0)
-            if not _ADVAPI32.GetSecurityDescriptorControl(
-                p_sd, ctypes.byref(ctrl), ctypes.byref(rev)
-            ):
-                return False
-            if (ctrl.value & _WinAclConsts.SE_DACL_PROTECTED) == 0:
-                return False
-            return _check_dacl_aces(p_dacl, owner_sid.upper())
+        mask = wintypes.DWORD.from_address(p_ace.value + 4).value
+        sid_text = _sid_ptr_to_text(ctypes.c_void_p(p_ace.value + 8))
+        if not sid_text:
+            return False
+        sid_up = sid_text.upper()
+        if sid_up not in allowed:
+            return False
+        has_full = (mask & _WinAclConsts.FILE_ALL_ACCESS) == _WinAclConsts.FILE_ALL_ACCESS
+        if sid_up == owner_upper and (has_full or (mask & _WinAclConsts.GENERIC_ALL) != 0):
+            owner_full = True
+    return owner_full
+
+def _get_named_dacl(target: Path) -> tuple[ctypes.c_void_p, ctypes.c_void_p] | None:
+    dacl_p, sd_p = ctypes.c_void_p(), ctypes.c_void_p()
+    rc = _ADVAPI32.GetNamedSecurityInfoW(
+        str(target), _WinAclConsts.SE_FILE_OBJECT, _WinAclConsts.DACL_SEC_INFO,
+        None, None, ctypes.byref(dacl_p), None, ctypes.byref(sd_p),
+    )
+    return (dacl_p, sd_p) if rc == 0 and sd_p.value else None
+
+def _verify_win32_dacl(target: Path) -> bool:
+    owner_sid = _current_process_sid()
+    if not owner_sid:
+        return False
+    sec_ptrs = _get_named_dacl(target)
+    if sec_ptrs is None:
+        return False
+    p_dacl, p_sd = sec_ptrs
+    with ExitStack() as stack:
+        stack.callback(_KERNEL32.LocalFree, p_sd)
+        if not p_dacl.value:
+            return False
+        ctrl = wintypes.WORD(0)
+        rev = wintypes.DWORD(0)
+        if not _ADVAPI32.GetSecurityDescriptorControl(
+            p_sd, ctypes.byref(ctrl), ctypes.byref(rev)
+        ):
+            return False
+        if (ctrl.value & _WinAclConsts.SE_DACL_PROTECTED) == 0:
+            return False
+        return _check_dacl_aces(p_dacl, owner_sid.upper())
+
 
 
 def _retry_sleep(delay: float, max_delay: float) -> float:

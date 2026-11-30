@@ -878,7 +878,10 @@ test.describe("Open-DV V2-7 Batched 3-Viewport Real-Browser E2E", () => {
 		).toBeVisible({
 			timeout: 30_000,
 		});
-		await expect(page.getByText(/wave-2-/i).first()).toBeVisible();
+		// Header badge shows the project wave id (open or latest sealed), not the vault-IR revision id.
+		await expect(
+			page.getByText(/ont-[\w.]+-[0-9a-f]+ · wave-\d+/i).first(),
+		).toBeVisible();
 		await shot(page, testInfo, "05_step6_wave2_certified.png");
 
 		// Verify Wave 2 OntologyProposalSpec arrives on Step 5 Mode 1 -> stage -> discard clean draft
@@ -940,7 +943,11 @@ test.describe("Open-DV V2-7 Batched 3-Viewport Real-Browser E2E", () => {
 
 		await guard.allowFailure(/\/storage\/query$/, [400, 422], async () => {
 			await sqlBox.fill("DROP TABLE hub_holding");
+			const rejected = page.waitForResponse((res) =>
+				/\/storage\/query$/.test(res.url()),
+			);
 			await page.getByRole("button", { name: "Run Query" }).click();
+			expect([400, 422]).toContain((await rejected).status());
 			await expect(
 				page
 					.locator("main")

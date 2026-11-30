@@ -1,6 +1,6 @@
 # Open-DV Project State Contributor Guide (`src/opendv/project/`)
 
-> **User Guide:** [`user-guide.md`](user-guide.md) Â· **Architecture Design:** [`project-state-component.md`](../../designs/project-state-component.md) Â· **Repo Constitution:** [`AGENTS.md`](../../../AGENTS.md)
+> **User Guide:** [`user-guide.md`](user-guide.md) · **Architecture Design:** [`project-state-component.md`](../../designs/project-state-component.md) · **Repo Constitution:** [`AGENTS.md`](../../../AGENTS.md)
 
 This guide is for contributors modifying or extending **`src/opendv/project/`** (Layer 2) and its Layer-1 (`models/project_spi.py`, `_security_guards.py`, `errors.py`), Layer-4 (`service/bundles/`, `app_service.py`), and Layer-5 (`api/`, `cli/`, `web/`) integration surfaces.
 
@@ -20,13 +20,13 @@ This guide is for contributors modifying or extending **`src/opendv/project/`** 
 
 ```text
 Layer 5: cli / api          (REST routes, Typer CLI _commands_project, stdio MCP; BANNED from opendv.project)
-   â”‚
+   │
 Layer 4: service            (OpenDVService, bundles/ v2 codecs, workflows/*; ONLY caller of opendv.project; sqlite3 BANNED)
-   â”‚
+   │
 Layer 3: agents | modeling  (Siblings; BANNED from opendv.project)
-   â”‚
-Layer 2: project            <â”€â”€ THIS COMPONENT: ProjectService, ProjectStore (13), RuntimeCoordinationStore (16)
-         â”‚  peers: grounding | parsing | sources | verifier | storage (ZERO cross-imports with project)
+   │
+Layer 2: project            <── THIS COMPONENT: ProjectService, ProjectStore (13), RuntimeCoordinationStore (16)
+         │  peers: grounding | parsing | sources | verifier | storage (ZERO cross-imports with project)
 Layer 1: models             (project_spi.py, _security_guards.py, errors.py, project.py, sources.py)
 ```
 

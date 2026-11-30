@@ -1,6 +1,6 @@
 # Open-DV Project State User Guide (`opendv.project`)
 
-> **Component README:** [`README.md`](README.md) Â· **Contributor Guide:** [`contributor-guide.md`](contributor-guide.md) Â· **Architecture Design:** [`project-state-component.md`](../../designs/project-state-component.md) Â· **Full CLI Reference:** [`16-cli-reference.md`](../../16-cli-reference.md)
+> **Component README:** [`README.md`](README.md) · **Contributor Guide:** [`contributor-guide.md`](contributor-guide.md) · **Architecture Design:** [`project-state-component.md`](../../designs/project-state-component.md) · **Full CLI Reference:** [`16-cli-reference.md`](../../16-cli-reference.md)
 
 The Open-DV Project State Component (`src/opendv/project/` + Layer-4 `OpenDVService` & `service/bundles/` + Layer-5 CLI/REST/MCP surfaces) provides ACID per-project SQLite WAL persistence, explicit multi-wave sealing (`OPEN -> SEALED`), volatile runtime lease/event coordination, portable `.opendv.zip` v2 archives, and least-privilege `opendv mcp serve` access across Windows and POSIX hosts.
 
@@ -22,13 +22,13 @@ The Open-DV Project State Component (`src/opendv/project/` + Layer-4 `OpenDVServ
 
 ```text
 Layer 5: cli / api          (Typer CLI 72 subcommands, FastAPI REST :8420, unified stdio opendv mcp serve)
-   â”‚
+   │
 Layer 4: service            (OpenDVService, streaming .opendv.zip v2 bundles/, Steps 1-7 workflows; zero sqlite3)
-   â”‚
+   │
 Layer 3: agents | modeling  (Step 4/6 agent orchestration & DV 2.0 CEGAR modeling; never imports opendv.project)
-   â”‚
-Layer 2: project            <â”€â”€ THIS COMPONENT: ProjectService, ProjectStore (13), RuntimeCoordinationStore (16)
-         â”‚  peers: sources | grounding | parsing | verifier | storage (ZERO cross-imports with project)
+   │
+Layer 2: project            <── THIS COMPONENT: ProjectService, ProjectStore (13), RuntimeCoordinationStore (16)
+         │  peers: sources | grounding | parsing | verifier | storage (ZERO cross-imports with project)
 Layer 1: models             (project_spi.py, _security_guards.py, 36 ErrorCodes, ProblemDetails.context, DTOs)
 ```
 
