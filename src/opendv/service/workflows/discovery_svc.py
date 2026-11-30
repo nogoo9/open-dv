@@ -75,7 +75,6 @@ from opendv.service.workflows._discovery_sources import (
 from opendv.service.workflows._discovery_wave_ops import (
     load_active_ontology_from_service,
     load_doc_map_for_source,
-    merge_staged_candidates,
 )
 from opendv.service.workflows._grounding_orchestrator import ground_columns_orchestrated
 from opendv.service.workflows._ontology_knowledge_ctx import (
@@ -88,6 +87,7 @@ from opendv.service.workflows._source_docs import (
     load_doc_pages_and_ocr_receipts,
     resolve_doc_source_with_digest,
 )
+from opendv.service.workflows._staged_merge import merge_staged_candidates
 from opendv.service.workflows.grounding_stateless import (
     build_doc_only_grounding_response,
     ground_ontology_stateless,

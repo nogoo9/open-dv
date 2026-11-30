@@ -34,12 +34,14 @@ from opendv.models.ontology_deltas import (
     RemoveTableBinding,
     SetDescription,
 )
+from opendv.models.json_hasher import sha256_jcs
 from opendv.models.project import (
     ProjectGlossarySpec,
     ProjectSettingsPatchReq,
     RevisionMetadata,
     StagedCandidateSpec,
 )
+from opendv.models.project_spi import ArtifactKind, ArtifactWriteOp
 from opendv.models.sources import DocumentMap, SourceProfile
 from opendv.models.wire_dtos_discovery import (
     FiboQueryReq,
@@ -48,10 +50,16 @@ from opendv.models.wire_dtos_discovery import (
 )
 from opendv.service import OpenDVService, ParsingService
 from opendv.service._mcp_doc_grounding_tool import coord_ground_documents
-from opendv.service._mcp_ports import BrokerHoldCoordinator
+from opendv.service._mcp_ports import (
+    BrokerHoldCoordinator,
+    commit_project_artifacts,
+    list_all_project_artifacts,
+    stage_candidate_writes,
+)
 from opendv.service._mcp_scout_tools import scout_read_document_pages
 from opendv.service._mcp_tools import BrokerToolContext
 from opendv.service.fibo_pack_ops import plan_repin_with_receipt_verification
+from opendv.service.workflows._harness_factory import acquire_project_job_lease
 from opendv.service.workflows._ontology_deltas import compile_and_apply_deltas
 from opendv.service.workflows._ontology_knowledge_ctx import (
     build_in_run_ontology,
@@ -59,6 +67,7 @@ from opendv.service.workflows._ontology_knowledge_ctx import (
     resolve_mapping_pack_meta,
 )
 from opendv.service.workflows._receipt_verification import collect_active_glossary_digests
+from opendv.service.workflows._run_adapters import release_project_job_lease
 
 _GLOSSARY_V1 = """
 version: 1
@@ -90,6 +99,42 @@ terms:
 """
 
 
+def _glossary_revs(svc: OpenDVService, pid: str):  # type: ignore[no-untyped-def]
+    return list_all_project_artifacts(
+        svc.project_service, pid, kind=ArtifactKind.PROJECT_GLOSSARY, include_payload=True
+    )
+
+
+def _profile(svc: OpenDVService, pid: str, sid: str) -> SourceProfile:
+    env = svc.project_service.get_artifact(pid, kind=ArtifactKind.SOURCE_PROFILE, key=sid)
+    return SourceProfile.model_validate(env.payload)
+
+
+def _docmap(svc: OpenDVService, pid: str, sid: str) -> DocumentMap:
+    env = svc.project_service.get_artifact(pid, kind=ArtifactKind.DOCUMENT_MAP, key=sid)
+    return DocumentMap.model_validate(env.payload)
+
+
+def _put_receipts(svc: OpenDVService, pid: str, receipts: list[GroundingReceipt]) -> None:
+    wave_id = svc.project_service.get_project_view(pid).open_wave_id
+    writes = []
+    for rcpt in receipts:
+        payload = rcpt.model_dump(mode="json")
+        writes.append(
+            ArtifactWriteOp(
+                revision_id=rcpt.receipt_id,
+                kind=ArtifactKind.GROUNDING_RECEIPT,
+                key=rcpt.receipt_id,
+                wave_id=wave_id,
+                content_sha256=sha256_jcs(payload),
+                payload=payload,
+                metadata=RevisionMetadata(actor="system", reason="test"),
+                deactivate_prior_active=False,
+            )
+        )
+    commit_project_artifacts(svc.project_service, pid, writes=writes)
+
+
 def _make_service(tmp_path: Path) -> OpenDVService:
     ws = tmp_path / "ws"
     ws.mkdir(parents=True, exist_ok=True)
@@ -108,7 +153,7 @@ def test_project_glossary_lifecycle_validation_and_lease_guard(tmp_path: Path) -
             "gloss-proj",
             ProjectSettingsPatchReq(glossary_yaml="version: 1\nterms: {}\n"),
         )
-    assert svc.state_manager.list_revisions("gloss-proj", rev_kind="project_glossary") == []
+    assert _glossary_revs(svc, "gloss-proj") == []
 
     # Set v1
     sha1 = load_glossary(glossary_text=_GLOSSARY_V1).sha256
@@ -129,8 +174,7 @@ def test_project_glossary_lifecycle_validation_and_lease_guard(tmp_path: Path) -
     assert st2.active_glossary_label == "Custody v2"
 
     # Active lease blocks update with PROJECT_JOB_ACTIVE
-    lease_key = "active_job_lease:gloss-proj"
-    svc.state_manager.claim_lease("gloss-proj", lease_key=lease_key, holder_run_id="run-busy")
+    acquire_project_job_lease(svc.project_service, "gloss-proj", "run-busy")
     try:
         with pytest.raises(OpenDVError) as exc_info:
             svc.update_project_settings(
@@ -139,7 +183,7 @@ def test_project_glossary_lifecycle_validation_and_lease_guard(tmp_path: Path) -
             )
         assert exc_info.value.error_code == ErrorCode.PROJECT_JOB_ACTIVE
     finally:
-        svc.state_manager.release_lease("gloss-proj", lease_key=lease_key, holder_run_id="run-busy")
+        release_project_job_lease(svc.project_service, "gloss-proj", "run-busy")
 
     # Clear glossary -> sha/label become None, stored revision active=False
     st3 = svc.update_project_settings("gloss-proj", ProjectSettingsPatchReq(glossary_yaml=None))
@@ -152,10 +196,15 @@ def test_project_glossary_lifecycle_validation_and_lease_guard(tmp_path: Path) -
         ProjectSettingsPatchReq(glossary_yaml=_GLOSSARY_V1, glossary_label="Restored v1"),
     )
     assert st4.active_glossary_sha256 == sha1
-    revs = svc.state_manager.list_revisions("gloss-proj", rev_kind="project_glossary")
+    revs = _glossary_revs(svc, "gloss-proj")
     assert len(revs) == 4
-    assert [r["rev_key"].split("-")[1] for r in revs] == ["000001", "000002", "000003", "000004"]
-    cleared_payload = ProjectGlossarySpec.model_validate(revs[2]["payload"])
+    assert [ProjectGlossarySpec.model_validate(r.payload).active for r in revs] == [
+        True,
+        True,
+        False,
+        True,
+    ]
+    cleared_payload = ProjectGlossarySpec.model_validate(revs[2].payload)
     assert cleared_payload.active is False
     assert cleared_payload.sha256 == ""
 
@@ -180,8 +229,7 @@ def test_bundle_roundtrip_preserves_glossary_and_verifies_receipts(tmp_path: Pat
     csv_sum = svc.attach_source(
         "bundle-proj", SourceAttachReq(kind="csv", uri_or_filename=str(csv_path))
     )
-    csv_rec = svc.state_manager.get_source_record("bundle-proj", csv_sum.source_id)
-    csv_prof = SourceProfile.model_validate(csv_rec["profile"])
+    csv_prof = _profile(svc, "bundle-proj", csv_sum.source_id)
     tbl = csv_prof.tables[0]
 
     doc_sum = svc.upload_source(
@@ -189,8 +237,7 @@ def test_bundle_roundtrip_preserves_glossary_and_verifies_receipts(tmp_path: Pat
         filename="policy.md",
         content=b"# Custody Policy\nNet Asset Value Signoff occurs daily.\n",
     )
-    rec = svc.state_manager.get_source_record("bundle-proj", doc_sum.source_id)
-    dmap = DocumentMap.model_validate(rec["document_map"])
+    dmap = _docmap(svc, "bundle-proj", doc_sum.source_id)
     page_sha = dmap.pages[0].canonical_text_sha256
 
     absent_path = svc.workspace_root / "absent.md"
@@ -198,8 +245,7 @@ def test_bundle_roundtrip_preserves_glossary_and_verifies_receipts(tmp_path: Pat
     absent_sum = svc.attach_source(
         "bundle-proj", SourceAttachReq(kind="markdown", uri_or_filename=str(absent_path))
     )
-    absent_rec = svc.state_manager.get_source_record("bundle-proj", absent_sum.source_id)
-    absent_dmap = DocumentMap.model_validate(absent_rec["document_map"])
+    absent_dmap = _docmap(svc, "bundle-proj", absent_sum.source_id)
     absent_sha = absent_dmap.pages[0].canonical_text_sha256
 
     fibo_sha = get_bundled_fibo_pack_sha256()
@@ -241,10 +287,12 @@ def test_bundle_roundtrip_preserves_glossary_and_verifies_receipts(tmp_path: Pat
         confidence=Decimal("0.8800"),
         provenance="server_verified",
     )
+    # v2 bundles carry every attached document binary, so a receipt for a document
+    # absent from the bundle (unknown doc_id) must still be reported unverified.
     absent_doc_rcpt = GroundingReceipt(
         receipt_id="rcpt-doc-missing",
         target_kind="document_concept",
-        doc_id=absent_dmap.doc_id,
+        doc_id="doc-not-in-bundle",
         doc_sha256=absent_sha,
         page_number=1,
         standard_uri="urn:opendv:glossary:proxy_vote",
@@ -254,16 +302,15 @@ def test_bundle_roundtrip_preserves_glossary_and_verifies_receipts(tmp_path: Pat
         confidence=Decimal("0.8200"),
         provenance="server_verified",
     )
-    for rcpt in (fibo_rcpt, hist_gloss_rcpt, unmatched_gloss_rcpt, absent_doc_rcpt):
-        svc.state_manager.append_event_or_receipt(
-            "bundle-proj", record_kind="grounding_receipt", run_id=None, payload=rcpt
-        )
+    _put_receipts(
+        svc, "bundle-proj", [fibo_rcpt, hist_gloss_rcpt, unmatched_gloss_rcpt, absent_doc_rcpt]
+    )
 
     out_zip = tmp_path / "export.full.opendv.zip"
     svc.export_bundle("bundle-proj", mode="full_demo", output_path=out_zip)
     with zipfile.ZipFile(out_zip) as zf:
-        assert "project_glossary.json" in zf.namelist()
-        gloss_json = json.loads(zf.read("project_glossary.json").decode("utf-8"))
+        assert "artifacts/project_glossary.json" in zf.namelist()
+        gloss_json = json.loads(zf.read("artifacts/project_glossary.json").decode("utf-8"))
         assert isinstance(gloss_json, list) and gloss_json[-1]["payload"]["sha256"] == sha2
 
     target_svc = _make_service(tmp_path / "imported")
@@ -273,17 +320,20 @@ def test_bundle_roundtrip_preserves_glossary_and_verifies_receipts(tmp_path: Pat
     assert imp_state.active_glossary_label == "Active v2"
 
     hist_digests = collect_active_glossary_digests(
-        target_svc.state_manager, report.project_id, include_historical=True
+        target_svc.project_service, report.project_id, include_historical=True
     )
     assert sha1 in hist_digests and sha2 in hist_digests
     assert "" not in hist_digests
 
     # SCEN-07: imported receipts retain imported_unverified provenance
-    imp_rows = target_svc.state_manager.list_events_or_receipts(
-        report.project_id, record_kind="grounding_receipt"
+    imp_rows = list_all_project_artifacts(
+        target_svc.project_service,
+        report.project_id,
+        kind=ArtifactKind.GROUNDING_RECEIPT,
+        include_payload=True,
     )
     imp_recs = {
-        r["payload"]["receipt_id"]: GroundingReceipt.model_validate(r["payload"]) for r in imp_rows
+        r.key: GroundingReceipt.model_validate(r.payload) for r in imp_rows if r.payload is not None
     }
     assert all(r.provenance == "imported_unverified" for r in imp_recs.values())
     assert "rcpt-fibo-ok" not in report.unverified_receipt_ids
@@ -374,26 +424,31 @@ def test_run_scoped_staging_coord_ground_docs_and_scout_redaction(tmp_path: Path
         [("run-1", "Shared Concept"), ("run-2", "Shared Concept"), ("run-2", "Run2 Only")],
         start=1,
     ):
-        svc.state_manager.save_revision(
+        stage_candidate_writes(
+            svc.project_service,
             "mcp-proj",
-            revision_id=f"rev-cand-{idx}",
-            rev_kind="staged_candidate",
-            rev_key=f"CAND-SH-{idx}",
-            parent_rev_id=None,
-            payload=StagedCandidateSpec(
-                candidate_id=f"CAND-SH-{idx}",
-                concept_name=cname,
-                concept_uri=f"urn:asset_mgmt:{cname.replace(' ', '')}",
-                grounding_path="PATH_A1",
-                status="QUARANTINED",
-                run_id=rid,
-                op_type="AddConcept",
-            ),
-            metadata=RevisionMetadata(actor="agent", reason="AddConcept"),
+            run_id=rid,
+            wave_id=svc.project_service.get_project_view("mcp-proj").open_wave_id,
+            staged_records=[
+                (
+                    f"rev-cand-{idx}",
+                    f"CAND-SH-{idx}",
+                    StagedCandidateSpec(
+                        candidate_id=f"CAND-SH-{idx}",
+                        concept_name=cname,
+                        concept_uri=f"urn:asset_mgmt:{cname.replace(' ', '')}",
+                        grounding_path="PATH_A1",
+                        status="QUARANTINED",
+                        run_id=rid,
+                        op_type="AddConcept",
+                    ),
+                    RevisionMetadata(actor="agent", reason="AddConcept"),
+                )
+            ],
         )
-    ont_r1 = build_in_run_ontology(svc.state_manager, "mcp-proj", run_id="run-1")
-    ont_r2 = build_in_run_ontology(svc.state_manager, "mcp-proj", run_id="run-2")
-    ont_all = build_in_run_ontology(svc.state_manager, "mcp-proj", run_id=None)
+    ont_r1 = build_in_run_ontology(svc.project_service, "mcp-proj", run_id="run-1")
+    ont_r2 = build_in_run_ontology(svc.project_service, "mcp-proj", run_id="run-2")
+    ont_all = build_in_run_ontology(svc.project_service, "mcp-proj", run_id=None)
     assert ont_r1 is not None and [c.concept_name for c in ont_r1.concepts] == ["Shared Concept"]
     assert ont_r2 is not None and {c.concept_name for c in ont_r2.concepts} == {
         "Shared Concept",
@@ -405,22 +460,20 @@ def test_run_scoped_staging_coord_ground_docs_and_scout_redaction(tmp_path: Path
     assert any(c.concept_name == "Run2 Only" for c in ont_all.concepts)
 
     rebuild_src = build_project_knowledge_source(
-        svc.state_manager, "mcp-proj", run_id="run-2", discovery_mode="full_rebuild"
+        svc.project_service, "mcp-proj", run_id="run-2", discovery_mode="full_rebuild"
     )
     assert isinstance(rebuild_src, OverlayKnowledgeSource)
 
     psvc = ParsingService(allowed_roots=[svc.workspace_root])
     ir1 = psvc.parse_document(SourceBlob.from_path(doc1), sink_class="LOCAL_HUMAN_IO", redaction="off")
-    rec1 = svc.state_manager.get_source_record("mcp-proj", s1.source_id)
-    dm1 = DocumentMap.model_validate(rec1["document_map"])
+    dm1 = _docmap(svc, "mcp-proj", s1.source_id)
 
-    hold = BrokerHoldCoordinator(
-        project_id="mcp-proj", run_id="run-ground", state_store=svc.state_manager
-    )
+    hold = BrokerHoldCoordinator(project_id="mcp-proj", run_id="run-ground")
     ctx = BrokerToolContext(
         project_id="mcp-proj",
         run_id="run-ground",
-        state_store=svc.state_manager,
+        project_service=svc.project_service,
+        runtime_store=svc.runtime_store,
         hold_coord=hold,
         parsing_service=psvc,
         parsed_irs={dm1.doc_id: ir1, s1.source_id: ir1},
@@ -463,9 +516,7 @@ def test_delta_ops_citation_binding_repin_and_cli_glossary_flow(
     doc_p = svc.workspace_root / "cite.md"
     doc_p.write_text("# NAV Section\nNet Asset Value Signoff clause.\n", encoding="utf-8")
     ds = svc.attach_source("delta-doc", SourceAttachReq(kind="markdown", uri_or_filename=str(doc_p)))
-    dm = DocumentMap.model_validate(
-        svc.state_manager.get_source_record("delta-doc", ds.source_id)["document_map"]
-    )
+    dm = _docmap(svc, "delta-doc", ds.source_id)
     page_sha = dm.pages[0].canonical_text_sha256
     cit = DocumentCitationRef(
         doc_id=dm.doc_id,

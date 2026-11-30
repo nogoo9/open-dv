@@ -150,8 +150,8 @@ def test_d16_barrel_exclusion_and_additive_layer1_extensions(tmp_path: Path) -> 
 
 
 def test_artifact_kind_policies_closed_and_immutable() -> None:
-    """All 18 canonical core.* ArtifactKinds have immutable static governance policies."""
-    assert len(ArtifactKind) == 18
+    """All 19 canonical core.* ArtifactKinds have immutable static governance policies."""
+    assert len(ArtifactKind) == 19
     assert isinstance(ARTIFACT_KIND_POLICIES, MappingProxyType)
     assert set(ARTIFACT_KIND_POLICIES) == set(ArtifactKind)
 
@@ -226,6 +226,7 @@ def test_artifact_kind_policies_closed_and_immutable() -> None:
             "append_only",
         ),
         ArtifactKind.MCP_RECEIPT: ("run", "append_only", False, "core_project_state", "append_only"),
+        ArtifactKind.PROJECT_GLOSSARY: ("project", "mutable", False, "core_project_state", "freeze"),
     }
     for kind, tup in expected.items():
         pol = ARTIFACT_KIND_POLICIES[kind]

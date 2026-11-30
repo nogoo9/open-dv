@@ -336,7 +336,7 @@ def apply_project_settings_update(
     except ValueError as exc:
         raise OpenDVError(str(exc), error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT) from exc
     glossary_spec: ProjectGlossarySpec | None = None
-    effective_patch: ProjectSettingsPatchReq | ProjectSettingsSnapshot = patch
+    effective_patch: ProjectSettingsPatchReq | ProjectSettingsSnapshot | None = patch
     if isinstance(patch, ProjectSettingsPatchReq):
         if "glossary_yaml" in patch.model_fields_set:
             if patch.glossary_yaml is not None:
@@ -359,11 +359,17 @@ def apply_project_settings_update(
         snapshot_fields = patch.model_dump(mode="python", exclude_unset=True)
         snapshot_fields.pop("glossary_yaml", None)
         snapshot_fields.pop("glossary_label", None)
-        effective_patch = ProjectSettingsPatchReq.model_validate(snapshot_fields)
+        effective_patch = (
+            ProjectSettingsPatchReq.model_validate(snapshot_fields) if snapshot_fields else None
+        )
 
     with project_service.project_lock(clean_pid):
         view = project_service.get_project_view(clean_pid)
-        snap = merge_project_settings_patch(view.settings_snapshot, effective_patch)
+        snap = (
+            view.settings_snapshot
+            if effective_patch is None
+            else merge_project_settings_patch(view.settings_snapshot, effective_patch)
+        )
         audit_rec = AuditLogRecord(
             event_type="PROJECT_SETTINGS_UPDATED",
             actor="human",

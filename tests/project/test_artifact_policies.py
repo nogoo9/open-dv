@@ -1,4 +1,4 @@
-"""Tests for the closed 18-kind `ArtifactKind` policies, digest verification, and heads."""
+"""Tests for the closed 19-kind `ArtifactKind` policies, digest verification, and heads."""
 
 from __future__ import annotations
 
@@ -70,7 +70,7 @@ def _json_op(
     )
 
 
-def test_closed_18_artifact_kind_policies_and_invalid_kind_rejection(tmp_path: Path) -> None:
+def test_closed_19_artifact_kind_policies_and_invalid_kind_rejection(tmp_path: Path) -> None:
     expected = {
         ArtifactKind.ONTOLOGY: ("wave", "immutable", False, "core_project_state", "freeze"),
         ArtifactKind.VAULT_IR: ("wave", "immutable", False, "core_project_state", "freeze"),
@@ -90,8 +90,9 @@ def test_closed_18_artifact_kind_policies_and_invalid_kind_rejection(tmp_path: P
         ArtifactKind.GROUNDING_RECEIPT: ("wave", "append_only", False, "core_project_state", "append_only"),
         ArtifactKind.OCR_RECEIPT: ("source", "append_only", False, "core_project_state", "append_only"),
         ArtifactKind.MCP_RECEIPT: ("run", "append_only", False, "core_project_state", "append_only"),
+        ArtifactKind.PROJECT_GLOSSARY: ("project", "mutable", False, "core_project_state", "freeze"),
     }
-    assert len(ArtifactKind) == 18
+    assert len(ArtifactKind) == 19
     assert set(ARTIFACT_KIND_POLICIES) == set(ArtifactKind)
     assert "core.target_artifact" not in {str(k) for k in ArtifactKind}
     for kind, spec in expected.items():

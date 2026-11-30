@@ -15,7 +15,7 @@ from typing import Any, Literal, Protocol, runtime_checkable
 from opendv.agents.ports import RunEventSink
 from opendv.models.document_ir import OcrBox, OcrProviderFn
 from opendv.models.errors import ErrorCode, OpenDVError
-from opendv.models.events import RunStreamEvent
+from opendv.models.events import GroundingReceipt, RunStreamEvent
 from opendv.models.json_hasher import sha256_jcs
 from opendv.models.policy import STEP4_DEFAULT_BUDGET, HarnessBudget
 from opendv.models.project import RevisionMetadata, SecretPrecedence, StagedCandidateSpec
@@ -155,6 +155,28 @@ def release_fenced_job_lease(
             lease_key=lease_key,
             holder_run_id=run_id,
         )
+
+
+def grounding_receipt_write_op(
+    rcpt: GroundingReceipt,
+    *,
+    run_id: str,
+    wave_id: str | None,
+    reason: str,
+) -> ArtifactWriteOp:
+    """Build the append-only GROUNDING_RECEIPT write for a server-minted receipt."""
+    payload = rcpt.model_dump(mode="json")
+    return ArtifactWriteOp(
+        revision_id=rcpt.receipt_id,
+        kind=ArtifactKind.GROUNDING_RECEIPT,
+        key=rcpt.receipt_id,
+        wave_id=wave_id,
+        run_id=run_id,
+        content_sha256=sha256_jcs(payload),
+        payload=payload,
+        metadata=RevisionMetadata(actor="system", reason=reason),
+        deactivate_prior_active=False,
+    )
 
 
 def stage_candidate_writes(
@@ -504,6 +526,7 @@ __all__ = [
     "SettingsStorePort",
     "commit_project_artifacts",
     "default_loopback_host",
+    "grounding_receipt_write_op",
     "latest_artifact_payload",
     "list_all_project_artifacts",
     "load_hydrated_document_map",

@@ -17,14 +17,14 @@ from opendv.models.grounding import (
     TableAnchorCandidate,
     TableGroundingResult,
 )
-from opendv.models.json_hasher import sha256_jcs
 from opendv.models.ontology import GraphAOntology
 from opendv.models.ontology_deltas import OntologyDelta
-from opendv.models.project import EvolutionLockSpec, RevisionMetadata
+from opendv.models.project import EvolutionLockSpec
 from opendv.models.project_spi import ArtifactKind, ArtifactWriteOp
 from opendv.models.sources import SourceProfile, TableProfile
 from opendv.service._mcp_ports import (
     commit_project_artifacts,
+    grounding_receipt_write_op,
     latest_artifact_payload,
     list_all_project_artifacts,
     load_source_profiles_for_wave,
@@ -105,18 +105,9 @@ def _mint_receipts_for_response(
     updated_tables: list[TableGroundingResult] = []
 
     def _stage_receipt(rcpt: GroundingReceipt) -> None:
-        payload = rcpt.model_dump(mode="json")
         write_ops.append(
-            ArtifactWriteOp(
-                revision_id=rcpt.receipt_id,
-                kind=ArtifactKind.GROUNDING_RECEIPT,
-                key=rcpt.receipt_id,
-                wave_id=wave_id,
-                run_id=ctx.run_id,
-                content_sha256=sha256_jcs(payload),
-                payload=payload,
-                metadata=RevisionMetadata(actor="system", reason="ground_columns"),
-                deactivate_prior_active=False,
+            grounding_receipt_write_op(
+                rcpt, run_id=ctx.run_id, wave_id=wave_id, reason="ground_columns"
             )
         )
         receipts_by_id[rcpt.receipt_id] = rcpt

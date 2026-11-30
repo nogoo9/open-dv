@@ -14,6 +14,7 @@ from opendv.models.grounding import GroundingPolicy, OntologyGroundReq
 from opendv.models.ontology import ConceptAttribute, ConceptTableBinding
 from opendv.models.ontology_deltas import AddConcept
 from opendv.models.project import ProjectSettingsPatchReq
+from opendv.models.project_spi import ArtifactKind
 from opendv.models.sources import SourceProfile
 from opendv.models.vault_ir import (
     BusinessKeyPart,
@@ -289,7 +290,9 @@ async def test_mixed_sqlite_pdf_docx_md_glossary_to_certified_vault(tmp_path: Pa
         if req.agent_id == "ship-vault":
             profs = [
                 SourceProfile.model_validate(
-                    svc_ref.state_manager.get_source_record("mixed-e2e", s.source_id)["profile"]
+                    svc_ref.project_service.get_artifact(
+                        "mixed-e2e", kind=ArtifactKind.SOURCE_PROFILE, key=s.source_id
+                    ).payload
                 )
                 for s in svc_ref.list_sources("mixed-e2e")
             ]

@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import re
-import urllib.parse
 import uuid
 from collections.abc import Mapping, Sequence
 from typing import Any, Literal
@@ -13,7 +11,7 @@ from pydantic import BaseModel
 from opendv.models.errors import ErrorCode, OpenDVError
 from opendv.models.events import OcrPageReceipt
 from opendv.models.json_hasher import sha256_jcs
-from opendv.models.ontology import CanonicalBusinessConcept, GraphAOntology
+from opendv.models.ontology import GraphAOntology
 from opendv.models.project import (
     EvolutionLockSpec,
     OntologyProposalSpec,
@@ -37,11 +35,6 @@ from opendv.models.wire_dtos_discovery import OntologyCommitReq
 from opendv.project.core.service import ProjectService
 from opendv.service._mcp_ports import list_all_project_artifacts
 from opendv.service._wave_doc_resolve import resolve_sealed_wave_pin, resolve_wave_from_view
-
-_RFC3987_IRI_RE = re.compile(
-    r"\A[A-Za-z][A-Za-z0-9+.-]*:[^\s<>\"{}|\\^`\x00-\x1f\x7f-\x9f]+\Z"
-)
-
 
 _KIND_TO_PIN_ROLE: dict[ArtifactKind, str] = {
     ArtifactKind.SOURCE_PROFILE: "source_profile",
@@ -364,83 +357,6 @@ def load_matched_ocr_receipts(
         ):
             out.append(rcpt)
     return out
-
-
-def safe_staged_uri(raw_uri: str, namespace: str, candidate_id: str) -> str:
-    """Validate an IRI or fall back to a project-scoped URN for a staged candidate."""
-    cleaned = raw_uri.strip()
-    if cleaned and _RFC3987_IRI_RE.match(cleaned):
-        parts = urllib.parse.urlsplit(cleaned)
-        if parts.scheme.lower() not in ("http", "https") or parts.netloc:
-            return cleaned
-    return f"urn:{namespace}:{urllib.parse.quote(candidate_id, safe='')}"
-
-
-def dedupe_models[M: BaseModel](existing: list[M], extra: list[M]) -> list[M]:
-    """Deduplicate Pydantic model lists preserving original order."""
-    seen = {x.model_dump_json() for x in existing}
-    merged = list(existing)
-    for item in extra:
-        key = item.model_dump_json()
-        if key not in seen:
-            seen.add(key)
-            merged.append(item)
-    return merged
-
-
-def merge_staged_candidates(
-    project_service: ProjectService,
-    project_id: str,
-    ont: GraphAOntology,
-) -> GraphAOntology:
-    """Merge non-promoted active STAGED_CANDIDATE artifacts onto ont for export."""
-    revs = list_all_project_artifacts(
-        project_service,
-        project_id,
-        kind=ArtifactKind.STAGED_CANDIDATE,
-        is_active_only=True,
-        include_payload=True,
-    )
-    if not revs:
-        return ont
-    concepts = list(ont.concepts)
-    by_uri = {c.concept_uri: idx for idx, c in enumerate(concepts)}
-    for art in revs:
-        if art.payload is None:
-            continue
-        cand = StagedCandidateSpec.model_validate(art.payload)
-        if cand.status == "PROMOTED":
-            continue
-        uri = safe_staged_uri(cand.concept_uri, ont.domain_namespace, cand.candidate_id)
-        if uri in by_uri:
-            idx = by_uri[uri]
-            cur = concepts[idx]
-            syns = list(cur.synonyms)
-            if cand.concept_name != cur.concept_name and cand.concept_name not in syns:
-                syns.append(cand.concept_name)
-            concepts[idx] = cur.model_copy(
-                update={
-                    "synonyms": syns,
-                    "table_bindings": dedupe_models(cur.table_bindings, cand.table_bindings),
-                    "source_citations": dedupe_models(cur.source_citations, cand.source_citations),
-                    "mcp_evidence": dedupe_models(cur.mcp_evidence, cand.mcp_evidence),
-                }
-            )
-        else:
-            by_uri[uri] = len(concepts)
-            concepts.append(
-                CanonicalBusinessConcept(
-                    concept_uri=uri,
-                    concept_name=cand.concept_name,
-                    description=cand.rationale or f"Staged ({cand.status}, {cand.grounding_path})",
-                    key_authority_tier="TIER_2_ENTERPRISE_SOR",
-                    governance_tags=[f"staged:{cand.status.lower()}"],
-                    table_bindings=list(cand.table_bindings),
-                    source_citations=list(cand.source_citations),
-                    mcp_evidence=list(cand.mcp_evidence),
-                )
-            )
-    return ont.model_copy(update={"concepts": concepts})
 
 
 def build_ontology_commit_writes(

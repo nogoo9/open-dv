@@ -18,7 +18,6 @@ from opendv.models.grounding import (
     DocumentTableGroundingResult,
 )
 from opendv.models.grounding_spi import DocumentGroundingInput
-from opendv.models.json_hasher import sha256_jcs
 from opendv.models.ontology import CanonicalBusinessConcept, ExternalMapping, GraphAOntology
 from opendv.models.ontology_deltas import (
     AddConcept,
@@ -27,8 +26,7 @@ from opendv.models.ontology_deltas import (
     AddSynonym,
     OntologyDelta,
 )
-from opendv.models.project import RevisionMetadata
-from opendv.models.project_spi import ArtifactKind, ArtifactWriteOp
+from opendv.models.project_spi import ArtifactWriteOp
 from opendv.models.sources import DocumentMap, SourceSummary
 from opendv.service._mcp_grounding_tool import (
     _ELIGIBLE_PREDICATES,
@@ -36,7 +34,11 @@ from opendv.service._mcp_grounding_tool import (
     _serialize_choice,
     apply_size_cascade_items,
 )
-from opendv.service._mcp_ports import commit_project_artifacts, resolve_doc_source_path_or_bytes
+from opendv.service._mcp_ports import (
+    commit_project_artifacts,
+    grounding_receipt_write_op,
+    resolve_doc_source_path_or_bytes,
+)
 from opendv.service._mcp_tools import BrokerToolContext
 from opendv.service.parsing_svc import ParsingService
 from opendv.service.workflows._discovery_wave_ops import load_doc_map_for_source
@@ -116,18 +118,9 @@ def _mint_doc_receipt(
         table_anchor_uri=None,
         provenance="server_verified",
     )
-    payload = rcpt.model_dump(mode="json")
     write_ops.append(
-        ArtifactWriteOp(
-            revision_id=rcpt.receipt_id,
-            kind=ArtifactKind.GROUNDING_RECEIPT,
-            key=rcpt.receipt_id,
-            wave_id=wave_id,
-            run_id=ctx.run_id,
-            content_sha256=sha256_jcs(payload),
-            payload=payload,
-            metadata=RevisionMetadata(actor="system", reason="ground_documents"),
-            deactivate_prior_active=False,
+        grounding_receipt_write_op(
+            rcpt, run_id=ctx.run_id, wave_id=wave_id, reason="ground_documents"
         )
     )
     return rcpt
