@@ -298,6 +298,8 @@ def _probe_linux_liveness(pid: int) -> tuple[ProcessLiveness, int]:
 
 
 def _win32_open_and_query(pid: int) -> tuple[int, int, int]:
+    if sys.platform != "win32":
+        return 0, 0, 0
     from ctypes import wintypes
 
     handle = _KERNEL32.OpenProcess(_PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
