@@ -10,11 +10,11 @@ from typing import Any
 
 from pydantic import ValidationError
 
-from opendv.agents import compute_workspace_agents_sha256
 from opendv.grounding.providers.glossary.loader import load_glossary
 from opendv.modeling.prompts import MAX_BUSINESS_CONTEXT_HINTS_TOKENS
 from opendv.modeling.token_utils import count_tokens
 from opendv.models.errors import ErrorCode, OpenDVError
+from opendv.models.events import AuditLogRecord
 from opendv.models.policy import VALID_V6B_RULE_IDS
 from opendv.models.project import (
     ProjectGlossarySpec,
@@ -23,16 +23,22 @@ from opendv.models.project import (
     ProjectState,
     TrustedWorkspaceSpec,
     WorkspaceSettings,
+    compute_workspace_agents_sha256,
+    validate_project_id,
 )
+from opendv.models.project_spi import ArtifactWriteOp, ProjectChangeSet, ProjectHeadUpdate
 from opendv.models.sources import ExternalMcpServerSpec
 from opendv.models.wire_dtos_discovery import SecretSummary
+from opendv.project.core.service import ProjectService
+from opendv.project.spi import RuntimeCoordinationStore
+from opendv.service._project_glossary import (
+    build_glossary_write,
+    latest_glossary_revision_id,
+    load_project_glossary,
+    with_glossary_head,
+)
 from opendv.service.secrets import KeyringSecretStore
 from opendv.service.settings_store import SettingsStore
-from opendv.service.state_store import ProjectStateManager
-from opendv.service.workflows._run_adapters import (
-    append_audit_log,
-    validate_project_id_or_error,
-)
 
 
 def _validate_workspace_path_input(path: Path | str) -> str:
@@ -75,15 +81,17 @@ class SettingsService:
         workspace_root: Path | str,
         settings_store: SettingsStore,
         secret_store: KeyringSecretStore,
-        state_manager: ProjectStateManager | None = None,
+        project_service: ProjectService | None = None,
         *,
+        runtime_store: RuntimeCoordinationStore | None = None,
         on_secret_changed: Callable[[str], None] | None = None,
         on_secret_policy_changed: Callable[[], None] | None = None,
     ) -> None:
         self.workspace_root: Path = Path(workspace_root).resolve()
         self.settings_store = settings_store
         self.secret_store = secret_store
-        self.state_manager = state_manager
+        self.project_service = project_service
+        self.runtime_store = runtime_store
         self._on_secret_changed = on_secret_changed
         self._on_secret_policy_changed = on_secret_policy_changed
 
@@ -93,6 +101,11 @@ class SettingsService:
 
     def update_settings(self, settings: WorkspaceSettings) -> WorkspaceSettings:
         """Persist validated WorkspaceSettings without secret literals."""
+        _validate_policy_and_v6b_rules(
+            cegar_policy=settings.cegar_policy,
+            v7_critic_tier=settings.v7_critic_tier,
+            disabled_v6b_blocks=settings.modeling_preferences.disabled_v6b_blocks,
+        )
         prior, saved = self.settings_store.update_settings(lambda _prior: settings)
         if (
             prior.secret_precedence != saved.secret_precedence
@@ -142,6 +155,10 @@ class SettingsService:
 
     def delete_mcp_server(self, server_id: str) -> None:
         """Delete a registered external MCP server by server_id."""
+        if not server_id.strip():
+            raise OpenDVError(
+                "server_id must not be blank.", error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT
+            )
         servers = self.settings_store.load_mcp_servers()
         remaining = [s for s in servers if s.server_id != server_id]
         if len(remaining) == len(servers):
@@ -211,19 +228,44 @@ class SettingsService:
     ) -> ProjectState:
         """Atomically patch or replace ProjectSettingsSnapshot under active-lease guard."""
         return apply_project_settings_update(
-            self.state_manager,
+            self.project_service,
             project_id,
             patch,
             require_no_active_lease=True,
+            runtime_store=self.runtime_store,
         )
 
 
-def _validate_snapshot_governance(snap: ProjectSettingsSnapshot) -> None:
-    if snap.cegar_policy == "strict" and snap.v7_critic_tier != "FRONTIER_CRITIC":
+def _validate_policy_and_v6b_rules(
+    *,
+    cegar_policy: str,
+    v7_critic_tier: str,
+    disabled_v6b_blocks: Sequence[str],
+) -> None:
+    if cegar_policy == "strict" and v7_critic_tier != "FRONTIER_CRITIC":
         raise OpenDVError(
             "v7_critic_tier must be FRONTIER_CRITIC when cegar_policy is strict.",
             error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
         )
+    invalid_rules = [r for r in disabled_v6b_blocks if r not in VALID_V6B_RULE_IDS]
+    if invalid_rules:
+        raise OpenDVError(
+            f"Invalid disabled_v6b_blocks rule ID(s): {invalid_rules}",
+            error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
+        )
+    if cegar_policy == "strict" and disabled_v6b_blocks:
+        raise OpenDVError(
+            "disabled_v6b_blocks must be empty under strict CEGAR policy.",
+            error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
+        )
+
+
+def _validate_snapshot_governance(snap: ProjectSettingsSnapshot) -> None:
+    _validate_policy_and_v6b_rules(
+        cegar_policy=snap.cegar_policy,
+        v7_critic_tier=snap.v7_critic_tier,
+        disabled_v6b_blocks=snap.modeling_preferences.disabled_v6b_blocks,
+    )
     if (
         snap.business_context_hints
         and count_tokens(snap.business_context_hints) > MAX_BUSINESS_CONTEXT_HINTS_TOKENS
@@ -233,115 +275,142 @@ def _validate_snapshot_governance(snap: ProjectSettingsSnapshot) -> None:
             "cl100k_base tokens.",
             error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
         )
-    dis = snap.modeling_preferences.disabled_v6b_blocks
-    invalid_rules = [r for r in dis if r not in VALID_V6B_RULE_IDS]
-    if invalid_rules:
-        raise OpenDVError(
-            f"Invalid disabled_v6b_blocks rule ID(s): {invalid_rules}",
-            error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
-        )
-    if snap.cegar_policy == "strict" and dis:
-        raise OpenDVError(
-            "disabled_v6b_blocks must be empty under strict CEGAR policy.",
-            error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
-        )
+
+
+def merge_project_settings_patch(
+    snap: ProjectSettingsSnapshot,
+    patch: ProjectSettingsPatchReq | ProjectSettingsSnapshot,
+) -> ProjectSettingsSnapshot:
+    """Merge a patch or replacement snapshot onto snap and enforce governance checks."""
+    if isinstance(patch, ProjectSettingsSnapshot):
+        updated: ProjectSettingsSnapshot = patch
+    else:
+        data: dict[str, Any] = snap.model_dump(mode="python")
+        patch_data = patch.model_dump(mode="python", exclude_unset=True)
+        if "model_overrides" in patch.model_fields_set:
+            ovr_patch = patch_data.pop("model_overrides")
+            if ovr_patch is None:
+                data["model_overrides"] = {}
+            else:
+                merged_ovr = dict(data.get("model_overrides") or {})
+                for k, v in ovr_patch.items():
+                    if v is None:
+                        merged_ovr.pop(k, None)
+                    else:
+                        merged_ovr[k] = v
+                data["model_overrides"] = merged_ovr
+        data.update(patch_data)
+        if (
+            data.get("cegar_policy") == "strict"
+            and "v7_critic_tier" not in patch.model_fields_set
+        ):
+            data["v7_critic_tier"] = "FRONTIER_CRITIC"
+        try:
+            updated = ProjectSettingsSnapshot.model_validate(data)
+        except ValidationError as exc:
+            raise OpenDVError(
+                f"Invalid project settings patch: {exc}",
+                error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
+            ) from exc
+    _validate_snapshot_governance(updated)
+    return updated
 
 
 def apply_project_settings_update(
-    state_manager: ProjectStateManager | None,
+    project_service: ProjectService | None,
     project_id: str,
     patch: ProjectSettingsPatchReq | ProjectSettingsSnapshot,
     *,
     require_no_active_lease: bool = True,
+    runtime_store: RuntimeCoordinationStore | None = None,
 ) -> ProjectState:
     """Atomically patch or replace ProjectSettingsSnapshot with governance checks & audit log."""
-    if state_manager is None:
+    _ = require_no_active_lease
+    if project_service is None:
         raise OpenDVError(
-            "ProjectStateManager is required for project settings updates.",
+            "ProjectService is required for project settings updates.",
             error_code=ErrorCode.INTERNAL_SERVER_ERROR,
         )
-    clean_pid = validate_project_id_or_error(project_id)
+    try:
+        clean_pid = validate_project_id(project_id)
+    except ValueError as exc:
+        raise OpenDVError(str(exc), error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT) from exc
     glossary_spec: ProjectGlossarySpec | None = None
-    if isinstance(patch, ProjectSettingsPatchReq) and "glossary_yaml" in patch.model_fields_set:
-        if patch.glossary_yaml is not None:
-            loaded = load_glossary(glossary_text=patch.glossary_yaml)
-            label = (
-                patch.glossary_label.strip()
-                if patch.glossary_label and patch.glossary_label.strip()
-                else None
-            )
-            glossary_spec = ProjectGlossarySpec(
-                glossary_yaml=patch.glossary_yaml,
-                sha256=loaded.sha256,
-                label=label,
-                active=True,
-            )
-        else:
-            glossary_spec = ProjectGlossarySpec(
-                glossary_yaml="",
-                sha256="",
-                label=None,
-                active=False,
-            )
+    effective_patch: ProjectSettingsPatchReq | ProjectSettingsSnapshot | None = patch
+    if isinstance(patch, ProjectSettingsPatchReq):
+        if "glossary_yaml" in patch.model_fields_set:
+            if patch.glossary_yaml is not None:
+                loaded = load_glossary(glossary_text=patch.glossary_yaml)
+                label = (
+                    patch.glossary_label.strip()
+                    if patch.glossary_label and patch.glossary_label.strip()
+                    else None
+                )
+                glossary_spec = ProjectGlossarySpec(
+                    glossary_yaml=patch.glossary_yaml,
+                    sha256=loaded.sha256,
+                    label=label,
+                    active=True,
+                )
+            else:
+                glossary_spec = ProjectGlossarySpec(
+                    glossary_yaml="", sha256="", label=None, active=False
+                )
+        snapshot_fields = patch.model_dump(mode="python", exclude_unset=True)
+        snapshot_fields.pop("glossary_yaml", None)
+        snapshot_fields.pop("glossary_label", None)
+        effective_patch = (
+            ProjectSettingsPatchReq.model_validate(snapshot_fields) if snapshot_fields else None
+        )
 
-    def _mut(snap: ProjectSettingsSnapshot) -> ProjectSettingsSnapshot:
-        if isinstance(patch, ProjectSettingsSnapshot):
-            updated: ProjectSettingsSnapshot = patch
-        else:
-            data: dict[str, Any] = snap.model_dump(mode="python")
-            patch_data = patch.model_dump(mode="python", exclude_unset=True)
-            patch_data.pop("glossary_yaml", None)
-            patch_data.pop("glossary_label", None)
-            if "model_overrides" in patch.model_fields_set:
-                ovr_patch = patch_data.pop("model_overrides")
-                if ovr_patch is None:
-                    data["model_overrides"] = {}
-                else:
-                    merged_ovr = dict(data.get("model_overrides") or {})
-                    for k, v in ovr_patch.items():
-                        if v is None:
-                            merged_ovr.pop(k, None)
-                        else:
-                            merged_ovr[k] = v
-                    data["model_overrides"] = merged_ovr
-            data.update(patch_data)
-            if (
-                data.get("cegar_policy") == "strict"
-                and "v7_critic_tier" not in patch.model_fields_set
-            ):
-                data["v7_critic_tier"] = "FRONTIER_CRITIC"
-            try:
-                updated = ProjectSettingsSnapshot.model_validate(data)
-            except ValidationError as exc:
-                raise OpenDVError(
-                    f"Invalid project settings patch: {exc}",
-                    error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
-                ) from exc
-        _validate_snapshot_governance(updated)
-        return updated
+    with project_service.project_lock(clean_pid):
+        view = project_service.get_project_view(clean_pid)
+        snap = (
+            view.settings_snapshot
+            if effective_patch is None
+            else merge_project_settings_patch(view.settings_snapshot, effective_patch)
+        )
+        audit_rec = AuditLogRecord(
+            event_type="PROJECT_SETTINGS_UPDATED",
+            actor="human",
+            step="step1",
+            summary=f"Updated settings for project '{clean_pid}'.",
+            details={
+                "cegar_policy": snap.cegar_policy,
+                "v7_critic_tier": snap.v7_critic_tier,
+                "real_row_proving": snap.real_row_proving,
+                "proving_sample_rows": snap.proving_sample_rows,
+            },
+        )
+        glossary_writes: list[ArtifactWriteOp] = []
+        expected: dict[str, str | None] = {}
+        if glossary_spec is not None:
+            gloss_op, expected = build_glossary_write(
+                glossary_spec,
+                prior_rev_id=latest_glossary_revision_id(project_service, clean_pid),
+            )
+            glossary_writes.append(gloss_op)
+        project_service.commit_changeset(
+            ProjectChangeSet(
+                project_id=clean_pid,
+                required_lease_epoch=view.lease_fence_epoch,
+                project_updates=ProjectHeadUpdate(settings_snapshot=snap),
+                artifact_writes=glossary_writes,
+                expected_revisions=expected,
+            ),
+            audit_records=[audit_rec],
+        )
+        refreshed = project_service.get_project_view(clean_pid)
+        glossary_now = load_project_glossary(project_service, clean_pid)
+    from opendv.service._project_facade import project_view_to_state
 
-    state = state_manager.update_project_pointers(
-        clean_pid,
-        require_no_active_lease=require_no_active_lease,
-        snapshot_mutator=_mut,
-        glossary_spec=glossary_spec,
+    return with_glossary_head(
+        project_view_to_state(refreshed, runtime_store=runtime_store), glossary_now
     )
-    snap = state.settings_snapshot
-    append_audit_log(
-        state_manager,
-        clean_pid,
-        event_type="PROJECT_SETTINGS_UPDATED",
-        actor="human",
-        step="step1",
-        summary=f"Updated settings for project '{clean_pid}'.",
-        details={
-            "cegar_policy": snap.cegar_policy,
-            "v7_critic_tier": snap.v7_critic_tier,
-            "real_row_proving": snap.real_row_proving,
-            "proving_sample_rows": snap.proving_sample_rows,
-        },
-    )
-    return state
 
 
-__all__ = ["SettingsService", "apply_project_settings_update"]
+__all__ = [
+    "SettingsService",
+    "apply_project_settings_update",
+    "merge_project_settings_patch",
+]

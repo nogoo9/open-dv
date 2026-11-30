@@ -32,8 +32,8 @@ from opendv.models import (
 
 
 def test_remediation_dtos_and_problem_details_forwarding() -> None:
-    """RemediationAction, ErrorRemediation, ProblemDetails, and OpenDVError preserve 34 codes."""
-    assert len(ErrorCode) == 34
+    """RemediationAction, ErrorRemediation, ProblemDetails, and OpenDVError preserve 36 codes."""
+    assert len(ErrorCode) == 36
 
     default_pd = create_problem_details(ErrorCode.SYNTAX_INVALID_ARGUMENT, "bad input")
     assert default_pd.remediation is None
@@ -238,8 +238,22 @@ def test_wire_dtos_readiness_and_revoke_validation() -> None:
     assert doc.status == "ok"
     assert doc.agents is None
     assert doc.mcp_servers is None
+    assert doc.project_store is None
     assert doc.remediation == []
     roundtrip = DoctorResponse.model_validate_json(doc.model_dump_json())
     assert roundtrip == doc
+
+    from opendv.models.project_spi import StoreDiagnostics
+
+    doc_with_store = doc.model_copy(
+        update={
+            "project_store": StoreDiagnostics(
+                backend="sqlite",
+                root_path="C:\\work\\.opendv\\projects",
+                total_projects=2,
+            )
+        }
+    )
+    assert DoctorResponse.model_validate_json(doc_with_store.model_dump_json()) == doc_with_store
     with pytest.raises(ValidationError):
         DoctorResponse.model_validate({**doc.model_dump(), "extra_field": 1})

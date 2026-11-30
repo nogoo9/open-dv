@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import hashlib
 import itertools
@@ -188,6 +189,27 @@ def _to_json_native(projected: Any) -> Any:
     return projected
 
 
+def _check_unredacted_allowed(
+    tool_name: str,
+    *,
+    allow_unredacted: bool,
+    capability: Literal["read_only", "agent_stage", "steward_full"],
+) -> None:
+    if allow_unredacted:
+        return
+    if capability != "steward_full":
+        raise OpenDVError(
+            f"Unredacted {tool_name} is denied under capability '{capability}' "
+            "(requires steward_full with --allow-unredacted).",
+            error_code=ErrorCode.CAPABILITY_DENIED,
+            context={"capability": capability, "tool": tool_name},
+        )
+    raise OpenDVError(
+        f"Unredacted {tool_name} requires --allow-unredacted.",
+        error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
+    )
+
+
 def register_parsing_mcp_tools(
     mcp: MCPServer,
     *,
@@ -197,8 +219,15 @@ def register_parsing_mcp_tools(
     max_inline_bytes: int,
     spill_dir: Path,
     workspace_root: Path | None = None,
+    capability: Literal["read_only", "agent_stage", "steward_full"] = "read_only",
 ) -> None:
     """Register the 6 zero-LLM parsing MCP tools onto `mcp` with containment and spillover."""
+    if allow_unredacted and capability != "steward_full":
+        raise OpenDVError(
+            "--allow-unredacted requires --capability steward_full.",
+            error_code=ErrorCode.CAPABILITY_DENIED,
+            context={"capability": capability},
+        )
     resolved_spill_dir = spill_dir.resolve()
     ir_allowed_roots = [*allow_roots, resolved_spill_dir]
 
@@ -232,19 +261,20 @@ def register_parsing_mcp_tools(
         name="parse_spec",
         description="Inspect document IR schemas, supported formats, projectors, and drivers.",
     )
-    def parse_spec() -> ParseSpecResponse:
-        return run_mcp_sync("parse_spec", parsing_service.get_spec)
+    async def parse_spec() -> ParseSpecResponse:
+        return await asyncio.to_thread(run_mcp_sync, "parse_spec", parsing_service.get_spec)
 
     @mcp.tool(
         name="parse_inspect",
         description="Inspect local document page counts and scanned-page classification.",
     )
-    def parse_inspect(
+    async def parse_inspect(
         uri: str,
         max_pages: int = 1000,
         timeout_ms: int = 30000,
     ) -> InspectResult:
-        return run_mcp_sync(
+        return await asyncio.to_thread(
+            run_mcp_sync,
             "parse_inspect",
             lambda: parsing_service.inspect_document(
                 uri,
@@ -256,7 +286,7 @@ def register_parsing_mcp_tools(
         name="parse_extract",
         description="Extract a local document into ParsedDocumentIR (MODEL_EGRESS redacted).",
     )
-    def parse_extract(
+    async def parse_extract(
         uri: str,
         pages: str | None = None,
         redact: bool = True,
@@ -265,10 +295,9 @@ def register_parsing_mcp_tools(
         timeout_ms: int = 30000,
     ) -> ParsedDocumentIR | SpilloverRef:
         def _call() -> ParsedDocumentIR | SpilloverRef:
-            if not redact and not allow_unredacted:
-                raise OpenDVError(
-                    "Unredacted parse_extract requires --allow-unredacted.",
-                    error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
+            if not redact:
+                _check_unredacted_allowed(
+                    "parse_extract", allow_unredacted=allow_unredacted, capability=capability
                 )
             page_list = (
                 ParsingService.parse_page_range_spec(pages) if pages is not None else None
@@ -291,13 +320,13 @@ def register_parsing_mcp_tools(
                 return _write_spill_bytes(resolved_spill_dir, "json", raw_bytes, "json")
             return ir
 
-        return run_mcp_sync("parse_extract", _call)
+        return await asyncio.to_thread(run_mcp_sync, "parse_extract", _call)
 
     @mcp.tool(
         name="parse_render_page",
         description="Render a visual page PNG with fail-closed scan and PII blackout guards.",
     )
-    def parse_render_page(
+    async def parse_render_page(
         uri: str,
         page_number: int,
         dpi: int = 150,
@@ -309,9 +338,10 @@ def register_parsing_mcp_tools(
         def _call() -> RenderPageResult:
             if not allow_unredacted:
                 if redact is False:
-                    raise OpenDVError(
-                        "Unredacted parse_render_page requires --allow-unredacted.",
-                        error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
+                    _check_unredacted_allowed(
+                        "parse_render_page",
+                        allow_unredacted=allow_unredacted,
+                        capability=capability,
                     )
                 sink_class: SinkClass = "MODEL_EGRESS"
                 redaction: RedactionMode = "on"
@@ -339,13 +369,13 @@ def register_parsing_mcp_tools(
                 )
             return inline_res
 
-        return run_mcp_sync("parse_render_page", _call)
+        return await asyncio.to_thread(run_mcp_sync, "parse_render_page", _call)
 
     @mcp.tool(
         name="parse_validate_ir",
         description="Validate canonical hashes, span bounds, and outline integrity of an IR.",
     )
-    def parse_validate_ir(
+    async def parse_validate_ir(
         ir: dict[str, Any] | ParsedDocumentIR | None = None,
         ir_path: str | None = None,
     ) -> list[ValidationDiagnostic]:
@@ -353,13 +383,13 @@ def register_parsing_mcp_tools(
             ir_obj = _resolve_ir_arg(ir, ir_path)
             return parsing_service.validate_ir(ir_obj)
 
-        return run_mcp_sync("parse_validate_ir", _call)
+        return await asyncio.to_thread(run_mcp_sync, "parse_validate_ir", _call)
 
     @mcp.tool(
         name="parse_export_ir",
         description="Project ParsedDocumentIR to document_map, markdown, or chunks (json/jsonl).",
     )
-    def parse_export_ir(
+    async def parse_export_ir(
         target: TargetProjection,
         ir: dict[str, Any] | ParsedDocumentIR | None = None,
         ir_path: str | None = None,
@@ -367,10 +397,9 @@ def register_parsing_mcp_tools(
         redact: bool = True,
     ) -> dict[str, Any] | list[dict[str, Any]] | str | SpilloverRef:
         def _call() -> dict[str, Any] | list[dict[str, Any]] | str | SpilloverRef:
-            if not redact and not allow_unredacted:
-                raise OpenDVError(
-                    "Unredacted parse_export_ir requires --allow-unredacted.",
-                    error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
+            if not redact:
+                _check_unredacted_allowed(
+                    "parse_export_ir", allow_unredacted=allow_unredacted, capability=capability
                 )
             ir_obj = _resolve_ir_arg(ir, ir_path)
             sink_class: SinkClass = "MODEL_EGRESS" if redact else "LOCAL_HUMAN_IO"
@@ -401,7 +430,7 @@ def register_parsing_mcp_tools(
                 return _write_spill_bytes(resolved_spill_dir, "json", payload_bytes, "json")
             return json_val  # type: ignore[no-any-return]
 
-        return run_mcp_sync("parse_export_ir", _call)
+        return await asyncio.to_thread(run_mcp_sync, "parse_export_ir", _call)
 
 
 __all__ = [

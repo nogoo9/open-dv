@@ -123,16 +123,16 @@ Launch a zero-project, zero-LLM MCP stdio server exposing the `6` parsing tools 
 uv run opendv mcp serve --transport stdio --profile parsing --allow-root workspace_docs
 ```
 
-Or expose all `23` tools (`17` project lifecycle + `6` parsing) concurrently:
+Or expose all `36` active tools (`17` lifecycle + `16` pinned state + `6` parsing minus `3` shared read tools) under `--capability steward_full`:
 
 ```bash
-uv run opendv mcp serve --transport stdio --profile all --project demo_proj --allow-root workspace_docs
+uv run opendv mcp serve --transport stdio --profile all --capability steward_full --project demo_proj --allow-root workspace_docs
 ```
 
 MCP defaults & spillover behavior:
-- **Fail-closed `MODEL_EGRESS` defaults:** `parse_extract` and `parse_export_ir` default to `redact=True`, and `parse_render_page` defaults to `MODEL_EGRESS` unless the operator passes `--allow-unredacted` (with `--no-allow-unredacted` as the explicit negative flag).
+- **Fail-closed `MODEL_EGRESS` & `read_only` defaults:** `parse_extract` and `parse_export_ir` default to `redact=True`, `parse_render_page` defaults to `MODEL_EGRESS`, and `--capability` defaults to `read_only`. Passing `--allow-unredacted` (with `--no-allow-unredacted` as the negative flag) or `redact=False` requires `--capability steward_full` (rejected with `403 CAPABILITY_DENIED` under `read_only` or `agent_stage`).
 - **`SpilloverRef`:** Payloads exceeding `--max-inline-bytes` (default `65536`) spill atomically with owner-only ACLs into `--spill-dir` (default `<OS_USER_STATE>/opendv/parse_spill`) and return `{"spilled": true, "spill_path": ..., "byte_size": ..., "sha256": ..., "format": ...}`. Pass `spill_path` back as `ir_path` to `parse_validate_ir` or `parse_export_ir`.
-- **Flag hygiene:** `--profile project` (default) rejects `--allow-root`, `--allow-unredacted`, `--max-inline-bytes`, and `--spill-dir`; `--profile parsing` rejects `--project`.
+- **Flag hygiene:** `--profile project` (default) and `--profile state` reject `--allow-root`, `--allow-unredacted`, `--max-inline-bytes`, and `--spill-dir`; `--profile state` accepts optional `--project`; `--profile parsing` rejects `--project`.
 
 ---
 
@@ -141,6 +141,7 @@ MCP defaults & spillover behavior:
 | `ErrorCode` | Exit | Cause & Agent Action |
 | :--- | :---: | :--- |
 | `SYNTAX_INVALID_ARGUMENT` | `2` | Bad `--pages`, out-of-range `--page`, `--dpi > 300`, `--api-url` on `parse`, `--json --format jsonl` without `--out`, or invalid MCP `--profile` flag combinations. |
+| `CAPABILITY_DENIED` | `2` | `--allow-unredacted` or `redact=False` requested without `--capability steward_full` (`403`). |
 | `UNSUPPORTED_MEDIA_TYPE` | `2` | File extension/MIME outside `.pdf`, `.docx`, `.md`/`.markdown`, `.txt`. |
 | `DRIVER_MISSING` | `2` | `--ocr` requested without `pytesseract` (`uv sync --extra ocr`) or system `tesseract` on `PATH` (`actor="human"` action). |
 | `UNREDACTED_SCAN_BLOCKED` | `2` | Scanned page blocked under `MODEL_EGRESS` without OCR, under `LOCAL_HUMAN_IO` without `--approve-scan`, or unaligned PII word boxes. |

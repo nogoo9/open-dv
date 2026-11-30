@@ -11,6 +11,7 @@ import {
 	type RunStateResp,
 	STEP4_DEFAULT_BUDGET,
 	type SourceSummary,
+	type WaveRecord,
 	type WorkspaceSettings,
 	isRunLiveStatus,
 } from "../api/openapi";
@@ -511,6 +512,40 @@ export function deriveReadinessPill(s: ReadinessInput): ReadinessPillView {
 	return fmt("Ready");
 }
 
+export function resolveCertifiedWaveId(
+	proj: ProjectState | null,
+	vaultIr: { wave_number?: number } | null | undefined,
+	waves: readonly WaveRecord[] = [],
+): string | null {
+	if (!proj) return null;
+	if (waves.length > 0) {
+		const openWave = proj.open_wave_id
+			? waves.find((w) => w.wave_id === proj.open_wave_id)
+			: undefined;
+		if (openWave?.active_vault_ir_rev_id) return openWave.wave_id;
+		const sealedWave = proj.latest_sealed_wave_id
+			? waves.find((w) => w.wave_id === proj.latest_sealed_wave_id)
+			: undefined;
+		if (sealedWave?.active_vault_ir_rev_id) return sealedWave.wave_id;
+		if (vaultIr?.wave_number != null) {
+			const byNum = waves.find(
+				(w) =>
+					w.wave_number === vaultIr.wave_number && w.active_vault_ir_rev_id,
+			);
+			if (byNum) return byNum.wave_id;
+		}
+		return proj.open_wave_id ?? proj.latest_sealed_wave_id ?? null;
+	}
+	if (!proj.open_wave_id) return proj.latest_sealed_wave_id ?? null;
+	if (proj.latest_sealed_wave_id && vaultIr?.wave_number != null) {
+		const irWaveId = `wave-${vaultIr.wave_number}`;
+		if (proj.open_wave_id === irWaveId) return proj.open_wave_id;
+		if (proj.latest_sealed_wave_id === irWaveId)
+			return proj.latest_sealed_wave_id;
+	}
+	return proj.open_wave_id ?? proj.latest_sealed_wave_id ?? null;
+}
+
 export function deriveStep7Gate(s: {
 	activeProject: ProjectState | null;
 	vaultIr: unknown;
@@ -519,7 +554,7 @@ export function deriveStep7Gate(s: {
 	supersededRunIds: string[];
 	failedVerifyWaveId: string | null;
 }): { unlocked: boolean; reason: string | null } {
-	if (!s.activeProject?.active_wave_id || !s.vaultIr)
+	if (!s.activeProject?.active_vault_ir_rev_id || !s.vaultIr)
 		return {
 			unlocked: false,
 			reason: "No certified vault wave available yet.",
@@ -532,10 +567,14 @@ export function deriveStep7Gate(s: {
 	) {
 		return { unlocked: false, reason: "Latest Step 6 run failed." };
 	}
-	if (s.failedVerifyWaveId === s.activeProject.active_wave_id)
+	const curWave = resolveCertifiedWaveId(
+		s.activeProject,
+		s.vaultIr as { wave_number?: number } | null,
+	);
+	if (curWave && s.failedVerifyWaveId === curWave)
 		return {
 			unlocked: false,
-			reason: `Verify Vault failed on ${s.activeProject.active_wave_id}.`,
+			reason: `Verify Vault failed on ${curWave}.`,
 		};
 	return { unlocked: true, reason: null };
 }

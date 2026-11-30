@@ -539,13 +539,15 @@ def test_t3_07_core_bundle_offline_grounding_vault_helpers_and_source_binary_abs
     assert len(ground_resp.tables) >= 1
     assert sum(len(t.columns) for t in ground_resp.tables) >= 1
 
-    ont, profs, _cl, _lock, cert_ir, _waivers, vctx = load_verifier_inputs(
-        svc.state_manager,
+    ont, profs, _cl, _lock, _prior_ir, _waivers, vctx = load_verifier_inputs(
+        svc.project_service,
+        svc.runtime_store,
         e2e_workspace.workspace,
         "am-golden-w1",
     )
     assert vctx.metadata_only_binary_absent is True
     assert len(vctx.document_maps) == 2
+    cert_ir = svc.get_vault_ir("am-golden-w1")
     assert cert_ir is not None
 
     pdf_map = next(dm for dm in vctx.document_maps if dm.doc_id == "src-7c0663dfb9")
@@ -945,11 +947,12 @@ def test_t3_15_mcp_profile_all_23_tools_source_list_and_parse_inspect(
     async def _run() -> None:
         async with open_mcp_session(
             "all",
+            capability="steward_full",
             workspace=e2e_workspace,
             project="mcp-all-p1",
             allow_roots=[e2e_workspace.workspace],
         ) as (session, tools):
-            assert len(tools) == 23
+            assert len(tools) == 36
             is_err, src_data, _ = await call_mcp_tool_json(session, "source_list", {})
             assert not is_err and len(src_data) == 1
 

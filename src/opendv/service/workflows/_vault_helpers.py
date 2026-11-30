@@ -1,63 +1,41 @@
-"""Step 6 CEGAR input hydration, request assembly, resume preparation, and Guided UX."""
+"""Step 6 CEGAR input hydration and re-exported Vault workflow helpers."""
 
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from pathlib import Path
-from typing import cast
 
-from opendv.agents import AgentHarnessPort
-from opendv.agents.pack_loader import load_modeling_guide
-from opendv.modeling import (
-    DVModelingRequest,
-    DVModelingResult,
-    ModelingCheckpointStore,
-    ModelingControlReader,
-    ModelingEventSink,
-    ModelingHarnessPort,
-    ModelingResumeInput,
-    WaveEvolutionInput,
-)
-from opendv.models.diagnostics import (
-    AntiPatternJustification,
-)
+from opendv.models.diagnostics import AntiPatternJustification
 from opendv.models.errors import ErrorCode, OpenDVError
-from opendv.models.events import OcrPageReceipt, RunCheckpointRecord
+from opendv.models.events import OcrPageReceipt
 from opendv.models.ontology import GraphAOntology
-from opendv.models.policy import CEGAR_POLICY_SPECS, CegarPolicy, HarnessBudget, ModelTier
 from opendv.models.project import (
     EvolutionLockSpec,
     HorizonAssumptionSpec,
     OntologyWaiverSpec,
-    ProjectSettingsSnapshot,
-    ProjectState,
-    TrustedWorkspaceSpec,
 )
+from opendv.models.project_spi import ArtifactKind, WaveRecord
 from opendv.models.sources import DocumentMap, SourceProfile
 from opendv.models.vault_ir_certified import CertifiedVaultIR
-from opendv.models.wire_dtos_discovery import HoldAnswersReq, RunStateResp
-from opendv.models.wire_dtos_vault import VaultBuildReq
+from opendv.project.core.service import ProjectService
+from opendv.project.spi import RuntimeCoordinationStore
+from opendv.service._mcp_ports import list_all_project_artifacts, load_source_profiles_for_wave
+from opendv.service._wave_doc_resolve import (
+    resolve_sealed_wave_pin,
+    resolve_sealed_wave_source_ids,
+)
 from opendv.service.parsing_svc import ParsingService
 from opendv.service.secrets import KeyringSecretStore
-from opendv.service.state_store import (
-    ProjectStateManager,
-    ServiceControlSignalReader,
-    ServiceRunCheckpointStore,
-    ServiceRunEventSink,
-)
-from opendv.service.workflows._run_adapters import (
-    ServiceModelingPackLoader,
-    coalesce_prior_state_budget,
-    coalesce_snapshot_budget,
-    list_revision_models,
-    load_latest_evolution_lock,
-    wrap_modeling_harness,
-)
-from opendv.service.workflows._source_docs import load_doc_pages_for_record
+from opendv.service.workflows._discovery_wave_ops import load_doc_map_for_source
+from opendv.service.workflows._source_doc_pages import load_doc_pages_and_ocr_receipts
 from opendv.service.workflows._vault_proving import load_cached_proving_samples
+from opendv.service.workflows._vault_requests import (
+    build_initial_modeling_request,
+    prepare_resume_cegar_request,
+    resolve_step6_v7_tier,
+    resolve_target_and_prior_wave,
+)
 from opendv.service.workflows._vault_revisions import (
-    build_vault_status,
-    cegar_result_path,
     load_cegar_result,
     map_cegar_status_to_run_status,
     persist_cegar_result,
@@ -66,16 +44,75 @@ from opendv.service.workflows._vault_revisions import (
     save_cegar_result,
     save_horizon_assumption_revision,
 )
+from opendv.service.workflows._vault_views import build_vault_guided_view, build_vault_status
 from opendv.sources import cluster_tables
-from opendv.storage.prover.duckdb_prover import DuckDbProverAdapter
 from opendv.verifier import VerifierContext
 
 
+def _load_wave_waivers_and_assumptions(
+    project_service: ProjectService,
+    project_id: str,
+    target_wave: WaveRecord | None,
+) -> tuple[list[HorizonAssumptionSpec], list[OntologyWaiverSpec], list[AntiPatternJustification]]:
+    assumptions: list[HorizonAssumptionSpec] = []
+    ont_waivers: list[OntologyWaiverSpec] = []
+    vault_waivers: list[AntiPatternJustification] = []
+
+    if target_wave is not None and target_wave.status == "SEALED":
+        pins = project_service.list_wave_pins(project_id, target_wave.wave_id)
+        for pin in pins:
+            if pin.role not in ("horizon_assumption", "ontology_waiver", "vault_waiver"):
+                continue
+            env = project_service.get_artifact(
+                project_id, revision_id=pin.revision_id, include_payload=True
+            )
+            if env.payload is None:
+                continue
+            if pin.role == "horizon_assumption":
+                ha = HorizonAssumptionSpec.model_validate(env.payload)
+                if ha.assumption_id != "ha-hq-v8-low-score":
+                    assumptions.append(ha)
+            elif pin.role == "ontology_waiver":
+                ont_waivers.append(OntologyWaiverSpec.model_validate(env.payload))
+            else:
+                vault_waivers.append(AntiPatternJustification.model_validate(env.payload))
+        return assumptions, ont_waivers, vault_waivers
+
+    eff_wave_id = target_wave.wave_id if target_wave is not None else None
+    for art in list_all_project_artifacts(
+        project_service,
+        project_id,
+        kind=ArtifactKind.HORIZON_ASSUMPTION,
+        is_active_only=True,
+        include_payload=True,
+    ):
+        if art.payload is None:
+            continue
+        if eff_wave_id is not None and art.wave_id not in (eff_wave_id, None):
+            continue
+        ha = HorizonAssumptionSpec.model_validate(art.payload)
+        if ha.assumption_id != "ha-hq-v8-low-score":
+            assumptions.append(ha)
+    for art in list_all_project_artifacts(
+        project_service, project_id, kind=ArtifactKind.ONTOLOGY_WAIVER, include_payload=True
+    ):
+        if art.payload is not None and (eff_wave_id is None or art.wave_id in (eff_wave_id, None)):
+            ont_waivers.append(OntologyWaiverSpec.model_validate(art.payload))
+    for art in list_all_project_artifacts(
+        project_service, project_id, kind=ArtifactKind.VAULT_WAIVER, include_payload=True
+    ):
+        if art.payload is not None and (eff_wave_id is None or art.wave_id in (eff_wave_id, None)):
+            vault_waivers.append(AntiPatternJustification.model_validate(art.payload))
+    return assumptions, ont_waivers, vault_waivers
+
+
 def load_verifier_inputs(
-    state_manager: ProjectStateManager,
+    project_service: ProjectService,
+    runtime_store: RuntimeCoordinationStore,
     workspace_root: Path,
     project_id: str,
     *,
+    wave_id: str | None = None,
     secret_store: KeyringSecretStore | None = None,
     real_row_proving_override: bool | None = None,
     cdc_volatility_by_table: Mapping[str, Mapping[str, float]] | None = None,
@@ -90,53 +127,81 @@ def load_verifier_inputs(
     list[HorizonAssumptionSpec],
     VerifierContext,
 ]:
-    """Hydrate ontology, profiles, clusters, proving cache, locks, waivers, & VerifierContext."""
-    proj = state_manager.get_project(project_id)
-    if proj.active_ontology_rev_id is None:
+    """Hydrate wave-scoped ontology, profiles, doc maps, OCR receipts, and VerifierContext."""
+    view = project_service.get_project_view(project_id)
+    target_wave, prior_wave = resolve_target_and_prior_wave(view, wave_id)
+    eff_wave_id = target_wave.wave_id if target_wave is not None else None
+
+    if target_wave is not None and target_wave.status == "SEALED":
+        ont_pin = resolve_sealed_wave_pin(
+            project_service, project_id, target_wave.wave_id, role="ontology"
+        )
+        ont_rev_id = (
+            ont_pin.revision_id
+            if ont_pin is not None
+            else (target_wave.ontology_rev_id or view.active_ontology_rev_id)
+        )
+    else:
+        ont_rev_id = (
+            target_wave.ontology_rev_id
+            if target_wave is not None and target_wave.ontology_rev_id is not None
+            else view.active_ontology_rev_id
+        )
+    if ont_rev_id is None:
         raise OpenDVError(
             f"Project '{project_id}' requires committed Graph A before Vault synthesis.",
             error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
         )
-    ont_rev = state_manager.get_revision(project_id, proj.active_ontology_rev_id)
-    ontology = GraphAOntology.model_validate(ont_rev["payload"])
+    ont_env = project_service.get_artifact(project_id, revision_id=ont_rev_id, include_payload=True)
+    ontology = GraphAOntology.model_validate(ont_env.payload)
 
-    profiles: list[SourceProfile] = []
+    _, loaded_profiles = load_source_profiles_for_wave(
+        project_service, project_id, wave_id=eff_wave_id
+    )
+    profiles = [p for p in loaded_profiles if p.tables]
+    all_tables = [tbl for p in profiles for tbl in p.tables]
+
     doc_maps: list[DocumentMap] = []
     parsed_doc_pages: dict[str, dict[int, str]] = {}
-    all_tables = []
+    ocr_by_id: dict[str, OcrPageReceipt] = {}
     meta_absent = False
-    for src in state_manager.list_sources(project_id):
-        rec = state_manager.get_source_record(project_id, src.source_id)
-        src_meta_absent = str(rec["status"]) == "METADATA_ONLY_BINARY_ABSENT"
-        if src_meta_absent:
+    pinned_source_ids = resolve_sealed_wave_source_ids(
+        project_service,
+        project_id,
+        target_wave,
+        roles=("source_profile", "document_map", "source_attachment", "ocr_receipt"),
+    )
+    for src in view.sources:
+        if pinned_source_ids is not None and src.source_id not in pinned_source_ids:
+            continue
+        if src.status == "METADATA_ONLY_BINARY_ABSENT":
             meta_absent = True
-        prof = SourceProfile.model_validate(rec["profile"])
-        if prof.tables:
-            profiles.append(prof)
-            all_tables.extend(prof.tables)
-        if rec["document_map"] is not None:
-            dmap = DocumentMap.model_validate(rec["document_map"])
-            doc_maps.append(dmap)
-            if not src_meta_absent:
-                try:
-                    page_dict = load_doc_pages_for_record(
-                        state_manager,
-                        workspace_root,
-                        project_id,
-                        src.source_id,
-                        rec,
-                        dmap,
-                        parsing_service=parsing_service,
-                    )
-                except OpenDVError as exc:
-                    if exc.error_code != ErrorCode.SOURCE_BINARY_ABSENT:
-                        raise
-                    page_dict = None
-                if page_dict is not None:
-                    parsed_doc_pages[src.source_id] = page_dict
-                    parsed_doc_pages[dmap.doc_id] = page_dict
-                else:
-                    meta_absent = True
+        try:
+            dmap, dmap_rev_id = load_doc_map_for_source(
+                project_service, view, src, wave_id=eff_wave_id
+            )
+        except OpenDVError as exc:
+            if exc.error_code == ErrorCode.RESOURCE_NOT_FOUND:
+                continue
+            raise
+        doc_maps.append(dmap)
+        pages, matched_ocr, src_meta_only = load_doc_pages_and_ocr_receipts(
+            project_service,
+            workspace_root,
+            view,
+            src,
+            dmap,
+            dmap_rev_id,
+            parsing_service=parsing_service,
+            wave_id=eff_wave_id,
+        )
+        if src_meta_only or pages is None:
+            meta_absent = True
+        if pages is not None:
+            parsed_doc_pages[src.source_id] = pages
+            parsed_doc_pages[dmap.doc_id] = pages
+        for rcpt in matched_ocr:
+            ocr_by_id.setdefault(rcpt.receipt_id, rcpt)
 
     clusters: list[tuple[str, Sequence[str]]] = []
     if all_tables:
@@ -147,49 +212,38 @@ def load_verifier_inputs(
         clusters = sorted(by_cluster.items())
 
     prior_ir: CertifiedVaultIR | None = None
-    if proj.active_wave_id is not None:
-        wave_rev = state_manager.get_revision(project_id, proj.active_wave_id)
-        prior_ir = CertifiedVaultIR.model_validate(wave_rev["payload"])
+    locks: EvolutionLockSpec | None = None
+    if prior_wave is not None:
+        prior_ir_rev_id = prior_wave.active_vault_ir_rev_id
+        if prior_ir_rev_id is None:
+            ir_pin = resolve_sealed_wave_pin(
+                project_service, project_id, prior_wave.wave_id, role="vault_ir"
+            )
+            prior_ir_rev_id = ir_pin.revision_id if ir_pin is not None else None
+        if prior_ir_rev_id is not None:
+            prior_env = project_service.get_artifact(
+                project_id, revision_id=prior_ir_rev_id, include_payload=True
+            )
+            if prior_env.payload is not None:
+                prior_ir = CertifiedVaultIR.model_validate(prior_env.payload)
         locks = resolve_evolution_lock_for_wave(
-            state_manager, project_id, proj.active_wave_id, prior_ir
+            project_service, project_id, prior_wave.wave_id, prior_ir
         )
-    else:
-        locks = load_latest_evolution_lock(state_manager, project_id)
 
-    assumptions = [
-        item
-        for _, item in list_revision_models(
-            state_manager, project_id, "horizon_assumption", HorizonAssumptionSpec
-        )
-        if item.assumption_id != "ha-hq-v8-low-score"
-    ]
-    ont_waivers = [
-        item
-        for _, item in list_revision_models(
-            state_manager, project_id, "ontology_waiver", OntologyWaiverSpec
-        )
-    ]
-    vault_waivers = [
-        item
-        for _, item in list_revision_models(
-            state_manager, project_id, "vault_waiver", AntiPatternJustification
-        )
-    ]
-    ocr_receipts = [
-        OcrPageReceipt.model_validate(r["payload"])
-        for r in state_manager.list_events_or_receipts(project_id, record_kind="ocr_receipt")
-    ]
+    assumptions, ont_waivers, vault_waivers = _load_wave_waivers_and_assumptions(
+        project_service, project_id, target_wave
+    )
     eff_real_row = (
-        proj.settings_snapshot.real_row_proving
+        view.settings_snapshot.real_row_proving
         if real_row_proving_override is None
         else real_row_proving_override
     )
     source_rows, sample_flags = load_cached_proving_samples(
-        state_manager,
+        runtime_store,
         secret_store,
         project_id,
         profiles,
-        proving_sample_rows=proj.settings_snapshot.proving_sample_rows,
+        proving_sample_rows=view.settings_snapshot.proving_sample_rows,
         real_row_proving=eff_real_row,
     )
     ctx = VerifierContext(
@@ -199,13 +253,13 @@ def load_verifier_inputs(
         prior_certified_ir=prior_ir,
         document_maps=doc_maps,
         parsed_doc_pages=parsed_doc_pages,
-        ocr_receipts=ocr_receipts,
+        ocr_receipts=list(ocr_by_id.values()),
         ontology_waivers=ont_waivers,
         metadata_only_binary_absent=meta_absent,
         source_rows_by_table=source_rows or None,
         table_sample_flags=sample_flags or None,
         real_row_proving=eff_real_row,
-        modeling_preferences=proj.settings_snapshot.modeling_preferences,
+        modeling_preferences=view.settings_snapshot.modeling_preferences,
         persisted_waivers=vault_waivers,
         cdc_volatility_by_table={
             k: dict(v) for k, v in (cdc_volatility_by_table or {}).items()
@@ -215,303 +269,17 @@ def load_verifier_inputs(
     return ontology, profiles, clusters, locks, prior_ir, assumptions, ctx
 
 
-def resolve_step6_v7_tier(policy: CegarPolicy, snap: ProjectSettingsSnapshot) -> ModelTier:
-    """Enforce FRONTIER_CRITIC under strict CEGAR policy regardless of snapshot setting."""
-    return "FRONTIER_CRITIC" if policy == "strict" else snap.v7_critic_tier
-
-
-def _assemble_modeling_request(
-    state_manager: ProjectStateManager,
-    workspace_root: Path,
-    *,
-    proj: ProjectState,
-    run_id: str,
-    policy: CegarPolicy,
-    harness: AgentHarnessPort | ModelingHarnessPort,
-    ontology: GraphAOntology,
-    profiles: Sequence[SourceProfile],
-    clusters: Sequence[tuple[str, Sequence[str]]],
-    locks: EvolutionLockSpec | None,
-    prior_ir: CertifiedVaultIR | None,
-    assumptions: Sequence[HorizonAssumptionSpec],
-    ctx: VerifierContext,
-    guide_text: str,
-    trusted_workspaces: Sequence[TrustedWorkspaceSpec],
-    model_overrides: Mapping[str, str] | None,
-    prior_wave_rev_id: str | None = None,
-    wave_override: int | None = None,
-    business_context_hints: str | None = None,
-    ckpt_store: ServiceRunCheckpointStore | None = None,
-    resume: ModelingResumeInput | None = None,
-    explicit_budget: HarnessBudget | None = None,
-    v7_critic_tier: ModelTier | None = None,
-) -> DVModelingRequest:
-    return DVModelingRequest(
-        run_id=run_id,
-        project_id=proj.project_id,
-        ontology=ontology,
-        profiles=profiles,
-        clusters=clusters,
-        policy=policy,
-        budget=explicit_budget,
-        harness=wrap_modeling_harness(harness),
-        pack_loader=ServiceModelingPackLoader(
-            workspace_root=workspace_root,
-            trusted_workspaces=trusted_workspaces,
-        ),
-        prover=DuckDbProverAdapter(),
-        verifier_ctx=ctx,
-        event_sink=cast(ModelingEventSink, ServiceRunEventSink(state_manager, proj.project_id)),
-        control_reader=cast(
-            ModelingControlReader, ServiceControlSignalReader(state_manager, proj.project_id)
-        ),
-        checkpoint_store=cast(
-            ModelingCheckpointStore,
-            ckpt_store or ServiceRunCheckpointStore(state_manager, proj.project_id),
-        ),
-        modeling_preferences=proj.settings_snapshot.modeling_preferences,
-        business_context_hints=business_context_hints,
-        guide_markdown=guide_text,
-        cdc_volatility_by_table=dict(ctx.cdc_volatility_by_table) or None,
-        fk_turnover_by_table=dict(ctx.fk_turnover_by_table) or None,
-        source_rows_by_table=ctx.source_rows_by_table,
-        table_sample_flags=ctx.table_sample_flags,
-        real_row_proving=ctx.real_row_proving,
-        persisted_waivers=list(ctx.persisted_waivers),
-        horizon_assumptions=list(assumptions),
-        wave=WaveEvolutionInput(
-            evolution_locks=locks,
-            prior_certified_ir=prior_ir,
-            prior_wave_id=prior_wave_rev_id,
-            wave_number_override=wave_override,
-        ),
-        resume=resume or ModelingResumeInput(),
-        v7_critic_tier=v7_critic_tier
-        if v7_critic_tier is not None
-        else resolve_step6_v7_tier(policy, proj.settings_snapshot),
-        model_overrides=model_overrides,
-    )
-
-
-def build_initial_modeling_request(
-    state_manager: ProjectStateManager,
-    workspace_root: Path,
-    *,
-    proj: ProjectState,
-    run_id: str,
-    req: VaultBuildReq,
-    harness: AgentHarnessPort | ModelingHarnessPort,
-    secret_store: KeyringSecretStore | None = None,
-    trusted_workspaces: Sequence[TrustedWorkspaceSpec] = (),
-    model_overrides: Mapping[str, str] | None = None,
-    parsing_service: ParsingService | None = None,
-) -> DVModelingRequest:
-    """Hydrate initial Step 6 DVModelingRequest from project state, proving cache, and req."""
-    snap = proj.settings_snapshot
-    effective_policy: CegarPolicy = req.policy or snap.cegar_policy
-    eff_budget = coalesce_snapshot_budget(CEGAR_POLICY_SPECS[effective_policy].budget, snap)
-    v7_tier = resolve_step6_v7_tier(effective_policy, snap)
-    eff_overrides = (
-        dict(model_overrides)
-        if model_overrides is not None
-        else (dict(snap.model_overrides) or None)
-    )
-    ontology, profiles, clusters, locks, prior_ir, assumptions, ctx = load_verifier_inputs(
-        state_manager,
-        workspace_root,
-        proj.project_id,
-        secret_store=secret_store,
-        real_row_proving_override=req.real_row_proving,
-        cdc_volatility_by_table=req.cdc_volatility_by_table,
-        fk_turnover_by_table=req.fk_turnover_by_table,
-        parsing_service=parsing_service,
-    )
-    guide_text, _ = load_modeling_guide(
-        workspace_root=workspace_root,
-        trusted_workspaces=trusted_workspaces,
-    )
-    eff_hints = (
-        req.business_context_hints
-        if req.business_context_hints is not None
-        else snap.business_context_hints
-    )
-    return _assemble_modeling_request(
-        state_manager,
-        workspace_root,
-        proj=proj,
-        run_id=run_id,
-        policy=effective_policy,
-        harness=harness,
-        ontology=ontology,
-        profiles=profiles,
-        clusters=clusters,
-        locks=locks,
-        prior_ir=prior_ir,
-        assumptions=assumptions,
-        ctx=ctx.model_copy(update={"policy": effective_policy}),
-        guide_text=guide_text,
-        trusted_workspaces=trusted_workspaces,
-        model_overrides=eff_overrides,
-        prior_wave_rev_id=proj.active_wave_id,
-        business_context_hints=eff_hints,
-        explicit_budget=eff_budget,
-        v7_critic_tier=v7_tier,
-    )
-
-
-def prepare_resume_cegar_request(
-    state_manager: ProjectStateManager,
-    workspace_root: Path,
-    *,
-    project_id: str,
-    run_id: str,
-    policy: CegarPolicy,
-    harness: AgentHarnessPort | ModelingHarnessPort,
-    prior_res: DVModelingResult | None,
-    ckpt_store: ServiceRunCheckpointStore | None = None,
-    checkpoint: RunCheckpointRecord | None = None,
-    hold_answers: HoldAnswersReq | None = None,
-    secret_store: KeyringSecretStore | None = None,
-    trusted_workspaces: Sequence[TrustedWorkspaceSpec] = (),
-    model_overrides: Mapping[str, str] | None = None,
-    revert_to_pre_steer: bool = False,
-    prior_state: RunStateResp | None = None,
-    parsing_service: ParsingService | None = None,
-) -> tuple[str | None, str | None, DVModelingRequest]:
-    """Hydrate DVModelingRequest for Hold resume, Revert, or in-place V8 Horizon upgrade."""
-    proj = state_manager.get_project(project_id)
-    ontology, profiles, clusters, locks, prior_ir, assumptions, ctx = load_verifier_inputs(
-        state_manager,
-        workspace_root,
-        project_id,
-        secret_store=secret_store,
-        parsing_service=parsing_service,
-    )
-    guide_text, _ = load_modeling_guide(
-        workspace_root=workspace_root,
-        trusted_workspaces=trusted_workspaces,
-    )
-    prior_wave_rev_id = proj.active_wave_id
-    wave_override: int | None = None
-    if prior_res is not None:
-        if prior_res.horizon_assumptions:
-            merged_assumptions = {a.assumption_id: a for a in assumptions}
-            for a in prior_res.horizon_assumptions:
-                merged_assumptions[a.assumption_id] = a
-            assumptions = list(merged_assumptions.values())
-        existing_wave = state_manager.get_revision_by_key(
-            project_id, "wave_ir", f"wave-{prior_res.wave_number}-{run_id}"
-        )
-        if existing_wave is not None:
-            raw_parent = existing_wave["parent_rev_id"]
-            prior_wave_rev_id = str(raw_parent) if raw_parent is not None else None
-            wave_override = prior_res.wave_number
-            if prior_wave_rev_id is None:
-                prior_ir = None
-                locks = None
-            else:
-                parent_rev = state_manager.get_revision(project_id, prior_wave_rev_id)
-                prior_ir = CertifiedVaultIR.model_validate(parent_rev["payload"])
-                locks = resolve_evolution_lock_for_wave(
-                    state_manager, project_id, prior_wave_rev_id, prior_ir
-                )
-
-    sig_watermark = (
-        len(state_manager.poll_control_signals(project_id, run_id))
-        if checkpoint is None
-        else 0
-    )
-    snap = proj.settings_snapshot
-    v7_tier = resolve_step6_v7_tier(policy, snap)
-    base_budget = CEGAR_POLICY_SPECS[policy].budget
-    budget: HarnessBudget | None
-    if checkpoint is not None:
-        if "budget_max_turns" in checkpoint.resume_payload:
-            budget = None
-        else:
-            run_rows = state_manager.list_events_or_receipts(
-                project_id, record_kind="run_state", run_id=run_id
-            )
-            init_state = (
-                RunStateResp.model_validate(run_rows[0]["payload"])
-                if run_rows
-                else prior_state
-            )
-            budget = coalesce_prior_state_budget(base_budget, init_state)
-    elif prior_state is not None:
-        budget = coalesce_prior_state_budget(base_budget, prior_state)
-    else:
-        budget = coalesce_snapshot_budget(base_budget, snap)
-
-    eff_overrides = (
-        dict(model_overrides)
-        if model_overrides is not None
-        else (dict(snap.model_overrides) or None)
-    )
-    fb_draft, fb_cert = resolve_pre_steer_fallback(
-        state_manager,
-        project_id,
-        run_id,
-        prior_res,
-        checkpoint,
-        revert_requested=revert_to_pre_steer,
-    )
-    req = _assemble_modeling_request(
-        state_manager,
-        workspace_root,
-        proj=proj,
-        run_id=run_id,
-        policy=policy,
-        harness=harness,
-        ontology=ontology,
-        profiles=profiles,
-        clusters=clusters,
-        locks=locks,
-        prior_ir=prior_ir,
-        assumptions=assumptions,
-        ctx=ctx.model_copy(
-            update={
-                "policy": policy,
-                "prior_certified_ir": prior_ir,
-                "evolution_locks": locks,
-            }
-        ),
-        guide_text=guide_text,
-        trusted_workspaces=trusted_workspaces,
-        model_overrides=eff_overrides,
-        prior_wave_rev_id=prior_wave_rev_id,
-        wave_override=wave_override,
-        business_context_hints=snap.business_context_hints,
-        ckpt_store=ckpt_store,
-        resume=ModelingResumeInput(
-            checkpoint=checkpoint,
-            hold_answers=hold_answers,
-            revert_to_pre_steer=revert_to_pre_steer,
-            resumed_draft_ir=prior_res.draft_ir if prior_res else None,
-            resumed_certified_ir=prior_res.certified_ir if prior_res else None,
-            pre_steer_fallback_draft_ir=fb_draft,
-            pre_steer_fallback_certified_ir=fb_cert,
-            last_sig_seq=sig_watermark,
-        ),
-        explicit_budget=budget,
-        v7_critic_tier=v7_tier,
-    )
-    return proj.active_ontology_rev_id, prior_wave_rev_id, req
-
-
-from opendv.service.workflows._vault_views import build_vault_guided_view  # noqa: E402
-
 __all__ = [
     "build_initial_modeling_request",
     "build_vault_guided_view",
     "build_vault_status",
-    "cegar_result_path",
     "load_cegar_result",
     "load_verifier_inputs",
     "map_cegar_status_to_run_status",
     "persist_cegar_result",
     "prepare_resume_cegar_request",
     "resolve_evolution_lock_for_wave",
+    "resolve_pre_steer_fallback",
     "resolve_step6_v7_tier",
     "save_cegar_result",
     "save_horizon_assumption_revision",

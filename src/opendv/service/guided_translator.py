@@ -117,7 +117,7 @@ class GuidedUxTranslator:
         return translate_problem_details(problem)
 
     def all_error_translations(self) -> dict[ErrorCode, GuidedErrorTranslation]:
-        """Return the complete 34-code plain-language UX translation catalog."""
+        """Return the complete 36-code plain-language UX translation catalog."""
         return dict(ERROR_UX_TRANSLATIONS)
 
     def translate_run_view(

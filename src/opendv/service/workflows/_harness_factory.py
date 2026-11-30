@@ -1,21 +1,42 @@
-"""Synchronous harness resolution, readiness wrapping, and bounded lease TTL sizing."""
+"""Synchronous harness resolution, modeling adapters, and bounded lease TTL/claim helpers."""
 
 from __future__ import annotations
 
 import importlib.util
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
+from pathlib import Path
+from typing import Any, cast
 
 from opendv.agents import (
     AgentHarnessPort,
+    AgentTurnRequest,
     SdkHarnessRunner,
     SubprocessHarnessRunner,
     SubprocessStreamFn,
+    load_agent_pack_with_config,
     resolve_cli_binary,
+)
+from opendv.agents.pack_loader import load_modeling_guide
+from opendv.modeling.ports import (
+    LoadedModelingPack,
+    ModelingEventSink,
+    ModelingHarnessPort,
+    ModelingPackLoader,
+    ModelingScoutDispatcher,
+    ModelingTurnRequest,
+    ModelingTurnResult,
 )
 from opendv.models.errors import ErrorCode, OpenDVError
 from opendv.models.policy import HarnessBudget
-from opendv.models.project import HarnessProvider, ProjectSettingsSnapshot, WorkspaceSettings
+from opendv.models.project import (
+    HarnessProvider,
+    ProjectSettingsSnapshot,
+    TrustedWorkspaceSpec,
+    WorkspaceSettings,
+)
+from opendv.models.project_spi import LeaseRecord
 from opendv.models.wire_dtos_discovery import RunStateResp
+from opendv.project.core.service import ProjectService
 from opendv.service._remediation import build_remediation
 from opendv.service._secret_manifest import SecretSource
 from opendv.service.readiness import (
@@ -24,6 +45,50 @@ from opendv.service.readiness import (
     ReadinessRecordingHarness,
 )
 from opendv.service.secrets import KeyringSecretStore
+
+
+def active_job_lease_key(project_id: str) -> str:
+    """Return canonical active_job_lease key for a project."""
+    return f"active_job_lease:{project_id}"
+
+
+def duckdb_write_lease_key(project_id: str, target_id: str) -> str:
+    """Return canonical single-writer DuckDB lease key."""
+    return f"duckdb_write:{project_id}:{target_id}"
+
+
+def acquire_project_job_lease(
+    project_service: ProjectService,
+    project_id: str,
+    run_id: str,
+    *,
+    ttl_seconds: int = 120,
+    harness_provider: str | None = None,
+    step: str | None = None,
+) -> LeaseRecord:
+    """Claim active_job_lease:<project_id>, raising PROJECT_JOB_ACTIVE if already held."""
+    return project_service.claim_job_lease(
+        project_id,
+        lease_kind="active_job_lease",
+        target_id=None,
+        holder_run_id=run_id,
+        ttl_seconds=ttl_seconds,
+        harness_provider=harness_provider,
+        step=step,
+    )
+
+
+def release_project_job_lease(
+    project_service: ProjectService,
+    project_id: str,
+    run_id: str,
+) -> None:
+    """Release active_job_lease:<project_id> held by run_id."""
+    project_service.release_job_lease(
+        project_id,
+        lease_key=active_job_lease_key(project_id),
+        holder_run_id=run_id,
+    )
 
 
 def compute_job_lease_ttl(max_turns: int | None, timeout_seconds: int | None) -> int:
@@ -233,9 +298,117 @@ def resolve_harness(
     return runner
 
 
+class ServiceModelingHarnessAdapter(ModelingHarnessPort):
+    """Layer-4 adapter bridging AgentHarnessPort to Layer-3 ModelingHarnessPort."""
+
+    def __init__(self, inner: AgentHarnessPort) -> None:
+        self._inner = inner
+
+    @property
+    def provider_name(self) -> HarnessProvider:
+        return self._inner.provider_name
+
+    async def run_turn(
+        self,
+        request: ModelingTurnRequest | AgentTurnRequest | Any,
+        *,
+        event_sink: ModelingEventSink | None = None,
+        scout_dispatcher: ModelingScoutDispatcher | None = None,
+    ) -> ModelingTurnResult:
+        if isinstance(request, AgentTurnRequest):
+            agent_req = request
+        elif isinstance(request, ModelingTurnRequest):
+            agent_req = AgentTurnRequest(
+                run_id=request.run_id,
+                agent_id=request.agent_id,
+                step=request.step,
+                prompt=request.prompt,
+                system_instructions=request.system_instructions,
+                output_schema=request.output_schema,
+                model_tier=request.model_tier,
+                model_override=request.model_override,
+                cegar_policy=request.cegar_policy,
+                role_kind=request.role_kind,
+                role_token=request.role_token,
+                broker_url=request.broker_url,
+                allowed_tools=list(request.allowed_tools),
+                budget=request.budget,
+                checkpoint=request.checkpoint,
+                attempt=request.attempt,
+                cluster_id=request.cluster_id,
+                metadata=dict(request.metadata),
+            )
+        else:
+            agent_req = AgentTurnRequest.model_validate(request)
+
+        res = await self._inner.run_turn(
+            agent_req,
+            event_sink=event_sink,
+            scout_dispatcher=scout_dispatcher,
+        )
+        return ModelingTurnResult.model_validate(res)
+
+
+def wrap_modeling_harness(
+    harness: AgentHarnessPort | ModelingHarnessPort,
+) -> ServiceModelingHarnessAdapter:
+    """Wrap an AgentHarnessPort in ServiceModelingHarnessAdapter without double-wrapping."""
+    if isinstance(harness, ServiceModelingHarnessAdapter):
+        return harness
+    return ServiceModelingHarnessAdapter(cast(AgentHarnessPort, harness))
+
+
+class ServiceModelingPackLoader(ModelingPackLoader):
+    """Layer-4 ModelingPackLoader delegating SKILL.md and guide loading to opendv.agents."""
+
+    def __init__(
+        self,
+        *,
+        workspace_root: Path | None = None,
+        trusted_workspaces: Sequence[TrustedWorkspaceSpec] = (),
+    ) -> None:
+        self._workspace_root = workspace_root
+        self._trusted_workspaces = tuple(trusted_workspaces)
+
+    def load_pack(
+        self,
+        agent_id: str,
+        *,
+        workspace_root: Any = None,
+        trusted_workspaces: Sequence[Any] = (),
+    ) -> LoadedModelingPack:
+        ws_root = Path(workspace_root) if workspace_root is not None else self._workspace_root
+        trusted = tuple(trusted_workspaces) if trusted_workspaces else self._trusted_workspaces
+        detail, cfg = load_agent_pack_with_config(
+            agent_id,
+            workspace_root=ws_root,
+            trusted_workspaces=trusted,
+        )
+        return LoadedModelingPack(
+            agent_id=cfg.agent_id,
+            instructions_markdown=detail.markdown_body,
+            allowed_tools=list(cfg.allowed_tools),
+            model_tier=cfg.model_tier,
+        )
+
+    def load_modeling_guide(self) -> str:
+        guide_text, _ = load_modeling_guide(
+            workspace_root=self._workspace_root,
+            trusted_workspaces=self._trusted_workspaces,
+        )
+        return guide_text
+
+
 __all__ = [
+    "ServiceModelingHarnessAdapter",
+    "ServiceModelingPackLoader",
+    "acquire_project_job_lease",
+    "active_job_lease_key",
     "coalesce_prior_state_budget",
     "coalesce_snapshot_budget",
     "compute_job_lease_ttl",
+    "duckdb_write_lease_key",
+    "release_project_job_lease",
     "resolve_harness",
+    "wrap_modeling_harness",
 ]

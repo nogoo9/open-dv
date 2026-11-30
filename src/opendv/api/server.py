@@ -176,6 +176,9 @@ def create_app(
             yield
         finally:
             await task_manager.shutdown()
+            svc = getattr(_app.state, "service", None)
+            if svc is not None:
+                svc.close()
 
     app = FastAPI(
         title="Open-DV V2 Platform API",
@@ -214,8 +217,11 @@ def export_openapi_schema() -> dict[str, Any]:
             state_dir=tmp_path / "state",
             keyring_backend=cast(Any, null.Keyring)(),
         )
-        app = create_app(svc, static_dir=tmp_path / "empty_static")
-        return app.openapi()
+        try:
+            app = create_app(svc, static_dir=tmp_path / "empty_static")
+            return app.openapi()
+        finally:
+            svc.close()
 
 
 __all__ = ["create_app", "export_openapi_schema"]

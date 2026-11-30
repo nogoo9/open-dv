@@ -3,25 +3,32 @@
 from __future__ import annotations
 
 import hashlib
+import json
 from pathlib import Path
 from typing import Any
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field, TypeAdapter, ValidationError
 
 from opendv.grounding.providers.fibo.loader import get_bundled_fibo_pack_sha256
 from opendv.grounding.spi import KnowledgeSource
+from opendv.models.diagnostics import ClarificationQuestion, StrictModel
+from opendv.models.document_ir import DOC_SOURCE_KINDS
 from opendv.models.errors import ErrorCode, OpenDVError
 from opendv.models.ontology import GraphAOntology
+from opendv.models.ontology_deltas import AGENT_ADDITIVE_OPS, OntologyDelta
 from opendv.models.project import ConceptMemorySpec
-from opendv.models.sources import DocumentMap, SourceProfile
+from opendv.models.project_spi import ArtifactKind
+from opendv.models.sources import SourceProfile
 from opendv.models.vault_ir import map_sql_to_portable_type
-from opendv.models.wire_dtos_discovery import ConceptSummary
+from opendv.models.wire_dtos_discovery import ClientAdditiveOp, ConceptSummary
+from opendv.project.core.service import ProjectService
+from opendv.service._mcp_ports import list_all_project_artifacts, load_source_profiles_for_wave
 from opendv.service.fibo_pack_ops import _is_fibo_backed_uri
 from opendv.service.parsing_svc import ParsingService, _summarize_document_map
-from opendv.service.state_store import ProjectStateManager
+from opendv.service.workflows._discovery_wave_ops import load_doc_map_for_source
 from opendv.service.workflows._ontology_knowledge_ctx import resolve_pack_metadata_for_uri
 from opendv.service.workflows._project_seeds import discover_workspace_seeds
-from opendv.service.workflows._source_docs import resolve_readable_source_path
+from opendv.service.workflows._source_docs import resolve_doc_source_with_digest
 
 _ALLOWED_ATTR_KEYS: frozenset[str] = frozenset(
     {
@@ -222,30 +229,45 @@ def normalize_step4_raw_op(
 
 
 def build_source_and_doc_context(
-    state_store: ProjectStateManager,
+    project_service: ProjectService,
     project_id: str,
     workspace_root: Path,
     *,
     parsing_service: ParsingService | None = None,
+    wave_id: str | None = None,
 ) -> tuple[list[SourceProfile], dict[str, dict[int, str]], list[str]]:
-    """Collect structured SourceProfiles and lazy scan-aware DocumentMap summaries."""
-    _ = parsing_service
-    profiles: list[SourceProfile] = []
+    """Collect structured SourceProfiles and scan-gated DocumentMap page texts."""
+    view, all_profiles = load_source_profiles_for_wave(
+        project_service, project_id, wave_id=wave_id
+    )
+    profiles = [prof for prof in all_profiles if prof.tables]
     parsed_pages: dict[str, dict[int, str]] = {}
     doc_summaries: list[str] = []
+    _ = parsing_service
 
-    for src in state_store.list_sources(project_id):
-        rec = state_store.get_source_record(project_id, src.source_id)
-        prof = SourceProfile.model_validate(rec["profile"])
-        if prof.tables:
-            profiles.append(prof)
-        if rec["document_map"] is None:
+    for src in view.sources:
+        if src.kind not in DOC_SOURCE_KINDS:
             continue
-        dmap = DocumentMap.model_validate(rec["document_map"])
-        approved = {int(p) for p in rec["approved_scan_pages"]} | set(dmap.approved_scan_pages)
-        disk_path = resolve_readable_source_path(state_store, workspace_root, project_id, rec)
+        try:
+            dmap, _ = load_doc_map_for_source(project_service, view, src, wave_id=wave_id)
+        except OpenDVError as exc:
+            if exc.error_code == ErrorCode.RESOURCE_NOT_FOUND:
+                continue
+            raise
+        approved = set(dmap.approved_scan_pages)
+        disk_path, raw_bytes, _sha = (
+            (None, None, None)
+            if src.status == "METADATA_ONLY_BINARY_ABSENT"
+            else resolve_doc_source_with_digest(
+                project_service,
+                workspace_root,
+                project_id,
+                src,
+                wave_id=wave_id,
+            )
+        )
         unapproved: list[int] = []
-        if str(rec["status"]) == "METADATA_ONLY_BINARY_ABSENT" or disk_path is None:
+        if disk_path is None and raw_bytes is None:
             readiness = "BINARY_ABSENT"
         else:
             unapproved = sorted(
@@ -286,7 +308,7 @@ def compute_profiles_fp(profiles: list[SourceProfile]) -> str:
 
 
 def build_workspace_seed_concepts(
-    state_store: ProjectStateManager,
+    project_service: ProjectService,
     project_id: str,
     workspace_root: Path,
 ) -> list[ConceptSummary]:
@@ -301,9 +323,17 @@ def build_workspace_seed_concepts(
                 locked_in_vault=False,
             )
         )
-    mem_revs = state_store.list_revisions(project_id, rev_kind="concept_memory")
-    for row in mem_revs:
-        mem = ConceptMemorySpec.model_validate(row["payload"])
+    mem_arts = list_all_project_artifacts(
+        project_service,
+        project_id,
+        kind=ArtifactKind.CONCEPT_MEMORY,
+        is_active_only=True,
+        include_payload=True,
+    )
+    for art in mem_arts:
+        if art.payload is None:
+            continue
+        mem = ConceptMemorySpec.model_validate(art.payload)
         if mem.concept_uri:
             out.append(
                 ConceptSummary(
@@ -351,6 +381,7 @@ def format_step4_prompt(
         "`search_fibo`, `propose_ontology_delta`, `dispatch_scout`, `ask_domain_clarification` "
         "via `mcp__opendv_broker__*`) are attached, use them (call `ground_columns` on tables "
         "and `ground_documents` on documents); otherwise propose additive Graph A deltas directly "
+        "inside JSON matching "
         "Step4CoordinatorOutput (`proposed_ops`, `clarification_questions`, `summary`) "
         "and finish immediately without committing Graph A. Every item in `proposed_ops` MUST "
         'include `"op_type"` (`AddConcept` with inline `attributes`/`table_bindings` and valid '
@@ -370,3 +401,66 @@ def format_step4_prompt(
     if answers:
         parts.append(f"Steward Hold answers: {answers}")
     return "\n\n".join(parts)
+
+
+_DELTA_ADAPTER: TypeAdapter[OntologyDelta] = TypeAdapter(OntologyDelta)
+
+
+class Step4CoordinatorOutput(StrictModel):
+    """Compact structured output returned by Step 4 ontology coordinator turns."""
+
+    proposed_ops: list[dict[str, Any]] = Field(default_factory=list)
+    clarification_questions: list[ClarificationQuestion] = Field(default_factory=list)
+    staged_candidate_ids: list[str] = Field(default_factory=list)
+    summary: str = ""
+
+
+def parse_step4_coordinator_output(
+    structured_output: Any,
+    text_output: str,
+) -> Step4CoordinatorOutput | None:
+    """Parse structured or JSON text output from a Step 4 coordinator turn."""
+    if isinstance(structured_output, Step4CoordinatorOutput):
+        return structured_output
+    if isinstance(structured_output, dict):
+        try:
+            return Step4CoordinatorOutput.model_validate(structured_output)
+        except ValidationError:
+            return None
+    if text_output.strip().startswith("{"):
+        try:
+            raw_txt = json.loads(text_output)
+            if isinstance(raw_txt, dict):
+                return Step4CoordinatorOutput.model_validate(raw_txt)
+        except (json.JSONDecodeError, ValidationError):
+            return None
+    return None
+
+
+def build_step4_wrapped_ops(
+    proposed_ops: list[dict[str, Any]],
+    *,
+    run_id: str,
+    knowledge_source: KnowledgeSource | None = None,
+) -> list[ClientAdditiveOp]:
+    """Normalize and validate additive Step 4 coordinator delta operations."""
+    wrapped_ops: list[ClientAdditiveOp] = []
+    for raw_op in proposed_ops:
+        norm_op = normalize_step4_raw_op(raw_op, knowledge_source=knowledge_source)
+        op_type = str(norm_op.get("op_type", ""))
+        if op_type not in AGENT_ADDITIVE_OPS:
+            raise OpenDVError(
+                f"Step 4 coordinator proposed non-additive op '{op_type}'.",
+                error_code=ErrorCode.ONT_EVO_CONTRACT_VIOLATION,
+                run_id=run_id,
+            )
+        try:
+            delta = _DELTA_ADAPTER.validate_python(norm_op)
+        except ValidationError as exc:
+            raise OpenDVError(
+                f"Invalid Step 4 coordinator delta payload for '{op_type}': {exc}",
+                error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
+                run_id=run_id,
+            ) from exc
+        wrapped_ops.append(ClientAdditiveOp(op=delta))
+    return wrapped_ops

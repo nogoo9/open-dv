@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
+import re
 import sqlite3
 from pathlib import Path
 
@@ -9,6 +11,7 @@ import pytest
 
 from opendv.models.diagnostics import HorizonOptionSpec, HorizonQuestion
 from opendv.models.errors import ErrorCode, OpenDVError
+from opendv.models.json_hasher import sha256_jcs
 from opendv.models.ontology import (
     CanonicalBusinessConcept,
     ConceptAttribute,
@@ -22,6 +25,13 @@ from opendv.models.project import (
     ProjectSettingsSnapshot,
     RevisionMetadata,
 )
+from opendv.models.project_spi import (
+    ArtifactKind,
+    ArtifactWriteOp,
+    ProjectChangeSet,
+    SourceMutation,
+)
+from opendv.models.sources import ConnectorConfigPayload, SourceProfile
 from opendv.models.vault_ir import (
     BusinessKeyPart,
     ColumnTriageEntry,
@@ -43,8 +53,8 @@ from opendv.models.wire_dtos_vault import (
     StorageTargetReq,
     VaultBuildReq,
 )
-from opendv.service import OpenDVService, ProjectStateManager
-from opendv.service._state_ddl import migrate_per_project_primary_keys, open_wal_connection
+from opendv.project import ProjectService, SqliteProjectStore, SqliteRuntimeStore
+from opendv.service import OpenDVService
 from tests.helpers import (
     DeterministicMockHarness,
     FailingKeyringBackend,
@@ -302,9 +312,9 @@ async def test_upload_source_sqlite_migrates_and_dbt_dialect_propagates(tmp_path
 
     svc0 = OpenDVService(ws, state_dir=tmp_path / "state", keyring_backend=InMemoryKeyringBackend())
     proj = svc0.init_project(ProjectInitReq(project_id="up-sql", domain_namespace="asset_mgmt"))
-    svc0.state_manager.update_project_pointers(
+    svc0.update_project_settings(
         "up-sql",
-        settings_snapshot=proj.settings_snapshot.model_copy(update={"dbt_sql_dialect": "snowflake"}),
+        proj.settings_snapshot.model_copy(update={"dbt_sql_dialect": "snowflake"}),
     )
     up_sum = svc0.upload_source(
         "up-sql",
@@ -313,7 +323,11 @@ async def test_upload_source_sqlite_migrates_and_dbt_dialect_propagates(tmp_path
         kind="sqlite",
     )
     assert up_sum.connector_config is not None
-    assert up_sum.connector_config.uploaded_relpath == f"sources/{up_sum.source_id}/filers.sqlite"
+    assert up_sum.connector_config.uploaded_relpath is not None
+    assert re.fullmatch(
+        rf"sources/{re.escape(up_sum.source_id)}/satt-[^/]+/filers\.sqlite",
+        up_sum.connector_config.uploaded_relpath,
+    )
     table_id = f"{up_sum.source_id}:filers"
     assert proj.active_ontology_rev_id is not None
     svc0.commit_ontology(
@@ -425,7 +439,7 @@ async def test_upload_source_sqlite_migrates_and_dbt_dialect_propagates(tmp_path
 
     dbt_mig = svc.migrate_target("up-sql", StorageTargetReq(target_id="dbt"))
     assert dbt_mig.verified
-    dbt_dir = svc.state_manager.targets_dir("up-sql") / "dbt"
+    dbt_dir = svc.runtime_store.runtime_project_dir("up-sql") / "targets" / "dbt"
     dbt_contents = "\n".join(
         p.read_text(encoding="utf-8", errors="ignore") for p in dbt_dir.rglob("*") if p.is_file()
     )
@@ -592,101 +606,108 @@ async def test_bundle_rename_replace_and_legacy_pk_migration(tmp_path: Path) -> 
     copy_sources = svc.list_sources("proj-a-copy")
     assert len(copy_sources) == 1
     assert copy_sources[0].source_id == src_sum.source_id
-    copy_duck = svc.state_manager.targets_dir("proj-a-copy") / "duckdb_local" / "proj-a-copy.duckdb"
+    copy_duck = (
+        svc.runtime_store.runtime_project_dir("proj-a-copy")
+        / "targets"
+        / "duckdb_local"
+        / "proj-a-copy.duckdb"
+    )
     assert copy_duck.is_file()
 
     # conflict="replace" deletes old proj-a row and preserves extracted .duckdb & binaries
     replace_report = svc.import_bundle(zip_path, conflict="replace")
     assert replace_report.project_id == "proj-a"
-    orig_duck = svc.state_manager.targets_dir("proj-a") / "duckdb_local" / "proj-a.duckdb"
+    orig_duck = (
+        svc.runtime_store.runtime_project_dir("proj-a")
+        / "targets"
+        / "duckdb_local"
+        / "proj-a.duckdb"
+    )
     assert orig_duck.is_file()
 
-    # Verify legacy single-PK SQLite migration preserves rows cleanly
-    legacy_ws = tmp_path / "legacy_ws"
-    (legacy_ws / ".opendv").mkdir(parents=True)
-    legacy_db = legacy_ws / ".opendv" / "project.sqlite"
-    conn = open_wal_connection(legacy_db, ensure_wal=True)
-    try:
-        conn.executescript(
-            """
-            CREATE TABLE projects (
-                project_id TEXT PRIMARY KEY,
-                domain_namespace TEXT NOT NULL,
-                active_ontology_rev_id TEXT,
-                active_wave_id TEXT,
-                settings_snapshot_json TEXT NOT NULL,
-                created_at TEXT NOT NULL,
-                updated_at TEXT NOT NULL
-            );
-            CREATE TABLE sources_and_tables (
-                source_id TEXT PRIMARY KEY,
-                project_id TEXT NOT NULL REFERENCES projects(project_id) ON DELETE CASCADE,
-                kind TEXT NOT NULL,
-                uri_or_filename TEXT NOT NULL,
-                binary_sha256 TEXT,
-                connector_config_json TEXT NOT NULL,
-                status TEXT NOT NULL,
-                profile_json TEXT NOT NULL,
-                document_map_json TEXT,
-                tables_index_json TEXT NOT NULL,
-                approved_scan_pages_json TEXT NOT NULL,
-                attached_at TEXT NOT NULL,
-                updated_at TEXT NOT NULL
-            );
-            CREATE TABLE revisions (
-                revision_id TEXT PRIMARY KEY,
-                project_id TEXT NOT NULL REFERENCES projects(project_id) ON DELETE CASCADE,
-                rev_kind TEXT NOT NULL,
-                rev_key TEXT NOT NULL,
-                parent_rev_id TEXT,
-                content_sha256 TEXT NOT NULL,
-                payload_json TEXT NOT NULL,
-                metadata_json TEXT NOT NULL,
-                created_at TEXT NOT NULL,
-                UNIQUE(project_id, rev_kind, rev_key)
-            );
-            """
-        )
-        snap = ProjectSettingsSnapshot().model_dump_json()
-        conn.execute(
-            "INSERT INTO projects VALUES ('p1', 'asset_mgmt', NULL, NULL, ?, '2026-01-01', '2026-01-01')",
-            (snap,),
-        )
-        conn.execute(
-            "INSERT INTO projects VALUES ('p2', 'asset_mgmt', NULL, NULL, ?, '2026-01-01', '2026-01-01')",
-            (snap,),
-        )
-        conn.execute(
-            "INSERT INTO sources_and_tables VALUES ('s1', 'p1', 'sqlite', 'a.db', NULL, '{}', 'READY_OFFLINE', '{}', NULL, '[]', '[]', '2026-01-01', '2026-01-01')"
-        )
-        ont_json = GraphAOntology(ontology_version="0.0.0", domain_namespace="asset_mgmt").model_dump_json()
-        meta_json = RevisionMetadata(actor="human", reason="init").model_dump_json()
-        conn.execute(
-            "INSERT INTO revisions VALUES ('r1', 'p1', 'ontology_version', 'r1', NULL, '0000', ?, ?, '2026-01-01')",
-            (ont_json, meta_json),
-        )
-        conn.commit()
-    finally:
-        conn.close()
+    # Verify Layer-2 per-project SQLite WAL DB isolation allows identical source_id & revision_id
+    iso_home = tmp_path / "iso_ws" / ".opendv"
+    proj_store = SqliteProjectStore(iso_home)
+    rt_store = SqliteRuntimeStore(iso_home)
+    proj_svc = ProjectService(proj_store, rt_store, opendv_home=iso_home)
+    proj_svc.init_project("p1", "asset_mgmt", ProjectSettingsSnapshot())
+    proj_svc.init_project("p2", "asset_mgmt", ProjectSettingsSnapshot())
 
-    migrate_per_project_primary_keys(legacy_db)
-    mgr = ProjectStateManager(legacy_ws)
-    mgr.initialize()
-    # Now p2 can insert identical source_id='s1' and revision_id='r1' without collision
-    assert mgr.get_revision("p1", "r1")["revision_id"] == "r1"
-    mgr.save_revision(
-        "p2",
-        revision_id="r1",
-        rev_kind="ontology_version",
-        rev_key="r1",
-        parent_rev_id=None,
-        payload=HorizonAssumptionSpec(
-            assumption_id="a1",
-            brk_code="BRK-01",
-            title="t",
-            notes="n",
-            steward_decision="ACCEPT",
-        ),
-        metadata=RevisionMetadata(actor="human", reason="copy"),
-    )
+    for pid in ("p1", "p2"):
+        db_file = proj_store.project_db_path(pid)
+        assert db_file.is_file()
+        conn = sqlite3.connect(db_file)
+        try:
+            mode = conn.execute("PRAGMA journal_mode").fetchone()[0]
+            assert str(mode).lower() == "wal"
+            conn.execute("PRAGMA foreign_keys=ON")
+            assert int(conn.execute("PRAGMA foreign_keys").fetchone()[0]) == 1
+        finally:
+            conn.close()
+
+    ont_payload = GraphAOntology(
+        ontology_version="0.0.0", domain_namespace="asset_mgmt"
+    ).model_dump(mode="json")
+    ha_payload = HorizonAssumptionSpec(
+        assumption_id="a1",
+        brk_code="BRK-01",
+        title="t",
+        notes="n",
+        steward_decision="ACCEPT",
+    ).model_dump(mode="json")
+    for pid, kind, payload in (
+        ("p1", ArtifactKind.ONTOLOGY, ont_payload),
+        ("p2", ArtifactKind.HORIZON_ASSUMPTION, ha_payload),
+    ):
+        prof = SourceProfile(source_id="s1", schema_fingerprint="", table_count=0, tables=[])
+        prof_payload = prof.model_dump(mode="json")
+        proj_svc.commit_changeset(
+            ProjectChangeSet(
+                project_id=pid,
+                required_lease_epoch=0,
+                source_mutations=[
+                    SourceMutation(
+                        action="upsert",
+                        source_id="s1",
+                        kind="sqlite",
+                        uri_or_filename="a.db",
+                        connector_config=ConnectorConfigPayload(
+                            adapter_id="sqlite", display_name="SQLite"
+                        ).model_dump(mode="json"),
+                        status="READY_OFFLINE",
+                        table_count=0,
+                        page_count=0,
+                        tables_index=[],
+                        approved_scan_pages=[],
+                        attached_at=datetime.now(tz=UTC).isoformat(),
+                    )
+                ],
+                artifact_writes=[
+                    ArtifactWriteOp(
+                        revision_id="sprof-s1",
+                        kind=ArtifactKind.SOURCE_PROFILE,
+                        key="s1",
+                        wave_id="wave-1",
+                        content_sha256=sha256_jcs(prof_payload),
+                        payload=prof_payload,
+                        metadata=RevisionMetadata(actor="human", reason="init"),
+                    ),
+                    ArtifactWriteOp(
+                        revision_id="r1",
+                        kind=kind,
+                        key="r1",
+                        wave_id="wave-1",
+                        content_sha256=sha256_jcs(payload),
+                        payload=payload,
+                        metadata=RevisionMetadata(actor="human", reason="init"),
+                    ),
+                ],
+            )
+        )
+
+    assert proj_svc.get_artifact("p1", revision_id="r1").kind == ArtifactKind.ONTOLOGY
+    assert proj_svc.get_artifact("p2", revision_id="r1").kind == ArtifactKind.HORIZON_ASSUMPTION
+    assert proj_svc.get_project_view("p1").sources[0].source_id == "s1"
+    assert proj_svc.get_project_view("p2").sources[0].source_id == "s1"
     assert OntologyProposalSpec is not None
+    assert CanonicalBusinessConcept is not None

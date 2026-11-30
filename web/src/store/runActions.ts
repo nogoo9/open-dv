@@ -17,6 +17,7 @@ import {
 	type VaultVerifyResp,
 	isRunLiveStatus,
 } from "../api/openapi";
+import { resolveCertifiedWaveId } from "./selectors";
 
 export const SSE_RING_MAX = 2000;
 
@@ -353,7 +354,8 @@ export function createRunHelpers<S extends RunSlice>(acc: StoreAccessor<S>) {
 		try {
 			const resp = await api.verifyVault(pid, ac.signal);
 			if (!ac.signal.aborted) {
-				const wave = acc.get().activeProject?.active_wave_id ?? null;
+				const p = acc.get().activeProject;
+				const wave = resolveCertifiedWaveId(p, acc.get().vaultIr);
 				acc.set({
 					failedVerifyWaveId: resp.passed ? null : wave,
 				} as Partial<S>);

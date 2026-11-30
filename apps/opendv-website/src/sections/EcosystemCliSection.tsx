@@ -28,7 +28,7 @@ export function EcosystemCliSection(): React.JSX.Element {
 						Profile sources via 6 static adapters, compile{" "}
 						<code>VaultSchemaIR v2.0</code> across 11 targets (8 SQL dialects +
 						Iceberg, Parquet, and dbt), and invoke every workflow via Python CLI
-						or 17-tool <code>stdio</code> MCP.
+						or 37-tool <code>stdio</code> MCP.
 					</p>
 				</div>
 
@@ -115,7 +115,7 @@ export function EcosystemCliSection(): React.JSX.Element {
 					<aside className="card">
 						<div className="badge-row" style={{ marginBlockEnd: "0.55rem" }}>
 							<span className="badge badge-gold">
-								UNIFIED CLI · 17-TOOL MCP · 34 ERROR CODES
+								UNIFIED CLI · 37-TOOL MCP · 36 ERROR CODES
 							</span>
 						</div>
 						<h3>
@@ -123,7 +123,7 @@ export function EcosystemCliSection(): React.JSX.Element {
 						</h3>
 						<p className="prose" style={{ fontSize: "0.92rem" }}>
 							Generated canonically from <code>schemas/v2/cli-spec.json</code>{" "}
-							with RFC 8785 JCS and 34-code parity across{" "}
+							with RFC 8785 JCS and 36-code parity across{" "}
 							<code>project init</code>, <code>source attach</code>,{" "}
 							<code>ontology fibo-qa</code>, <code>vault build</code>,{" "}
 							<code>vault logs</code>, and <code>storage query</code>.
@@ -138,7 +138,7 @@ export function EcosystemCliSection(): React.JSX.Element {
 								</dd>
 							</div>
 							<div>
-								<dt>17-Tool stdio MCP &amp; Run Explorer</dt>
+								<dt>37-Tool stdio MCP &amp; Run Explorer</dt>
 								<dd>
 									<code>opendv mcp serve</code> binds IDE agents cleanly while{" "}
 									<code>Run Explorer</code> streams <code>Last-Event-ID</code>{" "}

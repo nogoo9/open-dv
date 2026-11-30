@@ -37,11 +37,12 @@ from opendv.models import (
     SourceAttachReq,
     SourceProfile,
 )
+from opendv.project import SqliteRuntimeStore
 from opendv.service import OpenDVService
+from opendv.service.os_platform import local_host_id, resolve_opendv_home
 from opendv.service.readiness import HarnessReadinessService
 from opendv.service.secrets import KeyringSecretStore
 from opendv.service.settings_store import SettingsStore
-from opendv.service.state_store import ProjectStateManager
 from opendv.service.workflows._run_adapters import (
     acquire_project_job_lease,
     release_project_job_lease,
@@ -116,12 +117,14 @@ def _setup_di_service(
     cur = settings_store.load_settings()
     settings_store.save_settings(cur.model_copy(update={"secret_backend": "user_state_file"}))
     secret_store = KeyringSecretStore(ws, state_dir=state_dir, settings_store=settings_store)
-    state_mgr = ProjectStateManager(ws)
-    state_mgr.initialize()
+    runtime_store = SqliteRuntimeStore(
+        resolve_opendv_home(ws),
+        host_id=local_host_id(state_dir=state_dir),
+    )
     readiness = HarnessReadinessService(
         settings_store=settings_store,
         secret_store=secret_store,
-        db_path=state_mgr.db_path,
+        runtime_store=runtime_store,
         which_fn=which_fn or (lambda _: None),
         find_spec_fn=find_spec_fn or (lambda _: None),
         probe_fn=probe_fn,
@@ -578,7 +581,7 @@ def test_project_settings_show_set_lease_guard_and_snapshot_inheritance(
         assert rc == 0 and env is not None and env["data"]["cegar_policy"] == "fast"
 
         # Active lease blocks `project settings set` with 409 PROJECT_JOB_ACTIVE -> exit 4
-        acquire_project_job_lease(svc.state_manager, "p_snap", "run-live-1", ttl_seconds=120)
+        acquire_project_job_lease(svc.project_service, "p_snap", "run-live-1", ttl_seconds=120)
         try:
             rc, _, _, env = _invoke_main(
                 [*prefix, "project", "settings", "set", "--project", "p_snap", "--max-turns", "12"]
@@ -586,7 +589,7 @@ def test_project_settings_show_set_lease_guard_and_snapshot_inheritance(
             assert rc == int(CliExitCode.CONFLICT_OR_LOCKED)
             assert env is not None and env["error_code"] == ErrorCode.PROJECT_JOB_ACTIVE.value
         finally:
-            release_project_job_lease(svc.state_manager, "p_snap", "run-live-1")
+            release_project_job_lease(svc.project_service, "p_snap", "run-live-1")
 
         # Omitted --discovery-mode and --policy inherit project settings snapshot
         if not use_remote:
@@ -656,10 +659,11 @@ def test_doctor_probe_overlay_and_remediation_rendering(
     with _loopback_server_with_recorder(svc) as (api_url, _):
         prefix = ["--api-url", api_url, "--json"] if use_remote else ["--json"]
 
-        # Filtering --check-agents strips top-level `mcp_servers` key
+        # Filtering --check-agents strips top-level `mcp_servers` key and includes project_store
         rc, _, _, env = _invoke_main([*prefix, "doctor", "--check-agents"])
         assert rc == 0 and env is not None
         assert "agents" in env["data"] and "mcp_servers" not in env["data"]
+        assert env["data"]["project_store"] is not None
 
         # --probe failing auth still exits 0 and puts probed AUTH_FAILED remediation at index 0
         rc, _, _, env = _invoke_main([*prefix, "doctor", "--probe"])
@@ -693,13 +697,19 @@ def test_doctor_probe_overlay_and_remediation_rendering(
                 baseline_format="yaml",
             )
         )
-        acquire_project_job_lease(svc.state_manager, "p_busy", "run-claude-busy", ttl_seconds=120)
+        acquire_project_job_lease(
+            svc.project_service,
+            "p_busy",
+            "run-claude-busy",
+            ttl_seconds=120,
+            harness_provider="claude",
+        )
         try:
             rc, _, _, env = _invoke_main([*prefix, "doctor", "--probe"])
             assert rc == int(CliExitCode.CONFLICT_OR_LOCKED)
             assert env is not None and env["error_code"] == ErrorCode.PROJECT_JOB_ACTIVE.value
         finally:
-            release_project_job_lease(svc.state_manager, "p_busy", "run-claude-busy")
+            release_project_job_lease(svc.project_service, "p_busy", "run-claude-busy")
 
         # Plain stderr + --json remediation rendering on synchronous error
         svc.update_settings(
@@ -769,7 +779,9 @@ def test_mcp_stdio_inprocess_snapshot_and_remediation(
     )
     assert rc == 0 and env is not None
 
-    mcp = create_mcp_stdio_server(project_id="mcp_inproc", service=svc)
+    mcp = create_mcp_stdio_server(
+        project_id="mcp_inproc", service=svc, capability="steward_full"
+    )
 
     async def _check() -> None:
         res = await mcp.call_tool("vault_build", {})
@@ -792,7 +804,9 @@ def test_mcp_stdio_inprocess_snapshot_and_remediation(
         "mcp_inproc",
         ProjectSettingsPatchReq(harness_provider="claude"),
     )
-    mcp_err = create_mcp_stdio_server(project_id="mcp_inproc", service=no_harness_svc)
+    mcp_err = create_mcp_stdio_server(
+        project_id="mcp_inproc", service=no_harness_svc, capability="steward_full"
+    )
 
     async def _check_err() -> None:
         with pytest.raises(Exception) as exc_info:
@@ -804,3 +818,228 @@ def test_mcp_stdio_inprocess_snapshot_and_remediation(
         assert any(a.actor == "agent" for a in prob.remediation.actions)
 
     asyncio.run(_check_err())
+
+
+@pytest.mark.parametrize("use_remote", [False, True])
+def test_project_wave_lease_verify_and_mcp_cli_flags(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    use_remote: bool,
+) -> None:
+    """Verify project verify/wave/lease, --allow-corrupt, --wave, --seal, and mcp serve flags."""
+    harness = ScriptedCliHarness(project_id="p_cli_new")
+    ws, _, csv_path, svc = _setup_di_service(tmp_path, monkeypatch, harness=harness)
+    svc.init_project(
+        ProjectInitReq(
+            project_id="p_cli_new",
+            domain_namespace="ibor",
+            baseline_content=build_account_ontology_yaml(),
+            baseline_format="yaml",
+        )
+    )
+    src = svc.attach_source("p_cli_new", SourceAttachReq(kind="csv", uri_or_filename=str(csv_path)))
+    table_id = svc.list_tables_index("p_cli_new")[0].table_id
+    harness.bind_source(src.source_id, table_id)
+
+    with _loopback_server_with_recorder(svc) as (api_url, _):
+        prefix = ["--api-url", api_url, "--json"] if use_remote else ["--json"]
+
+        rc, _, _, env = _invoke_main([*prefix, "project", "verify", "--project", "p_cli_new"])
+        assert rc == 0 and env is not None and env["data"]["ok"] is True
+
+        rc, _, _, env = _invoke_main([*prefix, "project", "wave", "list", "--project", "p_cli_new"])
+        assert rc == 0 and env is not None and len(env["data"]) == 1
+        assert env["data"][0]["wave_id"] == "wave-1"
+
+        rc, _, _, env = _invoke_main(
+            [*prefix, "project", "wave", "show", "--project", "p_cli_new", "--wave", "wave-1"]
+        )
+        assert rc == 0 and env is not None and env["data"]["wave"]["wave_id"] == "wave-1"
+
+        # Active lease list + release parity
+        acquire_project_job_lease(svc.project_service, "p_cli_new", "run-lease-test", ttl_seconds=120)
+        rc, _, _, env = _invoke_main([*prefix, "project", "lease", "list", "--project", "p_cli_new"])
+        assert rc == 0 and env is not None and len(env["data"]) == 1
+        lease_key = env["data"][0]["lease_key"]
+
+        rc, _, _, env = _invoke_main(
+            [
+                *prefix,
+                "project",
+                "lease",
+                "release",
+                "--project",
+                "p_cli_new",
+                "--lease-key",
+                lease_key,
+                "--reason",
+                "cli parity cleanup",
+            ]
+        )
+        assert rc == 0 and env is not None and env["data"]["released"] is True
+
+        # Build with balanced + --seal -> wave-1 sealed
+        if not use_remote:
+            fake_bin = create_fake_agy_binary(
+                ws, source_id=src.source_id, table_id=table_id, project_id="p_cli_new"
+            )
+            monkeypatch.setenv("OPENDV_AGY_CLI_BIN", str(fake_bin))
+        rc, _, _, env = _invoke_main(
+            [
+                *prefix,
+                "vault",
+                "build",
+                "--project",
+                "p_cli_new",
+                "--policy",
+                "balanced",
+                "--wave",
+                "wave-1",
+                "--seal",
+                "--wait",
+            ]
+        )
+        assert rc == 0 and env is not None and env["data"]["status"] == "COMPLETED"
+        proj_after = svc.get_project("p_cli_new")
+        assert proj_after.latest_sealed_wave_id == "wave-1"
+        assert proj_after.open_wave_id is None
+
+        # Storage migrate with --wave wave-1 succeeds; omitting --wave fails 422
+        rc, _, _, env = _invoke_main(
+            [*prefix, "storage", "migrate", "--project", "p_cli_new", "--target", "duckdb_local"]
+        )
+        assert rc == int(CliExitCode.VALIDATION_ERROR)
+        assert env is not None and env["error_code"] == ErrorCode.VERIFICATION_GATE_FAILED.value
+
+        rc, _, _, env = _invoke_main(
+            [
+                *prefix,
+                "storage",
+                "migrate",
+                "--project",
+                "p_cli_new",
+                "--target",
+                "duckdb_local",
+                "--wave",
+                "wave-1",
+            ]
+        )
+        assert rc == 0 and env is not None and env["data"]["verified"] is True
+
+        # Corrupt project deletion with --allow-corrupt
+        svc.init_project(ProjectInitReq(project_id="p_corrupt", domain_namespace="ibor"))
+        db_file = svc.opendv_home / "projects" / "p_corrupt" / "project.sqlite"
+        db_file.write_bytes(b"corrupted-sqlite-header")
+        rc, _, _, env = _invoke_main(
+            [*prefix, "project", "delete", "--project", "p_corrupt", "--allow-corrupt"]
+        )
+        assert rc == 0 and env is not None and env["data"]["deleted"] is True
+
+    # mcp serve CLI flag validation (--profile state + --capability)
+    rc, _, _, env = _invoke_main(
+        ["--json", "mcp", "serve", "--profile", "state", "--allow-root", str(ws)]
+    )
+    assert rc == int(CliExitCode.VALIDATION_ERROR)
+    assert env is not None and env["error_code"] == ErrorCode.SYNTAX_INVALID_ARGUMENT.value
+
+    rc, _, _, env = _invoke_main(
+        [
+            "--json",
+            "mcp",
+            "serve",
+            "--profile",
+            "parsing",
+            "--capability",
+            "read_only",
+            "--allow-unredacted",
+        ]
+    )
+    assert rc == int(CliExitCode.VALIDATION_ERROR)
+    assert env is not None and env["error_code"] == ErrorCode.CAPABILITY_DENIED.value
+
+    rc, _, _, env = _invoke_main(
+        [
+            "--json",
+            "mcp",
+            "serve",
+            "--profile",
+            "state",
+            "--capability",
+            "read_only",
+            "--allow-unredacted",
+        ]
+    )
+    assert rc == int(CliExitCode.VALIDATION_ERROR)
+    assert env is not None and env["error_code"] == ErrorCode.SYNTAX_INVALID_ARGUMENT.value
+
+    rc, _, _, env = _invoke_main(
+        [
+            "--json",
+            "mcp",
+            "serve",
+            "--profile",
+            "all",
+            "--project",
+            "p_cli_new",
+            "--capability",
+            "read_only",
+            "--allow-unredacted",
+        ]
+    )
+    assert rc == int(CliExitCode.VALIDATION_ERROR)
+    assert env is not None and env["error_code"] == ErrorCode.CAPABILITY_DENIED.value
+
+
+@pytest.mark.parametrize("use_remote", [False, True])
+def test_cli_project_import_trust_workspace_parity(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    use_remote: bool,
+) -> None:
+    """GAP-R9-1: CLI `project import --trust-workspace` registers workspace trust locally and remotely."""
+    ws, state_dir, _, svc = _setup_di_service(tmp_path, monkeypatch)
+    agent_dir = ws / ".opendv" / "agents" / "ontology-first-mate"
+    agent_dir.mkdir(parents=True, exist_ok=True)
+    (agent_dir / "SKILL.md").write_text(
+        "---\n"
+        "agent_id: ontology-first-mate\n"
+        "name: Ontology First Mate Override\n"
+        "role: Step 4 Read-Only Discovery Coordinator\n"
+        "stage: step4\n"
+        "model_tier: STANDARD_WORKER\n"
+        "---\n\nCLI override body.\n",
+        encoding="utf-8",
+    )
+    svc.init_project(ProjectInitReq(project_id="p_imp_cli", domain_namespace="ibor"))
+    bundle_zip = ws / "p_imp_cli.opendv.zip"
+    svc.export_bundle("p_imp_cli", output_path=bundle_zip)
+    svc.delete_project("p_imp_cli")
+
+    try:
+        with _loopback_server_with_recorder(svc) as (api_url, _):
+            prefix = ["--api-url", api_url, "--json"] if use_remote else ["--json"]
+
+            # Without --trust-workspace: workspace remains untrusted
+            rc_no, _, _, env_no = _invoke_main([*prefix, "project", "import", str(bundle_zip)])
+            assert rc_no == 0 and env_no is not None and env_no["data"]["project_id"] == "p_imp_cli"
+            assert svc.get_settings().trusted_workspaces == []
+
+            # With --trust-workspace: workspace is trusted and doctor/agent pack succeed
+            rc_yes, _, _, env_yes = _invoke_main(
+                [
+                    *prefix,
+                    "project",
+                    "import",
+                    str(bundle_zip),
+                    "--conflict",
+                    "replace",
+                    "--trust-workspace",
+                ]
+            )
+            assert rc_yes == 0 and env_yes is not None
+            assert len(svc.get_settings().trusted_workspaces) == 1
+            doc = svc.run_doctor(check_agents=True)
+            assert doc.agents is not None and doc.agents["workspace_overrides_trusted"] is True
+            assert svc.get_agent_pack("ontology-first-mate").trusted is True
+    finally:
+        svc.close()

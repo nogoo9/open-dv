@@ -802,3 +802,18 @@ def test_mode1_blocking_v6b_pii_mixed_waiver_and_preference_bypass() -> None:
     assert pref_disabled.next_action == "READY_FOR_DOWNSTREAM"
     assert pref_disabled.deterministic_energy == 0
     assert pref_disabled.evolution_lock is not None
+
+
+def test_wave_evolution_input_prior_wave_id_validation() -> None:
+    """WaveEvolutionInput.prior_wave_id accepts canonical wave-<N> IDs and rejects legacy IDs."""
+    from pydantic import ValidationError
+
+    from opendv.modeling.models import WaveEvolutionInput
+
+    assert WaveEvolutionInput().prior_wave_id is None
+    assert WaveEvolutionInput(prior_wave_id="wave-1").prior_wave_id == "wave-1"
+    assert WaveEvolutionInput(prior_wave_id="wave-12").prior_wave_id == "wave-12"
+
+    for bad_wave_id in ("", "W001", "wave-0", "wave-01", "rev-1", "wave-", "wave-1-abc"):
+        with pytest.raises(ValidationError):
+            WaveEvolutionInput(prior_wave_id=bad_wave_id)

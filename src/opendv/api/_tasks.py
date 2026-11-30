@@ -11,8 +11,12 @@ from opendv.models.errors import ErrorCode, OpenDVError
 from opendv.models.events import RunStep
 from opendv.models.policy import CegarPolicy
 from opendv.models.wire_dtos_discovery import RunStateResp
-from opendv.service.app_service import OpenDVService
-from opendv.service.workflows._run_adapters import mark_run_failed
+from opendv.service import (
+    OpenDVService,
+    bind_run_preflight_gate,
+    mark_run_failed,
+    release_project_job_lease,
+)
 
 
 def _ensure_failed_state_and_release(
@@ -39,19 +43,15 @@ def _ensure_failed_state_and_release(
             budget_turns_used=0,
             budget_tokens_used=0,
         )
+    with contextlib.suppress(OpenDVError):
+        release_project_job_lease(service.project_service, project_id, run_id)
     mark_run_failed(
-        service.state_manager,
+        service.runtime_store,
         project_id,
         state,
         error_code=error_code,
         detail=detail,
     )
-    with contextlib.suppress(OpenDVError):
-        service.state_manager.release_lease(
-            project_id,
-            lease_key=f"active_job_lease:{project_id}",
-            holder_run_id=run_id,
-        )
 
 
 class RunTaskManager:
@@ -84,6 +84,21 @@ class RunTaskManager:
             try:
                 return await coro_factory(run_id)
             except asyncio.CancelledError:
+                if started_async:
+                    with contextlib.suppress(BaseException):
+                        cur: RunStateResp | None = None
+                        with contextlib.suppress(OpenDVError):
+                            cur = service.get_run(project_id, run_id)
+                        if cur is None or cur.status in ("QUEUED", "RUNNING", "HOLD_REQUESTED"):
+                            _ensure_failed_state_and_release(
+                                service,
+                                project_id,
+                                run_id,
+                                step,
+                                policy,
+                                error_code=str(ErrorCode.AGENT_EXECUTION_FAILED),
+                                detail="Run cancelled during task cancellation or server shutdown.",
+                            )
                 raise
             except OpenDVError as exc:
                 if started_async:
@@ -110,8 +125,55 @@ class RunTaskManager:
                     )
                 raise
 
-        task: asyncio.Task[RunStateResp] = asyncio.create_task(_execute_supervised())
-        await asyncio.sleep(0)
+        with bind_run_preflight_gate() as gate:
+            task: asyncio.Task[RunStateResp] = asyncio.create_task(_execute_supervised())
+        try:
+            await asyncio.sleep(0)
+            if not task.done() and gate.deferred and not gate.event.is_set():
+                wait_gate = asyncio.create_task(gate.event.wait())
+                try:
+                    await asyncio.wait(
+                        {task, wait_gate},
+                        return_when=asyncio.FIRST_COMPLETED,
+                    )
+                finally:
+                    if not wait_gate.done():
+                        wait_gate.cancel()
+                        with contextlib.suppress(asyncio.CancelledError):
+                            await wait_gate
+        except BaseException:
+            gate.cancel_event.set()
+            task_exc: BaseException | None = None
+            if not task.done():
+                task.cancel()
+                while not task.done():
+                    with contextlib.suppress(BaseException):
+                        await asyncio.shield(task)
+            if not task.cancelled():
+                with contextlib.suppress(BaseException):
+                    task_exc = task.exception()
+            with contextlib.suppress(OpenDVError):
+                cur = service.get_run(project_id, run_id)
+                if cur.step == step and cur.status == "RUNNING":
+                    if isinstance(task_exc, OpenDVError):
+                        err_code = str(task_exc.error_code)
+                        detail = task_exc.detail
+                    elif task_exc is not None:
+                        err_code = str(ErrorCode.INTERNAL_SERVER_ERROR)
+                        detail = str(task_exc)
+                    else:
+                        err_code = str(ErrorCode.AGENT_EXECUTION_FAILED)
+                        detail = "Run launch cancelled during preflight."
+                    _ensure_failed_state_and_release(
+                        service,
+                        project_id,
+                        run_id,
+                        step,
+                        policy,
+                        error_code=err_code,
+                        detail=detail,
+                    )
+            raise
 
         if task.done():
             exc = task.exception()

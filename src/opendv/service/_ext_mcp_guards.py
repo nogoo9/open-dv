@@ -20,17 +20,21 @@ from opendv.agents.cli_subprocess_base import BASE_OS_ENV_ALLOWLIST
 from opendv.models.document_ir import ParseOptions, SourceBlob
 from opendv.models.errors import ErrorCode, OpenDVError
 from opendv.models.pii_tokenizer import mask_pii_text
-from opendv.models.sources import DocumentMap, ExternalMcpServerSpec
+from opendv.models.project_spi import ArtifactKind
+from opendv.models.sources import ExternalMcpServerSpec, SourceSummary
 from opendv.parsing.redaction import (
     is_ocr_driver_available,
     mask_page_text_with_aba_tokens,
     redact_png_boxes,
     run_pytesseract_ocr,
 )
+from opendv.project.core.service import ProjectService
 from opendv.service._mcp_ports import (
     OcrBox,
     OcrProviderFn,
-    ProjectStatePort,
+    list_all_project_artifacts,
+    load_hydrated_document_map,
+    resolve_doc_source_path_or_bytes,
 )
 from opendv.service.parsing_svc import ParsingService
 
@@ -293,20 +297,23 @@ def run_ocr_on_pdf_bytes(
 
 
 def _is_unredacted_ocr_allowed(
-    state_store: ProjectStatePort,
+    project_service: ProjectService,
     project_id: str,
-    rec: Mapping[str, Any],
+    src: SourceSummary,
     doc_id: str,
     page_number: int,
 ) -> bool:
-    if bool(rec.get("allow_unredacted_external_ocr")):
+    if src.connector_config is not None and bool(
+        src.connector_config.options.get("allow_unredacted_external_ocr")
+    ):
         return True
-    cfg = rec.get("connector_config")
-    opts = getattr(cfg, "options", None) if cfg is not None else None
-    if isinstance(opts, Mapping) and bool(opts.get("allow_unredacted_external_ocr")):
-        return True
-    for ev in state_store.list_events_or_receipts(project_id, record_kind="audit_log"):
-        payload = ev.get("payload", ev.get("payload_json", {}))
+    for env in list_all_project_artifacts(
+        project_service,
+        project_id,
+        kind=ArtifactKind.AUDIT_LOG,
+        include_payload=True,
+    ):
+        payload = env.payload
         if not isinstance(payload, Mapping):
             continue
         if payload.get("event_type") == "SCAN_APPROVED":
@@ -328,9 +335,10 @@ def resolve_doc_page_handles(
     *,
     project_id: str,
     server: ExternalMcpServerSpec,
-    state_store: ProjectStatePort,
+    project_service: ProjectService,
     source_path_resolver: Callable[[str, str], Path | None] | None = None,
     ocr_provider: OcrProviderFn | None = None,
+    wave_id: str | None = None,
 ) -> tuple[dict[str, Any], tuple[str | None, int | None], set[int]]:
     """Resolve any {"$opendv_handle": "doc_page"} objects after gating opt-in and scan consent."""
     doc_meta: list[tuple[str, int]] = []
@@ -359,34 +367,24 @@ def resolve_doc_page_handles(
                     "Invalid doc_page handle: requires doc_id and page_number >= 1.",
                     error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
                 )
-            rec = state_store.get_source_record(project_id, doc_id)
-            if rec.get("status") == "METADATA_ONLY_BINARY_ABSENT":
-                raise OpenDVError(
-                    f"Source binary absent for '{doc_id}'.",
-                    error_code=ErrorCode.SOURCE_BINARY_ABSENT,
-                )
-            dm_raw = rec.get("document_map")
-            if dm_raw is None:
-                msg = f"Source '{doc_id}' does not have a DocumentMap."
-                raise OpenDVError(msg, error_code=ErrorCode.RESOURCE_NOT_FOUND)
-            dm = dm_raw if isinstance(dm_raw, DocumentMap) else DocumentMap.model_validate(dm_raw)
+            _, src, dm, _ = load_hydrated_document_map(
+                project_service, project_id, doc_id, wave_id=wave_id
+            )
             page_spec = next((p for p in dm.pages if p.page_number == raw_page), None)
             if page_spec is None:
                 raise OpenDVError(
                     f"Page {raw_page} not found in document '{doc_id}'.",
                     error_code=ErrorCode.RESOURCE_NOT_FOUND,
                 )
-            approved = set(rec.get("approved_scan_pages") or dm.approved_scan_pages or ())
-            src_path = (
-                source_path_resolver(project_id, doc_id)
-                if source_path_resolver is not None
-                else None
+            approved = set(dm.approved_scan_pages)
+            src_path, raw_bytes = resolve_doc_source_path_or_bytes(
+                project_service,
+                project_id,
+                src,
+                source_path_resolver=source_path_resolver,
+                wave_id=wave_id,
             )
-            if src_path is None:
-                uri = str(rec.get("uri_or_filename") or "")
-                candidate = Path(uri)
-                src_path = candidate if candidate.is_file() else None
-            if src_path is None or not src_path.is_file():
+            if src_path is None and raw_bytes is None:
                 raise OpenDVError(
                     f"Source file for '{doc_id}' is missing on disk.",
                     error_code=ErrorCode.SOURCE_BINARY_ABSENT,
@@ -394,61 +392,68 @@ def resolve_doc_page_handles(
 
             png_b64: str | None = None
             masked_text = ""
-            psvc = ParsingService(allowed_roots=[src_path.parent])
-            if dm.format == "pdf":
-                ocr_text = ""
-                if page_spec.is_scanned_or_low_density:
-                    if raw_page not in approved:
-                        raise OpenDVError(
-                            f"Scanned page {raw_page} of '{doc_id}' is not in approved_scan_pages.",
-                            error_code=ErrorCode.UNREDACTED_SCAN_BLOCKED,
+            blob_ctx = (
+                SourceBlob.from_path(src_path)
+                if src_path is not None
+                else SourceBlob.from_bytes(raw_bytes or b"", filename_hint=dm.filename)
+            )
+            with blob_ctx as blob:
+                psvc = ParsingService(allowed_roots=[blob.path.parent])
+                if dm.format == "pdf":
+                    ocr_text = ""
+                    if page_spec.is_scanned_or_low_density:
+                        if raw_page not in approved:
+                            raise OpenDVError(
+                                f"Scanned page {raw_page} of '{doc_id}' is not in "
+                                "approved_scan_pages.",
+                                error_code=ErrorCode.UNREDACTED_SCAN_BLOCKED,
+                            )
+                        pdf_bytes = raw_bytes if raw_bytes is not None else blob.path.read_bytes()
+                        boxes, ocr_text, png_bytes = run_ocr_on_pdf_bytes(
+                            pdf_bytes, raw_page, ocr_provider=ocr_provider
                         )
-                    pdf_bytes = src_path.read_bytes()
-                    boxes, ocr_text, png_bytes = run_ocr_on_pdf_bytes(
-                        pdf_bytes, raw_page, ocr_provider=ocr_provider
-                    )
-                    if len(boxes) < 1 and not _is_unredacted_ocr_allowed(
-                        state_store, project_id, rec, doc_id, raw_page
-                    ):
-                        raise OpenDVError(
-                            f"Scanned page {raw_page} of '{doc_id}' lacks OCR boxes and "
-                            "allow_unredacted_external_ocr=True.",
-                            error_code=ErrorCode.UNREDACTED_SCAN_BLOCKED,
+                        if len(boxes) < 1 and not _is_unredacted_ocr_allowed(
+                            project_service, project_id, src, doc_id, raw_page
+                        ):
+                            raise OpenDVError(
+                                f"Scanned page {raw_page} of '{doc_id}' lacks OCR boxes and "
+                                "allow_unredacted_external_ocr=True.",
+                                error_code=ErrorCode.UNREDACTED_SCAN_BLOCKED,
+                            )
+                    else:
+                        png_bytes, _ = psvc.render_document_page(
+                            blob,
+                            raw_page,
+                            sink_class="MODEL_EGRESS",
+                            redaction="on",
+                            options=ParseOptions(dpi=108),
                         )
-                else:
-                    png_bytes, _ = psvc.render_document_page(
-                        src_path,
-                        raw_page,
+                        png_bytes = _fit_png_within_broker_budget(png_bytes)
+                    png_b64 = base64.b64encode(png_bytes).decode("ascii")
+                    ir = psvc.parse_document(
+                        blob,
+                        options=ParseOptions(pages=[raw_page]),
                         sink_class="MODEL_EGRESS",
                         redaction="on",
-                        options=ParseOptions(dpi=108),
                     )
-                    png_bytes = _fit_png_within_broker_budget(png_bytes)
-                png_b64 = base64.b64encode(png_bytes).decode("ascii")
-                ir = psvc.parse_document(
-                    src_path,
-                    options=ParseOptions(pages=[raw_page]),
-                    sink_class="MODEL_EGRESS",
-                    redaction="on",
-                )
-                red_txt = next(
-                    (pg.canonical_text for pg in ir.pages if pg.page_number == raw_page), ""
-                )
-                if ocr_text:
-                    masked_ocr = mask_page_text_with_aba_tokens(ocr_text)
-                    combined = f"{red_txt}\n{masked_ocr}".strip() if red_txt else masked_ocr
-                    masked_text = mask_page_text_with_aba_tokens(combined)
+                    red_txt = next(
+                        (pg.canonical_text for pg in ir.pages if pg.page_number == raw_page), ""
+                    )
+                    if ocr_text:
+                        masked_ocr = mask_page_text_with_aba_tokens(ocr_text)
+                        combined = f"{red_txt}\n{masked_ocr}".strip() if red_txt else masked_ocr
+                        masked_text = mask_page_text_with_aba_tokens(combined)
+                    else:
+                        masked_text = red_txt
                 else:
-                    masked_text = red_txt
-            else:
-                ir = psvc.parse_document(
-                    src_path,
-                    sink_class="MODEL_EGRESS",
-                    redaction="on",
-                )
-                masked_text = next(
-                    (pg.canonical_text for pg in ir.pages if pg.page_number == raw_page), ""
-                )
+                    ir = psvc.parse_document(
+                        blob,
+                        sink_class="MODEL_EGRESS",
+                        redaction="on",
+                    )
+                    masked_text = next(
+                        (pg.canonical_text for pg in ir.pages if pg.page_number == raw_page), ""
+                    )
 
             doc_meta.append((doc_id, raw_page))
             resolved_obj: dict[str, Any] = {

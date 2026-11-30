@@ -1,4 +1,4 @@
-"""Core Open-DV CLI subcommands: serve, doctor, agents, mcp, secrets, project."""
+"""Core Open-DV CLI subcommands: serve, doctor, agents, mcp, secrets."""
 
 from __future__ import annotations
 
@@ -21,11 +21,10 @@ from opendv.cli._output import (
     parse_csv_list,
     parse_json_arg,
     read_stdin_secret,
-    read_text_arg,
     render_error,
     render_success,
 )
-from opendv.models import ErrorCode, ExternalMcpServerSpec, OpenDVError, ProjectInitReq
+from opendv.models import ErrorCode, ExternalMcpServerSpec, OpenDVError
 
 _LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
 _CLI_HANDLED_EXC_TYPES: tuple[type[BaseException], ...] = (
@@ -76,6 +75,8 @@ def run_cli_action(
         err, data, instance = coerce_cli_error(exc)
         exit_code = render_error(err, json_mode=opts.json_mode, instance=instance, data=data)
         raise typer.Exit(code=exit_code) from exc
+    finally:
+        client.close()
 
     plain_text = plain_formatter(result) if plain_formatter is not None else None
     render_success(result, json_mode=opts.json_mode, plain_text=plain_text)
@@ -259,8 +260,17 @@ class McpProfileOpt(StrEnum):
     """Tool profile exposed by `opendv mcp serve`."""
 
     PROJECT = "project"
+    STATE = "state"
     PARSING = "parsing"
     ALL = "all"
+
+
+class McpCapabilityOpt(StrEnum):
+    """Capability ceiling enforced by Layer-5 `opendv mcp serve`."""
+
+    READ_ONLY = "read_only"
+    AGENT_STAGE = "agent_stage"
+    STEWARD_FULL = "steward_full"
 
 
 @mcp_app.command("serve")
@@ -269,13 +279,20 @@ def mcp_serve(
     transport: Annotated[str, typer.Option("--transport", help="MCP transport (stdio).")] = "stdio",
     profile: Annotated[
         McpProfileOpt,
-        typer.Option("--profile", help="Tool profile: project, parsing, or all."),
+        typer.Option("--profile", help="Tool profile: project, state, parsing, or all."),
     ] = McpProfileOpt.PROJECT,
+    capability: Annotated[
+        McpCapabilityOpt,
+        typer.Option(
+            "--capability",
+            help="Capability tier: read_only, agent_stage, or steward_full.",
+        ),
+    ] = McpCapabilityOpt.READ_ONLY,
     project: Annotated[
         str | None,
         typer.Option(
             "--project",
-            help="Project identifier (required for project and all profiles).",
+            help="Project identifier (required for project and all, optional for state).",
         ),
     ] = None,
     allow_root: Annotated[
@@ -307,7 +324,7 @@ def mcp_serve(
         ),
     ] = None,
 ) -> None:
-    """Serve the Open-DV lifecycle and/or stateless parsing MCP server over stdio."""
+    """Serve the Open-DV lifecycle, state, and/or stateless parsing MCP server over stdio."""
     opts = cli_context(ctx)
 
     def _fail_arg(message: str) -> None:
@@ -319,17 +336,19 @@ def mcp_serve(
     if max_inline_bytes is not None and max_inline_bytes < 1:
         _fail_arg("--max-inline-bytes must be >= 1.")
 
-    if profile == McpProfileOpt.PROJECT:
+    if profile in (McpProfileOpt.PROJECT, McpProfileOpt.STATE):
         if any(
             val is not None
             for val in (allow_root, allow_unredacted, max_inline_bytes, spill_dir)
         ):
             _fail_arg(
                 "Parsing flags (--allow-root, --allow-unredacted, --max-inline-bytes, "
-                "--spill-dir) cannot be used with --profile project."
+                f"--spill-dir) cannot be used with --profile {profile.value}."
             )
-        if project is None or not project.strip():
+        if profile == McpProfileOpt.PROJECT and (project is None or not project.strip()):
             _fail_arg("--project is required for `opendv mcp serve`.")
+        if profile == McpProfileOpt.STATE and project is not None and not project.strip():
+            _fail_arg("--project must not be blank when provided.")
     elif profile == McpProfileOpt.PARSING:
         if project is not None:
             _fail_arg("--project cannot be passed with --profile parsing.")
@@ -337,13 +356,21 @@ def mcp_serve(
         if project is None or not project.strip():
             _fail_arg("--project is required for `opendv mcp serve --profile all`.")
 
+    if allow_unredacted and capability != McpCapabilityOpt.STEWARD_FULL:
+        err = OpenDVError(
+            "--allow-unredacted requires --capability steward_full.",
+            error_code=ErrorCode.CAPABILITY_DENIED,
+            context={"capability": capability.value},
+        )
+        raise typer.Exit(code=render_error(err, json_mode=opts.json_mode))
+
     from opendv.cli.mcp_stdio import run_mcp_stdio_server
     from opendv.service.os_platform import resolve_user_state_dir
     from opendv.service.secrets import scoped_env_first
 
     eff_allow_roots: list[Path] | None = None
     eff_allow_unredacted = False
-    eff_max_inline_bytes = 65_536
+    eff_max_inline_bytes: int | None = None
     eff_spill_dir: Path | None = None
     if profile in (McpProfileOpt.PARSING, McpProfileOpt.ALL):
         eff_allow_roots = list(allow_root) if allow_root is not None else [Path.cwd()]
@@ -357,6 +384,7 @@ def mcp_serve(
         with scoped_env_first(opts.env_first):
             run_mcp_stdio_server(
                 profile=profile.value,
+                capability=capability.value,
                 project_id=project,
                 allow_roots=eff_allow_roots,
                 allow_unredacted=eff_allow_unredacted,
@@ -420,89 +448,3 @@ def secrets_delete(
 ) -> None:
     """Delete a stored secret key."""
     run_cli_action(ctx, lambda c: c.delete_secret(key))
-
-
-# ---- project ----
-project_app = typer.Typer(
-    name="project",
-    help="Create, inspect, export, and import Open-DV projects.",
-    no_args_is_help=True,
-)
-
-
-@project_app.command("init")
-def project_init(
-    ctx: typer.Context,
-    project: ProjectOpt,
-    namespace: Annotated[str, typer.Option("--namespace", help="Domain namespace URI/slug.")],
-    starter_pack: Annotated[str | None, typer.Option("--starter-pack")] = None,
-    workspace_seed: Annotated[str | None, typer.Option("--workspace-seed")] = None,
-    baseline: Annotated[
-        str | None, typer.Option("--baseline", help="Baseline ontology file.")
-    ] = None,
-    baseline_format: Annotated[str, typer.Option("--baseline-format")] = "yaml",
-) -> None:
-    """Initialize a new Open-DV project."""
-
-    def _run(client: CliClient) -> Any:
-        baseline_content = read_text_arg(baseline, label="--baseline") if baseline else None
-        req = ProjectInitReq(
-            project_id=project,
-            domain_namespace=namespace,
-            starter_pack_id=starter_pack,
-            workspace_seed_id=workspace_seed,
-            baseline_content=baseline_content,
-            baseline_format=baseline_format,  # type: ignore[arg-type]
-        )
-        return client.init_project(req)
-
-    run_cli_action(ctx, _run)
-
-
-@project_app.command("list")
-def project_list(ctx: typer.Context) -> None:
-    """List all projects in the workspace."""
-    run_cli_action(ctx, lambda c: c.list_projects())
-
-
-@project_app.command("show")
-def project_show(ctx: typer.Context, project: ProjectOpt) -> None:
-    """Show full metadata for one project."""
-    run_cli_action(ctx, lambda c: c.get_project(project))
-
-
-@project_app.command("delete")
-def project_delete(ctx: typer.Context, project: ProjectOpt) -> None:
-    """Delete a project cleanly."""
-    run_cli_action(ctx, lambda c: c.delete_project(project))
-
-
-@project_app.command("export")
-def project_export(
-    ctx: typer.Context,
-    project: ProjectOpt,
-    out: Annotated[Path, typer.Option("--out", help="Output `.opendv.zip` bundle path.")],
-    full_demo: Annotated[
-        bool, typer.Option("--full-demo", help="Include raw sources in export bundle.")
-    ] = False,
-) -> None:
-    """Export a project bundle (`core_project_state` by default)."""
-    run_cli_action(ctx, lambda c: c.export_project(project, out_path=out, full_demo=full_demo))
-
-
-@project_app.command("import")
-def project_import(
-    ctx: typer.Context,
-    bundle_zip: Annotated[Path, typer.Argument(help="Path to `.opendv.zip` archive.")],
-    conflict: Annotated[str, typer.Option("--conflict", help="fail, rename, or replace.")] = "fail",
-    trust_workspace: Annotated[
-        bool, typer.Option("--trust-workspace", help="Opt-in to trust embedded workspace agents.")
-    ] = False,
-) -> None:
-    """Import a signed `.opendv.zip` project bundle."""
-    run_cli_action(
-        ctx,
-        lambda c: c.import_project(
-            bundle_zip, conflict=conflict, trust_workspace=trust_workspace
-        ),
-    )

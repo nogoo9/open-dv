@@ -4,20 +4,21 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from collections.abc import Set as AbstractSet
-from pathlib import Path
 from typing import Any
 
 from opendv.models.errors import ErrorCode, OpenDVError
 from opendv.models.events import GroundingReceipt
 from opendv.models.ontology import CanonicalBusinessConcept, ExternalMapping
 from opendv.models.project import ProjectGlossarySpec
+from opendv.models.project_spi import ArtifactKind
 from opendv.models.sources import DocumentMap
-from opendv.service._mcp_ports import ProjectStatePort
-from opendv.service._state_records import get_latest_project_glossary_row
+from opendv.project.core.service import ProjectService
+from opendv.service._mcp_ports import list_all_project_artifacts
+from opendv.service._project_glossary import load_project_glossary
 
 
 def resolve_document_map(source_row: Mapping[str, Any]) -> DocumentMap | None:
-    """Resolve parsed DocumentMap from a hydrated source dict or raw SQLite row."""
+    """Resolve parsed DocumentMap from a hydrated mapping carrying `document_map` or JSON."""
     doc_map = source_row.get("document_map")
     if isinstance(doc_map, DocumentMap):
         return doc_map
@@ -30,61 +31,62 @@ def resolve_document_map(source_row: Mapping[str, Any]) -> DocumentMap | None:
 
 
 def build_doc_maps_by_id(
-    state_store: ProjectStatePort,
+    project_service: ProjectService,
     project_id: str,
 ) -> tuple[dict[str, DocumentMap], frozenset[str]]:
     """Index all source DocumentMaps by source_id and doc_id, tracking absent binaries."""
+    view = project_service.get_project_view(project_id)
+    by_source = {
+        art.key: art
+        for art in list_all_project_artifacts(
+            project_service,
+            project_id,
+            kind=ArtifactKind.DOCUMENT_MAP,
+            is_active_only=True,
+            include_payload=True,
+        )
+        if art.payload is not None
+    }
     doc_maps: dict[str, DocumentMap] = {}
     absent: set[str] = set()
-    for src in state_store.list_sources(project_id):
-        rec = state_store.get_source_record(project_id, src.source_id)
-        dmap = resolve_document_map(rec)
-        if dmap is None:
+    for src in view.sources:
+        art = by_source.get(src.source_id)
+        if art is None or art.payload is None:
             continue
+        dmap = DocumentMap.model_validate(art.payload)
         doc_maps[src.source_id] = dmap
         doc_maps[dmap.doc_id] = dmap
-        if str(rec.get("status")) == "METADATA_ONLY_BINARY_ABSENT":
+        if src.status == "METADATA_ONLY_BINARY_ABSENT":
             absent.add(src.source_id)
             absent.add(dmap.doc_id)
     return doc_maps, frozenset(absent)
 
 
 def collect_active_glossary_digests(
-    state_store: ProjectStatePort,
+    project_service: ProjectService,
     project_id: str,
     *,
     include_historical: bool = False,
 ) -> frozenset[str]:
     """Collect active persisted project glossary SHA-256 (latest only or all historical)."""
     if not include_historical:
-        db_path = getattr(state_store, "db_path", None)
-        spec: ProjectGlossarySpec | None = None
-        if isinstance(db_path, Path):
-            spec = get_latest_project_glossary_row(db_path, project_id)
-        else:
-            revs = state_store.list_revisions(project_id, rev_kind="project_glossary")
-            if revs:
-                latest = max(revs, key=lambda r: str(r.get("rev_key", "")))
-                raw_p = latest.get("payload", latest.get("payload_json"))
-                spec = (
-                    raw_p
-                    if isinstance(raw_p, ProjectGlossarySpec)
-                    else ProjectGlossarySpec.model_validate(raw_p)
-                )
+        spec = load_project_glossary(project_service, project_id)
         if spec is not None and spec.active and spec.sha256.strip():
             return frozenset({spec.sha256.strip().lower()})
         return frozenset()
 
     digests: set[str] = set()
-    for row in state_store.list_revisions(project_id, rev_kind="project_glossary"):
-        raw_p = row.get("payload", row.get("payload_json"))
-        spec = (
-            raw_p
-            if isinstance(raw_p, ProjectGlossarySpec)
-            else ProjectGlossarySpec.model_validate(raw_p)
-        )
-        if spec.active and spec.sha256.strip():
-            digests.add(spec.sha256.strip().lower())
+    for art in list_all_project_artifacts(
+        project_service,
+        project_id,
+        kind=ArtifactKind.PROJECT_GLOSSARY,
+        include_payload=True,
+    ):
+        if art.payload is None:
+            continue
+        hist = ProjectGlossarySpec.model_validate(art.payload)
+        if hist.active and hist.sha256.strip():
+            digests.add(hist.sha256.strip().lower())
     return frozenset(digests)
 
 

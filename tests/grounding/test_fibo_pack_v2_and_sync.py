@@ -28,7 +28,7 @@ from opendv.grounding.providers.fibo import (
 )
 from opendv.models.errors import ErrorCode, OpenDVError, ReferenceOntologyCorruptError
 from opendv.models.events import GroundingReceipt
-from opendv.models.json_hasher import dumps_jcs_bytes
+from opendv.models.json_hasher import dumps_jcs_bytes, sha256_jcs
 from opendv.models.ontology import (
     CanonicalBusinessConcept,
     ConceptAttribute,
@@ -39,7 +39,9 @@ from opendv.models.ontology import (
     OntologyRelationship,
 )
 from opendv.models.project import ProjectSettingsSnapshot, RevisionMetadata
+from opendv.models.project_spi import ArtifactKind, ArtifactWriteOp
 from opendv.models.wire_dtos_discovery import ProjectInitReq
+from opendv.project import ProjectService, SqliteProjectStore, SqliteRuntimeStore
 from opendv.service.bundles.zip_guard import safe_open_no_follow
 from opendv.service.fibo_pack_ops import (
     check_project_drift,
@@ -48,7 +50,6 @@ from opendv.service.fibo_pack_ops import (
     plan_repin_with_receipt_verification,
 )
 from opendv.service.os_platform import verify_owner_only_permissions
-from opendv.service.state_store import ProjectStateManager
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(REPO_ROOT) not in sys.path:
@@ -526,9 +527,8 @@ def test_fibo_pack_ops_install_acl_index_drift_and_r5_b1_repin(tmp_path: Path) -
     # Re-install cleanly for 3-tier drift check across all 4 target_kinds
     install_fibo_pack(src_pack, tag="2026Q3", state_dir=state_dir)
     ws = tmp_path / "ws"
-    mgr = ProjectStateManager(ws)
-    mgr.initialize()
-    proj = mgr.create_project("drift-proj", "asset_management", ProjectSettingsSnapshot())
+    opendv_home = ws / ".opendv"
+    psvc = ProjectService(SqliteProjectStore(opendv_home), SqliteRuntimeStore(opendv_home))
 
     old_sha = "1" * 64
     ont = GraphAOntology(
@@ -594,18 +594,25 @@ def test_fibo_pack_ops_install_acl_index_drift_and_r5_b1_repin(tmp_path: Path) -
             )
         ],
     )
-    mgr.save_revision(
+    ont_payload = ont.model_dump(mode="json")
+    psvc.init_project(
         "drift-proj",
-        revision_id="rev-drift-1",
-        rev_kind="ontology_version",
-        rev_key="ontology:1.0.0",
-        parent_rev_id=proj.active_ontology_rev_id,
-        payload=ont,
-        metadata=RevisionMetadata(actor="human", reason="test drift audit"),
+        "asset_management",
+        ProjectSettingsSnapshot(),
+        initial_artifacts=[
+            ArtifactWriteOp(
+                revision_id="rev-drift-1",
+                kind=ArtifactKind.ONTOLOGY,
+                key="default",
+                wave_id="wave-1",
+                content_sha256=sha256_jcs(ont_payload),
+                payload=ont_payload,
+                metadata=RevisionMetadata(actor="human", reason="test drift audit"),
+            )
+        ],
     )
-    mgr.update_project_pointers("drift-proj", active_ontology_rev_id="rev-drift-1")
 
-    report = check_project_drift(mgr, "drift-proj", tag="2026Q3", state_dir=state_dir)
+    report = check_project_drift(psvc, "drift-proj", tag="2026Q3", state_dir=state_dir)
     assert report.pack_sha256_orig == old_sha
     assert report.pack_sha256_new == expected_sha
     assert report.repin_deltas_applied == 0
@@ -619,14 +626,16 @@ def test_fibo_pack_ops_install_acl_index_drift_and_r5_b1_repin(tmp_path: Path) -
 
     # M2 Step 8: live apply_repin=True executes 36-op repin deltas for deprecated_with_replacement items
     repin_report = check_project_drift(
-        mgr, "drift-proj", tag="2026Q3", state_dir=state_dir, apply_repin=True,
+        psvc, "drift-proj", tag="2026Q3", state_dir=state_dir, apply_repin=True,
     )
     assert repin_report.repin_deltas_applied == 3
-    repinned_proj = mgr.get_project("drift-proj")
+    repinned_proj = psvc.get_project_view("drift-proj")
     assert repinned_proj.active_ontology_rev_id is not None
     assert repinned_proj.active_ontology_rev_id != "rev-drift-1"
-    repinned_rev = mgr.get_revision("drift-proj", repinned_proj.active_ontology_rev_id)
-    repinned_ont = GraphAOntology.model_validate(repinned_rev["payload"])
+    repinned_rev = psvc.get_artifact(
+        "drift-proj", revision_id=repinned_proj.active_ontology_rev_id
+    )
+    repinned_ont = GraphAOntology.model_validate(repinned_rev.payload)
     repinned_bond = next(c for c in repinned_ont.concepts if c.concept_uri == "urn:opendv:concept:bond")
     assert {m.standard_uri for m in repinned_bond.external_mappings} == {
         new_cls,
@@ -637,9 +646,9 @@ def test_fibo_pack_ops_install_acl_index_drift_and_r5_b1_repin(tmp_path: Path) -
     assert repinned_ont.enumerations[0].standard_uri == removed_cls
 
     # Pre-Step-4 project with active_ontology_rev_id is None returns empty 0-item report
-    mgr.create_project("empty-rev-proj", "asset_management", ProjectSettingsSnapshot())
+    psvc.init_project("empty-rev-proj", "asset_management", ProjectSettingsSnapshot())
     empty_report = check_project_drift(
-        mgr, "empty-rev-proj", tag="2026Q3", state_dir=state_dir, apply_repin=True,
+        psvc, "empty-rev-proj", tag="2026Q3", state_dir=state_dir, apply_repin=True,
     )
     assert empty_report.items == []
     assert empty_report.repin_deltas_applied == 0
@@ -944,9 +953,8 @@ def test_fibo_pack_ops_rejects_junctions_and_deprecated_chain_terminals(tmp_path
 
     state_dir = tmp_path / "user_state"
     ws = tmp_path / "ws"
-    mgr = ProjectStateManager(ws)
-    mgr.initialize()
-    proj = mgr.create_project("chain-proj", "asset_management", ProjectSettingsSnapshot())
+    opendv_home = ws / ".opendv"
+    psvc = ProjectService(SqliteProjectStore(opendv_home), SqliteRuntimeStore(opendv_home))
     ont = GraphAOntology(
         ontology_version="1.0.0",
         domain_namespace="asset_management",
@@ -998,16 +1006,23 @@ def test_fibo_pack_ops_rejects_junctions_and_deprecated_chain_terminals(tmp_path
             ),
         ],
     )
-    mgr.save_revision(
+    ont_payload = ont.model_dump(mode="json")
+    psvc.init_project(
         "chain-proj",
-        revision_id="rev-chain-1",
-        rev_kind="ontology_version",
-        rev_key="ontology:1.0.0",
-        parent_rev_id=proj.active_ontology_rev_id,
-        payload=ont,
-        metadata=RevisionMetadata(actor="human", reason="test chain drift"),
+        "asset_management",
+        ProjectSettingsSnapshot(),
+        initial_artifacts=[
+            ArtifactWriteOp(
+                revision_id="rev-chain-1",
+                kind=ArtifactKind.ONTOLOGY,
+                key="default",
+                wave_id="wave-1",
+                content_sha256=sha256_jcs(ont_payload),
+                payload=ont_payload,
+                metadata=RevisionMetadata(actor="human", reason="test chain drift"),
+            )
+        ],
     )
-    mgr.update_project_pointers("chain-proj", active_ontology_rev_id="rev-chain-1")
 
     try:
         # 1. install_fibo_pack & check_project_drift(pack_file=...) must reject junction parents
@@ -1016,7 +1031,7 @@ def test_fibo_pack_ops_rejects_junctions_and_deprecated_chain_terminals(tmp_path
         assert exc_inst.value.error_code == ErrorCode.ARCHIVE_SECURITY_VIOLATION
 
         with pytest.raises(OpenDVError) as exc_drift_src:
-            check_project_drift(mgr, "chain-proj", pack_file=junc_src_dir / src_pack.name)
+            check_project_drift(psvc, "chain-proj", pack_file=junc_src_dir / src_pack.name)
         assert exc_drift_src.value.error_code == ErrorCode.ARCHIVE_SECURITY_VIOLATION
     finally:
         _remove_dir_link(junc_src_dir)
@@ -1024,7 +1039,7 @@ def test_fibo_pack_ops_rejects_junctions_and_deprecated_chain_terminals(tmp_path
     # 2. Install cleanly and verify replacement chain semantics
     resp = install_fibo_pack(src_pack, tag="2026Q3", state_dir=state_dir)
     installed_path = Path(resp.installed_pack_path or "")
-    report = check_project_drift(mgr, "chain-proj", tag="2026Q3", state_dir=state_dir)
+    report = check_project_drift(psvc, "chain-proj", tag="2026Q3", state_dir=state_dir)
     by_concept = {it.target_id: (it.tier, it.replacement_uri) for it in report.items}
     assert by_concept["urn:opendv:concept:dead_chain"] == ("removed_or_split", None)
     assert by_concept["urn:opendv:concept:live_chain"] == (

@@ -18,12 +18,12 @@ from opendv.agents.ports import AgentHarnessPort, AgentTurnRequest
 from opendv.models import WorkspaceSettings
 from opendv.models.diagnostics import ClarificationQuestion, DocumentCitationRef, KeyTierEnum
 from opendv.models.events import AuditLogRecord, OcrPageReceipt
-from opendv.models.project import BundleManifest
+from opendv.models.project import BundleManifest, RevisionMetadata
+from opendv.models.project_spi import ArtifactKind, ProjectChangeSet, SourceMutation
 from opendv.models.sources import (
     ColumnProfile,
     ConnectorConfigPayload,
     SourceProfile,
-    TableIndexEntry,
     TableProfile,
 )
 from opendv.models.vault_ir import (
@@ -62,6 +62,8 @@ from opendv.service.app_service import OpenDVService
 from opendv.service.bundles.exporter import export_project_bundle
 from opendv.service.os_platform import resolve_user_state_dir
 from opendv.service.settings_store import SettingsStore
+from opendv.service.workflows._discovery_source_ops import commit_source_mutation
+from opendv.service.workflows._discovery_wave_ops import make_json_write_op
 from tests.api._api_test_helpers import (
     PUBLIC_AM,
     build_wave1_am_draft,
@@ -405,13 +407,14 @@ def build_v2_golden_bundle(output_path: Path, project_id: str = "am-golden-w1") 
             svc.migrate_target(project_id, StorageTargetReq(target_id="duckdb_local"))
 
             # Register metadata-only databricks_uc source referencing a secret (0 secret values stored).
-            svc.state_manager.upsert_source(
-                project_id,
+            commit_source_mutation(
+                svc.project_service,
+                project_id=project_id,
                 source_id="src_dbx_meta",
                 kind="databricks_uc",
                 uri_or_filename="https://adb-golden.example.azuredatabricks.net",
                 binary_sha256=None,
-                connector_config=ConnectorConfigPayload(
+                cfg=ConnectorConfigPayload(
                     adapter_id="databricks_uc",
                     display_name="Unity Catalog IBOR Gold",
                     uri_or_path="https://adb-golden.example.azuredatabricks.net",
@@ -425,73 +428,101 @@ def build_v2_golden_bundle(output_path: Path, project_id: str = "am-golden-w1") 
                     table_count=0,
                     tables=[],
                 ),
-                document_map=None,
+                doc_map=None,
                 tables_index=[],
                 approved_scan_pages=[],
+                req_wave_id=None,
+                reason="Register metadata-only databricks_uc source",
             )
 
             # Normalize local file URIs to portable POSIX paths before exporting core bundle.
+            t_idx_all = svc.discovery.list_tables_index(project_id)
+            norm_mutations: list[SourceMutation] = []
             for src in svc.list_sources(project_id):
                 if src.kind == "databricks_uc":
                     continue
-                rec = svc.state_manager.get_source_record(project_id, src.source_id)
                 rel_name = Path(src.uri_or_filename).name
                 portable_rel = f"data/public_am/{rel_name}"
-                cfg = (src.connector_config or ConnectorConfigPayload(adapter_id=src.kind, display_name=src.kind)).model_copy(
-                    update={"uri_or_path": portable_rel}
-                )
-                prof_raw = rec.get("profile")
-                prof = (
-                    prof_raw
-                    if isinstance(prof_raw, SourceProfile)
-                    else SourceProfile.model_validate(prof_raw)
-                )
-                svc.state_manager.upsert_source(
-                    project_id,
-                    source_id=src.source_id,
-                    kind=src.kind,
-                    uri_or_filename=portable_rel,
-                    binary_sha256=rec.get("binary_sha256"),
-                    connector_config=cfg,
-                    status=src.status,
-                    profile=prof,
-                    document_map=rec.get("document_map"),
-                    tables_index=[
-                        t if isinstance(t, TableIndexEntry) else TableIndexEntry.model_validate(t)
-                        for t in (rec.get("tables_index") or [])
-                    ],
-                    approved_scan_pages=list(rec.get("approved_scan_pages") or []),
+                cfg = (
+                    src.connector_config
+                    or ConnectorConfigPayload(adapter_id=src.kind, display_name=src.kind)
+                ).model_copy(update={"uri_or_path": portable_rel})
+                try:
+                    att_env = svc.project_service.get_artifact(
+                        project_id,
+                        kind=ArtifactKind.SOURCE_ATTACHMENT,
+                        key=src.source_id,
+                        include_payload=False,
+                    )
+                    bin_sha = att_env.content_sha256
+                except Exception:
+                    bin_sha = None
+                norm_mutations.append(
+                    SourceMutation(
+                        action="upsert",
+                        source_id=src.source_id,
+                        kind=src.kind,
+                        uri_or_filename=portable_rel,
+                        binary_sha256=bin_sha,
+                        connector_config=cfg.model_dump(mode="json"),
+                        status=src.status,
+                        table_count=src.table_count,
+                        page_count=src.page_count or 0,
+                        tables_index=[
+                            t.model_dump(mode="json")
+                            for t in t_idx_all
+                            if t.source_id == src.source_id
+                        ],
+                        approved_scan_pages=list(src.approved_scan_pages),
+                        attached_at=src.attached_at,
+                    )
                 )
 
+            view = svc.project_service.get_project_view(project_id)
             p4_sha = dm_pdf.pages[3].canonical_text_sha256 or ""
-            svc.state_manager.append_event_or_receipt(
-                project_id,
-                record_kind="ocr_receipt",
-                run_id=None,
-                payload=OcrPageReceipt(
-                    receipt_id="ocr-p4-golden",
-                    doc_id=s_pdf.source_id,
-                    page_number=4,
-                    ocr_text_masked="Custody fee schedule table extracted cleanly.",
-                    content_sha256=p4_sha,
-                    ocr_box_count=1,
-                ),
-            )
-            svc.state_manager.append_event_or_receipt(
-                project_id,
-                record_kind="audit_log",
-                run_id=None,
-                payload=AuditLogRecord(
-                    event_type="GOLDEN_BUNDLE_BUILT",
-                    actor="system",
-                    step="step7",
-                    summary="Golden Wave 1 core project bundle built from public_am.",
-                    details={"ontology_version": "1.0.0", "wave": "W001"},
-                ),
+            meta_sys = RevisionMetadata(actor="system", reason="golden bundle fixture")
+            svc.project_service.commit_changeset(
+                ProjectChangeSet(
+                    project_id=project_id,
+                    required_lease_epoch=view.lease_fence_epoch,
+                    source_mutations=norm_mutations,
+                    artifact_writes=[
+                        make_json_write_op(
+                            revision_id="ocr-p4-golden",
+                            kind=ArtifactKind.OCR_RECEIPT,
+                            key=s_pdf.source_id,
+                            wave_id=view.open_wave_id,
+                            payload=OcrPageReceipt(
+                                receipt_id="ocr-p4-golden",
+                                doc_id=s_pdf.source_id,
+                                page_number=4,
+                                ocr_text_masked="Custody fee schedule table extracted cleanly.",
+                                content_sha256=p4_sha,
+                                ocr_box_count=1,
+                            ),
+                            metadata=meta_sys,
+                        ),
+                        make_json_write_op(
+                            revision_id="audit-golden-built",
+                            kind=ArtifactKind.AUDIT_LOG,
+                            key="golden-built",
+                            wave_id=None,
+                            payload=AuditLogRecord(
+                                event_type="GOLDEN_BUNDLE_BUILT",
+                                actor="system",
+                                step="step7",
+                                summary="Golden Wave 1 core project bundle built from public_am.",
+                                details={"ontology_version": "1.0.0", "wave": "W001"},
+                            ),
+                            metadata=meta_sys,
+                        ),
+                    ],
+                )
             )
 
             _, manifest = export_project_bundle(
-                svc.state_manager,
+                svc.project_service,
+                svc.runtime_store,
                 project_id,
                 output_path,
                 mode="core_project_state",

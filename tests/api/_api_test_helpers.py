@@ -993,13 +993,10 @@ async def wait_run_via_sse(
 
 
 def load_project_profiles(svc: OpenDVService, project_id: str) -> list[SourceProfile]:
-    profs: list[SourceProfile] = []
-    for s in svc.list_sources(project_id):
-        rec = svc.state_manager.get_source_record(project_id, s.source_id)
-        prof = SourceProfile.model_validate(rec["profile"])
-        if prof.tables:
-            profs.append(prof)
-    return profs
+    from opendv.service._mcp_ports import load_source_profiles_for_wave
+
+    _, profs = load_source_profiles_for_wave(svc.project_service, project_id)
+    return [prof for prof in profs if prof.tables]
 
 
 def build_wave2_commit_ops(sources: list[dict[str, Any]]) -> list[AddConcept]:

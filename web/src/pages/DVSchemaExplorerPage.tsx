@@ -59,7 +59,7 @@ export function DVSchemaExplorerPage() {
 	useEffect(() => {
 		if (!pid) return;
 		const ac = new AbortController();
-		if (activeProject?.active_wave_id && !vaultIr) {
+		if (activeProject?.active_vault_ir_rev_id && !vaultIr) {
 			void api
 				.getVaultIr(pid, ac.signal)
 				.then((ir) => {
@@ -78,7 +78,13 @@ export function DVSchemaExplorerPage() {
 			})
 			.catch(() => undefined);
 		return () => ac.abort();
-	}, [pid, activeProject?.active_wave_id, vaultIr, setVaultIr, setLastProblem]);
+	}, [
+		pid,
+		activeProject?.active_vault_ir_rev_id,
+		vaultIr,
+		setVaultIr,
+		setLastProblem,
+	]);
 
 	const waveChipLabel =
 		vaultIr && vaultIr.wave_number >= 2

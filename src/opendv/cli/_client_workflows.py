@@ -15,7 +15,6 @@ from opendv.cli._client_grounding import execute_fibo_sync, execute_ground_ontol
 from opendv.cli._output import CliHandledError
 from opendv.models import (
     AntiPatternJustification,
-    CertifiedVaultIR,
     ErrorCode,
     FiboQueryReq,
     FiboQueryResp,
@@ -25,7 +24,6 @@ from opendv.models import (
     HoldAnswersReq,
     HorizonActionReq,
     MigrationApplyResp,
-    NextActionEnum,
     OntologyCommitReq,
     OntologyConstructReq,
     OntologyGroundReq,
@@ -33,7 +31,6 @@ from opendv.models import (
     OntologyValidateReq,
     OntologyValidationResp,
     OpenDVError,
-    ProjectState,
     RunControlReq,
     RunEventLogPage,
     RunStateResp,
@@ -57,11 +54,16 @@ _TERMINAL_OR_HOLD = frozenset({"COMPLETED", "FAILED", "HOLD_CHECKPOINTED", "UNCE
 
 def proj_route(project_id: str, suffix: str = "") -> str:
     """Build `/api/v1/projects/{project_id}{suffix}` with URL-escaped identifier."""
-    return f"/api/v1/projects/{quote(project_id, safe='')}{suffix}"
+    return f"/api/v1/projects/{esc_non_blank(project_id, 'project_id')}{suffix}"
 
 
-def esc(val: str) -> str:
-    """URL-escape a path segment cleanly."""
+def esc_non_blank(val: str, label: str) -> str:
+    """Reject blank path-segment identifiers with SYNTAX_INVALID_ARGUMENT and URL-escape."""
+    if not val.strip():
+        raise OpenDVError(
+            f"{label} must not be blank.",
+            error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
+        )
     return quote(val, safe="")
 
 
@@ -227,7 +229,7 @@ class CliWorkflowMixin:
             lambda s: s.get_ontology_run(project_id, run_id),
             RunStateResp,
             "GET",
-            proj_route(project_id, f"/ontology/runs/{esc(run_id)}"),
+            proj_route(project_id, f"/ontology/runs/{esc_non_blank(run_id, 'run_id')}"),
         )
 
     def start_ontology_construct(
@@ -252,7 +254,7 @@ class CliWorkflowMixin:
             lambda s: s.control_ontology_run(project_id, run_id, req),
             RunStateResp,
             "POST",
-            proj_route(project_id, f"/ontology/runs/{esc(run_id)}/controls"),
+            proj_route(project_id, f"/ontology/runs/{esc_non_blank(run_id, 'run_id')}/controls"),
             json_body=req.model_dump(mode="json"),
         )
 
@@ -264,7 +266,7 @@ class CliWorkflowMixin:
             lambda s: s.answer_ontology_hold(project_id, run_id, req),
             project_id,
             "POST",
-            proj_route(project_id, f"/ontology/runs/{esc(run_id)}/answers"),
+            proj_route(project_id, f"/ontology/runs/{esc_non_blank(run_id, 'run_id')}/answers"),
             wait=wait,
             poll_fn=self.get_ontology_run,
             json_body=req.model_dump(mode="json"),
@@ -276,7 +278,7 @@ class CliWorkflowMixin:
         """Run grounded FIBO reference Q&A."""
         path = (
             proj_route(project_id, "/ontology/fibo-qa")
-            if project_id
+            if project_id is not None
             else "/api/v1/ontology/fibo-qa"
         )
         return self._call(
@@ -345,7 +347,7 @@ class CliWorkflowMixin:
             lambda s: s.get_vault_run(project_id, run_id),
             RunStateResp,
             "GET",
-            proj_route(project_id, f"/runs/{esc(run_id)}"),
+            proj_route(project_id, f"/runs/{esc_non_blank(run_id, 'run_id')}"),
         )
 
     def get_vault_status(
@@ -356,54 +358,24 @@ class CliWorkflowMixin:
         holds_only: bool = False,
     ) -> VaultStatusResp:
         """Fetch Step 6 vault governance, active wave, open Holds, and waived rules."""
-        if not self.is_remote:
-            return self.service().get_vault_status(
-                project_id, run_id=run_id, holds_only=holds_only
-            )
-
-        proj = ProjectState.model_validate(self._http("GET", proj_route(project_id)).json())
-        runs = self.list_runs(project_id, step="step6")
-        selected: RunStateResp | None = None
+        params: dict[str, str | bool] = {}
         if run_id is not None:
-            selected = next((r for r in runs if r.run_id == run_id), None)
-            if selected is None:
-                raise OpenDVError(
-                    f"Step 6 run '{run_id}' not found in project '{project_id}'.",
-                    error_code=ErrorCode.RESOURCE_NOT_FOUND,
-                )
-        elif runs:
-            selected = runs[0]
-
-        next_action: NextActionEnum | None = None
-        if selected is not None:
-            action_map: dict[str, NextActionEnum] = {
-                "HOLD_CHECKPOINTED": "ASK_HUMAN_HOLD",
-                "COMPLETED": "READY_FOR_DOWNSTREAM",
-                "FAILED": "FAILED",
-                "UNCERTIFIED_DRAFT": "REPAIR_DRAFT_IR",
-            }
-            next_action = action_map.get(selected.status)
-
-        waived_rules: list[AntiPatternJustification] = []
-        if not holds_only and proj.active_wave_id is not None:
-            ir = CertifiedVaultIR.model_validate(
-                self._http("GET", proj_route(project_id, "/vault/ir")).json()
-            )
-            waived_rules = list(ir.justifications)
-
-        return VaultStatusResp(
-            project_id=proj.project_id,
-            active_wave_id=proj.active_wave_id,
-            run_id=selected.run_id if selected is not None else None,
-            status=selected.status if selected is not None else None,
-            next_action=next_action,
-            open_holds=list(selected.pending_questions) if selected is not None else [],
-            waived_rules=waived_rules,
+            params["run_id"] = run_id
+        if holds_only:
+            params["holds_only"] = True
+        return self._call(
+            lambda s: s.get_vault_status(
+                project_id, run_id=run_id, holds_only=holds_only
+            ),
+            VaultStatusResp,
+            "GET",
+            proj_route(project_id, "/vault/status"),
+            params=params or None,
         )
 
     def list_runs(self, project_id: str, *, step: str | None = None) -> list[RunStateResp]:
         """List runs recorded for a project."""
-        params = {"step": step} if step else None
+        params = {"step": step} if step is not None else None
         return self._call_list(
             lambda s: s.list_runs(project_id, step=step),  # type: ignore[arg-type]
             RunStateResp,
@@ -426,13 +398,17 @@ class CliWorkflowMixin:
             json_body=req.model_dump(mode="json"),
         )
 
-    def verify_vault(self, project_id: str) -> VaultVerifyResp:
+    def verify_vault(
+        self, project_id: str, *, wave_id: str | None = None
+    ) -> VaultVerifyResp:
         """Run deterministic DV2 verifier gate; fail closed with exit 2 on failure."""
+        params = {"wave_id": wave_id} if wave_id is not None else None
         result = self._call(
-            lambda s: s.verify_vault(project_id),
+            lambda s: s.verify_vault(project_id, wave_id=wave_id),
             VaultVerifyResp,
             "POST",
             proj_route(project_id, "/vault/verify"),
+            params=params,
         )
         if not result.passed:
             raise CliHandledError(
@@ -465,7 +441,7 @@ class CliWorkflowMixin:
             lambda s: s.submit_vault_decisions(project_id, run_id, req),
             project_id,
             "POST",
-            proj_route(project_id, f"/runs/{esc(run_id)}/decisions"),
+            proj_route(project_id, f"/runs/{esc_non_blank(run_id, 'run_id')}/decisions"),
             wait=wait,
             poll_fn=self.get_vault_run,
             json_body=req.model_dump(mode="json"),
@@ -475,11 +451,12 @@ class CliWorkflowMixin:
         self, project_id: str, run_id: str, req: RunControlReq
     ) -> RunStateResp:
         """Send live control action to a Step 6 vault build run."""
+        escaped = esc_non_blank(run_id, "run_id")
         if self.is_remote:
             return RunStateResp.model_validate(
                 self._http(
                     "POST",
-                    proj_route(project_id, f"/runs/{esc(run_id)}/controls"),
+                    proj_route(project_id, f"/runs/{escaped}/controls"),
                     json_body=req.model_dump(mode="json"),
                 ).json()
             )
@@ -493,7 +470,7 @@ class CliWorkflowMixin:
             lambda s: s.submit_horizon_steering(project_id, run_id, req),
             project_id,
             "POST",
-            proj_route(project_id, f"/runs/{esc(run_id)}/horizon"),
+            proj_route(project_id, f"/runs/{esc_non_blank(run_id, 'run_id')}/horizon"),
             wait=wait,
             poll_fn=self.get_vault_run,
             json_body=req.model_dump(mode="json"),
@@ -515,7 +492,7 @@ class CliWorkflowMixin:
             lambda s: s.get_run_logs(project_id, run_id, since_seq=since_seq, limit=limit),
             RunEventLogPage,
             "GET",
-            proj_route(project_id, f"/runs/{esc(run_id)}/logs"),
+            proj_route(project_id, f"/runs/{esc_non_blank(run_id, 'run_id')}/logs"),
             params=params,
         )
 

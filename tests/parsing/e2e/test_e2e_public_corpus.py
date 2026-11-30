@@ -470,7 +470,8 @@ def test_t1_repo_am_sample_pdfs_src_matrix_and_golden_bundle(
     assert len(ground_resp.tables) >= 1
     assert sum(len(t.columns) for t in ground_resp.tables) >= 1
     _ont, _profs, _cl, _lock, _cert, _waivers, vctx = load_verifier_inputs(
-        svc.state_manager,
+        svc.project_service,
+        svc.runtime_store,
         e2e_workspace.workspace,
         "am-golden-w1",
     )

@@ -29,6 +29,7 @@ from opendv.models.ontology_deltas import AddConcept
 from opendv.models.pii_tokenizer import PII_TOKEN_RE
 from opendv.models.policy import HarnessBudget
 from opendv.models.project import HarnessProvider, ProjectSettingsSnapshot
+from opendv.models.project_spi import ArtifactKind
 from opendv.models.sources import SourceProfile
 from opendv.models.vault_ir import (
     BusinessKeyPart,
@@ -296,7 +297,7 @@ def test_patch_and_put_project_settings_validation_and_persistence(tmp_path: Pat
         assert r_hints.status_code in (400, 422)
         assert r_hints.json()["error_code"] == ErrorCode.SYNTAX_INVALID_ARGUMENT.value
         with pytest.raises(OpenDVError) as exc_hints:
-            svc.projects.update_project_settings(
+            svc.update_project_settings(
                 "proj-settings",
                 ProjectSettingsSnapshot(business_context_hints=over_hints),
             )
@@ -313,7 +314,7 @@ def test_patch_and_put_project_settings_validation_and_persistence(tmp_path: Pat
         assert r_strict.status_code in (400, 422)
         assert r_strict.json()["error_code"] == ErrorCode.SYNTAX_INVALID_ARGUMENT.value
         with pytest.raises(OpenDVError) as exc_strict:
-            svc.projects.update_project_settings(
+            svc.update_project_settings(
                 "proj-settings",
                 ProjectSettingsSnapshot(
                     cegar_policy="strict",
@@ -331,7 +332,7 @@ def test_patch_and_put_project_settings_validation_and_persistence(tmp_path: Pat
         assert r_rule.status_code in (400, 422)
         assert r_rule.json()["error_code"] == ErrorCode.SYNTAX_INVALID_ARGUMENT.value
         with pytest.raises(OpenDVError) as exc_rule:
-            svc.projects.update_project_settings(
+            svc.update_project_settings(
                 "proj-settings",
                 ProjectSettingsSnapshot(
                     modeling_preferences=ModelingPreferences(disabled_v6b_blocks=["DV-AP-999"])
@@ -374,7 +375,7 @@ def test_proving_sample_cache_lifecycle_auto_invalidation_and_bundle_exclusion(
 
     project_id = "proj-proving"
     svc.init_project(ProjectInitReq(project_id=project_id, domain_namespace="retail"))
-    svc.projects.update_project_settings(
+    svc.update_project_settings(
         project_id,
         ProjectSettingsSnapshot(proving_sample_rows=3, real_row_proving=True),
     )
@@ -394,9 +395,9 @@ def test_proving_sample_cache_lifecycle_auto_invalidation_and_bundle_exclusion(
         content=sqlite_bytes,
     )
 
-    # Sidecar files created under .opendv/projects/<id>/proving_samples/<source_id>.json
-    duck_cache_path = proving_sample_path(svc.state_manager, project_id, duck_sum.source_id)
-    sqlite_cache_path = proving_sample_path(svc.state_manager, project_id, sqlite_sum.source_id)
+    # Sidecar files created under .opendv/.runtime/projects/<id>/proving_samples/<source_id>.json
+    duck_cache_path = proving_sample_path(svc.runtime_store, project_id, duck_sum.source_id)
+    sqlite_cache_path = proving_sample_path(svc.runtime_store, project_id, sqlite_sum.source_id)
     assert duck_cache_path.is_file()
     assert sqlite_cache_path.is_file()
 
@@ -427,14 +428,16 @@ def test_proving_sample_cache_lifecycle_auto_invalidation_and_bundle_exclusion(
 
     profiles = [
         SourceProfile.model_validate(
-            svc.state_manager.get_source_record(project_id, s.source_id)["profile"]
+            svc.get_artifact(
+                project_id, kind=ArtifactKind.SOURCE_PROFILE, key=s.source_id
+            ).payload
         )
         for s in svc.list_sources(project_id)
     ]
 
     # Matching load returns cached rows + completeness flags
     loaded_rows, loaded_flags = load_cached_proving_samples(
-        svc.state_manager,
+        svc.runtime_store,
         svc.secret_store,
         project_id,
         profiles,
@@ -448,7 +451,7 @@ def test_proving_sample_cache_lifecycle_auto_invalidation_and_bundle_exclusion(
 
     # Auto-invalidation 1: proving_sample_rows change
     rows_lim, flags_lim = load_cached_proving_samples(
-        svc.state_manager,
+        svc.runtime_store,
         svc.secret_store,
         project_id,
         profiles,
@@ -474,7 +477,7 @@ def test_proving_sample_cache_lifecycle_auto_invalidation_and_bundle_exclusion(
         ]
         mutated_profiles.append(prof.model_copy(update={"tables": mutated_tables}))
     rows_fp, flags_fp = load_cached_proving_samples(
-        svc.state_manager,
+        svc.runtime_store,
         svc.secret_store,
         project_id,
         mutated_profiles,
@@ -492,7 +495,7 @@ def test_proving_sample_cache_lifecycle_auto_invalidation_and_bundle_exclusion(
     assert compute_salt_digest(rotated_salt) != compute_salt_digest(orig_salt)
     svc.secret_store.set_secret(salt_key, rotated_salt)
     rows_salt, flags_salt = load_cached_proving_samples(
-        svc.state_manager,
+        svc.runtime_store,
         svc.secret_store,
         project_id,
         profiles,
@@ -545,7 +548,8 @@ async def test_wave1_pre_cert_waiver_and_vault_build_hydration(tmp_path: Path) -
     assert "TRUSTED_GUIDE_MARKER_2026" in expected_guide_text
 
     proj = boot_svc.init_project(ProjectInitReq(project_id=project_id, domain_namespace="retail"))
-    assert proj.active_wave_id is None
+    assert proj.open_wave_id == "wave-1"
+    assert proj.latest_sealed_wave_id is None
     assert proj.active_ontology_rev_id is not None
 
     prefs = ModelingPreferences(
@@ -553,7 +557,7 @@ async def test_wave1_pre_cert_waiver_and_vault_build_hydration(tmp_path: Path) -
         surrogate_key_strategy="allow_with_bkcc_note",
     )
     hints_text = "Customer retail operational feed uses integer id locally; keep region_code in sat."
-    boot_svc.projects.update_project_settings(
+    boot_svc.update_project_settings(
         project_id,
         ProjectSettingsSnapshot(
             modeling_preferences=prefs,
@@ -603,7 +607,7 @@ async def test_wave1_pre_cert_waiver_and_vault_build_hydration(tmp_path: Path) -
         ),
     )
 
-    # Wave-1 pre-certification waiver while active_wave_id is still None
+    # Wave-1 pre-certification waiver while Wave 1 is still OPEN (unsealed)
     waiver = boot_svc.vault.submit_vault_waiver(
         project_id,
         WaiverSubmitReq(
@@ -616,8 +620,12 @@ async def test_wave1_pre_cert_waiver_and_vault_build_hydration(tmp_path: Path) -
     assert waiver.waiver_id.startswith("WAIV-")
     assert waiver.rule_id == "DV-AP-003"
     assert waiver.entity_name == "hub_customer"
-    assert boot_svc.get_project(project_id).active_wave_id is None
-    waiver_revs = boot_svc.state_manager.list_revisions(project_id, rev_kind="vault_waiver")
+    cur_proj = boot_svc.get_project(project_id)
+    assert cur_proj.open_wave_id == "wave-1"
+    assert cur_proj.latest_sealed_wave_id is None
+    waiver_revs = boot_svc.list_artifacts(
+        project_id, kind=ArtifactKind.VAULT_WAIVER, include_payload=True
+    ).items
     assert len(waiver_revs) == 1
 
     # Build DraftVaultIR for deterministic AgentHarnessPort
@@ -720,7 +728,8 @@ async def test_wave1_pre_cert_waiver_and_vault_build_hydration(tmp_path: Path) -
 
     # Confirm verifier input hydration before build_vault
     _, _, _, _, _, _, hydrated_ctx = load_verifier_inputs(
-        svc.state_manager,
+        svc.project_service,
+        svc.runtime_store,
         ws,
         project_id,
         secret_store=svc.secret_store,
@@ -751,7 +760,7 @@ async def test_wave1_pre_cert_waiver_and_vault_build_hydration(tmp_path: Path) -
     assert "allow_with_bkcc_note" in ship_req.prompt
     assert hints_text in ship_req.prompt
 
-    cegar_res = load_cegar_result(svc.state_manager, project_id, run6.run_id)
+    cegar_res = load_cegar_result(svc.runtime_store, project_id, run6.run_id)
     assert cegar_res is not None
     assert cegar_res.status == "CERTIFIED"
     assert cegar_res.modeling_guide_sha256 == expected_guide_sha
@@ -771,7 +780,8 @@ async def test_wave1_pre_cert_waiver_and_vault_build_hydration(tmp_path: Path) -
     vault_status = svc.vault.get_vault_status(project_id)
     assert vault_status.next_action == "READY_FOR_DOWNSTREAM"
     assert vault_status.status == "CERTIFIED"
-    assert vault_status.active_wave_id is not None
+    assert vault_status.open_wave_id == "wave-1"
+    assert vault_status.certification_status == "CERTIFIED"
     assert any(
         w.waiver_id == waiver.waiver_id
         and w.rule_id == "DV-AP-003"

@@ -263,6 +263,7 @@ def cli_runner(e2e_workspace: E2EWorkspace) -> Callable[..., CliResult]:
 async def open_mcp_session(
     profile: str = "parsing",
     *,
+    capability: str | None = None,
     workspace: E2EWorkspace | None = None,
     project: str | None = None,
     allow_roots: Sequence[Path] | None = None,
@@ -276,6 +277,8 @@ async def open_mcp_session(
     args = ["-m", "opendv.cli", "mcp", "serve", "--transport", "stdio"]
     if profile != "project" or explicit_profile_flag:
         args.extend(["--profile", profile])
+    if capability is not None:
+        args.extend(["--capability", capability])
     if project is not None:
         args.extend(["--project", project])
     if allow_roots is not None:

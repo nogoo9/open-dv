@@ -1169,6 +1169,17 @@
               }
             ],
             "title": "Kind"
+          },
+          "wave_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Wave Id"
           }
         },
         "required": [
@@ -3499,6 +3510,36 @@
         "title": "DecimalType",
         "type": "object"
       },
+      "DegradedProjectEntry": {
+        "additionalProperties": false,
+        "description": "Diagnostic record for a corrupt or unreadable project directory.",
+        "properties": {
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "project_id": {
+            "title": "Project Id",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "project_id",
+          "path",
+          "reason",
+          "detail"
+        ],
+        "title": "DegradedProjectEntry",
+        "type": "object"
+      },
       "DeleteConcept": {
         "additionalProperties": false,
         "description": "Delete an unlocked concept from GraphAOntology.",
@@ -3660,6 +3701,16 @@
               }
             ],
             "title": "Mcp Servers"
+          },
+          "project_store": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StoreDiagnostics"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "readiness": {
             "$ref": "#/components/schemas/ReadinessResponse"
@@ -4596,7 +4647,7 @@
         "type": "object"
       },
       "ErrorCode": {
-        "description": "Closed 34-member V2 ErrorCode enumeration.",
+        "description": "Closed 36-member V2 ErrorCode enumeration.",
         "enum": [
           "OK",
           "AGENT_EXECUTION_FAILED",
@@ -4610,6 +4661,7 @@
           "UNTRUSTED_WORKSPACE_OVERRIDE",
           "LOOPBACK_ORIGIN_FORBIDDEN",
           "EXTERNAL_MCP_DOC_OPT_IN_REQUIRED",
+          "CAPABILITY_DENIED",
           "DRIVER_MISSING",
           "NEEDS_LOCAL_SECRET_BINDING",
           "AGENT_NOT_CONFIGURED",
@@ -4627,6 +4679,7 @@
           "SOURCE_COMMITTED_IN_VAULT",
           "PROJECT_ID_CONFLICT",
           "REVISION_CONFLICT",
+          "WAVE_SEALED",
           "SOURCE_BINARY_ABSENT",
           "HOLD_CHECKPOINTED",
           "UNCERTIFIED_DRAFT",
@@ -6020,6 +6073,17 @@
             "default": "",
             "title": "Notes",
             "type": "string"
+          },
+          "wave_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Wave Id"
           }
         },
         "required": [
@@ -6451,6 +6515,147 @@
           "bkcc_policy"
         ],
         "title": "KeyAuthorityPattern",
+        "type": "object"
+      },
+      "LeaseRecord": {
+        "additionalProperties": false,
+        "description": "Persisted volatile runtime lease row in `.runtime/runtime.sqlite`.",
+        "properties": {
+          "expires_at": {
+            "title": "Expires At",
+            "type": "string"
+          },
+          "harness_provider": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Harness Provider"
+          },
+          "heartbeat_at": {
+            "title": "Heartbeat At",
+            "type": "string"
+          },
+          "holder_pid": {
+            "title": "Holder Pid",
+            "type": "integer"
+          },
+          "holder_run_id": {
+            "title": "Holder Run Id",
+            "type": "string"
+          },
+          "host_id": {
+            "title": "Host Id",
+            "type": "string"
+          },
+          "lease_epoch": {
+            "minimum": 0.0,
+            "title": "Lease Epoch",
+            "type": "integer"
+          },
+          "lease_key": {
+            "title": "Lease Key",
+            "type": "string"
+          },
+          "lease_kind": {
+            "enum": [
+              "active_job_lease",
+              "duckdb_write",
+              "duckdb_export_read"
+            ],
+            "title": "Lease Kind",
+            "type": "string"
+          },
+          "process_start_ts": {
+            "title": "Process Start Ts",
+            "type": "integer"
+          },
+          "project_id": {
+            "title": "Project Id",
+            "type": "string"
+          },
+          "step": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Step"
+          },
+          "target_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Id"
+          }
+        },
+        "required": [
+          "lease_key",
+          "project_id",
+          "lease_kind",
+          "holder_run_id",
+          "holder_pid",
+          "process_start_ts",
+          "host_id",
+          "lease_epoch",
+          "heartbeat_at",
+          "expires_at"
+        ],
+        "title": "LeaseRecord",
+        "type": "object"
+      },
+      "LeaseReleaseResp": {
+        "additionalProperties": false,
+        "description": "Response returned when a lease is force-released.",
+        "properties": {
+          "audit_revision_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Audit Revision Id"
+          },
+          "lease_fence_epoch": {
+            "minimum": 0.0,
+            "title": "Lease Fence Epoch",
+            "type": "integer"
+          },
+          "lease_key": {
+            "title": "Lease Key",
+            "type": "string"
+          },
+          "project_id": {
+            "title": "Project Id",
+            "type": "string"
+          },
+          "released": {
+            "title": "Released",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "project_id",
+          "lease_key",
+          "released",
+          "lease_fence_epoch"
+        ],
+        "title": "LeaseReleaseResp",
         "type": "object"
       },
       "LinkParticipantHashSpec": {
@@ -7469,6 +7674,17 @@
             "title": "Waive Quarantine",
             "type": "boolean"
           },
+          "wave_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Wave Id"
+          },
           "yaml_text": {
             "anyOf": [
               {
@@ -7518,6 +7734,17 @@
               }
             ],
             "title": "Hint"
+          },
+          "wave_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Wave Id"
           }
         },
         "title": "OntologyConstructReq",
@@ -8835,6 +9062,34 @@
             "title": "Category",
             "type": "string"
           },
+          "context": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "integer"
+                    },
+                    {
+                      "type": "boolean"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Context"
+          },
           "defect_report": {
             "anyOf": [
               {
@@ -9448,7 +9703,7 @@
             ],
             "title": "Active Ontology Rev Id"
           },
-          "active_wave_id": {
+          "active_vault_ir_rev_id": {
             "anyOf": [
               {
                 "type": "string"
@@ -9457,7 +9712,7 @@
                 "type": "null"
               }
             ],
-            "title": "Active Wave Id"
+            "title": "Active Vault Ir Rev Id"
           },
           "created_at": {
             "title": "Created At",
@@ -9471,6 +9726,28 @@
             "default": false,
             "title": "Has Active Lease",
             "type": "boolean"
+          },
+          "latest_sealed_wave_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latest Sealed Wave Id"
+          },
+          "open_wave_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Open Wave Id"
           },
           "project_id": {
             "title": "Project Id",
@@ -9521,7 +9798,7 @@
             ],
             "title": "Active Ontology Rev Id"
           },
-          "active_wave_id": {
+          "active_vault_ir_rev_id": {
             "anyOf": [
               {
                 "type": "string"
@@ -9530,11 +9807,33 @@
                 "type": "null"
               }
             ],
-            "title": "Active Wave Id"
+            "title": "Active Vault Ir Rev Id"
           },
           "domain_namespace": {
             "title": "Domain Namespace",
             "type": "string"
+          },
+          "latest_sealed_wave_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latest Sealed Wave Id"
+          },
+          "open_wave_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Open Wave Id"
           },
           "project_id": {
             "title": "Project Id",
@@ -9551,6 +9850,56 @@
           "updated_at"
         ],
         "title": "ProjectSummary",
+        "type": "object"
+      },
+      "ProjectVerifyReport": {
+        "additionalProperties": false,
+        "description": "Integrity, JCS digest, attachment, and wave-pin verification report.",
+        "properties": {
+          "checked_attachments": {
+            "minimum": 0.0,
+            "title": "Checked Attachments",
+            "type": "integer"
+          },
+          "checked_pins": {
+            "minimum": 0.0,
+            "title": "Checked Pins",
+            "type": "integer"
+          },
+          "checked_revisions": {
+            "minimum": 0.0,
+            "title": "Checked Revisions",
+            "type": "integer"
+          },
+          "errors": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Errors",
+            "type": "array"
+          },
+          "integrity_ok": {
+            "title": "Integrity Ok",
+            "type": "boolean"
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "project_id": {
+            "title": "Project Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "project_id",
+          "ok",
+          "integrity_ok",
+          "checked_revisions",
+          "checked_attachments",
+          "checked_pins"
+        ],
+        "title": "ProjectVerifyReport",
         "type": "object"
       },
       "ProviderReadinessRecord": {
@@ -10903,6 +11252,7 @@
             "items": {
               "type": "integer"
             },
+            "minItems": 1,
             "title": "Page Numbers",
             "type": "array"
           },
@@ -11444,6 +11794,17 @@
           "uri_or_filename": {
             "title": "Uri Or Filename",
             "type": "string"
+          },
+          "wave_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Wave Id"
           }
         },
         "required": [
@@ -11691,6 +12052,18 @@
             ],
             "default": null,
             "title": "Uri Or Filename"
+          },
+          "wave_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Wave Id"
           }
         },
         "title": "SourceReattachReq",
@@ -11700,6 +12073,13 @@
         "additionalProperties": false,
         "description": "Summary metadata for an attached project source.",
         "properties": {
+          "approved_scan_pages": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Approved Scan Pages",
+            "type": "array"
+          },
           "attached_at": {
             "title": "Attached At",
             "type": "string"
@@ -12098,6 +12478,17 @@
             "default": false,
             "title": "Verify Runtime",
             "type": "boolean"
+          },
+          "wave_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Wave Id"
           }
         },
         "required": [
@@ -12110,15 +12501,97 @@
         "additionalProperties": false,
         "description": "Request payload for migrate and regenerate endpoints.",
         "properties": {
+          "seal": {
+            "default": false,
+            "title": "Seal",
+            "type": "boolean"
+          },
           "target_id": {
             "title": "Target Id",
             "type": "string"
+          },
+          "wave_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Wave Id"
           }
         },
         "required": [
           "target_id"
         ],
         "title": "StorageTargetReq",
+        "type": "object"
+      },
+      "StoreDiagnostics": {
+        "additionalProperties": false,
+        "description": "Project and runtime store health summary surfaced in `DoctorResponse`.",
+        "properties": {
+          "active_leases": {
+            "items": {
+              "$ref": "#/components/schemas/LeaseRecord"
+            },
+            "title": "Active Leases",
+            "type": "array"
+          },
+          "backend": {
+            "title": "Backend",
+            "type": "string"
+          },
+          "degraded_projects": {
+            "items": {
+              "$ref": "#/components/schemas/DegradedProjectEntry"
+            },
+            "title": "Degraded Projects",
+            "type": "array"
+          },
+          "leftover_backup_dirs": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Leftover Backup Dirs",
+            "type": "array"
+          },
+          "leftover_staging_dirs": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Leftover Staging Dirs",
+            "type": "array"
+          },
+          "leftover_trash_dirs": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Leftover Trash Dirs",
+            "type": "array"
+          },
+          "obsolete_root_sqlite": {
+            "default": false,
+            "title": "Obsolete Root Sqlite",
+            "type": "boolean"
+          },
+          "root_path": {
+            "title": "Root Path",
+            "type": "string"
+          },
+          "total_projects": {
+            "minimum": 0.0,
+            "title": "Total Projects",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "backend",
+          "root_path",
+          "total_projects"
+        ],
+        "title": "StoreDiagnostics",
         "type": "object"
       },
       "TableAnchorCandidate": {
@@ -13247,9 +13720,149 @@
               }
             ],
             "title": "Real Row Proving"
+          },
+          "seal": {
+            "default": false,
+            "title": "Seal",
+            "type": "boolean"
+          },
+          "wave_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Wave Id"
           }
         },
         "title": "VaultBuildReq",
+        "type": "object"
+      },
+      "VaultStatusResp": {
+        "additionalProperties": false,
+        "description": "Project vault governance, run, open-hold, and waiver status summary.",
+        "properties": {
+          "active_vault_ir_rev_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Active Vault Ir Rev Id"
+          },
+          "certification_status": {
+            "anyOf": [
+              {
+                "enum": [
+                  "CERTIFIED_FAST",
+                  "CERTIFIED"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Certification Status"
+          },
+          "latest_sealed_wave_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latest Sealed Wave Id"
+          },
+          "next_action": {
+            "anyOf": [
+              {
+                "enum": [
+                  "READY_FOR_DOWNSTREAM",
+                  "ASK_HUMAN_HOLD",
+                  "REPAIR_DRAFT_IR",
+                  "WAIVE_OR_ADJUST_PREFERENCES",
+                  "FAILED"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Action"
+          },
+          "open_holds": {
+            "items": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/ClarificationQuestion"
+                },
+                {
+                  "$ref": "#/components/schemas/HorizonQuestion"
+                }
+              ]
+            },
+            "title": "Open Holds",
+            "type": "array"
+          },
+          "open_wave_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Open Wave Id"
+          },
+          "project_id": {
+            "title": "Project Id",
+            "type": "string"
+          },
+          "run_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run Id"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
+          },
+          "waived_rules": {
+            "items": {
+              "$ref": "#/components/schemas/AntiPatternJustification"
+            },
+            "title": "Waived Rules",
+            "type": "array"
+          }
+        },
+        "required": [
+          "project_id"
+        ],
+        "title": "VaultStatusResp",
         "type": "object"
       },
       "VaultVerifyResp": {
@@ -13397,6 +14010,17 @@
           "waiver_id": {
             "title": "Waiver Id",
             "type": "string"
+          },
+          "wave_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Wave Id"
           }
         },
         "required": [
@@ -13406,6 +14030,232 @@
           "rationale"
         ],
         "title": "WaiverSubmitReq",
+        "type": "object"
+      },
+      "WaveDetailResp": {
+        "additionalProperties": false,
+        "description": "Wave metadata and its pinned revisions.",
+        "properties": {
+          "pinned_revisions": {
+            "items": {
+              "$ref": "#/components/schemas/WavePinOp"
+            },
+            "title": "Pinned Revisions",
+            "type": "array"
+          },
+          "wave": {
+            "$ref": "#/components/schemas/WaveRecord"
+          }
+        },
+        "required": [
+          "wave"
+        ],
+        "title": "WaveDetailResp",
+        "type": "object"
+      },
+      "WavePinOp": {
+        "additionalProperties": false,
+        "description": "Wave pin operation binding a revision (and optional source_id) to a wave.",
+        "properties": {
+          "revision_id": {
+            "title": "Revision Id",
+            "type": "string"
+          },
+          "role": {
+            "enum": [
+              "ontology",
+              "vault_ir",
+              "evolution_lock",
+              "horizon_assumption",
+              "concept_memory",
+              "project_glossary",
+              "staged_candidate",
+              "ontology_proposal",
+              "vault_waiver",
+              "ontology_waiver",
+              "source_profile",
+              "document_map",
+              "source_attachment",
+              "ocr_receipt"
+            ],
+            "title": "Role",
+            "type": "string"
+          },
+          "source_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Id"
+          },
+          "wave_id": {
+            "title": "Wave Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "wave_id",
+          "revision_id",
+          "role"
+        ],
+        "title": "WavePinOp",
+        "type": "object"
+      },
+      "WaveRecord": {
+        "additionalProperties": false,
+        "description": "Explicit modeling wave row persisted in `waves`.",
+        "properties": {
+          "active_vault_ir_rev_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Active Vault Ir Rev Id"
+          },
+          "certification_status": {
+            "anyOf": [
+              {
+                "enum": [
+                  "CERTIFIED_FAST",
+                  "CERTIFIED"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Certification Status"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "evolution_lock_rev_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Evolution Lock Rev Id"
+          },
+          "frozen_source_consent": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "items": {
+                    "type": "integer"
+                  },
+                  "type": "array"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Frozen Source Consent"
+          },
+          "ontology_rev_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ontology Rev Id"
+          },
+          "sealed_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sealed At"
+          },
+          "status": {
+            "enum": [
+              "OPEN",
+              "SEALED"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "updated_at": {
+            "title": "Updated At",
+            "type": "string"
+          },
+          "wave_id": {
+            "title": "Wave Id",
+            "type": "string"
+          },
+          "wave_number": {
+            "minimum": 1.0,
+            "title": "Wave Number",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "wave_id",
+          "wave_number",
+          "status",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "WaveRecord",
+        "type": "object"
+      },
+      "WaveSealResp": {
+        "additionalProperties": false,
+        "description": "Response returned when an OPEN wave transitions to SEALED.",
+        "properties": {
+          "lease_fence_epoch": {
+            "minimum": 0.0,
+            "title": "Lease Fence Epoch",
+            "type": "integer"
+          },
+          "pinned_count": {
+            "minimum": 0.0,
+            "title": "Pinned Count",
+            "type": "integer"
+          },
+          "project_id": {
+            "title": "Project Id",
+            "type": "string"
+          },
+          "sealed_at": {
+            "title": "Sealed At",
+            "type": "string"
+          },
+          "wave_id": {
+            "title": "Wave Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "project_id",
+          "wave_id",
+          "sealed_at",
+          "pinned_count",
+          "lease_fence_epoch"
+        ],
+        "title": "WaveSealResp",
         "type": "object"
       },
       "WorkspaceSeedSummary": {
@@ -14019,6 +14869,16 @@
               "title": "Project Id",
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "allow_corrupt",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Allow Corrupt",
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -14532,6 +15392,107 @@
           }
         },
         "summary": "Preview Table By Id"
+      }
+    },
+    "/api/v1/projects/{project_id}/leases": {
+      "get": {
+        "operationId": "list_leases_api_v1_projects__project_id__leases_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/LeaseRecord"
+                  },
+                  "title": "Response List Leases Api V1 Projects  Project Id  Leases Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Leases"
+      }
+    },
+    "/api/v1/projects/{project_id}/leases/{lease_key}": {
+      "delete": {
+        "operationId": "force_release_lease_api_v1_projects__project_id__leases__lease_key__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "lease_key",
+            "required": true,
+            "schema": {
+              "title": "Lease Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "reason",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Reason",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LeaseReleaseResp"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Force Release Lease"
       }
     },
     "/api/v1/projects/{project_id}/ontology": {
@@ -16076,6 +17037,9 @@
                   },
                   "kind": {
                     "type": "string"
+                  },
+                  "wave_id": {
+                    "type": "string"
                   }
                 },
                 "required": [
@@ -16374,6 +17338,22 @@
               "title": "Project Id",
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "wave_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Wave Id"
+            }
           }
         ],
         "responses": {
@@ -16401,6 +17381,71 @@
         "summary": "Get Vault Ir"
       }
     },
+    "/api/v1/projects/{project_id}/vault/status": {
+      "get": {
+        "operationId": "get_vault_status_api_v1_projects__project_id__vault_status_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "run_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Run Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "holds_only",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Holds Only",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VaultStatusResp"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Vault Status"
+      }
+    },
     "/api/v1/projects/{project_id}/vault/verify": {
       "post": {
         "operationId": "verify_vault_api_v1_projects__project_id__vault_verify_post",
@@ -16412,6 +17457,22 @@
             "schema": {
               "title": "Project Id",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "wave_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Wave Id"
             }
           }
         ],
@@ -16487,6 +17548,184 @@
           }
         },
         "summary": "Submit Vault Waiver"
+      }
+    },
+    "/api/v1/projects/{project_id}/verify": {
+      "post": {
+        "operationId": "verify_project_api_v1_projects__project_id__verify_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectVerifyReport"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Verify Project"
+      }
+    },
+    "/api/v1/projects/{project_id}/waves": {
+      "get": {
+        "operationId": "list_waves_api_v1_projects__project_id__waves_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/WaveRecord"
+                  },
+                  "title": "Response List Waves Api V1 Projects  Project Id  Waves Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Waves"
+      }
+    },
+    "/api/v1/projects/{project_id}/waves/{wave_id}": {
+      "get": {
+        "operationId": "get_wave_detail_api_v1_projects__project_id__waves__wave_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "wave_id",
+            "required": true,
+            "schema": {
+              "title": "Wave Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WaveDetailResp"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Wave Detail"
+      }
+    },
+    "/api/v1/projects/{project_id}/waves/{wave_id}/seal": {
+      "post": {
+        "operationId": "seal_wave_api_v1_projects__project_id__waves__wave_id__seal_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "wave_id",
+            "required": true,
+            "schema": {
+              "title": "Wave Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WaveSealResp"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Seal Wave"
       }
     },
     "/api/v1/secrets": {

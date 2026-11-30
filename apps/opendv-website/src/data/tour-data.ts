@@ -68,6 +68,6 @@ export const TOUR_CHAPTERS: readonly TourChapter[] = [
 			"source attach · fibo-qa · vault logs · storage query",
 		],
 		transcript:
-			"Export portable .opendv.zip project bundles or run every Step 1–7 workflow headlessly with the unified Typer opendv CLI (in-process or --api-url) and 17-tool stdio MCP server: project init, source attach, ontology fibo-qa, vault build, vault logs, and storage query.",
+			"Export portable .opendv.zip project bundles or run every Step 1–7 workflow headlessly with the unified Typer opendv CLI (in-process or --api-url) and 37-tool stdio MCP server: project init, source attach, ontology fibo-qa, vault build, vault logs, and storage query.",
 	},
 ];

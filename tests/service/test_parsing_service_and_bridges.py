@@ -38,9 +38,16 @@ from opendv.parsing.redaction import redact_ir
 from opendv.models.errors import CliExitCode, ErrorCode, OpenDVError
 from opendv.models.grounding import GroundingPolicy, OntologyGroundReq
 from opendv.models.grounding_spi import TableRerankAssignment, TableRerankResult
+from opendv.models.json_hasher import sha256_jcs
 from opendv.models.ontology import GraphAOntology
 from opendv.models.pii_tokenizer import REDACTED_LEAK_RE, ensure_no_redacted_placeholder
 from opendv.models.project import HarnessProvider
+from opendv.models.project_spi import (
+    ArtifactKind,
+    ArtifactWriteOp,
+    ProjectChangeSet,
+    ProjectHeadUpdate,
+)
 from opendv.models.sources import DocumentMap, ExternalMcpServerSpec, PageMapSpec
 from opendv.models.vault_ir import (
     BusinessKeyPart,
@@ -53,7 +60,12 @@ from opendv.models.vault_ir import (
     DraftVaultIR,
     LinkParticipantSpec,
 )
-from opendv.models.wire_dtos_discovery import ProjectInitReq, SourceAttachReq, SourceReattachReq
+from opendv.models.wire_dtos_discovery import (
+    ProjectInitReq,
+    ScanApprovalReq,
+    SourceAttachReq,
+    SourceReattachReq,
+)
 from opendv.models.wire_dtos_vault import ProfileBundle
 from opendv.service import OpenDVService, ParsingService, resolve_local_source_blob
 from opendv.service._ext_mcp_guards import (
@@ -421,22 +433,33 @@ def test_step2_to_4_cutover_and_partial_window_cache(tmp_path: Path) -> None:
     uploaded = svc.upload_source(
         "p_m3", filename="notes.md", content=STEWARDSHIP_MD.read_bytes(), kind="markdown"
     )
+    att_sha = svc.get_artifact(
+        "p_m3",
+        kind=ArtifactKind.SOURCE_ATTACHMENT,
+        key=attached.source_id,
+    ).content_sha256
     reattached = svc.reattach_source("p_m3", attached.source_id, SourceReattachReq())
-    att_sha = svc.state_manager.get_source_record("p_m3", attached.source_id)["binary_sha256"]
-    reatt_sha = svc.state_manager.get_source_record("p_m3", reattached.source_id)["binary_sha256"]
+    reatt_sha = svc.get_artifact(
+        "p_m3",
+        kind=ArtifactKind.SOURCE_ATTACHMENT,
+        key=reattached.source_id,
+    ).content_sha256
     assert reattached.source_id == attached.source_id
     assert reatt_sha == att_sha
 
-    rec = svc.state_manager.get_source_record("p_m3", attached.source_id)
-    dmap = DocumentMap.model_validate(rec["document_map"])
+    view = svc.project_service.get_project_view("p_m3")
+    src_sum = next(s for s in view.sources if s.source_id == attached.source_id)
+    dmap = DocumentMap.model_validate(
+        svc.get_artifact("p_m3", kind=ArtifactKind.DOCUMENT_MAP, key=attached.source_id).payload
+    )
     page_dict = load_doc_pages_for_record(
-        svc.state_manager, ws, "p_m3", attached.source_id, rec, dmap, parsing_service=svc.parsing
+        svc.project_service, ws, "p_m3", attached.source_id, src_sum, dmap, parsing_service=svc.parsing
     )
     assert isinstance(page_dict, dict)
     assert set(page_dict.keys()) == {1, 2, 3, 4, 5, 6}
 
     _profs, ctx_pages, summaries = build_source_and_doc_context(
-        svc.state_manager, "p_m3", ws, parsing_service=svc.parsing
+        svc.project_service, "p_m3", ws, parsing_service=svc.parsing
     )
     assert ctx_pages == {}
     assert len(summaries) == 2
@@ -456,7 +479,8 @@ def test_step2_to_4_cutover_and_partial_window_cache(tmp_path: Path) -> None:
     broker_ctx = BrokerToolContext(
         project_id="p_m3",
         run_id="run-m3",
-        state_store=svc.state_manager,
+        project_service=svc.project_service,
+        runtime_store=svc.runtime_store,
         parsing_service=spy_psvc,
     )
 
@@ -516,23 +540,14 @@ def test_external_mcp_ocr_fail_loud_and_allow_unredacted(tmp_path: Path) -> None
     args = {"doc_page": {"$opendv_handle": "doc_page", "doc_id": src.source_id, "page_number": 2}}
 
     # Approved scan page without OCR boxes and without allow_unredacted_external_ocr -> 422
-    scan_rec = svc.state_manager.get_source_record("p_ext", src.source_id)
-    svc.state_manager.upsert_source(
+    svc.approve_scan_pages(
         "p_ext",
-        source_id=src.source_id,
-        kind="pdf",
-        uri_or_filename=str(local_scan),
-        binary_sha256=scan_rec["binary_sha256"],
-        connector_config=scan_rec["connector_config"],
-        tables_index=scan_rec.get("tables_index", []),
-        status="READY_OFFLINE",
-        profile=scan_rec["profile"],
-        document_map=scan_rec["document_map"],
-        approved_scan_pages=[2],
+        src.source_id,
+        ScanApprovalReq(page_numbers=[2], rationale="Approve page 2 for external MCP guard test."),
     )
     with pytest.raises(OpenDVError) as exc_blocked:
         resolve_doc_page_handles(
-            args, project_id="p_ext", server=srv, state_store=svc.state_manager
+            args, project_id="p_ext", server=srv, project_service=svc.project_service
         )
     assert exc_blocked.value.error_code == ErrorCode.UNREDACTED_SCAN_BLOCKED
 
@@ -541,7 +556,7 @@ def test_external_mcp_ocr_fail_loud_and_allow_unredacted(tmp_path: Path) -> None
         args,
         project_id="p_ext",
         server=srv,
-        state_store=svc.state_manager,
+        project_service=svc.project_service,
         ocr_provider=lambda _b, _p: ([OcrBox(10, 10, 80, 30, "123-45-6789")], "SSN 123-45-6789"),
     )
     assert meta == (src.source_id, 2)
@@ -726,21 +741,31 @@ def test_modeling_bridge_profile_bundle_and_gate_v4(tmp_path: Path) -> None:
     m2_ws = tmp_path / "m2_ws"
     m2_ws.mkdir()
     svc = OpenDVService(m2_ws, state_dir=tmp_path / "m2_state")
-    svc.init_project(ProjectInitReq(project_id="p_m2", domain_namespace="asset_management"))
+    init_proj = svc.init_project(ProjectInitReq(project_id="p_m2", domain_namespace="asset_management"))
     ont_v1 = GraphAOntology(ontology_version="1.0.0", domain_namespace="asset_management", concepts=[])
     rev_id = "ont-1"
     from opendv.models.project import RevisionMetadata
 
-    svc.state_manager.save_revision(
-        "p_m2",
-        revision_id=rev_id,
-        rev_kind="ontology_version",
-        rev_key=rev_id,
-        parent_rev_id=None,
-        payload=ont_v1,
-        metadata=RevisionMetadata(actor="human", reason="init"),
+    ont_payload = ont_v1.model_dump(mode="json")
+    svc.project_service.commit_changeset(
+        ProjectChangeSet(
+            project_id="p_m2",
+            required_lease_epoch=0,
+            artifact_writes=[
+                ArtifactWriteOp(
+                    revision_id=rev_id,
+                    kind=ArtifactKind.ONTOLOGY,
+                    key="default",
+                    wave_id=init_proj.open_wave_id,
+                    parent_rev_id=init_proj.active_ontology_rev_id,
+                    content_sha256=sha256_jcs(ont_payload),
+                    payload=ont_payload,
+                    metadata=RevisionMetadata(actor="human", reason="init"),
+                )
+            ],
+            project_updates=ProjectHeadUpdate(active_ontology_rev_id=rev_id),
+        )
     )
-    svc.state_manager.update_project_pointers("p_m2", active_ontology_rev_id=rev_id)
 
     m2_pdf = m2_ws / "custody_m2.pdf"
     m2_pdf.write_bytes(CUSTODY_PDF.read_bytes())
@@ -748,13 +773,17 @@ def test_modeling_bridge_profile_bundle_and_gate_v4(tmp_path: Path) -> None:
     m2_db.write_bytes(IBOR_SQLITE.read_bytes())
     svc.attach_source("p_m2", SourceAttachReq(kind="sqlite", uri_or_filename=str(m2_db)))
     pdf_src = svc.attach_source("p_m2", SourceAttachReq(kind="pdf", uri_or_filename=str(m2_pdf)))
-    _, _, _, _, _, _, ctx_present = load_verifier_inputs(svc.state_manager, m2_ws, "p_m2")
+    _, _, _, _, _, _, ctx_present = load_verifier_inputs(
+        svc.project_service, svc.runtime_store, m2_ws, "p_m2"
+    )
     assert ctx_present.metadata_only_binary_absent is False
     assert set(ctx_present.parsed_doc_pages[pdf_src.source_id].keys()) == {1, 2, 3, 4, 5, 6}
 
     # Remove attached binary from disk without marking status -> falls back to meta_absent=True
     m2_pdf.unlink()
-    _, _, _, _, _, _, ctx_missing = load_verifier_inputs(svc.state_manager, m2_ws, "p_m2")
+    _, _, _, _, _, _, ctx_missing = load_verifier_inputs(
+        svc.project_service, svc.runtime_store, m2_ws, "p_m2"
+    )
     assert ctx_missing.metadata_only_binary_absent is True
     assert ctx_missing.parsed_doc_pages == {}
     dm_m2 = next(d for d in ctx_missing.document_maps if d.doc_id == pdf_src.source_id)
@@ -801,24 +830,16 @@ def test_regression_dense_scanned_pdf_fits_broker_budget(tmp_path: Path) -> None
     noisy_pdf = ws / "noisy.pdf"
     noisy_pdf.write_bytes(noisy_pdf_bytes)
     src = svc.attach_source("p_noisy", SourceAttachReq(kind="pdf", uri_or_filename=str(noisy_pdf)))
-    rec = svc.state_manager.get_source_record("p_noisy", src.source_id)
-    svc.state_manager.upsert_source(
+    svc.approve_scan_pages(
         "p_noisy",
-        source_id=src.source_id,
-        kind="pdf",
-        uri_or_filename=str(noisy_pdf),
-        binary_sha256=rec["binary_sha256"],
-        connector_config=rec["connector_config"],
-        tables_index=rec.get("tables_index", []),
-        status="READY_OFFLINE",
-        profile=rec["profile"],
-        document_map=rec["document_map"],
-        approved_scan_pages=[1],
+        src.source_id,
+        ScanApprovalReq(page_numbers=[1], rationale="Approve page 1 for noisy PNG budget test."),
     )
     broker_ctx = BrokerToolContext(
         project_id="p_noisy",
         run_id="run-noisy",
-        state_store=svc.state_manager,
+        project_service=svc.project_service,
+        runtime_store=svc.runtime_store,
         parsing_service=svc.parsing,
         ocr_provider=_ocr_spy,
     )

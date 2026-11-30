@@ -36,7 +36,7 @@ Layer 1: models             (document_ir.py, pii_tokenizer.py, errors.py, source
 - **Banned imports inside `src/opendv/parsing/` (`V2_LAYER_BANS["src/opendv/parsing"]`):**
   `opendv.sources`, `opendv.grounding`, `opendv.verifier`, `opendv.storage`, `opendv.agents`, `opendv.modeling`, `opendv.service`, `opendv.api`, `opendv.cli`, `typer`, `fastapi`, `starlette`, `mcp`, `httpx`, `s3fs`, `fsspec`, `keyring`, `duckdb`, `sqlglot`, `pyarrow`, `openpyxl`, `rdflib`, `anthropic`, `google`, `subprocess`, `yaml`, `pypdf`, `pypdfium2`, `opendv_*`.
 - **Reverse bans across all other V2 packages:**
-  `"opendv.parsing"`, `"pypdf"`, `"pypdfium2"`, and `"liteparse"` are banned across `models`, `grounding`, `sources`, `verifier`, `storage`, `agents`, `modeling`, `service`, `api`, and `cli` (only `opendv.service` may import `opendv.parsing`).
+  `"opendv.parsing"`, `"pypdf"`, `"pypdfium2"`, and `"liteparse"` are banned across `models`, `project`, `grounding`, `sources`, `verifier`, `storage`, `agents`, `modeling`, `service`, `api`, and `cli` (only `opendv.service` may import `opendv.parsing`).
 - **Source adapter AST guard (`tests/architecture/test_source_adapters_contract.py`):**
   `src/opendv/parsing/` is explicitly exempted alongside `src/opendv/sources/` for format extension checks; Layer-4/5 callers must route by `DocumentFormat` / `DOC_SOURCE_KINDS` rather than comparing against `".pdf"`.
 - **Zero `entry_points` (`C7`):** Callers compose `ParsingRegistry` explicitly via [`_protocols.py`](../../../src/opendv/parsing/_protocols.py) and [`_registry.py`](../../../src/opendv/parsing/_registry.py).
@@ -59,7 +59,7 @@ Every `.py` module below stays strictly under `5,000` `cl100k_base` tokens (`D16
 | [`validate.py`](../../../src/opendv/parsing/validate.py) | Structural integrity & canonical digest validation | `validate_ir` |
 | [`parsers/__init__.py`](../../../src/opendv/parsing/parsers/__init__.py) | Built-in parser exports | Re-exports `BoundedZipReader`, `LiteParsePdfParser`, `DocxParser`, `MarkdownTextParser` |
 | [`parsers/_helpers.py`](../../../src/opendv/parsing/parsers/_helpers.py) | Shared slice splitting & PDF rotation helpers | `VIRTUAL_SLICE_MAX_CHARS`, `split_oversized_text`, `build_virtual_slices` |
-| [`parsers/_zip_guard.py`](../../../src/opendv/parsing/parsers/_zip_guard.py) | Pure Layer-2 streaming `.docx` zip-bomb & XML guard | `BoundedZipReader` (`500` entries, `250 MiB`, `100.0` ratio > `1 MiB`, `DOCTYPE`/`ENTITY` check) |
+| [`parsers/_zip_guard.py`](../../../src/opendv/parsing/parsers/_zip_guard.py) | Pure Layer-2 streaming `.docx` zip-bomb & XML guard (delegating `ZipInfo`/path checks to `opendv.models._security_guards`) | `BoundedZipReader` (`500` entries, `250 MiB`, `100.0` ratio > `1 MiB`, `DOCTYPE`/`ENTITY` check) |
 | [`parsers/liteparse_pdf.py`](../../../src/opendv/parsing/parsers/liteparse_pdf.py) | PDF parser & page renderer (`liteparse`) | `LiteParsePdfParser`, `MAX_RENDER_DPI`, `MAX_RENDER_PIXELS` |
 | [`parsers/docx_parser.py`](../../../src/opendv/parsing/parsers/docx_parser.py) | DOM-order OOXML `.docx` parser (`gridSpan`/`vMerge`) | `DocxParser` |
 | [`parsers/text_parsers.py`](../../../src/opendv/parsing/parsers/text_parsers.py) | Stdlib `.md`/`.markdown` and `.txt` parser | `MarkdownTextParser` |
@@ -75,7 +75,7 @@ Every `.py` module below stays strictly under `5,000` `cl100k_base` tokens (`D16
 | **Layer 1 (`models`)** | `document_ir.py`, `pii_tokenizer.py`, `wire_dtos_vault.py`, `__init__.py` | `SourceBlob`, `ParsedDocumentIR`, `ChunkRecord`, `OcrBox`, `OcrProviderFn`, `ProfileBundle.document_maps`, consolidated `REDACTED_LEAK_RE` / `strip_pii_spans`. |
 | **Layer 2 (`verifier`)** | `verifier/_v4_unstructured.py` | Gate `V4` checks consuming Layer-1 normalization and `VerifierContext`. |
 | **Layer 4 (`service`)** | `parsing_svc.py`, `_mcp_parse_tools.py`, `_ext_mcp_guards.py`, `_mcp_ports.py`, `_remediation.py`, `citations.py`, `mcp_broker.py`, `_mcp_tools.py`, `_mcp_scout_tools.py`, `workflows/{discovery_svc,_discovery_*,_source_docs,_vault_helpers,modeling_stateless,_modeling_stateless_helpers}.py` | Workspace containment (`resolve_local_source_blob`), `ParsingService`, MCP parsing tools & `SpilloverRef`, `parsed_pages: dict[str, dict[int, str]]`, and grounding/modeling bridges. |
-| **Layer 5 (`cli`)** | `_commands_parse.py`, `_commands_grounding.py`, `commands_core.py`, `commands_model.py`, `mcp_stdio.py`, `main.py`, `export_contracts.py` | Stateless `opendv parse`, `--input --doc`, `model profile` plain summary, unified `opendv mcp serve --profile project\|parsing\|all`, and `schemas/v2/` exports. |
+| **Layer 5 (`cli`)** | `_commands_parse.py`, `_commands_grounding.py`, `commands_core.py`, `commands_model.py`, `mcp_stdio.py`, `main.py`, `export_contracts.py` | Stateless `opendv parse`, `--input --doc`, `model profile` plain summary, unified `opendv mcp serve --profile project\|state\|parsing\|all --capability ...`, and `schemas/v2/` exports. |
 
 ---
 
@@ -86,7 +86,7 @@ Every `.py` module below stays strictly under `5,000` `cl100k_base` tokens (`D16
 2. **Hardening & Literal Guards (`T14`, `test_no_hardcoded_literals.py`, `test_clone_detection.py`):**
    - Zero `/tmp`, `expanduser`, `.home()`, `examples/`, `docs/`, `127.0.0.1`, `localhost`, or non-exempt `http://` literals outside allowlisted modules (including CLI docstrings and `help=` text).
    - Zero module-level ALL-CAPS constant names containing `THRESHOLD` or `MAGIC` outside `EXACT_CONFIG_MODULE_ALLOWLIST`.
-   - Zero duplicate code blocks `>= 8` lines across `cli`, `api`, `service`, `sources`, `parsing`, `grounding`, and `agents`.
+   - Zero duplicate code blocks `>= 8` lines across `cli`, `api`, `service`, `sources`, `parsing`, `grounding`, `agents`, and `project`.
 3. **Immutable Internal IR vs. Non-Destructive Redaction:**
    Keep internal raw `ParsedDocumentIR` unmodified so Gate `V4` (`citations.py`) exact-quote offsets remain intact. Apply `redact_ir` only when `redaction="on"` is requested (`MODEL_EGRESS`), recomputing `canonical_text_sha256` and `raw_text_length` so redacted IRs validate cleanly.
 4. **Validation vs. Leak Separation:**

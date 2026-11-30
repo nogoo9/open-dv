@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import hashlib
+import re
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
@@ -27,9 +29,11 @@ from opendv.models.pii_tokenizer import REDACTED_LEAK_RE
 from opendv.models.project import (
     ConceptMemorySpec,
     DiscoveryMode,
+    EvolutionLockSpec,
     RevisionMetadata,
     StagedCandidateSpec,
 )
+from opendv.models.project_spi import ArtifactKind, RunStateRecord
 from opendv.models.wire_dtos_discovery import (
     ClientAdditiveOp,
     ConceptSummary,
@@ -39,18 +43,18 @@ from opendv.models.wire_dtos_discovery import (
     HoldAck,
     ScoutDigest,
 )
+from opendv.project.core.service import ProjectService
+from opendv.project.spi import RuntimeCoordinationStore
 from opendv.service._mcp_ports import (
     Bm25MatcherPort,
     BrokerBudgetTracker,
     BrokerHoldCoordinator,
     ExternalMcpGatewayPort,
     OcrProviderFn,
-    ProjectStatePort,
-    _latest_rev_payload,
-    _locked_hub_names,
-    _locked_link_names,
-    _norm_slug,
-    _slug_key,
+    latest_artifact_payload,
+    list_all_project_artifacts,
+    release_fenced_job_lease,
+    stage_candidate_writes,
 )
 from opendv.service._mcp_scout_tools import (
     scout_call_external_mcp,
@@ -68,7 +72,8 @@ class BrokerToolContext:
 
     project_id: str
     run_id: str
-    state_store: ProjectStatePort
+    project_service: ProjectService
+    runtime_store: RuntimeCoordinationStore
     bm25_matcher: Bm25MatcherPort | None = None
     external_gateway: ExternalMcpGatewayPort | None = None
     scout_dispatcher: ScoutToolDispatcher | None = None
@@ -76,8 +81,8 @@ class BrokerToolContext:
     hold_coord: BrokerHoldCoordinator | None = None
     workspace_seeds: list[ConceptSummary] = field(default_factory=list)
     parsed_pages: dict[str, dict[int, str]] = field(default_factory=dict)
-    masked_doc_pages: dict[str, dict[int, str]] = field(default_factory=dict)
     parsed_irs: dict[str, ParsedDocumentIR] = field(default_factory=dict)
+    masked_doc_pages: dict[str, dict[int, str]] = field(default_factory=dict)
     source_path_resolver: Callable[[str, str], Path | None] | None = None
     ocr_provider: OcrProviderFn | None = None
     parsing_service: ParsingService | None = None
@@ -86,15 +91,52 @@ class BrokerToolContext:
     discovery_mode: DiscoveryMode = "incremental_new"
     fibo_source: KnowledgeSource | None = None
     steward_answers: Mapping[str, str] | Sequence[str] | None = None
+    wave_id: str | None = None
+    expected_lease_epoch: int | None = None
 
     def coord(self) -> BrokerHoldCoordinator:
         if self.hold_coord is None:
+            from opendv.service.workflows._run_adapters import ServiceRunEventSink
+
             self.hold_coord = BrokerHoldCoordinator(
                 project_id=self.project_id,
                 run_id=self.run_id,
-                state_store=self.state_store,
+                event_sink=ServiceRunEventSink(self.runtime_store, self.project_id),
             )
         return self.hold_coord
+
+
+def _norm_slug(name: str) -> str:
+    low = name.strip().lower()
+    for prefix in ("hub_", "lnk_", "t_lnk_", "sal_", "hal_", "sat_", "mas_", "esat_", "ref_"):
+        if low.startswith(prefix):
+            low = low[len(prefix) :]
+            break
+    if low.endswith("_canonical"):
+        low = low[: -len("_canonical")]
+    return re.sub(r"[^a-z0-9]+", "", low)
+
+
+def _locked_hub_names(project_service: ProjectService, project_id: str) -> set[str]:
+    raw_lock = latest_artifact_payload(project_service, project_id, ArtifactKind.EVOLUTION_LOCK)
+    if not raw_lock:
+        return set()
+    locks = EvolutionLockSpec.model_validate(raw_lock)
+    return {_norm_slug(name) for name in locks.locked_hub_bks}
+
+
+def _locked_link_names(project_service: ProjectService, project_id: str) -> set[str]:
+    raw_lock = latest_artifact_payload(project_service, project_id, ArtifactKind.EVOLUTION_LOCK)
+    if not raw_lock:
+        return set()
+    locks = EvolutionLockSpec.model_validate(raw_lock)
+    return set(locks.locked_links.keys())
+
+
+def _slug_key(prefix: str, name: str) -> str:
+    slug = re.sub(r"[^a-z0-9_-]+", "_", name.lower()).strip("_")[:28] or "concept"
+    sha8 = hashlib.sha256(name.encode("utf-8")).hexdigest()[:8]
+    return f"{prefix}-{slug}-{sha8}"
 
 
 def coord_search_concepts(
@@ -104,10 +146,10 @@ def coord_search_concepts(
     ctx.budget_tracker.check_and_consume({"query": query}, tool_name="search_concepts")
     ctx.coord().emit("TOOL_CALL", {"tool_name": "search_concepts", "args_redacted": query})
     q = query.strip().lower()
-    locked = _locked_hub_names(ctx.state_store, ctx.project_id)
+    locked = _locked_hub_names(ctx.project_service, ctx.project_id)
     results: list[ConceptSummary] = []
 
-    raw_ont = _latest_rev_payload(ctx.state_store, ctx.project_id, "ontology_version")
+    raw_ont = latest_artifact_payload(ctx.project_service, ctx.project_id, ArtifactKind.ONTOLOGY)
     if raw_ont:
         ont = GraphAOntology.model_validate(raw_ont)
         for c in ont.concepts:
@@ -121,15 +163,16 @@ def coord_search_concepts(
                     )
                 )
 
-    for rev in ctx.state_store.list_revisions(ctx.project_id, rev_kind="staged_candidate"):
-        raw_p = rev.get("payload", rev.get("payload_json"))
-        if raw_p is None:
+    for art in list_all_project_artifacts(
+        ctx.project_service,
+        ctx.project_id,
+        kind=ArtifactKind.STAGED_CANDIDATE,
+        is_active_only=True,
+        include_payload=True,
+    ):
+        if art.payload is None:
             continue
-        cand = (
-            raw_p
-            if isinstance(raw_p, StagedCandidateSpec)
-            else StagedCandidateSpec.model_validate(raw_p)
-        )
+        cand = StagedCandidateSpec.model_validate(art.payload)
         if not q or q in cand.concept_name.lower():
             results.append(
                 ConceptSummary(
@@ -140,15 +183,16 @@ def coord_search_concepts(
                 )
             )
 
-    for rev in ctx.state_store.list_revisions(ctx.project_id, rev_kind="concept_memory"):
-        raw_p = rev.get("payload", rev.get("payload_json"))
-        if raw_p is None:
+    for art in list_all_project_artifacts(
+        ctx.project_service,
+        ctx.project_id,
+        kind=ArtifactKind.CONCEPT_MEMORY,
+        is_active_only=True,
+        include_payload=True,
+    ):
+        if art.payload is None:
             continue
-        mem = (
-            raw_p
-            if isinstance(raw_p, ConceptMemorySpec)
-            else ConceptMemorySpec.model_validate(raw_p)
-        )
+        mem = ConceptMemorySpec.model_validate(art.payload)
         if (not q or q in mem.term.lower()) and mem.concept_uri:
             results.append(
                 ConceptSummary(
@@ -241,15 +285,15 @@ def coord_propose_ontology_delta(
         {"tool_name": "propose_ontology_delta", "args_redacted": f"{len(ops)} ops"},
     )
 
-    locked = _locked_hub_names(ctx.state_store, ctx.project_id)
-    locked_links = _locked_link_names(ctx.state_store, ctx.project_id)
-    raw_ont = _latest_rev_payload(ctx.state_store, ctx.project_id, "ontology_version")
+    locked = _locked_hub_names(ctx.project_service, ctx.project_id)
+    locked_links = _locked_link_names(ctx.project_service, ctx.project_id)
+    raw_ont = latest_artifact_payload(ctx.project_service, ctx.project_id, ArtifactKind.ONTOLOGY)
     uri_to_name: dict[str, str] = {}
     if raw_ont:
         ont = GraphAOntology.model_validate(raw_ont)
         uri_to_name = {c.concept_uri: c.concept_name for c in ont.concepts}
 
-    ctx.state_store.get_project(ctx.project_id)
+    view = ctx.project_service.get_project_view(ctx.project_id)
     proj_tag = hashlib.sha256(ctx.project_id.encode("utf-8")).hexdigest()[:12]
     run_tag = hashlib.sha256(ctx.run_id.encode("utf-8")).hexdigest()[:6]
     staged_records: list[tuple[str, str, StagedCandidateSpec, RevisionMetadata]] = []
@@ -322,9 +366,9 @@ def coord_propose_ontology_delta(
                 mcp_evidence=list(op.mcp_evidence),
                 synonyms=list(op.synonyms),
                 external_mappings=list(op.external_mappings),
-                status="QUARANTINED",
                 run_id=ctx.run_id,
                 op_type=op_type,
+                status="QUARANTINED",
             )
         else:
             raw_ref = getattr(op, "concept_uri", "") or getattr(op, "relationship", None) or op_type
@@ -341,9 +385,9 @@ def coord_propose_ontology_delta(
                 concept_name=target_name or op_type,
                 concept_uri=str(target_uri or c_uri),
                 grounding_path=_derive_grounding_path(op),
-                status="QUARANTINED",
                 run_id=ctx.run_id,
                 op_type=op_type,
+                status="QUARANTINED",
             )
 
         staged_records.append(
@@ -355,40 +399,14 @@ def coord_propose_ontology_delta(
             )
         )
 
-    existing_revs = ctx.state_store.list_revisions(ctx.project_id)
-    existing_by_id = {
-        str(r.get("revision_id")): (str(r.get("rev_kind")), str(r.get("rev_key")))
-        for r in existing_revs
-    }
-    promoted_keys = {
-        str(r.get("rev_key"))
-        for r in existing_revs
-        if str(r.get("rev_kind")) == "staged_candidate"
-        and (raw := r.get("payload", r.get("payload_json"))) is not None
-        and StagedCandidateSpec.model_validate(raw).status == "PROMOTED"
-    }
-    for rev_id, cand_id, _spec, _meta in staged_records:
-        prev = existing_by_id.get(rev_id)
-        if prev is not None and prev != ("staged_candidate", cand_id):
-            raise OpenDVError(
-                f"Revision '{rev_id}' conflicts with existing {prev[0]} revision.",
-                error_code=ErrorCode.REVISION_CONFLICT,
-                run_id=ctx.run_id,
-            )
-
-    candidate_ids: list[str] = []
-    for rev_id, cand_id, spec, rev_meta in staged_records:
-        if cand_id not in promoted_keys:
-            ctx.state_store.save_revision(
-                ctx.project_id,
-                revision_id=rev_id,
-                rev_kind="staged_candidate",
-                rev_key=cand_id,
-                parent_rev_id=None,
-                payload=spec,
-                metadata=rev_meta,
-            )
-        candidate_ids.append(cand_id)
+    candidate_ids = stage_candidate_writes(
+        ctx.project_service,
+        ctx.project_id,
+        run_id=ctx.run_id,
+        wave_id=ctx.wave_id or view.open_wave_id,
+        staged_records=staged_records,
+        expected_lease_epoch=ctx.expected_lease_epoch,
+    )
 
     resp = DeltaStageResp(
         staged_count=len(candidate_ids),
@@ -423,6 +441,14 @@ async def coord_ask_domain_clarification(
     hc.emit("HOLD_REQUESTED", {"pending_questions": q_dicts})
     await hc.wait_for_drain()
 
+    release_fenced_job_lease(
+        ctx.project_service,
+        ctx.project_id,
+        ctx.run_id,
+        expected_lease_epoch=ctx.expected_lease_epoch,
+    )
+    hc.lease_released_by_hold = True
+
     checkpoint_seq = hc.sync_seq() + 1
     cp = RunCheckpointRecord(
         run_id=ctx.run_id,
@@ -441,16 +467,19 @@ async def coord_ask_domain_clarification(
             "discovery_mode": ctx.discovery_mode,
         },
     )
-    ctx.state_store.append_event_or_receipt(
-        ctx.project_id,
-        record_kind="run_checkpoint",
-        run_id=ctx.run_id,
-        payload=cp,
+    existing_cps = ctx.runtime_store.list_run_states(
+        ctx.project_id, "run_checkpoint", run_id=ctx.run_id
     )
-    ctx.state_store.release_lease(
-        ctx.project_id,
-        lease_key=f"active_job_lease:{ctx.project_id}",
-        holder_run_id=ctx.run_id,
+    cp_seq = max((r.seq for r in existing_cps), default=-1) + 1
+    ctx.runtime_store.upsert_run_state(
+        RunStateRecord(
+            project_id=ctx.project_id,
+            run_id=ctx.run_id,
+            record_kind="run_checkpoint",
+            seq=cp_seq,
+            payload_json=cp.model_dump_json(),
+            updated_at=datetime.now(tz=UTC).isoformat(),
+        )
     )
     seq = hc.emit(
         "HOLD_CHECKPOINTED",

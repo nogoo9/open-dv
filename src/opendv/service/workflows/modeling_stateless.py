@@ -43,7 +43,12 @@ from opendv.models.project import TrustedWorkspaceSpec
 from opendv.models.sources import DocumentMap, SourceProfile
 from opendv.models.vault_ir import DraftVaultIR
 from opendv.models.wire_dtos_vault import ModelSpecResp, ProfileBundle
-from opendv.service.os_platform import resolve_user_state_dir, validate_workspace_containment
+from opendv.service.os_platform import (
+    anchor_workspace_path,
+    resolve_user_state_dir,
+    validate_workspace_containment,
+    validate_workspace_path_syntax,
+)
 from opendv.service.parsing_svc import ParsingService, resolve_local_source_blob
 from opendv.service.secrets import KeyringSecretStore
 from opendv.service.settings_store import SettingsStore
@@ -220,13 +225,14 @@ def profile_sources_stateless(
             validate_databricks_host(uri_str, resolve_dns=True)
             resolved_uri = uri_str
         else:
-            cand = Path(uri_str)
-            if not cand.is_absolute() and workspace_root is not None:
-                cand = Path(workspace_root) / cand
+            anchored = anchor_workspace_path(
+                uri_str, Path(workspace_root) if workspace_root is not None else Path.cwd()
+            )
             if allowed_roots is not None:
-                cand = validate_workspace_containment(cand, allowed_roots=allowed_roots)
+                cand = validate_workspace_containment(anchored, allowed_roots=allowed_roots)
             else:
-                cand = cand.resolve()
+                validate_workspace_path_syntax(anchored)
+                cand = Path(anchored).resolve()
             if not cand.is_file():
                 raise OpenDVError(
                     f"Source file '{uri_str}' does not exist.",

@@ -1,4 +1,4 @@
-"""Tests for RFC 8785 JCS, 34 ErrorCodes, CegarPolicy, ProjectState, 36-op OntologyDelta, and Wave IR."""
+"""Tests for RFC 8785 JCS, 36 ErrorCodes, CegarPolicy, ProjectState, 36-op OntologyDelta, and Wave IR."""
 
 from __future__ import annotations
 
@@ -181,6 +181,24 @@ class TestJsonHasherAndVectors:
             with pytest.raises(IntegerDomainError):
                 dumps_jcs_bytes(bad_int)
 
+    def test_loads_jcs_large_int_bounds_and_es6_float_roundtrip(self) -> None:
+        assert loads_jcs('{"x": 54930010000000020000}') == {"x": 54930010000000020000.0}
+        assert dumps_jcs_bytes(loads_jcs('{"x": 54930010000000020000}')) == b'{"x":54930010000000020000}'
+        assert loads_jcs('{"x": 1.5, "y": -1e-6}') == {"x": 1.5, "y": -1e-6}
+        with pytest.raises(FloatDomainError):
+            loads_jcs('{"x": ' + ("9" * 400) + "}")
+        with pytest.raises(CanonicalizationError):
+            loads_jcs('{"x": ' + ("9" * 5000) + "}")
+        for bad_json in (
+            '{"x": 1e400}',
+            '{"x": -1e400}',
+            '{"x": NaN}',
+            '{"x": Infinity}',
+            '{"x": -Infinity}',
+        ):
+            with pytest.raises(FloatDomainError):
+                loads_jcs(bad_json)
+
     def test_utf16be_sort_unicode_passthrough_and_non_string_key_rejection(self) -> None:
         # Surrogate pair U+10000 (0xD800 0xDC00) sorts BEFORE U+FFFF in UTF-16BE
         ordered = dumps_jcs({"\uffff": 1, "\U00010000": 2})
@@ -239,11 +257,11 @@ class TestJsonHasherAndVectors:
 
 
 class TestClosedErrorCodesAndEnvelopes:
-    """34 closed ErrorCodes, 8 CliExitCodes, ProblemDetails, CliEnvelope, and OpenDVError."""
+    """36 closed ErrorCodes, 8 CliExitCodes, ProblemDetails, CliEnvelope, and OpenDVError."""
 
-    def test_34_error_codes_and_v2_specific_mappings(self) -> None:
-        assert len(ErrorCode) == 34
-        assert len(ERROR_MAPPINGS) == 34
+    def test_36_error_codes_and_v2_specific_mappings(self) -> None:
+        assert len(ErrorCode) == 36
+        assert len(ERROR_MAPPINGS) == 36
         expected_exit_codes = frozenset({0, 1, 2, 3, 4, 5, 40, 50})
         assert expected_exit_codes == VALID_EXIT_CODES
         assert {int(c) for c in CliExitCode} == VALID_EXIT_CODES
@@ -256,6 +274,15 @@ class TestClosedErrorCodesAndEnvelopes:
         assert ERROR_MAPPINGS[ErrorCode.HOLD_CHECKPOINTED].http_status == 202
         assert ERROR_MAPPINGS[ErrorCode.HOLD_CHECKPOINTED].exit_code == CliExitCode.HOLD_OR_UNCERTIFIED
         assert ERROR_MAPPINGS[ErrorCode.UNCERTIFIED_DRAFT].http_status == 202
+        assert ERROR_MAPPINGS[ErrorCode.WAVE_SEALED].http_status == 409
+        assert ERROR_MAPPINGS[ErrorCode.WAVE_SEALED].exit_code == CliExitCode.CONFLICT_OR_LOCKED
+        assert ERROR_MAPPINGS[ErrorCode.WAVE_SEALED].problem_type_uri == "urn:opendv:error:wave-sealed"
+        assert ERROR_MAPPINGS[ErrorCode.CAPABILITY_DENIED].http_status == 403
+        assert ERROR_MAPPINGS[ErrorCode.CAPABILITY_DENIED].exit_code == CliExitCode.VALIDATION_ERROR
+        assert (
+            ERROR_MAPPINGS[ErrorCode.CAPABILITY_DENIED].problem_type_uri
+            == "urn:opendv:error:capability-denied"
+        )
         assert ERROR_MAPPINGS[ErrorCode.REMOTE_BIND_UNAUTHENTICATED].http_status is None
         assert (
             ERROR_MAPPINGS[ErrorCode.REMOTE_BIND_UNAUTHENTICATED].exit_code
@@ -280,12 +307,14 @@ class TestClosedErrorCodesAndEnvelopes:
             error_code=ErrorCode.EMITTER_VERIFICATION_FAILED,
             defect_report=defect,
             run_id="run-001",
+            context={"target_id": "duckdb_local", "attempt": 1},
         )
         assert err.exit_code == CliExitCode.EMITTER_VERIFICATION_FAILED
         assert err.http_status == 500
         prob = err.to_problem_details(instance="/api/v1/projects/am-ibor-2026/storage/compile")
         assert isinstance(prob, ProblemDetails)
         assert prob.defect_report == defect
+        assert prob.context == {"target_id": "duckdb_local", "attempt": 1}
         assert prob.type == "urn:opendv:error:emitter-verification-failed"
 
         ref_err = ReferenceOntologyCorruptError("SHA-256 mismatch")
@@ -306,7 +335,7 @@ class TestClosedErrorCodesAndEnvelopes:
         assert env.problem is not None and env.problem.status is None
 
         catalog = export_error_codes_catalog()
-        assert catalog["total_error_codes"] == 34
+        assert catalog["total_error_codes"] == 36
 
         with pytest.raises(ValidationError):
             ProblemDetails.model_validate({**prob.model_dump(), "unexpected_field": 1})
@@ -438,7 +467,8 @@ class TestProjectNamingAndState:
             project_id="am-ibor-2026",
             domain_namespace="asset_management",
             active_ontology_rev_id="rev-am-001",
-            active_wave_id="W001",
+            open_wave_id="wave-1",
+            active_vault_ir_rev_id="rev-vir-am-1",
             settings_snapshot=ProjectSettingsSnapshot(),
             created_at="2026-11-23T00:00:00Z",
             updated_at="2026-11-23T00:00:00Z",
@@ -447,7 +477,9 @@ class TestProjectNamingAndState:
             project_id="chinook-erp",
             domain_namespace="digital_media_retail",
             active_ontology_rev_id="rev-ch-001",
-            active_wave_id="W002",
+            open_wave_id=None,
+            latest_sealed_wave_id="wave-2",
+            active_vault_ir_rev_id="rev-vir-ch-2",
             settings_snapshot=ProjectSettingsSnapshot(cegar_policy="strict"),
             created_at="2026-11-23T00:00:00Z",
             updated_at="2026-11-23T00:00:00Z",

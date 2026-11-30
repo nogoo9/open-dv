@@ -3,22 +3,17 @@
 from __future__ import annotations
 
 import importlib.util
-import json
-import sqlite3
 from collections.abc import Callable
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Any, Literal, cast
 
 from opendv.agents import default_model_options, resolve_cli_binary
 from opendv.models.errors import ErrorCode, OpenDVError
 from opendv.models.project import HarnessProvider, SecretBackend
 from opendv.models.wire_dtos_readiness import ProviderReadinessRecord, ReadinessResponse
+from opendv.project.spi import RuntimeCoordinationStore
 from opendv.service._remediation import build_remediation
 from opendv.service._secret_manifest import SecretSource
-from opendv.service._state_ddl import open_wal_connection
-from opendv.service._state_leases import is_lease_row_live
-from opendv.service._state_records import utc_now
 from opendv.service.secrets import KeyringSecretStore
 
 ALL_PROVIDERS: tuple[HarnessProvider, ...] = ("agy", "claude-cli", "claude", "gemini")
@@ -48,43 +43,24 @@ def source_to_credential_source(source: SecretSource) -> CredentialSource:
     return "none"
 
 
-def scan_active_provider_runs(db_path: Path) -> dict[HarnessProvider, str]:
+def scan_active_provider_runs(
+    runtime_store: RuntimeCoordinationStore | None = None,
+) -> dict[HarnessProvider, str]:
     """Return {provider: most_recent_holder_run_id} for live active_job_lease rows."""
-    if not db_path.is_file():
+    if runtime_store is None:
         return {}
-    conn = open_wal_connection(db_path)
-    try:
-        try:
-            rows = conn.execute(
-                """
-                SELECT l.*, p.settings_snapshot_json
-                FROM leases l
-                JOIN projects p ON p.project_id = l.project_id
-                WHERE l.lease_key LIKE 'active_job_lease:%'
-                ORDER BY l.heartbeat_at DESC, l.lease_key ASC
-                """
-            ).fetchall()
-        except sqlite3.OperationalError:
-            return {}
-        now = utc_now()
-        active: dict[HarnessProvider, str] = {}
-        for row in rows:
-            if not is_lease_row_live(row, now):
-                continue
-            try:
-                snap = json.loads(str(row["settings_snapshot_json"]))
-            except (ValueError, KeyError, TypeError):
-                continue
-            if not isinstance(snap, dict):
-                continue
-            prov = snap.get("harness_provider")
-            if prov in ALL_PROVIDERS:
-                typed_prov = cast(HarnessProvider, prov)
-                if typed_prov not in active:
-                    active[typed_prov] = str(row["holder_run_id"])
-        return active
-    finally:
-        conn.close()
+    leases = [
+        lease
+        for lease in runtime_store.list_active_leases()
+        if lease.lease_kind == "active_job_lease"
+    ]
+    leases.sort(key=lambda item: item.lease_key)
+    leases.sort(key=lambda item: item.heartbeat_at, reverse=True)
+    active: dict[HarnessProvider, str] = {}
+    for lease in leases:
+        if lease.harness_provider in ALL_PROVIDERS and lease.harness_provider not in active:
+            active[lease.harness_provider] = lease.holder_run_id
+    return active
 
 
 def evaluate_tier1(

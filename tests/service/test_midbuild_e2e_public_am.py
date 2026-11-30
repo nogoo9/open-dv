@@ -17,6 +17,7 @@ from opendv.models.diagnostics import (
 from opendv.models.errors import ErrorCode, OpenDVError
 from opendv.models.ontology import ConceptAttribute, ConceptTableBinding
 from opendv.models.ontology_deltas import AddConcept
+from opendv.models.project_spi import ArtifactKind
 from opendv.models.sources import SourceProfile
 from opendv.models.vault_ir import (
     BusinessKeyPart,
@@ -533,7 +534,11 @@ async def test_midbuild_e2e_public_am_checkpoint(tmp_path: Path) -> None:
             svc_ref = state_holder["svc"]
             profs = [
                 SourceProfile.model_validate(
-                    svc_ref.state_manager.get_source_record("public-am-e2e", s.source_id)["profile"]
+                    svc_ref.get_artifact(
+                        "public-am-e2e",
+                        kind=ArtifactKind.SOURCE_PROFILE,
+                        key=s.source_id,
+                    ).payload
                 )
                 for s in svc_ref.list_sources("public-am-e2e")
             ]
@@ -925,7 +930,7 @@ async def test_midbuild_e2e_public_am_checkpoint(tmp_path: Path) -> None:
 
     # Byte-identical regenerate check on postgres & iceberg targets
     for det_tid in ("postgres", "iceberg"):
-        tdir = svc.state_manager.targets_dir("public-am-e2e") / det_tid
+        tdir = svc.runtime_store.runtime_project_dir("public-am-e2e") / "targets" / det_tid
         before_hashes = _tree_digests(tdir)
         shutil.rmtree(tdir)
         svc.regenerate_target("public-am-e2e", StorageTargetReq(target_id=det_tid))

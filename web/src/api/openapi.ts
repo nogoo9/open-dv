@@ -3,6 +3,9 @@ import type { components } from "./types.generated";
 type S = components["schemas"];
 
 export type HealthResp = S["HealthResp"];
+export type DoctorResponse = S["DoctorResponse"];
+export type StoreDiagnostics = S["StoreDiagnostics"];
+export type DegradedProjectEntry = S["DegradedProjectEntry"];
 export type WorkspaceSettings = S["WorkspaceSettings"];
 export type ProjectSettingsSnapshot = S["ProjectSettingsSnapshot"];
 export type TrustedWorkspaceSpec = S["TrustedWorkspaceSpec"];
@@ -17,6 +20,13 @@ export type ProjectState = S["ProjectState"];
 export type ProjectInitReq = S["ProjectInitReq"];
 export type ProjectImportPathReq = S["ProjectImportPathReq"];
 export type ImportReadinessReport = S["ImportReadinessReport"];
+export type WaveRecord = S["WaveRecord"];
+export type WavePinOp = S["WavePinOp"];
+export type WaveDetailResp = S["WaveDetailResp"];
+export type WaveSealResp = S["WaveSealResp"];
+export type LeaseRecord = S["LeaseRecord"];
+export type LeaseReleaseResp = S["LeaseReleaseResp"];
+export type ProjectVerifyReport = S["ProjectVerifyReport"];
 export type WorkspaceSeedSummary = S["WorkspaceSeedSummary"];
 export type StarterPackSummary = S["StarterPackSummary"];
 export type StarterPackPreview = S["StarterPackPreview"];
@@ -149,6 +159,7 @@ const P = "/api/v1/projects/{project_id}" as const;
 
 export const API_ROUTES = {
 	health: "/api/v1/health",
+	systemDoctor: "/api/v1/system/doctor",
 	settings: "/api/v1/settings",
 	settingsRevokeTrustedWorkspace: "/api/v1/settings/trusted-workspaces/revoke",
 	secrets: "/api/v1/secrets",
@@ -163,6 +174,13 @@ export const API_ROUTES = {
 	projects: "/api/v1/projects",
 	projectImport: "/api/v1/projects/import",
 	project: P,
+	projectSettings: `${P}/settings`,
+	projectWaves: `${P}/waves`,
+	projectWave: `${P}/waves/{wave_id}`,
+	projectWaveSeal: `${P}/waves/{wave_id}/seal`,
+	projectLeases: `${P}/leases`,
+	projectLease: `${P}/leases/{lease_key}`,
+	projectVerify: `${P}/verify`,
 	projectBundle: `${P}/bundle`,
 	workspaceSeeds: "/api/v1/workspace-seeds",
 	starterPacks: "/api/v1/starter-packs",

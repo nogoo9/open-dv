@@ -25,6 +25,7 @@ from opendv.models.diagnostics import (
 )
 from opendv.models.errors import ErrorCode, OpenDVError
 from opendv.models.ir_kernel import execute_hash_recipe
+from opendv.models.project_spi import ArtifactKind
 from opendv.models.ontology import (
     CanonicalBusinessConcept,
     ConceptAttribute,
@@ -463,8 +464,12 @@ async def _scen_08(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     assert pages[0].scan_approved is True
 
     w2_otc = svc.attach_source("scen-proj", SourceAttachReq(kind="csv", uri_or_filename=str(pub_dir / "wave2_ambiguous_otc_collateral.csv")))
-    rec = svc.state_manager.get_source_record("scen-proj", w2_otc.source_id)
-    prof_dump = json.dumps(rec["profile"].model_dump(mode="json"))
+    prof_env = svc.project_service.get_artifact(
+        "scen-proj",
+        kind=ArtifactKind.SOURCE_PROFILE,
+        key=w2_otc.source_id,
+    )
+    prof_dump = json.dumps(prof_env.payload)
     assert "<MASKED_PII>" in prof_dump and "021000021" not in prof_dump
 
 
@@ -616,7 +621,14 @@ async def _mod_03(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
                 json={"waiver_id": "W-HUMAN", "rule_id": "DV-AP-005", "entity_name": ap5.entity_name, "rationale": "Steward verified uniform volatility across columns"},
             )
             assert w_resp.status_code == 200
-            waived = w_resp.json()["waivers"] if "waivers" in w_resp.json() else svc.state_manager.list_revisions("scen-proj", rev_kind="vault_waiver")
+            waived = (
+                w_resp.json()["waivers"]
+                if "waivers" in w_resp.json()
+                else svc.project_service.list_artifacts(
+                    "scen-proj",
+                    kind=ArtifactKind.VAULT_WAIVER,
+                ).items
+            )
             assert len(waived) >= 1
     reviewed = self_dealing.model_copy(update={"reviewed_by_v7": True})
     f_rev, w_rev, _ = evaluate_v6b_accounting(diags, justifications=[reviewed])
@@ -733,7 +745,13 @@ async def _mod_06(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     await svc.build_vault("scen-proj", VaultBuildReq(policy="balanced", real_row_proving=False))
     m2 = svc.migrate_target("scen-proj", StorageTargetReq(target_id="duckdb_local"))
     assert m2.wave_number == 2 and m2.verified is True
-    v2_sql = (env.opendv_home / "projects" / "scen-proj" / "targets" / "duckdb_local" / "migrations" / "V002_migrate.sql").read_text(encoding="utf-8")
+    v2_sql = (
+        svc.runtime_store.runtime_project_dir("scen-proj")
+        / "targets"
+        / "duckdb_local"
+        / "migrations"
+        / "V002_migrate.sql"
+    ).read_text(encoding="utf-8")
     assert "DROP TABLE raw_vault." not in v2_sql
 
 
@@ -829,7 +847,18 @@ async def _ops_04(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         assert comp.exit_code == 0, comp.output
         mcp_params = StdioServerParameters(
             command=sys.executable,
-            args=["-m", "opendv.cli", "mcp", "serve", "--transport", "stdio", "--project", "ops04-ci"],
+            args=[
+                "-m",
+                "opendv.cli",
+                "mcp",
+                "serve",
+                "--transport",
+                "stdio",
+                "--capability",
+                "steward_full",
+                "--project",
+                "ops04-ci",
+            ],
             env=env.subprocess_env(),
         )
         async with stdio_client(mcp_params) as (r, w), ClientSession(r, w) as mcp:

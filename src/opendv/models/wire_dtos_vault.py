@@ -42,6 +42,8 @@ class VaultBuildReq(StrictModel):
     fk_turnover_by_table: dict[str, dict[str, float]] | None = None
     real_row_proving: bool | None = None
     business_context_hints: str | None = Field(default=None, max_length=12_000)
+    wave_id: str | None = None
+    seal: bool = False
 
 
 class WaiverSubmitReq(StrictModel):
@@ -51,6 +53,7 @@ class WaiverSubmitReq(StrictModel):
     rule_id: str
     entity_name: str
     rationale: str
+    wave_id: str | None = None
 
     @field_validator("rationale")
     @classmethod
@@ -74,6 +77,7 @@ class HorizonActionReq(StrictModel):
     answers: dict[str, str] = Field(default_factory=dict)
     notes: str = ""
     added_fields: list[str] = Field(default_factory=list)
+    wave_id: str | None = None
 
 
 class BucketAOperatorCall(StrictModel):
@@ -200,12 +204,15 @@ class StorageCompileReq(StrictModel):
     target_id: str
     dbt_sql_dialect: DbtSqlDialect = "duckdb"
     verify_runtime: bool = False
+    wave_id: str | None = None
 
 
 class StorageTargetReq(StrictModel):
     """Request payload for migrate and regenerate endpoints."""
 
     target_id: str
+    wave_id: str | None = None
+    seal: bool = False
 
 
 class ArtifactFileSpec(StrictModel):
@@ -282,7 +289,10 @@ class VaultStatusResp(StrictModel):
     """Project vault governance, run, open-hold, and waiver status summary."""
 
     project_id: str
-    active_wave_id: str | None = None
+    open_wave_id: str | None = None
+    latest_sealed_wave_id: str | None = None
+    active_vault_ir_rev_id: str | None = None
+    certification_status: Literal["CERTIFIED_FAST", "CERTIFIED"] | None = None
     run_id: str | None = None
     status: str | None = None
     next_action: NextActionEnum | None = None

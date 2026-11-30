@@ -86,6 +86,7 @@ V2_LAYER_BANS: dict[str, tuple[bool, set[str], set[str]]] = {
     "src/opendv/models": (
         True,
         {
+            "opendv.project",
             "opendv.grounding",
             "opendv.parsing",
             "opendv.sources",
@@ -130,6 +131,7 @@ V2_LAYER_BANS: dict[str, tuple[bool, set[str], set[str]]] = {
     "src/opendv/grounding": (
         True,
         {
+            "opendv.project",
             "opendv.parsing",
             "opendv.sources",
             "opendv.verifier",
@@ -173,6 +175,7 @@ V2_LAYER_BANS: dict[str, tuple[bool, set[str], set[str]]] = {
     "src/opendv/grounding/kernel": (
         True,
         {
+            "opendv.project",
             "opendv.grounding.providers",
             "opendv.grounding.structured",
             "opendv.grounding.unstructured",
@@ -182,6 +185,7 @@ V2_LAYER_BANS: dict[str, tuple[bool, set[str], set[str]]] = {
     "src/opendv/grounding/structured": (
         True,
         {
+            "opendv.project",
             "opendv.grounding.providers",
             "opendv.grounding.unstructured",
         },
@@ -199,6 +203,7 @@ V2_LAYER_BANS: dict[str, tuple[bool, set[str], set[str]]] = {
     "src/opendv/parsing": (
         True,
         {
+            "opendv.project",
             "opendv.sources",
             "opendv.grounding",
             "opendv.verifier",
@@ -234,6 +239,7 @@ V2_LAYER_BANS: dict[str, tuple[bool, set[str], set[str]]] = {
     "src/opendv/sources": (
         True,
         {
+            "opendv.project",
             "opendv.sources.fibo",
             "opendv.parsing",
             "opendv.verifier",
@@ -259,6 +265,7 @@ V2_LAYER_BANS: dict[str, tuple[bool, set[str], set[str]]] = {
     "src/opendv/verifier": (
         True,
         {
+            "opendv.project",
             "opendv.grounding",
             "opendv.parsing",
             "opendv.sources",
@@ -285,6 +292,7 @@ V2_LAYER_BANS: dict[str, tuple[bool, set[str], set[str]]] = {
     "src/opendv/storage": (
         True,
         {
+            "opendv.project",
             "opendv.grounding",
             "opendv.parsing",
             "opendv.sources",
@@ -309,6 +317,7 @@ V2_LAYER_BANS: dict[str, tuple[bool, set[str], set[str]]] = {
     "src/opendv/agents": (
         True,
         {
+            "opendv.project",
             "opendv.grounding",
             "opendv.parsing",
             "opendv.sources",
@@ -333,6 +342,7 @@ V2_LAYER_BANS: dict[str, tuple[bool, set[str], set[str]]] = {
     "src/opendv/modeling": (
         True,
         {
+            "opendv.project",
             "opendv.grounding",
             "opendv.parsing",
             "opendv.sources",
@@ -355,6 +365,80 @@ V2_LAYER_BANS: dict[str, tuple[bool, set[str], set[str]]] = {
         },
         set(),
     ),
+    "src/opendv/project": (
+        True,
+        {
+            "opendv.grounding",
+            "opendv.parsing",
+            "opendv.sources",
+            "opendv.verifier",
+            "opendv.storage",
+            "opendv.agents",
+            "opendv.modeling",
+            "opendv.service",
+            "opendv.api",
+            "opendv.cli",
+            "duckdb",
+            "sqlglot",
+            "networkx",
+            "fastapi",
+            "starlette",
+            "typer",
+            "mcp",
+            "rdflib",
+            "pyarrow",
+            "yaml",
+            "httpx",
+            "requests",
+            "aiohttp",
+            "keyring",
+            "jinja2",
+            "openpyxl",
+            "liteparse",
+            "pypdf",
+            "pypdfium2",
+            "anthropic",
+            "google",
+            "tiktoken",
+            "jsonschema",
+            "uvicorn",
+            "docx",
+            "pytesseract",
+            "PIL",
+            "databricks",
+            "urllib",
+            "http",
+            "socket",
+            "subprocess",
+            "opendv_*",
+        },
+        set(),
+    ),
+    "src/opendv/project/core": (
+        True,
+        {
+            "opendv.project.stores",
+            "sqlite3",
+        },
+        set(),
+    ),
+    "src/opendv/project/stores": (
+        True,
+        {
+            "opendv.project.core",
+        },
+        set(),
+    ),
+    "src/opendv/project/_os": (
+        True,
+        {
+            "opendv.project.core",
+            "opendv.project.stores",
+            "opendv.project.spi",
+            "sqlite3",
+        },
+        set(),
+    ),
     "src/opendv/service": (
         True,
         {
@@ -368,6 +452,7 @@ V2_LAYER_BANS: dict[str, tuple[bool, set[str], set[str]]] = {
             "liteparse",
             "pypdf",
             "pypdfium2",
+            "sqlite3",
             "opendv_*",
         },
         set(),
@@ -375,6 +460,7 @@ V2_LAYER_BANS: dict[str, tuple[bool, set[str], set[str]]] = {
     "src/opendv/api": (
         True,
         {
+            "opendv.project",
             "opendv.grounding",
             "opendv.parsing",
             "opendv.sources",
@@ -397,6 +483,7 @@ V2_LAYER_BANS: dict[str, tuple[bool, set[str], set[str]]] = {
     "src/opendv/cli": (
         True,
         {
+            "opendv.project",
             "opendv.grounding",
             "opendv.parsing",
             "opendv.sources",
@@ -436,7 +523,7 @@ def test_v2_import_contracts(
     target_rel_dir: str,
     rule_spec: tuple[bool, set[str], set[str]],
 ) -> None:
-    """Enforce the strict 4-layer V2 DAG across `src/opendv/` without skips."""
+    """Enforce the strict 5-layer V2 DAG across `src/opendv/` without skips."""
     required, banned, exceptions = rule_spec
     target_dir = REPO_ROOT / target_rel_dir
     py_files = sorted(target_dir.rglob("*.py")) if target_dir.is_dir() else []

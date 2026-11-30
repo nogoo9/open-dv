@@ -59,7 +59,7 @@ export function ArchitectObservatory({
 	useEffect(() => {
 		if (!projectId) return;
 		const ac = new AbortController();
-		if (activeProject?.active_wave_id && !vaultIr) {
+		if (activeProject?.active_vault_ir_rev_id && !vaultIr) {
 			void api
 				.getVaultIr(projectId, ac.signal)
 				.then((ir) => {
@@ -93,7 +93,7 @@ export function ArchitectObservatory({
 		runId,
 		runAttempt,
 		runStatus,
-		activeProject?.active_wave_id,
+		activeProject?.active_vault_ir_rev_id,
 		vaultIr,
 		setVaultIr,
 		setLastProblem,
@@ -106,7 +106,8 @@ export function ArchitectObservatory({
 		run?.status === "QUEUED" ||
 		run?.status === "RUNNING" ||
 		run?.status === "HOLD_REQUESTED";
-	const canVerify = Boolean(activeProject?.active_wave_id) && !isLive && !busy;
+	const canVerify =
+		Boolean(activeProject?.active_vault_ir_rev_id) && !isLive && !busy;
 	const hideV7 = policy === "fast" || policy === "symbolic_only";
 	const v8 = latestAttempt?.horizon_verdict ?? null;
 	const locks = ontologyBundle?.evolution_locks ?? null;

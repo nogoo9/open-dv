@@ -32,6 +32,7 @@ from opendv.models.ontology import (
 )
 from opendv.models.project import WINDOWS_RESERVED_NAMES
 from opendv.models.sources import DocumentMap
+from opendv.project.core.service import ProjectService
 from opendv.service.bundles.zip_guard import safe_open_no_follow, validate_containment
 from opendv.service.os_platform import (
     atomic_write_bytes,
@@ -39,7 +40,6 @@ from opendv.service.os_platform import (
     resolve_user_state_dir,
     set_owner_only_permissions,
 )
-from opendv.service.state_store import ProjectStateManager
 from opendv.service.workflows._receipt_verification import verify_receipt_target_scope
 
 _DRIVE_PREFIX_RE: Final[re.Pattern[str]] = re.compile(r"^[A-Za-z]:")
@@ -417,7 +417,7 @@ def _load_target_pack(
 
 
 def check_project_drift(
-    state_manager: ProjectStateManager,
+    project_service: ProjectService,
     project_id: str,
     *,
     pack_file: Path | str | None = None,
@@ -427,8 +427,8 @@ def check_project_drift(
 ) -> FiboProjectDriftReport:
     """Audit active GraphAOntology FIBO mappings across all 4 target_kinds against Pack v2."""
     loader = _load_target_pack(pack_file=pack_file, tag=tag, state_dir=state_dir)
-    project = state_manager.get_project(project_id)
-    if project.active_ontology_rev_id is None:
+    view = project_service.get_project_view(project_id)
+    if view.active_ontology_rev_id is None:
         return FiboProjectDriftReport(
             project_id=project_id,
             pack_sha256_orig=None,
@@ -437,8 +437,8 @@ def check_project_drift(
             repin_deltas_applied=0,
         )
 
-    rev = state_manager.get_revision(project_id, project.active_ontology_rev_id)
-    ontology = GraphAOntology.model_validate(rev["payload"])
+    env = project_service.get_artifact(project_id, revision_id=view.active_ontology_rev_id)
+    ontology = GraphAOntology.model_validate(env.payload)
     items: list[FiboDriftItem] = []
     pack_sha256_orig: str | None = None
 
@@ -509,9 +509,9 @@ def check_project_drift(
         from opendv.service.workflows._ontology_human_ops import apply_fibo_repin
 
         repin_count = apply_fibo_repin(
-            state_manager,
+            project_service,
             project_id,
-            project.active_ontology_rev_id,
+            view.active_ontology_rev_id,
             ontology,
             loader,
             items,

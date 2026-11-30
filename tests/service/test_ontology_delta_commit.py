@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+import sqlite3
+import zipfile
+from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
-
-import zipfile
 
 import pytest
 from pydantic import ValidationError
@@ -77,11 +77,19 @@ from opendv.models.project import (
     OntologyWaiverSpec,
     RevisionMetadata,
 )
+from opendv.models.project_spi import (
+    ArtifactKind,
+    ArtifactWriteOp,
+    ProjectChangeSet,
+    ProjectHeadUpdate,
+    SourceMutation,
+)
 from opendv.models.sources import (
     ColumnProfile,
     ConnectorConfigPayload,
     DocumentMap,
     SourceProfile,
+    SourceSummary,
     TableProfile,
 )
 from opendv.models.vault_ir_certified import (
@@ -100,6 +108,10 @@ from opendv.models.wire_dtos_discovery import (
 from opendv.service import OpenDVService
 from opendv.service.bundles.exporter import export_project_bundle
 from opendv.service.bundles.importer import import_project_bundle
+from opendv.service.workflows._discovery_wave_ops import (
+    make_json_write_op,
+    open_and_commit_governed_wave,
+)
 from opendv.service.workflows._ontology_deltas import (
     check_evolution_locks_diff,
     compile_and_apply_deltas,
@@ -442,14 +454,13 @@ def test_occ_server_only_agent_dops_and_evolution_locks(tmp_path: Path) -> None:
         wave_number=1,
         locked_hub_bks={"urn:asset_mgmt:InstitutionalFiler": ["filer_cik"]},
     )
-    svc.state_manager.save_revision(
+    svc.put_artifact(
         "occ-proj",
-        revision_id="lock-w1",
-        rev_kind="evolution_lock",
-        rev_key="lock-w1",
-        parent_rev_id=None,
-        payload=lock,
-        metadata=RevisionMetadata(actor="agent", reason="Sealed wave 1"),
+        kind=ArtifactKind.EVOLUTION_LOCK,
+        key="lock-w1",
+        payload=lock.model_dump(mode="json"),
+        actor="agent",
+        reason="Sealed wave 1",
     )
     with pytest.raises(OpenDVError) as exc_lock:
         svc.commit_ontology(
@@ -520,14 +531,14 @@ def test_quarantine_waiver_and_proposal_transitions(tmp_path: Path) -> None:
             summary="Pending steward decision.",
             status="PENDING_STEWARD",
         )
-        svc.state_manager.save_revision(
+        svc.put_artifact(
             "quar-proj",
-            revision_id=f"rev-{pid}",
-            rev_kind="ontology_proposal",
-            rev_key=pid,
-            parent_rev_id=None,
-            payload=prop,
-            metadata=RevisionMetadata(actor="agent", reason="Seed proposal"),
+            kind=ArtifactKind.ONTOLOGY_PROPOSAL,
+            key=pid,
+            payload=prop.model_dump(mode="json"),
+            wave_id=proj.open_wave_id,
+            actor="agent",
+            reason="Seed proposal",
         )
 
     rev = svc.commit_ontology(
@@ -542,9 +553,11 @@ def test_quarantine_waiver_and_proposal_transitions(tmp_path: Path) -> None:
         ),
     )
     assert rev.ontology_version == "0.1.0"
-    waivers = svc.state_manager.list_revisions("quar-proj", rev_kind="ontology_waiver")
+    waivers = svc.list_artifacts(
+        "quar-proj", kind=ArtifactKind.ONTOLOGY_WAIVER, include_payload=True
+    ).items
     assert len(waivers) == 1
-    assert str(waivers[0]["rev_key"]).startswith("ONTW-")
+    assert str(waivers[0].key).startswith("ONTW-")
 
     statuses = {
         p.proposal_id: p.status for p in svc.get_ontology_bundle("quar-proj").ontology_proposals
@@ -682,18 +695,30 @@ async def test_uploaded_doc_citations_commit_enforcement_and_step4_prompt(tmp_pa
     # OCR receipt resolution also succeeds in validate_ontology and commit_ontology
     ocr_text = "OCR custody clause alpha"
     ocr_sha = compute_canonical_text_sha256(ocr_text)
-    svc.state_manager.append_event_or_receipt(
+    dmap_env = svc.get_artifact(
+        "up-cit", kind=ArtifactKind.DOCUMENT_MAP, key=up_doc.source_id
+    )
+    att_env = svc.get_artifact(
+        "up-cit", kind=ArtifactKind.SOURCE_ATTACHMENT, key=up_doc.source_id
+    )
+    ocr_rcpt = OcrPageReceipt(
+        receipt_id="ocr-rec-1",
+        doc_id=up_doc.source_id,
+        page_number=2,
+        ocr_text_masked=ocr_text,
+        content_sha256=ocr_sha,
+        ocr_box_count=1,
+        source_binary_sha256=att_env.content_sha256,
+        document_map_rev_id=dmap_env.revision_id,
+    )
+    svc.put_artifact(
         "up-cit",
-        record_kind="ocr_receipt",
-        run_id="ocr-test",
-        payload=OcrPageReceipt(
-            receipt_id="ocr-rec-1",
-            doc_id=up_doc.source_id,
-            page_number=2,
-            ocr_text_masked=ocr_text,
-            content_sha256=ocr_sha,
-            ocr_box_count=1,
-        ),
+        kind=ArtifactKind.OCR_RECEIPT,
+        key=ocr_rcpt.receipt_id,
+        payload=ocr_rcpt.model_dump(mode="json"),
+        wave_id=proj.open_wave_id,
+        actor="agent",
+        reason="Seed OCR receipt",
     )
     ocr_ops = [
         AddConcept(
@@ -782,13 +807,15 @@ def test_server_stamps_ont_ap_waivers_jcs_hash_and_delta_guards(tmp_path: Path) 
     )
     bundle = svc.get_ontology_bundle("waiv-proj")
     assert rev.content_sha256 == sha256_jcs(bundle.ontology)
-    stored_rev = svc.state_manager.get_revision("waiv-proj", rev.revision_id)
-    assert rev.content_sha256 == stored_rev["content_sha256"]
+    stored_rev = svc.get_artifact("waiv-proj", revision_id=rev.revision_id)
+    assert rev.content_sha256 == stored_rev.content_sha256
 
-    waivers = svc.state_manager.list_revisions("waiv-proj", rev_kind="ontology_waiver")
+    waivers = svc.list_artifacts(
+        "waiv-proj", kind=ArtifactKind.ONTOLOGY_WAIVER, include_payload=True
+    ).items
     assert len(waivers) == 3
     for w_row in waivers:
-        w = OntologyWaiverSpec.model_validate(w_row["payload"])
+        w = OntologyWaiverSpec.model_validate(w_row.payload)
         assert w.waiver_id.startswith("ONTW-")
         assert len(w.waiver_id) == 13
         assert w.waiver_id != "CLIENT-SPOOFED"
@@ -849,37 +876,74 @@ async def test_step4_lease_release_on_failure_and_hold_with_proposed_ops(
     )
     svc.init_project(ProjectInitReq(project_id="lease-proj", domain_namespace="asset_mgmt"))
     # Insert a corrupt document_map row so build_source_and_doc_context fails inside try
-    svc.state_manager.upsert_source(
-        "lease-proj",
-        source_id="src-corrupt",
-        kind="markdown",
-        uri_or_filename="missing.md",
-        binary_sha256=None,
-        connector_config=ConnectorConfigPayload(adapter_id="markdown", display_name="MD"),
-        status="READY_OFFLINE",
-        profile=SourceProfile(source_id="src-corrupt", schema_fingerprint="", table_count=0, tables=[]),
-        document_map=DocumentMap(
-            doc_id="src-corrupt",
-            filename="missing.md",
-            format="markdown",
-            page_count=1,
-            approved_scan_pages=[],
-            outline=[],
-            pages=[],
-        ),
-        tables_index=[],
-    )
-    # Corrupt document_map_json directly in SQLite to trigger ValidationError after lease claim
-    from opendv.service._state_ddl import begin_immediate
-
-    with begin_immediate(svc.state_manager.db_path) as conn:
-        conn.execute(
-            "UPDATE sources_and_tables SET document_map_json = '{bad' WHERE project_id = ? AND source_id = ?",
-            ("lease-proj", "src-corrupt"),
+    view, eff_wave_id = open_and_commit_governed_wave(svc.project_service, "lease-proj")
+    corrupt_meta = RevisionMetadata(actor="human", reason="seed corrupt doc")
+    svc.project_service.commit_changeset(
+        ProjectChangeSet(
+            project_id="lease-proj",
+            required_lease_epoch=view.lease_fence_epoch,
+            source_mutations=[
+                SourceMutation(
+                    action="upsert",
+                    source_id="src-corrupt",
+                    kind="markdown",
+                    uri_or_filename="missing.md",
+                    connector_config=ConnectorConfigPayload(
+                        adapter_id="markdown", display_name="MD"
+                    ).model_dump(mode="json"),
+                    status="READY_OFFLINE",
+                    table_count=0,
+                    page_count=1,
+                    tables_index=[],
+                    approved_scan_pages=[],
+                    attached_at=datetime.now(tz=UTC).isoformat(),
+                )
+            ],
+            artifact_writes=[
+                make_json_write_op(
+                    revision_id="prof-corrupt",
+                    kind=ArtifactKind.SOURCE_PROFILE,
+                    key="src-corrupt",
+                    wave_id=eff_wave_id,
+                    payload=SourceProfile(
+                        source_id="src-corrupt", schema_fingerprint="", table_count=0, tables=[]
+                    ),
+                    metadata=corrupt_meta,
+                ),
+                make_json_write_op(
+                    revision_id="dmap-corrupt",
+                    kind=ArtifactKind.DOCUMENT_MAP,
+                    key="src-corrupt",
+                    wave_id=eff_wave_id,
+                    payload=DocumentMap(
+                        doc_id="src-corrupt",
+                        filename="missing.md",
+                        format="markdown",
+                        page_count=1,
+                        approved_scan_pages=[],
+                        outline=[],
+                        pages=[],
+                    ),
+                    metadata=corrupt_meta,
+                ),
+            ],
         )
-    with pytest.raises(ValueError):
+    )
+    # Corrupt payload_json directly in SQLite to trigger ValueError after lease claim
+    conn = sqlite3.connect(svc.project_store.project_db_path("lease-proj"))
+    try:
+        conn.execute(
+            "UPDATE artifacts SET payload_json = '{bad' WHERE kind = ? AND artifact_key = ?",
+            (ArtifactKind.DOCUMENT_MAP.value, "src-corrupt"),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+    with pytest.raises(OpenDVError) as exc_info:
         await svc.start_ontology_construction("lease-proj", OntologyConstructReq())
+    assert exc_info.value.error_code == ErrorCode.INTERNAL_SERVER_ERROR
     assert not svc.get_project("lease-proj").has_active_lease
+    assert not svc.list_leases("lease-proj")
 
     # Coordinator calling MCP ask_domain_clarification AND returning proposed_ops ends HOLD_CHECKPOINTED
     from opendv.agents.ports import AgentTurnResult
@@ -969,17 +1033,41 @@ def test_load_verifier_inputs_mixed_absent_and_present_docs(tmp_path: Path) -> N
     assert proj.active_ontology_rev_id is not None
 
     # First source (alphabetically/chronologically early): METADATA_ONLY_BINARY_ABSENT
-    svc.state_manager.upsert_source(
-        "mix-proj",
-        source_id="src-00-absent",
-        kind="csv",
-        uri_or_filename="absent.csv",
-        binary_sha256=None,
-        connector_config=ConnectorConfigPayload(adapter_id="csv", display_name="CSV"),
-        status="METADATA_ONLY_BINARY_ABSENT",
-        profile=SourceProfile(source_id="src-00-absent", schema_fingerprint="", table_count=0, tables=[]),
-        document_map=None,
-        tables_index=[],
+    mix_view, mix_wave_id = open_and_commit_governed_wave(svc.project_service, "mix-proj")
+    svc.project_service.commit_changeset(
+        ProjectChangeSet(
+            project_id="mix-proj",
+            required_lease_epoch=mix_view.lease_fence_epoch,
+            source_mutations=[
+                SourceMutation(
+                    action="upsert",
+                    source_id="src-00-absent",
+                    kind="csv",
+                    uri_or_filename="absent.csv",
+                    connector_config=ConnectorConfigPayload(
+                        adapter_id="csv", display_name="CSV"
+                    ).model_dump(mode="json"),
+                    status="METADATA_ONLY_BINARY_ABSENT",
+                    table_count=0,
+                    page_count=0,
+                    tables_index=[],
+                    approved_scan_pages=[],
+                    attached_at=datetime.now(tz=UTC).isoformat(),
+                )
+            ],
+            artifact_writes=[
+                make_json_write_op(
+                    revision_id="prof-src-00-absent",
+                    kind=ArtifactKind.SOURCE_PROFILE,
+                    key="src-00-absent",
+                    wave_id=mix_wave_id,
+                    payload=SourceProfile(
+                        source_id="src-00-absent", schema_fingerprint="", table_count=0, tables=[]
+                    ),
+                    metadata=RevisionMetadata(actor="human", reason="seed absent"),
+                )
+            ],
+        )
     )
     # Second source: locally present markdown document
     up_doc = svc.upload_source(
@@ -990,7 +1078,7 @@ def test_load_verifier_inputs_mixed_absent_and_present_docs(tmp_path: Path) -> N
     )
 
     _ont, _profs, _cls, _locks, _prior, _assump, ctx = load_verifier_inputs(
-        svc.state_manager, svc.workspace_root, "mix-proj"
+        svc.project_service, svc.runtime_store, svc.workspace_root, "mix-proj"
     )
     assert ctx.metadata_only_binary_absent is True
     assert up_doc.source_id in ctx.parsed_doc_pages
@@ -1038,7 +1126,7 @@ def test_step6_persist_cegar_proposals_across_hold_and_preserves_statuses(tmp_pa
     from opendv.modeling import DVModelingResult
     from opendv.models.project import OntologyProposalSpec
     from opendv.service.workflows._vault_helpers import persist_cegar_result
-    from opendv.service.workflows.vault_svc import _carry_prior_proposals
+    from opendv.service.workflows._vault_run import carry_prior_proposals
 
     svc = _make_service(tmp_path)
     proj = svc.init_project(
@@ -1077,12 +1165,13 @@ def test_step6_persist_cegar_proposals_across_hold_and_preserves_statuses(tmp_pa
         ontology_proposals=[p_keep],
     )
     persist_cegar_result(
-        svc.state_manager,
+        svc.project_service,
+        svc.runtime_store,
         project_id="prop-persist",
         run_id="run-prop-1",
         policy="balanced",
         ontology_rev_id=proj.active_ontology_rev_id,
-        prior_wave_rev_id=proj.active_wave_id,
+        target_wave_id=proj.open_wave_id,
         result=prior_res,
     )
     svc.commit_ontology(
@@ -1103,15 +1192,16 @@ def test_step6_persist_cegar_proposals_across_hold_and_preserves_statuses(tmp_pa
         attempts_used=2,
         ontology_proposals=[p_new],
     )
-    carried = _carry_prior_proposals(prior_res, resumed_raw)
+    carried = carry_prior_proposals(prior_res, resumed_raw)
     assert [p.proposal_id for p in carried.ontology_proposals] == ["prop-w2-keep", "prop-w2-new"]
     persist_cegar_result(
-        svc.state_manager,
+        svc.project_service,
+        svc.runtime_store,
         project_id="prop-persist",
         run_id="run-prop-1",
         policy="balanced",
         ontology_rev_id=proj.active_ontology_rev_id,
-        prior_wave_rev_id=proj.active_wave_id,
+        target_wave_id=proj.open_wave_id,
         result=carried,
     )
     statuses = {
@@ -1347,51 +1437,11 @@ def test_bundle_export_import_isolates_grounding_receipts(tmp_path: Path) -> Non
         mapping_type="skos:exactMatch",
         provenance="server_verified",
     )
-    svc.state_manager.upsert_source(
-        "rcpt-iso",
-        source_id="src1",
-        kind="sqlite",
-        uri_or_filename="am.sqlite",
-        binary_sha256=None,
-        connector_config=ConnectorConfigPayload(adapter_id="sqlite", display_name="SQLite"),
-        status="READY_OFFLINE",
-        profile=SourceProfile(
-            source_id="src1",
-            schema_fingerprint=fp,
-            table_count=1,
-            tables=[
-                TableProfile(
-                    table_id="src1:tbl",
-                    table_name="tbl",
-                    row_count_est=5,
-                    columns=[
-                        ColumnProfile(
-                            col_name="lei",
-                            sql_type="VARCHAR",
-                            nullable=False,
-                            is_pk=True,
-                            distinct_count_est=5,
-                            null_ratio=0.0,
-                        )
-                    ],
-                )
-            ],
-        ),
-        document_map=None,
-        tables_index=[],
-        approved_scan_pages=[],
-    )
-    svc.state_manager.append_event_or_receipt(
-        "rcpt-iso", record_kind="grounding_receipt", run_id="run-1", payload=rcpt,
-    )
     stale_rcpt = rcpt.model_copy(
         update={
             "receipt_id": "grnd_stale_fp",
             "schema_fingerprint": "d" * 64,
         }
-    )
-    svc.state_manager.append_event_or_receipt(
-        "rcpt-iso", record_kind="grounding_receipt", run_id="run-1", payload=stale_rcpt,
     )
     ont = GraphAOntology(
         ontology_version="0.1.0",
@@ -1418,20 +1468,96 @@ def test_bundle_export_import_isolates_grounding_receipts(tmp_path: Path) -> Non
             )
         ],
     )
-    svc.state_manager.save_revision(
-        "rcpt-iso",
-        revision_id="rev-rcpt-1",
-        rev_kind="ontology_version",
-        rev_key="rev-rcpt-1",
-        parent_rev_id=proj.active_ontology_rev_id,
-        payload=ont,
-        metadata=RevisionMetadata(actor="agent", reason="seeded with verified receipt"),
+    iso_view, iso_wave_id = open_and_commit_governed_wave(svc.project_service, "rcpt-iso")
+    seed_meta = RevisionMetadata(actor="agent", reason="seeded with verified receipt")
+    src1_prof = SourceProfile(
+        source_id="src1",
+        schema_fingerprint=fp,
+        table_count=1,
+        tables=[
+            TableProfile(
+                table_id="src1:tbl",
+                table_name="tbl",
+                row_count_est=5,
+                columns=[
+                    ColumnProfile(
+                        col_name="lei",
+                        sql_type="VARCHAR",
+                        nullable=False,
+                        is_pk=True,
+                        distinct_count_est=5,
+                        null_ratio=0.0,
+                    )
+                ],
+            )
+        ],
     )
-    svc.state_manager.update_project_pointers("rcpt-iso", active_ontology_rev_id="rev-rcpt-1")
+    svc.project_service.commit_changeset(
+        ProjectChangeSet(
+            project_id="rcpt-iso",
+            required_lease_epoch=iso_view.lease_fence_epoch,
+            source_mutations=[
+                SourceMutation(
+                    action="upsert",
+                    source_id="src1",
+                    kind="sqlite",
+                    uri_or_filename="am.sqlite",
+                    connector_config=ConnectorConfigPayload(
+                        adapter_id="sqlite", display_name="SQLite"
+                    ).model_dump(mode="json"),
+                    status="READY_OFFLINE",
+                    table_count=1,
+                    page_count=0,
+                    tables_index=[],
+                    approved_scan_pages=[],
+                    attached_at=datetime.now(tz=UTC).isoformat(),
+                )
+            ],
+            artifact_writes=[
+                make_json_write_op(
+                    revision_id="prof-src1",
+                    kind=ArtifactKind.SOURCE_PROFILE,
+                    key="src1",
+                    wave_id=iso_wave_id,
+                    payload=src1_prof,
+                    metadata=seed_meta,
+                ),
+                make_json_write_op(
+                    revision_id="rcpt-1",
+                    kind=ArtifactKind.GROUNDING_RECEIPT,
+                    key=rcpt.receipt_id,
+                    wave_id=iso_wave_id,
+                    run_id="run-1",
+                    payload=rcpt,
+                    metadata=seed_meta,
+                ),
+                make_json_write_op(
+                    revision_id="rcpt-stale-1",
+                    kind=ArtifactKind.GROUNDING_RECEIPT,
+                    key=stale_rcpt.receipt_id,
+                    wave_id=iso_wave_id,
+                    run_id="run-1",
+                    payload=stale_rcpt,
+                    metadata=seed_meta,
+                ),
+                make_json_write_op(
+                    revision_id="rev-rcpt-1",
+                    kind=ArtifactKind.ONTOLOGY,
+                    key="default",
+                    wave_id=iso_wave_id,
+                    parent_rev_id=proj.active_ontology_rev_id,
+                    payload=ont,
+                    metadata=seed_meta,
+                ),
+            ],
+            project_updates=ProjectHeadUpdate(active_ontology_rev_id="rev-rcpt-1"),
+        )
+    )
 
     bundle_path = tmp_path / "rcpt-iso.opendv.zip"
     export_project_bundle(
-        svc.state_manager,
+        svc.project_service,
+        svc.runtime_store,
         project_id="rcpt-iso",
         output_path=bundle_path,
         mode="core_project_state",
@@ -1441,19 +1567,20 @@ def test_bundle_export_import_isolates_grounding_receipts(tmp_path: Path) -> Non
 
     imp_svc = _make_service(tmp_path / "imp")
     report = import_project_bundle(
-        imp_svc.state_manager,
-        imp_svc.secret_store,
+        imp_svc.project_service,
+        imp_svc.runtime_store,
         bundle_path,
+        secret_store=imp_svc.secret_store,
         projects_root=tmp_path / "imp" / "projects",
         conflict="fail",
     )
     assert stale_rcpt.receipt_id in report.unverified_receipt_ids
-    imp_rows = imp_svc.state_manager.list_events_or_receipts(
-        "rcpt-iso", record_kind="grounding_receipt",
-    )
+    imp_rows = imp_svc.list_artifacts(
+        "rcpt-iso", kind=ArtifactKind.GROUNDING_RECEIPT, include_payload=True
+    ).items
     assert len(imp_rows) == 2
     for row in imp_rows:
-        assert GroundingReceipt.model_validate(row["payload"]).provenance == "imported_unverified"
+        assert GroundingReceipt.model_validate(row.payload).provenance == "imported_unverified"
 
     # Claiming an imported_unverified receipt on a new commit must fail closed
     with pytest.raises(OpenDVError) as imp_exc:

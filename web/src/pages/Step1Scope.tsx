@@ -510,8 +510,9 @@ export function Step1Scope() {
 									<span className="text-sm text-muted mono">
 										{activeProject.domain_namespace} ·{" "}
 										{activeProject.active_ontology_rev_id ?? "Genesis v0.0.0"}
-										{activeProject.active_wave_id
-											? ` · ${activeProject.active_wave_id}`
+										{(activeProject.open_wave_id ??
+										activeProject.latest_sealed_wave_id)
+											? ` · ${activeProject.open_wave_id ?? activeProject.latest_sealed_wave_id}`
 											: ""}
 									</span>
 								</div>
@@ -561,7 +562,9 @@ export function Step1Scope() {
 											<span className="text-sm text-muted">
 												{p.domain_namespace} ·{" "}
 												{p.active_ontology_rev_id ?? "Genesis v0.0.0"}
-												{p.active_wave_id ? ` · ${p.active_wave_id}` : ""}
+												{(p.open_wave_id ?? p.latest_sealed_wave_id)
+													? ` · ${p.open_wave_id ?? p.latest_sealed_wave_id}`
+													: ""}
 											</span>
 										</div>
 										<button

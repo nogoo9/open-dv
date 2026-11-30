@@ -160,7 +160,7 @@ class _UatMockHarness(DeterministicMockHarness):
                 return await super().run_turn(request, event_sink=event_sink, scout_dispatcher=scout_dispatcher)
             if request.checkpoint is None and not any("wave2_eu" in s.uri_or_filename for s in svc.list_sources(pid)):
                 gw = ExternalMcpGateway(
-                    state_store=svc.state_manager,
+                    project_service=svc.project_service,
                     secret_store=svc.secret_store,
                     settings_store=svc.settings_store,
                 )
@@ -320,7 +320,7 @@ def _selector(req):
         elif {"holdings_13f", "am_esg_stewardship_proxy"}.issubset(tnames):
             draft = build_wave1_am_draft(pid, bundle.ontology.ontology_version, profs)
         else:
-            wave_num = 2 if proj.active_wave_id else 1
+            wave_num = 2 if proj.latest_sealed_wave_id else 1
             draft = _build_generic_draft(pid, bundle.ontology.ontology_version, profs, wave_num)
         return MockTurnScript(structured_output=draft, tool_events=tool_evs)
     if req.agent_id == "dv-semantic-critic":

@@ -11,6 +11,9 @@ from typing import Any
 import httpx
 import pytest
 
+from opendv.models.project_spi import ArtifactKind
+from opendv.service._mcp_ports import list_all_project_artifacts
+from opendv.models.sources import DocumentMap
 from opendv.agents import AgentTurnRequest, SdkHarnessRunner, SubprocessHarnessRunner
 from opendv.agents._sdk_helpers import normalize_schema_for_gemini
 from opendv.models.errors import ErrorCode, OpenDVError
@@ -64,22 +67,25 @@ async def _make_broker_ctx(tmp_path: Path) -> tuple[OpenDVService, JobMcpBroker,
     src_sum = svc.attach_source(
         "mcp-par", SourceAttachReq(kind="markdown", uri_or_filename=str(md_path))
     )
-    rec = svc.state_manager.get_source_record("mcp-par", src_sum.source_id)
-    dmap = resolve_document_map(rec)
-    assert dmap is not None
+    dmap = DocumentMap.model_validate(
+        svc.project_service.get_artifact(
+            "mcp-par", kind=ArtifactKind.DOCUMENT_MAP, key=src_sum.source_id
+        ).payload
+    )
 
-    ref_src = build_reference_knowledge_source(svc.state_manager, "mcp-par")
+    ref_src = build_reference_knowledge_source(svc.project_service, "mcp-par")
     adapter = KnowledgeSourceQueryAdapter(ref_src)
     psvc = ParsingService(allowed_roots=[ws])
 
     def _resolver(pid: str, did: str) -> Path | None:
-        _ = did
-        return resolve_readable_source_path(svc.state_manager, ws, pid, dict(rec))
+        _ = (pid, did)
+        return md_path
 
     broker = JobMcpBroker(
         project_id="mcp-par",
         run_id="run-par",
-        state_store=svc.state_manager,
+        project_service=svc.project_service,
+        runtime_store=svc.runtime_store,
         bm25_matcher=adapter,
         budget=STEP4_DEFAULT_BUDGET,
         source_path_resolver=_resolver,
@@ -339,8 +345,12 @@ async def test_broker_oauth_404_bearer_auth_and_sdk_parity_over_streamable_http(
             b["tool_use_id"] == "tu-emit-defer" and "Deferred" in b["content"]
             for b in t2_user_blocks
         )
-        assert svc.state_manager.list_revisions("mcp-par", rev_kind="staged_candidate")
-        assert svc.state_manager.list_events_or_receipts("mcp-par", record_kind="grounding_receipt")
+        assert list_all_project_artifacts(
+            svc.project_service, "mcp-par", kind=ArtifactKind.STAGED_CANDIDATE
+        )
+        assert list_all_project_artifacts(
+            svc.project_service, "mcp-par", kind=ArtifactKind.GROUNDING_RECEIPT
+        )
 
         # --- Gemini multi-turn StreamableHTTP + schema flatten + extraction fallback ---
         gemini_calls: list[dict[str, Any]] = []

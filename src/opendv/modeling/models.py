@@ -59,7 +59,8 @@ class WaveEvolutionInput(StrictModel):
     )
     prior_wave_id: str | None = Field(
         default=None,
-        description="Optional prior wave revision identifier.",
+        pattern=r"^wave-[1-9]\d*$",
+        description="Optional prior logical wave ID (e.g. 'wave-1').",
     )
     wave_number_override: int | None = Field(
         default=None,

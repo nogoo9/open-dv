@@ -141,6 +141,7 @@ class SourceAttachReq(StrictModel):
     secret_refs: list[str] = Field(default_factory=list)
     selected_tables: list[str] | None = None
     profile_timeout_seconds: int = Field(default=30, ge=1)
+    wave_id: str | None = None
 
 
 class SourceReattachReq(StrictModel):
@@ -150,12 +151,13 @@ class SourceReattachReq(StrictModel):
     options: dict[str, str | int | bool] | None = None
     secret_refs: list[str] | None = None
     selected_tables: list[str] | None = None
+    wave_id: str | None = None
 
 
 class ScanApprovalReq(StrictModel):
     """Steward consent payload for scanned document pages."""
 
-    page_numbers: list[int]
+    page_numbers: list[int] = Field(min_length=1)
     rationale: str = Field(min_length=1)
     allow_unredacted_external_ocr: bool = False
 
@@ -173,6 +175,7 @@ class OntologyConstructReq(StrictModel):
 
     discovery_mode: DiscoveryMode | None = None
     hint: str | None = None
+    wave_id: str | None = None
 
 
 class RunControlReq(StrictModel):
@@ -373,6 +376,7 @@ class OntologyCommitReq(GroundingWaiverMixin):
     grounding_waiver: GroundingWaiverMixin | None = None
     committed_proposal_ids: list[str] = Field(default_factory=list)
     dismissed_proposal_ids: list[str] = Field(default_factory=list)
+    wave_id: str | None = None
 
     @model_validator(mode="after")
     def _validate_commit_req(self) -> OntologyCommitReq:

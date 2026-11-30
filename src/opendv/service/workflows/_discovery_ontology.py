@@ -5,23 +5,22 @@ from __future__ import annotations
 import uuid
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Literal
 
 import yaml
 
 from opendv.grounding.providers.fibo.loader import FiboPackQueryAdapter
 from opendv.models.diagnostics import VerifierDiagnostic
 from opendv.models.errors import ErrorCode, OpenDVError
-from opendv.models.events import GroundingReceipt, OcrPageReceipt
+from opendv.models.events import AuditLogRecord, GroundingReceipt, OcrPageReceipt
 from opendv.models.json_hasher import sha256_jcs
 from opendv.models.ontology import GraphAOntology
+from opendv.models.ontology_deltas import OntologyDelta
 from opendv.models.project import (
     EvolutionLockSpec,
     OntologyProposalSpec,
-    OntologyWaiverSpec,
-    RevisionMetadata,
     StagedCandidateSpec,
 )
+from opendv.models.project_spi import ArtifactKind, ProjectChangeSet, ProjectView
 from opendv.models.sources import DocumentMap, SourceProfile
 from opendv.models.wire_dtos_discovery import (
     CitationResolveReq,
@@ -31,9 +30,18 @@ from opendv.models.wire_dtos_discovery import (
     OntologyValidateReq,
     OntologyValidationResp,
 )
+from opendv.project.core.service import ProjectService
+from opendv.service._mcp_ports import list_all_project_artifacts, load_source_profiles_for_wave
 from opendv.service.citations import ensure_no_redacted_placeholder, resolve_citation
 from opendv.service.parsing_svc import ParsingService
-from opendv.service.state_store import ProjectStateManager
+from opendv.service.workflows._discovery_wave_ops import (
+    active_evolution_locks_for_project,
+    build_ontology_commit_writes,
+    filter_superseded_pins,
+    load_active_ontology_from_service,
+    load_doc_map_for_source,
+    resolve_governed_write_wave,
+)
 from opendv.service.workflows._ontology_deltas import (
     check_evolution_locks_diff,
     compile_and_apply_deltas,
@@ -49,7 +57,7 @@ from opendv.service.workflows._receipt_verification import (
     build_doc_maps_by_id,
     collect_active_glossary_digests,
 )
-from opendv.service.workflows._source_docs import load_doc_pages_for_record
+from opendv.service.workflows._source_docs import load_doc_pages_and_ocr_receipts
 from opendv.verifier import lint_ontology_antipatterns
 
 
@@ -58,45 +66,42 @@ class DiscoveryOntologyHelper:
 
     def __init__(
         self,
-        state_manager: ProjectStateManager,
+        project_service: ProjectService,
         matcher: FiboPackQueryAdapter,
         workspace_root: Path,
         *,
         parsing_service: ParsingService | None = None,
     ) -> None:
-        self._state = state_manager
+        self._project = project_service
         self._matcher = matcher
         self._workspace_root = workspace_root
         self._parsing = parsing_service
 
-    def _load_active_ontology(self, project_id: str) -> tuple[str | None, GraphAOntology]:
-        proj = self._state.get_project(project_id)
-        if proj.active_ontology_rev_id is None:
-            return None, GraphAOntology(
-                ontology_version="0.0.0",
-                domain_namespace=proj.domain_namespace,
-            )
-        rev = self._state.get_revision(project_id, proj.active_ontology_rev_id)
-        return proj.active_ontology_rev_id, GraphAOntology.model_validate(rev["payload"])
+    def _load_active_ontology(
+        self, project_id: str
+    ) -> tuple[ProjectView, str | None, GraphAOntology]:
+        return load_active_ontology_from_service(self._project, project_id)
 
     def _load_locks(self, project_id: str) -> list[EvolutionLockSpec]:
-        revs = self._state.list_revisions(project_id, rev_kind="evolution_lock")
-        return [EvolutionLockSpec.model_validate(r["payload"]) for r in revs]
+        return active_evolution_locks_for_project(self._project, project_id)
 
-    def _load_source_profiles(self, project_id: str) -> list[SourceProfile]:
-        profiles: list[SourceProfile] = []
-        for s in self._state.list_sources(project_id):
-            rec = self._state.get_source_record(project_id, s.source_id)
-            profiles.append(SourceProfile.model_validate(rec["profile"]))
+    def _load_source_profiles(
+        self, project_id: str, *, wave_id: str | None = None
+    ) -> list[SourceProfile]:
+        _, profiles = load_source_profiles_for_wave(self._project, project_id, wave_id=wave_id)
         return profiles
 
     def _load_grounding_receipts(self, project_id: str) -> dict[str, GroundingReceipt]:
         out: dict[str, GroundingReceipt] = {}
-        for row in self._state.list_events_or_receipts(
-            project_id, record_kind="grounding_receipt"
+        for art in list_all_project_artifacts(
+            self._project,
+            project_id,
+            kind=ArtifactKind.GROUNDING_RECEIPT,
+            include_payload=True,
         ):
-            rcpt = GroundingReceipt.model_validate(row["payload"])
-            out[rcpt.receipt_id] = rcpt
+            if art.payload is not None:
+                rcpt = GroundingReceipt.model_validate(art.payload)
+                out[rcpt.receipt_id] = rcpt
         return out
 
     def _verify_citations(
@@ -105,34 +110,35 @@ class DiscoveryOntologyHelper:
         ontology: GraphAOntology,
         *,
         strict_raise: bool = False,
+        wave_id: str | None = None,
     ) -> list[VerifierDiagnostic]:
         diags: list[VerifierDiagnostic] = []
-        ocr_receipts = [
-            OcrPageReceipt.model_validate(r["payload"])
-            for r in self._state.list_events_or_receipts(project_id, record_kind="ocr_receipt")
-        ]
-        docs_by_id: dict[str, tuple[DocumentMap, dict[int, str] | None, bool]] = {}
-        for s in self._state.list_sources(project_id):
-            rec = self._state.get_source_record(project_id, s.source_id)
-            if rec["document_map"] is None:
-                continue
-            dmap = DocumentMap.model_validate(rec["document_map"])
-            meta_only = str(rec["status"]) == "METADATA_ONLY_BINARY_ABSENT"
-            pages = (
-                None
-                if meta_only
-                else load_doc_pages_for_record(
-                    self._state,
-                    self._workspace_root,
-                    project_id,
-                    s.source_id,
-                    rec,
-                    dmap,
-                    parsing_service=self._parsing,
+        view = self._project.get_project_view(project_id)
+        docs_by_id: dict[
+            str, tuple[DocumentMap, dict[int, str] | None, bool, list[OcrPageReceipt]]
+        ] = {}
+        for src in view.sources:
+            try:
+                dmap, dmap_rev_id = load_doc_map_for_source(
+                    self._project, view, src, wave_id=wave_id
                 )
+            except OpenDVError as exc:
+                if exc.error_code == ErrorCode.RESOURCE_NOT_FOUND:
+                    continue
+                raise
+            pages, matched_ocr, meta_only = load_doc_pages_and_ocr_receipts(
+                self._project,
+                self._workspace_root,
+                view,
+                src,
+                dmap,
+                dmap_rev_id,
+                parsing_service=self._parsing,
+                wave_id=wave_id,
             )
-            docs_by_id[s.source_id] = (dmap, pages, meta_only)
-            docs_by_id[dmap.doc_id] = (dmap, pages, meta_only)
+            entry = (dmap, pages, meta_only, matched_ocr)
+            docs_by_id[src.source_id] = entry
+            docs_by_id[dmap.doc_id] = entry
 
         for concept in ontology.concepts:
             for ev in concept.mcp_evidence:
@@ -161,7 +167,7 @@ class DiscoveryOntologyHelper:
                             f"document '{cit.doc_id}'.",
                             error_code=ErrorCode.CITATION_SPAN_UNRESOLVED,
                         )
-                    dmap, page_map, meta_only = doc_entry
+                    dmap, page_map, meta_only, matched_ocr = doc_entry
                     resp = resolve_citation(
                         CitationResolveReq(
                             doc_id=cit.doc_id,
@@ -171,7 +177,7 @@ class DiscoveryOntologyHelper:
                             content_sha256=cit.content_sha256,
                         ),
                         parsed_pages=page_map,
-                        ocr_receipts=ocr_receipts,
+                        ocr_receipts=matched_ocr,
                         metadata_only_binary_absent=meta_only,
                         document_map=dmap,
                     )
@@ -198,14 +204,28 @@ class DiscoveryOntologyHelper:
 
     def get_ontology_bundle(self, project_id: str) -> OntologyBundleResp:
         """Return active Graph A ontology, staged candidates, proposals, and locks."""
-        _rev_id, ont = self._load_active_ontology(project_id)
+        _view, _rev_id, ont = self._load_active_ontology(project_id)
         staged = [
-            StagedCandidateSpec.model_validate(r["payload"])
-            for r in self._state.list_revisions(project_id, rev_kind="staged_candidate")
+            StagedCandidateSpec.model_validate(a.payload)
+            for a in list_all_project_artifacts(
+                self._project,
+                project_id,
+                kind=ArtifactKind.STAGED_CANDIDATE,
+                is_active_only=True,
+                include_payload=True,
+            )
+            if a.payload is not None
         ]
         proposals = [
-            OntologyProposalSpec.model_validate(r["payload"])
-            for r in self._state.list_revisions(project_id, rev_kind="ontology_proposal")
+            OntologyProposalSpec.model_validate(a.payload)
+            for a in list_all_project_artifacts(
+                self._project,
+                project_id,
+                kind=ArtifactKind.ONTOLOGY_PROPOSAL,
+                is_active_only=True,
+                include_payload=True,
+            )
+            if a.payload is not None
         ]
         locks = self._load_locks(project_id)
         latest_lock = max(locks, key=lambda lk: lk.wave_number, default=None)
@@ -234,32 +254,28 @@ class DiscoveryOntologyHelper:
             ) from exc
         return ont
 
-    def validate_ontology(
+    def _compile_candidate(
         self,
+        *,
         project_id: str,
-        req: OntologyValidateReq,
-    ) -> OntologyValidationResp:
-        """Validate Graph A YAML or delta ops against locks, antipatterns, and citations."""
-        active_rev, base = self._load_active_ontology(project_id)
-        if req.base_revision_id is not None and req.base_revision_id != active_rev:
-            raise OpenDVError(
-                f"Base revision mismatch: expected '{active_rev}', got '{req.base_revision_id}'.",
-                error_code=ErrorCode.REVISION_CONFLICT,
-            )
-        locks = self._load_locks(project_id)
-        profiles = self._load_source_profiles(project_id)
-        receipts_by_id = self._load_grounding_receipts(project_id)
+        base: GraphAOntology,
+        operations: list[OntologyDelta] | None,
+        yaml_text: str | None,
+        locks: list[EvolutionLockSpec],
+        receipts_by_id: dict[str, GroundingReceipt],
+        profiles: list[SourceProfile],
+    ) -> GraphAOntology:
         active_source = build_reference_knowledge_source(
-            self._state, project_id, fibo_loader=self._matcher.loader
+            self._project, project_id, fibo_loader=self._matcher.loader
         )
-        doc_maps_by_id, _ = build_doc_maps_by_id(self._state, project_id)
+        doc_maps_by_id, _ = build_doc_maps_by_id(self._project, project_id)
         active_glossary_digests = collect_active_glossary_digests(
-            self._state, project_id, include_historical=False
+            self._project, project_id, include_historical=False
         )
-        if req.operations is not None:
-            candidate = compile_and_apply_deltas(
+        if operations is not None:
+            return compile_and_apply_deltas(
                 base,
-                req.operations,
+                operations,
                 actor="human",
                 locks=locks,
                 matcher=active_source,
@@ -268,21 +284,48 @@ class DiscoveryOntologyHelper:
                 doc_maps_by_id=doc_maps_by_id,
                 active_glossary_digests=active_glossary_digests,
             )
-        else:
-            parsed = self._parse_yaml_ontology(req.yaml_text or "")
-            candidate = reconcile_yaml_ontology(
-                base,
-                parsed,
-                active_source,
-                receipts_by_id=receipts_by_id,
-                profiles=profiles,
-                doc_maps_by_id=doc_maps_by_id,
-                active_glossary_digests=active_glossary_digests,
+        parsed = self._parse_yaml_ontology(yaml_text or "")
+        candidate = reconcile_yaml_ontology(
+            base,
+            parsed,
+            active_source,
+            receipts_by_id=receipts_by_id,
+            profiles=profiles,
+            doc_maps_by_id=doc_maps_by_id,
+            active_glossary_digests=active_glossary_digests,
+        )
+        check_evolution_locks_diff(base, candidate, locks)
+        return candidate
+
+    def validate_ontology(
+        self,
+        project_id: str,
+        req: OntologyValidateReq,
+        *,
+        wave_id: str | None = None,
+    ) -> OntologyValidationResp:
+        """Validate Graph A YAML or delta ops against locks, antipatterns, and citations."""
+        _view, active_rev, base = self._load_active_ontology(project_id)
+        if req.base_revision_id is not None and req.base_revision_id != active_rev:
+            raise OpenDVError(
+                f"Base revision mismatch: expected '{active_rev}', got '{req.base_revision_id}'.",
+                error_code=ErrorCode.REVISION_CONFLICT,
             )
-            check_evolution_locks_diff(base, candidate, locks)
+        locks = self._load_locks(project_id)
+        profiles = self._load_source_profiles(project_id, wave_id=wave_id)
+        receipts_by_id = self._load_grounding_receipts(project_id)
+        candidate = self._compile_candidate(
+            project_id=project_id,
+            base=base,
+            operations=req.operations,
+            yaml_text=req.yaml_text,
+            locks=locks,
+            receipts_by_id=receipts_by_id,
+            profiles=profiles,
+        )
 
         diags = lint_ontology_antipatterns(candidate, profiles)
-        diags.extend(self._verify_citations(project_id, candidate))
+        diags.extend(self._verify_citations(project_id, candidate, wave_id=wave_id))
         for ungrounded in collect_ungrounded_changed_concepts(base, candidate, set()):
             diags.append(
                 VerifierDiagnostic(
@@ -306,237 +349,141 @@ class DiscoveryOntologyHelper:
         self,
         project_id: str,
         req: OntologyCommitReq,
+        *,
+        wave_id: str | None = None,
     ) -> OntologyRevisionResp:
         """OCC-protected Graph A commit with server delta compilation, quarantine, and proposals."""
-        active_rev, base = self._load_active_ontology(project_id)
-        if req.base_revision_id != active_rev:
-            raise OpenDVError(
-                f"OCC conflict: active revision is '{active_rev}', got '{req.base_revision_id}'.",
-                error_code=ErrorCode.REVISION_CONFLICT,
+        req_wave_id = wave_id if wave_id is not None else getattr(req, "wave_id", None)
+        with self._project.project_lock(project_id):
+            view, active_rev, base = self._load_active_ontology(project_id)
+            target_wave_id, wave_muts, pins = resolve_governed_write_wave(
+                self._project,
+                view,
+                requested_wave_id=req_wave_id,
+                allow_auto_open=True,
             )
-        locks = self._load_locks(project_id)
-        profiles = self._load_source_profiles(project_id)
-        receipts_by_id = self._load_grounding_receipts(project_id)
-        active_source = build_reference_knowledge_source(
-            self._state, project_id, fibo_loader=self._matcher.loader
-        )
-        doc_maps_by_id, _ = build_doc_maps_by_id(self._state, project_id)
-        active_glossary_digests = collect_active_glossary_digests(
-            self._state, project_id, include_historical=False
-        )
-        if req.operations is not None:
-            candidate = compile_and_apply_deltas(
-                base,
-                req.operations,
-                actor="human",
+            if req.base_revision_id != active_rev:
+                raise OpenDVError(
+                    f"OCC conflict: active revision is '{active_rev}', "
+                    f"got '{req.base_revision_id}'.",
+                    error_code=ErrorCode.REVISION_CONFLICT,
+                )
+            locks = self._load_locks(project_id)
+            profiles = self._load_source_profiles(project_id)
+            receipts_by_id = self._load_grounding_receipts(project_id)
+            candidate = self._compile_candidate(
+                project_id=project_id,
+                base=base,
+                operations=req.operations,
+                yaml_text=req.yaml_text,
                 locks=locks,
-                matcher=active_source,
                 receipts_by_id=receipts_by_id,
                 profiles=profiles,
-                doc_maps_by_id=doc_maps_by_id,
-                active_glossary_digests=active_glossary_digests,
             )
-        else:
-            parsed = self._parse_yaml_ontology(req.yaml_text or "")
-            candidate = reconcile_yaml_ontology(
-                base,
-                parsed,
-                active_source,
-                receipts_by_id=receipts_by_id,
-                profiles=profiles,
-                doc_maps_by_id=doc_maps_by_id,
-                active_glossary_digests=active_glossary_digests,
-            )
-            check_evolution_locks_diff(base, candidate, locks)
 
-        explicit_uris = collect_explicit_grounding_uris(req)
-        ungrounded = collect_ungrounded_changed_concepts(base, candidate, explicit_uris)
-        waiver_signed = False
-        waiver_rationale: str | None = None
-        if ungrounded:
-            gw = req.grounding_waiver
-            use_low_conf = req.low_confidence_grounding_waiver or (
-                gw is not None and gw.low_confidence_grounding_waiver
-            )
-            allowed_concepts = (
-                set(req.low_confidence_waiver_concepts)
-                if req.low_confidence_waiver_concepts is not None
-                else (
-                    set(gw.low_confidence_waiver_concepts)
-                    if gw is not None and gw.low_confidence_waiver_concepts is not None
-                    else None
+            explicit_uris = collect_explicit_grounding_uris(req)
+            ungrounded = collect_ungrounded_changed_concepts(base, candidate, explicit_uris)
+            waiver_signed = False
+            waiver_rationale: str | None = None
+            if ungrounded:
+                gw = req.grounding_waiver
+                use_low_conf = req.low_confidence_grounding_waiver or (
+                    gw is not None and gw.low_confidence_grounding_waiver
                 )
-            )
-            eff_rationale = (
-                req.grounding_rationale
-                or (gw.grounding_rationale if gw is not None else None)
-                or req.rationale
-            )
-            waive_all = req.waive_quarantine and len(req.rationale.strip()) >= 20
-            waive_low = (
-                use_low_conf
-                and len(eff_rationale.strip()) >= 20
-                and (
-                    allowed_concepts is None
-                    or all(c.concept_uri in allowed_concepts for c in ungrounded)
+                allowed_concepts = (
+                    set(req.low_confidence_waiver_concepts)
+                    if req.low_confidence_waiver_concepts is not None
+                    else (
+                        set(gw.low_confidence_waiver_concepts)
+                        if gw is not None and gw.low_confidence_waiver_concepts is not None
+                        else None
+                    )
                 )
-            )
-            if not (waive_all or waive_low):
-                uris = [c.concept_uri for c in ungrounded]
-                raise OpenDVError(
-                    f"Ungrounded concept(s) quarantined (Path B2): {uris}",
-                    error_code=ErrorCode.UNGROUNDED_CANDIDATE_QUARANTINED,
+                eff_rationale = (
+                    req.grounding_rationale
+                    or (gw.grounding_rationale if gw is not None else None)
+                    or req.rationale
                 )
-            waiver_signed = True
-            waiver_rationale = eff_rationale if waive_low and not waive_all else req.rationale
-
-        for waiver_spec in req.ont_ap_waivers:
-            if len(waiver_spec.rationale.strip()) < 20:
-                raise OpenDVError(
-                    f"Ontology waiver rationale for '{waiver_spec.rule_id}' must be at least "
-                    "20 non-whitespace characters.",
-                    error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
+                waive_all = req.waive_quarantine and len(req.rationale.strip()) >= 20
+                waive_low = (
+                    use_low_conf
+                    and len(eff_rationale.strip()) >= 20
+                    and (
+                        allowed_concepts is None
+                        or all(c.concept_uri in allowed_concepts for c in ungrounded)
+                    )
+                )
+                if not (waive_all or waive_low):
+                    uris = [c.concept_uri for c in ungrounded]
+                    raise OpenDVError(
+                        f"Ungrounded concept(s) quarantined (Path B2): {uris}",
+                        error_code=ErrorCode.UNGROUNDED_CANDIDATE_QUARANTINED,
+                    )
+                waiver_signed = True
+                waiver_rationale = (
+                    eff_rationale if waive_low and not waive_all else req.rationale
                 )
 
-        self._verify_citations(project_id, candidate, strict_raise=True)
+            for waiver_spec in req.ont_ap_waivers:
+                if len(waiver_spec.rationale.strip()) < 20:
+                    raise OpenDVError(
+                        f"Ontology waiver rationale for '{waiver_spec.rule_id}' must be at least "
+                        "20 non-whitespace characters.",
+                        error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
+                    )
 
-        bump = compute_bump_spec(base, candidate)
-        final_version = bump.next_version if bump.bump_kind != "NONE" else base.ontology_version
-        committed_ont = candidate.model_copy(update={"ontology_version": final_version})
-        content_sha = sha256_jcs(committed_ont)
-        rev_id = f"ont-{final_version}-{uuid.uuid4().hex[:8]}"
-        now_iso = datetime.now(tz=UTC).isoformat()
+            self._verify_citations(project_id, candidate, strict_raise=True)
 
-        if waiver_signed and ungrounded and waiver_rationale is not None:
-            concept_uris = ",".join(c.concept_uri for c in ungrounded)
-            digest = sha256_jcs(
-                {
-                    "project_id": project_id,
-                    "rev_id": rev_id,
-                    "rule_id": "ONT-GROUNDING",
-                    "concept_uri": concept_uris,
-                    "rationale": waiver_rationale.strip(),
-                }
-            )[:8]
-            waiver_id = f"ONTW-{digest}"
-            waiver = OntologyWaiverSpec(
-                waiver_id=waiver_id,
-                rule_id="ONT-GROUNDING",
-                concept_uri=concept_uris,
-                rationale=waiver_rationale,
-                created_at=now_iso,
+            bump = compute_bump_spec(base, candidate)
+            final_version = (
+                bump.next_version if bump.bump_kind != "NONE" else base.ontology_version
             )
-            self._state.save_revision(
-                project_id,
-                revision_id=f"ontw-{waiver_id}-{uuid.uuid4().hex[:6]}",
-                rev_kind="ontology_waiver",
-                rev_key=waiver_id,
-                parent_rev_id=active_rev,
-                payload=waiver,
-                metadata=RevisionMetadata(
-                    actor="human",
-                    reason=waiver_rationale,
-                    base_revision_id=active_rev,
-                    is_waiver_signed=True,
-                    waiver_rationale=waiver_rationale,
-                ),
-            )
+            committed_ont = candidate.model_copy(update={"ontology_version": final_version})
+            content_sha = sha256_jcs(committed_ont)
+            rev_id = f"ont-{final_version}-{uuid.uuid4().hex[:8]}"
+            ont_key = "default"
+            if active_rev is not None:
+                active_env = self._project.get_artifact(
+                    project_id, revision_id=active_rev, include_payload=False
+                )
+                ont_key = active_env.key
 
-        for idx, waiver_spec in enumerate(req.ont_ap_waivers):
-            ap_digest = sha256_jcs(
-                {
-                    "project_id": project_id,
-                    "rev_id": rev_id,
-                    "index": idx,
-                    "rule_id": waiver_spec.rule_id,
-                    "concept_uri": waiver_spec.concept_uri,
-                    "rationale": waiver_spec.rationale.strip(),
-                }
-            )[:8]
-            ap_waiver_id = f"ONTW-{ap_digest}"
-            stamped_waiver = waiver_spec.model_copy(
-                update={"waiver_id": ap_waiver_id, "created_at": now_iso}
-            )
-            self._state.save_revision(
-                project_id,
-                revision_id=f"ontw-{ap_waiver_id}-{uuid.uuid4().hex[:6]}",
-                rev_kind="ontology_waiver",
-                rev_key=ap_waiver_id,
-                parent_rev_id=active_rev,
-                payload=stamped_waiver,
-                metadata=RevisionMetadata(
-                    actor="human",
-                    reason=stamped_waiver.rationale,
-                    base_revision_id=active_rev,
-                    is_waiver_signed=True,
-                    waiver_rationale=stamped_waiver.rationale,
-                ),
-            )
-
-        self._state.save_revision(
-            project_id,
-            revision_id=rev_id,
-            rev_kind="ontology_version",
-            rev_key=rev_id,
-            parent_rev_id=active_rev,
-            payload=committed_ont,
-            metadata=RevisionMetadata(
-                actor="human",
-                reason=req.rationale,
-                base_revision_id=active_rev,
-                is_waiver_signed=waiver_signed,
+            writes = build_ontology_commit_writes(
+                self._project,
+                project_id=project_id,
+                req=req,
+                committed_ont=committed_ont,
+                rev_id=rev_id,
+                ont_key=ont_key,
+                active_rev=active_rev,
+                target_wave_id=target_wave_id,
+                now_iso=datetime.now(tz=UTC).isoformat(),
+                waiver_signed=waiver_signed,
                 waiver_rationale=waiver_rationale,
-            ),
-        )
-        updated_proj = self._state.update_project_pointers(
-            project_id, active_ontology_rev_id=rev_id
-        )
-
-        committed_set = set(req.committed_proposal_ids)
-        dismissed_set = set(req.dismissed_proposal_ids)
-        if committed_set or dismissed_set:
-            for row in self._state.list_revisions(project_id, rev_kind="ontology_proposal"):
-                prop = OntologyProposalSpec.model_validate(row["payload"])
-                next_status: Literal["COMMITTED", "DISMISSED"] | None = None
-                if prop.proposal_id in committed_set:
-                    next_status = "COMMITTED"
-                elif prop.proposal_id in dismissed_set:
-                    next_status = "DISMISSED"
-                if next_status is not None and prop.status != next_status:
-                    updated_prop = prop.model_copy(update={"status": next_status})
-                    self._state.save_revision(
-                        project_id,
-                        revision_id=f"prop-{prop.proposal_id}-{next_status.lower()}",
-                        rev_kind="ontology_proposal",
-                        rev_key=prop.proposal_id,
-                        parent_rev_id=str(row["revision_id"]),
-                        payload=updated_prop,
-                        metadata=RevisionMetadata(
-                            actor="human",
-                            reason=f"Steward commit {rev_id}: {next_status}",
-                            base_revision_id=active_rev,
-                        ),
+                ungrounded_uris=[c.concept_uri for c in ungrounded],
+            )
+            commit_res = self._project.commit_changeset(
+                ProjectChangeSet(
+                    project_id=project_id,
+                    required_lease_epoch=view.lease_fence_epoch,
+                    expected_revisions={f"{ArtifactKind.ONTOLOGY}:{ont_key}": active_rev},
+                    wave_mutations=wave_muts,
+                    pin_revisions=filter_superseded_pins(pins, writes),
+                    artifact_writes=writes,
+                ),
+                audit_records=[
+                    AuditLogRecord(
+                        event_type="ONTOLOGY_COMMITTED",
+                        actor="human",
+                        step="step5",
+                        summary=f"Committed Graph A '{rev_id}' ({final_version}).",
+                        details={"revision_id": rev_id, "ontology_version": final_version},
                     )
-            for row in self._state.list_revisions(project_id, rev_kind="staged_candidate"):
-                cand = StagedCandidateSpec.model_validate(row["payload"])
-                if cand.candidate_id in committed_set and cand.status != "PROMOTED":
-                    self._state.save_revision(
-                        project_id,
-                        revision_id=f"cand-{cand.candidate_id}-promoted-{uuid.uuid4().hex[:4]}",
-                        rev_kind="staged_candidate",
-                        rev_key=cand.candidate_id,
-                        parent_rev_id=str(row["revision_id"]),
-                        payload=cand.model_copy(update={"status": "PROMOTED"}),
-                        metadata=RevisionMetadata(
-                            actor="human",
-                            reason=f"Steward commit {rev_id}: PROMOTED",
-                            base_revision_id=active_rev,
-                        ),
-                    )
-
-        return OntologyRevisionResp(
-            revision_id=rev_id,
-            ontology_version=final_version,
-            content_sha256=content_sha,
-            updated_at=updated_proj.updated_at,
-        )
+                ],
+            )
+            return OntologyRevisionResp(
+                revision_id=rev_id,
+                ontology_version=final_version,
+                content_sha256=content_sha,
+                updated_at=commit_res.committed_at,
+            )

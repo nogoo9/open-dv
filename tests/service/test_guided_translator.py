@@ -1,4 +1,4 @@
-"""UAT-V25-SVC-06 tests for GuidedUxTranslator, FORBIDDEN_GUIDED_JARGON, and 34 ErrorCodes."""
+"""UAT-V25-SVC-06 tests for GuidedUxTranslator, FORBIDDEN_GUIDED_JARGON, and 36 ErrorCodes."""
 
 from __future__ import annotations
 
@@ -338,11 +338,11 @@ def test_fast_and_uncertified_draft_readiness_templates() -> None:
     _assert_guided_view_jargon_free(draft_view)
 
 
-def test_all_34_error_codes_have_jargon_free_ux_translations() -> None:
+def test_all_36_error_codes_have_jargon_free_ux_translations() -> None:
     translator = GuidedUxTranslator()
     catalog = translator.all_error_translations()
     assert set(catalog) == set(ErrorCode)
-    assert len(catalog) == 34
+    assert len(catalog) == 36
     assert set(ERROR_UX_TRANSLATIONS) == set(ErrorCode)
 
     for code, entry in catalog.items():

@@ -96,6 +96,7 @@ class SourceSummary(StrictModel):
     page_count: int | None = None
     attached_at: str
     locked_in_wave: str | None = None
+    approved_scan_pages: list[int] = Field(default_factory=list)
     connector_config: ConnectorConfigPayload | None = None
 
 

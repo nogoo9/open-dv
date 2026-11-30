@@ -45,6 +45,8 @@ ActionOpt = Annotated[str, typer.Option("--action", help="Control action name.")
 ExtraTurnsOpt = Annotated[int | None, typer.Option("--extra-turns")]
 ExtraTokensOpt = Annotated[int | None, typer.Option("--extra-tokens")]
 ExtraTimeoutOpt = Annotated[int | None, typer.Option("--extra-timeout")]
+WaveOpt = Annotated[str | None, typer.Option("--wave", help="Target wave identifier.")]
+SealOpt = Annotated[bool, typer.Option("--seal", help="Atomically seal target wave if CERTIFIED.")]
 
 # ---- ontology ----
 ontology_app = typer.Typer(
@@ -68,6 +70,7 @@ def ontology_construct(
         ),
     ] = None,
     hint: HintOpt = None,
+    wave: WaveOpt = None,
     wait: WaitOpt = False,
 ) -> None:
     """Start Step 4 ontology construction discovery run."""
@@ -78,6 +81,7 @@ def ontology_construct(
             OntologyConstructReq(
                 discovery_mode=discovery_mode,  # type: ignore[arg-type]
                 hint=hint,
+                wave_id=wave,
             ),
             wait=wait,
         ),
@@ -182,6 +186,7 @@ def ontology_commit(
     base_revision: Annotated[str, typer.Option("--base-revision")],
     rationale: Annotated[str, typer.Option("--rationale")],
     waive_quarantine: Annotated[bool, typer.Option("--waive-quarantine")] = False,
+    wave: WaveOpt = None,
 ) -> None:
     """Commit validated Graph A YAML revision with optimistic concurrency guard."""
     run_cli_action(
@@ -193,6 +198,7 @@ def ontology_commit(
                 base_revision_id=base_revision,
                 rationale=rationale,
                 waive_quarantine=waive_quarantine,
+                wave_id=wave,
             ),
         ),
     )
@@ -228,14 +234,16 @@ def vault_build(
     policy: Annotated[
         str | None, typer.Option("--policy", help="balanced, strict, fast, or symbolic_only.")
     ] = None,
+    wave: WaveOpt = None,
+    seal: SealOpt = False,
     wait: WaitOpt = False,
 ) -> None:
-    """Launch Step 6 Data Vault 2.0 synthesis (`VaultBuildReq` carries only `policy`)."""
+    """Launch Step 6 Data Vault 2.0 synthesis (supports `--policy`, `--wave`, and `--seal`)."""
     run_cli_action(
         ctx,
         lambda c: c.build_vault(
             project,
-            VaultBuildReq(policy=policy),  # type: ignore[arg-type]
+            VaultBuildReq(policy=policy, wave_id=wave, seal=seal),  # type: ignore[arg-type]
             wait=wait,
         ),
         plain_formatter=format_run_summary,
@@ -243,9 +251,9 @@ def vault_build(
 
 
 @vault_app.command("verify")
-def vault_verify(ctx: typer.Context, project: ProjectOpt) -> None:
+def vault_verify(ctx: typer.Context, project: ProjectOpt, wave: WaveOpt = None) -> None:
     """Verify Draft/Certified Vault IR deterministically (exits 2 on gate failure)."""
-    run_cli_action(ctx, lambda c: c.verify_vault(project))
+    run_cli_action(ctx, lambda c: c.verify_vault(project, wave_id=wave))
 
 
 @vault_app.command("waive")
@@ -256,6 +264,7 @@ def vault_waive(
     entity: Annotated[str, typer.Option("--entity", help="Target DV2 entity name.")],
     rationale: Annotated[str, typer.Option("--rationale", help="Audit justification.")],
     waiver_id: Annotated[str | None, typer.Option("--waiver-id")] = None,
+    wave: WaveOpt = None,
 ) -> None:
     """Record a typed anti-pattern waiver rationale."""
     resolved_id = waiver_id or f"waiver-{uuid.uuid4().hex[:8]}"
@@ -268,6 +277,7 @@ def vault_waive(
                 rule_id=rule,
                 entity_name=entity,
                 rationale=rationale,
+                wave_id=wave,
             ),
         ),
     )
@@ -337,6 +347,7 @@ def vault_horizon(
     ] = None,
     notes: Annotated[str, typer.Option("--notes")] = "",
     added_fields: Annotated[str | None, typer.Option("--added-fields")] = None,
+    wave: WaveOpt = None,
     wait: WaitOpt = False,
 ) -> None:
     """Accept, steer, or revert provisional horizon assumptions for a Step 6 run."""
@@ -367,6 +378,7 @@ def vault_horizon(
             answers=parsed_answers,
             notes=parsed_notes,
             added_fields=parsed_fields,
+            wave_id=wave,
         )
         return client.submit_horizon_steering(project, run, req, wait=wait)
 
@@ -431,6 +443,7 @@ def storage_compile(
     target: Annotated[str, typer.Option("--target", help="Target id or 'all'.")],
     dbt_dialect: Annotated[str, typer.Option("--dbt-dialect")] = "duckdb",
     verify_runtime: Annotated[bool, typer.Option("--verify-runtime")] = False,
+    wave: WaveOpt = None,
 ) -> None:
     """Compile CertifiedVaultIR into target SQL/dbt/Databricks/Iceberg bundles."""
     run_cli_action(
@@ -441,6 +454,7 @@ def storage_compile(
                 target_id=target,
                 dbt_sql_dialect=dbt_dialect,  # type: ignore[arg-type]
                 verify_runtime=verify_runtime,
+                wave_id=wave,
             ),
         ),
     )
@@ -451,13 +465,15 @@ def storage_migrate(
     ctx: typer.Context,
     project: ProjectOpt,
     target: Annotated[str, typer.Option("--target", help="duckdb_local or parquet.")],
+    wave: WaveOpt = None,
+    seal: SealOpt = False,
 ) -> None:
     """Apply certified storage schema DDL and bronze/DV2 load into local DuckDB or Parquet."""
     run_cli_action(
         ctx,
         lambda c: c.migrate_storage(
             project,
-            StorageTargetReq(target_id=target),
+            StorageTargetReq(target_id=target, wave_id=wave, seal=seal),
         ),
     )
 
@@ -467,13 +483,14 @@ def storage_regenerate(
     ctx: typer.Context,
     project: ProjectOpt,
     target: Annotated[str, typer.Option("--target", help="Target id or 'all'.")],
+    wave: WaveOpt = None,
 ) -> None:
     """Re-verify and regenerate local storage artifacts against CertifiedVaultIR."""
     run_cli_action(
         ctx,
         lambda c: c.regenerate_storage(
             project,
-            StorageTargetReq(target_id=target),
+            StorageTargetReq(target_id=target, wave_id=wave),
         ),
     )
 

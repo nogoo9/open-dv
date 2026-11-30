@@ -14,6 +14,7 @@ import typer
 from pydantic import ValidationError
 
 from opendv.cli._commands_parse import parse_app
+from opendv.cli._commands_project import project_app
 from opendv.cli._commands_settings import project_settings_app, settings_app
 from opendv.cli._commands_sources import source_app
 from opendv.cli._output import (
@@ -30,11 +31,10 @@ from opendv.cli.commands_core import (
     agents_app,
     doctor_command,
     mcp_app,
-    project_app,
     secrets_app,
     serve_command,
 )
-from opendv.cli.commands_model import model_app, register_settings_project_set
+from opendv.cli.commands_model import model_app
 from opendv.cli.commands_workflows import (
     ontology_app,
     storage_app,
@@ -43,7 +43,6 @@ from opendv.cli.commands_workflows import (
 from opendv.models import CliExitCode, ErrorCode, OpenDVError
 
 project_app.add_typer(project_settings_app, name="settings")
-register_settings_project_set(settings_app)
 
 
 def build_cli_app() -> typer.Typer:

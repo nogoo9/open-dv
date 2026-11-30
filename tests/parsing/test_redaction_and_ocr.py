@@ -522,7 +522,8 @@ def test_bordered_pdf_table_and_headerless_aba_redaction_across_all_surfaces(
     ctx = BrokerToolContext(
         project_id="p_gap6",
         run_id="run-gap6",
-        state_store=svc.state_manager,
+        project_service=svc.project_service,
+        runtime_store=svc.runtime_store,
         parsing_service=psvc,
         parsed_pages={},
     )
@@ -541,7 +542,7 @@ def test_bordered_pdf_table_and_headerless_aba_redaction_across_all_surfaces(
         {"doc": {"$opendv_handle": "doc_page", "doc_id": pdf_src.source_id, "page_number": 1}},
         project_id="p_gap6",
         server=srv,
-        state_store=svc.state_manager,
+        project_service=svc.project_service,
     )
     assert "021000021" not in resolved["doc"]["masked_text"]
     assert MASKED_PII_TOKEN in resolved["doc"]["masked_text"]
@@ -712,7 +713,7 @@ def test_resolve_doc_page_handles_digital_pdf_pixel_redaction_without_ocr(
         {"doc": {"$opendv_handle": "doc_page", "doc_id": src.source_id, "page_number": 1}},
         project_id="p_gap7",
         server=srv,
-        state_store=svc.state_manager,
+        project_service=svc.project_service,
         ocr_provider=None,
     )
     assert meta == (src.source_id, 1)

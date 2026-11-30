@@ -240,7 +240,18 @@ async def test_uat_v26_e2e_04_live_provider_agy_and_claude_cli_smoke(
 
             mcp_params = StdioServerParameters(
                 command=sys.executable,
-                args=["-m", "opendv.cli", "mcp", "serve", "--transport", "stdio", "--project", pid],
+                args=[
+                    "-m",
+                    "opendv.cli",
+                    "mcp",
+                    "serve",
+                    "--transport",
+                    "stdio",
+                    "--capability",
+                    "steward_full",
+                    "--project",
+                    pid,
+                ],
                 env=cli_env,
             )
             async with stdio_client(mcp_params) as (r_stream, w_stream), ClientSession(

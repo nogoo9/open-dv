@@ -42,13 +42,14 @@ from opendv.models.wire_dtos_discovery import (
     ImageOcrResult,
     ScoutDigest,
 )
+from opendv.project.core.service import ProjectService
+from opendv.project.spi import RuntimeCoordinationStore
 from opendv.service._mcp_doc_grounding_tool import coord_ground_documents
 from opendv.service._mcp_grounding_tool import coord_ground_columns
 from opendv.service._mcp_ports import (
     Bm25MatcherPort,
     ExternalMcpGatewayPort,
     OcrProviderFn,
-    ProjectStatePort,
     default_loopback_host,
 )
 from opendv.service._mcp_tools import (
@@ -289,7 +290,8 @@ class JobMcpBroker:
         *,
         project_id: str,
         run_id: str,
-        state_store: ProjectStatePort,
+        project_service: ProjectService,
+        runtime_store: RuntimeCoordinationStore,
         bm25_matcher: Bm25MatcherPort | None = None,
         external_gateway: ExternalMcpGatewayPort | None = None,
         scout_dispatcher: ScoutToolDispatcher | None = None,
@@ -305,29 +307,39 @@ class JobMcpBroker:
         discovery_mode: DiscoveryMode = "incremental_new",
         fibo_source: KnowledgeSource | None = None,
         steward_answers: Mapping[str, str] | Sequence[str] | None = None,
+        wave_id: str | None = None,
+        expected_lease_epoch: int | None = None,
         bind_host: str | None = None,
         port: int = 0,
     ) -> None:
         self.bind_host = bind_host if bind_host is not None else default_loopback_host()
         self.requested_port = port
         self.port: int = port
+        self.project_service = project_service
+        self.runtime_store = runtime_store
         self.run_nonce = secrets.token_hex(16)
         self.coord_token = secrets.token_urlsafe(32)
         self.scout_token = secrets.token_urlsafe(32)
         self.coord_path = f"/mcp/{self.run_nonce}/coord"
         self.scout_path = f"/mcp/{self.run_nonce}/scout"
 
+        effective_sink = event_sink
+        if effective_sink is None:
+            from opendv.service.workflows._run_adapters import ServiceRunEventSink
+
+            effective_sink = ServiceRunEventSink(runtime_store, project_id)
+
         self.hold_coord = BrokerHoldCoordinator(
             project_id=project_id,
             run_id=run_id,
-            state_store=state_store,
-            event_sink=event_sink,
+            event_sink=effective_sink,
         )
         self.budget_tracker = BrokerBudgetTracker(budget=budget)
         self.context = BrokerToolContext(
             project_id=project_id,
             run_id=run_id,
-            state_store=state_store,
+            project_service=project_service,
+            runtime_store=runtime_store,
             bm25_matcher=bm25_matcher,
             external_gateway=external_gateway,
             scout_dispatcher=scout_dispatcher,
@@ -343,6 +355,8 @@ class JobMcpBroker:
             discovery_mode=discovery_mode,
             fibo_source=fibo_source,
             steward_answers=steward_answers,
+            wave_id=wave_id,
+            expected_lease_epoch=expected_lease_epoch,
         )
         self.coord_server = _build_coord_server(self.context)
         self.scout_server = _build_scout_server(self.context)

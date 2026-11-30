@@ -36,9 +36,10 @@ from opendv.models import (
 from opendv.models.events import GroundingReceipt
 from opendv.models.ontology import GraphAOntology
 from opendv.models.project import EvolutionLockSpec
+from opendv.models.project_spi import ArtifactEnvelope, ArtifactKind
+from opendv.service._mcp_ports import list_all_project_artifacts, load_source_profiles_for_wave
 from opendv.service.app_service import OpenDVService
 from opendv.service.bundles.exporter import export_project_bundle
-from opendv.service.state_store import ProjectStateManager
 from opendv.service.workflows._grounding_projection import project_grounding_to_deltas
 from opendv.service.workflows._ontology_deltas import compile_and_apply_deltas
 from tests.api._api_test_helpers import wait_run_via_sse
@@ -446,7 +447,6 @@ async def test_uat_gnd_live_02_step4_step6_wave2_and_bundle_isolation(
         ),
     )
 
-    state_mgr = ProjectStateManager(svc.workspace_root)
     with run_loopback_api_server(svc) as base_url:
         async with httpx.AsyncClient(base_url=base_url, timeout=900.0) as client:
             r4 = await client.post(
@@ -495,37 +495,47 @@ async def test_uat_gnd_live_02_step4_step6_wave2_and_bundle_isolation(
             assert run4_state["status"] == "COMPLETED", run4_state
             assert svc.get_project(proj.project_id).active_ontology_rev_id == initial_rev
 
-            staged = state_mgr.list_revisions(proj.project_id, rev_kind="staged_candidate")
+            staged = list_all_project_artifacts(
+                svc.project_service,
+                proj.project_id,
+                kind=ArtifactKind.STAGED_CANDIDATE,
+                is_active_only=True,
+                include_payload=True,
+            )
             assert len(staged) >= 1
             for row in staged:
-                assert row["payload"]["grounding_path"] in {
+                assert (row.payload or {})["grounding_path"] in {
                     "PATH_A1",
                     "PATH_A2",
                     "PATH_B1",
                     "PATH_B2",
                 }
 
-            receipts: list[dict[str, Any]] = []
+            receipts: list[ArtifactEnvelope] = []
             if provider == "claude-cli":
-                page = state_mgr.tail_run_stream_events(proj.project_id, rid4, since_seq=0)
+                page = svc.runtime_store.tail_run_events(proj.project_id, rid4, since_seq=0)
                 tool_calls = [
                     ev.payload.get("tool_name")
                     for ev in page.events
                     if ev.event_type == "TOOL_CALL"
                 ]
                 assert "ground_columns" in tool_calls
-                receipts = state_mgr.list_events_or_receipts(
-                    proj.project_id, record_kind="grounding_receipt", run_id=rid4
+                receipts = list_all_project_artifacts(
+                    svc.project_service,
+                    proj.project_id,
+                    kind=ArtifactKind.GROUNDING_RECEIPT,
+                    run_id=rid4,
+                    include_payload=True,
                 )
                 assert len(receipts) >= 1
-                assert all(r["payload"]["provenance"] == "server_verified" for r in receipts)
+                assert all((r.payload or {})["provenance"] == "server_verified" for r in receipts)
 
             # Commit the real agent-staged proposals (no hardcoded AddConcept bypass)
             exp_r = await client.get(
                 f"/api/v1/projects/{proj.project_id}/ontology/export?format=yaml&include_staged=true"
             )
             assert exp_r.status_code == 200, exp_r.text
-            staged_ids = [str(r["rev_key"]) for r in staged]
+            staged_ids = [r.key for r in staged]
             commit_r = await client.post(
                 f"/api/v1/projects/{proj.project_id}/ontology/commit",
                 json={
@@ -544,7 +554,11 @@ async def test_uat_gnd_live_02_step4_step6_wave2_and_bundle_isolation(
             w1_ont = svc.get_ontology_bundle(proj.project_id).ontology
             map_ops: list[AddExternalMapping] = []
             if receipts:
-                rcpt_objs = [GroundingReceipt.model_validate(r["payload"]) for r in receipts]
+                rcpt_objs = [
+                    GroundingReceipt.model_validate(r.payload)
+                    for r in receipts
+                    if r.payload is not None
+                ]
                 for concept in w1_ont.concepts:
                     match_rcpt = next(
                         (
@@ -640,9 +654,14 @@ async def test_uat_gnd_live_02_step4_step6_wave2_and_bundle_isolation(
             assert run6_state["status"] == "COMPLETED", run6_state
             vault_ir = svc.get_vault_ir(proj.project_id)
             assert len(vault_ir.hubs) >= 1
-            lock_revs = state_mgr.list_revisions(proj.project_id, rev_kind="evolution_lock")
+            lock_revs = list_all_project_artifacts(
+                svc.project_service,
+                proj.project_id,
+                kind=ArtifactKind.EVOLUTION_LOCK,
+                include_payload=True,
+            )
             assert len(lock_revs) >= 1
-            w1_lock = EvolutionLockSpec.model_validate(lock_revs[-1]["payload"])
+            w1_lock = EvolutionLockSpec.model_validate(lock_revs[-1].payload)
 
             # Attach Wave-2 datasets & run incremental_new grounding
             for kind, fname in (
@@ -675,22 +694,22 @@ async def test_uat_gnd_live_02_step4_step6_wave2_and_bundle_isolation(
                 for a in t.inferred_table_anchors
             )
 
-            t_profiles = []
+            _, loaded_profs = load_source_profiles_for_wave(svc.project_service, proj.project_id)
+            t_profiles = [tp for prof in loaded_profs for tp in prof.tables]
             t_id_map: dict[str, str] = {}
-            for s in svc.list_sources(proj.project_id):
-                prof_raw = state_mgr.get_source_record(proj.project_id, s.source_id).get("profile")
-                if prof_raw is not None:
-                    prof = SourceProfile.model_validate(prof_raw)
-                    t_profiles.extend(prof.tables)
-                    for tp in prof.tables:
-                        t_id_map[tp.table_id] = tp.table_id
-                        t_id_map.setdefault(tp.table_name, tp.table_id)
+            for tp in t_profiles:
+                t_id_map[tp.table_id] = tp.table_id
+                t_id_map.setdefault(tp.table_name, tp.table_id)
             rcpt_map = {
                 rc.receipt_id: rc
-                for row in state_mgr.list_events_or_receipts(
-                    proj.project_id, record_kind="grounding_receipt"
+                for row in list_all_project_artifacts(
+                    svc.project_service,
+                    proj.project_id,
+                    kind=ArtifactKind.GROUNDING_RECEIPT,
+                    include_payload=True,
                 )
-                if (rc := GroundingReceipt.model_validate(row["payload"])).provenance
+                if row.payload is not None
+                and (rc := GroundingReceipt.model_validate(row.payload)).provenance
                 == "server_verified"
             }
             w2_proj = project_grounding_to_deltas(
@@ -724,9 +743,10 @@ async def test_uat_gnd_live_02_step4_step6_wave2_and_bundle_isolation(
     # .opendv.zip export/import imported_unverified isolation preserving unchanged base mappings (SCEN-07)
     bundle_path = tmp_path / f"{proj.project_id}.opendv.zip"
     export_project_bundle(
-        state_mgr,
-        project_id=proj.project_id,
-        output_path=bundle_path,
+        svc.project_service,
+        svc.runtime_store,
+        proj.project_id,
+        bundle_path,
         mode="core_project_state",
     )
     imp_ws = tmp_path / "imp_ws"
@@ -735,13 +755,16 @@ async def test_uat_gnd_live_02_step4_step6_wave2_and_bundle_isolation(
     imp_report = imp_svc.import_bundle(
         bundle_path, conflict="fail", enforce_workspace_containment=False
     )
-    imp_rows = imp_svc.state_manager.list_events_or_receipts(
-        imp_report.project_id, record_kind="grounding_receipt"
+    imp_rows = list_all_project_artifacts(
+        imp_svc.project_service,
+        imp_report.project_id,
+        kind=ArtifactKind.GROUNDING_RECEIPT,
+        include_payload=True,
     )
     if provider == "claude-cli":
         assert len(imp_rows) >= 1
     for row in imp_rows:
-        assert GroundingReceipt.model_validate(row["payload"]).provenance == "imported_unverified"
+        assert GroundingReceipt.model_validate(row.payload).provenance == "imported_unverified"
 
     imp_yaml, _ = imp_svc.export_ontology(imp_report.project_id, fmt="yaml")
     imp_dict = yaml.safe_load(imp_yaml)
@@ -790,7 +813,7 @@ async def test_uat_gnd_live_02_step4_step6_wave2_and_bundle_isolation(
     assert q_exc.value.error_code == ErrorCode.UNGROUNDED_CANDIDATE_QUARANTINED
 
     if imp_rows:
-        unv_rcpt = GroundingReceipt.model_validate(imp_rows[0]["payload"])
+        unv_rcpt = GroundingReceipt.model_validate(imp_rows[0].payload)
         with pytest.raises(OpenDVError) as rc_exc:
             imp_svc.commit_ontology(
                 imp_report.project_id,

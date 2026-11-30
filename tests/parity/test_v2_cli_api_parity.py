@@ -478,7 +478,18 @@ async def test_uat_v26_e2e_01_w001_to_w002_3way_parity(
             # Start 17-tool stdio MCP server and verify Wave 1 + Step 4 hold->answer
             mcp_params = StdioServerParameters(
                 command=sys.executable,
-                args=["-m", "opendv.cli", "mcp", "serve", "--transport", "stdio", "--project", pid],
+                args=[
+                    "-m",
+                    "opendv.cli",
+                    "mcp",
+                    "serve",
+                    "--transport",
+                    "stdio",
+                    "--capability",
+                    "steward_full",
+                    "--project",
+                    pid,
+                ],
                 env=cli_env,
             )
             async with stdio_client(mcp_params) as (read_stream, write_stream), ClientSession(
@@ -735,7 +746,11 @@ async def test_uat_v26_e2e_01_w001_to_w002_3way_parity(
                 assert mig2.json()["wave_number"] == 2 and mig2.json()["verified"] is True
 
                 v002_sql_path = (
-                    env.opendv_home / "projects" / pid / "targets" / "duckdb_local" / "migrations" / "V002_migrate.sql"
+                    svc.runtime_store.runtime_project_dir(pid)
+                    / "targets"
+                    / "duckdb_local"
+                    / "migrations"
+                    / "V002_migrate.sql"
                 )
                 v002_sql = v002_sql_path.read_text(encoding="utf-8")
                 assert not re.search(
@@ -803,9 +818,15 @@ async def test_uat_v26_e2e_01_w001_to_w002_3way_parity(
                 # Verify 0 leaked secrets across SSE logs, target artifacts, and workspace files
                 logs_rest = (await client.get(f"/api/v1/projects/{pid}/runs/{vb2_rid}/logs")).text
                 assert secret_sentinel not in logs_rest
+                scan_roots = (
+                    env.opendv_home / "projects" / pid,
+                    svc.runtime_store.runtime_project_dir(pid),
+                )
                 proj_blob = "\n".join(
                     p.read_text(encoding="utf-8", errors="ignore")
-                    for p in (env.opendv_home / "projects" / pid).rglob("*")
+                    for root in scan_roots
+                    if root.exists()
+                    for p in root.rglob("*")
                     if p.is_file() and p.suffix in {".json", ".jsonl", ".sql", ".yaml", ".yml"}
                 )
                 assert secret_sentinel not in proj_blob

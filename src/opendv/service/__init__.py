@@ -56,18 +56,19 @@ from opendv.service.secrets import (
 )
 from opendv.service.settings_store import SettingsStore
 from opendv.service.settings_svc import SettingsService
-from opendv.service.state_store import (
-    ProjectStateManager,
-    ServiceControlSignalReader,
-    ServiceRunCheckpointStore,
-    ServiceRunEventSink,
-)
 from opendv.service.turtle_writer import export_ontology_turtle, write_ontology_turtle
 from opendv.service.workflows import (
     DiscoveryService,
-    ProjectsService,
     StorageService,
     VaultService,
+)
+from opendv.service.workflows._run_adapters import (
+    ServiceControlSignalReader,
+    ServiceRunCheckpointStore,
+    ServiceRunEventSink,
+    bind_run_preflight_gate,
+    mark_run_failed,
+    release_project_job_lease,
 )
 
 if TYPE_CHECKING:
@@ -108,8 +109,6 @@ __all__ = [
     "KeyringSecretStore",
     "OpenDVService",
     "ParsingService",
-    "ProjectStateManager",
-    "ProjectsService",
     "SecretSource",
     "ServiceControlSignalReader",
     "ServiceRunCheckpointStore",
@@ -122,6 +121,7 @@ __all__ = [
     "VerifiedBundle",
     "atomic_write_bytes",
     "atomic_write_text",
+    "bind_run_preflight_gate",
     "build_guided_run_view",
     "check_wal_filesystem_safe",
     "ensure_no_redacted_placeholder",
@@ -132,9 +132,11 @@ __all__ = [
     "inspect_and_verify_archive",
     "is_process_instance_alive",
     "locked_file_access",
+    "mark_run_failed",
     "parse_linux_proc_stat",
     "probe_keyring_available",
     "reject_symlinks_on_path_and_ancestors",
+    "release_project_job_lease",
     "replace_with_retry",
     "resolve_citation",
     "resolve_local_source_blob",

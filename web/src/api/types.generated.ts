@@ -331,6 +331,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{project_id}/leases": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Leases */
+        get: operations["list_leases_api_v1_projects__project_id__leases_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/leases/{lease_key}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Force Release Lease */
+        delete: operations["force_release_lease_api_v1_projects__project_id__leases__lease_key__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{project_id}/ontology": {
         parameters: {
             query?: never;
@@ -862,6 +896,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{project_id}/vault/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Vault Status */
+        get: operations["get_vault_status_api_v1_projects__project_id__vault_status_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{project_id}/vault/verify": {
         parameters: {
             query?: never;
@@ -890,6 +941,74 @@ export interface paths {
         put?: never;
         /** Submit Vault Waiver */
         post: operations["submit_vault_waiver_api_v1_projects__project_id__vault_waivers_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/verify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Verify Project */
+        post: operations["verify_project_api_v1_projects__project_id__verify_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/waves": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Waves */
+        get: operations["list_waves_api_v1_projects__project_id__waves_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/waves/{wave_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Wave Detail */
+        get: operations["get_wave_detail_api_v1_projects__project_id__waves__wave_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/waves/{wave_id}/seal": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Seal Wave */
+        post: operations["seal_wave_api_v1_projects__project_id__waves__wave_id__seal_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1590,6 +1709,8 @@ export interface components {
             file: string;
             /** Kind */
             kind?: string | null;
+            /** Wave Id */
+            wave_id?: string | null;
         };
         /**
          * BridgeHopSpec
@@ -2563,6 +2684,20 @@ export interface components {
             scale: number;
         };
         /**
+         * DegradedProjectEntry
+         * @description Diagnostic record for a corrupt or unreadable project directory.
+         */
+        DegradedProjectEntry: {
+            /** Detail */
+            detail: string;
+            /** Path */
+            path: string;
+            /** Project Id */
+            project_id: string;
+            /** Reason */
+            reason: string;
+        };
+        /**
          * DeleteConcept
          * @description Delete an unlocked concept from GraphAOntology.
          */
@@ -2645,6 +2780,7 @@ export interface components {
             mcp_servers?: {
                 [key: string]: unknown;
             }[] | null;
+            project_store?: components["schemas"]["StoreDiagnostics"] | null;
             readiness: components["schemas"]["ReadinessResponse"];
             /** Remediation */
             remediation?: components["schemas"]["ErrorRemediation"][];
@@ -3108,10 +3244,10 @@ export interface components {
         };
         /**
          * ErrorCode
-         * @description Closed 34-member V2 ErrorCode enumeration.
+         * @description Closed 36-member V2 ErrorCode enumeration.
          * @enum {string}
          */
-        ErrorCode: "OK" | "AGENT_EXECUTION_FAILED" | "EXTERNAL_MCP_GATEWAY_ERROR" | "REFERENCE_PACK_INTEGRITY_FAILURE" | "INTERNAL_SERVER_ERROR" | "SYNTAX_INVALID_ARGUMENT" | "UNSUPPORTED_MEDIA_TYPE" | "UNSAFE_WAL_FILESYSTEM" | "DATABRICKS_SSRF_BLOCKED" | "UNTRUSTED_WORKSPACE_OVERRIDE" | "LOOPBACK_ORIGIN_FORBIDDEN" | "EXTERNAL_MCP_DOC_OPT_IN_REQUIRED" | "DRIVER_MISSING" | "NEEDS_LOCAL_SECRET_BINDING" | "AGENT_NOT_CONFIGURED" | "UNREDACTED_SCAN_BLOCKED" | "REDACTED_PLACEHOLDER_LEAK" | "UNGROUNDED_CANDIDATE_QUARANTINED" | "ONT_EVO_CONTRACT_VIOLATION" | "VERIFICATION_GATE_FAILED" | "CITATION_SPAN_UNRESOLVED" | "ARCHIVE_SECURITY_VIOLATION" | "BUNDLE_HASH_MISMATCH" | "ARCHIVE_SIZE_LIMIT_EXCEEDED" | "RESOURCE_NOT_FOUND" | "PROJECT_JOB_ACTIVE" | "SOURCE_COMMITTED_IN_VAULT" | "PROJECT_ID_CONFLICT" | "REVISION_CONFLICT" | "SOURCE_BINARY_ABSENT" | "HOLD_CHECKPOINTED" | "UNCERTIFIED_DRAFT" | "REMOTE_BIND_UNAUTHENTICATED" | "EMITTER_VERIFICATION_FAILED";
+        ErrorCode: "OK" | "AGENT_EXECUTION_FAILED" | "EXTERNAL_MCP_GATEWAY_ERROR" | "REFERENCE_PACK_INTEGRITY_FAILURE" | "INTERNAL_SERVER_ERROR" | "SYNTAX_INVALID_ARGUMENT" | "UNSUPPORTED_MEDIA_TYPE" | "UNSAFE_WAL_FILESYSTEM" | "DATABRICKS_SSRF_BLOCKED" | "UNTRUSTED_WORKSPACE_OVERRIDE" | "LOOPBACK_ORIGIN_FORBIDDEN" | "EXTERNAL_MCP_DOC_OPT_IN_REQUIRED" | "CAPABILITY_DENIED" | "DRIVER_MISSING" | "NEEDS_LOCAL_SECRET_BINDING" | "AGENT_NOT_CONFIGURED" | "UNREDACTED_SCAN_BLOCKED" | "REDACTED_PLACEHOLDER_LEAK" | "UNGROUNDED_CANDIDATE_QUARANTINED" | "ONT_EVO_CONTRACT_VIOLATION" | "VERIFICATION_GATE_FAILED" | "CITATION_SPAN_UNRESOLVED" | "ARCHIVE_SECURITY_VIOLATION" | "BUNDLE_HASH_MISMATCH" | "ARCHIVE_SIZE_LIMIT_EXCEEDED" | "RESOURCE_NOT_FOUND" | "PROJECT_JOB_ACTIVE" | "SOURCE_COMMITTED_IN_VAULT" | "PROJECT_ID_CONFLICT" | "REVISION_CONFLICT" | "WAVE_SEALED" | "SOURCE_BINARY_ABSENT" | "HOLD_CHECKPOINTED" | "UNCERTIFIED_DRAFT" | "REMOTE_BIND_UNAUTHENTICATED" | "EMITTER_VERIFICATION_FAILED";
         /**
          * ErrorRemediation
          * @description Structured agent-vs-human remediation guidance for failures and readiness gaps.
@@ -3734,6 +3870,8 @@ export interface components {
              * @default
              */
             notes: string;
+            /** Wave Id */
+            wave_id?: string | null;
         };
         /**
          * HorizonCriticVerdict
@@ -3878,6 +4016,57 @@ export interface components {
              * @enum {string}
              */
             tier: "TIER_1_GLOBAL_STANDARD" | "TIER_2_ENTERPRISE_SOR" | "TIER_3_LOCAL_SCOPED";
+        };
+        /**
+         * LeaseRecord
+         * @description Persisted volatile runtime lease row in `.runtime/runtime.sqlite`.
+         */
+        LeaseRecord: {
+            /** Expires At */
+            expires_at: string;
+            /** Harness Provider */
+            harness_provider?: string | null;
+            /** Heartbeat At */
+            heartbeat_at: string;
+            /** Holder Pid */
+            holder_pid: number;
+            /** Holder Run Id */
+            holder_run_id: string;
+            /** Host Id */
+            host_id: string;
+            /** Lease Epoch */
+            lease_epoch: number;
+            /** Lease Key */
+            lease_key: string;
+            /**
+             * Lease Kind
+             * @enum {string}
+             */
+            lease_kind: "active_job_lease" | "duckdb_write" | "duckdb_export_read";
+            /** Process Start Ts */
+            process_start_ts: number;
+            /** Project Id */
+            project_id: string;
+            /** Step */
+            step?: string | null;
+            /** Target Id */
+            target_id?: string | null;
+        };
+        /**
+         * LeaseReleaseResp
+         * @description Response returned when a lease is force-released.
+         */
+        LeaseReleaseResp: {
+            /** Audit Revision Id */
+            audit_revision_id?: string | null;
+            /** Lease Fence Epoch */
+            lease_fence_epoch: number;
+            /** Lease Key */
+            lease_key: string;
+            /** Project Id */
+            project_id: string;
+            /** Released */
+            released: boolean;
         };
         /**
          * LinkParticipantHashSpec
@@ -4191,6 +4380,8 @@ export interface components {
              * @default false
              */
             waive_quarantine: boolean;
+            /** Wave Id */
+            wave_id?: string | null;
             /** Yaml Text */
             yaml_text?: string | null;
         };
@@ -4203,6 +4394,8 @@ export interface components {
             discovery_mode?: ("incremental_new" | "incremental_reverify" | "full_rebuild") | null;
             /** Hint */
             hint?: string | null;
+            /** Wave Id */
+            wave_id?: string | null;
         };
         /**
          * OntologyEnumeration
@@ -4696,6 +4889,13 @@ export interface components {
              * @enum {string}
              */
             category: "Syntax" | "Preconditions" | "Resolution" | "Verification" | "Execution";
+            /**
+             * Context
+             * @default null
+             */
+            context: {
+                [key: string]: string | number | boolean | null;
+            } | null;
             /** @default null */
             defect_report: components["schemas"]["EmitterDefectReport"] | null;
             /** Detail */
@@ -4885,8 +5085,8 @@ export interface components {
             active_glossary_sha256?: string | null;
             /** Active Ontology Rev Id */
             active_ontology_rev_id?: string | null;
-            /** Active Wave Id */
-            active_wave_id?: string | null;
+            /** Active Vault Ir Rev Id */
+            active_vault_ir_rev_id?: string | null;
             /** Created At */
             created_at: string;
             /** Domain Namespace */
@@ -4896,6 +5096,10 @@ export interface components {
              * @default false
              */
             has_active_lease: boolean;
+            /** Latest Sealed Wave Id */
+            latest_sealed_wave_id?: string | null;
+            /** Open Wave Id */
+            open_wave_id?: string | null;
             /** Project Id */
             project_id: string;
             settings_snapshot: components["schemas"]["ProjectSettingsSnapshot"];
@@ -4919,14 +5123,38 @@ export interface components {
         ProjectSummary: {
             /** Active Ontology Rev Id */
             active_ontology_rev_id?: string | null;
-            /** Active Wave Id */
-            active_wave_id?: string | null;
+            /** Active Vault Ir Rev Id */
+            active_vault_ir_rev_id?: string | null;
             /** Domain Namespace */
             domain_namespace: string;
+            /** Latest Sealed Wave Id */
+            latest_sealed_wave_id?: string | null;
+            /** Open Wave Id */
+            open_wave_id?: string | null;
             /** Project Id */
             project_id: string;
             /** Updated At */
             updated_at: string;
+        };
+        /**
+         * ProjectVerifyReport
+         * @description Integrity, JCS digest, attachment, and wave-pin verification report.
+         */
+        ProjectVerifyReport: {
+            /** Checked Attachments */
+            checked_attachments: number;
+            /** Checked Pins */
+            checked_pins: number;
+            /** Checked Revisions */
+            checked_revisions: number;
+            /** Errors */
+            errors?: string[];
+            /** Integrity Ok */
+            integrity_ok: boolean;
+            /** Ok */
+            ok: boolean;
+            /** Project Id */
+            project_id: string;
         };
         /**
          * ProviderReadinessRecord
@@ -5741,6 +5969,8 @@ export interface components {
             selected_tables?: string[] | null;
             /** Uri Or Filename */
             uri_or_filename: string;
+            /** Wave Id */
+            wave_id?: string | null;
         };
         /**
          * SourceBindingSpec
@@ -5838,12 +6068,19 @@ export interface components {
              * @default null
              */
             uri_or_filename: string | null;
+            /**
+             * Wave Id
+             * @default null
+             */
+            wave_id: string | null;
         };
         /**
          * SourceSummary
          * @description Summary metadata for an attached project source.
          */
         SourceSummary: {
+            /** Approved Scan Pages */
+            approved_scan_pages?: number[];
             /** Attached At */
             attached_at: string;
             connector_config?: components["schemas"]["ConnectorConfigPayload"] | null;
@@ -6000,14 +6237,50 @@ export interface components {
              * @default false
              */
             verify_runtime: boolean;
+            /** Wave Id */
+            wave_id?: string | null;
         };
         /**
          * StorageTargetReq
          * @description Request payload for migrate and regenerate endpoints.
          */
         StorageTargetReq: {
+            /**
+             * Seal
+             * @default false
+             */
+            seal: boolean;
             /** Target Id */
             target_id: string;
+            /** Wave Id */
+            wave_id?: string | null;
+        };
+        /**
+         * StoreDiagnostics
+         * @description Project and runtime store health summary surfaced in `DoctorResponse`.
+         */
+        StoreDiagnostics: {
+            /** Active Leases */
+            active_leases?: components["schemas"]["LeaseRecord"][];
+            /** Backend */
+            backend: string;
+            /** Degraded Projects */
+            degraded_projects?: components["schemas"]["DegradedProjectEntry"][];
+            /** Leftover Backup Dirs */
+            leftover_backup_dirs?: string[];
+            /** Leftover Staging Dirs */
+            leftover_staging_dirs?: string[];
+            /** Leftover Trash Dirs */
+            leftover_trash_dirs?: string[];
+            /**
+             * Obsolete Root Sqlite
+             * @default false
+             */
+            obsolete_root_sqlite: boolean;
+            /** Root Path */
+            root_path: string;
+            /** Total Projects */
+            total_projects: number;
         };
         /**
          * TableAnchorCandidate
@@ -6411,6 +6684,39 @@ export interface components {
             policy?: ("symbolic_only" | "fast" | "balanced" | "strict") | null;
             /** Real Row Proving */
             real_row_proving?: boolean | null;
+            /**
+             * Seal
+             * @default false
+             */
+            seal: boolean;
+            /** Wave Id */
+            wave_id?: string | null;
+        };
+        /**
+         * VaultStatusResp
+         * @description Project vault governance, run, open-hold, and waiver status summary.
+         */
+        VaultStatusResp: {
+            /** Active Vault Ir Rev Id */
+            active_vault_ir_rev_id?: string | null;
+            /** Certification Status */
+            certification_status?: ("CERTIFIED_FAST" | "CERTIFIED") | null;
+            /** Latest Sealed Wave Id */
+            latest_sealed_wave_id?: string | null;
+            /** Next Action */
+            next_action?: ("READY_FOR_DOWNSTREAM" | "ASK_HUMAN_HOLD" | "REPAIR_DRAFT_IR" | "WAIVE_OR_ADJUST_PREFERENCES" | "FAILED") | null;
+            /** Open Holds */
+            open_holds?: (components["schemas"]["ClarificationQuestion"] | components["schemas"]["HorizonQuestion"])[];
+            /** Open Wave Id */
+            open_wave_id?: string | null;
+            /** Project Id */
+            project_id: string;
+            /** Run Id */
+            run_id?: string | null;
+            /** Status */
+            status?: string | null;
+            /** Waived Rules */
+            waived_rules?: components["schemas"]["AntiPatternJustification"][];
         };
         /**
          * VaultVerifyResp
@@ -6470,6 +6776,83 @@ export interface components {
             rule_id: string;
             /** Waiver Id */
             waiver_id: string;
+            /** Wave Id */
+            wave_id?: string | null;
+        };
+        /**
+         * WaveDetailResp
+         * @description Wave metadata and its pinned revisions.
+         */
+        WaveDetailResp: {
+            /** Pinned Revisions */
+            pinned_revisions?: components["schemas"]["WavePinOp"][];
+            wave: components["schemas"]["WaveRecord"];
+        };
+        /**
+         * WavePinOp
+         * @description Wave pin operation binding a revision (and optional source_id) to a wave.
+         */
+        WavePinOp: {
+            /** Revision Id */
+            revision_id: string;
+            /**
+             * Role
+             * @enum {string}
+             */
+            role: "ontology" | "vault_ir" | "evolution_lock" | "horizon_assumption" | "concept_memory" | "project_glossary" | "staged_candidate" | "ontology_proposal" | "vault_waiver" | "ontology_waiver" | "source_profile" | "document_map" | "source_attachment" | "ocr_receipt";
+            /** Source Id */
+            source_id?: string | null;
+            /** Wave Id */
+            wave_id: string;
+        };
+        /**
+         * WaveRecord
+         * @description Explicit modeling wave row persisted in `waves`.
+         */
+        WaveRecord: {
+            /** Active Vault Ir Rev Id */
+            active_vault_ir_rev_id?: string | null;
+            /** Certification Status */
+            certification_status?: ("CERTIFIED_FAST" | "CERTIFIED") | null;
+            /** Created At */
+            created_at: string;
+            /** Evolution Lock Rev Id */
+            evolution_lock_rev_id?: string | null;
+            /** Frozen Source Consent */
+            frozen_source_consent?: {
+                [key: string]: number[];
+            } | null;
+            /** Ontology Rev Id */
+            ontology_rev_id?: string | null;
+            /** Sealed At */
+            sealed_at?: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "OPEN" | "SEALED";
+            /** Updated At */
+            updated_at: string;
+            /** Wave Id */
+            wave_id: string;
+            /** Wave Number */
+            wave_number: number;
+        };
+        /**
+         * WaveSealResp
+         * @description Response returned when an OPEN wave transitions to SEALED.
+         */
+        WaveSealResp: {
+            /** Lease Fence Epoch */
+            lease_fence_epoch: number;
+            /** Pinned Count */
+            pinned_count: number;
+            /** Project Id */
+            project_id: string;
+            /** Sealed At */
+            sealed_at: string;
+            /** Wave Id */
+            wave_id: string;
         };
         /**
          * WorkspaceSeedSummary
@@ -6957,7 +7340,9 @@ export interface operations {
     };
     delete_project_api_v1_projects__project_id__delete: {
         parameters: {
-            query?: never;
+            query?: {
+                allow_corrupt?: boolean;
+            };
             header?: never;
             path: {
                 project_id: string;
@@ -7240,6 +7625,71 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TablePreviewPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_leases_api_v1_projects__project_id__leases_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LeaseRecord"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    force_release_lease_api_v1_projects__project_id__leases__lease_key__delete: {
+        parameters: {
+            query?: {
+                reason?: string;
+            };
+            header?: never;
+            path: {
+                project_id: string;
+                lease_key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LeaseReleaseResp"];
                 };
             };
             /** @description Validation Error */
@@ -8229,6 +8679,7 @@ export interface operations {
                     /** Format: binary */
                     file: string;
                     kind?: string;
+                    wave_id?: string;
                 };
             };
         };
@@ -8426,7 +8877,9 @@ export interface operations {
     };
     get_vault_ir_api_v1_projects__project_id__vault_ir_get: {
         parameters: {
-            query?: never;
+            query?: {
+                wave_id?: string | null;
+            };
             header?: never;
             path: {
                 project_id: string;
@@ -8455,9 +8908,45 @@ export interface operations {
             };
         };
     };
+    get_vault_status_api_v1_projects__project_id__vault_status_get: {
+        parameters: {
+            query?: {
+                run_id?: string | null;
+                holds_only?: boolean;
+            };
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VaultStatusResp"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     verify_vault_api_v1_projects__project_id__vault_verify_post: {
         parameters: {
-            query?: never;
+            query?: {
+                wave_id?: string | null;
+            };
             header?: never;
             path: {
                 project_id: string;
@@ -8508,6 +8997,132 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AntiPatternJustification"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    verify_project_api_v1_projects__project_id__verify_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectVerifyReport"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_waves_api_v1_projects__project_id__waves_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WaveRecord"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_wave_detail_api_v1_projects__project_id__waves__wave_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+                wave_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WaveDetailResp"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    seal_wave_api_v1_projects__project_id__waves__wave_id__seal_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+                wave_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WaveSealResp"];
                 };
             };
             /** @description Validation Error */

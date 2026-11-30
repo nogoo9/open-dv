@@ -59,6 +59,8 @@ class OcrPageReceipt(StrictModel):
     ocr_text_masked: str
     content_sha256: str
     ocr_box_count: int = Field(ge=0)
+    source_binary_sha256: str | None = None
+    document_map_rev_id: str | None = None
 
 
 class GroundingReceipt(StrictModel):

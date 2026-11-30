@@ -514,13 +514,15 @@ def test_t4_05_metadata_only_core_bundle_offline_continuity(e2e_workspace: Any) 
     assert len(gnd_resp.tables) >= 1
     assert sum(len(t.columns) for t in gnd_resp.tables) >= 1
 
-    ont, profs, _cl, _lock, cert_ir, _waivers, vctx = load_verifier_inputs(
-        svc.state_manager,
+    ont, profs, _cl, _lock, _prior_ir, _waivers, vctx = load_verifier_inputs(
+        svc.project_service,
+        svc.runtime_store,
         e2e_workspace.workspace,
         "am-golden-w1",
     )
     assert vctx.metadata_only_binary_absent is True
     assert len(vctx.document_maps) == 2
+    cert_ir = svc.get_vault_ir("am-golden-w1")
     assert cert_ir is not None
 
     pdf_map = next(dm for dm in vctx.document_maps if dm.doc_id == "src-7c0663dfb9")
@@ -789,7 +791,7 @@ def test_t4_08_adversarial_security_boundary_audit_session(
         assert res.returncode == expected_rc, f"Failed for {arg}: {res.stdout}"
         assert res.envelope is not None and res.envelope.error_code == expected_code
 
-    # Initialize project and audit via MCP --profile all (23 tools)
+    # Initialize project and audit via MCP --profile all --capability steward_full (36 tools)
     svc = OpenDVService(e2e_workspace.workspace, state_dir=e2e_workspace.state_dir)
     svc.init_project(ProjectInitReq(project_id="audit_p", domain_namespace="ibor"))
     svc.attach_source("audit_p", SourceAttachReq(kind="pdf", uri_or_filename=str(valid_pdf)))
@@ -797,11 +799,12 @@ def test_t4_08_adversarial_security_boundary_audit_session(
     async def _run_mcp_all() -> None:
         async with open_mcp_session(
             "all",
+            capability="steward_full",
             workspace=e2e_workspace,
             project="audit_p",
             allow_roots=[allowed],
         ) as (session, tools):
-            assert len(tools) == 23
+            assert len(tools) == 36
             for bad_uri, exp_code in (
                 (str(outside_pdf), ErrorCode.ARCHIVE_SECURITY_VIOLATION),
                 (str(xxe_docx), ErrorCode.ARCHIVE_SECURITY_VIOLATION),

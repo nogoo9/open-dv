@@ -45,6 +45,8 @@ ACTIVE_SNIPPET_DOCS = [
     REPO_ROOT / "docs" / "components" / "modeling" / "contributor-guide.md",
     REPO_ROOT / "docs" / "components" / "parsing" / "user-guide.md",
     REPO_ROOT / "docs" / "components" / "parsing" / "contributor-guide.md",
+    REPO_ROOT / "docs" / "components" / "project" / "user-guide.md",
+    REPO_ROOT / "docs" / "components" / "project" / "contributor-guide.md",
 ]
 
 

@@ -1,34 +1,55 @@
-"""Source path resolution, table indexing/preview, DocumentMap, and scan consent helpers."""
+"""Source path validation, table indexing/preview, and re-exported doc page helpers."""
 
 from __future__ import annotations
 
 import os
+import tempfile
 from pathlib import Path
-from typing import Literal, cast
+from typing import Literal, cast, get_args
 
 from opendv.models.document_ir import (
     DOC_SOURCE_KINDS as DOC_SOURCE_KINDS,
 )
-from opendv.models.document_ir import ParseOptions, SourceBlob
 from opendv.models.errors import ErrorCode, OpenDVError
 from opendv.models.project import EvolutionLockSpec, SecretPrecedence
 from opendv.models.sources import (
     ConnectorConfigPayload,
-    DocumentMap,
-    PageTextView,
     SourceKind,
     SourceProfile,
     TableIndexEntry,
     TablePreviewPage,
     TableProfile,
 )
-from opendv.models.wire_dtos_discovery import ScanApprovalReq
+from opendv.project.core.service import ProjectService
+from opendv.service._mcp_ports import load_source_profiles_for_wave
 from opendv.service._remediation import build_remediation
-from opendv.service._state_ddl import VALID_SOURCE_KINDS
-from opendv.service.os_platform import validate_workspace_containment
-from opendv.service.parsing_svc import ParsingService
+from opendv.service.os_platform import anchor_workspace_path, validate_workspace_containment
 from opendv.service.secrets import KeyringSecretStore
-from opendv.service.state_store import ProjectStateManager
+from opendv.service.workflows._discovery_wave_ops import active_evolution_locks_for_project
+from opendv.service.workflows._source_doc_pages import (
+    approve_scan_pages as approve_scan_pages,
+)
+from opendv.service.workflows._source_doc_pages import (
+    get_document_map as get_document_map,
+)
+from opendv.service.workflows._source_doc_pages import (
+    get_document_pages as get_document_pages,
+)
+from opendv.service.workflows._source_doc_pages import (
+    list_document_maps as list_document_maps,
+)
+from opendv.service.workflows._source_doc_pages import (
+    load_doc_pages_and_ocr_receipts as load_doc_pages_and_ocr_receipts,
+)
+from opendv.service.workflows._source_doc_pages import (
+    load_doc_pages_for_record as load_doc_pages_for_record,
+)
+from opendv.service.workflows._source_doc_pages import (
+    resolve_doc_source_with_digest as resolve_doc_source_with_digest,
+)
+from opendv.service.workflows._source_doc_pages import (
+    resolve_readable_source_path as resolve_readable_source_path,
+)
 from opendv.sources import (
     build_table_index_entries,
     cluster_tables,
@@ -39,6 +60,8 @@ from opendv.sources import (
 from opendv.sources import (
     preview_table as run_table_preview,
 )
+
+VALID_SOURCE_KINDS: frozenset[str] = frozenset(get_args(SourceKind))
 
 
 def as_doc_format(kind: str) -> Literal["pdf", "markdown", "docx", "domain_note"]:
@@ -76,9 +99,7 @@ def resolve_local_source_path(
             "Source path cannot be empty.",
             error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
         )
-    cand = Path(raw)
-    if not cand.is_absolute():
-        cand = workspace_root / cand
+    cand = anchor_workspace_path(uri_or_path, workspace_root)
     env_val = os.environ.get("OPENDV_WORKSPACE_ROOTS", "").strip()
     if env_val:
         env_roots = tuple(Path(item.strip()) for item in env_val.split(os.pathsep) if item.strip())
@@ -89,11 +110,10 @@ def resolve_local_source_path(
 
 
 def active_evolution_locks(
-    state_manager: ProjectStateManager,
+    project_service: ProjectService,
     project_id: str,
 ) -> list[EvolutionLockSpec]:
-    revs = state_manager.list_revisions(project_id, rev_kind="evolution_lock")
-    return [EvolutionLockSpec.model_validate(row["payload"]) for row in revs]
+    return active_evolution_locks_for_project(project_service, project_id)
 
 
 def locked_columns_for_source(
@@ -113,81 +133,25 @@ def locked_columns_for_source(
     return locked
 
 
-def resolve_readable_source_path(
-    state_manager: ProjectStateManager,
-    workspace_root: Path,
-    project_id: str,
-    rec: dict[str, object],
-) -> Path | None:
-    cfg = ConnectorConfigPayload.model_validate(rec["connector_config"])
-    if cfg.uploaded_relpath:
-        proj_dir = state_manager.project_dir(project_id)
-        cand = validate_workspace_containment(
-            proj_dir / cfg.uploaded_relpath, allowed_roots=(proj_dir,)
-        )
-        if cand.is_file():
-            return cand
-    raw = str(cfg.uri_or_path or rec["uri_or_filename"])
-    if raw:
-        p = Path(raw)
-        if not p.is_absolute():
-            p = workspace_root / p
-        if p.is_file():
-            return p
-    return None
-
-
-def load_doc_pages_for_record(
-    state_manager: ProjectStateManager,
-    workspace_root: Path,
-    project_id: str,
-    source_id: str,
-    rec: dict[str, object],
-    dmap: DocumentMap,
-    *,
-    parsing_service: ParsingService | None = None,
-) -> dict[int, str] | None:
-    """Resolve and extract 1-based normalized pages for a stored document if binary exists."""
-    _ = source_id, dmap
-    disk_path = resolve_readable_source_path(state_manager, workspace_root, project_id, rec)
-    if disk_path is None:
-        return None
-    svc = parsing_service or ParsingService(
-        workspace_root=workspace_root,
-        allowed_roots=[workspace_root, state_manager.sources_dir(project_id), disk_path.parent],
-    )
-    ir = svc.parse_document(
-        SourceBlob.from_path(disk_path),
-        sink_class="LOCAL_HUMAN_IO",
-        redaction="off",
-    )
-    return {pg.page_number: pg.canonical_text for pg in ir.pages}
-
-
 def list_tables_index(
-    state_manager: ProjectStateManager,
+    project_service: ProjectService,
     project_id: str,
+    *,
+    wave_id: str | None = None,
 ) -> list[TableIndexEntry]:
     """Return MinHash-clustered table index entries across all project sources."""
-    state_manager.get_project(project_id)
-    sources = state_manager.list_sources(project_id)
+    view, profiles = load_source_profiles_for_wave(project_service, project_id, wave_id=wave_id)
     all_tables: list[tuple[str, TableProfile]] = []
-    for s in sources:
-        rec = state_manager.get_source_record(project_id, s.source_id)
-        prof = (
-            rec["profile"]
-            if isinstance(rec["profile"], SourceProfile)
-            else SourceProfile.model_validate(rec["profile"])
-        )
+    for prof in profiles:
         for tbl in prof.tables:
-            all_tables.append((s.source_id, tbl))
+            all_tables.append((prof.source_id, tbl))
     if not all_tables:
         return []
-    if len(sources) == 1 and all(tbl.cluster_id for _sid, tbl in all_tables):
+    if len(view.sources) == 1 and all(tbl.cluster_id for _sid, tbl in all_tables):
         cluster_map = {tbl.table_id: tbl.cluster_id or "cluster-0" for _sid, tbl in all_tables}
     else:
         cluster_map = cluster_tables([t for _sid, t in all_tables]).table_to_cluster
-    locks = active_evolution_locks(state_manager, project_id)
+    locks = active_evolution_locks(project_service, project_id)
     locked_cols: dict[str, set[str]] = {}
     locked_wave_by_tbl: dict[str, int] = {}
     for lk in locks:
@@ -234,8 +198,29 @@ def attach_driver_remediation(exc: OpenDVError) -> OpenDVError:
     return exc
 
 
+def _cached_table_preview(
+    source_id: str,
+    target_tbl: TableProfile,
+    *,
+    offset: int,
+    limit: int,
+) -> TablePreviewPage:
+    cached_count = max((len(c.sample_values) for c in target_tbl.columns), default=0)
+    cached_rows: list[list[str | None]] = [
+        [c.sample_values[i] if i < len(c.sample_values) else None for c in target_tbl.columns]
+        for i in range(cached_count)
+    ]
+    return TablePreviewPage(
+        table_id=target_tbl.table_id,
+        source_id=source_id,
+        columns=[c.col_name for c in target_tbl.columns],
+        rows=cached_rows[offset : offset + limit],
+        total_rows=target_tbl.row_count_est,
+    )
+
+
 def preview_source_table(
-    state_manager: ProjectStateManager,
+    project_service: ProjectService,
     secret_store: KeyringSecretStore,
     workspace_root: Path,
     project_id: str,
@@ -244,6 +229,7 @@ def preview_source_table(
     *,
     offset: int = 0,
     limit: int = 50,
+    wave_id: str | None = None,
 ) -> TablePreviewPage:
     """Return masked table preview, with offline metadata-only fallback if binary absent."""
     if offset < 0 or limit < 1:
@@ -251,9 +237,14 @@ def preview_source_table(
             f"Invalid pagination parameters offset={offset}, limit={limit}",
             error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
         )
-    proj = state_manager.get_project(project_id)
-    rec = state_manager.get_source_record(project_id, source_id)
-    profile = SourceProfile.model_validate(rec["profile"])
+    view, profiles = load_source_profiles_for_wave(project_service, project_id, wave_id=wave_id)
+    src = next((s for s in view.sources if s.source_id == source_id), None)
+    profile = next((p for p in profiles if p.source_id == source_id), None)
+    if src is None or profile is None:
+        raise OpenDVError(
+            f"Source '{source_id}' not found in project '{project_id}'.",
+            error_code=ErrorCode.RESOURCE_NOT_FOUND,
+        )
     target_tbl = next(
         (t for t in profile.tables if t.table_id == table_id or t.table_name == table_id),
         None,
@@ -263,12 +254,11 @@ def preview_source_table(
             f"Table '{table_id}' not found in source '{source_id}'.",
             error_code=ErrorCode.RESOURCE_NOT_FOUND,
         )
-    kind = as_source_kind(str(rec["kind"]))
-    status = str(rec["status"])
-    cfg = ConnectorConfigPayload.model_validate(rec["connector_config"])
+    kind = as_source_kind(src.kind)
+    cfg = src.connector_config or ConnectorConfigPayload(adapter_id=kind, display_name=kind.upper())
     access_token: str | None = None
-    if status == "NEEDS_LOCAL_SECRET_BINDING" or (kind == "databricks_uc" and cfg.secret_refs):
-        proj_prec = proj.settings_snapshot.secret_precedence
+    if src.status == "NEEDS_LOCAL_SECRET_BINDING" or (kind == "databricks_uc" and cfg.secret_refs):
+        proj_prec = view.settings_snapshot.secret_precedence
         missing: list[str] = []
         resolved_tokens: list[str] = []
         for ref in cfg.secret_refs:
@@ -304,42 +294,48 @@ def preview_source_table(
             )
         except OpenDVError as exc:
             raise attach_driver_remediation(exc) from exc
-    disk_path = (
-        None
-        if status == "METADATA_ONLY_BINARY_ABSENT"
-        else resolve_readable_source_path(state_manager, workspace_root, project_id, rec)
+    if src.status == "METADATA_ONLY_BINARY_ABSENT":
+        return _cached_table_preview(source_id, target_tbl, offset=offset, limit=limit)
+    disk_path, raw_bytes, _sha = resolve_doc_source_with_digest(
+        project_service,
+        workspace_root,
+        project_id,
+        src,
+        wave_id=wave_id,
     )
-    if disk_path is None:
-        cached_count = max((len(c.sample_values) for c in target_tbl.columns), default=0)
-        cached_rows: list[list[str | None]] = [
-            [
-                c.sample_values[i] if i < len(c.sample_values) else None
-                for c in target_tbl.columns
-            ]
-            for i in range(cached_count)
-        ]
-        return TablePreviewPage(
-            table_id=target_tbl.table_id,
-            source_id=source_id,
-            columns=[c.col_name for c in target_tbl.columns],
-            rows=cached_rows[offset : offset + limit],
-            total_rows=target_tbl.row_count_est,
+    if disk_path is not None:
+        return run_table_preview(
+            source_id,
+            kind,
+            str(disk_path),
+            target_tbl.table_name,
+            options=cfg.options,
+            secret_refs=cfg.secret_refs,
+            offset=offset,
+            limit=limit,
+            profile_timeout_seconds=cfg.profile_timeout_seconds,
         )
-    return run_table_preview(
-        source_id,
-        kind,
-        str(disk_path),
-        target_tbl.table_name,
-        options=cfg.options,
-        secret_refs=cfg.secret_refs,
-        offset=offset,
-        limit=limit,
-        profile_timeout_seconds=cfg.profile_timeout_seconds,
-    )
+    if raw_bytes is not None:
+        safe_name = Path(src.uri_or_filename).name or f"{source_id}.{kind}"
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp_file = Path(tmpdir) / safe_name
+            tmp_file.write_bytes(raw_bytes)
+            return run_table_preview(
+                source_id,
+                kind,
+                str(tmp_file),
+                target_tbl.table_name,
+                options=cfg.options,
+                secret_refs=cfg.secret_refs,
+                offset=offset,
+                limit=limit,
+                profile_timeout_seconds=cfg.profile_timeout_seconds,
+            )
+    return _cached_table_preview(source_id, target_tbl, offset=offset, limit=limit)
 
 
 def preview_table_by_id(
-    state_manager: ProjectStateManager,
+    project_service: ProjectService,
     secret_store: KeyringSecretStore,
     workspace_root: Path,
     project_id: str,
@@ -348,6 +344,7 @@ def preview_table_by_id(
     offset: int = 0,
     limit: int = 50,
     source_id: str | None = None,
+    wave_id: str | None = None,
 ) -> TablePreviewPage:
     """Resolve source_id (when omitted) for table_id and return masked TablePreviewPage."""
     if offset < 0 or limit < 1:
@@ -357,17 +354,15 @@ def preview_table_by_id(
         )
     resolved_source_id = source_id
     if resolved_source_id is None:
-        state_manager.get_project(project_id)
+        _, profiles = load_source_profiles_for_wave(project_service, project_id, wave_id=wave_id)
         name_match: str | None = None
-        for src in state_manager.list_sources(project_id):
-            rec = state_manager.get_source_record(project_id, src.source_id)
-            profile = SourceProfile.model_validate(rec["profile"])
+        for profile in profiles:
             for tbl in profile.tables:
                 if tbl.table_id == table_id:
-                    resolved_source_id = src.source_id
+                    resolved_source_id = profile.source_id
                     break
                 if name_match is None and tbl.table_name == table_id:
-                    name_match = src.source_id
+                    name_match = profile.source_id
             if resolved_source_id is not None:
                 break
         if resolved_source_id is None:
@@ -378,7 +373,7 @@ def preview_table_by_id(
             error_code=ErrorCode.RESOURCE_NOT_FOUND,
         )
     return preview_source_table(
-        state_manager,
+        project_service,
         secret_store,
         workspace_root,
         project_id,
@@ -386,147 +381,8 @@ def preview_table_by_id(
         table_id,
         offset=offset,
         limit=limit,
+        wave_id=wave_id,
     )
-
-
-def list_document_maps(
-    state_manager: ProjectStateManager,
-    project_id: str,
-) -> list[DocumentMap]:
-    """List persisted DocumentMap records across all unstructured sources in project_id."""
-    state_manager.get_project(project_id)
-    maps: list[DocumentMap] = []
-    for src in state_manager.list_sources(project_id):
-        rec = state_manager.get_source_record(project_id, src.source_id)
-        if rec["document_map"] is not None:
-            maps.append(DocumentMap.model_validate(rec["document_map"]))
-    return maps
-
-
-def get_document_map(
-    state_manager: ProjectStateManager,
-    project_id: str,
-    source_id: str,
-) -> DocumentMap:
-    """Return persisted DocumentMap for an attached unstructured source."""
-    rec = state_manager.get_source_record(project_id, source_id)
-    if rec["document_map"] is None:
-        raise OpenDVError(
-            f"Source '{source_id}' does not have a DocumentMap.",
-            error_code=ErrorCode.RESOURCE_NOT_FOUND,
-        )
-    return DocumentMap.model_validate(rec["document_map"])
-
-
-def get_document_pages(
-    state_manager: ProjectStateManager,
-    workspace_root: Path,
-    project_id: str,
-    source_id: str,
-    *,
-    page_start: int = 1,
-    page_end: int | None = None,
-    parsing_service: ParsingService | None = None,
-) -> list[PageTextView]:
-    """Return masked page text views, blocking absent binaries and unapproved scans."""
-    rec = state_manager.get_source_record(project_id, source_id)
-    if rec["document_map"] is None:
-        raise OpenDVError(
-            f"Source '{source_id}' does not have a DocumentMap.",
-            error_code=ErrorCode.RESOURCE_NOT_FOUND,
-        )
-    doc_map = DocumentMap.model_validate(rec["document_map"])
-    if str(rec["status"]) == "METADATA_ONLY_BINARY_ABSENT":
-        raise OpenDVError(
-            f"Document binary for source '{source_id}' is absent (metadata-only import).",
-            error_code=ErrorCode.SOURCE_BINARY_ABSENT,
-        )
-    disk_path = resolve_readable_source_path(state_manager, workspace_root, project_id, rec)
-    if disk_path is None:
-        raise OpenDVError(
-            f"Document binary for source '{source_id}' cannot be located on disk.",
-            error_code=ErrorCode.SOURCE_BINARY_ABSENT,
-        )
-    approved = {int(p) for p in rec["approved_scan_pages"]} | set(doc_map.approved_scan_pages)
-    end = min(page_end, doc_map.page_count) if page_end is not None else doc_map.page_count
-    if page_start < 1 or end < page_start:
-        raise OpenDVError(
-            f"Invalid page range [{page_start}, {page_end}] for '{source_id}'.",
-            error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
-        )
-    for page in doc_map.pages:
-        if (
-            page_start <= page.page_number <= end
-            and page.is_scanned_or_low_density
-            and page.page_number not in approved
-        ):
-            raise OpenDVError(
-                f"Scanned page {page.page_number} of '{source_id}' requires Steward consent.",
-                error_code=ErrorCode.UNREDACTED_SCAN_BLOCKED,
-            )
-    svc = parsing_service or ParsingService(
-        workspace_root=workspace_root,
-        allowed_roots=[workspace_root, state_manager.sources_dir(project_id), disk_path.parent],
-    )
-    is_pdf = doc_map.format == "pdf"
-    ir = svc.parse_document(
-        SourceBlob.from_path(disk_path),
-        options=ParseOptions(pages=list(range(page_start, end + 1))) if is_pdf else None,
-        sink_class="MODEL_EGRESS" if is_pdf else "LOCAL_HUMAN_IO",
-        redaction="on" if is_pdf else "off",
-    )
-    proj = svc.export_ir(
-        ir,
-        target="document_map",
-        sink_class="MODEL_EGRESS",
-        redaction="on",
-        doc_id=source_id,
-        filename=doc_map.filename,
-        approved_scan_pages=sorted(approved),
-    )
-    assert isinstance(proj, dict)
-    views = cast(list[PageTextView], proj["page_text_views"])
-    return views if is_pdf else [v for v in views if page_start <= v.page_number <= end]
-
-
-def approve_scan_pages(
-    state_manager: ProjectStateManager,
-    project_id: str,
-    source_id: str,
-    req: ScanApprovalReq,
-) -> DocumentMap:
-    """Record Steward consent for scanned PDF pages and refresh DocumentMap."""
-    rec = state_manager.get_source_record(project_id, source_id)
-    if rec["document_map"] is None:
-        raise OpenDVError(
-            f"Source '{source_id}' does not have a DocumentMap.",
-            error_code=ErrorCode.RESOURCE_NOT_FOUND,
-        )
-    doc_map = DocumentMap.model_validate(rec["document_map"])
-    if any(p < 1 or p > doc_map.page_count for p in req.page_numbers):
-        raise OpenDVError(
-            f"Page numbers {req.page_numbers} exceed bounds (1..{doc_map.page_count}).",
-            error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
-        )
-    merged = sorted({int(p) for p in rec["approved_scan_pages"]} | set(req.page_numbers))
-    updated_map = doc_map.model_copy(update={"approved_scan_pages": merged})
-    cfg = ConnectorConfigPayload.model_validate(rec["connector_config"])
-    profile = SourceProfile.model_validate(rec["profile"])
-    tables_index = [TableIndexEntry.model_validate(t) for t in rec["tables_index"]]
-    state_manager.upsert_source(
-        project_id,
-        source_id=source_id,
-        kind=str(rec["kind"]),
-        uri_or_filename=str(rec["uri_or_filename"]),
-        binary_sha256=rec["binary_sha256"],
-        connector_config=cfg,
-        status=rec["status"],
-        profile=profile,
-        document_map=updated_map,
-        tables_index=tables_index,
-        approved_scan_pages=merged,
-    )
-    return updated_map
 
 
 def check_databricks_binding(

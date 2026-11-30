@@ -41,8 +41,8 @@ def test_v2_every_error_code_has_normative_mapping(code: v2_errors.ErrorCode) ->
 
 @pytest.mark.architecture
 def test_v2_error_catalog_json_parity() -> None:
-    """Assert 34 V2 ErrorCodes, 8 CliExitCodes, and 1-to-1 parity with schemas/v2/error-codes.json."""
-    assert len(v2_errors.ErrorCode) == 34
+    """Assert 36 V2 ErrorCodes, 8 CliExitCodes, and 1-to-1 parity with schemas/v2/error-codes.json."""
+    assert len(v2_errors.ErrorCode) == 36
     assert len(v2_errors.CliExitCode) == 8
     expected_exit_codes = frozenset({0, 1, 2, 3, 4, 5, 40, 50})
     assert expected_exit_codes == v2_errors.VALID_EXIT_CODES
@@ -50,8 +50,8 @@ def test_v2_error_catalog_json_parity() -> None:
     catalog_path = REPO_ROOT / "schemas" / "v2" / "error-codes.json"
     catalog = json.loads(catalog_path.read_text(encoding="utf-8"))
     assert catalog["catalog_version"] == "2.0.0"
-    assert catalog["total_error_codes"] == 34
-    assert len(catalog["error_codes"]) == 34
+    assert catalog["total_error_codes"] == 36
+    assert len(catalog["error_codes"]) == 36
     assert catalog == v2_errors.export_error_codes_catalog()
 
     by_code = {row["code"]: row for row in catalog["error_codes"]}
@@ -91,3 +91,14 @@ def test_v2_problem_details_http_and_cli_only_codes() -> None:
     assert cli_only_problem.status is None
     assert cli_only_problem.error_code == v2_errors.ErrorCode.REMOTE_BIND_UNAUTHENTICATED
     assert cli_only_problem.category == "Preconditions"
+    assert cli_only_problem.context is None
+
+    ctx_problem = v2_errors.OpenDVError(
+        "Target wave sealed",
+        error_code=v2_errors.ErrorCode.WAVE_SEALED,
+        context={"wave_id": "wave-1", "sealed": True},
+    ).to_problem_details(instance="/api/v1/projects/p1/waves/wave-1/seal")
+    assert ctx_problem.status == 409
+    assert ctx_problem.context == {"wave_id": "wave-1", "sealed": True}
+    dumped = ctx_problem.model_dump(mode="json")
+    assert dumped["context"] == {"wave_id": "wave-1", "sealed": True}

@@ -10,6 +10,7 @@ from opendv.models.diagnostics import StrictModel
 from opendv.models.errors import ErrorRemediation
 from opendv.models.policy import CegarPolicy
 from opendv.models.project import HarnessProvider, SecretPrecedence
+from opendv.models.project_spi import StoreDiagnostics
 
 
 class ModelOption(StrictModel):
@@ -80,6 +81,7 @@ class DoctorResponse(StrictModel):
     agents: dict[str, Any] | None = None
     mcp_servers: list[dict[str, Any]] | None = None
     readiness: ReadinessResponse
+    project_store: StoreDiagnostics | None = None
     remediation: list[ErrorRemediation] = Field(default_factory=list)
 
 

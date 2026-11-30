@@ -15,8 +15,11 @@ from opendv.agents.cli_subprocess_base import IsolatedTempCwd
 from opendv.models.errors import ErrorCode, OpenDVError
 from opendv.models.events import ExternalMcpReceipt
 from opendv.models.json_hasher import sha256_jcs
+from opendv.models.project import RevisionMetadata
+from opendv.models.project_spi import ArtifactKind, ArtifactWriteOp
 from opendv.models.sources import ExternalMcpServerSpec
 from opendv.models.wire_dtos_discovery import ExternalMcpToolResult
+from opendv.project.core.service import ProjectService
 from opendv.service._ext_mcp_guards import (
     DnsResolverFn,
     build_external_mcp_stdio_env,
@@ -29,9 +32,9 @@ from opendv.service._ext_mcp_guards import (
 from opendv.service._mcp_ports import (
     ExternalMcpGatewayPort,
     OcrProviderFn,
-    ProjectStatePort,
     SecretStorePort,
     SettingsStorePort,
+    commit_project_artifacts,
 )
 from opendv.service._remediation import build_remediation
 
@@ -72,21 +75,23 @@ class ExternalMcpGateway(ExternalMcpGatewayPort):
     def __init__(
         self,
         *,
-        state_store: ProjectStatePort,
+        project_service: ProjectService,
         secret_store: SecretStorePort,
         settings_store: SettingsStorePort,
         source_path_resolver: Callable[[str, str], Path | None] | None = None,
         dns_resolver: DnsResolverFn | None = None,
         ocr_provider: OcrProviderFn | None = None,
         http_transport: httpx.AsyncBaseTransport | None = None,
+        expected_lease_epoch: int | None = None,
     ) -> None:
-        self._state = state_store
+        self._project_service = project_service
         self._secrets = secret_store
         self._settings = settings_store
         self._source_path_resolver = source_path_resolver
         self._dns_resolver = dns_resolver
         self._ocr_provider = ocr_provider
         self._http_transport = http_transport
+        self._expected_lease_epoch = expected_lease_epoch
 
     def _get_server_spec(self, server_id: str) -> ExternalMcpServerSpec:
         for spec in self._settings.load_mcp_servers():
@@ -105,8 +110,8 @@ class ExternalMcpGateway(ExternalMcpGatewayPort):
     def _resolve_secrets(
         self, project_id: str, server: ExternalMcpServerSpec
     ) -> dict[str, str]:
-        project = self._state.get_project(project_id)
-        precedence = project.settings_snapshot.secret_precedence
+        view = self._project_service.get_project_view(project_id)
+        precedence = view.settings_snapshot.secret_precedence
         resolved: dict[str, str] = {}
         for ref in server.secret_refs:
             val = self._secrets.get_secret(ref, project_precedence=precedence)
@@ -217,18 +222,19 @@ class ExternalMcpGateway(ExternalMcpGatewayPort):
                 run_id=run_id,
             )
 
-        resolved_args, (doc_id, page_number), resolved_handle_ids = resolve_doc_page_handles(
+        resolved_args, (doc_id, page_number), resolved_handle_ids = await asyncio.to_thread(
+            resolve_doc_page_handles,
             arguments,
             project_id=project_id,
             server=server,
-            state_store=self._state,
+            project_service=self._project_service,
             source_path_resolver=self._source_path_resolver,
             ocr_provider=self._ocr_provider,
         )
         scrubbed_args = scrub_outbound_arguments(
             resolved_args, resolved_handle_ids=resolved_handle_ids
         )
-        secret_values = self._resolve_secrets(project_id, server)
+        secret_values = await asyncio.to_thread(self._resolve_secrets, project_id, server)
         args_sha = sha256_jcs(scrubbed_args)
 
         try:
@@ -282,11 +288,27 @@ class ExternalMcpGateway(ExternalMcpGatewayPort):
             content_sha256=content_sha,
             masked_excerpt=masked_excerpt,
         )
-        self._state.append_event_or_receipt(
-            project_id,
-            record_kind="mcp_receipt",
+        receipt_payload = receipt.model_dump(mode="json")
+        write_op = ArtifactWriteOp(
+            revision_id=f"mcpr-{receipt_id}-{content_sha[:8]}",
+            kind=ArtifactKind.MCP_RECEIPT,
+            key=receipt_id,
             run_id=run_id,
-            payload=receipt,
+            content_sha256=sha256_jcs(receipt_payload),
+            payload=receipt_payload,
+            metadata=RevisionMetadata(
+                actor="system",
+                reason=f"external_mcp:{server_id}:{tool_name}",
+            ),
+            deactivate_prior_active=False,
+        )
+        await asyncio.to_thread(
+            commit_project_artifacts,
+            self._project_service,
+            project_id,
+            run_id=run_id,
+            writes=[write_op],
+            expected_lease_epoch=self._expected_lease_epoch,
         )
         return ExternalMcpToolResult(
             receipt_id=receipt_id,
