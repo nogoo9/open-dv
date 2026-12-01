@@ -40,6 +40,7 @@ from opendv.storage.sql_compiler.ddl_builders import (
     resolve_bridge_hop_columns,
     resolve_pit_bridge_columns,
     resolve_staging_hd_col_map,
+    to_sqlglot_ident,
 )
 
 
@@ -64,7 +65,7 @@ def _alter_widen_column_sql(
         kind="TABLE",
         actions=[
             exp.AlterColumn(
-                this=exp.to_identifier(col.name, quoted=False),
+                this=to_sqlglot_ident(col.name),
                 dtype=dtype_node,
                 allow_null=(col.nullable if dialect == "tsql" else None),
             )
@@ -96,7 +97,7 @@ def _alter_add_column_sql(
     ):
         dtype_str = f"Nullable({dtype_str})"
     col_def = exp.ColumnDef(
-        this=exp.to_identifier(col.name, quoted=False),
+        this=to_sqlglot_ident(col.name),
         kind=exp.DataType.build(dtype_str, dialect=dialect),
     )
     alter_ast = exp.Alter(
@@ -168,7 +169,7 @@ class WaveMigrator:
                 stmts.append(build_bronze_table_ddl(b, profile, resolved_aliases))
             else:
                 old_cols = {c.name: c for c in prior_bronze[b.table_name].columns}
-                full_b = qualify_name("Z0", b.table_name, resolved_aliases)
+                full_b = qualify_name("Z0", b.table_name, resolved_aliases, dialect)
                 for col in b.columns:
                     if col.name not in old_cols:
                         stmts.append(_alter_add_column_sql(full_b, col, profile, dialect))
@@ -207,7 +208,7 @@ class WaveMigrator:
 
             old_sat = prior_sats[sat.sat_name]
             old_cols = {c.name: c for c in old_sat.columns}
-            full_s = qualify_name(sat.zone_id, sat.sat_name, resolved_aliases)
+            full_s = qualify_name(sat.zone_id, sat.sat_name, resolved_aliases, dialect)
             widened_cols: list[IRField] = []
             for col in sat.columns:
                 if col.name not in old_cols:

@@ -19,10 +19,18 @@ from opendv.models.vault_ir import (
     PredicateNode,
 )
 from opendv.storage.sql_compiler._collection_exprs import (
+    SQL_RESERVED_KEYWORDS,
     TSQL_COLLATION,
     collection_norm_sql,
     duckdb_decimal_norm_sql,
 )
+
+
+def to_sqlglot_ident(name: str) -> exp.Identifier:
+    """Return a sqlglot Identifier quoting SQL reserved keywords and unsafe names."""
+    if name.lower() in SQL_RESERVED_KEYWORDS:
+        return exp.to_identifier(name, quoted=True)
+    return exp.to_identifier(name)
 
 
 def _parse_expr(sql: str, dialect: DbtSqlDialect) -> exp.Expr:
@@ -203,6 +211,29 @@ def _decimal_norm_sql(col_sql: str, dialect: DbtSqlDialect) -> str:
     return f"CASE WHEN {col_sql} IS NULL THEN NULL WHEN {col_sql} = 0 THEN '0' ELSE {r2} END"
 
 
+def _binary_norm_sql(col_sql: str, dialect: DbtSqlDialect, *, is_business_key: bool) -> str:
+    fn = "UPPER" if is_business_key else "LOWER"
+    if dialect == "duckdb":
+        return f"NULLIF({fn}(HEX(CAST({col_sql} AS BLOB))), '')"
+    if dialect == "databricks":
+        return f"NULLIF({fn}(HEX(CAST({col_sql} AS BINARY))), '')"
+    if dialect == "snowflake":
+        return f"NULLIF({fn}(HEX_ENCODE(CAST({col_sql} AS BINARY))), '')"
+    if dialect == "postgres":
+        hex_expr = f"ENCODE(CAST({col_sql} AS BYTEA), 'hex')"
+        return f"NULLIF({f'UPPER({hex_expr})' if is_business_key else hex_expr}, '')"
+    if dialect == "bigquery":
+        hex_expr = f"TO_HEX(CAST({col_sql} AS BYTES))"
+        return f"NULLIF({f'UPPER({hex_expr})' if is_business_key else hex_expr}, '')"
+    if dialect == "tsql":
+        casted = f"CONVERT(VARCHAR(MAX), CAST({col_sql} AS VARBINARY(MAX)), 2)"
+        return f"NULLIF({fn}({casted}) COLLATE {TSQL_COLLATION}, '')"
+    if dialect == "redshift":
+        return f"NULLIF({fn}(TO_HEX(CAST({col_sql} AS VARBYTE))), '')"
+    ch_fn = "upper" if is_business_key else "lower"
+    return f"if(isNull({col_sql}), NULL, nullIf({ch_fn}(hex({col_sql})), ''))"
+
+
 def format_scalar_sql(
     col_sql: str,
     logical_type: PortableLogicalType | None,
@@ -221,6 +252,8 @@ def format_scalar_sql(
         return _timestamp_norm_sql(col_sql, dialect)
     if isinstance(logical_type, DecimalType):
         return _decimal_norm_sql(col_sql, dialect)
+    if logical_type == "FIXED_BINARY_32":
+        return _binary_norm_sql(col_sql, dialect, is_business_key=is_business_key)
     if logical_type in ("INT32", "INT64"):
         return _cast_to_text_sql(col_sql, dialect)
     return _text_norm_sql(col_sql, dialect, is_business_key=is_business_key)
@@ -296,7 +329,10 @@ def predicate_to_sqlglot(
         return exp.Paren(this=acc)
 
     if isinstance(node, PredicateLeaf):
-        col = exp.column(node.column, table=table_alias)
+        col = exp.column(
+            to_sqlglot_ident(node.column),
+            table=to_sqlglot_ident(table_alias) if table_alias else None,
+        )
         if node.op == "IS_NOT_NULL":
             return exp.Not(this=exp.Is(this=col, expression=exp.Null()))
         lit = node.literal
@@ -320,5 +356,6 @@ __all__ = [
     "format_scalar_ast",
     "format_scalar_sql",
     "predicate_to_sqlglot",
+    "to_sqlglot_ident",
     "trim_ws_sql",
 ]

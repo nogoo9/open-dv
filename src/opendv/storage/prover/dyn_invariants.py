@@ -19,6 +19,12 @@ from opendv.storage.sql_compiler.ddl_builders import (
     qualify_name,
     resolve_pit_bridge_columns,
 )
+from opendv.storage.sql_compiler.ddl_builders import (
+    quote_cols as _qc,
+)
+from opendv.storage.sql_compiler.ddl_builders import (
+    quote_ident as _qi,
+)
 from opendv.storage.sql_compiler.dialect_hashing import zero_key_hex_sql
 
 
@@ -56,21 +62,22 @@ def run_all_dyn_invariants(
 
     for h in hubs_by_name.values():
         hf = qualify_name(h.zone_id, h.hub_name, aliases)
-        hk = h.columns[0].name
+        q_hk = _qi(h.columns[0].name)
         bk_cols = hub_canonical_bk_cols(h)
         dups = query_counterexamples(
             conn,
-            f"SELECT {hk} AS hk_hex, COUNT(*) AS cnt FROM {hf} GROUP BY {hk} HAVING COUNT(*) > 1",
+            f"SELECT {q_hk} AS hk_hex, COUNT(*) AS cnt FROM {hf} "
+            f"GROUP BY {q_hk} HAVING COUNT(*) > 1",
             pii_cols,
         )
         if dups:
             _fail("DV-DYN-001", dups)
         if bk_cols:
-            bk_csv = ", ".join(["bkcc", *bk_cols])
+            bk_csv = _qc(["bkcc", *bk_cols])
             bk_dups = query_counterexamples(
                 conn,
                 f"SELECT {bk_csv}, COUNT(*) AS cnt FROM {hf} "
-                f"WHERE {hk} <> {zero_00} AND {hk} <> {zero_ff} "
+                f"WHERE {q_hk} <> {zero_00} AND {q_hk} <> {zero_ff} "
                 f"GROUP BY {bk_csv} HAVING COUNT(*) > 1",
                 pii_cols,
             )
@@ -78,8 +85,8 @@ def run_all_dyn_invariants(
                 _fail("DV-DYN-001", bk_dups)
             col_q = query_counterexamples(
                 conn,
-                f"SELECT {hk} AS hk_hex, COUNT(DISTINCT ({bk_csv})) AS distinct_bks FROM {hf} "
-                f"GROUP BY {hk} HAVING COUNT(DISTINCT ({bk_csv})) > 1",
+                f"SELECT {q_hk} AS hk_hex, COUNT(DISTINCT ({bk_csv})) AS distinct_bks FROM {hf} "
+                f"GROUP BY {q_hk} HAVING COUNT(DISTINCT ({bk_csv})) > 1",
                 pii_cols,
             )
             if col_q:
@@ -90,22 +97,23 @@ def run_all_dyn_invariants(
         _fail("DV-DYN-003", batch_summary.brk02b_counterexamples or [{"issue": "brk02b_failed"}])
     for lk in links_by_name.values():
         lf = qualify_name(lk.zone_id, lk.link_name, aliases)
-        hk = lk.columns[0].name
+        q_hk = _qi(lk.columns[0].name)
         fks = [p.fk_col_name for p in lk.participants]
         tuple_cols = [*fks, *lk.degenerate_keys]
         dups = query_counterexamples(
             conn,
-            f"SELECT {hk} AS hk_hex, COUNT(*) AS cnt FROM {lf} GROUP BY {hk} HAVING COUNT(*) > 1",
+            f"SELECT {q_hk} AS hk_hex, COUNT(*) AS cnt FROM {lf} "
+            f"GROUP BY {q_hk} HAVING COUNT(*) > 1",
             pii_cols,
         )
         if dups:
             _fail("DV-DYN-003", dups)
         if tuple_cols:
-            t_csv = ", ".join(tuple_cols)
+            t_csv = _qc(tuple_cols)
             t_dups = query_counterexamples(
                 conn,
                 f"SELECT {t_csv}, COUNT(*) AS cnt FROM {lf} "
-                f"WHERE {hk} <> {zero_00} AND {hk} <> {zero_ff} "
+                f"WHERE {q_hk} <> {zero_00} AND {q_hk} <> {zero_ff} "
                 f"GROUP BY {t_csv} HAVING COUNT(*) > 1",
                 pii_cols,
             )
@@ -113,8 +121,8 @@ def run_all_dyn_invariants(
                 _fail("DV-DYN-003", t_dups)
             col_l = query_counterexamples(
                 conn,
-                f"SELECT {hk} AS hk_hex, COUNT(DISTINCT ({t_csv})) AS distinct_tuples FROM {lf} "
-                f"GROUP BY {hk} HAVING COUNT(DISTINCT ({t_csv})) > 1",
+                f"SELECT {q_hk} AS hk_hex, COUNT(DISTINCT ({t_csv})) AS distinct_tuples FROM {lf} "
+                f"GROUP BY {q_hk} HAVING COUNT(DISTINCT ({t_csv})) > 1",
                 pii_cols,
             )
             if col_l:
@@ -125,11 +133,11 @@ def run_all_dyn_invariants(
                 if hub is None:
                     continue
                 hf = qualify_name(hub.zone_id, hub.hub_name, aliases)
-                h_hk = hub.columns[0].name
+                q_hhk, q_fk = _qi(hub.columns[0].name), _qi(p.fk_col_name)
                 orphans = query_counterexamples(
                     conn,
-                    f"SELECT l.{hk} AS link_hk, l.{p.fk_col_name} AS missing_fk FROM {lf} AS l "
-                    f"LEFT JOIN {hf} AS h ON l.{p.fk_col_name} = h.{h_hk} WHERE h.{h_hk} IS NULL",
+                    f"SELECT l.{q_hk} AS link_hk, l.{q_fk} AS missing_fk FROM {lf} AS l "
+                    f"LEFT JOIN {hf} AS h ON l.{q_fk} = h.{q_hhk} WHERE h.{q_hhk} IS NULL",
                     pii_cols,
                 )
                 if orphans:
@@ -168,17 +176,17 @@ def run_all_dyn_invariants(
     # DV-DYN-009: Zero Keys (-1, -2) and Ghost Record presence
     for h in hubs_by_name.values():
         hf = qualify_name(h.zone_id, h.hub_name, aliases)
-        hk = h.columns[0].name
+        q_hk = _qi(h.columns[0].name)
         cnt_r = conn.execute(
-            f"SELECT COUNT(*) FROM {hf} WHERE {hk} = {zero_00} OR {hk} = {zero_ff}"
+            f"SELECT COUNT(*) FROM {hf} WHERE {q_hk} = {zero_00} OR {q_hk} = {zero_ff}"
         ).fetchone()
         if not cnt_r or int(cnt_r[0]) < 2:
             _fail("DV-DYN-009", [{"entity": h.hub_name, "issue": "missing_zero_keys"}])
     for lk in links_by_name.values():
         lf = qualify_name(lk.zone_id, lk.link_name, aliases)
-        hk = lk.columns[0].name
+        q_hk = _qi(lk.columns[0].name)
         cnt_r = conn.execute(
-            f"SELECT COUNT(*) FROM {lf} WHERE {hk} = {zero_00} OR {hk} = {zero_ff}"
+            f"SELECT COUNT(*) FROM {lf} WHERE {q_hk} = {zero_00} OR {q_hk} = {zero_ff}"
         ).fetchone()
         if not cnt_r or int(cnt_r[0]) < 2:
             _fail("DV-DYN-009", [{"entity": lk.link_name, "issue": "missing_zero_keys"}])
@@ -186,9 +194,9 @@ def run_all_dyn_invariants(
         if sat.sat_name in excluded_sats:
             continue
         sf = qualify_name(sat.zone_id, sat.sat_name, aliases)
-        p_hk = sat.columns[0].name
+        q_phk = _qi(sat.columns[0].name)
         cnt_r = conn.execute(
-            f"SELECT COUNT(*) FROM {sf} WHERE {p_hk} = {zero_00} "
+            f"SELECT COUNT(*) FROM {sf} WHERE {q_phk} = {zero_00} "
             "AND load_dts = CAST('1900-01-01T00:00:00Z' AS TIMESTAMPTZ)"
         ).fetchone()
         if not cnt_r or int(cnt_r[0]) < 1:
@@ -197,7 +205,7 @@ def run_all_dyn_invariants(
     # DV-DYN-010: Staging-to-Hub & Staging-to-Link completeness
     for h in hubs_by_name.values():
         hf = qualify_name(h.zone_id, h.hub_name, aliases)
-        hk = h.columns[0].name
+        q_hk = _qi(h.columns[0].name)
         for sb in h.source_bindings:
             stg = stg_by_tbl.get(sb.table_id)
             if stg is None:
@@ -205,9 +213,9 @@ def run_all_dyn_invariants(
             stg_f = qualify_name("Z1", stg.view_name, aliases)
             missing = query_counterexamples(
                 conn,
-                f"SELECT s.{hk} AS missing_hk FROM {stg_f} AS s LEFT JOIN {hf} AS h "
-                f"ON s.{hk} = h.{hk} "
-                f"WHERE s.{hk} <> {zero_00} AND s.{hk} <> {zero_ff} AND h.{hk} IS NULL",
+                f"SELECT s.{q_hk} AS missing_hk FROM {stg_f} AS s LEFT JOIN {hf} AS h "
+                f"ON s.{q_hk} = h.{q_hk} "
+                f"WHERE s.{q_hk} <> {zero_00} AND s.{q_hk} <> {zero_ff} AND h.{q_hk} IS NULL",
                 pii_cols,
             )
             if missing:
@@ -216,7 +224,7 @@ def run_all_dyn_invariants(
         if lk.link_kind == "SAME_AS":
             continue
         lf = qualify_name(lk.zone_id, lk.link_name, aliases)
-        hk = lk.columns[0].name
+        q_hk = _qi(lk.columns[0].name)
         for sb in lk.source_bindings:
             stg = stg_by_tbl.get(sb.table_id)
             if stg is None:
@@ -235,10 +243,10 @@ def run_all_dyn_invariants(
                 extra_filter += f" AND {pred_sql}"
             missing = query_counterexamples(
                 conn,
-                f"SELECT s.{hk} AS missing_hk FROM {stg_f} AS s LEFT JOIN {lf} AS l "
-                f"ON s.{hk} = l.{hk} "
-                f"WHERE s.{hk} <> {zero_00} AND s.{hk} <> {zero_ff}{extra_filter} "
-                f"AND l.{hk} IS NULL",
+                f"SELECT s.{q_hk} AS missing_hk FROM {stg_f} AS s LEFT JOIN {lf} AS l "
+                f"ON s.{q_hk} = l.{q_hk} "
+                f"WHERE s.{q_hk} <> {zero_00} AND s.{q_hk} <> {zero_ff}{extra_filter} "
+                f"AND l.{q_hk} IS NULL",
                 pii_cols,
             )
             if missing:
@@ -255,10 +263,11 @@ def run_all_dyn_invariants(
             continue
         pf = qualify_name("Z3", pb.object_name, aliases)
         _, pit_root_hk, _ = resolve_pit_bridge_columns(pb, ir, 255)
+        q_prhk = _qi(pit_root_hk)
         leaks = query_counterexamples(
             conn,
-            f"SELECT {pit_root_hk} AS leaked_hk FROM {pf} "
-            f"WHERE {pit_root_hk} = {zero_00} OR {pit_root_hk} = {zero_ff}",
+            f"SELECT {q_prhk} AS leaked_hk FROM {pf} "
+            f"WHERE {q_prhk} = {zero_00} OR {q_prhk} = {zero_ff}",
             pii_cols,
         )
         if leaks:
@@ -275,11 +284,11 @@ def run_all_dyn_invariants(
             if (hub_obj is not None and hub_obj.columns)
             else f"hk_{mart.root_entity.removeprefix('hub_')}"
         )
-        root_hk = mart.columns[0].name if mart.columns else src_root_hk
+        q_rhk = _qi(mart.columns[0].name if mart.columns else src_root_hk)
         leaks = query_counterexamples(
             conn,
-            f"SELECT {root_hk} AS leaked_hk FROM {mf} "
-            f"WHERE {root_hk} = {zero_00} OR {root_hk} = {zero_ff}",
+            f"SELECT {q_rhk} AS leaked_hk FROM {mf} "
+            f"WHERE {q_rhk} = {zero_00} OR {q_rhk} = {zero_ff}",
             pii_cols,
         )
         if leaks:
@@ -295,15 +304,16 @@ def run_all_dyn_invariants(
             continue
         pf = qualify_name("Z3", pb.object_name, aliases)
         src_root_hk, pit_root_hk, targets = resolve_pit_bridge_columns(pb, ir, 255)
+        q_srhk, q_prhk = _qi(src_root_hk), _qi(pit_root_hk)
         hub_obj = hubs_by_name.get(pb.root_hub)
         if hub_obj is not None:
             hf = qualify_name(hub_obj.zone_id, hub_obj.hub_name, aliases)
             missing_pit = query_counterexamples(
                 conn,
-                f"SELECT h.{src_root_hk} AS missing_pit_hk FROM {hf} AS h "
-                f"LEFT JOIN {pf} AS p ON h.{src_root_hk} = p.{pit_root_hk} "
-                f"WHERE h.{src_root_hk} <> {zero_00} AND h.{src_root_hk} <> {zero_ff} "
-                f"AND p.{pit_root_hk} IS NULL",
+                f"SELECT h.{q_srhk} AS missing_pit_hk FROM {hf} AS h "
+                f"LEFT JOIN {pf} AS p ON h.{q_srhk} = p.{q_prhk} "
+                f"WHERE h.{q_srhk} <> {zero_00} AND h.{q_srhk} <> {zero_ff} "
+                f"AND p.{q_prhk} IS NULL",
                 pii_cols,
             )
             if missing_pit:
@@ -314,46 +324,44 @@ def run_all_dyn_invariants(
             if sat_obj is None or sat_obj.sat_name in excluded_sats:
                 continue
             sf = qualify_name(sat_obj.zone_id, sat_obj.sat_name, aliases)
-            s_phk = sat_obj.columns[0].name
+            q_sphk = _qi(sat_obj.columns[0].name)
+            q_hkc, q_ldc = _qi(hk_col), _qi(ldts_col)
             app_join = ""
             app_null_chk = ""
             if pit_app_col is not None and sat_obj.applied_dts_col:
-                app_join = f" AND p.{pit_app_col} = s.{sat_obj.applied_dts_col}"
-                app_null_chk = f" OR p.{pit_app_col} IS NULL"
+                q_papp, q_sapp = _qi(pit_app_col), _qi(sat_obj.applied_dts_col)
+                app_join = f" AND p.{q_papp} = s.{q_sapp}"
+                app_null_chk = f" OR p.{q_papp} IS NULL"
             bad_pit = query_counterexamples(
                 conn,
-                f"SELECT p.{pit_root_hk} AS pit_hk, p.snapshot_dts FROM {pf} AS p "
-                f"LEFT JOIN {sf} AS s ON p.{hk_col} = s.{s_phk} AND p.{ldts_col} = s.load_dts"
+                f"SELECT p.{q_prhk} AS pit_hk, p.snapshot_dts FROM {pf} AS p "
+                f"LEFT JOIN {sf} AS s ON p.{q_hkc} = s.{q_sphk} AND p.{q_ldc} = s.load_dts"
                 f"{app_join} "
-                f"WHERE p.{hk_col} IS NULL OR p.{ldts_col} IS NULL{app_null_chk} "
-                f"OR s.{s_phk} IS NULL",
+                f"WHERE p.{q_hkc} IS NULL OR p.{q_ldc} IS NULL{app_null_chk} "
+                f"OR s.{q_sphk} IS NULL",
                 pii_cols,
             )
             if bad_pit:
                 _fail("DV-DYN-015", bad_pit)
 
             if sat_obj.is_bitemporal and sat_obj.applied_dts_col:
-                app_col = sat_obj.applied_dts_col
+                q_app = _qi(sat_obj.applied_dts_col)
                 s_app_cmp = (
-                    f"CAST(s2.{app_col} AS TIMESTAMPTZ)"
-                    if app_ltype == "DATE32"
-                    else f"s2.{app_col}"
+                    f"CAST(s2.{q_app} AS TIMESTAMPTZ)" if app_ltype == "DATE32" else f"s2.{q_app}"
                 )
                 s3_app_cmp = (
-                    f"CAST(s3.{app_col} AS TIMESTAMPTZ)"
-                    if app_ltype == "DATE32"
-                    else f"s3.{app_col}"
+                    f"CAST(s3.{q_app} AS TIMESTAMPTZ)" if app_ltype == "DATE32" else f"s3.{q_app}"
                 )
                 bad_bitemp = query_counterexamples(
                     conn,
-                    f"SELECT p.{pit_root_hk} AS pit_hk, p.snapshot_dts FROM {pf} AS p "
-                    f"INNER JOIN {sf} AS s ON s.{s_phk} = p.{hk_col} AND s.load_dts = p.{ldts_col}"
+                    f"SELECT p.{q_prhk} AS pit_hk, p.snapshot_dts FROM {pf} AS p "
+                    f"INNER JOIN {sf} AS s ON s.{q_sphk} = p.{q_hkc} AND s.load_dts = p.{q_ldc}"
                     f"{app_join} "
-                    f"WHERE p.{hk_col} <> {zero_00} "
+                    f"WHERE p.{q_hkc} <> {zero_00} "
                     f"AND EXISTS (SELECT 1 FROM {sf} AS s2 "
-                    f"WHERE s2.{s_phk} = p.{pit_root_hk} AND {s_app_cmp} <= p.snapshot_dts) "
-                    f"AND s.{app_col} <> (SELECT MAX(s3.{app_col}) FROM {sf} AS s3 "
-                    f"WHERE s3.{s_phk} = p.{pit_root_hk} AND {s3_app_cmp} <= p.snapshot_dts)",
+                    f"WHERE s2.{q_sphk} = p.{q_prhk} AND {s_app_cmp} <= p.snapshot_dts) "
+                    f"AND s.{q_app} <> (SELECT MAX(s3.{q_app}) FROM {sf} AS s3 "
+                    f"WHERE s3.{q_sphk} = p.{q_prhk} AND {s3_app_cmp} <= p.snapshot_dts)",
                     pii_cols,
                 )
                 if bad_bitemp:

@@ -201,7 +201,11 @@ class ProjectGraphASource:
                         identified_entity_uri=(
                             concept.concept_uri if attr.is_business_key else None
                         ),
-                        pii_category_hint=attr.pii_category,
+                        pii_category_hint=(
+                            attr.pii_category
+                            if attr.is_pii and not attr.is_business_key
+                            else None
+                        ),
                     ),
                     metadata={
                         "standard_property_uri": attr.standard_property_uri,

@@ -412,36 +412,47 @@ def test_compute_pk_containment_overlaps_orientation_thresholds_and_1_to_1() -> 
     ]
     assert ext_edges == [("s:customers_ext", "ext_id", "s:customers", "customer_id")]
 
-    # 2. Large fixture (> 20 rows -> min_hashes=10): 5 distinct shared values are rejected, 10 accepted
+    # 2. Large fixture (> 25 rows -> min_hashes=5): 4 distinct shared values rejected, 5 & 10 accepted
     t_big_tgt = TableProfile(
         table_id="s:big_tgt",
         table_name="big_tgt",
-        row_count_est=25,
-        columns=[ColumnProfile(col_name="big_tgt_id", sql_type="VARCHAR", nullable=False, is_pk=True, null_ratio=0.0, distinct_count_est=25)],
+        row_count_est=30,
+        columns=[ColumnProfile(col_name="big_tgt_id", sql_type="VARCHAR", nullable=False, is_pk=True, null_ratio=0.0, distinct_count_est=30)],
+    )
+    t_big_src_4 = TableProfile(
+        table_id="s:big_src_4",
+        table_name="big_src_4",
+        row_count_est=30,
+        columns=[ColumnProfile(col_name="fk_col", sql_type="VARCHAR", nullable=False, is_pk=False, null_ratio=0.0, distinct_count_est=4)],
     )
     t_big_src_5 = TableProfile(
         table_id="s:big_src_5",
         table_name="big_src_5",
-        row_count_est=25,
+        row_count_est=30,
         columns=[ColumnProfile(col_name="fk_col", sql_type="VARCHAR", nullable=False, is_pk=False, null_ratio=0.0, distinct_count_est=5)],
     )
     t_big_src_10 = TableProfile(
         table_id="s:big_src_10",
         table_name="big_src_10",
-        row_count_est=25,
+        row_count_est=30,
         columns=[ColumnProfile(col_name="fk_col", sql_type="VARCHAR", nullable=False, is_pk=False, null_ratio=0.0, distinct_count_est=10)],
     )
     prof_big = SourceProfile(
-        source_id="s", schema_fingerprint="fp_big", table_count=3, tables=[t_big_tgt, t_big_src_5, t_big_src_10]
+        source_id="s",
+        schema_fingerprint="fp_big",
+        table_count=4,
+        tables=[t_big_tgt, t_big_src_4, t_big_src_5, t_big_src_10],
     )
     rows_big = {
-        "s:big_tgt": [{"big_tgt_id": f"V{i}"} for i in range(25)],
-        "s:big_src_5": [{"fk_col": f"V{i % 5}"} for i in range(25)],
-        "s:big_src_10": [{"fk_col": f"V{i % 10}"} for i in range(25)],
+        "s:big_tgt": [{"big_tgt_id": f"V{i}"} for i in range(30)],
+        "s:big_src_4": [{"fk_col": f"V{i % 4}"} for i in range(30)],
+        "s:big_src_5": [{"fk_col": f"V{i % 5}"} for i in range(30)],
+        "s:big_src_10": [{"fk_col": f"V{i % 10}"} for i in range(30)],
     }
     big_overlaps = compute_pk_containment_overlaps([prof_big], rows_big)
     big_lefts = {o.left_table_id for o in big_overlaps if o.right_table_id == "s:big_tgt"}
-    assert "s:big_src_5" not in big_lefts
+    assert "s:big_src_4" not in big_lefts
+    assert "s:big_src_5" in big_lefts
     assert "s:big_src_10" in big_lefts
 
 
@@ -500,3 +511,39 @@ def test_proving_cache_slug_fingerprint_and_invalidation() -> None:
     assert is_cached_table_valid(bad_complete, tbl1, expected_salt_digest=salt_digest, expected_limit=200) is False
     tbl_other_id = tbl1.model_copy(update={"table_id": "crm:other"})
     assert is_cached_table_valid(cached, tbl_other_id, expected_salt_digest=salt_digest, expected_limit=200) is False
+
+    # target_key_digests uint64 preservation and bounds validation
+    uint64_vals = [0, 42, 2**63 + 12345, 2**64 - 1]
+    cache_with_digests = build_proving_cache_file(
+        "crm",
+        "proj_1",
+        [tbl1],
+        {"crm:accts": [{"acct_id": "A1", "email": "<PII:0123456789abcdef>"}]},
+        {"crm:accts": False},
+        salt_key_id="k1",
+        salt_digest=salt_digest,
+        cached_sample_rows_limit=200,
+        target_key_digests_by_table={"crm:accts": {"acct_id": uint64_vals}},
+    )
+    assert cache_with_digests.tables["crm:accts"].target_key_digests == {"acct_id": uint64_vals}
+    assert is_cached_table_valid(
+        cache_with_digests.tables["crm:accts"],
+        tbl1.model_copy(update={"row_count_est": 201}),
+        expected_salt_digest="deadbeef00000000",
+        expected_limit=200,
+    ) is False
+
+    for bad_digest in (-1, 2**64, True):
+        with pytest.raises(OpenDVError) as dig_exc:
+            build_proving_cache_file(
+                "crm",
+                "proj_1",
+                [tbl1],
+                {"crm:accts": []},
+                {"crm:accts": False},
+                salt_key_id="k1",
+                salt_digest=salt_digest,
+                cached_sample_rows_limit=200,
+                target_key_digests_by_table={"crm:accts": {"acct_id": [bad_digest]}},  # type: ignore[list-item]
+            )
+        assert dig_exc.value.error_code == ErrorCode.SYNTAX_INVALID_ARGUMENT

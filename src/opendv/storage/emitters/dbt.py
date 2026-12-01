@@ -15,7 +15,11 @@ from opendv.models.project import DbtSqlDialect, EvolutionLockSpec, TargetManife
 from opendv.models.vault_ir import hub_canonical_bk_cols
 from opendv.models.vault_ir_certified import CertifiedVaultIR
 from opendv.storage.dialects import assign_physical_aliases, get_dialect_profile
-from opendv.storage.sql_compiler._ddl_common import is_pit_bridge_excluded
+from opendv.storage.sql_compiler._ddl_common import (
+    is_pit_bridge_excluded,
+    jinja_str,
+    qualify_name,
+)
 from opendv.storage.sql_compiler._z3_z4_dml import (
     build_dbt_esat_sql,
     build_pit_bridge_select_sql,
@@ -52,6 +56,7 @@ class DbtEmitter:
     ) -> DbtBundle:
         """Emit dbt_project.yml, packages.yml, models/<zone>/*.sql, and schema.yml."""
         profile = get_dialect_profile(dbt_sql_dialect)
+        dbt_dialect = profile.sqlglot_dialect or dbt_sql_dialect
         aliases = assign_physical_aliases(ir, "dbt", locks=locks)
         planned_hubs, excluded_links, excluded_sats = planned_exclusion_sets(ir)
         hd_col_map = resolve_staging_hd_col_map(ir, max_ident_bytes=profile.max_ident_bytes)
@@ -121,8 +126,8 @@ class DbtEmitter:
                 stg.view_name,
             )
             select_jinja = select_body.replace(
-                f"FROM bronze.{aliases.get(bronze_tbl, bronze_tbl)} AS src",
-                f"FROM {{{{ source('bronze', '{bronze_tbl}') }}}} AS src",
+                f"FROM {qualify_name('Z0', bronze_tbl, aliases, dbt_dialect)} AS src",
+                f"FROM {{{{ source('bronze', {jinja_str(bronze_tbl)}) }}}} AS src",
             )
             files[f"models/Z1_staging/{stg.view_name}.sql"] = (
                 "{{ config(materialized='view') }}\n\n" + select_jinja + "\n"
@@ -153,8 +158,8 @@ class DbtEmitter:
                 src_models = [next(iter(stg_by_tbl.values()), h.hub_name)]
             files[f"models/Z2_raw_vault/{h.hub_name}.sql"] = (
                 "{{ config(materialized='incremental') }}\n"
-                f"{{{{ automate_dv.hub(src_pk='{hk}', src_nk={bks!r}, src_ldts='load_dts', "
-                f"src_source='rec_src', source_model={src_models!r}) }}}}\n"
+                f"{{{{ automate_dv.hub(src_pk={jinja_str(hk)}, src_nk={bks!r}, "
+                f"src_ldts='load_dts', src_source='rec_src', source_model={src_models!r}) }}}}\n"
             )
             z2_models.append({"name": h.hub_name, "columns": [{"name": c.name} for c in h.columns]})
 
@@ -171,8 +176,9 @@ class DbtEmitter:
             zone_dir = "Z3_business_vault" if lk.zone_id == "Z3" else "Z2_raw_vault"
             files[f"models/{zone_dir}/{lk.link_name}.sql"] = (
                 "{{ config(materialized='incremental') }}\n"
-                f"{{{{ automate_dv.{macro}(src_pk='{hk}', src_fk={fks!r}, src_ldts='load_dts', "
-                f"src_source='rec_src', source_model='{src_model}') }}}}\n"
+                f"{{{{ automate_dv.{macro}(src_pk={jinja_str(hk)}, src_fk={fks!r}, "
+                f"src_ldts='load_dts', src_source='rec_src', "
+                f"source_model={jinja_str(src_model)}) }}}}\n"
             )
             model_entry = {"name": lk.link_name, "columns": [{"name": c.name} for c in lk.columns]}
             if zone_dir == "Z2_raw_vault":
@@ -202,16 +208,17 @@ class DbtEmitter:
 
             if sat.sat_kind == "MAS" or bool(sat.child_dependent_keys):
                 macro_call = (
-                    f"automate_dv.ma_sat(src_pk='{parent_hk}', "
+                    f"automate_dv.ma_sat(src_pk={jinja_str(parent_hk)}, "
                     f"src_cdk={sat.child_dependent_keys!r}, "
                     f"src_hashdiff={src_hd!r}, src_payload={payload!r}, "
-                    f"src_ldts='load_dts', src_source='rec_src', source_model='{src_model}')"
+                    f"src_ldts='load_dts', src_source='rec_src', "
+                    f"source_model={jinja_str(src_model)})"
                 )
             else:
                 macro_call = (
-                    f"automate_dv.sat(src_pk='{parent_hk}', src_hashdiff={src_hd!r}, "
+                    f"automate_dv.sat(src_pk={jinja_str(parent_hk)}, src_hashdiff={src_hd!r}, "
                     f"src_payload={payload!r}, src_ldts='load_dts', src_source='rec_src', "
-                    f"source_model='{src_model}')"
+                    f"source_model={jinja_str(src_model)})"
                 )
             files[f"models/{zone_dir}/{sat.sat_name}.sql"] = (
                 "{{ config(materialized='incremental') }}\n{{ " + macro_call + " }}\n"
@@ -233,7 +240,7 @@ class DbtEmitter:
             if built is None:
                 continue
             pb_cols, select_sql = built
-            select_jinja = rewrite_dbt_vault_refs(select_sql, ir, aliases)
+            select_jinja = rewrite_dbt_vault_refs(select_sql, ir, aliases, dialect=dbt_dialect)
             files[f"models/Z3_business_vault/{pb.object_name}.sql"] = (
                 "{{ config(materialized='view') }}\n\n" + select_jinja + "\n"
             )
@@ -262,7 +269,7 @@ class DbtEmitter:
                 "columns": [{"name": c.name} for c in mart.columns],
             }
             if mart.zone_id == "Z3" or mart.view_kind == "ESAT_INTERVALS":
-                select_jinja = rewrite_dbt_vault_refs(select_body, ir, aliases)
+                select_jinja = rewrite_dbt_vault_refs(select_body, ir, aliases, dialect=dbt_dialect)
                 files[f"models/Z3_business_vault/{obj_name}.sql"] = (
                     "{{ config(materialized='view') }}\n\n" + select_jinja + "\n"
                 )

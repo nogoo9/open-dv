@@ -9,9 +9,11 @@ from typing import Any, Literal
 from pydantic import Field, model_validator
 
 from opendv.models.diagnostics import DocumentCitationRef, StrictModel
+from opendv.models.modeling_preferences import PkContainmentOverlap
 from opendv.models.sources import ColumnShapeStats
 from opendv.models.vault_ir import PortableLogicalType
 
+OriginKind = Literal["project_graph_a", "reference_standard", "draft_glossary"]
 InferredLogicalType = PortableLogicalType | Literal["unknown"]
 
 DocumentReadinessStatus = Literal[
@@ -90,6 +92,8 @@ class ColumnEvidence(StrictModel):
     distinct_count_est: int | None = Field(default=None, ge=0)
     pii_tags: list[str] = Field(default_factory=list)
     precomputed_shape: ColumnShapeStats | None = None
+    catalog_description: str | None = Field(default=None, max_length=_MAX_NOTE_CHARS)
+    sidecar_description: str | None = Field(default=None, max_length=_MAX_NOTE_CHARS)
 
 
 class TableEvidence(StrictModel):
@@ -100,6 +104,9 @@ class TableEvidence(StrictModel):
     table_id: str | None = None
     steward_notes: list[str] = Field(default_factory=list, max_length=20)
     row_count_est: int | None = Field(default=None, ge=0)
+    catalog_description: str | None = Field(default=None, max_length=_MAX_NOTE_CHARS)
+    sidecar_description: str | None = Field(default=None, max_length=_MAX_NOTE_CHARS)
+    containment_hints: list[PkContainmentOverlap] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def _validate_steward_notes_length(self) -> TableEvidence:
@@ -121,6 +128,7 @@ class GroundingPolicy(StrictModel):
     ci_level: float = Field(default=0.90, gt=0.0, lt=1.0)
     no_match_threshold: float = Field(default=0.65, ge=0.0, le=1.0)
     enable_table_context: bool = True
+    enable_description_recall: bool = True
 
     @model_validator(mode="after")
     def _validate_skip_reason(self) -> GroundingPolicy:
@@ -139,8 +147,8 @@ class GroundingRequest(StrictModel):
     tables: list[TableEvidence]
     global_steward_notes: list[str] = Field(default_factory=list, max_length=20)
     policy: GroundingPolicy = Field(default_factory=GroundingPolicy)
-    max_tables: int = Field(default=50, ge=1, le=50)
-    max_columns: int = Field(default=500, ge=1, le=500)
+    max_tables: int = Field(default=1000, ge=1, le=1000)
+    max_columns: int = Field(default=20000, ge=1, le=20000)
 
     @model_validator(mode="after")
     def _validate_bounds_and_keys(self) -> GroundingRequest:
@@ -173,7 +181,7 @@ class OntologyGroundReq(StrictModel):
     request: GroundingRequest | None = None
     doc_paths: list[str] = Field(default_factory=list, max_length=20)
     project_id: str | None = None
-    knowledge_source: Literal["fibo", "glossary"] = "fibo"
+    knowledge_source: Literal["fibo", "glossary", "auto"] = "auto"
     fibo_pack: str | None = None
     glossary_path: str | None = None
     policy: GroundingPolicy | None = None
@@ -191,13 +199,30 @@ class OntologyGroundReq(StrictModel):
         elif self.request is None and not self.doc_paths:
             raise ValueError("Must specify project_id, request, or doc_paths")
         has_glossary = self.glossary_path is not None
-        non_blank_glossary = self.glossary_path is not None and bool(self.glossary_path.strip())
+        non_blank_glossary = has_glossary and bool((self.glossary_path or "").strip())
+        if has_glossary and not non_blank_glossary:
+            raise ValueError("glossary_path must be non-blank when provided")
         if non_blank_glossary and "knowledge_source" not in self.model_fields_set:
             self.knowledge_source = "glossary"
-        if self.knowledge_source == "glossary" and not non_blank_glossary:
+        if (
+            self.knowledge_source == "glossary"
+            and self.project_id is None
+            and not non_blank_glossary
+        ):
             raise ValueError("glossary_path must be non-blank when knowledge_source == 'glossary'")
         if self.knowledge_source == "fibo" and has_glossary:
             raise ValueError("glossary_path must be None when knowledge_source == 'fibo'")
+        if (
+            self.knowledge_source == "glossary"
+            and self.request is not None
+            and self.glossary_path is None
+        ):
+            raise ValueError(
+                "glossary_path must be non-blank when knowledge_source == 'glossary' "
+                "and request is provided"
+            )
+        if self.fibo_pack is not None and self.glossary_path is not None:
+            raise ValueError("Specify at most one of fibo_pack or glossary_path")
         if self.request is not None and self.policy is not None:
             if "policy" in self.request.model_fields_set and self.policy != self.request.policy:
                 raise ValueError(
@@ -287,7 +312,7 @@ class CandidateMapping(StrictModel):
     entry_id: str
     label: str
     entry_kind: EntryKind
-    origin_kind: Literal["project_graph_a", "reference_standard"]
+    origin_kind: OriginKind
     confidence: ConfidenceInterval
     suggested_predicate: CandidatePredicate
     semantic_context: SemanticContext
@@ -328,7 +353,7 @@ class TableAnchorCandidate(StrictModel):
     entry_id: str
     label: str
     archetype: ArchetypeKind
-    origin_kind: Literal["project_graph_a", "reference_standard"]
+    origin_kind: OriginKind
     confidence: float = Field(ge=0.0, le=1.0)
     suggested_predicate: CandidatePredicate
     replaces_uris: list[str] = Field(default_factory=list)
@@ -478,6 +503,7 @@ __all__ = [
     "InferredValueProfile",
     "NoMatchCategory",
     "OntologyGroundReq",
+    "OriginKind",
     "ReviewReason",
     "SelectionStatus",
     "SemanticContext",

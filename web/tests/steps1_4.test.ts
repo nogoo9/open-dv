@@ -87,6 +87,7 @@ const PROJ_SNAP = {
 	cegar_policy: "balanced" as const,
 	dbt_sql_dialect: "duckdb" as const,
 	discovery_mode: "incremental_new" as const,
+	domain_mode: "fibo" as const,
 	harness_provider: "agy" as const,
 	proving_sample_rows: 200,
 	real_row_proving: true,

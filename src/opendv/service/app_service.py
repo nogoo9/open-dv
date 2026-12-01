@@ -81,6 +81,7 @@ from opendv.models.wire_dtos_vault import (
     WaiverSubmitReq,
 )
 from opendv.project import ProjectService, SqliteProjectStore, SqliteRuntimeStore
+from opendv.service._app_service_glossary import _AppServiceGlossaryMixin
 from opendv.service._project_facade import _ProjectFacadeMixin
 from opendv.service.harness_svc import HarnessService
 from opendv.service.os_platform import (
@@ -104,7 +105,7 @@ from opendv.service.workflows.storage_svc import StorageService
 from opendv.service.workflows.vault_svc import VaultService
 
 
-class OpenDVService(_ProjectFacadeMixin):
+class OpenDVService(_ProjectFacadeMixin, _AppServiceGlossaryMixin):
     """Headless application service unifying Steps 1-7 over ProjectService and RuntimeStore."""
 
     def __init__(

@@ -14,7 +14,7 @@ from opendv.models.project import DbtSqlDialect
 from opendv.models.vault_ir import ArrayType, DecimalType, MapType, PortableLogicalType
 from opendv.models.vault_ir_certified import CertifiedSatelliteSpec, SeedRecordsSpec
 from opendv.storage.dialects import SqlDialectProfile, lower_logical_type
-from opendv.storage.sql_compiler._ddl_common import qualify_name
+from opendv.storage.sql_compiler._ddl_common import qualify_name, quote_cols, quote_ident
 from opendv.storage.sql_compiler.dialect_hashing import zero_key_hex_sql
 
 
@@ -109,11 +109,13 @@ def idempotent_insert_from_select(
 ) -> str:
     """Wrap a SELECT query in dialect-specific idempotent INSERT/MERGE/ON CONFLICT."""
     dialect = profile.sqlglot_dialect or "duckdb"
-    cols_csv = ", ".join(cols)
+    cols_csv = quote_cols(cols, dialect)
+    q_cols = [quote_ident(c, dialect) for c in cols]
+    q_pks = [quote_ident(k, dialect) for k in pk_cols]
 
     if dialect == "postgres":
         if extra_not_exists:
-            sel_q = ", ".join(f"src_q.{c}" for c in cols)
+            sel_q = ", ".join(f"src_q.{c}" for c in q_cols)
             body = (
                 f"SELECT {sel_q} FROM (\n{select_sql}\n) AS src_q\n"
                 f"WHERE NOT EXISTS (SELECT 1 FROM {target_full} AS ex WHERE {extra_not_exists})"
@@ -122,14 +124,14 @@ def idempotent_insert_from_select(
             body = select_sql
         sql = (
             f"INSERT INTO {target_full} ({cols_csv})\n{body}\n"
-            f"ON CONFLICT ({', '.join(pk_cols)}) DO NOTHING"
+            f"ON CONFLICT ({', '.join(q_pks)}) DO NOTHING"
         )
         return assert_clean_dml(sql, dialect)
 
     if dialect in ("databricks", "snowflake", "bigquery", "tsql"):
         hold = " WITH (HOLDLOCK)" if dialect == "tsql" else ""
-        on_cond = " AND ".join(f"tgt.{k} = s.{k}" for k in pk_cols)
-        src_vals = ", ".join(f"s.{c}" for c in cols)
+        on_cond = " AND ".join(f"tgt.{k} = s.{k}" for k in q_pks)
+        src_vals = ", ".join(f"s.{c}" for c in q_cols)
         sql = (
             f"MERGE INTO {target_full}{hold} AS tgt USING (\n{select_sql}\n) AS s "
             f"ON {on_cond} WHEN NOT MATCHED THEN INSERT ({cols_csv}) VALUES ({src_vals})"
@@ -139,14 +141,14 @@ def idempotent_insert_from_select(
         return assert_clean_dml(sql, dialect)
 
     if dialect == "clickhouse":
-        on_cond = " AND ".join(f"src_q.{k} = ex.{k}" for k in pk_cols)
+        on_cond = " AND ".join(f"src_q.{k} = ex.{k}" for k in q_pks)
         inv_join = (
             f"\nLEFT ANTI JOIN {target_full} AS ex_inv "
             f"ON {extra_not_exists.replace('ex.', 'ex_inv.')}"
             if extra_not_exists
             else ""
         )
-        sel_q = ", ".join(f"src_q.{c}" for c in cols)
+        sel_q = ", ".join(f"src_q.{c}" for c in q_cols)
         sql = (
             f"INSERT INTO {target_full} ({cols_csv})\n"
             f"SELECT {sel_q} FROM (\n{select_sql}\n) AS src_q\n"
@@ -155,10 +157,10 @@ def idempotent_insert_from_select(
         )
         return assert_clean_dml(sql, dialect)
 
-    ex_cond = " AND ".join(f"ex.{k} = src_q.{k}" for k in pk_cols)
+    ex_cond = " AND ".join(f"ex.{k} = src_q.{k}" for k in q_pks)
     if extra_not_exists:
         ex_cond = f"({ex_cond}) OR ({extra_not_exists})"
-    sel_q = ", ".join(f"src_q.{c}" for c in cols)
+    sel_q = ", ".join(f"src_q.{c}" for c in q_cols)
     sql = (
         f"INSERT INTO {target_full} ({cols_csv})\n"
         f"SELECT {sel_q} FROM (\n{select_sql}\n) AS src_q\n"
@@ -175,8 +177,9 @@ def build_sat_ghost_dml(
 ) -> str:
     """Emit idempotent Ghost Record (0x00..00, 1900-01-01T00:00:00Z) insert for a Satellite."""
     dialect = profile.sqlglot_dialect or "duckdb"
-    sat_full = qualify_name(sat.zone_id, sat.sat_name, aliases)
+    sat_full = qualify_name(sat.zone_id, sat.sat_name, aliases, dialect)
     parent_hk = sat.columns[0].name if sat.columns else "parent_hk"
+    q_phk = quote_ident(parent_hk, dialect)
     zero_00 = zero_key_hex_sql(dialect, is_error=False)
     ghost_ts = ts_literal_sql(seed.ghost_load_dts, profile.target_id, dialect)
 
@@ -195,6 +198,7 @@ def build_sat_ghost_dml(
                 )
 
     cols = [c.name for c in sat.columns]
+    q_cols = [quote_ident(c, dialect) for c in cols]
     vals: list[str] = []
     for c in sat.columns:
         if c.name == parent_hk:
@@ -214,12 +218,12 @@ def build_sat_ghost_dml(
                 )
             )
 
-    col_list = ", ".join(cols)
+    col_list = ", ".join(q_cols)
     val_list = ", ".join(vals)
     is_mas = sat.sat_kind == "MAS" or bool(sat.child_dependent_keys)
-    cond_parts = [f"tgt.{parent_hk} = {zero_00}", f"tgt.load_dts = {ghost_ts}"]
+    cond_parts = [f"tgt.{q_phk} = {zero_00}", f"tgt.load_dts = {ghost_ts}"]
     if app_col is not None:
-        cond_parts.append(f"tgt.{app_col} = {app_ghost_val}")
+        cond_parts.append(f"tgt.{quote_ident(app_col, dialect)} = {app_ghost_val}")
     if is_mas and sat.child_dependent_keys:
         for cdk in sat.child_dependent_keys:
             cdk_f = next((c for c in sat.columns if c.name == cdk), None)
@@ -227,8 +231,9 @@ def build_sat_ghost_dml(
                 cdk_def = ghost_col_default_sql(
                     cdk_f.name, cdk_f.logical_type, cdk_f.nullable, seed, profile.target_id, dialect
                 )
+                q_cdk = quote_ident(cdk, dialect)
                 cond_parts.append(
-                    f"tgt.{cdk} IS NULL" if cdk_def == "NULL" else f"tgt.{cdk} = {cdk_def}"
+                    f"tgt.{q_cdk} IS NULL" if cdk_def == "NULL" else f"tgt.{q_cdk} = {cdk_def}"
                 )
     cond = " AND ".join(cond_parts)
 
@@ -240,19 +245,22 @@ def build_sat_ghost_dml(
             pk_cols.extend(sat.child_dependent_keys)
         sql = (
             f"INSERT INTO {sat_full} ({col_list}) VALUES ({val_list}) "
-            f"ON CONFLICT ({', '.join(pk_cols)}) DO NOTHING"
+            f"ON CONFLICT ({quote_cols(pk_cols, dialect)}) DO NOTHING"
         )
         return assert_clean_dml(sql, dialect)
 
     if dialect in ("databricks", "snowflake", "bigquery", "tsql"):
         hold = " WITH (HOLDLOCK)" if dialect == "tsql" else ""
-        src_aliases = ", ".join(f"{v} AS {c}" for c, v in zip(cols, vals, strict=True))
-        src_vals = ", ".join(f"src.{c}" for c in cols)
-        on_parts = [f"tgt.{parent_hk} = src.{parent_hk}", "tgt.load_dts = src.load_dts"]
+        src_aliases = ", ".join(f"{v} AS {qc}" for qc, v in zip(q_cols, vals, strict=True))
+        src_vals = ", ".join(f"src.{qc}" for qc in q_cols)
+        on_parts = [f"tgt.{q_phk} = src.{q_phk}", "tgt.load_dts = src.load_dts"]
         if sat.is_bitemporal and sat.applied_dts_col:
-            on_parts.append(f"tgt.{sat.applied_dts_col} = src.{sat.applied_dts_col}")
+            q_app = quote_ident(sat.applied_dts_col, dialect)
+            on_parts.append(f"tgt.{q_app} = src.{q_app}")
         if is_mas and sat.child_dependent_keys:
-            on_parts.extend(f"tgt.{cdk} = src.{cdk}" for cdk in sat.child_dependent_keys)
+            for cdk in sat.child_dependent_keys:
+                q_cdk = quote_ident(cdk, dialect)
+                on_parts.append(f"tgt.{q_cdk} = src.{q_cdk}")
         sql = (
             f"MERGE INTO {sat_full}{hold} AS tgt USING (SELECT {src_aliases}) AS src "
             f"ON {' AND '.join(on_parts)} "

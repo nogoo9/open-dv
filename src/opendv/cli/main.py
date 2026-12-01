@@ -147,3 +147,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         err, data, instance = coerce_cli_error(exc)
         return render_error(err, json_mode=json_flag, instance=instance, data=data)
     return int(CliExitCode.OK)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
+

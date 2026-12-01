@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Any
 from opendv.models.document_ir import ParseOptions, SourceBlob, normalize_page_text
 from opendv.models.errors import ErrorCode, OpenDVError
 from opendv.models.events import OcrPageReceipt
+from opendv.models.grounding_packets import ClusterContextShardResp
 from opendv.models.json_hasher import sha256_jcs
 from opendv.models.project import RevisionMetadata
 from opendv.models.project_spi import ArtifactKind, ArtifactWriteOp, ProjectView
@@ -22,14 +23,19 @@ from opendv.models.sources import (
 from opendv.models.wire_dtos_discovery import ExternalMcpToolResult, ImageOcrResult
 from opendv.parsing.redaction import mask_page_text_with_aba_tokens
 from opendv.service._ext_mcp_guards import run_ocr_on_pdf_bytes
+from opendv.service._mcp_grounding_helpers import (
+    build_clean_cluster_descriptions,
+    load_project_grounding_inputs,
+    resolve_active_glossary_labels,
+)
 from opendv.service._mcp_ports import (
     commit_project_artifacts,
     load_hydrated_document_map,
     load_source_profiles_for_wave,
     resolve_doc_source_path_or_bytes,
 )
+from opendv.service._mcp_receipt_helpers import _json_bytes
 from opendv.service.parsing_svc import ParsingService
-from opendv.sources.clustering import cluster_tables
 from opendv.sources.pii import mask_cell_value
 
 if TYPE_CHECKING:
@@ -37,42 +43,133 @@ if TYPE_CHECKING:
 
     from opendv.service._mcp_tools import BrokerToolContext
 
+_MAX_SCOUT_CLUSTER_BYTES = 65536
 
-def _mask_table_profile(tp: TableProfile) -> TableProfile:
+
+def _mask_table_profile(tp: TableProfile, *, max_samples: int = 5) -> TableProfile:
     masked_cols = []
     for col in tp.columns:
         samples = [
             mask_cell_value(v, col_name=col.col_name, column_pii_tags=col.pii_tags)
-            for v in col.sample_values[:5]
+            for v in col.sample_values[:max_samples]
         ]
         masked_cols.append(col.model_copy(update={"sample_values": samples, "shape_stats": None}))
     return tp.model_copy(update={"columns": masked_cols})
 
 
-def scout_inspect_table_cluster(ctx: BrokerToolContext, cluster_id: str) -> list[TableProfile]:
-    """Return masked TableProfiles belonging to cluster_id."""
+def _cascade_cluster_resp(resp: ClusterContextShardResp, limit: int) -> ClusterContextShardResp:
+    if _json_bytes(resp.model_dump(mode="json")) <= limit:
+        return resp
+    if resp.sidecar_summary is not None:
+        resp = resp.model_copy(
+            update={
+                "sidecar_summary": resp.sidecar_summary.model_copy(
+                    update={
+                        "unmatched_sidecar_entries": [],
+                        "ambiguous_table_matches": [],
+                        "parse_warnings": [],
+                    }
+                )
+            }
+        )
+        if _json_bytes(resp.model_dump(mode="json")) <= limit:
+            return resp
+    if resp.descriptions_by_table:
+        clipped = {
+            tid: {
+                k: (v[:157] + "..." if len(v) > 160 else v)
+                for k, v in cols.items()
+            }
+            for tid, cols in resp.descriptions_by_table.items()
+        }
+        resp = resp.model_copy(update={"descriptions_by_table": clipped})
+        if _json_bytes(resp.model_dump(mode="json")) <= limit:
+            return resp
+    if len(resp.containment_overlaps) > 20:
+        top_ov = sorted(
+            resp.containment_overlaps,
+            key=lambda ov: (-ov.overlap_ratio, ov.left_table_id, ov.right_table_id),
+        )[:20]
+        resp = resp.model_copy(update={"containment_overlaps": top_ov})
+        if _json_bytes(resp.model_dump(mode="json")) <= limit:
+            return resp
+    for cap in (2, 0):
+        trimmed = [
+            tbl.model_copy(
+                update={
+                    "columns": [
+                        c.model_copy(update={"sample_values": list(c.sample_values[:cap])})
+                        for c in tbl.columns
+                    ]
+                }
+            )
+            for tbl in resp.tables
+        ]
+        resp = resp.model_copy(update={"tables": trimmed})
+        if _json_bytes(resp.model_dump(mode="json")) <= limit:
+            return resp
+    return resp
+
+
+def scout_inspect_table_cluster(
+    ctx: BrokerToolContext, cluster_id: str
+) -> ClusterContextShardResp:
+    """Return bounded ClusterContextShardResp (tables, DF descriptions, sidecars, containment)."""
     ctx.budget_tracker.check_and_consume(
         {"cluster_id": cluster_id}, tool_name="inspect_table_cluster"
     )
-    _, profiles = load_source_profiles_for_wave(
-        ctx.project_service, ctx.project_id, wave_id=ctx.wave_id
+    (
+        _view,
+        source_profiles,
+        table_profiles,
+        _fp_map,
+        _id_map,
+        catalog_metadata,
+        overlaps,
+        diagnostics,
+        cluster_shards,
+    ) = load_project_grounding_inputs(
+        ctx.project_service,
+        ctx.project_id,
+        runtime_store=ctx.runtime_store,
+        secret_store=getattr(ctx, "secret_store", None),
+        wave_id=ctx.wave_id,
     )
-    all_tables = [tbl for prof in profiles for tbl in prof.tables]
-    if not all_tables:
-        cluster_map: dict[str, str] = {}
-    elif len(profiles) == 1 and all(tbl.cluster_id for tbl in all_tables):
-        cluster_map = {tbl.table_id: tbl.cluster_id or "cluster-0" for tbl in all_tables}
-    else:
-        cluster_map = cluster_tables(all_tables).table_to_cluster
-    out = [
-        _mask_table_profile(tbl)
-        for tbl in all_tables
-        if cluster_map.get(tbl.table_id) == cluster_id
+
+    wanted_tids: set[str] = set()
+    for cid, tids in cluster_shards:
+        if cid == cluster_id:
+            wanted_tids.update(tids)
+
+    masked_tables = [
+        _mask_table_profile(tbl) for tbl in table_profiles if tbl.table_id in wanted_tids
     ]
-    ctx.budget_tracker.check_payload_size(
-        [t.model_dump(mode="json") for t in out], label="inspect_table_cluster result"
+    active_labels = resolve_active_glossary_labels(
+        ctx.project_service, ctx.project_id, fallback_source=ctx.fibo_source
     )
-    return out
+    descriptions_by_table, sidecar_summary = build_clean_cluster_descriptions(
+        source_profiles, catalog_metadata, wanted_tids, active_labels
+    )
+    cluster_overlaps = [
+        ov
+        for ov in overlaps
+        if ov.confidence_tier != "LOW_SUPPRESSED"
+        and (ov.left_table_id in wanted_tids or ov.right_table_id in wanted_tids)
+    ]
+    resp = ClusterContextShardResp(
+        cluster_id=cluster_id,
+        tables=masked_tables,
+        descriptions_by_table=descriptions_by_table,
+        sidecar_summary=sidecar_summary,
+        containment_overlaps=cluster_overlaps,
+        suppression_counts=dict(diagnostics.suppression_counts_by_reason),
+    )
+    limit = min(_MAX_SCOUT_CLUSTER_BYTES, ctx.budget_tracker.budget.max_tool_payload_bytes)
+    resp = _cascade_cluster_resp(resp, limit)
+    ctx.budget_tracker.check_payload_size(
+        resp.model_dump(mode="json"), label="inspect_table_cluster result"
+    )
+    return resp
 
 
 def scout_inspect_table_profile(ctx: BrokerToolContext, table_id: str) -> TableProfile:

@@ -18,6 +18,10 @@ from typing import Any
 import pytest
 import yaml
 
+from opendv.grounding.providers.glossary.loader import (
+    load_glossary,
+    validate_glossary_references,
+)
 from opendv.models import GraphAOntology, sha256_jcs
 from opendv.sources.adapters import SOURCE_ADAPTERS
 
@@ -37,6 +41,7 @@ ACTIVE_SNIPPET_DOCS = [
     REPO_ROOT / "docs" / "32-v2-user-experience-and-scenario-guide.md",
     REPO_ROOT / ".agents" / "skills" / "open-dv-workflow" / "SKILL.md",
     REPO_ROOT / ".agents" / "skills" / "open-dv-workflow" / "references" / "ui_and_dual_cli_playbook.md",
+    REPO_ROOT / ".agents" / "skills" / "opendv-grounding" / "SKILL.md",
     REPO_ROOT / ".agents" / "skills" / "opendv-modeling" / "SKILL.md",
     REPO_ROOT / ".agents" / "skills" / "opendv-parsing" / "SKILL.md",
     REPO_ROOT / "docs" / "components" / "grounding" / "user-guide.md",
@@ -228,5 +233,12 @@ def test_active_v2_docs_python_json_yaml_snippets_valid() -> None:
             try:
                 parsed = yaml.safe_load(block)
                 assert parsed is None or isinstance(parsed, (dict, list))
+                if (
+                    isinstance(parsed, dict)
+                    and parsed.get("version") == 1
+                    and isinstance(parsed.get("terms"), dict)
+                ):
+                    loaded = load_glossary(glossary_text=block)
+                    validate_glossary_references(loaded.document)
             except yaml.YAMLError as err:
                 pytest.fail(f"YAML syntax error in {rel} block #{idx}: {err}")

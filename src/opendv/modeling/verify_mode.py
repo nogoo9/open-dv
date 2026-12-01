@@ -19,7 +19,13 @@ from opendv.modeling.prompts import scan_fragility_surface
 from opendv.models.diagnostics import AntiPatternJustification, VerifierDiagnostic
 from opendv.models.errors import ErrorCode, OpenDVError
 from opendv.models.modeling_preferences import RemediationHint
-from opendv.models.pii_tokenizer import MASKED_PII_TOKEN, PII_TOKEN_RE
+from opendv.models.pii_tokenizer import (
+    MASKED_PII_TOKEN,
+    PII_TOKEN_RE,
+    REDACTED_LEAK_RE,
+    detect_pii_in_column_name,
+    detect_pii_in_value,
+)
 from opendv.models.policy import compute_cegar_energy, compute_deterministic_energy
 from opendv.models.project import EvolutionLockSpec
 from opendv.models.sources import SourceProfile
@@ -34,36 +40,56 @@ def validate_source_rows_pii_tokenized(
     profiles: Sequence[SourceProfile],
     source_rows_by_table: Mapping[str, Sequence[Mapping[str, Any]]] | None,
 ) -> None:
-    """Fail closed if any PII-tagged column in source_rows_by_table is untokenized."""
+    """Fail closed if PII columns are untokenized or any row leaks raw PII / placeholders."""
     if not source_rows_by_table:
         return
     for prof in profiles:
         for tbl in prof.tables:
-            pii_cols = [c.col_name for c in tbl.columns if c.pii_tags]
-            if not pii_cols:
-                continue
             rows = source_rows_by_table.get(tbl.table_id)
             if rows is None:
                 rows = source_rows_by_table.get(tbl.table_name)
             if not rows:
                 continue
+            pii_cols = {
+                c.col_name
+                for c in tbl.columns
+                if c.pii_tags or detect_pii_in_column_name(c.col_name)
+            }
             for row_idx, row in enumerate(rows):
                 for col_name in pii_cols:
                     val = row.get(col_name)
-                    if val is None:
+                    if val is None or (isinstance(val, str) and PII_TOKEN_RE.fullmatch(val)):
                         continue
-                    if isinstance(val, str) and PII_TOKEN_RE.fullmatch(val):
-                        continue
+                    is_leak = val == MASKED_PII_TOKEN or (
+                        isinstance(val, str) and bool(REDACTED_LEAK_RE.search(val))
+                    )
                     err_code = (
                         ErrorCode.REDACTED_PLACEHOLDER_LEAK
-                        if val == MASKED_PII_TOKEN
+                        if is_leak
                         else ErrorCode.SYNTAX_INVALID_ARGUMENT
                     )
                     raise OpenDVError(
-                        f"Untokenized scalar in PII-tagged column '{tbl.table_id}.{col_name}' "
+                        f"Untokenized scalar in PII column '{tbl.table_id}.{col_name}' "
                         f"at row {row_idx}; expected <PII:16hex> token before proving.",
                         error_code=err_code,
                     )
+                for col_name, val in row.items():
+                    if col_name in pii_cols or not isinstance(val, str) or not val:
+                        continue
+                    if PII_TOKEN_RE.fullmatch(val):
+                        continue
+                    if REDACTED_LEAK_RE.search(val):
+                        raise OpenDVError(
+                            f"Redaction placeholder leaked in '{tbl.table_id}.{col_name}' "
+                            f"at row {row_idx}.",
+                            error_code=ErrorCode.REDACTED_PLACEHOLDER_LEAK,
+                        )
+                    if detect_pii_in_value(val, col_name=col_name, exempt_high_entropy=True):
+                        raise OpenDVError(
+                            f"Untokenized PII scalar in '{tbl.table_id}.{col_name}' "
+                            f"at row {row_idx}; expected <PII:16hex> token before proving.",
+                            error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
+                        )
 
 
 def _merge_persisted_waivers(

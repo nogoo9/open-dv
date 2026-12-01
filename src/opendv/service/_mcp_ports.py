@@ -89,6 +89,37 @@ def latest_artifact_payload(
     return items[-1].payload if items else None
 
 
+def resolve_commit_lease_context(
+    project_service: ProjectService,
+    project_id: str,
+    *,
+    run_id: str | None = None,
+    expected_lease_epoch: int | None = None,
+) -> tuple[int, str | None]:
+    """Resolve lease_fence_epoch and active_job_lease holder_run_id under lock."""
+    if expected_lease_epoch is not None:
+        return expected_lease_epoch, run_id
+    view = project_service.get_project_view(project_id)
+    active_job = next(
+        (
+            lease
+            for lease in project_service.list_leases(project_id)
+            if lease.lease_kind == "active_job_lease"
+        ),
+        None,
+    )
+    eff_holder = (
+        run_id
+        if (
+            run_id is not None
+            and active_job is not None
+            and active_job.holder_run_id == run_id
+        )
+        else None
+    )
+    return view.lease_fence_epoch, eff_holder
+
+
 def commit_project_artifacts(
     project_service: ProjectService,
     project_id: str,
@@ -99,29 +130,12 @@ def commit_project_artifacts(
 ) -> CommitResult:
     """Commit ArtifactWriteOps under lock with active_job_lease holder resolution."""
     with project_service.project_lock(project_id):
-        if expected_lease_epoch is not None:
-            eff_epoch = expected_lease_epoch
-            eff_holder: str | None = run_id
-        else:
-            view = project_service.get_project_view(project_id)
-            eff_epoch = view.lease_fence_epoch
-            active_job = next(
-                (
-                    lease
-                    for lease in project_service.list_leases(project_id)
-                    if lease.lease_kind == "active_job_lease"
-                ),
-                None,
-            )
-            eff_holder = (
-                run_id
-                if (
-                    run_id is not None
-                    and active_job is not None
-                    and active_job.holder_run_id == run_id
-                )
-                else None
-            )
+        eff_epoch, eff_holder = resolve_commit_lease_context(
+            project_service,
+            project_id,
+            run_id=run_id,
+            expected_lease_epoch=expected_lease_epoch,
+        )
         return project_service.commit_changeset(
             ProjectChangeSet(
                 project_id=project_id,
@@ -532,6 +546,7 @@ __all__ = [
     "load_hydrated_document_map",
     "load_source_profiles_for_wave",
     "release_fenced_job_lease",
+    "resolve_commit_lease_context",
     "resolve_doc_source_path_or_bytes",
     "stage_candidate_writes",
 ]

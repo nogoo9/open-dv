@@ -64,10 +64,16 @@ def attach_source(
     request: Request, project_id: str, body: SourceAttachReq
 ) -> SourceSummary:
     svc = get_service(request)
-    effective = body
+    updates: dict[str, object] = {}
     if body.kind != "databricks_uc":
-        checked = enforce_api_workspace_path(request, svc, body.uri_or_filename)
-        effective = body.model_copy(update={"uri_or_filename": checked})
+        updates["uri_or_filename"] = enforce_api_workspace_path(
+            request, svc, body.uri_or_filename
+        )
+    if body.sidecar_paths:
+        updates["sidecar_paths"] = [
+            enforce_api_workspace_path(request, svc, sp) for sp in body.sidecar_paths
+        ]
+    effective = body.model_copy(update=updates) if updates else body
     return svc.attach_source(project_id, effective)
 
 

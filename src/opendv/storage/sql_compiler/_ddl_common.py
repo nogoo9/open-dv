@@ -5,7 +5,7 @@ Strictly Layer 2a: imports only opendv.models, dialects, sqlglot, and stdlib.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
 import sqlglot
@@ -25,6 +25,7 @@ from opendv.storage.dialects import (
     truncate_identifier_utf8,
 )
 from opendv.storage.sql_compiler._collection_exprs import TSQL_COLLATION
+from opendv.storage.sql_compiler._scalar_exprs import to_sqlglot_ident
 
 ZONE_SCHEMAS: dict[str, str] = {
     "Z0": "bronze",
@@ -35,18 +36,41 @@ ZONE_SCHEMAS: dict[str, str] = {
 }
 
 
+def quote_ident(name: str, dialect: DbtSqlDialect = "duckdb") -> str:
+    """Dialect-quote an identifier only when required (spaces, special chars, keywords)."""
+    return to_sqlglot_ident(name).sql(dialect=dialect)
+
+
+def quote_cols(cols: Sequence[str], dialect: DbtSqlDialect = "duckdb") -> str:
+    """Join dialect-quoted column identifiers with ', '."""
+    return ", ".join(quote_ident(c, dialect) for c in cols)
+
+
+def jinja_str(value: str) -> str:
+    """Escape backslashes and single quotes for a Jinja single-quoted string literal."""
+    return "'" + value.replace("\\", "\\\\").replace("'", "\\'") + "'"
+
+
 def alias_of(name: str, aliases: Mapping[str, str]) -> str:
     """Resolve physical identifier alias or return original name."""
     return aliases.get(name, name)
 
 
-def qualify_name(zone_id: str, logical_name: str, aliases: Mapping[str, str]) -> str:
+def qualify_name(
+    zone_id: str,
+    logical_name: str,
+    aliases: Mapping[str, str],
+    dialect: DbtSqlDialect = "duckdb",
+) -> str:
     """Return `<schema>.<physical_name>` honoring pre-qualified MartViewSpec names."""
     schema = ZONE_SCHEMAS[zone_id]
-    if "." in logical_name:
+    if "." in logical_name and logical_name.split(".", 1)[0] in ZONE_SCHEMAS.values():
         raw_schema, raw_obj = logical_name.split(".", 1)
-        return f"{alias_of(raw_schema, aliases)}.{alias_of(raw_obj, aliases)}"
-    return f"{schema}.{alias_of(logical_name, aliases)}"
+        return (
+            f"{quote_ident(alias_of(raw_schema, aliases), dialect)}."
+            f"{quote_ident(alias_of(raw_obj, aliases), dialect)}"
+        )
+    return f"{quote_ident(schema, dialect)}.{quote_ident(alias_of(logical_name, aliases), dialect)}"
 
 
 def planned_exclusion_sets(
@@ -110,8 +134,9 @@ def col_def_sql(
     is_key_col: bool = False,
 ) -> str:
     """Format a column definition for CREATE TABLE DDL."""
+    qname = quote_ident(field.name, dialect)
     if is_key_col and dialect == "tsql" and field.logical_type == "UTF8_STRING":
-        return f"{field.name} VARCHAR(255) COLLATE {TSQL_COLLATION} NOT NULL"
+        return f"{qname} VARCHAR(255) COLLATE {TSQL_COLLATION} NOT NULL"
     dtype = lower_logical_type(
         field.logical_type,
         target_id,
@@ -119,10 +144,10 @@ def col_def_sql(
     )
     if dialect == "clickhouse":
         if field.nullable and not str(dtype).startswith(("Array(", "Map(", "JSON")):
-            return f"{field.name} Nullable({dtype})"
-        return f"{field.name} {dtype}"
+            return f"{qname} Nullable({dtype})"
+        return f"{qname} {dtype}"
     null_kw = "" if field.nullable else " NOT NULL"
-    return f"{field.name} {dtype}{null_kw}"
+    return f"{qname} {dtype}{null_kw}"
 
 
 def assert_parsed_clean(sql: str, dialect: DbtSqlDialect) -> str:
@@ -353,10 +378,14 @@ __all__ = [
     "assert_parsed_clean",
     "col_def_sql",
     "is_pit_bridge_excluded",
+    "jinja_str",
     "planned_exclusion_sets",
     "qualify_name",
+    "quote_cols",
+    "quote_ident",
     "resolve_bridge_hop_columns",
     "resolve_pit_bridge_columns",
     "resolve_staging_hd_col_map",
+    "to_sqlglot_ident",
     "wrap_replace_view",
 ]

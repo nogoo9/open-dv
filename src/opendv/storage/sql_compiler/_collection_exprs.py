@@ -10,6 +10,31 @@ from opendv.models.vault_ir import ArrayType, DecimalType, MapType, PortableLogi
 
 TSQL_COLLATION = "Latin1_General_100_BIN2_UTF8"
 
+SQL_RESERVED_KEYWORDS: frozenset[str] = frozenset(
+    {
+        "all", "alter", "analyse", "analyze", "and", "anti", "any", "array", "as", "asc",
+        "asof", "asymmetric", "at", "authorization", "begin", "between", "binary", "both",
+        "by", "case", "cast", "check", "collate", "collation", "column", "concurrently",
+        "constraint", "create", "cross", "current_catalog", "current_date", "current_role",
+        "current_time", "current_timestamp", "current_user", "current_user_id", "default",
+        "deferrable", "delete", "desc", "describe", "distinct", "do", "drop", "else", "end",
+        "except", "exclude", "exists", "explain", "false", "fetch", "filter", "first", "for",
+        "force", "foreign", "freeze", "from", "full", "glob", "global", "grant", "group",
+        "having", "if", "ilike", "in", "index", "initially", "inner", "insert", "install",
+        "intersect", "into", "is", "isnull", "join", "key", "lambda", "last", "lateral",
+        "leading", "left", "like", "limit", "localtime", "localtimestamp", "map", "merge",
+        "minus", "natural", "next", "not", "notnull", "null", "nulls", "offset", "on", "only",
+        "option", "or", "order", "outer", "over", "overlaps", "partition", "pivot",
+        "pivot_longer", "pivot_wider", "placing", "positional", "prewhere", "primary",
+        "projection", "qualify", "recursive", "references", "regexp", "returning", "revoke",
+        "right", "rlike", "rollback", "sample", "select", "semi", "serdeproperties",
+        "session_user", "set", "show", "similar", "some", "struct", "summarize", "symmetric",
+        "table", "tablesample", "then", "to", "top", "trailing", "true", "uncache", "undrop",
+        "union", "unique", "unpack", "unpivot", "update", "user", "using", "values",
+        "variadic", "verbose", "view", "when", "where", "window", "with", "xor",
+    }
+)
+
 
 def duckdb_decimal_norm_sql(col_sql: str) -> str:
     """Normalize DuckDB DECIMAL into canonical string matching ir_kernel._normalize_decimal."""
@@ -101,4 +126,9 @@ def collection_norm_sql(
     return f"toJSONString({col_sql})"
 
 
-__all__ = ["TSQL_COLLATION", "collection_norm_sql", "duckdb_decimal_norm_sql"]
+__all__ = [
+    "SQL_RESERVED_KEYWORDS",
+    "TSQL_COLLATION",
+    "collection_norm_sql",
+    "duckdb_decimal_norm_sql",
+]

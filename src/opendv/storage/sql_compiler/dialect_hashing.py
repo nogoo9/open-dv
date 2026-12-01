@@ -20,12 +20,16 @@ from opendv.storage.sql_compiler._scalar_exprs import (
     encode_token_sql,
     format_scalar_sql,
     predicate_to_sqlglot,
+    to_sqlglot_ident,
     trim_ws_sql,
 )
 
 
 def _col_ref_sql(col_name: str, dialect: DbtSqlDialect, table_alias: str | None = None) -> str:
-    return exp.column(col_name, table=table_alias).sql(dialect=dialect)
+    return exp.column(
+        to_sqlglot_ident(col_name),
+        table=to_sqlglot_ident(table_alias) if table_alias else None,
+    ).sql(dialect=dialect)
 
 
 def zero_key_hex_sql(dialect: DbtSqlDialect, *, is_error: bool = False) -> str:

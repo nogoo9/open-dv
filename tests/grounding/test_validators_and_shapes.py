@@ -295,11 +295,12 @@ def test_single_pass_shape_samples_and_preview_across_all_6_connectors(tmp_path:
         )
         assert len(page.rows) == 2
 
-    # 6. Databricks UC (mocked) preserves LIMIT 2 on preview_table(offset=1, limit=1) & 4 fetchalls
+    # 6. Databricks UC (mocked) preserves LIMIT 2 on preview_table(offset=1, limit=1) & bulk fetchalls
     mock_cur = MagicMock()
     mock_cur.fetchall.side_effect = [
         [("t",)],
         [("id", "BIGINT", "NO"), ("val", "STRING", "YES")],
+        [],
         [],
         [(1, "USD"), (2, "EUR")],
     ]
@@ -324,6 +325,7 @@ def test_single_pass_shape_samples_and_preview_across_all_6_connectors(tmp_path:
     mock_cur_p.fetchall.side_effect = [
         [("t",)],
         [("id", "BIGINT", "NO"), ("val", "STRING", "YES")],
+        [],
         [],
         [(i + 1, "USD") for i in range(10)],
     ]

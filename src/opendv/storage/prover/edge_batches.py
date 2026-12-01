@@ -35,8 +35,20 @@ from opendv.storage.prover._batch_probes import (
     probe_batch4_bitemporal,
     probe_delimiter_and_utf8_parity,
 )
+from opendv.storage.prover._row_insert import (
+    collect_downstream_cast_types,
+    project_bronze_pii_for_downstream,
+    seed_pass1_hub_rows_from_edges,
+)
+from opendv.storage.prover._row_insert import insert_rows_duckdb as _insert_rows
 from opendv.storage.sql_compiler.compiler import CompiledSqlBundle
-from opendv.storage.sql_compiler.ddl_builders import planned_exclusion_sets, qualify_name
+from opendv.storage.sql_compiler.ddl_builders import (
+    planned_exclusion_sets,
+    qualify_name,
+)
+from opendv.storage.sql_compiler.ddl_builders import (
+    quote_ident as _qi,
+)
 from opendv.storage.sql_compiler.dialect_hashing import zero_key_hex_sql
 
 
@@ -201,84 +213,6 @@ def _synthesize_rows_for_table(
     return decollide_masked_pii(raw_rows, start_index=pii_start_idx)
 
 
-def _duckdb_sql_literal(val: Any) -> str:
-    if val is None:
-        return "NULL"
-    if isinstance(val, bool):
-        return "TRUE" if val else "FALSE"
-    if isinstance(val, int):
-        return str(val)
-    if isinstance(val, float):
-        if val != val or val in (float("inf"), float("-inf")):
-            raise ValueError(f"Non-finite float {val!r} cannot be inserted into DuckDB")
-        return repr(val)
-    if isinstance(val, Decimal):
-        if not val.is_finite():
-            raise ValueError(f"Non-finite Decimal {val!r} cannot be inserted into DuckDB")
-        return format(val, "f")
-    if isinstance(val, datetime):
-        dt = val.replace(tzinfo=UTC) if val.tzinfo is None else val.astimezone(UTC)
-        return f"TIMESTAMPTZ '{dt.isoformat()}'"
-    if isinstance(val, date):
-        return f"DATE '{val.isoformat()}'"
-    if isinstance(val, (bytes, bytearray, memoryview)):
-        return f"FROM_HEX('{bytes(val).hex()}')"
-    if isinstance(val, Mapping):
-        pairs = ", ".join(
-            f"{_duckdb_sql_literal(k)}: {_duckdb_sql_literal(v)}" for k, v in val.items()
-        )
-        return f"MAP {{{pairs}}}"
-    if isinstance(val, (list, tuple)):
-        return f"[{', '.join(_duckdb_sql_literal(x) for x in val)}]"
-    return "'" + str(val).replace("'", "''") + "'"
-
-
-def _duckdb_cell_sql(val: Any, dtype_str: str) -> str:
-    if val is None:
-        return "NULL"
-    if isinstance(val, (list, tuple, Mapping)):
-        return f"CAST({_duckdb_sql_literal(val)} AS {dtype_str})"
-    dt_u = dtype_str.upper()
-    if isinstance(val, str) and dt_u.startswith(
-        ("DECIMAL", "TIMESTAMPTZ", "TIMESTAMP WITH TIME ZONE", "DATE", "JSON", "BLOB")
-    ):
-        return f"CAST({_duckdb_sql_literal(val)} AS {dtype_str})"
-    if isinstance(val, Decimal):
-        return f"CAST({_duckdb_sql_literal(val)} AS {dtype_str})"
-    return _duckdb_sql_literal(val)
-
-
-def _insert_rows(
-    conn: duckdb.DuckDBPyConnection,
-    full_table: str,
-    cols: Sequence[str],
-    rows: Sequence[Mapping[str, Any]],
-) -> None:
-    if not rows or not cols:
-        return
-    col_csv = ", ".join(cols)
-    if any(isinstance(r.get(c), (list, tuple, Mapping)) for r in rows for c in cols):
-        sel_cols = ", ".join(f'"{c}"' for c in cols)
-        rel = conn.sql(f"SELECT {sel_cols} FROM {full_table} LIMIT 0")
-        dtypes = [str(dt) for dt in rel.dtypes]
-        for start in range(0, len(rows), 200):
-            chunk = rows[start : start + 200]
-            tuples_sql = ", ".join(
-                "("
-                + ", ".join(
-                    _duckdb_cell_sql(r.get(c), dt) for c, dt in zip(cols, dtypes, strict=True)
-                )
-                + ")"
-                for r in chunk
-            )
-            conn.execute(f"INSERT INTO {full_table} ({col_csv}) VALUES {tuples_sql}")
-        return
-    placeholders = ", ".join(["?"] * len(cols))
-    sql = f"INSERT INTO {full_table} ({col_csv}) VALUES ({placeholders})"
-    params = [[r.get(c) for c in cols] for r in rows]
-    conn.executemany(sql, params)
-
-
 def _table_counts(
     conn: duckdb.DuckDBPyConnection,
     ir: CertifiedVaultIR,
@@ -424,6 +358,7 @@ def run_adversarial_batches(
     exec_statements(conn, bundle.ddl_statements)
 
     eq_hints_by_tbl = _table_eq_hints(ir)
+    cast_targets = collect_downstream_cast_types(ir)
     pii_idx = 1
     table_rows: dict[str, list[dict[str, Any]]] = {}
     for b in ir.bronze_tables:
@@ -439,11 +374,19 @@ def run_adversarial_batches(
                 pii_start_idx=pii_idx,
                 eq_hints=eq_hints_by_tbl.get(b.source_table_id),
             )
+        for row in rows:
+            for c in b.columns:
+                if (tgt_t := cast_targets.get((b.source_table_id, c.name))) is not None:
+                    row[c.name] = project_bronze_pii_for_downstream(
+                        row.get(c.name), c.logical_type, tgt_t
+                    )
         table_rows[b.source_table_id] = rows
 
     brk02b_targets = (
         _inject_brk02b_edge_rows(ir, table_rows) if source_rows_by_table is None else []
     )
+    if source_rows_by_table is None:
+        seed_pass1_hub_rows_from_edges(ir, table_rows)
     for b in ir.bronze_tables:
         b_full = qualify_name("Z0", b.table_name, bundle.physical_aliases)
         _insert_rows(conn, b_full, [c.name for c in b.columns], table_rows[b.source_table_id])
@@ -455,10 +398,11 @@ def run_adversarial_batches(
         zero_ff = zero_key_hex_sql("duckdb", is_error=True)
         for lnk, opt_fk_col in brk02b_targets:
             lf = qualify_name(lnk.zone_id, lnk.link_name, bundle.physical_aliases)
-            hk = lnk.columns[0].name
+            hk = _qi(lnk.columns[0].name)
+            q_fk = _qi(opt_fk_col)
             hit = conn.execute(
                 f"SELECT COUNT(*) FROM {lf} "
-                f"WHERE {hk} <> {zero_00} AND {hk} <> {zero_ff} AND {opt_fk_col} = {zero_ff}"
+                f"WHERE {hk} <> {zero_00} AND {hk} <> {zero_ff} AND {q_fk} = {zero_ff}"
             ).fetchone()
             if not hit or int(hit[0]) < 1:
                 summary.brk02b_ok = False
@@ -493,6 +437,7 @@ def run_adversarial_batches(
 __all__ = [
     "MASKED_PII_TOKEN",
     "AdversarialBatchSummary",
+    "_insert_rows",
     "decollide_masked_pii",
     "mask_counterexamples",
     "run_adversarial_batches",

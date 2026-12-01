@@ -115,6 +115,16 @@ class OverlayKnowledgeSource:
         """Return normalized free-text steward answers from the project source."""
         return () if self.is_bypassed else self.project_source.steward_notes
 
+    @property
+    def glossary_labels(self) -> frozenset[str]:
+        """Forward active glossary labels when exposed by base_source."""
+        labels: object = getattr(self.base_source, "glossary_labels", frozenset())
+        if isinstance(labels, frozenset):
+            return labels
+        if isinstance(labels, Sequence | set) and not isinstance(labels, str | bytes):
+            return frozenset(str(lbl) for lbl in labels)
+        return frozenset()
+
     def expand_query_terms(
         self,
         tokens: Sequence[str],
@@ -137,6 +147,7 @@ class OverlayKnowledgeSource:
     ) -> list[RecallHit]:
         merged: dict[str, RecallHit] = {}
         std_to_proj = self.project_source.standard_to_project_uri
+        base_is_draft = self.base_source.metadata.origin_kind == "draft_glossary"
 
         for hit in base_hits:
             if self.project_source.is_muted(hit.entry_id, hit.label):
@@ -159,9 +170,14 @@ class OverlayKnowledgeSource:
             if self.project_source.is_muted(folded.entry_id, folded.label):
                 continue
             if folded.entry_id in self.project_source.pinned_reference_uris:
+                pinned_origin = (
+                    "draft_glossary"
+                    if (folded.origin_kind == "draft_glossary" or base_is_draft)
+                    else "reference_standard"
+                )
                 folded = folded.model_copy(
                     update={
-                        "origin_kind": "reference_standard",
+                        "origin_kind": pinned_origin,
                         "raw_score": min(_ONE_DEC, max(folded.raw_score, _PINNED_MIN_SCORE)),
                     }
                 )
@@ -178,13 +194,18 @@ class OverlayKnowledgeSource:
                 continue
             adjusted = hit
             is_uncommitted_pin = hit.entry_id in self.project_source.pinned_reference_uris
+            pin_origin = (
+                "draft_glossary"
+                if (hit.origin_kind == "draft_glossary" or base_is_draft)
+                else "reference_standard"
+            )
             if is_uncommitted_pin:
                 base_item = self.base_source.get_item(hit.entry_id)
                 adjusted = hit.model_copy(
                     update={
                         "label": base_item.label if base_item else hit.label,
                         "entry_kind": base_item.entry_kind if base_item else hit.entry_kind,
-                        "origin_kind": "reference_standard",
+                        "origin_kind": pin_origin,
                     }
                 )
             prev = merged.get(adjusted.entry_id)
@@ -192,11 +213,11 @@ class OverlayKnowledgeSource:
                 merged[adjusted.entry_id] = adjusted
             else:
                 best_score = max(prev.raw_score, adjusted.raw_score)
-                origin_kind = (
-                    "reference_standard" if is_uncommitted_pin else adjusted.origin_kind
-                )
+                resolved_origin = pin_origin if is_uncommitted_pin else adjusted.origin_kind
+                if prev.origin_kind == "draft_glossary" and resolved_origin == "reference_standard":
+                    resolved_origin = "draft_glossary"
                 merged[adjusted.entry_id] = prev.model_copy(
-                    update={"raw_score": best_score, "origin_kind": origin_kind}
+                    update={"raw_score": best_score, "origin_kind": resolved_origin}
                 )
 
         ordered = sorted(merged.values(), key=lambda h: (-h.raw_score, h.entry_id))
@@ -308,6 +329,7 @@ class OverlayKnowledgeSource:
         if table_context is None:
             return None
         proj_to_std = self.project_source.project_to_standard_uris
+        base_is_draft = self.base_source.metadata.origin_kind == "draft_glossary"
         expanded_anchors: list[TableAnchorCandidate] = []
         seen_anchor_ids: set[str] = set()
         for anchor in table_context.anchor_hypotheses:
@@ -316,11 +338,16 @@ class OverlayKnowledgeSource:
                 seen_anchor_ids.add(anchor.entry_id)
             for std_uri in proj_to_std.get(anchor.entry_id, ()):
                 if std_uri not in seen_anchor_ids:
+                    anchor_origin = (
+                        "draft_glossary"
+                        if (anchor.origin_kind == "draft_glossary" or base_is_draft)
+                        else "reference_standard"
+                    )
                     expanded_anchors.append(
                         anchor.model_copy(
                             update={
                                 "entry_id": std_uri,
-                                "origin_kind": "reference_standard",
+                                "origin_kind": anchor_origin,
                             }
                         )
                     )
@@ -354,6 +381,7 @@ class OverlayKnowledgeSource:
 
         translated_ctx = self._translate_table_context(table_context)
         proj_to_std = self.project_source.project_to_standard_uris
+        base_is_draft = self.base_source.metadata.origin_kind == "draft_glossary"
 
         base_query_hits: list[RecallHit] = []
         std_to_orig_ids: dict[str, list[str]] = {}
@@ -362,11 +390,16 @@ class OverlayKnowledgeSource:
             if mapped_stds:
                 for std_uri in mapped_stds:
                     std_to_orig_ids.setdefault(std_uri, []).append(hit.entry_id)
+                    eval_origin = (
+                        "draft_glossary"
+                        if (hit.origin_kind == "draft_glossary" or base_is_draft)
+                        else "reference_standard"
+                    )
                     base_query_hits.append(
                         hit.model_copy(
                             update={
                                 "entry_id": std_uri,
-                                "origin_kind": "reference_standard",
+                                "origin_kind": eval_origin,
                             }
                         )
                     )

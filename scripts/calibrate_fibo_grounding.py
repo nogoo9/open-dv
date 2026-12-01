@@ -9,6 +9,8 @@ import random
 import re
 import sys
 from collections import Counter, defaultdict
+from collections.abc import Set as AbstractSet
+from copy import deepcopy
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
@@ -26,6 +28,12 @@ from opendv.grounding.kernel.calibration import (
 from opendv.grounding.providers.fibo import FiboKnowledgeSource
 from opendv.grounding.structured import ColumnGroundingEngine
 from opendv.grounding.structured import steward_context as sc
+from opendv.grounding.structured._desc_cleaner import clean_request_descriptions
+from opendv.grounding.structured._stage1_recall import (
+    is_fk_column,
+    prepare_table_stage1,
+    recall_column_stage1,
+)
 from opendv.models.grounding import (
     ColumnEvidence,
     GroundingPolicy,
@@ -230,7 +238,7 @@ def _is_owner_bk_with_params(
         spec.base_ctx.prescreen_category
         or sh.surrogate_kind in ("monotonic_int", "random_uuid_v4")
         or p.pii_tags
-        or ColumnGroundingEngine._is_fk(c)
+        or is_fk_column(c)
         or bool(_SEQ_RE.search(c.column_name.strip()))
     ):
         return False
@@ -273,121 +281,42 @@ def _extract_view(
     )
     req = GroundingRequest(tables=[tbl], policy=pol)
 
-    # Extract pre-surrogate stage-1 state directly via ground_symbolic components
+    # Extract pre-surrogate stage-1 state via shared _stage1_recall helpers
     kinds = source.metadata.anchor_entry_kinds
     anc_on = bool(kinds) and pol.enable_table_context
+    cleaned_descs = clean_request_descriptions(
+        req, active_glossary_labels=getattr(source, "glossary_labels", frozenset())
+    )
     sctx = sc.extract_steward_table_context(tbl, req, source)
     anchors = engine._recall_anchors(tbl, sctx, kinds) if anc_on else []
-    top = anchors[0] if anchors else None
-    turi = top.entry_id if top else None
-    tancs = frozenset(source.get_ancestors(turi, max_depth=8)) if turi else frozenset()
-    tplay = frozenset(engine._played(turi))
+    abn: dict[str, str] = {}
+    if anchors:
+        top_uri = anchors[0].entry_id
+        abn[tbl.table_name.strip().lower()] = top_uri
+        if tbl.table_id:
+            abn[tbl.table_id] = top_uri
+            abn[tbl.table_id.strip().lower()] = top_uri
 
-    abn = {tbl.table_name.strip().lower(): turi} if turi else {}
-    profs: dict[str, InferredValueProfile] = {}
-    unm: dict[str, list[str]] = {}
-    pre: dict[str, tuple[str | None, str | None]] = {}
-    fks: dict[str, str] = {}
-    for col in tbl.columns:
-        cn = col.column_name
-        profs[cn], unm[cn] = sc.profile_column_evidence(col, tbl)
-        pre[cn] = sc.check_etl_prescreen(col, tbl.table_name)
-        if col.fk_ref and (
-            tgt := col.fk_ref.split("(", 1)[0].split(".", 1)[0].strip().lower()
-        ) in abn:
-            fks[cn] = abn[tgt]
-
-    from opendv.models.grounding_spi import TableReasoningContext
-
-    tctx = TableReasoningContext(
-        table_name=tbl.table_name,
-        table_id=tbl.table_id,
-        anchor_hypotheses=anchors,
-        sibling_summaries=[f"{c.column_name}:{c.data_type}" for c in tbl.columns[:50]],
-        fk_targets=fks,
-        steward_notes=list(sctx.cleaned_table_notes),
-        paired_columns=sc.detect_paired_columns(
-            tbl, profs, {}, {k: v[0] for k, v in pre.items()}
-        ),
-    )
-
+    st = prepare_table_stage1(source, tbl, sctx, anchors, abn, engine._played)
     col_specs: list[SiblingOwnerSpec] = []
+    tancs = frozenset(st.tancs)
+    tplay = frozenset(st.tplay)
     for col in tbl.columns:
-        cn = col.column_name
-        prof, (pc, pd) = profs[cn], pre[cn]
-        isb = "BOOLEAN" in (prof.declared_logical_type, prof.inferred_logical_type)
-        bq, etoks, _ = sc.build_column_query(col, sctx, source)
-        sh = prof.shape
-        cands: list[CandidateChannelInputs] = []
-        has_surf = chk = nochk = False
-        if pc is None:
-            th = {h.entry_id: h for h in source.recall_by_text(bq, top_k=25)}
-            ct = sc.split_ident_tokens(cn)
-            if etoks and set(etoks) != set(ct):
-                engine._merge(
-                    th,
-                    source.recall_by_text(" ".join(dict.fromkeys([*ct, *etoks])), top_k=15),
-                )
-            sf = (
-                []
-                if (prof.pii_tags or sh.pii_suppressed)
-                else (sh.observed_enum_values or unm[cn][:50])
-            )
-            pats = sh.structural_patterns
-            shits = source.match_values_or_mentions(
-                sf,
-                pii_tags=prof.pii_tags,
-                context_hint=sctx.context_text,
-                structural_patterns=pats,
-            )
-            mm = dict(th)
-            engine._merge(mm, shits)
-            merged = sorted(mm.values(), key=lambda h: (-h.raw_score, h.entry_id))[:25]
-            evl = source.evaluate_structured_candidates(col, prof, merged, table_context=tctx)
-            chk = any(
-                pats.get(k, 0.0) >= 0.50
-                for k in (*sc.NON_PII_BK_PATTERNS[:5], "iban", "aba_routing")
-            )
-            nochk = any(
-                pats.get(k, 0.0) >= 0.50
-                for k in ("swift_bic", "iso_4217_ccy", "iso_3166_country")
-            )
-            has_surf = chk or nochk or bool(shits)
-            cands = sc.build_candidate_channel_inputs(
-                source,
-                col,
-                prof,
-                merged,
-                {k: float(v.raw_score) for k, v in th.items()},
-                {h.entry_id: float(h.raw_score) for h in shits},
-                {r.entry_id: r for r in evl},
-                bq,
-                engine._aligns,
-                anc_on=anc_on,
-                top_uri=turi,
-                top_ancs=set(tancs),
-                top_played=set(tplay),
-                has_chk=chk,
-                has_nochk=nochk,
-                is_bool=isb,
-            )
-        bc = ColumnCalibrationContext(
-            cn,
-            sh.profiled_non_null_count,
-            prof.masked_count,
-            True,
-            has_surf,
-            chk,
-            nochk,
-            anc_on,
-            top is not None,
-            None,
-            False,
-            False,
-            pc,  # type: ignore[arg-type]
-            pd,
+        bc, cands, _, _ = recall_column_stage1(
+            source,
+            col,
+            sctx,
+            st,
+            engine._aligns,
+            anc_on=anc_on,
+            enable_description_recall=pol.enable_description_recall,
+            cleaned_descs=cleaned_descs,
         )
-        col_specs.append(SiblingOwnerSpec(col, prof, bc, cands, turi, tancs, tplay))
+        col_specs.append(
+            SiblingOwnerSpec(
+                col, st.profs[col.column_name], bc, cands, st.turi, tancs, tplay
+            )
+        )
 
     target = col_specs[0]
     surr_kind = target.profile.shape.surrogate_kind
@@ -395,7 +324,7 @@ def _extract_view(
         tuple(s for s in col_specs[1:] if s.col.column_name != target.col.column_name)
         if surr_kind in ("monotonic_int", "random_uuid_v4")
         and target.base_ctx.prescreen_category is None
-        and not ColumnGroundingEngine._is_fk(target.col)
+        and not is_fk_column(target.col)
         and not _SEQ_RE.search(target.col.column_name.strip())
         else ()
     )
@@ -409,7 +338,7 @@ def _extract_view(
         base_ctx=target.base_ctx,
         candidates=target.candidates,
         target_surrogate_kind=surr_kind,
-        target_is_fk=ColumnGroundingEngine._is_fk(target.col),
+        target_is_fk=is_fk_column(target.col),
         siblings_for_owner=sibs,
     )
 
@@ -661,6 +590,8 @@ def evaluate_full_uncached_heldout(
     heldout_records: list[dict[str, Any]],
     source: FiboKnowledgeSource,
     params: CalibrationParams,
+    *,
+    boilerplate_stoplist: AbstractSet[str] | None = None,
 ) -> dict[str, Any]:
     """Run full uncached ColumnGroundingEngine.ground() on held-out records."""
     engine = ColumnGroundingEngine(source, calibration=params)
@@ -683,7 +614,7 @@ def evaluate_full_uncached_heldout(
     for rec in heldout_records:
         tbl = TableEvidence.model_validate(rec["table"])
         req = GroundingRequest(tables=[tbl], policy=pol)
-        draft = engine.ground_symbolic(req)
+        draft = engine.ground_symbolic(req, boilerplate_stoplist=boilerplate_stoplist)
         resp = engine.finalize(req, draft, rerank_results=None)
 
         td = next(iter(draft.table_drafts.values()))
@@ -800,11 +731,119 @@ def evaluate_full_uncached_heldout(
     }
 
 
+_NOISY_BOILERPLATE = "Internal legacy enterprise warehouse staging column synchronized nightly."
+_NOISY_PROSE_VARIANTS = (
+    "Pipeline checkpoint marker alpha seven.",
+    "Upstream ingest partition tag bravo four.",
+    "Replica snapshot watermark charlie nine.",
+)
+_NOISY_STEWARD_NOTE = "Legacy enterprise warehouse synchronization batch job 42; do not alter."
+
+
+def build_noisy_heldout_subset(
+    heldout_records: list[dict[str, Any]],
+    *,
+    n_rows: int = 30,
+    seed: int = SPLIT_SEED + 3,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Select deterministic stratified 30-row subset and inject noisy notes + boilerplate."""
+    by_stratum: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for rec in heldout_records:
+        by_stratum[str(rec["stratum"])].append(rec)
+
+    rng = random.Random(seed)
+    for items in by_stratum.values():
+        rng.shuffle(items)
+
+    clean_subset: list[dict[str, Any]] = []
+    strata_keys = sorted(by_stratum)
+    while len(clean_subset) < min(n_rows, len(heldout_records)):
+        progressed = False
+        for s_key in strata_keys:
+            if by_stratum[s_key] and len(clean_subset) < n_rows:
+                clean_subset.append(by_stratum[s_key].pop(0))
+                progressed = True
+        if not progressed:
+            break
+
+    noisy_subset: list[dict[str, Any]] = []
+    for idx, rec in enumerate(clean_subset):
+        pert = deepcopy(rec)
+        tbl = pert["table"]
+        notes = list(tbl.get("steward_notes") or [])
+        notes.append(_NOISY_STEWARD_NOTE)
+        tbl["steward_notes"] = notes
+        prose = _NOISY_PROSE_VARIANTS[idx % len(_NOISY_PROSE_VARIANTS)]
+        for col in tbl.get("columns", []):
+            existing = str(col.get("catalog_description") or "").strip()
+            injected = f"{_NOISY_BOILERPLATE} {prose}".strip()
+            col["catalog_description"] = f"{existing} {injected}".strip()
+        noisy_subset.append(pert)
+    return clean_subset, noisy_subset
+
+
+def evaluate_noisy_notes_delta(
+    heldout_records: list[dict[str, Any]],
+    source: FiboKnowledgeSource,
+    params: CalibrationParams,
+    *,
+    max_delta: float = 0.02,
+) -> tuple[dict[str, Any], bool]:
+    """Verify <= 0.02 delta across top1_acc, no_match_f1, abstain_ECE under noisy descriptions."""
+    clean_sub, noisy_sub = build_noisy_heldout_subset(heldout_records, n_rows=30)
+    pol = GroundingPolicy(mode="deterministic_only", skip_reason="noisy_notes_stoplist")
+    noisy_tables = [
+        TableEvidence.model_validate({**r["table"], "table_id": f"noisy_{idx}"})
+        for idx, r in enumerate(noisy_sub)
+    ]
+    cleaned = clean_request_descriptions(
+        GroundingRequest(tables=noisy_tables, policy=pol),
+        active_glossary_labels=getattr(source, "glossary_labels", frozenset()),
+    )
+    stoplist = cleaned.boilerplate_ngrams
+    clean_metrics = evaluate_full_uncached_heldout(clean_sub, source, params)
+    noisy_metrics = evaluate_full_uncached_heldout(
+        noisy_sub, source, params, boilerplate_stoplist=stoplist
+    )
+
+    deltas = {
+        k: round(abs(float(noisy_metrics[k]) - float(clean_metrics[k])), 4)
+        for k in ("top1_acc", "no_match_f1", "abstain_ECE")
+    }
+    passed = (
+        len(stoplist) >= 1
+        and cleaned.described_table_count >= 2
+        and cleaned.described_column_count >= 15
+        and all(delta <= max_delta for delta in deltas.values())
+    )
+    report: dict[str, Any] = {
+        "n_rows": len(noisy_sub),
+        "described_table_count": cleaned.described_table_count,
+        "described_column_count": cleaned.described_column_count,
+        "boilerplate_ngrams_count": len(stoplist),
+        "clean_subset": {
+            "top1_acc": clean_metrics["top1_acc"],
+            "no_match_f1": clean_metrics["no_match_f1"],
+            "abstain_ECE": clean_metrics["abstain_ECE"],
+        },
+        "noisy_subset": {
+            "top1_acc": noisy_metrics["top1_acc"],
+            "no_match_f1": noisy_metrics["no_match_f1"],
+            "abstain_ECE": noisy_metrics["abstain_ECE"],
+        },
+        "deltas": deltas,
+        "max_allowed_delta": max_delta,
+        "passed": passed,
+    }
+    return report, passed
+
+
 def run_calibration(
     benchmark_path: Path,
     out_path: Path,
     *,
     verify_heldout: bool = False,
+    verify_noisy_notes: bool = False,
 ) -> tuple[dict[str, Any], bool]:
     records = load_benchmark(benchmark_path)
     dev_records, heldout_records, group_to_fold = split_dev_heldout_and_folds(
@@ -873,7 +912,7 @@ def run_calibration(
         "heldout_metrics": {},
     }
     out_path.parent.mkdir(parents=True, exist_ok=True)
-    out_path.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    out_path.write_bytes((json.dumps(payload, indent=2, sort_keys=True) + "\n").encode("utf-8"))
 
     cal_source = FiboKnowledgeSource(calibration_path=out_path)
     loaded_cal = cal_source.calibration_params
@@ -884,7 +923,7 @@ def run_calibration(
     heldout_metrics["n_dev_views"] = len(dev_views)
 
     payload["heldout_metrics"] = heldout_metrics
-    out_path.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    out_path.write_bytes((json.dumps(payload, indent=2, sort_keys=True) + "\n").encode("utf-8"))
 
     passed = (
         heldout_metrics["top1_acc"] >= 0.80
@@ -897,7 +936,13 @@ def run_calibration(
         and bool(heldout_metrics["cusip_fast_path_ok"])
         and bool(heldout_metrics["starter_packs_ok"])
     )
-    if verify_heldout:
+    if verify_noisy_notes:
+        noisy_report, noisy_passed = evaluate_noisy_notes_delta(
+            heldout_records, cal_source, loaded_cal
+        )
+        payload["noisy_notes_verification"] = noisy_report
+        passed = passed and noisy_passed
+    if verify_heldout or verify_noisy_notes:
         print(json.dumps(payload, indent=2, sort_keys=True))
     return payload, passed
 
@@ -909,12 +954,18 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--benchmark", type=Path, default=DEFAULT_BENCHMARK)
     parser.add_argument("--out", type=Path, default=DEFAULT_OUT)
     parser.add_argument("--verify-heldout", action="store_true")
+    parser.add_argument("--verify-noisy-notes", action="store_true")
     args = parser.parse_args(argv)
 
     bench = _resolve_repo_path(args.benchmark)
     out = _resolve_repo_path(args.out)
-    _, passed = run_calibration(bench, out, verify_heldout=args.verify_heldout)
-    if args.verify_heldout and not passed:
+    _, passed = run_calibration(
+        bench,
+        out,
+        verify_heldout=args.verify_heldout,
+        verify_noisy_notes=args.verify_noisy_notes,
+    )
+    if (args.verify_heldout or args.verify_noisy_notes) and not passed:
         print("HELD-OUT VERIFICATION FAILED", file=sys.stderr)
         return 1
     return 0

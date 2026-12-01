@@ -67,14 +67,15 @@ def rescore_mapping(
     meta = resolver(mapping.standard_uri) if callable(resolver) else None
     if meta is None:
         meta = matcher.metadata
+    is_draft = mapping.reference_pack_id == "draft_glossary"
     pack_id = (
         meta.source_id
-        if meta.origin_kind == "reference_standard"
+        if not is_draft and meta.origin_kind == "reference_standard"
         else mapping.reference_pack_id
     )
     pack_sha = (
         meta.sha256
-        if meta.origin_kind == "reference_standard"
+        if not is_draft and meta.origin_kind == "reference_standard"
         else mapping.reference_pack_sha256
     )
     return mapping.model_copy(

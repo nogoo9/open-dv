@@ -160,15 +160,27 @@ class DuckDbProverAdapter(IRRuntimeProver):
                 conn2.close()
 
         dyn_results = dict(schema_proof_results)
+        superseded_ri_rules: set[str] = set()
         for rule_id, r_res in real_data_proof_results.items():
             if r_res.status == "FAIL":
                 dyn_results[rule_id] = False
+            elif rule_id in ("DV-DYN-006", "DV-DYN-007") and r_res.status == "PASS_FULL":
+                # Pass 1 synthesizes per-table rows from bounded sample_values[:5] without FK joins;
+                # a PASS_FULL real-data proof verifies 100% of rows across all participating tables.
+                dyn_results[rule_id] = True
+                superseded_ri_rules.add(rule_id)
+
+        filtered_schema_ce = (
+            [ce for ce in counterexamples if ce.get("rule_id") not in superseded_ri_rules]
+            if superseded_ri_rules
+            else counterexamples
+        )
 
         return IRProverReport(
             dyn_results=dyn_results,
             ast_violations=ast_violations,
             empirical_smells=empirical_smells,
-            counterexamples=[*counterexamples, *real_counterexamples][:25],
+            counterexamples=[*filtered_schema_ce, *real_counterexamples][:25],
             schema_proof_results=schema_proof_results,
             real_data_proof_results=real_data_proof_results,
         )

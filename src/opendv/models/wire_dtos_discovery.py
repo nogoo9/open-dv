@@ -13,11 +13,14 @@ from opendv.models.diagnostics import (
     StrictModel,
     VerifierDiagnostic,
 )
+from opendv.models.grounding import GroundingPolicy, GroundingRequest
+from opendv.models.grounding_ext import PinnedGlossaryRevision
 from opendv.models.ontology import GraphAOntology
 from opendv.models.ontology_deltas import GroundingWaiverMixin, OntologyDelta
 from opendv.models.policy import CegarPolicy, ModelTier
 from opendv.models.project import (
     DiscoveryMode,
+    DomainMode,
     EvolutionLockSpec,
     OntologyProposalSpec,
     OntologyWaiverSpec,
@@ -103,6 +106,7 @@ class ProjectInitReq(StrictModel):
     workspace_seed_id: str | None = None
     baseline_content: str | None = None
     baseline_format: Literal["yaml", "json"] = "yaml"
+    domain_mode: DomainMode = "fibo"
 
     @field_validator("project_id")
     @classmethod
@@ -142,6 +146,8 @@ class SourceAttachReq(StrictModel):
     selected_tables: list[str] | None = None
     profile_timeout_seconds: int = Field(default=30, ge=1)
     wave_id: str | None = None
+    sidecar_paths: list[str] = Field(default_factory=list)
+    include_catalog_comments: bool = False
 
 
 class SourceReattachReq(StrictModel):
@@ -407,6 +413,130 @@ class OntologyBundleResp(StrictModel):
     evolution_locks: EvolutionLockSpec | None = None
 
 
+class HttpOntologyGroundReq(StrictModel):
+    """HTTP-edge grounding request enforcing <= 50 tables and <= 500 columns."""
+
+    request: GroundingRequest | None = None
+    doc_paths: list[str] = Field(default_factory=list, max_length=20)
+    project_id: str | None = None
+    knowledge_source: Literal["fibo", "glossary", "auto"] = "auto"
+    fibo_pack: str | None = None
+    glossary_path: str | None = None
+    policy: GroundingPolicy | None = None
+
+    @model_validator(mode="after")
+    def _validate_http_ground_req(self) -> HttpOntologyGroundReq:
+        for idx, doc_path in enumerate(self.doc_paths):
+            if not doc_path.strip():
+                raise ValueError(f"doc_paths[{idx}] must be non-blank")
+        if self.project_id is not None:
+            if not self.project_id.strip():
+                raise ValueError("project_id must be non-blank when provided")
+            if self.request is not None or self.doc_paths:
+                raise ValueError("project_id cannot be combined with request or doc_paths")
+        elif self.request is None and not self.doc_paths:
+            raise ValueError("Must specify project_id, request, or doc_paths")
+        has_glossary = self.glossary_path is not None
+        non_blank_glossary = has_glossary and bool((self.glossary_path or "").strip())
+        if has_glossary and not non_blank_glossary:
+            raise ValueError("glossary_path must be non-blank when provided")
+        if non_blank_glossary and "knowledge_source" not in self.model_fields_set:
+            self.knowledge_source = "glossary"
+        if (
+            self.knowledge_source == "glossary"
+            and self.project_id is None
+            and not non_blank_glossary
+        ):
+            raise ValueError("glossary_path must be non-blank when knowledge_source == 'glossary'")
+        if self.knowledge_source == "fibo" and has_glossary:
+            raise ValueError("glossary_path must be None when knowledge_source == 'fibo'")
+        if (
+            self.knowledge_source == "glossary"
+            and self.request is not None
+            and self.glossary_path is None
+        ):
+            raise ValueError(
+                "glossary_path must be non-blank when knowledge_source == 'glossary' "
+                "and request is provided"
+            )
+        if self.fibo_pack is not None and self.glossary_path is not None:
+            raise ValueError("Specify at most one of fibo_pack or glossary_path")
+        if self.request is not None:
+            if len(self.request.tables) > 50:
+                raise ValueError(
+                    f"HTTP grounding request tables ({len(self.request.tables)}) exceeds limit 50"
+                )
+            total_cols = sum(len(t.columns) for t in self.request.tables)
+            if total_cols > 500:
+                raise ValueError(
+                    f"HTTP grounding request total columns ({total_cols}) exceeds limit 500"
+                )
+            if self.policy is not None:
+                if "policy" in self.request.model_fields_set and self.policy != self.request.policy:
+                    raise ValueError(
+                        "Conflicting policy specified on HttpOntologyGroundReq and request.policy"
+                    )
+                self.request = self.request.model_copy(update={"policy": self.policy})
+        return self
+
+
+class GlossaryBootstrapReq(StrictModel):
+    """Request payload for POST /api/v1/projects/{id}/ontology/glossary/bootstrap."""
+
+    mode: Literal["cold_start", "additive_patch"] = "cold_start"
+
+
+class GlossaryApproveReq(StrictModel):
+    """Request payload for POST /api/v1/projects/{id}/ontology/glossary/approve."""
+
+    draft_yaml: str | None = None
+    approve_patch: bool = False
+    expected_draft_sha256: str = Field(min_length=64, max_length=64)
+    approved_by: str = Field(min_length=1)
+
+    @field_validator("approved_by")
+    @classmethod
+    def _validate_approved_by(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("approved_by must be non-blank")
+        return value
+
+
+class GlossaryApproveResp(StrictModel):
+    """Response payload for glossary approval, optionally carrying async resumed run_id."""
+
+    pinned_revision: PinnedGlossaryRevision
+    resumed_run_id: str | None = None
+
+
+class GlossaryRejectReq(StrictModel):
+    """Request payload for POST /api/v1/projects/{id}/ontology/glossary/reject."""
+
+    expected_draft_sha256: str = Field(min_length=64, max_length=64)
+    feedback: str = Field(min_length=5, max_length=2000)
+
+    @field_validator("feedback")
+    @classmethod
+    def _validate_feedback(cls, value: str) -> str:
+        if len(value.strip()) < 5:
+            raise ValueError("feedback must contain at least 5 non-whitespace characters")
+        return value
+
+
+class GlossaryConfirmReq(StrictModel):
+    """Request payload for POST /api/v1/projects/{id}/ontology/glossary/confirm."""
+
+    expected_glossary_sha256: str = Field(min_length=64, max_length=64)
+    confirmed_by: str = Field(min_length=1)
+
+    @field_validator("confirmed_by")
+    @classmethod
+    def _validate_confirmed_by(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("confirmed_by must be non-blank")
+        return value
+
+
 __all__ = [
     "AgentPackDetail",
     "AgentPackSummary",
@@ -421,9 +551,15 @@ __all__ = [
     "FiboMatchSpec",
     "FiboQueryReq",
     "FiboQueryResp",
+    "GlossaryApproveReq",
+    "GlossaryApproveResp",
+    "GlossaryBootstrapReq",
+    "GlossaryConfirmReq",
+    "GlossaryRejectReq",
     "HealthResp",
     "HoldAck",
     "HoldAnswersReq",
+    "HttpOntologyGroundReq",
     "ImageOcrResult",
     "OntologyBundleResp",
     "OntologyCommitReq",

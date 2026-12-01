@@ -44,6 +44,7 @@ from opendv.service.bundles.zip_guard import (
 )
 from opendv.service.os_platform import anchor_workspace_path, validate_workspace_containment
 from opendv.sources import validate_source_id_slug
+from opendv.sources.sidecar_dict import SidecarInput
 from opendv.verifier.ports import VerifierReport
 
 _SLUG_SANITIZE_RE = re.compile(r"[^A-Za-z0-9._-]+")
@@ -461,6 +462,34 @@ def read_trusted_guide_file(guide_path: Path | str, ws_root: Path) -> str:
     return text
 
 
+def resolve_sidecar_inputs(
+    sidecar_paths: Sequence[SidecarInput],
+    *,
+    workspace_root: Path | str | None,
+    allowed_roots: Sequence[Path | str] | None,
+) -> list[SidecarInput]:
+    """Validate and resolve stateless sidecar paths against workspace containment."""
+    resolved: list[SidecarInput] = []
+    for entry in sidecar_paths:
+        if isinstance(entry, tuple):
+            resolved.append((entry[0], entry[1]))
+            continue
+        cand = Path(entry)
+        if not cand.is_absolute() and workspace_root is not None:
+            cand = Path(workspace_root) / cand
+        if allowed_roots is not None:
+            cand = validate_workspace_containment(cand, allowed_roots=allowed_roots)
+        else:
+            cand = cand.resolve()
+        if not cand.is_file():
+            raise OpenDVError(
+                f"Sidecar file '{entry}' does not exist.",
+                error_code=ErrorCode.RESOURCE_NOT_FOUND,
+            )
+        resolved.append(cand)
+    return resolved
+
+
 __all__ = [
     "build_inv05_failure_result",
     "build_model_spec_payload",
@@ -473,5 +502,6 @@ __all__ = [
     "merge_profile_bundle",
     "parse_source_entries",
     "read_trusted_guide_file",
+    "resolve_sidecar_inputs",
     "validate_preferences_governance",
 ]

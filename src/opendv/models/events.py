@@ -3,12 +3,22 @@
 from __future__ import annotations
 
 from decimal import Decimal
-from typing import Any, Literal
+from typing import Any, Final, Literal
 from uuid import uuid4
 
 from pydantic import Field, model_validator
 
 from opendv.models.diagnostics import ClarificationQuestion, HorizonQuestion, StrictModel
+
+GLOSSARY_AUDIT_EVENT_TYPES: Final[frozenset[str]] = frozenset(
+    {
+        "GLOSSARY_DRAFT_GENERATED",
+        "GLOSSARY_PATCH_PROPOSED",
+        "GLOSSARY_PINNED",
+        "GLOSSARY_DRAFT_REJECTED",
+        "GLOSSARY_IMPORT_CONFIRMED",
+    }
+)
 
 RunStep = Literal["step4", "step6"]
 RunEventType = Literal[
@@ -84,6 +94,7 @@ class GroundingReceipt(StrictModel):
     mapping_type: Literal["skos:exactMatch", "skos:closeMatch", "skos:relatedMatch"]
     table_anchor_uri: str | None = None
     provenance: Literal["server_verified", "imported_unverified"] = "server_verified"
+    knowledge_source_kind: Literal["fibo", "pinned_glossary"] = "fibo"
 
     @model_validator(mode="after")
     def _validate_target_fields(self) -> GroundingReceipt:
@@ -190,6 +201,7 @@ class RunEventLogPage(StrictModel):
 
 
 __all__ = [
+    "GLOSSARY_AUDIT_EVENT_TYPES",
     "AuditLogRecord",
     "ControlSignalRecord",
     "ExternalMcpReceipt",

@@ -16,6 +16,7 @@ from opendv.models.errors import ErrorCode, OpenDVError
 from opendv.models.project import WINDOWS_RESERVED_NAMES
 from opendv.models.sources import SourceSummary
 from opendv.models.wire_dtos_discovery import ProjectImportPathReq, SourceReattachReq
+from opendv.service._mcp_ports import load_source_profiles_for_wave
 from opendv.service.app_service import OpenDVService
 from opendv.service.bundles.zip_guard import (
     build_stop_roots,
@@ -486,10 +487,59 @@ def dual_request_body_openapi(
     }
 
 
+_HTTP_MAX_GROUND_TABLES = 50
+_HTTP_MAX_GROUND_COLUMNS = 500
+
+
+def ensure_project_idle(service: OpenDVService, project_id: str) -> None:
+    """Verify the project exists and holds no active job lease (409 otherwise)."""
+    proj = service.get_project(project_id)
+    if proj.has_active_lease:
+        raise OpenDVError(
+            f"Project '{project_id}' has an active job lease.",
+            error_code=ErrorCode.PROJECT_JOB_ACTIVE,
+        )
+
+
+def enforce_if_match_sha256(if_match: str | None, expected_sha256: str) -> None:
+    """Validate optional HTTP If-Match ETag header against expected revision SHA-256."""
+    if if_match is None:
+        return
+    cleaned = if_match.strip()
+    if cleaned.startswith(("W/", "w/")):
+        cleaned = cleaned[2:].strip()
+    cleaned = cleaned.strip('"').strip()
+    if not cleaned or cleaned.lower() != expected_sha256.strip().lower():
+        raise OpenDVError(
+            "If-Match header does not match expected revision SHA-256.",
+            error_code=ErrorCode.REVISION_CONFLICT,
+        )
+
+
+def enforce_http_project_ground_bounds(service: OpenDVService, project_id: str) -> None:
+    """Enforce HTTP 50-table / 500-column ceiling across attached source profiles."""
+    _, profiles = load_source_profiles_for_wave(service.project_service, project_id)
+    table_count = 0
+    col_count = 0
+    for prof in profiles:
+        table_count += len(prof.tables)
+        col_count += sum(len(t.columns) for t in prof.tables)
+    if table_count > _HTTP_MAX_GROUND_TABLES or col_count > _HTTP_MAX_GROUND_COLUMNS:
+        raise OpenDVError(
+            f"HTTP project grounding bounds exceeded ({table_count} tables, {col_count} columns; "
+            f"max {_HTTP_MAX_GROUND_TABLES} tables / {_HTTP_MAX_GROUND_COLUMNS} columns). "
+            "Use local CLI `opendv ontology ground --project` for larger catalogs.",
+            error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
+        )
+
+
 __all__ = [
     "dual_request_body_openapi",
     "enforce_api_workspace_path",
     "enforce_grounding_asset_path",
+    "enforce_http_project_ground_bounds",
+    "enforce_if_match_sha256",
+    "ensure_project_idle",
     "get_service",
     "get_task_manager",
     "handle_project_import",

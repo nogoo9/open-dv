@@ -485,6 +485,10 @@ class FiboPackQueryAdapter:
     def loader(self) -> FiboReferenceOntologyLoader:
         return self._loader
 
+    @property
+    def pack_sha256(self) -> str:
+        return self._loader.pack_sha256
+
     def lookup_concept(self, uri: str) -> dict[str, Any] | None:
         return self._loader.lookup_by_uri(uri)
 

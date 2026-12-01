@@ -455,3 +455,111 @@ def test_ont_ap_004_asymmetric_fk_orphan_and_dv_ap_010_simple_case() -> None:
         }
     )
     assert any(d.rule_id == "DV-AP-010" for d in lint_vault_antipatterns(ir_case))
+
+
+def test_dv_ap_009_flags_pii_hub_business_key_and_supports_waiver() -> None:
+    """DV-AP-009 flags PII columns used as Hub business keys and allows Steward waiver."""
+    prof = SourceProfile(
+        source_id="src_hr",
+        schema_fingerprint="fp-hr-pii-bk",
+        table_count=1,
+        tables=[
+            TableProfile(
+                table_id="src_hr:employees",
+                table_name="employees",
+                row_count_est=10,
+                columns=[
+                    ColumnProfile(
+                        col_name="ssn",
+                        sql_type="VARCHAR(11)",
+                        nullable=False,
+                        is_pk=True,
+                        pk_ord=1,
+                        null_ratio=0.0,
+                        distinct_count_est=10,
+                        pii_tags=[],
+                    ),
+                    ColumnProfile(
+                        col_name="contact_handle",
+                        sql_type="VARCHAR(120)",
+                        nullable=False,
+                        is_pk=False,
+                        null_ratio=0.0,
+                        distinct_count_est=10,
+                        pii_tags=["EMAIL"],
+                    ),
+                ],
+            )
+        ],
+    )
+    draft = DraftVaultIR(
+        project_id="v6b_hub_pii",
+        ontology_version="1.0.0",
+        wave_number=1,
+        hubs=[
+            DraftHubSpec(
+                hub_name="hub_employee_ssn",
+                key_tier="TIER_2_ENTERPRISE_SOR",
+                business_keys=[
+                    BusinessKeyPart(
+                        table_id="src_hr:employees",
+                        col_name="ssn",
+                        source_id="src_hr",
+                        key_tier="TIER_2_ENTERPRISE_SOR",
+                        bkcc_value="HR",
+                    )
+                ],
+                source_bindings=[
+                    DraftSourceBinding(
+                        source_id="src_hr",
+                        table_id="src_hr:employees",
+                        col_mappings={"ssn": "ssn"},
+                    )
+                ],
+            ),
+            DraftHubSpec(
+                hub_name="hub_employee_contact",
+                key_tier="TIER_2_ENTERPRISE_SOR",
+                business_keys=[
+                    BusinessKeyPart(
+                        table_id="src_hr:employees",
+                        col_name="contact_handle",
+                        source_id="src_hr",
+                        key_tier="TIER_2_ENTERPRISE_SOR",
+                        bkcc_value="HR",
+                    )
+                ],
+                source_bindings=[
+                    DraftSourceBinding(
+                        source_id="src_hr",
+                        table_id="src_hr:employees",
+                        col_mappings={"contact_handle": "contact_handle"},
+                    )
+                ],
+            ),
+        ],
+    )
+    _, ir, _ = run_l1_codemods(draft, profiles=[prof])
+    diags = lint_vault_antipatterns(ir, [prof])
+    ap009_entities = {d.entity_name for d in diags if d.rule_id == "DV-AP-009"}
+    assert ap009_entities == {"hub_employee_ssn", "hub_employee_contact"}
+
+    waivers = [
+        AntiPatternJustification(
+            waiver_id="W-HUB-PII-1",
+            rule_id="DV-AP-009",
+            entity_name="hub_employee_ssn",
+            rationale="Legacy HR feed has no non-PII natural key; tokenized in Z1.",
+            actor="human",
+        ),
+        AntiPatternJustification(
+            waiver_id="W-HUB-PII-2",
+            rule_id="DV-AP-009",
+            entity_name="hub_employee_contact",
+            rationale="Tokenized handle approved by Steward.",
+            actor="human",
+        ),
+    ]
+    fail_cnt, waived_cnt, _ = evaluate_v6b_accounting(diags, justifications=waivers)
+    assert fail_cnt == 0
+    assert waived_cnt == 2

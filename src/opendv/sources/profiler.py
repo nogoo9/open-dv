@@ -5,9 +5,6 @@ from __future__ import annotations
 import collections
 import concurrent.futures
 import hashlib
-import itertools
-import math
-import re
 import secrets
 from collections.abc import Mapping, Sequence
 from typing import Any
@@ -16,7 +13,6 @@ from opendv.grounding.structured.profiler import compute_column_shape_stats
 from opendv.models.errors import ErrorCode, OpenDVError
 from opendv.models.modeling_preferences import (
     SURROGATE_BK_RE,
-    ColumnFormatShape,
     ValueFreqItem,
 )
 from opendv.models.sources import (
@@ -26,36 +22,29 @@ from opendv.models.sources import (
     TablePreviewPage,
     TableProfile,
 )
+from opendv.sources._profiler_helpers import (
+    ProfileWithMetadataResult,
+    _classify_format_shape,
+    _compute_surrogate_score,
+    build_combined_descriptions,
+    collect_local_target_key_digests,
+)
 from opendv.sources.adapters import RawColumnData, RawTableData, extract_structured_source
 from opendv.sources.clustering import cluster_tables
-from opendv.sources.containment import compute_pk_containment_overlaps
+from opendv.sources.containment import compute_pk_containment_overlaps_with_diagnostics
 from opendv.sources.pii import (
     MASKED_PII_TOKEN,
-    RE_EMAIL,
     detect_pii_in_column_name,
     detect_pii_in_value,
     mask_cell_value,
     redact_pii_value_frequencies,
     tokenize_row_pii,
 )
+from opendv.sources.sidecar_dict import SidecarInput
 
 MAX_SAMPLE_VALUES: int = 5
 SHAPE_SAMPLE_LIMIT: int = 200
 _MAX_PROVING_SAMPLE_ROWS: int = 5000
-
-_UUID_RE = re.compile(
-    r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
-)
-_ISO_TS_RE = re.compile(
-    r"^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?$"
-)
-_ISO_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
-_INT_RE = re.compile(r"^-?\d+$")
-_DECIMAL_RE = re.compile(r"^-?\d+\.\d+$")
-_NUM_RE = re.compile(r"^-?\d+(?:\.\d+)?$")
-_CODE_UPPER_RE = re.compile(r"^(?=.*[A-Z])[A-Z0-9][A-Z0-9_/-]{0,31}$")
-_FLOAT_SQL_BASES = frozenset({"DECIMAL", "NUMERIC", "DOUBLE", "FLOAT", "REAL", "NUMBER"})
-_SEMANTIC_DELIMITERS = ("-", "_", "/", ".")
 _NON_BK_SHAPES = frozenset({"ISO_DATE", "ISO_TIMESTAMP", "DECIMAL", "FREE_TEXT"})
 
 
@@ -69,61 +58,6 @@ def _compute_schema_fingerprint(tables: Sequence[TableProfile]) -> str:
                 f"{col.pk_ord}:{col.fk_ref}:{','.join(sorted(col.pii_tags))}\n".encode()
             )
     return h.hexdigest()
-
-
-def _classify_format_shape(values: Sequence[str], sql_type: str) -> ColumnFormatShape:
-    non_empty = [v.strip() for v in values if v and v.strip()]
-    if not non_empty:
-        return "MIXED"
-    n = len(non_empty)
-    min_match = math.ceil(0.8 * n)
-
-    if sum(1 for v in non_empty if _UUID_RE.fullmatch(v)) >= min_match:
-        return "UUID"
-    if sum(1 for v in non_empty if _ISO_TS_RE.fullmatch(v)) >= min_match:
-        return "ISO_TIMESTAMP"
-    if sum(1 for v in non_empty if _ISO_DATE_RE.fullmatch(v)) >= min_match:
-        return "ISO_DATE"
-    if sum(1 for v in non_empty if RE_EMAIL.fullmatch(v)) >= min_match:
-        return "EMAIL"
-    if sum(1 for v in non_empty if _NUM_RE.fullmatch(v)) >= min_match:
-        base_type = sql_type.strip().upper().split("(", 1)[0].strip()
-        if any(_DECIMAL_RE.fullmatch(v) for v in non_empty) or base_type in _FLOAT_SQL_BASES:
-            return "DECIMAL"
-        if sum(1 for v in non_empty if _INT_RE.fullmatch(v)) >= min_match:
-            return "INT_SEQ"
-    if sum(1 for v in non_empty if _CODE_UPPER_RE.fullmatch(v)) >= min_match:
-        return "CODE_UPPER"
-    if sum(1 for v in non_empty if any(ch.isspace() for ch in v) or len(v) > 32) >= min_match:
-        return "FREE_TEXT"
-    return "MIXED"
-
-
-def _compute_surrogate_score(
-    col_name: str,
-    format_shape: ColumnFormatShape,
-    non_null_vals: Sequence[str],
-) -> float:
-    score = 0.0
-    if SURROGATE_BK_RE.fullmatch(col_name.strip()):
-        score += 0.50
-
-    if format_shape == "UUID":
-        score += 0.30
-    elif format_shape == "INT_SEQ":
-        ints = [int(v.strip()) for v in non_null_vals if _INT_RE.fullmatch(v.strip())]
-        if len(ints) >= 2 and (
-            all(a < b for a, b in itertools.pairwise(ints))
-            or all(a > b for a, b in itertools.pairwise(ints))
-        ):
-            score += 0.30
-
-    if non_null_vals and not any(
-        delim in v for v in non_null_vals for delim in _SEMANTIC_DELIMITERS
-    ):
-        score += 0.20
-
-    return round(min(1.0, score), 4)
 
 
 def _build_column_profile(
@@ -354,7 +288,7 @@ def profile_source(
     )
 
 
-def profile_source_with_samples(
+def profile_source_with_metadata(
     source_id: str,
     kind: SourceKind,
     uri_or_path: str,
@@ -367,8 +301,10 @@ def profile_source_with_samples(
     real_row_proving: bool = True,
     pii_salt: bytes | str | None = None,
     access_token: str | None = None,
-) -> tuple[SourceProfile, dict[str, list[dict[str, Any]]], dict[str, bool]]:
-    """Profile a structured source and return bounded PII-tokenized proving sample rows."""
+    sidecar_paths: Sequence[SidecarInput] = (),
+    include_catalog_comments: bool = False,
+) -> ProfileWithMetadataResult:
+    """Profile a source with proving samples, local target_key_digests, and descriptions."""
     if (
         isinstance(proving_sample_rows, bool)
         or proving_sample_rows < 1
@@ -381,17 +317,45 @@ def profile_source_with_samples(
         )
 
     if not real_row_proving:
-        profile = profile_source(
-            source_id,
+        raw_tables_off: list[RawTableData] = _run_with_timeout(
+            profile_timeout_seconds,
+            extract_structured_source,
             kind,
             uri_or_path,
             options=options,
             secret_refs=secret_refs,
             selected_tables=selected_tables,
-            profile_timeout_seconds=profile_timeout_seconds,
             access_token=access_token,
+            sample_limit=MAX_SAMPLE_VALUES,
+            preview_offset=0,
+            preview_limit=MAX_SAMPLE_VALUES,
+            shape_sample_limit=SHAPE_SAMPLE_LIMIT,
         )
-        return profile, {}, {}
+        clustered_off = _assign_clusters(
+            [_to_table_profile(source_id, rt, include_shape_stats=True) for rt in raw_tables_off]
+        )
+        prof_off = SourceProfile(
+            source_id=source_id,
+            schema_fingerprint=_compute_schema_fingerprint(clustered_off),
+            table_count=len(clustered_off),
+            tables=clustered_off,
+        )
+        cat_bundle_off, sc_rep_off = build_combined_descriptions(
+            source_id,
+            raw_tables_off,
+            clustered_off,
+            include_catalog_comments=include_catalog_comments,
+            sidecar_paths=sidecar_paths,
+        )
+        return ProfileWithMetadataResult(
+            profile=prof_off,
+            rows_by_table={},
+            sample_flags={},
+            table_target_key_digests={},
+            catalog_description_bundle=cat_bundle_off,
+            sidecar_report=sc_rep_off,
+            containment_diagnostics=None,
+        )
 
     raw_tables: list[RawTableData] = _run_with_timeout(
         profile_timeout_seconds,
@@ -445,14 +409,77 @@ def profile_source_with_samples(
         table_count=len(clustered_tables),
         tables=clustered_tables,
     )
-    if len(clustered_tables) >= 2:
-        overlaps = compute_pk_containment_overlaps(
-            [profile], rows_by_table, table_sample_flags=sample_flags
+
+    target_digests, capped_table_ids = collect_local_target_key_digests(
+        kind,
+        uri_or_path,
+        clustered_tables,
+        sample_flags,
+        effective_salt=effective_salt,
+        timeout_seconds=profile_timeout_seconds,
+        run_with_timeout_fn=_run_with_timeout,
+    )
+
+    containment_diag = None
+    if len(clustered_tables) >= 1:
+        overlaps, containment_diag = compute_pk_containment_overlaps_with_diagnostics(
+            [profile],
+            rows_by_table,
+            table_sample_flags=sample_flags,
+            target_key_digests_by_table=target_digests,
+            digest_salt=effective_salt,
+            capped_target_tables=capped_table_ids,
         )
         if overlaps:
             profile = profile.model_copy(update={"pk_containment_overlaps": overlaps})
 
-    return profile, rows_by_table, sample_flags
+    cat_bundle, sidecar_report = build_combined_descriptions(
+        source_id,
+        raw_tables,
+        clustered_tables,
+        include_catalog_comments=include_catalog_comments,
+        sidecar_paths=sidecar_paths,
+    )
+    return ProfileWithMetadataResult(
+        profile=profile,
+        rows_by_table=rows_by_table,
+        sample_flags=sample_flags,
+        table_target_key_digests=target_digests,
+        catalog_description_bundle=cat_bundle,
+        sidecar_report=sidecar_report,
+        containment_diagnostics=containment_diag,
+    )
+
+
+def profile_source_with_samples(
+    source_id: str,
+    kind: SourceKind,
+    uri_or_path: str,
+    *,
+    options: Mapping[str, Any] | None = None,
+    secret_refs: Sequence[str] = (),
+    selected_tables: Sequence[str] | None = None,
+    profile_timeout_seconds: int = 30,
+    proving_sample_rows: int = 200,
+    real_row_proving: bool = True,
+    pii_salt: bytes | str | None = None,
+    access_token: str | None = None,
+) -> tuple[SourceProfile, dict[str, list[dict[str, Any]]], dict[str, bool]]:
+    """Profile a structured source and return bounded PII-tokenized proving sample rows."""
+    res = profile_source_with_metadata(
+        source_id,
+        kind,
+        uri_or_path,
+        options=options,
+        secret_refs=secret_refs,
+        selected_tables=selected_tables,
+        profile_timeout_seconds=profile_timeout_seconds,
+        proving_sample_rows=proving_sample_rows,
+        real_row_proving=real_row_proving,
+        pii_salt=pii_salt,
+        access_token=access_token,
+    )
+    return res.profile, res.rows_by_table, res.sample_flags
 
 
 def preview_table(
@@ -518,7 +545,9 @@ def preview_table(
 __all__ = [
     "MAX_SAMPLE_VALUES",
     "SHAPE_SAMPLE_LIMIT",
+    "ProfileWithMetadataResult",
     "preview_table",
     "profile_source",
+    "profile_source_with_metadata",
     "profile_source_with_samples",
 ]

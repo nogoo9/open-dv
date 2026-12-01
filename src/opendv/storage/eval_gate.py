@@ -7,6 +7,7 @@ and sibling storage modules.
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import subprocess
 from collections.abc import Mapping, Sequence
@@ -31,7 +32,7 @@ from opendv.models.vault_ir_certified import (
 from opendv.storage._eval_runtime import run_eval_runtime_checks
 from opendv.storage.dialects import SQL_TARGET_IDS, get_dialect_profile
 from opendv.storage.sql_ast_verifier import SqlAstVerifier
-from opendv.storage.sql_compiler.ddl_builders import planned_exclusion_sets
+from opendv.storage.sql_compiler.ddl_builders import planned_exclusion_sets, qualify_name
 from opendv.storage.sql_compiler.dialect_hashing import compile_hash_recipe_sql
 
 
@@ -417,8 +418,15 @@ class TargetEvalGate:
                     stripped = "\n".join(
                         ln for ln in raw_sql.splitlines() if "{{ config(" not in ln
                     )
-                    stripped = stripped.replace("{{ source('bronze', '", "bronze.").replace(
-                        "') }}", ""
+                    stripped = re.sub(
+                        r"\{\{\s*source\(\s*'bronze'\s*,\s*'((?:\\.|[^'\\])*)'\s*\)\s*\}\}",
+                        lambda m: qualify_name(
+                            "Z0",
+                            re.sub(r"\\(.)", lambda um: um.group(1), m.group(1)),
+                            {},
+                            dbt_sql_dialect,
+                        ),
+                        stripped,
                     )
                     diags = self._ast_verifier.verify_sql(stripped, dbt_sql_dialect, ir=ir)
                     errors.extend(f"{rel}: {d.message}" for d in diags)

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import os
 import shutil
@@ -10,6 +11,13 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal
 
+from opendv.agents._subprocess_mcp import (
+    _extract_cli_error_text,
+    _is_transient_agy_init_error,
+    _prepare_agy_workspace_mcp,
+    build_broker_mcp_config_json,
+    build_empty_mcp_config_json,
+)
 from opendv.agents.cli_subprocess_base import (
     _MAX_CLI_FLAG_CHARS,
     IsolatedTempCwd,
@@ -41,70 +49,6 @@ from opendv.models.project import HarnessProvider
 
 CliProvider = Literal["agy", "claude-cli"]
 SubprocessStreamFn = Callable[..., AsyncIterator[str]]
-
-
-def build_empty_mcp_config_json() -> str:
-    """Return canonical empty MCP config JSON for Step 6 zero-tool isolation."""
-    return json.dumps({"mcpServers": {}}, separators=(",", ":"))
-
-
-def build_broker_mcp_config_json(
-    broker_url: str,
-    *,
-    role_kind: RoleKind,
-    format_kind: Literal["claude_cli", "agy"] = "claude_cli",
-) -> str:
-    """Build Step 4 MCP broker JSON referencing the role-scoped bearer env var."""
-    if role_kind == "none":
-        return build_empty_mcp_config_json()
-    token_env = "OPENDV_MCP_COORD_TOKEN" if role_kind == "coord" else "OPENDV_MCP_SCOUT_TOKEN"
-    headers = {"Authorization": f"Bearer ${{{token_env}}}"}
-    entry: dict[str, Any] = (
-        {"serverUrl": broker_url, "headers": headers}
-        if format_kind == "agy"
-        else {"type": "http", "url": broker_url, "headers": headers}
-    )
-    return json.dumps({"mcpServers": {"opendv_broker": entry}}, separators=(",", ":"))
-
-
-def _prepare_agy_workspace_mcp(
-    temp_cwd: Path,
-    *,
-    broker_url: str | None,
-    step: RunStep,
-    role_kind: RoleKind,
-) -> Path | None:
-    if step != "step4" or role_kind == "none" or not broker_url:
-        return None
-    agents_dir = temp_cwd / ".agents"
-    agents_dir.mkdir(parents=True, exist_ok=True)
-    (agents_dir / "mcp_config.json").write_text(
-        build_broker_mcp_config_json(broker_url, role_kind=role_kind, format_kind="agy"),
-        encoding="utf-8",
-    )
-    settings_path = temp_cwd / ".opendv_agy_settings.json"
-    settings_path.write_text(
-        json.dumps(
-            {
-                "permissions": {
-                    "allow": ["mcp(opendv_broker/*)"],
-                    "deny": [
-                        "run_command",
-                        "read_file",
-                        "write_file",
-                        "edit_file",
-                        "list_dir",
-                        "grep_search",
-                        "find_by_name",
-                    ],
-                }
-            },
-            separators=(",", ":"),
-        ),
-        encoding="utf-8",
-    )
-    return settings_path
-
 
 _redact_telemetry_text = redact_telemetry_text
 _build_turn_prompt = build_stateless_turn_prompt
@@ -253,20 +197,6 @@ def resolve_cli_binary(
     )
 
 
-def _extract_cli_error_text(payload: Mapping[str, Any] | None) -> str:
-    if not isinstance(payload, Mapping):
-        return ""
-    for key in ("error", "message", "result", "response"):
-        val = payload.get(key)
-        if isinstance(val, str) and val.strip():
-            return val.strip()
-        if isinstance(val, Mapping):
-            nested = _extract_cli_error_text(val)
-            if nested:
-                return nested
-    return ""
-
-
 class SubprocessHarnessRunner(AgentHarnessPort):
     """Production CLI subprocess implementation of AgentHarnessPort for agy and claude-cli."""
 
@@ -360,7 +290,7 @@ class SubprocessHarnessRunner(AgentHarnessPort):
         )
         if (
             self._provider == "agy"
-            and request.agent_id == "grounding-reranker"
+            and request.agent_id in ("grounding-reranker", "glossary-bootstrapper")
             and resolved.source == "default"
         ):
             resolved = resolved.model_copy(update={"model_id": "gemini-3.8-flash-low"})
@@ -392,168 +322,199 @@ class SubprocessHarnessRunner(AgentHarnessPort):
         tool_events: list[dict[str, Any]] = []
         run_state: dict[str, Any] = {"returncode": 0, "stdout": "", "stderr": ""}
         last_result_payload: dict[str, Any] | None = None
-        seen_fine = False
+        max_init_attempts = 3 if self._provider == "agy" else 1
 
-        with IsolatedTempCwd() as temp_cwd:
-            schema_file: Path | None = None
-            inline_agy_schema: str | None = None
-            has_agy_broker = (
-                self._provider == "agy"
-                and request.step == "step4"
-                and role_kind != "none"
-                and bool(request.broker_url)
-            )
-            if schema_json and self._provider == "agy":
-                is_complex_schema = (
-                    has_agy_broker
-                    or len(schema_json) > 4096
-                    or '"$ref":"#/$defs/ArrayType"' in schema_json
-                    or '"$ref":"#/$defs/MapType"' in schema_json
+        for init_attempt in range(max_init_attempts):
+            thought_deltas = []
+            text_deltas = []
+            tool_events = []
+            run_state = {"returncode": 0, "stdout": "", "stderr": ""}
+            last_result_payload = None
+            seen_fine = False
+
+            with IsolatedTempCwd() as temp_cwd:
+                schema_file: Path | None = None
+                inline_agy_schema: str | None = None
+                has_agy_broker = (
+                    self._provider == "agy"
+                    and request.step == "step4"
+                    and role_kind != "none"
+                    and bool(request.broker_url)
                 )
-                if is_complex_schema:
-                    inline_agy_schema = schema_json
+                if schema_json and self._provider == "agy":
+                    is_complex_schema = (
+                        has_agy_broker
+                        or len(schema_json) > 4096
+                        or '"$ref":"#/$defs/ArrayType"' in schema_json
+                        or '"$ref":"#/$defs/MapType"' in schema_json
+                    )
+                    if is_complex_schema:
+                        inline_agy_schema = schema_json
+                    else:
+                        schema_file = temp_cwd / "schema.json"
+                        schema_file.write_text(schema_json, encoding="utf-8")
+
+                if self._provider == "agy":
+                    agy_settings = _prepare_agy_workspace_mcp(
+                        temp_cwd,
+                        broker_url=request.broker_url,
+                        step=request.step,
+                        role_kind=role_kind,
+                    )
+                    full_prompt = _build_turn_prompt(request, inline_schema_json=inline_agy_schema)
+                    cmd, stdin_text = build_agy_command(
+                        binary,
+                        model_id=resolved.model_id,
+                        prompt=full_prompt,
+                        json_schema_path=str(schema_file) if schema_file else None,
+                        settings_path=str(agy_settings) if agy_settings else None,
+                    )
                 else:
-                    schema_file = temp_cwd / "schema.json"
-                    schema_file.write_text(schema_json, encoding="utf-8")
+                    mcp_path = temp_cwd / "mcp_config.json"
+                    if request.step == "step4" and request.broker_url:
+                        mcp_json = build_broker_mcp_config_json(
+                            request.broker_url, role_kind=role_kind
+                        )
+                    else:
+                        mcp_json = build_empty_mcp_config_json()
+                    mcp_path.write_text(mcp_json, encoding="utf-8")
+                    turn_prompt = build_stateless_turn_prompt(request, include_system=False)
+                    effort = str(self._env.get("OPENDV_CLAUDE_EFFORT") or "low").strip().lower()
+                    cmd, stdin_text = build_claude_cli_command(
+                        binary,
+                        model_id=resolved.model_id,
+                        step=request.step,
+                        mcp_config_path=str(mcp_path),
+                        prompt=turn_prompt,
+                        system_prompt=request.system_instructions,
+                        json_schema_arg=schema_json,
+                        effort=effort or "low",
+                        role_kind=role_kind,
+                    )
 
-            if self._provider == "agy":
-                agy_settings = _prepare_agy_workspace_mcp(
-                    temp_cwd,
-                    broker_url=request.broker_url,
-                    step=request.step,
-                    role_kind=role_kind,
+                async for line in self._stream_fn(
+                    cmd,
+                    input_text=stdin_text,
+                    env=child_env,
+                    cwd=temp_cwd,
+                    timeout_seconds=float(request.budget.timeout_seconds),
+                    state_out=run_state,
+                    cli_label=f"{self._provider} CLI",
+                ):
+                    for tev in parse_ndjson_step_events(line):
+                        tool_events.append(tev)
+                        if tev["kind"] == "TOOL_CALL":
+                            self._emit(
+                                event_sink,
+                                seq_ref,
+                                request,
+                                "TOOL_CALL",
+                                {
+                                    "tool_name": tev["tool_name"],
+                                    "args_redacted": _redact_telemetry_text(
+                                        json.dumps(tev["tool_args"], separators=(",", ":"))
+                                    ),
+                                },
+                            )
+                        elif tev["kind"] == "TOOL_RESULT":
+                            self._emit(
+                                event_sink,
+                                seq_ref,
+                                request,
+                                "TOOL_RESULT",
+                                {
+                                    "tool_name": tev["tool_name"],
+                                    "ok": tev["ok"],
+                                    "summary": _redact_telemetry_text(str(tev["summary"])),
+                                },
+                            )
+                    t_chunks, c_chunks, res_obj, is_fine = parse_ndjson_stream_line(
+                        line,
+                        seen_fine_grained_deltas=seen_fine,
+                    )
+                    if is_fine:
+                        seen_fine = True
+                    for tc in t_chunks:
+                        thought_deltas.append(tc)
+                        self._emit(
+                            event_sink,
+                            seq_ref,
+                            request,
+                            "THOUGHT_DELTA",
+                            {"delta_text": _redact_telemetry_text(tc)},
+                        )
+                    for cc in c_chunks:
+                        text_deltas.append(cc)
+                        self._emit(
+                            event_sink,
+                            seq_ref,
+                            request,
+                            "TEXT_DELTA",
+                            {"delta_text": _redact_telemetry_text(cc)},
+                        )
+                    if res_obj is not None:
+                        last_result_payload = dict(res_obj)
+
+            if int(run_state.get("returncode") or 0) != 0:
+                raw_stderr = str(run_state.get("stderr") or "").strip()
+                payload_err = _extract_cli_error_text(last_result_payload)
+                raw_stdout = str(run_state.get("stdout") or "").strip()
+                parts = [p for p in (raw_stderr, payload_err) if p]
+                err_msg = (
+                    " | ".join(parts)
+                    if parts
+                    else (raw_stdout or f"exit {run_state['returncode']}")
                 )
-                full_prompt = _build_turn_prompt(request, inline_schema_json=inline_agy_schema)
-                cmd, stdin_text = build_agy_command(
-                    binary,
-                    model_id=resolved.model_id,
-                    prompt=full_prompt,
-                    json_schema_path=str(schema_file) if schema_file else None,
-                    settings_path=str(agy_settings) if agy_settings else None,
+                if (
+                    init_attempt + 1 < max_init_attempts
+                    and not thought_deltas
+                    and not text_deltas
+                    and not tool_events
+                    and not is_auth_error(err_msg, provider=self._provider)
+                    and _is_transient_agy_init_error(err_msg)
+                ):
+                    await asyncio.sleep(1.5 * (init_attempt + 1))
+                    continue
+                err_code = (
+                    ErrorCode.AGENT_NOT_CONFIGURED
+                    if is_auth_error(err_msg, provider=self._provider)
+                    else ErrorCode.AGENT_EXECUTION_FAILED
                 )
-            else:
-                mcp_path = temp_cwd / "mcp_config.json"
-                if request.step == "step4" and request.broker_url:
-                    mcp_json = build_broker_mcp_config_json(request.broker_url, role_kind=role_kind)
-                else:
-                    mcp_json = build_empty_mcp_config_json()
-                mcp_path.write_text(mcp_json, encoding="utf-8")
-                turn_prompt = build_stateless_turn_prompt(request, include_system=False)
-                effort = str(self._env.get("OPENDV_CLAUDE_EFFORT") or "low").strip().lower()
-                cmd, stdin_text = build_claude_cli_command(
-                    binary,
-                    model_id=resolved.model_id,
-                    step=request.step,
-                    mcp_config_path=str(mcp_path),
-                    prompt=turn_prompt,
-                    system_prompt=request.system_instructions,
-                    json_schema_arg=schema_json,
-                    effort=effort or "low",
-                    role_kind=role_kind,
+                raise OpenDVError(
+                    f"{self._provider} CLI failed: {_redact_telemetry_text(err_msg)[:300]}",
+                    error_code=err_code,
+                    run_id=request.run_id,
                 )
 
-            async for line in self._stream_fn(
-                cmd,
-                input_text=stdin_text,
-                env=child_env,
-                cwd=temp_cwd,
-                timeout_seconds=float(request.budget.timeout_seconds),
-                state_out=run_state,
+            payload = last_result_payload or extract_json_from_stdout(
+                str(run_state.get("stdout") or ""),
                 cli_label=f"{self._provider} CLI",
-            ):
-                for tev in parse_ndjson_step_events(line):
-                    tool_events.append(tev)
-                    if tev["kind"] == "TOOL_CALL":
-                        self._emit(
-                            event_sink,
-                            seq_ref,
-                            request,
-                            "TOOL_CALL",
-                            {
-                                "tool_name": tev["tool_name"],
-                                "args_redacted": _redact_telemetry_text(
-                                    json.dumps(tev["tool_args"], separators=(",", ":"))
-                                ),
-                            },
-                        )
-                    elif tev["kind"] == "TOOL_RESULT":
-                        self._emit(
-                            event_sink,
-                            seq_ref,
-                            request,
-                            "TOOL_RESULT",
-                            {
-                                "tool_name": tev["tool_name"],
-                                "ok": tev["ok"],
-                                "summary": _redact_telemetry_text(str(tev["summary"])),
-                            },
-                        )
-                t_chunks, c_chunks, res_obj, is_fine = parse_ndjson_stream_line(
-                    line,
-                    seen_fine_grained_deltas=seen_fine,
+                primary_text_key="result" if self._provider == "claude-cli" else "response",
+            )
+            if payload.get("is_error") is True:
+                raw_err_msg = _extract_cli_error_text(payload) or "CLI returned error payload."
+                if (
+                    init_attempt + 1 < max_init_attempts
+                    and not thought_deltas
+                    and not text_deltas
+                    and not tool_events
+                    and not is_auth_error(raw_err_msg, provider=self._provider)
+                    and _is_transient_agy_init_error(raw_err_msg)
+                ):
+                    await asyncio.sleep(1.5 * (init_attempt + 1))
+                    continue
+                err_code = (
+                    ErrorCode.AGENT_NOT_CONFIGURED
+                    if is_auth_error(raw_err_msg, provider=self._provider)
+                    else ErrorCode.AGENT_EXECUTION_FAILED
                 )
-                if is_fine:
-                    seen_fine = True
-                for tc in t_chunks:
-                    thought_deltas.append(tc)
-                    self._emit(
-                        event_sink,
-                        seq_ref,
-                        request,
-                        "THOUGHT_DELTA",
-                        {"delta_text": _redact_telemetry_text(tc)},
-                    )
-                for cc in c_chunks:
-                    text_deltas.append(cc)
-                    self._emit(
-                        event_sink,
-                        seq_ref,
-                        request,
-                        "TEXT_DELTA",
-                        {"delta_text": _redact_telemetry_text(cc)},
-                    )
-                if res_obj is not None:
-                    last_result_payload = dict(res_obj)
-
-        if int(run_state.get("returncode") or 0) != 0:
-            raw_stderr = str(run_state.get("stderr") or "").strip()
-            payload_err = _extract_cli_error_text(last_result_payload)
-            raw_stdout = str(run_state.get("stdout") or "").strip()
-            parts = [p for p in (raw_stderr, payload_err) if p]
-            err_msg = (
-                " | ".join(parts)
-                if parts
-                else (raw_stdout or f"exit {run_state['returncode']}")
-            )
-            err_code = (
-                ErrorCode.AGENT_NOT_CONFIGURED
-                if is_auth_error(err_msg, provider=self._provider)
-                else ErrorCode.AGENT_EXECUTION_FAILED
-            )
-            raise OpenDVError(
-                f"{self._provider} CLI failed: {_redact_telemetry_text(err_msg)[:300]}",
-                error_code=err_code,
-                run_id=request.run_id,
-            )
-
-        payload = last_result_payload or extract_json_from_stdout(
-            str(run_state.get("stdout") or ""),
-            cli_label=f"{self._provider} CLI",
-            primary_text_key="result" if self._provider == "claude-cli" else "response",
-        )
-        if payload.get("is_error") is True:
-            raw_err_msg = _extract_cli_error_text(payload) or "CLI returned error payload."
-            err_code = (
-                ErrorCode.AGENT_NOT_CONFIGURED
-                if is_auth_error(raw_err_msg, provider=self._provider)
-                else ErrorCode.AGENT_EXECUTION_FAILED
-            )
-            raise OpenDVError(
-                f"{self._provider} CLI returned error payload: "
-                f"{_redact_telemetry_text(raw_err_msg)[:300]}",
-                error_code=err_code,
-                run_id=request.run_id,
-            )
+                raise OpenDVError(
+                    f"{self._provider} CLI returned error payload: "
+                    f"{_redact_telemetry_text(raw_err_msg)[:300]}",
+                    error_code=err_code,
+                    run_id=request.run_id,
+                )
+            break
 
         raw_structured = payload.get("structured_output")
         raw_res = (

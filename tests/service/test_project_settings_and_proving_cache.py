@@ -791,3 +791,82 @@ async def test_wave1_pre_cert_waiver_and_vault_build_hydration(tmp_path: Path) -
 
     verify_resp = svc.vault.verify_vault(project_id)
     assert verify_resp.passed
+
+
+def test_target_key_digests_cache_and_containment_fp_invalidation(tmp_path: Path) -> None:
+    """Verify target_key_digests roundtrip and cross-source containment cache hit/invalidation."""
+    import sqlite3
+
+    from opendv.service.workflows._containment_projection import (
+        get_or_compute_project_containment,
+        invalidate_project_containment_cache,
+    )
+    from opendv.service.workflows._vault_proving import (
+        load_cached_proving_samples_with_digests,
+        profile_structured_with_proving,
+        sync_proving_sample_cache,
+    )
+
+    ws = tmp_path / "ws_dig"
+    ws.mkdir(parents=True, exist_ok=True)
+    svc = OpenDVService(ws)
+    pid = "p-dig-cache"
+    svc.init_project(ProjectInitReq(project_id=pid, domain_namespace="retail", domain_mode="arbitrary"))
+
+    db_path = ws / "retail.sqlite"
+    with sqlite3.connect(db_path) as conn:
+        conn.execute("CREATE TABLE cust (cust_id TEXT PRIMARY KEY, name TEXT)")
+        conn.executemany(
+            "INSERT INTO cust VALUES (?, ?)",
+            [(f"C-{i:04d}", f"Name {i}") for i in range(15)],
+        )
+        conn.execute("CREATE TABLE orders (order_id TEXT PRIMARY KEY, cust_id TEXT)")
+        conn.executemany(
+            "INSERT INTO orders VALUES (?, ?)",
+            [(f"O-{i:04d}", f"C-{i:04d}") for i in range(15)],
+        )
+
+    prof, batch = profile_structured_with_proving(
+        svc.secret_store,
+        pid,
+        "s_sqlite",
+        "sqlite",
+        str(db_path),
+        proving_sample_rows=5,
+        real_row_proving=True,
+    )
+    assert batch.table_target_key_digests
+    sync_proving_sample_cache(svc.runtime_store, batch)
+
+    rows, flags, digests = load_cached_proving_samples_with_digests(
+        svc.runtime_store,
+        svc.secret_store,
+        pid,
+        [prof],
+        proving_sample_rows=5,
+        real_row_proving=True,
+    )
+    assert set(rows) == {"s_sqlite:cust", "s_sqlite:orders"}
+    assert flags == {"s_sqlite:cust": False, "s_sqlite:orders": False}
+    assert "cust_id" in digests["s_sqlite:cust"]
+
+    # Cache hit returns identical overlaps even after clearing proving sample cache; invalidation recomputes
+    ov1, diag1 = get_or_compute_project_containment(
+        svc.runtime_store, svc.secret_store, pid, [prof], proving_sample_rows=5, real_row_proving=True
+    )
+    assert any(o.left_col == "cust_id" and o.right_col == "cust_id" for o in ov1)
+    assert diag1.schema_version == 1
+
+    from opendv.service.workflows._vault_proving import delete_proving_sample_cache
+
+    delete_proving_sample_cache(svc.runtime_store, pid, "s_sqlite")
+    ov_hit, _ = get_or_compute_project_containment(
+        svc.runtime_store, svc.secret_store, pid, [prof], proving_sample_rows=5, real_row_proving=True
+    )
+    assert ov_hit == ov1
+
+    invalidate_project_containment_cache(svc.runtime_store, pid)
+    ov_miss, _ = get_or_compute_project_containment(
+        svc.runtime_store, svc.secret_store, pid, [prof], proving_sample_rows=5, real_row_proving=True
+    )
+    assert ov_miss == []

@@ -185,7 +185,11 @@ class FiboKnowledgeSource:
                 archetype=arch, identified_entity_uri=ids[0] if len(ids) == 1 else None,
                 played_by_uri=pl[0] if len(pl) == 1 else None,
                 identifier_scope="global_standard" if ig else None,
-                standard_authority=auth, pii_category_hint=self._pii([uri]),
+                standard_authority=auth,
+                pii_category_hint=(
+                    None if arch in ("entity", "agreement", "event_occurrence", "party_role")
+                    else self._pii([uri])
+                ),
             )
         if (cu := iso.fibo_country_uri) not in items:
             self._pat["iso_3166_country"] = cu

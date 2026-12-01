@@ -1,62 +1,439 @@
-"""Asymmetric FK-to-PK local containment overlap detection using ephemeral HMAC salts."""
+"""Pure in-memory inverted-index single & composite FK->PK containment with diagnostics."""
 
 from __future__ import annotations
 
-import hashlib
-import hmac
-import re
-import secrets
-from collections.abc import Mapping, Sequence
-from typing import Any
+from collections import Counter, defaultdict
+from collections.abc import Collection, Mapping, Sequence
+from dataclasses import dataclass
+from typing import Any, Literal
 
+from opendv.models.grounding_packets import ContainmentDiagnostics
 from opendv.models.modeling_preferences import PkContainmentOverlap
+from opendv.models.pii_tokenizer import tokenize_pii_scalar
 from opendv.models.sources import ColumnProfile, SourceProfile, TableProfile
-
-_COL_SUFFIX_RE = re.compile(r"(?:_id|_key|_code|_pk|_num|_no|id)$")
-
-
-def _matches_table_stem(table_name: str, col_name: str) -> bool:
-    col_low = col_name.strip().lower()
-    col_stem = _COL_SUFFIX_RE.sub("", col_low)
-    if len(col_stem) < 2:
-        return False
-    stems: set[str] = set()
-    for tok in re.split(r"[^a-z0-9]+", table_name.lower()):
-        if not tok:
-            continue
-        stems.add(tok)
-        if tok.endswith("ies") and len(tok) > 3:
-            stems.add(tok[:-3] + "y")
-        elif tok.endswith("s") and len(tok) > 2:
-            stems.add(tok[:-1])
-    return any(s == col_stem or (len(col_stem) >= 3 and s.startswith(col_stem)) for s in stems)
+from opendv.models.vault_ir import DecimalType, map_sql_to_portable_type
+from opendv.sources._containment_composite import evaluate_composite_fks
+from opendv.sources._containment_helpers import (
+    ColEntry,
+    canonicalize_key_value,
+    digest_scalar,
+    digest_tuple,
+    is_int_seq_coincidence,
+    is_target_col,
+    matches_table_stem,
+    normalize_salt,
+    right_rank,
+    self_hierarchy_valid,
+    should_skip_column,
+    to_overlap_dto,
+    type_family,
+)
 
 
-def _is_target_col(tbl: TableProfile, col: ColumnProfile) -> bool:
-    uniqueness_ratio = col.distinct_count_est / max(1, tbl.row_count_est)
-    return (
-        col.is_pk
-        or uniqueness_ratio >= 0.95
-        or col.col_name == tbl.best_non_surrogate_bk_candidate_col
-    )
+@dataclass
+class _EvalCandidate:
+    left: ColEntry
+    right: ColEntry
+    overlap_ratio: float
+    reverse_overlap: float
+    is_declared_fk: bool
+    edge_kind: Literal["foreign_key", "self_table_hierarchy", "composite_fk", "lookup"]
+    confidence_tier: Literal["HIGH", "MEDIUM", "LOW_SUPPRESSED"]
 
 
-def _right_rank(
-    tbl: TableProfile,
+def _extract_col_digests(
+    rows: Sequence[Mapping[str, Any]],
     col: ColumnProfile,
-    hashes: set[bytes],
-    overlap_into: float,
-) -> tuple[int, int, int, float, int, int, str, str]:
-    return (
-        1 if col.is_pk else 0,
-        1 if col.col_name == tbl.best_non_surrogate_bk_candidate_col else 0,
-        1 if _matches_table_stem(tbl.table_name, col.col_name) else 0,
-        round(overlap_into, 6),
-        len(hashes),
-        0 if col.surrogate_score >= 0.75 else 1,
-        tbl.table_id,
-        col.col_name,
+    *,
+    salt_bytes: bytes,
+    digest_cache: dict[str, int] | None = None,
+) -> tuple[set[int], list[str]]:
+    digests: set[int] = set()
+    raw_texts: list[str] = []
+    col_name = col.col_name
+    sql_type = col.sql_type
+    format_shape = col.format_shape
+    is_pk = col.is_pk
+    is_dec = isinstance(map_sql_to_portable_type(sql_type), DecimalType)
+    for row in rows:
+        canon = canonicalize_key_value(
+            row.get(col_name),
+            sql_type=sql_type,
+            format_shape=format_shape,
+            is_pk=is_pk,
+            is_decimal_type=is_dec,
+        )
+        if canon is None:
+            continue
+        raw_texts.append(canon)
+        if digest_cache is not None:
+            d = digest_cache.get(canon)
+            if d is None:
+                d = digest_scalar(canon, salt_bytes=salt_bytes)
+                digest_cache[canon] = d
+            digests.add(d)
+        else:
+            digests.add(digest_scalar(canon, salt_bytes=salt_bytes))
+    return digests, raw_texts
+
+
+def compute_pk_containment_overlaps_with_diagnostics(
+    profiles: Sequence[SourceProfile],
+    source_rows_by_table: Mapping[str, Sequence[Mapping[str, Any]]],
+    *,
+    table_sample_flags: Mapping[str, bool] | None = None,
+    target_key_digests_by_table: Mapping[str, Mapping[str, Sequence[int]]] | None = None,
+    digest_salt: bytes | str | None = None,
+    capped_target_tables: Collection[str] | None = None,
+) -> tuple[list[PkContainmentOverlap], ContainmentDiagnostics]:
+    """Compute single/composite FK->PK containment overlaps and isolated diagnostics."""
+    salt_bytes = normalize_salt(digest_salt)
+    sample_flags = table_sample_flags or {}
+    target_digests_map = target_key_digests_by_table or {}
+    capped_set: set[str] = set(capped_target_tables or ())
+
+    table_entries: list[tuple[str, TableProfile, bool]] = []
+    col_entries: list[ColEntry] = []
+    col_by_tbl: dict[str, dict[str, ColEntry]] = defaultdict(dict)
+    digest_cache: dict[str, int] = {}
+
+    for prof in profiles:
+        for tbl in prof.tables:
+            rows = source_rows_by_table.get(tbl.table_id, ())
+            tbl_digests = target_digests_map.get(tbl.table_id, {})
+            is_complete = bool(sample_flags.get(tbl.table_id, bool(rows)))
+            if not rows and not tbl_digests:
+                continue
+            for key_vals in tbl_digests.values():
+                if len(key_vals) >= 10_000 and tbl.row_count_est > 10_000:
+                    capped_set.add(tbl.table_id)
+            table_entries.append((prof.source_id, tbl, is_complete))
+
+            for col in tbl.columns:
+                if should_skip_column(col):
+                    continue
+                is_tgt = is_target_col(tbl, col)
+                pre_digests = tbl_digests.get(col.col_name)
+                if is_tgt and not is_complete and pre_digests:
+                    digests = {int(d) for d in pre_digests}
+                    raw_texts: list[str] = []
+                else:
+                    digests, raw_texts = _extract_col_digests(
+                        rows, col, salt_bytes=salt_bytes, digest_cache=digest_cache
+                    )
+                if not digests:
+                    continue
+                entry = ColEntry(
+                    source_id=prof.source_id,
+                    table=tbl,
+                    col=col,
+                    digests=digests,
+                    raw_texts=raw_texts,
+                    is_complete=is_complete,
+                    is_target=is_tgt,
+                    type_family=type_family(col),
+                )
+                col_entries.append(entry)
+                col_by_tbl[tbl.table_id][col.col_name] = entry
+
+    target_list = [e for e in col_entries if e.is_target]
+    has_pii_targets = any(t.col.pii_tags for t in target_list)
+    has_pii_lefts = any(e.col.pii_tags for e in col_entries)
+    inverted_index: dict[int, list[int]] = defaultdict(list)
+    pii_target_inverted_index: dict[int, list[int]] = defaultdict(list)
+    for t_idx, tgt in enumerate(target_list):
+        for d in tgt.digests:
+            inverted_index[d].append(t_idx)
+        if has_pii_lefts and not tgt.col.pii_tags and tgt.raw_texts:
+            tok_tgt_digests = {
+                digest_scalar(tok, salt_bytes=salt_bytes)
+                for txt in tgt.raw_texts
+                if (tok := tokenize_pii_scalar(txt, salt=salt_bytes)) is not None
+            }
+            for td in tok_tgt_digests:
+                pii_target_inverted_index[td].append(t_idx)
+
+    valid_pairs: dict[tuple[str, str, str, str], _EvalCandidate] = {}
+    suppressed_records: list[PkContainmentOverlap] = []
+    suppression_counts: Counter[str] = Counter()
+    pii_asym_pairs: list[str] = []
+    sampled_mismatch_pairs: list[str] = []
+    seen_pii_pairs: set[str] = set()
+    seen_sm_pairs: set[str] = set()
+
+    def _record_suppressed(
+        left: ColEntry,
+        right: ColEntry,
+        *,
+        overlap_ratio: float,
+        reverse_overlap: float,
+        reason: str,
+        edge_kind: Literal["foreign_key", "self_table_hierarchy", "composite_fk", "lookup"],
+    ) -> None:
+        suppression_counts[reason] += 1
+        suppressed_records.append(
+            to_overlap_dto(
+                left.source_id,
+                left.table.table_id,
+                [left.col.col_name],
+                right.source_id,
+                right.table.table_id,
+                [right.col.col_name],
+                overlap_ratio=overlap_ratio,
+                compared_hashes=len(left.digests),
+                reverse_overlap=reverse_overlap,
+                right_distinct=len(right.digests),
+                left_is_complete=left.is_complete,
+                right_is_complete=right.is_complete,
+                edge_kind=edge_kind,
+                confidence_tier="LOW_SUPPRESSED",
+                suppression_reasons=[reason],
+            )
+        )
+
+    for left in col_entries:
+        hits: Counter[int] = Counter()
+        for d in left.digests:
+            for t_idx in inverted_index.get(d, ()):
+                hits[t_idx] += 1
+
+        pii_probe_hits: Counter[int] = Counter()
+        if has_pii_targets and not left.col.pii_tags and left.raw_texts:
+            tok_digests = {
+                digest_scalar(tok, salt_bytes=salt_bytes)
+                for txt in left.raw_texts
+                if (tok := tokenize_pii_scalar(txt, salt=salt_bytes)) is not None
+            }
+            for td in tok_digests:
+                for t_idx in inverted_index.get(td, ()):
+                    if target_list[t_idx].col.pii_tags:
+                        pii_probe_hits[t_idx] += 1
+        elif left.col.pii_tags and pii_target_inverted_index:
+            for d in left.digests:
+                for t_idx in pii_target_inverted_index.get(d, ()):
+                    pii_probe_hits[t_idx] += 1
+
+        probed_targets = set(hits.keys()) | set(pii_probe_hits.keys())
+        if not left.col.is_pk:
+            for t_idx, right in enumerate(target_list):
+                if t_idx in probed_targets or left.table.table_id == right.table.table_id:
+                    continue
+                if (
+                    not right.is_complete
+                    and right.table.table_id in capped_set
+                    and (
+                        matches_table_stem(right.table.table_name, left.col.col_name)
+                        or left.col.fk_ref == f"{right.table.table_name}.{right.col.col_name}"
+                    )
+                ):
+                    probed_targets.add(t_idx)
+
+        for t_idx in sorted(probed_targets):
+            right = target_list[t_idx]
+            if left.table.table_id == right.table.table_id and (
+                left.col.col_name == right.col.col_name or left.col.is_pk
+            ):
+                continue
+
+            is_self = left.table.table_id == right.table.table_id
+            edge_kind: Literal["foreign_key", "self_table_hierarchy", "composite_fk", "lookup"] = (
+                "self_table_hierarchy"
+                if is_self
+                else ("lookup" if right.table.row_count_est <= 25 else "foreign_key")
+            )
+            shared = max(hits.get(t_idx, 0), pii_probe_hits.get(t_idx, 0))
+            overlap_ratio = shared / len(left.digests)
+            rev_overlap = shared / len(right.digests)
+            pair_label = (
+                f"{left.table.table_id}.{left.col.col_name}"
+                f"->{right.table.table_id}.{right.col.col_name}"
+            )
+            is_declared = left.col.fk_ref == f"{right.table.table_name}.{right.col.col_name}"
+
+            if bool(left.col.pii_tags) != bool(right.col.pii_tags):
+                if overlap_ratio >= 0.50 or pii_probe_hits.get(t_idx, 0) > 0:
+                    if pair_label not in seen_pii_pairs:
+                        seen_pii_pairs.add(pair_label)
+                        pii_asym_pairs.append(pair_label)
+                    _record_suppressed(
+                        left,
+                        right,
+                        overlap_ratio=overlap_ratio,
+                        reverse_overlap=rev_overlap,
+                        reason="pii_asymmetry",
+                        edge_kind=edge_kind,
+                    )
+                continue
+
+            if left.type_family != right.type_family:
+                if overlap_ratio >= 0.50:
+                    _record_suppressed(
+                        left,
+                        right,
+                        overlap_ratio=overlap_ratio,
+                        reverse_overlap=rev_overlap,
+                        reason="type_family_mismatch",
+                        edge_kind=edge_kind,
+                    )
+                continue
+
+            if overlap_ratio < 0.50:
+                if not right.is_complete and (
+                    right.table.table_id in capped_set
+                    or matches_table_stem(right.table.table_name, left.col.col_name)
+                    or is_declared
+                ):
+                    if pair_label not in seen_sm_pairs:
+                        seen_sm_pairs.add(pair_label)
+                        sampled_mismatch_pairs.append(pair_label)
+                    _record_suppressed(
+                        left,
+                        right,
+                        overlap_ratio=overlap_ratio,
+                        reverse_overlap=rev_overlap,
+                        reason="sampled_mismatch",
+                        edge_kind=edge_kind,
+                    )
+                continue
+
+            min_hashes = 2 if (is_self or right.table.row_count_est <= 25) else 5
+            if len(left.digests) < min_hashes:
+                _record_suppressed(
+                    left,
+                    right,
+                    overlap_ratio=overlap_ratio,
+                    reverse_overlap=rev_overlap,
+                    reason="below_min_hashes",
+                    edge_kind=edge_kind,
+                )
+                continue
+
+            if is_self and not self_hierarchy_valid(
+                left, right, source_rows_by_table.get(left.table.table_id, ())
+            ):
+                _record_suppressed(
+                    left,
+                    right,
+                    overlap_ratio=overlap_ratio,
+                    reverse_overlap=rev_overlap,
+                    reason="identity_alias_copy",
+                    edge_kind=edge_kind,
+                )
+                continue
+
+            if is_int_seq_coincidence(left, right, rev_overlap):
+                _record_suppressed(
+                    left,
+                    right,
+                    overlap_ratio=overlap_ratio,
+                    reverse_overlap=rev_overlap,
+                    reason="int_seq_coincidence",
+                    edge_kind=edge_kind,
+                )
+                continue
+
+            if overlap_ratio < 0.70 and not is_declared:
+                reason = "sampled_mismatch" if not right.is_complete else "below_overlap_threshold"
+                if not right.is_complete and pair_label not in seen_sm_pairs:
+                    seen_sm_pairs.add(pair_label)
+                    sampled_mismatch_pairs.append(pair_label)
+                _record_suppressed(
+                    left,
+                    right,
+                    overlap_ratio=overlap_ratio,
+                    reverse_overlap=rev_overlap,
+                    reason=reason,
+                    edge_kind=edge_kind,
+                )
+                continue
+
+            tier: Literal["HIGH", "MEDIUM"] = (
+                "HIGH" if (overlap_ratio >= 0.90 and right.is_complete) or is_declared else "MEDIUM"
+            )
+            key = (left.table.table_id, left.col.col_name, right.table.table_id, right.col.col_name)
+            valid_pairs[key] = _EvalCandidate(
+                left=left,
+                right=right,
+                overlap_ratio=overlap_ratio,
+                reverse_overlap=rev_overlap,
+                is_declared_fk=is_declared,
+                edge_kind=edge_kind,
+                confidence_tier=tier,
+            )
+
+    final_single: list[PkContainmentOverlap] = []
+    consumed_reverse: set[tuple[str, str, str, str]] = set()
+    for key in sorted(valid_pairs):
+        if key in consumed_reverse:
+            continue
+        cand = valid_pairs[key]
+        rev_key = (key[2], key[3], key[0], key[1])
+        rev = valid_pairs.get(rev_key)
+        chosen = cand
+        if rev is not None:
+            consumed_reverse.add(rev_key)
+            r_fwd = right_rank(
+                cand.right.table, cand.right.col, len(cand.right.digests), cand.overlap_ratio
+            )
+            r_rev = right_rank(
+                rev.right.table, rev.right.col, len(rev.right.digests), rev.overlap_ratio
+            )
+            if r_rev > r_fwd:
+                chosen = rev
+        final_single.append(
+            to_overlap_dto(
+                chosen.left.source_id,
+                chosen.left.table.table_id,
+                [chosen.left.col.col_name],
+                chosen.right.source_id,
+                chosen.right.table.table_id,
+                [chosen.right.col.col_name],
+                overlap_ratio=chosen.overlap_ratio,
+                compared_hashes=len(chosen.left.digests),
+                reverse_overlap=chosen.reverse_overlap,
+                right_distinct=len(chosen.right.digests),
+                left_is_complete=chosen.left.is_complete,
+                right_is_complete=chosen.right.is_complete,
+                edge_kind=chosen.edge_kind,
+                confidence_tier=chosen.confidence_tier,
+            )
+        )
+
+    composite_overlaps = evaluate_composite_fks(
+        table_entries,
+        col_by_tbl,
+        source_rows_by_table,
+        target_digests_map,
+        set(valid_pairs.keys()),
+        salt_bytes=salt_bytes,
     )
+
+    all_overlaps = [*final_single, *composite_overlaps]
+    all_overlaps.sort(
+        key=lambda o: (
+            o.left_table_id,
+            tuple(o.left_cols or [o.left_col]),
+            o.right_table_id,
+            tuple(o.right_cols or [o.right_col]),
+        )
+    )
+    suppressed_records.sort(
+        key=lambda o: (
+            o.left_table_id,
+            tuple(o.left_cols or [o.left_col]),
+            o.right_table_id,
+            tuple(o.right_cols or [o.right_col]),
+        )
+    )
+    diagnostics = ContainmentDiagnostics(
+        schema_version=1,
+        suppressed_pairs=suppressed_records,
+        suppression_counts_by_reason=dict(sorted(suppression_counts.items())),
+        pii_asymmetry_pairs=sorted(pii_asym_pairs),
+        sampled_mismatch_pairs=sorted(sampled_mismatch_pairs),
+        target_digests_tables_capped=len(capped_set),
+    )
+    return all_overlaps, diagnostics
 
 
 def compute_pk_containment_overlaps(
@@ -64,81 +441,26 @@ def compute_pk_containment_overlaps(
     source_rows_by_table: Mapping[str, Sequence[Mapping[str, Any]]],
     *,
     table_sample_flags: Mapping[str, bool] | None = None,
+    target_key_digests_by_table: Mapping[str, Mapping[str, Sequence[int]]] | None = None,
+    digest_salt: bytes | str | None = None,
+    capped_target_tables: Collection[str] | None = None,
 ) -> list[PkContainmentOverlap]:
-    """Compute asymmetric FK->PK containment overlaps over local sampled rows."""
-    _ = table_sample_flags
-    salt = secrets.token_bytes(16)
-    entries: list[tuple[str, TableProfile, ColumnProfile, set[bytes], int, bool]] = []
-    for prof in profiles:
-        for tbl in prof.tables:
-            rows = source_rows_by_table.get(tbl.table_id, ())
-            if not rows:
-                continue
-            row_cnt = tbl.row_count_est if tbl.row_count_est > 0 else len(rows)
-            min_hashes = 2 if row_cnt <= 20 else 10
-            for col in tbl.columns:
-                hashes: set[bytes] = set()
-                for row in rows:
-                    val = row.get(col.col_name)
-                    if val is None:
-                        continue
-                    text = str(val).strip()
-                    if text:
-                        hashes.add(hmac.new(salt, text.encode("utf-8"), hashlib.sha256).digest())
-                if hashes:
-                    entries.append(
-                        (prof.source_id, tbl, col, hashes, min_hashes, _is_target_col(tbl, col))
-                    )
-
-    overlaps: list[PkContainmentOverlap] = []
-    for i, (s_a, t_a, c_a, h_a, min_a, tgt_a) in enumerate(entries):
-        for s_b, t_b, c_b, h_b, min_b, tgt_b in entries[i + 1 :]:
-            if t_a.table_id == t_b.table_id:
-                continue
-            shared = len(h_a & h_b)
-            if not shared:
-                continue
-            ratio_ab = shared / len(h_a)
-            ratio_ba = shared / len(h_b)
-            cand_ab = tgt_b and len(h_a) >= min_a and ratio_ab >= 0.50
-            cand_ba = tgt_a and len(h_b) >= min_b and ratio_ba >= 0.50
-            if not cand_ab and not cand_ba:
-                continue
-            pick_ab = cand_ab and (
-                not cand_ba
-                or _right_rank(t_b, c_b, h_b, ratio_ab) >= _right_rank(t_a, c_a, h_a, ratio_ba)
-            )
-            if pick_ab:
-                overlaps.append(
-                    PkContainmentOverlap(
-                        left_source_id=s_a,
-                        left_table_id=t_a.table_id,
-                        left_col=c_a.col_name,
-                        right_source_id=s_b,
-                        right_table_id=t_b.table_id,
-                        right_col=c_b.col_name,
-                        overlap_ratio=round(min(1.0, ratio_ab), 6),
-                        compared_hashes=len(h_a),
-                    )
-                )
-            else:
-                overlaps.append(
-                    PkContainmentOverlap(
-                        left_source_id=s_b,
-                        left_table_id=t_b.table_id,
-                        left_col=c_b.col_name,
-                        right_source_id=s_a,
-                        right_table_id=t_a.table_id,
-                        right_col=c_a.col_name,
-                        overlap_ratio=round(min(1.0, ratio_ba), 6),
-                        compared_hashes=len(h_b),
-                    )
-                )
-
-    overlaps.sort(
-        key=lambda o: (o.left_table_id, o.left_col, o.right_table_id, o.right_col)
+    """Compute asymmetric FK->PK containment overlaps over local sampled rows and digests."""
+    overlaps, _ = compute_pk_containment_overlaps_with_diagnostics(
+        profiles,
+        source_rows_by_table,
+        table_sample_flags=table_sample_flags,
+        target_key_digests_by_table=target_key_digests_by_table,
+        digest_salt=digest_salt,
+        capped_target_tables=capped_target_tables,
     )
     return overlaps
 
 
-__all__ = ["compute_pk_containment_overlaps"]
+__all__ = [
+    "canonicalize_key_value",
+    "compute_pk_containment_overlaps",
+    "compute_pk_containment_overlaps_with_diagnostics",
+    "digest_scalar",
+    "digest_tuple",
+]

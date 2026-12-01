@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import asyncio
 import inspect
-from collections.abc import Awaitable, Mapping, Sequence
-from dataclasses import dataclass, field, replace
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import replace
+from typing import Any
 
 from opendv.agents.ports import AgentHarnessPort
 from opendv.agents.sdk_runner import SdkHarnessRunner, load_optional_sdk_module
@@ -14,10 +15,8 @@ from opendv.grounding.spi import KnowledgeSource
 from opendv.grounding.structured import steward_context as sc
 from opendv.grounding.structured.engine import ColumnGroundingEngine, ColumnSymbolicDraft
 from opendv.models import grounding as gm
-from opendv.models import ontology as om
-from opendv.models import ontology_deltas as od
 from opendv.models.errors import ErrorCode, OpenDVError
-from opendv.models.events import GroundingReceipt
+from opendv.models.grounding_packets import MultiTableRerankBatch
 from opendv.models.grounding_spi import (
     CalibrationParams,
     RecallHit,
@@ -26,27 +25,37 @@ from opendv.models.grounding_spi import (
     TableRerankAssignment,
     TableRerankResult,
 )
+from opendv.models.json_hasher import sha256_jcs
 from opendv.models.pii_tokenizer import strip_pii_spans
 from opendv.models.policy import STEP4_DEFAULT_BUDGET, HarnessBudget
-from opendv.models.project import EvolutionLockSpec
-from opendv.models.sources import ColumnProfile
+from opendv.service.workflows._grounding_orchestrator_helpers import (
+    ProjectionState,
+    emit_junction_relationships,
+)
 from opendv.service.workflows._grounding_reranker import (
+    MAX_RERANK_BATCH_SIZE,
     AgentHarnessReranker,
     AsyncRerankFn,
     RerankFn,
-    build_projected_attribute,
-    chunk_rerank_packets,
-    is_foreign_fk_column,
-    is_pii_column_result,
-    pascal_identifier,
-    slugify_identifier,
+    _BudgetExhaustedError,
+    _is_timeout_error,
+    build_packet_lookup_indexes,
+    resolve_assignment_packet_index,
     validate_table_rerank_result,
 )
-from opendv.service.workflows._ontology_deltas import index_existing_ontology_for_projection
-from opendv.service.workflows._ontology_knowledge_ctx import build_anchor_external_mapping
-from opendv.verifier._v6b_ontology_ap import SOURCE_PREFIX_RE
 
 _MAX_CONCURRENT_RERANKS = 4
+
+
+def _is_budget_exhaustion_error(exc: OpenDVError) -> bool:
+    if isinstance(exc, _BudgetExhaustedError):
+        return True
+    if exc.error_code != ErrorCode.AGENT_EXECUTION_FAILED:
+        return False
+    if _is_timeout_error(exc):
+        return True
+    msg = str(exc).lower()
+    return "budget exhausted" in msg or "max_tokens" in msg
 
 
 def _prepare_rescue_packet(
@@ -95,6 +104,127 @@ def _prepare_rescue_packet(
     return pkt
 
 
+def _packet_signature_id(
+    pkt: RerankColumnPacket,
+    table_anchors: Sequence[str],
+) -> str:
+    lt = pkt.inferred_value_profile.inferred_logical_type
+    sh = pkt.inferred_value_profile.shape
+    sig_payload = {
+        "column_name": pkt.column_name,
+        "data_type": pkt.data_type,
+        "steward_note": pkt.steward_note,
+        "untrusted_description": pkt.untrusted_description,
+        "pii_tags": sorted(pkt.pii_tags),
+        "logical_type": lt if isinstance(lt, str) else lt.model_dump(mode="json"),
+        "shape": {
+            "distinct_ratio": sh.distinct_ratio,
+            "surrogate_kind": sh.surrogate_kind,
+            "structural_patterns": list(sh.structural_patterns),
+            "pii_suppressed": sh.pii_suppressed,
+        },
+        "candidates": [
+            (c.index, c.label, c.entry_kind, c.definition, c.semantic_hint, c.prior_score)
+            for c in pkt.candidates
+        ],
+        "table_anchors": sorted(table_anchors),
+    }
+    return f"sig_{sha256_jcs(sig_payload)[:12]}"
+
+
+def pack_multi_table_rerank_batches(
+    request: gm.GroundingRequest,
+    draft: Any,
+    *,
+    packets_by_table: Mapping[str, Sequence[RerankColumnPacket]] | None = None,
+    max_batch_size: int = MAX_RERANK_BATCH_SIZE,
+    batch_id_prefix: str = "batch_",
+) -> list[MultiTableRerankBatch]:
+    """Deduplicate identical column+anchor signatures and pack <= max_batch_size per batch."""
+    _ = request
+    pkt_map = packets_by_table if packets_by_table is not None else draft.rerank_packets
+    rep_by_sig: dict[str, RerankColumnPacket] = {}
+    fanout: dict[str, list[tuple[str, str]]] = {}
+    anchors_by_tid: dict[str, list[str]] = {}
+    ordered_sigs: list[str] = []
+
+    for tkey, pkts in pkt_map.items():
+        if not pkts:
+            continue
+        td = draft.table_drafts[tkey]
+        anchor_labels = [a.label for a in td.anchors]
+        for pkt in pkts:
+            eff_tid = pkt.table_id or tkey
+            eff_tname = pkt.table_name or td.table_name
+            anchors_by_tid[eff_tid] = anchor_labels
+            anchors_by_tid.setdefault(tkey, anchor_labels)
+            sig_id = _packet_signature_id(pkt, anchor_labels)
+            if sig_id not in rep_by_sig:
+                ordered_sigs.append(sig_id)
+                rep_by_sig[sig_id] = pkt.model_copy(
+                    update={
+                        "table_id": eff_tid,
+                        "table_name": eff_tname,
+                        "signature_id": sig_id,
+                    }
+                )
+            fanout.setdefault(sig_id, []).append((tkey, pkt.column_name))
+
+    size = max(1, min(max_batch_size, MAX_RERANK_BATCH_SIZE))
+    batches: list[MultiTableRerankBatch] = []
+    for idx in range(0, len(ordered_sigs), size):
+        chunk_sigs = ordered_sigs[idx : idx + size]
+        chunk_pkts = [rep_by_sig[s] for s in chunk_sigs]
+        chunk_fanout = {s: list(fanout[s]) for s in chunk_sigs}
+        chunk_anchors: dict[str, list[str]] = {}
+        for s in chunk_sigs:
+            pkt = rep_by_sig[s]
+            if pkt.table_id and pkt.table_id in anchors_by_tid:
+                chunk_anchors[pkt.table_id] = list(anchors_by_tid[pkt.table_id])
+            for target_tid, _ in fanout[s]:
+                if target_tid in anchors_by_tid:
+                    chunk_anchors[target_tid] = list(anchors_by_tid[target_tid])
+        batches.append(
+            MultiTableRerankBatch(
+                batch_id=f"{batch_id_prefix}{len(batches):04d}",
+                packets=chunk_pkts,
+                table_anchors_by_id=chunk_anchors,
+                signature_fanout=chunk_fanout,
+            )
+        )
+    return batches
+
+
+def unpack_batch_result_into_assignments(
+    batch: MultiTableRerankBatch,
+    batch_res: TableRerankResult,
+    assignments_by_table: dict[str, dict[str, TableRerankAssignment]],
+) -> None:
+    """Validate batch_res against batch.packets and fan assignments out to all target tables."""
+    validated = validate_table_rerank_result(batch.packets, batch_res)
+    by_sig_col, by_tid_col, by_tname_col, by_col = build_packet_lookup_indexes(batch.packets)
+    for asgn in validated.assignments:
+        idx = resolve_assignment_packet_index(
+            asgn,
+            by_sig_col=by_sig_col,
+            by_tid_col=by_tid_col,
+            by_tname_col=by_tname_col,
+            by_col=by_col,
+        )
+        rep_pkt = batch.packets[idx]
+        targets = (
+            batch.signature_fanout.get(rep_pkt.signature_id, [])
+            if rep_pkt.signature_id
+            else []
+        )
+        if not targets:
+            targets = [(rep_pkt.table_id or "", rep_pkt.column_name)]
+        for tkey, col_name in targets:
+            assignments_by_table.setdefault(tkey, {})[col_name] = asgn.model_copy(
+                update={"column_name": col_name, "table_id": tkey}
+            )
+
+
 async def ground_columns_orchestrated(
     request: gm.GroundingRequest,
     *,
@@ -103,8 +233,11 @@ async def ground_columns_orchestrated(
     rerank_fn: RerankFn | AsyncRerankFn | None = None,
     calibration: CalibrationParams | None = None,
     budget: HarnessBudget = STEP4_DEFAULT_BUDGET,
+    prior_batch_results: Mapping[str, TableRerankResult] | None = None,
+    checkpoint_fn: Callable[[dict[str, TableRerankResult], list[str]], None] | None = None,
+    checkpoint_on_budget_exhausted: bool = False,
 ) -> gm.GroundingResponse:
-    """Run synchronous Stage 0-2 grounding followed by bounded agentic rerank & 1-retry rescue."""
+    """Run synchronous Stage 0-2 grounding followed by batched rerank & 1-retry rescue."""
     engine = ColumnGroundingEngine(source, calibration=calibration)
     if request.policy.mode == "deterministic_only":
         return engine.ground(request)
@@ -117,18 +250,39 @@ async def ground_columns_orchestrated(
         load_optional_sdk_module(harness._provider, module_loader=harness._module_loader)
 
     draft = engine.ground_symbolic(request)
+    for n in request.global_steward_notes:
+        if cleaned := strip_pii_spans(n, strip_placeholders=True).strip():
+            for td in draft.table_drafts.values():
+                if cleaned not in td.steward_notes:
+                    td.steward_notes.append(cleaned)
     if all(not pkts for pkts in draft.rerank_packets.values()):
         return engine.finalize(request, draft, rerank_results={})
 
-    sem, turns_used, turn_lock = asyncio.Semaphore(_MAX_CONCURRENT_RERANKS), 0, asyncio.Lock()
+    sem, turns_used, tokens_used, turn_lock = (
+        asyncio.Semaphore(_MAX_CONCURRENT_RERANKS),
+        0,
+        0,
+        asyncio.Lock(),
+    )
+    deadline = asyncio.get_running_loop().time() + float(budget.timeout_seconds)
 
     async def _try_reserve_turn() -> bool:
         nonlocal turns_used
         async with turn_lock:
-            if turns_used >= budget.max_turns:
+            if (
+                turns_used >= budget.max_turns
+                or tokens_used >= budget.max_tokens
+                or asyncio.get_running_loop().time() >= deadline
+            ):
                 return False
             turns_used += 1
             return True
+
+    async def _charge_tokens(delta: int) -> None:
+        nonlocal tokens_used
+        if delta > 0:
+            async with turn_lock:
+                tokens_used += delta
 
     active_rerank: RerankFn | AsyncRerankFn = (
         rerank_fn
@@ -137,48 +291,112 @@ async def ground_columns_orchestrated(
             harness,  # type: ignore[arg-type]
             budget=budget,
             turn_reserve_fn=_try_reserve_turn,
+            token_charge_fn=_charge_tokens,
         )
     )
+    supports_table_anchors = isinstance(active_rerank, AgentHarnessReranker) or (
+        "table_anchors_by_id" in inspect.signature(active_rerank).parameters
+        or any(
+            p.kind == inspect.Parameter.VAR_KEYWORD
+            for p in inspect.signature(active_rerank).parameters.values()
+        )
+    )
+    completed_batches: dict[str, TableRerankResult] = dict(prior_batch_results or {})
+    completed_ids: list[str] = list(completed_batches.keys())
 
     async def _run_batch(
-        tkey: str, tname: str, batch: list[RerankColumnPacket], albls: list[str], notes: list[str],
-    ) -> tuple[str, TableRerankResult]:
-        if not await _try_reserve_turn():
-            raise OpenDVError(
-                f"Grounding rerank budget exhausted (max_turns={budget.max_turns}).",
-                error_code=ErrorCode.AGENT_EXECUTION_FAILED,
+        batch: MultiTableRerankBatch,
+    ) -> tuple[MultiTableRerankBatch, TableRerankResult | None]:
+        tname = (
+            batch.packets[0].table_name or batch.batch_id
+            if len({p.table_id for p in batch.packets}) <= 1 and batch.packets
+            else f"multi_table_batch:{batch.batch_id}"
+        )
+        albls = list(
+            dict.fromkeys(lbl for lbls in batch.table_anchors_by_id.values() for lbl in lbls)
+        )
+        notes = list(
+            dict.fromkeys(
+                [
+                    *(p.steward_note for p in batch.packets if p.steward_note),
+                    *(
+                        note
+                        for tkey in dict.fromkeys(p.table_id or p.table_name for p in batch.packets)
+                        if tkey and (td := draft.table_drafts.get(tkey)) is not None
+                        for note in td.steward_notes
+                    ),
+                ]
             )
+        )
         async with sem:
-            raw = active_rerank(tname, batch, anchor_labels=albls, steward_notes=notes)
-            res = await raw if inspect.isawaitable(raw) else raw
-        return tkey, validate_table_rerank_result(batch, res)
+            if not await _try_reserve_turn():
+                if checkpoint_on_budget_exhausted:
+                    return batch, None
+                raise OpenDVError(
+                    f"Grounding rerank budget exhausted (max_turns={budget.max_turns}).",
+                    error_code=ErrorCode.AGENT_EXECUTION_FAILED,
+                )
+            try:
+                if supports_table_anchors:
+                    raw = active_rerank(  # type: ignore[call-arg]
+                        tname,
+                        batch.packets,
+                        anchor_labels=albls,
+                        steward_notes=notes,
+                        table_anchors_by_id=batch.table_anchors_by_id,
+                    )
+                else:
+                    raw = active_rerank(
+                        tname,
+                        batch.packets,
+                        anchor_labels=albls,
+                        steward_notes=notes,
+                    )
+                res = await raw if inspect.isawaitable(raw) else raw
+            except OpenDVError as exc:
+                if checkpoint_on_budget_exhausted and _is_budget_exhaustion_error(exc):
+                    return batch, None
+                raise
+        return batch, res
 
-    for n in request.global_steward_notes:
-        if cleaned := strip_pii_spans(n, strip_placeholders=True).strip():
-            for td in draft.table_drafts.values():
-                if cleaned not in td.steward_notes:
-                    td.steward_notes.append(cleaned)
+    async def _execute_batches(
+        batches: list[MultiTableRerankBatch],
+        assignments_by_table: dict[str, dict[str, TableRerankAssignment]],
+    ) -> None:
+        pending: list[MultiTableRerankBatch] = []
+        for batch in batches:
+            if batch.batch_id in completed_batches:
+                unpack_batch_result_into_assignments(
+                    batch, completed_batches[batch.batch_id], assignments_by_table
+                )
+            else:
+                pending.append(batch)
+        if not pending:
+            return
+        results = await asyncio.gather(*(_run_batch(b) for b in pending))
+        exhausted = False
+        for batch, batch_res in results:
+            if batch_res is None:
+                exhausted = True
+                continue
+            unpack_batch_result_into_assignments(batch, batch_res, assignments_by_table)
+            completed_batches[batch.batch_id] = batch_res
+            if batch.batch_id not in completed_ids:
+                completed_ids.append(batch.batch_id)
+        if exhausted:
+            if checkpoint_fn is not None:
+                checkpoint_fn(dict(completed_batches), list(completed_ids))
+            raise OpenDVError(
+                f"Grounding rerank paused at budget ceiling (max_turns={budget.max_turns}).",
+                error_code=ErrorCode.UNCERTIFIED_DRAFT,
+            )
 
     tables_by_key = {(t.table_id or t.table_name): t for t in request.tables}
-    pass1_tasks = [
-        _run_batch(
-            tkey,
-            draft.table_drafts[tkey].table_name,
-            batch,
-            [a.label for a in draft.table_drafts[tkey].anchors],
-            draft.table_drafts[tkey].steward_notes,
-        )
-        for tkey, pkts in draft.rerank_packets.items()
-        if pkts
-        for batch in chunk_rerank_packets(pkts)
-    ]
+    pass1_batches = pack_multi_table_rerank_batches(request, draft)
     assignments_by_table: dict[str, dict[str, TableRerankAssignment]] = {}
-    for tkey, batch_res in await asyncio.gather(*pass1_tasks):
-        amap = assignments_by_table.setdefault(tkey, {})
-        for asgn in batch_res.assignments:
-            amap[asgn.column_name] = asgn
+    await _execute_batches(pass1_batches, assignments_by_table)
 
-    rescue_tasks: list[Awaitable[tuple[str, TableRerankResult]]] = []
+    rescue_by_table: dict[str, list[RerankColumnPacket]] = {}
     for tkey, tbl in tables_by_key.items():
         td, amap = draft.table_drafts[tkey], assignments_by_table.get(tkey, {})
         if not amap:
@@ -221,17 +439,16 @@ async def ground_columns_orchestrated(
                     calibration=engine._calibration,
                 ))
         if rescue_pkts:
-            albls = [a.label for a in td.anchors]
-            rescue_tasks.extend(
-                _run_batch(tkey, td.table_name, b, albls, td.steward_notes)
-                for b in chunk_rerank_packets(rescue_pkts)
-            )
+            rescue_by_table[tkey] = rescue_pkts
 
-    if rescue_tasks:
-        for tkey, batch_res in await asyncio.gather(*rescue_tasks):
-            amap = assignments_by_table.setdefault(tkey, {})
-            for asgn in batch_res.assignments:
-                amap[asgn.column_name] = asgn
+    if rescue_by_table:
+        rescue_batches = pack_multi_table_rerank_batches(
+            request,
+            draft,
+            packets_by_table=rescue_by_table,
+            batch_id_prefix="rescue_",
+        )
+        await _execute_batches(rescue_batches, assignments_by_table)
 
     final_rerank = {
         tkey: TableRerankResult(assignments=list(amap.values()))
@@ -240,205 +457,10 @@ async def ground_columns_orchestrated(
     return engine.finalize(request, draft, rerank_results=final_rerank)
 
 
-def _sid(tid: str) -> str:
-    return tid.split(":", 1)[0] if ":" in tid else "source"
-
-
-@dataclass(slots=True)
-class ProjectionState:
-    """Mutable pre-indexed Graph A and receipt accumulator for 4-step projection."""
-
-    ont: om.GraphAOntology
-    resp: gm.GroundingResponse
-    cps: dict[tuple[str, str], ColumnProfile]
-    tmap: Mapping[str, str]
-    rcpts: Mapping[str, GroundingReceipt]
-    locks: Sequence[EvolutionLockSpec]
-    src: KnowledgeSource | None = None
-    ns: str = ""
-    cn: dict[str, str] = field(default_factory=dict)
-    pby: dict[str, str] = field(default_factory=dict)
-    s2u: dict[str, str] = field(default_factory=dict)
-    n2u: dict[str, str] = field(default_factory=dict)
-    ats: dict[str, set[str]] = field(default_factory=dict)
-    bds: set[tuple[str, str, str, str]] = field(default_factory=set)
-    ens: dict[str, set[str]] = field(default_factory=dict)
-    s2e: dict[str, str] = field(default_factory=dict)
-    rus: set[str] = field(default_factory=set)
-    tgs: dict[str, list[str]] = field(default_factory=dict)
-    cns: dict[str, dict[str, str | list[str]]] = field(default_factory=dict)
-    lhb: dict[str, set[str]] = field(default_factory=dict)
-    llk: set[str] = field(default_factory=set)
-    dl: list[od.OntologyDelta] = field(default_factory=list)
-    chg: set[str] = field(default_factory=set)
-    tc: dict[str, str] = field(default_factory=dict)
-
-    def __post_init__(self) -> None:
-        self.ns = self.ont.domain_namespace or "domain"
-        (
-            self.cn, self.pby, self.s2u, self.n2u, self.ats, self.bds,
-            self.ens, self.s2e, self.rus, self.tgs, self.cns, self.lhb, self.llk,
-        ) = index_existing_ontology_for_projection(self.ont, self.locks, slugify_identifier)
-
-    def tag(self, u: str, t: str) -> None:
-        if t not in (lst := self.tgs.setdefault(u, [])):
-            lst.append(t)
-        self.chg.add(u)
-
-    def con(self, u: str, k: str, v: str) -> None:
-        d = self.cns.setdefault(u, {})
-        p = d.get(k)
-        if isinstance(p, list) and v not in p:
-            d[k] = [*p, v]
-        elif isinstance(p, str) and p != v:
-            d[k] = [p, v]
-        elif p is None:
-            d[k] = [v]
-        self.chg.add(u)
-
-    def bind(self, u: str, tid: str, col: str) -> None:
-        bk = (u, _sid(tid), tid, col)
-        if bk not in self.bds:
-            self.bds.add(bk)
-            bnd = om.ConceptTableBinding(source_id=_sid(tid), table_id=tid, col_name=col)
-            self.dl.append(od.AddTableBinding(concept_uri=u, binding=bnd))
-
-    def put_attr(self, u: str, a: om.ConceptAttribute, *, pii: bool = False) -> None:
-        if pii:
-            self.tag(u, "PII_ISOLATION")
-        aset = self.ats.setdefault(u, set())
-        if a.name not in aset:
-            aset.add(a.name)
-            self.dl.append(od.AddAttribute(concept_uri=u, attribute=a))
-        elif not (u in self.lhb and a.name in self.lhb[u]):
-            meta = a.model_dump(exclude={"name", "is_business_key"})
-            self.dl.append(od.UpdateAttributeMetadata(concept_uri=u, attribute_name=a.name, **meta))
-
-    def put_enum(self, eu: str, nm: str, tn: str, vals: Sequence[str], su: str | None) -> None:
-        codes = {str(v): str(v) for v in vals[:50]} or {"DEFAULT": "Default"}
-        if eu in self.ens:
-            for k, v in codes.items():
-                if k not in self.ens[eu]:
-                    self.ens[eu].add(k)
-                    self.dl.append(od.AddEnumerationCode(enum_uri=eu, code=k, description=v))
-        else:
-            self.ens[eu] = set(codes)
-            if su:
-                self.s2e[su] = eu
-            ref_tbl = f"ref_{slugify_identifier(tn)}"
-            self.dl.append(od.AddEnumeration(enumeration=om.OntologyEnumeration(
-                enum_uri=eu, enumeration_name=nm, target_reference_table=ref_tbl,
-                codes=codes, description=f"Enum {nm}.", standard_uri=su,
-            )))
-
-    def add_rel(self, ru: str, **kw: object) -> None:
-        if ru not in self.rus:
-            self.rus.add(ru)
-            rel = om.OntologyRelationship(relationship_uri=ru, **kw)  # type: ignore[arg-type]
-            self.dl.append(od.AddRelationship(relationship=rel))
-
-    def ext_map(self, a: gm.TableAnchorCandidate, tid: str) -> om.ExternalMapping | None:
-        return build_anchor_external_mapping(a, tid, self.rcpts, self.src, self.resp)
-
-    def fold_or_new(
-        self, tid: str, nm: str, kc: str | None,
-        mp: om.ExternalMapping | None = None, pb: str | None = None,
-    ) -> str:
-        sn = slugify_identifier(nm)
-        if u := ((mp and self.s2u.get(mp.standard_uri)) or self.n2u.get(sn)):
-            if kc:
-                self.bind(u, tid, kc)
-            return u
-        u = f"urn:opendv:{self.ns}:{pascal_identifier(nm)}"
-        cs: dict[str, str | list[str]] = {"played_by_uri": pb} if pb else {}
-        bs = [om.ConceptTableBinding(source_id=_sid(tid), table_id=tid, col_name=kc)] if kc else []
-        if kc:
-            self.bds.add((u, _sid(tid), tid, kc))
-        nc = om.CanonicalBusinessConcept(
-            concept_uri=u, concept_name=nm, description=f"{nm} business concept.",
-            key_authority_tier="TIER_3_LOCAL_SCOPED", governance_constraints=cs,
-            external_mappings=[mp] if mp else [], table_bindings=bs,
-        )
-        self.cn[u], self.n2u[sn] = nm, u
-        self.ats.setdefault(u, set())
-        if mp and mp.mapping_type in {"skos:exactMatch", "skos:closeMatch"}:
-            self.s2u[mp.standard_uri] = u
-        if pb:
-            self.pby[pb] = u
-        if cs:
-            self.cns.setdefault(u, dict(cs))
-        self.dl.append(od.AddConcept(**nc.model_dump()))
-        return u
-
-    def target_of(
-        self, c: gm.ColumnGroundingResult, cp: ColumnProfile | None, tid: str,
-    ) -> str | None:
-        sem = c.choices[0].semantic_context if c.choices else None
-        cand = (
-            (sem.played_by_uri if sem else None)
-            or (sem.target_entity_uri if sem else None)
-            or (sem.identified_entity_uri if sem else None)
-        )
-        if cand and (cand in self.cn or cand in self.s2u):
-            return cand if cand in self.cn else self.s2u[cand]
-        if cp and cp.fk_ref:
-            rt = cp.fk_ref.split("(", 1)[0].split(".", 1)[0].strip()
-            rtid = self.tmap.get(rt) or rt
-            if rtid in self.tc:
-                return self.tc[rtid]
-            if (rn := slugify_identifier(SOURCE_PREFIX_RE.sub("", rt))) in self.n2u:
-                return self.n2u[rn]
-        if not cand:
-            return None
-        lbl = pascal_identifier(cand.rsplit("/", 1)[-1].rsplit(":", 1)[-1])
-        return self.fold_or_new(tid, lbl, None)
-
-
-def emit_junction_relationships(
-    st: ProjectionState,
-    juncs: Sequence[tuple[
-        gm.TableGroundingResult, str, list[tuple[gm.ColumnGroundingResult, ColumnProfile | None]],
-    ]],
-    r10s: Mapping[str, list[str]],
-    r10m: Mapping[str, list[str]],
-) -> None:
-    """Emit Hub-less junction AddRelationship deltas after non-junction concepts resolve."""
-    for tbl, tid, ccps in juncs:
-        r10 = set(r10s.get(tid, [])) | set(r10m.get(tid, []))
-        fks = [
-            (c, cp) for c, cp in ccps
-            if c.column_name not in r10 and is_foreign_fk_column(c.column_name, cp)
-        ]
-        la = [
-            build_projected_attribute(c, cp, is_bk=False, is_pii=is_pii_column_result(c, cp))
-            for c, cp in ccps if (c, cp) not in fks and c.column_name not in r10
-        ]
-        if len(fks) >= 2 and (sc := st.target_of(fks[0][0], fks[0][1], tid)):
-            bs = slugify_identifier(SOURCE_PREFIX_RE.sub("", tbl.table_name))
-            has_ts = bool({c.column_name.lower() for c, _ in ccps} & {"event_dts", "occurred_at"})
-            pf = "t_lnk" if has_ts else "lnk"
-            for idx, (fk_c, fk_cp) in enumerate(fks[1:], 1):
-                if dc := st.target_of(fk_c, fk_cp, tid):
-                    fk_slug = slugify_identifier(fk_c.column_name)
-                    is_hier = sc == dc and fk_c.column_name.lower().startswith(
-                        ("parent_", "child_", "manager_", "ultimate_"),
-                    )
-                    tl = f"hal_{bs}" if is_hier else f"{pf}_{bs}"
-                    tgt_lnk = f"{tl}_{fk_slug}" if tl in st.llk else tl
-                    st.add_rel(
-                        f"urn:opendv:{st.ns}:rel:{slugify_identifier(tid)}_{fk_slug}",
-                        relationship_name=pascal_identifier(fk_c.column_name),
-                        source_concept_uri=sc, target_concept_uri=dc, cardinality="MANY_TO_MANY",
-                        target_link=tgt_lnk, grain_semantics=f"Junction edge for {tbl.table_name}",
-                        description=f"Junction link via {fk_c.column_name}", source_table_id=tid,
-                        source_col_name=fk_c.column_name,
-                        source_anchor_col_name=fks[0][0].column_name,
-                        link_attributes=la if idx == 1 else [],
-                    )
-
-
 __all__ = [
     "ProjectionState",
     "emit_junction_relationships",
     "ground_columns_orchestrated",
+    "pack_multi_table_rerank_batches",
+    "unpack_batch_result_into_assignments",
 ]

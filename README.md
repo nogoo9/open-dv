@@ -41,9 +41,10 @@ flowchart LR
 
 ### Core V2 Capabilities
 - **Zero Unverified LLM SQL (`OBJ-01`):** Agents never generate SQL DDL or DML; they emit `OntologyDelta` (`36` operations) and declarative `VaultSchemaIR v2.0` (`UniversalVaultSchemaIR`) specifications compiled deterministically in Python.
-- **Two-Module Ontology Grounding Engine ([User Guide](docs/components/grounding/user-guide.md) | [Architecture Design](docs/designs/ontology-grounding-engine-and-fibo-pack.md) | [Unstructured Grounding & Step-4 Unification](docs/designs/unstructured-ontology-grounding-and-step4-unification.md)):**
-  - **Modality-Aware Neuro-Symbolic Grounding (`src/opendv/grounding/`):** Combines synchronous lexical (`LexicalIndex`), structural checksum/shape (`ColumnShapeStats`), axiom range, table-anchor, and unstructured document/table (`ParsedDocumentIR`) signals with Logit-Normal / `document_evidence` confidence intervals (`min(3, k90)`), `Path B1` vs. technical-surrogate/audit `NO_MATCH` triage, tamper-evident `GroundingReceipt`s, optional Layer-4 batched LLM disambiguation (`opendv ontology ground` with `--input`/`--doc`/`--project` or `POST /api/v1/ontology/ground`), and unified Step-4 MCP broker access (`ground_columns`, `ground_documents`) across all four harnesses (`agy --sandbox`, `claude-cli`, `claude`, `gemini`).
-  - **Pluggable Providers & Zero-`rdflib` FIBO Sync (`opendv ontology fibo-sync`):** Grounds against upgraded **FIBO Pack v2** (`master_2026Q3`: `2,240` classes, `767` properties, `942` individuals), persistent project/custom **YAML glossaries** (`GlossaryKnowledgeSource`, `CompositeKnowledgeSource`, `project_glossary`), and multi-wave project overlays (`OverlayKnowledgeSource`), with build-time EDM Council compilation (`scripts/vendor_fibo.py`) and pure-JSON runtime 3-tier drift auditing/repinning (`--check-project --apply-repin`).
+- **Two-Mode Ontology Grounding Engine ([User Guide](docs/components/grounding/user-guide.md) | [FIBO Architecture](docs/designs/ontology-grounding-engine-and-fibo-pack.md) | [Unstructured Grounding & Step-4 Unification](docs/designs/unstructured-ontology-grounding-and-step4-unification.md) | [Arbitrary-Domain Design](docs/designs/arbitrary-domain-grounding-and-glossary-bootstrap.md)):**
+  - **Mode 1 (Stateless External-Agent CLI + Skill):** `opendv ontology {spec, glossary, ground --profile|--doc, project}` together with `opendv model profile --sidecar ... --include-catalog-comments` and [`.agents/skills/opendv-grounding/SKILL.md`](.agents/skills/opendv-grounding/SKILL.md) lets external coding agents bootstrap glossaries, ground structured columns and unstructured documents (`ParsedDocumentIR`), and project composite `GraphAOntology` YAML with zero `.opendv/` writes (`1,000` tables / `20,000` columns local ceiling).
+  - **Mode 2 (Cold-Start Arbitrary-Domain Bootstrap & Managed Step 4):** Supports `domain_mode=fibo|glossary|arbitrary` (`project init` / `settings`) with sequential Phase A (`BootstrapDraftOutput`) -> zero-LLM preview (`origin_kind="draft_glossary"`, `0` receipts) -> `HOLD_CHECKPOINTED` steward gate (`opendv ontology glossary --action bootstrap|approve|reject|confirm`) -> single post-pin Phase B grounding pass (`MCP` `ground_columns` / `ground_documents` & non-MCP `agy` parity), plus catalog comments (`databricks_uc`, `duckdb`, `sqlite`, `parquet`), hardened sidecars (`CSV`, `XLSX <= 10 MiB`, `Markdown`), multi-word DF boilerplate cleaning, opacity-gated secondary BM25 (`[0.52, 0.62]`), and pure in-memory single/composite (`arity 2..4`) PK/FK containment.
+  - **Pluggable Providers & Zero-`rdflib` FIBO Sync (`opendv ontology fibo-sync`):** Grounds against upgraded **FIBO Pack v2** (`master_2026Q3`: `2,240` classes, `767` properties, `942` individuals), persistent/custom/bootstrapped **YAML glossaries** (`GlossaryKnowledgeSource`, `CompositeKnowledgeSource`, `project_glossary`, `<= 8 MiB` local / `<= 2 MiB` HTTP, `10` kinds + `played_by`/`role`), and multi-wave overlays (`OverlayKnowledgeSource`), with build-time compilation (`scripts/vendor_fibo.py`) and pure-JSON 3-tier drift auditing (`--check-project --apply-repin`).
 - **Two-Mode DV 2.0 Modeling Engine ([User Guide](docs/components/modeling/user-guide.md) | [Architecture Design](docs/designs/dv2-modeling-engine-and-governance.md)):**
   - **Mode 1 (Stateless External-Agent CLI + Skill):** `opendv model spec | profile | verify` together with [`.agents/skills/opendv-modeling/SKILL.md`](.agents/skills/opendv-modeling/SKILL.md) lets external coding agents (Antigravity, Claude Code, Codex, Gemini CLI) profile sources, author `VaultSchemaIR v2.0`, and verify against deterministic `V1`–`V6b` gates plus real-row DuckDB proving with zero project DB setup.
   - **Mode 2 (Managed Autonomous CEGAR Engine):** `src/opendv/modeling/` (`opendv model run` and `opendv vault build`) orchestrates multi-turn synthesis, static/evolution/runtime `V1`–`V6b` gates, Horizon Critic (`V7`/`V8`) review, real-row DuckDB proving (`real_row_proving`, `proving_sample_rows`), large-catalog domain sharding, and `ModelingPreferences` (`business_context_hints`) governance.
@@ -104,14 +105,21 @@ uv run opendv --json vault verify --project am_demo
 uv run opendv --json storage compile --project am_demo --target duckdb_local --verify-runtime
 ```
 
-Run **standalone column grounding & FIBO sync** against FIBO Pack v2 or custom YAML glossaries (see [`docs/components/grounding/user-guide.md`](docs/components/grounding/user-guide.md)):
+Run **standalone or Mode-1 stateless column grounding, glossary bootstrap & FIBO sync** against FIBO Pack v2 or arbitrary-domain YAML glossaries (see [`docs/components/grounding/user-guide.md`](docs/components/grounding/user-guide.md) and [`.agents/skills/opendv-grounding/SKILL.md`](.agents/skills/opendv-grounding/SKILL.md)):
 
 ```bash
-# Search bundled FIBO Pack v2 concepts deterministically
+# Search bundled FIBO Pack v2 concepts or inspect Mode-1 glossary/packet schemas
 uv run opendv --json ontology fibo-qa --query "CUSIP"
+uv run opendv --json ontology spec --part all
 
-# Ground a project's attached sources or an inline GroundingRequest JSON file
+# Profile local sources with sidecar dictionary & catalog comments, then emit bootstrap packets
+uv run opendv --json model profile --sources-file manifest.json --sidecar dict.xlsx --include-catalog-comments --out profile.json
+uv run opendv --json ontology glossary --action emit-packet --profile profile.json --out boot_pkts.json
+
+# Ground an inline request or stateless ProfileBundle, then project GraphAOntology YAML
 uv run opendv --json ontology ground --input grounding_req.json --mode deterministic_only --skip-reason "local_check"
+uv run opendv --json ontology ground --profile profile.json --glossary glossary.yaml --mode deterministic_only --skip-reason "local_check" --out grounding_resp.json
+uv run opendv --json ontology project --grounding grounding_resp.json --profile profile.json --glossary glossary.yaml --out graph_a.yaml
 
 # Audit committed FIBO mappings in a project against an installed Pack v2 release
 uv run opendv --json ontology fibo-sync --check-project am_demo
@@ -121,16 +129,16 @@ Or run the **stateless Mode 1 / standalone Mode 2 Modeling CLI** (`opendv model`
 
 ```bash
 # Inspect the normative DV 2.0 VaultSchemaIR v2.0 spec & rule catalog
-uv run opendv model spec --part overview
+uv run opendv model spec --part all
 
 # Profile a local source and cache bounded real-row proving samples
-uv run opendv --json model profile --source data/public_am/sec_13f_holdings.csv --out profile.json
+uv run opendv --json model profile --source csv:data/public_am/sec_13f_holdings.csv --out profile.json
 
 # Verify an agent-authored VaultSchemaIR v2.0 draft (gates V1-V6b + real-row DuckDB proving)
-uv run opendv --json model verify --draft-ir draft_ir.json --profile profile.json
+uv run opendv --json model verify --input req.json --draft-ir draft_ir.json --profile profile.json
 
 # Or invoke the autonomous Mode-2 CEGAR modeling engine end-to-end
-uv run opendv --json model run --profile profile.json --out modeling_result.json
+uv run opendv --json model run --input req.json --profile profile.json --out modeling_result.json
 ```
 
 ### Step 4: Launch the Unified Server & 4-Tab Web Workbench (`:8420`)
@@ -163,11 +171,11 @@ All `72` subcommands across `13` groups are defined canonically in [`schemas/v2/
 
 | Command Group | Key Subcommands | Purpose |
 | :--- | :--- | :--- |
-| `opendv project` | `init`, `list`, `show`, `delete [--allow-corrupt]`, `verify`, `wave {list,show,seal}`, `lease {list,release}`, `export`, `import`, `settings show\|set` | Create, inspect, verify, seal waves, release leases, configure per-project execution/modeling settings, and export/import portable `.opendv.zip` archives ([Component Guide](docs/components/project/user-guide.md)). |
-| `opendv source` | `adapters`, `inspect`, `attach`, `list`, `reattach`, `detach`, `note`, `approve-scan` | Inspect/attach CSV, Parquet, SQLite, DuckDB, Postgres, PDF, Markdown, or unstructured notes with SSRF/PII checks. |
+| `opendv project` | `init`, `list`, `show`, `delete [--allow-corrupt]`, `verify`, `wave {list,show,seal}`, `lease {list,release}`, `export`, `import`, `settings show\|set` | Create (`--domain-mode fibo\|glossary\|arbitrary`), inspect, verify, seal waves, release leases, configure per-project settings, and export/import portable `.opendv.zip` archives ([Component Guide](docs/components/project/user-guide.md)). |
+| `opendv source` | `adapters`, `inspect`, `attach`, `list`, `reattach`, `detach`, `note`, `approve-scan` | Inspect/attach CSV, Parquet, SQLite, DuckDB, Postgres, PDF, Markdown, or inline notes (`--sidecar`, `--include-catalog-comments`) with SSRF/PII checks. |
 | `opendv parse` | `spec`, `inspect`, `extract`, `render-page`, `validate`, `export` | Stateless local `.pdf`/`.docx`/`.md`/`.txt` inspection, layout IR extraction, Pillow/OCR PII blackout rendering, IR validation, and DuckDB-ready `chunks` JSONL export ([Component Guide](docs/components/parsing/user-guide.md)). |
-| `opendv model` | `spec`, `profile`, `verify`, `run` | Mode 1 stateless external-agent spec/profile/real-row IR verification (`V1`–`V6b`) and Mode 2 autonomous CEGAR modeling runs ([Component Guide](docs/components/modeling/user-guide.md)). |
-| `opendv ontology` | `construct`, `answer`, `control`, `validate`, `commit`, `export`, `ground`, `fibo-qa`, `fibo-sync` | Construct & evolve `GraphAOntology` via CAS `OntologyDelta`s, ground columns against FIBO Pack v2 or YAML glossaries, & audit/repin FIBO drift ([Component Guide](docs/components/grounding/user-guide.md)). |
+| `opendv model` | `spec`, `profile`, `verify`, `run` | Mode 1 stateless external-agent spec/profile (`--sidecar`, `--include-catalog-comments`)/real-row IR verification (`V1`–`V6b`) and Mode 2 autonomous CEGAR modeling runs ([Component Guide](docs/components/modeling/user-guide.md)). |
+| `opendv ontology` | `spec`, `glossary`, `ground`, `project`, `construct`, `answer`, `control`, `validate`, `commit`, `export`, `fibo-qa`, `fibo-sync` | Mode 1 stateless grounding & projection (`spec`, `glossary`, `ground --profile\|--doc`, `project`), Mode 2 cold-start glossary bootstrap/approve/reject/confirm, `GraphAOntology` construction via CAS `OntologyDelta`s, & FIBO Pack v2 drift auditing ([Component Guide](docs/components/grounding/user-guide.md)). |
 | `opendv vault` | `build`, `status`, `control`, `hold`, `horizon`, `logs`, `verify`, `waive` | Run the 3-Loop CEGAR `VaultSchemaIR v2.0` builder, inspect SSE logs, resolve steward holds, manage waivers & Horizon Critic checks. |
 | `opendv storage` | `compile`, `migrate`, `query`, `regenerate` | Lower verified `VaultSchemaIR v2.0` to any of the `11` Step-7 targets (`v7`), run sandbox/migrations, and issue guarded read-only SQL queries. |
 | `opendv agents` / `mcp` | `agents list\|inspect`, `mcp list\|register\|remove\|serve` | Manage built-in agent harnesses and launch the unified stdio MCP server (`opendv mcp serve --profile project\|state\|parsing\|all --capability read_only\|agent_stage\|steward_full`). |
@@ -193,7 +201,8 @@ open-dv/
 │   ├── modeling/                  # Layer 3: DV 2.0 Modeling Engine (Mode 1/2, CEGAR loop, V7/V8 critics, sharding, steering)
 │   ├── service/                   # Layer 4: OpenDVService, streaming .opendv.zip v2 bundles & zip_guard, KeyringSecretStore, ParsingService & bridges
 │   ├── api/                       # Layer 5: FastAPI REST + SSE (:8420), loopback security guard, static UI host
-│   └── cli/                       # Layer 5: Unified Typer CLI (72 subcommands) + stdio MCP + schemas/v2 contract exporter
+│   └── cli/                       # Layer 5: Unified Typer CLI (75 subcommands) + stdio MCP + schemas/v2 contract exporter
+├── .agents/skills/opendv-grounding/# External-agent SKILL.md for Mode 1 stateless ontology grounding & projection
 ├── .agents/skills/opendv-modeling/# External-agent SKILL.md for Mode 1 stateless DV 2.0 modeling
 ├── .agents/skills/opendv-parsing/ # External-agent SKILL.md for stateless document parsing & MCP --profile parsing
 ├── web/                           # React 19 + Vite + Bun 4-tab WCAG 2.1 AA Web Workbench
@@ -232,9 +241,10 @@ open-dv/
 
 - **Ontology Grounding Component & Architecture:**
   - **Component README:** [`docs/components/grounding/README.md`](docs/components/grounding/README.md) — entry index for the `src/opendv/grounding/` 4-doc suite (`REQ-DOC-01`)
-  - **Component User Guide:** [`docs/components/grounding/user-guide.md`](docs/components/grounding/user-guide.md) — `opendv ontology ground|fibo-sync|fibo-qa`, YAML glossaries, `GroundingReceipt`s, calibration metrics, & worked examples
-  - **Component Contributor Guide:** [`docs/components/grounding/contributor-guide.md`](docs/components/grounding/contributor-guide.md) — `src/opendv/grounding/` module map, Layer-2a import contracts, `D16` token budget, & extension recipes
-  - **Architecture Design:** [`docs/designs/ontology-grounding-engine-and-fibo-pack.md`](docs/designs/ontology-grounding-engine-and-fibo-pack.md) — two-module grounding engine, Logit-Normal calibration, FIBO Pack v2 compilation/sync, & 4-step `GraphAOntology` projection
+  - **Component User Guide:** [`docs/components/grounding/user-guide.md`](docs/components/grounding/user-guide.md) — Mode-1 & Mode-2 workflows (`opendv ontology spec|glossary|ground|project|fibo-sync|fibo-qa`), sidecars/catalog comments, YAML glossaries (`<= 8 MiB` local), composite containment, `GroundingReceipt`s, & worked examples
+  - **Component Contributor Guide:** [`docs/components/grounding/contributor-guide.md`](docs/components/grounding/contributor-guide.md) — `src/opendv/grounding/` + cross-layer module map, Layer-2a/2b import contracts, `D16` token budget, `BootstrapDraftOutput` rules, & extension recipes
+  - **Architecture Designs:** [`docs/designs/ontology-grounding-engine-and-fibo-pack.md`](docs/designs/ontology-grounding-engine-and-fibo-pack.md) (FIBO Pack v2, Logit-Normal calibration & 4-step projection) and [`docs/designs/arbitrary-domain-grounding-and-glossary-bootstrap.md`](docs/designs/arbitrary-domain-grounding-and-glossary-bootstrap.md) (cold-start bootstrap, catalog/sidecar descriptions, DF cleaning & secondary BM25, composite PK/FK containment, `agy` Phase-B parity & Mode-1 CLI parity)
+  - **External-Agent Grounding Skill:** [`.agents/skills/opendv-grounding/SKILL.md`](.agents/skills/opendv-grounding/SKILL.md) — normative Mode-1 stateless protocol for external coding agents
 - **DV 2.0 Modeling Component & Architecture:**
   - **Component README:** [`docs/components/modeling/README.md`](docs/components/modeling/README.md) — entry index for the `src/opendv/modeling/` 4-doc suite (`REQ-DOC-01`)
   - **Component User Guide:** [`docs/components/modeling/user-guide.md`](docs/components/modeling/user-guide.md) — Mode 1 (`opendv model spec|profile|verify`), Mode 2 (`opendv model run` / `opendv vault build`), `ModelingPreferences`, real-row proving, & troubleshooting

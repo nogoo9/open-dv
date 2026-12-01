@@ -35,7 +35,11 @@ from opendv.sources.clustering import (
     cluster_tables,
     collapse_shard_name,
 )
-from opendv.sources.containment import compute_pk_containment_overlaps
+from opendv.sources.containment import (
+    compute_pk_containment_overlaps,
+    compute_pk_containment_overlaps_with_diagnostics,
+)
+from opendv.sources.grounding_adapter import profile_bundle_to_grounding_request
 from opendv.sources.pii import (
     MASKED_PII_TOKEN,
     PII_TOKEN_RE,
@@ -55,8 +59,10 @@ from opendv.sources.pii import (
 )
 from opendv.sources.profiler import (
     MAX_SAMPLE_VALUES,
+    ProfileWithMetadataResult,
     preview_table,
     profile_source,
+    profile_source_with_metadata,
     profile_source_with_samples,
 )
 from opendv.sources.proving_cache import (
@@ -87,6 +93,7 @@ __all__ = [
     "UPLOAD_EXT_TO_KIND",
     "DocumentFormat",
     "FiboReferenceOntologyLoader",
+    "ProfileWithMetadataResult",
     "ReferenceOntologyCorruptError",
     "SubclassClosureMatch",
     "SubclassClosureResolver",
@@ -99,6 +106,7 @@ __all__ = [
     "compose_starter_packs",
     "compute_canonical_text_sha256",
     "compute_pk_containment_overlaps",
+    "compute_pk_containment_overlaps_with_diagnostics",
     "compute_proving_table_fingerprint",
     "compute_salt_digest",
     "compute_shannon_entropy",
@@ -124,7 +132,9 @@ __all__ = [
     "preview_starter_pack",
     "preview_table",
     "probe_databricks_https_endpoint",
+    "profile_bundle_to_grounding_request",
     "profile_source",
+    "profile_source_with_metadata",
     "profile_source_with_samples",
     "redact_pii_value_frequencies",
     "resolve_subclass_closure",

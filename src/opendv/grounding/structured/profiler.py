@@ -249,7 +249,6 @@ def compute_column_shape_stats(
         and all(
             _CODE_TOKEN_RE.fullmatch(v)
             and not (v.isdigit() and len(v) >= 6)
-            and not detect_pii_in_value(v, col_name=col_name)
             for v in unique_clean
         )
     ):

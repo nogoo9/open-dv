@@ -1580,3 +1580,77 @@ def test_gap_r8_fibo_qa_and_approve_scan_blank_id_dual_mode_parity(
     finally:
         local_cli.close()
         svc.close()
+
+
+def test_profile_sources_stateless_sidecar_comments_and_composite_dedup(
+    tmp_path: Path,
+) -> None:
+    """Verify sidecar_paths, include_catalog_comments, and composite (left_cols, right_cols) dedup."""
+    import sqlite3
+
+    ws = tmp_path / "stateless_desc"
+    ws.mkdir(parents=True, exist_ok=True)
+    db_path = ws / "orders.sqlite"
+    with sqlite3.connect(db_path) as conn:
+        conn.execute(
+            """
+            CREATE TABLE customers (
+                tenant_id TEXT NOT NULL,
+                customer_id TEXT NOT NULL, -- Customer unique id
+                PRIMARY KEY (tenant_id, customer_id)
+            )
+            """
+        )
+        conn.execute(
+            """
+            CREATE TABLE products (
+                tenant_id TEXT NOT NULL,
+                product_id TEXT NOT NULL,
+                PRIMARY KEY (tenant_id, product_id)
+            )
+            """
+        )
+        conn.execute(
+            """
+            CREATE TABLE orders (
+                tenant_id TEXT NOT NULL,
+                order_id TEXT NOT NULL,
+                ref_id TEXT NOT NULL,
+                PRIMARY KEY (tenant_id, order_id)
+            )
+            """
+        )
+        for i in range(12):
+            tid_val = f"T{i % 2}"
+            id_val = f"ID-{i:03d}"
+            conn.execute("INSERT INTO customers VALUES (?, ?)", (tid_val, id_val))
+            conn.execute("INSERT INTO products VALUES (?, ?)", (tid_val, id_val))
+            conn.execute("INSERT INTO orders VALUES (?, ?, ?)", (tid_val, f"ORD-{i:03d}", id_val))
+
+    sidecar_csv = ws / "dict.csv"
+    sidecar_csv.write_text(
+        "table_name,column_name,description\norders,ref_id,Customer or product reference\n",
+        encoding="utf-8",
+    )
+
+    bundle = profile_sources_stateless(
+        [f"sqlite:{db_path}"],
+        sidecar_paths=[sidecar_csv],
+        include_catalog_comments=True,
+        workspace_root=ws,
+        allowed_roots=[ws],
+    )
+    assert len(bundle.profiles) == 1
+    sid = bundle.profiles[0].source_id
+    assert sid in bundle.catalog_metadata
+    descs = {(e.column_name, e.origin): e.raw_text for e in bundle.catalog_metadata[sid].entries}
+    assert ("customer_id", "catalog_comment") in descs
+    assert ("ref_id", "sidecar_csv") in descs
+    assert bundle.containment_diagnostics is not None
+    # Both composite overlaps (orders.(tenant_id, ref_id)->customers & ->products) are preserved
+    comp_targets = {
+        (tuple(o.left_cols), o.right_table_id, tuple(o.right_cols))
+        for o in bundle.profiles[0].pk_containment_overlaps
+        if len(o.left_cols) == 2
+    }
+    assert len(comp_targets) >= 2

@@ -847,10 +847,10 @@ async def test_uat_v26_api_05_step4_step6_202_runs_logs_pause_and_sse_replay(
 async def test_uat_v26_api_06_all_70_routes_scale_200_and_public_am_w001_w002(
     tmp_path: Path,
 ) -> None:
-    # Verify OpenAPI schema exposes exactly 79 operations and expected schemas
+    # Verify OpenAPI schema exposes exactly 83 operations and expected schemas
     schema = export_openapi_schema()
     op_count = sum(len(methods) for methods in schema["paths"].values())
-    assert op_count == 79
+    assert op_count == 83
     for comp in (
         "ProjectImportPathReq",
         "SourceReattachReq",
@@ -861,8 +861,13 @@ async def test_uat_v26_api_06_all_70_routes_scale_200_and_public_am_w001_w002(
         "DoctorResponse",
         "ProjectSettingsPatchReq",
         "RevokeTrustedWorkspaceReq",
-        "OntologyGroundReq",
+        "HttpOntologyGroundReq",
         "GroundingResponse",
+        "GlossaryBootstrapReq",
+        "GlossaryApproveReq",
+        "GlossaryApproveResp",
+        "GlossaryRejectReq",
+        "GlossaryConfirmReq",
     ):
         assert comp in schema["components"]["schemas"]
 
@@ -997,6 +1002,20 @@ async def test_uat_v26_api_06_all_70_routes_scale_200_and_public_am_w001_w002(
             return MockTurnScript(
                 structured_output=HorizonCriticVerdict(score=93, classification="REASONABLY_STABLE")
             )
+        if req.agent_id == "glossary-bootstrapper":
+            return MockTurnScript(
+                structured_output={
+                    "terms": [
+                        {
+                            "term_id": "widget",
+                            "label": "Widget",
+                            "definition": "Manufactured widget entity.",
+                            "kind": "entity",
+                            "aliases": ["widget_id", "widgets"],
+                        }
+                    ]
+                }
+            )
         return MockTurnScript(text_output="{}")
 
     state_dir = tmp_path / "state"
@@ -1048,7 +1067,7 @@ async def test_uat_v26_api_06_all_70_routes_scale_200_and_public_am_w001_w002(
                 _walk_routes(list(route.routes), f"{prefix}{sub_prefix}")
 
     _walk_routes(list(app.routes))
-    assert len(expected_ops) == 79
+    assert len(expected_ops) == 83
     called_ops: set[tuple[str, str]] = set()
 
     def _mark(method: str, path_tmpl: str) -> None:
@@ -1691,6 +1710,67 @@ async def test_uat_v26_api_06_all_70_routes_scale_200_and_public_am_w001_w002(
                 await client.get(f"/api/v1/projects/scale-200/evidence/tables/{first_tid}")
             ).status_code == 200
 
+            # --- Glossary bootstrap / reject / approve / confirm smoke ---
+            assert (
+                await client.post(
+                    "/api/v1/projects",
+                    json={
+                        "project_id": "glossary-smoke",
+                        "domain_namespace": "manufacturing",
+                        "domain_mode": "arbitrary",
+                    },
+                )
+            ).status_code == 200
+            (ws / "widgets.csv").write_text("widget_id,widget_name\n1,Alpha\n", encoding="utf-8")
+            assert (
+                await client.post(
+                    "/api/v1/projects/glossary-smoke/sources",
+                    json={"kind": "csv", "uri_or_filename": "widgets.csv"},
+                )
+            ).status_code == 200
+            g_boot = await client.post(
+                "/api/v1/projects/glossary-smoke/ontology/glossary/bootstrap",
+                json={"mode": "cold_start"},
+            )
+            assert g_boot.status_code == 200
+            _mark("POST", "/api/v1/projects/{project_id}/ontology/glossary/bootstrap")
+            draft_sha = g_boot.json()["draft_sha256"]
+
+            g_rej = await client.post(
+                "/api/v1/projects/glossary-smoke/ontology/glossary/reject",
+                json={"expected_draft_sha256": draft_sha, "feedback": "Add widget code alias."},
+                headers={"If-Match": draft_sha},
+            )
+            assert g_rej.status_code == 200
+            assert g_rej.json()["approval_status"] == "REJECTED"
+            _mark("POST", "/api/v1/projects/{project_id}/ontology/glossary/reject")
+
+            g_app = await client.post(
+                "/api/v1/projects/glossary-smoke/ontology/glossary/approve",
+                json={"expected_draft_sha256": draft_sha, "approved_by": "steward"},
+                headers={"If-Match": draft_sha},
+            )
+            assert g_app.status_code == 200
+            _mark("POST", "/api/v1/projects/{project_id}/ontology/glossary/approve")
+            pin_sha = g_app.json()["pinned_revision"]["glossary_sha256"]
+
+            g_bun = await client.get("/api/v1/projects/glossary-smoke/bundle?mode=core_project_state")
+            assert g_bun.status_code == 200
+            assert (
+                await client.post(
+                    "/api/v1/projects/import",
+                    files={"file": ("glossary-smoke.opendv.zip", g_bun.content, "application/zip")},
+                    data={"conflict": "rename"},
+                )
+            ).status_code == 200
+            g_conf = await client.post(
+                "/api/v1/projects/glossary-smoke-copy/ontology/glossary/confirm",
+                json={"expected_glossary_sha256": pin_sha, "confirmed_by": "steward"},
+            )
+            assert g_conf.status_code == 200
+            assert g_conf.json()["provenance"] == "local_steward_pinned"
+            _mark("POST", "/api/v1/projects/{project_id}/ontology/glossary/confirm")
+
             # Verify zero secret leakage across endpoints
             assert secret_val not in json.dumps((await client.get("/api/v1/settings")).json())
             assert secret_val not in json.dumps((await client.get("/api/v1/projects/am-e2e/sources")).json())
@@ -1741,7 +1821,7 @@ async def test_remediation_step4_step6_stream_seq_monotonicity(tmp_path: Path) -
 
     def _sel(req: Any) -> MockTurnScript:
         if req.agent_id == "ontology-first-mate":
-            if req.metadata.get("discovery_mode") == "full_rebuild":
+            if req.metadata.get("discovery_mode") == "full_rebuild" and req.checkpoint is None:
                 return MockTurnScript(
                     structured_output={
                         "proposed_ops": [],
@@ -1838,6 +1918,18 @@ async def test_remediation_step4_step6_stream_seq_monotonicity(tmp_path: Path) -
         assert (
             await client.get(f"/api/v1/projects/p-seq/ontology/runs/{rid4h}")
         ).json()["last_seq"] == len(log4h.events)
+
+        # Resolve hold on rid4h before Step 5 commit gate
+        assert (
+            await client.post(
+                f"/api/v1/projects/p-seq/ontology/runs/{rid4h}/answers",
+                json={"answers": {"q-seq-hold": "Yes"}},
+            )
+        ).status_code == 202
+        await wait_run_via_sse(client, f"/api/v1/projects/p-seq/ontology/runs/{rid4h}/events")
+        assert (
+            await client.get(f"/api/v1/projects/p-seq/ontology/runs/{rid4h}")
+        ).json()["status"] == "COMPLETED"
 
         # Item 6: Step 6 controls rejects step4 run_id with 404 RESOURCE_NOT_FOUND
         _assert_problem(

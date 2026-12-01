@@ -467,6 +467,74 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{project_id}/ontology/glossary/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Approve Glossary */
+        post: operations["approve_glossary_api_v1_projects__project_id__ontology_glossary_approve_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/ontology/glossary/bootstrap": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Bootstrap Glossary */
+        post: operations["bootstrap_glossary_api_v1_projects__project_id__ontology_glossary_bootstrap_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/ontology/glossary/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Confirm Imported Glossary */
+        post: operations["confirm_imported_glossary_api_v1_projects__project_id__ontology_glossary_confirm_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/ontology/glossary/reject": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Reject Glossary */
+        post: operations["reject_glossary_api_v1_projects__project_id__ontology_glossary_reject_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{project_id}/ontology/runs/{rid}": {
         parameters: {
             query?: never;
@@ -1839,7 +1907,7 @@ export interface components {
              * Origin Kind
              * @enum {string}
              */
-            origin_kind: "project_graph_a" | "reference_standard";
+            origin_kind: "project_graph_a" | "reference_standard" | "draft_glossary";
             /** Rank */
             rank: number;
             /** Replaces Uris */
@@ -2206,6 +2274,8 @@ export interface components {
          * @description Input physical/metadata evidence for a single table column.
          */
         ColumnEvidence: {
+            /** Catalog Description */
+            catalog_description?: string | null;
             /** Column Name */
             column_name: string;
             /** Data Type */
@@ -2236,6 +2306,8 @@ export interface components {
             precomputed_shape?: components["schemas"]["ColumnShapeStats"] | null;
             /** Sample Values */
             sample_values?: unknown[];
+            /** Sidecar Description */
+            sidecar_description?: string | null;
             /** Steward Note */
             steward_note?: string | null;
         };
@@ -3520,6 +3592,202 @@ export interface components {
             matches: components["schemas"]["FiboMatchSpec"][];
         };
         /**
+         * GlossaryApproveReq
+         * @description Request payload for POST /api/v1/projects/{id}/ontology/glossary/approve.
+         */
+        GlossaryApproveReq: {
+            /**
+             * Approve Patch
+             * @default false
+             */
+            approve_patch: boolean;
+            /** Approved By */
+            approved_by: string;
+            /** Draft Yaml */
+            draft_yaml?: string | null;
+            /** Expected Draft Sha256 */
+            expected_draft_sha256: string;
+        };
+        /**
+         * GlossaryApproveResp
+         * @description Response payload for glossary approval, optionally carrying async resumed run_id.
+         */
+        GlossaryApproveResp: {
+            pinned_revision: components["schemas"]["PinnedGlossaryRevision"];
+            /** Resumed Run Id */
+            resumed_run_id?: string | null;
+        };
+        /**
+         * GlossaryBootstrapReq
+         * @description Request payload for POST /api/v1/projects/{id}/ontology/glossary/bootstrap.
+         */
+        GlossaryBootstrapReq: {
+            /**
+             * Mode
+             * @default cold_start
+             * @enum {string}
+             */
+            mode: "cold_start" | "additive_patch";
+        };
+        /**
+         * GlossaryConfirmReq
+         * @description Request payload for POST /api/v1/projects/{id}/ontology/glossary/confirm.
+         */
+        GlossaryConfirmReq: {
+            /** Confirmed By */
+            confirmed_by: string;
+            /** Expected Glossary Sha256 */
+            expected_glossary_sha256: string;
+        };
+        /**
+         * GlossaryCoverageStats
+         * @description Zero-LLM symbolic preview coverage metrics for a draft or patch glossary.
+         */
+        GlossaryCoverageStats: {
+            /** Anchored Tables Pct */
+            anchored_tables_pct: number;
+            /** Ap12 Tables Detected */
+            ap12_tables_detected: number;
+            /** Composite Fks Wired */
+            composite_fks_wired: number;
+            /** Covered Columns Pct */
+            covered_columns_pct: number;
+            /** High Conf Fks Wired */
+            high_conf_fks_wired: number;
+            /** Self Hierarchies Wired */
+            self_hierarchies_wired: number;
+            /** Total Columns */
+            total_columns: number;
+            /** Total Tables */
+            total_tables: number;
+        };
+        /**
+         * GlossaryDraftBundle
+         * @description Staged Phase-A cold-start glossary draft awaiting steward approval.
+         */
+        GlossaryDraftBundle: {
+            /**
+             * Approval Status
+             * @enum {string}
+             */
+            approval_status: "PENDING_STEWARD_APPROVAL" | "REJECTED" | "APPROVED";
+            /** Catalog Bundle Sha256 */
+            catalog_bundle_sha256?: string | null;
+            /** Completed Cluster Shards */
+            completed_cluster_shards?: string[];
+            coverage_preview: components["schemas"]["GlossaryCoverageStats"];
+            /** Draft Glossary Yaml */
+            draft_glossary_yaml: string;
+            /** Draft Sha256 */
+            draft_sha256: string;
+            /** Rejection Feedback */
+            rejection_feedback?: string | null;
+            /**
+             * Schema Version
+             * @default 1
+             * @constant
+             */
+            schema_version: 1;
+            /** Source Profile Fingerprints */
+            source_profile_fingerprints: {
+                [key: string]: string;
+            };
+            /** Term Evidence */
+            term_evidence?: {
+                [key: string]: string[];
+            };
+        };
+        /**
+         * GlossaryPatchOp
+         * @description Single additive operation in a Wave-2 glossary patch proposal.
+         */
+        GlossaryPatchOp: {
+            /** Aliases */
+            aliases?: string[];
+            /** Allowed Values */
+            allowed_values?: string[];
+            /**
+             * Op
+             * @enum {string}
+             */
+            op: "add_term" | "add_alias" | "add_allowed_values";
+            /** Term Id */
+            term_id: string;
+            term_spec?: components["schemas"]["GlossaryTermSpec"] | null;
+        };
+        /**
+         * GlossaryPatchProposal
+         * @description Staged Wave-2 additive glossary patch proposal awaiting steward approval.
+         */
+        GlossaryPatchProposal: {
+            /**
+             * Approval Status
+             * @enum {string}
+             */
+            approval_status: "PENDING_STEWARD_APPROVAL" | "REJECTED" | "APPROVED";
+            /** Base Glossary Sha256 */
+            base_glossary_sha256: string;
+            coverage_preview: components["schemas"]["GlossaryCoverageStats"];
+            /** Operations */
+            operations?: components["schemas"]["GlossaryPatchOp"][];
+            /** Patch Sha256 */
+            patch_sha256: string;
+            /** Rejection Feedback */
+            rejection_feedback?: string | null;
+            /**
+             * Schema Version
+             * @default 1
+             * @constant
+             */
+            schema_version: 1;
+        };
+        /**
+         * GlossaryRejectReq
+         * @description Request payload for POST /api/v1/projects/{id}/ontology/glossary/reject.
+         */
+        GlossaryRejectReq: {
+            /** Expected Draft Sha256 */
+            expected_draft_sha256: string;
+            /** Feedback */
+            feedback: string;
+        };
+        /**
+         * GlossaryTermSpec
+         * @description Single term definition inside a structured or flat enterprise glossary YAML.
+         */
+        GlossaryTermSpec: {
+            /** Aliases */
+            aliases?: string[];
+            /** Allowed Values */
+            allowed_values?: string[];
+            /** Definition */
+            definition: string;
+            /** Domain Entity */
+            domain_entity?: string | null;
+            /** Expected Type */
+            expected_type?: ("string" | "integer" | "number" | "decimal" | "boolean" | "date" | "timestamp") | null;
+            /** Identifier Scope */
+            identifier_scope?: ("global_standard" | "enterprise_sor" | "local_source") | null;
+            /** Identifies */
+            identifies?: string | null;
+            /** Kind */
+            kind?: ("entity" | "party_role" | "event" | "agreement" | "identifier" | "attribute" | "code" | "temporal" | "quantity_measure" | "relationship") | null;
+            /** Label */
+            label: string;
+            /** Parent */
+            parent?: string | null;
+            /** Pattern */
+            pattern?: string | null;
+            /** Pii Category Hint */
+            pii_category_hint?: string | null;
+            /** Played By */
+            played_by?: string | null;
+            /** Role */
+            role?: string | null;
+            /** Target Entity */
+            target_entity?: string | null;
+        };
+        /**
          * GraphAOntology
          * @description Committed or draft Graph A domain ontology.
          */
@@ -3566,6 +3834,11 @@ export interface components {
              */
             cumulative_mass_target: number;
             /**
+             * Enable Description Recall
+             * @default true
+             */
+            enable_description_recall: boolean;
+            /**
              * Enable Table Context
              * @default true
              */
@@ -3598,12 +3871,12 @@ export interface components {
             global_steward_notes?: string[];
             /**
              * Max Columns
-             * @default 500
+             * @default 20000
              */
             max_columns: number;
             /**
              * Max Tables
-             * @default 50
+             * @default 1000
              */
             max_tables: number;
             policy?: components["schemas"]["GroundingPolicy"];
@@ -3927,6 +4200,28 @@ export interface components {
             question_id: string;
             /** Title */
             title: string;
+        };
+        /**
+         * HttpOntologyGroundReq
+         * @description HTTP-edge grounding request enforcing <= 50 tables and <= 500 columns.
+         */
+        HttpOntologyGroundReq: {
+            /** Doc Paths */
+            doc_paths?: string[];
+            /** Fibo Pack */
+            fibo_pack?: string | null;
+            /** Glossary Path */
+            glossary_path?: string | null;
+            /**
+             * Knowledge Source
+             * @default auto
+             * @enum {string}
+             */
+            knowledge_source: "fibo" | "glossary" | "auto";
+            policy?: components["schemas"]["GroundingPolicy"] | null;
+            /** Project Id */
+            project_id?: string | null;
+            request?: components["schemas"]["GroundingRequest"] | null;
         };
         /**
          * IRField
@@ -4436,28 +4731,6 @@ export interface components {
             target_reference_table: string;
         };
         /**
-         * OntologyGroundReq
-         * @description Top-level API/CLI request for standalone or project-backed ontology grounding.
-         */
-        OntologyGroundReq: {
-            /** Doc Paths */
-            doc_paths?: string[];
-            /** Fibo Pack */
-            fibo_pack?: string | null;
-            /** Glossary Path */
-            glossary_path?: string | null;
-            /**
-             * Knowledge Source
-             * @default fibo
-             * @enum {string}
-             */
-            knowledge_source: "fibo" | "glossary";
-            policy?: components["schemas"]["GroundingPolicy"] | null;
-            /** Project Id */
-            project_id?: string | null;
-            request?: components["schemas"]["GroundingRequest"] | null;
-        };
-        /**
          * OntologyProposalSpec
          * @description Uncommitted Step 6 proposal surfacing additive ontology updates in Step 5.
          */
@@ -4528,10 +4801,20 @@ export interface components {
              */
             source_anchor_col_name?: string | null;
             /**
+             * Source Anchor Col Names
+             * @description Ordered origin anchor column names when distinct from FK.
+             */
+            source_anchor_col_names?: string[];
+            /**
              * Source Col Name
              * @description Origin source column name.
              */
             source_col_name?: string | null;
+            /**
+             * Source Col Names
+             * @description Ordered origin source column names (including composite FKs).
+             */
+            source_col_names?: string[];
             /**
              * Source Concept Uri
              * @description Origin concept URI.
@@ -4552,6 +4835,11 @@ export interface components {
              * @description Target source column name.
              */
             target_col_name?: string | null;
+            /**
+             * Target Col Names
+             * @description Ordered target source column names (including composite PKs/BKs).
+             */
+            target_col_names?: string[];
             /**
              * Target Concept Uri
              * @description Target concept URI.
@@ -4615,10 +4903,20 @@ export interface components {
              */
             source_anchor_col_name?: string | null;
             /**
+             * Source Anchor Col Names
+             * @description Ordered origin anchor column names when distinct from FK.
+             */
+            source_anchor_col_names?: string[];
+            /**
              * Source Col Name
              * @description Origin source column name.
              */
             source_col_name?: string | null;
+            /**
+             * Source Col Names
+             * @description Ordered origin source column names (including composite FKs).
+             */
+            source_col_names?: string[];
             /**
              * Source Concept Uri
              * @description Origin concept URI.
@@ -4639,6 +4937,11 @@ export interface components {
              * @description Target source column name.
              */
             target_col_name?: string | null;
+            /**
+             * Target Col Names
+             * @description Ordered target source column names (including composite PKs/BKs).
+             */
+            target_col_names?: string[];
             /**
              * Target Concept Uri
              * @description Target concept URI.
@@ -4777,6 +5080,38 @@ export interface components {
             partition_grain?: string | null;
         };
         /**
+         * PinnedGlossaryRevision
+         * @description Immutable steward-pinned or bundle-imported glossary revision.
+         */
+        PinnedGlossaryRevision: {
+            /** Approved At Utc */
+            approved_at_utc: string;
+            /** Approved By */
+            approved_by: string;
+            /** Glossary Sha256 */
+            glossary_sha256: string;
+            /** Parent Sha256 */
+            parent_sha256?: string | null;
+            /**
+             * Provenance
+             * @default local_steward_pinned
+             * @enum {string}
+             */
+            provenance: "local_steward_pinned" | "imported_unverified";
+            /** Rev Key */
+            rev_key: string;
+            /**
+             * Schema Version
+             * @default 1
+             * @constant
+             */
+            schema_version: 1;
+            /** Term Count */
+            term_count: number;
+            /** Yaml Text */
+            yaml_text: string;
+        };
+        /**
          * PitBridgeSpec
          * @description Zone Z3 Business Vault PIT or Bridge specification.
          */
@@ -4816,10 +5151,35 @@ export interface components {
              */
             compared_hashes: number;
             /**
+             * Confidence Tier
+             * @description Calibrated containment confidence tier.
+             */
+            confidence_tier?: ("HIGH" | "MEDIUM" | "LOW_SUPPRESSED") | null;
+            /**
+             * Edge Kind
+             * @description Structural role of the containment edge.
+             */
+            edge_kind?: ("foreign_key" | "self_table_hierarchy" | "composite_fk" | "lookup") | null;
+            /**
+             * Edge Scope
+             * @description Whether containment is within one source or across sources.
+             */
+            edge_scope?: ("intra_source" | "cross_source") | null;
+            /**
              * Left Col
              * @description Candidate FK column name.
              */
             left_col: string;
+            /**
+             * Left Cols
+             * @description Ordered candidate FK column names for single or composite edges.
+             */
+            left_cols?: string[];
+            /**
+             * Left Is Complete
+             * @description True when left table samples cover the full table.
+             */
+            left_is_complete?: boolean | null;
             /**
              * Left Source Id
              * @description Source ID of the candidate FK column.
@@ -4836,10 +5196,30 @@ export interface components {
              */
             overlap_ratio: number;
             /**
+             * Reverse Overlap Ratio
+             * @description Fraction of distinct right hashes contained in left hashes.
+             */
+            reverse_overlap_ratio?: number | null;
+            /**
              * Right Col
              * @description Target PK or non-surrogate BK column name.
              */
             right_col: string;
+            /**
+             * Right Cols
+             * @description Ordered target PK/BK column names for single or composite edges.
+             */
+            right_cols?: string[];
+            /**
+             * Right Distinct
+             * @description Number of distinct non-null non-sentinel right key values.
+             */
+            right_distinct?: number | null;
+            /**
+             * Right Is Complete
+             * @description True when right table samples/digests cover the full key space.
+             */
+            right_is_complete?: boolean | null;
             /**
              * Right Source Id
              * @description Source ID of the target PK/BK column.
@@ -4850,6 +5230,11 @@ export interface components {
              * @description Table ID of the target PK/BK column.
              */
             right_table_id: string;
+            /**
+             * Suppression Reasons
+             * @description Deterministic reasons if edge was downgraded or suppressed.
+             */
+            suppression_reasons?: string[];
         };
         /**
          * PredicateBranch
@@ -4961,6 +5346,12 @@ export interface components {
              * @enum {string}
              */
             baseline_format: "yaml" | "json";
+            /**
+             * Domain Mode
+             * @default fibo
+             * @enum {string}
+             */
+            domain_mode: "fibo" | "glossary" | "arbitrary";
             /** Domain Namespace */
             domain_namespace: string;
             /** Project Id */
@@ -4983,6 +5374,8 @@ export interface components {
             dbt_sql_dialect?: ("duckdb" | "databricks" | "snowflake" | "postgres" | "bigquery" | "tsql" | "redshift" | "clickhouse") | null;
             /** Discovery Mode */
             discovery_mode?: ("incremental_new" | "incremental_reverify" | "full_rebuild") | null;
+            /** Domain Mode */
+            domain_mode?: ("fibo" | "glossary" | "arbitrary") | null;
             /** Glossary Label */
             glossary_label?: string | null;
             /** Glossary Yaml */
@@ -5034,6 +5427,12 @@ export interface components {
              * @enum {string}
              */
             discovery_mode: "incremental_new" | "incremental_reverify" | "full_rebuild";
+            /**
+             * Domain Mode
+             * @default fibo
+             * @enum {string}
+             */
+            domain_mode: "fibo" | "glossary" | "arbitrary";
             /**
              * Harness Provider
              * @default agy
@@ -5952,6 +6351,11 @@ export interface components {
          * @description Request payload for POST /api/v1/projects/{id}/sources.
          */
         SourceAttachReq: {
+            /**
+             * Include Catalog Comments
+             * @default false
+             */
+            include_catalog_comments: boolean;
             /** Kind */
             kind: string;
             /** Options */
@@ -5967,6 +6371,8 @@ export interface components {
             secret_refs?: string[];
             /** Selected Tables */
             selected_tables?: string[] | null;
+            /** Sidecar Paths */
+            sidecar_paths?: string[];
             /** Uri Or Filename */
             uri_or_filename: string;
             /** Wave Id */
@@ -6160,6 +6566,8 @@ export interface components {
             run_id?: string | null;
             /** Source Citations */
             source_citations?: components["schemas"]["DocumentCitationRef"][];
+            /** Staged Ops */
+            staged_ops?: (components["schemas"]["AddConcept-Output"] | components["schemas"]["AddAttribute-Output"] | components["schemas"]["AddRelationship-Output"] | components["schemas"]["AddEnumeration"] | components["schemas"]["AddEnumerationCode"] | components["schemas"]["AddSynonym"] | components["schemas"]["AddExternalMapping-Output"] | components["schemas"]["SetParentConcept"] | components["schemas"]["SetDescription"] | components["schemas"]["SetConceptKeyAuthority"] | components["schemas"]["SetConceptGovernanceTags"] | components["schemas"]["UpdateAttributeMetadata-Output"] | components["schemas"]["AddTableBinding"] | components["schemas"]["AddSourceCitation"] | components["schemas"]["AddMcpEvidence"] | components["schemas"]["AddKeyAuthorityPattern"] | components["schemas"]["ReparentConcept"] | components["schemas"]["ClearParentConcept"] | components["schemas"]["DeleteConcept"] | components["schemas"]["RenameConcept"] | components["schemas"]["RemoveAttribute"] | components["schemas"]["RemoveExternalMapping"] | components["schemas"]["RemoveSynonym"] | components["schemas"]["DeleteRelationship"] | components["schemas"]["DeleteEnumeration"] | components["schemas"]["RemoveEnumerationCode"] | components["schemas"]["ChangeDomainNamespace"] | components["schemas"]["ReviseDescription"] | components["schemas"]["RepinExternalMapping"] | components["schemas"]["RemoveTableBinding"] | components["schemas"]["RemoveSourceCitation"] | components["schemas"]["RemoveMcpEvidence"] | components["schemas"]["RemoveKeyAuthorityPattern"] | components["schemas"]["UpdateRelationshipMetadata"] | components["schemas"]["UpdateEnumerationMetadata"] | components["schemas"]["RescoreExternalMapping-Output"])[];
             /**
              * Status
              * @enum {string}
@@ -6304,7 +6712,7 @@ export interface components {
              * Origin Kind
              * @enum {string}
              */
-            origin_kind: "project_graph_a" | "reference_standard";
+            origin_kind: "project_graph_a" | "reference_standard" | "draft_glossary";
             /** Replaces Uris */
             replaces_uris?: string[];
             /**
@@ -6320,10 +6728,16 @@ export interface components {
          * @description Input evidence bundle for a physical or logical table.
          */
         TableEvidence: {
+            /** Catalog Description */
+            catalog_description?: string | null;
             /** Columns */
             columns: components["schemas"]["ColumnEvidence"][];
+            /** Containment Hints */
+            containment_hints?: components["schemas"]["PkContainmentOverlap"][];
             /** Row Count Est */
             row_count_est?: number | null;
+            /** Sidecar Description */
+            sidecar_description?: string | null;
             /** Steward Notes */
             steward_notes?: string[];
             /** Table Id */
@@ -7195,7 +7609,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["OntologyGroundReq"];
+                "application/json": components["schemas"]["HttpOntologyGroundReq"];
             };
         };
         responses: {
@@ -7208,13 +7622,40 @@ export interface operations {
                     "application/json": components["schemas"]["GroundingResponse"];
                 };
             };
-            /** @description Validation Error */
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Unprocessable Entity */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Bad Gateway */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
         };
@@ -7906,6 +8347,251 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    approve_glossary_api_v1_projects__project_id__ontology_glossary_approve_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "If-Match"?: string | null;
+            };
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GlossaryApproveReq"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GlossaryApproveResp"];
+                };
+            };
+            /** @description Accepted */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GlossaryApproveResp"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    bootstrap_glossary_api_v1_projects__project_id__ontology_glossary_bootstrap_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GlossaryBootstrapReq"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GlossaryDraftBundle"] | components["schemas"]["GlossaryPatchProposal"];
+                };
+            };
+            /** @description Phase A paused at budget ceiling (UNCERTIFIED_DRAFT). */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Bad Gateway */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    confirm_imported_glossary_api_v1_projects__project_id__ontology_glossary_confirm_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "If-Match"?: string | null;
+            };
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GlossaryConfirmReq"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PinnedGlossaryRevision"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    reject_glossary_api_v1_projects__project_id__ontology_glossary_reject_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "If-Match"?: string | null;
+            };
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GlossaryRejectReq"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GlossaryDraftBundle"] | components["schemas"]["GlossaryPatchProposal"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
         };

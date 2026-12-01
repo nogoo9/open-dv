@@ -5,13 +5,15 @@ from __future__ import annotations
 import os
 import secrets
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 from pydantic import ValidationError
 
 from opendv.models.errors import ErrorCode, OpenDVError
+from opendv.models.grounding_ext import CatalogDescriptionBundle, SidecarMatchReport
+from opendv.models.grounding_packets import ContainmentDiagnostics
 from opendv.models.modeling_preferences import ProvingSampleCacheFile
 from opendv.models.project import validate_project_id
 from opendv.models.sources import SourceKind, SourceProfile
@@ -24,10 +26,14 @@ from opendv.sources import (
     build_proving_cache_file,
     compute_salt_digest,
     is_cached_table_valid,
+    profile_source_with_metadata,
     profile_source_with_samples,
     tokenize_row_pii,
     validate_source_id_slug,
 )
+from opendv.sources.sidecar_dict import SidecarInput
+
+_ORIG_PROFILE_SOURCE_WITH_SAMPLES = profile_source_with_samples
 
 
 def _clean_project_id(project_id: str) -> str:
@@ -98,9 +104,10 @@ def save_proving_sample_cache(
     salt_key_id: str,
     salt_hex: str,
     salt_digest: str,
+    target_key_digests_by_table: Mapping[str, Mapping[str, Sequence[int]]] | None = None,
 ) -> Path | None:
     """Tokenize rows via HMAC salt and persist proving_samples/<source_id>.json safely."""
-    if not rows_by_table:
+    if not rows_by_table and not target_key_digests_by_table:
         return None
 
     tokenized_by_table: dict[str, list[dict[str, Any]]] = {}
@@ -125,6 +132,7 @@ def save_proving_sample_cache(
         salt_key_id=salt_key_id,
         salt_digest=salt_digest,
         cached_sample_rows_limit=proving_sample_rows,
+        target_key_digests_by_table=target_key_digests_by_table,
     )
     pdir_real = os.path.realpath(os.fspath(proving_samples_dir(store, project_id)))
     cache_path = proving_sample_path(store, project_id, source_id)
@@ -158,7 +166,7 @@ def delete_proving_sample_cache(
         Path(cache_real).unlink(missing_ok=True)
 
 
-def load_cached_proving_samples(
+def load_cached_proving_samples_with_digests(
     store: RuntimeCoordinationStore,
     secret_store: KeyringSecretStore | None,
     project_id: str,
@@ -166,23 +174,26 @@ def load_cached_proving_samples(
     *,
     proving_sample_rows: int,
     real_row_proving: bool,
-) -> tuple[dict[str, list[dict[str, Any]]], dict[str, bool]]:
-    """Load cached proving samples, auto-invalidating mismatched fingerprints or salt digests."""
+) -> tuple[
+    dict[str, list[dict[str, Any]]],
+    dict[str, bool],
+    dict[str, dict[str, list[int]]],
+]:
+    """Load cached proving samples and local target_key_digests, invalidating mismatches."""
     if not real_row_proving or not profiles:
-        return {}, {}
+        return {}, {}, {}
     pdir = proving_samples_dir(store, project_id)
     pdir_real = os.path.realpath(os.fspath(pdir))
-    if not os.path.isdir(pdir_real):
-        return {}, {}
-    if secret_store is None:
-        return {}, {}
+    if not os.path.isdir(pdir_real) or secret_store is None:
+        return {}, {}, {}
     salt_hex = secret_store.get_secret(f"PROVING_SALT_{project_id}")
     if not salt_hex:
-        return {}, {}
+        return {}, {}, {}
     expected_digest = compute_salt_digest(salt_hex)
 
     rows_by_table: dict[str, list[dict[str, Any]]] = {}
     sample_flags: dict[str, bool] = {}
+    digests_by_table: dict[str, dict[str, list[int]]] = {}
     for prof in profiles:
         try:
             cache_path = proving_sample_path(store, project_id, prof.source_id)
@@ -218,7 +229,32 @@ def load_cached_proving_samples(
                 continue
             rows_by_table[tbl.table_id] = [dict(r) for r in cached_tbl.rows]
             sample_flags[tbl.table_id] = cached_tbl.is_complete_table
+            if cached_tbl.target_key_digests:
+                digests_by_table[tbl.table_id] = {
+                    k: list(v) for k, v in cached_tbl.target_key_digests.items()
+                }
 
+    return rows_by_table, sample_flags, digests_by_table
+
+
+def load_cached_proving_samples(
+    store: RuntimeCoordinationStore,
+    secret_store: KeyringSecretStore | None,
+    project_id: str,
+    profiles: Sequence[SourceProfile],
+    *,
+    proving_sample_rows: int,
+    real_row_proving: bool,
+) -> tuple[dict[str, list[dict[str, Any]]], dict[str, bool]]:
+    """Load cached proving samples, auto-invalidating mismatched fingerprints or salt digests."""
+    rows_by_table, sample_flags, _ = load_cached_proving_samples_with_digests(
+        store,
+        secret_store,
+        project_id,
+        profiles,
+        proving_sample_rows=proving_sample_rows,
+        real_row_proving=real_row_proving,
+    )
     return rows_by_table, sample_flags
 
 
@@ -235,6 +271,10 @@ class ProvingSampleBatch:
     salt_key_id: str
     salt_hex: str
     salt_digest: str
+    table_target_key_digests: dict[str, dict[str, list[int]]] = field(default_factory=dict)
+    catalog_description_bundle: CatalogDescriptionBundle | None = None
+    sidecar_report: SidecarMatchReport | None = None
+    containment_diagnostics: ContainmentDiagnostics | None = None
 
 
 def profile_structured_with_proving(
@@ -251,11 +291,39 @@ def profile_structured_with_proving(
     selected_tables: Sequence[str] | None = None,
     profile_timeout_seconds: int = 30,
     access_token: str | None = None,
+    sidecar_paths: Sequence[SidecarInput] = (),
+    include_catalog_comments: bool = False,
 ) -> tuple[SourceProfile, ProvingSampleBatch]:
     """Profile structured source with project proving salt and return profile + batch."""
     salt_key, salt_hex, salt_digest = get_or_create_proving_salt(secret_store, project_id)
     try:
-        profile, rows_by_table, sample_flags = profile_source_with_samples(
+        if profile_source_with_samples is not _ORIG_PROFILE_SOURCE_WITH_SAMPLES:
+            profile, rows_by_table, sample_flags = profile_source_with_samples(
+                source_id,
+                kind,
+                uri_str,
+                options=options,
+                secret_refs=secret_refs,
+                selected_tables=selected_tables,
+                profile_timeout_seconds=profile_timeout_seconds,
+                proving_sample_rows=proving_sample_rows,
+                real_row_proving=real_row_proving,
+                pii_salt=salt_hex,
+                access_token=access_token,
+            )
+            return profile, ProvingSampleBatch(
+                project_id=project_id,
+                source_id=source_id,
+                profile=profile,
+                rows_by_table=rows_by_table,
+                sample_flags=sample_flags,
+                proving_sample_rows=proving_sample_rows,
+                salt_key_id=salt_key,
+                salt_hex=salt_hex,
+                salt_digest=salt_digest,
+            )
+
+        meta_res = profile_source_with_metadata(
             source_id,
             kind,
             uri_str,
@@ -267,19 +335,25 @@ def profile_structured_with_proving(
             real_row_proving=real_row_proving,
             pii_salt=salt_hex,
             access_token=access_token,
+            include_catalog_comments=include_catalog_comments,
+            sidecar_paths=sidecar_paths,
         )
     except OpenDVError as exc:
         raise attach_driver_remediation(exc) from exc
-    return profile, ProvingSampleBatch(
+    return meta_res.profile, ProvingSampleBatch(
         project_id=project_id,
         source_id=source_id,
-        profile=profile,
-        rows_by_table=rows_by_table,
-        sample_flags=sample_flags,
+        profile=meta_res.profile,
+        rows_by_table=meta_res.rows_by_table,
+        sample_flags=meta_res.sample_flags,
         proving_sample_rows=proving_sample_rows,
         salt_key_id=salt_key,
         salt_hex=salt_hex,
         salt_digest=salt_digest,
+        table_target_key_digests=meta_res.table_target_key_digests,
+        catalog_description_bundle=meta_res.catalog_description_bundle,
+        sidecar_report=meta_res.sidecar_report,
+        containment_diagnostics=meta_res.containment_diagnostics,
     )
 
 
@@ -288,7 +362,7 @@ def sync_proving_sample_cache(
     batch: ProvingSampleBatch,
 ) -> None:
     """Persist proving sample cache when rows exist, or clear stale cache if empty."""
-    if batch.rows_by_table:
+    if batch.rows_by_table or batch.table_target_key_digests:
         save_proving_sample_cache(
             store,
             project_id=batch.project_id,
@@ -300,6 +374,7 @@ def sync_proving_sample_cache(
             salt_key_id=batch.salt_key_id,
             salt_hex=batch.salt_hex,
             salt_digest=batch.salt_digest,
+            target_key_digests_by_table=batch.table_target_key_digests or None,
         )
     else:
         delete_proving_sample_cache(store, batch.project_id, batch.source_id)
@@ -310,6 +385,7 @@ __all__ = [
     "delete_proving_sample_cache",
     "get_or_create_proving_salt",
     "load_cached_proving_samples",
+    "load_cached_proving_samples_with_digests",
     "profile_structured_with_proving",
     "proving_sample_path",
     "proving_samples_dir",

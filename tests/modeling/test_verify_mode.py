@@ -817,3 +817,98 @@ def test_wave_evolution_input_prior_wave_id_validation() -> None:
     for bad_wave_id in ("", "W001", "wave-0", "wave-01", "rev-1", "wave-", "wave-1-abc"):
         with pytest.raises(ValidationError):
             WaveEvolutionInput(prior_wave_id=bad_wave_id)
+
+
+def test_validate_source_rows_rejects_untagged_pii_cols_raw_pii_and_leaks() -> None:
+    """Row validation fails closed on PII-named cols without tags, raw PII, and placeholders."""
+    prof = SourceProfile(
+        source_id="src_crm",
+        schema_fingerprint="fp-untagged",
+        table_count=1,
+        tables=[
+            TableProfile(
+                table_id="src_crm:contacts",
+                table_name="contacts",
+                row_count_est=1,
+                columns=[
+                    ColumnProfile(
+                        col_name="contact_id",
+                        sql_type="VARCHAR",
+                        nullable=False,
+                        is_pk=True,
+                        pk_ord=1,
+                        null_ratio=0.0,
+                        distinct_count_est=1,
+                        pii_tags=[],
+                    ),
+                    ColumnProfile(
+                        col_name="email",
+                        sql_type="VARCHAR",
+                        nullable=True,
+                        is_pk=False,
+                        null_ratio=0.0,
+                        distinct_count_est=1,
+                        pii_tags=[],
+                    ),
+                    ColumnProfile(
+                        col_name="notes",
+                        sql_type="VARCHAR",
+                        nullable=True,
+                        is_pk=False,
+                        null_ratio=0.0,
+                        distinct_count_est=1,
+                        pii_tags=[],
+                    ),
+                ],
+            )
+        ],
+    )
+    tok_row = tokenize_row_pii(
+        {"contact_id": "C-1", "email": "alice@acme.example", "notes": "Standard note"},
+        pii_columns={"email"},
+        salt=_TEST_SALT,
+    )
+    validate_source_rows_pii_tokenized([prof], {"src_crm:contacts": [tok_row]})
+
+    with pytest.raises(OpenDVError) as pii_col_exc:
+        validate_source_rows_pii_tokenized(
+            [prof],
+            {
+                "src_crm:contacts": [
+                    {"contact_id": "C-1", "email": "plain@acme.example", "notes": "ok"}
+                ]
+            },
+        )
+    assert pii_col_exc.value.error_code == ErrorCode.SYNTAX_INVALID_ARGUMENT
+
+    for bad_note in ("Reach alice@acme.example", "SSN 123-45-6789"):
+        with pytest.raises(OpenDVError) as raw_exc:
+            validate_source_rows_pii_tokenized(
+                [prof],
+                {
+                    "src_crm:contacts": [
+                        {
+                            "contact_id": "C-1",
+                            "email": tok_row["email"],
+                            "notes": bad_note,
+                        }
+                    ]
+                },
+            )
+        assert raw_exc.value.error_code == ErrorCode.SYNTAX_INVALID_ARGUMENT
+
+    for leak_note in (MASKED_PII_TOKEN, "Owner [REDACTED_EMAIL]"):
+        with pytest.raises(OpenDVError) as leak_exc:
+            validate_source_rows_pii_tokenized(
+                [prof],
+                {
+                    "src_crm:contacts": [
+                        {
+                            "contact_id": "C-1",
+                            "email": tok_row["email"],
+                            "notes": leak_note,
+                        }
+                    ]
+                },
+            )
+        assert leak_exc.value.error_code == ErrorCode.REDACTED_PLACEHOLDER_LEAK

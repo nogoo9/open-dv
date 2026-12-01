@@ -195,7 +195,7 @@ def test_f16_t1_cli_spec_72_subcommands_13_groups_and_project_subcommands(
 ) -> None:
     spec = json.loads((REPO_ROOT / "schemas" / "v2" / "cli-spec.json").read_text(encoding="utf-8"))
     subs = spec["subcommands"]
-    assert len(subs) == 72
+    assert len(subs) == 75
     assert not any(s["path"] == ["settings", "project-set"] for s in subs)
     assert cli_fast(["project", "init", "--project", "f16-p", "--namespace", "ibor"]).returncode == 0
     assert cli_fast(["project", "verify", "--project", "f16-p"]).data["ok"] is True

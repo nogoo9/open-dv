@@ -12,6 +12,7 @@ from opendv.grounding.providers.glossary.loader import (
     LoadedGlossary,
     get_example_glossary_path,
     load_glossary,
+    validate_glossary_references,
     validate_safe_regex,
 )
 
@@ -25,5 +26,6 @@ __all__ = [
     "LoadedGlossary",
     "get_example_glossary_path",
     "load_glossary",
+    "validate_glossary_references",
     "validate_safe_regex",
 ]

@@ -25,6 +25,10 @@ from opendv.sources._extractors import (
     RawTableData,
     dispatch_structured_extract,
 )
+from opendv.sources._extractors_files import (
+    extract_local_target_key_values,
+    extract_local_target_key_values_for_source,
+)
 
 SQL_IDENTIFIER_RE: Final[re.Pattern[str]] = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 _FORBIDDEN_SECRET_KEY_RE: Final[re.Pattern[str]] = re.compile(
@@ -525,6 +529,8 @@ __all__ = [
     "UPLOAD_EXT_TO_KIND",
     "RawColumnData",
     "RawTableData",
+    "extract_local_target_key_values",
+    "extract_local_target_key_values_for_source",
     "extract_structured_source",
     "get_source_adapter",
     "infer_kind_from_filename",

@@ -34,6 +34,7 @@ ACTIVE_V2_DOCS = [
     "docs/components/project/contributor-guide.md",
     "docs/designs/SITEMAP.md",
     "docs/designs/project-state-component.md",
+    "docs/designs/arbitrary-domain-grounding-and-glossary-bootstrap.md",
     "docs/designs/ontology-grounding-engine-and-fibo-pack.md",
     "docs/designs/unstructured-ontology-grounding-and-step4-unification.md",
     "docs/designs/unstructured-parsing-engine.md",

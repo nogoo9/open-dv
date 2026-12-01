@@ -12,42 +12,42 @@
   "starter_packs": {
     "core_spine": {
       "domain_namespace": "core_spine",
-      "sha256": "c16e9ef45d74c1015a0fd86ed78b06c85802bb85664afe7f129888a29c43e013",
+      "sha256": "5cae9c0d7b9c4b51ac8670dde5f28e2f4d0a5602b1eacc8e09dbfef2a20e4108",
       "hub_count": 6
     },
     "public_equities_oms": {
       "domain_namespace": "public_equities_oms",
-      "sha256": "1badc25593e57b7535f272697bd04e0ee234fbb8a197a69843c99bfee92233b4",
+      "sha256": "1222f8a5113891fab1a413f087570784895a25deabb67d959ce3eabbafb38351",
       "hub_count": 10
     },
     "fixed_income_rates": {
       "domain_namespace": "fixed_income_rates",
-      "sha256": "c815b84c91cac90a444233952d0add5db091bb09b144a3499595515aa272ed1a",
+      "sha256": "c4424b4e63c42da7e4152d276b2e9a955e06c44071ec6133472f15f31d4e08f9",
       "hub_count": 10
     },
     "multi_asset_ibor": {
       "domain_namespace": "multi_asset_ibor",
-      "sha256": "ab0b17591d0125b9aead9322bc748c8858e643b4bed767ac92cae5e8c9c10aed",
+      "sha256": "c146791eb245f64142bdb5b4ced0445bdb77d64be3b48a43ee2d6ca2a8f1d919",
       "hub_count": 10
     },
     "private_equity_buyout": {
       "domain_namespace": "private_equity_buyout",
-      "sha256": "fe35b52eed5e203d9af9aa914a05cd87959933bbad0650c3762b1b10c81dfb5d",
+      "sha256": "14d07bf3c9a33a49f46c604a38ae83609fe78dff5f201b808940cd54f14f246d",
       "hub_count": 11
     },
     "private_credit_direct_lending": {
       "domain_namespace": "private_credit_direct_lending",
-      "sha256": "59cebdaa596da9ecfd33e318b9bbec99662c2b088ecde0adeab704ccbb106dcd",
+      "sha256": "59ca30f89817f2c76a25e4ce28770fed26d238b38d6ca6e40b9c5ce53f3d16ac",
       "hub_count": 10
     },
     "custody_clearing": {
       "domain_namespace": "custody_clearing",
-      "sha256": "5865c3887fff3f70c3e389bd4fc935f1b583e4dd4fe838f7e34654b16c91f8d5",
+      "sha256": "9f68853cda9529c65f0b9939078728e683bd3020a958ae0fa0db0ae041d81912",
       "hub_count": 10
     },
     "all_domains": {
       "domain_namespace": "asset_management",
-      "sha256": "1ef26b8d05e79ac205054521571c4425bdb987348d1c5d4df247cc33db3baf48",
+      "sha256": "c61c3a50b756eaaf19a49cff973daf3e39db19040aedc86b48990b074f4e5718",
       "hub_count": 31
     }
   }

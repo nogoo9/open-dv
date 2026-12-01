@@ -8,6 +8,11 @@ from typing import Annotated, Any
 import typer
 
 from opendv.cli._client import CliClient
+from opendv.cli._commands_glossary_cli import (
+    ontology_glossary,
+    ontology_project,
+    ontology_spec,
+)
 from opendv.cli._commands_grounding import ontology_fibo_sync, ontology_ground
 from opendv.cli._output import (
     coerce_str_dict,
@@ -51,10 +56,16 @@ SealOpt = Annotated[bool, typer.Option("--seal", help="Atomically seal target wa
 # ---- ontology ----
 ontology_app = typer.Typer(
     name="ontology",
-    help="Ground, construct, ask FIBO, validate, commit, and export Graph A ontologies.",
+    help=(
+        "Ground, bootstrap glossaries, construct, ask FIBO, validate, commit, "
+        "and export Graph A ontologies."
+    ),
     no_args_is_help=True,
 )
+ontology_app.command("spec")(ontology_spec)
+ontology_app.command("glossary")(ontology_glossary)
 ontology_app.command("ground")(ontology_ground)
+ontology_app.command("project")(ontology_project)
 ontology_app.command("fibo-sync")(ontology_fibo_sync)
 
 

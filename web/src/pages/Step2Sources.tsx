@@ -200,6 +200,7 @@ export function Step2Sources() {
 				secret_refs: req.secret_refs ?? [],
 				selected_tables: tbls.length ? tbls : null,
 				profile_timeout_seconds: Math.max(1, Math.trunc(timeoutSec || 30)),
+				include_catalog_comments: false,
 			});
 			await refresh();
 			setProfile(null);
