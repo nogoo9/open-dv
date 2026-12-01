@@ -126,6 +126,10 @@ uv run pytest tests/models/ tests/grounding/ tests/sources/ tests/verifier/ test
 uv run ruff check src tests scripts
 uv run mypy src
 
+# 4b. Pre-commit & Semgrep OSS security scan (mandatory before every commit)
+uvx pre-commit install  # one-time per clone/worktree
+uvx semgrep scan --config p/python --config p/security-audit --config p/typescript --error --metrics=off src/ web/src/ apps/opendv-website/src/
+
 # 5. Web Workbench (web/) & marketing site (apps/opendv-website/)
 bun run --cwd web typecheck && bun run --cwd web lint && bun run --cwd web build && bun run --cwd web test
 bun run --cwd apps/opendv-website build

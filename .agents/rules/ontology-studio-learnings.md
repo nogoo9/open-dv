@@ -34,3 +34,8 @@ Mandatory engineering checklist for modifying CAS/hashing, SQLite WAL state, loc
 - **Never commit scratch notes or critique dumps** into `scripts/`, `reports/`, or root (`EGM artifact directory: .dev/docs`). Keep every module in `src/opendv/` and `web/src/` strictly `< 5,000` `cl100k_base` tokens (`tests/architecture/test_module_token_budget.py`).
 - **Cross-Platform CI Parity:** Avoid calling `Path.resolve()`/`exists()` inside monkeypatched `os.stat`; verify `bun run --cwd web typecheck && bun run --cwd web lint && bun run --cwd web build && bun run --cwd web test`.
 - **WCAG 2.1 AA Tokens (`DESIGN.md` & `web/src/styles/tokens.css`):** Maintain `>= 4.5:1` text contrast (`#57554f` muted, `#8f442d` primary ink, `--sal-ink`/`--sat-ink`/`--pii-ink`/`--pass-ink`/`--danger-ink`), `2px` `:focus-visible` outlines, and `>= 3:1` `@xyflow/react` graph edge/control contrast.
+
+## 7. Pre-Commit Semgrep & Security Gate
+- Every commit must pass `.pre-commit-config.yaml` (`ruff-check` + `semgrep-security`) — install once per worktree with `uvx pre-commit install`.
+- Before committing changes under `src/`, `web/src/`, or `apps/opendv-website/src/`, run `uvx semgrep scan --config p/python --config p/security-audit --config p/typescript --error --metrics=off src/ web/src/ apps/opendv-website/src/` and verify `0` blocking findings.
+- For YAML parsing, avoid custom `yaml.SafeLoader` subclasses with `yaml.load(...)` (flags CodeQL); scan tokens with `yaml.scan(..., Loader=yaml.SafeLoader)` to reject anchors/aliases, then call `yaml.safe_load(...)`.

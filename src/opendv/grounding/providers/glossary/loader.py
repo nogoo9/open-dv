@@ -8,7 +8,7 @@ import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Final, Protocol, cast
+from typing import Final, Protocol, cast
 
 import yaml
 from pydantic import ValidationError
@@ -33,20 +33,13 @@ _MAX_MATCH_LEN: Final[int] = 10000
 _CAPTURE_SUBPATTERN_COST: Final[int] = 16
 
 
-class _NoAliasSafeLoader(yaml.SafeLoader):
-    """YAML SafeLoader that rejects both YAML anchors (&a) and aliases (*a)."""
-
-    def compose_node(self, parent: yaml.Node | None, index: Any) -> yaml.Node:
-        if self.check_event(yaml.AliasEvent) or self.anchors:
+def _reject_yaml_anchors_and_aliases(text: str) -> None:
+    """Reject YAML anchors (&a) and aliases (*a) before safe_load."""
+    for token in yaml.scan(text, Loader=yaml.SafeLoader):
+        if isinstance(token, (yaml.AnchorToken, yaml.AliasToken)):
             raise yaml.composer.ComposerError(
                 "YAML anchors and aliases are forbidden in glossary files"
             )
-        node = super().compose_node(parent, index)
-        if node is None or self.anchors or getattr(node, "anchor", None):
-            raise yaml.composer.ComposerError(
-                "YAML anchors and aliases are forbidden in glossary files"
-            )
-        return node
 
 
 @dataclass(frozen=True, slots=True)
@@ -413,7 +406,8 @@ def load_glossary(
     sha256 = hashlib.sha256(raw_bytes).hexdigest()
     try:
         text = raw_bytes.decode("utf-8")
-        parsed = yaml.load(text, Loader=_NoAliasSafeLoader)
+        _reject_yaml_anchors_and_aliases(text)
+        parsed = yaml.safe_load(text)
         doc = GlossaryDocument.model_validate(parsed)
     except (UnicodeDecodeError, yaml.YAMLError, ValidationError) as exc:
         raise OpenDVError(

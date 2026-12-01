@@ -250,7 +250,7 @@ class KeyringSecretStore:
             self._delete_from_user_state_file(key)
         except OpenDVError as exc:
             _LOGGER.warning(
-                "Best-effort cleanup of stale secrets.json entry failed (%s).",
+                "Best-effort cleanup of stale user-state entry failed (%s).",
                 type(exc).__name__,
             )
 

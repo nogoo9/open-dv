@@ -23,3 +23,7 @@ Welcome to `open-dv`. Before planning, editing, reviewing, or running commands i
 - **EGM Spec-Driven Workflow:** Load [`.agents/skills/open-dv-elephant/SKILL.md`](.agents/skills/open-dv-elephant/SKILL.md) and [`docs/designs/SITEMAP.md`](docs/designs/SITEMAP.md) before `/egm-brainstorm`, `/egm-draft`, `/egm-review`, or `/egm-drift-report`. Keep scratch briefs/drafts/reports in `.dev/docs` (gitignored) and commit approved specs under `docs/designs/`.
 
 EGM artifact directory: .dev/docs
+
+## Pre-Commit & Semgrep Security Standard
+- Install the standard pre-commit hook once per worktree: `uvx pre-commit install` (runs `ruff check` and Semgrep OSS on staged files).
+- Before every commit, ensure `uvx semgrep scan --config p/python --config p/security-audit --config p/typescript --error --metrics=off src/ web/src/ apps/opendv-website/src/` passes with exit code `0`.

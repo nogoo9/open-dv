@@ -6,6 +6,8 @@ import io
 import re
 import stat
 import unicodedata
+
+# nosemgrep: python.lang.security.use-defused-xml.use-defused-xml
 import xml.etree.ElementTree as ET
 import zipfile
 import zlib

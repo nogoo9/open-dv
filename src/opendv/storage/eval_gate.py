@@ -403,7 +403,7 @@ class TargetEvalGate:
                     yaml.safe_load(yml_f.read_text(encoding="utf-8"))
                 except yaml.YAMLError as exc:
                     errors.append(f"Invalid YAML {yml_f.name}: {exc}")
-            env = jinja2.Environment()
+            env = jinja2.Environment(autoescape=True)
             for sql_f in sorted(output_dir.rglob("*.sql")):
                 rel = sql_f.relative_to(output_dir).as_posix()
                 for ph in planned_hubs:
