@@ -589,6 +589,12 @@ def _rss_mib():
         p.cb = ctypes.sizeof(_PMC)
         assert k32.K32GetProcessMemoryInfo(k32.GetCurrentProcess(), ctypes.byref(p), p.cb) != 0
         return p.WorkingSetSize / (1024.0 * 1024.0)
+    if sys.platform.startswith("linux"):
+        status_text = Path("/proc/self/status").read_text(encoding="utf-8")
+        for key in ("VmHWM:", "VmRSS:"):
+            for line in status_text.splitlines():
+                if line.startswith(key):
+                    return int(line.split()[1]) / 1024.0
     import resource
     rss = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
     return rss / (1024.0 * 1024.0 if sys.platform == "darwin" else 1024.0)
