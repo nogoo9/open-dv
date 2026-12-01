@@ -361,6 +361,20 @@ def model_profile(
         int,
         typer.Option("--questions-offset", help="Zero-based pagination offset for questions."),
     ] = 0,
+    sidecar: Annotated[
+        list[Path] | None,
+        typer.Option(
+            "--sidecar",
+            help="Repeatable CSV/XLSX/Markdown data-dictionary sidecar path.",
+        ),
+    ] = None,
+    include_catalog_comments: Annotated[
+        bool,
+        typer.Option(
+            "--include-catalog-comments",
+            help="Extract table/column comments from catalog or DDL metadata.",
+        ),
+    ] = False,
     out: Annotated[
         Path | None,
         typer.Option("--out", help="Write ProfileBundle JSON to file."),
@@ -407,6 +421,8 @@ def model_profile(
             real_row_proving=not no_real_row_proving,
             max_questions=None if max_questions == 0 else max_questions,
             offset=questions_offset,
+            sidecar_paths=list(sidecar or ()),
+            include_catalog_comments=include_catalog_comments,
         )
         _write_out_json(out, bundle)
         return bundle

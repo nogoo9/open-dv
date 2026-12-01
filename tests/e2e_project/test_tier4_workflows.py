@@ -52,7 +52,7 @@ def test_e2e_w1_two_wave_financial_custody_evolution_and_schema_drift(
         == 0
     )
 
-    csv_w1 = create_csv_fixture(e2e_ws.workspace / "custody_w1.csv")
+    csv_w1 = create_csv_fixture(e2e_ws.workspace / "accounts.csv")
     pdf_scan = create_scanned_pdf(e2e_ws.workspace / "custody_scan.pdf", num_pages=2)
     notes_md = copy_public_am_file(e2e_ws, "am_stewardship_domain_notes.md")
 

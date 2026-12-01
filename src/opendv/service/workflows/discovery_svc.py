@@ -8,13 +8,10 @@ from pathlib import Path
 from typing import Literal
 
 import yaml
-from pydantic import ValidationError
 
 from opendv.agents import AgentHarnessPort
 from opendv.grounding.providers.fibo.loader import FiboPackQueryAdapter
 from opendv.grounding.spi import KnowledgeSource
-from opendv.grounding.unstructured import UnstructuredGroundingEngine
-from opendv.models.document_ir import DOC_SOURCE_KINDS, SourceBlob
 from opendv.models.errors import ErrorCode, OpenDVError
 from opendv.models.grounding import (
     DocumentGroundingResult,
@@ -26,7 +23,11 @@ from opendv.models.grounding import (
     GroundingResponse,
     OntologyGroundReq,
 )
-from opendv.models.grounding_spi import DocumentGroundingInput
+from opendv.models.grounding_ext import (
+    GlossaryDraftBundle,
+    GlossaryPatchProposal,
+    PinnedGlossaryRevision,
+)
 from opendv.models.policy import STEP4_DEFAULT_BUDGET
 from opendv.models.sources import (
     ConnectorAdapterSpec,
@@ -42,6 +43,10 @@ from opendv.models.wire_dtos_discovery import (
     CitationSpanResp,
     FiboQueryReq,
     FiboQueryResp,
+    GlossaryApproveReq,
+    GlossaryBootstrapReq,
+    GlossaryConfirmReq,
+    GlossaryRejectReq,
     HoldAnswersReq,
     OntologyBundleResp,
     OntologyCommitReq,
@@ -58,14 +63,17 @@ from opendv.models.wire_dtos_discovery import (
 )
 from opendv.project.core.service import ProjectService
 from opendv.project.spi import RuntimeCoordinationStore
-from opendv.service._mcp_ports import load_source_profiles_for_wave
 from opendv.service.citations import resolve_citation
 from opendv.service.fibo_pack_ops import check_project_drift, install_fibo_pack
-from opendv.service.parsing_svc import ParsingService, _summarize_document_map
+from opendv.service.parsing_svc import ParsingService
 from opendv.service.readiness import HarnessReadinessService
 from opendv.service.secrets import KeyringSecretStore
 from opendv.service.settings_store import SettingsStore
 from opendv.service.turtle_writer import export_ontology_turtle
+from opendv.service.workflows._discovery_ground_ops import (
+    bootstrap_project_glossary,
+    prepare_project_grounding,
+)
 from opendv.service.workflows._discovery_ontology import DiscoveryOntologyHelper
 from opendv.service.workflows._discovery_run import DiscoveryRunHelper
 from opendv.service.workflows._discovery_sources import (
@@ -76,23 +84,29 @@ from opendv.service.workflows._discovery_wave_ops import (
     load_active_ontology_from_service,
     load_doc_map_for_source,
 )
+from opendv.service.workflows._glossary_approval import (
+    approve_glossary as _approve_glossary_impl,
+)
+from opendv.service.workflows._glossary_approval import (
+    confirm_imported_glossary as _confirm_glossary_impl,
+)
+from opendv.service.workflows._glossary_approval import (
+    reject_glossary as _reject_glossary_impl,
+)
 from opendv.service.workflows._grounding_orchestrator import ground_columns_orchestrated
 from opendv.service.workflows._ontology_knowledge_ctx import (
     KnowledgeSourceQueryAdapter,
-    build_project_knowledge_source,
     build_reference_knowledge_source,
 )
-from opendv.service.workflows._run_adapters import load_latest_run_state, resolve_harness
+from opendv.service.workflows._run_adapters import load_latest_run_state
 from opendv.service.workflows._source_docs import (
     load_doc_pages_and_ocr_receipts,
-    resolve_doc_source_with_digest,
 )
 from opendv.service.workflows._staged_merge import merge_staged_candidates
 from opendv.service.workflows.grounding_stateless import (
     build_doc_only_grounding_response,
     ground_ontology_stateless,
 )
-from opendv.sources.grounding_adapter import source_profiles_to_grounding_request
 
 
 class DiscoveryService:
@@ -130,7 +144,11 @@ class DiscoveryService:
             parsing_service=self._parsing,
         )
         self._ontology = DiscoveryOntologyHelper(
-            project_service, self._matcher, workspace_root, parsing_service=self._parsing
+            project_service,
+            self._matcher,
+            workspace_root,
+            runtime_store=runtime_store,
+            parsing_service=self._parsing,
         )
         self._runs = DiscoveryRunHelper(
             project_service=project_service,
@@ -398,6 +416,42 @@ class DiscoveryService:
             error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
         )
 
+    async def resume_glossary_approved_run(
+        self, project_id: str, run_id: str
+    ) -> RunStateResp:
+        return await self._runs.resume_glossary_approved_run(project_id, run_id)
+
+    async def bootstrap_glossary(
+        self,
+        project_id: str,
+        req: GlossaryBootstrapReq | None = None,
+    ) -> GlossaryDraftBundle | GlossaryPatchProposal:
+        """Run Phase-A cluster-sharded glossary bootstrap or Wave-2 additive patch drafting."""
+        return await bootstrap_project_glossary(
+            project_service=self._project,
+            runtime_store=self._runtime,
+            secrets=self._secrets,
+            readiness_service=self._readiness_service,
+            injected_harness=self._injected_harness,
+            project_id=project_id,
+            req=req,
+        )
+
+    def approve_glossary(
+        self, project_id: str, req: GlossaryApproveReq
+    ) -> tuple[PinnedGlossaryRevision, str | None]:
+        return _approve_glossary_impl(self._project, self._runtime, project_id, req)
+
+    def reject_glossary(
+        self, project_id: str, req: GlossaryRejectReq
+    ) -> GlossaryDraftBundle | GlossaryPatchProposal:
+        return _reject_glossary_impl(self._project, project_id, req)
+
+    def confirm_imported_glossary(
+        self, project_id: str, req: GlossaryConfirmReq
+    ) -> PinnedGlossaryRevision:
+        return _confirm_glossary_impl(self._project, project_id, req)
+
     def _prepare_project_grounding(
         self,
         req: OntologyGroundReq,
@@ -411,123 +465,20 @@ class DiscoveryService:
         list[DocumentGroundingResult],
         GroundingPolicy,
     ]:
-        assert req.project_id is not None
-        if (
-            req.knowledge_source == "glossary"
-            and glossary_bytes is None
-            and req.glossary_path == "<preloaded>"
-        ):
-            raise OpenDVError(
-                "Missing preloaded glossary bytes.",
-                error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
-            )
-        view, profiles = load_source_profiles_for_wave(self._project, req.project_id)
-        gloss_path = None if req.glossary_path == "<preloaded>" else req.glossary_path
-        source = build_project_knowledge_source(
-            self._project,
-            req.project_id,
-            knowledge_source=req.knowledge_source,
-            fibo_pack_path=req.fibo_pack,
+        return prepare_project_grounding(
+            project_service=self._project,
+            runtime_store=self._runtime,
+            settings=self._settings,
+            matcher=self._matcher,
+            secrets=self._secrets,
+            readiness_service=self._readiness_service,
+            injected_harness=self._injected_harness,
+            workspace_root=self._workspace_root,
+            parsing=self._parsing,
+            req=req,
             fibo_pack_bytes=fibo_pack_bytes,
-            fibo_loader=self._matcher.loader,
-            glossary_path=gloss_path,
             glossary_bytes=glossary_bytes,
-            discovery_mode=view.settings_snapshot.discovery_mode,
         )
-
-        doc_inputs: list[DocumentGroundingInput] = []
-        doc_notes: list[str] = []
-        for src in view.sources:
-            if src.kind not in DOC_SOURCE_KINDS:
-                continue
-            dmap: DocumentMap | None = None
-            try:
-                dmap, _ = load_doc_map_for_source(self._project, view, src)
-            except OpenDVError as exc:
-                if exc.error_code != ErrorCode.RESOURCE_NOT_FOUND:
-                    raise
-            approved = [
-                int(p)
-                for p in (src.approved_scan_pages or (dmap.approved_scan_pages if dmap else []))
-            ]
-            did = dmap.doc_id if dmap is not None else src.source_id
-            fname = dmap.filename if dmap is not None else Path(src.uri_or_filename).name
-            disk_path: Path | None = None
-            raw_bytes: bytes | None = None
-            if src.status != "METADATA_ONLY_BINARY_ABSENT":
-                disk_path, raw_bytes, _sha = resolve_doc_source_with_digest(
-                    self._project, self._workspace_root, req.project_id, src
-                )
-            if disk_path is None and raw_bytes is None:
-                doc_inputs.append(
-                    DocumentGroundingInput(
-                        doc_id=did,
-                        filename=fname,
-                        parsed_ir=None,
-                        approved_scan_pages=approved,
-                        metadata_only_binary_absent=True,
-                    )
-                )
-            else:
-                blob_ctx = (
-                    SourceBlob.from_path(disk_path)
-                    if disk_path is not None
-                    else SourceBlob.from_bytes(raw_bytes or b"", filename_hint=fname)
-                )
-                with blob_ctx as blob:
-                    ir = self._parsing.parse_document(
-                        blob, sink_class="LOCAL_HUMAN_IO", redaction="off"
-                    )
-                doc_inputs.append(
-                    DocumentGroundingInput(
-                        doc_id=did,
-                        filename=fname,
-                        parsed_ir=ir,
-                        approved_scan_pages=approved,
-                        metadata_only_binary_absent=False,
-                    )
-                )
-            if dmap is not None and len(doc_notes) < 5:
-                doc_notes.append(_summarize_document_map(dmap, max_chars=1500))
-
-        eff_policy = req.policy or GroundingPolicy()
-        doc_results = (
-            UnstructuredGroundingEngine(source).ground(
-                doc_inputs, max_choices=eff_policy.max_choices
-            )
-            if doc_inputs
-            else []
-        )
-        if not any(p.tables for p in profiles):
-            return None, source, None, doc_results, eff_policy
-
-        from opendv.service._project_facade import project_view_to_state
-
-        try:
-            ground_req = source_profiles_to_grounding_request(
-                profiles,
-                project_state=project_view_to_state(view),
-                global_steward_notes=doc_notes[:20],
-                policy=req.policy,
-                max_tables=50,
-                max_columns=500,
-            )
-        except ValidationError as exc:
-            raise OpenDVError(
-                str(exc),
-                error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
-            ) from exc
-        harness = (
-            None
-            if ground_req.policy.mode == "deterministic_only"
-            else resolve_harness(
-                view.settings_snapshot,
-                self._secrets,
-                injected_harness=self._injected_harness,
-                readiness_service=self._readiness_service,
-            )
-        )
-        return ground_req, source, harness, doc_results, eff_policy
 
     async def ground_ontology(
         self,
@@ -536,7 +487,7 @@ class DiscoveryService:
         fibo_pack_bytes: bytes | None = None,
         glossary_bytes: bytes | None = None,
     ) -> GroundingResponse:
-        """Run standalone or project-backed column/document grounding via Layer-4."""
+        """Run standalone or project-backed column/document grounding via Layer-4 orchestrator."""
         if req.project_id is None:
             return await ground_ontology_stateless(
                 req,

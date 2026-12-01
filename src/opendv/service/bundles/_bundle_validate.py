@@ -2,31 +2,22 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ValidationError
 
-from opendv.models.diagnostics import AntiPatternJustification
-from opendv.models.errors import ErrorCode, OpenDVError
 from opendv.models.events import (
     AuditLogRecord,
     ExternalMcpReceipt,
     GroundingReceipt,
     OcrPageReceipt,
 )
+from opendv.models.grounding_ext import CatalogDescriptionBundle, PinnedGlossaryRevision
 from opendv.models.json_hasher import CanonicalizationError, sha256_jcs
-from opendv.models.ontology import GraphAOntology
 from opendv.models.project import (
     BundleProjectSnapshot,
-    ConceptMemorySpec,
-    EvolutionLockSpec,
-    HorizonAssumptionSpec,
-    OntologyProposalSpec,
-    OntologyWaiverSpec,
     ProjectGlossarySpec,
     RevisionMetadata,
-    StagedCandidateSpec,
     TargetManifest,
 )
 from opendv.models.project_spi import (
@@ -44,120 +35,19 @@ from opendv.service.bundles._bundle_artifacts import (
     rename_artifact_envelope,
     rewrite_target_manifest_for_rename,
 )
-from opendv.service.bundles.zip_guard import (
-    MAX_JSON_NESTING_DEPTH,
-    MAX_JSON_OBJECT_BYTES,
-    TARGET_MANIFEST_ENTRY,
-    parse_json_bounded,
-    parse_jsonl_bounded,
+from opendv.service.bundles._bundle_schema import (
+    _OPTIONAL_REV_FILES,
+    _REV_MODEL_BY_KIND,
+    PrevalidatedBundle,
+    SourceDigestEntry,
+    _sec_invalid,
+    _validate_pinned_glossary_obj,
+    _verify_jcs_digest,
+    parse_json,
+    parse_json_list,
+    parse_jsonl,
 )
-
-_REV_MODEL_BY_KIND: dict[str, type[BaseModel]] = {
-    "ontology_version": GraphAOntology,
-    "wave_ir": CertifiedVaultIR,
-    "evolution_lock": EvolutionLockSpec,
-    "horizon_assumption": HorizonAssumptionSpec,
-    "concept_memory": ConceptMemorySpec,
-    "staged_candidate": StagedCandidateSpec,
-    "ontology_proposal": OntologyProposalSpec,
-    "project_glossary": ProjectGlossarySpec,
-    "vault_waiver": AntiPatternJustification,
-    "ontology_waiver": OntologyWaiverSpec,
-}
-
-_OPTIONAL_REV_FILES: tuple[tuple[str, str], ...] = (
-    ("vault_waivers.json", "vault_waiver"),
-    ("evolution_locks.json", "evolution_lock"),
-    ("horizon_assumptions.json", "horizon_assumption"),
-    ("concept_memory.json", "concept_memory"),
-    ("staged_candidates.json", "staged_candidate"),
-    ("ontology_proposals.json", "ontology_proposal"),
-    ("project_glossary.json", "project_glossary"),
-    ("ontology_waivers.json", "ontology_waiver"),
-)
-
-
-class SourceDigestEntry(BaseModel):
-    """Strict schema for a single source entry in source_digests.json."""
-
-    model_config = ConfigDict(strict=True, extra="ignore")
-
-    binary_sha256: str | None = None
-    approved_scan_pages: list[int] = Field(default_factory=list)
-
-
-@dataclass(frozen=True, slots=True)
-class PrevalidatedBundle:
-    """Validated in-memory bundle models prior to any disk or DB mutation."""
-
-    profiles_by_src: dict[str, SourceProfile]
-    tables_by_src: dict[str, list[TableIndexEntry]]
-    doc_maps_by_id: dict[str, DocumentMap]
-    source_digests: dict[str, SourceDigestEntry]
-    validated_revs: list[tuple[str, str, str, str | None, BaseModel, RevisionMetadata]]
-    mcp_receipts: list[ExternalMcpReceipt]
-    ocr_receipts: list[OcrPageReceipt]
-    grounding_receipts: list[GroundingReceipt]
-    audit_records: list[AuditLogRecord]
-    sources: list[SourceSummary] = field(default_factory=list)
-    waves: list[WaveRecord] = field(default_factory=list)
-    wave_pins: list[WavePinOp] = field(default_factory=list)
-    target_manifest: TargetManifest | None = None
-    recomputed_rev_hashes: dict[str, str] = field(default_factory=dict)
-    artifact_envelopes: list[ArtifactEnvelope] = field(default_factory=list)
-    explicit_dm_revs_by_doc: dict[str, set[str]] = field(default_factory=dict)
-
-
-def parse_json(raw: bytes | None, default: Any, label: str) -> Any:
-    """Decode UTF-8 JSON bytes or return default when absent, enforcing size and depth caps."""
-    if raw is None:
-        return default
-    return parse_json_bounded(
-        raw,
-        max_bytes=MAX_JSON_OBJECT_BYTES,
-        max_depth=MAX_JSON_NESTING_DEPTH,
-        label=label,
-    )
-
-
-def parse_json_list(raw: bytes | None, label: str) -> list[Any]:
-    """Decode UTF-8 JSON bytes and require a top-level JSON array."""
-    parsed = parse_json(raw, [], label)
-    if not isinstance(parsed, list):
-        raise OpenDVError(
-            f"Invalid '{label}' list in bundle: expected JSON array.",
-            error_code=ErrorCode.ARCHIVE_SECURITY_VIOLATION,
-        )
-    return parsed
-
-
-def parse_jsonl(raw: bytes | None, label: str) -> list[dict[str, Any]]:
-    """Decode UTF-8 JSONL rows from bundle bytes, enforcing per-line size and depth caps."""
-    if not raw:
-        return []
-    return parse_jsonl_bounded(
-        raw,
-        max_line_bytes=MAX_JSON_OBJECT_BYTES,
-        max_depth=MAX_JSON_NESTING_DEPTH,
-        label=label,
-    )
-
-
-def _sec_invalid(msg: str) -> OpenDVError:
-    return OpenDVError(msg, error_code=ErrorCode.ARCHIVE_SECURITY_VIOLATION)
-
-
-def _verify_jcs_digest(payload: Any, expected_sha: str, label: str) -> None:
-    try:
-        actual_sha = sha256_jcs(payload)
-    except CanonicalizationError as exc:
-        raise _sec_invalid(f"Non-canonical JSON value in '{label}': {exc}") from exc
-    if actual_sha != expected_sha:
-        raise OpenDVError(
-            f"Inner JCS content_sha256 mismatch in '{label}': "
-            f"expected {expected_sha}, got {actual_sha}.",
-            error_code=ErrorCode.BUNDLE_HASH_MISMATCH,
-        )
+from opendv.service.bundles.zip_guard import TARGET_MANIFEST_ENTRY
 
 
 def validate_source_digests(raw: bytes | None) -> dict[str, SourceDigestEntry]:
@@ -234,6 +124,15 @@ def _validate_artifacts_entries(
                 _verify_jcs_digest(item.get("payload"), art.content_sha256, name)
             if art.kind == ArtifactKind.TARGET_MANIFEST and art.payload is not None:
                 TargetManifest.model_validate(art.payload)
+            elif art.kind == ArtifactKind.PROJECT_GLOSSARY and art.payload is not None:
+                if art.key.startswith("pinned:"):
+                    _validate_pinned_glossary_obj(
+                        PinnedGlossaryRevision.model_validate(art.payload), art.key
+                    )
+                elif art.key.startswith("catalog_desc:"):
+                    CatalogDescriptionBundle.model_validate(art.payload)
+                elif art.key == "default":
+                    ProjectGlossarySpec.model_validate(art.payload)
             if art.revision_id in artifact_rev_ids:
                 continue
             renamed_art, renamed_sha = rename_artifact_envelope(art, orig_pid, resolved_pid)
@@ -418,7 +317,8 @@ def prevalidate_bundle_entries(
             is_renamed_ir = isinstance(payload_obj, CertifiedVaultIR) and resolved_pid != orig_pid
             if is_renamed_ir:
                 payload_obj = payload_obj.model_copy(update={"project_id": resolved_pid})
-
+            if isinstance(payload_obj, PinnedGlossaryRevision):
+                _validate_pinned_glossary_obj(payload_obj, str(env.get("rev_key", "")))
             raw_meta = env.get("metadata") or {"actor": "system", "reason": "bundle_import"}
             if not isinstance(raw_meta, dict):
                 raise _sec_invalid(f"Invalid revision metadata for '{r_kind}'.")

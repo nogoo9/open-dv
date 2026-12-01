@@ -352,6 +352,14 @@ class InMemoryBrokerStateStore:
             for a in items
         ]
 
+    def get_revision_by_key(
+        self, project_id: str, rev_kind: str, rev_key: str
+    ) -> dict[str, Any] | None:
+        for row in self.revisions.get(project_id, []):
+            if row["rev_kind"] == rev_kind and row["rev_key"] == rev_key:
+                return row
+        return None
+
     def append_event_or_receipt(
         self,
         project_id: str,
@@ -527,7 +535,9 @@ def _setup_pdf_and_table_state(state: InMemoryBrokerStateStore) -> DocumentMap:
         kind="pdf",
         uri=str(_CUSTODY_PDF),
         status="READY_OFFLINE",
-        profile=SourceProfile(source_id="custody_pdf", schema_fingerprint="fp-doc", table_count=0, tables=[]),
+        profile=SourceProfile(
+            source_id="custody_pdf", schema_fingerprint="fp-doc", table_count=0, tables=[]
+        ),
         document_map=dm,
     )
     return dm
@@ -601,7 +611,9 @@ async def test_broker_role_isolation_bearer_auth_and_http_tool_calls(tmp_path: P
             ground_res = await coord_sess.call_tool(
                 "ground_columns", {"table_ids": ["src_tbl:holders"]}
             )
-            assert not (getattr(ground_res, "is_error", False) or getattr(ground_res, "isError", False))
+            assert not (
+                getattr(ground_res, "is_error", False) or getattr(ground_res, "isError", False)
+            )
             assert "holders" in str(ground_res.content)
             disp_res = await coord_sess.call_tool(
                 "dispatch_scout",
@@ -779,7 +791,9 @@ async def test_service_scout_dispatcher_concurrent_gather(tmp_path: Path) -> Non
     digests = await dispatcher.dispatch_scout("table_cluster", ["c1", "c2"], run_id="run-gather")
     assert len(digests) == 2
     assert len(harness.requests) == 2
-    assert all(r.role_kind == "scout" and r.role_token == broker.scout_token for r in harness.requests)
+    assert all(
+        r.role_kind == "scout" and r.role_token == broker.scout_token for r in harness.requests
+    )
 
 
 def test_view_page_image_and_read_document_pages_on_real_pdf(tmp_path: Path) -> None:
@@ -899,7 +913,11 @@ async def test_external_mcp_gateway_gates_ssrf_pii_and_receipts(tmp_path: Path) 
                 tool_name="extract_clause",
                 arguments={
                     "query": "voting",
-                    "doc_page": {"$opendv_handle": "doc_page", "doc_id": "custody_pdf", "page_number": 4},
+                    "doc_page": {
+                        "$opendv_handle": "doc_page",
+                        "doc_id": "custody_pdf",
+                        "page_number": 4,
+                    },
                 },
             )
         assert exc_doc.value.error_code == ErrorCode.EXTERNAL_MCP_DOC_OPT_IN_REQUIRED
@@ -920,7 +938,11 @@ async def test_external_mcp_gateway_gates_ssrf_pii_and_receipts(tmp_path: Path) 
                 tool_name="extract_clause",
                 arguments={
                     "query": "voting",
-                    "doc_page": {"$opendv_handle": "doc_page", "doc_id": "custody_pdf", "page_number": 4},
+                    "doc_page": {
+                        "$opendv_handle": "doc_page",
+                        "doc_id": "custody_pdf",
+                        "page_number": 4,
+                    },
                 },
             )
         assert exc_scan.value.error_code == ErrorCode.UNREDACTED_SCAN_BLOCKED
@@ -935,7 +957,11 @@ async def test_external_mcp_gateway_gates_ssrf_pii_and_receipts(tmp_path: Path) 
                 tool_name="extract_clause",
                 arguments={
                     "query": "voting",
-                    "doc_page": {"$opendv_handle": "doc_page", "doc_id": "custody_pdf", "page_number": 4},
+                    "doc_page": {
+                        "$opendv_handle": "doc_page",
+                        "doc_id": "custody_pdf",
+                        "page_number": 4,
+                    },
                 },
             )
         assert exc_ocr_flag.value.error_code == ErrorCode.UNREDACTED_SCAN_BLOCKED
@@ -949,7 +975,11 @@ async def test_external_mcp_gateway_gates_ssrf_pii_and_receipts(tmp_path: Path) 
             tool_name="extract_clause",
             arguments={
                 "query": "check SSN 123-45-6789",
-                "doc_page": {"$opendv_handle": "doc_page", "doc_id": "custody_pdf", "page_number": 4},
+                "doc_page": {
+                    "$opendv_handle": "doc_page",
+                    "doc_id": "custody_pdf",
+                    "page_number": 4,
+                },
             },
         )
         assert "alice@example.com" not in res.masked_excerpt
@@ -1467,9 +1497,9 @@ async def test_broker_ipv6_delta_leaks_locks_search_and_checkpoint_seq(tmp_path:
             assert by_layer["workspace_seed"].concept_name == "AccountSeed"
 
             # scout_inspect_table_cluster + scout_call_external_mcp over /scout HTTP MCP
-            cluster_profiles = scout_inspect_table_cluster(broker.context, "cluster_001")
-            assert len(cluster_profiles) == 1
-            assert "<MASKED_PII>" in cluster_profiles[0].columns[1].sample_values[0]
+            cluster_resp = scout_inspect_table_cluster(broker.context, "cluster_001")
+            assert len(cluster_resp.tables) == 1
+            assert "<MASKED_PII>" in cluster_resp.tables[0].columns[1].sample_values[0]
 
             async with (
                 httpx.AsyncClient(headers={"Authorization": f"Bearer {broker.scout_token}"}) as hc,
@@ -1527,7 +1557,10 @@ async def test_broker_ipv6_delta_leaks_locks_search_and_checkpoint_seq(tmp_path:
                     ],
                 )
             assert exc_dup_hold.value.error_code == ErrorCode.HOLD_CHECKPOINTED
-            assert len(state.list_events_or_receipts("am-ibor-2026", record_kind="run_checkpoint")) == 1
+            assert (
+                len(state.list_events_or_receipts("am-ibor-2026", record_kind="run_checkpoint"))
+                == 1
+            )
             assert len([e for e in sink.events if e.event_type == "HOLD_CHECKPOINTED"]) == 1
 
 
@@ -1603,12 +1636,40 @@ async def test_camelcase_hub_lock_and_distinct_candidate_ids(tmp_path: Path) -> 
                     concept_name="Account",
                     description="Customer account",
                     key_authority_tier="TIER_2_ENTERPRISE_SOR",
+                    attributes=[
+                        ConceptAttribute(
+                            name="col_a",
+                            logical_type="UTF8_STRING",
+                            sql_type_hint="VARCHAR",
+                            nullable=True,
+                            is_business_key=False,
+                            is_pii=False,
+                        ),
+                        ConceptAttribute(
+                            name="col_b",
+                            logical_type="UTF8_STRING",
+                            sql_type_hint="VARCHAR",
+                            nullable=True,
+                            is_business_key=False,
+                            is_pii=False,
+                        ),
+                    ],
                 ),
                 CanonicalBusinessConcept(
                     concept_uri="urn:holder",
                     concept_name="AccountHolder",
                     description="Account holder",
                     key_authority_tier="TIER_2_ENTERPRISE_SOR",
+                    attributes=[
+                        ConceptAttribute(
+                            name="holder_id",
+                            logical_type="UTF8_STRING",
+                            sql_type_hint="VARCHAR",
+                            nullable=False,
+                            is_business_key=True,
+                            is_pii=False,
+                        ),
+                    ],
                 ),
             ],
         ),
@@ -1939,9 +2000,7 @@ async def test_cross_project_propose_ontology_delta_and_punctuation_lock_regress
                     brk.context,
                     [
                         ClientAdditiveOp(
-                            op=AddConcept(
-                                concept_uri="urn:a:extra", concept_name="UnstagedConcept"
-                            )
+                            op=AddConcept(concept_uri="urn:a:extra", concept_name="UnstagedConcept")
                         ),
                         ClientAdditiveOp(
                             op=UpdateAttributeMetadata(

@@ -27,9 +27,12 @@ from opendv.storage.sql_compiler._ddl_common import (
     is_pit_bridge_excluded,
     planned_exclusion_sets,
     qualify_name,
+    quote_cols,
+    quote_ident,
     resolve_bridge_hop_columns,
     resolve_pit_bridge_columns,
     resolve_staging_hd_col_map,
+    to_sqlglot_ident,
     wrap_replace_view,
 )
 from opendv.storage.sql_compiler._z3_z4_ddl import (
@@ -51,11 +54,12 @@ def _wrap_create_table(
     dialect = profile.sqlglot_dialect or "duckdb"
     all_defs = list(cols_sql)
     if pk_cols and dialect not in ("clickhouse", "bigquery", "databricks"):
-        all_defs.append(f"PRIMARY KEY ({', '.join(pk_cols)})")
+        all_defs.append(f"PRIMARY KEY ({quote_cols(pk_cols, dialect)})")
     body = ",\n    ".join(all_defs)
 
     if dialect == "clickhouse":
-        ob = ", ".join(order_by_cols or pk_cols or ["tuple()"])
+        ob_cols = order_by_cols or pk_cols
+        ob = quote_cols(ob_cols, dialect) if ob_cols else "tuple()"
         raw = (
             f"CREATE TABLE IF NOT EXISTS {full_table} (\n    {body}\n) "
             f"ENGINE = MergeTree() ORDER BY ({ob})"
@@ -64,7 +68,8 @@ def _wrap_create_table(
 
     if dialect == "tsql":
         create_stmt = f"CREATE TABLE {full_table} (\n    {body}\n)"
-        wrapped = f"IF OBJECT_ID('{full_table}', 'U') IS NULL\nBEGIN\n    {create_stmt};\nEND"
+        escaped_ft = full_table.replace("'", "''")
+        wrapped = f"IF OBJECT_ID('{escaped_ft}', 'U') IS NULL\nBEGIN\n    {create_stmt};\nEND"
         return assert_parsed_clean(wrapped, dialect)
 
     raw = f"CREATE TABLE IF NOT EXISTS {full_table} (\n    {body}\n)"
@@ -93,7 +98,7 @@ def build_bronze_table_ddl(
 ) -> str:
     """Build Z0 Bronze table DDL."""
     dialect = profile.sqlglot_dialect or "duckdb"
-    full_name = qualify_name("Z0", bronze.table_name, aliases)
+    full_name = qualify_name("Z0", bronze.table_name, aliases, dialect)
     cols = [col_def_sql(c, profile.target_id, dialect) for c in bronze.columns]
     ob = [bronze.columns[0].name] if bronze.columns else []
     return _wrap_create_table(full_name, cols, [], profile, order_by_cols=ob)
@@ -106,12 +111,15 @@ def build_ref_table_ddl(
 ) -> str:
     """Build Z0 Reference enumeration table DDL."""
     dialect = profile.sqlglot_dialect or "duckdb"
-    full_name = qualify_name("Z0", ref.ref_name, aliases)
+    full_name = qualify_name("Z0", ref.ref_name, aliases, dialect)
     t_str = lower_logical_type(
         "UTF8_STRING", profile.target_id, include_tsql_collation=(dialect == "tsql")
     )
     nn = "" if dialect == "clickhouse" else " NOT NULL"
-    cols = [f"{ref.code_col} {t_str}{nn}", f"{ref.label_col} {t_str}{nn}"]
+    cols = [
+        f"{quote_ident(ref.code_col, dialect)} {t_str}{nn}",
+        f"{quote_ident(ref.label_col, dialect)} {t_str}{nn}",
+    ]
     return _wrap_create_table(full_name, cols, [ref.code_col], profile)
 
 
@@ -128,8 +136,8 @@ def build_staging_view_ddl(
     if bronze is None:
         return []
 
-    bronze_full = qualify_name("Z0", bronze.table_name, aliases)
-    stg_full = qualify_name("Z1", stg.view_name, aliases)
+    bronze_full = qualify_name("Z0", bronze.table_name, aliases, dialect)
+    stg_full = qualify_name("Z1", stg.view_name, aliases, dialect)
     col_types: dict[str, PortableLogicalType] = {c.name: c.logical_type for c in bronze.columns}
     col_names = {c.name for c in bronze.columns}
 
@@ -182,13 +190,15 @@ def build_staging_view_ddl(
 
     for target_col, src_col in stg.col_lineage_mappings.items():
         if src_col in col_names:
-            proj = f"src.{src_col} AS {target_col}" if target_col != src_col else f"src.{src_col}"
+            q_src = quote_ident(src_col, dialect)
+            q_tgt = quote_ident(target_col, dialect)
+            proj = f"src.{q_src} AS {q_tgt}" if target_col != src_col else f"src.{q_src}"
             projections.append(proj)
             projected_names.add(target_col)
 
     for pf in stg.projected_fields:
         if pf.name not in projected_names and pf.name in col_names:
-            projections.append(f"src.{pf.name}")
+            projections.append(f"src.{quote_ident(pf.name, dialect)}")
             projected_names.add(pf.name)
 
     if "load_dts" not in projected_names:
@@ -225,7 +235,7 @@ def build_staging_view_ddl(
             col_types=col_types,
             table_alias="src",
         )
-        projections.append(f"{expr_sql} AS {alias_col}")
+        projections.append(f"{expr_sql} AS {quote_ident(alias_col, dialect)}")
 
     select_sql = f"SELECT\n    {',\n    '.join(projections)}\nFROM {bronze_full} AS src"
     return wrap_replace_view(stg_full, select_sql, profile)
@@ -238,7 +248,7 @@ def build_hub_ddl(
 ) -> str:
     """Build Z2 Hub DDL."""
     dialect = profile.sqlglot_dialect or "duckdb"
-    full_name = qualify_name(hub.zone_id, hub.hub_name, aliases)
+    full_name = qualify_name(hub.zone_id, hub.hub_name, aliases, dialect)
     default_hk = f"hk_{hub.hub_name.removeprefix('hub_')}"
     hk_col = next((c.name for c in hub.columns if c.name.startswith("hk_")), default_hk)
     canon_bks = set(hub_canonical_bk_cols(hub))
@@ -257,7 +267,7 @@ def build_link_ddl(
 ) -> str:
     """Build Z2/Z3 Link DDL."""
     dialect = profile.sqlglot_dialect or "duckdb"
-    full_name = qualify_name(lnk.zone_id, lnk.link_name, aliases)
+    full_name = qualify_name(lnk.zone_id, lnk.link_name, aliases, dialect)
     cols = [col_def_sql(c, profile.target_id, dialect) for c in lnk.columns]
     hk_col = next((c.name for c in lnk.columns if c.name.startswith("hk_")), lnk.columns[0].name)
     return _wrap_create_table(full_name, cols, [hk_col], profile)
@@ -270,7 +280,7 @@ def build_sat_ddl(
 ) -> str:
     """Build Z2/Z3 Satellite DDL (STANDARD, MAS, ESAT, PII, AI_PROVENANCE, EXT)."""
     dialect = profile.sqlglot_dialect or "duckdb"
-    full_name = qualify_name(sat.zone_id, sat.sat_name, aliases)
+    full_name = qualify_name(sat.zone_id, sat.sat_name, aliases, dialect)
     is_mas = sat.sat_kind == "MAS" or bool(sat.child_dependent_keys)
     cdk_set = set(sat.child_dependent_keys) if is_mas else set()
     cols = [
@@ -346,7 +356,10 @@ __all__ = [
     "is_pit_bridge_excluded",
     "planned_exclusion_sets",
     "qualify_name",
+    "quote_cols",
+    "quote_ident",
     "resolve_bridge_hop_columns",
     "resolve_pit_bridge_columns",
     "resolve_staging_hd_col_map",
+    "to_sqlglot_ident",
 ]

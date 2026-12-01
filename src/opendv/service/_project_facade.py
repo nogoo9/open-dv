@@ -142,7 +142,7 @@ class _ProjectFacadeMixin:
         ws_data = self.settings_store.load_settings().model_dump(mode="python")
         snapshot = ProjectSettingsSnapshot.model_validate(
             {k: ws_data[k] for k in ProjectSettingsSnapshot.model_fields if k in ws_data}
-        )
+        ).model_copy(update={"domain_mode": req.domain_mode})
         if settings_patch is not None:
             snapshot = merge_project_settings_patch(snapshot, settings_patch)
         else:
@@ -172,7 +172,11 @@ class _ProjectFacadeMixin:
             actor="human",
             step="step1",
             summary=f"Initialized project '{req.project_id}' ({init_mode}).",
-            details={"init_mode": init_mode, "ontology_version": raw_ver},
+            details={
+                "init_mode": init_mode,
+                "ontology_version": raw_ver,
+                "domain_mode": req.domain_mode,
+            },
         )
         view = self.project_service.init_project(
             req.project_id,

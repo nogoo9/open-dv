@@ -24,7 +24,16 @@ from opendv.models.vault_ir_certified import (
 )
 from opendv.storage.prover.edge_batches import mask_counterexamples
 from opendv.storage.sql_compiler._scalar_exprs import predicate_to_sqlglot
-from opendv.storage.sql_compiler.ddl_builders import planned_exclusion_sets, qualify_name
+from opendv.storage.sql_compiler.ddl_builders import (
+    planned_exclusion_sets,
+    qualify_name,
+)
+from opendv.storage.sql_compiler.ddl_builders import (
+    quote_cols as _qc,
+)
+from opendv.storage.sql_compiler.ddl_builders import (
+    quote_ident as _qi,
+)
 from opendv.storage.sql_compiler.dialect_hashing import zero_key_hex_sql
 
 
@@ -41,7 +50,8 @@ def _sat_sem_and_where(
         sat.source_bindings[0] if sat.source_bindings else None,
     )
     sem = (sat_sb.load_semantics if sat_sb else None) or sat.load_semantics
-    where_parts = [f"{alias}.{p_hk} <> {zero_00}", f"{alias}.{p_hk} <> {zero_ff}"]
+    q_phk = _qi(p_hk)
+    where_parts = [f"{alias}.{q_phk} <> {zero_00}", f"{alias}.{q_phk} <> {zero_ff}"]
     if sem and sem.filter_ast is not None:
         where_parts.append(
             predicate_to_sqlglot(sem.filter_ast, table_alias=alias).sql(dialect="duckdb")
@@ -58,14 +68,16 @@ def query_counterexamples(
 ) -> list[dict[str, str | int | float | None]]:
     """Execute counterexample query and mask PII columns."""
     rel = conn.sql(sql)
-    proj = [
-        (
-            f"STRFTIME(\"{c}\" AT TIME ZONE 'UTC', '%Y-%m-%dT%H:%M:%S.%fZ') AS \"{c}\""
-            if (dt_u := str(dt).upper()) in ("TIMESTAMP WITH TIME ZONE", "TIMESTAMPTZ")
-            else (f'CAST("{c}" AS VARCHAR) AS "{c}"' if "TIME ZONE" in dt_u else f'"{c}"')
-        )
-        for c, dt in zip(rel.columns, rel.dtypes, strict=True)
-    ]
+    proj: list[str] = []
+    for c, dt in zip(rel.columns, rel.dtypes, strict=True):
+        qc = _qi(c)
+        dt_u = str(dt).upper()
+        if dt_u in ("TIMESTAMP WITH TIME ZONE", "TIMESTAMPTZ"):
+            proj.append(f"STRFTIME({qc} AT TIME ZONE 'UTC', '%Y-%m-%dT%H:%M:%S.%fZ') AS {qc}")
+        elif "TIME ZONE" in dt_u:
+            proj.append(f"CAST({qc} AS VARCHAR) AS {qc}")
+        else:
+            proj.append(qc)
     cur = conn.execute(f"SELECT {', '.join(proj)} FROM ({sql}) AS _ce_q LIMIT 5")
     cols = [d[0] for d in (cur.description or ())]
     rows = [dict(zip(cols, row, strict=True)) for row in cur.fetchall()]
@@ -95,21 +107,15 @@ def check_satellite_invariants(
             continue
         sf = qualify_name(sat.zone_id, sat.sat_name, aliases)
         p_hk = sat.columns[0].name
-        eff_order = (
-            f"{sat.applied_dts_col} ASC, load_dts ASC"
-            if (sat.is_bitemporal and sat.applied_dts_col)
-            else "load_dts ASC"
-        )
-        eff_desc = (
-            f"{sat.applied_dts_col} DESC, load_dts DESC"
-            if (sat.is_bitemporal and sat.applied_dts_col)
-            else "load_dts DESC"
-        )
+        q_phk = _qi(p_hk)
+        q_app = _qi(sat.applied_dts_col) if (sat.is_bitemporal and sat.applied_dts_col) else None
+        eff_order = f"{q_app} ASC, load_dts ASC" if q_app else "load_dts ASC"
+        eff_desc = f"{q_app} DESC, load_dts DESC" if q_app else "load_dts DESC"
 
         is_mas = sat.sat_kind == "MAS" or bool(sat.child_dependent_keys)
         if is_mas:
             cdks = sat.child_dependent_keys or ["load_dts"]
-            g_cols = ", ".join([p_hk, "load_dts", *cdks])
+            g_cols = _qc([p_hk, "load_dts", *cdks])
             dups = query_counterexamples(
                 conn,
                 f"SELECT {g_cols}, COUNT(*) AS cnt FROM {sf} GROUP BY {g_cols} HAVING COUNT(*) > 1",
@@ -119,12 +125,8 @@ def check_satellite_invariants(
                 fail_fn("DV-DYN-005", dups)
         else:
             if "DV-DYN-004" not in skip_rules:
-                bitemp_c = (
-                    f", {sat.applied_dts_col}"
-                    if (sat.is_bitemporal and sat.applied_dts_col)
-                    else ""
-                )
-                g_cols = f"{p_hk}, load_dts{bitemp_c}"
+                bitemp_c = f", {q_app}" if q_app else ""
+                g_cols = f"{q_phk}, load_dts{bitemp_c}"
                 dups = query_counterexamples(
                     conn,
                     f"SELECT {g_cols}, COUNT(*) AS cnt FROM {sf} "
@@ -139,17 +141,16 @@ def check_satellite_invariants(
                     if not (sem and sem.dedup_order_cols):
                         stg_f = qualify_name("Z1", stg.view_name, aliases)
                         hd_c = hd_col_map.get((stg.view_name, sat.sat_name), "hash_diff")
-                        stg_g_cols = f"src.{p_hk}, src.load_dts" + (
-                            f", src.{sat.applied_dts_col}"
-                            if (sat.is_bitemporal and sat.applied_dts_col)
-                            else ""
+                        q_hdc = _qi(hd_c)
+                        stg_g_cols = f"src.{q_phk}, src.load_dts" + (
+                            f", src.{q_app}" if q_app else ""
                         )
                         conflicts = query_counterexamples(
                             conn,
-                            f"SELECT src.{p_hk} AS parent_hk, "
-                            f"COUNT(DISTINCT src.{hd_c}) AS distinct_variants "
+                            f"SELECT src.{q_phk} AS parent_hk, "
+                            f"COUNT(DISTINCT src.{q_hdc}) AS distinct_variants "
                             f"FROM {stg_f} AS src WHERE {stg_where} "
-                            f"GROUP BY {stg_g_cols} HAVING COUNT(DISTINCT src.{hd_c}) > 1",
+                            f"GROUP BY {stg_g_cols} HAVING COUNT(DISTINCT src.{q_hdc}) > 1",
                             pii_cols,
                         )
                         if conflicts:
@@ -172,10 +173,11 @@ def check_satellite_invariants(
             else:
                 pf, pk_c = "", ""
             if pf:
+                q_pkc = _qi(pk_c)
                 orphans = query_counterexamples(
                     conn,
-                    f"SELECT s.{p_hk} AS orphan_hk FROM {sf} AS s LEFT JOIN {pf} AS p "
-                    f"ON s.{p_hk} = p.{pk_c} WHERE p.{pk_c} IS NULL",
+                    f"SELECT s.{q_phk} AS orphan_hk FROM {sf} AS s LEFT JOIN {pf} AS p "
+                    f"ON s.{q_phk} = p.{q_pkc} WHERE p.{q_pkc} IS NULL",
                     pii_cols,
                 )
                 if orphans:
@@ -200,13 +202,13 @@ def check_satellite_invariants(
         # DV-DYN-008: Consecutive hash_diff true-delta historization
         if sat.sat_kind != "ESAT" and sat.hash_recipe is not None:
             part_cols = [p_hk, *sat.child_dependent_keys] if is_mas else [p_hk]
-            part_csv = ", ".join(part_cols)
+            part_csv = _qc(part_cols)
             red = query_counterexamples(
                 conn,
-                f"SELECT {p_hk} AS parent_hk, load_dts FROM ("
-                f"SELECT {p_hk}, load_dts, hash_diff, "
+                f"SELECT {q_phk} AS parent_hk, load_dts FROM ("
+                f"SELECT {q_phk}, load_dts, hash_diff, "
                 f"LAG(hash_diff) OVER (PARTITION BY {part_csv} ORDER BY {eff_order}) AS _prev "
-                f"FROM {sf} WHERE {p_hk} <> {zero_00}) AS w WHERE _prev = hash_diff",
+                f"FROM {sf} WHERE {q_phk} <> {zero_00}) AS w WHERE _prev = hash_diff",
                 pii_cols,
             )
             if red:
@@ -234,38 +236,37 @@ def check_satellite_invariants(
                         ],
                     )
                 else:
-                    dk_csv = ", ".join(dks)
+                    dk_csv = _qc(dks)
                     if missing_dks and p_ent_l is not None:
                         lf = qualify_name(p_ent_l.zone_id, p_ent_l.link_name, aliases)
-                        l_hk = p_ent_l.columns[0].name
+                        q_lhk = _qi(p_ent_l.columns[0].name)
                         dk_sel = ", ".join(
-                            f"s.{dk}" if dk in sat_cols else f"l.{dk} AS {dk}" for dk in dks
+                            f"s.{_qi(dk)}" if dk in sat_cols else f"l.{_qi(dk)} AS {_qi(dk)}"
+                            for dk in dks
                         )
                         dk_part = ", ".join(
-                            f"s.{dk}" if dk in sat_cols else f"l.{dk}" for dk in dks
+                            f"s.{_qi(dk)}" if dk in sat_cols else f"l.{_qi(dk)}" for dk in dks
                         )
                         s_eff_desc = (
-                            f"s.{sat.applied_dts_col} DESC, s.load_dts DESC"
-                            if (sat.is_bitemporal and sat.applied_dts_col)
-                            else "s.load_dts DESC"
+                            f"s.{q_app} DESC, s.load_dts DESC" if q_app else "s.load_dts DESC"
                         )
                         src_sql = (
-                            f"SELECT {dk_sel}, s.{p_hk}, "
+                            f"SELECT {dk_sel}, s.{q_phk}, "
                             f"RANK() OVER (PARTITION BY {dk_part} ORDER BY {s_eff_desc}) AS _rn "
-                            f"FROM {sf} AS s INNER JOIN {lf} AS l ON l.{l_hk} = s.{p_hk} "
-                            f"WHERE s.{p_hk} <> {zero_00} AND s.{p_hk} <> {zero_ff}"
+                            f"FROM {sf} AS s INNER JOIN {lf} AS l ON l.{q_lhk} = s.{q_phk} "
+                            f"WHERE s.{q_phk} <> {zero_00} AND s.{q_phk} <> {zero_ff}"
                         )
                     else:
                         src_sql = (
-                            f"SELECT {dk_csv}, {p_hk}, "
+                            f"SELECT {dk_csv}, {q_phk}, "
                             f"RANK() OVER (PARTITION BY {dk_csv} ORDER BY {eff_desc}) AS _rn "
-                            f"FROM {sf} WHERE {p_hk} <> {zero_00} AND {p_hk} <> {zero_ff}"
+                            f"FROM {sf} WHERE {q_phk} <> {zero_00} AND {q_phk} <> {zero_ff}"
                         )
                     bad_esat = query_counterexamples(
                         conn,
-                        f"SELECT {dk_csv}, COUNT(DISTINCT {p_hk}) AS active_links "
+                        f"SELECT {dk_csv}, COUNT(DISTINCT {q_phk}) AS active_links "
                         f"FROM ({src_sql}) AS cur "
-                        f"WHERE cur._rn = 1 GROUP BY {dk_csv} HAVING COUNT(DISTINCT {p_hk}) > 1",
+                        f"WHERE cur._rn = 1 GROUP BY {dk_csv} HAVING COUNT(DISTINCT {q_phk}) > 1",
                         pii_cols,
                     )
                     if bad_esat:
@@ -279,8 +280,8 @@ def check_satellite_invariants(
             stg_f = qualify_name("Z1", stg.view_name, aliases)
             hd_c = hd_col_map.get((stg.view_name, sat.sat_name), "hash_diff")
             part_cols = [p_hk, *sat.child_dependent_keys] if is_mas else [p_hk]
-            join_cond = " AND ".join(f"stg.{c} = sat.{c}" for c in part_cols)
-            part_csv = ", ".join(part_cols)
+            join_cond = " AND ".join(f"stg.{_qi(c)} = sat.{_qi(c)}" for c in part_cols)
+            part_csv = _qc(part_cols)
             sat_sb, sem, stg_where = _sat_sem_and_where(sat, stg, p_hk, zero_00, zero_ff)
             sat_col_maps = sat_sb.col_mappings if sat_sb else {}
             dedup_cols = (
@@ -289,20 +290,36 @@ def check_satellite_invariants(
                 else []
             )
             stg_order = (
-                f"{eff_desc}, {', '.join(f'{c} DESC' for c in dedup_cols)}"
+                f"{eff_desc}, {', '.join(f'{_qi(c)} DESC' for c in dedup_cols)}"
                 if dedup_cols
                 else eff_desc
             )
+            stg_proj = (
+                {f.name for f in stg.projected_fields}
+                | set(stg.col_lineage_mappings.keys())
+                | {r.target_col for r in stg.hash_recipes}
+            )
+            stg_part_cols = [
+                c
+                if (c == p_hk or c in stg_proj)
+                else sat_col_maps.get(c, c)
+                for c in part_cols
+            ]
+            stg_part_sel = ", ".join(
+                f"src.{_qi(sc)} AS {_qi(c)}" if sc != c else f"src.{_qi(c)}"
+                for c, sc in zip(part_cols, stg_part_cols, strict=True)
+            )
+            stg_part_csv = ", ".join(f"src.{_qi(sc)}" for sc in stg_part_cols)
             mismatch = query_counterexamples(
                 conn,
-                f"SELECT stg.{p_hk} AS parent_hk FROM ("
-                f"SELECT {part_csv}, {hd_c} AS stg_hd, "
-                f"ROW_NUMBER() OVER (PARTITION BY {part_csv} ORDER BY {stg_order}) AS _rn "
+                f"SELECT stg.{q_phk} AS parent_hk FROM ("
+                f"SELECT {stg_part_sel}, src.{_qi(hd_c)} AS stg_hd, "
+                f"ROW_NUMBER() OVER (PARTITION BY {stg_part_csv} ORDER BY {stg_order}) AS _rn "
                 f"FROM {stg_f} AS src WHERE {stg_where}) AS stg "
                 f"LEFT JOIN ("
                 f"SELECT {part_csv}, hash_diff AS sat_hd, "
                 f"ROW_NUMBER() OVER (PARTITION BY {part_csv} ORDER BY {eff_desc}) AS _rn "
-                f"FROM {sf} WHERE {p_hk} <> {zero_00}) AS sat "
+                f"FROM {sf} WHERE {q_phk} <> {zero_00}) AS sat "
                 f"ON {join_cond} AND sat._rn = 1 "
                 f"WHERE stg._rn = 1 AND (sat.sat_hd IS NULL OR sat.sat_hd <> stg.stg_hd)",
                 pii_cols,
@@ -380,13 +397,14 @@ def find_candidate_cdk(
             if (sc not in stg_names and sc not in cmaps.values()) or not _is_unique_with_col(
                 conn,
                 f"{stg_f} AS src WHERE {stg_w}",
-                f"src.{sc}",
+                f"src.{_qi(sc)}",
                 stg_g,
-                f"COUNT(DISTINCT src.{hd_c})",
+                f"COUNT(DISTINCT src.{_qi(hd_c)})",
             ):
                 continue
         if sat_dup and (
-            a.name not in sat_cols or not _is_unique_with_col(conn, sf, a.name, g_cols, "COUNT(*)")
+            a.name not in sat_cols
+            or not _is_unique_with_col(conn, sf, _qi(a.name), g_cols, "COUNT(*)")
         ):
             continue
         return a.name

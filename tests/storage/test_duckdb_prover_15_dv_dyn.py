@@ -2297,3 +2297,197 @@ def test_dv_dyn_007_counterexamples_carry_entity_and_remediation_hint() -> None:
     assert d7_hints and d7_hints[0].entity_name == "lnk_holding_security"
     assert "hub_security" in d7_hints[0].suggested_fix
 
+
+def test_dv_dyn_007_pass_full_real_data_supersedes_pass1_sample_slice_mismatch() -> None:
+    """PASS_FULL real_data_proof supersedes Pass-1 synthetic sample_values[:5] FK mismatches."""
+    cust_tbl = "src_ec:customers"
+    ord_tbl = "src_ec:orders"
+    profs = [
+        SourceProfile(
+            source_id="src_ec",
+            schema_fingerprint="fp_ec7",
+            table_count=2,
+            tables=[
+                TableProfile(
+                    table_id=cust_tbl,
+                    table_name="customers",
+                    row_count_est=4,
+                    columns=[
+                        ColumnProfile(
+                            col_name="tenant_id",
+                            sql_type="VARCHAR",
+                            nullable=False,
+                            is_pk=True,
+                            distinct_count_est=2,
+                            null_ratio=0.0,
+                            sample_values=["TEN-1", "TEN-1"],
+                        ),
+                        ColumnProfile(
+                            col_name="customer_id",
+                            sql_type="VARCHAR",
+                            nullable=False,
+                            is_pk=True,
+                            distinct_count_est=2,
+                            null_ratio=0.0,
+                            sample_values=["C1", "C2"],
+                        ),
+                    ],
+                ),
+                TableProfile(
+                    table_id=ord_tbl,
+                    table_name="orders",
+                    row_count_est=2,
+                    columns=[
+                        ColumnProfile(
+                            col_name="tenant_id",
+                            sql_type="VARCHAR",
+                            nullable=False,
+                            is_pk=True,
+                            distinct_count_est=2,
+                            null_ratio=0.0,
+                            sample_values=["TEN-1", "TEN-2"],
+                        ),
+                        ColumnProfile(
+                            col_name="order_id",
+                            sql_type="VARCHAR",
+                            nullable=False,
+                            is_pk=True,
+                            distinct_count_est=2,
+                            null_ratio=0.0,
+                            sample_values=["O1", "O2"],
+                        ),
+                        ColumnProfile(
+                            col_name="customer_id",
+                            sql_type="VARCHAR",
+                            nullable=False,
+                            is_pk=False,
+                            distinct_count_est=2,
+                            null_ratio=0.0,
+                            sample_values=["C1", "C2"],
+                        ),
+                    ],
+                ),
+            ],
+        )
+    ]
+    triage = [
+        ColumnTriageEntry(table_id=cust_tbl, col_name="tenant_id", disposition="MODELED", target_ref="hub_customer"),
+        ColumnTriageEntry(table_id=cust_tbl, col_name="customer_id", disposition="MODELED", target_ref="hub_customer"),
+        ColumnTriageEntry(table_id=ord_tbl, col_name="tenant_id", disposition="MODELED", target_ref="hub_order"),
+        ColumnTriageEntry(table_id=ord_tbl, col_name="order_id", disposition="MODELED", target_ref="hub_order"),
+        ColumnTriageEntry(table_id=ord_tbl, col_name="customer_id", disposition="MODELED", target_ref="lnk_orders"),
+    ]
+    draft = DraftVaultIR(
+        project_id="p_ec7",
+        ontology_version="1.0",
+        wave_number=1,
+        hubs=[
+            DraftHubSpec(
+                hub_name="hub_customer",
+                key_tier="TIER_2_ENTERPRISE_SOR",
+                business_keys=[
+                    BusinessKeyPart(table_id=cust_tbl, col_name="tenant_id", source_id="src_ec", key_tier="TIER_2_ENTERPRISE_SOR", bkcc_value="SOR"),
+                    BusinessKeyPart(table_id=cust_tbl, col_name="customer_id", source_id="src_ec", key_tier="TIER_2_ENTERPRISE_SOR", bkcc_value="SOR"),
+                ],
+                source_bindings=[DraftSourceBinding(source_id="src_ec", table_id=cust_tbl, col_mappings={"tenant_id": "tenant_id", "customer_id": "customer_id"})],
+            ),
+            DraftHubSpec(
+                hub_name="hub_order",
+                key_tier="TIER_2_ENTERPRISE_SOR",
+                business_keys=[
+                    BusinessKeyPart(table_id=ord_tbl, col_name="tenant_id", source_id="src_ec", key_tier="TIER_2_ENTERPRISE_SOR", bkcc_value="SOR"),
+                    BusinessKeyPart(table_id=ord_tbl, col_name="order_id", source_id="src_ec", key_tier="TIER_2_ENTERPRISE_SOR", bkcc_value="SOR"),
+                ],
+                source_bindings=[DraftSourceBinding(source_id="src_ec", table_id=ord_tbl, col_mappings={"tenant_id": "tenant_id", "order_id": "order_id"})],
+            ),
+        ],
+        links=[
+            DraftLinkSpec(
+                link_name="lnk_orders",
+                link_kind="STANDARD",
+                participants=[
+                    LinkParticipantSpec(hub_name="hub_order", fk_col_name="hk_order", role_name="order", source_col_names=["tenant_id", "order_id"]),
+                    LinkParticipantSpec(hub_name="hub_customer", fk_col_name="hk_customer", role_name="customer", source_col_names=["tenant_id", "customer_id"]),
+                ],
+                source_bindings=[DraftSourceBinding(source_id="src_ec", table_id=ord_tbl, col_mappings={"hk_order": "order_id", "tenant_id": "tenant_id", "order_id": "order_id", "customer_id": "customer_id"})],
+            )
+        ],
+        column_triage=triage,
+    )
+    _, cert_ir, _ = run_l1_codemods(draft, profiles=profs)
+    full_rows = {
+        cust_tbl: [
+            {"tenant_id": "TEN-1", "customer_id": "C1"},
+            {"tenant_id": "TEN-1", "customer_id": "C2"},
+            {"tenant_id": "TEN-2", "customer_id": "C1"},
+            {"tenant_id": "TEN-2", "customer_id": "C2"},
+        ],
+        ord_tbl: [
+            {"tenant_id": "TEN-1", "order_id": "O1", "customer_id": "C1"},
+            {"tenant_id": "TEN-2", "order_id": "O2", "customer_id": "C2"},
+        ],
+    }
+    rep_full = DuckDbProverAdapter().prove(
+        cert_ir,
+        profs,
+        source_rows_by_table=full_rows,
+        table_sample_flags={cust_tbl: True, ord_tbl: True},
+        real_row_proving=True,
+    )
+    assert rep_full.schema_proof_results["DV-DYN-007"] is True
+    assert rep_full.real_data_proof_results["DV-DYN-007"].status == "PASS_FULL"
+    assert rep_full.dyn_results["DV-DYN-007"] is True
+    assert not [ce for ce in rep_full.counterexamples if ce.get("rule_id") == "DV-DYN-007"]
+
+    # Partial parent sample reports SKIPPED_PARTIAL_SAMPLE while Pass-1 schema proof passes
+    rep_partial = DuckDbProverAdapter().prove(
+        cert_ir,
+        profs,
+        source_rows_by_table=full_rows,
+        table_sample_flags={cust_tbl: False, ord_tbl: True},
+        real_row_proving=True,
+    )
+    assert rep_partial.real_data_proof_results["DV-DYN-007"].status == "SKIPPED_PARTIAL_SAMPLE"
+    assert rep_partial.dyn_results["DV-DYN-007"] is True
+
+    # BKCC hash mismatch between Link FK and Hub HK must still FAIL Pass 1 even with edge seeding
+    bad_bkcc_draft = draft.model_copy(
+        update={
+            "links": [
+                draft.links[0].model_copy(
+                    update={
+                        "participants": [
+                            draft.links[0].participants[0],
+                            draft.links[0].participants[1].model_copy(update={"bkcc_value": "OTHER"}),
+                        ]
+                    }
+                )
+            ]
+        }
+    )
+    _, bad_cert_ir, _ = run_l1_codemods(bad_bkcc_draft, profiles=profs)
+    rep_bad_bkcc = DuckDbProverAdapter().prove(
+        bad_cert_ir,
+        profs,
+        source_rows_by_table=full_rows,
+        table_sample_flags={cust_tbl: False, ord_tbl: True},
+        real_row_proving=True,
+    )
+    assert rep_bad_bkcc.schema_proof_results["DV-DYN-007"] is False
+    assert rep_bad_bkcc.dyn_results["DV-DYN-007"] is False
+
+    # Genuine real-data orphan must still FAIL
+    orphan_rows = {
+        **full_rows,
+        ord_tbl: [*full_rows[ord_tbl], {"tenant_id": "TEN-2", "order_id": "O3", "customer_id": "ORPHAN"}],
+    }
+    rep_orphan = DuckDbProverAdapter().prove(
+        cert_ir,
+        profs,
+        source_rows_by_table=orphan_rows,
+        table_sample_flags={cust_tbl: True, ord_tbl: True},
+        real_row_proving=True,
+    )
+    assert rep_orphan.real_data_proof_results["DV-DYN-007"].status == "FAIL"
+    assert rep_orphan.dyn_results["DV-DYN-007"] is False
+

@@ -118,7 +118,7 @@ def _is_exempt_entropy_token(token: str) -> bool:
 def find_high_entropy_tokens(text: str) -> list[str]:
     """Return high-entropy secret-like tokens (>= 24 chars, H >= 4.2 bits/char)."""
     hits: list[str] = []
-    for raw_tok in re.split(r"\s+", text):
+    for raw_tok in text.split():
         tok = raw_tok.strip(",;()[]{}'\"<>")
         if len(tok) < _ENTROPY_MIN_LEN:
             continue
@@ -235,7 +235,7 @@ def detect_pii_in_value(
     exempt_high_entropy: bool = False,
 ) -> list[str]:
     """Detect PII, routing numbers, PANs, raw 64-hex, or high-entropy secrets in text."""
-    if not value:
+    if not value or len(value) < 6 or (len(value) < 9 and "@" not in value):
         return []
     tags: list[str] = []
     if RE_SSN.search(value):

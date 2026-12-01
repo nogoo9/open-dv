@@ -178,9 +178,12 @@ class CliClient(CliProjectMixin):
         params: httpx.QueryParams | dict[str, str | int | float | bool | None] | None = None,
         files: dict[str, Any] | None = None,
         data: dict[str, Any] | None = None,
+        headers: dict[str, str] | None = None,
     ) -> httpx.Response:
         url = f"{self._base_url()}{path}"
-        headers = {"X-OpenDV-Env-First": "1"} if self.opts.env_first else {}
+        req_headers = dict(headers) if headers else {}
+        if self.opts.env_first:
+            req_headers["X-OpenDV-Env-First"] = "1"
         try:
             with httpx.Client(timeout=self.timeout_seconds) as client:
                 response = client.request(
@@ -190,7 +193,7 @@ class CliClient(CliProjectMixin):
                     params=params,
                     files=files,
                     data=data,
-                    headers=headers,
+                    headers=req_headers,
                 )
         except httpx.HTTPError as exc:
             raise OpenDVError(

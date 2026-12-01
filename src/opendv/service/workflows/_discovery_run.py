@@ -14,6 +14,7 @@ from opendv.agents import (
     load_agent_pack_with_config,
 )
 from opendv.grounding.providers.fibo.loader import FiboPackQueryAdapter
+from opendv.models.diagnostics import ClarificationQuestion
 from opendv.models.errors import ErrorCode, OpenDVError
 from opendv.models.events import RunCheckpointRecord
 from opendv.models.policy import STEP4_DEFAULT_BUDGET, HarnessBudget
@@ -27,28 +28,36 @@ from opendv.models.wire_dtos_discovery import (
 )
 from opendv.project.core.service import ProjectService
 from opendv.project.spi import RuntimeCoordinationStore
-from opendv.service._mcp_tools import coord_propose_ontology_delta
+from opendv.service._glossary_store import get_latest_pinned_glossary
+from opendv.service._mcp_grounding_helpers import load_project_grounding_inputs
 from opendv.service.readiness import HarnessReadinessService
 from opendv.service.secrets import KeyringSecretStore
 from opendv.service.settings_store import SettingsStore
 from opendv.service.workflows._discovery_run_ctx import (
-    Step4CoordinatorOutput as Step4CoordinatorOutput,
-)
-from opendv.service.workflows._discovery_run_ctx import (
     build_source_and_doc_context,
-    build_step4_wrapped_ops,
     build_workspace_seed_concepts,
     compute_profiles_fp,
     format_step4_prompt,
+)
+from opendv.service.workflows._discovery_run_phases import (
+    run_phase_a_bootstrap_hold,
+    run_phase_b_grounding_snapshot,
+    should_trigger_phase_a,
+)
+from opendv.service.workflows._discovery_run_post import (
+    Step4CoordinatorOutput,
+    apply_run_control,
+    build_hold_resume_payload,
+    filter_unanswered_questions,
+    finalize_phase_b_uncertified_draft,
+    initialize_step4_broker,
+    merge_steward_answers,
     parse_step4_coordinator_output,
+    stage_coordinator_proposed_ops,
 )
 from opendv.service.workflows._discovery_wave_ops import (
     load_active_ontology_from_service,
     open_and_commit_governed_wave,
-)
-from opendv.service.workflows._ontology_knowledge_ctx import (
-    KnowledgeSourceQueryAdapter,
-    build_reference_knowledge_source,
 )
 from opendv.service.workflows._run_adapters import (
     ServiceRunCheckpointStore,
@@ -60,7 +69,6 @@ from opendv.service.workflows._run_adapters import (
     coalesce_snapshot_budget,
     compute_job_lease_ttl,
     defer_run_preflight,
-    enqueue_control_signal,
     finalize_discovery_turn_records,
     load_latest_run_state,
     record_run_state,
@@ -69,6 +77,11 @@ from opendv.service.workflows._run_adapters import (
     resolve_harness,
     signal_run_preflight_ready,
 )
+
+__all__ = [
+    "DiscoveryRunHelper",
+    "Step4CoordinatorOutput",
+]
 
 if TYPE_CHECKING:
     from opendv.service.mcp_broker import JobMcpBroker
@@ -151,32 +164,83 @@ class DiscoveryRunHelper:
                 error_code=ErrorCode.RESOURCE_NOT_FOUND,
                 run_id=run_id,
             )
-        next_ckpt = ckpt.model_copy(
-            update={
-                "resume_payload": {
-                    **ckpt.resume_payload,
-                    "steward_answers": [f"{k}={v}" for k, v in sorted(req.answers.items())],
-                }
-            }
-        )
+        if (
+            ckpt.phase == "glossary_approval"
+            or ckpt.resume_payload.get("phase") == "glossary_approval"
+        ):
+            raise OpenDVError(
+                "Glossary approval holds must be resolved via glossary --action approve|reject.",
+                error_code=ErrorCode.ONT_EVO_CONTRACT_VIOLATION,
+                run_id=run_id,
+            )
+        merged_answers = merge_steward_answers(ckpt.resume_payload, req.answers)
         raw_mode = ckpt.resume_payload.get("discovery_mode")
         mode: DiscoveryMode | None = (
             cast(DiscoveryMode, raw_mode)
             if raw_mode in ("incremental_new", "incremental_reverify", "full_rebuild")
             else None
         )
-        raw_wave = ckpt.resume_payload.get("wave_id")
-        resumed_wave = raw_wave if isinstance(raw_wave, str) and raw_wave else None
+        next_ckpt = ckpt.model_copy(
+            update={
+                "resume_payload": build_hold_resume_payload(
+                    ckpt.resume_payload, mode or "incremental_new", merged_answers
+                )
+            }
+        )
         return await self._execute_turn(
             project_id=project_id,
             run_id=run_id,
             discovery_mode=mode,
             hint=None,
             checkpoint=next_ckpt,
-            answers=req.answers,
+            answers=merged_answers,
+            attempt=prior.attempt + 1,
+            prior_state=prior,
+        )
+
+    async def resume_glossary_approved_run(
+        self,
+        project_id: str,
+        run_id: str,
+    ) -> RunStateResp:
+        """Resume a paused Step-4 run into Phase B after steward glossary approval."""
+        prior = load_latest_run_state(self._runtime, project_id, run_id)
+        if prior.status not in ("HOLD_CHECKPOINTED", "UNCERTIFIED_DRAFT"):
+            raise OpenDVError(
+                f"Run '{run_id}' is in status '{prior.status}', cannot resume Phase B.",
+                error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
+                run_id=run_id,
+            )
+        pin = get_latest_pinned_glossary(self._project, project_id)
+        if pin is None or pin.provenance == "imported_unverified":
+            raise OpenDVError(
+                "Phase-B resume requires a locally confirmed PinnedGlossaryRevision.",
+                error_code=ErrorCode.ONT_EVO_CONTRACT_VIOLATION,
+                run_id=run_id,
+            )
+        ckpt_store = ServiceRunCheckpointStore(
+            self._runtime, project_id, project_service=self._project
+        )
+        ckpt = ckpt_store.load_checkpoint(run_id)
+        raw_mode = ckpt.resume_payload.get("discovery_mode") if ckpt is not None else None
+        mode: DiscoveryMode | None = (
+            cast(DiscoveryMode, raw_mode)
+            if raw_mode in ("incremental_new", "incremental_reverify", "full_rebuild")
+            else None
+        )
+        raw_wave = ckpt.resume_payload.get("wave_id") if ckpt is not None else None
+        resumed_wave = raw_wave if isinstance(raw_wave, str) and raw_wave else None
+        return await self._execute_turn(
+            project_id=project_id,
+            run_id=run_id,
+            discovery_mode=mode,
+            hint=None,
+            checkpoint=ckpt,
+            answers=None,
             attempt=prior.attempt + 1,
             prior_state=prior,
             requested_wave_id=resumed_wave,
+            phase_b=True,
         )
 
     def control_run(
@@ -186,30 +250,7 @@ class DiscoveryRunHelper:
         req: RunControlReq,
     ) -> RunStateResp:
         """Enqueue a mid-run Step 4 control signal and return updated run state."""
-        if req.action in ("accept-best", "horizon-review"):
-            raise OpenDVError(
-                f"Control action '{req.action}' is only valid for Step 6 runs.",
-                error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
-                run_id=run_id,
-            )
-        current = load_latest_run_state(self._runtime, project_id, run_id)
-        if current.step != "step4":
-            raise OpenDVError(
-                f"Step 4 run '{run_id}' not found in project '{project_id}'.",
-                error_code=ErrorCode.RESOURCE_NOT_FOUND,
-                run_id=run_id,
-            )
-        enqueue_control_signal(
-            self._runtime, project_id, run_id, req, project_service=self._project
-        )
-        current = load_latest_run_state(self._runtime, project_id, run_id)
-        if req.action == "pause" and current.status == "RUNNING":
-            updated = current.model_copy(
-                update={"status": "HOLD_REQUESTED", "phase": "hold_requested_by_steward"}
-            )
-            record_run_state(self._runtime, project_id, updated)
-            return load_latest_run_state(self._runtime, project_id, run_id)
-        return current
+        return apply_run_control(self._project, self._runtime, project_id, run_id, req)
 
     def _prepare_turn_and_claim_lease(
         self,
@@ -308,7 +349,12 @@ class DiscoveryRunHelper:
         attempt: int,
         prior_state: RunStateResp | None = None,
         requested_wave_id: str | None = None,
+        phase_b: bool = False,
     ) -> RunStateResp:
+        eff_answers = (
+            merge_steward_answers(checkpoint.resume_payload if checkpoint else None, answers)
+            or None
+        )
         defer_run_preflight()
         (
             view,
@@ -358,14 +404,25 @@ class DiscoveryRunHelper:
                 project_id,
                 self._workspace_root,
             )
-            fp = compute_profiles_fp(profiles)
-            ref_source = await asyncio.to_thread(
-                build_reference_knowledge_source,
+            (
+                _p_state,
+                _sp,
+                table_profiles,
+                table_fp_map,
+                table_id_map,
+                catalog_bundles,
+                overlaps,
+                _diag,
+                _shards,
+            ) = await asyncio.to_thread(
+                load_project_grounding_inputs,
                 self._project,
                 project_id,
-                fibo_loader=self._matcher.loader,
+                runtime_store=self._runtime,
+                secret_store=self._secrets,
+                wave_id=eff_wave_id,
             )
-            query_adapter = KnowledgeSourceQueryAdapter(ref_source)
+            fp = compute_profiles_fp(profiles)
             sink = ServiceRunEventSink(
                 self._runtime, project_id, defer_terminal_events=True
             )
@@ -375,40 +432,107 @@ class DiscoveryRunHelper:
                 project_service=self._project,
                 expected_lease_epoch=lease_epoch,
             )
-            from opendv.service.external_mcp import ExternalMcpGateway
-            from opendv.service.mcp_broker import JobMcpBroker
 
-            ext_gateway = ExternalMcpGateway(
-                project_service=self._project,
-                secret_store=self._secrets,
-                settings_store=self._settings,
-                expected_lease_epoch=lease_epoch,
-            )
-            broker = JobMcpBroker(
-                project_id=project_id,
-                run_id=run_id,
+            if not phase_b and await asyncio.to_thread(
+                should_trigger_phase_a,
+                self._project,
+                project_id,
+                snap,
+                profiles,
+                catalog_bundles,
+                overlaps,
+                self._matcher,
+            ):
+                hold_resp = await run_phase_a_bootstrap_hold(
+                    project_service=self._project,
+                    runtime_store=self._runtime,
+                    project_id=project_id,
+                    run_id=run_id,
+                    view=view,
+                    eff_wave_id=eff_wave_id,
+                    profiles=profiles,
+                    table_profiles=table_profiles,
+                    catalog_bundles=catalog_bundles,
+                    overlaps=overlaps,
+                    harness=harness,
+                    budget=budget,
+                    eff_mode=eff_mode,
+                    fp=fp,
+                    sink=sink,
+                    ckpt_store=ckpt_store,
+                    running_state=running_state,
+                    expected_lease_epoch=lease_epoch,
+                )
+                lease_released = True
+                return hold_resp
+
+            eff_phase_b, ref_source, broker = await initialize_step4_broker(
                 project_service=self._project,
                 runtime_store=self._runtime,
-                bm25_matcher=query_adapter,
-                fibo_source=ref_source,
-                external_gateway=ext_gateway,
+                project_id=project_id,
+                run_id=run_id,
+                matcher=self._matcher,
+                secret_store=self._secrets,
+                settings_store=self._settings,
                 budget=budget,
-                event_sink=sink,
+                sink=sink,
                 workspace_seeds=workspace_seeds,
                 parsed_pages=parsed_pages,
                 parsing_service=self._parsing,
                 ontology_rev_id=view.active_ontology_rev_id,
                 sources_fingerprint=fp,
                 discovery_mode=eff_mode,
-                steward_answers=answers,
+                steward_answers=eff_answers,
                 wave_id=eff_wave_id,
                 expected_lease_epoch=lease_epoch,
+                phase_b=phase_b,
             )
-            prior_events = await asyncio.to_thread(
-                self._runtime.tail_run_events, project_id, run_id, since_seq=0
-            )
-            broker.hold_coord.seq = max((ev.seq for ev in prior_events.events), default=0)
-            await broker.start()
+            post_pin_digest: str | None = None
+            ref_pack_id: str | None = None
+            ref_pack_sha: str | None = None
+            if eff_phase_b:
+                try:
+                    post_pin_digest, ref_pack_id, ref_pack_sha = (
+                        await run_phase_b_grounding_snapshot(
+                            project_service=self._project,
+                            project_id=project_id,
+                            run_id=run_id,
+                            view=view,
+                            eff_wave_id=eff_wave_id,
+                            ontology=ontology,
+                            profiles=profiles,
+                            table_profiles=table_profiles,
+                            table_fp_map=table_fp_map,
+                            table_id_map=table_id_map,
+                            catalog_bundles=catalog_bundles,
+                            overlaps=overlaps,
+                            matcher=self._matcher,
+                            harness=harness,
+                            budget=budget,
+                            eff_mode=eff_mode,
+                            answers=eff_answers,
+                            checkpoint=checkpoint,
+                            sink=sink,
+                            ckpt_store=ckpt_store,
+                            broker=broker,
+                            expected_lease_epoch=lease_epoch,
+                        )
+                    )
+                except OpenDVError as exc:
+                    if exc.error_code != ErrorCode.UNCERTIFIED_DRAFT:
+                        raise
+                    active_broker = broker
+                    broker = None
+                    lease_released = True
+                    return await finalize_phase_b_uncertified_draft(
+                        project_service=self._project,
+                        runtime_store=self._runtime,
+                        project_id=project_id,
+                        run_id=run_id,
+                        running_state=running_state,
+                        sink=sink,
+                        broker=active_broker,
+                    )
             dispatcher = broker.build_scout_dispatcher(
                 harness,
                 event_sink=sink,
@@ -427,7 +551,9 @@ class DiscoveryRunHelper:
                 doc_summaries=doc_summaries,
                 discovery_mode=eff_mode,
                 hint=hint,
-                answers=answers,
+                answers=eff_answers,
+                containment_overlaps=overlaps,
+                post_pin_digest=post_pin_digest,
             )
             turn_req = AgentTurnRequest(
                 run_id=run_id,
@@ -461,9 +587,7 @@ class DiscoveryRunHelper:
                 turn_req, event_sink=sink, scout_dispatcher=dispatcher
             )
 
-            parsed_out = parse_step4_coordinator_output(
-                turn_res.structured_output, turn_res.text_output
-            )
+            parsed_out = parse_step4_coordinator_output(turn_res)
 
             all_signals = await asyncio.to_thread(
                 self._runtime.poll_control_signals, project_id, run_id
@@ -477,10 +601,15 @@ class DiscoveryRunHelper:
                 and not broker.hold_coord.hold_requested
                 and not paused_by_control
             ):
-                wrapped_ops = build_step4_wrapped_ops(
-                    parsed_out.proposed_ops, run_id=run_id, knowledge_source=ref_source
+                await asyncio.to_thread(
+                    stage_coordinator_proposed_ops,
+                    broker=broker,
+                    run_id=run_id,
+                    proposed_ops=parsed_out.proposed_ops,
+                    reference_pack_id=ref_pack_id,
+                    reference_pack_sha256=ref_pack_sha,
+                    knowledge_source=ref_source,
                 )
-                await asyncio.to_thread(coord_propose_ontology_delta, broker.context, wrapped_ops)
 
             if paused_by_control and not broker.hold_coord.hold_requested:
                 broker.hold_coord.hold_requested = True
@@ -491,6 +620,24 @@ class DiscoveryRunHelper:
             broker = None
             lease_released = hold_coord.lease_released_by_hold
 
+            filtered_questions = [
+                q
+                for q in filter_unanswered_questions(
+                    parsed_out.clarification_questions if parsed_out is not None else (),
+                    eff_answers,
+                )
+                if isinstance(q, ClarificationQuestion)
+            ]
+            hold_resume_payload: dict[str, str | int | list[str]] = {
+                k: v
+                for k, v in {
+                    **build_hold_resume_payload(
+                        checkpoint.resume_payload if checkpoint else None, eff_mode, eff_answers
+                    ),
+                    "wave_id": eff_wave_id,
+                }.items()
+                if isinstance(v, (str, int, list))
+            }
             final_state, lease_released = await asyncio.to_thread(
                 finalize_discovery_turn_records,
                 self._project,
@@ -505,9 +652,7 @@ class DiscoveryRunHelper:
                 turns_used=turn_res.turns_used,
                 total_tokens=turn_res.total_tokens,
                 token_count_source=turn_res.token_count_source,
-                clarification_questions=(
-                    parsed_out.clarification_questions if parsed_out is not None else ()
-                ),
+                clarification_questions=filtered_questions,
                 lease_released=lease_released,
                 hold_seq_watermark=hold_coord.sync_seq(),
                 hold_requested=hold_requested,
@@ -516,6 +661,7 @@ class DiscoveryRunHelper:
                 sink=sink,
                 ckpt_store=ckpt_store,
                 expected_lease_epoch=lease_epoch,
+                resume_payload=hold_resume_payload,
             )
             return final_state
         except Exception as exc:

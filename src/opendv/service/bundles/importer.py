@@ -254,7 +254,11 @@ def _bundled_glossary_digests(prevalidated: PrevalidatedBundle) -> frozenset[str
         ):
             digests.add(payload_obj.sha256.strip().lower())
     for env in prevalidated.artifact_envelopes:
-        if env.kind == ArtifactKind.PROJECT_GLOSSARY and env.payload is not None:
+        if (
+            env.kind == ArtifactKind.PROJECT_GLOSSARY
+            and env.key == "default"
+            and env.payload is not None
+        ):
             spec = ProjectGlossarySpec.model_validate(env.payload)
             if spec.active and spec.sha256.strip():
                 digests.add(spec.sha256.strip().lower())
@@ -324,7 +328,9 @@ def _verify_imported_receipts(
                 doc_maps_by_id=doc_maps_by_id,
                 absent_doc_ids=absent_doc_ids,
             )
-            if not (digest_ok and scope_ok):
+            if g_rec.knowledge_source_kind == "pinned_glossary" or not (
+                digest_ok and scope_ok
+            ):
                 unverified_receipt_ids.append(g_rec.receipt_id)
 
     return unverified_receipt_ids

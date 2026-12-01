@@ -29,13 +29,23 @@ from opendv.storage.prover._dyn_sat_checks import (
     find_candidate_cdk,
     query_counterexamples,
 )
+from opendv.storage.prover._row_insert import (
+    collect_downstream_cast_types,
+    project_bronze_pii_for_downstream,
+)
 from opendv.storage.prover.dyn_invariants import run_all_dyn_invariants
 from opendv.storage.prover.edge_batches import (
     AdversarialBatchSummary,
     _insert_rows,
     _table_counts,
 )
-from opendv.storage.sql_compiler._ddl_common import planned_exclusion_sets, qualify_name
+from opendv.storage.sql_compiler._ddl_common import (
+    planned_exclusion_sets,
+    qualify_name,
+)
+from opendv.storage.sql_compiler._ddl_common import (
+    quote_ident as _qi,
+)
 from opendv.storage.sql_compiler.compiler import CompiledSqlBundle
 from opendv.storage.sql_compiler.dialect_hashing import zero_key_hex_sql
 
@@ -102,8 +112,10 @@ def _eval_004(
         if sat.sat_kind not in ("STANDARD", "PII", "EXT"):
             continue
         sf, p_hk = qualify_name(sat.zone_id, sat.sat_name, aliases), sat.columns[0].name
-        bcol = f", {sat.applied_dts_col}" if (sat.is_bitemporal and sat.applied_dts_col) else ""
-        g_cols = f"{p_hk}, load_dts{bcol}"
+        q_phk = _qi(p_hk)
+        q_app = _qi(sat.applied_dts_col) if (sat.is_bitemporal and sat.applied_dts_col) else None
+        bcol = f", {q_app}" if q_app else ""
+        g_cols = f"{q_phk}, load_dts{bcol}"
         sat_dups = query_counterexamples(
             conn,
             f"SELECT {g_cols}, COUNT(*) AS cnt FROM {sf} GROUP BY {g_cols} HAVING COUNT(*) > 1",
@@ -114,16 +126,17 @@ def _eval_004(
         stg_dups: list[dict[str, str | int | float | None]] = []
         stg_f = qualify_name("Z1", stg.view_name, aliases) if stg else ""
         hd_c = hd_map.get((stg.view_name, sat.sat_name), "hash_diff") if stg else "hash_diff"
-        stg_g = f"src.{p_hk}, src.load_dts" + (f", src.{sat.applied_dts_col}" if bcol else "")
-        stg_w = f"src.{p_hk} <> {z00} AND src.{p_hk} <> {zff}"
+        q_hdc = _qi(hd_c)
+        stg_g = f"src.{q_phk}, src.load_dts" + (f", src.{q_app}" if q_app else "")
+        stg_w = f"src.{q_phk} <> {z00} AND src.{q_phk} <> {zff}"
         if stg is not None and sat.hash_recipe is not None:
             _, sem, stg_w = _sat_sem_and_where(sat, stg, p_hk, z00, zff)
             if not (sem and sem.dedup_order_cols):
                 stg_dups = query_counterexamples(
                     conn,
-                    f"SELECT src.{p_hk} AS parent_hk, COUNT(DISTINCT src.{hd_c}) "
+                    f"SELECT src.{q_phk} AS parent_hk, COUNT(DISTINCT src.{q_hdc}) "
                     f"AS distinct_variants FROM {stg_f} AS src WHERE {stg_w} "
-                    f"GROUP BY {stg_g} HAVING COUNT(DISTINCT src.{hd_c}) > 1",
+                    f"GROUP BY {stg_g} HAVING COUNT(DISTINCT src.{q_hdc}) > 1",
                     pii_cols,
                 )
         if sat_dups or stg_dups:
@@ -226,10 +239,11 @@ def _eval_ri_gates(
             d7_ex += 1
             d7_ok = d7_ok and c_ok
             hf, h_hk = qualify_name(hub.zone_id, hub.hub_name, aliases), hub.columns[0].name
+            q_hk, q_fk, q_hhk = _qi(hk), _qi(p.fk_col_name), _qi(h_hk)
             orphans = query_counterexamples(
                 conn,
-                f"SELECT l.{hk} AS link_hk, l.{p.fk_col_name} AS missing_fk FROM {lf} AS l "
-                f"LEFT JOIN {hf} AS h ON l.{p.fk_col_name} = h.{h_hk} WHERE h.{h_hk} IS NULL",
+                f"SELECT l.{q_hk} AS link_hk, l.{q_fk} AS missing_fk FROM {lf} AS l "
+                f"LEFT JOIN {hf} AS h ON l.{q_fk} = h.{q_hhk} WHERE h.{q_hhk} IS NULL",
                 pii_cols,
             )
             if orphans:
@@ -282,10 +296,11 @@ def _eval_ri_gates(
             continue
         pf = qualify_name(p_zone, p_name, aliases)
         sf, p_hk = qualify_name(sat.zone_id, sat.sat_name, aliases), sat.columns[0].name
+        q_phk, q_pkc = _qi(p_hk), _qi(pk_c)
         orphans = query_counterexamples(
             conn,
-            f"SELECT s.{p_hk} AS orphan_hk FROM {sf} AS s "
-            f"LEFT JOIN {pf} AS p ON s.{p_hk} = p.{pk_c} WHERE p.{pk_c} IS NULL",
+            f"SELECT s.{q_phk} AS orphan_hk FROM {sf} AS s "
+            f"LEFT JOIN {pf} AS p ON s.{q_phk} = p.{q_pkc} WHERE p.{q_pkc} IS NULL",
             pii_cols,
         )
         if orphans:
@@ -336,6 +351,7 @@ def run_real_data_proof_pass(
 ) -> tuple[dict[str, RealDataRuleResult], list[dict[str, str | int | float | None]]]:
     """Execute isolated Gate V6 real-data proof pass against unmodified CertifiedVaultIR."""
     pii_cols: set[str] = {c.name for b in ir.bronze_tables for c in b.columns if c.is_pii}
+    cast_targets = collect_downstream_cast_types(ir)
     col_profs: dict[str, dict[str, ColumnProfile]] = {}
     for prof in profiles:
         for tbl in prof.tables:
@@ -351,7 +367,14 @@ def run_real_data_proof_pass(
             b_full = qualify_name("Z0", b.table_name, bundle.physical_aliases)
             proj = [
                 {
-                    c.name: project_pii_token_for_type(r.get(c.name), c.logical_type)
+                    c.name: project_pii_token_for_type(
+                        project_bronze_pii_for_downstream(
+                            r.get(c.name),
+                            c.logical_type,
+                            cast_targets.get((b.source_table_id, c.name)),
+                        ),
+                        c.logical_type,
+                    )
                     for c in b.columns
                 }
                 for r in raw_rows

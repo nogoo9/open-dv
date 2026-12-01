@@ -18,6 +18,7 @@ from opendv.models.grounding import (
     ColumnPair,
     EntryKind,
     InferredValueProfile,
+    OriginKind,
     SemanticContext,
     TableAnchorCandidate,
 )
@@ -74,7 +75,7 @@ class KnowledgeSourceMetadata(StrictModel):
     version: str
     sha256: str
     anchor_entry_kinds: frozenset[str]
-    origin_kind: Literal["project_graph_a", "reference_standard"]
+    origin_kind: OriginKind
 
 
 class KnowledgeItem(StrictModel):
@@ -100,7 +101,7 @@ class RecallHit(StrictModel):
     entry_kind: EntryKind
     raw_score: Decimal
     origin_source_id: str
-    origin_kind: Literal["project_graph_a", "reference_standard"]
+    origin_kind: OriginKind
 
 
 class TableReasoningContext(StrictModel):
@@ -144,7 +145,11 @@ class RerankColumnPacket(StrictModel):
 
     column_name: str
     data_type: str
+    table_id: str | None = None
+    table_name: str | None = None
+    signature_id: str | None = None
     steward_note: str | None = None
+    untrusted_description: str | None = None
     inferred_value_profile: InferredValueProfile
     pii_tags: list[str] = Field(default_factory=list)
     candidates: list[RerankCandidateSummary]
@@ -168,6 +173,9 @@ class TableRerankAssignment(StrictModel):
     """Single-column structured rerank selection emitted by Layer-3/4 RerankFn."""
 
     column_name: str
+    table_id: str | None = None
+    table_name: str | None = None
+    signature_id: str | None = None
     selected_index: int | None = Field(default=None, ge=0)
     abstain: bool = False
     confidence: float = Field(ge=0.0, le=1.0, allow_inf_nan=False)

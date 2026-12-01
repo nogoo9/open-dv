@@ -300,6 +300,7 @@ def test_databricks_ssrf_cidrs_redirects_driver_missing_and_pii_tags() -> None:
         [("clients",)],  # tables
         [("client_id", "STRING", "NO"), ("gov_id", "STRING", "YES")],  # columns
         [("gov_id", "pii", "true")],  # column_tags
+        [],  # constraints
         [("C-1", "SECRET-ID-01")],  # preview rows
     ]
     mock_cur.fetchone.side_effect = [(1,), (0, 1), (0, 1)]
@@ -322,6 +323,7 @@ def test_databricks_ssrf_cidrs_redirects_driver_missing_and_pii_tags() -> None:
         [("clients",)],
         [("client_id", "STRING", "NO"), ("gov_id", "STRING", "YES")],
         [("gov_id", "pii", "true")],
+        [],
         [("C-1", "SECRET-ID-01"), ("C-2", "SECRET-ID-02")],
     ]
     mock_cur_page.fetchone.side_effect = [(2,), (0, 2), (0, 2)]
@@ -591,6 +593,7 @@ def _make_fake_databricks_module(captured_connects: list[dict[str, Any]]) -> Any
             cur.fetchall.side_effect = [
                 [("clients",)],
                 [("client_id", "STRING", "NO"), ("email", "STRING", "YES")],
+                [],
                 [],
                 [("C-1", "alice@example.com")],
             ]

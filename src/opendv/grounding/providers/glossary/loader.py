@@ -8,15 +8,21 @@ import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Final, Literal, Protocol, cast
+from typing import Final, Protocol, cast
 
 import yaml
-from pydantic import Field, ValidationError, field_validator
+from pydantic import ValidationError
 
-from opendv.models.diagnostics import StrictModel
+from opendv.grounding.providers.glossary._ref_resolution import resolve_term_key
 from opendv.models.errors import ErrorCode, OpenDVError
+from opendv.models.grounding_ext import (
+    GlossaryDocument,
+    GlossaryExpectedType,
+    GlossaryKind,
+    GlossaryTermSpec,
+)
 
-MAX_GLOSSARY_BYTES: Final[int] = 2 * 1024 * 1024
+MAX_GLOSSARY_BYTES: Final[int] = 8 * 1024 * 1024
 _MAX_REGEX_LEN: Final[int] = 512
 _MAX_UNBOUNDED_QUANTIFIERS: Final[int] = 1
 _MAX_BOUNDED_STATE_PRODUCT: Final[int] = 512
@@ -26,60 +32,14 @@ _MAX_BOUNDED_WORK: Final[int] = 65536
 _MAX_MATCH_LEN: Final[int] = 10000
 _CAPTURE_SUBPATTERN_COST: Final[int] = 16
 
-GlossaryKind = Literal["entity", "event", "identifier", "attribute", "code", "relationship"]
-GlossaryExpectedType = Literal[
-    "string", "integer", "number", "decimal", "boolean", "date", "timestamp"
-]
 
-
-class _NoAliasSafeLoader(yaml.SafeLoader):
-    """YAML SafeLoader that rejects both YAML anchors (&a) and aliases (*a)."""
-
-    def compose_node(self, parent: yaml.Node | None, index: Any) -> yaml.Node:
-        if self.check_event(yaml.AliasEvent) or self.anchors:
+def _reject_yaml_anchors_and_aliases(text: str) -> None:
+    """Reject YAML anchors (&a) and aliases (*a) before safe_load."""
+    for token in yaml.scan(text, Loader=yaml.SafeLoader):
+        if isinstance(token, (yaml.AnchorToken, yaml.AliasToken)):
             raise yaml.composer.ComposerError(
                 "YAML anchors and aliases are forbidden in glossary files"
             )
-        node = super().compose_node(parent, index)
-        if node is None or self.anchors or getattr(node, "anchor", None):
-            raise yaml.composer.ComposerError(
-                "YAML anchors and aliases are forbidden in glossary files"
-            )
-        return node
-
-
-class GlossaryTermSpec(StrictModel):
-    """Single term definition inside a structured or flat enterprise glossary YAML."""
-
-    label: str = Field(min_length=1)
-    definition: str = Field(min_length=1)
-    aliases: list[str] = Field(default_factory=list)
-    kind: GlossaryKind | None = None
-    domain_entity: str | None = None
-    target_entity: str | None = None
-    parent: str | None = None
-    expected_type: GlossaryExpectedType | None = None
-    identifies: str | None = None
-    identifier_scope: Literal["global_standard", "enterprise_sor", "local_source"] | None = None
-    pii_category_hint: str | None = None
-    allowed_values: list[str] = Field(default_factory=list)
-    pattern: str | None = None
-
-
-class GlossaryDocument(StrictModel):
-    """Root glossary YAML document schema."""
-
-    version: Literal[1]
-    terms: dict[str, GlossaryTermSpec]
-
-    @field_validator("terms")
-    @classmethod
-    def _validate_non_empty_terms(
-        cls, value: dict[str, GlossaryTermSpec]
-    ) -> dict[str, GlossaryTermSpec]:
-        if not value:
-            raise ValueError("Glossary 'terms' mapping must not be empty")
-        return value
 
 
 @dataclass(frozen=True, slots=True)
@@ -99,13 +59,9 @@ def get_example_glossary_path() -> Path:
 _ALLOWED_LEAF_OPS: Final[frozenset[str]] = frozenset(
     {"LITERAL", "NOT_LITERAL", "ANY", "AT", "IN", "CATEGORY"}
 )
-_ALLOWED_IN_OPS: Final[frozenset[str]] = frozenset(
-    {"NEGATE", "LITERAL", "RANGE", "CATEGORY"}
-)
+_ALLOWED_IN_OPS: Final[frozenset[str]] = frozenset({"NEGATE", "LITERAL", "RANGE", "CATEGORY"})
 _REPEAT_OPS: Final[frozenset[str]] = frozenset({"MAX_REPEAT", "MIN_REPEAT"})
-_ALLOWED_GLOBAL_FLAGS: Final[int] = (
-    re.IGNORECASE | re.MULTILINE | re.DOTALL | re.UNICODE | re.ASCII
-)
+_ALLOWED_GLOBAL_FLAGS: Final[int] = re.IGNORECASE | re.MULTILINE | re.DOTALL | re.UNICODE | re.ASCII
 
 
 class _RegexStateProto(Protocol):
@@ -274,9 +230,7 @@ def _analyze_node(op: str, av: object) -> _AstStats:
                     "Verbose (?x) regex flag is forbidden in glossary regex patterns."
                 )
             if add_flags & ~_ALLOWED_GLOBAL_FLAGS:
-                raise _syntax_error(
-                    "Unsupported inline regex flag in glossary regex pattern."
-                )
+                raise _syntax_error("Unsupported inline regex flag in glossary regex pattern.")
         sub_stats = _analyze_seq(cast(_RegexSubPatternProto, sub).data)
         if group_id is not None:
             work_cost = min(_MAX_MATCH_LEN + 1, sub_stats.work_cost + _CAPTURE_SUBPATTERN_COST)
@@ -327,15 +281,11 @@ def _analyze_node(op: str, av: object) -> _AstStats:
                     "Quantified alternation or nested variable quantifier is forbidden."
                 )
             if body.max_consume == 0:
-                raise _syntax_error(
-                    "Unbounded quantifier over zero-width subpattern is forbidden."
-                )
+                raise _syntax_error("Unbounded quantifier over zero-width subpattern is forbidden.")
             unit_work = (body.work_cost + body.max_consume - 1) // body.max_consume
             min_consume = _bounded_mul(lo_obj, body.max_consume, _MAX_MATCH_LEN)
             min_work = max(unit_work, _bounded_mul(lo_obj, body.work_cost, _MAX_MATCH_LEN))
-            res = _AstStats(
-                unbounded=1, states=1, max_consume=min_consume, work_cost=min_work
-            )
+            res = _AstStats(unbounded=1, states=1, max_consume=min_consume, work_cost=min_work)
             _check_budget(res)
             return res
 
@@ -355,8 +305,7 @@ def _analyze_node(op: str, av: object) -> _AstStats:
                 for k in range(lo_obj, hi_obj + 1):
                     rep_states = min(
                         _MAX_BOUNDED_STATE_PRODUCT + 1,
-                        rep_states
-                        + _bounded_pow(body.states, k, _MAX_BOUNDED_STATE_PRODUCT),
+                        rep_states + _bounded_pow(body.states, k, _MAX_BOUNDED_STATE_PRODUCT),
                     )
                     if rep_states > _MAX_BOUNDED_STATE_PRODUCT:
                         break
@@ -365,9 +314,7 @@ def _analyze_node(op: str, av: object) -> _AstStats:
 
         rep_consume = _bounded_mul(hi_obj, body.max_consume, _MAX_MATCH_LEN)
         rep_work = _bounded_mul(hi_obj, body.work_cost, _MAX_MATCH_LEN)
-        res = _AstStats(
-            unbounded=0, states=rep_states, max_consume=rep_consume, work_cost=rep_work
-        )
+        res = _AstStats(unbounded=0, states=rep_states, max_consume=rep_consume, work_cost=rep_work)
         _check_budget(res)
         return res
 
@@ -459,7 +406,8 @@ def load_glossary(
     sha256 = hashlib.sha256(raw_bytes).hexdigest()
     try:
         text = raw_bytes.decode("utf-8")
-        parsed = yaml.load(text, Loader=_NoAliasSafeLoader)
+        _reject_yaml_anchors_and_aliases(text)
+        parsed = yaml.safe_load(text)
         doc = GlossaryDocument.model_validate(parsed)
     except (UnicodeDecodeError, yaml.YAMLError, ValidationError) as exc:
         raise OpenDVError(
@@ -475,6 +423,87 @@ def load_glossary(
     return LoadedGlossary(document=doc, sha256=sha256, compiled_patterns=compiled)
 
 
+_GLOSSARY_REF_FIELDS: Final[tuple[str, ...]] = (
+    "parent",
+    "domain_entity",
+    "target_entity",
+    "identifies",
+    "played_by",
+)
+
+
+def _local_ref_key(ref: str, *, term_id: str, field_name: str) -> str | None:
+    val = ref.strip()
+    if not val:
+        raise OpenDVError(
+            f"Glossary term '{term_id}' field '{field_name}' must not be blank.",
+            error_code=ErrorCode.ONT_EVO_CONTRACT_VIOLATION,
+        )
+    if val.startswith("urn:opendv:glossary:"):
+        return val.removeprefix("urn:opendv:glossary:")
+    if "://" in val or val.startswith("urn:"):
+        return None
+    return val
+
+
+def validate_glossary_references(document: GlossaryDocument) -> list[str]:
+    """Validate internal term references and parent acyclicity; return non-fatal warnings."""
+    terms = document.terms
+    warnings: list[str] = []
+
+    for term_id in sorted(terms):
+        spec = terms[term_id]
+        for field_name in _GLOSSARY_REF_FIELDS:
+            ref_val = getattr(spec, field_name)
+            if ref_val is None:
+                continue
+            key = _local_ref_key(ref_val, term_id=term_id, field_name=field_name)
+            if key is not None and resolve_term_key(key, terms) is None:
+                raise OpenDVError(
+                    f"Glossary term '{term_id}' field '{field_name}' "
+                    f"references unknown term '{ref_val}'.",
+                    error_code=ErrorCode.ONT_EVO_CONTRACT_VIOLATION,
+                )
+        if spec.played_by is not None and spec.kind not in ("party_role", "relationship", None):
+            warnings.append(f"Glossary term '{term_id}' sets played_by with kind='{spec.kind}'.")
+        if spec.kind == "relationship" and (
+            spec.domain_entity is None or spec.target_entity is None
+        ):
+            warnings.append(
+                f"Glossary relationship '{term_id}' omits domain_entity or target_entity."
+            )
+
+    state: dict[str, int] = {}
+    stack: list[str] = []
+
+    def _visit(node: str) -> None:
+        st = state.get(node, 0)
+        if st == 2:
+            return
+        if st == 1:
+            cycle = [*stack[stack.index(node) :], node]
+            raise OpenDVError(
+                f"Glossary parent cycle detected: {' -> '.join(cycle)}",
+                error_code=ErrorCode.ONT_EVO_CONTRACT_VIOLATION,
+            )
+        state[node] = 1
+        stack.append(node)
+        parent_ref = terms[node].parent
+        if parent_ref is not None:
+            p_key = _local_ref_key(parent_ref, term_id=node, field_name="parent")
+            canon = resolve_term_key(p_key, terms) if p_key is not None else None
+            if canon is not None:
+                _visit(canon)
+        stack.pop()
+        state[node] = 2
+
+    for term_id in sorted(terms):
+        if state.get(term_id, 0) == 0:
+            _visit(term_id)
+
+    return warnings
+
+
 __all__ = [
     "MAX_GLOSSARY_BYTES",
     "GlossaryDocument",
@@ -484,5 +513,6 @@ __all__ = [
     "LoadedGlossary",
     "get_example_glossary_path",
     "load_glossary",
+    "validate_glossary_references",
     "validate_safe_regex",
 ]

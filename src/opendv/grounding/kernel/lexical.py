@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import math
 import re
 import unicodedata
@@ -11,18 +10,26 @@ from collections.abc import Mapping, Sequence
 from collections.abc import Set as AbstractSet
 from decimal import ROUND_HALF_EVEN, Decimal, localcontext
 from pathlib import Path
-from typing import Final, Literal
+from typing import Final
 
-from pydantic import Field
-
-from opendv.models.diagnostics import StrictModel
+from opendv.grounding.kernel._lexical_config import (
+    LexicalMatcherConfig,
+    LexicalWeightsConfig,
+    load_lexical_matcher_config,
+)
 from opendv.models.errors import ErrorCode, OpenDVError
+from opendv.models.grounding import OriginKind
 from opendv.models.grounding_spi import KnowledgeItem, RecallHit
 
 _ONE: Final[Decimal] = Decimal("1.0")
 _HALF: Final[Decimal] = Decimal("0.5")
 _ZERO: Final[Decimal] = Decimal("0.0")
 _FOUR_DECIMALS: Final[Decimal] = Decimal("0.0001")
+_LEX_CAMEL_1_RE: Final[re.Pattern[str]] = re.compile(r"([a-z0-9])([A-Z])")
+_LEX_CAMEL_2_RE: Final[re.Pattern[str]] = re.compile(r"([A-Z]+)([A-Z][a-z])")
+_LEX_SEP_RE: Final[re.Pattern[str]] = re.compile(r"[-_/.,\\]+")
+_LEX_TOK_RE: Final[re.Pattern[str]] = re.compile(r"\b[^\W_]+\b")
+_LEX_RAW_RE: Final[re.Pattern[str]] = re.compile(r"[A-Za-z0-9_]+")
 
 _SEC_CONTEXT_TRIGGERS: Final[frozenset[str]] = frozenset(
     {"filing", "cik", "13f", "10k", "edgar", "regulator"}
@@ -70,71 +77,6 @@ STOPWORDS: Final[frozenset[str]] = frozenset(
 )
 
 
-class LexicalWeightsConfig(StrictModel):
-    """Per-field BM25 weights matching schemas/v2/bm25_fibo_v1.schema.json."""
-
-    w_name: str
-    w_syn: str
-    w_def: str
-
-
-class LexicalMatcherConfig(StrictModel):
-    """Pinned BM25 matcher configuration loaded from schemas/v2/matchers/bm25_fibo_v1.json."""
-
-    schema_url: str | None = Field(default=None, alias="$schema")
-    matcher_id: str
-    version: str
-    k1: str
-    b: str
-    weights: LexicalWeightsConfig
-    hit_gate_cap: str
-    grounding_threshold: str
-
-
-def _find_default_bm25_config_path() -> Path | None:
-    current: Path | None = Path(__file__).resolve().parent
-    for _ in range(8):
-        if current is None:
-            break
-        candidate = current / "schemas" / "v2" / "matchers" / "bm25_fibo_v1.json"
-        if candidate.is_file():
-            return candidate
-        parent = current.parent
-        if parent == current:
-            break
-        current = parent
-    return None
-
-
-def load_lexical_matcher_config(config_path: Path | str | None = None) -> LexicalMatcherConfig:
-    """Load and validate LexicalMatcherConfig from schemas/v2/matchers/bm25_fibo_v1.json."""
-    resolved = Path(config_path) if config_path is not None else _find_default_bm25_config_path()
-    if resolved is not None:
-        if not resolved.is_file():
-            raise OpenDVError(
-                f"BM25 matcher config not found: {resolved}",
-                error_code=ErrorCode.RESOURCE_NOT_FOUND,
-            )
-        try:
-            raw = json.loads(resolved.read_text(encoding="utf-8"))
-            return LexicalMatcherConfig.model_validate(raw)
-        except (OSError, json.JSONDecodeError, ValueError) as exc:
-            raise OpenDVError(
-                f"Invalid BM25 matcher config at '{resolved}': {exc}",
-                error_code=ErrorCode.INTERNAL_SERVER_ERROR,
-            ) from exc
-
-    return LexicalMatcherConfig(
-        matcher_id="bm25_fibo_v1",
-        version="1.0.0",
-        k1="1.5",
-        b="0.75",
-        weights=LexicalWeightsConfig(w_name="2.5", w_syn="2.0", w_def="1.0"),
-        hit_gate_cap="0.6400",
-        grounding_threshold="0.6500",
-    )
-
-
 class _IndexedItem:
     __slots__ = (
         "all_tokens_set",
@@ -165,7 +107,7 @@ class _IndexedItem:
         syn_tokens_list: list[list[str]],
         def_tokens: list[str],
         origin_source_id: str,
-        origin_kind: Literal["project_graph_a", "reference_standard"],
+        origin_kind: OriginKind,
     ) -> None:
         self.item = item
         self.origin_source_id = origin_source_id
@@ -203,6 +145,7 @@ class _CorpusScope:
         "idf_cache",
         "items_list",
         "num_docs",
+        "postings",
     )
 
     def __init__(self) -> None:
@@ -213,6 +156,7 @@ class _CorpusScope:
         self.avgdl_def = _ZERO
         self.df: Counter[str] = Counter()
         self.idf_cache: dict[str, Decimal] = {}
+        self.postings: dict[str, list[int]] = {}
 
     def get_idf(self, token: str) -> Decimal:
         cached = self.idf_cache.get(token)
@@ -248,6 +192,9 @@ class LexicalIndex:
         }
         self._items_by_id: dict[str, tuple[str, _IndexedItem]] = {}
         self._scopes: dict[str, _CorpusScope] = {}
+        self._match_cache: dict[
+            tuple[str, int, frozenset[str] | None], list[tuple[RecallHit, Decimal, bool]]
+        ] = {}
 
     def tokenize(
         self,
@@ -261,10 +208,10 @@ class LexicalIndex:
             return []
 
         normalized = unicodedata.normalize("NFC", text)
-        s = re.sub(r"([a-z0-9])([A-Z])", r"\1 \2", normalized)
-        s = re.sub(r"([A-Z]+)([A-Z][a-z])", r"\1 \2", s)
-        s = re.sub(r"[-_/.,\\]+", " ", s)
-        raw_tokens = re.findall(r"\b[^\W_]+\b", s)
+        s = _LEX_CAMEL_1_RE.sub(r"\1 \2", normalized)
+        s = _LEX_CAMEL_2_RE.sub(r"\1 \2", s)
+        s = _LEX_SEP_RE.sub(" ", s)
+        raw_tokens = _LEX_TOK_RE.findall(s)
         lowered = [t.lower() for t in raw_tokens]
 
         active_acronyms: Mapping[str, Sequence[str]] = (
@@ -276,7 +223,7 @@ class LexicalIndex:
         effective_ctx = (
             {t.lower() for t in (context_tokens or ())}
             | set(lowered)
-            | {w.lower() for w in re.findall(r"[A-Za-z0-9_]+", normalized)}
+            | {w.lower() for w in _LEX_RAW_RE.findall(normalized)}
         )
         allow_sec_expansion = bool(
             "sec" in active_acronyms
@@ -322,9 +269,10 @@ class LexicalIndex:
         items: Sequence[KnowledgeItem],
         *,
         origin_source_id: str = "",
-        origin_kind: Literal["project_graph_a", "reference_standard"] = "reference_standard",
+        origin_kind: OriginKind = "reference_standard",
     ) -> None:
         """Atomically index KnowledgeItems partitioned by entry_kind (class-scoped IDF)."""
+        self._match_cache.clear()
         with localcontext() as ctx:
             ctx.prec = 28
             unique_items: dict[str, KnowledgeItem] = {}
@@ -357,6 +305,7 @@ class LexicalIndex:
                     scope_totals[item.entry_kind] = [_ZERO, _ZERO, _ZERO]
 
                 new_by_id[item.entry_id] = (item.entry_kind, idx_item)
+                doc_idx = len(scope.items_list)
                 scope.items_list.append(idx_item)
                 totals = scope_totals[item.entry_kind]
                 totals[0] += idx_item.name_len
@@ -364,6 +313,7 @@ class LexicalIndex:
                 totals[2] += idx_item.def_len
                 for t in idx_item.all_tokens_set:
                     scope.df[t] += 1
+                    scope.postings.setdefault(t, []).append(doc_idx)
 
             for entry_kind, scope in new_scopes.items():
                 n = len(scope.items_list)
@@ -469,6 +419,14 @@ class LexicalIndex:
             )
         if not self._scopes or top_k <= 0:
             return []
+        can_cache = context_tokens is None and exclude_entry_ids is None and min_score == 0.0
+        cache_key = (
+            query,
+            top_k,
+            frozenset(entry_kinds) if entry_kinds is not None else None,
+        )
+        if can_cache and (cached := self._match_cache.get(cache_key)) is not None:
+            return list(cached)
         query_tokens = self.tokenize(query, context_tokens=context_tokens)
         if not query_tokens:
             return []
@@ -483,10 +441,13 @@ class LexicalIndex:
                 if entry_kinds is not None and kind not in entry_kinds:
                     continue
                 query_self_score = self._compute_query_self_score(scope, query_tokens)
-                for idx_item in scope.items_list:
+                cand_indices: set[int] = set()
+                for t in q_tok_set:
+                    if plist := scope.postings.get(t):
+                        cand_indices.update(plist)
+                for doc_idx in sorted(cand_indices):
+                    idx_item = scope.items_list[doc_idx]
                     if exclude_entry_ids and idx_item.item.entry_id in exclude_entry_ids:
-                        continue
-                    if not idx_item.all_tokens_set.intersection(q_tok_set):
                         continue
                     quantized, raw_bm25, exact = self._score_indexed_item(
                         scope, idx_item, query_tokens, query_self_score, q_norm
@@ -503,7 +464,10 @@ class LexicalIndex:
                         results.append((hit, raw_bm25, exact))
 
             results.sort(key=lambda row: (-row[0].raw_score, -row[1], row[0].entry_id))
-            return results[:top_k]
+            top = results[:top_k]
+            if can_cache and len(self._match_cache) < 4096:
+                self._match_cache[cache_key] = top
+            return list(top)
 
     def match(
         self,

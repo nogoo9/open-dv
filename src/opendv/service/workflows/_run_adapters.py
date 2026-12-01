@@ -390,6 +390,7 @@ def finalize_discovery_turn_records(
     sink: ServiceRunEventSink,
     ckpt_store: ServiceRunCheckpointStore,
     expected_lease_epoch: int | None = None,
+    resume_payload: dict[str, str | int | list[str]] | None = None,
 ) -> tuple[RunStateResp, bool]:
     """Commit Step 4 audit/checkpoint, release job lease, and publish terminal state/events."""
     all_ckpts = runtime_store.list_run_states(project_id, "run_checkpoint", run_id=run_id)
@@ -433,7 +434,11 @@ def finalize_discovery_turn_records(
                     budget_turns_used=turns_used,
                     budget_tokens_used=total_tokens,
                     token_count_source=token_count_source,
-                    resume_payload={"discovery_mode": eff_mode, "wave_id": eff_wave_id},
+                    resume_payload=(
+                        dict(resume_payload)
+                        if resume_payload is not None
+                        else {"discovery_mode": eff_mode, "wave_id": eff_wave_id}
+                    ),
                 )
             )
             if not lease_released:

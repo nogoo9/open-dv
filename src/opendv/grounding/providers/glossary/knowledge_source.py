@@ -12,17 +12,20 @@ from typing import Final
 
 from opendv.grounding.kernel.lexical import LexicalIndex
 from opendv.grounding.kernel.pii_core import MASKED_PII_TOKEN, has_redacted_placeholder
+from opendv.grounding.providers.glossary._ref_resolution import resolve_term_key
 from opendv.grounding.providers.glossary.loader import (
     GlossaryKind,
     GlossaryTermSpec,
     LoadedGlossary,
     load_glossary,
 )
+from opendv.models.errors import ErrorCode, OpenDVError
 from opendv.models.grounding import (
     ArchetypeKind,
     ColumnEvidence,
     EntryKind,
     InferredValueProfile,
+    OriginKind,
     SemanticContext,
 )
 from opendv.models.grounding_spi import (
@@ -43,14 +46,38 @@ _ALLOWED_SPAN_DEC: Final[Decimal] = Decimal("0.2600")
 _BASE_PAT_DEC: Final[Decimal] = Decimal("0.6800")
 _PAT_SPAN_DEC: Final[Decimal] = Decimal("0.2000")
 _MATCH_RATIO_CUTOFF: Final[float] = 0.50
+_ANCHOR_KINDS: Final[frozenset[str]] = frozenset({"entity", "event", "party_role", "agreement"})
+_DRAFT_STATES: Final[frozenset[str]] = frozenset(
+    {"draft", "pending_steward_approval", "rejected", "draft_glossary"}
+)
+_APPROVED_STATES: Final[frozenset[str]] = frozenset({"approved", "pinned", "reference_standard"})
+_GLOSSARY_CALIBRATION_PARAMS: Final[CalibrationParams] = CalibrationParams(
+    calibration_mode="empirical_calibrated",
+    T=0.5,
+    s_null_base=-1.22,
+    gamma_null=0.10,
+    c_cal=2.95,
+    beta_0=-1.2,
+    channel_weights={
+        "lex": 2.2,
+        "surface": 2.4,
+        "shape_range": 1.8,
+        "anchor": 1.1,
+        "agent": 2.0,
+    },
+)
 
 _KIND_MAP: Final[dict[GlossaryKind | None, tuple[EntryKind, ArchetypeKind | None]]] = {
     None: ("glossary_term", None),
     "entity": ("glossary_term", "entity"),
+    "party_role": ("glossary_term", "party_role"),
     "event": ("glossary_term", "event_occurrence"),
+    "agreement": ("glossary_term", "agreement"),
     "identifier": ("glossary_term", "identifier"),
     "attribute": ("glossary_term", "value_object"),
     "code": ("glossary_term", "code_classifier"),
+    "temporal": ("glossary_term", "temporal"),
+    "quantity_measure": ("glossary_term", "quantity_measure"),
     "relationship": ("object_property", None),
 }
 
@@ -64,9 +91,8 @@ def _term_uri(term_id: str) -> str:
 def _resolve_ref(ref: str | None, all_terms: Mapping[str, GlossaryTermSpec]) -> str | None:
     if ref is None:
         return None
-    if ref in all_terms:
-        return _term_uri(ref)
-    return ref
+    key = resolve_term_key(ref, all_terms)
+    return _term_uri(key) if key is not None else ref
 
 
 class GlossaryKnowledgeSource:
@@ -81,7 +107,28 @@ class GlossaryKnowledgeSource:
         source_id: str = "glossary",
         version: str = "1.0.0",
         config_path: Path | str | None = None,
+        approval_state: str | None = None,
+        origin_kind: OriginKind | None = None,
     ) -> None:
+        derived_origin: OriginKind = "reference_standard"
+        if approval_state is not None:
+            norm_state = approval_state.strip().lower()
+            if norm_state in _DRAFT_STATES:
+                derived_origin = "draft_glossary"
+            elif norm_state in _APPROVED_STATES:
+                derived_origin = "reference_standard"
+            else:
+                raise OpenDVError(
+                    f"Unsupported glossary approval_state '{approval_state}'.",
+                    error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
+                )
+        if origin_kind is not None and approval_state is not None and origin_kind != derived_origin:
+            raise OpenDVError(
+                f"Conflicting approval_state='{approval_state}' and origin_kind='{origin_kind}'.",
+                error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
+            )
+        resolved_origin: OriginKind = origin_kind or derived_origin
+
         loaded: LoadedGlossary = load_glossary(
             glossary_path,
             glossary_bytes=glossary_bytes,
@@ -90,15 +137,24 @@ class GlossaryKnowledgeSource:
         self._loaded = loaded
         self._source_id = source_id
         self._version = version
+        self._origin_kind: OriginKind = resolved_origin
+        self._approval_state: str = (
+            approval_state
+            if approval_state is not None
+            else ("draft" if resolved_origin == "draft_glossary" else "approved")
+        )
         self._items: dict[str, KnowledgeItem] = {}
         self._patterns: dict[str, re.Pattern[str]] = {}
         self._allowed_sets: dict[str, frozenset[str]] = {}
         self._has_anchors = False
 
         terms = loaded.document.terms
+        self._glossary_labels: frozenset[str] = frozenset(
+            spec.label for spec in terms.values() if spec.label
+        )
         for term_id in sorted(terms):
             spec = terms[term_id]
-            if spec.kind in ("entity", "event"):
+            if spec.kind in _ANCHOR_KINDS:
                 self._has_anchors = True
             entry_kind, archetype = _KIND_MAP[spec.kind]
             uri = _term_uri(term_id)
@@ -106,7 +162,13 @@ class GlossaryKnowledgeSource:
             domain_uri = _resolve_ref(spec.domain_entity, terms)
             target_uri = _resolve_ref(spec.target_entity, terms)
             ident_uri = _resolve_ref(spec.identifies, terms)
-            if spec.kind in ("entity", "event") and domain_uri is None:
+            played_by_uri = _resolve_ref(spec.played_by, terms)
+            role_uri = (
+                _resolve_ref(spec.role, terms)
+                if spec.role is not None
+                else (uri if spec.kind == "party_role" else None)
+            )
+            if spec.kind in _ANCHOR_KINDS and domain_uri is None:
                 domain_uri = uri
 
             if term_id in loaded.compiled_patterns:
@@ -126,14 +188,19 @@ class GlossaryKnowledgeSource:
                 neighborhood_links={
                     "domain": [domain_uri] if domain_uri else [],
                     "target": [target_uri] if target_uri else [],
+                    "is_played_by": [played_by_uri] if played_by_uri else [],
                 },
                 semantic_context=SemanticContext(
                     archetype=archetype,
                     identified_entity_uri=ident_uri,
                     domain_entity_uri=domain_uri,
                     target_entity_uri=target_uri,
+                    role_uri=role_uri,
+                    played_by_uri=played_by_uri,
                     identifier_scope=spec.identifier_scope,
-                    pii_category_hint=spec.pii_category_hint,
+                    pii_category_hint=None
+                    if spec.kind in _ANCHOR_KINDS
+                    else spec.pii_category_hint,
                 ),
                 metadata={
                     "term_id": term_id,
@@ -141,6 +208,8 @@ class GlossaryKnowledgeSource:
                     "expected_type": spec.expected_type,
                     "allowed_values": list(spec.allowed_values),
                     "pattern": spec.pattern,
+                    "played_by": spec.played_by,
+                    "role": spec.role,
                     "has_surface_rule": bool(spec.allowed_values or spec.pattern),
                 },
             )
@@ -149,22 +218,35 @@ class GlossaryKnowledgeSource:
         self._lexical.index_items(
             list(self._items.values()),
             origin_source_id=self._source_id,
-            origin_kind="reference_standard",
+            origin_kind=self._origin_kind,
         )
-
-    @property
-    def metadata(self) -> KnowledgeSourceMetadata:
-        return KnowledgeSourceMetadata(
+        self._metadata = KnowledgeSourceMetadata(
             source_id=self._source_id,
             version=self._version,
             sha256=self._loaded.sha256,
             anchor_entry_kinds=frozenset({"glossary_term"}) if self._has_anchors else frozenset(),
-            origin_kind="reference_standard",
+            origin_kind=self._origin_kind,
         )
 
     @property
+    def metadata(self) -> KnowledgeSourceMetadata:
+        return self._metadata
+
+    @property
     def calibration_params(self) -> CalibrationParams | None:
-        return None
+        return _GLOSSARY_CALIBRATION_PARAMS
+
+    @property
+    def pack_sha256(self) -> str:
+        return self._loaded.sha256
+
+    @property
+    def approval_state(self) -> str:
+        return self._approval_state
+
+    @property
+    def glossary_labels(self) -> frozenset[str]:
+        return self._glossary_labels
 
     def expand_query_terms(
         self,
@@ -219,7 +301,7 @@ class GlossaryKnowledgeSource:
                     entry_kind=item.entry_kind,
                     raw_score=score,
                     origin_source_id=self._source_id,
-                    origin_kind="reference_standard",
+                    origin_kind=self._origin_kind,
                 )
 
         for uri, allowed in self._allowed_sets.items():
@@ -280,7 +362,8 @@ class GlossaryKnowledgeSource:
         decl = profile.declared_logical_type
         inf = profile.inferred_logical_type
         is_temporal = decl in ("DATE32", "TIMESTAMP_UTC_US") or inf in (
-            "DATE32", "TIMESTAMP_UTC_US",
+            "DATE32",
+            "TIMESTAMP_UTC_US",
         )
         is_bool = decl == "BOOLEAN" or inf == "BOOLEAN"
         is_num = (not is_temporal and not is_bool) and (
@@ -310,6 +393,7 @@ class GlossaryKnowledgeSource:
             if item is None:
                 continue
             exp_type = item.metadata.get("expected_type")
+            arch = item.semantic_context.archetype
             veto_reason: str | None = None
             if exp_type in ("date", "timestamp") and (is_num or is_bool):
                 veto_reason = "expected_temporal_contradicts_numeric_or_boolean"
@@ -319,6 +403,10 @@ class GlossaryKnowledgeSource:
                 veto_reason = "expected_numeric_contradicts_temporal_or_boolean"
             elif exp_type == "integer" and is_float:
                 veto_reason = "expected_integer_contradicts_decimal"
+            elif exp_type is None and arch == "temporal" and (is_num or is_bool):
+                veto_reason = "temporal_archetype_contradicts_numeric_or_boolean"
+            elif exp_type is None and arch == "quantity_measure" and (is_temporal or is_bool):
+                veto_reason = "quantity_measure_contradicts_temporal_or_boolean"
 
             if veto_reason is not None:
                 results.append(
@@ -350,6 +438,12 @@ class GlossaryKnowledgeSource:
             ):
                 sr_score = -0.8
                 notes.append("expected_numeric_string_mismatch")
+            elif exp_type is None and arch == "temporal" and is_temporal:
+                sr_score = 0.9
+                notes.append("temporal_archetype_match")
+            elif exp_type is None and arch == "quantity_measure" and is_num:
+                sr_score = 0.9
+                notes.append("quantity_measure_archetype_match")
 
             if samples and not profile.pii_tags:
                 n_s = float(len(samples))

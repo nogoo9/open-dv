@@ -27,6 +27,7 @@ from opendv.storage.sql_compiler.ddl_builders import (
     ZONE_SCHEMAS,
     planned_exclusion_sets,
     qualify_name,
+    quote_ident,
     resolve_staging_hd_col_map,
 )
 
@@ -275,8 +276,9 @@ def run_eval_runtime_checks(
                     errors.append(
                         f"EVAL-RUN-02 missing canonical BK columns {missing_bks} on {h.hub_name}"
                     )
+                q_hk = quote_ident(hk, "duckdb")
                 z_rows = conn.execute(
-                    f"SELECT LOWER(HEX({hk})) FROM {hf} WHERE LOWER(HEX({hk})) IN (?, ?)",
+                    f"SELECT LOWER(HEX({q_hk})) FROM {hf} WHERE LOWER(HEX({q_hk})) IN (?, ?)",
                     [ZERO_KEY_UNKNOWN, ZERO_KEY_ERROR],
                 ).fetchall()
                 if len({r[0] for r in z_rows}) < 2:
@@ -294,8 +296,9 @@ def run_eval_runtime_checks(
                         expected_pass = sum(
                             1 for r in raw_src if evaluate_predicate(sem.filter_ast, r)
                         )
+                        q_lhk = quote_ident(lhk, "duckdb")
                         cnt_r = conn.execute(
-                            f"SELECT COUNT(*) FROM {lf} WHERE LOWER(HEX({lhk})) NOT IN (?, ?)",
+                            f"SELECT COUNT(*) FROM {lf} WHERE LOWER(HEX({q_lhk})) NOT IN (?, ?)",
                             [ZERO_KEY_UNKNOWN, ZERO_KEY_ERROR],
                         ).fetchone()
                         actual_cnt = int(cnt_r[0]) if cnt_r else 0

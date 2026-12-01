@@ -1,0 +1,15 @@
+repos:
+  - repo: local
+    hooks:
+      - id: ruff-check
+        name: Ruff Lint
+        entry: uv run ruff check
+        language: system
+        types: [python]
+        files: ^(src|tests|scripts)/
+      - id: semgrep-security
+        name: Semgrep Security Scan
+        entry: uvx semgrep scan --config p/python --config p/security-audit --config p/typescript --error --metrics=off
+        language: system
+        files: ^(src/opendv/|web/src/|apps/opendv-website/src/).*\.(py|ts|tsx)$
+        exclude: ^(src/opendv/api/static/|web/src/api/types\.generated\.ts)$

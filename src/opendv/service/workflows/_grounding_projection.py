@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-import re
 from collections.abc import Mapping, Sequence
+from collections.abc import Set as AbstractSet
 
 from pydantic import Field
 
@@ -13,14 +13,24 @@ from opendv.models import ontology as om
 from opendv.models import ontology_deltas as od
 from opendv.models.diagnostics import ClarificationQuestion, StrictModel
 from opendv.models.events import GroundingReceipt
+from opendv.models.modeling_preferences import PkContainmentOverlap
 from opendv.models.project import EvolutionLockSpec
 from opendv.models.sources import ColumnProfile, TableProfile
+from opendv.service.workflows._containment_projection import (
+    LogicalFkEdge,
+    build_containment_index,
+    logical_fks_for_table,
+)
 from opendv.service.workflows._grounding_orchestrator import (
     ProjectionState,
     emit_junction_relationships,
 )
-from opendv.service.workflows._grounding_reranker import (
-    build_projected_attribute as _attr,
+from opendv.service.workflows._grounding_projection_helpers import (
+    _CDK,
+    _LBL,
+    _project_step3_table,
+    _row4,
+    _row6,
 )
 from opendv.service.workflows._grounding_reranker import (
     is_foreign_fk_column as _fk,
@@ -35,9 +45,6 @@ from opendv.service.workflows._grounding_reranker import (
     pascal_identifier as _pascal,
 )
 from opendv.service.workflows._grounding_reranker import (
-    resolve_key_authority as _auth,
-)
-from opendv.service.workflows._grounding_reranker import (
     slugify_identifier as _slug,
 )
 from opendv.service.workflows._grounding_reranker import (
@@ -46,10 +53,7 @@ from opendv.service.workflows._grounding_reranker import (
 from opendv.service.workflows._ontology_grounding import GROUNDING_MIN_CONFIDENCE
 from opendv.verifier._v6b_ontology_ap import SOURCE_PREFIX_RE
 
-_ANC = frozenset({"entity", "agreement", "event_occurrence", "party_role"})
-_CDK = frozenset({"seq_no", "line_no", "item_idx"})
-_LBL = re.compile(r"(?i)(?:_name$|_label$|_desc$|_description$|_title$|^name$|^label$)")
-_HIER = re.compile(r"(?i)^(?:parent_|child_|manager_|ultimate_)")
+_ColPair = tuple[gm.ColumnGroundingResult, ColumnProfile | None]
 
 
 class GroundingProjectionResult(StrictModel):
@@ -62,69 +66,111 @@ class GroundingProjectionResult(StrictModel):
     held_table_ids: list[str] = Field(default_factory=list)
 
 
-def _pick_key(
-    cols: Sequence[tuple[gm.ColumnGroundingResult, ColumnProfile | None]],
+def _pick_keys(
+    cols: Sequence[_ColPair],
+    fk_cols_all: AbstractSet[str],
     r8: set[str],
     r10: set[str],
-) -> gm.ColumnGroundingResult | None:
-    for c, cp in cols:
-        if cp and cp.is_pk and c.column_name not in r10:
-            return None if (c.column_name in r8 or _pii(c, cp)) else c
+    *,
+    pks: Sequence[_ColPair] = (),
+) -> list[gm.ColumnGroundingResult]:
+    """Select own business key columns, retaining composite PKs sharing composite FKs."""
+    eff_pks = [(c, cp) for c, cp in pks if c.column_name not in r10]
+    if not eff_pks:
+        eff_pks = [(c, cp) for c, cp in cols if cp and cp.is_pk and c.column_name not in r10]
+
+    if eff_pks:
+        non_fk_pks = [(c, cp) for c, cp in eff_pks if c.column_name not in fk_cols_all]
+        if len(eff_pks) >= 2:
+            if not non_fk_pks or any(c.column_name in r8 or _pii(c, cp) for c, cp in eff_pks):
+                return []
+            return [c for c, _ in eff_pks]
+        pk_c, pk_cp = eff_pks[0]
+        if pk_c.column_name not in fk_cols_all:
+            return [] if (pk_c.column_name in r8 or _pii(pk_c, pk_cp)) else [pk_c]
+
     for c, cp in cols:
         if (
             c.column_name not in r10
             and c.column_name not in r8
+            and c.column_name not in fk_cols_all
             and not _pii(c, cp)
-            and not _fk(c.column_name, cp)
+            and not _fk(c.column_name, cp, containment_fk_cols=fk_cols_all)
             and cp
             and cp.null_ratio <= 0.01
             and c.inferred_value_profile.shape.distinct_ratio >= 0.95
         ):
-            return c
-    return None
+            return [c]
+    return []
 
 
-def _row4(
-    st: ProjectionState, a_uri: str, c: gm.ColumnGroundingResult,
-    cp: ColumnProfile | None, *, bk: bool,
-) -> None:
-    t = c.choices[0]
-    su = t.entry_id if t.entry_kind in ("class", "enumeration", "individual_lifted") else None
-    eu = (st.s2e.get(su) if su else None) or f"urn:opendv:enum:{_slug(su or t.label)}"
-    obs = c.inferred_value_profile.shape.observed_enum_values
-    st.put_enum(eu, _pascal(t.label), t.label, obs, su)
-    if a_uri not in st.lhb:
-        pii = _pii(c, cp)
-        attr = _attr(c, cp, is_bk=bk, is_pii=pii, enum_uri=eu, std_prop_uri=t.entry_id)
-        st.put_attr(a_uri, attr, pii=pii)
-
-
-def _row6(
-    st: ProjectionState, a_uri: str, tid: str, tn: str, c: gm.ColumnGroundingResult,
-    cp: ColumnProfile | None, ub: str, unn: float,
-) -> None:
-    t, pii = c.choices[0], _pii(c, cp)
-    sem, tgt = t.semantic_context, st.target_of(c, cp, tid)
-    if tgt is None:
-        st.put_attr(a_uri, _attr(c, cp, is_bk=False, is_pii=pii, std_prop_uri=t.entry_id), pii=pii)
-        return
-    if pii:
-        st.tag(a_uri, "PII_ISOLATION")
-    if tgt == a_uri and _HIER.search(c.column_name):
-        tl = f"hal_{_slug(c.column_name)}"
-    elif unn >= 0.95 and ub not in st.llk:
-        tl = ub
-    else:
-        tl = f"{ub}_{_slug(c.column_name)}"
-    st.add_rel(
-        f"urn:opendv:{st.ns}:rel:{_slug(tid)}_{_slug(c.column_name)}",
-        relationship_name=_pascal(c.column_name), source_concept_uri=a_uri, target_concept_uri=tgt,
-        cardinality="MANY_TO_ONE", target_link=tl, grain_semantics=f"Per {tn}.{c.column_name}",
-        description=f"Relationship via {c.column_name}",
-        standard_property_uri=t.entry_id if t.entry_kind == "object_property" else None,
-        role_uri=sem.role_uri, played_by_uri=sem.played_by_uri or None,
-        source_table_id=tid, source_col_name=c.column_name,
-    )
+def _detect_ap12_tables(
+    tables: Sequence[tuple[str, gm.TableGroundingResult, list[_ColPair]]],
+    st: ProjectionState,
+    r10s: Mapping[str, list[str]],
+    r10m: Mapping[str, list[str]],
+    containment_overlaps: Sequence[PkContainmentOverlap],
+    *,
+    allow_role_prefix: bool,
+) -> tuple[set[str], dict[str, tuple[str, str]]]:
+    """Identify AP-12 lookup tables before containment index building and register enums."""
+    outgoing_tids = {
+        ov.left_table_id
+        for ov in containment_overlaps
+        if ov.confidence_tier != "LOW_SUPPRESSED"
+    }
+    incoming_tids = {
+        ov.right_table_id
+        for ov in containment_overlaps
+        if ov.confidence_tier != "LOW_SUPPRESSED"
+    }
+    ap12_tids: set[str] = set()
+    ap12_enums: dict[str, tuple[str, str]] = {}
+    for tid, tbl, ccps in tables:
+        r10 = set(r10s.get(tid, [])) | set(r10m.get(tid, []))
+        act = [(c, cp) for c, cp in ccps if c.column_name not in r10]
+        pks = [(c, cp) for c, cp in act if cp and cp.is_pk]
+        if not pks:
+            pks = [
+                (c, cp)
+                for c, cp in act
+                if cp
+                and not _LBL.search(c.column_name)
+                and cp.null_ratio <= 0.01
+                and c.inferred_value_profile.shape.distinct_ratio >= 0.99
+                and _is_enum(c, cp, allow_pk=True)
+            ]
+        declared_or_role_fks = [
+            (c, cp)
+            for c, cp in act
+            if _fk(c.column_name, cp, allow_role_prefix=allow_role_prefix)
+        ]
+        ct = SOURCE_PREFIX_RE.sub("", tbl.table_name)
+        pk_cp = pks[0][1] if len(pks) == 1 else None
+        is_int_lookup = bool(
+            pk_cp is not None
+            and tid in incoming_tids
+            and 1 <= pk_cp.distinct_count_est <= 10
+            and pk_cp.sql_type.upper().split("(")[0]
+            in ("INT", "INTEGER", "SMALLINT", "TINYINT", "BIGINT")
+        )
+        if (
+            len(act) in (2, 3, 4)
+            and len(pks) == 1
+            and not declared_or_role_fks
+            and tid not in outgoing_tids
+            and (_is_enum(*pks[0], allow_pk=True) or is_int_lookup)
+            and any(_LBL.search(c.column_name) for c, _ in act if c != pks[0][0])
+        ):
+            ap12_tids.add(tid)
+            pkc = pks[0][0]
+            su = pkc.choices[0].entry_id if pkc.choices else None
+            eu = (st.s2e.get(su) if su else None) or f"urn:opendv:enum:{_slug(ct)}"
+            obs = pkc.inferred_value_profile.shape.observed_enum_values
+            enum_name = _pascal(ct)
+            st.put_enum(eu, enum_name, ct, obs, su)
+            ap12_enums[tid] = (eu, enum_name)
+    return ap12_tids, ap12_enums
 
 
 def project_grounding_to_deltas(
@@ -136,6 +182,8 @@ def project_grounding_to_deltas(
     receipts_by_id: Mapping[str, GroundingReceipt],
     evolution_locks: Sequence[EvolutionLockSpec] = (),
     source: KnowledgeSource | None = None,
+    containment_overlaps: Sequence[PkContainmentOverlap] = (),
+    answered_question_ids: AbstractSet[str] = frozenset(),
 ) -> GroundingProjectionResult:
     """Project GroundingResponse into OntologyDelta ops in 4 deterministic steps."""
     cps = {(t.table_id, c.col_name): c for t in table_profiles for c in t.columns}
@@ -156,78 +204,127 @@ def project_grounding_to_deltas(
         tables.append((tid, t, [(c, cps.get((tid, c.column_name))) for c in t.columns]))
 
     # Step 1: Phase A Triage
-    r8m, r9m, pbm, r10s, r10m, qs, sur, met = triage_phase_a_tables(tables)
+    r8m, r9m, pbm, r10s, r10m, qs, sur, met = triage_phase_a_tables(
+        tables, answered_question_ids=answered_question_ids
+    )
+
+    # Pre-Step-2: AP-12 lookup detection + ContainmentIndex construction
+    allow_role_prefix = not bool(containment_overlaps)
+    ap12, ap12_enums = _detect_ap12_tables(
+        tables, st, r10s, r10m, containment_overlaps, allow_role_prefix=allow_role_prefix
+    )
+    c_idx = build_containment_index(
+        table_profiles,
+        containment_overlaps,
+        table_id_map=table_id_map,
+        ap12_table_ids=ap12,
+    )
+    st.c_idx = c_idx
 
     # Step 2: Row 2 Table-Anchor Resolution & Structural Guards
-    ap12: set[str] = set()
-    juncs, mas, roles, hld = [], [], [], []
+    juncs: list[tuple[gm.TableGroundingResult, str, list[_ColPair]]] = []
+    mas: list[tuple[gm.TableGroundingResult, str, list[_ColPair], LogicalFkEdge | None, str]] = []
+    roles: list[
+        tuple[gm.TableGroundingResult, str, list[_ColPair], gm.TableAnchorCandidate]
+    ] = []
+    hld: list[str] = []
+    own_keys_by_tid: dict[str, list[gm.ColumnGroundingResult]] = {}
+
     for tid, tbl, ccps in tables:
+        if tid in ap12:
+            continue
         r8, r10 = r8m[tid], set(r10s.get(tid, [])) | set(r10m.get(tid, []))
         act = [(c, cp) for c, cp in ccps if c.column_name not in r10]
         pks = [(c, cp) for c, cp in act if cp and cp.is_pk]
-        fks = [(c, cp) for c, cp in act if _fk(c.column_name, cp)]
+        edges = [e for e in logical_fks_for_table(c_idx, tid) if not e.target_is_ap12]
+        edge_cols = {col for e in edges for col in e.left_cols}
+        uncovered_fks = [
+            (c, cp)
+            for c, cp in act
+            if c.column_name not in edge_cols
+            and _fk(c.column_name, cp, allow_role_prefix=allow_role_prefix)
+        ]
+        all_fk_cols = edge_cols | {c.column_name for c, _ in uncovered_fks}
+        entity_fk_count = len(edges) + len(uncovered_fks)
+        non_fk_pks = [(c, cp) for c, cp in pks if c.column_name not in all_fk_cols]
         ct = SOURCE_PREFIX_RE.sub("", tbl.table_name)
+
+        mas_parent_edges = [e for e in edges if set(e.left_cols) <= {c.column_name for c, _ in pks}]
+        uncovered_fk_pks = [(c, cp) for c, cp in uncovered_fks if cp and cp.is_pk]
         if (
-            len(act) in (2, 3, 4)
-            and len(pks) == 1
-            and not fks
-            and _is_enum(*pks[0])
-            and any(_LBL.search(c.column_name) for c, _ in act if c != pks[0][0])
-        ):
-            ap12.add(tid)
-            pkc = pks[0][0]
-            su = pkc.choices[0].entry_id if pkc.choices else None
-            eu = (st.s2e.get(su) if su else None) or f"urn:opendv:enum:{_slug(ct)}"
-            obs = pkc.inferred_value_profile.shape.observed_enum_values
-            st.put_enum(eu, _pascal(ct), ct, obs, su)
-        elif (
-            len(fks) == 1
-            and len(nf := [x for x in pks if x not in fks]) == 1
+            len(pks) >= 2
+            and len(non_fk_pks) == 1
+            and (len(mas_parent_edges) + len(uncovered_fk_pks)) == 1
             and (
-                (kn := nf[0][0].column_name.lower()) in _CDK
+                (kn := non_fk_pks[0][0].column_name.lower()) in _CDK
                 or kn.endswith(("_seq", "_line_no"))
+                or (
+                    non_fk_pks[0][1] is not None
+                    and non_fk_pks[0][1].distinct_count_est <= 25
+                    and non_fk_pks[0][0].inferred_value_profile.shape.distinct_ratio <= 0.25
+                )
             )
         ):
-            mas.append((tbl, tid, ccps, nf[0][0].column_name))
-        else:
-            ok = _pick_key([x for x in act if x not in fks], r8, r10)
-            if len(fks) >= 2 and ok is None and not ({c.column_name for c, _ in pks} & r8):
-                juncs.append((tbl, tid, ccps))
-            elif (
-                (pks and all(c.column_name in r8 or _pii(c, cp) for c, cp in pks) and ok is None)
-                or (ok is None and not tbl.inferred_table_anchors)
-            ):
-                hld.append(tid)
-            else:
-                anc = next(
-                    (
-                        a for a in tbl.inferred_table_anchors
-                        if a.suggested_predicate in {"skos:exactMatch", "skos:closeMatch"}
-                        and a.to_quantized_confidence() >= GROUNDING_MIN_CONFIDENCE
-                    ),
-                    None,
+            mas.append(
+                (
+                    tbl,
+                    tid,
+                    ccps,
+                    mas_parent_edges[0] if mas_parent_edges else None,
+                    non_fk_pks[0][0].column_name,
                 )
-                if anc and anc.archetype == "party_role":
-                    roles.append((tbl, tid, ccps, anc))
-                elif anc and anc.origin_kind == "project_graph_a" and anc.entry_id in st.cn:
-                    st.tc[tid] = anc.entry_id
-                    if ok:
-                        st.bind(anc.entry_id, tid, ok.column_name)
-                elif (
-                    anc
-                    and anc.origin_kind == "reference_standard"
-                    and (em := st.ext_map(anc, tid))
-                ):
-                    kc = ok.column_name if ok else None
-                    st.tc[tid] = st.fold_or_new(tid, _pascal(anc.label), kc, em)
-                elif ok is not None:
-                    st.tc[tid] = st.fold_or_new(tid, _pascal(ct), ok.column_name)
-                else:
-                    hld.append(tid)
+            )
+            continue
+
+        own_keys = _pick_keys(act, all_fk_cols, r8, r10, pks=pks)
+        own_keys_by_tid[tid] = own_keys
+        if entity_fk_count >= 2 and not own_keys and not ({c.column_name for c, _ in pks} & r8):
+            juncs.append((tbl, tid, ccps))
+        elif (
+            (pks and all(c.column_name in r8 or _pii(c, cp) for c, cp in pks) and not own_keys)
+            or (not own_keys and not tbl.inferred_table_anchors)
+        ):
+            hld.append(tid)
+        else:
+            anc = next(
+                (
+                    a
+                    for a in tbl.inferred_table_anchors
+                    if a.suggested_predicate in {"skos:exactMatch", "skos:closeMatch"}
+                    and a.to_quantized_confidence() >= GROUNDING_MIN_CONFIDENCE
+                ),
+                None,
+            )
+            if anc and anc.archetype == "party_role":
+                roles.append((tbl, tid, ccps, anc))
+            elif anc and anc.origin_kind == "project_graph_a" and anc.entry_id in st.cn:
+                st.tc[tid] = anc.entry_id
+                for k_col in own_keys:
+                    st.bind(anc.entry_id, tid, k_col.column_name)
+            elif (
+                anc
+                and anc.origin_kind == "reference_standard"
+                and (em := st.ext_map(anc, tid))
+            ):
+                kc = own_keys[0].column_name if own_keys else None
+                u = st.fold_or_new(tid, _pascal(anc.label), kc, em)
+                st.tc[tid] = u
+                for k_col in own_keys[1:]:
+                    st.bind(u, tid, k_col.column_name)
+            elif own_keys:
+                u = st.fold_or_new(tid, _pascal(ct), own_keys[0].column_name)
+                st.tc[tid] = u
+                for k_col in own_keys[1:]:
+                    st.bind(u, tid, k_col.column_name)
+            else:
+                hld.append(tid)
 
     for tbl, tid, ccps, anc in roles:
-        ok = _pick_key(ccps, r8m[tid], set(r10s.get(tid, [])) | set(r10m.get(tid, [])))
-        kc = ok.column_name if ok else None
+        r10 = set(r10s.get(tid, [])) | set(r10m.get(tid, []))
+        fk_cols_all = c_idx.fk_cols_by_table.get(tid, frozenset())
+        ok_list = _pick_keys(ccps, fk_cols_all, r8m[tid], r10)
+        own_keys_by_tid[tid] = ok_list
+        kc = ok_list[0].column_name if ok_list else None
         pby = next(
             (
                 c.choices[0].semantic_context.played_by_uri
@@ -238,183 +335,89 @@ def project_grounding_to_deltas(
         )
         if plr := ((st.s2u.get(pby) or st.pby.get(pby)) if pby else None):
             st.tc[tid] = plr
-            if kc:
-                st.bind(plr, tid, kc)
+            for k_col in ok_list:
+                st.bind(plr, tid, k_col.column_name)
         else:
-            em = st.ext_map(anc, tid)
+            em = st.ext_map(anc, tid) if anc.origin_kind == "reference_standard" else None
             rnm = _pascal(anc.label if em else SOURCE_PREFIX_RE.sub("", tbl.table_name))
-            st.tc[tid] = st.fold_or_new(tid, rnm, kc, em, pby)
+            u = st.fold_or_new(tid, rnm, kc, em, pby)
+            st.tc[tid] = u
+            for k_col in ok_list[1:]:
+                st.bind(u, tid, k_col.column_name)
 
-    mas_cols: dict[str, tuple[str, str]] = {}
-    for _tbl, tid, ccps, cdk in mas:
-        fk = next(((c, cp) for c, cp in ccps if _fk(c.column_name, cp)), None)
-        if fk and (par := st.target_of(fk[0], fk[1], tid)):
+    mas_info: dict[str, tuple[set[str], str]] = {}
+    for _tbl, tid, ccps, mas_edge, cdk in mas:
+        col_map = {c.column_name: (c, cp) for c, cp in ccps}
+        if mas_edge is not None and mas_edge.left_cols[0] in col_map:
+            fk_pair = col_map[mas_edge.left_cols[0]]
+            fk_col_names = list(mas_edge.left_cols)
+        else:
+            fk_pair_opt = next(
+                (
+                    (c, cp)
+                    for c, cp in ccps
+                    if _fk(c.column_name, cp, allow_role_prefix=allow_role_prefix)
+                ),
+                None,
+            )
+            if fk_pair_opt is None:
+                continue
+            fk_pair = fk_pair_opt
+            fk_col_names = [fk_pair[0].column_name]
+        if par := st.target_of(fk_pair[0], fk_pair[1], tid, edge=mas_edge):
             st.tc[tid] = par
-            st.bind(par, tid, fk[0].column_name)
+            for fk_cn in fk_col_names:
+                st.bind(par, tid, fk_cn)
             st.con(par, "mas_cdks", f"{tid}:{cdk}")
-            mas_cols[tid] = (fk[0].column_name, cdk)
+            mas_info[tid] = (set(fk_col_names), cdk)
 
     emit_junction_relationships(st, juncs, r10s, r10m)
 
-    # Step 3: Row 9 + Phase B
-    for tid, tbl, _ccps in tables:
-        if tid in ap12 or tid in hld or (a_uri := st.tc.get(tid)) is None:
+    # Step 3: Unified Row 9 + Phase B
+    for tid, tbl, ccps in tables:
+        if tid in ap12 or tid in hld or tid not in st.tc:
             continue
-        mas_fk, mas_cdk = mas_cols.get(tid, (None, None))
-        for cn in r10s.get(tid, []):
-            st.con(a_uri, "system_surrogate_cols", f"{tid}:{cn}")
-        for cn in r10m.get(tid, []):
-            st.con(a_uri, "system_metadata_cols", f"{tid}:{cn}")
-        for p in tbl.paired_columns:
-            if p.kind in ("amount_currency", "effective_interval") and len(p.columns) == 2:
-                ck = (
-                    "amount_currency_pairs" if p.kind == "amount_currency" else "effective_interval"
-                )
-                st.con(a_uri, ck, f"{tid}:{p.columns[0]}:{p.columns[1]}")
-        alts = {cn for p in tbl.paired_columns if p.kind == "alternative_keys" for cn in p.columns}
-        for c, cp in r9m[tid]:
-            if c.column_name == mas_fk:
-                continue
-            pii = _pii(c, cp)
-            is_bk = bool(
-                cp and cp.is_pk and not pii and a_uri not in st.lhb and c.column_name != mas_cdk
-            )
-            st.put_attr(a_uri, _attr(c, cp, is_bk=is_bk, is_pii=pii), pii=pii)
-            if c.suggested_broad_parent_uri:
-                st.con(a_uri, "suggested_broad_parents", c.suggested_broad_parent_uri)
-
-        pbc = [x for x in pbm[tid] if x[0].column_name != mas_fk]
-        unn = max(0.0, 1.0 - sum(
-            cp.null_ratio for c, cp in pbc if cp and (
-                (c.choices[0].entry_kind == "object_property" and bool(
-                    c.choices[0].semantic_context.target_entity_uri
-                    or c.choices[0].semantic_context.played_by_uri
-                    or cp.fk_ref
-                ))
-                or c.choices[0].semantic_context.archetype == "party_role"
-                or (
-                    c.choices[0].semantic_context.archetype in _ANC - {"party_role"}
-                    and c.choices[0].entry_id != a_uri
-                    and st.s2u.get(c.choices[0].entry_id) != a_uri
-                )
-            )
-        ))
-        ub, bk_done = f"lnk_{_slug(SOURCE_PREFIX_RE.sub('', tbl.table_name))}", False
-        for c, cp in pbc:
-            top, is_cdk = c.choices[0], c.column_name == mas_cdk
-            sem, ek, pii = top.semantic_context, top.entry_kind, _pii(c, cp)
-            arch = sem.archetype
-            has_tgt = bool(sem.target_entity_uri or sem.played_by_uri or (cp and cp.fk_ref))
-            if (
-                top.origin_kind == "project_graph_a"
-                and arch != "identifier"
-                and ek not in ("object_property", "enumeration")
-                and (
-                    ek == "datatype_property"
-                    or sem.domain_entity_uri == a_uri
-                    or top.entry_id == a_uri
-                )
-            ):
-                attr = _attr(c, cp, is_bk=False, is_pii=pii, std_prop_uri=top.entry_id)
-                st.put_attr(a_uri, attr, pii=pii)
-            elif arch == "identifier":
-                if pii or is_cdk:
-                    attr = _attr(c, cp, is_bk=False, is_pii=pii, std_prop_uri=top.entry_id)
-                    st.put_attr(a_uri, attr, pii=pii)
-                    continue
-                ent_uri = sem.identified_entity_uri
-                own = not _fk(c.column_name, cp, ent_uri, a_uri) and (
-                    ent_uri == a_uri
-                    or st.s2u.get(ent_uri or "") == a_uri
-                    or (
-                        ent_uri is None
-                        and (cp is None or cp.fk_ref is None)
-                        and (
-                            bool(cp and cp.is_pk)
-                            or c.inferred_value_profile.shape.distinct_ratio >= 0.95
-                            or sem.domain_entity_uri == a_uri
-                        )
-                    )
-                )
-                if not own:
-                    _row6(st, a_uri, tid, tbl.table_name, c, cp, ub, unn)
-                elif a_uri in st.lhb:
-                    if c.column_name in st.lhb[a_uri]:
-                        st.bind(a_uri, tid, c.column_name)
-                    else:
-                        attr = _attr(c, cp, is_bk=False, is_pii=False, std_prop_uri=top.entry_id)
-                        st.put_attr(a_uri, attr)
-                        st.add_rel(
-                            f"urn:opendv:{st.ns}:rel:sal_{_slug(tid)}_{_slug(c.column_name)}",
-                            relationship_name=f"SameAs_{_pascal(c.column_name)}",
-                            source_concept_uri=a_uri, target_concept_uri=a_uri,
-                            cardinality="ONE_TO_ONE", target_link=f"sal_{_slug(st.cn[a_uri])}",
-                            grain_semantics=f"Crosswalk {c.column_name}",
-                            description=f"Same-as link for {c.column_name}",
-                            source_table_id=tid, source_col_name=c.column_name,
-                            target_col_name=next(iter(sorted(st.lhb[a_uri])), None),
-                        )
-                else:
-                    alt = bk_done and c.column_name in alts and not (cp and cp.is_pk)
-                    attr = _attr(c, cp, is_bk=not alt, is_pii=False, std_prop_uri=top.entry_id)
-                    st.put_attr(a_uri, attr)
-                    st.bind(a_uri, tid, c.column_name)
-                    if not alt:
-                        bk_done = True
-                        tier, bkcc, anm = _auth(c.column_name, sem)
-                        st.dl.append(od.SetConceptKeyAuthority(
-                            concept_uri=a_uri, key_authority_tier=tier, bkcc_default=bkcc,
-                        ))
-                        st.dl.append(od.AddKeyAuthorityPattern(
-                            concept_uri=a_uri,
-                            pattern=om.KeyAuthorityPattern(
-                                tier=tier, authority_name=anm,
-                                column_patterns=[c.column_name], bkcc_policy=bkcc or "LOCAL",
-                            ),
-                        ))
-            elif (
-                arch == "code_classifier"
-                or ek == "enumeration"
-                or (ek == "individual_lifted" and arch not in _ANC)
-            ):
-                _row4(st, a_uri, c, cp, bk=bool(cp and cp.is_pk and not is_cdk))
-            elif (
-                ek == "datatype_property"
-                or arch in ("value_object", "temporal", "quantity_measure")
-                or sem.pii_category_hint is not None
-                or (arch in _ANC and (top.entry_id == a_uri or st.s2u.get(top.entry_id) == a_uri))
-                or (ek == "object_property" and not has_tgt)
-            ):
-                if _is_enum(c, cp):
-                    _row4(st, a_uri, c, cp, bk=False)
-                elif _HIER.search(c.column_name) and has_tgt and not is_cdk:
-                    _row6(st, a_uri, tid, tbl.table_name, c, cp, ub, unn)
-                else:
-                    attr = _attr(c, cp, is_bk=False, is_pii=pii, std_prop_uri=top.entry_id)
-                    st.put_attr(a_uri, attr, pii=pii)
-            elif (
-                ((ek == "object_property" and has_tgt) or arch in _ANC or (cp and cp.fk_ref))
-                and not is_cdk
-            ):
-                _row6(st, a_uri, tid, tbl.table_name, c, cp, ub, unn)
-            elif _is_enum(c, cp):
-                _row4(st, a_uri, c, cp, bk=False)
-            else:
-                attr = _attr(c, cp, is_bk=False, is_pii=pii, std_prop_uri=top.entry_id)
-                st.put_attr(a_uri, attr, pii=pii)
+        m_fks, m_cdk = mas_info.get(tid, (set(), None))
+        own_bk_names = {c.column_name for c in own_keys_by_tid.get(tid, ())}
+        _project_step3_table(
+            st,
+            tid,
+            tbl,
+            ccps,
+            r9_cols=r9m[tid],
+            pb_cols=pbm[tid],
+            r10s=r10s,
+            r10m=r10m,
+            mas_fk_cols=m_fks,
+            mas_cdk=m_cdk,
+            own_bk_names=own_bk_names,
+            c_idx=c_idx,
+            ap12_enums=ap12_enums,
+            allow_role_prefix=allow_role_prefix,
+        )
 
     # Step 4: Coalesced SetConceptGovernanceTags
     for u in sorted(st.chg):
         if u in st.cn:
-            st.dl.append(od.SetConceptGovernanceTags(
-                concept_uri=u,
-                governance_tags=list(st.tgs.get(u, [])),
-                governance_constraints=dict(st.cns.get(u, {})),
-            ))
+            st.dl.append(
+                od.SetConceptGovernanceTags(
+                    concept_uri=u,
+                    governance_tags=list(st.tgs.get(u, [])),
+                    governance_constraints=dict(st.cns.get(u, {})),
+                )
+            )
     return GroundingProjectionResult(
-        suggested_deltas=st.dl, clarification_questions=qs,
-        system_surrogate_cols=sur, system_metadata_cols=met, held_table_ids=hld,
+        suggested_deltas=st.dl,
+        clarification_questions=qs,
+        system_surrogate_cols=sur,
+        system_metadata_cols=met,
+        held_table_ids=hld,
     )
 
 
-__all__ = ["GroundingProjectionResult", "project_grounding_to_deltas"]
+__all__ = [
+    "GroundingProjectionResult",
+    "_row4",
+    "_row6",
+    "project_grounding_to_deltas",
+]

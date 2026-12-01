@@ -2,94 +2,42 @@
 
 from __future__ import annotations
 
-import hashlib
-import re
-from collections import Counter, defaultdict
+from collections import defaultdict
 from collections.abc import Collection, Mapping, Sequence
-from dataclasses import dataclass
 from typing import Any
 
 import networkx as nx  # type: ignore[import-untyped]
 
 from opendv.models.diagnostics import ClarificationQuestion
-from opendv.models.modeling_preferences import SURROGATE_BK_RE, PkContainmentOverlap
 from opendv.models.ontology import GraphAOntology
-from opendv.models.pii_tokenizer import (
-    MASKED_PII_TOKEN,
-    PII_TOKEN_RE,
-    detect_pii_in_column_name,
-    detect_pii_in_value,
-)
-from opendv.models.sources import ColumnProfile, SourceProfile, TableProfile
+from opendv.models.pii_tokenizer import detect_pii_in_column_name
+from opendv.models.sources import ColumnProfile, SourceProfile
 from opendv.models.vault_ir import DraftVaultIR
-
-_AUDIT_RE = re.compile(
-    r"(?i)^(?:id|pk|seq_id|row_id|uuid|surrogate_id|auto_id|load_dts|etl_snapshot_ts|"
-    r"ingested_at|rec_src|batch_id|is_deleted|"
-    r"(?:created|updated|modified|deleted)_(?:at|dts|date|by|ts))$"
+from opendv.verifier._hint_survey_helpers import (
+    _AUDIT_RE,
+    _ESFX,
+    _MUT_RE,
+    _SFX,
+    _Ctx,
+    _dedup_overlaps,
+    _fk_graph,
+    _hid,
+    _ov_cols,
+    _q,
+    _safe,
+    _stem,
+    _surr,
 )
-_ACTOR_RE = re.compile(r"(?i)^(?:created|updated|modified|deleted)_by(?:_id|_user|_key)?$")
-_MUT_RE = re.compile(
-    r"(?i)^(?:(?:updated|modified)_(?:at|dts)|changed_at|"
-    r"(?:re)?assigned_(?:at|dts|date)|"
-    r"(?:effective|valid|eff)_(?:from|to)|applied_dts|as_of_(?:date|dts)|"
-    r"status|state|is_active|active_flag)$"
-)
-_ESFX = ("_code", "_status", "_type", "_tier", "_grade", "_category")
-_PREF_RE = re.compile(r"(?i)^(?:erp|crm|src|raw|stg|ods)_")
-_SFX = ("_id", "_key", "_code")
 
 
-@dataclass(frozen=True)
-class _Ctx:
-    t: dict[str, TableProfile]
-    s: dict[str, str]
-    c: dict[str, dict[str, ColumnProfile]]
-    st: dict[str, str]
-    n: dict[str, str | None]
-    ov: list[PkContainmentOverlap]
-    r: Mapping[str, Sequence[Mapping[str, Any]]]
-    tr: Mapping[str, Mapping[str, float]]
-    o: GraphAOntology | None
-    d: DraftVaultIR | None
-
-
-def _stem(name: str, sid: str = "") -> str:
-    raw = name.split(".")[-1].strip().lower()
-    if sid:
-        raw = raw.removeprefix(f"{sid.strip().lower()}_")
-    s = _PREF_RE.sub("", raw)
-    if len(s) > 4 and s.endswith("ies"):
-        return s[:-3] + "y"
-    if len(s) > 3 and s.endswith("s") and not s.endswith(("ss", "us", "is", "as")):
-        return s[:-1]
-    return s
-
-
-def _hid(raw: str) -> str:
-    return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:8]
-
-
-def _surr(col: ColumnProfile | None, name: str) -> bool:
-    return bool(SURROGATE_BK_RE.match(name)) or (col is not None and col.surrogate_score >= 0.75)
-
-
-def _safe(val: Any, pii: bool, name: str) -> str:
-    if val is None:
-        return "<NULL>"
-    t = str(val)
-    if pii or t == MASKED_PII_TOKEN or PII_TOKEN_RE.fullmatch(t):
-        return "<NON_NULL>"
-    return "<NON_NULL>" if detect_pii_in_value(t, col_name=name) else t[:64]
-
-
-def _q(
-    qid: str, concept: str, title: str, prompt: str, samples: list[str], impact: str, rec: str
-) -> ClarificationQuestion:
-    return ClarificationQuestion(
-        question_id=qid, concept_name=concept, title=title, prompt=prompt,
-        sample_rows=samples, impact_if_locked=impact, recommended_answer=rec,
-    )
+def _edge_fk_cols(g: nx.DiGraph, tid: str) -> set[str]:
+    out: set[str] = set()
+    for _, _, d in g.out_edges(tid, data=True):
+        if "fk_cols" in d:
+            out.update(d["fk_cols"])
+        elif "fk_col" in d:
+            out.add(d["fk_col"])
+    return out
 
 
 def _p1(ctx: _Ctx) -> list[ClarificationQuestion]:
@@ -109,10 +57,13 @@ def _p1(ctx: _Ctx) -> list[ClarificationQuestion]:
         ovc: set[str] = set()
         for ov in ctx.ov:
             l_id, r_id = ov.left_table_id, ov.right_table_id
-            cl, cr = ctx.c[l_id].get(ov.left_col), ctx.c[r_id].get(ov.right_col)
-            if ctx.st[l_id] == ctx.st[r_id] or (cl and cl.is_pk and cr and cr.is_pk):
+            l_cols = _ov_cols(ov.left_cols, ov.left_col)
+            r_cols = _ov_cols(ov.right_cols, ov.right_col)
+            lp = all((cl := ctx.c[l_id].get(cn)) is not None and cl.is_pk for cn in l_cols)
+            rp = all((cr := ctx.c[r_id].get(cn)) is not None and cr.is_pk for cn in r_cols)
+            if ctx.st[l_id] == ctx.st[r_id] or (lp and rp):
                 ug.add_edge(l_id, r_id)
-                ovc.update((ov.left_col, ov.right_col))
+                ovc.update(l_cols, r_cols)
         ov_list = sorted(ovc)
         for cs in nx.connected_components(ug):
             comp = sorted(cs)
@@ -182,60 +133,6 @@ def _p1(ctx: _Ctx) -> list[ClarificationQuestion]:
     return out
 
 
-def _fk_graph(ctx: _Ctx) -> nx.DiGraph:
-    g: nx.DiGraph = nx.DiGraph()
-    g.add_nodes_from(sorted(ctx.t))
-    multi: set[str] = set()
-    if ctx.o is not None:
-        rels = ctx.o.relationships
-        cnts = Counter((r.source_concept_uri, r.target_concept_uri) for r in rels)
-        multi = {
-            r.relationship_name.lower() for r in rels
-            if cnts[(r.source_concept_uri, r.target_concept_uri)] > 1
-        }
-    tidx = {t.table_name.lower(): tid for tid, t in ctx.t.items()}
-
-    def _ok(n: str) -> bool:
-        return not (_ACTOR_RE.match(n.lower()) and n.lower() not in multi)
-
-    pk_map: dict[str, set[str]] = defaultdict(set)
-    for tid, tbl in sorted(ctx.t.items()):
-        for c in tbl.columns:
-            if c.fk_ref and _ok(c.col_name):
-                ref = c.fk_ref.rsplit(".", 1)[0].strip()
-                tgt = ref if ref in ctx.t else tidx.get(ref.lower())
-                if tgt and tgt != tid:
-                    g.add_edge(tid, tgt, fk_col=c.col_name)
-            if c.is_pk:
-                pk_map[c.col_name.lower()].add(tid)
-        pk_map[f"{ctx.st[tid]}_id"].add(tid)
-    for ov in ctx.ov:
-        l_id, r_id = ov.left_table_id, ov.right_table_id
-        ls, rs = ctx.st[l_id], ctx.st[r_id]
-        if ls == rs:
-            continue
-        cl, cr = ctx.c[l_id].get(ov.left_col), ctx.c[r_id].get(ov.right_col)
-        lp, rp = bool(cl and cl.is_pk), bool(cr and cr.is_pk)
-        ln, rn = ov.left_col == ctx.n[l_id], ov.right_col == ctx.n[r_id]
-        if lp or rp or ln or rn:
-            rev = (lp and not rp) or (ln and not rn) or (
-                ls in ov.right_col.lower() and rs not in ov.left_col.lower()
-            )
-            ch, pa, fk = (r_id, l_id, ov.right_col) if (rev and not (rp and not lp)) else (
-                l_id, r_id, ov.left_col
-            )
-            if _ok(fk):
-                g.add_edge(ch, pa, fk_col=fk)
-    for tid, tbl in sorted(ctx.t.items()):
-        for c in tbl.columns:
-            low = c.col_name.lower()
-            if not c.is_pk and not _AUDIT_RE.match(low) and _ok(c.col_name):
-                for ptid in pk_map.get(low, ()):
-                    if ptid != tid and ctx.st[ptid] != ctx.st[tid]:
-                        g.add_edge(tid, ptid, fk_col=c.col_name)
-    return g
-
-
 def _p2(ctx: _Ctx, g: nx.DiGraph) -> list[ClarificationQuestion]:
     resolved = {_stem(b.root_hub.removeprefix("hub_")) for b in (ctx.d.bridges if ctx.d else ())}
     nodes, out = sorted(g.nodes()), []
@@ -269,10 +166,7 @@ def _p3(ctx: _Ctx, g: nx.DiGraph) -> list[ClarificationQuestion]:
     }
     out: list[ClarificationQuestion] = []
     for tid, tbl in sorted(ctx.t.items()):
-        fks = sorted(
-            {d["fk_col"] for _, _, d in g.out_edges(tid, data=True) if "fk_col" in d}
-            | {c.col_name for c in tbl.columns if c.fk_ref}
-        )
+        fks = sorted(_edge_fk_cols(g, tid) | {c.col_name for c in tbl.columns if c.fk_ref})
         if tid in done or not fks:
             continue
         has_turn = any(float(v) > 0.0 for v in ctx.tr.get(tid, {}).values())
@@ -330,7 +224,7 @@ def _p4(ctx: _Ctx, g: nx.DiGraph) -> list[ClarificationQuestion]:
     out: list[ClarificationQuestion] = []
     for tid, tbl in sorted(ctx.t.items()):
         st, pks, nat = ctx.st[tid], [c for c in tbl.columns if c.is_pk], ctx.n[tid]
-        fkc = {d["fk_col"] for _, _, d in g.out_edges(tid, data=True) if "fk_col" in d}
+        fkc = _edge_fk_cols(g, tid)
         if len(pks) == 1 and _surr(pks[0], pks[0].col_name) and nat and (tid, nat) not in bks:
             pkc = pks[0].col_name
             out.append(_q(
@@ -377,11 +271,7 @@ def survey_modeling_hints(
     cols = {tid: {c.col_name: c for c in t.columns} for tid, t in tbls.items()}
     stems = {tid: _stem(t.table_name, srcs[tid]) for tid, t in tbls.items()}
     nats = {tid: t.best_non_surrogate_bk_candidate_col for tid, t in tbls.items()}
-    ovs = [
-        ov for p in profiles for ov in p.pk_containment_overlaps
-        if ov.overlap_ratio >= 0.50 and ov.left_table_id != ov.right_table_id
-        and ov.left_table_id in tbls and ov.right_table_id in tbls
-    ]
+    ovs = _dedup_overlaps(profiles, tbls)
     ctx = _Ctx(
         tbls, srcs, cols, stems, nats, ovs,
         source_rows_by_table or {}, fk_turnover_by_table or {}, ontology, draft_ir,

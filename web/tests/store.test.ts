@@ -132,6 +132,7 @@ const mkProject = (
 		v7_critic_tier: "FRONTIER_CRITIC",
 		dbt_sql_dialect: "duckdb",
 		discovery_mode: "incremental_new",
+		domain_mode: "fibo",
 		secret_precedence: "store_first",
 		proving_sample_rows: 200,
 		real_row_proving: true,

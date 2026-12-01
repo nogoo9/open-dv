@@ -53,6 +53,7 @@ SecretBackend = Literal["keyring", "user_state_file"]
 SecretPrecedence = Literal["store_first", "env_first"]
 DiscoveryMode = Literal["incremental_new", "incremental_reverify", "full_rebuild"]
 ActorKind = Literal["human", "agent", "system"]
+DomainMode = Literal["fibo", "glossary", "arbitrary"]
 
 
 def validate_project_id(value: str) -> str:
@@ -161,6 +162,7 @@ class ProjectSettingsSnapshot(StrictModel):
     timeout_seconds: int | None = Field(default=None, ge=1, le=7200)
     secret_precedence: SecretPrecedence = "store_first"
     discovery_mode: DiscoveryMode = "incremental_new"
+    domain_mode: DomainMode = "fibo"
     modeling_preferences: ModelingPreferences = Field(default_factory=ModelingPreferences)
     business_context_hints: str | None = Field(default=None, max_length=12_000)
     proving_sample_rows: int = Field(default=200, ge=1, le=5000)
@@ -209,6 +211,7 @@ class ProjectSettingsPatchReq(StrictModel):
     timeout_seconds: int | None = Field(default=None, ge=1, le=7200)
     secret_precedence: SecretPrecedence | None = None
     discovery_mode: DiscoveryMode | None = None
+    domain_mode: DomainMode | None = None
     model_overrides: dict[str, str | None] | None = None
     modeling_preferences: ModelingPreferences | None = None
     business_context_hints: str | None = Field(default=None, max_length=12_000)
@@ -382,6 +385,7 @@ class StagedCandidateSpec(StrictModel):
     op_type: str = "AddConcept"
     synonyms: list[str] = Field(default_factory=list)
     external_mappings: list[ExternalMapping] = Field(default_factory=list)
+    staged_ops: list[OntologyDelta] = Field(default_factory=list)
 
 
 class OntologyProposalSpec(StrictModel):
@@ -489,6 +493,7 @@ __all__ = [
     "ConceptMemorySpec",
     "DbtSqlDialect",
     "DiscoveryMode",
+    "DomainMode",
     "EvolutionLockSpec",
     "HarnessProvider",
     "HorizonAssumptionSpec",

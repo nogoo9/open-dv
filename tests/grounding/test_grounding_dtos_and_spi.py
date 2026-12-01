@@ -978,6 +978,7 @@ def test_fibo_pack_v2_loader_closure_and_query_adapter(tmp_path: Path) -> None:
 
     # FiboPackQueryAdapter hides deprecated=True and rejects unverified loader when required
     adapter = FiboPackQueryAdapter(loader=loader_bytes)
+    assert adapter.pack_sha256 == digest
     assert adapter.lookup_concept(bond_uri) is not None
     assert adapter.score("Legal Entity", le_uri) == Decimal("1.0000")
 

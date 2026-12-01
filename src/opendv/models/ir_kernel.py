@@ -217,6 +217,12 @@ def format_scalar_alg_a5(
     if isinstance(value, int):
         return str(value)
 
+    if isinstance(value, (bytes, bytearray, memoryview)):
+        hex_val = bytes(value).hex()
+        if hex_val == "":
+            return None
+        return hex_val.upper() if is_business_key else hex_val
+
     text = str(value).replace("\r\n", "\n").replace("\r", "\n").strip()
     if text == "":
         return None

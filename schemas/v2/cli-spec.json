@@ -382,6 +382,26 @@
         {
           "choices": null,
           "default": null,
+          "flag": "--sidecar",
+          "help": "Repeatable CSV/XLSX/Markdown data-dictionary sidecar path.",
+          "name": "sidecar",
+          "required": false,
+          "short": null,
+          "type": "string"
+        },
+        {
+          "choices": null,
+          "default": false,
+          "flag": "--include-catalog-comments",
+          "help": "Extract table/column comments from catalog or DDL metadata.",
+          "name": "include_catalog_comments",
+          "required": false,
+          "short": null,
+          "type": "boolean"
+        },
+        {
+          "choices": null,
+          "default": null,
           "flag": "--out",
           "help": "Write ProfileBundle JSON to file.",
           "name": "out",
@@ -946,6 +966,137 @@
       ]
     },
     {
+      "help": "Stateless glossary packet/validation/approval (Mode 1) or managed steward gate (Mode 2).",
+      "http_method": "POST",
+      "http_route": "/api/v1/projects/{project_id}/ontology/glossary/bootstrap",
+      "options": [
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--action",
+          "help": "Mode 1: emit-packet|validate|approve. Mode 2 (--project): bootstrap|approve|reject|confirm.",
+          "name": "action",
+          "required": true,
+          "short": null,
+          "type": "string"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--project",
+          "help": "Optional project ID for managed Mode-2 lifecycle.",
+          "name": "project",
+          "required": false,
+          "short": null,
+          "type": "string"
+        },
+        {
+          "choices": null,
+          "default": "cold_start",
+          "flag": "--mode",
+          "help": "Bootstrap mode: cold_start or additive_patch.",
+          "name": "mode",
+          "required": false,
+          "short": null,
+          "type": "string"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--profile",
+          "help": "Path to ProfileBundle JSON (Mode 1).",
+          "name": "profile",
+          "required": false,
+          "short": null,
+          "type": "path"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--existing-glossary",
+          "help": "Existing glossary YAML for Wave-2 packet emit.",
+          "name": "existing_glossary",
+          "required": false,
+          "short": null,
+          "type": "path"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--draft-in",
+          "help": "Path to draft glossary YAML or GlossaryDraftBundle JSON.",
+          "name": "draft_in",
+          "required": false,
+          "short": null,
+          "type": "path"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--expected-sha256",
+          "help": "Expected draft/patch/glossary SHA-256.",
+          "name": "expected_sha256",
+          "required": false,
+          "short": null,
+          "type": "string"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--feedback",
+          "help": "Steward rejection feedback (Mode 2 --action reject).",
+          "name": "feedback",
+          "required": false,
+          "short": null,
+          "type": "string"
+        },
+        {
+          "choices": null,
+          "default": "steward",
+          "flag": "--approved-by",
+          "help": "Steward actor identifier.",
+          "name": "approved_by",
+          "required": false,
+          "short": null,
+          "type": "string"
+        },
+        {
+          "choices": null,
+          "default": false,
+          "flag": "--approve-patch",
+          "help": "Approve staged Wave-2 GlossaryPatchProposal.",
+          "name": "approve_patch",
+          "required": false,
+          "short": null,
+          "type": "boolean"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--out",
+          "help": "Output file path (JSON or canonical YAML on Mode-1 approve).",
+          "name": "out",
+          "required": false,
+          "short": null,
+          "type": "path"
+        },
+        {
+          "choices": null,
+          "default": false,
+          "flag": "--wait",
+          "help": "Poll resumed Step-4 Phase-B run until terminal/hold.",
+          "name": "wait",
+          "required": false,
+          "short": null,
+          "type": "boolean"
+        }
+      ],
+      "path": [
+        "ontology",
+        "glossary"
+      ]
+    },
+    {
       "help": "Ground table columns or unstructured documents against FIBO Pack v2 or a YAML glossary.",
       "http_method": "POST",
       "http_route": "/api/v1/ontology/ground",
@@ -954,7 +1105,7 @@
           "choices": null,
           "default": null,
           "flag": "--project",
-          "help": "Project identifier (mutually exclusive with --input).",
+          "help": "Project identifier (mutually exclusive with --input and --profile).",
           "name": "project",
           "required": false,
           "short": null,
@@ -964,7 +1115,7 @@
           "choices": null,
           "default": null,
           "flag": "--input",
-          "help": "Path to GroundingRequest JSON file (mutually exclusive with --project).",
+          "help": "Path to GroundingRequest JSON (mutually exclusive with --project/--profile).",
           "name": "input_path",
           "required": false,
           "short": null,
@@ -973,8 +1124,18 @@
         {
           "choices": null,
           "default": null,
+          "flag": "--profile",
+          "help": "Path to ProfileBundle JSON (Mode-1 stateless; exclusive of --project/--input).",
+          "name": "profile",
+          "required": false,
+          "short": null,
+          "type": "path"
+        },
+        {
+          "choices": null,
+          "default": null,
           "flag": "--knowledge-source",
-          "help": "Knowledge source: fibo or glossary (inferred as glossary when --glossary is set).",
+          "help": "Knowledge source: auto, fibo, or glossary (inferred as glossary when --glossary is set).",
           "name": "knowledge_source",
           "required": false,
           "short": null,
@@ -994,7 +1155,7 @@
           "choices": null,
           "default": null,
           "flag": "--glossary",
-          "help": "Path to YAML glossary file (required with --knowledge-source glossary).",
+          "help": "Path to pinned YAML glossary file.",
           "name": "glossary",
           "required": false,
           "short": null,
@@ -1029,11 +1190,133 @@
           "required": false,
           "short": null,
           "type": "string"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--emit-rerank-packets",
+          "help": "Emit packed MultiTableRerankBatch JSON and exit without LLM calls.",
+          "name": "emit_rerank_packets",
+          "required": false,
+          "short": null,
+          "type": "path"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--rerank-results",
+          "help": "Finalize Mode-1 grounding from RerankResultBundle JSON.",
+          "name": "rerank_results",
+          "required": false,
+          "short": null,
+          "type": "path"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--out",
+          "help": "Write GroundingResponse JSON to file.",
+          "name": "out",
+          "required": false,
+          "short": null,
+          "type": "path"
         }
       ],
       "path": [
         "ontology",
         "ground"
+      ]
+    },
+    {
+      "help": "Statelessly project GroundingResponse + ProfileBundle into GraphAOntology YAML.",
+      "http_method": null,
+      "http_route": null,
+      "options": [
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--grounding",
+          "help": "Path to GroundingResponse JSON file.",
+          "name": "grounding",
+          "required": true,
+          "short": null,
+          "type": "path"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--profile",
+          "help": "Path to ProfileBundle JSON from `opendv model profile`.",
+          "name": "profile",
+          "required": true,
+          "short": null,
+          "type": "path"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--existing-ontology",
+          "help": "Optional existing GraphAOntology YAML file.",
+          "name": "existing_ontology",
+          "required": false,
+          "short": null,
+          "type": "path"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--glossary",
+          "help": "Optional pinned glossary YAML file.",
+          "name": "glossary",
+          "required": false,
+          "short": null,
+          "type": "path"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--fibo-pack",
+          "help": "Optional custom FIBO Pack v2 JSON file.",
+          "name": "fibo_pack",
+          "required": false,
+          "short": null,
+          "type": "path"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--out",
+          "help": "Write projected GraphAOntology YAML to file.",
+          "name": "out",
+          "required": false,
+          "short": null,
+          "type": "path"
+        }
+      ],
+      "path": [
+        "ontology",
+        "project"
+      ]
+    },
+    {
+      "help": "Emit Layer-1 glossary, work-packet, description, and containment JSON schemas.",
+      "http_method": null,
+      "http_route": null,
+      "options": [
+        {
+          "choices": null,
+          "default": "all",
+          "flag": "--part",
+          "help": "Spec subset: all, glossary, packets, descriptions, or containment.",
+          "name": "part",
+          "required": false,
+          "short": null,
+          "type": "string"
+        }
+      ],
+      "path": [
+        "ontology",
+        "spec"
       ]
     },
     {
@@ -1606,6 +1889,20 @@
           "required": false,
           "short": null,
           "type": "string"
+        },
+        {
+          "choices": [
+            "fibo",
+            "glossary",
+            "arbitrary"
+          ],
+          "default": "fibo",
+          "flag": "--domain-mode",
+          "help": "Project domain grounding mode: fibo, glossary, or arbitrary.",
+          "name": "domain_mode",
+          "required": false,
+          "short": null,
+          "type": "choice"
         }
       ],
       "path": [
@@ -1817,6 +2114,20 @@
           "flag": "--discovery-mode",
           "help": "Default Step 4 ontology discovery mode.",
           "name": "discovery_mode",
+          "required": false,
+          "short": null,
+          "type": "choice"
+        },
+        {
+          "choices": [
+            "fibo",
+            "glossary",
+            "arbitrary"
+          ],
+          "default": null,
+          "flag": "--domain-mode",
+          "help": "Domain grounding mode: fibo, glossary, or arbitrary.",
+          "name": "domain_mode",
           "required": false,
           "short": null,
           "type": "choice"
@@ -2759,6 +3070,26 @@
           "required": false,
           "short": null,
           "type": "string"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--sidecar",
+          "help": "Repeatable CSV/XLSX/Markdown data-dictionary sidecar path.",
+          "name": "sidecar",
+          "required": false,
+          "short": null,
+          "type": "string"
+        },
+        {
+          "choices": null,
+          "default": false,
+          "flag": "--include-catalog-comments",
+          "help": "Extract table/column comments from catalog or DDL metadata.",
+          "name": "include_catalog_comments",
+          "required": false,
+          "short": null,
+          "type": "boolean"
         }
       ],
       "path": [

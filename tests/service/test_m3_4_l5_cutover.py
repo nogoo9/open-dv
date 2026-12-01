@@ -606,8 +606,8 @@ def _seed_project_with_source_and_ontology(
     svc: OpenDVService, project_id: str
 ) -> None:
     svc.init_project(ProjectInitReq(project_id=project_id, domain_namespace="finance"))
-    csv_file = svc.workspace_root / f"{project_id}.csv"
-    csv_file.write_text("acct_id,balance\nA1,100\n", encoding="utf-8")
+    csv_file = svc.workspace_root / "parties.csv"
+    csv_file.write_text("party_id,legal_name\nP1,Acme Corp\n", encoding="utf-8")
     src = svc.attach_source(
         project_id, SourceAttachReq(kind="csv", uri_or_filename=csv_file.name)
     )

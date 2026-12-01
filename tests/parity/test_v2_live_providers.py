@@ -128,14 +128,30 @@ async def test_uat_v26_e2e_04_live_provider_agy_and_claude_cli_smoke(
             for _ in range(3):
                 if s4_state["status"] != "HOLD_CHECKPOINTED":
                     break
-                answers = {
-                    q["question_id"]: (q.get("recommended_answer") or "filer_cik")
-                    for q in s4_state.get("pending_questions", [])
-                }
-                await client.post(
-                    f"/api/v1/projects/{pid}/ontology/runs/{s4_rid}/answers",
-                    json={"answers": answers},
-                )
+                if s4_state.get("phase") == "glossary_approval":
+                    draft_r = await client.post(
+                        f"/api/v1/projects/{pid}/ontology/glossary/bootstrap",
+                        json={"mode": "cold_start"},
+                    )
+                    assert draft_r.status_code == 200, draft_r.text
+                    app_r = await client.post(
+                        f"/api/v1/projects/{pid}/ontology/glossary/approve",
+                        json={
+                            "expected_draft_sha256": draft_r.json()["draft_sha256"],
+                            "approved_by": "steward",
+                        },
+                    )
+                    assert app_r.status_code in (200, 202), app_r.text
+                    s4_rid = app_r.json().get("resumed_run_id") or s4_rid
+                else:
+                    answers = {
+                        q["question_id"]: (q.get("recommended_answer") or "filer_cik")
+                        for q in s4_state.get("pending_questions", [])
+                    }
+                    await client.post(
+                        f"/api/v1/projects/{pid}/ontology/runs/{s4_rid}/answers",
+                        json={"answers": answers},
+                    )
                 await wait_run_via_sse(
                     client, f"/api/v1/projects/{pid}/ontology/runs/{s4_rid}/events"
                 )

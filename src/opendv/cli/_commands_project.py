@@ -8,6 +8,7 @@ from typing import Annotated
 import typer
 
 from opendv.cli._client import CliClient
+from opendv.cli._commands_settings_helpers import DomainModeOpt
 from opendv.cli._output import read_text_arg
 from opendv.cli.commands_core import ProjectOpt, run_cli_action
 from opendv.models import ProjectInitReq
@@ -42,6 +43,13 @@ def project_init(
         str | None, typer.Option("--baseline", help="Baseline ontology file.")
     ] = None,
     baseline_format: Annotated[str, typer.Option("--baseline-format")] = "yaml",
+    domain_mode: Annotated[
+        DomainModeOpt,
+        typer.Option(
+            "--domain-mode",
+            help="Project domain grounding mode: fibo, glossary, or arbitrary.",
+        ),
+    ] = DomainModeOpt.FIBO,
 ) -> None:
     """Initialize a new Open-DV project."""
 
@@ -54,6 +62,7 @@ def project_init(
             workspace_seed_id=workspace_seed,
             baseline_content=baseline_content,
             baseline_format=baseline_format,  # type: ignore[arg-type]
+            domain_mode=domain_mode.value,
         )
         return client.init_project(req)
 

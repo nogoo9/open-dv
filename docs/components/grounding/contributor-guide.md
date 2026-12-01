@@ -1,8 +1,8 @@
 # Open-DV Ontology Grounding Contributor Guide (`src/opendv/grounding/`)
 
-> **User Guide:** [`user-guide.md`](user-guide.md) · **Architecture Design:** [`ontology-grounding-engine-and-fibo-pack.md`](../../designs/ontology-grounding-engine-and-fibo-pack.md) · **Repo Constitution:** [`AGENTS.md`](../../../AGENTS.md)
+> **User Guide:** [`user-guide.md`](user-guide.md) · **Architecture Designs:** [`ontology-grounding-engine-and-fibo-pack.md`](../../designs/ontology-grounding-engine-and-fibo-pack.md) · [`arbitrary-domain-grounding-and-glossary-bootstrap.md`](../../designs/arbitrary-domain-grounding-and-glossary-bootstrap.md) · **Mode-1 Skill:** [`.agents/skills/opendv-grounding/SKILL.md`](../../../.agents/skills/opendv-grounding/SKILL.md) · **Repo Constitution:** [`AGENTS.md`](../../../AGENTS.md)
 
-This guide is for contributors modifying or extending **`src/opendv/grounding/`** (Layer 2a) and its integration points across Layer 1 (`models`), Layer 2b (`sources`), Layer 4 (`service`), Layer 5 (`api`, `cli`), and build-time `scripts/`.
+This guide is for contributors modifying or extending **`src/opendv/grounding/`** (Layer 2a) and its integration points across Layer 1 (`models`), Layer 2b (`sources`), Layer 3 (`agents`, `modeling`), Layer 4 (`service`), Layer 5 (`api`, `cli`), and build-time `scripts/`.
 
 ## Table of Contents
 
@@ -21,15 +21,15 @@ This guide is for contributors modifying or extending **`src/opendv/grounding/`*
 ```text
 Layer 5: cli / api          (Typer CLI, FastAPI server; NEVER imports grounding directly)
    │
-Layer 4: service            (Calls ColumnGroundingEngine, Orchestrator, MCP tool, Projection, FiboPackOps)
+Layer 4: service            (Phase A/B Bootstrap & Gate, Orchestrator, MCP tools, Composite Projection, ontology_stateless, FiboPackOps)
    │
-Layer 3: agents | modeling  (Siblings; NEVER import grounding directly)
+Layer 3: agents | modeling  (Siblings; NEVER import grounding directly — modeling consumes composite OntologyRelationship via Layer 4)
    │
-Layer 2b: sources           (Calls grounding.structured.{validators, profiler} & grounding_adapter)
+Layer 2b: sources           (Calls grounding.kernel.pii_core, grounding.structured.{validators, profiler} & grounding_adapter)
    │
-Layer 2a: grounding         <── THIS COMPONENT: synchronous core + KnowledgeSource SPI & providers
+Layer 2a: grounding         <── THIS COMPONENT: synchronous core + pii_core + DF cleaning/secondary BM25 + KnowledgeSource SPI
    │
-Layer 1: models             (StrictModel DTOs, ColumnShapeStats, GroundingReceipt, ErrorCodes)
+Layer 1: models             (StrictModel DTOs: grounding, grounding_ext, grounding_packets, grounding_spi, events, wire_dtos_*)
 ```
 
 ### Exact Import Rules (`V2_LAYER_BANS` & `PER_FILE_IMPORT_EXCEPTIONS`)
@@ -39,7 +39,10 @@ Layer 1: models             (StrictModel DTOs, ColumnShapeStats, GroundingReceip
   `opendv.sources`, `opendv.verifier`, `opendv.storage`, `opendv.agents`, `opendv.modeling`, `opendv.service`, `opendv.api`, `opendv.cli`, `duckdb`, `sqlglot`, `sqlite3`, `pyarrow`, `openpyxl`, `pypdf`, `pypdfium2`, `docx`, `pytesseract`, `PIL`, `databricks`, `urllib`, `http`, `socket`, `subprocess`, `httpx`, `requests`, `aiohttp`, `anthropic`, `google`, `fastapi`, `starlette`, `typer`, `mcp`, `rdflib`, `yaml` (except `glossary/loader.py`), `opendv_*`.
 - **Subpackage layering inside `grounding/`:**
   - `grounding/kernel/` bans `opendv.grounding.providers` and `opendv.grounding.structured`.
-  - `grounding/structured/` bans `opendv.grounding.providers` (consuming backends strictly through `KnowledgeSource` in `spi.py`).
+  - `grounding/structured/` bans `opendv.grounding.providers` (consuming backends strictly through `KnowledgeSource` in `spi.py`; `_desc_cleaner.py` and `_desc_recall.py` stay inside `structured/`).
+- **Layer-2a vs. Layer-2b split:**
+  - `grounding/kernel/pii_core.py` owns unified PII/untrusted-text sanitization (`sanitize_untrusted_text`), imported cleanly by Layer-2b `sources/descriptions.py` and `sources/sidecar_dict.py`.
+  - `sources/` owns archive hardening (`_zip_xml_guard.py`), raw DB/sidecar extraction, and pure in-memory containment (`containment.py`); `grounding/providers/glossary/loader.py` enforces `MAX_GLOSSARY_BYTES = 8 * 1024 * 1024` (`8 MiB` local) and re-exports hoisted Layer-1 models from `models/grounding_ext.py`.
 - **Reverse bans (`opendv.grounding` forbidden):**
   `models`, `verifier`, `storage`, `agents`, `modeling`, `api`, and `cli` all ban `opendv.grounding`. Only Layer 2b (`sources`), Layer 4 (`service`), and `tests/` may import `opendv.grounding`.
 - **Zero runtime `rdflib` (`scripts/` only):** `rdflib` is banned across the entire `src/opendv/` tree and confined exclusively to build-time compilation in [`scripts/vendor_fibo.py`](../../../scripts/vendor_fibo.py) and its helpers.
@@ -61,41 +64,47 @@ Every `.py` module below stays strictly under `5,000` `cl100k_base` tokens (`D16
 | [`__init__.py`](../../../src/opendv/grounding/__init__.py) | Public SPI re-export | Re-exports `KnowledgeSource` |
 | [`spi.py`](../../../src/opendv/grounding/spi.py) | Synchronous Module-2 Protocol | `KnowledgeSource` |
 | [`kernel/__init__.py`](../../../src/opendv/grounding/kernel/__init__.py) | Kernel public surface | Re-exports lexical, calibration, PII, ISO codes, and overlay primitives |
-| [`kernel/lexical.py`](../../../src/opendv/grounding/kernel/lexical.py) | `Decimal(28)` deterministic BM25 index | `LexicalIndex`, `LexicalMatcherConfig`, `LexicalWeightsConfig`, `load_lexical_matcher_config`, `STOPWORDS` |
-| [`kernel/calibration.py`](../../../src/opendv/grounding/kernel/calibration.py) | Modality-aware log-odds fusion & Logit-Normal CIs | `CandidateChannelInputs`, `ColumnCalibrationContext`, `CalibrationOutcome`, `select_and_calibrate`, `check_fast_path_eligible`, `compute_phi_*`, `compute_sigma_*`, `determine_suggested_predicate` |
-| [`kernel/pii_core.py`](../../../src/opendv/grounding/kernel/pii_core.py) | Re-exported PII detectors + raw-PII span stripping | `REDACTED_LEAK_RE`, `strip_pii_spans`, `has_redacted_placeholder`, `ensure_no_redacted_placeholder`, plus re-exports from `models/pii_tokenizer.py` |
+| [`kernel/lexical.py`](../../../src/opendv/grounding/kernel/lexical.py) | Posting-list `Decimal(28)` deterministic BM25 index | `LexicalIndex` (inverted posting lists), `LexicalMatcherConfig`, `STOPWORDS` |
+| [`kernel/_lexical_config.py`](../../../src/opendv/grounding/kernel/_lexical_config.py) | `D16`-split lexical config & tokenizer helpers | `LexicalWeightsConfig`, `load_lexical_matcher_config` |
+| [`kernel/calibration.py`](../../../src/opendv/grounding/kernel/calibration.py) | Modality-aware log-odds fusion & Logit-Normal CIs | `CandidateChannelInputs`, `ColumnCalibrationContext`, `CalibrationOutcome`, `select_and_calibrate`, `check_fast_path_eligible`, `determine_suggested_predicate` (`desc_only_rescue` vetoes) |
+| [`kernel/_calibration_helpers.py`](../../../src/opendv/grounding/kernel/_calibration_helpers.py) | `D16`-split calibration math & channel log-odds helpers | `compute_phi_*`, `compute_sigma_*`, `compute_logit_normal_ci` |
+| [`kernel/pii_core.py`](../../../src/opendv/grounding/kernel/pii_core.py) | Unified PII/untrusted text sanitization & span stripping | `sanitize_untrusted_text`, `sanitize_untrusted_text_with_count`, `REDACTED_LEAK_RE`, `strip_pii_spans`, `has_redacted_placeholder`, `ensure_no_redacted_placeholder` |
 | [`kernel/_project_source.py`](../../../src/opendv/grounding/kernel/_project_source.py) | Wave-1/committed `GraphAOntology` & memory indexer | `ProjectGraphASource`, `dedupe_str_list` |
 | [`kernel/composite.py`](../../../src/opendv/grounding/kernel/composite.py) | Ordered multi-provider composition (`Glossary` + `FIBO`) | `CompositeKnowledgeSource`, `resolve_entry_source` |
-| [`kernel/overlay.py`](../../../src/opendv/grounding/kernel/overlay.py) | Wave-2+ `OverlayKnowledgeSource` composition (`in_run_ontology`) | `OverlayKnowledgeSource`, re-exports `ProjectGraphASource` |
+| [`kernel/overlay.py`](../../../src/opendv/grounding/kernel/overlay.py) | Wave-2+ `OverlayKnowledgeSource` composition (`in_run_ontology` & quarantine) | `OverlayKnowledgeSource` (quarantines `"draft_glossary"`), re-exports `ProjectGraphASource` |
 | [`kernel/iso_codes.json`](../../../src/opendv/grounding/kernel/iso_codes.json) | Bundled ISO 4217 / ISO 3166-1 reference table (wheel asset) | Loaded via `load_iso_codes` / `IsoCodesTable` in `kernel/__init__.py` |
 | [`unstructured/extract.py`](../../../src/opendv/grounding/unstructured/extract.py) | PII-safe unstructured mention/table extractor (`Gate V4` citations) | `extract_document_candidates`, `ExtractedMention`, `ExtractedTable` |
 | [`unstructured/engine.py`](../../../src/opendv/grounding/unstructured/engine.py) | Synchronous Module-1B unstructured grounding engine (`DocumentCalibrationParams`) | `UnstructuredGroundingEngine` |
 | [`structured/__init__.py`](../../../src/opendv/grounding/structured/__init__.py) | Structured engine & profiler exports | Re-exports `ColumnGroundingEngine`, `SymbolicGroundingDraft`, `compute_column_shape_stats`, validators |
 | [`structured/validators.py`](../../../src/opendv/grounding/structured/validators.py) | Domain-neutral structural & checksum validators | `PATTERN_VALIDATORS`, `STRUCTURAL_PATTERN_KEYS`, `compute_structural_patterns`, `is_valid_{lei,isin,cusip,sedol,iban,aba_routing,swift_bic,figi,iso_4217_ccy,iso_3166_country,uuid_v4,iso_date,iso_timestamp}` |
 | [`structured/profiler.py`](../../../src/opendv/grounding/structured/profiler.py) | Pre-masking column shape statistics | `compute_column_shape_stats` |
-| [`structured/steward_context.py`](../../../src/opendv/grounding/structured/steward_context.py) | Steward context, pre-screen, paired columns & channel prep | `StewardTableContext`, `check_etl_prescreen`, `detect_paired_columns`, `profile_column_evidence`, `build_candidate_channel_inputs`, `FOREIGN_ROLE_PREFIXES` |
+| [`structured/steward_context.py`](../../../src/opendv/grounding/structured/steward_context.py) | Steward context, pre-screen, paired cols & untrusted desc prep | `StewardTableContext`, `check_etl_prescreen`, `detect_paired_columns`, `profile_column_evidence`, `RerankColumnPacket.untrusted_description` |
+| [`structured/_candidate_inputs.py`](../../../src/opendv/grounding/structured/_candidate_inputs.py) | `D16`-split channel input assembly & FK role prefixes | `FOREIGN_ROLE_PREFIXES`, `build_candidate_channel_inputs` |
+| [`structured/_stage1_recall.py`](../../../src/opendv/grounding/structured/_stage1_recall.py) | `D16`-split Stage-1 recall & containment FK resolution | `TableStage1State`, `is_fk_column`, `merge_recall_hits`, `resolve_fk_targets`, `prepare_table_stage1`, `recall_column_stage1` |
+| [`structured/_desc_cleaner.py`](../../../src/opendv/grounding/structured/_desc_cleaner.py) | One-pass multi-word DF boilerplate stoplist & cleaner | `CleanedDescriptionResult`, `sanitize_description`, `compute_boilerplate_stoplist`, `compute_boilerplate_stoplist_from_bundles`, `strip_boilerplate_spans`, `clean_request_descriptions` |
+| [`structured/_desc_recall.py`](../../../src/opendv/grounding/structured/_desc_recall.py) | Opacity-gated secondary BM25 (`[0.52, 0.62]`) | `DescriptionRecallMatch`, `should_run_description_recall`, `build_description_query`, `scale_description_score`, `recall_by_description` |
 | [`structured/engine.py`](../../../src/opendv/grounding/structured/engine.py) | Synchronous 3-stage Column Grounding Engine | `ColumnGroundingEngine`, `SymbolicGroundingDraft`, `ColumnSymbolicDraft`, `TableSymbolicDraft` |
 | [`providers/fibo/__init__.py`](../../../src/opendv/grounding/providers/fibo/__init__.py) | FIBO provider public exports | Re-exports `FiboKnowledgeSource`, `FiboReferenceOntologyLoader`, `FiboPackQueryAdapter`, `SubclassClosureResolver`, constants |
-| [`providers/fibo/loader.py`](../../../src/opendv/grounding/providers/fibo/loader.py) | Pure-JSON Pack v2 (`2.0.0`) loader & `fibo-qa` adapter | `FiboReferenceOntologyLoader`, `FiboPackQueryAdapter`, `get_bundled_fibo_pack_sha256`, `FIBO_V2_MODULES`, `MAX_*` caps |
+| [`providers/fibo/loader.py`](../../../src/opendv/grounding/providers/fibo/loader.py) | Pure-JSON Pack v2 (`2.0.0`) loader & `fibo-qa` adapter | `FiboReferenceOntologyLoader`, `FiboPackQueryAdapter` (`.pack_sha256`), `get_bundled_fibo_pack_sha256`, `FIBO_V2_MODULES`, `MAX_*` caps |
 | [`providers/fibo/closure.py`](../../../src/opendv/grounding/providers/fibo/closure.py) | Taxonomic closure & derived Pack v2 index builder | `PackDerivedIndexes`, `SubclassClosureResolver`, `build_pack_v2_derived_indexes`, `minimal_taxonomic_leaves` |
 | [`providers/fibo/closure_rules.py`](../../../src/opendv/grounding/providers/fibo/closure_rules.py) | Archetype priority rules, 17-ancestor PII map & schema checks | `FIBO_ID_SPECS`, `FIBO_PII_MAP`, `CMNS_RANGE_ARCHETYPES`, `validate_pack_v2_data`, `verify_pack_against_baselines` |
 | [`providers/fibo/acronyms.py`](../../../src/opendv/grounding/providers/fibo/acronyms.py) | Context-guarded financial acronyms & range scoring | `FINANCIAL_ACRONYMS`, `should_expand_sec`, `expand_financial_tokens`, `score_candidate_shape_range`, `check_arch_type_veto` |
 | [`providers/fibo/knowledge_source.py`](../../../src/opendv/grounding/providers/fibo/knowledge_source.py) | FIBO `KnowledgeSource` backend implementation | `FiboKnowledgeSource` |
 | [`providers/fibo/fibo-core-pack.json`](../../../src/opendv/grounding/providers/fibo/fibo-core-pack.json) | Bundled FIBO Pack v2 (`master_2026Q3`, wheel asset) | `2,240` classes, `767` properties, `942` individuals |
 | [`providers/fibo/fibo_calibration.json`](../../../src/opendv/grounding/providers/fibo/fibo_calibration.json) | Calibrated Logit-Normal parameters & held-out report (wheel asset) | Loaded by `FiboKnowledgeSource.calibration_params` |
-| [`providers/glossary/loader.py`](../../../src/opendv/grounding/providers/glossary/loader.py) | Alias-free YAML loader & ReDoS-safe regex validator | `GlossaryDocument`, `GlossaryTermSpec`, `LoadedGlossary`, `load_glossary`, `validate_safe_regex`, `get_example_glossary_path` |
-| [`providers/glossary/knowledge_source.py`](../../../src/opendv/grounding/providers/glossary/knowledge_source.py) | Domain-neutral glossary `KnowledgeSource` backend | `GlossaryKnowledgeSource` |
+| [`providers/glossary/loader.py`](../../../src/opendv/grounding/providers/glossary/loader.py) | Alias-free YAML loader (`8 MiB` local) & reference validator | `MAX_GLOSSARY_BYTES` (`8 MiB`), `_NoAliasSafeLoader`, `LoadedGlossary`, `load_glossary`, `validate_safe_regex`, `validate_glossary_references`, re-exports `GlossaryDocument` / `GlossaryTermSpec` |
+| [`providers/glossary/knowledge_source.py`](../../../src/opendv/grounding/providers/glossary/knowledge_source.py) | Domain-neutral glossary `KnowledgeSource` backend | `GlossaryKnowledgeSource` (`_KIND_MAP` 10 kinds, `played_by`/`role`, `approval_state`, `.pack_sha256`, `_GLOSSARY_CALIBRATION_PARAMS`) |
 | [`providers/glossary/example_glossary.yaml`](../../../src/opendv/grounding/providers/glossary/example_glossary.yaml) | Reference SaaS glossary fixture (wheel asset) | `customer`, `subscription_plan`, `billing_invoice`, identifiers, codes, relationship |
 
 ### Related Cross-Layer Touchpoints
 
 | Layer | File(s) | Role Relative to `opendv.grounding` |
 | :--- | :--- | :--- |
-| **Layer 1 (`models`)** | `grounding.py`, `grounding_spi.py`, `_pii_spans.py`, `events.py`, `sources.py`, `ontology.py`, `ontology_deltas.py`, `vault_ir.py`, `pii_tokenizer.py` | Public DTOs, `DocumentCalibrationParams`, shared `find_pii_spans`, `GroundingReceipt`, `ColumnShapeStats`, `36`-op `OntologyDelta`, canonical `map_sql_to_portable_type`. |
-| **Layer 2b (`sources`)** | `adapters.py`, `_extractors.py`, `_extractors_files.py`, `profiler.py`, `pii.py`, `grounding_adapter.py` | Captures `shape_samples` (`200` rows) before masking, computes `ColumnShapeStats` in `sources/profiler.py`, re-exports PII symbols cleanly (`test_clone_detection.py`), and converts `SourceProfile` to `GroundingRequest`. |
-| **Layer 3 (`agents`)** | `subprocess_runner.py`, `sdk_runner.py`, `_sdk_mcp_loop.py`, `_sdk_helpers.py`, `cli_subprocess_base.py`, `packs/ontology-first-mate/SKILL.md` | Wires all-harness Step-4 StreamableHTTP MCP parity (`agy --sandbox`, `claude-cli`, `claude`, `gemini`), enforces forced `emit_structured_output` when `broker_url is None`, and instructs `@ontology-first-mate` on MCP `ground_columns` and `ground_documents`. |
-| **Layer 4 (`service`)** | `fibo_pack_ops.py`, `_mcp_grounding_tool.py`, `_mcp_doc_grounding_tool.py`, `_mcp_tools.py`, `_mcp_scout_tools.py`, `workflows/{_grounding_orchestrator.py, _grounding_reranker.py, _grounding_projection.py, _ontology_knowledge_ctx.py, _receipt_verification.py, _discovery_ontology.py, _ontology_deltas.py}`, `bundles/{exporter.py, importer.py}` | Pure-JSON pack installation/drift audit, `<= 64 KB` MCP `ground_columns` & `ground_documents`, Layer-4 fast-path + chunked rerank + 1-retry rescue, 4-step `GraphAOntology` projection, composite/project glossary composition, server receipt verification, and `.opendv.zip` `imported_unverified` isolation. |
-| **Layer 5 (`api` / `cli`)** | `api/{routes_workflows.py, _route_helpers.py}`, `cli/{_commands_grounding.py, _client_grounding.py, export_contracts.py}` | `POST /api/v1/ontology/ground` (path containment + `safe_open_no_follow` + `Semaphore(4)`), `opendv ontology ground|fibo-sync|fibo-qa`, and `schemas/v2/` contract exports. |
+| **Layer 1 (`models`)** | `grounding.py`, `grounding_ext.py`, `grounding_packets.py`, `grounding_spi.py`, `_pii_spans.py`, `events.py`, `sources.py`, `ontology.py`, `ontology_deltas.py`, `project.py`, `modeling_preferences.py`, `wire_dtos_discovery.py`, `wire_dtos_vault.py`, `vault_ir.py`, `pii_tokenizer.py` | Public DTOs (`GroundingRequest` `1,000/20,000`), `grounding_ext.py` & `grounding_packets.py` (excluded from `models/__init__.py` for `D16`), `DocumentCalibrationParams`, shared `find_pii_spans`, `HttpOntologyGroundReq` (`50/500`), `Glossary*Req/Resp`, `GLOSSARY_AUDIT_EVENT_TYPES`, `ProfileBundle.catalog_metadata`, composite `OntologyRelationship`, `PkContainmentOverlap` + `CachedTableSample.target_key_digests`, and shared PII primitives. |
+| **Layer 2b (`sources` & `verifier`)** | `_zip_xml_guard.py`, `descriptions.py`, `sidecar_dict.py`, `_sidecar_parsers.py`, `containment.py`, `_containment_helpers.py`, `profiler.py`, `_profiler_helpers.py`, `_extractors.py`, `_extractors_files.py`, `_extractors_keys.py`, `proving_cache.py`, `clustering.py`, `adapters.py`, `pii.py`, `grounding_adapter.py`, `verifier/hint_survey.py` | Shared zip/UTF-16 XXE guard (`10 MiB`/`64 MiB`/`50k` cells), 3-query UC + DuckDB/SQLite `--`/Parquet comment extraction, normalized sidecars + `SidecarMatchReport`, pure in-memory single/composite (`arity 2..4`) containment + local `target_key_digests`, `ContainmentDiagnostics`, `profile_source_with_metadata()`, `profile_bundle_to_grounding_request()`, and composite `(left_cols, right_cols)` survey dedup. |
+| **Layer 3 (`agents` & `modeling`)** | `agents/{sdk_runner.py, _sdk_mcp_loop.py, _sdk_helpers.py, cli_subprocess_base.py, subprocess_runner.py, packs/{ontology-first-mate, table-cluster-scout, ship-vault}/SKILL.md}`, `modeling/{prompts.py, _prompt_helpers.py, _sharding.py, _sharding_helpers.py}` | `"glossary-bootstrapper"` -> `"gemini-3.8-flash-low"` routing (`agy`), all-harness StreamableHTTP MCP parity (`agy --sandbox`, `claude-cli`, `claude`, `gemini`), Hard Rule 1 alignment (`scout_inspect_table_cluster`, paginated `ground_columns` & `ground_documents`), composite `table_bindings` / `OntologyRelationship` preservation, containment shard pinning, and space-safe Vault slugs (`LinkParticipantSpec`). |
+| **Layer 4 (`service`)** | `_state_ddl.py`, `_state_glossary.py`, `state_store.py`, `_app_service_glossary.py`, `app_service.py`, `fibo_pack_ops.py`, `_mcp_{grounding_tool, grounding_helpers, receipt_helpers, scout_tools, tools, tool_helpers, ports}.py`, `mcp_broker.py`, `workflows/{_glossary_bootstrap.py, _glossary_packets.py, _glossary_approval.py, _containment_projection.py, ontology_stateless.py, _grounding_orchestrator*.py, _grounding_reranker*.py, _grounding_projection*.py, _discovery_run*.py, _discovery_ontology*.py, _discovery_sources.py, _ontology_{deltas, human_ops, rescore, grounding}.py, discovery_svc.py, projects_svc.py, modeling_stateless.py, _vault_proving.py}`, `bundles/{exporter.py, importer.py, _bundle_validate.py}` | `pinned_glossary` / `catalog_descriptions` SQLite + `.opendv.zip` history (`v0001..`, `--action confirm` `v{N+1:04d}`), Phase-A bootstrapper + zero-LLM preview (`0` receipts) + `HOLD_CHECKPOINTED` steward gate, Phase-B single post-pin grounding + `agy` auto-staged `grounded_projection` + Post-Pin Projection Digest + PK/FK-first column selection, paginated cached MCP `ground_columns` & `ClusterContextShardResp`, composite 4-step projection, `KnowledgeSource` rescoring, Mode-1 `ontology_stateless.py`, and `fibo_pack_ops.py`. |
+| **Layer 5 (`api` / `cli`)** | `api/{routes_workflows.py, _route_helpers.py, _routes_sources.py}`, `cli/{_commands_glossary_cli.py, _commands_grounding.py, _commands_sources.py, _commands_settings.py, _commands_settings_helpers.py, commands_workflows.py, commands_model.py, commands_core.py, _client_grounding.py, _client_workflows.py, export_contracts.py}` | `HttpOntologyGroundReq` (`50/500`, `2 MiB` glossary cap), `/ontology/glossary/{bootstrap,approve,reject,confirm}` (`If-Match` `409`, `RunTaskManager` `202`), `opendv ontology {spec, glossary, ground, project}`, `model profile`/`source attach` `--sidecar --include-catalog-comments`, `project` `--domain-mode`, and `70`-command `schemas/v2/` exports. |
 | **Build-Time (`scripts/`)** | `vendor_fibo*.py`, `calibrate_fibo_grounding.py`, `generate_cli_reference.py` | Upstream `prod.ttl.zip` compilation (`rdflib`) + pack verification and 5-fold `GroupKFold` OOF calibration. |
 
 ---
@@ -103,16 +112,18 @@ Every `.py` module below stays strictly under `5,000` `cl100k_base` tokens (`D16
 ## 3. Key Design Principles & Non-Negotiable Invariants
 
 1. **Modular Token Budget (`D16` `< 5,000` tokens/module):**
-   Every `.py` module in `src/opendv/` must remain strictly below `5,000` `cl100k_base` tokens ([`tests/architecture/test_module_token_budget.py`](../../../tests/architecture/test_module_token_budget.py)). Notice `src/opendv/models/grounding_spi.py` is intentionally omitted from `models/__init__.py` barrel exports, and Layer-4 workflows split across `_grounding_orchestrator.py`, `_grounding_reranker.py`, `_grounding_projection.py`, `fibo_pack_ops.py`, and `_mcp_grounding_tool.py`.
-2. **Synchronous Layer-2a vs. Layer-4 Agentic Orchestrator:**
-   Nothing in `src/opendv/grounding/` performs async I/O, network calls, database queries, subprocess calls, or LLM calls. Agentic fast-path skipping, batched LLM disambiguation, and bounded rescue run exclusively in Layer 4 (`_grounding_orchestrator.py`).
-3. **Zero Clone Violations (`pylint --enable=duplicate-code --min-similarity-lines=8`):**
-   Keep shared PII regex/tokenization in `models/pii_tokenizer.py` (`sources/pii.py` and `grounding/kernel/pii_core.py` re-export cleanly without duplicating `__all__` line blocks or implementation functions).
-4. **Hardening (`T14`) & Wheel Packaging Parity:**
+   Every `.py` module in `src/opendv/` must remain strictly below `5,000` `cl100k_base` tokens ([`tests/architecture/test_module_token_budget.py`](../../../tests/architecture/test_module_token_budget.py)). Notice `grounding_spi.py`, `grounding_ext.py`, and `grounding_packets.py` are intentionally omitted from `models/__init__.py` barrel exports, and cohesive helpers split cleanly across private modules (`_calibration_helpers.py`, `_lexical_config.py`, `_candidate_inputs.py`, `_stage1_recall.py`, `_containment_helpers.py`, `_sidecar_parsers.py`, `_glossary_packets.py`, `_grounding_*_helpers.py`, `_discovery_run_phases.py`, etc.).
+2. **Synchronous Layer-2a vs. Layer-4 Agentic Orchestrator & Sequential Step 4:**
+   Nothing in `src/opendv/grounding/` performs async I/O, network calls, database queries, subprocess calls, or LLM calls. Agentic fast-path skipping, batched LLM disambiguation, and bounded rescue run exclusively in Layer 4 (`_grounding_orchestrator.py`). Managed Mode-2 runs execute Phase A (`_glossary_bootstrap.py`) -> zero-LLM symbolic preview (`origin_kind="draft_glossary"`, `0` receipts) -> `HOLD_CHECKPOINTED` steward gate (`_glossary_approval.py`) -> pinned `PinnedGlossaryRevision` (`v0001..`, `v{N+1:04d}` on `--action confirm`) -> single post-pin Phase B grounding pass (`_discovery_run_phases.py`).
+3. **`BootstrapDraftOutput` `< 4,096`-Byte JSON Schema & `agy` Phase-B Parity:**
+   `_glossary_bootstrap.py` constrains Phase-A LLM outputs to flat-list `BootstrapDraftOutput(terms: list[BootstrapTermItem])` (`2,194` bytes compact JSON Schema, zero `additionalProperties` dict maps so `agy --json-schema` stays in constrained decoding), assembles `GlossaryDocument` YAML deterministically in Python via `dump_glossary_yaml` (`yaml.safe_dump(..., sort_keys=False)`), and retries up to `max_validation_retries=2`. On non-MCP `agy` runs (`harness.provider_name == "agy"`), Phase B auto-stages receipt-backed `project_grounding_to_deltas()` proposals (`origin="grounded_projection"`), injects `build_post_pin_projection_digest()`, and selects PK/FK-first columns via `_select_pk_fk_first_columns()` (`_discovery_run_ctx.py`).
+4. **Zero Clone Violations (`pylint --enable=duplicate-code --min-similarity-lines=8`):**
+   Keep shared PII regex/tokenization in `models/pii_tokenizer.py` (`sources/pii.py` and `grounding/kernel/pii_core.py` re-export cleanly without duplicating `__all__` line blocks or implementation functions), and share `extract_yaml_from_draft_input` (`ontology_stateless.py`) and `_zip_xml_guard.py` across callers.
+5. **Hardening (`T14`) & Wheel Packaging Parity:**
    Never use unallowlisted `.expanduser()`, `REPO_ROOT`, network calls, or broad `BLE001` catches in `src/opendv/`. Register any new data asset under `src/opendv/grounding/` inside `pyproject.toml`, `.github/workflows/ci.yml`, and [`tests/architecture/test_ci_and_wheel_packaging.py`](../../../tests/architecture/test_ci_and_wheel_packaging.py).
-5. **Strict Fail-Closed Security:**
-   - Prompts passed through `_grounding_reranker.py` never carry `sample_values`, `observed_enum_values`, or raw URIs, validate every field via `detect_pii_in_value()` and `ensure_no_redacted_placeholder()`, and escape untrusted metadata in nonce delimiters.
-   - `GroundingReceipt`s are minted solely from server-stored `SourceProfile`s in `project.sqlite`; `.opendv.zip` imports always downgrade to `provenance="imported_unverified"`.
+6. **Strict Fail-Closed Security:**
+   - Prompts passed through `_grounding_reranker.py` never carry `sample_values`, `observed_enum_values`, or raw URIs, validate every field via `detect_pii_in_value()` and `ensure_no_redacted_placeholder()`, and fence `untrusted_description` inside `<<<UNTRUSTED_TABLE_DATA_{n}>>>`.
+   - `GroundingReceipt`s are minted solely from server-stored `SourceProfile`s in `project.sqlite` (`draft_glossary` produces `0` receipts); `.opendv.zip` imports always downgrade to `provenance="imported_unverified"` until `--action confirm`.
    - `enforce_grounding_asset_path` + `safe_open_no_follow(..., stop_roots=[...])` guard every file read on REST requests and `fibo-sync`.
 
 ---
@@ -147,8 +158,8 @@ Every `.py` module below stays strictly under `5,000` `cl100k_base` tokens (`D16
 Run these commands from the repository root after editing `src/opendv/grounding/` or its integrations:
 
 ```bash
-# 1. Grounding unit, projection, calibration & CLI/REST/MCP tests (non-live)
-uv run pytest tests/grounding/ -m "not live_provider" -o addopts="" -rs -q
+# 1. Grounding, sources & service unit, projection, calibration & CLI/REST/MCP tests (non-live)
+uv run pytest tests/grounding/ tests/sources/ tests/service/ -m "not live_provider" -o addopts="" -rs -q
 
 # 2. Calibration held-out benchmark gate
 uv run python scripts/calibrate_fibo_grounding.py --verify-heldout
@@ -165,7 +176,7 @@ uv run ruff check src tests scripts
 uv run mypy src tests/helpers
 ```
 
-For end-to-end live-agent validation against configured providers (`agy`, `claude-cli`), run the opt-in UAT suite explicitly:
+For end-to-end live-agent validation against configured providers (`agy`, `claude-cli`), run the opt-in UAT suite explicitly (`tests/grounding/test_grounding_live_uat.py` for FIBO baseline; Phase 7 adds `test_arbitrary_domain_benchmark_and_scale.py`, `test_arbitrary_domain_real_agy_uat.py`, `tests/fixtures/arbitrary_real/fetch_real_datasets.py`, and `--verify-noisy-notes` using `setup_isolated_env(..., preserve_live_auth=True)` + `snapshot_dir_mtimes` + `OPENDV_TEST_CANARY` so host `.opendv/` stays untouched):
 
 ```bash
 uv run pytest tests/grounding/test_grounding_live_uat.py -m live_provider -v

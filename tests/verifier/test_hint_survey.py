@@ -644,3 +644,124 @@ def test_pagination_remaining_count_and_answered_suppression() -> None:
     assert m_rem["returned_count"] == 2
     assert m_rem["remaining_count"] == total - 4
     assert {q.question_id for q in qs_rem}.isdisjoint(answered)
+
+
+def test_composite_fk_overlap_dedup_p4_exclusion_and_self_hierarchy_skip() -> None:
+    """Composite overlaps key on (left_cols, right_cols), exclude all FK cols from Q-P4-ENUM, & skip self-table hints."""
+    prof = SourceProfile(
+        source_id="erp",
+        schema_fingerprint="fp_comp",
+        table_count=4,
+        tables=[
+            TableProfile(
+                table_id="erp:customers",
+                table_name="customers",
+                row_count_est=20,
+                columns=[
+                    _col("tenant_id", is_pk=True, distinct_count_est=3),
+                    _col("customer_id", is_pk=True, distinct_count_est=20),
+                ],
+            ),
+            TableProfile(
+                table_id="erp:products",
+                table_name="products",
+                row_count_est=10,
+                columns=[
+                    _col("tenant_id", is_pk=True, distinct_count_est=3),
+                    _col("product_id", is_pk=True, distinct_count_est=10),
+                ],
+            ),
+            TableProfile(
+                table_id="erp:orders",
+                table_name="orders",
+                row_count_est=100,
+                columns=[
+                    _col("tenant_id", is_pk=True, distinct_count_est=3),
+                    _col("order_id", is_pk=True, distinct_count_est=100),
+                    # Low-card composite FK cols (2..20) that must be excluded from Q-P4-ENUM
+                    _col("cust_tenant_id", distinct_count_est=3),
+                    _col("customer_id", distinct_count_est=15),
+                    _col("prod_tenant_id", distinct_count_est=3),
+                    _col("product_id", distinct_count_est=10),
+                    _col("order_status", distinct_count_est=4, format_shape="CODE_UPPER"),
+                    _col("supervisor_id", distinct_count_est=5),
+                ],
+            ),
+            TableProfile(
+                table_id="erp:regions",
+                table_name="regions",
+                row_count_est=5,
+                columns=[
+                    _col("region_id", is_pk=True, distinct_count_est=5),
+                    _col("cust_ref", fk_ref="customers.customer_id", distinct_count_est=5),
+                ],
+            ),
+        ],
+        pk_containment_overlaps=[
+            # Two distinct composite FKs from orders sharing tenant-style columns, plus a duplicate
+            PkContainmentOverlap(
+                left_source_id="erp",
+                left_table_id="erp:orders",
+                left_col="customer_id",
+                left_cols=["cust_tenant_id", "customer_id"],
+                right_source_id="erp",
+                right_table_id="erp:customers",
+                right_col="customer_id",
+                right_cols=["tenant_id", "customer_id"],
+                overlap_ratio=0.95,
+                compared_hashes=50,
+                edge_kind="composite_fk",
+                confidence_tier="HIGH",
+            ),
+            PkContainmentOverlap(
+                left_source_id="erp",
+                left_table_id="erp:orders",
+                left_col="customer_id",
+                left_cols=["cust_tenant_id", "customer_id"],
+                right_source_id="erp",
+                right_table_id="erp:customers",
+                right_col="customer_id",
+                right_cols=["tenant_id", "customer_id"],
+                overlap_ratio=0.80,
+                compared_hashes=50,
+                edge_kind="composite_fk",
+                confidence_tier="MEDIUM",
+            ),
+            PkContainmentOverlap(
+                left_source_id="erp",
+                left_table_id="erp:orders",
+                left_col="product_id",
+                left_cols=["prod_tenant_id", "product_id"],
+                right_source_id="erp",
+                right_table_id="erp:products",
+                right_col="product_id",
+                right_cols=["tenant_id", "product_id"],
+                overlap_ratio=0.92,
+                compared_hashes=50,
+                edge_kind="composite_fk",
+                confidence_tier="HIGH",
+            ),
+            # Same-table self_table_hierarchy hint must be skipped cleanly
+            PkContainmentOverlap(
+                left_source_id="erp",
+                left_table_id="erp:orders",
+                left_col="supervisor_id",
+                left_cols=["supervisor_id"],
+                right_source_id="erp",
+                right_table_id="erp:orders",
+                right_col="order_id",
+                right_cols=["order_id"],
+                overlap_ratio=1.0,
+                compared_hashes=5,
+                edge_kind="self_table_hierarchy",
+                confidence_tier="HIGH",
+            ),
+        ],
+    )
+    qs, meta = survey_modeling_hints([prof], max_questions=None)
+    p4_qids = [q.question_id for q in qs if q.question_id.startswith("Q-P4-ENUM-")]
+    assert meta["P4"] >= 1
+    assert any("order_status" in qid for qid in p4_qids)
+    # Every composite FK column (both leading tenant cols and trailing FK cols) excluded from Q-P4-ENUM
+    for fk_col in ("cust_tenant_id", "customer_id", "prod_tenant_id", "product_id"):
+        assert not any(fk_col in qid for qid in p4_qids), f"Leaked composite FK col {fk_col}: {p4_qids}"

@@ -10,7 +10,13 @@ from typing import Literal
 
 from opendv.models.project import EvolutionLockSpec
 from opendv.models.sources import ColumnProfile, SourceProfile
-from opendv.models.vault_ir import DraftVaultIR, PredicateNode, hub_canonical_bk_cols
+from opendv.models.vault_ir import (
+    DraftField,
+    DraftVaultIR,
+    PredicateNode,
+    hub_canonical_bk_cols,
+    map_sql_to_portable_type,
+)
 from opendv.models.vault_ir_certified import (
     CertifiedHubSpec,
     CertifiedLinkSpec,
@@ -272,18 +278,100 @@ def promote_draft_to_certified(
             if sat.parent_name in hub_names
             else f"hk_{sat.parent_name.removeprefix('lnk_').removeprefix('t_lnk_')}"
         )
-        bitemp_col = sat.applied_dts_col if (sat.is_bitemporal and sat.applied_dts_col) else None
-        sat_attrs = (
-            [a for a in sat.attributes if a.name != bitemp_col]
-            if bitemp_col
-            else list(sat.attributes)
-        )
         sat_cmaps = sb0.col_mappings if sb0 is not None else {}
+        applied_excl: set[str] = set()
+        if sat.applied_dts_col:
+            applied_excl = {
+                sat.applied_dts_col,
+                sat_cmaps.get(sat.applied_dts_col, sat.applied_dts_col),
+            }
+        sat_attrs = [
+            a
+            for a in sat.attributes
+            if a.name not in applied_excl and sat_cmaps.get(a.name, a.name) not in applied_excl
+        ]
+        attr_names = {a.name for a in sat_attrs}
+        rev_cmaps = {
+            src_c: canon_c
+            for sb in sat.source_bindings
+            for canon_c, src_c in sb.col_mappings.items()
+        }
+        eff_cdks = list(
+            dict.fromkeys(
+                rev_cmaps[cdk] if (cdk not in attr_names and cdk in rev_cmaps) else cdk
+                for cdk in sat.child_dependent_keys
+            )
+        )
+        if sat.sat_kind == "MAS" or eff_cdks:
+            cdk_set = set(eff_cdks)
+            updated_attrs: list[DraftField] = [
+                (
+                    a.model_copy(update={"nullable": False})
+                    if (a.name in cdk_set and a.nullable)
+                    else a
+                )
+                for a in sat_attrs
+            ]
+            seen_attrs = {a.name for a in updated_attrs}
+            for cdk in eff_cdks:
+                if cdk in seen_attrs:
+                    continue
+                src_col: ColumnProfile | None = None
+                for bs in sat.source_bindings:
+                    mapped_name = bs.col_mappings.get(cdk, cdk)
+                    src_col = col_idx.get((bs.table_id, mapped_name)) or col_idx.get(
+                        (bs.table_id, cdk)
+                    )
+                    if src_col is None:
+                        m_cf = mapped_name.casefold()
+                        src_col = next(
+                            (
+                                c
+                                for (tid_k, cname_k), c in col_idx.items()
+                                if tid_k == bs.table_id and cname_k.casefold() == m_cf
+                            ),
+                            None,
+                        )
+                    if src_col is not None:
+                        break
+                updated_attrs.insert(
+                    0,
+                    DraftField(
+                        name=cdk,
+                        logical_type=(
+                            map_sql_to_portable_type(src_col.sql_type)
+                            if src_col is not None
+                            else "UTF8_STRING"
+                        ),
+                        nullable=False,
+                        is_pii=False,
+                        classification_tag="CDK",
+                    ),
+                )
+                seen_attrs.add(cdk)
+            sat_attrs = updated_attrs
+        cdk_src_by_table: dict[str, dict[str, str]] = {}
+        for bs in sat.source_bindings:
+            extra_cmaps = dict(bs.col_mappings)
+            tbl_cols_set = profile_cols_by_table.get(bs.table_id, set())
+            for cdk in eff_cdks:
+                if cdk not in extra_cmaps and tbl_cols_set:
+                    if cdk in tbl_cols_set:
+                        extra_cmaps[cdk] = cdk
+                    elif (
+                        m_ci := next(
+                            (cn for cn in tbl_cols_set if cn.casefold() == cdk.casefold()),
+                            None,
+                        )
+                    ) is not None:
+                        extra_cmaps[cdk] = m_ci
+            cdk_src_by_table[bs.table_id] = extra_cmaps
+        eff_cmaps = cdk_src_by_table.get(tbl_id, sat_cmaps)
         payload_cols = sorted(
-            {sat_cmaps.get(a.name, a.name) for a in sat_attrs}
+            {eff_cmaps.get(a.name, a.name) for a in sat_attrs}
             | (
-                {sat_cmaps.get(cdk, cdk) for cdk in sat.child_dependent_keys}
-                if (sat.sat_kind == "MAS" or bool(sat.child_dependent_keys))
+                {eff_cmaps.get(cdk, cdk) for cdk in eff_cdks}
+                if (sat.sat_kind == "MAS" or bool(eff_cdks))
                 else set()
             )
         )
@@ -306,11 +394,38 @@ def promote_draft_to_certified(
         )
         s_zone: ZoneId = "Z3" if is_sal_esat else "Z2"
         sat_dedup = list(dedup_map.get(sat.sat_name, ()))
+        ref_hub = hub_cert_by_name.get(sat.parent_name)
+        for bs in sat.source_bindings:
+            tbl_recs = hub_recipes_by_table.setdefault(bs.table_id, [])
+            if ref_hub is not None and not any(r.target_col == parent_hk for r in tbl_recs):
+                tbl_cols = profile_cols_by_table.get(bs.table_id, set())
+                cand = next(
+                    (
+                        hb.hash_recipe
+                        for hb in ref_hub.source_bindings
+                        if hb.hash_recipe is not None
+                        and (
+                            not tbl_cols
+                            or all(c in tbl_cols for c in hb.hash_recipe.source_columns)
+                        )
+                    ),
+                    None,
+                )
+                if cand is None and ref_hub.hash_recipe is not None:
+                    resolved = [
+                        bs.col_mappings.get(c, c) for c in ref_hub.hash_recipe.source_columns
+                    ]
+                    if not tbl_cols or all(c in tbl_cols for c in resolved):
+                        cand = ref_hub.hash_recipe.model_copy(
+                            update={"source_columns": resolved, "key_columns": resolved}
+                        )
+                if cand is not None:
+                    tbl_recs.append(cand)
         bindings_s = [
             SourceBindingSpec(
                 source_id=bs.source_id,
                 table_id=bs.table_id,
-                col_mappings=dict(bs.col_mappings),
+                col_mappings=cdk_src_by_table.get(bs.table_id, dict(bs.col_mappings)),
                 hash_recipe=sat_recipe,
                 load_semantics=LoadSemanticsSpec(
                     source_table_id=bs.table_id,
@@ -350,7 +465,7 @@ def promote_draft_to_certified(
                 is_bitemporal=sat.is_bitemporal,
                 applied_dts_col=sat.applied_dts_col,
                 load_mode=sat.load_mode,
-                child_dependent_keys=list(sat.child_dependent_keys),
+                child_dependent_keys=eff_cdks,
                 driving_keys=list(sat.driving_keys),
                 immutable_payload_fields=list(sat.immutable_payload_fields),
                 attributes=sat_attrs,

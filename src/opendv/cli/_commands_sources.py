@@ -79,6 +79,20 @@ def source_attach(
     options_json: OptionsJsonOpt = None,
     secret_ref: SecretRefsOpt = None,
     wave: Annotated[str | None, typer.Option("--wave", help="Target OPEN wave identifier.")] = None,
+    sidecar: Annotated[
+        list[Path] | None,
+        typer.Option(
+            "--sidecar",
+            help="Repeatable CSV/XLSX/Markdown data-dictionary sidecar path.",
+        ),
+    ] = None,
+    include_catalog_comments: Annotated[
+        bool,
+        typer.Option(
+            "--include-catalog-comments",
+            help="Extract table/column comments from catalog or DDL metadata.",
+        ),
+    ] = False,
 ) -> None:
     """Attach and profile a data/document source for a project."""
 
@@ -92,6 +106,8 @@ def source_attach(
             selected_tables=parse_csv_list(selected_tables),
             profile_timeout_seconds=profile_timeout,
             wave_id=wave,
+            sidecar_paths=[str(p) for p in (sidecar or ())],
+            include_catalog_comments=include_catalog_comments,
         )
         return client.attach_source(project, req)
 

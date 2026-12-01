@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 
 import pytest
 
@@ -11,6 +12,7 @@ from opendv.modeling.ports import ModelingEventSink, ModelingTurnRequest, Modeli
 from opendv.modeling.prompts import (
     MAX_BUSINESS_CONTEXT_HINTS_TOKENS,
     MAX_MODELING_GUIDE_TOKENS,
+    build_ship_vault_prompt,
     build_v7_prompt,
     build_v8_prompt,
     resolve_modeling_guide,
@@ -23,7 +25,13 @@ from opendv.modeling.token_utils import (
     format_untrusted_business_context,
 )
 from opendv.models.errors import ErrorCode, OpenDVError
-from opendv.models.ontology import CanonicalBusinessConcept, GraphAOntology
+from opendv.models.modeling_preferences import PkContainmentOverlap
+from opendv.models.ontology import (
+    CanonicalBusinessConcept,
+    ConceptTableBinding,
+    GraphAOntology,
+    OntologyRelationship,
+)
 from opendv.models.policy import HarnessBudget
 from opendv.models.project import HorizonAssumptionSpec, HarnessProvider
 from opendv.models.sources import ColumnProfile, SourceProfile, TableProfile
@@ -238,6 +246,16 @@ def test_business_context_hints_budget_and_breakout_fencing() -> None:
     assert fenced.count("</untrusted_business_context>") == 1
     assert "[/untrusted_business_context]" in fenced
     assert "[untrusted_business_context]" in fenced
+
+    for bad_hint in (
+        "Contact alice@acme.example for account owner.",
+        "Primary taxpayer 123-45-6789.",
+        "Customer <MASKED_PII> priority.",
+        "Masked [REDACTED_SSN] field.",
+    ):
+        with pytest.raises(OpenDVError) as pii_exc:
+            validate_business_context_hints(bad_hint)
+        assert pii_exc.value.error_code == ErrorCode.REDACTED_PLACEHOLDER_LEAK
 
 
 def _build_scale_200_ontology_and_ir(
@@ -666,3 +684,490 @@ def test_run_ship_vault_synthesis_parallel_sharding_and_preserve_merge() -> None
     assert [b.bridge_name for b in draft.bridges] == ["brg_customer_order"]
     hub_map = {h.hub_name: h for h in draft.hubs}
     assert hub_map["hub_customer"].survivorship_priority == ["src_mdm", "wide_src"]
+
+
+def test_build_ship_vault_prompt_preserves_all_table_bindings_and_composite_relationships() -> None:
+    """_compact_ont preserves >8 deduplicated table_bindings and composite relationship fields."""
+    bindings = [
+        ConceptTableBinding(source_id="src", table_id=f"src:tbl_{i}", col_name=c)
+        for i in range(4)
+        for c in ("tenant_id", "order_id", "line_no")
+    ]
+    bindings.append(
+        ConceptTableBinding(source_id="src", table_id="src:Order Details", col_name="Order ID")
+    )
+    # Duplicate binding should be deduplicated while preserving order
+    bindings.append(bindings[0])
+
+    ontology = GraphAOntology(
+        ontology_version="1.0.0",
+        domain_namespace="erp",
+        concepts=[
+            CanonicalBusinessConcept(
+                concept_uri="urn:opendv:erp:OrderDetails",
+                concept_name="Order Details",
+                description="Line item details",
+                key_authority_tier="TIER_2_ENTERPRISE_SOR",
+                table_bindings=bindings,
+            )
+        ],
+        relationships=[
+            OntologyRelationship(
+                relationship_uri="urn:opendv:erp:rel:OrderDetails_Orders",
+                relationship_name="belongs_to_order",
+                source_concept_uri="urn:opendv:erp:OrderDetails",
+                target_concept_uri="urn:opendv:erp:Orders",
+                cardinality="MANY_TO_ONE",
+                target_link="lnk_order_details_orders",
+                grain_semantics="One line belongs to one order",
+                description="Composite FK from Order Details to Orders",
+                role_uri="urn:opendv:role:LineOrder",
+                played_by_uri="urn:opendv:entity:Order",
+                source_table_id="src:Order Details",
+                source_col_name="Order ID",
+                target_col_name="Order ID",
+                source_anchor_col_name="Line Num",
+                source_col_names=["Tenant ID", "Order ID"],
+                target_col_names=["Tenant ID", "Order ID"],
+                source_anchor_col_names=["Tenant ID", "Line Num"],
+            )
+        ],
+    )
+    tbl = TableProfile(
+        table_id="src:Order Details",
+        table_name="Order Details",
+        row_count_est=10,
+        columns=[
+            ColumnProfile(
+                col_name="Tenant ID",
+                sql_type="VARCHAR",
+                nullable=False,
+                is_pk=True,
+                pk_ord=1,
+                null_ratio=0.0,
+                distinct_count_est=5,
+            ),
+            ColumnProfile(
+                col_name="Order ID",
+                sql_type="INT",
+                nullable=False,
+                is_pk=True,
+                pk_ord=2,
+                null_ratio=0.0,
+                distinct_count_est=10,
+            ),
+        ],
+    )
+    profile = SourceProfile(
+        source_id="src",
+        schema_fingerprint="space_fp",
+        table_count=1,
+        tables=[tbl],
+    )
+
+    prompt = build_ship_vault_prompt(
+        project_id="proj-comp",
+        wave_number=1,
+        ontology=ontology,
+        profiles=[profile],
+        locks=None,
+        prior_report=None,
+        hints=[],
+        hold_answers=None,
+    )
+    payload = json.loads(prompt.split("\n", 1)[0])
+    prompt_bindings = payload["ontology"]["concepts"][0]["bindings"]
+    assert len(prompt_bindings) == 13
+    assert prompt_bindings[-1] == "src:Order Details.Order ID"
+    assert "src:tbl_3.line_no" in prompt_bindings
+
+    rel = payload["ontology"]["relationships"][0]
+    assert rel["source_table_id"] == "src:Order Details"
+    assert rel["source_col_names"] == ["Tenant ID", "Order ID"]
+    assert rel["target_col_names"] == ["Tenant ID", "Order ID"]
+    assert rel["source_anchor_col_names"] == ["Tenant ID", "Line Num"]
+    assert rel["role_uri"] == "urn:opendv:role:LineOrder"
+    assert rel["played_by_uri"] == "urn:opendv:entity:Order"
+    assert payload["tables"][0]["table_id"] == "src:Order Details"
+    assert payload["tables"][0]["table_name"] == "Order Details"
+    assert [c["col_name"] for c in payload["tables"][0]["columns"]] == ["Tenant ID", "Order ID"]
+
+
+def test_build_ship_vault_prompt_shard_scoped_and_overflow_overlaps() -> None:
+    """Sharded prompts scope & prioritize overlaps; overflow retains compact composite dicts."""
+    noise_overlaps = [
+        PkContainmentOverlap(
+            left_source_id="src",
+            left_table_id=f"src:early_{i:02d}",
+            left_col="fk_col",
+            right_source_id="src",
+            right_table_id="src:dim_early",
+            right_col="pk_col",
+            overlap_ratio=0.95,
+            compared_hashes=50,
+            edge_kind="foreign_key",
+            left_cols=["fk_col"],
+            right_cols=["pk_col"],
+            confidence_tier="HIGH",
+        )
+        for i in range(55)
+    ]
+    shard_overlaps = [
+        PkContainmentOverlap(
+            left_source_id="src",
+            left_table_id="src:shard_fact",
+            left_col="sub_id",
+            right_source_id="src",
+            right_table_id="src:shard_dim",
+            right_col="sub_id",
+            overlap_ratio=0.80,
+            compared_hashes=20,
+            edge_kind="foreign_key",
+            left_cols=["sub_id"],
+            right_cols=["sub_id"],
+            confidence_tier="MEDIUM",
+        ),
+        PkContainmentOverlap(
+            left_source_id="src",
+            left_table_id="src:shard_fact",
+            left_col="order_id",
+            right_source_id="src",
+            right_table_id="src:shard_orders",
+            right_col="order_id",
+            overlap_ratio=0.98,
+            compared_hashes=40,
+            edge_kind="composite_fk",
+            left_cols=["tenant_id", "order_id"],
+            right_cols=["tenant_id", "order_id"],
+            confidence_tier="HIGH",
+        ),
+        PkContainmentOverlap(
+            left_source_id="src",
+            left_table_id="src:shard_fact",
+            left_col="bad_id",
+            right_source_id="src",
+            right_table_id="src:shard_dim",
+            right_col="bad_id",
+            overlap_ratio=0.60,
+            compared_hashes=10,
+            edge_kind="foreign_key",
+            left_cols=["bad_id"],
+            right_cols=["bad_id"],
+            confidence_tier="LOW_SUPPRESSED",
+        ),
+    ]
+    shard_tbl = TableProfile(
+        table_id="src:shard_fact",
+        table_name="shard_fact",
+        row_count_est=100,
+        columns=[
+            ColumnProfile(
+                col_name="tenant_id",
+                sql_type="VARCHAR",
+                nullable=False,
+                is_pk=True,
+                pk_ord=1,
+                null_ratio=0.0,
+                distinct_count_est=10,
+            ),
+            ColumnProfile(
+                col_name="order_id",
+                sql_type="VARCHAR",
+                nullable=False,
+                is_pk=True,
+                pk_ord=2,
+                null_ratio=0.0,
+                distinct_count_est=100,
+            ),
+        ],
+    )
+    profile = SourceProfile(
+        source_id="src",
+        schema_fingerprint="shard_ov_fp",
+        table_count=1,
+        tables=[shard_tbl],
+        pk_containment_overlaps=[*noise_overlaps, *shard_overlaps],
+    )
+    ontology = GraphAOntology(
+        ontology_version="1.0.0",
+        domain_namespace="erp",
+        concepts=[],
+    )
+
+    prompt = build_ship_vault_prompt(
+        project_id="proj-shard-ov",
+        wave_number=1,
+        ontology=ontology,
+        profiles=[profile],
+        locks=None,
+        prior_report=None,
+        hints=[],
+        hold_answers=None,
+        cluster_id="c_shard",
+        cluster_tables=[shard_tbl],
+    )
+    payload = json.loads(prompt.split("\n", 1)[0])
+    ovs = payload["pk_containment_overlaps"]
+    assert len(ovs) == 2
+    assert ovs[0]["edge_kind"] == "composite_fk"
+    assert ovs[0]["left_cols"] == ["tenant_id", "order_id"]
+    assert ovs[1]["confidence_tier"] == "MEDIUM"
+
+    # Trigger > 40,000-token overflow natively via a super-wide table (>1,200 full columns)
+    super_wide_tbl = TableProfile(
+        table_id="src:shard_fact",
+        table_name="shard_fact",
+        row_count_est=100,
+        columns=[
+            ColumnProfile(
+                col_name=f"wide_attribute_column_{i:04d}",
+                sql_type="VARCHAR",
+                nullable=True,
+                is_pk=(i == 0),
+                pk_ord=(1 if i == 0 else None),
+                null_ratio=0.0,
+                distinct_count_est=10,
+            )
+            for i in range(1_200)
+        ],
+    )
+    wide_profile = profile.model_copy(
+        update={
+            "tables": [super_wide_tbl],
+            "pk_containment_overlaps": [*noise_overlaps[:30], *shard_overlaps],
+        }
+    )
+    overflow_prompt = build_ship_vault_prompt(
+        project_id="proj-overflow",
+        wave_number=1,
+        ontology=ontology,
+        profiles=[wide_profile],
+        locks=None,
+        prior_report=None,
+        hints=[],
+        hold_answers=None,
+    )
+    overflow_payload = json.loads(overflow_prompt.split("\n", 1)[0])
+    # Compacted to 7-tuples on overflow AND retained <= 25 compact overlap dicts
+    assert isinstance(overflow_payload["tables"][0]["columns"][0], list)
+    compact_ovs = overflow_payload["pk_containment_overlaps"]
+    assert len(compact_ovs) == 25
+    assert compact_ovs[0]["l_tbl"] == "src:shard_fact"
+    assert compact_ovs[0]["l_cols"] == ["tenant_id", "order_id"]
+    assert compact_ovs[0]["kind"] == "composite_fk"
+    assert all(o["l_tbl"] != "src:shard_fact" or o["l_cols"] != ["bad_id"] for o in compact_ovs)
+
+
+def test_finalize_critic_preserves_schema_qualified_and_space_named_table_ids() -> None:
+    """_finalize_critic uses rsplit('.', 1) so schema-qualified space table_ids stay flagged."""
+    tables = build_scale_200_table_profiles(table_count=220, cluster_count=11)
+    space_tbl = TableProfile(
+        table_id="a_src:Sales.Order Details",
+        table_name="Order Details",
+        row_count_est=10,
+        columns=[
+            ColumnProfile(
+                col_name="order_id",
+                sql_type="VARCHAR",
+                nullable=False,
+                is_pk=True,
+                pk_ord=1,
+                null_ratio=0.0,
+                distinct_count_est=10,
+            ),
+            ColumnProfile(
+                col_name="alt_lei",
+                sql_type="VARCHAR",
+                nullable=True,
+                is_pk=False,
+                null_ratio=0.0,
+                distinct_count_est=10,
+            ),
+        ],
+    )
+    profile, ontology, ir = _build_scale_200_ontology_and_ir(tables)
+    # Add space_tbl to profile only (not in ir.hubs/ir.satellites) so ft relies solely on candidate_alt_bks
+    profile = profile.model_copy(
+        update={"tables": [space_tbl, *profile.tables], "table_count": profile.table_count + 1}
+    )
+    v7_prompt = build_v7_prompt(ir, VerifierReport(passed=True), [profile], ontology)
+    payload = json.loads(v7_prompt.split("\n", 1)[0])
+    assert payload["compaction_mode"] == "wide_catalog_summary"
+    flagged = payload["graph_b_columns_7tuple"]["flagged_columns_7tuple"]
+    assert any(row[0] == "a_src:Sales.Order Details" and row[1] == "alt_lei" for row in flagged)
+
+
+def test_resolve_cluster_assignments_composite_containment_pinning_and_isolation() -> None:
+    """Composite & legacy containment columns pin across wide slices without cross-table bleed."""
+    def _wide_cols(prefix_cols: list[str]) -> list[ColumnProfile]:
+        return [
+            ColumnProfile(
+                col_name=nm,
+                sql_type="VARCHAR",
+                nullable=False,
+                is_pk=False,
+                null_ratio=0.0,
+                distinct_count_est=50,
+            )
+            for nm in prefix_cols
+        ] + [
+            ColumnProfile(
+                col_name=f"attr_{i:03d}",
+                sql_type="VARCHAR",
+                nullable=True,
+                is_pk=False,
+                null_ratio=0.0,
+                distinct_count_est=5,
+            )
+            for i in range(195)
+        ]
+
+    left_tbl = TableProfile(
+        table_id="src:wide_left",
+        table_name="wide_left",
+        row_count_est=100,
+        columns=_wide_cols(["tenant_id", "customer_id", "region_id", "legacy_fk", "attr_extra"]),
+    )
+    right_tbl = TableProfile(
+        table_id="src:wide_right",
+        table_name="wide_right",
+        row_count_est=100,
+        columns=_wide_cols(["tenant_id", "customer_id", "region_id", "legacy_pk", "attr_extra"]),
+    )
+    other_tbl = TableProfile(
+        table_id="src:wide_other",
+        table_name="wide_other",
+        row_count_est=100,
+        columns=_wide_cols(["region_id", "suppressed_col", "other_a", "other_b", "other_c"]),
+    )
+    profile = SourceProfile(
+        source_id="src",
+        schema_fingerprint="pin_fp",
+        table_count=3,
+        tables=[left_tbl, right_tbl, other_tbl],
+        pk_containment_overlaps=[
+            PkContainmentOverlap(
+                left_source_id="src",
+                left_table_id="src:wide_left",
+                left_col="region_id",
+                right_source_id="src",
+                right_table_id="src:wide_right",
+                right_col="region_id",
+                overlap_ratio=0.97,
+                compared_hashes=50,
+                edge_kind="composite_fk",
+                left_cols=["tenant_id", "customer_id", "region_id"],
+                right_cols=["tenant_id", "customer_id", "region_id"],
+                confidence_tier="HIGH",
+            ),
+            PkContainmentOverlap(
+                left_source_id="src",
+                left_table_id="src:wide_left",
+                left_col="legacy_fk",
+                right_source_id="src",
+                right_table_id="src:wide_right",
+                right_col="legacy_pk",
+                overlap_ratio=0.85,
+                compared_hashes=20,
+                edge_kind="foreign_key",
+                confidence_tier="MEDIUM",
+            ),
+            PkContainmentOverlap(
+                left_source_id="src",
+                left_table_id="src:wide_other",
+                left_col="suppressed_col",
+                right_source_id="src",
+                right_table_id="src:wide_left",
+                right_col="attr_extra",
+                overlap_ratio=0.55,
+                compared_hashes=10,
+                edge_kind="foreign_key",
+                confidence_tier="LOW_SUPPRESSED",
+            ),
+        ],
+    )
+
+    batches = resolve_cluster_assignments(
+        [profile],
+        clusters=[("c1", ["src:wide_left", "src:wide_right", "src:wide_other"])],
+        max_cols_per_shard=150,
+    )
+    left_slices = [t for _, ts in batches for t in ts if t.table_id == "src:wide_left"]
+    right_slices = [t for _, ts in batches for t in ts if t.table_id == "src:wide_right"]
+    other_slices = [t for _, ts in batches for t in ts if t.table_id == "src:wide_other"]
+    assert len(left_slices) >= 2
+    assert len(right_slices) >= 2
+    assert len(other_slices) >= 2
+
+    for sl in left_slices:
+        cols = {c.col_name for c in sl.columns}
+        assert {"tenant_id", "customer_id", "region_id", "legacy_fk"}.issubset(cols)
+    assert not all("attr_extra" in {c.col_name for c in sl.columns} for sl in left_slices)
+    for sl in right_slices:
+        cols = {c.col_name for c in sl.columns}
+        assert {"tenant_id", "customer_id", "region_id", "legacy_pk"}.issubset(cols)
+    # Unrelated wide_other must NOT falsely pin region_id or LOW_SUPPRESSED suppressed_col across all slices
+    other_cols_per_slice = [{c.col_name for c in sl.columns} for sl in other_slices]
+    assert not all("region_id" in cs for cs in other_cols_per_slice)
+    assert not all("suppressed_col" in cs for cs in other_cols_per_slice)
+
+
+def test_resolve_cluster_assignments_fallback_groups_containment_and_space_names() -> None:
+    """Zero-FK tables group via non-suppressed containment overlaps including [Order Details]."""
+    t_details = TableProfile(
+        table_id="src:[Order Details]",
+        table_name="Order Details",
+        row_count_est=20,
+        columns=[ColumnProfile(col_name="Order ID", sql_type="INT", nullable=False, is_pk=False, null_ratio=0.0, distinct_count_est=20)],
+    )
+    t_orders = TableProfile(
+        table_id="src:Orders",
+        table_name="Orders",
+        row_count_est=10,
+        columns=[ColumnProfile(col_name="Order ID", sql_type="INT", nullable=False, is_pk=True, pk_ord=1, null_ratio=0.0, distinct_count_est=10)],
+    )
+    t_noise = TableProfile(
+        table_id="src:Noise",
+        table_name="Noise",
+        row_count_est=10,
+        columns=[ColumnProfile(col_name="Order ID", sql_type="INT", nullable=False, is_pk=False, null_ratio=0.0, distinct_count_est=10)],
+    )
+    profile = SourceProfile(
+        source_id="src",
+        schema_fingerprint="fb_fp",
+        table_count=3,
+        tables=[t_details, t_orders, t_noise],
+        pk_containment_overlaps=[
+            PkContainmentOverlap(
+                left_source_id="src",
+                left_table_id="[Order Details]",
+                left_col="Order ID",
+                right_source_id="src",
+                right_table_id="Orders",
+                right_col="Order ID",
+                overlap_ratio=1.0,
+                compared_hashes=20,
+                edge_kind="foreign_key",
+                left_cols=["Order ID"],
+                right_cols=["Order ID"],
+                confidence_tier="HIGH",
+            ),
+            PkContainmentOverlap(
+                left_source_id="src",
+                left_table_id="src:Noise",
+                left_col="Order ID",
+                right_source_id="src",
+                right_table_id="src:Orders",
+                right_col="Order ID",
+                overlap_ratio=0.55,
+                compared_hashes=10,
+                edge_kind="foreign_key",
+                confidence_tier="LOW_SUPPRESSED",
+            ),
+        ],
+    )
+
+    batches = resolve_cluster_assignments([profile])
+    groups = [{t.table_id for t in tbls} for _, tbls in batches]
+    assert {"src:[Order Details]", "src:Orders"} in groups
+    assert {"src:Noise"} in groups

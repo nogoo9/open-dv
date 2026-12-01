@@ -1,0 +1,11 @@
+src/opendv/api/static/
+web/src/api/types.generated.ts
+web/dist/
+apps/opendv-website/dist/
+.venv/
+node_modules/
+tests/fixtures/
+data/
+vectors/
+.dev/
+concepts_brief.md

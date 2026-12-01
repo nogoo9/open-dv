@@ -103,6 +103,8 @@ Statelessly profile sources, compute PK containment, and survey modeling hints.
 | `--no-real-row-proving` | `boolean` | no | `False` | Disable real-row proving capture. |
 | `--max-questions` | `integer` | no | `5` | Max clarification survey questions (0 returns all remaining). |
 | `--questions-offset` | `integer` | no | `0` | Zero-based pagination offset for questions. |
+| `--sidecar` | `string` | no | — | Repeatable CSV/XLSX/Markdown data-dictionary sidecar path. |
+| `--include-catalog-comments` | `boolean` | no | `False` | Extract table/column comments from catalog or DDL metadata. |
 | `--out` | `path` | no | — | Write ProfileBundle JSON to file. |
 
 ### `opendv model run`
@@ -239,6 +241,27 @@ Install/verify a FIBO Pack v2 file locally and audit/repin project drift.
 | `--check-project` | `string` | no | — | Audit committed FIBO mappings in project_id. |
 | `--apply-repin` | `boolean` | no | `False` | Apply non-breaking replacement repins (requires --check-project). |
 
+### `opendv ontology glossary`
+
+Stateless glossary packet/validation/approval (Mode 1) or managed steward gate (Mode 2).
+
+- **HTTP Route:** `POST /api/v1/projects/{project_id}/ontology/glossary/bootstrap`
+
+| Option | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `--action` | `string` | yes | — | Mode 1: emit-packet|validate|approve. Mode 2 (--project): bootstrap|approve|reject|confirm. |
+| `--project` | `string` | no | — | Optional project ID for managed Mode-2 lifecycle. |
+| `--mode` | `string` | no | `cold_start` | Bootstrap mode: cold_start or additive_patch. |
+| `--profile` | `path` | no | — | Path to ProfileBundle JSON (Mode 1). |
+| `--existing-glossary` | `path` | no | — | Existing glossary YAML for Wave-2 packet emit. |
+| `--draft-in` | `path` | no | — | Path to draft glossary YAML or GlossaryDraftBundle JSON. |
+| `--expected-sha256` | `string` | no | — | Expected draft/patch/glossary SHA-256. |
+| `--feedback` | `string` | no | — | Steward rejection feedback (Mode 2 --action reject). |
+| `--approved-by` | `string` | no | `steward` | Steward actor identifier. |
+| `--approve-patch` | `boolean` | no | `False` | Approve staged Wave-2 GlossaryPatchProposal. |
+| `--out` | `path` | no | — | Output file path (JSON or canonical YAML on Mode-1 approve). |
+| `--wait` | `boolean` | no | `False` | Poll resumed Step-4 Phase-B run until terminal/hold. |
+
 ### `opendv ontology ground`
 
 Ground table columns or unstructured documents against FIBO Pack v2 or a YAML glossary.
@@ -247,14 +270,43 @@ Ground table columns or unstructured documents against FIBO Pack v2 or a YAML gl
 
 | Option | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
-| `--project` | `string` | no | — | Project identifier (mutually exclusive with --input). |
-| `--input` | `string` | no | — | Path to GroundingRequest JSON file (mutually exclusive with --project). |
-| `--knowledge-source` | `string` | no | — | Knowledge source: fibo or glossary (inferred as glossary when --glossary is set). |
+| `--project` | `string` | no | — | Project identifier (mutually exclusive with --input and --profile). |
+| `--input` | `string` | no | — | Path to GroundingRequest JSON (mutually exclusive with --project/--profile). |
+| `--profile` | `path` | no | — | Path to ProfileBundle JSON (Mode-1 stateless; exclusive of --project/--input). |
+| `--knowledge-source` | `string` | no | — | Knowledge source: auto, fibo, or glossary (inferred as glossary when --glossary is set). |
 | `--fibo-pack` | `string` | no | — | Path to custom FIBO Pack v2 JSON file. |
-| `--glossary` | `string` | no | — | Path to YAML glossary file (required with --knowledge-source glossary). |
+| `--glossary` | `string` | no | — | Path to pinned YAML glossary file. |
 | `--mode` | `string` | no | — | Execution mode: agentic or deterministic_only. |
 | `--skip-reason` | `string` | no | — | Required rationale when --mode deterministic_only. |
 | `--doc` | `string` | no | — | Repeatable local document path (.pdf, .docx, .md, .txt) for document grounding. |
+| `--emit-rerank-packets` | `path` | no | — | Emit packed MultiTableRerankBatch JSON and exit without LLM calls. |
+| `--rerank-results` | `path` | no | — | Finalize Mode-1 grounding from RerankResultBundle JSON. |
+| `--out` | `path` | no | — | Write GroundingResponse JSON to file. |
+
+### `opendv ontology project`
+
+Statelessly project GroundingResponse + ProfileBundle into GraphAOntology YAML.
+
+- **Execution:** Local / In-process
+
+| Option | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `--grounding` | `path` | yes | — | Path to GroundingResponse JSON file. |
+| `--profile` | `path` | yes | — | Path to ProfileBundle JSON from `opendv model profile`. |
+| `--existing-ontology` | `path` | no | — | Optional existing GraphAOntology YAML file. |
+| `--glossary` | `path` | no | — | Optional pinned glossary YAML file. |
+| `--fibo-pack` | `path` | no | — | Optional custom FIBO Pack v2 JSON file. |
+| `--out` | `path` | no | — | Write projected GraphAOntology YAML to file. |
+
+### `opendv ontology spec`
+
+Emit Layer-1 glossary, work-packet, description, and containment JSON schemas.
+
+- **Execution:** Local / In-process
+
+| Option | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `--part` | `string` | no | `all` | Spec subset: all, glossary, packets, descriptions, or containment. |
 
 ### `opendv ontology validate`
 
@@ -396,6 +448,7 @@ Initialize a new Open-DV project.
 | `--workspace-seed` | `string` | no | — |  |
 | `--baseline` | `string` | no | — | Baseline ontology file. |
 | `--baseline-format` | `string` | no | `yaml` |  |
+| `--domain-mode` | `choice` | no | `fibo` | Project domain grounding mode: fibo, glossary, or arbitrary. |
 
 ### `opendv project lease list`
 
@@ -443,6 +496,7 @@ Atomically patch per-project execution, modeling, hints, proving, or glossary se
 | `--max-tokens` | `integer` | no | — | Max token budget per run (>= 1). |
 | `--timeout-seconds` | `integer` | no | — | Per-turn timeout in seconds (1..7200). |
 | `--discovery-mode` | `choice` | no | — | Default Step 4 ontology discovery mode. |
+| `--domain-mode` | `choice` | no | — | Domain grounding mode: fibo, glossary, or arbitrary. |
 | `--model-override` | `string` | no | — | Set TARGET=MODEL override (repeatable). |
 | `--clear-model-override` | `string` | no | — | Clear TARGET model override (repeatable). |
 | `--glossary` | `path` | no | — | Path to YAML glossary file to persist on the project. |
@@ -688,6 +742,8 @@ Attach and profile a data/document source for a project.
 | `--options-json` | `string` | no | — | Connector options JSON object or file path. |
 | `--secret-ref` | `string` | no | — | Secret key referenced by connector or MCP server. |
 | `--wave` | `string` | no | — | Target OPEN wave identifier. |
+| `--sidecar` | `string` | no | — | Repeatable CSV/XLSX/Markdown data-dictionary sidecar path. |
+| `--include-catalog-comments` | `boolean` | no | `False` | Extract table/column comments from catalog or DDL metadata. |
 
 ### `opendv source detach`
 

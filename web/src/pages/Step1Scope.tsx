@@ -193,6 +193,7 @@ export function Step1Scope() {
 			const c = await api.initProject({
 				project_id: pid,
 				domain_namespace: ns,
+				domain_mode: "fibo",
 				baseline_format: fmt,
 				starter_pack_id: mode === "starter_pack" ? packId : null,
 				workspace_seed_id: mode === "workspace_seed" ? seedId : null,

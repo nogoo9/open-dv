@@ -5,6 +5,7 @@ Zero duckdb, sqlglot, or opendv.sources imports.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Sequence
 
 from opendv.models.project import EvolutionLockSpec
@@ -20,6 +21,39 @@ from opendv.models.vault_ir import (
 )
 from opendv.models.vault_ir_certified import CertifiedVaultIR
 from opendv.verifier._l1_alg_a1 import _is_pii_field
+
+_SAFE_ID_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+_SQL_RESERVED_KEYWORDS: frozenset[str] = frozenset(
+    {
+        "all", "alter", "analyse", "analyze", "and", "anti", "any", "array", "as", "asc",
+        "asof", "asymmetric", "at", "authorization", "begin", "between", "binary", "both",
+        "by", "case", "cast", "check", "collate", "collation", "column", "concurrently",
+        "constraint", "create", "cross", "current_catalog", "current_date", "current_role",
+        "current_time", "current_timestamp", "current_user", "current_user_id", "default",
+        "deferrable", "delete", "desc", "describe", "distinct", "do", "drop", "else", "end",
+        "except", "exclude", "exists", "explain", "false", "fetch", "filter", "first", "for",
+        "force", "foreign", "freeze", "from", "full", "glob", "global", "grant", "group",
+        "having", "if", "ilike", "in", "index", "initially", "inner", "insert", "install",
+        "intersect", "into", "is", "isnull", "join", "key", "lambda", "last", "lateral",
+        "leading", "left", "like", "limit", "localtime", "localtimestamp", "map", "merge",
+        "minus", "natural", "next", "not", "notnull", "null", "nulls", "offset", "on", "only",
+        "option", "or", "order", "outer", "over", "overlaps", "partition", "pivot",
+        "pivot_longer", "pivot_wider", "placing", "positional", "prewhere", "primary",
+        "projection", "qualify", "recursive", "references", "regexp", "returning", "revoke",
+        "right", "rlike", "rollback", "sample", "select", "semi", "serdeproperties",
+        "session_user", "set", "show", "similar", "some", "struct", "summarize", "symmetric",
+        "table", "tablesample", "then", "to", "top", "trailing", "true", "uncache", "undrop",
+        "union", "unique", "unpack", "unpivot", "update", "user", "using", "values",
+        "variadic", "verbose", "view", "when", "where", "window", "with", "xor",
+    }
+)
+
+
+def q_id(name: str) -> str:
+    """Quote an identifier for DuckDB SQL when unsafe or a SQL reserved keyword."""
+    if _SAFE_ID_RE.fullmatch(name) and name.lower() not in _SQL_RESERVED_KEYWORDS:
+        return name
+    return '"' + name.replace('"', '""') + '"'
 
 
 def _levenshtein_similarity(left: str, right: str) -> float:
@@ -390,4 +424,5 @@ __all__ = [
     "is_lossless_type_widening",
     "map_sql_to_portable_type",
     "next_companion_epoch",
+    "q_id",
 ]

@@ -15,6 +15,7 @@ from opendv.models.events import (
     GroundingReceipt,
     OcrPageReceipt,
 )
+from opendv.models.grounding_ext import PinnedGlossaryRevision
 from opendv.models.json_hasher import sha256_jcs
 from opendv.models.project import (
     BundleProjectSnapshot,
@@ -38,6 +39,8 @@ LEGACY_KIND_TO_ARTIFACT: dict[str, ArtifactKind] = {
     "horizon_assumption": ArtifactKind.HORIZON_ASSUMPTION,
     "concept_memory": ArtifactKind.CONCEPT_MEMORY,
     "project_glossary": ArtifactKind.PROJECT_GLOSSARY,
+    "pinned_glossary": ArtifactKind.PROJECT_GLOSSARY,
+    "catalog_descriptions": ArtifactKind.PROJECT_GLOSSARY,
     "staged_candidate": ArtifactKind.STAGED_CANDIDATE,
     "ontology_proposal": ArtifactKind.ONTOLOGY_PROPOSAL,
     "vault_waiver": ArtifactKind.VAULT_WAIVER,
@@ -55,6 +58,7 @@ LEGACY_KIND_TO_ARTIFACT: dict[str, ArtifactKind] = {
 ARTIFACT_TO_LEGACY_KIND: dict[ArtifactKind, str] = {
     v: k for k, v in LEGACY_KIND_TO_ARTIFACT.items()
 }
+ARTIFACT_TO_LEGACY_KIND[ArtifactKind.PROJECT_GLOSSARY] = "project_glossary"
 
 ARTIFACT_BUNDLE_GROUP_FILE: dict[ArtifactKind, str] = {
     ArtifactKind.ONTOLOGY: "artifacts/ontology.json",
@@ -242,6 +246,12 @@ def build_artifact_write_ops(
             covered_mcp.add(str(payload.get("receipt_id", "")))
         elif env.kind == ArtifactKind.AUDIT_LOG:
             covered_audits.add(sha256_jcs(payload))
+        elif env.kind == ArtifactKind.PROJECT_GLOSSARY and env.key.startswith("pinned:"):
+            pin = PinnedGlossaryRevision.model_validate(payload).model_copy(
+                update={"provenance": "imported_unverified"}
+            )
+            payload = pin.model_dump(mode="json")
+            sha = sha256_jcs(payload)
 
         resolved_wave = (
             env.wave_id
@@ -273,8 +283,19 @@ def build_artifact_write_ops(
                 error_code=ErrorCode.ARCHIVE_SECURITY_VIOLATION,
             )
         policy = ARTIFACT_KIND_POLICIES[kind]
-        payload = payload_obj.model_dump(mode="json")
-        sha = recomputed_rev_hashes.get(rev_id) or sha256_jcs(payload)
+        eff_key = r_key or "default"
+        eff_obj = payload_obj
+        if r_kind == "pinned_glossary" and isinstance(eff_obj, PinnedGlossaryRevision):
+            eff_obj = eff_obj.model_copy(update={"provenance": "imported_unverified"})
+            eff_key = f"pinned:{r_key}"
+        elif r_kind == "catalog_descriptions":
+            eff_key = f"catalog_desc:{r_key.removeprefix('src:')}"
+        payload = eff_obj.model_dump(mode="json")
+        sha = (
+            sha256_jcs(payload)
+            if eff_obj is not payload_obj
+            else (recomputed_rev_hashes.get(rev_id) or sha256_jcs(payload))
+        )
         is_active_hint = True
         if kind == ArtifactKind.ONTOLOGY and snapshot.active_ontology_rev_id is not None:
             is_active_hint = rev_id == snapshot.active_ontology_rev_id
@@ -284,7 +305,7 @@ def build_artifact_write_ops(
             ArtifactWriteOp(
                 revision_id=rev_id,
                 kind=kind,
-                key=r_key or "default",
+                key=eff_key,
                 wave_id=_default_wave_for_kind(kind, default_wave_id),
                 parent_rev_id=parent_rev_id,
                 content_sha256=sha,

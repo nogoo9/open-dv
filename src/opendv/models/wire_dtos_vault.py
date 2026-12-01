@@ -14,6 +14,8 @@ from opendv.models.diagnostics import (
     StrictModel,
     VerifierDiagnostic,
 )
+from opendv.models.grounding_ext import CatalogDescriptionBundle
+from opendv.models.grounding_packets import ContainmentDiagnostics
 from opendv.models.modeling_preferences import (
     ModelingPreferences,
     NextActionEnum,
@@ -270,6 +272,8 @@ class ProfileBundle(StrictModel):
     offset: int = Field(default=0, ge=0)
     remaining_count: int = Field(default=0, ge=0)
     by_priority: dict[str, int] = Field(default_factory=dict)
+    catalog_metadata: dict[str, CatalogDescriptionBundle] = Field(default_factory=dict)
+    containment_diagnostics: ContainmentDiagnostics | None = None
 
 
 class ModelSpecResp(StrictModel):

@@ -23,6 +23,12 @@ from opendv.storage.sql_compiler._ddl_common import (
     qualify_name,
     resolve_pit_bridge_columns,
 )
+from opendv.storage.sql_compiler._ddl_common import (
+    quote_cols as _qc,
+)
+from opendv.storage.sql_compiler._ddl_common import (
+    quote_ident as _qi,
+)
 from opendv.storage.sql_compiler._sat_dml import build_sat_load_dml
 from opendv.storage.sql_compiler._scalar_exprs import predicate_to_sqlglot
 from opendv.storage.sql_compiler._z3_z4_ddl import build_pit_bridge_ddl
@@ -81,10 +87,9 @@ def _bump_staging_clock(
     stg = next((s for s in ir.staging_views if s.source_table_id == source_table_id), None)
     if stg is None:
         return ""
-    stg_full = qualify_name("Z1", stg.view_name, aliases)
     row_def = conn.execute(
         "SELECT sql FROM duckdb_views() WHERE schema_name = 'staging' AND view_name = ?",
-        [stg_full.split(".")[-1]],
+        [aliases.get(stg.view_name, stg.view_name)],
     ).fetchone()
     orig_sql = str(row_def[0]) if row_def else ""
     if "CURRENT_TIMESTAMP" in orig_sql:
@@ -136,18 +141,19 @@ def detect_batch3_churn(
         for tc in tech_cols:
             fspec = next((c for c in bronze.columns if c.name == tc), None)
             if fspec is not None:
+                q_tc = _qi(tc)
                 expr = (
                     _bump_time_sql(
-                        tc,
+                        q_tc,
                         fspec.logical_type,
                         interval_sql="INTERVAL '1 hour'",
                         int_delta=1,
                         fallback_suffix="_v2",
                     )
                     if fspec.logical_type in ("TIMESTAMP_UTC_US", "INT32", "INT64")
-                    else f"COALESCE({tc}, '') || '_v2'"
+                    else f"COALESCE({q_tc}, '') || '_v2'"
                 )
-                conn.execute(f"UPDATE {b_full} SET {tc} = {expr}")
+                conn.execute(f"UPDATE {b_full} SET {q_tc} = {expr}")
 
         has_z0_dts = (
             any(c.name == "load_dts" for c in bronze.columns) and "load_dts" not in tech_cols
@@ -332,6 +338,7 @@ def probe_batch4_bitemporal(
         b_full = qualify_name("Z0", bronze.table_name, bundle.physical_aliases)
         s_full = qualify_name(sat.zone_id, sat.sat_name, bundle.physical_aliases)
         p_hk = sat.columns[0].name
+        q_phk, q_app = _qi(p_hk), _qi(app_col)
         if _scalar_count(conn, f"SELECT COUNT(*) FROM {b_full}") == 0:
             continue
 
@@ -363,7 +370,7 @@ def probe_batch4_bitemporal(
             if c.name == app_col:
                 sel_exprs.append(
                     _bump_time_sql(
-                        f"(SELECT MAX({app_col}) FROM {b_full})",
+                        f"(SELECT MAX({q_app}) FROM {b_full})",
                         c.logical_type,
                         interval_sql="INTERVAL '31 days'",
                         int_delta=31,
@@ -381,9 +388,9 @@ def probe_batch4_bitemporal(
                     )
                 )
             elif c.name == mut_col:
-                sel_exprs.append(_mutate_col_sql(c.name, c.logical_type))
+                sel_exprs.append(_mutate_col_sql(_qi(c.name), c.logical_type))
             else:
-                sel_exprs.append(c.name)
+                sel_exprs.append(_qi(c.name))
 
         sat_sb = next(
             (b for b in sat.source_bindings if b.table_id == sat.source_table_id),
@@ -397,10 +404,10 @@ def probe_batch4_bitemporal(
             b4_filters.append("steward_gate_status = 'APPROVED'")
         b4_where = f" WHERE {' AND '.join(b4_filters)}" if b4_filters else ""
 
-        col_csv = ", ".join(c.name for c in bronze.columns)
+        col_csv = _qc([c.name for c in bronze.columns])
         conn.execute(
             f"INSERT INTO {b_full} ({col_csv}) SELECT {', '.join(sel_exprs)} "
-            f"FROM (SELECT * FROM {b_full}{b4_where} ORDER BY {app_col} ASC LIMIT 1) AS _b4_base"
+            f"FROM (SELECT * FROM {b_full}{b4_where} ORDER BY {q_app} ASC LIMIT 1) AS _b4_base"
         )
 
         orig_sql = ""
@@ -427,8 +434,8 @@ def probe_batch4_bitemporal(
 
         sat_hit = _scalar_count(
             conn,
-            f"SELECT COUNT(*) FROM {s_full} WHERE {p_hk} <> {zero_00} "
-            f"AND {app_col} = (SELECT MAX({app_col}) FROM {b_full})",
+            f"SELECT COUNT(*) FROM {s_full} WHERE {q_phk} <> {zero_00} "
+            f"AND {q_app} = (SELECT MAX({q_app}) FROM {b_full})",
         )
         if sat_hit < 1:
             return False
@@ -448,19 +455,20 @@ def probe_batch4_bitemporal(
             if tgt_info is None:
                 return False
             _, hk_col, ldts_col, pit_app_col, app_ltype = tgt_info
+            q_hkc, q_ldc = _qi(hk_col), _qi(ldts_col)
             cast_ts = app_ltype in ("DATE32", "UTF8_STRING")
             snap_max = (
-                f"TRY_CAST((SELECT MAX({app_col}) FROM {b_full}) AS TIMESTAMPTZ)"
+                f"TRY_CAST((SELECT MAX({q_app}) FROM {b_full}) AS TIMESTAMPTZ)"
                 if cast_ts
-                else f"(SELECT MAX({app_col}) FROM {b_full})"
+                else f"(SELECT MAX({q_app}) FROM {b_full})"
             )
-            s_app_expr = f"TRY_CAST(s.{app_col} AS TIMESTAMPTZ)" if cast_ts else f"s.{app_col}"
-            pit_app_chk = f" AND p.{pit_app_col} = s.{app_col}" if pit_app_col else ""
+            s_app_expr = f"TRY_CAST(s.{q_app} AS TIMESTAMPTZ)" if cast_ts else f"s.{q_app}"
+            pit_app_chk = f" AND p.{_qi(pit_app_col)} = s.{q_app}" if pit_app_col else ""
             pit_hit = _scalar_count(
                 conn,
                 f"SELECT COUNT(*) FROM {pf} AS p INNER JOIN {s_full} AS s "
-                f"ON s.{p_hk} = p.{hk_col} AND s.load_dts = p.{ldts_col} "
-                f"WHERE p.snapshot_dts = {snap_max} AND p.{hk_col} <> {zero_00} "
+                f"ON s.{q_phk} = p.{q_hkc} AND s.load_dts = p.{q_ldc} "
+                f"WHERE p.snapshot_dts = {snap_max} AND p.{q_hkc} <> {zero_00} "
                 f"AND {s_app_expr} = p.snapshot_dts{pit_app_chk}",
             )
             if pit_hit < 1:

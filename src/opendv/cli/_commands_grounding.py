@@ -2,14 +2,17 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections import Counter
-from typing import Annotated, Any
+from pathlib import Path
+from typing import Annotated, Any, Literal, cast
 
 import typer
 
 from opendv.cli._client import CliClient
-from opendv.cli._output import read_text_arg
+from opendv.cli._output import CliGlobalOptions, read_text_arg
 from opendv.cli.commands_core import run_cli_action
+from opendv.cli.commands_model import _run_stateless_action
 from opendv.models import (
     ErrorCode,
     FiboSyncReq,
@@ -20,10 +23,20 @@ from opendv.models import (
     OpenDVError,
 )
 from opendv.models.grounding import GroundingPolicy
+from opendv.models.grounding_packets import RerankPacketBundle, RerankResultBundle
+from opendv.models.wire_dtos_vault import ProfileBundle
+
+_VALID_KNOWLEDGE_SOURCES = frozenset({"auto", "fibo", "glossary"})
 
 
-def format_grounding_response(resp: GroundingResponse) -> str:
-    """Render GroundingResponse as clean plain-text tables and document sections (zero ANSI)."""
+def format_grounding_response(resp: GroundingResponse | RerankPacketBundle) -> str:
+    """Render GroundingResponse or RerankPacketBundle as clean plain text (zero ANSI)."""
+    if isinstance(resp, RerankPacketBundle):
+        total_cols = sum(len(b.packets) for b in resp.batches)
+        return (
+            f"rerank_packets batches={len(resp.batches)} packed_columns={total_cols} "
+            f"request_sha256={resp.request_sha256}"
+        )
     lines = [
         f"source={resp.knowledge_source_id} version={resp.knowledge_source_version} "
         f"mode={resp.mode_used}",
@@ -102,17 +115,109 @@ def format_fibo_sync_response(resp: FiboSyncResp) -> str:
     return "\n".join(parts) if parts else "fibo-sync completed."
 
 
+def _validate_ground_flags(
+    *,
+    project: str | None,
+    input_path: str | None,
+    profile: Path | None,
+    knowledge_source: str,
+    fibo_pack: str | None,
+    glossary: str | None,
+    emit_rerank_packets: Path | None,
+    rerank_results: Path | None,
+    doc: list[str] | None = None,
+) -> None:
+    if doc is not None:
+        if project is not None:
+            raise OpenDVError(
+                "--doc cannot be combined with --project.",
+                error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
+            )
+        if profile is not None or emit_rerank_packets is not None or rerank_results is not None:
+            raise OpenDVError(
+                "--doc cannot be combined with --profile, --emit-rerank-packets, "
+                "or --rerank-results.",
+                error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
+            )
+        if not doc or any(not item.strip() for item in doc):
+            raise OpenDVError(
+                "--doc cannot be blank.",
+                error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
+            )
+    if sum(x is not None for x in (project, input_path, profile)) > 1:
+        raise OpenDVError(
+            "Specify at most one of --project, --input, or --profile.",
+            error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
+        )
+    if project is None and input_path is None and profile is None and not doc:
+        raise OpenDVError(
+            "Specify --project, --input, --profile, or --doc.",
+            error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
+        )
+    if project is not None and not project.strip():
+        raise OpenDVError(
+            "--project cannot be blank.",
+            error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
+        )
+    if emit_rerank_packets is not None and rerank_results is not None:
+        raise OpenDVError(
+            "--emit-rerank-packets and --rerank-results are mutually exclusive.",
+            error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
+        )
+    if project is not None and (emit_rerank_packets is not None or rerank_results is not None):
+        raise OpenDVError(
+            "--emit-rerank-packets and --rerank-results cannot be used with --project.",
+            error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
+        )
+    if knowledge_source not in _VALID_KNOWLEDGE_SOURCES:
+        raise OpenDVError(
+            f"Invalid --knowledge-source '{knowledge_source}'; expected auto, fibo, or glossary.",
+            error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
+        )
+    if fibo_pack is not None and glossary is not None:
+        raise OpenDVError(
+            "Specify at most one of --fibo-pack or --glossary.",
+            error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
+        )
+    if knowledge_source == "fibo" and glossary is not None:
+        raise OpenDVError(
+            "--glossary cannot be used when --knowledge-source is 'fibo'.",
+            error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
+        )
+    if knowledge_source == "glossary" and project is None and glossary is None:
+        raise OpenDVError(
+            "--glossary is required with --knowledge-source glossary when --project is omitted.",
+            error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
+        )
+
+
+def _write_ground_file(path: Path, model: Any) -> None:
+    from opendv.service.os_platform import atomic_write_text
+
+    atomic_write_text(Path(path).resolve(), model.model_dump_json(indent=2) + "\n")
+
+
 def ontology_ground(
     ctx: typer.Context,
     project: Annotated[
         str | None,
-        typer.Option("--project", help="Project identifier (mutually exclusive with --input)."),
+        typer.Option(
+            "--project",
+            help="Project identifier (mutually exclusive with --input and --profile).",
+        ),
     ] = None,
     input_path: Annotated[
         str | None,
         typer.Option(
             "--input",
-            help="Path to GroundingRequest JSON file (mutually exclusive with --project).",
+            help="Path to GroundingRequest JSON (mutually exclusive with --project/--profile).",
+        ),
+    ] = None,
+    profile: Annotated[
+        Path | None,
+        typer.Option(
+            "--profile",
+            help="Path to ProfileBundle JSON (Mode-1 stateless; exclusive of --project/--input).",
         ),
     ] = None,
     knowledge_source: Annotated[
@@ -120,7 +225,7 @@ def ontology_ground(
         typer.Option(
             "--knowledge-source",
             help=(
-                "Knowledge source: fibo or glossary "
+                "Knowledge source: auto, fibo, or glossary "
                 "(inferred as glossary when --glossary is set)."
             ),
         ),
@@ -133,7 +238,7 @@ def ontology_ground(
         str | None,
         typer.Option(
             "--glossary",
-            help="Path to YAML glossary file (required with --knowledge-source glossary).",
+            help="Path to pinned YAML glossary file.",
         ),
     ] = None,
     mode: Annotated[
@@ -151,37 +256,114 @@ def ontology_ground(
             help="Repeatable local document path (.pdf, .docx, .md, .txt) for document grounding.",
         ),
     ] = None,
+    emit_rerank_packets: Annotated[
+        Path | None,
+        typer.Option(
+            "--emit-rerank-packets",
+            help="Emit packed MultiTableRerankBatch JSON and exit without LLM calls.",
+        ),
+    ] = None,
+    rerank_results: Annotated[
+        Path | None,
+        typer.Option(
+            "--rerank-results",
+            help="Finalize Mode-1 grounding from RerankResultBundle JSON.",
+        ),
+    ] = None,
+    out: Annotated[
+        Path | None,
+        typer.Option("--out", help="Write GroundingResponse JSON to file."),
+    ] = None,
 ) -> None:
     """Ground table columns or unstructured documents against FIBO Pack v2 or a YAML glossary."""
+    eff_ks = (
+        knowledge_source
+        if knowledge_source is not None
+        else ("glossary" if glossary is not None and fibo_pack is None else "auto")
+    )
+    use_stateless = (
+        profile is not None or emit_rerank_packets is not None or rerank_results is not None
+    )
+    if use_stateless:
+
+        def _run_stateless(opts: CliGlobalOptions) -> Any:
+            from opendv.service.workflows.ontology_stateless import ground_stateless
+
+            _validate_ground_flags(
+                project=project,
+                input_path=input_path,
+                profile=profile,
+                knowledge_source=eff_ks,
+                fibo_pack=fibo_pack,
+                glossary=glossary,
+                emit_rerank_packets=emit_rerank_packets,
+                rerank_results=rerank_results,
+                doc=doc,
+            )
+            if opts.api_url:
+                raise OpenDVError(
+                    "Mode-1 `--profile`, `--emit-rerank-packets`, and `--rerank-results` "
+                    "are local-only and do not support --api-url / OPENDV_API_URL.",
+                    error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
+                )
+            policy: GroundingPolicy | None = None
+            if mode is not None or skip_reason is not None:
+                policy = GroundingPolicy(
+                    mode=mode or "agentic",  # type: ignore[arg-type]
+                    skip_reason=skip_reason,
+                )
+            target_obj: ProfileBundle | GroundingRequest
+            if profile is not None:
+                target_obj = ProfileBundle.model_validate_json(
+                    read_text_arg(str(profile), label="--profile")
+                )
+            else:
+                assert input_path is not None
+                target_obj = GroundingRequest.model_validate_json(
+                    read_text_arg(input_path, label="--input")
+                )
+            rerank_bundle: RerankResultBundle | None = None
+            if rerank_results is not None:
+                rerank_bundle = RerankResultBundle.model_validate_json(
+                    read_text_arg(str(rerank_results), label="--rerank-results")
+                )
+            glossary_bytes = (
+                read_text_arg(glossary, label="--glossary").encode("utf-8")
+                if glossary is not None
+                else None
+            )
+            res = asyncio.run(
+                ground_stateless(
+                    target_obj,
+                    knowledge_source=cast(Literal["auto", "fibo", "glossary"], eff_ks),
+                    glossary_bytes=glossary_bytes,
+                    fibo_pack_path=Path(fibo_pack) if fibo_pack is not None else None,
+                    policy=policy,
+                    emit_rerank_packets=emit_rerank_packets is not None,
+                    rerank_results=rerank_bundle,
+                )
+            )
+            if emit_rerank_packets is not None and isinstance(res, RerankPacketBundle):
+                _write_ground_file(emit_rerank_packets, res)
+            if out is not None and isinstance(res, GroundingResponse):
+                _write_ground_file(out, res)
+            return res
+
+        _run_stateless_action(ctx, _run_stateless, plain_formatter=format_grounding_response)
+        return
 
     def _run(client: CliClient) -> Any:
-        if doc is not None:
-            if project is not None:
-                raise OpenDVError(
-                    "--doc cannot be combined with --project.",
-                    error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
-                )
-            if not doc or any(not item.strip() for item in doc):
-                raise OpenDVError(
-                    "--doc cannot be blank.",
-                    error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
-                )
-        if project is not None and input_path is not None:
-            raise OpenDVError(
-                "Specify at most one of --project or --input.",
-                error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
-            )
-        if project is None and input_path is None and not doc:
-            raise OpenDVError(
-                "Specify --project, --input, or --doc.",
-                error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
-            )
-        if project is not None and not project.strip():
-            raise OpenDVError(
-                "--project cannot be blank.",
-                error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
-            )
-
+        _validate_ground_flags(
+            project=project,
+            input_path=input_path,
+            profile=profile,
+            knowledge_source=eff_ks,
+            fibo_pack=fibo_pack,
+            glossary=glossary,
+            emit_rerank_packets=emit_rerank_packets,
+            rerank_results=rerank_results,
+            doc=doc,
+        )
         ground_req: GroundingRequest | None = None
         if input_path is not None:
             raw_json = read_text_arg(input_path, label="--input")
@@ -204,8 +386,13 @@ def ontology_ground(
         }
         if knowledge_source is not None:
             req_kwargs["knowledge_source"] = knowledge_source
+        elif glossary is not None and fibo_pack is None:
+            req_kwargs["knowledge_source"] = "glossary"
         req = OntologyGroundReq(**req_kwargs)
-        return client.ground_ontology(req)
+        res = client.ground_ontology(req)
+        if out is not None:
+            _write_ground_file(out, res)
+        return res
 
     run_cli_action(ctx, _run, plain_formatter=format_grounding_response)
 

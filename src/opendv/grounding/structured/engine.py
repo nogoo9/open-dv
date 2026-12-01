@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Mapping, Sequence
+from collections.abc import Set as AbstractSet
 from dataclasses import dataclass, replace
 from typing import Final
 
@@ -15,6 +16,16 @@ from opendv.grounding.kernel.calibration import (
 )
 from opendv.grounding.spi import KnowledgeSource
 from opendv.grounding.structured import steward_context as sc
+from opendv.grounding.structured._desc_cleaner import (
+    CleanedDescriptionResult,
+    clean_request_descriptions,
+)
+from opendv.grounding.structured._stage1_recall import (
+    is_fk_column,
+    merge_recall_hits,
+    prepare_table_stage1,
+    recall_column_stage1,
+)
 from opendv.models.errors import ErrorCode, OpenDVError
 from opendv.models.grounding import (
     ColumnEvidence,
@@ -33,18 +44,14 @@ from opendv.models.grounding_spi import (
     RecallHit,
     RerankCandidateSummary,
     RerankColumnPacket,
-    TableReasoningContext,
     TableRerankResult,
 )
+from opendv.models.modeling_preferences import PkContainmentOverlap
 
 _ANCHOR_ARCH: Final[frozenset[str]] = frozenset({
     "entity", "agreement", "event_occurrence", "party_role",
 })
 _SEQ_RE = re.compile(r"(?i)(?:^line_no$|^seq_no$|^item_idx$|_seq$|_line_no$)")
-_CHK_PAT: Final[frozenset[str]] = frozenset({
-    *sc.NON_PII_BK_PATTERNS[:5], "iban", "aba_routing",
-})
-_NOCHK_PAT: Final[frozenset[str]] = frozenset({"swift_bic", "iso_4217_ccy", "iso_3166_country"})
 
 
 @dataclass(slots=True)
@@ -60,6 +67,9 @@ class ColumnSymbolicDraft:
     clean_steward_note: str | None
     is_boolean_datatype: bool
     rerank_packet: RerankColumnPacket | None = None
+    table_id: str | None = None
+    untrusted_description: str | None = None
+    is_fk_hint: bool = False
 
 
 @dataclass(slots=True)
@@ -110,16 +120,16 @@ class ColumnGroundingEngine:
         return out
 
     @staticmethod
-    def _is_fk(col: ColumnEvidence) -> bool:
-        return bool(col.fk_ref) or col.column_name.strip().lower().startswith(
-            sc.FOREIGN_ROLE_PREFIXES
-        )
+    def _is_fk(
+        col: ColumnEvidence,
+        *,
+        containment_hints: Sequence[PkContainmentOverlap] = (),
+    ) -> bool:
+        return is_fk_column(col, containment_hints=containment_hints)
 
     @staticmethod
     def _merge(dst: dict[str, RecallHit], hits: Sequence[RecallHit]) -> None:
-        for h in hits:
-            if h.entry_id not in dst or h.raw_score > dst[h.entry_id].raw_score:
-                dst[h.entry_id] = h
+        merge_recall_hits(dst, hits)
 
     def _recall_anchors(
         self, tbl: TableEvidence, sctx: sc.StewardTableContext, kinds: frozenset[str]
@@ -154,7 +164,7 @@ class ColumnGroundingEngine:
         if (
             d.base_ctx.prescreen_category
             or sh.surrogate_kind in ("monotonic_int", "random_uuid_v4")
-            or p.pii_tags or self._is_fk(c) or _SEQ_RE.search(c.column_name.strip())
+            or p.pii_tags or d.is_fk_hint or self._is_fk(c) or _SEQ_RE.search(c.column_name.strip())
         ):
             return False
         if c.is_pk:
@@ -174,7 +184,7 @@ class ColumnGroundingEngine:
     ) -> list[TableAnchorCandidate]:
         act = [d for d in drafts if not d.base_ctx.prescreen_category]
         uok = any(
-            not self._is_fk(d.column) and not d.profile.pii_tags
+            not (d.is_fk_hint or self._is_fk(d.column)) and not d.profile.pii_tags
             and (d.column.is_pk or d.profile.shape.distinct_ratio >= 0.95)
             and d.symbolic_outcome.status in ("MATCHED", "AMBIGUOUS")
             for d in act
@@ -197,7 +207,7 @@ class ColumnGroundingEngine:
                 c = d.column
                 cols.append(c.column_name)
                 probs.append(t.confidence.point)
-                if self._is_fk(c):
+                if d.is_fk_hint or self._is_fk(c):
                     fc += 1
                 elif c.is_pk or d.profile.shape.distinct_ratio >= 0.95:
                     ok = True
@@ -232,8 +242,15 @@ class ColumnGroundingEngine:
                 semantic_hint=c.semantic_context.archetype, prior_score=round(s.probability, 6),
             ))
         sh = p.shape.model_copy(update={"observed_enum_values": []})
+        untrusted_desc = (
+            sc.strip_uris_and_pii(d.untrusted_description, col_name=cn, max_len=512) or None
+            if d.untrusted_description
+            else None
+        )
         return RerankColumnPacket(
-            column_name=cn, data_type=d.column.data_type, steward_note=d.clean_steward_note,
+            column_name=cn, data_type=d.column.data_type,
+            table_id=d.table_id, table_name=d.table_name,
+            steward_note=d.clean_steward_note, untrusted_description=untrusted_desc,
             inferred_value_profile=p.model_copy(update={"shape": sh}),
             pii_tags=p.pii_tags, candidates=sums,
         )
@@ -242,84 +259,41 @@ class ColumnGroundingEngine:
         self, tbl: TableEvidence, sctx: sc.StewardTableContext,
         anchors: list[TableAnchorCandidate], abn: Mapping[str, str],
         req: GroundingRequest, anc_on: bool,
+        *, cleaned_descs: CleanedDescriptionResult | None = None,
     ) -> tuple[TableSymbolicDraft, set[str], list[RerankColumnPacket]]:
         src, cal, pol = self._source, self._calibration, req.policy
-        tkey, tn, tcols = tbl.table_id or tbl.table_name, tbl.table_name, tbl.columns
-        top = anchors[0] if anchors else None
-        turi = top.entry_id if top else None
-        tancs = set(src.get_ancestors(turi, max_depth=8)) if turi else set()
-        tplay = self._played(turi)
-        profs, unm, pre, fks = {}, {}, {}, {}
-        for col in tcols:
-            cn = col.column_name
-            profs[cn], unm[cn] = sc.profile_column_evidence(col, tbl)
-            pre[cn] = sc.check_etl_prescreen(col, tn)
-            if col.fk_ref and (
-                tgt := col.fk_ref.split("(", 1)[0].split(".", 1)[0].strip().lower()
-            ) in abn:
-                fks[cn] = abn[tgt]
-        tctx = TableReasoningContext(
-            table_name=tn, table_id=tbl.table_id, anchor_hypotheses=anchors,
-            sibling_summaries=[f"{c.column_name}:{c.data_type}" for c in tcols[:50]],
-            fk_targets=fks, steward_notes=list(sctx.cleaned_table_notes),
-            paired_columns=sc.detect_paired_columns(
-                tbl, profs, {}, {k: v[0] for k, v in pre.items()},
-            ),
-        )
+        tn, tcols = tbl.table_name, tbl.columns
+        st = prepare_table_stage1(src, tbl, sctx, anchors, abn, self._played)
         drafts: list[ColumnSymbolicDraft] = []
         for col in tcols:
             cn = col.column_name
-            prof, (pc, pd) = profs[cn], pre[cn]
-            isb = "BOOLEAN" in (prof.declared_logical_type, prof.inferred_logical_type)
-            bq, etoks, cnote = sc.build_column_query(col, sctx, src)
-            sh = prof.shape
-            cands: list[CandidateChannelInputs] = []
-            has_surf = chk = nochk = False
-            if pc is None:
-                th = {h.entry_id: h for h in src.recall_by_text(bq, top_k=25)}
-                ct = sc.split_ident_tokens(cn)
-                if etoks and set(etoks) != set(ct):
-                    self._merge(
-                        th, src.recall_by_text(" ".join(dict.fromkeys([*ct, *etoks])), top_k=15)
-                    )
-                sf = (
-                    [] if (prof.pii_tags or sh.pii_suppressed)
-                    else (sh.observed_enum_values or unm[cn][:50])
-                )
-                pats = sh.structural_patterns
-                shits = src.match_values_or_mentions(
-                    sf, pii_tags=prof.pii_tags, context_hint=sctx.context_text,
-                    structural_patterns=pats,
-                )
-                mm = dict(th)
-                self._merge(mm, shits)
-                merged = sorted(mm.values(), key=lambda h: (-h.raw_score, h.entry_id))[:25]
-                evl = src.evaluate_structured_candidates(col, prof, merged, table_context=tctx)
-                chk = any(pats.get(k, 0.0) >= 0.50 for k in _CHK_PAT)
-                nochk = any(pats.get(k, 0.0) >= 0.50 for k in _NOCHK_PAT)
-                has_surf = chk or nochk or bool(shits)
-                cands = sc.build_candidate_channel_inputs(
-                    src, col, prof, merged, {k: float(v.raw_score) for k, v in th.items()},
-                    {h.entry_id: float(h.raw_score) for h in shits}, {r.entry_id: r for r in evl},
-                    bq, self._aligns, anc_on=anc_on, top_uri=turi, top_ancs=tancs,
-                    top_played=tplay, has_chk=chk, has_nochk=nochk, is_bool=isb,
-                )
-            bc = ColumnCalibrationContext(
-                cn, sh.profiled_non_null_count, prof.masked_count, True, has_surf, chk, nochk,
-                anc_on, top is not None, None, False, False, pc, pd,  # type: ignore[arg-type]
+            bc, cands, cnote, isb = recall_column_stage1(
+                src, col, sctx, st, self._aligns, anc_on=anc_on,
+                enable_description_recall=pol.enable_description_recall,
+                cleaned_descs=cleaned_descs,
             )
             out = select_and_calibrate(bc, cands, cal, pol)
+            col_desc = (
+                cleaned_descs.column_descriptions.get((st.tkey, cn))
+                if cleaned_descs is not None else None
+            )
+            fk_hint = self._is_fk(col, containment_hints=tbl.containment_hints)
             drafts.append(ColumnSymbolicDraft(
-                tkey, tn, col, prof, bc, cands, out, pc is None and out.fast_path_eligible,
-                cnote, isb,
+                st.tkey, tn, col, st.profs[cn], bc, cands, out,
+                bc.prescreen_category is None and out.fast_path_eligible,
+                cnote, isb, None, tbl.table_id, col_desc, fk_hint,
             ))
-        owners = {d.column.column_name for d in drafts if self._is_owner_bk(d, turi, tancs, tplay)}
+        owners = {
+            d.column.column_name
+            for d in drafts
+            if self._is_owner_bk(d, st.turi, st.tancs, st.tplay)
+        }
         for d in drafts:
             cn, bc = d.column.column_name, d.base_ctx
             if (
                 bc.prescreen_category is None
                 and d.profile.shape.surrogate_kind in ("monotonic_int", "random_uuid_v4")
-                and not self._is_fk(d.column) and not _SEQ_RE.search(cn.strip()) and (owners - {cn})
+                and not d.is_fk_hint and not _SEQ_RE.search(cn.strip()) and (owners - {cn})
             ):
                 d.base_ctx = replace(
                     bc, prescreen_category="technical_surrogate",
@@ -343,30 +317,52 @@ class ColumnGroundingEngine:
                 d.rerank_packet = self._assign_packet(d)
                 pkts.append(d.rerank_packet)
         pairs = sc.detect_paired_columns(
-            tbl, profs, tmap, pmap, include_sole_ccy=True, include_alt_keys=True,
+            tbl, st.profs, tmap, pmap, include_sole_ccy=True, include_alt_keys=True,
         )
         ranc = self._reconcile_anchors(anchors, drafts) if anc_on else []
         return (
             TableSymbolicDraft(
-                tkey, tn, tbl.table_id, ranc, pairs, drafts, list(sctx.cleaned_table_notes),
+                st.tkey, tn, tbl.table_id, ranc, pairs, drafts, list(sctx.cleaned_table_notes),
             ),
             fps, pkts,
         )
 
-    def ground_symbolic(self, request: GroundingRequest) -> SymbolicGroundingDraft:
+    def ground_symbolic(
+        self,
+        request: GroundingRequest,
+        *,
+        active_glossary_labels: AbstractSet[str] | None = None,
+        boilerplate_stoplist: AbstractSet[str] | None = None,
+    ) -> SymbolicGroundingDraft:
         """Run Stage 0-2 symbolic grounding."""
         kinds = self._source.metadata.anchor_entry_kinds
         anc_on = bool(kinds) and request.policy.enable_table_context
+        labels = (
+            active_glossary_labels
+            if active_glossary_labels is not None
+            else getattr(self._source, "glossary_labels", frozenset())
+        )
+        cleaned_descs = clean_request_descriptions(
+            request,
+            active_glossary_labels=labels,
+            precomputed_stoplist=boilerplate_stoplist,
+        )
         ctxs, ancs, abn = {}, {}, {}
         rows = [(t.table_id or t.table_name, t) for t in request.tables]
         for k, tbl in rows:
             ctxs[k] = sc.extract_steward_table_context(tbl, request, self._source)
             ancs[k] = self._recall_anchors(tbl, ctxs[k], kinds) if anc_on else []
             if ancs[k]:
-                abn[tbl.table_name.strip().lower()] = ancs[k][0].entry_id
+                top_uri = ancs[k][0].entry_id
+                abn[tbl.table_name.strip().lower()] = top_uri
+                if tbl.table_id:
+                    abn[tbl.table_id] = top_uri
+                    abn[tbl.table_id.strip().lower()] = top_uri
         tds, fpm, rrp = {}, {}, {}
         for k, tbl in rows:
-            tds[k], fpm[k], rrp[k] = self._ground_table(tbl, ctxs[k], ancs[k], abn, request, anc_on)
+            tds[k], fpm[k], rrp[k] = self._ground_table(
+                tbl, ctxs[k], ancs[k], abn, request, anc_on, cleaned_descs=cleaned_descs
+            )
         return SymbolicGroundingDraft(tds, fpm, rrp)
 
     def finalize(

@@ -31,9 +31,11 @@ from opendv.models.wire_dtos_discovery import (
     OntologyValidationResp,
 )
 from opendv.project.core.service import ProjectService
+from opendv.project.spi import RuntimeCoordinationStore
 from opendv.service._mcp_ports import list_all_project_artifacts, load_source_profiles_for_wave
 from opendv.service.citations import ensure_no_redacted_placeholder, resolve_citation
 from opendv.service.parsing_svc import ParsingService
+from opendv.service.workflows._discovery_ontology_gates import enforce_ontology_commit_gates
 from opendv.service.workflows._discovery_wave_ops import (
     active_evolution_locks_for_project,
     build_ontology_commit_writes,
@@ -70,11 +72,13 @@ class DiscoveryOntologyHelper:
         matcher: FiboPackQueryAdapter,
         workspace_root: Path,
         *,
+        runtime_store: RuntimeCoordinationStore | None = None,
         parsing_service: ParsingService | None = None,
     ) -> None:
         self._project = project_service
         self._matcher = matcher
         self._workspace_root = workspace_root
+        self._runtime = runtime_store
         self._parsing = parsing_service
 
     def _load_active_ontology(
@@ -254,6 +258,13 @@ class DiscoveryOntologyHelper:
             ) from exc
         return ont
 
+    def _enforce_commit_gates(
+        self, project_id: str, candidate: GraphAOntology
+    ) -> None:
+        rt = self._runtime or getattr(self._project, "_runtime_store", None)
+        if rt is not None:
+            enforce_ontology_commit_gates(self._project, rt, project_id, candidate)
+
     def _compile_candidate(
         self,
         *,
@@ -380,6 +391,7 @@ class DiscoveryOntologyHelper:
                 receipts_by_id=receipts_by_id,
                 profiles=profiles,
             )
+            self._enforce_commit_gates(project_id, candidate)
 
             explicit_uris = collect_explicit_grounding_uris(req)
             ungrounded = collect_ungrounded_changed_concepts(base, candidate, explicit_uris)

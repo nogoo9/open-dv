@@ -1483,7 +1483,523 @@ def test_mas_child_guard_step3_excludes_fk_and_protects_cdk(seq_mode: str) -> No
     bond_c = next(c for c in committed.concepts if c.concept_uri == bond_uri)
     assert bond_c.key_authority_tier == "TIER_1_GLOBAL_STANDARD"
     assert {a.name for a in bond_c.attributes if a.is_business_key} == {"isin_code"}
-    assert "leg_amt" in {a.name for a in bond_c.attributes}
+    assert {a.name for a in bond_c.attributes} >= {"isin_code", "leg_amt"}
+
+
+def test_containment_index_composite_pk_fk_ap12_hierarchy_and_draft_quarantine() -> None:
+    """Verify LogicalFkEdge subsumption, multi-tenant composite projection, AP-12, hal_*, and draft_glossary."""
+    from opendv.models.grounding import (
+        CandidateMapping,
+        ColumnGroundingResult,
+        ConfidenceInterval,
+        GroundingResponse,
+        TableAnchorCandidate,
+        TableGroundingResult,
+    )
+    from opendv.models.modeling_preferences import PkContainmentOverlap
+    from opendv.models.sources import ColumnProfile, TableProfile
+    from opendv.service.workflows._containment_projection import (
+        build_containment_index,
+        logical_fks_for_table,
+        parse_fk_ref,
+    )
+    from opendv.service.workflows._grounding_projection import project_grounding_to_deltas
+
+    ci = ConfidenceInterval(
+        point=0.90, lower=0.85, upper=0.95, level=0.90, calibration_mode="analytic_logit_normal"
+    )
+
+    def _row9(tname: str, col: str) -> ColumnGroundingResult:
+        return ColumnGroundingResult(
+            table_name=tname,
+            column_name=col,
+            status="NO_MATCH",
+            no_match_probability=0.80,
+            no_match_category="out_of_vocabulary_domain",
+            steward_summary=f"OOV {col}",
+            execution_mode_used="deterministic_only",
+            selection_rule_applied="abstain",
+            inferred_value_profile=InferredValueProfile(
+                observed_sample_count=50,
+                non_null_count=50,
+                masked_count=0,
+                declared_logical_type="UTF8_STRING",
+                inferred_logical_type="UTF8_STRING",
+                type_confidence=0.95,
+                shape=ColumnShapeStats(profiled_non_null_count=50, distinct_ratio=0.5),
+            ),
+            choices=[],
+        )
+
+    def _cp(name: str, *, pk: bool = False, fk_ref: str | None = None, distinct: int = 50) -> ColumnProfile:
+        return ColumnProfile(
+            col_name=name,
+            sql_type="VARCHAR",
+            nullable=not pk,
+            is_pk=pk,
+            null_ratio=0.0,
+            distinct_count_est=distinct,
+            fk_ref=fk_ref,
+        )
+
+    profiles = [
+        TableProfile(
+            table_id="s1:customers",
+            table_name="customers",
+            row_count_est=50,
+            columns=[_cp("tenant_id", pk=True), _cp("customer_id", pk=True)],
+        ),
+        TableProfile(
+            table_id="s1:products",
+            table_name="products",
+            row_count_est=50,
+            columns=[_cp("tenant_id", pk=True), _cp("product_id", pk=True)],
+        ),
+        TableProfile(
+            table_id="s1:ref_order_status",
+            table_name="ref_order_status",
+            row_count_est=3,
+            columns=[_cp("status_code", pk=True, distinct=3), _cp("status_label", distinct=3)],
+        ),
+        TableProfile(
+            table_id="s1:orders",
+            table_name="orders",
+            row_count_est=100,
+            columns=[
+                _cp("tenant_id", pk=True),
+                _cp("order_id", pk=True),
+                _cp("customer_id"),
+                _cp("product_id"),
+                _cp("status_code", distinct=3),
+            ],
+        ),
+        TableProfile(
+            table_id="s1:employees",
+            table_name="employees",
+            row_count_est=9,
+            columns=[_cp("emp_id", pk=True, distinct=9), _cp("ReportsTo", distinct=3)],
+        ),
+        TableProfile(
+            table_id="s1:[Order Details]",
+            table_name="[Order Details]",
+            row_count_est=50,
+            columns=[
+                _cp("order_id", pk=True, fk_ref="orders(order_id)"),
+                _cp("line_id", pk=True),
+                _cp("item_note"),
+            ],
+        ),
+        TableProfile(
+            table_id="s1:order_alloc_junc",
+            table_name="order_alloc_junc",
+            row_count_est=25,
+            columns=[
+                _cp("tenant_id", pk=True),
+                _cp("order_id", pk=True),
+                _cp("product_id", pk=True),
+                _cp("alloc_qty"),
+            ],
+        ),
+    ]
+
+    overlaps = [
+        # Single-col overlap on tenant_id should be subsumed by composite FKs below
+        PkContainmentOverlap(
+            left_source_id="s1", left_table_id="s1:orders", left_col="tenant_id",
+            right_source_id="s1", right_table_id="s1:customers", right_col="tenant_id",
+            overlap_ratio=1.0, compared_hashes=10, edge_kind="foreign_key", confidence_tier="HIGH",
+        ),
+        PkContainmentOverlap(
+            left_source_id="s1", left_table_id="s1:orders", left_col="customer_id",
+            left_cols=["tenant_id", "customer_id"],
+            right_source_id="s1", right_table_id="s1:customers", right_col="customer_id",
+            right_cols=["tenant_id", "customer_id"],
+            overlap_ratio=1.0, compared_hashes=50, edge_kind="composite_fk", confidence_tier="HIGH",
+        ),
+        PkContainmentOverlap(
+            left_source_id="s1", left_table_id="s1:orders", left_col="product_id",
+            left_cols=["tenant_id", "product_id"],
+            right_source_id="s1", right_table_id="s1:products", right_col="product_id",
+            right_cols=["tenant_id", "product_id"],
+            overlap_ratio=1.0, compared_hashes=50, edge_kind="composite_fk", confidence_tier="HIGH",
+        ),
+        PkContainmentOverlap(
+            left_source_id="s1", left_table_id="s1:orders", left_col="status_code",
+            left_cols=["status_code"],
+            right_source_id="s1", right_table_id="s1:ref_order_status", right_col="status_code",
+            right_cols=["status_code"],
+            overlap_ratio=1.0, compared_hashes=3, edge_kind="lookup", confidence_tier="HIGH",
+        ),
+        PkContainmentOverlap(
+            left_source_id="s1", left_table_id="s1:employees", left_col="ReportsTo",
+            left_cols=["ReportsTo"],
+            right_source_id="s1", right_table_id="s1:employees", right_col="emp_id",
+            right_cols=["emp_id"],
+            overlap_ratio=1.0, compared_hashes=3, edge_kind="self_table_hierarchy", confidence_tier="HIGH",
+        ),
+        # LOW_SUPPRESSED integer trap must be ignored by ContainmentIndex
+        PkContainmentOverlap(
+            left_source_id="s1", left_table_id="s1:orders", left_col="order_id",
+            right_source_id="s1", right_table_id="s1:employees", right_col="emp_id",
+            overlap_ratio=0.95, compared_hashes=5, edge_kind="foreign_key", confidence_tier="LOW_SUPPRESSED",
+        ),
+        # Composite junction edges on order_alloc_junc
+        PkContainmentOverlap(
+            left_source_id="s1", left_table_id="s1:order_alloc_junc", left_col="order_id",
+            left_cols=["tenant_id", "order_id"],
+            right_source_id="s1", right_table_id="s1:orders", right_col="order_id",
+            right_cols=["tenant_id", "order_id"],
+            overlap_ratio=1.0, compared_hashes=25, edge_kind="composite_fk", confidence_tier="HIGH",
+        ),
+        PkContainmentOverlap(
+            left_source_id="s1", left_table_id="s1:order_alloc_junc", left_col="product_id",
+            left_cols=["tenant_id", "product_id"],
+            right_source_id="s1", right_table_id="s1:products", right_col="product_id",
+            right_cols=["tenant_id", "product_id"],
+            overlap_ratio=1.0, compared_hashes=25, edge_kind="composite_fk", confidence_tier="HIGH",
+        ),
+    ]
+
+    c_idx = build_containment_index(profiles, overlaps, ap12_table_ids={"s1:ref_order_status"})
+    assert parse_fk_ref("[Order Details](order_id)", table_id_lookup=c_idx.table_id_lookup) == (
+        "s1:[Order Details]",
+        "order_id",
+    )
+    order_edges = logical_fks_for_table(c_idx, "s1:orders")
+    assert [e.left_cols for e in order_edges] == [
+        ("tenant_id", "customer_id"),
+        ("tenant_id", "product_id"),
+        ("status_code",),
+    ]
+
+    resp = GroundingResponse(
+        knowledge_source_id="draft_glossary",
+        knowledge_source_version="1",
+        knowledge_source_sha256="d" * 64,
+        engine_version="2.0",
+        mode_used="deterministic_only",
+        tables=[
+            TableGroundingResult(
+                table_name="customers", table_id="s1:customers",
+                inferred_table_anchors=[
+                    TableAnchorCandidate(
+                        entry_id="urn:opendv:glossary:customer",
+                        label="Customer",
+                        origin_kind="draft_glossary",
+                        archetype="entity",
+                        suggested_predicate="skos:exactMatch",
+                        confidence=0.92,
+                    )
+                ],
+                columns=[_row9("customers", "tenant_id"), _row9("customers", "customer_id")],
+            ),
+            TableGroundingResult(
+                table_name="products", table_id="s1:products",
+                columns=[_row9("products", "tenant_id"), _row9("products", "product_id")],
+            ),
+            TableGroundingResult(
+                table_name="ref_order_status", table_id="s1:ref_order_status",
+                columns=[
+                    ColumnGroundingResult(
+                        table_name="ref_order_status",
+                        column_name="status_code",
+                        status="MATCHED",
+                        no_match_probability=0.05,
+                        steward_summary="status",
+                        execution_mode_used="deterministic_only",
+                        selection_rule_applied="calibrator_top1",
+                        inferred_value_profile=InferredValueProfile(
+                            observed_sample_count=3, non_null_count=3, masked_count=0,
+                            declared_logical_type="UTF8_STRING", inferred_logical_type="UTF8_STRING",
+                            type_confidence=0.95,
+                            shape=ColumnShapeStats(
+                                profiled_non_null_count=3, distinct_ratio=1.0,
+                                observed_enum_values=["NEW", "PAID", "SHIPPED"],
+                            ),
+                        ),
+                        choices=[
+                            CandidateMapping(
+                                rank=1, entry_id="urn:enum:status", label="Status",
+                                entry_kind="enumeration", origin_kind="draft_glossary",
+                                suggested_predicate="skos:exactMatch", confidence=ci,
+                                semantic_context=SemanticContext(archetype="code_classifier"),
+                            )
+                        ],
+                    ),
+                    _row9("ref_order_status", "status_label"),
+                ],
+            ),
+            TableGroundingResult(
+                table_name="orders", table_id="s1:orders",
+                columns=[
+                    _row9("orders", "tenant_id"),
+                    _row9("orders", "order_id"),
+                    _row9("orders", "customer_id"),
+                    _row9("orders", "product_id"),
+                    _row9("orders", "status_code"),
+                ],
+            ),
+            TableGroundingResult(
+                table_name="employees", table_id="s1:employees",
+                columns=[_row9("employees", "emp_id"), _row9("employees", "ReportsTo")],
+            ),
+            TableGroundingResult(
+                table_name="[Order Details]", table_id="s1:[Order Details]",
+                columns=[
+                    _row9("[Order Details]", "order_id"),
+                    _row9("[Order Details]", "line_id"),
+                    _row9("[Order Details]", "item_note"),
+                ],
+            ),
+            TableGroundingResult(
+                table_name="order_alloc_junc", table_id="s1:order_alloc_junc",
+                columns=[
+                    _row9("order_alloc_junc", "tenant_id"),
+                    _row9("order_alloc_junc", "order_id"),
+                    _row9("order_alloc_junc", "product_id"),
+                    _row9("order_alloc_junc", "alloc_qty"),
+                ],
+            ),
+        ],
+    )
+
+    proj = project_grounding_to_deltas(
+        resp,
+        table_profiles=profiles,
+        existing_ontology=GraphAOntology(ontology_version="0.1.0", domain_namespace="retail"),
+        table_id_map={},
+        receipts_by_id={},
+        containment_overlaps=overlaps,
+    )
+
+    # draft_glossary anchors must NEVER emit ExternalMapping (ext_map -> None)
+    add_concepts = {d.concept_name: d for d in proj.suggested_deltas if d.op_type == "AddConcept"}
+    assert add_concepts["Customers"].external_mappings == []
+
+    # Composite PK (tenant_id, order_id) binds both columns on Orders; no customer_id/product_id attr leaks
+    orders_concept = add_concepts["Orders"]
+    orders_bound_cols = {b.col_name for b in orders_concept.table_bindings} | {
+        d.binding.col_name
+        for d in proj.suggested_deltas
+        if d.op_type == "AddTableBinding" and d.concept_uri == orders_concept.concept_uri
+    }
+    assert orders_bound_cols == {"tenant_id", "order_id"}
+    orders_attrs = {
+        d.attribute.name: d.attribute
+        for d in proj.suggested_deltas
+        if d.op_type == "AddAttribute" and d.concept_uri == orders_concept.concept_uri
+    }
+    assert "customer_id" not in orders_attrs
+    assert "product_id" not in orders_attrs
+    assert orders_attrs["status_code"].enum_uri is not None
+
+    # Atomic composite AddRelationships + self_table_hierarchy hal_*
+    rels = [d.relationship for d in proj.suggested_deltas if d.op_type == "AddRelationship"]
+    comp_rels = [r for r in rels if r.source_table_id == "s1:orders" and len(r.source_col_names) == 2]
+    assert {tuple(r.source_col_names) for r in comp_rels} == {
+        ("tenant_id", "customer_id"),
+        ("tenant_id", "product_id"),
+    }
+    assert any(r.target_link == "hal_reportsto" and r.source_col_name == "ReportsTo" for r in rels)
+
+    # Space-safe slugifying preserves exact physical table/column names on bindings
+    od_concept = add_concepts["OrderDetails"]
+    assert all(b.table_id == "s1:[Order Details]" for b in od_concept.table_bindings)
+
+    # Composite junction emits multi-column source_col_names / target_col_names / source_anchor_col_names
+    junc_rels = [r for r in rels if r.source_table_id == "s1:order_alloc_junc"]
+    assert len(junc_rels) == 1
+    assert junc_rels[0].cardinality == "MANY_TO_MANY"
+    assert len(junc_rels[0].source_col_names) == 2
+    assert len(junc_rels[0].source_anchor_col_names) == 2
+    assert {a.name for a in junc_rels[0].link_attributes} == {"alloc_qty"}
+
+
+def test_ap12_cold_start_row9_empty_choices_emits_enum_without_hub() -> None:
+    """Cold-start Row 9 (choices=[]) lookup tables trigger AP-12 AddEnumeration and Row 4 bindings."""
+    from opendv.models.grounding import (
+        ColumnGroundingResult,
+        GroundingResponse,
+        TableGroundingResult,
+    )
+    from opendv.models.modeling_preferences import PkContainmentOverlap
+    from opendv.models.sources import ColumnProfile, TableProfile
+    from opendv.service.workflows._grounding_projection import project_grounding_to_deltas
+    from opendv.service.workflows._grounding_reranker import looks_like_enum_column
+
+    def _row9(
+        tname: str,
+        col: str,
+        *,
+        observed: list[str] | None = None,
+    ) -> ColumnGroundingResult:
+        return ColumnGroundingResult(
+            table_name=tname,
+            column_name=col,
+            status="NO_MATCH",
+            no_match_probability=0.85,
+            no_match_category="out_of_vocabulary_domain",
+            steward_summary=f"OOV {col}",
+            execution_mode_used="deterministic_only",
+            selection_rule_applied="abstain",
+            inferred_value_profile=InferredValueProfile(
+                observed_sample_count=10,
+                non_null_count=10,
+                masked_count=0,
+                declared_logical_type="UTF8_STRING",
+                inferred_logical_type="UTF8_STRING",
+                type_confidence=0.95,
+                shape=ColumnShapeStats(
+                    profiled_non_null_count=10,
+                    distinct_ratio=0.5,
+                    observed_enum_values=observed or [],
+                ),
+            ),
+            choices=[],
+        )
+
+    def _cp(name: str, *, pk: bool = False, distinct: int = 10) -> ColumnProfile:
+        return ColumnProfile(
+            col_name=name,
+            sql_type="VARCHAR",
+            nullable=not pk,
+            is_pk=pk,
+            null_ratio=0.0,
+            distinct_count_est=distinct,
+        )
+
+    pk_status_col = _row9("ref_status", "status_code", observed=["NEW", "PAID", "SHIPPED"])
+    pk_status_cp = _cp("status_code", pk=True, distinct=3)
+    assert looks_like_enum_column(pk_status_col, pk_status_cp) is False
+    assert looks_like_enum_column(pk_status_col, pk_status_cp, allow_pk=True) is True
+
+    profiles = [
+        TableProfile(
+            table_id="s1:ref_status",
+            table_name="ref_status",
+            row_count_est=3,
+            columns=[pk_status_cp, _cp("status_label", distinct=3)],
+        ),
+        TableProfile(
+            table_id="s1:ref_priority",
+            table_name="ref_priority",
+            row_count_est=3,
+            columns=[_cp("prio_key", pk=True, distinct=3), _cp("prio_label", distinct=3)],
+        ),
+        TableProfile(
+            table_id="s1:ref_tier",
+            table_name="ref_tier",
+            row_count_est=3,
+            columns=[_cp("tier_code", pk=True, distinct=3), _cp("tier_name", distinct=3)],
+        ),
+        TableProfile(
+            table_id="s1:orders",
+            table_name="orders",
+            row_count_est=50,
+            columns=[
+                _cp("order_id", pk=True, distinct=50),
+                _cp("status_code", distinct=3),
+                _cp("prio_key", distinct=3),
+                _cp("tier_code", distinct=3),
+            ],
+        ),
+    ]
+    overlaps = [
+        PkContainmentOverlap(
+            left_source_id="s1", left_table_id="s1:orders", left_col="status_code",
+            left_cols=["status_code"],
+            right_source_id="s1", right_table_id="s1:ref_status", right_col="status_code",
+            right_cols=["status_code"],
+            overlap_ratio=1.0, compared_hashes=3, edge_kind="lookup", confidence_tier="HIGH",
+        ),
+        PkContainmentOverlap(
+            left_source_id="s1", left_table_id="s1:orders", left_col="prio_key",
+            left_cols=["prio_key"],
+            right_source_id="s1", right_table_id="s1:ref_priority", right_col="prio_key",
+            right_cols=["prio_key"],
+            overlap_ratio=1.0, compared_hashes=3, edge_kind="lookup", confidence_tier="HIGH",
+        ),
+        PkContainmentOverlap(
+            left_source_id="s1", left_table_id="s1:orders", left_col="tier_code",
+            left_cols=["tier_code"],
+            right_source_id="s1", right_table_id="s1:ref_tier", right_col="tier_code",
+            right_cols=["tier_code"],
+            overlap_ratio=1.0, compared_hashes=3, edge_kind="lookup", confidence_tier="HIGH",
+        ),
+    ]
+    resp = GroundingResponse(
+        knowledge_source_id="draft_glossary",
+        knowledge_source_version="1",
+        knowledge_source_sha256="d" * 64,
+        engine_version="2.0",
+        mode_used="deterministic_only",
+        tables=[
+            TableGroundingResult(
+                table_name="ref_status",
+                table_id="s1:ref_status",
+                columns=[pk_status_col, _row9("ref_status", "status_label")],
+            ),
+            TableGroundingResult(
+                table_name="ref_priority",
+                table_id="s1:ref_priority",
+                columns=[
+                    _row9("ref_priority", "prio_key", observed=["LOW", "MED", "HIGH"]),
+                    _row9("ref_priority", "prio_label"),
+                ],
+            ),
+            TableGroundingResult(
+                table_name="ref_tier",
+                table_id="s1:ref_tier",
+                columns=[_row9("ref_tier", "tier_code"), _row9("ref_tier", "tier_name")],
+            ),
+            TableGroundingResult(
+                table_name="orders",
+                table_id="s1:orders",
+                columns=[
+                    _row9("orders", "order_id"),
+                    _row9("orders", "status_code", observed=["NEW", "PAID", "SHIPPED"]),
+                    _row9("orders", "prio_key", observed=["LOW", "MED", "HIGH"]),
+                    _row9("orders", "tier_code"),
+                ],
+            ),
+        ],
+    )
+
+    proj = project_grounding_to_deltas(
+        resp,
+        table_profiles=profiles,
+        existing_ontology=GraphAOntology(ontology_version="0.1.0", domain_namespace="erp"),
+        table_id_map={},
+        receipts_by_id={},
+        containment_overlaps=overlaps,
+    )
+    concept_names = {d.concept_name for d in proj.suggested_deltas if d.op_type == "AddConcept"}
+    assert concept_names == {"Orders"}
+    rels = [d for d in proj.suggested_deltas if d.op_type == "AddRelationship"]
+    assert rels == []
+    enums = {
+        d.enumeration.enum_uri: d.enumeration
+        for d in proj.suggested_deltas
+        if d.op_type == "AddEnumeration"
+    }
+    assert set(enums) == {
+        "urn:opendv:enum:ref_status",
+        "urn:opendv:enum:ref_priority",
+        "urn:opendv:enum:ref_tier",
+    }
+    assert enums["urn:opendv:enum:ref_status"].codes == {
+        "NEW": "NEW",
+        "PAID": "PAID",
+        "SHIPPED": "SHIPPED",
+    }
+    orders_attrs = {
+        d.attribute.name: d.attribute
+        for d in proj.suggested_deltas
+        if d.op_type == "AddAttribute"
+    }
+    assert orders_attrs["status_code"].enum_uri == "urn:opendv:enum:ref_status"
+    assert orders_attrs["prio_key"].enum_uri == "urn:opendv:enum:ref_priority"
+    assert orders_attrs["tier_code"].enum_uri == "urn:opendv:enum:ref_tier"
 
 
 def test_composite_knowledge_source_and_overlay_in_run_and_provenance() -> None:

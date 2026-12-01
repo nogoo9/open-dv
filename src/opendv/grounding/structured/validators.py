@@ -100,7 +100,7 @@ def is_valid_sedol(value: str) -> bool:
 
 def is_valid_iban(value: str) -> bool:
     """Validate International Bank Account Number via ISO 7064 Mod 97-10."""
-    s = re.sub(r"\s+", "", value.strip())
+    s = "".join(value.split())
     if not _IBAN_RE.fullmatch(s):
         return False
     return _mod97_alnum(s[4:] + s[:4]) == 1
@@ -134,6 +134,8 @@ def is_valid_iso_4217_ccy(value: str) -> bool:
 def is_valid_iso_3166_country(value: str) -> bool:
     """Validate ISO 3166-1 alpha-2 or alpha-3 country code."""
     s = value.strip()
+    if len(s) not in (2, 3):
+        return False
     iso = load_iso_codes()
     return s in iso.country_alpha2 or s in iso.country_alpha3
 

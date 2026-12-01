@@ -7,7 +7,7 @@ import os
 import tempfile
 import uuid
 import zipfile
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from contextlib import suppress
 from datetime import UTC, datetime
 from pathlib import Path
@@ -57,6 +57,8 @@ _REV_ARRAY_FILENAMES: dict[str, str] = {
     "ontology_proposal": "ontology_proposals.json",
     "project_glossary": "project_glossary.json",
     "ontology_waiver": "ontology_waivers.json",
+    "pinned_glossary": "pinned_glossaries.json",
+    "catalog_descriptions": "catalog_descriptions.json",
 }
 
 
@@ -203,8 +205,26 @@ def export_project_bundle(
         exported_artifacts = [
             art
             for art in all_artifacts
-            if mode == "full_demo"
-            or ARTIFACT_KIND_POLICIES[art.kind].export_policy == "core_project_state"
+            if (
+                mode == "full_demo"
+                or ARTIFACT_KIND_POLICIES[art.kind].export_policy == "core_project_state"
+            )
+            and not (
+                art.kind == ArtifactKind.PROJECT_GLOSSARY
+                and (
+                    art.key.startswith(("draft:", "patch:"))
+                    or (
+                        art.key.startswith("catalog_desc:")
+                        and (
+                            not art.is_active
+                            or (
+                                isinstance(art.payload, Mapping)
+                                and art.payload.get("_cleared") is True
+                            )
+                        )
+                    )
+                )
+            )
         ]
         exported_rev_ids = {art.revision_id for art in exported_artifacts}
 
@@ -271,6 +291,19 @@ def export_project_bundle(
             elif art.kind == ArtifactKind.VAULT_WAIVER:
                 revision_keys.append(f"{legacy_kind}:{art.key}")
                 vault_waivers.append(_legacy_rev_envelope(art))
+            elif art.kind == ArtifactKind.PROJECT_GLOSSARY and art.key.startswith("pinned:"):
+                raw_k = art.key.removeprefix("pinned:")
+                revision_keys.append(f"pinned_glossary:{raw_k}")
+                grouped_revs["pinned_glossary"].append(
+                    _legacy_rev_envelope(art) | {"rev_kind": "pinned_glossary", "rev_key": raw_k}
+                )
+            elif art.kind == ArtifactKind.PROJECT_GLOSSARY and art.key.startswith("catalog_desc:"):
+                raw_k = art.key.removeprefix("catalog_desc:")
+                revision_keys.append(f"catalog_descriptions:src:{raw_k}")
+                grouped_revs["catalog_descriptions"].append(
+                    _legacy_rev_envelope(art)
+                    | {"rev_kind": "catalog_descriptions", "rev_key": f"src:{raw_k}"}
+                )
             elif legacy_kind in grouped_revs:
                 revision_keys.append(f"{legacy_kind}:{art.key}")
                 grouped_revs[legacy_kind].append(_legacy_rev_envelope(art))

@@ -834,7 +834,7 @@ async def test_async_discovery_methods_use_to_thread_and_step4_hold_resume(
             )
             assert done_state.status == "COMPLETED"
             assert "load_latest_run_state" in thread_calls
-            assert "coord_propose_ontology_delta" in thread_calls
+            assert "stage_coordinator_proposed_ops" in thread_calls
     finally:
         svc.close()
 

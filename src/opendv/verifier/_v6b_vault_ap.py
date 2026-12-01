@@ -191,9 +191,19 @@ def lint_vault_antipatterns(
                     f"Hub {h.hub_name} mixes Tier-1 and Tier-3 BKs without sal_* crosswalk.",
                 )
             )
+        pii_bk_flagged = False
         for bk in h.business_keys:
             cp = col_idx.get((bk.table_id, bk.col_name))
             tp = tbl_idx.get(bk.table_id)
+            if not pii_bk_flagged and is_sensitive_col(bk.col_name, cp):
+                pii_bk_flagged = True
+                diags.append(
+                    _dv_diag(
+                        "DV-AP-009",
+                        h.hub_name,
+                        f"Hub {h.hub_name} uses PII column '{bk.col_name}' as business key.",
+                    )
+                )
             is_surrogate_bk = bool(SURROGATE_BK_RE.search(bk.col_name)) or (
                 cp is not None and cp.surrogate_score >= 0.75
             )

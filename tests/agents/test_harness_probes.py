@@ -850,3 +850,74 @@ async def test_httpx_invalid_url_handled_non_blocking_across_probes_and_sdk_runn
             raise httpx.InvalidURL("bad url on close")
 
     await close_sdk_client(_BadCloseClient(), used_aio=False)
+
+
+@pytest.mark.asyncio
+async def test_agy_transient_empty_conversation_id_retries_before_deltas(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """SubprocessHarnessRunner retries transient agy conversation-init failures only pre-delta."""
+    import opendv.agents.subprocess_runner as sr
+
+    async def _no_sleep(_sec: float) -> None:
+        return None
+
+    monkeypatch.setattr(sr.asyncio, "sleep", _no_sleep)
+    monkeypatch.setattr(sr, "resolve_cli_binary", lambda *_a, **_kw: "agy")
+
+    calls = 0
+
+    async def _stream_transient_then_ok(
+        _cmd: list[str],
+        *,
+        input_text: str,
+        env: dict[str, str],
+        cwd: Path,
+        timeout_seconds: float,
+        state_out: dict[str, Any],
+        cli_label: str,
+    ) -> AsyncIterator[str]:
+        nonlocal calls
+        _ = (input_text, env, cwd, timeout_seconds, cli_label)
+        calls += 1
+        if calls == 1:
+            state_out["returncode"] = 1
+            state_out["stderr"] = "error: failed to start conversation: backend returned an empty conversation id"
+            return
+        state_out["returncode"] = 0
+        yield json.dumps({"type": "result", "response": "ok", "usage": {"input_tokens": 5, "output_tokens": 2}})
+
+    runner = SubprocessHarnessRunner("agy", stream_fn=_stream_transient_then_ok)
+    res = await runner.run_turn(
+        AgentTurnRequest(run_id="r-init-retry", agent_id="ship-vault", step="step6", prompt="hello")
+    )
+    assert calls == 2
+    assert res.text_output == "ok"
+
+    # Must NOT retry if deltas were already streamed before failing
+    delta_calls = 0
+
+    async def _stream_after_delta_fails(
+        _cmd: list[str],
+        *,
+        input_text: str,
+        env: dict[str, str],
+        cwd: Path,
+        timeout_seconds: float,
+        state_out: dict[str, Any],
+        cli_label: str,
+    ) -> AsyncIterator[str]:
+        nonlocal delta_calls
+        _ = (input_text, env, cwd, timeout_seconds, cli_label)
+        delta_calls += 1
+        yield json.dumps({"type": "text_delta", "delta": "partial"})
+        state_out["returncode"] = 1
+        state_out["stderr"] = "error: failed to start conversation: backend returned an empty conversation id"
+
+    runner2 = SubprocessHarnessRunner("agy", stream_fn=_stream_after_delta_fails)
+    with pytest.raises(OpenDVError) as exc_post:
+        await runner2.run_turn(
+            AgentTurnRequest(run_id="r-no-retry", agent_id="ship-vault", step="step6", prompt="hello")
+        )
+    assert exc_post.value.error_code == ErrorCode.AGENT_EXECUTION_FAILED
+    assert delta_calls == 1

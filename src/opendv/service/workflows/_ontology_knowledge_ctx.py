@@ -12,8 +12,10 @@ from opendv.grounding.providers.fibo.knowledge_source import FiboKnowledgeSource
 from opendv.grounding.providers.fibo.loader import FiboReferenceOntologyLoader
 from opendv.grounding.providers.glossary.knowledge_source import GlossaryKnowledgeSource
 from opendv.grounding.spi import KnowledgeSource
+from opendv.models.errors import ErrorCode, OpenDVError
 from opendv.models.events import GroundingReceipt
 from opendv.models.grounding import GroundingResponse, TableAnchorCandidate
+from opendv.models.grounding_ext import PinnedGlossaryRevision
 from opendv.models.grounding_spi import KnowledgeSourceMetadata
 from opendv.models.ontology import ExternalMapping, GraphAOntology
 from opendv.models.project import (
@@ -24,6 +26,7 @@ from opendv.models.project import (
 from opendv.models.project_spi import ArtifactKind
 from opendv.models.wire_dtos_discovery import FiboMatchSpec, FiboQueryReq, FiboQueryResp
 from opendv.project.core.service import ProjectService
+from opendv.service._glossary_store import get_latest_pinned_glossary
 from opendv.service._project_glossary import load_project_glossary
 from opendv.service.workflows._ontology_grounding import GROUNDING_MIN_CONFIDENCE
 from opendv.service.workflows._staged_merge import (
@@ -36,12 +39,46 @@ from opendv.service.workflows._staged_merge import safe_staged_uri as _safe_stag
 _FOUR_PLACES: Final[Decimal] = Decimal("0.0001")
 
 
+def load_latest_pinned_glossary(
+    project_service: ProjectService,
+    project_id: str,
+) -> PinnedGlossaryRevision | None:
+    """Return latest persisted PinnedGlossaryRevision via ProjectService, or None."""
+    return get_latest_pinned_glossary(project_service, project_id)
 def load_latest_project_glossary(
     project_service: ProjectService,
     project_id: str,
 ) -> ProjectGlossarySpec | None:
     """Return latest persisted ProjectGlossarySpec (active or cleared), or None."""
     return load_project_glossary(project_service, project_id)
+
+
+def _glossary_source_from_state(
+    project_service: ProjectService,
+    project_id: str,
+    *,
+    allow_unverified_as_draft: bool = True,
+) -> KnowledgeSource | None:
+    """Resolve active glossary source: pinned_glossary first, falling back to project_glossary."""
+    pinned = load_latest_pinned_glossary(project_service, project_id)
+    if pinned is not None:
+        if pinned.provenance == "imported_unverified" and not allow_unverified_as_draft:
+            raise OpenDVError(
+                "Imported glossary revision must be confirmed via glossary --action confirm.",
+                error_code=ErrorCode.ONT_EVO_CONTRACT_VIOLATION,
+            )
+        is_unverified = pinned.provenance == "imported_unverified"
+        return GlossaryKnowledgeSource(
+            glossary_text=pinned.yaml_text,
+            source_id="glossary",
+            version=pinned.rev_key,
+            approval_state="draft_glossary" if is_unverified else "approved",
+            origin_kind="draft_glossary" if is_unverified else "reference_standard",
+        )
+    proj_gloss = load_latest_project_glossary(project_service, project_id)
+    if proj_gloss is not None and proj_gloss.active:
+        return GlossaryKnowledgeSource(glossary_text=proj_gloss.glossary_yaml)
+    return None
 
 
 def _load_committed_ontology(
@@ -83,26 +120,31 @@ def build_reference_knowledge_source(
     project_service: ProjectService,
     project_id: str,
     *,
-    knowledge_source: Literal["fibo", "glossary"] = "fibo",
+    knowledge_source: Literal["fibo", "glossary", "auto"] = "auto",
     fibo_pack_path: Path | str | None = None,
     fibo_pack_bytes: bytes | None = None,
     fibo_loader: FiboReferenceOntologyLoader | None = None,
     glossary_path: Path | str | None = None,
     glossary_bytes: bytes | None = None,
+    allow_unverified_as_draft: bool = True,
 ) -> KnowledgeSource:
-    """Build reference KnowledgeSource honoring explicit overrides ahead of project glossary."""
-    proj_gloss = load_project_glossary(project_service, project_id)
+    """Build reference KnowledgeSource (`pinned_glossary` > `project_glossary`, mode-aware)."""
+    domain_mode = project_service.get_project_view(project_id).settings_snapshot.domain_mode
     gloss_src: KnowledgeSource | None = (
-        GlossaryKnowledgeSource(glossary_text=proj_gloss.glossary_yaml)
-        if proj_gloss is not None and proj_gloss.active
-        else None
+        GlossaryKnowledgeSource(glossary_bytes=glossary_bytes)
+        if glossary_bytes is not None
+        else (
+            GlossaryKnowledgeSource(glossary_path=glossary_path)
+            if glossary_path is not None
+            else _glossary_source_from_state(
+                project_service,
+                project_id,
+                allow_unverified_as_draft=allow_unverified_as_draft,
+            )
+        )
     )
 
-    if knowledge_source == "glossary":
-        if glossary_bytes is not None:
-            return GlossaryKnowledgeSource(glossary_bytes=glossary_bytes)
-        if glossary_path is not None:
-            return GlossaryKnowledgeSource(glossary_path=glossary_path)
+    if knowledge_source == "glossary" or domain_mode in ("arbitrary", "glossary"):
         return gloss_src if gloss_src is not None else GlossaryKnowledgeSource()
 
     fibo_src: KnowledgeSource = (
@@ -123,7 +165,7 @@ def build_project_knowledge_source(
     *,
     run_id: str | None = None,
     base_source: KnowledgeSource | None = None,
-    knowledge_source: Literal["fibo", "glossary"] = "fibo",
+    knowledge_source: Literal["fibo", "glossary", "auto"] = "auto",
     fibo_pack_path: Path | str | None = None,
     fibo_pack_bytes: bytes | None = None,
     fibo_loader: FiboReferenceOntologyLoader | None = None,

@@ -27,19 +27,42 @@ def _det_policy() -> GroundingPolicy:
 
 
 def test_example_glossary_loads_and_covers_all_kinds() -> None:
-    """Bundled example_glossary.yaml loads cleanly and maps all 6 glossary kinds."""
+    """Bundled example_glossary.yaml loads cleanly and maps all 10 glossary kinds."""
     src = GlossaryKnowledgeSource()
     assert isinstance(src, KnowledgeSource)
     assert get_example_glossary_path().is_file()
-    assert src.calibration_params is None
+    cal = src.calibration_params
+    assert cal is not None
+    assert cal.calibration_mode == "empirical_calibrated"
+    assert cal.T == 0.5
+    assert cal.s_null_base == -1.22
+    assert cal.gamma_null == 0.10
+    assert cal.c_cal == 2.95
+    assert cal.beta_0 == -1.2
+    assert cal.channel_weights == {
+        "lex": 2.2,
+        "surface": 2.4,
+        "shape_range": 1.8,
+        "anchor": 1.1,
+        "agent": 2.0,
+    }
+    assert src.pack_sha256 == src.metadata.sha256
     assert src.metadata.anchor_entry_kinds == frozenset({"glossary_term"})
     assert src.metadata.origin_kind == "reference_standard"
 
     cust = src.get_item("urn:opendv:glossary:customer")
-    assert cust is not None and cust.entry_kind == "glossary_term" and cust.semantic_context.archetype == "entity"
+    assert (
+        cust is not None
+        and cust.entry_kind == "glossary_term"
+        and cust.semantic_context.archetype == "entity"
+    )
 
     inv = src.get_item("urn:opendv:glossary:billing_invoice")
-    assert inv is not None and inv.entry_kind == "glossary_term" and inv.semantic_context.archetype == "event_occurrence"
+    assert (
+        inv is not None
+        and inv.entry_kind == "glossary_term"
+        and inv.semantic_context.archetype == "event_occurrence"
+    )
 
     cid = src.get_item("urn:opendv:glossary:customer_id")
     assert cid is not None and cid.semantic_context.archetype == "identifier"
@@ -61,17 +84,22 @@ def test_example_glossary_loads_and_covers_all_kinds() -> None:
     assert rel.semantic_context.archetype is None
     assert rel.semantic_context.domain_entity_uri == "urn:opendv:glossary:billing_invoice"
     assert rel.semantic_context.target_entity_uri == "urn:opendv:glossary:customer"
-    anchor_hits = src.recall_by_text("billed to customer", entry_kinds=src.metadata.anchor_entry_kinds)
+    anchor_hits = src.recall_by_text(
+        "billed to customer", entry_kinds=src.metadata.anchor_entry_kinds
+    )
     assert all(h.entry_id != "urn:opendv:glossary:billed_to_customer" for h in anchor_hits)
 
 
 def test_glossary_bytes_size_limit_and_yaml_anchor_alias_rejection() -> None:
-    """Verify pre-read bytes loading (R5-M2), >2MB rejection, and YAML anchor/alias blocking."""
+    """Verify pre-read bytes loading (R5-M2), >8MB rejection, and YAML anchor/alias blocking."""
+    assert MAX_GLOSSARY_BYTES == 8 * 1024 * 1024
     raw_bytes = get_example_glossary_path().read_bytes()
     src = GlossaryKnowledgeSource(glossary_bytes=raw_bytes)
     assert src.get_item("urn:opendv:glossary:customer") is not None
 
-    oversized = b"version: 1\nterms:\n  t:\n    label: T\n    definition: " + b"a" * (MAX_GLOSSARY_BYTES + 10)
+    oversized = b"version: 1\nterms:\n  t:\n    label: T\n    definition: " + b"a" * (
+        MAX_GLOSSARY_BYTES + 10
+    )
     with pytest.raises(OpenDVError) as size_exc:
         load_glossary(glossary_bytes=oversized)
     assert size_exc.value.error_code == ErrorCode.SYNTAX_INVALID_ARGUMENT
@@ -226,7 +254,9 @@ def test_glossary_no_fibo_acronyms_or_checksums_and_surface_scoring() -> None:
     assert any(h.entry_id == "urn:opendv:glossary:customer_id" for h in cust_hits)
 
     # expected_type hard veto (numeric column vs date term)
-    col = ColumnEvidence(column_name="invoice_issued_date", data_type="BIGINT", sample_values=[10, 20])
+    col = ColumnEvidence(
+        column_name="invoice_issued_date", data_type="BIGINT", sample_values=[10, 20]
+    )
     tbl_req = GroundingRequest(
         tables=[TableEvidence(table_name="billing_invoice", columns=[col])],
         policy=_det_policy(),
@@ -312,7 +342,166 @@ terms:
     )
     struct_resp = ColumnGroundingEngine(struct_src).ground(struct_req)
     assert struct_resp.tables[0].inferred_table_anchors
-    assert struct_resp.tables[0].inferred_table_anchors[0].entry_id == "urn:opendv:glossary:billing_invoice"
+    assert (
+        struct_resp.tables[0].inferred_table_anchors[0].entry_id
+        == "urn:opendv:glossary:billing_invoice"
+    )
     for col_res in struct_resp.tables[0].columns:
         for ch in col_res.choices:
             assert "edmcouncil.org/fibo" not in ch.entry_id
+
+
+# --- Case-insensitive reference resolution (UAT-ARB-01 regression) ---
+
+
+def _ci_glossary_yaml(*, parent_ref: str = "Entity_Base", extra: str = "") -> str:
+    return (
+        "version: 1\nterms:\n"
+        "  category:\n    label: Category\n    definition: Product category.\n    kind: entity\n"
+        "    aliases: [Categories]\n"
+        "  category_name:\n    label: Category Name\n    definition: Name of a category.\n"
+        "    kind: attribute\n    domain_entity: Category\n    aliases: [CategoryName]\n"
+        "  entity_base:\n    label: Base\n    definition: Base entity.\n    kind: entity\n"
+        f"  child_entity:\n    label: Child\n    definition: Child entity.\n    kind: entity\n    parent: {parent_ref}\n"
+        f"{extra}"
+    )
+
+
+def test_glossary_reference_case_mismatch_is_resolved() -> None:
+    """A ref differing from the term id only by case validates and resolves to that term."""
+    from opendv.grounding.providers.glossary import validate_glossary_references
+
+    loaded = load_glossary(glossary_text=_ci_glossary_yaml())
+    validate_glossary_references(loaded.document)
+    src = GlossaryKnowledgeSource(glossary_bytes=_ci_glossary_yaml().encode("utf-8"))
+    item = src.get_item("urn:opendv:glossary:category_name")
+    assert item is not None
+    assert item.neighborhood_links["domain"] == ["urn:opendv:glossary:category"]
+    child = src.get_item("urn:opendv:glossary:child_entity")
+    assert child is not None and child.parent_ids == ["urn:opendv:glossary:entity_base"]
+
+
+def test_glossary_reference_unknown_term_still_rejected() -> None:
+    from opendv.grounding.providers.glossary import validate_glossary_references
+
+    bad = _ci_glossary_yaml().replace("domain_entity: Category", "domain_entity: Categoryy")
+    with pytest.raises(OpenDVError) as exc:
+        validate_glossary_references(load_glossary(glossary_text=bad).document)
+    assert exc.value.error_code == ErrorCode.ONT_EVO_CONTRACT_VIOLATION
+
+
+def test_glossary_reference_ambiguous_case_variants_rejected() -> None:
+    """Two ids differing only by case make a non-exact ref ambiguous (not silently picked)."""
+    from opendv.grounding.providers.glossary import validate_glossary_references
+
+    extra = "  Category:\n    label: Category Upper\n    definition: Duplicate.\n    kind: entity\n"
+    yaml_text = _ci_glossary_yaml(extra=extra).replace(
+        "domain_entity: Category", "domain_entity: CATEGORY"
+    )
+    doc = load_glossary(glossary_text=yaml_text).document
+    with pytest.raises(OpenDVError) as exc:
+        validate_glossary_references(doc)
+    assert exc.value.error_code == ErrorCode.ONT_EVO_CONTRACT_VIOLATION
+
+
+def test_glossary_parent_cycle_detected_through_case_mismatched_refs() -> None:
+    from opendv.grounding.providers.glossary import validate_glossary_references
+
+    cyc = (
+        "version: 1\nterms:\n"
+        "  alpha:\n    label: A\n    definition: A.\n    kind: entity\n    parent: BETA\n"
+        "  beta:\n    label: B\n    definition: B.\n    kind: entity\n    parent: Alpha\n"
+    )
+    with pytest.raises(OpenDVError) as exc:
+        validate_glossary_references(load_glossary(glossary_text=cyc).document)
+    assert "cycle" in exc.value.detail.lower() or "cycle" in str(exc.value).lower()
+
+
+def test_prune_keeps_audit_term_referenced_with_different_case() -> None:
+    from opendv.grounding.providers.glossary import GlossaryTermSpec
+    from opendv.service.workflows._glossary_bootstrap import _prune_post_llm_terms
+
+    terms = {
+        "created_at": GlossaryTermSpec(label="Created", definition="Audit ts.", kind="temporal"),
+        "order": GlossaryTermSpec(
+            label="Order", definition="An order.", kind="entity", identifies="Created_At"
+        ),
+    }
+    assert "created_at" in _prune_post_llm_terms(terms)
+
+
+def test_glossary_reference_separator_and_case_variants_resolve() -> None:
+    """CamelCase refs resolve to snake_case term ids (UAT-ARB-01: CustomerDemographic)."""
+    from opendv.grounding.providers.glossary._ref_resolution import resolve_term_key
+
+    ids = ["customer_demographic", "order_line", "Order-Header"]
+    assert resolve_term_key("CustomerDemographic", ids) == "customer_demographic"
+    assert resolve_term_key("order line", ids) == "order_line"
+    assert resolve_term_key("orderheader", ids) == "Order-Header"
+    assert resolve_term_key("customer_demographic", ids) == "customer_demographic"
+    assert resolve_term_key("Customer", ids) is None
+    assert resolve_term_key("ORDER_LINE", [*ids, "orderline"]) is None  # ambiguous
+
+
+def _item(term_id: str, **kw: object):  # type: ignore[no-untyped-def]
+    from opendv.models.grounding_packets import BootstrapTermItem
+
+    return BootstrapTermItem(term_id=term_id, label=term_id, definition="d", **kw)  # type: ignore[arg-type]
+
+
+def test_to_term_id_canonicalizes_case_and_separators() -> None:
+    from opendv.grounding.providers.glossary._ref_resolution import to_term_id
+
+    assert to_term_id("CustomerDemographic") == "customer_demographic"
+    assert to_term_id("EmployeeID") == "employee_id"
+    assert to_term_id("XMLParser") == "xml_parser"
+    assert to_term_id("order-line items") == "order_line_items"
+    assert to_term_id("already_snake") == "already_snake"
+    assert to_term_id("address2") == "address2"
+
+
+def test_canonicalize_term_items_rewrites_ids_and_local_refs() -> None:
+    from opendv.grounding.providers.glossary._ref_resolution import canonicalize_term_items
+
+    items = [
+        _item("Category", kind="entity"),
+        _item(
+            "CategoryName",
+            kind="attribute",
+            domain_entity="Category",
+            parent="urn:opendv:glossary:base",
+            identifies="http://example.org/x",
+        ),
+        _item("child", kind="entity", parent="CustomerDemographic"),
+    ]
+    out = canonicalize_term_items(items, known_ids={"customer_demographic"})
+    assert [i.term_id for i in out] == ["category", "category_name", "child"]
+    assert out[1].domain_entity == "category"
+    assert out[1].parent == "urn:opendv:glossary:base"  # external refs untouched
+    assert out[1].identifies == "http://example.org/x"
+    assert out[2].parent == "customer_demographic"
+    assert items[0].term_id == "Category"  # inputs not mutated
+
+
+def test_canonicalize_term_items_rejects_collisions_and_empty_ids() -> None:
+    from opendv.grounding.providers.glossary._ref_resolution import canonicalize_term_items
+
+    with pytest.raises(ValueError, match="Duplicate term_id"):
+        canonicalize_term_items([_item("OrderLine"), _item("order_line")], known_ids=())
+    with pytest.raises(ValueError, match="no alphanumeric"):
+        canonicalize_term_items([_item("___")], known_ids=())
+
+
+def test_bootstrap_shard_validation_accepts_camelcase_refs_after_canonicalization() -> None:
+    from opendv.models.grounding_packets import BootstrapDraftOutput
+    from opendv.service.workflows._glossary_bootstrap import _validate_shard_terms
+
+    out = BootstrapDraftOutput(
+        terms=[
+            _item("CustomerDemographic", kind="entity"),
+            _item("birth_date", kind="temporal", domain_entity="CustomerDemographic"),
+        ]
+    )
+    terms = _validate_shard_terms(out, accumulated_terms={}, base_terms={})
+    assert set(terms) == {"customer_demographic", "birth_date"}
+    assert terms["birth_date"].domain_entity == "customer_demographic"

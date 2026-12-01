@@ -1,0 +1,97 @@
+# Open-DV Arbitrary-Domain Grounding Real-Data Manifest (Phase 7: D1-D6)
+manifest_version: "1.0"
+description: "Declarative manifest for open-licensed, zero-real-PII real datasets (D1-D6) with SHA-256 verification and deterministic offline fallbacks."
+
+cache_env_var: "OPENDV_UAT_CACHE_DIR"
+default_cache_dir: ".dev/uat_cache"
+
+fetch_config:
+  user_agent: "OpenDVResearch/1.0 (research@open-dv.dev)"
+  request_timeout_seconds: 15.0
+
+datasets:
+  D1_northwind:
+    license: "MIT"
+    description: "Northwind 13-table SQLite database + zero-FK clone + DDL FK oracle."
+    offline_capable: true
+    sources:
+      northwind_db:
+        url: "https://raw.githubusercontent.com/jpwhite3/northwind-SQLite3/master/dist/northwind.db"
+        sha256: null
+    variants:
+      - "northwind_original.sqlite"
+      - "northwind_zero_fk.sqlite"
+      - "northwind_oracle.json"
+
+  D2_synthea_omop:
+    license: "Apache-2.0"
+    description: "Synthea 100-patient EHR slice (Wave-1 SQLite+Parquet, Wave-2 CSV) + OHDSI OMOP CDM v5.4 CSV sidecar."
+    offline_capable: true
+    sources:
+      synthea_csv_zip:
+        url: "https://storage.googleapis.com/synthea-public/synthea_sample_data_csv_apr2020.zip"
+        sha256: null
+      omop_cdm_csv:
+        url: "https://raw.githubusercontent.com/OHDSI/CommonDataModel/main/inst/csv/OMOP_CDMv5.4_Field_Level.csv"
+        sha256: null
+    variants:
+      - "synthea_wave1.sqlite"
+      - "synthea_wave1_providers.parquet"
+      - "synthea_wave2_meds.csv"
+      - "synthea_wave2_procs.csv"
+      - "omop_cdm_v54_sidecar.csv"
+
+  D3_scorecard_mimic:
+    license: "Public-Domain / ODbL-1.0"
+    description: "U.S. Dept of Education College Scorecard multi-sheet .xlsx + institution CSV slice + optional MIMIC-IV >10k d_icd_diagnoses."
+    offline_capable: true
+    sources:
+      scorecard_dict_xlsx:
+        url: "https://collegescorecard.ed.gov/assets/CollegeScorecardDataDictionary.xlsx"
+        sha256: null
+      mimic_iv_d_icd_diagnoses:
+        url: "https://physionet.org/files/mimic-iv-demo/2.2/hosp/d_icd_diagnoses.csv.gz"
+        sha256: null
+        optional: true
+    variants:
+      - "CollegeScorecardDataDictionary.xlsx"
+      - "scorecard_institutions.csv"
+      - "scorecard_opaque.csv"
+      - "scorecard_opaque_dict.xlsx"
+      - "mimic_icd_diagnoses.sqlite"
+
+  D4_tpcds:
+    license: "MIT / DuckDB Synthetic"
+    description: "DuckDB native TPC-DS (sf=0.01, keys=TRUE) 24-table zero-FK DuckDB + Parquet export + oracle."
+    offline_capable: true
+    local_only: true
+    sources: {}
+    variants:
+      - "tpcds_sf001.duckdb"
+      - "tpcds_parquet"
+      - "tpcds_oracle.json"
+
+  D5_adventureworks_chinook:
+    license: "MIT"
+    description: "AdventureWorks 71-table 5-schema OLTP + Chinook SQLite + schema-prefixed sidecar."
+    offline_capable: true
+    sources:
+      chinook_sqlite:
+        url: "https://raw.githubusercontent.com/lerocha/chinook-database/master/ChinookDatabase/DataSources/Chinook_Sqlite.sqlite"
+        sha256: null
+    variants:
+      - "adventureworks_71.sqlite"
+      - "adventureworks_sidecar.csv"
+      - "chinook.sqlite"
+
+  D6_public_am_adversarial:
+    license: "Public-Domain"
+    description: "Checked-in data/public_am/ fixtures + adversarial PII/XXE/prompt-injection sidecars."
+    offline_capable: true
+    local_only: true
+    sources: {}
+    variants:
+      - "public_am"
+      - "adversarial_sidecar.csv"
+      - "adversarial_comments.sqlite"
+      - "evil_utf16_xxe.xlsx"

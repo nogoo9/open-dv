@@ -154,6 +154,38 @@ def verify_v1_structure(
                 )
             seen_names.add(name)
 
+    # Reject Hub/Link hash-key column collisions (e.g. hub_X and lnk_X both producing hk_X)
+    hub_hk_owners: dict[str, str] = {
+        h.columns[0].name: h.hub_name for h in ir.hubs if h.columns
+    }
+    seen_link_hks: dict[str, str] = {}
+    for lnk in ir.links:
+        if not lnk.columns:
+            continue
+        l_hk = lnk.columns[0].name
+        if l_hk in hub_hk_owners:
+            diags.append(
+                v1_diag(
+                    "DV-STR-DUP",
+                    "BLOCKER",
+                    lnk.link_name,
+                    f"Link '{lnk.link_name}' hash key '{l_hk}' collides with Hub "
+                    f"'{hub_hk_owners[l_hk]}'; rename the Link to avoid staging collision.",
+                )
+            )
+        elif l_hk in seen_link_hks and seen_link_hks[l_hk] != lnk.link_name:
+            diags.append(
+                v1_diag(
+                    "DV-STR-DUP",
+                    "BLOCKER",
+                    lnk.link_name,
+                    f"Link '{lnk.link_name}' hash key '{l_hk}' collides with Link "
+                    f"'{seen_link_hks[l_hk]}'; rename the Link.",
+                )
+            )
+        else:
+            seen_link_hks[l_hk] = lnk.link_name
+
     # PHANTOM_HUB_REJECTED & DV-COL-002 (non-planned hubs)
     for h in ir.hubs:
         if h.is_planned_concept:

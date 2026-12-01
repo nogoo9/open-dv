@@ -2,11 +2,7 @@
 
 from __future__ import annotations
 
-import os
-import re
 import secrets
-import urllib.parse
-import urllib.request
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any, Literal
@@ -37,6 +33,8 @@ from opendv.modeling.verify_mode import (
 )
 from opendv.models.diagnostics import VerifierDiagnostic
 from opendv.models.errors import ErrorCode, OpenDVError
+from opendv.models.grounding_ext import CatalogDescriptionBundle
+from opendv.models.grounding_packets import ContainmentDiagnostics
 from opendv.models.modeling_preferences import ModelingPreferences, PkContainmentOverlap
 from opendv.models.ontology import GraphAOntology
 from opendv.models.project import TrustedWorkspaceSpec
@@ -49,9 +47,10 @@ from opendv.service.os_platform import (
     validate_workspace_containment,
     validate_workspace_path_syntax,
 )
-from opendv.service.parsing_svc import ParsingService, resolve_local_source_blob
+from opendv.service.parsing_svc import ParsingService
 from opendv.service.secrets import KeyringSecretStore
 from opendv.service.settings_store import SettingsStore
+from opendv.service.workflows._modeling_stateless_docs import profile_stateless_doc_source
 from opendv.service.workflows._modeling_stateless_helpers import (
     build_inv05_failure_result,
     build_model_spec_payload,
@@ -63,6 +62,7 @@ from opendv.service.workflows._modeling_stateless_helpers import (
     merge_profile_bundle,
     parse_source_entries,
     read_trusted_guide_file,
+    resolve_sidecar_inputs,
     validate_preferences_governance,
 )
 from opendv.service.workflows._run_adapters import (
@@ -72,57 +72,15 @@ from opendv.service.workflows._run_adapters import (
 )
 from opendv.service.workflows._source_docs import DOC_SOURCE_KINDS, as_source_kind
 from opendv.sources import (
-    compute_pk_containment_overlaps,
+    compute_pk_containment_overlaps_with_diagnostics,
     get_source_adapter,
-    profile_source_with_samples,
+    profile_source_with_metadata,
     validate_databricks_host,
     validate_databricks_options,
 )
+from opendv.sources.sidecar_dict import SidecarInput
 from opendv.storage.prover.duckdb_prover import DuckDbProverAdapter
 from opendv.verifier import VerifierContext, survey_modeling_hints
-
-_WIN_DRIVE_RE = re.compile(r"^[A-Za-z]:[\\/]")
-_URI_WIN_DRIVE_RE = re.compile(r"^/?[A-Za-z]:[\\/]")
-
-
-def _unresolved_doc_candidate_path(uri_str: str, ws_path: Path | None) -> Path | None:
-    """Derive an unresolved local Path for plain paths or file:// URIs; None on bad/unsafe URIs."""
-    if any(ord(ch) < 32 or ord(ch) == 127 for ch in uri_str):
-        return None
-    raw = uri_str.strip()
-    if not raw or "::" in raw:
-        return None
-    is_win_drive = bool(_WIN_DRIVE_RE.match(raw))
-    if not is_win_drive and raw.startswith(("\\\\", "//")):
-        return None
-    if not is_win_drive and "://" in raw:
-        parsed = urllib.parse.urlparse(raw)
-        if parsed.scheme.lower() != "file" or parsed.netloc:
-            return None
-        unquoted = urllib.parse.unquote(parsed.path)
-        if not unquoted.strip() or any(ord(ch) < 32 or ord(ch) == 127 for ch in unquoted):
-            return None
-        drive_m = _URI_WIN_DRIVE_RE.match(unquoted)
-        rem = unquoted[drive_m.end() :] if drive_m else unquoted
-        if ":" in rem or "|" in rem:
-            return None
-        try:
-            decoded = urllib.request.url2pathname(unquoted)
-        except (OSError, ValueError):
-            return None
-        if not _WIN_DRIVE_RE.match(decoded) and decoded.startswith(("\\\\", "//")):
-            return None
-        cand = Path(decoded)
-    else:
-        rem = raw[2:] if is_win_drive else raw
-        if ":" in rem or "|" in rem:
-            return None
-        cand = Path(raw)
-    if ".." in cand.parts:
-        return None
-    if not cand.is_absolute():
-        cand = (ws_path if ws_path is not None else Path.cwd()) / cand
-    return cand
 
 
 def get_model_spec(
@@ -150,12 +108,19 @@ def profile_sources_stateless(
     offset: int = 0,
     answered_question_ids: Sequence[str] = (),
     fk_turnover_by_table: Mapping[str, Mapping[str, float]] | None = None,
+    sidecar_paths: Sequence[SidecarInput] = (),
+    include_catalog_comments: bool = False,
     workspace_root: Path | str | None = None,
     allowed_roots: Sequence[Path | str] | None = None,
     parsing_service: ParsingService | None = None,
 ) -> ProfileBundle:
     """Profile structured sources and unstructured documents statelessly into ProfileBundle."""
     entries = parse_source_entries(sources, sources_file)
+    resolved_sidecars = resolve_sidecar_inputs(
+        sidecar_paths,
+        workspace_root=workspace_root,
+        allowed_roots=allowed_roots,
+    )
     ont_obj: GraphAOntology | None = None
     if isinstance(ontology, GraphAOntology):
         ont_obj = ontology
@@ -175,6 +140,9 @@ def profile_sources_stateless(
     document_maps: list[DocumentMap] = []
     rows_by_table: dict[str, list[dict[str, Any]]] = {}
     sample_flags: dict[str, bool] = {}
+    target_key_digests_by_table: dict[str, dict[str, list[int]]] = {}
+    capped_target_tables: set[str] = set()
+    catalog_metadata: dict[str, CatalogDescriptionBundle] = {}
 
     for idx, item in enumerate(entries):
         kind = as_source_kind(item["kind"])
@@ -185,35 +153,17 @@ def profile_sources_stateless(
                 error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
             )
         if kind in DOC_SOURCE_KINDS:
-            ws_path = Path(workspace_root) if workspace_root is not None else None
-            if parsing_service is not None:
-                cand_opt = _unresolved_doc_candidate_path(uri_str, ws_path)
-                if ws_path is not None and cand_opt is not None and "://" not in uri_str:
-                    doc_src: Path | str = cand_opt
-                else:
-                    doc_src = uri_str
-                id_hint = os.fspath(cand_opt) if cand_opt is not None else uri_str
-                sid = make_stateless_source_id(item["source_id"], id_hint, idx, used_ids)
-                dmap, _ = parsing_service.build_document_map(
-                    doc_src, doc_id=sid, filename=Path(id_hint).name or "document"
+            document_maps.append(
+                profile_stateless_doc_source(
+                    uri_str=uri_str,
+                    explicit_source_id=item["source_id"],
+                    idx=idx,
+                    used_ids=used_ids,
+                    workspace_root=workspace_root,
+                    allowed_roots=allowed_roots,
+                    parsing_service=parsing_service,
                 )
-            else:
-                eff_roots: Sequence[Path | str] | None = allowed_roots
-                if eff_roots is None and not os.environ.get("OPENDV_WORKSPACE_ROOTS", "").strip():
-                    cand_opt = _unresolved_doc_candidate_path(uri_str, ws_path)
-                    if cand_opt is not None:
-                        eff_roots = [Path(os.path.realpath(str(cand_opt.parent)))]
-                blob = resolve_local_source_blob(
-                    uri_str, workspace_root=ws_path, allowed_roots=eff_roots
-                )
-                doc_svc = ParsingService(workspace_root=ws_path, allowed_roots=eff_roots)
-                sid = make_stateless_source_id(
-                    item["source_id"], str(blob.path), idx, used_ids
-                )
-                dmap, _ = doc_svc.build_document_map(
-                    blob, doc_id=sid, filename=blob.path.name
-                )
-            document_maps.append(dmap)
+            )
             continue
 
         get_source_adapter(kind)
@@ -241,7 +191,7 @@ def profile_sources_stateless(
             resolved_uri = str(cand)
 
         sid = make_stateless_source_id(item["source_id"], resolved_uri, idx, used_ids)
-        prof, s_rows, s_flags = profile_source_with_samples(
+        meta_res = profile_source_with_metadata(
             sid,
             kind,
             resolved_uri,
@@ -252,17 +202,32 @@ def profile_sources_stateless(
             proving_sample_rows=proving_sample_rows,
             real_row_proving=real_row_proving,
             pii_salt=shared_salt,
+            include_catalog_comments=include_catalog_comments,
+            sidecar_paths=resolved_sidecars,
         )
-        profiles.append(prof)
-        rows_by_table.update(s_rows)
-        sample_flags.update(s_flags)
+        profiles.append(meta_res.profile)
+        rows_by_table.update(meta_res.rows_by_table)
+        sample_flags.update(meta_res.sample_flags)
+        for tid, key_digests in meta_res.table_target_key_digests.items():
+            target_key_digests_by_table[tid] = key_digests
+            if any(len(vals) >= 10_000 for vals in key_digests.values()):
+                capped_target_tables.add(tid)
+        if meta_res.catalog_description_bundle is not None and (
+            meta_res.catalog_description_bundle.entries
+            or meta_res.catalog_description_bundle.sidecar_report is not None
+        ):
+            catalog_metadata[sid] = meta_res.catalog_description_bundle
 
     overlaps: list[PkContainmentOverlap] = []
-    if profiles and rows_by_table:
-        overlaps = compute_pk_containment_overlaps(
+    containment_diag: ContainmentDiagnostics | None = None
+    if profiles and (rows_by_table or target_key_digests_by_table):
+        overlaps, containment_diag = compute_pk_containment_overlaps_with_diagnostics(
             profiles,
             rows_by_table,
             table_sample_flags=sample_flags,
+            target_key_digests_by_table=target_key_digests_by_table or None,
+            digest_salt=shared_salt,
+            capped_target_tables=capped_target_tables or None,
         )
         if overlaps:
             by_left: dict[str, list[PkContainmentOverlap]] = {}
@@ -275,9 +240,9 @@ def profile_sources_stateless(
                             {
                                 (
                                     o.left_table_id,
-                                    o.left_col,
+                                    tuple(o.left_cols or [o.left_col]),
                                     o.right_table_id,
-                                    o.right_col,
+                                    tuple(o.right_cols or [o.right_col]),
                                 ): o
                                 for o in (*p.pk_containment_overlaps, *by_left.get(p.source_id, ()))
                             }.values()
@@ -302,6 +267,8 @@ def profile_sources_stateless(
         pk_containment_overlaps=overlaps,
         source_rows_by_table=rows_by_table,
         table_sample_flags=sample_flags,
+        catalog_metadata=catalog_metadata,
+        containment_diagnostics=containment_diag,
         questions=questions,
         total_candidates=counts.get("total_candidates", len(questions)),
         returned_count=counts.get("returned_count", len(questions)),

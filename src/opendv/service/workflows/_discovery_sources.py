@@ -30,9 +30,14 @@ from opendv.models.wire_dtos_discovery import (
 )
 from opendv.project.core.service import ProjectService
 from opendv.project.spi import RuntimeCoordinationStore
+from opendv.service._glossary_store import (
+    clear_catalog_descriptions,
+    save_catalog_descriptions,
+)
 from opendv.service.os_platform import resolve_opendv_home
 from opendv.service.parsing_svc import ParsingService
 from opendv.service.secrets import KeyringSecretStore
+from opendv.service.workflows._containment_projection import invalidate_project_containment_cache
 from opendv.service.workflows._discovery_source_ops import (
     MAX_UPLOAD_BYTES as MAX_UPLOAD_BYTES,
 )
@@ -108,6 +113,36 @@ class DiscoverySourcesHelper:
     def _sources_extra_root(self, project_id: str) -> Path:
         return self._opendv_home / "projects" / project_id / "sources"
 
+    def _resolve_sidecars(self, project_id: str, sidecar_paths: list[str]) -> list[Path]:
+        out: list[Path] = []
+        extra_root = self._sources_extra_root(project_id)
+        for sp in sidecar_paths:
+            resolved = resolve_local_source_path(sp, self._workspace_root, (extra_root,))
+            if not resolved.is_file():
+                raise OpenDVError(
+                    f"Sidecar dictionary file '{sp}' not found.",
+                    error_code=ErrorCode.RESOURCE_NOT_FOUND,
+                )
+            out.append(resolved)
+        return out
+
+    def _persist_source_artifacts(
+        self,
+        project_id: str,
+        source_id: str,
+        proving_batch: ProvingSampleBatch | None,
+    ) -> None:
+        if proving_batch is not None:
+            sync_proving_sample_cache(self._runtime, proving_batch)
+            if proving_batch.catalog_description_bundle is not None:
+                save_catalog_descriptions(
+                    self._project,
+                    project_id,
+                    source_id,
+                    proving_batch.catalog_description_bundle,
+                )
+        invalidate_project_containment_cache(self._runtime, project_id)
+
     def inspect_source(self, req: SourceInspectReq) -> SourceProfile:
         """Inspect a candidate source before project attachment."""
         kind = as_source_kind(req.kind)
@@ -157,6 +192,16 @@ class DiscoverySourcesHelper:
         tables_index: list[TableIndexEntry] = []
         proving_batch: ProvingSampleBatch | None = None
         local_path: Path | None = None
+        if kind in DOC_SOURCE_KINDS and req.sidecar_paths:
+            raise OpenDVError(
+                "sidecar_paths is only supported for structured data sources.",
+                error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
+            )
+        resolved_sidecars = (
+            self._resolve_sidecars(project_id, req.sidecar_paths)
+            if req.sidecar_paths
+            else []
+        )
 
         if kind == "databricks_uc":
             adapter_spec = get_source_adapter(kind)
@@ -180,6 +225,8 @@ class DiscoverySourcesHelper:
                 selected_tables=req.selected_tables,
                 profile_timeout_seconds=req.profile_timeout_seconds,
                 access_token=access_token,
+                sidecar_paths=resolved_sidecars,
+                include_catalog_comments=req.include_catalog_comments,
             )
             tables_index = build_table_index_entries(profile.tables, source_id)
         elif kind in DOC_SOURCE_KINDS:
@@ -231,6 +278,8 @@ class DiscoverySourcesHelper:
                 secret_refs=req.secret_refs,
                 selected_tables=req.selected_tables,
                 profile_timeout_seconds=req.profile_timeout_seconds,
+                sidecar_paths=resolved_sidecars,
+                include_catalog_comments=req.include_catalog_comments,
             )
             tables_index = build_table_index_entries(profile.tables, source_id)
 
@@ -261,8 +310,7 @@ class DiscoverySourcesHelper:
             reason=f"Attach source {source_id}",
             local_path=local_path,
         )
-        if proving_batch is not None:
-            sync_proving_sample_cache(self._runtime, proving_batch)
+        self._persist_source_artifacts(project_id, source_id, proving_batch)
         return summary
 
     def upload_source(
@@ -356,8 +404,7 @@ class DiscoverySourcesHelper:
             reason=f"Upload source {source_id}",
             upload_bytes=(att_rev_id, safe_name, content),
         )
-        if proving_batch is not None:
-            sync_proving_sample_cache(self._runtime, proving_batch)
+        self._persist_source_artifacts(project_id, source_id, proving_batch)
         return summary
 
     def list_sources(self, project_id: str) -> list[SourceSummary]:
@@ -377,7 +424,7 @@ class DiscoverySourcesHelper:
             raise OpenDVError(
                 "source_id must not be blank.", error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT
             )
-        return reattach_source_op(
+        summary = reattach_source_op(
             project_service=self._project,
             runtime_store=self._runtime,
             secret_store=self._secrets,
@@ -389,6 +436,8 @@ class DiscoverySourcesHelper:
             req=req,
             wave_id=wave_id,
         )
+        invalidate_project_containment_cache(self._runtime, project_id)
+        return summary
 
     def detach_source(self, project_id: str, source_id: str) -> None:
         """Detach a source unless pinned in a SEALED wave or locked by evolution_locks."""
@@ -418,6 +467,8 @@ class DiscoverySourcesHelper:
                 )
             )
         delete_proving_sample_cache(self._runtime, project_id, source_id)
+        clear_catalog_descriptions(self._project, project_id, source_id)
+        invalidate_project_containment_cache(self._runtime, project_id)
 
     def list_tables_index(
         self, project_id: str, *, wave_id: str | None = None

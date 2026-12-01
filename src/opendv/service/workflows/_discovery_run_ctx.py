@@ -1,231 +1,42 @@
-"""Step 4 source/document context assembly, prompt formatting, and raw delta normalization."""
+"""Step 4 source/document context assembly and prompt formatting."""
 
 from __future__ import annotations
 
 import hashlib
 import json
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
-from pydantic import BaseModel, Field, TypeAdapter, ValidationError
+from pydantic import Field, TypeAdapter, ValidationError
 
-from opendv.grounding.providers.fibo.loader import get_bundled_fibo_pack_sha256
 from opendv.grounding.spi import KnowledgeSource
 from opendv.models.diagnostics import ClarificationQuestion, StrictModel
 from opendv.models.document_ir import DOC_SOURCE_KINDS
 from opendv.models.errors import ErrorCode, OpenDVError
+from opendv.models.grounding_ext import PinnedGlossaryRevision
+from opendv.models.modeling_preferences import PkContainmentOverlap
 from opendv.models.ontology import GraphAOntology
-from opendv.models.ontology_deltas import AGENT_ADDITIVE_OPS, OntologyDelta
+from opendv.models.ontology_deltas import OntologyDelta
 from opendv.models.project import ConceptMemorySpec
 from opendv.models.project_spi import ArtifactKind
-from opendv.models.sources import SourceProfile
-from opendv.models.vault_ir import map_sql_to_portable_type
+from opendv.models.sources import ColumnProfile, SourceProfile
 from opendv.models.wire_dtos_discovery import ClientAdditiveOp, ConceptSummary
 from opendv.project.core.service import ProjectService
 from opendv.service._mcp_ports import list_all_project_artifacts, load_source_profiles_for_wave
-from opendv.service.fibo_pack_ops import _is_fibo_backed_uri
 from opendv.service.parsing_svc import ParsingService, _summarize_document_map
 from opendv.service.workflows._discovery_wave_ops import load_doc_map_for_source
-from opendv.service.workflows._ontology_knowledge_ctx import resolve_pack_metadata_for_uri
 from opendv.service.workflows._project_seeds import discover_workspace_seeds
 from opendv.service.workflows._source_docs import resolve_doc_source_with_digest
-
-_ALLOWED_ATTR_KEYS: frozenset[str] = frozenset(
-    {
-        "name",
-        "logical_type",
-        "sql_type_hint",
-        "nullable",
-        "is_business_key",
-        "is_pii",
-        "pii_category",
-        "enum_uri",
-        "standard_property_uri",
-    }
+from opendv.service.workflows._step4_op_normalizer import (
+    normalize_logical_type as normalize_logical_type,
 )
-
-
-_KEY_TIER_ALIASES: dict[str, str] = {
-    "TIER_3_ENTERPRISE_STANDARD": "TIER_3_LOCAL_SCOPED",
-    "TIER_2_INDUSTRY_CONSORTIUM": "TIER_2_ENTERPRISE_SOR",
-}
-
-
-def _normalize_attr_dict(raw_attr: dict[str, Any]) -> dict[str, Any]:
-    a = {k: v for k, v in raw_attr.items() if k in _ALLOWED_ATTR_KEYS}
-    if "name" not in a and "attribute_name" in raw_attr:
-        a["name"] = raw_attr["attribute_name"]
-    sql_hint = str(a.get("sql_type_hint") or raw_attr.get("data_type") or "VARCHAR")
-    a["sql_type_hint"] = sql_hint
-    raw_logical = a.get("logical_type") or sql_hint
-    a["logical_type"] = normalize_logical_type(raw_logical)
-    is_bk = bool(a.get("is_business_key", raw_attr.get("is_primary_key", False)))
-    a["is_business_key"] = is_bk
-    a.setdefault("nullable", not is_bk)
-    a.setdefault("is_pii", False)
-    return a
-
-
-def _normalize_relationship_dict(rel: dict[str, Any], *, fallback_desc: str = "") -> dict[str, Any]:
-    name = str(rel.get("relationship_name") or "relates_to")
-    uri = str(rel.get("relationship_uri") or f"urn:opendv:rel:{name}")
-    src_uri = str(rel.get("source_concept_uri") or rel.get("from_concept_uri") or "")
-    dst_uri = str(rel.get("target_concept_uri") or rel.get("to_concept_uri") or "")
-    desc = str(rel.get("description") if rel.get("description") is not None else fallback_desc)
-    slug = "".join(ch if ch.isalnum() else "_" for ch in name.lower()).strip("_") or "rel"
-    target_link = str(rel.get("target_link") or f"lnk_{slug}")
-    if not target_link.startswith(("lnk_", "t_lnk_", "sal_", "hal_")):
-        target_link = f"lnk_{target_link}"
-    grain = str(rel.get("grain_semantics") or desc or "Per source-target link grain")
-    raw_link_attrs = rel.get("link_attributes")
-    link_attrs = (
-        [_normalize_attr_dict(a) for a in raw_link_attrs if isinstance(a, dict)]
-        if isinstance(raw_link_attrs, list)
-        else []
-    )
-    out: dict[str, Any] = {
-        "relationship_uri": uri,
-        "relationship_name": name,
-        "source_concept_uri": src_uri,
-        "target_concept_uri": dst_uri,
-        "cardinality": str(rel.get("cardinality") or "ONE_TO_MANY"),
-        "target_link": target_link,
-        "grain_semantics": grain,
-        "description": desc,
-        "link_attributes": link_attrs,
-    }
-    for opt_key in (
-        "standard_property_uri",
-        "role_uri",
-        "played_by_uri",
-        "source_table_id",
-        "source_col_name",
-        "target_col_name",
-        "source_anchor_col_name",
-    ):
-        if rel.get(opt_key) is not None:
-            out[opt_key] = rel[opt_key]
-    return out
-
-
-def normalize_logical_type(raw_val: Any) -> Any:
-    """Map SQL/LLM type shorthands onto PortableLogicalType via precision-safe mapper."""
-    if isinstance(raw_val, str):
-        mapped = map_sql_to_portable_type(raw_val)
-        return mapped.model_dump(mode="json") if isinstance(mapped, BaseModel) else mapped
-    return raw_val
-
-
-def _normalize_step4_mapping(
-    raw_m: dict[str, Any],
-    knowledge_source: KnowledgeSource | None,
-) -> dict[str, Any]:
-    m = dict(raw_m)
-    std_uri = str(m.get("standard_uri") or "").strip()
-    if std_uri.startswith("urn:opendv:glossary:"):
-        meta = (
-            resolve_pack_metadata_for_uri(std_uri, knowledge_source)
-            if knowledge_source is not None
-            else None
-        )
-        if meta is None or meta.origin_kind != "reference_standard":
-            raise OpenDVError(
-                f"Glossary URI '{std_uri}' requires an active glossary in this run.",
-                error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
-            )
-        m.setdefault("reference_pack_id", meta.source_id)
-        m.setdefault("reference_pack_sha256", meta.sha256)
-        return m
-    if knowledge_source is not None and std_uri:
-        meta = resolve_pack_metadata_for_uri(std_uri, knowledge_source)
-        if meta is not None and meta.origin_kind == "reference_standard":
-            m.setdefault("reference_pack_id", meta.source_id)
-            m.setdefault("reference_pack_sha256", meta.sha256)
-            return m
-        if _is_fibo_backed_uri(std_uri, str(m.get("reference_pack_id") or "")):
-            m.setdefault("reference_pack_id", "fibo-core")
-            m.setdefault("reference_pack_sha256", get_bundled_fibo_pack_sha256())
-        return m
-    m.setdefault("reference_pack_id", "fibo-core")
-    m.setdefault("reference_pack_sha256", get_bundled_fibo_pack_sha256())
-    return m
-
-
-def normalize_step4_raw_op(
-    raw: dict[str, Any],
-    *,
-    knowledge_source: KnowledgeSource | None = None,
-) -> dict[str, Any]:
-    """Normalize minor LLM JSON omissions on Step 4 additive op dicts before strict validation."""
-    op = dict(raw["op"]) if isinstance(raw.get("op"), dict) else dict(raw)
-    if "op_type" not in op:
-        alias = op.pop("type", None) or op.pop("operation", None)
-        if isinstance(alias, str) and alias:
-            op["op_type"] = alias
-    if isinstance(op.get("external_mappings"), list):
-        op["external_mappings"] = [
-            _normalize_step4_mapping(item, knowledge_source)
-            for item in op["external_mappings"]
-            if isinstance(item, dict)
-        ]
-    if isinstance(op.get("mapping"), dict):
-        op["mapping"] = _normalize_step4_mapping(op["mapping"], knowledge_source)
-    if isinstance(op.get("attributes"), list):
-        op["attributes"] = [
-            _normalize_attr_dict(item) for item in op["attributes"] if isinstance(item, dict)
-        ]
-    if op.get("op_type") == "AddAttribute" and "attribute" not in op:
-        flat_attr: dict[str, Any] = {
-            "name": str(op.pop("attribute_name", None) or op.pop("name", None) or "attr"),
-            "sql_type_hint": str(
-                op.pop("data_type", None) or op.pop("sql_type_hint", None) or "VARCHAR"
-            ),
-            "is_business_key": bool(op.pop("is_primary_key", op.pop("is_business_key", False))),
-        }
-        for k in (
-            "nullable", "is_pii", "logical_type",
-            "pii_category", "enum_uri", "standard_property_uri",
-        ):
-            if k in op:
-                flat_attr[k] = op.pop(k)
-        op.pop("description", None)
-        op.pop("table_bindings", None)
-        op["attribute"] = _normalize_attr_dict(flat_attr)
-    elif op.get("op_type") == "AddAttribute" and isinstance(op.get("attribute"), dict):
-        op["attribute"] = _normalize_attr_dict(dict(op["attribute"]))
-    elif op.get("op_type") == "AddRelationship" and "relationship" not in op:
-        rel_fields = {
-            k: op.pop(k)
-            for k in (
-                "relationship_uri",
-                "relationship_name",
-                "source_concept_uri",
-                "from_concept_uri",
-                "target_concept_uri",
-                "to_concept_uri",
-                "cardinality",
-                "target_link",
-                "grain_semantics",
-                "standard_property_uri",
-                "role_uri",
-                "played_by_uri",
-                "source_table_id",
-                "source_col_name",
-                "target_col_name",
-                "source_anchor_col_name",
-                "link_attributes",
-            )
-            if k in op
-        }
-        desc_fallback = str(op.pop("description", "") or "")
-        op["relationship"] = _normalize_relationship_dict(rel_fields, fallback_desc=desc_fallback)
-    elif op.get("op_type") == "AddRelationship" and isinstance(op.get("relationship"), dict):
-        op["relationship"] = _normalize_relationship_dict(dict(op["relationship"]))
-    if isinstance(op.get("key_authority_tier"), str):
-        tier_up = op["key_authority_tier"].strip().upper()
-        if tier_up in _KEY_TIER_ALIASES:
-            op["key_authority_tier"] = _KEY_TIER_ALIASES[tier_up]
-    return op
+from opendv.service.workflows._step4_op_normalizer import (
+    normalize_step4_raw_op as normalize_step4_raw_op,
+)
+from opendv.service.workflows._step4_op_normalizer import (
+    validate_step4_additive_op,
+)
 
 
 def build_source_and_doc_context(
@@ -346,6 +157,99 @@ def build_workspace_seed_concepts(
     return out
 
 
+def _select_pk_fk_first_columns(
+    columns: Sequence[ColumnProfile],
+    containment_fk_cols: set[str],
+    *,
+    max_cols: int = 12,
+) -> tuple[list[tuple[ColumnProfile, str]], int]:
+    indexed_pks = [
+        (c.pk_ord if c.pk_ord is not None else 999, idx, c)
+        for idx, c in enumerate(columns)
+        if c.is_pk
+    ]
+    indexed_pks.sort(key=lambda item: (item[0], item[1]))
+    pk_cols = [(c, "(PK)") for _, _, c in indexed_pks]
+    fk_cols = [
+        (c, "(FK)")
+        for c in columns
+        if not c.is_pk and (bool(c.fk_ref) or c.col_name in containment_fk_cols)
+    ]
+    other_cols = [
+        (c, "")
+        for c in columns
+        if not c.is_pk and not c.fk_ref and c.col_name not in containment_fk_cols
+    ]
+    rem = max(0, max_cols - len(pk_cols) - len(fk_cols))
+    selected = [*pk_cols, *fk_cols, *other_cols[:rem]]
+    overflow = max(0, len(columns) - len(selected))
+    return selected, overflow
+
+
+def build_post_pin_projection_digest(
+    *,
+    pinned_glossary: PinnedGlossaryRevision | None,
+    suggested_deltas: Sequence[OntologyDelta],
+    clarification_questions: Sequence[ClarificationQuestion],
+    pack_id: str,
+    pack_sha256: str,
+    max_chars: int = 6000,
+) -> str:
+    """Build bounded Post-Pin Projection Digest for non-MCP agy Phase-B prompts."""
+    lines: list[str] = []
+    if pinned_glossary is not None:
+        lines.append(
+            f"Active Pinned Glossary: {pinned_glossary.rev_key} "
+            f"(sha256={pinned_glossary.glossary_sha256[:12]}, "
+            f"terms={pinned_glossary.term_count}, pack_id={pack_id})"
+        )
+    else:
+        lines.append(f"Active Knowledge Pack: {pack_id} (sha256={pack_sha256[:12]})")
+
+    concept_lines: list[str] = []
+    rel_lines: list[str] = []
+    enum_lines: list[str] = []
+    for op in suggested_deltas:
+        if op.op_type == "AddConcept":
+            rcpts = [
+                f"{m.standard_uri}#{m.grounding_receipt_id}"
+                for m in op.external_mappings
+                if m.grounding_receipt_id
+            ]
+            rcpt_str = f" receipts=[{','.join(rcpts[:3])}]" if rcpts else ""
+            concept_lines.append(f"  - {op.concept_name} ({op.concept_uri}){rcpt_str}")
+        elif op.op_type == "AddRelationship":
+            rel = op.relationship
+            scols = rel.source_col_names or ([rel.source_col_name] if rel.source_col_name else [])
+            tcols = rel.target_col_names or ([rel.target_col_name] if rel.target_col_name else [])
+            rel_lines.append(
+                f"  - {rel.target_link}: {rel.source_table_id or ''}{scols} -> {tcols}"
+            )
+        elif op.op_type == "AddEnumeration":
+            en = op.enumeration
+            enum_lines.append(
+                f"  - {en.enumeration_name} ({en.enum_uri}) table={en.target_reference_table or ''}"
+            )
+
+    if concept_lines:
+        lines.append("Staged Concepts:\n" + "\n".join(concept_lines[:30]))
+    if rel_lines:
+        lines.append("Containment / FK Relationships:\n" + "\n".join(rel_lines[:30]))
+    if enum_lines:
+        lines.append("AP-12 Enumerations:\n" + "\n".join(enum_lines[:20]))
+    if clarification_questions:
+        q_lines = [
+            f"  - {q.question_id}: {q.concept_name} - {q.title}"
+            for q in clarification_questions[:15]
+        ]
+        lines.append("Open Clarifications:\n" + "\n".join(q_lines))
+
+    digest = "\n".join(lines)
+    if len(digest) > max_chars:
+        return digest[: max_chars - 3] + "..."
+    return digest
+
+
 def format_step4_prompt(
     *,
     project_id: str,
@@ -355,15 +259,29 @@ def format_step4_prompt(
     discovery_mode: str,
     hint: str | None,
     answers: dict[str, str] | None = None,
+    containment_overlaps: Sequence[PkContainmentOverlap] = (),
+    post_pin_digest: str | None = None,
+    max_cols_per_table: int = 12,
 ) -> str:
-    """Build compact stateless Step 4 coordinator prompt."""
+    """Build compact stateless Step 4 coordinator prompt with PK/FK-first column selection."""
+    fk_cols_by_tid: dict[str, set[str]] = {}
+    for ov in containment_overlaps:
+        if ov.confidence_tier == "LOW_SUPPRESSED":
+            continue
+        lcols = ov.left_cols or [ov.left_col]
+        fk_cols_by_tid.setdefault(ov.left_table_id, set()).update(lcols)
+
     table_lines: list[str] = []
     for prof in profiles:
         for tbl in prof.tables:
-            cols = ", ".join(
-                f"{c.col_name}:{c.sql_type}{'(PK)' if c.is_pk else ''}"
-                for c in tbl.columns[:12]
+            selected, overflow = _select_pk_fk_first_columns(
+                tbl.columns,
+                fk_cols_by_tid.get(tbl.table_id, set()),
+                max_cols=max_cols_per_table,
             )
+            cols = ", ".join(f"{c.col_name}:{c.sql_type}{tag}" for c, tag in selected)
+            if overflow > 0:
+                cols = f"{cols}, ... (+{overflow} more)"
             table_lines.append(
                 f"- source_id={prof.source_id} table_id={tbl.table_id} "
                 f"({tbl.row_count_est} rows): [{cols}]"
@@ -396,6 +314,12 @@ def format_step4_prompt(
         '"description": "...", "key_authority_tier": "TIER_1_GLOBAL_STANDARD", '
         '"table_bindings": [{"source_id": "...", "table_id": "...", "col_name": "..."}]}`.',
     ]
+    if post_pin_digest:
+        parts.append(
+            "Note: Grounded projection deltas summarized below are ALREADY pre-staged; "
+            "leave `proposed_ops` empty (`[]`) unless adding new cross-table concepts or "
+            f"relationships.\n\nPost-Pin Projection Digest:\n{post_pin_digest}"
+        )
     if hint:
         parts.append(f"Steward hint: {hint}")
     if answers:
@@ -447,20 +371,5 @@ def build_step4_wrapped_ops(
     wrapped_ops: list[ClientAdditiveOp] = []
     for raw_op in proposed_ops:
         norm_op = normalize_step4_raw_op(raw_op, knowledge_source=knowledge_source)
-        op_type = str(norm_op.get("op_type", ""))
-        if op_type not in AGENT_ADDITIVE_OPS:
-            raise OpenDVError(
-                f"Step 4 coordinator proposed non-additive op '{op_type}'.",
-                error_code=ErrorCode.ONT_EVO_CONTRACT_VIOLATION,
-                run_id=run_id,
-            )
-        try:
-            delta = _DELTA_ADAPTER.validate_python(norm_op)
-        except ValidationError as exc:
-            raise OpenDVError(
-                f"Invalid Step 4 coordinator delta payload for '{op_type}': {exc}",
-                error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
-                run_id=run_id,
-            ) from exc
-        wrapped_ops.append(ClientAdditiveOp(op=delta))
+        wrapped_ops.append(validate_step4_additive_op(norm_op, run_id=run_id))
     return wrapped_ops

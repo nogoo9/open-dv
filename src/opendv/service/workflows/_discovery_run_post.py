@@ -1,0 +1,308 @@
+"""Step 4 coordinator output parsing/staging and Phase-B uncertified checkpoint handling."""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Mapping, Sequence
+from datetime import UTC, datetime
+from typing import TYPE_CHECKING, Any
+
+from pydantic import Field, ValidationError
+
+from opendv.agents.ports import AgentTurnResult
+from opendv.grounding.providers.fibo.loader import FiboPackQueryAdapter
+from opendv.grounding.spi import KnowledgeSource
+from opendv.models.diagnostics import ClarificationQuestion, HorizonQuestion, StrictModel
+from opendv.models.errors import ErrorCode, OpenDVError
+from opendv.models.events import RunStreamEvent
+from opendv.models.policy import HarnessBudget
+from opendv.models.project import DiscoveryMode
+from opendv.models.wire_dtos_discovery import (
+    ClientAdditiveOp,
+    ConceptSummary,
+    RunControlReq,
+    RunStateResp,
+)
+from opendv.project.core.service import ProjectService
+from opendv.project.spi import RuntimeCoordinationStore
+from opendv.service._glossary_store import get_latest_pinned_glossary
+from opendv.service._mcp_tools import coord_propose_ontology_delta
+from opendv.service.parsing_svc import ParsingService
+from opendv.service.secrets import KeyringSecretStore
+from opendv.service.settings_store import SettingsStore
+from opendv.service.workflows._discovery_run_ctx import normalize_step4_raw_op
+from opendv.service.workflows._ontology_knowledge_ctx import (
+    KnowledgeSourceQueryAdapter,
+    build_reference_knowledge_source,
+)
+from opendv.service.workflows._run_adapters import (
+    ServiceRunEventSink,
+    enqueue_control_signal,
+    load_latest_run_state,
+    record_run_state,
+    release_project_job_lease,
+)
+from opendv.service.workflows._step4_op_normalizer import validate_step4_additive_op
+
+if TYPE_CHECKING:
+    from opendv.service.mcp_broker import JobMcpBroker
+
+
+class Step4CoordinatorOutput(StrictModel):
+    """Compact structured output returned by Step 4 ontology coordinator turns."""
+
+    proposed_ops: list[dict[str, Any]] = Field(default_factory=list)
+    clarification_questions: list[ClarificationQuestion] = Field(default_factory=list)
+    staged_candidate_ids: list[str] = Field(default_factory=list)
+    summary: str = ""
+
+
+def parse_step4_coordinator_output(turn_res: AgentTurnResult) -> Step4CoordinatorOutput | None:
+    """Parse structured or JSON text output returned by the Step 4 coordinator."""
+    if isinstance(turn_res.structured_output, Step4CoordinatorOutput):
+        return turn_res.structured_output
+    if isinstance(turn_res.structured_output, dict):
+        try:
+            return Step4CoordinatorOutput.model_validate(turn_res.structured_output)
+        except ValidationError:
+            return None
+    if turn_res.text_output.strip().startswith("{"):
+        try:
+            raw_txt = json.loads(turn_res.text_output)
+            if isinstance(raw_txt, dict):
+                return Step4CoordinatorOutput.model_validate(raw_txt)
+        except (json.JSONDecodeError, ValidationError):
+            return None
+    return None
+
+
+def stage_coordinator_proposed_ops(
+    *,
+    broker: JobMcpBroker,
+    run_id: str,
+    proposed_ops: list[dict[str, Any]],
+    reference_pack_id: str | None,
+    reference_pack_sha256: str | None,
+    knowledge_source: KnowledgeSource | None = None,
+) -> None:
+    """Normalize, verify additive-only policy, and stage coordinator-proposed ops."""
+    wrapped_ops: list[ClientAdditiveOp] = []
+    for raw_op in proposed_ops:
+        norm_op = normalize_step4_raw_op(
+            raw_op,
+            knowledge_source=knowledge_source,
+            reference_pack_id=reference_pack_id,
+            reference_pack_sha256=reference_pack_sha256,
+        )
+        wrapped_ops.append(validate_step4_additive_op(norm_op, run_id=run_id))
+    coord_propose_ontology_delta(broker.context, wrapped_ops)
+
+
+async def finalize_phase_b_uncertified_draft(
+    *,
+    project_service: ProjectService,
+    runtime_store: RuntimeCoordinationStore,
+    project_id: str,
+    run_id: str,
+    running_state: RunStateResp,
+    sink: ServiceRunEventSink,
+    broker: JobMcpBroker,
+) -> RunStateResp:
+    """Stop broker, release lease, and emit UNCERTIFIED_DRAFT stage update on Phase-B exhaust."""
+    await broker.stop()
+    release_project_job_lease(project_service, project_id, run_id)
+    p_seq = sink.current_seq(run_id) + 1
+    record_run_state(
+        runtime_store,
+        project_id,
+        running_state.model_copy(
+            update={
+                "status": "UNCERTIFIED_DRAFT",
+                "phase": "phase_b_rerank",
+                "last_seq": p_seq,
+            }
+        ),
+    )
+    sink.emit(
+        RunStreamEvent(
+            seq=p_seq,
+            run_id=run_id,
+            ts=datetime.now(tz=UTC).isoformat(),
+            event_type="STAGE_UPDATE",
+            step="step4",
+            payload={"status": "UNCERTIFIED_DRAFT", "phase": "phase_b_rerank"},
+        )
+    )
+    return load_latest_run_state(runtime_store, project_id, run_id)
+
+
+def merge_steward_answers(
+    resume_payload: Mapping[str, Any] | None,
+    new_answers: Mapping[str, str] | None,
+) -> dict[str, str]:
+    """Merge persisted checkpoint steward_answers with new answers without losing prior turns."""
+    merged: dict[str, str] = {}
+    if resume_payload:
+        raw_json = resume_payload.get("steward_answers_json")
+        if isinstance(raw_json, str) and raw_json.strip().startswith("{"):
+            try:
+                decoded = json.loads(raw_json)
+            except json.JSONDecodeError:
+                decoded = None
+            if isinstance(decoded, Mapping):
+                for k, v in decoded.items():
+                    merged[str(k)] = str(v)
+        raw_list = resume_payload.get("steward_answers")
+        if isinstance(raw_list, Sequence) and not isinstance(raw_list, (str, bytes)):
+            for entry in raw_list:
+                if isinstance(entry, str) and "=" in entry:
+                    k, v = entry.split("=", 1)
+                    merged.setdefault(k, v)
+    if new_answers:
+        for k, v in new_answers.items():
+            merged[str(k)] = str(v)
+    return merged
+
+
+def filter_unanswered_questions(
+    questions: Sequence[ClarificationQuestion | HorizonQuestion],
+    answered: Mapping[str, str] | None,
+) -> list[ClarificationQuestion | HorizonQuestion]:
+    """Drop clarification questions already answered in prior Steward Hold turns."""
+    if not answered:
+        return list(questions)
+    return [q for q in questions if q.question_id not in answered]
+
+
+def build_hold_resume_payload(
+    prior_payload: Mapping[str, Any] | None,
+    discovery_mode: str,
+    answers: Mapping[str, str] | None,
+) -> dict[str, Any]:
+    """Build resume_payload retaining accumulated steward_answers across hold turns."""
+    out = dict(prior_payload) if prior_payload else {}
+    out.pop("draft_sha256", None)
+    out.pop("steward_answers_map", None)
+    out["phase"] = "steward_hold"
+    out["discovery_mode"] = discovery_mode
+    if answers:
+        out["steward_answers_json"] = json.dumps(dict(answers), sort_keys=True)
+        out["steward_answers"] = [f"{k}={v}" for k, v in sorted(answers.items())]
+    return out
+
+
+def apply_run_control(
+    project_service: ProjectService,
+    runtime_store: RuntimeCoordinationStore,
+    project_id: str,
+    run_id: str,
+    req: RunControlReq,
+) -> RunStateResp:
+    """Enqueue a mid-run Step 4 control signal and return updated run state."""
+    if req.action in ("accept-best", "horizon-review"):
+        raise OpenDVError(
+            f"Control action '{req.action}' is only valid for Step 6 runs.",
+            error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
+            run_id=run_id,
+        )
+    current = load_latest_run_state(runtime_store, project_id, run_id)
+    if current.step != "step4":
+        raise OpenDVError(
+            f"Step 4 run '{run_id}' not found in project '{project_id}'.",
+            error_code=ErrorCode.RESOURCE_NOT_FOUND,
+            run_id=run_id,
+        )
+    enqueue_control_signal(runtime_store, project_id, run_id, req, project_service=project_service)
+    current = load_latest_run_state(runtime_store, project_id, run_id)
+    if req.action == "pause" and current.status == "RUNNING":
+        updated = current.model_copy(
+            update={"status": "HOLD_REQUESTED", "phase": "hold_requested_by_steward"}
+        )
+        record_run_state(runtime_store, project_id, updated)
+        return load_latest_run_state(runtime_store, project_id, run_id)
+    return current
+
+
+async def initialize_step4_broker(
+    *,
+    project_service: ProjectService,
+    runtime_store: RuntimeCoordinationStore,
+    project_id: str,
+    run_id: str,
+    matcher: FiboPackQueryAdapter,
+    secret_store: KeyringSecretStore,
+    settings_store: SettingsStore,
+    budget: HarnessBudget,
+    sink: ServiceRunEventSink,
+    workspace_seeds: list[ConceptSummary] | None,
+    parsed_pages: dict[str, dict[int, str]] | None,
+    parsing_service: ParsingService | None,
+    ontology_rev_id: str | None,
+    sources_fingerprint: str,
+    discovery_mode: DiscoveryMode,
+    steward_answers: dict[str, str] | None,
+    wave_id: str,
+    expected_lease_epoch: int,
+    phase_b: bool,
+) -> tuple[bool, KnowledgeSource, JobMcpBroker]:
+    """Resolve Phase-B knowledge source and start fenced JobMcpBroker + ExternalMcpGateway."""
+    import asyncio
+
+    from opendv.service.external_mcp import ExternalMcpGateway
+    from opendv.service.mcp_broker import JobMcpBroker
+
+    latest_pin = await asyncio.to_thread(get_latest_pinned_glossary, project_service, project_id)
+    eff_phase_b = phase_b or (latest_pin is not None)
+    ref_source = await asyncio.to_thread(
+        build_reference_knowledge_source,
+        project_service,
+        project_id,
+        fibo_loader=matcher.loader,
+    )
+    query_adapter = KnowledgeSourceQueryAdapter(ref_source)
+    ext_gateway = ExternalMcpGateway(
+        project_service=project_service,
+        secret_store=secret_store,
+        settings_store=settings_store,
+        expected_lease_epoch=expected_lease_epoch,
+    )
+    broker = JobMcpBroker(
+        project_id=project_id,
+        run_id=run_id,
+        project_service=project_service,
+        runtime_store=runtime_store,
+        bm25_matcher=query_adapter,
+        fibo_source=ref_source,
+        external_gateway=ext_gateway,
+        budget=budget,
+        event_sink=sink,
+        workspace_seeds=workspace_seeds,
+        parsed_pages=parsed_pages,
+        parsing_service=parsing_service,
+        ontology_rev_id=ontology_rev_id,
+        sources_fingerprint=sources_fingerprint,
+        discovery_mode=discovery_mode,
+        steward_answers=steward_answers,
+        wave_id=wave_id,
+        expected_lease_epoch=expected_lease_epoch,
+        secret_store=secret_store,
+    )
+    prior_events = await asyncio.to_thread(
+        runtime_store.tail_run_events, project_id, run_id, since_seq=0
+    )
+    broker.hold_coord.seq = max((ev.seq for ev in prior_events.events), default=0)
+    await broker.start()
+    return eff_phase_b, ref_source, broker
+
+
+__all__ = [
+    "Step4CoordinatorOutput",
+    "apply_run_control",
+    "build_hold_resume_payload",
+    "filter_unanswered_questions",
+    "finalize_phase_b_uncertified_draft",
+    "initialize_step4_broker",
+    "merge_steward_answers",
+    "parse_step4_coordinator_output",
+    "stage_coordinator_proposed_ops",
+]

@@ -21,8 +21,11 @@ from opendv.storage.sql_compiler._ddl_common import (
     assert_parsed_clean,
     planned_exclusion_sets,
     qualify_name,
+    quote_cols,
+    quote_ident,
     resolve_bridge_hop_columns,
     resolve_pit_bridge_columns,
+    to_sqlglot_ident,
     wrap_replace_view,
 )
 from opendv.storage.sql_compiler.dialect_hashing import zero_key_hex_sql
@@ -36,33 +39,37 @@ def build_pit_bridge_ddl(
 ) -> list[str]:
     """Build Z3 PIT or Bridge rebuild DDL."""
     dialect = profile.sqlglot_dialect or "duckdb"
-    full_name = qualify_name("Z3", pb.object_name, aliases)
+    full_name = qualify_name("Z3", pb.object_name, aliases, dialect)
     t_bin = lower_logical_type("FIXED_BINARY_32", profile.target_id)
     t_ts = lower_logical_type("TIMESTAMP_UTC_US", profile.target_id)
     nn = "" if dialect == "clickhouse" else " NOT NULL"
 
     if pb.object_kind == "PIT":
         _, root_hk, targets = resolve_pit_bridge_columns(pb, ir, profile.max_ident_bytes)
-        cols: list[str] = [f"{root_hk} {t_bin}{nn}", f"snapshot_dts {t_ts}{nn}"]
+        cols: list[str] = [
+            f"{quote_ident(root_hk, dialect)} {t_bin}{nn}",
+            f"snapshot_dts {t_ts}{nn}",
+        ]
         for _, hk_col, ldts_col, app_col, app_ltype in targets:
-            cols.append(f"{hk_col} {t_bin}{nn}")
-            cols.append(f"{ldts_col} {t_ts}{nn}")
+            cols.append(f"{quote_ident(hk_col, dialect)} {t_bin}{nn}")
+            cols.append(f"{quote_ident(ldts_col, dialect)} {t_ts}{nn}")
             if app_col is not None:
                 t_app = lower_logical_type(app_ltype, profile.target_id)
-                cols.append(f"{app_col} {t_app}{nn}")
+                cols.append(f"{quote_ident(app_col, dialect)} {t_app}{nn}")
         pk_cols = [root_hk, "snapshot_dts"]
     else:
         _, root_hk, hop_specs = resolve_bridge_hop_columns(pb, ir, profile.max_ident_bytes)
-        cols = [f"{root_hk} {t_bin}{nn}"]
+        cols = [f"{quote_ident(root_hk, dialect)} {t_bin}{nn}"]
         for hop in hop_specs:
-            cols.append(f"{hop.brg_link_hk_col} {t_bin}{nn}")
+            cols.append(f"{quote_ident(hop.brg_link_hk_col, dialect)} {t_bin}{nn}")
             if hop.brg_to_hub_hk_col is not None:
-                cols.append(f"{hop.brg_to_hub_hk_col} {t_bin}{nn}")
+                cols.append(f"{quote_ident(hop.brg_to_hub_hk_col, dialect)} {t_bin}{nn}")
         cols.append(f"load_dts {t_ts}{nn}")
         pk_cols = [root_hk, *(hop.brg_link_hk_col for hop in hop_specs)]
 
+    q_pk = quote_cols(pk_cols, dialect)
     all_defs = (
-        [*cols, f"PRIMARY KEY ({', '.join(pk_cols)})"]
+        [*cols, f"PRIMARY KEY ({q_pk})"]
         if dialect not in ("clickhouse", "bigquery", "databricks")
         else cols
     )
@@ -70,7 +77,7 @@ def build_pit_bridge_ddl(
     if dialect == "clickhouse":
         stmt = (
             f"CREATE OR REPLACE TABLE {full_name} (\n    {body}\n) "
-            f"ENGINE = MergeTree() ORDER BY ({', '.join(pk_cols)})"
+            f"ENGINE = MergeTree() ORDER BY ({q_pk})"
         )
         return [assert_parsed_clean(stmt, dialect)]
     if profile.z3_rebuild_mode == "DROP_AND_CREATE":
@@ -132,7 +139,7 @@ def build_esat_intervals_view_ddl(
 ) -> list[str]:
     """Build Z3 ESAT interval projection view DDL (effective_from, effective_to, is_current)."""
     dialect = profile.sqlglot_dialect or "duckdb"
-    mart_full = qualify_name(mart.zone_id, mart.view_name, aliases)
+    mart_full = qualify_name(mart.zone_id, mart.view_name, aliases, dialect)
     _, excluded_links, excluded_sats = planned_exclusion_sets(ir)
     sat = next((s for s in ir.satellites if s.sat_name == mart.root_entity), None)
     if sat is None or sat.sat_name in excluded_sats:
@@ -145,32 +152,48 @@ def build_esat_intervals_view_ddl(
     if parent_lnk is None or parent_lnk.link_name in excluded_links:
         return []
 
-    sat_full = qualify_name(sat.zone_id, sat.sat_name, aliases)
-    lnk_full = qualify_name(parent_lnk.zone_id, parent_lnk.link_name, aliases)
+    sat_full = qualify_name(sat.zone_id, sat.sat_name, aliases, dialect)
+    lnk_full = qualify_name(parent_lnk.zone_id, parent_lnk.link_name, aliases, dialect)
     lnk_hk = sat.columns[0].name if sat.columns else parent_lnk.columns[0].name
     p_lnk_hk = parent_lnk.columns[0].name
+    q_lhk = quote_ident(lnk_hk, dialect)
+    q_plhk = quote_ident(p_lnk_hk, dialect)
     sat_col_names = {c.name for c in sat.columns}
 
     dks = list(sat.driving_keys) or (
         [parent_lnk.participants[0].fk_col_name] if parent_lnk.participants else [lnk_hk]
     )
-    dk_exprs = [f"sat.{dk}" if dk in sat_col_names else f"lnk.{dk}" for dk in dks]
+    dk_exprs = [
+        (
+            f"sat.{quote_ident(dk, dialect)}"
+            if dk in sat_col_names
+            else f"lnk.{quote_ident(dk, dialect)}"
+        )
+        for dk in dks
+    ]
     driving_expr = dk_exprs[0]
 
-    out_hk = mart.columns[0].name if len(mart.columns) >= 1 else lnk_hk
-    out_dk = mart.columns[1].name if len(mart.columns) >= 2 else dks[0]
-    out_eff_from = mart.columns[2].name if len(mart.columns) >= 3 else "effective_from"
-    out_eff_to = mart.columns[3].name if len(mart.columns) >= 4 else "effective_to"
-    out_is_cur = mart.columns[4].name if len(mart.columns) >= 5 else "is_current"
+    out_hk = quote_ident(mart.columns[0].name if len(mart.columns) >= 1 else lnk_hk, dialect)
+    out_dk = quote_ident(mart.columns[1].name if len(mart.columns) >= 2 else dks[0], dialect)
+    out_eff_from = quote_ident(
+        mart.columns[2].name if len(mart.columns) >= 3 else "effective_from", dialect
+    )
+    out_eff_to = quote_ident(
+        mart.columns[3].name if len(mart.columns) >= 4 else "effective_to", dialect
+    )
+    out_is_cur = quote_ident(
+        mart.columns[4].name if len(mart.columns) >= 5 else "is_current", dialect
+    )
 
     app_col = sat.applied_dts_col if (sat.is_bitemporal and sat.applied_dts_col) else None
     if app_col is not None:
         app_f = next((c for c in sat.columns if c.name == app_col), None)
         t_ts = lower_logical_type("TIMESTAMP_UTC_US", profile.target_id)
+        q_app = quote_ident(app_col, dialect)
         app_expr = (
-            f"CAST(sat.{app_col} AS {t_ts})"
+            f"CAST(sat.{q_app} AS {t_ts})"
             if (app_f is not None and app_f.logical_type != "TIMESTAMP_UTC_US")
-            else f"sat.{app_col}"
+            else f"sat.{q_app}"
         )
         eff_expr = f"COALESCE({app_expr}, sat.load_dts)"
         order_sql = f"COALESCE({app_expr}, sat.load_dts) ASC, sat.load_dts ASC"
@@ -189,21 +212,21 @@ def build_esat_intervals_view_ddl(
     zero_00 = zero_key_hex_sql(dialect, is_error=False)
     zero_ff = zero_key_hex_sql(dialect, is_error=True)
     where_parts = [
-        f"sat.{lnk_hk} <> {zero_00}",
-        f"sat.{lnk_hk} <> {zero_ff}",
-        f"lnk.{p_lnk_hk} <> {zero_00}",
-        f"lnk.{p_lnk_hk} <> {zero_ff}",
+        f"sat.{q_lhk} <> {zero_00}",
+        f"sat.{q_lhk} <> {zero_ff}",
+        f"lnk.{q_plhk} <> {zero_00}",
+        f"lnk.{q_plhk} <> {zero_ff}",
         *(f"{dk_e} <> {zero_00} AND {dk_e} <> {zero_ff}" for dk_e in dk_exprs),
     ]
     select_sql = (
         f"SELECT\n"
-        f"    sat.{lnk_hk} AS {out_hk},\n"
+        f"    sat.{q_lhk} AS {out_hk},\n"
         f"    {driving_expr} AS {out_dk},\n"
         f"    {eff_expr} AS {out_eff_from},\n"
         f"    {next_eff} AS {out_eff_to},\n"
         f"    {is_cur_expr} AS {out_is_cur}\n"
         f"FROM {sat_full} AS sat\n"
-        f"INNER JOIN {lnk_full} AS lnk ON lnk.{p_lnk_hk} = sat.{lnk_hk}\n"
+        f"INNER JOIN {lnk_full} AS lnk ON lnk.{q_plhk} = sat.{q_lhk}\n"
         f"WHERE {' AND '.join(where_parts)}"
     )
     return wrap_replace_view(mart_full, select_sql, profile)
@@ -220,17 +243,18 @@ def build_mart_view_ddl(
         return build_esat_intervals_view_ddl(mart, ir, profile, aliases)
 
     dialect = profile.sqlglot_dialect or "duckdb"
-    mart_full = qualify_name(mart.zone_id, mart.view_name, aliases)
+    mart_full = qualify_name(mart.zone_id, mart.view_name, aliases, dialect)
     hub = next((h for h in ir.hubs if h.hub_name == mart.root_entity), None)
     if hub is not None and hub.is_planned_concept:
         return []
 
-    root_full = qualify_name("Z2", mart.root_entity, aliases)
+    root_full = qualify_name("Z2", mart.root_entity, aliases, dialect)
     src_root_hk = (
         hub.columns[0].name
         if (hub and hub.columns)
         else f"hk_{mart.root_entity.removeprefix('hub_')}"
     )
+    q_srhk = quote_ident(src_root_hk, dialect)
     used_aliases: set[str] = set()
     raw_root_alias = aliases.get(mart.root_entity, mart.root_entity)
     root_alias = (
@@ -239,6 +263,7 @@ def build_mart_view_ddl(
         else truncate_identifier_utf8(mart.root_entity, profile.max_ident_bytes, used_aliases)
     )
     used_aliases.add(root_alias)
+    q_root = quote_ident(root_alias, dialect)
     alias_rewrite: dict[str, str] = {mart.root_entity: root_alias}
     zero_00 = zero_key_hex_sql(dialect, is_error=False)
     zero_ff = zero_key_hex_sql(dialect, is_error=True)
@@ -250,11 +275,12 @@ def build_mart_view_ddl(
         sat = sats_by_name.get(ent)
         if sat is None:
             continue
-        sat_full = qualify_name(sat.zone_id, sat.sat_name, aliases)
+        sat_full = qualify_name(sat.zone_id, sat.sat_name, aliases, dialect)
         parent_hk = sat.columns[0].name if sat.columns else src_root_hk
+        q_phk = quote_ident(parent_hk, dialect)
         order_parts = []
         if sat.is_bitemporal and sat.applied_dts_col:
-            order_parts.append(f"{sat.applied_dts_col} DESC")
+            order_parts.append(f"{quote_ident(sat.applied_dts_col, dialect)} DESC")
         order_parts.append("load_dts DESC")
         order_sql = ", ".join(order_parts)
         raw_ent_alias = aliases.get(ent, ent)
@@ -266,29 +292,39 @@ def build_mart_view_ddl(
         )
         used_aliases.add(ent_alias)
         alias_rewrite[ent] = ent_alias
+        q_ent = quote_ident(ent_alias, dialect)
         cte_name = truncate_identifier_utf8(f"cur_{ent}", profile.max_ident_bytes, used_aliases)
-        sat_cols_csv = ", ".join(c.name for c in sat.columns)
+        q_cte = quote_ident(cte_name, dialect)
+        sat_cols_csv = quote_cols([c.name for c in sat.columns], dialect)
         ctes.append(
-            f"{cte_name} AS (\n"
+            f"{q_cte} AS (\n"
             f"    SELECT {sat_cols_csv}, "
-            f"ROW_NUMBER() OVER (PARTITION BY {parent_hk} ORDER BY {order_sql}) AS _rn\n"
+            f"ROW_NUMBER() OVER (PARTITION BY {q_phk} ORDER BY {order_sql}) AS _rn\n"
             f"    FROM {sat_full}\n"
-            f"    WHERE {parent_hk} <> {zero_00} AND {parent_hk} <> {zero_ff}\n"
+            f"    WHERE {q_phk} <> {zero_00} AND {q_phk} <> {zero_ff}\n"
             f")"
         )
         joins.append(
-            f"LEFT JOIN {cte_name} AS {ent_alias} "
-            f"ON {ent_alias}.{parent_hk} = {root_alias}.{src_root_hk} AND {ent_alias}._rn = 1"
+            f"LEFT JOIN {q_cte} AS {q_ent} "
+            f"ON {q_ent}.{q_phk} = {q_root}.{q_srhk} AND {q_ent}._rn = 1"
         )
 
     sel_cols: list[str] = []
     used_cols: set[str] = set()
     for col in mart.columns:
-        raw_expr = mart.select_exprs.get(col.name, f"{mart.root_entity}.{col.name}")
-        expr_ast = sqlglot.parse_one(raw_expr, read="duckdb")
+        if col.name in mart.select_exprs:
+            expr_ast = sqlglot.parse_one(mart.select_exprs[col.name], read="duckdb")
+        else:
+            expr_ast = exp.column(
+                to_sqlglot_ident(col.name), table=to_sqlglot_ident(mart.root_entity)
+            )
         for cnode in expr_ast.find_all(exp.Column):
             if cnode.table and cnode.table in alias_rewrite:
-                cnode.set("table", exp.to_identifier(alias_rewrite[cnode.table], quoted=False))
+                cnode.set("table", to_sqlglot_ident(alias_rewrite[cnode.table]))
+            elif cnode.table:
+                cnode.set("table", to_sqlglot_ident(cnode.table))
+            if isinstance(cnode.this, exp.Identifier):
+                cnode.set("this", to_sqlglot_ident(cnode.this.name))
         for cast_node in expr_ast.find_all(exp.Cast, exp.TryCast):
             ltype = _portable_type_from_cast_node(cast_node.args.get("to"), col.logical_type)
             dt_sql = lower_logical_type(ltype, profile.target_id, include_tsql_collation=False)
@@ -306,18 +342,21 @@ def build_mart_view_ddl(
         if isinstance(expr_ast, exp.Column) and expr_ast.name == col_out:
             sel_cols.append(expr_sql)
         else:
-            sel_cols.append(f"{expr_sql} AS {col_out}")
+            sel_cols.append(f"{expr_sql} AS {quote_ident(col_out, dialect)}")
     if not sel_cols:
         canon_bks = hub_canonical_bk_cols(hub) if hub is not None else []
-        sel_cols = [f"{root_alias}.{src_root_hk}", *(f"{root_alias}.{bk}" for bk in canon_bks)]
+        sel_cols = [
+            f"{q_root}.{q_srhk}",
+            *(f"{q_root}.{quote_ident(bk, dialect)}" for bk in canon_bks),
+        ]
 
     cte_prefix = f"WITH\n{',\n'.join(ctes)}\n" if ctes else ""
     join_block = ("\n" + "\n".join(joins)) if joins else ""
     select_sql = (
         f"{cte_prefix}SELECT\n    {',\n    '.join(sel_cols)}\n"
-        f"FROM {root_full} AS {root_alias}{join_block}\n"
-        f"WHERE {root_alias}.{src_root_hk} <> {zero_00} "
-        f"AND {root_alias}.{src_root_hk} <> {zero_ff}"
+        f"FROM {root_full} AS {q_root}{join_block}\n"
+        f"WHERE {q_root}.{q_srhk} <> {zero_00} "
+        f"AND {q_root}.{q_srhk} <> {zero_ff}"
     )
     return wrap_replace_view(mart_full, select_sql, profile)
 

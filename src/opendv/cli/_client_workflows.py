@@ -11,7 +11,14 @@ from urllib.parse import quote
 import httpx
 from pydantic import BaseModel, TypeAdapter
 
-from opendv.cli._client_grounding import execute_fibo_sync, execute_ground_ontology
+from opendv.cli._client_grounding import (
+    execute_approve_glossary,
+    execute_bootstrap_glossary,
+    execute_confirm_glossary,
+    execute_fibo_sync,
+    execute_ground_ontology,
+    execute_reject_glossary,
+)
 from opendv.cli._output import CliHandledError
 from opendv.models import (
     AntiPatternJustification,
@@ -20,6 +27,11 @@ from opendv.models import (
     FiboQueryResp,
     FiboSyncReq,
     FiboSyncResp,
+    GlossaryApproveReq,
+    GlossaryApproveResp,
+    GlossaryBootstrapReq,
+    GlossaryConfirmReq,
+    GlossaryRejectReq,
     GroundingResponse,
     HoldAnswersReq,
     HorizonActionReq,
@@ -88,6 +100,7 @@ class CliWorkflowMixin:
         params: httpx.QueryParams | dict[str, str | int | float | bool | None] | None = None,
         files: dict[str, Any] | None = None,
         data: dict[str, Any] | None = None,
+        headers: dict[str, str] | None = None,
     ) -> httpx.Response:
         """Implemented by `CliClient`."""
         raise NotImplementedError
@@ -338,6 +351,24 @@ class CliWorkflowMixin:
     def fibo_sync(self, req: FiboSyncReq) -> FiboSyncResp:
         """Install/verify FIBO Pack v2 locally and optionally audit/repin a project."""
         return execute_fibo_sync(self, req)
+
+    def bootstrap_glossary(self, pid: str, req: GlossaryBootstrapReq) -> Any:
+        """Run Phase-A glossary bootstrap or Wave-2 additive patch drafting."""
+        return execute_bootstrap_glossary(self, pid, req)
+
+    def approve_glossary(
+        self, pid: str, req: GlossaryApproveReq, *, wait: bool = False
+    ) -> GlossaryApproveResp | dict[str, Any]:
+        """Approve/pin glossary draft or patch and optionally await Phase-B resume."""
+        return execute_approve_glossary(self, pid, req, wait=wait)
+
+    def reject_glossary(self, pid: str, req: GlossaryRejectReq) -> Any:
+        """Reject staged glossary draft or patch with steward feedback."""
+        return execute_reject_glossary(self, pid, req)
+
+    def confirm_imported_glossary(self, pid: str, req: GlossaryConfirmReq) -> Any:
+        """Confirm an imported_unverified glossary revision as local_steward_pinned."""
+        return execute_confirm_glossary(self, pid, req)
 
     # ---- Step 6 Vault ----
 

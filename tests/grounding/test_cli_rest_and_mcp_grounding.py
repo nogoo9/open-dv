@@ -306,19 +306,26 @@ def _make_service(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> OpenDVServ
 
 
 # ---------------------------------------------------------------------------
-# 1. CLI Contract Parity (72 commands) + `ontology ground` + `ontology fibo-sync`
+# 1. CLI Contract Parity (75 commands) + `ontology ground` + `ontology fibo-sync`
 # ---------------------------------------------------------------------------
 
 
-def test_cli_spec_has_72_subcommands_including_ground_and_fibo_sync() -> None:
+def test_cli_spec_has_75_subcommands_including_ground_and_fibo_sync() -> None:
     spec = build_cli_spec()
     subcommands = spec["subcommands"]
-    assert len(subcommands) == 72
+    assert len(subcommands) == 75
     by_cmd = {" ".join(entry["path"]): entry for entry in subcommands}
     assert by_cmd["ontology ground"]["http_method"] == "POST"
     assert by_cmd["ontology ground"]["http_route"] == "/api/v1/ontology/ground"
     assert by_cmd["ontology fibo-sync"]["http_method"] is None
     assert by_cmd["ontology fibo-sync"]["http_route"] is None
+    assert by_cmd["ontology spec"]["http_method"] is None
+    assert by_cmd["ontology project"]["http_method"] is None
+    assert by_cmd["ontology glossary"]["http_method"] == "POST"
+    assert (
+        by_cmd["ontology glossary"]["http_route"]
+        == "/api/v1/projects/{project_id}/ontology/glossary/bootstrap"
+    )
 
 
 def test_cli_ontology_ground_input_glossary_plain_and_validation_errors(
@@ -1139,6 +1146,58 @@ async def test_rest_ground_caps_tables_columns_and_semaphore_concurrency(
                     wave_id=cap_view.open_wave_id,
                     payload=cap_prof,
                     metadata=RevisionMetadata(actor="system", reason="seed 51 tables"),
+                )
+            ],
+        )
+    )
+    ok_51 = await svc.ground_ontology(
+        OntologyGroundReq(
+            project_id=proj.project_id,
+            policy=GroundingPolicy(mode="deterministic_only", skip_reason="cap_check_51"),
+        )
+    )
+    assert len(ok_51.tables) == 51
+
+    too_many_tables = [_sample_table_profile(f"t_{i}", f"table_{i}", ["cusip"]) for i in range(1001)]
+    too_many_prof = SourceProfile(
+        source_id="src_too_many",
+        schema_fingerprint="e" * 64,
+        table_count=1001,
+        tables=too_many_tables,
+    )
+    cap_view_2 = svc.project_service.get_project_view(proj.project_id)
+    svc.project_service.commit_changeset(
+        ProjectChangeSet(
+            project_id=proj.project_id,
+            required_lease_epoch=cap_view_2.lease_fence_epoch,
+            source_mutations=[
+                SourceMutation(
+                    action="upsert",
+                    source_id="src_too_many",
+                    kind="csv",
+                    uri_or_filename="mem://too_many.csv",
+                    binary_sha256="d" * 64,
+                    connector_config=ConnectorConfigPayload(
+                        adapter_id="csv",
+                        display_name="csv",
+                        uri_or_path="mem://too_many.csv",
+                        options={},
+                    ).model_dump(mode="json"),
+                    status="READY_OFFLINE",
+                    table_count=1001,
+                    page_count=0,
+                    tables_index=[],
+                    approved_scan_pages=[],
+                )
+            ],
+            artifact_writes=[
+                make_json_write_op(
+                    revision_id="sprof-src_too_many-1",
+                    kind=ArtifactKind.SOURCE_PROFILE,
+                    key="src_too_many",
+                    wave_id=cap_view_2.open_wave_id,
+                    payload=too_many_prof,
+                    metadata=RevisionMetadata(actor="system", reason="seed 1001 tables"),
                 )
             ],
         )

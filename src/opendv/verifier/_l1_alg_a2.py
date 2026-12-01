@@ -18,9 +18,11 @@ from opendv.models.vault_ir import (
     DraftSatelliteSpec,
     DraftSourceBinding,
     DraftVaultIR,
+    LinkParticipantSpec,
 )
 from opendv.models.vault_ir_certified import RefTableSpec
 from opendv.verifier._l1_alg_a1 import build_profile_indexes
+from opendv.verifier._l1_link_promote_helpers import resolve_participant_src_cols
 
 _ENUM_SUFFIX_RE = re.compile(r"(?i)(?:_code|_status|_type|_tier|_grade|_category)$")
 _TIER1_REF_EXEMPT: frozenset[str] = frozenset(
@@ -40,12 +42,18 @@ def _is_enum_hub_candidate(
     slug = hub.hub_name.removeprefix("hub_")
     expected_ref = f"ref_{slug}"
     if ontology is not None:
-        for enum_spec in ontology.enumerations:
-            if (
-                enum_spec.target_reference_table == expected_ref
-                or enum_spec.enumeration_name.lower() == slug.lower()
-            ):
-                return True, enum_spec.enum_uri, dict(enum_spec.codes)
+        exceeds_enum_cap = any(
+            (c := col_idx.get((bk.table_id, bk.col_name))) is not None
+            and c.distinct_count_est > max_enum_cardinality
+            for bk in hub.business_keys
+        )
+        if not exceeds_enum_cap:
+            for enum_spec in ontology.enumerations:
+                if (
+                    enum_spec.target_reference_table == expected_ref
+                    or enum_spec.enumeration_name.lower() == slug.lower()
+                ):
+                    return True, enum_spec.enum_uri, dict(enum_spec.codes)
 
     all_enum_shaped = True
     codes: dict[str, str] = {}
@@ -67,6 +75,32 @@ def _is_enum_hub_candidate(
     if all_enum_shaped and len(hub.attributes) <= 2:
         return True, f"urn:opendv:enum:{slug}", codes
     return False, "", {}
+
+
+def _resolve_demoted_fk_pairs(
+    dem_parts: Sequence[LinkParticipantSpec],
+    sb: DraftSourceBinding,
+    tbl_cols: set[str],
+) -> list[tuple[str, str]]:
+    pairs: list[tuple[str, str]] = []
+    seen_src: set[str] = set()
+    for p in dem_parts:
+        resolved_cols = resolve_participant_src_cols(p, sb, tbl_cols)
+        canon_cols = list(p.source_col_names) or resolved_cols
+        for idx_c, src_col in enumerate(resolved_cols):
+            if tbl_cols and src_col not in tbl_cols:
+                rev = next(
+                    (k for k, v in sb.col_mappings.items() if v == src_col and k in tbl_cols),
+                    None,
+                )
+                if rev is not None:
+                    src_col = rev
+            if src_col in seen_src:
+                continue
+            seen_src.add(src_col)
+            attr_col = canon_cols[idx_c] if idx_c < len(canon_cols) else src_col
+            pairs.append((attr_col, src_col))
+    return pairs
 
 
 def apply_alg_a2_ref_demotion(
@@ -118,7 +152,9 @@ def apply_alg_a2_ref_demotion(
     }
     retained_sats = [s for s in draft.satellites if s.parent_name not in demoted]
     retained_links: list[DraftLinkSpec] = []
-    dissolved_entries: list[tuple[str, str, str, str, list[str]]] = []
+    dissolved_entries: list[tuple[str, str, str, str, list[tuple[str, str]]]] = []
+    dissolved_link_hub: dict[str, str] = {}
+    deleted_link_ref: dict[str, str] = {}
     link_remap: dict[str, str] = {}
 
     for lnk in draft.links:
@@ -143,23 +179,47 @@ def apply_alg_a2_ref_demotion(
             )
         elif len(real_parts) == 1 and lnk.source_bindings:
             real_hub = real_parts[0].hub_name
-            sb0 = lnk.source_bindings[0]
-            fk_cols = [c for p in dem_parts for c in p.source_col_names]
-            dissolved_entries.append(
-                (lnk.link_name, real_hub, sb0.table_id, sb0.source_id, fk_cols)
-            )
+            dissolved_link_hub[lnk.link_name] = real_hub
             link_remap[lnk.link_name] = real_hub
+            for sb in lnk.source_bindings:
+                tbl_prof = tbl_idx.get(sb.table_id)
+                tbl_cols = {c.col_name for c in tbl_prof.columns} if tbl_prof else set()
+                fk_pairs = _resolve_demoted_fk_pairs(dem_parts, sb, tbl_cols)
+                dissolved_entries.append(
+                    (lnk.link_name, real_hub, sb.table_id, sb.source_id, fk_pairs)
+                )
         else:
-            link_remap[lnk.link_name] = (
+            target_ref = (
                 real_parts[0].hub_name if real_parts else demoted[dem_parts[0].hub_name]
             )
+            if real_parts:
+                dissolved_link_hub[lnk.link_name] = target_ref
+            else:
+                deleted_link_ref[lnk.link_name] = target_ref
+            link_remap[lnk.link_name] = target_ref
+
+    reparented_sats: list[DraftSatelliteSpec] = []
+    for sat in retained_sats:
+        if sat.parent_name in dissolved_link_hub:
+            if sat.sat_kind == "ESAT":
+                deleted_sat_remap[sat.sat_name] = dissolved_link_hub[sat.parent_name]
+            else:
+                reparented_sats.append(
+                    sat.model_copy(update={"parent_name": dissolved_link_hub[sat.parent_name]})
+                )
+        elif sat.parent_name in deleted_link_ref:
+            deleted_sat_remap[sat.sat_name] = deleted_link_ref[sat.parent_name]
+        else:
+            reparented_sats.append(sat)
+    retained_sats = reparented_sats
 
     col_remap: dict[tuple[str, str], str] = {}
     if dissolved_entries:
         used_sat_names = {s.sat_name for s in retained_sats}
         updated_sats = list(retained_sats)
-        for lnk_name, r_hub, t_id, src_id, fk_cols in dissolved_entries:
-            if not fk_cols:
+        lnk_target_sats: dict[str, set[str]] = {}
+        for lnk_name, r_hub, t_id, src_id, fk_pairs in dissolved_entries:
+            if not fk_pairs:
                 continue
             target_idx = next(
                 (
@@ -174,21 +234,29 @@ def apply_alg_a2_ref_demotion(
             if target_idx is not None:
                 sat = updated_sats[target_idx]
                 existing_names = {f.name for f in sat.attributes}
-                extra_fields = [
-                    DraftField(
-                        name=col,
-                        logical_type="UTF8_STRING",
-                        nullable=True,
-                        is_pii=False,
-                    )
-                    for col in fk_cols
-                    if col not in existing_names
-                ]
+                multi_bind = len(sat.source_bindings) > 1
+                added_names: set[str] = set()
+                extra_fields: list[DraftField] = []
+                bind_updates: dict[str, str] = {}
+                for attr_col, src_col in fk_pairs:
+                    if attr_col in existing_names:
+                        bind_updates[attr_col] = src_col
+                    else:
+                        fld_name = attr_col if multi_bind else src_col
+                        bind_updates[fld_name] = src_col
+                        if fld_name not in existing_names and fld_name not in added_names:
+                            added_names.add(fld_name)
+                            extra_fields.append(
+                                DraftField(
+                                    name=fld_name,
+                                    logical_type="UTF8_STRING",
+                                    nullable=True,
+                                    is_pii=False,
+                                )
+                            )
                 new_bindings = [
                     b.model_copy(
-                        update={
-                            "col_mappings": {**b.col_mappings, **{c: c for c in fk_cols}}
-                        }
+                        update={"col_mappings": {**b.col_mappings, **bind_updates}}
                     )
                     if b.table_id == t_id
                     else b
@@ -210,6 +278,7 @@ def apply_alg_a2_ref_demotion(
                     syn_name = f"{base_syn}_{idx}"
                     idx += 1
                 used_sat_names.add(syn_name)
+                src_cols = [src_col for _, src_col in fk_pairs]
                 updated_sats.append(
                     DraftSatelliteSpec(
                         sat_name=syn_name,
@@ -219,24 +288,27 @@ def apply_alg_a2_ref_demotion(
                             DraftSourceBinding(
                                 source_id=src_id,
                                 table_id=t_id,
-                                col_mappings={c: c for c in fk_cols},
+                                col_mappings={sc: sc for sc in src_cols},
                             )
                         ],
                         attributes=[
                             DraftField(
-                                name=col,
+                                name=sc,
                                 logical_type="UTF8_STRING",
                                 nullable=True,
                                 is_pii=False,
                             )
-                            for col in fk_cols
+                            for sc in src_cols
                         ],
                     )
                 )
                 target_sat_name = syn_name
-            link_remap[lnk_name] = target_sat_name
-            for col in fk_cols:
-                col_remap[(t_id, col)] = target_sat_name
+            lnk_target_sats.setdefault(lnk_name, set()).add(target_sat_name)
+            for _, src_col in fk_pairs:
+                col_remap[(t_id, src_col)] = target_sat_name
+        for lnk_name, sat_names in lnk_target_sats.items():
+            if len(sat_names) == 1:
+                link_remap[lnk_name] = next(iter(sat_names))
         retained_sats = updated_sats
 
     updated_triage = []

@@ -1449,7 +1449,8 @@
           "origin_kind": {
             "enum": [
               "project_graph_a",
-              "reference_standard"
+              "reference_standard",
+              "draft_glossary"
             ],
             "title": "Origin Kind",
             "type": "string"
@@ -2381,6 +2382,18 @@
         "additionalProperties": false,
         "description": "Input physical/metadata evidence for a single table column.",
         "properties": {
+          "catalog_description": {
+            "anyOf": [
+              {
+                "maxLength": 4000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Catalog Description"
+          },
           "column_name": {
             "title": "Column Name",
             "type": "string"
@@ -2462,6 +2475,18 @@
             "maxItems": 200,
             "title": "Sample Values",
             "type": "array"
+          },
+          "sidecar_description": {
+            "anyOf": [
+              {
+                "maxLength": 4000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sidecar Description"
           },
           "steward_note": {
             "anyOf": [
@@ -5257,6 +5282,572 @@
         "title": "FiboQueryResp",
         "type": "object"
       },
+      "GlossaryApproveReq": {
+        "additionalProperties": false,
+        "description": "Request payload for POST /api/v1/projects/{id}/ontology/glossary/approve.",
+        "properties": {
+          "approve_patch": {
+            "default": false,
+            "title": "Approve Patch",
+            "type": "boolean"
+          },
+          "approved_by": {
+            "minLength": 1,
+            "title": "Approved By",
+            "type": "string"
+          },
+          "draft_yaml": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Draft Yaml"
+          },
+          "expected_draft_sha256": {
+            "maxLength": 64,
+            "minLength": 64,
+            "title": "Expected Draft Sha256",
+            "type": "string"
+          }
+        },
+        "required": [
+          "expected_draft_sha256",
+          "approved_by"
+        ],
+        "title": "GlossaryApproveReq",
+        "type": "object"
+      },
+      "GlossaryApproveResp": {
+        "additionalProperties": false,
+        "description": "Response payload for glossary approval, optionally carrying async resumed run_id.",
+        "properties": {
+          "pinned_revision": {
+            "$ref": "#/components/schemas/PinnedGlossaryRevision"
+          },
+          "resumed_run_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resumed Run Id"
+          }
+        },
+        "required": [
+          "pinned_revision"
+        ],
+        "title": "GlossaryApproveResp",
+        "type": "object"
+      },
+      "GlossaryBootstrapReq": {
+        "additionalProperties": false,
+        "description": "Request payload for POST /api/v1/projects/{id}/ontology/glossary/bootstrap.",
+        "properties": {
+          "mode": {
+            "default": "cold_start",
+            "enum": [
+              "cold_start",
+              "additive_patch"
+            ],
+            "title": "Mode",
+            "type": "string"
+          }
+        },
+        "title": "GlossaryBootstrapReq",
+        "type": "object"
+      },
+      "GlossaryConfirmReq": {
+        "additionalProperties": false,
+        "description": "Request payload for POST /api/v1/projects/{id}/ontology/glossary/confirm.",
+        "properties": {
+          "confirmed_by": {
+            "minLength": 1,
+            "title": "Confirmed By",
+            "type": "string"
+          },
+          "expected_glossary_sha256": {
+            "maxLength": 64,
+            "minLength": 64,
+            "title": "Expected Glossary Sha256",
+            "type": "string"
+          }
+        },
+        "required": [
+          "expected_glossary_sha256",
+          "confirmed_by"
+        ],
+        "title": "GlossaryConfirmReq",
+        "type": "object"
+      },
+      "GlossaryCoverageStats": {
+        "additionalProperties": false,
+        "description": "Zero-LLM symbolic preview coverage metrics for a draft or patch glossary.",
+        "properties": {
+          "anchored_tables_pct": {
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Anchored Tables Pct",
+            "type": "number"
+          },
+          "ap12_tables_detected": {
+            "minimum": 0.0,
+            "title": "Ap12 Tables Detected",
+            "type": "integer"
+          },
+          "composite_fks_wired": {
+            "minimum": 0.0,
+            "title": "Composite Fks Wired",
+            "type": "integer"
+          },
+          "covered_columns_pct": {
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Covered Columns Pct",
+            "type": "number"
+          },
+          "high_conf_fks_wired": {
+            "minimum": 0.0,
+            "title": "High Conf Fks Wired",
+            "type": "integer"
+          },
+          "self_hierarchies_wired": {
+            "minimum": 0.0,
+            "title": "Self Hierarchies Wired",
+            "type": "integer"
+          },
+          "total_columns": {
+            "minimum": 0.0,
+            "title": "Total Columns",
+            "type": "integer"
+          },
+          "total_tables": {
+            "minimum": 0.0,
+            "title": "Total Tables",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total_tables",
+          "total_columns",
+          "anchored_tables_pct",
+          "covered_columns_pct",
+          "high_conf_fks_wired",
+          "composite_fks_wired",
+          "self_hierarchies_wired",
+          "ap12_tables_detected"
+        ],
+        "title": "GlossaryCoverageStats",
+        "type": "object"
+      },
+      "GlossaryDraftBundle": {
+        "additionalProperties": false,
+        "description": "Staged Phase-A cold-start glossary draft awaiting steward approval.",
+        "properties": {
+          "approval_status": {
+            "enum": [
+              "PENDING_STEWARD_APPROVAL",
+              "REJECTED",
+              "APPROVED"
+            ],
+            "title": "Approval Status",
+            "type": "string"
+          },
+          "catalog_bundle_sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Catalog Bundle Sha256"
+          },
+          "completed_cluster_shards": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Completed Cluster Shards",
+            "type": "array"
+          },
+          "coverage_preview": {
+            "$ref": "#/components/schemas/GlossaryCoverageStats"
+          },
+          "draft_glossary_yaml": {
+            "title": "Draft Glossary Yaml",
+            "type": "string"
+          },
+          "draft_sha256": {
+            "title": "Draft Sha256",
+            "type": "string"
+          },
+          "rejection_feedback": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rejection Feedback"
+          },
+          "schema_version": {
+            "const": 1,
+            "default": 1,
+            "title": "Schema Version",
+            "type": "integer"
+          },
+          "source_profile_fingerprints": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Source Profile Fingerprints",
+            "type": "object"
+          },
+          "term_evidence": {
+            "additionalProperties": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "title": "Term Evidence",
+            "type": "object"
+          }
+        },
+        "required": [
+          "draft_sha256",
+          "approval_status",
+          "source_profile_fingerprints",
+          "draft_glossary_yaml",
+          "coverage_preview"
+        ],
+        "title": "GlossaryDraftBundle",
+        "type": "object"
+      },
+      "GlossaryPatchOp": {
+        "additionalProperties": false,
+        "description": "Single additive operation in a Wave-2 glossary patch proposal.",
+        "properties": {
+          "aliases": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Aliases",
+            "type": "array"
+          },
+          "allowed_values": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Allowed Values",
+            "type": "array"
+          },
+          "op": {
+            "enum": [
+              "add_term",
+              "add_alias",
+              "add_allowed_values"
+            ],
+            "title": "Op",
+            "type": "string"
+          },
+          "term_id": {
+            "minLength": 1,
+            "title": "Term Id",
+            "type": "string"
+          },
+          "term_spec": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GlossaryTermSpec"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "op",
+          "term_id"
+        ],
+        "title": "GlossaryPatchOp",
+        "type": "object"
+      },
+      "GlossaryPatchProposal": {
+        "additionalProperties": false,
+        "description": "Staged Wave-2 additive glossary patch proposal awaiting steward approval.",
+        "properties": {
+          "approval_status": {
+            "enum": [
+              "PENDING_STEWARD_APPROVAL",
+              "REJECTED",
+              "APPROVED"
+            ],
+            "title": "Approval Status",
+            "type": "string"
+          },
+          "base_glossary_sha256": {
+            "title": "Base Glossary Sha256",
+            "type": "string"
+          },
+          "coverage_preview": {
+            "$ref": "#/components/schemas/GlossaryCoverageStats"
+          },
+          "operations": {
+            "items": {
+              "$ref": "#/components/schemas/GlossaryPatchOp"
+            },
+            "title": "Operations",
+            "type": "array"
+          },
+          "patch_sha256": {
+            "title": "Patch Sha256",
+            "type": "string"
+          },
+          "rejection_feedback": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rejection Feedback"
+          },
+          "schema_version": {
+            "const": 1,
+            "default": 1,
+            "title": "Schema Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "patch_sha256",
+          "base_glossary_sha256",
+          "approval_status",
+          "coverage_preview"
+        ],
+        "title": "GlossaryPatchProposal",
+        "type": "object"
+      },
+      "GlossaryRejectReq": {
+        "additionalProperties": false,
+        "description": "Request payload for POST /api/v1/projects/{id}/ontology/glossary/reject.",
+        "properties": {
+          "expected_draft_sha256": {
+            "maxLength": 64,
+            "minLength": 64,
+            "title": "Expected Draft Sha256",
+            "type": "string"
+          },
+          "feedback": {
+            "maxLength": 2000,
+            "minLength": 5,
+            "title": "Feedback",
+            "type": "string"
+          }
+        },
+        "required": [
+          "expected_draft_sha256",
+          "feedback"
+        ],
+        "title": "GlossaryRejectReq",
+        "type": "object"
+      },
+      "GlossaryTermSpec": {
+        "additionalProperties": false,
+        "description": "Single term definition inside a structured or flat enterprise glossary YAML.",
+        "properties": {
+          "aliases": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Aliases",
+            "type": "array"
+          },
+          "allowed_values": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Allowed Values",
+            "type": "array"
+          },
+          "definition": {
+            "minLength": 1,
+            "title": "Definition",
+            "type": "string"
+          },
+          "domain_entity": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Domain Entity"
+          },
+          "expected_type": {
+            "anyOf": [
+              {
+                "enum": [
+                  "string",
+                  "integer",
+                  "number",
+                  "decimal",
+                  "boolean",
+                  "date",
+                  "timestamp"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Type"
+          },
+          "identifier_scope": {
+            "anyOf": [
+              {
+                "enum": [
+                  "global_standard",
+                  "enterprise_sor",
+                  "local_source"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Identifier Scope"
+          },
+          "identifies": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Identifies"
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "enum": [
+                  "entity",
+                  "party_role",
+                  "event",
+                  "agreement",
+                  "identifier",
+                  "attribute",
+                  "code",
+                  "temporal",
+                  "quantity_measure",
+                  "relationship"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kind"
+          },
+          "label": {
+            "minLength": 1,
+            "title": "Label",
+            "type": "string"
+          },
+          "parent": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent"
+          },
+          "pattern": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pattern"
+          },
+          "pii_category_hint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pii Category Hint"
+          },
+          "played_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Played By"
+          },
+          "role": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Role"
+          },
+          "target_entity": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Entity"
+          }
+        },
+        "required": [
+          "label",
+          "definition"
+        ],
+        "title": "GlossaryTermSpec",
+        "type": "object"
+      },
       "GraphAOntology": {
         "additionalProperties": false,
         "description": "Committed or draft Graph A domain ontology.",
@@ -5321,6 +5912,11 @@
             "title": "Cumulative Mass Target",
             "type": "number"
           },
+          "enable_description_recall": {
+            "default": true,
+            "title": "Enable Description Recall",
+            "type": "boolean"
+          },
           "enable_table_context": {
             "default": true,
             "title": "Enable Table Context",
@@ -5376,15 +5972,15 @@
             "type": "array"
           },
           "max_columns": {
-            "default": 500,
-            "maximum": 500.0,
+            "default": 20000,
+            "maximum": 20000.0,
             "minimum": 1.0,
             "title": "Max Columns",
             "type": "integer"
           },
           "max_tables": {
-            "default": 50,
-            "maximum": 50.0,
+            "default": 1000,
+            "maximum": 1000.0,
             "minimum": 1.0,
             "title": "Max Tables",
             "type": "integer"
@@ -6229,6 +6825,85 @@
           "impact_summary"
         ],
         "title": "HorizonQuestion",
+        "type": "object"
+      },
+      "HttpOntologyGroundReq": {
+        "additionalProperties": false,
+        "description": "HTTP-edge grounding request enforcing <= 50 tables and <= 500 columns.",
+        "properties": {
+          "doc_paths": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 20,
+            "title": "Doc Paths",
+            "type": "array"
+          },
+          "fibo_pack": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fibo Pack"
+          },
+          "glossary_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Glossary Path"
+          },
+          "knowledge_source": {
+            "default": "auto",
+            "enum": [
+              "fibo",
+              "glossary",
+              "auto"
+            ],
+            "title": "Knowledge Source",
+            "type": "string"
+          },
+          "policy": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GroundingPolicy"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "project_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Id"
+          },
+          "request": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GroundingRequest"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "title": "HttpOntologyGroundReq",
         "type": "object"
       },
       "IRField": {
@@ -7807,84 +8482,6 @@
         "title": "OntologyEnumeration",
         "type": "object"
       },
-      "OntologyGroundReq": {
-        "additionalProperties": false,
-        "description": "Top-level API/CLI request for standalone or project-backed ontology grounding.",
-        "properties": {
-          "doc_paths": {
-            "items": {
-              "type": "string"
-            },
-            "maxItems": 20,
-            "title": "Doc Paths",
-            "type": "array"
-          },
-          "fibo_pack": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Fibo Pack"
-          },
-          "glossary_path": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Glossary Path"
-          },
-          "knowledge_source": {
-            "default": "fibo",
-            "enum": [
-              "fibo",
-              "glossary"
-            ],
-            "title": "Knowledge Source",
-            "type": "string"
-          },
-          "policy": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/GroundingPolicy"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "project_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Project Id"
-          },
-          "request": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/GroundingRequest"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        },
-        "title": "OntologyGroundReq",
-        "type": "object"
-      },
       "OntologyProposalSpec": {
         "additionalProperties": false,
         "description": "Uncommitted Step 6 proposal surfacing additive ontology updates in Step 5.",
@@ -8160,6 +8757,14 @@
             "description": "Origin anchor column name when distinct from FK.",
             "title": "Source Anchor Col Name"
           },
+          "source_anchor_col_names": {
+            "description": "Ordered origin anchor column names when distinct from FK.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Source Anchor Col Names",
+            "type": "array"
+          },
           "source_col_name": {
             "anyOf": [
               {
@@ -8171,6 +8776,14 @@
             ],
             "description": "Origin source column name.",
             "title": "Source Col Name"
+          },
+          "source_col_names": {
+            "description": "Ordered origin source column names (including composite FKs).",
+            "items": {
+              "type": "string"
+            },
+            "title": "Source Col Names",
+            "type": "array"
           },
           "source_concept_uri": {
             "description": "Origin concept URI.",
@@ -8212,6 +8825,14 @@
             ],
             "description": "Target source column name.",
             "title": "Target Col Name"
+          },
+          "target_col_names": {
+            "description": "Ordered target source column names (including composite PKs/BKs).",
+            "items": {
+              "type": "string"
+            },
+            "title": "Target Col Names",
+            "type": "array"
           },
           "target_concept_uri": {
             "description": "Target concept URI.",
@@ -8318,6 +8939,14 @@
             "description": "Origin anchor column name when distinct from FK.",
             "title": "Source Anchor Col Name"
           },
+          "source_anchor_col_names": {
+            "description": "Ordered origin anchor column names when distinct from FK.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Source Anchor Col Names",
+            "type": "array"
+          },
           "source_col_name": {
             "anyOf": [
               {
@@ -8329,6 +8958,14 @@
             ],
             "description": "Origin source column name.",
             "title": "Source Col Name"
+          },
+          "source_col_names": {
+            "description": "Ordered origin source column names (including composite FKs).",
+            "items": {
+              "type": "string"
+            },
+            "title": "Source Col Names",
+            "type": "array"
           },
           "source_concept_uri": {
             "description": "Origin concept URI.",
@@ -8370,6 +9007,14 @@
             ],
             "description": "Target source column name.",
             "title": "Target Col Name"
+          },
+          "target_col_names": {
+            "description": "Ordered target source column names (including composite PKs/BKs).",
+            "items": {
+              "type": "string"
+            },
+            "title": "Target Col Names",
+            "type": "array"
           },
           "target_concept_uri": {
             "description": "Target concept URI.",
@@ -8832,6 +9477,73 @@
         "title": "PhysicalLayoutHints",
         "type": "object"
       },
+      "PinnedGlossaryRevision": {
+        "additionalProperties": false,
+        "description": "Immutable steward-pinned or bundle-imported glossary revision.",
+        "properties": {
+          "approved_at_utc": {
+            "title": "Approved At Utc",
+            "type": "string"
+          },
+          "approved_by": {
+            "title": "Approved By",
+            "type": "string"
+          },
+          "glossary_sha256": {
+            "title": "Glossary Sha256",
+            "type": "string"
+          },
+          "parent_sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Sha256"
+          },
+          "provenance": {
+            "default": "local_steward_pinned",
+            "enum": [
+              "local_steward_pinned",
+              "imported_unverified"
+            ],
+            "title": "Provenance",
+            "type": "string"
+          },
+          "rev_key": {
+            "title": "Rev Key",
+            "type": "string"
+          },
+          "schema_version": {
+            "const": 1,
+            "default": 1,
+            "title": "Schema Version",
+            "type": "integer"
+          },
+          "term_count": {
+            "minimum": 0.0,
+            "title": "Term Count",
+            "type": "integer"
+          },
+          "yaml_text": {
+            "title": "Yaml Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "rev_key",
+          "glossary_sha256",
+          "approved_by",
+          "approved_at_utc",
+          "yaml_text",
+          "term_count"
+        ],
+        "title": "PinnedGlossaryRevision",
+        "type": "object"
+      },
       "PitBridgeSpec": {
         "additionalProperties": false,
         "description": "Zone Z3 Business Vault PIT or Bridge specification.",
@@ -8908,10 +9620,81 @@
             "title": "Compared Hashes",
             "type": "integer"
           },
+          "confidence_tier": {
+            "anyOf": [
+              {
+                "enum": [
+                  "HIGH",
+                  "MEDIUM",
+                  "LOW_SUPPRESSED"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Calibrated containment confidence tier.",
+            "title": "Confidence Tier"
+          },
+          "edge_kind": {
+            "anyOf": [
+              {
+                "enum": [
+                  "foreign_key",
+                  "self_table_hierarchy",
+                  "composite_fk",
+                  "lookup"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Structural role of the containment edge.",
+            "title": "Edge Kind"
+          },
+          "edge_scope": {
+            "anyOf": [
+              {
+                "enum": [
+                  "intra_source",
+                  "cross_source"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whether containment is within one source or across sources.",
+            "title": "Edge Scope"
+          },
           "left_col": {
             "description": "Candidate FK column name.",
             "title": "Left Col",
             "type": "string"
+          },
+          "left_cols": {
+            "description": "Ordered candidate FK column names for single or composite edges.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Left Cols",
+            "type": "array"
+          },
+          "left_is_complete": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "True when left table samples cover the full table.",
+            "title": "Left Is Complete"
           },
           "left_source_id": {
             "description": "Source ID of the candidate FK column.",
@@ -8930,10 +9713,57 @@
             "title": "Overlap Ratio",
             "type": "number"
           },
+          "reverse_overlap_ratio": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Fraction of distinct right hashes contained in left hashes.",
+            "title": "Reverse Overlap Ratio"
+          },
           "right_col": {
             "description": "Target PK or non-surrogate BK column name.",
             "title": "Right Col",
             "type": "string"
+          },
+          "right_cols": {
+            "description": "Ordered target PK/BK column names for single or composite edges.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Right Cols",
+            "type": "array"
+          },
+          "right_distinct": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Number of distinct non-null non-sentinel right key values.",
+            "title": "Right Distinct"
+          },
+          "right_is_complete": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "True when right table samples/digests cover the full key space.",
+            "title": "Right Is Complete"
           },
           "right_source_id": {
             "description": "Source ID of the target PK/BK column.",
@@ -8944,6 +9774,14 @@
             "description": "Table ID of the target PK/BK column.",
             "title": "Right Table Id",
             "type": "string"
+          },
+          "suppression_reasons": {
+            "description": "Deterministic reasons if edge was downgraded or suppressed.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Suppression Reasons",
+            "type": "array"
           }
         },
         "required": [
@@ -9246,6 +10084,16 @@
             "title": "Baseline Format",
             "type": "string"
           },
+          "domain_mode": {
+            "default": "fibo",
+            "enum": [
+              "fibo",
+              "glossary",
+              "arbitrary"
+            ],
+            "title": "Domain Mode",
+            "type": "string"
+          },
           "domain_namespace": {
             "title": "Domain Namespace",
             "type": "string"
@@ -9353,6 +10201,22 @@
               }
             ],
             "title": "Discovery Mode"
+          },
+          "domain_mode": {
+            "anyOf": [
+              {
+                "enum": [
+                  "fibo",
+                  "glossary",
+                  "arbitrary"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Domain Mode"
           },
           "glossary_label": {
             "anyOf": [
@@ -9571,6 +10435,16 @@
               "full_rebuild"
             ],
             "title": "Discovery Mode",
+            "type": "string"
+          },
+          "domain_mode": {
+            "default": "fibo",
+            "enum": [
+              "fibo",
+              "glossary",
+              "arbitrary"
+            ],
+            "title": "Domain Mode",
             "type": "string"
           },
           "harness_provider": {
@@ -11743,6 +12617,11 @@
         "additionalProperties": false,
         "description": "Request payload for POST /api/v1/projects/{id}/sources.",
         "properties": {
+          "include_catalog_comments": {
+            "default": false,
+            "title": "Include Catalog Comments",
+            "type": "boolean"
+          },
           "kind": {
             "title": "Kind",
             "type": "string"
@@ -11790,6 +12669,13 @@
               }
             ],
             "title": "Selected Tables"
+          },
+          "sidecar_paths": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Sidecar Paths",
+            "type": "array"
           },
           "uri_or_filename": {
             "title": "Uri Or Filename",
@@ -12313,6 +13199,163 @@
             "title": "Source Citations",
             "type": "array"
           },
+          "staged_ops": {
+            "items": {
+              "discriminator": {
+                "mapping": {
+                  "AddAttribute": "#/components/schemas/AddAttribute-Output",
+                  "AddConcept": "#/components/schemas/AddConcept-Output",
+                  "AddEnumeration": "#/components/schemas/AddEnumeration",
+                  "AddEnumerationCode": "#/components/schemas/AddEnumerationCode",
+                  "AddExternalMapping": "#/components/schemas/AddExternalMapping-Output",
+                  "AddKeyAuthorityPattern": "#/components/schemas/AddKeyAuthorityPattern",
+                  "AddMcpEvidence": "#/components/schemas/AddMcpEvidence",
+                  "AddRelationship": "#/components/schemas/AddRelationship-Output",
+                  "AddSourceCitation": "#/components/schemas/AddSourceCitation",
+                  "AddSynonym": "#/components/schemas/AddSynonym",
+                  "AddTableBinding": "#/components/schemas/AddTableBinding",
+                  "ChangeDomainNamespace": "#/components/schemas/ChangeDomainNamespace",
+                  "ClearParentConcept": "#/components/schemas/ClearParentConcept",
+                  "DeleteConcept": "#/components/schemas/DeleteConcept",
+                  "DeleteEnumeration": "#/components/schemas/DeleteEnumeration",
+                  "DeleteRelationship": "#/components/schemas/DeleteRelationship",
+                  "RemoveAttribute": "#/components/schemas/RemoveAttribute",
+                  "RemoveEnumerationCode": "#/components/schemas/RemoveEnumerationCode",
+                  "RemoveExternalMapping": "#/components/schemas/RemoveExternalMapping",
+                  "RemoveKeyAuthorityPattern": "#/components/schemas/RemoveKeyAuthorityPattern",
+                  "RemoveMcpEvidence": "#/components/schemas/RemoveMcpEvidence",
+                  "RemoveSourceCitation": "#/components/schemas/RemoveSourceCitation",
+                  "RemoveSynonym": "#/components/schemas/RemoveSynonym",
+                  "RemoveTableBinding": "#/components/schemas/RemoveTableBinding",
+                  "RenameConcept": "#/components/schemas/RenameConcept",
+                  "ReparentConcept": "#/components/schemas/ReparentConcept",
+                  "RepinExternalMapping": "#/components/schemas/RepinExternalMapping",
+                  "RescoreExternalMapping": "#/components/schemas/RescoreExternalMapping-Output",
+                  "ReviseDescription": "#/components/schemas/ReviseDescription",
+                  "SetConceptGovernanceTags": "#/components/schemas/SetConceptGovernanceTags",
+                  "SetConceptKeyAuthority": "#/components/schemas/SetConceptKeyAuthority",
+                  "SetDescription": "#/components/schemas/SetDescription",
+                  "SetParentConcept": "#/components/schemas/SetParentConcept",
+                  "UpdateAttributeMetadata": "#/components/schemas/UpdateAttributeMetadata-Output",
+                  "UpdateEnumerationMetadata": "#/components/schemas/UpdateEnumerationMetadata",
+                  "UpdateRelationshipMetadata": "#/components/schemas/UpdateRelationshipMetadata"
+                },
+                "propertyName": "op_type"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/AddConcept-Output"
+                },
+                {
+                  "$ref": "#/components/schemas/AddAttribute-Output"
+                },
+                {
+                  "$ref": "#/components/schemas/AddRelationship-Output"
+                },
+                {
+                  "$ref": "#/components/schemas/AddEnumeration"
+                },
+                {
+                  "$ref": "#/components/schemas/AddEnumerationCode"
+                },
+                {
+                  "$ref": "#/components/schemas/AddSynonym"
+                },
+                {
+                  "$ref": "#/components/schemas/AddExternalMapping-Output"
+                },
+                {
+                  "$ref": "#/components/schemas/SetParentConcept"
+                },
+                {
+                  "$ref": "#/components/schemas/SetDescription"
+                },
+                {
+                  "$ref": "#/components/schemas/SetConceptKeyAuthority"
+                },
+                {
+                  "$ref": "#/components/schemas/SetConceptGovernanceTags"
+                },
+                {
+                  "$ref": "#/components/schemas/UpdateAttributeMetadata-Output"
+                },
+                {
+                  "$ref": "#/components/schemas/AddTableBinding"
+                },
+                {
+                  "$ref": "#/components/schemas/AddSourceCitation"
+                },
+                {
+                  "$ref": "#/components/schemas/AddMcpEvidence"
+                },
+                {
+                  "$ref": "#/components/schemas/AddKeyAuthorityPattern"
+                },
+                {
+                  "$ref": "#/components/schemas/ReparentConcept"
+                },
+                {
+                  "$ref": "#/components/schemas/ClearParentConcept"
+                },
+                {
+                  "$ref": "#/components/schemas/DeleteConcept"
+                },
+                {
+                  "$ref": "#/components/schemas/RenameConcept"
+                },
+                {
+                  "$ref": "#/components/schemas/RemoveAttribute"
+                },
+                {
+                  "$ref": "#/components/schemas/RemoveExternalMapping"
+                },
+                {
+                  "$ref": "#/components/schemas/RemoveSynonym"
+                },
+                {
+                  "$ref": "#/components/schemas/DeleteRelationship"
+                },
+                {
+                  "$ref": "#/components/schemas/DeleteEnumeration"
+                },
+                {
+                  "$ref": "#/components/schemas/RemoveEnumerationCode"
+                },
+                {
+                  "$ref": "#/components/schemas/ChangeDomainNamespace"
+                },
+                {
+                  "$ref": "#/components/schemas/ReviseDescription"
+                },
+                {
+                  "$ref": "#/components/schemas/RepinExternalMapping"
+                },
+                {
+                  "$ref": "#/components/schemas/RemoveTableBinding"
+                },
+                {
+                  "$ref": "#/components/schemas/RemoveSourceCitation"
+                },
+                {
+                  "$ref": "#/components/schemas/RemoveMcpEvidence"
+                },
+                {
+                  "$ref": "#/components/schemas/RemoveKeyAuthorityPattern"
+                },
+                {
+                  "$ref": "#/components/schemas/UpdateRelationshipMetadata"
+                },
+                {
+                  "$ref": "#/components/schemas/UpdateEnumerationMetadata"
+                },
+                {
+                  "$ref": "#/components/schemas/RescoreExternalMapping-Output"
+                }
+              ]
+            },
+            "title": "Staged Ops",
+            "type": "array"
+          },
           "status": {
             "enum": [
               "QUARANTINED",
@@ -12641,7 +13684,8 @@
           "origin_kind": {
             "enum": [
               "project_graph_a",
-              "reference_standard"
+              "reference_standard",
+              "draft_glossary"
             ],
             "title": "Origin Kind",
             "type": "string"
@@ -12685,11 +13729,30 @@
         "additionalProperties": false,
         "description": "Input evidence bundle for a physical or logical table.",
         "properties": {
+          "catalog_description": {
+            "anyOf": [
+              {
+                "maxLength": 4000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Catalog Description"
+          },
           "columns": {
             "items": {
               "$ref": "#/components/schemas/ColumnEvidence"
             },
             "title": "Columns",
+            "type": "array"
+          },
+          "containment_hints": {
+            "items": {
+              "$ref": "#/components/schemas/PkContainmentOverlap"
+            },
+            "title": "Containment Hints",
             "type": "array"
           },
           "row_count_est": {
@@ -12703,6 +13766,18 @@
               }
             ],
             "title": "Row Count Est"
+          },
+          "sidecar_description": {
+            "anyOf": [
+              {
+                "maxLength": 4000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sidecar Description"
           },
           "steward_notes": {
             "items": {
@@ -14713,7 +15788,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/OntologyGroundReq"
+                "$ref": "#/components/schemas/HttpOntologyGroundReq"
               }
             }
           },
@@ -14730,15 +15805,45 @@
             },
             "description": "Successful Response"
           },
-          "422": {
+          "400": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ProblemDetails"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "Bad Request"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "502": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Bad Gateway"
           }
         },
         "summary": "Ground Ontology"
@@ -15802,6 +16907,376 @@
           }
         },
         "summary": "Fibo Qa Project"
+      }
+    },
+    "/api/v1/projects/{project_id}/ontology/glossary/approve": {
+      "post": {
+        "operationId": "approve_glossary_api_v1_projects__project_id__ontology_glossary_approve_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "If-Match"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GlossaryApproveReq"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GlossaryApproveResp"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GlossaryApproveResp"
+                }
+              }
+            },
+            "description": "Accepted"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Approve Glossary"
+      }
+    },
+    "/api/v1/projects/{project_id}/ontology/glossary/bootstrap": {
+      "post": {
+        "operationId": "bootstrap_glossary_api_v1_projects__project_id__ontology_glossary_bootstrap_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GlossaryBootstrapReq"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/GlossaryDraftBundle"
+                    },
+                    {
+                      "$ref": "#/components/schemas/GlossaryPatchProposal"
+                    }
+                  ],
+                  "title": "Response Bootstrap Glossary Api V1 Projects  Project Id  Ontology Glossary Bootstrap Post"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "202": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Phase A paused at budget ceiling (UNCERTIFIED_DRAFT)."
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "502": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Bad Gateway"
+          }
+        },
+        "summary": "Bootstrap Glossary"
+      }
+    },
+    "/api/v1/projects/{project_id}/ontology/glossary/confirm": {
+      "post": {
+        "operationId": "confirm_imported_glossary_api_v1_projects__project_id__ontology_glossary_confirm_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "If-Match"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GlossaryConfirmReq"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PinnedGlossaryRevision"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Confirm Imported Glossary"
+      }
+    },
+    "/api/v1/projects/{project_id}/ontology/glossary/reject": {
+      "post": {
+        "operationId": "reject_glossary_api_v1_projects__project_id__ontology_glossary_reject_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "If-Match"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GlossaryRejectReq"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/GlossaryDraftBundle"
+                    },
+                    {
+                      "$ref": "#/components/schemas/GlossaryPatchProposal"
+                    }
+                  ],
+                  "title": "Response Reject Glossary Api V1 Projects  Project Id  Ontology Glossary Reject Post"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Reject Glossary"
       }
     },
     "/api/v1/projects/{project_id}/ontology/runs/{rid}": {

@@ -151,6 +151,51 @@ class PkContainmentOverlap(StrictModel):
         ge=1,
         description="Number of distinct non-null left hashes compared.",
     )
+    edge_scope: Literal["intra_source", "cross_source"] | None = Field(
+        default=None,
+        description="Whether containment is within one source or across sources.",
+    )
+    edge_kind: Literal["foreign_key", "self_table_hierarchy", "composite_fk", "lookup"] | None = (
+        Field(
+            default=None,
+            description="Structural role of the containment edge.",
+        )
+    )
+    left_cols: list[str] = Field(
+        default_factory=list,
+        description="Ordered candidate FK column names for single or composite edges.",
+    )
+    right_cols: list[str] = Field(
+        default_factory=list,
+        description="Ordered target PK/BK column names for single or composite edges.",
+    )
+    reverse_overlap_ratio: float | None = Field(
+        default=None,
+        ge=0.0,
+        le=1.0,
+        description="Fraction of distinct right hashes contained in left hashes.",
+    )
+    right_distinct: int | None = Field(
+        default=None,
+        ge=0,
+        description="Number of distinct non-null non-sentinel right key values.",
+    )
+    left_is_complete: bool | None = Field(
+        default=None,
+        description="True when left table samples cover the full table.",
+    )
+    right_is_complete: bool | None = Field(
+        default=None,
+        description="True when right table samples/digests cover the full key space.",
+    )
+    confidence_tier: Literal["HIGH", "MEDIUM", "LOW_SUPPRESSED"] | None = Field(
+        default=None,
+        description="Calibrated containment confidence tier.",
+    )
+    suppression_reasons: list[str] = Field(
+        default_factory=list,
+        description="Deterministic reasons if edge was downgraded or suppressed.",
+    )
 
 
 class CachedTableSample(StrictModel):
@@ -171,6 +216,12 @@ class CachedTableSample(StrictModel):
         ge=1,
         le=5000,
         description="Configured proving sample limit active when cached.",
+    )
+    target_key_digests: dict[str, list[int]] = Field(
+        default_factory=dict,
+        description=(
+            "Bounded uint64 target key digests keyed by pk_ord-ordered comma-joined column names."
+        ),
     )
 
 

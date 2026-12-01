@@ -140,6 +140,18 @@ class OntologyRelationship(StrictModel):
     source_anchor_col_name: str | None = Field(
         default=None, description="Origin anchor column name when distinct from FK."
     )
+    source_col_names: list[str] = Field(
+        default_factory=list,
+        description="Ordered origin source column names (including composite FKs).",
+    )
+    target_col_names: list[str] = Field(
+        default_factory=list,
+        description="Ordered target source column names (including composite PKs/BKs).",
+    )
+    source_anchor_col_names: list[str] = Field(
+        default_factory=list,
+        description="Ordered origin anchor column names when distinct from FK.",
+    )
     link_attributes: list[ConceptAttribute] = Field(
         default_factory=list, description="Optional junction/transactional link payload attributes."
     )

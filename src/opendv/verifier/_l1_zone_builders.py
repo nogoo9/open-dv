@@ -36,6 +36,9 @@ from opendv.verifier._l1_drift_and_bucket_a import (
     is_lossless_type_widening,
     map_sql_to_portable_type,
 )
+from opendv.verifier._l1_drift_and_bucket_a import (
+    q_id as _q_id,
+)
 
 FieldSpec = tuple[str, PortableLogicalType, bool, bool, str | None]
 
@@ -398,8 +401,8 @@ def build_z3_z4_specs(
             *((col, "UTF8_STRING", False, False, "BUSINESS_KEY") for col in canon_bks),
         ]
         select_exprs: dict[str, str] = {
-            f"hk_{slug}": f"{ch.hub_name}.hk_{slug}",
-            **{col: f"{ch.hub_name}.{col}" for col in canon_bks},
+            f"hk_{slug}": f"{_q_id(ch.hub_name)}.{_q_id(f'hk_{slug}')}",
+            **{col: f"{_q_id(ch.hub_name)}.{_q_id(col)}" for col in canon_bks},
         }
         reserved = {sp[0] for sp in col_specs_m}
         arms_by_col: dict[str, list[tuple[CertifiedSatelliteSpec, DraftField]]] = {}
@@ -419,12 +422,12 @@ def build_z3_z4_specs(
                 col_specs_m.append(
                     (col_name, a0.logical_type, a0.nullable, a0.is_pii, a0.classification_tag)
                 )
-                select_exprs[col_name] = f"{arms[0][0].sat_name}.{a0.name}"
+                select_exprs[col_name] = f"{_q_id(arms[0][0].sat_name)}.{_q_id(a0.name)}"
                 continue
             tgt_t = _common_widened_type([a.logical_type for _, a in arms]) or a0.logical_type
             exprs: list[str] = []
             for cs, a in arms:
-                ref = f"{cs.sat_name}.{a.name}"
+                ref = f"{_q_id(cs.sat_name)}.{_q_id(a.name)}"
                 ex = f"NULLIF(TRIM({ref}), '')" if a.logical_type == "UTF8_STRING" else ref
                 if a.logical_type != tgt_t:
                     ex = f"CAST({ex} AS {_portable_to_sql_hint(tgt_t)})"

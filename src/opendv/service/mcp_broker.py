@@ -29,6 +29,7 @@ from opendv.agents.ports import (
 )
 from opendv.models.diagnostics import ClarificationQuestion
 from opendv.models.errors import ErrorCode, OpenDVError
+from opendv.models.grounding_packets import ClusterContextShardResp
 from opendv.models.policy import STEP4_DEFAULT_BUDGET, HarnessBudget
 from opendv.models.project import DiscoveryMode
 from opendv.models.sources import PageTextView, TableProfile
@@ -183,6 +184,7 @@ def _build_coord_server(ctx: BrokerToolContext) -> MCPServer:
     @srv.tool()
     def ground_columns(
         table_ids: list[str] | None = None,
+        cursor: str | None = None,
         column_offset: int = 0,
         steward_notes: dict[str, str] | None = None,
         max_choices: int = 3,
@@ -191,6 +193,7 @@ def _build_coord_server(ctx: BrokerToolContext) -> MCPServer:
         return coord_ground_columns(
             ctx,
             table_ids=table_ids,
+            cursor=cursor,
             column_offset=column_offset,
             steward_notes=steward_notes,
             max_choices=max_choices,
@@ -238,8 +241,8 @@ def _build_scout_server(ctx: BrokerToolContext) -> MCPServer:
     srv = MCPServer(name="opendv-step4-scout")
 
     @srv.tool()
-    def inspect_table_cluster(cluster_id: str) -> list[TableProfile]:
-        """Return masked table profiles for all tables in cluster_id."""
+    def inspect_table_cluster(cluster_id: str) -> ClusterContextShardResp:
+        """Return bounded cluster context, DF descriptions, sidecar summary, and containment."""
         return scout_inspect_table_cluster(ctx, cluster_id)
 
     @srv.tool()
@@ -309,6 +312,7 @@ class JobMcpBroker:
         steward_answers: Mapping[str, str] | Sequence[str] | None = None,
         wave_id: str | None = None,
         expected_lease_epoch: int | None = None,
+        secret_store: Any | None = None,
         bind_host: str | None = None,
         port: int = 0,
     ) -> None:
@@ -357,6 +361,7 @@ class JobMcpBroker:
             steward_answers=steward_answers,
             wave_id=wave_id,
             expected_lease_epoch=expected_lease_epoch,
+            secret_store=secret_store,
         )
         self.coord_server = _build_coord_server(self.context)
         self.scout_server = _build_scout_server(self.context)

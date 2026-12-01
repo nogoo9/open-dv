@@ -11,12 +11,23 @@ from fastapi.responses import StreamingResponse
 
 from opendv.models.errors import ErrorCode, OpenDVError
 from opendv.models.grounding import GroundingResponse, OntologyGroundReq
+from opendv.models.grounding_ext import (
+    GlossaryDraftBundle,
+    GlossaryPatchProposal,
+    PinnedGlossaryRevision,
+)
 from opendv.models.wire_dtos_discovery import (
     CitationResolveReq,
     CitationSpanResp,
     FiboQueryReq,
     FiboQueryResp,
+    GlossaryApproveReq,
+    GlossaryApproveResp,
+    GlossaryBootstrapReq,
+    GlossaryConfirmReq,
+    GlossaryRejectReq,
     HoldAnswersReq,
+    HttpOntologyGroundReq,
     OntologyBundleResp,
     OntologyCommitReq,
     OntologyConstructReq,
@@ -29,6 +40,9 @@ from opendv.models.wire_dtos_discovery import (
 
 from ._route_helpers import (
     enforce_grounding_asset_path,
+    enforce_http_project_ground_bounds,
+    enforce_if_match_sha256,
+    ensure_project_idle,
     get_service,
     get_task_manager,
     read_grounding_asset_bytes,
@@ -143,9 +157,21 @@ async def answer_ontology_hold(
     )
 
 
-@router.post("/ontology/ground", response_model=GroundingResponse)
-async def ground_ontology(request: Request, body: OntologyGroundReq) -> GroundingResponse:
+_PROBLEM_REF = {"$ref": "#/components/schemas/ProblemDetails"}
+_PROBLEM_RESP = {"content": {"application/problem+json": {"schema": _PROBLEM_REF}}}
+
+
+@router.post(
+    "/ontology/ground",
+    response_model=GroundingResponse,
+    responses={400: _PROBLEM_RESP, 403: _PROBLEM_RESP, 422: _PROBLEM_RESP, 502: _PROBLEM_RESP},
+)
+async def ground_ontology(
+    request: Request, body: HttpOntologyGroundReq
+) -> GroundingResponse:
     svc = get_service(request)
+    if body.project_id is not None:
+        enforce_http_project_ground_bounds(svc, body.project_id)
     fibo_pack_bytes: bytes | None = None
     glossary_bytes: bytes | None = None
     if body.fibo_pack is not None:
@@ -180,6 +206,102 @@ async def ground_ontology(request: Request, body: OntologyGroundReq) -> Groundin
         return await svc.ground_ontology(
             sanitized_body, fibo_pack_bytes=fibo_pack_bytes, glossary_bytes=glossary_bytes
         )
+
+
+@router.post(
+    "/projects/{project_id}/ontology/glossary/bootstrap",
+    response_model=GlossaryDraftBundle | GlossaryPatchProposal,
+    responses={
+        202: {
+            "description": "Phase A paused at budget ceiling (UNCERTIFIED_DRAFT).",
+            **_PROBLEM_RESP,
+        },
+        400: _PROBLEM_RESP,
+        409: _PROBLEM_RESP,
+        422: _PROBLEM_RESP,
+        502: _PROBLEM_RESP,
+    },
+)
+async def bootstrap_glossary(
+    request: Request, project_id: str, body: GlossaryBootstrapReq
+) -> GlossaryDraftBundle | GlossaryPatchProposal:
+    svc = get_service(request)
+    ensure_project_idle(svc, project_id)
+    return await svc.bootstrap_glossary(project_id, body)
+
+
+@router.post(
+    "/projects/{project_id}/ontology/glossary/approve",
+    response_model=GlossaryApproveResp,
+    responses={
+        200: {"model": GlossaryApproveResp},
+        202: {"model": GlossaryApproveResp},
+        400: _PROBLEM_RESP,
+        409: _PROBLEM_RESP,
+        422: _PROBLEM_RESP,
+    },
+)
+async def approve_glossary(
+    request: Request,
+    response: Response,
+    project_id: str,
+    body: GlossaryApproveReq,
+    if_match: str | None = Header(default=None, alias="If-Match"),
+) -> GlossaryApproveResp:
+    svc = get_service(request)
+    enforce_if_match_sha256(if_match, body.expected_draft_sha256)
+    if body.draft_yaml is not None and len(body.draft_yaml.encode("utf-8")) > _MAX_GLOSSARY_BYTES:
+        raise OpenDVError(
+            f"Glossary draft_yaml exceeds HTTP maximum of {_MAX_GLOSSARY_BYTES} bytes.",
+            error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
+        )
+    ensure_project_idle(svc, project_id)
+    res = svc.approve_glossary(project_id, body)
+    if res.resumed_run_id is not None:
+        await get_task_manager(request).launch_run(
+            svc,
+            project_id,
+            res.resumed_run_id,
+            lambda rid: svc.resume_glossary_approved_run(project_id, rid),
+            step="step4",
+            allow_sync_failure_cleanup=False,
+        )
+        response.status_code = 202
+    return res
+
+
+@router.post(
+    "/projects/{project_id}/ontology/glossary/reject",
+    response_model=GlossaryDraftBundle | GlossaryPatchProposal,
+    responses={400: _PROBLEM_RESP, 409: _PROBLEM_RESP, 422: _PROBLEM_RESP},
+)
+def reject_glossary(
+    request: Request,
+    project_id: str,
+    body: GlossaryRejectReq,
+    if_match: str | None = Header(default=None, alias="If-Match"),
+) -> GlossaryDraftBundle | GlossaryPatchProposal:
+    svc = get_service(request)
+    enforce_if_match_sha256(if_match, body.expected_draft_sha256)
+    ensure_project_idle(svc, project_id)
+    return svc.reject_glossary(project_id, body)
+
+
+@router.post(
+    "/projects/{project_id}/ontology/glossary/confirm",
+    response_model=PinnedGlossaryRevision,
+    responses={400: _PROBLEM_RESP, 409: _PROBLEM_RESP, 422: _PROBLEM_RESP},
+)
+def confirm_imported_glossary(
+    request: Request,
+    project_id: str,
+    body: GlossaryConfirmReq,
+    if_match: str | None = Header(default=None, alias="If-Match"),
+) -> PinnedGlossaryRevision:
+    svc = get_service(request)
+    enforce_if_match_sha256(if_match, body.expected_glossary_sha256)
+    ensure_project_idle(svc, project_id)
+    return svc.confirm_imported_glossary(project_id, body)
 
 
 @router.post("/ontology/fibo-qa", response_model=FiboQueryResp)

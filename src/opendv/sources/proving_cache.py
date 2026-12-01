@@ -34,6 +34,34 @@ def compute_proving_table_fingerprint(table: TableProfile) -> str:
     return sha256_jcs((table.table_name, col_tuples))
 
 
+_UINT64_MAX: Final[int] = 2**64 - 1
+
+
+def _validate_target_key_digests(
+    raw_digests: Mapping[str, Sequence[int]] | None,
+) -> dict[str, list[int]]:
+    if not raw_digests:
+        return {}
+    out: dict[str, list[int]] = {}
+    for key, vals in raw_digests.items():
+        clean_vals: list[int] = []
+        for raw_val in vals:
+            if isinstance(raw_val, bool):
+                raise OpenDVError(
+                    f"Invalid boolean target key digest for '{key}'",
+                    error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
+                )
+            int_val = int(raw_val)
+            if int_val < 0 or int_val > _UINT64_MAX:
+                raise OpenDVError(
+                    f"Target key digest {int_val} for '{key}' outside uint64 [0, 2^64-1]",
+                    error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
+                )
+            clean_vals.append(int_val)
+        out[str(key)] = clean_vals
+    return out
+
+
 def build_proving_cache_file(
     source_id: str,
     project_id: str,
@@ -44,6 +72,7 @@ def build_proving_cache_file(
     salt_key_id: str,
     salt_digest: str,
     cached_sample_rows_limit: int,
+    target_key_digests_by_table: Mapping[str, Mapping[str, Sequence[int]]] | None = None,
 ) -> ProvingSampleCacheFile:
     """Build a ProvingSampleCacheFile DTO from profiled tables and PII-tokenized rows."""
     safe_source_id = validate_source_id_slug(source_id)
@@ -70,6 +99,12 @@ def build_proving_cache_file(
                 and len(bounded_rows) == tbl.row_count_est,
             )
         )
+        raw_digests = (
+            target_key_digests_by_table.get(tbl.table_id)
+            or target_key_digests_by_table.get(tbl.table_name)
+            if target_key_digests_by_table is not None
+            else None
+        )
         cached_tables[tbl.table_id] = CachedTableSample(
             table_id=tbl.table_id,
             schema_fingerprint=compute_proving_table_fingerprint(tbl),
@@ -78,6 +113,7 @@ def build_proving_cache_file(
             row_count_est=tbl.row_count_est,
             is_complete_table=is_complete,
             cached_sample_rows_limit=cached_sample_rows_limit,
+            target_key_digests=_validate_target_key_digests(raw_digests),
         )
 
     return ProvingSampleCacheFile(
