@@ -33,6 +33,7 @@ ACTIVE_V2_DOCS = [
     "docs/components/project/user-guide.md",
     "docs/components/project/contributor-guide.md",
     "docs/designs/SITEMAP.md",
+    "docs/designs/platform-workflow-vision.md",
     "docs/designs/project-state-component.md",
     "docs/designs/arbitrary-domain-grounding-and-glossary-bootstrap.md",
     "docs/designs/ontology-grounding-engine-and-fibo-pack.md",
@@ -50,7 +51,10 @@ HISTORICAL_AND_THEORY_DOCS = [
         for p in sorted(DOCS_DIR.glob("[0-2][0-9]*.md"))
         if p.name != "16-cli-reference.md" and int(p.name[:2]) <= 28
     ],
-    "docs/33-v2-phased-implementation-and-real-data-uat-plan.md",
+    *[
+        p.relative_to(REPO_ROOT).as_posix()
+        for p in sorted((DOCS_DIR / "archive" / "legacy-v1").glob("*.md"))
+    ],
     "docs/DV2_AGENT_REFERENCE_GUIDE.md",
 ]
 

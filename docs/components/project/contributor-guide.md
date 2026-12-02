@@ -84,6 +84,14 @@ Every `.py` module below stays strictly below `5,000` `cl100k_base` tokens (`D16
 | **Layer 4 (`service`)** | `app_service.py`, `_project_facade.py`, `os_platform.py`, `bundles/{zip_guard,exporter,importer,_bundle_validate}.py`, `workflows/*` | `OpenDVService` composition root (`close()`), canonical v2-only `.opendv.zip` codecs (`64 KB` chunks, `MAX_BUNDLE_ENTRIES = 500`, `target_manifest.json` exemption), compiled target DDL export (`_storage_export.py`), workflow orchestration via `asyncio.to_thread()`. |
 | **Layer 5 (`api`, `cli`, `web`)** | `api/routes_projects.py`, `api/_routes_vault_storage.py`, `cli/_commands_project.py`, `cli/_commands_settings.py`, `cli/mcp_stdio.py`, `cli/_mcp_surface_{project,lifecycle}.py`, `cli/_mcp_resources.py`, `web/src/` | Project/wave/lease/verify + compiled DDL `/storage/targets/{tid}/{files,file,bundle}` REST routes + `StreamingResponse` bundles + lifespan `close()`, `76` CLI subcommands (`13` groups, including `storage export`), unified stdio MCP (`--profile` x `--capability`), React 19 `web/` cutover (`TargetDdlPanel`, `WaveSealBar`, `open_wave_id`, `latest_sealed_wave_id`, `active_vault_ir_rev_id`). |
 
+### Key Architecture Tradeoffs
+
+| Decision | Choice Made | Why & Alternative Rejected |
+| :--- | :--- | :--- |
+| **Durable vs. Volatile Store Split** | Separate per-project `project.sqlite` (`5` tables) + workspace `.runtime/runtime.sqlite` (`4` tables). | Prevents volatile SSE log writes and job lease heartbeats from bloating `.opendv.zip` or contending with durable project commits; single shared SQLite file would stall UI reads during active CEGAR runs. |
+| **Artifact Taxonomy** | Closed `ArtifactKind` enum (`22` `core.*` kinds) with explicit Layer-1 `ArtifactKindPolicy`. | Enforces uniform seal/export/mutability governance in one table (`_policies.py`) instead of ad-hoc per-endpoint `if/elif` checks. |
+| **Lease-Only Epoch Fencing** | `lease_fence_epoch` bumps strictly on `active_job_lease` transitions & `replace_project`. | Preserves concurrent unleased edits on disjoint artifact keys via `expected_revisions` CAS while reliably invalidating stale crashed workers. |
+
 ---
 
 ## 3. Key Design Principles & Non-Negotiable Invariants
@@ -143,7 +151,7 @@ uv run python scripts/check_error_codes.py --catalog schemas/v2/error-codes.json
 uv run python scripts/generate_cli_reference.py
 
 # 4. Full non-live Python suite (0 failures, 0 skips), lint & strict mypy
-uv run pytest tests/ --ignore=tests/e2e_project -m "not live_provider" -o addopts="" -q -rs
+uv run pytest tests/ -m "not live_provider" -o addopts="" -q -rs
 uv run ruff check src tests scripts
 uv run mypy src tests/helpers
 ```

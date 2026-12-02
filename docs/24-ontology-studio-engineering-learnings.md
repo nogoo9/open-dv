@@ -18,7 +18,7 @@ Every contributor and autonomous agent working in `open-dv` must treat the core 
 
 ## Phase 1–4 Evolution & Supersession Addendum
 
-> **Active Governing Specs:** [`docs/27-unified-ontology-pipeline-requirements-and-uat.md`](27-unified-ontology-pipeline-requirements-and-uat.md) · [`docs/28-unified-ontology-pipeline-design-and-plan.md`](28-unified-ontology-pipeline-design-and-plan.md)
+> **Active Governing Specs:** [`docs/27-unified-ontology-pipeline-requirements-and-uat.md`](archive/legacy-v1/27-unified-ontology-pipeline-requirements-and-uat.md) · [`docs/28-unified-ontology-pipeline-design-and-plan.md`](archive/legacy-v1/28-unified-ontology-pipeline-design-and-plan.md)
 
 The M2–M3 post-mortem guardrails in `§§4–7` were subsequently evolved across Phases 1–4 (`D16`, `D18`, `D19`):
 - **Superseded M2–M3 Auth & Waiver Rules (`D18` Loopback Zero-Auth Open Access):** Loopback requests (`127.0.0.1:8420`) now map directly to `human:local_user` (`admin` / `PRIVILEGED_CUSTODIAN`) without `.local_token`, `#token=` launch nonces, `X-OpenDV-Workbench: 1` CSRF headers, `X-OpenDV-Role` hydration, `K_waiver` / `OPENDV_WAIVER_KEY`, or `PROPOSAL_SELF_ACCEPTANCE_FORBIDDEN` barriers; `/api/v1/ontology/studio/init` and `/auth/*` remain benign `200 OK` shims, while non-loopback `--host` binds without `--allow-remote-unauthenticated` abort with exit code `40`. DNS-rebinding `Host`/`Origin` checks, path containment, magic-byte/BIFF8/Calc `Link=1`/symlink checks, and PII/MNPI/`do_not_send_to_agent` guards remain strictly enforced.

@@ -8,11 +8,11 @@
 > **Companion Specifications:**
 > - [01 — Core Architecture, Entity Specifications, and Methodology Standards](01-core-modelling-spec.md)
 > - [02 — Schema Stability, Cold-Start Extensibility, and Evolution Mechanics](02-schema-stability-and-evolution.md)
-> - [03 — Automated Verification Gates and `dv-firstmate` Swarm Architecture](03-verification-and-agentic-architecture.md)
+> - [03 — Automated Verification Gates and `dv-firstmate` Swarm Architecture](archive/legacy-v1/03-verification-and-agentic-architecture.md)
 > - [04 — Unstructured Data & Multi-Modal Integration in Data Vault 2.0](04-unstructured-and-multimodal-dv2.md)
 > - [Constrained Decoding Contract Schema (`schemas/no-mistake-dv2-contract-v5.schema.json`)](../schemas/no-mistake-dv2-contract-v5.schema.json)
 > - [Annotated Contract Example (`examples/dv_model_contract.yaml`)](../examples/dv_model_contract.yaml)
-> - [HTML Reference Guide (`docs/references/No-Mistake-Agentic-Data-Vault-2.0-Complete-Design-and-Implementation-Guide.html`)](references/No-Mistake-Agentic-Data-Vault-2.0-Complete-Design-and-Implementation-Guide.html)
+> - [HTML Reference Guide (`docs/references/No-Mistake-Agentic-Data-Vault-2.0-Complete-Design-and-Implementation-Guide.html`)](archive/references/No-Mistake-Agentic-Data-Vault-2.0-Complete-Design-and-Implementation-Guide.html)
 
 ---
 
@@ -92,7 +92,7 @@ Your sole responsibility is to transform the provided [BUSINESS_ONTOLOGY_GRAPH],
 
 ## 3. Complete Production Reference Implementations (Algorithms A.1–A.9 & Multimodal PIT SQL)
 
-In a No-Mistake architecture, mechanical, statistical, and evolutionary refactoring is never delegated back to the LLM. Below are the complete, unshortened production Python implementations for Algorithms `A.1` through `A.9` and the canonical Multimodal Point-in-Time (`D.10`) SQL query. The Graph B profiler (Section 1), the Gate 3 `networkx` topology verifier, the Gate 5 4-Batch DuckDB sandbox, and the Ghost Record seeder have no reference implementation here; they are specified in [`03-verification-and-agentic-architecture.md`](03-verification-and-agentic-architecture.md).
+In a No-Mistake architecture, mechanical, statistical, and evolutionary refactoring is never delegated back to the LLM. Below are the complete, unshortened production Python implementations for Algorithms `A.1` through `A.9` and the canonical Multimodal Point-in-Time (`D.10`) SQL query. The Graph B profiler (Section 1), the Gate 3 `networkx` topology verifier, the Gate 5 4-Batch DuckDB sandbox, and the Ghost Record seeder have no reference implementation here; they are specified in [`03-verification-and-agentic-architecture.md`](archive/legacy-v1/03-verification-and-agentic-architecture.md).
 
 ### 3.1 Algorithm A.1: 3-Axis Satellite Partitioning Codemod with Cold-Start Write-Amplification Guard
 

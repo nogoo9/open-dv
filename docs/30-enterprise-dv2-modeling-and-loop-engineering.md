@@ -7,7 +7,7 @@
 
 > **Artifact:** `docs/30-enterprise-dv2-modeling-and-loop-engineering.md` · **Date:** 2026-11-21  
 > **Scope:** (1) Step 5 ➔ Step 6 Transition Diagnosis & Contract Demystification (`OBS-32`–`OBS-35`), (2) Enterprise DV 2.0 Long-Horizon Methodology & Anti-Pattern Research, (3) Coupled Semantic Grounding + 3-Tier `BKCC` + `sal_*` Global Key Integration Strategy, (4) Step-by-Step Modeling Playbook (`M1`–`M9`), (5) Step-by-Step Multi-Layer Validation (`V0`–`V8`), (6) 3-Nested-Loop CEGAR + Configurable Policy (`OBS-36`, `REQ-48`–`REQ-52`, `REQ-58`), (7) End-to-End Anti-Pattern Detection, User Warnings & Closed-Loop Agent Steering (`OBS-42`, `REQ-60`), (8) Loop UI Observatory & Real-Time Intermediate Result Streaming (`REQ-61`), (9) Architectural Value of the DuckDB Shadow Sandbox & 12-Trap Multi-Wave Benchmark Suite (`OBS-43`, `REQ-62`), (10) Storage-Agnostic Universal Vault Schema IR (`UniversalVaultSchemaIR v2.0`) & Pluggable Storage Medium Emitters (`OBS-44`, `REQ-63`), (11) Decoupled `v7` Storage & DDL Generation (`Incremental` vs. `Full Regeneration`), Canonical `ProjectState`, Local DuckDB Demo & Popular Database Roadmap (`OBS-45`, `REQ-64`, `REQ-65`, `Q-30`), (12) Step 6 Future-Wave Breaking-Scenario Stress Analysis (`V8` · `@dv-horizon-critic`), Frontier Model Routing & Bounded Human-Steered Outer Loop (`OBS-46`, `REQ-66`, `Q-31`), (13) Human-Centered Guided Step 6 Modeling UX (`Guided ⇄ Architect` Disclosure, Plain-English Narrator, Visual Primer, Decision Coach & Readiness Brief · `OBS-47`, `REQ-67`, `Q-32`), and (14) Portable Project Archive Export & Zero-Trust Cross-Workspace Import (`.opendv.zip` / `ProjectBundle v2.0` · `OBS-48`, `REQ-68`, `Q-33`).  
-> **Master Triage Tracker:** [uat-v2-feedback-and-triage-log.md](design/ontology-studio/uat-v2-feedback-and-triage-log.md) · **Consolidated E2E Spec & UAT:** [31-v2-e2e-requirements-gaps-and-uat-spec.md](31-v2-e2e-requirements-gaps-and-uat-spec.md) · **UX & Scenario Guide:** [32-v2-user-experience-and-scenario-guide.md](32-v2-user-experience-and-scenario-guide.md)
+> **Master Triage Tracker:** [uat-v2-feedback-and-triage-log.md](archive/design/ontology-studio/uat-v2-feedback-and-triage-log.md) · **Consolidated E2E Spec & UAT:** [31-v2-e2e-requirements-gaps-and-uat-spec.md](31-v2-e2e-requirements-gaps-and-uat-spec.md) · **UX & Scenario Guide:** [32-v2-user-experience-and-scenario-guide.md](32-v2-user-experience-and-scenario-guide.md)
 
 ---
 
@@ -374,7 +374,7 @@ An autonomous CEGAR loop is fundamentally **non-linear** (`Synthesize ➔ Verify
 
 ### 8.2 Four-Zone Loop Observatory UI in Step 6 (`Mockup 6D`)
 
-> **Reference Mockup:** [`studio_mockup_06d_cegar_loop_observatory_v2.png`](assets/unified-wizard/studio_mockup_06d_cegar_loop_observatory_v2.png)
+> **Reference Mockup:** [`studio_mockup_06d_cegar_loop_observatory_v2.png`](archive/assets/unified-wizard/studio_mockup_06d_cegar_loop_observatory_v2.png)
 
 1. **Zone 1 — Two-Tier Pipeline Envelope + Cyclic Loop Capsule (No Backward Bar Jumps):**
    - Outer linear envelope fixes `00 Preflight & Radar` ➔ `01–02 Scouts` on the left and `07 5-Zone SQL Compiler` on the right.
@@ -526,7 +526,7 @@ flowchart LR
 ```
 
 - **Where Core Modeling Stops (`Step 6`):** Step 6 finishes as soon as CEGAR certifies `UniversalVaultSchemaIR v2.0` (`§10`) and commits a non-breaking `SchemaWaveDelta` (`Wave K ➔ Wave N`) into **Tier-1 `ProjectState`**. Zero dialect DDL needs to be stored inside the modeling brain.
-- **Where `v7` / Step 7 Begins (`Step 7`, [Mockup 07](assets/unified-wizard/studio_mockup_07_step7_storage_and_local_demo_v2.png)):** Consumes `(ProjectState.modeling_head, ProjectState.wave_history)` and a target's **`TargetMaterializationState`**. SQL scripts, Iceberg metadata files, Databricks DDLs, and `.duckdb` files live strictly in **Tier-2 Target State** — secondary, cached, and 100% regenerable at any time from Tier-1 `ProjectState`.
+- **Where `v7` / Step 7 Begins (`Step 7`, [Mockup 07](archive/assets/unified-wizard/studio_mockup_07_step7_storage_and_local_demo_v2.png)):** Consumes `(ProjectState.modeling_head, ProjectState.wave_history)` and a target's **`TargetMaterializationState`**. SQL scripts, Iceberg metadata files, Databricks DDLs, and `.duckdb` files live strictly in **Tier-2 Target State** — secondary, cached, and 100% regenerable at any time from Tier-1 `ProjectState`.
 
 ---
 
@@ -597,7 +597,7 @@ Verified via `verify_project_state_and_v7_incremental.py` producing `project.jso
 
 #### Built-In Local Testing & Demo Engine (`duckdb_local`)
 Unlike Step 6's ephemeral `:memory:` DuckDB test solver (`§10.5`, which runs adversarial data probes during validation and discards immediately), **`v7` ships 1 built-in persistent local database target (`duckdb_local` ➔ `targets/duckdb_local/demo_vault.duckdb`)**:
-- **Zero Cloud Setup for Demos & Local Iteration:** Runs natively in Python with \$0 infrastructure, letting users bootstrap a full 5-Zone Data Vault locally in milliseconds, ingest sample rows from their Step 2 Bronze files, onboard Wave 2/Wave 3 incrementally against existing local tables, reset/test **Full Schema Regeneration**, and execute live demo analytics (`SELECT ... FROM information_mart.vw_*`) directly in Step 7 ([Mockup 07](assets/unified-wizard/studio_mockup_07_step7_storage_and_local_demo_v2.png)) or via CLI (`opendv storage migrate --target duckdb_local`, `opendv storage demo --query`).
+- **Zero Cloud Setup for Demos & Local Iteration:** Runs natively in Python with \$0 infrastructure, letting users bootstrap a full 5-Zone Data Vault locally in milliseconds, ingest sample rows from their Step 2 Bronze files, onboard Wave 2/Wave 3 incrementally against existing local tables, reset/test **Full Schema Regeneration**, and execute live demo analytics (`SELECT ... FROM information_mart.vw_*`) directly in Step 7 ([Mockup 07](archive/assets/unified-wizard/studio_mockup_07_step7_storage_and_local_demo_v2.png)) or via CLI (`opendv storage migrate --target duckdb_local`, `opendv storage demo --query`).
 - **Pre-Flight Dress Rehearsal Before Enterprise Deploy:** Any `Wave K ➔ Wave N` migration can be rehearsal-tested first on `duckdb_local` (verifying zero broken views, `PIT`/`SAL` equi-join parity, and `Incremental == Full` catalog equivalence) before promoting `V00K__*.sql` to Snowflake, Databricks, or BigQuery.
 
 #### Phased Popular Database & Storage Adapter Roadmap (`opendv.storage_emitters`)
@@ -679,7 +679,7 @@ flowchart TD
 
 ### 12.4 Human Review UX (`Mockup 6E`) & Empirical Prototype Verification (`4/4 PASS`)
 
-In the Step 6 UI ([Mockup 6E](assets/unified-wizard/studio_mockup_06e_horizon_breaking_scenarios_review_v2.png)), users see every `V8` check classified clearly across **`ABSORBED_NATIVELY` (Sage)**, **`Bucket A` Hardened Once (Neutral/Sage)**, **`Bucket B` Concrete Breaking Source & Fields (Amber)**, and **`Bucket C` Watchlist + `REASONABLY STABLE` Verdict**, paired with explicit toggles/guidance boxes and two clear buttons:
+In the Step 6 UI ([Mockup 6E](archive/assets/unified-wizard/studio_mockup_06e_horizon_breaking_scenarios_review_v2.png)), users see every `V8` check classified clearly across **`ABSORBED_NATIVELY` (Sage)**, **`Bucket A` Hardened Once (Neutral/Sage)**, **`Bucket B` Concrete Breaking Source & Fields (Amber)**, and **`Bucket C` Watchlist + `REASONABLY STABLE` Verdict**, paired with explicit toggles/guidance boxes and two clear buttons:
 - **`[↻ Steer & Restart Outer Loop with Inputs (Bounded 1 Pass)]`** — locks human future-source assumptions into `ProjectState.horizon_assumptions[]` and re-runs one bounded pass through `@ship-vault` + `V1–V8`.
 - **`[✓ Accept Current Schema as Reasonably Stable & Proceed ➔ Step 7]`** — signs the acknowledged boundary cleanly and unlocks `v7` Materialization without wasting another turn.
 
@@ -703,7 +703,7 @@ Executed via `verify_v6_horizon_critic_and_loop_guard.py` writing `horizon_stres
 As Step 6 (`v6`) grew to encompass 8 execution stages (`00..07`), 9 validation layers (`V0..V8`), CEGAR inner/outer repair loops, anti-pattern steering, and future-wave breakage stress analysis, inspection of today's Step 6 UI (`OBS-47`) exposes why users struggle to understand what is happening or make confident decisions:
 - **System-Internal Jargon Exposed Directly:** `apps/opendv-web-workbench/src/ontology/wizard/Step6GateBadges.tsx#L27-L33` displays bare technical labels (`Gate 0..6`, `15/15 DV-DYN`), `apps/opendv-web-workbench/src/ontology/wizard/Step6PipelineBuildAndRun.tsx#L267` exposes `Deployed Contract Baseline (D12)`, and `apps/opendv-web-workbench/src/explorer/modals/StewardDecisionFields.tsx#L55` forces humans to pick `APPROVE | REJECT | ANSWER` over opaque candidate IDs with no sample rows or impact preview.
 - **Solution — Dual-Layer Progressive Disclosure:** Add a persistent header mode switch **`View Mode: ● Guided (Plain-English) | ○ Architect Details`**.
-  - In **`Guided` mode (Default)** ([Mockup 6F](assets/unified-wizard/studio_mockup_06f_guided_modeling_narrator_and_primer_v2.png) & [Mockup 6G](assets/unified-wizard/studio_mockup_06g_guided_decision_coach_and_readiness_v2.png)), primary headlines, progress cards, table explanations, and human decisions are rendered with **zero unexplained engine codes** (`DV-DYN`, `DV-AP`, `BRK-`, `@toon_v1`, `BKCC`, `CDK`).
+  - In **`Guided` mode (Default)** ([Mockup 6F](archive/assets/unified-wizard/studio_mockup_06f_guided_modeling_narrator_and_primer_v2.png) & [Mockup 6G](archive/assets/unified-wizard/studio_mockup_06g_guided_decision_coach_and_readiness_v2.png)), primary headlines, progress cards, table explanations, and human decisions are rendered with **zero unexplained engine codes** (`DV-DYN`, `DV-AP`, `BRK-`, `@toon_v1`, `BKCC`, `CDK`).
   - Full forensic telemetry (`Observatory 6D`, `@toon_v1` diffs, raw SQL counterexamples, `BRK-02` rules, IR hashes) always stays **one click away** via inline **`[Show Technical Rule ▾]`** drawers or switching to **`Architect Details`**.
 
 ---
@@ -780,7 +780,7 @@ Unify Steps 1–7 into one signed `.opendv.zip` bundle extending `bundle.py` wit
 | **`Core Project State` (`core_project_state` · Confirmed Default across UI & CLI)** | `bundle_manifest.json`, Tier-1 `project.json`, `cas/` (`Graph B` profiles, Ontology snapshots, `UniversalVaultSchemaIR v2.0`, `SchemaWaveDelta`s), `horizon_assumptions.json`, signed `audit.jsonl` | Plaintext tokens/cookies (`credentials_ref` names kept only), `Local Only` raw files (redacted tombstone + taint kept), Tier-2 `targets/` caches | **`~12.6 KB`** (`14` files) — Git versioning, team handoff, CI/CD, cross-laptop continuity |
 | **`Full Self-Contained Demo` (`full_demo`)** | Everything in `Core` **plus** `targets/duckdb_local/demo_vault.duckdb` (`ZIP_STORED`), `migrations/V001..V00N.sql`, and `full_regeneration/full_schema_wN.sql` | Plaintext secrets & `Local Only` raw files (unless explicitly overridden via `acknowledge_confidential=True` + rationale `>= 10` chars) | **`~4.49 MB`** (`19` files) — Instant local demo playback (`0` rebuild steps needed by recipient) |
 
-Exposed cleanly across **4 surfaces** ([Mockup 1C](assets/unified-wizard/studio_mockup_01c_project_export_import_modal_v2.png)): **Global Header Project Switcher** (`Export / Import`), **Step 1 Option B** (`Import Portable Project .opendv.zip`), **Step 7 (`v7`) Footer**, and **CLI/REST** (`opendv project export|import`, `GET /api/v1/projects/{id}/bundle`, `POST /api/v1/projects/import`).
+Exposed cleanly across **4 surfaces** ([Mockup 1C](archive/assets/unified-wizard/studio_mockup_01c_project_export_import_modal_v2.png)): **Global Header Project Switcher** (`Export / Import`), **Step 1 Option B** (`Import Portable Project .opendv.zip`), **Step 7 (`v7`) Footer**, and **CLI/REST** (`opendv project export|import`, `GET /api/v1/projects/{id}/bundle`, `POST /api/v1/projects/import`).
 
 ---
 
