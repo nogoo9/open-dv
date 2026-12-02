@@ -62,8 +62,7 @@ def _resolve_renamed_project_id(base_id: str, existing: set[str]) -> str:
         prefix = base_id[: 64 - len(suffix)].rstrip("-_") or "proj"
         candidate = f"{prefix}{suffix}"
         if candidate not in existing:
-            validate_project_id(candidate)
-            return candidate
+            return validate_project_id(candidate)
     raise OpenDVError(
         f"Unable to allocate unique renamed project_id for '{base_id}'.",
         error_code=ErrorCode.PROJECT_ID_CONFLICT,

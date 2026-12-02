@@ -137,13 +137,22 @@ def read_compiled_target_file(
     stops = build_stop_roots([targets_root, target_dir])
     candidate = validate_containment(target_dir, target_dir.joinpath(*posix.parts))
     reject_symlinks_on_path_and_ancestors(candidate, stop_roots=stops)
+    base_norm = os.path.normpath(os.path.normcase(os.path.realpath(target_dir)))
+    base_prefix = base_norm if base_norm.endswith(os.sep) else base_norm + os.sep
+    fullpath = os.path.normpath(str(candidate))
+    if not fullpath.startswith(base_prefix):
+        raise OpenDVError(
+            f"Compiled artifact '{posix.as_posix()}' escapes target directory '{tid}'.",
+            error_code=ErrorCode.ARCHIVE_SECURITY_VIOLATION,
+        )
+    safe_candidate = Path(fullpath)
     norm_rel = posix.as_posix()
-    if norm_rel.lower().endswith(EXCLUDED_EXPORT_SUFFIXES) or not candidate.is_file():
+    if norm_rel.lower().endswith(EXCLUDED_EXPORT_SUFFIXES) or not safe_candidate.is_file():
         raise OpenDVError(
             f"Compiled artifact '{norm_rel}' not found for target '{tid}'.",
             error_code=ErrorCode.RESOURCE_NOT_FOUND,
         )
-    return _read_regular_bytes(candidate, stop_roots=stops), _media_type_for_relpath(norm_rel)
+    return _read_regular_bytes(safe_candidate, stop_roots=stops), _media_type_for_relpath(norm_rel)
 
 
 def export_compiled_target_zip(targets_root: Path, target_id: str, output_path: Path) -> Path:

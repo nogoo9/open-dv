@@ -19,6 +19,7 @@ from opendv.models.project import (
     BundleEntryDigest,
     BundleManifest,
     BundleProjectSnapshot,
+    validate_project_id,
 )
 from opendv.models.project_spi import (
     ARTIFACT_KIND_POLICIES,
@@ -77,8 +78,9 @@ def _collect_duckdb_files(
     rt_stops = build_stop_roots([rt_dir])
     reject_symlinks_on_path_and_ancestors(duck_dir, stop_roots=rt_stops)
 
+    clean_pid = validate_project_id(project_id)
     collected: list[tuple[str, Path, int]] = []
-    db_file = duck_dir / f"{project_id}.duckdb"
+    db_file = duck_dir / f"{clean_pid}.duckdb"
     if db_file.is_file():
         collected.append((f"targets/duckdb_local/{db_file.name}", db_file, zipfile.ZIP_STORED))
     tm = duck_dir / "target_manifest.json"

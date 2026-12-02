@@ -28,6 +28,7 @@ from opendv.project.core.service import ProjectService
 from opendv.project.spi import RuntimeCoordinationStore
 from opendv.service._mcp_ports import list_all_project_artifacts
 from opendv.service.os_platform import atomic_write_text
+from opendv.service.workflows._run_adapters import validate_project_id_or_error
 from opendv.service.workflows._storage_export import (
     copy_compiled_target_to_dir,
     export_compiled_target_zip,
@@ -572,8 +573,9 @@ class StorageService:
             step="step7",
         )
         try:
-            duckdb_dir = self._targets_root(project_id) / "duckdb_local"
-            db_path = duckdb_dir / f"{project_id}.duckdb"
+            clean_pid = validate_project_id_or_error(project_id)
+            duckdb_dir = self._targets_root(clean_pid) / "duckdb_local"
+            db_path = duckdb_dir / f"{clean_pid}.duckdb"
             if not db_path.is_file():
                 raise OpenDVError(
                     f"Local DuckDB database not found for '{project_id}'. Run migrate first.",
@@ -600,10 +602,12 @@ class StorageService:
         self, project_id: str, target_id: str, output_path: Path | None = None
     ) -> Path:
         """Package compiled target artifacts into a ZIP archive."""
-        self._project.get_project_view(project_id)
-        tmp_name = f"{project_id}-{target_id}-{uuid.uuid4().hex[:8]}.zip"
+        clean_pid = validate_project_id_or_error(project_id)
+        clean_tid = validate_target_id(target_id)
+        self._project.get_project_view(clean_pid)
+        tmp_name = f"{clean_pid}-{clean_tid}-{uuid.uuid4().hex[:8]}.zip"
         dest = output_path or (self._project.opendv_home / "tmp" / tmp_name)
-        return export_compiled_target_zip(self._targets_root(project_id), target_id, dest)
+        return export_compiled_target_zip(self._targets_root(clean_pid), clean_tid, dest)
 
     def copy_target_artifacts(
         self, project_id: str, target_id: str, output_dir: Path

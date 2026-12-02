@@ -100,17 +100,26 @@ def _mount_conditional_spa(app: FastAPI) -> None:
                 f"Static asset '{asset_path}' not found.",
                 error_code=ErrorCode.RESOURCE_NOT_FOUND,
             ) from exc
-        if not target.is_file():
+        base_norm = os.path.normpath(os.path.normcase(str(assets_dir)))
+        base_prefix = base_norm if base_norm.endswith(os.sep) else base_norm + os.sep
+        fullpath = os.path.normpath(str(target))
+        if not fullpath.startswith(base_prefix):
+            raise OpenDVError(
+                f"Static asset '{asset_path}' not found.",
+                error_code=ErrorCode.RESOURCE_NOT_FOUND,
+            )
+        safe_target = Path(fullpath)
+        if not safe_target.is_file():
             raise OpenDVError(
                 f"Static asset '{asset_path}' not found.",
                 error_code=ErrorCode.RESOURCE_NOT_FOUND,
             )
         media_type = (
-            _MEDIA_TYPES.get(target.suffix.lower())
-            or mimetypes.guess_type(target.name)[0]
+            _MEDIA_TYPES.get(safe_target.suffix.lower())
+            or mimetypes.guess_type(safe_target.name)[0]
             or "application/octet-stream"
         )
-        return Response(content=target.read_bytes(), media_type=media_type)
+        return Response(content=safe_target.read_bytes(), media_type=media_type)
 
     for spa_path in (
         "/",

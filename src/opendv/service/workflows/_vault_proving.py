@@ -39,10 +39,9 @@ _ORIG_PROFILE_SOURCE_WITH_SAMPLES = profile_source_with_samples
 
 def _clean_project_id(project_id: str) -> str:
     try:
-        validate_project_id(project_id)
+        return validate_project_id(project_id)
     except ValueError as exc:
         raise OpenDVError(str(exc), error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT) from exc
-    return project_id
 
 
 def proving_samples_dir(
