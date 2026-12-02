@@ -38,6 +38,7 @@ _DRIFT_ARTIFACT_KINDS: frozenset[ArtifactKind] = frozenset(
         ArtifactKind.HORIZON_ASSUMPTION,
         ArtifactKind.CONCEPT_MEMORY,
         ArtifactKind.PROJECT_GLOSSARY,
+        ArtifactKind.CATALOG_DESCRIPTIONS,
     }
 )
 

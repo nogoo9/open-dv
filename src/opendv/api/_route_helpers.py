@@ -427,18 +427,11 @@ async def handle_source_reattach(
             error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
         )
     content = await read_upload_bounded(upload)
-    sources_root = service.opendv_home / "projects" / project_id / "sources"
-    src_dir = validate_workspace_containment(
-        sources_root / source_id,
-        allowed_roots=(sources_root,),
-    )
+    tmp_root = service.opendv_home / "tmp"
     stop_roots = build_stop_roots([service.opendv_home])
-    reject_symlinks_on_path_and_ancestors(
-        sources_root / source_id,
-        stop_roots=stop_roots,
-    )
-    created_src_dir = not src_dir.exists()
-    stage_dir = src_dir / f"_reattach_{uuid.uuid4().hex[:6]}"
+    tmp_root.mkdir(parents=True, exist_ok=True)
+    reject_symlinks_on_path_and_ancestors(tmp_root, stop_roots=stop_roots)
+    stage_dir = tmp_root / f"_reattach_{uuid.uuid4().hex[:6]}"
     dest: Path | None = None
     try:
         stage_dir.mkdir(parents=True, exist_ok=True)
@@ -455,9 +448,6 @@ async def handle_source_reattach(
             dest.unlink(missing_ok=True)
         with contextlib.suppress(OSError):
             stage_dir.rmdir()
-        if created_src_dir:
-            with contextlib.suppress(OSError):
-                src_dir.rmdir()
 
 
 def dual_request_body_openapi(

@@ -1802,15 +1802,15 @@ def test_f11_t2_mode2_load_verifier_inputs_offline_core_bundle_sets_meta_absent_
     )
     assert ctx.metadata_only_binary_absent is True
     assert ctx.parsed_doc_pages == {}
-    doc_ids = {d.doc_id for d in ctx.document_maps}
-    assert {"src-7c0663dfb9", "src-ded3719416"}.issubset(doc_ids)
+    formats = {d.format for d in ctx.document_maps}
+    assert {"pdf", "markdown"}.issubset(formats)
     assert any(r.receipt_id == "ocr-p4-golden" for r in ctx.ocr_receipts)
 
-    pdf_dm = next(d for d in ctx.document_maps if d.doc_id == "src-7c0663dfb9")
+    pdf_dm = next(d for d in ctx.document_maps if d.format == "pdf")
     p5_spec = pdf_dm.pages[4]
     quote = "CONFIDENTIAL STEWARDSHIP EXCEPTION CLAUSE"
     draft = _build_v4_citation_draft(
-        doc_id="src-7c0663dfb9",
+        doc_id=pdf_dm.doc_id,
         page_number=5,
         verbatim_quote=quote,
         occurrence=2,
@@ -1825,7 +1825,7 @@ def test_f11_t2_mode2_load_verifier_inputs_offline_core_bundle_sets_meta_absent_
     ocr_rec = next(r for r in ctx.ocr_receipts if r.receipt_id == "ocr-p4-golden")
     ocr_quote = "Custody fee schedule table extracted cleanly."
     ocr_draft = _build_v4_citation_draft(
-        doc_id="src-7c0663dfb9",
+        doc_id=pdf_dm.doc_id,
         page_number=4,
         verbatim_quote=ocr_quote,
         occurrence=1,

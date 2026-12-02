@@ -186,7 +186,7 @@ def test_f9_t1_force_release_lease_records_audit_and_bumps_epoch(
     with zipfile.ZipFile(exp_path, "r") as zf:
         audit_lines = [
             json.loads(line)
-            for line in zf.read("audit.jsonl").decode("utf-8").splitlines()
+            for line in zf.read("artifacts/audit.jsonl").decode("utf-8").splitlines()
             if line.strip()
         ]
     assert any("operator recovery" in json.dumps(a) for a in audit_lines)

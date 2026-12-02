@@ -16,6 +16,7 @@ from fastapi.responses import HTMLResponse
 from keyring.backends import null
 
 from opendv import __version__
+from opendv.models._security_guards import validate_containment
 from opendv.models.errors import ErrorCode, OpenDVError, ProblemDetails
 from opendv.models.wire_dtos_discovery import ProjectImportPathReq, SourceReattachReq
 from opendv.service.app_service import OpenDVService
@@ -91,16 +92,15 @@ def _mount_conditional_spa(app: FastAPI) -> None:
                 "Static assets directory not installed.",
                 error_code=ErrorCode.RESOURCE_NOT_FOUND,
             )
-        target = Path(os.path.realpath(assets_dir / asset_path))
+        target = assets_dir / asset_path
         try:
-            common = os.path.commonpath([os.fspath(target), os.fspath(assets_dir)])
-        except ValueError as exc:
+            target = validate_containment(assets_dir, target)
+        except OpenDVError as exc:
             raise OpenDVError(
                 f"Static asset '{asset_path}' not found.",
                 error_code=ErrorCode.RESOURCE_NOT_FOUND,
             ) from exc
-        norm_target = os.path.normcase(os.fspath(assets_dir))
-        if os.path.normcase(common) != norm_target or not target.is_file():
+        if not target.is_file():
             raise OpenDVError(
                 f"Static asset '{asset_path}' not found.",
                 error_code=ErrorCode.RESOURCE_NOT_FOUND,

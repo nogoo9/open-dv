@@ -15,12 +15,13 @@ from opendv.modeling.prompts import MAX_BUSINESS_CONTEXT_HINTS_TOKENS
 from opendv.modeling.token_utils import count_tokens
 from opendv.models.errors import ErrorCode, OpenDVError
 from opendv.models.events import AuditLogRecord
+from opendv.models.grounding_ext import PinnedGlossaryRevision
 from opendv.models.policy import VALID_V6B_RULE_IDS
 from opendv.models.project import (
-    ProjectGlossarySpec,
     ProjectSettingsPatchReq,
     ProjectSettingsSnapshot,
     ProjectState,
+    RevisionMetadata,
     TrustedWorkspaceSpec,
     WorkspaceSettings,
     compute_workspace_agents_sha256,
@@ -32,9 +33,10 @@ from opendv.models.wire_dtos_discovery import SecretSummary
 from opendv.project.core.service import ProjectService
 from opendv.project.spi import RuntimeCoordinationStore
 from opendv.service._project_glossary import (
-    build_glossary_write,
-    latest_glossary_revision_id,
-    load_project_glossary,
+    build_pinned_glossary_write,
+    get_latest_pinned_glossary,
+    list_pinned_glossary_envelopes,
+    next_pinned_glossary_key,
     with_glossary_head,
 )
 from opendv.service.secrets import KeyringSecretStore
@@ -335,7 +337,7 @@ def apply_project_settings_update(
         clean_pid = validate_project_id(project_id)
     except ValueError as exc:
         raise OpenDVError(str(exc), error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT) from exc
-    glossary_spec: ProjectGlossarySpec | None = None
+    pending_glossary: tuple[str, str, str | None, int, bool] | None = None
     effective_patch: ProjectSettingsPatchReq | ProjectSettingsSnapshot | None = patch
     if isinstance(patch, ProjectSettingsPatchReq):
         if "glossary_yaml" in patch.model_fields_set:
@@ -346,16 +348,15 @@ def apply_project_settings_update(
                     if patch.glossary_label and patch.glossary_label.strip()
                     else None
                 )
-                glossary_spec = ProjectGlossarySpec(
-                    glossary_yaml=patch.glossary_yaml,
-                    sha256=loaded.sha256,
-                    label=label,
-                    active=True,
+                pending_glossary = (
+                    patch.glossary_yaml,
+                    loaded.sha256,
+                    label,
+                    len(loaded.document.terms),
+                    True,
                 )
             else:
-                glossary_spec = ProjectGlossarySpec(
-                    glossary_yaml="", sha256="", label=None, active=False
-                )
+                pending_glossary = ("", "", None, 0, False)
         snapshot_fields = patch.model_dump(mode="python", exclude_unset=True)
         snapshot_fields.pop("glossary_yaml", None)
         snapshot_fields.pop("glossary_label", None)
@@ -383,25 +384,44 @@ def apply_project_settings_update(
             },
         )
         glossary_writes: list[ArtifactWriteOp] = []
-        expected: dict[str, str | None] = {}
-        if glossary_spec is not None:
-            gloss_op, expected = build_glossary_write(
-                glossary_spec,
-                prior_rev_id=latest_glossary_revision_id(project_service, clean_pid),
+        if pending_glossary is not None:
+            yaml_txt, gloss_sha, gloss_label, term_cnt, is_active = pending_glossary
+            envs = list_pinned_glossary_envelopes(project_service, clean_pid)
+            next_key, parent_rev_id, parent_sha = next_pinned_glossary_key(envs)
+            pin_rev = PinnedGlossaryRevision(
+                rev_key=next_key,
+                glossary_sha256=gloss_sha,
+                parent_sha256=parent_sha,
+                approved_by="human",
+                approved_at_utc=datetime.now(tz=UTC).isoformat(),
+                provenance="local_steward_pinned",
+                yaml_text=yaml_txt,
+                term_count=term_cnt,
+                label=gloss_label,
+                active=is_active,
             )
-            glossary_writes.append(gloss_op)
+            glossary_writes.append(
+                build_pinned_glossary_write(
+                    pin_rev,
+                    parent_rev_id=parent_rev_id,
+                    metadata=RevisionMetadata(
+                        actor="human",
+                        reason="project_glossary:set" if is_active else "project_glossary:clear",
+                        base_revision_id=parent_rev_id,
+                    ),
+                )
+            )
         project_service.commit_changeset(
             ProjectChangeSet(
                 project_id=clean_pid,
                 required_lease_epoch=view.lease_fence_epoch,
                 project_updates=ProjectHeadUpdate(settings_snapshot=snap),
                 artifact_writes=glossary_writes,
-                expected_revisions=expected,
             ),
             audit_records=[audit_rec],
         )
         refreshed = project_service.get_project_view(clean_pid)
-        glossary_now = load_project_glossary(project_service, clean_pid)
+        glossary_now = get_latest_pinned_glossary(project_service, clean_pid)
     from opendv.service._project_facade import project_view_to_state
 
     return with_glossary_head(

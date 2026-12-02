@@ -326,6 +326,8 @@ export const api = {
 	getProject: pG(R.project),
 	deleteProject: (pid: string, s?: S) => del(R.project, { project_id: pid }, s),
 	listWaves: pG(R.projectWaves),
+	sealWave: (pid: string, wave_id: string, s?: S) =>
+		p<T.WaveSealResp>(sub(pid, R.projectWaveSeal, { wave_id }), undefined, s),
 	exportBundle: (pid: string, mode: BundleMode = "core_project_state", s?: S) =>
 		g<Blob>(sub(pid, R.projectBundle), s, { mode }, "blob"),
 	importProject: (b: FormData | T.ProjectImportPathReq, s?: S) =>
@@ -408,6 +410,22 @@ export const api = {
 		p<T.VaultVerifyResp>(sub(pid, R.vaultVerify), undefined, s),
 	listReceipts: pG(R.receipts),
 	listStorageTargets: pG(R.storageTargets),
+	listStorageTargetFiles: (pid: string, target_id: string, s?: S) =>
+		g<T.ArtifactFileSpec[]>(sub(pid, R.storageTargetFiles, { target_id }), s),
+	getStorageTargetFile: (pid: string, target_id: string, path: string, s?: S) =>
+		g<string>(
+			sub(pid, R.storageTargetFile, { target_id }),
+			s,
+			{ path },
+			"text",
+		),
+	downloadStorageTargetBundle: (pid: string, target_id: string, s?: S) =>
+		g<Blob>(
+			sub(pid, R.storageTargetBundle, { target_id }),
+			s,
+			undefined,
+			"blob",
+		),
 	compileStorageTarget: pP(R.storageCompile),
 	migrateStorageTarget: pP(R.storageMigrate),
 	regenerateStorageTarget: pP(R.storageRegenerate),

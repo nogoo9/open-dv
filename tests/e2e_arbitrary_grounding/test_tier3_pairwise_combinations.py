@@ -819,7 +819,8 @@ def test_tier3_pairwise_combinations(
             )
             assert r_exp_v.exit_code == 0, r_exp_v.stdout
             _, entries = inspect_opendv_zip(bundle_zip)
-            profiles = json.loads(entries["profile.json"].decode("utf-8"))
+            prof_envs = json.loads(entries["artifacts/source_profiles.json"].decode("utf-8"))
+            profiles = [env["payload"] for env in prof_envs if isinstance(env, dict) and "payload" in env]
             overlaps = [o for p in profiles for o in p.get("pk_containment_overlaps", [])]
             if combo.source_kind in {"csv", "parquet"} and combo.key_topology in {"ap12_lookup", "mas_cdk", "junction_m2m", "single_pk_fk"}:
                 xs_prof = e2e_env.ws / f"{pid}_xs_prof.json"
@@ -927,7 +928,8 @@ def test_tier3_pairwise_combinations(
     bundle_out = e2e_env.ws / f"{pid}_http_verify.opendv.zip"
     bundle_out.write_bytes(client.get(f"/api/v1/projects/{pid}/bundle").content)
     _, entries = inspect_opendv_zip(bundle_out)
-    profiles = json.loads(entries["profile.json"].decode("utf-8"))
+    prof_envs = json.loads(entries["artifacts/source_profiles.json"].decode("utf-8"))
+    profiles = [env["payload"] for env in prof_envs if isinstance(env, dict) and "payload" in env]
     overlaps = [o for p in profiles for o in p.get("pk_containment_overlaps", [])]
     if combo.source_kind in {"csv", "parquet"} and combo.key_topology in {"ap12_lookup", "mas_cdk", "junction_m2m", "single_pk_fk"}:
         xs_prof = e2e_env.ws / f"{pid}_http_xs_prof.json"

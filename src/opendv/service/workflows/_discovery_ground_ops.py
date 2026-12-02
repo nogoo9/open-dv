@@ -34,7 +34,7 @@ from opendv.models.sources import DocumentMap
 from opendv.models.wire_dtos_discovery import GlossaryBootstrapReq
 from opendv.project.core.service import ProjectService
 from opendv.project.spi import RuntimeCoordinationStore
-from opendv.service._glossary_store import get_latest_pinned_glossary
+from opendv.service._glossary_store import get_active_glossary
 from opendv.service._mcp_grounding_helpers import (
     load_active_concept_memories,
     load_project_grounding_inputs,
@@ -47,10 +47,7 @@ from opendv.service.settings_store import SettingsStore
 from opendv.service.workflows._discovery_wave_ops import load_doc_map_for_source
 from opendv.service.workflows._glossary_bootstrap import bootstrap_glossary_phase_a
 from opendv.service.workflows._glossary_packets import build_bootstrap_packets
-from opendv.service.workflows._ontology_knowledge_ctx import (
-    build_reference_knowledge_source,
-    load_latest_project_glossary,
-)
+from opendv.service.workflows._ontology_knowledge_ctx import build_reference_knowledge_source
 from opendv.service.workflows._run_adapters import coalesce_snapshot_budget, resolve_harness
 from opendv.service.workflows._source_docs import resolve_doc_source_with_digest
 from opendv.sources.grounding_adapter import source_profiles_to_grounding_request
@@ -93,7 +90,7 @@ async def bootstrap_project_glossary(
         project_service, project_id, runtime_store=runtime_store, secret_store=secrets
     )
     pinned = (
-        get_latest_pinned_glossary(project_service, project_id)
+        get_active_glossary(project_service, project_id)
         if mode == "additive_patch"
         else None
     )
@@ -158,6 +155,20 @@ def resolve_ground_ontology_inputs(
         ground_req = req.request
     else:
         assert req.project_id is not None
+        _pre_view, _pre_profiles = load_source_profiles_for_wave(project_service, req.project_id)
+        try:
+            source_profiles_to_grounding_request(
+                _pre_profiles,
+                project_state=None,
+                policy=req.policy,
+                max_tables=1000,
+                max_columns=20000,
+            )
+        except ValidationError as exc:
+            raise OpenDVError(
+                str(exc),
+                error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
+            ) from exc
         (
             view,
             profiles,
@@ -188,16 +199,10 @@ def resolve_ground_ontology_inputs(
             ) from exc
 
     pinned_row = (
-        get_latest_pinned_glossary(project_service, req.project_id)
+        get_active_glossary(project_service, req.project_id)
         if req.project_id is not None
         else None
     )
-    proj_gloss = (
-        load_latest_project_glossary(project_service, req.project_id)
-        if req.project_id is not None and pinned_row is None
-        else None
-    )
-    has_active_proj_gloss = proj_gloss is not None and proj_gloss.active
     base_source: KnowledgeSource
     if req.knowledge_source == "glossary":
         if glossary_bytes is None and req.glossary_path == "<preloaded>":
@@ -211,8 +216,6 @@ def resolve_ground_ontology_inputs(
             base_source = GlossaryKnowledgeSource(glossary_path=req.glossary_path)
         elif pinned_row is not None:
             base_source = _glossary_source_from_pinned(pinned_row)
-        elif has_active_proj_gloss and proj_gloss is not None:
-            base_source = GlossaryKnowledgeSource(glossary_text=proj_gloss.glossary_yaml)
         else:
             raise OpenDVError(
                 "No glossary provided or pinned for project.",
@@ -232,7 +235,6 @@ def resolve_ground_ontology_inputs(
         and req.project_id is not None
         and view.settings_snapshot.domain_mode == "glossary"
         and pinned_row is None
-        and not has_active_proj_gloss
     ):
         raise OpenDVError(
             f"Project '{req.project_id}' requires a pinned glossary.",

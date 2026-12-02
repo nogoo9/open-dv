@@ -35,7 +35,7 @@ def test_v2_contracts_match_exporters() -> None:
     live_spec = build_cli_spec()
     assert spec == live_spec
     cmd_paths = {" ".join(cmd["path"]) for cmd in spec["subcommands"]}
-    assert len(cmd_paths) == 75
+    assert len(cmd_paths) == 76
     assert {
         "project init",
         "project verify",

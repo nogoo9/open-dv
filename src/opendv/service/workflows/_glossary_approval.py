@@ -43,7 +43,7 @@ from opendv.project.core.service import ProjectService
 from opendv.project.spi import RuntimeCoordinationStore
 from opendv.service._glossary_store import (
     confirm_imported_glossary_rev,
-    get_latest_pinned_glossary,
+    get_active_glossary,
     get_staged_glossary_draft,
     get_staged_glossary_patch,
     list_pinned_glossary_envelopes,
@@ -292,7 +292,7 @@ def approve_glossary(
             final_yaml = req.draft_yaml
             loaded = validate_glossary_text_for_pin(final_yaml, max_bytes=max_bytes)
         else:
-            latest_pin = get_latest_pinned_glossary(project_service, project_id)
+            latest_pin = get_active_glossary(project_service, project_id)
             if latest_pin is None:
                 raise OpenDVError(
                     f"No base pinned glossary found for patch in project '{project_id}'.",
@@ -493,7 +493,7 @@ def confirm_imported_glossary(
             "confirmed_by must not be blank.",
             error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
         )
-    latest_pin = get_latest_pinned_glossary(project_service, project_id)
+    latest_pin = get_active_glossary(project_service, project_id)
     if latest_pin is None:
         raise OpenDVError(
             f"No pinned_glossary revision found in project '{project_id}'.",

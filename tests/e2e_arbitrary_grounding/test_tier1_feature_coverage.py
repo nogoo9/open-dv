@@ -676,7 +676,7 @@ def _t1_f06_04(env: IsolatedE2EEnv, _: Any) -> None:
     zip_out = env.ws / "f06.opendv.zip"
     assert invoke_cli_json(["project", "export", "--project", "p-f06-att", "--out", str(zip_out)], env=env).exit_code == 0
     _, entries = inspect_opendv_zip(zip_out)
-    assert "catalog_descriptions.json" in entries
+    assert "artifacts/catalog_descriptions.json" in entries
 
 
 def _t1_f06_05(env: IsolatedE2EEnv, api_client_factory: Any) -> None:
@@ -691,9 +691,9 @@ def _t1_f06_05(env: IsolatedE2EEnv, api_client_factory: Any) -> None:
     zip_path = env.ws / "detached.opendv.zip"
     zip_path.write_bytes(zip_resp.content)
     _, entries = inspect_opendv_zip(zip_path)
-    if "catalog_descriptions.json" in entries:
-        desc_list = json.loads(entries["catalog_descriptions.json"].decode("utf-8"))
-        assert all(src["source_id"] not in str(item.get("rev_key", "")) for item in desc_list)
+    if "artifacts/catalog_descriptions.json" in entries:
+        desc_list = json.loads(entries["artifacts/catalog_descriptions.json"].decode("utf-8"))
+        assert all(src["source_id"] not in str(item.get("key", "")) for item in desc_list)
 
 
 # ---------------------------------------------------------------------------
@@ -1177,8 +1177,12 @@ def _t1_f11_03(env: IsolatedE2EEnv, api_client_factory: Any) -> None:
     zip_path = env.ws / "exp.opendv.zip"
     zip_path.write_bytes(zip_bytes)
     _, entries = inspect_opendv_zip(zip_path)
-    assert "pinned_glossaries.json" in entries and "catalog_descriptions.json" in entries
-    assert "target_key_digests" not in entries["profile.json"].decode("utf-8", errors="ignore")
+    assert "artifacts/project_glossary.json" in entries
+    assert "artifacts/catalog_descriptions.json" in entries
+    if "artifacts/source_profiles.json" in entries:
+        assert "target_key_digests" not in entries["artifacts/source_profiles.json"].decode(
+            "utf-8", errors="ignore"
+        )
 
 
 def _t1_f11_04(env: IsolatedE2EEnv, api_client_factory: Any) -> None:

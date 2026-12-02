@@ -33,7 +33,6 @@ from opendv.models.wire_dtos_discovery import RunStateResp
 from opendv.models.wire_dtos_vault import AttemptSnapshotSpec
 from opendv.project.core.service import ProjectService
 from opendv.project.spi import RuntimeCoordinationStore
-from opendv.service.bundles._bundle_artifacts import LEGACY_KIND_TO_ARTIFACT
 from opendv.service.workflows._harness_factory import (
     ServiceModelingHarnessAdapter,
     ServiceModelingPackLoader,
@@ -76,8 +75,32 @@ def validate_project_id_or_error(project_id: str) -> str:
         raise OpenDVError(str(exc), error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT) from exc
 
 
+_MCP_REV_KIND_ALIASES: dict[str, ArtifactKind] = {
+    "ontology_version": ArtifactKind.ONTOLOGY,
+    "wave_ir": ArtifactKind.VAULT_IR,
+    "evolution_lock": ArtifactKind.EVOLUTION_LOCK,
+    "horizon_assumption": ArtifactKind.HORIZON_ASSUMPTION,
+    "concept_memory": ArtifactKind.CONCEPT_MEMORY,
+    "project_glossary": ArtifactKind.PROJECT_GLOSSARY,
+    "catalog_descriptions": ArtifactKind.CATALOG_DESCRIPTIONS,
+    "staged_candidate": ArtifactKind.STAGED_CANDIDATE,
+    "ontology_proposal": ArtifactKind.ONTOLOGY_PROPOSAL,
+    "vault_waiver": ArtifactKind.VAULT_WAIVER,
+    "ontology_waiver": ArtifactKind.ONTOLOGY_WAIVER,
+    "source_profile": ArtifactKind.SOURCE_PROFILE,
+    "document_map": ArtifactKind.DOCUMENT_MAP,
+    "source_attachment": ArtifactKind.SOURCE_ATTACHMENT,
+    "target_manifest": ArtifactKind.TARGET_MANIFEST,
+    "target_config": ArtifactKind.TARGET_CONFIG,
+    "audit_log": ArtifactKind.AUDIT_LOG,
+    "grounding_receipt": ArtifactKind.GROUNDING_RECEIPT,
+    "ocr_receipt": ArtifactKind.OCR_RECEIPT,
+    "mcp_receipt": ArtifactKind.MCP_RECEIPT,
+}
+
+
 def _resolve_artifact_kind(rev_kind: str) -> ArtifactKind:
-    mapped = LEGACY_KIND_TO_ARTIFACT.get(rev_kind)
+    mapped = _MCP_REV_KIND_ALIASES.get(rev_kind)
     return mapped if mapped is not None else ArtifactKind(rev_kind)
 
 

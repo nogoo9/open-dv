@@ -18,7 +18,7 @@ from opendv.models.sources import SourceSummary
 
 ArtifactScope = Literal["project", "wave", "source", "run"]
 ArtifactMutability = Literal["immutable", "mutable", "append_only"]
-ExportPolicy = Literal["core_project_state", "full_demo"]
+ExportPolicy = Literal["core_project_state", "full_demo", "never"]
 SealedWavePolicy = Literal["freeze", "append_only"]
 RunRecordKind = Literal["run_state", "run_checkpoint", "attempt_snapshot", "cegar_result"]
 LeaseKind = Literal["active_job_lease", "duckdb_write", "duckdb_export_read"]
@@ -41,7 +41,7 @@ WavePinRole = Literal[
 
 
 class ArtifactKind(StrEnum):
-    """Closed 19-member canonical durable `core.*` artifact kind enumeration."""
+    """Closed 22-member canonical durable `core.*` artifact kind enumeration."""
 
     ONTOLOGY = "core.ontology"
     VAULT_IR = "core.vault_ir"
@@ -62,6 +62,9 @@ class ArtifactKind(StrEnum):
     OCR_RECEIPT = "core.ocr_receipt"
     MCP_RECEIPT = "core.mcp_receipt"
     PROJECT_GLOSSARY = "core.project_glossary"
+    CATALOG_DESCRIPTIONS = "core.catalog_descriptions"
+    GLOSSARY_DRAFT = "core.glossary_draft"
+    GLOSSARY_PATCH = "core.glossary_patch"
 
 class ArtifactKindPolicy(StrictModel):
     """Static governance policy governing a single canonical ArtifactKind."""
@@ -228,6 +231,30 @@ ARTIFACT_KIND_POLICIES: Mapping[ArtifactKind, ArtifactKindPolicy] = MappingProxy
             export_policy="core_project_state",
             sealed_wave_policy="freeze",
         ),
+        ArtifactKind.CATALOG_DESCRIPTIONS: ArtifactKindPolicy(
+            kind=ArtifactKind.CATALOG_DESCRIPTIONS,
+            scope="source",
+            mutability="mutable",
+            is_binary=False,
+            export_policy="core_project_state",
+            sealed_wave_policy="freeze",
+        ),
+        ArtifactKind.GLOSSARY_DRAFT: ArtifactKindPolicy(
+            kind=ArtifactKind.GLOSSARY_DRAFT,
+            scope="project",
+            mutability="mutable",
+            is_binary=False,
+            export_policy="never",
+            sealed_wave_policy="append_only",
+        ),
+        ArtifactKind.GLOSSARY_PATCH: ArtifactKindPolicy(
+            kind=ArtifactKind.GLOSSARY_PATCH,
+            scope="project",
+            mutability="mutable",
+            is_binary=False,
+            export_policy="never",
+            sealed_wave_policy="append_only",
+        ),
     }
 )
 
@@ -243,6 +270,7 @@ class InputProvenance(StrictModel):
     waiver_rev_ids: list[str] = Field(default_factory=list)
     horizon_assumption_rev_ids: list[str] = Field(default_factory=list)
     concept_memory_rev_id: str | None = None
+    glossary_rev_id: str | None = None
     preferences_sha256: str
     settings_modeling_sha256: str
 

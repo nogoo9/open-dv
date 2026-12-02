@@ -34,7 +34,7 @@ def test_f14_t2_rejects_501_entries_archive_security_violation(
     e2e_ws: E2EProjectWorkspace,
     rest_client: TestClient,
 ) -> None:
-    extra = {f"notes/item_{i:03d}.txt": b"x\n" for i in range(487)}
+    extra = {f"notes/item_{i:03d}.txt": b"x\n" for i in range(498)}
     bpath = build_minimal_bundle_v2(
         e2e_ws.workspace / "f14_501.opendv.zip", project_id="f14-501", extra_entries=extra
     )

@@ -10,13 +10,11 @@ from opendv.models.errors import ErrorCode, OpenDVError
 from opendv.models.events import GroundingReceipt
 from opendv.models.grounding_ext import PinnedGlossaryRevision
 from opendv.models.ontology import CanonicalBusinessConcept, ExternalMapping
-from opendv.models.project import ProjectGlossarySpec
 from opendv.models.project_spi import ArtifactKind
 from opendv.models.sources import DocumentMap
 from opendv.project.core.service import ProjectService
-from opendv.service._glossary_store import PINNED_KEY_PREFIX, get_latest_pinned_glossary
 from opendv.service._mcp_ports import list_all_project_artifacts
-from opendv.service._project_glossary import GLOSSARY_ARTIFACT_KEY, load_project_glossary
+from opendv.service._project_glossary import get_active_glossary
 
 
 def resolve_document_map(source_row: Mapping[str, Any]) -> DocumentMap | None:
@@ -70,16 +68,15 @@ def collect_active_glossary_digests(
     *,
     include_historical: bool = False,
 ) -> frozenset[str]:
-    """Collect active persisted glossary SHA-256 digests (pinned_glossary and project_glossary)."""
+    """Collect active persisted glossary SHA-256 digests from `core.project_glossary`."""
     if not include_historical:
-        pin = get_latest_pinned_glossary(project_service, project_id)
-        if pin is not None:
-            if pin.provenance != "imported_unverified" and pin.glossary_sha256.strip():
-                return frozenset({pin.glossary_sha256.strip().lower()})
-            return frozenset()
-        spec = load_project_glossary(project_service, project_id)
-        if spec is not None and spec.active and spec.sha256.strip():
-            return frozenset({spec.sha256.strip().lower()})
+        pin = get_active_glossary(project_service, project_id)
+        if (
+            pin is not None
+            and pin.provenance != "imported_unverified"
+            and pin.glossary_sha256.strip()
+        ):
+            return frozenset({pin.glossary_sha256.strip().lower()})
         return frozenset()
 
     digests: set[str] = set()
@@ -91,14 +88,12 @@ def collect_active_glossary_digests(
     ):
         if art.payload is None:
             continue
-        if art.key.startswith(PINNED_KEY_PREFIX):
-            pin_item = PinnedGlossaryRevision.model_validate(art.payload)
-            if pin_item.provenance != "imported_unverified" and pin_item.glossary_sha256.strip():
-                digests.add(pin_item.glossary_sha256.strip().lower())
-        elif art.key == GLOSSARY_ARTIFACT_KEY:
-            hist = ProjectGlossarySpec.model_validate(art.payload)
-            if hist.active and hist.sha256.strip():
-                digests.add(hist.sha256.strip().lower())
+        pin_item = PinnedGlossaryRevision.model_validate(art.payload)
+        if (
+            pin_item.active
+            and pin_item.glossary_sha256.strip()
+        ):
+            digests.add(pin_item.glossary_sha256.strip().lower())
     return frozenset(digests)
 
 

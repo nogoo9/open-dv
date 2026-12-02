@@ -1,0 +1,165 @@
+import { useEffect, useState } from "react";
+import { api, parseProblemDetails } from "../api/client";
+import type { ArtifactFileSpec } from "../api/openapi";
+
+export interface TargetDdlPanelProps {
+	projectId: string;
+	targetId: string;
+	compiledWaveKey?: string | number | null;
+	fallbackFiles?: readonly string[];
+}
+
+function triggerBlobDownload(blob: Blob, filename: string): void {
+	if (typeof document === "undefined") return;
+	const url = URL.createObjectURL(blob);
+	const anchor = document.createElement("a");
+	anchor.href = url;
+	anchor.download = filename;
+	document.body.appendChild(anchor);
+	anchor.click();
+	anchor.remove();
+	URL.revokeObjectURL(url);
+}
+
+export function TargetDdlPanel({
+	projectId,
+	targetId,
+	compiledWaveKey,
+	fallbackFiles = [],
+}: TargetDdlPanelProps) {
+	const [files, setFiles] = useState<ArtifactFileSpec[]>([]);
+	const [selectedPath, setSelectedPath] = useState<string>("");
+	const [content, setContent] = useState<string>("");
+	const [copied, setCopied] = useState(false);
+	const [downloading, setDownloading] = useState(false);
+	const [errText, setErrText] = useState<string | null>(null);
+
+	useEffect(() => {
+		if (!projectId || compiledWaveKey == null) {
+			setFiles([]);
+			setSelectedPath("");
+			setContent("");
+			return;
+		}
+		const ac = new AbortController();
+		setErrText(null);
+		void api
+			.listStorageTargetFiles(projectId, targetId, ac.signal)
+			.then((list) => {
+				if (ac.signal.aborted) return;
+				setFiles(list);
+				const preferred =
+					list.find((f) => f.relpath.toLowerCase().endsWith(".sql")) ?? list[0];
+				setSelectedPath((prev) =>
+					prev && list.some((f) => f.relpath === prev)
+						? prev
+						: (preferred?.relpath ?? ""),
+				);
+			})
+			.catch((err) => {
+				if (!ac.signal.aborted) {
+					setFiles([]);
+					setErrText(parseProblemDetails(err).detail);
+				}
+			});
+		return () => ac.abort();
+	}, [projectId, targetId, compiledWaveKey]);
+
+	useEffect(() => {
+		if (!projectId || !selectedPath || compiledWaveKey == null) {
+			setContent("");
+			return;
+		}
+		const ac = new AbortController();
+		void api
+			.getStorageTargetFile(projectId, targetId, selectedPath, ac.signal)
+			.then((txt) => {
+				if (!ac.signal.aborted) setContent(txt);
+			})
+			.catch((err) => {
+				if (!ac.signal.aborted) setErrText(parseProblemDetails(err).detail);
+			});
+		return () => ac.abort();
+	}, [projectId, targetId, selectedPath, compiledWaveKey]);
+
+	const handleCopy = async () => {
+		if (!content || typeof navigator === "undefined" || !navigator.clipboard)
+			return;
+		await navigator.clipboard.writeText(content);
+		setCopied(true);
+		setTimeout(() => setCopied(false), 1800);
+	};
+
+	const handleDownloadZip = async () => {
+		if (!projectId || downloading) return;
+		setDownloading(true);
+		setErrText(null);
+		try {
+			const blob = await api.downloadStorageTargetBundle(projectId, targetId);
+			triggerBlobDownload(blob, `${projectId}-${targetId}-ddl.zip`);
+		} catch (err) {
+			setErrText(parseProblemDetails(err).detail);
+		} finally {
+			setDownloading(false);
+		}
+	};
+
+	return (
+		<div className="stack-sm">
+			<div className="row-between">
+				<strong className="text-sm">
+					Generated Files: ({files.length || fallbackFiles.length})
+				</strong>
+				<button
+					type="button"
+					className="btn btn-secondary"
+					disabled={downloading}
+					onClick={() => void handleDownloadZip()}
+				>
+					{downloading ? "Downloading..." : "Download Compiled DDL (.zip)"}
+				</button>
+			</div>
+			{errText && <div className="banner banner-warn text-sm">{errText}</div>}
+			{files.length > 0 ? (
+				<div className="row" style={{ flexWrap: "wrap", gap: 6 }}>
+					{files.map((f) => (
+						<button
+							key={f.relpath}
+							type="button"
+							className={`btn mono ${selectedPath === f.relpath ? "btn-primary" : "btn-secondary"}`}
+							style={{ padding: "4px 8px", fontSize: "0.78rem" }}
+							onClick={() => setSelectedPath(f.relpath)}
+						>
+							{f.relpath}
+						</button>
+					))}
+				</div>
+			) : (
+				fallbackFiles.length > 0 && (
+					<div className="mono text-sm">{fallbackFiles.join(", ")}</div>
+				)
+			)}
+			{selectedPath && (
+				<div className="stack-xs">
+					<div className="row-between text-sm">
+						<span className="mono text-muted">{selectedPath}</span>
+						<button
+							type="button"
+							className="btn btn-secondary"
+							disabled={!content}
+							onClick={() => void handleCopy()}
+						>
+							{copied ? "Copied" : "Copy File"}
+						</button>
+					</div>
+					<pre
+						className="card-dark-inner mono text-sm"
+						style={{ margin: 0, maxHeight: 260, overflow: "auto" }}
+					>
+						<code>{content}</code>
+					</pre>
+				</div>
+			)}
+		</div>
+	);
+}

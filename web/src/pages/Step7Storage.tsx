@@ -10,6 +10,8 @@ import {
 	type VerifierDiagnostic,
 	type WaveRecord,
 } from "../api/openapi";
+import { TargetDdlPanel } from "../components/TargetDdlPanel";
+import { WaveSealBar } from "../components/WaveSealBar";
 import { useProjectStore } from "../store/projectStore";
 import { resolveCertifiedWaveId } from "../store/selectors";
 import { DIALECTS, keyQueryRows } from "./step7Helpers";
@@ -27,6 +29,7 @@ export function Step7Storage() {
 	const sqlQuery = useProjectStore((s) => s.sqlQuery);
 	const setSql = useProjectStore((s) => s.setSqlQuery);
 	const setIr = useProjectStore((s) => s.setVaultIr);
+	const setProj = useProjectStore((s) => s.setActiveProject);
 	const setFailedVerify = useProjectStore((s) => s.setFailedVerifyWaveId);
 	const verifyVault = useProjectStore((s) => s.verifyVaultAction);
 	const deriveGate = useProjectStore((s) => s.deriveStep7Gate);
@@ -476,12 +479,12 @@ export function Step7Storage() {
 									<strong>Eval Receipts:</strong>{" "}
 									{(selMan.eval_receipts ?? []).join(", ") || "None"}
 								</div>
-								<div>
-									<strong>Generated Files:</strong>{" "}
-									<span className="mono">
-										{(selMan.generated_files ?? []).join(", ")}
-									</span>
-								</div>
+								<TargetDdlPanel
+									projectId={pid}
+									targetId={targetId}
+									compiledWaveKey={selMan.last_compiled_wave}
+									fallbackFiles={selMan.generated_files ?? []}
+								/>
 							</div>
 						)}
 					</div>
@@ -583,6 +586,16 @@ export function Step7Storage() {
 					</div>
 				</section>
 			</div>
+
+			<WaveSealBar
+				projectId={pid}
+				project={proj}
+				onSealed={async () => {
+					const updated = await api.getProject(pid).catch(() => null);
+					if (updated?.project_id) setProj(updated);
+					await refresh();
+				}}
+			/>
 
 			<div className="card-subtle row-between" style={{ minHeight: 52 }}>
 				<button

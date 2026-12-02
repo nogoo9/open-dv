@@ -45,14 +45,13 @@ class ArchiveFixtureBuilder:
         )
         entries: dict[str, bytes] = {
             "project.json": dumps_jcs_bytes(snap.model_dump(mode="json")) + b"\n",
-            "tables_index.json": b"[]\n",
-            "profile.json": b"[]\n",
-            "document_map.json": b"[]\n",
+            "sources.json": dumps_jcs_bytes(
+                [s.model_dump(mode="json") for s in (sources or [])]
+            )
+            + b"\n",
+            "waves.json": b"[]\n",
+            "wave_pinned_revisions.json": b"[]\n",
             "source_digests.json": b"{}\n",
-            "vault_waivers.json": b"[]\n",
-            "external_mcp_receipts.jsonl": b"",
-            "ocr_receipts.jsonl": b"",
-            "audit.jsonl": b"",
         }
         if extra_entries:
             entries.update(extra_entries)
@@ -213,7 +212,7 @@ class ArchiveFixtureBuilder:
         with zipfile.ZipFile(dest, "r") as src, zipfile.ZipFile(tampered, "w") as dst:
             for info in src.infolist():
                 raw = src.read(info.filename)
-                if info.filename == "tables_index.json":
+                if info.filename == "sources.json":
                     raw = json.dumps([{"tampered": True}]).encode("utf-8")
                 dst.writestr(info.filename, raw, compress_type=zipfile.ZIP_DEFLATED)
         return tampered

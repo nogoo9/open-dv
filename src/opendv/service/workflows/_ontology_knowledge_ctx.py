@@ -21,13 +21,11 @@ from opendv.models.ontology import ExternalMapping, GraphAOntology
 from opendv.models.project import (
     ConceptMemorySpec,
     DiscoveryMode,
-    ProjectGlossarySpec,
 )
 from opendv.models.project_spi import ArtifactKind
 from opendv.models.wire_dtos_discovery import FiboMatchSpec, FiboQueryReq, FiboQueryResp
 from opendv.project.core.service import ProjectService
-from opendv.service._glossary_store import get_latest_pinned_glossary
-from opendv.service._project_glossary import load_project_glossary
+from opendv.service._project_glossary import get_active_glossary
 from opendv.service.workflows._ontology_grounding import GROUNDING_MIN_CONFIDENCE
 from opendv.service.workflows._staged_merge import (
     active_payloads,
@@ -43,14 +41,8 @@ def load_latest_pinned_glossary(
     project_service: ProjectService,
     project_id: str,
 ) -> PinnedGlossaryRevision | None:
-    """Return latest persisted PinnedGlossaryRevision via ProjectService, or None."""
-    return get_latest_pinned_glossary(project_service, project_id)
-def load_latest_project_glossary(
-    project_service: ProjectService,
-    project_id: str,
-) -> ProjectGlossarySpec | None:
-    """Return latest persisted ProjectGlossarySpec (active or cleared), or None."""
-    return load_project_glossary(project_service, project_id)
+    """Return latest active PinnedGlossaryRevision via ProjectService, or None."""
+    return get_active_glossary(project_service, project_id)
 
 
 def _glossary_source_from_state(
@@ -59,26 +51,23 @@ def _glossary_source_from_state(
     *,
     allow_unverified_as_draft: bool = True,
 ) -> KnowledgeSource | None:
-    """Resolve active glossary source: pinned_glossary first, falling back to project_glossary."""
+    """Resolve active glossary source from unified `core.project_glossary`."""
     pinned = load_latest_pinned_glossary(project_service, project_id)
-    if pinned is not None:
-        if pinned.provenance == "imported_unverified" and not allow_unverified_as_draft:
-            raise OpenDVError(
-                "Imported glossary revision must be confirmed via glossary --action confirm.",
-                error_code=ErrorCode.ONT_EVO_CONTRACT_VIOLATION,
-            )
-        is_unverified = pinned.provenance == "imported_unverified"
-        return GlossaryKnowledgeSource(
-            glossary_text=pinned.yaml_text,
-            source_id="glossary",
-            version=pinned.rev_key,
-            approval_state="draft_glossary" if is_unverified else "approved",
-            origin_kind="draft_glossary" if is_unverified else "reference_standard",
+    if pinned is None:
+        return None
+    if pinned.provenance == "imported_unverified" and not allow_unverified_as_draft:
+        raise OpenDVError(
+            "Imported glossary revision must be confirmed via glossary --action confirm.",
+            error_code=ErrorCode.ONT_EVO_CONTRACT_VIOLATION,
         )
-    proj_gloss = load_latest_project_glossary(project_service, project_id)
-    if proj_gloss is not None and proj_gloss.active:
-        return GlossaryKnowledgeSource(glossary_text=proj_gloss.glossary_yaml)
-    return None
+    is_unverified = pinned.provenance == "imported_unverified"
+    return GlossaryKnowledgeSource(
+        glossary_text=pinned.yaml_text,
+        source_id="glossary",
+        version=pinned.rev_key,
+        approval_state="draft_glossary" if is_unverified else "approved",
+        origin_kind="draft_glossary" if is_unverified else "reference_standard",
+    )
 
 
 def _load_committed_ontology(
@@ -349,7 +338,6 @@ __all__ = [
     "build_in_run_ontology",
     "build_project_knowledge_source",
     "build_reference_knowledge_source",
-    "load_latest_project_glossary",
     "merge_staged_candidates",
     "resolve_mapping_pack_meta",
     "resolve_pack_metadata_for_uri",

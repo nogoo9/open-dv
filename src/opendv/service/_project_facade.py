@@ -47,7 +47,7 @@ from opendv.models.wire_dtos_discovery import (
 )
 from opendv.project.core.service import ProjectService
 from opendv.project.spi import RuntimeCoordinationStore
-from opendv.service._project_glossary import load_project_glossary, with_glossary_head
+from opendv.service._project_glossary import get_latest_pinned_glossary, with_glossary_head
 from opendv.service.bundles import (
     BundleMode,
     ConflictPolicy,
@@ -129,7 +129,7 @@ class _ProjectFacadeMixin:
         view = self.project_service.get_project_view(clean_pid)
         return with_glossary_head(
             project_view_to_state(view, runtime_store=self.runtime_store),
-            load_project_glossary(self.project_service, clean_pid),
+            get_latest_pinned_glossary(self.project_service, clean_pid),
         )
 
     def init_project(

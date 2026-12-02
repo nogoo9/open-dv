@@ -66,6 +66,7 @@ from opendv.models.wire_dtos_readiness import (
     ReadinessResponse,
 )
 from opendv.models.wire_dtos_vault import (
+    ArtifactFileSpec,
     AttemptSnapshotSpec,
     GuidedRunView,
     HorizonActionReq,
@@ -604,6 +605,22 @@ class OpenDVService(_ProjectFacadeMixin, _AppServiceGlossaryMixin):
         self, project_id: str, req: SqlQueryReq
     ) -> SqlQueryResult:
         return self.storage.query_target(project_id, req)
+
+    def list_target_files(self, project_id: str, target_id: str) -> list[ArtifactFileSpec]:
+        return self.storage.list_target_files(project_id, target_id)
+
+    def read_target_file(self, project_id: str, target_id: str, relpath: str) -> tuple[bytes, str]:
+        return self.storage.read_target_file(project_id, target_id, relpath)
+
+    def export_target_bundle(
+        self, project_id: str, target_id: str, output_path: Path | None = None
+    ) -> Path:
+        return self.storage.export_target_bundle(project_id, target_id, output_path)
+
+    def copy_target_artifacts(
+        self, project_id: str, target_id: str, output_dir: Path
+    ) -> list[ArtifactFileSpec]:
+        return self.storage.copy_target_artifacts(project_id, target_id, output_dir)
 
 
 __all__ = ["OpenDVService"]

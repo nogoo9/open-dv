@@ -14,10 +14,10 @@ from pydantic import ValidationError
 from opendv.grounding.providers.fibo.loader import get_bundled_fibo_pack_sha256
 from opendv.models._security_guards import _is_reparse_or_symlink
 from opendv.models.errors import ErrorCode, OpenDVError
+from opendv.models.grounding_ext import PinnedGlossaryRevision
 from opendv.models.project import (
     BundleProjectSnapshot,
     ImportReadinessReport,
-    ProjectGlossarySpec,
     TargetManifest,
     validate_project_id,
 )
@@ -51,6 +51,7 @@ from opendv.service.workflows._receipt_verification import (
     verify_pack_digest,
     verify_receipt_target_scope,
 )
+from opendv.sources.clustering import build_table_index_entries
 
 ConflictPolicy = Literal["fail", "rename", "replace"]
 
@@ -82,12 +83,9 @@ def _rename_duckdb_in_staging(
     if not duck_dir.is_dir():
         return
     orig_db = duck_dir / f"{orig_pid}.duckdb"
-    fallback_db = duck_dir / "demo_vault.duckdb"
     new_db = duck_dir / f"{resolved_pid}.duckdb"
     if orig_db.is_file():
         replace_with_retry(orig_db, new_db)
-    elif fallback_db.is_file():
-        replace_with_retry(fallback_db, new_db)
     tm_path = duck_dir / "target_manifest.json"
     if tm_path.is_file():
         try:
@@ -219,9 +217,14 @@ def _build_sources_and_readiness(
 
         prof = prevalidated.profiles_by_src.get(src.source_id)
         dm = prevalidated.doc_maps_by_id.get(src.source_id)
-        t_idx = [
-            t.model_dump(mode="json") for t in prevalidated.tables_by_src.get(src.source_id, [])
-        ]
+        t_idx = (
+            [
+                t.model_dump(mode="json")
+                for t in build_table_index_entries(prof.tables, src.source_id)
+            ]
+            if prof is not None
+            else []
+        )
         mutations.append(
             SourceMutation(
                 action="upsert",
@@ -243,25 +246,13 @@ def _build_sources_and_readiness(
 
 
 def _bundled_glossary_digests(prevalidated: PrevalidatedBundle) -> frozenset[str]:
-    """Collect active SHA-256 digests of bundled project glossaries (legacy and v2 forms)."""
+    """Collect active SHA-256 digests of bundled canonical `core.project_glossary` artifacts."""
     digests: set[str] = set()
-    for _rid, rk, _rkey, _parent, payload_obj, _meta in prevalidated.validated_revs:
-        if (
-            rk == "project_glossary"
-            and isinstance(payload_obj, ProjectGlossarySpec)
-            and payload_obj.active
-            and payload_obj.sha256.strip()
-        ):
-            digests.add(payload_obj.sha256.strip().lower())
     for env in prevalidated.artifact_envelopes:
-        if (
-            env.kind == ArtifactKind.PROJECT_GLOSSARY
-            and env.key == "default"
-            and env.payload is not None
-        ):
-            spec = ProjectGlossarySpec.model_validate(env.payload)
-            if spec.active and spec.sha256.strip():
-                digests.add(spec.sha256.strip().lower())
+        if env.kind == ArtifactKind.PROJECT_GLOSSARY and env.payload is not None:
+            pin = PinnedGlossaryRevision.model_validate(env.payload)
+            if pin.active and pin.glossary_sha256.strip():
+                digests.add(pin.glossary_sha256.strip().lower())
     return frozenset(digests)
 
 
@@ -376,7 +367,7 @@ def import_project_bundle(
     """Verify and import an .opendv.zip archive atomically via ProjectService."""
     _ = trust_workspace
     effective_projects_root = (
-        projects_root if projects_root is not None else project_service._projects_root
+        projects_root if projects_root is not None else project_service.projects_root
     )
     bundle_stops = build_stop_roots(stop_roots) if stop_roots else ()
     prelock_staging = effective_projects_root / f".staging-import-{uuid.uuid4().hex[:12]}"
@@ -523,16 +514,7 @@ def import_project_bundle(
                 )
 
                 artifact_ops = build_artifact_write_ops(
-                    snapshot=snapshot,
                     artifact_envelopes=prevalidated.artifact_envelopes,
-                    validated_revs=prevalidated.validated_revs,
-                    recomputed_rev_hashes=prevalidated.recomputed_rev_hashes,
-                    profiles_by_src=prevalidated.profiles_by_src,
-                    doc_maps_by_id=prevalidated.doc_maps_by_id,
-                    mcp_receipts=prevalidated.mcp_receipts,
-                    ocr_receipts=prevalidated.ocr_receipts,
-                    grounding_receipts=prevalidated.grounding_receipts,
-                    audit_records=prevalidated.audit_records,
                     prelock_staging=prelock_staging,
                     default_wave_id=default_wave_id,
                 )

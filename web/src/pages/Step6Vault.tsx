@@ -19,6 +19,7 @@ import {
 	RunControlDialog,
 	type RunControlMode,
 } from "../components/RunControlDialog";
+import { WaveSealBar } from "../components/WaveSealBar";
 import { useProjectStore } from "../store/projectStore";
 
 const GUIDED_SUBS = [
@@ -478,6 +479,12 @@ export function Step6Vault() {
 					onVerifyVault={() => void verifyVaultAction(pid)}
 				/>
 			)}
+
+			<WaveSealBar
+				projectId={pid}
+				project={activeProject}
+				onSealed={() => hydrateStep6()}
+			/>
 
 			<div className="card-subtle row-between" style={{ minHeight: 52 }}>
 				<button

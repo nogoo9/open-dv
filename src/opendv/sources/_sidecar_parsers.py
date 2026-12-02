@@ -74,7 +74,7 @@ _COVER_SHEET_NAMES: Final[frozenset[str]] = frozenset(
 _GFM_SEP_RE: Final[re.Pattern[str]] = re.compile(
     r"^\|?(?:\s*:?-{3,}:?\s*\|)+\s*:?-{3,}:?\s*\|?$"
 )
-_MD_HEADING_RE: Final[re.Pattern[str]] = re.compile(r"^\s{0,3}#{1,6}\s+(.+?)\s*#*\s*$")
+_MD_HEADING_RE: Final[re.Pattern[str]] = re.compile(r"^\s{0,3}#{1,6}\s+(\S.*)$")
 _FENCE_RE: Final[re.Pattern[str]] = re.compile(r"^\s*(```+|~~~+)")
 _PIPE_SPLIT_RE: Final[re.Pattern[str]] = re.compile(r"(?<!\\)\|")
 _XLSX_HEADER_SCAN_ROWS: Final[int] = 15
@@ -389,7 +389,7 @@ def parse_markdown_sidecar(
 
         head_m = _MD_HEADING_RE.match(line)
         if head_m:
-            current_heading = head_m.group(1).strip()
+            current_heading = head_m.group(1).rstrip().rstrip("#").strip()
             i += 1
             continue
 

@@ -1,0 +1,232 @@
+import { afterEach, describe, expect, test } from "bun:test";
+import { Window } from "happy-dom";
+
+const win = new Window({ url: "http://127.0.0.1:8420/" });
+Object.assign(globalThis, {
+	window: win,
+	document: win.document,
+	navigator: win.navigator,
+	location: win.location,
+	history: win.history,
+	HTMLElement: win.HTMLElement,
+	Element: win.Element,
+	Node: win.Node,
+	Event: win.Event,
+	CustomEvent: win.CustomEvent,
+	MouseEvent: win.MouseEvent,
+	KeyboardEvent: win.KeyboardEvent,
+});
+
+const { createElement } = await import("react");
+const { flushSync } = await import("react-dom");
+const { createRoot } = await import("react-dom/client");
+const { api } = await import("../src/api/client");
+const { TargetDdlPanel } = await import("../src/components/TargetDdlPanel");
+const { WaveSealBar } = await import("../src/components/WaveSealBar");
+import type { ProjectState } from "../src/api/openapi";
+
+const origFetch = globalThis.fetch;
+
+afterEach(() => {
+	globalThis.fetch = origFetch;
+});
+
+function mkProject(over: Partial<ProjectState> = {}): ProjectState {
+	return {
+		project_id: "p1",
+		domain_namespace: "asset_management",
+		active_ontology_rev_id: "ont-1",
+		open_wave_id: "wave-1",
+		latest_sealed_wave_id: null,
+		active_vault_ir_rev_id: "ir-1",
+		has_active_lease: false,
+		source_count: 1,
+		table_count: 1,
+		created_at: "2026-01-01T00:00:00Z",
+		updated_at: "2026-01-01T00:00:00Z",
+		settings_snapshot: {
+			harness_provider: "agy",
+			cegar_policy: "balanced",
+			v7_critic_tier: "FRONTIER_CRITIC",
+			dbt_sql_dialect: "duckdb",
+			discovery_mode: "incremental_new",
+			domain_mode: "fibo",
+			secret_precedence: "store_first",
+			proving_sample_rows: 200,
+			real_row_proving: true,
+			max_turns: null,
+			max_tokens: null,
+			timeout_seconds: null,
+		},
+		...over,
+	};
+}
+
+describe("Phase 3 DDL export and Wave sealing", () => {
+	test("storage target file & bundle API helpers hit canonical endpoints", async () => {
+		const calls: Array<{ url: string; method: string }> = [];
+		globalThis.fetch = (async (
+			input: RequestInfo | URL,
+			init?: RequestInit,
+		) => {
+			const url = typeof input === "string" ? input : input.toString();
+			calls.push({ url, method: init?.method ?? "GET" });
+			if (url.endsWith("/files")) {
+				return new Response(
+					JSON.stringify([
+						{
+							relpath: "ddl/01_hubs.sql",
+							kind: "ddl",
+							size_bytes: 28,
+							sha256: "a".repeat(64),
+						},
+					]),
+				);
+			}
+			if (url.includes("/file?path=")) {
+				return new Response("CREATE TABLE hub_acct ();");
+			}
+			if (url.endsWith("/bundle")) {
+				return new Response(new Uint8Array([0x50, 0x4b, 0x05, 0x06]), {
+					headers: { "content-type": "application/zip" },
+				});
+			}
+			if (url.endsWith("/seal")) {
+				return new Response(
+					JSON.stringify({
+						project_id: "p1",
+						wave_id: "wave-1",
+						sealed_at: "2026-01-01T00:00:00Z",
+						pinned_count: 3,
+						lease_fence_epoch: 2,
+					}),
+				);
+			}
+			return new Response("{}", { status: 404 });
+		}) as unknown as typeof fetch;
+
+		const files = await api.listStorageTargetFiles("p1", "duckdb_local");
+		expect(files).toHaveLength(1);
+		expect(files[0]?.relpath).toBe("ddl/01_hubs.sql");
+
+		const sql = await api.getStorageTargetFile(
+			"p1",
+			"duckdb_local",
+			"ddl/01_hubs.sql",
+		);
+		expect(sql).toContain("CREATE TABLE hub_acct");
+
+		const blob = await api.downloadStorageTargetBundle("p1", "duckdb_local");
+		expect(blob.size).toBe(4);
+
+		const sealResp = await api.sealWave("p1", "wave-1");
+		expect(sealResp.wave_id).toBe("wave-1");
+		expect(sealResp.pinned_count).toBe(3);
+
+		expect(calls.map((c) => `${c.method} ${c.url}`)).toEqual([
+			"GET /api/v1/projects/p1/storage/targets/duckdb_local/files",
+			"GET /api/v1/projects/p1/storage/targets/duckdb_local/file?path=ddl%2F01_hubs.sql",
+			"GET /api/v1/projects/p1/storage/targets/duckdb_local/bundle",
+			"POST /api/v1/projects/p1/waves/wave-1/seal",
+		]);
+	});
+
+	test("TargetDdlPanel loads compiled SQL preview and exposes ZIP download button", async () => {
+		globalThis.fetch = (async (input: RequestInfo | URL) => {
+			const url = typeof input === "string" ? input : input.toString();
+			if (url.endsWith("/files")) {
+				return new Response(
+					JSON.stringify([
+						{
+							relpath: "target_manifest.json",
+							kind: "manifest",
+							size_bytes: 12,
+							sha256: "b".repeat(64),
+						},
+						{
+							relpath: "01_hubs.sql",
+							kind: "ddl",
+							size_bytes: 24,
+							sha256: "c".repeat(64),
+						},
+					]),
+				);
+			}
+			if (url.includes("/file?path=")) {
+				return new Response("CREATE TABLE hub_asset (hk_asset TEXT);");
+			}
+			return new Response(new Uint8Array([1, 2, 3]));
+		}) as unknown as typeof fetch;
+
+		const container = win.document.createElement("div");
+		win.document.body.appendChild(container);
+		const root = createRoot(container as unknown as Element);
+		flushSync(() => {
+			root.render(
+				createElement(TargetDdlPanel, {
+					projectId: "p1",
+					targetId: "duckdb_local",
+					compiledWaveKey: 1,
+				}),
+			);
+		});
+		await new Promise((r) => setTimeout(r, 30));
+		expect(container.textContent).toContain("Download Compiled DDL (.zip)");
+		expect(container.textContent).toContain("01_hubs.sql");
+		expect(container.textContent).toContain("CREATE TABLE hub_asset");
+		flushSync(() => root.unmount());
+		container.remove();
+	});
+
+	test("WaveSealBar seals open wave and invokes onSealed", async () => {
+		let sealedCalled = false;
+		const winObj = win as unknown as { confirm?: () => boolean };
+		const origConfirm = winObj.confirm;
+		winObj.confirm = () => true;
+		globalThis.fetch = (async (
+			input: RequestInfo | URL,
+			init?: RequestInit,
+		) => {
+			const url = typeof input === "string" ? input : input.toString();
+			if (url.endsWith("/waves/wave-1/seal") && init?.method === "POST") {
+				return new Response(
+					JSON.stringify({
+						project_id: "p1",
+						wave_id: "wave-1",
+						sealed_at: "2026-01-01T00:00:00Z",
+						pinned_count: 2,
+						lease_fence_epoch: 2,
+					}),
+				);
+			}
+			return new Response("{}", { status: 404 });
+		}) as unknown as typeof fetch;
+
+		const container = win.document.createElement("div");
+		win.document.body.appendChild(container);
+		const root = createRoot(container as unknown as Element);
+		try {
+			flushSync(() => {
+				root.render(
+					createElement(WaveSealBar, {
+						projectId: "p1",
+						project: mkProject(),
+						onSealed: () => {
+							sealedCalled = true;
+						},
+					}),
+				);
+			});
+			const btn = container.querySelector("button");
+			expect(btn?.textContent).toContain("Seal Wave (wave-1)");
+			btn?.click();
+			await new Promise((r) => setTimeout(r, 30));
+			expect(sealedCalled).toBe(true);
+			expect(container.textContent).toContain("Wave wave-1 sealed");
+		} finally {
+			winObj.confirm = origConfirm;
+			flushSync(() => root.unmount());
+			container.remove();
+		}
+	});
+});

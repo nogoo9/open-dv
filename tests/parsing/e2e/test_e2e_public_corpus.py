@@ -476,7 +476,7 @@ def test_t1_repo_am_sample_pdfs_src_matrix_and_golden_bundle(
         "am-golden-w1",
     )
     assert vctx.metadata_only_binary_absent is True
-    assert {dm.doc_id for dm in vctx.document_maps} == {"src-ded3719416", "src-7c0663dfb9"}
+    assert {dm.format for dm in vctx.document_maps} == {"markdown", "pdf"}
 
 
 # ---------------------------------------------------------------------------
@@ -688,9 +688,10 @@ def test_t2_golden_core_bundle_raw_read_raises_source_binary_absent(
     )
     dmaps = svc.list_document_maps("am-golden-w1")
     assert len(dmaps) == 2
+    pdf_dm = next(d for d in dmaps if d.format == "pdf")
 
     with pytest.raises(OpenDVError) as exc_info:
-        svc.get_document_pages("am-golden-w1", "src-7c0663dfb9")
+        svc.get_document_pages("am-golden-w1", pdf_dm.doc_id)
     assert exc_info.value.error_code == ErrorCode.SOURCE_BINARY_ABSENT
 
 

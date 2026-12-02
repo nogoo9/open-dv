@@ -29,7 +29,7 @@
 
 ## 1. What Is `open-dv` V2?
 
-Open-DV V2 separates **probabilistic business modeling** (handled by LLM agents over typed JSON proposals) from **deterministic Data Vault 2.0 verification and SQL emission** (handled by symbolic analyzers, an in-memory DuckDB 3-Loop CEGAR prover, and pure AST emitters):
+Open-DV V2 separates **probabilistic business modeling** (handled by LLM agents over typed JSON proposals) from **deterministic Data Vault 2.0 verification and SQL emission** (handled by symbolic analyzers, an in-memory DuckDB 3-Loop CEGAR prover, and pure AST emitters), composing standalone tools through [`opendv.project`](docs/designs/platform-workflow-vision.md) to support end-to-end Create → Ontology → DV 2.0 → DDL Export and iterative multi-wave maintenance:
 
 ```mermaid
 flowchart LR
@@ -52,7 +52,7 @@ flowchart LR
   - Pure Layer-2 parsing core (`src/opendv/parsing/`) over `liteparse`, `BoundedZipReader` + DOM-ordered `python-docx`, and stdlib `.md`/`.txt` emitting canonical `ParsedDocumentIR` and DuckDB-ready `ChunkRecord` JSONL with `LOCAL_HUMAN_IO` vs. `MODEL_EGRESS` sink isolation, `Pillow` PII blackout (+ optional `[ocr]`), stateless `opendv parse`, and unified `opendv mcp serve --profile project|parsing|all`.
 - **5-Zone Standard (`Z0–Z4`):** `bronze` (`Z0`), `staging` (`Z1`), `raw_vault` (`Z2`), `business_vault` (`Z3`), and `information_mart` (`Z4`).
 - **5-Layer Python Core (`src/opendv/`):** Consolidated clean-sheet package backed by Layer-2 `ProjectStore` (`.opendv/projects/<id>/project.sqlite` + `.runtime/runtime.sqlite`), Win32/POSIX ACL-hardened `KeyringSecretStore`, and `36` closed `ErrorCode`s.
-- **Unified `opendv` CLI + `:8420` Web Workbench:** One Python CLI (`72` subcommands across `13` groups defined in [`schemas/v2/cli-spec.json`](schemas/v2/cli-spec.json)) running either in-process or remotely via `--api-url`, plus a React 19 WCAG 2.1 AA Web Workbench ([`web/`](web/)) and unified stdio MCP server (`opendv mcp serve --profile project|state|parsing|all --capability read_only|agent_stage|steward_full`).
+- **Unified `opendv` CLI + `:8420` Web Workbench:** One Python CLI (`76` subcommands across `13` groups defined in [`schemas/v2/cli-spec.json`](schemas/v2/cli-spec.json)) running either in-process or remotely via `--api-url`, plus a React 19 WCAG 2.1 AA Web Workbench ([`web/`](web/)) and unified stdio MCP server (`opendv mcp serve --profile project|state|parsing|all --capability read_only|agent_stage|steward_full`).
 
 ---
 
@@ -167,7 +167,7 @@ The React 19 Web Workbench ([`web/`](web/), governed by [`DESIGN.md`](DESIGN.md)
 
 ## 4. CLI Command Reference (`opendv`) & MCP Server
 
-All `72` subcommands across `13` groups are defined canonically in [`schemas/v2/cli-spec.json`](schemas/v2/cli-spec.json) and auto-documented in [`docs/16-cli-reference.md`](docs/16-cli-reference.md):
+All `76` subcommands across `13` groups are defined canonically in [`schemas/v2/cli-spec.json`](schemas/v2/cli-spec.json) and auto-documented in [`docs/16-cli-reference.md`](docs/16-cli-reference.md):
 
 | Command Group | Key Subcommands | Purpose |
 | :--- | :--- | :--- |
@@ -177,7 +177,7 @@ All `72` subcommands across `13` groups are defined canonically in [`schemas/v2/
 | `opendv model` | `spec`, `profile`, `verify`, `run` | Mode 1 stateless external-agent spec/profile (`--sidecar`, `--include-catalog-comments`)/real-row IR verification (`V1`–`V6b`) and Mode 2 autonomous CEGAR modeling runs ([Component Guide](docs/components/modeling/user-guide.md)). |
 | `opendv ontology` | `spec`, `glossary`, `ground`, `project`, `construct`, `answer`, `control`, `validate`, `commit`, `export`, `fibo-qa`, `fibo-sync` | Mode 1 stateless grounding & projection (`spec`, `glossary`, `ground --profile\|--doc`, `project`), Mode 2 cold-start glossary bootstrap/approve/reject/confirm, `GraphAOntology` construction via CAS `OntologyDelta`s, & FIBO Pack v2 drift auditing ([Component Guide](docs/components/grounding/user-guide.md)). |
 | `opendv vault` | `build`, `status`, `control`, `hold`, `horizon`, `logs`, `verify`, `waive` | Run the 3-Loop CEGAR `VaultSchemaIR v2.0` builder, inspect SSE logs, resolve steward holds, manage waivers & Horizon Critic checks. |
-| `opendv storage` | `compile`, `migrate`, `query`, `regenerate` | Lower verified `VaultSchemaIR v2.0` to any of the `11` Step-7 targets (`v7`), run sandbox/migrations, and issue guarded read-only SQL queries. |
+| `opendv storage` | `compile`, `export`, `migrate`, `query`, `regenerate` | Lower verified `VaultSchemaIR v2.0` to any of the `11` Step-7 targets (`v7`), export compiled DDL/dbt/bundle files, run sandbox/migrations, and issue guarded read-only SQL queries. |
 | `opendv agents` / `mcp` | `agents list\|inspect`, `mcp list\|register\|remove\|serve` | Manage built-in agent harnesses and launch the unified stdio MCP server (`opendv mcp serve --profile project\|state\|parsing\|all --capability read_only\|agent_stage\|steward_full`). |
 | `opendv secrets` / `settings` / `doctor` / `serve` | `secrets set\|list\|delete`, `settings show\|set\|models\|trust-workspace\|profile {list,set,delete,test}`, `doctor [--probe]`, `serve` | Manage user-global OS keyring secrets, CEGAR & modeling policies, connection profiles, trusted workspaces, system/harness readiness, and the `:8420` HTTP/SSE host. |
 
@@ -201,7 +201,7 @@ open-dv/
 │   ├── modeling/                  # Layer 3: DV 2.0 Modeling Engine (Mode 1/2, CEGAR loop, V7/V8 critics, sharding, steering)
 │   ├── service/                   # Layer 4: OpenDVService, streaming .opendv.zip v2 bundles & zip_guard, KeyringSecretStore, ParsingService & bridges
 │   ├── api/                       # Layer 5: FastAPI REST + SSE (:8420), loopback security guard, static UI host
-│   └── cli/                       # Layer 5: Unified Typer CLI (75 subcommands) + stdio MCP + schemas/v2 contract exporter
+│   └── cli/                       # Layer 5: Unified Typer CLI (76 subcommands) + stdio MCP + schemas/v2 contract exporter
 ├── .agents/skills/opendv-grounding/# External-agent SKILL.md for Mode 1 stateless ontology grounding & projection
 ├── .agents/skills/opendv-modeling/# External-agent SKILL.md for Mode 1 stateless DV 2.0 modeling
 ├── .agents/skills/opendv-parsing/ # External-agent SKILL.md for stateless document parsing & MCP --profile parsing

@@ -98,6 +98,7 @@ _CLI_HTTP_ROUTES: dict[str, tuple[str | None, str | None]] = {
     "parse validate": (None, None),
     "parse export": (None, None),
     "storage compile": ("POST", "/api/v1/projects/{project_id}/storage/compile"),
+    "storage export": ("GET", "/api/v1/projects/{project_id}/storage/targets/{target_id}/bundle"),
     "storage migrate": ("POST", "/api/v1/projects/{project_id}/storage/migrate"),
     "storage regenerate": ("POST", "/api/v1/projects/{project_id}/storage/regenerate"),
     "storage query": ("POST", "/api/v1/projects/{project_id}/storage/query"),

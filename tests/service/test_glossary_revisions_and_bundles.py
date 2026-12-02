@@ -46,10 +46,8 @@ from opendv.models.project_spi import (
 from opendv.models.sources import ColumnProfile, ConnectorConfigPayload, SourceProfile, TableIndexEntry, TableProfile
 from opendv.models.wire_dtos_discovery import ProjectInitReq
 from opendv.service._glossary_store import (
-    CATALOG_DESC_KEY_PREFIX,
     DRAFT_ARTIFACT_KEY,
     PATCH_ARTIFACT_KEY,
-    PINNED_KEY_PREFIX,
     clear_catalog_descriptions,
     confirm_imported_glossary_rev,
     get_latest_pinned_glossary,
@@ -117,10 +115,11 @@ def test_glossary_revision_guards_confirm_and_delete(tmp_path: Path) -> None:
     policy = ARTIFACT_KIND_POLICIES[ArtifactKind.PROJECT_GLOSSARY]
     assert policy.mutability == "mutable"
     assert policy.export_policy == "core_project_state"
-    assert PINNED_KEY_PREFIX == "pinned:"
-    assert DRAFT_ARTIFACT_KEY == "draft:active"
-    assert PATCH_ARTIFACT_KEY == "patch:active"
-    assert CATALOG_DESC_KEY_PREFIX == "catalog_desc:"
+    assert ARTIFACT_KIND_POLICIES[ArtifactKind.CATALOG_DESCRIPTIONS].scope == "source"
+    assert ARTIFACT_KIND_POLICIES[ArtifactKind.GLOSSARY_DRAFT].export_policy == "never"
+    assert ARTIFACT_KIND_POLICIES[ArtifactKind.GLOSSARY_PATCH].export_policy == "never"
+    assert DRAFT_ARTIFACT_KEY == "active"
+    assert PATCH_ARTIFACT_KEY == "active"
 
     svc = _make_projects_svc(tmp_path)
     proj = svc.init_project(
@@ -410,8 +409,8 @@ def test_bundle_roundtrip_pinned_glossaries_descriptions_and_security(tmp_path: 
     )
     with zipfile.ZipFile(zip_path, "r") as zf:
         names = set(zf.namelist())
-        assert "pinned_glossaries.json" in names
-        assert "catalog_descriptions.json" in names
+        assert "artifacts/project_glossary.json" in names
+        assert "artifacts/catalog_descriptions.json" in names
 
     svc_imp = _make_projects_svc(tmp_path / "imp")
     report = import_project_bundle(
@@ -432,15 +431,15 @@ def test_bundle_roundtrip_pinned_glossaries_descriptions_and_security(tmp_path: 
     anchor_yaml = "version: 1\ntmp: &a\n  x: 1\nterms: {}\n"
     anchor_sha = hashlib.sha256(anchor_yaml.encode("utf-8")).hexdigest()
     with zipfile.ZipFile(zip_path, "r") as zin, zipfile.ZipFile(bad_zip, "w") as zout:
-        raw_pins = json.loads(zin.read("pinned_glossaries.json").decode("utf-8"))
+        raw_pins = json.loads(zin.read("artifacts/project_glossary.json").decode("utf-8"))
         raw_pins[0]["payload"]["yaml_text"] = anchor_yaml
         raw_pins[0]["payload"]["glossary_sha256"] = anchor_sha
         if "content_sha256" in raw_pins[0]:
             raw_pins[0]["content_sha256"] = sha256_jcs(raw_pins[0]["payload"])
         new_pins_bytes = dumps_jcs_bytes(raw_pins) + b"\n"
         manifest = BundleManifest.model_validate_json(zin.read("manifest.json").decode("utf-8"))
-        manifest.entries["pinned_glossaries.json"] = manifest.entries[
-            "pinned_glossaries.json"
+        manifest.entries["artifacts/project_glossary.json"] = manifest.entries[
+            "artifacts/project_glossary.json"
         ].model_copy(
             update={
                 "sha256": hashlib.sha256(new_pins_bytes).hexdigest(),
@@ -448,7 +447,7 @@ def test_bundle_roundtrip_pinned_glossaries_descriptions_and_security(tmp_path: 
             }
         )
         for item in zin.infolist():
-            if item.filename == "pinned_glossaries.json":
+            if item.filename == "artifacts/project_glossary.json":
                 zout.writestr(item.filename, new_pins_bytes)
             elif item.filename == "manifest.json":
                 zout.writestr(item.filename, dumps_jcs_bytes(manifest.model_dump(mode="json")) + b"\n")

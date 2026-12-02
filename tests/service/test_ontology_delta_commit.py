@@ -1563,7 +1563,7 @@ def test_bundle_export_import_isolates_grounding_receipts(tmp_path: Path) -> Non
         mode="core_project_state",
     )
     with zipfile.ZipFile(bundle_path, "r") as zf:
-        assert "grounding_receipts.jsonl" in zf.namelist()
+        assert "artifacts/grounding_receipts.jsonl" in zf.namelist()
 
     imp_svc = _make_service(tmp_path / "imp")
     report = import_project_bundle(

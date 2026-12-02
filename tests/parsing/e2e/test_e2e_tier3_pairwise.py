@@ -523,9 +523,10 @@ def test_t3_07_core_bundle_offline_grounding_vault_helpers_and_source_binary_abs
 
     svc = OpenDVService(e2e_workspace.workspace, state_dir=e2e_workspace.state_dir)
     svc.import_bundle(GOLDEN_BUNDLE_PATH, conflict="fail", enforce_workspace_containment=False)
+    pdf_doc_id = next(d.doc_id for d in svc.list_document_maps("am-golden-w1") if d.format == "pdf")
 
     with pytest.raises(OpenDVError) as exc_info:
-        svc.get_document_pages("am-golden-w1", "src-7c0663dfb9")
+        svc.get_document_pages("am-golden-w1", pdf_doc_id)
     assert exc_info.value.error_code == ErrorCode.SOURCE_BINARY_ABSENT
 
     ground_resp = asyncio.run(
@@ -550,7 +551,7 @@ def test_t3_07_core_bundle_offline_grounding_vault_helpers_and_source_binary_abs
     cert_ir = svc.get_vault_ir("am-golden-w1")
     assert cert_ir is not None
 
-    pdf_map = next(dm for dm in vctx.document_maps if dm.doc_id == "src-7c0663dfb9")
+    pdf_map = next(dm for dm in vctx.document_maps if dm.doc_id == pdf_doc_id)
     p5_spec = pdf_map.pages[4]
     quote = "CONFIDENTIAL STEWARDSHIP EXCEPTION CLAUSE"
     base_draft = _draft_from_certified(cert_ir)
@@ -563,7 +564,7 @@ def test_t3_07_core_bundle_offline_grounding_vault_helpers_and_source_binary_abs
                     col_mappings=base_draft.hubs[0].source_bindings[0].col_mappings,
                     doc_citations=[
                         DocumentCitationRef(
-                            doc_id="src-7c0663dfb9",
+                            doc_id=pdf_doc_id,
                             page_number=5,
                             verbatim_quote=quote,
                             occurrence=1,

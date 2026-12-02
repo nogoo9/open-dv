@@ -64,27 +64,28 @@ def _pin_glossary(
     project_id: str,
     yaml_text: str,
     *,
-    rev_key: str = "v0001",
+    rev_key: str | None = None,
     provenance: str = "local_steward_pinned",
 ) -> PinnedGlossaryRevision:
+    from opendv.service._glossary_store import (
+        list_pinned_glossary_envelopes,
+        next_pinned_glossary_key,
+        save_pinned_glossary,
+    )
+
+    existing_pins = list_pinned_glossary_envelopes(svc.project_service, project_id)
+    next_key, parent_rev_id, parent_sha = next_pinned_glossary_key(existing_pins)
     loaded = load_glossary(glossary_text=yaml_text)
     pin = PinnedGlossaryRevision(
-        rev_key=rev_key,
+        rev_key=rev_key or next_key,
         glossary_sha256=loaded.sha256,
-        parent_sha256=None,
+        parent_sha256=parent_sha,
         approved_by="steward",
         approved_at_utc=datetime.now(tz=UTC).isoformat(),
         provenance=provenance,  # type: ignore[arg-type]
         yaml_text=yaml_text,
         term_count=len(loaded.document.terms),
     )
-    from opendv.service._glossary_store import (
-        list_pinned_glossary_envelopes,
-        save_pinned_glossary,
-    )
-
-    existing_pins = list_pinned_glossary_envelopes(svc.project_service, project_id)
-    parent_rev_id = existing_pins[-1].revision_id if existing_pins else None
     save_pinned_glossary(
         svc.project_service,
         project_id,
@@ -237,22 +238,20 @@ def test_collect_active_glossary_digests_precedence_and_provenance(tmp_path: Pat
     svc.update_project_settings("dig-p", ProjectSettingsPatchReq(glossary_yaml=_PROJECT_GLOSSARY_YAML))
     assert collect_active_glossary_digests(svc.project_service, "dig-p") == frozenset({proj_sha})
 
-    # Unverified imported pin must not be treated as verified active digest
+    # Unverified imported pin supersedes earlier settings pin on the same timeline
     _pin_glossary(
         svc,
         "dig-p",
         _PINNED_GLOSSARY_YAML,
-        rev_key="v0001",
         provenance="imported_unverified",
     )
     assert collect_active_glossary_digests(svc.project_service, "dig-p") == frozenset()
 
-    # Confirmed local pin supersedes project_glossary
+    # Confirmed local pin supersedes prior revision
     pin_sha = _pin_glossary(
         svc,
         "dig-p",
         _PINNED_GLOSSARY_YAML,
-        rev_key="v0002",
         provenance="local_steward_pinned",
     ).glossary_sha256.lower()
     assert collect_active_glossary_digests(svc.project_service, "dig-p") == frozenset({pin_sha})

@@ -34,9 +34,9 @@ from opendv.models.ontology_deltas import (
     RemoveTableBinding,
     SetDescription,
 )
+from opendv.models.grounding_ext import PinnedGlossaryRevision
 from opendv.models.json_hasher import sha256_jcs
 from opendv.models.project import (
-    ProjectGlossarySpec,
     ProjectSettingsPatchReq,
     RevisionMetadata,
     StagedCandidateSpec,
@@ -198,15 +198,15 @@ def test_project_glossary_lifecycle_validation_and_lease_guard(tmp_path: Path) -
     assert st4.active_glossary_sha256 == sha1
     revs = _glossary_revs(svc, "gloss-proj")
     assert len(revs) == 4
-    assert [ProjectGlossarySpec.model_validate(r.payload).active for r in revs] == [
+    assert [PinnedGlossaryRevision.model_validate(r.payload).active for r in revs] == [
         True,
         True,
         False,
         True,
     ]
-    cleared_payload = ProjectGlossarySpec.model_validate(revs[2].payload)
+    cleared_payload = PinnedGlossaryRevision.model_validate(revs[2].payload)
     assert cleared_payload.active is False
-    assert cleared_payload.sha256 == ""
+    assert cleared_payload.glossary_sha256 == ""
 
 
 def test_bundle_roundtrip_preserves_glossary_and_verifies_receipts(tmp_path: Path) -> None:
@@ -311,7 +311,10 @@ def test_bundle_roundtrip_preserves_glossary_and_verifies_receipts(tmp_path: Pat
     with zipfile.ZipFile(out_zip) as zf:
         assert "artifacts/project_glossary.json" in zf.namelist()
         gloss_json = json.loads(zf.read("artifacts/project_glossary.json").decode("utf-8"))
-        assert isinstance(gloss_json, list) and gloss_json[-1]["payload"]["sha256"] == sha2
+        assert (
+            isinstance(gloss_json, list)
+            and gloss_json[-1]["payload"]["glossary_sha256"] == sha2
+        )
 
     target_svc = _make_service(tmp_path / "imported")
     report = target_svc.import_bundle(out_zip, enforce_workspace_containment=False)

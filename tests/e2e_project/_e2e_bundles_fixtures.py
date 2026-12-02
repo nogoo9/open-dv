@@ -27,6 +27,33 @@ if TYPE_CHECKING:
     from tests.e2e_project.conftest import E2EProjectWorkspace
 
 
+def artifact_envelope_dict(
+    kind: str,
+    key: str,
+    payload: Any,
+    *,
+    revision_id: str | None = None,
+    wave_id: str | None = "wave-1",
+    is_active: bool = True,
+) -> dict[str, Any]:
+    """Build a canonical v2 ArtifactEnvelope dict with JCS SHA-256."""
+    digest = jcs_sha256(payload)
+    return {
+        "revision_id": revision_id or f"{kind}:{key}:{digest[:12]}",
+        "kind": kind,
+        "key": key,
+        "wave_id": wave_id,
+        "parent_rev_id": None,
+        "content_sha256": digest,
+        "payload": payload,
+        "input_provenance": None,
+        "attachment_ref": None,
+        "metadata": {"actor": "system", "reason": "fixture"},
+        "is_active": is_active,
+        "created_at": datetime.now(tz=UTC).isoformat(),
+    }
+
+
 def _canonical_json(obj: Any) -> Any:
     if isinstance(obj, dict):
         return {
@@ -100,15 +127,7 @@ def build_minimal_bundle_v2(
         )
         + b"\n",
         "wave_pinned_revisions.json": b"[]\n",
-        "tables_index.json": b"[]\n",
-        "profile.json": b"[]\n",
-        "document_map.json": b"[]\n",
         "source_digests.json": b"{}\n",
-        "vault_waivers.json": b"[]\n",
-        "external_mcp_receipts.jsonl": b"",
-        "ocr_receipts.jsonl": b"",
-        "grounding_receipts.jsonl": b"",
-        "audit.jsonl": b"",
     }
     if include_target_manifest or target_manifest_override is not None:
         tm_obj = (
