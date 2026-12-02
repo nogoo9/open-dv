@@ -35,7 +35,7 @@ from opendv.models.sources import SourceProfile, TableProfile
 from opendv.models.wire_dtos_discovery import ClientAdditiveOp, RunStateResp
 from opendv.project.core.service import ProjectService
 from opendv.project.spi import RuntimeCoordinationStore
-from opendv.service._glossary_store import get_latest_pinned_glossary
+from opendv.service._glossary_store import get_active_glossary, get_latest_pinned_glossary
 from opendv.service._mcp_grounding_helpers import resolve_active_base_source
 from opendv.service._mcp_receipt_helpers import mint_receipts_for_response
 from opendv.service._mcp_tool_helpers import CachedGroundingSnapshot, compute_overlay_sha256
@@ -104,7 +104,7 @@ def should_trigger_phase_a(
     matcher: FiboPackQueryAdapter,
 ) -> bool:
     """Determine whether Step 4 must enter Phase-A glossary bootstrap hold before Phase B."""
-    latest_pin = get_latest_pinned_glossary(project_service, project_id)
+    latest_pin = get_active_glossary(project_service, project_id)
     if latest_pin is not None:
         if latest_pin.provenance == "imported_unverified":
             raise OpenDVError(

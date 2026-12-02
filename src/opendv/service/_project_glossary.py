@@ -276,6 +276,25 @@ def confirm_imported_glossary_rev(
         return confirmed_pin
 
 
+def has_pinned_glossary_workflow(
+    project_service: ProjectService,
+    project_id: str,
+    *,
+    domain_mode: str = "fibo",
+) -> bool:
+    """Return True when the active glossary revision requires Phase-B grounding."""
+    envs = list_pinned_glossary_envelopes(project_service, project_id)
+    if not envs or envs[-1].payload is None:
+        return False
+    latest = PinnedGlossaryRevision.model_validate(envs[-1].payload)
+    if not latest.active:
+        return False
+    if domain_mode != "fibo":
+        return True
+    reason = str(envs[-1].metadata.reason or "").strip()
+    return reason != "project_glossary:set"
+
+
 def with_glossary_head(
     state: ProjectState, glossary: PinnedGlossaryRevision | None
 ) -> ProjectState:
@@ -296,6 +315,7 @@ __all__ = [
     "ensure_no_active_lease",
     "get_active_glossary",
     "get_latest_pinned_glossary",
+    "has_pinned_glossary_workflow",
     "list_pinned_glossaries",
     "list_pinned_glossary_envelopes",
     "next_pinned_glossary_key",

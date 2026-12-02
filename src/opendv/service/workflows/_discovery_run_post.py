@@ -25,7 +25,7 @@ from opendv.models.wire_dtos_discovery import (
 )
 from opendv.project.core.service import ProjectService
 from opendv.project.spi import RuntimeCoordinationStore
-from opendv.service._glossary_store import get_latest_pinned_glossary
+from opendv.service._glossary_store import has_pinned_glossary_workflow
 from opendv.service._mcp_tools import coord_propose_ontology_delta
 from opendv.service.parsing_svc import ParsingService
 from opendv.service.secrets import KeyringSecretStore
@@ -251,8 +251,14 @@ async def initialize_step4_broker(
     from opendv.service.external_mcp import ExternalMcpGateway
     from opendv.service.mcp_broker import JobMcpBroker
 
-    latest_pin = await asyncio.to_thread(get_latest_pinned_glossary, project_service, project_id)
-    eff_phase_b = phase_b or (latest_pin is not None)
+    view = await asyncio.to_thread(project_service.get_project_view, project_id)
+    has_pin_flow = await asyncio.to_thread(
+        has_pinned_glossary_workflow,
+        project_service,
+        project_id,
+        domain_mode=view.settings_snapshot.domain_mode,
+    )
+    eff_phase_b = phase_b or has_pin_flow
     ref_source = await asyncio.to_thread(
         build_reference_knowledge_source,
         project_service,

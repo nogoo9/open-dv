@@ -257,3 +257,33 @@ def test_collect_active_glossary_digests_precedence_and_provenance(tmp_path: Pat
     assert collect_active_glossary_digests(svc.project_service, "dig-p") == frozenset({pin_sha})
     hist = collect_active_glossary_digests(svc.project_service, "dig-p", include_historical=True)
     assert hist == frozenset({pin_sha, proj_sha})
+
+
+def test_has_pinned_glossary_workflow_distinguishes_settings_supplement_from_bootstrap_pin(
+    tmp_path: Path,
+) -> None:
+    from opendv.service._project_glossary import has_pinned_glossary_workflow
+
+    svc = _make_service(tmp_path)
+    svc.init_project(ProjectInitReq(project_id="fibo-s", domain_namespace="fin", domain_mode="fibo"))
+    assert has_pinned_glossary_workflow(svc.project_service, "fibo-s", domain_mode="fibo") is False
+
+    # Settings glossary supplement on FIBO mode must not force Phase-B grounding reranker
+    svc.update_project_settings(
+        "fibo-s", ProjectSettingsPatchReq(glossary_yaml=_PROJECT_GLOSSARY_YAML)
+    )
+    assert has_pinned_glossary_workflow(svc.project_service, "fibo-s", domain_mode="fibo") is False
+    # Arbitrary/glossary domain mode still runs Phase-B grounding when active glossary exists
+    assert (
+        has_pinned_glossary_workflow(svc.project_service, "fibo-s", domain_mode="arbitrary")
+        is True
+    )
+    # Clearing glossary disables workflow trigger across all modes
+    svc.update_project_settings("fibo-s", ProjectSettingsPatchReq(glossary_yaml=None))
+    assert (
+        has_pinned_glossary_workflow(svc.project_service, "fibo-s", domain_mode="arbitrary")
+        is False
+    )
+    # Formal steward pin triggers Phase-B workflow even in FIBO mode
+    _pin_glossary(svc, "fibo-s", _PINNED_GLOSSARY_YAML, provenance="local_steward_pinned")
+    assert has_pinned_glossary_workflow(svc.project_service, "fibo-s", domain_mode="fibo") is True
