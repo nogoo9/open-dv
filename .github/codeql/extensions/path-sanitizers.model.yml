@@ -1,0 +1,9 @@
+extensions:
+  - addsTo:
+      pack: codeql/python-all
+      extensible: barrierModel
+    data:
+      - ["opendv.models._security_guards", "Member[validate_containment].ReturnValue", "path-injection"]
+      - ["opendv.models._security_guards", "Member[validate_containment].Argument[1]", "path-injection"]
+      - ["opendv.models._security_guards", "Member[reject_symlinks_on_path_and_ancestors].Argument[0]", "path-injection"]
+      - ["opendv.models._security_guards", "Member[safe_open_no_follow].Argument[0]", "path-injection"]

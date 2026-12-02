@@ -1,0 +1,4 @@
+name: "Open-DV CodeQL Config"
+disable-default-queries: false
+extension-packs:
+  - ./.github/codeql/extensions
