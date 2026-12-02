@@ -264,7 +264,7 @@ def test_f08_t1_cli_root_help_and_spec_register_parse_group_13_entries_75_subcom
     cli_runner: Callable[..., Any],
     e2e_workspace: E2EWorkspace,
 ) -> None:
-    """Top-level `opendv --help` and `build_cli_spec()` expose 13 entries / 75 subcommands."""
+    """Top-level `opendv --help` and `build_cli_spec()` expose 13 entries / 76 subcommands."""
     from opendv.cli.export_contracts import build_cli_spec
 
     res = cli_runner(["--help"], expect_json=False)
@@ -275,7 +275,7 @@ def test_f08_t1_cli_root_help_and_spec_register_parse_group_13_entries_75_subcom
     subcommands = spec["subcommands"]
     top_entries = {cmd["path"][0] for cmd in subcommands}
     assert len(top_entries) == 13
-    assert len(subcommands) == 75
+    assert len(subcommands) == 76
     assert "parse" in top_entries
 
     by_path = {" ".join(cmd["path"]): cmd for cmd in subcommands}
