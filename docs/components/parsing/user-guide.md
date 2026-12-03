@@ -2,11 +2,19 @@
 
 > **Component README:** [`README.md`](README.md) · **Contributor Guide:** [`contributor-guide.md`](contributor-guide.md) · **Architecture Design:** [`unstructured-parsing-engine.md`](../../designs/unstructured-parsing-engine.md) · **External Agent Skill:** [`SKILL.md`](../../../.agents/skills/opendv-parsing/SKILL.md) · **Full CLI Reference:** [`16-cli-reference.md`](../../16-cli-reference.md)
 
-The Open-DV Unstructured Parsing Engine (`src/opendv/parsing/` + `src/opendv/service/parsing_svc.py`) provides deterministic, layout-aware ingestion for `.pdf`, `.docx`, `.md`/`.markdown`, and `.txt` documents across standalone CLI (`opendv parse`), inbound MCP (`opendv mcp serve --profile parsing|all`), pure Python SPI callers, and integrated `open-dv` Steps 2–7 grounding and Data Vault 2.0 modeling workflows.
+**`opendv.parsing`** extracts clean page text, structured headings/tables (`ParsedDocumentIR`), PII-redacted page PNGs, and DuckDB-ready `ChunkRecord` JSONL from local `.pdf`, `.docx`, `.md`/`.markdown`, and `.txt` files.
+
+Run a quick 3-command check right away:
+
+```bash
+uv run opendv --json parse inspect data/public_am/am_custody_and_voting_guide.pdf
+uv run opendv --json parse extract data/public_am/am_custody_and_voting_guide.pdf --pages 1-2 --out doc_ir.json
+uv run opendv --json parse export doc_ir.json --target chunks --format jsonl --out chunks.jsonl
+```
 
 ## Table of Contents
 
-1. [Big Picture: Platform Flow, Sink Isolation & IR Contracts](#1-big-picture-platform-flow-sink-isolation--ir-contracts)
+1. [How Parsing & PII Redaction Work](#1-how-parsing--pii-redaction-work)
 2. [Choosing Your Workflow](#2-choosing-your-workflow)
 3. [Prerequisites & Setup](#3-prerequisites--setup)
 4. [Complete Configuration & Parameter Reference](#4-complete-configuration--parameter-reference)
@@ -16,39 +24,25 @@ The Open-DV Unstructured Parsing Engine (`src/opendv/parsing/` + `src/opendv/ser
 
 ---
 
-## 1. Big Picture: Platform Flow, Sink Isolation & IR Contracts
+## 1. How Parsing & PII Redaction Work
 
-### 1.1 Where `opendv.parsing` Sits in the 5-Layer DAG
-
-```text
-Layer 5: cli / api          (opendv parse ... & opendv mcp serve --profile project|state|parsing|all --capability ...)
-   │
-Layer 4: service            (ParsingService, resolve_local_source_blob, _mcp_parse_tools, Steps 2-6 bridges)
-   │
-Layer 3: agents | modeling  (Consumes DocumentMap & PageTextView via VerifierContext; zero parsing imports)
-   │
-Layer 2: parsing            <── THIS COMPONENT: Pure SPI core (LiteParse, DOCX, MD/TXT, Pillow, Projectors)
-         │  peers: sources | grounding | verifier | storage (ZERO cross-imports with parsing)
-Layer 1: models             (SourceBlob, ParsedDocumentIR, ChunkRecord, OcrBox, pii_tokenizer.py)
-```
+`opendv.parsing` keeps **raw exact text** intact for quote/citation verification (`Gate V4`), while producing **redacted copies** (`<MASKED_PII>` text and `Pillow` opaque page blackouts) whenever output leaves to an agent or MCP tool (`MODEL_EGRESS`):
 
 ```mermaid
 flowchart LR
-    IN["Local File / file:// URI<br/>(.pdf, .docx, .md, .txt)"] --> GUARD["Layer 4: resolve_local_source_blob<br/>(Symlinks, Containment, 250 MiB Cap)"]
-    GUARD --> PARSE["Layer 2: FormatParser SPI<br/>(LiteParsePdfParser | DocxParser | MarkdownTextParser)"]
+    IN["Local File / file:// URI<br/>(.pdf, .docx, .md, .txt)"] --> GUARD["Path &amp; Size Guard<br/>(No symlinks, &lt;= 250 MiB)"]
+    GUARD --> PARSE["Format Parser<br/>(PDF via LiteParse | DOCX | MD/TXT)"]
     PARSE --> IR["Canonical ParsedDocumentIR<br/>(pages[] + outline[] + blocks[] + provenance)"]
-    IR --> SINK{"SinkClass?"}
-    SINK -->|"LOCAL_HUMAN_IO"| RAW["Raw Text / Unredacted View<br/>(--approve-scan for scanned PDFs)"]
-    SINK -->|"MODEL_EGRESS"| MASK["Redacted IR Copy / Projections /<br/>Pillow BBox Blackout (+ optional OCR)"]
-    MASK --> PROJ["Projectors<br/>(DocumentMap | Markdown | ChunkRecord JSONL)"]
+    IR --> SINK{"Destination"}
+    SINK -->|"Local Human Viewing"| RAW["Raw Text / Unredacted View<br/>(--approve-scan for scanned PDFs)"]
+    SINK -->|"Agent / MCP Export"| MASK["Redacted IR Copy / Projections /<br/>Pillow Blackout (+ optional OCR)"]
+    MASK --> PROJ["Exports<br/>(DocumentMap | Markdown | ChunkRecord JSONL)"]
 ```
 
-### 1.2 Sink Isolation & Core Data Contracts
-
-- **`SourceBlob`:** Context-managed path or closed temp-spool handle (`250 MiB` default cap) keeping large files out of Python heap RAM.
-- **`ParsedDocumentIR`:** Separates immutable `pages[]` (`PageSlice` with 1-based `page_number`, `slice_kind`, `canonical_text`, `canonical_text_sha256`, `needs_ocr`, `extracted_via`) from `outline[]` (`DocumentOutlineNode`), ordered `blocks[]` (`DocumentBlock` with `PageSpan` and clamped `[0.0, 1.0]` `NormalizedBBox`), and `ParseProvenance`.
-- **`ChunkRecord`:** Fixed-key DuckDB-safe JSONL substrate (`chunk_id`, `doc_sha256`, `format_id`, `page_number`, `slice_kind`, `canonical_text_sha256`, `heading_path`, `block_id`, `block_kind`, `reading_order`, `text`, `char_start`, `char_end`, `bbox_json`, `table_json`, `redacted`) emitted without `exclude_none=True`.
-- **`LOCAL_HUMAN_IO` vs. `MODEL_EGRESS`:** Local CLI and direct Python calls default to `redaction="off"` (`--redact` opt-in). Outbound agent paths (`opendv mcp serve --profile parsing`, `DocumentMapProjector` for `ProfileBundle`, Steps 3–4 scout tools) enforce `MODEL_EGRESS` (`redaction="on"`), returning redacted IR copies or masked projections without mutating internal raw parses needed by Gate `V4`.
+- **`SourceBlob` & Size Cap:** Streams files safely up to `250 MiB` (`262,144,000` bytes).
+- **`ParsedDocumentIR`:** Separates raw `pages[]` (1-based `page_number`, `canonical_text`, `canonical_text_sha256`) from `outline[]`, ordered `blocks[]` (`heading`, `paragraph`, `table`), and `ParseProvenance`.
+- **`ChunkRecord` JSONL:** Fixed-key records readable directly via `duckdb.sql("SELECT * FROM read_ndjson('chunks.jsonl')")`.
+- **`LOCAL_HUMAN_IO` vs. `MODEL_EGRESS`:** CLI commands keep raw text by default (`--redact` opts in); MCP tools (`opendv mcp serve`) enforce redaction by default (`--allow-unredacted` requires `--capability steward_full`).
 
 ---
 

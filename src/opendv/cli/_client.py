@@ -599,3 +599,16 @@ class CliClient(CliProjectMixin):
         else:
             self.service().detach_source(project_id, source_id)
         return {"deleted": True, "project_id": project_id, "source_id": source_id}
+
+    def export_storage_target(
+        self,
+        project_id: str,
+        target_id: str,
+        *,
+        out_path: Path,
+        as_zip: bool = False,
+    ) -> dict[str, Any]:
+        """Export compiled DDL/SQL/dbt artifacts for a target as files or a zip archive."""
+        from opendv.cli._storage_export_cli import run_storage_export
+
+        return run_storage_export(self, project_id, target_id, out_path=out_path, as_zip=as_zip)

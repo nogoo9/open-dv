@@ -31,7 +31,7 @@ from opendv.models.sources import SourceProfile, TableProfile
 from opendv.project.core.service import ProjectService
 from opendv.project.spi import RuntimeCoordinationStore
 from opendv.service._glossary_store import (
-    get_latest_pinned_glossary,
+    get_active_glossary,
     list_catalog_description_bundles,
 )
 from opendv.service._mcp_ports import (
@@ -42,10 +42,7 @@ from opendv.service._mcp_ports import (
 )
 from opendv.service.secrets import KeyringSecretStore
 from opendv.service.workflows._containment_projection import get_or_compute_project_containment
-from opendv.service.workflows._ontology_knowledge_ctx import (
-    build_reference_knowledge_source,
-    load_latest_project_glossary,
-)
+from opendv.service.workflows._ontology_knowledge_ctx import build_reference_knowledge_source
 from opendv.sources.clustering import cluster_tables
 from opendv.sources.containment import compute_pk_containment_overlaps_with_diagnostics
 
@@ -138,8 +135,8 @@ def load_catalog_bundles_from_port(
 def resolve_latest_pinned_glossary(
     project_service: ProjectService, project_id: str
 ) -> PinnedGlossaryRevision | None:
-    """Return most recent PinnedGlossaryRevision via ProjectService, or None."""
-    return get_latest_pinned_glossary(project_service, project_id)
+    """Return active PinnedGlossaryRevision via ProjectService, or None."""
+    return get_active_glossary(project_service, project_id)
 
 
 def resolve_active_glossary_labels(
@@ -147,14 +144,10 @@ def resolve_active_glossary_labels(
     project_id: str,
     fallback_source: KnowledgeSource | None = None,
 ) -> frozenset[str]:
-    """Return active glossary labels from pinned/project glossary or fallback source."""
+    """Return active glossary labels from active project glossary or fallback source."""
     pin = resolve_latest_pinned_glossary(project_service, project_id)
     if pin is not None:
         loaded = load_glossary(glossary_text=pin.yaml_text)
-        return frozenset(spec.label for spec in loaded.document.terms.values() if spec.label)
-    proj_gloss = load_latest_project_glossary(project_service, project_id)
-    if proj_gloss is not None and proj_gloss.active:
-        loaded = load_glossary(glossary_text=proj_gloss.glossary_yaml)
         return frozenset(spec.label for spec in loaded.document.terms.values() if spec.label)
     labels = getattr(fallback_source, "glossary_labels", None)
     return frozenset(labels) if labels else frozenset()
@@ -169,7 +162,7 @@ def resolve_active_base_source(
     bm25_matcher: Bm25MatcherPort | None = None,
     allow_unverified_as_draft: bool = True,
 ) -> KnowledgeSource:
-    """Resolve active reference KnowledgeSource (pinned > project glossary, domain_mode aware)."""
+    """Resolve active reference KnowledgeSource (domain_mode aware)."""
     if fibo_source is not None:
         return fibo_source
     eff_settings = (
@@ -179,12 +172,10 @@ def resolve_active_base_source(
     )
     pin = resolve_latest_pinned_glossary(project_service, project_id)
     if pin is None and eff_settings.domain_mode == "glossary":
-        proj_gloss = load_latest_project_glossary(project_service, project_id)
-        if proj_gloss is None or not proj_gloss.active:
-            raise OpenDVError(
-                f"Project '{project_id}' requires a pinned glossary before grounding.",
-                error_code=ErrorCode.ONT_EVO_CONTRACT_VIOLATION,
-            )
+        raise OpenDVError(
+            f"Project '{project_id}' requires a pinned glossary before grounding.",
+            error_code=ErrorCode.ONT_EVO_CONTRACT_VIOLATION,
+        )
     return build_reference_knowledge_source(
         project_service,
         project_id,

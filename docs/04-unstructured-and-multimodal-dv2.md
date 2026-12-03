@@ -8,9 +8,9 @@
 > **Companion Specifications:**
 > - [01 — Core Architecture, Entity Specifications, and Methodology Standards](01-core-modelling-spec.md)
 > - [02 — Schema Stability, Cold-Start Extensibility, and Evolution Mechanics](02-schema-stability-and-evolution.md)
-> - [03 — Automated Verification Gates and `dv-firstmate` Swarm Architecture](03-verification-and-agentic-architecture.md)
+> - [03 — Automated Verification Gates and `dv-firstmate` Swarm Architecture](archive/legacy-v1/03-verification-and-agentic-architecture.md)
 > - [05 — ELM Calculus, Mathematical Formulations, and Reference Algorithms (`A.1`–`A.9`)](05-elm-calculus-and-reference-algorithms.md)
-> - [HTML Reference Guide (`docs/references/No-Mistake-Agentic-Data-Vault-2.0-Complete-Design-and-Implementation-Guide.html`)](references/No-Mistake-Agentic-Data-Vault-2.0-Complete-Design-and-Implementation-Guide.html)
+> - [HTML Reference Guide (`docs/references/No-Mistake-Agentic-Data-Vault-2.0-Complete-Design-and-Implementation-Guide.html`)](archive/references/No-Mistake-Agentic-Data-Vault-2.0-Complete-Design-and-Implementation-Guide.html)
 
 ---
 

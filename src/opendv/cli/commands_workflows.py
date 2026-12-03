@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import uuid
+from pathlib import Path
 from typing import Annotated, Any
 
 import typer
@@ -455,11 +456,15 @@ def storage_compile(
     dbt_dialect: Annotated[str, typer.Option("--dbt-dialect")] = "duckdb",
     verify_runtime: Annotated[bool, typer.Option("--verify-runtime")] = False,
     wave: WaveOpt = None,
+    out: Annotated[
+        Path | None,
+        typer.Option("--out", help="Optional output directory to copy compiled DDL artifacts."),
+    ] = None,
 ) -> None:
     """Compile CertifiedVaultIR into target SQL/dbt/Databricks/Iceberg bundles."""
-    run_cli_action(
-        ctx,
-        lambda c: c.compile_storage(
+
+    def _run(client: CliClient) -> Any:
+        compiled = client.compile_storage(
             project,
             StorageCompileReq(
                 target_id=target,
@@ -467,7 +472,31 @@ def storage_compile(
                 verify_runtime=verify_runtime,
                 wave_id=wave,
             ),
-        ),
+        )
+        if out is not None:
+            targets = compiled if isinstance(compiled, list) else [compiled]
+            for item in targets:
+                dest = out / item.target_id if isinstance(compiled, list) else out
+                client.export_storage_target(project, item.target_id, out_path=dest, as_zip=False)
+        return compiled
+
+    run_cli_action(ctx, _run)
+
+
+@storage_app.command("export")
+def storage_export(
+    ctx: typer.Context,
+    project: ProjectOpt,
+    target: Annotated[str, typer.Option("--target", help="Target id to export.")],
+    out: Annotated[Path, typer.Option("--out", help="Output directory or .zip file path.")],
+    as_zip: Annotated[
+        bool, typer.Option("--zip", help="Write a .zip archive instead of a directory.")
+    ] = False,
+) -> None:
+    """Export compiled target DDL, SQL, dbt, or manifest artifacts."""
+    run_cli_action(
+        ctx,
+        lambda c: c.export_storage_target(project, target, out_path=out, as_zip=as_zip),
     )
 
 

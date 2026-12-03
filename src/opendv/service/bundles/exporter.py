@@ -1,4 +1,4 @@
-"""Portable .opendv.zip exporter supporting core_project_state and full_demo modes."""
+"""Portable canonical v2 .opendv.zip exporter (core_project_state or full_demo)."""
 
 from __future__ import annotations
 
@@ -19,6 +19,7 @@ from opendv.models.project import (
     BundleEntryDigest,
     BundleManifest,
     BundleProjectSnapshot,
+    validate_project_id,
 )
 from opendv.models.project_spi import (
     ARTIFACT_KIND_POLICIES,
@@ -27,15 +28,10 @@ from opendv.models.project_spi import (
     LeaseRecord,
     WavePinOp,
 )
-from opendv.models.sources import DocumentMap, SourceProfile
 from opendv.project._os.acl import replace_with_retry
 from opendv.project.core.service import ProjectService
 from opendv.project.spi import RuntimeCoordinationStore
-from opendv.service.bundles._bundle_artifacts import (
-    ARTIFACT_BUNDLE_GROUP_FILE,
-    ARTIFACT_TO_LEGACY_KIND,
-    safe_archive_segment,
-)
+from opendv.service.bundles._bundle_artifacts import ARTIFACT_BUNDLE_GROUP_FILE
 from opendv.service.bundles.zip_guard import (
     CHUNK_SIZE,
     MAX_BUNDLE_ENTRIES,
@@ -45,21 +41,8 @@ from opendv.service.bundles.zip_guard import (
     safe_open_no_follow,
     validate_archive_member,
 )
-from opendv.sources.clustering import build_table_index_entries
 
 BundleMode = Literal["core_project_state", "full_demo"]
-
-_REV_ARRAY_FILENAMES: dict[str, str] = {
-    "evolution_lock": "evolution_locks.json",
-    "horizon_assumption": "horizon_assumptions.json",
-    "concept_memory": "concept_memory.json",
-    "staged_candidate": "staged_candidates.json",
-    "ontology_proposal": "ontology_proposals.json",
-    "project_glossary": "project_glossary.json",
-    "ontology_waiver": "ontology_waivers.json",
-    "pinned_glossary": "pinned_glossaries.json",
-    "catalog_descriptions": "catalog_descriptions.json",
-}
 
 
 def _json_bytes(obj: Any) -> bytes:
@@ -81,20 +64,6 @@ def _sanitized_source_summary(src: Any) -> Any:
     return src
 
 
-def _legacy_rev_envelope(art: ArtifactEnvelope) -> dict[str, Any]:
-    legacy_kind = ARTIFACT_TO_LEGACY_KIND.get(art.kind, str(art.kind))
-    return {
-        "revision_id": art.revision_id,
-        "rev_kind": legacy_kind,
-        "rev_key": art.key,
-        "parent_rev_id": art.parent_rev_id,
-        "content_sha256": art.content_sha256,
-        "payload": dict(art.payload or {}),
-        "metadata": art.metadata.model_dump(mode="json"),
-        "created_at": art.created_at,
-    }
-
-
 def _collect_duckdb_files(
     project_id: str,
     rt_dir: Path,
@@ -109,15 +78,10 @@ def _collect_duckdb_files(
     rt_stops = build_stop_roots([rt_dir])
     reject_symlinks_on_path_and_ancestors(duck_dir, stop_roots=rt_stops)
 
+    clean_pid = validate_project_id(project_id)
     collected: list[tuple[str, Path, int]] = []
-    primary_db = duck_dir / f"{project_id}.duckdb"
-    fallback_db = duck_dir / "demo_vault.duckdb"
-    db_file = (
-        primary_db
-        if primary_db.is_file()
-        else (fallback_db if fallback_db.is_file() else None)
-    )
-    if db_file is not None:
+    db_file = duck_dir / f"{clean_pid}.duckdb"
+    if db_file.is_file():
         collected.append((f"targets/duckdb_local/{db_file.name}", db_file, zipfile.ZIP_STORED))
     tm = duck_dir / "target_manifest.json"
     if tm.is_file():
@@ -152,13 +116,19 @@ def _stream_into_zip(
     )
 
 
-def _unique_legacy_path(prefix: str, art: ArtifactEnvelope, existing: dict[str, bytes]) -> str:
-    base_seg = safe_archive_segment(art.key if art.key != "default" else art.revision_id)
-    candidate = f"{prefix}/{base_seg}.json"
-    if candidate not in existing:
-        return candidate
-    rev_seg = safe_archive_segment(art.revision_id)
-    return f"{prefix}/{rev_seg}.json"
+def _should_export_artifact(art: ArtifactEnvelope, mode: BundleMode) -> bool:
+    ep = ARTIFACT_KIND_POLICIES[art.kind].export_policy
+    if ep == "never":
+        return False
+    if mode != "full_demo" and ep != "core_project_state":
+        return False
+    return not (
+        art.kind == ArtifactKind.CATALOG_DESCRIPTIONS
+        and (
+            not art.is_active
+            or (isinstance(art.payload, Mapping) and art.payload.get("_cleared") is True)
+        )
+    )
 
 
 def export_project_bundle(
@@ -172,7 +142,7 @@ def export_project_bundle(
     created_at: str | None = None,
     stop_roots: Sequence[Path] = (),
 ) -> tuple[Path, BundleManifest]:
-    """Export a project as an archive-safe .opendv.zip bundle (core_project_state or full_demo)."""
+    """Export a project as an archive-safe canonical v2 .opendv.zip bundle."""
     _ = project_dir
     export_lease: LeaseRecord | None = None
     pins: list[WavePinOp] = []
@@ -202,58 +172,15 @@ def export_project_bundle(
 
     try:
         sources = [_sanitized_source_summary(s) for s in view.sources]
-        exported_artifacts = [
-            art
-            for art in all_artifacts
-            if (
-                mode == "full_demo"
-                or ARTIFACT_KIND_POLICIES[art.kind].export_policy == "core_project_state"
-            )
-            and not (
-                art.kind == ArtifactKind.PROJECT_GLOSSARY
-                and (
-                    art.key.startswith(("draft:", "patch:"))
-                    or (
-                        art.key.startswith("catalog_desc:")
-                        and (
-                            not art.is_active
-                            or (
-                                isinstance(art.payload, Mapping)
-                                and art.payload.get("_cleared") is True
-                            )
-                        )
-                    )
-                )
-            )
-        ]
+        exported_artifacts = [art for art in all_artifacts if _should_export_artifact(art, mode)]
         exported_rev_ids = {art.revision_id for art in exported_artifacts}
 
-        # Derive source profiles, document maps, and attachment digests from all_artifacts
-        profiles_by_src: dict[str, SourceProfile] = {}
-        doc_maps_by_src: dict[str, DocumentMap] = {}
         binary_sha_by_src: dict[str, str] = {}
         for art in all_artifacts:
-            if art.kind == ArtifactKind.SOURCE_PROFILE and art.payload is not None and (
-                art.is_active or art.key not in profiles_by_src
-            ):
-                profiles_by_src[art.key] = SourceProfile.model_validate(art.payload)
-            elif art.kind == ArtifactKind.DOCUMENT_MAP and art.payload is not None and (
-                art.is_active or art.key not in doc_maps_by_src
-            ):
-                doc_maps_by_src[art.key] = DocumentMap.model_validate(art.payload)
-            elif art.kind == ArtifactKind.SOURCE_ATTACHMENT and (
+            if art.kind == ArtifactKind.SOURCE_ATTACHMENT and (
                 art.is_active or art.key not in binary_sha_by_src
             ):
                 binary_sha_by_src[art.key] = art.content_sha256
-
-        profiles = [profiles_by_src[k].model_dump(mode="json") for k in sorted(profiles_by_src)]
-        document_maps = [
-            doc_maps_by_src[k].model_dump(mode="json") for k in sorted(doc_maps_by_src)
-        ]
-        tables_index: list[dict[str, Any]] = []
-        for src_id in sorted(profiles_by_src):
-            for entry in build_table_index_entries(profiles_by_src[src_id].tables, src_id):
-                tables_index.append(entry.model_dump(mode="json"))
 
         source_digests: dict[str, dict[str, Any]] = {
             src.source_id: {
@@ -265,56 +192,9 @@ def export_project_bundle(
 
         memory_entries: dict[str, bytes] = {}
         grouped_artifacts: dict[str, list[dict[str, Any]]] = {}
-        vault_waivers: list[dict[str, Any]] = []
-        grouped_revs: dict[str, list[dict[str, Any]]] = {k: [] for k in _REV_ARRAY_FILENAMES}
-        mcp_receipts: list[dict[str, Any]] = []
-        ocr_receipts: list[dict[str, Any]] = []
-        grounding_receipts: list[dict[str, Any]] = []
-        audit_logs: list[dict[str, Any]] = []
-        revision_keys: list[str] = []
-
         for art in exported_artifacts:
             group_path = ARTIFACT_BUNDLE_GROUP_FILE[art.kind]
             grouped_artifacts.setdefault(group_path, []).append(art.model_dump(mode="json"))
-
-            legacy_kind = ARTIFACT_TO_LEGACY_KIND.get(art.kind, str(art.kind))
-            if art.kind == ArtifactKind.ONTOLOGY:
-                revision_keys.append(f"{legacy_kind}:{art.key}")
-                memory_entries[_unique_legacy_path("versions", art, memory_entries)] = _json_bytes(
-                    _legacy_rev_envelope(art)
-                )
-            elif art.kind == ArtifactKind.VAULT_IR:
-                revision_keys.append(f"{legacy_kind}:{art.key}")
-                memory_entries[_unique_legacy_path("waves", art, memory_entries)] = _json_bytes(
-                    _legacy_rev_envelope(art)
-                )
-            elif art.kind == ArtifactKind.VAULT_WAIVER:
-                revision_keys.append(f"{legacy_kind}:{art.key}")
-                vault_waivers.append(_legacy_rev_envelope(art))
-            elif art.kind == ArtifactKind.PROJECT_GLOSSARY and art.key.startswith("pinned:"):
-                raw_k = art.key.removeprefix("pinned:")
-                revision_keys.append(f"pinned_glossary:{raw_k}")
-                grouped_revs["pinned_glossary"].append(
-                    _legacy_rev_envelope(art) | {"rev_kind": "pinned_glossary", "rev_key": raw_k}
-                )
-            elif art.kind == ArtifactKind.PROJECT_GLOSSARY and art.key.startswith("catalog_desc:"):
-                raw_k = art.key.removeprefix("catalog_desc:")
-                revision_keys.append(f"catalog_descriptions:src:{raw_k}")
-                grouped_revs["catalog_descriptions"].append(
-                    _legacy_rev_envelope(art)
-                    | {"rev_kind": "catalog_descriptions", "rev_key": f"src:{raw_k}"}
-                )
-            elif legacy_kind in grouped_revs:
-                revision_keys.append(f"{legacy_kind}:{art.key}")
-                grouped_revs[legacy_kind].append(_legacy_rev_envelope(art))
-            elif art.kind == ArtifactKind.MCP_RECEIPT and art.payload is not None:
-                mcp_receipts.append(dict(art.payload))
-            elif art.kind == ArtifactKind.OCR_RECEIPT and art.payload is not None:
-                ocr_receipts.append(dict(art.payload))
-            elif art.kind == ArtifactKind.GROUNDING_RECEIPT and art.payload is not None:
-                grounding_receipts.append(dict(art.payload))
-            elif art.kind == ArtifactKind.AUDIT_LOG and art.payload is not None:
-                audit_logs.append(dict(art.payload))
 
         for group_path, rows in grouped_artifacts.items():
             memory_entries[group_path] = (
@@ -322,6 +202,7 @@ def export_project_bundle(
             )
 
         filtered_pins = [p for p in pins if p.revision_id in exported_rev_ids]
+        revision_keys = sorted({f"{art.kind}:{art.key}" for art in exported_artifacts})
         snapshot = BundleProjectSnapshot(
             project_id=view.project_id,
             domain_namespace=view.domain_namespace,
@@ -331,7 +212,7 @@ def export_project_bundle(
             active_vault_ir_rev_id=view.active_vault_ir_rev_id,
             settings_snapshot=view.settings_snapshot,
             sources=sources,
-            revision_keys=sorted(revision_keys),
+            revision_keys=revision_keys,
         )
 
         memory_entries["project.json"] = _json_bytes(snapshot.model_dump(mode="json"))
@@ -344,19 +225,7 @@ def export_project_bundle(
         memory_entries["wave_pinned_revisions.json"] = _json_bytes(
             [p.model_dump(mode="json") for p in filtered_pins]
         )
-        memory_entries["tables_index.json"] = _json_bytes(tables_index)
-        memory_entries["profile.json"] = _json_bytes(profiles)
-        memory_entries["document_map.json"] = _json_bytes(document_maps)
         memory_entries["source_digests.json"] = _json_bytes(source_digests)
-        memory_entries["vault_waivers.json"] = _json_bytes(vault_waivers)
-        memory_entries["external_mcp_receipts.jsonl"] = _jsonl_bytes(mcp_receipts)
-        memory_entries["ocr_receipts.jsonl"] = _jsonl_bytes(ocr_receipts)
-        memory_entries["grounding_receipts.jsonl"] = _jsonl_bytes(grounding_receipts)
-        memory_entries["audit.jsonl"] = _jsonl_bytes(audit_logs)
-
-        for r_kind, fname in _REV_ARRAY_FILENAMES.items():
-            if grouped_revs[r_kind]:
-                memory_entries[fname] = _json_bytes(grouped_revs[r_kind])
 
         attachment_streams: list[tuple[str, str]] = []
         duckdb_files: list[tuple[str, Path, int]] = []
@@ -375,7 +244,7 @@ def export_project_bundle(
         if total_entries > MAX_BUNDLE_ENTRIES:
             raise OpenDVError(
                 f"Export entry count {total_entries} exceeds {MAX_BUNDLE_ENTRIES} limit.",
-                error_code=ErrorCode.ARCHIVE_SECURITY_VIOLATION,
+                error_code=ErrorCode.ARCHIVE_SIZE_LIMIT_EXCEEDED,
             )
 
         seen_norm: set[str] = set()

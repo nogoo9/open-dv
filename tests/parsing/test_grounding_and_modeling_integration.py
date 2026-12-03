@@ -756,7 +756,7 @@ def test_modeling_mode2_vault_helpers_page_keys_and_offline_core_bundle_fallback
     )
     assert ctx_off.metadata_only_binary_absent is True
     assert ctx_off.parsed_doc_pages == {}
-    pdf_off_dm = next(d for d in ctx_off.document_maps if d.doc_id == "src-7c0663dfb9")
+    pdf_off_dm = next(d for d in ctx_off.document_maps if d.format == "pdf")
     p5_spec = pdf_off_dm.pages[4]
     draft_off = _build_citation_draft(
         doc_id=pdf_off_dm.doc_id,

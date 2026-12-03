@@ -56,6 +56,11 @@ ActorKind = Literal["human", "agent", "system"]
 DomainMode = Literal["fibo", "glossary", "arbitrary"]
 
 
+_PROJECT_ID_CHAR_MAP: dict[str, str] = {
+    ch: ch for ch in "abcdefghijklmnopqrstuvwxyz0123456789_-"
+}
+
+
 def validate_project_id(value: str) -> str:
     """Validate project_id regex and reject 'import' and Windows reserved device names."""
     if not PROJECT_ID_RE.fullmatch(value):
@@ -65,7 +70,7 @@ def validate_project_id(value: str) -> str:
     lowered = value.lower()
     if lowered == "import" or lowered in WINDOWS_RESERVED_NAMES:
         raise ValueError(f"project_id {value!r} is reserved and forbidden")
-    return value
+    return "".join(_PROJECT_ID_CHAR_MAP[ch] for ch in value)
 
 
 def validate_domain_namespace(value: str) -> str:

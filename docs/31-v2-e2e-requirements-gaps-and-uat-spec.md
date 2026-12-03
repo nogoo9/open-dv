@@ -7,7 +7,7 @@
 
 > **Document Role:** Master Engineering & QA Specification consolidating all `48` UI/backend audit observations (`OBS-01..OBS-48`), `68` requirements (`REQ-01..REQ-68` — `65` active + `3` superseded by Flow B), `33` resolved design decisions (`Q-01..Q-33`), `9` Discovery/Grounding scenarios (`SCEN-01..09`), and `89` UAT acceptance cases (`UAT-*`).  
 > **Companion User Guide:** [32-v2-user-experience-and-scenario-guide.md](32-v2-user-experience-and-scenario-guide.md)  
-> **Source Triage & Technical Blueprints:** [uat-v2-feedback-and-triage-log.md](design/ontology-studio/uat-v2-feedback-and-triage-log.md) · [30-enterprise-dv2-modeling-and-loop-engineering.md](30-enterprise-dv2-modeling-and-loop-engineering.md) · [29-discovery-grounding-and-evolution-scenarios.md](29-discovery-grounding-and-evolution-scenarios.md)
+> **Source Triage & Technical Blueprints:** [uat-v2-feedback-and-triage-log.md](archive/design/ontology-studio/uat-v2-feedback-and-triage-log.md) · [30-enterprise-dv2-modeling-and-loop-engineering.md](30-enterprise-dv2-modeling-and-loop-engineering.md) · [29-discovery-grounding-and-evolution-scenarios.md](29-discovery-grounding-and-evolution-scenarios.md)
 
 ---
 

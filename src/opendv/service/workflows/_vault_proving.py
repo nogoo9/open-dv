@@ -11,6 +11,7 @@ from typing import Any
 
 from pydantic import ValidationError
 
+from opendv.models._security_guards import validate_containment
 from opendv.models.errors import ErrorCode, OpenDVError
 from opendv.models.grounding_ext import CatalogDescriptionBundle, SidecarMatchReport
 from opendv.models.grounding_packets import ContainmentDiagnostics
@@ -38,10 +39,9 @@ _ORIG_PROFILE_SOURCE_WITH_SAMPLES = profile_source_with_samples
 
 def _clean_project_id(project_id: str) -> str:
     try:
-        validate_project_id(project_id)
+        return validate_project_id(project_id)
     except ValueError as exc:
         raise OpenDVError(str(exc), error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT) from exc
-    return project_id
 
 
 def proving_samples_dir(
@@ -51,14 +51,7 @@ def proving_samples_dir(
     """Return validated proving_samples/ dir under RuntimeCoordinationStore."""
     clean_pid = _clean_project_id(project_id)
     base_dir = store.runtime_project_dir(clean_pid)
-    base_real = os.path.realpath(os.fspath(base_dir))
-    target_real = os.path.realpath(os.path.join(base_real, "proving_samples"))
-    if not target_real.startswith(base_real + os.sep):
-        raise OpenDVError(
-            f"Proving samples directory escapes runtime root '{base_real}'.",
-            error_code=ErrorCode.ARCHIVE_SECURITY_VIOLATION,
-        )
-    return Path(target_real)
+    return validate_containment(base_dir, base_dir / "proving_samples")
 
 
 def proving_sample_path(
@@ -69,14 +62,7 @@ def proving_sample_path(
     """Return validated owner-contained JSON cache path for a source's proving samples."""
     safe_id = validate_source_id_slug(source_id)
     base_dir = proving_samples_dir(store, project_id)
-    base_real = os.path.realpath(os.fspath(base_dir))
-    target_real = os.path.realpath(os.path.join(base_real, f"{safe_id}.json"))
-    if not target_real.startswith(base_real + os.sep):
-        raise OpenDVError(
-            f"Proving sample path '{target_real}' escapes directory '{base_real}'.",
-            error_code=ErrorCode.ARCHIVE_SECURITY_VIOLATION,
-        )
-    return Path(target_real)
+    return validate_containment(base_dir, base_dir / f"{safe_id}.json")
 
 
 def get_or_create_proving_salt(
@@ -134,15 +120,9 @@ def save_proving_sample_cache(
         cached_sample_rows_limit=proving_sample_rows,
         target_key_digests_by_table=target_key_digests_by_table,
     )
-    pdir_real = os.path.realpath(os.fspath(proving_samples_dir(store, project_id)))
+    pdir = proving_samples_dir(store, project_id)
     cache_path = proving_sample_path(store, project_id, source_id)
-    cache_real = os.path.realpath(os.fspath(cache_path))
-    if not cache_real.startswith(pdir_real + os.sep):
-        raise OpenDVError(
-            f"Proving sample path '{cache_real}' escapes directory '{pdir_real}'.",
-            error_code=ErrorCode.ARCHIVE_SECURITY_VIOLATION,
-        )
-    resolved_cache = Path(cache_real)
+    resolved_cache = validate_containment(pdir, cache_path)
     resolved_cache.parent.mkdir(parents=True, exist_ok=True)
     set_owner_only_permissions(resolved_cache.parent)
     atomic_write_text(resolved_cache, cache_file.model_dump_json(), owner_only=True)
@@ -157,13 +137,13 @@ def delete_proving_sample_cache(
 ) -> None:
     """Remove cached proving samples for source_id if present."""
     try:
-        pdir_real = os.path.realpath(os.fspath(proving_samples_dir(store, project_id)))
+        pdir = proving_samples_dir(store, project_id)
         cache_path = proving_sample_path(store, project_id, source_id)
+        resolved_cache = validate_containment(pdir, cache_path)
     except OpenDVError:
         return
-    cache_real = os.path.realpath(os.fspath(cache_path))
-    if cache_real.startswith(pdir_real + os.sep) and os.path.isfile(cache_real):
-        Path(cache_real).unlink(missing_ok=True)
+    if resolved_cache.is_file():
+        resolved_cache.unlink(missing_ok=True)
 
 
 def load_cached_proving_samples_with_digests(

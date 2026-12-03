@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Sequence
 from datetime import UTC, datetime
 from typing import Final
@@ -162,6 +163,26 @@ def _resolve_concept_memory_rev(active_artifacts: Sequence[ArtifactEnvelope]) ->
     return sha256_jcs(cm_revs)
 
 
+def _glossary_sort_key(art: ArtifactEnvelope) -> tuple[int, str, str]:
+    raw_k = art.key.removeprefix("pinned:").strip()
+    m = re.fullmatch(r"v(\d+)", raw_k)
+    return (int(m.group(1)) if m is not None else 0, art.created_at, art.revision_id)
+
+
+def _resolve_glossary_rev(active_artifacts: Sequence[ArtifactEnvelope]) -> str | None:
+    gloss = [
+        a
+        for a in active_artifacts
+        if a.kind == ArtifactKind.PROJECT_GLOSSARY and a.is_active
+    ]
+    if not gloss:
+        return None
+    latest = max(gloss, key=_glossary_sort_key)
+    if isinstance(latest.payload, dict) and latest.payload.get("active") is False:
+        return None
+    return latest.revision_id
+
+
 def build_input_provenance(
     view: ProjectView,
     *,
@@ -252,6 +273,7 @@ def build_input_provenance(
         waiver_rev_ids=waiver_revs,
         horizon_assumption_rev_ids=horizon_revs,
         concept_memory_rev_id=_resolve_concept_memory_rev(active_artifacts),
+        glossary_rev_id=_resolve_glossary_rev(active_artifacts),
         preferences_sha256=compute_preferences_sha256(view.settings_snapshot),
         settings_modeling_sha256=compute_settings_modeling_sha256(view.settings_snapshot),
     )
@@ -388,7 +410,7 @@ def collect_seal_pins(
             continue
 
         role = non_source_roles.get(art.kind)
-        if role is None:
+        if role is None or art.kind == ArtifactKind.PROJECT_GLOSSARY:
             continue
         if art.kind in (ArtifactKind.VAULT_WAIVER, ArtifactKind.ONTOLOGY_WAIVER):
             if art.wave_id in (wave_id, None):
@@ -397,6 +419,10 @@ def collect_seal_pins(
             policy = ARTIFACT_KIND_POLICIES[art.kind]
             if policy.scope == "project" or art.wave_id in (wave_id, None):
                 _add(art.revision_id, role, None)
+
+    active_gloss_rev = _resolve_glossary_rev(active_artifacts)
+    if active_gloss_rev is not None:
+        _add(active_gloss_rev, "project_glossary", None)
 
     if "ontology" not in pinned_roles and target_wave.ontology_rev_id is not None:
         _add(target_wave.ontology_rev_id, "ontology", None)

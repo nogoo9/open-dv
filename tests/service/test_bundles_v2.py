@@ -291,16 +291,18 @@ def test_waves_and_wave_pins_invariants_valid_and_invalid(tmp_path: Path) -> Non
     now = datetime.now(tz=UTC).isoformat()
     ont = GraphAOntology(ontology_version="1.0.0", domain_namespace="asset_management")
     ont_payload = ont.model_dump(mode="json")
-    ont_env = {
-        "revision_id": "rev-ont-1",
-        "rev_kind": "ontology_version",
-        "rev_key": "v1.0.0",
-        "parent_rev_id": None,
-        "content_sha256": sha256_jcs(ont_payload),
-        "payload": ont_payload,
-        "metadata": {"actor": "human", "reason": "init"},
-        "created_at": now,
-    }
+    ont_env = ArtifactEnvelope(
+        revision_id="rev-ont-1",
+        kind=ArtifactKind.ONTOLOGY,
+        key="v1.0.0",
+        wave_id="wave-1",
+        parent_rev_id=None,
+        content_sha256=sha256_jcs(ont_payload),
+        payload=ont_payload,
+        metadata=RevisionMetadata(actor="human", reason="init"),
+        created_at=now,
+        is_active=True,
+    ).model_dump(mode="json")
     src_summary = SourceSummary(
         source_id="src1",
         kind="domain_note",
@@ -341,7 +343,7 @@ def test_waves_and_wave_pins_invariants_valid_and_invalid(tmp_path: Path) -> Non
         sources=[src_summary],
         extra_entries={
             "sources.json": dumps_jcs_bytes([src_summary.model_dump(mode="json")]) + b"\n",
-            "versions/v1.0.0.json": dumps_jcs_bytes(ont_env) + b"\n",
+            "artifacts/ontology.json": dumps_jcs_bytes([ont_env]) + b"\n",
             "waves.json": dumps_jcs_bytes(waves_ok) + b"\n",
             "wave_pinned_revisions.json": dumps_jcs_bytes(pins_ok) + b"\n",
         },
@@ -461,21 +463,20 @@ def test_inner_jcs_content_sha256_verification_and_artifacts_envelopes(tmp_path:
         is_active=False,
     ).model_dump(mode="json")
 
+    ont_env = ArtifactEnvelope(
+        revision_id="rev-1",
+        kind=ArtifactKind.ONTOLOGY,
+        key="v1.0.0",
+        parent_rev_id=None,
+        content_sha256=sha256_jcs(ont_payload),
+        payload=ont_payload,
+        metadata=RevisionMetadata(actor="human", reason="init"),
+        created_at=now,
+        is_active=True,
+    ).model_dump(mode="json")
     ok_entries = builder._base_core_entries(
         extra_entries={
-            "versions/v1.0.0.json": dumps_jcs_bytes(
-                {
-                    "revision_id": "rev-1",
-                    "rev_kind": "ontology_version",
-                    "rev_key": "v1.0.0",
-                    "parent_rev_id": None,
-                    "content_sha256": sha256_jcs(ont_payload),
-                    "payload": ont_payload,
-                    "metadata": {"actor": "human", "reason": "init"},
-                    "created_at": now,
-                }
-            )
-            + b"\n",
+            "artifacts/ontology.json": dumps_jcs_bytes([ont_env]) + b"\n",
             "artifacts/audit.jsonl": dumps_jcs_bytes(art_env) + b"\n",
         }
     )
@@ -491,21 +492,10 @@ def test_inner_jcs_content_sha256_verification_and_artifacts_envelopes(tmp_path:
     )
     assert rep.project_id == "am-ibor-2026"
 
-    # Tamper inner content_sha256 on revision envelope (outer manifest re-signed!) -> 422 BUNDLE_HASH_MISMATCH
+    # Tamper inner content_sha256 on ontology ArtifactEnvelope (outer manifest re-signed!) -> 422 BUNDLE_HASH_MISMATCH
     tampered_rev_entries = {
         **ok_entries,
-        "versions/v1.0.0.json": dumps_jcs_bytes(
-            {
-                "revision_id": "rev-1",
-                "rev_kind": "ontology_version",
-                "rev_key": "v1.0.0",
-                "parent_rev_id": None,
-                "content_sha256": "0" * 64,
-                "payload": ont_payload,
-                "metadata": {"actor": "human", "reason": "init"},
-                "created_at": now,
-            }
-        )
+        "artifacts/ontology.json": dumps_jcs_bytes([{**ont_env, "content_sha256": "0" * 64}])
         + b"\n",
     }
     bad_rev_zip = _signed_bundle(tmp_path / "jcs_bad_rev.opendv.zip", entries=tampered_rev_entries)
@@ -573,11 +563,10 @@ def test_sequential_conflict_rename_and_jcs_rehash(tmp_path: Path) -> None:
 
     verified = inspect_and_verify_archive(full_zip)
     pre = prevalidate_bundle_entries(verified.json_entries, "am-ibor-2026", "am-ibor-2026-copy")
-    renamed_ir_pre = CertifiedVaultIR.model_validate(
-        [r[4] for r in pre.validated_revs if r[1] == "wave_ir"][0]
-    )
+    vault_envs = [e for e in pre.artifact_envelopes if e.kind == ArtifactKind.VAULT_IR]
+    renamed_ir_pre = CertifiedVaultIR.model_validate(vault_envs[0].payload)
     assert renamed_ir_pre.project_id == "am-ibor-2026-copy"
-    assert pre.recomputed_rev_hashes["wave-1"] == sha256_jcs(renamed_ir_pre)
+    assert vault_envs[0].content_sha256 == sha256_jcs(renamed_ir_pre)
 
     dst_home = tmp_path / "dst_ws"
     dst_svc, _, dst_rt = _make_bundle_env(dst_home)
@@ -742,25 +731,48 @@ def test_layer4_receipt_verification_fibo_ocr_and_mcp(tmp_path: Path) -> None:
         masked_excerpt="x",
     )
 
+    def _env(kind: ArtifactKind, key: str, model_obj: Any, *, rev_id: str | None = None, is_active: bool = False) -> dict[str, Any]:
+        payload = model_obj.model_dump(mode="json")
+        return ArtifactEnvelope(
+            revision_id=rev_id or f"{kind}:{key}:{sha256_jcs(payload)[:12]}",
+            kind=kind,
+            key=key,
+            wave_id="wave-1",
+            content_sha256=sha256_jcs(payload),
+            payload=payload,
+            metadata=RevisionMetadata(actor="system", reason="fixture"),
+            created_at=now,
+            is_active=is_active,
+        ).model_dump(mode="json")
+
     entries = builder._base_core_entries(
         sources=[src_summary],
         extra_entries={
-            "profile.json": dumps_jcs_bytes([prof.model_dump(mode="json")]) + b"\n",
-            "document_map.json": dumps_jcs_bytes([doc_map.model_dump(mode="json")]) + b"\n",
+            "artifacts/source_profiles.json": dumps_jcs_bytes(
+                [_env(ArtifactKind.SOURCE_PROFILE, "src_doc", prof, is_active=True)]
+            )
+            + b"\n",
+            "artifacts/document_maps.json": dumps_jcs_bytes(
+                [_env(ArtifactKind.DOCUMENT_MAP, "src_doc", doc_map, rev_id="dm-1", is_active=True)]
+            )
+            + b"\n",
             "source_digests.json": dumps_jcs_bytes(
                 {"src_doc": {"binary_sha256": doc_bin_sha, "approved_scan_pages": [1]}}
             )
             + b"\n",
             "sources/src_doc/doc.md": doc_bytes,
-            "grounding_receipts.jsonl": b"".join(
-                dumps_jcs_bytes(r.model_dump(mode="json")) + b"\n"
+            "artifacts/grounding_receipts.jsonl": b"".join(
+                dumps_jcs_bytes(_env(ArtifactKind.GROUNDING_RECEIPT, r.receipt_id, r)) + b"\n"
                 for r in (g_ok, g_bad_fibo, g_bad_fp)
             ),
-            "ocr_receipts.jsonl": b"".join(
-                dumps_jcs_bytes(r.model_dump(mode="json")) + b"\n"
+            "artifacts/ocr_receipts.jsonl": b"".join(
+                dumps_jcs_bytes(_env(ArtifactKind.OCR_RECEIPT, r.receipt_id, r)) + b"\n"
                 for r in (ocr_ok, ocr_bad_bin)
             ),
-            "external_mcp_receipts.jsonl": dumps_jcs_bytes(mcp_rec.model_dump(mode="json")) + b"\n",
+            "artifacts/external_mcp_receipts.jsonl": dumps_jcs_bytes(
+                _env(ArtifactKind.MCP_RECEIPT, mcp_rec.receipt_id, mcp_rec)
+            )
+            + b"\n",
         },
     )
     zpath = _signed_bundle(tmp_path / "receipts.opendv.zip", entries=entries)

@@ -129,9 +129,13 @@ async def test_uat_v26_e2e_02_golden_bundle_roundtrip_and_tamper(
         manifest = json.loads(zf.read("manifest.json").decode("utf-8"))
         assert manifest["mode"] == "core_project_state"
         assert manifest["created_at"] == FIXTURE_TIMESTAMP
-        assert {"project.json", "tables_index.json", "profile.json", "document_map.json"}.issubset(
-            set(names)
-        )
+        assert {
+            "project.json",
+            "sources.json",
+            "waves.json",
+            "artifacts/source_profiles.json",
+            "artifacts/document_maps.json",
+        }.issubset(set(names))
         blob = b"\n".join(zf.read(n) for n in names).decode("utf-8", errors="ignore")
         assert "C:\\" not in blob
         assert "tmp-build-only" not in blob

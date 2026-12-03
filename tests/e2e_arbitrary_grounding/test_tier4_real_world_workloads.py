@@ -681,7 +681,7 @@ def test_t4_05_saas_bundle_export_import_confirm_and_wave2(
     w1_receipts = read_bundle_grounding_receipts(client, "t4-saas", zip_path)
     assert any(r.get("provenance") == "server_verified" for r in w1_receipts)
     _, entries = inspect_opendv_zip(zip_path)
-    assert "pinned_glossaries.json" in entries
+    assert "artifacts/project_glossary.json" in entries
 
     zip_bytes = zip_path.read_bytes()
     client.delete("/api/v1/projects/t4-saas")

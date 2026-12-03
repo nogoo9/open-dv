@@ -40,6 +40,12 @@ from opendv.models.events import (
     GroundingReceipt,
     OcrPageReceipt,
 )
+from opendv.models.grounding_ext import (
+    CatalogDescriptionBundle,
+    GlossaryDraftBundle,
+    GlossaryPatchProposal,
+    PinnedGlossaryRevision,
+)
 from opendv.models.ontology import GraphAOntology
 from opendv.models.project import (
     ConceptMemorySpec,
@@ -48,7 +54,6 @@ from opendv.models.project import (
     ImportReadinessReport,
     OntologyProposalSpec,
     OntologyWaiverSpec,
-    ProjectGlossarySpec,
     ProjectState,
     ProjectSummary,
     StagedCandidateSpec,
@@ -90,7 +95,10 @@ _ARTIFACT_PAYLOAD_MODELS: dict[ArtifactKind, type[BaseModel]] = {
     ArtifactKind.GROUNDING_RECEIPT: GroundingReceipt,
     ArtifactKind.OCR_RECEIPT: OcrPageReceipt,
     ArtifactKind.MCP_RECEIPT: ExternalMcpReceipt,
-    ArtifactKind.PROJECT_GLOSSARY: ProjectGlossarySpec,
+    ArtifactKind.PROJECT_GLOSSARY: PinnedGlossaryRevision,
+    ArtifactKind.CATALOG_DESCRIPTIONS: CatalogDescriptionBundle,
+    ArtifactKind.GLOSSARY_DRAFT: GlossaryDraftBundle,
+    ArtifactKind.GLOSSARY_PATCH: GlossaryPatchProposal,
 }
 
 

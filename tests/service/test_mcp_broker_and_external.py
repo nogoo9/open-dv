@@ -92,7 +92,6 @@ from opendv.service._mcp_tools import (
     scout_read_document_pages,
     scout_view_page_image,
 )
-from opendv.service.bundles._bundle_artifacts import ARTIFACT_TO_LEGACY_KIND, LEGACY_KIND_TO_ARTIFACT
 from opendv.service.external_mcp import ExternalMcpGateway
 from opendv.service.mcp_broker import JobMcpBroker
 from opendv.service.parsing_svc import ParsingService
@@ -104,6 +103,31 @@ from tests.helpers.mock_harness import (
     InMemoryScoutToolDispatcher,
     MockTurnScript,
 )
+
+_LEGACY_KIND_MAP: dict[str, ArtifactKind] = {
+    "ontology_version": ArtifactKind.ONTOLOGY,
+    "wave_ir": ArtifactKind.VAULT_IR,
+    "evolution_lock": ArtifactKind.EVOLUTION_LOCK,
+    "horizon_assumption": ArtifactKind.HORIZON_ASSUMPTION,
+    "concept_memory": ArtifactKind.CONCEPT_MEMORY,
+    "project_glossary": ArtifactKind.PROJECT_GLOSSARY,
+    "catalog_descriptions": ArtifactKind.CATALOG_DESCRIPTIONS,
+    "staged_candidate": ArtifactKind.STAGED_CANDIDATE,
+    "ontology_proposal": ArtifactKind.ONTOLOGY_PROPOSAL,
+    "vault_waiver": ArtifactKind.VAULT_WAIVER,
+    "ontology_waiver": ArtifactKind.ONTOLOGY_WAIVER,
+    "source_profile": ArtifactKind.SOURCE_PROFILE,
+    "document_map": ArtifactKind.DOCUMENT_MAP,
+    "source_attachment": ArtifactKind.SOURCE_ATTACHMENT,
+    "target_manifest": ArtifactKind.TARGET_MANIFEST,
+    "target_config": ArtifactKind.TARGET_CONFIG,
+    "audit_log": ArtifactKind.AUDIT_LOG,
+    "grounding_receipt": ArtifactKind.GROUNDING_RECEIPT,
+    "ocr_receipt": ArtifactKind.OCR_RECEIPT,
+    "mcp_receipt": ArtifactKind.MCP_RECEIPT,
+    "external_mcp_receipt": ArtifactKind.MCP_RECEIPT,
+}
+_ARTIFACT_TO_LEGACY = {v: k for k, v in _LEGACY_KIND_MAP.items()}
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 _CUSTODY_PDF = _REPO_ROOT / "data" / "public_am" / "am_custody_and_voting_guide.pdf"
@@ -303,7 +327,7 @@ class InMemoryBrokerStateStore:
         payload: BaseModel,
         metadata: RevisionMetadata,
     ) -> str:
-        art_kind = LEGACY_KIND_TO_ARTIFACT.get(rev_kind) or ArtifactKind(rev_kind)
+        art_kind = _LEGACY_KIND_MAP.get(rev_kind) or ArtifactKind(rev_kind)
         view = self.project_service.get_project_view(project_id)
         data = payload.model_dump(mode="json")
         digest = sha256_jcs(data)
@@ -332,7 +356,7 @@ class InMemoryBrokerStateStore:
         self, project_id: str, *, rev_kind: str | None = None
     ) -> list[dict[str, Any]]:
         art_kind = (
-            LEGACY_KIND_TO_ARTIFACT.get(rev_kind) or ArtifactKind(rev_kind)
+            _LEGACY_KIND_MAP.get(rev_kind) or ArtifactKind(rev_kind)
             if rev_kind is not None
             else None
         )
@@ -342,7 +366,7 @@ class InMemoryBrokerStateStore:
         return [
             {
                 "revision_id": a.revision_id,
-                "rev_kind": ARTIFACT_TO_LEGACY_KIND.get(a.kind, str(a.kind)),
+                "rev_kind": _ARTIFACT_TO_LEGACY.get(a.kind, str(a.kind)),
                 "rev_key": a.key,
                 "parent_rev_id": a.parent_rev_id,
                 "content_sha256": a.content_sha256,
@@ -368,7 +392,7 @@ class InMemoryBrokerStateStore:
         run_id: str | None,
         payload: BaseModel,
     ) -> int:
-        art_kind = LEGACY_KIND_TO_ARTIFACT.get(record_kind) or ArtifactKind(record_kind)
+        art_kind = _LEGACY_KIND_MAP.get(record_kind) or ArtifactKind(record_kind)
         view = self.project_service.get_project_view(project_id)
         data = payload.model_dump(mode="json")
         key = str(getattr(payload, "receipt_id", None) or f"{record_kind}-{uuid.uuid4().hex[:8]}")
@@ -415,7 +439,7 @@ class InMemoryBrokerStateStore:
                 for r in recs
             ]
         art_kind = (
-            LEGACY_KIND_TO_ARTIFACT.get(record_kind) or ArtifactKind(record_kind)
+            _LEGACY_KIND_MAP.get(record_kind) or ArtifactKind(record_kind)
             if record_kind is not None
             else None
         )
@@ -425,7 +449,7 @@ class InMemoryBrokerStateStore:
         return [
             {
                 "seq_id": idx + 1,
-                "record_kind": ARTIFACT_TO_LEGACY_KIND.get(a.kind, str(a.kind)),
+                "record_kind": _ARTIFACT_TO_LEGACY.get(a.kind, str(a.kind)),
                 "run_id": a.run_id,
                 "payload": a.payload,
             }

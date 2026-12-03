@@ -15,6 +15,11 @@ from opendv.models.sources import TableProfile
 SAFE_SOURCE_ID_RE: Final[re.Pattern[str]] = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 
 
+_SOURCE_ID_CHAR_MAP: Final[dict[str, str]] = {
+    ch: ch for ch in "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._-"
+}
+
+
 def validate_source_id_slug(source_id: str) -> str:
     """Validate that source_id is a safe filename slug (no path traversal)."""
     if not isinstance(source_id, str) or not SAFE_SOURCE_ID_RE.fullmatch(source_id):
@@ -22,7 +27,7 @@ def validate_source_id_slug(source_id: str) -> str:
             f"Invalid source_id slug '{source_id}': must match {SAFE_SOURCE_ID_RE.pattern}",
             error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
         )
-    return source_id
+    return "".join(_SOURCE_ID_CHAR_MAP[ch] for ch in source_id)
 
 
 def compute_proving_table_fingerprint(table: TableProfile) -> str:

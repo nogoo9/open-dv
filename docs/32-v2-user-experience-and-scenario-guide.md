@@ -59,8 +59,8 @@ Before connecting remote warehouses or switching LLM providers, stewards/enginee
 2. **`Data Connections & Secrets`:** Store non-sensitive connection profiles (`host`, `http_path`, `default_catalog`, `default_schema`, `credentials_ref`), test connectivity, read the built-in **`How to Configure Databricks Unity Catalog`** guide (`CAN USE`, `GRANT USE CATALOG/SCHEMA/SELECT`, `'pii'='true'` column tags, `OPENDV_ALLOWED_HOSTS`, `uv sync --extra databricks`), and save tokens inside **`KeyringSecretStore`** (`opendv secrets` / `/api/v1/secrets` OS keyring vault, `0` plaintext written to disk or `.opendv.zip`).
 3. **`External MCP, Adapters & Agent Packs`:** Inspect static `SOURCE_ADAPTERS`, `DocumentMapBuilder` readers, `11` Storage Targets, configured `ExternalMcpServerSpec` servers (including `approved_scan_pages` / `allow_unredacted_external_ocr` gates), and `6` single-format Markdown `SKILL.md` agent packs (`src/opendv/agents/packs/`).
 
-![Settings Hub Layout (Mockup 8A)](assets/unified-wizard/studio_mockup_08_settings_hub_v2.png)
-![Settings Plugins & Step 2 Connection Gates (Mockup 8B)](assets/unified-wizard/studio_mockup_08b_settings_plugins_and_gates.png)
+![Settings Hub Layout (Mockup 8A)](archive/assets/unified-wizard/studio_mockup_08_settings_hub_v2.png)
+![Settings Plugins & Step 2 Connection Gates (Mockup 8B)](archive/assets/unified-wizard/studio_mockup_08b_settings_plugins_and_gates.png)
 
 ### 2.3 Portable Project Export & Import (`.opendv.zip` · `Core Project State` Default)
 Accessible from the **Global Header**, **Step 1 Option B**, **Step 7 Footer**, or `opendv project export|import`:
@@ -68,7 +68,7 @@ Accessible from the **Global Header**, **Step 1 Option B**, **Step 7 Footer**, o
 - **Opt-In Demo Profile (`Full Self-Contained Demo` / `full_demo`):** Explicitly selectable when sending a ready-to-query local bundle; embeds `targets/duckdb_local/demo_vault.duckdb` (`ZIP_STORED`), generated `V001..V00N` / full SQL, and uploaded source files (`<= 250 MB`) so Step 3b/4 citations and Step 7 real-data regeneration work out of the box.
 - **Built-In Safety Shield:** Automatically strips all secret values (`credentials_ref: DATABRICKS_TOKEN` name kept only; `KeyringSecretStore` tokens stay on the host). On import into a new workspace, `zip_guard.py` validates ZIP traversal/ADS/decompression ratios & SHA-256 integrity, validates historical glossary pins & receipts (`provenance="imported_unverified"` until steward runs `opendv ontology glossary --project <id> --action confirm --expected-sha256 <sha>`, appending `v{N+1:04d}`), resolves duplicate names (`am-ibor-2026-copy` or `409`), and marks Steps 1–7 **`READY_OFFLINE`** immediately (prompting to bind `DATABRICKS_TOKEN` in Settings *only* when live warehouse inspection is needed).
 
-![Portable Project Export & Zero-Trust Cross-Workspace Import (Mockup 1C)](assets/unified-wizard/studio_mockup_01c_project_export_import_modal_v2.png)
+![Portable Project Export & Zero-Trust Cross-Workspace Import (Mockup 1C)](archive/assets/unified-wizard/studio_mockup_01c_project_export_import_modal_v2.png)
 
 ---
 
@@ -84,8 +84,8 @@ Accessible from the **Global Header**, **Step 1 Option B**, **Step 7 Footer**, o
   - **Option B (`Resume or Import`):** Select any saved project (showing labeled `Namespace: asset_management` pills), upload a single `.yaml`/`.json`/`.ttl` ontology, or import a portable **`.opendv.zip`** project archive (`Mockup 1C`).
 - **Expected Output:** Project initialized on disk under `.opendv/projects/<project_id>/` at `v0.0.0` (Blank) or `v1.0.0` (Seed/Pack/Import) with signed `audit.jsonl`.
 
-![Step 1 Main Baseline Layout (Mockup 1A)](assets/unified-wizard/studio_mockup_01_step1_baseline_v2.png)
-![Step 1 Interactive Modes & Preview (Mockup 1B)](assets/unified-wizard/studio_mockup_01b_step1_modes_and_preview.png)
+![Step 1 Main Baseline Layout (Mockup 1A)](archive/assets/unified-wizard/studio_mockup_01_step1_baseline_v2.png)
+![Step 1 Interactive Modes & Preview (Mockup 1B)](archive/assets/unified-wizard/studio_mockup_01b_step1_modes_and_preview.png)
 
 ---
 
@@ -101,8 +101,8 @@ Accessible from the **Global Header**, **Step 1 Option B**, **Step 7 Footer**, o
   - **Zone 3 (`Attached Sources Manager`):** Every attached feed persists its non-sensitive `connector_config`, renders Wave provenance pills (`✓ Modeled in v1.0.0`, `✦ NEW · Unprocessed`, `↻ UPDATED`), and offers **`Preview`**, **`Edit`**, and **`Detach`** (protected if already committed in a version).
 - **Expected Output:** Content-addressed `inputs/manifest.json` + deterministic `Graph B` table profiles (`evidence/tables.jsonl`) + `document_map.json` + zero plaintext secrets on disk.
 
-![Step 2 Purpose Zones & Attached Sources (Mockup 2A)](assets/unified-wizard/studio_mockup_02_step2_sources_v2.png)
-![Step 2 Dynamic Modals & Plugin Adapters (Mockup 2B)](assets/unified-wizard/studio_mockup_02b_step2_modals_and_plugins.png)
+![Step 2 Purpose Zones & Attached Sources (Mockup 2A)](archive/assets/unified-wizard/studio_mockup_02_step2_sources_v2.png)
+![Step 2 Dynamic Modals & Plugin Adapters (Mockup 2B)](archive/assets/unified-wizard/studio_mockup_02b_step2_modals_and_plugins.png)
 
 *(Design alignment note: `Mockup 2A` retains the purpose zones and row actions while omitting the retired Step 2 whole-doc VLM toggle in favor of Step 4 selective `view_page_image` under Flow B `REQ-35`.)*
 
@@ -116,7 +116,7 @@ Accessible from the **Global Header**, **Step 1 Option B**, **Step 7 Footer**, o
   - **`3b · Document Outlines & Pages` (Flow B):** Displays each document's deterministic `document_map` — total pages, extracted TOC/headings, `Table Page` & `Scanned/Raster` page badges, lazy page previews, and `approve-scan` toggle (`OcrPageReceipt`) without arbitrary 800-char chunk fragmentation.
 - **Expected Output:** Verified user confidence in attached schema/document boundaries + optional sticky seed/noise rules persisted in `evidence/concept_memory.json`.
 
-![Step 3a Master-Detail Table Navigator & Structured Schema Term Cloud (Mockup 3A)](assets/unified-wizard/studio_mockup_03a_structured_preview_v2.png)
+![Step 3a Master-Detail Table Navigator & Structured Schema Term Cloud (Mockup 3A)](archive/assets/unified-wizard/studio_mockup_03a_structured_preview_v2.png)
 
 ---
 
@@ -139,9 +139,9 @@ Accessible from the **Global Header**, **Step 1 Option B**, **Step 7 Footer**, o
     - **Warm Amber `≈ Close FIBO Match · Review Nuance` Comparator** comparing firm vs FIBO definition with `[Keep Close Match]`, `[Swap FIBO Class]`, or `[Switch to Path B]`, plus clickable `(page_number, char_start, char_end)` Citation Drawer.
 - **Expected Output:** Reviewed proposal accepted into draft graph store + updated `concept_memory.json` / `staged_candidates.json` ready for Step 5.
 
-![Step 4 Live Multi-Agent Discovery Workbench (Mockup 4A)](assets/unified-wizard/studio_mockup_04a_live_agent_discovery_v2.png)
-![Step 4 Wave-2 Incremental & Extends Cards (Mockup 4B)](assets/unified-wizard/studio_mockup_04b_incremental_and_unprocessed_v2.png)
-![Step 4 Concept Mapping Chain & Close-Match Highlighting (Mockup 4C)](assets/unified-wizard/studio_mockup_04c_concept_mapping_and_close_match_v2.png)
+![Step 4 Live Multi-Agent Discovery Workbench (Mockup 4A)](archive/assets/unified-wizard/studio_mockup_04a_live_agent_discovery_v2.png)
+![Step 4 Wave-2 Incremental & Extends Cards (Mockup 4B)](archive/assets/unified-wizard/studio_mockup_04b_incremental_and_unprocessed_v2.png)
+![Step 4 Concept Mapping Chain & Close-Match Highlighting (Mockup 4C)](archive/assets/unified-wizard/studio_mockup_04c_concept_mapping_and_close_match_v2.png)
 
 ---
 
@@ -158,9 +158,9 @@ Accessible from the **Global Header**, **Step 1 Option B**, **Step 7 Footer**, o
   - **Project Handoff Bar (`Mockup 5C`):** Shows **`Target Project` ➔ `Ontology Commit vX.Y.Z` ➔ `Target Vault Wave`** (`Wave 1 Cold Start` vs `🔒 Wave N Auto-Locked to Project Run <id>`). Smart CTA cleanly alternates between **`Commit Draft & Open Step 6 (<Project>) ➔`** and **`Continue to Step 6 (<Project>) ➔`**, preserving every typed attribute, `evidence_ref`, key authority pattern, reference enumeration, and PII constraint losslessly.
 - **Expected Output:** Immutable committed `versions/vX.Y.Z/ontology.yaml` (`versions/vX.Y.Z/meta.json` stamping `processed_sources`) and smooth handoff into Step 6 (`v6`).
 
-![Step 5 Interactive Graph & Catalog Explorer (Mockup 5A)](assets/unified-wizard/studio_mockup_05a_ontology_explorer_v2.png)
-![Step 5 Bidirectional Editable YAML & Live Diff (Mockup 5B)](assets/unified-wizard/studio_mockup_05b_editable_yaml_and_diff_v2.png)
-![Step 5 Catalog Dictionary & Project Handoff Bar (Mockup 5C)](assets/unified-wizard/studio_mockup_05c_project_handoff_to_step6_v2.png)
+![Step 5 Interactive Graph & Catalog Explorer (Mockup 5A)](archive/assets/unified-wizard/studio_mockup_05a_ontology_explorer_v2.png)
+![Step 5 Bidirectional Editable YAML & Live Diff (Mockup 5B)](archive/assets/unified-wizard/studio_mockup_05b_editable_yaml_and_diff_v2.png)
+![Step 5 Catalog Dictionary & Project Handoff Bar (Mockup 5C)](archive/assets/unified-wizard/studio_mockup_05c_project_handoff_to_step6_v2.png)
 
 ---
 
@@ -180,8 +180,8 @@ When entering Step 6, **`Guided (Plain-English)`** is active by default so **zer
    - **Side-by-Side Trade-Off Cards (`Option A Recommended` vs `Option B`)** + note saved cleanly into `ProjectState`.
 5. **Pre-Sign-Off Readiness & Confidence Brief (`Mockup 6G` Right Pane):** Summarizes mapped column coverage (`48 / 48`), automated stress tests passed (`15 / 15`), automatic repairs applied, human choices locked in, and future Wave-2+ guarantees before unlocking Step 7 (`v7`).
 
-![Step 6 Guided Plain-English Narrator & Visual Primer (Mockup 6F)](assets/unified-wizard/studio_mockup_06f_guided_modeling_narrator_and_primer_v2.png)
-![Step 6 Consequence-Driven Decision Coach & Readiness Brief (Mockup 6G)](assets/unified-wizard/studio_mockup_06g_guided_decision_coach_and_readiness_v2.png)
+![Step 6 Guided Plain-English Narrator & Visual Primer (Mockup 6F)](archive/assets/unified-wizard/studio_mockup_06f_guided_modeling_narrator_and_primer_v2.png)
+![Step 6 Consequence-Driven Decision Coach & Readiness Brief (Mockup 6G)](archive/assets/unified-wizard/studio_mockup_06g_guided_decision_coach_and_readiness_v2.png)
 
 #### B. 1-Click `Architect Details` Mode (`Mockups 6A, 6B, 6C, 6D, 6E`)
 Clicking **`Architect Details`** (or expanding **`Show Technical Rule ▾`** on any card) reveals the complete engineering cockpit:
@@ -195,11 +195,11 @@ Clicking **`Architect Details`** (or expanding **`Show Technical Rule ▾`** on 
 4. **Stage `06b` / `V8` Future-Wave Breaking-Scenario Stress Review (`Mockup 6E`):** After `V1–V7` pass (`Balanced` & `Strict Regulated` auto-run; 1-click button in `Fast Dev`), `@dv-horizon-critic` on **`ModelTier.FRONTIER_CRITIC`** evaluates `BRK-01..08` against unseen future feeds, separating `ABSORBED_NATIVELY` updates from true lock traps, surfacing exact breaking source/column names, enforcing 4 anti-infinite-loop guards, and letting humans either **`[✓ Accept Schema as Reasonably Stable]`** (`>= 85`) OR add assumptions and **`[↻ Steer & Restart Outer Loop]`** (performing a **Warm Stage-03 `@ship-vault` restart** reusing Stages `01–02` scout profiles, saved into `ProjectState.horizon_assumptions[]`).
 - **Expected Output Exiting Step 6:** Certified **zero-SQL `UniversalVaultSchemaIR v2.0`** + non-breaking **`SchemaWaveDelta`** + updated `evolution_locks` (`field_id` HWM & epoch counters) + saved `horizon_assumptions[]` persisted cleanly in **Tier-1 `ProjectState`**.
 
-![Step 6 Project-Scoped Vault & Bound State (Mockup 6A)](assets/unified-wizard/studio_mockup_06_project_vault_and_cegar_loop_v2.png)
-![Step 6 Live Animated Pipeline & Self-Constructing Schema (Mockup 6B)](assets/unified-wizard/studio_mockup_06b_live_animated_pipeline_and_schema_v2.png)
-![Step 6 Attempt Scrubber, DuckDB Prover & Inspector (Mockup 6C)](assets/unified-wizard/studio_mockup_06c_live_cegar_schema_diff_and_sql_v2.png)
-![Step 6 Live CEGAR Loop Observatory & Intermediate Streaming (Mockup 6D)](assets/unified-wizard/studio_mockup_06d_cegar_loop_observatory_v2.png)
-![Step 6 Future-Wave Horizon Stress Critic Review (Mockup 6E)](assets/unified-wizard/studio_mockup_06e_horizon_breaking_scenarios_review_v2.png)
+![Step 6 Project-Scoped Vault & Bound State (Mockup 6A)](archive/assets/unified-wizard/studio_mockup_06_project_vault_and_cegar_loop_v2.png)
+![Step 6 Live Animated Pipeline & Self-Constructing Schema (Mockup 6B)](archive/assets/unified-wizard/studio_mockup_06b_live_animated_pipeline_and_schema_v2.png)
+![Step 6 Attempt Scrubber, DuckDB Prover & Inspector (Mockup 6C)](archive/assets/unified-wizard/studio_mockup_06c_live_cegar_schema_diff_and_sql_v2.png)
+![Step 6 Live CEGAR Loop Observatory & Intermediate Streaming (Mockup 6D)](archive/assets/unified-wizard/studio_mockup_06d_cegar_loop_observatory_v2.png)
+![Step 6 Future-Wave Horizon Stress Critic Review (Mockup 6E)](archive/assets/unified-wizard/studio_mockup_06e_horizon_breaking_scenarios_review_v2.png)
 
 ---
 
@@ -212,7 +212,7 @@ Clicking **`Architect Details`** (or expanding **`Show Technical Rule ▾`** on 
   - **Right Live SQL / Artifact & Built-In `duckdb_local` Demo Runner:** Inspect generated SQL/Iceberg JSON/Parquet manifests (local DDL/ELT execution runs strictly on **`duckdb_local`** and local **Parquet**, while cloud targets generate verified SQL/metadata/`dbt` scripts with zero remote writes), click **`Apply Migration to duckdb_local`**, **`Load Real Attached Wave Data`** (loads real rows strictly from attached Step 2 source files with zero invisible synthetic fallback; materializes Zero/Ghost records only when source binaries are absent), run live SQL queries against `information_mart.vw_issuer_stewardship_360`, test **`[↺ Reset & Test Full Regen]`**, or export the project (defaults to **`Core Project State`**, or select **`Full Self-Contained Demo`** to bundle `demo_vault.duckdb` + uploaded source files).
 - **Expected Output:** Updated **Tier-2 `targets/<target_id>/`** (`target_manifest.json`, cached `migrations/`, cached `full_regeneration/`, persistent `demo_vault.duckdb`) without mutating Tier-1 `ProjectState`.
 
-![Step 7 Decoupled Target Storage, Incremental/Full SQL & Local DuckDB Demo (Mockup 07)](assets/unified-wizard/studio_mockup_07_step7_storage_and_local_demo_v2.png)
+![Step 7 Decoupled Target Storage, Incremental/Full SQL & Local DuckDB Demo (Mockup 07)](archive/assets/unified-wizard/studio_mockup_07_step7_storage_and_local_demo_v2.png)
 
 ---
 

@@ -208,12 +208,24 @@ def test_f13_t1_import_preserves_approved_scan_pages_and_flags_unverified_receip
         "approved_scan_pages": [1],
         "attached_at": "2026-11-28T00:00:00Z",
     }
+    from tests.e2e_project._e2e_bundles_fixtures import artifact_envelope_dict
+
     bpath = build_minimal_bundle_v2(
         e2e_ws.workspace / "f13_rcpt.opendv.zip",
         project_id="f13-rcpt",
         extra_entries={
-            "external_mcp_receipts.jsonl": jcs_bytes(mcp_rec) + b"\n",
-            "grounding_receipts.jsonl": jcs_bytes(gr_rec) + b"\n",
+            "artifacts/external_mcp_receipts.jsonl": jcs_bytes(
+                artifact_envelope_dict(
+                    "core.mcp_receipt", "mcp-rcpt-1", mcp_rec, is_active=False
+                )
+            )
+            + b"\n",
+            "artifacts/grounding_receipts.jsonl": jcs_bytes(
+                artifact_envelope_dict(
+                    "core.grounding_receipt", "gr-rcpt-1", gr_rec, is_active=False
+                )
+            )
+            + b"\n",
         },
         extra_json_entries={
             "sources.json": [src_summary],

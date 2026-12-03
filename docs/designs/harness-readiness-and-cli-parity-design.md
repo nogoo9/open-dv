@@ -3,7 +3,7 @@
 - **Author:** Eterna2
 - **Status:** Approved
 - **Date:** 2026-11-26
-- **RFC Record:** [`harness-readiness-and-cli-parity-rfc.md`](harness-readiness-and-cli-parity-rfc.md)
+- **RFC Record:** [`harness-readiness-and-cli-parity-rfc.md`](../archive/designs/harness-readiness-and-cli-parity-rfc.md)
 
 ## Overview
 
@@ -97,25 +97,25 @@ None open. All questions and complexity trade-offs were resolved through live pr
 
 Business logic stays inside Layers 1–4 (`models`, `sources`, `agents`, `service`); Layer 5 (`api`, `cli`) and `web/` are thin transports. `cli` never imports `api`, `opendv.agents`, or `opendv.sources` (`tests/architecture/test_import_contracts.py`); remote `--api-url` commands delegate via HTTP to the server's Layer 4 state.
 
-```text
-  Web Workbench (/settings, Alerts)  ──HTTP──────┐
-  opendv --api-url <url> (CLI)       ──HTTP──────┴──▶ FastAPI Layer 5 (_routes_system, routes_projects, _routes_vault_storage)
-                                                                 │
-  opendv <cmd> (in-process CLI)      ────────────┐               ▼
-  opendv mcp serve (stdio MCP)       ────────────┴──▶ Layer 4: OpenDVService Facade (+ _app_readiness_mixin)
-                                                        ├─ KeyringSecretStore (+ _secret_manifest.py, secret_keys.json)
-                                                        ├─ HarnessReadinessService (+ _remediation.py, readiness.json)
-                                                        └─ SettingsStore / Projects / Discovery / Vault (budget-sized lease TTL)
-                                                           ├─▶ Layer 2: sources/* (profiler, adapters, _extractors)
-                                                           ▼
-                                                      Layer 3: Runners, Probes & Redaction
-                                                        ├─ harness_probes.py (Tier-2 auth probes, default_model_options)
-                                                        ├─ cli_subprocess_base.py (is_auth_error, run_cli_subprocess_capture)
-                                                        └─ SubprocessHarnessRunner / SdkHarnessRunner / _pii_patterns.py
-                                                                       │
-                                                                       ▼
-                                                      Layer 1: models/* (DTOs, Policy, Errors)
+```mermaid
+flowchart TB
+    CALLER["Web Workbench (/settings, Alerts)<br/>or opendv CLI (--api-url / in-process / mcp serve)"] --> L5["Layer 5: FastAPI REST / Typer CLI"]
+    L5 --> L4["Layer 4: OpenDVService Facade"]
+    L4 --> SEC["KeyringSecretStore<br/>user-global OS keyring + secret_keys.json"]
+    L4 --> RDY["HarnessReadinessService<br/>Tier-1 &lt;50ms offline + Tier-2 auth probes + ProblemDetails"]
+    L4 --> SET["Settings &amp; Project Workflows<br/>ProjectSettingsSnapshot + budget-sized lease TTL"]
+    RDY --> L3["Layer 3: probes &amp; CLI subprocess/SDK runners<br/>(agy, claude-cli, claude, gemini)"]
+    SEC --> L2["Layer 2: sources (Databricks UC token forwarding)"]
+    L3 --> L1["Layer 1: models (StrictModel DTOs, ErrorCodes, bounds)"]
 ```
+
+#### Key Design Tradeoffs
+
+| Decision | Choice Made | Why & Alternative Rejected |
+| :--- | :--- | :--- |
+| **User-Global Keyring Scope** | Single `"opendv"` keyring service + `secret_keys.json` manifest under `secrets.json.lock`. | Avoids workspace-hash key loss when moving/renaming projects; lock ordering enforces resolving settings before locking secrets. |
+| **Tier-1 vs. Tier-2 Readiness** | Split `< 50 ms` zero-token local prerequisite checks from explicit opt-in API probes. | Keeps `doctor` and UI Settings instant and side-effect-free while catching invalid API keys (`anthropic` `401` / `gemini` `400`) on explicit **Test**. |
+| **Layer-1 Policy Validators** | Shared `VALID_MODEL_OVERRIDE_TARGETS` & budget ceilings in `models/policy.py`. | Eliminates `cli -> agents` layer violations and enforces identical validation across CLI, REST, and MCP. |
 
 ### Empirical Probe Baseline
 
@@ -615,7 +615,7 @@ Work proceeds across six ordered phases (`Phase 1: Layers 1–3` -> `Phase 2: La
 
 ## Additional Resources
 
-- **Design RFC:** [`harness-readiness-and-cli-parity-rfc.md`](harness-readiness-and-cli-parity-rfc.md)
+- **Design RFC:** [`harness-readiness-and-cli-parity-rfc.md`](../archive/designs/harness-readiness-and-cli-parity-rfc.md)
 - **Deferred CEGAR Resume Hydration Issue:** [GitHub Issue `#247`](https://github.com/nogoo9/open-dv/issues/247)
 - **Repository Agent Rules & Sitemap:** [`AGENTS.md`](../../AGENTS.md) and [`SITEMAP.md`](SITEMAP.md)
 - **External CLI & SDK Auth References:** [Antigravity installation docs](https://antigravity.google/docs/install) and [Anthropic Models API (`GET /v1/models`)](https://docs.anthropic.com/en/api/models-list)

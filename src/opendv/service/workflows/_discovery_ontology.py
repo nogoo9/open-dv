@@ -261,9 +261,8 @@ class DiscoveryOntologyHelper:
     def _enforce_commit_gates(
         self, project_id: str, candidate: GraphAOntology
     ) -> None:
-        rt = self._runtime or getattr(self._project, "_runtime_store", None)
-        if rt is not None:
-            enforce_ontology_commit_gates(self._project, rt, project_id, candidate)
+        if self._runtime is not None:
+            enforce_ontology_commit_gates(self._project, self._runtime, project_id, candidate)
 
     def _compile_candidate(
         self,

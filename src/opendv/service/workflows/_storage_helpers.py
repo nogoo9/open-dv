@@ -46,14 +46,18 @@ from opendv.storage.local_runner import SourceAttachment
 _STRUCTURED_KINDS: frozenset[str] = frozenset({"sqlite", "duckdb", "parquet", "csv", "xlsx"})
 
 
+_CANONICAL_TARGET_IDS: dict[str, str] = {tid: tid for tid in ALL_TARGET_IDS}
+
+
 def validate_target_id(target_id: str) -> str:
     """Validate that target_id is one of ALL_TARGET_IDS."""
-    if target_id not in ALL_TARGET_IDS:
+    canonical = _CANONICAL_TARGET_IDS.get(target_id)
+    if canonical is None:
         raise OpenDVError(
             f"Unsupported target_id '{target_id}'. Valid targets: {', '.join(ALL_TARGET_IDS)}",
             error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
         )
-    return target_id
+    return canonical
 
 
 def classify_target_artifact_kind(

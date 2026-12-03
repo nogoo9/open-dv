@@ -12,6 +12,7 @@ from typing import Any
 import anyio
 
 from opendv.models.errors import CliExitCode, ErrorCode
+from tests.e2e_project._e2e_bundles_fixtures import artifact_envelope_dict, jcs_bytes
 from tests.e2e_project._e2e_harness import (
     build_account_draft_ir_dict,
     build_account_ontology_yaml,
@@ -44,7 +45,7 @@ def test_e2e_w7_untrusted_bundle_hardening_target_manifest_and_replace_rollback(
     zip_501 = build_minimal_bundle_v2(
         e2e_ws.workspace / "adv_501.opendv.zip",
         project_id="w7-adv",
-        extra_entries={f"extra/f_{i:03d}.txt": b"x" for i in range(490)},
+        extra_entries={f"extra/f_{i:03d}.txt": b"x" for i in range(498)},
     )
     zip_depth65 = build_minimal_bundle_v2(
         e2e_ws.workspace / "adv_depth65.opendv.zip",
@@ -143,22 +144,23 @@ def test_e2e_w7_untrusted_bundle_hardening_target_manifest_and_replace_rollback(
 
         # 4) Valid full_demo replace with '{'/'[' inside OCR text + valid target_manifest.json
         ocr_text = "Section {1}: Balance [Tier-A] {braces} OK"
-        ocr_line = json.dumps(
-            {
-                "receipt_id": "ocr-w7-1",
-                "doc_id": "doc-w7",
-                "page_number": 1,
-                "ocr_text_masked": ocr_text,
-                "content_sha256": hashlib.sha256(ocr_text.encode("utf-8")).hexdigest(),
-                "ocr_box_count": 1,
-            }
-        ).encode("utf-8") + b"\n"
+        ocr_payload = {
+            "receipt_id": "ocr-w7-1",
+            "doc_id": "doc-w7",
+            "page_number": 1,
+            "ocr_text_masked": ocr_text,
+            "content_sha256": hashlib.sha256(ocr_text.encode("utf-8")).hexdigest(),
+            "ocr_box_count": 1,
+        }
+        ocr_line = jcs_bytes(
+            artifact_envelope_dict("core.ocr_receipt", "ocr-w7-1", ocr_payload, is_active=False)
+        ) + b"\n"
         valid_replace = build_minimal_bundle_v2(
             e2e_ws.workspace / "w7_valid_replace.opendv.zip",
             project_id="w7-rep",
             mode="full_demo",
             include_target_manifest=True,
-            extra_entries={"ocr_receipts.jsonl": ocr_line},
+            extra_entries={"artifacts/ocr_receipts.jsonl": ocr_line},
         )
         ok_rep = client.post(
             "/api/v1/projects/import",

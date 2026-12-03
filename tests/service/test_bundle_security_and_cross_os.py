@@ -542,11 +542,12 @@ def test_core_bundle_roundtrip_offline_v4_and_step7_zero_row(tmp_path: Path) -> 
         mode="core_project_state",
     )
     assert out_zip.stat().st_size < 50_000
-    assert "external_mcp_receipts.jsonl" in manifest.entries
-    assert "ocr_receipts.jsonl" in manifest.entries
-    assert "vault_waivers.json" in manifest.entries
-    assert "versions/v1.0.0.json" in manifest.entries
-    assert "waves/W001.json" in manifest.entries
+    assert "artifacts/external_mcp_receipts.jsonl" in manifest.entries
+    assert "artifacts/ocr_receipts.jsonl" in manifest.entries
+    assert "artifacts/audit.jsonl" in manifest.entries
+    assert "artifacts/source_profiles.json" in manifest.entries
+    assert "artifacts/ontology.json" in manifest.entries
+    assert "artifacts/vault_ir.json" in manifest.entries
     assert "waves.json" in manifest.entries
     assert "sources.json" in manifest.entries
     assert all(not name.endswith((".sqlite", ".duckdb")) for name in manifest.entries)
@@ -773,9 +774,9 @@ def test_malformed_revision_prevalidation_and_rollback_leave_zero_orphans(
     builder = ArchiveFixtureBuilder(tmp_path / "fixtures")
     bad_entries = builder._base_core_entries(
         extra_entries={
-            "versions/v1.0.0.json": json.dumps({"rev_key": "v1.0.0", "payload": {"bad": 1}}).encode(
-                "utf-8"
-            ),
+            "artifacts/ontology.json": json.dumps(
+                [{"key": "v1.0.0", "payload": {"bad": 1}}]
+            ).encode("utf-8"),
             "sources/src1/data.bin": b"binary-data",
         }
     )
@@ -831,29 +832,31 @@ def test_malformed_revision_prevalidation_and_rollback_leave_zero_orphans(
     assert not (rollback_root / "am-ibor-2026").exists()
 
 
-def test_demo_vault_duckdb_fallback_rename_on_conflict_rename(tmp_path: Path) -> None:
+def test_canonical_duckdb_rename_on_conflict_rename_ignores_legacy_demo_db(
+    tmp_path: Path,
+) -> None:
     from opendv.models.project import TargetManifest
 
     src_svc, _, src_rt = _make_bundle_env(tmp_path / "ws_demo")
     _seed_project(src_svc)
     duck_dir = src_rt.runtime_project_dir("am-ibor-2026") / "targets" / "duckdb_local"
     duck_dir.mkdir(parents=True, exist_ok=True)
-    demo_db = duck_dir / "demo_vault.duckdb"
-    demo_db.write_bytes(b"duckdb-demo-bytes")
+    proj_db = duck_dir / "am-ibor-2026.duckdb"
+    proj_db.write_bytes(b"duckdb-canonical-bytes")
     tm = TargetManifest(
         target_id="duckdb_local",
         last_compiled_wave=1,
         verification_tier="RUNTIME_VERIFIED",
         certification_status="CERTIFIED",
-        generated_files=["demo_vault.duckdb"],
+        generated_files=["am-ibor-2026.duckdb"],
     )
     (duck_dir / "target_manifest.json").write_text(tm.model_dump_json(indent=2), encoding="utf-8")
 
-    bundle_zip = tmp_path / "demo_fallback.full_demo.opendv.zip"
+    bundle_zip = tmp_path / "canonical.full_demo.opendv.zip"
     _, manifest = export_project_bundle(
         src_svc, src_rt, "am-ibor-2026", bundle_zip, mode="full_demo"
     )
-    assert "targets/duckdb_local/demo_vault.duckdb" in manifest.entries
+    assert "targets/duckdb_local/am-ibor-2026.duckdb" in manifest.entries
 
     dst_home = tmp_path / "dst_demo"
     dst_svc, _, dst_rt = _make_bundle_env(dst_home)
@@ -866,7 +869,7 @@ def test_demo_vault_duckdb_fallback_rename_on_conflict_rename(tmp_path: Path) ->
     assert report.project_id == "am-ibor-2026-copy"
     renamed_duck_dir = dst_rt.runtime_project_dir("am-ibor-2026-copy") / "targets" / "duckdb_local"
     assert (renamed_duck_dir / "am-ibor-2026-copy.duckdb").is_file()
-    assert not (renamed_duck_dir / "demo_vault.duckdb").exists()
+    assert not (renamed_duck_dir / "am-ibor-2026.duckdb").exists()
     updated_tm = TargetManifest.model_validate_json(
         (renamed_duck_dir / "target_manifest.json").read_text(encoding="utf-8")
     )
@@ -881,12 +884,12 @@ def test_demo_vault_duckdb_fallback_rename_on_conflict_rename(tmp_path: Path) ->
         ("source_digests.json", b'{"src_db": {"approved_scan_pages": 123}}\n'),
         ("source_digests.json", b'{"src_db": {"approved_scan_pages": [true]}}\n'),
         ("source_digests.json", b'{"src_db": {"binary_sha256": 123}}\n'),
-        ("profile.json", b"null\n"),
-        ("profile.json", b"123\n"),
-        ("tables_index.json", b"null\n"),
-        ("tables_index.json", b"123\n"),
-        ("document_map.json", b"null\n"),
-        ("document_map.json", b"123\n"),
+        ("artifacts/source_profiles.json", b"null\n"),
+        ("artifacts/source_profiles.json", b"123\n"),
+        ("artifacts/document_maps.json", b"null\n"),
+        ("artifacts/document_maps.json", b"123\n"),
+        ("artifacts/ontology.json", b"null\n"),
+        ("artifacts/ontology.json", b"123\n"),
     ],
 )
 def test_malformed_source_digests_and_list_entries_preserve_existing_on_replace(
@@ -1050,14 +1053,14 @@ def test_preexisting_live_and_broken_dir_links_rejected_across_conflicts_and_mod
 @pytest.mark.parametrize(
     ("jsonl_name", "jsonl_payload"),
     [
-        ("audit.jsonl", b"123\n"),
-        ("audit.jsonl", b"null\n"),
-        ("audit.jsonl", b"[]\n"),
-        ("audit.jsonl", b'"str"\n'),
-        ("external_mcp_receipts.jsonl", b"123\n"),
-        ("external_mcp_receipts.jsonl", b"null\n"),
-        ("external_mcp_receipts.jsonl", b"[]\n"),
-        ("ocr_receipts.jsonl", b"123\n"),
+        ("artifacts/audit.jsonl", b"123\n"),
+        ("artifacts/audit.jsonl", b"null\n"),
+        ("artifacts/audit.jsonl", b"[]\n"),
+        ("artifacts/audit.jsonl", b'"str"\n'),
+        ("artifacts/external_mcp_receipts.jsonl", b"123\n"),
+        ("artifacts/external_mcp_receipts.jsonl", b"null\n"),
+        ("artifacts/external_mcp_receipts.jsonl", b"[]\n"),
+        ("artifacts/ocr_receipts.jsonl", b"123\n"),
     ],
 )
 def test_non_dict_jsonl_lines_rejected_with_archive_security_violation(
@@ -1931,16 +1934,20 @@ def test_uppercase_json_and_jsonl_envelope_validation_in_bundle_validate() -> No
     )
     valid_bytes = dumps_jcs_bytes(valid_env.model_dump(mode="json")) + b"\n"
 
+    valid_bytes_2 = dumps_jcs_bytes(
+        valid_env.model_copy(update={"revision_id": "rev-art-2"}).model_dump(mode="json")
+    ) + b"\n"
+
     # Valid uppercase .JSON and .JSONL artifact envelopes pass
     res = prevalidate_bundle_entries(
         {
             "artifacts/ART_01.JSON": valid_bytes,
-            "artifacts/ART_02.JSONL": valid_bytes,
+            "artifacts/ART_02.JSONL": valid_bytes_2,
         },
         "am-ibor-2026",
         "am-ibor-2026",
     )
-    assert res.validated_revs == []
+    assert len(res.artifact_envelopes) == 2
 
     # Tampered JCS digest in uppercase .JSON and .JSONL -> 422 BUNDLE_HASH_MISMATCH
     bad_env = valid_env.model_copy(update={"content_sha256": "0" * 64})
@@ -1958,12 +1965,11 @@ def test_uppercase_json_and_jsonl_envelope_validation_in_bundle_validate() -> No
             )
         assert exc_schema.value.error_code == ErrorCode.ARCHIVE_SECURITY_VIOLATION
 
-    # Tampered JCS digest in uppercase versions/*.JSON and waves/*.JSON -> 422 BUNDLE_HASH_MISMATCH
-    bad_rev = dumps_jcs_bytes({"payload": {"x": 1}, "content_sha256": "0" * 64}) + b"\n"
-    for entry_name in ("versions/V1.JSON", "waves/W1.JSON"):
-        with pytest.raises(OpenDVError) as exc_rev:
-            prevalidate_bundle_entries({entry_name: bad_rev}, "am-ibor-2026", "am-ibor-2026")
-        assert exc_rev.value.error_code == ErrorCode.BUNDLE_HASH_MISMATCH
+    # Unknown uppercase top-level legacy paths are ignored while invalid artifacts fail closed
+    res_ignored = prevalidate_bundle_entries(
+        {"versions/V1.JSON": b"{}", "waves/W1.JSON": b"{}"}, "am-ibor-2026", "am-ibor-2026"
+    )
+    assert res_ignored.artifact_envelopes == []
 
 
 def test_oversized_json_numbers_fail_closed_with_security_violation(tmp_path: Path) -> None:

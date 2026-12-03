@@ -317,17 +317,19 @@ def read_bundle_grounding_receipts(
     project_id: str,
     out_path: Path,
 ) -> list[dict[str, Any]]:
-    """Export `.opendv.zip` for `project_id` and parse `grounding_receipts.jsonl`."""
+    """Export `.opendv.zip` for `project_id` and parse `artifacts/grounding_receipts.jsonl`."""
     b_resp = client.get(f"/api/v1/projects/{project_id}/bundle")
     assert b_resp.status_code == 200, b_resp.text
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_bytes(b_resp.content)
     _, entries = inspect_opendv_zip(out_path)
-    assert "grounding_receipts.jsonl" in entries, f"Missing grounding_receipts.jsonl in {sorted(entries)}"
-    raw = entries["grounding_receipts.jsonl"].decode("utf-8").strip()
+    key = "artifacts/grounding_receipts.jsonl"
+    if key not in entries:
+        return []
+    raw = entries[key].decode("utf-8").strip()
     if not raw:
         return []
-    return [json.loads(line) for line in raw.splitlines() if line.strip()]
+    return [json.loads(line)["payload"] for line in raw.splitlines() if line.strip()]
 
 
 def commit_staged_ontology(

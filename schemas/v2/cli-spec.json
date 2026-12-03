@@ -3376,11 +3376,72 @@
           "required": false,
           "short": null,
           "type": "string"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--out",
+          "help": "Optional output directory to copy compiled DDL artifacts.",
+          "name": "out",
+          "required": false,
+          "short": null,
+          "type": "path"
         }
       ],
       "path": [
         "storage",
         "compile"
+      ]
+    },
+    {
+      "help": "Export compiled target DDL, SQL, dbt, or manifest artifacts.",
+      "http_method": "GET",
+      "http_route": "/api/v1/projects/{project_id}/storage/targets/{target_id}/bundle",
+      "options": [
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--project",
+          "help": "Project identifier.",
+          "name": "project",
+          "required": true,
+          "short": null,
+          "type": "string"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--target",
+          "help": "Target id to export.",
+          "name": "target",
+          "required": true,
+          "short": null,
+          "type": "string"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--out",
+          "help": "Output directory or .zip file path.",
+          "name": "out",
+          "required": true,
+          "short": null,
+          "type": "path"
+        },
+        {
+          "choices": null,
+          "default": false,
+          "flag": "--zip",
+          "help": "Write a .zip archive instead of a directory.",
+          "name": "as_zip",
+          "required": false,
+          "short": null,
+          "type": "boolean"
+        }
+      ],
+      "path": [
+        "storage",
+        "export"
       ]
     },
     {

@@ -164,6 +164,8 @@ class PinnedGlossaryRevision(StrictModel):
     provenance: Literal["local_steward_pinned", "imported_unverified"] = "local_steward_pinned"
     yaml_text: str
     term_count: int = Field(ge=0)
+    label: str | None = None
+    active: bool = True
 
 
 class GlossaryDraftBundle(StrictModel):

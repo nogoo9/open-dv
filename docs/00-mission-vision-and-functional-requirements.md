@@ -7,13 +7,13 @@
 > **Domain:** Product Charter, Architectural Philosophy ("What, Not How"), Portable Deliverable Boundaries (`contract.yaml` & `canonical_ir.json` vs. Internal Proof Sandbox), Normative Functional Requirements (`FR-DOM-*`, `FR-VER-*`, `FR-INT-*`), and Enhancement Conformance Rubric  
 > **Companion Specifications:**
 > - [🧭 **Root Agent & Contributor Constitution (`AGENTS.md`)**](../AGENTS.md)
-> - [16 — Human & Autonomous Agent Usage & Integration Guide](16-human-and-agent-usage-guide.md)
+> - [16 — Human & Autonomous Agent Usage & Integration Guide](archive/legacy-v1/16-human-and-agent-usage-guide.md)
 > - [01 — Core Architecture, Entity Specifications, and Methodology Standards](01-core-modelling-spec.md)
 > - [02 — Schema Stability, Cold-Start ($N=1$) Pragmatism, Evolution Mechanics, and Anti-Patterns](02-schema-stability-and-evolution.md)
-> - [03 — Automated 6-Gate Verification, `dv-firstmate` Swarm, and Agentic Architecture](03-verification-and-agentic-architecture.md)
+> - [03 — Automated 6-Gate Verification, `dv-firstmate` Swarm, and Agentic Architecture](archive/legacy-v1/03-verification-and-agentic-architecture.md)
 > - [04 — Unstructured & Multi-Modal Data Vault 2.0 Integration](04-unstructured-and-multimodal-dv2.md)
 > - [05 — ELM Calculus, Graph B Profiling Math, 3-Pass CoT Prompt, and Reference Algorithms (`A.1`–`A.9` & `D.10`)](05-elm-calculus-and-reference-algorithms.md)
-> - [12 — Agentic Pipeline Inputs, Harness Configuration & Authentication Reference Guide](12-agentic-pipeline-inputs-and-harness-guide.md)
+> - [12 — Agentic Pipeline Inputs, Harness Configuration & Authentication Reference Guide](archive/legacy-v1/12-agentic-pipeline-inputs-and-harness-guide.md)
 > - [14 — End-to-End Consistency Review, Scenarios Audit, and Data Vault 2.0 Invariant Analysis](14-end-to-end-consistency-and-scenarios-audit.md)
 > - [No-Mistake DV 2.0 Contract V5 Schema (`schemas/no-mistake-dv2-contract-v5.schema.json`)](../schemas/no-mistake-dv2-contract-v5.schema.json) & [Canonical IR Schema (`schemas/dv2-canonical-ir.schema.json`)](../schemas/dv2-canonical-ir.schema.json)
 

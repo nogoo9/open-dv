@@ -1,22 +1,37 @@
-# Open-DV Ontology Grounding Engine (`src/opendv/grounding/`)
+# Open-DV Ontology Grounding Component (`src/opendv/grounding/`)
 
-The **Ontology Grounding Component** (`src/opendv/grounding/`, Layer 2a / Steps 2–5) resolves operational table columns, catalog/sidecar descriptions, value shapes, and composite containment signals into calibrated semantic concepts, properties, relationships, enumerations, and tamper-evident `GroundingReceipt`s before Data Vault 2.0 synthesis (`src/opendv/modeling/`).
+The **Ontology Grounding Component** (`src/opendv/grounding/`, Layer 2a / Steps 2–5) resolves operational table columns, catalog/sidecar descriptions, value shapes, unstructured document citations, and composite PK/FK containment signals into calibrated semantic concepts (`MATCHED`, `AMBIGUOUS`, `NO_MATCH`) and tamper-evident `GroundingReceipt`s before Data Vault 2.0 synthesis.
 
-- **Two-Mode Grounding Parity (Mode 1 Stateless CLI + Skill vs. Mode 2 Managed Step 4):**
-  - **Mode 1 (Stateless Zero-Internal-LLM Pipeline):** `opendv ontology {spec, glossary, ground, project}` paired with `opendv model profile --sidecar ... --include-catalog-comments` and [`.agents/skills/opendv-grounding/SKILL.md`](../../../.agents/skills/opendv-grounding/SKILL.md) runs locally with zero `.opendv/` or `project.sqlite` writes (`1,000` tables / `20,000` columns local `GroundingRequest` ceiling).
-  - **Mode 2 (Cold-Start Arbitrary-Domain Bootstrap & Managed Step 4):** `domain_mode=fibo|glossary|arbitrary` (`project init` / `project settings set` / `settings project-set`) executes sequential Step 4 orchestration: Phase A auto-pruned glossary bootstrap (`BootstrapDraftOutput`) -> zero-LLM symbolic preview (`origin_kind="draft_glossary"`, `0` receipts) -> `HOLD_CHECKPOINTED` steward gate (`opendv ontology glossary --action bootstrap|approve|reject|confirm` or `/api/v1/projects/{id}/ontology/glossary/*`) -> pinned `PinnedGlossaryRevision` (`v0001..`, `v{N+1:04d}` on confirm) -> single post-pin Phase B `ground_columns_orchestrated()` pass across both MCP (`@table-cluster-scout` + paginated `ground_columns` / `ground_documents`) and non-MCP `agy` (`grounded_projection` auto-staging + Post-Pin Projection Digest + PK/FK-first column selection).
-- **Standalone, Unstructured & Agentic Grounding (`opendv ontology ground`):** Supports structured tables (`--input`/`--profile`), standalone/mixed unstructured documents (`--doc` across `.pdf`, `.docx`, `.md`, `.txt`), or project sources (`--project`), combining deterministic lexical/checksum/evidence scoring with Logit-Normal / `document_evidence` confidence intervals, `GroundingReceipt`s, and optional LLM disambiguation.
-- **Catalog Descriptions, Hardened Sidecars & Opacity-Gated Secondary BM25:** Extracts raw PII-stripped `CatalogDescriptionBundle` entries (`databricks_uc`, `duckdb`, `sqlite`, `parquet`) and tabular sidecar dictionaries (`CSV`, zip/XXE-hardened `XLSX <= 10 MiB`, strict GFM `Markdown` via `_zip_xml_guard.py` + `sidecar_dict.py`), strips multi-word boilerplate on the fly (`_desc_cleaner.py`), and runs opacity-gated secondary BM25 (`_desc_recall.py`, `[0.52, 0.62]`, positive `phi_lex` under `hit_gate_cap = 0.6400`) without mutating physical `SourceProfile` or FIBO held-out calibration.
-- **Pure In-Memory Multi-Key Containment & `GraphAOntology` Projection:** Replaces quadratic scans in `sources/containment.py` with an inverted target index supporting cross-table, cross-source, composite PK/FK (`arity 2..4`), local post-profile `target_key_digests` (`<= 10,000`/key), non-null/non-sentinel denominators, small lookups (`AP-12`), and self-referencing hierarchies (`hal_*`), wired into composite `OntologyRelationship` projection (`_grounding_projection.py`, `_containment_projection.py`).
-- **Pluggable Knowledge Sources & Build-Time FIBO Sync (`KnowledgeSource` SPI):** Ships with **FIBO Pack v2** (`2.0.0`, `master_2026Q3`: `2,240` classes, `767` properties, `942` individuals), **YAML Glossaries** (`GlossaryKnowledgeSource` supporting 10 `GlossaryKind` values, `played_by`/`role`, calibrated `CalibrationParams`, `8 MiB` local / `2 MiB` HTTP ceiling, `CompositeKnowledgeSource`, `project_glossary`), multi-wave `OverlayKnowledgeSource`, build-time `scripts/vendor_fibo.py` (zero `rdflib` in `src/opendv/`), and runtime `opendv ontology fibo-sync`.
+## System & Component Architecture
+
+```mermaid
+flowchart TB
+    L4["Layer 4: Service Orchestration<br/>(Phase A Bootstrap -> Steward Hold -> Phase B Grounding, Composite Projection, fibo_pack_ops)"] --> L2A["Layer 2a: opendv.grounding"]
+    L2B["Layer 2b: sources/<br/>(Pre-masking ColumnShapeStats, Sidecars, Catalog Comments, Composite Containment)"] --> L2A
+    subgraph L2A_IN ["src/opendv/grounding/"]
+        ST["structured/<br/>DF Boilerplate Cleaner + Secondary BM25 + Stage 1-3 Engine"] --> KR["kernel/<br/>Posting-List BM25 + Logit-Normal Calibration + pii_core + Overlay"]
+        UN["unstructured/<br/>Mention &amp; Table Extractor (Gate V4 Spans)"] --> KR
+        KR --> SPI["spi.py: KnowledgeSource Protocol"]
+        SPI --> FIBO["providers/fibo/ (Pack v2: 2,240 classes)"]
+        SPI --> GLOS["providers/glossary/ (YAML Glossaries, 10 kinds)"]
+    end
+```
+
+## Key Design Tradeoffs
+
+| Decision | Choice Made | Tradeoff / Alternative Rejected |
+| :--- | :--- | :--- |
+| **Synchronous Layer-2a Engine** | Keep `opendv.grounding` 100% pure synchronous Python; keep async LLM/DB I/O in Layer 4. | Allows identical execution across Mode-1 stateless CLI, Mode-2 managed Step 4, MCP tools, and unit tests without asyncio/DB lock coupling. |
+| **Pluggable `KnowledgeSource` SPI** | Unify FIBO Pack v2, YAML glossaries, and Wave overlays behind one Protocol + Logit-Normal calibration. | Avoids hardcoding financial ontology assumptions into scoring math while keeping arbitrary-domain cold starts calibrated. |
+| **Runtime JSON Pack (`0` `rdflib`)** | Compile EDM Council FIBO TTL at build time (`scripts/vendor_fibo.py`) into static JCS JSON. | Cuts cold-start latency to milliseconds and eliminates heavy OWL/RDF dependencies from runtime environments. |
+| **Phase A -> Hold -> Phase B (`arbitrary`)** | Generate `BootstrapDraftOutput` first (`0` receipts), require Steward approval, then ground once post-pin. | Prevents unverified AI-invented glossary terms from silently self-certifying `server_verified` receipts without human sign-off. |
 
 ## Component Documentation Suite (`REQ-DOC-01`)
 
 | Document | Audience | Contents |
 | :--- | :--- | :--- |
-| **Component README** ([`docs/components/grounding/README.md`](README.md)) | All | Overview, Two-Mode Grounding scope, and navigation index (this file). |
-| **User Guide** ([`user-guide.md`](user-guide.md)) | Operators, Stewards & External Agents | Steps 2–5 placement, Mode-1 & Mode-2 workflows, CLI/REST/MCP parameters, `GlossaryDocument` (`8 MiB` local / `10` kinds / `played_by` & `role`), sidecars & DF cleaning, multi-key containment, worked examples, PII/quarantine governance, & troubleshooting. |
-| **Architecture Design (Module 1A & Cold-Start)** | Architects & Reviewers | [`ontology-grounding-engine-and-fibo-pack.md`](../../designs/ontology-grounding-engine-and-fibo-pack.md) & [`arbitrary-domain-grounding-and-glossary-bootstrap.md`](../../designs/arbitrary-domain-grounding-and-glossary-bootstrap.md) |
-| **Unstructured Grounding Design (Module 1B)** | Architects & Reviewers | [`unstructured-ontology-grounding-and-step4-unification.md`](../../designs/unstructured-ontology-grounding-and-step4-unification.md) |
-| **Contributor Guide** ([`contributor-guide.md`](contributor-guide.md)) | Maintainers & Developers | Layer-2a/2b `V2_LAYER_BANS` import contract, complete module map across `grounding/`, `sources/`, and `service/`, `< 5,000`-token `D16` rules, `BootstrapDraftOutput` `< 4,096`-byte schema rule, extension recipes, & PR verification gates. |
+| **Component README** ([`docs/components/grounding/README.md`](README.md)) | All | Component architecture diagram, tradeoffs, and navigation index (this file). |
+| **User Guide** ([`user-guide.md`](user-guide.md)) | Operators & Users | Step-by-step walkthroughs for FIBO, custom YAML glossaries, arbitrary cold starts, sidecars, `--doc`, Mode-1 stateless flows, `fibo-sync`, and troubleshooting. |
+| **Architecture Designs** | Architects & Reviewers | [`ontology-grounding-engine-and-fibo-pack.md`](../../designs/ontology-grounding-engine-and-fibo-pack.md) · [`arbitrary-domain-grounding-and-glossary-bootstrap.md`](../../designs/arbitrary-domain-grounding-and-glossary-bootstrap.md) · [`unstructured-ontology-grounding-and-step4-unification.md`](../../designs/unstructured-ontology-grounding-and-step4-unification.md) |
+| **Contributor Guide** ([`contributor-guide.md`](contributor-guide.md)) | Maintainers & Agents | Layer-2a/2b `V2_LAYER_BANS` import contract, module map, `D16` token budget, `BootstrapDraftOutput` rules, extension recipes, and PR checks. |
 | **Mode-1 External-Agent Skill** ([`.agents/skills/opendv-grounding/SKILL.md`](../../../.agents/skills/opendv-grounding/SKILL.md)) | External Coding Agents | Normative 6-step stateless Mode-1 CLI workflow (`ontology spec` -> `model profile` -> `ontology glossary` -> `ontology ground` -> `ontology project` -> `model verify`). |

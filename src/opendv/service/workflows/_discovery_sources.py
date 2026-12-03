@@ -34,7 +34,6 @@ from opendv.service._glossary_store import (
     clear_catalog_descriptions,
     save_catalog_descriptions,
 )
-from opendv.service.os_platform import resolve_opendv_home
 from opendv.service.parsing_svc import ParsingService
 from opendv.service.secrets import KeyringSecretStore
 from opendv.service.workflows._containment_projection import invalidate_project_containment_cache
@@ -105,13 +104,12 @@ class DiscoverySourcesHelper:
         self._runtime = runtime_store
         self._secrets = secret_store
         self._workspace_root = workspace_root
-        self._opendv_home = Path(
-            getattr(project_service, "_opendv_home", None) or resolve_opendv_home(workspace_root)
-        )
+        self._opendv_home = project_service.opendv_home
         self._parsing = parsing_service or ParsingService(workspace_root=workspace_root)
 
     def _sources_extra_root(self, project_id: str) -> Path:
-        return self._opendv_home / "projects" / project_id / "sources"
+        _ = project_id
+        return self._opendv_home / "tmp"
 
     def _resolve_sidecars(self, project_id: str, sidecar_paths: list[str]) -> list[Path]:
         out: list[Path] = []

@@ -19,7 +19,7 @@ from opendv.models import WorkspaceSettings
 from opendv.models.diagnostics import ClarificationQuestion, DocumentCitationRef, KeyTierEnum
 from opendv.models.events import AuditLogRecord, OcrPageReceipt
 from opendv.models.project import BundleManifest, RevisionMetadata
-from opendv.models.project_spi import ArtifactKind, ProjectChangeSet, SourceMutation
+from opendv.models.project_spi import ArtifactKind, ProjectChangeSet, SourceMutation, WaveMutation
 from opendv.models.sources import (
     ColumnProfile,
     ConnectorConfigPayload,
@@ -516,6 +516,21 @@ def build_v2_golden_bundle(output_path: Path, project_id: str = "am-golden-w1") 
                             ),
                             metadata=meta_sys,
                         ),
+                    ],
+                )
+            )
+
+            view_after = svc.project_service.get_project_view(project_id)
+            svc.project_service.commit_changeset(
+                ProjectChangeSet(
+                    project_id=project_id,
+                    required_lease_epoch=view_after.lease_fence_epoch,
+                    wave_mutations=[
+                        WaveMutation(
+                            action="update",
+                            wave_id="wave-1",
+                            certification_status="CERTIFIED",
+                        )
                     ],
                 )
             )

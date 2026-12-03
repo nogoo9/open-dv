@@ -308,12 +308,19 @@ def test_f17_t2_mcp_pii_and_ocr_consent_redaction_and_unredacted_scan_blocked(
         "content_sha256": "2" * 64,
         "ocr_box_count": 1,
     }
+    from tests.e2e_project._e2e_bundles_fixtures import artifact_envelope_dict
+
     bpath = build_minimal_bundle_v2(
         e2e_ws.workspace / "f17_ocr.opendv.zip",
         project_id="f17-ocr",
         extra_entries={
             "artifacts/document_maps.json": jcs_bytes([dm_env]) + b"\n",
-            "ocr_receipts.jsonl": jcs_bytes(ocr_rec_p2) + b"\n",
+            "artifacts/ocr_receipts.jsonl": jcs_bytes(
+                artifact_envelope_dict(
+                    "core.ocr_receipt", "ocr-p2", ocr_rec_p2, is_active=False
+                )
+            )
+            + b"\n",
         },
         extra_json_entries={
             "sources.json": [src_summary],

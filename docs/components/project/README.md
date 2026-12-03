@@ -1,11 +1,30 @@
 # Open-DV Project State Component (`src/opendv/project/`)
 
-The **Project State Component** (`src/opendv/project/`, Layer 2 + Layer-1 `models/{project_spi,_security_guards}.py` + Layer-4 `service/bundles/` + Layer-5 REST/CLI/MCP surfaces) manages durable per-project multi-wave metadata, source attachments, typed artifacts, volatile runtime coordination, OS-safe file locking, and portable `.opendv.zip` v2 archives across Windows and POSIX hosts.
+The **Project State Component** (`src/opendv/project/`, Layer 2 + Layer-1 `models/{project_spi,_security_guards}.py` + Layer-4 `service/bundles/` + Layer-5 REST/CLI/MCP surfaces) manages durable per-project multi-wave metadata, source attachments, typed artifacts, volatile runtime coordination, OS-safe file locking, and portable `.opendv.zip` v2 archives across Windows and POSIX hosts—acting as the stateful backbone of the [Platform & Component Workflow Vision](../../designs/platform-workflow-vision.md).
+
+## System & Component Architecture
+
+```mermaid
+flowchart TB
+    L5["Layer 5: REST (:8420), CLI (76 subcommands), Unified stdio MCP"] --> L4["Layer 4: OpenDVService, Streaming .opendv.zip Bundles, Workflows"]
+    L4 --> CORE["Layer 2 (project/core/): ProjectService, Wave Lifecycle, Lease Fencing, Artifact Policies"]
+    CORE --> OS["project/_os/: Cross-OS File Mutexes, Win32/POSIX ACLs, Tri-State Liveness"]
+    CORE --> PS["ProjectStore SPI (13 methods)<br/>SqliteProjectStore -> project.sqlite (5 tables WAL)"]
+    CORE --> RS["RuntimeCoordinationStore SPI (16 methods)<br/>SqliteRuntimeStore -> .runtime/runtime.sqlite (4 tables)"]
+    PS &amp; RS --> L1["Layer 1: models/project_spi.py (22 ArtifactKinds) &amp; _security_guards.py"]
+```
 
 - **Two-Protocol Layer-2 SPI (`src/opendv/project/spi.py`):** Exposes strictly two `@runtime_checkable` protocols: `ProjectStore` (`13` methods backed by `SqliteProjectStore` across `5` WAL tables in `.opendv/projects/<id>/project.sqlite`) and `RuntimeCoordinationStore` (`16` methods backed by `SqliteRuntimeStore` across `4` tables in `.opendv/.runtime/runtime.sqlite`), orchestrated by `ProjectService`.
-- **Multi-Wave Governance & Lease Fencing:** Enforces `OPEN -> SEALED` wave lifecycles (`WaveRecord` + `wave_pinned_revisions`), explicit-only `CERTIFIED` sealing with expanded `InputProvenance` checks, lazy Wave `N+1` auto-open, `19` closed `core.*` `ArtifactKind` policies, and job-lease-only `lease_fence_epoch` fencing under `_registry.lock -> <id>.lock -> project.sqlite -> runtime.sqlite`.
-- **Cross-OS Security & Streaming Bundles:** Shares `O_NOFOLLOW` / symlink / containment / `ZipInfo` primitives in Layer-1 `opendv.models._security_guards`, Win32 SID DACL / POSIX `0600`/`0700` ACLs and tri-state `ALIVE|DEAD|INACCESSIBLE` OS liveness probes in `project/_os/`, and `64 KB` chunked streaming `.opendv.zip` v2 codecs (`MAX_BUNDLE_ENTRIES = 500`, `target_manifest.json` exemption) in `service/bundles/`.
-- **Unified Layer-5 Surfaces (`36` `ErrorCode`s, `72` CLI Subcommands, Unified MCP):** Adds `6` `/api/v1/projects/{id}/{waves,leases,verify}` endpoints, `6` `opendv project` subcommands (`_commands_project.py`) + `5` modeling flags ported onto `project settings set`, `WAVE_SEALED` (`409`) and `CAPABILITY_DENIED` (`403`), and unified stdio `opendv mcp serve --profile project|state|parsing|all --capability read_only|agent_stage|steward_full` (`37` unique / `36` active tools with `--project`, `opendv://` resources).
+- **Multi-Wave Governance & Lease Fencing:** Enforces `OPEN -> SEALED` wave lifecycles (`WaveRecord` + `wave_pinned_revisions`), explicit-only `CERTIFIED` sealing with expanded `InputProvenance` checks, lazy Wave `N+1` auto-open, `22` closed `core.*` `ArtifactKind` policies (with unified `core.project_glossary` + `core.{catalog_descriptions,glossary_draft,glossary_patch}`), and job-lease-only `lease_fence_epoch` fencing under `_registry.lock -> <id>.lock -> project.sqlite -> runtime.sqlite`.
+- **Cross-OS Security & Streaming Bundles:** Shares `O_NOFOLLOW` / symlink / containment / `ZipInfo` primitives in Layer-1 `opendv.models._security_guards`, Win32 SID DACL / POSIX `0600`/`0700` ACLs, and canonical v2-only `64 KB` chunked streaming `.opendv.zip` codecs (`MAX_BUNDLE_ENTRIES = 500`, `target_manifest.json` exemption).
+
+## Key Design Tradeoffs
+
+| Decision | Choice Made | Tradeoff / Alternative Rejected |
+| :--- | :--- | :--- |
+| **Split Durable vs. Volatile Stores** | Keep project revisions in `.opendv/projects/<id>/project.sqlite` and leases/SSE logs in `.runtime/runtime.sqlite`. | Prevents noisy telemetry writes from blocking project reads or bloating `.opendv.zip`; a single shared DB would increase write contention. |
+| **Explicit Sealing + Lazy `N+1`** | Explicit `wave seal` freezes committed waves; untargeted post-seal writes auto-open Wave `N+1`. | Protects production evolution locks without requiring users to run manual wave-creation commands before adding new data. |
+| **Disposable Step-7 Targets** | Store compiled DDL/dbt/Parquet in `.runtime/` + `core.target_manifest` metadata rather than binary blobs in SQLite. | Keeps `.opendv.zip` (`core_project_state`) lightweight while allowing deterministic regeneration or `--out` / REST export anytime. |
 
 ## Schema & Module Summary (`21` Modules in `src/opendv/project/`)
 
@@ -17,7 +36,7 @@ The **Project State Component** (`src/opendv/project/`, Layer 2 + Layer-1 `model
 
 | Document | Audience | Contents |
 | :--- | :--- | :--- |
-| **Component README** ([`docs/components/project/README.md`](README.md)) | All | Architecture overview, SPI & SQLite schema summary, `21`-module summary, and navigation index (this file). |
-| **User Guide** ([`user-guide.md`](user-guide.md)) | Operators, Stewards & External Agents | 5-layer placement, multi-wave workflows (`wave seal`, `--seal`, lazy Wave `N+1`), `.opendv.zip` export/import, `project settings set`, unified `opendv mcp serve` (`--profile` x `--capability`), `doctor`/`verify`/`lease release` runbooks, and `36`-code troubleshooting. |
-| **Architecture Design** ([`project-state-component.md`](../../designs/project-state-component.md)) | Architects & Reviewers | End-to-end 5-layer SPI architecture, split SQLite schemas, lock hierarchy, fencing & wave invariants, streaming bundle spec, and verification plan. |
-| **Contributor Guide** ([`contributor-guide.md`](contributor-guide.md)) | Maintainers & Developers | Exact `V2_LAYER_BANS` contract, complete `21`-module map + cross-layer touchpoints, `< 5,000`-token `D16` & 8-line clone guards, extension recipes (`ProjectStore`, `ArtifactKind`), and conformance checklists. |
+| **Component README** ([`docs/components/project/README.md`](README.md)) | All | Architecture diagram, key tradeoffs, SPI/SQLite summary, and navigation index (this file). |
+| **User Guide** ([`user-guide.md`](user-guide.md)) | Operators & Users | Step-by-step Create -> Export DDL -> Seal -> Reload & Wave 2 walkthroughs, `.opendv.zip`, MCP profiles, and troubleshooting. |
+| **Architecture Design** ([`project-state-component.md`](../../designs/project-state-component.md)) | Architects & Reviewers | Full 5-layer SPI design, split SQLite schemas, lock hierarchy, fencing & wave invariants, streaming bundle spec, and verification plan. |
+| **Contributor Guide** ([`contributor-guide.md`](contributor-guide.md)) | Maintainers & Agents | Exact `V2_LAYER_BANS` contract, `21`-module map, tradeoffs, `< 5,000`-token `D16` & 8-line clone guards, extension recipes, and PR checklists. |

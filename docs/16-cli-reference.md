@@ -820,6 +820,20 @@ Compile CertifiedVaultIR into target SQL/dbt/Databricks/Iceberg bundles.
 | `--dbt-dialect` | `string` | no | `duckdb` |  |
 | `--verify-runtime` | `boolean` | no | `False` |  |
 | `--wave` | `string` | no | — | Target wave identifier. |
+| `--out` | `path` | no | — | Optional output directory to copy compiled DDL artifacts. |
+
+### `opendv storage export`
+
+Export compiled target DDL, SQL, dbt, or manifest artifacts.
+
+- **HTTP Route:** `GET /api/v1/projects/{project_id}/storage/targets/{target_id}/bundle`
+
+| Option | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `--project` | `string` | yes | — | Project identifier. |
+| `--target` | `string` | yes | — | Target id to export. |
+| `--out` | `path` | yes | — | Output directory or .zip file path. |
+| `--zip` | `boolean` | no | `False` | Write a .zip archive instead of a directory. |
 
 ### `opendv storage migrate`
 

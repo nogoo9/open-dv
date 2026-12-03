@@ -90,7 +90,6 @@ def _resolve_reattach_paths(
     *,
     req_uri_or_filename: str | None,
     extra_root: Path,
-    proj_dir: Path,
     current_uploaded_relpath: str | None,
 ) -> tuple[str, str | None, str | None]:
     if req_uri_or_filename is not None and (
@@ -101,12 +100,7 @@ def _resolve_reattach_paths(
         return local_path.name, f"sources/{source_id}/{att_rev_id}/{local_path.name}", att_rev_id
     uploaded_relpath = current_uploaded_relpath
     if req_uri_or_filename is not None:
-        resolved_local = local_path.resolve()
-        uploaded_relpath = (
-            resolved_local.relative_to(proj_dir).as_posix()
-            if resolved_local.is_relative_to(proj_dir)
-            else None
-        )
+        uploaded_relpath = None
     return str(local_path), uploaded_relpath, None
 
 
@@ -305,8 +299,7 @@ def reattach_source_op(
     local_path: Path | None = None
     raw_bytes: bytes | None = None
     staged_att_rev_id: str | None = None
-    extra_root = opendv_home / "projects" / project_id / "sources"
-    proj_dir = (opendv_home / "projects" / project_id).resolve()
+    extra_root = opendv_home / "tmp"
 
     if kind == "databricks_uc":
         if req.uri_or_filename is not None:
@@ -378,7 +371,6 @@ def reattach_source_op(
                 source_id,
                 req_uri_or_filename=req.uri_or_filename,
                 extra_root=extra_root,
-                proj_dir=proj_dir,
                 current_uploaded_relpath=new_uploaded_relpath,
             )
         new_profile = prior_profile
@@ -406,7 +398,6 @@ def reattach_source_op(
                 source_id,
                 req_uri_or_filename=req.uri_or_filename,
                 extra_root=extra_root,
-                proj_dir=proj_dir,
                 current_uploaded_relpath=new_uploaded_relpath,
             )
 

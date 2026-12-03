@@ -2,12 +2,20 @@
 
 from __future__ import annotations
 
+import os
 import uuid
+from collections.abc import Iterator
 from typing import Annotated
 
 from fastapi import APIRouter, Header, Query, Request
-from fastapi.responses import StreamingResponse
+from fastapi.responses import Response, StreamingResponse
 
+from opendv.models._security_guards import (
+    ARCHIVE_STREAM_CHUNK_BYTES,
+    build_stop_roots,
+    safe_open_no_follow,
+    validate_containment,
+)
 from opendv.models.diagnostics import AntiPatternJustification
 from opendv.models.errors import ErrorCode, OpenDVError
 from opendv.models.events import ExternalMcpReceipt, RunEventLogPage, RunStep
@@ -15,6 +23,7 @@ from opendv.models.project import TargetManifest
 from opendv.models.vault_ir_certified import CertifiedVaultIR
 from opendv.models.wire_dtos_discovery import HoldAnswersReq, RunControlReq, RunStateResp
 from opendv.models.wire_dtos_vault import (
+    ArtifactFileSpec,
     AttemptSnapshotSpec,
     GuidedRunView,
     HorizonActionReq,
@@ -284,6 +293,70 @@ def query_target(
     request: Request, project_id: str, body: SqlQueryReq
 ) -> SqlQueryResult:
     return get_service(request).query_target(project_id, body)
+
+
+@router.get(
+    "/projects/{project_id}/storage/targets/{target_id}/files",
+    response_model=list[ArtifactFileSpec],
+)
+def list_target_files(
+    request: Request, project_id: str, target_id: str
+) -> list[ArtifactFileSpec]:
+    return get_service(request).list_target_files(project_id, target_id)
+
+
+@router.get("/projects/{project_id}/storage/targets/{target_id}/file")
+def read_target_file(
+    request: Request,
+    project_id: str,
+    target_id: str,
+    path: Annotated[str, Query(min_length=1)],
+) -> Response:
+    raw, media_type = get_service(request).read_target_file(project_id, target_id, path)
+    return Response(content=raw, media_type=media_type)
+
+
+@router.get(
+    "/projects/{project_id}/storage/targets/{target_id}/bundle",
+    responses={
+        200: {
+            "content": {
+                "application/zip": {"schema": {"type": "string", "format": "binary"}}
+            }
+        }
+    },
+)
+def download_target_bundle(
+    request: Request, project_id: str, target_id: str
+) -> StreamingResponse:
+    svc = get_service(request)
+    zip_path = svc.export_target_bundle(project_id, target_id)
+    validate_containment(svc.project_service.opendv_home, zip_path)
+    stops = build_stop_roots([svc.project_service.opendv_home])
+    fd = safe_open_no_follow(zip_path, os.O_RDONLY, stop_roots=stops)
+    try:
+        file_size = os.fstat(fd).st_size
+        fh = os.fdopen(fd, "rb")
+    except Exception:
+        os.close(fd)
+        raise
+
+    def _stream() -> Iterator[bytes]:
+        try:
+            while chunk := fh.read(ARCHIVE_STREAM_CHUNK_BYTES):
+                yield chunk
+        finally:
+            fh.close()
+            zip_path.unlink(missing_ok=True)
+
+    return StreamingResponse(
+        _stream(),
+        media_type="application/zip",
+        headers={
+            "Content-Disposition": f'attachment; filename="{zip_path.name}"',
+            "Content-Length": str(file_size),
+        },
+    )
 
 
 __all__ = ["router"]

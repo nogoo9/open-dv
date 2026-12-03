@@ -91,8 +91,11 @@ def test_closed_19_artifact_kind_policies_and_invalid_kind_rejection(tmp_path: P
         ArtifactKind.OCR_RECEIPT: ("source", "append_only", False, "core_project_state", "append_only"),
         ArtifactKind.MCP_RECEIPT: ("run", "append_only", False, "core_project_state", "append_only"),
         ArtifactKind.PROJECT_GLOSSARY: ("project", "mutable", False, "core_project_state", "freeze"),
+        ArtifactKind.CATALOG_DESCRIPTIONS: ("source", "mutable", False, "core_project_state", "freeze"),
+        ArtifactKind.GLOSSARY_DRAFT: ("project", "mutable", False, "never", "append_only"),
+        ArtifactKind.GLOSSARY_PATCH: ("project", "mutable", False, "never", "append_only"),
     }
-    assert len(ArtifactKind) == 19
+    assert len(ArtifactKind) == 22
     assert set(ARTIFACT_KIND_POLICIES) == set(ArtifactKind)
     assert "core.target_artifact" not in {str(k) for k in ArtifactKind}
     for kind, spec in expected.items():

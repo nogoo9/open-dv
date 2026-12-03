@@ -7,6 +7,7 @@ import tempfile
 from pathlib import Path
 from typing import Literal, cast, get_args
 
+from opendv.models._security_guards import validate_containment
 from opendv.models.document_ir import (
     DOC_SOURCE_KINDS as DOC_SOURCE_KINDS,
 )
@@ -318,7 +319,8 @@ def preview_source_table(
     if raw_bytes is not None:
         safe_name = Path(src.uri_or_filename).name or f"{source_id}.{kind}"
         with tempfile.TemporaryDirectory() as tmpdir:
-            tmp_file = Path(tmpdir) / safe_name
+            tmp_root = Path(tmpdir)
+            tmp_file = validate_containment(tmp_root, tmp_root / safe_name)
             tmp_file.write_bytes(raw_bytes)
             return run_table_preview(
                 source_id,

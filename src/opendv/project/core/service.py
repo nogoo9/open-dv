@@ -150,6 +150,16 @@ class ProjectService:
         except ValueError as exc:
             raise OpenDVError(str(exc), error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT) from exc
 
+    @property
+    def opendv_home(self) -> Path:
+        """Resolved `<opendv_home>` state root managed by ProjectService."""
+        return self._opendv_home
+
+    @property
+    def projects_root(self) -> Path:
+        """Resolved `<opendv_home>/projects` root managed by ProjectStore."""
+        return self._projects_root
+
     @contextmanager
     def project_lock(self, project_id: str) -> Iterator[None]:
         """Acquire `.opendv/.locks/<project_id>.lock` (reentrant on the same thread)."""
