@@ -1,0 +1,170 @@
+import {
+	type ProjectSettingsPatchReq,
+	type ProjectState,
+	API_ROUTES as R,
+	buildApiRoute as br,
+} from "./openapi";
+import type * as T from "./visibilityTypes";
+
+type S = AbortSignal;
+type Q = Record<string, string | number | boolean | string[] | undefined>;
+type ReqFn = <Out>(
+	url: string,
+	o?: {
+		method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
+		body?: unknown;
+		signal?: S;
+		query?: Q;
+		responseType?: "json" | "text" | "blob" | "void";
+		headers?: Record<string, string>;
+	},
+) => Promise<Out>;
+
+export type TablesIndexPageQuery = {
+	q?: string;
+	source_id?: string;
+	cluster?: string;
+	limit?: number;
+	offset?: number;
+};
+export type ConceptListQuery = {
+	layer?: "committed" | "staged";
+	q?: string;
+	cluster?: string;
+	source_origin?: "structured" | "unstructured" | "mixed";
+	grounding?: "fibo" | "glossary" | "inferred" | "mixed";
+	tier?: string;
+	locked?: boolean;
+	limit?: number;
+	offset?: number;
+};
+export type VaultEntitiesQuery = {
+	wave_id?: string;
+	zone?: "Z0" | "Z1" | "Z2" | "Z3" | "Z4";
+	role?: string;
+	cluster?: string;
+	q?: string;
+	wave_only?: boolean;
+	limit?: number;
+	offset?: number;
+};
+export type VaultLineageQuery = {
+	focus_entity?: string;
+	q?: string;
+	zone?: "Z0" | "Z1" | "Z2" | "Z3" | "Z4";
+	cluster?: string;
+	limit?: number;
+	offset?: number;
+	wave_id?: string;
+};
+export type VaultScorecardQuery = {
+	wave_id?: string;
+	status?: T.ScorecardCheckRow["status"];
+	gate?: string;
+	q?: string;
+	limit?: number;
+	offset?: number;
+};
+export type VaultFragilityQuery = {
+	wave_id?: string;
+	category?: T.ConstraintFragilityItem["category"] | string;
+	entity?: string;
+	q?: string;
+	limit?: number;
+	offset?: number;
+};
+
+const sub = (pid: string, t: string, x?: Record<string, string>) =>
+	br(t, x ? { project_id: pid, ...x } : { project_id: pid });
+
+export function createVisibilityApi(apiRequest: ReqFn) {
+	const g = <O>(u: string, s?: S, query?: Q) =>
+		apiRequest<O>(u, { query, signal: s });
+	const p = <O>(
+		u: string,
+		body?: unknown,
+		s?: S,
+		method: "POST" | "PATCH" = "POST",
+	) => apiRequest<O>(u, { method, body, signal: s });
+
+	return {
+		patchProjectSettings: (pid: string, b: ProjectSettingsPatchReq, s?: S) =>
+			p<ProjectState>(sub(pid, R.projectSettings), b, s, "PATCH"),
+		listTablesIndexPage: (
+			pid: string,
+			query: TablesIndexPageQuery = {},
+			s?: S,
+		) =>
+			g<T.TableIndexPageResp>(sub(pid, R.tablesIndex), s, {
+				...query,
+				limit: query.limit ?? 50,
+				offset: query.offset ?? 0,
+			}),
+		getOntologyGlossary: (pid: string, s?: S) =>
+			g<T.OntologyGlossaryResp>(sub(pid, R.ontologyGlossary), s),
+		bootstrapGlossary: (
+			pid: string,
+			b: T.GlossaryBootstrapReq = { mode: "cold_start" },
+			s?: S,
+		) => p<T.GlossaryDraftBundle>(sub(pid, R.ontologyGlossaryBootstrap), b, s),
+		approveGlossary: (
+			pid: string,
+			b: T.GlossaryApproveReq,
+			expectedSha256?: string,
+			s?: S,
+		) =>
+			apiRequest<T.GlossaryApproveResp>(sub(pid, R.ontologyGlossaryApprove), {
+				method: "POST",
+				body: b,
+				signal: s,
+				headers: expectedSha256 ? { "If-Match": expectedSha256 } : undefined,
+			}),
+		rejectGlossary: (
+			pid: string,
+			b: T.GlossaryRejectReq,
+			expectedSha256?: string,
+			s?: S,
+		) =>
+			apiRequest<T.GlossaryDraftBundle>(sub(pid, R.ontologyGlossaryReject), {
+				method: "POST",
+				body: b,
+				signal: s,
+				headers: expectedSha256 ? { "If-Match": expectedSha256 } : undefined,
+			}),
+		confirmGlossary: (pid: string, b: T.GlossaryConfirmReq, s?: S) =>
+			p<T.GlossaryApproveResp>(sub(pid, R.ontologyGlossaryConfirm), b, s),
+		listOntologyConcepts: (pid: string, query: ConceptListQuery = {}, s?: S) =>
+			g<T.OntologyConceptsPageResp>(sub(pid, R.ontologyConcepts), s, query),
+		getOntologyConceptDetail: (pid: string, conceptUri: string, s?: S) =>
+			g<T.OntologyConceptDetailResp>(
+				`/api/v1/projects/${encodeURIComponent(pid)}/ontology/concepts/${conceptUri.split("/").map(encodeURIComponent).join("/")}`,
+				s,
+			),
+		getVaultStatus: (
+			pid: string,
+			query: { run_id?: string; holds_only?: boolean } = {},
+			s?: S,
+		) => g<T.VaultStatusResp>(sub(pid, R.vaultStatus), s, query),
+		listVaultEntities: (pid: string, query: VaultEntitiesQuery = {}, s?: S) =>
+			g<T.VaultEntitiesPageResp>(sub(pid, R.vaultEntities), s, query),
+		getVaultEntityDetail: (
+			pid: string,
+			entityName: string,
+			query: { dialect?: string; wave_id?: string } = {},
+			s?: S,
+		) =>
+			g<T.VaultEntityDetailResp>(
+				sub(pid, R.vaultEntityDetail, { entity_name: entityName }),
+				s,
+				query,
+			),
+		getVaultLineage: (pid: string, query: VaultLineageQuery = {}, s?: S) =>
+			g<T.VaultLineageResp>(sub(pid, R.vaultLineage), s, query),
+		getVaultScorecard: (pid: string, query: VaultScorecardQuery = {}, s?: S) =>
+			g<T.VaultScorecardResp>(sub(pid, R.vaultScorecard), s, query),
+		getVaultFragility: (pid: string, query: VaultFragilityQuery = {}, s?: S) =>
+			g<T.VaultFragilityResp>(sub(pid, R.vaultFragility), s, query),
+		runSampleProof: (pid: string, b: T.SampleProofReq, s?: S) =>
+			p<T.SampleProofResp>(sub(pid, R.vaultSampleProof), b, s),
+	};
+}

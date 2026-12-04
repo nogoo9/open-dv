@@ -81,7 +81,7 @@ async function killChild(proc: ChildProcessWithoutNullStreams): Promise<void> {
 
 async function resolveStep4IfHolding(page: Page): Promise<void> {
 	const ansBtn = page.getByRole("button", {
-		name: "Submit Answer & Resume Discovery →",
+		name: "Submit Answer",
 	});
 	if (await ansBtn.isVisible().catch(() => false)) {
 		const nextQ = page.getByRole("button", { name: "Next", exact: true });
@@ -222,6 +222,8 @@ async function runLiveSmoke(): Promise<void> {
 			cwd: repoRoot,
 			env: {
 				...process.env,
+				NO_PROXY: "127.0.0.1,localhost,::1",
+				no_proxy: "127.0.0.1,localhost,::1",
 				PYTHON_KEYRING_BACKEND: "keyring.backends.null.Keyring",
 				OPENDV_LIVE_TMP: liveTmp,
 				OPENDV_HOME: homeDir,
@@ -264,41 +266,37 @@ async function runLiveSmoke(): Promise<void> {
 		try {
 			await page.goto(BASE_URL);
 			await expect(
-				page.getByRole("heading", { name: /Step 1 · Scope & Seeds/i }),
+				page.getByRole("heading", { name: /Open-DV Data Vault Workbench/i }),
 			).toBeVisible();
 
-			// Step 1
-			await page.getByLabel("Project ID").fill("live-smoke-am");
-			await page.getByLabel("Domain Namespace").fill("asset_management");
-			await page.getByRole("radio", { name: /Blank Genesis/i }).check();
-			await page.getByRole("button", { name: "Create Project" }).click();
+			// Stage 1: Create Project & Attach Sources
+			await page.getByRole("button", { name: "+ New Project" }).click();
+			const createDlg = page.locator("dialog[open]");
+			await createDlg.getByLabel("Project ID").fill("live-smoke-am");
+			await createDlg.getByLabel("Domain Namespace").fill("asset_management");
+			await createDlg.getByRole("button", { name: "Create Project" }).click();
 			await expect(
-				page.locator("main").getByRole("heading", { name: "live-smoke-am" }),
-			).toBeVisible();
+				page.getByRole("heading", { name: /Stage 1 · Setup & Data/i }),
+			).toBeVisible({ timeout: 15_000 });
 
-			// Step 2
+			await page.getByRole("button", { name: "Path / Databricks" }).click();
+			await page.getByLabel("Source kind").selectOption("sqlite");
 			await page
-				.getByRole("button", { name: "Proceed to Step 2 Sources →" })
-				.click();
-			await page.getByRole("button", { name: "SQLite Database" }).click();
-			await page
-				.getByLabel("Workspace File Path")
+				.getByLabel("Workspace path or URI")
 				.fill("public_am/am_sec_treasury_ibor.sqlite");
-			await page.getByRole("button", { name: "Inspect Source" }).click();
-			await expect(page.getByText(/Preview:\s+\d+\s+table\(s\)/)).toBeVisible({
-				timeout: 15_000,
-			});
-			await page.getByRole("button", { name: "Attach Source" }).click();
+			await page.getByRole("button", { name: "Attach", exact: true }).click();
 			await expect(
 				page
 					.locator("main")
 					.getByText(/am_sec_treasury_ibor\.sqlite/)
 					.first(),
-			).toBeVisible();
+			).toBeVisible({ timeout: 15_000 });
 
+			await page.getByRole("button", { name: "Upload File" }).click();
 			await page
-				.getByLabel("Choose source file to upload")
+				.getByLabel("Upload source file")
 				.setInputFiles(join(ws, "public_am", "am_stewardship_domain_notes.md"));
+			await page.getByRole("button", { name: "Upload & Profile" }).click();
 			await expect(
 				page
 					.locator("main")
@@ -306,13 +304,17 @@ async function runLiveSmoke(): Promise<void> {
 					.first(),
 			).toBeVisible({ timeout: 15_000 });
 
-			// Step 4 Discovery + Live AgentIoDrawer SSE
-			await page.getByRole("link", { name: /4 Discovery/i }).click();
 			await page
-				.getByLabel(/Initial Steward Hint/i)
+				.locator("#hints-box")
 				.fill(
 					"Propose canonical concepts directly backed by the attached SQLite tables: holdings_13f (BK=holding_id), institutional_filers (BK=filer_cik), issuers (BK=cik), securities (BK=ticker; mark nullable cusip as non-BK is_business_key=False without SAL split in W1), treasury_rates (composite BK=(series_id, observation_date)), yield_curves (BK=curve_id). Record each BK grain and note am_stewardship_domain_notes.md inside concept descriptions without emitting AddSourceCitation ops, keep logical_type strictly within UTF8_STRING/INT64/DATE32/BOOLEAN (NEVER FLOAT64 or DOUBLE), and avoid holds or unbacked concepts.",
 				);
+			await page.getByRole("button", { name: "Save Hints" }).click();
+
+			// Stage 2: Business Concepts Discovery
+			await page
+				.getByRole("button", { name: "Continue to Business Concepts →" })
+				.click();
 			const [constructResp] = await Promise.all([
 				page.waitForResponse(
 					(res) =>
@@ -320,18 +322,12 @@ async function runLiveSmoke(): Promise<void> {
 							res.url(),
 						) && res.request().method() === "POST",
 				),
-				page.getByRole("button", { name: "Start Discovery" }).click(),
+				page
+					.getByRole("button", { name: "Discover Business Concepts" })
+					.click(),
 			]);
 			const run4 = (await constructResp.json()) as { run_id: string };
-			console.log(`[live_smoke] Step 4 started: ${run4.run_id}`);
-			const drawer = page.getByLabel("Broker Agent I/O Trace Drawer");
-			await expect(drawer).toBeVisible();
-			const expandTrace = drawer.getByRole("button", {
-				name: /Expand Trace/i,
-			});
-			if (await expandTrace.isVisible().catch(() => false)) {
-				await expandTrace.click();
-			}
+			console.log(`[live_smoke] Discovery started: ${run4.run_id}`);
 
 			const deadline4 = Date.now() + 360_000;
 			let step4Status = "";
@@ -363,92 +359,29 @@ async function runLiveSmoke(): Promise<void> {
 				}
 				await page.waitForTimeout(1_000);
 			}
-			expect(step4Status, "Step 4 live discovery should complete").toBe(
+			expect(step4Status, "Stage 2 live discovery should complete").toBe(
 				"COMPLETED",
 			);
 			await expect(
-				page.getByRole("button", { name: "Proceed to Step 5 Explorer →" }),
+				page.getByRole("button", { name: "Continue to Vault Model →" }),
 			).toBeEnabled({ timeout: 15_000 });
-			await expect(drawer).toContainText(/Last-Event-ID:\s*[1-9]\d*/);
 
-			// Step 5 Commit
+			// Stage 3 Live Synthesis
 			await page
-				.getByRole("button", { name: "Proceed to Step 5 Explorer →" })
+				.getByRole("button", { name: "Continue to Vault Model →" })
 				.click();
-			await page.locator("#step5-tab-4").click();
-			await page.getByRole("button", { name: "Re-validate" }).click();
 			await expect(
-				page.getByRole("button", { name: "Re-validate" }),
-			).toBeEnabled({ timeout: 15_000 });
-			const apChecks = page.getByRole("checkbox", {
-				name: /Sign ONT-AP Waiver/i,
-			});
-			for (let i = 0; i < (await apChecks.count()); i++) {
-				await apChecks.nth(i).check();
-			}
-			const apInputs = page.locator(
-				"main input[aria-label^='Waiver rationale for ']",
-			);
-			for (let i = 0; i < (await apInputs.count()); i++) {
-				await apInputs
-					.nth(i)
-					.fill("Approved for live provider smoke baseline.");
-			}
-			const waiveQ = page.getByRole("checkbox", {
-				name: /Explicitly waive Path B2 ungrounded quarantine/i,
-			});
-			if (
-				(await waiveQ.isVisible()) &&
-				(await waiveQ.isEnabled()) &&
-				!(await waiveQ.isChecked())
-			) {
-				await waiveQ.check();
-			}
-			await page
-				.getByPlaceholder(
-					"Describe this ontology revision (min 20 chars if waiving Path B2 quarantine)...",
-				)
-				.fill(
-					"Live provider smoke Graph A ontology baseline commit with steward approval.",
-				);
-			await page.getByRole("button", { name: /Validate & Commit v/i }).click();
-			await expect(page.getByText(/Committed ont-/i).first()).toBeVisible({
-				timeout: 15_000,
-			});
-			console.log("[live_smoke] Step 5 ontology committed");
-
-			// Step 6 Live Synthesis
-			await Promise.all([
-				page.waitForResponse(
-					(res) =>
-						/\/api\/v1\/projects\/live-smoke-am\/runs(\?|$)/.test(res.url()) &&
-						res.status() === 200,
-				),
-				page.waitForResponse(
-					(res) =>
-						/\/api\/v1\/projects\/live-smoke-am\/ontology(\?|$)/.test(
-							res.url(),
-						) && res.status() === 200,
-				),
-				page.getByRole("link", { name: /6 Vault Synthesis/i }).click(),
-			]);
-			const policyRadio = page.getByRole("radio", { name: "Quick" });
-			await policyRadio.check();
-			await expect(policyRadio).toBeChecked();
+				page.getByRole("heading", { name: /Stage 3 · Vault Model & Proof/i }),
+			).toBeVisible();
+			await page.getByLabel("Build Policy").selectOption("fast");
 			let run6 = { run_id: "" };
 			let step6Status = "";
 			const deadline6 = Date.now() + 1_500_000;
 			for (let step6Try = 0; step6Try < 2; step6Try++) {
-				if (step6Try > 0) {
-					const dismissBtn = page.getByRole("button", { name: "Dismiss" });
-					if (await dismissBtn.isVisible().catch(() => false)) {
-						await dismissBtn.click();
-					}
-				}
-				const startOrRerunBtn = page.getByRole("button", {
-					name: /Start Synthesis|Start \/ Re-run/i,
+				const buildBtn = page.getByRole("button", {
+					name: /Build Vault|Rebuild Vault/i,
 				});
-				await expect(startOrRerunBtn).toBeEnabled({ timeout: 10_000 });
+				await expect(buildBtn).toBeEnabled({ timeout: 10_000 });
 				const [run6Resp] = await Promise.all([
 					page.waitForResponse(
 						(res) =>
@@ -456,10 +389,10 @@ async function runLiveSmoke(): Promise<void> {
 								res.url(),
 							) && res.request().method() === "POST",
 					),
-					startOrRerunBtn.click(),
+					buildBtn.click(),
 				]);
 				run6 = (await run6Resp.json()) as { run_id: string };
-				console.log(`[live_smoke] Step 6 started: ${run6.run_id}`);
+				console.log(`[live_smoke] Vault build started: ${run6.run_id}`);
 				const hintBtn = page.getByRole("button", { name: /💬 Hint/i });
 				await hintBtn
 					.waitFor({ state: "visible", timeout: 5_000 })
@@ -579,16 +512,16 @@ async function runLiveSmoke(): Promise<void> {
 				}
 				if (step6Status === "COMPLETED") break;
 			}
-			expect(step6Status, "Step 6 live synthesis should complete").toBe(
+			expect(step6Status, "Stage 3 vault build should complete").toBe(
 				"COMPLETED",
 			);
 			await expect(
-				page.getByRole("button", { name: "Proceed to Step 7 Target Build →" }),
+				page.getByRole("button", { name: "Continue to Compile & Export →" }),
 			).toBeEnabled({ timeout: 20_000 });
 
-			// Step 7 duckdb_local Compile -> Migrate -> Real SQL Query
+			// Stage 4 duckdb_local Compile -> Materialize -> Real SQL Query
 			await page
-				.getByRole("button", { name: "Proceed to Step 7 Target Build →" })
+				.getByRole("button", { name: "Continue to Compile & Export →" })
 				.click();
 			await page
 				.getByRole("button", { name: /Compile Selected \(duckdb_local\)/i })
@@ -596,16 +529,12 @@ async function runLiveSmoke(): Promise<void> {
 			await expect(page.getByText(/Generated Files:/i)).toBeVisible({
 				timeout: 20_000,
 			});
-			await page
-				.getByRole("button", {
-					name: /Migrate Selected Target \(duckdb_local\)/i,
-				})
-				.click();
-			await expect(
-				page.getByText(/Target duckdb_local wave \d+: rows_loaded=/i),
-			).toBeVisible({ timeout: 30_000 });
+			await page.getByRole("button", { name: "Materialize Target" }).click();
+			await expect(page.getByText(/Loaded \d+ rows/i)).toBeVisible({
+				timeout: 30_000,
+			});
 
-			const sqlBox = page.getByLabel("Read-only DuckDB SQL Query");
+			const sqlBox = page.getByLabel("DuckDB SQL query");
 			await sqlBox.fill(
 				"SELECT table_name FROM information_schema.tables WHERE table_schema = 'raw_vault' AND table_name LIKE 'hub_%' ORDER BY table_name",
 			);
@@ -629,7 +558,7 @@ async function runLiveSmoke(): Promise<void> {
 			await assertCleanLayout(page, "Live Step 7");
 
 			// RunExplorerPage verification
-			await page.getByRole("link", { name: "Run Explorer" }).click();
+			await page.getByRole("link", { name: "Runs", exact: true }).click();
 			await expect(page.locator("#run-tab-payload")).toBeVisible();
 			await expect
 				.poll(

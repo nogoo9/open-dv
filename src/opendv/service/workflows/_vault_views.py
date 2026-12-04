@@ -27,6 +27,7 @@ from opendv.service.workflows._run_adapters import (
     validate_project_id_or_error,
 )
 from opendv.service.workflows._vault_revisions import load_cegar_result
+from opendv.service.workflows._visibility_freshness import compute_freshness_envelope
 
 
 def _load_waivers_for_wave(
@@ -74,6 +75,9 @@ def build_vault_status(
         else (sealed_wave.certification_status if sealed_wave is not None else None)
     )
     eff_wave = open_wave or sealed_wave
+    freshness = compute_freshness_envelope(
+        project_service, clean_pid, wave_id=eff_wave.wave_id if eff_wave is not None else None
+    )
 
     waived: list[AntiPatternJustification] = []
     if not holds_only:
@@ -109,7 +113,17 @@ def build_vault_status(
         step6_runs = list_project_runs(
             runtime_store, clean_pid, step="step6", project_service=project_service
         )
-        if step6_runs:
+        if eff_wave is not None:
+            for cand in step6_runs:
+                cand_res = load_cegar_result(runtime_store, clean_pid, cand.run_id)
+                if cand_res is not None and cand_res.wave_number == eff_wave.wave_number:
+                    run_state = cand
+                    break
+            if run_state is None and eff_wave.status == "OPEN" and step6_runs:
+                first_res = load_cegar_result(runtime_store, clean_pid, step6_runs[0].run_id)
+                if first_res is None:
+                    run_state = step6_runs[0]
+        elif step6_runs:
             run_state = step6_runs[0]
 
     if run_state is None:
@@ -124,6 +138,7 @@ def build_vault_status(
             next_action=None,
             open_holds=[],
             waived_rules=waived,
+            freshness=freshness,
         )
 
     cegar_res = load_cegar_result(runtime_store, clean_pid, run_state.run_id)
@@ -156,6 +171,7 @@ def build_vault_status(
         next_action=next_act,
         open_holds=open_holds,
         waived_rules=waived,
+        freshness=freshness,
     )
 
 

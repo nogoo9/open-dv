@@ -235,6 +235,39 @@ class RuntimeCoordinationStore(Protocol):
         """List RunStateRecord rows for project_id and record_kind."""
         ...
 
+    def get_sample_proof(self, project_id: str, cache_key: str) -> str | None:
+        """Return cached SampleProofResp JSON for (project_id, cache_key) or None."""
+        ...
+
+    def upsert_sample_proof(
+        self,
+        project_id: str,
+        *,
+        cache_key: str,
+        wave_id: str,
+        vault_ir_sha256: str,
+        payload_json: str,
+    ) -> None:
+        """Store or refresh cached SampleProofResp JSON in volatile runtime storage."""
+        ...
+
+    def get_verify_receipt(
+        self, project_id: str, wave_id: str, ir_sha256: str
+    ) -> str | None:
+        """Return persisted VerifierReport JSON for (project_id, wave_id, ir_sha256)."""
+        ...
+
+    def upsert_verify_receipt(
+        self,
+        project_id: str,
+        *,
+        wave_id: str,
+        ir_sha256: str,
+        report_json: str,
+    ) -> None:
+        """Persist or refresh wave-scoped VerifierReport JSON in volatile runtime storage."""
+        ...
+
     def runtime_project_dir(self, project_id: str) -> Path:
         """Resolve and return the containment-checked volatile runtime directory for project_id."""
         ...

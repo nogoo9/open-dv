@@ -313,7 +313,7 @@ def _make_service(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> OpenDVServ
 def test_cli_spec_has_75_subcommands_including_ground_and_fibo_sync() -> None:
     spec = build_cli_spec()
     subcommands = spec["subcommands"]
-    assert len(subcommands) == 76
+    assert len(subcommands) == 84
     by_cmd = {" ".join(entry["path"]): entry for entry in subcommands}
     assert by_cmd["ontology ground"]["http_method"] == "POST"
     assert by_cmd["ontology ground"]["http_route"] == "/api/v1/ontology/ground"

@@ -300,21 +300,31 @@ function installMockFetch(urls: string[]) {
 }
 
 describe("Routing, Cold Start & Project Switcher", () => {
-	test("parses canonical routes and falls back bare /explorer & /runs to /", () => {
-		expect(parseAppRoute("/projects/p1/step/3", "?sub=3b").step).toBe(3);
+	test("parses canonical routes, maps legacy /step/* & /explorer, and falls back bare /runs to /", () => {
+		const s3 = parseAppRoute("/projects/p1/step/3", "?sub=3b");
+		expect(s3.kind).toBe("stage");
+		expect(s3.stage).toBe("setup");
+		expect(s3.redirectedFromLegacy).toBe(true);
 		expect(
 			parseAppRoute("/projects/p1/step/5", "?mode=3").query.get("mode"),
 		).toBe("3");
-		expect(parseAppRoute("/projects/p1/explorer", "?view=2").kind).toBe(
-			"explorer",
-		);
+		expect(
+			parseAppRoute("/projects/p1/step/5", "?mode=2").query.get("tab"),
+		).toBe("graph");
+		const exp = parseAppRoute("/projects/p1/explorer", "?view=2");
+		expect(exp.kind).toBe("stage");
+		expect(exp.stage).toBe("vault");
+		expect(exp.query.get("tab")).toBe("model");
 		expect(parseAppRoute("/projects/p1/runs/r-99").runId).toBe("r-99");
+		expect(parseAppRoute("/guide", "?tab=whitepaper").guideTab).toBe(
+			"whitepaper",
+		);
 		expect(parseAppRoute("/explorer").normalizedUrl).toBe("/");
 		expect(parseAppRoute("/runs").normalizedUrl).toBe("/");
 		expect(parseAppRoute("/settings", "?tab=mcp").kind).toBe("settings");
 	});
 
-	test("cold boot on /, /settings, and Step 2 skips /vault/ir", async () => {
+	test("cold boot on /, /settings, and /projects/p1/setup skips eager /ontology and /vault/ir", async () => {
 		const calls1: string[] = [];
 		installMockFetch(calls1);
 		await useProjectStore.getState().bootstrapRoute("/", "");
@@ -330,7 +340,7 @@ describe("Routing, Cold Start & Project Switcher", () => {
 
 		const calls3: string[] = [];
 		installMockFetch(calls3);
-		useProjectStore.getState().navigate("/projects/p1/step/2");
+		useProjectStore.getState().navigate("/projects/p1/setup");
 		await Promise.resolve();
 		expect(calls3.some((u) => u.includes("/ontology"))).toBe(false);
 		expect(calls3.some((u) => u.includes("/vault/ir"))).toBe(false);
@@ -341,17 +351,19 @@ describe("Routing, Cold Start & Project Switcher", () => {
 		installMockFetch(calls);
 		useProjectStore.setState({
 			activeProject: mkProject("p1"),
-			currentUrl: "/projects/p1/step/4?run_id=r1&sub=3b",
+			currentUrl: "/projects/p1/concepts?run_id=r1&tab=explorer",
 		});
 		useProjectStore.getState().switchProject("p2");
 		expect(useProjectStore.getState().currentUrl).toBe(
-			"/projects/p2/step/4?sub=3b",
+			"/projects/p2/concepts?tab=explorer",
 		);
 
-		useProjectStore.setState({ currentUrl: "/projects/p1/explorer?view=3" });
+		useProjectStore.setState({
+			currentUrl: "/projects/p1/vault?tab=scorecard",
+		});
 		useProjectStore.getState().switchProject("p2");
 		expect(useProjectStore.getState().currentUrl).toBe(
-			"/projects/p2/explorer?view=3",
+			"/projects/p2/vault?tab=scorecard",
 		);
 
 		useProjectStore.setState({ currentUrl: "/projects/p1/runs/run-42" });
@@ -647,7 +659,7 @@ describe("SSE, Logs, Controls & Budget Meter", () => {
 		});
 		const b2 = useProjectStore
 			.getState()
-			.resolveEffectiveBudget("/projects/p1/step/2");
+			.resolveEffectiveBudget("/projects/p1/vault");
 		expect(b2.snapshotOverride).toBe(true);
 		expect(b2.max_turns).toBe(12);
 		const b7 = useProjectStore
@@ -893,6 +905,7 @@ describe("ProblemDetails, Readiness, Step 7 Gate & Thin-Client Guards", () => {
 	});
 
 	test("App shell renders landmarks, Revision pill, Readiness spans, live regions outside dialogs, and 0 fibo-qa searchbox", () => {
+		installMockFetch([]);
 		useProjectStore.setState({
 			bootstrapped: true,
 			settings: mkSettings({ harness_provider: "agy" }),
@@ -902,7 +915,7 @@ describe("ProblemDetails, Readiness, Step 7 Gate & Thin-Client Guards", () => {
 				latest_sealed_wave_id: null,
 				active_vault_ir_rev_id: null,
 			}),
-			currentUrl: "/projects/p1/step/1",
+			currentUrl: "/projects/p1/setup",
 		});
 		const container = win.document.createElement("div");
 		win.document.body.appendChild(container);
@@ -914,8 +927,11 @@ describe("ProblemDetails, Readiness, Step 7 Gate & Thin-Client Guards", () => {
 			container.querySelector('nav[aria-label="Primary Workbench Navigation"]'),
 		).not.toBeNull();
 		expect(
-			container.querySelector('nav[aria-label="Workflow Steps"]'),
+			container.querySelector('nav[aria-label="Workflow Stages"]'),
 		).not.toBeNull();
+		expect(container.textContent).toContain("Workspace");
+		expect(container.textContent).toContain("Runs");
+		expect(container.textContent).toContain("Guide");
 		expect(container.textContent).toContain("Genesis v0.0.0");
 		expect(container.textContent).toContain("Ready · agy");
 		expect(container.querySelectorAll('[aria-live="polite"]').length).toBe(1);

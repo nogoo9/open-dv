@@ -421,6 +421,8 @@ export default defineConfig({
 		timeout: 60_000,
 		env: {
 			...process.env,
+			NO_PROXY: "127.0.0.1,localhost,::1",
+			no_proxy: "127.0.0.1,localhost,::1",
 			PYTHON_KEYRING_BACKEND: "keyring.backends.null.Keyring",
 			OPENDV_E2E_TMP: e2eTmp,
 			OPENDV_HOME: homeDir,

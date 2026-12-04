@@ -28,6 +28,7 @@ export function TargetDdlPanel({
 	fallbackFiles = [],
 }: TargetDdlPanelProps) {
 	const [files, setFiles] = useState<ArtifactFileSpec[]>([]);
+	const [fileQuery, setFileQuery] = useState<string>("");
 	const [selectedPath, setSelectedPath] = useState<string>("");
 	const [content, setContent] = useState<string>("");
 	const [copied, setCopied] = useState(false);
@@ -104,35 +105,63 @@ export function TargetDdlPanel({
 		}
 	};
 
+	const trimmedQuery = fileQuery.trim().toLowerCase();
+	const filteredFiles = trimmedQuery
+		? files.filter((f) => f.relpath.toLowerCase().includes(trimmedQuery))
+		: files;
+
 	return (
 		<div className="stack-sm">
-			<div className="row-between">
+			<div className="row-between" style={{ flexWrap: "wrap", gap: 8 }}>
 				<strong className="text-sm">
 					Generated Files: ({files.length || fallbackFiles.length})
 				</strong>
-				<button
-					type="button"
-					className="btn btn-secondary"
-					disabled={downloading}
-					onClick={() => void handleDownloadZip()}
-				>
-					{downloading ? "Downloading..." : "Download Compiled DDL (.zip)"}
-				</button>
+				<div className="row" style={{ gap: 8 }}>
+					{files.length > 0 && (
+						<input
+							className="input mono"
+							style={{ width: "min(220px, 100%)" }}
+							aria-label="Filter generated files"
+							placeholder="Filter files..."
+							value={fileQuery}
+							onChange={(e) => setFileQuery(e.target.value)}
+						/>
+					)}
+					<button
+						type="button"
+						className="btn btn-secondary"
+						disabled={downloading}
+						onClick={() => void handleDownloadZip()}
+					>
+						{downloading ? "Downloading..." : "Download Compiled DDL (.zip)"}
+					</button>
+				</div>
 			</div>
 			{errText && <div className="banner banner-warn text-sm">{errText}</div>}
 			{files.length > 0 ? (
 				<div className="row" style={{ flexWrap: "wrap", gap: 6 }}>
-					{files.map((f) => (
+					{filteredFiles.map((f) => (
 						<button
 							key={f.relpath}
 							type="button"
 							className={`btn mono ${selectedPath === f.relpath ? "btn-primary" : "btn-secondary"}`}
-							style={{ padding: "4px 8px", fontSize: "0.78rem" }}
+							style={{
+								padding: "4px 8px",
+								fontSize: "0.78rem",
+								whiteSpace: "normal",
+								overflowWrap: "anywhere",
+								textAlign: "left",
+							}}
 							onClick={() => setSelectedPath(f.relpath)}
 						>
 							{f.relpath}
 						</button>
 					))}
+					{filteredFiles.length === 0 && (
+						<span className="text-sm text-muted">
+							No files match "{fileQuery}".
+						</span>
+					)}
 				</div>
 			) : (
 				fallbackFiles.length > 0 && (

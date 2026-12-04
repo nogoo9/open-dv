@@ -22,6 +22,7 @@ from opendv.models.wire_dtos_discovery import (
     SourceAttachReq,
     SourceInspectReq,
 )
+from opendv.models.wire_dtos_visibility import TableIndexPageResp
 
 from ._route_helpers import (
     dual_request_body_openapi,
@@ -119,10 +120,19 @@ def detach_source(request: Request, project_id: str, sid: str) -> Response:
 
 @router.get(
     "/projects/{project_id}/evidence/tables/index",
-    response_model=list[TableIndexEntry],
+    response_model=list[TableIndexEntry] | TableIndexPageResp,
 )
-def list_tables_index(request: Request, project_id: str) -> list[TableIndexEntry]:
-    return get_service(request).list_tables_index(project_id)
+def list_tables_index(
+    request: Request,
+    project_id: str,
+    q: str | None = Query(default=None),
+    source_id: str | None = Query(default=None),
+    limit: int | None = Query(default=None, ge=1, le=200),
+    offset: int | None = Query(default=None, ge=0),
+) -> list[TableIndexEntry] | TableIndexPageResp:
+    return get_service(request).list_tables_index(
+        project_id, q=q, source_id=source_id, limit=limit, offset=offset
+    )
 
 
 @router.get(

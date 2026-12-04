@@ -94,6 +94,38 @@ class HorizonQuestion(StrictModel):
     impact_summary: str
 
 
+BucketAOperator = Literal[
+    "SET_BKCC",
+    "WIDEN_TYPE_TO_DECIMAL",
+    "SPLIT_HIGH_FREQ_OR_PII_SAT",
+    "PROMOTE_COLUMN_TO_HUB",
+    "PROMOTE_HUB_BK_TO_IMMUTABLE",
+    "INJECT_MAS_CDK",
+]
+
+
+class BucketAOperatorCall(StrictModel):
+    """Deterministic structural steer operator applied before L1."""
+
+    operator: BucketAOperator
+    target_hub: str | None = None
+    sat_name: str | None = None
+    table_id: str | None = None
+    source_column: str | None = None
+    params: dict[str, str] = Field(default_factory=dict)
+
+
+class HorizonCriticVerdict(StrictModel):
+    """V8 Horizon Critic architectural resilience verdict."""
+
+    score: int = Field(ge=0, le=100)
+    classification: Literal["REASONABLY_STABLE", "NEEDS_STEER", "HUMAN_REVIEW_REQUIRED"]
+    absorbed_natively: list[str] = Field(default_factory=list)
+    bucket_a_ops: list[BucketAOperatorCall] = Field(default_factory=list)
+    bucket_b_questions: list[HorizonQuestion] = Field(default_factory=list)
+    bucket_c_watchlist: list[str] = Field(default_factory=list)
+
+
 class VerifierDiagnostic(StrictModel):
     """Structured diagnostic emitted by ontology or DV verification gates."""
 
@@ -142,12 +174,15 @@ class IRProverReport(StrictModel):
 
 __all__ = [
     "AntiPatternJustification",
+    "BucketAOperator",
+    "BucketAOperatorCall",
     "ClarificationQuestion",
     "DiagnosticSeverity",
     "DocumentCitationRef",
     "EmitterDefectReport",
     "ExternalMcpEvidenceRef",
     "GateId",
+    "HorizonCriticVerdict",
     "HorizonOptionSpec",
     "HorizonQuestion",
     "IRProverReport",

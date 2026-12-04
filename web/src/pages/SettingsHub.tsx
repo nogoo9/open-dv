@@ -9,7 +9,10 @@ import type {
 } from "../api/openapi";
 import { SettingsMcpTab } from "../components/SettingsMcpTab";
 import { SettingsProviderTab } from "../components/SettingsProviderTab";
-import { SettingsSecretsTab } from "../components/SettingsSecretsTab";
+import {
+	KNOWN_PROVIDER_SECRET_KEYS,
+	SettingsSecretsTab,
+} from "../components/SettingsSecretsTab";
 import { useProjectStore } from "../store/projectStore";
 
 const TABS = [
@@ -48,7 +51,10 @@ export function SettingsHub() {
 	const [busy, setBusy] = useState(false);
 
 	const refreshSecrets = useCallback(async () => {
-		const [list] = await Promise.all([api.listSecrets(), fetchReadiness()]);
+		const [list] = await Promise.all([
+			api.listSecrets([...KNOWN_PROVIDER_SECRET_KEYS]),
+			fetchReadiness(),
+		]);
 		setSecrets(list);
 	}, [fetchReadiness]);
 
@@ -65,7 +71,7 @@ export function SettingsHub() {
 				api.listSourceAdapters(ac.signal),
 				api.listAgents(ac.signal),
 				api.listMcpServers(ac.signal),
-				api.listSecrets(undefined, ac.signal),
+				api.listSecrets([...KNOWN_PROVIDER_SECRET_KEYS], ac.signal),
 				fetchReadiness(),
 			]);
 			if (ac.signal.aborted) return;

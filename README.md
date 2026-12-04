@@ -21,7 +21,7 @@ LLM agents propose business concepts and schema designs in typed JSON (`Ontology
 2. [5-Minute Quick Start (Project Platform + Web Workbench)](#2-5-minute-quick-start-project-platform--web-workbench)
 3. [Multi-Wave Evolution & `.opendv.zip` Bundles](#3-multi-wave-evolution--opendvzip-bundles)
 4. [Standalone CLI Tools (No Project DB Required)](#4-standalone-cli-tools-no-project-db-required)
-5. [7-Step Web Workbench & 11 Export Targets](#5-7-step-web-workbench--11-export-targets)
+5. [4-Stage Web Workbench & 11 Export Targets](#5-4-stage-web-workbench--11-export-targets)
 6. [Documentation Map (User Guides, Contributors & Architecture)](#6-documentation-map-user-guides-contributors--architecture)
 7. [Developer Checks & Tests](#7-developer-checks--tests)
 
@@ -149,22 +149,22 @@ uv run opendv --json ontology project --grounding grounding_resp.json --profile 
 uv run opendv --json model verify --input req.json --draft-ir draft_ir.json --profile profile.json
 ```
 
-All `76` CLI subcommands across `13` command groups are documented in [`docs/16-cli-reference.md`](docs/16-cli-reference.md) (plus `--api-url http://127.0.0.1:8420` remote proxying and `opendv mcp serve` for AI coding tools).
+All `84` CLI subcommands across `13` command groups are documented in [`docs/16-cli-reference.md`](docs/16-cli-reference.md) (plus `--api-url http://127.0.0.1:8420` remote proxying and `opendv mcp serve` for AI coding tools).
 
 ---
 
-## 5. 7-Step Web Workbench & 11 Export Targets
+## 5. 4-Stage Web Workbench & 11 Export Targets
 
-### 4-Tab Web Workbench (`web/`, styled with [`DESIGN.md`](DESIGN.md))
+### 4-Stage Web Workbench (`web/`, styled with [`DESIGN.md`](DESIGN.md))
 
 | Tab | Route | What You Do Here |
 | :--- | :--- | :--- |
-| **Project Workflow** | `/projects/:id/step/1..7` | Walk through the **7-Step** track (`1. Scope & Seeds`, `2. Sources & Secrets`, `3. Preview & Clusters`, `4. Discovery`, `5. Ontology Explorer`, `6. Vault Synthesis`, `7. Storage & Targets`) in **`Guided ⇄ Observatory`** view with live **`Budget Meter`** (`Turns · Tokens · Active Seconds`), **Wave Seal**, and **Target DDL** export. |
-| **DV Schema Explorer** | `/projects/:id/explorer` | Inspect the **5-Zone** Data Vault (`Z0` bronze/`ref_*`, `Z1` `stg_*`, `Z2` `hub_*`/`lnk_*`/`sat_*`, `Z3` `sal_*`/`pit_*`/`brg_*`, `Z4` `information_mart`) across **Lineage Graph**, **Table Catalog**, **SQL & DDL**, and **5-Zone Matrix**. |
+| **Workspace (`Project Hub` + `4-Stage` Lifecycle)** | `/` · `/projects/:id` · `/projects/:id/{setup,concepts,vault,export}` | Start at `Projects Landing` or `Project Hub`, then move through **`1. Setup & Data`**, **`2. Business Concepts`**, **`3. Vault Model & Proof`** (**5-Zone** `Z0–Z4` + `information_mart`, Rule Scorecard, Fragility, Sample-Row Proof, and **`Guided ⇄ Observatory`** view with live **`Budget Meter`**), and **`4. Compile & Export`** (**Wave Seal**, 11 targets, DuckDB query runner). |
 | **Run Explorer** | `/projects/:id/runs` | Watch live SSE execution logs, compare CEGAR iteration diffs, adjust budgets, and review Horizon Critic checks. |
+| **Guide** | `/guide?tab=intro\|whitepaper` | Read the bundled offline Open-DV Introduction and Technical Whitepaper (`docs/guide/`) with interactive architecture diagrams. |
 | **Settings** | `/settings` | Pick your AI harness (`agy`, `claude-cli`, `claude`, `gemini`), `CegarPolicy` preset, OS keyring secrets, and MCP registration. |
 
-### 11 Deterministic Step-7 Targets (`src/opendv/storage/`)
+### 11 Deterministic Stage-4 Targets (`src/opendv/storage/`)
 
 - **SQL Dialects (`8`):** `duckdb_local`, `databricks_uc`, `snowflake`, `postgres`, `bigquery`, `sqlserver_fabric`, `redshift`, `clickhouse`
 - **Formats & Orchestrators (`3`):** `iceberg`, `parquet`, `dbt` (`--dbt-dialect` configurable)
@@ -187,7 +187,8 @@ Each component provides an entry README, a practical **User Guide** (with walkth
 ### Platform Specs, Skills & Codebase Layout
 
 - **Platform Vision & Design Sitemap:** [`docs/designs/platform-workflow-vision.md`](docs/designs/platform-workflow-vision.md) · [`docs/designs/SITEMAP.md`](docs/designs/SITEMAP.md)
-- **System & UI Architecture:** [`docs/designs/v2-clean-sheet-architecture.md`](docs/designs/v2-clean-sheet-architecture.md) · [`docs/designs/v2-workbench-ui-design.md`](docs/designs/v2-workbench-ui-design.md) · [`DESIGN.md`](DESIGN.md)
+- **System & UI Architecture:** [`docs/designs/v2-clean-sheet-architecture.md`](docs/designs/v2-clean-sheet-architecture.md) · [`docs/designs/app-e2e-experience-redesign.md`](docs/designs/app-e2e-experience-redesign.md) · [`docs/designs/v2-workbench-ui-design.md`](docs/designs/v2-workbench-ui-design.md) · [`DESIGN.md`](DESIGN.md)
+- **Built-In Guide & Whitepaper:** [`docs/guide/introduction.md`](docs/guide/introduction.md) · [`docs/guide/technical-whitepaper.md`](docs/guide/technical-whitepaper.md)
 - **Scenarios, Blueprints & CLI Reference:** [`docs/16-cli-reference.md`](docs/16-cli-reference.md) · [`docs/29-discovery-grounding-and-evolution-scenarios.md`](docs/29-discovery-grounding-and-evolution-scenarios.md) · [`docs/30-enterprise-dv2-modeling-and-loop-engineering.md`](docs/30-enterprise-dv2-modeling-and-loop-engineering.md) · [`docs/31-v2-e2e-requirements-gaps-and-uat-spec.md`](docs/31-v2-e2e-requirements-gaps-and-uat-spec.md) · [`docs/32-v2-user-experience-and-scenario-guide.md`](docs/32-v2-user-experience-and-scenario-guide.md)
 - **DV 2.0 Rules & Theory:** [`docs/DV2_AGENT_REFERENCE_GUIDE.md`](docs/DV2_AGENT_REFERENCE_GUIDE.md) · [`docs/00`](docs/00-mission-vision-and-functional-requirements.md) · [`01`](docs/01-core-modelling-spec.md) · [`02`](docs/02-schema-stability-and-evolution.md) · [`04`](docs/04-unstructured-and-multimodal-dv2.md) · [`05`](docs/05-elm-calculus-and-reference-algorithms.md) · [`14`](docs/14-end-to-end-consistency-and-scenarios-audit.md) · [`24`](docs/24-ontology-studio-engineering-learnings.md)
 - **External Agent Skills:** [`.agents/skills/opendv-grounding/`](.agents/skills/opendv-grounding/SKILL.md) · [`.agents/skills/opendv-modeling/`](.agents/skills/opendv-modeling/SKILL.md) · [`.agents/skills/opendv-parsing/`](.agents/skills/opendv-parsing/SKILL.md)

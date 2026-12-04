@@ -1,0 +1,338 @@
+import { useEffect, useState } from "react";
+import { api, parseProblemDetails } from "../api/client";
+import {
+	CEGAR_POLICY_DEFAULTS,
+	type CegarPolicy,
+	type HorizonActionReq,
+	type ProblemDetails,
+	type WaiverSubmitReq,
+} from "../api/openapi";
+import { GuidedDecisionCard } from "../components/GuidedDecisionCard";
+import { MilestoneNarratorBar } from "../components/MilestoneNarratorBar";
+import { ModelingStrategyDialog } from "../components/ModelingStrategyDialog";
+import { RemediationList } from "../components/RemediationList";
+import { SampleRowProofTab } from "../components/SampleRowProofTab";
+import { VaultFragilityTab } from "../components/VaultFragilityTab";
+import { VaultScorecardTab } from "../components/VaultScorecardTab";
+import { VaultZoneExplorerTab } from "../components/VaultZoneExplorerTab";
+import { parseAppRoute, useProjectStore } from "../store/projectStore";
+
+type VaultTab = "model" | "scorecard" | "fragility" | "proof";
+
+const POLICIES: readonly CegarPolicy[] = [
+	"balanced",
+	"symbolic_only",
+	"fast",
+	"strict",
+];
+
+export function VaultModelPage() {
+	const proj = useProjectStore((s) => s.activeProject);
+	const currentUrl = useProjectStore((s) => s.currentUrl);
+	const activeStep6Run = useProjectStore((s) => s.activeStep6Run);
+	const activeRunPolicy = useProjectStore((s) => s.activeRunPolicy);
+	const guidedView = useProjectStore((s) => s.guidedView);
+	const vaultStatus = useProjectStore((s) => s.vaultStatus);
+	const latestFreshness = useProjectStore((s) => s.latestFreshness);
+	const navigate = useProjectStore((s) => s.navigate);
+	const startRunSse = useProjectStore((s) => s.startRunSse);
+	const setActiveStep6Run = useProjectStore((s) => s.setActiveStep6Run);
+	const setActiveRunPolicy = useProjectStore((s) => s.setActiveRunPolicy);
+	const setActiveProject = useProjectStore((s) => s.setActiveProject);
+	const bumpVisibilityRefresh = useProjectStore((s) => s.bumpVisibilityRefresh);
+	const announce = useProjectStore((s) => s.announce);
+
+	const pid = proj?.project_id ?? "";
+	const route = parseAppRoute(
+		new URL(currentUrl, "http://localhost").pathname,
+		new URL(currentUrl, "http://localhost").search,
+	);
+	const rawTab = route.query.get("tab") ?? "model";
+	const activeTab: VaultTab =
+		rawTab === "scorecard" || rawTab === "fragility" || rawTab === "proof"
+			? rawTab
+			: "model";
+
+	const [selectedEntity, setSelectedEntity] = useState<string | null>(null);
+	const [strategyOpen, setStrategyOpen] = useState(false);
+	const [busy, setBusy] = useState(false);
+	const [problem, setProblem] = useState<ProblemDetails | null>(null);
+
+	useEffect(() => {
+		if (!pid || activeStep6Run?.status !== "COMPLETED") return;
+		let alive = true;
+		void api
+			.getProject(pid)
+			.then((fresh) => {
+				if (alive) setActiveProject(fresh);
+			})
+			.catch(() => undefined);
+		bumpVisibilityRefresh();
+		return () => {
+			alive = false;
+		};
+	}, [pid, activeStep6Run?.status, bumpVisibilityRefresh, setActiveProject]);
+
+	const switchTab = (tab: VaultTab) => {
+		if (!pid) return;
+		navigate(`/projects/${encodeURIComponent(pid)}/vault?tab=${tab}`, {
+			bypassDirtyGuard: true,
+		});
+	};
+
+	const buildVault = async () => {
+		if (!pid || busy) return;
+		setBusy(true);
+		setProblem(null);
+		try {
+			const run = await api.buildVault(pid, {
+				policy: activeRunPolicy,
+				real_row_proving: proj?.settings_snapshot.real_row_proving ?? true,
+				seal: false,
+				wave_id: proj?.open_wave_id ?? undefined,
+			});
+			setActiveStep6Run(run, proj?.active_ontology_rev_id ?? null);
+			void startRunSse(pid, run.run_id, "step6", {
+				backfillLogs: true,
+				initialLastSeq: run.last_seq,
+			});
+			announce("polite", `Started Vault synthesis run ${run.run_id}.`);
+		} catch (err) {
+			setProblem(parseProblemDetails(err));
+		} finally {
+			setBusy(false);
+		}
+	};
+
+	const freshness = vaultStatus?.freshness ?? latestFreshness;
+	const isStale =
+		Boolean(proj?.active_vault_ir_rev_id) && (freshness?.is_stale ?? false);
+	const showHoldCards =
+		activeStep6Run &&
+		(activeStep6Run.status === "HOLD_CHECKPOINTED" ||
+			activeStep6Run.status === "UNCERTIFIED_DRAFT") &&
+		(guidedView?.decision_cards?.length ?? 0) > 0;
+
+	if (!proj)
+		return <p className="text-muted">Select or create a project first.</p>;
+
+	return (
+		<div className="stack-md">
+			<div className="row-between" style={{ flexWrap: "wrap", gap: 10 }}>
+				<div>
+					<h1 className="h1-serif">Stage 3 · Vault Model &amp; Proof</h1>
+					<p className="wb-sub">
+						Wave:{" "}
+						<span className="mono">
+							{proj.open_wave_id ?? proj.latest_sealed_wave_id ?? "wave-1"}
+						</span>{" "}
+						· Vault IR:{" "}
+						<span className="mono">
+							{proj.active_vault_ir_rev_id ?? "Not built"}
+						</span>
+					</p>
+				</div>
+				<div className="row" style={{ flexWrap: "wrap", gap: 6 }}>
+					<select
+						className="select"
+						style={{ maxWidth: 150 }}
+						aria-label="Build Policy"
+						value={activeRunPolicy}
+						onChange={(e) => setActiveRunPolicy(e.target.value as CegarPolicy)}
+					>
+						{POLICIES.map((pol) => (
+							<option key={pol} value={pol}>
+								{CEGAR_POLICY_DEFAULTS[pol].label}
+							</option>
+						))}
+					</select>
+					<button
+						type="button"
+						className="btn btn-sm"
+						onClick={() => setStrategyOpen(true)}
+					>
+						Modeling Strategies
+					</button>
+					<button
+						type="button"
+						className="btn btn-primary btn-sm"
+						disabled={busy}
+						onClick={() => void buildVault()}
+					>
+						{busy ? "Building..." : isStale ? "Rebuild Vault" : "Build Vault"}
+					</button>
+					<button
+						type="button"
+						className="btn btn-sm"
+						onClick={() =>
+							navigate(`/projects/${encodeURIComponent(pid)}/export`)
+						}
+					>
+						Continue to Compile &amp; Export →
+					</button>
+				</div>
+			</div>
+
+			<MilestoneNarratorBar projectId={pid} step="step6" run={activeStep6Run} />
+
+			{isStale && (
+				<output className="banner banner-warn row-between">
+					<span>
+						<strong>Open wave is stale</strong> (
+						{(freshness?.stale_reasons ?? []).join(", ") || "upstream drift"}).
+						Inline rule waivers are disabled until you rebuild the Vault.
+					</span>
+					<button
+						type="button"
+						className="btn btn-primary btn-sm"
+						disabled={busy}
+						onClick={() => void buildVault()}
+					>
+						Rebuild Vault Now
+					</button>
+				</output>
+			)}
+
+			{activeStep6Run?.status === "FAILED" && !problem && (
+				<div className="banner banner-danger stack-sm" role="alert">
+					<div>
+						<strong>Vault Synthesis Failed ({activeStep6Run.run_id}):</strong>{" "}
+						The agent run exited in phase <code>{activeStep6Run.phase}</code>.
+						Open Run Log for full diagnostics and remediation steps.
+					</div>
+				</div>
+			)}
+
+			{problem && (
+				<div className="banner banner-danger stack-sm" role="alert">
+					<div>
+						<strong>{problem.title}:</strong> {problem.detail}
+					</div>
+					<RemediationList problem={problem} />
+				</div>
+			)}
+
+			{showHoldCards && guidedView && (
+				<div className="stack-md">
+					{guidedView.decision_cards.map((card) => (
+						<GuidedDecisionCard
+							key={card.card_id}
+							card={card}
+							run={activeStep6Run}
+							v6bTarget={guidedView.v6b_waiver_targets?.[card.card_id] ?? null}
+							waveNumber={guidedView.readiness_brief?.wave_number ?? 1}
+							step4RunId={guidedView.step4_run_id}
+							busy={busy}
+							onSubmitDecision={async (answers) => {
+								if (!activeStep6Run) return;
+								const next = await api.submitVaultDecisions(
+									pid,
+									activeStep6Run.run_id,
+									{ answers },
+								);
+								setActiveStep6Run(next);
+							}}
+							onSubmitHorizon={async (req: HorizonActionReq) => {
+								if (!activeStep6Run) return;
+								const next = await api.submitHorizonSteering(
+									pid,
+									activeStep6Run.run_id,
+									req,
+								);
+								setActiveStep6Run(next);
+							}}
+							onSubmitWaiver={async (req: WaiverSubmitReq) => {
+								await api.submitVaultWaiver(pid, req);
+								bumpVisibilityRefresh();
+							}}
+							onAskAiRefactor={async () => {
+								if (!activeStep6Run) return;
+								await api.controlVaultRun(pid, activeStep6Run.run_id, {
+									action: "hint",
+									hint: `Resolve ${card.title} without waivers.`,
+								});
+							}}
+							onNavigateStep4={() =>
+								navigate(
+									`/projects/${encodeURIComponent(pid)}/concepts?tab=holds`,
+								)
+							}
+						/>
+					))}
+				</div>
+			)}
+
+			<div
+				className="tab-strip"
+				role="tablist"
+				aria-label="Stage 3 Proof Lenses"
+			>
+				{(
+					[
+						["model", "Model, Zones & Lineage"],
+						["scorecard", "Rule Scorecard"],
+						["fragility", "Constraint & Limit Fragility"],
+						["proof", "Sample-Row Proof"],
+					] as const
+				).map(([id, label]) => (
+					<button
+						key={id}
+						type="button"
+						role="tab"
+						aria-selected={activeTab === id}
+						className="tab-btn"
+						onClick={() => switchTab(id)}
+					>
+						{label}
+					</button>
+				))}
+			</div>
+
+			{!proj.active_vault_ir_rev_id ? (
+				<section className="panel stack-sm">
+					<h2 className="h2-serif">No Vault Model Built Yet</h2>
+					<p className="text-sm text-muted" style={{ margin: 0 }}>
+						Click <strong>Build Vault</strong> above to synthesize and verify
+						your Data Vault 2.0 model across Zones Z0–Z4.
+					</p>
+				</section>
+			) : (
+				<>
+					{activeTab === "model" && (
+						<VaultZoneExplorerTab
+							projectId={pid}
+							selectedEntity={selectedEntity}
+							onSelectEntity={setSelectedEntity}
+							onRunSampleProofFor={(ent) => {
+								setSelectedEntity(ent);
+								switchTab("proof");
+							}}
+						/>
+					)}
+					{activeTab === "scorecard" && <VaultScorecardTab projectId={pid} />}
+					{activeTab === "fragility" && <VaultFragilityTab projectId={pid} />}
+					{activeTab === "proof" && (
+						<SampleRowProofTab
+							projectId={pid}
+							defaultFocusEntity={selectedEntity}
+						/>
+					)}
+				</>
+			)}
+
+			<ModelingStrategyDialog
+				open={strategyOpen}
+				projectId={pid}
+				policy={activeRunPolicy}
+				preferences={proj.settings_snapshot?.modeling_preferences}
+				realRowProving={proj.settings_snapshot?.real_row_proving ?? true}
+				provingSampleRows={proj.settings_snapshot?.proving_sample_rows ?? 200}
+				onClose={() => setStrategyOpen(false)}
+				onSaved={(updated) => {
+					setActiveProject(updated);
+					bumpVisibilityRefresh();
+				}}
+			/>
+		</div>
+	);
+}

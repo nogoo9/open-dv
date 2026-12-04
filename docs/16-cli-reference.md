@@ -173,6 +173,36 @@ Commit validated Graph A YAML revision with optimistic concurrency guard.
 | `--waive-quarantine` | `boolean` | no | `False` |  |
 | `--wave` | `string` | no | — | Target wave identifier. |
 
+### `opendv ontology concepts list`
+
+List paginated Graph A concepts or Extracted Evidence inbox.
+
+- **HTTP Route:** `GET /api/v1/projects/{project_id}/ontology/concepts`
+
+| Option | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `--project` | `string` | yes | — | Project identifier. |
+| `--layer` | `string` | no | `committed` | committed or staged. |
+| `--q` | `string` | no | — | Search query. |
+| `--cluster` | `string` | no | — | Filter by domain cluster. |
+| `--source-origin` | `string` | no | — | structured, unstructured, or mixed. |
+| `--grounding` | `string` | no | — | fibo, glossary, inferred, or mixed. |
+| `--tier` | `string` | no | — | Filter by confidence tier. |
+| `--locked` | `boolean` | no | — | Filter by evolution lock state. |
+| `--limit` | `integer` | no | `50` | Page size (1..200). |
+| `--offset` | `integer` | no | `0` | Pagination offset. |
+
+### `opendv ontology concepts show`
+
+Inspect a single ontology concept detail, citations, bindings, and scoped YAML.
+
+- **HTTP Route:** `GET /api/v1/projects/{project_id}/ontology/concepts/{concept_uri}`
+
+| Option | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `--concept-uri` | `argument:string` | yes | — | Target concept URI. |
+| `--project` | `string` | yes | — | Project identifier. |
+
 ### `opendv ontology construct`
 
 Start Step 4 ontology construction discovery run.
@@ -902,6 +932,50 @@ Send live pause, hint, accept-best, raise-budget, horizon-review, or revert cont
 | `--extra-tokens` | `integer` | no | — |  |
 | `--extra-timeout` | `integer` | no | — |  |
 
+### `opendv vault entities list`
+
+List paginated Data Vault Z0-Z4 entities.
+
+- **HTTP Route:** `GET /api/v1/projects/{project_id}/vault/entities`
+
+| Option | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `--project` | `string` | yes | — | Project identifier. |
+| `--zone` | `string` | no | — | Z0..Z4 filter. |
+| `--role` | `string` | no | — | DV entity role filter. |
+| `--cluster` | `string` | no | — | Cluster filter. |
+| `--q` | `string` | no | — | Search query. |
+| `--wave-only` | `boolean` | no | `False` | Current wave changes only. |
+| `--limit` | `integer` | no | `50` | Page size (1..200). |
+| `--offset` | `integer` | no | `0` | Pagination offset. |
+
+### `opendv vault entities show`
+
+Inspect one Data Vault entity with plain-English explainer and scoped DDL/DML.
+
+- **HTTP Route:** `GET /api/v1/projects/{project_id}/vault/entities/{entity_name}`
+
+| Option | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `--entity-name` | `argument:string` | yes | — | Target Vault entity name. |
+| `--project` | `string` | yes | — | Project identifier. |
+| `--dialect` | `string` | no | `duckdb` | Target SQL dialect. |
+
+### `opendv vault fragility`
+
+Inspect deterministic Tier-A constraint fragility and EVO-01..08 guarantees.
+
+- **HTTP Route:** `GET /api/v1/projects/{project_id}/vault/fragility`
+
+| Option | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `--project` | `string` | yes | — | Project identifier. |
+| `--category` | `string` | no | — | Fragility category filter. |
+| `--entity` | `string` | no | — | Entity name filter. |
+| `--q` | `string` | no | — | Search query. |
+| `--limit` | `integer` | no | `50` | Page size (1..200). |
+| `--offset` | `integer` | no | `0` | Pagination offset. |
+
 ### `opendv vault hold`
 
 Submit decision answers on a Step 6 HOLD_CHECKPOINTED run.
@@ -932,6 +1006,22 @@ Accept, steer, or revert provisional horizon assumptions for a Step 6 run.
 | `--wave` | `string` | no | — | Target wave identifier. |
 | `--wait` | `boolean` | no | `False` | Poll until run finishes or pauses. |
 
+### `opendv vault lineage`
+
+Inspect bounded 3-hop Source -> Concept -> DV Entity lineage and triage gaps.
+
+- **HTTP Route:** `GET /api/v1/projects/{project_id}/vault/lineage`
+
+| Option | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `--project` | `string` | yes | — | Project identifier. |
+| `--focus-entity` | `string` | no | — | Focus entity name. |
+| `--q` | `string` | no | — | Search query. |
+| `--zone` | `string` | no | — | Zone Z0..Z4 filter. |
+| `--cluster` | `string` | no | — | Cluster filter. |
+| `--limit` | `integer` | no | `50` | Page size (1..200). |
+| `--offset` | `integer` | no | `0` | Pagination offset. |
+
 ### `opendv vault logs`
 
 Fetch persisted JSONL run observability events.
@@ -944,6 +1034,38 @@ Fetch persisted JSONL run observability events.
 | `--run` | `string` | no | — | Run id (defaults to latest). |
 | `--since-seq` | `integer` | no | `0` |  |
 | `--limit` | `integer` | no | — |  |
+
+### `opendv vault sample-proof`
+
+Execute bounded :memory: DuckDB Z0->Z4 Sample-Row Proof trace.
+
+- **HTTP Route:** `POST /api/v1/projects/{project_id}/vault/sample-proof`
+
+| Option | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `--project` | `string` | yes | — | Project identifier. |
+| `--wave` | `string` | no | — | Target wave identifier. |
+| `--scope-type` | `string` | no | `entity` | entity or cluster. |
+| `--focus-entity` | `string` | no | — | Focus entity name. |
+| `--cluster` | `string` | no | — | Cluster filter for cluster scope. |
+| `--max-rows` | `integer` | no | `15` | Rows per table (1..15). |
+| `--max-tables` | `integer` | no | `20` | Tables in slice (1..20). |
+| `--mode` | `string` | no | `real_masked` | real_masked or synthetic. |
+
+### `opendv vault scorecard`
+
+Inspect live symbolic V1-V5/V6b + wave-matched V6 Rule Scorecard.
+
+- **HTTP Route:** `GET /api/v1/projects/{project_id}/vault/scorecard`
+
+| Option | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `--project` | `string` | yes | — | Project identifier. |
+| `--status` | `string` | no | — | Rule status filter. |
+| `--gate` | `string` | no | — | Gate V1..V6b filter. |
+| `--q` | `string` | no | — | Search query. |
+| `--limit` | `integer` | no | `50` | Page size (1..200). |
+| `--offset` | `integer` | no | `0` | Pagination offset. |
 
 ### `opendv vault status`
 

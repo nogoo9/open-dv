@@ -114,14 +114,14 @@ def list_vault_attempts(
     "/projects/{project_id}/runs/{rid}/events",
     responses={200: {"content": {"text/event-stream": {"schema": {"type": "string"}}}}},
 )
-def stream_run_events(
+async def stream_run_events(
     request: Request,
     project_id: str,
     rid: str,
     since_seq: int = Query(default=0, ge=0),
     last_event_id: str | None = Header(default=None, alias="Last-Event-ID"),
 ) -> StreamingResponse:
-    return _SSE.stream_response(
+    return await _SSE.stream_response(
         request,
         get_service(request),
         get_task_manager(request),

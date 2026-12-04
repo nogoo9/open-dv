@@ -1205,16 +1205,18 @@ async def test_apply_vault_waivers_stale_open_wave_no_store_mutation(tmp_path: P
             assert len(audits_after) == len(audits_before)
             assert w_after.active_vault_ir_rev_id == w_before.active_vault_ir_rev_id
 
-            # submit_vault_waiver retains pre-rebuild waiver recording semantics
-            recorded = svc_h.submit_vault_waiver("p-waiv-stale", waiver_req)
-            assert recorded.rule_id == "DV-AP-003"
+            # submit_vault_waiver enforces reject_stale_ir=True on stale open waves
+            with pytest.raises(OpenDVError) as submit_exc:
+                svc_h.submit_vault_waiver("p-waiv-stale", waiver_req)
+            assert submit_exc.value.error_code == ErrorCode.VERIFICATION_GATE_FAILED
+            assert (submit_exc.value.context or {}).get("reason") == "stale_open_wave_ir"
             assert (
                 len(
                     list_all_project_artifacts(
                         svc_h.project_service, "p-waiv-stale", kind=ArtifactKind.VAULT_WAIVER
                     )
                 )
-                == len(waivers_before) + 1
+                == len(waivers_before)
             )
         finally:
             svc_h.close()

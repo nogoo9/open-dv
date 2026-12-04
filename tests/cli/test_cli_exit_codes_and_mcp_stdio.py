@@ -902,20 +902,7 @@ def test_cli_04_stdio_mcp_17_tools_end_to_end_and_error_survival(
             )
             assert qres["rows"][0][0] >= 2
 
-            com_res = _decode_result(
-                await session.call_tool(
-                    "ontology_commit",
-                    {
-                        "base_revision_id": base_rev,
-                        "rationale": "Add Book concept approved by data governance steward",
-                        "yaml_text": v2_yaml,
-                        "waive_quarantine": True,
-                    },
-                )
-            )
-            assert com_res["ontology_version"] == "1.1.0"
-
-            # Exercise `vault_horizon` (submit_waiver action) and `ontology_answer` error over stdio JSON-RPC
+            # Exercise `vault_horizon` (submit_waiver action) before `ontology_commit` drifts wave-1 IR
             hz_res = _decode_result(
                 await session.call_tool(
                     "vault_horizon",
@@ -932,6 +919,19 @@ def test_cli_04_stdio_mcp_17_tools_end_to_end_and_error_survival(
                 )
             )
             assert hz_res["run_id"] == b_run["run_id"]
+
+            com_res = _decode_result(
+                await session.call_tool(
+                    "ontology_commit",
+                    {
+                        "base_revision_id": base_rev,
+                        "rationale": "Add Book concept approved by data governance steward",
+                        "yaml_text": v2_yaml,
+                        "waive_quarantine": True,
+                    },
+                )
+            )
+            assert com_res["ontology_version"] == "1.1.0"
 
             ans_err = await session.call_tool(
                 "ontology_answer", {"run_id": "missing-run", "answers": {}}
@@ -1079,7 +1079,7 @@ def test_cli_05_contract_exports_and_markdown_reference() -> None:
 
     top_groups = {cmd["path"][0] for cmd in cli_spec["subcommands"]}
     assert len(top_groups) == 13
-    assert len(cli_spec["subcommands"]) == 76
+    assert len(cli_spec["subcommands"]) == 84
     assert top_groups == {
         "serve",
         "doctor",

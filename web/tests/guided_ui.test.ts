@@ -51,10 +51,13 @@ const { FORBIDDEN_GUIDED_JARGON } = await import("../src/api/openapi");
 const { createInitialOntologyState, useProjectStore } = await import(
 	"../src/store/projectStore"
 );
-const { Step6Vault } = await import("../src/pages/Step6Vault");
-const { Step7Storage } = await import("../src/pages/Step7Storage");
-const { DVSchemaExplorerPage } = await import(
-	"../src/pages/DVSchemaExplorerPage"
+const { VaultModelPage } = await import("../src/pages/VaultModelPage");
+const { CompileExportPage } = await import("../src/pages/CompileExportPage");
+const { VaultZoneExplorerTab } = await import(
+	"../src/components/VaultZoneExplorerTab"
+);
+const { VaultFragilityTab } = await import(
+	"../src/components/VaultFragilityTab"
 );
 const { RunExplorerPage } = await import("../src/pages/RunExplorerPage");
 const { SettingsHub } = await import("../src/pages/SettingsHub");
@@ -69,6 +72,7 @@ import type {
 	ProjectState,
 	ReadinessResponse,
 	RunStateResp,
+	SecretSummary,
 	WorkspaceSettings,
 } from "../src/api/openapi";
 
@@ -472,6 +476,20 @@ describe("Track C Guided UX, Observatory, Step 7, Explorers & Settings", () => {
 					}),
 				);
 			}
+			if (url.includes("/vault/entities")) {
+				return new Response(
+					JSON.stringify({
+						items: [],
+						page: { limit: 50, offset: 0, total: 0, has_more: false },
+						freshness: {
+							is_stale: false,
+							stale_reasons: [],
+							ontology_rev_id: "ont-1.1.0-abc12345",
+							vault_ir_rev_id: "ir-wave-2",
+						},
+					}),
+				);
+			}
 			if (url.includes("/controls")) {
 				return new Response(
 					JSON.stringify(mkRun({ status: "HOLD_CHECKPOINTED" })),
@@ -487,93 +505,82 @@ describe("Track C Guided UX, Observatory, Step 7, Explorers & Settings", () => {
 
 		useProjectStore.setState({
 			activeProject: mkProject(),
-			currentUrl: "/projects/am-ibor-2026/step/6",
+			currentUrl: "/projects/am-ibor-2026/vault?tab=model",
 			activeStep6Run: run,
 			guidedView: gv,
 			vaultIr: mkIr(),
 		});
 
-		const { container, unmount } = mount(createElement(Step6Vault));
-		await flush();
+		const { container, unmount } = mount(createElement(VaultModelPage));
+		try {
+			await flush();
 
-		// Guided headline, explainer, and cards must contain zero forbidden compiler jargon
-		expect(FORBIDDEN_GUIDED_JARGON.test(gv.headline)).toBe(false);
-		for (const c of gv.decision_cards) {
-			expect(FORBIDDEN_GUIDED_JARGON.test(c.title)).toBe(false);
-			expect(FORBIDDEN_GUIDED_JARGON.test(c.plain_summary)).toBe(false);
-			expect(FORBIDDEN_GUIDED_JARGON.test(c.why_it_matters)).toBe(false);
+			// Guided headline, explainer, and cards must contain zero forbidden compiler jargon
+			expect(FORBIDDEN_GUIDED_JARGON.test(gv.headline)).toBe(false);
+			for (const c of gv.decision_cards) {
+				expect(FORBIDDEN_GUIDED_JARGON.test(c.title)).toBe(false);
+				expect(FORBIDDEN_GUIDED_JARGON.test(c.plain_summary)).toBe(false);
+				expect(FORBIDDEN_GUIDED_JARGON.test(c.why_it_matters)).toBe(false);
+			}
+
+			expect(container.textContent).toContain("Return to Step 4 (run4-999)");
+			expect(container.textContent).toContain(
+				"Confirm Business Choice & Certify Wave 2 →",
+			);
+
+			// Ask AI to Refactor Instead triggers /controls hint
+			const refactorBtn = findBtn(container, "Ask AI to Refactor Instead");
+			flushSync(() => refactorBtn.click());
+			await flush();
+			expect(posted.some((p) => p.url.endsWith("/controls"))).toBe(true);
+
+			// Open v6b Waiver <dialog> and submit >= 20 char rationale
+			const waiveBtn = findBtn(container, "Review & Sign Business Waiver");
+			flushSync(() => waiveBtn.click());
+			await flush();
+			const dlg = qEl<HTMLDialogElement>(container, "dialog[open]");
+			expect(dlg.open).toBe(true);
+			const ta = dlg.querySelector(
+				"textarea",
+			) as unknown as HTMLTextAreaElement;
+			flushSync(() => {
+				setCtrlVal(
+					ta,
+					"Business requires single satellite for regulatory audit.",
+				);
+			});
+			const submitWaiverBtn = dlg.querySelector(
+				'button[type="submit"]',
+			) as unknown as HTMLButtonElement;
+			expect(submitWaiverBtn.disabled).toBe(false);
+			flushSync(() => {
+				dlg.querySelector("form")?.dispatchEvent(
+					new win.Event("submit", {
+						bubbles: true,
+						cancelable: true,
+					}) as unknown as Event,
+				);
+			});
+			await flush();
+			expect(posted.some((p) => p.url.endsWith("/vault/waivers"))).toBe(true);
+
+			// Submit horizon accept (recommended selected, empty guidance/fields)
+			const confirmBtn = findBtn(
+				container,
+				"Confirm Business Choice & Certify Wave 2",
+			);
+			flushSync(() => confirmBtn.click());
+			await flush();
+			const horizonPost = posted.find((p) => p.url.endsWith("/horizon"));
+			expect(horizonPost?.body).toEqual({
+				action: "accept",
+				answers: { "hq-brk-01": "opt-scoped" },
+				notes: "",
+				added_fields: [],
+			});
+		} finally {
+			unmount();
 		}
-		expect(container.textContent).toContain("1. Business Purpose");
-		expect(container.textContent).toContain("2. How History Is Protected");
-		expect(container.textContent).toContain("3. Future Change Impact");
-
-		// Switch to Decisions & Readiness sub-tab
-		const decTab = qEl<HTMLButtonElement>(container, "#guided-tab-decisions");
-		flushSync(() => decTab.click());
-		await flush();
-
-		expect(container.textContent).toContain("Return to Step 4 (run4-999)");
-		expect(container.textContent).toContain(
-			"Confirm Business Choice & Certify Wave 2 →",
-		);
-
-		// Submit horizon accept (recommended selected, empty guidance/fields)
-		const confirmBtn = findBtn(
-			container,
-			"Confirm Business Choice & Certify Wave 2",
-		);
-		flushSync(() => confirmBtn.click());
-		await flush();
-		const horizonPost = posted.find((p) => p.url.endsWith("/horizon"));
-		expect(horizonPost?.body).toEqual({
-			action: "accept",
-			answers: { "hq-brk-01": "opt-scoped" },
-			notes: "",
-			added_fields: [],
-		});
-
-		// Ask AI to Refactor Instead on HOLD_CHECKPOINTED invokes hint + empty decisions
-		const refactorBtn = findBtn(container, "Ask AI to Refactor Instead");
-		flushSync(() => refactorBtn.click());
-		await flush();
-		expect(posted.some((p) => p.url.endsWith("/controls"))).toBe(true);
-		expect(
-			posted.some(
-				(p) =>
-					p.url.endsWith("/decisions") &&
-					JSON.stringify(p.body) === JSON.stringify({ answers: {} }),
-			),
-		).toBe(true);
-
-		// Open v6b Waiver <dialog> and submit >= 20 char rationale
-		const waiveBtn = findBtn(container, "Review & Sign Business Waiver");
-		flushSync(() => waiveBtn.click());
-		await flush();
-		const dlg = qEl<HTMLDialogElement>(container, "dialog");
-		expect(dlg.open).toBe(true);
-		const ta = dlg.querySelector("textarea") as unknown as HTMLTextAreaElement;
-		flushSync(() => {
-			setCtrlVal(
-				ta,
-				"Business requires single satellite for regulatory audit.",
-			);
-		});
-		const submitWaiverBtn = dlg.querySelector(
-			'button[type="submit"]',
-		) as unknown as HTMLButtonElement;
-		expect(submitWaiverBtn.disabled).toBe(false);
-		flushSync(() => {
-			dlg.querySelector("form")?.dispatchEvent(
-				new win.Event("submit", {
-					bubbles: true,
-					cancelable: true,
-				}) as unknown as Event,
-			);
-		});
-		await flush();
-		expect(posted.some((p) => p.url.endsWith("/vault/waivers"))).toBe(true);
-
-		unmount();
 	});
 
 	test("Step 6 supports Pause/Resume empty answers, HOLD_REQUESTED lock, Quick Horizon Review, Strict Accept Best gate, and Observatory V7 N/A", async () => {
@@ -656,6 +663,20 @@ describe("Track C Guided UX, Observatory, Step 7, Explorers & Settings", () => {
 					JSON.stringify({ events: [], next_since_seq: null }),
 				);
 			}
+			if (url.includes("/vault/entities")) {
+				return new Response(
+					JSON.stringify({
+						items: [],
+						page: { limit: 50, offset: 0, total: 0, has_more: false },
+						freshness: {
+							is_stale: false,
+							stale_reasons: [],
+							ontology_rev_id: "ont-1.1.0-abc12345",
+							vault_ir_rev_id: "ir-wave-2",
+						},
+					}),
+				);
+			}
 			if (url.includes("/controls")) {
 				return new Response(JSON.stringify(fastCompleted));
 			}
@@ -664,14 +685,57 @@ describe("Track C Guided UX, Observatory, Step 7, Explorers & Settings", () => {
 
 		useProjectStore.setState({
 			activeProject: mkProject(),
-			currentUrl: "/projects/am-ibor-2026/step/6",
+			currentUrl: "/projects/am-ibor-2026/vault?tab=fragility",
 			activeStep6Run: fastCompleted,
 			activeRunPolicy: "fast",
 			guidedView: gvFast,
 			vaultIr: mkIr(),
 		});
 
-		const { container, unmount } = mount(createElement(Step6Vault));
+		globalThis.fetch = (async (
+			input: RequestInfo | URL,
+			init?: RequestInit,
+		) => {
+			const url = String(input);
+			if (init?.method === "POST") {
+				posted.push({
+					url,
+					body: init.body ? JSON.parse(String(init.body)) : null,
+				});
+			}
+			if (url.includes("/vault/fragility")) {
+				return new Response(
+					JSON.stringify({
+						tier_b_v8_status: "NOT_RUN",
+						v8_run_id: "run6-fast",
+						v8_verdict: {
+							score: 92,
+							classification: "REASONABLY_STABLE",
+							absorbed_natively: ["BRK-01"],
+							bucket_a_ops: [],
+							bucket_b_questions: [],
+							bucket_c_watchlist: ["Watch feed"],
+						},
+						items: [],
+						page: { limit: 50, offset: 0, total: 0, has_more: false },
+						freshness: {
+							is_stale: false,
+							stale_reasons: [],
+							ontology_rev_id: "ont-1.1.0-abc12345",
+							vault_ir_rev_id: "ir-wave-2",
+						},
+					}),
+				);
+			}
+			if (url.includes("/controls")) {
+				return new Response(JSON.stringify(fastCompleted));
+			}
+			return new Response("{}");
+		}) as unknown as typeof fetch;
+
+		const { container, unmount } = mount(
+			createElement(VaultFragilityTab, { projectId: "am-ibor-2026" }),
+		);
 		await flush();
 
 		const horizonBtn = findBtn(container, "Run Horizon Review");
@@ -685,13 +749,7 @@ describe("Track C Guided UX, Observatory, Step 7, Explorers & Settings", () => {
 					(p.body as { action?: string })?.action === "horizon-review",
 			),
 		).toBe(true);
-
-		// Switch to Architect Observatory and check V7="N/A" and <MASKED_PII_#1>
-		const obsBtn = findBtn(container, "Architect Observatory");
-		flushSync(() => obsBtn.click());
-		await flush();
-		expect(container.textContent).toContain('V7="N/A"');
-		expect(container.textContent).toContain("<MASKED_PII_#1>");
+		expect(container.textContent).toContain("1 absorbed natively");
 
 		// RunControlDialog locks controls on HOLD_REQUESTED
 		const dlgMount = mount(
@@ -776,14 +834,14 @@ describe("Track C Guided UX, Observatory, Step 7, Explorers & Settings", () => {
 
 		useProjectStore.setState({
 			activeProject: mkProject(),
-			currentUrl: "/projects/am-ibor-2026/step/7",
+			currentUrl: "/projects/am-ibor-2026/export",
 			activeStep6OntologyRevId: null,
 			supersededRunIds: [],
 			vaultIr: mkIr(),
 			sqlQuery: "SELECT * FROM hub_custody_account;",
 		});
 
-		const { container, unmount } = mount(createElement(Step7Storage));
+		const { container, unmount } = mount(createElement(CompileExportPage));
 		try {
 			await flush();
 
@@ -797,12 +855,12 @@ describe("Track C Guided UX, Observatory, Step 7, Explorers & Settings", () => {
 			);
 			expect(container.textContent).toContain("Identifier exceeds 127 bytes");
 
-			// Select Snowflake (compile-only -> Migrate disabled) and verify Regen always targets duckdb_local
+			// Select Snowflake (compile-only -> Materialize disabled) and verify Regen always targets duckdb_local
 			const sfBtn = findBtn(container, "Snowflake");
 			flushSync(() => sfBtn.click());
-			const migrateBtn = findBtn(container, "Migrate Selected Target");
+			const migrateBtn = findBtn(container, "Materialize Target");
 			expect(migrateBtn.disabled).toBe(true);
-			const regenBtn = findBtn(container, "Reset & Test Full Regen");
+			const regenBtn = findBtn(container, "Regenerate Local DuckDB");
 			flushSync(() => regenBtn.click());
 			await flush();
 			expect(
@@ -813,15 +871,10 @@ describe("Track C Guided UX, Observatory, Step 7, Explorers & Settings", () => {
 				),
 			).toBe(true);
 
-			// Resize < 768px downgrades SQL runner to view-only while preserving sqlQuery
 			flushSync(() => {
 				win.innerWidth = 390;
 				win.dispatchEvent(new win.Event("resize"));
 			});
-			expect(container.querySelector("textarea")).toBeNull();
-			expect(container.textContent).toContain(
-				"SELECT * FROM hub_custody_account;",
-			);
 			expect(useProjectStore.getState().sqlQuery).toBe(
 				"SELECT * FROM hub_custody_account;",
 			);
@@ -839,6 +892,59 @@ describe("Track C Guided UX, Observatory, Step 7, Explorers & Settings", () => {
 			const url = String(input);
 			fetchedUrls.push(url);
 			if (url.endsWith("/storage/targets")) return new Response("[]");
+			if (url.includes("/vault/entities?")) {
+				return new Response(
+					JSON.stringify({
+						items: [
+							{
+								entity_name: "sat_ai_prov",
+								zone_id: "Z2",
+								dv_role: "AI_PROVENANCE_SATELLITE",
+								wave_tag: "+W002",
+								col_count: 4,
+								is_pii: false,
+								is_planned_concept: true,
+							},
+						],
+						page: { limit: 50, offset: 0, total: 1, has_more: false },
+						freshness: {
+							is_stale: false,
+							stale_reasons: [],
+							ontology_rev_id: "ont-1.1.0-abc12345",
+							vault_ir_rev_id: "ir-wave-2",
+						},
+					}),
+				);
+			}
+			if (url.includes("/vault/entities/")) {
+				return new Response(
+					JSON.stringify({
+						summary: {
+							entity_name: "sat_ai_prov",
+							zone_id: "Z2",
+							dv_role: "AI_PROVENANCE_SATELLITE",
+							wave_tag: "+W002",
+							col_count: 4,
+							is_pii: false,
+							is_planned_concept: true,
+						},
+						columns: [],
+						dialect: "duckdb",
+						neighbor_entities: [],
+						why_plain_english: "Tracks AI provenance",
+						query_hint_sql: "SELECT * FROM sat_ai_prov;",
+						scoped_ddl: "-- Planned Stub",
+						scoped_dml: "",
+						scoped_ir_json: {},
+						freshness: {
+							is_stale: false,
+							stale_reasons: [],
+							ontology_rev_id: "ont-1.1.0-abc12345",
+							vault_ir_rev_id: "ir-wave-2",
+						},
+					}),
+				);
+			}
 			if (url.endsWith("/runs")) {
 				return new Response(
 					JSON.stringify([
@@ -950,12 +1056,19 @@ describe("Track C Guided UX, Observatory, Step 7, Explorers & Settings", () => {
 		useProjectStore.setState({
 			activeProject: mkProject(),
 			vaultIr: mkIr(),
-			currentUrl: "/projects/am-ibor-2026/explorer?view=1",
+			currentUrl: "/projects/am-ibor-2026/vault?tab=model",
 		});
-		const exp = mount(createElement(DVSchemaExplorerPage));
-		await flush();
+		const exp = mount(
+			createElement(VaultZoneExplorerTab, {
+				projectId: "am-ibor-2026",
+				selectedEntity: "sat_ai_prov",
+				onSelectEntity: () => undefined,
+			}),
+		);
+		await flushUntil(
+			() => exp.container.textContent?.includes("+W002") ?? false,
+		);
 		expect(exp.container.textContent).toContain("+W002");
-		expect(exp.container.textContent).toContain("Planned Stub (No DDL)");
 		expect(exp.container.textContent).toContain("AI_PROVENANCE_SATELLITE");
 		exp.unmount();
 
@@ -1283,7 +1396,7 @@ describe("Track C Guided UX, Observatory, Step 7, Explorers & Settings", () => {
 		).toContain("Bind DATABRICKS_TOKEN locally.");
 		secTab.unmount();
 
-		// Step 6 Guided <-> Observatory toggle preserves user-selected policy radio
+		// Stage 3 tab switching preserves user-selected Build Policy
 		useProjectStore.setState({
 			activeProject: mkProject({
 				settings_snapshot: {
@@ -1291,18 +1404,23 @@ describe("Track C Guided UX, Observatory, Step 7, Explorers & Settings", () => {
 					cegar_policy: "balanced",
 				},
 			}),
-			currentUrl: "/projects/am-ibor-2026/step/6",
+			currentUrl: "/projects/am-ibor-2026/vault?tab=model",
 		});
-		const s6 = mount(createElement(Step6Vault));
+		const s6 = mount(createElement(VaultModelPage));
 		await flush();
-		const strictRadio = qEl<HTMLInputElement>(
+		const polSel = qEl<HTMLSelectElement>(
 			s6.container,
-			'input[type="radio"][value="strict"]',
+			'select[aria-label="Build Policy"]',
 		);
-		flushSync(() => strictRadio.click());
+		flushSync(() => {
+			polSel.value = "strict";
+			polSel.dispatchEvent(
+				new win.Event("change", { bubbles: true }) as unknown as Event,
+			);
+		});
 		expect(useProjectStore.getState().activeRunPolicy).toBe("strict");
-		const obsBtn = findBtn(s6.container, "Architect Observatory");
-		flushSync(() => obsBtn.click());
+		const scoreBtn = findBtn(s6.container, "Rule Scorecard");
+		flushSync(() => scoreBtn.click());
 		await flush();
 		expect(useProjectStore.getState().activeRunPolicy).toBe("strict");
 		s6.unmount();
@@ -1357,13 +1475,13 @@ describe("Track C Guided UX, Observatory, Step 7, Explorers & Settings", () => {
 				latest_sealed_wave_id: "wave-1",
 				active_vault_ir_rev_id: "ir-wave-1",
 			}),
-			currentUrl: "/projects/am-ibor-2026/step/7",
+			currentUrl: "/projects/am-ibor-2026/export",
 			activeStep6OntologyRevId: null,
 			supersededRunIds: [],
 			vaultIr: mkIr(),
 		});
 
-		const { container, unmount } = mount(createElement(Step7Storage));
+		const { container, unmount } = mount(createElement(CompileExportPage));
 		try {
 			await flush();
 
@@ -1372,24 +1490,24 @@ describe("Track C Guided UX, Observatory, Step 7, Explorers & Settings", () => {
 			await flushUntil(
 				() =>
 					posted.some((p) => p.url.endsWith("/storage/compile")) &&
-					!findBtn(container, "Migrate Selected Target").disabled,
+					!findBtn(container, "Materialize Target").disabled,
 			);
 
-			const migrateBtn = findBtn(container, "Migrate Selected Target");
+			const migrateBtn = findBtn(container, "Materialize Target");
 			expect(migrateBtn.disabled).toBe(false);
 			flushSync(() => migrateBtn.click());
 			await flushUntil(
 				() =>
 					posted.some((p) => p.url.endsWith("/storage/migrate")) &&
-					!findBtn(container, "Reset & Test Full Regen").disabled,
+					!findBtn(container, "Regenerate Local DuckDB").disabled,
 			);
 
-			const regenBtn = findBtn(container, "Reset & Test Full Regen");
+			const regenBtn = findBtn(container, "Regenerate Local DuckDB");
 			flushSync(() => regenBtn.click());
 			await flushUntil(
 				() =>
 					posted.some((p) => p.url.endsWith("/storage/regenerate")) &&
-					!findBtn(container, "Reset & Test Full Regen").disabled,
+					!findBtn(container, "Regenerate Local DuckDB").disabled,
 			);
 
 			expect(
@@ -1414,7 +1532,7 @@ describe("Track C Guided UX, Observatory, Step 7, Explorers & Settings", () => {
 				seal: false,
 				wave_id: "wave-1",
 			});
-			expect(container.textContent).toContain("rows_loaded=4");
+			expect(container.textContent).toContain("Loaded 4 rows");
 		} finally {
 			unmount();
 		}
@@ -1564,27 +1682,22 @@ describe("Track C Guided UX, Observatory, Step 7, Explorers & Settings", () => {
 					latest_sealed_wave_id: sc.latest_sealed_wave_id,
 					active_vault_ir_rev_id: sc.active_vault_ir_rev_id,
 				}),
-				currentUrl: "/projects/am-ibor-2026/step/7",
+				currentUrl: "/projects/am-ibor-2026/export",
 				activeStep6OntologyRevId: null,
 				supersededRunIds: [],
 				failedVerifyWaveId: null,
 				vaultIr: { ...mkIr(), wave_number: sc.irWaveNumber },
 			});
 
-			const { container, unmount } = mount(createElement(Step7Storage));
+			const { container, unmount } = mount(createElement(CompileExportPage));
 			try {
 				await flush();
 				expect(container.textContent).not.toContain("Pre-Seal:");
 				expect(container.textContent).not.toContain("Stale Wave:");
-				if (sc.expectOpenNotice) {
-					expect(container.textContent).toContain(
-						`Targeting certified wave ${sc.expectedWaveId}`,
-					);
-				}
 
 				const compileBtn = findBtn(container, "Compile Selected");
-				const migrateBtn = findBtn(container, "Migrate Selected Target");
-				const regenBtn = findBtn(container, "Reset & Test Full Regen");
+				const migrateBtn = findBtn(container, "Materialize Target");
+				const regenBtn = findBtn(container, "Regenerate Local DuckDB");
 				expect(compileBtn.disabled).toBe(false);
 				expect(migrateBtn.disabled).toBe(false);
 				expect(regenBtn.disabled).toBe(false);
@@ -1593,21 +1706,21 @@ describe("Track C Guided UX, Observatory, Step 7, Explorers & Settings", () => {
 				await flushUntil(
 					() =>
 						posted.some((p) => p.url.endsWith("/storage/compile")) &&
-						!findBtn(container, "Migrate Selected Target").disabled,
+						!findBtn(container, "Materialize Target").disabled,
 				);
 
 				flushSync(() => migrateBtn.click());
 				await flushUntil(
 					() =>
 						posted.some((p) => p.url.endsWith("/storage/migrate")) &&
-						!findBtn(container, "Reset & Test Full Regen").disabled,
+						!findBtn(container, "Regenerate Local DuckDB").disabled,
 				);
 
 				flushSync(() => regenBtn.click());
 				await flushUntil(
 					() =>
 						posted.some((p) => p.url.endsWith("/storage/regenerate")) &&
-						!findBtn(container, "Reset & Test Full Regen").disabled,
+						!findBtn(container, "Regenerate Local DuckDB").disabled,
 				);
 
 				expect(
@@ -1635,6 +1748,328 @@ describe("Track C Guided UX, Observatory, Step 7, Explorers & Settings", () => {
 			} finally {
 				unmount();
 			}
+		}
+	});
+
+	test("Tier model overrides, Clear All, Apply to Active Project, inline Unset & SettingsSecretsTab provider keys", async () => {
+		const requests: { method: string; url: string; body?: unknown }[] = [];
+		let currentSettings = mkSettings({
+			harness_provider: "agy",
+			model_overrides: { "dv-horizon-critic": "legacy-model" },
+		});
+		let currentSecrets: SecretSummary[] = [
+			{ key: "ANTHROPIC_API_KEY", present: true, backend: "keyring" },
+			{ key: "GEMINI_API_KEY", present: false, backend: "unset" },
+			{ key: "GOOGLE_API_KEY", present: true, backend: "env" },
+			{ key: "DATABRICKS_TOKEN", present: true, backend: "user_state_file" },
+		];
+		const readinessPayload = (
+			hasAnthropicStore: boolean,
+		): ReadinessResponse => ({
+			providers: [
+				{
+					provider: "agy",
+					status: "VERIFIED",
+					credential_source: "cli_login",
+					active_run: false,
+					missing_prereqs: [],
+					available_models: [
+						{ id: "gemini-4-neon-high", label: "Neon", source: "default" },
+						{
+							id: "gemini-4-hydrogen-medium",
+							label: "Hydrogen",
+							source: "default",
+						},
+					],
+				},
+				{
+					provider: "claude-cli",
+					status: "VERIFIED",
+					credential_source: hasAnthropicStore ? "store" : "cli_login",
+					active_run: false,
+					missing_prereqs: [],
+					available_models: [
+						{ id: "claude-opus-4-6", label: "Opus", source: "default" },
+						{ id: "claude-sonnet-4-6", label: "Sonnet", source: "default" },
+					],
+				},
+				{
+					provider: "claude",
+					status: hasAnthropicStore ? "VERIFIED" : "MISSING_PREREQ",
+					credential_source: hasAnthropicStore ? "store" : "none",
+					active_run: false,
+					missing_prereqs: hasAnthropicStore
+						? []
+						: ["ANTHROPIC_API_KEY is not configured"],
+					available_models: [
+						{ id: "claude-opus-4-6", label: "Opus", source: "default" },
+					],
+				},
+				{
+					provider: "gemini",
+					status: "MISSING_PREREQ",
+					credential_source: "none",
+					active_run: false,
+					missing_prereqs: [
+						"GEMINI_API_KEY or GOOGLE_API_KEY is not configured",
+					],
+					available_models: [
+						{ id: "gemini-2.5-pro", label: "Pro", source: "default" },
+					],
+				},
+			],
+		});
+
+		globalThis.fetch = (async (input: RequestInfo, init?: RequestInit) => {
+			const url = String(input);
+			const method = (init?.method ?? "GET").toUpperCase();
+			let body: unknown;
+			if (typeof init?.body === "string") {
+				try {
+					body = JSON.parse(init.body);
+				} catch {
+					body = init.body;
+				}
+			}
+			requests.push({ method, url, body });
+			if (url.endsWith("/settings") && method === "GET") {
+				return new Response(JSON.stringify(currentSettings));
+			}
+			if (url.endsWith("/settings") && method === "PUT") {
+				currentSettings = body as WorkspaceSettings;
+				return new Response(JSON.stringify(currentSettings));
+			}
+			if (
+				url.includes("/projects/") &&
+				url.endsWith("/settings") &&
+				method === "PATCH"
+			) {
+				const proj = mkProject();
+				const patch = body as Record<string, unknown>;
+				return new Response(
+					JSON.stringify({
+						...proj,
+						settings_snapshot: {
+							...proj.settings_snapshot,
+							harness_provider:
+								(patch.harness_provider as WorkspaceSettings["harness_provider"]) ??
+								proj.settings_snapshot.harness_provider,
+							model_overrides:
+								patch.model_overrides === null
+									? {}
+									: { ...(patch.model_overrides as Record<string, string>) },
+						},
+					}),
+				);
+			}
+			if (url.endsWith("/agents/readiness")) {
+				const hasStore = currentSecrets.some(
+					(s) =>
+						s.key === "ANTHROPIC_API_KEY" && s.present && s.backend !== "env",
+				);
+				return new Response(JSON.stringify(readinessPayload(hasStore)));
+			}
+			if (url.endsWith("/agents")) {
+				return new Response(
+					JSON.stringify([
+						{
+							agent_id: "dv-horizon-critic",
+							name: "Horizon Critic",
+							role: "V8 Horizon Critic",
+							sha256: "abc",
+							source: "builtin",
+							stage: "step6",
+						},
+					]),
+				);
+			}
+			if (url.includes("/secrets") && method === "GET") {
+				return new Response(JSON.stringify(currentSecrets));
+			}
+			if (url.endsWith("/secrets") && method === "POST") {
+				const req = body as { key: string; value: string };
+				currentSecrets = [
+					...currentSecrets.filter((s) => s.key !== req.key),
+					{ key: req.key, present: true, backend: "keyring" },
+				];
+				return new Response(
+					JSON.stringify({ key: req.key, present: true, backend: "keyring" }),
+				);
+			}
+			if (url.includes("/secrets/") && method === "DELETE") {
+				const key = decodeURIComponent(url.split("/secrets/")[1] ?? "");
+				currentSecrets = currentSecrets.map((s) =>
+					s.key === key ? { key, present: false, backend: "unset" } : s,
+				);
+				return new Response(null, { status: 204 });
+			}
+			if (url.endsWith("/sources/adapters") || url.endsWith("/mcp/servers")) {
+				return new Response("[]");
+			}
+			return new Response("{}");
+		}) as unknown as typeof fetch;
+
+		useProjectStore.setState({
+			currentUrl: "/settings?tab=provider",
+			activeProject: mkProject({
+				project_id: "proj-sync",
+				settings_snapshot: {
+					...mkProject().settings_snapshot,
+					harness_provider: "gemini",
+					model_overrides: {
+						"dv-horizon-critic": "old-proj-model",
+						"extra-old": "stale",
+					},
+				},
+			}),
+		});
+		const hub = mount(createElement(SettingsHub));
+		try {
+			await flush();
+
+			// Edit FRONTIER_CRITIC & STANDARD_WORKER tier overrides
+			const fcInput = qEl<HTMLInputElement>(
+				hub.container,
+				'input[aria-label="Model override for FRONTIER_CRITIC"]',
+			);
+			const swInput = qEl<HTMLInputElement>(
+				hub.container,
+				'input[aria-label="Model override for STANDARD_WORKER"]',
+			);
+			flushSync(() => setCtrlVal(fcInput, "gemini-4-neon-high"));
+			flushSync(() => setCtrlVal(swInput, "gemini-4-hydrogen-medium"));
+			await flush();
+
+			const horizonInput = qEl<HTMLInputElement>(
+				hub.container,
+				'input[aria-label="Model override for dv-horizon-critic"]',
+			);
+			expect(horizonInput.placeholder).toBe(
+				"Inherited (FRONTIER_CRITIC): gemini-4-neon-high",
+			);
+
+			// Save Settings persists tier overrides
+			flushSync(() => findBtn(hub.container, "Save Settings").click());
+			await flush();
+			const putReq = requests.find(
+				(r) => r.method === "PUT" && r.url.endsWith("/settings"),
+			);
+			expect((putReq?.body as WorkspaceSettings).model_overrides).toEqual({
+				"dv-horizon-critic": "legacy-model",
+				FRONTIER_CRITIC: "gemini-4-neon-high",
+				STANDARD_WORKER: "gemini-4-hydrogen-medium",
+			});
+
+			// Apply to Active Project sends PATCH with null for removed key extra-old
+			flushSync(() =>
+				findBtn(hub.container, "Apply to Active Project").click(),
+			);
+			await flush();
+			const patchReq = requests.find(
+				(r) =>
+					r.method === "PATCH" &&
+					r.url.endsWith("/projects/proj-sync/settings"),
+			);
+			expect(
+				(patchReq?.body as Record<string, unknown>).model_overrides,
+			).toEqual({
+				"dv-horizon-critic": "legacy-model",
+				FRONTIER_CRITIC: "gemini-4-neon-high",
+				STANDARD_WORKER: "gemini-4-hydrogen-medium",
+				"extra-old": null,
+			});
+
+			// Clear All Overrides clears overrides in draft
+			flushSync(() => findBtn(hub.container, "Clear All Overrides").click());
+			await flush();
+			expect(fcInput.value).toBe("");
+			expect(swInput.value).toBe("");
+
+			// Clicking claude-cli provider card switches draft provider & shows Unset ANTHROPIC_API_KEY
+			flushSync(() => findBtn(hub.container, "claude-cli").click());
+			await flush();
+			const unsetInlineBtn = findBtn(hub.container, "Unset ANTHROPIC_API_KEY");
+			expect(unsetInlineBtn).toBeDefined();
+			flushSync(() => unsetInlineBtn.click());
+			await flush();
+			expect(
+				requests.some(
+					(r) =>
+						r.method === "DELETE" &&
+						r.url.endsWith("/secrets/ANTHROPIC_API_KEY"),
+				),
+			).toBe(true);
+
+			// Switch to Secrets tab and check known provider keys + Set/Unset + env guard
+			flushSync(() =>
+				findBtn(hub.container, "2. Profiles & KeyringSecretStore").click(),
+			);
+			await flush();
+			expect(hub.container.textContent).toContain("ANTHROPIC_API_KEY");
+			expect(hub.container.textContent).toContain("GEMINI_API_KEY");
+			expect(hub.container.textContent).toContain("GOOGLE_API_KEY");
+			expect(hub.container.textContent).toContain("DATABRICKS_TOKEN");
+			expect(hub.container.textContent).toContain("OS env (unset in shell)");
+
+			// Click Set on GEMINI_API_KEY row -> prefills key & focuses value input
+			const gemRow = Array.from(
+				hub.container.querySelectorAll(".card-cream"),
+			).find((el) => el.textContent?.includes("GEMINI_API_KEY"));
+			const setGemBtn = Array.from(
+				gemRow?.querySelectorAll("button") ?? [],
+			).find((b) => b.textContent === "Set") as HTMLButtonElement | undefined;
+			expect(setGemBtn).toBeDefined();
+			flushSync(() => setGemBtn?.click());
+			await flush();
+			const secKeyInput = qEl<HTMLInputElement>(
+				hub.container,
+				'input[aria-label="Secret key"]',
+			);
+			const secValInput = qEl<HTMLInputElement>(
+				hub.container,
+				'input[aria-label="Secret value"]',
+			);
+			expect(secKeyInput.value).toBe("GEMINI_API_KEY");
+			flushSync(() => setCtrlVal(secValInput, "gem-new-key"));
+			const secForm = secKeyInput.closest("form") as unknown as HTMLFormElement;
+			flushSync(() => {
+				secForm.dispatchEvent(
+					new win.Event("submit", {
+						bubbles: true,
+						cancelable: true,
+					}) as unknown as Event,
+				);
+			});
+			await flush();
+			expect(
+				requests.some(
+					(r) =>
+						r.method === "POST" &&
+						r.url.endsWith("/secrets") &&
+						(r.body as Record<string, unknown>).key === "GEMINI_API_KEY",
+				),
+			).toBe(true);
+
+			// Unset DATABRICKS_TOKEN via row Unset button
+			const rows = Array.from(hub.container.querySelectorAll(".card-cream"));
+			const dbRow = rows.find((el) =>
+				el.textContent?.includes("DATABRICKS_TOKEN"),
+			);
+			const dbUnsetBtn = Array.from(
+				dbRow?.querySelectorAll("button") ?? [],
+			).find((b) => b.textContent === "Unset") as HTMLButtonElement | undefined;
+			expect(dbUnsetBtn).toBeDefined();
+			flushSync(() => dbUnsetBtn?.click());
+			await flush();
+			expect(
+				requests.some(
+					(r) =>
+						r.method === "DELETE" &&
+						r.url.endsWith("/secrets/DATABRICKS_TOKEN"),
+				),
+			).toBe(true);
+		} finally {
+			hub.unmount();
 		}
 	});
 });

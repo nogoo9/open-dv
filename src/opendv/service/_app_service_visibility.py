@@ -1,0 +1,205 @@
+"""Workspace Visibility Read-Model & Sample-Proof Mixin for OpenDVService."""
+
+from __future__ import annotations
+
+import asyncio
+from typing import TYPE_CHECKING, Literal
+from weakref import WeakKeyDictionary
+
+from opendv.models.wire_dtos_visibility import (
+    OntologyConceptDetailResp,
+    OntologyConceptsPageResp,
+    OntologyGlossaryResp,
+    SampleProofReq,
+    SampleProofResp,
+    VaultEntitiesPageResp,
+    VaultEntityDetailResp,
+    VaultFragilityResp,
+    VaultLineageResp,
+    VaultScorecardResp,
+)
+from opendv.service.workflows._visibility_fragility import get_vault_fragility
+from opendv.service.workflows._visibility_lineage import get_vault_lineage
+from opendv.service.workflows._visibility_ontology import (
+    get_ontology_concept_detail,
+    get_ontology_glossary,
+    list_ontology_concepts,
+)
+from opendv.service.workflows._visibility_proof import run_sample_proof
+from opendv.service.workflows._visibility_scorecard import get_vault_scorecard
+from opendv.service.workflows._visibility_vault import (
+    get_vault_entity_detail,
+    list_vault_entities,
+)
+
+if TYPE_CHECKING:
+    from opendv.project import ProjectService
+    from opendv.project.spi import RuntimeCoordinationStore
+    from opendv.service.secrets import KeyringSecretStore
+
+
+class _AppServiceVisibilityMixin:
+    """9 additive Stage 2/3 read-model, verification scorecard & DuckDB sample-proof methods."""
+
+    project_service: ProjectService
+    runtime_store: RuntimeCoordinationStore
+    secret_store: KeyringSecretStore
+    _sample_proof_semaphores: WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Semaphore]
+
+    def get_ontology_glossary(self, project_id: str) -> OntologyGlossaryResp:
+        return get_ontology_glossary(self.project_service, project_id)
+
+    def list_ontology_concepts(
+        self,
+        project_id: str,
+        *,
+        layer: Literal["committed", "staged"] = "committed",
+        q: str | None = None,
+        cluster: str | None = None,
+        source_origin: str | None = None,
+        grounding: str | None = None,
+        tier: str | None = None,
+        locked: bool | None = None,
+        limit: int = 50,
+        offset: int = 0,
+    ) -> OntologyConceptsPageResp:
+        return list_ontology_concepts(
+            self.project_service,
+            project_id,
+            limit=limit,
+            offset=offset,
+            layer=layer,
+            locked=locked,
+            tier=tier,
+            grounding=grounding,
+            source_origin=source_origin,
+            cluster=cluster,
+            q=q,
+        )
+
+    def get_ontology_concept_detail(
+        self, project_id: str, concept_uri: str
+    ) -> OntologyConceptDetailResp:
+        return get_ontology_concept_detail(self.project_service, project_id, concept_uri)
+
+    def list_vault_entities(
+        self,
+        project_id: str,
+        *,
+        wave_id: str | None = None,
+        zone: str | None = None,
+        role: str | None = None,
+        cluster: str | None = None,
+        q: str | None = None,
+        wave_only: bool = False,
+        limit: int = 50,
+        offset: int = 0,
+    ) -> VaultEntitiesPageResp:
+        return list_vault_entities(
+            self.project_service,
+            project_id,
+            limit=limit,
+            offset=offset,
+            wave_only=wave_only,
+            wave_id=wave_id,
+            q=q,
+            cluster=cluster,
+            role=role,
+            zone=zone,
+        )
+
+    def get_vault_entity_detail(
+        self,
+        project_id: str,
+        entity_name: str,
+        *,
+        dialect: str = "duckdb",
+        wave_id: str | None = None,
+    ) -> VaultEntityDetailResp:
+        return get_vault_entity_detail(
+            self.project_service,
+            project_id,
+            entity_name,
+            dialect=dialect,
+            wave_id=wave_id,
+        )
+
+    def get_vault_lineage(
+        self,
+        project_id: str,
+        *,
+        focus_entity: str | None = None,
+        q: str | None = None,
+        zone: str | None = None,
+        cluster: str | None = None,
+        limit: int = 50,
+        offset: int = 0,
+        wave_id: str | None = None,
+    ) -> VaultLineageResp:
+        return get_vault_lineage(
+            self.project_service,
+            project_id,
+            limit=limit,
+            offset=offset,
+            wave_id=wave_id,
+            cluster=cluster,
+            zone=zone,
+            q=q,
+            focus_entity=focus_entity,
+        )
+
+    def get_vault_scorecard(
+        self,
+        project_id: str,
+        *,
+        wave_id: str | None = None,
+        status: str | None = None,
+        gate: str | None = None,
+        q: str | None = None,
+        limit: int = 50,
+        offset: int = 0,
+    ) -> VaultScorecardResp:
+        return get_vault_scorecard(
+            self.project_service,
+            self.runtime_store,
+            project_id,
+            limit=limit,
+            offset=offset,
+            wave_id=wave_id,
+            q=q,
+            gate=gate,
+            status=status,
+        )
+
+    def get_vault_fragility(
+        self,
+        project_id: str,
+        *,
+        wave_id: str | None = None,
+        category: str | None = None,
+        entity: str | None = None,
+        q: str | None = None,
+        limit: int = 50,
+        offset: int = 0,
+    ) -> VaultFragilityResp:
+        return get_vault_fragility(
+            self.project_service,
+            self.runtime_store,
+            project_id,
+            limit=limit,
+            offset=offset,
+            wave_id=wave_id,
+            q=q,
+            entity=entity,
+            category=category,
+        )
+
+    async def run_sample_proof(self, project_id: str, req: SampleProofReq) -> SampleProofResp:
+        return await run_sample_proof(
+            self.project_service,
+            self.runtime_store,
+            self.secret_store,
+            project_id,
+            req,
+            semaphore_holder=self._sample_proof_semaphores,
+        )

@@ -2,15 +2,17 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Sequence
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, overload
+from weakref import WeakKeyDictionary
 
 from opendv import __version__
 from opendv.agents import AgentHarnessPort
 from opendv.grounding.providers.fibo.loader import FiboPackQueryAdapter
 from opendv.models.diagnostics import AntiPatternJustification
-from opendv.models.events import ExternalMcpReceipt, RunEventLogPage, RunStep
+from opendv.models.events import RunEventLogPage, RunStep
 from opendv.models.grounding import (
     FiboSyncReq,
     FiboSyncResp,
@@ -18,12 +20,10 @@ from opendv.models.grounding import (
     OntologyGroundReq,
 )
 from opendv.models.project import (
-    DbtSqlDialect,
     HarnessProvider,
     ProjectSettingsPatchReq,
     ProjectSettingsSnapshot,
     ProjectState,
-    TargetManifest,
     WorkspaceSettings,
 )
 from opendv.models.sources import (
@@ -66,23 +66,19 @@ from opendv.models.wire_dtos_readiness import (
     ReadinessResponse,
 )
 from opendv.models.wire_dtos_vault import (
-    ArtifactFileSpec,
     AttemptSnapshotSpec,
     GuidedRunView,
     HorizonActionReq,
-    MigrationApplyResp,
-    SqlQueryReq,
-    SqlQueryResult,
-    StorageCompileReq,
-    StorageTargetReq,
-    TargetBundleResp,
     VaultBuildReq,
     VaultStatusResp,
     VaultVerifyResp,
     WaiverSubmitReq,
 )
+from opendv.models.wire_dtos_visibility import TableIndexPageResp
 from opendv.project import ProjectService, SqliteProjectStore, SqliteRuntimeStore
 from opendv.service._app_service_glossary import _AppServiceGlossaryMixin
+from opendv.service._app_service_storage import _AppServiceStorageMixin
+from opendv.service._app_service_visibility import _AppServiceVisibilityMixin
 from opendv.service._project_facade import _ProjectFacadeMixin
 from opendv.service.harness_svc import HarnessService
 from opendv.service.os_platform import (
@@ -96,7 +92,6 @@ from opendv.service.secrets import KeyringSecretStore
 from opendv.service.settings_store import SettingsStore
 from opendv.service.settings_svc import SettingsService
 from opendv.service.workflows._run_adapters import (
-    list_external_mcp_receipts,
     list_project_runs,
     load_latest_run_state,
     tail_run_logs,
@@ -106,7 +101,12 @@ from opendv.service.workflows.storage_svc import StorageService
 from opendv.service.workflows.vault_svc import VaultService
 
 
-class OpenDVService(_ProjectFacadeMixin, _AppServiceGlossaryMixin):
+class OpenDVService(
+    _ProjectFacadeMixin,
+    _AppServiceGlossaryMixin,
+    _AppServiceStorageMixin,
+    _AppServiceVisibilityMixin,
+):
     """Headless application service unifying Steps 1-7 over ProjectService and RuntimeStore."""
 
     def __init__(
@@ -125,6 +125,9 @@ class OpenDVService(_ProjectFacadeMixin, _AppServiceGlossaryMixin):
         self.opendv_home: Path = resolve_opendv_home(self.workspace_root)
         self.host_id: str = local_host_id(state_dir=self.state_dir)
         self.injected_harness: AgentHarnessPort | None = harness
+        self._sample_proof_semaphores: WeakKeyDictionary[
+            asyncio.AbstractEventLoop, asyncio.Semaphore
+        ] = WeakKeyDictionary()
 
         self.settings_store = SettingsStore(user_state_dir=self.state_dir)
         self.secret_store = KeyringSecretStore(
@@ -242,9 +245,7 @@ class OpenDVService(_ProjectFacadeMixin, _AppServiceGlossaryMixin):
     async def test_agent_readiness(self, provider: HarnessProvider) -> ProviderReadinessRecord:
         return await self.harnesses.test_readiness(provider)
 
-    def run_doctor(
-        self, *, check_agents: bool = False, check_mcp: bool = False
-    ) -> DoctorResponse:
+    def run_doctor(self, *, check_agents: bool = False, check_mcp: bool = False) -> DoctorResponse:
         return self.harnesses.run_doctor(check_agents=check_agents, check_mcp=check_mcp)
 
     def update_project_settings(
@@ -255,9 +256,7 @@ class OpenDVService(_ProjectFacadeMixin, _AppServiceGlossaryMixin):
     def revoke_trusted_workspace(self, workspace_root: Path | str) -> WorkspaceSettings:
         return self.settings.revoke_trusted_workspace(workspace_root)
 
-    def list_runs(
-        self, project_id: str, *, step: RunStep | None = None
-    ) -> list[RunStateResp]:
+    def list_runs(self, project_id: str, *, step: RunStep | None = None) -> list[RunStateResp]:
         return list_project_runs(
             self.runtime_store, project_id, step=step, project_service=self.project_service
         )
@@ -324,8 +323,32 @@ class OpenDVService(_ProjectFacadeMixin, _AppServiceGlossaryMixin):
     def detach_source(self, project_id: str, source_id: str) -> None:
         self.discovery.detach_source(project_id, source_id)
 
-    def list_tables_index(self, project_id: str) -> list[TableIndexEntry]:
-        return self.discovery.list_tables_index(project_id)
+    @overload
+    def list_tables_index(self, project_id: str) -> list[TableIndexEntry]: ...
+
+    @overload
+    def list_tables_index(
+        self,
+        project_id: str,
+        *,
+        q: str | None = None,
+        source_id: str | None = None,
+        limit: int | None = None,
+        offset: int | None = None,
+    ) -> list[TableIndexEntry] | TableIndexPageResp: ...
+
+    def list_tables_index(
+        self,
+        project_id: str,
+        *,
+        q: str | None = None,
+        source_id: str | None = None,
+        limit: int | None = None,
+        offset: int | None = None,
+    ) -> list[TableIndexEntry] | TableIndexPageResp:
+        return self.discovery.list_tables_index(
+            project_id, q=q, source_id=source_id, limit=limit, offset=offset
+        )
 
     def preview_table(
         self,
@@ -406,19 +429,13 @@ class OpenDVService(_ProjectFacadeMixin, _AppServiceGlossaryMixin):
     ) -> OntologyValidationResp:
         return self.discovery.validate_ontology(project_id, req)
 
-    def commit_ontology(
-        self, project_id: str, req: OntologyCommitReq
-    ) -> OntologyRevisionResp:
+    def commit_ontology(self, project_id: str, req: OntologyCommitReq) -> OntologyRevisionResp:
         return self.discovery.commit_ontology(project_id, req)
 
-    def fibo_qa(
-        self, req: FiboQueryReq, *, project_id: str | None = None
-    ) -> FiboQueryResp:
+    def fibo_qa(self, req: FiboQueryReq, *, project_id: str | None = None) -> FiboQueryResp:
         return self.discovery.fibo_qa(req, project_id=project_id)
 
-    def resolve_citation_span(
-        self, project_id: str, req: CitationResolveReq
-    ) -> CitationSpanResp:
+    def resolve_citation_span(self, project_id: str, req: CitationResolveReq) -> CitationSpanResp:
         return self.discovery.resolve_citation_span(project_id, req)
 
     def export_ontology(
@@ -527,100 +544,11 @@ class OpenDVService(_ProjectFacadeMixin, _AppServiceGlossaryMixin):
     def get_guided_view(self, project_id: str, run_id: str | None = None) -> GuidedRunView:
         return self.vault.get_guided_view(project_id, run_id=run_id)
 
-    def get_vault_ir(
-        self, project_id: str, *, wave_id: str | None = None
-    ) -> CertifiedVaultIR:
+    def get_vault_ir(self, project_id: str, *, wave_id: str | None = None) -> CertifiedVaultIR:
         return self.vault.get_vault_ir(project_id, wave_id=wave_id)
 
-    def verify_vault(
-        self, project_id: str, *, wave_id: str | None = None
-    ) -> VaultVerifyResp:
+    def verify_vault(self, project_id: str, *, wave_id: str | None = None) -> VaultVerifyResp:
         return self.vault.verify_vault(project_id, wave_id=wave_id)
-
-    # ------------------------------------------------------------------
-    # Step 7: Storage Compile, Migrate, Regenerate, Receipts, & Query
-    # ------------------------------------------------------------------
-
-    def list_targets(self, project_id: str) -> list[dict[str, Any]]:
-        return self.storage.list_targets(project_id)
-
-    def list_target_manifests(self, project_id: str) -> list[TargetManifest]:
-        return self.storage.list_target_manifests(project_id)
-
-    def upsert_target_config(
-        self, project_id: str, target_id: str, config: dict[str, Any]
-    ) -> dict[str, Any]:
-        return self.storage.upsert_target_config(project_id, target_id, config)
-
-    def list_storage_receipts(self, project_id: str) -> list[dict[str, Any]]:
-        return self.storage.list_receipts(project_id)
-
-    def list_external_mcp_receipts(self, project_id: str) -> list[ExternalMcpReceipt]:
-        return list_external_mcp_receipts(self.project_service, project_id)
-
-    def compile_target(
-        self,
-        project_id: str,
-        req: StorageCompileReq,
-        *,
-        wave_id: str | None = None,
-    ) -> TargetBundleResp | list[TargetBundleResp]:
-        return self.storage.compile_target(project_id, req, wave_id=wave_id)
-
-    def compile_all_targets(
-        self,
-        project_id: str,
-        *,
-        dbt_sql_dialect: DbtSqlDialect = "duckdb",
-        verify_runtime: bool = False,
-        wave_id: str | None = None,
-    ) -> list[TargetBundleResp]:
-        return self.storage.compile_all_targets(
-            project_id,
-            dbt_sql_dialect=dbt_sql_dialect,
-            verify_runtime=verify_runtime,
-            wave_id=wave_id,
-        )
-
-    def migrate_target(
-        self,
-        project_id: str,
-        req: StorageTargetReq,
-        *,
-        wave_id: str | None = None,
-        seal: bool = False,
-    ) -> MigrationApplyResp:
-        return self.storage.migrate_target(project_id, req, wave_id=wave_id, seal=seal)
-
-    def regenerate_target(
-        self,
-        project_id: str,
-        req: StorageTargetReq,
-        *,
-        wave_id: str | None = None,
-    ) -> MigrationApplyResp:
-        return self.storage.regenerate_target(project_id, req, wave_id=wave_id)
-
-    def query_target(
-        self, project_id: str, req: SqlQueryReq
-    ) -> SqlQueryResult:
-        return self.storage.query_target(project_id, req)
-
-    def list_target_files(self, project_id: str, target_id: str) -> list[ArtifactFileSpec]:
-        return self.storage.list_target_files(project_id, target_id)
-
-    def read_target_file(self, project_id: str, target_id: str, relpath: str) -> tuple[bytes, str]:
-        return self.storage.read_target_file(project_id, target_id, relpath)
-
-    def export_target_bundle(
-        self, project_id: str, target_id: str, output_path: Path | None = None
-    ) -> Path:
-        return self.storage.export_target_bundle(project_id, target_id, output_path)
-
-    def copy_target_artifacts(
-        self, project_id: str, target_id: str, output_dir: Path
-    ) -> list[ArtifactFileSpec]:
-        return self.storage.copy_target_artifacts(project_id, target_id, output_dir)
 
 
 __all__ = ["OpenDVService"]

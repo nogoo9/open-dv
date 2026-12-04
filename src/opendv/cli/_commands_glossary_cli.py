@@ -26,7 +26,7 @@ from opendv.models.wire_dtos_vault import ProfileBundle
 
 _VALID_SPEC_PARTS = frozenset({"all", "glossary", "packets", "descriptions", "containment"})
 _MODE1_GLOSSARY_ACTIONS = frozenset({"emit-packet", "validate", "approve"})
-_MODE2_GLOSSARY_ACTIONS = frozenset({"bootstrap", "approve", "reject", "confirm"})
+_MODE2_GLOSSARY_ACTIONS = frozenset({"show", "bootstrap", "approve", "reject", "confirm"})
 
 
 def _validate_non_blank(val: str | None, *, flag: str) -> str:
@@ -260,6 +260,10 @@ def _run_mode2_glossary(
             f"expected one of {sorted(_MODE2_GLOSSARY_ACTIONS)}.",
             error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
         )
+    if action == "show":
+        shown = client.get_ontology_glossary(project)
+        _write_out_json(out, shown)
+        return shown
     if action == "bootstrap":
         if mode not in {"cold_start", "additive_patch"}:
             raise OpenDVError(

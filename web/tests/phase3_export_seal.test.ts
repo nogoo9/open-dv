@@ -15,7 +15,30 @@ Object.assign(globalThis, {
 	CustomEvent: win.CustomEvent,
 	MouseEvent: win.MouseEvent,
 	KeyboardEvent: win.KeyboardEvent,
+	HTMLDialogElement: win.HTMLDialogElement,
 });
+
+if (typeof win.HTMLDialogElement !== "undefined") {
+	const proto = win.HTMLDialogElement.prototype as unknown as {
+		open: boolean;
+		showModal?: () => void;
+		close?: () => void;
+	};
+	proto.showModal ??= function (this: {
+		setAttribute: (k: string, v: string) => void;
+		open: boolean;
+	}) {
+		this.open = true;
+		this.setAttribute("open", "");
+	};
+	proto.close ??= function (this: {
+		removeAttribute: (k: string) => void;
+		open: boolean;
+	}) {
+		this.open = false;
+		this.removeAttribute("open");
+	};
+}
 
 const { createElement } = await import("react");
 const { flushSync } = await import("react-dom");
@@ -174,15 +197,23 @@ describe("Phase 3 DDL export and Wave sealing", () => {
 		expect(container.textContent).toContain("Download Compiled DDL (.zip)");
 		expect(container.textContent).toContain("01_hubs.sql");
 		expect(container.textContent).toContain("CREATE TABLE hub_asset");
+		const filterInput = container.querySelector(
+			'input[aria-label="Filter generated files"]',
+		) as HTMLInputElement | null;
+		expect(filterInput).not.toBeNull();
 		flushSync(() => root.unmount());
 		container.remove();
 	});
 
-	test("WaveSealBar seals open wave and invokes onSealed", async () => {
+	test("WaveSealBar seals open wave via native dialog confirmation and invokes onSealed", async () => {
 		let sealedCalled = false;
+		let confirmCalled = false;
 		const winObj = win as unknown as { confirm?: () => boolean };
 		const origConfirm = winObj.confirm;
-		winObj.confirm = () => true;
+		winObj.confirm = () => {
+			confirmCalled = true;
+			return true;
+		};
 		globalThis.fetch = (async (
 			input: RequestInfo | URL,
 			init?: RequestInit,
@@ -217,9 +248,22 @@ describe("Phase 3 DDL export and Wave sealing", () => {
 					}),
 				);
 			});
-			const btn = container.querySelector("button");
-			expect(btn?.textContent).toContain("Seal Wave (wave-1)");
+			const btn = Array.from(container.querySelectorAll("button")).find((b) =>
+				b.textContent?.includes("Seal Wave (wave-1)"),
+			);
+			expect(btn).toBeTruthy();
 			btn?.click();
+			await new Promise((r) => setTimeout(r, 20));
+			expect(confirmCalled).toBe(false);
+			const dlg = container.querySelector("dialog");
+			expect(dlg?.hasAttribute("open")).toBe(true);
+			const confirmBtn = Array.from(
+				container.querySelectorAll("dialog button"),
+			).find((b) => b.textContent?.includes("Confirm Seal (wave-1)")) as
+				| HTMLButtonElement
+				| undefined;
+			expect(confirmBtn).toBeTruthy();
+			confirmBtn?.click();
 			await new Promise((r) => setTimeout(r, 30));
 			expect(sealedCalled).toBe(true);
 			expect(container.textContent).toContain("Wave wave-1 sealed");

@@ -15,6 +15,14 @@ from opendv.cli._commands_glossary_cli import (
     ontology_spec,
 )
 from opendv.cli._commands_grounding import ontology_fibo_sync, ontology_ground
+from opendv.cli._commands_visibility import (
+    ontology_concepts_app,
+    vault_entities_app,
+    vault_fragility,
+    vault_lineage,
+    vault_sample_proof,
+    vault_scorecard,
+)
 from opendv.cli._output import (
     coerce_str_dict,
     format_run_summary,
@@ -68,6 +76,7 @@ ontology_app.command("glossary")(ontology_glossary)
 ontology_app.command("ground")(ontology_ground)
 ontology_app.command("project")(ontology_project)
 ontology_app.command("fibo-sync")(ontology_fibo_sync)
+ontology_app.add_typer(ontology_concepts_app, name="concepts")
 
 
 @ontology_app.command("construct")
@@ -237,6 +246,11 @@ vault_app = typer.Typer(
     help="Synthesize, verify, waive, steer, and inspect Step 6 Data Vault 2.0 runs.",
     no_args_is_help=True,
 )
+vault_app.add_typer(vault_entities_app, name="entities")
+vault_app.command("lineage")(vault_lineage)
+vault_app.command("scorecard")(vault_scorecard)
+vault_app.command("fragility")(vault_fragility)
+vault_app.command("sample-proof")(vault_sample_proof)
 
 
 @vault_app.command("build")

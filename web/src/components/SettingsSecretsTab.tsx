@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useRef, useState } from "react";
 import {
 	api,
 	buildSourceInspectReq,
@@ -14,6 +14,18 @@ import type {
 import { useProjectStore } from "../store/projectStore";
 import { RemediationList } from "./RemediationList";
 
+export const KNOWN_PROVIDER_SECRET_KEYS = [
+	"ANTHROPIC_API_KEY",
+	"GEMINI_API_KEY",
+	"GOOGLE_API_KEY",
+] as const;
+
+const KNOWN_SECRET_HINTS: Record<string, string> = {
+	ANTHROPIC_API_KEY: "Claude SDK key (when stored, overrides claude-cli login)",
+	GEMINI_API_KEY: "Gemini SDK primary API key",
+	GOOGLE_API_KEY: "Gemini SDK fallback API key",
+};
+
 export interface SettingsSecretsTabProps {
 	draft: WorkspaceSettings;
 	secrets: SecretSummary[];
@@ -28,9 +40,13 @@ export function SettingsSecretsTab({
 	onChangeDraft,
 }: SettingsSecretsTabProps) {
 	const setLastProblem = useProjectStore((s) => s.setLastProblem);
+	const announce = useProjectStore((s) => s.announce);
+	const secretKeyListId = useId();
+	const valInputRef = useRef<HTMLInputElement>(null);
 
 	const [secretKey, setSecretKey] = useState("");
 	const [secretVal, setSecretVal] = useState("");
+	const [secretNotice, setSecretNotice] = useState<string | null>(null);
 	const [profName, setProfName] = useState("");
 	const [profAdapter, setProfAdapter] = useState("databricks_uc");
 	const [profUri, setProfUri] = useState("");
@@ -39,15 +55,35 @@ export function SettingsSecretsTab({
 	const [testProblem, setTestProblem] = useState<ProblemDetails | null>(null);
 	const [busy, setBusy] = useState(false);
 
+	const byKey = new Map(secrets.map((s) => [s.key, s]));
+	const knownSet = new Set<string>(KNOWN_PROVIDER_SECRET_KEYS);
+	const orderedSecrets: SecretSummary[] = [
+		...KNOWN_PROVIDER_SECRET_KEYS.map(
+			(key): SecretSummary =>
+				byKey.get(key) ?? { key, present: false, backend: "unset" },
+		),
+		...secrets.filter((s) => !knownSet.has(s.key)),
+	];
+
+	const trimmedKey = secretKey.trim();
+	const existingSecret = orderedSecrets.find((s) => s.key === trimmedKey);
+	const isUpdatingStored = Boolean(
+		existingSecret?.present && existingSecret.backend !== "env",
+	);
+
 	const saveSecret = async (e: React.FormEvent) => {
 		e.preventDefault();
-		if (!secretKey.trim() || !secretVal || busy) return;
+		const cleanKey = secretKey.trim();
+		if (!cleanKey || !secretVal || busy) return;
 		setBusy(true);
+		setSecretNotice(null);
 		try {
-			await api.postSecret({ key: secretKey.trim(), value: secretVal });
+			await api.postSecret({ key: cleanKey, value: secretVal });
 			setSecretKey("");
 			setSecretVal("");
 			await onRefreshSecrets();
+			setSecretNotice(`Set ${cleanKey}`);
+			announce("polite", `Set secret ${cleanKey}`);
 		} catch (err) {
 			setLastProblem(parseProblemDetails(err));
 		} finally {
@@ -58,14 +94,23 @@ export function SettingsSecretsTab({
 	const removeSecret = async (key: string) => {
 		if (busy) return;
 		setBusy(true);
+		setSecretNotice(null);
 		try {
 			await api.deleteSecret(key);
 			await onRefreshSecrets();
+			setSecretNotice(`Unset ${key}`);
+			announce("polite", `Unset secret ${key}`);
 		} catch (err) {
 			setLastProblem(parseProblemDetails(err));
 		} finally {
 			setBusy(false);
 		}
+	};
+
+	const selectKeyToEdit = (key: string) => {
+		setSecretKey(key);
+		setSecretVal("");
+		valInputRef.current?.focus();
 	};
 
 	const addProfile = (e: React.FormEvent) => {
@@ -150,26 +195,50 @@ export function SettingsSecretsTab({
 						workspaces).
 					</span>
 				</div>
-				<label className="row text-sm">
-					<span>Precedence:</span>
-					<select
-						className="select"
-						style={{ width: "auto" }}
-						value={draft.secret_precedence}
-						onChange={(e) =>
-							onChangeDraft({
-								...draft,
-								secret_precedence: e.target
-									.value as WorkspaceSettings["secret_precedence"],
-							})
-						}
-					>
-						<option value="store_first">store_first (Store &gt; Env)</option>
-						<option value="env_first">env_first</option>
-					</select>
-				</label>
+				<div className="row">
+					<label className="row text-sm">
+						<span>Backend:</span>
+						<select
+							className="select"
+							aria-label="Secret Backend"
+							style={{ width: "auto" }}
+							value={draft.secret_backend}
+							onChange={(e) =>
+								onChangeDraft({
+									...draft,
+									secret_backend: e.target
+										.value as WorkspaceSettings["secret_backend"],
+								})
+							}
+						>
+							<option value="keyring">keyring</option>
+							<option value="user_state_file">user_state_file</option>
+						</select>
+					</label>
+					<label className="row text-sm">
+						<span>Precedence:</span>
+						<select
+							className="select"
+							style={{ width: "auto" }}
+							value={draft.secret_precedence}
+							onChange={(e) =>
+								onChangeDraft({
+									...draft,
+									secret_precedence: e.target
+										.value as WorkspaceSettings["secret_precedence"],
+								})
+							}
+						>
+							<option value="store_first">store_first (Store &gt; Env)</option>
+							<option value="env_first">env_first</option>
+						</select>
+					</label>
+				</div>
 			</div>
 
+			{secretNotice && (
+				<output className="banner banner-ok">{secretNotice}</output>
+			)}
 			{testOk && <output className="banner banner-ok">{testOk}</output>}
 			{testProblem && (
 				<div className="banner banner-danger stack-sm" role="alert">
@@ -184,18 +253,28 @@ export function SettingsSecretsTab({
 			<div className="split-grid">
 				<section className="card-subtle stack-sm">
 					<h2 className="h2-serif">Write-Only Secrets Store</h2>
+					<datalist id={secretKeyListId}>
+						{KNOWN_PROVIDER_SECRET_KEYS.map((key) => (
+							<option key={key} value={key} />
+						))}
+						<option value="DATABRICKS_TOKEN" />
+					</datalist>
 					<form className="stack-sm" onSubmit={saveSecret}>
 						<div className="grid-2">
 							<input
 								type="text"
+								list={secretKeyListId}
 								className="input mono"
-								placeholder="Secret key (e.g. DATABRICKS_TOKEN)"
+								aria-label="Secret key"
+								placeholder="Secret key (e.g. ANTHROPIC_API_KEY)"
 								value={secretKey}
 								onChange={(e) => setSecretKey(e.target.value)}
 							/>
 							<input
+								ref={valInputRef}
 								type="password"
 								className="input"
+								aria-label="Secret value"
 								placeholder="Write-only secret value"
 								value={secretVal}
 								onChange={(e) => setSecretVal(e.target.value)}
@@ -204,35 +283,61 @@ export function SettingsSecretsTab({
 						<button
 							type="submit"
 							className="btn btn-primary btn-sm"
-							disabled={busy || !secretKey.trim() || !secretVal}
+							disabled={busy || !trimmedKey || !secretVal}
 						>
-							Store Secret
+							{isUpdatingStored ? "Update Secret" : "Set Secret"}
 						</button>
 					</form>
 
 					<div className="stack-sm">
-						{secrets.length === 0 ? (
-							<p className="text-sm text-muted">No stored secrets listed.</p>
-						) : (
-							secrets.map((sec) => (
+						{orderedSecrets.map((sec) => {
+							const hint = KNOWN_SECRET_HINTS[sec.key];
+							const isStored = sec.present && sec.backend !== "env";
+							const pillTone = isStored
+								? "pill-ok"
+								: sec.backend === "env"
+									? "pill-warn"
+									: "";
+							return (
 								<div key={sec.key} className="card-cream row-between">
 									<div>
-										<strong className="mono">{sec.key}</strong>{" "}
-										<span className="pill">
-											{sec.present ? sec.backend : "unset"}
-										</span>
+										<div>
+											<strong className="mono">{sec.key}</strong>{" "}
+											<span className={`pill ${pillTone}`}>
+												{sec.present ? sec.backend : "unset"}
+											</span>
+										</div>
+										{hint && <div className="text-sm text-muted">{hint}</div>}
 									</div>
-									<button
-										type="button"
-										className="btn btn-danger btn-sm"
-										disabled={busy}
-										onClick={() => void removeSecret(sec.key)}
-									>
-										Delete
-									</button>
+									<div className="row">
+										<button
+											type="button"
+											className="btn btn-secondary btn-sm"
+											disabled={busy}
+											onClick={() => selectKeyToEdit(sec.key)}
+										>
+											{sec.present ? "Replace" : "Set"}
+										</button>
+										{isStored ? (
+											<button
+												type="button"
+												className="btn btn-danger btn-sm"
+												disabled={busy}
+												onClick={() => void removeSecret(sec.key)}
+											>
+												Unset
+											</button>
+										) : (
+											sec.backend === "env" && (
+												<span className="text-sm text-muted">
+													OS env (unset in shell)
+												</span>
+											)
+										)}
+									</div>
 								</div>
-							))
-						)}
+							);
+						})}
 					</div>
 				</section>
 

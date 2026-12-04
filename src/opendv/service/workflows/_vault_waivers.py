@@ -68,6 +68,16 @@ def get_vault_ir_for_wave(
     wave_id: str | None = None,
 ) -> CertifiedVaultIR:
     """Load CertifiedVaultIR for wave_id (keeping stale open-wave IR readable)."""
+    _, _, ir = _load_vault_ir_with_digest(project_service, project_id, wave_id=wave_id)
+    return ir
+
+
+def _load_vault_ir_with_digest(
+    project_service: ProjectService,
+    project_id: str,
+    *,
+    wave_id: str | None = None,
+) -> tuple[WaveRecord | None, str, CertifiedVaultIR]:
     view, target_wave = resolve_target_wave_for_vault_read(project_service, project_id, wave_id)
     rev_id: str | None = target_wave.active_vault_ir_rev_id if target_wave is not None else None
     if rev_id is None and target_wave is not None and target_wave.status == "SEALED":
@@ -83,7 +93,7 @@ def get_vault_ir_for_wave(
             error_code=ErrorCode.RESOURCE_NOT_FOUND,
         )
     env = project_service.get_artifact(project_id, revision_id=rev_id, include_payload=True)
-    return CertifiedVaultIR.model_validate(env.payload)
+    return target_wave, env.content_sha256, CertifiedVaultIR.model_validate(env.payload)
 
 
 def verify_vault_for_wave(
@@ -111,7 +121,9 @@ def verify_vault_for_wave(
             context={"wave_id": target_wave.wave_id, "reason": "stale_open_wave_ir"},
         )
     eff_wave_id = target_wave.wave_id if target_wave is not None else wave_id
-    ir = get_vault_ir_for_wave(project_service, project_id, wave_id=eff_wave_id)
+    _, ir_sha256, ir = _load_vault_ir_with_digest(
+        project_service, project_id, wave_id=eff_wave_id
+    )
     _ont, _profs, _cls, _locks, _prior, _assump, ctx = load_verifier_inputs(
         project_service,
         runtime_store,
@@ -124,6 +136,13 @@ def verify_vault_for_wave(
     report: VerifierReport = run_v1_to_v6_gates(
         ir, ctx, prover=DuckDbProverAdapter(), include_v6b=True
     )
+    if eff_wave_id is not None:
+        runtime_store.upsert_verify_receipt(
+            project_id,
+            wave_id=eff_wave_id,
+            ir_sha256=ir_sha256,
+            report_json=report.model_dump_json(),
+        )
     return VaultVerifyResp(passed=report.passed, diagnostics=report.all_diagnostics)
 
 
@@ -290,7 +309,12 @@ def submit_vault_waiver_op(
 ) -> AntiPatternJustification:
     """Record a single V6b waiver on the open wave (fail 422 if post-seal, 409 if sealed)."""
     _, justs = _commit_waivers_atomic(
-        project_service, project_id, [req], wave_id=wave_id, require_ir=False
+        project_service,
+        project_id,
+        [req],
+        wave_id=wave_id,
+        require_ir=False,
+        reject_stale_ir=True,
     )
     return justs[0]
 

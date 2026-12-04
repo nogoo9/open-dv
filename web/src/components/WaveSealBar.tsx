@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useRef, useState } from "react";
 import { api, parseProblemDetails } from "../api/client";
 import type { ProjectState, WaveSealResp } from "../api/openapi";
 
@@ -16,6 +16,8 @@ export function WaveSealBar({
 	const [busy, setBusy] = useState(false);
 	const [notice, setNotice] = useState<string | null>(null);
 	const [errText, setErrText] = useState<string | null>(null);
+	const dialogRef = useRef<HTMLDialogElement | null>(null);
+	const headingId = useId();
 
 	if (!project) return null;
 
@@ -23,17 +25,9 @@ export function WaveSealBar({
 	const sealedWaveId = project.latest_sealed_wave_id ?? null;
 	const hasVault = Boolean(project.active_vault_ir_rev_id);
 
-	const handleSeal = async () => {
+	const performSeal = async () => {
 		if (!projectId || !openWaveId || busy) return;
-		if (
-			typeof window !== "undefined" &&
-			typeof window.confirm === "function" &&
-			!window.confirm(
-				`Seal ${openWaveId}? Sealed waves become immutable; adding new sources or updating ontology will open the next wave.`,
-			)
-		) {
-			return;
-		}
+		dialogRef.current?.close();
 		setBusy(true);
 		setErrText(null);
 		setNotice(null);
@@ -47,6 +41,15 @@ export function WaveSealBar({
 			setErrText(parseProblemDetails(err).detail);
 		} finally {
 			setBusy(false);
+		}
+	};
+
+	const openConfirm = () => {
+		if (!projectId || !openWaveId || busy) return;
+		if (typeof dialogRef.current?.showModal === "function") {
+			dialogRef.current.showModal();
+		} else {
+			void performSeal();
 		}
 	};
 
@@ -71,7 +74,7 @@ export function WaveSealBar({
 								? `Seal ${openWaveId}`
 								: "Certify a Vault IR revision before sealing this wave."
 						}
-						onClick={() => void handleSeal()}
+						onClick={openConfirm}
 					>
 						{busy ? "Sealing..." : `Seal Wave (${openWaveId})`}
 					</button>
@@ -84,6 +87,41 @@ export function WaveSealBar({
 			</div>
 			{notice && <div className="banner text-sm">{notice}</div>}
 			{errText && <div className="banner banner-warn text-sm">{errText}</div>}
+			<dialog
+				ref={dialogRef}
+				aria-labelledby={headingId}
+				{...({ closedby: "any" } as Record<string, string>)}
+			>
+				<div className="dialog-panel stack-sm" style={{ maxWidth: 460 }}>
+					<h3 id={headingId} className="h2-serif">
+						Seal {openWaveId}?
+					</h3>
+					<p className="text-sm text-muted" style={{ margin: 0 }}>
+						Sealed waves become immutable snapshots. Attaching new sources or
+						committing ontology changes later will automatically open Wave N+1.
+					</p>
+					<div className="row" style={{ justifyContent: "flex-end", gap: 8 }}>
+						<button
+							type="button"
+							className="btn btn-secondary"
+							// biome-ignore lint/a11y/noAutofocus: default focus on safe Cancel inside native modal dialog
+							autoFocus
+							disabled={busy}
+							onClick={() => dialogRef.current?.close()}
+						>
+							Cancel
+						</button>
+						<button
+							type="button"
+							className="btn btn-primary"
+							disabled={busy}
+							onClick={() => void performSeal()}
+						>
+							{busy ? "Sealing..." : `Confirm Seal (${openWaveId})`}
+						</button>
+					</div>
+				</div>
+			</dialog>
 		</div>
 	);
 }

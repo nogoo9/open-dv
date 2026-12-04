@@ -847,10 +847,10 @@ async def test_uat_v26_api_05_step4_step6_202_runs_logs_pause_and_sse_replay(
 async def test_uat_v26_api_06_all_70_routes_scale_200_and_public_am_w001_w002(
     tmp_path: Path,
 ) -> None:
-    # Verify OpenAPI schema exposes exactly 86 operations and expected schemas
+    # Verify OpenAPI schema exposes exactly 95 operations and expected schemas
     schema = export_openapi_schema()
     op_count = sum(len(methods) for methods in schema["paths"].values())
-    assert op_count == 86
+    assert op_count == 95
     for comp in (
         "ProjectImportPathReq",
         "SourceReattachReq",
@@ -1067,7 +1067,7 @@ async def test_uat_v26_api_06_all_70_routes_scale_200_and_public_am_w001_w002(
                 _walk_routes(list(route.routes), f"{prefix}{sub_prefix}")
 
     _walk_routes(list(app.routes))
-    assert len(expected_ops) == 86
+    assert len(expected_ops) == 95
     called_ops: set[tuple[str, str]] = set()
 
     def _mark(method: str, path_tmpl: str) -> None:
@@ -1788,6 +1788,39 @@ async def test_uat_v26_api_06_all_70_routes_scale_200_and_public_am_w001_w002(
             assert g_conf.status_code == 200
             assert g_conf.json()["provenance"] == "local_steward_pinned"
             _mark("POST", "/api/v1/projects/{project_id}/ontology/glossary/confirm")
+
+            # --- Visibility lenses & DuckDB Sample-Row Proof (9 routes) ---
+            assert (await client.get("/api/v1/projects/am-e2e/ontology/glossary")).status_code == 200
+            _mark("GET", "/api/v1/projects/{project_id}/ontology/glossary")
+            vis_concepts = await client.get("/api/v1/projects/am-e2e/ontology/concepts")
+            assert vis_concepts.status_code == 200
+            _mark("GET", "/api/v1/projects/{project_id}/ontology/concepts")
+            first_curi = vis_concepts.json()["items"][0]["concept_uri"]
+            assert (
+                await client.get(f"/api/v1/projects/am-e2e/ontology/concepts/{first_curi}")
+            ).status_code == 200
+            _mark("GET", "/api/v1/projects/{project_id}/ontology/concepts/{concept_uri:path}")
+            vis_ents = await client.get("/api/v1/projects/am-e2e/vault/entities")
+            assert vis_ents.status_code == 200
+            _mark("GET", "/api/v1/projects/{project_id}/vault/entities")
+            first_ename = vis_ents.json()["items"][0]["entity_name"]
+            assert (
+                await client.get(f"/api/v1/projects/am-e2e/vault/entities/{first_ename}")
+            ).status_code == 200
+            _mark("GET", "/api/v1/projects/{project_id}/vault/entities/{entity_name}")
+            assert (await client.get("/api/v1/projects/am-e2e/vault/lineage")).status_code == 200
+            _mark("GET", "/api/v1/projects/{project_id}/vault/lineage")
+            assert (await client.get("/api/v1/projects/am-e2e/vault/scorecard")).status_code == 200
+            _mark("GET", "/api/v1/projects/{project_id}/vault/scorecard")
+            assert (await client.get("/api/v1/projects/am-e2e/vault/fragility")).status_code == 200
+            _mark("GET", "/api/v1/projects/{project_id}/vault/fragility")
+            assert (
+                await client.post(
+                    "/api/v1/projects/am-e2e/vault/sample-proof",
+                    json={"sample_data_mode": "synthetic"},
+                )
+            ).status_code == 200
+            _mark("POST", "/api/v1/projects/{project_id}/vault/sample-proof")
 
             # Verify zero secret leakage across endpoints
             assert secret_val not in json.dumps((await client.get("/api/v1/settings")).json())

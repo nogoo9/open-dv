@@ -6,6 +6,7 @@ import hashlib
 import tempfile
 import uuid
 from pathlib import Path
+from typing import overload
 
 from opendv.models.document_ir import SourceBlob
 from opendv.models.errors import ErrorCode, OpenDVError
@@ -28,6 +29,7 @@ from opendv.models.wire_dtos_discovery import (
     SourceInspectReq,
     SourceReattachReq,
 )
+from opendv.models.wire_dtos_visibility import TableIndexPageResp
 from opendv.project.core.service import ProjectService
 from opendv.project.spi import RuntimeCoordinationStore
 from opendv.service._glossary_store import (
@@ -196,9 +198,7 @@ class DiscoverySourcesHelper:
                 error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
             )
         resolved_sidecars = (
-            self._resolve_sidecars(project_id, req.sidecar_paths)
-            if req.sidecar_paths
-            else []
+            self._resolve_sidecars(project_id, req.sidecar_paths) if req.sidecar_paths else []
         )
 
         if kind == "databricks_uc":
@@ -468,10 +468,42 @@ class DiscoverySourcesHelper:
         clear_catalog_descriptions(self._project, project_id, source_id)
         invalidate_project_containment_cache(self._runtime, project_id)
 
+    @overload
     def list_tables_index(
         self, project_id: str, *, wave_id: str | None = None
-    ) -> list[TableIndexEntry]:
-        return list_tables_index(self._project, project_id, wave_id=wave_id)
+    ) -> list[TableIndexEntry]: ...
+
+    @overload
+    def list_tables_index(
+        self,
+        project_id: str,
+        *,
+        wave_id: str | None = None,
+        q: str | None = None,
+        source_id: str | None = None,
+        limit: int | None = None,
+        offset: int | None = None,
+    ) -> list[TableIndexEntry] | TableIndexPageResp: ...
+
+    def list_tables_index(
+        self,
+        project_id: str,
+        *,
+        wave_id: str | None = None,
+        q: str | None = None,
+        source_id: str | None = None,
+        limit: int | None = None,
+        offset: int | None = None,
+    ) -> list[TableIndexEntry] | TableIndexPageResp:
+        return list_tables_index(
+            self._project,
+            project_id,
+            wave_id=wave_id,
+            q=q,
+            source_id=source_id,
+            limit=limit,
+            offset=offset,
+        )
 
     def preview_table(
         self,

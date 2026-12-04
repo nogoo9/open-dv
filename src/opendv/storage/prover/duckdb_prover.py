@@ -43,6 +43,23 @@ def scrub_prover_exception(msg: str) -> str:
     return scrubbed[:500]
 
 
+def open_duckdb_conn(
+    *,
+    memory_limit: str = "512MB",
+    threads: int = 2,
+) -> duckdb.DuckDBPyConnection:
+    """Open an isolated, configuration-locked :memory: DuckDB connection."""
+    return duckdb.connect(
+        ":memory:",
+        config={
+            "memory_limit": memory_limit,
+            "threads": threads,
+            "enable_external_access": False,
+            "lock_configuration": True,
+        },
+    )
+
+
 class DuckDbProverAdapter(IRRuntimeProver):
     """Isolated :memory: DuckDB V6 runtime prover implementing IRRuntimeProver."""
 
@@ -60,15 +77,7 @@ class DuckDbProverAdapter(IRRuntimeProver):
         self._ast_verifier = SqlAstVerifier()
 
     def _open_conn(self) -> duckdb.DuckDBPyConnection:
-        return duckdb.connect(
-            ":memory:",
-            config={
-                "memory_limit": self.memory_limit,
-                "threads": self.threads,
-                "enable_external_access": False,
-                "lock_configuration": True,
-            },
-        )
+        return open_duckdb_conn(memory_limit=self.memory_limit, threads=self.threads)
 
     def prove(
         self,
