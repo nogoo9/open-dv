@@ -19,6 +19,7 @@ from opendv.project._os.locks import locked_file_access
 from opendv.project._os.proc_fs import check_wal_filesystem_safe
 
 USER_VERSION: Final[int] = 1
+RUNTIME_USER_VERSION: Final[int] = 2
 _BUSY_TIMEOUT_MS: Final[int] = 5000
 
 _SQLITE_BUSY_CODES: Final[frozenset[int]] = frozenset({5, 6})
@@ -190,6 +191,27 @@ RUNTIME_DDL: Final[tuple[str, ...]] = (
     CREATE INDEX IF NOT EXISTS idx_run_state_proj_kind
     ON run_state_records(project_id, record_kind, updated_at)
     """,
+    """
+    CREATE TABLE IF NOT EXISTS sample_proof_cache (
+        project_id TEXT NOT NULL,
+        cache_key TEXT NOT NULL,
+        wave_id TEXT NOT NULL,
+        vault_ir_sha256 TEXT NOT NULL,
+        payload_json TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        PRIMARY KEY (project_id, cache_key)
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS wave_verify_receipts (
+        project_id TEXT NOT NULL,
+        wave_id TEXT NOT NULL,
+        ir_sha256 TEXT NOT NULL,
+        report_json TEXT NOT NULL,
+        verified_at TEXT NOT NULL,
+        PRIMARY KEY (project_id, wave_id, ir_sha256)
+    )
+    """,
 )
 
 
@@ -308,7 +330,8 @@ def open_sqlite_conn(
 
 
 def ensure_wal_schema(conn: sqlite3.Connection, ddl: tuple[str, ...], db_name: str) -> None:
-    """Initialize DDL on empty DBs or verify PRAGMA user_version == 1."""
+    """Initialize DDL on empty DBs, upgrade runtime v1 -> v2, and verify user_version."""
+    target_version = RUNTIME_USER_VERSION if ddl is RUNTIME_DDL else USER_VERSION
     ver_row = conn.execute("PRAGMA user_version").fetchone()
     version = int(ver_row[0]) if ver_row is not None else 0
     if version == 0:
@@ -322,9 +345,14 @@ def ensure_wal_schema(conn: sqlite3.Connection, ddl: tuple[str, ...], db_name: s
             )
         for stmt in ddl:
             conn.execute(stmt)
-        conn.execute(f"PRAGMA user_version = {USER_VERSION}")
+        conn.execute(f"PRAGMA user_version = {target_version}")
         return
-    if version != USER_VERSION:
+    if ddl is RUNTIME_DDL and version == 1:
+        for stmt in ddl:
+            conn.execute(stmt)
+        conn.execute(f"PRAGMA user_version = {RUNTIME_USER_VERSION}")
+        return
+    if version != target_version:
         raise OpenDVError(
             f"Unsupported schema user_version={version} in '{db_name}'.",
             error_code=ErrorCode.INTERNAL_SERVER_ERROR,
@@ -435,6 +463,7 @@ def rw_transaction(
 __all__ = [
     "PROJECT_DDL",
     "RUNTIME_DDL",
+    "RUNTIME_USER_VERSION",
     "USER_VERSION",
     "build_ro_uri",
     "check_db_symlinks",

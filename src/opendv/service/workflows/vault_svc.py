@@ -300,7 +300,7 @@ class VaultService:
             prior_res = await asyncio.to_thread(
                 load_cegar_result, self._runtime, project_id, run_id
             )
-            if prior_res is not None and prior_res.status == "CERTIFIED_FAST":
+            if prior_res is not None and prior_res.status in ("CERTIFIED_FAST", "CERTIFIED"):
                 return await self._run_horizon_upgrade(
                     project_id, run_id, prior_res, wave_id=req_wave_id
                 )

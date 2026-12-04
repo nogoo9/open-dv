@@ -15,6 +15,14 @@ import {
 	type WorkspaceSettings,
 	isRunLiveStatus,
 } from "../api/openapi";
+import {
+	type ParsedRoute,
+	buildWorkspaceSwitcherUrl,
+	isGuideTransition,
+	parseWorkspaceRoute,
+} from "./visibilitySelectors";
+
+export * from "./visibilitySelectors";
 
 export interface OntologyEditorState {
 	draftChannel: "clean" | "operations" | "yaml_text";
@@ -67,16 +75,30 @@ export interface ReadinessPillView {
 	reasons: string[];
 }
 
-export interface ParsedRoute {
-	kind: "home" | "step" | "explorer" | "runs" | "settings";
-	projectId: string | null;
-	step: number | null;
-	runId: string | null;
-	normalizedUrl: string;
-	query: URLSearchParams;
-}
-
-const EXEMPT_QUERY_KEYS = new Set(["mode", "sub", "view", "tab"]);
+const EXEMPT_QUERY_KEYS = new Set([
+	"mode",
+	"sub",
+	"view",
+	"tab",
+	"zone",
+	"layer",
+	"cluster",
+	"q",
+	"offset",
+	"limit",
+	"wave_id",
+	"wave_only",
+	"dialect",
+	"source_origin",
+	"grounding",
+	"tier",
+	"locked",
+	"status",
+	"gate",
+	"category",
+	"entity",
+	"focus_entity",
+]);
 
 export const createInitialOntologyState = (): OntologyEditorState => ({
 	draftChannel: "clean",
@@ -103,100 +125,25 @@ export const createInitialDirtyFlags = (): DirtyFlags => ({
 	settings: false,
 });
 
-export function parseAppRoute(pathname: string, search = ""): ParsedRoute {
-	const raw = search.startsWith("?") ? search.slice(1) : search;
-	const query = new URLSearchParams(raw);
-	const clean = pathname.replace(/\/+$/, "") || "/";
-	const qs = raw ? `?${raw}` : "";
+export const parseAppRoute = (pathname: string, search = ""): ParsedRoute =>
+	parseWorkspaceRoute(pathname, search);
 
-	if (clean === "/settings") {
-		return {
-			kind: "settings",
-			projectId: null,
-			step: null,
-			runId: null,
-			normalizedUrl: `/settings${qs}`,
-			query,
-		};
-	}
-	const mStep = /^\/projects\/([^/]+)\/step\/([1-7])$/.exec(clean);
-	if (mStep?.[1] && mStep[2]) {
-		const pid = decodeURIComponent(mStep[1]);
-		const step = Number.parseInt(mStep[2], 10);
-		return {
-			kind: "step",
-			projectId: pid,
-			step,
-			runId: null,
-			normalizedUrl: `/projects/${encodeURIComponent(pid)}/step/${step}${qs}`,
-			query,
-		};
-	}
-	const mExp = /^\/projects\/([^/]+)\/explorer$/.exec(clean);
-	if (mExp?.[1]) {
-		const pid = decodeURIComponent(mExp[1]);
-		return {
-			kind: "explorer",
-			projectId: pid,
-			step: null,
-			runId: null,
-			normalizedUrl: `/projects/${encodeURIComponent(pid)}/explorer${qs}`,
-			query,
-		};
-	}
-	const mRun = /^\/projects\/([^/]+)\/runs(?:\/([^/]+))?$/.exec(clean);
-	if (mRun?.[1]) {
-		const pid = decodeURIComponent(mRun[1]);
-		const rid = mRun[2] ? decodeURIComponent(mRun[2]) : null;
-		const base = `/projects/${encodeURIComponent(pid)}/runs${rid ? `/${encodeURIComponent(rid)}` : ""}`;
-		return {
-			kind: "runs",
-			projectId: pid,
-			step: null,
-			runId: rid,
-			normalizedUrl: `${base}${qs}`,
-			query,
-		};
-	}
-	return {
-		kind: "home",
-		projectId: null,
-		step: null,
-		runId: null,
-		normalizedUrl: clean === "/" ? `/${qs}` : "/",
-		query: clean === "/" ? query : new URLSearchParams(),
-	};
-}
-
-export function buildSwitcherTargetUrl(
+export const buildSwitcherTargetUrl = (
 	currentUrl: string,
 	newId: string,
-): string {
-	const u = new URL(currentUrl, "http://localhost");
-	const r = parseAppRoute(u.pathname, u.search);
-	const enc = encodeURIComponent(newId);
-	if (r.kind === "settings") return r.normalizedUrl;
-	if (r.kind === "step" && r.step !== null) {
-		const nq = new URLSearchParams(r.query);
-		nq.delete("run_id");
-		const qs = nq.toString();
-		return `/projects/${enc}/step/${r.step}${qs ? `?${qs}` : ""}`;
-	}
-	if (r.kind === "explorer") {
-		const qs = r.query.toString();
-		return `/projects/${enc}/explorer${qs ? `?${qs}` : ""}`;
-	}
-	return r.kind === "runs"
-		? `/projects/${enc}/runs`
-		: `/projects/${enc}/step/1`;
-}
+): string => buildWorkspaceSwitcherUrl(currentUrl, newId);
 
 export function isExemptIntraRouteChange(
 	fromUrl: string,
 	toUrl: string,
 ): boolean {
-	const a = new URL(fromUrl, "http://localhost");
-	const b = new URL(toUrl, "http://localhost");
+	if (isGuideTransition(fromUrl, toUrl)) return true;
+	const rawA = new URL(fromUrl, "http://localhost");
+	const rawB = new URL(toUrl, "http://localhost");
+	const routeA = parseWorkspaceRoute(rawA.pathname, rawA.search);
+	const routeB = parseWorkspaceRoute(rawB.pathname, rawB.search);
+	const a = new URL(routeA.normalizedUrl, "http://localhost");
+	const b = new URL(routeB.normalizedUrl, "http://localhost");
 	if (a.pathname !== b.pathname) return false;
 	for (const k of new Set([
 		...a.searchParams.keys(),
@@ -348,7 +295,13 @@ export function resolveEffectiveBudget(
 		);
 	}
 
-	if (route.kind === "home" || (route.kind === "step" && route.step === 1)) {
+	if (
+		route.kind === "home" ||
+		route.kind === "guide" ||
+		route.kind === "hub" ||
+		(route.kind === "stage" && route.stage === "setup") ||
+		(route.kind === "step" && route.step === 1)
+	) {
 		return {
 			mode: "idle",
 			label: "Budget: Idle · 0 active runs",
@@ -368,24 +321,17 @@ export function resolveEffectiveBudget(
 			isLive: false,
 		};
 	}
-	if (route.kind === "step" && (route.step === 2 || route.step === 3)) {
-		return projectRun(s, null, STEP4_DEFAULT_BUDGET, "step4");
-	}
 	const s4 = isStep4Valid(s);
 	const s6 = isStep6Current(s) ? s.activeStep6Run : null;
-	if (route.kind === "step" && route.step === 4)
+	if (
+		(route.kind === "stage" && route.stage === "concepts") ||
+		(route.kind === "step" && route.step === 4)
+	)
 		return projectRun(s, s4, STEP4_DEFAULT_BUDGET, "step4");
-	if (route.kind === "step" && route.step === 5) {
-		if (s4 && (!s6 || isNewer(s4, s6, s.runOrderIds)))
-			return projectRun(s, s4, STEP4_DEFAULT_BUDGET, "step4");
-		return projectRun(
-			s,
-			null,
-			CEGAR_POLICY_DEFAULTS[s.activeStep6Run?.policy ?? s.activeRunPolicy],
-			"step6",
-		);
-	}
-	if (route.kind === "step" && route.step === 6) {
+	if (
+		(route.kind === "stage" && route.stage === "vault") ||
+		(route.kind === "step" && route.step === 6)
+	) {
 		return projectRun(
 			s,
 			s6,
@@ -548,13 +494,13 @@ export function resolveCertifiedWaveId(
 
 export function deriveStep7Gate(s: {
 	activeProject: ProjectState | null;
-	vaultIr: unknown;
+	vaultIr?: unknown;
 	activeStep6Run: RunStateResp | null;
 	activeStep6OntologyRevId: string | null;
 	supersededRunIds: string[];
 	failedVerifyWaveId: string | null;
 }): { unlocked: boolean; reason: string | null } {
-	if (!s.activeProject?.active_vault_ir_rev_id || !s.vaultIr)
+	if (!s.activeProject?.active_vault_ir_rev_id)
 		return {
 			unlocked: false,
 			reason: "No certified vault wave available yet.",

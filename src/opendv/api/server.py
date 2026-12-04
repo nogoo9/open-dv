@@ -21,6 +21,7 @@ from opendv.models.errors import ErrorCode, OpenDVError, ProblemDetails
 from opendv.models.wire_dtos_discovery import ProjectImportPathReq, SourceReattachReq
 from opendv.service.app_service import OpenDVService
 
+from ._routes_visibility import router as visibility_router
 from ._security import LoopbackAndContentTypeMiddleware, register_exception_handlers
 from ._tasks import RunTaskManager
 from .routes_projects import router as projects_router
@@ -131,6 +132,10 @@ def _mount_conditional_spa(app: FastAPI) -> None:
         "/runs/{rest:path}",
         "/settings",
         "/settings/{rest:path}",
+        "/guide",
+        "/guide/{rest:path}",
+        "/step",
+        "/step/{rest:path}",
     ):
         app.add_api_route(
             spa_path,
@@ -212,6 +217,7 @@ def create_app(
 
     app.include_router(projects_router, prefix="/api/v1")
     app.include_router(workflows_router, prefix="/api/v1")
+    app.include_router(visibility_router, prefix="/api/v1")
     _mount_conditional_spa(app)
     _install_openapi_customizer(app)
     return app

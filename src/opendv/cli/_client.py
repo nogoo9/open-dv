@@ -14,6 +14,7 @@ import httpx
 from pydantic import ValidationError
 
 from opendv.cli._client_project import CliProjectMixin
+from opendv.cli._client_visibility import CliVisibilityMixin
 from opendv.cli._client_workflows import esc_non_blank, proj_route
 from opendv.cli._output import CliGlobalOptions, extract_json_error_payload
 from opendv.models import (
@@ -119,7 +120,7 @@ def _validate_workspace_arg(path: Path | str) -> str:
         ) from exc
 
 
-class CliClient(CliProjectMixin):
+class CliClient(CliVisibilityMixin, CliProjectMixin):
     """Dispatch CLI operations either directly to `OpenDVService` or via `--api-url`."""
 
     def __init__(

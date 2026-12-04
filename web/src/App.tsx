@@ -1,46 +1,35 @@
-import { useEffect, useRef, useState } from "react";
+import { Suspense, lazy, useEffect, useRef, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { ExportImportModal } from "./components/ExportImportModal";
 import { RemediationList } from "./components/RemediationList";
-import { DVSchemaExplorerPage } from "./pages/DVSchemaExplorerPage";
+import { BusinessConceptsPage } from "./pages/BusinessConceptsPage";
+import { CompileExportPage } from "./pages/CompileExportPage";
+import { ProjectHubPage } from "./pages/ProjectHubPage";
+import { ProjectsLandingPage } from "./pages/ProjectsLandingPage";
 import { RunExplorerPage } from "./pages/RunExplorerPage";
 import { SettingsHub } from "./pages/SettingsHub";
-import { Step1Scope } from "./pages/Step1Scope";
-import { Step2Sources } from "./pages/Step2Sources";
-import { Step3Preview } from "./pages/Step3Preview";
-import { Step4Discovery } from "./pages/Step4Discovery";
-import { Step5Explorer } from "./pages/Step5Explorer";
-import { Step6Vault } from "./pages/Step6Vault";
-import { Step7Storage } from "./pages/Step7Storage";
+import { SetupDataPage } from "./pages/SetupDataPage";
+import { VaultModelPage } from "./pages/VaultModelPage";
 import {
+	type WorkspaceStage,
 	isExemptIntraRouteChange,
 	parseAppRoute,
 	useProjectStore,
 } from "./store/projectStore";
 
-const STEPS = [
-	[1, "Scope & Seeds"],
-	[2, "Sources & Secrets"],
-	[3, "Preview & Clusters"],
-	[4, "Discovery"],
-	[5, "Ontology Explorer"],
-	[6, "Vault Synthesis"],
-	[7, "Storage & Targets"],
-] as const;
+const GuidePage = lazy(() =>
+	import("./pages/GuidePage").then((m) => ({ default: m.GuidePage })),
+);
+
+const STAGES: readonly [WorkspaceStage, string, string][] = [
+	["setup", "1", "Setup & Data"],
+	["concepts", "2", "Business Concepts"],
+	["vault", "3", "Vault Model & Proof"],
+	["export", "4", "Compile & Export"],
+];
 
 const fmtTok = (n: number) =>
 	n >= 1000 ? `${Math.round(n / 1000)}k` : String(n);
-
-const PAGES = [
-	null,
-	Step1Scope,
-	Step2Sources,
-	Step3Preview,
-	Step4Discovery,
-	Step5Explorer,
-	Step6Vault,
-	Step7Storage,
-] as const;
 
 function useDialogSync(
 	ref: React.RefObject<HTMLDialogElement | null>,
@@ -50,8 +39,8 @@ function useDialogSync(
 	useEffect(() => {
 		const el = ref.current;
 		if (!el) return;
-		if (open && !el.open) el.showModal();
-		else if (!open && el.open) el.close();
+		if (open && !el.open && typeof el.showModal === "function") el.showModal();
+		else if (!open && el.open && typeof el.close === "function") el.close();
 		const onClick = (e: MouseEvent) => {
 			if (e.target === el) onClose();
 		};
@@ -61,17 +50,23 @@ function useDialogSync(
 }
 
 function renderActivePage(route: ReturnType<typeof parseAppRoute>) {
+	if (route.kind === "home") return <ProjectsLandingPage />;
+	if (route.kind === "guide") return <GuidePage />;
+	if (route.kind === "hub") return <ProjectHubPage />;
 	if (route.kind === "settings") return <SettingsHub />;
-	if (route.kind === "explorer") return <DVSchemaExplorerPage />;
 	if (route.kind === "runs") return <RunExplorerPage />;
-	const Comp =
-		(route.kind === "step" && route.step ? PAGES[route.step] : null) ??
-		Step1Scope;
-	return <Comp />;
+	if (route.kind === "stage") {
+		if (route.stage === "concepts") return <BusinessConceptsPage />;
+		if (route.stage === "vault") return <VaultModelPage />;
+		if (route.stage === "export") return <CompileExportPage />;
+		return <SetupDataPage />;
+	}
+	return <ProjectsLandingPage />;
 }
 
 export function App() {
 	const currentUrl = useProjectStore((s) => s.currentUrl);
+	const lastWorkspaceUrl = useProjectStore((s) => s.lastWorkspaceUrl);
 	const bootstrapped = useProjectStore((s) => s.bootstrapped);
 	const healthOk = useProjectStore((s) => s.healthOk);
 	const healthVersion = useProjectStore((s) => s.healthVersion);
@@ -163,15 +158,21 @@ export function App() {
 		parsedUrl.search,
 	);
 	const readiness = store.deriveReadinessPill();
-	const step7Gate = store.deriveStep7Gate();
+	const stage4Gate = store.deriveStep7Gate();
 
 	const pid = route.projectId ?? activeProject?.project_id ?? null;
 	const encPid = pid ? encodeURIComponent(pid) : null;
-	const activeStep = route.kind === "step" ? (route.step ?? 1) : 1;
-	const stepHref = (n: number) =>
-		encPid ? `/projects/${encPid}/step/${n}` : "/";
-	const workflowHref = stepHref(activeStep);
-	const explorerHref = encPid ? `/projects/${encPid}/explorer` : "/";
+	const hubHref = encPid ? `/projects/${encPid}` : "/";
+	const stageHref = (st: WorkspaceStage) =>
+		encPid ? `/projects/${encPid}/${st}` : "/";
+	const workspaceHref =
+		route.kind === "guide"
+			? lastWorkspaceUrl || hubHref
+			: encPid
+				? route.kind === "stage"
+					? stageHref(route.stage ?? "setup")
+					: hubHref
+				: "/";
 	const runsHref = encPid ? `/projects/${encPid}/runs` : "/";
 
 	const go = (to: string) => (e: React.MouseEvent) => {
@@ -210,8 +211,13 @@ export function App() {
 				]
 			: projectsSummary;
 
-	const showStepper = route.kind === "home" || route.kind === "step";
-	const stepMeta = STEPS[activeStep - 1] ?? STEPS[0];
+	const showStepper =
+		Boolean(pid) &&
+		(route.kind === "hub" || route.kind === "stage" || route.kind === "runs");
+	const activeStage = route.kind === "stage" ? route.stage : null;
+	const stageMeta =
+		STAGES.find(([s]) => s === activeStage) ??
+		([route.kind === "hub" ? "hub" : "setup", "0", "Project Hub"] as const);
 
 	return (
 		<div className="wb-shell">
@@ -245,48 +251,6 @@ export function App() {
 						</svg>
 						<span>Open-DV</span>
 					</a>
-					<span className="wb-sep desktop-only" aria-hidden="true" />
-					<nav
-						className="wb-nav-list desktop-only"
-						aria-label="Primary Workbench Navigation"
-					>
-						<a
-							href={workflowHref}
-							className="nav-link"
-							aria-current={
-								route.kind === "home" || route.kind === "step"
-									? "page"
-									: undefined
-							}
-							onClick={go(workflowHref)}
-						>
-							Project Workflow
-						</a>
-						<a
-							href={explorerHref}
-							className="nav-link"
-							aria-current={route.kind === "explorer" ? "page" : undefined}
-							onClick={go(explorerHref)}
-						>
-							DV Schema Explorer
-						</a>
-						<a
-							href={runsHref}
-							className="nav-link"
-							aria-current={route.kind === "runs" ? "page" : undefined}
-							onClick={go(runsHref)}
-						>
-							Run Explorer
-						</a>
-						<a
-							href="/settings"
-							className="nav-link"
-							aria-current={route.kind === "settings" ? "page" : undefined}
-							onClick={go("/settings")}
-						>
-							Settings
-						</a>
-					</nav>
 					<label className="desktop-only">
 						<span className="visually-hidden">Project Switcher</span>
 						<select
@@ -308,20 +272,55 @@ export function App() {
 							))}
 						</select>
 					</label>
-					<button
-						type="button"
-						className="btn btn-sm desktop-only"
-						onClick={() => openExportImport(null)}
+					<span className="wb-sep desktop-only" aria-hidden="true" />
+					<nav
+						className="wb-nav-list desktop-only"
+						aria-label="Primary Workbench Navigation"
 					>
-						Export / Import
-					</button>
+						<a
+							href={workspaceHref}
+							className="nav-link"
+							aria-current={
+								route.kind === "home" ||
+								route.kind === "hub" ||
+								route.kind === "stage"
+									? "page"
+									: undefined
+							}
+							onClick={go(workspaceHref)}
+						>
+							Workspace
+						</a>
+						<a
+							href={runsHref}
+							className="nav-link"
+							aria-current={route.kind === "runs" ? "page" : undefined}
+							onClick={go(runsHref)}
+						>
+							Runs
+						</a>
+						<a
+							href="/guide"
+							className="nav-link"
+							aria-current={route.kind === "guide" ? "page" : undefined}
+							onClick={go("/guide")}
+						>
+							Guide
+						</a>
+					</nav>
 				</div>
 
 				<div className="wb-topbar-right">
-					<span className={readinessClass} title={readiness.reasons.join("; ")}>
+					<a
+						href="/settings?tab=provider"
+						className={readinessClass}
+						style={{ textDecoration: "none" }}
+						title={readiness.reasons.join("; ")}
+						onClick={go("/settings?tab=provider")}
+					>
 						<span className="desktop-only">{readiness.detailLabel}</span>
 						<span className="mobile-only">{readiness.label}</span>
-					</span>
+					</a>
 					<span
 						className="pill pill-dark"
 						data-exceeded={budget.anyExceeded ? "true" : "false"}
@@ -336,26 +335,49 @@ export function App() {
 							<span className="pill pill-warn">Project Snapshot Override</span>
 						)}
 					</span>
-					<span className="pill">{revLabel}</span>
+					<span className="pill desktop-only">{revLabel}</span>
+					<button
+						type="button"
+						className="btn btn-sm desktop-only"
+						onClick={() => openExportImport(null)}
+					>
+						Export / Import
+					</button>
+					<a
+						href="/settings"
+						className="nav-link desktop-only"
+						aria-current={route.kind === "settings" ? "page" : undefined}
+						onClick={go("/settings")}
+					>
+						Settings
+					</a>
 				</div>
 			</header>
 
 			{showStepper && (
-				<nav className="wb-stepper" aria-label="Workflow Steps">
+				<nav className="wb-stepper" aria-label="Workflow Stages">
 					<div className="wb-nav-list desktop-only">
-						{STEPS.map(([n, label]) => {
-							const locked = n === 7 && !step7Gate.unlocked;
+						<a
+							href={hubHref}
+							className="step-item"
+							aria-current={route.kind === "hub" ? "page" : undefined}
+							onClick={go(hubHref)}
+						>
+							<span>Hub</span>
+						</a>
+						{STAGES.map(([st, num, label]) => {
+							const locked = st === "export" && !stage4Gate.unlocked;
 							return (
 								<a
-									key={n}
-									href={stepHref(n)}
+									key={st}
+									href={stageHref(st)}
 									className="step-item"
-									aria-current={activeStep === n ? "step" : undefined}
+									aria-current={activeStage === st ? "step" : undefined}
 									aria-disabled={locked ? "true" : undefined}
-									title={locked ? (step7Gate.reason ?? undefined) : undefined}
-									onClick={go(stepHref(n))}
+									title={locked ? (stage4Gate.reason ?? undefined) : undefined}
+									onClick={go(stageHref(st))}
 								>
-									<span className="step-num">{n}</span>
+									<span className="step-num">{num}</span>
 									<span>{label}</span>
 								</a>
 							);
@@ -368,7 +390,9 @@ export function App() {
 						aria-controls="mobile-stepper-dialog"
 						onClick={() => setMobileStepperOpen(true)}
 					>
-						Step {stepMeta[0]} of 7 · {stepMeta[1]} ▾
+						{route.kind === "hub"
+							? "Hub ▾"
+							: `Stage ${stageMeta[1]} of 4 · ${stageMeta[2]} ▾`}
 					</button>
 				</nav>
 			)}
@@ -392,7 +416,9 @@ export function App() {
 						<RemediationList remediation={lastProblem.remediation} />
 					</div>
 				)}
-				{renderActivePage(route)}
+				<Suspense fallback={<div className="card-subtle">Loading view...</div>}>
+					{renderActivePage(route)}
+				</Suspense>
 			</main>
 
 			<footer className="wb-footer text-sm text-muted">
@@ -441,21 +467,17 @@ export function App() {
 						</button>
 					</div>
 					<a
-						href={workflowHref}
+						href={workspaceHref}
 						className="nav-link"
-						onClick={go(workflowHref)}
+						onClick={go(workspaceHref)}
 					>
-						Project Workflow
-					</a>
-					<a
-						href={explorerHref}
-						className="nav-link"
-						onClick={go(explorerHref)}
-					>
-						DV Schema Explorer
+						Workspace
 					</a>
 					<a href={runsHref} className="nav-link" onClick={go(runsHref)}>
-						Run Explorer
+						Runs
+					</a>
+					<a href="/guide" className="nav-link" onClick={go("/guide")}>
+						Guide
 					</a>
 					<a href="/settings" className="nav-link" onClick={go("/settings")}>
 						Settings
@@ -500,7 +522,7 @@ export function App() {
 				ref={mobileStepRef}
 				id="mobile-stepper-dialog"
 				className="sheet-dialog"
-				aria-label="Workflow Steps Sheet"
+				aria-label="Workflow Stages Sheet"
 				onCancel={(e) => {
 					e.preventDefault();
 					setMobileStepperOpen(false);
@@ -508,7 +530,7 @@ export function App() {
 			>
 				<div className="sheet-panel">
 					<div className="row-between">
-						<strong>Workflow Steps</strong>
+						<strong>Workflow Stages</strong>
 						<button
 							type="button"
 							className="btn btn-sm"
@@ -517,15 +539,23 @@ export function App() {
 							Close
 						</button>
 					</div>
-					{STEPS.map(([n, label]) => (
+					<a
+						href={hubHref}
+						className="step-item"
+						aria-current={route.kind === "hub" ? "page" : undefined}
+						onClick={go(hubHref)}
+					>
+						<span>Hub</span>
+					</a>
+					{STAGES.map(([st, num, label]) => (
 						<a
-							key={n}
-							href={stepHref(n)}
+							key={st}
+							href={stageHref(st)}
 							className="step-item"
-							aria-current={activeStep === n ? "step" : undefined}
-							onClick={go(stepHref(n))}
+							aria-current={activeStage === st ? "step" : undefined}
+							onClick={go(stageHref(st))}
 						>
-							<span className="step-num">{n}</span>
+							<span className="step-num">{num}</span>
 							<span>{label}</span>
 						</a>
 					))}

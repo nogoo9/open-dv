@@ -3,8 +3,8 @@ version: "2.0.0"
 name: open-dv-claude-design-system
 description: >
   Canonical Claude-aligned editorial design system for open-dv across both the
-  V2 Web Workbench (web/: 54px 4-tab topbar, 7-step Project Workflow, 4-View DV
-  Schema Explorer, Run Explorer, Settings) and the static documentation/marketing
+  V2 Web Workbench (web/: 54px topbar, Project Hub, 4-Stage Workspace, Run
+  Explorer, Guide, Settings) and the static documentation/marketing
   site (apps/opendv-website: 64px topbar, 96px editorial section rhythm).
   Anchored on warm cream surfaces (#faf9f5), warm coral accents (#cc785c) with
   WCAG 2.1 AA ink pairings (#a9583e / #8f442d), dark obsidian product chrome
@@ -407,7 +407,7 @@ components:
 
 # `open-dv` Design System (`DESIGN.md`)
 
-> Adapted from `VoltAgent/awesome-design-md/design-md/claude/DESIGN.md`, extended with the Open-DV V2 WCAG 2.1 AA calibrations (`docs/designs/v2-workbench-ui-design.md` Table 2), and calibrated against the V2 7-Step Workbench (`web/`) and standalone GitHub Pages site (`apps/opendv-website/`).
+> Adapted from `VoltAgent/awesome-design-md/design-md/claude/DESIGN.md`, extended with the Open-DV V2 WCAG 2.1 AA calibrations (`docs/designs/v2-workbench-ui-design.md` Table 2), and calibrated against the V2 4-Stage Workbench (`web/`) and standalone GitHub Pages site (`apps/opendv-website/`).
 
 ---
 
@@ -418,12 +418,12 @@ components:
 Brand voltage comes from the **cream + coral pairing** (`{colors.primary}` — `#cc785c`, with WCAG 2.1 AA calibrated `#a9583e` / `#8f442d` ink pairings) reserved for primary CTAs, active step numbers, citation actions, and alert callouts, contrasted against **dark obsidian product surfaces** (`{colors.surface-dark}` — `#181715`) for SQL/IR code windows, the `Architect Observatory` CEGAR storyboard, Data Vault Hub nodes, live `Budget Meter` pills, and LLM prompt/response trace drawers.
 
 Two surface densities share the exact same color, font, and border grammar (`color-scheme: light`):
-1. **V2 Web Workbench (`web/`, served from `src/opendv/api/static/`)**: High-density 4-tab application chrome (`54px` `{component.workbench-topbar}`, `44px` `7-Step` track / `46px` explorer sub-bar, `52px` `{component.workbench-footer}`, `min(716px, 92dvw) × 100svh` slide-over drawers).
+1. **V2 Web Workbench (`web/`, served from `src/opendv/api/static/`)**: High-density 4-tab application chrome (`54px` `{component.workbench-topbar}`, `44px` `4-Stage` track [`Hub` + `1..4`] / `46px` sub-bar, `52px` `{component.workbench-footer}`, `min(716px, 92dvw) × 100svh` slide-over drawers).
 2. **GitHub Pages Documentation & Marketing Site (`apps/opendv-website/`)**: Editorial long-form publication rhythm (`64px` `{component.top-nav}`, `{spacing.section}` `96px` vertical band pacing, `1200px` centered container).
 
 ### Canonical 5-Zone (`Z0–Z4`) SQL & Schema Standard
 
-All Web Workbench UI views, `DV Schema Explorer` filters, documentation, and website tours standardize on the **5-Zone (`Z0–Z4`)** taxonomy and **`information_mart`** schema name:
+All Web Workbench UI views, Stage 3 Zone Explorer filters, documentation, and website tours standardize on the **5-Zone (`Z0–Z4`)** taxonomy and **`information_mart`** schema name:
 - **`Z0` — Target Schemas, Bronze Seeds, DDL & Zero/Ghost Keys** (`bronze`, `ref_*`, Dual Zero Keys `-1 -> '0'*64` / `-2 -> 'f'*64`, Ghost Record `'0'*64` @ `1900-01-01T00:00:00Z`).
 - **`Z1` — Hashed Staging Views** (`staging.stg_*` with `Algorithm A.5` length-prefixed SHA-256, 3-tier `BKCC`, `EVO-03` rename aliases, `EVO-02` `CAST(NULL AS <type>)`).
 - **`Z2` — Insert-Only Raw Vault Loads** (`raw_vault.hub_*`, `lnk_*`, `t_lnk_*`, `sat_*`, `mas_*`, `esat_*`, `sat_*_ext_v*`, `sat_*_pii`).
@@ -537,8 +537,8 @@ All status pills, banners, and node badges pair calibrated light fills with high
 
 ### Workbench Frame vs. Website Container
 - **Web Workbench Frame (`1440×920` design viewport, full-height app shell):**
-  - Top Bar: `54px` (`padding: 6px 24px`, `1px solid #e6dfd8` bottom). Left: `16×16` `SPIKE_MARK_SVG` + `Open-DV` + `#d5cdc2` separator + **4 tabs (`Project Workflow` | `DV Schema Explorer` | `Run Explorer` | `Settings`)** + `Project Switcher` dropdown + **`Export / Import`** (`.opendv.zip` modal trigger). Right: derived **`Readiness` pill** (`Action Needed` > `Steward Review` > `Ready`), live **`Budget Meter`** (`pill-dark`: `Turns · Tokens · Active Seconds`, `Budget: Idle` / `Default:` / live run counters with `+` overrun marker), and compact **`Revision` pill** (`Genesis v0.0.0` / `<rev_id>` / `<rev_id> · W00N`).
-  - Sub-Bar / Stepper: `44px` on Project Workflow Steps `1–7` (`#f5f0e8`, **`7-Step`** track: `1 Scope & Seeds` -> `2 Sources & Secrets` -> `3 Preview & Clusters` -> `4 Discovery` -> `5 Ontology Explorer` -> `6 Vault Synthesis` -> `7 Storage & Targets`; collapses `< 768px` into a mobile stepper `<dialog>`), plus `46px` view/filter bars on `DV Schema Explorer` (`/projects/:id/explorer`) and `Run Explorer` (`/projects/:id/runs`).
+  - Top Bar: `54px` (`padding: 6px 24px`, `1px solid #e6dfd8` bottom). Left: `16×16` `SPIKE_MARK_SVG` + `Open-DV` + `#d5cdc2` separator + `Project Switcher` dropdown + **4 tabs (`Workspace` | `Runs` | `Guide` | `Settings`)**. Right: derived **`Readiness` pill** (`Action Needed` > `Steward Review` > `Ready`), live **`Budget Meter`** (`pill-dark`: `Turns · Tokens · Active Seconds`, `Budget: Idle` / `Default:` / live run counters with `+` overrun marker), compact **`Revision` pill** (`Genesis v0.0.0` / `<rev_id>` / `<rev_id> · W00N`), and **`Export / Import`** (`.opendv.zip` modal trigger).
+  - Sub-Bar / Stepper: `44px` on `4-Stage` Workspace routes (`#f5f0e8`: `Hub` -> `1 Setup & Data` -> `2 Business Concepts` -> `3 Vault Model & Proof` -> `4 Compile & Export`; collapses `< 768px` into a mobile stepper `<dialog>`), plus `46px` view/filter bars inside `Stage 3` and `Run Explorer` (`/projects/:id/runs`).
   - Main Workspace: `flex: 1`, `padding: 14px 24px`, `gap: 12px`.
   - Workbench Footer: `52px` (`padding: 6px 24px`, `#faf9f5`, `1px solid #e6dfd8` top) with live `Loopback Ready` / `Server Offline` pill, active project/step/ontology status, and **`Export / Import`** shortcut.
 - **Website Container (`apps/opendv-website/`):**
@@ -550,7 +550,7 @@ All status pills, banners, and node badges pair calibrated light fills with high
 
 | Level | Treatment | Use |
 |---|---|---|
-| Flat | No shadow, hairline divider only | Workbench topbar (`54px`), 7-step stepper (`44px`), footer (`52px`), website top nav (`64px`) |
+| Flat | No shadow, hairline divider only | Workbench topbar (`54px`), 4-stage stepper (`44px`), footer (`52px`), website top nav (`64px`) |
 | Soft Hairline Card | `1px solid #e6dfd8` on `#faf9f5` | `{component.card-subtle}`, data tables, form containers |
 | Cream Grouping Card | `#efe9de` fill + `1px solid #e6dfd8` | `{component.feature-card}`, column panels in Step 4/Step 5/Step 6/Step 7 |
 | Selected Card | `#e8e0d2` fill + `1.5px solid #cc785c` | `{component.card-selected}` active pack/baseline/project choice |
@@ -587,7 +587,7 @@ From `web/src/styles/tokens.css` and `docs/designs/v2-workbench-ui-design.md`:
 
 Every component defined in `VoltAgent/claude/DESIGN.md` plus V2 `open-dv` workbench chrome maps cleanly to shared tokens in `web/src/styles/tokens.css` and `apps/opendv-website/src/styles/tokens.css`:
 
-1. **Navigation & Chrome**: `top-nav` (`64px` website), `workbench-topbar` (`54px`, `SPIKE_MARK_SVG` + 4 tabs [`Project Workflow` | `DV Schema Explorer` | `Run Explorer` | `Settings`] + `Project Switcher` + `Export / Import` `.opendv.zip` + `Readiness` pill + `Budget Meter` + `Revision` pill), `workbench-stepper` (`44px` 7-Step track / `46px` explorer sub-bar), `workbench-footer` (`52px`), `workbench-drawer` (`min(716px, 92dvw) × 100svh`), `footer` (`#181715` 4-column dark footer).
+1. **Navigation & Chrome**: `top-nav` (`64px` website), `workbench-topbar` (`54px`, `SPIKE_MARK_SVG` + `Project Switcher` + `Workspace` | `Runs` | `Guide` | `Settings` + `Readiness` pill + `Budget Meter` + `Revision` pill + `Export / Import` `.opendv.zip`), `workbench-stepper` (`44px` 4-Stage `Project Hub` + `1..4` track / `46px` sub-bar), `workbench-footer` (`52px`), `workbench-drawer` (`min(716px, 92dvw) × 100svh`), `footer` (`#181715` 4-column dark footer).
 2. **Buttons & Links**: `button-primary` (`#a9583e` fill / `#ffffff` text), `button-primary-active` (`#8f442d`), `button-primary-disabled` (`#e6dfd8` / `#57554f`), `button-secondary` (`#faf9f5` + `#d5cdc2` border), `button-secondary-on-dark` (`#252320` + `#3d3d3a` border), `button-text-link`, `button-icon-circular` (`36px`), `text-link` (`#a9583e` underlined), `btn-cite` (`#cc785c` border / `#a9583e` text).
 3. **Cards & Product Surfaces**: `hero-band`, `hero-illustration-card`, `feature-card` (`#efe9de`), `card-subtle` (`#faf9f5` `10px`), `card-selected` (`#e8e0d2` + `1.5px #cc785c`), `product-mockup-card-dark` (`#181715`), `code-window-card` (`#181715` outer + `#1f1e1b` inner `JetBrains Mono` block for 5-Zone SQL, YAML, `VaultSchemaIR v2.0`, and prompt/response logs), `model-comparison-card`, `pricing-tier-card`, `pricing-tier-card-featured`, `callout-card-coral` (`callout-coral`: `#fdf4f0` fill + `#a9583e` ink + `#cc785c` border), `connector-tile` (Step 2 SQLite/DuckDB/Parquet/CSV/XLSX/Databricks UC cards).
 4. **Inputs, Tabs & Badges**: `text-input`, `text-input-focused` (`2px solid #a9583e`), `cookie-consent-card`, `category-tab`, `category-tab-active` (Zone filters `Z0–Z4` in `DV Schema Explorer` and 4 Deep Trace Tabs in `Run Explorer`), `badge-pill`, `badge-coral`, `cta-band-coral`, `cta-band-dark`.
@@ -613,8 +613,8 @@ Every component defined in `VoltAgent/claude/DESIGN.md` plus V2 `open-dv` workbe
 - Don't use cool gray/blue/slate backgrounds (`#F6F7F8`, `#0b0f19`, `#1D4ED8`) or pure `#ffffff` page canvases.
 - Don't set `font-weight: 700` on `Instrument Serif` display headings; weight stays `400`.
 - Don't add deterministic mode toggles anywhere in the Web Workbench UI or Settings (`D28`: UI is 100% Agent-first; `symbolic_only` runs 1 `@ship-vault` AI turn + `L1`/`V1–V6`).
-- Don't label `Step 6`, `Step 7`, or `DV Schema Explorer` views as `"4-Zone"` or `marts`—use **5-Zone (`Z0–Z4`)** and **`information_mart`**.
-- Don't expose `Cost Meter`, `Session Logs`, `6-Step`, or `LOCAL_ONLY` checkboxes in V2 surfaces; use **`Budget Meter`**, **`Run Explorer`**, **`7-Step`**, and `<MASKED_PII>` + `sat_*_pii`.
+- Don't label Stage 3, Stage 4, or Zone Explorer views as `"4-Zone"` or `marts`—use **5-Zone (`Z0–Z4`)** and **`information_mart`**.
+- Don't expose `Cost Meter`, `Session Logs`, `6-Step`, or `LOCAL_ONLY` checkboxes in V2 surfaces; use **`Budget Meter`**, **`Run Explorer`**, **`4-Stage`**, and `<MASKED_PII>` + `sat_*_pii`.
 
 ---
 
@@ -623,9 +623,9 @@ Every component defined in `VoltAgent/claude/DESIGN.md` plus V2 `open-dv` workbe
 | Breakpoint | Width | Workbench Behavior | Website Behavior |
 |---|---|---|---|
 | **Wide** | `> 1440px` | Centered/fluid workbench workspace up to `1680px`; side-by-side panels and `min(716px, 92dvw)` drawers preserve full density | `1200px` centered max container with outer cream breathing room |
-| **Desktop (Primary)** | `1024px – 1440px` (`1440×920` baseline, `1024×768` compact) | Full 4-tab `54px` topbar (`Project Workflow`, `DV Schema Explorer`, `Run Explorer`, `Settings`), horizontal `7-Step` stepper (`44px`), multi-column Step 4/Step 5/Step 6/Step 7 layouts, interactive `@xyflow/react` + `elkjs` DAGs, and sandboxed DuckDB Query Runner | Full `64px` top-nav, 6/6 hero grid, 3-up feature grids, 4-up/6-up connector grids |
+| **Desktop (Primary)** | `1024px – 1440px` (`1440×920` baseline, `1024×768` compact) | Full 4-tab `54px` topbar (`Workspace`, `Runs`, `Guide`, `Settings`), horizontal `4-Stage` stepper (`44px`: `Hub` + `1..4`), multi-column Stage 1–4 layouts, interactive `@xyflow/react` + `elkjs` DAGs, and sandboxed DuckDB Query Runner | Full `64px` top-nav, 6/6 hero grid, 3-up feature grids, 4-up/6-up connector grids |
 | **Tablet** | `768px – 1024px` | Compact horizontal nav/stepper with wrapping pills; 2-column split views; slide-over drawers cap at `min(716px, 92dvw)` | Tightened top-nav; 2-up feature cards; 3-up connector tiles |
-| **Mobile / Narrow (`D26`)** | `< 768px` (verified at `390×844`) | **Readable & navigable single-column stacked layout** (`scrollWidth <= clientWidth`, zero horizontal overflow); native `<dialog>` mobile nav & stepper sheets (`Step X of 7`); `@container (width < 600px)` stacked accessible tables; **graph editing and ad-hoc SQL runner downgrade cleanly to view-only mode** | Hamburger nav drawer on `#faf9f5`; `64px -> 32px` hero h1; 1-up stacked feature/connector grids; code windows scroll horizontally (`overflow-x: auto`) |
+| **Mobile / Narrow (`D26`)** | `< 768px` (verified at `390×844`) | **Readable & navigable single-column stacked layout** (`scrollWidth <= clientWidth`, zero horizontal overflow); native `<dialog>` mobile nav & stepper sheets (`Stage X of 4`); `@container (width < 600px)` stacked accessible tables; **graph editing and ad-hoc SQL runner downgrade cleanly to view-only mode** | Hamburger nav drawer on `#faf9f5`; `64px -> 32px` hero h1; 1-up stacked feature/connector grids; code windows scroll horizontally (`overflow-x: auto`) |
 
 ### Touch Targets
 - Primary & secondary buttons: minimum `40px` height on website (`34px` compact buttons on desktop workbench, expanding to `>= 40px` below `768px`).

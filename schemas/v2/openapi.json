@@ -2996,6 +2996,52 @@
         "title": "ColumnTriageEntry",
         "type": "object"
       },
+      "ConceptAttrSpec": {
+        "additionalProperties": false,
+        "description": "Flattened attribute specification on an ontology concept detail response.",
+        "properties": {
+          "is_business_key": {
+            "default": false,
+            "title": "Is Business Key",
+            "type": "boolean"
+          },
+          "is_pii": {
+            "default": false,
+            "title": "Is Pii",
+            "type": "boolean"
+          },
+          "logical_type": {
+            "title": "Logical Type",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "nullable": {
+            "default": true,
+            "title": "Nullable",
+            "type": "boolean"
+          },
+          "sql_type_hint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sql Type Hint"
+          }
+        },
+        "required": [
+          "name",
+          "logical_type"
+        ],
+        "title": "ConceptAttrSpec",
+        "type": "object"
+      },
       "ConceptAttribute-Input": {
         "additionalProperties": false,
         "description": "Conceptual business attribute on a CanonicalBusinessConcept.",
@@ -3281,6 +3327,55 @@
         "title": "ConceptMemoryUpdate",
         "type": "object"
       },
+      "ConceptRelSpec": {
+        "additionalProperties": false,
+        "description": "Directed relationship link attached to an ontology concept.",
+        "properties": {
+          "cardinality": {
+            "title": "Cardinality",
+            "type": "string"
+          },
+          "direction": {
+            "enum": [
+              "outgoing",
+              "incoming"
+            ],
+            "title": "Direction",
+            "type": "string"
+          },
+          "relationship_name": {
+            "title": "Relationship Name",
+            "type": "string"
+          },
+          "relationship_uri": {
+            "title": "Relationship Uri",
+            "type": "string"
+          },
+          "source_concept_uri": {
+            "title": "Source Concept Uri",
+            "type": "string"
+          },
+          "target_concept_uri": {
+            "title": "Target Concept Uri",
+            "type": "string"
+          },
+          "target_link": {
+            "title": "Target Link",
+            "type": "string"
+          }
+        },
+        "required": [
+          "relationship_uri",
+          "relationship_name",
+          "source_concept_uri",
+          "target_concept_uri",
+          "cardinality",
+          "target_link",
+          "direction"
+        ],
+        "title": "ConceptRelSpec",
+        "type": "object"
+      },
       "ConceptTableBinding": {
         "additionalProperties": false,
         "description": "Source column grounding reference on a concept or staged candidate.",
@@ -3503,6 +3598,66 @@
           "secret_ref"
         ],
         "title": "ConnectorFieldSpec",
+        "type": "object"
+      },
+      "ConstraintFragilityItem": {
+        "additionalProperties": false,
+        "description": "Tier-A deterministic schema evolution fragility item.",
+        "properties": {
+          "breaking_business_shape": {
+            "title": "Breaking Business Shape",
+            "type": "string"
+          },
+          "category": {
+            "enum": [
+              "HUB_KEY_TIER",
+              "SINGLE_ACTIVE_SAT",
+              "CARDINALITY_LOCK",
+              "LINK_ARITY",
+              "NUMERIC_PRECISION",
+              "BITEMPORAL_GAP",
+              "DEMOTED_NATURAL_KEY",
+              "CLOSED_ENUM"
+            ],
+            "title": "Category",
+            "type": "string"
+          },
+          "constraint_anchor": {
+            "title": "Constraint Anchor",
+            "type": "string"
+          },
+          "entity_name": {
+            "title": "Entity Name",
+            "type": "string"
+          },
+          "impact": {
+            "title": "Impact",
+            "type": "string"
+          },
+          "item_id": {
+            "title": "Item Id",
+            "type": "string"
+          },
+          "limit_summary": {
+            "title": "Limit Summary",
+            "type": "string"
+          },
+          "recommended_fix": {
+            "title": "Recommended Fix",
+            "type": "string"
+          }
+        },
+        "required": [
+          "item_id",
+          "category",
+          "entity_name",
+          "constraint_anchor",
+          "limit_summary",
+          "breaking_business_shape",
+          "impact",
+          "recommended_fix"
+        ],
+        "title": "ConstraintFragilityItem",
         "type": "object"
       },
       "DecimalType": {
@@ -4671,6 +4826,48 @@
         "title": "EmitterDefectReport",
         "type": "object"
       },
+      "EntityColumnSpec": {
+        "additionalProperties": false,
+        "description": "Column specification inside a Data Vault entity detail view.",
+        "properties": {
+          "col_name": {
+            "title": "Col Name",
+            "type": "string"
+          },
+          "is_pii": {
+            "default": false,
+            "title": "Is Pii",
+            "type": "boolean"
+          },
+          "nullable": {
+            "default": true,
+            "title": "Nullable",
+            "type": "boolean"
+          },
+          "role": {
+            "title": "Role",
+            "type": "string"
+          },
+          "source_cols": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Source Cols",
+            "type": "array"
+          },
+          "sql_type": {
+            "title": "Sql Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "col_name",
+          "sql_type",
+          "role"
+        ],
+        "title": "EntityColumnSpec",
+        "type": "object"
+      },
       "ErrorCode": {
         "description": "Closed 36-member V2 ErrorCode enumeration.",
         "enum": [
@@ -4792,6 +4989,48 @@
           "source_refs"
         ],
         "title": "EvidenceGroundingApproval",
+        "type": "object"
+      },
+      "EvoGuaranteeItem": {
+        "additionalProperties": false,
+        "description": "Documented EVO-01..08 safe non-breaking absorption guarantee.",
+        "properties": {
+          "applies_to_entities": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Applies To Entities",
+            "type": "array"
+          },
+          "evo_id": {
+            "enum": [
+              "EVO-01",
+              "EVO-02",
+              "EVO-03",
+              "EVO-04",
+              "EVO-05",
+              "EVO-06",
+              "EVO-07",
+              "EVO-08"
+            ],
+            "title": "Evo Id",
+            "type": "string"
+          },
+          "mechanism": {
+            "title": "Mechanism",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "evo_id",
+          "title",
+          "mechanism"
+        ],
+        "title": "EvoGuaranteeItem",
         "type": "object"
       },
       "EvolutionLockSpec": {
@@ -5280,6 +5519,109 @@
           "matches"
         ],
         "title": "FiboQueryResp",
+        "type": "object"
+      },
+      "FreshnessEnvelope": {
+        "additionalProperties": false,
+        "description": "Canonical staleness and provenance metadata derived from build_input_provenance().",
+        "properties": {
+          "elapsed_ms": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Elapsed Ms",
+            "type": "integer"
+          },
+          "is_stale": {
+            "title": "Is Stale",
+            "type": "boolean"
+          },
+          "last_certified_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Certified At"
+          },
+          "ontology_rev_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ontology Rev Id"
+          },
+          "project_id": {
+            "title": "Project Id",
+            "type": "string"
+          },
+          "sources_fingerprint": {
+            "title": "Sources Fingerprint",
+            "type": "string"
+          },
+          "stale_reasons": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Stale Reasons",
+            "type": "array"
+          },
+          "unmodeled_source_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Unmodeled Source Ids",
+            "type": "array"
+          },
+          "vault_ir_rev_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Vault Ir Rev Id"
+          },
+          "vault_ir_sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Vault Ir Sha256"
+          },
+          "wave_id": {
+            "title": "Wave Id",
+            "type": "string"
+          },
+          "wave_status": {
+            "enum": [
+              "OPEN",
+              "SEALED"
+            ],
+            "title": "Wave Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "project_id",
+          "wave_id",
+          "wave_status",
+          "sources_fingerprint",
+          "is_stale"
+        ],
+        "title": "FreshnessEnvelope",
         "type": "object"
       },
       "GlossaryApproveReq": {
@@ -7333,6 +7675,186 @@
         "title": "LeaseReleaseResp",
         "type": "object"
       },
+      "LineageEdgeSpec": {
+        "additionalProperties": false,
+        "description": "Directed lineage edge carrying column vs table-inferred match confidence.",
+        "properties": {
+          "edge_id": {
+            "title": "Edge Id",
+            "type": "string"
+          },
+          "match_confidence": {
+            "enum": [
+              "exact_column",
+              "table_level_inferred"
+            ],
+            "title": "Match Confidence",
+            "type": "string"
+          },
+          "source_node_id": {
+            "title": "Source Node Id",
+            "type": "string"
+          },
+          "target_node_id": {
+            "title": "Target Node Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "edge_id",
+          "source_node_id",
+          "target_node_id",
+          "match_confidence"
+        ],
+        "title": "LineageEdgeSpec",
+        "type": "object"
+      },
+      "LineageNodeSpec": {
+        "additionalProperties": false,
+        "description": "Node in the <=60-node 3-hop Source -> Concept -> DV Entity lineage graph.",
+        "properties": {
+          "dv_role": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dv Role"
+          },
+          "is_focus": {
+            "default": false,
+            "title": "Is Focus",
+            "type": "boolean"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "layer": {
+            "enum": [
+              "source",
+              "concept",
+              "Z0",
+              "Z1",
+              "Z2",
+              "Z3",
+              "Z4"
+            ],
+            "title": "Layer",
+            "type": "string"
+          },
+          "node_id": {
+            "title": "Node Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "node_id",
+          "label",
+          "layer"
+        ],
+        "title": "LineageNodeSpec",
+        "type": "object"
+      },
+      "LineageRowSpec": {
+        "additionalProperties": false,
+        "description": "Tabular column-level traceability row for Stage 3 Lineage & WCAG fallback.",
+        "properties": {
+          "concept_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Concept Name"
+          },
+          "concept_uri": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Concept Uri"
+          },
+          "dv_col": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dv Col"
+          },
+          "dv_entity": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dv Entity"
+          },
+          "dv_zone": {
+            "anyOf": [
+              {
+                "enum": [
+                  "Z0",
+                  "Z1",
+                  "Z2",
+                  "Z3",
+                  "Z4"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dv Zone"
+          },
+          "match_confidence": {
+            "enum": [
+              "exact_column",
+              "table_level_inferred"
+            ],
+            "title": "Match Confidence",
+            "type": "string"
+          },
+          "source_col": {
+            "title": "Source Col",
+            "type": "string"
+          },
+          "source_id": {
+            "title": "Source Id",
+            "type": "string"
+          },
+          "table_id": {
+            "title": "Table Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source_id",
+          "table_id",
+          "source_col",
+          "match_confidence"
+        ],
+        "title": "LineageRowSpec",
+        "type": "object"
+      },
       "LinkParticipantHashSpec": {
         "additionalProperties": false,
         "description": "Per-participant Algorithm A.5 hash specification inside a Link HashRecipeSpec.",
@@ -8379,6 +8901,213 @@
         "title": "OntologyCommitReq",
         "type": "object"
       },
+      "OntologyConceptDetailResp": {
+        "additionalProperties": false,
+        "description": "Entity-scoped concept detail with bindings, citations, neighbors, and read-only YAML.",
+        "properties": {
+          "attributes": {
+            "items": {
+              "$ref": "#/components/schemas/ConceptAttrSpec"
+            },
+            "title": "Attributes",
+            "type": "array"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "document_citations": {
+            "items": {
+              "$ref": "#/components/schemas/DocumentCitationRef"
+            },
+            "title": "Document Citations",
+            "type": "array"
+          },
+          "freshness": {
+            "$ref": "#/components/schemas/FreshnessEnvelope"
+          },
+          "neighbor_uris": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Neighbor Uris",
+            "type": "array"
+          },
+          "relationships": {
+            "items": {
+              "$ref": "#/components/schemas/ConceptRelSpec"
+            },
+            "title": "Relationships",
+            "type": "array"
+          },
+          "scoped_yaml": {
+            "title": "Scoped Yaml",
+            "type": "string"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/OntologyConceptSummary"
+          },
+          "synonyms": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Synonyms",
+            "type": "array"
+          },
+          "table_bindings": {
+            "items": {
+              "$ref": "#/components/schemas/TableBindingSpec"
+            },
+            "title": "Table Bindings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "freshness",
+          "summary",
+          "description",
+          "scoped_yaml"
+        ],
+        "title": "OntologyConceptDetailResp",
+        "type": "object"
+      },
+      "OntologyConceptSummary": {
+        "additionalProperties": false,
+        "description": "Lightweight summary row for committed or staged ontology concepts.",
+        "properties": {
+          "attr_count": {
+            "minimum": 0.0,
+            "title": "Attr Count",
+            "type": "integer"
+          },
+          "binding_count": {
+            "minimum": 0.0,
+            "title": "Binding Count",
+            "type": "integer"
+          },
+          "bkcc": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bkcc"
+          },
+          "cluster": {
+            "title": "Cluster",
+            "type": "string"
+          },
+          "concept_name": {
+            "title": "Concept Name",
+            "type": "string"
+          },
+          "concept_uri": {
+            "title": "Concept Uri",
+            "type": "string"
+          },
+          "confidence_tier": {
+            "anyOf": [
+              {
+                "enum": [
+                  "HIGH_CONFIDENCE",
+                  "NEEDS_REVIEW",
+                  "CUSTOM_CONCEPT",
+                  "QUARANTINED"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confidence Tier"
+          },
+          "grounding_source": {
+            "enum": [
+              "fibo",
+              "glossary",
+              "inferred",
+              "mixed"
+            ],
+            "title": "Grounding Source",
+            "type": "string"
+          },
+          "is_locked": {
+            "title": "Is Locked",
+            "type": "boolean"
+          },
+          "key_tier": {
+            "title": "Key Tier",
+            "type": "string"
+          },
+          "layer": {
+            "enum": [
+              "committed",
+              "staged"
+            ],
+            "title": "Layer",
+            "type": "string"
+          },
+          "rel_count": {
+            "minimum": 0.0,
+            "title": "Rel Count",
+            "type": "integer"
+          },
+          "source_origin": {
+            "enum": [
+              "structured",
+              "unstructured",
+              "mixed"
+            ],
+            "title": "Source Origin",
+            "type": "string"
+          }
+        },
+        "required": [
+          "concept_uri",
+          "concept_name",
+          "cluster",
+          "layer",
+          "grounding_source",
+          "source_origin",
+          "key_tier",
+          "attr_count",
+          "rel_count",
+          "binding_count",
+          "is_locked"
+        ],
+        "title": "OntologyConceptSummary",
+        "type": "object"
+      },
+      "OntologyConceptsPageResp": {
+        "additionalProperties": false,
+        "description": "Paginated concept catalog or Extracted Evidence staged inbox.",
+        "properties": {
+          "freshness": {
+            "$ref": "#/components/schemas/FreshnessEnvelope"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/OntologyConceptSummary"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "page": {
+            "$ref": "#/components/schemas/PageMeta"
+          }
+        },
+        "required": [
+          "freshness",
+          "page",
+          "items"
+        ],
+        "title": "OntologyConceptsPageResp",
+        "type": "object"
+      },
       "OntologyConstructReq": {
         "additionalProperties": false,
         "description": "Request payload for POST /api/v1/projects/{id}/ontology/construct.",
@@ -8480,6 +9209,84 @@
           "description"
         ],
         "title": "OntologyEnumeration",
+        "type": "object"
+      },
+      "OntologyGlossaryResp": {
+        "additionalProperties": false,
+        "description": "Project glossary state for Stage 2 Draft Glossary & Holds view.",
+        "properties": {
+          "active_sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Active Sha256"
+          },
+          "active_yaml": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Active Yaml"
+          },
+          "draft_sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Draft Sha256"
+          },
+          "draft_yaml": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Draft Yaml"
+          },
+          "freshness": {
+            "$ref": "#/components/schemas/FreshnessEnvelope"
+          },
+          "provenance": {
+            "enum": [
+              "local_steward_pinned",
+              "imported_unverified",
+              "none"
+            ],
+            "title": "Provenance",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "ACTIVE",
+              "DRAFT_PENDING",
+              "EMPTY"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "freshness",
+          "status",
+          "provenance"
+        ],
+        "title": "OntologyGlossaryResp",
         "type": "object"
       },
       "OntologyProposalSpec": {
@@ -9406,6 +10213,50 @@
           "canonical_text_sha256"
         ],
         "title": "PageMapSpec",
+        "type": "object"
+      },
+      "PageMeta": {
+        "additionalProperties": false,
+        "description": "Pagination cursor metadata and facet bucket counts.",
+        "properties": {
+          "facets": {
+            "additionalProperties": {
+              "additionalProperties": {
+                "type": "integer"
+              },
+              "type": "object"
+            },
+            "title": "Facets",
+            "type": "object"
+          },
+          "has_more": {
+            "title": "Has More",
+            "type": "boolean"
+          },
+          "limit": {
+            "default": 50,
+            "maximum": 200.0,
+            "minimum": 1.0,
+            "title": "Limit",
+            "type": "integer"
+          },
+          "offset": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Offset",
+            "type": "integer"
+          },
+          "total": {
+            "minimum": 0.0,
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total",
+          "has_more"
+        ],
+        "title": "PageMeta",
         "type": "object"
       },
       "PageTextView": {
@@ -12129,6 +12980,263 @@
         "title": "RunStreamEvent",
         "type": "object"
       },
+      "SampleProofReq": {
+        "additionalProperties": false,
+        "description": "Request payload for Stage 3 :memory: DuckDB Sample-Row Proof trace.",
+        "properties": {
+          "cluster": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cluster"
+          },
+          "focus_entity": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Focus Entity"
+          },
+          "max_rows_per_table": {
+            "default": 15,
+            "maximum": 15.0,
+            "minimum": 1.0,
+            "title": "Max Rows Per Table",
+            "type": "integer"
+          },
+          "max_tables": {
+            "default": 20,
+            "maximum": 20.0,
+            "minimum": 1.0,
+            "title": "Max Tables",
+            "type": "integer"
+          },
+          "sample_data_mode": {
+            "default": "real_masked",
+            "enum": [
+              "synthetic",
+              "real_masked"
+            ],
+            "title": "Sample Data Mode",
+            "type": "string"
+          },
+          "scope_type": {
+            "default": "entity",
+            "enum": [
+              "entity",
+              "cluster"
+            ],
+            "title": "Scope Type",
+            "type": "string"
+          },
+          "wave_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Wave Id"
+          }
+        },
+        "title": "SampleProofReq",
+        "type": "object"
+      },
+      "SampleProofResp": {
+        "additionalProperties": false,
+        "description": "Response payload from bounded :memory: DuckDB Sample-Row Proof runner.",
+        "properties": {
+          "badge_label": {
+            "title": "Badge Label",
+            "type": "string"
+          },
+          "cache_status": {
+            "enum": [
+              "HIT",
+              "COMPUTED",
+              "STALE_CACHE_MISS"
+            ],
+            "title": "Cache Status",
+            "type": "string"
+          },
+          "data_badge": {
+            "enum": [
+              "REAL_SAMPLE",
+              "SYNTHETIC_EDGE"
+            ],
+            "title": "Data Badge",
+            "type": "string"
+          },
+          "elapsed_ms": {
+            "minimum": 0.0,
+            "title": "Elapsed Ms",
+            "type": "integer"
+          },
+          "freshness": {
+            "$ref": "#/components/schemas/FreshnessEnvelope"
+          },
+          "included_tables": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Included Tables",
+            "type": "array"
+          },
+          "row_links": {
+            "items": {
+              "$ref": "#/components/schemas/SampleRowLineageLink"
+            },
+            "title": "Row Links",
+            "type": "array"
+          },
+          "tables": {
+            "items": {
+              "$ref": "#/components/schemas/SampleProofTableTrace"
+            },
+            "title": "Tables",
+            "type": "array"
+          },
+          "trace_id": {
+            "title": "Trace Id",
+            "type": "string"
+          },
+          "truncated_neighbors": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Truncated Neighbors",
+            "type": "array"
+          }
+        },
+        "required": [
+          "freshness",
+          "cache_status",
+          "data_badge",
+          "badge_label",
+          "trace_id",
+          "included_tables",
+          "truncated_neighbors",
+          "tables",
+          "row_links",
+          "elapsed_ms"
+        ],
+        "title": "SampleProofResp",
+        "type": "object"
+      },
+      "SampleProofTableTrace": {
+        "additionalProperties": false,
+        "description": "Single table sample execution trace with PII mask & special-row annotations.",
+        "properties": {
+          "columns": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Columns",
+            "type": "array"
+          },
+          "entity_name": {
+            "title": "Entity Name",
+            "type": "string"
+          },
+          "masked_cols": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Masked Cols",
+            "type": "array"
+          },
+          "row_annotations": {
+            "additionalProperties": {
+              "enum": [
+                "NORMAL",
+                "ZERO_KEY_UNKNOWN",
+                "ZERO_KEY_MISSING",
+                "GHOST_RECORD"
+              ],
+              "type": "string"
+            },
+            "title": "Row Annotations",
+            "type": "object"
+          },
+          "rows": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Rows",
+            "type": "array"
+          },
+          "zone": {
+            "enum": [
+              "Z0",
+              "Z1",
+              "Z2",
+              "Z3",
+              "Z4"
+            ],
+            "title": "Zone",
+            "type": "string"
+          }
+        },
+        "required": [
+          "entity_name",
+          "zone",
+          "columns",
+          "rows"
+        ],
+        "title": "SampleProofTableTrace",
+        "type": "object"
+      },
+      "SampleRowLineageLink": {
+        "additionalProperties": false,
+        "description": "Cross-zone sample row lineage link keyed by hash key or business key.",
+        "properties": {
+          "source_entity": {
+            "title": "Source Entity",
+            "type": "string"
+          },
+          "source_row_idx": {
+            "minimum": 0.0,
+            "title": "Source Row Idx",
+            "type": "integer"
+          },
+          "target_entity": {
+            "title": "Target Entity",
+            "type": "string"
+          },
+          "target_row_indices": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Target Row Indices",
+            "type": "array"
+          },
+          "via_key": {
+            "title": "Via Key",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source_entity",
+          "source_row_idx",
+          "target_entity",
+          "target_row_indices",
+          "via_key"
+        ],
+        "title": "SampleRowLineageLink",
+        "type": "object"
+      },
       "ScanApprovalReq": {
         "additionalProperties": false,
         "description": "Steward consent payload for scanned document pages.",
@@ -12200,6 +13308,101 @@
           "to_wave"
         ],
         "title": "SchemaWaveDelta",
+        "type": "object"
+      },
+      "ScorecardCheckRow": {
+        "additionalProperties": false,
+        "description": "Single deterministic verification rule row in Gate V1-V6b Scorecard.",
+        "properties": {
+          "entity_refs": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Entity Refs",
+            "type": "array"
+          },
+          "gate": {
+            "enum": [
+              "V1",
+              "V2",
+              "V3",
+              "V4",
+              "V5",
+              "V6",
+              "V6b"
+            ],
+            "title": "Gate",
+            "type": "string"
+          },
+          "plain_reason": {
+            "title": "Plain Reason",
+            "type": "string"
+          },
+          "rule_id": {
+            "title": "Rule Id",
+            "type": "string"
+          },
+          "severity": {
+            "enum": [
+              "BLOCKER",
+              "WARNING",
+              "INFO"
+            ],
+            "title": "Severity",
+            "type": "string"
+          },
+          "source_layer": {
+            "enum": [
+              "project_sqlite",
+              "runtime_sqlite"
+            ],
+            "title": "Source Layer",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "PASS",
+              "FAIL",
+              "WAIVED",
+              "ADVISORY",
+              "SKIPPED",
+              "DISABLED_BY_USER",
+              "NOT_APPLICABLE"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "waivable": {
+            "title": "Waivable",
+            "type": "boolean"
+          },
+          "waiver_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Waiver Id"
+          }
+        },
+        "required": [
+          "gate",
+          "rule_id",
+          "title",
+          "severity",
+          "status",
+          "source_layer",
+          "waivable",
+          "plain_reason"
+        ],
+        "title": "ScorecardCheckRow",
         "type": "object"
       },
       "SecretSummary": {
@@ -13741,6 +14944,40 @@
         "title": "TableAnchorCandidate",
         "type": "object"
       },
+      "TableBindingSpec": {
+        "additionalProperties": false,
+        "description": "Structured table-column binding projected onto an ontology concept.",
+        "properties": {
+          "col_name": {
+            "title": "Col Name",
+            "type": "string"
+          },
+          "match_confidence": {
+            "default": "exact_column",
+            "enum": [
+              "exact_column",
+              "table_level_inferred"
+            ],
+            "title": "Match Confidence",
+            "type": "string"
+          },
+          "source_id": {
+            "title": "Source Id",
+            "type": "string"
+          },
+          "table_id": {
+            "title": "Table Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source_id",
+          "table_id",
+          "col_name"
+        ],
+        "title": "TableBindingSpec",
+        "type": "object"
+      },
       "TableEvidence": {
         "additionalProperties": false,
         "description": "Input evidence bundle for a physical or logical table.",
@@ -13948,6 +15185,28 @@
           "badge"
         ],
         "title": "TableIndexEntry",
+        "type": "object"
+      },
+      "TableIndexPageResp": {
+        "additionalProperties": false,
+        "description": "Paginated source table index projection returned for Stage 1 catalogs.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/TableIndexEntry"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "page": {
+            "$ref": "#/components/schemas/PageMeta"
+          }
+        },
+        "required": [
+          "page",
+          "items"
+        ],
+        "title": "TableIndexPageResp",
         "type": "object"
       },
       "TablePreviewPage": {
@@ -14832,6 +16091,386 @@
         "title": "VaultBuildReq",
         "type": "object"
       },
+      "VaultEntitiesPageResp": {
+        "additionalProperties": false,
+        "description": "Paginated Data Vault entity catalog response.",
+        "properties": {
+          "freshness": {
+            "$ref": "#/components/schemas/FreshnessEnvelope"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/VaultEntitySummary"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "page": {
+            "$ref": "#/components/schemas/PageMeta"
+          }
+        },
+        "required": [
+          "freshness",
+          "page",
+          "items"
+        ],
+        "title": "VaultEntitiesPageResp",
+        "type": "object"
+      },
+      "VaultEntityDetailResp": {
+        "additionalProperties": false,
+        "description": "Entity-scoped Vault detail including plain-English rationale, DDL, DML, and IR.",
+        "properties": {
+          "columns": {
+            "items": {
+              "$ref": "#/components/schemas/EntityColumnSpec"
+            },
+            "title": "Columns",
+            "type": "array"
+          },
+          "dialect": {
+            "enum": [
+              "duckdb",
+              "databricks",
+              "snowflake",
+              "postgres",
+              "bigquery",
+              "tsql",
+              "redshift",
+              "clickhouse"
+            ],
+            "title": "Dialect",
+            "type": "string"
+          },
+          "freshness": {
+            "$ref": "#/components/schemas/FreshnessEnvelope"
+          },
+          "neighbor_entities": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Neighbor Entities",
+            "type": "array"
+          },
+          "query_hint_sql": {
+            "title": "Query Hint Sql",
+            "type": "string"
+          },
+          "scoped_ddl": {
+            "title": "Scoped Ddl",
+            "type": "string"
+          },
+          "scoped_dml": {
+            "title": "Scoped Dml",
+            "type": "string"
+          },
+          "scoped_ir_json": {
+            "additionalProperties": true,
+            "title": "Scoped Ir Json",
+            "type": "object"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/VaultEntitySummary"
+          },
+          "why_plain_english": {
+            "title": "Why Plain English",
+            "type": "string"
+          }
+        },
+        "required": [
+          "freshness",
+          "summary",
+          "why_plain_english",
+          "query_hint_sql",
+          "columns",
+          "neighbor_entities",
+          "dialect",
+          "scoped_ddl",
+          "scoped_dml",
+          "scoped_ir_json"
+        ],
+        "title": "VaultEntityDetailResp",
+        "type": "object"
+      },
+      "VaultEntitySummary": {
+        "additionalProperties": false,
+        "description": "Summary row for a Z0-Z4 Data Vault entity.",
+        "properties": {
+          "col_count": {
+            "minimum": 0.0,
+            "title": "Col Count",
+            "type": "integer"
+          },
+          "dv_role": {
+            "enum": [
+              "bronze",
+              "ref",
+              "staging",
+              "hub",
+              "link",
+              "t_link",
+              "sal",
+              "sat",
+              "sat_ext",
+              "sat_ai",
+              "mas",
+              "esat",
+              "sat_pii",
+              "pit",
+              "bridge",
+              "mart_view"
+            ],
+            "title": "Dv Role",
+            "type": "string"
+          },
+          "entity_name": {
+            "title": "Entity Name",
+            "type": "string"
+          },
+          "is_pii": {
+            "title": "Is Pii",
+            "type": "boolean"
+          },
+          "is_planned_concept": {
+            "default": false,
+            "title": "Is Planned Concept",
+            "type": "boolean"
+          },
+          "parent_or_hub": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Or Hub"
+          },
+          "plain_summary": {
+            "title": "Plain Summary",
+            "type": "string"
+          },
+          "wave_tag": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Wave Tag"
+          },
+          "zone": {
+            "enum": [
+              "Z0",
+              "Z1",
+              "Z2",
+              "Z3",
+              "Z4"
+            ],
+            "title": "Zone",
+            "type": "string"
+          }
+        },
+        "required": [
+          "entity_name",
+          "zone",
+          "dv_role",
+          "col_count",
+          "is_pii",
+          "plain_summary"
+        ],
+        "title": "VaultEntitySummary",
+        "type": "object"
+      },
+      "VaultFragilityResp": {
+        "additionalProperties": false,
+        "description": "Constraint Fragility & Future-Proofing lens with opt-in Tier-B V8 status.",
+        "properties": {
+          "freshness": {
+            "$ref": "#/components/schemas/FreshnessEnvelope"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ConstraintFragilityItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "page": {
+            "$ref": "#/components/schemas/PageMeta"
+          },
+          "safe_absorptions": {
+            "items": {
+              "$ref": "#/components/schemas/EvoGuaranteeItem"
+            },
+            "title": "Safe Absorptions",
+            "type": "array"
+          },
+          "tier_b_v8_status": {
+            "enum": [
+              "AVAILABLE",
+              "NOT_RUN",
+              "EXPIRED_RUNTIME",
+              "LOCKED_SEALED"
+            ],
+            "title": "Tier B V8 Status",
+            "type": "string"
+          },
+          "v8_run_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "V8 Run Id"
+          },
+          "v8_verdict": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HorizonCriticVerdict"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "freshness",
+          "page",
+          "items",
+          "safe_absorptions",
+          "tier_b_v8_status"
+        ],
+        "title": "VaultFragilityResp",
+        "type": "object"
+      },
+      "VaultLineageResp": {
+        "additionalProperties": false,
+        "description": "Bounded 3-hop lineage slice and triage gap counters.",
+        "properties": {
+          "edges": {
+            "items": {
+              "$ref": "#/components/schemas/LineageEdgeSpec"
+            },
+            "title": "Edges",
+            "type": "array"
+          },
+          "focus_entity": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Focus Entity"
+          },
+          "freshness": {
+            "$ref": "#/components/schemas/FreshnessEnvelope"
+          },
+          "nodes": {
+            "items": {
+              "$ref": "#/components/schemas/LineageNodeSpec"
+            },
+            "title": "Nodes",
+            "type": "array"
+          },
+          "omitted_columns": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Omitted Columns",
+            "type": "array"
+          },
+          "omitted_count": {
+            "minimum": 0.0,
+            "title": "Omitted Count",
+            "type": "integer"
+          },
+          "page": {
+            "$ref": "#/components/schemas/PageMeta"
+          },
+          "planned_concepts": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Planned Concepts",
+            "type": "array"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/LineageRowSpec"
+            },
+            "title": "Rows",
+            "type": "array"
+          },
+          "unmapped_columns": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Unmapped Columns",
+            "type": "array"
+          },
+          "unmapped_count": {
+            "minimum": 0.0,
+            "title": "Unmapped Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "freshness",
+          "page",
+          "nodes",
+          "edges",
+          "rows",
+          "unmapped_count",
+          "omitted_count"
+        ],
+        "title": "VaultLineageResp",
+        "type": "object"
+      },
+      "VaultScorecardResp": {
+        "additionalProperties": false,
+        "description": "Rule Scorecard combining live symbolic V1-V5/V6b checks with runtime V6 results.",
+        "properties": {
+          "checks": {
+            "items": {
+              "$ref": "#/components/schemas/ScorecardCheckRow"
+            },
+            "title": "Checks",
+            "type": "array"
+          },
+          "freshness": {
+            "$ref": "#/components/schemas/FreshnessEnvelope"
+          },
+          "page": {
+            "$ref": "#/components/schemas/PageMeta"
+          },
+          "summary_counts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Summary Counts",
+            "type": "object"
+          }
+        },
+        "required": [
+          "freshness",
+          "page",
+          "checks",
+          "summary_counts"
+        ],
+        "title": "VaultScorecardResp",
+        "type": "object"
+      },
       "VaultStatusResp": {
         "additionalProperties": false,
         "description": "Project vault governance, run, open-hold, and waiver status summary.",
@@ -14861,6 +16500,16 @@
               }
             ],
             "title": "Certification Status"
+          },
+          "freshness": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FreshnessEnvelope"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "latest_sealed_wave_id": {
             "anyOf": [
@@ -16397,6 +18046,73 @@
               "title": "Project Id",
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Q"
+            }
+          },
+          {
+            "in": "query",
+            "name": "source_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Source Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 200,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Limit"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Offset"
+            }
           }
         ],
         "responses": {
@@ -16404,11 +18120,18 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/TableIndexEntry"
-                  },
-                  "title": "Response List Tables Index Api V1 Projects  Project Id  Evidence Tables Index Get",
-                  "type": "array"
+                  "anyOf": [
+                    {
+                      "items": {
+                        "$ref": "#/components/schemas/TableIndexEntry"
+                      },
+                      "type": "array"
+                    },
+                    {
+                      "$ref": "#/components/schemas/TableIndexPageResp"
+                    }
+                  ],
+                  "title": "Response List Tables Index Api V1 Projects  Project Id  Evidence Tables Index Get"
                 }
               }
             },
@@ -16753,6 +18476,237 @@
         "summary": "Commit Ontology"
       }
     },
+    "/api/v1/projects/{project_id}/ontology/concepts": {
+      "get": {
+        "operationId": "list_ontology_concepts_api_v1_projects__project_id__ontology_concepts_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "layer",
+            "required": false,
+            "schema": {
+              "default": "committed",
+              "enum": [
+                "committed",
+                "staged"
+              ],
+              "title": "Layer",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Q"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cluster",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cluster"
+            }
+          },
+          {
+            "in": "query",
+            "name": "source_origin",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "structured",
+                    "unstructured",
+                    "mixed"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Source Origin"
+            }
+          },
+          {
+            "in": "query",
+            "name": "grounding",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "fibo",
+                    "glossary",
+                    "inferred",
+                    "mixed"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Grounding"
+            }
+          },
+          {
+            "in": "query",
+            "name": "tier",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tier"
+            }
+          },
+          {
+            "in": "query",
+            "name": "locked",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Locked"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OntologyConceptsPageResp"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Ontology Concepts"
+      }
+    },
+    "/api/v1/projects/{project_id}/ontology/concepts/{concept_uri}": {
+      "get": {
+        "operationId": "get_ontology_concept_detail_api_v1_projects__project_id__ontology_concepts__concept_uri__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "concept_uri",
+            "required": true,
+            "schema": {
+              "title": "Concept Uri",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OntologyConceptDetailResp"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Ontology Concept Detail"
+      }
+    },
     "/api/v1/projects/{project_id}/ontology/construct": {
       "post": {
         "operationId": "start_ontology_construction_api_v1_projects__project_id__ontology_construct_post",
@@ -16923,6 +18877,45 @@
           }
         },
         "summary": "Fibo Qa Project"
+      }
+    },
+    "/api/v1/projects/{project_id}/ontology/glossary": {
+      "get": {
+        "operationId": "get_ontology_glossary_api_v1_projects__project_id__ontology_glossary_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OntologyGlossaryResp"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Ontology Glossary"
       }
     },
     "/api/v1/projects/{project_id}/ontology/glossary/approve": {
@@ -18977,6 +20970,365 @@
         "summary": "List Target Files"
       }
     },
+    "/api/v1/projects/{project_id}/vault/entities": {
+      "get": {
+        "operationId": "list_vault_entities_api_v1_projects__project_id__vault_entities_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "wave_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Wave Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "zone",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "Z0",
+                    "Z1",
+                    "Z2",
+                    "Z3",
+                    "Z4"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Zone"
+            }
+          },
+          {
+            "in": "query",
+            "name": "role",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Role"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cluster",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cluster"
+            }
+          },
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Q"
+            }
+          },
+          {
+            "in": "query",
+            "name": "wave_only",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Wave Only",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VaultEntitiesPageResp"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Vault Entities"
+      }
+    },
+    "/api/v1/projects/{project_id}/vault/entities/{entity_name}": {
+      "get": {
+        "operationId": "get_vault_entity_detail_api_v1_projects__project_id__vault_entities__entity_name__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "entity_name",
+            "required": true,
+            "schema": {
+              "title": "Entity Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "dialect",
+            "required": false,
+            "schema": {
+              "default": "duckdb",
+              "title": "Dialect",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "wave_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Wave Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VaultEntityDetailResp"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Vault Entity Detail"
+      }
+    },
+    "/api/v1/projects/{project_id}/vault/fragility": {
+      "get": {
+        "operationId": "get_vault_fragility_api_v1_projects__project_id__vault_fragility_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "wave_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Wave Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "category",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Category"
+            }
+          },
+          {
+            "in": "query",
+            "name": "entity",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Entity"
+            }
+          },
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Q"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VaultFragilityResp"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Vault Fragility"
+      }
+    },
     "/api/v1/projects/{project_id}/vault/ir": {
       "get": {
         "operationId": "get_vault_ir_api_v1_projects__project_id__vault_ir_get",
@@ -19030,6 +21382,330 @@
           }
         },
         "summary": "Get Vault Ir"
+      }
+    },
+    "/api/v1/projects/{project_id}/vault/lineage": {
+      "get": {
+        "operationId": "get_vault_lineage_api_v1_projects__project_id__vault_lineage_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "focus_entity",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Focus Entity"
+            }
+          },
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Q"
+            }
+          },
+          {
+            "in": "query",
+            "name": "zone",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "Z0",
+                    "Z1",
+                    "Z2",
+                    "Z3",
+                    "Z4"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Zone"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cluster",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cluster"
+            }
+          },
+          {
+            "in": "query",
+            "name": "wave_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Wave Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VaultLineageResp"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Vault Lineage"
+      }
+    },
+    "/api/v1/projects/{project_id}/vault/sample-proof": {
+      "post": {
+        "operationId": "run_sample_proof_api_v1_projects__project_id__vault_sample_proof_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SampleProofReq"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SampleProofResp"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Run Sample Proof"
+      }
+    },
+    "/api/v1/projects/{project_id}/vault/scorecard": {
+      "get": {
+        "operationId": "get_vault_scorecard_api_v1_projects__project_id__vault_scorecard_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "wave_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Wave Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "in": "query",
+            "name": "gate",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Gate"
+            }
+          },
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Q"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VaultScorecardResp"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Vault Scorecard"
       }
     },
     "/api/v1/projects/{project_id}/vault/status": {

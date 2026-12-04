@@ -7,17 +7,21 @@ import {
 } from "../api/client";
 import {
 	type CertifiedVaultIR,
+	type FreshnessEnvelope,
 	type GuidedRunView,
 	type OntologyBundleResp,
+	type OntologyGlossaryResp,
 	type ProblemDetails,
 	type ProjectState,
 	type RunControlReq,
 	type RunStateResp,
 	type RunStreamEvent,
+	type VaultStatusResp,
 	type VaultVerifyResp,
 	isRunLiveStatus,
 } from "../api/openapi";
 import { resolveCertifiedWaveId } from "./selectors";
+import { mergeMilestoneEvents } from "./visibilitySelectors";
 
 export const SSE_RING_MAX = 2000;
 
@@ -29,6 +33,8 @@ export interface RunSlice {
 	activeStep6OntologyRevId: string | null;
 	supersededRunIds: string[];
 	sseEvents: RunStreamEvent[];
+	milestoneEvents: RunStreamEvent[];
+	visibilityRefreshTick: number;
 	lastReceivedSeq: number;
 	sseDisconnected: boolean;
 	sseActiveRunId: string | null;
@@ -37,6 +43,9 @@ export interface RunSlice {
 	lastProblem: ProblemDetails | null;
 	guidedView: GuidedRunView | null;
 	vaultIr: CertifiedVaultIR | null;
+	vaultStatus: VaultStatusResp | null;
+	latestFreshness: FreshnessEnvelope | null;
+	glossaryState: OntologyGlossaryResp | null;
 	ontologyBundle: OntologyBundleResp | null;
 }
 
@@ -140,17 +149,41 @@ export function createRunHelpers<S extends RunSlice>(acc: StoreAccessor<S>) {
 	const refreshStep6PostFinish = (pid: string, runId: string) => {
 		void Promise.all([
 			api.getProject(pid),
-			api.getVaultIr(pid),
-			api.getGuidedView(pid, runId),
-			api.getOntologyBundle(pid),
+			api.getVaultStatus(pid).catch(() => null),
+			api.getGuidedView(pid, runId).catch(() => null),
 		])
-			.then(([p, ir, gv, ob]) =>
-				acc.set({
-					activeProject: p,
-					vaultIr: ir,
-					guidedView: gv,
-					ontologyBundle: ob,
-				} as Partial<S>),
+			.then(([p, vs, gv]) =>
+				acc.set(
+					(cur) =>
+						({
+							activeProject: p,
+							vaultStatus: vs ?? cur.vaultStatus,
+							latestFreshness: vs?.freshness ?? cur.latestFreshness,
+							guidedView: gv ?? cur.guidedView,
+							visibilityRefreshTick: cur.visibilityRefreshTick + 1,
+						}) as Partial<S>,
+				),
+			)
+			.catch(() => undefined);
+	};
+
+	const refreshStep4PostFinish = (pid: string) => {
+		void Promise.all([
+			api.getProject(pid),
+			api.getOntologyGlossary(pid).catch(() => null),
+			api.getVaultStatus(pid).catch(() => null),
+		])
+			.then(([p, gl, vs]) =>
+				acc.set(
+					(cur) =>
+						({
+							activeProject: p,
+							glossaryState: gl ?? cur.glossaryState,
+							vaultStatus: vs ?? cur.vaultStatus,
+							latestFreshness: vs?.freshness ?? cur.latestFreshness,
+							visibilityRefreshTick: cur.visibilityRefreshTick + 1,
+						}) as Partial<S>,
+				),
 			)
 			.catch(() => undefined);
 	};
@@ -179,8 +212,10 @@ export function createRunHelpers<S extends RunSlice>(acc: StoreAccessor<S>) {
 				if (ac.signal.aborted) return;
 				acc.set((s) => {
 					const m = mergeSseEvents(s.sseEvents, hist);
+					const mm = mergeMilestoneEvents(s.milestoneEvents, hist);
 					return {
 						sseEvents: m.events,
+						milestoneEvents: mm,
 						lastReceivedSeq: Math.max(s.lastReceivedSeq, m.lastSeq, seedSeq),
 					} as Partial<S>;
 				});
@@ -218,8 +253,10 @@ export function createRunHelpers<S extends RunSlice>(acc: StoreAccessor<S>) {
 				}
 				acc.set((s) => {
 					const m = mergeSseEvents(s.sseEvents, batch);
+					const mm = mergeMilestoneEvents(s.milestoneEvents, batch);
 					return {
 						sseEvents: m.events,
+						milestoneEvents: mm,
 						lastReceivedSeq: Math.max(s.lastReceivedSeq, m.lastSeq),
 						...(failed
 							? { lastProblem: runFailedToProblem(runId, failed.payload) }
@@ -249,26 +286,10 @@ export function createRunHelpers<S extends RunSlice>(acc: StoreAccessor<S>) {
 									.catch(() => undefined);
 							}
 							if (st.status === "COMPLETED") {
-								void api
-									.getOntologyBundle(pid, ac.signal)
-									.then((b) => {
-										if (!ac.signal.aborted)
-											acc.set({ ontologyBundle: b } as Partial<S>);
-									})
-									.catch(() => undefined);
 								if (step === "step6") {
-									void Promise.all([
-										api.getProject(pid, ac.signal),
-										api.getVaultIr(pid, ac.signal),
-									])
-										.then(([p, ir]) => {
-											if (!ac.signal.aborted)
-												acc.set({
-													activeProject: p,
-													vaultIr: ir,
-												} as Partial<S>);
-										})
-										.catch(() => undefined);
+									refreshStep6PostFinish(pid, runId);
+								} else {
+									refreshStep4PostFinish(pid);
 								}
 							}
 						})
@@ -318,8 +339,10 @@ export function createRunHelpers<S extends RunSlice>(acc: StoreAccessor<S>) {
 					const missed = await fetchAllRunLogs(pid, runId, s.lastReceivedSeq);
 					acc.set((cur) => {
 						const m = mergeSseEvents(cur.sseEvents, missed);
+						const mm = mergeMilestoneEvents(cur.milestoneEvents, missed);
 						return {
 							sseEvents: m.events,
+							milestoneEvents: mm,
 							lastReceivedSeq: Math.max(cur.lastReceivedSeq, m.lastSeq),
 						} as Partial<S>;
 					});

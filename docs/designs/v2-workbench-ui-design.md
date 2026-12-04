@@ -6,6 +6,9 @@
 *   **Companion Specifications:** [`v2-clean-sheet-architecture.md`](v2-clean-sheet-architecture.md) · [`DESIGN.md`](../../DESIGN.md) · [`SITEMAP.md`](SITEMAP.md)
 
 > [!NOTE]
+> **2026-12-04 Supersession ([`app-e2e-experience-redesign.md`](app-e2e-experience-redesign.md)):** The `7-Step` wizard + standalone `DV Schema Explorer` layout below has been consolidated into the **4-Stage Workbench** (`Projects Landing`, `Project Hub`, `Stage 1 Setup & Data`, `Stage 2 Business Concepts`, `Stage 3 Vault Model & Proof` [with embedded `Z0–Z4` Zone Explorer, Rule Scorecard, Fragility & Sample-Row Proof], `Stage 4 Compile & Export`), unified topbar (`Workspace`, `Runs`, `Guide`, `Settings`), and built-in offline `/guide?tab=intro|whitepaper`. See [`app-e2e-experience-redesign.md`](app-e2e-experience-redesign.md) for the active UI specification.
+
+> [!NOTE]
 > **2026-11-26 Amendment ([`harness-readiness-and-cli-parity-design.md`](harness-readiness-and-cli-parity-design.md)):** Settings Hub readiness cards (`<HarnessReadinessCard />`), 4-tier header `Readiness` pill (`Action Needed`, `Steward Review`, `Unverified`, `Ready`), `<RemediationList />`, user-global `"opendv"` keyring scoping, `65 -> 70` `/api/v1` endpoints, and Step 4/6 launch snapshot initialization are governed by the approved amendment specification.
 
 ---

@@ -681,6 +681,150 @@
       ]
     },
     {
+      "help": "List paginated Graph A concepts or Extracted Evidence inbox.",
+      "http_method": "GET",
+      "http_route": "/api/v1/projects/{project_id}/ontology/concepts",
+      "options": [
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--project",
+          "help": "Project identifier.",
+          "name": "project",
+          "required": true,
+          "short": null,
+          "type": "string"
+        },
+        {
+          "choices": null,
+          "default": "committed",
+          "flag": "--layer",
+          "help": "committed or staged.",
+          "name": "layer",
+          "required": false,
+          "short": null,
+          "type": "string"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--q",
+          "help": "Search query.",
+          "name": "q",
+          "required": false,
+          "short": null,
+          "type": "string"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--cluster",
+          "help": "Filter by domain cluster.",
+          "name": "cluster",
+          "required": false,
+          "short": null,
+          "type": "string"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--source-origin",
+          "help": "structured, unstructured, or mixed.",
+          "name": "source_origin",
+          "required": false,
+          "short": null,
+          "type": "string"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--grounding",
+          "help": "fibo, glossary, inferred, or mixed.",
+          "name": "grounding",
+          "required": false,
+          "short": null,
+          "type": "string"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--tier",
+          "help": "Filter by confidence tier.",
+          "name": "tier",
+          "required": false,
+          "short": null,
+          "type": "string"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--locked",
+          "help": "Filter by evolution lock state.",
+          "name": "locked",
+          "required": false,
+          "short": null,
+          "type": "boolean"
+        },
+        {
+          "choices": null,
+          "default": 50,
+          "flag": "--limit",
+          "help": "Page size (1..200).",
+          "name": "limit",
+          "required": false,
+          "short": null,
+          "type": "integer"
+        },
+        {
+          "choices": null,
+          "default": 0,
+          "flag": "--offset",
+          "help": "Pagination offset.",
+          "name": "offset",
+          "required": false,
+          "short": null,
+          "type": "integer"
+        }
+      ],
+      "path": [
+        "ontology",
+        "concepts",
+        "list"
+      ]
+    },
+    {
+      "help": "Inspect a single ontology concept detail, citations, bindings, and scoped YAML.",
+      "http_method": "GET",
+      "http_route": "/api/v1/projects/{project_id}/ontology/concepts/{concept_uri}",
+      "options": [
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--concept-uri",
+          "help": "Target concept URI.",
+          "name": "concept_uri",
+          "required": true,
+          "short": null,
+          "type": "argument:string"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--project",
+          "help": "Project identifier.",
+          "name": "project",
+          "required": true,
+          "short": null,
+          "type": "string"
+        }
+      ],
+      "path": [
+        "ontology",
+        "concepts",
+        "show"
+      ]
+    },
+    {
       "help": "Start Step 4 ontology construction discovery run.",
       "http_method": "POST",
       "http_route": "/api/v1/projects/{project_id}/ontology/construct",
@@ -3720,6 +3864,211 @@
       ]
     },
     {
+      "help": "List paginated Data Vault Z0-Z4 entities.",
+      "http_method": "GET",
+      "http_route": "/api/v1/projects/{project_id}/vault/entities",
+      "options": [
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--project",
+          "help": "Project identifier.",
+          "name": "project",
+          "required": true,
+          "short": null,
+          "type": "string"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--zone",
+          "help": "Z0..Z4 filter.",
+          "name": "zone",
+          "required": false,
+          "short": null,
+          "type": "string"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--role",
+          "help": "DV entity role filter.",
+          "name": "role",
+          "required": false,
+          "short": null,
+          "type": "string"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--cluster",
+          "help": "Cluster filter.",
+          "name": "cluster",
+          "required": false,
+          "short": null,
+          "type": "string"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--q",
+          "help": "Search query.",
+          "name": "q",
+          "required": false,
+          "short": null,
+          "type": "string"
+        },
+        {
+          "choices": null,
+          "default": false,
+          "flag": "--wave-only",
+          "help": "Current wave changes only.",
+          "name": "wave_only",
+          "required": false,
+          "short": null,
+          "type": "boolean"
+        },
+        {
+          "choices": null,
+          "default": 50,
+          "flag": "--limit",
+          "help": "Page size (1..200).",
+          "name": "limit",
+          "required": false,
+          "short": null,
+          "type": "integer"
+        },
+        {
+          "choices": null,
+          "default": 0,
+          "flag": "--offset",
+          "help": "Pagination offset.",
+          "name": "offset",
+          "required": false,
+          "short": null,
+          "type": "integer"
+        }
+      ],
+      "path": [
+        "vault",
+        "entities",
+        "list"
+      ]
+    },
+    {
+      "help": "Inspect one Data Vault entity with plain-English explainer and scoped DDL/DML.",
+      "http_method": "GET",
+      "http_route": "/api/v1/projects/{project_id}/vault/entities/{entity_name}",
+      "options": [
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--entity-name",
+          "help": "Target Vault entity name.",
+          "name": "entity_name",
+          "required": true,
+          "short": null,
+          "type": "argument:string"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--project",
+          "help": "Project identifier.",
+          "name": "project",
+          "required": true,
+          "short": null,
+          "type": "string"
+        },
+        {
+          "choices": null,
+          "default": "duckdb",
+          "flag": "--dialect",
+          "help": "Target SQL dialect.",
+          "name": "dialect",
+          "required": false,
+          "short": null,
+          "type": "string"
+        }
+      ],
+      "path": [
+        "vault",
+        "entities",
+        "show"
+      ]
+    },
+    {
+      "help": "Inspect deterministic Tier-A constraint fragility and EVO-01..08 guarantees.",
+      "http_method": "GET",
+      "http_route": "/api/v1/projects/{project_id}/vault/fragility",
+      "options": [
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--project",
+          "help": "Project identifier.",
+          "name": "project",
+          "required": true,
+          "short": null,
+          "type": "string"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--category",
+          "help": "Fragility category filter.",
+          "name": "category",
+          "required": false,
+          "short": null,
+          "type": "string"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--entity",
+          "help": "Entity name filter.",
+          "name": "entity",
+          "required": false,
+          "short": null,
+          "type": "string"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--q",
+          "help": "Search query.",
+          "name": "q",
+          "required": false,
+          "short": null,
+          "type": "string"
+        },
+        {
+          "choices": null,
+          "default": 50,
+          "flag": "--limit",
+          "help": "Page size (1..200).",
+          "name": "limit",
+          "required": false,
+          "short": null,
+          "type": "integer"
+        },
+        {
+          "choices": null,
+          "default": 0,
+          "flag": "--offset",
+          "help": "Pagination offset.",
+          "name": "offset",
+          "required": false,
+          "short": null,
+          "type": "integer"
+        }
+      ],
+      "path": [
+        "vault",
+        "fragility"
+      ]
+    },
+    {
       "help": "Submit decision answers on a Step 6 HOLD_CHECKPOINTED run.",
       "http_method": "POST",
       "http_route": "/api/v1/projects/{project_id}/runs/{rid}/decisions",
@@ -3862,6 +4211,87 @@
       ]
     },
     {
+      "help": "Inspect bounded 3-hop Source -> Concept -> DV Entity lineage and triage gaps.",
+      "http_method": "GET",
+      "http_route": "/api/v1/projects/{project_id}/vault/lineage",
+      "options": [
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--project",
+          "help": "Project identifier.",
+          "name": "project",
+          "required": true,
+          "short": null,
+          "type": "string"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--focus-entity",
+          "help": "Focus entity name.",
+          "name": "focus_entity",
+          "required": false,
+          "short": null,
+          "type": "string"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--q",
+          "help": "Search query.",
+          "name": "q",
+          "required": false,
+          "short": null,
+          "type": "string"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--zone",
+          "help": "Zone Z0..Z4 filter.",
+          "name": "zone",
+          "required": false,
+          "short": null,
+          "type": "string"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--cluster",
+          "help": "Cluster filter.",
+          "name": "cluster",
+          "required": false,
+          "short": null,
+          "type": "string"
+        },
+        {
+          "choices": null,
+          "default": 50,
+          "flag": "--limit",
+          "help": "Page size (1..200).",
+          "name": "limit",
+          "required": false,
+          "short": null,
+          "type": "integer"
+        },
+        {
+          "choices": null,
+          "default": 0,
+          "flag": "--offset",
+          "help": "Pagination offset.",
+          "name": "offset",
+          "required": false,
+          "short": null,
+          "type": "integer"
+        }
+      ],
+      "path": [
+        "vault",
+        "lineage"
+      ]
+    },
+    {
       "help": "Fetch persisted JSONL run observability events.",
       "http_method": "GET",
       "http_route": "/api/v1/projects/{project_id}/runs/{rid}/logs",
@@ -3910,6 +4340,168 @@
       "path": [
         "vault",
         "logs"
+      ]
+    },
+    {
+      "help": "Execute bounded :memory: DuckDB Z0->Z4 Sample-Row Proof trace.",
+      "http_method": "POST",
+      "http_route": "/api/v1/projects/{project_id}/vault/sample-proof",
+      "options": [
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--project",
+          "help": "Project identifier.",
+          "name": "project",
+          "required": true,
+          "short": null,
+          "type": "string"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--wave",
+          "help": "Target wave identifier.",
+          "name": "wave",
+          "required": false,
+          "short": null,
+          "type": "string"
+        },
+        {
+          "choices": null,
+          "default": "entity",
+          "flag": "--scope-type",
+          "help": "entity or cluster.",
+          "name": "scope_type",
+          "required": false,
+          "short": null,
+          "type": "string"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--focus-entity",
+          "help": "Focus entity name.",
+          "name": "focus_entity",
+          "required": false,
+          "short": null,
+          "type": "string"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--cluster",
+          "help": "Cluster filter for cluster scope.",
+          "name": "cluster",
+          "required": false,
+          "short": null,
+          "type": "string"
+        },
+        {
+          "choices": null,
+          "default": 15,
+          "flag": "--max-rows",
+          "help": "Rows per table (1..15).",
+          "name": "max_rows",
+          "required": false,
+          "short": null,
+          "type": "integer"
+        },
+        {
+          "choices": null,
+          "default": 20,
+          "flag": "--max-tables",
+          "help": "Tables in slice (1..20).",
+          "name": "max_tables",
+          "required": false,
+          "short": null,
+          "type": "integer"
+        },
+        {
+          "choices": null,
+          "default": "real_masked",
+          "flag": "--mode",
+          "help": "real_masked or synthetic.",
+          "name": "mode",
+          "required": false,
+          "short": null,
+          "type": "string"
+        }
+      ],
+      "path": [
+        "vault",
+        "sample-proof"
+      ]
+    },
+    {
+      "help": "Inspect live symbolic V1-V5/V6b + wave-matched V6 Rule Scorecard.",
+      "http_method": "GET",
+      "http_route": "/api/v1/projects/{project_id}/vault/scorecard",
+      "options": [
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--project",
+          "help": "Project identifier.",
+          "name": "project",
+          "required": true,
+          "short": null,
+          "type": "string"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--status",
+          "help": "Rule status filter.",
+          "name": "status",
+          "required": false,
+          "short": null,
+          "type": "string"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--gate",
+          "help": "Gate V1..V6b filter.",
+          "name": "gate",
+          "required": false,
+          "short": null,
+          "type": "string"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--q",
+          "help": "Search query.",
+          "name": "q",
+          "required": false,
+          "short": null,
+          "type": "string"
+        },
+        {
+          "choices": null,
+          "default": 50,
+          "flag": "--limit",
+          "help": "Page size (1..200).",
+          "name": "limit",
+          "required": false,
+          "short": null,
+          "type": "integer"
+        },
+        {
+          "choices": null,
+          "default": 0,
+          "flag": "--offset",
+          "help": "Pagination offset.",
+          "name": "offset",
+          "required": false,
+          "short": null,
+          "type": "integer"
+        }
+      ],
+      "path": [
+        "vault",
+        "scorecard"
       ]
     },
     {

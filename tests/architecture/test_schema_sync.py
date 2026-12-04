@@ -35,7 +35,7 @@ def test_v2_contracts_match_exporters() -> None:
     live_spec = build_cli_spec()
     assert spec == live_spec
     cmd_paths = {" ".join(cmd["path"]) for cmd in spec["subcommands"]}
-    assert len(cmd_paths) == 76
+    assert len(cmd_paths) == 84
     assert {
         "project init",
         "project verify",
@@ -43,12 +43,33 @@ def test_v2_contracts_match_exporters() -> None:
         "project lease release",
         "source attach",
         "ontology construct",
+        "ontology concepts list",
+        "ontology concepts show",
         "vault build",
+        "vault entities list",
+        "vault entities show",
+        "vault lineage",
+        "vault scorecard",
+        "vault fragility",
+        "vault sample-proof",
         "storage compile",
         "mcp serve",
         "doctor",
         "serve",
     }.issubset(cmd_paths)
+    by_path = {" ".join(cmd["path"]): cmd for cmd in spec["subcommands"]}
+    for vis_cmd in (
+        "ontology concepts list",
+        "ontology concepts show",
+        "vault entities list",
+        "vault entities show",
+        "vault lineage",
+        "vault scorecard",
+        "vault fragility",
+        "vault sample-proof",
+    ):
+        assert by_path[vis_cmd]["http_method"] in ("GET", "POST")
+        assert by_path[vis_cmd]["http_route"]
     assert "settings project-set" not in cmd_paths
 
 

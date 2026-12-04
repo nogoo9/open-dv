@@ -264,6 +264,19 @@ class LoopbackAndContentTypeMiddleware:
             nonlocal response_started
             if message["type"] == "http.response.start":
                 response_started = True
+                raw_hdrs = list(message.get("headers") or ())
+                hdr_dict = {k.lower(): v for k, v in raw_hdrs}
+                ctype = hdr_dict.get(b"content-type", b"").decode("latin-1").lower()
+                if ctype.startswith("text/html") and b"content-security-policy" not in hdr_dict:
+                    raw_hdrs.append(
+                        (
+                            b"content-security-policy",
+                            b"default-src 'self'; script-src 'self'; worker-src 'self'; "
+                            b"style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
+                            b"object-src 'none'; base-uri 'self'; frame-ancestors 'none'",
+                        )
+                    )
+                    message = {**message, "headers": raw_hdrs}
             await send(message)
 
         try:

@@ -40,8 +40,10 @@ export function SourceRecoveryDialogs({
 	onClose,
 	onUpdated,
 }: SourceRecoveryDialogsProps) {
-	const { navigate, setDirtyFlag, setMissingSecretRefs, missingSecretRefs } =
-		useProjectStore();
+	const navigate = useProjectStore((s) => s.navigate);
+	const setDirtyFlag = useProjectStore((s) => s.setDirtyFlag);
+	const setMissingSecretRefs = useProjectStore((s) => s.setMissingSecretRefs);
+	const missingSecretRefs = useProjectStore((s) => s.missingSecretRefs);
 	const dlgRef = useRef<HTMLDialogElement>(null);
 	const closeRef = useRef<() => void>(() => undefined);
 	const titleId = useId();
@@ -93,9 +95,16 @@ export function SourceRecoveryDialogs({
 			setLoading(true);
 			setPreview(null);
 			void api
-				.listTablesIndex(projectId)
-				.then(async (idx) => {
-					const m = idx.filter((t) => t.source_id === source.source_id);
+				.listTablesIndexPage(projectId, {
+					source_id: source.source_id,
+					limit: 50,
+					offset: 0,
+				})
+				.then(async (page) => {
+					const items = Array.isArray(page)
+						? (page as import("../api/openapi").TableIndexEntry[])
+						: page.items;
+					const m = items.filter((t) => t.source_id === source.source_id);
 					setTables(m);
 					setTid(m[0]?.table_id ?? null);
 					if (m[0])
@@ -345,11 +354,11 @@ export function SourceRecoveryDialogs({
 								onClick={() => {
 									onClose();
 									navigate(
-										`/projects/${encodeURIComponent(projectId)}/step/3?sub=3b`,
+										`/projects/${encodeURIComponent(projectId)}/setup?tab=scan`,
 									);
 								}}
 							>
-								Inspect Pages in Step 3b →
+								Inspect Pages in Scan View →
 							</button>
 						</div>
 					</div>

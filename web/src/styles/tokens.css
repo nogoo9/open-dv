@@ -168,6 +168,9 @@ a {
 	}
 }
 
+dialog:not([open]) {
+	display: none !important;
+}
 dialog:modal {
 	padding: 0;
 	border: 0;
@@ -449,6 +452,7 @@ button:disabled {
 	flex-wrap: wrap;
 }
 
+.card,
 .card-subtle,
 .card-cream,
 .card-selected,
@@ -481,6 +485,7 @@ button:disabled {
 }
 .card-dark-inner {
 	background: var(--surface-dark-soft);
+	color: var(--on-dark);
 	border: 1px solid var(--dark-divider);
 	border-radius: var(--radius-md);
 	padding: 10px 12px;
@@ -496,6 +501,7 @@ button:disabled {
 	border: 1px solid var(--hairline-strong);
 	background: var(--surface-card);
 	color: var(--ink);
+	max-width: 100%;
 	white-space: nowrap;
 }
 .pill-dark {
@@ -573,9 +579,16 @@ button:disabled {
 	align-items: start;
 }
 .split-grid > *,
+.guide-grid > *,
+.grid-2 > *,
+.grid-3 > *,
+.stack-xs > *,
+.stack-lg > *,
 .stack-md > *,
 .stack-sm > *,
-.row > * {
+.row > *,
+.wb-main > *,
+.wb-shell > * {
 	min-width: 0;
 	max-width: 100%;
 }
@@ -766,14 +779,42 @@ button:disabled {
 		padding-inline: 14px;
 	}
 }
+.guide-grid {
+	display: grid;
+	grid-template-columns: minmax(200px, 240px) minmax(0, 1fr);
+	gap: 20px;
+	align-items: start;
+}
+.explorer-grid {
+	display: grid;
+	grid-template-columns: minmax(240px, 340px) minmax(0, 1fr);
+	gap: 14px;
+	align-items: start;
+}
+.guide-toc {
+	position: sticky;
+	top: 72px;
+}
+
 @media (max-width: 767px) {
 	.desktop-only {
 		display: none !important;
 	}
 	.split-grid,
+	.guide-grid,
+	.explorer-grid,
 	.grid-2,
 	.grid-3 {
 		grid-template-columns: 1fr !important;
+	}
+	.guide-toc {
+		position: static !important;
+	}
+	.btn,
+	.pill {
+		white-space: normal;
+		text-align: left;
+		line-height: 1.25;
 	}
 	button,
 	.btn,
@@ -785,4 +826,69 @@ button:disabled {
 	.select {
 		min-height: 40px;
 	}
+}
+
+/* Additions for App E2E Experience Redesign (/guide, Stage 1-4 badges, dialogs) */
+dialog:not([open]) {
+	display: none !important;
+}
+dialog:modal {
+	overscroll-behavior: contain;
+	border: 1px solid var(--hairline-strong);
+	border-radius: var(--radius-lg);
+	background: var(--canvas);
+	color: var(--ink);
+	box-shadow: var(--shadow-dialog);
+	padding: 18px 20px;
+	max-width: min(560px, 92dvw);
+}
+dialog::backdrop {
+	overflow: hidden;
+	overscroll-behavior: contain;
+	background: rgba(20, 20, 19, 0.42);
+}
+.stack-lg {
+	display: flex;
+	flex-direction: column;
+	gap: 16px;
+}
+.stack-xs {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+}
+.text-xs {
+	font-size: 11px;
+}
+.code-block {
+	background: var(--surface-dark);
+	color: var(--on-dark);
+	border-radius: var(--radius-md);
+	padding: 12px 14px;
+	overflow-x: auto;
+	font-size: 12px;
+	line-height: 1.5;
+	margin: 0;
+}
+mark.cite-mark {
+	background: #fce4b8;
+	color: var(--ink);
+	padding: 0 3px;
+	border-radius: 3px;
+}
+.zone-chip {
+	display: inline-flex;
+	align-items: center;
+	gap: 5px;
+	padding: 4px 10px;
+	border-radius: 9999px;
+	border: 1px solid var(--hairline-strong);
+	background: var(--canvas);
+	color: var(--body-strong);
+	font: 500 12px / 1.2 var(--font-sans);
+}
+.zone-chip[aria-pressed="true"] {
+	background: var(--surface-dark);
+	color: var(--on-dark);
+	border-color: var(--surface-dark);
 }

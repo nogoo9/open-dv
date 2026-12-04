@@ -286,13 +286,15 @@ export function RunExplorerPage() {
 							className="btn btn-secondary btn-sm"
 							onClick={() =>
 								navigate(
-									`/projects/${encodeURIComponent(pid)}/step/${
-										inspectedRun.step === "step4" ? "4" : "6"
+									`/projects/${encodeURIComponent(pid)}/${
+										inspectedRun.step === "step4"
+											? "concepts?tab=explorer"
+											: "vault?tab=model"
 									}`,
 								)
 							}
 						>
-							Open {inspectedRun.step.toUpperCase()} →
+							Open {inspectedRun.step === "step4" ? "Stage 2" : "Stage 3"} →
 						</button>
 					)}
 				</div>

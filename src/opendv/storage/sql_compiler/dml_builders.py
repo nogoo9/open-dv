@@ -439,5 +439,7 @@ __all__ = [
     "build_link_seed_dml",
     "build_pit_bridge_dml",
     "build_ref_seed_dml",
+    "build_sat_ghost_dml",
+    "build_sat_load_dml",
     "compile_full_dml",
 ]

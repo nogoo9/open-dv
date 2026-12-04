@@ -43,6 +43,15 @@ export interface SettingsProviderTabProps {
 	onChangeDraft: (next: WorkspaceSettings) => void;
 }
 
+const sameOverrides = (
+	a?: Record<string, string> | null,
+	b?: Record<string, string> | null,
+): boolean => {
+	const ea = Object.entries(a ?? {}).sort(([k1], [k2]) => k1.localeCompare(k2));
+	const eb = Object.entries(b ?? {}).sort(([k1], [k2]) => k1.localeCompare(k2));
+	return JSON.stringify(ea) === JSON.stringify(eb);
+};
+
 export function SettingsProviderTab({
 	draft,
 	agents,
@@ -51,7 +60,9 @@ export function SettingsProviderTab({
 	onChangeDraft,
 }: SettingsProviderTabProps) {
 	const settings = useProjectStore((s) => s.settings);
+	const activeProject = useProjectStore((s) => s.activeProject);
 	const setSettings = useProjectStore((s) => s.setSettings);
+	const setActiveProject = useProjectStore((s) => s.setActiveProject);
 	const setLastProblem = useProjectStore((s) => s.setLastProblem);
 	const announce = useProjectStore((s) => s.announce);
 	const modelListId = useId();
@@ -59,6 +70,64 @@ export function SettingsProviderTab({
 	const [providerSwitchPrompt, setProviderSwitchPrompt] =
 		useState<HarnessProvider | null>(null);
 	const [revokingRoot, setRevokingRoot] = useState<string | null>(null);
+	const [syncingProject, setSyncingProject] = useState(false);
+
+	const setModelOverride = (target: string, raw: string) => {
+		const next = { ...(draft.model_overrides ?? {}) };
+		const cleaned = raw.trim();
+		if (cleaned) {
+			next[target] = cleaned;
+		} else {
+			delete next[target];
+		}
+		onChangeDraft({ ...draft, model_overrides: next });
+	};
+
+	const effectiveV7Tier =
+		draft.cegar_policy === "strict" ? "FRONTIER_CRITIC" : draft.v7_critic_tier;
+	const projectSnapshotOutOfSync = Boolean(
+		activeProject &&
+			(activeProject.settings_snapshot.harness_provider !==
+				draft.harness_provider ||
+				activeProject.settings_snapshot.v7_critic_tier !== effectiveV7Tier ||
+				!sameOverrides(
+					activeProject.settings_snapshot.model_overrides,
+					draft.model_overrides,
+				)),
+	);
+
+	const applyToActiveProject = async () => {
+		if (!activeProject || syncingProject) return;
+		setSyncingProject(true);
+		try {
+			const nextOvr = draft.model_overrides ?? {};
+			const prevOvr = activeProject.settings_snapshot.model_overrides ?? {};
+			const ovrKeys = Object.keys(nextOvr);
+			let modelOverridesPatch: Record<string, string | null> | null = null;
+			if (ovrKeys.length > 0) {
+				modelOverridesPatch = { ...nextOvr };
+				for (const oldKey of Object.keys(prevOvr)) {
+					if (!(oldKey in nextOvr)) {
+						modelOverridesPatch[oldKey] = null;
+					}
+				}
+			}
+			const updated = await api.patchProjectSettings(activeProject.project_id, {
+				harness_provider: draft.harness_provider,
+				v7_critic_tier: effectiveV7Tier,
+				model_overrides: modelOverridesPatch,
+			});
+			setActiveProject(updated);
+			announce(
+				"polite",
+				`Applied harness & model settings to ${activeProject.project_id}`,
+			);
+		} catch (err) {
+			setLastProblem(parseProblemDetails(err));
+		} finally {
+			setSyncingProject(false);
+		}
+	};
 
 	const selectProvider = (nextProv: HarnessProvider) => {
 		if (nextProv === draft.harness_provider) return;
@@ -145,6 +214,28 @@ export function SettingsProviderTab({
 						</button>
 					</div>
 				</div>
+			)}
+
+			{projectSnapshotOutOfSync && activeProject && (
+				<output className="callout-amber row-between">
+					<span>
+						Active project{" "}
+						<strong className="mono">{activeProject.project_id}</strong> uses
+						its own snapshot (
+						<span className="mono">
+							{activeProject.settings_snapshot.harness_provider}
+						</span>
+						). Apply these provider &amp; model settings to it?
+					</span>
+					<button
+						type="button"
+						className="btn btn-secondary btn-sm"
+						disabled={syncingProject}
+						onClick={() => void applyToActiveProject()}
+					>
+						{syncingProject ? "Applying..." : "Apply to Active Project"}
+					</button>
+				</output>
 			)}
 
 			<HarnessReadinessCard
@@ -298,7 +389,17 @@ export function SettingsProviderTab({
 			</div>
 
 			<section className="card-subtle stack-sm">
-				<h2 className="h2-serif">Agent Model Matrix</h2>
+				<div className="row-between">
+					<h2 className="h2-serif">Agent Model Matrix</h2>
+					<button
+						type="button"
+						className="btn btn-secondary btn-sm"
+						disabled={Object.keys(draft.model_overrides ?? {}).length === 0}
+						onClick={() => onChangeDraft({ ...draft, model_overrides: {} })}
+					>
+						Clear All Overrides
+					</button>
+				</div>
 				<datalist id={modelListId}>
 					{modelOptions.map((m) => (
 						<option key={m.id} value={m.id}>
@@ -306,6 +407,56 @@ export function SettingsProviderTab({
 						</option>
 					))}
 				</datalist>
+				<div className="grid-2">
+					{(
+						[
+							[
+								"FRONTIER_CRITIC",
+								"Frontier Critic Tier Default",
+								modelOptions[0]?.id,
+							],
+							[
+								"STANDARD_WORKER",
+								"Standard Worker Tier Default",
+								modelOptions[1]?.id,
+							],
+						] as const
+					).map(([tierKey, tierTitle, defaultModel]) => {
+						const tierVal = draft.model_overrides?.[tierKey] ?? "";
+						return (
+							<label key={tierKey} className="field-col card-cream">
+								<span className="field-label">
+									{tierTitle} (<code className="mono">{tierKey}</code>)
+								</span>
+								<div className="row">
+									<input
+										type="text"
+										list={modelListId}
+										className="input mono"
+										style={{ flex: "1 1 180px" }}
+										aria-label={`Model override for ${tierKey}`}
+										placeholder={
+											defaultModel
+												? `Default: ${defaultModel}`
+												: `Default (${tierKey})`
+										}
+										value={tierVal}
+										onChange={(e) => setModelOverride(tierKey, e.target.value)}
+									/>
+									{tierVal && (
+										<button
+											type="button"
+											className="btn btn-sm"
+											onClick={() => setModelOverride(tierKey, "")}
+										>
+											Clear
+										</button>
+									)}
+								</div>
+							</label>
+						);
+					})}
+				</div>
 				<div className="table-scroll-region">
 					<table className="responsive-table">
 						<thead>
@@ -336,6 +487,8 @@ export function SettingsProviderTab({
 								const placeholder = inherited
 									? `Inherited (${effectiveTier}): ${inherited}`
 									: `Default (${effectiveTier})`;
+								const agentOverride =
+									draft.model_overrides?.[ag.agent_id] ?? "";
 								return (
 									<tr key={ag.agent_id}>
 										<th scope="row">
@@ -349,23 +502,29 @@ export function SettingsProviderTab({
 											<span className="pill">{tierLabel}</span>
 										</td>
 										<td data-label="Model Override">
-											<input
-												type="text"
-												list={modelListId}
-												className="input mono"
-												aria-label={`Model override for ${ag.agent_id}`}
-												placeholder={placeholder}
-												value={draft.model_overrides?.[ag.agent_id] ?? ""}
-												onChange={(e) => {
-													const next = { ...(draft.model_overrides ?? {}) };
-													if (e.target.value.trim()) {
-														next[ag.agent_id] = e.target.value.trim();
-													} else {
-														delete next[ag.agent_id];
+											<div className="row">
+												<input
+													type="text"
+													list={modelListId}
+													className="input mono"
+													style={{ flex: "1 1 180px" }}
+													aria-label={`Model override for ${ag.agent_id}`}
+													placeholder={placeholder}
+													value={agentOverride}
+													onChange={(e) =>
+														setModelOverride(ag.agent_id, e.target.value)
 													}
-													onChangeDraft({ ...draft, model_overrides: next });
-												}}
-											/>
+												/>
+												{agentOverride && (
+													<button
+														type="button"
+														className="btn btn-sm"
+														onClick={() => setModelOverride(ag.agent_id, "")}
+													>
+														Clear
+													</button>
+												)}
+											</div>
 										</td>
 									</tr>
 								);

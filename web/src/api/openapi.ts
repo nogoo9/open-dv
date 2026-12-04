@@ -1,4 +1,7 @@
 import type { components } from "./types.generated";
+import { VISIBILITY_ROUTES } from "./visibilityTypes";
+
+export * from "./visibilityTypes";
 
 type S = components["schemas"];
 
@@ -196,6 +199,7 @@ export const API_ROUTES = {
 	documentPages: `${P}/evidence/documents/{did}/pages`,
 	approveScan: `${P}/evidence/documents/{did}/approve-scan`,
 	conceptMemory: `${P}/evidence/concept-memory`,
+	...VISIBILITY_ROUTES,
 	ontology: `${P}/ontology`,
 	ontologyConstruct: `${P}/ontology/construct`,
 	ontologyRun: `${P}/ontology/runs/{rid}`,
@@ -315,150 +319,6 @@ export function inferUploadKind(filename: string): UploadSourceKind | null {
 				filename.slice(dot).toLowerCase()
 			] ?? null);
 }
-
-export interface StaticTargetMeta {
-	readonly target_id:
-		| "duckdb_local"
-		| "databricks_uc"
-		| "snowflake"
-		| "postgres"
-		| "bigquery"
-		| "sqlserver_fabric"
-		| "redshift"
-		| "clickhouse"
-		| "iceberg"
-		| "parquet"
-		| "dbt";
-	readonly display_name: string;
-	readonly verification_tier:
-		| "RUNTIME_VERIFIED"
-		| "SYNTAX_AND_CONTRACT_CHECKED";
-	readonly max_ident_bytes: number;
-	readonly supports_migrate: boolean;
-	readonly supports_regen: boolean;
-	readonly summary: string;
-}
-
-export const STATIC_11_TARGETS: readonly StaticTargetMeta[] = (
-	[
-		[
-			"duckdb_local",
-			"DuckDB Local",
-			1,
-			255,
-			1,
-			1,
-			"Local embedded SQL + oracle parity",
-		],
-		[
-			"databricks_uc",
-			"Databricks Unity Catalog",
-			0,
-			255,
-			0,
-			0,
-			"Delta Lake MERGE",
-		],
-		["snowflake", "Snowflake", 0, 255, 0, 0, "MERGE WHEN NOT MATCHED"],
-		["postgres", "PostgreSQL", 0, 63, 0, 0, "max ident 63 B · ON CONFLICT"],
-		["bigquery", "BigQuery", 0, 300, 0, 0, "max ident 300 B"],
-		[
-			"sqlserver_fabric",
-			"SQL Server / Fabric",
-			0,
-			128,
-			0,
-			0,
-			"max ident 128 B · Latin1_General_100_BIN2_UTF8",
-		],
-		[
-			"redshift",
-			"Amazon Redshift",
-			0,
-			127,
-			0,
-			0,
-			"max ident 127 B · LEFT ANTI JOIN",
-		],
-		["clickhouse", "ClickHouse", 0, 255, 0, 0, "MergeTree · join_use_nulls=1"],
-		["iceberg", "Apache Iceberg", 0, 255, 0, 0, "v2 table metadata"],
-		["parquet", "Apache Parquet", 1, 255, 1, 0, "RUNTIME_VERIFIED ZSTD"],
-		["dbt", "dbt (automate_dv)", 0, 255, 0, 0, "automate_dv 0.11.x"],
-	] as const
-).map(([target_id, display_name, rt, max_ident_bytes, mig, reg, summary]) => ({
-	target_id,
-	display_name,
-	verification_tier: rt ? "RUNTIME_VERIFIED" : "SYNTAX_AND_CONTRACT_CHECKED",
-	max_ident_bytes,
-	supports_migrate: Boolean(mig),
-	supports_regen: Boolean(reg),
-	summary,
-}));
-
-export const FORBIDDEN_GUIDED_JARGON =
-	/(?<![A-Za-z0-9])(DV-(?:STR|DYN|COL|AST|EVO|AP|G)-\d*|ONT-(?:AP|EVO)-\d+|ALG\.?\s*A\.[1-9][ab]?|EVAL-(?:AST|RUN|FMT)-\d+|(?:TRAP|BRK|KEY|TMP|INV|EVO)-\d+|BKCC|CDK|CEGAR|SQLGlot|Hash[\s_]*Diff|TIER_U3)(?![A-Za-z0-9])/i;
-
-export interface BudgetCaps {
-	readonly max_turns: number;
-	readonly max_tokens: number;
-	readonly timeout_seconds: number;
-}
-export const STEP4_DEFAULT_BUDGET: BudgetCaps = {
-	max_turns: 24,
-	max_tokens: 300_000,
-	timeout_seconds: 600,
-};
-export const CEGAR_POLICY_DEFAULTS: Record<
-	CegarPolicy,
-	BudgetCaps & {
-		readonly label: string;
-		readonly k_max: number;
-		readonly v7_floor: number | null;
-		readonly v7_tier_locked: boolean;
-		readonly v8_mode: "off" | "on_demand" | "auto";
-	}
-> = {
-	symbolic_only: {
-		label: "Checks Only",
-		k_max: 0,
-		v7_floor: null,
-		v7_tier_locked: false,
-		v8_mode: "off",
-		max_turns: 1,
-		max_tokens: 60_000,
-		timeout_seconds: 120,
-	},
-	fast: {
-		label: "Quick",
-		k_max: 2,
-		v7_floor: null,
-		v7_tier_locked: false,
-		v8_mode: "on_demand",
-		max_turns: 24,
-		max_tokens: 250_000,
-		timeout_seconds: 600,
-	},
-	balanced: {
-		label: "Balanced",
-		k_max: 4,
-		v7_floor: 90,
-		v7_tier_locked: false,
-		v8_mode: "auto",
-		max_turns: 40,
-		max_tokens: 500_000,
-		timeout_seconds: 1_200,
-	},
-	strict: {
-		label: "Strict",
-		k_max: 6,
-		v7_floor: 95,
-		v7_tier_locked: true,
-		v8_mode: "auto",
-		max_turns: 60,
-		max_tokens: 800_000,
-		timeout_seconds: 1_800,
-	},
-};
 
 export function isRunLiveStatus(s: RunStatus | undefined | null): boolean {
 	return s === "QUEUED" || s === "RUNNING" || s === "HOLD_REQUESTED";

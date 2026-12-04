@@ -349,10 +349,13 @@ async def probe_agy(
     binary_path: str,
     parent_env: Mapping[str, str],
     timeout_seconds: float = 30.0,
+    model_overrides: Mapping[str, str] | None = None,
     subprocess_exec_fn: SubprocessExecFn | None = None,
 ) -> Tier2ProbeOutcome:
     """Verify agy auth via a single bounded --print=Reply OK. inference ping."""
-    ping_model = resolve_model_for_agent("agy", "STANDARD_WORKER", env=parent_env).model_id
+    ping_model = resolve_model_for_agent(
+        "agy", "STANDARD_WORKER", model_overrides=model_overrides, env=parent_env
+    ).model_id
     argv = [
         binary_path,
         "--sandbox",

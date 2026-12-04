@@ -452,6 +452,7 @@ class HarnessReadinessService:
                 outcome = await probe_agy(
                     binary_path=ev.binary_path or "agy",
                     parent_env=parent_env,
+                    model_overrides=self._settings.load_settings().model_overrides,
                     subprocess_exec_fn=self._subprocess_exec_fn,
                 )
 

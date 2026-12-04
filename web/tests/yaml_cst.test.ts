@@ -66,8 +66,12 @@ const { createRoot } = await import("react-dom/client");
 const { createInitialOntologyState, useProjectStore } = await import(
 	"../src/store/projectStore"
 );
-const { Step5Explorer } = await import("../src/pages/Step5Explorer");
-const { checkYamlCstSyntax } = await import("../src/components/YamlCstEditor");
+const { BusinessConceptsPage } = await import(
+	"../src/pages/BusinessConceptsPage"
+);
+const { YamlCstEditor, checkYamlCstSyntax } = await import(
+	"../src/components/YamlCstEditor"
+);
 const { BipartiteGraphCanvas, extractIriTerminalLabel } = await import(
 	"../src/components/BipartiteGraphCanvas"
 );
@@ -179,6 +183,12 @@ function mount(node: React.ReactElement) {
 }
 
 const flush = () => new Promise((r) => setTimeout(r, 25));
+async function flushUntil(pred: () => boolean, maxMs = 500) {
+	const deadline = Date.now() + maxMs;
+	while (!pred() && Date.now() < deadline) {
+		await new Promise((r) => setTimeout(r, 15));
+	}
+}
 type HappyEl = ReturnType<typeof win.document.createElement>;
 const qEl = <T>(root: HappyEl, sel: string) =>
 	root.querySelector(sel) as unknown as T;
@@ -218,102 +228,115 @@ afterEach(() => {
 	});
 });
 
-describe("Track C Step 5 Explorer, YAML CST, 409 Rebase, Graph Builders & ExportImportModal", () => {
-	test("hydrates staged JSON/YAML on clean mount, stages/dismisses proposals orthogonally, and resets to baseWorkingOntology on discard", async () => {
+describe("Stage 2 BusinessConceptsPage, YamlCstEditor, Graph Builders & ExportImportModal", () => {
+	test("hydrates paginated committed concepts without eager /ontology fetch, queues edit ops, and resets on discard", async () => {
 		const fetched: string[] = [];
-		const stagedOnt = mkOnt({
-			concepts: [
-				...(mkOnt().concepts ?? []),
-				{
-					concept_uri: "urn:opendv:asset_management:ShareholderBallot",
-					concept_name: "ShareholderBallot",
-					description: "Staged candidate",
-					key_authority_tier: "TIER_2_ENTERPRISE_SOR",
-					attributes: [],
-				},
-			],
-		});
-		const bundle = mkBundle({
-			staged_candidates: [
-				{
-					candidate_id: "cand-1",
-					concept_uri: "urn:opendv:asset_management:ShareholderBallot",
-					concept_name: "ShareholderBallot",
-					grounding_path: "PATH_B1",
-					op_type: "AddConcept",
-					status: "WAIVED",
-				},
-			],
-		});
 		globalThis.fetch = (async (input: RequestInfo | URL) => {
 			const url = String(input);
 			fetched.push(url);
-			if (url.endsWith("/ontology"))
-				return new Response(JSON.stringify(bundle));
-			if (url.includes("ontology/export?format=yaml"))
+			if (url.includes("/ontology/concepts?")) {
 				return new Response(
-					"# Steward note\nontology_version: '1.0.0'\ndomain_namespace: asset_management\n",
+					JSON.stringify({
+						items: [
+							{
+								concept_uri: "urn:opendv:asset_management:Portfolio",
+								concept_name: "Portfolio",
+								key_tier: "TIER_2_ENTERPRISE_SOR",
+								grounding_source: "SEED_PACK",
+								cluster: "Core",
+								attribute_count: 1,
+								relationship_count: 0,
+								binding_count: 1,
+								is_locked: false,
+								description_preview: "Client portfolio",
+							},
+						],
+						page: { limit: 50, offset: 0, total: 1, has_more: false },
+						freshness: {
+							is_stale: false,
+							stale_reasons: [],
+							ontology_rev_id: "ont-1.0.0-11112222",
+							vault_ir_rev_id: null,
+						},
+					}),
 				);
-			if (url.includes("ontology/export?format=json&include_staged=true"))
-				return new Response(JSON.stringify(stagedOnt));
-			if (url.endsWith("/receipts")) return new Response("[]");
+			}
+			if (url.includes("/ontology/concepts/")) {
+				return new Response(
+					JSON.stringify({
+						summary: {
+							concept_uri: "urn:opendv:asset_management:Portfolio",
+							concept_name: "Portfolio",
+							key_tier: "TIER_2_ENTERPRISE_SOR",
+							grounding_source: "SEED_PACK",
+							cluster: "Core",
+							attribute_count: 1,
+							relationship_count: 0,
+							binding_count: 1,
+							is_locked: false,
+							description_preview: "Client portfolio",
+						},
+						description: "Client portfolio",
+						synonyms: [],
+						attributes: [],
+						relationships: [],
+						table_bindings: [],
+						document_citations: [],
+						neighbor_uris: [],
+						scoped_yaml: "concept_name: Portfolio\n",
+					}),
+				);
+			}
+			if (url.includes("/ontology/glossary")) {
+				return new Response(
+					JSON.stringify({
+						revision_etag: "etag-1",
+						terms: [],
+						approved_count: 0,
+						draft_count: 0,
+					}),
+				);
+			}
+			if (url.includes("/runs")) return new Response("[]");
 			return new Response("{}");
 		}) as unknown as typeof fetch;
 
 		useProjectStore.setState({
 			activeProject: mkProject(),
-			currentUrl: "/projects/am-ibor-2026/step/5?mode=1",
+			currentUrl: "/projects/am-ibor-2026/concepts?tab=explorer",
 		});
-		const { container, unmount } = mount(createElement(Step5Explorer));
+		const { container, unmount } = mount(createElement(BusinessConceptsPage));
+		await flushUntil(
+			() => container.textContent?.includes("Portfolio") ?? false,
+		);
+
+		expect(fetched.some((u) => u.includes("/ontology/concepts?"))).toBe(true);
+		expect(fetched.some((u) => u.endsWith("/ontology"))).toBe(false);
+		expect(container.textContent).toContain("Portfolio");
+
+		const editTab = findBtn(container, "Edit", true);
+		flushSync(() => editTab.click());
 		await flush();
 
-		expect(
-			fetched.some((u) =>
-				u.includes("ontology/export?format=yaml&include_staged=true"),
-			),
-		).toBe(true);
-		expect(
-			fetched.some((u) =>
-				u.includes("ontology/export?format=json&include_staged=true"),
-			),
-		).toBe(true);
-		expect(
-			useProjectStore.getState().ontologyState.baseWorkingOntology?.concepts
-				?.length,
-		).toBe(2);
-
-		// Stage Step 6 proposal -> operations channel
-		const stageBtn = findBtn(container, "Stage into Draft Ontology");
-		flushSync(() => stageBtn.click());
+		const ta = qEl<HTMLTextAreaElement>(container, "textarea");
+		flushSync(() => setCtrlVal(ta, "Updated portfolio stewardship definition"));
+		const queueBtn = findBtn(container, "Queue Description Edit");
+		flushSync(() => queueBtn.click());
 		expect(useProjectStore.getState().ontologyState.draftChannel).toBe(
 			"operations",
 		);
-		expect(
-			useProjectStore.getState().ontologyState.committedProposalIds,
-		).toEqual(["PROP-custody-9a2f4c10"]);
+		expect(useProjectStore.getState().ontologyState.pendingOps.length).toBe(1);
 		expect(useProjectStore.getState().isDirty()).toBe(true);
 
-		// Discard restores baseWorkingOntology & clears committed/dismissed proposals
 		flushSync(() => useProjectStore.getState().applyDiscardReset());
 		await flush();
 		expect(useProjectStore.getState().ontologyState.draftChannel).toBe("clean");
-		expect(
-			useProjectStore.getState().ontologyState.workingOntology?.concepts
-				?.length,
-		).toBe(2);
-
-		// Orthogonal Dismiss Proposal stays dirty even in clean or yaml_text mode
-		const dismissBtn = findBtn(container, "Dismiss Proposal");
-		flushSync(() => dismissBtn.click());
-		expect(
-			useProjectStore.getState().ontologyState.dismissedProposalIds,
-		).toEqual(["PROP-custody-9a2f4c10"]);
-		expect(useProjectStore.getState().isDirty()).toBe(true);
+		expect(useProjectStore.getState().ontologyState.pendingOps.length).toBe(0);
 
 		unmount();
 	});
 
-	test("YAML CST preserves comments, catches Esc without bubbling, allows native Tab, enforces 5-clause commit gate, and handles channel-safe 409 rebase", async () => {
+	test("YamlCstEditor preserves comments, catches Esc without bubbling, allows native Tab, and validates edited YAML", async () => {
 		const source =
 			"# Important steward header\nontology_version: '1.0.0'\ndomain_namespace: asset_management\n";
 		const cstOk = checkYamlCstSyntax(source);
@@ -325,11 +348,7 @@ describe("Track C Step 5 Explorer, YAML CST, 409 Rebase, Graph Builders & Export
 		expect(cstBad.line).toBeGreaterThan(0);
 
 		let validateCount = 0;
-		let commitAttempts = 0;
-		globalThis.fetch = (async (
-			input: RequestInfo | URL,
-			init?: RequestInit,
-		) => {
+		globalThis.fetch = (async (input: RequestInfo | URL) => {
 			const url = String(input);
 			if (url.endsWith("/ontology/validate")) {
 				validateCount += 1;
@@ -356,47 +375,13 @@ describe("Track C Step 5 Explorer, YAML CST, 409 Rebase, Graph Builders & Export
 					}),
 				);
 			}
-			if (url.endsWith("/ontology/commit")) {
-				commitAttempts += 1;
-				if (commitAttempts === 1) {
-					return new Response(
-						JSON.stringify({
-							error_code: "REVISION_CONFLICT",
-							detail: "Head advanced",
-						}),
-						{ status: 409 },
-					);
-				}
-				return new Response(
-					JSON.stringify({
-						revision_id: "ont-1.1.0-newhead",
-						ontology_version: "1.1.0",
-						content_sha256: "abc",
-						updated_at: "2026-11-24T01:00:00Z",
-					}),
-				);
-			}
-			if (url.endsWith("/projects/am-ibor-2026")) {
-				return new Response(
-					JSON.stringify(
-						mkProject({ active_ontology_rev_id: "ont-1.0.1-srv" }),
-					),
-				);
-			}
-			if (url.endsWith("/ontology"))
-				return new Response(JSON.stringify(mkBundle()));
-			if (url.includes("ontology/export?format=yaml"))
-				return new Response(
-					"ontology_version: '1.0.1'\ndomain_namespace: asset_management\n",
-				);
-			if (url.endsWith("/receipts")) return new Response("[]");
 			return new Response("{}");
 		}) as unknown as typeof fetch;
 
 		useProjectStore.setState({
 			activeProject: mkProject(),
 			ontologyBundle: mkBundle(),
-			currentUrl: "/projects/am-ibor-2026/step/5?mode=3",
+			currentUrl: "/projects/am-ibor-2026/concepts?tab=explorer",
 			ontologyState: {
 				...createInitialOntologyState(),
 				base_revision_id: "ont-1.0.0-11112222",
@@ -407,7 +392,12 @@ describe("Track C Step 5 Explorer, YAML CST, 409 Rebase, Graph Builders & Export
 			},
 		});
 
-		const { container, unmount } = mount(createElement(Step5Explorer));
+		const { container, unmount } = mount(
+			createElement(YamlCstEditor, {
+				projectId: "am-ibor-2026",
+				showHeader: true,
+			}),
+		);
 		await flush();
 
 		const ta = qEl<HTMLTextAreaElement>(container, "textarea");
@@ -432,7 +422,6 @@ describe("Track C Step 5 Explorer, YAML CST, 409 Rebase, Graph Builders & Export
 		ta.dispatchEvent(tabEv as unknown as Event);
 		expect(tabEv.defaultPrevented).toBe(false);
 
-		// Edit YAML -> draftChannel becomes "yaml_text"
 		flushSync(() => {
 			setCtrlVal(ta, `${source}# local merge edit\n`);
 		});
@@ -440,41 +429,11 @@ describe("Track C Step 5 Explorer, YAML CST, 409 Rebase, Graph Builders & Export
 			"yaml_text",
 		);
 
-		// Switch to Mode 4 -> triggers entry /validate immediately
-		const mode4Tab = qEl<HTMLButtonElement>(container, "#step5-tab-4");
-		flushSync(() => mode4Tab.click());
+		const valBtn = findBtn(container, "Validate YAML");
+		flushSync(() => valBtn.click());
 		await flush();
 		expect(validateCount).toBeGreaterThanOrEqual(1);
-
-		// Commit button disabled until rationale populated (5-clause gate)
-		const commitBtn = findBtn(container, "Validate & Commit");
-		expect(commitBtn.disabled).toBe(true);
-
-		const ratTa = qEl<HTMLTextAreaElement>(
-			container,
-			'textarea[placeholder*="Describe this ontology"]',
-		);
-		flushSync(() => {
-			setCtrlVal(ratTa, "Approve ontology evolution");
-		});
-		expect(commitBtn.disabled).toBe(false);
-
-		// First commit returns 409 REVISION_CONFLICT -> opens read-only conflictServerYaml beside local yamlText
-		flushSync(() => commitBtn.click());
-		await flush();
-		expect(container.textContent).toContain("409 REVISION_CONFLICT");
-		expect(container.textContent).toContain("Server Head YAML (Read-Only");
-
-		// Confirm YAML rebase preserves merged local yamlText and re-validates
-		const rebaseBtn = findBtn(container, "Confirm YAML Rebase");
-		flushSync(() => rebaseBtn.click());
-		await flush();
-		expect(useProjectStore.getState().ontologyState.yamlText).toContain(
-			"# local merge edit",
-		);
-		expect(useProjectStore.getState().ontologyState.base_revision_id).toBe(
-			"ont-1.0.1-srv",
-		);
+		expect(container.textContent).toContain("MINOR");
 
 		unmount();
 	});
@@ -669,7 +628,9 @@ describe("Track C Step 5 Explorer, YAML CST, 409 Rebase, Graph Builders & Export
 
 		const confirmBtn = findBtn(container, "Confirm Replace & Import", true);
 		flushSync(() => confirmBtn.click());
-		await flush();
+		await flushUntil(
+			() => container.textContent?.includes("producer-asserted") ?? false,
+		);
 		expect(importCallCount).toBe(1);
 		expect(useProjectStore.getState().isDirty()).toBe(false);
 		expect(useProjectStore.getState().missingSecretRefs).toEqual(["DBX_TOKEN"]);

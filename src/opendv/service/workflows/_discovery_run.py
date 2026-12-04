@@ -554,6 +554,7 @@ class DiscoveryRunHelper:
                 answers=eff_answers,
                 containment_overlaps=overlaps,
                 post_pin_digest=post_pin_digest,
+                business_context_hints=snap.business_context_hints,
             )
             turn_req = AgentTurnRequest(
                 run_id=run_id,

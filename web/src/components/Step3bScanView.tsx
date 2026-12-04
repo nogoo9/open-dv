@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { api, parseProblemDetails } from "../api/client";
-import type { PageTextView, ProblemDetails } from "../api/openapi";
+import type { DocumentMap, PageTextView, ProblemDetails } from "../api/openapi";
 import {
 	type Step3ScanDraftEntry,
 	useProjectStore,
@@ -16,27 +16,45 @@ const EMPTY_DRAFT: Step3ScanDraftEntry = {
 export interface Step3bScanViewProps {
 	projectId: string;
 	setProblem: (p: ProblemDetails | null) => void;
+	inline?: boolean;
+	selectedDocId?: string | null;
+	docMap?: DocumentMap | null;
 }
 
-export function Step3bScanView({ projectId, setProblem }: Step3bScanViewProps) {
-	const {
-		documentMaps,
-		sources,
-		step3ScanDraft,
-		setStep3ScanDraft,
-		setDocumentMaps,
-		announce,
-	} = useProjectStore();
+export function Step3bScanView({
+	projectId,
+	setProblem,
+	inline = false,
+	selectedDocId = null,
+	docMap = null,
+}: Step3bScanViewProps) {
+	const documentMaps = useProjectStore((s) => s.documentMaps);
+	const sources = useProjectStore((s) => s.sources);
+	const step3ScanDraft = useProjectStore((s) => s.step3ScanDraft);
+	const setStep3ScanDraft = useProjectStore((s) => s.setStep3ScanDraft);
+	const setDocumentMaps = useProjectStore((s) => s.setDocumentMaps);
+	const announce = useProjectStore((s) => s.announce);
+
 	const [docId, setDocId] = useState<string | null>(
-		documentMaps[0]?.doc_id ?? null,
+		selectedDocId ?? docMap?.doc_id ?? documentMaps[0]?.doc_id ?? null,
 	);
 	const [pageStart, setPageStart] = useState(1);
 	const [pages, setPages] = useState<PageTextView[]>([]);
 	const [loading, setLoading] = useState(false);
 	const [busy, setBusy] = useState(false);
 
+	useEffect(() => {
+		if (selectedDocId || docMap?.doc_id) {
+			setDocId(selectedDocId ?? docMap?.doc_id ?? null);
+			setPageStart(1);
+		}
+	}, [selectedDocId, docMap?.doc_id]);
+
 	const doc =
-		documentMaps.find((d) => d.doc_id === docId) ?? documentMaps[0] ?? null;
+		docMap ??
+		documentMaps.find((d) => d.doc_id === (selectedDocId ?? docId)) ??
+		documentMaps[0] ??
+		null;
 	const docSrc = doc
 		? (sources.find((s) => s.source_id === doc.doc_id) ??
 			sources.find((s) => s.uri_or_filename === doc.filename))
@@ -132,69 +150,73 @@ export function Step3bScanView({ projectId, setProblem }: Step3bScanViewProps) {
 		: 0;
 
 	return (
-		<div className="split-grid">
-			<section className="panel stack-sm">
-				<h2 className="h2-serif">DocumentMap Outlines</h2>
-				{documentMaps.length === 0 ? (
-					<p className="text-sm text-muted">No documents attached yet.</p>
-				) : (
-					documentMaps.map((d) => (
-						<div
-							key={d.doc_id}
-							className={
-								doc?.doc_id === d.doc_id
-									? "card-selected stack-sm"
-									: "card-subtle stack-sm"
-							}
-						>
-							<div className="row-between">
-								<button
-									type="button"
-									className="btn btn-sm btn-ghost mono"
-									onClick={() => {
-										setDocId(d.doc_id);
-										setPageStart(1);
-									}}
-								>
-									<strong>{d.filename}</strong>
-								</button>
-								<span className="pill">
-									{d.format} · {d.page_count}p
-								</span>
-							</div>
-							{(d.outline ?? []).length > 0 && (
-								<ul style={{ margin: 0, paddingLeft: 18 }}>
-									{(d.outline ?? []).map((n) => (
-										<li key={`${n.page_start}-${n.title}`}>
-											p.{n.page_start} · {n.title}
-										</li>
-									))}
-								</ul>
-							)}
-							{(d.pages ?? []).map((pg) => (
-								<div key={pg.page_number} className="row-between text-sm">
-									<span className="mono">
-										p.{pg.page_number} ({pg.char_count}c ·{" "}
-										{pg.canonical_text_sha256.slice(0, 8)})
-									</span>
-									<span className="row">
-										{(d.approved_scan_pages ?? []).includes(pg.page_number) && (
-											<span className="pill pill-ok">
-												p.{pg.page_number} · Approved ✓
-											</span>
-										)}
-										{pg.is_scanned_or_low_density && (
-											<span className="pill pill-warn">
-												SCANNED · {pg.ocr_box_count} boxes
-											</span>
-										)}
+		<div className={inline ? "stack-md" : "split-grid"}>
+			{!inline && (
+				<section className="panel stack-sm">
+					<h2 className="h2-serif">DocumentMap Outlines</h2>
+					{documentMaps.length === 0 ? (
+						<p className="text-sm text-muted">No documents attached yet.</p>
+					) : (
+						documentMaps.map((d) => (
+							<div
+								key={d.doc_id}
+								className={
+									doc?.doc_id === d.doc_id
+										? "card-selected stack-sm"
+										: "card-subtle stack-sm"
+								}
+							>
+								<div className="row-between">
+									<button
+										type="button"
+										className="btn btn-sm btn-ghost mono"
+										onClick={() => {
+											setDocId(d.doc_id);
+											setPageStart(1);
+										}}
+									>
+										<strong>{d.filename}</strong>
+									</button>
+									<span className="pill">
+										{d.format} · {d.page_count}p
 									</span>
 								</div>
-							))}
-						</div>
-					))
-				)}
-			</section>
+								{(d.outline ?? []).length > 0 && (
+									<ul style={{ margin: 0, paddingLeft: 18 }}>
+										{(d.outline ?? []).map((n) => (
+											<li key={`${n.page_start}-${n.title}`}>
+												p.{n.page_start} · {n.title}
+											</li>
+										))}
+									</ul>
+								)}
+								{(d.pages ?? []).map((pg) => (
+									<div key={pg.page_number} className="row-between text-sm">
+										<span className="mono">
+											p.{pg.page_number} ({pg.char_count}c ·{" "}
+											{pg.canonical_text_sha256.slice(0, 8)})
+										</span>
+										<span className="row">
+											{(d.approved_scan_pages ?? []).includes(
+												pg.page_number,
+											) && (
+												<span className="pill pill-ok">
+													p.{pg.page_number} · Approved ✓
+												</span>
+											)}
+											{pg.is_scanned_or_low_density && (
+												<span className="pill pill-warn">
+													SCANNED · {pg.ocr_box_count} boxes
+												</span>
+											)}
+										</span>
+									</div>
+								))}
+							</div>
+						))
+					)}
+				</section>
+			)}
 
 			{doc && (
 				<div className="stack-md">

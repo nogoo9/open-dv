@@ -41,7 +41,10 @@ ACTIVE_V2_DOCS = [
     "docs/designs/unstructured-parsing-engine.md",
     "docs/designs/v2-clean-sheet-architecture.md",
     "docs/designs/v2-workbench-ui-design.md",
+    "docs/designs/app-e2e-experience-redesign.md",
     "docs/designs/harness-readiness-and-cli-parity-design.md",
+    "docs/guide/introduction.md",
+    "docs/guide/technical-whitepaper.md",
     "examples/v2_asset_management/README.md",
 ]
 
@@ -127,11 +130,12 @@ def test_agents_claude_readme_design_v2_sync() -> None:
             "VaultSchemaIR v2.0",
             "Budget Meter",
             "Run Explorer",
-            "DV Schema Explorer",
+            "Project Hub",
+            "Guide",
             "5-Zone",
         ):
             assert token in text, f"{rel_path} missing V2 token '{token}'"
-        assert re.search(r"\b7-[Ss]tep\b", text), f"{rel_path} missing 7-Step workflow mention"
+        assert re.search(r"\b4-[Ss]tage\b", text), f"{rel_path} missing 4-Stage workflow mention"
         for lineno, line in enumerate(text.splitlines(), 1):
             if "opendvctl" in line and not _SUPERSESSION_CONTEXT_RE.search(line):
                 pytest.fail(
@@ -153,11 +157,11 @@ def test_agents_claude_readme_design_v2_sync() -> None:
         "--danger-ink",
         ":focus-visible",
         "@xyflow/react",
-        "Project Workflow",
-        "DV Schema Explorer",
+        "Project Hub",
         "Run Explorer",
+        "Guide",
         "Settings",
-        "7-Step",
+        "4-Stage",
         "Budget Meter",
         ".opendv.zip",
         "web/src/styles/tokens.css",

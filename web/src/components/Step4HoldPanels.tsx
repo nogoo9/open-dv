@@ -1,6 +1,9 @@
 import { useEffect, useState } from "react";
+import { api, parseProblemDetails } from "../api/client";
 import type {
 	ClarificationQuestion,
+	OntologyGlossaryResp,
+	ProblemDetails,
 	StagedCandidateSpec,
 } from "../api/openapi";
 import { useProjectStore } from "../store/projectStore";
@@ -299,6 +302,196 @@ export function GroundingMatrix({
 						</tbody>
 					</table>
 				</div>
+			)}
+		</section>
+	);
+}
+
+export interface DraftGlossaryPanelProps {
+	projectId: string;
+	glossary: OntologyGlossaryResp | null;
+	onUpdated: () => Promise<void>;
+}
+
+export function DraftGlossaryPanel({
+	projectId,
+	glossary,
+	onUpdated,
+}: DraftGlossaryPanelProps) {
+	const [draftYaml, setDraftYaml] = useState(glossary?.draft_yaml ?? "");
+	const [feedback, setFeedback] = useState("");
+	const [busy, setBusy] = useState(false);
+	const [problem, setProblem] = useState<ProblemDetails | null>(null);
+
+	useEffect(() => {
+		setDraftYaml(glossary?.draft_yaml ?? "");
+	}, [glossary?.draft_yaml]);
+
+	const bootstrap = async () => {
+		if (!projectId || busy) return;
+		setBusy(true);
+		setProblem(null);
+		try {
+			await api.bootstrapGlossary(projectId, { mode: "cold_start" });
+			await onUpdated();
+		} catch (err) {
+			setProblem(parseProblemDetails(err));
+		} finally {
+			setBusy(false);
+		}
+	};
+
+	const approve = async () => {
+		if (!projectId || !glossary?.draft_sha256 || busy) return;
+		setBusy(true);
+		setProblem(null);
+		try {
+			await api.approveGlossary(
+				projectId,
+				{
+					expected_draft_sha256: glossary.draft_sha256,
+					approved_by: "steward",
+					draft_yaml: draftYaml,
+					approve_patch: false,
+				},
+				glossary.draft_sha256,
+			);
+			await onUpdated();
+		} catch (err) {
+			setProblem(parseProblemDetails(err));
+		} finally {
+			setBusy(false);
+		}
+	};
+
+	const reject = async () => {
+		if (!projectId || !glossary?.draft_sha256 || !feedback.trim() || busy)
+			return;
+		setBusy(true);
+		setProblem(null);
+		try {
+			await api.rejectGlossary(
+				projectId,
+				{
+					expected_draft_sha256: glossary.draft_sha256,
+					feedback: feedback.trim(),
+				},
+				glossary.draft_sha256,
+			);
+			setFeedback("");
+			await onUpdated();
+		} catch (err) {
+			setProblem(parseProblemDetails(err));
+		} finally {
+			setBusy(false);
+		}
+	};
+
+	const confirmImported = async () => {
+		if (!projectId || !glossary?.active_sha256 || busy) return;
+		setBusy(true);
+		setProblem(null);
+		try {
+			await api.confirmGlossary(projectId, {
+				expected_glossary_sha256: glossary.active_sha256,
+				confirmed_by: "steward",
+			});
+			await onUpdated();
+		} catch (err) {
+			setProblem(parseProblemDetails(err));
+		} finally {
+			setBusy(false);
+		}
+	};
+
+	return (
+		<section className="panel stack-md">
+			<div className="row-between">
+				<div>
+					<h2 className="h2-serif">Enterprise Domain Glossary</h2>
+					<div className="row text-sm text-muted">
+						<span className="pill">{glossary?.status ?? "EMPTY"}</span>
+						<span className="pill mono">{glossary?.provenance ?? "none"}</span>
+						{glossary?.active_sha256 && (
+							<span className="mono text-xs">
+								Active: {glossary.active_sha256.slice(0, 12)}
+							</span>
+						)}
+					</div>
+				</div>
+				<div className="row">
+					<button
+						type="button"
+						className="btn btn-sm"
+						disabled={busy}
+						onClick={() => void bootstrap()}
+					>
+						Bootstrap Glossary Draft
+					</button>
+					{glossary?.provenance === "imported_unverified" &&
+						glossary.active_sha256 && (
+							<button
+								type="button"
+								className="btn btn-primary btn-sm"
+								disabled={busy}
+								onClick={() => void confirmImported()}
+							>
+								Confirm Imported Glossary
+							</button>
+						)}
+				</div>
+			</div>
+
+			{problem && (
+				<div className="banner banner-danger" role="alert">
+					{problem.detail}
+				</div>
+			)}
+
+			{glossary?.draft_sha256 ? (
+				<div className="stack-sm">
+					<textarea
+						rows={8}
+						aria-label="Draft glossary YAML"
+						className="textarea mono"
+						value={draftYaml}
+						onChange={(e) => setDraftYaml(e.target.value)}
+					/>
+					<div className="row-between">
+						<div className="row" style={{ flex: "1 1 260px" }}>
+							<input
+								className="input"
+								aria-label="Rejection feedback"
+								placeholder="Optional feedback to reject draft..."
+								value={feedback}
+								onChange={(e) => setFeedback(e.target.value)}
+							/>
+							<button
+								type="button"
+								className="btn btn-danger btn-sm"
+								disabled={busy || !feedback.trim()}
+								onClick={() => void reject()}
+							>
+								Reject Draft
+							</button>
+						</div>
+						<button
+							type="button"
+							className="btn btn-primary btn-sm"
+							disabled={busy}
+							onClick={() => void approve()}
+						>
+							Approve &amp; Pin Glossary
+						</button>
+					</div>
+				</div>
+			) : glossary?.active_yaml ? (
+				<pre className="code-block mono">{glossary.active_yaml}</pre>
+			) : (
+				<p className="text-sm text-muted">
+					No glossary draft or pinned glossary yet. Click Bootstrap Glossary
+					Draft to infer candidate domain terms.
+				</p>
 			)}
 		</section>
 	);

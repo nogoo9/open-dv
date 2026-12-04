@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 from pathlib import Path
-from typing import Literal
+from typing import Literal, overload
 
 import yaml
 
@@ -61,6 +61,7 @@ from opendv.models.wire_dtos_discovery import (
     SourceInspectReq,
     SourceReattachReq,
 )
+from opendv.models.wire_dtos_visibility import TableIndexPageResp
 from opendv.project.core.service import ProjectService
 from opendv.project.spi import RuntimeCoordinationStore
 from opendv.service.citations import resolve_citation
@@ -202,10 +203,41 @@ class DiscoveryService:
     def detach_source(self, project_id: str, source_id: str) -> None:
         self._sources.detach_source(project_id, source_id)
 
+    @overload
     def list_tables_index(
         self, project_id: str, *, wave_id: str | None = None
-    ) -> list[TableIndexEntry]:
-        return self._sources.list_tables_index(project_id, wave_id=wave_id)
+    ) -> list[TableIndexEntry]: ...
+
+    @overload
+    def list_tables_index(
+        self,
+        project_id: str,
+        *,
+        wave_id: str | None = None,
+        q: str | None = None,
+        source_id: str | None = None,
+        limit: int | None = None,
+        offset: int | None = None,
+    ) -> list[TableIndexEntry] | TableIndexPageResp: ...
+
+    def list_tables_index(
+        self,
+        project_id: str,
+        *,
+        wave_id: str | None = None,
+        q: str | None = None,
+        source_id: str | None = None,
+        limit: int | None = None,
+        offset: int | None = None,
+    ) -> list[TableIndexEntry] | TableIndexPageResp:
+        return self._sources.list_tables_index(
+            project_id,
+            wave_id=wave_id,
+            q=q,
+            source_id=source_id,
+            limit=limit,
+            offset=offset,
+        )
 
     def preview_table(
         self,
@@ -285,9 +317,7 @@ class DiscoveryService:
         run_id: str | None = None,
         wave_id: str | None = None,
     ) -> RunStateResp:
-        return await self._runs.start_construction(
-            project_id, req, run_id=run_id, wave_id=wave_id
-        )
+        return await self._runs.start_construction(project_id, req, run_id=run_id, wave_id=wave_id)
 
     def get_ontology_run(self, project_id: str, run_id: str) -> RunStateResp:
         """Return latest RunStateResp for a Step 4 ontology discovery run."""
@@ -342,9 +372,7 @@ class DiscoveryService:
         if project_id is not None:
             view = self._project.get_project_view(project_id)
             if req.domain_namespace is None:
-                effective_req = req.model_copy(
-                    update={"domain_namespace": view.domain_namespace}
-                )
+                effective_req = req.model_copy(update={"domain_namespace": view.domain_namespace})
             ref_source = build_reference_knowledge_source(
                 self._project, project_id, fibo_loader=self._matcher.loader
             )
@@ -416,9 +444,7 @@ class DiscoveryService:
             error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
         )
 
-    async def resume_glossary_approved_run(
-        self, project_id: str, run_id: str
-    ) -> RunStateResp:
+    async def resume_glossary_approved_run(self, project_id: str, run_id: str) -> RunStateResp:
         return await self._runs.resume_glossary_approved_run(project_id, run_id)
 
     async def bootstrap_glossary(
@@ -556,9 +582,7 @@ class DiscoveryService:
         return FiboSyncResp(
             installed_pack_path=installed.installed_pack_path if installed else None,
             pack_sha256=(
-                installed.pack_sha256
-                if installed
-                else (drift.pack_sha256_new if drift else None)
+                installed.pack_sha256 if installed else (drift.pack_sha256_new if drift else None)
             ),
             upstream_tag=installed.upstream_tag if installed else req.tag,
             drift_report=drift,

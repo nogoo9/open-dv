@@ -157,7 +157,7 @@ export function ExportImportModal() {
 		}
 		close();
 		navigate(
-			`/projects/${encodeURIComponent(report.project_id)}/step/${step}`,
+			`/projects/${encodeURIComponent(report.project_id)}/setup${step === 2 ? "?tab=sources" : ""}`,
 			{
 				bypassDirtyGuard: true,
 			},
@@ -373,7 +373,7 @@ export function ExportImportModal() {
 										className="btn btn-secondary btn-sm"
 										onClick={() => void openImportedAtStep(2)}
 									>
-										Open Step 2 (Bind Secrets)
+										Open Setup &amp; Bind Secrets
 									</button>
 									<button
 										type="button"

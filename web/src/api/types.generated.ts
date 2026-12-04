@@ -416,6 +416,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{project_id}/ontology/concepts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Ontology Concepts */
+        get: operations["list_ontology_concepts_api_v1_projects__project_id__ontology_concepts_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/ontology/concepts/{concept_uri}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Ontology Concept Detail */
+        get: operations["get_ontology_concept_detail_api_v1_projects__project_id__ontology_concepts__concept_uri__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{project_id}/ontology/construct": {
         parameters: {
             query?: never;
@@ -461,6 +495,23 @@ export interface paths {
         put?: never;
         /** Fibo Qa Project */
         post: operations["fibo_qa_project_api_v1_projects__project_id__ontology_fibo_qa_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/ontology/glossary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Ontology Glossary */
+        get: operations["get_ontology_glossary_api_v1_projects__project_id__ontology_glossary_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -998,6 +1049,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{project_id}/vault/entities": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Vault Entities */
+        get: operations["list_vault_entities_api_v1_projects__project_id__vault_entities_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/vault/entities/{entity_name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Vault Entity Detail */
+        get: operations["get_vault_entity_detail_api_v1_projects__project_id__vault_entities__entity_name__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/vault/fragility": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Vault Fragility */
+        get: operations["get_vault_fragility_api_v1_projects__project_id__vault_fragility_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{project_id}/vault/ir": {
         parameters: {
             query?: never;
@@ -1007,6 +1109,57 @@ export interface paths {
         };
         /** Get Vault Ir */
         get: operations["get_vault_ir_api_v1_projects__project_id__vault_ir_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/vault/lineage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Vault Lineage */
+        get: operations["get_vault_lineage_api_v1_projects__project_id__vault_lineage_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/vault/sample-proof": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Run Sample Proof */
+        post: operations["run_sample_proof_api_v1_projects__project_id__vault_sample_proof_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/vault/scorecard": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Vault Scorecard */
+        get: operations["get_vault_scorecard_api_v1_projects__project_id__vault_scorecard_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2556,6 +2709,33 @@ export interface components {
             target_ref?: string | null;
         };
         /**
+         * ConceptAttrSpec
+         * @description Flattened attribute specification on an ontology concept detail response.
+         */
+        ConceptAttrSpec: {
+            /**
+             * Is Business Key
+             * @default false
+             */
+            is_business_key: boolean;
+            /**
+             * Is Pii
+             * @default false
+             */
+            is_pii: boolean;
+            /** Logical Type */
+            logical_type: string;
+            /** Name */
+            name: string;
+            /**
+             * Nullable
+             * @default true
+             */
+            nullable: boolean;
+            /** Sql Type Hint */
+            sql_type_hint?: string | null;
+        };
+        /**
          * ConceptAttribute
          * @description Conceptual business attribute on a CanonicalBusinessConcept.
          */
@@ -2688,6 +2868,29 @@ export interface components {
             term: string;
         };
         /**
+         * ConceptRelSpec
+         * @description Directed relationship link attached to an ontology concept.
+         */
+        ConceptRelSpec: {
+            /** Cardinality */
+            cardinality: string;
+            /**
+             * Direction
+             * @enum {string}
+             */
+            direction: "outgoing" | "incoming";
+            /** Relationship Name */
+            relationship_name: string;
+            /** Relationship Uri */
+            relationship_uri: string;
+            /** Source Concept Uri */
+            source_concept_uri: string;
+            /** Target Concept Uri */
+            target_concept_uri: string;
+            /** Target Link */
+            target_link: string;
+        };
+        /**
          * ConceptTableBinding
          * @description Source column grounding reference on a concept or staged candidate.
          */
@@ -2789,6 +2992,31 @@ export interface components {
             required: boolean;
             /** Secret Ref */
             secret_ref: boolean;
+        };
+        /**
+         * ConstraintFragilityItem
+         * @description Tier-A deterministic schema evolution fragility item.
+         */
+        ConstraintFragilityItem: {
+            /** Breaking Business Shape */
+            breaking_business_shape: string;
+            /**
+             * Category
+             * @enum {string}
+             */
+            category: "HUB_KEY_TIER" | "SINGLE_ACTIVE_SAT" | "CARDINALITY_LOCK" | "LINK_ARITY" | "NUMERIC_PRECISION" | "BITEMPORAL_GAP" | "DEMOTED_NATURAL_KEY" | "CLOSED_ENUM";
+            /** Constraint Anchor */
+            constraint_anchor: string;
+            /** Entity Name */
+            entity_name: string;
+            /** Impact */
+            impact: string;
+            /** Item Id */
+            item_id: string;
+            /** Limit Summary */
+            limit_summary: string;
+            /** Recommended Fix */
+            recommended_fix: string;
         };
         /**
          * DecimalType
@@ -3366,6 +3594,30 @@ export interface components {
             target_id: string;
         };
         /**
+         * EntityColumnSpec
+         * @description Column specification inside a Data Vault entity detail view.
+         */
+        EntityColumnSpec: {
+            /** Col Name */
+            col_name: string;
+            /**
+             * Is Pii
+             * @default false
+             */
+            is_pii: boolean;
+            /**
+             * Nullable
+             * @default true
+             */
+            nullable: boolean;
+            /** Role */
+            role: string;
+            /** Source Cols */
+            source_cols?: string[];
+            /** Sql Type */
+            sql_type: string;
+        };
+        /**
          * ErrorCode
          * @description Closed 36-member V2 ErrorCode enumeration.
          * @enum {string}
@@ -3406,6 +3658,23 @@ export interface components {
             rationale: string;
             /** Source Refs */
             source_refs: string[];
+        };
+        /**
+         * EvoGuaranteeItem
+         * @description Documented EVO-01..08 safe non-breaking absorption guarantee.
+         */
+        EvoGuaranteeItem: {
+            /** Applies To Entities */
+            applies_to_entities?: string[];
+            /**
+             * Evo Id
+             * @enum {string}
+             */
+            evo_id: "EVO-01" | "EVO-02" | "EVO-03" | "EVO-04" | "EVO-05" | "EVO-06" | "EVO-07" | "EVO-08";
+            /** Mechanism */
+            mechanism: string;
+            /** Title */
+            title: string;
         };
         /**
          * EvolutionLockSpec
@@ -3641,6 +3910,42 @@ export interface components {
         FiboQueryResp: {
             /** Matches */
             matches: components["schemas"]["FiboMatchSpec"][];
+        };
+        /**
+         * FreshnessEnvelope
+         * @description Canonical staleness and provenance metadata derived from build_input_provenance().
+         */
+        FreshnessEnvelope: {
+            /**
+             * Elapsed Ms
+             * @default 0
+             */
+            elapsed_ms: number;
+            /** Is Stale */
+            is_stale: boolean;
+            /** Last Certified At */
+            last_certified_at?: string | null;
+            /** Ontology Rev Id */
+            ontology_rev_id?: string | null;
+            /** Project Id */
+            project_id: string;
+            /** Sources Fingerprint */
+            sources_fingerprint: string;
+            /** Stale Reasons */
+            stale_reasons?: string[];
+            /** Unmodeled Source Ids */
+            unmodeled_source_ids?: string[];
+            /** Vault Ir Rev Id */
+            vault_ir_rev_id?: string | null;
+            /** Vault Ir Sha256 */
+            vault_ir_sha256?: string | null;
+            /** Wave Id */
+            wave_id: string;
+            /**
+             * Wave Status
+             * @enum {string}
+             */
+            wave_status: "OPEN" | "SEALED";
         };
         /**
          * GlossaryApproveReq
@@ -4415,6 +4720,72 @@ export interface components {
             released: boolean;
         };
         /**
+         * LineageEdgeSpec
+         * @description Directed lineage edge carrying column vs table-inferred match confidence.
+         */
+        LineageEdgeSpec: {
+            /** Edge Id */
+            edge_id: string;
+            /**
+             * Match Confidence
+             * @enum {string}
+             */
+            match_confidence: "exact_column" | "table_level_inferred";
+            /** Source Node Id */
+            source_node_id: string;
+            /** Target Node Id */
+            target_node_id: string;
+        };
+        /**
+         * LineageNodeSpec
+         * @description Node in the <=60-node 3-hop Source -> Concept -> DV Entity lineage graph.
+         */
+        LineageNodeSpec: {
+            /** Dv Role */
+            dv_role?: string | null;
+            /**
+             * Is Focus
+             * @default false
+             */
+            is_focus: boolean;
+            /** Label */
+            label: string;
+            /**
+             * Layer
+             * @enum {string}
+             */
+            layer: "source" | "concept" | "Z0" | "Z1" | "Z2" | "Z3" | "Z4";
+            /** Node Id */
+            node_id: string;
+        };
+        /**
+         * LineageRowSpec
+         * @description Tabular column-level traceability row for Stage 3 Lineage & WCAG fallback.
+         */
+        LineageRowSpec: {
+            /** Concept Name */
+            concept_name?: string | null;
+            /** Concept Uri */
+            concept_uri?: string | null;
+            /** Dv Col */
+            dv_col?: string | null;
+            /** Dv Entity */
+            dv_entity?: string | null;
+            /** Dv Zone */
+            dv_zone?: ("Z0" | "Z1" | "Z2" | "Z3" | "Z4") | null;
+            /**
+             * Match Confidence
+             * @enum {string}
+             */
+            match_confidence: "exact_column" | "table_level_inferred";
+            /** Source Col */
+            source_col: string;
+            /** Source Id */
+            source_id: string;
+            /** Table Id */
+            table_id: string;
+        };
+        /**
          * LinkParticipantHashSpec
          * @description Per-participant Algorithm A.5 hash specification inside a Link HashRecipeSpec.
          */
@@ -4732,6 +5103,81 @@ export interface components {
             yaml_text?: string | null;
         };
         /**
+         * OntologyConceptDetailResp
+         * @description Entity-scoped concept detail with bindings, citations, neighbors, and read-only YAML.
+         */
+        OntologyConceptDetailResp: {
+            /** Attributes */
+            attributes?: components["schemas"]["ConceptAttrSpec"][];
+            /** Description */
+            description: string;
+            /** Document Citations */
+            document_citations?: components["schemas"]["DocumentCitationRef"][];
+            freshness: components["schemas"]["FreshnessEnvelope"];
+            /** Neighbor Uris */
+            neighbor_uris?: string[];
+            /** Relationships */
+            relationships?: components["schemas"]["ConceptRelSpec"][];
+            /** Scoped Yaml */
+            scoped_yaml: string;
+            summary: components["schemas"]["OntologyConceptSummary"];
+            /** Synonyms */
+            synonyms?: string[];
+            /** Table Bindings */
+            table_bindings?: components["schemas"]["TableBindingSpec"][];
+        };
+        /**
+         * OntologyConceptSummary
+         * @description Lightweight summary row for committed or staged ontology concepts.
+         */
+        OntologyConceptSummary: {
+            /** Attr Count */
+            attr_count: number;
+            /** Binding Count */
+            binding_count: number;
+            /** Bkcc */
+            bkcc?: string | null;
+            /** Cluster */
+            cluster: string;
+            /** Concept Name */
+            concept_name: string;
+            /** Concept Uri */
+            concept_uri: string;
+            /** Confidence Tier */
+            confidence_tier?: ("HIGH_CONFIDENCE" | "NEEDS_REVIEW" | "CUSTOM_CONCEPT" | "QUARANTINED") | null;
+            /**
+             * Grounding Source
+             * @enum {string}
+             */
+            grounding_source: "fibo" | "glossary" | "inferred" | "mixed";
+            /** Is Locked */
+            is_locked: boolean;
+            /** Key Tier */
+            key_tier: string;
+            /**
+             * Layer
+             * @enum {string}
+             */
+            layer: "committed" | "staged";
+            /** Rel Count */
+            rel_count: number;
+            /**
+             * Source Origin
+             * @enum {string}
+             */
+            source_origin: "structured" | "unstructured" | "mixed";
+        };
+        /**
+         * OntologyConceptsPageResp
+         * @description Paginated concept catalog or Extracted Evidence staged inbox.
+         */
+        OntologyConceptsPageResp: {
+            freshness: components["schemas"]["FreshnessEnvelope"];
+            /** Items */
+            items: components["schemas"]["OntologyConceptSummary"][];
+            page: components["schemas"]["PageMeta"];
+        };
+        /**
          * OntologyConstructReq
          * @description Request payload for POST /api/v1/projects/{id}/ontology/construct.
          */
@@ -4780,6 +5226,31 @@ export interface components {
              * @description Target Zone Z0 reference table name (ref_*).
              */
             target_reference_table: string;
+        };
+        /**
+         * OntologyGlossaryResp
+         * @description Project glossary state for Stage 2 Draft Glossary & Holds view.
+         */
+        OntologyGlossaryResp: {
+            /** Active Sha256 */
+            active_sha256?: string | null;
+            /** Active Yaml */
+            active_yaml?: string | null;
+            /** Draft Sha256 */
+            draft_sha256?: string | null;
+            /** Draft Yaml */
+            draft_yaml?: string | null;
+            freshness: components["schemas"]["FreshnessEnvelope"];
+            /**
+             * Provenance
+             * @enum {string}
+             */
+            provenance: "local_steward_pinned" | "imported_unverified" | "none";
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "ACTIVE" | "DRAFT_PENDING" | "EMPTY";
         };
         /**
          * OntologyProposalSpec
@@ -5099,6 +5570,32 @@ export interface components {
             page_number: number;
             /** Table Headers */
             table_headers?: string[];
+        };
+        /**
+         * PageMeta
+         * @description Pagination cursor metadata and facet bucket counts.
+         */
+        PageMeta: {
+            /** Facets */
+            facets?: {
+                [key: string]: {
+                    [key: string]: number;
+                };
+            };
+            /** Has More */
+            has_more: boolean;
+            /**
+             * Limit
+             * @default 50
+             */
+            limit: number;
+            /**
+             * Offset
+             * @default 0
+             */
+            offset: number;
+            /** Total */
+            total: number;
         };
         /**
          * PageTextView
@@ -6182,6 +6679,112 @@ export interface components {
             ts: string;
         };
         /**
+         * SampleProofReq
+         * @description Request payload for Stage 3 :memory: DuckDB Sample-Row Proof trace.
+         */
+        SampleProofReq: {
+            /** Cluster */
+            cluster?: string | null;
+            /** Focus Entity */
+            focus_entity?: string | null;
+            /**
+             * Max Rows Per Table
+             * @default 15
+             */
+            max_rows_per_table: number;
+            /**
+             * Max Tables
+             * @default 20
+             */
+            max_tables: number;
+            /**
+             * Sample Data Mode
+             * @default real_masked
+             * @enum {string}
+             */
+            sample_data_mode: "synthetic" | "real_masked";
+            /**
+             * Scope Type
+             * @default entity
+             * @enum {string}
+             */
+            scope_type: "entity" | "cluster";
+            /** Wave Id */
+            wave_id?: string | null;
+        };
+        /**
+         * SampleProofResp
+         * @description Response payload from bounded :memory: DuckDB Sample-Row Proof runner.
+         */
+        SampleProofResp: {
+            /** Badge Label */
+            badge_label: string;
+            /**
+             * Cache Status
+             * @enum {string}
+             */
+            cache_status: "HIT" | "COMPUTED" | "STALE_CACHE_MISS";
+            /**
+             * Data Badge
+             * @enum {string}
+             */
+            data_badge: "REAL_SAMPLE" | "SYNTHETIC_EDGE";
+            /** Elapsed Ms */
+            elapsed_ms: number;
+            freshness: components["schemas"]["FreshnessEnvelope"];
+            /** Included Tables */
+            included_tables: string[];
+            /** Row Links */
+            row_links: components["schemas"]["SampleRowLineageLink"][];
+            /** Tables */
+            tables: components["schemas"]["SampleProofTableTrace"][];
+            /** Trace Id */
+            trace_id: string;
+            /** Truncated Neighbors */
+            truncated_neighbors: string[];
+        };
+        /**
+         * SampleProofTableTrace
+         * @description Single table sample execution trace with PII mask & special-row annotations.
+         */
+        SampleProofTableTrace: {
+            /** Columns */
+            columns: string[];
+            /** Entity Name */
+            entity_name: string;
+            /** Masked Cols */
+            masked_cols?: string[];
+            /** Row Annotations */
+            row_annotations?: {
+                [key: string]: "NORMAL" | "ZERO_KEY_UNKNOWN" | "ZERO_KEY_MISSING" | "GHOST_RECORD";
+            };
+            /** Rows */
+            rows: {
+                [key: string]: unknown;
+            }[];
+            /**
+             * Zone
+             * @enum {string}
+             */
+            zone: "Z0" | "Z1" | "Z2" | "Z3" | "Z4";
+        };
+        /**
+         * SampleRowLineageLink
+         * @description Cross-zone sample row lineage link keyed by hash key or business key.
+         */
+        SampleRowLineageLink: {
+            /** Source Entity */
+            source_entity: string;
+            /** Source Row Idx */
+            source_row_idx: number;
+            /** Target Entity */
+            target_entity: string;
+            /** Target Row Indices */
+            target_row_indices: number[];
+            /** Via Key */
+            via_key: string;
+        };
+        /**
          * ScanApprovalReq
          * @description Steward consent payload for scanned document pages.
          */
@@ -6211,6 +6814,44 @@ export interface components {
             locked_entities?: string[];
             /** To Wave */
             to_wave: number;
+        };
+        /**
+         * ScorecardCheckRow
+         * @description Single deterministic verification rule row in Gate V1-V6b Scorecard.
+         */
+        ScorecardCheckRow: {
+            /** Entity Refs */
+            entity_refs?: string[];
+            /**
+             * Gate
+             * @enum {string}
+             */
+            gate: "V1" | "V2" | "V3" | "V4" | "V5" | "V6" | "V6b";
+            /** Plain Reason */
+            plain_reason: string;
+            /** Rule Id */
+            rule_id: string;
+            /**
+             * Severity
+             * @enum {string}
+             */
+            severity: "BLOCKER" | "WARNING" | "INFO";
+            /**
+             * Source Layer
+             * @enum {string}
+             */
+            source_layer: "project_sqlite" | "runtime_sqlite";
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "PASS" | "FAIL" | "WAIVED" | "ADVISORY" | "SKIPPED" | "DISABLED_BY_USER" | "NOT_APPLICABLE";
+            /** Title */
+            title: string;
+            /** Waivable */
+            waivable: boolean;
+            /** Waiver Id */
+            waiver_id?: string | null;
         };
         /**
          * SecretSummary
@@ -6782,6 +7423,24 @@ export interface components {
             supporting_columns?: string[];
         };
         /**
+         * TableBindingSpec
+         * @description Structured table-column binding projected onto an ontology concept.
+         */
+        TableBindingSpec: {
+            /** Col Name */
+            col_name: string;
+            /**
+             * Match Confidence
+             * @default exact_column
+             * @enum {string}
+             */
+            match_confidence: "exact_column" | "table_level_inferred";
+            /** Source Id */
+            source_id: string;
+            /** Table Id */
+            table_id: string;
+        };
+        /**
          * TableEvidence
          * @description Input evidence bundle for a physical or logical table.
          */
@@ -6847,6 +7506,15 @@ export interface components {
             table_id: string;
             /** Table Name */
             table_name: string;
+        };
+        /**
+         * TableIndexPageResp
+         * @description Paginated source table index projection returned for Stage 1 catalogs.
+         */
+        TableIndexPageResp: {
+            /** Items */
+            items: components["schemas"]["TableIndexEntry"][];
+            page: components["schemas"]["PageMeta"];
         };
         /**
          * TablePreviewPage
@@ -7165,6 +7833,138 @@ export interface components {
             wave_id?: string | null;
         };
         /**
+         * VaultEntitiesPageResp
+         * @description Paginated Data Vault entity catalog response.
+         */
+        VaultEntitiesPageResp: {
+            freshness: components["schemas"]["FreshnessEnvelope"];
+            /** Items */
+            items: components["schemas"]["VaultEntitySummary"][];
+            page: components["schemas"]["PageMeta"];
+        };
+        /**
+         * VaultEntityDetailResp
+         * @description Entity-scoped Vault detail including plain-English rationale, DDL, DML, and IR.
+         */
+        VaultEntityDetailResp: {
+            /** Columns */
+            columns: components["schemas"]["EntityColumnSpec"][];
+            /**
+             * Dialect
+             * @enum {string}
+             */
+            dialect: "duckdb" | "databricks" | "snowflake" | "postgres" | "bigquery" | "tsql" | "redshift" | "clickhouse";
+            freshness: components["schemas"]["FreshnessEnvelope"];
+            /** Neighbor Entities */
+            neighbor_entities: string[];
+            /** Query Hint Sql */
+            query_hint_sql: string;
+            /** Scoped Ddl */
+            scoped_ddl: string;
+            /** Scoped Dml */
+            scoped_dml: string;
+            /** Scoped Ir Json */
+            scoped_ir_json: {
+                [key: string]: unknown;
+            };
+            summary: components["schemas"]["VaultEntitySummary"];
+            /** Why Plain English */
+            why_plain_english: string;
+        };
+        /**
+         * VaultEntitySummary
+         * @description Summary row for a Z0-Z4 Data Vault entity.
+         */
+        VaultEntitySummary: {
+            /** Col Count */
+            col_count: number;
+            /**
+             * Dv Role
+             * @enum {string}
+             */
+            dv_role: "bronze" | "ref" | "staging" | "hub" | "link" | "t_link" | "sal" | "sat" | "sat_ext" | "sat_ai" | "mas" | "esat" | "sat_pii" | "pit" | "bridge" | "mart_view";
+            /** Entity Name */
+            entity_name: string;
+            /** Is Pii */
+            is_pii: boolean;
+            /**
+             * Is Planned Concept
+             * @default false
+             */
+            is_planned_concept: boolean;
+            /** Parent Or Hub */
+            parent_or_hub?: string | null;
+            /** Plain Summary */
+            plain_summary: string;
+            /** Wave Tag */
+            wave_tag?: string | null;
+            /**
+             * Zone
+             * @enum {string}
+             */
+            zone: "Z0" | "Z1" | "Z2" | "Z3" | "Z4";
+        };
+        /**
+         * VaultFragilityResp
+         * @description Constraint Fragility & Future-Proofing lens with opt-in Tier-B V8 status.
+         */
+        VaultFragilityResp: {
+            freshness: components["schemas"]["FreshnessEnvelope"];
+            /** Items */
+            items: components["schemas"]["ConstraintFragilityItem"][];
+            page: components["schemas"]["PageMeta"];
+            /** Safe Absorptions */
+            safe_absorptions: components["schemas"]["EvoGuaranteeItem"][];
+            /**
+             * Tier B V8 Status
+             * @enum {string}
+             */
+            tier_b_v8_status: "AVAILABLE" | "NOT_RUN" | "EXPIRED_RUNTIME" | "LOCKED_SEALED";
+            /** V8 Run Id */
+            v8_run_id?: string | null;
+            v8_verdict?: components["schemas"]["HorizonCriticVerdict"] | null;
+        };
+        /**
+         * VaultLineageResp
+         * @description Bounded 3-hop lineage slice and triage gap counters.
+         */
+        VaultLineageResp: {
+            /** Edges */
+            edges: components["schemas"]["LineageEdgeSpec"][];
+            /** Focus Entity */
+            focus_entity?: string | null;
+            freshness: components["schemas"]["FreshnessEnvelope"];
+            /** Nodes */
+            nodes: components["schemas"]["LineageNodeSpec"][];
+            /** Omitted Columns */
+            omitted_columns?: string[];
+            /** Omitted Count */
+            omitted_count: number;
+            page: components["schemas"]["PageMeta"];
+            /** Planned Concepts */
+            planned_concepts?: string[];
+            /** Rows */
+            rows: components["schemas"]["LineageRowSpec"][];
+            /** Unmapped Columns */
+            unmapped_columns?: string[];
+            /** Unmapped Count */
+            unmapped_count: number;
+        };
+        /**
+         * VaultScorecardResp
+         * @description Rule Scorecard combining live symbolic V1-V5/V6b checks with runtime V6 results.
+         */
+        VaultScorecardResp: {
+            /** Checks */
+            checks: components["schemas"]["ScorecardCheckRow"][];
+            freshness: components["schemas"]["FreshnessEnvelope"];
+            page: components["schemas"]["PageMeta"];
+            /** Summary Counts */
+            summary_counts: {
+                [key: string]: number;
+            };
+        };
+        /**
          * VaultStatusResp
          * @description Project vault governance, run, open-hold, and waiver status summary.
          */
@@ -7173,6 +7973,7 @@ export interface components {
             active_vault_ir_rev_id?: string | null;
             /** Certification Status */
             certification_status?: ("CERTIFIED_FAST" | "CERTIFIED") | null;
+            freshness?: components["schemas"]["FreshnessEnvelope"] | null;
             /** Latest Sealed Wave Id */
             latest_sealed_wave_id?: string | null;
             /** Next Action */
@@ -8072,7 +8873,12 @@ export interface operations {
     };
     list_tables_index_api_v1_projects__project_id__evidence_tables_index_get: {
         parameters: {
-            query?: never;
+            query?: {
+                q?: string | null;
+                source_id?: string | null;
+                limit?: number | null;
+                offset?: number | null;
+            };
             header?: never;
             path: {
                 project_id: string;
@@ -8087,7 +8893,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["TableIndexEntry"][];
+                    "application/json": components["schemas"]["TableIndexEntry"][] | components["schemas"]["TableIndexPageResp"];
                 };
             };
             /** @description Validation Error */
@@ -8303,6 +9109,79 @@ export interface operations {
             };
         };
     };
+    list_ontology_concepts_api_v1_projects__project_id__ontology_concepts_get: {
+        parameters: {
+            query?: {
+                layer?: "committed" | "staged";
+                q?: string | null;
+                cluster?: string | null;
+                source_origin?: ("structured" | "unstructured" | "mixed") | null;
+                grounding?: ("fibo" | "glossary" | "inferred" | "mixed") | null;
+                tier?: string | null;
+                locked?: boolean | null;
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OntologyConceptsPageResp"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_ontology_concept_detail_api_v1_projects__project_id__ontology_concepts__concept_uri__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+                concept_uri: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OntologyConceptDetailResp"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     start_ontology_construction_api_v1_projects__project_id__ontology_construct_post: {
         parameters: {
             query?: never;
@@ -8396,6 +9275,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["FiboQueryResp"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_ontology_glossary_api_v1_projects__project_id__ontology_glossary_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OntologyGlossaryResp"];
                 };
             };
             /** @description Validation Error */
@@ -9718,6 +10628,119 @@ export interface operations {
             };
         };
     };
+    list_vault_entities_api_v1_projects__project_id__vault_entities_get: {
+        parameters: {
+            query?: {
+                wave_id?: string | null;
+                zone?: ("Z0" | "Z1" | "Z2" | "Z3" | "Z4") | null;
+                role?: string | null;
+                cluster?: string | null;
+                q?: string | null;
+                wave_only?: boolean;
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VaultEntitiesPageResp"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_vault_entity_detail_api_v1_projects__project_id__vault_entities__entity_name__get: {
+        parameters: {
+            query?: {
+                dialect?: string;
+                wave_id?: string | null;
+            };
+            header?: never;
+            path: {
+                project_id: string;
+                entity_name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VaultEntityDetailResp"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_vault_fragility_api_v1_projects__project_id__vault_fragility_get: {
+        parameters: {
+            query?: {
+                wave_id?: string | null;
+                category?: string | null;
+                entity?: string | null;
+                q?: string | null;
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VaultFragilityResp"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_vault_ir_api_v1_projects__project_id__vault_ir_get: {
         parameters: {
             query?: {
@@ -9738,6 +10761,118 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CertifiedVaultIR"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_vault_lineage_api_v1_projects__project_id__vault_lineage_get: {
+        parameters: {
+            query?: {
+                focus_entity?: string | null;
+                q?: string | null;
+                zone?: ("Z0" | "Z1" | "Z2" | "Z3" | "Z4") | null;
+                cluster?: string | null;
+                wave_id?: string | null;
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VaultLineageResp"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    run_sample_proof_api_v1_projects__project_id__vault_sample_proof_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SampleProofReq"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SampleProofResp"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_vault_scorecard_api_v1_projects__project_id__vault_scorecard_get: {
+        parameters: {
+            query?: {
+                wave_id?: string | null;
+                status?: string | null;
+                gate?: string | null;
+                q?: string | null;
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VaultScorecardResp"];
                 };
             };
             /** @description Validation Error */

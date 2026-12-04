@@ -87,8 +87,8 @@ Below is the **complete 10-phase end-to-end execution walkthrough** mapping V2 U
 
 ---
 
-### Phase 1: Step 1 — Project Creation, Baseline Mode & Project Resume
-- **UI & Store:** [`web/src/pages/Step1Scope.tsx`](../web/src/pages/Step1Scope.tsx).
+### Phase 1: Stage 1 & Landing — Project Creation, Baseline Mode & Project Resume
+- **UI & Store:** [`web/src/pages/ProjectsLandingPage.tsx`](../web/src/pages/ProjectsLandingPage.tsx), [`web/src/pages/ProjectHubPage.tsx`](../web/src/pages/ProjectHubPage.tsx), [`web/src/pages/SetupDataPage.tsx`](../web/src/pages/SetupDataPage.tsx) *(replacing retired `Step1Scope.tsx`)*.
 - **API & Backend:** `GET /api/v1/projects`, `POST /api/v1/projects`, `GET /api/v1/projects/workspace-seeds`, `GET /api/v1/projects/starter-packs`, `POST /api/v1/projects/import`, [`src/opendv/sources/starter_packs/`](../src/opendv/sources/starter_packs/) (V1 `/ontology/studio/sessions` & `/sessions` retired).
 - **Flow:**
   1. User picks **Option A (New Project)** — supplies `Project ID` (`^[a-z0-9][a-z0-9_-]{0,63}$`, optional auto-slug), validated `Domain Namespace` (`^[a-z][a-z0-9_]{0,63}$` scoping `urn:ontology:entity:{ns}:*`), and one of 3 clear modes:
@@ -100,8 +100,8 @@ Below is the **complete 10-phase end-to-end execution walkthrough** mapping V2 U
 
 ---
 
-### Phase 2: Step 2 — Source Attachment, Static Connectors & Flow B Instant Document Map
-- **UI & Modal:** [`web/src/pages/Step2Sources.tsx`](../web/src/pages/Step2Sources.tsx), [`web/src/components/SourceRecoveryDialogs.tsx`](../web/src/components/SourceRecoveryDialogs.tsx).
+### Phase 2: Stage 1 — Source Attachment, Static Connectors & Flow B Instant Document Map
+- **UI & Modal:** [`web/src/pages/SetupDataPage.tsx`](../web/src/pages/SetupDataPage.tsx), [`web/src/components/SourceRecoveryDialogs.tsx`](../web/src/components/SourceRecoveryDialogs.tsx).
 - **API & Backend:** `GET /api/v1/sources/adapters`, `POST /api/v1/sources/inspect`, `POST /api/v1/projects/{id}/sources`, `POST /api/v1/projects/{id}/sources/upload`, `PATCH /api/v1/projects/{id}/sources/{sid}`, `DELETE /api/v1/projects/{id}/sources/{sid}`, [`src/opendv/sources/adapters.py`](../src/opendv/sources/adapters.py), [`src/opendv/sources/profiler.py`](../src/opendv/sources/profiler.py), [`src/opendv/parsing/`](../src/opendv/parsing/), [`src/opendv/service/parsing_svc.py`](../src/opendv/service/parsing_svc.py) (retired `src/opendv/sources/document_map.py` and V1 `/sessions/{id}/sources`).
 - **Flow:**
   1. Purpose-separated zones explain downstream contributions (`1. Structured Databases & Files` ➔ Hubs/Links/Types; `2. Policy Docs & Inline Domain Notes` ➔ Rules, Keys, Doc-only Concepts; `3. Attached Sources Manager`).
@@ -112,8 +112,8 @@ Below is the **complete 10-phase end-to-end execution walkthrough** mapping V2 U
 
 ---
 
-### Phase 3: Step 3 — Scalable Lazy Evidence Navigator (`3a` Tables & Schema Cloud · `3b` Page Map)
-- **UI & API:** [`web/src/pages/Step3Preview.tsx`](../web/src/pages/Step3Preview.tsx), `/api/v1/projects/{id}/evidence/tables/index` (lazy tree) + `/evidence/tables/{table_id}?offset=0&limit=20`, `/evidence/documents/map` + `/documents/{doc_id}/pages`.
+### Phase 3: Stage 1 — Scalable Lazy Evidence Navigator (`3a` Tables & `3b` Document Outlines)
+- **UI & API:** [`web/src/pages/SetupDataPage.tsx`](../web/src/pages/SetupDataPage.tsx), [`web/src/components/EvidencePreviewPane.tsx`](../web/src/components/EvidencePreviewPane.tsx), `/api/v1/projects/{id}/evidence/tables/index` (lazy tree) + `/evidence/tables/{table_id}?offset=0&limit=20`, `/evidence/documents/map` + `/documents/{doc_id}/pages`.
 - **Flow (`Mockup 3A` + Flow B `3b`):**
   1. **`3a · Structured Tables`:** Master-Detail Navigator handles 100s of tables cleanly (`Source ➔ Cluster ➔ Table`, `125`-permutation MinHash clustering), lazily fetching column profiles, PK/FK/PII tags, and paged rows (`<= 20`) only on click. Interactive **Structured Schema Term Cloud** (stopword-filtered via `LexicalIndex.tokenize` in [`src/opendv/grounding/kernel/lexical.py`](../src/opendv/grounding/kernel/lexical.py)) lets stewards filter tables and **`★ Pin as Concept Seed`** / **`✕ Mute Noise`** into `concept_memory`.
   2. **`3b · Document Outlines & Pages` (Flow B):** Displays lightweight `DocumentMap` per doc (total pages, TOC/headings, `Table Page` badges, `Scanned/Raster` flags, `approve-scan` toggles, lazy page preview).
@@ -121,8 +121,8 @@ Below is the **complete 10-phase end-to-end execution walkthrough** mapping V2 U
 
 ---
 
-### Phase 4: Step 4 — Flow B Multi-Agent MCP Discovery, Clarification Q&A & 9-Scenario Grounding
-- **UI & Store:** [`web/src/pages/Step4Discovery.tsx`](../web/src/pages/Step4Discovery.tsx), [`web/src/components/AskFiboDrawer.tsx`](../web/src/components/AskFiboDrawer.tsx), [`web/src/components/CitationInspectorDrawer.tsx`](../web/src/components/CitationInspectorDrawer.tsx), [`web/src/components/AgentIoDrawer.tsx`](../web/src/components/AgentIoDrawer.tsx).
+### Phase 4: Stage 2 — Flow B Multi-Agent MCP Discovery, Clarification Q&A & 9-Scenario Grounding
+- **UI & Store:** [`web/src/pages/BusinessConceptsPage.tsx`](../web/src/pages/BusinessConceptsPage.tsx), [`web/src/components/Step4HoldPanels.tsx`](../web/src/components/Step4HoldPanels.tsx), [`web/src/components/ExtractedEvidenceTab.tsx`](../web/src/components/ExtractedEvidenceTab.tsx), [`web/src/components/AskFiboDrawer.tsx`](../web/src/components/AskFiboDrawer.tsx), [`web/src/components/AgentIoDrawer.tsx`](../web/src/components/AgentIoDrawer.tsx).
 - **API & Backend:** `/api/v1/projects/{id}/ontology/{construct,runs/{rid}/answers,fibo-qa,validate,commit,export}`, `/citations/resolve`, [`src/opendv/service/workflows/discovery_svc.py`](../src/opendv/service/workflows/discovery_svc.py), [`src/opendv/service/mcp_broker.py`](../src/opendv/service/mcp_broker.py), [`src/opendv/agents/subprocess_runner.py`](../src/opendv/agents/subprocess_runner.py).
 - **Flow:**
   1. **Pre-Run Baseline & Mode Selection:** If `> v0.0.0`, renders collapsible `Existing Baseline` + `🔒 Deployed in Vault` badges. User chooses `DiscoveryMode` (`incremental_new` [default], `incremental_reverify`, `full_rebuild`).
@@ -133,8 +133,8 @@ Below is the **complete 10-phase end-to-end execution walkthrough** mapping V2 U
 
 ---
 
-### Phase 5: Step 5 — 4-Mode Ontology Explorer, Bidirectional Editable YAML, Smells & Lossless Commit
-- **UI & Store:** [`web/src/pages/Step5Explorer.tsx`](../web/src/pages/Step5Explorer.tsx), [`web/src/components/BipartiteGraphCanvas.tsx`](../web/src/components/BipartiteGraphCanvas.tsx), [`web/src/components/YamlCstEditor.tsx`](../web/src/components/YamlCstEditor.tsx), [`web/src/components/Step5DiffAntiPattern.tsx`](../web/src/components/Step5DiffAntiPattern.tsx).
+### Phase 5: Stage 2 — Ontology Explorer, Read-Only YAML, Smells & Lossless Commit
+- **UI & Store:** [`web/src/components/OntologyExplorerTab.tsx`](../web/src/components/OntologyExplorerTab.tsx), [`web/src/components/BipartiteGraphCanvas.tsx`](../web/src/components/BipartiteGraphCanvas.tsx), [`web/src/components/YamlCstEditor.tsx`](../web/src/components/YamlCstEditor.tsx).
 - **API & Backend:** `POST /api/v1/projects/{id}/ontology/validate`, `POST /api/v1/projects/{id}/ontology/commit`, `GET /api/v1/projects/{id}/ontology/export`, [`src/opendv/models/ontology_deltas.py`](../src/opendv/models/ontology_deltas.py), [`src/opendv/service/workflows/discovery_svc.py`](../src/opendv/service/workflows/discovery_svc.py).
 - **Flow:**
   1. **4-Mode Explorer (`< 5,000` tokens/submodule):**
@@ -146,8 +146,8 @@ Below is the **complete 10-phase end-to-end execution walkthrough** mapping V2 U
 
 ---
 
-### Phase 6: Step 6 (`v6`) — Enterprise DV 2.0 Synthesis, 3-Loop CEGAR, DuckDB V6, Anti-Pattern Steering (`V6b`), Horizon Stress (`V8`) & `Guided ⇄ Observatory` UX
-- **UI & Store:** [`web/src/pages/Step6Vault.tsx`](../web/src/pages/Step6Vault.tsx), [`web/src/components/GuidedDecisionCard.tsx`](../web/src/components/GuidedDecisionCard.tsx), [`web/src/components/GuidedReadinessBrief.tsx`](../web/src/components/GuidedReadinessBrief.tsx), [`web/src/components/ArchitectObservatory.tsx`](../web/src/components/ArchitectObservatory.tsx).
+### Phase 6: Stage 3 (`v6`) — Enterprise DV 2.0 Synthesis, 3-Loop CEGAR, DuckDB V6, Anti-Pattern Steering (`V6b`), Horizon Stress (`V8`), Sample-Row Proof & `Guided ⇄ Observatory` UX
+- **UI & Store:** [`web/src/pages/VaultModelPage.tsx`](../web/src/pages/VaultModelPage.tsx), [`web/src/components/GuidedDecisionCard.tsx`](../web/src/components/GuidedDecisionCard.tsx), [`web/src/components/VaultZoneExplorerTab.tsx`](../web/src/components/VaultZoneExplorerTab.tsx), [`web/src/components/VaultScorecardTab.tsx`](../web/src/components/VaultScorecardTab.tsx), [`web/src/components/VaultFragilityTab.tsx`](../web/src/components/VaultFragilityTab.tsx), [`web/src/components/SampleRowProofTab.tsx`](../web/src/components/SampleRowProofTab.tsx).
 - **API & Backend:** `POST /api/v1/projects/{id}/runs`, `GET .../runs/{rid}/events` (SSE + `Last-Event-ID`), `POST .../runs/{rid}/decisions`, `POST .../runs/{rid}/controls`, `POST .../vault/verify`, [`src/opendv/modeling/engine.py`](../src/opendv/modeling/engine.py), [`src/opendv/verifier/`](../src/opendv/verifier/), [`src/opendv/storage/prover/duckdb_prover.py`](../src/opendv/storage/prover/duckdb_prover.py).
 - **Flow:**
   1. **Entry & Strict Project Isolation (`OBS-35`, `OBS-39`):** Step 6 entry scopes baselines strictly to `activeProjectId`, renders **Wave Timeline + 3-Pillar Bound Project Card** (`Wave 1 Cold Start` vs `Wave N Auto-Locked`), and selects a `CegarPolicy` preset (`fast`, `balanced`, `strict`, `symbolic_only`).
@@ -167,8 +167,8 @@ Below is the **complete 10-phase end-to-end execution walkthrough** mapping V2 U
 
 ---
 
-### Phase 7: Step 7 (`v7`) — Decoupled Target Storage Emitters, Incremental vs. Full DDL & Built-In `duckdb_local` Demo
-- **UI & CLI:** [`web/src/pages/Step7Storage.tsx`](../web/src/pages/Step7Storage.tsx) + `opendv storage compile --project <id> --target <target>` + `opendv storage migrate|regenerate|query --project <id>`.
+### Phase 7: Stage 4 (`v7`) — Decoupled Target Storage Emitters, Incremental vs. Full DDL & Built-In `duckdb_local` Demo
+- **UI & CLI:** [`web/src/pages/CompileExportPage.tsx`](../web/src/pages/CompileExportPage.tsx) + `opendv storage compile --project <id> --target <target>` + `opendv storage migrate|regenerate|query --project <id>`.
 - **Backend Emitters:** `11` deterministic target compilers/emitters in [`src/opendv/storage/`](../src/opendv/storage/) reading certified `VaultSchemaIR v2.0` & `evolution_locks` and managing Tier-2 `targets/{target_id}/`:
   - **Mode A — `Incremental Migration (Wave K -> Wave N)` *(when target tables already exist)*:** Preserves 100% of Wave `1..K` Raw Vault tables and `hash_diff` digests untouched (`0` `DROP`/`ALTER`), creates only additive new Hubs/Links/companion `sat_*_ext_vN`/`sal_*`/`pit_*`, seeds Zero/Ghost records on new tables, and issues non-destructive `CREATE OR REPLACE VIEW` (`DROP VIEW IF EXISTS + CREATE VIEW` on Postgres/Redshift) (`V002__wave_2_incremental.sql`).
   - **Mode B — `Full Schema Regeneration (Waves 1..N)`:** Deterministically compiles the full cumulative schema from `head_schema_ir` (`full_schema_wN.sql` or full Iceberg/Parquet/dbt bundle), catalog-identical to incremental waves.
@@ -183,8 +183,8 @@ Below is the **complete 10-phase end-to-end execution walkthrough** mapping V2 U
 
 ---
 
-### Phase 9: Auxiliary Views — Standalone DV Schema Explorer, Run Explorer & Unified CLI
-- **`/projects/:id/explorer` ([`web/src/pages/DVSchemaExplorerPage.tsx`](../web/src/pages/DVSchemaExplorerPage.tsx) & [`src/opendv/api/routes_workflows.py`](../src/opendv/api/routes_workflows.py)):** Shares `<BipartiteGraphCanvas />`, `"Why Does This Table Exist?"`, 4-view inspector (`5-Zone Z0–Z4` + `information_mart`), and `VaultSchemaIR v2.0` view.
+### Phase 9: Auxiliary Views — Stage 3 Zone Explorer, Run Explorer, `/guide` & Unified CLI
+- **`/projects/:id/vault?tab=model` ([`web/src/components/VaultZoneExplorerTab.tsx`](../web/src/components/VaultZoneExplorerTab.tsx) & [`src/opendv/api/routes_workflows.py`](../src/opendv/api/routes_workflows.py)):** Shares `<BipartiteGraphCanvas />`, `"Why Does This Table Exist?"`, 5-Zone (`Z0–Z4` + `information_mart`) inspector, and `VaultSchemaIR v2.0` view (with legacy `/projects/:id/explorer` redirect).
 - **`/projects/:id/runs` ([`web/src/pages/RunExplorerPage.tsx`](../web/src/pages/RunExplorerPage.tsx)):** Replays historical Step 4 & Step 6 runs, CEGAR attempts, `Last-Event-ID` SSE streams, `AgentIoDrawer`, Horizon Stress reports, and Readiness Briefs.
 - **Unified CLI & Standalone Agents (`uv run opendv` / `open-dv-workflow` skill; `opendvctl` retired per `§1.4`):** Shares exact backend service specs across `--discovery-mode`, `--policy`, `opendv agents list|inspect`, `opendv storage compile|migrate|regenerate|query`, and `opendv project export|import`.
 

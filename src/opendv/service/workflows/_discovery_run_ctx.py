@@ -11,6 +11,7 @@ from typing import Any
 from pydantic import Field, TypeAdapter, ValidationError
 
 from opendv.grounding.spi import KnowledgeSource
+from opendv.modeling.token_utils import format_untrusted_business_context
 from opendv.models.diagnostics import ClarificationQuestion, StrictModel
 from opendv.models.document_ir import DOC_SOURCE_KINDS
 from opendv.models.errors import ErrorCode, OpenDVError
@@ -262,6 +263,7 @@ def format_step4_prompt(
     containment_overlaps: Sequence[PkContainmentOverlap] = (),
     post_pin_digest: str | None = None,
     max_cols_per_table: int = 12,
+    business_context_hints: str | None = None,
 ) -> str:
     """Build compact stateless Step 4 coordinator prompt with PK/FK-first column selection."""
     fk_cols_by_tid: dict[str, set[str]] = {}
@@ -320,6 +322,9 @@ def format_step4_prompt(
             "leave `proposed_ops` empty (`[]`) unless adding new cross-table concepts or "
             f"relationships.\n\nPost-Pin Projection Digest:\n{post_pin_digest}"
         )
+    fenced_hints = format_untrusted_business_context(business_context_hints)
+    if fenced_hints:
+        parts.append(f"Project business context:\n{fenced_hints}")
     if hint:
         parts.append(f"Steward hint: {hint}")
     if answers:

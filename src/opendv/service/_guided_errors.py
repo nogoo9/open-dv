@@ -26,10 +26,10 @@ FORBIDDEN_GUIDED_JARGON: re.Pattern[str] = re.compile(
 )
 
 GUIDED_MILESTONES: tuple[str, str, str, str] = (
-    "Scope & Map",
-    "Discovery & Ontology",
-    "Vault Synthesis & Proof",
-    "Target Build",
+    "Setup & Data",
+    "Business Concepts",
+    "Vault Model & Proof",
+    "Compile & Export",
 )
 
 TemplateKey = Literal[

@@ -11,8 +11,7 @@ from typing import Any
 from pydantic import ValidationError
 
 from opendv.grounding.providers.glossary.loader import load_glossary
-from opendv.modeling.prompts import MAX_BUSINESS_CONTEXT_HINTS_TOKENS
-from opendv.modeling.token_utils import count_tokens
+from opendv.modeling.prompts import validate_business_context_hints
 from opendv.models.errors import ErrorCode, OpenDVError
 from opendv.models.events import AuditLogRecord
 from opendv.models.grounding_ext import PinnedGlossaryRevision
@@ -39,6 +38,7 @@ from opendv.service._project_glossary import (
     next_pinned_glossary_key,
     with_glossary_head,
 )
+from opendv.service._remediation import build_remediation
 from opendv.service.secrets import KeyringSecretStore
 from opendv.service.settings_store import SettingsStore
 
@@ -268,15 +268,15 @@ def _validate_snapshot_governance(snap: ProjectSettingsSnapshot) -> None:
         v7_critic_tier=snap.v7_critic_tier,
         disabled_v6b_blocks=snap.modeling_preferences.disabled_v6b_blocks,
     )
-    if (
-        snap.business_context_hints
-        and count_tokens(snap.business_context_hints) > MAX_BUSINESS_CONTEXT_HINTS_TOKENS
-    ):
+    try:
+        validate_business_context_hints(snap.business_context_hints)
+    except OpenDVError as exc:
         raise OpenDVError(
-            f"business_context_hints exceeds {MAX_BUSINESS_CONTEXT_HINTS_TOKENS} "
-            "cl100k_base tokens.",
-            error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
-        )
+            exc.message,
+            error_code=exc.error_code,
+            context=exc.context,
+            remediation=build_remediation(exc.error_code),
+        ) from exc
 
 
 def merge_project_settings_patch(

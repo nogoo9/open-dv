@@ -34,6 +34,7 @@ from opendv.service._guided_cards import (
     build_horizon_card,
     build_v6b_card_and_target,
     contains_forbidden_jargon,
+    explain_entity_why_and_query_hint,
     safe_entity_label,
     sanitize_or_fallback,
 )
@@ -119,6 +120,12 @@ class GuidedUxTranslator:
     def all_error_translations(self) -> dict[ErrorCode, GuidedErrorTranslation]:
         """Return the complete 36-code plain-language UX translation catalog."""
         return dict(ERROR_UX_TRANSLATIONS)
+
+    def explain_entity_why_and_query_hint(
+        self, ir: CertifiedVaultIR, entity_name: str
+    ) -> tuple[str, str]:
+        """Return plain-English business rationale and SQL query hint for one entity."""
+        return explain_entity_why_and_query_hint(ir, entity_name)
 
     def translate_run_view(
         self,

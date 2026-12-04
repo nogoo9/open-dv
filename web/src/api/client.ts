@@ -1,8 +1,10 @@
 import type * as T from "./openapi";
 import { API_ROUTES as R, buildApiRoute as br } from "./openapi";
 import type { paths } from "./types.generated";
+import { createVisibilityApi } from "./visibilityClient";
 
 export * from "./sse";
+export * from "./visibilityClient";
 
 export type ErrorCategory = T.ProblemDetails["category"];
 type HttpM = "get" | "post";
@@ -303,6 +305,7 @@ export type BundleMode = "core_project_state" | "full_demo";
 export type OntExportFmt = "yaml" | "json" | "ttl";
 
 export const api = {
+	...createVisibilityApi(apiRequest),
 	getHealth: g0(R.health),
 	getSettings: g0(R.settings),
 	putSettings: (b: T.WorkspaceSettings, s?: S) =>
@@ -351,7 +354,8 @@ export const api = {
 	) => p<T.SourceSummary>(sub(pid, R.projectSource, { sid }), b, s, "PATCH"),
 	detachSource: (pid: string, sid: string, s?: S) =>
 		del(R.projectSource, { project_id: pid, sid }, s),
-	listTablesIndex: pG(R.tablesIndex),
+	listTablesIndex: (pid: string, s?: S) =>
+		g<T.TableIndexEntry[]>(sub(pid, R.tablesIndex), s),
 	previewTable: (pid: string, tid: string, o: TablePreviewOpts = {}, s?: S) =>
 		g<T.TablePreviewPage>(sub(pid, R.tablePreview, { tid }), s, {
 			offset: o.offset,

@@ -32,6 +32,7 @@ import {
 	parseAppRoute,
 	resolveEffectiveBudget,
 } from "./selectors";
+import { type VisibilitySlice, createVisibilitySlice } from "./visibilitySlice";
 
 export * from "./selectors";
 export { SSE_RING_MAX, mergeSseEvents } from "./runActions";
@@ -50,7 +51,7 @@ export interface PendingNavigation {
 	onConfirm?: () => void;
 }
 
-export interface ProjectStore {
+export interface ProjectStore extends VisibilitySlice {
 	healthOk: boolean;
 	healthVersion: string;
 	bootstrapped: boolean;
@@ -156,44 +157,45 @@ export interface ProjectStore {
 let hydrateAc: AbortController | null = null;
 let hydrateGen = 0;
 
-const routeNeedsIr = (pathname: string) => {
-	const r = parseAppRoute(pathname);
-	return (
-		r.kind === "explorer" ||
-		(r.kind === "step" && (r.step === 6 || r.step === 7))
-	);
-};
-
 export const useProjectStore = create<ProjectStore>()((set, get) => {
 	const runs = createRunHelpers<ProjectStore>({ get, set });
+	const vis = createVisibilitySlice<ProjectStore>(set, get);
 
 	const execNav = (to: string, replace = false) => {
 		const u = new URL(to, "http://localhost");
 		const r = parseAppRoute(u.pathname, u.search);
+		const prev = get().currentUrl;
+		if (
+			r.kind === "guide" &&
+			!parseAppRoute(new URL(prev, "http://localhost").pathname).guideTab
+		) {
+			set({ lastWorkspaceUrl: prev });
+		}
+		let targetUrl = r.normalizedUrl;
+		if (r.bareLegacyTarget) {
+			const fallbackPid =
+				get().activeProject?.project_id ??
+				get().projectsSummary[0]?.project_id ??
+				null;
+			if (fallbackPid) {
+				const qs = r.query.toString();
+				targetUrl = `/projects/${encodeURIComponent(fallbackPid)}/${r.bareLegacyTarget}${qs ? `?${qs}` : ""}`;
+			}
+		}
 		if (typeof window !== "undefined")
 			window.history[replace ? "replaceState" : "pushState"](
 				null,
 				"",
-				r.normalizedUrl,
+				targetUrl,
 			);
-		set({ currentUrl: r.normalizedUrl });
+		set({ currentUrl: targetUrl });
+		const resolved = parseAppRoute(
+			new URL(targetUrl, "http://localhost").pathname,
+			new URL(targetUrl, "http://localhost").search,
+		);
 		const curPid = get().activeProject?.project_id ?? null;
-		if (!r.projectId) return;
-		const needsIr = routeNeedsIr(r.normalizedUrl);
-		if (curPid !== r.projectId) {
-			void get().hydrateProjectShell(r.projectId, { loadVaultIr: needsIr });
-		} else if (
-			needsIr &&
-			get().vaultIr === null &&
-			get().activeProject?.active_vault_ir_rev_id
-		) {
-			void api
-				.getVaultIr(r.projectId)
-				.then((ir) => {
-					if (get().activeProject?.project_id === r.projectId)
-						set({ vaultIr: ir });
-				})
-				.catch(() => undefined);
+		if (resolved.projectId && curPid !== resolved.projectId) {
+			void get().hydrateProjectShell(resolved.projectId);
 		}
 	};
 
@@ -203,9 +205,7 @@ export const useProjectStore = create<ProjectStore>()((set, get) => {
 		if (typeof window !== "undefined" && !target.startsWith("/settings"))
 			window.history.pushState(null, "", target);
 		set({ currentUrl: target });
-		void get().hydrateProjectShell(newId, {
-			loadVaultIr: routeNeedsIr(target),
-		});
+		void get().hydrateProjectShell(newId);
 	};
 
 	const sp =
@@ -214,6 +214,7 @@ export const useProjectStore = create<ProjectStore>()((set, get) => {
 			set({ [k]: v } as Pick<ProjectStore, K>);
 
 	return {
+		...vis,
 		healthOk: true,
 		healthVersion: "",
 		bootstrapped: false,
@@ -321,40 +322,38 @@ export const useProjectStore = create<ProjectStore>()((set, get) => {
 				activeStep6OntologyRevId: null,
 				guidedView: null,
 				sseEvents: [],
+				milestoneEvents: [],
 				lastReceivedSeq: 0,
 				sseDisconnected: false,
 				lastProblem: null,
 				hiddenProposalIds: [],
 				failedVerifyWaveId: null,
 				vaultIr: null,
+				vaultStatus: null,
+				latestFreshness: null,
+				glossaryState: null,
 				missingSecretRefs: opts.preserveMissingSecretRefs
 					? s.missingSecretRefs
 					: [],
 			}));
 			try {
-				const [proj, srcs, docs, bundle, runList] = await Promise.all([
-					api.getProject(pid, ac.signal),
-					api.listSources(pid, ac.signal),
-					api.listDocumentMaps(pid, ac.signal),
-					api.getOntologyBundle(pid, ac.signal),
-					api.listRuns(pid, undefined, ac.signal),
-				]);
-				if (ac.signal.aborted || gen !== hydrateGen) return;
-				let ir: CertifiedVaultIR | null = null;
-				if (opts.loadVaultIr && proj.active_vault_ir_rev_id) {
-					try {
-						ir = await api.getVaultIr(pid, ac.signal);
-					} catch (e) {
-						if (parseProblemDetails(e).status !== 404) throw e;
-					}
-				}
+				const [proj, srcs, docs, runList, statusResp, glossaryResp] =
+					await Promise.all([
+						api.getProject(pid, ac.signal),
+						api.listSources(pid, ac.signal),
+						api.listDocumentMaps(pid, ac.signal),
+						api.listRuns(pid, undefined, ac.signal),
+						api.getVaultStatus(pid, {}, ac.signal).catch(() => null),
+						api.getOntologyGlossary(pid, ac.signal).catch(() => null),
+					]);
 				if (ac.signal.aborted || gen !== hydrateGen) return;
 				set({
 					activeProject: proj,
 					sources: srcs,
 					documentMaps: docs,
-					ontologyBundle: bundle,
-					vaultIr: ir,
+					vaultStatus: statusResp,
+					latestFreshness: statusResp?.freshness ?? null,
+					glossaryState: glossaryResp,
 					activeStep4Run: runList.find((r) => r.step === "step4") ?? null,
 					activeStep6Run: runList.find((r) => r.step === "step6") ?? null,
 					activeRunPolicy: proj.settings_snapshot.cegar_policy,
@@ -363,8 +362,6 @@ export const useProjectStore = create<ProjectStore>()((set, get) => {
 					ontologyState: {
 						...createInitialOntologyState(),
 						base_revision_id: proj.active_ontology_rev_id ?? null,
-						baseWorkingOntology: bundle.ontology,
-						workingOntology: bundle.ontology,
 					},
 				});
 				runs.syncTicker();
@@ -403,37 +400,55 @@ export const useProjectStore = create<ProjectStore>()((set, get) => {
 						cur.activeRunPolicy,
 				};
 			});
+			if (r.bareLegacyTarget) {
+				const targetPid = get().projectsSummary[0]?.project_id;
+				if (targetPid) {
+					const qs = r.query.toString();
+					const redir = `/projects/${encodeURIComponent(targetPid)}/${r.bareLegacyTarget}${qs ? `?${qs}` : ""}`;
+					execNav(redir, true);
+					return;
+				}
+			}
+			if (r.redirectedFromLegacy && typeof window !== "undefined") {
+				window.history.replaceState(null, "", r.normalizedUrl);
+			}
 			if (r.projectId) {
-				await get().hydrateProjectShell(r.projectId, {
-					loadVaultIr: routeNeedsIr(r.normalizedUrl),
-				});
+				await get().hydrateProjectShell(r.projectId);
 			} else if (r.kind === "settings") {
 				const latest = get().projectsSummary[0];
-				if (latest)
-					await get().hydrateProjectShell(latest.project_id, {
-						loadVaultIr: false,
-					});
+				if (latest) await get().hydrateProjectShell(latest.project_id);
 			}
 		},
 
 		navigate: (to, opts = {}) => {
 			const u = new URL(to, "http://localhost");
 			const r = parseAppRoute(u.pathname, u.search);
+			let targetUrl = r.normalizedUrl;
+			if (r.bareLegacyTarget) {
+				const fallbackPid =
+					get().activeProject?.project_id ??
+					get().projectsSummary[0]?.project_id ??
+					null;
+				if (fallbackPid) {
+					const qs = r.query.toString();
+					targetUrl = `/projects/${encodeURIComponent(fallbackPid)}/${r.bareLegacyTarget}${qs ? `?${qs}` : ""}`;
+				}
+			}
 			if (
 				!opts.bypassDirtyGuard &&
-				!isExemptIntraRouteChange(get().currentUrl, r.normalizedUrl) &&
+				!isExemptIntraRouteChange(get().currentUrl, targetUrl) &&
 				get().isDirty()
 			) {
 				set({
 					pendingNav: {
 						kind: "url",
-						to: r.normalizedUrl,
+						to: targetUrl,
 						replace: opts.replace,
 					},
 				});
 				return false;
 			}
-			execNav(r.normalizedUrl, opts.replace);
+			execNav(targetUrl, opts.replace);
 			return true;
 		},
 

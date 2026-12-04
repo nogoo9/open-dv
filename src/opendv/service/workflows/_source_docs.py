@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 import tempfile
 from pathlib import Path
-from typing import Literal, cast, get_args
+from typing import Literal, cast, get_args, overload
 
 from opendv.models._security_guards import validate_containment
 from opendv.models.document_ir import (
@@ -13,6 +13,7 @@ from opendv.models.document_ir import (
 )
 from opendv.models.errors import ErrorCode, OpenDVError
 from opendv.models.project import EvolutionLockSpec, SecretPrecedence
+from opendv.models.project_spi import ArtifactKind
 from opendv.models.sources import (
     ConnectorConfigPayload,
     SourceKind,
@@ -21,8 +22,9 @@ from opendv.models.sources import (
     TablePreviewPage,
     TableProfile,
 )
+from opendv.models.wire_dtos_visibility import TableIndexPageResp
 from opendv.project.core.service import ProjectService
-from opendv.service._mcp_ports import load_source_profiles_for_wave
+from opendv.service._mcp_ports import list_all_project_artifacts, load_source_profiles_for_wave
 from opendv.service._remediation import build_remediation
 from opendv.service.os_platform import anchor_workspace_path, validate_workspace_containment
 from opendv.service.secrets import KeyringSecretStore
@@ -51,6 +53,7 @@ from opendv.service.workflows._source_doc_pages import (
 from opendv.service.workflows._source_doc_pages import (
     resolve_readable_source_path as resolve_readable_source_path,
 )
+from opendv.service.workflows._visibility_freshness import build_page_meta, validate_page_bounds
 from opendv.sources import (
     build_table_index_entries,
     cluster_tables,
@@ -134,13 +137,144 @@ def locked_columns_for_source(
     return locked
 
 
+def _list_tables_index_paginated(
+    project_service: ProjectService,
+    project_id: str,
+    *,
+    q: str | None,
+    source_id: str | None,
+    limit: int | None,
+    offset: int | None,
+) -> TableIndexPageResp:
+    eff_limit, eff_offset = validate_page_bounds(
+        50 if limit is None else limit, 0 if offset is None else offset
+    )
+    prof_envs = list_all_project_artifacts(
+        project_service,
+        project_id,
+        kind=ArtifactKind.SOURCE_PROFILE,
+        is_active_only=True,
+        include_payload=True,
+    )
+    locks = active_evolution_locks(project_service, project_id)
+    locked_cols: dict[str, set[str]] = {}
+    locked_wave: dict[str, int] = {}
+    for lk in locks:
+        for tid, cols in lk.locked_source_columns.items():
+            locked_cols.setdefault(tid, set()).update(cols)
+            if lk.wave_number > locked_wave.get(tid, 0):
+                locked_wave[tid] = lk.wave_number
+
+    q_clean = (q or "").strip().lower()
+    raw_matches: list[dict[str, object]] = []
+    source_counts: dict[str, int] = {}
+    badge_counts: dict[str, int] = {}
+    for env in prof_envs:
+        payload = env.payload if isinstance(env.payload, dict) else None
+        if payload is None:
+            continue
+        sid = str(payload.get("source_id") or env.key)
+        for tbl in payload.get("tables") or ():
+            if not isinstance(tbl, dict):
+                continue
+            tid = str(tbl.get("table_id") or "")
+            tname = str(tbl.get("table_name") or tid)
+            cid = str(tbl.get("cluster_id") or "cluster-0")
+            cols = tbl.get("columns") or []
+            col_names = {str(c.get("col_name") or "") for c in cols if isinstance(c, dict)}
+            if tid in locked_cols:
+                badge = "UNCHANGED" if col_names == locked_cols[tid] else "UPDATED"
+            else:
+                badge = "NEW"
+            source_counts[sid] = source_counts.get(sid, 0) + 1
+            badge_counts[badge] = badge_counts.get(badge, 0) + 1
+            if source_id and sid != source_id:
+                continue
+            if (
+                q_clean
+                and q_clean not in tid.lower()
+                and q_clean not in tname.lower()
+                and q_clean not in cid.lower()
+            ):
+                continue
+            tw = locked_wave.get(tid)
+            pii_cnt = sum(1 for c in cols if isinstance(c, dict) and (c.get("pii_tags") or []))
+            pks = [
+                str(c.get("col_name") or "") for c in cols if isinstance(c, dict) and c.get("is_pk")
+            ]
+            fks = [
+                str(c.get("fk_target_table") or "")
+                for c in cols
+                if isinstance(c, dict) and c.get("fk_target_table")
+            ]
+            raw_matches.append(
+                {
+                    "table_id": tid,
+                    "source_id": sid,
+                    "table_name": tname,
+                    "cluster_id": cid,
+                    "col_count": len(cols),
+                    "pii_col_count": pii_cnt,
+                    "pk_cols": pks,
+                    "fk_refs": sorted(set(fks)),
+                    "badge": badge,
+                    "modeled_version": f"v{tw}" if tw is not None else None,
+                }
+            )
+    page_meta, sliced_dicts = build_page_meta(
+        raw_matches,
+        limit=eff_limit,
+        offset=eff_offset,
+        facets={"source_id": source_counts, "badge": badge_counts},
+    )
+    return TableIndexPageResp(
+        page=page_meta,
+        items=[TableIndexEntry.model_validate(d) for d in sliced_dicts],
+    )
+
+
+@overload
 def list_tables_index(
     project_service: ProjectService,
     project_id: str,
     *,
     wave_id: str | None = None,
-) -> list[TableIndexEntry]:
-    """Return MinHash-clustered table index entries across all project sources."""
+) -> list[TableIndexEntry]: ...
+
+
+@overload
+def list_tables_index(
+    project_service: ProjectService,
+    project_id: str,
+    *,
+    wave_id: str | None = None,
+    q: str | None = None,
+    source_id: str | None = None,
+    limit: int | None = None,
+    offset: int | None = None,
+) -> list[TableIndexEntry] | TableIndexPageResp: ...
+
+
+def list_tables_index(
+    project_service: ProjectService,
+    project_id: str,
+    *,
+    wave_id: str | None = None,
+    q: str | None = None,
+    source_id: str | None = None,
+    limit: int | None = None,
+    offset: int | None = None,
+) -> list[TableIndexEntry] | TableIndexPageResp:
+    """Return MinHash-clustered table index entries or paginated Stage-1 projection."""
+    if q is not None or source_id is not None or limit is not None or offset is not None:
+        return _list_tables_index_paginated(
+            project_service,
+            project_id,
+            q=q,
+            source_id=source_id,
+            limit=limit,
+            offset=offset,
+        )
     view, profiles = load_source_profiles_for_wave(project_service, project_id, wave_id=wave_id)
     all_tables: list[tuple[str, TableProfile]] = []
     for prof in profiles:
