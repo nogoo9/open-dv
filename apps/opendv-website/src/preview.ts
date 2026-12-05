@@ -80,8 +80,11 @@ function serveFileWithRange(
 	const stats = statSync(filePath);
 	const size = stats.size;
 	const contentType = getMimeType(filePath);
-	const isHtml = extname(filePath).toLowerCase() === ".html";
-	const cacheControl = isHtml ? "no-cache" : "public, max-age=3600";
+	const ext = extname(filePath).toLowerCase();
+	const cacheControl =
+		ext === ".html" || ext === ".css" || ext === ".js"
+			? "no-cache"
+			: "public, max-age=3600";
 	const isHead = request.method === "HEAD";
 
 	const rangeHeader = request.headers.get("range");

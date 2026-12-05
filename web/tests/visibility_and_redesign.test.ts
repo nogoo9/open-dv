@@ -1,4 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { Window } from "happy-dom";
 
 const win = new Window({ url: "http://127.0.0.1:8420/" });
@@ -46,7 +48,9 @@ const { flushSync } = await import("react-dom");
 const { createRoot } = await import("react-dom/client");
 const { createInitialDirtyFlags, createInitialOntologyState, useProjectStore } =
 	await import("../src/store/projectStore");
-const { compileGuideMarkdown } = await import("../src/build-static");
+const { compileGuideMarkdown, splitPipeRow } = await import(
+	"../src/build-static"
+);
 const { ProjectsLandingPage } = await import(
 	"../src/pages/ProjectsLandingPage"
 );
@@ -673,5 +677,39 @@ describe("Redesign Views · Landing, Hub, Strategy, Stages 2-3 & Built-In Guide"
 		);
 		expect(useProjectStore.getState().isDirty()).toBe(true);
 		gp.unmount();
+	});
+
+	test("Shared Guide compiler enforces strict diagrams, backticked table pipes, and local-only URLs", () => {
+		expect(splitPipeRow("| `a || b` | `'-1:^^'` |")).toEqual([
+			"`a || b`",
+			"`'-1:^^'`",
+		]);
+		expect(sanitizeGuideUrl("//evil.example/x")).toBeNull();
+		expect(() =>
+			compileGuideMarkdown("[diagram:bad_id]", { strictDiagrams: true }),
+		).toThrow();
+		expect(() =>
+			compileGuideMarkdown("![x](https://cdn.example.com/a.png)", {
+				strictLocalAssets: true,
+			}),
+		).toThrow();
+		expect(() =>
+			compileGuideMarkdown("[rel](relative/path.md)", {
+				strictLocalAssets: true,
+			}),
+		).toThrow();
+	});
+
+	test("wide Workbench tables preserve readable columns and scroll inside .table-scroll-region", () => {
+		const css = readFileSync(
+			resolve(import.meta.dir, "../src/styles/tokens.css"),
+			"utf-8",
+		);
+		expect(css).toMatch(/\.table-scroll-region\s*\{[^}]*overflow-x:\s*auto/);
+		expect(css).toMatch(/\.responsive-table\s*\{[^}]*overflow-wrap:\s*normal/);
+		expect(css).toMatch(/\.responsive-table th\s*\{[^}]*white-space:\s*nowrap/);
+		expect(css).toMatch(
+			/\.responsive-table td\.mono\s*\{[^}]*white-space:\s*nowrap/,
+		);
 	});
 });

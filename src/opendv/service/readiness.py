@@ -445,6 +445,7 @@ class HarnessReadinessService:
                     binary_path=ev.binary_path or "claude",
                     api_key=ev.api_key,
                     parent_env=parent_env,
+                    model_overrides=self._settings.load_settings().model_overrides,
                     transport=self._transport,
                     subprocess_exec_fn=self._subprocess_exec_fn,
                 )

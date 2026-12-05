@@ -1,52 +1,52 @@
 # Welcome to Open-DV
 
-Open-DV is a local-first workspace for designing, verifying, and shipping **Data Vault 2.0** data platforms directly from your existing databases, spreadsheets, and policy documents. Instead of writing thousands of hand-crafted SQL tables by hand or letting an AI hallucinate schema changes without checks, Open-DV separates **business meaning**, **physical source schemas**, and **certified warehouse code** into auditable steps that scale from a single CSV to 10,000+ tables.
+Open-DV is a local-first workspace for designing, proving, and shipping Data Vault 2.0 data platforms straight from your existing databases, spreadsheets, and policy documents. Instead of writing thousands of SQL lines by hand or letting an LLM guess at unverified joins, Open-DV separates business meaning, physical source profiles, and certified warehouse code across auditable steps that scale from a single CSV to 10,000+ tables.
 
 ## Why Data Vault 2.0?
 
-Modern analytics teams face two competing pressures: **upstream schemas change constantly**, while **regulatory and business audits require full history**. Traditional star schemas and brittle ETL pipelines break whenever a source system renames a column, adds a new vendor feed, or splits a product line.
+Modern analytics teams live with a constant tension: upstream schemas change every week, while financial and regulatory audits demand immutable history. Traditional dimensional models fracture whenever a vendor renames a column, introduces a new regional identifier, or restates an earlier balance.
 
-Data Vault 2.0 solves this by separating data into three core structures:
+Data Vault 2.0 handles change cleanly by dividing the warehouse into three specialized structures:
 
-- **Hubs (`hub_*`):** Unique business keys identifying core entities such as Customers, Accounts, Trades, or Orders.
-- **Links (`lnk_*`):** Immutable many-to-many relationships recording how business keys associate over time.
-- **Satellites (`sat_*`):** Descriptive attributes and full historical change tracking attached cleanly to a Hub or Link—splitting PII cleanly into dedicated `sat_*_pii` tables.
+- **Hubs.** Store immutable business keys such as `hub_*` entities for Customers, Issuers, Accounts, or Orders.
+- **Links.** Record immutable many-to-many associations (`lnk_*`) showing how business keys connect across transactions or ownership edges.
+- **Satellites.** Capture descriptive attributes and full change history (`sat_*`) attached cleanly to a Hub or Link, keeping sensitive PII separated inside dedicated `sat_*_pii` tables.
 
-Because Hubs never hold descriptive attributes and Satellites are append-only, adding a new source system later adds new Satellites or Link feeds **without rewriting existing Hubs or breaking downstream marts**.
+Because Hubs hold no descriptive attributes and Satellites are append-only, onboarding a new vendor feed adds companion Satellites or Link feeds without rewriting sealed Hubs or breaking downstream reporting views.
 
 ## How Open-DV Works in Four Stages
 
-Every project in Open-DV follows four focused stages inside a single browser workbench (with full CLI and MCP parity):
+Every project moves through four transparent stages inside a single browser workbench with complete CLI and MCP parity:
 
 [diagram:workflow-4stage]
 
-1. **Setup & Data (`/projects/:id/setup`):** Connect your AI harness (`agy`, `claude-cli`, `claude`, or `gemini`), pick a domain mode, attach structured sources (`sqlite`, `duckdb`, `parquet`, `csv`, `xlsx`, `databricks_uc`) and reference documents (`pdf`, `markdown`, `docx`), approve any scanned pages requiring OCR, and preview clustered tables or extracted document text before running synthesis.
-2. **Business Concepts (`/projects/:id/concepts`):** Discover and curate canonical business concepts (`Graph A`) grounded in source columns (`Graph B`) and verbatim document citations. Inspect committed concepts or pre-commit staged evidence, view local concept neighborhoods, or review a Steward-pinned Domain Glossary.
-3. **Vault Model & Proof (`/projects/:id/vault`):** Run the deterministic 3-Loop Counterexample-Guided Abstraction Refinement (CEGAR) builder across Zones **Z0–Z4**, configure modeling strategies (such as satellite splitting, multi-active satellites, PIT/Bridge tables, and real masked sample probing), inspect every rule verdict (`V1–V6b` + opt-in `V8`), check evolution safety, and execute bounded `:memory:` DuckDB **Sample-Row Proofs** tracing real masked or synthetic rows end-to-end.
-4. **Compile & Export (`/projects/:id/export`):** Lower the zero-SQL `CertifiedVaultIR` to 11 warehouse and transformation targets (`duckdb_local`, `databricks_uc`, `snowflake`, `postgres`, `bigquery`, `sqlserver_fabric`, `redshift`, `clickhouse`, `iceberg`, `parquet`, `dbt`), materialize and query Local DuckDB, seal immutable schema releases (`Wave 1`, `Wave 2`, ...), or export portable `.opendv.zip` project bundles.
+1. **Setup & Data.** Connect your AI harness (`agy`, `claude-cli`, `claude`, or `gemini`) inside `/projects/:id/setup`, choose a domain mode, attach structured sources (`sqlite`, `duckdb`, `parquet`, `csv`, `xlsx`, `databricks_uc`) and reference documents (`pdf`, `markdown`, `docx`), approve any scanned pages requiring OCR, and inspect local tables and masked text before synthesis.
+2. **Business Concepts.** Build canonical concepts (`Graph A`) grounded in local source profiles (`Graph B`) and verbatim document quotes inside `/projects/:id/concepts`. Inspect committed entities or staged proposals, explore local concept neighborhoods, and verify Steward-pinned glossary terms.
+3. **Vault Model & Proof.** Run the deterministic 3-Loop Counterexample-Guided Abstraction Refinement (CEGAR) builder across Zones `Z0`–`Z4` inside `/projects/:id/vault`. Configure modeling strategies, inspect static rule verdicts (`V1–V6b` and opt-in `V8`), verify evolution safety, and execute bounded `:memory:` DuckDB Sample-Row Proofs end-to-end.
+4. **Compile & Export.** Lower the storage-neutral `CertifiedVaultIR` inside `/projects/:id/export` to 11 warehouse and table targets (`duckdb_local`, `databricks_uc`, `snowflake`, `postgres`, `bigquery`, `sqlserver_fabric`, `redshift`, `clickhouse`, `iceberg`, `parquet`, and `dbt`), query materialized DuckDB tables live, seal releases (`Wave 1`, `Wave 2`), or export portable `.opendv.zip` bundles.
 
 ## Understanding Zones Z0–Z4
 
-Open-DV compiles every certified model across five clear architectural zones:
+Open-DV compiles every certified model across five well-defined warehouse zones:
 
 [diagram:zones-z0-z4]
 
 | Zone | Role | Examples |
 | --- | --- | --- |
-| **Z0 (Bronze / Ref)** | Raw landing mirrors and static reference enumerations | `brz_crm_customers`, `ref_currency_code` |
-| **Z1 (Staging)** | Hash-key (`HUB_HK`, `LINK_HK`) and `SAT_HASH_DIFF` calculation views | `stg_crm_customers` |
-| **Z2 (Raw Vault)** | Core auditable Hubs, Links, and Satellites (`STANDARD`, `PII`, `MAS`, `ESAT`) | `hub_customer`, `sat_customer_pii`, `lnk_order` |
-| **Z3 (Business Vault)** | Point-in-Time (`pit_*`) and Bridge (`brg_*`) performance query helpers | `pit_customer`, `brg_account_portfolio` |
-| **Z4 (Information Mart)** | Clean consumption views (`vw_*`) joining current state and attributes | `vw_customer_current` |
+| Z0 · Bronze & Ref | Raw source mirrors and static lookup tables | `brz_crm_customers`, `ref_currency_code` |
+| Z1 · Staging | Normalized keys, `BKCC` scopes, and `SAT_HASH_DIFF` views | `stg_crm_customers` |
+| Z2 · Raw Vault | Auditable Hubs, Links, and Satellites (`STANDARD`, `PII`, `MAS`, `ESAT`) | `hub_customer`, `sat_customer_pii`, `lnk_order` |
+| Z3 · Business Vault | Point-in-Time (`pit_*`) and Bridge (`brg_*`) query helpers | `pit_customer`, `brg_account_portfolio` |
+| Z4 · Information Mart | Clean reporting projections (`vw_*`) joining current state and metrics | `vw_customer_current` |
 
 ## Choosing a Domain Mode
 
-Pick the grounding mode in **Stage 1 (`Setup & Data`)** that best matches your organization:
+Pick the grounding mode in Stage 1 (`Setup & Data`) that matches how your organization maintains definitions:
 
-- **Financial (`fibo`):** Grounds concepts against the bundled Financial Industry Business Ontology (`FIBO`) pack with live `Ask FIBO` interactive Q&A. Best for banking, asset management, insurance, and capital markets.
-- **Enterprise Glossary (`glossary`):** Bootstraps or imports a Steward-approved YAML domain glossary before concept discovery (`Phase A Draft -> Pin -> Phase B Grounding`), ensuring extracted entities honor your company's canonical naming and key authority rules.
-- **Arbitrary Cold Start (`arbitrary`):** Infers business concepts directly from source table clusters, catalog descriptions, sidecar data dictionaries, and attached domain documents—ideal for general SaaS, retail, manufacturing, logistics, or healthcare datasets with no pre-existing ontology.
+- **Financial mode.** Grounds columns against the bundled Financial Industry Business Ontology (`FIBO` / `fibo`) pack with live `Ask FIBO` interactive Q&A. Built for banking, asset management, insurance, and capital markets.
+- **Enterprise glossary mode.** Bootstraps or imports a Steward-approved YAML domain glossary (`glossary`) before concept discovery (`Phase A Draft -> Pin -> Phase B Grounding`) so extracted entities follow company naming and key authority standards.
+- **Arbitrary cold start.** Infers business concepts (`arbitrary`) directly from source table clusters, catalog descriptions, sidecar dictionaries, and attached domain notes—suiting SaaS, retail, manufacturing, logistics, or healthcare catalogs with no pre-built ontology.
 
 ## Day-2 Evolution Without Rewrites
 
-Once Wave 1 is sealed on `/projects/:id/export`, your project switches to the **Day-2 Project Hub (`/projects/:id`)**. Attaching new source feeds or editing ontology concepts automatically opens **Wave 2**, locks certified Hub and Link identities with `EvolutionLockSpec`, guarantees backward-compatible structural absorption (`EVO-01` through `EVO-08`), and marks downstream outputs cleanly with a live **Freshness** indicator whenever upstream sources or ontologies drift.
+Once Wave 1 seals on `/projects/:id/export`, your project opens the Day-2 Project Hub (`/projects/:id`). Attaching new source feeds or updating ontology concepts automatically opens Wave 2, protects certified Hub and Link keys behind `EvolutionLockSpec`, enforces backward-compatible absorption (`EVO-01` through `EVO-08`), and tracks downstream freshness continuously whenever upstream inputs change.

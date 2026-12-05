@@ -42,6 +42,22 @@ export interface GuideTocItem {
 	text: string;
 }
 
+export const KNOWN_GUIDE_DIAGRAM_IDS = [
+	"workflow-4stage",
+	"zones-z0-z4",
+	"five-layer-dag",
+	"cegar-3loop",
+	"ontology-grounding",
+	"vault-lineage",
+	"day2-evolution",
+	"horizon-breakage",
+] as const;
+
+export interface CompileGuideOptions {
+	readonly strictDiagrams?: boolean | undefined;
+	readonly strictLocalAssets?: boolean | undefined;
+}
+
 export interface GuideDocAst {
 	title: string;
 	toc: GuideTocItem[];
@@ -92,20 +108,72 @@ export function parseInlineSpans(input: string): GuideInlineSpan[] {
 	return out.length ? out : [{ kind: "text", text: input }];
 }
 
-function splitPipeRow(line: string): string[] {
-	return line
-		.trim()
-		.replace(/^\|/, "")
-		.replace(/\|$/, "")
-		.split("|")
-		.map((c) => c.trim());
+export function splitPipeRow(line: string): string[] {
+	const trimmed = line.trim().replace(/^\|/, "").replace(/\|$/, "");
+	const cells: string[] = [];
+	let cur = "";
+	let inCode = false;
+	for (let idx = 0; idx < trimmed.length; idx++) {
+		const ch = trimmed[idx] ?? "";
+		if (ch === "`") {
+			inCode = !inCode;
+			cur += ch;
+		} else if (ch === "|" && !inCode) {
+			cells.push(cur.trim());
+			cur = "";
+		} else {
+			cur += ch;
+		}
+	}
+	cells.push(cur.trim());
+	return cells;
+}
+
+function validateStrictLocalSpans(spans: readonly GuideInlineSpan[]): void {
+	for (const span of spans) {
+		if (span.kind !== "link") continue;
+		const href = span.href.trim();
+		if (!href) throw new Error("Empty guide link target");
+		if (
+			href.startsWith("//") ||
+			!(
+				href.startsWith("http://") ||
+				href.startsWith("https://") ||
+				href.startsWith("/") ||
+				href.startsWith("#") ||
+				href.startsWith("mailto:")
+			)
+		) {
+			throw new Error(`Disallowed relative or unsafe guide link: ${href}`);
+		}
+	}
+}
+
+function checkStrictImages(input: string): void {
+	for (const match of input.matchAll(/!\[[^\]]*\]\(([^)]+)\)/g)) {
+		const url = (match[1] ?? "").trim();
+		if (/^(?:https?:)?\/\//i.test(url)) {
+			throw new Error(`Disallowed remote Markdown image URL: ${url}`);
+		}
+	}
 }
 
 function isTableSep(line: string): boolean {
 	return /^\|?(?:\s*:?-{3,}:?\s*\|)+\s*:?-{3,}:?\s*\|?$/.test(line.trim());
 }
 
-export function compileGuideMarkdown(markdown: string): GuideDocAst {
+export function compileGuideMarkdown(
+	markdown: string,
+	options?: CompileGuideOptions,
+): GuideDocAst {
+	const strictDiagrams = options?.strictDiagrams === true;
+	const strictLocalAssets = options?.strictLocalAssets === true;
+	if (strictLocalAssets) checkStrictImages(markdown);
+	const parseCheckedSpans = (text: string): GuideInlineSpan[] => {
+		const spans = parseInlineSpans(text);
+		if (strictLocalAssets) validateStrictLocalSpans(spans);
+		return spans;
+	};
 	const lines = markdown.replace(/\r\n/g, "\n").split("\n");
 	const blocks: GuideBlock[] = [];
 	const toc: GuideTocItem[] = [];
@@ -120,8 +188,16 @@ export function compileGuideMarkdown(markdown: string): GuideDocAst {
 			i++;
 			continue;
 		}
-		const diag = /^\[diagram:([a-z0-9-]+)\]$/i.exec(trimmed);
+		const diag = /^\[diagram:([^\]]+)\]$/i.exec(trimmed);
 		if (diag?.[1]) {
+			if (
+				strictDiagrams &&
+				!KNOWN_GUIDE_DIAGRAM_IDS.includes(
+					diag[1] as (typeof KNOWN_GUIDE_DIAGRAM_IDS)[number],
+				)
+			) {
+				throw new Error(`Unknown guide diagram token: [diagram:${diag[1]}]`);
+			}
 			blocks.push({ kind: "diagram", id: diag[1] });
 			i++;
 			continue;
@@ -157,7 +233,7 @@ export function compileGuideMarkdown(markdown: string): GuideDocAst {
 			}
 			blocks.push({
 				kind: "blockquote",
-				spans: parseInlineSpans(buf.join(" ")),
+				spans: parseCheckedSpans(buf.join(" ")),
 			});
 			continue;
 		}
@@ -166,11 +242,11 @@ export function compileGuideMarkdown(markdown: string): GuideDocAst {
 			i + 1 < lines.length &&
 			isTableSep(lines[i + 1] ?? "")
 		) {
-			const headers = splitPipeRow(trimmed).map(parseInlineSpans);
+			const headers = splitPipeRow(trimmed).map(parseCheckedSpans);
 			i += 2;
 			const rows: GuideInlineSpan[][][] = [];
 			while (i < lines.length && (lines[i] ?? "").trim().includes("|")) {
-				rows.push(splitPipeRow(lines[i] ?? "").map(parseInlineSpans));
+				rows.push(splitPipeRow(lines[i] ?? "").map(parseCheckedSpans));
 				i++;
 			}
 			blocks.push({ kind: "table", headers, rows });
@@ -184,7 +260,7 @@ export function compileGuideMarkdown(markdown: string): GuideDocAst {
 				const cur = (lines[i] ?? "").trim();
 				const m = itemRe.exec(cur);
 				if (!m?.[1]) break;
-				items.push(parseInlineSpans(m[1].trim()));
+				items.push(parseCheckedSpans(m[1].trim()));
 				i++;
 			}
 			blocks.push({ kind: "list", ordered, items });
@@ -198,7 +274,7 @@ export function compileGuideMarkdown(markdown: string): GuideDocAst {
 				cur.startsWith("#") ||
 				cur.startsWith("```") ||
 				cur.startsWith(">") ||
-				/^\[diagram:[a-z0-9-]+\]$/i.test(cur) ||
+				/^\[diagram:([^\]]+)\]$/i.test(cur) ||
 				/^[-*]\s+/.test(cur) ||
 				/^\d+\.\s+/.test(cur)
 			) {
@@ -209,7 +285,7 @@ export function compileGuideMarkdown(markdown: string): GuideDocAst {
 		}
 		blocks.push({
 			kind: "paragraph",
-			spans: parseInlineSpans(pBuf.join(" ")),
+			spans: parseCheckedSpans(pBuf.join(" ")),
 		});
 	}
 
@@ -308,7 +384,10 @@ export function buildStaticAssets(): void {
 		if (!existsSync(mdPath)) {
 			throw new Error(`Missing canonical guide source: ${mdPath}`);
 		}
-		const ast = compileGuideMarkdown(readFileSync(mdPath, "utf-8"));
+		const ast = compileGuideMarkdown(readFileSync(mdPath, "utf-8"), {
+			strictDiagrams: true,
+			strictLocalAssets: true,
+		});
 		writeFileSync(
 			resolve(guideAssetsDir, jsonName),
 			JSON.stringify(ast),

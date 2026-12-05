@@ -1,0 +1,19 @@
+1
+00:00:00,000 --> 00:00:14,000
+In Stage 1 we launch the local Workbench, select the FIBO Pack, and attach public_am holdings CSVs, ESG parquet, and custody policy PDFs with local PII masking.
+
+2
+00:00:14,000 --> 00:00:27,000
+Stage 2 maps source columns and PDF citations into canonical business concepts, pausing at a Clarification Hold so a human confirms Institutional Filer CIK versus Issuer CIK.
+
+3
+00:00:27,000 --> 00:00:39,000
+Stage 3 drafts the 5-zone Data Vault blueprint, isolates PII into a dedicated Satellite, passes symbolic verification gates, and proves real row transforms in DuckDB.
+
+4
+00:00:39,000 --> 00:00:52,000
+In Stage 4 we inspect compiled SQL across DuckDB, Snowflake, and dbt metadata, seal Wave 1 so its business keys stay immutable, and export a portable bundle.
+
+5
+00:00:52,000 --> 00:01:04,000
+Finally we onboard EU custody LEIs via Same-As Links and restated NAV prices across applied_dts, proving downstream queries stay intact across upgrades.

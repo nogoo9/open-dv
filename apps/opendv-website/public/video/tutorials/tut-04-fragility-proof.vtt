@@ -1,0 +1,49 @@
+WEBVTT
+
+1
+00:00:00.000 --> 00:00:03.841
+A schema that passes Wave 1 can still break six months later.
+
+2
+00:00:03.841 --> 00:00:08.375
+Open the Constraint and Limit Fragility tab to run Gate V8—our proactive
+
+3
+00:00:08.375 --> 00:00:13.160
+Horizon Critic that stress-tests your model against future business changes.
+
+4
+00:00:13.510 --> 00:00:18.236
+The output separates safe evolutions from real breakages: nullable
+
+5
+00:00:18.236 --> 00:00:23.677
+attributes and new ESG feeds absorb natively via companion Satellites, while
+
+6
+00:00:23.677 --> 00:00:28.546
+fragile constraints—like locked cardinalities or missing bi-temporal
+
+7
+00:00:28.546 --> 00:00:32.770
+columns—surface with concrete fixes before you seal Wave 1.
+
+8
+00:00:33.120 --> 00:00:39.041
+Finally, Sample-Row Proof executes the generated Z0-to-Z4 SQL inside an
+
+9
+00:00:39.041 --> 00:00:43.544
+isolated in-memory DuckDB sandbox on real masked rows.
+
+10
+00:00:43.544 --> 00:00:49.882
+Zooming into the result confirms deterministic SHA-256 hash keys, -1 Unknown
+
+11
+00:00:49.882 --> 00:00:56.053
+and -2 Error zero-keys, and masked PII columns—actual runtime proof, not a
+
+12
+00:00:56.053 --> 00:00:56.720
+dry run.

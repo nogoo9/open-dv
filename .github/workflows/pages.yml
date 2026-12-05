@@ -52,6 +52,13 @@ jobs:
       - name: Run Playwright E2E verification
         run: bun run --cwd apps/opendv-website test:e2e
 
+      - name: Build production static website for custom domain
+        if: github.event_name != 'pull_request'
+        env:
+          OPENDV_SITE_BASE_PATH: /
+          OPENDV_SITE_ORIGIN: https://opendv.nogoo9.xyz
+        run: bun run --cwd apps/opendv-website build
+
       - name: Upload GitHub Pages artifact
         if: github.event_name != 'pull_request'
         uses: actions/upload-pages-artifact@v3

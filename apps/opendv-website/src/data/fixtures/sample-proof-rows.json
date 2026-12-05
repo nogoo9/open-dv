@@ -1,0 +1,108 @@
+{
+  "duckdbProof": {
+    "engine": "duckdb:memory",
+    "hubRowsAfterRun1": 2,
+    "hubRowsAfterRun2": 2,
+    "idempotent": true,
+    "rowsStaged": 4,
+    "zeroKeyHex": "0000000000000000..."
+  },
+  "faults": [
+    {
+      "failingRow": "hub_entity(cik='0001067983' & '0000320193', bkcc=NULL)",
+      "id": "l1-bk-collision",
+      "proofMessage": "L1 codemod separated Filer CIK and Issuer CIK with disjoint BKCC tokens.",
+      "repairedRow": "hub_filer(bkcc='SEC_13F') + hub_issuer(bkcc='SEC_EDGAR')",
+      "ruleCode": "L1",
+      "title": "Filer vs Issuer Business Key Collision"
+    },
+    {
+      "failingRow": "sat_holding_position(shares, market_value_usd, contact_email)",
+      "id": "v6b-pii-mixed",
+      "proofMessage": "DV-AP-009 isolated contact_email into dedicated PII Satellite table.",
+      "repairedRow": "sat_holding_position(shares, market_value_usd) + sat_contact_pii(contact_email)",
+      "ruleCode": "V6b / DV-AP-009",
+      "title": "PII Mixed into Core Satellite"
+    },
+    {
+      "failingRow": "hub_holding.filer_hk -> hub_filer.hub_filer_hk",
+      "id": "v1-hub-to-hub",
+      "proofMessage": "V1 enforces bipartite DAG by routing all Hub associations via Link tables.",
+      "repairedRow": "lnk_holding(hub_holding_hk, hub_filer_hk, hub_issuer_hk)",
+      "ruleCode": "V1",
+      "title": "Direct Hub-to-Hub Edge"
+    },
+    {
+      "failingRow": "ALTER TABLE sat_holding_position DROP COLUMN shares",
+      "id": "v5-drop-locked-col",
+      "proofMessage": "DV-EVO-006 blocks destructive ALTER/DROP and appends an EXT companion.",
+      "repairedRow": "Create sat_holding_ext (epoch=2) while keeping W001 immutable",
+      "ruleCode": "V5 / DV-EVO-006",
+      "title": "Wave-Locked Column Dropped In-Place"
+    }
+  ],
+  "zones": [
+    {
+      "pkCols": [
+        "holding_id"
+      ],
+      "rowPreview": {
+        "cik": "0001067983",
+        "cusip": "037833100",
+        "holding_id": "HLD_BRK_001"
+      },
+      "table": "bronze.brz_sec_13f_holdings",
+      "zone": "Z0 Bronze"
+    },
+    {
+      "pkCols": [
+        "hub_filer_hk"
+      ],
+      "rowPreview": {
+        "hub_filer_hk": "d96352c41d8c6a61...",
+        "prehash": "10:0001067983||7:SEC_13F",
+        "sat_hash_diff": "3268f4560233afc1..."
+      },
+      "table": "staging.stg_sec_13f_holdings",
+      "zone": "Z1 Staging"
+    },
+    {
+      "pkCols": [
+        "hub_filer_hk"
+      ],
+      "rowPreview": {
+        "bkcc": "SEC_13F",
+        "hub_filer_hk": "d96352c41d8c6a61...",
+        "shares": 300000000,
+        "zero_key_hk": "0000000000000000..."
+      },
+      "table": "hub_filer / lnk_holding / sat_holding_position",
+      "zone": "Z2 Raw Vault"
+    },
+    {
+      "pkCols": [
+        "hub_holding_hk",
+        "as_of_dts"
+      ],
+      "rowPreview": {
+        "ghost_row_fallback": "'-1:^^' -> UNKNOWN",
+        "mandate_policy": "SFDR_ARTICLE_8"
+      },
+      "table": "pit_holding_daily / bsat_holding_rules",
+      "zone": "Z3 Business Vault"
+    },
+    {
+      "pkCols": [
+        "holding_id",
+        "as_of_date"
+      ],
+      "rowPreview": {
+        "holding_id": "HLD_BRK_001",
+        "issuer": "Apple Inc.",
+        "market_value_usd": 69000000000
+      },
+      "table": "vw_holdings_current",
+      "zone": "Z4 Information Mart"
+    }
+  ]
+}

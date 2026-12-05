@@ -13,6 +13,7 @@ from opendv.agents import (
     SdkHarnessRunner,
     SubprocessHarnessRunner,
     SubprocessStreamFn,
+    is_claude_bedrock_env,
     load_agent_pack_with_config,
     resolve_cli_binary,
 )
@@ -195,11 +196,15 @@ def resolve_harness(
             ) from exc
 
         if provider == "claude-cli":
-            cli_api_key, ant_src = secret_store.get_secret_with_source(
-                "ANTHROPIC_API_KEY",
-                project_precedence=settings.secret_precedence,
-            )
-            cred_src = _cred_source(ant_src) if cli_api_key is not None else "cli_login"
+            if is_claude_bedrock_env(parent_env):
+                cli_api_key = None
+                cred_src = "os_env"
+            else:
+                cli_api_key, ant_src = secret_store.get_secret_with_source(
+                    "ANTHROPIC_API_KEY",
+                    project_precedence=settings.secret_precedence,
+                )
+                cred_src = _cred_source(ant_src) if cli_api_key is not None else "cli_login"
         else:
             cli_api_key = None
             cred_src = "cli_login"

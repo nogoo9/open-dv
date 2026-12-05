@@ -1,5 +1,6 @@
 # `open-dv` — Data Vault 2.0 Modeller, Prover & Multi-Dialect Compiler (`2.0.0`)
 
+[![Website: opendv.nogoo9.xyz](https://img.shields.io/badge/Website-opendv.nogoo9.xyz-141413.svg)](https://opendv.nogoo9.xyz/)
 [![Architecture: Zero Unverified LLM SQL](https://img.shields.io/badge/Architecture-Zero%20Unverified%20LLM%20SQL-cc785c.svg)](docs/designs/v2-clean-sheet-architecture.md)
 [![Data Vault: 2.0 Verified](https://img.shields.io/badge/Data%20Vault-2.0%205--Zone%20(Z0--Z4)-181715.svg)](docs/DV2_AGENT_REFERENCE_GUIDE.md)
 [![Ontology Grounding: FIBO Pack v2 + Glossary](https://img.shields.io/badge/Ontology%20Grounding-FIBO%20Pack%20v2%20%2B%20Glossary-2d7a4f.svg)](docs/components/grounding/user-guide.md)
@@ -9,9 +10,21 @@
 [![Design System: WCAG 2.1 AA](https://img.shields.io/badge/Design%20System-Claude%20WCAG%20AA-8f442d.svg)](DESIGN.md)
 [![Storage Targets: 11 Emitters](https://img.shields.io/badge/Emitters-11%20Targets-2d7a4f.svg)](src/opendv/storage/)
 
+> **Website & Resources:** [Interactive Overview](https://opendv.nogoo9.xyz/) · [7 Live Workbench Video Tutorials](https://opendv.nogoo9.xyz/walkthrough/) · [Technical Whitepaper](https://opendv.nogoo9.xyz/guide/) · [Meet the Collective](https://opendv.nogoo9.xyz/about/)
+
 **`open-dv`** turns spreadsheets, SQLite/DuckDB/Parquet tables, cloud catalogs, and PDF/Word domain documents into a verified **Data Vault 2.0** warehouse (**Hubs**, **Links**, **Satellites**, **PITs**, **Bridges**, and **Reference Tables**).
 
-LLM agents propose business concepts and schema designs in typed JSON (`OntologyDelta` and declarative `VaultSchemaIR v2.0`), while deterministic Python verifiers, an in-memory DuckDB prover, and pure SQL compilers verify every invariant and emit DDL across **11 warehouse targets**—**never trusting an LLM to write raw SQL**.
+LLM agents propose business concepts and schema designs in typed JSON (`OntologyDelta` and declarative `VaultSchemaIR v2.0`), while deterministic Python verifiers (`L1` + `V1–V6/V6b` + `V7` + `V8` Horizon Critic), an in-memory DuckDB prover, and pure SQL compilers verify every invariant and emit DDL across **11 warehouse targets**—**never trusting an LLM to write raw SQL**.
+
+### Why Open-DV? (Failure Modes Eliminated & Three Core Pillars)
+
+| What Breaks in Naive Pipelines | How Open-DV Solves It |
+| :--- | :--- |
+| **Silent Key Collisions Across Files** (`cik` means filer in 13F vs issuer in Security Master) | **1. Infer Shared Meaning Before SQL:** Profile tables + PDFs locally (`LiteParse`), pause at **Clarification Holds**, and commit typed **Graph A** ontology locks. |
+| **Overwritten Audit History & Fragile Alters** (`UPDATE` destroys restated NAVs) | **2. AI Plans JSON; Firewall Proves SQL:** Agents emit `VaultSchemaIR v2.0` inside **3-Loop CEGAR**; deterministic `V1–V6/V6b` gates + `:memory:` DuckDB prove every table. |
+| **Heavy DV 2.0 Boilerplate & Unguarded LLM SQL Drift** | **3. Seal Waves & Evolve Additively:** Gate **V8 Horizon Critic (`BRK-01..08`)** predicts Day-2 breakages (e.g., `HLD_BRK_001`), while `sal_*`, `mas_*`, and EXT tables absorb Wave 2 schemas without `ALTER IN-PLACE`. |
+
+- **Local-First Security:** API keys remain in your OS keyring (`KeyringSecretStore`), model harnesses (`agy`, `claude-cli`, `claude`, `gemini`) swap freely under `CegarPolicy`, and `opendv serve` fails closed on non-loopback binds (`127.0.0.1:8420`).
 
 ---
 
@@ -157,6 +170,14 @@ All `84` CLI subcommands across `13` command groups are documented in [`docs/16-
 
 ### 4-Stage Web Workbench (`web/`, styled with [`DESIGN.md`](DESIGN.md))
 
+Watch all **7 live feature tutorials with voiceover and closed captions** at [**opendv.nogoo9.xyz/walkthrough/**](https://opendv.nogoo9.xyz/walkthrough/).
+
+| Stage 1 · Setup & Source Profiling | Stage 2 · Ontology Studio & Clarification Holds |
+| :---: | :---: |
+| ![Stage 1: Setup & Profiling](apps/opendv-website/public/screenshots/stage-1-setup.webp)<br/>Attach tabular files + PDFs, inspect profiled columns, and configure harnesses & budget. | ![Stage 2: Ontology Studio](apps/opendv-website/public/screenshots/stage-2-ontology.webp)<br/>Inspect FIBO Pack v2 / Glossary evidence spans and resolve Clarification Holds before SQL. |
+| **Stage 3 · 5-Zone Vault, Scorecard & Horizon Proof** | **Stage 4 · Multi-Target Compile, Seal & Wave 2** |
+| ![Stage 3: Vault Model & Proof](apps/opendv-website/public/screenshots/stage-3-vault-proof.webp)<br/>Inspect `Z0–Z4` lineage, deterministic Rule Scorecard, Sample-Row Proof, and Gate V8 fragility verdicts. | ![Stage 4: Compile & Export](apps/opendv-website/public/screenshots/stage-4-compile-seal.webp)<br/>Seal certified waves into `EvolutionLockSpec`, query live DuckDB, and export across 11 targets. |
+
 | Tab | Route | What You Do Here |
 | :--- | :--- | :--- |
 | **Workspace (`Project Hub` + `4-Stage` Lifecycle)** | `/` · `/projects/:id` · `/projects/:id/{setup,concepts,vault,export}` | Start at `Projects Landing` or `Project Hub`, then move through **`1. Setup & Data`**, **`2. Business Concepts`**, **`3. Vault Model & Proof`** (**5-Zone** `Z0–Z4` + `information_mart`, Rule Scorecard, Fragility, Sample-Row Proof, and **`Guided ⇄ Observatory`** view with live **`Budget Meter`**), and **`4. Compile & Export`** (**Wave Seal**, 11 targets, DuckDB query runner). |
@@ -191,7 +212,8 @@ Each component provides an entry README, a practical **User Guide** (with walkth
 - **Built-In Guide & Whitepaper:** [`docs/guide/introduction.md`](docs/guide/introduction.md) · [`docs/guide/technical-whitepaper.md`](docs/guide/technical-whitepaper.md)
 - **Scenarios, Blueprints & CLI Reference:** [`docs/16-cli-reference.md`](docs/16-cli-reference.md) · [`docs/29-discovery-grounding-and-evolution-scenarios.md`](docs/29-discovery-grounding-and-evolution-scenarios.md) · [`docs/30-enterprise-dv2-modeling-and-loop-engineering.md`](docs/30-enterprise-dv2-modeling-and-loop-engineering.md) · [`docs/31-v2-e2e-requirements-gaps-and-uat-spec.md`](docs/31-v2-e2e-requirements-gaps-and-uat-spec.md) · [`docs/32-v2-user-experience-and-scenario-guide.md`](docs/32-v2-user-experience-and-scenario-guide.md)
 - **DV 2.0 Rules & Theory:** [`docs/DV2_AGENT_REFERENCE_GUIDE.md`](docs/DV2_AGENT_REFERENCE_GUIDE.md) · [`docs/00`](docs/00-mission-vision-and-functional-requirements.md) · [`01`](docs/01-core-modelling-spec.md) · [`02`](docs/02-schema-stability-and-evolution.md) · [`04`](docs/04-unstructured-and-multimodal-dv2.md) · [`05`](docs/05-elm-calculus-and-reference-algorithms.md) · [`14`](docs/14-end-to-end-consistency-and-scenarios-audit.md) · [`24`](docs/24-ontology-studio-engineering-learnings.md)
-- **External Agent Skills:** [`.agents/skills/opendv-grounding/`](.agents/skills/opendv-grounding/SKILL.md) · [`.agents/skills/opendv-modeling/`](.agents/skills/opendv-modeling/SKILL.md) · [`.agents/skills/opendv-parsing/`](.agents/skills/opendv-parsing/SKILL.md)
+- **External & Repo Agent Skills:** [`.agents/skills/opendv-grounding/`](.agents/skills/opendv-grounding/SKILL.md) · [`.agents/skills/opendv-modeling/`](.agents/skills/opendv-modeling/SKILL.md) · [`.agents/skills/opendv-parsing/`](.agents/skills/opendv-parsing/SKILL.md) · [`.agents/skills/opendv-website-regen/`](.agents/skills/opendv-website-regen/SKILL.md)
+- **Team & Collective:** [opendv.nogoo9.xyz/about/](https://opendv.nogoo9.xyz/about/) (13 cats, 2 humans, plus Claude, Gemini & Google Antigravity)
 - **Core Directories:** [`src/opendv/`](src/opendv/) (5-layer Python package), [`web/`](web/) (React 19 Workbench), [`schemas/v2/`](schemas/v2/) (OpenAPI/CLI/error contracts), and [`docs/archive/`](docs/archive/README.md) (archived V1 docs & mockups).
 
 ---

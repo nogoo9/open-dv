@@ -1,76 +1,89 @@
 import type React from "react";
-import { DOC_REFS, SITE_META } from "../data/site-data";
-import { withBase } from "../lib/base-path";
+import {
+	DOC_REFS,
+	type NavLinkSpec,
+	PRIMARY_NAV_LINKS,
+	SITE_META,
+} from "../data/site-data";
+import { withBase, withOrigin } from "../lib/base-path";
 
 export interface LayoutProps {
 	readonly title: string;
 	readonly description: string;
 	readonly canonicalPath: string;
-	readonly activeRoute: "home" | "tour";
+	readonly activeRoute: "home" | "walkthrough" | "guide" | "about";
+	readonly allowYoutubeCsp?: boolean | undefined;
 	readonly basePath?: string | undefined;
 	readonly children?: React.ReactNode | undefined;
 }
 
-interface NavLinkItem {
-	readonly label: string;
-	readonly target: string;
-	readonly isRoute?: boolean;
-}
-
-const SECTION_LINKS: readonly NavLinkItem[] = [
-	{ label: "Why Open-DV", target: "#why" },
-	{ label: "How It Works", target: "#how" },
-	{ label: "CEGAR Gates", target: "#verifier" },
-	{ label: "Workbench", target: "#workbench" },
-	{ label: "Ecosystem", target: "#ecosystem" },
-	{ label: "Quick Start", target: "#quickstart" },
-	{ label: "Video Tour", target: "/tour/", isRoute: true },
-];
-
-const SITE_ORIGIN = "https://nogoo9.github.io";
-
-function SpikeMark({ color }: { readonly color: string }): React.JSX.Element {
+function CatPawMark({ color }: { readonly color: string }): React.JSX.Element {
 	return (
 		<svg
 			className="brand-mark"
-			width="16"
-			height="16"
+			width="20"
+			height="20"
 			viewBox="0 0 24 24"
-			fill="none"
+			fill={color}
 			aria-hidden="true"
 		>
-			<g stroke={color} strokeWidth="2.1" strokeLinecap="round">
-				<line x1="12" y1="2.5" x2="12" y2="21.5" />
-				<line x1="2.5" y1="12" x2="21.5" y2="12" />
-				<line x1="5.3" y1="5.3" x2="18.7" y2="18.7" />
-				<line x1="18.7" y1="5.3" x2="5.3" y2="18.7" />
-			</g>
+			<ellipse
+				cx="4.8"
+				cy="10.4"
+				rx="2.05"
+				ry="2.75"
+				transform="rotate(-24 4.8 10.4)"
+			/>
+			<ellipse
+				cx="9.3"
+				cy="6.4"
+				rx="2.15"
+				ry="2.95"
+				transform="rotate(-10 9.3 6.4)"
+			/>
+			<ellipse
+				cx="14.7"
+				cy="6.4"
+				rx="2.15"
+				ry="2.95"
+				transform="rotate(10 14.7 6.4)"
+			/>
+			<ellipse
+				cx="19.2"
+				cy="10.4"
+				rx="2.05"
+				ry="2.75"
+				transform="rotate(24 19.2 10.4)"
+			/>
+			<path d="M12 11.2c-2.65 0-4.95 1.95-5.75 4.45-.58 1.8.65 3.65 2.55 3.65 1.15 0 2.08-.45 3.2-.45s2.05.45 3.2.45c1.9 0 3.13-1.85 2.55-3.65-.8-2.5-3.1-4.45-5.75-4.45Z" />
 		</svg>
 	);
 }
 
-function buildCanonicalUrl(canonicalPath: string, basePath?: string): string {
-	const resolved = withBase(canonicalPath, basePath);
-	return `${SITE_ORIGIN}${resolved.startsWith("/") ? resolved : `/${resolved}`}`;
-}
-
 export function DocumentShell(props: LayoutProps): React.JSX.Element {
-	const { title, description, canonicalPath, activeRoute, basePath, children } =
-		props;
+	const {
+		title,
+		description,
+		canonicalPath,
+		activeRoute,
+		allowYoutubeCsp,
+		basePath,
+		children,
+	} = props;
 
-	const resolveNavHref = (item: NavLinkItem): string => {
+	const resolveNavHref = (item: NavLinkSpec): string => {
 		if (item.isRoute) return withBase(item.target, basePath);
-		return activeRoute === "tour"
+		return canonicalPath !== "/"
 			? `${withBase("/", basePath)}${item.target}`
 			: item.target;
 	};
 
 	const quickstartHref =
-		activeRoute === "tour"
-			? `${withBase("/", basePath)}#quickstart`
-			: "#quickstart";
-	const canonicalUrl = buildCanonicalUrl(canonicalPath, basePath);
-	const posterUrl = `${SITE_ORIGIN}${withBase("/video/opendv-tour-poster.webp", basePath)}`;
+		canonicalPath !== "/"
+			? `${withBase("/", basePath)}#quick-start`
+			: "#quick-start";
+	const canonicalUrl = withOrigin(canonicalPath, basePath);
+	const posterUrl = withOrigin("/video/opendv-intro-poster.webp", basePath);
 
 	return (
 		<html lang="en">
@@ -79,6 +92,12 @@ export function DocumentShell(props: LayoutProps): React.JSX.Element {
 				<meta name="viewport" content="width=device-width, initial-scale=1" />
 				<meta name="color-scheme" content="light" />
 				<meta name="referrer" content="no-referrer" />
+				{allowYoutubeCsp ? (
+					<meta
+						httpEquiv="Content-Security-Policy"
+						content="frame-src https://www.youtube-nocookie.com"
+					/>
+				) : null}
 				<title>{title}</title>
 				<meta name="description" content={description} />
 				<link rel="canonical" href={canonicalUrl} />
@@ -116,7 +135,7 @@ export function DocumentShell(props: LayoutProps): React.JSX.Element {
 				<header className="site-header" data-site-header>
 					<div className="header-inner">
 						<a className="site-brand" href={withBase("/", basePath)}>
-							<SpikeMark color="#141413" />
+							<CatPawMark color="#141413" />
 							<span className="brand-name">{SITE_META.name}</span>
 							<span className="brand-version">{SITE_META.version}</span>
 						</a>
@@ -147,14 +166,17 @@ export function DocumentShell(props: LayoutProps): React.JSX.Element {
 							</button>
 
 							<ul id="site-menu" className="site-menu" popover="auto">
-								{SECTION_LINKS.map((item) => {
-									const isCurrentTour =
-										item.isRoute === true && activeRoute === "tour";
+								{PRIMARY_NAV_LINKS.map((item) => {
+									const isCurrentRoute =
+										(item.target === "/walkthrough/" &&
+											activeRoute === "walkthrough") ||
+										(item.target === "/guide/" && activeRoute === "guide") ||
+										(item.target === "/about/" && activeRoute === "about");
 									return (
 										<li key={item.target}>
 											<a
 												href={resolveNavHref(item)}
-												{...(isCurrentTour ? { "aria-current": "page" } : {})}
+												{...(isCurrentRoute ? { "aria-current": "page" } : {})}
 											>
 												{item.label}
 											</a>
@@ -193,7 +215,7 @@ export function DocumentShell(props: LayoutProps): React.JSX.Element {
 									className="site-brand footer-brand"
 									href={withBase("/", basePath)}
 								>
-									<SpikeMark color="#faf9f5" />
+									<CatPawMark color="#faf9f5" />
 									<span className="brand-name">{SITE_META.name}</span>
 									<span className="brand-version">{SITE_META.version}</span>
 								</a>
@@ -214,15 +236,25 @@ export function DocumentShell(props: LayoutProps): React.JSX.Element {
 									<li>
 										<a
 											href={resolveNavHref({
-												label: "Workbench",
-												target: "#workbench",
+												label: "Ontology",
+												target: "#how-it-works",
 											})}
 										>
-											12-Screen Tour
+											Ontology Studio
 										</a>
 									</li>
 									<li>
-										<a href={withBase("/tour/", basePath)}>Video Tour</a>
+										<a href={withBase("/walkthrough/", basePath)}>
+											Workbench Walkthrough
+										</a>
+									</li>
+									<li>
+										<a href={withBase("/guide/", basePath)}>
+											Technical Whitepaper
+										</a>
+									</li>
+									<li>
+										<a href={withBase("/about/", basePath)}>About &amp; Team</a>
 									</li>
 									<li>
 										<a href={quickstartHref}>Quick Start</a>
@@ -271,8 +303,8 @@ export function DocumentShell(props: LayoutProps): React.JSX.Element {
 									<li>
 										<a
 											href={resolveNavHref({
-												label: "Ecosystem",
-												target: "#ecosystem",
+												label: "Quick Start",
+												target: "#quick-start",
 											})}
 										>
 											Loopback &amp; Remote Guard

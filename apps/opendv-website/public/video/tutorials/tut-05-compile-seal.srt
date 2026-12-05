@@ -1,0 +1,47 @@
+1
+00:00:00,000 --> 00:00:05,805
+In Stage 4, one certified Vault IR compiles deterministically across eleven
+
+2
+00:00:05,805 --> 00:00:11,532
+targets—from DuckDB, Snowflake, BigQuery, and Databricks to a ready-to-run
+
+3
+00:00:11,532 --> 00:00:13,390
+dbt automate_dv project.
+
+4
+00:00:13,740 --> 00:00:19,202
+Click Materialize Target to build and populate a real local DuckDB warehouse
+
+5
+00:00:19,202 --> 00:00:24,089
+from your public_am files, then query it right inside the Workbench.
+
+6
+00:00:24,089 --> 00:00:29,335
+Here our vw_holding_current Information Mart returns live holdings joined
+
+7
+00:00:29,335 --> 00:00:31,850
+cleanly across Hubs and Satellites.
+
+8
+00:00:32,200 --> 00:00:37,554
+Once validated, sealing Wave 1 writes an immutable Evolution Lock.
+
+9
+00:00:37,554 --> 00:00:43,314
+Future Wave 2 feeds—like EU LEI Same-As Links or restated NAVs—can only
+
+10
+00:00:43,314 --> 00:00:48,831
+append new Satellites and Links, guaranteeing zero destructive ALTER
+
+11
+00:00:48,831 --> 00:00:49,561
+rewrites.
+
+12
+00:00:49,561 --> 00:00:55,240
+Export a .opendv.zip bundle to hand off the full reproducible project.

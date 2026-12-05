@@ -117,6 +117,12 @@
 
 	--wrap-max: 75rem;
 	--prose-max: 42rem;
+	--measure-editorial: 40rem;
+	--measure-media: 52rem;
+	--space-para: 1.25rem;
+	--space-subsection: 3rem;
+	--space-figure: 3.5rem;
+	--space-chapter: 5rem;
 	--header-h: 4rem;
 	--radius-xs: 4px;
 	--radius-sm: 6px;

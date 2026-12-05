@@ -11,6 +11,7 @@ from typing import Any, Literal, Protocol, runtime_checkable
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from opendv.agents.cli_subprocess_base import is_claude_bedrock_env
 from opendv.models.diagnostics import StrictModel
 from opendv.models.errors import ErrorCode, OpenDVError
 from opendv.models.events import ControlSignalRecord, RunCheckpointRecord, RunStep, RunStreamEvent
@@ -130,6 +131,31 @@ def resolve_model_for_agent(
             tier=effective_tier,
             model_id=env_val,
             source="env_override",
+        )
+
+    if provider == "claude-cli" and is_claude_bedrock_env(active_env):
+        tier_env_key = (
+            "ANTHROPIC_DEFAULT_OPUS_MODEL"
+            if effective_tier == "FRONTIER_CRITIC"
+            else "ANTHROPIC_DEFAULT_SONNET_MODEL"
+        )
+        bedrock_env_val = (
+            active_env.get(tier_env_key, "").strip()
+            or active_env.get("ANTHROPIC_MODEL", "").strip()
+        )
+        if bedrock_env_val:
+            return ResolvedModel(
+                provider=provider,
+                tier=effective_tier,
+                model_id=bedrock_env_val,
+                source="env_override",
+            )
+        bedrock_alias = "opus" if effective_tier == "FRONTIER_CRITIC" else "sonnet"
+        return ResolvedModel(
+            provider=provider,
+            tier=effective_tier,
+            model_id=bedrock_alias,
+            source="default",
         )
 
     return ResolvedModel(

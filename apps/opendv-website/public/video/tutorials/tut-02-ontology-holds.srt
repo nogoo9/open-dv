@@ -1,0 +1,47 @@
+1
+00:00:00,000 --> 00:00:04,996
+In Stage 2, the discovery agent scans table profiles and policy prose to
+
+2
+00:00:04,996 --> 00:00:06,801
+propose business concepts.
+
+3
+00:00:06,801 --> 00:00:12,075
+When it detects two cik columns with zero value overlap, it stops cleanly at
+
+4
+00:00:12,075 --> 00:00:14,920
+a Clarification Hold instead of guessing.
+
+5
+00:00:15,270 --> 00:00:20,461
+Zooming into the Hold card shows real sample rows side by side: Berkshire
+
+6
+00:00:20,461 --> 00:00:23,804
+Hathaway's filer CIK versus Apple's issuer CIK.
+
+7
+00:00:23,804 --> 00:00:29,067
+Confirming this split assigns a scoped collision key so filers and issuers
+
+8
+00:00:29,067 --> 00:00:31,200
+never merge into the same Hub.
+
+9
+00:00:31,550 --> 00:00:36,671
+You can verify standard IRIs anytime in Ask FIBO, inspect verbatim policy
+
+10
+00:00:36,671 --> 00:00:40,669
+citations under Extracted Evidence, and commit the batch.
+
+11
+00:00:40,669 --> 00:00:45,789
+The locked Graph A output gives us eleven grounded concepts—complete with
+
+12
+00:00:45,789 --> 00:00:50,910
+FIBO mappings and source bindings—before a single line of SQL is written.

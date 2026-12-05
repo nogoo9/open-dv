@@ -12,7 +12,7 @@ RULE_PATH = REPO_ROOT / ".agents" / "rules" / "discovery-and-grounding-scenarios
 DOCS_29_PATH = REPO_ROOT / "docs" / "29-discovery-grounding-and-evolution-scenarios.md"
 DOCS_32_PATH = REPO_ROOT / "docs" / "32-v2-user-experience-and-scenario-guide.md"
 REGISTRY_TEST_PATH = REPO_ROOT / "tests" / "parity" / "test_v2_scenarios_registry.py"
-WEBSITE_DATA_PATH = REPO_ROOT / "apps" / "opendv-website" / "src" / "data" / "ecosystem-data.ts"
+WEBSITE_DATA_PATH = REPO_ROOT / "apps" / "opendv-website" / "src" / "data" / "site-data.ts"
 AGENTS_MD_PATH = REPO_ROOT / "AGENTS.md"
 CLAUDE_MD_PATH = REPO_ROOT / "CLAUDE.md"
 WORKFLOW_SKILL_PATH = REPO_ROOT / ".agents" / "skills" / "open-dv-workflow" / "SKILL.md"
@@ -99,6 +99,6 @@ def test_scenario_matrix_sync_across_docs_registry_and_website() -> None:
         )
 
     website_text = WEBSITE_DATA_PATH.read_text(encoding="utf-8")
-    for marker in ("SCEN-01..04", "SCEN-05/06/08", "SCEN-07/09"):
+    for marker in ("SCEN-01..09", "PATH_A1/A2", "PATH_B1/B2", "SCEN/MOD/OPS"):
         assert marker in website_text, f"{WEBSITE_DATA_PATH.name} missing '{marker}'"
     assert "Local Only" not in website_text

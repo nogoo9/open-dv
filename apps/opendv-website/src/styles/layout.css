@@ -10,7 +10,7 @@
 }
 
 .band {
-	padding-block: clamp(3.5rem, 6vw, 6rem);
+	padding-block: clamp(4.5rem, 7vw, 7rem);
 	border-block-start: 1px solid var(--border);
 	scroll-margin-block-start: calc(var(--header-h) + 0.75rem);
 }
@@ -21,7 +21,7 @@
 
 .hero-band,
 .tour-hero-band {
-	padding-block: clamp(2.5rem, 5vw, 4.5rem) clamp(3rem, 5.5vw, 5.5rem);
+	padding-block: clamp(3.75rem, 6.5vw, 5.75rem) clamp(4rem, 6.5vw, 5.75rem);
 	border-block-start: 0;
 }
 
@@ -82,15 +82,17 @@ h3 {
 
 .lede {
 	font-size: clamp(1.05rem, 1.35vw, 1.1875rem);
-	line-height: 1.55;
-	color: var(--body);
-	max-inline-size: 38rem;
-	margin: 0 0 1.5rem;
+	line-height: 1.65;
+	color: var(--body-strong);
+	max-inline-size: var(--measure-editorial);
+	margin: 0 0 1.85rem;
 }
 
 .prose,
 .section-intro {
-	max-inline-size: var(--prose-max);
+	max-inline-size: var(--measure-editorial);
+	font-size: 1.035rem;
+	line-height: 1.68;
 	color: var(--body);
 	margin: 0;
 }
@@ -100,12 +102,12 @@ h3 {
 	flex-wrap: wrap;
 	justify-content: space-between;
 	align-items: flex-end;
-	gap: 1rem 2rem;
-	margin-block-end: 2.25rem;
+	gap: 1.25rem 2.25rem;
+	margin-block-end: 2.75rem;
 }
 
 .section-head-copy {
-	max-inline-size: 40rem;
+	max-inline-size: var(--measure-editorial);
 }
 
 /* Structural Grids */
@@ -130,19 +132,19 @@ h3 {
 @media (min-width: 60rem) {
 	.split {
 		grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
-		gap: 3rem;
+		gap: 3.5rem;
 	}
 
 	.feature-split {
 		grid-template-columns: minmax(0, 1.25fr) minmax(0, 0.95fr);
-		gap: 2.25rem;
+		gap: 2.5rem;
 	}
 }
 
 .grid-2 {
 	display: grid;
 	grid-template-columns: minmax(0, 1fr);
-	gap: 1.5rem;
+	gap: 1.75rem;
 }
 
 @media (min-width: 52rem) {
@@ -154,7 +156,7 @@ h3 {
 .grid-3 {
 	display: grid;
 	grid-template-columns: minmax(0, 1fr);
-	gap: 1.25rem;
+	gap: 1.5rem;
 }
 
 @media (min-width: 48rem) {
@@ -252,7 +254,7 @@ nav.site-nav {
 .site-menu a[aria-current="page"] {
 	color: var(--ink);
 	font-weight: 500;
-	background-color: var(--bg-card);
+	background-color: var(--surface-soft);
 	border-block-end-color: var(--primary-active);
 }
 

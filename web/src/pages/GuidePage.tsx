@@ -1,11 +1,31 @@
 import { useEffect, useState } from "react";
-import type { GuideDocAst } from "../build-static";
+import type { GuideBlock, GuideDocAst } from "../build-static";
 import { GuideMarkdownView } from "../components/GuideMarkdownView";
 import {
 	type GuideTab,
 	parseAppRoute,
 	useProjectStore,
 } from "../store/projectStore";
+
+function splitGuideChapters(blocks: readonly GuideBlock[]): {
+	preamble: GuideBlock[];
+	chapters: { id: string; blocks: GuideBlock[] }[];
+} {
+	const preamble: GuideBlock[] = [];
+	const chapters: { id: string; blocks: GuideBlock[] }[] = [];
+	let current: { id: string; blocks: GuideBlock[] } | null = null;
+
+	for (const block of blocks) {
+		if (block.kind === "heading" && block.level === 2) {
+			current = { id: block.id, blocks: [block] };
+			chapters.push(current);
+			continue;
+		}
+		if (current) current.blocks.push(block);
+		else preamble.push(block);
+	}
+	return { preamble, chapters };
+}
 
 export function GuidePage() {
 	const currentUrl = useProjectStore((s) => s.currentUrl);
@@ -56,10 +76,13 @@ export function GuidePage() {
 			? lastWorkspaceUrl
 			: "/";
 
+	const chapterToc = (docAst?.toc ?? []).filter((item) => item.level === 2);
+	const sections = docAst ? splitGuideChapters(docAst.blocks) : null;
+
 	return (
-		<div className="stack-lg" style={{ maxWidth: 1120, margin: "0 auto" }}>
+		<div className="wb-guide-shell">
 			<div
-				className="card-subtle row-between"
+				className="wb-guide-bar row-between"
 				style={{ flexWrap: "wrap", gap: 12 }}
 			>
 				<div className="row" style={{ gap: 12, flexWrap: "wrap" }}>
@@ -106,32 +129,36 @@ export function GuidePage() {
 			)}
 
 			<div className="guide-grid">
-				<aside
-					className="card-subtle stack-xs guide-toc"
-					aria-label="Table of Contents"
-				>
-					<strong className="text-xs text-muted">CONTENTS</strong>
-					{(docAst?.toc ?? []).map((item) => (
-						<a
-							key={item.id}
-							href={`#${item.id}`}
-							className="text-sm"
-							style={{
-								paddingLeft: item.level === 3 ? 12 : 0,
-								color: "var(--body-strong)",
-								textDecoration: "none",
-							}}
-						>
+				<aside className="guide-toc" aria-label="Table of Contents">
+					<strong
+						className="text-xs text-muted"
+						style={{ letterSpacing: "0.08em", marginBottom: 6 }}
+					>
+						CONTENTS
+					</strong>
+					{chapterToc.map((item) => (
+						<a key={item.id} href={`#${item.id}`}>
 							{item.text}
 						</a>
 					))}
 				</aside>
 
-				<article className="panel" aria-busy={loading}>
-					{loading && !docAst ? (
+				<article className="wb-guide-content" aria-busy={loading}>
+					{loading && !sections ? (
 						<p className="text-muted">Loading guide content...</p>
-					) : docAst ? (
-						<GuideMarkdownView blocks={docAst.blocks} />
+					) : sections ? (
+						<>
+							{sections.preamble.length > 0 && (
+								<div className="wb-guide-preamble">
+									<GuideMarkdownView blocks={sections.preamble} />
+								</div>
+							)}
+							{sections.chapters.map((ch) => (
+								<section key={ch.id} className="wb-guide-chapter">
+									<GuideMarkdownView blocks={ch.blocks} />
+								</section>
+							))}
+						</>
 					) : null}
 				</article>
 			</div>

@@ -4,7 +4,8 @@ import { GuideDiagram } from "./GuideDiagrams";
 export function sanitizeGuideUrl(raw: string): string | null {
 	const t = raw.trim();
 	if (!t) return null;
-	if (t.startsWith("/") || t.startsWith("#")) return t;
+	if (t.startsWith("#")) return t;
+	if (t.startsWith("/") && !t.startsWith("//")) return t;
 	try {
 		const u = new URL(t);
 		if (u.protocol === "https:" || u.protocol === "http:") return u.toString();
@@ -55,7 +56,13 @@ function InlineSpans({ spans }: { spans: GuideInlineSpan[] }) {
 	);
 }
 
-export function GuideMarkdownView({ blocks }: { blocks: GuideBlock[] }) {
+export function GuideMarkdownView({
+	blocks,
+	strict = false,
+}: {
+	blocks: GuideBlock[];
+	strict?: boolean | undefined;
+}) {
 	const blockCounts = new Map<string, number>();
 	return (
 		<div className="stack-md">
@@ -69,7 +76,8 @@ export function GuideMarkdownView({ blocks }: { blocks: GuideBlock[] }) {
 				const bn = (blockCounts.get(rawKey) ?? 0) + 1;
 				blockCounts.set(rawKey, bn);
 				const k = `${rawKey}#${bn}`;
-				if (b.kind === "diagram") return <GuideDiagram key={k} id={b.id} />;
+				if (b.kind === "diagram")
+					return <GuideDiagram key={k} id={b.id} strict={strict} />;
 				if (b.kind === "heading") {
 					if (b.level === 1)
 						return (
