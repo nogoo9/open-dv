@@ -103,7 +103,7 @@
       "label": "Wave 3 \u00b7 EU Custody LEI & Bi-Temporal NAV Restatements",
       "navRestatements": [
         {
-          "applied_dts": "2026-10-21 02:00:00+08",
+          "applied_dts": "2026-10-20T18:00:00Z",
           "as_of_date": "2026-10-20",
           "fund_code": "AM-CORE-EQ",
           "nav_per_share": 216.28,
@@ -111,7 +111,7 @@
           "share_class": "INST_A"
         },
         {
-          "applied_dts": "2026-11-20 17:30:00+08",
+          "applied_dts": "2026-11-20T09:30:00Z",
           "as_of_date": "2026-10-20",
           "fund_code": "AM-CORE-EQ",
           "nav_per_share": 245.0,

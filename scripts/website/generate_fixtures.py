@@ -91,8 +91,8 @@ def _build_public_am_slice(con: duckdb.DuckDBPyConnection) -> dict[str, Any]:
     nav_drift = _query_rows(
         con,
         "SELECT fund_code, share_class, CAST(as_of_date AS VARCHAR) AS as_of_date, "
-        "CAST(applied_dts AS VARCHAR) AS applied_dts, nav_per_share, "
-        "restatement_reason FROM read_csv_auto(?) "
+        "applied_dts, nav_per_share, "
+        "restatement_reason FROM read_csv_auto(?, types={'applied_dts': 'VARCHAR'}) "
         "WHERE fund_code = 'AM-CORE-EQ' AND as_of_date = DATE '2026-10-20' "
         "ORDER BY applied_dts LIMIT 2",
         [str(PUBLIC_AM_DIR / "wave2_bitemporal_nav_restatements.csv")],
