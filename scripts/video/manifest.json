@@ -1,0 +1,92 @@
+{
+	"narrator": {
+		"model": "gemini-3.8-flash-tts",
+		"voice": "Kore",
+		"speakingRate": 1.0,
+		"targetLufs": -16
+	},
+	"intro": [
+		{
+			"id": "intro-problem",
+			"title": "Why Multi-Source Schemas & Updates Break",
+			"summary": "Why colliding cik columns, PDF rules, and UPDATE-in-place lose history.",
+			"narration": "When SEC holdings and security master files both use a column named cik, naive SQL merges different entities. Worse, UPDATE-in-place overwrites historical market values.",
+			"fallbackSec": 16,
+			"urlPath": "/open-dv/#why",
+			"focusSelector": "#why"
+		},
+		{
+			"id": "intro-ontology",
+			"title": "Agree on Shared Meaning Before Writing SQL",
+			"summary": "Profile tables locally, quote policy PDFs, pause on holds, and lock Graph A.",
+			"narration": "Open-DV scans your tables and custody guides locally, pauses when an ID is ambiguous, and locks an approved business ontology before generating a single table.",
+			"fallbackSec": 17,
+			"urlPath": "/open-dv/?ontology=hold#how-it-works",
+			"focusSelector": "[data-stepper-root='ontology']"
+		},
+		{
+			"id": "intro-vault",
+			"title": "Synthesize 5-Zone Data Vault & Prove in DuckDB",
+			"summary": "Compile Z0-Z4 SQL/dbt deterministically and catch faults with symbolic + DuckDB proofs.",
+			"narration": "An AI planner drafts declarative JSON, while deterministic verifiers and an in-memory DuckDB sandbox prove key isolation, PII splitting, and 2x idempotency.",
+			"fallbackSec": 18,
+			"urlPath": "/open-dv/?zones=proof&fault=v6b-pii-mixed#strategy",
+			"focusSelector": "[data-stepper-root='vault']"
+		},
+		{
+			"id": "intro-evolution",
+			"title": "Evolve Across Waves Without Breaking Views",
+			"summary": "Add ESG metrics, EU LEI Same-As Links, and bi-temporal NAV restatements additively.",
+			"narration": "As new waves bring ESG scores, European LEIs, or restated NAV prices, Open-DV appends companion Satellites and Same-As Links without altering Wave 1 tables.",
+			"fallbackSec": 17,
+			"urlPath": "/open-dv/?wave=w3#resilience",
+			"focusSelector": "[data-stepper-root='day2']"
+		}
+	],
+	"walkthrough": [
+		{
+			"id": "walk-stage1",
+			"title": "Stage 1 · Setup Project, Domain Mode & Sources",
+			"summary": "Launch Workbench :8420, choose FIBO/Glossary/Custom mode, and attach public_am files.",
+			"narration": "In Stage 1 we launch the local Workbench, select the FIBO Pack, and attach public_am holdings CSVs, ESG parquet, and custody policy PDFs with local PII masking.",
+			"fallbackSec": 48,
+			"workbenchRoute": "/projects/am-ibor-w1/setup",
+			"stageStill": "stage-1-setup.webp"
+		},
+		{
+			"id": "walk-stage2",
+			"title": "Stage 2 · Ground Business Concepts & Resolve Holds",
+			"summary": "Inspect matched keys, review quoted policy rules, and resolve Filer vs Issuer CIK hold.",
+			"narration": "Stage 2 maps source columns and PDF citations into canonical business concepts, pausing at a Clarification Hold so a human confirms Institutional Filer CIK versus Issuer CIK.",
+			"fallbackSec": 57,
+			"workbenchRoute": "/projects/am-ibor-w1/concepts",
+			"stageStill": "stage-2-ontology.webp"
+		},
+		{
+			"id": "walk-stage3",
+			"title": "Stage 3 · Synthesize Z0-Z4 & Run Sample-Row Proof",
+			"summary": "Step through the 3-Loop synthesis pipeline, symbolic checks, and :memory: DuckDB proof.",
+			"narration": "Stage 3 drafts the 5-zone Data Vault blueprint, isolates PII into a dedicated Satellite, passes symbolic verification gates, and proves real row transforms in DuckDB.",
+			"fallbackSec": 70,
+			"workbenchRoute": "/projects/am-ibor-w1/vault",
+			"stageStill": "stage-3-vault-proof.webp"
+		},
+		{
+			"id": "walk-stage4",
+			"title": "Stage 4 · Compile 11 Targets & Seal Wave 1",
+			"summary": "Switch between DuckDB, Snowflake, and dbt outputs, lock W001, and export .opendv.zip.",
+			"narration": "In Stage 4 we inspect compiled SQL across DuckDB, Snowflake, and dbt metadata, seal Wave 1 so its business keys stay immutable, and export a portable bundle.",
+			"fallbackSec": 40,
+			"workbenchRoute": "/projects/am-ibor-w1/export",
+			"stageStill": "stage-4-compile-seal.webp"
+		},
+		{
+			"id": "walk-wave2",
+			"title": "Day-2 · Absorb Wave 2/3 LEI & NAV Restatements",
+			"summary": "Add Same-As Links and bi-temporal NAV restatements additively without rewriting Wave 1.",
+			"narration": "Finally we onboard EU custody LEIs via Same-As Links and restated NAV prices across applied_dts, proving downstream queries stay intact across upgrades.",
+			"fallbackSec": 25,
+			"workbenchRoute": "/projects/am-ibor-w1"
+		}
+	]
+}

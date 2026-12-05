@@ -14,10 +14,16 @@ import tempfile
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
 from pathlib import Path
 from types import TracebackType
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any
 
 import tiktoken
 
+from opendv.agents._cli_env import (
+    BASE_OS_ENV_ALLOWLIST,
+    build_isolated_child_env,
+    is_auth_error,
+    is_claude_bedrock_env,
+)
 from opendv.agents._cli_ndjson import (
     extract_json_from_stdout,
     is_non_result_stream_event,
@@ -28,8 +34,6 @@ from opendv.agents._cli_ndjson import (
     validate_cli_structured_output,
 )
 from opendv.models.errors import ErrorCode, OpenDVError
-from opendv.models.events import RunStep
-from opendv.models.project import HarnessProvider
 
 if TYPE_CHECKING:
     from opendv.agents.ports import AgentTurnRequest
@@ -70,109 +74,6 @@ def build_stateless_turn_prompt(
     parts.append(request.prompt.strip())
     return "\n\n".join(p for p in parts if p)
 
-BASE_OS_ENV_ALLOWLIST: tuple[str, ...] = (
-    "PATH",
-    "SYSTEMROOT",
-    "COMSPEC",
-    "WINDIR",
-    "HOME",
-    "TMPDIR",
-    "TEMP",
-    "TMP",
-    "LANG",
-    "LC_ALL",
-    "LC_CTYPE",
-    "USERPROFILE",
-    "APPDATA",
-    "LOCALAPPDATA",
-    "XDG_CONFIG_HOME",
-    "XDG_CACHE_HOME",
-    "XDG_DATA_HOME",
-)
-
-_ALLOWLISTED_OS_ENV_KEYS: tuple[str, ...] = (
-    *BASE_OS_ENV_ALLOWLIST,
-    "PROGRAMFILES",
-    "PROGRAMFILES(X86)",
-)
-
-_PROVIDER_KEY_ALLOWLIST: dict[str, tuple[str, ...]] = {
-    "agy": (),
-    "claude-cli": ("ANTHROPIC_API_KEY",),
-}
-
-_PROVIDER_ENV_ALLOWLIST: dict[str, tuple[str, ...]] = {
-    "agy": (
-        "GOOGLE_APPLICATION_CREDENTIALS",
-        "CLOUDSDK_CONFIG",
-        "AGY_ACCOUNT",
-        "DBUS_SESSION_BUS_ADDRESS",
-        "XDG_RUNTIME_DIR",
-    ),
-    "claude-cli": (
-        "ANTHROPIC_BASE_URL",
-        "DBUS_SESSION_BUS_ADDRESS",
-        "XDG_RUNTIME_DIR",
-    ),
-}
-
-_AUTH_ERROR_MARKERS: tuple[str, ...] = (
-    "not logged in",
-    "not authenticated",
-    "unauthenticated",
-    "please run /login",
-    "invalid x-api-key",
-    "invalid api key",
-    "api_key_invalid",
-    "api key not valid",
-    "authentication_error",
-    "authentication failed",
-    "unauthorized",
-    "login required",
-    "credentials expired",
-    "token expired",
-    "invalid_grant",
-    "session expired",
-)
-
-
-def is_auth_error(
-    err: BaseException | str,
-    *,
-    provider: HarnessProvider,
-    status_code: int | None = None,
-) -> bool:
-    """Classify an exception or raw message as an authentication failure."""
-    raw_text = err if isinstance(err, str) else str(err)
-    raw_lower = raw_text.lower()
-    if isinstance(err, str):
-        candidates: tuple[Any, ...] = (status_code,)
-    else:
-        resp = getattr(err, "response", None)
-        candidates = (
-            status_code,
-            getattr(err, "status_code", None),
-            getattr(resp, "status_code", None),
-            getattr(err, "code", None),
-        )
-    resolved_code: int | None = None
-    for cand in candidates:
-        if isinstance(cand, int) and not isinstance(cand, bool) and 100 <= cand <= 599:
-            resolved_code = cand
-            break
-    if resolved_code is not None:
-        if resolved_code == 401:
-            return True
-        if resolved_code == 403 and provider == "gemini":
-            return True
-        if resolved_code == 400 and provider == "gemini":
-            return "API_KEY_INVALID" in raw_text or "api key not valid" in raw_lower
-        return False
-    if not isinstance(err, str) and type(err).__name__ == "AuthenticationError":
-        return True
-    return any(marker in raw_lower for marker in _AUTH_ERROR_MARKERS)
-
-
 def count_cl100k_tokens(text: str) -> int:
     """Count exact cl100k_base tokens for a string."""
     if not text:
@@ -201,48 +102,6 @@ def unwrap_windows_npm_shim(
         if check_file(exe):
             return exe
     return bin_path
-
-
-def build_isolated_child_env(
-    *,
-    provider: Literal["agy", "claude-cli"],
-    step: RunStep,
-    role_kind: Literal["coord", "scout", "none"] = "none",
-    role_token: str | None = None,
-    api_key: str | None = None,
-    parent_env: Mapping[str, str] | None = None,
-) -> dict[str, str]:
-    """Build a minimal allowlisted environment for isolated CLI child execution."""
-    src_env = os.environ if parent_env is None else parent_env
-    child_env: dict[str, str] = {}
-    for key in _ALLOWLISTED_OS_ENV_KEYS:
-        val = src_env.get(key)
-        if val is not None and val != "":
-            child_env[key] = val
-
-    child_env["NO_COLOR"] = "1"
-    child_env["NoDefaultCurrentDirectoryInExePath"] = "1"
-
-    allowed_provider_keys = _PROVIDER_KEY_ALLOWLIST.get(provider, ())
-    if api_key and api_key.strip() and allowed_provider_keys:
-        child_env[allowed_provider_keys[0]] = api_key.strip()
-    else:
-        for pkey in allowed_provider_keys:
-            val = src_env.get(pkey)
-            if val and val.strip():
-                child_env[pkey] = val.strip()
-
-    for evar in _PROVIDER_ENV_ALLOWLIST.get(provider, ()):
-        val = src_env.get(evar)
-        if val and val.strip():
-            child_env[evar] = val.strip()
-
-    if step == "step4" and role_kind == "coord" and role_token and role_token.strip():
-        child_env["OPENDV_MCP_COORD_TOKEN"] = role_token.strip()
-    elif step == "step4" and role_kind == "scout" and role_token and role_token.strip():
-        child_env["OPENDV_MCP_SCOUT_TOKEN"] = role_token.strip()
-
-    return child_env
 
 
 class IsolatedTempCwd:
@@ -565,6 +424,7 @@ __all__ = [
     "extract_json_from_stdout",
     "extract_tool_use_input",
     "is_auth_error",
+    "is_claude_bedrock_env",
     "is_non_result_stream_event",
     "parse_ndjson_step_events",
     "parse_ndjson_stream_line",

@@ -1,0 +1,17 @@
+WEBVTT
+
+1
+00:00:00.000 --> 00:00:13.000
+When SEC holdings and security master files both use a column named cik, naive SQL merges different entities. Worse, UPDATE-in-place overwrites historical market values.
+
+2
+00:00:13.000 --> 00:00:24.000
+Open-DV scans your tables and custody guides locally, pauses when an ID is ambiguous, and locks an approved business ontology before generating a single table.
+
+3
+00:00:24.000 --> 00:00:36.000
+An AI planner drafts declarative JSON, while deterministic verifiers and an in-memory DuckDB sandbox prove key isolation, PII splitting, and 2x idempotency.
+
+4
+00:00:36.000 --> 00:00:49.000
+As new waves bring ESG scores, European LEIs, or restated NAV prices, Open-DV appends companion Satellites and Same-As Links without altering Wave 1 tables.

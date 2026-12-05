@@ -1,0 +1,45 @@
+WEBVTT
+
+1
+00:00:00.000 --> 00:00:04.041
+Start by creating a local project and choosing a grounding mode.
+
+2
+00:00:04.041 --> 00:00:08.524
+For asset management, we select the bundled FIBO Pack so business terms
+
+3
+00:00:08.524 --> 00:00:13.260
+anchor to an established financial ontology—while keeping every source file
+
+4
+00:00:13.260 --> 00:00:14.270
+on your machine.
+
+5
+00:00:14.620 --> 00:00:20.250
+Next, attach structured and unstructured sources together: our SEC 13F and
+
+6
+00:00:20.250 --> 00:00:25.576
+Treasury SQLite database, an ESG stewardship Parquet file, and a plain
+
+7
+00:00:25.576 --> 00:00:27.630
+Markdown governance policy.
+
+8
+00:00:27.980 --> 00:00:33.681
+Look closely at the profiled output: Open-DV indexes all seven tables and 31
+
+9
+00:00:33.681 --> 00:00:39.233
+ESG columns locally, flags sensitive fields like stewardship_officer_email
+
+10
+00:00:39.233 --> 00:00:43.209
+for masking, and keeps raw rows out of agent prompts.
+
+11
+00:00:43.209 --> 00:00:48.010
+Now Stage 2 has both schema statistics and written policy rules.

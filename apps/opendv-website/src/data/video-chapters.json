@@ -1,0 +1,96 @@
+{
+	"intro": [
+		{
+			"id": "intro-problem",
+			"number": 1,
+			"timestamp": "00:00",
+			"startSec": 0,
+			"endSec": 13,
+			"title": "Why Multi-Source Schemas & Updates Break",
+			"summary": "Why colliding cik columns, PDF rules, and UPDATE-in-place lose history.",
+			"transcript": "When SEC holdings and security master files both use a column named cik, naive SQL merges different entities. Worse, UPDATE-in-place overwrites historical market values."
+		},
+		{
+			"id": "intro-ontology",
+			"number": 2,
+			"timestamp": "00:13",
+			"startSec": 13,
+			"endSec": 24,
+			"title": "Agree on Shared Meaning Before Writing SQL",
+			"summary": "Profile tables locally, quote policy PDFs, pause on holds, and lock Graph A.",
+			"transcript": "Open-DV scans your tables and custody guides locally, pauses when an ID is ambiguous, and locks an approved business ontology before generating a single table."
+		},
+		{
+			"id": "intro-vault",
+			"number": 3,
+			"timestamp": "00:24",
+			"startSec": 24,
+			"endSec": 36,
+			"title": "Synthesize 5-Zone Data Vault & Prove in DuckDB",
+			"summary": "Compile Z0-Z4 SQL/dbt deterministically and catch faults with symbolic + DuckDB proofs.",
+			"transcript": "An AI planner drafts declarative JSON, while deterministic verifiers and an in-memory DuckDB sandbox prove key isolation, PII splitting, and 2x idempotency."
+		},
+		{
+			"id": "intro-evolution",
+			"number": 4,
+			"timestamp": "00:36",
+			"startSec": 36,
+			"endSec": 49,
+			"title": "Evolve Across Waves Without Breaking Views",
+			"summary": "Add ESG metrics, EU LEI Same-As Links, and bi-temporal NAV restatements additively.",
+			"transcript": "As new waves bring ESG scores, European LEIs, or restated NAV prices, Open-DV appends companion Satellites and Same-As Links without altering Wave 1 tables."
+		}
+	],
+	"walkthrough": [
+		{
+			"id": "walk-stage1",
+			"number": 1,
+			"timestamp": "00:00",
+			"startSec": 0,
+			"endSec": 14,
+			"title": "Stage 1 · Setup Project, Domain Mode & Sources",
+			"summary": "Launch Workbench :8420, choose FIBO/Glossary/Custom mode, and attach public_am files.",
+			"transcript": "In Stage 1 we launch the local Workbench, select the FIBO Pack, and attach public_am holdings CSVs, ESG parquet, and custody policy PDFs with local PII masking."
+		},
+		{
+			"id": "walk-stage2",
+			"number": 2,
+			"timestamp": "00:14",
+			"startSec": 14,
+			"endSec": 27,
+			"title": "Stage 2 · Ground Business Concepts & Resolve Holds",
+			"summary": "Inspect matched keys, review quoted policy rules, and resolve Filer vs Issuer CIK hold.",
+			"transcript": "Stage 2 maps source columns and PDF citations into canonical business concepts, pausing at a Clarification Hold so a human confirms Institutional Filer CIK versus Issuer CIK."
+		},
+		{
+			"id": "walk-stage3",
+			"number": 3,
+			"timestamp": "00:27",
+			"startSec": 27,
+			"endSec": 39,
+			"title": "Stage 3 · Synthesize Z0-Z4 & Run Sample-Row Proof",
+			"summary": "Step through the 3-Loop synthesis pipeline, symbolic checks, and :memory: DuckDB proof.",
+			"transcript": "Stage 3 drafts the 5-zone Data Vault blueprint, isolates PII into a dedicated Satellite, passes symbolic verification gates, and proves real row transforms in DuckDB."
+		},
+		{
+			"id": "walk-stage4",
+			"number": 4,
+			"timestamp": "00:39",
+			"startSec": 39,
+			"endSec": 52,
+			"title": "Stage 4 · Compile 11 Targets & Seal Wave 1",
+			"summary": "Switch between DuckDB, Snowflake, and dbt outputs, lock W001, and export .opendv.zip.",
+			"transcript": "In Stage 4 we inspect compiled SQL across DuckDB, Snowflake, and dbt metadata, seal Wave 1 so its business keys stay immutable, and export a portable bundle."
+		},
+		{
+			"id": "walk-wave2",
+			"number": 5,
+			"timestamp": "00:52",
+			"startSec": 52,
+			"endSec": 64,
+			"title": "Day-2 · Absorb Wave 2/3 LEI & NAV Restatements",
+			"summary": "Add Same-As Links and bi-temporal NAV restatements additively without rewriting Wave 1.",
+			"transcript": "Finally we onboard EU custody LEIs via Same-As Links and restated NAV prices across applied_dts, proving downstream queries stay intact across upgrades."
+		}
+	]
+}

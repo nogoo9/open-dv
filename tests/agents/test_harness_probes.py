@@ -921,3 +921,140 @@ async def test_agy_transient_empty_conversation_id_retries_before_deltas(
         )
     assert exc_post.value.error_code == ErrorCode.AGENT_EXECUTION_FAILED
     assert delta_calls == 1
+
+
+def test_claude_cli_bedrock_env_isolation_and_model_resolution() -> None:
+    """CLAUDE_CODE_USE_BEDROCK=1 forwards AWS/Bedrock/proxy env, strips ANTHROPIC_API_KEY, and maps Bedrock models."""
+    from opendv.agents import is_claude_bedrock_env, resolve_model_for_agent
+
+    assert is_claude_bedrock_env({"CLAUDE_CODE_USE_BEDROCK": "1"}) is True
+    assert is_claude_bedrock_env({"CLAUDE_CODE_USE_BEDROCK": "true"}) is True
+    assert is_claude_bedrock_env({"CLAUDE_CODE_USE_BEDROCK": "0"}) is False
+    assert is_claude_bedrock_env(None) is False
+
+    bedrock_env = {
+        "CLAUDE_CODE_USE_BEDROCK": "1",
+        "AWS_REGION": "us-west-2",
+        "AWS_PROFILE": "corp-bedrock",
+        "AWS_BEARER_TOKEN_BEDROCK": "br_tok_secret",
+        "HTTPS_PROXY": "http://proxy.corp:8080",
+        "NODE_EXTRA_CA_CERTS": "/etc/ssl/corp-ca.pem",
+        "ANTHROPIC_API_KEY": "sk-ant-should-not-pass",
+    }
+    child_env = build_isolated_child_env(
+        provider="claude-cli",
+        step="step6",
+        api_key="sk-ant-explicit-should-not-pass",
+        parent_env=bedrock_env,
+    )
+    assert child_env["CLAUDE_CODE_USE_BEDROCK"] == "1"
+    assert child_env["CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"] == "1"
+    assert child_env["AWS_REGION"] == "us-west-2"
+    assert child_env["AWS_PROFILE"] == "corp-bedrock"
+    assert child_env["AWS_BEARER_TOKEN_BEDROCK"] == "br_tok_secret"
+    assert child_env["HTTPS_PROXY"] == "http://proxy.corp:8080"
+    assert child_env["NODE_EXTRA_CA_CERTS"] == "/etc/ssl/corp-ca.pem"
+    assert "ANTHROPIC_API_KEY" not in child_env
+
+    # Bedrock model resolution precedence: OPENDV_* > ANTHROPIC_DEFAULT_* > ANTHROPIC_MODEL > alias
+    assert resolve_model_for_agent(
+        "claude-cli", "FRONTIER_CRITIC", env={"CLAUDE_CODE_USE_BEDROCK": "1"}
+    ).model_id == "opus"
+    assert resolve_model_for_agent(
+        "claude-cli", "STANDARD_WORKER", env={"CLAUDE_CODE_USE_BEDROCK": "1"}
+    ).model_id == "sonnet"
+    assert resolve_model_for_agent(
+        "claude-cli",
+        "FRONTIER_CRITIC",
+        env={
+            "CLAUDE_CODE_USE_BEDROCK": "1",
+            "ANTHROPIC_MODEL": "us.anthropic.claude-opus-4-6-v1",
+            "ANTHROPIC_DEFAULT_OPUS_MODEL": "us.anthropic.claude-opus-4-6-v1:0",
+        },
+    ).model_id == "us.anthropic.claude-opus-4-6-v1:0"
+    assert resolve_model_for_agent(
+        "claude-cli",
+        "STANDARD_WORKER",
+        env={
+            "CLAUDE_CODE_USE_BEDROCK": "1",
+            "ANTHROPIC_MODEL": "us.anthropic.claude-sonnet-4-6-v1:0",
+        },
+    ).model_id == "us.anthropic.claude-sonnet-4-6-v1:0"
+    assert resolve_model_for_agent(
+        "claude-cli",
+        "STANDARD_WORKER",
+        env={
+            "CLAUDE_CODE_USE_BEDROCK": "1",
+            "ANTHROPIC_MODEL": "us.anthropic.claude-sonnet-4-6-v1:0",
+            "OPENDV_CLAUDE_FAST_MODEL": "arn:aws:bedrock:us-east-1:123:application-inference-profile/abc",
+        },
+    ).model_id == "arn:aws:bedrock:us-east-1:123:application-inference-profile/abc"
+
+
+@pytest.mark.asyncio
+async def test_probe_claude_cli_bedrock_mode_and_service_tier1(tmp_path: Path) -> None:
+    """In Bedrock mode probe_claude_cli runs bounded ping instead of HTTP /v1/models or auth status."""
+    from opendv.models import WorkspaceSettings
+    from opendv.service import SettingsStore
+    from opendv.service._readiness_tier1 import evaluate_tier1
+    from opendv.service.secrets import KeyringSecretStore
+    from opendv.service.workflows._harness_factory import resolve_harness
+    from tests.helpers.secret_backends import InMemoryKeyringBackend
+
+    captured_envs: list[dict[str, str]] = []
+    captured_argvs: list[list[str]] = []
+
+    async def exec_ok(*args: Any, **kw: Any) -> Any:
+        captured_argvs.append([str(a) for a in args])
+        captured_envs.append(dict(kw["env"]))
+        return _FakeProcess(returncode=0, stdout=b'{"is_error": false, "result": "OK"}')
+
+    bedrock_env = {
+        "CLAUDE_CODE_USE_BEDROCK": "1",
+        "AWS_REGION": "us-east-1",
+        "AWS_PROFILE": "enterprise-sso",
+    }
+    res_ok = await probe_claude_cli(
+        binary_path="claude",
+        api_key="sk-ant-ignored",
+        parent_env=bedrock_env,
+        subprocess_exec_fn=exec_ok,
+    )
+    assert res_ok == Tier2ProbeOutcome(kind="verified")
+    assert "auth" not in captured_argvs[-1]
+    assert captured_argvs[-1][captured_argvs[-1].index("--model") + 1] == "sonnet"
+    assert "ANTHROPIC_API_KEY" not in captured_envs[-1]
+    assert captured_envs[-1]["CLAUDE_CODE_USE_BEDROCK"] == "1"
+
+    async def exec_expired(*_a: Any, **_kw: Any) -> Any:
+        return _FakeProcess(
+            returncode=1,
+            stderr=b"ExpiredTokenException: Security token included in the request is expired",
+        )
+
+    res_auth = await probe_claude_cli(
+        binary_path="claude",
+        api_key=None,
+        parent_env=bedrock_env,
+        subprocess_exec_fn=exec_expired,
+    )
+    assert res_auth.kind == "auth_failed"
+
+    fake_claude = tmp_path / "claude"
+    fake_claude.write_text("#!/bin/sh\n", encoding="utf-8")
+    state_dir = tmp_path / "state"
+    SettingsStore(state_dir).save_settings(WorkspaceSettings(harness_provider="claude-cli"))
+    sec = KeyringSecretStore(
+        state_dir=state_dir,
+        keyring_backend=InMemoryKeyringBackend(),
+        environ={"CLAUDE_CODE_USE_BEDROCK": "1", "AWS_REGION": "us-east-1"},
+    )
+    evals = evaluate_tier1(sec, which_fn=lambda name: str(fake_claude) if "claude" in name else None, find_spec_fn=lambda _n: None)
+    assert evals["claude-cli"].credential_source == "os_env"
+    runner = resolve_harness(
+        WorkspaceSettings(harness_provider="claude-cli"),
+        sec,
+        which_fn=lambda name: str(fake_claude) if "claude" in name else None,
+    )
+    assert isinstance(runner, SubprocessHarnessRunner)
+    assert runner._api_key is None

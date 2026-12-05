@@ -1,22 +1,17 @@
-import type { DocRef, QuickstartStep, SiteMeta } from "./types";
+import type { QuickStartModeTab, StorageTargetSpec } from "./diagram-schema";
+import dialectSamples from "./fixtures/dialect-sql-samples.json";
+import type {
+	DialectTabSample,
+	DocRef,
+	FailureModeCard,
+	LifecyclePillar,
+	LocalGuaranteeCard,
+	NavLinkSpec,
+	SiteMeta,
+	VaultPrimitiveCard,
+} from "./types";
 
 export type * from "./types";
-export {
-	FAULT_PRESETS,
-	NAIVE_TRAPS,
-	PIPELINE_STAGES,
-	VERIFIER_GATES,
-} from "./pipeline-data";
-export {
-	CONNECTORS,
-	DIALECT_SNIPPETS,
-	HARNESS_PROVIDERS,
-	INFERENCE_SCENARIOS,
-} from "./ecosystem-data";
-export { WORKBENCH_SCREENS } from "./workbench-data";
-export { TOUR_CHAPTERS } from "./tour-data";
-
-export const YOUTUBE_VIDEO_ID = "";
 
 export const SITE_META: SiteMeta = {
 	name: "open-dv",
@@ -25,33 +20,8 @@ export const SITE_META: SiteMeta = {
 	repoUrl: "https://github.com/nogoo9/open-dv",
 	docsBaseUrl: "https://github.com/nogoo9/open-dv/blob/main/docs",
 	heroInstallCmd: "uv sync && uv run opendv serve",
-	tourDurationSec: 165,
+	tourDurationSec: 240,
 };
-
-export const QUICKSTART_STEPS: readonly QuickstartStep[] = [
-	{
-		step: 1,
-		title: "Install Python Engine & React 19 SPA",
-		command: "uv sync && bun install --cwd web",
-		note: "Requires Python >= 3.12 and Bun; installs src/opendv/ (36 ErrorCodes, 11 storage targets) and builds the standalone 7-Step Workbench.",
-	},
-	{
-		step: 2,
-		title: "Launch Loopback Open-Access Workbench",
-		command: "uv run opendv serve",
-		note: "Starts zero-auth loopback REST/SSE + 7-Step Guided Workbench at http://127.0.0.1:8420 (non-loopback exits 40 without --allow-remote-unauthenticated).",
-	},
-	{
-		step: 3,
-		title: "Verify, Inspect & Query Headlessly in CI",
-		command: "uv run opendv vault verify --project am-ibor-2026 --json",
-		note: "Runs L1, V1-V5, V6 DuckDB, V6B, V7 & V8 Horizon gates with RFC 8785 JCS JSON, or execute source attach, ontology fibo-qa, vault logs, and storage query.",
-	},
-];
-
-export const AGENT_QUICKSTART_PROMPT = `Clone https://github.com/nogoo9/open-dv and run \`uv sync && bun install --cwd web\`.
-Launch \`uv run opendv serve\` for the 7-Step Guided ⇄ Observatory Workbench, 4-View DV Schema Explorer, and Run Explorer at http://127.0.0.1:8420 (pass \`--allow-remote-unauthenticated\` only for trusted non-loopback binds).
-Or run headless CLI workflows with \`uv run opendv project init\`, \`uv run opendv source attach\`, \`uv run opendv ontology fibo-qa\`, \`uv run opendv vault build --wait\`, \`uv run opendv vault logs\`, and \`uv run opendv storage query\`.`;
 
 export const DOC_REFS: readonly DocRef[] = [
 	{
@@ -95,5 +65,180 @@ export const DOC_REFS: readonly DocRef[] = [
 		path: "16-cli-reference.md",
 		topic:
 			"Unified Typer opendv CLI (in-process & --api-url) + 37-tool stdio MCP (schemas/v2/cli-spec.json)",
+	},
+];
+
+export const PRIMARY_NAV_LINKS: readonly NavLinkSpec[] = [
+	{ label: "Ontology", target: "#how-it-works" },
+	{ label: "Vault & Proof", target: "#strategy" },
+	{ label: "Day-2 Ops", target: "#resilience" },
+	{ label: "Walkthrough", target: "/walkthrough/", isRoute: true },
+	{ label: "Whitepaper", target: "/guide/", isRoute: true },
+	{ label: "About", target: "/about/", isRoute: true },
+];
+
+export const WHY_FAILURE_MODES: readonly FailureModeCard[] = [
+	{
+		id: "collision",
+		title: "1. Silent Key Collisions Across Files",
+		symptom:
+			"Holdings cik (asset manager) and Security Master cik (issuer) share one column name.",
+		impact:
+			"Naive SQL joins unrelated entities while custody rules buried inside PDFs go unapplied.",
+	},
+	{
+		id: "overwrite",
+		title: "2. Overwritten Audit History & Fragile Alters",
+		symptom:
+			"UPDATE-in-place overwrites October NAV 216.28 with November restatement 245.00.",
+		impact:
+			"Audit trails vanish and schema changes force risky ALTER TABLE lock windows.",
+	},
+	{
+		id: "boilerplate",
+		title: "3. Heavy Data Vault Engineering Tax",
+		symptom:
+			"Hand-writing byte-prefixed SHA-256 keys, Zero Keys, Ghost rows, PITs, and EXT tables.",
+		impact:
+			"Teams spend weeks coding repetitive staging and temporal boilerplate by hand.",
+	},
+	{
+		id: "ai-drift",
+		title: "4. Unguarded LLM SQL Drift",
+		symptom:
+			"Direct prompt-to-DDL tools drop source columns silently and mix PII into core tables.",
+		impact:
+			"Dialects diverge and Wave 2 additions break downstream views silently.",
+	},
+];
+
+export const AGENTIC_PILLARS: readonly LifecyclePillar[] = [
+	{
+		id: "pillar-ontology",
+		title: "1. Infer Shared Meaning Before SQL",
+		summary:
+			"Profile tables and policy PDFs locally, pause at Clarification Holds on ambiguous IDs, and lock Graph A.",
+		href: "#how-it-works",
+	},
+	{
+		id: "pillar-proof",
+		title: "2. AI Plans JSON; Firewall Proves SQL",
+		summary:
+			"Agents emit declarative Data Vault IR while symbolic checks and :memory: DuckDB prove every transformation.",
+		href: "#strategy",
+	},
+	{
+		id: "pillar-waves",
+		title: "3. Seal Waves & Evolve Additively",
+		summary:
+			"Freeze Wave 1 keys and onboard ESG, EU LEI, and restated NAV waves without ALTER IN-PLACE rewrites.",
+		href: "#resilience",
+	},
+];
+
+export const VAULT_PRIMITIVES: readonly VaultPrimitiveCard[] = [
+	{
+		id: "hub",
+		title: "Hub · Unique Business Keys",
+		plainRole:
+			"Stores distinct canonical keys (filer CIK, issuer CUSIP) plus BKCC scope—zero mutable attributes.",
+		sqlPattern: "hub_filer(hub_filer_hk, filer_cik, bkcc, load_dts)",
+	},
+	{
+		id: "link",
+		title: "Link / Same-As · Relationships",
+		plainRole:
+			"Connects Hubs via hash keys (lnk_holding) or bridges new ID regimes (sal_issuer_lei) safely.",
+		sqlPattern: "lnk_holding(lnk_holding_hk, hub_filer_hk, hub_issuer_hk)",
+	},
+	{
+		id: "sat",
+		title: "Satellite / EXT · Append-Only History",
+		plainRole:
+			"Records every share, NAV, or ESG snapshot by timestamp + change hash; EXT adds new epoch columns.",
+		sqlPattern:
+			"sat_holding_position(hub_holding_hk, load_dts, sat_hash_diff, shares)",
+	},
+	{
+		id: "pii",
+		title: "PII Satellite · Isolated Privacy Zone",
+		plainRole:
+			"Moves emails and contact attributes out of analytical Satellites into strict privacy-isolated tables.",
+		sqlPattern: "sat_contact_pii(hub_filer_hk, load_dts, contact_email_masked)",
+	},
+];
+
+export const STORAGE_TARGETS: readonly StorageTargetSpec[] = [
+	{ id: "duckdb", label: "DuckDB", kind: "sql" },
+	{ id: "snowflake", label: "Snowflake", kind: "sql" },
+	{ id: "bigquery", label: "BigQuery", kind: "sql" },
+	{ id: "databricks", label: "Databricks UC", kind: "sql" },
+	{ id: "postgres", label: "Postgres", kind: "sql" },
+	{ id: "tsql", label: "SQL Server / Fabric", kind: "sql" },
+	{ id: "redshift", label: "Redshift", kind: "sql" },
+	{ id: "clickhouse", label: "ClickHouse", kind: "sql" },
+	{ id: "dbt", label: "dbt / automate_dv", kind: "format" },
+	{ id: "iceberg", label: "Apache Iceberg", kind: "format" },
+	{ id: "parquet", label: "Parquet", kind: "format" },
+];
+
+export const DIALECT_SQL_TABS: readonly DialectTabSample[] =
+	dialectSamples.tabs;
+
+export const QUICKSTART_MODES: readonly QuickStartModeTab[] = [
+	{
+		id: "workbench",
+		label: "Web Workbench :8420",
+		summary:
+			"Inspect files, answer clarification holds, run :memory: DuckDB proofs, and export SQL in your browser.",
+		commands: [
+			"uv sync",
+			"uv run opendv --json doctor",
+			"uv run opendv secrets set",
+			"uv run opendv serve --host 127.0.0.1 --port 8420",
+		],
+	},
+	{
+		id: "cli",
+		label: "CLI Project & .opendv.zip",
+		summary:
+			"Script reproducible projects, switch domain modes, verify gates in CI, and export portable ZIP bundles.",
+		commands: [
+			"uv run opendv project init --project am_demo --domain-mode fibo",
+			"uv run opendv --json vault verify --project am_demo",
+			"uv run opendv project export --project am_demo --out am_demo.opendv.zip",
+		],
+	},
+	{
+		id: "mcp",
+		label: "MCP & Stateless CI",
+		summary:
+			"Run local document parsing or expose scoped project state to agy, Claude, and Gemini agents via stdio MCP.",
+		commands: [
+			"uv run opendv mcp serve",
+			"uv run opendv --json parse inspect data/public_am/am_custody_and_voting_guide.pdf",
+			"uv run opendv --json model verify --project am_demo",
+		],
+	},
+];
+
+export const LOCAL_GUARANTEES: readonly LocalGuaranteeCard[] = [
+	{
+		id: "keyring",
+		title: "OS Keyring Secret Isolation",
+		detail:
+			"API keys stay in KeyringSecretStore (Windows Credential Locker / macOS Keychain / SecretService), never SQLite or client bundles.",
+	},
+	{
+		id: "harnesses",
+		title: "Model-Agnostic Harnesses + CegarPolicy",
+		detail:
+			"Switch freely across agy, claude-cli, claude, and gemini harnesses while deterministic verification enforces identical quality gates.",
+	},
+	{
+		id: "loopback",
+		title: "Fail-Closed Loopback Security",
+		detail:
+			"opendv serve binds strictly to 127.0.0.1:8420 by default and exits 40 on unauthenticated non-loopback binds.",
 	},
 ];

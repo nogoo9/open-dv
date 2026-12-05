@@ -1,5 +1,6 @@
 import { Suspense, lazy, useEffect, useRef, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
+import { CatPawIcon } from "./components/CatPawIcon";
 import { ExportImportModal } from "./components/ExportImportModal";
 import { RemediationList } from "./components/RemediationList";
 import { BusinessConceptsPage } from "./pages/BusinessConceptsPage";
@@ -234,21 +235,7 @@ export function App() {
 						☰
 					</button>
 					<a href="/" className="wb-brand" onClick={go("/")}>
-						<svg
-							width="16"
-							height="16"
-							viewBox="0 0 24 24"
-							fill="none"
-							style={{ flexShrink: 0 }}
-							aria-hidden="true"
-						>
-							<g stroke="var(--ink)" strokeWidth="2.1" strokeLinecap="round">
-								<line x1="12" y1="2.5" x2="12" y2="21.5" />
-								<line x1="2.5" y1="12" x2="21.5" y2="12" />
-								<line x1="5.3" y1="5.3" x2="18.7" y2="18.7" />
-								<line x1="18.7" y1="5.3" x2="5.3" y2="18.7" />
-							</g>
-						</svg>
+						<CatPawIcon />
 						<span>Open-DV</span>
 					</a>
 					<label className="desktop-only">

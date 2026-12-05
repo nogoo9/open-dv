@@ -17,6 +17,7 @@ from opendv.agents.cli_subprocess_base import (
     SubprocessExecFn,
     build_isolated_child_env,
     is_auth_error,
+    is_claude_bedrock_env,
     redact_telemetry_text,
     run_cli_subprocess_capture,
 )
@@ -262,10 +263,52 @@ async def probe_claude_cli(
     api_key: str | None,
     parent_env: Mapping[str, str],
     timeout_seconds: float = 15.0,
+    model_overrides: Mapping[str, str] | None = None,
     transport: httpx.AsyncBaseTransport | httpx.BaseTransport | None = None,
     subprocess_exec_fn: SubprocessExecFn | None = None,
 ) -> Tier2ProbeOutcome:
-    """Verify claude-cli auth via GET /v1/models?limit=1 when api_key set, else auth status."""
+    """Verify claude-cli auth via Bedrock ping, /v1/models?limit=1, or auth status."""
+    if is_claude_bedrock_env(parent_env):
+        ping_model = resolve_model_for_agent(
+            "claude-cli",
+            "STANDARD_WORKER",
+            model_overrides=model_overrides,
+            env=parent_env,
+        ).model_id
+        argv = [
+            binary_path,
+            "-p",
+            "--model",
+            ping_model,
+            "--output-format",
+            "json",
+            "--disable-slash-commands",
+            "--tools",
+            "",
+            "Reply OK.",
+        ]
+        captured = await _run_cli_probe_capture(
+            "claude-cli",
+            argv,
+            parent_env=parent_env,
+            timeout_seconds=timeout_seconds,
+            subprocess_exec_fn=subprocess_exec_fn,
+        )
+        if isinstance(captured, Tier2ProbeOutcome):
+            return captured
+        rc, stdout, stderr = captured
+        parsed = _parse_probe_json(stdout, cli_label="claude-cli")
+        if rc == 0 and isinstance(parsed, dict) and parsed.get("is_error") is not True:
+            return Tier2ProbeOutcome(kind="verified")
+        combined = " | ".join(p for p in (stderr.strip(), stdout.strip()) if p) or f"exit {rc}"
+        bedrock_kind: Literal["auth_failed", "transient_error"] = (
+            "auth_failed" if is_auth_error(combined, provider="claude-cli") else "transient_error"
+        )
+        return Tier2ProbeOutcome(
+            kind=bedrock_kind,
+            error_summary=redact_telemetry_text(combined)[:300],
+        )
+
     if api_key is not None and api_key.strip():
         raw_base = (parent_env.get("ANTHROPIC_BASE_URL") or "").strip()
         base = (raw_base or "https://api.anthropic.com").rstrip("/")

@@ -7,7 +7,11 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, Literal, cast
 
-from opendv.agents import default_model_options, resolve_cli_binary
+from opendv.agents import (
+    default_model_options,
+    is_claude_bedrock_env,
+    resolve_cli_binary,
+)
 from opendv.models.errors import ErrorCode, OpenDVError
 from opendv.models.project import HarnessProvider, SecretBackend
 from opendv.models.wire_dtos_readiness import ProviderReadinessRecord, ReadinessResponse
@@ -122,13 +126,18 @@ def evaluate_tier1(
             cred_src: CredentialSource = "cli_login" if bin_path is not None else "none"
             key_val: str | None = None
         else:
-            if anthropic_val is not None:
+            if is_claude_bedrock_env(parent_env):
+                cred_src = "os_env" if bin_path is not None else "none"
+                key_val = None
+            elif anthropic_val is not None:
                 cred_src = source_to_credential_source(anthropic_src)
+                key_val = anthropic_val
             elif bin_path is not None:
                 cred_src = "cli_login"
+                key_val = None
             else:
                 cred_src = "none"
-            key_val = anthropic_val
+                key_val = None
         evals[cli_prov] = Tier1Eval(
             provider=cli_prov,
             credential_source=cred_src,

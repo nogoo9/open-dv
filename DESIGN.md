@@ -192,7 +192,21 @@ spacing:
   lg: 24px
   xl: 32px
   xxl: 48px
+  paragraph: 20px
+  subsection: 48px
+  figure: 56px
+  chapter: 80px
   section: 96px
+  band-editorial: 128px
+
+editorial:
+  reading-measure: 640px
+  media-breakout: 832px
+  hero-padding-top: 88px
+  hero-padding-bottom: 72px
+  meta-rail-width: 224px
+  toc-rail-width: 216px
+  rail-gutter: 72px
 
 components:
   button-primary:
@@ -527,22 +541,36 @@ All status pills, banners, and node badges pair calibrated light fills with high
 - **Display Serif at Weight 400 Only:** Never bold `Instrument Serif` (`fontWeight: 700` distorts letterforms); keep weight at `400` with negative tracking (`-0.3px` to `-1.5px`).
 - **Humanist UI Sans + Tabular Mono:** `DM Sans` stays at `400` for copy and `500`/`600` for controls/badges. All SHA-256 hashes, SemVer tags, SQL columns, BKCC tiers, token/turn/second counters, and log timestamps use `JetBrains Mono` (`10px`–`12.5px` in workbench, `14px` in website code windows).
 
+### Editorial Writing Style (Long-Form & Whitepaper)
+- **Open Each Section with a One-Sentence Thesis:** Lead with a crisp plain-English claim or framing contrast before introducing mechanisms or code artifacts.
+- **Short Narrative Paragraphs:** Keep running prose to 2–4 sentences (`~50–75` words) with `20px` paragraph spacing so long-form articles remain airy.
+- **Concrete Examples Before Mechanics:** Explain intuition through concrete dataset cases (`cik` `0001067983` vs. `0000320193`, Oct 20 `$216.28` vs. Nov 20 `$245.00`, Berkshire's AAPL position) before naming gate codes or Python modules.
+- **Clean Technical Boundaries:** Avoid mid-sentence parenthetical acronym piles; keep exact paths, error codes, and gate matrices in compact tables or trailing list citations.
+
 ---
 
 ## Layout
 
 ### Spacing System
 - **Base unit:** `4px`.
-- **Tokens:** `{spacing.xxs}` `4px` · `{spacing.xs}` `8px` · `{spacing.sm}` `12px` · `{spacing.md}` `16px` · `{spacing.lg}` `24px` · `{spacing.xl}` `32px` · `{spacing.xxl}` `48px` · `{spacing.section}` `96px`.
+- **Tokens:** `{spacing.xxs}` `4px` · `{spacing.xs}` `8px` · `{spacing.sm}` `12px` · `{spacing.md}` `16px` · `{spacing.lg}` `24px` · `{spacing.xl}` `32px` · `{spacing.xxl}` `48px` · `{spacing.paragraph}` `20px` · `{spacing.subsection}` `48px` · `{spacing.figure}` `56px` · `{spacing.chapter}` `80px` · `{spacing.section}` `96px` · `{spacing.band-editorial}` `128px`.
 
 ### Workbench Frame vs. Website Container
 - **Web Workbench Frame (`1440×920` design viewport, full-height app shell):**
-  - Top Bar: `54px` (`padding: 6px 24px`, `1px solid #e6dfd8` bottom). Left: `16×16` `SPIKE_MARK_SVG` + `Open-DV` + `#d5cdc2` separator + `Project Switcher` dropdown + **4 tabs (`Workspace` | `Runs` | `Guide` | `Settings`)**. Right: derived **`Readiness` pill** (`Action Needed` > `Steward Review` > `Ready`), live **`Budget Meter`** (`pill-dark`: `Turns · Tokens · Active Seconds`, `Budget: Idle` / `Default:` / live run counters with `+` overrun marker), compact **`Revision` pill** (`Genesis v0.0.0` / `<rev_id>` / `<rev_id> · W00N`), and **`Export / Import`** (`.opendv.zip` modal trigger).
+  - Top Bar: `56px` (`padding: 8px 28px`, `1px solid #e6dfd8` bottom). Left: `16×16` `SPIKE_MARK_SVG` + `Open-DV` + `#d5cdc2` separator + `Project Switcher` dropdown + **4 tabs (`Workspace` | `Runs` | `Guide` | `Settings`)**. Right: derived **`Readiness` pill** (`Action Needed` > `Steward Review` > `Ready`), live **`Budget Meter`** (`pill-dark`: `Turns · Tokens · Active Seconds`, `Budget: Idle` / `Default:` / live run counters with `+` overrun marker), compact **`Revision` pill** (`Genesis v0.0.0` / `<rev_id>` / `<rev_id> · W00N`), and **`Export / Import`** (`.opendv.zip` modal trigger).
   - Sub-Bar / Stepper: `44px` on `4-Stage` Workspace routes (`#f5f0e8`: `Hub` -> `1 Setup & Data` -> `2 Business Concepts` -> `3 Vault Model & Proof` -> `4 Compile & Export`; collapses `< 768px` into a mobile stepper `<dialog>`), plus `46px` view/filter bars inside `Stage 3` and `Run Explorer` (`/projects/:id/runs`).
-  - Main Workspace: `flex: 1`, `padding: 14px 24px`, `gap: 12px`.
-  - Workbench Footer: `52px` (`padding: 6px 24px`, `#faf9f5`, `1px solid #e6dfd8` top) with live `Loopback Ready` / `Server Offline` pill, active project/step/ontology status, and **`Export / Import`** shortcut.
+  - Main Workspace: `flex: 1`, `padding: 24px 32px 40px`, `gap: 20px`, `20px 24px` panel padding, `13.5px / 1.55` base copy, and borderless editorial `/guide` reading layout (matching `GuideMarkdownView` chapter splits).
+  - Workbench Footer: `52px` (`padding: 8px 28px`, `#faf9f5`, `1px solid #e6dfd8` top) with live `Loopback Ready` / `Server Offline` pill, active project/step/ontology status, and **`Export / Import`** shortcut.
 - **Website Container (`apps/opendv-website/`):**
   - Top Nav: `64px` (`{component.top-nav}`), centered `1200px` max content width, `{spacing.section}` (`96px`) vertical rhythm, `32px` card padding, `3-up` / `2-up` / `1-up` feature grids and `4-up` connector grids.
+
+### Editorial Long-Form Whitespace & Pacing (Anthropic Research / Engineering Reference)
+- **Negative-Space-First Framing:** Let the `#faf9f5` warm cream canvas separate sections instead of wrapping TOCs, sidebars, or prose columns in bordered boxes.
+- **Measure Separation:** Lock narrative prose (`p`, `ul`, `ol`) to `{editorial.reading-measure}` (`640px` / `40rem`, ~65–72ch) while letting diagrams, wide specification tables, and code blocks break out to `{editorial.media-breakout}` (`832px` / `52rem`).
+- **Vertical Whitespace Rhythm:** Enforce `{spacing.paragraph}` (`20px`) between paragraphs, `{spacing.subsection}` (`48px`) above `h3` subheadings, `{spacing.figure}` (`56px`) above/below figures and tables, `{spacing.chapter}` (`80px`) between major `h2` chapters, and `96px–128px` (`{spacing.section}`–`{spacing.band-editorial}`) across hero and band transitions.
+- **Borderless Metadata & TOC Rails:** Right-hand hero `<dl>` metadata (`{editorial.meta-rail-width}` `224px`) uses `1px solid #e6dfd8` top-hairline rows (`12px` vertical padding, `13px` DM Sans: `#141413` label left / `#57554f` value right). Left-hand sticky desktop TOC (`{editorial.toc-rail-width}` `216px`) renders borderless muted `13px` chapter links separated from content by `{editorial.rail-gutter}` (`72px`) of cream whitespace.
+- **Matte Figure Framing:** Inline SVG diagrams sit on `#faf9f5` inside a warm matte outer frame (`#efe9de`, `16px` padding, `14px` radius, zero drop shadow) with a `13px` muted caption row underneath.
+- **Density Boundary vs. Workbench:** High-density operational tools in `web/` intentionally retain their compact `54px` topbar, `44px` stepper, and `13px` panel spacing; generous editorial whitespace applies strictly to `apps/opendv-website/` and long-form whitepaper reading surfaces.
 
 ---
 

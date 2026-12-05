@@ -1,0 +1,49 @@
+WEBVTT
+
+1
+00:00:00.000 --> 00:00:05.729
+After sealing Wave 1, return to the Project Hub and click Attach New Source
+
+2
+00:00:05.729 --> 00:00:06.874
+to open Wave 2.
+
+3
+00:00:06.874 --> 00:00:12.298
+Here we attach European custody LEIs, bi-temporal NAV restatements, OTC
+
+4
+00:00:12.298 --> 00:00:17.950
+collateral, and prime allocations without modifying a single Wave 1 table.
+
+5
+00:00:18.300 --> 00:00:25.214
+Running Build Vault in Wave 2 appends new structures alongside the sealed model.
+
+6
+00:00:25.214 --> 00:00:31.696
+Filtering by Current Wave Changes highlights our new ISO LEI and ISIN Hubs,
+
+7
+00:00:31.696 --> 00:00:37.746
+a sal_issuer Same-As Link connecting them, and sat_nav_bitemp tracking
+
+8
+00:00:37.746 --> 00:00:43.710
+bi-temporal applied_dts—all tagged W002 while W001 remains untouched.
+
+9
+00:00:44.060 --> 00:00:51.486
+Materializing Wave 2 in DuckDB and querying sat_nav_bitemp proves both the
+
+10
+00:00:51.486 --> 00:00:58.813
+original 216.28 close and the restated 245.00 dividend accrual coexist by
+
+11
+00:00:58.813 --> 00:01:05.637
+applied_dts with zero overwrites—and V002_migrate.sql stays strictly
+
+12
+00:01:05.637 --> 00:01:06.540
+additive.

@@ -1,0 +1,47 @@
+1
+00:00:00,000 --> 00:00:06,057
+In Stage 3, choose a verification policy—Balanced enables both deterministic
+
+2
+00:00:06,057 --> 00:00:10,202
+gates and live DuckDB proving—and click Build Vault.
+
+3
+00:00:10,202 --> 00:00:16,100
+The AI planner drafts declarative Vault IR JSON, never raw hand-coded DDL.
+
+4
+00:00:16,450 --> 00:00:21,576
+Filtering by Zone Z2 reveals ten Hubs, one Link, and eleven Satellites.
+
+5
+00:00:21,576 --> 00:00:26,197
+Notice how sensitive stewardship fields from our policy doc were
+
+6
+00:00:26,197 --> 00:00:29,085
+automatically split into a dedicated PII
+
+7
+00:00:29,085 --> 00:00:34,499
+Satellite—sat_proxy_ballot_pii—while multi-row mandate rules compile into a
+
+8
+00:00:34,499 --> 00:00:36,160
+Multi-Active Satellite.
+
+9
+00:00:36,510 --> 00:00:43,170
+Under Rule Scorecard, every table is audited against deterministic gates V1 through V6b.
+
+10
+00:00:43,170 --> 00:00:48,922
+Instead of trusting model prose, you see exact pass counts for hash recipes,
+
+11
+00:00:48,922 --> 00:00:53,992
+ghost keys, and PII isolation—with audited Steward waivers only for
+
+12
+00:00:53,992 --> 00:00:55,960
+explicitly waivable rules.

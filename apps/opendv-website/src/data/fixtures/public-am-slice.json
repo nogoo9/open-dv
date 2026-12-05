@@ -1,0 +1,147 @@
+{
+  "waves": [
+    {
+      "collisionCallout": "Holdings cik=0001067983 identifies the Institutional Filer; Security Master cik=0000320193 identifies Issuer AAPL.",
+      "id": "wave1",
+      "label": "Wave 1 \u00b7 SEC 13F Holdings & Security Master",
+      "rows": [
+        {
+          "cik": "0001067983",
+          "cusip": "037833100",
+          "holding_id": "HLD_BRK_001",
+          "issuer_name": "Apple Inc.",
+          "market_value_usd": 69000000000,
+          "shares": 300000000,
+          "ticker": "AAPL"
+        },
+        {
+          "cik": "0001067983",
+          "cusip": "025816109",
+          "holding_id": "HLD_BRK_002",
+          "issuer_name": "American Express Co.",
+          "market_value_usd": 35100000000,
+          "shares": 151610700,
+          "ticker": "AXP"
+        },
+        {
+          "cik": "0001067983",
+          "cusip": "060505104",
+          "holding_id": "HLD_BRK_003",
+          "issuer_name": "Bank of America Corp.",
+          "market_value_usd": 31400000000,
+          "shares": 766300000,
+          "ticker": "BAC"
+        }
+      ],
+      "securityRows": [
+        {
+          "cik": "0000320193",
+          "company_name": "Apple Inc.",
+          "exchange": "NASDAQ",
+          "ticker": "AAPL"
+        },
+        {
+          "cik": "0000789019",
+          "company_name": "MICROSOFT CORP",
+          "exchange": "NASDAQ",
+          "ticker": "MSFT"
+        },
+        {
+          "cik": "0001045810",
+          "company_name": "NVIDIA CORP",
+          "exchange": "NASDAQ",
+          "ticker": "NVDA"
+        }
+      ],
+      "sources": [
+        "sec_13f_holdings.csv",
+        "sec_security_master.csv"
+      ]
+    },
+    {
+      "id": "wave2",
+      "label": "Wave 2 \u00b7 ESG Stewardship & Custody Policy PDF",
+      "rows": [
+        {
+          "cusip": "037833100",
+          "esg_overall_grade": "AA",
+          "esg_provider_code": "MSCI_ESG",
+          "esg_rating_id": "ESG_AAPL_MSCI_ESG_2024",
+          "filer_cik": "0001067983",
+          "mandate_policy_name": "SFDR_ARTICLE_8",
+          "scope1_tco2e": 55200.0,
+          "vote_cast": "FOR"
+        },
+        {
+          "cusip": "037833100",
+          "esg_overall_grade": "AA",
+          "esg_provider_code": "SUSTAINALYTICS",
+          "esg_rating_id": "ESG_AAPL_SUSTAINALYTICS_2025",
+          "filer_cik": "0001067983",
+          "mandate_policy_name": "PARIS_ALIGNED_BENCHMARK",
+          "scope1_tco2e": 52992.0,
+          "vote_cast": "ABSTAIN"
+        },
+        {
+          "cusip": "025816109",
+          "esg_overall_grade": "A",
+          "esg_provider_code": "MSCI_ESG",
+          "esg_rating_id": "ESG_AXP_MSCI_ESG_2024",
+          "filer_cik": "0001067983",
+          "mandate_policy_name": "SFDR_ARTICLE_8",
+          "scope1_tco2e": 14800.0,
+          "vote_cast": "FOR"
+        }
+      ],
+      "sources": [
+        "am_esg_stewardship_proxy.parquet",
+        "am_custody_and_voting_guide.pdf"
+      ]
+    },
+    {
+      "id": "wave3",
+      "label": "Wave 3 \u00b7 EU Custody LEI & Bi-Temporal NAV Restatements",
+      "navRestatements": [
+        {
+          "applied_dts": "2026-10-20T18:00:00Z",
+          "as_of_date": "2026-10-20",
+          "fund_code": "AM-CORE-EQ",
+          "nav_per_share": 216.28,
+          "restatement_reason": "INITIAL_CLOSE",
+          "share_class": "INST_A"
+        },
+        {
+          "applied_dts": "2026-11-20T09:30:00Z",
+          "as_of_date": "2026-10-20",
+          "fund_code": "AM-CORE-EQ",
+          "nav_per_share": 245.0,
+          "restatement_reason": "DIVIDEND_ACCRUAL_RESTATEMENT",
+          "share_class": "INST_A"
+        }
+      ],
+      "note": "wave2_eu_custody_lei_and_drift.parquet and wave2_bitemporal_nav_restatements.csv carry Wave 3 scenarios.",
+      "rows": [
+        {
+          "custodian_fee_bps": 1.5,
+          "custody_acct_id": "EU-CUST-1000",
+          "isin": "DE0007000001",
+          "lei_code": "54930010000000000010",
+          "settlement_ccy": "EUR",
+          "swift_bic": "DEUTDEFFXXX"
+        },
+        {
+          "custodian_fee_bps": 1.75,
+          "custody_acct_id": "EU-CUST-1001",
+          "isin": "DE0007000011",
+          "lei_code": "54930010000000000111",
+          "settlement_ccy": "GBP",
+          "swift_bic": "BNPAFRPPXXX"
+        }
+      ],
+      "sources": [
+        "wave2_eu_custody_lei_and_drift.parquet",
+        "wave2_bitemporal_nav_restatements.csv"
+      ]
+    }
+  ]
+}

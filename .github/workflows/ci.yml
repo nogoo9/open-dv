@@ -144,6 +144,7 @@ jobs:
           uv run python scripts/check_error_codes.py --catalog schemas/v2/error-codes.json --baselines schemas/v2/baseline-digests.json --check-ast
           uv run python scripts/generate_cli_reference.py
           git diff --exit-code docs/16-cli-reference.md
+          uv run python scripts/website/generate_fixtures.py --check
 
       - name: Run V2 Python test suite (non-live, 0-skip gate)
         shell: bash

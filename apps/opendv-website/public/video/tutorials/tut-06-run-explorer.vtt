@@ -1,0 +1,41 @@
+WEBVTT
+
+1
+00:00:00.000 --> 00:00:05.958
+Every agent turn in Open-DV is recorded in an append-only Last-Event-ID ledger.
+
+2
+00:00:05.958 --> 00:00:11.389
+Open the Runs tab to inspect historical or live Discovery and Vault runs
+
+3
+00:00:11.389 --> 00:00:14.330
+without mutating your active workspace.
+
+4
+00:00:14.680 --> 00:00:19.660
+Zooming into Attempt IR and Gate Diffs lets engineers trace exactly how the
+
+5
+00:00:19.660 --> 00:00:24.706
+CEGAR synthesis loop converged: which declarative draft was proposed on each
+
+6
+00:00:24.706 --> 00:00:29.353
+attempt, which deterministic gate flagged a defect, and how the repair
+
+7
+00:00:29.353 --> 00:00:30.150
+resolved it.
+
+8
+00:00:30.500 --> 00:00:36.034
+Finally, the Receipts and Redaction tabs expose every external MCP call
+
+9
+00:00:36.034 --> 00:00:41.647
+hash, token spend, and masked PII hit count—all exportable as .jsonl for
+
+10
+00:00:41.647 --> 00:00:43.050
+compliance review.

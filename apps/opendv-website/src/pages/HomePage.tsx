@@ -1,36 +1,37 @@
 import type React from "react";
 import { DocumentShell } from "../components/Layout";
-import { EcosystemCliSection } from "../sections/EcosystemCliSection";
+import { resolveYoutubeMap } from "../lib/youtube";
+import { Day2DiagramSection } from "../sections/Day2DiagramSection";
 import { HeroSection } from "../sections/HeroSection";
-import { HowItWorksSection } from "../sections/HowItWorksSection";
+import { OntologyDiagramSection } from "../sections/OntologyDiagramSection";
 import { QuickStartSection } from "../sections/QuickStartSection";
-import { VerifierDeepDiveSection } from "../sections/VerifierDeepDiveSection";
-import { VideoTourSection } from "../sections/VideoTourSection";
+import { TargetsSection } from "../sections/TargetsSection";
+import { VaultDiagramSection } from "../sections/VaultDiagramSection";
 import { WhyOpenDvSection } from "../sections/WhyOpenDvSection";
-import { WorkbenchShowcaseSection } from "../sections/WorkbenchShowcaseSection";
 
 export function HomePage({
 	basePath,
 }: {
 	readonly basePath?: string | undefined;
 }): React.JSX.Element {
+	const allowYoutube = Boolean(resolveYoutubeMap().intro);
 	return (
 		<DocumentShell
-			title="open-dv — Agent-First 7-Step Data Vault 2.0 Workbench & 11-Target Compiler"
-			description="Open-source Apache-2.0 Agent-first 7-Step Guided ⇄ Observatory Data Vault 2.0 Workbench, 4-View DV Schema Explorer, Run Explorer, L1 + V1–V8 CEGAR verifier, and 11-target 5-Zone (Z0-Z4) compiler."
+			title="open-dv — Agentic Data Vault 2.0 Compiler & Lifecycle Manager"
+			description="Open-source Apache-2.0 agentic Data Vault 2.0 compiler and lifecycle manager: infer shared ontologies, synthesize 5-zone Data Vaults (Z0-Z4), prove rows in DuckDB, and evolve across waves without ALTER rewrites."
 			canonicalPath="/"
 			activeRoute="home"
+			allowYoutubeCsp={allowYoutube}
 			{...(basePath !== undefined ? { basePath } : {})}
 		>
-			<HeroSection />
+			<HeroSection {...(basePath !== undefined ? { basePath } : {})} />
 			<WhyOpenDvSection />
-			<HowItWorksSection />
-			<VerifierDeepDiveSection />
-			<WorkbenchShowcaseSection
+			<OntologyDiagramSection
 				{...(basePath !== undefined ? { basePath } : {})}
 			/>
-			<VideoTourSection {...(basePath !== undefined ? { basePath } : {})} />
-			<EcosystemCliSection />
+			<VaultDiagramSection {...(basePath !== undefined ? { basePath } : {})} />
+			<Day2DiagramSection {...(basePath !== undefined ? { basePath } : {})} />
+			<TargetsSection />
 			<QuickStartSection />
 		</DocumentShell>
 	);

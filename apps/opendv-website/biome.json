@@ -10,6 +10,11 @@
 		}
 	},
 	"files": {
-		"ignore": ["dist/**", "test-results/**", "playwright-report/**"]
+		"ignore": [
+			"dist/**",
+			"test-results/**",
+			"playwright-report/**",
+			"src/data/fixtures/**"
+		]
 	}
 }

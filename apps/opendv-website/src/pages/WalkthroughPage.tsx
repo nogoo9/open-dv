@@ -1,0 +1,195 @@
+import type React from "react";
+import { DocumentShell } from "../components/Layout";
+import { YoutubeFacade } from "../components/YoutubeFacade";
+import { WORKBENCH_TUTORIALS } from "../data/walkthrough-data";
+import { withBase } from "../lib/base-path";
+import { resolveYoutubeMap } from "../lib/youtube";
+
+export function WalkthroughPage({
+	basePath,
+}: {
+	readonly basePath?: string | undefined;
+}): React.JSX.Element {
+	const ytMap = resolveYoutubeMap();
+	const hasYoutube = Object.keys(ytMap).length > 0;
+	const total = WORKBENCH_TUTORIALS.length;
+
+	return (
+		<DocumentShell
+			title="Workbench Feature Tutorials — open-dv"
+			description="7 live-recorded, voiced Open-DV V2 Workbench tutorials on real public_am Wave 1 and Wave 2 data with zoomed output commentary and closed captions."
+			canonicalPath="/walkthrough/"
+			activeRoute="walkthrough"
+			allowYoutubeCsp={hasYoutube}
+			{...(basePath !== undefined ? { basePath } : {})}
+		>
+			<section className="band tour-hero-band" data-video-scope="tutorials">
+				<div className="wrap">
+					<p className="eyebrow">Live App Tutorials · Real public_am Data</p>
+					<h1 className="display-title">
+						Use Open-DV end to end, <em>feature by feature</em>
+					</h1>
+					<p className="lede">
+						Seven short, voiced walkthroughs recorded against the live Workbench
+						and the real asset-management dataset—zooming into each stage&apos;s
+						verifiable output with English <code>.vtt</code> closed captions.
+					</p>
+
+					<div className="tutorial-toolbar card-subtle">
+						<nav className="tutorial-index" aria-label="Tutorial modules">
+							{WORKBENCH_TUTORIALS.map((tut) => (
+								<a key={tut.id} className="tutorial-chip" href={`#${tut.id}`}>
+									<span>{String(tut.number).padStart(2, "0")}</span>
+									<span>{tut.stageLabel}</span>
+								</a>
+							))}
+						</nav>
+						<div className="row" style={{ flexWrap: "wrap", gap: "0.75rem" }}>
+							<input
+								type="search"
+								className="search-input"
+								style={{ flex: "1 1 280px", margin: 0 }}
+								aria-label="Filter Workbench tutorials"
+								placeholder="Filter tutorials by feature, output, Gate V8, Wave 2..."
+								data-transcript-filter="true"
+							/>
+							<span
+								data-transcript-count="true"
+								data-filter-unit="tutorials"
+								style={{ fontSize: "0.88rem", color: "var(--ink-muted)" }}
+							>
+								Showing {total} of {total} tutorials
+							</span>
+						</div>
+					</div>
+
+					<div
+						className="tutorial-stack"
+						style={{ marginBlockStart: "2.5rem" }}
+					>
+						{WORKBENCH_TUTORIALS.map((tut) => {
+							const ytId = ytMap[tut.id];
+							const vidId = `${tut.id}-video`;
+							const num = String(tut.number).padStart(2, "0");
+							const posterUrl = withBase(tut.posterPath, basePath);
+							return (
+								<article
+									key={tut.id}
+									id={tut.id}
+									className="card tutorial-card"
+									data-tutorial-card={tut.id}
+									data-video-scope={tut.id}
+									tabIndex={-1}
+								>
+									<div className="tutorial-head">
+										<div>
+											<p className="eyebrow" style={{ marginBottom: "0.3rem" }}>
+												Tutorial {num} · {tut.stageLabel} · {tut.durationLabel}
+											</p>
+											<h2 style={{ fontSize: "1.45rem", margin: 0 }}>
+												{tut.title}
+											</h2>
+										</div>
+										<span className="tutorial-metric">{tut.keyMetric}</span>
+									</div>
+
+									<p style={{ margin: 0, color: "var(--body)" }}>
+										{tut.summary}
+									</p>
+
+									<div className="tutorial-media">
+										{ytId ? (
+											<YoutubeFacade
+												ytId={ytId}
+												title={tut.title}
+												posterUrl={posterUrl}
+												posterAlt={`${tut.title} zoomed output preview`}
+												triggerLabel="Load Tutorial Video (youtube-nocookie.com)"
+											/>
+										) : (
+											<video
+												id={vidId}
+												controls
+												preload="metadata"
+												poster={posterUrl}
+											>
+												<source
+													src={withBase(tut.videoPath, basePath)}
+													type="video/mp4"
+												/>
+												<track
+													kind="captions"
+													srcLang="en"
+													label="English"
+													src={withBase(tut.vttPath, basePath)}
+													default
+												/>
+											</video>
+										)}
+									</div>
+
+									<div className="dia-ctrl-group">
+										{tut.beats.map((b) => (
+											<button
+												key={b.id}
+												type="button"
+												className="dia-ctrl-btn chapter-btn"
+												data-video-target={vidId}
+												data-video-seek={b.startSec}
+												data-start-sec={b.startSec}
+												data-end-sec={b.endSec}
+											>
+												<span>{b.timestamp}</span>
+												<span>{b.label}</span>
+											</button>
+										))}
+									</div>
+
+									<div className="tutorial-meta-grid">
+										<div>
+											<h3 className="tutorial-subhead">
+												Key Workbench Interactions
+											</h3>
+											<ol className="tutorial-list">
+												{tut.interactions.map((step) => (
+													<li key={step}>{step}</li>
+												))}
+											</ol>
+										</div>
+										<div>
+											<h3 className="tutorial-subhead">
+												Output Analysis &amp; Commentary
+											</h3>
+											<ul className="tutorial-list">
+												{tut.outputAnalysis.map((note) => (
+													<li key={note}>{note}</li>
+												))}
+											</ul>
+										</div>
+									</div>
+
+									<details className="spec-disclosure">
+										<summary>
+											Synced Voiceover &amp; Closed-Caption Transcript
+										</summary>
+										<div className="stack-xs" style={{ marginTop: "0.75rem" }}>
+											{tut.beats.map((b) => (
+												<p
+													key={b.id}
+													style={{ margin: 0, fontSize: "0.88rem" }}
+												>
+													<code>{b.timestamp}</code> <strong>{b.label}:</strong>{" "}
+													{b.narration}
+												</p>
+											))}
+										</div>
+									</details>
+								</article>
+							);
+						})}
+					</div>
+				</div>
+			</section>
+		</DocumentShell>
+	);
+}
