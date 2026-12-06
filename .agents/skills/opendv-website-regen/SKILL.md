@@ -33,7 +33,7 @@ Gather live facts from the primary sources of truth across `open-dv`:
 
 Produce a concise delta summary comparing the **current codebase** against **what the website and `README.md` currently show**:
 
-- Capabilities or UI workflows present in `src/opendv/` / `web/` that are missing, understated, or outdated on `/`, `/walkthrough/`, `/guide/`, `/about/`, or in `README.md`.
+- Capabilities or UI workflows present in `src/opendv/` / `web/` that are missing, understated, or outdated on `/`, `/tutorials/`, `/blog/`, `/blog/technical-whitepaper/`, `/about/`, or in `README.md`.
 - Stale counts, renamed routes/flags, or forbidden drift literals (check `DRIFT_PATTERNS` in [`tests/build.test.ts`](../../../apps/opendv-website/tests/build.test.ts)).
 - Screenshots, architecture diagrams, or tutorial videos that no longer match the current Workbench UI or logo/branding.
 
@@ -43,7 +43,7 @@ Produce a concise delta summary comparing the **current codebase** against **wha
 
 Stop after Phase 2, share your concise delta findings, and confirm these decisions with the user (via interactive questions or direct prompt):
 
-1. **Target Scope:** Which pages/files should be regenerated (`/`, `/walkthrough/`, `/guide/`, `/about/`, `README.md`), and should any new sections or routes be added?
+1. **Target Scope:** Which pages/files should be regenerated (`/`, `/tutorials/`, `/blog/`, `/blog/<slug>/`, `/about/`, `README.md`), and should any new sections or posts be added?
 2. **Narrative & Emphasis:** Which newly discovered features, architectural diagrams, or case-study snippets should be highlighted?
 3. **Media & Branding Policy:**
    - Keep existing videos as-is (default unless a major UI/workflow release requires re-recording).
@@ -66,10 +66,11 @@ Apply approved updates while enforcing every project constraint:
   - Keep bundled client hydration (`dist/assets/hydrate.js`) under **`15,360` bytes**.
 - **Zero Passive External Requests (`e2e/website.pw.ts`):**
   - Localize all images, portraits, logos/SVGs, fonts, and CSS/JS under `apps/opendv-website/public/` or inline SVG. Passive page loads must trigger zero external HTTP requests.
-  - Self-hosted MP4/WebM + `.vtt`/`.srt` tracks belong in `public/video/` unless the user explicitly chooses external embeds.
+  - Keep zero self-hosted MP4/WebM videos inside `public/video/` (keep `.vtt`/`.srt` tracks and `.webp` posters local; embed video via privacy-enhanced `youtube-nocookie.com` facades resolved from `src/lib/youtube.ts`).
+- **No Version Bump for Website-Only Updates:** Regenerating `apps/opendv-website/` or publishing non-release blog posts deploys via [`.github/workflows/pages.yml`](../../../.github/workflows/pages.yml) and does **not** require bumping `pyproject.toml`, `web/package.json`, or `README.md:1`, adding a [`CHANGELOG.md`](../../../CHANGELOG.md) release entry, or creating a git tag (see [`.agents/rules/release-version-and-tagging.md`](../../../.agents/rules/release-version-and-tagging.md)).
 - **Sync Repository Entrypoints:**
   - Keep `README.md` aligned with the website headline capabilities, screenshots, links, and skill catalog.
-  - Keep `tests/build.test.ts` and `e2e/website.pw.ts` aligned with all routes, nav link counts, and assertions.
+  - Keep `tests/build.test.ts`, `tests/blog.test.ts`, `e2e/website.pw.ts`, and `e2e/blog.pw.ts` aligned with all routes, nav link counts, blog assertions, and media budgets.
 
 ---
 

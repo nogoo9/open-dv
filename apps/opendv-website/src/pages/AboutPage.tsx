@@ -1,21 +1,24 @@
 import type React from "react";
 import { DocumentShell } from "../components/Layout";
 import { ABOUT_HERO, TEAM_DIVISIONS } from "../data/about-data";
-import { SITE_META } from "../data/site-data";
+import { SITE_META, SITE_ROUTES } from "../data/site-data";
 import { withBase } from "../lib/base-path";
 
 export function AboutPage({
 	basePath,
+	siteOrigin,
 }: {
 	readonly basePath?: string | undefined;
+	readonly siteOrigin?: string | undefined;
 }): React.JSX.Element {
 	return (
 		<DocumentShell
 			title={`Team & About — ${SITE_META.name} ${SITE_META.version}`}
 			description="Meet the collective behind open-dv: 13 cats, 2 humans, and the Claude, Gemini, and Google Antigravity AI agents."
-			canonicalPath="/about/"
+			canonicalPath={SITE_ROUTES.about}
 			activeRoute="about"
-			basePath={basePath}
+			{...(basePath !== undefined ? { basePath } : {})}
+			{...(siteOrigin !== undefined ? { siteOrigin } : {})}
 		>
 			<section className="band tour-hero-band">
 				<div className="wrap">
@@ -112,15 +115,15 @@ export function AboutPage({
 						<div className="btn-row">
 							<a
 								className="btn btn-primary"
-								href={withBase("/walkthrough/", basePath)}
+								href={withBase(SITE_ROUTES.tutorials, basePath)}
 							>
-								Watch Walkthrough
+								Watch Tutorials
 							</a>
 							<a
 								className="btn btn-secondary"
-								href={withBase("/guide/", basePath)}
+								href={withBase(SITE_ROUTES.blog, basePath)}
 							>
-								Read Whitepaper
+								Read Engineering Blog
 							</a>
 						</div>
 					</div>

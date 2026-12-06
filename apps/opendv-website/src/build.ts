@@ -12,11 +12,21 @@ import { join, relative, resolve } from "node:path";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { DocumentShell } from "./components/Layout";
-import { getBasePath, withBase, withOrigin } from "./lib/base-path";
+import { SITE_ROUTES } from "./data/site-data";
+import { getBasePath, withBase } from "./lib/base-path";
+import { loadPublishedBlogPosts } from "./lib/blog-loader";
+import {
+	type SitemapUrlEntry,
+	buildRedirectHtml,
+	buildRobotsTxt,
+	buildRssXml,
+	buildSitemapXml,
+} from "./lib/site-artifacts";
 import { AboutPage } from "./pages/AboutPage";
-import { GuidePage } from "./pages/GuidePage";
+import { BlogIndexPage } from "./pages/BlogIndexPage";
+import { BlogPostPage } from "./pages/BlogPostPage";
 import { HomePage } from "./pages/HomePage";
-import { WalkthroughPage } from "./pages/WalkthroughPage";
+import { TutorialsPage } from "./pages/TutorialsPage";
 
 export interface BuildSiteOptions {
 	readonly outDir?: string | undefined;
@@ -42,47 +52,15 @@ const FAVICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"
 </svg>
 `;
 
-function buildRobotsTxt(siteRootUrl: string): string {
-	return `User-agent: *
-Allow: /
-
-Sitemap: ${siteRootUrl}sitemap.xml
-`;
-}
-
-function buildSitemapXml(siteRootUrl: string): string {
-	return `<?xml version="1.0" encoding="UTF-8"?>
-<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-  <url>
-    <loc>${siteRootUrl}</loc>
-    <changefreq>weekly</changefreq>
-    <priority>1.0</priority>
-  </url>
-  <url>
-    <loc>${siteRootUrl}walkthrough/</loc>
-    <changefreq>weekly</changefreq>
-    <priority>0.85</priority>
-  </url>
-  <url>
-    <loc>${siteRootUrl}guide/</loc>
-    <changefreq>weekly</changefreq>
-    <priority>0.85</priority>
-  </url>
-  <url>
-    <loc>${siteRootUrl}about/</loc>
-    <changefreq>monthly</changefreq>
-    <priority>0.75</priority>
-  </url>
-</urlset>
-`;
-}
-
 const STYLE_FILES = [
 	"tokens.css",
 	"layout.css",
 	"components.css",
 	"diagrams.css",
+	"blog.css",
 ] as const;
+
+const FORBIDDEN_VIDEO_EXT_RE = /\.(?:mp4|mov|webm)$/i;
 
 function collectFiles(dir: string, rootDir: string, out: string[]): void {
 	for (const entry of readdirSync(dir, { withFileTypes: true })) {
@@ -107,7 +85,10 @@ function restoreUntilFound(html: string): string {
 		);
 }
 
-function buildNotFoundHtml(basePath: string): string {
+function buildNotFoundHtml(
+	basePath: string,
+	siteOrigin?: string | undefined,
+): string {
 	const body = createElement(
 		"section",
 		{ className: "band hero-band" },
@@ -119,31 +100,34 @@ function buildNotFoundHtml(basePath: string): string {
 			createElement(
 				"p",
 				{ className: "lede" },
-				"Return to the Open-DV monograph or jump straight to the narrated technical walkthrough.",
+				"Return to the Open-DV overview, explore Workbench tutorials, or read the Engineering Blog.",
 			),
 			createElement(
 				"div",
 				{ className: "btn-row" },
 				createElement(
 					"a",
-					{ className: "btn btn-primary", href: withBase("/", basePath) },
+					{
+						className: "btn btn-primary",
+						href: withBase(SITE_ROUTES.overview, basePath),
+					},
 					"Return Home",
 				),
 				createElement(
 					"a",
 					{
 						className: "btn btn-secondary",
-						href: withBase("/walkthrough/", basePath),
+						href: withBase(SITE_ROUTES.tutorials, basePath),
 					},
-					"Open Workbench Walkthrough",
+					"Watch Workbench Tutorials",
 				),
 				createElement(
 					"a",
 					{
 						className: "btn btn-secondary",
-						href: withBase("/guide/", basePath),
+						href: withBase(SITE_ROUTES.blog, basePath),
 					},
-					"Read Whitepaper",
+					"Read Engineering Blog",
 				),
 			),
 		),
@@ -156,8 +140,9 @@ function buildNotFoundHtml(basePath: string): string {
 				title: "404 — Page Not Found | open-dv",
 				description: "Requested page was not found on open-dv.",
 				canonicalPath: "/404.html",
-				activeRoute: "home",
+				activeRoute: "not-found",
 				basePath,
+				...(siteOrigin !== undefined ? { siteOrigin } : {}),
 			},
 			body,
 		),
@@ -183,21 +168,51 @@ export async function buildSite(
 	const appRoot = resolve(srcDir, "..");
 	const outDir = resolve(options.outDir ?? join(appRoot, "dist"));
 	const basePath = getBasePath(options.basePath);
+	const siteOrigin = options.siteOrigin;
 
+	const publicDir = join(appRoot, "public");
+	const publicRelFiles: string[] = [];
+	if (existsSync(publicDir)) {
+		collectFiles(publicDir, publicDir, publicRelFiles);
+		for (const rel of publicRelFiles) {
+			if (FORBIDDEN_VIDEO_EXT_RE.test(rel)) {
+				throw new Error(`Forbidden video binary in public/: ${rel}`);
+			}
+			if (rel.toLowerCase().endsWith(".html")) {
+				throw new Error(`Unexpected HTML file in public/: ${rel}`);
+			}
+		}
+	}
+	const publicSet = new Set(publicRelFiles);
+
+	const posts = loadPublishedBlogPosts();
 	rmSync(outDir, { recursive: true, force: true });
 	mkdirSync(outDir, { recursive: true });
-	mkdirSync(join(outDir, "walkthrough"), { recursive: true });
-	mkdirSync(join(outDir, "guide"), { recursive: true });
-	mkdirSync(join(outDir, "about"), { recursive: true });
-	mkdirSync(join(outDir, "assets"), { recursive: true });
+	if (existsSync(publicDir)) {
+		cpSync(publicDir, outDir, { recursive: true, force: true });
+	}
+
+	for (const sub of [
+		"tutorials",
+		"blog",
+		"about",
+		"guide",
+		"walkthrough",
+		"assets",
+	]) {
+		mkdirSync(join(outDir, sub), { recursive: true });
+	}
+	for (const post of posts) {
+		mkdirSync(join(outDir, "blog", post.entry.slug), { recursive: true });
+	}
 
 	const cssBundle = STYLE_FILES.map((fileName) =>
 		readFileSync(join(srcDir, "styles", fileName), "utf-8"),
 	).join("\n\n");
-	writeFileSync(join(outDir, "assets", "site.css"), cssBundle, "utf-8");
 	const cssVer = shortHash(cssBundle);
 
 	let jsVer = "00000000";
+	let jsCode: string | undefined;
 	const hydrateEntry = join(srcDir, "client", "hydrate.ts");
 	if (existsSync(hydrateEntry)) {
 		const buildResult = await Bun.build({
@@ -216,68 +231,101 @@ export async function buildSite(
 		if (!entryOutput) {
 			throw new Error("Bun.build produced no output for client/hydrate.ts");
 		}
-		const jsCode = await entryOutput.text();
-		writeFileSync(join(outDir, "assets", "hydrate.js"), jsCode, "utf-8");
+		jsCode = await entryOutput.text();
 		jsVer = shortHash(jsCode);
 	}
 
 	const stamp = (html: string) => stampAssets(html, cssVer, jsVer);
-	const homeHtml = stamp(
-		restoreUntilFound(
-			`<!DOCTYPE html>${renderToStaticMarkup(
-				createElement(HomePage, { basePath }),
-			)}`,
-		),
-	);
-	const walkthroughHtml = stamp(
-		restoreUntilFound(
-			`<!DOCTYPE html>${renderToStaticMarkup(
-				createElement(WalkthroughPage, { basePath }),
-			)}`,
-		),
-	);
-	const guideHtml = stamp(
-		restoreUntilFound(
-			`<!DOCTYPE html>${renderToStaticMarkup(
-				createElement(GuidePage, { basePath }),
-			)}`,
-		),
-	);
-	const aboutHtml = stamp(
-		restoreUntilFound(
-			`<!DOCTYPE html>${renderToStaticMarkup(
-				createElement(AboutPage, { basePath }),
-			)}`,
-		),
-	);
-	const notFoundHtml = stamp(buildNotFoundHtml(basePath));
-	const siteRootUrl = withOrigin("/", basePath, options.siteOrigin);
+	const pageProps = {
+		basePath,
+		...(siteOrigin !== undefined ? { siteOrigin } : {}),
+	};
+	const renderPage = (element: React.ReactElement): string =>
+		stamp(restoreUntilFound(`<!DOCTYPE html>${renderToStaticMarkup(element)}`));
 
-	writeFileSync(join(outDir, "index.html"), homeHtml, "utf-8");
-	writeFileSync(
-		join(outDir, "walkthrough", "index.html"),
-		walkthroughHtml,
-		"utf-8",
-	);
-	writeFileSync(join(outDir, "guide", "index.html"), guideHtml, "utf-8");
-	writeFileSync(join(outDir, "about", "index.html"), aboutHtml, "utf-8");
-	writeFileSync(join(outDir, "404.html"), notFoundHtml, "utf-8");
-	writeFileSync(join(outDir, ".nojekyll"), "", "utf-8");
-	writeFileSync(join(outDir, "favicon.svg"), FAVICON_SVG, "utf-8");
-	writeFileSync(
-		join(outDir, "robots.txt"),
-		buildRobotsTxt(siteRootUrl),
-		"utf-8",
-	);
-	writeFileSync(
-		join(outDir, "sitemap.xml"),
-		buildSitemapXml(siteRootUrl),
-		"utf-8",
+	const outputs = new Map<string, string>([
+		["assets/site.css", cssBundle],
+		["index.html", renderPage(createElement(HomePage, pageProps))],
+		[
+			"tutorials/index.html",
+			renderPage(createElement(TutorialsPage, pageProps)),
+		],
+		[
+			"blog/index.html",
+			renderPage(createElement(BlogIndexPage, { posts, ...pageProps })),
+		],
+		["about/index.html", renderPage(createElement(AboutPage, pageProps))],
+		["404.html", stamp(buildNotFoundHtml(basePath, siteOrigin))],
+		[
+			"blog/rss.xml",
+			buildRssXml(posts, {
+				basePath,
+				siteOrigin,
+				rssPath: SITE_ROUTES.rss,
+				blogPath: SITE_ROUTES.blog,
+			}),
+		],
+		[
+			"guide/index.html",
+			buildRedirectHtml({
+				fromPath: "/guide/",
+				toPath: SITE_ROUTES.whitepaper,
+				title: "Redirecting to Open-DV V2 Technical Whitepaper",
+				basePath,
+				siteOrigin,
+			}),
+		],
+		[
+			"walkthrough/index.html",
+			buildRedirectHtml({
+				fromPath: "/walkthrough/",
+				toPath: SITE_ROUTES.tutorials,
+				title: "Redirecting to Open-DV Workbench Tutorials",
+				basePath,
+				siteOrigin,
+			}),
+		],
+		[".nojekyll", ""],
+		["favicon.svg", FAVICON_SVG],
+		["robots.txt", buildRobotsTxt({ basePath, siteOrigin })],
+	]);
+	if (jsCode !== undefined) outputs.set("assets/hydrate.js", jsCode);
+
+	for (const post of posts) {
+		outputs.set(
+			`blog/${post.entry.slug}/index.html`,
+			renderPage(
+				createElement(BlogPostPage, { post, allPosts: posts, ...pageProps }),
+			),
+		);
+	}
+
+	const sitemapEntries: SitemapUrlEntry[] = [
+		{ path: SITE_ROUTES.overview, changefreq: "weekly", priority: "1.0" },
+		{ path: SITE_ROUTES.tutorials, changefreq: "weekly", priority: "0.85" },
+		{ path: SITE_ROUTES.blog, changefreq: "weekly", priority: "0.9" },
+		...posts.map((post) => ({
+			path: post.urlPath,
+			lastmod: post.entry.publishedAt,
+			changefreq: "monthly" as const,
+			priority: post.entry.featured ? "0.9" : "0.8",
+		})),
+		{ path: SITE_ROUTES.about, changefreq: "monthly", priority: "0.75" },
+	];
+	outputs.set(
+		"sitemap.xml",
+		buildSitemapXml(sitemapEntries, { basePath, siteOrigin }),
 	);
 
-	const publicDir = join(appRoot, "public");
-	if (existsSync(publicDir)) {
-		cpSync(publicDir, outDir, { recursive: true, force: true });
+	for (const relPath of outputs.keys()) {
+		if (publicSet.has(relPath)) {
+			throw new Error(
+				`Generated output collides with public/ file: ${relPath}`,
+			);
+		}
+	}
+	for (const [relPath, content] of outputs) {
+		writeFileSync(join(outDir, relPath), content, "utf-8");
 	}
 
 	const files: string[] = [];

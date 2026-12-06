@@ -1,14 +1,17 @@
 import type React from "react";
 import { DocumentShell } from "../components/Layout";
 import { YoutubeFacade } from "../components/YoutubeFacade";
+import { SITE_ROUTES } from "../data/site-data";
 import { WORKBENCH_TUTORIALS } from "../data/walkthrough-data";
 import { withBase } from "../lib/base-path";
 import { resolveYoutubeMap } from "../lib/youtube";
 
-export function WalkthroughPage({
+export function TutorialsPage({
 	basePath,
+	siteOrigin,
 }: {
 	readonly basePath?: string | undefined;
+	readonly siteOrigin?: string | undefined;
 }): React.JSX.Element {
 	const ytMap = resolveYoutubeMap();
 	const hasYoutube = Object.keys(ytMap).length > 0;
@@ -17,22 +20,26 @@ export function WalkthroughPage({
 	return (
 		<DocumentShell
 			title="Workbench Feature Tutorials — open-dv"
-			description="7 live-recorded, voiced Open-DV V2 Workbench tutorials on real public_am Wave 1 and Wave 2 data with zoomed output commentary and closed captions."
-			canonicalPath="/walkthrough/"
-			activeRoute="walkthrough"
+			description="7 live-recorded, voiced Open-DV V2 Workbench tutorials on the SEC Asset-Management Sample Dataset with zoomed output commentary and closed captions."
+			canonicalPath={SITE_ROUTES.tutorials}
+			activeRoute="tutorials"
 			allowYoutubeCsp={hasYoutube}
 			{...(basePath !== undefined ? { basePath } : {})}
+			{...(siteOrigin !== undefined ? { siteOrigin } : {})}
 		>
 			<section className="band tour-hero-band" data-video-scope="tutorials">
 				<div className="wrap">
-					<p className="eyebrow">Live App Tutorials · Real public_am Data</p>
+					<p className="eyebrow">
+						Live App Tutorials · SEC Asset-Management Sample Dataset
+					</p>
 					<h1 className="display-title">
 						Use Open-DV end to end, <em>feature by feature</em>
 					</h1>
 					<p className="lede">
-						Seven short, voiced walkthroughs recorded against the live Workbench
-						and the real asset-management dataset—zooming into each stage&apos;s
-						verifiable output with English <code>.vtt</code> closed captions.
+						Seven short, voiced tutorials recorded against the live Workbench
+						and the SEC Asset-Management Sample Dataset—zooming into each
+						stage&apos;s verifiable output with English <code>.vtt</code> closed
+						captions.
 					</p>
 
 					<div className="tutorial-toolbar card-subtle">
@@ -104,7 +111,7 @@ export function WalkthroughPage({
 												title={tut.title}
 												posterUrl={posterUrl}
 												posterAlt={`${tut.title} zoomed output preview`}
-												triggerLabel="Load Tutorial Video (youtube-nocookie.com)"
+												triggerLabel="Play Tutorial Video (privacy-enhanced YouTube)"
 											/>
 										) : (
 											<video

@@ -1,0 +1,230 @@
+/* Engineering Blog, Article Extensions & Parent Nav State */
+
+.site-menu a[data-active="true"] {
+	color: var(--ink);
+	font-weight: 500;
+	background-color: var(--surface-soft);
+	border-block-end-color: var(--primary-active);
+}
+
+@media (forced-colors: active) {
+	.site-menu a[data-active="true"] {
+		color: Highlight;
+		border-block-end-color: Highlight;
+	}
+}
+
+.blog-featured-card {
+	display: grid;
+	gap: 1rem;
+	padding: clamp(1.5rem, 3vw, 2.25rem);
+}
+
+.blog-card-grid {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: 1.5rem;
+}
+
+@media (min-width: 52rem) {
+	.blog-card-grid {
+		grid-template-columns: repeat(3, minmax(0, 1fr));
+	}
+}
+
+.blog-card {
+	display: flex;
+	flex-direction: column;
+	gap: 0.75rem;
+	padding: 1.35rem;
+}
+
+.blog-card h3 {
+	margin: 0;
+	font-size: 1.18rem;
+	line-height: 1.32;
+}
+
+.blog-card h3 a,
+.blog-featured-card h2 a {
+	color: var(--ink);
+	text-decoration: none;
+}
+
+.blog-card h3 a:hover,
+.blog-featured-card h2 a:hover {
+	color: var(--primary-active);
+	text-decoration: underline;
+}
+
+.blog-card-meta {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 0.5rem 0.85rem;
+	font-size: 0.8125rem;
+	color: var(--ink-muted);
+}
+
+.blog-card-summary {
+	margin: 0;
+	color: var(--body);
+	font-size: 0.96rem;
+	line-height: 1.6;
+}
+
+.blog-card-foot {
+	margin-top: auto;
+	padding-top: 0.75rem;
+	border-block-start: 1px solid var(--border-soft);
+	display: flex;
+	justify-content: space-between;
+	align-items: center;
+	gap: 0.75rem;
+	font-size: 0.85rem;
+	color: var(--ink-muted);
+}
+
+.guide-main {
+	min-inline-size: 0;
+}
+
+.guide-layout--single {
+	grid-template-columns: minmax(0, var(--measure-media));
+	justify-content: center;
+}
+
+.guide-chapter {
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-para);
+}
+
+.guide-chapter .stack-md {
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-para);
+}
+
+.guide-chapter blockquote {
+	max-inline-size: var(--measure-editorial);
+	margin: 0.25rem 0;
+	padding: 0.85rem 1.1rem;
+	border-radius: var(--radius);
+	background: var(--surface-soft);
+	border: 1px solid var(--border-soft);
+	border-inline-start: 3px solid var(--primary);
+	color: var(--body-strong);
+	font-size: 0.97rem;
+	line-height: 1.62;
+}
+
+.guide-chapter h4 {
+	max-inline-size: var(--measure-editorial);
+	margin: 1.25rem 0 0;
+	font-size: 1rem;
+	font-weight: 600;
+	color: var(--ink);
+}
+
+.blog-snapshot-banner {
+	margin-block-end: 1.75rem;
+	padding: 0.85rem 1.1rem;
+	border-radius: var(--radius);
+	border: 1px solid var(--border-strong);
+	background: var(--surface-soft);
+	color: var(--ink);
+	font-size: 0.9rem;
+}
+
+.blog-figure {
+	margin: var(--space-figure) 0;
+	padding: 0.9rem;
+	background: var(--bg-card);
+	border-radius: 14px;
+	display: flex;
+	flex-direction: column;
+	gap: 0.75rem;
+}
+
+.blog-figure-trigger {
+	display: block;
+	width: 100%;
+	min-inline-size: 44px;
+	min-block-size: 44px;
+	padding: 0.5rem;
+	background: var(--bg-canvas);
+	border: 1px solid var(--border-soft);
+	border-radius: 10px;
+	cursor: zoom-in;
+}
+
+.blog-figure-trigger:hover {
+	border-color: var(--primary);
+}
+
+.blog-figure-trigger img {
+	display: block;
+	width: 100%;
+	height: auto;
+	aspect-ratio: 16 / 9;
+	object-fit: contain;
+	border-radius: 6px;
+}
+
+.blog-figure figcaption {
+	padding-inline: 0.25rem;
+	font-size: 0.84rem;
+	line-height: 1.55;
+	color: var(--ink-muted);
+}
+
+.blog-video-embed {
+	margin: var(--space-figure) 0;
+}
+
+.blog-series-box {
+	margin-block-start: 3rem;
+	padding: 1.25rem 1.5rem;
+	border-radius: var(--radius-lg);
+	background: var(--surface-soft);
+	border: 1px solid var(--border);
+}
+
+.blog-series-list {
+	margin: 0;
+	padding-inline-start: 1.25rem;
+	display: grid;
+	gap: 0.45rem;
+}
+
+.blog-series-list a[aria-current="page"] {
+	font-weight: 600;
+	color: var(--ink);
+	text-decoration: none;
+}
+
+.blog-series-nav {
+	margin-block-start: 2rem;
+	padding-block-start: 1.5rem;
+	border-block-start: 1px solid var(--border);
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: space-between;
+	gap: 1rem;
+	font-size: 0.94rem;
+}
+
+.blog-go-deeper {
+	margin-block-start: 1.5rem;
+	padding: 0.85rem 1.15rem;
+	border-radius: var(--radius);
+	border: 1px solid var(--border);
+	background: var(--bg-canvas);
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: 0.75rem;
+	font-size: 0.92rem;
+}

@@ -1,3 +1,7 @@
+import {
+	type VersionLookupOptions,
+	resolveOpenDvVersion,
+} from "../lib/version";
 import type { QuickStartModeTab, StorageTargetSpec } from "./diagram-schema";
 import dialectSamples from "./fixtures/dialect-sql-samples.json";
 import type {
@@ -13,9 +17,21 @@ import type {
 
 export type * from "./types";
 
+export const SITE_ROUTES = {
+	overview: "/",
+	tutorials: "/tutorials/",
+	blog: "/blog/",
+	whitepaper: "/blog/technical-whitepaper/",
+	rss: "/blog/rss.xml",
+	about: "/about/",
+} as const;
+
+export const getSiteVersion = (opts?: VersionLookupOptions): string =>
+	resolveOpenDvVersion(opts);
+
 export const SITE_META: SiteMeta = {
 	name: "open-dv",
-	version: "v2.0",
+	version: resolveOpenDvVersion(),
 	license: "Apache-2.0",
 	repoUrl: "https://github.com/nogoo9/open-dv",
 	docsBaseUrl: "https://github.com/nogoo9/open-dv/blob/main/docs",
@@ -26,42 +42,49 @@ export const SITE_META: SiteMeta = {
 export const DOC_REFS: readonly DocRef[] = [
 	{
 		id: "v2-arch",
+		label: "V2 Clean-Sheet Architecture",
 		path: "designs/v2-clean-sheet-architecture.md",
 		topic:
 			"Clean-sheet V2 architecture: 5-table project.sqlite, VaultSchemaIR v2.0, 11 targets & 36 ErrorCodes",
 	},
 	{
 		id: "v2-ui",
+		label: "V2 Workbench UI Design",
 		path: "designs/v2-workbench-ui-design.md",
 		topic:
 			"7-Step Guided ⇄ Observatory Workbench, Budget Meter, DV Schema Explorer, Run Explorer & WCAG AA tokens",
 	},
 	{
 		id: "docs/29",
+		label: "Discovery, Grounding & Evolution Scenarios",
 		path: "29-discovery-grounding-and-evolution-scenarios.md",
 		topic:
 			"SCEN-01..09 Discovery, FIBO PATH_A1/A2 vs PATH_B1/B2 grounding, BKCC & multi-wave evolution matrix",
 	},
 	{
 		id: "docs/30",
+		label: "Enterprise DV 2.0 Modeling & CEGAR Loops",
 		path: "30-enterprise-dv2-modeling-and-loop-engineering.md",
 		topic:
 			"TRAP-01..12 benchmarks, 3-Loop CEGAR, V8 Horizon Critic (BRK-01..08) & .opendv.zip portability",
 	},
 	{
 		id: "docs/31",
+		label: "V2 E2E Requirements & UAT Matrix",
 		path: "31-v2-e2e-requirements-gaps-and-uat-spec.md",
 		topic:
 			"Consolidated V2 E2E requirements and 89-item full-stack browser & CLI UAT matrix",
 	},
 	{
 		id: "docs/32",
+		label: "Steps 1–7 User Experience Guide",
 		path: "32-v2-user-experience-and-scenario-guide.md",
 		topic:
 			"Steps 1–7 Guided UX guide, 20-scenario playbook (SCEN/MOD/OPS) & offline readiness flags",
 	},
 	{
 		id: "docs/16",
+		label: "Unified CLI & MCP Reference",
 		path: "16-cli-reference.md",
 		topic:
 			"Unified Typer opendv CLI (in-process & --api-url) + 37-tool stdio MCP (schemas/v2/cli-spec.json)",
@@ -69,12 +92,10 @@ export const DOC_REFS: readonly DocRef[] = [
 ];
 
 export const PRIMARY_NAV_LINKS: readonly NavLinkSpec[] = [
-	{ label: "Ontology", target: "#how-it-works" },
-	{ label: "Vault & Proof", target: "#strategy" },
-	{ label: "Day-2 Ops", target: "#resilience" },
-	{ label: "Walkthrough", target: "/walkthrough/", isRoute: true },
-	{ label: "Whitepaper", target: "/guide/", isRoute: true },
-	{ label: "About", target: "/about/", isRoute: true },
+	{ label: "Overview", target: SITE_ROUTES.overview, routeKey: "home" },
+	{ label: "Tutorials", target: SITE_ROUTES.tutorials, routeKey: "tutorials" },
+	{ label: "Blog", target: SITE_ROUTES.blog, routeKey: "blog" },
+	{ label: "About", target: SITE_ROUTES.about, routeKey: "about" },
 ];
 
 export const WHY_FAILURE_MODES: readonly FailureModeCard[] = [

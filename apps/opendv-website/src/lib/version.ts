@@ -1,0 +1,49 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+
+export const PEP440_TAG_RE = /^v\d+\.\d+\.\d+(?:(?:a|b|rc)\d+)?$/;
+const BARE_PEP440_RE = /^\d+\.\d+\.\d+(?:(?:a|b|rc)\d+)?$/;
+
+export interface VersionLookupOptions {
+	readonly pyprojectPath?: string | undefined;
+	readonly envVersion?: string | undefined;
+}
+
+function normalizeBareVersion(raw: string, source: string): string {
+	const trimmed = raw.trim();
+	const bare = trimmed.startsWith("v") ? trimmed.slice(1) : trimmed;
+	if (!BARE_PEP440_RE.test(bare)) {
+		throw new Error(
+			`Invalid Open-DV PEP-440 version "${raw}" from ${source}; expected X.Y.Z[a|b|rcN].`,
+		);
+	}
+	return `v${bare}`;
+}
+
+/**
+ * Resolve canonical `vX.Y.Z[a|b|rcN]` Open-DV version from `OPENDV_VERSION` or `pyproject.toml`.
+ */
+export function resolveOpenDvVersion(opts?: VersionLookupOptions): string {
+	const envRaw =
+		opts?.envVersion !== undefined
+			? opts.envVersion
+			: typeof process !== "undefined"
+				? process.env.OPENDV_VERSION
+				: undefined;
+	if (envRaw !== undefined && envRaw.trim() !== "") {
+		return normalizeBareVersion(envRaw, "OPENDV_VERSION");
+	}
+
+	const pyprojectPath =
+		opts?.pyprojectPath ??
+		resolve(import.meta.dir, "../../../..", "pyproject.toml");
+	const rawToml = readFileSync(pyprojectPath, "utf-8");
+	const parsed = Bun.TOML.parse(rawToml) as {
+		readonly project?: { readonly version?: unknown } | undefined;
+	};
+	const projectVersion = parsed.project?.version;
+	if (typeof projectVersion !== "string" || projectVersion.trim() === "") {
+		throw new Error(`Missing [project].version string in ${pyprojectPath}.`);
+	}
+	return normalizeBareVersion(projectVersion, pyprojectPath);
+}

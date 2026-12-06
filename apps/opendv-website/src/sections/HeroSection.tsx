@@ -1,6 +1,6 @@
 import type React from "react";
 import { YoutubeFacade } from "../components/YoutubeFacade";
-import { SITE_META } from "../data/site-data";
+import { SITE_META, SITE_ROUTES } from "../data/site-data";
 import { VIDEO_CHAPTERS } from "../data/walkthrough-data";
 import { withBase } from "../lib/base-path";
 import { resolveYoutubeMap } from "../lib/youtube";
@@ -33,9 +33,9 @@ export function HeroSection({
 						<div className="btn-row">
 							<a
 								className="btn btn-primary"
-								href={withBase("/walkthrough/", basePath)}
+								href={withBase(SITE_ROUTES.tutorials, basePath)}
 							>
-								Watch 3–5 Min Workbench Walkthrough
+								Watch Workbench Tutorials
 							</a>
 							<a className="btn btn-secondary" href="#quick-start">
 								Quick Start

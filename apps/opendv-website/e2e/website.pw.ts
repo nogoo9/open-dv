@@ -1,44 +1,5 @@
-import { type Page, expect, test } from "@playwright/test";
-
-function trackHealth(page: Page): {
-	assertClean: () => void;
-	allowYoutubeAfterPassiveLoad: () => Promise<void>;
-} {
-	const errs: string[] = [];
-	const allowed = new Set(["127.0.0.1", "localhost"]);
-	page.on("console", (m) => {
-		if (m.type() === "error") errs.push(`console.error: ${m.text()}`);
-	});
-	page.on("pageerror", (e) => errs.push(`pageerror: ${e.message}`));
-	page.on("request", (req) => {
-		const url = new URL(req.url());
-		if (
-			(url.protocol === "http:" || url.protocol === "https:") &&
-			!allowed.has(url.hostname)
-		) {
-			errs.push(`external request: ${req.url()}`);
-		}
-	});
-	page.on("response", (r) => {
-		const { pathname } = new URL(r.url());
-		if (pathname.startsWith("/open-dv/") && r.status() >= 400) {
-			errs.push(`http ${r.status()}: ${pathname}`);
-		}
-	});
-	return {
-		assertClean: () => expect(errs).toEqual([]),
-		allowYoutubeAfterPassiveLoad: async () => {
-			allowed.add("www.youtube-nocookie.com");
-			await page.route("https://www.youtube-nocookie.com/**", (route) =>
-				route.fulfill({
-					status: 200,
-					contentType: "text/html",
-					body: "<!doctype html><title>YouTube Embed Stub</title>",
-				}),
-			);
-		},
-	};
-}
+import { expect, test } from "@playwright/test";
+import { trackHealth } from "./helpers";
 
 test.describe("Open-DV website E2E", () => {
 	test("routes render light theme cleanly across desktop, 900px tablet, and 390px mobile with >=44px controls", async ({
@@ -47,8 +8,9 @@ test.describe("Open-DV website E2E", () => {
 		const health = trackHealth(page);
 		for (const route of [
 			"/open-dv/",
-			"/open-dv/walkthrough/",
-			"/open-dv/guide/",
+			"/open-dv/tutorials/",
+			"/open-dv/blog/",
+			"/open-dv/blog/technical-whitepaper/",
 			"/open-dv/about/",
 		]) {
 			for (const [width, height] of [
@@ -72,6 +34,9 @@ test.describe("Open-DV website E2E", () => {
 
 		await page.setViewportSize({ width: 900, height: 900 });
 		await page.goto("/open-dv/");
+		await expect(
+			page.locator('#site-menu a[href="/open-dv/"]'),
+		).toHaveAttribute("aria-current", "page");
 		const tabletNav = await page.evaluate(() => {
 			const links = [...document.querySelectorAll(".site-menu a")];
 			const ys = links.map((a) => Math.round(a.getBoundingClientRect().top));
@@ -86,7 +51,7 @@ test.describe("Open-DV website E2E", () => {
 					: false,
 			};
 		});
-		expect(tabletNav).toEqual({ count: 6, singleRow: true, menuHidden: true });
+		expect(tabletNav).toEqual({ count: 4, singleRow: true, menuHidden: true });
 
 		await page.setViewportSize({ width: 390, height: 844 });
 		const menuBox = await page.locator(".menu-button").boundingBox();
@@ -94,8 +59,13 @@ test.describe("Open-DV website E2E", () => {
 		expect(menuBox?.width ?? 0).toBeGreaterThanOrEqual(44);
 		await page.locator(".menu-button").click();
 		await expect(page.locator("#site-menu")).toBeVisible();
-		await page.locator('#site-menu a[href="/open-dv/guide/"]').click();
-		await expect(page).toHaveURL(/\/open-dv\/guide\/$/);
+		await page.locator('#site-menu a[href="/open-dv/blog/"]').click();
+		await expect(page).toHaveURL(/\/open-dv\/blog\/$/);
+		await page
+			.locator('a[href="/open-dv/blog/technical-whitepaper/"]')
+			.first()
+			.click();
+		await expect(page).toHaveURL(/\/open-dv\/blog\/technical-whitepaper\/$/);
 		await expect(page.locator("details.guide-toc-mobile")).toBeVisible();
 		health.assertClean();
 	});
@@ -131,10 +101,12 @@ test.describe("Open-DV website E2E", () => {
 			vault.locator('[data-fault-panel="v6b-pii-mixed"]'),
 		).toBeVisible();
 
-		// Formal spec disclosure links to /guide/
+		// Formal spec disclosure links to /blog/technical-whitepaper/
 		const disc = vault.locator("details.spec-disclosure").first();
 		await disc.locator("summary").click();
-		await expect(disc.locator('a[href*="/open-dv/guide/#"]')).toBeVisible();
+		await expect(
+			disc.locator('a[href*="/open-dv/blog/technical-whitepaper/#"]'),
+		).toBeVisible();
 
 		// SVG Lightbox preserves prefixed marker IDs
 		await vault.locator('[data-lightbox-open="vault"]').click();
@@ -176,7 +148,7 @@ test.describe("Open-DV website E2E", () => {
 		health.assertClean();
 	});
 
-	test("walkthrough YouTube facades, filtering, guide anchor parity, and prefers-reduced-motion", async ({
+	test("tutorials YouTube facades, filtering, whitepaper anchor parity, and prefers-reduced-motion", async ({
 		page,
 	}) => {
 		const health = trackHealth(page);
@@ -186,7 +158,7 @@ test.describe("Open-DV website E2E", () => {
 			page.locator('[data-step-play="true"]').first(),
 		).toBeDisabled();
 
-		await page.goto("/open-dv/walkthrough/");
+		await page.goto("/open-dv/tutorials/");
 		await expect(page.locator("[data-tutorial-card]")).toHaveCount(7);
 		await expect(
 			page.locator(
@@ -220,7 +192,7 @@ test.describe("Open-DV website E2E", () => {
 		);
 
 		await page.goto(
-			"/open-dv/guide/#3-3-loop-cegar-synthesis-verification-stack",
+			"/open-dv/blog/technical-whitepaper/#3-3-loop-cegar-synthesis-verification-stack",
 		);
 		await expect(
 			page.locator('[id="3-3-loop-cegar-synthesis-verification-stack"]'),

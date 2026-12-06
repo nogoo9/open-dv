@@ -4,6 +4,7 @@ import type {
 	DiagramNodeTrace,
 	EngineComponentCard,
 } from "../data/diagram-schema";
+import { SITE_ROUTES } from "../data/site-data";
 import { withBase } from "../lib/base-path";
 
 export function SampleTable({
@@ -171,7 +172,7 @@ export function TraceWalkthroughPanels({
 							{t.formalSpec.summary} ({t.formalSpec.ruleCodes.join(", ")}) ·{" "}
 							<a
 								href={withBase(
-									`/guide/${t.formalSpec.whitepaperAnchor}`,
+									`${SITE_ROUTES.whitepaper}${t.formalSpec.whitepaperAnchor}`,
 									basePath,
 								)}
 							>
@@ -299,7 +300,7 @@ export function ArchComponentPanels({
 							{c.formalSpec.summary} ({c.formalSpec.ruleCodes.join(", ")}) ·{" "}
 							<a
 								href={withBase(
-									`/guide/${c.formalSpec.whitepaperAnchor}`,
+									`${SITE_ROUTES.whitepaper}${c.formalSpec.whitepaperAnchor}`,
 									basePath,
 								)}
 							>

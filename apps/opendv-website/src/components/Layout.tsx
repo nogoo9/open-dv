@@ -1,63 +1,28 @@
 import type React from "react";
-import {
-	DOC_REFS,
-	type NavLinkSpec,
-	PRIMARY_NAV_LINKS,
-	SITE_META,
-} from "../data/site-data";
+import { PRIMARY_NAV_LINKS, SITE_META, SITE_ROUTES } from "../data/site-data";
 import { withBase, withOrigin } from "../lib/base-path";
+import { CatPawMark, SiteFooter } from "./SiteFooter";
+
+export type ActiveRoute =
+	| "home"
+	| "tutorials"
+	| "blog"
+	| "blog-post"
+	| "about"
+	| "not-found";
 
 export interface LayoutProps {
 	readonly title: string;
 	readonly description: string;
 	readonly canonicalPath: string;
-	readonly activeRoute: "home" | "walkthrough" | "guide" | "about";
+	readonly activeRoute: ActiveRoute;
 	readonly allowYoutubeCsp?: boolean | undefined;
 	readonly basePath?: string | undefined;
+	readonly siteOrigin?: string | undefined;
+	readonly ogType?: "website" | "article" | undefined;
+	readonly ogImage?: string | undefined;
+	readonly publishedTime?: string | undefined;
 	readonly children?: React.ReactNode | undefined;
-}
-
-function CatPawMark({ color }: { readonly color: string }): React.JSX.Element {
-	return (
-		<svg
-			className="brand-mark"
-			width="20"
-			height="20"
-			viewBox="0 0 24 24"
-			fill={color}
-			aria-hidden="true"
-		>
-			<ellipse
-				cx="4.8"
-				cy="10.4"
-				rx="2.05"
-				ry="2.75"
-				transform="rotate(-24 4.8 10.4)"
-			/>
-			<ellipse
-				cx="9.3"
-				cy="6.4"
-				rx="2.15"
-				ry="2.95"
-				transform="rotate(-10 9.3 6.4)"
-			/>
-			<ellipse
-				cx="14.7"
-				cy="6.4"
-				rx="2.15"
-				ry="2.95"
-				transform="rotate(10 14.7 6.4)"
-			/>
-			<ellipse
-				cx="19.2"
-				cy="10.4"
-				rx="2.05"
-				ry="2.75"
-				transform="rotate(24 19.2 10.4)"
-			/>
-			<path d="M12 11.2c-2.65 0-4.95 1.95-5.75 4.45-.58 1.8.65 3.65 2.55 3.65 1.15 0 2.08-.45 3.2-.45s2.05.45 3.2.45c1.9 0 3.13-1.85 2.55-3.65-.8-2.5-3.1-4.45-5.75-4.45Z" />
-		</svg>
-	);
 }
 
 export function DocumentShell(props: LayoutProps): React.JSX.Element {
@@ -68,22 +33,24 @@ export function DocumentShell(props: LayoutProps): React.JSX.Element {
 		activeRoute,
 		allowYoutubeCsp,
 		basePath,
+		siteOrigin,
+		ogType,
+		ogImage,
+		publishedTime,
 		children,
 	} = props;
-
-	const resolveNavHref = (item: NavLinkSpec): string => {
-		if (item.isRoute) return withBase(item.target, basePath);
-		return canonicalPath !== "/"
-			? `${withBase("/", basePath)}${item.target}`
-			: item.target;
-	};
 
 	const quickstartHref =
 		canonicalPath !== "/"
 			? `${withBase("/", basePath)}#quick-start`
 			: "#quick-start";
-	const canonicalUrl = withOrigin(canonicalPath, basePath);
-	const posterUrl = withOrigin("/video/opendv-intro-poster.webp", basePath);
+	const canonicalUrl = withOrigin(canonicalPath, basePath, siteOrigin);
+	const posterUrl = withOrigin(
+		ogImage ?? "/video/opendv-intro-poster.webp",
+		basePath,
+		siteOrigin,
+	);
+	const rssUrl = withOrigin(SITE_ROUTES.rss, basePath, siteOrigin);
 
 	return (
 		<html lang="en">
@@ -101,11 +68,21 @@ export function DocumentShell(props: LayoutProps): React.JSX.Element {
 				<title>{title}</title>
 				<meta name="description" content={description} />
 				<link rel="canonical" href={canonicalUrl} />
-				<meta property="og:type" content="website" />
+				<link
+					rel="alternate"
+					type="application/rss+xml"
+					title="Open-DV Engineering Blog"
+					href={rssUrl}
+				/>
+				<meta property="og:type" content={ogType ?? "website"} />
 				<meta property="og:title" content={title} />
 				<meta property="og:description" content={description} />
 				<meta property="og:url" content={canonicalUrl} />
 				<meta property="og:image" content={posterUrl} />
+				{publishedTime ? (
+					<meta property="article:published_time" content={publishedTime} />
+				) : null}
+				<meta name="twitter:card" content="summary_large_image" />
 				<link
 					rel="icon"
 					type="image/svg+xml"
@@ -134,7 +111,10 @@ export function DocumentShell(props: LayoutProps): React.JSX.Element {
 
 				<header className="site-header" data-site-header>
 					<div className="header-inner">
-						<a className="site-brand" href={withBase("/", basePath)}>
+						<a
+							className="site-brand"
+							href={withBase(SITE_ROUTES.overview, basePath)}
+						>
 							<CatPawMark color="#141413" />
 							<span className="brand-name">{SITE_META.name}</span>
 							<span className="brand-version">{SITE_META.version}</span>
@@ -167,16 +147,15 @@ export function DocumentShell(props: LayoutProps): React.JSX.Element {
 
 							<ul id="site-menu" className="site-menu" popover="auto">
 								{PRIMARY_NAV_LINKS.map((item) => {
-									const isCurrentRoute =
-										(item.target === "/walkthrough/" &&
-											activeRoute === "walkthrough") ||
-										(item.target === "/guide/" && activeRoute === "guide") ||
-										(item.target === "/about/" && activeRoute === "about");
+									const isCurrentRoute = item.routeKey === activeRoute;
+									const isParentActive =
+										item.routeKey === "blog" && activeRoute === "blog-post";
 									return (
 										<li key={item.target}>
 											<a
-												href={resolveNavHref(item)}
+												href={withBase(item.target, basePath)}
 												{...(isCurrentRoute ? { "aria-current": "page" } : {})}
+												{...(isParentActive ? { "data-active": "true" } : {})}
 											>
 												{item.label}
 											</a>
@@ -207,125 +186,10 @@ export function DocumentShell(props: LayoutProps): React.JSX.Element {
 					{children}
 				</main>
 
-				<footer className="site-footer">
-					<div className="wrap">
-						<div className="footer-grid">
-							<div className="footer-meta">
-								<a
-									className="site-brand footer-brand"
-									href={withBase("/", basePath)}
-								>
-									<CatPawMark color="#faf9f5" />
-									<span className="brand-name">{SITE_META.name}</span>
-									<span className="brand-version">{SITE_META.version}</span>
-								</a>
-								<p className="footer-copy">
-									7-Step Guided ⇄ Observatory Workbench, 4-View DV Schema
-									Explorer, Run Explorer, L1 + V1–V8 CEGAR verification, and
-									11-target 5-Zone (Z0–Z4) + <code>information_mart</code> SQL
-									compilation.
-								</p>
-							</div>
-
-							<div>
-								<h2 className="footer-col-title">Platform</h2>
-								<ul className="footer-links">
-									<li>
-										<a href={withBase("/", basePath)}>Home</a>
-									</li>
-									<li>
-										<a
-											href={resolveNavHref({
-												label: "Ontology",
-												target: "#how-it-works",
-											})}
-										>
-											Ontology Studio
-										</a>
-									</li>
-									<li>
-										<a href={withBase("/walkthrough/", basePath)}>
-											Workbench Walkthrough
-										</a>
-									</li>
-									<li>
-										<a href={withBase("/guide/", basePath)}>
-											Technical Whitepaper
-										</a>
-									</li>
-									<li>
-										<a href={withBase("/about/", basePath)}>About &amp; Team</a>
-									</li>
-									<li>
-										<a href={quickstartHref}>Quick Start</a>
-									</li>
-								</ul>
-							</div>
-
-							<div>
-								<h2 className="footer-col-title">Specifications</h2>
-								<ul className="footer-links">
-									{DOC_REFS.slice(0, 4).map((doc) => (
-										<li key={doc.id}>
-											<a
-												href={`${SITE_META.docsBaseUrl}/${doc.path}`}
-												target="_blank"
-												rel="noopener noreferrer"
-											>
-												{doc.id}
-											</a>
-										</li>
-									))}
-								</ul>
-							</div>
-
-							<div>
-								<h2 className="footer-col-title">Runtime &amp; Parity</h2>
-								<ul className="footer-links">
-									<li>
-										<a
-											href={SITE_META.repoUrl}
-											target="_blank"
-											rel="noopener noreferrer"
-										>
-											GitHub Repository
-										</a>
-									</li>
-									<li>
-										<a
-											href={`${SITE_META.docsBaseUrl}/16-cli-reference.md`}
-											target="_blank"
-											rel="noopener noreferrer"
-										>
-											Unified opendv CLI &amp; MCP
-										</a>
-									</li>
-									<li>
-										<a
-											href={resolveNavHref({
-												label: "Quick Start",
-												target: "#quick-start",
-											})}
-										>
-											Loopback &amp; Remote Guard
-										</a>
-									</li>
-								</ul>
-							</div>
-						</div>
-
-						<div className="footer-bottom">
-							<span>
-								{SITE_META.name} {SITE_META.version} · {SITE_META.license}{" "}
-								License
-							</span>
-							<span>
-								Loopback Workbench: <code>http://127.0.0.1:8420</code> ·{" "}
-								<code>--allow-remote-unauthenticated</code> guard
-							</span>
-						</div>
-					</div>
-				</footer>
+				<SiteFooter
+					{...(basePath !== undefined ? { basePath } : {})}
+					quickstartHref={quickstartHref}
+				/>
 
 				<dialog
 					id="media-lightbox"

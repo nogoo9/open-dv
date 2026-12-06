@@ -10,7 +10,7 @@
 [![Design System: WCAG 2.1 AA](https://img.shields.io/badge/Design%20System-Claude%20WCAG%20AA-8f442d.svg)](DESIGN.md)
 [![Storage Targets: 11 Emitters](https://img.shields.io/badge/Emitters-11%20Targets-2d7a4f.svg)](src/opendv/storage/)
 
-> **Website & Resources:** [Interactive Overview](https://opendv.nogoo9.xyz/) · [7 Live Workbench Video Tutorials](https://opendv.nogoo9.xyz/walkthrough/) · [Technical Whitepaper](https://opendv.nogoo9.xyz/guide/) · [Meet the Collective](https://opendv.nogoo9.xyz/about/)
+> **Website & Resources:** [Interactive Overview](https://opendv.nogoo9.xyz/) · [7 Live Workbench Video Tutorials](https://opendv.nogoo9.xyz/tutorials/) · [Engineering Blog](https://opendv.nogoo9.xyz/blog/) · [Technical Whitepaper](https://opendv.nogoo9.xyz/blog/technical-whitepaper/) · [Meet the Collective](https://opendv.nogoo9.xyz/about/) · [Changelog](CHANGELOG.md)
 
 **`open-dv`** turns spreadsheets, SQLite/DuckDB/Parquet tables, cloud catalogs, and PDF/Word domain documents into a verified **Data Vault 2.0** warehouse (**Hubs**, **Links**, **Satellites**, **PITs**, **Bridges**, and **Reference Tables**).
 
@@ -170,7 +170,7 @@ All `84` CLI subcommands across `13` command groups are documented in [`docs/16-
 
 ### 4-Stage Web Workbench (`web/`, styled with [`DESIGN.md`](DESIGN.md))
 
-Watch all **7 live feature tutorials with voiceover and closed captions** at [**opendv.nogoo9.xyz/walkthrough/**](https://opendv.nogoo9.xyz/walkthrough/).
+Watch all **7 live feature tutorials with voiceover and closed captions** at [**opendv.nogoo9.xyz/tutorials/**](https://opendv.nogoo9.xyz/tutorials/).
 
 | Stage 1 · Setup & Source Profiling | Stage 2 · Ontology Studio & Clarification Holds |
 | :---: | :---: |
