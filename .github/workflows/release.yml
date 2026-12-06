@@ -1,0 +1,154 @@
+# Tagged software/platform releases only (src/opendv/, web/, schemas/v2/).
+# Website-only updates (apps/opendv-website/) deploy via pages.yml without version bumps or tags.
+# CHANGELOG.md parity for the tagged version is enforced below via pytest tests/docs/.
+name: Release Open-DV
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions: {}
+
+jobs:
+  verify-and-build:
+    name: Verify Release & Build Wheel/SDist
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout tagged commit
+        uses: actions/checkout@v4
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.3.13"
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          version: "0.11.11"
+          enable-cache: true
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Validate tag matches PEP-440 & pyproject.toml
+        shell: bash
+        run: |
+          set -euo pipefail
+          TAG="${GITHUB_REF_NAME}"
+          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+((a|b|rc)[0-9]+)?$ ]]; then
+            echo "Invalid PEP-440 release tag: $TAG" >&2
+            exit 1
+          fi
+          PY_VER="$(python -c "import tomllib; print(tomllib.load(open('pyproject.toml','rb'))['project']['version'])")"
+          if [[ "$TAG" != "v${PY_VER}" ]]; then
+            echo "Tag $TAG does not match pyproject.toml version v${PY_VER}" >&2
+            exit 1
+          fi
+
+      - name: Verify uv lockfile & install dev environment
+        run: |
+          uv lock --check
+          uv sync --locked --group dev
+
+      - name: Verify contracts, CLI reference & docs parity
+        run: |
+          uv run python -m opendv.cli.export_contracts --check
+          uv run python scripts/generate_cli_reference.py
+          git diff --exit-code docs/16-cli-reference.md
+          uv run pytest tests/docs/ -v
+
+      - name: Install JS workspaces & test website before wheel build
+        run: |
+          bun install --cwd web --frozen-lockfile
+          bun install --cwd apps/opendv-website --frozen-lockfile
+          bun test apps/opendv-website/tests
+
+      - name: Build Web Workbench static assets
+        run: bun run --cwd web build
+
+      - name: Build & verify wheel + sdist in isolated venv
+        shell: bash
+        run: |
+          set -euo pipefail
+          DIST_DIR="$RUNNER_TEMP/release-dist"
+          rm -rf "$DIST_DIR" && mkdir -p "$DIST_DIR"
+          uv build --out-dir "$DIST_DIR"
+          WHL="$(ls "$DIST_DIR"/opendv-*.whl | head -n 1)"
+          uv run --no-sync python - "$WHL" <<'PY'
+          import sys, zipfile
+          with zipfile.ZipFile(sys.argv[1]) as zf:
+              names = set(zf.namelist())
+          assert "opendv/api/static/index.html" in names, "Missing web static index.html in wheel"
+          assert "opendv/grounding/kernel/iso_codes.json" in names, "Missing iso_codes.json in wheel"
+          assert "opendv/grounding/providers/fibo/fibo-core-pack.json" in names, "Missing fibo-core-pack.json in wheel"
+          assert "opendv/grounding/providers/fibo/fibo_calibration.json" in names, "Missing fibo_calibration.json in wheel"
+          assert "opendv/grounding/providers/glossary/example_glossary.yaml" in names, "Missing example_glossary.yaml in wheel"
+          assert "opendv/agents/packs/dv2-modeling-guide.md" in names, "Missing dv2-modeling-guide.md in wheel"
+          packs = [n for n in names if n.startswith("opendv/agents/packs/") and n.endswith("/SKILL.md")]
+          assert len(packs) == 6, f"Expected 6 SKILL.md packs, got {len(packs)}: {packs}"
+          for rel in ("cli-spec.json", "error-codes.json", "openapi.json", "baseline-digests.json", "matchers/bm25_fibo_v1.json"):
+              assert f"opendv/schemas/v2/{rel}" in names, f"Missing opendv/schemas/v2/{rel} in wheel"
+          PY
+          WHEEL_CHECK="$RUNNER_TEMP/release-venv-check"
+          rm -rf "$WHEEL_CHECK" && mkdir -p "$WHEEL_CHECK"
+          uv venv "$WHEEL_CHECK/venv" --python 3.12
+          VENV_BIN="$WHEEL_CHECK/venv/bin"
+          VENV_PY="$VENV_BIN/python"
+          uv pip install --python "$VENV_PY" "$WHL"
+          (
+            cd "$WHEEL_CHECK"
+            export PATH="$VENV_BIN:$PATH"
+            export OPENDV_HOME="$WHEEL_CHECK/opendv_home"
+            export XDG_STATE_HOME="$WHEEL_CHECK/state"
+            opendv --help >/dev/null
+            opendv --json agents list | python -c "import json, sys; d = json.load(sys.stdin); assert d['ok'] is True and len(d['data']) == 6"
+            opendv --json model spec --part preferences | python -c "import json, sys; d = json.load(sys.stdin); assert d['ok'] is True and 'preferences' in d['data']"
+            python -c "from pathlib import Path; import opendv; from opendv.grounding.providers.fibo import FiboKnowledgeSource; from opendv.grounding.providers.fibo.loader import FiboReferenceOntologyLoader; from opendv.grounding.providers.glossary import GlossaryKnowledgeSource; p = Path(opendv.__file__).parent; assert (p / 'api/static/index.html').is_file(); assert (p / 'grounding/kernel/iso_codes.json').is_file(); assert (p / 'grounding/providers/fibo/fibo-core-pack.json').is_file(); assert (p / 'grounding/providers/fibo/fibo_calibration.json').is_file(); assert (p / 'grounding/providers/glossary/example_glossary.yaml').is_file(); assert (p / 'schemas/v2/openapi.json').is_file(); assert FiboKnowledgeSource().calibration_params is not None; assert len(FiboReferenceOntologyLoader().search_candidates('Legal Entity', limit=1)) == 1; assert GlossaryKnowledgeSource().metadata.source_id == 'glossary'; print('WHEEL_OK')"
+          )
+          rm -rf "$WHEEL_CHECK"
+
+      - name: Upload built release distributions
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-dist
+          path: ${{ runner.temp }}/release-dist
+          if-no-files-found: error
+
+  publish-release:
+    name: Publish GitHub Release
+    needs: verify-and-build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download verified distributions
+        uses: actions/download-artifact@v4
+        with:
+          name: release-dist
+          path: release-dist
+
+      - name: Create GitHub Release (idempotent)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          TAG="${GITHUB_REF_NAME}"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Release $TAG already exists; skipping creation."
+            exit 0
+          fi
+          EXTRA_FLAGS=()
+          if [[ "$TAG" =~ (a|b|rc)[0-9]+$ ]]; then
+            EXTRA_FLAGS+=("--prerelease")
+          fi
+          gh release create "$TAG" release-dist/* \
+            --verify-tag \
+            --generate-notes \
+            "${EXTRA_FLAGS[@]}"

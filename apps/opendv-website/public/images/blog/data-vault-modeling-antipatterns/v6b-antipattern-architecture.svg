@@ -1,0 +1,104 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="450" viewBox="0 0 960 450" role="img" aria-labelledby="ap-arch-title ap-arch-desc">
+  <title id="ap-arch-title">Four-Layer Anti-Pattern Enforcement Pipeline in Open-DV</title>
+  <desc id="ap-arch-desc">Flow from dv2-modeling-guide.md prompt governance through L1 deterministic fixpoint codemods, static ONT-AP and DV-AP linters, and dynamic DuckDB Batch-3 probing under CegarPolicy.</desc>
+  <defs>
+    <marker id="ap-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#8f442d" />
+    </marker>
+    <marker id="ap-arrow-teal" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#145349" />
+    </marker>
+  </defs>
+
+  <rect x="0" y="0" width="960" height="450" rx="14" fill="#faf9f5" stroke="#e6dfd8" stroke-width="1.5" />
+  <text x="28" y="34" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="16" font-weight="700">Four-Layer Data Vault Anti-Pattern Enforcement Architecture</text>
+  <text x="28" y="54" fill="#57554f" font-family="'DM Sans', system-ui, sans-serif" font-size="12">LLMs draft declarative JSON only; deterministic codemods, AST/IR linters, and DuckDB probes block unsafe schemas.</text>
+
+  <!-- Stage 1: Prompt & Preferences -->
+  <rect x="28" y="76" width="204" height="316" rx="10" fill="#f5f0e8" stroke="#d5cdc2" stroke-width="1.2" />
+  <text x="42" y="100" fill="#8f442d" font-family="'JetBrains Mono', monospace" font-size="11" font-weight="700">LAYER 1 · PREVENTION</text>
+  <text x="42" y="120" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="14" font-weight="600">Guide &amp; Preferences</text>
+
+  <rect x="42" y="136" width="176" height="86" rx="6" fill="#ffffff" stroke="#e6dfd8" />
+  <text x="52" y="156" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="11" font-weight="600">dv2-modeling-guide.md</text>
+  <text x="52" y="174" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="11">100% column triage</text>
+  <text x="52" y="189" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="11">Single-source sat_* split</text>
+  <text x="52" y="204" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="11">Anti-silo graph rules</text>
+
+  <rect x="42" y="232" width="176" height="144" rx="6" fill="#ffffff" stroke="#cc785c" />
+  <text x="52" y="252" fill="#8f442d" font-family="'JetBrains Mono', monospace" font-size="11" font-weight="700">ModelingPreferences</text>
+  <text x="52" y="270" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="11">multi_source_hub_strategy</text>
+  <text x="52" y="286" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="11">low_cardinality_strategy</text>
+  <text x="52" y="302" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="11">link_cardinality_strategy</text>
+  <text x="52" y="318" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="11">esat_on_mutable_links</text>
+  <text x="52" y="334" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="11">surrogate_key_strategy</text>
+  <text x="52" y="354" fill="#57554f" font-family="'DM Sans', system-ui, sans-serif" font-size="10">Precedence below V1–V6 laws</text>
+
+  <line x1="232" y1="234" x2="256" y2="234" stroke="#8f442d" stroke-width="1.8" marker-end="url(#ap-arrow)" />
+
+  <!-- Stage 2: L1 Deterministic Fixpoint -->
+  <rect x="260" y="76" width="212" height="316" rx="10" fill="#f5f0e8" stroke="#d5cdc2" stroke-width="1.2" />
+  <text x="274" y="100" fill="#8f442d" font-family="'JetBrains Mono', monospace" font-size="11" font-weight="700">LAYER 2 · L1 CODEMODS</text>
+  <text x="274" y="120" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="14" font-weight="600">Deterministic Fixpoint</text>
+
+  <rect x="274" y="136" width="184" height="124" rx="6" fill="#eef8f5" stroke="#5db8a6" />
+  <text x="284" y="156" fill="#145349" font-family="'JetBrains Mono', monospace" font-size="11" font-weight="700">3-Pass Pipeline (A.1–A.9a)</text>
+  <text x="284" y="174" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="11">A.9a: Day-2 schema drift EXT</text>
+  <text x="284" y="190" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="11">A.4: BKCC + nullable FK split</text>
+  <text x="284" y="206" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="11">A.2: ref_* lookup demotion</text>
+  <text x="284" y="222" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="11">A.3: esat_* &amp; mas_* wiring</text>
+  <text x="284" y="238" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="11">A.1: 50 MB/day split or merge</text>
+
+  <rect x="274" y="270" width="184" height="106" rx="6" fill="#ffffff" stroke="#e6dfd8" />
+  <text x="284" y="290" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="11" font-weight="600">Z0–Z4 IR Promotion</text>
+  <text x="284" y="308" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="11">Separates sat_*_pii isolates</text>
+  <text x="284" y="324" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="11">Attaches length-prefixed hash</text>
+  <text x="284" y="340" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="11">Mints CertifiedVaultIR +</text>
+  <text x="284" y="356" fill="#57554f" font-family="'DM Sans', system-ui, sans-serif" font-size="11">waiver hooks from ModelPrefs</text>
+
+  <line x1="472" y1="234" x2="496" y2="234" stroke="#8f442d" stroke-width="1.8" marker-end="url(#ap-arrow)" />
+
+  <!-- Stage 3: Static V6b + V5 Linters -->
+  <rect x="500" y="76" width="218" height="316" rx="10" fill="#f5f0e8" stroke="#d5cdc2" stroke-width="1.2" />
+  <text x="514" y="100" fill="#8f442d" font-family="'JetBrains Mono', monospace" font-size="11" font-weight="700">LAYER 3 · STATIC GATES</text>
+  <text x="514" y="120" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="14" font-weight="600">17 V6b &amp; V5 Linters</text>
+
+  <rect x="514" y="136" width="190" height="84" rx="6" fill="#ffffff" stroke="#e8a55a" />
+  <text x="524" y="156" fill="#8a5112" font-family="'JetBrains Mono', monospace" font-size="11" font-weight="700">ONT-AP-001..005</text>
+  <text x="524" y="174" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="11">Source prefixes, 70% overlap</text>
+  <text x="524" y="190" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="11">Fragile BKs, 8-edge starbursts</text>
+  <text x="524" y="206" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="11">Missing PII_ISOLATION tags</text>
+
+  <rect x="514" y="230" width="190" height="146" rx="6" fill="#fdf4f0" stroke="#cc785c" />
+  <text x="524" y="250" fill="#8f442d" font-family="'JetBrains Mono', monospace" font-size="11" font-weight="700">DV-AP-001..010, 012</text>
+  <text x="524" y="268" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="11">Silo Hubs &amp; Mega-Links</text>
+  <text x="524" y="284" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="11">Float/surrogate BKs, lookups</text>
+  <text x="524" y="300" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="11">God Sats vs micro-sats (&lt;50MB)</text>
+  <text x="524" y="316" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="11">Event vs esat_* links, Z1 leak</text>
+  <text x="524" y="332" fill="#8c2323" font-family="'DM Sans', system-ui, sans-serif" font-size="11">Unisolated PII in sat_* &amp; keys</text>
+  <text x="524" y="348" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="11">Missing PITs + V5 lock guard</text>
+
+  <line x1="718" y1="234" x2="742" y2="234" stroke="#145349" stroke-width="1.8" marker-end="url(#ap-arrow-teal)" />
+
+  <!-- Stage 4: Dynamic V6 & CegarPolicy -->
+  <rect x="746" y="76" width="186" height="316" rx="10" fill="#f5f0e8" stroke="#d5cdc2" stroke-width="1.2" />
+  <text x="760" y="100" fill="#8f442d" font-family="'JetBrains Mono', monospace" font-size="11" font-weight="700">LAYER 4 · PROVE &amp; GATE</text>
+  <text x="760" y="120" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="14" font-weight="600">V6 Probe &amp; Policy</text>
+
+  <rect x="760" y="136" width="158" height="106" rx="6" fill="#ffffff" stroke="#e6dfd8" />
+  <text x="770" y="156" fill="#8f442d" font-family="'JetBrains Mono', monospace" font-size="11" font-weight="700">V6 Batch 3 (DV-AP-011)</text>
+  <text x="770" y="174" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="11">Executes SQL in DuckDB</text>
+  <text x="770" y="190" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="11">Bumps load_dts/batch_id</text>
+  <text x="770" y="206" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="11">Flags &gt;95% spurious</text>
+  <text x="770" y="222" fill="#8c2323" font-family="'DM Sans', system-ui, sans-serif" font-size="11">hash_diff churn inserts</text>
+
+  <rect x="760" y="252" width="158" height="124" rx="6" fill="#eef8f1" stroke="#5db872" />
+  <text x="770" y="272" fill="#1b5e2d" font-family="'JetBrains Mono', monospace" font-size="11" font-weight="700">CegarPolicy Gate</text>
+  <text x="770" y="290" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="11">fast: WARN advisory only</text>
+  <text x="770" y="306" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="11">balanced: 5 blocking rules</text>
+  <text x="770" y="322" fill="#1b5e2d" font-family="'DM Sans', system-ui, sans-serif" font-size="11">strict: all 17 rules block</text>
+  <text x="770" y="340" fill="#57554f" font-family="'DM Sans', system-ui, sans-serif" font-size="11">Waive via human/V7</text>
+  <text x="770" y="356" fill="#57554f" font-family="'DM Sans', system-ui, sans-serif" font-size="11">AntiPatternJustification</text>
+
+  <text x="28" y="424" fill="#57554f" font-family="'DM Sans', system-ui, sans-serif" font-size="11">Gates V1–V4 enforce AP-01..15 invariants (insert-only, no physical load_end_dts, length-prefixed hashes, no Sat-to-Sat joins) across every run.</text>
+</svg>

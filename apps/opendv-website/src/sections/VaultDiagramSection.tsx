@@ -1,11 +1,13 @@
 import type React from "react";
 import { DiagramShell } from "../components/DiagramShell";
+import { SITE_ROUTES } from "../data/site-data";
 import { VAULT_DIAGRAM } from "../data/vault-diagram-data";
 import {
 	VaultView1Svg,
 	VaultView2Svg,
 	VaultView3Svg,
 } from "../illustrations/VaultDiagramSvg";
+import { withBase } from "../lib/base-path";
 
 export function VaultDiagramSection({
 	basePath,
@@ -34,6 +36,16 @@ export function VaultDiagramSection({
 					view2Svg={<VaultView2Svg />}
 					view3Svg={<VaultView3Svg />}
 				/>
+
+				<div className="blog-go-deeper">
+					<span>
+						<strong>Go Deeper:</strong> Inspect the full 3-Loop CEGAR (V1–V8)
+						verifier equations and Z0–Z4 synthesis rules.
+					</span>
+					<a href={withBase(SITE_ROUTES.whitepaper, basePath)}>
+						Read the V2 Technical Whitepaper →
+					</a>
+				</div>
 			</div>
 		</section>
 	);

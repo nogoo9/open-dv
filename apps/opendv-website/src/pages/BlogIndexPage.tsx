@@ -1,0 +1,192 @@
+import type React from "react";
+import { DocumentShell } from "../components/Layout";
+import { SITE_ROUTES } from "../data/site-data";
+import { withBase } from "../lib/base-path";
+import type { CompiledBlogPost } from "../lib/blog-loader";
+
+export function BlogIndexPage({
+	posts,
+	basePath,
+	siteOrigin,
+}: {
+	readonly posts: readonly CompiledBlogPost[];
+	readonly basePath?: string | undefined;
+	readonly siteOrigin?: string | undefined;
+}): React.JSX.Element {
+	const featured = posts.find((p) => p.entry.featured);
+	const remaining = posts.filter((p) => p !== featured);
+
+	const seriesGroups = new Map<string, CompiledBlogPost[]>();
+	const standalone: CompiledBlogPost[] = [];
+	for (const post of remaining) {
+		if (post.entry.series) {
+			const list = seriesGroups.get(post.entry.series.id) ?? [];
+			list.push(post);
+			seriesGroups.set(post.entry.series.id, list);
+		} else {
+			standalone.push(post);
+		}
+	}
+	for (const list of seriesGroups.values()) {
+		list.sort(
+			(a, b) => (a.entry.series?.part ?? 0) - (b.entry.series?.part ?? 0),
+		);
+	}
+
+	return (
+		<DocumentShell
+			title="Engineering Blog — open-dv"
+			description="Open-DV Engineering Blog: V2 Technical Whitepaper, three-part Ontology Construction deep dive, and release notes."
+			canonicalPath={SITE_ROUTES.blog}
+			activeRoute="blog"
+			{...(basePath !== undefined ? { basePath } : {})}
+			{...(siteOrigin !== undefined ? { siteOrigin } : {})}
+		>
+			<section className="band tour-hero-band">
+				<div className="wrap">
+					<p className="eyebrow">Architecture &amp; Engineering Notes</p>
+					<h1 className="display-title">Open-DV Engineering Blog</h1>
+					<p className="lede">
+						Formal specifications and technical deep-dives on Data Vault 2.0
+						compilers, ontology grounding across tables and policy PDFs, and
+						deterministic SQL proof pipelines.
+					</p>
+					<div className="btn-row">
+						<a
+							className="btn btn-secondary"
+							href={withBase(SITE_ROUTES.rss, basePath)}
+						>
+							Subscribe via RSS 2.0
+						</a>
+					</div>
+				</div>
+			</section>
+
+			{featured ? (
+				<section className="band band-soft">
+					<div className="wrap">
+						<p className="eyebrow">Pinned Reference</p>
+						<article
+							className="card blog-featured-card"
+							data-blog-card={featured.entry.slug}
+						>
+							<div className="blog-card-meta">
+								<span className="pill pill-accent">
+									Architecture Specification
+								</span>
+								<span>{featured.entry.publishedAt}</span>
+								<span>{featured.ast.readingTimeMinutes} min read</span>
+							</div>
+							<h2 className="h2-serif" style={{ margin: 0 }}>
+								<a href={withBase(featured.urlPath, basePath)}>
+									{featured.entry.title}
+								</a>
+							</h2>
+							<p className="blog-card-summary">{featured.entry.summary}</p>
+							<div>
+								<a
+									className="btn btn-primary"
+									href={withBase(featured.urlPath, basePath)}
+								>
+									Read Whitepaper
+								</a>
+							</div>
+						</article>
+					</div>
+				</section>
+			) : null}
+
+			{standalone.length > 0 ? (
+				<section className="band">
+					<div className="wrap">
+						<div className="section-head">
+							<div className="section-head-copy">
+								<p className="eyebrow">Start Here &amp; Engineering Guides</p>
+								<h2>Foundations &amp; Architecture Articles</h2>
+							</div>
+						</div>
+						<div className="blog-card-grid">
+							{standalone.map((post) => (
+								<article
+									key={post.entry.slug}
+									className="card-subtle blog-card"
+									data-blog-card={post.entry.slug}
+								>
+									<div className="blog-card-meta">
+										<span className="pill">{post.entry.category}</span>
+										<span>{post.ast.readingTimeMinutes} min read</span>
+									</div>
+									<h3>
+										<a href={withBase(post.urlPath, basePath)}>
+											{post.entry.title}
+										</a>
+									</h3>
+									<p className="blog-card-summary">{post.entry.summary}</p>
+									<div className="blog-card-foot">
+										<span>{post.entry.publishedAt}</span>
+										<a href={withBase(post.urlPath, basePath)}>
+											Read article →
+										</a>
+									</div>
+								</article>
+							))}
+						</div>
+					</div>
+				</section>
+			) : null}
+
+			{[...seriesGroups.entries()].map(([seriesId, groupPosts]) => {
+				const seriesTitle =
+					groupPosts[0]?.entry.series?.title ?? "Technical Series";
+				return (
+					<section key={seriesId} className="band band-soft">
+						<div className="wrap">
+							<div className="section-head">
+								<div className="section-head-copy">
+									<p className="eyebrow">Multi-Part Series</p>
+									<h2>{seriesTitle}</h2>
+									<p className="section-intro">
+										Read sequentially from structured table profiling (Part 1)
+										through policy document parsing (Part 2) to unified Step-4
+										overlay grounding (Part 3).
+									</p>
+								</div>
+							</div>
+							<div className="blog-card-grid">
+								{groupPosts.map((post) => (
+									<article
+										key={post.entry.slug}
+										className="card-subtle blog-card"
+										data-blog-card={post.entry.slug}
+									>
+										<div className="blog-card-meta">
+											{post.entry.series ? (
+												<span className="pill pill-accent">
+													Part {post.entry.series.part} of{" "}
+													{post.entry.series.total}
+												</span>
+											) : null}
+											<span>{post.ast.readingTimeMinutes} min read</span>
+										</div>
+										<h3>
+											<a href={withBase(post.urlPath, basePath)}>
+												{post.entry.title}
+											</a>
+										</h3>
+										<p className="blog-card-summary">{post.entry.summary}</p>
+										<div className="blog-card-foot">
+											<span>{post.entry.publishedAt}</span>
+											<a href={withBase(post.urlPath, basePath)}>
+												Read article →
+											</a>
+										</div>
+									</article>
+								))}
+							</div>
+						</div>
+					</section>
+				);
+			})}
+		</DocumentShell>
+	);
+}

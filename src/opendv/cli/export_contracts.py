@@ -18,9 +18,10 @@ import jsonschema  # type: ignore[import-untyped]
 import typer
 import typer.main
 
+from opendv import __version__ as _opendv_version
 from opendv.models import BundleManifest, CertifiedVaultIR, CliExitCode, export_error_codes_catalog
 
-CLI_SPEC_VERSION = "2.0.0"
+CLI_SPEC_VERSION = _opendv_version
 
 _CLI_HTTP_ROUTES: dict[str, tuple[str | None, str | None]] = {
     "serve": (None, None),

@@ -1,5 +1,6 @@
 import type React from "react";
 import type { DiagramSectionData, DiagramStep } from "../data/diagram-schema";
+import { SITE_ROUTES } from "../data/site-data";
 import { withBase } from "../lib/base-path";
 import {
 	ArchComponentPanels,
@@ -65,7 +66,7 @@ function StepDetailCard({
 						·{" "}
 						<a
 							href={withBase(
-								`/guide/${step.formalSpec.whitepaperAnchor}`,
+								`${SITE_ROUTES.whitepaper}${step.formalSpec.whitepaperAnchor}`,
 								basePath,
 							)}
 						>

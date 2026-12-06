@@ -12,6 +12,7 @@ import {
 	splitPipeRow,
 } from "../../../web/src/build-static";
 import { type BuildSiteResult, buildSite } from "../src/build";
+import { BLOG_POSTS } from "../src/data/blog-data";
 import { WORKBENCH_TUTORIALS } from "../src/data/walkthrough-data";
 import youtubeIds from "../src/data/youtube-ids.json";
 
@@ -26,10 +27,13 @@ const REQUIRED_FILES = [
 	".nojekyll",
 	"CNAME",
 	"index.html",
-	"walkthrough/index.html",
-	"guide/index.html",
+	"tutorials/index.html",
+	"blog/index.html",
+	"blog/rss.xml",
 	"about/index.html",
 	"404.html",
+	"guide/index.html",
+	"walkthrough/index.html",
 	"sitemap.xml",
 	"robots.txt",
 	"favicon.svg",
@@ -73,14 +77,19 @@ function walkFiles(dir: string): string[] {
 
 function collectUrls(html: string): string[] {
 	const urls: string[] = [];
-	for (const m of html.matchAll(/\b(?:href|src|poster)="([^"]*)"/gi)) {
+	for (const m of html.matchAll(
+		/\b(?:href|src|poster|data-lightbox-image)="([^"]*)"/gi,
+	)) {
 		if (m[1] !== undefined) urls.push(m[1]);
 	}
 	return urls;
 }
 
-function collectIds(html: string): Set<string> {
-	return new Set([...html.matchAll(/\bid="([^"]+)"/g)].map((m) => m[1] ?? ""));
+function collectIdsAndCheckDuplicates(html: string): Set<string> {
+	const raw = [...html.matchAll(/\bid="([^"]+)"/g)].map((m) => m[1] ?? "");
+	const unique = new Set(raw);
+	expect(raw.length).toBe(unique.size);
+	return unique;
 }
 
 function assertRouteUrls(
@@ -116,7 +125,7 @@ beforeAll(async () => {
 });
 
 describe("@opendv/website static build & invariants", () => {
-	test("emits all 4 routes, Stage 1-4 WebPs, YouTube poster/captions, hydrate.js < 15 KB, and zero .mp4s", () => {
+	test("emits all routes, blog posts, posters, hydrate.js < 15,360 B, and zero video binaries", () => {
 		expect(buildResult.basePath).toBe(BASE_PATH);
 		expect(existsSync(join(DIST_DIR, "tour"))).toBe(false);
 
@@ -124,6 +133,11 @@ describe("@opendv/website static build & invariants", () => {
 			const p = join(DIST_DIR, rel);
 			expect(existsSync(p)).toBe(true);
 			if (rel !== ".nojekyll") expect(statSync(p).size).toBeGreaterThan(0);
+		}
+		for (const post of BLOG_POSTS) {
+			expect(existsSync(join(DIST_DIR, "blog", post.slug, "index.html"))).toBe(
+				true,
+			);
 		}
 
 		const fonts = readdirSync(join(DIST_DIR, "fonts")).filter((f) =>
@@ -133,13 +147,24 @@ describe("@opendv/website static build & invariants", () => {
 		expect(statSync(join(DIST_DIR, "assets", "hydrate.js")).size).toBeLessThan(
 			HYDRATE_MAX_BYTES,
 		);
+		const publicFiles = walkFiles(join(APP_ROOT, "public"));
+		expect(publicFiles.filter((f) => /\.(?:mp4|mov|webm)$/i.test(f))).toEqual(
+			[],
+		);
 		expect(
-			walkFiles(join(APP_ROOT, "public", "video")).filter((f) =>
-				f.endsWith(".mp4"),
-			),
+			publicFiles.filter((f) => f.toLowerCase().endsWith(".html")),
 		).toEqual([]);
+		for (const svgPath of publicFiles.filter((f) =>
+			f.toLowerCase().endsWith(".svg"),
+		)) {
+			const svgRaw = readFileSync(svgPath, "utf-8").replaceAll(
+				'xmlns="http://www.w3.org/2000/svg"',
+				"",
+			);
+			expect(svgRaw).not.toMatch(/https?:\/\//i);
+		}
 		expect(
-			walkFiles(join(DIST_DIR, "video")).filter((f) => f.endsWith(".mp4")),
+			walkFiles(DIST_DIR).filter((f) => /\.(?:mp4|mov|webm)$/i.test(f)),
 		).toEqual([]);
 
 		expect(WORKBENCH_TUTORIALS).toHaveLength(7);
@@ -153,8 +178,7 @@ describe("@opendv/website static build & invariants", () => {
 	});
 
 	test("keeps every TS/TSX file < 12,000 chars, zero .py files, and zero innerHTML", () => {
-		const allAppFiles = walkFiles(APP_ROOT);
-		const pyFiles = allAppFiles.filter((f) => f.endsWith(".py"));
+		const pyFiles = walkFiles(APP_ROOT).filter((f) => f.endsWith(".py"));
 		expect(pyFiles).toEqual([]);
 
 		for (const dir of ["src", "tests", "e2e"]) {
@@ -172,68 +196,100 @@ describe("@opendv/website static build & invariants", () => {
 		}
 	});
 
-	test("validates sitemap.xml namespace, all route/anchor URLs, and zero drift literals", () => {
+	test("validates sitemap.xml, redirects, URLs, CSP parity, and lifecycle-scoped drift", () => {
 		const sitemap = readDist("sitemap.xml");
 		expect(sitemap).toContain(
 			'xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"',
 		);
-		expect(sitemap).toContain("/walkthrough/</loc>");
-		expect(sitemap).toContain("/guide/</loc>");
+		expect(sitemap).toContain("/tutorials/</loc>");
+		expect(sitemap).toContain("/blog/</loc>");
+		expect(sitemap).toContain("/blog/technical-whitepaper/</loc>");
 		expect(sitemap).toContain("/about/</loc>");
-		expect(sitemap).not.toContain("/tour/");
+		expect(sitemap).toContain("<lastmod>");
+		expect(sitemap).not.toContain("/guide/</loc>");
+		expect(sitemap).not.toContain("/walkthrough/</loc>");
 
 		const homeHtml = readDist("index.html");
-		const walkHtml = readDist("walkthrough", "index.html");
+		const tutHtml = readDist("tutorials", "index.html");
+		const blogHtml = readDist("blog", "index.html");
+		const aboutHtml = readDist("about", "index.html");
+		const notFoundHtml = readDist("404.html");
+		const wpHtml = readDist("blog", "technical-whitepaper", "index.html");
 		expect(homeHtml).toContain("ellipse");
-		expect(homeHtml).toContain("frame-src https://www.youtube-nocookie.com");
-		expect(homeHtml).toContain(`data-youtube-id="${youtubeIds.intro}"`);
 		expect(readDist("favicon.svg")).toContain("ellipse");
-		expect(walkHtml).toContain("Showing 7 of 7 tutorials");
-		expect(walkHtml).toContain("frame-src https://www.youtube-nocookie.com");
+		expect(tutHtml).toContain("Showing 7 of 7 tutorials");
 		for (const tut of WORKBENCH_TUTORIALS) {
-			expect(walkHtml).toContain(`data-tutorial-card="${tut.id}"`);
+			expect(tutHtml).toContain(`data-tutorial-card="${tut.id}"`);
 			const ytId = (youtubeIds as Record<string, string>)[tut.id];
 			expect(ytId).toMatch(/^[A-Za-z0-9_-]{11}$/);
-			expect(walkHtml).toContain(`data-youtube-id="${ytId}"`);
+			expect(tutHtml).toContain(`data-youtube-id="${ytId}"`);
 		}
-		const guideHtml = readDist("guide", "index.html");
-		const aboutHtml = readDist("about", "index.html");
 		expect(aboutHtml).toContain('data-team-card="bibi"');
-		expect(aboutHtml).toContain("claude-logo.svg");
-		expect(aboutHtml).toContain("gemini-logo.svg");
-		expect(aboutHtml).toContain("antigravity-logo.svg");
-		const notFoundHtml = readDist("404.html");
+		expect(wpHtml).toContain("DV-AP-007");
 
-		const homeIds = collectIds(homeHtml);
-		const walkIds = collectIds(walkHtml);
-		const guideIds = collectIds(guideHtml);
-		const aboutIds = collectIds(aboutHtml);
+		const postHtmlEntries = BLOG_POSTS.map((post) => ({
+			post,
+			route: `/blog/${post.slug}/`,
+			html: readDist("blog", post.slug, "index.html"),
+		}));
+
+		const homeIds = collectIdsAndCheckDuplicates(homeHtml);
+		const tutIds = collectIdsAndCheckDuplicates(tutHtml);
+		const blogIds = collectIdsAndCheckDuplicates(blogHtml);
+		const aboutIds = collectIdsAndCheckDuplicates(aboutHtml);
 		const idsByRoute: Record<string, ReadonlySet<string>> = {
 			"/": homeIds,
-			"/walkthrough/": walkIds,
-			"/guide/": guideIds,
+			"/tutorials/": tutIds,
+			"/blog/": blogIds,
 			"/about/": aboutIds,
 		};
+		for (const item of postHtmlEntries) {
+			idsByRoute[item.route] = collectIdsAndCheckDuplicates(item.html);
+		}
 
-		assertRouteUrls(collectUrls(homeHtml), homeIds, idsByRoute);
-		assertRouteUrls(collectUrls(walkHtml), walkIds, idsByRoute);
-		assertRouteUrls(collectUrls(guideHtml), guideIds, idsByRoute);
-		assertRouteUrls(collectUrls(aboutHtml), aboutIds, idsByRoute);
-		assertRouteUrls(
-			collectUrls(notFoundHtml),
-			collectIds(notFoundHtml),
-			idsByRoute,
-		);
+		const routePairs: readonly (readonly [string, ReadonlySet<string>])[] = [
+			[homeHtml, homeIds],
+			[tutHtml, tutIds],
+			[blogHtml, blogIds],
+			[aboutHtml, aboutIds],
+			[notFoundHtml, collectIdsAndCheckDuplicates(notFoundHtml)],
+			...postHtmlEntries.map(
+				(p) => [p.html, idsByRoute[p.route] ?? new Set<string>()] as const,
+			),
+		];
+		for (const [html, ids] of routePairs) {
+			assertRouteUrls(collectUrls(html), ids, idsByRoute);
+			expect(html.includes("data-youtube-id=")).toBe(
+				html.includes("frame-src https://www.youtube-nocookie.com"),
+			);
+		}
 
-		for (const html of [homeHtml, walkHtml, guideHtml, aboutHtml]) {
+		const evergreenHtml = [
+			homeHtml,
+			tutHtml,
+			blogHtml,
+			aboutHtml,
+			...postHtmlEntries
+				.filter((p) => p.post.lifecycle === "evergreen")
+				.map((p) => p.html),
+		];
+		for (const html of evergreenHtml) {
 			for (const pat of DRIFT_PATTERNS) {
 				expect(pat.test(html)).toBe(false);
 			}
 		}
-		expect(guideHtml).toContain("DV-AP-007");
+
+		const guideRedirect = readDist("guide", "index.html");
+		const walkRedirect = readDist("walkthrough", "index.html");
+		expect(guideRedirect).toContain(
+			'<meta http-equiv="refresh" content="0; url=/open-dv/blog/technical-whitepaper/"/>',
+		);
+		expect(walkRedirect).toContain(
+			'<meta http-equiv="refresh" content="0; url=/open-dv/tutorials/"/>',
+		);
 	});
 
-	test("shared Guide compiler enforces strict diagrams, local assets, backticked pipes, and fixture parity", () => {
+	test("shared Guide compiler and homepage fixtures match expectations", () => {
 		expect(splitPipeRow("| `a || b` | `'-1:^^'` |")).toEqual([
 			"`a || b`",
 			"`'-1:^^'`",
@@ -246,7 +302,6 @@ describe("@opendv/website static build & invariants", () => {
 				strictLocalAssets: true,
 			}),
 		).toThrow();
-
 		const homeHtml = readDist("index.html");
 		for (const expected of [
 			"HLD_BRK_001",
@@ -258,36 +313,42 @@ describe("@opendv/website static build & invariants", () => {
 		}
 	});
 
-	test("builds cleanly at root '/' for custom domain opendv.nogoo9.xyz without /open-dv/ prefix", async () => {
+	test("builds cleanly at root '/' without /open-dv/ prefix", async () => {
 		const rootOutDir = join(APP_ROOT, ".tmp-dist-root");
 		try {
-			const res = await buildSite({
-				basePath: "/",
-				outDir: rootOutDir,
-			});
+			const res = await buildSite({ basePath: "/", outDir: rootOutDir });
 			expect(res.basePath).toBe("");
 			expect(readFileSync(join(rootOutDir, "CNAME"), "utf-8").trim()).toBe(
 				"opendv.nogoo9.xyz",
 			);
-			const robots = readFileSync(join(rootOutDir, "robots.txt"), "utf-8");
-			expect(robots).toContain("https://opendv.nogoo9.xyz/sitemap.xml");
+			expect(readFileSync(join(rootOutDir, "robots.txt"), "utf-8")).toContain(
+				"https://opendv.nogoo9.xyz/sitemap.xml",
+			);
 			const sitemap = readFileSync(join(rootOutDir, "sitemap.xml"), "utf-8");
 			expect(sitemap).toContain("<loc>https://opendv.nogoo9.xyz/</loc>");
-			expect(sitemap).toContain("<loc>https://opendv.nogoo9.xyz/guide/</loc>");
+			expect(sitemap).toContain(
+				"<loc>https://opendv.nogoo9.xyz/blog/technical-whitepaper/</loc>",
+			);
 
-			for (const rel of [
+			const styledRoutes = [
 				"index.html",
-				"walkthrough/index.html",
-				"guide/index.html",
+				"tutorials/index.html",
+				"blog/index.html",
 				"about/index.html",
-			]) {
+				...BLOG_POSTS.map((p) => `blog/${p.slug}/index.html`),
+			];
+			for (const rel of styledRoutes) {
 				const html = readFileSync(join(rootOutDir, rel), "utf-8");
 				expect(html).not.toContain('href="/open-dv/');
 				expect(html).not.toContain('src="/open-dv/');
 				expect(html).toContain('href="/assets/site.css?v=');
 			}
-			const home = readFileSync(join(rootOutDir, "index.html"), "utf-8");
-			expect(home).toContain(
+			expect(
+				readFileSync(join(rootOutDir, "guide", "index.html"), "utf-8"),
+			).toContain(
+				'<meta http-equiv="refresh" content="0; url=/blog/technical-whitepaper/"/>',
+			);
+			expect(readFileSync(join(rootOutDir, "index.html"), "utf-8")).toContain(
 				'<link rel="canonical" href="https://opendv.nogoo9.xyz/"/>',
 			);
 		} finally {

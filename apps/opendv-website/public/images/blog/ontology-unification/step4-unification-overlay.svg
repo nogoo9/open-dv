@@ -1,0 +1,87 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="450" viewBox="0 0 960 450" role="img" aria-labelledby="suo-title suo-desc">
+  <title id="suo-title">Step-4 Unification of Structured and Unstructured Ontologies</title>
+  <desc id="suo-desc">OverlayKnowledgeSource merges committed GraphAOntology and in-run staged tabular concepts with document grounding, resolving conflicts and feeding Step-6 Data Vault synthesis and SCEN-01 through SCEN-09 evolution.</desc>
+  <defs>
+    <marker id="suo-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#8f442d" />
+    </marker>
+    <marker id="suo-arrow-teal" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#145349" />
+    </marker>
+  </defs>
+
+  <rect x="0" y="0" width="960" height="450" rx="14" fill="#faf9f5" stroke="#e6dfd8" stroke-width="1.5" />
+  <text x="28" y="34" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="16" font-weight="700">Step-4 Unification: OverlayKnowledgeSource, Receipts &amp; Day-2 Waves</text>
+  <text x="28" y="54" fill="#57554f" font-family="'DM Sans', system-ui, sans-serif" font-size="12">Structured columns stage hubs first; document grounding enriches them without AP-11 duplicates or mutating locked keys.</text>
+
+  <!-- Left Top: Module 1A -->
+  <rect x="28" y="76" width="236" height="148" rx="10" fill="#eef8f5" stroke="#5db8a6" stroke-width="1.3" />
+  <text x="42" y="100" fill="#145349" font-family="'JetBrains Mono', monospace" font-size="11" font-weight="700">MODULE 1A · TABULAR</text>
+  <text x="42" y="120" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="14" font-weight="600">ground_columns MCP</text>
+  <text x="42" y="142" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="11">SQLite, DuckDB, Parquet, CSV</text>
+  <text x="42" y="159" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="11">Stages in-run tabular Hubs,</text>
+  <text x="42" y="175" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="11">Links, Satellites &amp; BKs first</text>
+  <text x="42" y="196" fill="#145349" font-family="'JetBrains Mono', monospace" font-size="10">table_bindings = [col_refs]</text>
+
+  <!-- Left Bottom: Module 1B -->
+  <rect x="28" y="244" width="236" height="148" rx="10" fill="#fdf4f0" stroke="#cc785c" stroke-width="1.3" />
+  <text x="42" y="268" fill="#8f442d" font-family="'JetBrains Mono', monospace" font-size="11" font-weight="700">MODULE 1B · DOCUMENTS</text>
+  <text x="42" y="288" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="14" font-weight="600">ground_documents MCP</text>
+  <text x="42" y="310" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="11">Headings, policy rules, PDF tables</text>
+  <text x="42" y="327" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="11">1x SCEN-04 doc-only admission</text>
+  <text x="42" y="343" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="11">PII-safe DocumentCitationRef</text>
+  <text x="42" y="364" fill="#8f442d" font-family="'JetBrains Mono', monospace" font-size="10">table_bindings = [] (no DV-COL-001)</text>
+
+  <!-- Arrows into Overlay -->
+  <line x1="264" y1="150" x2="298" y2="196" stroke="#145349" stroke-width="1.8" marker-end="url(#suo-arrow-teal)" />
+  <line x1="264" y1="318" x2="298" y2="272" stroke="#8f442d" stroke-width="1.8" marker-end="url(#suo-arrow)" />
+
+  <!-- Center: Overlay & Step 5 Receipt Verification -->
+  <rect x="302" y="76" width="320" height="316" rx="10" fill="#f5f0e8" stroke="#d5cdc2" stroke-width="1.2" />
+  <text x="318" y="100" fill="#8f442d" font-family="'JetBrains Mono', monospace" font-size="11" font-weight="700">OVERLAY &amp; STEP-4 RECONCILIATION</text>
+  <text x="318" y="120" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="14" font-weight="600">OverlayKnowledgeSource</text>
+
+  <rect x="318" y="136" width="288" height="84" rx="6" fill="#ffffff" stroke="#e6dfd8" />
+  <text x="328" y="156" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="11" font-weight="600">Stack Order (Highest Precedence First)</text>
+  <text x="328" y="174" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="11">1. Committed GraphAOntology + PINNED memory</text>
+  <text x="328" y="190" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="11">2. In-run staged_candidate concepts (prevents AP-11)</text>
+  <text x="328" y="206" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="11">3. Base Composite[Glossary, FIBO Pack v2]</text>
+
+  <rect x="318" y="230" width="288" height="76" rx="6" fill="#ffffff" stroke="#5db8a6" />
+  <text x="328" y="250" fill="#145349" font-family="'JetBrains Mono', monospace" font-size="11" font-weight="700">Cross-Modal Enrichment &amp; Conflict Holds</text>
+  <text x="328" y="268" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="11">SCEN-05: attach doc rules + KeyAuthority tiers</text>
+  <text x="328" y="284" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="11">SCEN-06: overloaded terms trigger Q&amp;A hold</text>
+  <text x="328" y="298" fill="#57554f" font-family="'DM Sans', system-ui, sans-serif" font-size="10">Preserve receipts on AddSynonym / SetDescription</text>
+
+  <rect x="318" y="316" width="288" height="62" rx="6" fill="#eef8f1" stroke="#5db872" />
+  <text x="328" y="336" fill="#1b5e2d" font-family="'JetBrains Mono', monospace" font-size="11" font-weight="700">Step-5 OCC + GroundingReceipt</text>
+  <text x="328" y="353" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="11">Mints verifiable receipts per child pack SHA-256</text>
+  <text x="328" y="368" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="11">SCEN-07: imported receipts need --action confirm</text>
+
+  <!-- Arrow Overlay -> Right -->
+  <line x1="622" y1="234" x2="652" y2="234" stroke="#8f442d" stroke-width="1.8" marker-end="url(#suo-arrow)" />
+
+  <!-- Right: Unified Ontology & Multi-Wave Synthesis -->
+  <rect x="656" y="76" width="276" height="316" rx="10" fill="#f5f0e8" stroke="#d5cdc2" stroke-width="1.2" />
+  <text x="672" y="100" fill="#8f442d" font-family="'JetBrains Mono', monospace" font-size="11" font-weight="700">UNIFIED OUTPUT · STEPS 5–7</text>
+  <text x="672" y="120" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="14" font-weight="600">GraphAOntology -&gt; DV 2.0</text>
+
+  <rect x="672" y="136" width="244" height="76" rx="6" fill="#ffffff" stroke="#e6dfd8" />
+  <text x="682" y="156" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="11" font-weight="600">Unified Domain Graph</text>
+  <text x="682" y="174" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="11">Hubs, Links, Satellites, Enums</text>
+  <text x="682" y="190" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="11">table_bindings + source_citations</text>
+  <text x="682" y="204" fill="#57554f" font-family="'DM Sans', system-ui, sans-serif" font-size="10">19 human-only vs 17 agent-safe deltas</text>
+
+  <rect x="672" y="222" width="244" height="76" rx="6" fill="#ffffff" stroke="#e8a55a" />
+  <text x="682" y="242" fill="#8a5112" font-family="'JetBrains Mono', monospace" font-size="11" font-weight="600">Wave-1 Lock &amp; Wave-2 Evolution</text>
+  <text x="682" y="260" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="11">SCEN-09: additive MINOR satellites</text>
+  <text x="682" y="276" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="11">Cross-wave BKs bridge via sal_*</text>
+  <text x="682" y="290" fill="#8c2323" font-family="'DM Sans', system-ui, sans-serif" font-size="10">Locked Hub drops rejected (422)</text>
+
+  <rect x="672" y="308" width="244" height="70" rx="6" fill="#eef8f1" stroke="#5db872" />
+  <text x="682" y="328" fill="#1b5e2d" font-family="'JetBrains Mono', monospace" font-size="11" font-weight="700">Step-6 CEGAR &amp; Step-7 SQL</text>
+  <text x="682" y="345" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="11">Verifiers V1–V8 (incl. Gate V4)</text>
+  <text x="682" y="360" fill="#1b5e2d" font-family="'DM Sans', system-ui, sans-serif" font-size="11">5-zone Z0–Z4 DDL &amp; dbt compile</text>
+
+  <text x="28" y="424" fill="#57554f" font-family="'DM Sans', system-ui, sans-serif" font-size="11">All four agent harnesses (agy, claude-cli, claude, gemini) share this single Step-4 MCP broker contract.</text>
+</svg>

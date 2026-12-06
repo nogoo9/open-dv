@@ -10,14 +10,17 @@ export interface SiteMeta {
 
 export interface DocRef {
 	readonly id: string;
+	readonly label: string;
 	readonly path: string;
 	readonly topic: string;
 }
 
+export type PrimaryRouteKey = "home" | "tutorials" | "blog" | "about";
+
 export interface NavLinkSpec {
 	readonly label: string;
 	readonly target: string;
-	readonly isRoute?: boolean | undefined;
+	readonly routeKey: PrimaryRouteKey;
 }
 
 export interface FailureModeCard {

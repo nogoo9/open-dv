@@ -6,6 +6,7 @@ import {
 	OntologyView2Svg,
 	OntologyView3Svg,
 } from "../illustrations/OntologyDiagramSvg";
+import { withBase } from "../lib/base-path";
 
 export function OntologyDiagramSection({
 	basePath,
@@ -44,6 +45,16 @@ export function OntologyDiagramSection({
 					view2Svg={<OntologyView2Svg />}
 					view3Svg={<OntologyView3Svg />}
 				/>
+
+				<div className="blog-go-deeper">
+					<span>
+						<strong>Go Deeper:</strong> Read the 3-part Ontology Construction
+						Deep Dive covering structured columns, PDFs, and Step-4 unification.
+					</span>
+					<a href={withBase("/blog/ontology-structured-data/", basePath)}>
+						Read Part 1: Structured Grounding →
+					</a>
+				</div>
 			</div>
 		</section>
 	);
