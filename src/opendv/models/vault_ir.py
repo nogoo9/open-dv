@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
-from typing import Annotated, Literal, Protocol
+from collections.abc import Mapping, Sequence
+from typing import Annotated, Any, Literal, Protocol
 
 from pydantic import Field, model_validator
 
@@ -107,6 +107,25 @@ def map_sql_to_portable_type(sql_type: str) -> PortableLogicalType:
     if "BLOB" in upper or "BINARY" in upper:
         return "FIXED_BINARY_32"
     return "UTF8_STRING"
+
+
+def format_portable_logical_type(ltype: Any) -> str:
+    """Format a PortableLogicalType model, dict, or literal as a display string."""
+    if ltype is None or ltype == "":
+        return "UTF8_STRING"
+    if isinstance(ltype, str):
+        return ltype
+    g = ltype.get if isinstance(ltype, Mapping) else lambda k, d=None: getattr(ltype, k, d)
+    kind = g("kind")
+    if isinstance(ltype, DecimalType) or kind == "DECIMAL":
+        return f"DECIMAL({g('precision', 38)},{g('scale', 0)})"
+    if isinstance(ltype, ArrayType) or kind == "ARRAY":
+        return f"ARRAY<{format_portable_logical_type(g('element_type'))}>"
+    if isinstance(ltype, MapType) or kind == "MAP":
+        kt = format_portable_logical_type(g("key_type"))
+        vt = format_portable_logical_type(g("value_type"))
+        return f"MAP<{kt}, {vt}>"
+    return str(ltype)
 
 
 class PredicateLeaf(StrictModel):
@@ -459,6 +478,7 @@ __all__ = [
     "SatKind",
     "SatLoadMode",
     "TriageDisposition",
+    "format_portable_logical_type",
     "hub_canonical_bk_cols",
     "map_sql_to_portable_type",
 ]

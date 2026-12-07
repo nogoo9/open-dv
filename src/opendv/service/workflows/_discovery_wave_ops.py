@@ -508,18 +508,26 @@ def build_ontology_commit_writes(
             if row.payload is None:
                 continue
             cand = StagedCandidateSpec.model_validate(row.payload)
-            if cand.candidate_id in committed_set and cand.status != "PROMOTED":
+            next_cand_status: Literal["PROMOTED", "DISMISSED"] | None = None
+            if cand.candidate_id in committed_set:
+                next_cand_status = "PROMOTED"
+            elif cand.candidate_id in dismissed_set:
+                next_cand_status = "DISMISSED"
+            if next_cand_status is not None and cand.status != next_cand_status:
                 writes.append(
                     make_json_write_op(
-                        revision_id=f"cand-{cand.candidate_id}-promoted-{uuid.uuid4().hex[:4]}",
+                        revision_id=(
+                            f"cand-{cand.candidate_id}-{next_cand_status.lower()}-"
+                            f"{uuid.uuid4().hex[:4]}"
+                        ),
                         kind=ArtifactKind.STAGED_CANDIDATE,
                         key=cand.candidate_id,
                         wave_id=target_wave_id,
                         parent_rev_id=row.revision_id,
-                        payload=cand.model_copy(update={"status": "PROMOTED"}),
+                        payload=cand.model_copy(update={"status": next_cand_status}),
                         metadata=RevisionMetadata(
                             actor="human",
-                            reason=f"Steward commit {rev_id}: PROMOTED",
+                            reason=f"Steward commit {rev_id}: {next_cand_status}",
                             base_revision_id=active_rev,
                         ),
                     )

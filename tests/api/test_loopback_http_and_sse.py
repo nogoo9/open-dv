@@ -773,7 +773,7 @@ async def test_uat_v26_api_05_step4_step6_202_runs_logs_pause_and_sse_replay(
         proj = svc.get_project("p-sse")
         assert proj.active_ontology_rev_id is not None
         md_q = svc.get_document_pages("p-sse", md.source_id, page_start=1, page_end=1)[0].masked_text.splitlines()[0].strip()
-        await client.post(
+        r_commit = await client.post(
             "/api/v1/projects/p-sse/ontology/commit",
             json={
                 "operations": build_wave1_commit_ops(src.source_id, pq.source_id, md.source_id, md_q),
@@ -781,6 +781,7 @@ async def test_uat_v26_api_05_step4_step6_202_runs_logs_pause_and_sse_replay(
                 "rationale": "Commit W1 ontology for Step 6 SSE tests.",
             },
         )
+        assert r_commit.status_code == 200, r_commit.text
 
         # Crash boundary: fast policy triggers RuntimeError asynchronously
         r_crash = await client.post("/api/v1/projects/p-sse/runs", json={"policy": "fast"})
@@ -846,11 +847,24 @@ async def test_uat_v26_api_05_step4_step6_202_runs_logs_pause_and_sse_replay(
 @pytest.mark.asyncio
 async def test_uat_v26_api_06_all_70_routes_scale_200_and_public_am_w001_w002(
     tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Verify OpenAPI schema exposes exactly 95 operations and expected schemas
+    # httpx 0.28.x rejects bracketed IPv6 entries like "[::1]" inside NO_PROXY
+    raw_no_proxy = os.environ.get("NO_PROXY") or os.environ.get("no_proxy") or ""
+    clean_hosts = [
+        h.strip() for h in raw_no_proxy.split(",") if h.strip() and h.strip() != "[::1]"
+    ]
+    for required_host in ("127.0.0.1", "localhost", "::1"):
+        if required_host not in clean_hosts:
+            clean_hosts.append(required_host)
+    clean_no_proxy = ",".join(clean_hosts)
+    monkeypatch.setenv("NO_PROXY", clean_no_proxy)
+    monkeypatch.setenv("no_proxy", clean_no_proxy)
+
+    # Verify OpenAPI schema exposes exactly 96 operations and expected schemas
     schema = export_openapi_schema()
     op_count = sum(len(methods) for methods in schema["paths"].values())
-    assert op_count == 95
+    assert op_count == 96
     for comp in (
         "ProjectImportPathReq",
         "SourceReattachReq",
@@ -868,6 +882,7 @@ async def test_uat_v26_api_06_all_70_routes_scale_200_and_public_am_w001_w002(
         "GlossaryApproveResp",
         "GlossaryRejectReq",
         "GlossaryConfirmReq",
+        "ColumnAccountabilityResp",
     ):
         assert comp in schema["components"]["schemas"]
 
@@ -1067,7 +1082,7 @@ async def test_uat_v26_api_06_all_70_routes_scale_200_and_public_am_w001_w002(
                 _walk_routes(list(route.routes), f"{prefix}{sub_prefix}")
 
     _walk_routes(list(app.routes))
-    assert len(expected_ops) == 95
+    assert len(expected_ops) == 96
     called_ops: set[tuple[str, str]] = set()
 
     def _mark(method: str, path_tmpl: str) -> None:
@@ -1373,16 +1388,16 @@ async def test_uat_v26_api_06_all_70_routes_scale_200_and_public_am_w001_w002(
             ).json()["valid"] is True
             _mark("POST", "/api/v1/projects/{project_id}/ontology/validate")
 
-            rev1 = (
-                await client.post(
-                    "/api/v1/projects/am-e2e/ontology/commit",
-                    json={
-                        "operations": w1_ops,
-                        "base_revision_id": proj["active_ontology_rev_id"],
-                        "rationale": "Steward commits Wave 1 AM ontology.",
-                    },
-                )
-            ).json()
+            r_rev1 = await client.post(
+                "/api/v1/projects/am-e2e/ontology/commit",
+                json={
+                    "operations": w1_ops,
+                    "base_revision_id": proj["active_ontology_rev_id"],
+                    "rationale": "Steward commits Wave 1 AM ontology.",
+                },
+            )
+            assert r_rev1.status_code == 200, r_rev1.text
+            rev1 = r_rev1.json()
             _mark("POST", "/api/v1/projects/{project_id}/ontology/commit")
 
             # --- Groups 5-6: Wave 1 Step 6 & Step 7 ---
@@ -1480,86 +1495,18 @@ async def test_uat_v26_api_06_all_70_routes_scale_200_and_public_am_w001_w002(
             )
             # Commit Wave 2 ontology (v0.2.0)
             w2_srcs = (await client.get("/api/v1/projects/am-e2e/sources")).json()
-            w2_eu_src = next(s for s in w2_srcs if "wave2_eu" in s["uri_or_filename"])
-            w2_nav_src = next(s for s in w2_srcs if "bitemporal_nav" in s["uri_or_filename"])
-            w2_otc_src = next(s for s in w2_srcs if "otc_collateral" in s["uri_or_filename"])
-            w2_alloc_src = next(s for s in w2_srcs if "prime_allocations" in s["uri_or_filename"])
-            rev2 = (
-                await client.post(
-                    "/api/v1/projects/am-e2e/ontology/commit",
-                    json={
-                        "operations": [
-                            AddConcept(
-                                concept_uri="urn:asset_mgmt:CustodyAccount",
-                                concept_name="CustodyAccount",
-                                description="EU custody account",
-                                key_authority_tier="TIER_2_ENTERPRISE_SOR",
-                                table_bindings=[
-                                    ConceptTableBinding(
-                                        source_id=w2_eu_src["source_id"],
-                                        table_id=f"{w2_eu_src['source_id']}:wave2_eu_custody_lei_and_drift",
-                                        col_name="lei_code",
-                                    )
-                                ],
-                            ).model_dump(mode="json"),
-                            AddConcept(
-                                concept_uri="urn:asset_mgmt:SecurityIsin",
-                                concept_name="Security Isin",
-                                description="Global ISIN security identifier",
-                                key_authority_tier="TIER_1_GLOBAL_STANDARD",
-                                table_bindings=[
-                                    ConceptTableBinding(
-                                        source_id=w2_eu_src["source_id"],
-                                        table_id=f"{w2_eu_src['source_id']}:wave2_eu_custody_lei_and_drift",
-                                        col_name="isin",
-                                    )
-                                ],
-                            ).model_dump(mode="json"),
-                            AddConcept(
-                                concept_uri="urn:asset_mgmt:FundNav",
-                                concept_name="Fund Nav",
-                                description="Bitemporal fund NAV valuation",
-                                key_authority_tier="TIER_2_ENTERPRISE_SOR",
-                                table_bindings=[
-                                    ConceptTableBinding(
-                                        source_id=w2_nav_src["source_id"],
-                                        table_id=f"{w2_nav_src['source_id']}:wave2_bitemporal_nav_restatements",
-                                        col_name="fund_code",
-                                    )
-                                ],
-                            ).model_dump(mode="json"),
-                            AddConcept(
-                                concept_uri="urn:asset_mgmt:OtcCollateral",
-                                concept_name="Otc Collateral",
-                                description="OTC derivative collateral",
-                                key_authority_tier="TIER_1_GLOBAL_STANDARD",
-                                table_bindings=[
-                                    ConceptTableBinding(
-                                        source_id=w2_otc_src["source_id"],
-                                        table_id=f"{w2_otc_src['source_id']}:wave2_ambiguous_otc_collateral",
-                                        col_name="uti_id",
-                                    )
-                                ],
-                            ).model_dump(mode="json"),
-                            AddConcept(
-                                concept_uri="urn:asset_mgmt:PrimeAllocation",
-                                concept_name="Prime Allocation",
-                                description="Prime brokerage block allocation",
-                                key_authority_tier="TIER_2_ENTERPRISE_SOR",
-                                table_bindings=[
-                                    ConceptTableBinding(
-                                        source_id=w2_alloc_src["source_id"],
-                                        table_id=f"{w2_alloc_src['source_id']}:prime_allocations_w2",
-                                        col_name="block_id",
-                                    )
-                                ],
-                            ).model_dump(mode="json"),
-                        ],
-                        "base_revision_id": rev1["revision_id"],
-                        "rationale": "Commit Wave 2 concepts.",
-                    },
-                )
-            ).json()
+            r_rev2 = await client.post(
+                "/api/v1/projects/am-e2e/ontology/commit",
+                json={
+                    "operations": [
+                        o.model_dump(mode="json") for o in build_wave2_commit_ops(w2_srcs)
+                    ],
+                    "base_revision_id": rev1["revision_id"],
+                    "rationale": "Commit Wave 2 concepts.",
+                },
+            )
+            assert r_rev2.status_code == 200, r_rev2.text
+            rev2 = r_rev2.json()
             assert rev2["ontology_version"] == "0.2.0"
 
             # Legacy Wave-2 test fixture wave2_bitemporal_nav_restatements.csv has duplicate
@@ -1789,9 +1736,12 @@ async def test_uat_v26_api_06_all_70_routes_scale_200_and_public_am_w001_w002(
             assert g_conf.json()["provenance"] == "local_steward_pinned"
             _mark("POST", "/api/v1/projects/{project_id}/ontology/glossary/confirm")
 
-            # --- Visibility lenses & DuckDB Sample-Row Proof (9 routes) ---
+            # --- Visibility lenses & DuckDB Sample-Row Proof (10 routes) ---
             assert (await client.get("/api/v1/projects/am-e2e/ontology/glossary")).status_code == 200
             _mark("GET", "/api/v1/projects/{project_id}/ontology/glossary")
+            r_acc = await client.get("/api/v1/projects/am-e2e/ontology/accountability")
+            assert r_acc.status_code == 200 and r_acc.json()["commit_allowed"] is True
+            _mark("GET", "/api/v1/projects/{project_id}/ontology/accountability")
             vis_concepts = await client.get("/api/v1/projects/am-e2e/ontology/concepts")
             assert vis_concepts.status_code == 200
             _mark("GET", "/api/v1/projects/{project_id}/ontology/concepts")
@@ -3153,82 +3103,12 @@ async def test_r4_certified_fast_in_place_horizon_upgrade_wave1_and_wave2(
             ).status_code == 200
 
         w2_srcs = (await client.get("/api/v1/projects/p-fast-1/sources")).json()
-        w2_eu = next(s for s in w2_srcs if "wave2_eu" in s["uri_or_filename"])
-        w2_nav = next(s for s in w2_srcs if "bitemporal_nav" in s["uri_or_filename"])
-        w2_otc = next(s for s in w2_srcs if "otc_collateral" in s["uri_or_filename"])
-        w2_alloc = next(s for s in w2_srcs if "prime_allocations" in s["uri_or_filename"])
         p1_now = svc.get_project("p-fast-1")
         assert p1_now.active_ontology_rev_id is not None
         svc.commit_ontology(
             "p-fast-1",
             OntologyCommitReq(
-                operations=[
-                    AddConcept(
-                        concept_uri="urn:asset_mgmt:CustodyAccount",
-                        concept_name="CustodyAccount",
-                        description="EU custody account",
-                        key_authority_tier="TIER_2_ENTERPRISE_SOR",
-                        table_bindings=[
-                            ConceptTableBinding(
-                                source_id=w2_eu["source_id"],
-                                table_id=f"{w2_eu['source_id']}:wave2_eu_custody_lei_and_drift",
-                                col_name="lei_code",
-                            )
-                        ],
-                    ),
-                    AddConcept(
-                        concept_uri="urn:asset_mgmt:SecurityIsin",
-                        concept_name="Security Isin",
-                        description="Global ISIN",
-                        key_authority_tier="TIER_1_GLOBAL_STANDARD",
-                        table_bindings=[
-                            ConceptTableBinding(
-                                source_id=w2_eu["source_id"],
-                                table_id=f"{w2_eu['source_id']}:wave2_eu_custody_lei_and_drift",
-                                col_name="isin",
-                            )
-                        ],
-                    ),
-                    AddConcept(
-                        concept_uri="urn:asset_mgmt:FundNav",
-                        concept_name="Fund Nav",
-                        description="Fund NAV",
-                        key_authority_tier="TIER_2_ENTERPRISE_SOR",
-                        table_bindings=[
-                            ConceptTableBinding(
-                                source_id=w2_nav["source_id"],
-                                table_id=f"{w2_nav['source_id']}:wave2_bitemporal_nav_restatements",
-                                col_name="fund_code",
-                            )
-                        ],
-                    ),
-                    AddConcept(
-                        concept_uri="urn:asset_mgmt:OtcCollateral",
-                        concept_name="Otc Collateral",
-                        description="OTC collateral",
-                        key_authority_tier="TIER_1_GLOBAL_STANDARD",
-                        table_bindings=[
-                            ConceptTableBinding(
-                                source_id=w2_otc["source_id"],
-                                table_id=f"{w2_otc['source_id']}:wave2_ambiguous_otc_collateral",
-                                col_name="uti_id",
-                            )
-                        ],
-                    ),
-                    AddConcept(
-                        concept_uri="urn:asset_mgmt:PrimeAllocation",
-                        concept_name="Prime Allocation",
-                        description="Prime allocation",
-                        key_authority_tier="TIER_2_ENTERPRISE_SOR",
-                        table_bindings=[
-                            ConceptTableBinding(
-                                source_id=w2_alloc["source_id"],
-                                table_id=f"{w2_alloc['source_id']}:prime_allocations_w2",
-                                col_name="block_id",
-                            )
-                        ],
-                    ),
-                ],
+                operations=build_wave2_commit_ops(w2_srcs),  # type: ignore[arg-type]
                 base_revision_id=p1_now.active_ontology_rev_id,
                 rationale="Commit W2 ontology for Wave 2 fast upgrade tests.",
             ),

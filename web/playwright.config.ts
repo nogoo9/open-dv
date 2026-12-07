@@ -18,6 +18,13 @@ mkdirSync(wsDir, { recursive: true });
 mkdirSync(stateDir, { recursive: true });
 mkdirSync(homeDir, { recursive: true });
 
+const rawE2ePort = process.env.OPENDV_E2E_PORT || "8420";
+const e2ePort = Number(rawE2ePort);
+if (!Number.isInteger(e2ePort) || e2ePort <= 0 || e2ePort > 65535) {
+	throw new Error(
+		`Invalid OPENDV_E2E_PORT "${rawE2ePort}": expected an integer between 1 and 65535.`,
+	);
+}
 const workspaceRoots = [publicAmDir, wsDir, repoRoot].join(delimiter);
 
 const serverPy = `import asyncio, os, pathlib, re, shutil, sys, uvicorn
@@ -386,7 +393,7 @@ try:
     svc_ref.append(svc)
     svc.update_settings(WorkspaceSettings(secret_backend="user_state_file", harness_provider="agy"))
     svc.upsert_mcp_server(mcp.server_spec(allow_scout_calls=True, allow_document_pages=True))
-    uvicorn.run(create_app(svc), host="127.0.0.1", port=8420, log_level="warning")
+    uvicorn.run(create_app(svc), host="127.0.0.1", port=${e2ePort}, log_level="warning")
 finally:
     mcp.stop()
 `;
@@ -400,7 +407,7 @@ export default defineConfig({
 	fullyParallel: false,
 	timeout: 120_000,
 	use: {
-		baseURL: "http://127.0.0.1:8420",
+		baseURL: `http://127.0.0.1:${e2ePort}`,
 		trace: "retain-on-failure",
 		launchOptions: {
 			executablePath:
@@ -416,7 +423,7 @@ export default defineConfig({
 	webServer: {
 		command: `uv run --no-sync python ${JSON.stringify(serverScriptPath)}`,
 		cwd: "..",
-		url: "http://127.0.0.1:8420/api/v1/health",
+		url: `http://127.0.0.1:${e2ePort}/api/v1/health`,
 		reuseExistingServer: false,
 		timeout: 60_000,
 		env: {

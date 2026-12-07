@@ -1,6 +1,12 @@
 import { useMemo, useState } from "react";
 import { api, parseProblemDetails } from "../api/client";
-import type { OntologyConceptDetailResp, ProblemDetails } from "../api/openapi";
+import type {
+	ClarificationQuestion,
+	OntologyCommitReq,
+	OntologyConceptDetailResp,
+	OntologyValidateReq,
+	ProblemDetails,
+} from "../api/openapi";
 import { AskFiboDrawer } from "../components/AskFiboDrawer";
 import {
 	type BipartiteCanvasEdge,
@@ -8,7 +14,10 @@ import {
 	BipartiteGraphCanvas,
 	extractIriTerminalLabel,
 } from "../components/BipartiteGraphCanvas";
+import { ColumnAccountabilityPanel } from "../components/ColumnAccountabilityPanel";
 import { ExtractedEvidenceTab } from "../components/ExtractedEvidenceTab";
+import { HoldActionBanner } from "../components/HoldActionBanner";
+import { LiveDiscoveryProgressPanel } from "../components/LiveDiscoveryProgressPanel";
 import { MilestoneNarratorBar } from "../components/MilestoneNarratorBar";
 import { OntologyExplorerTab } from "../components/OntologyExplorerTab";
 import { RemediationList } from "../components/RemediationList";
@@ -17,6 +26,7 @@ import {
 	HoldQuestionCard,
 } from "../components/Step4HoldPanels";
 import {
+	countUnsavedOntologyEdits,
 	createInitialOntologyState,
 	parseAppRoute,
 	useProjectStore,
@@ -37,6 +47,12 @@ export function BusinessConceptsPage() {
 	const updateOntologyState = useProjectStore((s) => s.updateOntologyState);
 	const refreshGlossary = useProjectStore((s) => s.refreshGlossary);
 	const bumpVisibilityRefresh = useProjectStore((s) => s.bumpVisibilityRefresh);
+	const setAccountabilityDrawerOpen = useProjectStore(
+		(s) => s.setAccountabilityDrawerOpen,
+	);
+	const setStage1QueueActiveDetail = useProjectStore(
+		(s) => s.setStage1QueueActiveDetail,
+	);
 	const announce = useProjectStore((s) => s.announce);
 
 	const pid = proj?.project_id ?? "";
@@ -70,6 +86,7 @@ export function BusinessConceptsPage() {
 		if (!pid || busy) return;
 		setBusy(true);
 		setProblem(null);
+		setStage1QueueActiveDetail(null);
 		try {
 			const run = await api.startOntologyConstruct(pid, {
 				discovery_mode:
@@ -83,7 +100,16 @@ export function BusinessConceptsPage() {
 			});
 			announce("polite", `Started discovery run ${run.run_id}.`);
 		} catch (err) {
-			setProblem(parseProblemDetails(err));
+			const p = parseProblemDetails(err);
+			if (
+				p.status === 409 &&
+				p.error_code === "PROJECT_JOB_ACTIVE" &&
+				p.context?.reason === "stage1_queue_active"
+			) {
+				setStage1QueueActiveDetail(p);
+			} else {
+				setProblem(p);
+			}
 		} finally {
 			setBusy(false);
 		}
@@ -109,23 +135,23 @@ export function BusinessConceptsPage() {
 		}
 	};
 
-	const unsavedCount =
-		ontologyState.pendingOps.length +
-		ontologyState.committedProposalIds.length +
-		ontologyState.dismissedProposalIds.length;
+	const unsavedCount = countUnsavedOntologyEdits(ontologyState);
 
 	const validateAndCommit = async () => {
 		if (!pid || busy || unsavedCount === 0) return;
 		const baseRev =
-			proj?.active_ontology_rev_id ?? ontologyState.base_revision_id;
-		if (!baseRev) return;
+			proj?.active_ontology_rev_id ??
+			ontologyState.base_revision_id ??
+			"genesis";
 		setBusy(true);
 		setProblem(null);
 		try {
-			const val = await api.validateOntology(pid, {
+			const valReq: OntologyValidateReq = {
 				base_revision_id: baseRev,
 				operations: ontologyState.pendingOps,
-			});
+				confirmed_exclusions: ontologyState.confirmedExclusions,
+			};
+			const val = await api.validateOntology(pid, valReq);
 			if (!val.valid) {
 				setProblem({
 					type: "urn:opendv:error:verification-gate-failed",
@@ -147,15 +173,17 @@ export function BusinessConceptsPage() {
 				});
 				return;
 			}
-			const rev = await api.commitOntology(pid, {
+			const commitReq: OntologyCommitReq = {
 				base_revision_id: baseRev,
 				operations: ontologyState.pendingOps,
 				committed_proposal_ids: ontologyState.committedProposalIds,
 				dismissed_proposal_ids: ontologyState.dismissedProposalIds,
+				confirmed_exclusions: ontologyState.confirmedExclusions,
 				rationale: rationale.trim() || "Steward ontology commit",
 				waive_quarantine: false,
 				low_confidence_grounding_waiver: false,
-			});
+			};
+			const rev = await api.commitOntology(pid, commitReq);
 			const nextProj = await api.getProject(pid);
 			setActiveProject(nextProj);
 			updateOntologyState({
@@ -203,21 +231,31 @@ export function BusinessConceptsPage() {
 				target: uri,
 			});
 		}
-		for (const b of (detail.table_bindings ?? []).slice(0, 28)) {
-			const tid = `tbl:${b.table_id}`;
-			if (!nodes.some((n) => n.id === tid)) {
-				nodes.push({
-					id: tid,
-					type: "bipartite",
-					position: { x: 0, y: 0 },
-					data: { label: b.table_id, kind: "bronze", badge: b.col_name },
-				});
-			}
+		const byTable = new Map<string, string[]>();
+		for (const b of detail.table_bindings ?? []) {
+			const cols = byTable.get(b.table_id) ?? [];
+			if (!cols.includes(b.col_name)) cols.push(b.col_name);
+			byTable.set(b.table_id, cols);
+		}
+		for (const [tableId, cols] of Array.from(byTable.entries()).slice(0, 28)) {
+			const tid = `tbl:${tableId}`;
+			const firstCol = cols[0] ?? "";
+			const extraCount = cols.length - 1;
+			const edgeLabel =
+				extraCount > 0
+					? `${firstCol} (+${extraCount} col${extraCount === 1 ? "" : "s"})`
+					: firstCol;
+			nodes.push({
+				id: tid,
+				type: "bipartite",
+				position: { x: 0, y: 0 },
+				data: { label: tableId, kind: "bronze", badge: edgeLabel },
+			});
 			edges.push({
-				id: `eb-${tid}-${b.col_name}`,
+				id: `eb-${tid}-${detail.summary.concept_uri}`,
 				source: tid,
 				target: detail.summary.concept_uri,
-				label: b.col_name,
+				label: edgeLabel,
 			});
 		}
 		return { nodes: nodes.slice(0, 60), edges };
@@ -227,8 +265,22 @@ export function BusinessConceptsPage() {
 		return <p className="text-muted">Select or create a project first.</p>;
 
 	const questions = (activeStep4Run?.pending_questions ?? []).filter(
-		(q): q is import("../api/openapi").ClarificationQuestion =>
-			"prompt" in q && "question_id" in q,
+		(q): q is ClarificationQuestion =>
+			"prompt" in q &&
+			"question_id" in q &&
+			q.question_id !== "glossary_approval",
+	);
+	const hasPendingGlossary = glossaryState?.status === "DRAFT_PENDING";
+	const holdsBadgeCount =
+		activeStep4Run?.status === "HOLD_CHECKPOINTED"
+			? Math.max(1, questions.length + (hasPendingGlossary ? 1 : 0))
+			: hasPendingGlossary
+				? 1
+				: 0;
+	const isAccountabilityProblem = Boolean(
+		problem &&
+			(problem.context?.gate === "column_accountability" ||
+				problem.diagnostics?.some((d) => d.rule_id === "ONT-ACCOUNTABILITY")),
 	);
 
 	return (
@@ -245,6 +297,16 @@ export function BusinessConceptsPage() {
 					</p>
 				</div>
 				<div className="row">
+					<button
+						type="button"
+						className="btn btn-sm"
+						onClick={() => setAccountabilityDrawerOpen(true)}
+					>
+						Column Coverage
+						{ontologyState.confirmedExclusions.length > 0
+							? ` (${ontologyState.confirmedExclusions.length} excl.)`
+							: ""}
+					</button>
 					{proj.settings_snapshot.domain_mode === "fibo" && (
 						<button
 							type="button"
@@ -275,6 +337,13 @@ export function BusinessConceptsPage() {
 			</div>
 
 			<MilestoneNarratorBar projectId={pid} step="step4" run={activeStep4Run} />
+
+			<LiveDiscoveryProgressPanel />
+
+			<HoldActionBanner
+				projectId={pid}
+				onJumpToHolds={() => switchTab("holds")}
+			/>
 
 			{unsavedCount > 0 && (
 				<div
@@ -310,6 +379,17 @@ export function BusinessConceptsPage() {
 					<div>
 						<strong>{problem.title}:</strong> {problem.detail}
 					</div>
+					{isAccountabilityProblem && (
+						<div>
+							<button
+								type="button"
+								className="btn btn-sm"
+								onClick={() => setAccountabilityDrawerOpen(true)}
+							>
+								Review Column Coverage &amp; Exclusions →
+							</button>
+						</div>
+					)}
 					<RemediationList problem={problem} />
 				</div>
 			)}
@@ -331,7 +411,15 @@ export function BusinessConceptsPage() {
 						className="tab-btn"
 						onClick={() => switchTab(id)}
 					>
-						{label}
+						<span>{label}</span>
+						{id === "holds" && holdsBadgeCount > 0 && (
+							<span
+								className="pill pill-warn"
+								style={{ padding: "1px 7px", fontSize: 11 }}
+							>
+								{holdsBadgeCount}
+							</span>
+						)}
 					</button>
 				))}
 			</div>
@@ -377,6 +465,7 @@ export function BusinessConceptsPage() {
 			{activeTab === "holds" && (
 				<div className="stack-md">
 					{activeStep4Run?.status === "HOLD_CHECKPOINTED" &&
+						activeStep4Run.phase !== "glossary_approval" &&
 						questions.length > 0 && (
 							<HoldQuestionCard
 								questions={questions}
@@ -392,6 +481,8 @@ export function BusinessConceptsPage() {
 					/>
 				</div>
 			)}
+
+			<ColumnAccountabilityPanel projectId={pid} />
 
 			<AskFiboDrawer
 				open={fiboOpen}

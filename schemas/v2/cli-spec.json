@@ -559,6 +559,37 @@
       ]
     },
     {
+      "help": "Inspect Stage 2 source-column mapping and exclusion accountability.",
+      "http_method": "GET",
+      "http_route": "/api/v1/projects/{project_id}/ontology/accountability",
+      "options": [
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--project",
+          "help": "Project identifier.",
+          "name": "project",
+          "required": true,
+          "short": null,
+          "type": "string"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--wave",
+          "help": "Target wave identifier.",
+          "name": "wave",
+          "required": false,
+          "short": null,
+          "type": "string"
+        }
+      ],
+      "path": [
+        "ontology",
+        "accountability"
+      ]
+    },
+    {
       "help": "Submit clarification answers for a Step 4 HOLD_CHECKPOINTED run.",
       "http_method": "POST",
       "http_route": "/api/v1/projects/{project_id}/ontology/runs/{rid}/answers",
@@ -673,6 +704,26 @@
           "required": false,
           "short": null,
           "type": "string"
+        },
+        {
+          "choices": null,
+          "default": false,
+          "flag": "--confirm-suggested-exclusions",
+          "help": "Confirm all suggested system column exclusions before committing.",
+          "name": "confirm_suggested_exclusions",
+          "required": false,
+          "short": null,
+          "type": "boolean"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--exclude-column",
+          "help": "Exclude column: <table_id>.<col_name>=<rationale> (>=15 chars).",
+          "name": "exclude_column",
+          "required": false,
+          "short": null,
+          "type": "string"
         }
       ],
       "path": [
@@ -699,7 +750,7 @@
           "choices": null,
           "default": "committed",
           "flag": "--layer",
-          "help": "committed or staged.",
+          "help": "committed, staged, or all.",
           "name": "layer",
           "required": false,
           "short": null,

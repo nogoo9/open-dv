@@ -1020,8 +1020,14 @@ async def test_mode1_certified_fast_parity_and_http_50_500_edge(
         slug = "".join(ch if ch.isalnum() else "_" for ch in c.concept_name.lower()).strip("_")
         hname = f"hub_{slug}"
         primary_tid = c.table_bindings[0].table_id
+        bk_names = {a.name for a in c.attributes if a.is_business_key}
         b_cols = list(
-            dict.fromkeys(b.col_name for b in c.table_bindings if b.table_id == primary_tid)
+            dict.fromkeys(
+                b.col_name
+                for b in c.table_bindings
+                if b.table_id == primary_tid
+                and (b.attribute_name is None or b.attribute_name in bk_names)
+            )
         )
         s_id = src_id_by_tid.get(primary_tid, pb.profiles[0].source_id)
         bkcc_lit = "GLOBAL" if c.key_authority_tier == "TIER_1_GLOBAL_STANDARD" else "SAAS_DEFAULT"

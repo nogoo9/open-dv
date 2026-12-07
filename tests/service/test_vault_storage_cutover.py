@@ -191,12 +191,29 @@ def _commit_account_ontology(
                             nullable=False,
                             is_business_key=True,
                             is_pii=False,
-                        )
+                        ),
+                        ConceptAttribute(
+                            name="balance",
+                            logical_type="INT64",
+                            sql_type_hint="BIGINT",
+                            nullable=False,
+                            is_business_key=False,
+                            is_pii=False,
+                        ),
                     ],
                     table_bindings=[
                         ConceptTableBinding(
-                            source_id=source_id, table_id=table_id, col_name="acct_id"
-                        )
+                            source_id=source_id,
+                            table_id=table_id,
+                            col_name="acct_id",
+                            attribute_name="acct_id",
+                        ),
+                        ConceptTableBinding(
+                            source_id=source_id,
+                            table_id=table_id,
+                            col_name="balance",
+                            attribute_name="balance",
+                        ),
                     ],
                 )
             ],

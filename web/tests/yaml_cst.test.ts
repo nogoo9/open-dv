@@ -400,7 +400,13 @@ describe("Stage 2 BusinessConceptsPage, YamlCstEditor, Graph Builders & ExportIm
 		);
 		await flush();
 
-		const ta = qEl<HTMLTextAreaElement>(container, "textarea");
+		const shell = qEl<HTMLDivElement>(container, ".yaml-code-editor");
+		expect(shell.getAttribute("data-editor-mode")).toBe("fallback");
+		const ta = qEl<HTMLTextAreaElement>(
+			container,
+			'textarea[aria-label="Graph A Ontology YAML Editor"]',
+		);
+		expect(ta).toBeTruthy();
 		let parentEscReached = false;
 		container.addEventListener("keydown", (e) => {
 			if ((e as unknown as KeyboardEvent).key === "Escape")

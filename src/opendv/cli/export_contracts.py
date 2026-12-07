@@ -79,6 +79,7 @@ _CLI_HTTP_ROUTES: dict[str, tuple[str | None, str | None]] = {
         "GET",
         "/api/v1/projects/{project_id}/ontology/concepts/{concept_uri}",
     ),
+    "ontology accountability": ("GET", "/api/v1/projects/{project_id}/ontology/accountability"),
     "ontology ground": ("POST", "/api/v1/ontology/ground"),
     "ontology project": (None, None),
     "ontology spec": (None, None),

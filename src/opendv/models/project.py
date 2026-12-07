@@ -384,7 +384,7 @@ class StagedCandidateSpec(StrictModel):
     table_bindings: list[ConceptTableBinding] = Field(default_factory=list)
     source_citations: list[DocumentCitationRef] = Field(default_factory=list)
     mcp_evidence: list[ExternalMcpEvidenceRef] = Field(default_factory=list)
-    status: Literal["QUARANTINED", "WAIVED", "PROMOTED"]
+    status: Literal["QUARANTINED", "WAIVED", "PROMOTED", "DISMISSED"]
     rationale: str | None = None
     run_id: str | None = None
     op_type: str = "AddConcept"

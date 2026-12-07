@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Literal
 from weakref import WeakKeyDictionary
 
 from opendv.models.wire_dtos_visibility import (
+    ColumnAccountabilityResp,
     OntologyConceptDetailResp,
     OntologyConceptsPageResp,
     OntologyGlossaryResp,
@@ -21,6 +22,7 @@ from opendv.models.wire_dtos_visibility import (
 from opendv.service.workflows._visibility_fragility import get_vault_fragility
 from opendv.service.workflows._visibility_lineage import get_vault_lineage
 from opendv.service.workflows._visibility_ontology import (
+    get_ontology_accountability,
     get_ontology_concept_detail,
     get_ontology_glossary,
     list_ontology_concepts,
@@ -49,11 +51,19 @@ class _AppServiceVisibilityMixin:
     def get_ontology_glossary(self, project_id: str) -> OntologyGlossaryResp:
         return get_ontology_glossary(self.project_service, project_id)
 
+    def get_ontology_accountability(
+        self,
+        project_id: str,
+        *,
+        wave_id: str | None = None,
+    ) -> ColumnAccountabilityResp:
+        return get_ontology_accountability(self.project_service, project_id, wave_id=wave_id)
+
     def list_ontology_concepts(
         self,
         project_id: str,
         *,
-        layer: Literal["committed", "staged"] = "committed",
+        layer: Literal["committed", "staged", "all"] = "committed",
         q: str | None = None,
         cluster: str | None = None,
         source_origin: str | None = None,

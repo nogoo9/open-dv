@@ -16,7 +16,9 @@ from opendv.cli._commands_glossary_cli import (
 )
 from opendv.cli._commands_grounding import ontology_fibo_sync, ontology_ground
 from opendv.cli._commands_visibility import (
+    ontology_accountability,
     ontology_concepts_app,
+    resolve_commit_exclusions,
     vault_entities_app,
     vault_fragility,
     vault_lineage,
@@ -76,6 +78,7 @@ ontology_app.command("glossary")(ontology_glossary)
 ontology_app.command("ground")(ontology_ground)
 ontology_app.command("project")(ontology_project)
 ontology_app.command("fibo-sync")(ontology_fibo_sync)
+ontology_app.command("accountability")(ontology_accountability)
 ontology_app.add_typer(ontology_concepts_app, name="concepts")
 
 
@@ -208,11 +211,32 @@ def ontology_commit(
     rationale: Annotated[str, typer.Option("--rationale")],
     waive_quarantine: Annotated[bool, typer.Option("--waive-quarantine")] = False,
     wave: WaveOpt = None,
+    confirm_suggested_exclusions: Annotated[
+        bool,
+        typer.Option(
+            "--confirm-suggested-exclusions",
+            help="Confirm all suggested system column exclusions before committing.",
+        ),
+    ] = False,
+    exclude_column: Annotated[
+        list[str] | None,
+        typer.Option(
+            "--exclude-column",
+            help="Exclude column: <table_id>.<col_name>=<rationale> (>=15 chars).",
+        ),
+    ] = None,
 ) -> None:
     """Commit validated Graph A YAML revision with optimistic concurrency guard."""
-    run_cli_action(
-        ctx,
-        lambda c: c.commit_ontology(
+
+    def _run(client: CliClient) -> Any:
+        confirmed_exclusions = resolve_commit_exclusions(
+            client,
+            project,
+            wave_id=wave,
+            confirm_suggested_exclusions=confirm_suggested_exclusions,
+            exclude_columns=exclude_column,
+        )
+        return client.commit_ontology(
             project,
             OntologyCommitReq(
                 yaml_text=read_text_arg(yaml, label="--yaml"),
@@ -220,9 +244,11 @@ def ontology_commit(
                 rationale=rationale,
                 waive_quarantine=waive_quarantine,
                 wave_id=wave,
+                confirmed_exclusions=confirmed_exclusions,
             ),
-        ),
-    )
+        )
+
+    run_cli_action(ctx, _run)
 
 
 @ontology_app.command("export")

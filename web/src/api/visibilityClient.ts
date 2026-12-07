@@ -28,7 +28,7 @@ export type TablesIndexPageQuery = {
 	offset?: number;
 };
 export type ConceptListQuery = {
-	layer?: "committed" | "staged";
+	layer?: "committed" | "staged" | "all";
 	q?: string;
 	cluster?: string;
 	source_origin?: "structured" | "unstructured" | "mixed";
@@ -106,7 +106,12 @@ export function createVisibilityApi(apiRequest: ReqFn) {
 			pid: string,
 			b: T.GlossaryBootstrapReq = { mode: "cold_start" },
 			s?: S,
-		) => p<T.GlossaryDraftBundle>(sub(pid, R.ontologyGlossaryBootstrap), b, s),
+		) =>
+			p<T.GlossaryDraftBundle | T.GlossaryPatchProposal>(
+				sub(pid, R.ontologyGlossaryBootstrap),
+				b,
+				s,
+			),
 		approveGlossary: (
 			pid: string,
 			b: T.GlossaryApproveReq,
@@ -125,14 +130,23 @@ export function createVisibilityApi(apiRequest: ReqFn) {
 			expectedSha256?: string,
 			s?: S,
 		) =>
-			apiRequest<T.GlossaryDraftBundle>(sub(pid, R.ontologyGlossaryReject), {
-				method: "POST",
-				body: b,
-				signal: s,
-				headers: expectedSha256 ? { "If-Match": expectedSha256 } : undefined,
-			}),
+			apiRequest<T.GlossaryDraftBundle | T.GlossaryPatchProposal>(
+				sub(pid, R.ontologyGlossaryReject),
+				{
+					method: "POST",
+					body: b,
+					signal: s,
+					headers: expectedSha256 ? { "If-Match": expectedSha256 } : undefined,
+				},
+			),
 		confirmGlossary: (pid: string, b: T.GlossaryConfirmReq, s?: S) =>
-			p<T.GlossaryApproveResp>(sub(pid, R.ontologyGlossaryConfirm), b, s),
+			p<T.PinnedGlossaryRevision>(sub(pid, R.ontologyGlossaryConfirm), b, s),
+		getOntologyAccountability: (pid: string, waveId?: string, s?: S) =>
+			g<T.ColumnAccountabilityResp>(
+				sub(pid, R.ontologyAccountability),
+				s,
+				waveId ? { wave_id: waveId } : undefined,
+			),
 		listOntologyConcepts: (pid: string, query: ConceptListQuery = {}, s?: S) =>
 			g<T.OntologyConceptsPageResp>(sub(pid, R.ontologyConcepts), s, query),
 		getOntologyConceptDetail: (pid: string, conceptUri: string, s?: S) =>

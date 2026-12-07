@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import uuid
+from collections.abc import Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -21,7 +22,7 @@ from opendv.models.project import (
     StagedCandidateSpec,
 )
 from opendv.models.project_spi import ArtifactKind, ProjectChangeSet, ProjectView
-from opendv.models.sources import DocumentMap, SourceProfile
+from opendv.models.sources import DocumentMap, SourceProfile, TableProfile
 from opendv.models.wire_dtos_discovery import (
     CitationResolveReq,
     OntologyBundleResp,
@@ -35,7 +36,12 @@ from opendv.project.spi import RuntimeCoordinationStore
 from opendv.service._mcp_ports import list_all_project_artifacts, load_source_profiles_for_wave
 from opendv.service.citations import ensure_no_redacted_placeholder, resolve_citation
 from opendv.service.parsing_svc import ParsingService
-from opendv.service.workflows._discovery_ontology_gates import enforce_ontology_commit_gates
+from opendv.service.workflows._discovery_ontology_gates import (
+    check_base_revision_match,
+    enforce_ontology_commit_gates,
+    evaluate_accountability_diagnostics,
+    merge_confirmed_exclusions,
+)
 from opendv.service.workflows._discovery_wave_ops import (
     active_evolution_locks_for_project,
     build_ontology_commit_writes,
@@ -259,10 +265,19 @@ class DiscoveryOntologyHelper:
         return ont
 
     def _enforce_commit_gates(
-        self, project_id: str, candidate: GraphAOntology
+        self,
+        project_id: str,
+        candidate: GraphAOntology,
+        *,
+        table_profiles: Sequence[TableProfile] = (),
     ) -> None:
-        if self._runtime is not None:
-            enforce_ontology_commit_gates(self._project, self._runtime, project_id, candidate)
+        enforce_ontology_commit_gates(
+            self._project,
+            self._runtime,
+            project_id,
+            candidate,
+            table_profiles=table_profiles,
+        )
 
     def _compile_candidate(
         self,
@@ -316,13 +331,10 @@ class DiscoveryOntologyHelper:
     ) -> OntologyValidationResp:
         """Validate Graph A YAML or delta ops against locks, antipatterns, and citations."""
         _view, active_rev, base = self._load_active_ontology(project_id)
-        if req.base_revision_id is not None and req.base_revision_id != active_rev:
-            raise OpenDVError(
-                f"Base revision mismatch: expected '{active_rev}', got '{req.base_revision_id}'.",
-                error_code=ErrorCode.REVISION_CONFLICT,
-            )
+        check_base_revision_match(active_rev, req.base_revision_id, allow_none=True)
         locks = self._load_locks(project_id)
         profiles = self._load_source_profiles(project_id, wave_id=wave_id)
+        table_profiles = [tbl for prof in profiles for tbl in prof.tables]
         receipts_by_id = self._load_grounding_receipts(project_id)
         candidate = self._compile_candidate(
             project_id=project_id,
@@ -333,9 +345,11 @@ class DiscoveryOntologyHelper:
             receipts_by_id=receipts_by_id,
             profiles=profiles,
         )
+        candidate = merge_confirmed_exclusions(candidate, req.confirmed_exclusions)
 
         diags = lint_ontology_antipatterns(candidate, profiles)
         diags.extend(self._verify_citations(project_id, candidate, wave_id=wave_id))
+        diags.extend(evaluate_accountability_diagnostics(candidate, table_profiles))
         for ungrounded in collect_ungrounded_changed_concepts(base, candidate, set()):
             diags.append(
                 VerifierDiagnostic(
@@ -372,14 +386,12 @@ class DiscoveryOntologyHelper:
                 requested_wave_id=req_wave_id,
                 allow_auto_open=True,
             )
-            if req.base_revision_id != active_rev:
-                raise OpenDVError(
-                    f"OCC conflict: active revision is '{active_rev}', "
-                    f"got '{req.base_revision_id}'.",
-                    error_code=ErrorCode.REVISION_CONFLICT,
-                )
+            check_base_revision_match(active_rev, req.base_revision_id, allow_none=False)
             locks = self._load_locks(project_id)
-            profiles = self._load_source_profiles(project_id)
+            existing_wave_ids = {w.wave_id for w in view.waves}
+            profile_wave_id = target_wave_id if target_wave_id in existing_wave_ids else None
+            profiles = self._load_source_profiles(project_id, wave_id=profile_wave_id)
+            table_profiles = [tbl for prof in profiles for tbl in prof.tables]
             receipts_by_id = self._load_grounding_receipts(project_id)
             candidate = self._compile_candidate(
                 project_id=project_id,
@@ -390,7 +402,10 @@ class DiscoveryOntologyHelper:
                 receipts_by_id=receipts_by_id,
                 profiles=profiles,
             )
-            self._enforce_commit_gates(project_id, candidate)
+            candidate = merge_confirmed_exclusions(candidate, req.confirmed_exclusions)
+            self._enforce_commit_gates(
+                project_id, candidate, table_profiles=table_profiles
+            )
 
             explicit_uris = collect_explicit_grounding_uris(req)
             ungrounded = collect_ungrounded_changed_concepts(base, candidate, explicit_uris)

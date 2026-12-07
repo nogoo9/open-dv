@@ -621,27 +621,42 @@ def _seed_project_with_source_and_ontology(
             waive_quarantine=True,
             operations=[
                 AddConcept(
-                    concept_uri="urn:finance:Account",
-                    concept_name="Account",
-                    description="Bank account.",
+                    concept_uri="urn:finance:Party",
+                    concept_name="Party",
+                    description="Legal party entity.",
                     key_authority_tier="TIER_1_GLOBAL_STANDARD",
                     bkcc_default="GLOBAL",
                     attributes=[
                         ConceptAttribute(
-                            name="acct_id",
+                            name="party_id",
                             logical_type="UTF8_STRING",
                             sql_type_hint="VARCHAR",
                             nullable=False,
                             is_business_key=True,
                             is_pii=False,
-                        )
+                        ),
+                        ConceptAttribute(
+                            name="legal_name",
+                            logical_type="UTF8_STRING",
+                            sql_type_hint="VARCHAR",
+                            nullable=False,
+                            is_business_key=False,
+                            is_pii=False,
+                        ),
                     ],
                     table_bindings=[
                         ConceptTableBinding(
                             source_id=src.source_id,
                             table_id=f"{src.source_id}:{csv_file.stem}",
-                            col_name="acct_id",
-                        )
+                            col_name="party_id",
+                            attribute_name="party_id",
+                        ),
+                        ConceptTableBinding(
+                            source_id=src.source_id,
+                            table_id=f"{src.source_id}:{csv_file.stem}",
+                            col_name="legal_name",
+                            attribute_name="legal_name",
+                        ),
                     ],
                 )
             ],

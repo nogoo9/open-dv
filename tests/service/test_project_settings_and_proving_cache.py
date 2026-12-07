@@ -591,14 +591,43 @@ async def test_wave1_pre_cert_waiver_and_vault_build_hydration(tmp_path: Path) -
                             nullable=False,
                             is_business_key=True,
                             is_pii=False,
-                        )
+                        ),
+                        ConceptAttribute(
+                            name="customer_email",
+                            logical_type="UTF8_STRING",
+                            sql_type_hint="TEXT",
+                            nullable=False,
+                            is_business_key=False,
+                            is_pii=True,
+                        ),
+                        ConceptAttribute(
+                            name="region_code",
+                            logical_type="UTF8_STRING",
+                            sql_type_hint="TEXT",
+                            nullable=False,
+                            is_business_key=False,
+                            is_pii=False,
+                        ),
                     ],
                     table_bindings=[
                         ConceptTableBinding(
                             source_id=src_sum.source_id,
                             table_id=tid,
                             col_name="id",
-                        )
+                            attribute_name="id",
+                        ),
+                        ConceptTableBinding(
+                            source_id=src_sum.source_id,
+                            table_id=tid,
+                            col_name="customer_email",
+                            attribute_name="customer_email",
+                        ),
+                        ConceptTableBinding(
+                            source_id=src_sum.source_id,
+                            table_id=tid,
+                            col_name="region_code",
+                            attribute_name="region_code",
+                        ),
                     ],
                 )
             ],

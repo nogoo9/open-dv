@@ -74,6 +74,63 @@ def _create_tiny_sqlite(db_path: Path) -> None:
         conn.close()
 
 
+def _commit_filer_ontology(
+    svc: OpenDVService,
+    project_id: str,
+    source_id: str,
+    base_revision_id: str,
+    rationale: str,
+) -> None:
+    table_id = f"{source_id}:filers"
+    svc.commit_ontology(
+        project_id,
+        OntologyCommitReq(
+            operations=[
+                AddConcept(
+                    concept_uri="urn:asset_mgmt:Filer",
+                    concept_name="Filer",
+                    description="Institutional filer.",
+                    key_authority_tier="TIER_1_GLOBAL_STANDARD",
+                    attributes=[
+                        ConceptAttribute(
+                            name="filer_cik",
+                            logical_type="UTF8_STRING",
+                            sql_type_hint="VARCHAR",
+                            nullable=False,
+                            is_business_key=True,
+                            is_pii=False,
+                        ),
+                        ConceptAttribute(
+                            name="filer_name",
+                            logical_type="UTF8_STRING",
+                            sql_type_hint="VARCHAR",
+                            nullable=False,
+                            is_business_key=False,
+                            is_pii=False,
+                        ),
+                    ],
+                    table_bindings=[
+                        ConceptTableBinding(
+                            source_id=source_id,
+                            table_id=table_id,
+                            col_name="filer_cik",
+                            attribute_name="filer_cik",
+                        ),
+                        ConceptTableBinding(
+                            source_id=source_id,
+                            table_id=table_id,
+                            col_name="filer_name",
+                            attribute_name="filer_name",
+                        ),
+                    ],
+                )
+            ],
+            base_revision_id=base_revision_id,
+            rationale=rationale,
+        ),
+    )
+
+
 @pytest.mark.asyncio
 async def test_guided_ux_strips_jargon_even_under_injection(tmp_path: Path) -> None:
     ws = tmp_path / "ws"
@@ -118,35 +175,12 @@ async def test_guided_ux_strips_jargon_even_under_injection(tmp_path: Path) -> N
     )
     table_id = f"{src_sum.source_id}:filers"
     assert proj.active_ontology_rev_id is not None
-    ws_svc.commit_ontology(
+    _commit_filer_ontology(
+        ws_svc,
         "guided-proj",
-        OntologyCommitReq(
-            operations=[
-                AddConcept(
-                    concept_uri="urn:asset_mgmt:Filer",
-                    concept_name="Filer",
-                    description="Institutional filer.",
-                    key_authority_tier="TIER_1_GLOBAL_STANDARD",
-                    attributes=[
-                        ConceptAttribute(
-                            name="filer_cik",
-                            logical_type="UTF8_STRING",
-                            sql_type_hint="VARCHAR",
-                            nullable=False,
-                            is_business_key=True,
-                            is_pii=False,
-                        )
-                    ],
-                    table_bindings=[
-                        ConceptTableBinding(
-                            source_id=src_sum.source_id, table_id=table_id, col_name="filer_cik"
-                        )
-                    ],
-                )
-            ],
-            base_revision_id=proj.active_ontology_rev_id,
-            rationale="Commit Filer concept.",
-        ),
+        src_sum.source_id,
+        proj.active_ontology_rev_id,
+        "Commit Filer concept.",
     )
 
     draft = DraftVaultIR(
@@ -330,35 +364,12 @@ async def test_upload_source_sqlite_migrates_and_dbt_dialect_propagates(tmp_path
     )
     table_id = f"{up_sum.source_id}:filers"
     assert proj.active_ontology_rev_id is not None
-    svc0.commit_ontology(
+    _commit_filer_ontology(
+        svc0,
         "up-sql",
-        OntologyCommitReq(
-            operations=[
-                AddConcept(
-                    concept_uri="urn:asset_mgmt:Filer",
-                    concept_name="Filer",
-                    description="Institutional filer.",
-                    key_authority_tier="TIER_1_GLOBAL_STANDARD",
-                    attributes=[
-                        ConceptAttribute(
-                            name="filer_cik",
-                            logical_type="UTF8_STRING",
-                            sql_type_hint="VARCHAR",
-                            nullable=False,
-                            is_business_key=True,
-                            is_pii=False,
-                        )
-                    ],
-                    table_bindings=[
-                        ConceptTableBinding(
-                            source_id=up_sum.source_id, table_id=table_id, col_name="filer_cik"
-                        )
-                    ],
-                )
-            ],
-            base_revision_id=proj.active_ontology_rev_id,
-            rationale="Commit Filer for uploaded SQLite source.",
-        ),
+        up_sum.source_id,
+        proj.active_ontology_rev_id,
+        "Commit Filer for uploaded SQLite source.",
     )
     draft = DraftVaultIR(
         project_id="up-sql",
@@ -492,35 +503,12 @@ async def test_bundle_rename_replace_and_legacy_pk_migration(tmp_path: Path) -> 
     )
     table_id = f"{src_sum.source_id}:filers"
     assert proj.active_ontology_rev_id is not None
-    svc0.commit_ontology(
+    _commit_filer_ontology(
+        svc0,
         "proj-a",
-        OntologyCommitReq(
-            operations=[
-                AddConcept(
-                    concept_uri="urn:asset_mgmt:Filer",
-                    concept_name="Filer",
-                    description="Institutional filer.",
-                    key_authority_tier="TIER_1_GLOBAL_STANDARD",
-                    attributes=[
-                        ConceptAttribute(
-                            name="filer_cik",
-                            logical_type="UTF8_STRING",
-                            sql_type_hint="VARCHAR",
-                            nullable=False,
-                            is_business_key=True,
-                            is_pii=False,
-                        )
-                    ],
-                    table_bindings=[
-                        ConceptTableBinding(
-                            source_id=src_sum.source_id, table_id=table_id, col_name="filer_cik"
-                        )
-                    ],
-                )
-            ],
-            base_revision_id=proj.active_ontology_rev_id,
-            rationale="Commit Filer.",
-        ),
+        src_sum.source_id,
+        proj.active_ontology_rev_id,
+        "Commit Filer.",
     )
 
     draft = DraftVaultIR(

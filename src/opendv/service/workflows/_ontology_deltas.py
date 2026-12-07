@@ -6,6 +6,7 @@ from collections.abc import Mapping, Sequence
 from collections.abc import Set as AbstractSet
 from typing import Any, Literal
 
+from opendv.grounding.kernel.pii_core import detect_pii_in_value
 from opendv.grounding.providers.fibo.loader import FiboPackQueryAdapter
 from opendv.grounding.spi import KnowledgeSource
 from opendv.models.errors import ErrorCode, OpenDVError
@@ -21,6 +22,7 @@ from opendv.models.ontology_deltas import (
     HUMAN_ONLY_OPS,
     SERVER_ONLY_OPS,
     OntologyDelta,
+    UpdateAttributeMetadata,
 )
 from opendv.models.project import EvolutionLockSpec
 from opendv.models.sources import DocumentMap, SourceProfile
@@ -33,6 +35,7 @@ from opendv.service.workflows._ontology_grounding import (
 )
 from opendv.service.workflows._ontology_human_ops import (
     apply_human_delta_op,
+    check_attr_description_safe,
     is_concept_locked,
     locked_hub_keys,
     locked_link_keys,
@@ -40,6 +43,27 @@ from opendv.service.workflows._ontology_human_ops import (
     require_enum,
 )
 from opendv.service.workflows._receipt_verification import verify_grounding_receipt_binding
+
+ATTR_METADATA_FIELDS: tuple[str, ...] = (
+    "logical_type",
+    "sql_type_hint",
+    "nullable",
+    "is_business_key",
+    "is_pii",
+    "pii_category",
+    "enum_uri",
+    "standard_property_uri",
+    "description",
+)
+
+
+def extract_attr_metadata_patch(op: UpdateAttributeMetadata) -> dict[str, Any]:
+    """Extract non-None attribute metadata patch fields from an UpdateAttributeMetadata op."""
+    return {
+        fld: val
+        for fld in ATTR_METADATA_FIELDS
+        if (val := getattr(op, fld)) is not None
+    }
 
 
 def check_evolution_locks_diff(
@@ -128,6 +152,12 @@ def _apply_additive_op(
                 f"Concept '{op.concept_uri}' already exists.",
                 error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
             )
+        for attr in op.attributes:
+            check_attr_description_safe(
+                attr.description,
+                context=f"Concept '{op.concept_uri}' attribute '{attr.name}' description",
+                detector=detect_pii_in_value,
+            )
         new_c = CanonicalBusinessConcept(
             concept_uri=op.concept_uri,
             concept_name=op.concept_name,
@@ -153,6 +183,11 @@ def _apply_additive_op(
                 f"Attribute '{op.attribute.name}' already exists on '{op.concept_uri}'.",
                 error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
             )
+        check_attr_description_safe(
+            op.attribute.description,
+            context=f"Concept '{op.concept_uri}' attribute '{op.attribute.name}' description",
+            detector=detect_pii_in_value,
+        )
         concepts[op.concept_uri] = c.model_copy(
             update={"attributes": [*c.attributes, op.attribute]}
         )
@@ -264,26 +299,18 @@ def _apply_additive_op(
                 }
             )
     elif op.op_type == "UpdateAttributeMetadata":
+        check_attr_description_safe(
+            op.description,
+            context=f"Concept '{op.concept_uri}' attribute '{op.attribute_name}' description",
+            detector=detect_pii_in_value,
+        )
         c = require_concept(concepts, op.concept_uri)
         updated_attrs = []
         found = False
         for attr in c.attributes:
             if attr.name == op.attribute_name:
                 found = True
-                patch: dict[str, Any] = {}
-                for fld in (
-                    "logical_type",
-                    "sql_type_hint",
-                    "nullable",
-                    "is_business_key",
-                    "is_pii",
-                    "pii_category",
-                    "enum_uri",
-                    "standard_property_uri",
-                ):
-                    val = getattr(op, fld)
-                    if val is not None:
-                        patch[fld] = val
+                patch = extract_attr_metadata_patch(op)
                 updated_attrs.append(attr.model_copy(update=patch))
             else:
                 updated_attrs.append(attr)
@@ -384,6 +411,7 @@ def compile_and_apply_deltas(
         concepts=list(concepts.values()),
         relationships=list(rels.values()),
         enumerations=list(enums.values()),
+        column_exclusions=list(base.column_exclusions),
     )
     table_fp_map = {t.table_id: p.schema_fingerprint for p in profiles for t in p.tables}
     base_by_uri = {c.concept_uri: c for c in base.concepts}
@@ -410,12 +438,12 @@ def index_existing_ontology_for_projection(
     g: GraphAOntology, locks: Sequence[EvolutionLockSpec], slug_fn: Any,
 ) -> tuple[
     dict[str, str], dict[str, str], dict[str, str], dict[str, str], dict[str, set[str]],
-    set[tuple[str, str, str, str]], dict[str, set[str]], dict[str, str], set[str],
+    set[tuple[str, str, str, str, str | None]], dict[str, set[str]], dict[str, str], set[str],
     dict[str, list[str]], dict[str, dict[str, str | list[str]]], dict[str, set[str]], set[str],
 ]:
     """Pre-index existing GraphAOntology and evolution locks for 4-step projection."""
     cn, pby, s2u, n2u, ats, tgs, cns = {}, {}, {}, {}, {}, {}, {}
-    bds: set[tuple[str, str, str, str]] = set()
+    bds: set[tuple[str, str, str, str, str | None]] = set()
     for c in g.concepts:
         u = c.concept_uri
         cn[u], n2u[slug_fn(c.concept_name)] = c.concept_name, u
@@ -423,7 +451,9 @@ def index_existing_ontology_for_projection(
         tgs[u], cns[u] = list(c.governance_tags), dict(c.governance_constraints)
         if isinstance(pb := c.governance_constraints.get("played_by_uri"), str):
             pby[pb] = u
-        bds.update((u, b.source_id, b.table_id, b.col_name) for b in c.table_bindings)
+        bds.update(
+            (u, b.source_id, b.table_id, b.col_name, b.attribute_name) for b in c.table_bindings
+        )
         for m in c.external_mappings:
             if (
                 m.mapping_type in {"skos:exactMatch", "skos:closeMatch"}

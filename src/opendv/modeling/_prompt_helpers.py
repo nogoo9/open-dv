@@ -2,12 +2,16 @@
 
 from __future__ import annotations
 
+import json
 import re
 from collections import Counter
 from collections.abc import Iterable, Sequence
 from typing import Any
 
 import opendv.models as m
+from opendv.modeling.token_utils import count_tokens
+
+MAX_ATTR_DESCRIPTION_TOKENS = 4_000
 
 CompactColumnTuple = tuple[str, str, str, int | None, str | None, float, str | None]
 _MAS_RE = re.compile(r"(?i)(?:_seq|_line|_item|_ord|_idx|status|state|type)$")
@@ -132,24 +136,85 @@ def scan_fragility_surface(
     })
 
 
-def _compact_ont(ont: m.GraphAOntology | None, codes: int = 12) -> dict[str, Any]:
+def _partition_concept_bindings(
+    concept: m.CanonicalBusinessConcept,
+) -> tuple[list[str], dict[str, list[str]]]:
+    bk_attr_names = {a.name for a in concept.attributes if a.is_business_key}
+    bk_seen: dict[str, None] = {}
+    attr_by_table: dict[str, dict[str, None]] = {}
+    for binding in concept.table_bindings:
+        if binding.attribute_name is None or binding.attribute_name in bk_attr_names:
+            bk_seen[f"{binding.table_id}.{binding.col_name}"] = None
+        else:
+            label = (
+                binding.col_name
+                if binding.col_name == binding.attribute_name
+                else f"{binding.col_name}:{binding.attribute_name}"
+            )
+            attr_by_table.setdefault(binding.table_id, {})[label] = None
+    return list(bk_seen.keys()), {tid: list(cols.keys()) for tid, cols in attr_by_table.items()}
+
+
+def _select_budgeted_attr_descriptions(
+    concepts: Sequence[m.CanonicalBusinessConcept],
+    *,
+    budget_tokens: int = MAX_ATTR_DESCRIPTION_TOKENS,
+) -> list[dict[str, str]]:
+    per_concept: list[dict[str, str]] = [{} for _ in concepts]
+    candidates: list[tuple[tuple[int, int, int, int], int, str, str]] = []
+    for c_idx, concept in enumerate(concepts):
+        for a_idx, attr in enumerate(concept.attributes):
+            desc = " ".join((attr.description or "").split())
+            if not desc:
+                continue
+            priority = (
+                0 if attr.is_business_key else 1,
+                0 if attr.standard_property_uri is None else 1,
+                c_idx,
+                a_idx,
+            )
+            candidates.append((priority, c_idx, attr.name, desc))
+    candidates.sort(key=lambda item: item[0])
+    used_tokens = 0
+    for _, c_idx, attr_name, desc in candidates:
+        item_tokens = count_tokens(json.dumps({attr_name: desc}, separators=(",", ":")))
+        if used_tokens + item_tokens > budget_tokens:
+            continue
+        per_concept[c_idx][attr_name] = desc
+        used_tokens += item_tokens
+    return per_concept
+
+
+def _compact_ont(
+    ont: m.GraphAOntology | None,
+    codes: int = 12,
+    *,
+    max_attr_desc_tokens: int = MAX_ATTR_DESCRIPTION_TOKENS,
+) -> dict[str, Any]:
     if ont is None:
         return {"concepts": [], "relationships": [], "enumerations": []}
-    return {
-        "ontology_version": ont.ontology_version,
-        "concepts": [
+    desc_map = _select_budgeted_attr_descriptions(
+        ont.concepts, budget_tokens=max_attr_desc_tokens
+    )
+    concepts_out: list[dict[str, Any]] = []
+    for idx, c in enumerate(ont.concepts):
+        bk_bindings, attr_bindings = _partition_concept_bindings(c)
+        concepts_out.append(
             {
                 "name": c.concept_name,
                 "uri": c.concept_uri,
                 "tier": c.key_authority_tier,
                 "bkcc": c.bkcc_default,
                 "synonyms": c.synonyms[:5],
-                "bindings": list(
-                    dict.fromkeys(f"{b.table_id}.{b.col_name}" for b in c.table_bindings)
-                ),
+                "bindings": bk_bindings,
+                "bk_bindings": bk_bindings,
+                "attr_bindings": attr_bindings,
+                "attr_descriptions": desc_map[idx],
             }
-            for c in ont.concepts
-        ],
+        )
+    return {
+        "ontology_version": ont.ontology_version,
+        "concepts": concepts_out,
         "relationships": _jl(ont.relationships),
         "enumerations": [
             {

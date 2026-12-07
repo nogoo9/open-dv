@@ -24,6 +24,7 @@ from opendv.models import (
     ClarificationQuestion,
     ColumnTriageEntry,
     ConceptAttribute,
+    ConceptTableBinding,
     DraftField,
     DraftHubSpec,
     DraftSatelliteSpec,
@@ -39,8 +40,27 @@ from opendv.service import OpenDVService
 from opendv.service.workflows._discovery_run import Step4CoordinatorOutput
 
 
-def build_account_ontology(*, version: str = "1.0.0", extra_concept: str | None = None) -> GraphAOntology:
+def build_account_ontology(
+    *,
+    version: str = "1.0.0",
+    extra_concept: str | None = None,
+    source_id: str | None = None,
+    table_id: str | None = None,
+) -> GraphAOntology:
     """Create a valid minimal GraphAOntology matching `accounts.csv`."""
+    bindings = (
+        [
+            ConceptTableBinding(
+                source_id=source_id,
+                table_id=table_id,
+                col_name=col_name,
+                attribute_name=col_name,
+            )
+            for col_name in ("account_id", "account_name", "status")
+        ]
+        if source_id and table_id
+        else []
+    )
     concepts = [
         CanonicalBusinessConcept(
             concept_uri="urn:ibor:Account",
@@ -73,6 +93,7 @@ def build_account_ontology(*, version: str = "1.0.0", extra_concept: str | None 
                     nullable=False,
                 ),
             ],
+            table_bindings=bindings,
         )
     ]
     if extra_concept:
@@ -101,9 +122,20 @@ def build_account_ontology(*, version: str = "1.0.0", extra_concept: str | None 
     )
 
 
-def build_account_ontology_yaml(*, version: str = "1.0.0", extra_concept: str | None = None) -> str:
+def build_account_ontology_yaml(
+    *,
+    version: str = "1.0.0",
+    extra_concept: str | None = None,
+    source_id: str | None = None,
+    table_id: str | None = None,
+) -> str:
     """Serialize `build_account_ontology` cleanly as YAML."""
-    ont = build_account_ontology(version=version, extra_concept=extra_concept)
+    ont = build_account_ontology(
+        version=version,
+        extra_concept=extra_concept,
+        source_id=source_id,
+        table_id=table_id,
+    )
     return yaml.safe_dump(ont.model_dump(mode="json"), sort_keys=False)
 
 

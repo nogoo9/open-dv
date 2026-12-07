@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import secrets
 from collections.abc import Awaitable, Callable, Mapping, Sequence
-from typing import Final, Protocol, runtime_checkable
+from typing import Final, Literal, Protocol, runtime_checkable
 from uuid import uuid4
 
 from pydantic import ValidationError
@@ -17,6 +17,7 @@ from opendv.models.events import RunStreamEvent
 from opendv.models.grounding_spi import RerankColumnPacket, TableRerankResult
 from opendv.models.policy import STEP4_DEFAULT_BUDGET, HarnessBudget, ModelTier
 from opendv.service.citations import ensure_no_redacted_placeholder
+from opendv.service.workflows._discovery_progress import emit_discovery_progress
 from opendv.service.workflows._grounding_reranker_helpers import (
     build_packet_lookup_indexes,
     build_projected_attribute,
@@ -304,12 +305,20 @@ class AgentHarnessReranker:
         model_tier: ModelTier = "STANDARD_WORKER",
         turn_reserve_fn: Callable[[], Awaitable[bool]] | None = None,
         token_charge_fn: Callable[[int], Awaitable[None]] | None = None,
+        token_source_charge_fn: (
+            Callable[[int, Literal["reported", "estimated"]], Awaitable[None]] | None
+        ) = None,
+        event_sink: RunEventSink | None = None,
+        run_id: str | None = None,
         max_validation_retries: int = 1,
     ) -> None:
         self._harness, self._budget = harness, budget
         self._model_tier: ModelTier = model_tier
         self._turn_reserve_fn = turn_reserve_fn
         self._token_charge_fn = token_charge_fn
+        self._token_source_charge_fn = token_source_charge_fn
+        self._event_sink = event_sink
+        self._run_id = run_id
         self._max_validation_retries = max(0, max_validation_retries)
 
     async def __call__(
@@ -343,15 +352,18 @@ class AgentHarnessReranker:
             try:
                 res = await self._harness.run_turn(
                     AgentTurnRequest(
-                        run_id=f"ground-{uuid4().hex[:12]}", agent_id="grounding-reranker",
+                        run_id=self._run_id or f"ground-{uuid4().hex[:12]}",
+                        agent_id="grounding-reranker",
                         step="step4", prompt=p, system_instructions=sys_p,
                         output_schema=TableRerankResult, model_tier=self._model_tier,
                         budget=self._budget,
                     ),
-                    event_sink=_NOOP_SINK,
+                    event_sink=self._event_sink if self._event_sink is not None else _NOOP_SINK,
                 )
                 if self._token_charge_fn is not None:
                     await self._token_charge_fn(res.total_tokens)
+                if self._token_source_charge_fn is not None:
+                    await self._token_source_charge_fn(res.total_tokens, res.token_count_source)
                 raw = res.structured_output
                 try:
                     parsed = (
@@ -363,7 +375,21 @@ class AgentHarnessReranker:
                     )
                 except ValidationError as exc:
                     raise _aef(f"Invalid TableRerankResult returned by harness: {exc}") from exc
-                return validate_table_rerank_result(packets, parsed)
+                validated = validate_table_rerank_result(packets, parsed)
+                if self._event_sink is not None and self._run_id:
+                    emit_discovery_progress(
+                        self._event_sink,
+                        self._run_id,
+                        phase="phase_b_reranking",
+                        stage=f"Reranked candidate matches for {table_name}",
+                        item_kind="batch",
+                        item_label=table_name,
+                        completed=len(packets),
+                        total=len(packets),
+                        turns_used=res.turns_used,
+                        tokens_used=res.total_tokens,
+                    )
+                return validated
             except OpenDVError as exc:
                 if (
                     exc.error_code == ErrorCode.AGENT_EXECUTION_FAILED

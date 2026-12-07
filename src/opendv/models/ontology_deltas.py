@@ -169,6 +169,7 @@ class UpdateAttributeMetadata(BaseOntologyDeltaOp):
     pii_category: str | None = None
     enum_uri: str | None = None
     standard_property_uri: str | None = None
+    description: str | None = Field(default=None, max_length=512)
 
 
 class AddTableBinding(BaseOntologyDeltaOp):
@@ -320,6 +321,7 @@ class RemoveTableBinding(BaseOntologyDeltaOp):
     source_id: str
     table_id: str
     col_name: str
+    attribute_name: str | None = None
 
 
 class RemoveSourceCitation(BaseOntologyDeltaOp):

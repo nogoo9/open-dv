@@ -2378,6 +2378,155 @@
         "title": "ClearParentConcept",
         "type": "object"
       },
+      "ColumnAccountabilityEntry": {
+        "additionalProperties": false,
+        "description": "Per-column Stage 2 mapping and exclusion accountability status.",
+        "properties": {
+          "col_name": {
+            "title": "Col Name",
+            "type": "string"
+          },
+          "exclusion": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ColumnExclusionSpec"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "mapped_concept_uris": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Mapped Concept Uris",
+            "type": "array"
+          },
+          "mapped_enum_uris": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Mapped Enum Uris",
+            "type": "array"
+          },
+          "mapped_relationship_uris": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Mapped Relationship Uris",
+            "type": "array"
+          },
+          "source_id": {
+            "title": "Source Id",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "MAPPED",
+              "CONFIRMED_EXCLUSION",
+              "SUGGESTED_EXCLUSION",
+              "UNMAPPED"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "suggested_category": {
+            "anyOf": [
+              {
+                "enum": [
+                  "technical_surrogate",
+                  "system_audit_metadata"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Suggested Category"
+          },
+          "suggested_rationale": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Suggested Rationale"
+          },
+          "table_id": {
+            "title": "Table Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source_id",
+          "table_id",
+          "col_name",
+          "state"
+        ],
+        "title": "ColumnAccountabilityEntry",
+        "type": "object"
+      },
+      "ColumnAccountabilityResp": {
+        "additionalProperties": false,
+        "description": "Stage 2 source-column accountability summary and commit gate status.",
+        "properties": {
+          "commit_allowed": {
+            "title": "Commit Allowed",
+            "type": "boolean"
+          },
+          "confirmed_exclusion_count": {
+            "minimum": 0.0,
+            "title": "Confirmed Exclusion Count",
+            "type": "integer"
+          },
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/ColumnAccountabilityEntry"
+            },
+            "title": "Entries",
+            "type": "array"
+          },
+          "freshness": {
+            "$ref": "#/components/schemas/FreshnessEnvelope"
+          },
+          "mapped_count": {
+            "minimum": 0.0,
+            "title": "Mapped Count",
+            "type": "integer"
+          },
+          "suggested_exclusion_count": {
+            "minimum": 0.0,
+            "title": "Suggested Exclusion Count",
+            "type": "integer"
+          },
+          "total_columns": {
+            "minimum": 0.0,
+            "title": "Total Columns",
+            "type": "integer"
+          },
+          "unmapped_count": {
+            "minimum": 0.0,
+            "title": "Unmapped Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "freshness",
+          "commit_allowed",
+          "total_columns",
+          "mapped_count",
+          "confirmed_exclusion_count",
+          "suggested_exclusion_count",
+          "unmapped_count"
+        ],
+        "title": "ColumnAccountabilityResp",
+        "type": "object"
+      },
       "ColumnEvidence": {
         "additionalProperties": false,
         "description": "Input physical/metadata evidence for a single table column.",
@@ -2506,6 +2655,59 @@
           "data_type"
         ],
         "title": "ColumnEvidence",
+        "type": "object"
+      },
+      "ColumnExclusionSpec": {
+        "additionalProperties": false,
+        "description": "Human-confirmed exclusion of a source column from ontology concept mapping.",
+        "properties": {
+          "category": {
+            "description": "Classification category for the excluded column.",
+            "enum": [
+              "technical_surrogate",
+              "system_audit_metadata",
+              "user_excluded"
+            ],
+            "title": "Category",
+            "type": "string"
+          },
+          "col_name": {
+            "description": "Excluded source column name.",
+            "title": "Col Name",
+            "type": "string"
+          },
+          "confirmed_by": {
+            "const": "human",
+            "default": "human",
+            "description": "Confirmation actor; column exclusions require explicit human confirmation.",
+            "title": "Confirmed By",
+            "type": "string"
+          },
+          "rationale": {
+            "description": "Human-confirmed rationale explaining why this column is excluded.",
+            "minLength": 15,
+            "title": "Rationale",
+            "type": "string"
+          },
+          "source_id": {
+            "description": "Source system identifier.",
+            "title": "Source Id",
+            "type": "string"
+          },
+          "table_id": {
+            "description": "Source table identifier.",
+            "title": "Table Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source_id",
+          "table_id",
+          "col_name",
+          "category",
+          "rationale"
+        ],
+        "title": "ColumnExclusionSpec",
         "type": "object"
       },
       "ColumnGroundingResult": {
@@ -3000,6 +3202,17 @@
         "additionalProperties": false,
         "description": "Flattened attribute specification on an ontology concept detail response.",
         "properties": {
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
           "is_business_key": {
             "default": false,
             "title": "Is Business Key",
@@ -3022,6 +3235,15 @@
             "default": true,
             "title": "Nullable",
             "type": "boolean"
+          },
+          "origin": {
+            "default": "committed",
+            "enum": [
+              "committed",
+              "staged"
+            ],
+            "title": "Origin",
+            "type": "string"
           },
           "sql_type_hint": {
             "anyOf": [
@@ -3046,6 +3268,19 @@
         "additionalProperties": false,
         "description": "Conceptual business attribute on a CanonicalBusinessConcept.",
         "properties": {
+          "description": {
+            "anyOf": [
+              {
+                "maxLength": 512,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Optional business description of the attribute.",
+            "title": "Description"
+          },
           "enum_uri": {
             "anyOf": [
               {
@@ -3152,6 +3387,19 @@
         "additionalProperties": false,
         "description": "Conceptual business attribute on a CanonicalBusinessConcept.",
         "properties": {
+          "description": {
+            "anyOf": [
+              {
+                "maxLength": 512,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Optional business description of the attribute.",
+            "title": "Description"
+          },
           "enum_uri": {
             "anyOf": [
               {
@@ -3380,6 +3628,18 @@
         "additionalProperties": false,
         "description": "Source column grounding reference on a concept or staged candidate.",
         "properties": {
+          "attribute_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Optional concept attribute name bound to this source column.",
+            "title": "Attribute Name"
+          },
           "col_name": {
             "description": "Source column name grounded to this concept.",
             "title": "Col Name",
@@ -6194,6 +6454,14 @@
         "additionalProperties": false,
         "description": "Committed or draft Graph A domain ontology.",
         "properties": {
+          "column_exclusions": {
+            "description": "Human-confirmed source column exclusions recorded in Stage 2.",
+            "items": {
+              "$ref": "#/components/schemas/ColumnExclusionSpec"
+            },
+            "title": "Column Exclusions",
+            "type": "array"
+          },
           "concepts": {
             "description": "Canonical Business Concepts in the domain.",
             "items": {
@@ -8630,6 +8898,13 @@
             "title": "Committed Proposal Ids",
             "type": "array"
           },
+          "confirmed_exclusions": {
+            "items": {
+              "$ref": "#/components/schemas/ColumnExclusionSpec"
+            },
+            "title": "Confirmed Exclusions",
+            "type": "array"
+          },
           "dismissed_proposal_ids": {
             "items": {
               "type": "string"
@@ -8912,6 +9187,24 @@
             "title": "Attributes",
             "type": "array"
           },
+          "bm25_score": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bm25 Score"
+          },
+          "candidate_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Candidate Ids",
+            "type": "array"
+          },
           "description": {
             "title": "Description",
             "type": "string"
@@ -8923,8 +9216,44 @@
             "title": "Document Citations",
             "type": "array"
           },
+          "external_mappings": {
+            "items": {
+              "$ref": "#/components/schemas/ExternalMapping-Output"
+            },
+            "title": "External Mappings",
+            "type": "array"
+          },
           "freshness": {
             "$ref": "#/components/schemas/FreshnessEnvelope"
+          },
+          "grounding_path": {
+            "anyOf": [
+              {
+                "enum": [
+                  "PATH_A1",
+                  "PATH_A2",
+                  "PATH_B1",
+                  "PATH_B2"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Grounding Path"
+          },
+          "has_staged_updates": {
+            "default": false,
+            "title": "Has Staged Updates",
+            "type": "boolean"
+          },
+          "mcp_evidence": {
+            "items": {
+              "$ref": "#/components/schemas/ExternalMcpEvidenceRef"
+            },
+            "title": "Mcp Evidence",
+            "type": "array"
           },
           "neighbor_uris": {
             "items": {
@@ -8943,6 +9272,14 @@
           "scoped_yaml": {
             "title": "Scoped Yaml",
             "type": "string"
+          },
+          "staged_ops": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Staged Ops",
+            "type": "array"
           },
           "summary": {
             "$ref": "#/components/schemas/OntologyConceptSummary"
@@ -8996,6 +9333,13 @@
             ],
             "title": "Bkcc"
           },
+          "candidate_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Candidate Ids",
+            "type": "array"
+          },
           "cluster": {
             "title": "Cluster",
             "type": "string"
@@ -9034,6 +9378,11 @@
             ],
             "title": "Grounding Source",
             "type": "string"
+          },
+          "has_staged_updates": {
+            "default": false,
+            "title": "Has Staged Updates",
+            "type": "boolean"
           },
           "is_locked": {
             "title": "Is Locked",
@@ -9183,6 +9532,14 @@
             "title": "Enumeration Name",
             "type": "string"
           },
+          "source_table_bindings": {
+            "description": "Source table/column bindings backing this reference enumeration.",
+            "items": {
+              "$ref": "#/components/schemas/ConceptTableBinding"
+            },
+            "title": "Source Table Bindings",
+            "type": "array"
+          },
           "standard_uri": {
             "anyOf": [
               {
@@ -9237,6 +9594,48 @@
             ],
             "title": "Active Yaml"
           },
+          "draft_approval_status": {
+            "anyOf": [
+              {
+                "enum": [
+                  "PENDING_STEWARD_APPROVAL",
+                  "APPROVED",
+                  "REJECTED"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Draft Approval Status"
+          },
+          "draft_kind": {
+            "anyOf": [
+              {
+                "enum": [
+                  "draft",
+                  "patch"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Draft Kind"
+          },
+          "draft_merged_preview_yaml": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Draft Merged Preview Yaml"
+          },
           "draft_sha256": {
             "anyOf": [
               {
@@ -9261,6 +9660,13 @@
           },
           "freshness": {
             "$ref": "#/components/schemas/FreshnessEnvelope"
+          },
+          "patch_operations": {
+            "items": {
+              "$ref": "#/components/schemas/GlossaryPatchOp"
+            },
+            "title": "Patch Operations",
+            "type": "array"
           },
           "provenance": {
             "enum": [
@@ -9891,6 +10297,13 @@
               }
             ],
             "title": "Base Revision Id"
+          },
+          "confirmed_exclusions": {
+            "items": {
+              "$ref": "#/components/schemas/ColumnExclusionSpec"
+            },
+            "title": "Confirmed Exclusions",
+            "type": "array"
           },
           "operations": {
             "anyOf": [
@@ -12221,6 +12634,17 @@
         "additionalProperties": false,
         "description": "Remove a source table binding from a concept.",
         "properties": {
+          "attribute_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Attribute Name"
+          },
           "col_name": {
             "title": "Col Name",
             "type": "string"
@@ -14579,7 +15003,8 @@
             "enum": [
               "QUARANTINED",
               "WAIVED",
-              "PROMOTED"
+              "PROMOTED",
+              "DISMISSED"
             ],
             "title": "Status",
             "type": "string"
@@ -14948,6 +15373,17 @@
         "additionalProperties": false,
         "description": "Structured table-column binding projected onto an ontology concept.",
         "properties": {
+          "attribute_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Attribute Name"
+          },
           "col_name": {
             "title": "Col Name",
             "type": "string"
@@ -15487,6 +15923,18 @@
             "title": "Concept Uri",
             "type": "string"
           },
+          "description": {
+            "anyOf": [
+              {
+                "maxLength": 512,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
           "enum_uri": {
             "anyOf": [
               {
@@ -15636,6 +16084,18 @@
           "concept_uri": {
             "title": "Concept Uri",
             "type": "string"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "maxLength": 512,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
           },
           "enum_uri": {
             "anyOf": [
@@ -18378,6 +18838,61 @@
         "summary": "Get Ontology Bundle"
       }
     },
+    "/api/v1/projects/{project_id}/ontology/accountability": {
+      "get": {
+        "operationId": "get_ontology_accountability_api_v1_projects__project_id__ontology_accountability_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "wave_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Wave Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ColumnAccountabilityResp"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Ontology Accountability"
+      }
+    },
     "/api/v1/projects/{project_id}/ontology/citations/resolve": {
       "post": {
         "operationId": "resolve_citation_span_api_v1_projects__project_id__ontology_citations_resolve_post",
@@ -18497,7 +19012,8 @@
               "default": "committed",
               "enum": [
                 "committed",
-                "staged"
+                "staged",
+                "all"
               ],
               "title": "Layer",
               "type": "string"

@@ -272,7 +272,10 @@ def lint_ontology_antipatterns(
                 )
 
         if c.concept_name.lower() not in enum_names:
+            bk_attr_names = {a.name for a in c.attributes if a.is_business_key}
             for tb in c.table_bindings:
+                if tb.attribute_name is not None and tb.attribute_name not in bk_attr_names:
+                    continue
                 cp = col_idx.get((tb.table_id, tb.col_name))
                 tp = tbl_idx.get(tb.table_id)
                 is_seq_metric = bool(

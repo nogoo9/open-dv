@@ -205,6 +205,11 @@ afterEach(() => {
 		sseActiveRunId: null,
 		sseBackfillActive: false,
 		pendingNav: null,
+		stage1QueueActiveDetail: null,
+		accountabilityDrawerOpen: false,
+		glossaryState: null,
+		discoveryProgress: null,
+		milestoneEvents: [],
 		ontologyState: createInitialOntologyState(),
 	});
 	win.history.replaceState(null, "", "/");
@@ -883,6 +888,32 @@ describe("ProblemDetails, Readiness, Step 7 Gate & Thin-Client Guards", () => {
 		expect(
 			useProjectStore.getState().settingsDraft?.trusted_workspaces?.length,
 		).toBe(1);
+
+		// step4HoldAnswers dirty flag & stage1QueueActiveDetail discard reset
+		useProjectStore.getState().setStage1QueueActiveDetail({
+			type: "urn:opendv:error:project-job-active",
+			title: "Stage 1 Active",
+			status: 409,
+			detail: "OCR busy",
+			error_code: "PROJECT_JOB_ACTIVE",
+			category: "Preconditions",
+			waivable: false,
+			rationale_required: false,
+			instance: null,
+			run_id: null,
+			diagnostics: [],
+			defect_report: null,
+			remediation: null,
+			context: { reason: "stage1_queue_active" },
+		});
+		useProjectStore.getState().setDirtyFlag("step4HoldAnswers", true);
+		expect(useProjectStore.getState().isDirty()).toBe(true);
+		expect(useProjectStore.getState().navigate("/projects/p-fast/vault")).toBe(
+			false,
+		);
+		useProjectStore.getState().confirmPendingNav();
+		expect(useProjectStore.getState().isDirty()).toBe(false);
+		expect(useProjectStore.getState().stage1QueueActiveDetail).toBeNull();
 	});
 
 	test("validates IDs, 12 upload extensions, 11 targets, Databricks host, and guided jargon regex", () => {

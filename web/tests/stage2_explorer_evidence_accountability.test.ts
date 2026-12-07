@@ -1,0 +1,1036 @@
+import { afterEach, describe, expect, test } from "bun:test";
+import { Window } from "happy-dom";
+
+const win = new Window({ url: "http://127.0.0.1:8420/" });
+class StubResizeObserver {
+	observe() {}
+	unobserve() {}
+	disconnect() {}
+}
+const stubRaf = (cb: FrameRequestCallback) =>
+	setTimeout(() => cb(Date.now()), 0) as unknown as number;
+const stubCaf = (id: number) => clearTimeout(id);
+Object.assign(win, {
+	ResizeObserver: StubResizeObserver,
+	requestAnimationFrame: stubRaf,
+	cancelAnimationFrame: stubCaf,
+});
+Object.assign(globalThis, {
+	window: win,
+	document: win.document,
+	navigator: win.navigator,
+	location: win.location,
+	history: win.history,
+	HTMLElement: win.HTMLElement,
+	HTMLInputElement: win.HTMLInputElement,
+	HTMLTextAreaElement: win.HTMLTextAreaElement,
+	HTMLSelectElement: win.HTMLSelectElement,
+	HTMLButtonElement: win.HTMLButtonElement,
+	HTMLFormElement: win.HTMLFormElement,
+	HTMLDialogElement: win.HTMLDialogElement,
+	Element: win.Element,
+	Node: win.Node,
+	Event: win.Event,
+	CustomEvent: win.CustomEvent,
+	MouseEvent: win.MouseEvent,
+	KeyboardEvent: win.KeyboardEvent,
+	PopStateEvent: win.PopStateEvent,
+	ResizeObserver: StubResizeObserver,
+	requestAnimationFrame: stubRaf,
+	cancelAnimationFrame: stubCaf,
+	IS_REACT_ACT_ENVIRONMENT: true,
+});
+
+if (typeof win.HTMLDialogElement !== "undefined") {
+	const proto = win.HTMLDialogElement.prototype as unknown as {
+		open: boolean;
+		returnValue: string;
+		showModal?: () => void;
+		close?: () => void;
+	};
+	proto.showModal ??= function (this: {
+		setAttribute: (k: string, v: string) => void;
+		open: boolean;
+	}) {
+		this.open = true;
+		this.setAttribute("open", "");
+	};
+	proto.close ??= function (this: {
+		removeAttribute: (k: string) => void;
+		open: boolean;
+	}) {
+		this.open = false;
+		this.removeAttribute("open");
+	};
+}
+
+const React = await import("react");
+const { createElement } = React;
+const { flushSync } = await import("react-dom");
+const { createRoot } = await import("react-dom/client");
+const {
+	countUnsavedOntologyEdits,
+	createInitialDirtyFlags,
+	createInitialOntologyState,
+	useProjectStore,
+} = await import("../src/store/projectStore");
+const { OntologyExplorerTab } = await import(
+	"../src/components/OntologyExplorerTab"
+);
+const {
+	ConceptAttributeInspector,
+	buildNextStateWithDescriptionEdit,
+	canonicalJson,
+	deriveConceptStatusBadges,
+	formatLogicalType,
+} = await import("../src/components/ConceptAttributeInspector");
+const { ViewErrorBoundary } = await import(
+	"../src/components/ViewErrorBoundary"
+);
+const { ExtractedEvidenceTab } = await import(
+	"../src/components/ExtractedEvidenceTab"
+);
+const { ColumnAccountabilityPanel } = await import(
+	"../src/components/ColumnAccountabilityPanel"
+);
+const { BusinessConceptsPage } = await import(
+	"../src/pages/BusinessConceptsPage"
+);
+
+import type {
+	ColumnAccountabilityResp,
+	FreshnessEnvelope,
+	OntologyConceptDetailResp,
+	OntologyConceptSummary,
+	ProjectState,
+} from "../src/api/openapi";
+
+const origFetch = globalThis.fetch;
+
+const mkFreshness = (revId: string | null = null): FreshnessEnvelope => ({
+	project_id: "custody-w1",
+	wave_id: "wave-1",
+	wave_status: "OPEN",
+	sources_fingerprint: "fp-1",
+	elapsed_ms: 10,
+	is_stale: false,
+	stale_reasons: [],
+	ontology_rev_id: revId,
+	vault_ir_rev_id: null,
+});
+
+const mkProject = (over: Partial<ProjectState> = {}): ProjectState => ({
+	project_id: "custody-w1",
+	domain_namespace: "custody_ops",
+	active_ontology_rev_id: null,
+	open_wave_id: null,
+	latest_sealed_wave_id: null,
+	active_vault_ir_rev_id: null,
+	has_active_lease: false,
+	source_count: 1,
+	table_count: 2,
+	created_at: "2026-12-01T00:00:00Z",
+	updated_at: "2026-12-01T00:00:00Z",
+	settings_snapshot: {
+		harness_provider: "agy",
+		cegar_policy: "balanced",
+		v7_critic_tier: "FRONTIER_CRITIC",
+		dbt_sql_dialect: "duckdb",
+		discovery_mode: "incremental_new",
+		domain_mode: "arbitrary",
+		secret_precedence: "store_first",
+		proving_sample_rows: 200,
+		real_row_proving: true,
+		max_turns: null,
+		max_tokens: null,
+		timeout_seconds: null,
+	},
+	...over,
+});
+
+const mkSummary = (
+	over: Partial<OntologyConceptSummary> = {},
+): OntologyConceptSummary => ({
+	concept_uri: "urn:opendv:custody_ops:Account",
+	concept_name: "Account",
+	key_tier: "TIER_2_ENTERPRISE_SOR",
+	grounding_source: "glossary",
+	cluster: "Core",
+	attr_count: 2,
+	rel_count: 0,
+	binding_count: 2,
+	is_locked: false,
+	layer: "committed",
+	has_staged_updates: false,
+	candidate_ids: [],
+	source_origin: "structured",
+	...over,
+});
+
+const mkDetail = (
+	summary: OntologyConceptSummary,
+	over: Partial<OntologyConceptDetailResp> = {},
+): OntologyConceptDetailResp => ({
+	summary,
+	description: `${summary.concept_name} business definition`,
+	synonyms: [],
+	attributes: [
+		{
+			name: "account_id",
+			logical_type: "STRING",
+			is_business_key: true,
+			is_pii: false,
+			nullable: false,
+			description: "Primary custodian account identifier",
+			origin: summary.layer,
+		},
+		{
+			name: "as_of_date",
+			logical_type: "DATE",
+			is_business_key: true,
+			is_pii: false,
+			nullable: false,
+			description: "Reporting valuation date",
+			origin: "staged",
+		},
+	],
+	relationships: [],
+	table_bindings: [
+		{
+			source_id: "src-1",
+			table_id: "positions",
+			col_name: "acct_id",
+			attribute_name: "account_id",
+			match_confidence: "exact_column",
+		},
+		{
+			source_id: "src-1",
+			table_id: "positions",
+			col_name: "val_dt",
+			attribute_name: "as_of_date",
+			match_confidence: "exact_column",
+		},
+	],
+	document_citations: [],
+	neighbor_uris: [],
+	scoped_yaml: `concept_name: ${summary.concept_name}\n`,
+	candidate_ids: summary.candidate_ids ?? [],
+	staged_ops: [],
+	has_staged_updates: summary.has_staged_updates,
+	freshness: mkFreshness(),
+	...over,
+});
+
+function mount(node: React.ReactElement) {
+	const container = win.document.createElement("div");
+	win.document.body.appendChild(container);
+	const root = createRoot(container as unknown as Element);
+	flushSync(() => root.render(node));
+	return {
+		container,
+		rerender: (next: React.ReactElement) => flushSync(() => root.render(next)),
+		unmount: () => {
+			flushSync(() => root.unmount());
+			container.remove();
+		},
+	};
+}
+
+async function flushUntil(pred: () => boolean, maxMs = 800) {
+	const deadline = Date.now() + maxMs;
+	while (!pred() && Date.now() < deadline) {
+		await new Promise((r) => setTimeout(r, 15));
+	}
+}
+type HappyEl = ReturnType<typeof win.document.createElement>;
+const findBtn = (root: HappyEl, text: string, exact = false) =>
+	Array.from(root.querySelectorAll("button")).find((b) =>
+		exact ? b.textContent?.trim() === text : b.textContent?.includes(text),
+	) as unknown as HTMLButtonElement | undefined;
+
+const setCtrlVal = (
+	el: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement,
+	val: string,
+) => {
+	const proto =
+		el.tagName === "TEXTAREA"
+			? win.HTMLTextAreaElement.prototype
+			: el.tagName === "SELECT"
+				? win.HTMLSelectElement.prototype
+				: win.HTMLInputElement.prototype;
+	Object.getOwnPropertyDescriptor(proto, "value")?.set?.call(el, val);
+	el.dispatchEvent(
+		new win.Event("input", { bubbles: true }) as unknown as Event,
+	);
+	el.dispatchEvent(
+		new win.Event("change", { bubbles: true }) as unknown as Event,
+	);
+};
+
+afterEach(() => {
+	globalThis.fetch = origFetch;
+	useProjectStore.getState().abortRunSse();
+	useProjectStore.getState().applyDiscardReset();
+	useProjectStore.setState({
+		currentUrl: "/",
+		activeProject: null,
+		ontologyBundle: null,
+		visibilityRefreshTick: 0,
+		accountabilityDrawerOpen: false,
+		dirtyFlags: createInitialDirtyFlags(),
+		ontologyState: createInitialOntologyState(),
+	});
+	win.document.body.innerHTML = "";
+});
+
+describe("Stage 2 Explorer layer='all', ExtractedEvidenceTree, Inspector & Accountability Gate", () => {
+	test("OntologyExplorerTab queries layer='all', renders all 6 status badges, and omits EvidencePreviewPane for structured-only concepts", async () => {
+		const committedSum = mkSummary({
+			concept_uri: "urn:opendv:custody_ops:Account",
+			concept_name: "Account",
+			layer: "committed",
+			has_staged_updates: false,
+		});
+		const stagedSum = mkSummary({
+			concept_uri: "urn:opendv:custody_ops:Settlement",
+			concept_name: "Settlement",
+			layer: "staged",
+			grounding_source: "inferred",
+			candidate_ids: ["cand-settle"],
+		});
+		const mixedSum = mkSummary({
+			concept_uri: "urn:opendv:custody_ops:Portfolio",
+			concept_name: "Portfolio",
+			layer: "committed",
+			has_staged_updates: true,
+			candidate_ids: ["cand-port-upd"],
+		});
+
+		const fetched: string[] = [];
+		globalThis.fetch = (async (input: RequestInfo | URL) => {
+			const url = String(input);
+			fetched.push(url);
+			if (url.includes("/ontology/concepts?")) {
+				return new Response(
+					JSON.stringify({
+						items: [committedSum, stagedSum, mixedSum],
+						page: {
+							limit: 50,
+							offset: 0,
+							total: 3,
+							has_more: false,
+							facets: { cluster: { Core: 3 } },
+						},
+						freshness: mkFreshness(),
+					}),
+				);
+			}
+			if (url.includes("/ontology/concepts/")) {
+				const target = url.includes("Settlement")
+					? stagedSum
+					: url.includes("Portfolio")
+						? mixedSum
+						: committedSum;
+				return new Response(JSON.stringify(mkDetail(target)));
+			}
+			return new Response("{}");
+		}) as unknown as typeof fetch;
+
+		// Pre-populate queued accept, dismiss, and unsaved edit in ontologyState
+		useProjectStore.setState({
+			ontologyState: {
+				...createInitialOntologyState(),
+				committedProposalIds: ["cand-settle"],
+				dismissedProposalIds: ["cand-port-upd"],
+				pendingOps: [
+					{
+						op_type: "SetDescription",
+						concept_uri: committedSum.concept_uri,
+						description: "Edited account def",
+						rationale: "Edit",
+					},
+				],
+			},
+		});
+
+		const state = useProjectStore.getState().ontologyState;
+		expect(
+			deriveConceptStatusBadges(committedSum, state).map((b) => b.label),
+		).toEqual(["Committed", "Unsaved Edit"]);
+		expect(
+			deriveConceptStatusBadges(stagedSum, state).map((b) => b.label),
+		).toEqual(["Staged", "Queued Accept"]);
+		expect(
+			deriveConceptStatusBadges(mixedSum, state).map((b) => b.label),
+		).toEqual(["Committed + Staged", "Queued Dismiss"]);
+
+		let selectedUri: string | null = committedSum.concept_uri;
+		const m = mount(
+			createElement(OntologyExplorerTab, {
+				projectId: "custody-w1",
+				selectedUri,
+				onSelectUri: (u: string | null) => {
+					selectedUri = u;
+				},
+			}),
+		);
+		await flushUntil(
+			() => m.container.textContent?.includes("Settlement") ?? false,
+		);
+
+		expect(fetched.some((u) => u.includes("layer=all"))).toBe(true);
+		expect(m.container.textContent).toContain("Committed");
+		expect(m.container.textContent).toContain("Staged");
+		expect(m.container.textContent).toContain("Committed + Staged");
+		expect(m.container.textContent).toContain("Queued Accept");
+		expect(m.container.textContent).toContain("Queued Dismiss");
+		expect(m.container.textContent).toContain("Unsaved Edit");
+
+		// Structured-only Bindings & Citations omits EvidencePreviewPane and makes zero citation calls
+		const bindingsTab = findBtn(m.container, "Bindings & Citations", true);
+		flushSync(() => bindingsTab?.click());
+		await flushUntil(
+			() =>
+				m.container.textContent?.includes(
+					"No document citations (structured-only source).",
+				) ?? false,
+		);
+		expect(m.container.textContent).toContain("positions.acct_id → account_id");
+		expect(fetched.some((u) => u.includes("/ontology/citations/resolve"))).toBe(
+			false,
+		);
+		expect(fetched.some((u) => u.includes("/evidence/documents/"))).toBe(false);
+		m.unmount();
+	});
+
+	test("auto-prepend on staged-only concept/attribute description edits deduplicates by canonicalJson and ConceptAttributeInspector renders composite BK + attribute descriptions", () => {
+		const stagedSummary = mkSummary({
+			concept_uri: "urn:opendv:custody_ops:MarginCall",
+			concept_name: "MarginCall",
+			layer: "staged",
+			bkcc: "PRIME_BROKER",
+			candidate_ids: ["cand-mc"],
+		});
+		const stagedOp1 = {
+			op_type: "AddConcept" as const,
+			concept_uri: stagedSummary.concept_uri,
+			concept_name: "MarginCall",
+			description: "Initial staged margin call",
+			key_authority_tier: "TIER_2_ENTERPRISE_SOR" as const,
+			rationale: "Staged extraction",
+		};
+		const stagedDetail = mkDetail(stagedSummary, {
+			staged_ops: [stagedOp1 as unknown as Record<string, unknown>],
+		});
+
+		// canonicalJson sorts object keys deterministically
+		expect(canonicalJson({ b: 2, a: { d: 4, c: 3 } })).toBe(
+			canonicalJson({ a: { c: 3, d: 4 }, b: 2 }),
+		);
+
+		// Pre-seed equivalent stagedOp with reordered keys -> must deduplicate instead of duplicating
+		const reorderedExisting = {
+			rationale: "Staged extraction",
+			key_authority_tier: "TIER_2_ENTERPRISE_SOR",
+			description: "Initial staged margin call",
+			concept_name: "MarginCall",
+			concept_uri: stagedSummary.concept_uri,
+			op_type: "AddConcept",
+		} as unknown as typeof stagedOp1;
+
+		const next = buildNextStateWithDescriptionEdit(
+			{
+				...createInitialOntologyState(),
+				pendingOps: [reorderedExisting],
+				dismissedProposalIds: ["cand-mc"],
+			},
+			{
+				detail: stagedDetail,
+				autoPrependStaged: true,
+				editOp: {
+					op_type: "SetDescription",
+					concept_uri: stagedSummary.concept_uri,
+					description: "Steward refined margin call",
+					rationale: "Steward edit",
+				},
+			},
+		);
+		expect(next.pendingOps.length).toBe(2);
+		expect(next.pendingOps[1]?.op_type).toBe("SetDescription");
+		expect(next.committedProposalIds).toEqual(["cand-mc"]);
+		expect(next.dismissedProposalIds).toEqual([]);
+
+		// ConceptAttributeInspector overview + edit mode
+		useProjectStore.setState({
+			ontologyState: {
+				...createInitialOntologyState(),
+				selectedConceptUri: stagedSummary.concept_uri,
+				selectedAttributeName: "as_of_date",
+			},
+		});
+		const m = mount(
+			createElement(ConceptAttributeInspector, {
+				detail: stagedDetail,
+				mode: "overview",
+			}),
+		);
+		expect(m.container.textContent).toContain("Ordered Composite PK (2 cols)");
+		expect(m.container.textContent).toContain(
+			"Collision Scope (BKCC): PRIME_BROKER",
+		);
+		expect(m.container.textContent).toContain("BK #1");
+		expect(m.container.textContent).toContain("BK #2");
+		expect(m.container.textContent).toContain("Reporting valuation date");
+
+		// Switch to edit mode & queue attribute description edit -> auto-prepends AddConcept + appends UpdateAttributeMetadata
+		m.rerender(
+			createElement(ConceptAttributeInspector, {
+				detail: stagedDetail,
+				mode: "edit",
+			}),
+		);
+		const textareas = Array.from(
+			m.container.querySelectorAll("textarea"),
+		) as unknown as HTMLTextAreaElement[];
+		expect(textareas.length).toBe(2);
+		flushSync(() =>
+			setCtrlVal(
+				textareas[1] as HTMLTextAreaElement,
+				"NAV valuation cut-off date",
+			),
+		);
+		const queueAttrBtn = findBtn(
+			m.container,
+			"Queue Attribute Description Edit",
+		);
+		flushSync(() => queueAttrBtn?.click());
+
+		const ops = useProjectStore.getState().ontologyState.pendingOps;
+		expect(ops.map((o) => o.op_type)).toEqual([
+			"AddConcept",
+			"UpdateAttributeMetadata",
+		]);
+		expect(
+			useProjectStore.getState().ontologyState.committedProposalIds,
+		).toEqual(["cand-mc"]);
+		m.unmount();
+	});
+
+	test("ExtractedEvidenceTree syncs Concept->Attributes click inspection with Zustand, caches getOntologyConceptDetail, and omits EvidencePreviewPane when structured-only", async () => {
+		const stagedSum = mkSummary({
+			concept_uri: "urn:opendv:custody_ops:Collateral",
+			concept_name: "Collateral",
+			layer: "staged",
+			grounding_source: "glossary",
+			confidence_tier: "HIGH_CONFIDENCE",
+			candidate_ids: ["cand-collat"],
+		});
+		const stagedOp = {
+			op_type: "AddConcept" as const,
+			concept_uri: stagedSum.concept_uri,
+			concept_name: "Collateral",
+			description: "Pledged collateral",
+			key_authority_tier: "TIER_2_ENTERPRISE_SOR" as const,
+			rationale: "Staged",
+		};
+		const detail = mkDetail(stagedSum, {
+			staged_ops: [stagedOp as unknown as Record<string, unknown>],
+			document_citations: [],
+		});
+
+		let detailFetchCount = 0;
+		globalThis.fetch = (async (input: RequestInfo | URL) => {
+			const url = String(input);
+			if (url.includes("/ontology/concepts?")) {
+				return new Response(
+					JSON.stringify({
+						items: [stagedSum],
+						page: { limit: 50, offset: 0, total: 1, has_more: false },
+						freshness: mkFreshness(),
+					}),
+				);
+			}
+			if (url.includes("/ontology/concepts/")) {
+				detailFetchCount += 1;
+				return new Response(JSON.stringify(detail));
+			}
+			return new Response("{}");
+		}) as unknown as typeof fetch;
+
+		const m = mount(
+			createElement(ExtractedEvidenceTab, { projectId: "custody-w1" }),
+		);
+		await flushUntil(
+			() => m.container.textContent?.includes("Collateral") ?? false,
+		);
+		await flushUntil(() => detailFetchCount === 1);
+
+		// Expand concept -> lazy detail already cached, must NOT trigger extra fetch
+		const expandBtn = m.container.querySelector(
+			'button[aria-label="Expand Collateral"]',
+		) as unknown as HTMLButtonElement;
+		expect(expandBtn).toBeTruthy();
+		flushSync(() => expandBtn.click());
+		await flushUntil(
+			() => m.container.textContent?.includes("as_of_date") ?? false,
+		);
+		expect(detailFetchCount).toBe(1);
+
+		// Collapse & re-expand -> still cached (detailFetchCount remains 1)
+		flushSync(() => expandBtn.click());
+		flushSync(() => expandBtn.click());
+		expect(detailFetchCount).toBe(1);
+
+		// Click attribute inside expanded tree -> updates Zustand selectedAttributeName & inspector header
+		const attrBtn = findBtn(m.container, "as_of_date");
+		expect(attrBtn).toBeTruthy();
+		flushSync(() => attrBtn?.click());
+		expect(useProjectStore.getState().ontologyState.selectedConceptUri).toBe(
+			stagedSum.concept_uri,
+		);
+		expect(useProjectStore.getState().ontologyState.selectedAttributeName).toBe(
+			"as_of_date",
+		);
+		expect(m.container.textContent).toContain("Collateral · as_of_date");
+		expect(m.container.textContent).toContain("positions.val_dt → as_of_date");
+		expect(m.container.textContent).not.toContain("Verbatim Quoted Passages");
+
+		// Queue Steward-Edited Description for the selected attribute
+		const descTa = m.container.querySelector(
+			"textarea",
+		) as unknown as HTMLTextAreaElement;
+		flushSync(() => setCtrlVal(descTa, "Collateral mark-to-market date"));
+		flushSync(() =>
+			findBtn(m.container, "Queue Attribute Description Edit")?.click(),
+		);
+		expect(
+			useProjectStore
+				.getState()
+				.ontologyState.pendingOps.some(
+					(o) =>
+						o.op_type === "UpdateAttributeMetadata" &&
+						o.attribute_name === "as_of_date" &&
+						o.description === "Collateral mark-to-market date",
+				),
+		).toBe(true);
+
+		// Dismiss then Accept syncs Zustand dismissedProposalIds / committedProposalIds
+		const dismissBtn = findBtn(m.container, "Dismiss", true);
+		flushSync(() => dismissBtn?.click());
+		await flushUntil(() =>
+			useProjectStore
+				.getState()
+				.ontologyState.dismissedProposalIds.includes("cand-collat"),
+		);
+		expect(m.container.textContent).toContain("Queued Dismiss");
+
+		const acceptBtn = findBtn(m.container, "Accept", true);
+		flushSync(() => acceptBtn?.click());
+		await flushUntil(() =>
+			useProjectStore
+				.getState()
+				.ontologyState.committedProposalIds.includes("cand-collat"),
+		);
+		expect(
+			useProjectStore
+				.getState()
+				.ontologyState.dismissedProposalIds.includes("cand-collat"),
+		).toBe(false);
+		expect(m.container.textContent).toContain("Queued Accept");
+
+		// visibilityRefreshTick invalidates lazy detail cache
+		flushSync(() => useProjectStore.getState().bumpVisibilityRefresh());
+		await flushUntil(() => detailFetchCount === 2);
+		m.unmount();
+	});
+
+	test("ColumnAccountabilityPanel pre-selects suggestions without mutating confirmedExclusions until Confirm Selected Exclusions (N) is clicked, and BusinessConceptsPage falls back to base_revision_id='genesis'", async () => {
+		const accResp: ColumnAccountabilityResp = {
+			total_columns: 4,
+			mapped_count: 1,
+			confirmed_exclusion_count: 0,
+			suggested_exclusion_count: 2,
+			unmapped_count: 1,
+			commit_allowed: false,
+			entries: [
+				{
+					source_id: "src-1",
+					table_id: "positions",
+					col_name: "acct_id",
+					state: "MAPPED",
+					mapped_concept_uris: ["urn:opendv:custody_ops:Account"],
+				},
+				{
+					source_id: "src-1",
+					table_id: "positions",
+					col_name: "etl_batch_id",
+					state: "SUGGESTED_EXCLUSION",
+					suggested_category: "system_audit_metadata",
+					suggested_rationale:
+						"ETL ingestion batch identifier excluded from business ontology.",
+				},
+				{
+					source_id: "src-1",
+					table_id: "positions",
+					col_name: "row_surrogate_sk",
+					state: "SUGGESTED_EXCLUSION",
+					suggested_category: "technical_surrogate",
+					suggested_rationale: "Database synthetic surrogate sequence key.",
+				},
+				{
+					source_id: "src-1",
+					table_id: "positions",
+					col_name: "custody_flag",
+					state: "UNMAPPED",
+				},
+			],
+			freshness: mkFreshness(),
+		};
+
+		const capturedValidateBodies: Record<string, unknown>[] = [];
+		const capturedCommitBodies: Record<string, unknown>[] = [];
+
+		globalThis.fetch = (async (
+			input: RequestInfo | URL,
+			init?: RequestInit,
+		) => {
+			const url = String(input);
+			if (url.includes("/ontology/accountability")) {
+				return new Response(JSON.stringify(accResp));
+			}
+			if (url.includes("/ontology/concepts?")) {
+				return new Response(
+					JSON.stringify({
+						items: [],
+						page: { limit: 50, offset: 0, total: 0, has_more: false },
+						freshness: mkFreshness(),
+					}),
+				);
+			}
+			if (url.endsWith("/ontology/validate") && init?.method === "POST") {
+				capturedValidateBodies.push(
+					JSON.parse(String(init.body)) as Record<string, unknown>,
+				);
+				return new Response(
+					JSON.stringify({ valid: true, diagnostics: [], proposed_bump: null }),
+				);
+			}
+			if (url.endsWith("/ontology/commit") && init?.method === "POST") {
+				capturedCommitBodies.push(
+					JSON.parse(String(init.body)) as Record<string, unknown>,
+				);
+				return new Response(
+					JSON.stringify({
+						revision_id: "ont-0.1.0-genesis",
+						ontology_version: "0.1.0",
+						committed_at: "2026-12-01T00:10:00Z",
+						rationale: "Committed",
+					}),
+				);
+			}
+			if (url.endsWith("/projects/custody-w1")) {
+				return new Response(
+					JSON.stringify(
+						mkProject({ active_ontology_rev_id: "ont-0.1.0-genesis" }),
+					),
+				);
+			}
+			return new Response("{}");
+		}) as unknown as typeof fetch;
+
+		useProjectStore.setState({
+			currentUrl: "/projects/custody-w1/concepts?tab=explorer",
+			activeProject: mkProject({ active_ontology_rev_id: null }),
+			accountabilityDrawerOpen: true,
+			ontologyState: {
+				...createInitialOntologyState(),
+				base_revision_id: null,
+				pendingOps: [
+					{
+						op_type: "AddTableBinding",
+						concept_uri: "urn:opendv:custody_ops:Account",
+						binding: {
+							source_id: "src-1",
+							table_id: "positions",
+							col_name: "custody_flag",
+							attribute_name: "custody_flag",
+						},
+						rationale: "Map remaining column",
+					},
+				],
+			},
+		});
+
+		expect(
+			countUnsavedOntologyEdits({
+				...createInitialOntologyState(),
+				pendingOps: [
+					{
+						op_type: "AddConcept",
+						concept_uri: "urn:opendv:custody_ops:Settlement",
+						concept_name: "Settlement",
+						description: "Trade settlement",
+						key_authority_tier: "TIER_2_ENTERPRISE_SOR",
+						rationale: "Staged extraction",
+					},
+				],
+				committedProposalIds: ["cand-settle"],
+			}),
+		).toBe(1);
+		expect(
+			countUnsavedOntologyEdits({
+				...createInitialOntologyState(),
+				committedProposalIds: ["cand-op-less"],
+			}),
+		).toBe(1);
+		expect(
+			countUnsavedOntologyEdits({
+				...createInitialOntologyState(),
+				dismissedProposalIds: ["cand-settle"],
+			}),
+		).toBe(1);
+
+		const m = mount(createElement(BusinessConceptsPage));
+		await flushUntil(
+			() =>
+				m.container.textContent?.includes("Pending Your Confirmation (2)") ??
+				false,
+		);
+		expect(m.container.textContent).toContain("1 unsaved edit(s)");
+
+		// All 2 suggested exclusions pre-selected, yet confirmedExclusions must STILL be empty
+		const checkboxes = Array.from(
+			m.container.querySelectorAll('dialog input[type="checkbox"]'),
+		) as unknown as HTMLInputElement[];
+		expect(checkboxes.length).toBe(2);
+		expect(checkboxes.every((c) => c.checked)).toBe(true);
+		expect(
+			useProjectStore.getState().ontologyState.confirmedExclusions.length,
+		).toBe(0);
+		expect(m.container.textContent).toContain(
+			"Confirm Selected Exclusions (2)",
+		);
+		// Client overlay already maps custody_flag via pendingOps AddTableBinding -> Zero unmapped!
+		expect(m.container.textContent).toContain("Unmapped: 0");
+
+		// Uncheck second suggestion -> button updates to (1)
+		flushSync(() => checkboxes[1]?.click());
+		expect(m.container.textContent).toContain(
+			"Confirm Selected Exclusions (1)",
+		);
+
+		// Confirm Selected Exclusions (1) -> promotes only etl_batch_id into confirmedExclusions
+		const confirmBtn = findBtn(m.container, "Confirm Selected Exclusions (1)");
+		flushSync(() => confirmBtn?.click());
+		const confirmed =
+			useProjectStore.getState().ontologyState.confirmedExclusions;
+		expect(confirmed.length).toBe(1);
+		expect(confirmed[0]?.col_name).toBe("etl_batch_id");
+		expect(m.container.textContent).toContain("Confirmed Exclusions (1)");
+
+		// Undo removes it back; re-confirm all 2
+		flushSync(() => findBtn(m.container, "Undo", true)?.click());
+		expect(
+			useProjectStore.getState().ontologyState.confirmedExclusions.length,
+		).toBe(0);
+
+		const checkboxesAfterUndo = Array.from(
+			m.container.querySelectorAll('dialog input[type="checkbox"]'),
+		) as unknown as HTMLInputElement[];
+		flushSync(() => checkboxesAfterUndo[1]?.click());
+		flushSync(() =>
+			findBtn(m.container, "Confirm Selected Exclusions (2)")?.click(),
+		);
+		expect(
+			useProjectStore.getState().ontologyState.confirmedExclusions.length,
+		).toBe(2);
+		expect(m.container.textContent).toContain("Ready to validate and save.");
+
+		// Close drawer & click Validate & Save -> Genesis v0.0.0 sends base_revision_id="genesis"
+		flushSync(() => findBtn(m.container, "Close", true)?.click());
+		const saveBtn = findBtn(m.container, "Validate & Save");
+		expect(saveBtn).toBeTruthy();
+		flushSync(() => saveBtn?.click());
+		await flushUntil(() => capturedCommitBodies.length === 1);
+
+		expect(capturedValidateBodies[0]?.base_revision_id).toBe("genesis");
+		expect(capturedCommitBodies[0]?.base_revision_id).toBe("genesis");
+		expect(
+			(capturedCommitBodies[0]?.confirmed_exclusions as unknown[]).length,
+		).toBe(2);
+		m.unmount();
+		expect(typeof ColumnAccountabilityPanel).toBe("function");
+	});
+
+	test("Regression: structured DecimalType/ArrayType/MapType logical_type objects render cleanly in Explorer, Edit & ExtractedEvidenceTree, and ViewErrorBoundary isolates render faults", async () => {
+		expect(formatLogicalType("INT32")).toBe("INT32");
+		expect(
+			formatLogicalType({ kind: "DECIMAL", precision: 38, scale: 10 }),
+		).toBe("DECIMAL(38,10)");
+		expect(
+			formatLogicalType({ kind: "ARRAY", element_type: "UTF8_STRING" }),
+		).toBe("ARRAY<UTF8_STRING>");
+		expect(
+			formatLogicalType({
+				kind: "MAP",
+				key_type: "UTF8_STRING",
+				value_type: { kind: "DECIMAL", precision: 18, scale: 4 },
+			}),
+		).toBe("MAP<UTF8_STRING, DECIMAL(18,4)>");
+		expect(formatLogicalType(null)).toBe("UTF8_STRING");
+
+		const holdingSum = mkSummary({
+			concept_uri: "urn:opendv:asset_management:13fholding",
+			concept_name: "13fHolding",
+			layer: "staged",
+			grounding_source: "glossary",
+			has_staged_updates: true,
+			attr_count: 3,
+			candidate_ids: ["cand-13f"],
+		});
+		const holdingDetail = mkDetail(holdingSum, {
+			attributes: [
+				{
+					name: "holding_id",
+					logical_type: "UTF8_STRING",
+					is_business_key: true,
+					is_pii: false,
+					nullable: false,
+					description: null,
+					origin: "staged",
+				},
+				{
+					name: "market_value_usd",
+					// Real API payload shape seen in uat-real-am when UpdateAttributeMetadata carries DecimalType
+					logical_type: {
+						kind: "DECIMAL",
+						precision: 38,
+						scale: 10,
+					} as unknown as string,
+					is_business_key: false,
+					is_pii: false,
+					nullable: false,
+					description: null,
+					origin: "staged",
+				},
+				{
+					name: "tag_weights",
+					logical_type: {
+						kind: "MAP",
+						key_type: "UTF8_STRING",
+						value_type: { kind: "DECIMAL", precision: 10, scale: 2 },
+					} as unknown as string,
+					is_business_key: false,
+					is_pii: false,
+					nullable: true,
+					description: null,
+					origin: "staged",
+				},
+			],
+		});
+
+		globalThis.fetch = (async (input: RequestInfo | URL) => {
+			const url = String(input);
+			if (url.includes("/ontology/concepts?")) {
+				return new Response(
+					JSON.stringify({
+						items: [holdingSum],
+						page: {
+							limit: 50,
+							offset: 0,
+							total: 1,
+							has_more: false,
+							facets: { cluster: { "Holdings 13F": 1 } },
+						},
+						freshness: mkFreshness(),
+					}),
+				);
+			}
+			if (url.includes("/ontology/concepts/")) {
+				return new Response(JSON.stringify(holdingDetail));
+			}
+			return new Response("{}");
+		}) as unknown as typeof fetch;
+
+		let selected: string | null = null;
+		const expM = mount(
+			createElement(OntologyExplorerTab, {
+				projectId: "uat-real-am",
+				selectedUri: selected,
+				onSelectUri: (u: string | null) => {
+					selected = u;
+				},
+			}),
+		);
+		await flushUntil(
+			() => expM.container.textContent?.includes("market_value_usd") ?? false,
+		);
+		expect(expM.container.textContent).toContain("DECIMAL(38,10)");
+		expect(expM.container.textContent).toContain(
+			"MAP<UTF8_STRING, DECIMAL(10,2)>",
+		);
+
+		// Edit tab option label must also format structured logical_type without throwing
+		flushSync(() => findBtn(expM.container, "Edit", true)?.click());
+		expect(expM.container.textContent).toContain(
+			"market_value_usd (DECIMAL(38,10))",
+		);
+		expM.unmount();
+
+		// ExtractedEvidenceTree expanded concept must also render structured logical_type safely
+		const evM = mount(
+			createElement(ExtractedEvidenceTab, { projectId: "uat-real-am" }),
+		);
+		await flushUntil(
+			() => evM.container.textContent?.includes("13fHolding") ?? false,
+		);
+		const expandBtn = evM.container.querySelector(
+			'button[aria-label="Expand 13fHolding"]',
+		) as unknown as HTMLButtonElement;
+		expect(expandBtn).toBeTruthy();
+		flushSync(() => expandBtn.click());
+		await flushUntil(
+			() => evM.container.textContent?.includes("DECIMAL(38,10)") ?? false,
+		);
+		expect(evM.container.textContent).toContain("DECIMAL(38,10)");
+		evM.unmount();
+
+		// ViewErrorBoundary catches render exceptions without unmounting outer <main> and resets on navigation
+		const origErr = console.error;
+		console.error = () => undefined;
+		try {
+			function Boom({ crash }: { crash: boolean }) {
+				if (crash) throw new Error("Simulated render crash");
+				return createElement("p", null, "Recovered cleanly");
+			}
+			const ebM = mount(
+				createElement(
+					"main",
+					null,
+					createElement(
+						ViewErrorBoundary,
+						{ resetKey: "/projects/p1/concepts?tab=explorer" },
+						createElement(Boom, { crash: true }),
+					),
+				),
+			);
+			expect(ebM.container.querySelector("main")).toBeTruthy();
+			expect(ebM.container.textContent).toContain("Simulated render crash");
+			ebM.rerender(
+				createElement(
+					"main",
+					null,
+					createElement(
+						ViewErrorBoundary,
+						{ resetKey: "/projects/p1/concepts?tab=evidence" },
+						createElement(Boom, { crash: false }),
+					),
+				),
+			);
+			expect(ebM.container.textContent).toContain("Recovered cleanly");
+			ebM.unmount();
+		} finally {
+			console.error = origErr;
+		}
+	});
+});
