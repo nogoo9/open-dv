@@ -5,7 +5,7 @@
 Mandatory engineering checklist for modifying CAS/hashing, SQLite WAL state, locks, FastAPI/SSE, CLI, Web Workbench, or documentation.
 
 ## 1. Cryptographic Digests & RFC 8785 JCS
-- **No Placeholder Digests:** Never invent hex digests in specs, ADRs, fixtures, or tests. Compute digests from real RFC 8785 JCS preimages (`sha256_jcs` / `dumps_jcs_bytes`; V2 `0.0.0` genesis `GraphAOntology` = `0ae856bf9fdba74e83e793ea9f74106a0c14d21d73756e1e3a12abd426d0083a`; FIBO core & 8 starter pack pins live in [`schemas/v2/baseline-digests.json`](../../schemas/v2/baseline-digests.json)).
+- **No Placeholder Digests:** Never invent hex digests in specs, ADRs, fixtures, or tests. Compute digests from real RFC 8785 JCS preimages (`sha256_jcs` / `dumps_jcs_bytes`; V2 `0.0.0` genesis `GraphAOntology` = `75870503b649f6ad1575c0440dbb2f020d59e04c9f5b0201f79fc80345d5d696`; FIBO core & 8 starter pack pins live in [`schemas/v2/baseline-digests.json`](../../schemas/v2/baseline-digests.json)).
 - **Disk Byte == Digest Preimage:** Persist canonical JCS bytes cleanly inside `project.sqlite` / bundles so `sha256(jcs_bytes) == revision_sha256`.
 - **No Lossy Client Exports:** Fetch canonical exports via `/api/v1/projects/{project_id}/ontology/export` (or `opendv ontology export`) and surface typed `ProblemDetails` errors loudly rather than substituting lossy client-side Graph A reconstructions.
 

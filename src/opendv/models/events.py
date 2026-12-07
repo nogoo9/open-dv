@@ -193,6 +193,30 @@ class RunStreamEvent(StrictModel):
     payload: dict[str, Any]
 
 
+class DiscoveryProgressPayload(StrictModel):
+    """Sanitized progressive Step 4 STAGE_UPDATE payload."""
+
+    phase: Literal[
+        "phase_a_glossary",
+        "steward_glossary_gate",
+        "phase_b_grounding",
+        "phase_b_reranking",
+        "phase_b_discovery",
+        "review_commit",
+    ]
+    stage: str = Field(max_length=240)
+    item_kind: Literal["shard", "table", "document", "batch", "concept"]
+    item_label: str = Field(max_length=160)
+    completed: int = Field(ge=0)
+    total: int = Field(ge=0)
+    extracted_terms_count: int = Field(default=0, ge=0)
+    staged_concepts_count: int = Field(default=0, ge=0)
+    recent_items: list[str] = Field(default_factory=list, max_length=50)
+    turns_used: int = Field(default=0, ge=0)
+    tokens_used: int = Field(default=0, ge=0)
+    refresh_explorer: bool = False
+
+
 class RunEventLogPage(StrictModel):
     """Paginated slice of historical RunStreamEvent records."""
 
@@ -204,6 +228,7 @@ __all__ = [
     "GLOSSARY_AUDIT_EVENT_TYPES",
     "AuditLogRecord",
     "ControlSignalRecord",
+    "DiscoveryProgressPayload",
     "ExternalMcpReceipt",
     "GroundingReceipt",
     "OcrPageReceipt",

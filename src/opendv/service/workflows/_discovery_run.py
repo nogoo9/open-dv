@@ -10,11 +10,9 @@ from typing import TYPE_CHECKING, cast
 
 from opendv.agents import (
     AgentHarnessPort,
-    AgentTurnRequest,
     load_agent_pack_with_config,
 )
 from opendv.grounding.providers.fibo.loader import FiboPackQueryAdapter
-from opendv.models.diagnostics import ClarificationQuestion
 from opendv.models.errors import ErrorCode, OpenDVError
 from opendv.models.events import RunCheckpointRecord
 from opendv.models.policy import STEP4_DEFAULT_BUDGET, HarnessBudget
@@ -28,11 +26,11 @@ from opendv.models.wire_dtos_discovery import (
 )
 from opendv.project.core.service import ProjectService
 from opendv.project.spi import RuntimeCoordinationStore
-from opendv.service._glossary_store import get_latest_pinned_glossary
 from opendv.service._mcp_grounding_helpers import load_project_grounding_inputs
 from opendv.service.readiness import HarnessReadinessService
 from opendv.service.secrets import KeyringSecretStore
 from opendv.service.settings_store import SettingsStore
+from opendv.service.workflows._discovery_progress import Step4RunMetrics
 from opendv.service.workflows._discovery_run_ctx import (
     build_source_and_doc_context,
     build_workspace_seed_concepts,
@@ -47,12 +45,15 @@ from opendv.service.workflows._discovery_run_phases import (
 from opendv.service.workflows._discovery_run_post import (
     Step4CoordinatorOutput,
     apply_run_control,
+    build_final_hold_inputs,
     build_hold_resume_payload,
-    filter_unanswered_questions,
+    build_step4_turn_request,
+    emit_step4_document_progress,
     finalize_phase_b_uncertified_draft,
     initialize_step4_broker,
     merge_steward_answers,
     parse_step4_coordinator_output,
+    resolve_glossary_resume_inputs,
     stage_coordinator_proposed_ops,
 )
 from opendv.service.workflows._discovery_wave_ops import (
@@ -207,32 +208,9 @@ class DiscoveryRunHelper:
         run_id: str,
     ) -> RunStateResp:
         """Resume a paused Step-4 run into Phase B after steward glossary approval."""
-        prior = load_latest_run_state(self._runtime, project_id, run_id)
-        if prior.status not in ("HOLD_CHECKPOINTED", "UNCERTIFIED_DRAFT"):
-            raise OpenDVError(
-                f"Run '{run_id}' is in status '{prior.status}', cannot resume Phase B.",
-                error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
-                run_id=run_id,
-            )
-        pin = get_latest_pinned_glossary(self._project, project_id)
-        if pin is None or pin.provenance == "imported_unverified":
-            raise OpenDVError(
-                "Phase-B resume requires a locally confirmed PinnedGlossaryRevision.",
-                error_code=ErrorCode.ONT_EVO_CONTRACT_VIOLATION,
-                run_id=run_id,
-            )
-        ckpt_store = ServiceRunCheckpointStore(
-            self._runtime, project_id, project_service=self._project
+        prior, ckpt, mode, resumed_wave = resolve_glossary_resume_inputs(
+            self._project, self._runtime, project_id, run_id
         )
-        ckpt = ckpt_store.load_checkpoint(run_id)
-        raw_mode = ckpt.resume_payload.get("discovery_mode") if ckpt is not None else None
-        mode: DiscoveryMode | None = (
-            cast(DiscoveryMode, raw_mode)
-            if raw_mode in ("incremental_new", "incremental_reverify", "full_rebuild")
-            else None
-        )
-        raw_wave = ckpt.resume_payload.get("wave_id") if ckpt is not None else None
-        resumed_wave = raw_wave if isinstance(raw_wave, str) and raw_wave else None
         return await self._execute_turn(
             project_id=project_id,
             run_id=run_id,
@@ -436,6 +414,7 @@ class DiscoveryRunHelper:
                 project_service=self._project,
                 expected_lease_epoch=lease_epoch,
             )
+            metrics = Step4RunMetrics()
 
             if not phase_b and await asyncio.to_thread(
                 should_trigger_phase_a,
@@ -466,6 +445,7 @@ class DiscoveryRunHelper:
                     ckpt_store=ckpt_store,
                     running_state=running_state,
                     expected_lease_epoch=lease_epoch,
+                    metrics=metrics,
                 )
                 lease_released = True
                 return hold_resp
@@ -520,6 +500,7 @@ class DiscoveryRunHelper:
                             ckpt_store=ckpt_store,
                             broker=broker,
                             expected_lease_epoch=lease_epoch,
+                            metrics=metrics,
                         )
                     )
                 except OpenDVError as exc:
@@ -536,7 +517,9 @@ class DiscoveryRunHelper:
                         running_state=running_state,
                         sink=sink,
                         broker=active_broker,
+                        metrics=metrics,
                     )
+            emit_step4_document_progress(sink, run_id, doc_summaries, metrics)
             dispatcher = broker.build_scout_dispatcher(
                 harness,
                 event_sink=sink,
@@ -560,25 +543,17 @@ class DiscoveryRunHelper:
                 post_pin_digest=post_pin_digest,
                 business_context_hints=snap.business_context_hints,
             )
-            turn_req = AgentTurnRequest(
+            turn_req = build_step4_turn_request(
                 run_id=run_id,
-                agent_id="ontology-first-mate",
-                step="step4",
                 prompt=prompt,
-                system_instructions=pack_detail.markdown_body,
-                output_schema=Step4CoordinatorOutput,
-                model_tier=pack_cfg.model_tier,
-                role_kind="coord",
-                role_token=broker.coord_token,
-                broker_url=broker.coord_url,
-                allowed_tools=list(pack_cfg.allowed_tools),
+                pack_detail=pack_detail,
+                pack_cfg=pack_cfg,
+                broker=broker,
                 budget=budget,
                 checkpoint=checkpoint,
                 attempt=attempt,
-                metadata={
-                    "discovery_mode": eff_mode,
-                    "model_overrides": dict(snap.model_overrides),
-                },
+                eff_mode=eff_mode,
+                model_overrides=snap.model_overrides,
             )
             pre_ckpt_count = len(
                 await asyncio.to_thread(
@@ -590,6 +565,16 @@ class DiscoveryRunHelper:
             )
             turn_res = await harness.run_turn(
                 turn_req, event_sink=sink, scout_dispatcher=dispatcher
+            )
+            metrics.record_turn(
+                turn_res.total_tokens,
+                turn_res.token_count_source,
+                turns=turn_res.turns_used,
+            )
+            eff_token_source = (
+                metrics.token_count_source
+                if metrics.turns_used > 0
+                else turn_res.token_count_source
             )
 
             parsed_out = parse_step4_coordinator_output(turn_res)
@@ -625,24 +610,9 @@ class DiscoveryRunHelper:
             broker = None
             lease_released = hold_coord.lease_released_by_hold
 
-            filtered_questions = [
-                q
-                for q in filter_unanswered_questions(
-                    parsed_out.clarification_questions if parsed_out is not None else (),
-                    eff_answers,
-                )
-                if isinstance(q, ClarificationQuestion)
-            ]
-            hold_resume_payload: dict[str, str | int | list[str]] = {
-                k: v
-                for k, v in {
-                    **build_hold_resume_payload(
-                        checkpoint.resume_payload if checkpoint else None, eff_mode, eff_answers
-                    ),
-                    "wave_id": eff_wave_id,
-                }.items()
-                if isinstance(v, (str, int, list))
-            }
+            filtered_questions, hold_resume_payload = build_final_hold_inputs(
+                parsed_out, checkpoint, eff_mode, eff_answers, eff_wave_id
+            )
             final_state, lease_released = await asyncio.to_thread(
                 finalize_discovery_turn_records,
                 self._project,
@@ -654,9 +624,9 @@ class DiscoveryRunHelper:
                 eff_mode=eff_mode,
                 fp=fp,
                 running_state=running_state,
-                turns_used=turn_res.turns_used,
-                total_tokens=turn_res.total_tokens,
-                token_count_source=turn_res.token_count_source,
+                turns_used=metrics.turns_used,
+                total_tokens=metrics.tokens_used,
+                token_count_source=eff_token_source,
                 clarification_questions=filtered_questions,
                 lease_released=lease_released,
                 hold_seq_watermark=hold_coord.sync_seq(),

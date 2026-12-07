@@ -78,6 +78,7 @@ export type StagedCandidateSpec = S["StagedCandidateSpec"];
 export type OntologyProposalSpec = S["OntologyProposalSpec"];
 export type OntologyWaiverSpec = S["OntologyWaiverSpec"];
 export type EvidenceGroundingApproval = S["EvidenceGroundingApproval"];
+export type ColumnExclusionSpec = S["ColumnExclusionSpec"];
 export type OntologyConstructReq = S["OntologyConstructReq"];
 export type OntologyValidateReq = S["OntologyValidateReq"];
 export type OntologyValidationResp = S["OntologyValidationResp"];
@@ -85,7 +86,7 @@ export type ValidationBumpSpec = S["ValidationBumpSpec"];
 export type OntologyCommitReq = S["OntologyCommitReq"];
 export type OntologyRevisionResp = S["OntologyRevisionResp"];
 export type OntologyDelta = NonNullable<
-	OntologyValidateReq["operations"]
+	S["OntologyValidateReq"]["operations"]
 >[number];
 export type OntologyProposalDelta = OntologyProposalSpec["delta_ops"][number];
 

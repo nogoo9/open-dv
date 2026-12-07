@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Callable
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 from urllib.parse import quote
 
 from pydantic import BaseModel
@@ -23,6 +23,7 @@ from opendv.models import (
     VaultLineageResp,
     VaultScorecardResp,
 )
+from opendv.models.wire_dtos_visibility import ColumnAccountabilityResp
 
 if TYPE_CHECKING:
     import httpx
@@ -87,12 +88,28 @@ class CliVisibilityMixin:
             proj_route(project_id, "/ontology/glossary"),
         )
 
-    def list_ontology_concepts(
-        self, project_id: str, **filters: Any
-    ) -> OntologyConceptsPageResp:
-        params = _clean_params(filters)
+    def get_ontology_accountability(
+        self, project_id: str, *, wave_id: str | None = None
+    ) -> ColumnAccountabilityResp:
+        params = _clean_params({"wave_id": wave_id})
         return self._call(
-            lambda s: s.list_ontology_concepts(project_id, **filters),
+            lambda s: s.get_ontology_accountability(project_id, wave_id=wave_id),
+            ColumnAccountabilityResp,
+            "GET",
+            proj_route(project_id, "/ontology/accountability"),
+            params=params or None,
+        )
+
+    def list_ontology_concepts(
+        self,
+        project_id: str,
+        *,
+        layer: Literal["committed", "staged", "all"] = "committed",
+        **filters: Any,
+    ) -> OntologyConceptsPageResp:
+        params = _clean_params({"layer": layer, **filters})
+        return self._call(
+            lambda s: s.list_ontology_concepts(project_id, layer=layer, **filters),
             OntologyConceptsPageResp,
             "GET",
             proj_route(project_id, "/ontology/concepts"),

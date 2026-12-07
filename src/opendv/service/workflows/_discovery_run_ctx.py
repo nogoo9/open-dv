@@ -41,6 +41,9 @@ from opendv.service.workflows._step4_op_normalizer import (
     normalize_step4_raw_op as normalize_step4_raw_op,
 )
 from opendv.service.workflows._step4_op_normalizer import (
+    normalize_step4_raw_ops as normalize_step4_raw_ops,
+)
+from opendv.service.workflows._step4_op_normalizer import (
     validate_step4_additive_op,
 )
 
@@ -396,10 +399,17 @@ def build_step4_wrapped_ops(
     *,
     run_id: str,
     knowledge_source: KnowledgeSource | None = None,
+    reference_pack_id: str | None = None,
+    reference_pack_sha256: str | None = None,
 ) -> list[ClientAdditiveOp]:
     """Normalize and validate additive Step 4 coordinator delta operations."""
     wrapped_ops: list[ClientAdditiveOp] = []
     for raw_op in proposed_ops:
-        norm_op = normalize_step4_raw_op(raw_op, knowledge_source=knowledge_source)
-        wrapped_ops.append(validate_step4_additive_op(norm_op, run_id=run_id))
+        for norm_op in normalize_step4_raw_ops(
+            raw_op,
+            knowledge_source=knowledge_source,
+            reference_pack_id=reference_pack_id,
+            reference_pack_sha256=reference_pack_sha256,
+        ):
+            wrapped_ops.append(validate_step4_additive_op(norm_op, run_id=run_id))
     return wrapped_ops

@@ -45,6 +45,11 @@ class ConceptAttribute(StrictModel):
     standard_property_uri: str | None = Field(
         default=None, description="Optional external standard property URI (e.g. FIBO)."
     )
+    description: str | None = Field(
+        default=None,
+        max_length=512,
+        description="Optional business description of the attribute.",
+    )
 
 
 class ExternalMapping(StrictModel):
@@ -70,6 +75,10 @@ class ConceptTableBinding(StrictModel):
     source_id: str = Field(description="Source system identifier.")
     table_id: str = Field(description="Source table identifier.")
     col_name: str = Field(description="Source column name grounded to this concept.")
+    attribute_name: str | None = Field(
+        default=None,
+        description="Optional concept attribute name bound to this source column.",
+    )
 
 
 class CanonicalBusinessConcept(StrictModel):
@@ -168,6 +177,29 @@ class OntologyEnumeration(StrictModel):
     standard_uri: str | None = Field(
         default=None, description="Optional external standard enumeration URI."
     )
+    source_table_bindings: list[ConceptTableBinding] = Field(
+        default_factory=list,
+        description="Source table/column bindings backing this reference enumeration.",
+    )
+
+
+class ColumnExclusionSpec(StrictModel):
+    """Human-confirmed exclusion of a source column from ontology concept mapping."""
+
+    source_id: str = Field(description="Source system identifier.")
+    table_id: str = Field(description="Source table identifier.")
+    col_name: str = Field(description="Excluded source column name.")
+    category: Literal["technical_surrogate", "system_audit_metadata", "user_excluded"] = Field(
+        description="Classification category for the excluded column."
+    )
+    rationale: str = Field(
+        min_length=15,
+        description="Human-confirmed rationale explaining why this column is excluded.",
+    )
+    confirmed_by: Literal["human"] = Field(
+        default="human",
+        description="Confirmation actor; column exclusions require explicit human confirmation.",
+    )
 
 
 class GraphAOntology(StrictModel):
@@ -184,10 +216,15 @@ class GraphAOntology(StrictModel):
     enumerations: list[OntologyEnumeration] = Field(
         default_factory=list, description="Reference code enumerations."
     )
+    column_exclusions: list[ColumnExclusionSpec] = Field(
+        default_factory=list,
+        description="Human-confirmed source column exclusions recorded in Stage 2.",
+    )
 
 
 __all__ = [
     "CanonicalBusinessConcept",
+    "ColumnExclusionSpec",
     "ConceptAttribute",
     "ConceptTableBinding",
     "DocumentCitationRef",

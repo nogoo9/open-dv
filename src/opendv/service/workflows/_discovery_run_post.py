@@ -5,75 +5,62 @@ from __future__ import annotations
 import json
 from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
-from pydantic import Field, ValidationError
-
-from opendv.agents.ports import AgentTurnResult
+from opendv.agents import AgentPackConfig, AgentTurnRequest, AgentTurnResult
 from opendv.grounding.providers.fibo.loader import FiboPackQueryAdapter
 from opendv.grounding.spi import KnowledgeSource
-from opendv.models.diagnostics import ClarificationQuestion, HorizonQuestion, StrictModel
+from opendv.models.diagnostics import ClarificationQuestion, HorizonQuestion
 from opendv.models.errors import ErrorCode, OpenDVError
-from opendv.models.events import RunStreamEvent
+from opendv.models.events import RunCheckpointRecord, RunStreamEvent
 from opendv.models.policy import HarnessBudget
 from opendv.models.project import DiscoveryMode
 from opendv.models.wire_dtos_discovery import (
-    ClientAdditiveOp,
+    AgentPackDetail,
     ConceptSummary,
     RunControlReq,
     RunStateResp,
 )
 from opendv.project.core.service import ProjectService
 from opendv.project.spi import RuntimeCoordinationStore
-from opendv.service._glossary_store import has_pinned_glossary_workflow
+from opendv.service._glossary_store import get_latest_pinned_glossary, has_pinned_glossary_workflow
 from opendv.service._mcp_tools import coord_propose_ontology_delta
 from opendv.service.parsing_svc import ParsingService
 from opendv.service.secrets import KeyringSecretStore
 from opendv.service.settings_store import SettingsStore
-from opendv.service.workflows._discovery_run_ctx import normalize_step4_raw_op
+from opendv.service.workflows._discovery_progress import (
+    Step4RunMetrics,
+    emit_discovery_progress,
+)
+from opendv.service.workflows._discovery_run_ctx import (
+    Step4CoordinatorOutput as Step4CoordinatorOutput,
+)
+from opendv.service.workflows._discovery_run_ctx import (
+    build_step4_wrapped_ops,
+)
+from opendv.service.workflows._discovery_run_ctx import (
+    parse_step4_coordinator_output as _parse_step4_coordinator_fields,
+)
 from opendv.service.workflows._ontology_knowledge_ctx import (
     KnowledgeSourceQueryAdapter,
     build_reference_knowledge_source,
 )
 from opendv.service.workflows._run_adapters import (
+    ServiceRunCheckpointStore,
     ServiceRunEventSink,
     enqueue_control_signal,
     load_latest_run_state,
     record_run_state,
     release_project_job_lease,
 )
-from opendv.service.workflows._step4_op_normalizer import validate_step4_additive_op
 
 if TYPE_CHECKING:
     from opendv.service.mcp_broker import JobMcpBroker
 
 
-class Step4CoordinatorOutput(StrictModel):
-    """Compact structured output returned by Step 4 ontology coordinator turns."""
-
-    proposed_ops: list[dict[str, Any]] = Field(default_factory=list)
-    clarification_questions: list[ClarificationQuestion] = Field(default_factory=list)
-    staged_candidate_ids: list[str] = Field(default_factory=list)
-    summary: str = ""
-
-
 def parse_step4_coordinator_output(turn_res: AgentTurnResult) -> Step4CoordinatorOutput | None:
     """Parse structured or JSON text output returned by the Step 4 coordinator."""
-    if isinstance(turn_res.structured_output, Step4CoordinatorOutput):
-        return turn_res.structured_output
-    if isinstance(turn_res.structured_output, dict):
-        try:
-            return Step4CoordinatorOutput.model_validate(turn_res.structured_output)
-        except ValidationError:
-            return None
-    if turn_res.text_output.strip().startswith("{"):
-        try:
-            raw_txt = json.loads(turn_res.text_output)
-            if isinstance(raw_txt, dict):
-                return Step4CoordinatorOutput.model_validate(raw_txt)
-        except (json.JSONDecodeError, ValidationError):
-            return None
-    return None
+    return _parse_step4_coordinator_fields(turn_res.structured_output, turn_res.text_output)
 
 
 def stage_coordinator_proposed_ops(
@@ -86,15 +73,13 @@ def stage_coordinator_proposed_ops(
     knowledge_source: KnowledgeSource | None = None,
 ) -> None:
     """Normalize, verify additive-only policy, and stage coordinator-proposed ops."""
-    wrapped_ops: list[ClientAdditiveOp] = []
-    for raw_op in proposed_ops:
-        norm_op = normalize_step4_raw_op(
-            raw_op,
-            knowledge_source=knowledge_source,
-            reference_pack_id=reference_pack_id,
-            reference_pack_sha256=reference_pack_sha256,
-        )
-        wrapped_ops.append(validate_step4_additive_op(norm_op, run_id=run_id))
+    wrapped_ops = build_step4_wrapped_ops(
+        proposed_ops,
+        run_id=run_id,
+        knowledge_source=knowledge_source,
+        reference_pack_id=reference_pack_id,
+        reference_pack_sha256=reference_pack_sha256,
+    )
     coord_propose_ontology_delta(broker.context, wrapped_ops)
 
 
@@ -107,21 +92,24 @@ async def finalize_phase_b_uncertified_draft(
     running_state: RunStateResp,
     sink: ServiceRunEventSink,
     broker: JobMcpBroker,
+    metrics: Step4RunMetrics | None = None,
 ) -> RunStateResp:
     """Stop broker, release lease, and emit UNCERTIFIED_DRAFT stage update on Phase-B exhaust."""
     await broker.stop()
     release_project_job_lease(project_service, project_id, run_id)
     p_seq = sink.current_seq(run_id) + 1
+    state_updates: dict[str, Any] = {
+        "status": "UNCERTIFIED_DRAFT",
+        "phase": "phase_b_rerank",
+        "last_seq": p_seq,
+    }
+    if metrics is not None:
+        state_updates["budget_turns_used"] = metrics.turns_used
+        state_updates["budget_tokens_used"] = metrics.tokens_used
     record_run_state(
         runtime_store,
         project_id,
-        running_state.model_copy(
-            update={
-                "status": "UNCERTIFIED_DRAFT",
-                "phase": "phase_b_rerank",
-                "last_seq": p_seq,
-            }
-        ),
+        running_state.model_copy(update=state_updates),
     )
     sink.emit(
         RunStreamEvent(
@@ -301,14 +289,143 @@ async def initialize_step4_broker(
     return eff_phase_b, ref_source, broker
 
 
+def build_final_hold_inputs(
+    parsed_out: Step4CoordinatorOutput | None,
+    checkpoint: Any,
+    eff_mode: DiscoveryMode,
+    eff_answers: dict[str, str] | None,
+    eff_wave_id: str,
+) -> tuple[list[ClarificationQuestion], dict[str, str | int | list[str]]]:
+    """Filter unanswered ClarificationQuestions and construct typed hold resume payload."""
+    filtered_questions = [
+        q
+        for q in filter_unanswered_questions(
+            parsed_out.clarification_questions if parsed_out is not None else (),
+            eff_answers,
+        )
+        if isinstance(q, ClarificationQuestion)
+    ]
+    hold_resume_payload: dict[str, str | int | list[str]] = {
+        k: v
+        for k, v in {
+            **build_hold_resume_payload(
+                checkpoint.resume_payload if checkpoint else None, eff_mode, eff_answers
+            ),
+            "wave_id": eff_wave_id,
+        }.items()
+        if isinstance(v, (str, int, list))
+    }
+    return filtered_questions, hold_resume_payload
+
+
+def emit_step4_document_progress(
+    sink: ServiceRunEventSink,
+    run_id: str,
+    doc_summaries: Sequence[str],
+    metrics: Step4RunMetrics,
+) -> None:
+    """Emit a document-discovery progress frame when unstructured documents are attached."""
+    if not doc_summaries:
+        return
+    emit_discovery_progress(
+        sink,
+        run_id,
+        phase="phase_b_discovery",
+        stage=f"Analyzing {len(doc_summaries)} attached documents for business concepts",
+        item_kind="document",
+        item_label=f"{len(doc_summaries)} documents",
+        completed=len(doc_summaries),
+        total=len(doc_summaries),
+        recent_items=[str(d)[:80] for d in doc_summaries[:20]],
+        turns_used=metrics.turns_used,
+        tokens_used=metrics.tokens_used,
+    )
+
+
+def resolve_glossary_resume_inputs(
+    project_service: ProjectService,
+    runtime_store: RuntimeCoordinationStore,
+    project_id: str,
+    run_id: str,
+) -> tuple[RunStateResp, RunCheckpointRecord | None, DiscoveryMode | None, str | None]:
+    """Validate paused run + local pinned glossary and load checkpoint resume inputs."""
+    prior = load_latest_run_state(runtime_store, project_id, run_id)
+    if prior.status not in ("HOLD_CHECKPOINTED", "UNCERTIFIED_DRAFT"):
+        raise OpenDVError(
+            f"Run '{run_id}' is in status '{prior.status}', cannot resume Phase B.",
+            error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
+            run_id=run_id,
+        )
+    pin = get_latest_pinned_glossary(project_service, project_id)
+    if pin is None or pin.provenance == "imported_unverified":
+        raise OpenDVError(
+            "Phase-B resume requires a locally confirmed PinnedGlossaryRevision.",
+            error_code=ErrorCode.ONT_EVO_CONTRACT_VIOLATION,
+            run_id=run_id,
+        )
+    ckpt_store = ServiceRunCheckpointStore(
+        runtime_store, project_id, project_service=project_service
+    )
+    ckpt = ckpt_store.load_checkpoint(run_id)
+    raw_mode = ckpt.resume_payload.get("discovery_mode") if ckpt is not None else None
+    mode: DiscoveryMode | None = (
+        cast(DiscoveryMode, raw_mode)
+        if raw_mode in ("incremental_new", "incremental_reverify", "full_rebuild")
+        else None
+    )
+    raw_wave = ckpt.resume_payload.get("wave_id") if ckpt is not None else None
+    resumed_wave = raw_wave if isinstance(raw_wave, str) and raw_wave else None
+    return prior, ckpt, mode, resumed_wave
+
+
+def build_step4_turn_request(
+    *,
+    run_id: str,
+    prompt: str,
+    pack_detail: AgentPackDetail,
+    pack_cfg: AgentPackConfig,
+    broker: JobMcpBroker,
+    budget: HarnessBudget,
+    checkpoint: RunCheckpointRecord | None,
+    attempt: int,
+    eff_mode: DiscoveryMode,
+    model_overrides: Mapping[str, str],
+) -> AgentTurnRequest:
+    """Build AgentTurnRequest for the Step 4 ontology-first-mate coordinator."""
+    return AgentTurnRequest(
+        run_id=run_id,
+        agent_id="ontology-first-mate",
+        step="step4",
+        prompt=prompt,
+        system_instructions=pack_detail.markdown_body,
+        output_schema=Step4CoordinatorOutput,
+        model_tier=pack_cfg.model_tier,
+        role_kind="coord",
+        role_token=broker.coord_token,
+        broker_url=broker.coord_url,
+        allowed_tools=list(pack_cfg.allowed_tools),
+        budget=budget,
+        checkpoint=checkpoint,
+        attempt=attempt,
+        metadata={
+            "discovery_mode": eff_mode,
+            "model_overrides": dict(model_overrides),
+        },
+    )
+
+
 __all__ = [
     "Step4CoordinatorOutput",
     "apply_run_control",
+    "build_final_hold_inputs",
     "build_hold_resume_payload",
+    "build_step4_turn_request",
+    "emit_step4_document_progress",
     "filter_unanswered_questions",
     "finalize_phase_b_uncertified_draft",
     "initialize_step4_broker",
     "merge_steward_answers",
     "parse_step4_coordinator_output",
+    "resolve_glossary_resume_inputs",
     "stage_coordinator_proposed_ops",
 ]

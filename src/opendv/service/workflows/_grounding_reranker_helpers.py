@@ -3,18 +3,19 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from collections.abc import Set as AbstractSet
 
 from opendv.grounding.kernel.pii_core import RE_PII_COLUMN, strip_pii_spans
 from opendv.grounding.structured.steward_context import FOREIGN_ROLE_PREFIXES
+from opendv.models import ontology_deltas as od
 from opendv.models.diagnostics import ClarificationQuestion, KeyTierEnum
 from opendv.models.errors import ErrorCode, OpenDVError
 from opendv.models.grounding import ColumnGroundingResult, SemanticContext, TableGroundingResult
 from opendv.models.grounding_spi import RerankColumnPacket, TableRerankAssignment
-from opendv.models.ontology import ConceptAttribute
+from opendv.models.ontology import ConceptAttribute, KeyAuthorityPattern
 from opendv.models.sources import ColumnProfile
-from opendv.models.vault_ir import map_sql_to_portable_type
+from opendv.models.vault_ir import DecimalType, map_sql_to_portable_type
 from opendv.service._guided_errors import FORBIDDEN_GUIDED_JARGON
 from opendv.verifier._v6b_ontology_ap import SOURCE_PREFIX_RE
 
@@ -23,10 +24,16 @@ _ANCHOR_ARCHETYPES = frozenset({"entity", "agreement", "event_occurrence", "part
 _T1 = ("LEI", "ISIN", "FIGI", "BIC", "MIC", "IBAN")
 _T2 = ("CUSIP", "CIK", "SEDOL", "ABA")
 _ENUM_SUF = ("_code", "_cd", "_status", "_type", "_tier", "_grade")
+_TIER_RANK: dict[KeyTierEnum, int] = {
+    "TIER_1_GLOBAL_STANDARD": 1,
+    "TIER_2_ENTERPRISE_SOR": 2,
+    "TIER_3_LOCAL_SCOPED": 3,
+}
 
 _ColPair = tuple[ColumnGroundingResult, ColumnProfile | None]
 _ColMap = dict[str, list[_ColPair]]
 _StrMap = dict[str, list[str]]
+_BkRec = tuple[tuple[bool, int, int], str, SemanticContext | None]
 
 
 def _aef(msg: str) -> OpenDVError:
@@ -225,6 +232,12 @@ def triage_phase_a_tables(
                 r9.append((c, cp))
             elif p in ("skos:exactMatch", "skos:closeMatch"):
                 pb.append((c, cp))
+            else:
+                r9.append((c, cp))
+        assert (
+            len(r8) + len(r9) + len(pb) + len(r10s.get(tid, ())) + len(r10m.get(tid, ()))
+            == len(ccps)
+        ), f"Phase A triage conservation violated for '{tid}'"
     return r8m, r9m, pbm, r10s, r10m, qs, sur, met
 
 
@@ -297,16 +310,201 @@ def resolve_assignment_packet_index(
     return matches[0]
 
 
+def sorted_declared_pks(act: Sequence[_ColPair]) -> list[_ColPair]:
+    """Return active declared PK columns sorted by (pk_ord is None, pk_ord or 0, col_idx)."""
+    indexed = [
+        ((cp.pk_ord is None, cp.pk_ord or 0, idx), (c, cp))
+        for idx, (c, cp) in enumerate(act)
+        if cp and cp.is_pk
+    ]
+    indexed.sort(key=lambda item: item[0])
+    return [pair for _, pair in indexed]
+
+
+def _is_non_bk_float_or_measure(c: ColumnGroundingResult, cp: ColumnProfile | None) -> bool:
+    """Reject float/decimal numeric types and quantity measures from fallback BKs."""
+    if c.choices and c.choices[0].semantic_context.archetype == "quantity_measure":
+        return True
+    if isinstance(c.inferred_value_profile.inferred_logical_type, DecimalType):
+        return True
+    if cp is None or not cp.sql_type:
+        return False
+    upper = cp.sql_type.strip().upper()
+    base = upper.split("(", 1)[0].split()[0]
+    if base in ("REAL", "FLOAT", "FLOAT4", "FLOAT8", "DOUBLE"):
+        return True
+    if base in ("DECIMAL", "NUMERIC", "NUMBER"):
+        parts = (
+            [p.strip() for p in upper.split("(", 1)[1].rstrip(")").split(",")]
+            if "(" in upper
+            else []
+        )
+        return not (len(parts) == 2 and parts[1] == "0")
+    return False
+
+
+def _is_fallback_bk_col(
+    c: ColumnGroundingResult,
+    cp: ColumnProfile | None,
+    fk_cols: AbstractSet[str],
+    r8: AbstractSet[str],
+    r10: AbstractSet[str],
+) -> bool:
+    return bool(
+        c.column_name not in r10
+        and c.column_name not in r8
+        and c.column_name not in fk_cols
+        and not is_pii_column_result(c, cp)
+        and not is_foreign_fk_column(c.column_name, cp, containment_fk_cols=fk_cols)
+        and not _is_non_bk_float_or_measure(c, cp)
+        and cp
+        and cp.null_ratio <= 0.01
+        and c.inferred_value_profile.shape.distinct_ratio >= 0.95
+    )
+
+
+def select_own_business_keys(
+    cols: Sequence[_ColPair],
+    fk_cols_all: AbstractSet[str],
+    r8: set[str],
+    r10: set[str],
+    *,
+    pks: Sequence[_ColPair] = (),
+    allow_pii_non_pii_fallback: bool = False,
+    waive_pii_pk: bool = False,
+    override_bk_col: str | None = None,
+) -> list[ColumnGroundingResult]:
+    """Select own business key columns, retaining composite and declared PKs."""
+    if override_bk_col is not None:
+        for c, _ in cols:
+            if c.column_name == override_bk_col and c.column_name not in r10:
+                return [c]
+
+    eff_pks = [(c, cp) for c, cp in pks if c.column_name not in r10] or [
+        (c, cp) for c, cp in cols if cp and cp.is_pk and c.column_name not in r10
+    ]
+    if eff_pks:
+        non_fk_pks = [p for p in eff_pks if p[0].column_name not in fk_cols_all]
+        if len(eff_pks) >= 2 and not non_fk_pks:
+            return []
+        if non_fk_pks:
+            has_pii_pk = any(is_pii_column_result(c, cp) for c, cp in eff_pks)
+            if all(c.column_name in r8 for c, _ in eff_pks) and not (
+                has_pii_pk and allow_pii_non_pii_fallback
+            ):
+                return []
+            if has_pii_pk and not waive_pii_pk:
+                if not allow_pii_non_pii_fallback:
+                    return []
+            else:
+                return [c for c, _ in eff_pks]
+
+    for c, cp in cols:
+        if _is_fallback_bk_col(c, cp, fk_cols_all, r8, r10):
+            return [c]
+    return []
+
+
+def build_pii_pk_clarification(
+    tid: str,
+    tbl: TableGroundingResult,
+    act: Sequence[_ColPair],
+    pks: Sequence[_ColPair],
+    all_fk_cols: AbstractSet[str],
+    r8: AbstractSet[str],
+) -> ClarificationQuestion:
+    """Build jargon-scrubbed PII-in-PK clarification question for a table."""
+    ct = SOURCE_PREFIX_RE.sub("", tbl.table_name)
+    alt_cols = [
+        c.column_name for c, cp in act if _is_fallback_bk_col(c, cp, all_fk_cols, r8, frozenset())
+    ]
+    pii_cols_txt = ", ".join(c.column_name for c, cp in pks if is_pii_column_result(c, cp))
+    alt_txt = f" Alternate identifier options: {', '.join(alt_cols[:3])}." if alt_cols else ""
+    msg = (
+        f"Table '{tbl.table_name}' uses personal data ({pii_cols_txt}) in its primary key, "
+        "which cannot serve as a permanent business identifier. Options: "
+        f"'isolate_pii_use_non_pii_bk' (recommended){alt_txt}, or 'waive_pii_pk' to keep it as-is."
+    )
+    return ClarificationQuestion(
+        question_id=f"q-pii-pk-{slugify_identifier(tid)}",
+        concept_name=pascal_identifier(ct),
+        title=scrub_jargon_and_pii(f"Personal data in primary key for '{tbl.table_name}'"),
+        prompt=scrub_jargon_and_pii(msg),
+        sample_rows=[],
+        impact_if_locked=(
+            "Determines whether personal data is isolated or kept as the business identifier."
+        ),
+        recommended_answer="isolate_pii_use_non_pii_bk",
+    )
+
+
+def coalesce_key_authority_deltas(
+    concept_uri: str,
+    bk_records: list[_BkRec],
+) -> list[od.OntologyDelta]:
+    """Sort own_bk records by pk_ord and emit one coalesced key authority + pattern."""
+    if not bk_records:
+        return []
+    bk_records.sort(key=lambda r: r[0])
+    auths = [(cn, *resolve_key_authority(cn, sem)) for _, cn, sem in bk_records]
+    _, gov_tier, gov_bkcc, gov_anm = max(auths, key=lambda x: _TIER_RANK[x[1]])
+    return [
+        od.SetConceptKeyAuthority(
+            concept_uri=concept_uri, key_authority_tier=gov_tier, bkcc_default=gov_bkcc
+        ),
+        od.AddKeyAuthorityPattern(
+            concept_uri=concept_uri,
+            pattern=KeyAuthorityPattern(
+                tier=gov_tier,
+                authority_name=gov_anm,
+                column_patterns=[cn for cn, *_ in auths],
+                bkcc_policy=gov_bkcc or "LOCAL",
+            ),
+        ),
+    ]
+
+
+def is_step3_rel_col(
+    c: ColumnGroundingResult,
+    cp: ColumnProfile | None,
+    single_edge_cols: AbstractSet[str],
+    a_uri: str,
+    s2u: Mapping[str, str],
+    anc_set: AbstractSet[str],
+) -> bool:
+    """Return True if column contributes relationship null ratio in Step 3."""
+    if c.column_name in single_edge_cols or (cp is not None and cp.fk_ref):
+        return True
+    if not c.choices:
+        return False
+    ch0 = c.choices[0]
+    sc0 = ch0.semantic_context
+    return (
+        (ch0.entry_kind == "object_property" and bool(sc0.target_entity_uri or sc0.played_by_uri))
+        or sc0.archetype == "party_role"
+        or (
+            sc0.archetype in anc_set - {"party_role"}
+            and ch0.entry_id != a_uri
+            and s2u.get(ch0.entry_id) != a_uri
+        )
+    )
+
+
 __all__ = [
     "build_packet_lookup_indexes",
+    "build_pii_pk_clarification",
     "build_projected_attribute",
+    "coalesce_key_authority_deltas",
     "is_foreign_fk_column",
     "is_pii_column_result",
+    "is_step3_rel_col",
     "looks_like_enum_column",
     "pascal_identifier",
     "resolve_assignment_packet_index",
     "resolve_key_authority",
     "scrub_jargon_and_pii",
+    "select_own_business_keys",
     "slugify_identifier",
+    "sorted_declared_pks",
     "triage_phase_a_tables",
 ]

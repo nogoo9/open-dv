@@ -2,14 +2,16 @@
 
 from __future__ import annotations
 
-from typing import Annotated, Literal
+from typing import TYPE_CHECKING, Annotated, Literal
 
 import typer
 
 from opendv.cli.commands_core import ProjectOpt, run_cli_action
 from opendv.models import (
+    ErrorCode,
     OntologyConceptDetailResp,
     OntologyConceptsPageResp,
+    OpenDVError,
     SampleProofReq,
     SampleProofResp,
     VaultEntitiesPageResp,
@@ -17,6 +19,17 @@ from opendv.models import (
     VaultFragilityResp,
     VaultLineageResp,
     VaultScorecardResp,
+)
+from opendv.models.ontology import ColumnExclusionSpec
+from opendv.models.wire_dtos_visibility import ColumnAccountabilityResp
+
+if TYPE_CHECKING:
+    from opendv.cli._client import CliClient
+
+_VALID_CONCEPT_LAYERS: tuple[Literal["committed", "staged", "all"], ...] = (
+    "committed",
+    "staged",
+    "all",
 )
 
 ontology_concepts_app = typer.Typer(
@@ -102,11 +115,50 @@ def _fmt_sample_proof(res: SampleProofResp) -> str:
     )
 
 
+def _fmt_accountability(res: ColumnAccountabilityResp) -> str:
+    lines = [
+        f"Column Accountability (commit_allowed={res.commit_allowed}, "
+        f"total={res.total_columns}, mapped={res.mapped_count}, "
+        f"confirmed_excluded={res.confirmed_exclusion_count}, "
+        f"suggested_excluded={res.suggested_exclusion_count}, "
+        f"unmapped={res.unmapped_count}, wave={res.freshness.wave_id}, "
+        f"stale={res.freshness.is_stale}):"
+    ]
+    if not res.entries:
+        lines.append("  (no profiled source columns)")
+        return "\n".join(lines)
+    lines.append("  STATE | SOURCE | TABLE | COLUMN | DETAILS")
+    for entry in res.entries:
+        if entry.state == "MAPPED":
+            targets = [
+                *entry.mapped_concept_uris,
+                *entry.mapped_relationship_uris,
+                *entry.mapped_enum_uris,
+            ]
+            detail = ", ".join(targets)
+        elif entry.state == "CONFIRMED_EXCLUSION" and entry.exclusion is not None:
+            detail = f"{entry.exclusion.category}: {entry.exclusion.rationale}"
+        elif entry.state == "SUGGESTED_EXCLUSION":
+            detail = (
+                f"{entry.suggested_category or 'suggested'}: "
+                f"{entry.suggested_rationale or ''}"
+            ).strip()
+        else:
+            detail = "unmapped"
+        lines.append(
+            f"  {entry.state} | {entry.source_id} | {entry.table_id} | "
+            f"{entry.col_name} | {detail}"
+        )
+    return "\n".join(lines)
+
+
 @ontology_concepts_app.command("list")
 def ontology_concepts_list(
     ctx: typer.Context,
     project: ProjectOpt,
-    layer: Annotated[str, typer.Option("--layer", help="committed or staged.")] = "committed",
+    layer: Annotated[
+        str, typer.Option("--layer", help="committed, staged, or all.")
+    ] = "committed",
     q: Annotated[str | None, typer.Option("--q", help="Search query.")] = None,
     cluster: Annotated[
         str | None, typer.Option("--cluster", help="Filter by domain cluster.")
@@ -125,23 +177,124 @@ def ontology_concepts_list(
     offset: Annotated[int, typer.Option("--offset", help="Pagination offset.")] = 0,
 ) -> None:
     """List paginated Graph A concepts or Extracted Evidence inbox."""
-    eff_layer: Literal["committed", "staged"] = "staged" if layer == "staged" else "committed"
+
+    def _run(client: CliClient) -> OntologyConceptsPageResp:
+        if layer not in _VALID_CONCEPT_LAYERS:
+            raise OpenDVError(
+                f"Invalid --layer '{layer}'; expected one of {', '.join(_VALID_CONCEPT_LAYERS)}.",
+                error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
+            )
+        filters: dict[str, object] = {
+            "q": q,
+            "cluster": cluster,
+            "source_origin": source_origin,
+            "grounding": grounding,
+            "tier": tier,
+            "locked": locked,
+            "limit": limit,
+            "offset": offset,
+        }
+        return client.list_ontology_concepts(project, layer=layer, **filters)
+
+    run_cli_action(ctx, _run, plain_formatter=_fmt_concepts_page)
+
+
+def ontology_accountability(
+    ctx: typer.Context,
+    project: ProjectOpt,
+    wave: Annotated[str | None, typer.Option("--wave", help="Target wave identifier.")] = None,
+) -> None:
+    """Inspect Stage 2 source-column mapping and exclusion accountability."""
     run_cli_action(
         ctx,
-        lambda c: c.list_ontology_concepts(
-            project,
-            layer=eff_layer,
-            q=q,
-            cluster=cluster,
-            source_origin=source_origin,
-            grounding=grounding,
-            tier=tier,
-            locked=locked,
-            limit=limit,
-            offset=offset,
-        ),
-        plain_formatter=_fmt_concepts_page,
+        lambda c: c.get_ontology_accountability(project, wave_id=wave),
+        plain_formatter=_fmt_accountability,
     )
+
+
+def _parse_exclude_column_spec(raw_spec: str) -> tuple[str, str, str]:
+    """Parse `<table_id>.<col_name>=<rationale>` with strict validation."""
+    left, sep, right = raw_spec.partition("=")
+    if not sep or not left.strip() or "." not in left:
+        raise OpenDVError(
+            f"Invalid --exclude-column '{raw_spec}'; expected <table_id>.<col_name>=<rationale>.",
+            error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
+        )
+    raw_table_id, raw_col_name = left.rsplit(".", 1)
+    table_id = raw_table_id.strip()
+    col_name = raw_col_name.strip()
+    rationale = right.strip()
+    if not table_id or not col_name:
+        raise OpenDVError(
+            f"Invalid --exclude-column '{raw_spec}'; table_id and col_name must be non-empty.",
+            error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
+        )
+    if len(rationale) < 15:
+        raise OpenDVError(
+            f"Exclusion rationale for '{table_id}.{col_name}' must be at least 15 "
+            "non-whitespace characters.",
+            error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
+        )
+    return table_id, col_name, rationale
+
+
+def resolve_commit_exclusions(
+    client: CliClient,
+    project_id: str,
+    *,
+    wave_id: str | None,
+    confirm_suggested_exclusions: bool,
+    exclude_columns: list[str] | None,
+) -> list[ColumnExclusionSpec]:
+    """Build deduplicated `ColumnExclusionSpec` list for `opendv ontology commit`."""
+    parsed_excludes = [_parse_exclude_column_spec(raw) for raw in (exclude_columns or ())]
+    if not confirm_suggested_exclusions and not parsed_excludes:
+        return []
+
+    accountability = client.get_ontology_accountability(project_id, wave_id=wave_id)
+    by_key: dict[tuple[str, str], ColumnExclusionSpec] = {}
+    entries_by_key = {(entry.table_id, entry.col_name): entry for entry in accountability.entries}
+
+    if confirm_suggested_exclusions:
+        for entry in accountability.entries:
+            if entry.state != "SUGGESTED_EXCLUSION":
+                continue
+            category: Literal["technical_surrogate", "system_audit_metadata"] = (
+                entry.suggested_category or "system_audit_metadata"
+            )
+            rationale = (entry.suggested_rationale or "").strip()
+            if len(rationale) < 15:
+                rationale = f"Confirmed suggested {category.replace('_', ' ')} exclusion."
+            by_key[(entry.table_id, entry.col_name)] = ColumnExclusionSpec(
+                source_id=entry.source_id,
+                table_id=entry.table_id,
+                col_name=entry.col_name,
+                category=category,
+                rationale=rationale,
+                confirmed_by="human",
+            )
+
+    for table_id, col_name, rationale in parsed_excludes:
+        matched = entries_by_key.get((table_id, col_name))
+        if matched is not None:
+            source_id = matched.source_id
+        elif ":" in table_id and table_id.split(":", 1)[0].strip():
+            source_id = table_id.split(":", 1)[0].strip()
+        else:
+            raise OpenDVError(
+                f"Unable to resolve source_id for excluded column '{table_id}.{col_name}'.",
+                error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
+            )
+        by_key[(table_id, col_name)] = ColumnExclusionSpec(
+            source_id=source_id,
+            table_id=table_id,
+            col_name=col_name,
+            category="user_excluded",
+            rationale=rationale,
+            confirmed_by="human",
+        )
+
+    return list(by_key.values())
 
 
 @ontology_concepts_app.command("show")
@@ -311,7 +464,9 @@ def vault_sample_proof(
 
 
 __all__ = [
+    "ontology_accountability",
     "ontology_concepts_app",
+    "resolve_commit_exclusions",
     "vault_entities_app",
     "vault_fragility",
     "vault_lineage",

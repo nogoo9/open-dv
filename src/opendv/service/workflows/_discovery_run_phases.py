@@ -40,6 +40,10 @@ from opendv.service._mcp_grounding_helpers import resolve_active_base_source
 from opendv.service._mcp_receipt_helpers import mint_receipts_for_response
 from opendv.service._mcp_tool_helpers import CachedGroundingSnapshot, compute_overlay_sha256
 from opendv.service._mcp_tools import coord_propose_ontology_delta
+from opendv.service.workflows._discovery_progress import (
+    Step4RunMetrics,
+    emit_discovery_progress,
+)
 from opendv.service.workflows._discovery_run_ctx import (
     build_post_pin_projection_digest,
     compute_profiles_fp,
@@ -155,12 +159,26 @@ async def run_phase_a_bootstrap_hold(
     ckpt_store: ServiceRunCheckpointStore,
     running_state: RunStateResp,
     expected_lease_epoch: int | None = None,
+    metrics: Step4RunMetrics | None = None,
 ) -> RunStateResp:
     """Execute Phase-A glossary bootstrap + zero-LLM preview and pause at HOLD_CHECKPOINTED."""
+    eff_metrics = metrics if metrics is not None else Step4RunMetrics()
     packets = build_bootstrap_packets(
         table_profiles,
         catalog_metadata=catalog_bundles,
         containment_overlaps=overlaps,
+    )
+    emit_discovery_progress(
+        sink,
+        run_id,
+        phase="phase_a_glossary",
+        stage=f"Drafting domain glossary across {len(packets.shards)} table groups",
+        item_kind="shard",
+        item_label=f"{len(packets.shards)} groups",
+        completed=0,
+        total=len(packets.shards),
+        turns_used=eff_metrics.turns_used,
+        tokens_used=eff_metrics.tokens_used,
     )
     try:
         draft = await bootstrap_glossary_phase_a(
@@ -177,6 +195,7 @@ async def run_phase_a_bootstrap_hold(
             run_id=run_id,
             expected_lease_epoch=expected_lease_epoch,
             model_overrides=view.settings_snapshot.model_overrides,
+            metrics=eff_metrics,
         )
     except OpenDVError as exc:
         if exc.error_code != ErrorCode.UNCERTIFIED_DRAFT:
@@ -192,9 +211,9 @@ async def run_phase_a_bootstrap_hold(
                 ontology_rev_id=view.active_ontology_rev_id,
                 sources_fingerprint=fp,
                 pending_questions=[],
-                budget_turns_used=0,
-                budget_tokens_used=0,
-                token_count_source="estimated",
+                budget_turns_used=eff_metrics.turns_used,
+                budget_tokens_used=eff_metrics.tokens_used,
+                token_count_source=eff_metrics.token_count_source,
                 resume_payload={
                     "phase": "phase_a_bootstrap",
                     "discovery_mode": eff_mode,
@@ -206,6 +225,8 @@ async def run_phase_a_bootstrap_hold(
             update={
                 "status": "UNCERTIFIED_DRAFT",
                 "phase": "phase_a_bootstrap",
+                "budget_turns_used": eff_metrics.turns_used,
+                "budget_tokens_used": eff_metrics.tokens_used,
                 "last_seq": next_seq,
             }
         )
@@ -225,6 +246,24 @@ async def run_phase_a_bootstrap_hold(
         return load_latest_run_state(runtime_store, project_id, run_id)
 
     draft_sha = draft.draft_sha256 if isinstance(draft, GlossaryDraftBundle) else draft.patch_sha256
+    term_count = (
+        len(draft.term_evidence)
+        if isinstance(draft, GlossaryDraftBundle)
+        else len(draft.operations)
+    )
+    emit_discovery_progress(
+        sink,
+        run_id,
+        phase="steward_glossary_gate",
+        stage="Draft glossary ready for steward review",
+        item_kind="shard",
+        item_label="Glossary review",
+        completed=len(packets.shards),
+        total=len(packets.shards),
+        extracted_terms_count=term_count,
+        turns_used=eff_metrics.turns_used,
+        tokens_used=eff_metrics.tokens_used,
+    )
     hold_q = ClarificationQuestion(
         question_id="glossary_approval",
         concept_name="GlossaryApproval",
@@ -245,9 +284,9 @@ async def run_phase_a_bootstrap_hold(
             ontology_rev_id=view.active_ontology_rev_id,
             sources_fingerprint=fp,
             pending_questions=[hold_q],
-            budget_turns_used=0,
-            budget_tokens_used=0,
-            token_count_source="estimated",
+            budget_turns_used=eff_metrics.turns_used,
+            budget_tokens_used=eff_metrics.tokens_used,
+            token_count_source=eff_metrics.token_count_source,
             resume_payload={
                 "phase": "glossary_approval",
                 "draft_sha256": draft_sha,
@@ -260,6 +299,8 @@ async def run_phase_a_bootstrap_hold(
         update={
             "status": "HOLD_CHECKPOINTED",
             "phase": "glossary_approval",
+            "budget_turns_used": eff_metrics.turns_used,
+            "budget_tokens_used": eff_metrics.tokens_used,
             "pending_questions": [hold_q],
             "last_seq": hold_seq,
         }
@@ -308,10 +349,25 @@ async def run_phase_b_grounding_snapshot(
     ckpt_store: ServiceRunCheckpointStore,
     broker: JobMcpBroker,
     expected_lease_epoch: int | None = None,
+    metrics: Step4RunMetrics | None = None,
 ) -> tuple[str | None, str, str]:
     """Run single post-pin ground_columns_orchestrated() pass, cache snapshot, and stage agy ops."""
     if not table_profiles:
         return (None, "fibo-core", get_bundled_fibo_pack_sha256())
+
+    eff_metrics = metrics if metrics is not None else Step4RunMetrics()
+    emit_discovery_progress(
+        sink,
+        run_id,
+        phase="phase_b_grounding",
+        stage=f"Grounding {len(table_profiles)} source tables",
+        item_kind="table",
+        item_label=f"{len(table_profiles)} tables",
+        completed=0,
+        total=len(table_profiles),
+        turns_used=eff_metrics.turns_used,
+        tokens_used=eff_metrics.tokens_used,
+    )
 
     from opendv.service._mcp_grounding_helpers import (
         load_active_concept_memories,
@@ -365,9 +421,9 @@ async def run_phase_b_grounding_snapshot(
                 ontology_rev_id=view.active_ontology_rev_id,
                 sources_fingerprint=fp,
                 pending_questions=[],
-                budget_turns_used=0,
-                budget_tokens_used=0,
-                token_count_source="estimated",
+                budget_turns_used=eff_metrics.turns_used,
+                budget_tokens_used=eff_metrics.tokens_used,
+                token_count_source=eff_metrics.token_count_source,
                 resume_payload={
                     "phase": "phase_b_rerank",
                     "phase_b_batch_results_json": json.dumps(
@@ -388,6 +444,9 @@ async def run_phase_b_grounding_snapshot(
         prior_batch_results=prior_batches,
         checkpoint_fn=_ckpt_fn,
         checkpoint_on_budget_exhausted=True,
+        event_sink=sink,
+        run_id=run_id,
+        metrics=eff_metrics,
     )
     src_kind: Literal["fibo", "pinned_glossary"] = (
         "pinned_glossary" if isinstance(base_src, GlossaryKnowledgeSource) else "fibo"
@@ -414,7 +473,21 @@ async def run_phase_b_grounding_snapshot(
         evolution_locks=locks,
         containment_overlaps=overlaps,
         answered_question_ids=frozenset(answers.keys()) if answers else frozenset(),
+        steward_answers=answers,
     )
+    for idx, tbl in enumerate(table_profiles, start=1):
+        emit_discovery_progress(
+            sink,
+            run_id,
+            phase="phase_b_grounding",
+            stage=f"Grounded table {tbl.table_name}",
+            item_kind="table",
+            item_label=f"{tbl.table_name} ({idx}/{len(table_profiles)})",
+            completed=idx,
+            total=len(table_profiles),
+            turns_used=eff_metrics.turns_used,
+            tokens_used=eff_metrics.tokens_used,
+        )
     overlay_sha = compute_overlay_sha256(ontology, mem_specs, answers, eff_mode)
     broker.context.fibo_source = base_src
     broker.context.grounding_snapshot_cache[(fp, base_src.metadata.sha256, overlay_sha)] = (
@@ -436,6 +509,26 @@ async def run_phase_b_grounding_snapshot(
         max_bytes = broker.context.budget_tracker.budget.max_tool_payload_bytes
         for chunk in _chunk_additive_ops(wrapped_ops, max_payload_bytes=max_bytes):
             coord_propose_ontology_delta(broker.context, chunk, origin="grounded_projection")
+        staged_names: list[str] = [
+            str(getattr(op.op, "concept_name", None) or getattr(op.op, "concept_uri", ""))
+            for op in wrapped_ops
+            if op.op.op_type == "AddConcept"
+        ]
+        emit_discovery_progress(
+            sink,
+            run_id,
+            phase="phase_b_discovery",
+            stage=f"Staged {len(wrapped_ops)} grounded ontology proposals",
+            item_kind="concept",
+            item_label=f"{len(staged_names) or len(wrapped_ops)} concepts",
+            completed=len(table_profiles),
+            total=len(table_profiles),
+            staged_concepts_count=len(staged_names),
+            recent_items=staged_names[:20],
+            turns_used=eff_metrics.turns_used,
+            tokens_used=eff_metrics.tokens_used,
+            refresh_explorer=True,
+        )
     post_pin_digest = build_post_pin_projection_digest(
         pinned_glossary=latest_pin,
         suggested_deltas=proj_res.suggested_deltas,

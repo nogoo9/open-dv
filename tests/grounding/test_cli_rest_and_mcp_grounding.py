@@ -313,7 +313,7 @@ def _make_service(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> OpenDVServ
 def test_cli_spec_has_75_subcommands_including_ground_and_fibo_sync() -> None:
     spec = build_cli_spec()
     subcommands = spec["subcommands"]
-    assert len(subcommands) == 89
+    assert len(subcommands) == 90
     by_cmd = {" ".join(entry["path"]): entry for entry in subcommands}
     assert by_cmd["ontology ground"]["http_method"] == "POST"
     assert by_cmd["ontology ground"]["http_route"] == "/api/v1/ontology/ground"
@@ -325,6 +325,11 @@ def test_cli_spec_has_75_subcommands_including_ground_and_fibo_sync() -> None:
     assert (
         by_cmd["ontology glossary"]["http_route"]
         == "/api/v1/projects/{project_id}/ontology/glossary/bootstrap"
+    )
+    assert by_cmd["ontology accountability"]["http_method"] == "GET"
+    assert (
+        by_cmd["ontology accountability"]["http_route"]
+        == "/api/v1/projects/{project_id}/ontology/accountability"
     )
 
 
@@ -454,6 +459,18 @@ def test_cli_ontology_ground_input_glossary_plain_and_validation_errors(
 def test_cli_ontology_ground_project_and_remote_loopback(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    # httpx 0.28.x rejects bracketed IPv6 entries like "[::1]" inside NO_PROXY
+    raw_no_proxy = os.environ.get("NO_PROXY") or os.environ.get("no_proxy") or ""
+    clean_hosts = [
+        h.strip() for h in raw_no_proxy.split(",") if h.strip() and h.strip() != "[::1]"
+    ]
+    for required_host in ("127.0.0.1", "localhost", "::1"):
+        if required_host not in clean_hosts:
+            clean_hosts.append(required_host)
+    clean_no_proxy = ",".join(clean_hosts)
+    monkeypatch.setenv("NO_PROXY", clean_no_proxy)
+    monkeypatch.setenv("no_proxy", clean_no_proxy)
+
     svc = _make_service(tmp_path, monkeypatch)
     monkeypatch.chdir(svc.workspace_root)
     proj = svc.init_project(

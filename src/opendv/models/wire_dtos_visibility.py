@@ -2,17 +2,22 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Any, Literal
 
-from pydantic import Field, model_validator
+from pydantic import Field, field_validator, model_validator
 
 from opendv.models.diagnostics import (
     DocumentCitationRef,
+    ExternalMcpEvidenceRef,
     HorizonCriticVerdict,
     StrictModel,
 )
+from opendv.models.grounding_ext import GlossaryPatchOp
+from opendv.models.ontology import ColumnExclusionSpec, ExternalMapping
 from opendv.models.project import DbtSqlDialect
 from opendv.models.sources import TableIndexEntry
+from opendv.models.vault_ir import format_portable_logical_type
 
 OntologyGroundingSource = Literal["fibo", "glossary", "inferred", "mixed"]
 SourceOriginKind = Literal["structured", "unstructured", "mixed"]
@@ -119,6 +124,38 @@ class OntologyGlossaryResp(StrictModel):
     active_sha256: str | None = None
     draft_yaml: str | None = None
     draft_sha256: str | None = None
+    draft_kind: Literal["draft", "patch"] | None = None
+    draft_approval_status: Literal["PENDING_STEWARD_APPROVAL", "APPROVED", "REJECTED"] | None = None
+    patch_operations: list[GlossaryPatchOp] = Field(default_factory=list)
+    draft_merged_preview_yaml: str | None = None
+
+
+class ColumnAccountabilityEntry(StrictModel):
+    """Per-column Stage 2 mapping and exclusion accountability status."""
+
+    source_id: str
+    table_id: str
+    col_name: str
+    state: Literal["MAPPED", "CONFIRMED_EXCLUSION", "SUGGESTED_EXCLUSION", "UNMAPPED"]
+    mapped_concept_uris: list[str] = Field(default_factory=list)
+    mapped_relationship_uris: list[str] = Field(default_factory=list)
+    mapped_enum_uris: list[str] = Field(default_factory=list)
+    suggested_category: Literal["technical_surrogate", "system_audit_metadata"] | None = None
+    suggested_rationale: str | None = None
+    exclusion: ColumnExclusionSpec | None = None
+
+
+class ColumnAccountabilityResp(StrictModel):
+    """Stage 2 source-column accountability summary and commit gate status."""
+
+    freshness: FreshnessEnvelope
+    commit_allowed: bool
+    total_columns: int = Field(ge=0)
+    mapped_count: int = Field(ge=0)
+    confirmed_exclusion_count: int = Field(ge=0)
+    suggested_exclusion_count: int = Field(ge=0)
+    unmapped_count: int = Field(ge=0)
+    entries: list[ColumnAccountabilityEntry] = Field(default_factory=list)
 
 
 class ConceptAttrSpec(StrictModel):
@@ -130,6 +167,17 @@ class ConceptAttrSpec(StrictModel):
     nullable: bool = True
     is_business_key: bool = False
     is_pii: bool = False
+    description: str | None = None
+    origin: Literal["committed", "staged"] = "committed"
+
+    @field_validator("logical_type", mode="before")
+    @classmethod
+    def _normalize_logical_type(cls, value: Any) -> str:
+        return format_portable_logical_type(value)
+
+    def apply_patch(self, patch: Mapping[str, Any]) -> ConceptAttrSpec:
+        """Return a patched ConceptAttrSpec re-validated through StrictModel rules."""
+        return type(self).model_validate(self.model_dump() | dict(patch))
 
 
 class ConceptRelSpec(StrictModel):
@@ -150,6 +198,7 @@ class TableBindingSpec(StrictModel):
     source_id: str
     table_id: str
     col_name: str
+    attribute_name: str | None = None
     match_confidence: MatchConfidence = "exact_column"
 
 
@@ -169,6 +218,8 @@ class OntologyConceptSummary(StrictModel):
     rel_count: int = Field(ge=0)
     binding_count: int = Field(ge=0)
     is_locked: bool
+    has_staged_updates: bool = False
+    candidate_ids: list[str] = Field(default_factory=list)
 
 
 class OntologyConceptsPageResp(StrictModel):
@@ -192,6 +243,13 @@ class OntologyConceptDetailResp(StrictModel):
     document_citations: list[DocumentCitationRef] = Field(default_factory=list)
     neighbor_uris: list[str] = Field(default_factory=list)
     scoped_yaml: str
+    has_staged_updates: bool = False
+    candidate_ids: list[str] = Field(default_factory=list)
+    staged_ops: list[dict[str, Any]] = Field(default_factory=list)
+    grounding_path: Literal["PATH_A1", "PATH_A2", "PATH_B1", "PATH_B2"] | None = None
+    bm25_score: float | None = None
+    external_mappings: list[ExternalMapping] = Field(default_factory=list)
+    mcp_evidence: list[ExternalMcpEvidenceRef] = Field(default_factory=list)
 
 
 class EntityColumnSpec(StrictModel):
@@ -404,6 +462,8 @@ class SampleProofResp(StrictModel):
 
 
 __all__ = [
+    "ColumnAccountabilityEntry",
+    "ColumnAccountabilityResp",
     "ConceptAttrSpec",
     "ConceptRelSpec",
     "ConstraintFragilityItem",

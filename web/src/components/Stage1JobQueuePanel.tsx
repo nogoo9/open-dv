@@ -15,6 +15,113 @@ const STATUS_PILL_CLASS: Record<Stage1JobRecord["status"], string> = {
 	CANCELLED: "",
 };
 
+function getJobRetryState(
+	job: Stage1JobRecord,
+	pendingUploadJobIds: string[],
+	locked = false,
+): { retryDisabled: boolean; needsReselect: boolean } {
+	const hasFileHandle = pendingUploadJobIds.includes(job.job_id);
+	const retryDisabled =
+		locked ||
+		!job.retryable ||
+		(job.kind === "upload_ingest" && !hasFileHandle);
+	const needsReselect =
+		job.status === "FAILED" &&
+		job.kind === "upload_ingest" &&
+		job.retryable &&
+		!hasFileHandle;
+	return { retryDisabled, needsReselect };
+}
+
+export function Stage1ConceptsBanner({ projectId }: { projectId: string }) {
+	const stage1Queue = useProjectStore((s) => s.stage1Queue);
+	const pendingUploadJobIds = useProjectStore((s) => s.pendingUploadJobIds);
+	const retryStage1JobAction = useProjectStore((s) => s.retryStage1JobAction);
+	const deleteStage1JobAction = useProjectStore((s) => s.deleteStage1JobAction);
+	const navigate = useProjectStore((s) => s.navigate);
+
+	const hasActiveStage1 =
+		(stage1Queue?.queued_count ?? 0) + (stage1Queue?.running_count ?? 0) > 0;
+	const failedStage1Jobs = (stage1Queue?.jobs ?? []).filter(
+		(j) => j.status === "FAILED",
+	);
+
+	if (hasActiveStage1) {
+		return (
+			<output className="callout-amber row-between">
+				<span className="text-sm">
+					<strong>Stage 1 Ingestion Active:</strong>{" "}
+					{stage1Queue?.running_count ?? 0} running,{" "}
+					{stage1Queue?.queued_count ?? 0} queued. Discovery is blocked until
+					Stage 1 jobs finish.
+				</span>
+				<button
+					type="button"
+					className="btn btn-sm"
+					onClick={() =>
+						navigate(`/projects/${encodeURIComponent(projectId)}/setup`)
+					}
+				>
+					View Stage 1 Queue
+				</button>
+			</output>
+		);
+	}
+
+	if (failedStage1Jobs.length === 0) return null;
+
+	return (
+		<output className="callout-amber stack-xs">
+			<div className="row-between" style={{ flexWrap: "wrap", gap: 8 }}>
+				<span className="text-sm">
+					<strong>{failedStage1Jobs.length} Stage 1 job(s) failed:</strong> You
+					can proceed with committed sources or retry/dismiss failed jobs.
+				</span>
+				<button
+					type="button"
+					className="btn btn-sm"
+					onClick={() =>
+						navigate(`/projects/${encodeURIComponent(projectId)}/setup`)
+					}
+				>
+					Stage 1 Setup
+				</button>
+			</div>
+			{failedStage1Jobs.map((job) => {
+				const { retryDisabled, needsReselect } = getJobRetryState(
+					job,
+					pendingUploadJobIds,
+				);
+				return (
+					<div key={job.job_id} className="row-between text-xs">
+						<span className="mono">{job.label}</span>
+						<div className="row" style={{ gap: 6 }}>
+							<button
+								type="button"
+								className="btn btn-sm btn-primary"
+								disabled={retryDisabled}
+								title={needsReselect ? "Re-select file to retry" : undefined}
+								onClick={() => void retryStage1JobAction(projectId, job)}
+							>
+								{needsReselect ? "Re-select file to retry" : "Retry"}
+							</button>
+							<button
+								type="button"
+								className="btn btn-sm btn-ghost"
+								onClick={() =>
+									void deleteStage1JobAction(projectId, job.job_id)
+								}
+							>
+								Dismiss
+							</button>
+						</div>
+					</div>
+				);
+			})}
+		</output>
+	);
+}
+
 export function Stage1JobQueuePanel({
 	projectId,
 	locked = false,
@@ -56,16 +163,11 @@ export function Stage1JobQueuePanel({
 			<div className="stack-xs">
 				{jobs.map((job) => {
 					const isActive = job.status === "QUEUED" || job.status === "RUNNING";
-					const hasFileHandle = pendingUploadJobIds.includes(job.job_id);
-					const retryDisabled =
-						locked ||
-						!job.retryable ||
-						(job.kind === "upload_ingest" && !hasFileHandle);
-					const needsReselect =
-						job.status === "FAILED" &&
-						job.kind === "upload_ingest" &&
-						job.retryable &&
-						!hasFileHandle;
+					const { retryDisabled, needsReselect } = getJobRetryState(
+						job,
+						pendingUploadJobIds,
+						locked,
+					);
 					const pct =
 						job.progress_total > 0
 							? Math.min(

@@ -23,10 +23,13 @@ from opendv.cli.main import app, main
 from opendv.modeling.token_utils import count_tokens
 from opendv.models import (
     BusinessKeyPart,
+    CanonicalBusinessConcept,
     ClarificationQuestion,
     CliEnvelope,
     CliExitCode,
     ColumnTriageEntry,
+    ConceptAttribute,
+    ConceptTableBinding,
     DocumentMap,
     DraftField,
     DraftHubSpec,
@@ -34,6 +37,7 @@ from opendv.models import (
     DraftSourceBinding,
     DraftVaultIR,
     ErrorCode,
+    GraphAOntology,
     HarnessProvider,
     HoldAnswersReq,
     HorizonCriticVerdict,
@@ -1654,3 +1658,215 @@ def test_profile_sources_stateless_sidecar_comments_and_composite_dedup(
         if len(o.left_cols) == 2
     }
     assert len(comp_targets) >= 2
+
+
+@pytest.mark.parametrize("use_remote", [False, True])
+def test_ontology_commit_exclusions_and_accountability_cli_parity(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    use_remote: bool,
+) -> None:
+    """Verify `--confirm-suggested-exclusions` & `--exclude-column` parity locally and over HTTP."""
+    ws = tmp_path / "excl_ws"
+    state_dir = _isolate_env(tmp_path, monkeypatch, ws)
+    csv_path = ws / "items.csv"
+    csv_path.write_text(
+        "item_code,etl_batch_id,notes_internal\n"
+        "ITM-001,BATCH-1,steward internal review note\n"
+        "ITM-002,BATCH-2,secondary internal comment\n",
+        encoding="utf-8",
+    )
+
+    svc = OpenDVService(ws, state_dir=state_dir)
+    try:
+        base_ont = GraphAOntology(
+            ontology_version="1.0.0",
+            domain_namespace="ibor",
+            concepts=[
+                CanonicalBusinessConcept(
+                    concept_uri="urn:ibor:Item",
+                    concept_name="Item",
+                    description="Portfolio catalog item.",
+                    key_authority_tier="TIER_1_GLOBAL_STANDARD",
+                    attributes=[
+                        ConceptAttribute(
+                            name="item_code",
+                            logical_type="UTF8_STRING",
+                            sql_type_hint="VARCHAR",
+                            nullable=False,
+                            is_business_key=True,
+                            is_pii=False,
+                        )
+                    ],
+                )
+            ],
+        )
+        proj = svc.init_project(
+            ProjectInitReq(
+                project_id="proj_excl",
+                domain_namespace="ibor",
+                baseline_content=yaml.safe_dump(base_ont.model_dump(mode="json"), sort_keys=False),
+                baseline_format="yaml",
+            )
+        )
+        base_rev = proj.active_ontology_rev_id or "genesis"
+        src = svc.attach_source(
+            "proj_excl", SourceAttachReq(kind="csv", uri_or_filename=str(csv_path))
+        )
+        table_id = svc.list_tables_index("proj_excl")[0].table_id
+
+        mapped_ont = GraphAOntology(
+            ontology_version="1.1.0",
+            domain_namespace="ibor",
+            concepts=[
+                CanonicalBusinessConcept(
+                    concept_uri="urn:ibor:Item",
+                    concept_name="Item",
+                    description="Portfolio catalog item.",
+                    key_authority_tier="TIER_1_GLOBAL_STANDARD",
+                    attributes=[
+                        ConceptAttribute(
+                            name="item_code",
+                            logical_type="UTF8_STRING",
+                            sql_type_hint="VARCHAR",
+                            nullable=False,
+                            is_business_key=True,
+                            is_pii=False,
+                        )
+                    ],
+                    table_bindings=[
+                        ConceptTableBinding(
+                            source_id=src.source_id,
+                            table_id=table_id,
+                            col_name="item_code",
+                            attribute_name="item_code",
+                        )
+                    ],
+                )
+            ],
+        )
+        ont_yaml_path = ws / "mapped_ont.yaml"
+        ont_yaml_path.write_text(
+            yaml.safe_dump(mapped_ont.model_dump(mode="json"), sort_keys=False),
+            encoding="utf-8",
+        )
+
+        with run_loopback_api_server(svc) as api_url:
+            prefix = ["--api-url", api_url, "--json"] if use_remote else ["--json"]
+
+            # 1. Accountability pre-commit sees item_code + notes_internal unmapped & etl_batch_id suggested
+            rc_acc0, _, env_acc0 = _invoke_cli(
+                [*prefix, "ontology", "accountability", "--project", "proj_excl"]
+            )
+            assert rc_acc0 == int(CliExitCode.OK) and env_acc0 is not None
+            assert env_acc0["data"]["commit_allowed"] is False
+            assert env_acc0["data"]["suggested_exclusion_count"] == 1
+            assert env_acc0["data"]["unmapped_count"] == 2
+
+            # 2. Invalid --exclude-column syntax and <15-char rationale fail exit 2 upfront
+            for bad_spec in ("not_a_valid_spec", f"{table_id}.notes_internal=too short"):
+                rc_syn, _, env_syn = _invoke_cli(
+                    [
+                        *prefix,
+                        "ontology",
+                        "commit",
+                        "--project",
+                        "proj_excl",
+                        "--yaml",
+                        str(ont_yaml_path),
+                        "--base-revision",
+                        base_rev,
+                        "--rationale",
+                        "Test invalid exclude column argument formatting",
+                        "--waive-quarantine",
+                        "--exclude-column",
+                        bad_spec,
+                    ]
+                )
+                assert rc_syn == int(CliExitCode.VALIDATION_ERROR)
+                assert env_syn is not None and env_syn["error_code"] == ErrorCode.SYNTAX_INVALID_ARGUMENT.value
+
+            # 3. Commit without exclusions blocked by ONT_EVO_CONTRACT_VIOLATION
+            rc_blk, _, env_blk = _invoke_cli(
+                [
+                    *prefix,
+                    "ontology",
+                    "commit",
+                    "--project",
+                    "proj_excl",
+                    "--yaml",
+                    str(ont_yaml_path),
+                    "--base-revision",
+                    base_rev,
+                    "--rationale",
+                    "Attempt commit before resolving excluded columns",
+                    "--waive-quarantine",
+                ]
+            )
+            assert rc_blk == int(CliExitCode.VALIDATION_ERROR)
+            assert env_blk is not None and env_blk["error_code"] == ErrorCode.ONT_EVO_CONTRACT_VIOLATION.value
+
+            # 4. Confirming suggested exclusions alone still leaves notes_internal unmapped
+            rc_half, _, env_half = _invoke_cli(
+                [
+                    *prefix,
+                    "ontology",
+                    "commit",
+                    "--project",
+                    "proj_excl",
+                    "--yaml",
+                    str(ont_yaml_path),
+                    "--base-revision",
+                    base_rev,
+                    "--rationale",
+                    "Confirm suggested system column only while notes remain unmapped",
+                    "--waive-quarantine",
+                    "--confirm-suggested-exclusions",
+                ]
+            )
+            assert rc_half == int(CliExitCode.VALIDATION_ERROR)
+            assert env_half is not None and env_half["error_code"] == ErrorCode.ONT_EVO_CONTRACT_VIOLATION.value
+            assert env_half["problem"]["context"]["unmapped_count"] == 1
+            assert env_half["problem"]["context"]["unconfirmed_suggested_count"] == 0
+
+            # 5. Combining --confirm-suggested-exclusions and --exclude-column succeeds and persists exclusions
+            rc_ok, _, env_ok = _invoke_cli(
+                [
+                    *prefix,
+                    "ontology",
+                    "commit",
+                    "--project",
+                    "proj_excl",
+                    "--yaml",
+                    str(ont_yaml_path),
+                    "--base-revision",
+                    base_rev,
+                    "--rationale",
+                    "Bind item_code and explicitly exclude ETL batch and internal notes",
+                    "--waive-quarantine",
+                    "--confirm-suggested-exclusions",
+                    "--exclude-column",
+                    f"{table_id}.notes_internal=Internal steward notes excluded from domain vault.",
+                ]
+            )
+            assert rc_ok == int(CliExitCode.OK) and env_ok is not None and env_ok["ok"] is True
+
+            rc_acc1, _, env_acc1 = _invoke_cli(
+                [*prefix, "ontology", "accountability", "--project", "proj_excl"]
+            )
+            assert rc_acc1 == int(CliExitCode.OK) and env_acc1 is not None
+            assert env_acc1["data"]["commit_allowed"] is True
+            assert env_acc1["data"]["mapped_count"] == 1
+            assert env_acc1["data"]["confirmed_exclusion_count"] == 2
+            assert env_acc1["data"]["suggested_exclusion_count"] == 0
+            assert env_acc1["data"]["unmapped_count"] == 0
+
+            exclusions = {
+                ex.col_name: ex for ex in svc.get_ontology_bundle("proj_excl").ontology.column_exclusions
+            }
+            assert set(exclusions) == {"etl_batch_id", "notes_internal"}
+            assert exclusions["etl_batch_id"].category == "system_audit_metadata"
+            assert exclusions["notes_internal"].category == "user_excluded"
+            assert exclusions["notes_internal"].confirmed_by == "human"
+    finally:
+        svc.close()

@@ -1,13 +1,22 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { api, parseProblemDetails } from "../api/client";
 import type {
 	DocumentCitationRef,
 	OntologyConceptDetailResp,
+	OntologyConceptSummary,
 	OntologyConceptsPageResp,
 	ProblemDetails,
 } from "../api/openapi";
+import type { ConceptListQuery } from "../api/visibilityClient";
 import { useProjectStore } from "../store/projectStore";
+import {
+	ConceptAttributeInspector,
+	deriveConceptStatusBadges,
+	formatKeyTierLabel,
+	statusBadgeClass,
+} from "./ConceptAttributeInspector";
 import { EvidencePreviewPane } from "./EvidencePreviewPane";
+import { YamlCodeEditor } from "./YamlCodeEditor";
 
 export interface OntologyExplorerTabProps {
 	projectId: string;
@@ -25,9 +34,13 @@ export function OntologyExplorerTab({
 	onDetailLoaded,
 }: OntologyExplorerTabProps) {
 	const refreshTick = useProjectStore((s) => s.visibilityRefreshTick);
-	const updateOntologyState = useProjectStore((s) => s.updateOntologyState);
+	const ontologyState = useProjectStore((s) => s.ontologyState);
 	const setLatestFreshness = useProjectStore((s) => s.setLatestFreshness);
-	const announce = useProjectStore((s) => s.announce);
+	const setSelectedConceptAndAttr = useProjectStore(
+		(s) => s.setSelectedConceptAndAttr,
+	);
+
+	const storeSelectedUri = ontologyState.selectedConceptUri;
 
 	const [q, setQ] = useState("");
 	const [cluster, setCluster] = useState("");
@@ -47,12 +60,40 @@ export function OntologyExplorerTab({
 	const [tab, setTab] = useState<InspectorTab>("overview");
 	const [activeCitation, setActiveCitation] =
 		useState<DocumentCitationRef | null>(null);
-	const [draftDesc, setDraftDesc] = useState("");
 	const [problem, setProblem] = useState<ProblemDetails | null>(null);
-	const selectedUriRef = useRef(selectedUri);
-	selectedUriRef.current = selectedUri;
+
+	const effectiveUri = selectedUri ?? storeSelectedUri;
+	const effectiveUriRef = useRef(effectiveUri);
+	effectiveUriRef.current = effectiveUri;
 	const onSelectUriRef = useRef(onSelectUri);
 	onSelectUriRef.current = onSelectUri;
+	const setSelectedStoreRef = useRef(setSelectedConceptAndAttr);
+	setSelectedStoreRef.current = setSelectedConceptAndAttr;
+	const lastPropUriRef = useRef<string | null>(selectedUri);
+	const lastStoreUriRef = useRef<string | null>(storeSelectedUri);
+
+	useEffect(() => {
+		if (selectedUri !== lastPropUriRef.current) {
+			lastPropUriRef.current = selectedUri;
+			if (selectedUri && selectedUri !== storeSelectedUri) {
+				lastStoreUriRef.current = selectedUri;
+				setSelectedStoreRef.current(selectedUri, null);
+			}
+		} else if (storeSelectedUri !== lastStoreUriRef.current) {
+			lastStoreUriRef.current = storeSelectedUri;
+			if (storeSelectedUri && storeSelectedUri !== selectedUri) {
+				lastPropUriRef.current = storeSelectedUri;
+				onSelectUriRef.current(storeSelectedUri);
+			}
+		}
+	}, [selectedUri, storeSelectedUri]);
+
+	const selectConcept = (uri: string) => {
+		lastPropUriRef.current = uri;
+		lastStoreUriRef.current = uri;
+		onSelectUri(uri);
+		setSelectedConceptAndAttr(uri, null);
+	};
 
 	useEffect(() => {
 		void refreshTick;
@@ -62,7 +103,7 @@ export function OntologyExplorerTab({
 			.listOntologyConcepts(
 				projectId,
 				{
-					layer: "committed",
+					layer: "all" as ConceptListQuery["layer"],
 					q: q.trim() || undefined,
 					cluster: cluster || undefined,
 					source_origin: sourceOrigin || undefined,
@@ -77,8 +118,12 @@ export function OntologyExplorerTab({
 				if (ac.signal.aborted) return;
 				setPageData(res);
 				setLatestFreshness(res.freshness);
-				if (!selectedUriRef.current && res.items[0]) {
-					onSelectUriRef.current(res.items[0].concept_uri);
+				if (!effectiveUriRef.current && res.items[0]) {
+					const firstUri = res.items[0].concept_uri;
+					lastPropUriRef.current = firstUri;
+					lastStoreUriRef.current = firstUri;
+					onSelectUriRef.current(firstUri);
+					setSelectedStoreRef.current(firstUri, null);
 				}
 			})
 			.catch((err) => {
@@ -99,51 +144,41 @@ export function OntologyExplorerTab({
 
 	useEffect(() => {
 		void refreshTick;
-		if (!projectId || !selectedUri) {
+		if (!projectId || !effectiveUri) {
 			setDetail(null);
 			onDetailLoaded?.(null);
 			return;
 		}
 		const ac = new AbortController();
 		void api
-			.getOntologyConceptDetail(projectId, selectedUri, ac.signal)
+			.getOntologyConceptDetail(projectId, effectiveUri, ac.signal)
 			.then((res) => {
 				if (ac.signal.aborted) return;
 				setDetail(res);
 				onDetailLoaded?.(res);
-				setDraftDesc(res.description);
 				setActiveCitation(res.document_citations?.[0] ?? null);
 			})
 			.catch((err) => {
 				if (!ac.signal.aborted) setProblem(parseProblemDetails(err));
 			});
 		return () => ac.abort();
-	}, [projectId, selectedUri, refreshTick, onDetailLoaded]);
+	}, [projectId, effectiveUri, refreshTick, onDetailLoaded]);
 
-	const queueDescriptionEdit = () => {
-		if (!detail || !draftDesc.trim()) return;
-		updateOntologyState((prev) => ({
-			...prev,
-			draftChannel: "operations",
-			dirty: true,
-			pendingOps: [
-				...prev.pendingOps,
-				{
-					op_type: "SetDescription",
-					concept_uri: detail.summary.concept_uri,
-					description: draftDesc.trim(),
-					rationale: "Updated description in Stage 2 Ontology Explorer",
-				},
-			],
-		}));
-		announce(
-			"polite",
-			`Queued description edit for ${detail.summary.concept_name}.`,
-		);
-	};
+	const items = useMemo(() => {
+		const seen = new Set<string>();
+		const unique: OntologyConceptSummary[] = [];
+		for (const item of pageData?.items ?? []) {
+			if (seen.has(item.concept_uri)) continue;
+			seen.add(item.concept_uri);
+			unique.push(item);
+		}
+		return unique;
+	}, [pageData]);
 
 	const clusters = Object.entries(pageData?.page.facets?.cluster ?? {});
-	const items = pageData?.items ?? [];
+	const detailBadges = detail
+		? deriveConceptStatusBadges(detail.summary, ontologyState)
+		: [];
 
 	return (
 		<div className="stack-md">
@@ -153,12 +188,12 @@ export function OntologyExplorerTab({
 				</div>
 			)}
 
-			<div className="panel row" style={{ gap: 8, flexWrap: "wrap" }}>
+			<div className="panel row gap-sm">
 				<input
 					type="search"
 					className="input"
 					style={{ maxWidth: 220 }}
-					aria-label="Search committed concepts"
+					aria-label="Search concepts"
 					placeholder="Filter concepts..."
 					value={q}
 					onChange={(e) => {
@@ -242,7 +277,8 @@ export function OntologyExplorerTab({
 
 					<div className="stack-xs">
 						{items.map((c) => {
-							const active = c.concept_uri === selectedUri;
+							const active = c.concept_uri === effectiveUri;
+							const badges = deriveConceptStatusBadges(c, ontologyState);
 							return (
 								<button
 									key={c.concept_uri}
@@ -251,11 +287,21 @@ export function OntologyExplorerTab({
 										active ? "card-selected stack-xs" : "card-subtle stack-xs"
 									}
 									style={{ textAlign: "left" }}
-									onClick={() => onSelectUri(c.concept_uri)}
+									onClick={() => selectConcept(c.concept_uri)}
 								>
 									<div className="row-between">
 										<strong>{c.concept_name}</strong>
 										<span className="pill">{c.source_origin}</span>
+									</div>
+									<div className="row gap-sm">
+										{badges.map((b) => (
+											<span key={b.label} className={statusBadgeClass(b.tone)}>
+												{b.label}
+											</span>
+										))}
+										{c.is_locked && (
+											<span className="pill pill-sal">Locked</span>
+										)}
 									</div>
 									<div className="row text-xs text-muted">
 										<span className="mono">{c.grounding_source}</span>
@@ -263,15 +309,12 @@ export function OntologyExplorerTab({
 										<span>
 											{c.attr_count} attr · {c.binding_count} bind
 										</span>
-										{c.is_locked && (
-											<span className="pill pill-sal">Locked</span>
-										)}
 									</div>
 								</button>
 							);
 						})}
 						{items.length === 0 && (
-							<p className="text-sm text-muted">No committed concepts found.</p>
+							<p className="text-sm text-muted">No concepts found.</p>
 						)}
 					</div>
 
@@ -309,8 +352,15 @@ export function OntologyExplorerTab({
 										{detail.summary.concept_uri}
 									</div>
 								</div>
-								<div className="row">
-									<span className="pill">{detail.summary.key_tier}</span>
+								<div className="row gap-sm">
+									{detailBadges.map((b) => (
+										<span key={b.label} className={statusBadgeClass(b.tone)}>
+											{b.label}
+										</span>
+									))}
+									<span className="pill" title={detail.summary.key_tier}>
+										{formatKeyTierLabel(detail.summary.key_tier)}
+									</span>
 									<span className="pill">
 										{detail.summary.grounding_source}
 									</span>
@@ -344,48 +394,7 @@ export function OntologyExplorerTab({
 							</div>
 
 							{tab === "overview" && (
-								<div className="stack-sm">
-									<p style={{ margin: 0 }}>
-										{detail.description || "No description."}
-									</p>
-									<div className="row text-sm">
-										<span className="pill">
-											Attributes: {detail.attributes?.length ?? 0}
-										</span>
-										<span className="pill">
-											Relationships: {detail.relationships?.length ?? 0}
-										</span>
-										<span className="pill">
-											Neighbors: {detail.neighbor_uris?.length ?? 0}
-										</span>
-									</div>
-									{(detail.attributes ?? []).length > 0 && (
-										<div className="table-scroll-region">
-											<table className="responsive-table">
-												<thead>
-													<tr>
-														<th>Attribute</th>
-														<th>Type</th>
-														<th>Flags</th>
-													</tr>
-												</thead>
-												<tbody>
-													{(detail.attributes ?? []).map((a) => (
-														<tr key={a.name}>
-															<td className="mono">{a.name}</td>
-															<td className="mono">{a.logical_type}</td>
-															<td>
-																{a.is_business_key ? "BK " : ""}
-																{a.is_pii ? "PII " : ""}
-																{a.nullable ? "NULLABLE" : "NOT NULL"}
-															</td>
-														</tr>
-													))}
-												</tbody>
-											</table>
-										</div>
-									)}
-								</div>
+								<ConceptAttributeInspector detail={detail} mode="overview" />
 							)}
 
 							{tab === "bindings" && (
@@ -397,70 +406,67 @@ export function OntologyExplorerTab({
 												No structured bindings.
 											</p>
 										) : (
-											(detail.table_bindings ?? []).map((b) => (
-												<div
-													key={`${b.table_id}-${b.col_name}`}
-													className="pill mono"
-												>
-													{b.table_id}.{b.col_name} ({b.match_confidence})
-												</div>
-											))
+											<div className="row gap-sm">
+												{(detail.table_bindings ?? []).map((b) => (
+													<div
+														key={`${b.source_id}-${b.table_id}-${b.col_name}-${b.attribute_name ?? ""}`}
+														className="pill mono"
+													>
+														{b.table_id}.{b.col_name}
+														{b.attribute_name ? ` → ${b.attribute_name}` : ""} (
+														{b.match_confidence})
+													</div>
+												))}
+											</div>
 										)}
 									</div>
 									<div className="stack-xs">
 										<strong className="text-sm">Document Citations</strong>
-										<div className="row">
-											{(detail.document_citations ?? []).map((cit) => (
-												<button
-													key={`${cit.doc_id}-${cit.page_number}-${cit.verbatim_quote.slice(0, 16)}`}
-													type="button"
-													className="btn btn-cite"
-													onClick={() => setActiveCitation(cit)}
-												>
-													{cit.doc_id} p.{cit.page_number}
-												</button>
-											))}
-										</div>
+										{(detail.document_citations ?? []).length === 0 ? (
+											<p className="text-sm text-muted">
+												No document citations (structured-only source).
+											</p>
+										) : (
+											<>
+												<div className="row">
+													{(detail.document_citations ?? []).map((cit) => (
+														<button
+															key={`${cit.doc_id}-${cit.page_number}-${cit.verbatim_quote.slice(0, 16)}`}
+															type="button"
+															className="btn btn-cite"
+															onClick={() => setActiveCitation(cit)}
+														>
+															{cit.doc_id} p.{cit.page_number}
+														</button>
+													))}
+												</div>
+												<EvidencePreviewPane
+													projectId={projectId}
+													citation={activeCitation}
+												/>
+											</>
+										)}
 									</div>
-									<EvidencePreviewPane
-										projectId={projectId}
-										citation={activeCitation}
-									/>
 								</div>
 							)}
 
 							{tab === "yaml" && (
-								<pre className="code-block mono">{detail.scoped_yaml}</pre>
+								<YamlCodeEditor
+									value={detail.scoped_yaml}
+									readOnly
+									ariaLabel="Concept YAML slice"
+									minHeight="320px"
+								/>
 							)}
 
 							{tab === "edit" && (
-								<div className="stack-sm">
-									<label className="field-col">
-										<span className="field-label">Concept Description</span>
-										<textarea
-											rows={3}
-											className="textarea"
-											value={draftDesc}
-											onChange={(e) => setDraftDesc(e.target.value)}
-										/>
-									</label>
-									<div className="row-end">
-										<button
-											type="button"
-											className="btn btn-primary btn-sm"
-											disabled={!draftDesc.trim()}
-											onClick={queueDescriptionEdit}
-										>
-											Queue Description Edit
-										</button>
-									</div>
-								</div>
+								<ConceptAttributeInspector detail={detail} mode="edit" />
 							)}
 						</>
 					) : (
 						<p className="text-sm text-muted">
-							Select a concept on the left to inspect its bindings, citations,
-							and YAML definition.
+							Select a concept on the left to inspect its attributes, bindings,
+							citations, and YAML definition.
 						</p>
 					)}
 				</section>

@@ -15,7 +15,7 @@ from opendv.models.diagnostics import (
 )
 from opendv.models.grounding import GroundingPolicy, GroundingRequest
 from opendv.models.grounding_ext import PinnedGlossaryRevision
-from opendv.models.ontology import GraphAOntology
+from opendv.models.ontology import ColumnExclusionSpec, GraphAOntology
 from opendv.models.ontology_deltas import GroundingWaiverMixin, OntologyDelta
 from opendv.models.policy import CegarPolicy, ModelTier
 from opendv.models.project import (
@@ -345,6 +345,7 @@ class OntologyValidateReq(StrictModel):
     yaml_text: str | None = None
     operations: list[OntologyDelta] | None = None
     base_revision_id: str | None = None
+    confirmed_exclusions: list[ColumnExclusionSpec] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def _validate_xor(self) -> OntologyValidateReq:
@@ -383,6 +384,7 @@ class OntologyCommitReq(GroundingWaiverMixin):
     committed_proposal_ids: list[str] = Field(default_factory=list)
     dismissed_proposal_ids: list[str] = Field(default_factory=list)
     wave_id: str | None = None
+    confirmed_exclusions: list[ColumnExclusionSpec] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def _validate_commit_req(self) -> OntologyCommitReq:

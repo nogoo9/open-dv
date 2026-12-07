@@ -402,6 +402,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{project_id}/ontology/accountability": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Ontology Accountability */
+        get: operations["get_ontology_accountability_api_v1_projects__project_id__ontology_accountability_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{project_id}/ontology/citations/resolve": {
         parameters: {
             query?: never;
@@ -2709,6 +2726,55 @@ export interface components {
             rationale: string;
         };
         /**
+         * ColumnAccountabilityEntry
+         * @description Per-column Stage 2 mapping and exclusion accountability status.
+         */
+        ColumnAccountabilityEntry: {
+            /** Col Name */
+            col_name: string;
+            exclusion?: components["schemas"]["ColumnExclusionSpec"] | null;
+            /** Mapped Concept Uris */
+            mapped_concept_uris?: string[];
+            /** Mapped Enum Uris */
+            mapped_enum_uris?: string[];
+            /** Mapped Relationship Uris */
+            mapped_relationship_uris?: string[];
+            /** Source Id */
+            source_id: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "MAPPED" | "CONFIRMED_EXCLUSION" | "SUGGESTED_EXCLUSION" | "UNMAPPED";
+            /** Suggested Category */
+            suggested_category?: ("technical_surrogate" | "system_audit_metadata") | null;
+            /** Suggested Rationale */
+            suggested_rationale?: string | null;
+            /** Table Id */
+            table_id: string;
+        };
+        /**
+         * ColumnAccountabilityResp
+         * @description Stage 2 source-column accountability summary and commit gate status.
+         */
+        ColumnAccountabilityResp: {
+            /** Commit Allowed */
+            commit_allowed: boolean;
+            /** Confirmed Exclusion Count */
+            confirmed_exclusion_count: number;
+            /** Entries */
+            entries?: components["schemas"]["ColumnAccountabilityEntry"][];
+            freshness: components["schemas"]["FreshnessEnvelope"];
+            /** Mapped Count */
+            mapped_count: number;
+            /** Suggested Exclusion Count */
+            suggested_exclusion_count: number;
+            /** Total Columns */
+            total_columns: number;
+            /** Unmapped Count */
+            unmapped_count: number;
+        };
+        /**
          * ColumnEvidence
          * @description Input physical/metadata evidence for a single table column.
          */
@@ -2749,6 +2815,45 @@ export interface components {
             sidecar_description?: string | null;
             /** Steward Note */
             steward_note?: string | null;
+        };
+        /**
+         * ColumnExclusionSpec
+         * @description Human-confirmed exclusion of a source column from ontology concept mapping.
+         */
+        ColumnExclusionSpec: {
+            /**
+             * Category
+             * @description Classification category for the excluded column.
+             * @enum {string}
+             */
+            category: "technical_surrogate" | "system_audit_metadata" | "user_excluded";
+            /**
+             * Col Name
+             * @description Excluded source column name.
+             */
+            col_name: string;
+            /**
+             * Confirmed By
+             * @description Confirmation actor; column exclusions require explicit human confirmation.
+             * @default human
+             * @constant
+             */
+            confirmed_by: "human";
+            /**
+             * Rationale
+             * @description Human-confirmed rationale explaining why this column is excluded.
+             */
+            rationale: string;
+            /**
+             * Source Id
+             * @description Source system identifier.
+             */
+            source_id: string;
+            /**
+             * Table Id
+             * @description Source table identifier.
+             */
+            table_id: string;
         };
         /**
          * ColumnGroundingResult
@@ -2948,6 +3053,8 @@ export interface components {
          * @description Flattened attribute specification on an ontology concept detail response.
          */
         ConceptAttrSpec: {
+            /** Description */
+            description?: string | null;
             /**
              * Is Business Key
              * @default false
@@ -2967,6 +3074,12 @@ export interface components {
              * @default true
              */
             nullable: boolean;
+            /**
+             * Origin
+             * @default committed
+             * @enum {string}
+             */
+            origin: "committed" | "staged";
             /** Sql Type Hint */
             sql_type_hint?: string | null;
         };
@@ -2975,6 +3088,11 @@ export interface components {
          * @description Conceptual business attribute on a CanonicalBusinessConcept.
          */
         "ConceptAttribute-Input": {
+            /**
+             * Description
+             * @description Optional business description of the attribute.
+             */
+            description?: string | null;
             /**
              * Enum Uri
              * @description Optional reference enumeration URI for domain values.
@@ -3026,6 +3144,11 @@ export interface components {
          * @description Conceptual business attribute on a CanonicalBusinessConcept.
          */
         "ConceptAttribute-Output": {
+            /**
+             * Description
+             * @description Optional business description of the attribute.
+             */
+            description?: string | null;
             /**
              * Enum Uri
              * @description Optional reference enumeration URI for domain values.
@@ -3130,6 +3253,11 @@ export interface components {
          * @description Source column grounding reference on a concept or staged candidate.
          */
         ConceptTableBinding: {
+            /**
+             * Attribute Name
+             * @description Optional concept attribute name bound to this source column.
+             */
+            attribute_name?: string | null;
             /**
              * Col Name
              * @description Source column name grounded to this concept.
@@ -4385,6 +4513,11 @@ export interface components {
          */
         GraphAOntology: {
             /**
+             * Column Exclusions
+             * @description Human-confirmed source column exclusions recorded in Stage 2.
+             */
+            column_exclusions?: components["schemas"]["ColumnExclusionSpec"][];
+            /**
              * Concepts
              * @description Canonical Business Concepts in the domain.
              */
@@ -5308,6 +5441,8 @@ export interface components {
             base_revision_id: string;
             /** Committed Proposal Ids */
             committed_proposal_ids?: string[];
+            /** Confirmed Exclusions */
+            confirmed_exclusions?: components["schemas"]["ColumnExclusionSpec"][];
             /** Dismissed Proposal Ids */
             dismissed_proposal_ids?: string[];
             /** Evidence Grounding */
@@ -5345,17 +5480,36 @@ export interface components {
         OntologyConceptDetailResp: {
             /** Attributes */
             attributes?: components["schemas"]["ConceptAttrSpec"][];
+            /** Bm25 Score */
+            bm25_score?: number | null;
+            /** Candidate Ids */
+            candidate_ids?: string[];
             /** Description */
             description: string;
             /** Document Citations */
             document_citations?: components["schemas"]["DocumentCitationRef"][];
+            /** External Mappings */
+            external_mappings?: components["schemas"]["ExternalMapping-Output"][];
             freshness: components["schemas"]["FreshnessEnvelope"];
+            /** Grounding Path */
+            grounding_path?: ("PATH_A1" | "PATH_A2" | "PATH_B1" | "PATH_B2") | null;
+            /**
+             * Has Staged Updates
+             * @default false
+             */
+            has_staged_updates: boolean;
+            /** Mcp Evidence */
+            mcp_evidence?: components["schemas"]["ExternalMcpEvidenceRef"][];
             /** Neighbor Uris */
             neighbor_uris?: string[];
             /** Relationships */
             relationships?: components["schemas"]["ConceptRelSpec"][];
             /** Scoped Yaml */
             scoped_yaml: string;
+            /** Staged Ops */
+            staged_ops?: {
+                [key: string]: unknown;
+            }[];
             summary: components["schemas"]["OntologyConceptSummary"];
             /** Synonyms */
             synonyms?: string[];
@@ -5373,6 +5527,8 @@ export interface components {
             binding_count: number;
             /** Bkcc */
             bkcc?: string | null;
+            /** Candidate Ids */
+            candidate_ids?: string[];
             /** Cluster */
             cluster: string;
             /** Concept Name */
@@ -5386,6 +5542,11 @@ export interface components {
              * @enum {string}
              */
             grounding_source: "fibo" | "glossary" | "inferred" | "mixed";
+            /**
+             * Has Staged Updates
+             * @default false
+             */
+            has_staged_updates: boolean;
             /** Is Locked */
             is_locked: boolean;
             /** Key Tier */
@@ -5453,6 +5614,11 @@ export interface components {
              */
             enumeration_name: string;
             /**
+             * Source Table Bindings
+             * @description Source table/column bindings backing this reference enumeration.
+             */
+            source_table_bindings?: components["schemas"]["ConceptTableBinding"][];
+            /**
              * Standard Uri
              * @description Optional external standard enumeration URI.
              */
@@ -5472,11 +5638,19 @@ export interface components {
             active_sha256?: string | null;
             /** Active Yaml */
             active_yaml?: string | null;
+            /** Draft Approval Status */
+            draft_approval_status?: ("PENDING_STEWARD_APPROVAL" | "APPROVED" | "REJECTED") | null;
+            /** Draft Kind */
+            draft_kind?: ("draft" | "patch") | null;
+            /** Draft Merged Preview Yaml */
+            draft_merged_preview_yaml?: string | null;
             /** Draft Sha256 */
             draft_sha256?: string | null;
             /** Draft Yaml */
             draft_yaml?: string | null;
             freshness: components["schemas"]["FreshnessEnvelope"];
+            /** Patch Operations */
+            patch_operations?: components["schemas"]["GlossaryPatchOp"][];
             /**
              * Provenance
              * @enum {string}
@@ -5732,6 +5906,8 @@ export interface components {
         OntologyValidateReq: {
             /** Base Revision Id */
             base_revision_id?: string | null;
+            /** Confirmed Exclusions */
+            confirmed_exclusions?: components["schemas"]["ColumnExclusionSpec"][];
             /** Operations */
             operations?: (components["schemas"]["AddConcept-Input"] | components["schemas"]["AddAttribute-Input"] | components["schemas"]["AddRelationship-Input"] | components["schemas"]["AddEnumeration"] | components["schemas"]["AddEnumerationCode"] | components["schemas"]["AddSynonym"] | components["schemas"]["AddExternalMapping-Input"] | components["schemas"]["SetParentConcept"] | components["schemas"]["SetDescription"] | components["schemas"]["SetConceptKeyAuthority"] | components["schemas"]["SetConceptGovernanceTags"] | components["schemas"]["UpdateAttributeMetadata-Input"] | components["schemas"]["AddTableBinding"] | components["schemas"]["AddSourceCitation"] | components["schemas"]["AddMcpEvidence"] | components["schemas"]["AddKeyAuthorityPattern"] | components["schemas"]["ReparentConcept"] | components["schemas"]["ClearParentConcept"] | components["schemas"]["DeleteConcept"] | components["schemas"]["RenameConcept"] | components["schemas"]["RemoveAttribute"] | components["schemas"]["RemoveExternalMapping"] | components["schemas"]["RemoveSynonym"] | components["schemas"]["DeleteRelationship"] | components["schemas"]["DeleteEnumeration"] | components["schemas"]["RemoveEnumerationCode"] | components["schemas"]["ChangeDomainNamespace"] | components["schemas"]["ReviseDescription"] | components["schemas"]["RepinExternalMapping"] | components["schemas"]["RemoveTableBinding"] | components["schemas"]["RemoveSourceCitation"] | components["schemas"]["RemoveMcpEvidence"] | components["schemas"]["RemoveKeyAuthorityPattern"] | components["schemas"]["UpdateRelationshipMetadata"] | components["schemas"]["UpdateEnumerationMetadata"] | components["schemas"]["RescoreExternalMapping-Input"])[] | null;
             /** Yaml Text */
@@ -6629,6 +6805,8 @@ export interface components {
          * @description Remove a source table binding from a concept.
          */
         RemoveTableBinding: {
+            /** Attribute Name */
+            attribute_name?: string | null;
             /** Col Name */
             col_name: string;
             /** Concept Uri */
@@ -7653,7 +7831,7 @@ export interface components {
              * Status
              * @enum {string}
              */
-            status: "QUARANTINED" | "WAIVED" | "PROMOTED";
+            status: "QUARANTINED" | "WAIVED" | "PROMOTED" | "DISMISSED";
             /** Synonyms */
             synonyms?: string[];
             /** Table Bindings */
@@ -7809,6 +7987,8 @@ export interface components {
          * @description Structured table-column binding projected onto an ontology concept.
          */
         TableBindingSpec: {
+            /** Attribute Name */
+            attribute_name?: string | null;
             /** Col Name */
             col_name: string;
             /**
@@ -8022,6 +8202,8 @@ export interface components {
             attribute_name: string;
             /** Concept Uri */
             concept_uri: string;
+            /** Description */
+            description?: string | null;
             /** Enum Uri */
             enum_uri?: string | null;
             /** Is Business Key */
@@ -8060,6 +8242,8 @@ export interface components {
             attribute_name: string;
             /** Concept Uri */
             concept_uri: string;
+            /** Description */
+            description?: string | null;
             /** Enum Uri */
             enum_uri?: string | null;
             /** Is Business Key */
@@ -9465,6 +9649,39 @@ export interface operations {
             };
         };
     };
+    get_ontology_accountability_api_v1_projects__project_id__ontology_accountability_get: {
+        parameters: {
+            query?: {
+                wave_id?: string | null;
+            };
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ColumnAccountabilityResp"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     resolve_citation_span_api_v1_projects__project_id__ontology_citations_resolve_post: {
         parameters: {
             query?: never;
@@ -9538,7 +9755,7 @@ export interface operations {
     list_ontology_concepts_api_v1_projects__project_id__ontology_concepts_get: {
         parameters: {
             query?: {
-                layer?: "committed" | "staged";
+                layer?: "committed" | "staged" | "all";
                 q?: string | null;
                 cluster?: string | null;
                 source_origin?: ("structured" | "unstructured" | "mixed") | null;

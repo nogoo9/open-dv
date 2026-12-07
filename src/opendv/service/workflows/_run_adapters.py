@@ -140,6 +140,19 @@ class ServiceRunEventSink(RunEventSink):
         self._seq_lock = threading.Lock()
         self._last_seq_by_run: dict[str, int] = {}
         self._deferred_events: list[RunStreamEvent] = []
+        self._progress_counts: dict[str, int] = {}
+
+    def can_emit_progress(self, run_id: str, max_frames: int = 250) -> bool:
+        """Return True while progress frames emitted for run_id are below max_frames."""
+        with self._seq_lock:
+            return self._progress_counts.get(run_id, 0) < max_frames
+
+    def record_progress_frame(self, run_id: str) -> int:
+        """Increment and return emitted progress frame count for run_id."""
+        with self._seq_lock:
+            count = self._progress_counts.get(run_id, 0) + 1
+            self._progress_counts[run_id] = count
+            return count
 
     def enable_deferred_terminal_events(self) -> None:
         """Buffer RUN_COMPLETED and HOLD_CHECKPOINTED until flush_deferred_events()."""

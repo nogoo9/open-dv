@@ -485,6 +485,11 @@ class BrokerHoldCoordinator:
         self._drain_event = asyncio.Event()
         self._drain_event.set()
 
+    @property
+    def event_sink(self) -> RunEventSink | None:
+        """Return the attached RunEventSink, if any."""
+        return self._sink
+
     def sync_seq(self) -> int:
         """Synchronize seq with the attached RunEventSink if it exposes current_seq."""
         current_seq_fn = getattr(self._sink, "current_seq", None)

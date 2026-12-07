@@ -3,13 +3,48 @@ import type { components } from "./types.generated";
 type S = components["schemas"];
 type CegarPolicy = NonNullable<S["RunStateResp"]["policy"]>;
 
+export type DiscoveryProgressPhase =
+	| "phase_a_glossary"
+	| "steward_glossary_gate"
+	| "phase_b_grounding"
+	| "phase_b_reranking"
+	| "phase_b_discovery"
+	| "review_commit";
+
+export type DiscoveryItemKind =
+	| "shard"
+	| "table"
+	| "document"
+	| "batch"
+	| "concept";
+
+export interface DiscoveryProgressPayload {
+	phase: DiscoveryProgressPhase;
+	stage: string;
+	item_kind: DiscoveryItemKind;
+	item_label: string;
+	completed: number;
+	total: number;
+	extracted_terms_count: number;
+	staged_concepts_count: number;
+	recent_items: string[];
+	turns_used: number;
+	tokens_used: number;
+	refresh_explorer: boolean;
+}
+
 export type ModelingPreferences = S["ModelingPreferences"];
 export type ProjectSettingsPatchReq = S["ProjectSettingsPatchReq"];
 export type VaultStatusResp = S["VaultStatusResp"];
 export type FreshnessEnvelope = S["FreshnessEnvelope"];
 export type PageMeta = S["PageMeta"];
 export type TableIndexPageResp = S["TableIndexPageResp"];
+export type GlossaryPatchOp = S["GlossaryPatchOp"];
+export type GlossaryPatchProposal = S["GlossaryPatchProposal"];
+export type PinnedGlossaryRevision = S["PinnedGlossaryRevision"];
 export type OntologyGlossaryResp = S["OntologyGlossaryResp"];
+export type ColumnAccountabilityEntry = S["ColumnAccountabilityEntry"];
+export type ColumnAccountabilityResp = S["ColumnAccountabilityResp"];
 export type GlossaryBootstrapReq = S["GlossaryBootstrapReq"];
 export type GlossaryDraftBundle = S["GlossaryDraftBundle"];
 export type GlossaryApproveReq = S["GlossaryApproveReq"];
@@ -20,6 +55,7 @@ export type OntologyConceptSummary = S["OntologyConceptSummary"];
 export type OntologyConceptsPageResp = S["OntologyConceptsPageResp"];
 export type ConceptAttrSpec = S["ConceptAttrSpec"];
 export type ConceptRelSpec = S["ConceptRelSpec"];
+export type TableBindingSpec = S["TableBindingSpec"];
 export type OntologyConceptDetailResp = S["OntologyConceptDetailResp"];
 export type VaultEntitySummary = S["VaultEntitySummary"];
 export type VaultEntitiesPageResp = S["VaultEntitiesPageResp"];
@@ -52,6 +88,7 @@ export const VISIBILITY_ROUTES = {
 	ontologyGlossaryConfirm: `${P}/ontology/glossary/confirm`,
 	ontologyConcepts: `${P}/ontology/concepts`,
 	ontologyConceptDetail: `${P}/ontology/concepts/{concept_uri}`,
+	ontologyAccountability: `${P}/ontology/accountability`,
 	vaultStatus: `${P}/vault/status`,
 	vaultEntities: `${P}/vault/entities`,
 	vaultEntityDetail: `${P}/vault/entities/{entity_name}`,

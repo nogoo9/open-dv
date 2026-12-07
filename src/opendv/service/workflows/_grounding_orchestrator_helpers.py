@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
+from collections.abc import Set as AbstractSet
 from dataclasses import dataclass, field
 
 from opendv.grounding.spi import KnowledgeSource
 from opendv.models import grounding as gm
 from opendv.models import ontology as om
 from opendv.models import ontology_deltas as od
+from opendv.models.diagnostics import ClarificationQuestion
 from opendv.models.events import GroundingReceipt
 from opendv.models.project import EvolutionLockSpec
 from opendv.models.sources import ColumnProfile
@@ -23,6 +25,7 @@ from opendv.service.workflows._grounding_reranker import (
     is_foreign_fk_column,
     is_pii_column_result,
     pascal_identifier,
+    scrub_jargon_and_pii,
     slugify_identifier,
 )
 from opendv.service.workflows._ontology_deltas import index_existing_ontology_for_projection
@@ -52,7 +55,7 @@ class ProjectionState:
     s2u: dict[str, str] = field(default_factory=dict)
     n2u: dict[str, str] = field(default_factory=dict)
     ats: dict[str, set[str]] = field(default_factory=dict)
-    bds: set[tuple[str, str, str, str]] = field(default_factory=set)
+    bds: set[tuple[str, str, str, str, str | None]] = field(default_factory=set)
     ens: dict[str, set[str]] = field(default_factory=dict)
     s2e: dict[str, str] = field(default_factory=dict)
     rus: set[str] = field(default_factory=set)
@@ -98,14 +101,70 @@ class ProjectionState:
             d[k] = [v]
         self.chg.add(u)
 
-    def bind(self, u: str, tid: str, col: str) -> None:
-        bk = (u, _sid(tid), tid, col)
-        if bk not in self.bds:
+    def bind(
+        self, u: str, tid: str, col: str, attribute_name: str | None = None
+    ) -> None:
+        sid = _sid(tid)
+        bk = (u, sid, tid, col, attribute_name)
+        if bk in self.bds:
+            return
+        if attribute_name is None:
+            if any(b[0] == u and b[1] == sid and b[2] == tid and b[3] == col for b in self.bds):
+                return
             self.bds.add(bk)
-            bnd = om.ConceptTableBinding(source_id=_sid(tid), table_id=tid, col_name=col)
+            bnd = om.ConceptTableBinding(source_id=sid, table_id=tid, col_name=col)
             self.dl.append(od.AddTableBinding(concept_uri=u, binding=bnd))
+            return
+        unlinked = (u, sid, tid, col, None)
+        if unlinked in self.bds:
+            self.bds.remove(unlinked)
+            self.bds.add(bk)
+            upgraded = False
+            for op in self.dl:
+                if op.op_type == "AddConcept" and op.concept_uri == u:
+                    op_hit = False
+                    new_tbs: list[om.ConceptTableBinding] = []
+                    for b in op.table_bindings:
+                        if (
+                            b.source_id == sid
+                            and b.table_id == tid
+                            and b.col_name == col
+                            and b.attribute_name is None
+                        ):
+                            new_tbs.append(b.model_copy(update={"attribute_name": attribute_name}))
+                            op_hit = upgraded = True
+                        else:
+                            new_tbs.append(b)
+                    if op_hit:
+                        op.table_bindings = new_tbs
+                elif (
+                    op.op_type == "AddTableBinding"
+                    and op.concept_uri == u
+                    and op.binding.source_id == sid
+                    and op.binding.table_id == tid
+                    and op.binding.col_name == col
+                    and op.binding.attribute_name is None
+                ):
+                    op.binding = op.binding.model_copy(update={"attribute_name": attribute_name})
+                    upgraded = True
+            if upgraded:
+                return
+        else:
+            self.bds.add(bk)
+        bnd = om.ConceptTableBinding(
+            source_id=sid, table_id=tid, col_name=col, attribute_name=attribute_name
+        )
+        self.dl.append(od.AddTableBinding(concept_uri=u, binding=bnd))
 
-    def put_attr(self, u: str, a: om.ConceptAttribute, *, pii: bool = False) -> None:
+    def put_attr(
+        self,
+        u: str,
+        a: om.ConceptAttribute,
+        *,
+        pii: bool = False,
+        tid: str | None = None,
+        col_name: str | None = None,
+    ) -> None:
         if pii:
             self.tag(u, "PII_ISOLATION")
         aset = self.ats.setdefault(u, set())
@@ -113,10 +172,25 @@ class ProjectionState:
             aset.add(a.name)
             self.dl.append(od.AddAttribute(concept_uri=u, attribute=a))
         elif not (u in self.lhb and a.name in self.lhb[u]):
-            meta = a.model_dump(exclude={"name", "is_business_key"})
+            excl = (
+                {"name"}
+                if (a.is_business_key and u not in self.lhb)
+                else {"name", "is_business_key"}
+            )
+            meta = a.model_dump(exclude=excl)
             self.dl.append(od.UpdateAttributeMetadata(concept_uri=u, attribute_name=a.name, **meta))
+        if tid is not None and col_name is not None:
+            self.bind(u, tid, col_name, attribute_name=a.name)
 
-    def put_enum(self, eu: str, nm: str, tn: str, vals: Sequence[str], su: str | None) -> None:
+    def put_enum(
+        self,
+        eu: str,
+        nm: str,
+        tn: str,
+        vals: Sequence[str],
+        su: str | None,
+        source_table_bindings: Sequence[om.ConceptTableBinding] = (),
+    ) -> None:
         codes = {str(v): str(v) for v in vals[:50]} or {"DEFAULT": "Default"}
         if eu in self.ens:
             for k, v in codes.items():
@@ -137,6 +211,7 @@ class ProjectionState:
                         codes=codes,
                         description=f"Enum {nm}.",
                         standard_uri=su,
+                        source_table_bindings=list(source_table_bindings),
                     )
                 )
             )
@@ -169,7 +244,7 @@ class ProjectionState:
         cs: dict[str, str | list[str]] = {"played_by_uri": pb} if pb else {}
         bs = [om.ConceptTableBinding(source_id=_sid(tid), table_id=tid, col_name=kc)] if kc else []
         if kc:
-            self.bds.add((u, _sid(tid), tid, kc))
+            self.bds.add((u, _sid(tid), tid, kc, None))
         nc = om.CanonicalBusinessConcept(
             concept_uri=u,
             concept_name=nm,
@@ -204,7 +279,9 @@ class ProjectionState:
         candidates = {raw_table, rtid}
         if aliased:
             candidates.add(aliased)
-        for cu, _sid, tid, _col in sorted(self.bds):
+        for cu, _s, tid, _col, _attr in sorted(
+            self.bds, key=lambda x: (x[0], x[1], x[2], x[3], x[4] or "")
+        ):
             if tid in candidates:
                 return cu
         rn = slugify_identifier(SOURCE_PREFIX_RE.sub("", raw_table))
@@ -258,8 +335,12 @@ def emit_junction_relationships(
     ],
     r10s: Mapping[str, list[str]],
     r10m: Mapping[str, list[str]],
-) -> None:
+    *,
+    answered_question_ids: AbstractSet[str] = frozenset(),
+) -> tuple[list[ClarificationQuestion], list[str]]:
     """Emit Hub-less junction AddRelationship deltas with composite-FK support."""
+    qs_junc: list[ClarificationQuestion] = []
+    hld_junc: list[str] = []
     for tbl, tid, ccps in juncs:
         r10 = set(r10s.get(tid, [])) | set(r10m.get(tid, []))
         col_map = {c.column_name: (c, cp) for c, cp in ccps}
@@ -278,6 +359,7 @@ def emit_junction_relationships(
             ]
         ] = []
         used_fk_cols: set[str] = set()
+        unresolved_fk_cols: list[str] = []
         for edge in edges:
             pair = col_map.get(edge.left_cols[0])
             if pair is None or edge.left_cols[0] in r10:
@@ -286,6 +368,8 @@ def emit_junction_relationships(
             if target_uri is not None:
                 participants.append((edge.left_cols, edge, pair[0], pair[1], target_uri))
                 used_fk_cols.update(edge.left_cols)
+            else:
+                unresolved_fk_cols.extend(edge.left_cols)
         for c, cp in ccps:
             if c.column_name in r10 or c.column_name in covered_cols:
                 continue
@@ -294,6 +378,8 @@ def emit_junction_relationships(
                 if target_uri is not None:
                     participants.append(((c.column_name,), None, c, cp, target_uri))
                     used_fk_cols.add(c.column_name)
+                else:
+                    unresolved_fk_cols.append(c.column_name)
 
         la = [
             build_projected_attribute(c, cp, is_bk=False, is_pii=is_pii_column_result(c, cp))
@@ -301,6 +387,30 @@ def emit_junction_relationships(
             if c.column_name not in used_fk_cols and c.column_name not in r10
         ]
         if len(participants) < 2:
+            q_id = f"q-junc-{slugify_identifier(tid)}"
+            if q_id not in answered_question_ids:
+                hld_junc.append(tid)
+                unres_txt = ", ".join(unresolved_fk_cols) or "none identified"
+                qs_junc.append(
+                    ClarificationQuestion(
+                        question_id=q_id,
+                        concept_name=pascal_identifier(SOURCE_PREFIX_RE.sub("", tbl.table_name)),
+                        title=scrub_jargon_and_pii(
+                            f"Clarify relationship targets for '{tbl.table_name}'"
+                        ),
+                        prompt=scrub_jargon_and_pii(
+                            f"Table '{tbl.table_name}' appears to link multiple concepts, "
+                            f"but fewer than 2 target concepts resolved "
+                            f"(unresolved columns: {unres_txt}). "
+                            "Confirm the target concepts or attach the missing reference tables."
+                        ),
+                        sample_rows=[],
+                        impact_if_locked=(
+                            "Resolves which business concepts this relationship links."
+                        ),
+                        recommended_answer="confirm_junction_targets",
+                    )
+                )
             continue
         participants.sort(key=lambda item: len(item[0]))
         anchor_cols, _, _, _, sc = participants[0]
@@ -340,6 +450,7 @@ def emit_junction_relationships(
                 source_anchor_col_names=list(anchor_cols),
                 link_attributes=la if idx == 1 else [],
             )
+    return qs_junc, hld_junc
 
 
 __all__ = [

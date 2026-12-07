@@ -275,7 +275,7 @@ def test_f08_t1_cli_root_help_and_spec_register_parse_group_13_entries_75_subcom
     subcommands = spec["subcommands"]
     top_entries = {cmd["path"][0] for cmd in subcommands}
     assert len(top_entries) == 13
-    assert len(subcommands) == 89
+    assert len(subcommands) == 90
     assert "parse" in top_entries
 
     by_path = {" ".join(cmd["path"]): cmd for cmd in subcommands}

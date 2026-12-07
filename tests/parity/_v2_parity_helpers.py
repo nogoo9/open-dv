@@ -266,17 +266,7 @@ def commit_wave1_v1_ontology(
             "rationale": "Commit initial v0.1.0 baseline seed",
         }
     ]
-    rev0 = svc.commit_ontology(
-        project_id,
-        OntologyCommitReq.model_validate(
-            {
-                "base_revision_id": proj.active_ontology_rev_id or "",
-                "operations": seed_ops,
-                "rationale": "Commit temporary seed ontology v0.1.0",
-            }
-        ),
-    )
-    w1_ops = build_wave1_v1_ops_with_pdf_occ2(
+    w1_add_ops = build_wave1_v1_ops_with_pdf_occ2(
         sqlite_sid=sqlite_sid,
         pq_sid=pq_sid,
         md_sid=md_sid,
@@ -284,13 +274,35 @@ def commit_wave1_v1_ontology(
         pdf_sha256=r_pdf.resolved_sha256 or "",
         pdf_char_start=r_pdf.char_start or 0,
         pdf_char_end=r_pdf.char_end or 0,
+        include_seed_delete=False,
     )
+    rev0 = svc.commit_ontology(
+        project_id,
+        OntologyCommitReq.model_validate(
+            {
+                "base_revision_id": proj.active_ontology_rev_id or "genesis",
+                "operations": [*seed_ops, *w1_add_ops],
+                "rationale": "Commit temporary seed and Wave 1 baseline ontology v0.1.0",
+                "low_confidence_grounding_waiver": True,
+                "grounding_rationale": "Wave 1 public_am seed and concepts grounded via steward approval",
+                "waive_quarantine": True,
+            }
+        ),
+    )
+    del_seed_ops = [
+        {
+            "op_id": "op_del_seed",
+            "op_type": "DeleteConcept",
+            "concept_uri": "urn:asset_mgmt:TempSeed",
+            "rationale": "Promote clean Wave 1 asset management ontology to v1.0.0",
+        }
+    ]
     rev1 = svc.commit_ontology(
         project_id,
         OntologyCommitReq.model_validate(
             {
                 "base_revision_id": rev0.revision_id,
-                "operations": w1_ops,
+                "operations": del_seed_ops,
                 "rationale": "Promote grounded Wave 1 asset management ontology to v1.0.0",
                 "low_confidence_grounding_waiver": True,
                 "grounding_rationale": "Wave 1 public_am concepts grounded via steward approval",

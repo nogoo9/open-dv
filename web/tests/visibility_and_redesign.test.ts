@@ -307,6 +307,8 @@ describe("Redesign Views · Landing, Hub, Strategy, Stages 2-3 & Built-In Guide"
 								key_tier: "TIER_2_ENTERPRISE_SOR",
 								grounding_source: isStaged ? "INFERRED" : "FIBO",
 								cluster: "Core",
+								layer: isStaged ? "staged" : "committed",
+								has_staged_updates: false,
 								attribute_count: 2,
 								relationship_count: 1,
 								binding_count: 1,
@@ -398,7 +400,9 @@ describe("Redesign Views · Landing, Hub, Strategy, Stages 2-3 & Built-In Guide"
 			() => exp.container.textContent?.includes("Account") ?? false,
 		);
 		expect(fetched.some((u) => u.endsWith("/ontology"))).toBe(false);
+		expect(fetched.some((u) => u.includes("layer=all"))).toBe(true);
 		expect(exp.container.textContent).toContain("Account");
+		expect(exp.container.textContent).toContain("Committed");
 		exp.unmount();
 
 		const ev = mount(
@@ -407,6 +411,7 @@ describe("Redesign Views · Landing, Hub, Strategy, Stages 2-3 & Built-In Guide"
 		await flushUntil(
 			() => ev.container.textContent?.includes("MarginCall") ?? false,
 		);
+		expect(fetched.some((u) => u.includes("layer=staged"))).toBe(true);
 		expect(ev.container.textContent).toContain("MarginCall");
 		expect(ev.container.textContent).toContain("NEEDS_REVIEW");
 		ev.unmount();

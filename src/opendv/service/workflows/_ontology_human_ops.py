@@ -2,16 +2,18 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from collections.abc import Set as AbstractSet
 from decimal import Decimal
 
+from opendv.grounding.kernel.pii_core import detect_pii_in_value
 from opendv.grounding.providers.fibo.loader import FiboPackQueryAdapter
 from opendv.grounding.spi import KnowledgeSource
 from opendv.models.errors import ErrorCode, OpenDVError
 from opendv.models.events import GroundingReceipt
 from opendv.models.ontology import (
     CanonicalBusinessConcept,
+    ConceptTableBinding,
     ExternalMapping,
     GraphAOntology,
     OntologyEnumeration,
@@ -23,9 +25,44 @@ from opendv.models.project import (
     validate_domain_namespace,
 )
 from opendv.models.sources import DocumentMap, SourceProfile
+from opendv.service.citations import ensure_no_redacted_placeholder
 from opendv.service.workflows._fibo_repin import apply_fibo_repin as apply_fibo_repin
 from opendv.service.workflows._ontology_grounding import rescore_concept, rescore_mapping
 from opendv.service.workflows._receipt_verification import verify_grounding_receipt_binding
+
+
+def check_attr_description_safe(
+    description: str | None,
+    *,
+    context: str,
+    detector: Callable[..., list[str]] = detect_pii_in_value,
+) -> None:
+    """Reject redacted placeholders and raw PII in untrusted attribute descriptions."""
+    if not description:
+        return
+    ensure_no_redacted_placeholder(description, context=context)
+    pii_tags = detector(description, exempt_high_entropy=True)
+    if pii_tags:
+        raise OpenDVError(
+            f"{context} contains raw PII ({','.join(pii_tags)}).",
+            error_code=ErrorCode.ONT_EVO_CONTRACT_VIOLATION,
+        )
+
+
+def _binding_preserved(
+    base_b: ConceptTableBinding,
+    cand_bindings: Sequence[ConceptTableBinding],
+) -> bool:
+    for cb in cand_bindings:
+        if (cb.source_id, cb.table_id, cb.col_name) != (
+            base_b.source_id,
+            base_b.table_id,
+            base_b.col_name,
+        ):
+            continue
+        if base_b.attribute_name is None or cb.attribute_name == base_b.attribute_name:
+            return True
+    return False
 
 
 def locked_hub_keys(locks: Sequence[EvolutionLockSpec]) -> set[str]:
@@ -239,7 +276,10 @@ def apply_human_delta_op(
         c = require_concept(concepts, op.concept_uri)
         trimmed = c.model_copy(update={"table_bindings": [
             b for b in c.table_bindings
-            if (b.source_id, b.table_id, b.col_name) != (op.source_id, op.table_id, op.col_name)
+            if not (
+                (b.source_id, b.table_id, b.col_name) == (op.source_id, op.table_id, op.col_name)
+                and (op.attribute_name is None or b.attribute_name == op.attribute_name)
+            )
         ]})
         upd_maps: list[ExternalMapping] = []
         for m in trimmed.external_mappings:
@@ -322,11 +362,18 @@ def reconcile_yaml_ontology(
     fp_map = {t.table_id: p.schema_fingerprint for p in profiles for t in p.tables}
     upd: list[CanonicalBusinessConcept] = []
     for c in candidate.concepts:
+        for attr in c.attributes:
+            check_attr_description_safe(
+                attr.description,
+                context=f"Concept '{c.concept_uri}' attribute '{attr.name}' description",
+            )
         bc = base_by_uri.get(c.concept_uri)
         name_ok = bc is not None and c.concept_name == bc.concept_name
         syns_ok = name_ok and bc is not None and c.synonyms == bc.synonyms
         tabs_ok = (
-            name_ok and bc is not None and all(b in c.table_bindings for b in bc.table_bindings)
+            name_ok
+            and bc is not None
+            and all(_binding_preserved(b, c.table_bindings) for b in bc.table_bindings)
         )
         cits_ok = (
             name_ok

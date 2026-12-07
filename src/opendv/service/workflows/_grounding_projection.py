@@ -25,6 +25,7 @@ from opendv.service.workflows._grounding_orchestrator import (
     ProjectionState,
     emit_junction_relationships,
 )
+from opendv.service.workflows._grounding_orchestrator_helpers import _sid
 from opendv.service.workflows._grounding_projection_helpers import (
     _CDK,
     _LBL,
@@ -50,6 +51,15 @@ from opendv.service.workflows._grounding_reranker import (
 from opendv.service.workflows._grounding_reranker import (
     triage_phase_a_tables,
 )
+from opendv.service.workflows._grounding_reranker_helpers import (
+    build_pii_pk_clarification as _pii_pk_q,
+)
+from opendv.service.workflows._grounding_reranker_helpers import (
+    select_own_business_keys as _pick_keys,
+)
+from opendv.service.workflows._grounding_reranker_helpers import (
+    sorted_declared_pks as _sorted_pks,
+)
 from opendv.service.workflows._ontology_grounding import GROUNDING_MIN_CONFIDENCE
 from opendv.verifier._v6b_ontology_ap import SOURCE_PREFIX_RE
 
@@ -66,44 +76,6 @@ class GroundingProjectionResult(StrictModel):
     held_table_ids: list[str] = Field(default_factory=list)
 
 
-def _pick_keys(
-    cols: Sequence[_ColPair],
-    fk_cols_all: AbstractSet[str],
-    r8: set[str],
-    r10: set[str],
-    *,
-    pks: Sequence[_ColPair] = (),
-) -> list[gm.ColumnGroundingResult]:
-    """Select own business key columns, retaining composite PKs sharing composite FKs."""
-    eff_pks = [(c, cp) for c, cp in pks if c.column_name not in r10]
-    if not eff_pks:
-        eff_pks = [(c, cp) for c, cp in cols if cp and cp.is_pk and c.column_name not in r10]
-
-    if eff_pks:
-        non_fk_pks = [(c, cp) for c, cp in eff_pks if c.column_name not in fk_cols_all]
-        if len(eff_pks) >= 2:
-            if not non_fk_pks or any(c.column_name in r8 or _pii(c, cp) for c, cp in eff_pks):
-                return []
-            return [c for c, _ in eff_pks]
-        pk_c, pk_cp = eff_pks[0]
-        if pk_c.column_name not in fk_cols_all:
-            return [] if (pk_c.column_name in r8 or _pii(pk_c, pk_cp)) else [pk_c]
-
-    for c, cp in cols:
-        if (
-            c.column_name not in r10
-            and c.column_name not in r8
-            and c.column_name not in fk_cols_all
-            and not _pii(c, cp)
-            and not _fk(c.column_name, cp, containment_fk_cols=fk_cols_all)
-            and cp
-            and cp.null_ratio <= 0.01
-            and c.inferred_value_profile.shape.distinct_ratio >= 0.95
-        ):
-            return [c]
-    return []
-
-
 def _detect_ap12_tables(
     tables: Sequence[tuple[str, gm.TableGroundingResult, list[_ColPair]]],
     st: ProjectionState,
@@ -112,7 +84,7 @@ def _detect_ap12_tables(
     containment_overlaps: Sequence[PkContainmentOverlap],
     *,
     allow_role_prefix: bool,
-) -> tuple[set[str], dict[str, tuple[str, str]]]:
+) -> tuple[set[str], dict[str, tuple[str, str]], dict[str, list[om.ConceptTableBinding]]]:
     """Identify AP-12 lookup tables before containment index building and register enums."""
     outgoing_tids = {
         ov.left_table_id
@@ -126,10 +98,11 @@ def _detect_ap12_tables(
     }
     ap12_tids: set[str] = set()
     ap12_enums: dict[str, tuple[str, str]] = {}
+    ap12_bindings: dict[str, list[om.ConceptTableBinding]] = {}
     for tid, tbl, ccps in tables:
         r10 = set(r10s.get(tid, [])) | set(r10m.get(tid, []))
         act = [(c, cp) for c, cp in ccps if c.column_name not in r10]
-        pks = [(c, cp) for c, cp in act if cp and cp.is_pk]
+        pks = _sorted_pks(act)
         if not pks:
             pks = [
                 (c, cp)
@@ -168,9 +141,16 @@ def _detect_ap12_tables(
             eu = (st.s2e.get(su) if su else None) or f"urn:opendv:enum:{_slug(ct)}"
             obs = pkc.inferred_value_profile.shape.observed_enum_values
             enum_name = _pascal(ct)
-            st.put_enum(eu, enum_name, ct, obs, su)
+            source_table_bindings = [
+                om.ConceptTableBinding(source_id=_sid(tid), table_id=tid, col_name=c.column_name)
+                for c, _ in act
+            ]
+            st.put_enum(
+                eu, enum_name, ct, obs, su, source_table_bindings=source_table_bindings
+            )
             ap12_enums[tid] = (eu, enum_name)
-    return ap12_tids, ap12_enums
+            ap12_bindings[tid] = source_table_bindings
+    return ap12_tids, ap12_enums, ap12_bindings
 
 
 def project_grounding_to_deltas(
@@ -184,6 +164,7 @@ def project_grounding_to_deltas(
     source: KnowledgeSource | None = None,
     containment_overlaps: Sequence[PkContainmentOverlap] = (),
     answered_question_ids: AbstractSet[str] = frozenset(),
+    steward_answers: Mapping[str, str] | None = None,
 ) -> GroundingProjectionResult:
     """Project GroundingResponse into OntologyDelta ops in 4 deterministic steps."""
     cps = {(t.table_id, c.col_name): c for t in table_profiles for c in t.columns}
@@ -210,7 +191,7 @@ def project_grounding_to_deltas(
 
     # Pre-Step-2: AP-12 lookup detection + ContainmentIndex construction
     allow_role_prefix = not bool(containment_overlaps)
-    ap12, ap12_enums = _detect_ap12_tables(
+    ap12, ap12_enums, ap12_bindings = _detect_ap12_tables(
         tables, st, r10s, r10m, containment_overlaps, allow_role_prefix=allow_role_prefix
     )
     c_idx = build_containment_index(
@@ -229,13 +210,14 @@ def project_grounding_to_deltas(
     ] = []
     hld: list[str] = []
     own_keys_by_tid: dict[str, list[gm.ColumnGroundingResult]] = {}
+    pii_opts_by_tid: dict[str, tuple[bool, bool, str | None]] = {}
 
     for tid, tbl, ccps in tables:
         if tid in ap12:
             continue
         r8, r10 = r8m[tid], set(r10s.get(tid, [])) | set(r10m.get(tid, []))
         act = [(c, cp) for c, cp in ccps if c.column_name not in r10]
-        pks = [(c, cp) for c, cp in act if cp and cp.is_pk]
+        pks = _sorted_pks(act)
         edges = [e for e in logical_fks_for_table(c_idx, tid) if not e.target_is_ap12]
         edge_cols = {col for e in edges for col in e.left_cols}
         uncovered_fks = [
@@ -276,13 +258,53 @@ def project_grounding_to_deltas(
             )
             continue
 
-        own_keys = _pick_keys(act, all_fk_cols, r8, r10, pks=pks)
+        has_pii_pk = bool(pks) and any(_pii(c, cp) for c, cp in pks)
+        pii_pk_answered = False
+        allow_fb = False
+        waive_pii = False
+        ovr_col: str | None = None
+        if has_pii_pk:
+            q_pii_id = f"q-pii-pk-{_slug(tid)}"
+            if q_pii_id not in answered_question_ids:
+                qs.append(_pii_pk_q(tid, tbl, act, pks, all_fk_cols, r8))
+                hld.append(tid)
+                continue
+            pii_pk_answered = True
+            ans = (steward_answers or {}).get(q_pii_id)
+            if ans == "waive_pii_pk":
+                waive_pii = True
+            elif ans and ans != "isolate_pii_use_non_pii_bk" and any(
+                c.column_name == ans for c, _ in act
+            ):
+                ovr_col = ans
+            else:
+                allow_fb = True
+            pii_opts_by_tid[tid] = (allow_fb, waive_pii, ovr_col)
+
+        own_keys = _pick_keys(
+            act,
+            all_fk_cols,
+            r8,
+            r10,
+            pks=pks,
+            allow_pii_non_pii_fallback=allow_fb,
+            waive_pii_pk=waive_pii,
+            override_bk_col=ovr_col,
+        )
         own_keys_by_tid[tid] = own_keys
-        if entity_fk_count >= 2 and not own_keys and not ({c.column_name for c, _ in pks} & r8):
+        if (
+            not pii_pk_answered
+            and entity_fk_count >= 2
+            and not own_keys
+            and not ({c.column_name for c, _ in pks} & r8)
+        ):
             juncs.append((tbl, tid, ccps))
         elif (
-            (pks and all(c.column_name in r8 or _pii(c, cp) for c, cp in pks) and not own_keys)
-            or (not own_keys and not tbl.inferred_table_anchors)
+            not pii_pk_answered
+            and (
+                (pks and all(c.column_name in r8 or _pii(c, cp) for c, cp in pks) and not own_keys)
+                or (not own_keys and not tbl.inferred_table_anchors)
+            )
         ):
             hld.append(tid)
         else:
@@ -316,13 +338,27 @@ def project_grounding_to_deltas(
                 st.tc[tid] = u
                 for k_col in own_keys[1:]:
                     st.bind(u, tid, k_col.column_name)
+            elif pii_pk_answered:
+                st.tc[tid] = st.fold_or_new(tid, _pascal(ct), None)
             else:
                 hld.append(tid)
 
     for tbl, tid, ccps, anc in roles:
         r10 = set(r10s.get(tid, [])) | set(r10m.get(tid, []))
+        act_role = [(c, cp) for c, cp in ccps if c.column_name not in r10]
+        role_pks = _sorted_pks(act_role)
         fk_cols_all = c_idx.fk_cols_by_table.get(tid, frozenset())
-        ok_list = _pick_keys(ccps, fk_cols_all, r8m[tid], r10)
+        r_allow, r_waive, r_ovr = pii_opts_by_tid.get(tid, (False, False, None))
+        ok_list = _pick_keys(
+            ccps,
+            fk_cols_all,
+            r8m[tid],
+            r10,
+            pks=role_pks,
+            allow_pii_non_pii_fallback=r_allow,
+            waive_pii_pk=r_waive,
+            override_bk_col=r_ovr,
+        )
         own_keys_by_tid[tid] = ok_list
         kc = ok_list[0].column_name if ok_list else None
         pby = next(
@@ -371,7 +407,11 @@ def project_grounding_to_deltas(
             st.con(par, "mas_cdks", f"{tid}:{cdk}")
             mas_info[tid] = (set(fk_col_names), cdk)
 
-    emit_junction_relationships(st, juncs, r10s, r10m)
+    qs_junc, hld_junc = emit_junction_relationships(
+        st, juncs, r10s, r10m, answered_question_ids=answered_question_ids
+    )
+    qs.extend(qs_junc)
+    hld.extend(hld_junc)
 
     # Step 3: Unified Row 9 + Phase B
     for tid, tbl, ccps in tables:
@@ -393,6 +433,7 @@ def project_grounding_to_deltas(
             own_bk_names=own_bk_names,
             c_idx=c_idx,
             ap12_enums=ap12_enums,
+            ap12_source_bindings=ap12_bindings,
             allow_role_prefix=allow_role_prefix,
         )
 

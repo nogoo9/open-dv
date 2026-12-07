@@ -6,6 +6,7 @@ import {
 	streamRunEvents,
 } from "../api/client";
 import {
+	type CegarPolicy,
 	type CertifiedVaultIR,
 	type FreshnessEnvelope,
 	type GuidedRunView,
@@ -21,7 +22,12 @@ import {
 	isRunLiveStatus,
 } from "../api/openapi";
 import { resolveCertifiedWaveId } from "./selectors";
-import { mergeMilestoneEvents } from "./visibilitySelectors";
+import {
+	type DiscoveryProgressState,
+	analyzeStep4Batch,
+	foldDiscoveryBatch,
+	mergeMilestoneEvents,
+} from "./visibilitySelectors";
 
 export const SSE_RING_MAX = 2000;
 
@@ -29,11 +35,13 @@ export interface RunSlice {
 	activeProject: ProjectState | null;
 	activeStep4Run: RunStateResp | null;
 	activeStep6Run: RunStateResp | null;
+	activeRunPolicy: CegarPolicy;
 	runOrderIds: string[];
 	activeStep6OntologyRevId: string | null;
 	supersededRunIds: string[];
 	sseEvents: RunStreamEvent[];
 	milestoneEvents: RunStreamEvent[];
+	discoveryProgress: DiscoveryProgressState | null;
 	visibilityRefreshTick: number;
 	lastReceivedSeq: number;
 	sseDisconnected: boolean;
@@ -52,13 +60,37 @@ export interface RunSlice {
 export type StoreAccessor<S extends RunSlice> = {
 	get: () => S & {
 		announce: (lvl: "polite" | "assertive", m: string) => void;
+		refreshGlossary: (pid: string) => Promise<void>;
+		bumpVisibilityRefresh: () => void;
 	};
 	set: (partial: Partial<S> | ((prev: S) => Partial<S>)) => void;
 };
 
+export const createHydrateRunReset = () => ({
+	activeStep4Run: null as RunStateResp | null,
+	activeStep6Run: null as RunStateResp | null,
+	supersededRunIds: [] as string[],
+	runOrderIds: [] as string[],
+	activeStep6OntologyRevId: null as string | null,
+	guidedView: null as GuidedRunView | null,
+	sseEvents: [] as RunStreamEvent[],
+	milestoneEvents: [] as RunStreamEvent[],
+	discoveryProgress: null as DiscoveryProgressState | null,
+	lastReceivedSeq: 0,
+	sseDisconnected: false,
+});
+
 let sseAc: AbortController | null = null;
 let verifyAc: AbortController | null = null;
 let tickTimer: ReturnType<typeof setInterval> | null = null;
+let explorerDebounceTimer: ReturnType<typeof setTimeout> | null = null;
+
+function clearExplorerDebounce(): void {
+	if (explorerDebounceTimer !== null) {
+		clearTimeout(explorerDebounceTimer);
+		explorerDebounceTimer = null;
+	}
+}
 
 export function stopElapsedTicker(): void {
 	if (tickTimer !== null) {
@@ -138,6 +170,7 @@ export function createRunHelpers<S extends RunSlice>(acc: StoreAccessor<S>) {
 		sseAc?.abort();
 		sseAc = null;
 		stopElapsedTicker();
+		clearExplorerDebounce();
 		acc.set({ sseActiveRunId: null } as Partial<S>);
 	};
 
@@ -216,6 +249,15 @@ export function createRunHelpers<S extends RunSlice>(acc: StoreAccessor<S>) {
 					return {
 						sseEvents: m.events,
 						milestoneEvents: mm,
+						...(step === "step4"
+							? {
+									discoveryProgress: foldDiscoveryBatch(
+										s.discoveryProgress,
+										runId,
+										hist,
+									),
+								}
+							: {}),
 						lastReceivedSeq: Math.max(s.lastReceivedSeq, m.lastSeq, seedSeq),
 					} as Partial<S>;
 				});
@@ -236,20 +278,34 @@ export function createRunHelpers<S extends RunSlice>(acc: StoreAccessor<S>) {
 				let failed: RunStreamEvent | null = null;
 				let completed = false;
 				let holdCp = false;
-				let milestone = false;
+				let shouldGetRun = false;
+				let refreshExplorer = false;
 				for (const ev of batch) {
 					if (ev.event_type === "RUN_FAILED") failed = ev;
 					if (ev.event_type === "RUN_COMPLETED") completed = true;
 					if (ev.event_type === "HOLD_CHECKPOINTED") holdCp = true;
 					if (
-						ev.event_type === "STAGE_UPDATE" ||
-						ev.event_type === "ATTEMPT_SNAPSHOT" ||
-						ev.event_type === "HOLD_CHECKPOINTED" ||
-						ev.event_type === "RUN_COMPLETED" ||
-						ev.event_type === "RUN_FAILED"
+						step === "step6" &&
+						(ev.event_type === "STAGE_UPDATE" ||
+							ev.event_type === "ATTEMPT_SNAPSHOT" ||
+							ev.event_type === "HOLD_CHECKPOINTED" ||
+							ev.event_type === "RUN_COMPLETED" ||
+							ev.event_type === "RUN_FAILED")
 					) {
-						milestone = true;
+						shouldGetRun = true;
 					}
+				}
+				if (step === "step4") {
+					const cur = acc.get();
+					const analysis = analyzeStep4Batch(
+						cur.discoveryProgress,
+						runId,
+						cur.activeStep4Run?.phase ?? null,
+						batch,
+					);
+					shouldGetRun = analysis.shouldGetRun;
+					refreshExplorer = analysis.refreshExplorer;
+					holdCp = holdCp || analysis.holdCp;
 				}
 				acc.set((s) => {
 					const m = mergeSseEvents(s.sseEvents, batch);
@@ -257,12 +313,28 @@ export function createRunHelpers<S extends RunSlice>(acc: StoreAccessor<S>) {
 					return {
 						sseEvents: m.events,
 						milestoneEvents: mm,
+						...(step === "step4"
+							? {
+									discoveryProgress: foldDiscoveryBatch(
+										s.discoveryProgress,
+										runId,
+										batch,
+									),
+								}
+							: {}),
 						lastReceivedSeq: Math.max(s.lastReceivedSeq, m.lastSeq),
 						...(failed
 							? { lastProblem: runFailedToProblem(runId, failed.payload) }
 							: {}),
 					} as Partial<S>;
 				});
+				if (step === "step4" && refreshExplorer && !ac.signal.aborted) {
+					clearExplorerDebounce();
+					explorerDebounceTimer = setTimeout(() => {
+						explorerDebounceTimer = null;
+						if (!ac.signal.aborted) acc.get().bumpVisibilityRefresh();
+					}, 1200);
+				}
 				if (failed) {
 					stopElapsedTicker();
 					acc.get().announce("assertive", `Run ${runId} failed.`);
@@ -270,7 +342,7 @@ export function createRunHelpers<S extends RunSlice>(acc: StoreAccessor<S>) {
 				if (completed && step === "step6") {
 					acc.set({ failedVerifyWaveId: null } as Partial<S>);
 				}
-				if (milestone && !ac.signal.aborted) {
+				if (shouldGetRun && !ac.signal.aborted) {
 					void api
 						.getRun(pid, runId, ac.signal)
 						.then((st) => {
@@ -289,8 +361,16 @@ export function createRunHelpers<S extends RunSlice>(acc: StoreAccessor<S>) {
 								if (step === "step6") {
 									refreshStep6PostFinish(pid, runId);
 								} else {
+									clearExplorerDebounce();
 									refreshStep4PostFinish(pid);
 								}
+							} else if (
+								step === "step4" &&
+								(holdCp || st.status === "HOLD_CHECKPOINTED")
+							) {
+								clearExplorerDebounce();
+								void acc.get().refreshGlossary(pid);
+								acc.get().bumpVisibilityRefresh();
 							}
 						})
 						.catch(() => undefined);
@@ -309,6 +389,13 @@ export function createRunHelpers<S extends RunSlice>(acc: StoreAccessor<S>) {
 							if (!ac.signal.aborted) acc.set({ guidedView: gv } as Partial<S>);
 						})
 						.catch(() => undefined);
+				} else if (
+					step === "step4" &&
+					(st.status === "HOLD_CHECKPOINTED" || st.status === "COMPLETED")
+				) {
+					clearExplorerDebounce();
+					void acc.get().refreshGlossary(pid);
+					acc.get().bumpVisibilityRefresh();
 				}
 			},
 			onDisconnected: () => {
@@ -391,12 +478,53 @@ export function createRunHelpers<S extends RunSlice>(acc: StoreAccessor<S>) {
 		}
 	};
 
+	const hydrateRuns = (
+		pid: string,
+		proj: ProjectState,
+		runList: RunStateResp[],
+	) => {
+		const step4Run = runList.find((r) => r.step === "step4") ?? null;
+		acc.set({
+			activeStep4Run: step4Run,
+			activeStep6Run: runList.find((r) => r.step === "step6") ?? null,
+			activeRunPolicy: proj.settings_snapshot.cegar_policy,
+			runOrderIds: runList.map((r) => r.run_id),
+			activeStep6OntologyRevId: proj.active_ontology_rev_id ?? null,
+		} as Partial<S>);
+		syncTicker();
+		if (step4Run && isRunLiveStatus(step4Run.status)) {
+			void startRunSse(pid, step4Run.run_id, "step4", {
+				backfillLogs: true,
+				initialLastSeq: 0,
+			});
+		}
+	};
+
+	const resumeAfterGlossaryApproval = async (
+		pid: string,
+		resumedRunId: string,
+	): Promise<void> => {
+		abortRunSse();
+		const [run] = await Promise.all([
+			api.getRun(pid, resumedRunId),
+			acc.get().refreshGlossary(pid),
+		]);
+		applyRunState(run);
+		acc.get().bumpVisibilityRefresh();
+		void startRunSse(pid, resumedRunId, "step4", {
+			backfillLogs: true,
+			initialLastSeq: 0,
+		});
+	};
+
 	return {
 		syncTicker,
 		applyRunState,
 		abortRunSse,
 		abortVerify,
 		startRunSse,
+		hydrateRuns,
+		resumeAfterGlossaryApproval,
 		runControlAction,
 		verifyVaultAction,
 	};

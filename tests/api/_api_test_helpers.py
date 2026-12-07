@@ -787,12 +787,163 @@ def build_wave2_am_draft(
     )
 
 
+def _bind_concept_columns(
+    source_id: str,
+    table_id: str,
+    columns: list[tuple[str, PortableLogicalType, str, bool, bool, bool]],
+) -> tuple[list[ConceptAttribute], list[ConceptTableBinding]]:
+    """Build ConceptAttribute and attribute-linked ConceptTableBinding entries for a table."""
+    attrs: list[ConceptAttribute] = []
+    bindings: list[ConceptTableBinding] = []
+    for col_name, logical_type, sql_hint, nullable, is_bk, is_pii in columns:
+        attrs.append(
+            ConceptAttribute(
+                name=col_name,
+                logical_type=logical_type,
+                sql_type_hint=sql_hint,
+                nullable=nullable,
+                is_business_key=is_bk,
+                is_pii=is_pii,
+            )
+        )
+        bindings.append(
+            ConceptTableBinding(
+                source_id=source_id,
+                table_id=table_id,
+                col_name=col_name,
+                attribute_name=None if is_bk else col_name,
+            )
+        )
+    return attrs, bindings
+
+
 def build_wave1_commit_ops(
     sqlite_sid: str,
     pq_sid: str,
     md_sid: str,
     md_quote: str,
 ) -> list[dict[str, Any]]:
+    _dec = DecimalType(precision=18, scale=4)
+    if_attrs, if_binds = _bind_concept_columns(
+        sqlite_sid,
+        f"{sqlite_sid}:institutional_filers",
+        [
+            ("filer_cik", "UTF8_STRING", "VARCHAR", False, True, False),
+            ("filer_name", "UTF8_STRING", "VARCHAR", False, False, False),
+        ],
+    )
+    h_attrs, h_binds = _bind_concept_columns(
+        sqlite_sid,
+        f"{sqlite_sid}:holdings_13f",
+        [
+            ("holding_id", "UTF8_STRING", "TEXT", False, True, False),
+            ("filer_cik", "UTF8_STRING", "TEXT", False, False, False),
+            ("cusip", "UTF8_STRING", "TEXT", False, False, False),
+            ("ticker", "UTF8_STRING", "TEXT", False, False, False),
+            ("issuer_name", "UTF8_STRING", "TEXT", False, False, False),
+            ("shares", "INT64", "INTEGER", False, False, False),
+            ("market_value_usd", _dec, "REAL", False, False, False),
+            ("investment_discretion", "UTF8_STRING", "TEXT", False, False, False),
+        ],
+    )
+    i_attrs, i_binds = _bind_concept_columns(
+        sqlite_sid,
+        f"{sqlite_sid}:issuers",
+        [
+            ("cik", "UTF8_STRING", "TEXT", False, True, False),
+            ("ticker", "UTF8_STRING", "TEXT", False, False, False),
+            ("company_name", "UTF8_STRING", "TEXT", False, False, False),
+            ("exchange", "UTF8_STRING", "TEXT", False, False, False),
+        ],
+    )
+    s_attrs, s_binds = _bind_concept_columns(
+        sqlite_sid,
+        f"{sqlite_sid}:securities",
+        [
+            ("ticker", "UTF8_STRING", "TEXT", False, True, False),
+            ("cik", "UTF8_STRING", "TEXT", False, False, False),
+            ("cusip", "UTF8_STRING", "TEXT", True, False, False),
+            ("security_type", "UTF8_STRING", "TEXT", False, False, False),
+        ],
+    )
+    t_attrs, t_binds = _bind_concept_columns(
+        sqlite_sid,
+        f"{sqlite_sid}:treasury_rates",
+        [
+            ("series_id", "UTF8_STRING", "TEXT", False, True, False),
+            ("observation_date", "DATE32", "TEXT", False, False, False),
+            ("yield_pct", _dec, "REAL", False, False, False),
+        ],
+    )
+    y_attrs, y_binds = _bind_concept_columns(
+        sqlite_sid,
+        f"{sqlite_sid}:yield_curves",
+        [
+            ("curve_id", "UTF8_STRING", "TEXT", False, True, False),
+            ("observation_date", "DATE32", "TEXT", False, False, False),
+            ("rate_2y", _dec, "REAL", True, False, False),
+            ("rate_10y", _dec, "REAL", True, False, False),
+            ("rate_sofr", _dec, "REAL", True, False, False),
+            ("spread_10y_2y", _dec, "REAL", True, False, False),
+        ],
+    )
+    esg_tid = f"{pq_sid}:am_esg_stewardship_proxy"
+    esg_attrs, esg_binds = _bind_concept_columns(
+        pq_sid,
+        esg_tid,
+        [
+            ("esg_rating_id", "UTF8_STRING", "VARCHAR", True, True, False),
+            ("filer_cik", "UTF8_STRING", "VARCHAR", True, False, False),
+            ("ticker", "UTF8_STRING", "VARCHAR", True, False, False),
+            ("cusip", "UTF8_STRING", "VARCHAR", True, False, False),
+            ("issuer_name", "UTF8_STRING", "VARCHAR", True, False, False),
+            ("esg_provider_code", "UTF8_STRING", "VARCHAR", True, False, False),
+            ("esg_overall_grade", "UTF8_STRING", "VARCHAR", True, False, False),
+            ("environmental_score", _dec, "DOUBLE", True, False, False),
+            ("social_score", _dec, "DOUBLE", True, False, False),
+            ("governance_score", _dec, "DOUBLE", True, False, False),
+            ("controversy_flag", "BOOLEAN", "BOOLEAN", True, False, False),
+            ("rating_effective_date", "DATE32", "DATE", True, False, False),
+        ],
+    )
+    carb_attrs, carb_binds = _bind_concept_columns(
+        pq_sid,
+        esg_tid,
+        [
+            ("carbon_disclosure_id", "UTF8_STRING", "VARCHAR", True, True, False),
+            ("reporting_fiscal_year", "INT64", "BIGINT", True, False, False),
+            ("scope1_tco2e", _dec, "DOUBLE", True, False, False),
+            ("scope2_tco2e", _dec, "DOUBLE", True, False, False),
+            ("scope3_tco2e", _dec, "DOUBLE", True, False, False),
+            ("carbon_intensity_tco2e_per_musd", _dec, "DOUBLE", True, False, False),
+            ("sbti_net_zero_status", "UTF8_STRING", "VARCHAR", True, False, False),
+        ],
+    )
+    prx_attrs, prx_binds = _bind_concept_columns(
+        pq_sid,
+        esg_tid,
+        [
+            ("proxy_ballot_id", "UTF8_STRING", "VARCHAR", True, True, False),
+            ("agm_meeting_date", "DATE32", "DATE", True, False, False),
+            ("proposal_category", "UTF8_STRING", "VARCHAR", True, False, False),
+            ("proposal_title", "UTF8_STRING", "VARCHAR", True, False, False),
+            ("management_recommendation", "UTF8_STRING", "VARCHAR", True, False, False),
+            ("vote_cast", "UTF8_STRING", "VARCHAR", True, False, False),
+            ("voted_shares", "INT64", "BIGINT", True, False, False),
+            ("stewardship_policy_code", "UTF8_STRING", "VARCHAR", True, False, False),
+            ("steward_review_required", "BOOLEAN", "BOOLEAN", True, False, True),
+        ],
+    )
+    mand_attrs, mand_binds = _bind_concept_columns(
+        pq_sid,
+        esg_tid,
+        [
+            ("mandate_rule_id", "UTF8_STRING", "VARCHAR", True, True, False),
+            ("mandate_policy_name", "UTF8_STRING", "VARCHAR", True, False, False),
+            ("breach_severity", "UTF8_STRING", "VARCHAR", True, False, False),
+        ],
+    )
+
     ops = [
         AddConcept(
             concept_uri="urn:asset_mgmt:InstitutionalFiler",
@@ -800,23 +951,8 @@ def build_wave1_commit_ops(
             description="Registered institutional manager filing Form 13F.",
             key_authority_tier="TIER_1_GLOBAL_STANDARD",
             bkcc_default="SEC_CIK",
-            attributes=[
-                ConceptAttribute(
-                    name="filer_cik",
-                    logical_type="UTF8_STRING",
-                    sql_type_hint="VARCHAR",
-                    nullable=False,
-                    is_business_key=True,
-                    is_pii=False,
-                )
-            ],
-            table_bindings=[
-                ConceptTableBinding(
-                    source_id=sqlite_sid,
-                    table_id=f"{sqlite_sid}:institutional_filers",
-                    col_name="filer_cik",
-                )
-            ],
+            attributes=if_attrs,
+            table_bindings=if_binds,
             source_citations=[
                 DocumentCitationRef(doc_id=md_sid, page_number=1, verbatim_quote=md_quote)
             ],
@@ -841,13 +977,8 @@ def build_wave1_commit_ops(
             description="Form 13F equity holding position.",
             key_authority_tier="TIER_2_ENTERPRISE_SOR",
             bkcc_default="SEC_13F",
-            table_bindings=[
-                ConceptTableBinding(
-                    source_id=sqlite_sid,
-                    table_id=f"{sqlite_sid}:holdings_13f",
-                    col_name="holding_id",
-                )
-            ],
+            attributes=h_attrs,
+            table_bindings=h_binds,
         ),
         AddConcept(
             concept_uri="urn:asset_mgmt:Issuer",
@@ -855,13 +986,8 @@ def build_wave1_commit_ops(
             description="Public corporate issuer identified by SEC CIK.",
             key_authority_tier="TIER_1_GLOBAL_STANDARD",
             bkcc_default="SEC_CIK",
-            table_bindings=[
-                ConceptTableBinding(
-                    source_id=sqlite_sid,
-                    table_id=f"{sqlite_sid}:issuers",
-                    col_name="cik",
-                )
-            ],
+            attributes=i_attrs,
+            table_bindings=i_binds,
         ),
         AddConcept(
             concept_uri="urn:asset_mgmt:Security",
@@ -869,13 +995,8 @@ def build_wave1_commit_ops(
             description="Listed tradable security identified by ticker.",
             key_authority_tier="TIER_1_GLOBAL_STANDARD",
             bkcc_default="TICKER",
-            table_bindings=[
-                ConceptTableBinding(
-                    source_id=sqlite_sid,
-                    table_id=f"{sqlite_sid}:securities",
-                    col_name="ticker",
-                )
-            ],
+            attributes=s_attrs,
+            table_bindings=s_binds,
         ),
         AddConcept(
             concept_uri="urn:asset_mgmt:TreasurySeries",
@@ -883,13 +1004,8 @@ def build_wave1_commit_ops(
             description="US Treasury benchmark yield series.",
             key_authority_tier="TIER_1_GLOBAL_STANDARD",
             bkcc_default="FRED",
-            table_bindings=[
-                ConceptTableBinding(
-                    source_id=sqlite_sid,
-                    table_id=f"{sqlite_sid}:treasury_rates",
-                    col_name="series_id",
-                )
-            ],
+            attributes=t_attrs,
+            table_bindings=t_binds,
         ),
         AddConcept(
             concept_uri="urn:asset_mgmt:YieldCurve",
@@ -897,13 +1013,8 @@ def build_wave1_commit_ops(
             description="US Treasury par yield curve observations.",
             key_authority_tier="TIER_2_ENTERPRISE_SOR",
             bkcc_default="YC",
-            table_bindings=[
-                ConceptTableBinding(
-                    source_id=sqlite_sid,
-                    table_id=f"{sqlite_sid}:yield_curves",
-                    col_name="curve_id",
-                )
-            ],
+            attributes=y_attrs,
+            table_bindings=y_binds,
         ),
         AddConcept(
             concept_uri="urn:asset_mgmt:EsgRating",
@@ -911,13 +1022,8 @@ def build_wave1_commit_ops(
             description="ESG stewardship rating record.",
             key_authority_tier="TIER_1_GLOBAL_STANDARD",
             bkcc_default="ESG",
-            table_bindings=[
-                ConceptTableBinding(
-                    source_id=pq_sid,
-                    table_id=f"{pq_sid}:am_esg_stewardship_proxy",
-                    col_name="esg_rating_id",
-                )
-            ],
+            attributes=esg_attrs,
+            table_bindings=esg_binds,
         ),
         AddConcept(
             concept_uri="urn:asset_mgmt:CarbonDisclosure",
@@ -925,13 +1031,8 @@ def build_wave1_commit_ops(
             description="Issuer Scope 1-3 emissions disclosure.",
             key_authority_tier="TIER_1_GLOBAL_STANDARD",
             bkcc_default="CARB",
-            table_bindings=[
-                ConceptTableBinding(
-                    source_id=pq_sid,
-                    table_id=f"{pq_sid}:am_esg_stewardship_proxy",
-                    col_name="carbon_disclosure_id",
-                )
-            ],
+            attributes=carb_attrs,
+            table_bindings=carb_binds,
         ),
         AddConcept(
             concept_uri="urn:asset_mgmt:ProxyBallot",
@@ -939,13 +1040,9 @@ def build_wave1_commit_ops(
             description="AGM stewardship proxy ballot vote.",
             key_authority_tier="TIER_1_GLOBAL_STANDARD",
             bkcc_default="PRX",
-            table_bindings=[
-                ConceptTableBinding(
-                    source_id=pq_sid,
-                    table_id=f"{pq_sid}:am_esg_stewardship_proxy",
-                    col_name="proxy_ballot_id",
-                )
-            ],
+            governance_tags=["PII_ISOLATION"],
+            attributes=prx_attrs,
+            table_bindings=prx_binds,
         ),
         AddConcept(
             concept_uri="urn:asset_mgmt:MandateRule",
@@ -953,13 +1050,8 @@ def build_wave1_commit_ops(
             description="Portfolio stewardship mandate compliance rule.",
             key_authority_tier="TIER_1_GLOBAL_STANDARD",
             bkcc_default="MANDATE",
-            table_bindings=[
-                ConceptTableBinding(
-                    source_id=pq_sid,
-                    table_id=f"{pq_sid}:am_esg_stewardship_proxy",
-                    col_name="mandate_rule_id",
-                )
-            ],
+            attributes=mand_attrs,
+            table_bindings=mand_binds,
         ),
     ]
     return [op.model_dump(mode="json") for op in ops]
@@ -1004,70 +1096,114 @@ def build_wave2_commit_ops(sources: list[dict[str, Any]]) -> list[AddConcept]:
     w2_nav = next(s for s in sources if "bitemporal_nav" in s["uri_or_filename"])
     w2_otc = next(s for s in sources if "otc_collateral" in s["uri_or_filename"])
     w2_alloc = next(s for s in sources if "prime_allocations" in s["uri_or_filename"])
+    _dec = DecimalType(precision=18, scale=4)
+
+    eu_sid = w2_eu["source_id"]
+    eu_tid = f"{eu_sid}:wave2_eu_custody_lei_and_drift"
+    ca_attrs, ca_binds = _bind_concept_columns(
+        eu_sid,
+        eu_tid,
+        [
+            ("lei_code", "UTF8_STRING", "VARCHAR", True, True, False),
+            ("custody_acct_id", "UTF8_STRING", "VARCHAR", True, False, False),
+            ("swift_bic", "UTF8_STRING", "VARCHAR", True, False, False),
+            ("settlement_ccy", "UTF8_STRING", "VARCHAR", True, False, False),
+            ("custodian_fee_bps", _dec, "DOUBLE", True, False, False),
+            ("effective_dts", "UTF8_STRING", "VARCHAR", True, False, False),
+        ],
+    )
+    si_attrs, si_binds = _bind_concept_columns(
+        eu_sid,
+        eu_tid,
+        [("isin", "UTF8_STRING", "VARCHAR", True, True, False)],
+    )
+
+    nav_sid = w2_nav["source_id"]
+    nav_tid = f"{nav_sid}:wave2_bitemporal_nav_restatements"
+    nav_attrs, nav_binds = _bind_concept_columns(
+        nav_sid,
+        nav_tid,
+        [
+            ("fund_code", "UTF8_STRING", "VARCHAR", True, True, False),
+            ("share_class", "UTF8_STRING", "VARCHAR", True, True, False),
+            ("as_of_date", "DATE32", "DATE", True, True, False),
+            ("applied_dts", "TIMESTAMP_UTC_US", "TIMESTAMP WITH TIME ZONE", True, False, False),
+            ("nav_per_share", _dec, "DOUBLE", True, False, False),
+            ("aum_usd", _dec, "DOUBLE", True, False, False),
+            ("restatement_reason", "UTF8_STRING", "VARCHAR", True, False, False),
+        ],
+    )
+
+    otc_sid = w2_otc["source_id"]
+    otc_tid = f"{otc_sid}:wave2_ambiguous_otc_collateral"
+    otc_attrs, otc_binds = _bind_concept_columns(
+        otc_sid,
+        otc_tid,
+        [
+            ("uti_id", "UTF8_STRING", "VARCHAR", True, True, False),
+            ("trade_id", "UTF8_STRING", "VARCHAR", True, False, False),
+            ("isda_master_id", "UTF8_STRING", "VARCHAR", True, False, False),
+            ("counterparty_aba_raw", "UTF8_STRING", "VARCHAR", True, False, True),
+            ("ticker", "UTF8_STRING", "VARCHAR", True, False, False),
+            ("isin", "UTF8_STRING", "VARCHAR", True, False, False),
+            ("pledge_amount", _dec, "DOUBLE", True, False, False),
+        ],
+    )
+
+    alloc_sid = w2_alloc["source_id"]
+    alloc_tid = f"{alloc_sid}:prime_allocations_w2"
+    alloc_attrs, alloc_binds = _bind_concept_columns(
+        alloc_sid,
+        alloc_tid,
+        [
+            ("block_id", "UTF8_STRING", "VARCHAR", True, True, False),
+            ("allocation_seq", "INT64", "BIGINT", True, False, False),
+            ("fund_account", "UTF8_STRING", "VARCHAR", True, False, False),
+            ("shares_allocated", "INT64", "BIGINT", True, False, False),
+            ("avg_price_dec", _dec, "DOUBLE", True, False, False),
+        ],
+    )
+
     return [
         AddConcept(
             concept_uri="urn:asset_mgmt:CustodyAccount",
             concept_name="CustodyAccount",
             description="EU custody account",
             key_authority_tier="TIER_2_ENTERPRISE_SOR",
-            table_bindings=[
-                ConceptTableBinding(
-                    source_id=w2_eu["source_id"],
-                    table_id=f"{w2_eu['source_id']}:wave2_eu_custody_lei_and_drift",
-                    col_name="lei_code",
-                )
-            ],
+            attributes=ca_attrs,
+            table_bindings=ca_binds,
         ),
         AddConcept(
             concept_uri="urn:asset_mgmt:SecurityIsin",
             concept_name="Security Isin",
             description="Global ISIN",
             key_authority_tier="TIER_1_GLOBAL_STANDARD",
-            table_bindings=[
-                ConceptTableBinding(
-                    source_id=w2_eu["source_id"],
-                    table_id=f"{w2_eu['source_id']}:wave2_eu_custody_lei_and_drift",
-                    col_name="isin",
-                )
-            ],
+            attributes=si_attrs,
+            table_bindings=si_binds,
         ),
         AddConcept(
             concept_uri="urn:asset_mgmt:FundNav",
             concept_name="Fund Nav",
             description="Fund NAV",
             key_authority_tier="TIER_2_ENTERPRISE_SOR",
-            table_bindings=[
-                ConceptTableBinding(
-                    source_id=w2_nav["source_id"],
-                    table_id=f"{w2_nav['source_id']}:wave2_bitemporal_nav_restatements",
-                    col_name="fund_code",
-                )
-            ],
+            attributes=nav_attrs,
+            table_bindings=nav_binds,
         ),
         AddConcept(
             concept_uri="urn:asset_mgmt:OtcCollateral",
             concept_name="Otc Collateral",
             description="OTC collateral",
             key_authority_tier="TIER_1_GLOBAL_STANDARD",
-            table_bindings=[
-                ConceptTableBinding(
-                    source_id=w2_otc["source_id"],
-                    table_id=f"{w2_otc['source_id']}:wave2_ambiguous_otc_collateral",
-                    col_name="uti_id",
-                )
-            ],
+            governance_tags=["PII_ISOLATION"],
+            attributes=otc_attrs,
+            table_bindings=otc_binds,
         ),
         AddConcept(
             concept_uri="urn:asset_mgmt:PrimeAllocation",
             concept_name="Prime Allocation",
             description="Prime allocation",
             key_authority_tier="TIER_2_ENTERPRISE_SOR",
-            table_bindings=[
-                ConceptTableBinding(
-                    source_id=w2_alloc["source_id"],
-                    table_id=f"{w2_alloc['source_id']}:prime_allocations_w2",
-                    col_name="block_id",
-                )
-            ],
+            attributes=alloc_attrs,
+            table_bindings=alloc_binds,
         ),
     ]

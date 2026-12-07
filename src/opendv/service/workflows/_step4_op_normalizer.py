@@ -13,23 +13,12 @@ from opendv.models.ontology_deltas import AGENT_ADDITIVE_OPS, OntologyDelta
 from opendv.models.vault_ir import map_sql_to_portable_type
 from opendv.models.wire_dtos_discovery import ClientAdditiveOp
 from opendv.service.fibo_pack_ops import _is_fibo_backed_uri
+from opendv.service.workflows._ontology_deltas import ATTR_METADATA_FIELDS
 from opendv.service.workflows._ontology_knowledge_ctx import resolve_pack_metadata_for_uri
 
 _DELTA_ADAPTER: TypeAdapter[OntologyDelta] = TypeAdapter(OntologyDelta)
 
-_ALLOWED_ATTR_KEYS: frozenset[str] = frozenset(
-    {
-        "name",
-        "logical_type",
-        "sql_type_hint",
-        "nullable",
-        "is_business_key",
-        "is_pii",
-        "pii_category",
-        "enum_uri",
-        "standard_property_uri",
-    }
-)
+_ALLOWED_ATTR_KEYS: frozenset[str] = frozenset({"name", *ATTR_METADATA_FIELDS})
 
 _ALLOWED_MAP_KEYS: frozenset[str] = frozenset(
     {
@@ -164,25 +153,61 @@ def _normalize_ext_map(
     return {k: v for k, v in m.items() if k in _ALLOWED_MAP_KEYS}
 
 
+def _expand_table_bindings(raw_b: dict[str, Any]) -> list[dict[str, Any]]:
+    base = {
+        k: v
+        for k, v in raw_b.items()
+        if k in ("source_id", "table_id", "col_name", "attribute_name")
+    }
+    if (
+        "source_id" not in base
+        and isinstance(base.get("table_id"), str)
+        and ":" in str(base["table_id"])
+    ):
+        base["source_id"] = str(base["table_id"]).split(":", 1)[0]
+    cols = raw_b.get("source_anchor_col_names") or raw_b.get("col_names")
+    if not base.get("col_name") and isinstance(cols, list) and cols:
+        return [{**base, "col_name": str(col)} for col in cols]
+    return [base]
+
+
 def _normalize_table_binding(raw_b: dict[str, Any]) -> dict[str, Any]:
-    b = {k: v for k, v in raw_b.items() if k in ("source_id", "table_id", "col_name")}
-    if "source_id" not in b and isinstance(b.get("table_id"), str) and ":" in str(b["table_id"]):
-        b["source_id"] = str(b["table_id"]).split(":", 1)[0]
-    if "col_name" not in b:
-        cols = raw_b.get("source_anchor_col_names") or raw_b.get("col_names")
-        if isinstance(cols, list) and cols:
-            b["col_name"] = str(cols[0])
-    return b
+    return _expand_table_bindings(raw_b)[0]
 
 
-def normalize_step4_raw_op(
+def _split_add_attribute_ops(
+    op: dict[str, Any],
+    raw_tbs: Any,
+) -> list[dict[str, Any]]:
+    out_ops: list[dict[str, Any]] = [op]
+    if not isinstance(raw_tbs, list):
+        return out_ops
+    attr_name = str(op["attribute"].get("name") or "")
+    for item in raw_tbs:
+        if not isinstance(item, dict):
+            continue
+        binding = dict(item)
+        if attr_name and not binding.get("attribute_name"):
+            binding["attribute_name"] = attr_name
+        tb_op: dict[str, Any] = {
+            "op_type": "AddTableBinding",
+            "concept_uri": op.get("concept_uri", ""),
+            "binding": binding,
+        }
+        if op.get("rationale"):
+            tb_op["rationale"] = op["rationale"]
+        out_ops.append(tb_op)
+    return out_ops
+
+
+def normalize_step4_raw_ops(
     raw: dict[str, Any],
     *,
     knowledge_source: KnowledgeSource | None = None,
     reference_pack_id: str | None = None,
     reference_pack_sha256: str | None = None,
-) -> dict[str, Any]:
-    """Normalize minor LLM JSON omissions on Step 4 additive op dicts before strict validation."""
+) -> list[dict[str, Any]]:
+    """Normalize Step 4 additive op dict(s), expanding composite bindings and AddAttribute."""
     has_explicit_pack = reference_pack_id is not None or reference_pack_sha256 is not None
     eff_pack_id = reference_pack_id or "fibo-core"
     eff_pack_sha = reference_pack_sha256 or get_bundled_fibo_pack_sha256()
@@ -205,16 +230,22 @@ def normalize_step4_raw_op(
             op["mapping"], eff_pack_id, eff_pack_sha, knowledge_source, has_explicit_pack
         )
     if isinstance(op.get("table_bindings"), list):
-        op["table_bindings"] = [
-            _normalize_table_binding(b) for b in op["table_bindings"] if isinstance(b, dict)
-        ]
-    if isinstance(op.get("binding"), dict):
+        expanded_tbs: list[dict[str, Any]] = []
+        for b in op["table_bindings"]:
+            if isinstance(b, dict):
+                expanded_tbs.extend(_expand_table_bindings(b))
+        op["table_bindings"] = expanded_tbs
+    op_type = op.get("op_type")
+    if op_type != "AddTableBinding" and isinstance(op.get("binding"), dict):
         op["binding"] = _normalize_table_binding(op["binding"])
     if isinstance(op.get("attributes"), list):
         op["attributes"] = [
             _normalize_attr_dict(item) for item in op["attributes"] if isinstance(item, dict)
         ]
-    op_type = op.get("op_type")
+    if isinstance(op.get("key_authority_tier"), str):
+        tier_up = op["key_authority_tier"].strip().upper()
+        if tier_up in _KEY_TIER_ALIASES:
+            op["key_authority_tier"] = _KEY_TIER_ALIASES[tier_up]
     if op_type == "AddAttribute" and "attribute" not in op:
         flat_attr: dict[str, Any] = {
             "name": str(op.pop("attribute_name", None) or op.pop("name", None) or "attr"),
@@ -223,22 +254,21 @@ def normalize_step4_raw_op(
             ),
             "is_business_key": bool(op.pop("is_primary_key", op.pop("is_business_key", False))),
         }
-        for k in (
-            "nullable",
-            "is_pii",
-            "logical_type",
-            "pii_category",
-            "enum_uri",
-            "standard_property_uri",
-        ):
+        for k in ATTR_METADATA_FIELDS:
             if k in op:
                 flat_attr[k] = op.pop(k)
-        op.pop("description", None)
-        op.pop("table_bindings", None)
+        raw_tbs = op.pop("table_bindings", None)
         op["attribute"] = _normalize_attr_dict(flat_attr)
-    elif op_type == "AddAttribute" and isinstance(op.get("attribute"), dict):
-        op["attribute"] = _normalize_attr_dict(dict(op["attribute"]))
-    elif op_type == "AddTableBinding" and "binding" not in op:
+        return _split_add_attribute_ops(op, raw_tbs)
+    if op_type == "AddAttribute" and isinstance(op.get("attribute"), dict):
+        attr_in = dict(op["attribute"])
+        top_desc = op.pop("description", None)
+        if top_desc is not None and attr_in.get("description") is None:
+            attr_in["description"] = top_desc
+        raw_tbs = op.pop("table_bindings", None)
+        op["attribute"] = _normalize_attr_dict(attr_in)
+        return _split_add_attribute_ops(op, raw_tbs)
+    if op_type == "AddTableBinding" and "binding" not in op:
         flat_b = {
             k: op.pop(k)
             for k in (
@@ -247,12 +277,16 @@ def normalize_step4_raw_op(
                 "col_name",
                 "col_names",
                 "source_anchor_col_names",
+                "attribute_name",
             )
             if k in op
         }
         op.pop("description", None)
-        op["binding"] = _normalize_table_binding(flat_b)
-    elif op_type == "AddExternalMapping" and "mapping" not in op:
+        return [{**op, "binding": b} for b in _expand_table_bindings(flat_b)]
+    if op_type == "AddTableBinding" and isinstance(op.get("binding"), dict):
+        raw_b = op.pop("binding")
+        return [{**op, "binding": b} for b in _expand_table_bindings(raw_b)]
+    if op_type == "AddExternalMapping" and "mapping" not in op:
         flat_m = {
             k: op.pop(k)
             for k in (*_ALLOWED_MAP_KEYS, "mapping_uri")
@@ -293,11 +327,23 @@ def normalize_step4_raw_op(
         op["relationship"] = _normalize_relationship_dict(rel_fields, fallback_desc=desc_fallback)
     elif op_type == "AddRelationship" and isinstance(op.get("relationship"), dict):
         op["relationship"] = _normalize_relationship_dict(dict(op["relationship"]))
-    if isinstance(op.get("key_authority_tier"), str):
-        tier_up = op["key_authority_tier"].strip().upper()
-        if tier_up in _KEY_TIER_ALIASES:
-            op["key_authority_tier"] = _KEY_TIER_ALIASES[tier_up]
-    return op
+    return [op]
+
+
+def normalize_step4_raw_op(
+    raw: dict[str, Any],
+    *,
+    knowledge_source: KnowledgeSource | None = None,
+    reference_pack_id: str | None = None,
+    reference_pack_sha256: str | None = None,
+) -> dict[str, Any]:
+    """Normalize minor LLM JSON omissions on Step 4 additive op dicts before strict validation."""
+    return normalize_step4_raw_ops(
+        raw,
+        knowledge_source=knowledge_source,
+        reference_pack_id=reference_pack_id,
+        reference_pack_sha256=reference_pack_sha256,
+    )[0]
 
 
 def validate_step4_additive_op(norm_op: dict[str, Any], *, run_id: str) -> ClientAdditiveOp:
@@ -320,4 +366,9 @@ def validate_step4_additive_op(norm_op: dict[str, Any], *, run_id: str) -> Clien
     return ClientAdditiveOp(op=delta)
 
 
-__all__ = ["normalize_logical_type", "normalize_step4_raw_op", "validate_step4_additive_op"]
+__all__ = [
+    "normalize_logical_type",
+    "normalize_step4_raw_op",
+    "normalize_step4_raw_ops",
+    "validate_step4_additive_op",
+]

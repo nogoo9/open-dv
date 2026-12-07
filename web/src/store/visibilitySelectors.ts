@@ -1,4 +1,4 @@
-import type { RunStreamEvent } from "../api/openapi";
+import type { DiscoveryProgressPayload, RunStreamEvent } from "../api/openapi";
 
 export type WorkspaceStage = "setup" | "concepts" | "vault" | "export";
 export type GuideTab = "intro" | "whitepaper";
@@ -271,13 +271,159 @@ export function isGuideTransition(fromUrl: string, toUrl: string): boolean {
 }
 
 export const MILESTONE_CAP = 120;
+export const DISCOVERY_RECENT_ITEMS_CAP = 200;
+
+export interface DiscoveryProgressState {
+	runId: string | null;
+	activePhase: string | null;
+	itemKind: string | null;
+	itemLabel: string;
+	completed: number;
+	total: number;
+	extractedTermsCount: number;
+	stagedConceptsCount: number;
+	recentItems: string[];
+	overflowCount: number;
+}
+
+export function isDiscoveryProgressPayload(
+	payload: unknown,
+): payload is DiscoveryProgressPayload {
+	return (
+		typeof payload === "object" &&
+		payload !== null &&
+		"item_kind" in payload &&
+		typeof (payload as { item_kind?: unknown }).item_kind === "string"
+	);
+}
+
+export function isTelemetryOnlyStageUpdate(ev: RunStreamEvent): boolean {
+	return (
+		ev.event_type === "STAGE_UPDATE" &&
+		typeof ev.payload === "object" &&
+		ev.payload !== null &&
+		"item_kind" in ev.payload &&
+		!("status" in ev.payload)
+	);
+}
+
+export function reduceDiscoveryProgress(
+	prev: DiscoveryProgressState | null,
+	runId: string,
+	payload: DiscoveryProgressPayload,
+): DiscoveryProgressState {
+	const sameRun = prev !== null && prev.runId === runId;
+	const baseItems = sameRun ? prev.recentItems : [];
+	const baseOverflow = sameRun ? prev.overflowCount : 0;
+	const incoming = Array.isArray(payload.recent_items)
+		? payload.recent_items.filter(
+				(x): x is string => typeof x === "string" && x.length > 0,
+			)
+		: [];
+	const merged = incoming.length ? [...baseItems, ...incoming] : baseItems;
+	const overflow = Math.max(0, merged.length - DISCOVERY_RECENT_ITEMS_CAP);
+	const recentItems =
+		overflow > 0 ? merged.slice(-DISCOVERY_RECENT_ITEMS_CAP) : merged;
+	return {
+		runId,
+		activePhase: typeof payload.phase === "string" ? payload.phase : null,
+		itemKind: payload.item_kind,
+		itemLabel: typeof payload.item_label === "string" ? payload.item_label : "",
+		completed: typeof payload.completed === "number" ? payload.completed : 0,
+		total: typeof payload.total === "number" ? payload.total : 0,
+		extractedTermsCount:
+			typeof payload.extracted_terms_count === "number"
+				? payload.extracted_terms_count
+				: 0,
+		stagedConceptsCount:
+			typeof payload.staged_concepts_count === "number"
+				? payload.staged_concepts_count
+				: 0,
+		recentItems,
+		overflowCount: baseOverflow + overflow,
+	};
+}
+
+export function foldDiscoveryBatch(
+	prev: DiscoveryProgressState | null,
+	runId: string,
+	events: readonly RunStreamEvent[],
+): DiscoveryProgressState | null {
+	let cur = prev;
+	for (const ev of events) {
+		if (
+			ev.event_type === "STAGE_UPDATE" &&
+			isDiscoveryProgressPayload(ev.payload)
+		) {
+			cur = reduceDiscoveryProgress(cur, ev.run_id || runId, ev.payload);
+		}
+	}
+	return cur;
+}
+
+export function analyzeStep4Batch(
+	prevProgress: DiscoveryProgressState | null,
+	runId: string,
+	fallbackPhase: string | null,
+	batch: readonly RunStreamEvent[],
+): { shouldGetRun: boolean; refreshExplorer: boolean; holdCp: boolean } {
+	let prevPhase: string | null =
+		prevProgress?.runId === runId ? prevProgress.activePhase : fallbackPhase;
+	let shouldGetRun = false;
+	let refreshExplorer = false;
+	let holdCp = false;
+
+	for (const ev of batch) {
+		if (ev.event_type === "HOLD_CHECKPOINTED") {
+			holdCp = true;
+			shouldGetRun = true;
+		} else if (
+			ev.event_type === "RUN_COMPLETED" ||
+			ev.event_type === "RUN_FAILED"
+		) {
+			shouldGetRun = true;
+		} else if (ev.event_type === "STAGE_UPDATE") {
+			const p = ev.payload;
+			if (isDiscoveryProgressPayload(p)) {
+				if (p.refresh_explorer === true) refreshExplorer = true;
+				if (p.phase !== prevPhase) {
+					prevPhase = p.phase;
+					shouldGetRun = true;
+				}
+			} else if (
+				typeof p === "object" &&
+				p !== null &&
+				"phase" in p &&
+				typeof p.phase === "string" &&
+				p.phase !== prevPhase
+			) {
+				prevPhase = p.phase;
+				shouldGetRun = true;
+			}
+			if (
+				typeof p === "object" &&
+				p !== null &&
+				"status" in p &&
+				(p.status === "HOLD_CHECKPOINTED" ||
+					p.status === "COMPLETED" ||
+					p.status === "FAILED" ||
+					p.status === "UNCERTIFIED_DRAFT")
+			) {
+				shouldGetRun = true;
+				if (p.status === "HOLD_CHECKPOINTED") holdCp = true;
+			}
+		}
+	}
+	return { shouldGetRun, refreshExplorer, holdCp };
+}
 
 export function mergeMilestoneEvents(
 	prev: RunStreamEvent[],
 	incoming: RunStreamEvent[],
 ): RunStreamEvent[] {
-	const relevant = incoming.filter((e) =>
-		MILESTONE_EVENT_TYPES.has(e.event_type),
+	const relevant = incoming.filter(
+		(e) =>
+			MILESTONE_EVENT_TYPES.has(e.event_type) && !isTelemetryOnlyStageUpdate(e),
 	);
 	if (!relevant.length) return prev;
 	const seen = new Set(prev.map((e) => `${e.run_id}:${e.seq}`));

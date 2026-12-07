@@ -1204,14 +1204,16 @@ def test_step4_projection_all_4_steps_structural_guards_and_commit() -> None:
     assert mat_attr.logical_type == "DATE32"
     assert mat_attr.standard_property_uri == fibo_bond + "/hasMaturityDate"
 
-    # MAS Child Guard checks on src_bond_schedule: 1 AddTableBinding(bond_fk), 0 self-rel, 0 CDK BK
+    # MAS Child Guard checks on src_bond_schedule: 1 key/concept AddTableBinding(bond_fk), 0 self-rel, 0 CDK BK
     mas_bindings = [
         d for d in proj.suggested_deltas
         if d.op_type == "AddTableBinding" and d.binding.table_id == "s1:src_bond_schedule"
     ]
-    assert len(mas_bindings) == 1
-    assert mas_bindings[0].concept_uri == bond_uri
-    assert mas_bindings[0].binding.col_name == "bond_fk"
+    mas_key_bindings = [d for d in mas_bindings if d.binding.attribute_name is None]
+    assert len(mas_key_bindings) == 1
+    assert mas_key_bindings[0].concept_uri == bond_uri
+    assert mas_key_bindings[0].binding.col_name == "bond_fk"
+    assert {d.binding.col_name for d in mas_bindings} == {"bond_fk", "seq_no"}
     assert not any(
         r.source_concept_uri == bond_uri
         and r.target_concept_uri == bond_uri
@@ -1451,11 +1453,15 @@ def test_mas_child_guard_step3_excludes_fk_and_protects_cdk(seq_mode: str) -> No
     )
 
     bindings = [d for d in proj.suggested_deltas if d.op_type == "AddTableBinding"]
-    assert len(bindings) == 1
-    assert bindings[0].concept_uri == bond_uri
-    assert bindings[0].binding.table_id == "s1:src_bond_schedule"
-    assert bindings[0].binding.col_name == "bond_fk"
-    assert not any(d.binding.col_name == "seq_no" for d in bindings)
+    key_bindings = [d for d in bindings if d.binding.attribute_name is None]
+    assert len(key_bindings) == 1
+    assert key_bindings[0].concept_uri == bond_uri
+    assert key_bindings[0].binding.table_id == "s1:src_bond_schedule"
+    assert key_bindings[0].binding.col_name == "bond_fk"
+    assert {d.binding.col_name for d in bindings} == {"bond_fk", "seq_no", "leg_amt"}
+    assert not any(
+        d.binding.col_name == "seq_no" and d.binding.attribute_name is None for d in bindings
+    )
 
     assert any(
         d.op_type == "SetConceptGovernanceTags"
@@ -1776,19 +1782,27 @@ def test_containment_index_composite_pk_fk_ap12_hierarchy_and_draft_quarantine()
     add_concepts = {d.concept_name: d for d in proj.suggested_deltas if d.op_type == "AddConcept"}
     assert add_concepts["Customers"].external_mappings == []
 
-    # Composite PK (tenant_id, order_id) binds both columns on Orders; no customer_id/product_id attr leaks
+    # Composite PK (tenant_id, order_id) binds both BK columns on Orders (+ WS5 attr status_code); no customer_id/product_id attr leaks
     orders_concept = add_concepts["Orders"]
-    orders_bound_cols = {b.col_name for b in orders_concept.table_bindings} | {
-        d.binding.col_name
-        for d in proj.suggested_deltas
-        if d.op_type == "AddTableBinding" and d.concept_uri == orders_concept.concept_uri
-    }
-    assert orders_bound_cols == {"tenant_id", "order_id"}
     orders_attrs = {
         d.attribute.name: d.attribute
         for d in proj.suggested_deltas
         if d.op_type == "AddAttribute" and d.concept_uri == orders_concept.concept_uri
     }
+    orders_bk_names = {name for name, attr in orders_attrs.items() if attr.is_business_key}
+    orders_all_bindings = list(orders_concept.table_bindings) + [
+        d.binding
+        for d in proj.suggested_deltas
+        if d.op_type == "AddTableBinding" and d.concept_uri == orders_concept.concept_uri
+    ]
+    orders_bk_bound_cols = {
+        b.col_name
+        for b in orders_all_bindings
+        if b.attribute_name is None or b.attribute_name in orders_bk_names
+    }
+    orders_bound_cols = {b.col_name for b in orders_all_bindings}
+    assert orders_bk_bound_cols == {"tenant_id", "order_id"}
+    assert orders_bound_cols == {"tenant_id", "order_id", "status_code"}
     assert "customer_id" not in orders_attrs
     assert "product_id" not in orders_attrs
     assert orders_attrs["status_code"].enum_uri is not None

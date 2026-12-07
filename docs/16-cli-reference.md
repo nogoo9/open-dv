@@ -145,6 +145,17 @@ Mode-1 zero-LLM deterministic verification (L1 + V1-V6 + tiered V6b).
 | `--dry-run` | `boolean` | no | `False` | Validate schemas and PII tokenization without proving. |
 | `--out` | `path` | no | — | Write verification result JSON to file. |
 
+### `opendv ontology accountability`
+
+Inspect Stage 2 source-column mapping and exclusion accountability.
+
+- **HTTP Route:** `GET /api/v1/projects/{project_id}/ontology/accountability`
+
+| Option | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `--project` | `string` | yes | — | Project identifier. |
+| `--wave` | `string` | no | — | Target wave identifier. |
+
 ### `opendv ontology answer`
 
 Submit clarification answers for a Step 4 HOLD_CHECKPOINTED run.
@@ -172,6 +183,8 @@ Commit validated Graph A YAML revision with optimistic concurrency guard.
 | `--rationale` | `string` | yes | — |  |
 | `--waive-quarantine` | `boolean` | no | `False` |  |
 | `--wave` | `string` | no | — | Target wave identifier. |
+| `--confirm-suggested-exclusions` | `boolean` | no | `False` | Confirm all suggested system column exclusions before committing. |
+| `--exclude-column` | `string` | no | — | Exclude column: <table_id>.<col_name>=<rationale> (>=15 chars). |
 
 ### `opendv ontology concepts list`
 
@@ -182,7 +195,7 @@ List paginated Graph A concepts or Extracted Evidence inbox.
 | Option | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
 | `--project` | `string` | yes | — | Project identifier. |
-| `--layer` | `string` | no | `committed` | committed or staged. |
+| `--layer` | `string` | no | `committed` | committed, staged, or all. |
 | `--q` | `string` | no | — | Search query. |
 | `--cluster` | `string` | no | — | Filter by domain cluster. |
 | `--source-origin` | `string` | no | — | structured, unstructured, or mixed. |

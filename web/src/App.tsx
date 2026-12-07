@@ -3,6 +3,7 @@ import { useShallow } from "zustand/react/shallow";
 import { CatPawIcon } from "./components/CatPawIcon";
 import { ExportImportModal } from "./components/ExportImportModal";
 import { RemediationList } from "./components/RemediationList";
+import { ViewErrorBoundary } from "./components/ViewErrorBoundary";
 import { BusinessConceptsPage } from "./pages/BusinessConceptsPage";
 import { CompileExportPage } from "./pages/CompileExportPage";
 import { ProjectHubPage } from "./pages/ProjectHubPage";
@@ -403,9 +404,13 @@ export function App() {
 						<RemediationList remediation={lastProblem.remediation} />
 					</div>
 				)}
-				<Suspense fallback={<div className="card-subtle">Loading view...</div>}>
-					{renderActivePage(route)}
-				</Suspense>
+				<ViewErrorBoundary resetKey={currentUrl}>
+					<Suspense
+						fallback={<div className="card-subtle">Loading view...</div>}
+					>
+						{renderActivePage(route)}
+					</Suspense>
+				</ViewErrorBoundary>
 			</main>
 
 			<footer className="wb-footer text-sm text-muted">

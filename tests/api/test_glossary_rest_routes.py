@@ -355,8 +355,8 @@ async def test_glossary_rest_routes_lifecycle_guards_and_async_resume(
         draft = r_boot.json()
         draft_sha = draft["draft_sha256"]
 
-        # 3. Approve > 2 MiB draft_yaml -> 400 SYNTAX_INVALID_ARGUMENT
-        oversized = "version: 1\nterms:\n  t:\n    label: T\n    definition: " + ("x" * (2 * 1024 * 1024 + 64))
+        # 3. Approve > 8 MiB draft_yaml -> 400 SYNTAX_INVALID_ARGUMENT
+        oversized = "version: 1\nterms:\n  t:\n    label: T\n    definition: " + ("x" * (8 * 1024 * 1024 + 64))
         r_big = await ac.post(
             "/api/v1/projects/g-rest/ontology/glossary/approve",
             json={

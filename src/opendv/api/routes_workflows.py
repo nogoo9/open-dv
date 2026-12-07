@@ -53,7 +53,7 @@ from .sse import SseStreamAdapter
 router = APIRouter()
 _SSE = SseStreamAdapter()
 _MAX_FIBO_PACK_BYTES = 4 * 1024 * 1024
-_MAX_GLOSSARY_BYTES = 2 * 1024 * 1024
+_MAX_GLOSSARY_BYTES = 8 * 1024 * 1024
 
 
 @router.get("/projects/{project_id}/ontology", response_model=OntologyBundleResp)

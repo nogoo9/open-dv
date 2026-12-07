@@ -35,7 +35,7 @@ def test_v2_contracts_match_exporters() -> None:
     live_spec = build_cli_spec()
     assert spec == live_spec
     cmd_paths = {" ".join(cmd["path"]) for cmd in spec["subcommands"]}
-    assert len(cmd_paths) == 89
+    assert len(cmd_paths) == 90
     assert {
         "project init",
         "project verify",
@@ -45,6 +45,7 @@ def test_v2_contracts_match_exporters() -> None:
         "ontology construct",
         "ontology concepts list",
         "ontology concepts show",
+        "ontology accountability",
         "vault build",
         "vault entities list",
         "vault entities show",
@@ -61,6 +62,7 @@ def test_v2_contracts_match_exporters() -> None:
     for vis_cmd in (
         "ontology concepts list",
         "ontology concepts show",
+        "ontology accountability",
         "vault entities list",
         "vault entities show",
         "vault lineage",

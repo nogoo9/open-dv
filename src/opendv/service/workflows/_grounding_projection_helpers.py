@@ -8,36 +8,22 @@ from collections.abc import Set as AbstractSet
 
 from opendv.models import grounding as gm
 from opendv.models import ontology as om
-from opendv.models import ontology_deltas as od
 from opendv.models.sources import ColumnProfile
+from opendv.service.workflows import _grounding_reranker_helpers as _rh
 from opendv.service.workflows._containment_projection import (
     ContainmentIndex,
     LogicalFkEdge,
     logical_fks_for_table,
 )
 from opendv.service.workflows._grounding_orchestrator_helpers import ProjectionState
-from opendv.service.workflows._grounding_reranker import (
-    build_projected_attribute as _attr,
-)
-from opendv.service.workflows._grounding_reranker import (
-    is_foreign_fk_column as _fk,
-)
-from opendv.service.workflows._grounding_reranker import (
-    is_pii_column_result as _pii,
-)
-from opendv.service.workflows._grounding_reranker import (
-    looks_like_enum_column as _is_enum,
-)
-from opendv.service.workflows._grounding_reranker import (
-    pascal_identifier as _pascal,
-)
-from opendv.service.workflows._grounding_reranker import (
-    resolve_key_authority as _auth,
-)
-from opendv.service.workflows._grounding_reranker import (
-    slugify_identifier as _slug,
-)
 from opendv.verifier._v6b_ontology_ap import SOURCE_PREFIX_RE
+
+_attr = _rh.build_projected_attribute
+_fk = _rh.is_foreign_fk_column
+_pii = _rh.is_pii_column_result
+_is_enum = _rh.looks_like_enum_column
+_pascal = _rh.pascal_identifier
+_slug = _rh.slugify_identifier
 
 _ANC = frozenset({"entity", "agreement", "event_occurrence", "party_role"})
 _CDK = frozenset({"seq_no", "line_no", "item_idx"})
@@ -48,6 +34,11 @@ _LBL = re.compile(
 _HIER = re.compile(r"(?i)^(?:parent_|child_|manager_|ultimate_)")
 
 _ColPair = tuple[gm.ColumnGroundingResult, ColumnProfile | None]
+_BkRec = tuple[tuple[bool, int, int], str, gm.SemanticContext | None]
+
+
+def _bk_sk(cp: ColumnProfile | None, idx: int) -> tuple[bool, int, int]:
+    return (cp is None or cp.pk_ord is None, (cp.pk_ord or 0) if cp else 0, idx)
 
 
 def _row4(
@@ -58,6 +49,8 @@ def _row4(
     *,
     bk: bool,
     ap12_enum: tuple[str, str] | None = None,
+    tid: str | None = None,
+    ap12_source_bindings: Sequence[om.ConceptTableBinding] = (),
 ) -> None:
     t = c.choices[0] if c.choices else None
     if t is not None:
@@ -72,11 +65,60 @@ def _row4(
     )
     obs = c.inferred_value_profile.shape.observed_enum_values
     if ap12_enum is None:
-        st.put_enum(eu, _pascal(lbl), lbl, obs, su)
+        st.put_enum(
+            eu, _pascal(lbl), lbl, obs, su, source_table_bindings=ap12_source_bindings
+        )
     if a_uri not in st.lhb:
         pii = _pii(c, cp)
         attr = _attr(c, cp, is_bk=bk, is_pii=pii, enum_uri=eu, std_prop_uri=std_uri)
-        st.put_attr(a_uri, attr, pii=pii)
+        st.put_attr(a_uri, attr, pii=pii, tid=tid, col_name=c.column_name)
+
+
+def _add_fk_rel(
+    st: ProjectionState,
+    a_uri: str,
+    tgt: str,
+    tid: str,
+    c0: gm.ColumnGroundingResult,
+    left_cols: Sequence[str],
+    ub: str,
+    unn: float,
+    edge: LogicalFkEdge | None,
+    ru: str,
+    grain: str,
+    desc: str,
+) -> None:
+    joined = "_".join(left_cols)
+    is_hier = (edge is not None and edge.edge_kind == "self_table_hierarchy") or (
+        tgt == a_uri and _HIER.search(left_cols[0]) is not None
+    )
+    if is_hier:
+        tl = f"hal_{_slug(joined)}"
+    elif unn >= 0.95 and ub not in st.llk:
+        tl = ub
+    else:
+        tl = f"{ub}_{_slug(joined)}"
+    t0 = c0.choices[0] if c0.choices else None
+    sem0 = t0.semantic_context if t0 else None
+    r_cols = list(edge.right_cols) if edge else []
+    st.add_rel(
+        ru,
+        relationship_name=_pascal(joined),
+        source_concept_uri=a_uri,
+        target_concept_uri=tgt,
+        cardinality="MANY_TO_ONE",
+        target_link=tl,
+        grain_semantics=grain,
+        description=desc,
+        standard_property_uri=t0.entry_id if (t0 and t0.entry_kind == "object_property") else None,
+        role_uri=sem0.role_uri if sem0 else None,
+        played_by_uri=(sem0.played_by_uri or None) if sem0 else None,
+        source_table_id=tid,
+        source_col_name=left_cols[0],
+        source_col_names=list(left_cols),
+        target_col_name=r_cols[0] if r_cols else None,
+        target_col_names=r_cols,
+    )
 
 
 def _row6(
@@ -93,44 +135,19 @@ def _row6(
 ) -> None:
     t = c.choices[0] if c.choices else None
     pii = _pii(c, cp)
-    sem = t.semantic_context if t else None
     tgt = st.target_of(c, cp, tid, edge=edge)
     if tgt is None:
         attr = _attr(c, cp, is_bk=False, is_pii=pii, std_prop_uri=t.entry_id if t else None)
-        st.put_attr(a_uri, attr, pii=pii)
+        st.put_attr(a_uri, attr, pii=pii, tid=tid, col_name=c.column_name)
         return
     if pii:
         st.tag(a_uri, "PII_ISOLATION")
-    is_self_hier = (edge is not None and edge.edge_kind == "self_table_hierarchy") or (
-        tgt == a_uri and _HIER.search(c.column_name) is not None
-    )
-    if is_self_hier:
-        tl = f"hal_{_slug(c.column_name)}"
-    elif unn >= 0.95 and ub not in st.llk:
-        tl = ub
-    else:
-        tl = f"{ub}_{_slug(c.column_name)}"
     ru = f"urn:opendv:{st.ns}:rel:{_slug(tid)}_{_slug(c.column_name)}"
     if ru in st.rus and edge is not None:
         ru = f"{ru}_{_slug(edge.right_table_id)}"
-    r_cols = list(edge.right_cols) if edge else []
-    st.add_rel(
-        ru,
-        relationship_name=_pascal(c.column_name),
-        source_concept_uri=a_uri,
-        target_concept_uri=tgt,
-        cardinality="MANY_TO_ONE",
-        target_link=tl,
-        grain_semantics=f"Per {tn}.{c.column_name}",
-        description=f"Relationship via {c.column_name}",
-        standard_property_uri=t.entry_id if (t and t.entry_kind == "object_property") else None,
-        role_uri=sem.role_uri if sem else None,
-        played_by_uri=(sem.played_by_uri or None) if sem else None,
-        source_table_id=tid,
-        source_col_name=c.column_name,
-        source_col_names=[c.column_name],
-        target_col_name=r_cols[0] if r_cols else None,
-        target_col_names=r_cols,
+    _add_fk_rel(
+        st, a_uri, tgt, tid, c, [c.column_name], ub, unn, edge, ru,
+        f"Per {tn}.{c.column_name}", f"Relationship via {c.column_name}",
     )
 
 
@@ -158,45 +175,14 @@ def _emit_composite_fk_edges(
         tgt = st.target_of(c0, cp0, tid, edge=edge)
         if tgt is None:
             continue
-        any_pii = any(
-            _pii(*col_map[cn]) for cn in edge.left_cols if cn in col_map
-        )
-        if any_pii:
+        if any(_pii(*col_map[cn]) for cn in edge.left_cols if cn in col_map):
             st.tag(a_uri, "PII_ISOLATION")
-        joined_left = "_".join(edge.left_cols)
-        if edge.edge_kind == "self_table_hierarchy" or (
-            tgt == a_uri and _HIER.search(edge.left_cols[0]) is not None
-        ):
-            tl = f"hal_{_slug(joined_left)}"
-        elif unn >= 0.95 and ub not in st.llk:
-            tl = ub
-        else:
-            tl = f"{ub}_{_slug(joined_left)}"
-        ru = (
-            f"urn:opendv:{st.ns}:rel:{_slug(tid)}_"
-            f"{_slug(joined_left)}_{_slug(edge.right_table_id)}"
-        )
-        t0 = c0.choices[0] if c0.choices else None
-        sem0 = t0.semantic_context if t0 else None
-        st.add_rel(
-            ru,
-            relationship_name=_pascal(joined_left),
-            source_concept_uri=a_uri,
-            target_concept_uri=tgt,
-            cardinality="MANY_TO_ONE",
-            target_link=tl,
-            grain_semantics=f"Per {tn}.({', '.join(edge.left_cols)})",
-            description=f"Composite relationship via ({', '.join(edge.left_cols)})",
-            standard_property_uri=(
-                t0.entry_id if (t0 and t0.entry_kind == "object_property") else None
-            ),
-            role_uri=sem0.role_uri if sem0 else None,
-            played_by_uri=(sem0.played_by_uri or None) if sem0 else None,
-            source_table_id=tid,
-            source_col_name=edge.left_cols[0],
-            source_col_names=list(edge.left_cols),
-            target_col_name=edge.right_cols[0] if edge.right_cols else None,
-            target_col_names=list(edge.right_cols),
+        joined = "_".join(edge.left_cols)
+        ru = f"urn:opendv:{st.ns}:rel:{_slug(tid)}_{_slug(joined)}_{_slug(edge.right_table_id)}"
+        _add_fk_rel(
+            st, a_uri, tgt, tid, c0, edge.left_cols, ub, unn, edge, ru,
+            f"Per {tn}.({', '.join(edge.left_cols)})",
+            f"Composite relationship via ({', '.join(edge.left_cols)})",
         )
         consumed.update(edge.left_cols)
     return consumed
@@ -213,12 +199,17 @@ def _emit_own_bk(
     alts: AbstractSet[str],
     sem: gm.SemanticContext | None,
     std_prop_uri: str | None,
+    col_idx: int,
+    bk_records: list[_BkRec],
 ) -> bool:
+    pii = _pii(c, cp)
     if a_uri in st.lhb:
         if c.column_name in st.lhb[a_uri]:
-            st.bind(a_uri, tid, c.column_name)
+            attr_nm = c.column_name if c.column_name in st.ats.get(a_uri, ()) else None
+            st.bind(a_uri, tid, c.column_name, attribute_name=attr_nm)
         else:
-            st.put_attr(a_uri, _attr(c, cp, is_bk=False, is_pii=False, std_prop_uri=std_prop_uri))
+            attr = _attr(c, cp, is_bk=False, is_pii=pii, std_prop_uri=std_prop_uri)
+            st.put_attr(a_uri, attr, pii=pii, tid=tid, col_name=c.column_name)
             st.add_rel(
                 f"urn:opendv:{st.ns}:rel:sal_{_slug(tid)}_{_slug(c.column_name)}",
                 relationship_name=f"SameAs_{_pascal(c.column_name)}",
@@ -236,27 +227,11 @@ def _emit_own_bk(
         return bk_done
 
     alt = bk_done and c.column_name in alts and not (cp and cp.is_pk)
-    st.put_attr(a_uri, _attr(c, cp, is_bk=not alt, is_pii=False, std_prop_uri=std_prop_uri))
-    st.bind(a_uri, tid, c.column_name)
+    attr = _attr(c, cp, is_bk=not alt, is_pii=pii, std_prop_uri=std_prop_uri)
+    st.put_attr(a_uri, attr, pii=pii, tid=tid, col_name=c.column_name)
     if not alt:
         bk_done = True
-        tier, bkcc, anm = _auth(c.column_name, sem)
-        st.dl.append(
-            od.SetConceptKeyAuthority(
-                concept_uri=a_uri, key_authority_tier=tier, bkcc_default=bkcc
-            )
-        )
-        st.dl.append(
-            od.AddKeyAuthorityPattern(
-                concept_uri=a_uri,
-                pattern=om.KeyAuthorityPattern(
-                    tier=tier,
-                    authority_name=anm,
-                    column_patterns=[c.column_name],
-                    bkcc_policy=bkcc or "LOCAL",
-                ),
-            )
-        )
+        bk_records.append((_bk_sk(cp, col_idx), c.column_name, sem))
     return bk_done
 
 
@@ -275,6 +250,7 @@ def _project_step3_table(
     own_bk_names: AbstractSet[str],
     c_idx: ContainmentIndex,
     ap12_enums: Mapping[str, tuple[str, str]],
+    ap12_source_bindings: Mapping[str, Sequence[om.ConceptTableBinding]] | None = None,
     allow_role_prefix: bool,
 ) -> None:
     """Run unified 7-tier Step-3 projection over Row 9 and Phase B columns."""
@@ -294,62 +270,91 @@ def _project_step3_table(
     fk_cols_for_tid = c_idx.fk_cols_by_table.get(tid, frozenset())
 
     step3_cols = [x for x in (*r9_cols, *pb_cols) if x[0].column_name not in mas_fk_cols]
+    seen_s3 = {c.column_name for c, _ in step3_cols}
+    missing_bks = own_bk_names - seen_s3 - mas_fk_cols
+    if missing_bks:
+        step3_cols.extend((c, cp) for c, cp in ccps if c.column_name in missing_bks)
+
+    s_edge_cols = single_edge_by_col.keys()
     unn = max(
         0.0,
-        1.0
-        - sum(
+        1.0 - sum(
             cp.null_ratio
             for c, cp in step3_cols
-            if cp
-            and (
-                (
-                    c.choices
-                    and (
-                        (
-                            c.choices[0].entry_kind == "object_property"
-                            and bool(
-                                c.choices[0].semantic_context.target_entity_uri
-                                or c.choices[0].semantic_context.played_by_uri
-                                or cp.fk_ref
-                            )
-                        )
-                        or c.choices[0].semantic_context.archetype == "party_role"
-                        or (
-                            c.choices[0].semantic_context.archetype in _ANC - {"party_role"}
-                            and c.choices[0].entry_id != a_uri
-                            and st.s2u.get(c.choices[0].entry_id) != a_uri
-                        )
-                    )
-                )
-                or c.column_name in single_edge_by_col
-                or bool(cp.fk_ref)
-            )
+            if cp is not None and _rh.is_step3_rel_col(c, cp, s_edge_cols, a_uri, st.s2u, _ANC)
         ),
     )
     ub = f"lnk_{_slug(SOURCE_PREFIX_RE.sub('', tbl.table_name))}"
     consumed_composite = _emit_composite_fk_edges(
         st, a_uri, tid, tbl.table_name, edges_for_tbl, ccps, ub, unn, mas_fk_cols
     )
+    col_order = {c.column_name: idx for idx, (c, _) in enumerate(ccps)}
+    bk_records: list[_BkRec] = []
     bk_done = False
+
+    def _rec(
+        c: gm.ColumnGroundingResult, cp: ColumnProfile | None, sem: gm.SemanticContext | None
+    ) -> None:
+        nonlocal bk_done
+        if a_uri not in st.lhb:
+            bk_done = True
+            bk_records.append((_bk_sk(cp, col_order.get(c.column_name, 0)), c.column_name, sem))
+
+    def _put(
+        c: gm.ColumnGroundingResult, cp: ColumnProfile | None, bk: bool, pii: bool,
+        std: str | None, sem: gm.SemanticContext | None = None,
+    ) -> None:
+        st.put_attr(
+            a_uri, _attr(c, cp, is_bk=bk, is_pii=pii, std_prop_uri=std),
+            pii=pii, tid=tid, col_name=c.column_name,
+        )
+        if bk:
+            _rec(c, cp, sem)
+
+    def _r4(
+        c: gm.ColumnGroundingResult, cp: ColumnProfile | None, bk: bool,
+        sem: gm.SemanticContext | None, ap12_e: tuple[str, str] | None = None,
+        sb: Sequence[om.ConceptTableBinding] = (),
+    ) -> None:
+        _row4(st, a_uri, c, cp, bk=bk, ap12_enum=ap12_e, tid=tid, ap12_source_bindings=sb)
+        if bk:
+            _rec(c, cp, sem)
+
+    def _r6(
+        c: gm.ColumnGroundingResult, cp: ColumnProfile | None, edge: LogicalFkEdge | None
+    ) -> None:
+        _row6(st, a_uri, tid, tbl.table_name, c, cp, ub, unn, edge=edge)
+
+    def _do_bk(
+        c: gm.ColumnGroundingResult, cp: ColumnProfile | None,
+        sem: gm.SemanticContext | None, std: str | None,
+    ) -> None:
+        nonlocal bk_done
+        bk_done = _emit_own_bk(
+            st, a_uri, tid, c, cp, bk_done=bk_done, alts=alts, sem=sem,
+            std_prop_uri=std, col_idx=col_order.get(c.column_name, 0), bk_records=bk_records,
+        )
 
     for c, cp in step3_cols:
         cn = c.column_name
         is_cdk = cn == mas_cdk
         pii = _pii(c, cp)
-        is_own_bk = cn in own_bk_names and not pii and not is_cdk
+        is_own_bk = cn in own_bk_names and not is_cdk
         top = c.choices[0] if c.choices else None
         sem = top.semantic_context if top else None
         ek = top.entry_kind if top else None
         arch = sem.archetype if sem else None
         edge = single_edge_by_col.get(cn)
         std_prop = top.entry_id if top else None
+        has_tgt = bool(
+            (sem and (sem.target_entity_uri or sem.played_by_uri))
+            or (cp and cp.fk_ref)
+            or edge is not None
+        )
 
         if cn in consumed_composite:
             if is_own_bk:
-                bk_done = _emit_own_bk(
-                    st, a_uri, tid, c, cp, bk_done=bk_done, alts=alts, sem=sem,
-                    std_prop_uri=std_prop,
-                )
+                _do_bk(c, cp, sem, std_prop)
             continue
 
         if (
@@ -364,24 +369,17 @@ def _project_step3_table(
                 or top.entry_id == a_uri
             )
         ):
-            st.put_attr(
-                a_uri, _attr(c, cp, is_bk=False, is_pii=pii, std_prop_uri=std_prop), pii=pii
-            )
+            _put(c, cp, is_own_bk, pii, std_prop, sem)
         elif edge is not None and edge.target_is_ap12 and edge.right_table_id in ap12_enums:
-            _row4(st, a_uri, c, cp, bk=is_own_bk, ap12_enum=ap12_enums[edge.right_table_id])
+            sb = (ap12_source_bindings or {}).get(edge.right_table_id, ())
+            _r4(c, cp, is_own_bk, sem, ap12_enums[edge.right_table_id], sb)
         elif top is not None and sem is not None and arch == "identifier":
-            if pii or is_cdk:
-                st.put_attr(
-                    a_uri, _attr(c, cp, is_bk=False, is_pii=pii, std_prop_uri=std_prop), pii=pii
-                )
+            if (pii and not is_own_bk) or is_cdk:
+                _put(c, cp, False, pii, std_prop)
                 continue
             ent_uri = sem.identified_entity_uri
             is_fk_col = _fk(
-                cn,
-                cp,
-                ent_uri,
-                a_uri,
-                containment_fk_cols=fk_cols_for_tid,
+                cn, cp, ent_uri, a_uri, containment_fk_cols=fk_cols_for_tid,
                 allow_role_prefix=allow_role_prefix,
             )
             own = is_own_bk or (
@@ -401,39 +399,26 @@ def _project_step3_table(
                 )
             )
             if own:
-                bk_done = _emit_own_bk(
-                    st, a_uri, tid, c, cp, bk_done=bk_done, alts=alts, sem=sem,
-                    std_prop_uri=std_prop,
-                )
+                _do_bk(c, cp, sem, std_prop)
                 if is_fk_col or edge is not None:
-                    _row6(st, a_uri, tid, tbl.table_name, c, cp, ub, unn, edge=edge)
+                    _r6(c, cp, edge)
             else:
-                _row6(st, a_uri, tid, tbl.table_name, c, cp, ub, unn, edge=edge)
+                _r6(c, cp, edge)
         elif top is not None and (
             arch == "code_classifier"
             or ek == "enumeration"
             or (ek == "individual_lifted" and arch not in _ANC)
         ):
-            _row4(st, a_uri, c, cp, bk=bool(cp and cp.is_pk and not is_cdk))
+            _r4(c, cp, is_own_bk, sem)
         elif top is not None and sem is not None and (
             ek == "datatype_property"
             or arch in ("value_object", "temporal", "quantity_measure")
             or (sem.pii_category_hint is not None and arch not in _ANC)
             or (arch in _ANC and (top.entry_id == a_uri or st.s2u.get(top.entry_id) == a_uri))
-            or (
-                ek == "object_property"
-                and not (
-                    sem.target_entity_uri or sem.played_by_uri or (cp and cp.fk_ref)
-                    or edge is not None
-                )
-            )
+            or (ek == "object_property" and not has_tgt)
         ):
-            has_tgt = bool(
-                sem.target_entity_uri or sem.played_by_uri or (cp and cp.fk_ref)
-                or edge is not None
-            )
             if _is_enum(c, cp):
-                _row4(st, a_uri, c, cp, bk=False)
+                _r4(c, cp, is_own_bk, sem)
             elif (
                 (
                     _HIER.search(cn)
@@ -442,35 +427,20 @@ def _project_step3_table(
                 and has_tgt
                 and not is_cdk
             ):
-                _row6(st, a_uri, tid, tbl.table_name, c, cp, ub, unn, edge=edge)
+                if is_own_bk:
+                    _do_bk(c, cp, sem, std_prop)
+                _r6(c, cp, edge)
             else:
-                st.put_attr(
-                    a_uri, _attr(c, cp, is_bk=False, is_pii=pii, std_prop_uri=std_prop), pii=pii
-                )
+                _put(c, cp, is_own_bk, pii, std_prop, sem)
         elif (
             (
-                (
-                    top is not None
-                    and (
-                        (
-                            ek == "object_property"
-                            and bool(
-                                (sem and (sem.target_entity_uri or sem.played_by_uri))
-                                or (cp and cp.fk_ref)
-                                or edge is not None
-                            )
-                        )
-                        or arch in _ANC
-                    )
-                )
+                (top is not None and ((ek == "object_property" and has_tgt) or arch in _ANC))
                 or edge is not None
                 or (cp and cp.fk_ref)
                 or (
                     top is None
                     and _fk(
-                        cn,
-                        cp,
-                        containment_fk_cols=fk_cols_for_tid,
+                        cn, cp, containment_fk_cols=fk_cols_for_tid,
                         allow_role_prefix=allow_role_prefix,
                     )
                 )
@@ -478,23 +448,19 @@ def _project_step3_table(
             and not is_cdk
         ):
             if is_own_bk:
-                bk_done = _emit_own_bk(
-                    st, a_uri, tid, c, cp, bk_done=bk_done, alts=alts, sem=sem,
-                    std_prop_uri=std_prop,
-                )
-            _row6(st, a_uri, tid, tbl.table_name, c, cp, ub, unn, edge=edge)
+                _do_bk(c, cp, sem, std_prop)
+            _r6(c, cp, edge)
         elif top is not None and _is_enum(c, cp):
-            _row4(st, a_uri, c, cp, bk=False)
+            _r4(c, cp, is_own_bk, sem)
         elif is_own_bk:
-            bk_done = _emit_own_bk(
-                st, a_uri, tid, c, cp, bk_done=bk_done, alts=alts, sem=sem, std_prop_uri=std_prop
-            )
+            _do_bk(c, cp, sem, std_prop)
         else:
-            st.put_attr(
-                a_uri, _attr(c, cp, is_bk=False, is_pii=pii, std_prop_uri=std_prop), pii=pii
-            )
+            _put(c, cp, False, pii, std_prop)
             if top is None and c.suggested_broad_parent_uri:
                 st.con(a_uri, "suggested_broad_parents", c.suggested_broad_parent_uri)
+
+    if bk_records and a_uri not in st.lhb:
+        st.dl.extend(_rh.coalesce_key_authority_deltas(a_uri, bk_records))
 
     col_pair_map = {c.column_name: (c, cp) for c, cp in ccps}
     for sh_edge in edges_for_tbl:
@@ -508,7 +474,7 @@ def _project_step3_table(
                 sh_ru = f"urn:opendv:{st.ns}:rel:{_slug(tid)}_{_slug(sh_cn)}"
                 if sh_ru not in st.rus and f"{sh_ru}_{_slug(sh_edge.right_table_id)}" not in st.rus:
                     sh_c, sh_cp = col_pair_map[sh_cn]
-                    _row6(st, a_uri, tid, tbl.table_name, sh_c, sh_cp, ub, unn, edge=sh_edge)
+                    _r6(sh_c, sh_cp, sh_edge)
 
 
 __all__ = [

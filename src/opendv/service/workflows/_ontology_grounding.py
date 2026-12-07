@@ -166,7 +166,10 @@ def compute_bump_spec(
         or set(cand_e) != set(base_e)
     ):
         bump_kind = "MINOR"
-    elif candidate.model_copy(update={"ontology_version": base.ontology_version}) != base:
+    elif (
+        candidate.model_copy(update={"ontology_version": base.ontology_version}) != base
+        or base.column_exclusions != candidate.column_exclusions
+    ):
         bump_kind = "PATCH"
     else:
         bump_kind = "NONE"
