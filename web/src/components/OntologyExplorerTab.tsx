@@ -17,6 +17,7 @@ import {
 } from "./ConceptAttributeInspector";
 import { EvidencePreviewPane } from "./EvidencePreviewPane";
 import { YamlCodeEditor } from "./YamlCodeEditor";
+import { buildConceptNameMap } from "./ontologyEvidenceHelpers";
 
 export interface OntologyExplorerTabProps {
 	projectId: string;
@@ -175,6 +176,7 @@ export function OntologyExplorerTab({
 		return unique;
 	}, [pageData]);
 
+	const conceptNameMap = useMemo(() => buildConceptNameMap(items), [items]);
 	const clusters = Object.entries(pageData?.page.facets?.cluster ?? {});
 	const detailBadges = detail
 		? deriveConceptStatusBadges(detail.summary, ontologyState)
@@ -394,7 +396,12 @@ export function OntologyExplorerTab({
 							</div>
 
 							{tab === "overview" && (
-								<ConceptAttributeInspector detail={detail} mode="overview" />
+								<ConceptAttributeInspector
+									detail={detail}
+									mode="overview"
+									conceptNameMap={conceptNameMap}
+									onSelectConcept={selectConcept}
+								/>
 							)}
 
 							{tab === "bindings" && (

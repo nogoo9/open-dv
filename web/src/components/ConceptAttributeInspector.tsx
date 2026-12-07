@@ -10,6 +10,20 @@ import {
 	type OntologyEditorState,
 	useProjectStore,
 } from "../store/projectStore";
+import { ConnectedConceptsPanel } from "./ConnectedConceptsPanel";
+import {
+	describeGroundingPath,
+	formatGroundingPathLabel,
+	formatKeyTierLabel,
+	formatLogicalType,
+} from "./ontologyEvidenceHelpers";
+
+export {
+	describeGroundingPath,
+	formatGroundingPathLabel,
+	formatKeyTierLabel,
+	formatLogicalType,
+};
 
 export type ConceptBindingSpec = NonNullable<
 	OntologyConceptDetailResp["table_bindings"]
@@ -120,45 +134,6 @@ export function deriveConceptStatusBadges(
 	return badges;
 }
 
-export function formatKeyTierLabel(keyTier: string): string {
-	const labels: Record<string, string> = {
-		TIER_1_GLOBAL_STD: "Global Standard Key",
-		TIER_2_ENTERPRISE_SOR: "Enterprise System-of-Record Key",
-		TIER_3_LOCAL_SURROGATE: "Local Surrogate Key",
-	};
-	return labels[keyTier] ?? keyTier;
-}
-
-export function formatLogicalType(value: unknown): string {
-	if (typeof value === "string") return value || "UTF8_STRING";
-	if (value && typeof value === "object") {
-		const obj = value as Record<string, unknown>;
-		if (obj.kind === "DECIMAL") {
-			return `DECIMAL(${String(obj.precision ?? 38)},${String(obj.scale ?? 0)})`;
-		}
-		if (obj.kind === "ARRAY") {
-			return `ARRAY<${formatLogicalType(obj.element_type)}>`;
-		}
-		if (obj.kind === "MAP") {
-			return `MAP<${formatLogicalType(obj.key_type)}, ${formatLogicalType(obj.value_type)}>`;
-		}
-		return JSON.stringify(obj);
-	}
-	return value == null ? "UTF8_STRING" : String(value);
-}
-
-export function formatGroundingPathLabel(
-	path: string | null | undefined,
-): string {
-	const labels: Record<string, string> = {
-		PATH_A1: "PATH_A1 · Direct Standard Match",
-		PATH_A2: "PATH_A2 · Glossary / Catalog Match",
-		PATH_B1: "PATH_B1 · Glossary-Guided Candidate",
-		PATH_B2: "PATH_B2 · Inferred Candidate (Needs Review)",
-	};
-	return (path && labels[path]) || "Standard / Inferred";
-}
-
 /** Merge staged_ops (deduped by canonical JSON) before queuing a description op. */
 export function buildNextStateWithDescriptionEdit(
 	prev: OntologyEditorState,
@@ -250,11 +225,15 @@ export function findPendingAttributeDescription(
 export interface ConceptAttributeInspectorProps {
 	detail: OntologyConceptDetailResp;
 	mode: "overview" | "edit";
+	conceptNameMap?: Record<string, string>;
+	onSelectConcept?: (conceptUri: string) => void;
 }
 
 export function ConceptAttributeInspector({
 	detail,
 	mode,
+	conceptNameMap,
+	onSelectConcept,
 }: ConceptAttributeInspectorProps) {
 	const ontologyState = useProjectStore((s) => s.ontologyState);
 	const updateOntologyState = useProjectStore((s) => s.updateOntologyState);
@@ -631,6 +610,12 @@ export function ConceptAttributeInspector({
 					</table>
 				</div>
 			)}
+
+			<ConnectedConceptsPanel
+				detail={detail}
+				conceptNameMap={conceptNameMap}
+				onSelectConcept={onSelectConcept}
+			/>
 		</div>
 	);
 }

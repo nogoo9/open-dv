@@ -96,6 +96,8 @@ const { ColumnAccountabilityPanel } = await import(
 const { BusinessConceptsPage } = await import(
 	"../src/pages/BusinessConceptsPage"
 );
+const { describeGroundingPath, formatOpSummary, formatOpTooltip } =
+	await import("../src/components/ontologyEvidenceHelpers");
 
 import type {
 	ColumnAccountabilityResp,
@@ -1033,5 +1035,312 @@ describe("Stage 2 Explorer layer='all', ExtractedEvidenceTree, Inspector & Accou
 		} finally {
 			console.error = origErr;
 		}
+	});
+
+	test("formatOpSummary/Tooltip, describeGroundingPath, and individual Concept Attributes + Connected Concepts render across Explorer & Extracted Evidence", async () => {
+		expect(
+			formatOpSummary({
+				op_type: "AddRelationship",
+				relationship: {
+					relationship_uri: "urn:rel:filed_by",
+					relationship_name: "FILED_BY",
+					source_concept_uri: "urn:opendv:am:13fholding",
+					target_concept_uri: "urn:opendv:am:filer",
+					cardinality: "MANY_TO_ONE",
+					target_link: "lnk_holding_filer",
+				},
+			}),
+		).toBe("AddRelationship: 13fholding —[FILED_BY (N:1)]→ filer");
+
+		const kaOp = {
+			op_type: "SetConceptKeyAuthority",
+			concept_uri: "urn:opendv:am:security",
+			key_authority_tier: "TIER_1_GLOBAL_STD",
+			bkcc_default: "CUSIP",
+			rationale: "Global security ticker/CUSIP standard.",
+		};
+		expect(formatOpSummary(kaOp)).toBe(
+			"SetConceptKeyAuthority: Global Standard Key · BKCC: CUSIP",
+		);
+		expect(formatOpTooltip(kaOp)).toContain("Tier Code: TIER_1_GLOBAL_STD");
+		expect(formatOpTooltip(kaOp)).toContain(
+			"Rationale: Global security ticker/CUSIP standard.",
+		);
+
+		expect(
+			formatOpSummary({
+				op_type: "AddKeyAuthorityPattern",
+				concept_uri: "urn:opendv:am:security",
+				pattern: {
+					tier: "TIER_2_ENTERPRISE_SOR",
+					authority_name: "SEC_CIK",
+					column_patterns: ["filer_cik", "cik"],
+					bkcc_policy: "fixed_scope",
+				},
+			}),
+		).toBe(
+			"AddKeyAuthorityPattern: SEC_CIK [filer_cik, cik] (Enterprise System-of-Record Key)",
+		);
+		expect(
+			formatOpSummary({
+				op_type: "AddEnumeration",
+				enumeration: {
+					enum_uri: "urn:enum:discretion",
+					enumeration_name: "DiscretionType",
+					target_reference_table: "ref_discretion",
+					codes: { SOLE: "Sole", SHARED: "Shared" },
+				},
+			}),
+		).toBe("AddEnumeration: DiscretionType → ref_discretion (2 codes)");
+		expect(
+			formatOpSummary({
+				op_type: "AddExternalMapping",
+				concept_uri: "urn:opendv:am:security",
+				mapping: {
+					standard_uri: "https://spec.edmcouncil.org/fibo/Security",
+					mapping_type: "skos:exactMatch",
+					confidence: "0.95",
+				},
+			}),
+		).toBe("AddExternalMapping: Security (skos:exactMatch, 0.95)");
+		expect(
+			formatOpSummary({
+				op_type: "UpdateAttributeMetadata",
+				concept_uri: "urn:opendv:am:security",
+				attribute_name: "cusip",
+				is_business_key: false,
+				description: "9-char CUSIP",
+			}),
+		).toContain("UpdateAttributeMetadata: cusip (BK=false");
+		expect(
+			formatOpSummary({
+				op_type: "SetDescription",
+				concept_uri: "urn:opendv:am:security",
+				description: "Exchange-traded security",
+			}),
+		).toBe('SetDescription: "Exchange-traded security"');
+		expect(
+			formatOpSummary({
+				op_type: "AddTableBinding",
+				concept_uri: "urn:opendv:am:security",
+				binding: {
+					source_id: "src-1",
+					table_id: "securities",
+					col_name: "ticker",
+					attribute_name: "ticker",
+				},
+			}),
+		).toBe("AddTableBinding: securities.ticker → ticker");
+		expect(
+			formatOpSummary({
+				op_type: "AddAttribute",
+				concept_uri: "urn:opendv:am:security",
+				attribute: {
+					name: "ticker",
+					logical_type: "UTF8_STRING",
+					is_business_key: true,
+					is_pii: false,
+				},
+			}),
+		).toBe("AddAttribute: ticker (UTF8_STRING, BK)");
+		expect(
+			formatOpSummary({
+				op_type: "AddConcept",
+				concept_uri: "urn:opendv:am:security",
+				concept_name: "Security",
+				key_authority_tier: "TIER_1_GLOBAL_STD",
+			}),
+		).toBe("AddConcept: Security (Global Standard Key)");
+		expect(
+			formatOpSummary({
+				op_type: "CustomFutureOp",
+				scope_flag: "strict",
+			}),
+		).toBe("CustomFutureOp: scope_flag=strict");
+
+		expect(describeGroundingPath("PATH_A1")).toMatchObject({
+			label: "Direct Standard Match",
+			tone: "ok",
+		});
+		expect(describeGroundingPath("PATH_A2")).toMatchObject({
+			label: "Close Standard Match (Review)",
+			tone: "sal",
+		});
+		expect(describeGroundingPath("PATH_B1")).toMatchObject({
+			label: "Empirical Source Concept",
+			tone: "warn",
+		});
+		expect(describeGroundingPath("PATH_B2")).toMatchObject({
+			label: "Low-Confidence Inference (Quarantined)",
+			tone: "err",
+		});
+		expect(describeGroundingPath(null)).toMatchObject({
+			label: "Unclassified Grounding",
+			tone: "warn",
+		});
+
+		const holdingUri = "urn:opendv:am:13fholding";
+		const filerUri = "urn:opendv:am:filer";
+		const holdingSummary = mkSummary({
+			concept_uri: holdingUri,
+			concept_name: "13fHolding",
+			layer: "staged",
+			has_staged_updates: true,
+			attr_count: 1,
+			rel_count: 1,
+			binding_count: 1,
+			candidate_ids: ["cand-h"],
+		});
+		const filerSummary = mkSummary({
+			concept_uri: filerUri,
+			concept_name: "InstitutionalFiler",
+			layer: "staged",
+			has_staged_updates: true,
+			attr_count: 1,
+			rel_count: 1,
+			binding_count: 1,
+			candidate_ids: ["cand-f"],
+		});
+		const sharedRels = [
+			{
+				relationship_uri: "urn:rel:filed_by",
+				relationship_name: "FILED_BY",
+				source_concept_uri: holdingUri,
+				target_concept_uri: filerUri,
+				cardinality: "MANY_TO_ONE",
+				target_link: "lnk_holding_filer",
+				direction: "outgoing" as const,
+			},
+		];
+		const holdingDetail: OntologyConceptDetailResp = {
+			freshness: mkFreshness(),
+			summary: holdingSummary,
+			description: "Reported 13F holding",
+			synonyms: [],
+			attributes: [
+				{
+					name: "holding_id",
+					logical_type: "UTF8_STRING",
+					sql_type_hint: "TEXT",
+					nullable: false,
+					is_business_key: true,
+					is_pii: false,
+					description: "Primary holding identifier",
+					origin: "staged",
+				},
+			],
+			relationships: sharedRels,
+			table_bindings: [
+				{
+					source_id: "src-1",
+					table_id: "holdings_13f",
+					col_name: "holding_id",
+					attribute_name: "holding_id",
+					match_confidence: "exact_column",
+				},
+			],
+			document_citations: [],
+			neighbor_uris: [filerUri],
+			scoped_yaml: "concept:\n  concept_name: 13fHolding\n",
+			has_staged_updates: true,
+			candidate_ids: ["cand-h"],
+			staged_ops: [
+				{
+					op_type: "AddRelationship",
+					relationship: {
+						relationship_uri: "urn:rel:filed_by",
+						relationship_name: "FILED_BY",
+						source_concept_uri: holdingUri,
+						target_concept_uri: filerUri,
+						cardinality: "MANY_TO_ONE",
+						target_link: "lnk_holding_filer",
+					},
+				},
+				kaOp,
+			],
+			grounding_path: "PATH_B1",
+			bm25_score: 0.84,
+			external_mappings: [],
+			mcp_evidence: [],
+		};
+
+		// ConceptAttributeInspector Overview renders attributes + clickable connected concepts
+		const jumpedUris: string[] = [];
+		const caiM = mount(
+			createElement(ConceptAttributeInspector, {
+				detail: holdingDetail,
+				mode: "overview",
+				conceptNameMap: { [filerUri]: "InstitutionalFiler" },
+				onSelectConcept: (uri: string) => {
+					jumpedUris.push(uri);
+				},
+			}),
+		);
+		expect(caiM.container.textContent).toContain("Connected Concepts (1)");
+		expect(caiM.container.textContent).toContain("FILED_BY");
+		expect(caiM.container.textContent).toContain("N:1");
+		const connBtn = findBtn(caiM.container, "InstitutionalFiler", true);
+		expect(connBtn).toBeTruthy();
+		flushSync(() => connBtn?.click());
+		expect(jumpedUris).toEqual([filerUri]);
+		caiM.unmount();
+
+		// ExtractedEvidenceTab renders parameterized op pills + tooltips, plain grounding tag, attributes, and connected concepts
+		useProjectStore.setState({
+			activeProject: mkProject({ project_id: "p-ev-detail" }),
+			ontologyState: createInitialOntologyState(),
+			ontologyBundle: null,
+			dirtyFlags: createInitialDirtyFlags(),
+			lastProblem: null,
+		});
+		globalThis.fetch = (async (input: RequestInfo | URL) => {
+			const url = typeof input === "string" ? input : input.toString();
+			if (url.includes("/ontology/concepts?")) {
+				return new Response(
+					JSON.stringify({
+						items: [holdingSummary, filerSummary],
+						page: {
+							limit: 50,
+							offset: 0,
+							total: 2,
+							has_more: false,
+							facets: {},
+						},
+						freshness: mkFreshness(),
+					}),
+				);
+			}
+			if (url.includes("/ontology/concepts/")) {
+				return new Response(JSON.stringify(holdingDetail));
+			}
+			return new Response("{}");
+		}) as unknown as typeof fetch;
+
+		const evTabM = mount(
+			createElement(ExtractedEvidenceTab, { projectId: "p-ev-detail" }),
+		);
+		await flushUntil(
+			() =>
+				evTabM.container.textContent?.includes("Empirical Source Concept") ??
+				false,
+		);
+		expect(evTabM.container.textContent).toContain(
+			"AddRelationship: 13fholding —[FILED_BY (N:1)]→ filer",
+		);
+		expect(evTabM.container.textContent).toContain(
+			"SetConceptKeyAuthority: Global Standard Key · BKCC: CUSIP",
+		);
+		expect(evTabM.container.textContent).toContain("Attributes (1)");
+		expect(evTabM.container.textContent).toContain("Connected Concepts (1)");
+		const kaPill = Array.from(evTabM.container.querySelectorAll("span")).find(
+			(s) =>
+				s.textContent?.includes("SetConceptKeyAuthority: Global Standard Key"),
+		);
+		expect(kaPill?.getAttribute("title")).toContain("TIER_1_GLOBAL_STD");
+		const gpPill = Array.from(evTabM.container.querySelectorAll("span")).find(
+			(s) => s.textContent === "Empirical Source Concept",
+		);
+		expect(gpPill?.getAttribute("title")).toContain("PATH_B1");
+		evTabM.unmount();
 	});
 });

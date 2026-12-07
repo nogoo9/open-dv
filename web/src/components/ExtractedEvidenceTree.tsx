@@ -12,12 +12,21 @@ import {
 	deriveConceptStatusBadges,
 	findPendingAttributeDescription,
 	findPendingConceptDescription,
-	formatGroundingPathLabel,
-	formatLogicalType,
 	opTargetsAttribute,
 	statusBadgeClass,
 } from "./ConceptAttributeInspector";
+import {
+	AttrFlagBadges,
+	ConceptAttributesList,
+	ConnectedConceptsPanel,
+} from "./ConnectedConceptsPanel";
 import { EvidencePreviewPane } from "./EvidencePreviewPane";
+import {
+	buildConceptNameMap,
+	describeGroundingPath,
+	formatOpSummary,
+	formatOpTooltip,
+} from "./ontologyEvidenceHelpers";
 
 export interface ExtractedEvidenceTreeProps {
 	projectId: string;
@@ -37,31 +46,6 @@ export interface ExtractedEvidenceTreeProps {
 		item: OntologyConceptSummary,
 		detail: OntologyConceptDetailResp | null,
 	) => void;
-}
-
-function formatOpSummary(op: Record<string, unknown>): string {
-	const opType = String(op.op_type ?? "Op");
-	if (opType === "AddConcept" && typeof op.concept_name === "string") {
-		return `${opType}: ${op.concept_name}`;
-	}
-	if (
-		opType === "AddAttribute" &&
-		typeof op.attribute === "object" &&
-		op.attribute
-	) {
-		return `${opType}: ${(op.attribute as { name?: string }).name ?? ""}`;
-	}
-	if (
-		opType === "AddTableBinding" &&
-		typeof op.binding === "object" &&
-		op.binding
-	) {
-		const b = op.binding as { table_id?: string; col_name?: string };
-		return `${opType}: ${b.table_id ?? ""}.${b.col_name ?? ""}`;
-	}
-	return typeof op.attribute_name === "string"
-		? `${opType}: ${op.attribute_name}`
-		: opType;
 }
 
 export function ExtractedEvidenceTree({
@@ -249,6 +233,14 @@ export function ExtractedEvidenceTree({
 	const shownBindings =
 		relevantBindings.length > 0 ? relevantBindings : allBindings;
 	const citations = selectedDetail?.document_citations ?? [];
+	const selectedAttrs = selectedDetail?.attributes ?? [];
+	const conceptNameMap = useMemo(
+		() => buildConceptNameMap(items, detailCache),
+		[items, detailCache],
+	);
+	const groundingInfo = selectedDetail
+		? describeGroundingPath(selectedDetail.grounding_path)
+		: null;
 
 	return (
 		<div className="split-grid">
@@ -405,29 +397,7 @@ export function ExtractedEvidenceTree({
 															}
 														>
 															<span className="mono">{attr.name}</span>
-															<span className="row gap-sm">
-																<span className="text-xs">
-																	{formatLogicalType(attr.logical_type)}
-																</span>
-																<span
-																	className={`pill ${attr.origin === "staged" ? "pill-warn" : "pill-ok"}`}
-																>
-																	{attr.origin === "staged"
-																		? "Staged"
-																		: "Committed"}
-																</span>
-																{attr.is_business_key && (
-																	<span className="pill pill-sal">BK</span>
-																)}
-																{attr.is_pii && (
-																	<span className="pill pill-pii">PII</span>
-																)}
-																{unsaved && (
-																	<span className="pill pill-pii">
-																		Unsaved Edit
-																	</span>
-																)}
-															</span>
+															<AttrFlagBadges attr={attr} unsaved={unsaved} />
 														</button>
 													);
 												})
@@ -539,6 +509,29 @@ export function ExtractedEvidenceTree({
 								)}
 							</div>
 
+							{!selectedAttr && (
+								<>
+									<ConceptAttributesList
+										attributes={selectedAttrs}
+										onSelectAttribute={(attrName) =>
+											setSelectedConceptAndAttr(
+												selectedDetail.summary.concept_uri,
+												attrName,
+											)
+										}
+									/>
+
+									<ConnectedConceptsPanel
+										detail={selectedDetail}
+										conceptNameMap={conceptNameMap}
+										onSelectConcept={(uri) => {
+											ensureDetail(uri);
+											setSelectedConceptAndAttr(uri, null);
+										}}
+									/>
+								</>
+							)}
+
 							<div className="stack-xs">
 								<strong className="text-xs text-muted">
 									Proposed Extraction Operations
@@ -548,11 +541,12 @@ export function ExtractedEvidenceTree({
 										No staged operations on this candidate.
 									</span>
 								) : (
-									<div className="row gap-sm">
+									<div className="row gap-sm" style={{ flexWrap: "wrap" }}>
 										{(selectedDetail.staged_ops ?? []).map((op, idx) => (
 											<span
 												key={`${idx}-${String(op.op_type ?? "op")}`}
 												className="pill mono"
+												title={formatOpTooltip(op)}
 											>
 												{formatOpSummary(op)}
 											</span>
@@ -565,10 +559,15 @@ export function ExtractedEvidenceTree({
 								<strong className="text-xs text-muted">
 									Grounding Metadata
 								</strong>
-								<div className="row gap-sm">
-									<span className="pill">
-										{formatGroundingPathLabel(selectedDetail.grounding_path)}
-									</span>
+								<div className="row gap-sm" style={{ flexWrap: "wrap" }}>
+									{groundingInfo && (
+										<span
+											className={statusBadgeClass(groundingInfo.tone)}
+											title={groundingInfo.tooltip}
+										>
+											{groundingInfo.label}
+										</span>
+									)}
 									{selectedDetail.bm25_score != null && (
 										<span className="pill mono">
 											BM25: {selectedDetail.bm25_score.toFixed(3)}
