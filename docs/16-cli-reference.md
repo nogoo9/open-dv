@@ -537,6 +537,7 @@ Atomically patch per-project execution, modeling, hints, proving, or glossary se
 | `--hints-text` | `string` | no | — | Inline business context hints text. |
 | `--proving-sample-rows` | `integer` | no | — | Proving sample row limit (1..5000). |
 | `--real-row-proving` | `boolean` | no | — | Toggle Step 2/3 real-row proving capture. |
+| `--auto-approve-ocr` | `boolean` | no | — | Auto-approve and run local Tesseract OCR for scanned pages. |
 
 ### `opendv project settings show`
 
@@ -715,6 +716,7 @@ Update workspace-level defaults with strict schema validation.
 | `--max-turns` | `integer` | no | — | Max agent turns per run (1..500). |
 | `--max-tokens` | `integer` | no | — | Max token budget per run (>= 1). |
 | `--timeout-seconds` | `integer` | no | — | Per-turn timeout in seconds (1..7200). |
+| `--stage1-max-concurrency` | `integer` | no | — | Stage 1 upload/OCR worker concurrency (1..8). |
 | `--model-override` | `string` | no | — | Set TARGET=MODEL override (repeatable). |
 | `--clear-model-override` | `string` | no | — | Clear TARGET model override (repeatable). |
 | `--clear` | `choice` | no | — | Clear nullable fields (repeatable). |
@@ -775,6 +777,22 @@ Attach and profile a data/document source for a project.
 | `--sidecar` | `string` | no | — | Repeatable CSV/XLSX/Markdown data-dictionary sidecar path. |
 | `--include-catalog-comments` | `boolean` | no | `False` | Extract table/column comments from catalog or DDL metadata. |
 
+### `opendv source catalog`
+
+List harmonized tables and documents in the Stage 1 evidence catalog.
+
+- **HTTP Route:** `GET /api/v1/projects/{project_id}/evidence/catalog`
+
+| Option | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `--project` | `string` | yes | — | Project identifier. |
+| `--kind` | `choice` | no | `all` | Filter catalog entries by kind (all, table, document). |
+| `--needs-ocr` | `boolean` | no | — | Filter documents needing OCR. |
+| `--source-id` | `string` | no | — | Filter entries by parent source ID. |
+| `--q` | `string` | no | — | Case-insensitive substring search across title/source. |
+| `--limit` | `integer` | no | `50` | Maximum catalog entries per page (1..200). |
+| `--offset` | `integer` | no | `0` | Zero-based pagination offset. |
+
 ### `opendv source detach`
 
 Detach an uncommitted source from a project.
@@ -798,6 +816,49 @@ Preview tables and redaction profile for a candidate source.
 | `--uri` | `string` | yes | — | Source URI or local path. |
 | `--options-json` | `string` | no | — | Connector options JSON object or file path. |
 | `--secret-ref` | `string` | no | — | Secret key referenced by connector or MCP server. |
+
+### `opendv source jobs cancel`
+
+Cancel an active queued or running Stage 1 job.
+
+- **HTTP Route:** `DELETE /api/v1/projects/{project_id}/stage1/jobs/{job_id}`
+
+| Option | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `--project` | `string` | yes | — | Project identifier. |
+| `--job` | `string` | yes | — | Stage 1 job identifier. |
+
+### `opendv source jobs dismiss`
+
+Dismiss a terminal Stage 1 job from the queue view.
+
+- **HTTP Route:** `DELETE /api/v1/projects/{project_id}/stage1/jobs/{job_id}`
+
+| Option | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `--project` | `string` | yes | — | Project identifier. |
+| `--job` | `string` | yes | — | Stage 1 job identifier. |
+
+### `opendv source jobs list`
+
+List active and recent terminal Stage 1 upload/OCR jobs for a project.
+
+- **HTTP Route:** `GET /api/v1/projects/{project_id}/stage1/jobs`
+
+| Option | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `--project` | `string` | yes | — | Project identifier. |
+
+### `opendv source jobs retry`
+
+Retry a failed server-owned Stage 1 OCR job.
+
+- **HTTP Route:** `POST /api/v1/projects/{project_id}/stage1/jobs/{job_id}/retry`
+
+| Option | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `--project` | `string` | yes | — | Project identifier. |
+| `--job` | `string` | yes | — | Stage 1 failed OCR job identifier. |
 
 ### `opendv source list`
 

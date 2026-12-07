@@ -7,6 +7,7 @@ import contextlib
 import uuid
 from collections.abc import Awaitable, Callable, Sequence
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from opendv.agents import AgentHarnessPort
 from opendv.modeling import DVModelingRequest, DVModelingResult, model_vault, run_v8_horizon_review
@@ -43,6 +44,7 @@ from opendv.service.workflows._run_adapters import (
     release_lease_and_mark_run_failed,
     release_project_job_lease,
     signal_run_preflight_ready,
+    stage1_lease_guard,
 )
 from opendv.service.workflows._vault_helpers import (
     build_vault_guided_view,
@@ -68,6 +70,9 @@ from opendv.service.workflows._vault_waivers import (
     verify_vault_for_wave,
 )
 
+if TYPE_CHECKING:
+    from opendv.service.workflows._stage1_queue import Stage1JobManager
+
 
 class VaultService:
     """Step 6 Vault CEGAR synthesis, Horizon review, waivers, verification, and Guided UX."""
@@ -83,6 +88,7 @@ class VaultService:
         settings_store: SettingsStore | None = None,
         readiness_service: HarnessReadinessService | None = None,
         parsing_service: ParsingService | None = None,
+        stage1_queue: Stage1JobManager | None = None,
     ) -> None:
         self._project = project_service
         self._runtime = runtime_store
@@ -92,6 +98,7 @@ class VaultService:
         self._settings = settings_store
         self._readiness_service = readiness_service
         self._parsing = parsing_service
+        self._stage1_queue = stage1_queue
         self._translator = GuidedUxTranslator()
 
     def _load_ws_settings(self) -> WorkspaceSettings:
@@ -213,6 +220,7 @@ class VaultService:
                 injected_harness=self._injected_harness,
                 readiness_service=self._readiness_service,
                 parsing_service=self._parsing,
+                pre_claim_guard=stage1_lease_guard(self._stage1_queue, project_id),
             ),
             project_service=self._project,
             runtime_store=self._runtime,
@@ -346,6 +354,7 @@ class VaultService:
                 injected_harness=self._injected_harness,
                 readiness_service=self._readiness_service,
                 parsing_service=self._parsing,
+                pre_claim_guard=stage1_lease_guard(self._stage1_queue, project_id),
             ),
             project_service=self._project,
             runtime_store=self._runtime,
@@ -407,6 +416,7 @@ class VaultService:
                 injected_harness=self._injected_harness,
                 readiness_service=self._readiness_service,
                 parsing_service=self._parsing,
+                pre_claim_guard=stage1_lease_guard(self._stage1_queue, project_id),
             ),
             project_service=self._project,
             runtime_store=self._runtime,

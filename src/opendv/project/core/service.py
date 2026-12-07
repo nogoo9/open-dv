@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from contextlib import AbstractContextManager, contextmanager
 from pathlib import Path
 from typing import BinaryIO
@@ -465,6 +465,7 @@ class ProjectService:
         ttl_seconds: int,
         harness_provider: str | None = None,
         step: str | None = None,
+        pre_claim_guard: Callable[[], None] | None = None,
     ) -> LeaseRecord:
         """Claim an active_job_lease, duckdb_write, or duckdb_export_read lease under lock."""
         pid = self._validate_pid(project_id)
@@ -480,6 +481,7 @@ class ProjectService:
                 host_id=self._host_id,
                 harness_provider=harness_provider,
                 step=step,
+                pre_claim_guard=pre_claim_guard,
             )
 
     def renew_job_lease(

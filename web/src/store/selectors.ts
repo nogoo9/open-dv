@@ -80,6 +80,7 @@ const EXEMPT_QUERY_KEYS = new Set([
 	"sub",
 	"view",
 	"tab",
+	"doc",
 	"zone",
 	"layer",
 	"cluster",

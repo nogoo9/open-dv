@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 from pathlib import Path
-from typing import Literal, overload
+from typing import TYPE_CHECKING, Literal, overload
 
 import yaml
 
@@ -109,6 +109,9 @@ from opendv.service.workflows.grounding_stateless import (
     ground_ontology_stateless,
 )
 
+if TYPE_CHECKING:
+    from opendv.service.workflows._stage1_queue import Stage1JobManager
+
 
 class DiscoveryService:
     """Facade combining Steps 2-3 Sources/Docs and Steps 4-5 Ontology Discovery/Commit."""
@@ -126,6 +129,7 @@ class DiscoveryService:
         readiness_service: HarnessReadinessService | None = None,
         state_dir: Path | None = None,
         parsing_service: ParsingService | None = None,
+        stage1_queue: Stage1JobManager | None = None,
     ) -> None:
         self._project = project_service
         self._runtime = runtime_store
@@ -143,6 +147,7 @@ class DiscoveryService:
             secret_store,
             workspace_root,
             parsing_service=self._parsing,
+            stage1_queue=stage1_queue,
         )
         self._ontology = DiscoveryOntologyHelper(
             project_service,
@@ -161,6 +166,7 @@ class DiscoveryService:
             injected_harness=injected_harness,
             readiness_service=readiness_service,
             parsing_service=self._parsing,
+            stage1_queue=stage1_queue,
         )
 
     def list_adapters(self) -> list[ConnectorAdapterSpec]:
@@ -182,9 +188,15 @@ class DiscoveryService:
         content: bytes,
         kind: str | None = None,
         wave_id: str | None = None,
+        include_catalog_comments: bool = True,
     ) -> SourceSummary:
         return self._sources.upload_source(
-            project_id, filename=filename, content=content, kind=kind, wave_id=wave_id
+            project_id,
+            filename=filename,
+            content=content,
+            kind=kind,
+            wave_id=wave_id,
+            include_catalog_comments=include_catalog_comments,
         )
 
     def list_sources(self, project_id: str) -> list[SourceSummary]:
@@ -290,6 +302,7 @@ class DiscoveryService:
         page_start: int = 1,
         page_end: int | None = None,
         wave_id: str | None = None,
+        skip_unapproved: bool = False,
     ) -> list[PageTextView]:
         return self._sources.get_document_pages(
             project_id,
@@ -297,6 +310,7 @@ class DiscoveryService:
             page_start=page_start,
             page_end=page_end,
             wave_id=wave_id,
+            skip_unapproved=skip_unapproved,
         )
 
     def approve_scan_pages(

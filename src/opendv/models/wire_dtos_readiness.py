@@ -7,6 +7,7 @@ from typing import Any, Literal
 from pydantic import Field, field_validator
 
 from opendv.models.diagnostics import StrictModel
+from opendv.models.document_ir import ParsingCapabilitiesSnapshot
 from opendv.models.errors import ErrorRemediation
 from opendv.models.policy import CegarPolicy
 from opendv.models.project import HarnessProvider, SecretPrecedence
@@ -82,6 +83,7 @@ class DoctorResponse(StrictModel):
     mcp_servers: list[dict[str, Any]] | None = None
     readiness: ReadinessResponse
     project_store: StoreDiagnostics | None = None
+    parsing_capabilities: ParsingCapabilitiesSnapshot | None = None
     remediation: list[ErrorRemediation] = Field(default_factory=list)
 
 

@@ -1152,12 +1152,58 @@
         "title": "AttemptSnapshotSpec",
         "type": "object"
       },
+      "Body_enqueue_stage1_upload_api_v1_projects__project_id__stage1_upload_post": {
+        "properties": {
+          "file": {
+            "contentMediaType": "application/octet-stream",
+            "title": "File",
+            "type": "string"
+          },
+          "include_catalog_comments": {
+            "default": true,
+            "title": "Include Catalog Comments",
+            "type": "boolean"
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kind"
+          },
+          "wave_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Wave Id"
+          }
+        },
+        "required": [
+          "file"
+        ],
+        "title": "Body_enqueue_stage1_upload_api_v1_projects__project_id__stage1_upload_post",
+        "type": "object"
+      },
       "Body_upload_source_api_v1_projects__project_id__sources_upload_post": {
         "properties": {
           "file": {
             "contentMediaType": "application/octet-stream",
             "title": "File",
             "type": "string"
+          },
+          "include_catalog_comments": {
+            "default": true,
+            "title": "Include Catalog Comments",
+            "type": "boolean"
           },
           "kind": {
             "anyOf": [
@@ -1638,6 +1684,242 @@
           "key_authority_tier"
         ],
         "title": "CanonicalBusinessConcept",
+        "type": "object"
+      },
+      "CatalogCounts": {
+        "additionalProperties": false,
+        "description": "Project-wide unfiltered counts for tables, documents, and documents needing OCR.",
+        "properties": {
+          "needs_ocr_docs": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Needs Ocr Docs",
+            "type": "integer"
+          },
+          "total_docs": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Total Docs",
+            "type": "integer"
+          },
+          "total_tables": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Total Tables",
+            "type": "integer"
+          }
+        },
+        "title": "CatalogCounts",
+        "type": "object"
+      },
+      "CatalogEntry": {
+        "additionalProperties": false,
+        "description": "Unified catalog row representing either a profiled table or an attached document.",
+        "properties": {
+          "active_job_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Active Job Id"
+          },
+          "approved_page_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approved Page Count"
+          },
+          "badge": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Badge"
+          },
+          "cluster_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cluster Id"
+          },
+          "col_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Col Count"
+          },
+          "entry_id": {
+            "title": "Entry Id",
+            "type": "string"
+          },
+          "entry_kind": {
+            "enum": [
+              "table",
+              "document"
+            ],
+            "title": "Entry Kind",
+            "type": "string"
+          },
+          "locked_in_wave": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Locked In Wave"
+          },
+          "ocr_completed_pages": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ocr Completed Pages"
+          },
+          "ocr_status": {
+            "anyOf": [
+              {
+                "enum": [
+                  "TEXT_READY",
+                  "NEEDS_OCR_APPROVAL",
+                  "OCR_QUEUED",
+                  "OCR_RUNNING",
+                  "OCR_READY",
+                  "OCR_FAILED",
+                  "BINARY_ABSENT"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ocr Status"
+          },
+          "page_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Page Count"
+          },
+          "pages_needing_ocr": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pages Needing Ocr"
+          },
+          "pii_col_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pii Col Count"
+          },
+          "scanned_page_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scanned Page Count"
+          },
+          "source_id": {
+            "title": "Source Id",
+            "type": "string"
+          },
+          "source_kind": {
+            "title": "Source Kind",
+            "type": "string"
+          },
+          "source_name": {
+            "title": "Source Name",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "entry_id",
+          "entry_kind",
+          "source_id",
+          "source_name",
+          "source_kind",
+          "title"
+        ],
+        "title": "CatalogEntry",
+        "type": "object"
+      },
+      "CatalogPageResp": {
+        "additionalProperties": false,
+        "description": "Server-paginated harmonized Stage 1 evidence catalog response.",
+        "properties": {
+          "counts": {
+            "$ref": "#/components/schemas/CatalogCounts"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/CatalogEntry"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "page": {
+            "$ref": "#/components/schemas/PageMeta"
+          }
+        },
+        "required": [
+          "counts",
+          "page"
+        ],
+        "title": "CatalogPageResp",
         "type": "object"
       },
       "CertifiedHubSpec": {
@@ -3881,6 +4163,16 @@
               }
             ],
             "title": "Mcp Servers"
+          },
+          "parsing_capabilities": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ParsingCapabilitiesSnapshot"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "project_store": {
             "anyOf": [
@@ -10295,6 +10587,59 @@
         "title": "PageTextView",
         "type": "object"
       },
+      "ParsingCapabilitiesSnapshot": {
+        "additionalProperties": false,
+        "description": "Tier-1 installed driver capabilities for opendv.parsing.",
+        "properties": {
+          "docx_available": {
+            "title": "Docx Available",
+            "type": "boolean"
+          },
+          "liteparse_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Liteparse Version"
+          },
+          "pillow_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pillow Version"
+          },
+          "pytesseract_available": {
+            "title": "Pytesseract Available",
+            "type": "boolean"
+          },
+          "tesseract_binary": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tesseract Binary"
+          }
+        },
+        "required": [
+          "docx_available",
+          "pytesseract_available"
+        ],
+        "title": "ParsingCapabilitiesSnapshot",
+        "type": "object"
+      },
       "PhysicalLayoutHints": {
         "additionalProperties": false,
         "description": "Optional clustering, partitioning, and Iceberg tagging metadata.",
@@ -10792,7 +11137,6 @@
                 "type": "null"
               }
             ],
-            "default": null,
             "title": "Context"
           },
           "defect_report": {
@@ -10803,8 +11147,7 @@
               {
                 "type": "null"
               }
-            ],
-            "default": null
+            ]
           },
           "detail": {
             "title": "Detail",
@@ -10829,7 +11172,6 @@
                 "type": "null"
               }
             ],
-            "default": null,
             "title": "Instance"
           },
           "rationale_required": {
@@ -10844,8 +11186,7 @@
               {
                 "type": "null"
               }
-            ],
-            "default": null
+            ]
           },
           "run_id": {
             "anyOf": [
@@ -10856,7 +11197,6 @@
                 "type": "null"
               }
             ],
-            "default": null,
             "title": "Run Id"
           },
           "status": {
@@ -10868,7 +11208,6 @@
                 "type": "null"
               }
             ],
-            "default": null,
             "title": "Status"
           },
           "title": {
@@ -11003,6 +11342,17 @@
         "additionalProperties": false,
         "description": "RFC 7396 patch payload for PATCH /api/v1/projects/{project_id}/settings.",
         "properties": {
+          "auto_approve_ocr": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Auto Approve Ocr"
+          },
           "business_context_hints": {
             "anyOf": [
               {
@@ -11256,6 +11606,11 @@
         "additionalProperties": false,
         "description": "Per-project settings snapshot persisted in projects.settings_snapshot_json.",
         "properties": {
+          "auto_approve_ocr": {
+            "default": false,
+            "title": "Auto Approve Ocr",
+            "type": "boolean"
+          },
           "business_context_hints": {
             "anyOf": [
               {
@@ -14333,6 +14688,323 @@
         "title": "SqlQueryResult",
         "type": "object"
       },
+      "Stage1JobEvent": {
+        "additionalProperties": false,
+        "description": "Single Server-Sent Event frame emitted by GET /stage1/jobs/events.",
+        "properties": {
+          "event_type": {
+            "enum": [
+              "snapshot",
+              "job_enqueued",
+              "job_updated",
+              "job_removed"
+            ],
+            "title": "Event Type",
+            "type": "string"
+          },
+          "job": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Stage1JobRecord"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "removed_job_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Removed Job Id"
+          },
+          "seq": {
+            "minimum": 0,
+            "title": "Seq",
+            "type": "integer"
+          },
+          "snapshot": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Stage1QueueSnapshotResp"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          }
+        },
+        "required": [
+          "seq",
+          "event_type"
+        ],
+        "title": "Stage1JobEvent",
+        "type": "object"
+      },
+      "Stage1JobRecord": {
+        "additionalProperties": false,
+        "description": "Status snapshot for a single Stage 1 upload_ingest or ocr_local background job.",
+        "properties": {
+          "attempt": {
+            "default": 1,
+            "minimum": 1.0,
+            "title": "Attempt",
+            "type": "integer"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProblemDetails"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "job_id": {
+            "title": "Job Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "upload_ingest",
+              "ocr_local"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "progress_current": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Progress Current",
+            "type": "integer"
+          },
+          "progress_phase": {
+            "default": "queued",
+            "enum": [
+              "queued",
+              "parsing",
+              "profiling",
+              "rendering",
+              "ocr",
+              "committing",
+              "completed",
+              "failed",
+              "cancelled"
+            ],
+            "title": "Progress Phase",
+            "type": "string"
+          },
+          "progress_total": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Progress Total",
+            "type": "integer"
+          },
+          "project_id": {
+            "title": "Project Id",
+            "type": "string"
+          },
+          "retryable": {
+            "default": false,
+            "title": "Retryable",
+            "type": "boolean"
+          },
+          "source_binary_sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Binary Sha256"
+          },
+          "source_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Id"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "status": {
+            "enum": [
+              "QUEUED",
+              "RUNNING",
+              "COMPLETED",
+              "FAILED",
+              "CANCELLED"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "waiting_for_workspace_slot": {
+            "default": false,
+            "title": "Waiting For Workspace Slot",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "job_id",
+          "project_id",
+          "kind",
+          "status",
+          "label",
+          "created_at"
+        ],
+        "title": "Stage1JobRecord",
+        "type": "object"
+      },
+      "Stage1OcrEnqueueReq": {
+        "additionalProperties": false,
+        "description": "Request payload for POST /api/v1/projects/{project_id}/stage1/ocr.",
+        "properties": {
+          "page_numbers": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Page Numbers"
+          },
+          "rationale": {
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Rationale",
+            "type": "string"
+          },
+          "source_id": {
+            "minLength": 1,
+            "title": "Source Id",
+            "type": "string"
+          },
+          "wave_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Wave Id"
+          }
+        },
+        "required": [
+          "source_id",
+          "rationale"
+        ],
+        "title": "Stage1OcrEnqueueReq",
+        "type": "object"
+      },
+      "Stage1QueueSnapshotResp": {
+        "additionalProperties": false,
+        "description": "Per-project Stage 1 queue state and active workspace concurrency summary.",
+        "properties": {
+          "failed_count": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Failed Count",
+            "type": "integer"
+          },
+          "jobs": {
+            "items": {
+              "$ref": "#/components/schemas/Stage1JobRecord"
+            },
+            "title": "Jobs",
+            "type": "array"
+          },
+          "latest_seq": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Latest Seq",
+            "type": "integer"
+          },
+          "max_concurrency": {
+            "maximum": 8.0,
+            "minimum": 1.0,
+            "title": "Max Concurrency",
+            "type": "integer"
+          },
+          "project_id": {
+            "title": "Project Id",
+            "type": "string"
+          },
+          "queued_count": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Queued Count",
+            "type": "integer"
+          },
+          "running_count": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Running Count",
+            "type": "integer"
+          },
+          "workspace_active_count": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Workspace Active Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "project_id",
+          "max_concurrency"
+        ],
+        "title": "Stage1QueueSnapshotResp",
+        "type": "object"
+      },
       "StagedCandidateSpec": {
         "additionalProperties": false,
         "description": "Quarantined, waived, or promoted discovery candidate stored in revisions.",
@@ -17136,6 +17808,13 @@
             "title": "Secret Precedence",
             "type": "string"
           },
+          "stage1_max_concurrency": {
+            "default": 2,
+            "maximum": 8.0,
+            "minimum": 1.0,
+            "title": "Stage1 Max Concurrency",
+            "type": "integer"
+          },
           "timeout_seconds": {
             "anyOf": [
               {
@@ -17763,6 +18442,132 @@
         "summary": "Export Bundle"
       }
     },
+    "/api/v1/projects/{project_id}/evidence/catalog": {
+      "get": {
+        "description": "Return server-paginated harmonized table and document rows for project_id.",
+        "operationId": "list_evidence_catalog_api_v1_projects__project_id__evidence_catalog_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "kind",
+            "required": false,
+            "schema": {
+              "default": "all",
+              "enum": [
+                "all",
+                "table",
+                "document"
+              ],
+              "title": "Kind",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "needs_ocr",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Needs Ocr"
+            }
+          },
+          {
+            "in": "query",
+            "name": "source_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Source Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Q"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CatalogPageResp"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Evidence Catalog"
+      }
+    },
     "/api/v1/projects/{project_id}/evidence/concept-memory": {
       "get": {
         "operationId": "get_concept_memory_api_v1_projects__project_id__evidence_concept_memory_get",
@@ -18002,6 +18807,16 @@
                 }
               ],
               "title": "Page End"
+            }
+          },
+          {
+            "in": "query",
+            "name": "skip_unapproved",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Skip Unapproved",
+              "type": "boolean"
             }
           }
         ],
@@ -20558,6 +21373,313 @@
           }
         },
         "summary": "Reattach Source"
+      }
+    },
+    "/api/v1/projects/{project_id}/stage1/jobs": {
+      "get": {
+        "description": "Return active and recent terminal Stage 1 queue jobs for project_id.",
+        "operationId": "get_stage1_jobs_api_v1_projects__project_id__stage1_jobs_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Stage1QueueSnapshotResp"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Stage1 Jobs"
+      }
+    },
+    "/api/v1/projects/{project_id}/stage1/jobs/events": {
+      "get": {
+        "description": "Stream real-time Stage 1 queue snapshots and job delta events via W3C SSE.",
+        "operationId": "stream_stage1_job_events_api_v1_projects__project_id__stage1_jobs_events_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "since_seq",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Since Seq"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Last-Event-ID",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Last-Event-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              },
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Stream Stage1 Job Events"
+      }
+    },
+    "/api/v1/projects/{project_id}/stage1/jobs/{job_id}": {
+      "delete": {
+        "description": "Cancel an active Stage 1 job or dismiss a terminal job.",
+        "operationId": "delete_stage1_job_api_v1_projects__project_id__stage1_jobs__job_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Stage1 Job"
+      }
+    },
+    "/api/v1/projects/{project_id}/stage1/jobs/{job_id}/retry": {
+      "post": {
+        "description": "Retry a failed server-owned Stage 1 OCR job.",
+        "operationId": "retry_stage1_job_api_v1_projects__project_id__stage1_jobs__job_id__retry_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Stage1JobRecord"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Retry Stage1 Job"
+      }
+    },
+    "/api/v1/projects/{project_id}/stage1/ocr": {
+      "post": {
+        "description": "Approve scanned pages and enqueue local Tesseract OCR extraction.",
+        "operationId": "enqueue_stage1_ocr_api_v1_projects__project_id__stage1_ocr_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Stage1OcrEnqueueReq"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Stage1JobRecord"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Enqueue Stage1 Ocr"
+      }
+    },
+    "/api/v1/projects/{project_id}/stage1/upload": {
+      "post": {
+        "description": "Preflight and enqueue an uploaded source file into the Stage 1 worker queue.",
+        "operationId": "enqueue_stage1_upload_api_v1_projects__project_id__stage1_upload_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_enqueue_stage1_upload_api_v1_projects__project_id__stage1_upload_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Stage1JobRecord"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Enqueue Stage1 Upload"
       }
     },
     "/api/v1/projects/{project_id}/storage/compile": {

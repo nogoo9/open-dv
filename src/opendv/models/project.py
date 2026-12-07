@@ -134,6 +134,7 @@ class WorkspaceSettings(StrictModel):
     connection_profiles: dict[str, ConnectorConfigPayload] = Field(default_factory=dict)
     trusted_workspaces: list[TrustedWorkspaceSpec] = Field(default_factory=list)
     modeling_preferences: ModelingPreferences = Field(default_factory=ModelingPreferences)
+    stage1_max_concurrency: int = Field(default=2, ge=1, le=8)
     updated_at: str = ""
 
     @field_validator("model_overrides")
@@ -172,6 +173,7 @@ class ProjectSettingsSnapshot(StrictModel):
     business_context_hints: str | None = Field(default=None, max_length=12_000)
     proving_sample_rows: int = Field(default=200, ge=1, le=5000)
     real_row_proving: bool = True
+    auto_approve_ocr: bool = False
 
     @field_validator("model_overrides")
     @classmethod
@@ -222,6 +224,7 @@ class ProjectSettingsPatchReq(StrictModel):
     business_context_hints: str | None = Field(default=None, max_length=12_000)
     proving_sample_rows: int | None = Field(default=None, ge=1, le=5000)
     real_row_proving: bool | None = None
+    auto_approve_ocr: bool | None = None
     glossary_yaml: str | None = Field(default=None, max_length=2_097_152)
     glossary_label: str | None = None
 

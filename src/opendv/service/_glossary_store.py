@@ -380,7 +380,7 @@ def clear_staged_glossary_patch(
     )
 
 
-def save_catalog_descriptions(
+def save_catalog_descriptions_unlocked(
     project_service: ProjectService,
     project_id: str,
     source_id: str,
@@ -388,7 +388,7 @@ def save_catalog_descriptions(
     *,
     metadata: RevisionMetadata | None = None,
 ) -> str:
-    """Persist mutable per-source CatalogDescriptionBundle under `core.catalog_descriptions`."""
+    """Persist per-source CatalogDescriptionBundle assuming `<project_id>.lock` is held."""
     clean_sid = source_id.strip()
     if not clean_sid:
         raise OpenDVError(
@@ -398,28 +398,46 @@ def save_catalog_descriptions(
     expected_key = f"{ArtifactKind.CATALOG_DESCRIPTIONS}:{clean_sid}"
     meta = metadata or RevisionMetadata(actor="human", reason="catalog_descriptions_upsert")
     rev_id = f"rev-catdesc-{clean_sid[:24]}-{uuid.uuid4().hex[:8]}"
-    with project_service.project_lock(project_id):
-        cur = _get_artifact_or_none(
-            project_service,
-            project_id,
-            kind=ArtifactKind.CATALOG_DESCRIPTIONS,
-            key=clean_sid,
-            include_payload=False,
-        )
-        parent_rev_id = cur.revision_id if cur is not None else None
-        _commit_kind_op_unlocked(
-            project_service,
-            project_id,
-            kind=ArtifactKind.CATALOG_DESCRIPTIONS,
-            key=clean_sid,
-            revision_id=rev_id,
-            parent_rev_id=parent_rev_id,
-            payload=bundle.model_dump(mode="json"),
-            metadata=meta,
-            expected_revision_keys={expected_key: parent_rev_id},
-            require_no_active_lease=False,
-        )
+    cur = _get_artifact_or_none(
+        project_service,
+        project_id,
+        kind=ArtifactKind.CATALOG_DESCRIPTIONS,
+        key=clean_sid,
+        include_payload=False,
+    )
+    parent_rev_id = cur.revision_id if cur is not None else None
+    _commit_kind_op_unlocked(
+        project_service,
+        project_id,
+        kind=ArtifactKind.CATALOG_DESCRIPTIONS,
+        key=clean_sid,
+        revision_id=rev_id,
+        parent_rev_id=parent_rev_id,
+        payload=bundle.model_dump(mode="json"),
+        metadata=meta,
+        expected_revision_keys={expected_key: parent_rev_id},
+        require_no_active_lease=False,
+    )
     return rev_id
+
+
+def save_catalog_descriptions(
+    project_service: ProjectService,
+    project_id: str,
+    source_id: str,
+    bundle: CatalogDescriptionBundle,
+    *,
+    metadata: RevisionMetadata | None = None,
+) -> str:
+    """Persist mutable per-source CatalogDescriptionBundle under `core.catalog_descriptions`."""
+    with project_service.project_lock(project_id):
+        return save_catalog_descriptions_unlocked(
+            project_service,
+            project_id,
+            source_id,
+            bundle,
+            metadata=metadata,
+        )
 
 
 def clear_catalog_descriptions(

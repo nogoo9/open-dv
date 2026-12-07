@@ -114,6 +114,12 @@ def _match_ocr_receipt(
         return False
 
     rec_bin_sha = payload.get("source_binary_sha256")
+    binary_sha_matched = (
+        isinstance(rec_bin_sha, str)
+        and bool(rec_bin_sha)
+        and attachment_sha is not None
+        and rec_bin_sha == attachment_sha
+    )
     if (
         isinstance(rec_bin_sha, str)
         and rec_bin_sha
@@ -124,7 +130,8 @@ def _match_ocr_receipt(
 
     rec_doc_rev = payload.get("document_map_rev_id")
     if (
-        isinstance(rec_doc_rev, str)
+        not binary_sha_matched
+        and isinstance(rec_doc_rev, str)
         and rec_doc_rev
         and doc_map is not None
         and rec_doc_rev != doc_map.revision_id

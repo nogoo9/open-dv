@@ -43,6 +43,7 @@ from opendv.service._mcp_tools import BrokerToolContext
 from opendv.service.parsing_svc import ParsingService
 from opendv.service.workflows._discovery_wave_ops import load_doc_map_for_source
 from opendv.service.workflows._grounding_reranker import pascal_identifier
+from opendv.service.workflows._ocr_hydration import hydrate_ir_from_project_receipts
 from opendv.service.workflows._ontology_knowledge_ctx import (
     build_in_run_ontology,
     build_project_knowledge_source,
@@ -403,8 +404,16 @@ def coord_ground_documents(
                     sink_class="LOCAL_HUMAN_IO",
                     redaction="off",
                 )
-            ctx.parsed_irs[dmap.doc_id] = cached_ir
-            ctx.parsed_irs[sid] = cached_ir
+        cached_ir = hydrate_ir_from_project_receipts(
+            ctx.project_service,
+            ctx.project_id,
+            cached_ir,
+            source_id=sid,
+            dmap=dmap,
+            wave_id=ctx.wave_id,
+        )
+        ctx.parsed_irs[dmap.doc_id] = cached_ir
+        ctx.parsed_irs[sid] = cached_ir
         doc_inputs.append(
             DocumentGroundingInput(
                 doc_id=dmap.doc_id,

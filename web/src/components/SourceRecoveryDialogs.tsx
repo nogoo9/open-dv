@@ -354,7 +354,7 @@ export function SourceRecoveryDialogs({
 								onClick={() => {
 									onClose();
 									navigate(
-										`/projects/${encodeURIComponent(projectId)}/setup?tab=scan`,
+										`/projects/${encodeURIComponent(projectId)}/setup?tab=scan&doc=${encodeURIComponent(source.source_id)}`,
 									);
 								}}
 							>

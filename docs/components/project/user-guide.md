@@ -215,6 +215,12 @@ uv run opendv mcp serve --transport stdio --profile all --capability steward_ful
 | `core.target_config`, `core.audit_log` | `project` | `mutable` / `append_only` | `False` | `core_project_state` | `append_only` |
 | `core.ocr_receipt`, `core.mcp_receipt` | `source` / `run` | `append_only` | `False` | `core_project_state` | `append_only` |
 
+### 5.3 Stage 1 Ingestion Queue, Concurrency & Local OCR Settings
+
+- **`WorkspaceSettings.stage1_max_concurrency` (`1..8`, default `2`):** Bounds workspace-wide Stage 1 worker threads (`upload_ingest` and `ocr_local`). Configure via `opendv settings set --stage1-max-concurrency <N>` or Settings -> LLM Harness & Budget.
+- **`ProjectSettingsSnapshot.auto_approve_ocr` (`bool`, default `false`):** When enabled (`opendv project settings set --project <id> --auto-approve-ocr` or `--no-auto-approve-ocr`), newly uploaded and `OPEN`-wave scanned PDFs automatically approve and enqueue local Tesseract OCR (`OMP_THREAD_LIMIT=1`) without altering `settings_modeling_sha256`.
+- **Stage 1 Catalog & Jobs CLI/REST Parity:** Inspect paginated tables/documents via `opendv source catalog --project <id>` (`GET /evidence/catalog`) and manage active/failed Stage 1 jobs via `opendv source jobs {list,cancel,dismiss,retry}` (`/stage1/jobs*` and `/stage1/jobs/events`). Active `QUEUED`/`RUNNING` Stage 1 jobs mutually exclude Stage 2/3 lease claims (`409 PROJECT_JOB_ACTIVE`).
+
 ---
 
 ## 6. Privacy, Locking & Retention

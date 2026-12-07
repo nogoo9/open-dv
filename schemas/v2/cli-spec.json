@@ -2382,6 +2382,16 @@
           "required": false,
           "short": null,
           "type": "boolean"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--auto-approve-ocr",
+          "help": "Auto-approve and run local Tesseract OCR for scanned pages.",
+          "name": "auto_approve_ocr",
+          "required": false,
+          "short": null,
+          "type": "boolean"
         }
       ],
       "path": [
@@ -2979,6 +2989,16 @@
         {
           "choices": null,
           "default": null,
+          "flag": "--stage1-max-concurrency",
+          "help": "Stage 1 upload/OCR worker concurrency (1..8).",
+          "name": "stage1_max_concurrency",
+          "required": false,
+          "short": null,
+          "type": "integer"
+        },
+        {
+          "choices": null,
+          "default": null,
           "flag": "--model-override",
           "help": "Set TARGET=MODEL override (repeatable).",
           "name": "model_override",
@@ -3242,6 +3262,91 @@
       ]
     },
     {
+      "help": "List harmonized tables and documents in the Stage 1 evidence catalog.",
+      "http_method": "GET",
+      "http_route": "/api/v1/projects/{project_id}/evidence/catalog",
+      "options": [
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--project",
+          "help": "Project identifier.",
+          "name": "project",
+          "required": true,
+          "short": null,
+          "type": "string"
+        },
+        {
+          "choices": [
+            "all",
+            "table",
+            "document"
+          ],
+          "default": "all",
+          "flag": "--kind",
+          "help": "Filter catalog entries by kind (all, table, document).",
+          "name": "kind",
+          "required": false,
+          "short": null,
+          "type": "choice"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--needs-ocr",
+          "help": "Filter documents needing OCR.",
+          "name": "needs_ocr",
+          "required": false,
+          "short": null,
+          "type": "boolean"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--source-id",
+          "help": "Filter entries by parent source ID.",
+          "name": "source_id",
+          "required": false,
+          "short": null,
+          "type": "string"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--q",
+          "help": "Case-insensitive substring search across title/source.",
+          "name": "q",
+          "required": false,
+          "short": null,
+          "type": "string"
+        },
+        {
+          "choices": null,
+          "default": 50,
+          "flag": "--limit",
+          "help": "Maximum catalog entries per page (1..200).",
+          "name": "limit",
+          "required": false,
+          "short": null,
+          "type": "integer"
+        },
+        {
+          "choices": null,
+          "default": 0,
+          "flag": "--offset",
+          "help": "Zero-based pagination offset.",
+          "name": "offset",
+          "required": false,
+          "short": null,
+          "type": "integer"
+        }
+      ],
+      "path": [
+        "source",
+        "catalog"
+      ]
+    },
+    {
       "help": "Detach an uncommitted source from a project.",
       "http_method": "DELETE",
       "http_route": "/api/v1/projects/{project_id}/sources/{sid}",
@@ -3321,6 +3426,124 @@
       "path": [
         "source",
         "inspect"
+      ]
+    },
+    {
+      "help": "Cancel an active queued or running Stage 1 job.",
+      "http_method": "DELETE",
+      "http_route": "/api/v1/projects/{project_id}/stage1/jobs/{job_id}",
+      "options": [
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--project",
+          "help": "Project identifier.",
+          "name": "project",
+          "required": true,
+          "short": null,
+          "type": "string"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--job",
+          "help": "Stage 1 job identifier.",
+          "name": "job",
+          "required": true,
+          "short": null,
+          "type": "string"
+        }
+      ],
+      "path": [
+        "source",
+        "jobs",
+        "cancel"
+      ]
+    },
+    {
+      "help": "Dismiss a terminal Stage 1 job from the queue view.",
+      "http_method": "DELETE",
+      "http_route": "/api/v1/projects/{project_id}/stage1/jobs/{job_id}",
+      "options": [
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--project",
+          "help": "Project identifier.",
+          "name": "project",
+          "required": true,
+          "short": null,
+          "type": "string"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--job",
+          "help": "Stage 1 job identifier.",
+          "name": "job",
+          "required": true,
+          "short": null,
+          "type": "string"
+        }
+      ],
+      "path": [
+        "source",
+        "jobs",
+        "dismiss"
+      ]
+    },
+    {
+      "help": "List active and recent terminal Stage 1 upload/OCR jobs for a project.",
+      "http_method": "GET",
+      "http_route": "/api/v1/projects/{project_id}/stage1/jobs",
+      "options": [
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--project",
+          "help": "Project identifier.",
+          "name": "project",
+          "required": true,
+          "short": null,
+          "type": "string"
+        }
+      ],
+      "path": [
+        "source",
+        "jobs",
+        "list"
+      ]
+    },
+    {
+      "help": "Retry a failed server-owned Stage 1 OCR job.",
+      "http_method": "POST",
+      "http_route": "/api/v1/projects/{project_id}/stage1/jobs/{job_id}/retry",
+      "options": [
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--project",
+          "help": "Project identifier.",
+          "name": "project",
+          "required": true,
+          "short": null,
+          "type": "string"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--job",
+          "help": "Stage 1 failed OCR job identifier.",
+          "name": "job",
+          "required": true,
+          "short": null,
+          "type": "string"
+        }
+      ],
+      "path": [
+        "source",
+        "jobs",
+        "retry"
       ]
     },
     {

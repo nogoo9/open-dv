@@ -76,6 +76,7 @@ from opendv.service.workflows._run_adapters import (
     release_project_job_lease,
     resolve_harness,
     signal_run_preflight_ready,
+    stage1_lease_guard,
 )
 
 __all__ = [
@@ -102,6 +103,7 @@ class DiscoveryRunHelper:
         injected_harness: AgentHarnessPort | None = None,
         readiness_service: HarnessReadinessService | None = None,
         parsing_service: ParsingService | None = None,
+        stage1_queue: object | None = None,
     ) -> None:
         self._project = project_service
         self._runtime = runtime_store
@@ -112,6 +114,7 @@ class DiscoveryRunHelper:
         self._injected_harness = injected_harness
         self._readiness_service = readiness_service
         self._parsing = parsing_service
+        self._stage1_queue = stage1_queue
 
     async def start_construction(
         self,
@@ -316,6 +319,7 @@ class DiscoveryRunHelper:
             ttl_seconds=compute_job_lease_ttl(budget.max_turns, budget.timeout_seconds),
             harness_provider=snap.harness_provider,
             step="step4",
+            pre_claim_guard=stage1_lease_guard(self._stage1_queue, project_id),
         )
         try:
             check_run_preflight_not_cancelled()

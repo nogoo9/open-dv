@@ -17,6 +17,7 @@ import type {
 	VaultVerifyResp,
 	WorkspaceSettings,
 } from "../api/openapi";
+import { type IngestionSlice, createIngestionSlice } from "./ingestionSlice";
 import { createRunHelpers, stopElapsedTicker } from "./runActions";
 import {
 	type DirtyFlags,
@@ -51,7 +52,7 @@ export interface PendingNavigation {
 	onConfirm?: () => void;
 }
 
-export interface ProjectStore extends VisibilitySlice {
+export interface ProjectStore extends VisibilitySlice, IngestionSlice {
 	healthOk: boolean;
 	healthVersion: string;
 	bootstrapped: boolean;
@@ -160,6 +161,7 @@ let hydrateGen = 0;
 export const useProjectStore = create<ProjectStore>()((set, get) => {
 	const runs = createRunHelpers<ProjectStore>({ get, set });
 	const vis = createVisibilitySlice<ProjectStore>(set, get);
+	const ing = createIngestionSlice<ProjectStore>(set, get);
 
 	const execNav = (to: string, replace = false) => {
 		const u = new URL(to, "http://localhost");
@@ -215,6 +217,7 @@ export const useProjectStore = create<ProjectStore>()((set, get) => {
 
 	return {
 		...vis,
+		...ing,
 		healthOk: true,
 		healthVersion: "",
 		bootstrapped: false,
@@ -364,6 +367,7 @@ export const useProjectStore = create<ProjectStore>()((set, get) => {
 						base_revision_id: proj.active_ontology_rev_id ?? null,
 					},
 				});
+				get().startStage1Sse(pid);
 				runs.syncTicker();
 			} catch (e) {
 				if (!ac.signal.aborted && gen === hydrateGen)
@@ -379,6 +383,7 @@ export const useProjectStore = create<ProjectStore>()((set, get) => {
 				api.getSettings(),
 				api.listProjects(),
 				get().fetchReadiness(),
+				get().fetchParsingCapabilities(),
 			]);
 			set((cur) => {
 				const h = hRes.status === "fulfilled" ? hRes.value : null;

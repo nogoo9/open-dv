@@ -19,6 +19,7 @@ export interface Step3bScanViewProps {
 	inline?: boolean;
 	selectedDocId?: string | null;
 	docMap?: DocumentMap | null;
+	locked?: boolean;
 }
 
 export function Step3bScanView({
@@ -27,12 +28,20 @@ export function Step3bScanView({
 	inline = false,
 	selectedDocId = null,
 	docMap = null,
+	locked = false,
 }: Step3bScanViewProps) {
 	const documentMaps = useProjectStore((s) => s.documentMaps);
 	const sources = useProjectStore((s) => s.sources);
+	const parsingCapabilities = useProjectStore((s) => s.parsingCapabilities);
+	const stage1Queue = useProjectStore((s) => s.stage1Queue);
+	const stage1OcrRefreshTick = useProjectStore((s) => s.stage1OcrRefreshTick);
+	const lastCompletedOcrSourceId = useProjectStore(
+		(s) => s.lastCompletedOcrSourceId,
+	);
 	const step3ScanDraft = useProjectStore((s) => s.step3ScanDraft);
 	const setStep3ScanDraft = useProjectStore((s) => s.setStep3ScanDraft);
 	const setDocumentMaps = useProjectStore((s) => s.setDocumentMaps);
+	const startStage1Sse = useProjectStore((s) => s.startStage1Sse);
 	const announce = useProjectStore((s) => s.announce);
 
 	const [docId, setDocId] = useState<string | null>(
@@ -60,45 +69,86 @@ export function Step3bScanView({
 			sources.find((s) => s.uri_or_filename === doc.filename))
 		: undefined;
 	const docOffline = docSrc?.status === "METADATA_ONLY_BINARY_ABSENT";
+	const tesseractUnavailable =
+		parsingCapabilities !== null && !parsingCapabilities.pytesseract_available;
+
+	const activeOcrJob = doc
+		? ((stage1Queue?.jobs ?? []).find(
+				(j) =>
+					j.kind === "ocr_local" &&
+					j.source_id === doc.doc_id &&
+					(j.status === "QUEUED" || j.status === "RUNNING"),
+			) ?? null)
+		: null;
+
+	const ocrRefreshVersion =
+		doc && lastCompletedOcrSourceId === doc.doc_id ? stage1OcrRefreshTick : 0;
+
+	const activeDocId = doc?.doc_id ?? null;
+	const activePageCount = doc?.page_count ?? 0;
+	const approvedKey = (doc?.approved_scan_pages ?? []).join(",");
 
 	useEffect(() => {
-		if (!doc || docOffline) {
+		if (!projectId || !selectedDocId || activeDocId) return;
+		const ac = new AbortController();
+		void api
+			.listDocumentMaps(projectId, ac.signal)
+			.then((nextDocs) => {
+				if (!ac.signal.aborted && Array.isArray(nextDocs)) {
+					setDocumentMaps(nextDocs);
+				}
+			})
+			.catch(() => undefined);
+		return () => ac.abort();
+	}, [projectId, selectedDocId, activeDocId, setDocumentMaps]);
+
+	useEffect(() => {
+		if (!activeDocId || ocrRefreshVersion === 0) return;
+		void api
+			.listDocumentMaps(projectId)
+			.then((nextDocs) => {
+				if (Array.isArray(nextDocs)) setDocumentMaps(nextDocs);
+			})
+			.catch(() => undefined);
+	}, [projectId, activeDocId, ocrRefreshVersion, setDocumentMaps]);
+
+	useEffect(() => {
+		void ocrRefreshVersion;
+		void approvedKey;
+		if (!activeDocId || docOffline) {
 			setPages([]);
 			setLoading(false);
 			return;
 		}
-		const end = Math.min(doc.page_count, pageStart + DOC_WINDOW - 1);
-		const approvedSet = new Set(doc.approved_scan_pages ?? []);
-		const firstUnapproved = (doc.pages ?? []).find(
-			(p) =>
-				p.is_scanned_or_low_density &&
-				p.page_number >= pageStart &&
-				p.page_number <= end &&
-				!approvedSet.has(p.page_number),
-		);
-		const safeEnd = firstUnapproved ? firstUnapproved.page_number - 1 : end;
-		if (safeEnd < pageStart) {
-			setPages([]);
-			setLoading(false);
-			return;
-		}
-		let ok = true;
+		const end = Math.min(activePageCount, pageStart + DOC_WINDOW - 1);
+		const ac = new AbortController();
 		setLoading(true);
 		setProblem(null);
 		void api
-			.getDocumentPages(projectId, doc.doc_id, pageStart, safeEnd)
-			.then((r) => ok && setPages(r))
+			.getDocumentPages(projectId, activeDocId, pageStart, end, ac.signal, true)
+			.then((r) => {
+				if (!ac.signal.aborted) setPages(r);
+			})
 			.catch((e) => {
-				if (ok) {
+				if (!ac.signal.aborted) {
 					setPages([]);
 					setProblem(parseProblemDetails(e));
 				}
 			})
-			.finally(() => ok && setLoading(false));
-		return () => {
-			ok = false;
-		};
-	}, [projectId, doc, pageStart, docOffline, setProblem]);
+			.finally(() => {
+				if (!ac.signal.aborted) setLoading(false);
+			});
+		return () => ac.abort();
+	}, [
+		projectId,
+		activeDocId,
+		activePageCount,
+		approvedKey,
+		pageStart,
+		docOffline,
+		ocrRefreshVersion,
+		setProblem,
+	]);
 
 	const scanned = (doc?.pages ?? []).filter((p) => p.is_scanned_or_low_density);
 	const draft = doc ? (step3ScanDraft[doc.doc_id] ?? EMPTY_DRAFT) : EMPTY_DRAFT;
@@ -114,18 +164,30 @@ export function Step3bScanView({
 
 	const onApprove = async (e: React.FormEvent) => {
 		e.preventDefault();
-		if (!doc || draft.pages.length === 0 || !draft.rationale.trim()) return;
+		if (
+			!doc ||
+			draft.pages.length === 0 ||
+			!draft.rationale.trim() ||
+			locked ||
+			tesseractUnavailable
+		) {
+			return;
+		}
 		setBusy(true);
 		setProblem(null);
+		startStage1Sse(projectId);
 		try {
-			const updated = await api.approveScan(projectId, doc.doc_id, {
+			await api.enqueueStage1Ocr(projectId, {
+				source_id: doc.doc_id,
 				page_numbers: draft.pages,
 				rationale: draft.rationale.trim(),
-				allow_unredacted_external_ocr: draft.allowExternalOcr,
 			});
-			setDocumentMaps(
-				documentMaps.map((d) => (d.doc_id === updated.doc_id ? updated : d)),
-			);
+			const [nextDocs, snap] = await Promise.all([
+				api.listDocumentMaps(projectId).catch(() => null),
+				api.getStage1Jobs(projectId).catch(() => null),
+			]);
+			if (Array.isArray(nextDocs)) setDocumentMaps(nextDocs);
+			if (snap) useProjectStore.getState().setStage1Queue(snap);
 			useProjectStore.setState((s) => {
 				const next = { ...s.step3ScanDraft };
 				delete next[doc.doc_id];
@@ -137,7 +199,7 @@ export function Step3bScanView({
 					},
 				};
 			});
-			announce("polite", `Approved scan pages for ${doc.filename}.`);
+			announce("polite", `Queued local Tesseract OCR for ${doc.filename}.`);
 		} catch (x) {
 			setProblem(parseProblemDetails(x));
 		} finally {
@@ -218,6 +280,10 @@ export function Step3bScanView({
 				</section>
 			)}
 
+			{inline && !doc && selectedDocId && (
+				<p className="text-sm text-muted">Loading document preview...</p>
+			)}
+
 			{doc && (
 				<div className="stack-md">
 					<section className="panel stack-sm">
@@ -247,6 +313,13 @@ export function Step3bScanView({
 								</button>
 							</div>
 						</div>
+						{activeOcrJob && (
+							<div className="callout-amber text-sm">
+								Local Tesseract OCR {activeOcrJob.status.toLowerCase()} (
+								{activeOcrJob.progress_current}/{activeOcrJob.progress_total}{" "}
+								pages)...
+							</div>
+						)}
 						{docOffline ? (
 							<div className="callout-teal">
 								Offline fallback (METADATA_ONLY_BINARY_ABSENT): live `/pages`
@@ -256,23 +329,45 @@ export function Step3bScanView({
 							<p className="text-sm text-muted">Loading 5-page window...</p>
 						) : pages.length === 0 ? (
 							<p className="text-sm text-muted">
-								Approve scanned pages below to view page text.
+								No extractable text in this page range. Approve scanned pages
+								below to run local Tesseract OCR.
 							</p>
 						) : (
 							pages.map((pv) => (
 								<article key={pv.page_number} className="card-subtle stack-sm">
 									<div className="row-between">
 										<strong className="mono">Page {pv.page_number}</strong>
-										{pv.scan_approved && (
-											<span className="pill pill-ok">Approved ✓</span>
-										)}
+										<div className="row" style={{ gap: 4 }}>
+											{pv.scan_approved && (
+												<span className="pill pill-ok">Approved ✓</span>
+											)}
+											{pv.is_scanned && !pv.masked_text && (
+												<span className="pill pill-warn">Needs Local OCR</span>
+											)}
+										</div>
 									</div>
-									<pre
-										className="mono text-sm"
-										style={{ whiteSpace: "pre-wrap", margin: 0 }}
-									>
-										{pv.masked_text}
-									</pre>
+									{pv.masked_text ? (
+										<pre
+											className="mono text-sm"
+											style={{ whiteSpace: "pre-wrap", margin: 0 }}
+										>
+											{pv.masked_text}
+										</pre>
+									) : activeOcrJob ? (
+										<p className="text-sm text-muted" style={{ margin: 0 }}>
+											Running local Tesseract OCR on this page...
+										</p>
+									) : pv.scan_approved ? (
+										<p className="text-sm text-muted" style={{ margin: 0 }}>
+											Local OCR completed — 0 recognizable text boxes found on
+											this page.
+										</p>
+									) : (
+										<p className="text-sm text-muted" style={{ margin: 0 }}>
+											Scanned raster page — approve below to extract text via
+											local Tesseract OCR.
+										</p>
+									)}
 								</article>
 							))
 						)}
@@ -290,10 +385,18 @@ export function Step3bScanView({
 									{(doc.approved_scan_pages ?? []).join(", ") || "None"}
 								</span>
 							</p>
+							{tesseractUnavailable && (
+								<div className="banner banner-danger text-sm" role="alert">
+									<strong>DRIVER_MISSING:</strong> Install{" "}
+									<code>pytesseract</code> and the Tesseract OCR binary to run
+									local OCR. External vision/OCR is deferred (issue #263).
+								</div>
+							)}
 							{scanned.map((sp) => (
 								<label key={sp.page_number} className="radio-row text-sm">
 									<input
 										type="checkbox"
+										disabled={locked || tesseractUnavailable}
 										checked={draft.pages.includes(sp.page_number)}
 										onChange={() => togglePage(sp.page_number)}
 									/>
@@ -310,33 +413,32 @@ export function Step3bScanView({
 								<textarea
 									rows={2}
 									className="textarea"
+									disabled={locked || tesseractUnavailable}
 									value={draft.rationale}
 									onChange={(e) => upd({ rationale: e.target.value })}
 								/>
 							</label>
-							<label className="radio-row text-sm">
-								<input
-									type="checkbox"
-									checked={draft.allowExternalOcr}
-									onChange={(e) => upd({ allowExternalOcr: e.target.checked })}
-								/>
-								<span>
-									Allow unredacted external OCR when local [ocr] is absent
-								</span>
-							</label>
+							<p className="text-xs text-muted" style={{ margin: 0 }}>
+								External vision/OCR fallback is disabled — deferred to GitHub
+								issue #263.
+							</p>
 							<div className="row-end">
 								<button
 									type="submit"
 									className="btn btn-primary"
 									disabled={
-										busy || draft.pages.length === 0 || !draft.rationale.trim()
+										locked ||
+										busy ||
+										tesseractUnavailable ||
+										draft.pages.length === 0 ||
+										!draft.rationale.trim()
 									}
 								>
 									{busy
-										? "Approving..."
+										? "Queuing OCR..."
 										: draft.pages.length === 1
-											? `Approve Page ${draft.pages[0]} Scan`
-											: "Approve Selected Pages Scan"}
+											? `Approve & Run OCR (Page ${draft.pages[0]})`
+											: "Approve & Run Local OCR"}
 								</button>
 							</div>
 						</form>

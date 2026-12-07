@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+from collections.abc import Callable
 from pathlib import Path
 
 from opendv.agents import AgentHarnessPort
@@ -211,6 +212,7 @@ def prepare_build_turn_and_lease(
     injected_harness: AgentHarnessPort | None,
     readiness_service: HarnessReadinessService | None,
     parsing_service: ParsingService | None,
+    pre_claim_guard: Callable[[], None] | None = None,
 ) -> tuple[ProjectView, str, DVModelingRequest, RunStateResp, int]:
     """Open wave N+1 if needed, build DVModelingRequest, and claim active_job_lease."""
     check_run_preflight_not_cancelled()
@@ -264,6 +266,7 @@ def prepare_build_turn_and_lease(
         ttl_seconds=compute_job_lease_ttl(budget.max_turns, budget.timeout_seconds),
         harness_provider=snap.harness_provider,
         step="step6",
+        pre_claim_guard=pre_claim_guard,
     )
     bind_checkpoint_lease_epoch(modeling_req, lease.lease_epoch)
     try:
@@ -291,6 +294,7 @@ def prepare_horizon_and_lease(
     injected_harness: AgentHarnessPort | None,
     readiness_service: HarnessReadinessService | None,
     parsing_service: ParsingService | None,
+    pre_claim_guard: Callable[[], None] | None = None,
 ) -> tuple[str | None, str | None, DVModelingRequest, RunStateResp, int]:
     """Validate open wave, claim lease, persist optional assumption, and prep V8 upgrade."""
     check_run_preflight_not_cancelled()
@@ -340,6 +344,7 @@ def prepare_horizon_and_lease(
         ),
         harness_provider=view.settings_snapshot.harness_provider,
         step="step6",
+        pre_claim_guard=pre_claim_guard,
     )
     bind_checkpoint_lease_epoch(modeling_req, lease.lease_epoch)
     try:
@@ -380,6 +385,7 @@ def prepare_resume_and_lease(
     injected_harness: AgentHarnessPort | None,
     readiness_service: HarnessReadinessService | None,
     parsing_service: ParsingService | None,
+    pre_claim_guard: Callable[[], None] | None = None,
 ) -> tuple[
     CegarPolicy,
     str | None,
@@ -452,6 +458,7 @@ def prepare_resume_and_lease(
         ),
         harness_provider=view.settings_snapshot.harness_provider,
         step="step6",
+        pre_claim_guard=pre_claim_guard,
     )
     bind_checkpoint_lease_epoch(modeling_req, lease.lease_epoch)
     try:

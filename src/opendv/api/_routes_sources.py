@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from typing import Annotated
 
 from fastapi import APIRouter, File, Form, Query, Request, Response, UploadFile
@@ -85,6 +86,7 @@ async def upload_source(
     file: Annotated[UploadFile, File()],
     kind: Annotated[str | None, Form()] = None,
     wave_id: Annotated[str | None, Form()] = None,
+    include_catalog_comments: Annotated[bool, Form()] = True,
 ) -> SourceSummary:
     content = await read_upload_bounded(file)
     eff_wave_id = wave_id
@@ -92,12 +94,15 @@ async def upload_source(
         form = await request.form()
         if "wave_id" in form and isinstance(raw_wave := form.get("wave_id"), str):
             eff_wave_id = raw_wave
-    return get_service(request).upload_source(
+    svc = get_service(request)
+    return await asyncio.to_thread(
+        svc.upload_source,
         project_id,
         filename=file.filename or "upload",
         content=content,
         kind=kind,
         wave_id=eff_wave_id,
+        include_catalog_comments=include_catalog_comments,
     )
 
 
@@ -170,9 +175,14 @@ def get_document_pages(
     did: str,
     page_start: int = Query(default=1, ge=1),
     page_end: int | None = Query(default=None, ge=1),
+    skip_unapproved: bool = Query(default=False),
 ) -> list[PageTextView]:
     return get_service(request).get_document_pages(
-        project_id, did, page_start=page_start, page_end=page_end
+        project_id,
+        did,
+        page_start=page_start,
+        page_end=page_end,
+        skip_unapproved=skip_unapproved,
     )
 
 

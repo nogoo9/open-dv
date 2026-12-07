@@ -1,10 +1,13 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { api, parseProblemDetails } from "../api/client";
-import type { ProblemDetails } from "../api/openapi";
+import { type ProblemDetails, inferUploadKind } from "../api/openapi";
 import { useProjectStore } from "../store/projectStore";
+
+export const UPLOAD_WINDOW_SIZE = 2;
 
 export interface SourceAttachPanelProps {
 	projectId: string;
+	disabled?: boolean;
 	onAttached: () => Promise<void>;
 	onProblem: (p: ProblemDetails | null) => void;
 }
@@ -23,21 +26,28 @@ const SOURCE_KINDS = [
 
 export function SourceAttachPanel({
 	projectId,
+	disabled = false,
 	onAttached,
 	onProblem,
 }: SourceAttachPanelProps) {
 	const announce = useProjectStore((s) => s.announce);
+	const registerPendingUploadFile = useProjectStore(
+		(s) => s.registerPendingUploadFile,
+	);
+	const startStage1Sse = useProjectStore((s) => s.startStage1Sse);
+	const fileInputRef = useRef<HTMLInputElement>(null);
+
 	const [mode, setMode] = useState<"upload" | "path">("upload");
 	const [kind, setKind] = useState<string>("sqlite");
 	const [uri, setUri] = useState("");
 	const [sidecarsText, setSidecarsText] = useState("");
 	const [includeComments, setIncludeComments] = useState(true);
-	const [file, setFile] = useState<File | null>(null);
+	const [files, setFiles] = useState<File[]>([]);
 	const [busy, setBusy] = useState(false);
 
 	const submitPath = async (e: React.FormEvent) => {
 		e.preventDefault();
-		if (!uri.trim() || busy) return;
+		if (!uri.trim() || busy || disabled) return;
 		setBusy(true);
 		onProblem(null);
 		try {
@@ -63,21 +73,53 @@ export function SourceAttachPanel({
 		}
 	};
 
+	const uploadOneFile = async (f: File) => {
+		const fd = new FormData();
+		fd.append("file", f);
+		fd.append("include_catalog_comments", String(includeComments));
+		const detectedKind = inferUploadKind(f.name);
+		if (detectedKind) fd.append("kind", detectedKind);
+		const rec = await api.enqueueStage1Upload(projectId, fd);
+		registerPendingUploadFile(rec.job_id, f);
+	};
+
 	const submitUpload = async (e: React.FormEvent) => {
 		e.preventDefault();
-		if (!file || busy) return;
+		if (files.length === 0 || busy || disabled) return;
+		const batch = [...files];
+		setFiles([]);
+		if (fileInputRef.current) fileInputRef.current.value = "";
 		setBusy(true);
 		onProblem(null);
+		startStage1Sse(projectId);
 		try {
-			const fd = new FormData();
-			fd.append("file", file);
-			fd.append("include_catalog_comments", String(includeComments));
-			await api.uploadSource(projectId, fd);
-			setFile(null);
+			let cursor = 0;
+			const workers = Array.from(
+				{ length: Math.min(UPLOAD_WINDOW_SIZE, batch.length) },
+				async () => {
+					while (cursor < batch.length) {
+						const idx = cursor;
+						cursor += 1;
+						const nextFile = batch[idx];
+						if (!nextFile) continue;
+						try {
+							await uploadOneFile(nextFile);
+						} catch (err) {
+							onProblem(parseProblemDetails(err));
+						}
+					}
+				},
+			);
+			await Promise.all(workers);
+			const snap = await api.getStage1Jobs(projectId).catch(() => null);
+			if (snap) useProjectStore.getState().setStage1Queue(snap);
 			await onAttached();
-			announce("polite", `Uploaded ${file.name}.`);
-		} catch (err) {
-			onProblem(parseProblemDetails(err));
+			announce(
+				"polite",
+				batch.length === 1
+					? `Queued ${batch[0]?.name ?? "file"} for ingestion.`
+					: `Queued ${batch.length} files for ingestion.`,
+			);
 		} finally {
 			setBusy(false);
 		}
@@ -95,7 +137,7 @@ export function SourceAttachPanel({
 						className={`btn btn-sm ${mode === "upload" ? "btn-primary" : ""}`}
 						onClick={() => setMode("upload")}
 					>
-						Upload File
+						Upload Files
 					</button>
 					<button
 						type="button"
@@ -110,13 +152,22 @@ export function SourceAttachPanel({
 			{mode === "upload" ? (
 				<form className="row" onSubmit={(e) => void submitUpload(e)}>
 					<input
+						ref={fileInputRef}
 						type="file"
-						aria-label="Upload source file"
-						onChange={(e) => setFile(e.target.files?.[0] ?? null)}
+						multiple
+						disabled={disabled}
+						aria-label="Upload source files"
+						onChange={(e) => setFiles(Array.from(e.target.files ?? []))}
 					/>
+					{files.length > 0 && (
+						<span className="pill mono text-xs">
+							{files.length} file{files.length === 1 ? "" : "s"} selected
+						</span>
+					)}
 					<label className="radio-row text-sm">
 						<input
 							type="checkbox"
+							disabled={disabled}
 							checked={includeComments}
 							onChange={(e) => setIncludeComments(e.target.checked)}
 						/>
@@ -125,9 +176,9 @@ export function SourceAttachPanel({
 					<button
 						type="submit"
 						className="btn btn-primary btn-sm"
-						disabled={busy || !file}
+						disabled={disabled || busy || files.length === 0}
 					>
-						{busy ? "Uploading..." : "Upload & Profile"}
+						{busy ? "Queuing..." : "Upload & Profile"}
 					</button>
 				</form>
 			) : (
@@ -136,6 +187,7 @@ export function SourceAttachPanel({
 						<select
 							className="select"
 							style={{ maxWidth: 160 }}
+							disabled={disabled}
 							aria-label="Source kind"
 							value={kind}
 							onChange={(e) => setKind(e.target.value)}
@@ -149,6 +201,7 @@ export function SourceAttachPanel({
 						<input
 							className="input mono"
 							style={{ flex: "1 1 220px" }}
+							disabled={disabled}
 							aria-label="Workspace path or URI"
 							placeholder="sample.sqlite or databricks://..."
 							value={uri}
@@ -159,6 +212,7 @@ export function SourceAttachPanel({
 						<input
 							className="input mono"
 							style={{ flex: "1 1 200px" }}
+							disabled={disabled}
 							aria-label="Optional sidecar glossary paths"
 							placeholder="Optional sidecar CSV/XLSX/MD paths (comma-separated)"
 							value={sidecarsText}
@@ -167,6 +221,7 @@ export function SourceAttachPanel({
 						<label className="radio-row text-sm">
 							<input
 								type="checkbox"
+								disabled={disabled}
 								checked={includeComments}
 								onChange={(e) => setIncludeComments(e.target.checked)}
 							/>
@@ -175,7 +230,7 @@ export function SourceAttachPanel({
 						<button
 							type="submit"
 							className="btn btn-primary btn-sm"
-							disabled={busy || !uri.trim()}
+							disabled={disabled || busy || !uri.trim()}
 						>
 							{busy ? "Attaching..." : "Attach"}
 						</button>

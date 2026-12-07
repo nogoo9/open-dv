@@ -847,10 +847,10 @@ async def test_uat_v26_api_05_step4_step6_202_runs_logs_pause_and_sse_replay(
 async def test_uat_v26_api_06_all_70_routes_scale_200_and_public_am_w001_w002(
     tmp_path: Path,
 ) -> None:
-    # Verify OpenAPI schema exposes exactly 95 operations and expected schemas
+    # Verify OpenAPI schema exposes exactly 102 operations and expected schemas
     schema = export_openapi_schema()
     op_count = sum(len(methods) for methods in schema["paths"].values())
-    assert op_count == 95
+    assert op_count == 102
     for comp in (
         "ProjectImportPathReq",
         "SourceReattachReq",
@@ -1067,7 +1067,7 @@ async def test_uat_v26_api_06_all_70_routes_scale_200_and_public_am_w001_w002(
                 _walk_routes(list(route.routes), f"{prefix}{sub_prefix}")
 
     _walk_routes(list(app.routes))
-    assert len(expected_ops) == 95
+    assert len(expected_ops) == 102
     called_ops: set[tuple[str, str]] = set()
 
     def _mark(method: str, path_tmpl: str) -> None:
@@ -1822,6 +1822,47 @@ async def test_uat_v26_api_06_all_70_routes_scale_200_and_public_am_w001_w002(
             ).status_code == 200
             _mark("POST", "/api/v1/projects/{project_id}/vault/sample-proof")
 
+            # --- Stage 1 Async Queue, SSE & Harmonized Catalog (7 routes) ---
+            assert (await client.get("/api/v1/projects/am-e2e/evidence/catalog")).status_code == 200
+            _mark("GET", "/api/v1/projects/{project_id}/evidence/catalog")
+            assert (await client.get("/api/v1/projects/am-e2e/stage1/jobs")).status_code == 200
+            _mark("GET", "/api/v1/projects/{project_id}/stage1/jobs")
+            r_sse_bad = await client.get(
+                "/api/v1/projects/am-e2e/stage1/jobs/events",
+                headers={"Last-Event-ID": "bad"},
+            )
+            assert r_sse_bad.status_code == 400
+            _mark("GET", "/api/v1/projects/{project_id}/stage1/jobs/events")
+            r_up = await client.post(
+                "/api/v1/projects/am-e2e/stage1/upload",
+                files={"file": ("smoke_stage1.csv", b"k,v\n1,2\n", "text/csv")},
+            )
+            assert r_up.status_code == 202
+            s1_jid = r_up.json()["job_id"]
+            deadline = time.monotonic() + 5.0
+            while time.monotonic() < deadline:
+                r_jobs = await client.get("/api/v1/projects/am-e2e/stage1/jobs")
+                assert r_jobs.status_code == 200
+                rec = next((j for j in r_jobs.json()["jobs"] if j["job_id"] == s1_jid), None)
+                if rec is not None and rec["status"] in ("COMPLETED", "FAILED", "CANCELLED"):
+                    break
+                await asyncio.sleep(0.05)
+            _mark("POST", "/api/v1/projects/{project_id}/stage1/upload")
+            assert (
+                await client.post(f"/api/v1/projects/am-e2e/stage1/jobs/{s1_jid}/retry")
+            ).status_code == 400
+            _mark("POST", "/api/v1/projects/{project_id}/stage1/jobs/{job_id}/retry")
+            assert (
+                await client.delete(f"/api/v1/projects/am-e2e/stage1/jobs/{s1_jid}")
+            ).status_code == 204
+            _mark("DELETE", "/api/v1/projects/{project_id}/stage1/jobs/{job_id}")
+            r_ocr_bad = await client.post(
+                "/api/v1/projects/am-e2e/stage1/ocr",
+                json={"source_id": "nonexistent", "page_numbers": [1], "rationale": "route smoke"},
+            )
+            assert r_ocr_bad.status_code in (404, 422)
+            _mark("POST", "/api/v1/projects/{project_id}/stage1/ocr")
+
             # Verify zero secret leakage across endpoints
             assert secret_val not in json.dumps((await client.get("/api/v1/settings")).json())
             assert secret_val not in json.dumps((await client.get("/api/v1/projects/am-e2e/sources")).json())
@@ -1829,6 +1870,7 @@ async def test_uat_v26_api_06_all_70_routes_scale_200_and_public_am_w001_w002(
         missing = expected_ops - called_ops
         assert not missing, f"Uncovered /api/v1 routes: {sorted(missing)}"
     finally:
+        await svc.shutdown_stage1_jobs()
         fake_mcp.stop()
 
 

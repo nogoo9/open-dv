@@ -44,6 +44,7 @@ from opendv.service.workflows._harness_factory import (
     duckdb_write_lease_key,
     release_project_job_lease,
     resolve_harness,
+    stage1_lease_guard,
     wrap_modeling_harness,
 )
 from opendv.service.workflows._run_telemetry import (
@@ -579,6 +580,7 @@ __all__ = [
     "release_project_job_lease",
     "resolve_harness",
     "signal_run_preflight_ready",
+    "stage1_lease_guard",
     "tail_run_logs",
     "validate_project_id_or_error",
     "wrap_modeling_harness",

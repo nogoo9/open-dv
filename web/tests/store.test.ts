@@ -98,6 +98,7 @@ const mkSettings = (
 	max_turns: null,
 	max_tokens: null,
 	timeout_seconds: null,
+	stage1_max_concurrency: 2,
 	model_overrides: {},
 	connection_profiles: {},
 	trusted_workspaces: [
@@ -139,6 +140,7 @@ const mkProject = (
 		max_turns: null,
 		max_tokens: null,
 		timeout_seconds: null,
+		auto_approve_ocr: false,
 	},
 	...over,
 });
@@ -885,14 +887,15 @@ describe("ProblemDetails, Readiness, Step 7 Gate & Thin-Client Guards", () => {
 		).toBe(1);
 	});
 
-	test("validates IDs, 12 upload extensions, 11 targets, Databricks host, and guided jargon regex", () => {
+	test("validates IDs, 13 upload extensions, 11 targets, Databricks host, and guided jargon regex", () => {
 		expect(validateProjectId("import")).not.toBeNull();
 		expect(validateProjectId("con")).not.toBeNull();
 		expect(validateProjectId("COM1")).not.toBeNull();
 		expect(validateProjectId("am_wave-1")).toBeNull();
-		expect(Object.keys(UPLOAD_EXT_TO_KIND).length).toBe(12);
-		expect(new Set(Object.values(UPLOAD_EXT_TO_KIND)).size).toBe(8);
+		expect(Object.keys(UPLOAD_EXT_TO_KIND).length).toBe(13);
+		expect(new Set(Object.values(UPLOAD_EXT_TO_KIND)).size).toBe(9);
 		expect(inferUploadKind("Fund.PARQUET")).toBe("parquet");
+		expect(inferUploadKind("memo.txt")).toBe("domain_note");
 		expect(STATIC_11_TARGETS.length).toBe(11);
 		expect(
 			buildSourceInspectReq({

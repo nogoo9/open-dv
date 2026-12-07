@@ -28,6 +28,10 @@ export function BusinessConceptsPage() {
 	const proj = useProjectStore((s) => s.activeProject);
 	const currentUrl = useProjectStore((s) => s.currentUrl);
 	const activeStep4Run = useProjectStore((s) => s.activeStep4Run);
+	const stage1Queue = useProjectStore((s) => s.stage1Queue);
+	const pendingUploadJobIds = useProjectStore((s) => s.pendingUploadJobIds);
+	const retryStage1JobAction = useProjectStore((s) => s.retryStage1JobAction);
+	const deleteStage1JobAction = useProjectStore((s) => s.deleteStage1JobAction);
 	const ontologyState = useProjectStore((s) => s.ontologyState);
 	const glossaryState = useProjectStore((s) => s.glossaryState);
 	const navigate = useProjectStore((s) => s.navigate);
@@ -66,8 +70,14 @@ export function BusinessConceptsPage() {
 		});
 	};
 
+	const hasActiveStage1 =
+		(stage1Queue?.queued_count ?? 0) + (stage1Queue?.running_count ?? 0) > 0;
+	const failedStage1Jobs = (stage1Queue?.jobs ?? []).filter(
+		(j) => j.status === "FAILED",
+	);
+
 	const startDiscovery = async () => {
-		if (!pid || busy) return;
+		if (!pid || busy || hasActiveStage1) return;
 		setBusy(true);
 		setProblem(null);
 		try {
@@ -257,7 +267,7 @@ export function BusinessConceptsPage() {
 					<button
 						type="button"
 						className="btn btn-primary btn-sm"
-						disabled={busy}
+						disabled={busy || hasActiveStage1}
 						onClick={() => void startDiscovery()}
 					>
 						{busy ? "Running..." : "Discover Business Concepts"}
@@ -275,6 +285,79 @@ export function BusinessConceptsPage() {
 			</div>
 
 			<MilestoneNarratorBar projectId={pid} step="step4" run={activeStep4Run} />
+
+			{hasActiveStage1 && (
+				<output className="callout-amber row-between">
+					<span className="text-sm">
+						<strong>Stage 1 Ingestion Active:</strong>{" "}
+						{stage1Queue?.running_count ?? 0} running,{" "}
+						{stage1Queue?.queued_count ?? 0} queued. Discovery is blocked until
+						Stage 1 jobs finish.
+					</span>
+					<button
+						type="button"
+						className="btn btn-sm"
+						onClick={() =>
+							navigate(`/projects/${encodeURIComponent(pid)}/setup`)
+						}
+					>
+						View Stage 1 Queue
+					</button>
+				</output>
+			)}
+
+			{!hasActiveStage1 && failedStage1Jobs.length > 0 && (
+				<output className="callout-amber stack-xs">
+					<div className="row-between" style={{ flexWrap: "wrap", gap: 8 }}>
+						<span className="text-sm">
+							<strong>{failedStage1Jobs.length} Stage 1 job(s) failed:</strong>{" "}
+							You can proceed with committed sources or retry/dismiss failed
+							jobs.
+						</span>
+						<button
+							type="button"
+							className="btn btn-sm"
+							onClick={() =>
+								navigate(`/projects/${encodeURIComponent(pid)}/setup`)
+							}
+						>
+							Stage 1 Setup
+						</button>
+					</div>
+					{failedStage1Jobs.map((job) => {
+						const hasFile = pendingUploadJobIds.includes(job.job_id);
+						const retryDisabled =
+							!job.retryable || (job.kind === "upload_ingest" && !hasFile);
+						const needsReselect =
+							job.kind === "upload_ingest" && job.retryable && !hasFile;
+						return (
+							<div key={job.job_id} className="row-between text-xs">
+								<span className="mono">{job.label}</span>
+								<div className="row" style={{ gap: 6 }}>
+									<button
+										type="button"
+										className="btn btn-sm btn-primary"
+										disabled={retryDisabled}
+										title={
+											needsReselect ? "Re-select file to retry" : undefined
+										}
+										onClick={() => void retryStage1JobAction(pid, job)}
+									>
+										{needsReselect ? "Re-select file to retry" : "Retry"}
+									</button>
+									<button
+										type="button"
+										className="btn btn-sm btn-ghost"
+										onClick={() => void deleteStage1JobAction(pid, job.job_id)}
+									>
+										Dismiss
+									</button>
+								</div>
+							</div>
+						);
+					})}
+				</output>
+			)}
 
 			{unsavedCount > 0 && (
 				<div

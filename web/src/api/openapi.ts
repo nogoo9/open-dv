@@ -1,6 +1,8 @@
+import { INGESTION_ROUTES } from "./ingestionTypes";
 import type { components } from "./types.generated";
 import { VISIBILITY_ROUTES } from "./visibilityTypes";
 
+export * from "./ingestionTypes";
 export * from "./visibilityTypes";
 
 type S = components["schemas"];
@@ -199,6 +201,7 @@ export const API_ROUTES = {
 	documentPages: `${P}/evidence/documents/{did}/pages`,
 	approveScan: `${P}/evidence/documents/{did}/approve-scan`,
 	conceptMemory: `${P}/evidence/concept-memory`,
+	...INGESTION_ROUTES,
 	...VISIBILITY_ROUTES,
 	ontology: `${P}/ontology`,
 	ontologyConstruct: `${P}/ontology/construct`,
@@ -305,6 +308,7 @@ export const UPLOAD_EXT_TO_KIND = {
 	".pdf": "pdf",
 	".md": "markdown",
 	".markdown": "markdown",
+	".txt": "domain_note",
 	".docx": "docx",
 } as const;
 

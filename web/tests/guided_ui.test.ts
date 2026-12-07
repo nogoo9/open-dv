@@ -103,6 +103,7 @@ const mkProject = (over: Partial<ProjectState> = {}): ProjectState => ({
 		max_turns: null,
 		max_tokens: null,
 		timeout_seconds: null,
+		auto_approve_ocr: false,
 	},
 	...over,
 });
@@ -352,6 +353,7 @@ const mkSettings = (
 	max_turns: null,
 	max_tokens: null,
 	timeout_seconds: null,
+	stage1_max_concurrency: 2,
 	model_overrides: {},
 	connection_profiles: {
 		prod_dbx: {

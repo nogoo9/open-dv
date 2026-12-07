@@ -16,6 +16,7 @@ from opendv.agents import (
     list_agent_packs,
     load_agent_pack,
 )
+from opendv.models.document_ir import ParsingCapabilitiesSnapshot
 from opendv.models.errors import ErrorCode, ErrorRemediation, OpenDVError
 from opendv.models.project import HarnessProvider, ProjectSettingsSnapshot, WorkspaceSettings
 from opendv.models.wire_dtos_discovery import AgentPackDetail, AgentPackSummary
@@ -113,6 +114,7 @@ class HarnessService:
         *,
         check_agents: bool = False,
         check_mcp: bool = False,
+        parsing_capabilities: ParsingCapabilitiesSnapshot | None = None,
     ) -> DoctorResponse:
         """Run synchronous read-only Tier-1 diagnostics across settings, agents, and MCP."""
         run_all = not check_agents and not check_mcp
@@ -219,6 +221,7 @@ class HarnessService:
             mcp_servers=mcp_payload,
             readiness=readiness,
             project_store=project_store_diag,
+            parsing_capabilities=parsing_capabilities,
             remediation=remediations,
         )
 

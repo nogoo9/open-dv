@@ -124,7 +124,7 @@ def test_cli_mode1_stateless_spec_profile_glossary_ground_project_zero_sqlite(
     runner = CliRunner()
     app = build_cli_app()
 
-    assert len(build_cli_spec()["subcommands"]) == 84
+    assert len(build_cli_spec()["subcommands"]) == 89
 
     # Create a DuckDB table with a comment + CSV sidecar
     db_path = ws / "catalog.duckdb"

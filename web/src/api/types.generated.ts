@@ -228,6 +228,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{project_id}/evidence/catalog": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Evidence Catalog
+         * @description Return server-paginated harmonized table and document rows for project_id.
+         */
+        get: operations["list_evidence_catalog_api_v1_projects__project_id__evidence_catalog_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{project_id}/evidence/concept-memory": {
         parameters: {
             query?: never;
@@ -911,6 +931,126 @@ export interface paths {
         head?: never;
         /** Reattach Source */
         patch: operations["reattach_source_api_v1_projects__project_id__sources__sid__patch"];
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/stage1/jobs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Stage1 Jobs
+         * @description Return active and recent terminal Stage 1 queue jobs for project_id.
+         */
+        get: operations["get_stage1_jobs_api_v1_projects__project_id__stage1_jobs_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/stage1/jobs/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Stream Stage1 Job Events
+         * @description Stream real-time Stage 1 queue snapshots and job delta events via W3C SSE.
+         */
+        get: operations["stream_stage1_job_events_api_v1_projects__project_id__stage1_jobs_events_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/stage1/jobs/{job_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete Stage1 Job
+         * @description Cancel an active Stage 1 job or dismiss a terminal job.
+         */
+        delete: operations["delete_stage1_job_api_v1_projects__project_id__stage1_jobs__job_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/stage1/jobs/{job_id}/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Retry Stage1 Job
+         * @description Retry a failed server-owned Stage 1 OCR job.
+         */
+        post: operations["retry_stage1_job_api_v1_projects__project_id__stage1_jobs__job_id__retry_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/stage1/ocr": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Enqueue Stage1 Ocr
+         * @description Approve scanned pages and enqueue local Tesseract OCR extraction.
+         */
+        post: operations["enqueue_stage1_ocr_api_v1_projects__project_id__stage1_ocr_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/stage1/upload": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Enqueue Stage1 Upload
+         * @description Preflight and enqueue an uploaded source file into the Stage 1 worker queue.
+         */
+        post: operations["enqueue_stage1_upload_api_v1_projects__project_id__stage1_upload_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v1/projects/{project_id}/storage/compile": {
@@ -1975,10 +2115,29 @@ export interface components {
             /** V7 Score */
             v7_score?: number | null;
         };
+        /** Body_enqueue_stage1_upload_api_v1_projects__project_id__stage1_upload_post */
+        Body_enqueue_stage1_upload_api_v1_projects__project_id__stage1_upload_post: {
+            /** File */
+            file: string;
+            /**
+             * Include Catalog Comments
+             * @default true
+             */
+            include_catalog_comments: boolean;
+            /** Kind */
+            kind?: string | null;
+            /** Wave Id */
+            wave_id?: string | null;
+        };
         /** Body_upload_source_api_v1_projects__project_id__sources_upload_post */
         Body_upload_source_api_v1_projects__project_id__sources_upload_post: {
             /** File */
             file: string;
+            /**
+             * Include Catalog Comments
+             * @default true
+             */
+            include_catalog_comments: boolean;
             /** Kind */
             kind?: string | null;
             /** Wave Id */
@@ -2206,6 +2365,82 @@ export interface components {
              * @description Grounded source table/column bindings.
              */
             table_bindings?: components["schemas"]["ConceptTableBinding"][];
+        };
+        /**
+         * CatalogCounts
+         * @description Project-wide unfiltered counts for tables, documents, and documents needing OCR.
+         */
+        CatalogCounts: {
+            /**
+             * Needs Ocr Docs
+             * @default 0
+             */
+            needs_ocr_docs: number;
+            /**
+             * Total Docs
+             * @default 0
+             */
+            total_docs: number;
+            /**
+             * Total Tables
+             * @default 0
+             */
+            total_tables: number;
+        };
+        /**
+         * CatalogEntry
+         * @description Unified catalog row representing either a profiled table or an attached document.
+         */
+        CatalogEntry: {
+            /** Active Job Id */
+            active_job_id?: string | null;
+            /** Approved Page Count */
+            approved_page_count?: number | null;
+            /** Badge */
+            badge?: string | null;
+            /** Cluster Id */
+            cluster_id?: string | null;
+            /** Col Count */
+            col_count?: number | null;
+            /** Entry Id */
+            entry_id: string;
+            /**
+             * Entry Kind
+             * @enum {string}
+             */
+            entry_kind: "table" | "document";
+            /** Locked In Wave */
+            locked_in_wave?: string | null;
+            /** Ocr Completed Pages */
+            ocr_completed_pages?: number | null;
+            /** Ocr Status */
+            ocr_status?: ("TEXT_READY" | "NEEDS_OCR_APPROVAL" | "OCR_QUEUED" | "OCR_RUNNING" | "OCR_READY" | "OCR_FAILED" | "BINARY_ABSENT") | null;
+            /** Page Count */
+            page_count?: number | null;
+            /** Pages Needing Ocr */
+            pages_needing_ocr?: number | null;
+            /** Pii Col Count */
+            pii_col_count?: number | null;
+            /** Scanned Page Count */
+            scanned_page_count?: number | null;
+            /** Source Id */
+            source_id: string;
+            /** Source Kind */
+            source_kind: string;
+            /** Source Name */
+            source_name: string;
+            /** Title */
+            title: string;
+        };
+        /**
+         * CatalogPageResp
+         * @description Server-paginated harmonized Stage 1 evidence catalog response.
+         */
+        CatalogPageResp: {
+            counts: components["schemas"]["CatalogCounts"];
+            /** Items */
+            items?: components["schemas"]["CatalogEntry"][];
+            page: components["schemas"]["PageMeta"];
         };
         /**
          * CertifiedHubSpec
@@ -3131,6 +3366,7 @@ export interface components {
             mcp_servers?: {
                 [key: string]: unknown;
             }[] | null;
+            parsing_capabilities?: components["schemas"]["ParsingCapabilitiesSnapshot"] | null;
             project_store?: components["schemas"]["StoreDiagnostics"] | null;
             readiness: components["schemas"]["ReadinessResponse"];
             /** Remediation */
@@ -5614,6 +5850,22 @@ export interface components {
             scan_approved: boolean;
         };
         /**
+         * ParsingCapabilitiesSnapshot
+         * @description Tier-1 installed driver capabilities for opendv.parsing.
+         */
+        ParsingCapabilitiesSnapshot: {
+            /** Docx Available */
+            docx_available: boolean;
+            /** Liteparse Version */
+            liteparse_version?: string | null;
+            /** Pillow Version */
+            pillow_version?: string | null;
+            /** Pytesseract Available */
+            pytesseract_available: boolean;
+            /** Tesseract Binary */
+            tesseract_binary?: string | null;
+        };
+        /**
          * PhysicalLayoutHints
          * @description Optional clustering, partitioning, and Iceberg tagging metadata.
          */
@@ -5829,39 +6081,25 @@ export interface components {
              * @enum {string}
              */
             category: "Syntax" | "Preconditions" | "Resolution" | "Verification" | "Execution";
-            /**
-             * Context
-             * @default null
-             */
-            context: {
+            /** Context */
+            context?: {
                 [key: string]: string | number | boolean | null;
             } | null;
-            /** @default null */
-            defect_report: components["schemas"]["EmitterDefectReport"] | null;
+            defect_report?: components["schemas"]["EmitterDefectReport"] | null;
             /** Detail */
             detail: string;
             /** Diagnostics */
             diagnostics?: components["schemas"]["VerifierDiagnostic"][];
             error_code: components["schemas"]["ErrorCode"];
-            /**
-             * Instance
-             * @default null
-             */
-            instance: string | null;
+            /** Instance */
+            instance?: string | null;
             /** Rationale Required */
             rationale_required: boolean;
-            /** @default null */
-            remediation: components["schemas"]["ErrorRemediation"] | null;
-            /**
-             * Run Id
-             * @default null
-             */
-            run_id: string | null;
-            /**
-             * Status
-             * @default null
-             */
-            status: number | null;
+            remediation?: components["schemas"]["ErrorRemediation"] | null;
+            /** Run Id */
+            run_id?: string | null;
+            /** Status */
+            status?: number | null;
             /** Title */
             title: string;
             /** Type */
@@ -5921,6 +6159,8 @@ export interface components {
          * @description RFC 7396 patch payload for PATCH /api/v1/projects/{project_id}/settings.
          */
         ProjectSettingsPatchReq: {
+            /** Auto Approve Ocr */
+            auto_approve_ocr?: boolean | null;
             /** Business Context Hints */
             business_context_hints?: string | null;
             /** Cegar Policy */
@@ -5962,6 +6202,11 @@ export interface components {
          * @description Per-project settings snapshot persisted in projects.settings_snapshot_json.
          */
         ProjectSettingsSnapshot: {
+            /**
+             * Auto Approve Ocr
+             * @default false
+             */
+            auto_approve_ocr: boolean;
             /** Business Context Hints */
             business_context_hints?: string | null;
             /**
@@ -7233,6 +7478,143 @@ export interface components {
             rows: (string | number | boolean | null)[][];
         };
         /**
+         * Stage1JobEvent
+         * @description Single Server-Sent Event frame emitted by GET /stage1/jobs/events.
+         */
+        Stage1JobEvent: {
+            /**
+             * Event Type
+             * @enum {string}
+             */
+            event_type: "snapshot" | "job_enqueued" | "job_updated" | "job_removed";
+            /** @default null */
+            job: components["schemas"]["Stage1JobRecord"] | null;
+            /**
+             * Removed Job Id
+             * @default null
+             */
+            removed_job_id: string | null;
+            /** Seq */
+            seq: number;
+            /** @default null */
+            snapshot: components["schemas"]["Stage1QueueSnapshotResp"] | null;
+        };
+        /**
+         * Stage1JobRecord
+         * @description Status snapshot for a single Stage 1 upload_ingest or ocr_local background job.
+         */
+        Stage1JobRecord: {
+            /**
+             * Attempt
+             * @default 1
+             */
+            attempt: number;
+            /** Created At */
+            created_at: string;
+            error?: components["schemas"]["ProblemDetails"] | null;
+            /** Finished At */
+            finished_at?: string | null;
+            /** Job Id */
+            job_id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "upload_ingest" | "ocr_local";
+            /** Label */
+            label: string;
+            /**
+             * Progress Current
+             * @default 0
+             */
+            progress_current: number;
+            /**
+             * Progress Phase
+             * @default queued
+             * @enum {string}
+             */
+            progress_phase: "queued" | "parsing" | "profiling" | "rendering" | "ocr" | "committing" | "completed" | "failed" | "cancelled";
+            /**
+             * Progress Total
+             * @default 0
+             */
+            progress_total: number;
+            /** Project Id */
+            project_id: string;
+            /**
+             * Retryable
+             * @default false
+             */
+            retryable: boolean;
+            /** Source Binary Sha256 */
+            source_binary_sha256?: string | null;
+            /** Source Id */
+            source_id?: string | null;
+            /** Started At */
+            started_at?: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "QUEUED" | "RUNNING" | "COMPLETED" | "FAILED" | "CANCELLED";
+            /**
+             * Waiting For Workspace Slot
+             * @default false
+             */
+            waiting_for_workspace_slot: boolean;
+        };
+        /**
+         * Stage1OcrEnqueueReq
+         * @description Request payload for POST /api/v1/projects/{project_id}/stage1/ocr.
+         */
+        Stage1OcrEnqueueReq: {
+            /** Page Numbers */
+            page_numbers?: number[] | null;
+            /** Rationale */
+            rationale: string;
+            /** Source Id */
+            source_id: string;
+            /** Wave Id */
+            wave_id?: string | null;
+        };
+        /**
+         * Stage1QueueSnapshotResp
+         * @description Per-project Stage 1 queue state and active workspace concurrency summary.
+         */
+        Stage1QueueSnapshotResp: {
+            /**
+             * Failed Count
+             * @default 0
+             */
+            failed_count: number;
+            /** Jobs */
+            jobs?: components["schemas"]["Stage1JobRecord"][];
+            /**
+             * Latest Seq
+             * @default 0
+             */
+            latest_seq: number;
+            /** Max Concurrency */
+            max_concurrency: number;
+            /** Project Id */
+            project_id: string;
+            /**
+             * Queued Count
+             * @default 0
+             */
+            queued_count: number;
+            /**
+             * Running Count
+             * @default 0
+             */
+            running_count: number;
+            /**
+             * Workspace Active Count
+             * @default 0
+             */
+            workspace_active_count: number;
+        };
+        /**
          * StagedCandidateSpec
          * @description Quarantined, waived, or promoted discovery candidate stored in revisions.
          */
@@ -8195,6 +8577,11 @@ export interface components {
              * @enum {string}
              */
             secret_precedence: "store_first" | "env_first";
+            /**
+             * Stage1 Max Concurrency
+             * @default 2
+             */
+            stage1_max_concurrency: number;
             /** Timeout Seconds */
             timeout_seconds?: number | null;
             /** Trusted Workspaces */
@@ -8703,6 +9090,44 @@ export interface operations {
             };
         };
     };
+    list_evidence_catalog_api_v1_projects__project_id__evidence_catalog_get: {
+        parameters: {
+            query?: {
+                kind?: "all" | "table" | "document";
+                needs_ocr?: boolean | null;
+                source_id?: string | null;
+                q?: string | null;
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CatalogPageResp"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_concept_memory_api_v1_projects__project_id__evidence_concept_memory_get: {
         parameters: {
             query?: never;
@@ -8841,6 +9266,7 @@ export interface operations {
             query?: {
                 page_start?: number;
                 page_end?: number | null;
+                skip_unapproved?: boolean;
             };
             header?: never;
             path: {
@@ -10345,6 +10771,205 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SourceSummary"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_stage1_jobs_api_v1_projects__project_id__stage1_jobs_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Stage1QueueSnapshotResp"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    stream_stage1_job_events_api_v1_projects__project_id__stage1_jobs_events_get: {
+        parameters: {
+            query?: {
+                since_seq?: number | null;
+            };
+            header?: {
+                "Last-Event-ID"?: string | null;
+            };
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                    "text/event-stream": string;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_stage1_job_api_v1_projects__project_id__stage1_jobs__job_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    retry_stage1_job_api_v1_projects__project_id__stage1_jobs__job_id__retry_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Stage1JobRecord"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    enqueue_stage1_ocr_api_v1_projects__project_id__stage1_ocr_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Stage1OcrEnqueueReq"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Stage1JobRecord"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    enqueue_stage1_upload_api_v1_projects__project_id__stage1_upload_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_enqueue_stage1_upload_api_v1_projects__project_id__stage1_upload_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Stage1JobRecord"];
                 };
             };
             /** @description Validation Error */

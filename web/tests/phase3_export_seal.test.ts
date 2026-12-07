@@ -80,6 +80,7 @@ function mkProject(over: Partial<ProjectState> = {}): ProjectState {
 			max_turns: null,
 			max_tokens: null,
 			timeout_seconds: null,
+			auto_approve_ocr: false,
 		},
 		...over,
 	};

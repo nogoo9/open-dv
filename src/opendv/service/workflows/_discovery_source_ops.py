@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import tempfile
 import uuid
+from collections.abc import Callable
 from pathlib import Path
 
 from opendv.models.document_ir import SourceBlob
@@ -28,6 +29,7 @@ from opendv.models.sources import (
     TableIndexEntry,
 )
 from opendv.models.wire_dtos_discovery import SourceReattachReq
+from opendv.project.core._leases import ensure_no_live_leases
 from opendv.project.core.service import ProjectService
 from opendv.project.spi import RuntimeCoordinationStore
 from opendv.service.parsing_svc import ParsingService
@@ -56,6 +58,22 @@ from opendv.service.workflows._vault_proving import (
 from opendv.sources import build_table_index_entries
 
 MAX_UPLOAD_BYTES: int = 250 * 1024 * 1024
+
+
+def validate_uploaded_source_payload(filename: str, content: bytes) -> str:
+    """Validate uploaded source size <= 250 MB and return safe leaf filename."""
+    if len(content) > MAX_UPLOAD_BYTES:
+        raise OpenDVError(
+            f"Uploaded source '{filename}' exceeds 250 MB limit ({len(content)} bytes).",
+            error_code=ErrorCode.ARCHIVE_SIZE_LIMIT_EXCEEDED,
+        )
+    safe_name = Path(filename).name
+    if not safe_name or safe_name in {".", ".."}:
+        raise OpenDVError(
+            f"Invalid uploaded filename '{filename}'.",
+            error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
+        )
+    return safe_name
 
 
 def get_active_artifact_or_none(
@@ -152,9 +170,15 @@ def commit_source_mutation(
     upload_bytes: tuple[str, str, bytes] | None = None,
     att_rev_id: str | None = None,
     expected_revisions: dict[str, str | None] | None = None,
+    runtime_store: RuntimeCoordinationStore | None = None,
+    pre_commit_guard: Callable[[], None] | None = None,
 ) -> SourceSummary:
     """Commit atomic source upsert, profile/doc_map/attachment writes, and optional Wave N+1."""
     with project_service.project_lock(project_id):
+        if runtime_store is not None:
+            ensure_no_live_leases(runtime_store, project_id)
+        if pre_commit_guard is not None:
+            pre_commit_guard()
         view = project_service.get_project_view(project_id)
         target_wave_id, wave_muts, pins = resolve_governed_write_wave(
             project_service, view, requested_wave_id=req_wave_id, allow_auto_open=True
@@ -256,6 +280,7 @@ def reattach_source_op(
     source_id: str,
     req: SourceReattachReq,
     wave_id: str | None = None,
+    pre_commit_guard: Callable[[], None] | None = None,
 ) -> SourceSummary:
     """Reattach/update a source, enforcing evolution_locks column compatibility."""
     req_wave_id = wave_id if wave_id is not None else getattr(req, "wave_id", None)
@@ -507,6 +532,8 @@ def reattach_source_op(
         local_path=write_local,
         att_rev_id=staged_att_rev_id,
         expected_revisions=expected,
+        runtime_store=runtime_store,
+        pre_commit_guard=pre_commit_guard,
     )
     if proving_batch is not None:
         sync_proving_sample_cache(runtime_store, proving_batch)

@@ -26,6 +26,7 @@ from opendv.cli._commands_settings_helpers import (
     ProjectClearFieldFlag,
     SecretBackendFlag,
     SecretPrecedenceFlag,
+    Stage1MaxConcurrencyFlag,
     TimeoutSecondsFlag,
     prepare_settings_mutation,
 )
@@ -71,6 +72,7 @@ def settings_set(
     max_turns: MaxTurnsFlag = None,
     max_tokens: MaxTokensFlag = None,
     timeout_seconds: TimeoutSecondsFlag = None,
+    stage1_max_concurrency: Stage1MaxConcurrencyFlag = None,
     model_override: ModelOverrideFlag = None,
     clear_model_override: ClearModelOverrideFlag = None,
     clear: ClearFieldFlag = None,
@@ -86,6 +88,7 @@ def settings_set(
                 "dbt_sql_dialect": dbt_sql_dialect,
                 "secret_backend": secret_backend,
                 "secret_precedence": secret_precedence,
+                "stage1_max_concurrency": stage1_max_concurrency,
             },
             max_turns=max_turns,
             max_tokens=max_tokens,
@@ -218,6 +221,13 @@ def project_settings_set(
             help="Toggle Step 2/3 real-row proving capture.",
         ),
     ] = None,
+    auto_approve_ocr: Annotated[
+        bool | None,
+        typer.Option(
+            "--auto-approve-ocr/--no-auto-approve-ocr",
+            help="Auto-approve and run local Tesseract OCR for scanned pages.",
+        ),
+    ] = None,
 ) -> None:
     """Atomically patch per-project execution, modeling, hints, proving, or glossary settings."""
 
@@ -240,6 +250,7 @@ def project_settings_set(
                 "secret_precedence": secret_precedence,
                 "discovery_mode": discovery_mode,
                 "domain_mode": domain_mode,
+                "auto_approve_ocr": auto_approve_ocr,
             },
             max_turns=max_turns,
             max_tokens=max_tokens,

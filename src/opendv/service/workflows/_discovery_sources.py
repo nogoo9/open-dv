@@ -6,7 +6,7 @@ import hashlib
 import tempfile
 import uuid
 from pathlib import Path
-from typing import overload
+from typing import TYPE_CHECKING, overload
 
 from opendv.models.document_ir import SourceBlob
 from opendv.models.errors import ErrorCode, OpenDVError
@@ -30,11 +30,12 @@ from opendv.models.wire_dtos_discovery import (
     SourceReattachReq,
 )
 from opendv.models.wire_dtos_visibility import TableIndexPageResp
+from opendv.project.core._leases import ensure_no_live_leases
 from opendv.project.core.service import ProjectService
 from opendv.project.spi import RuntimeCoordinationStore
 from opendv.service._glossary_store import (
     clear_catalog_descriptions,
-    save_catalog_descriptions,
+    save_catalog_descriptions_unlocked,
 )
 from opendv.service.parsing_svc import ParsingService
 from opendv.service.secrets import KeyringSecretStore
@@ -47,6 +48,7 @@ from opendv.service.workflows._discovery_source_ops import (
     get_active_artifact_or_none,
     reattach_source_op,
     require_source_summary,
+    validate_uploaded_source_payload,
 )
 from opendv.service.workflows._discovery_wave_ops import (
     active_evolution_locks_for_project,
@@ -84,6 +86,9 @@ from opendv.sources import (
     list_source_adapters,
 )
 
+if TYPE_CHECKING:
+    from opendv.service.workflows._stage1_queue import Stage1JobManager
+
 
 def list_adapters() -> list[ConnectorAdapterSpec]:
     """Return the catalog of supported structured source connector adapters."""
@@ -101,6 +106,7 @@ class DiscoverySourcesHelper:
         workspace_root: Path,
         *,
         parsing_service: ParsingService | None = None,
+        stage1_queue: Stage1JobManager | None = None,
     ) -> None:
         self._project = project_service
         self._runtime = runtime_store
@@ -108,6 +114,21 @@ class DiscoverySourcesHelper:
         self._workspace_root = workspace_root
         self._opendv_home = project_service.opendv_home
         self._parsing = parsing_service or ParsingService(workspace_root=workspace_root)
+        self._stage1_queue = stage1_queue
+
+    def _assert_no_active_source_ocr(self, project_id: str, source_id: str) -> None:
+        if self._stage1_queue is not None and self._stage1_queue.has_active_ocr_for_source(
+            project_id, source_id
+        ):
+            raise OpenDVError(
+                f"Cannot modify source '{source_id}' while local OCR is queued or running for it.",
+                error_code=ErrorCode.PROJECT_JOB_ACTIVE,
+                context={
+                    "reason": "stage1_ocr_active",
+                    "project_id": project_id,
+                    "source_id": source_id,
+                },
+            )
 
     def _sources_extra_root(self, project_id: str) -> Path:
         _ = project_id
@@ -135,12 +156,13 @@ class DiscoverySourcesHelper:
         if proving_batch is not None:
             sync_proving_sample_cache(self._runtime, proving_batch)
             if proving_batch.catalog_description_bundle is not None:
-                save_catalog_descriptions(
-                    self._project,
-                    project_id,
-                    source_id,
-                    proving_batch.catalog_description_bundle,
-                )
+                with self._project.project_lock(project_id):
+                    save_catalog_descriptions_unlocked(
+                        self._project,
+                        project_id,
+                        source_id,
+                        proving_batch.catalog_description_bundle,
+                    )
         invalidate_project_containment_cache(self._runtime, project_id)
 
     def inspect_source(self, req: SourceInspectReq) -> SourceProfile:
@@ -177,6 +199,7 @@ class DiscoverySourcesHelper:
         wave_id: str | None = None,
     ) -> SourceSummary:
         """Attach an existing workspace file or remote connector to a project."""
+        ensure_no_live_leases(self._runtime, project_id)
         req_wave_id = wave_id if wave_id is not None else getattr(req, "wave_id", None)
         view = self._project.get_project_view(project_id)
         resolve_governed_write_wave(
@@ -307,6 +330,7 @@ class DiscoverySourcesHelper:
             req_wave_id=req_wave_id,
             reason=f"Attach source {source_id}",
             local_path=local_path,
+            runtime_store=self._runtime,
         )
         self._persist_source_artifacts(project_id, source_id, proving_batch)
         return summary
@@ -319,25 +343,17 @@ class DiscoverySourcesHelper:
         content: bytes,
         kind: str | None = None,
         wave_id: str | None = None,
+        include_catalog_comments: bool = True,
     ) -> SourceSummary:
         """Persist an uploaded source binary (<= 250 MB), profile/map it, and register it."""
+        ensure_no_live_leases(self._runtime, project_id)
         view = self._project.get_project_view(project_id)
         resolve_governed_write_wave(
             self._project, view, requested_wave_id=wave_id, allow_auto_open=True
         )
         proving_limit = view.settings_snapshot.proving_sample_rows
         real_row = view.settings_snapshot.real_row_proving
-        if len(content) > MAX_UPLOAD_BYTES:
-            raise OpenDVError(
-                f"Uploaded source '{filename}' exceeds 250 MB limit ({len(content)} bytes).",
-                error_code=ErrorCode.ARCHIVE_SIZE_LIMIT_EXCEEDED,
-            )
-        safe_name = Path(filename).name
-        if not safe_name or safe_name in {".", ".."}:
-            raise OpenDVError(
-                f"Invalid uploaded filename '{filename}'.",
-                error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
-            )
+        safe_name = validate_uploaded_source_payload(filename, content)
         resolved_kind: SourceKind = (
             as_source_kind(kind)
             if kind is not None
@@ -376,6 +392,7 @@ class DiscoverySourcesHelper:
                     str(tmp_file),
                     proving_sample_rows=proving_limit,
                     real_row_proving=real_row,
+                    include_catalog_comments=include_catalog_comments,
                 )
             tables_index = build_table_index_entries(profile.tables, source_id)
 
@@ -401,6 +418,7 @@ class DiscoverySourcesHelper:
             req_wave_id=wave_id,
             reason=f"Upload source {source_id}",
             upload_bytes=(att_rev_id, safe_name, content),
+            runtime_store=self._runtime,
         )
         self._persist_source_artifacts(project_id, source_id, proving_batch)
         return summary
@@ -422,6 +440,8 @@ class DiscoverySourcesHelper:
             raise OpenDVError(
                 "source_id must not be blank.", error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT
             )
+        ensure_no_live_leases(self._runtime, project_id)
+        self._assert_no_active_source_ocr(project_id, source_id)
         summary = reattach_source_op(
             project_service=self._project,
             runtime_store=self._runtime,
@@ -433,6 +453,7 @@ class DiscoverySourcesHelper:
             source_id=source_id,
             req=req,
             wave_id=wave_id,
+            pre_commit_guard=lambda: self._assert_no_active_source_ocr(project_id, source_id),
         )
         invalidate_project_containment_cache(self._runtime, project_id)
         return summary
@@ -443,7 +464,11 @@ class DiscoverySourcesHelper:
             raise OpenDVError(
                 "source_id must not be blank.", error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT
             )
+        ensure_no_live_leases(self._runtime, project_id)
+        self._assert_no_active_source_ocr(project_id, source_id)
         with self._project.project_lock(project_id):
+            ensure_no_live_leases(self._runtime, project_id)
+            self._assert_no_active_source_ocr(project_id, source_id)
             view = self._project.get_project_view(project_id)
             require_source_summary(view, source_id)
             prof_env = get_active_artifact_or_none(
@@ -567,6 +592,7 @@ class DiscoverySourcesHelper:
         page_start: int = 1,
         page_end: int | None = None,
         wave_id: str | None = None,
+        skip_unapproved: bool = False,
     ) -> list[PageTextView]:
         return get_document_pages(
             self._project,
@@ -577,6 +603,7 @@ class DiscoverySourcesHelper:
             page_end=page_end,
             parsing_service=self._parsing,
             wave_id=wave_id,
+            skip_unapproved=skip_unapproved,
         )
 
     def approve_scan_pages(
@@ -587,4 +614,11 @@ class DiscoverySourcesHelper:
         *,
         wave_id: str | None = None,
     ) -> DocumentMap:
-        return approve_scan_pages(self._project, project_id, source_id, req, wave_id=wave_id)
+        return approve_scan_pages(
+            self._project,
+            project_id,
+            source_id,
+            req,
+            wave_id=wave_id,
+            runtime_store=self._runtime,
+        )

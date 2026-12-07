@@ -26,7 +26,12 @@ from opendv.models.wire_dtos_discovery import ClientAdditiveOp, ConceptSummary
 from opendv.project.core.service import ProjectService
 from opendv.service._mcp_ports import list_all_project_artifacts, load_source_profiles_for_wave
 from opendv.service.parsing_svc import ParsingService, _summarize_document_map
-from opendv.service.workflows._discovery_wave_ops import load_doc_map_for_source
+from opendv.service.workflows._discovery_wave_ops import (
+    expected_attachment_sha256,
+    load_doc_map_for_source,
+    load_matched_ocr_receipts,
+)
+from opendv.service.workflows._ocr_hydration import select_latest_ocr_receipts
 from opendv.service.workflows._project_seeds import discover_workspace_seeds
 from opendv.service.workflows._source_docs import resolve_doc_source_with_digest
 from opendv.service.workflows._step4_op_normalizer import (
@@ -61,13 +66,15 @@ def build_source_and_doc_context(
         if src.kind not in DOC_SOURCE_KINDS:
             continue
         try:
-            dmap, _ = load_doc_map_for_source(project_service, view, src, wave_id=wave_id)
+            dmap, dmap_rev_id = load_doc_map_for_source(
+                project_service, view, src, wave_id=wave_id
+            )
         except OpenDVError as exc:
             if exc.error_code == ErrorCode.RESOURCE_NOT_FOUND:
                 continue
             raise
         approved = set(dmap.approved_scan_pages)
-        disk_path, raw_bytes, _sha = (
+        disk_path, raw_bytes, binary_sha = (
             (None, None, None)
             if src.status == "METADATA_ONLY_BINARY_ABSENT"
             else resolve_doc_source_with_digest(
@@ -82,6 +89,17 @@ def build_source_and_doc_context(
         if disk_path is None and raw_bytes is None:
             readiness = "BINARY_ABSENT"
         else:
+            matched = load_matched_ocr_receipts(
+                project_service,
+                project_id,
+                source_id=src.source_id,
+                dmap=dmap,
+                dmap_rev_id=dmap_rev_id,
+                expected_binary_sha256=binary_sha
+                or expected_attachment_sha256(project_service, view, src.source_id),
+                wave_id=wave_id,
+            )
+            rcpts_by_page = select_latest_ocr_receipts(matched)
             unapproved = sorted(
                 pg.page_number
                 for pg in dmap.pages
@@ -90,8 +108,15 @@ def build_source_and_doc_context(
             readable_cnt = sum(
                 1
                 for pg in dmap.pages
-                if (not pg.is_scanned_or_low_density or pg.page_number in approved)
-                and pg.char_count > 0
+                if (
+                    (not pg.is_scanned_or_low_density or pg.page_number in approved)
+                    and pg.char_count > 0
+                )
+                or (
+                    pg.page_number in approved
+                    and pg.page_number in rcpts_by_page
+                    and bool(rcpts_by_page[pg.page_number].ocr_text_masked.strip())
+                )
             )
             if unapproved and readable_cnt == 0:
                 readiness = "SCAN_UNAPPROVED"

@@ -284,6 +284,11 @@ def _receipt_matches_context(
         doc_ids.add(dmap.doc_id)
     if art.key not in doc_ids and rcpt.doc_id not in doc_ids:
         return False
+    binary_sha_matched = bool(
+        rcpt.source_binary_sha256
+        and expected_binary_sha256 is not None
+        and rcpt.source_binary_sha256 == expected_binary_sha256
+    )
     if (
         rcpt.source_binary_sha256
         and expected_binary_sha256 is not None
@@ -291,7 +296,8 @@ def _receipt_matches_context(
     ):
         return False
     if (
-        rcpt.document_map_rev_id
+        not binary_sha_matched
+        and rcpt.document_map_rev_id
         and dmap_rev_id is not None
         and rcpt.document_map_rev_id != dmap_rev_id
     ):
