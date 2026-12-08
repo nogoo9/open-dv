@@ -276,7 +276,7 @@ def test_e2e_w8_mcp_pagination_spillover_resources_and_legacy_retirement(
             resources = await sess.list_resources()
             assert len(resources.resources) <= 25
             tmpls = await sess.list_resource_templates()
-            assert len(tmpls.resource_templates) == 5
+            assert len(tmpls.resource_templates) == 7
 
             big_err, _, _ = await call_mcp_json(
                 sess,

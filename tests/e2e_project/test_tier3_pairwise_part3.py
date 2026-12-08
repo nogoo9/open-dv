@@ -408,6 +408,8 @@ def test_t3_17_mcp_allow_unredacted_capability_gate_and_resource_templates_trunc
                 "opendv://projects/{project_id}/waves/{wave_id}",
                 "opendv://projects/{project_id}/artifacts/{kind}/{key}",
                 "opendv://projects/{project_id}/sources",
+                "opendv://skills/{skill_name}",
+                "opendv://skills/{skill_name}/references/{ref_name}",
             }
             p_err, _, _ = await call_mcp_json(
                 sess,

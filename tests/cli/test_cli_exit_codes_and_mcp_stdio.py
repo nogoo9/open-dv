@@ -1088,8 +1088,8 @@ def test_cli_05_contract_exports_and_markdown_reference() -> None:
     jsonschema.validate(instance=cli_spec, schema=cli_schema)
 
     top_groups = {cmd["path"][0] for cmd in cli_spec["subcommands"]}
-    assert len(top_groups) == 13
-    assert len(cli_spec["subcommands"]) == 90
+    assert len(top_groups) == 14
+    assert len(cli_spec["subcommands"]) == 92
     assert top_groups == {
         "serve",
         "doctor",
@@ -1104,6 +1104,7 @@ def test_cli_05_contract_exports_and_markdown_reference() -> None:
         "storage",
         "model",
         "parse",
+        "skills",
     }
     cmd_paths = {" ".join(cmd["path"]) for cmd in cli_spec["subcommands"]}
     assert {

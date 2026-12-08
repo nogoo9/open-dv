@@ -123,13 +123,14 @@ Mode-2 stateless managed CEGAR modeling run (with optional --guide and --profile
 
 ### `opendv model spec`
 
-Emit annotated DV2.0 schemas, constraints, modeling guide, and preferences.
+Emit annotated DV2.0 schemas, constraints, modeling guide, skill/topic, and preferences.
 
 - **Execution:** Local / In-process
 
 | Option | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
-| `--part` | `string` | no | `all` | all, schema, guide, or preferences. |
+| `--part` | `string` | no | `all` | all, schema, guide, preferences, or skill. |
+| `--topic` | `string` | no | — | Focused rule ID (e.g. DV-DYN-004), scenario (a-h), or reference name. |
 
 ### `opendv model verify`
 
@@ -750,6 +751,25 @@ Approve or revoke SHA-256 hashes for `.opendv/agents/*/SKILL.md` overrides.
 | --- | --- | --- | --- | --- |
 | `--path` | `string` | yes | — | Workspace directory path to trust or revoke. |
 | `--revoke` | `boolean` | no | `False` | Revoke workspace trust via POST /api/v1/settings/trusted-workspaces/revoke. |
+
+### `opendv skills export`
+
+Export bundled public Agent Skills into a workspace or agent directory.
+
+- **Execution:** Local / In-process
+
+| Option | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `--skill` | `string` | no | — | Specific skill name(s) to export (repeatable). |
+| `--target` | `string` | no | `agents` | Destination layout: agents (.agents/skills), claude (.claude/skills), cursor. |
+| `--dir` | `path` | no | — | Explicit destination directory overriding --target. |
+| `--force` | `boolean` | no | `False` | Overwrite existing destination skill files. |
+
+### `opendv skills list`
+
+List bundled public Open-DV Agent Skills and their reference files.
+
+- **Execution:** Local / In-process
 
 ### `opendv source adapters`
 

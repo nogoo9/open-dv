@@ -250,9 +250,9 @@ class ProfileBundle(StrictModel):
 
 
 class ModelSpecResp(StrictModel):
-    """Annotated schema, constraint, guide, and preference spec from `opendv model spec`."""
+    """Annotated schema, constraint, guide, preference, and skill spec from `opendv model spec`."""
 
-    part: Literal["all", "schema", "guide", "preferences"] = "all"
+    part: Literal["all", "schema", "guide", "preferences", "skill"] = "all"
     schemas: dict[str, Any] = Field(default_factory=dict)
     examples: dict[str, Any] = Field(default_factory=dict)
     constraints: dict[str, Any] = Field(default_factory=dict)
@@ -260,6 +260,12 @@ class ModelSpecResp(StrictModel):
     guide_sha256: str | None = None
     preferences: ModelingPreferences | None = None
     preferences_schema: dict[str, Any] = Field(default_factory=dict)
+    skill_name: str | None = None
+    skill_markdown: str | None = None
+    skill_sha256: str | None = None
+    skill_references: list[str] = Field(default_factory=list)
+    topic: str | None = None
+    topic_markdown: str | None = None
 
 
 class VaultStatusResp(StrictModel):

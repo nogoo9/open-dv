@@ -567,7 +567,7 @@ def test_mcp_state_profile_all_17_tools_e2e(
             r_list = await sess.list_resources()
             t_list = await sess.list_resource_templates()
             assert len(r_list.resources) <= 25
-            assert len(t_list.resource_templates) == 5
+            assert len(t_list.resource_templates) == 7
             r_read = await sess.read_resource("opendv://projects/seed_src")
             assert json.loads(r_read.contents[0].text)["project_id"] == "seed_src"  # type: ignore[union-attr]
 
@@ -1087,6 +1087,8 @@ def test_mcp_opendv_resources_and_templates(
             "opendv://projects/{project_id}/waves/{wave_id}",
             "opendv://projects/{project_id}/artifacts/{kind}/{key}",
             "opendv://projects/{project_id}/sources",
+            "opendv://skills/{skill_name}",
+            "opendv://skills/{skill_name}/references/{ref_name}",
         }
         # Most recently created project rp_29 comes first
         assert str(resources[0].uri) == "opendv://projects/rp_29"
