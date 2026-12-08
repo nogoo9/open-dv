@@ -15,24 +15,27 @@ import {
 	formatKeyTierLabel,
 	statusBadgeClass,
 } from "./ConceptAttributeInspector";
+import { FocusedConceptGraphPanel } from "./ConnectedConceptsPanel";
 import { EvidencePreviewPane } from "./EvidencePreviewPane";
 import { YamlCodeEditor } from "./YamlCodeEditor";
 import { buildConceptNameMap } from "./ontologyEvidenceHelpers";
+
+export type InspectorTab = "overview" | "bindings" | "graph" | "yaml" | "edit";
 
 export interface OntologyExplorerTabProps {
 	projectId: string;
 	selectedUri: string | null;
 	onSelectUri: (uri: string | null) => void;
 	onDetailLoaded?: (detail: OntologyConceptDetailResp | null) => void;
+	initialInspectorTab?: InspectorTab;
 }
-
-type InspectorTab = "overview" | "bindings" | "yaml" | "edit";
 
 export function OntologyExplorerTab({
 	projectId,
 	selectedUri,
 	onSelectUri,
 	onDetailLoaded,
+	initialInspectorTab,
 }: OntologyExplorerTabProps) {
 	const refreshTick = useProjectStore((s) => s.visibilityRefreshTick);
 	const ontologyState = useProjectStore((s) => s.ontologyState);
@@ -58,7 +61,12 @@ export function OntologyExplorerTab({
 		null,
 	);
 	const [detail, setDetail] = useState<OntologyConceptDetailResp | null>(null);
-	const [tab, setTab] = useState<InspectorTab>("overview");
+	const [tab, setTab] = useState<InspectorTab>(
+		initialInspectorTab ?? "overview",
+	);
+	useEffect(() => {
+		if (initialInspectorTab) setTab(initialInspectorTab);
+	}, [initialInspectorTab]);
 	const [activeCitation, setActiveCitation] =
 		useState<DocumentCitationRef | null>(null);
 	const [problem, setProblem] = useState<ProblemDetails | null>(null);
@@ -378,6 +386,7 @@ export function OntologyExplorerTab({
 									[
 										["overview", "Overview"],
 										["bindings", "Bindings & Citations"],
+										["graph", "Focused Concept Graph"],
 										["yaml", "YAML Slice"],
 										["edit", "Edit"],
 									] as const
@@ -457,6 +466,14 @@ export function OntologyExplorerTab({
 								</div>
 							)}
 
+							{tab === "graph" && (
+								<FocusedConceptGraphPanel
+									detail={detail}
+									conceptNameMap={conceptNameMap}
+									onSelectConcept={selectConcept}
+								/>
+							)}
+
 							{tab === "yaml" && (
 								<YamlCodeEditor
 									value={detail.scoped_yaml}
@@ -473,7 +490,7 @@ export function OntologyExplorerTab({
 					) : (
 						<p className="text-sm text-muted">
 							Select a concept on the left to inspect its attributes, bindings,
-							citations, and YAML definition.
+							citations, focused concept graph, and YAML definition.
 						</p>
 					)}
 				</section>

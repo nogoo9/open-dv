@@ -1,7 +1,14 @@
+import { useMemo } from "react";
 import type {
 	ConceptAttrSpec,
 	OntologyConceptDetailResp,
 } from "../api/openapi";
+import {
+	type BipartiteCanvasEdge,
+	type BipartiteCanvasNode,
+	BipartiteGraphCanvas,
+	extractIriTerminalLabel,
+} from "./BipartiteGraphCanvas";
 import {
 	formatCardinalityLabel,
 	formatLogicalType,
@@ -181,6 +188,152 @@ export function ConnectedConceptsPanel({
 					)}
 				</div>
 			)}
+		</div>
+	);
+}
+
+/** Build a bounded (<= 60 nodes) 1-hop neighborhood slice for a selected concept. */
+export function buildFocusedConceptGraphSlice(
+	detail: OntologyConceptDetailResp,
+	conceptNameMap?: Record<string, string>,
+): { nodes: BipartiteCanvasNode[]; edges: BipartiteCanvasEdge[] } {
+	const selfUri = detail.summary.concept_uri;
+	const nodes: BipartiteCanvasNode[] = [
+		{
+			id: selfUri,
+			type: "bipartite",
+			position: { x: 0, y: 0 },
+			data: {
+				label: detail.summary.concept_name,
+				iri: selfUri,
+				kind: detail.summary.is_locked ? "concept_locked" : "concept_default",
+				badge: detail.summary.key_tier,
+			},
+		},
+	];
+	const edges: BipartiteCanvasEdge[] = [];
+	const addedNeighborUris = new Set<string>();
+
+	for (const rel of detail.relationships ?? []) {
+		if (addedNeighborUris.size >= 30) break;
+		const isOut = rel.direction === "outgoing";
+		const otherUri = isOut ? rel.target_concept_uri : rel.source_concept_uri;
+		if (!otherUri || otherUri === selfUri) continue;
+		if (!addedNeighborUris.has(otherUri)) {
+			addedNeighborUris.add(otherUri);
+			nodes.push({
+				id: otherUri,
+				type: "bipartite",
+				position: { x: 0, y: 0 },
+				data: {
+					label:
+						conceptNameMap?.[otherUri] || extractIriTerminalLabel(otherUri),
+					iri: otherUri,
+					kind: "concept_a2",
+				},
+			});
+		}
+		edges.push({
+			id: `er-${rel.relationship_uri}-${rel.direction}-${otherUri}`,
+			source: isOut ? selfUri : otherUri,
+			target: isOut ? otherUri : selfUri,
+			label: rel.relationship_name,
+		});
+	}
+
+	for (const uri of detail.neighbor_uris ?? []) {
+		if (addedNeighborUris.size >= 30) break;
+		if (!uri || uri === selfUri || addedNeighborUris.has(uri)) continue;
+		addedNeighborUris.add(uri);
+		nodes.push({
+			id: uri,
+			type: "bipartite",
+			position: { x: 0, y: 0 },
+			data: {
+				label: conceptNameMap?.[uri] || extractIriTerminalLabel(uri),
+				iri: uri,
+				kind: "concept_a2",
+			},
+		});
+		edges.push({
+			id: `e-${selfUri}-${uri}`,
+			source: selfUri,
+			target: uri,
+		});
+	}
+
+	const byTable = new Map<string, string[]>();
+	for (const b of detail.table_bindings ?? []) {
+		const cols = byTable.get(b.table_id) ?? [];
+		if (!cols.includes(b.col_name)) cols.push(b.col_name);
+		byTable.set(b.table_id, cols);
+	}
+	for (const [tableId, cols] of Array.from(byTable.entries()).slice(0, 28)) {
+		const tid = `tbl:${tableId}`;
+		const firstCol = cols[0] ?? "";
+		const extraCount = cols.length - 1;
+		const edgeLabel =
+			extraCount > 0
+				? `${firstCol} (+${extraCount} col${extraCount === 1 ? "" : "s"})`
+				: firstCol;
+		nodes.push({
+			id: tid,
+			type: "bipartite",
+			position: { x: 0, y: 0 },
+			data: { label: tableId, kind: "bronze", badge: edgeLabel },
+		});
+		edges.push({
+			id: `eb-${tid}-${selfUri}`,
+			source: tid,
+			target: selfUri,
+			label: edgeLabel,
+		});
+	}
+
+	const keptNodes = nodes.slice(0, 60);
+	const keptIds = new Set(keptNodes.map((n) => n.id));
+	return {
+		nodes: keptNodes,
+		edges: edges.filter((e) => keptIds.has(e.source) && keptIds.has(e.target)),
+	};
+}
+
+export interface FocusedConceptGraphPanelProps {
+	detail: OntologyConceptDetailResp;
+	conceptNameMap?: Record<string, string>;
+	onSelectConcept: (uri: string) => void;
+}
+
+/** 1-hop focused concept graph viewer embedded inside the Concept Detail panel. */
+export function FocusedConceptGraphPanel({
+	detail,
+	conceptNameMap,
+	onSelectConcept,
+}: FocusedConceptGraphPanelProps) {
+	const graphSlice = useMemo(
+		() => buildFocusedConceptGraphSlice(detail, conceptNameMap),
+		[detail, conceptNameMap],
+	);
+	return (
+		<div className="stack-sm">
+			<div className="row-between">
+				<strong className="text-sm">
+					1-Hop Neighborhood Graph (≤ 60 nodes)
+				</strong>
+				<span className="pill">
+					{graphSlice.nodes.length} nodes · {graphSlice.edges.length} edges
+				</span>
+			</div>
+			<BipartiteGraphCanvas
+				nodes={graphSlice.nodes}
+				edges={graphSlice.edges}
+				selectedNodeId={detail.summary.concept_uri}
+				onSelectNode={(nid) => {
+					if (!nid.startsWith("tbl:")) onSelectConcept(nid);
+				}}
+				ariaLabel="Focused Concept 1-Hop Neighborhood"
+				height={420}
+			/>
 		</div>
 	);
 }

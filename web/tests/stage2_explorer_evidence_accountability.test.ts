@@ -98,6 +98,9 @@ const { BusinessConceptsPage } = await import(
 );
 const { describeGroundingPath, formatOpSummary, formatOpTooltip } =
 	await import("../src/components/ontologyEvidenceHelpers");
+const { buildFocusedConceptGraphSlice } = await import(
+	"../src/components/ConnectedConceptsPanel"
+);
 
 import type {
 	ColumnAccountabilityResp,
@@ -1342,5 +1345,194 @@ describe("Stage 2 Explorer layer='all', ExtractedEvidenceTree, Inspector & Accou
 		);
 		expect(gpPill?.getAttribute("title")).toContain("PATH_B1");
 		evTabM.unmount();
+	});
+
+	test("Focused Concept Graph lives inside OntologyExplorerTab Concept Inspector and BusinessConceptsPage routes ?tab=graph directly to it", async () => {
+		const holdingUri = "urn:opendv:custody_ops:13fHolding";
+		const filerUri = "urn:opendv:custody_ops:InstitutionalFiler";
+		const holdingSummary = mkSummary({
+			concept_uri: holdingUri,
+			concept_name: "13fHolding",
+			layer: "committed",
+		});
+		const filerSummary = mkSummary({
+			concept_uri: filerUri,
+			concept_name: "InstitutionalFiler",
+			layer: "committed",
+		});
+		const extraNeighbors = Array.from(
+			{ length: 40 },
+			(_, idx) => `urn:opendv:custody_ops:Neighbor${idx + 1}`,
+		);
+		const holdingDetail: OntologyConceptDetailResp = {
+			...mkDetail(holdingSummary, {
+				neighbor_uris: [filerUri, ...extraNeighbors],
+				table_bindings: [
+					{
+						source_id: "src-1",
+						table_id: "holdings_tbl",
+						col_name: "cik",
+						attribute_name: "cik",
+						match_confidence: "exact_column",
+					},
+					{
+						source_id: "src-1",
+						table_id: "holdings_tbl",
+						col_name: "cusip",
+						attribute_name: "cusip",
+						match_confidence: "exact_column",
+					},
+				],
+			}),
+			relationships: [
+				{
+					relationship_uri: "urn:rel:filed_by",
+					relationship_name: "FILED_BY",
+					source_concept_uri: holdingUri,
+					target_concept_uri: filerUri,
+					cardinality: "MANY_TO_ONE",
+					target_link: "lnk_holding_filer",
+					direction: "outgoing",
+				},
+			],
+		};
+
+		const slice = buildFocusedConceptGraphSlice(holdingDetail, {
+			[filerUri]: "InstitutionalFiler",
+		});
+		expect(slice.nodes.length).toBeLessThanOrEqual(60);
+		expect(slice.nodes.some((n) => n.id === holdingUri)).toBe(true);
+		expect(slice.nodes.some((n) => n.id === "tbl:holdings_tbl")).toBe(true);
+		expect(
+			slice.edges.some(
+				(e) =>
+					e.source === holdingUri &&
+					e.target === filerUri &&
+					e.label === "FILED_BY",
+			),
+		).toBe(true);
+		expect(
+			slice.edges.some(
+				(e) =>
+					e.source === "tbl:holdings_tbl" &&
+					e.target === holdingUri &&
+					e.label === "cik (+1 col)",
+			),
+		).toBe(true);
+
+		globalThis.fetch = (async (input: RequestInfo | URL) => {
+			const url = typeof input === "string" ? input : input.toString();
+			if (url.includes("/ontology/concepts?")) {
+				return new Response(
+					JSON.stringify({
+						items: [holdingSummary, filerSummary],
+						page: {
+							limit: 50,
+							offset: 0,
+							total: 2,
+							has_more: false,
+							facets: {},
+						},
+						freshness: mkFreshness(),
+					}),
+				);
+			}
+			if (url.includes("/ontology/concepts/")) {
+				return new Response(JSON.stringify(holdingDetail));
+			}
+			if (url.includes("/ontology/glossary")) {
+				return new Response(
+					JSON.stringify({
+						status: "ACTIVE",
+						revision_etag: "etag-1",
+						terms: [],
+						approved_count: 0,
+						draft_count: 0,
+					}),
+				);
+			}
+			if (url.includes("/runs")) return new Response("[]");
+			return new Response("{}");
+		}) as unknown as typeof fetch;
+
+		// 1. OntologyExplorerTab includes Focused Concept Graph in Concept Inspector and opens graph canvas on click
+		let selected: string | null = holdingUri;
+		const expM = mount(
+			createElement(OntologyExplorerTab, {
+				projectId: "p-graph-tab",
+				selectedUri: selected,
+				onSelectUri: (u: string | null) => {
+					selected = u;
+				},
+			}),
+		);
+		await flushUntil(
+			() =>
+				expM.container.textContent?.includes("Concept Inspector") ||
+				Boolean(findBtn(expM.container, "Focused Concept Graph", true)),
+		);
+		const inspectorTablist = expM.container.querySelector(
+			'[role="tablist"][aria-label="Concept Inspector"]',
+		);
+		expect(inspectorTablist).toBeTruthy();
+		const graphInspectorTab = findBtn(
+			expM.container,
+			"Focused Concept Graph",
+			true,
+		);
+		expect(graphInspectorTab).toBeTruthy();
+		flushSync(() => graphInspectorTab?.click());
+		await flushUntil(
+			() =>
+				expM.container.textContent?.includes(
+					"1-Hop Neighborhood Graph (≤ 60 nodes)",
+				) ?? false,
+		);
+		expect(
+			expM.container.querySelector(
+				'[aria-label="Focused Concept 1-Hop Neighborhood"]',
+			),
+		).toBeTruthy();
+		expM.unmount();
+
+		// 2. BusinessConceptsPage has 3 top-level Stage 2 Views and ?tab=graph opens Explorer + Focused Concept Graph
+		useProjectStore.setState({
+			activeProject: mkProject({ project_id: "p-graph-tab" }),
+			currentUrl: "/projects/p-graph-tab/concepts?tab=graph",
+			ontologyState: createInitialOntologyState(),
+			glossaryState: null,
+			activeStep4Run: null,
+			dirtyFlags: createInitialDirtyFlags(),
+			lastProblem: null,
+		});
+		const pageM = mount(createElement(BusinessConceptsPage));
+		await flushUntil(
+			() =>
+				pageM.container.textContent?.includes(
+					"1-Hop Neighborhood Graph (≤ 60 nodes)",
+				) ?? false,
+		);
+		const topTabs = Array.from(
+			pageM.container.querySelectorAll(
+				'[role="tablist"][aria-label="Stage 2 Views"] > button[role="tab"]',
+			),
+		).map((b) => b.textContent?.trim() ?? "");
+		expect(topTabs).toEqual([
+			"Ontology Explorer",
+			"Extracted Evidence",
+			"Draft Glossary & Holds",
+		]);
+		const activeInspectorGraph = pageM.container.querySelector(
+			'[role="tablist"][aria-label="Concept Inspector"] button[role="tab"][aria-selected="true"]',
+		);
+		expect(activeInspectorGraph?.textContent?.trim()).toBe(
+			"Focused Concept Graph",
+		);
+		expect(
+			pageM.container.querySelector(
+				'[aria-label="Focused Concept 1-Hop Neighborhood"]',
+			),
+		).toBeTruthy();
+		pageM.unmount();
 	});
 });

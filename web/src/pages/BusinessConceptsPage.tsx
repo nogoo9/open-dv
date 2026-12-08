@@ -1,19 +1,12 @@
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { api, parseProblemDetails } from "../api/client";
 import type {
 	ClarificationQuestion,
 	OntologyCommitReq,
-	OntologyConceptDetailResp,
 	OntologyValidateReq,
 	ProblemDetails,
 } from "../api/openapi";
 import { AskFiboDrawer } from "../components/AskFiboDrawer";
-import {
-	type BipartiteCanvasEdge,
-	type BipartiteCanvasNode,
-	BipartiteGraphCanvas,
-	extractIriTerminalLabel,
-} from "../components/BipartiteGraphCanvas";
 import { ColumnAccountabilityPanel } from "../components/ColumnAccountabilityPanel";
 import { ExtractedEvidenceTab } from "../components/ExtractedEvidenceTab";
 import { HoldActionBanner } from "../components/HoldActionBanner";
@@ -33,7 +26,7 @@ import {
 	useProjectStore,
 } from "../store/projectStore";
 
-type ConceptsTab = "explorer" | "evidence" | "graph" | "holds";
+type ConceptsTab = "explorer" | "evidence" | "holds";
 
 export function BusinessConceptsPage() {
 	const proj = useProjectStore((s) => s.activeProject);
@@ -63,13 +56,11 @@ export function BusinessConceptsPage() {
 		new URL(currentUrl, "http://localhost").search,
 	);
 	const rawTab = route.query.get("tab") ?? "explorer";
+	const wantsFocusedGraph = rawTab === "graph";
 	const activeTab: ConceptsTab =
-		rawTab === "evidence" || rawTab === "graph" || rawTab === "holds"
-			? rawTab
-			: "explorer";
+		rawTab === "evidence" || rawTab === "holds" ? rawTab : "explorer";
 
 	const [selectedUri, setSelectedUri] = useState<string | null>(null);
-	const [detail, setDetail] = useState<OntologyConceptDetailResp | null>(null);
 	const [fiboOpen, setFiboOpen] = useState(false);
 	const [busy, setBusy] = useState(false);
 	const [rationale, setRationale] = useState(
@@ -203,68 +194,6 @@ export function BusinessConceptsPage() {
 			setBusy(false);
 		}
 	};
-
-	const graphSlice = useMemo(() => {
-		const nodes: BipartiteCanvasNode[] = [];
-		const edges: BipartiteCanvasEdge[] = [];
-		if (!detail) return { nodes, edges };
-		nodes.push({
-			id: detail.summary.concept_uri,
-			type: "bipartite",
-			position: { x: 0, y: 0 },
-			data: {
-				label: detail.summary.concept_name,
-				iri: detail.summary.concept_uri,
-				kind: detail.summary.is_locked ? "concept_locked" : "concept_default",
-				badge: detail.summary.key_tier,
-			},
-		});
-		for (const uri of (detail.neighbor_uris ?? []).slice(0, 30)) {
-			nodes.push({
-				id: uri,
-				type: "bipartite",
-				position: { x: 0, y: 0 },
-				data: {
-					label: extractIriTerminalLabel(uri),
-					iri: uri,
-					kind: "concept_a2",
-				},
-			});
-			edges.push({
-				id: `e-${detail.summary.concept_uri}-${uri}`,
-				source: detail.summary.concept_uri,
-				target: uri,
-			});
-		}
-		const byTable = new Map<string, string[]>();
-		for (const b of detail.table_bindings ?? []) {
-			const cols = byTable.get(b.table_id) ?? [];
-			if (!cols.includes(b.col_name)) cols.push(b.col_name);
-			byTable.set(b.table_id, cols);
-		}
-		for (const [tableId, cols] of Array.from(byTable.entries()).slice(0, 28)) {
-			const tid = `tbl:${tableId}`;
-			const firstCol = cols[0] ?? "";
-			const extraCount = cols.length - 1;
-			const edgeLabel =
-				extraCount > 0
-					? `${firstCol} (+${extraCount} col${extraCount === 1 ? "" : "s"})`
-					: firstCol;
-			nodes.push({
-				id: tid,
-				type: "bipartite",
-				position: { x: 0, y: 0 },
-				data: { label: tableId, kind: "bronze", badge: edgeLabel },
-			});
-			edges.push({
-				id: `eb-${tid}-${detail.summary.concept_uri}`,
-				source: tid,
-				target: detail.summary.concept_uri,
-				label: edgeLabel,
-			});
-		}
-		return { nodes: nodes.slice(0, 60), edges };
-	}, [detail]);
 
 	if (!proj)
 		return <p className="text-muted">Select or create a project first.</p>;
@@ -406,7 +335,6 @@ export function BusinessConceptsPage() {
 					[
 						["explorer", "Ontology Explorer"],
 						["evidence", "Extracted Evidence"],
-						["graph", "Focused Concept Graph"],
 						["holds", "Draft Glossary & Holds"],
 					] as const
 				).map(([id, label]) => (
@@ -436,38 +364,11 @@ export function BusinessConceptsPage() {
 					projectId={pid}
 					selectedUri={selectedUri}
 					onSelectUri={setSelectedUri}
-					onDetailLoaded={setDetail}
+					initialInspectorTab={wantsFocusedGraph ? "graph" : undefined}
 				/>
 			)}
 
 			{activeTab === "evidence" && <ExtractedEvidenceTab projectId={pid} />}
-
-			{activeTab === "graph" && (
-				<section className="panel stack-sm">
-					<div className="row-between">
-						<h2 className="h2-serif">1-Hop Neighborhood Graph (≤ 60 nodes)</h2>
-						<span className="pill">
-							{graphSlice.nodes.length} nodes · {graphSlice.edges.length} edges
-						</span>
-					</div>
-					{graphSlice.nodes.length === 0 ? (
-						<p className="text-sm text-muted">
-							Select a concept in Ontology Explorer first to view its bounded
-							1-hop neighborhood.
-						</p>
-					) : (
-						<BipartiteGraphCanvas
-							nodes={graphSlice.nodes}
-							edges={graphSlice.edges}
-							selectedNodeId={selectedUri}
-							onSelectNode={(nid) => {
-								if (!nid.startsWith("tbl:")) setSelectedUri(nid);
-							}}
-							ariaLabel="Focused Concept 1-Hop Neighborhood"
-						/>
-					)}
-				</section>
-			)}
 
 			{activeTab === "holds" && (
 				<div className="stack-md">
