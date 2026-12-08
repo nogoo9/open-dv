@@ -42,6 +42,7 @@ _V1_V5_RULE_CATALOG: tuple[tuple[ScorecardGateId, str, str], ...] = (
     ("V2", "DV-COL-004", "Hash-diff recipe canonical ordering"),
     ("V2", "DV-COL-005", "BKCC collision scope policy compliance"),
     ("V2", "DV-COL-006", "Hub surrogate/natural key tier enforcement"),
+    ("V2", "DV-COL-007", "Satellite hash_diff case-preserving normalization"),
     ("V2", "DV-COL-008", "Link participant hash recipe completeness"),
     ("V2", "DV-COL-009", "Staging hash recipe & raw pass-through alignment"),
     ("V2", "DV-COL-010", "Reference table key determinism"),

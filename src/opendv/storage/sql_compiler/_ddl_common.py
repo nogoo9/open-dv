@@ -65,6 +65,10 @@ def qualify_name(
     """Return `<schema>.<physical_name>` honoring pre-qualified MartViewSpec names."""
     schema = ZONE_SCHEMAS[zone_id]
     if "." in logical_name and logical_name.split(".", 1)[0] in ZONE_SCHEMAS.values():
+        resolved = aliases.get(logical_name)
+        if resolved and "." in resolved:
+            phys_schema, phys_obj = resolved.split(".", 1)
+            return f"{quote_ident(phys_schema, dialect)}.{quote_ident(phys_obj, dialect)}"
         raw_schema, raw_obj = logical_name.split(".", 1)
         return (
             f"{quote_ident(alias_of(raw_schema, aliases), dialect)}."

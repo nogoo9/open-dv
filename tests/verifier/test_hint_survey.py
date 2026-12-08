@@ -604,8 +604,9 @@ def test_pagination_remaining_count_and_answered_suppression() -> None:
     all_qs, meta_all_none = survey_modeling_hints([prof], max_questions=None)
     all_qs_zero, meta_all_zero = survey_modeling_hints([prof], max_questions=0)
     total = meta_all_none["total_candidates"]
-    assert total == 7  # 1 P1 + 6 P4 (1 SURR + 5 ENUM)
+    assert total == 6  # 1 P1 + 5 P4 (1 SURR + 4 deduplicated ENUM across erp/crm orders)
     assert len(all_qs) == total
+    assert all_qs[1].question_id.startswith("Q-P4-SURR-")
     assert meta_all_none["returned_count"] == total
     assert meta_all_none["remaining_count"] == 0
     assert [q.question_id for q in all_qs_zero] == [q.question_id for q in all_qs]
@@ -614,24 +615,24 @@ def test_pagination_remaining_count_and_answered_suppression() -> None:
     page1, m1 = survey_modeling_hints([prof], max_questions=2, offset=0)
     page2, m2 = survey_modeling_hints([prof], max_questions=2, offset=2)
     page3, m3 = survey_modeling_hints([prof], max_questions=2, offset=4)
-    page4, m4 = survey_modeling_hints([prof], max_questions=2, offset=6)
+    page_tail, m_tail = survey_modeling_hints([prof], max_questions=2, offset=5)
     page_end, m_end = survey_modeling_hints([prof], max_questions=2, offset=total)
 
     assert m1 == {
         "total_candidates": total,
         "returned_count": 2,
         "offset": 0,
-        "remaining_count": 5,
+        "remaining_count": 4,
         "P1": 1,
         "P2": 0,
         "P3": 0,
-        "P4": 6,
+        "P4": 5,
     }
-    assert m2["returned_count"] == 2 and m2["remaining_count"] == 3
-    assert m3["returned_count"] == 2 and m3["remaining_count"] == 1
-    assert m4["returned_count"] == 1 and m4["remaining_count"] == 0
+    assert m2["returned_count"] == 2 and m2["remaining_count"] == 2
+    assert m3["returned_count"] == 2 and m3["remaining_count"] == 0
+    assert len(page_tail) == 1 and m_tail["returned_count"] == 1 and m_tail["remaining_count"] == 0
     assert page_end == [] and m_end["returned_count"] == 0 and m_end["remaining_count"] == 0
-    assert [q.question_id for q in (*page1, *page2, *page3, *page4)] == [
+    assert [q.question_id for q in (*page1, *page2, *page3)] == [
         q.question_id for q in all_qs
     ]
 

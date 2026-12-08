@@ -175,6 +175,15 @@ def test_visibility_endpoints_and_spa_security(tmp_path: Path) -> None:
     dyn_rows = [r for r in sc_before.json()["checks"] if r["gate"] == "V6"]
     assert all(r["status"] == "SKIPPED" for r in dyn_rows)
 
+    # Verify Gate V2 scorecard catalog includes DV-COL-007 (and excludes Gate V6 DV-AST-005)
+    sc_v2 = client.get("/api/v1/projects/proj-vis/vault/scorecard?gate=V2")
+    assert sc_v2.status_code == 200
+    v2_rows = {r["rule_id"]: r for r in sc_v2.json()["checks"]}
+    assert "DV-COL-007" in v2_rows
+    assert v2_rows["DV-COL-007"]["gate"] == "V2"
+    assert v2_rows["DV-COL-007"]["status"] == "PASS"
+    assert "DV-AST-005" not in {r["rule_id"] for r in sc_before.json()["checks"]}
+
     ver_resp = client.post("/api/v1/projects/proj-vis/vault/verify")
     assert ver_resp.status_code == 200
     sc_after = client.get("/api/v1/projects/proj-vis/vault/scorecard?gate=V6")

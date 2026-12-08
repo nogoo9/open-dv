@@ -5,19 +5,13 @@ Strictly Layer 2a: imports only opendv.models, duckdb, stdlib, and prover/compil
 
 from __future__ import annotations
 
-import hashlib
 from collections.abc import Mapping, Sequence
-from datetime import UTC, date, datetime, timedelta
-from decimal import Decimal
 from typing import Any
 
 import duckdb
 
 from opendv.models.diagnostics import RealDataCheckStatus, RealDataRuleResult
-from opendv.models.modeling_preferences import RemediationHint
-from opendv.models.pii_tokenizer import PII_TOKEN_RE
 from opendv.models.sources import ColumnProfile, SourceProfile
-from opendv.models.vault_ir import ArrayType, DecimalType, MapType, PortableLogicalType
 from opendv.models.vault_ir_certified import (
     CertifiedHubSpec,
     CertifiedLinkSpec,
@@ -26,8 +20,18 @@ from opendv.models.vault_ir_certified import (
 from opendv.storage.prover._batch_probes import exec_statements
 from opendv.storage.prover._dyn_sat_checks import (
     _sat_sem_and_where,
-    find_candidate_cdk,
     query_counterexamples,
+)
+from opendv.storage.prover._dyn_sat_hints import (
+    build_edge_rule_result as _edge_res,
+)
+from opendv.storage.prover._dyn_sat_hints import (
+    collect_rule_source_table_ids,
+    project_pii_token_for_type,
+    suggest_sat_004_remediation,
+)
+from opendv.storage.prover._dyn_sat_hints import (
+    make_rule_result as _rr,
 )
 from opendv.storage.prover._row_insert import (
     collect_downstream_cast_types,
@@ -50,44 +54,16 @@ from opendv.storage.sql_compiler.compiler import CompiledSqlBundle
 from opendv.storage.sql_compiler.dialect_hashing import zero_key_hex_sql
 
 
-def project_pii_token_for_type(val: Any, ltype: PortableLogicalType | str) -> Any:
-    """Map `<PII:16hex>` deterministically to a valid scalar matching unmodified IR type."""
-    if not isinstance(val, str) or not PII_TOKEN_RE.fullmatch(val):
-        return val
-    h = int.from_bytes(bytes.fromhex(val[5:21]), "big")
-    if ltype == "UTF8_STRING":
-        return val
-    if ltype == "INT32":
-        return 100_000 + (h % 2_000_000_000)
-    if ltype == "INT64":
-        return 100_000_000 + (h % 9_000_000_000_000)
-    if isinstance(ltype, DecimalType):
-        return Decimal(h % (10 ** min(ltype.precision, 12))).scaleb(-ltype.scale)
-    if ltype == "FLOAT64":
-        return float((h % 100_000) / 100.0)
-    if ltype == "DATE32":
-        return date(1970, 1, 1) + timedelta(days=h % 20_000)
-    if ltype == "TIMESTAMP_UTC_US":
-        return datetime(1970, 1, 1, tzinfo=UTC) + timedelta(seconds=h % 1_700_000_000)
-    if ltype == "BOOLEAN":
-        return bool(h & 1)
-    if ltype == "JSON_DOCUMENT":
-        return f'"{val}"'
-    if ltype == "FIXED_BINARY_32":
-        return hashlib.sha256(val.encode("utf-8")).digest()
-    if isinstance(ltype, ArrayType):
-        return [project_pii_token_for_type(val, ltype.element_type)]
-    if isinstance(ltype, MapType):
-        return {
-            project_pii_token_for_type(val, ltype.key_type): project_pii_token_for_type(
-                val, ltype.value_type
-            )
-        }
-    return val
-
-
 def _all_complete(tids: Sequence[str], flags: Mapping[str, bool]) -> bool:
     return bool(tids) and all(flags.get(t, False) is True for t in tids)
+
+
+def _rule_pass_status(
+    rule_tids: Sequence[str],
+    flags: Mapping[str, bool],
+    pass_st: RealDataCheckStatus = "PASS_SAMPLE_BOUNDED",
+) -> RealDataCheckStatus:
+    return "PASS_FULL" if (not rule_tids or _all_complete(rule_tids, flags)) else pass_st
 
 
 def _eval_004(
@@ -141,7 +117,7 @@ def _eval_004(
                 )
         if sat_dups or stg_dups:
             ce.extend({"rule_id": "DV-DYN-004", **r} for r in (sat_dups or stg_dups))
-            cdk = find_candidate_cdk(
+            fix_text, ce_hint = suggest_sat_004_remediation(
                 conn,
                 sat,
                 sf,
@@ -151,26 +127,9 @@ def _eval_004(
                 (bool(sat_dups), bool(stg_dups)),
                 profs.get(sat.source_table_id, {}),
             )
-            if cdk is not None:
-                hint = RemediationHint(
-                    gate="V6",
-                    rule_id="DV-DYN-004",
-                    entity_name=sat.sat_name,
-                    waivable=False,
-                    suggested_fix=(
-                        f"Promote {sat.sat_name} to sat_kind='MAS' with "
-                        f"child_dependent_keys=['{cdk}'] (restores uniqueness per {p_hk})."
-                    ),
-                )
-                hints.append(hint.suggested_fix)
-                ce.append(
-                    {
-                        "rule_id": "DV-DYN-004",
-                        "entity_name": sat.sat_name,
-                        "candidate_cdk": cdk,
-                        "remediation_hint": hint.suggested_fix,
-                    }
-                )
+            if fix_text is not None and ce_hint is not None:
+                hints.append(fix_text)
+                ce.append(ce_hint)
 
     if ce:
         detail = "Satellite duplicate parent_hk/load_dts detected on real rows." + (
@@ -178,38 +137,6 @@ def _eval_004(
         )
         return _rr("FAIL", detail, counts), ce
     return _rr(pass_st, "Satellite uniqueness verified across STANDARD/PII/EXT.", counts), []
-
-
-def _rr(
-    status: RealDataCheckStatus,
-    detail: str,
-    counts: dict[str, int],
-    consequence: str | None = None,
-) -> RealDataRuleResult:
-    return RealDataRuleResult(
-        status=status, detail=detail, table_row_counts=counts, consequence=consequence
-    )
-
-
-def _edge_res(
-    ex: int,
-    sk: int,
-    fl: int,
-    ok: bool,
-    pass_st: RealDataCheckStatus,
-    counts: dict[str, int],
-    label: str,
-    tag: str,
-    conseq: str,
-) -> RealDataRuleResult:
-    if fl > 0:
-        return _rr("FAIL", f"{label} failed on {fl}/{ex} edge(s) ({sk} skipped).", counts)
-    if sk > 0:
-        return _rr(
-            "SKIPPED_PARTIAL_SAMPLE", f"{ex} edge(s) passed ({tag}), {sk} skipped.", counts, conseq
-        )
-    st: RealDataCheckStatus = pass_st if ex == 0 else ("PASS_FULL" if ok else "PASS_SAMPLE_BOUNDED")
-    return _rr(st, f"All {ex} edge(s) passed ({tag}).", counts)
 
 
 def _eval_ri_gates(
@@ -227,14 +154,20 @@ def _eval_ri_gates(
     ce: list[dict[str, str | int | float | None]] = []
 
     d7_ex, d7_sk, d7_fl, d7_ok = 0, 0, 0, True
+    d7_verified: list[str] = []
+    d7_skipped: list[str] = []
+    d7_failed: set[str] = set()
     for lk in links.values():
         lf, hk = qualify_name(lk.zone_id, lk.link_name, aliases), lk.columns[0].name
         c_ok = _all_complete([sb.table_id for sb in lk.source_bindings], flags)
         for p in lk.participants:
             if (hub := hubs.get(p.hub_name)) is None:
                 continue
-            if not _all_complete([sb.table_id for sb in hub.source_bindings], flags):
+            edge_key = f"{lk.link_name}->{p.hub_name}"
+            h_ok = _all_complete([sb.table_id for sb in hub.source_bindings], flags)
+            if not h_ok:
                 d7_sk += 1
+                d7_skipped.append(edge_key)
                 continue
             d7_ex += 1
             d7_ok = d7_ok and c_ok
@@ -248,6 +181,7 @@ def _eval_ri_gates(
             )
             if orphans:
                 d7_fl += 1
+                d7_failed.add(edge_key)
                 hint = (
                     f"Link '{lk.link_name}' -> Hub '{p.hub_name}' ({p.fk_col_name}) has "
                     f"orphan FKs: bind every Link source table to Hub '{p.hub_name}' with "
@@ -264,7 +198,15 @@ def _eval_ri_gates(
                     }
                     for r in orphans
                 )
+            elif c_ok and h_ok:
+                d7_verified.append(edge_key)
+            else:
+                d7_skipped.append(edge_key)
 
+    d7_skipped_u = list(dict.fromkeys(d7_skipped))
+    d7_verified_u = [
+        e for e in dict.fromkeys(d7_verified) if e not in d7_failed and e not in d7_skipped_u
+    ]
     res007 = _edge_res(
         d7_ex,
         d7_sk,
@@ -275,9 +217,14 @@ def _eval_ri_gates(
         "DV-DYN-007 Link->Hub",
         "partial parent sample" if d7_sk else "Link->Hub",
         "Orphan Link FKs referencing unsampled parent Hub rows will only be caught in Step 7.",
+        verified_edges=d7_verified_u,
+        skipped_edges=d7_skipped_u,
     )
 
     d6_s, d6_c, d6_sk, d6_fl, d6_ok = 0, 0, 0, 0, True
+    d6_verified: list[str] = []
+    d6_skipped: list[str] = []
+    d6_failed: set[str] = set()
     for sat in ir.satellites:
         if sat.sat_name in excluded_sats:
             continue
@@ -290,9 +237,12 @@ def _eval_ri_gates(
             p_tids = [sb.table_id for sb in p_l.source_bindings]
         else:
             continue
+        edge_key = f"{sat.sat_name}->{sat.parent_name}"
+        sat_ok = flags.get(sat.source_table_id, False) is True
         is_same, p_ok = sat.source_table_id in set(p_tids), _all_complete(p_tids, flags)
         if not is_same and not p_ok:
             d6_sk += 1
+            d6_skipped.append(edge_key)
             continue
         pf = qualify_name(p_zone, p_name, aliases)
         sf, p_hk = qualify_name(sat.zone_id, sat.sat_name, aliases), sat.columns[0].name
@@ -305,6 +255,7 @@ def _eval_ri_gates(
         )
         if orphans:
             d6_fl += 1
+            d6_failed.add(edge_key)
             hint = (
                 f"Satellite '{sat.sat_name}' -> '{sat.parent_name}' has orphan parent keys: "
                 f"bind '{sat.source_table_id}' to '{sat.parent_name}' with matching BK/BKCC."
@@ -319,13 +270,22 @@ def _eval_ri_gates(
                 }
                 for r in orphans
             )
-        elif is_same:
-            d6_s += 1
-            d6_ok = d6_ok and (flags.get(sat.source_table_id, False) is True)
         else:
-            d6_c += 1
-            d6_ok = d6_ok and (flags.get(sat.source_table_id, False) is True) and p_ok
+            if is_same:
+                d6_s += 1
+                d6_ok = d6_ok and sat_ok
+            else:
+                d6_c += 1
+                d6_ok = d6_ok and sat_ok and p_ok
+            if sat_ok and p_ok:
+                d6_verified.append(edge_key)
+            else:
+                d6_skipped.append(edge_key)
 
+    d6_skipped_u = list(dict.fromkeys(d6_skipped))
+    d6_verified_u = [
+        e for e in dict.fromkeys(d6_verified) if e not in d6_failed and e not in d6_skipped_u
+    ]
     res006 = _edge_res(
         d6_s + d6_c,
         d6_sk,
@@ -336,6 +296,8 @@ def _eval_ri_gates(
         "DV-DYN-006 Satellite->Parent",
         f"{d6_s} same-source, {d6_c} cross-source",
         "Cross-source Satellite->Parent RI on partial samples is deferred to Step 7.",
+        verified_edges=d6_verified_u,
+        skipped_edges=d6_skipped_u,
     )
     return res006, res007, ce
 
@@ -409,9 +371,10 @@ def run_real_data_proof_pass(
         if _all_complete([b.source_table_id for b in ir.bronze_tables], flags)
         else "PASS_SAMPLE_BOUNDED"
     )
+    rule_tids = collect_rule_source_table_ids(ir)
     results: dict[str, RealDataRuleResult] = {
         rid: RealDataRuleResult(
-            status=pass_st if ok else "FAIL",
+            status=_rule_pass_status(rule_tids.get(rid, ()), flags, pass_st) if ok else "FAIL",
             detail=f"{rid} {'verified' if ok else 'failed'} on real rows.",
             table_row_counts=counts,
         )
@@ -426,7 +389,7 @@ def run_real_data_proof_pass(
         bundle.stg_hd_col_map,
         col_profs,
         pii_cols,
-        pass_st,
+        _rule_pass_status(rule_tids.get("DV-DYN-004", ()), flags, pass_st),
         counts,
     )
     planned_hubs, excluded_links, _ = planned_exclusion_sets(ir)

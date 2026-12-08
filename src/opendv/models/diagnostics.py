@@ -37,6 +37,8 @@ class RealDataRuleResult(StrictModel):
     detail: str
     table_row_counts: dict[str, int] = Field(default_factory=dict)
     consequence: str | None = None
+    verified_edges: list[str] = Field(default_factory=list)
+    skipped_edges: list[str] = Field(default_factory=list)
 
 
 class DocumentCitationRef(StrictModel):

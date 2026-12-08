@@ -413,3 +413,76 @@ def test_sample_rows_and_error_detail_filter_forbidden_jargon() -> None:
     )
     assert "Missing column account_id" in clean_err.plain_summary
     assert not contains_forbidden_jargon(clean_err.plain_summary)
+
+    # Issue #265 Gap 9 rules DV-COL-007 (V2) & DV-AST-005 (V6) are masked in Guided UI
+    assert contains_forbidden_jargon("DV-COL-007")
+    assert contains_forbidden_jargon("DV-AST-005")
+    for rule_code in ("DV-COL-007", "DV-AST-005"):
+        err_tr = translator.translate_error_code(
+            ErrorCode.VERIFICATION_GATE_FAILED,
+            detail=f"Blocked by {rule_code}",
+        )
+        assert rule_code not in err_tr.plain_summary
+        assert not contains_forbidden_jargon(err_tr.plain_summary)
+
+    q_gap9 = translator.translate_clarification_question(
+        ClarificationQuestion(
+            question_id="q-gap9",
+            concept_name="Account",
+            title="Fix DV-COL-007 case folding",
+            prompt="View failed DV-AST-005 window partitioning.",
+            sample_rows=["Account 1001", "DV-COL-007: UPPER(email)", "DV-AST-005: LEAD()"],
+            impact_if_locked="Fails DV-AST-005 in Gate V6.",
+            recommended_answer="Use DV-COL-007 safe expression",
+        )
+    )
+    assert q_gap9.sample_rows == ["Account 1001"]
+    assert not contains_forbidden_jargon(q_gap9.title)
+    assert not contains_forbidden_jargon(q_gap9.prompt)
+    assert not contains_forbidden_jargon(q_gap9.impact_if_locked)
+    assert q_gap9.recommended_answer is not None and not contains_forbidden_jargon(
+        q_gap9.recommended_answer
+    )
+
+    gap9_view = translator.translate_run_view(
+        RunStateResp(
+            run_id="run-gap9",
+            step="step6",
+            status="UNCERTIFIED_DRAFT",
+            policy="strict",
+            phase="S6-04",
+            attempt=1,
+            budget_turns_used=2,
+            budget_tokens_used=1500,
+        ),
+        certified_ir=_sample_certified_ir(),
+        diagnostics=[
+            VerifierDiagnostic(
+                gate="V2",
+                rule_id="DV-COL-007",
+                severity="ERROR",
+                entity_name="sat_account_pii",
+                waivable=False,
+                message="DV-COL-007 case-folding in SAT_HASH_DIFF.",
+            ),
+            VerifierDiagnostic(
+                gate="V6",
+                rule_id="DV-AST-005",
+                severity="BLOCKER",
+                entity_name="esat_account",
+                waivable=False,
+                message="DV-AST-005 ESAT PARTITION BY mismatch.",
+            ),
+        ],
+        v7_verdict=SemanticCriticVerdict(
+            score=72,
+            findings=["Resolve DV-COL-007 and DV-AST-005 violations before sealing."],
+        ),
+    )
+    assert gap9_view.v6b_waiver_targets == {}
+    assert gap9_view.technical_drawer["diagnostic_codes"] == [
+        "V2:DV-COL-007:sat_account_pii",
+        "V6:DV-AST-005:esat_account",
+    ]
+    assert "2 core verification check(s) need attention." in gap9_view.readiness_brief.blocked_reasons
+    _assert_guided_view_jargon_free(gap9_view)

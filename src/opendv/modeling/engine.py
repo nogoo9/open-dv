@@ -275,6 +275,7 @@ async def model_vault(
         draft_ir=request.resume.resumed_draft_ir,
         answered_question_ids=answered_qids,
         fk_turnover_by_table=ctx.base_ctx.fk_turnover_by_table,
+        modeling_preferences=request.modeling_preferences,
         max_questions=request.modeling_preferences.max_survey_questions or 5,
     )
     ctx.telemetry["survey_counts"] = survey_counts

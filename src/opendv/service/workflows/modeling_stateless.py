@@ -110,6 +110,7 @@ def profile_sources_stateless(
     offset: int = 0,
     answered_question_ids: Sequence[str] = (),
     fk_turnover_by_table: Mapping[str, Mapping[str, float]] | None = None,
+    modeling_preferences: ModelingPreferences | None = None,
     sidecar_paths: Sequence[SidecarInput] = (),
     include_catalog_comments: bool = False,
     workspace_root: Path | str | None = None,
@@ -260,6 +261,7 @@ def profile_sources_stateless(
         source_rows_by_table=rows_by_table,
         answered_question_ids=answered_question_ids,
         fk_turnover_by_table=fk_turnover_by_table,
+        modeling_preferences=modeling_preferences or ModelingPreferences(),
         max_questions=max_questions,
         offset=offset,
     )
