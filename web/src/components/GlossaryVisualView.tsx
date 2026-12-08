@@ -1,13 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { GlossaryPatchOp } from "../api/openapi";
+import { GlossaryCardPanel, PatchOperationCard } from "./GlossaryVisualCards";
 import { YamlCodeEditor } from "./YamlCodeEditor";
 import {
-	type GlossaryCardGroup,
+	GLOSSARY_CARDS_PER_PAGE,
+	GLOSSARY_PATCHES_PER_PAGE,
 	type GlossaryCardKind,
 	type GlossaryLkgState,
-	type GlossaryTermItem,
+	LARGE_GLOSSARY_AUTO_COLLAPSE_TERMS,
 	MAX_GLOSSARY_MANUAL_SYNC_BYTES,
-	type PatchOpSummary,
+	filterGlossaryCards,
 	getUtf8ByteLength,
 	reconcileGlossaryLkg,
 	summarizePatchOperations,
@@ -25,242 +27,13 @@ export interface GlossaryVisualViewProps {
 
 const DEBOUNCE_MS = 280;
 
-const CARD_BADGE_CLASS: Record<GlossaryCardKind, string> = {
-	entity: "pill pill-dark",
-	event: "pill pill-warn",
-	party_role: "pill pill-sal",
-	agreement: "pill pill-ok",
-	unassigned: "pill",
-};
-
-function GlossaryChildRow({
-	category,
-	item,
-	onJumpToLine,
-}: {
-	category: "identifier" | "attribute" | "code" | "relationship";
-	item: GlossaryTermItem;
-	onJumpToLine: (line: number) => void;
-}) {
-	return (
-		<button
-			type="button"
-			className="card-subtle stack-xs"
-			onClick={() => onJumpToLine(item.startLine)}
-			style={{
-				width: "100%",
-				textAlign: "left",
-				cursor: "pointer",
-				padding: "8px 10px",
-				border: "1px solid var(--hairline-soft)",
-			}}
-		>
-			<div className="row-between">
-				<div className="row gap-sm">
-					<strong className="text-sm">{item.label}</strong>
-					<span className="mono text-xs text-muted">{item.termId}</span>
-					{category === "identifier" && item.identifierScope && (
-						<span className="pill">{item.identifierScope}</span>
-					)}
-					{category === "attribute" && item.expectedType && (
-						<span className="pill">{item.expectedType}</span>
-					)}
-					{item.piiCategoryHint && (
-						<span className="pill pill-pii">PII: {item.piiCategoryHint}</span>
-					)}
-					{category === "relationship" && item.targetEntity && (
-						<span className="pill pill-sal">→ {item.targetEntity}</span>
-					)}
-					{category === "relationship" && item.playedBy && (
-						<span className="pill">played by {item.playedBy}</span>
-					)}
-				</div>
-				<span className="mono text-xs text-muted">L{item.startLine}</span>
-			</div>
-
-			{item.definition && (
-				<span className="text-sm text-muted">{item.definition}</span>
-			)}
-
-			{category === "identifier" && item.pattern && (
-				<div className="row gap-sm">
-					<span className="text-xs text-muted">Pattern:</span>
-					<code className="mono text-xs">{item.pattern}</code>
-				</div>
-			)}
-
-			{category === "code" && item.allowedValues.length > 0 && (
-				<div className="row gap-sm">
-					{item.allowedValues.map((val) => (
-						<span key={val} className="pill mono">
-							{val}
-						</span>
-					))}
-				</div>
-			)}
-		</button>
-	);
-}
-
-function GlossaryCardPanel({
-	card,
-	onJumpToLine,
-}: {
-	card: GlossaryCardGroup;
-	onJumpToLine: (line: number) => void;
-}) {
-	const sections: {
-		key: "identifier" | "attribute" | "code" | "relationship";
-		heading: string;
-		items: GlossaryTermItem[];
-	}[] = [
-		{ key: "identifier", heading: "Identifiers", items: card.identifiers },
-		{ key: "attribute", heading: "Attributes", items: card.attributes },
-		{ key: "code", heading: "Codes", items: card.codes },
-		{
-			key: "relationship",
-			heading: "Relationships",
-			items: card.relationships,
-		},
-	];
-
-	return (
-		<article className="card stack-sm" data-card-kind={card.cardKind}>
-			<button
-				type="button"
-				onClick={() => onJumpToLine(card.startLine)}
-				className="stack-xs"
-				style={{
-					width: "100%",
-					textAlign: "left",
-					background: "transparent",
-					border: 0,
-					padding: 0,
-					cursor: "pointer",
-					color: "inherit",
-				}}
-			>
-				<div className="row-between">
-					<div className="row gap-sm">
-						<span className={CARD_BADGE_CLASS[card.cardKind]}>
-							{card.kindLabel}
-						</span>
-						<h3 className="h3" style={{ margin: 0 }}>
-							{card.title}
-						</h3>
-						{card.term && (
-							<span className="mono text-xs text-muted">
-								{card.term.termId}
-							</span>
-						)}
-					</div>
-					<span className="mono text-xs text-muted">Line {card.startLine}</span>
-				</div>
-				{card.definition && (
-					<p className="text-sm text-muted" style={{ margin: 0 }}>
-						{card.definition}
-					</p>
-				)}
-				{(card.aliases.length > 0 || card.parent || card.playedBy) && (
-					<div className="row gap-sm">
-						{card.parent && <span className="pill">Parent: {card.parent}</span>}
-						{card.playedBy && (
-							<span className="pill">Played by: {card.playedBy}</span>
-						)}
-						{card.aliases.map((alias) => (
-							<span key={alias} className="pill">
-								aka {alias}
-							</span>
-						))}
-					</div>
-				)}
-			</button>
-
-			{sections.map((sec) =>
-				sec.items.length > 0 ? (
-					<div key={sec.key} className="stack-xs">
-						<span className="text-xs font-semibold text-muted">
-							{sec.heading} ({sec.items.length})
-						</span>
-						<div className="stack-xs">
-							{sec.items.map((item) => (
-								<GlossaryChildRow
-									key={item.termId}
-									category={sec.key}
-									item={item}
-									onJumpToLine={onJumpToLine}
-								/>
-							))}
-						</div>
-					</div>
-				) : null,
-			)}
-		</article>
-	);
-}
-
-function PatchOperationCard({
-	summary,
-	onJumpToLine,
-}: {
-	summary: PatchOpSummary;
-	onJumpToLine: (line: number) => void;
-}) {
-	const clickable = summary.startLine !== null;
-	return (
-		<article className="card-subtle stack-xs">
-			<div className="row-between">
-				<div className="row gap-sm">
-					<span className="pill pill-warn">{summary.opLabel}</span>
-					<strong>{summary.label}</strong>
-					<span className="mono text-xs text-muted">{summary.termId}</span>
-					{summary.kindLabel && (
-						<span className="pill">{summary.kindLabel}</span>
-					)}
-					{summary.piiCategoryHint && (
-						<span className="pill pill-pii">
-							PII: {summary.piiCategoryHint}
-						</span>
-					)}
-				</div>
-				{clickable && summary.startLine !== null && (
-					<button
-						type="button"
-						className="btn btn-sm"
-						onClick={() => onJumpToLine(summary.startLine as number)}
-					>
-						Line {summary.startLine} →
-					</button>
-				)}
-			</div>
-			{summary.definition && (
-				<p className="text-sm text-muted" style={{ margin: 0 }}>
-					{summary.definition}
-				</p>
-			)}
-			{summary.aliases.length > 0 && (
-				<div className="row gap-sm">
-					<span className="text-xs text-muted">Aliases:</span>
-					{summary.aliases.map((a) => (
-						<span key={a} className="pill">
-							+ {a}
-						</span>
-					))}
-				</div>
-			)}
-			{summary.allowedValues.length > 0 && (
-				<div className="row gap-sm">
-					<span className="text-xs text-muted">Allowed Values:</span>
-					{summary.allowedValues.map((v) => (
-						<span key={v} className="pill mono">
-							+ {v}
-						</span>
-					))}
-				</div>
-			)}
-		</article>
-	);
-}
+const KIND_ORDER: readonly { kind: GlossaryCardKind; label: string }[] = [
+	{ kind: "entity", label: "Entity" },
+	{ kind: "event", label: "Event" },
+	{ kind: "party_role", label: "Party Role" },
+	{ kind: "agreement", label: "Agreement" },
+	{ kind: "unassigned", label: "Unassigned" },
+];
 
 export function GlossaryVisualView({
 	yamlText,
@@ -291,6 +64,13 @@ export function GlossaryVisualView({
 				},
 	);
 	const [showMergedPreview, setShowMergedPreview] = useState(false);
+	const [query, setQuery] = useState("");
+	const [kindFilter, setKindFilter] = useState<GlossaryCardKind | "">("");
+	const [cardPage, setCardPage] = useState(0);
+	const [patchPage, setPatchPage] = useState(0);
+	const [expandedOverrides, setExpandedOverrides] = useState<
+		Record<string, boolean>
+	>({});
 	const mountedRef = useRef(false);
 
 	useEffect(() => {
@@ -317,9 +97,72 @@ export function GlossaryVisualView({
 
 	const isPatchMode = draftKind === "patch";
 	const effectiveMergedYaml = mergedPreviewYaml ?? yamlText;
-	const allCards = parsed.unassigned
-		? [...parsed.cards, parsed.unassigned]
-		: parsed.cards;
+	const allCards = useMemo(
+		() =>
+			parsed.unassigned ? [...parsed.cards, parsed.unassigned] : parsed.cards,
+		[parsed],
+	);
+	const filteredCards = useMemo(
+		() => filterGlossaryCards(allCards, query, kindFilter),
+		[allCards, query, kindFilter],
+	);
+	const kindCounts = useMemo(() => {
+		const counts = new Map<GlossaryCardKind, number>();
+		for (const c of allCards) {
+			counts.set(c.cardKind, (counts.get(c.cardKind) ?? 0) + 1);
+		}
+		return KIND_ORDER.map((k) => ({
+			...k,
+			count: counts.get(k.kind) ?? 0,
+		})).filter((k) => k.count > 0);
+	}, [allCards]);
+
+	const defaultExpanded =
+		parsed.totalTerms <= LARGE_GLOSSARY_AUTO_COLLAPSE_TERMS ||
+		query.trim().length > 0;
+	const isCardExpanded = (cardId: string) =>
+		expandedOverrides[cardId] ?? defaultExpanded;
+
+	const totalCardPages = Math.max(
+		1,
+		Math.ceil(filteredCards.length / GLOSSARY_CARDS_PER_PAGE),
+	);
+	const safeCardPage = Math.min(cardPage, totalCardPages - 1);
+	const cardStartIdx = safeCardPage * GLOSSARY_CARDS_PER_PAGE;
+	const pagedCards = filteredCards.slice(
+		cardStartIdx,
+		cardStartIdx + GLOSSARY_CARDS_PER_PAGE,
+	);
+	const hasCollapsibleOnPage = pagedCards.some(
+		(c) =>
+			c.identifiers.length +
+				c.attributes.length +
+				c.codes.length +
+				c.relationships.length >
+			0,
+	);
+	const allPagedExpanded =
+		pagedCards.length > 0 && pagedCards.every((c) => isCardExpanded(c.cardId));
+
+	const togglePageExpand = () => {
+		const target = !allPagedExpanded;
+		setExpandedOverrides((prev) => {
+			const next = { ...prev };
+			for (const c of pagedCards) next[c.cardId] = target;
+			return next;
+		});
+	};
+
+	const totalPatchPages = Math.max(
+		1,
+		Math.ceil(patchSummaries.length / GLOSSARY_PATCHES_PER_PAGE),
+	);
+	const safePatchPage = Math.min(patchPage, totalPatchPages - 1);
+	const patchStartIdx = safePatchPage * GLOSSARY_PATCHES_PER_PAGE;
+	const pagedPatches = patchSummaries.slice(
+		patchStartIdx,
+		patchStartIdx + GLOSSARY_PATCHES_PER_PAGE,
+	);
 
 	return (
 		<section
@@ -332,6 +175,11 @@ export function GlossaryVisualView({
 				</span>
 				<div className="row gap-sm">
 					<span className="pill">{parsed.totalTerms} terms</span>
+					{byteLength >= 10 * 1024 && (
+						<span className="pill mono">
+							{Math.round(byteLength / 1024)} KiB
+						</span>
+					)}
 					{onSwitchToYaml && (
 						<fieldset
 							className="glossary-mobile-toggle row gap-sm"
@@ -389,75 +237,203 @@ export function GlossaryVisualView({
 				</output>
 			)}
 
-			{isPatchMode && (
-				<div className="stack-sm">
-					<div className="row-between">
-						<span className="text-sm font-semibold">
-							Proposed Incremental Changes ({patchSummaries.length})
-						</span>
-						<button
-							type="button"
-							className="btn btn-sm"
-							aria-pressed={showMergedPreview}
-							onClick={() => setShowMergedPreview((v) => !v)}
-						>
-							{showMergedPreview
-								? "Hide Merged YAML Preview"
-								: "Inspect Merged YAML Preview"}
-						</button>
+			{allCards.length > 0 && (
+				<div className="stack-xs">
+					<div className="row gap-sm" style={{ flexWrap: "wrap" }}>
+						<input
+							type="search"
+							className="input"
+							style={{ flex: "1 1 200px" }}
+							aria-label="Filter glossary terms"
+							placeholder="Filter terms, aliases, definitions..."
+							value={query}
+							onChange={(e) => {
+								setQuery(e.target.value);
+								setCardPage(0);
+							}}
+						/>
+						{(parsed.totalTerms > LARGE_GLOSSARY_AUTO_COLLAPSE_TERMS ||
+							hasCollapsibleOnPage) &&
+							pagedCards.length > 0 && (
+								<button
+									type="button"
+									className="btn btn-sm"
+									onClick={togglePageExpand}
+								>
+									{allPagedExpanded ? "Collapse Page" : "Expand Page"}
+								</button>
+							)}
 					</div>
-
-					{patchSummaries.length > 0 ? (
-						<div className="stack-xs">
-							{patchSummaries.map((summary) => (
-								<PatchOperationCard
-									key={`${summary.index}-${summary.op}-${summary.termId}`}
-									summary={summary}
-									onJumpToLine={onJumpToLine}
-								/>
+					{kindCounts.length > 1 && (
+						<div className="row gap-sm" style={{ flexWrap: "wrap" }}>
+							<button
+								type="button"
+								className="zone-chip"
+								aria-pressed={kindFilter === ""}
+								onClick={() => {
+									setKindFilter("");
+									setCardPage(0);
+								}}
+							>
+								All ({allCards.length})
+							</button>
+							{kindCounts.map((kc) => (
+								<button
+									key={kc.kind}
+									type="button"
+									className="zone-chip"
+									aria-pressed={kindFilter === kc.kind}
+									onClick={() => {
+										setKindFilter(kc.kind);
+										setCardPage(0);
+									}}
+								>
+									{kc.label} ({kc.count})
+								</button>
 							))}
 						</div>
-					) : (
-						<p className="text-sm text-muted" style={{ margin: 0 }}>
-							No structured patch operations listed; inspect the merged glossary
-							cards below.
-						</p>
 					)}
+				</div>
+			)}
 
-					{showMergedPreview && (
-						<div className="stack-xs">
-							<span className="text-xs font-semibold text-muted">
-								Full Merged Glossary Preview
+			<div className="glossary-visual-scroll stack-sm">
+				{isPatchMode && (
+					<div className="stack-sm">
+						<div className="row-between">
+							<span className="text-sm font-semibold">
+								Proposed Incremental Changes ({patchSummaries.length})
 							</span>
-							<YamlCodeEditor
-								readOnly
-								value={effectiveMergedYaml}
-								ariaLabel="Full merged glossary YAML preview"
-								minHeight="220px"
-							/>
+							<button
+								type="button"
+								className="btn btn-sm"
+								aria-pressed={showMergedPreview}
+								onClick={() => setShowMergedPreview((v) => !v)}
+							>
+								{showMergedPreview
+									? "Hide Merged YAML Preview"
+									: "Inspect Merged YAML Preview"}
+							</button>
 						</div>
-					)}
-				</div>
-			)}
 
-			{allCards.length > 0 ? (
-				<div className="stack-sm">
-					{allCards.map((card) => (
-						<GlossaryCardPanel
-							key={card.cardId}
-							card={card}
-							onJumpToLine={onJumpToLine}
-						/>
-					))}
-				</div>
-			) : (
-				!isPatchMode && (
-					<div className="card-subtle text-sm text-muted">
-						No glossary terms parsed yet. Add entries under{" "}
-						<code className="mono">terms:</code> to see structured cards.
+						{pagedPatches.length > 0 ? (
+							<div className="stack-xs">
+								{pagedPatches.map((summary) => (
+									<PatchOperationCard
+										key={`${summary.index}-${summary.op}-${summary.termId}`}
+										summary={summary}
+										onJumpToLine={onJumpToLine}
+									/>
+								))}
+								{patchSummaries.length > GLOSSARY_PATCHES_PER_PAGE && (
+									<div className="row-between">
+										<button
+											type="button"
+											className="btn btn-sm"
+											disabled={safePatchPage === 0}
+											onClick={() => setPatchPage((p) => Math.max(0, p - 1))}
+										>
+											Prev
+										</button>
+										<span className="text-xs text-muted">
+											Showing {patchStartIdx + 1}–
+											{patchStartIdx + pagedPatches.length} of{" "}
+											{patchSummaries.length} updates
+										</span>
+										<button
+											type="button"
+											className="btn btn-sm"
+											disabled={safePatchPage + 1 >= totalPatchPages}
+											onClick={() =>
+												setPatchPage((p) =>
+													Math.min(totalPatchPages - 1, p + 1),
+												)
+											}
+										>
+											Next
+										</button>
+									</div>
+								)}
+							</div>
+						) : (
+							<p className="text-sm text-muted" style={{ margin: 0 }}>
+								No structured patch operations listed; inspect the merged
+								glossary cards below.
+							</p>
+						)}
+
+						{showMergedPreview && (
+							<div className="stack-xs">
+								<span className="text-xs font-semibold text-muted">
+									Full Merged Glossary Preview
+								</span>
+								<YamlCodeEditor
+									readOnly
+									value={effectiveMergedYaml}
+									ariaLabel="Full merged glossary YAML preview"
+									minHeight="220px"
+									maxHeight="320px"
+								/>
+							</div>
+						)}
 					</div>
-				)
-			)}
+				)}
+
+				{pagedCards.length > 0 ? (
+					<div className="stack-sm">
+						{pagedCards.map((card) => (
+							<GlossaryCardPanel
+								key={card.cardId}
+								card={card}
+								expanded={isCardExpanded(card.cardId)}
+								onToggleExpand={() =>
+									setExpandedOverrides((prev) => ({
+										...prev,
+										[card.cardId]: !isCardExpanded(card.cardId),
+									}))
+								}
+								onJumpToLine={onJumpToLine}
+							/>
+						))}
+						{filteredCards.length > GLOSSARY_CARDS_PER_PAGE && (
+							<div className="row-between">
+								<button
+									type="button"
+									className="btn btn-sm"
+									disabled={safeCardPage === 0}
+									onClick={() => setCardPage((p) => Math.max(0, p - 1))}
+								>
+									Prev
+								</button>
+								<span className="text-xs text-muted">
+									Showing {cardStartIdx + 1}–{cardStartIdx + pagedCards.length}{" "}
+									of {filteredCards.length} cards
+								</span>
+								<button
+									type="button"
+									className="btn btn-sm"
+									disabled={safeCardPage + 1 >= totalCardPages}
+									onClick={() =>
+										setCardPage((p) => Math.min(totalCardPages - 1, p + 1))
+									}
+								>
+									Next
+								</button>
+							</div>
+						)}
+					</div>
+				) : allCards.length > 0 ? (
+					<div className="card-subtle text-sm text-muted">
+						No glossary terms match "{query || kindFilter}".
+					</div>
+				) : (
+					!isPatchMode && (
+						<div className="card-subtle text-sm text-muted">
+							No glossary terms parsed yet. Add entries under{" "}
+							<code className="mono">terms:</code> to see structured cards.
+						</div>
+					)
+				)}
+			</div>
 		</section>
 	);
 }

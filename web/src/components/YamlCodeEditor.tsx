@@ -11,6 +11,7 @@ export interface YamlCodeEditorProps {
 	ariaLabel: string;
 	onSave?: () => void;
 	minHeight?: string;
+	maxHeight?: string;
 	id?: string;
 	className?: string;
 }
@@ -49,6 +50,7 @@ export function YamlCodeEditor({
 	ariaLabel,
 	onSave,
 	minHeight = "320px",
+	maxHeight,
 	id,
 	className,
 }: YamlCodeEditorProps) {
@@ -71,6 +73,8 @@ export function YamlCodeEditor({
 	onSaveRef.current = onSave;
 	const minHeightRef = useRef(minHeight);
 	minHeightRef.current = minHeight;
+	const maxHeightRef = useRef(maxHeight);
+	maxHeightRef.current = maxHeight;
 
 	useEffect(() => {
 		if (!canMountCodeMirror()) return;
@@ -199,10 +203,16 @@ export function YamlCodeEditor({
 							borderRadius: "var(--radius-md, 8px)",
 							border: "1px solid #33312d",
 							minHeight: minHeightRef.current,
+							...(maxHeightRef.current
+								? { maxHeight: maxHeightRef.current }
+								: {}),
 						},
 						".cm-scroller": {
 							overflow: "auto",
 							minHeight: minHeightRef.current,
+							...(maxHeightRef.current
+								? { maxHeight: maxHeightRef.current }
+								: {}),
 							fontFamily: "inherit",
 						},
 						".cm-content": {
@@ -484,6 +494,7 @@ export function YamlCodeEditor({
 						className="code-block mono"
 						style={{
 							minHeight,
+							...(maxHeight ? { maxHeight, overflowY: "auto" as const } : {}),
 							margin: 0,
 							background: "#181715",
 							color: "#faf9f5",
@@ -520,6 +531,7 @@ export function YamlCodeEditor({
 						style={{
 							width: "100%",
 							minHeight,
+							...(maxHeight ? { maxHeight, overflowY: "auto" as const } : {}),
 							padding: "12px",
 							border: "1px solid #33312d",
 							borderRadius: "var(--radius-md, 8px)",

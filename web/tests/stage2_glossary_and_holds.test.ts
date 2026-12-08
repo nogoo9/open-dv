@@ -78,7 +78,10 @@ const {
 	useProjectStore,
 } = await import("../src/store/projectStore");
 const {
+	GLOSSARY_CARDS_PER_PAGE,
+	LARGE_GLOSSARY_AUTO_COLLAPSE_TERMS,
 	MAX_GLOSSARY_MANUAL_SYNC_BYTES,
+	MAX_INLINE_ALLOWED_VALUES,
 	getUtf8ByteLength,
 	parseGlossaryYaml,
 	reconcileGlossaryLkg,
@@ -1071,5 +1074,129 @@ describe("Stage 2 Glossary, Holds, CodeMirror Guard & Telemetry", () => {
 		);
 		expect(findBtn(m.container, "Bootstrap Glossary Draft")).toBeUndefined();
 		m.unmount();
+	});
+
+	test("Large glossary scaling: zero-alloc UTF-8 byte counter, auto-collapse (>40 terms), 25-card pagination, search, kind filter, 8-chip cap, and YamlCodeEditor maxHeight", () => {
+		// 1. Zero-allocation UTF-8 byte length parity across ASCII, accented Latin, CJK & emoji
+		const samples = ["", "version: 1\nterms: {}\n", "café — 資産管理 📊🔐"];
+		for (const s of samples) {
+			expect(getUtf8ByteLength(s)).toBe(new TextEncoder().encode(s).byteLength);
+		}
+
+		// 2. Build a 60-entity / 180-term glossary (>40 terms, >25 cards) + 15 allowed_values on code term 0
+		expect(LARGE_GLOSSARY_AUTO_COLLAPSE_TERMS).toBe(40);
+		expect(GLOSSARY_CARDS_PER_PAGE).toBe(25);
+		expect(MAX_INLINE_ALLOWED_VALUES).toBe(8);
+		const lines: string[] = ["version: 1", "terms:"];
+		const manyCodes = Array.from({ length: 15 }, (_, i) => `CODE_${i + 1}`);
+		for (let i = 0; i < 60; i++) {
+			const eId = `entity_${i}`;
+			const isSpecial = i === 42;
+			const kind = i === 0 ? "agreement" : "entity";
+			lines.push(`  ${eId}:`);
+			lines.push(`    kind: ${kind}`);
+			lines.push(`    label: Entity ${i}`);
+			lines.push(`    definition: Definition for ${eId}`);
+			lines.push(`  attr_${i}:`);
+			lines.push("    kind: attribute");
+			lines.push(
+				`    label: ${isSpecial ? "Special Sovereign Attr" : `Attr ${i}`}`,
+			);
+			lines.push(`    domain_entity: ${eId}`);
+			lines.push(
+				`    definition: ${isSpecial ? "Special cross-border yield attribute" : `Attr def ${i}`}`,
+			);
+			lines.push(`  code_${i}:`);
+			lines.push("    kind: code");
+			lines.push(`    label: Code ${i}`);
+			lines.push(`    domain_entity: ${eId}`);
+			if (i === 0) {
+				lines.push("    allowed_values:");
+				for (const c of manyCodes) lines.push(`      - ${c}`);
+			} else {
+				lines.push("    allowed_values: [YES, NO]");
+			}
+		}
+		const largeYaml = lines.join("\n");
+
+		const jumped: number[] = [];
+		const v = mount(
+			createElement(GlossaryVisualView, {
+				yamlText: largeYaml,
+				onJumpToLine: (ln: number) => jumped.push(ln),
+			}),
+		);
+		expect(v.container.textContent).toContain("180 terms");
+		expect(v.container.textContent).toContain("Showing 1–25 of 60 cards");
+		// Page 1 shows 25 cards, auto-collapsed by default (>40 terms)
+		expect(v.container.querySelectorAll("article[data-card-kind]").length).toBe(
+			25,
+		);
+		expect(v.container.textContent).not.toContain("Attr 0");
+		expect(v.container.textContent).toContain("1 Attributes · 1 Codes");
+
+		// Expanding card 0 exposes allowed_values capped at 8 + "+7 more" pill
+		const exp0 = v.container.querySelector(
+			'button[aria-label="Expand Entity 0"]',
+		) as unknown as HTMLButtonElement;
+		expect(exp0).toBeTruthy();
+		flushSync(() => exp0.click());
+		expect(v.container.textContent).toContain("CODE_8");
+		expect(v.container.textContent).not.toContain("CODE_9");
+		expect(v.container.textContent).toContain("+7 more");
+
+		// Next page advances to cards 26–50
+		const nextBtn = findBtn(v.container, "Next", true);
+		expect(nextBtn).toBeTruthy();
+		flushSync(() => nextBtn?.click());
+		expect(v.container.textContent).toContain("Showing 26–50 of 60 cards");
+
+		// Search filters across child labels/definitions and auto-expands matched card
+		const searchInput = v.container.querySelector(
+			'input[aria-label="Filter glossary terms"]',
+		) as unknown as HTMLInputElement;
+		expect(searchInput).toBeTruthy();
+		flushSync(() => setCtrlVal(searchInput, "Sovereign"));
+		expect(v.container.querySelectorAll("article[data-card-kind]").length).toBe(
+			1,
+		);
+		expect(v.container.textContent).toContain("Special Sovereign Attr");
+
+		// Clear search & filter by Agreement kind chip
+		flushSync(() => setCtrlVal(searchInput, ""));
+		const agreementChip = findBtn(v.container, "Agreement (1)");
+		expect(agreementChip).toBeTruthy();
+		flushSync(() => agreementChip?.click());
+		expect(v.container.querySelectorAll("article[data-card-kind]").length).toBe(
+			1,
+		);
+		expect(v.container.textContent).toContain("Entity 0");
+		v.unmount();
+
+		// 3. YamlCodeEditor forwards maxHeight onto fallback textarea/pre
+		const ed = mount(
+			createElement(YamlCodeEditor, {
+				value: "version: 1\n",
+				ariaLabel: "Bounded YAML",
+				maxHeight: "min(68vh, 680px)",
+			}),
+		);
+		const ta = ed.container.querySelector(
+			'textarea[aria-label="Bounded YAML"]',
+		) as unknown as HTMLTextAreaElement;
+		expect(ta.style.maxHeight).toBe("min(68vh, 680px)");
+		ed.rerender(
+			createElement(YamlCodeEditor, {
+				value: "version: 1\n",
+				readOnly: true,
+				ariaLabel: "Bounded ReadOnly YAML",
+				maxHeight: "320px",
+			}),
+		);
+		const pre = ed.container.querySelector(
+			'pre[aria-label="Bounded ReadOnly YAML"]',
+		) as unknown as HTMLElement;
+		expect(pre.style.maxHeight).toBe("320px");
+		ed.unmount();
 	});
 });

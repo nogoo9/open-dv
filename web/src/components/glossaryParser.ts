@@ -12,6 +12,10 @@ import {
 import type { GlossaryPatchOp } from "../api/openapi";
 
 export const MAX_GLOSSARY_MANUAL_SYNC_BYTES = 512 * 1024;
+export const LARGE_GLOSSARY_AUTO_COLLAPSE_TERMS = 40;
+export const GLOSSARY_CARDS_PER_PAGE = 25;
+export const GLOSSARY_PATCHES_PER_PAGE = 25;
+export const MAX_INLINE_ALLOWED_VALUES = 8;
 
 export type GlossaryTermKind =
 	| "entity"
@@ -143,7 +147,26 @@ const PATCH_OP_LABELS: Record<PatchOpSummary["op"], string> = {
 };
 
 export function getUtf8ByteLength(text: string): number {
-	return new TextEncoder().encode(text).byteLength;
+	let bytes = 0;
+	for (let i = 0; i < text.length; i++) {
+		const code = text.charCodeAt(i);
+		if (code < 0x80) {
+			bytes += 1;
+		} else if (code < 0x800) {
+			bytes += 2;
+		} else if (code >= 0xd800 && code <= 0xdbff) {
+			const next = i + 1 < text.length ? text.charCodeAt(i + 1) : 0;
+			if (next >= 0xdc00 && next <= 0xdfff) {
+				bytes += 4;
+				i += 1;
+			} else {
+				bytes += 3;
+			}
+		} else {
+			bytes += 3;
+		}
+	}
+	return bytes;
 }
 
 function scalarText(node: unknown): string | null {
@@ -577,4 +600,83 @@ export function summarizePatchOperations(
 			startLine: existing?.startLine ?? null,
 		};
 	});
+}
+
+function itemMatchesQuery(item: GlossaryTermItem, needle: string): boolean {
+	if (
+		item.label.toLowerCase().includes(needle) ||
+		item.termId.toLowerCase().includes(needle) ||
+		item.definition.toLowerCase().includes(needle) ||
+		(item.expectedType?.toLowerCase().includes(needle) ?? false) ||
+		(item.targetEntity?.toLowerCase().includes(needle) ?? false) ||
+		(item.playedBy?.toLowerCase().includes(needle) ?? false) ||
+		(item.pattern?.toLowerCase().includes(needle) ?? false)
+	) {
+		return true;
+	}
+	for (const alias of item.aliases) {
+		if (alias.toLowerCase().includes(needle)) return true;
+	}
+	for (const val of item.allowedValues) {
+		if (val.toLowerCase().includes(needle)) return true;
+	}
+	return false;
+}
+
+function cardHeaderMatchesQuery(
+	card: GlossaryCardGroup,
+	needle: string,
+): boolean {
+	if (
+		card.title.toLowerCase().includes(needle) ||
+		card.cardId.toLowerCase().includes(needle) ||
+		card.definition.toLowerCase().includes(needle) ||
+		(card.parent?.toLowerCase().includes(needle) ?? false) ||
+		(card.playedBy?.toLowerCase().includes(needle) ?? false)
+	) {
+		return true;
+	}
+	return card.aliases.some((a) => a.toLowerCase().includes(needle));
+}
+
+export function filterGlossaryCards(
+	cards: readonly GlossaryCardGroup[],
+	query: string,
+	kindFilter: GlossaryCardKind | "",
+): GlossaryCardGroup[] {
+	const needle = query.trim().toLowerCase();
+	const out: GlossaryCardGroup[] = [];
+	for (const card of cards) {
+		if (kindFilter && card.cardKind !== kindFilter) continue;
+		if (!needle || cardHeaderMatchesQuery(card, needle)) {
+			out.push(card);
+			continue;
+		}
+		const identifiers = card.identifiers.filter((it) =>
+			itemMatchesQuery(it, needle),
+		);
+		const attributes = card.attributes.filter((it) =>
+			itemMatchesQuery(it, needle),
+		);
+		const codes = card.codes.filter((it) => itemMatchesQuery(it, needle));
+		const relationships = card.relationships.filter((it) =>
+			itemMatchesQuery(it, needle),
+		);
+		if (
+			identifiers.length +
+				attributes.length +
+				codes.length +
+				relationships.length >
+			0
+		) {
+			out.push({
+				...card,
+				identifiers,
+				attributes,
+				codes,
+				relationships,
+			});
+		}
+	}
+	return out;
 }

@@ -1074,6 +1074,11 @@ mark.cite-mark {
 	color: var(--on-dark);
 	border-color: var(--surface-dark);
 }
+.glossary-visual-scroll {
+	max-height: min(68vh, 680px);
+	overflow-y: auto;
+	padding-right: 4px;
+}
 @media (max-width: 1023px) {
 	.glossary-split {
 		grid-template-columns: minmax(0, 1fr);
@@ -1083,6 +1088,9 @@ mark.cite-mark {
 	}
 	.glossary-pane-hidden {
 		display: none;
+	}
+	.glossary-visual-scroll {
+		max-height: min(62vh, 560px);
 	}
 }
 

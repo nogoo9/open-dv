@@ -458,6 +458,7 @@ export function DraftGlossaryPanel({
 									glossary?.draft_sha256 ? () => void approve() : undefined
 								}
 								minHeight="360px"
+								maxHeight="min(68vh, 680px)"
 							/>
 						</div>
 						<div
