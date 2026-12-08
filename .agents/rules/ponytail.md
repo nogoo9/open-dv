@@ -1,3 +1,8 @@
+---
+trigger: always_on
+description: "Minimal complete change discipline: 6-rung simplicity ladder, grep all callers on bug fixes, never cut trust/security/data-loss/a11y boundaries, and end replies with skipped/risk footer."
+---
+
 <!-- Vendored from @dietrichgebert/ponytail v5.3.3 (MIT License)
      Author: Dietrich Gebert — https://github.com/DietrichGebert/ponytail -->
 # Ponytail, lazy senior dev mode

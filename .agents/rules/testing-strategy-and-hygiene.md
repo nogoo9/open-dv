@@ -1,3 +1,8 @@
+---
+trigger: always_on
+description: "4-layer offline testing pyramid, DV 2.0 invariant-first verification, strict IO/env/provider-only mock boundary, canonical Windows/POSIX test commands, and mandatory post-big-implementation test consolidation prompt."
+---
+
 # Testing Strategy, Intentional Coverage & Suite Hygiene Rules
 
 > Mandatory playbook for organizing, writing, running, and periodically consolidating offline tests in `open-dv` so the suite stays fast, honest, and anchored in Data Vault 2.0 correctness.
@@ -105,6 +110,8 @@ Trigger applies whenever **any** of the following holds:
 Before wrapping up a qualifying implementation (before final PR merge or release tagging), the coding agent **MUST proactively ask the user**:
 
 > *"This implementation added/changed significant test coverage. Would you like me to run a post-implementation test consolidation pass (auditing for cross-layer duplicates, internal mocks, oversized files, and redundant subprocess/server spawns, verified via coverage diff and fault injection)?"*
+
+*(This trigger is also enforced deterministically by the `test-consolidation-trigger` `Stop` hook in [`.agents/hooks.json`](../hooks.json) running [`hooks/test_consolidation_check.py`](../hooks/test_consolidation_check.py) whenever workspace diffs exceed the §4.1 thresholds.)*
 
 ### 4.3 Consolidation & Correctness Verification Checklist
 When executing a consolidation pass (or migrating legacy tests):

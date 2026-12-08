@@ -11,7 +11,7 @@ When answering questions about **Open-DV V2**, run `opendv_workflow.py search-do
 | **Clean-Sheet V2 Architecture, 5-Layer DAG, `ProjectStore`, `ErrorCode`s** | `docs/designs/v2-clean-sheet-architecture.md`, `docs/designs/project-state-component.md`, `src/opendv/`, `schemas/v2/error-codes.json` |
 | **Visual Design Tokens, WCAG 2.1 AA Contrast, 4-Tab Chrome, 7-Step UI** | `DESIGN.md`, `docs/designs/v2-workbench-ui-design.md`, `web/src/styles/tokens.css`, `apps/opendv-website/src/styles/tokens.css` |
 | **Unified `opendv` CLI (`72` subcommands across `13` groups) & REST/SSE OpenAPI Contract** | `docs/16-cli-reference.md`, `schemas/v2/cli-spec.json`, `schemas/v2/openapi.json` |
-| **Discovery & Grounding Scenarios (`SCEN-01..09`) & PII Isolation** | `docs/29-discovery-grounding-and-evolution-scenarios.md`, `.agents/rules/discovery-and-grounding-scenarios.md` |
+| **Discovery & Grounding Scenarios (`SCEN-01..09`) & PII Isolation** | `docs/29-discovery-grounding-and-evolution-scenarios.md`, `tests/parity/test_v2_scenarios_registry.py` |
 | **Enterprise DV 2.0, 3-Loop CEGAR, `VaultSchemaIR v2.0`, Horizon Critic** | `docs/30-enterprise-dv2-modeling-and-loop-engineering.md`, `docs/31-v2-e2e-requirements-gaps-and-uat-spec.md` |
 | **Steps 1–7 User Walkthrough & 20-Scenario Playbook** | `docs/32-v2-user-experience-and-scenario-guide.md`, `examples/v2_asset_management/README.md` |
 | **DV 2.0 Math, Length-Prefixed Hashing (`Alg A.5`), `INV/EVO/AP` Rules** | `docs/DV2_AGENT_REFERENCE_GUIDE.md`, `docs/01-core-modelling-spec.md`, `docs/02-schema-stability-and-evolution.md`, `docs/05-elm-calculus-and-reference-algorithms.md` |

@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import ast
+import re
 
 import pytest
 
 from tests.architecture.conftest import REPO_ROOT
 
-RULE_PATH = REPO_ROOT / ".agents" / "rules" / "discovery-and-grounding-scenarios.md"
+RULES_DIR = REPO_ROOT / ".agents" / "rules"
 DOCS_29_PATH = REPO_ROOT / "docs" / "29-discovery-grounding-and-evolution-scenarios.md"
 DOCS_32_PATH = REPO_ROOT / "docs" / "32-v2-user-experience-and-scenario-guide.md"
 REGISTRY_TEST_PATH = REPO_ROOT / "tests" / "parity" / "test_v2_scenarios_registry.py"
@@ -17,7 +18,10 @@ AGENTS_MD_PATH = REPO_ROOT / "AGENTS.md"
 CLAUDE_MD_PATH = REPO_ROOT / "CLAUDE.md"
 WORKFLOW_SKILL_PATH = REPO_ROOT / ".agents" / "skills" / "open-dv-workflow" / "SKILL.md"
 
-RULE_MAX_BYTES = 24 * 1024  # 24,576 bytes (< 24 KB workspace rule cap)
+RULE_MAX_BYTES = 24_000  # Antigravity 24,000-byte per-file rule cap before line truncation
+VALID_RULE_TRIGGERS = {"always_on", "glob", "model_decision", "manual"}
+_FRONTMATTER_RE = re.compile(r"\A---\r?\n(.*?)\r?\n---", re.DOTALL)
+_TRIGGER_RE = re.compile(r"^trigger:\s*([A-Za-z0-9_]+)\s*$", re.MULTILINE)
 SCEN_IDS = tuple(f"SCEN-{i:02d}" for i in range(1, 10))
 MOD_IDS = tuple(f"MOD-{i:02d}" for i in range(1, 8))
 OPS_IDS = tuple(f"OPS-{i:02d}" for i in range(1, 5))
@@ -51,21 +55,32 @@ def _extract_dict_keys_from_ast(source_text: str, target_name: str) -> list[str]
 
 
 @pytest.mark.architecture
-def test_discovery_and_grounding_rule_size_and_crosslinks() -> None:
-    """Assert `.agents/rules/discovery-and-grounding-scenarios.md` < 24 KB & cross-linked."""
-    assert RULE_PATH.is_file(), f"Missing rule file: {RULE_PATH}"
-    rule_bytes = RULE_PATH.read_bytes()
-    assert len(rule_bytes) < RULE_MAX_BYTES, (
-        f"{RULE_PATH} is {len(rule_bytes)} bytes (must be < {RULE_MAX_BYTES})"
+def test_workspace_rules_under_24kb_and_scenario_crosslinks() -> None:
+    """Assert `AGENTS.md` + `.agents/rules/*.md` are < 24,000 bytes, valid frontmatter, & linked."""
+    assert AGENTS_MD_PATH.is_file(), f"Missing {AGENTS_MD_PATH}"
+    agents_bytes = AGENTS_MD_PATH.read_bytes()
+    assert len(agents_bytes) < RULE_MAX_BYTES, (
+        f"AGENTS.md is {len(agents_bytes)} bytes (must be < {RULE_MAX_BYTES})"
     )
 
-    rule_text = rule_bytes.decode("utf-8")
-    for token in ("SCEN-01..09", "MOD-01..07", "OPS-01..04", "docs/29", "docs/32"):
-        assert token in rule_text, f"{RULE_PATH.name} missing '{token}'"
+    rule_files = sorted(RULES_DIR.glob("*.md"))
+    assert rule_files, f"Expected workspace rules under {RULES_DIR}"
+    for rule_path in rule_files:
+        rule_bytes = rule_path.read_bytes()
+        assert len(rule_bytes) < RULE_MAX_BYTES, (
+            f"{rule_path.name} is {len(rule_bytes)} bytes (must be < {RULE_MAX_BYTES})"
+        )
+        rule_text = rule_bytes.decode("utf-8")
+        fm = _FRONTMATTER_RE.match(rule_text)
+        assert fm is not None, f"{rule_path.name} missing Antigravity YAML frontmatter"
+        trig = _TRIGGER_RE.search(fm.group(1))
+        assert trig and trig.group(1) in VALID_RULE_TRIGGERS, (
+            f"{rule_path.name} missing valid trigger in {sorted(VALID_RULE_TRIGGERS)}"
+        )
 
     for ref_path, expected in (
         (AGENTS_MD_PATH, "29-discovery-grounding-and-evolution-scenarios.md"),
-        (CLAUDE_MD_PATH, "discovery-and-grounding-scenarios.md"),
+        (CLAUDE_MD_PATH, "29-discovery-grounding-and-evolution-scenarios.md"),
         (WORKFLOW_SKILL_PATH, "opendv"),
     ):
         assert ref_path.is_file(), f"Missing {ref_path}"

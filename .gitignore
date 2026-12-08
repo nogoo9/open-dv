@@ -16,6 +16,9 @@ worktrees/
 !.agents/rules/**
 !.agents/skills/
 !.agents/skills/**
+!.agents/hooks.json
+!.agents/hooks/
+!.agents/hooks/**
 .env
 .critique/
 .dev/

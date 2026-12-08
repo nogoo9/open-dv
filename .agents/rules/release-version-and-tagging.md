@@ -1,3 +1,8 @@
+---
+trigger: model_decision
+description: "Mandatory checklist when bumping versions, updating CHANGELOG.md, regenerating lockfiles/contracts, tagging vX.Y.Z GitHub Releases, or deciding whether website/doc changes need a version bump."
+---
+
 # Release Versioning, Changelogs & Git Tagging Rules
 
 > Mandatory checklist for **application and platform code releases** (`vX.Y.Z` or PEP-440 prerelease `vX.Y.ZaN` / `vX.Y.ZbN` / `vX.Y.ZrcN`, starting from the `v2.0.0` baseline).
