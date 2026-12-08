@@ -66,6 +66,12 @@ export type ConceptRelSpec = S["ConceptRelSpec"];
 export type TableBindingSpec = S["TableBindingSpec"];
 export type OntologyConceptDetailResp = S["OntologyConceptDetailResp"];
 export type VaultEntitySummary = S["VaultEntitySummary"];
+export type VaultZoneId = VaultEntitySummary["zone"];
+export type ModelingProgressPayload = S["ModelingProgressPayload"];
+export type ModelingProgressPhase = ModelingProgressPayload["phase"];
+export type ModelingItemKind = ModelingProgressPayload["item_kind"];
+export type VaultPreviewLineage = S["VaultPreviewLineage"];
+export type VaultRunPreviewResp = S["VaultRunPreviewResp"];
 export type VaultEntitiesPageResp = S["VaultEntitiesPageResp"];
 export type EntityColumnSpec = S["EntityColumnSpec"];
 export type VaultEntityDetailResp = S["VaultEntityDetailResp"];
@@ -104,6 +110,7 @@ export const VISIBILITY_ROUTES = {
 	vaultScorecard: `${P}/vault/scorecard`,
 	vaultFragility: `${P}/vault/fragility`,
 	vaultSampleProof: `${P}/vault/sample-proof`,
+	runPreview: `${P}/runs/{rid}/preview`,
 } as const;
 
 export interface StaticTargetMeta {

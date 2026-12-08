@@ -3,12 +3,17 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
 from opendv.modeling._engine_helpers import emit_run_event, save_checkpoint
-from opendv.modeling._modeling_progress import OnLiveStateFn, notify_live_state, stage_payload
+from opendv.modeling._modeling_progress import (
+    OnLiveStateFn,
+    emit_horizon_progress,
+    notify_live_state,
+    stage_payload,
+)
 from opendv.modeling.critics import run_v8_horizon_critic
 from opendv.modeling.models import make_v8_low_score_question, preserve_v7_waivers
 from opendv.modeling.ports import (
@@ -21,13 +26,17 @@ from opendv.models.diagnostics import HorizonOptionSpec, HorizonQuestion
 from opendv.models.events import RunCheckpointRecord
 from opendv.models.json_hasher import sha256_jcs
 from opendv.models.modeling_preferences import ModelingPreferences
-from opendv.models.policy import CegarPolicy, HarnessBudget
+from opendv.models.policy import CEGAR_POLICY_SPECS, CegarPolicy, HarnessBudget
 from opendv.models.project import EvolutionLockSpec, HorizonAssumptionSpec
 from opendv.models.sources import SourceProfile
 from opendv.models.vault_ir import DraftVaultIR
 from opendv.models.vault_ir_certified import CertifiedVaultIR
 from opendv.models.wire_dtos_discovery import HoldAnswersReq
-from opendv.models.wire_dtos_vault import HorizonCriticVerdict, SemanticCriticVerdict
+from opendv.models.wire_dtos_vault import (
+    DraftPreviewRecord,
+    HorizonCriticVerdict,
+    SemanticCriticVerdict,
+)
 from opendv.verifier.l1_codemods import run_l1_codemods
 from opendv.verifier.ports import IRRuntimeProver, VerifierContext, VerifierReport
 from opendv.verifier.v2_5_gates import run_v1_to_v6_gates
@@ -96,20 +105,18 @@ def _classify_option(
     if norm in ("revert", "steer"):
         return "REVERT" if norm == "revert" else "STEER"
     for opt in question.options:
-        if opt.option_id.strip().lower() == norm:
-            oid = opt.option_id.strip().lower()
-            if oid == "revert":
-                return "REVERT"
+        oid = opt.option_id.strip().lower()
+        if oid == norm:
             hint = (opt.operator_hint or "").strip().upper()
-            return "STEER" if oid == "steer" or hint.startswith("STEER") else "ACCEPT"
+            return "REVERT" if oid == "revert" else (
+                "STEER" if oid == "steer" or hint.startswith("STEER") else "ACCEPT"
+            )
     return "ACCEPT"
 
 
 def resolve_s606_resume_action(
-    pending_questions: Sequence[HorizonQuestion],
-    answers: HoldAnswersReq | None,
-    *,
-    revert_requested: bool = False,
+    pending_questions: Sequence[HorizonQuestion], answers: HoldAnswersReq | None,
+    *, revert_requested: bool = False,
 ) -> Literal["PROCEED", "STEER", "REVERT"]:
     """Resolve explicit Steward S6-06 resume mode from structured answers and flags."""
     if revert_requested:
@@ -122,20 +129,14 @@ def resolve_s606_resume_action(
     q_by_id = {q.question_id: q for q in pending_questions}
     decs = [
         _classify_option(q_by_id[qid], raw) if qid in q_by_id else raw.strip().upper()
-        for qid, raw in answers.answers.items()
-        if qid not in ("action", "__action__")
+        for qid, raw in answers.answers.items() if qid not in ("action", "__action__")
     ]
-    if "REVERT" in decs:
-        return "REVERT"
-    return "STEER" if "STEER" in decs else "PROCEED"
+    return "REVERT" if "REVERT" in decs else ("STEER" if "STEER" in decs else "PROCEED")
 
 
 def record_horizon_assumptions_from_answers(
-    existing: Sequence[HorizonAssumptionSpec],
-    pending_questions: Sequence[HorizonQuestion],
-    answers: HoldAnswersReq | None,
-    *,
-    existing_keys: Sequence[str] = (),
+    existing: Sequence[HorizonAssumptionSpec], pending_questions: Sequence[HorizonQuestion],
+    answers: HoldAnswersReq | None, *, existing_keys: Sequence[str] = (),
 ) -> tuple[list[HorizonAssumptionSpec], list[str]]:
     """Persist Steward Horizon choices into HorizonAssumptionSpec and answered dedup keys."""
     updated, keys = list(existing), list(dict.fromkeys(existing_keys))
@@ -159,8 +160,7 @@ def record_horizon_assumptions_from_answers(
         else:
             idx_by_id[aid] = len(updated)
             updated.append(spec)
-        k = format_horizon_key(horizon_question_dedup_key(q))
-        if k not in keys:
+        if (k := format_horizon_key(horizon_question_dedup_key(q))) not in keys:
             keys.append(k)
     return updated, keys
 
@@ -169,12 +169,11 @@ def with_revert_option(question: HorizonQuestion) -> HorizonQuestion:
     """Append an explicit 'revert' HorizonOptionSpec when pre-steer fallback is available."""
     if any(opt.option_id == "revert" for opt in question.options):
         return question
-    revert_opt = HorizonOptionSpec(
+    return question.model_copy(update={"options": [*question.options, HorizonOptionSpec(
         option_id="revert", label="Revert to pre-steer schema",
         description="Restore pre-steer snapshot without re-synthesis.",
         implications="Discards steered modifications.",
-    )
-    return question.model_copy(update={"options": [*question.options, revert_opt]})
+    )]})
 
 
 def _q(
@@ -218,9 +217,9 @@ async def run_v8_outer_loop(
     pre_steer_fallback_ref: str | None = None,
     pre_steer_fallback_draft_ir: DraftVaultIR | None = None,
     pre_steer_fallback_certified_ir: CertifiedVaultIR | None = None,
-    answered_horizon_keys: Sequence[str] = (),
-    on_live_state: OnLiveStateFn | None = None,
-    attempt: int = 1,
+    answered_horizon_keys: Sequence[str] = (), on_live_state: OnLiveStateFn | None = None,
+    attempt: int = 1, max_attempts: int = 1, sanitize_text: Callable[[str], str] | None = None,
+    on_draft_preview: Callable[[DraftPreviewRecord], None] | None = None, wave_number: int = 1,
 ) -> HorizonOutcome:
     """Execute bounded V8 Horizon outer loop (<= 1 steer, <= 1 post-steer V8 pass)."""
     assumptions = list(horizon_assumptions)
@@ -253,15 +252,15 @@ async def run_v8_outer_loop(
         verdict: HorizonCriticVerdict, qs: Sequence[HorizonQuestion],
         extra: dict[str, str | int | bool | list[str]],
     ) -> HorizonOutcome:
-        q_list = [with_revert_option(q) for q in qs] if (fb_cert or fb_ref) else list(qs)
         cp = save_checkpoint(
             run_id=run_id, phase="S6-06", status="HOLD_CHECKPOINTED",
             ontology_version=best_cert.ontology_version, src_fingerprint=src_fingerprint,
-            pending_questions=q_list, turns_used=turns_used + turns_added,
-            tokens_used=tokens_used + tokens_added, token_count_source=tok_src,
-            seq_ref=seq_ref, event_sink=event_sink, checkpoint_store=checkpoint_store,
-            extra=extra, last_sig_seq=last_sig_seq, hints=hints,
-            accept_best_requested=accept_best_requested,
+            pending_questions=[with_revert_option(q) for q in qs]
+            if (fb_cert or fb_ref) else list(qs),
+            turns_used=turns_used + turns_added, tokens_used=tokens_used + tokens_added,
+            token_count_source=tok_src, seq_ref=seq_ref, event_sink=event_sink,
+            checkpoint_store=checkpoint_store, extra=extra, last_sig_seq=last_sig_seq,
+            hints=hints, accept_best_requested=accept_best_requested,
             horizon_review_requested=horizon_review_requested, effective_budget=budget,
             policy=policy, v7_score=v7_verdict.score if v7_verdict else None,
             post_steer=post_steer or auto_steers > 0, answered_horizon_keys=answered_keys,
@@ -269,7 +268,7 @@ async def run_v8_outer_loop(
         )
         return _out("HOLD_CHECKPOINTED", verdict, cp)
 
-    async def _call_v8() -> HorizonCriticVerdict:
+    async def _call_v8(*, refresh_preview: bool = False) -> HorizonCriticVerdict:
         nonlocal v8_calls, turns_added, tokens_added, tok_src
         v, v_res = await run_v8_horizon_critic(
             run_id=run_id, ir=best_cert, profiles=profiles, locks=locks,
@@ -284,46 +283,49 @@ async def run_v8_outer_loop(
         if v_res.token_count_source == "reported":
             tok_src = "reported"
         deduped_b = deduplicate_horizon_questions(v.bucket_b_questions, answered_keys)
-        return v.model_copy(update={"bucket_b_questions": deduped_b})
+        norm_v = v.model_copy(update={"bucket_b_questions": deduped_b})
+        emit_horizon_progress(
+            event_sink, run_id, seq_ref=seq_ref, sanitize_text=sanitize_text, attempt=attempt,
+            max_attempts=max_attempts, verdict=norm_v, cert_ir=best_cert, report=best_report,
+            v7_score=v7_verdict.score if v7_verdict else None,
+            turns_used=turns_used + turns_added, tokens_used=tokens_used + tokens_added,
+            refresh_preview=refresh_preview, on_draft_preview=on_draft_preview,
+            wave_number=wave_number,
+        )
+        return norm_v
 
     def _hold_if_needed(verdict: HorizonCriticVerdict, *, is_post: bool) -> HorizonOutcome | None:
         if verdict.bucket_b_questions:
             return _hold(
-                verdict, verdict.bucket_b_questions, {"v8_classification": verdict.classification},
+                verdict, verdict.bucket_b_questions, {"v8_classification": verdict.classification}
             )
         if verdict.score >= 85 and not verdict.bucket_a_ops:
             return _out("PROCEED", verdict)
-        if is_post or not verdict.bucket_a_ops:
-            if not verdict.bucket_a_ops and accepted_low:
-                return _out("PROCEED", verdict)
-            if is_post and verdict.bucket_a_ops:
-                cap_q = _q(
-                    "hq-v8-steer-cap", "Post-steer horizon review required",
-                    "Additional steering requires confirmation.", "accept",
-                    "Accept steered schema", "Limits post-steer V8 check to 1 pass.",
-                )
-                return _hold(verdict, [cap_q], {"v8_steer_cap_reached": True})
-            return _hold(
-                verdict, [make_v8_low_score_question(verdict.score)],
-                {"v8_low_score_pause": True, "v8_score": verdict.score},
-            )
-        return None
+        if not is_post and verdict.bucket_a_ops:
+            return None
+        if not verdict.bucket_a_ops and accepted_low:
+            return _out("PROCEED", verdict)
+        if is_post and verdict.bucket_a_ops:
+            return _hold(verdict, [_q(
+                "hq-v8-steer-cap", "Post-steer horizon review required",
+                "Additional steering requires confirmation.", "accept",
+                "Accept steered schema", "Limits post-steer V8 check to 1 pass.",
+            )], {"v8_steer_cap_reached": True})
+        return _hold(
+            verdict, [make_v8_low_score_question(verdict.score)],
+            {"v8_low_score_pause": True, "v8_score": verdict.score},
+        )
 
     emit_run_event(
         event_sink, seq_ref, run_id=run_id, event_type="STAGE_UPDATE",
         payload=stage_payload("S6-06", 1, energy_e=best_report.energy_e, status="RUNNING"),
     )
     notify_live_state(
-        on_live_state,
-        phase="v8_horizon",
-        attempt=attempt,
-        turns_used=turns_used,
-        tokens_used=tokens_used,
-        seq_ref=seq_ref,
+        on_live_state, phase="v8_horizon", attempt=attempt,
+        turns_used=turns_used, tokens_used=tokens_used, seq_ref=seq_ref,
     )
     verdict = await _call_v8()
-    early = _hold_if_needed(verdict, is_post=post_steer)
-    if early is not None:
+    if (early := _hold_if_needed(verdict, is_post=post_steer)) is not None:
         return early
 
     fb_ref = fb_ref or f"sha256:{sha256_jcs(best_cert.model_dump(mode='json'))}"
@@ -339,41 +341,38 @@ async def run_v8_outer_loop(
     if bucket_res is not None and bucket_res.requires_bucket_b:
         esc_b = deduplicate_horizon_questions(bucket_res.bucket_b_escalations, answered_keys)
         return _hold(
-            verdict, esc_b or bucket_res.bucket_b_escalations, {"v8_bucket_b_escalation": True},
+            verdict, esc_b or bucket_res.bucket_b_escalations, {"v8_bucket_b_escalation": True}
         )
 
     steered_cert = preserve_v7_waivers(steered_cert, best_cert, v7_verdict)
     steered_report = run_v1_to_v6_gates(steered_cert, verifier_ctx, prover=prover, include_v6b=True)
-    regressed = (
+    if (
         steered_report.v1_v6_fail_count > 0 or steered_report.deterministic_energy > 0
         or (policy == "strict" and steered_report.v6b_fail_count > 0)
-    )
-    if regressed:
-        reg_q = _q(
+    ):
+        return _hold(verdict, [_q(
             "hq-v8-regression", "Horizon auto-steer regressed symbolic gates",
             "Bucket A steer regressed gates; prior candidate retained.", "accept_best",
             "Accept retained schema", "Retains prior passing candidate.",
-        )
-        return _hold(verdict, [reg_q], {"v8_regression_ratchet": True})
+        )], {"v8_regression_ratchet": True})
 
     auto_steers += 1
     acc_ids = {j.waiver_id for j in steered_cert.justifications if j.reviewed_by_v7}
     if acc_ids:
-        steered_draft = steered_draft.model_copy(update={
-            "justifications": [
-                j.model_copy(update={"reviewed_by_v7": True}) if j.waiver_id in acc_ids else j
-                for j in steered_draft.justifications
-            ]
-        })
+        steered_draft = steered_draft.model_copy(update={"justifications": [
+            j.model_copy(update={"reviewed_by_v7": True}) if j.waiver_id in acc_ids else j
+            for j in steered_draft.justifications
+        ]})
     best_draft, best_cert, best_report = steered_draft, steered_cert, steered_report
 
-    verdict = await _call_v8()
+    verdict = await _call_v8(refresh_preview=True)
     return _hold_if_needed(verdict, is_post=True) or _out("PROCEED", verdict)
 
 
 async def run_v8_step(ctx: Any, best: Any) -> HorizonOutcome:
     """Execute run_v8_outer_loop using RunCtx and CandidateState."""
     req = ctx.req
+    max_att = 1 if req.policy == "symbolic_only" else max(1, CEGAR_POLICY_SPECS[req.policy].k_max)
     return await run_v8_outer_loop(
         run_id=req.run_id, draft_ir=best.draft_ir, certified_ir=best.certified_ir,
         verifier_report=best.report, verifier_ctx=ctx.base_ctx, profiles=req.profiles,
@@ -386,11 +385,12 @@ async def run_v8_step(ctx: Any, best: Any) -> HorizonOutcome:
         business_context_hints=req.business_context_hints, guide_markdown=ctx.guide_text,
         pack_loader=req.pack_loader, v7_verdict=best.v7_verdict,
         horizon_review_requested=ctx.horizon_review_requested, last_sig_seq=ctx.last_sig_seq[0],
-        hints=ctx.hints, accept_best_requested=ctx.accept_best_requested,
-        post_steer=ctx.post_steer, pre_steer_fallback_ref=ctx.fb_ref,
-        pre_steer_fallback_draft_ir=ctx.fb_draft, pre_steer_fallback_certified_ir=ctx.fb_cert,
-        answered_horizon_keys=ctx.answered_hkeys,
-        on_live_state=ctx.on_live_state, attempt=len(ctx.attempts),
+        hints=ctx.hints, accept_best_requested=ctx.accept_best_requested, post_steer=ctx.post_steer,
+        pre_steer_fallback_ref=ctx.fb_ref, pre_steer_fallback_draft_ir=ctx.fb_draft,
+        pre_steer_fallback_certified_ir=ctx.fb_cert, answered_horizon_keys=ctx.answered_hkeys,
+        on_live_state=ctx.on_live_state, attempt=len(ctx.attempts), max_attempts=max_att,
+        sanitize_text=req.sanitize_text, on_draft_preview=req.on_draft_preview,
+        wave_number=ctx.wave_number,
     )
 
 

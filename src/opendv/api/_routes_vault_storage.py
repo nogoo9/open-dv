@@ -34,10 +34,12 @@ from opendv.models.wire_dtos_vault import (
     StorageTargetReq,
     TargetBundleResp,
     VaultBuildReq,
+    VaultRunPreviewResp,
     VaultStatusResp,
     VaultVerifyResp,
     WaiverSubmitReq,
 )
+from opendv.models.wire_dtos_visibility import VaultZoneId
 
 from ._route_helpers import get_service, get_task_manager
 from .sse import SseStreamAdapter
@@ -209,6 +211,28 @@ def submit_vault_waiver(
 @router.get("/projects/{project_id}/runs/{rid}/guided-view", response_model=GuidedRunView)
 def get_guided_view(request: Request, project_id: str, rid: str) -> GuidedRunView:
     return get_service(request).get_guided_view(project_id, run_id=rid)
+
+
+@router.get("/projects/{project_id}/runs/{rid}/preview", response_model=VaultRunPreviewResp)
+def get_vault_run_preview(
+    request: Request,
+    project_id: str,
+    rid: str,
+    zone: Annotated[VaultZoneId | None, Query()] = None,
+    q: Annotated[str | None, Query()] = None,
+    limit: Annotated[int, Query(ge=1, le=200)] = 50,
+    offset: Annotated[int, Query(ge=0)] = 0,
+    focus_entity: Annotated[str | None, Query()] = None,
+) -> VaultRunPreviewResp:
+    return get_service(request).get_vault_run_preview(
+        project_id,
+        rid,
+        zone=zone,
+        q=q,
+        limit=limit,
+        offset=offset,
+        focus_entity=focus_entity,
+    )
 
 
 @router.get("/projects/{project_id}/vault/ir", response_model=CertifiedVaultIR)

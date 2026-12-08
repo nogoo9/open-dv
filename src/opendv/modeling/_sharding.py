@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import asyncio
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from typing import Literal
 
 from pydantic import ValidationError
 
+from opendv.modeling._modeling_progress import emit_modeling_progress
 from opendv.modeling._sharding_helpers import (
     _est_tok,
     _fallback_groups,
@@ -240,6 +241,12 @@ async def run_ship_vault_synthesis(
     remediation_hints: Sequence[RemediationHint] = (),
     horizon_assumptions: Sequence[HorizonAssumptionSpec] = (),
     frozen_shared_hubs: Mapping[str, Sequence[str]] | None = None,
+    max_attempts: int = 1,
+    on_shard_complete: Callable[[int, int, str], None] | None = None,
+    sanitize_text: Callable[[str], str] | None = None,
+    seq_ref: list[int] | None = None,
+    turns_offset: int = 0,
+    tokens_offset: int = 0,
 ) -> tuple[DraftVaultIR, list[OntologyProposalSpec], int, int, Literal["reported", "estimated"]]:
     """Execute @ship-vault in single-turn or parallel sharded mode with triage preservation."""
     sys_inst = _load_pack_text("ship-vault", pack_loader)
@@ -290,16 +297,71 @@ async def run_ship_vault_synthesis(
 
     if should_shard and batches:
         ct_map = {cid: [t.table_id for t in c_tbls] for cid, c_tbls in batches}
-        outs = await asyncio.gather(*(
-            _run_turn_retry(
-                harness=harness,
-                req=_req(_prompt(cid, c_tbls), DraftShardIR,
-                         scale_shard_budget(budget, c_tbls, num_shards=len(batches)),
-                         cid, sum(len(t.columns) for t in c_tbls)),
-                schema=DraftShardIR, sink=event_sink,
+        total_shards = len(batches)
+        done_shards = 0
+        shard_turns_acc = 0
+        shard_tokens_acc = 0
+        recent_shards: list[str] = []
+
+        def _make_done_cb(
+            cid: str,
+        ) -> Callable[[asyncio.Task[tuple[DraftShardIR, ModelingTurnResult, int]]], None]:
+            def _on_done(
+                task: asyncio.Task[tuple[DraftShardIR, ModelingTurnResult, int]],
+            ) -> None:
+                nonlocal done_shards, shard_turns_acc, shard_tokens_acc
+                if task.cancelled() or task.exception() is not None:
+                    return
+                _draft_s, res_s, failed_s = task.result()
+                done_shards += 1
+                shard_turns_acc += res_s.turns_used + failed_s
+                shard_tokens_acc += res_s.total_tokens
+                recent_shards.append(cid)
+                if on_shard_complete is not None:
+                    on_shard_complete(done_shards, total_shards, cid)
+                emit_modeling_progress(
+                    event_sink,
+                    run_id,
+                    seq_ref=seq_ref,
+                    sanitize_text=sanitize_text,
+                    phase="synthesis",
+                    stage_id="S6-02",
+                    stage=(
+                        f"Synthesizing Data Vault candidate "
+                        f"(Attempt {attempt}, Shard {done_shards}/{total_shards})"
+                    ),
+                    attempt=attempt,
+                    max_attempts=max_attempts,
+                    item_kind="shard",
+                    item_label=cid,
+                    completed=done_shards,
+                    total=total_shards,
+                    recent_items=recent_shards[-50:],
+                    turns_used=turns_offset + shard_turns_acc,
+                    tokens_used=tokens_offset + shard_tokens_acc,
+                )
+
+            return _on_done
+
+        tasks: list[asyncio.Task[tuple[DraftShardIR, ModelingTurnResult, int]]] = []
+        for cid, c_tbls in batches:
+            task = asyncio.create_task(
+                _run_turn_retry(
+                    harness=harness,
+                    req=_req(
+                        _prompt(cid, c_tbls),
+                        DraftShardIR,
+                        scale_shard_budget(budget, c_tbls, num_shards=total_shards),
+                        cid,
+                        sum(len(t.columns) for t in c_tbls),
+                    ),
+                    schema=DraftShardIR,
+                    sink=event_sink,
+                )
             )
-            for cid, c_tbls in batches
-        ))
+            task.add_done_callback(_make_done_cb(cid))
+            tasks.append(task)
+        outs = await asyncio.gather(*tasks)
         merged = merge_draft_shards(
             [o[0] for o in outs], project_id=project_id,
             ontology_version=ontology.ontology_version, wave_number=wave_number,
@@ -319,6 +381,25 @@ async def run_ship_vault_synthesis(
     draft, res, failed = await _run_turn_retry(
         harness=harness, req=_req(full_prompt or _prompt(), DraftVaultIR, budget),
         schema=DraftVaultIR, sink=event_sink,
+    )
+    emit_modeling_progress(
+        event_sink,
+        run_id,
+        seq_ref=seq_ref,
+        sanitize_text=sanitize_text,
+        phase="synthesis",
+        stage_id="S6-02",
+        attempt=attempt,
+        max_attempts=max_attempts,
+        item_kind="attempt",
+        item_label=f"Attempt {attempt} synthesis",
+        completed=1,
+        total=1,
+        hub_count=len(draft.hubs),
+        link_count=len(draft.links),
+        sat_count=len(draft.satellites),
+        turns_used=turns_offset + res.turns_used + failed,
+        tokens_used=tokens_offset + res.total_tokens,
     )
     draft = preserve_post_merge_draft(
         inject_unresolved_triage(draft, profiles),

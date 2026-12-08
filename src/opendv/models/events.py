@@ -217,6 +217,40 @@ class DiscoveryProgressPayload(StrictModel):
     refresh_explorer: bool = False
 
 
+class ModelingProgressPayload(StrictModel):
+    """Sanitized progressive Step 6 STAGE_UPDATE payload (omits status key intentionally)."""
+
+    phase: Literal[
+        "survey",
+        "synthesis",
+        "l1_codemods",
+        "gates",
+        "v7_critic",
+        "v8_horizon",
+        "certify",
+    ]
+    stage: str = Field(max_length=240)
+    stage_id: Literal["S6-01", "S6-02", "S6-03", "S6-04", "S6-05", "S6-06", "S6-07"]
+    attempt: int = Field(ge=0)
+    max_attempts: int = Field(ge=1)
+    item_kind: Literal["shard", "codemod", "gate", "critic", "attempt", "advisory"]
+    item_label: str = Field(max_length=160)
+    completed: int = Field(ge=0)
+    total: int = Field(ge=0)
+    energy_e: int | None = None
+    v1_v6_fail_count: int | None = None
+    v6b_fail_count: int | None = None
+    v7_score: int | None = None
+    hub_count: int = Field(default=0, ge=0)
+    link_count: int = Field(default=0, ge=0)
+    sat_count: int = Field(default=0, ge=0)
+    recent_items: list[str] = Field(default_factory=list, max_length=50)
+    turns_used: int = Field(default=0, ge=0)
+    tokens_used: int = Field(default=0, ge=0)
+    decision_overflow_dropped: int = Field(default=0, ge=0)
+    refresh_preview: bool = False
+
+
 class RunEventLogPage(StrictModel):
     """Paginated slice of historical RunStreamEvent records."""
 
@@ -231,6 +265,7 @@ __all__ = [
     "DiscoveryProgressPayload",
     "ExternalMcpReceipt",
     "GroundingReceipt",
+    "ModelingProgressPayload",
     "OcrPageReceipt",
     "RunCheckpointRecord",
     "RunEventLogPage",

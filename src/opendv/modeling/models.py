@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Literal
 
@@ -41,6 +41,7 @@ from opendv.models.vault_ir_certified import CertifiedVaultIR, SchemaWaveDelta
 from opendv.models.wire_dtos_discovery import HoldAnswersReq
 from opendv.models.wire_dtos_vault import (
     AttemptSnapshotSpec,
+    DraftPreviewRecord,
     HorizonCriticVerdict,
     SemanticCriticVerdict,
 )
@@ -233,22 +234,13 @@ class DVModelingRequest(BaseModel):
     )
     policy: CegarPolicy = Field(default="balanced", description="CEGAR certification policy.")
     budget: HarnessBudget | None = Field(default=None, description="Budget override.")
-    harness: ModelingHarnessPort | None = Field(
-        default=None,
-        description="Optional default harness (or pass harness=... to model_vault).",
-    )
-    pack_loader: ModelingPackLoader | None = Field(
-        default=None,
-        description="Optional loader for SKILL.md packs and dv2-modeling-guide.md.",
-    )
+    harness: ModelingHarnessPort | None = Field(default=None, description="Optional harness.")
+    pack_loader: ModelingPackLoader | None = Field(default=None, description="Pack/guide loader.")
     prover: IRRuntimeProver | None = Field(default=None, description="Optional DuckDB prover.")
     verifier_ctx: VerifierContext | None = Field(default=None, description="Extra verifier ctx.")
     event_sink: ModelingEventSink | None = Field(default=None, description="Run event sink.")
     control_reader: ModelingControlReader | None = Field(default=None, description="Signal reader.")
-    checkpoint_store: ModelingCheckpointStore | None = Field(
-        default=None,
-        description="Checkpoint persistence port.",
-    )
+    checkpoint_store: ModelingCheckpointStore | None = None
     modeling_preferences: ModelingPreferences = Field(
         default_factory=ModelingPreferences,
         description="Tier-1 deterministic DV2.0 preferences.",
@@ -258,62 +250,29 @@ class DVModelingRequest(BaseModel):
         max_length=12_000,
         description="Untrusted natural-language business context fenced into LLM prompts.",
     )
-    guide_markdown: str | None = Field(
-        default=None,
-        description="Trusted concise DV2.0 guide markdown injected by Layer 4/caller.",
-    )
+    guide_markdown: str | None = Field(default=None, description="Trusted DV2.0 guide markdown.")
     cdc_volatility_by_table: dict[str, dict[str, float]] | None = Field(
-        default=None,
-        description="Optional column-level CDC volatility rates keyed by table_id.",
+        default=None, description="Optional column-level CDC volatility rates keyed by table_id."
     )
     fk_turnover_by_table: dict[str, dict[str, float]] | None = Field(
-        default=None,
-        description="Optional relationship turnover rates keyed by table_id.",
+        default=None, description="Optional relationship turnover rates keyed by table_id."
     )
     source_rows_by_table: Mapping[str, Sequence[Mapping[str, Any]]] | None = Field(
-        default=None,
-        description="Optional PII-tokenized real sample rows keyed by table_id.",
+        default=None, description="Optional PII-tokenized real sample rows keyed by table_id."
     )
-    table_sample_flags: Mapping[str, bool] | None = Field(
-        default=None,
-        description="Completeness flags per table_id.",
-    )
-    real_row_proving: bool | None = Field(
-        default=None,
-        description="Explicit override for Pass-2 real-row proving.",
-    )
-    persisted_waivers: Sequence[AntiPatternJustification] = Field(
-        default=(),
-        description="Preserved Steward V6b waivers.",
-    )
-    prior_locks: Sequence[EvolutionLockSpec] = Field(
-        default=(),
-        description="Optional prior EvolutionLockSpec history.",
-    )
-    horizon_assumptions: Sequence[HorizonAssumptionSpec] = Field(
-        default=(),
-        description="Prior Steward horizon decisions.",
-    )
-    wave: WaveEvolutionInput = Field(
-        default_factory=WaveEvolutionInput,
-        description="Wave 2+ evolution lock inputs.",
-    )
-    resume: ModelingResumeInput = Field(
-        default_factory=ModelingResumeInput,
-        description="Checkpoint resume and pre-steer fallback inputs.",
-    )
-    v7_critic_tier: ModelTier = Field(
-        default="FRONTIER_CRITIC",
-        description="Tier requested for Gate V7 Semantic Critic.",
-    )
-    model_overrides: Mapping[str, str] | None = Field(
-        default=None,
-        description="Optional agent or tier model overrides.",
-    )
-    on_live_state: OnLiveStateFn | None = Field(
-        default=None,
-        description="Optional coarse live run-state persistence callback.",
-    )
+    table_sample_flags: Mapping[str, bool] | None = Field(default=None, description="Sample flags.")
+    real_row_proving: bool | None = Field(default=None, description="Pass-2 real-row proving flag.")
+    persisted_waivers: Sequence[AntiPatternJustification] = ()
+    prior_locks: Sequence[EvolutionLockSpec] = Field(default=(), description="Prior wave locks.")
+    horizon_assumptions: Sequence[HorizonAssumptionSpec] = ()
+    wave: WaveEvolutionInput = Field(default_factory=WaveEvolutionInput)
+    resume: ModelingResumeInput = Field(default_factory=ModelingResumeInput)
+    v7_critic_tier: ModelTier = Field(default="FRONTIER_CRITIC", description="Gate V7 critic tier.")
+    model_overrides: Mapping[str, str] | None = Field(default=None, description="Model overrides.")
+    on_live_state: OnLiveStateFn | None = Field(default=None, description="Live state callback.")
+    on_draft_preview: Callable[[DraftPreviewRecord], None] | None = None
+    sanitize_text: Callable[[str], str] | None = None
+    on_shard_complete: Callable[[int, int, str], None] | None = None
 
 
 class DVModelingResult(StrictModel):

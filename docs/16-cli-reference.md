@@ -1129,6 +1129,22 @@ Fetch persisted JSONL run observability events.
 | `--since-seq` | `integer` | no | `0` |  |
 | `--limit` | `integer` | no | — |  |
 
+### `opendv vault preview`
+
+Inspect read-only live draft preview for an active or paused Step 6 run.
+
+- **HTTP Route:** `GET /api/v1/projects/{project_id}/runs/{rid}/preview`
+
+| Option | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `--project` | `string` | yes | — | Project identifier. |
+| `--run` | `string` | yes | — | Step 6 run identifier. |
+| `--zone` | `string` | no | — | Zone Z0..Z4 filter. |
+| `--q` | `string` | no | — | Search query. |
+| `--limit` | `integer` | no | `50` | Page size (1..200). |
+| `--offset` | `integer` | no | `0` | Pagination offset. |
+| `--focus-entity` | `string` | no | — | Focus entity name for lineage slice. |
+
 ### `opendv vault sample-proof`
 
 Execute bounded :memory: DuckDB Z0->Z4 Sample-Row Proof trace.

@@ -126,7 +126,9 @@ async def test_p1_stage_labels_across_s6_01_to_07_and_review() -> None:
         )
     )
     assert bal_res.status == "CERTIFIED"
-    bal_stage_events = [e for e in bal_sink.events if e.event_type == "STAGE_UPDATE"]
+    bal_stage_events = [
+        e for e in bal_sink.events if e.event_type == "STAGE_UPDATE" and "status" in e.payload
+    ]
     bal_ids = [e.payload["stage_id"] for e in bal_stage_events]
     assert bal_ids == ["S6-01", "S6-02", "S6-03", "S6-04", "S6-06", "S6-07"]
     for ev in bal_stage_events:
@@ -176,7 +178,9 @@ async def test_p1_stage_labels_across_s6_01_to_07_and_review() -> None:
         checkpoint_store=InMemoryRunCheckpointStore(),
     )
     assert review_res.status == "CERTIFIED"
-    rev_stage_events = [e for e in review_sink.events if e.event_type == "STAGE_UPDATE"]
+    rev_stage_events = [
+        e for e in review_sink.events if e.event_type == "STAGE_UPDATE" and "status" in e.payload
+    ]
     assert [e.payload["stage_id"] for e in rev_stage_events] == ["S6-06", "S6-07"]
     for ev in rev_stage_events:
         assert ev.payload["stage"] == stage_label_for(

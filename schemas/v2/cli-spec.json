@@ -4688,6 +4688,87 @@
       ]
     },
     {
+      "help": "Inspect read-only live draft preview for an active or paused Step 6 run.",
+      "http_method": "GET",
+      "http_route": "/api/v1/projects/{project_id}/runs/{rid}/preview",
+      "options": [
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--project",
+          "help": "Project identifier.",
+          "name": "project",
+          "required": true,
+          "short": null,
+          "type": "string"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--run",
+          "help": "Step 6 run identifier.",
+          "name": "run",
+          "required": true,
+          "short": null,
+          "type": "string"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--zone",
+          "help": "Zone Z0..Z4 filter.",
+          "name": "zone",
+          "required": false,
+          "short": null,
+          "type": "string"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--q",
+          "help": "Search query.",
+          "name": "q",
+          "required": false,
+          "short": null,
+          "type": "string"
+        },
+        {
+          "choices": null,
+          "default": 50,
+          "flag": "--limit",
+          "help": "Page size (1..200).",
+          "name": "limit",
+          "required": false,
+          "short": null,
+          "type": "integer"
+        },
+        {
+          "choices": null,
+          "default": 0,
+          "flag": "--offset",
+          "help": "Pagination offset.",
+          "name": "offset",
+          "required": false,
+          "short": null,
+          "type": "integer"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--focus-entity",
+          "help": "Focus entity name for lineage slice.",
+          "name": "focus_entity",
+          "required": false,
+          "short": null,
+          "type": "string"
+        }
+      ],
+      "path": [
+        "vault",
+        "preview"
+      ]
+    },
+    {
       "help": "Execute bounded :memory: DuckDB Z0->Z4 Sample-Row Proof trace.",
       "http_method": "POST",
       "http_route": "/api/v1/projects/{project_id}/vault/sample-proof",

@@ -9,11 +9,13 @@ import {
 	isRunLiveStatus,
 } from "../api/openapi";
 import { GuidedDecisionCard } from "../components/GuidedDecisionCard";
+import { LiveModelingProgressPanel } from "../components/LiveModelingProgressPanel";
 import { MilestoneNarratorBar } from "../components/MilestoneNarratorBar";
 import { ModelingStrategyDialog } from "../components/ModelingStrategyDialog";
 import { RemediationList } from "../components/RemediationList";
 import { SampleRowProofTab } from "../components/SampleRowProofTab";
 import { VaultFragilityTab } from "../components/VaultFragilityTab";
+import { VaultRunPreviewView } from "../components/VaultRunPreviewView";
 import { VaultScorecardTab } from "../components/VaultScorecardTab";
 import { VaultZoneExplorerTab } from "../components/VaultZoneExplorerTab";
 import { parseAppRoute, useProjectStore } from "../store/projectStore";
@@ -31,8 +33,10 @@ export function VaultModelPage() {
 	const proj = useProjectStore((s) => s.activeProject);
 	const currentUrl = useProjectStore((s) => s.currentUrl);
 	const activeStep6Run = useProjectStore((s) => s.activeStep6Run);
+	const modelingProgress = useProjectStore((s) => s.modelingProgress);
 	const activeRunPolicy = useProjectStore((s) => s.activeRunPolicy);
 	const guidedView = useProjectStore((s) => s.guidedView);
+	const vaultIr = useProjectStore((s) => s.vaultIr);
 	const vaultStatus = useProjectStore((s) => s.vaultStatus);
 	const latestFreshness = useProjectStore((s) => s.latestFreshness);
 	const navigate = useProjectStore((s) => s.navigate);
@@ -56,6 +60,9 @@ export function VaultModelPage() {
 			: "model";
 
 	const [selectedEntity, setSelectedEntity] = useState<string | null>(null);
+	const [modelLens, setModelLens] = useState<"certified" | "preview">(
+		"certified",
+	);
 	const [strategyOpen, setStrategyOpen] = useState(false);
 	const [busy, setBusy] = useState(false);
 	const [problem, setProblem] = useState<ProblemDetails | null>(null);
@@ -116,6 +123,36 @@ export function VaultModelPage() {
 		(activeStep6Run.status === "HOLD_CHECKPOINTED" ||
 			activeStep6Run.status === "UNCERTIFIED_DRAFT") &&
 		(guidedView?.decision_cards?.length ?? 0) > 0;
+	const hasPreviewableStep6Run = Boolean(
+		activeStep6Run &&
+			(isRunLiveStatus(activeStep6Run.status) ||
+				activeStep6Run.status === "HOLD_CHECKPOINTED" ||
+				activeStep6Run.status === "UNCERTIFIED_DRAFT"),
+	);
+	const matchedModeling =
+		modelingProgress &&
+		activeStep6Run &&
+		modelingProgress.runId === activeStep6Run.run_id
+			? modelingProgress
+			: null;
+	const previewAttempt =
+		(matchedModeling && matchedModeling.attempt > 0
+			? matchedModeling.attempt
+			: activeStep6Run?.attempt) || 1;
+	const previewMaxAttempts =
+		matchedModeling?.maxAttempts ??
+		Math.max(
+			1,
+			CEGAR_POLICY_DEFAULTS[activeStep6Run?.policy ?? activeRunPolicy]?.k_max ??
+				1,
+		);
+	const waveSource =
+		proj?.latest_sealed_wave_id ?? proj?.open_wave_id ?? "wave-1";
+	const waveMatch = /(\d+)/.exec(waveSource);
+	const certifiedWaveNumber =
+		vaultIr?.wave_number ?? (waveMatch?.[1] ? Number(waveMatch[1]) : 1);
+	const effectiveModelLens =
+		modelLens === "preview" && hasPreviewableStep6Run ? "preview" : "certified";
 
 	if (!proj)
 		return <p className="text-muted">Select or create a project first.</p>;
@@ -178,6 +215,8 @@ export function VaultModelPage() {
 			</div>
 
 			<MilestoneNarratorBar projectId={pid} step="step6" run={activeStep6Run} />
+
+			<LiveModelingProgressPanel />
 
 			{isStale && (
 				<output className="banner banner-warn row-between">
@@ -337,25 +376,71 @@ export function VaultModelPage() {
 			</div>
 
 			{!proj.active_vault_ir_rev_id ? (
-				<section className="panel stack-sm">
-					<h2 className="h2-serif">No Vault Model Built Yet</h2>
-					<p className="text-sm text-muted" style={{ margin: 0 }}>
-						Click <strong>Build Vault</strong> above to synthesize and verify
-						your Data Vault 2.0 model across Zones Z0–Z4.
-					</p>
-				</section>
+				activeTab === "model" && hasPreviewableStep6Run && activeStep6Run ? (
+					<VaultRunPreviewView
+						projectId={pid}
+						runId={activeStep6Run.run_id}
+						attempt={previewAttempt}
+						maxAttempts={previewMaxAttempts}
+					/>
+				) : (
+					<section className="panel stack-sm">
+						<h2 className="h2-serif">No Vault Model Built Yet</h2>
+						<p className="text-sm text-muted" style={{ margin: 0 }}>
+							Click <strong>Build Vault</strong> above to synthesize and verify
+							your Data Vault 2.0 model across Zones Z0–Z4.
+						</p>
+					</section>
+				)
 			) : (
 				<>
 					{activeTab === "model" && (
-						<VaultZoneExplorerTab
-							projectId={pid}
-							selectedEntity={selectedEntity}
-							onSelectEntity={setSelectedEntity}
-							onRunSampleProofFor={(ent) => {
-								setSelectedEntity(ent);
-								switchTab("proof");
-							}}
-						/>
+						<div className="stack-md">
+							{hasPreviewableStep6Run && activeStep6Run && (
+								<div className="row">
+									<fieldset
+										className="glossary-view-pill"
+										style={{ margin: 0 }}
+										aria-label="Model lens switcher"
+									>
+										<button
+											type="button"
+											className="zone-chip"
+											aria-pressed={effectiveModelLens === "certified"}
+											onClick={() => setModelLens("certified")}
+										>
+											Certified Wave {certifiedWaveNumber}
+										</button>
+										<button
+											type="button"
+											className="zone-chip"
+											aria-pressed={effectiveModelLens === "preview"}
+											onClick={() => setModelLens("preview")}
+										>
+											Live Draft Preview (Attempt {previewAttempt})
+										</button>
+									</fieldset>
+								</div>
+							)}
+							{effectiveModelLens === "preview" && activeStep6Run ? (
+								<VaultRunPreviewView
+									projectId={pid}
+									runId={activeStep6Run.run_id}
+									attempt={previewAttempt}
+									maxAttempts={previewMaxAttempts}
+								/>
+							) : (
+								<VaultZoneExplorerTab
+									projectId={pid}
+									selectedEntity={selectedEntity}
+									onSelectEntity={setSelectedEntity}
+									onRunSampleProofFor={(ent) => {
+										setSelectedEntity(ent);
+										switchTab("proof");
+									}}
+								/>
+							)}
+						</div>
 					)}
 					{activeTab === "scorecard" && <VaultScorecardTab projectId={pid} />}
 					{activeTab === "fragility" && <VaultFragilityTab projectId={pid} />}

@@ -880,6 +880,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{project_id}/runs/{rid}/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Vault Run Preview */
+        get: operations["get_vault_run_preview_api_v1_projects__project_id__runs__rid__preview_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{project_id}/settings": {
         parameters: {
             query?: never;
@@ -5463,6 +5480,96 @@ export interface components {
             surrogate_key_strategy: "reject_when_natural_exists" | "allow_with_bkcc_note";
         };
         /**
+         * ModelingProgressPayload
+         * @description Sanitized progressive Step 6 STAGE_UPDATE payload (omits status key intentionally).
+         */
+        ModelingProgressPayload: {
+            /** Attempt */
+            attempt: number;
+            /** Completed */
+            completed: number;
+            /**
+             * Decision Overflow Dropped
+             * @default 0
+             */
+            decision_overflow_dropped: number;
+            /**
+             * Energy E
+             * @default null
+             */
+            energy_e: number | null;
+            /**
+             * Hub Count
+             * @default 0
+             */
+            hub_count: number;
+            /**
+             * Item Kind
+             * @enum {string}
+             */
+            item_kind: "shard" | "codemod" | "gate" | "critic" | "attempt" | "advisory";
+            /** Item Label */
+            item_label: string;
+            /**
+             * Link Count
+             * @default 0
+             */
+            link_count: number;
+            /** Max Attempts */
+            max_attempts: number;
+            /**
+             * Phase
+             * @enum {string}
+             */
+            phase: "survey" | "synthesis" | "l1_codemods" | "gates" | "v7_critic" | "v8_horizon" | "certify";
+            /** Recent Items */
+            recent_items?: string[];
+            /**
+             * Refresh Preview
+             * @default false
+             */
+            refresh_preview: boolean;
+            /**
+             * Sat Count
+             * @default 0
+             */
+            sat_count: number;
+            /** Stage */
+            stage: string;
+            /**
+             * Stage Id
+             * @enum {string}
+             */
+            stage_id: "S6-01" | "S6-02" | "S6-03" | "S6-04" | "S6-05" | "S6-06" | "S6-07";
+            /**
+             * Tokens Used
+             * @default 0
+             */
+            tokens_used: number;
+            /** Total */
+            total: number;
+            /**
+             * Turns Used
+             * @default 0
+             */
+            turns_used: number;
+            /**
+             * V1 V6 Fail Count
+             * @default null
+             */
+            v1_v6_fail_count: number | null;
+            /**
+             * V6B Fail Count
+             * @default null
+             */
+            v6b_fail_count: number | null;
+            /**
+             * V7 Score
+             * @default null
+             */
+            v7_score: number | null;
+        };
+        /**
          * OntologyAccountabilityPreviewReq
          * @description Read-only draft preview payload for POST /ontology/accountability.
          */
@@ -8653,6 +8760,68 @@ export interface components {
             unmapped_count: number;
         };
         /**
+         * VaultPreviewLineage
+         * @description Bounded <=60-node lineage slice for an uncertified live draft preview.
+         */
+        VaultPreviewLineage: {
+            /** Edges */
+            edges: components["schemas"]["LineageEdgeSpec"][];
+            /** Focus Entity */
+            focus_entity?: string | null;
+            /** Nodes */
+            nodes: components["schemas"]["LineageNodeSpec"][];
+            /**
+             * Total Nodes
+             * @default 0
+             */
+            total_nodes: number;
+            /**
+             * Truncated
+             * @default false
+             */
+            truncated: boolean;
+        };
+        /**
+         * VaultRunPreviewResp
+         * @description Read-only live draft preview projection returned by GET /runs/{rid}/preview.
+         */
+        VaultRunPreviewResp: {
+            /** Attempt */
+            attempt: number;
+            /** Energy E */
+            energy_e?: number | null;
+            /** Entities */
+            entities: components["schemas"]["VaultEntitySummary"][];
+            /**
+             * Is Preview
+             * @default true
+             * @constant
+             */
+            is_preview: true;
+            lineage: components["schemas"]["VaultPreviewLineage"];
+            /** Max Attempts */
+            max_attempts: number;
+            page: components["schemas"]["PageMeta"];
+            /** Run Id */
+            run_id: string;
+            /**
+             * V1 V6 Fail Count
+             * @default 0
+             */
+            v1_v6_fail_count: number;
+            /**
+             * V6B Fail Count
+             * @default 0
+             */
+            v6b_fail_count: number;
+            /** V7 Score */
+            v7_score?: number | null;
+            /** Zone Counts */
+            zone_counts: {
+                [key: string]: number;
+            };
+        };
+        /**
          * VaultScorecardResp
          * @description Rule Scorecard combining live symbolic V1-V5/V6b checks with runtime V6 results.
          */
@@ -10918,6 +11087,44 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RunEventLogPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_vault_run_preview_api_v1_projects__project_id__runs__rid__preview_get: {
+        parameters: {
+            query?: {
+                zone?: ("Z0" | "Z1" | "Z2" | "Z3" | "Z4") | null;
+                q?: string | null;
+                limit?: number;
+                offset?: number;
+                focus_entity?: string | null;
+            };
+            header?: never;
+            path: {
+                project_id: string;
+                rid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VaultRunPreviewResp"];
                 };
             };
             /** @description Validation Error */

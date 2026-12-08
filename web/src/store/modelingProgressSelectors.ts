@@ -1,4 +1,30 @@
-import type { RunStreamEvent } from "../api/openapi";
+import type {
+	ModelingItemKind,
+	ModelingProgressPayload,
+	RunStreamEvent,
+} from "../api/openapi";
+
+export const MODELING_RECENT_ITEMS_CAP = 200;
+const ENERGY_HISTORY_CAP = 32;
+
+const MODELING_PHASES = new Set<string>([
+	"survey",
+	"synthesis",
+	"l1_codemods",
+	"gates",
+	"v7_critic",
+	"v8_horizon",
+	"certify",
+]);
+
+const MODELING_ITEM_KINDS = new Set<string>([
+	"shard",
+	"codemod",
+	"gate",
+	"critic",
+	"attempt",
+	"advisory",
+]);
 
 export interface ModelingProgressState {
 	runId: string | null;
@@ -8,6 +34,24 @@ export interface ModelingProgressState {
 	lastStatus: string | null;
 	attempt: number;
 	energyE: number | null;
+	maxAttempts?: number;
+	itemKind?: ModelingItemKind | null;
+	itemLabel?: string;
+	completed?: number;
+	total?: number;
+	v1V6FailCount?: number | null;
+	v6bFailCount?: number | null;
+	v7Score?: number | null;
+	hubCount?: number;
+	linkCount?: number;
+	satCount?: number;
+	turnsUsed?: number;
+	tokensUsed?: number;
+	decisionOverflowDropped?: number;
+	energyHistory?: number[];
+	recentItems?: string[];
+	overflowCount?: number;
+	refreshPreviewTick?: number;
 }
 
 export interface Step6BatchAnalysis {
@@ -25,6 +69,32 @@ const STEP6_TERMINAL_OR_HOLD_STATUSES = new Set([
 	"CERTIFIED_FAST",
 ]);
 
+export function isModelingProgressPayload(
+	payload: unknown,
+): payload is ModelingProgressPayload {
+	if (typeof payload !== "object" || payload === null) return false;
+	const rec = payload as Record<string, unknown>;
+	return (
+		typeof rec.phase === "string" &&
+		MODELING_PHASES.has(rec.phase) &&
+		typeof rec.item_kind === "string" &&
+		MODELING_ITEM_KINDS.has(rec.item_kind) &&
+		typeof rec.stage_id === "string" &&
+		!("status" in rec)
+	);
+}
+
+export function hasRefreshPreviewSignal(
+	batch: readonly RunStreamEvent[],
+): boolean {
+	return batch.some(
+		(ev) =>
+			ev.event_type === "STAGE_UPDATE" &&
+			isModelingProgressPayload(ev.payload) &&
+			ev.payload.refresh_preview === true,
+	);
+}
+
 function extractStep6Phase(payload: Record<string, unknown>): string | null {
 	if (typeof payload.phase === "string" && payload.phase.length > 0) {
 		return payload.phase;
@@ -35,7 +105,105 @@ function extractStep6Phase(payload: Record<string, unknown>): string | null {
 	return null;
 }
 
-/** Fold Step 6 STAGE_UPDATE events into Phase 1 Zustand modeling state. */
+function appendEnergyHistory(
+	prev: readonly number[],
+	nextEnergy: number | null,
+): number[] {
+	if (typeof nextEnergy !== "number") return [...prev];
+	if (prev.at(-1) === nextEnergy) return [...prev];
+	const merged = [...prev, nextEnergy];
+	return merged.length > ENERGY_HISTORY_CAP
+		? merged.slice(-ENERGY_HISTORY_CAP)
+		: merged;
+}
+
+function reduceModelingTelemetry(
+	base: ModelingProgressState | null,
+	runId: string,
+	payload: ModelingProgressPayload,
+): ModelingProgressState {
+	const baseItems = base?.recentItems ?? [];
+	const baseOverflow = base?.overflowCount ?? 0;
+	const incoming = Array.isArray(payload.recent_items)
+		? payload.recent_items.filter(
+				(x): x is string => typeof x === "string" && x.length > 0,
+			)
+		: [];
+	const merged = incoming.length ? [...baseItems, ...incoming] : baseItems;
+	const overflow = Math.max(0, merged.length - MODELING_RECENT_ITEMS_CAP);
+	const recentItems =
+		overflow > 0 ? merged.slice(-MODELING_RECENT_ITEMS_CAP) : merged;
+
+	const payloadEnergy =
+		typeof payload.energy_e === "number" ? payload.energy_e : null;
+	const hasCounts =
+		payload.hub_count + payload.link_count + payload.sat_count > 0 ||
+		base?.hubCount === undefined;
+
+	return {
+		runId,
+		activePhase: payload.phase,
+		lastStageId: payload.stage_id,
+		lastStageLabel:
+			typeof payload.stage === "string" && payload.stage.length > 0
+				? payload.stage
+				: (base?.lastStageLabel ?? null),
+		lastStatus: base?.lastStatus ?? null,
+		attempt:
+			typeof payload.attempt === "number"
+				? payload.attempt
+				: (base?.attempt ?? 0),
+		energyE: payloadEnergy ?? base?.energyE ?? null,
+		maxAttempts:
+			typeof payload.max_attempts === "number"
+				? payload.max_attempts
+				: (base?.maxAttempts ?? 1),
+		itemKind: payload.item_kind,
+		itemLabel: typeof payload.item_label === "string" ? payload.item_label : "",
+		completed: typeof payload.completed === "number" ? payload.completed : 0,
+		total: typeof payload.total === "number" ? payload.total : 0,
+		v1V6FailCount:
+			typeof payload.v1_v6_fail_count === "number"
+				? payload.v1_v6_fail_count
+				: (base?.v1V6FailCount ?? null),
+		v6bFailCount:
+			typeof payload.v6b_fail_count === "number"
+				? payload.v6b_fail_count
+				: (base?.v6bFailCount ?? null),
+		v7Score:
+			typeof payload.v7_score === "number"
+				? payload.v7_score
+				: (base?.v7Score ?? null),
+		hubCount: hasCounts ? payload.hub_count : (base?.hubCount ?? 0),
+		linkCount: hasCounts ? payload.link_count : (base?.linkCount ?? 0),
+		satCount: hasCounts ? payload.sat_count : (base?.satCount ?? 0),
+		turnsUsed: Math.max(
+			base?.turnsUsed ?? 0,
+			typeof payload.turns_used === "number" ? payload.turns_used : 0,
+		),
+		tokensUsed: Math.max(
+			base?.tokensUsed ?? 0,
+			typeof payload.tokens_used === "number" ? payload.tokens_used : 0,
+		),
+		decisionOverflowDropped: Math.max(
+			base?.decisionOverflowDropped ?? 0,
+			typeof payload.decision_overflow_dropped === "number"
+				? payload.decision_overflow_dropped
+				: 0,
+		),
+		energyHistory: appendEnergyHistory(
+			base?.energyHistory ?? [],
+			payloadEnergy,
+		),
+		recentItems,
+		overflowCount: baseOverflow + overflow,
+		refreshPreviewTick:
+			(base?.refreshPreviewTick ?? 0) +
+			(payload.refresh_preview === true ? 1 : 0),
+	};
+}
+
+/** Fold Step 6 STAGE_UPDATE events into Zustand modeling progress state. */
 export function foldModelingBatch(
 	prev: ModelingProgressState | null,
 	runId: string,
@@ -46,11 +214,15 @@ export function foldModelingBatch(
 		if (ev.event_type !== "STAGE_UPDATE") continue;
 		const p = ev.payload;
 		if (typeof p !== "object" || p === null) continue;
-		const rec = p as Record<string, unknown>;
 		const targetRunId = ev.run_id || runId;
 		const base = cur !== null && cur.runId === targetRunId ? cur : null;
+		if (isModelingProgressPayload(p)) {
+			cur = reduceModelingTelemetry(base, targetRunId, p);
+			continue;
+		}
+		const rec = p as Record<string, unknown>;
 		const nextPhase = extractStep6Phase(rec);
-		cur = {
+		const core: ModelingProgressState = {
 			runId: targetRunId,
 			activePhase: nextPhase ?? (base ? base.activePhase : null),
 			lastStageId:
@@ -72,6 +244,7 @@ export function foldModelingBatch(
 					? rec.energy_e
 					: (base?.energyE ?? null),
 		};
+		cur = base && base.maxAttempts !== undefined ? { ...base, ...core } : core;
 	}
 	return cur;
 }

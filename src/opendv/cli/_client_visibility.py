@@ -22,7 +22,9 @@ from opendv.models import (
     VaultFragilityResp,
     VaultLineageResp,
     VaultScorecardResp,
+    VaultZoneId,
 )
+from opendv.models.wire_dtos_vault import VaultRunPreviewResp
 from opendv.models.wire_dtos_visibility import ColumnAccountabilityResp
 
 if TYPE_CHECKING:
@@ -199,3 +201,40 @@ class CliVisibilityMixin:
                 ).json()
             )
         return asyncio.run(self.service().run_sample_proof(project_id, req))
+
+    def get_vault_run_preview(
+        self,
+        project_id: str,
+        run_id: str,
+        *,
+        zone: VaultZoneId | None = None,
+        q: str | None = None,
+        limit: int = 50,
+        offset: int = 0,
+        focus_entity: str | None = None,
+    ) -> VaultRunPreviewResp:
+        esc_rid = esc_non_blank(run_id, "run_id")
+        params = _clean_params(
+            {
+                "zone": zone,
+                "q": q,
+                "limit": limit,
+                "offset": offset,
+                "focus_entity": focus_entity,
+            }
+        )
+        return self._call(
+            lambda s: s.get_vault_run_preview(
+                project_id,
+                run_id,
+                zone=zone,
+                q=q,
+                limit=limit,
+                offset=offset,
+                focus_entity=focus_entity,
+            ),
+            VaultRunPreviewResp,
+            "GET",
+            proj_route(project_id, f"/runs/{esc_rid}/preview"),
+            params=params,
+        )

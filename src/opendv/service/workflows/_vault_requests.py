@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import cast
 
 from opendv.agents import AgentHarnessPort
+from opendv.agents._pii_redact import redact_telemetry_text
 from opendv.agents.pack_loader import load_modeling_guide
 from opendv.modeling import (
     DVModelingRequest,
@@ -32,12 +33,13 @@ from opendv.models.project_spi import ProjectView, WaveRecord
 from opendv.models.sources import SourceProfile
 from opendv.models.vault_ir_certified import CertifiedVaultIR
 from opendv.models.wire_dtos_discovery import HoldAnswersReq, RunStateResp
-from opendv.models.wire_dtos_vault import VaultBuildReq
+from opendv.models.wire_dtos_vault import DraftPreviewRecord, VaultBuildReq
 from opendv.project.core.service import ProjectService
 from opendv.project.spi import RuntimeCoordinationStore
 from opendv.service.parsing_svc import ParsingService
 from opendv.service.secrets import KeyringSecretStore
 from opendv.service.workflows._discovery_wave_ops import resolve_wave_record
+from opendv.service.workflows._grounding_reranker_helpers import scrub_jargon_and_pii
 from opendv.service.workflows._run_adapters import (
     ServiceControlSignalReader,
     ServiceModelingPackLoader,
@@ -107,6 +109,25 @@ def _build_live_state_callback(
     return _on_live_state
 
 
+def _build_draft_preview_callback(
+    runtime_store: RuntimeCoordinationStore,
+    project_id: str,
+) -> Callable[[DraftPreviewRecord], None]:
+    def _on_draft_preview(rec: DraftPreviewRecord) -> None:
+        runtime_store.upsert_draft_preview(
+            project_id,
+            rec.run_id,
+            rec.model_dump_json(),
+            updated_at=rec.updated_at,
+        )
+
+    return _on_draft_preview
+
+
+def _sanitize_modeling_text(value: str) -> str:
+    return redact_telemetry_text(scrub_jargon_and_pii(value))
+
+
 def _assemble_modeling_request(
     project_service: ProjectService,
     runtime_store: RuntimeCoordinationStore,
@@ -134,6 +155,8 @@ def _assemble_modeling_request(
     explicit_budget: HarnessBudget | None = None,
     v7_critic_tier: ModelTier | None = None,
     on_live_state: OnLiveStateFn | None = None,
+    on_draft_preview: Callable[[DraftPreviewRecord], None] | None = None,
+    sanitize_text: Callable[[str], str] | None = None,
 ) -> DVModelingRequest:
     return DVModelingRequest(
         run_id=run_id,
@@ -186,6 +209,9 @@ def _assemble_modeling_request(
         model_overrides=model_overrides,
         on_live_state=on_live_state
         or _build_live_state_callback(runtime_store, view.project_id, run_id),
+        on_draft_preview=on_draft_preview
+        or _build_draft_preview_callback(runtime_store, view.project_id),
+        sanitize_text=sanitize_text or _sanitize_modeling_text,
     )
 
 

@@ -9241,6 +9241,190 @@
         "title": "ModelingPreferences",
         "type": "object"
       },
+      "ModelingProgressPayload": {
+        "additionalProperties": false,
+        "description": "Sanitized progressive Step 6 STAGE_UPDATE payload (omits status key intentionally).",
+        "properties": {
+          "attempt": {
+            "minimum": 0,
+            "title": "Attempt",
+            "type": "integer"
+          },
+          "completed": {
+            "minimum": 0,
+            "title": "Completed",
+            "type": "integer"
+          },
+          "decision_overflow_dropped": {
+            "default": 0,
+            "minimum": 0,
+            "title": "Decision Overflow Dropped",
+            "type": "integer"
+          },
+          "energy_e": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Energy E"
+          },
+          "hub_count": {
+            "default": 0,
+            "minimum": 0,
+            "title": "Hub Count",
+            "type": "integer"
+          },
+          "item_kind": {
+            "enum": [
+              "shard",
+              "codemod",
+              "gate",
+              "critic",
+              "attempt",
+              "advisory"
+            ],
+            "title": "Item Kind",
+            "type": "string"
+          },
+          "item_label": {
+            "maxLength": 160,
+            "title": "Item Label",
+            "type": "string"
+          },
+          "link_count": {
+            "default": 0,
+            "minimum": 0,
+            "title": "Link Count",
+            "type": "integer"
+          },
+          "max_attempts": {
+            "minimum": 1,
+            "title": "Max Attempts",
+            "type": "integer"
+          },
+          "phase": {
+            "enum": [
+              "survey",
+              "synthesis",
+              "l1_codemods",
+              "gates",
+              "v7_critic",
+              "v8_horizon",
+              "certify"
+            ],
+            "title": "Phase",
+            "type": "string"
+          },
+          "recent_items": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 50,
+            "title": "Recent Items",
+            "type": "array"
+          },
+          "refresh_preview": {
+            "default": false,
+            "title": "Refresh Preview",
+            "type": "boolean"
+          },
+          "sat_count": {
+            "default": 0,
+            "minimum": 0,
+            "title": "Sat Count",
+            "type": "integer"
+          },
+          "stage": {
+            "maxLength": 240,
+            "title": "Stage",
+            "type": "string"
+          },
+          "stage_id": {
+            "enum": [
+              "S6-01",
+              "S6-02",
+              "S6-03",
+              "S6-04",
+              "S6-05",
+              "S6-06",
+              "S6-07"
+            ],
+            "title": "Stage Id",
+            "type": "string"
+          },
+          "tokens_used": {
+            "default": 0,
+            "minimum": 0,
+            "title": "Tokens Used",
+            "type": "integer"
+          },
+          "total": {
+            "minimum": 0,
+            "title": "Total",
+            "type": "integer"
+          },
+          "turns_used": {
+            "default": 0,
+            "minimum": 0,
+            "title": "Turns Used",
+            "type": "integer"
+          },
+          "v1_v6_fail_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "V1 V6 Fail Count"
+          },
+          "v6b_fail_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "V6B Fail Count"
+          },
+          "v7_score": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "V7 Score"
+          }
+        },
+        "required": [
+          "phase",
+          "stage",
+          "stage_id",
+          "attempt",
+          "max_attempts",
+          "item_kind",
+          "item_label",
+          "completed",
+          "total"
+        ],
+        "title": "ModelingProgressPayload",
+        "type": "object"
+      },
       "OntologyAccountabilityPreviewReq": {
         "additionalProperties": false,
         "description": "Read-only draft preview payload for POST /ontology/accountability.",
@@ -18062,6 +18246,154 @@
         "title": "VaultLineageResp",
         "type": "object"
       },
+      "VaultPreviewLineage": {
+        "additionalProperties": false,
+        "description": "Bounded <=60-node lineage slice for an uncertified live draft preview.",
+        "properties": {
+          "edges": {
+            "items": {
+              "$ref": "#/components/schemas/LineageEdgeSpec"
+            },
+            "title": "Edges",
+            "type": "array"
+          },
+          "focus_entity": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Focus Entity"
+          },
+          "nodes": {
+            "items": {
+              "$ref": "#/components/schemas/LineageNodeSpec"
+            },
+            "title": "Nodes",
+            "type": "array"
+          },
+          "total_nodes": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Total Nodes",
+            "type": "integer"
+          },
+          "truncated": {
+            "default": false,
+            "title": "Truncated",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "nodes",
+          "edges"
+        ],
+        "title": "VaultPreviewLineage",
+        "type": "object"
+      },
+      "VaultRunPreviewResp": {
+        "additionalProperties": false,
+        "description": "Read-only live draft preview projection returned by GET /runs/{rid}/preview.",
+        "properties": {
+          "attempt": {
+            "minimum": 0.0,
+            "title": "Attempt",
+            "type": "integer"
+          },
+          "energy_e": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Energy E"
+          },
+          "entities": {
+            "items": {
+              "$ref": "#/components/schemas/VaultEntitySummary"
+            },
+            "title": "Entities",
+            "type": "array"
+          },
+          "is_preview": {
+            "const": true,
+            "default": true,
+            "title": "Is Preview",
+            "type": "boolean"
+          },
+          "lineage": {
+            "$ref": "#/components/schemas/VaultPreviewLineage"
+          },
+          "max_attempts": {
+            "minimum": 1.0,
+            "title": "Max Attempts",
+            "type": "integer"
+          },
+          "page": {
+            "$ref": "#/components/schemas/PageMeta"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          },
+          "v1_v6_fail_count": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "V1 V6 Fail Count",
+            "type": "integer"
+          },
+          "v6b_fail_count": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "V6B Fail Count",
+            "type": "integer"
+          },
+          "v7_score": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "V7 Score"
+          },
+          "zone_counts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "propertyNames": {
+              "enum": [
+                "Z0",
+                "Z1",
+                "Z2",
+                "Z3",
+                "Z4"
+              ]
+            },
+            "title": "Zone Counts",
+            "type": "object"
+          }
+        },
+        "required": [
+          "run_id",
+          "attempt",
+          "max_attempts",
+          "zone_counts",
+          "entities",
+          "page",
+          "lineage"
+        ],
+        "title": "VaultRunPreviewResp",
+        "type": "object"
+      },
       "VaultScorecardResp": {
         "additionalProperties": false,
         "description": "Rule Scorecard combining live symbolic V1-V5/V6b checks with runtime V6 results.",
@@ -22093,6 +22425,132 @@
           }
         },
         "summary": "Get Run Logs"
+      }
+    },
+    "/api/v1/projects/{project_id}/runs/{rid}/preview": {
+      "get": {
+        "operationId": "get_vault_run_preview_api_v1_projects__project_id__runs__rid__preview_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "rid",
+            "required": true,
+            "schema": {
+              "title": "Rid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "zone",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "Z0",
+                    "Z1",
+                    "Z2",
+                    "Z3",
+                    "Z4"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Zone"
+            }
+          },
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Q"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "focus_entity",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Focus Entity"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VaultRunPreviewResp"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Vault Run Preview"
       }
     },
     "/api/v1/projects/{project_id}/settings": {

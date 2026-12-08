@@ -19,7 +19,7 @@ from opendv.project._os.locks import locked_file_access
 from opendv.project._os.proc_fs import check_wal_filesystem_safe
 
 USER_VERSION: Final[int] = 1
-RUNTIME_USER_VERSION: Final[int] = 2
+RUNTIME_USER_VERSION: Final[int] = 3
 _BUSY_TIMEOUT_MS: Final[int] = 5000
 
 _SQLITE_BUSY_CODES: Final[frozenset[int]] = frozenset({5, 6})
@@ -212,6 +212,15 @@ RUNTIME_DDL: Final[tuple[str, ...]] = (
         PRIMARY KEY (project_id, wave_id, ir_sha256)
     )
     """,
+    """
+    CREATE TABLE IF NOT EXISTS run_draft_previews (
+        project_id TEXT NOT NULL,
+        run_id TEXT NOT NULL,
+        payload_json TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        PRIMARY KEY (project_id, run_id)
+    )
+    """,
 )
 
 
@@ -330,7 +339,7 @@ def open_sqlite_conn(
 
 
 def ensure_wal_schema(conn: sqlite3.Connection, ddl: tuple[str, ...], db_name: str) -> None:
-    """Initialize DDL on empty DBs, upgrade runtime v1 -> v2, and verify user_version."""
+    """Initialize DDL on empty DBs, upgrade runtime v1/v2 -> v3, and verify user_version."""
     target_version = RUNTIME_USER_VERSION if ddl is RUNTIME_DDL else USER_VERSION
     ver_row = conn.execute("PRAGMA user_version").fetchone()
     version = int(ver_row[0]) if ver_row is not None else 0
@@ -347,7 +356,7 @@ def ensure_wal_schema(conn: sqlite3.Connection, ddl: tuple[str, ...], db_name: s
             conn.execute(stmt)
         conn.execute(f"PRAGMA user_version = {target_version}")
         return
-    if ddl is RUNTIME_DDL and version == 1:
+    if ddl is RUNTIME_DDL and version in (1, 2):
         for stmt in ddl:
             conn.execute(stmt)
         conn.execute(f"PRAGMA user_version = {RUNTIME_USER_VERSION}")

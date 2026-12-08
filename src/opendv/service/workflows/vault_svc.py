@@ -22,10 +22,12 @@ from opendv.models.wire_dtos_vault import (
     GuidedRunView,
     HorizonActionReq,
     VaultBuildReq,
+    VaultRunPreviewResp,
     VaultStatusResp,
     VaultVerifyResp,
     WaiverSubmitReq,
 )
+from opendv.models.wire_dtos_visibility import VaultZoneId
 from opendv.project.core.service import ProjectService
 from opendv.project.spi import RuntimeCoordinationStore
 from opendv.service.guided_translator import GuidedUxTranslator
@@ -63,6 +65,7 @@ from opendv.service.workflows._vault_run import (
     require_step6_run,
     resolve_post_modeling_fence,
 )
+from opendv.service.workflows._vault_views import build_vault_run_preview
 from opendv.service.workflows._vault_waivers import (
     apply_vault_waivers_op,
     get_vault_ir_for_wave,
@@ -565,4 +568,28 @@ class VaultService:
         """Project the latest Step 4/6 state into plain-English GuidedRunView."""
         return build_vault_guided_view(
             self._project, self._runtime, self._translator, project_id, run_id=run_id
+        )
+
+    def get_vault_run_preview(
+        self,
+        project_id: str,
+        run_id: str,
+        *,
+        zone: VaultZoneId | str | None = None,
+        q: str | None = None,
+        limit: int = 50,
+        offset: int = 0,
+        focus_entity: str | None = None,
+    ) -> VaultRunPreviewResp:
+        """Project volatile post-L1 draft preview for an active or paused Step 6 run."""
+        return build_vault_run_preview(
+            self._project,
+            self._runtime,
+            project_id,
+            run_id,
+            zone=zone,
+            q=q,
+            limit=limit,
+            offset=offset,
+            focus_entity=focus_entity,
         )

@@ -7,9 +7,11 @@ import type {
 	RunStreamEvent,
 	VaultStatusResp,
 } from "../api/openapi";
+import type { ModelingProgressState } from "./modelingProgressSelectors";
 import type { OntologyEditorState } from "./selectors";
 import type { DiscoveryProgressState, DrawerKind } from "./visibilitySelectors";
 
+export type { ModelingProgressState } from "./modelingProgressSelectors";
 export type { DiscoveryProgressState } from "./visibilitySelectors";
 
 export const VISIBILITY_RESET_PATCH = {
@@ -25,6 +27,7 @@ export interface VisibilitySlice {
 	latestFreshness: FreshnessEnvelope | null;
 	milestoneEvents: RunStreamEvent[];
 	discoveryProgress: DiscoveryProgressState | null;
+	modelingProgress: ModelingProgressState | null;
 	visibilityRefreshTick: number;
 	stage1QueueActiveDetail: ProblemDetails | null;
 	accountabilityDrawerOpen: boolean;
@@ -57,6 +60,7 @@ export function createVisibilitySlice<
 		latestFreshness: null,
 		milestoneEvents: [],
 		discoveryProgress: null,
+		modelingProgress: null,
 		visibilityRefreshTick: 0,
 		stage1QueueActiveDetail: null,
 		accountabilityDrawerOpen: false,

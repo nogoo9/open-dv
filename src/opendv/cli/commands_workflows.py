@@ -9,6 +9,7 @@ from typing import Annotated, Any
 import typer
 
 from opendv.cli._client import CliClient
+from opendv.cli._commands_decisions import vault_preview
 from opendv.cli._commands_glossary_cli import (
     ontology_glossary,
     ontology_project,
@@ -274,6 +275,7 @@ vault_app = typer.Typer(
 )
 vault_app.add_typer(vault_entities_app, name="entities")
 vault_app.command("lineage")(vault_lineage)
+vault_app.command("preview")(vault_preview)
 vault_app.command("scorecard")(vault_scorecard)
 vault_app.command("fragility")(vault_fragility)
 vault_app.command("sample-proof")(vault_sample_proof)

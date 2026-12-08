@@ -268,6 +268,21 @@ class RuntimeCoordinationStore(Protocol):
         """Persist or refresh wave-scoped VerifierReport JSON in volatile runtime storage."""
         ...
 
+    def get_draft_preview(self, project_id: str, run_id: str) -> str | None:
+        """Return persisted DraftPreviewRecord JSON for (project_id, run_id) or None."""
+        ...
+
+    def upsert_draft_preview(
+        self,
+        project_id: str,
+        run_id: str,
+        payload_json: str,
+        *,
+        updated_at: str,
+    ) -> None:
+        """Persist or refresh an O(1) run-scoped DraftPreviewRecord JSON row."""
+        ...
+
     def runtime_project_dir(self, project_id: str) -> Path:
         """Resolve and return the containment-checked volatile runtime directory for project_id."""
         ...

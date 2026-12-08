@@ -9,6 +9,11 @@ from typing import Any
 
 from pydantic import ValidationError
 
+from opendv.modeling._modeling_progress import (
+    emit_ctx_draft_preview,
+    emit_ctx_progress,
+    stage_label_for,
+)
 from opendv.modeling.ports import (
     ModelingEventSink,
     ModelingHarnessPort,
@@ -414,7 +419,13 @@ async def evaluate_v7_and_v6b(
 
 
 async def score_v7_step(
-    ctx: Any, draft_l1: DraftVaultIR, cert_ir: CertifiedVaultIR, report: VerifierReport,
+    ctx: Any,
+    draft_l1: DraftVaultIR,
+    cert_ir: CertifiedVaultIR,
+    report: VerifierReport,
+    *,
+    attempt: int = 1,
+    max_attempts: int = 1,
 ) -> tuple[DraftVaultIR, CertifiedVaultIR, VerifierReport, SemanticCriticVerdict | None, int]:
     """Execute evaluate_v7_and_v6b using RunCtx and accumulate token/turn counters."""
     req = ctx.req
@@ -432,6 +443,32 @@ async def score_v7_step(
     ctx.tokens_used += tok
     if src == "reported":
         ctx.tok_source = "reported"
+    if v7_v is not None:
+        emit_ctx_draft_preview(
+            ctx,
+            cir,
+            attempt=attempt,
+            max_attempts=max_attempts,
+            report=rep,
+            v7_score=v7_v.score,
+            energy_e=e,
+        )
+        emit_ctx_progress(
+            ctx,
+            phase="v7_critic",
+            stage_id="S6-04",
+            stage=stage_label_for("v7_critic", attempt),
+            attempt=attempt,
+            max_attempts=max_attempts,
+            item_kind="critic",
+            item_label=f"V7 Semantic Critic ({v7_v.score}/100)",
+            cert_ir=cir,
+            report=rep,
+            energy_e=e,
+            v7_score=v7_v.score,
+            recent_items=list(v7_v.findings[:10]),
+            refresh_preview=True,
+        )
     return dl1, cir, rep, v7_v, e
 
 

@@ -14,7 +14,13 @@ from opendv.models.modeling_preferences import NextActionEnum
 from opendv.models.project_spi import ArtifactKind
 from opendv.models.vault_ir_certified import CertifiedVaultIR
 from opendv.models.wire_dtos_discovery import RunStateResp
-from opendv.models.wire_dtos_vault import GuidedRunView, VaultStatusResp
+from opendv.models.wire_dtos_vault import (
+    DraftPreviewRecord,
+    GuidedRunView,
+    VaultRunPreviewResp,
+    VaultStatusResp,
+)
+from opendv.models.wire_dtos_visibility import VaultZoneId
 from opendv.project.core.service import ProjectService
 from opendv.project.spi import RuntimeCoordinationStore
 from opendv.service._mcp_ports import list_all_project_artifacts
@@ -27,7 +33,28 @@ from opendv.service.workflows._run_adapters import (
     validate_project_id_or_error,
 )
 from opendv.service.workflows._vault_revisions import load_cegar_result
-from opendv.service.workflows._visibility_freshness import compute_freshness_envelope
+from opendv.service.workflows._visibility_freshness import (
+    build_page_meta,
+    compute_freshness_envelope,
+    load_active_ontology_raw,
+    validate_page_bounds,
+)
+from opendv.service.workflows._visibility_lineage import project_lineage_from_ir_dict
+from opendv.service.workflows._visibility_vault import _ir_dict_summaries
+
+
+def _require_step6_run_state(
+    runtime_store: RuntimeCoordinationStore,
+    clean_pid: str,
+    run_id: str,
+) -> RunStateResp:
+    loaded = load_latest_run_state(runtime_store, clean_pid, run_id)
+    if loaded.step != "step6":
+        raise OpenDVError(
+            f"Step 6 run '{run_id}' not found in project '{clean_pid}'.",
+            error_code=ErrorCode.RESOURCE_NOT_FOUND,
+        )
+    return loaded
 
 
 def _load_waivers_for_wave(
@@ -102,13 +129,7 @@ def build_vault_status(
 
     run_state: RunStateResp | None = None
     if run_id is not None:
-        loaded = load_latest_run_state(runtime_store, clean_pid, run_id)
-        if loaded.step != "step6":
-            raise OpenDVError(
-                f"Step 6 run '{run_id}' not found in project '{clean_pid}'.",
-                error_code=ErrorCode.RESOURCE_NOT_FOUND,
-            )
-        run_state = loaded
+        run_state = _require_step6_run_state(runtime_store, clean_pid, run_id)
     else:
         step6_runs = list_project_runs(
             runtime_store, clean_pid, step="step6", project_service=project_service
@@ -261,4 +282,80 @@ def build_vault_guided_view(
     )
 
 
-__all__ = ["build_vault_guided_view", "build_vault_status"]
+def build_vault_run_preview(
+    project_service: ProjectService,
+    runtime_store: RuntimeCoordinationStore,
+    project_id: str,
+    run_id: str,
+    *,
+    zone: VaultZoneId | str | None = None,
+    q: str | None = None,
+    limit: int = 50,
+    offset: int = 0,
+    focus_entity: str | None = None,
+) -> VaultRunPreviewResp:
+    """Project an uncertified post-L1 live draft snapshot into VaultRunPreviewResp."""
+    clean_pid = validate_project_id_or_error(project_id)
+    eff_limit, eff_offset = validate_page_bounds(limit, offset)
+    project_service.get_project_view(clean_pid)
+    _require_step6_run_state(runtime_store, clean_pid, run_id)
+
+    raw_preview = runtime_store.get_draft_preview(clean_pid, run_id)
+    if raw_preview is None:
+        raise OpenDVError(
+            f"Draft preview for run '{run_id}' in project '{clean_pid}' is not yet available.",
+            error_code=ErrorCode.RESOURCE_NOT_FOUND,
+        )
+    rec = DraftPreviewRecord.model_validate_json(raw_preview)
+    ir_payload = rec.certified_ir
+    summaries = _ir_dict_summaries(ir_payload, rec.wave_number)
+
+    zone_counts: dict[VaultZoneId, int] = {"Z0": 0, "Z1": 0, "Z2": 0, "Z3": 0, "Z4": 0}
+    for item in summaries:
+        zone_counts[item.zone] = zone_counts.get(item.zone, 0) + 1
+
+    zone_clean = zone.strip().upper() if zone and zone.strip() else None
+    if zone_clean is not None and zone_clean not in ("Z0", "Z1", "Z2", "Z3", "Z4"):
+        raise OpenDVError(
+            f"Invalid zone '{zone}'; expected one of Z0, Z1, Z2, Z3, Z4.",
+            error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
+        )
+    q_clean = (q or "").strip().lower()
+    filtered = [
+        item
+        for item in summaries
+        if (zone_clean is None or item.zone == zone_clean)
+        and (
+            not q_clean
+            or q_clean in item.entity_name.lower()
+            or q_clean in (item.parent_or_hub or "").lower()
+            or q_clean in item.plain_summary.lower()
+        )
+    ]
+    page_meta, sliced_entities = build_page_meta(
+        filtered,
+        limit=eff_limit,
+        offset=eff_offset,
+        facets={"zone": {str(k): v for k, v in zone_counts.items()}},
+    )
+    _, ont_raw = load_active_ontology_raw(project_service, clean_pid)
+    lineage = project_lineage_from_ir_dict(
+        ir_payload, ont_raw=ont_raw, focus_entity=focus_entity, max_nodes=60
+    )
+    return VaultRunPreviewResp(
+        is_preview=True,
+        run_id=rec.run_id,
+        attempt=rec.attempt,
+        max_attempts=rec.max_attempts,
+        energy_e=rec.energy_e,
+        v1_v6_fail_count=rec.v1_v6_fail_count,
+        v6b_fail_count=rec.v6b_fail_count,
+        v7_score=rec.v7_score,
+        zone_counts=zone_counts,
+        entities=sliced_entities,
+        page=page_meta,
+        lineage=lineage,
+    )
+
+
+__all__ = ["build_vault_guided_view", "build_vault_run_preview", "build_vault_status"]

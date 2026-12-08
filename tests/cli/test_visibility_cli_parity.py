@@ -15,9 +15,51 @@ from opendv.cli.main import build_cli_app
 from opendv.models import ErrorCode, SampleProofReq
 from opendv.models.grounding_ext import PinnedGlossaryRevision
 from opendv.models.project import RevisionMetadata
+from opendv.models.wire_dtos_discovery import RunStateResp
+from opendv.models.wire_dtos_vault import DraftPreviewRecord
 from opendv.service._glossary_store import save_pinned_glossary
+from opendv.service.app_service import OpenDVService
+from opendv.service.workflows._run_telemetry import record_run_state
 from tests.api.test_visibility_routes import _seed_project
 from tests.cli._cli_test_helpers import run_loopback_api_server
+
+
+def _seed_preview_run(svc: OpenDVService, project_id: str, run_id: str) -> None:
+    ir = svc.get_vault_ir(project_id)
+    record_run_state(
+        svc.runtime_store,
+        project_id,
+        RunStateResp(
+            run_id=run_id,
+            project_id=project_id,
+            step="step6",
+            status="RUNNING",
+            policy="balanced",
+            phase="gates",
+            attempt=1,
+            budget_turns_used=1,
+            budget_tokens_used=100,
+            last_seq=3,
+        ),
+    )
+    rec = DraftPreviewRecord(
+        run_id=run_id,
+        wave_number=1,
+        attempt=1,
+        max_attempts=3,
+        energy_e=2,
+        v1_v6_fail_count=1,
+        v6b_fail_count=0,
+        v7_score=None,
+        certified_ir=ir.model_dump(mode="json"),
+        updated_at="2026-01-01T00:00:00Z",
+    )
+    svc.runtime_store.upsert_draft_preview(
+        project_id,
+        run_id,
+        rec.model_dump_json(),
+        updated_at=rec.updated_at,
+    )
 
 
 def test_cli_visibility_in_process_parity(
@@ -44,6 +86,7 @@ def test_cli_visibility_in_process_parity(
         metadata=RevisionMetadata(actor="human", reason="cli pin"),
         parent_rev_id=None,
     )
+    _seed_preview_run(svc, "proj-vis", "run-cli-preview")
     svc.close()
 
     monkeypatch.setenv("OPENDV_HOME", str(tmp_path / "ws"))
@@ -72,6 +115,25 @@ def test_cli_visibility_in_process_parity(
         ["vault", "scorecard", "--project", "proj-vis"],
         ["vault", "fragility", "--project", "proj-vis"],
         ["vault", "sample-proof", "--project", "proj-vis", "--mode", "synthetic"],
+        ["vault", "preview", "--project", "proj-vis", "--run", "run-cli-preview"],
+        [
+            "vault",
+            "preview",
+            "--project",
+            "proj-vis",
+            "--run",
+            "run-cli-preview",
+            "--zone",
+            "Z2",
+            "--q",
+            "hub_customer",
+            "--limit",
+            "10",
+            "--offset",
+            "0",
+            "--focus-entity",
+            "hub_customer",
+        ],
     ]
     for sub_args in cases:
         res = runner.invoke(app, [*base_args, *sub_args])
@@ -82,6 +144,7 @@ def test_cli_visibility_in_process_parity(
 
 def test_cli_visibility_remote_http_parity(tmp_path: Path) -> None:
     svc, tc, _ = _seed_project(tmp_path)
+    _seed_preview_run(svc, "proj-vis", "run-cli-preview")
     cli = CliClient(CliGlobalOptions(api_url="http://testserver", json_mode=True))
     cli._http = lambda method, path, **kw: tc.request(
         method, path, json=kw.get("json_body"), params=kw.get("params")
@@ -104,6 +167,10 @@ def test_cli_visibility_remote_http_parity(tmp_path: Path) -> None:
         cli.run_sample_proof("proj-vis", SampleProofReq(sample_data_mode="synthetic")).cache_status
         == "COMPUTED"
     )
+    preview = cli.get_vault_run_preview("proj-vis", "run-cli-preview", zone="Z2", limit=10)
+    assert preview.is_preview is True
+    assert preview.run_id == "run-cli-preview"
+    assert preview.attempt == 1
     svc.close()
 
 
@@ -207,5 +274,107 @@ def test_cli_ontology_accountability_and_layer_all_parity(
             )
             assert bad_layer.exit_code == 2
             assert json.loads(bad_layer.stdout)["error_code"] == ErrorCode.SYNTAX_INVALID_ARGUMENT.value
+    finally:
+        svc.close()
+
+
+def test_cli_vault_preview_parity(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Verify `opendv vault preview` parity across in-process CLI, --api-url CLI, and CliClient."""
+    state_root = tmp_path / "user_state"
+    state_root.mkdir(parents=True, exist_ok=True)
+    monkeypatch.setenv("LOCALAPPDATA", str(state_root))
+    monkeypatch.setenv("XDG_STATE_HOME", str(state_root))
+    monkeypatch.setenv("HOME", str(state_root))
+    svc, _, _ = _seed_project(tmp_path)
+    _seed_preview_run(svc, "proj-vis", "run-cli-preview")
+    monkeypatch.setenv("OPENDV_HOME", str(tmp_path / "ws"))
+    runner = CliRunner()
+    app = build_cli_app()
+
+    try:
+        with run_loopback_api_server(svc) as api_url:
+            base_cmd = [
+                "vault",
+                "preview",
+                "--project",
+                "proj-vis",
+                "--run",
+                "run-cli-preview",
+                "--zone",
+                "Z2",
+                "--q",
+                "hub_customer",
+                "--limit",
+                "5",
+                "--offset",
+                "0",
+                "--focus-entity",
+                "hub_customer",
+            ]
+            r_local = runner.invoke(app, ["--json", *base_cmd])
+            r_remote = runner.invoke(app, ["--api-url", api_url, "--json", *base_cmd])
+            assert r_local.exit_code == 0, r_local.stdout
+            assert r_remote.exit_code == 0, r_remote.stdout
+            p_local = json.loads(r_local.stdout)["data"]
+            p_remote = json.loads(r_remote.stdout)["data"]
+            assert p_local == p_remote
+            assert p_local["is_preview"] is True
+            assert p_local["run_id"] == "run-cli-preview"
+            assert [e["entity_name"] for e in p_local["entities"]] == [
+                "hub_customer",
+                "sat_customer_pii",
+            ]
+
+            r_plain = runner.invoke(app, ["--api-url", api_url, *base_cmd])
+            assert r_plain.exit_code == 0, r_plain.stdout
+            assert "Live Draft Preview | run=run-cli-preview | attempt=1/3" in r_plain.stdout
+            assert "hub_customer" in r_plain.stdout
+
+            remote_client = CliClient(CliGlobalOptions(api_url=api_url, json_mode=True))
+            try:
+                dto = remote_client.get_vault_run_preview(
+                    "proj-vis",
+                    "run-cli-preview",
+                    zone="Z2",
+                    q="hub_customer",
+                    limit=5,
+                    offset=0,
+                    focus_entity="hub_customer",
+                )
+                assert dto.model_dump(mode="json") == p_remote
+            finally:
+                remote_client.close()
+
+            bad_zone = runner.invoke(
+                app,
+                [
+                    "--json",
+                    "vault",
+                    "preview",
+                    "--project",
+                    "proj-vis",
+                    "--run",
+                    "run-cli-preview",
+                    "--zone",
+                    "Z9",
+                ],
+            )
+            assert bad_zone.exit_code == 2
+            assert json.loads(bad_zone.stdout)["error_code"] == ErrorCode.SYNTAX_INVALID_ARGUMENT.value
+
+            missing_run = runner.invoke(
+                app,
+                [
+                    "--json",
+                    "vault",
+                    "preview",
+                    "--project",
+                    "proj-vis",
+                    "--run",
+                    "run-does-not-exist",
+                ],
+            )
+            assert missing_run.exit_code == 3
+            assert json.loads(missing_run.stdout)["error_code"] == ErrorCode.RESOURCE_NOT_FOUND.value
     finally:
         svc.close()

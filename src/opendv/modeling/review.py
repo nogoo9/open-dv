@@ -138,6 +138,10 @@ async def run_v8_horizon_review(
         answered_horizon_keys=answered_keys,
         on_live_state=ctx.on_live_state,
         attempt=prior_result.attempts_used,
+        max_attempts=max(1, prior_result.attempts_used),
+        sanitize_text=request.sanitize_text,
+        on_draft_preview=request.on_draft_preview,
+        wave_number=prior_result.wave_number,
     )
     total_turns = prior_result.turns_used + horizon_out.turns_added
     total_tokens = prior_result.tokens_used + horizon_out.tokens_added

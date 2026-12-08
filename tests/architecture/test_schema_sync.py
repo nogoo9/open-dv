@@ -35,7 +35,7 @@ def test_v2_contracts_match_exporters() -> None:
     live_spec = build_cli_spec()
     assert spec == live_spec
     cmd_paths = {" ".join(cmd["path"]) for cmd in spec["subcommands"]}
-    assert len(cmd_paths) == 92
+    assert len(cmd_paths) == 93
     assert {
         "project init",
         "project verify",
@@ -50,6 +50,7 @@ def test_v2_contracts_match_exporters() -> None:
         "vault entities list",
         "vault entities show",
         "vault lineage",
+        "vault preview",
         "vault scorecard",
         "vault fragility",
         "vault sample-proof",
@@ -66,6 +67,7 @@ def test_v2_contracts_match_exporters() -> None:
         "vault entities list",
         "vault entities show",
         "vault lineage",
+        "vault preview",
         "vault scorecard",
         "vault fragility",
         "vault sample-proof",

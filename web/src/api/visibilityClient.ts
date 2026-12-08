@@ -73,6 +73,14 @@ export type VaultFragilityQuery = {
 	limit?: number;
 	offset?: number;
 };
+export type VaultRunPreviewQuery = {
+	zone?: T.VaultZoneId;
+	q?: string;
+	limit?: number;
+	offset?: number;
+	focusEntity?: string;
+	signal?: S;
+};
 
 const sub = (pid: string, t: string, x?: Record<string, string>) =>
 	br(t, x ? { project_id: pid, ...x } : { project_id: pid });
@@ -186,5 +194,20 @@ export function createVisibilityApi(apiRequest: ReqFn) {
 			g<T.VaultFragilityResp>(sub(pid, R.vaultFragility), s, query),
 		runSampleProof: (pid: string, b: T.SampleProofReq, s?: S) =>
 			p<T.SampleProofResp>(sub(pid, R.vaultSampleProof), b, s),
+		getVaultRunPreview: (
+			projectId: string,
+			runId: string,
+			opts: VaultRunPreviewQuery = {},
+		): Promise<T.VaultRunPreviewResp> => {
+			const { signal, focusEntity, ...rest } = opts;
+			return g<T.VaultRunPreviewResp>(
+				sub(projectId, R.runPreview, { rid: runId }),
+				signal,
+				{
+					...rest,
+					focus_entity: focusEntity,
+				},
+			);
+		},
 	};
 }

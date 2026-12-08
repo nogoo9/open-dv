@@ -125,6 +125,39 @@ export function mergeSseEvents(
 	return { events: capped, lastSeq: capped.at(-1)?.seq ?? 0 };
 }
 
+const foldStepEvents = <S extends RunSlice>(
+	step: "step4" | "step6",
+	s: S,
+	runId: string,
+	incoming: RunStreamEvent[],
+	minSeq = 0,
+): Partial<S> => {
+	const m = mergeSseEvents(s.sseEvents, incoming);
+	const mm = mergeMilestoneEvents(s.milestoneEvents, incoming);
+	const progress =
+		step === "step4"
+			? {
+					discoveryProgress: foldDiscoveryBatch(
+						s.discoveryProgress,
+						runId,
+						incoming,
+					),
+				}
+			: {
+					modelingProgress: foldModelingBatch(
+						s.modelingProgress,
+						runId,
+						incoming,
+					),
+				};
+	return {
+		sseEvents: m.events,
+		milestoneEvents: mm,
+		...progress,
+		lastReceivedSeq: Math.max(s.lastReceivedSeq, m.lastSeq, minSeq),
+	} as Partial<S>;
+};
+
 const prependRunId = (ids: string[], rid: string) =>
 	ids[0] === rid ? ids : [rid, ...ids.filter((x) => x !== rid)];
 
@@ -249,7 +282,14 @@ export function createRunHelpers<S extends RunSlice>(acc: StoreAccessor<S>) {
 			sseDisconnected: false,
 			sseBackfillActive: Boolean(opts.backfillLogs),
 			lastReceivedSeq: seedSeq,
-			...(runChanged ? { sseEvents: [], modelingProgress: null } : {}),
+			...(runChanged
+				? {
+						sseEvents: [],
+						...(step === "step6"
+							? { modelingProgress: null }
+							: { discoveryProgress: null }),
+					}
+				: {}),
 		} as Partial<S>);
 		syncTicker();
 
@@ -257,30 +297,7 @@ export function createRunHelpers<S extends RunSlice>(acc: StoreAccessor<S>) {
 			try {
 				const hist = await fetchAllRunLogs(pid, runId, 0, ac.signal);
 				if (ac.signal.aborted) return;
-				acc.set((s) => {
-					const m = mergeSseEvents(s.sseEvents, hist);
-					const mm = mergeMilestoneEvents(s.milestoneEvents, hist);
-					return {
-						sseEvents: m.events,
-						milestoneEvents: mm,
-						...(step === "step4"
-							? {
-									discoveryProgress: foldDiscoveryBatch(
-										s.discoveryProgress,
-										runId,
-										hist,
-									),
-								}
-							: {
-									modelingProgress: foldModelingBatch(
-										s.modelingProgress,
-										runId,
-										hist,
-									),
-								}),
-						lastReceivedSeq: Math.max(s.lastReceivedSeq, m.lastSeq, seedSeq),
-					} as Partial<S>;
-				});
+				acc.set((s) => foldStepEvents(step, s, runId, hist, seedSeq));
 			} catch (e) {
 				if (ac.signal.aborted) return;
 				acc.set({ lastProblem: parseProblemDetails(e) } as Partial<S>);
@@ -329,33 +346,12 @@ export function createRunHelpers<S extends RunSlice>(acc: StoreAccessor<S>) {
 					needsGuidedView = analysis.needsGuidedView;
 					holdCp = holdCp || analysis.holdCp;
 				}
-				acc.set((s) => {
-					const m = mergeSseEvents(s.sseEvents, batch);
-					const mm = mergeMilestoneEvents(s.milestoneEvents, batch);
-					return {
-						sseEvents: m.events,
-						milestoneEvents: mm,
-						...(step === "step4"
-							? {
-									discoveryProgress: foldDiscoveryBatch(
-										s.discoveryProgress,
-										runId,
-										batch,
-									),
-								}
-							: {
-									modelingProgress: foldModelingBatch(
-										s.modelingProgress,
-										runId,
-										batch,
-									),
-								}),
-						lastReceivedSeq: Math.max(s.lastReceivedSeq, m.lastSeq),
-						...(failed
-							? { lastProblem: runFailedToProblem(runId, failed.payload) }
-							: {}),
-					} as Partial<S>;
-				});
+				acc.set((s) => ({
+					...foldStepEvents(step, s, runId, batch),
+					...(failed
+						? { lastProblem: runFailedToProblem(runId, failed.payload) }
+						: {}),
+				}));
 				if (step === "step4" && refreshExplorer && !ac.signal.aborted) {
 					clearExplorerDebounce();
 					explorerDebounceTimer = setTimeout(() => {
@@ -466,15 +462,7 @@ export function createRunHelpers<S extends RunSlice>(acc: StoreAccessor<S>) {
 			if (needLogs) {
 				try {
 					const missed = await fetchAllRunLogs(pid, runId, s.lastReceivedSeq);
-					acc.set((cur) => {
-						const m = mergeSseEvents(cur.sseEvents, missed);
-						const mm = mergeMilestoneEvents(cur.milestoneEvents, missed);
-						return {
-							sseEvents: m.events,
-							milestoneEvents: mm,
-							lastReceivedSeq: Math.max(cur.lastReceivedSeq, m.lastSeq),
-						} as Partial<S>;
-					});
+					acc.set((cur) => foldStepEvents(step, cur, runId, missed));
 				} catch {
 					/* ignore backfill failure */
 				}
