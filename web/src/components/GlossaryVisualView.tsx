@@ -17,6 +17,7 @@ import {
 
 export interface GlossaryVisualViewProps {
 	yamlText: string;
+	syncKey?: string;
 	draftKind?: "draft" | "patch" | null;
 	patchOperations?: readonly GlossaryPatchOp[];
 	mergedPreviewYaml?: string | null;
@@ -35,8 +36,30 @@ const KIND_ORDER: readonly { kind: GlossaryCardKind; label: string }[] = [
 	{ kind: "unassigned", label: "Unassigned" },
 ];
 
+function makeInitialGlossaryLkg(
+	yamlText: string,
+	byteLength: number,
+): GlossaryLkgState {
+	if (byteLength <= MAX_GLOSSARY_MANUAL_SYNC_BYTES) {
+		return reconcileGlossaryLkg(null, yamlText);
+	}
+	return {
+		lastValid: {
+			version: null,
+			cards: [],
+			unassigned: null,
+			termsById: {},
+			totalTerms: 0,
+			parseError: null,
+		},
+		currentError: null,
+		stale: false,
+	};
+}
+
 export function GlossaryVisualView({
 	yamlText,
+	syncKey,
 	draftKind = null,
 	patchOperations,
 	mergedPreviewYaml = null,
@@ -47,21 +70,9 @@ export function GlossaryVisualView({
 	const byteLength = useMemo(() => getUtf8ByteLength(yamlText), [yamlText]);
 	const isManualSync = byteLength > MAX_GLOSSARY_MANUAL_SYNC_BYTES;
 
+	const [syncedKey, setSyncedKey] = useState(syncKey);
 	const [lkg, setLkg] = useState<GlossaryLkgState>(() =>
-		getUtf8ByteLength(yamlText) <= MAX_GLOSSARY_MANUAL_SYNC_BYTES
-			? reconcileGlossaryLkg(null, yamlText)
-			: {
-					lastValid: {
-						version: null,
-						cards: [],
-						unassigned: null,
-						termsById: {},
-						totalTerms: 0,
-						parseError: null,
-					},
-					currentError: null,
-					stale: false,
-				},
+		makeInitialGlossaryLkg(yamlText, byteLength),
 	);
 	const [showMergedPreview, setShowMergedPreview] = useState(false);
 	const [query, setQuery] = useState("");
@@ -71,19 +82,33 @@ export function GlossaryVisualView({
 	const [expandedOverrides, setExpandedOverrides] = useState<
 		Record<string, boolean>
 	>({});
-	const mountedRef = useRef(false);
+	if (syncedKey !== syncKey) {
+		setSyncedKey(syncKey);
+		setLkg(makeInitialGlossaryLkg(yamlText, byteLength));
+		setQuery("");
+		setKindFilter("");
+		setCardPage(0);
+		setPatchPage(0);
+		setExpandedOverrides({});
+		setShowMergedPreview(false);
+	}
+	const lastSyncedRef = useRef({ syncKey, yamlText });
 
 	useEffect(() => {
-		if (!mountedRef.current) {
-			mountedRef.current = true;
+		if (
+			lastSyncedRef.current.syncKey !== syncKey ||
+			lastSyncedRef.current.yamlText === yamlText
+		) {
+			lastSyncedRef.current = { syncKey, yamlText };
 			return;
 		}
+		lastSyncedRef.current = { syncKey, yamlText };
 		if (isManualSync) return;
 		const timer = setTimeout(() => {
 			setLkg((prev) => reconcileGlossaryLkg(prev, yamlText));
 		}, DEBOUNCE_MS);
 		return () => clearTimeout(timer);
-	}, [isManualSync, yamlText]);
+	}, [isManualSync, syncKey, yamlText]);
 
 	const refreshManualPreview = () => {
 		setLkg((prev) => reconcileGlossaryLkg(prev, yamlText));

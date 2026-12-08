@@ -91,7 +91,7 @@ def _setup_account_project(
         client.post(
             f"/api/v1/projects/{pid}/ontology/commit",
             json={
-                "yaml_text": build_account_ontology_yaml(),
+                "yaml_text": build_account_ontology_yaml(source_id=sid, table_id=tid),
                 "base_revision_id": base_rev,
                 "rationale": "Commit initial account ontology for E2E verification.",
                 "waive_quarantine": True,

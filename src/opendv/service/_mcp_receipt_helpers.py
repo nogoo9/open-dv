@@ -361,6 +361,16 @@ def _apply_size_cascade(
         offset=column_offset,
         limit=limit,
     )
+    if _json_bytes(payload) <= limit:
+        return
+    cqs = payload.get("clarification_questions")
+    if isinstance(cqs, list):
+        for q in cqs:
+            if isinstance(q, dict) and q.get("sample_rows"):
+                q["sample_rows"] = []
+        while cqs and _json_bytes(payload) > limit:
+            cqs.pop()
+            payload["clarification_questions_truncated"] = True
 
 
 __all__ = [

@@ -56,6 +56,30 @@ ATTR_METADATA_FIELDS: tuple[str, ...] = (
     "description",
 )
 
+_ADDITIVE_OP_ORDER: dict[str, int] = {
+    "AddConcept": 0,
+    "AddEnumeration": 1,
+    "AddEnumerationCode": 2,
+    "AddAttribute": 3,
+    "AddTableBinding": 4,
+    "SetParentConcept": 5,
+    "SetDescription": 5,
+    "AddSynonym": 5,
+    "AddExternalMapping": 5,
+    "AddSourceCitation": 5,
+    "AddMcpEvidence": 5,
+    "SetConceptKeyAuthority": 5,
+    "AddKeyAuthorityPattern": 5,
+    "SetConceptGovernanceTags": 5,
+    "UpdateAttributeMetadata": 5,
+    "AddRelationship": 6,
+}
+
+
+def sort_additive_deltas(ops: Sequence[OntologyDelta]) -> list[OntologyDelta]:
+    """Return additive delta ops in deterministic topological dependency order."""
+    return sorted(ops, key=lambda op: _ADDITIVE_OP_ORDER.get(op.op_type, 7))
+
 
 def extract_attr_metadata_patch(op: UpdateAttributeMetadata) -> dict[str, Any]:
     """Extract non-None attribute metadata patch fields from an UpdateAttributeMetadata op."""
@@ -363,10 +387,11 @@ def compile_and_apply_deltas(
     enums: dict[str, OntologyEnumeration] = {e.enum_uri: e for e in base.enumerations}
     namespace = base.domain_namespace
 
-    for op in operations:
+    for op_index, op in enumerate(operations):
         op_type = op.op_type
         if op_type in SERVER_ONLY_OPS:
             raise OpenDVError(
+                f"[op_index={op_index}, op_type={op_type}] "
                 f"Client-submitted '{op_type}' is server-only and forbidden.",
                 error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
             )
@@ -375,35 +400,47 @@ def compile_and_apply_deltas(
                 f"Agent actor cannot execute human-only delta '{op_type}'.",
                 error_code=ErrorCode.ONT_EVO_CONTRACT_VIOLATION,
             )
-        if op_type in AGENT_ADDITIVE_OPS:
-            _apply_additive_op(
-                op,
-                concepts=concepts,
-                rels=rels,
-                enums=enums,
-                actor=actor,
-                locked_hubs=locked_hubs,
-                locked_links=locked_links,
-                bm25=bm25,
-            )
-        elif op_type in HUMAN_ONLY_OPS:
-            namespace = apply_human_delta_op(
-                op,
-                concepts=concepts,
-                rels=rels,
-                enums=enums,
-                namespace=namespace,
-                locks=locks,
-                locked_hubs=locked_hubs,
-                locked_links=locked_links,
-                bm25=bm25,
-                receipts_by_id=receipts_by_id,
-            )
-        else:
-            raise OpenDVError(
-                f"Unknown ontology delta op_type '{op_type}'.",
-                error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
-            )
+        try:
+            if op_type in AGENT_ADDITIVE_OPS:
+                _apply_additive_op(
+                    op,
+                    concepts=concepts,
+                    rels=rels,
+                    enums=enums,
+                    actor=actor,
+                    locked_hubs=locked_hubs,
+                    locked_links=locked_links,
+                    bm25=bm25,
+                )
+            elif op_type in HUMAN_ONLY_OPS:
+                namespace = apply_human_delta_op(
+                    op,
+                    concepts=concepts,
+                    rels=rels,
+                    enums=enums,
+                    namespace=namespace,
+                    locks=locks,
+                    locked_hubs=locked_hubs,
+                    locked_links=locked_links,
+                    bm25=bm25,
+                    receipts_by_id=receipts_by_id,
+                )
+            else:
+                raise OpenDVError(
+                    f"Unknown ontology delta op_type '{op_type}'.",
+                    error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
+                )
+        except OpenDVError as exc:
+            if exc.error_code in (
+                ErrorCode.SYNTAX_INVALID_ARGUMENT,
+                ErrorCode.RESOURCE_NOT_FOUND,
+            ) and f"op_index={op_index}" not in exc.message:
+                raise OpenDVError(
+                    f"[op_index={op_index}, op_type={op_type}] {exc.message}",
+                    error_code=exc.error_code,
+                    run_id=exc.run_id,
+                ) from exc
+            raise
 
     candidate = GraphAOntology(
         ontology_version=base.ontology_version,

@@ -470,3 +470,225 @@ def test_10k_table_and_2840_concept_page_payload_budget(tmp_path: Path) -> None:
     assert r_con.json()["page"]["total"] == 2_840
     assert len(r_con.json()["items"]) == 50
     svc.close()
+
+
+def test_post_ontology_accountability_preview_modes_and_errors(tmp_path: Path) -> None:
+    svc, client, wid = _seed_project(tmp_path)
+    try:
+        tbl_idx = svc.list_tables_index("proj-vis")
+        actual_tid = tbl_idx[0].table_id
+        actual_sid = actual_tid.split(":", 1)[0]
+        view = svc.project_service.get_project_view("proj-vis")
+        active_rev = view.active_ontology_rev_id
+        assert active_rev is not None
+
+        # Seed active STAGED_CANDIDATE (normal -> STAGED_UNACCEPTED) and tentative (NEEDS_CONFIRMATION)
+        from opendv.models import AddTableBinding
+        from opendv.models.project import TentativeMatchSpec
+
+        tier_cand = StagedCandidateSpec(
+            candidate_id="cand-tier",
+            concept_name="Customer",
+            concept_uri="urn:opendv:Customer",
+            grounding_path="PATH_B1",
+            op_type="AddTableBinding",
+            status="QUARANTINED",
+            table_bindings=[
+                ConceptTableBinding(
+                    source_id=actual_sid,
+                    table_id=actual_tid,
+                    col_name="tier_code",
+                    attribute_name="tier_code",
+                )
+            ],
+            staged_ops=[
+                AddTableBinding(
+                    concept_uri="urn:opendv:Customer",
+                    binding=ConceptTableBinding(
+                        source_id=actual_sid,
+                        table_id=actual_tid,
+                        col_name="tier_code",
+                        attribute_name="tier_code",
+                    ),
+                )
+            ],
+        )
+        email_cand = StagedCandidateSpec(
+            candidate_id="cand-email-tent",
+            concept_name="Customer",
+            concept_uri="urn:opendv:Customer",
+            grounding_path="PATH_B1",
+            op_type="AddAttribute",
+            status="QUARANTINED",
+            requires_confirmation=True,
+            tentative_match=TentativeMatchSpec(
+                table_id=actual_tid,
+                col_name="email",
+                suggested_target_uri="urn:std:Email",
+                suggested_label="Email Address",
+                confidence_point=0.64,
+                confidence_lower=0.52,
+                confidence_upper=0.74,
+                review_reason="competing_candidates",
+                sample_values=[],
+                runner_ups=["Contact Point"],
+            ),
+        )
+        meta = RevisionMetadata(actor="agent", reason="seed staged accountability")
+        cur_view = svc.project_service.get_project_view("proj-vis")
+        svc.project_service.commit_changeset(
+            ProjectChangeSet(
+                project_id="proj-vis",
+                required_lease_epoch=cur_view.lease_fence_epoch,
+                artifact_writes=[
+                    ArtifactWriteOp(
+                        revision_id="cand-tier-rev",
+                        kind=ArtifactKind.STAGED_CANDIDATE,
+                        key="cand-tier",
+                        wave_id=wid,
+                        content_sha256=sha256_jcs(tier_cand.model_dump(mode="json")),
+                        payload=tier_cand.model_dump(mode="json"),
+                        metadata=meta,
+                    ),
+                    ArtifactWriteOp(
+                        revision_id="cand-email-rev",
+                        kind=ArtifactKind.STAGED_CANDIDATE,
+                        key="cand-email-tent",
+                        wave_id=wid,
+                        content_sha256=sha256_jcs(email_cand.model_dump(mode="json")),
+                        payload=email_cand.model_dump(mode="json"),
+                        metadata=meta,
+                    ),
+                ],
+            )
+        )
+
+        # 1. Committed-base preview (both operations and yaml_text omitted)
+        base_prev = client.post(
+            "/api/v1/projects/proj-vis/ontology/accountability",
+            json={"base_revision_id": active_rev, "confirmed_exclusions": []},
+        )
+        assert base_prev.status_code == 200, base_prev.text
+        body = base_prev.json()
+        assert body["commit_allowed"] is False
+        assert body["mapped_count"] == 1
+        assert body["staged_unaccepted_count"] == 1
+        assert body["needs_confirmation_count"] == 1
+        by_col = {e["col_name"]: e for e in body["entries"]}
+        assert by_col["tier_code"]["state"] == "STAGED_UNACCEPTED"
+        assert by_col["tier_code"]["staged_candidate_ids"] == ["cand-tier"]
+        assert by_col["email"]["state"] == "NEEDS_CONFIRMATION"
+        assert by_col["email"]["tentative_candidate_id"] == "cand-email-tent"
+
+        # 2. Operations preview promotes pendingOps to MAPPED & commit_allowed=True without mutating GET
+        ops_prev = client.post(
+            "/api/v1/projects/proj-vis/ontology/accountability",
+            json={
+                "base_revision_id": active_rev,
+                "operations": [
+                    {
+                        "op_type": "AddAttribute",
+                        "concept_uri": "urn:opendv:Customer",
+                        "attribute": {
+                            "name": "tier_code",
+                            "logical_type": "UTF8_STRING",
+                            "sql_type_hint": "VARCHAR",
+                            "nullable": True,
+                            "is_business_key": False,
+                            "is_pii": False,
+                        },
+                    },
+                    {
+                        "op_type": "AddTableBinding",
+                        "concept_uri": "urn:opendv:Customer",
+                        "binding": {
+                            "source_id": actual_sid,
+                            "table_id": actual_tid,
+                            "col_name": "tier_code",
+                            "attribute_name": "tier_code",
+                        },
+                    },
+                ],
+                "confirmed_exclusions": [
+                    {
+                        "source_id": actual_sid,
+                        "table_id": actual_tid,
+                        "col_name": "email",
+                        "category": "user_excluded",
+                        "rationale": "Excluded contact column per privacy review policy.",
+                        "confirmed_by": "human",
+                    }
+                ],
+            },
+        )
+        assert ops_prev.status_code == 200, ops_prev.text
+        ops_body = ops_prev.json()
+        assert ops_body["commit_allowed"] is True
+        assert ops_body["mapped_count"] == 2
+        assert ops_body["confirmed_exclusion_count"] == 1
+
+        # GET remains read-only (still uncommitted)
+        get_after = client.get("/api/v1/projects/proj-vis/ontology/accountability").json()
+        assert get_after["commit_allowed"] is False
+
+        # 3. YAML preview mode
+        ont_cur = svc.get_ontology_bundle("proj-vis").ontology
+        import yaml
+
+        upd_ont = ont_cur.model_copy(
+            update={
+                "concepts": [
+                    ont_cur.concepts[0].model_copy(
+                        update={
+                            "table_bindings": [
+                                *ont_cur.concepts[0].table_bindings,
+                                ConceptTableBinding(
+                                    source_id=actual_sid,
+                                    table_id=actual_tid,
+                                    col_name="tier_code",
+                                    attribute_name="tier_code",
+                                ),
+                                ConceptTableBinding(
+                                    source_id=actual_sid,
+                                    table_id=actual_tid,
+                                    col_name="email",
+                                    attribute_name="email",
+                                ),
+                            ]
+                        }
+                    )
+                ]
+            }
+        )
+        yaml_prev = client.post(
+            "/api/v1/projects/proj-vis/ontology/accountability",
+            json={
+                "base_revision_id": active_rev,
+                "yaml_text": yaml.safe_dump(upd_ont.model_dump(mode="json")),
+                "confirmed_exclusions": [],
+            },
+        )
+        assert yaml_prev.status_code == 200, yaml_prev.text
+        assert yaml_prev.json()["mapped_count"] == 3
+        assert yaml_prev.json()["commit_allowed"] is True
+
+        # 4. 409 stale base_revision_id, 400 invalid YAML, 422 both operations & yaml_text
+        stale_r = client.post(
+            "/api/v1/projects/proj-vis/ontology/accountability",
+            json={"base_revision_id": "stale-rev-id"},
+        )
+        assert stale_r.status_code == 409
+
+        bad_yaml = client.post(
+            "/api/v1/projects/proj-vis/ontology/accountability",
+            json={"base_revision_id": active_rev, "yaml_text": ": bad: ["},
+        )
+        assert bad_yaml.status_code == 400
+
+        both_r = client.post(
+            "/api/v1/projects/proj-vis/ontology/accountability",
+            json={"base_revision_id": active_rev, "operations": [], "yaml_text": "foo: bar"},
+        )
+        assert both_r.status_code == 400
+    finally:
+        svc.close()

@@ -9,24 +9,40 @@ from typing import Any, Literal
 from opendv.models.diagnostics import DocumentCitationRef, ExternalMcpEvidenceRef
 from opendv.models.ontology import ExternalMapping
 from opendv.models.ontology_deltas import AddConcept, OntologyDelta
-from opendv.models.project import StagedCandidateSpec
+from opendv.models.project import ReviewFlagKind, StagedCandidateSpec
 from opendv.models.project_spi import ArtifactKind
 from opendv.models.vault_ir import format_portable_logical_type
 from opendv.models.wire_dtos_visibility import (
     ConceptAttrSpec,
     ConceptRelSpec,
     OntologyConceptSummary,
-    OntologyGroundingSource,
     TableBindingSpec,
+    TentativeConceptItem,
 )
 from opendv.project.core.service import ProjectService
 from opendv.service._mcp_ports import list_all_project_artifacts
 from opendv.service.workflows._ontology_deltas import extract_attr_metadata_patch
-from opendv.service.workflows._staged_merge import dedupe_models, safe_staged_uri
+from opendv.service.workflows._staged_merge import (
+    dedupe_models,
+    merge_governance_fields,
+    safe_staged_uri,
+)
 from opendv.service.workflows._visibility_freshness import (
     derive_concept_cluster,
     derive_source_origin,
     map_confidence_tier,
+)
+from opendv.service.workflows._visibility_ontology_enums import (
+    StagedEnumAggregate,
+    attach_tentative_candidate,
+    index_staged_enumerations,
+    merge_staged_ops_deduped,
+)
+from opendv.service.workflows._visibility_ontology_enums import (
+    derive_grounding_source_from_parts as derive_grounding_source_from_parts,
+)
+from opendv.service.workflows._visibility_ontology_enums import (
+    is_concept_locked_uri as is_concept_locked_uri,
 )
 
 GroundingPath = Literal["PATH_A1", "PATH_A2", "PATH_B1", "PATH_B2"]
@@ -64,6 +80,8 @@ class StagedConceptAggregate:
     grounding_path: GroundingPath | None = None
     bm25_score: float | None = None
     status: str = "QUARANTINED"
+    review_flags: list[ReviewFlagKind] = field(default_factory=list)
+    tentative_items: list[TentativeConceptItem] = field(default_factory=list)
 
 
 @dataclass
@@ -75,6 +93,7 @@ class StagedOntologyOverlay:
     rels_by_uri: dict[str, list[ConceptRelSpec]] = field(default_factory=dict)
     rel_cands_by_uri: dict[str, list[str]] = field(default_factory=dict)
     rel_ops_by_uri: dict[str, list[dict[str, Any]]] = field(default_factory=dict)
+    enums_by_uri: dict[str, StagedEnumAggregate] = field(default_factory=dict)
 
     def resolve_uri(self, concept_uri: str) -> str:
         return self.raw_to_canon.get(concept_uri, concept_uri)
@@ -208,13 +227,12 @@ def _attach_candidate_meta(agg: StagedConceptAggregate, cand: StagedCandidateSpe
     agg.source_citations = dedupe_models(agg.source_citations, list(cand.source_citations))
     agg.external_mappings = merge_ext_mappings(agg.external_mappings, cand.external_mappings)
     agg.mcp_evidence = dedupe_models(agg.mcp_evidence, list(cand.mcp_evidence))
-    seen_ops = {str(o) for o in agg.staged_ops}
-    for op in cand.staged_ops:
-        dumped = op.model_dump(mode="json")
-        key = str(dumped)
-        if key not in seen_ops:
-            seen_ops.add(key)
-            agg.staged_ops.append(dumped)
+    for rf in cand.review_flags:
+        if rf not in agg.review_flags:
+            agg.review_flags.append(rf)
+    agg.staged_ops = merge_staged_ops_deduped(
+        agg.staged_ops, [op.model_dump(mode="json") for op in cand.staged_ops]
+    )
 
 
 def _fold_op_onto_agg(agg: StagedConceptAggregate, op: OntologyDelta) -> None:
@@ -240,15 +258,12 @@ def _fold_op_onto_agg(agg: StagedConceptAggregate, op: OntologyDelta) -> None:
             agg.description = op.description
             agg.description_overridden = True
     elif op.op_type == "SetConceptGovernanceTags":
-        append_unique_str(agg.governance_tags, op.governance_tags)
-        for k, v in op.governance_constraints.items():
-            prev = agg.governance_constraints.get(k)
-            if isinstance(prev, list) or isinstance(v, list):
-                p_list = prev if isinstance(prev, list) else ([prev] if prev is not None else [])
-                v_list = v if isinstance(v, list) else [v]
-                agg.governance_constraints[k] = list(dict.fromkeys([*p_list, *v_list]))
-            elif k not in agg.governance_constraints:
-                agg.governance_constraints[k] = v
+        agg.governance_tags, agg.governance_constraints = merge_governance_fields(
+            agg.governance_tags,
+            agg.governance_constraints,
+            op.governance_tags,
+            op.governance_constraints,
+        )
     elif op.op_type == "AddSourceCitation":
         agg.source_citations = dedupe_models(agg.source_citations, [op.citation])
     elif op.op_type == "AddSynonym":
@@ -342,9 +357,17 @@ def load_staged_ontology_overlay(
             agg.concept_name = c_name
         return agg
 
+    # Pass 0: Segregate requires_confirmation=True tentative candidates out of normal staging.
+    normal_cands: list[StagedCandidateSpec] = []
+    for cand in active_cands:
+        if cand.requires_confirmation:
+            attach_tentative_candidate(_get_or_init(cand, None), cand)
+        else:
+            normal_cands.append(cand)
+
     # Pass 1: AddConcept and legacy bare candidates first so canonical URIs/names lead.
     seen_cands: set[str] = set()
-    for cand in active_cands:
+    for cand in normal_cands:
         add_op = next((o for o in cand.staged_ops if isinstance(o, AddConcept)), None)
         if (cand.op_type in _SKIP_CONCEPT_OPS and add_op is None) or (
             add_op is None and cand.staged_ops
@@ -373,7 +396,7 @@ def load_staged_ontology_overlay(
         _attach_candidate_meta(agg, cand)
 
     # Pass 2: Fold follow-on concept delta ops onto staged or committed-overlay aggregates.
-    for cand in active_cands:
+    for cand in normal_cands:
         add_op = next((o for o in cand.staged_ops if isinstance(o, AddConcept)), None)
         if cand.op_type in _SKIP_CONCEPT_OPS and add_op is None:
             continue
@@ -396,7 +419,7 @@ def load_staged_ontology_overlay(
 
     # Pass 3: Index staged AddRelationship ops against source/target concept URIs.
     seen_rel_keys: dict[str, set[tuple[str, str, str, str]]] = {}
-    for cand in active_cands:
+    for cand in normal_cands:
         for op in cand.staged_ops:
             if op.op_type != "AddRelationship":
                 continue
@@ -427,44 +450,8 @@ def load_staged_ontology_overlay(
                     )
                 append_unique_str(overlay.rel_cands_by_uri.setdefault(u, []), [cand.candidate_id])
                 overlay.rel_ops_by_uri.setdefault(u, []).append(dumped_op)
+    overlay.enums_by_uri = index_staged_enumerations(normal_cands)
     return overlay
-
-
-def derive_grounding_source_from_parts(
-    external_mappings: Sequence[ExternalMapping | Mapping[str, Any]],
-    grounding_path: str | None,
-) -> OntologyGroundingSource:
-    """Derive OntologyGroundingSource from external mappings and optional grounding_path."""
-    has_fibo = has_glossary = False
-    for m in external_mappings:
-        pack_id = str(
-            m.get("reference_pack_id") if isinstance(m, Mapping) else m.reference_pack_id
-        )
-        std_uri = str(m.get("standard_uri") if isinstance(m, Mapping) else m.standard_uri)
-        if "glossary" in pack_id.lower():
-            has_glossary = True
-        elif std_uri:
-            has_fibo = True
-    if has_fibo and has_glossary:
-        return "mixed"
-    if has_fibo:
-        return "fibo"
-    if has_glossary:
-        return "glossary"
-    gp = (grounding_path or "").upper()
-    if gp == "PATH_A1":
-        return "fibo"
-    return "glossary" if gp in ("PATH_A2", "PATH_B1") else "inferred"
-
-
-def is_concept_locked_uri(name: str, uri: str, locked_hubs: set[str]) -> bool:
-    """Return True if concept name or URI suffix matches an active evolution-locked hub."""
-    slug = name.strip().lower().replace(" ", "_")
-    return (
-        slug in locked_hubs
-        or f"hub_{slug}" in locked_hubs
-        or uri.split(":")[-1].strip().lower() in locked_hubs
-    )
 
 
 def staged_agg_to_summary(
@@ -498,6 +485,10 @@ def staged_agg_to_summary(
         is_locked=is_concept_locked_uri(agg.concept_name, agg.concept_uri, locked_hubs),
         has_staged_updates=True,
         candidate_ids=cids,
+        item_kind="concept",
+        code_count=0,
+        review_flags=list(agg.review_flags),
+        pending_confirmation_count=len(agg.tentative_items),
     )
 
 

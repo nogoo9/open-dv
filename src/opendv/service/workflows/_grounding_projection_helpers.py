@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import re
 from collections.abc import Mapping, Sequence
 from collections.abc import Set as AbstractSet
 
@@ -15,7 +14,20 @@ from opendv.service.workflows._containment_projection import (
     LogicalFkEdge,
     logical_fks_for_table,
 )
-from opendv.service.workflows._grounding_orchestrator_helpers import ProjectionState
+from opendv.service.workflows._grounding_orchestrator_helpers import ProjectionState, _sid
+from opendv.service.workflows._grounding_tentative_helpers import (
+    _ANC,
+    _HIER,
+    _LBL,
+    TentativeDeltaGroup,
+    collect_tentative_r8_groups,
+)
+from opendv.service.workflows._grounding_tentative_helpers import (
+    add_fk_rel as _add_fk_rel,
+)
+from opendv.service.workflows._grounding_tentative_helpers import (
+    emit_composite_fk_edges as _emit_composite_fk_edges,
+)
 from opendv.verifier._v6b_ontology_ap import SOURCE_PREFIX_RE
 
 _attr = _rh.build_projected_attribute
@@ -25,13 +37,7 @@ _is_enum = _rh.looks_like_enum_column
 _pascal = _rh.pascal_identifier
 _slug = _rh.slugify_identifier
 
-_ANC = frozenset({"entity", "agreement", "event_occurrence", "party_role"})
 _CDK = frozenset({"seq_no", "line_no", "item_idx"})
-_LBL = re.compile(
-    r"(?:(?i:_name$|_label$|_desc$|_description$|_title$|^name$|^label$|^description$)"
-    r"|[a-z0-9](?:Name|Label|Desc|Description|Title)$)"
-)
-_HIER = re.compile(r"(?i)^(?:parent_|child_|manager_|ultimate_)")
 
 _ColPair = tuple[gm.ColumnGroundingResult, ColumnProfile | None]
 _BkRec = tuple[tuple[bool, int, int], str, gm.SemanticContext | None]
@@ -65,60 +71,16 @@ def _row4(
     )
     obs = c.inferred_value_profile.shape.observed_enum_values
     if ap12_enum is None:
-        st.put_enum(
-            eu, _pascal(lbl), lbl, obs, su, source_table_bindings=ap12_source_bindings
+        sb = ap12_source_bindings or (
+            [om.ConceptTableBinding(source_id=_sid(tid), table_id=tid, col_name=c.column_name)]
+            if tid
+            else ()
         )
+        st.put_enum(eu, _pascal(lbl), lbl, obs, su, source_table_bindings=sb)
     if a_uri not in st.lhb:
         pii = _pii(c, cp)
         attr = _attr(c, cp, is_bk=bk, is_pii=pii, enum_uri=eu, std_prop_uri=std_uri)
         st.put_attr(a_uri, attr, pii=pii, tid=tid, col_name=c.column_name)
-
-
-def _add_fk_rel(
-    st: ProjectionState,
-    a_uri: str,
-    tgt: str,
-    tid: str,
-    c0: gm.ColumnGroundingResult,
-    left_cols: Sequence[str],
-    ub: str,
-    unn: float,
-    edge: LogicalFkEdge | None,
-    ru: str,
-    grain: str,
-    desc: str,
-) -> None:
-    joined = "_".join(left_cols)
-    is_hier = (edge is not None and edge.edge_kind == "self_table_hierarchy") or (
-        tgt == a_uri and _HIER.search(left_cols[0]) is not None
-    )
-    if is_hier:
-        tl = f"hal_{_slug(joined)}"
-    elif unn >= 0.95 and ub not in st.llk:
-        tl = ub
-    else:
-        tl = f"{ub}_{_slug(joined)}"
-    t0 = c0.choices[0] if c0.choices else None
-    sem0 = t0.semantic_context if t0 else None
-    r_cols = list(edge.right_cols) if edge else []
-    st.add_rel(
-        ru,
-        relationship_name=_pascal(joined),
-        source_concept_uri=a_uri,
-        target_concept_uri=tgt,
-        cardinality="MANY_TO_ONE",
-        target_link=tl,
-        grain_semantics=grain,
-        description=desc,
-        standard_property_uri=t0.entry_id if (t0 and t0.entry_kind == "object_property") else None,
-        role_uri=sem0.role_uri if sem0 else None,
-        played_by_uri=(sem0.played_by_uri or None) if sem0 else None,
-        source_table_id=tid,
-        source_col_name=left_cols[0],
-        source_col_names=list(left_cols),
-        target_col_name=r_cols[0] if r_cols else None,
-        target_col_names=r_cols,
-    )
 
 
 def _row6(
@@ -149,43 +111,6 @@ def _row6(
         st, a_uri, tgt, tid, c, [c.column_name], ub, unn, edge, ru,
         f"Per {tn}.{c.column_name}", f"Relationship via {c.column_name}",
     )
-
-
-def _emit_composite_fk_edges(
-    st: ProjectionState,
-    a_uri: str,
-    tid: str,
-    tn: str,
-    edges_for_tbl: Sequence[LogicalFkEdge],
-    ccps: Sequence[_ColPair],
-    ub: str,
-    unn: float,
-    mas_fk_cols: AbstractSet[str],
-) -> set[str]:
-    """Emit atomic multi-column AddRelationship deltas for composite FKs; return consumed cols."""
-    col_map = {c.column_name: (c, cp) for c, cp in ccps}
-    consumed: set[str] = set()
-    for edge in edges_for_tbl:
-        if len(edge.left_cols) < 2 or set(edge.left_cols) <= mas_fk_cols:
-            continue
-        pair = col_map.get(edge.left_cols[0])
-        if pair is None:
-            continue
-        c0, cp0 = pair
-        tgt = st.target_of(c0, cp0, tid, edge=edge)
-        if tgt is None:
-            continue
-        if any(_pii(*col_map[cn]) for cn in edge.left_cols if cn in col_map):
-            st.tag(a_uri, "PII_ISOLATION")
-        joined = "_".join(edge.left_cols)
-        ru = f"urn:opendv:{st.ns}:rel:{_slug(tid)}_{_slug(joined)}_{_slug(edge.right_table_id)}"
-        _add_fk_rel(
-            st, a_uri, tgt, tid, c0, edge.left_cols, ub, unn, edge, ru,
-            f"Per {tn}.({', '.join(edge.left_cols)})",
-            f"Composite relationship via ({', '.join(edge.left_cols)})",
-        )
-        consumed.update(edge.left_cols)
-    return consumed
 
 
 def _emit_own_bk(
@@ -252,6 +177,8 @@ def _project_step3_table(
     ap12_enums: Mapping[str, tuple[str, str]],
     ap12_source_bindings: Mapping[str, Sequence[om.ConceptTableBinding]] | None = None,
     allow_role_prefix: bool,
+    r8_cols: Sequence[_ColPair] = (),
+    tentative_out: list[TentativeDeltaGroup] | None = None,
 ) -> None:
     """Run unified 7-tier Step-3 projection over Row 9 and Phase B columns."""
     a_uri = st.tc[tid]
@@ -458,6 +385,11 @@ def _project_step3_table(
             _put(c, cp, False, pii, std_prop)
             if top is None and c.suggested_broad_parent_uri:
                 st.con(a_uri, "suggested_broad_parents", c.suggested_broad_parent_uri)
+
+    if tentative_out is not None and r8_cols:
+        collect_tentative_r8_groups(
+            tid, r8_cols, own_bk_names, mas_fk_cols, a_uri, st.cn.get(a_uri, a_uri), tentative_out
+        )
 
     if bk_records and a_uri not in st.lhb:
         st.dl.extend(_rh.coalesce_key_authority_deltas(a_uri, bk_records))

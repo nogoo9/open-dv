@@ -147,6 +147,12 @@ export function createVisibilityApi(apiRequest: ReqFn) {
 				s,
 				waveId ? { wave_id: waveId } : undefined,
 			),
+		previewOntologyAccountability: (
+			pid: string,
+			b: T.OntologyAccountabilityPreviewReq,
+			s?: S,
+		) =>
+			p<T.ColumnAccountabilityResp>(sub(pid, R.ontologyAccountability), b, s),
 		listOntologyConcepts: (pid: string, query: ConceptListQuery = {}, s?: S) =>
 			g<T.OntologyConceptsPageResp>(sub(pid, R.ontologyConcepts), s, query),
 		getOntologyConceptDetail: (pid: string, conceptUri: string, s?: S) =>

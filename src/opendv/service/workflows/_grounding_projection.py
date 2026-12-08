@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from collections.abc import Set as AbstractSet
+from typing import Any
 
 from pydantic import Field
 
@@ -25,10 +26,8 @@ from opendv.service.workflows._grounding_orchestrator import (
     ProjectionState,
     emit_junction_relationships,
 )
-from opendv.service.workflows._grounding_orchestrator_helpers import _sid
 from opendv.service.workflows._grounding_projection_helpers import (
     _CDK,
-    _LBL,
     _project_step3_table,
     _row4,
     _row6,
@@ -38,9 +37,6 @@ from opendv.service.workflows._grounding_reranker import (
 )
 from opendv.service.workflows._grounding_reranker import (
     is_pii_column_result as _pii,
-)
-from opendv.service.workflows._grounding_reranker import (
-    looks_like_enum_column as _is_enum,
 )
 from opendv.service.workflows._grounding_reranker import (
     pascal_identifier as _pascal,
@@ -60,6 +56,14 @@ from opendv.service.workflows._grounding_reranker_helpers import (
 from opendv.service.workflows._grounding_reranker_helpers import (
     sorted_declared_pks as _sorted_pks,
 )
+from opendv.service.workflows._grounding_tentative_helpers import (
+    TentativeDeltaGroup,
+    filter_structural_clarifications,
+    resolve_non_pii_bk_override,
+)
+from opendv.service.workflows._grounding_tentative_helpers import (
+    detect_ap12_tables as _detect_ap12_tables,
+)
 from opendv.service.workflows._ontology_grounding import GROUNDING_MIN_CONFIDENCE
 from opendv.verifier._v6b_ontology_ap import SOURCE_PREFIX_RE
 
@@ -70,87 +74,12 @@ class GroundingProjectionResult(StrictModel):
     """Deterministic Step 4-5 projection outputs from a GroundingResponse."""
 
     suggested_deltas: list[od.OntologyDelta] = Field(default_factory=list)
+    tentative_deltas: list[TentativeDeltaGroup] = Field(default_factory=list)
     clarification_questions: list[ClarificationQuestion] = Field(default_factory=list)
     system_surrogate_cols: list[str] = Field(default_factory=list)
     system_metadata_cols: list[str] = Field(default_factory=list)
     held_table_ids: list[str] = Field(default_factory=list)
-
-
-def _detect_ap12_tables(
-    tables: Sequence[tuple[str, gm.TableGroundingResult, list[_ColPair]]],
-    st: ProjectionState,
-    r10s: Mapping[str, list[str]],
-    r10m: Mapping[str, list[str]],
-    containment_overlaps: Sequence[PkContainmentOverlap],
-    *,
-    allow_role_prefix: bool,
-) -> tuple[set[str], dict[str, tuple[str, str]], dict[str, list[om.ConceptTableBinding]]]:
-    """Identify AP-12 lookup tables before containment index building and register enums."""
-    outgoing_tids = {
-        ov.left_table_id
-        for ov in containment_overlaps
-        if ov.confidence_tier != "LOW_SUPPRESSED"
-    }
-    incoming_tids = {
-        ov.right_table_id
-        for ov in containment_overlaps
-        if ov.confidence_tier != "LOW_SUPPRESSED"
-    }
-    ap12_tids: set[str] = set()
-    ap12_enums: dict[str, tuple[str, str]] = {}
-    ap12_bindings: dict[str, list[om.ConceptTableBinding]] = {}
-    for tid, tbl, ccps in tables:
-        r10 = set(r10s.get(tid, [])) | set(r10m.get(tid, []))
-        act = [(c, cp) for c, cp in ccps if c.column_name not in r10]
-        pks = _sorted_pks(act)
-        if not pks:
-            pks = [
-                (c, cp)
-                for c, cp in act
-                if cp
-                and not _LBL.search(c.column_name)
-                and cp.null_ratio <= 0.01
-                and c.inferred_value_profile.shape.distinct_ratio >= 0.99
-                and _is_enum(c, cp, allow_pk=True)
-            ]
-        declared_or_role_fks = [
-            (c, cp)
-            for c, cp in act
-            if _fk(c.column_name, cp, allow_role_prefix=allow_role_prefix)
-        ]
-        ct = SOURCE_PREFIX_RE.sub("", tbl.table_name)
-        pk_cp = pks[0][1] if len(pks) == 1 else None
-        is_int_lookup = bool(
-            pk_cp is not None
-            and tid in incoming_tids
-            and 1 <= pk_cp.distinct_count_est <= 10
-            and pk_cp.sql_type.upper().split("(")[0]
-            in ("INT", "INTEGER", "SMALLINT", "TINYINT", "BIGINT")
-        )
-        if (
-            len(act) in (2, 3, 4)
-            and len(pks) == 1
-            and not declared_or_role_fks
-            and tid not in outgoing_tids
-            and (_is_enum(*pks[0], allow_pk=True) or is_int_lookup)
-            and any(_LBL.search(c.column_name) for c, _ in act if c != pks[0][0])
-        ):
-            ap12_tids.add(tid)
-            pkc = pks[0][0]
-            su = pkc.choices[0].entry_id if pkc.choices else None
-            eu = (st.s2e.get(su) if su else None) or f"urn:opendv:enum:{_slug(ct)}"
-            obs = pkc.inferred_value_profile.shape.observed_enum_values
-            enum_name = _pascal(ct)
-            source_table_bindings = [
-                om.ConceptTableBinding(source_id=_sid(tid), table_id=tid, col_name=c.column_name)
-                for c, _ in act
-            ]
-            st.put_enum(
-                eu, enum_name, ct, obs, su, source_table_bindings=source_table_bindings
-            )
-            ap12_enums[tid] = (eu, enum_name)
-            ap12_bindings[tid] = source_table_bindings
-    return ap12_tids, ap12_enums, ap12_bindings
+    ap12_decisions: list[dict[str, Any]] = Field(default_factory=list)
 
 
 def project_grounding_to_deltas(
@@ -190,9 +119,16 @@ def project_grounding_to_deltas(
     )
 
     # Pre-Step-2: AP-12 lookup detection + ContainmentIndex construction
+    tp_by_id = {t.table_id: t for t in table_profiles}
     allow_role_prefix = not bool(containment_overlaps)
-    ap12, ap12_enums, ap12_bindings = _detect_ap12_tables(
-        tables, st, r10s, r10m, containment_overlaps, allow_role_prefix=allow_role_prefix
+    ap12, ap12_enums, ap12_bindings, ap12_decisions = _detect_ap12_tables(
+        tables,
+        st,
+        r10s,
+        r10m,
+        containment_overlaps,
+        table_profiles_by_id=tp_by_id,
+        allow_role_prefix=allow_role_prefix,
     )
     c_idx = build_containment_index(
         table_profiles,
@@ -211,13 +147,17 @@ def project_grounding_to_deltas(
     hld: list[str] = []
     own_keys_by_tid: dict[str, list[gm.ColumnGroundingResult]] = {}
     pii_opts_by_tid: dict[str, tuple[bool, bool, str | None]] = {}
+    pks_by_tid: dict[str, list[_ColPair]] = {}
+    r10_by_tid: dict[str, set[str]] = {}
 
     for tid, tbl, ccps in tables:
         if tid in ap12:
             continue
         r8, r10 = r8m[tid], set(r10s.get(tid, [])) | set(r10m.get(tid, []))
+        r10_by_tid[tid] = r10
         act = [(c, cp) for c, cp in ccps if c.column_name not in r10]
         pks = _sorted_pks(act)
+        pks_by_tid[tid] = pks
         edges = [e for e in logical_fks_for_table(c_idx, tid) if not e.target_is_ap12]
         edge_cols = {col for e in edges for col in e.left_cols}
         uncovered_fks = [
@@ -280,6 +220,12 @@ def project_grounding_to_deltas(
             else:
                 allow_fb = True
             pii_opts_by_tid[tid] = (allow_fb, waive_pii, ovr_col)
+        else:
+            ovr_col = resolve_non_pii_bk_override(
+                steward_answers, tid, [c.column_name for c, _ in act], r8
+            )
+            if ovr_col is not None:
+                pii_opts_by_tid[tid] = (False, False, ovr_col)
 
         own_keys = _pick_keys(
             act,
@@ -413,18 +359,39 @@ def project_grounding_to_deltas(
     qs.extend(qs_junc)
     hld.extend(hld_junc)
 
-    # Step 3: Unified Row 9 + Phase B
+    # Step 3: Unified Row 9 + Phase B + Tentative r8
+    tentative_deltas: list[TentativeDeltaGroup] = []
     for tid, tbl, ccps in tables:
         if tid in ap12 or tid in hld or tid not in st.tc:
             continue
         m_fks, m_cdk = mas_info.get(tid, (set(), None))
         own_bk_names = {c.column_name for c in own_keys_by_tid.get(tid, ())}
+        r10 = r10_by_tid.get(tid, set())
+        r8_fk_cols = [
+            (c, cp)
+            for c, cp in ccps
+            if (
+                c.column_name in r8m[tid]
+                and c.column_name not in r10
+                and cp is not None
+                and cp.fk_ref is not None
+            )
+        ]
+        r8_cols = [
+            (c, cp)
+            for c, cp in ccps
+            if (
+                c.column_name in r8m[tid]
+                and c.column_name not in r10
+                and not (cp is not None and cp.fk_ref is not None)
+            )
+        ]
         _project_step3_table(
             st,
             tid,
             tbl,
             ccps,
-            r9_cols=r9m[tid],
+            r9_cols=[*r9m[tid], *r8_fk_cols],
             pb_cols=pbm[tid],
             r10s=r10s,
             r10m=r10m,
@@ -435,7 +402,13 @@ def project_grounding_to_deltas(
             ap12_enums=ap12_enums,
             ap12_source_bindings=ap12_bindings,
             allow_role_prefix=allow_role_prefix,
+            r8_cols=r8_cols,
+            tentative_out=tentative_deltas,
         )
+
+    qs = filter_structural_clarifications(
+        tables, hld, pks_by_tid, r10_by_tid, qs, answered_question_ids
+    )
 
     # Step 4: Coalesced SetConceptGovernanceTags
     for u in sorted(st.chg):
@@ -449,10 +422,12 @@ def project_grounding_to_deltas(
             )
     return GroundingProjectionResult(
         suggested_deltas=st.dl,
+        tentative_deltas=tentative_deltas,
         clarification_questions=qs,
         system_surrogate_cols=sur,
         system_metadata_cols=met,
         held_table_ids=hld,
+        ap12_decisions=ap12_decisions,
     )
 
 

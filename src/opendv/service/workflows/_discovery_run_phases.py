@@ -36,7 +36,12 @@ from opendv.models.wire_dtos_discovery import ClientAdditiveOp, RunStateResp
 from opendv.project.core.service import ProjectService
 from opendv.project.spi import RuntimeCoordinationStore
 from opendv.service._glossary_store import get_active_glossary, get_latest_pinned_glossary
-from opendv.service._mcp_grounding_helpers import resolve_active_base_source
+from opendv.service._mcp_concept_binding_guard import stage_tentative_candidate_groups
+from opendv.service._mcp_grounding_helpers import (
+    chunk_additive_ops,
+    resolve_active_base_source,
+    supersede_prior_staged_candidates,
+)
 from opendv.service._mcp_receipt_helpers import mint_receipts_for_response
 from opendv.service._mcp_tool_helpers import CachedGroundingSnapshot, compute_overlay_sha256
 from opendv.service._mcp_tools import coord_propose_ontology_delta
@@ -67,35 +72,6 @@ if TYPE_CHECKING:
     from opendv.service.mcp_broker import JobMcpBroker
 
 _MIN_FIBO_ANCHOR_RATIO = 0.10
-
-
-def _chunk_additive_ops(
-    wrapped_ops: Sequence[ClientAdditiveOp],
-    *,
-    max_payload_bytes: int,
-) -> list[list[ClientAdditiveOp]]:
-    """Partition additive ops into serialized JSON chunks bounded by max_payload_bytes."""
-    target_bytes = min(max_payload_bytes, max(1024, max_payload_bytes - 2048))
-    chunks: list[list[ClientAdditiveOp]] = []
-    cur_chunk: list[ClientAdditiveOp] = []
-    cur_bytes = 2
-    for op in wrapped_ops:
-        item_bytes = len(
-            json.dumps(op.model_dump(mode="json"), default=str, separators=(",", ":")).encode(
-                "utf-8"
-            )
-        )
-        added_bytes = item_bytes + (1 if cur_chunk else 0)
-        if cur_chunk and (cur_bytes + added_bytes) > target_bytes:
-            chunks.append(cur_chunk)
-            cur_chunk = [op]
-            cur_bytes = 2 + item_bytes
-        else:
-            cur_chunk.append(op)
-            cur_bytes += added_bytes
-    if cur_chunk:
-        chunks.append(cur_chunk)
-    return chunks
 
 
 def should_trigger_phase_a(
@@ -350,10 +326,10 @@ async def run_phase_b_grounding_snapshot(
     broker: JobMcpBroker,
     expected_lease_epoch: int | None = None,
     metrics: Step4RunMetrics | None = None,
-) -> tuple[str | None, str, str]:
+) -> tuple[str | None, str, str, list[ClarificationQuestion]]:
     """Run single post-pin ground_columns_orchestrated() pass, cache snapshot, and stage agy ops."""
     if not table_profiles:
-        return (None, "fibo-core", get_bundled_fibo_pack_sha256())
+        return (None, "fibo-core", get_bundled_fibo_pack_sha256(), [])
 
     eff_metrics = metrics if metrics is not None else Step4RunMetrics()
     emit_discovery_progress(
@@ -490,6 +466,11 @@ async def run_phase_b_grounding_snapshot(
         )
     overlay_sha = compute_overlay_sha256(ontology, mem_specs, answers, eff_mode)
     broker.context.fibo_source = base_src
+    broker.context.held_table_ids = list(proj_res.held_table_ids)
+    broker.context.table_profiles_by_id = {
+        tp.table_id: (p.source_id, tp) for p in profiles for tp in p.tables
+    }
+    broker.context.answered_question_ids = list(answers.keys()) if answers else []
     broker.context.grounding_snapshot_cache[(fp, base_src.metadata.sha256, overlay_sha)] = (
         CachedGroundingSnapshot(
             response=updated_resp,
@@ -505,9 +486,17 @@ async def run_phase_b_grounding_snapshot(
         for op in proj_res.suggested_deltas
         if op.op_type in AGENT_ADDITIVE_OPS
     ]
+    if wrapped_ops or proj_res.tentative_deltas:
+        supersede_prior_staged_candidates(
+            project_service,
+            project_id,
+            run_id=run_id,
+            wave_id=eff_wave_id,
+            expected_lease_epoch=expected_lease_epoch,
+        )
     if wrapped_ops:
         max_bytes = broker.context.budget_tracker.budget.max_tool_payload_bytes
-        for chunk in _chunk_additive_ops(wrapped_ops, max_payload_bytes=max_bytes):
+        for chunk in chunk_additive_ops(wrapped_ops, max_payload_bytes=max_bytes):
             coord_propose_ontology_delta(broker.context, chunk, origin="grounded_projection")
         staged_names: list[str] = [
             str(getattr(op.op, "concept_name", None) or getattr(op.op, "concept_uri", ""))
@@ -529,15 +518,47 @@ async def run_phase_b_grounding_snapshot(
             tokens_used=eff_metrics.tokens_used,
             refresh_explorer=True,
         )
+    if proj_res.tentative_deltas:
+        stage_tentative_candidate_groups(broker.context, proj_res.tentative_deltas)
+    sink.emit(
+        RunStreamEvent(
+            seq=sink.current_seq(run_id) + 1,
+            run_id=run_id,
+            ts=datetime.now(tz=UTC).isoformat(),
+            event_type="TOOL_RESULT",
+            step="step4",
+            payload={
+                "tool_name": "phase_b_grounding_snapshot",
+                "ok": True,
+                "ap12_classified_count": sum(
+                    1 for d in proj_res.ap12_decisions if d.get("classified_as_ap12")
+                ),
+                "ap12_vetoed_count": sum(
+                    1
+                    for d in proj_res.ap12_decisions
+                    if str(d.get("reason_code", "")).endswith("_veto")
+                ),
+                "tentative_r8_count": len(proj_res.tentative_deltas),
+                "ap12_decisions": proj_res.ap12_decisions,
+            },
+        )
+    )
     post_pin_digest = build_post_pin_projection_digest(
         pinned_glossary=latest_pin,
         suggested_deltas=proj_res.suggested_deltas,
         clarification_questions=proj_res.clarification_questions,
         pack_id=base_src.metadata.source_id,
         pack_sha256=base_src.metadata.sha256,
+        held_table_ids=proj_res.held_table_ids,
+        table_profiles=table_profiles,
     )
 
-    return (post_pin_digest, base_src.metadata.source_id, base_src.metadata.sha256)
+    return (
+        post_pin_digest,
+        base_src.metadata.source_id,
+        base_src.metadata.sha256,
+        list(proj_res.clarification_questions),
+    )
 
 
 __all__ = [

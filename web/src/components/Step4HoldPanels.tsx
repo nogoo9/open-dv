@@ -229,7 +229,17 @@ export function DraftGlossaryPanel({
 	const resumeAfterGlossaryApproval = useProjectStore(
 		(s) => s.resumeAfterGlossaryApproval,
 	);
-	const [draftYaml, setDraftYaml] = useState(() => resolveDraftYaml(glossary));
+	const revisionKey =
+		glossary?.draft_sha256 ?? glossary?.active_sha256 ?? "empty";
+	const serverDraftYaml = resolveDraftYaml(glossary);
+	const [draftState, setDraftState] = useState<{ key: string; yaml: string }>(
+		() => ({ key: revisionKey, yaml: serverDraftYaml }),
+	);
+	const draftYaml =
+		draftState.key === revisionKey ? draftState.yaml : serverDraftYaml;
+	const setDraftYaml = (nextYaml: string) => {
+		setDraftState({ key: revisionKey, yaml: nextYaml });
+	};
 	const [feedback, setFeedback] = useState("");
 	const [busy, setBusy] = useState(false);
 	const [problem, setProblem] = useState<ProblemDetails | null>(null);
@@ -243,18 +253,6 @@ export function DraftGlossaryPanel({
 		setJumpToLine((prev) => ({ line, seq: (prev?.seq ?? 0) + 1 }));
 		setMobileView("yaml");
 	};
-
-	const draftKind = glossary?.draft_kind;
-	const draftMergedPreviewYaml = glossary?.draft_merged_preview_yaml;
-	const rawDraftYaml = glossary?.draft_yaml;
-
-	useEffect(() => {
-		setDraftYaml(
-			draftKind === "patch"
-				? (draftMergedPreviewYaml ?? "")
-				: (rawDraftYaml ?? ""),
-		);
-	}, [draftKind, draftMergedPreviewYaml, rawDraftYaml]);
 
 	const handleProblem = (err: unknown) => {
 		const p = parseProblemDetails(err);
@@ -382,7 +380,9 @@ export function DraftGlossaryPanel({
 							disabled={busy}
 							onClick={() => void bootstrap()}
 						>
-							Bootstrap Glossary Draft
+							{busy
+								? "Bootstrapping Glossary Draft…"
+								: "Bootstrap Glossary Draft"}
 						</button>
 					)}
 					{glossary?.provenance === "imported_unverified" &&
@@ -409,7 +409,7 @@ export function DraftGlossaryPanel({
 				<div className="stack-sm">
 					<div className="glossary-split" data-mobile-view={mobileView}>
 						<div
-							className={`glossary-pane glossary-pane-yaml stack-sm${mobileView === "visual" ? " glossary-pane-hidden-mobile" : ""}`}
+							className={`glossary-pane glossary-pane-yaml stack-sm${mobileView === "visual" ? " glossary-pane-hidden" : ""}`}
 						>
 							<div className="row-between">
 								<span className="text-xs font-semibold text-muted">
@@ -462,7 +462,7 @@ export function DraftGlossaryPanel({
 							/>
 						</div>
 						<div
-							className={`glossary-pane glossary-pane-visual stack-sm${mobileView === "yaml" ? " glossary-pane-hidden-mobile" : ""}`}
+							className={`glossary-pane glossary-pane-visual stack-sm${mobileView === "yaml" ? " glossary-pane-hidden" : ""}`}
 						>
 							<GlossaryVisualView
 								yamlText={
@@ -470,6 +470,7 @@ export function DraftGlossaryPanel({
 										? draftYaml
 										: (glossary?.active_yaml ?? "")
 								}
+								syncKey={revisionKey}
 								draftKind={glossary?.draft_kind ?? null}
 								patchOperations={glossary?.patch_operations ?? []}
 								mergedPreviewYaml={glossary?.draft_merged_preview_yaml ?? null}
@@ -484,7 +485,7 @@ export function DraftGlossaryPanel({
 								<input
 									className="input"
 									aria-label="Rejection feedback"
-									placeholder="Optional feedback to reject draft..."
+									placeholder="Required: describe what to change in this draft..."
 									value={feedback}
 									onChange={(e) => setFeedback(e.target.value)}
 								/>

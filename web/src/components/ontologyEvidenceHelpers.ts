@@ -61,8 +61,10 @@ export function formatGroundingPathLabel(
 
 export function formatKeyTierLabel(keyTier: string): string {
 	const labels: Record<string, string> = {
+		TIER_1_GLOBAL_STANDARD: "Global Standard Key",
 		TIER_1_GLOBAL_STD: "Global Standard Key",
 		TIER_2_ENTERPRISE_SOR: "Enterprise System-of-Record Key",
+		TIER_3_LOCAL_SCOPED: "Local Scoped Key",
 		TIER_3_LOCAL_SURROGATE: "Local Surrogate Key",
 	};
 	return labels[keyTier] ?? keyTier;

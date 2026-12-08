@@ -44,7 +44,12 @@ export type GlossaryPatchProposal = S["GlossaryPatchProposal"];
 export type PinnedGlossaryRevision = S["PinnedGlossaryRevision"];
 export type OntologyGlossaryResp = S["OntologyGlossaryResp"];
 export type ColumnAccountabilityEntry = S["ColumnAccountabilityEntry"];
+export type ColumnAccountabilityState = ColumnAccountabilityEntry["state"];
 export type ColumnAccountabilityResp = S["ColumnAccountabilityResp"];
+export type OntologyAccountabilityPreviewReq =
+	S["OntologyAccountabilityPreviewReq"];
+export type TentativeMatchSpec = S["TentativeMatchSpec"];
+export type TentativeConceptItem = S["TentativeConceptItem"];
 export type GlossaryBootstrapReq = S["GlossaryBootstrapReq"];
 export type GlossaryDraftBundle = S["GlossaryDraftBundle"];
 export type GlossaryApproveReq = S["GlossaryApproveReq"];
@@ -52,6 +57,9 @@ export type GlossaryApproveResp = S["GlossaryApproveResp"];
 export type GlossaryRejectReq = S["GlossaryRejectReq"];
 export type GlossaryConfirmReq = S["GlossaryConfirmReq"];
 export type OntologyConceptSummary = S["OntologyConceptSummary"];
+export type ReviewFlagKind = NonNullable<
+	OntologyConceptSummary["review_flags"]
+>[number];
 export type OntologyConceptsPageResp = S["OntologyConceptsPageResp"];
 export type ConceptAttrSpec = S["ConceptAttrSpec"];
 export type ConceptRelSpec = S["ConceptRelSpec"];

@@ -861,11 +861,12 @@ async def test_uat_v26_api_06_all_70_routes_scale_200_and_public_am_w001_w002(
     monkeypatch.setenv("NO_PROXY", clean_no_proxy)
     monkeypatch.setenv("no_proxy", clean_no_proxy)
 
-    # Verify OpenAPI schema exposes exactly 103 operations and expected schemas
+    # Verify OpenAPI schema exposes exactly 104 operations and expected schemas
     schema = export_openapi_schema()
     op_count = sum(len(methods) for methods in schema["paths"].values())
-    assert op_count == 103
+    assert op_count == 104
     for comp in (
+        "OntologyAccountabilityPreviewReq",
         "ProjectImportPathReq",
         "SourceReattachReq",
         "ProblemDetails",
@@ -1082,7 +1083,7 @@ async def test_uat_v26_api_06_all_70_routes_scale_200_and_public_am_w001_w002(
                 _walk_routes(list(route.routes), f"{prefix}{sub_prefix}")
 
     _walk_routes(list(app.routes))
-    assert len(expected_ops) == 103
+    assert len(expected_ops) == 104
     called_ops: set[tuple[str, str]] = set()
 
     def _mark(method: str, path_tmpl: str) -> None:
@@ -1742,6 +1743,12 @@ async def test_uat_v26_api_06_all_70_routes_scale_200_and_public_am_w001_w002(
             r_acc = await client.get("/api/v1/projects/am-e2e/ontology/accountability")
             assert r_acc.status_code == 200 and r_acc.json()["commit_allowed"] is True
             _mark("GET", "/api/v1/projects/{project_id}/ontology/accountability")
+            r_acc_prev = await client.post(
+                "/api/v1/projects/am-e2e/ontology/accountability",
+                json={"operations": []},
+            )
+            assert r_acc_prev.status_code == 200 and r_acc_prev.json()["commit_allowed"] is True
+            _mark("POST", "/api/v1/projects/{project_id}/ontology/accountability")
             vis_concepts = await client.get("/api/v1/projects/am-e2e/ontology/concepts")
             assert vis_concepts.status_code == 200
             _mark("GET", "/api/v1/projects/{project_id}/ontology/concepts")

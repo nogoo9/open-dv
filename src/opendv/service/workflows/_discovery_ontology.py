@@ -9,7 +9,7 @@ from pathlib import Path
 
 import yaml
 
-from opendv.grounding.providers.fibo.loader import FiboPackQueryAdapter
+from opendv.grounding.providers.fibo.loader import FiboPackQueryAdapter, FiboReferenceOntologyLoader
 from opendv.models.diagnostics import VerifierDiagnostic
 from opendv.models.errors import ErrorCode, OpenDVError
 from opendv.models.events import AuditLogRecord, GroundingReceipt, OcrPageReceipt
@@ -42,6 +42,9 @@ from opendv.service.workflows._discovery_ontology_gates import (
     evaluate_accountability_diagnostics,
     merge_confirmed_exclusions,
 )
+from opendv.service.workflows._discovery_ontology_telemetry import (
+    compute_commit_steward_telemetry,
+)
 from opendv.service.workflows._discovery_wave_ops import (
     active_evolution_locks_for_project,
     build_ontology_commit_writes,
@@ -67,6 +70,72 @@ from opendv.service.workflows._receipt_verification import (
 )
 from opendv.service.workflows._source_docs import load_doc_pages_and_ocr_receipts
 from opendv.verifier import lint_ontology_antipatterns
+
+
+def parse_yaml_ontology(yaml_text: str) -> GraphAOntology:
+    """Parse raw YAML string into a validated GraphAOntology."""
+    try:
+        loaded = yaml.safe_load(yaml_text)
+        if not isinstance(loaded, dict):
+            raise OpenDVError(
+                "Ontology YAML payload must decode to a mapping object.",
+                error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
+            )
+        ont = GraphAOntology.model_validate(loaded)
+    except OpenDVError:
+        raise
+    except (yaml.YAMLError, ValueError, TypeError) as exc:
+        raise OpenDVError(
+            f"Invalid Graph A ontology YAML: {exc}",
+            error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
+        ) from exc
+    return ont
+
+
+def compile_ontology_candidate(
+    project_service: ProjectService,
+    *,
+    project_id: str,
+    base: GraphAOntology,
+    operations: list[OntologyDelta] | None,
+    yaml_text: str | None,
+    locks: list[EvolutionLockSpec],
+    receipts_by_id: dict[str, GroundingReceipt],
+    profiles: list[SourceProfile],
+    fibo_loader: FiboReferenceOntologyLoader | None,
+) -> GraphAOntology:
+    """Compile candidate GraphAOntology from delta operations or raw YAML text."""
+    active_source = build_reference_knowledge_source(
+        project_service, project_id, fibo_loader=fibo_loader
+    )
+    doc_maps_by_id, _ = build_doc_maps_by_id(project_service, project_id)
+    active_glossary_digests = collect_active_glossary_digests(
+        project_service, project_id, include_historical=False
+    )
+    if operations is not None:
+        return compile_and_apply_deltas(
+            base,
+            operations,
+            actor="human",
+            locks=locks,
+            matcher=active_source,
+            receipts_by_id=receipts_by_id,
+            profiles=profiles,
+            doc_maps_by_id=doc_maps_by_id,
+            active_glossary_digests=active_glossary_digests,
+        )
+    parsed = parse_yaml_ontology(yaml_text or "")
+    candidate = reconcile_yaml_ontology(
+        base,
+        parsed,
+        active_source,
+        receipts_by_id=receipts_by_id,
+        profiles=profiles,
+        doc_maps_by_id=doc_maps_by_id,
+        active_glossary_digests=active_glossary_digests,
+    )
+    check_evolution_locks_diff(base, candidate, locks)
+    return candidate
 
 
 class DiscoveryOntologyHelper:
@@ -247,22 +316,7 @@ class DiscoveryOntologyHelper:
         )
 
     def _parse_yaml_ontology(self, yaml_text: str) -> GraphAOntology:
-        try:
-            loaded = yaml.safe_load(yaml_text)
-            if not isinstance(loaded, dict):
-                raise OpenDVError(
-                    "Ontology YAML payload must decode to a mapping object.",
-                    error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
-                )
-            ont = GraphAOntology.model_validate(loaded)
-        except OpenDVError:
-            raise
-        except (yaml.YAMLError, ValueError, TypeError) as exc:
-            raise OpenDVError(
-                f"Invalid Graph A ontology YAML: {exc}",
-                error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
-            ) from exc
-        return ont
+        return parse_yaml_ontology(yaml_text)
 
     def _enforce_commit_gates(
         self,
@@ -290,37 +344,17 @@ class DiscoveryOntologyHelper:
         receipts_by_id: dict[str, GroundingReceipt],
         profiles: list[SourceProfile],
     ) -> GraphAOntology:
-        active_source = build_reference_knowledge_source(
-            self._project, project_id, fibo_loader=self._matcher.loader
-        )
-        doc_maps_by_id, _ = build_doc_maps_by_id(self._project, project_id)
-        active_glossary_digests = collect_active_glossary_digests(
-            self._project, project_id, include_historical=False
-        )
-        if operations is not None:
-            return compile_and_apply_deltas(
-                base,
-                operations,
-                actor="human",
-                locks=locks,
-                matcher=active_source,
-                receipts_by_id=receipts_by_id,
-                profiles=profiles,
-                doc_maps_by_id=doc_maps_by_id,
-                active_glossary_digests=active_glossary_digests,
-            )
-        parsed = self._parse_yaml_ontology(yaml_text or "")
-        candidate = reconcile_yaml_ontology(
-            base,
-            parsed,
-            active_source,
+        return compile_ontology_candidate(
+            self._project,
+            project_id=project_id,
+            base=base,
+            operations=operations,
+            yaml_text=yaml_text,
+            locks=locks,
             receipts_by_id=receipts_by_id,
             profiles=profiles,
-            doc_maps_by_id=doc_maps_by_id,
-            active_glossary_digests=active_glossary_digests,
+            fibo_loader=self._matcher.loader,
         )
-        check_evolution_locks_diff(base, candidate, locks)
-        return candidate
 
     def validate_ontology(
         self,
@@ -488,6 +522,9 @@ class DiscoveryOntologyHelper:
                 waiver_rationale=waiver_rationale,
                 ungrounded_uris=[c.concept_uri for c in ungrounded],
             )
+            steward_telemetry = compute_commit_steward_telemetry(
+                self._project, project_id, req, base
+            )
             commit_res = self._project.commit_changeset(
                 ProjectChangeSet(
                     project_id=project_id,
@@ -503,7 +540,11 @@ class DiscoveryOntologyHelper:
                         actor="human",
                         step="step5",
                         summary=f"Committed Graph A '{rev_id}' ({final_version}).",
-                        details={"revision_id": rev_id, "ontology_version": final_version},
+                        details={
+                            "revision_id": rev_id,
+                            "ontology_version": final_version,
+                            **steward_telemetry,
+                        },
                     )
                 ],
             )

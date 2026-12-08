@@ -372,6 +372,41 @@ async def test_mixed_sqlite_pdf_docx_md_glossary_to_certified_vault(tmp_path: Pa
     staged_ids = [c.candidate_id for c in svc.get_ontology_bundle("mixed-e2e").staged_candidates]
     assert len(staged_ids) == 2
 
+    prof_arts = svc.project_service.list_artifacts(
+        "mixed-e2e", kind=ArtifactKind.SOURCE_PROFILE, include_payload=True
+    ).items
+    sqlite_prof = next(
+        SourceProfile.model_validate(a.payload)
+        for a in prof_arts
+        if a.payload and a.payload.get("source_id") == sqlite_sum.source_id
+    )
+    tbl_by_name = {t.table_name: t for t in sqlite_prof.tables}
+
+    def _tbl_attrs(tname: str, bk_col: str) -> list[ConceptAttribute]:
+        return [
+            ConceptAttribute(
+                name=c.col_name,
+                logical_type=_ltype(c.sql_type),
+                sql_type_hint=c.sql_type,
+                nullable=(False if c.col_name == bk_col else c.nullable),
+                is_business_key=(c.col_name == bk_col),
+                is_pii=bool(c.pii_tags),
+            )
+            for c in tbl_by_name[tname].columns
+        ]
+
+    def _tbl_bindings(tname: str) -> list[ConceptTableBinding]:
+        tbl = tbl_by_name[tname]
+        return [
+            ConceptTableBinding(
+                source_id=sqlite_sum.source_id,
+                table_id=tbl.table_id,
+                col_name=c.col_name,
+                attribute_name=c.col_name,
+            )
+            for c in tbl.columns
+        ]
+
     commit_ops = [
         AddConcept(
             concept_uri="urn:asset_mgmt:InstitutionalFiler",
@@ -379,23 +414,8 @@ async def test_mixed_sqlite_pdf_docx_md_glossary_to_certified_vault(tmp_path: Pa
             description="Registered institutional manager filing Form 13F.",
             key_authority_tier="TIER_1_GLOBAL_STANDARD",
             bkcc_default="SEC_CIK",
-            attributes=[
-                ConceptAttribute(
-                    name="filer_cik",
-                    logical_type="UTF8_STRING",
-                    sql_type_hint="VARCHAR",
-                    nullable=False,
-                    is_business_key=True,
-                    is_pii=False,
-                )
-            ],
-            table_bindings=[
-                ConceptTableBinding(
-                    source_id=sqlite_sum.source_id,
-                    table_id=f"{sqlite_sum.source_id}:institutional_filers",
-                    col_name="filer_cik",
-                )
-            ],
+            attributes=_tbl_attrs("institutional_filers", "filer_cik"),
+            table_bindings=_tbl_bindings("institutional_filers"),
         ),
         AddConcept(
             concept_uri="urn:asset_mgmt:Holding",
@@ -403,13 +423,8 @@ async def test_mixed_sqlite_pdf_docx_md_glossary_to_certified_vault(tmp_path: Pa
             description="Form 13F equity holding position.",
             key_authority_tier="TIER_1_GLOBAL_STANDARD",
             bkcc_default="SEC_13F",
-            table_bindings=[
-                ConceptTableBinding(
-                    source_id=sqlite_sum.source_id,
-                    table_id=f"{sqlite_sum.source_id}:holdings_13f",
-                    col_name="holding_id",
-                )
-            ],
+            attributes=_tbl_attrs("holdings_13f", "holding_id"),
+            table_bindings=_tbl_bindings("holdings_13f"),
         ),
         AddConcept(
             concept_uri="urn:asset_mgmt:Issuer",
@@ -417,13 +432,8 @@ async def test_mixed_sqlite_pdf_docx_md_glossary_to_certified_vault(tmp_path: Pa
             description="Public corporate issuer.",
             key_authority_tier="TIER_1_GLOBAL_STANDARD",
             bkcc_default="SEC_CIK",
-            table_bindings=[
-                ConceptTableBinding(
-                    source_id=sqlite_sum.source_id,
-                    table_id=f"{sqlite_sum.source_id}:issuers",
-                    col_name="cik",
-                )
-            ],
+            attributes=_tbl_attrs("issuers", "cik"),
+            table_bindings=_tbl_bindings("issuers"),
         ),
         AddConcept(
             concept_uri="urn:asset_mgmt:Security",
@@ -431,13 +441,8 @@ async def test_mixed_sqlite_pdf_docx_md_glossary_to_certified_vault(tmp_path: Pa
             description="Listed tradable security.",
             key_authority_tier="TIER_1_GLOBAL_STANDARD",
             bkcc_default="TICKER",
-            table_bindings=[
-                ConceptTableBinding(
-                    source_id=sqlite_sum.source_id,
-                    table_id=f"{sqlite_sum.source_id}:securities",
-                    col_name="ticker",
-                )
-            ],
+            attributes=_tbl_attrs("securities", "ticker"),
+            table_bindings=_tbl_bindings("securities"),
         ),
         AddConcept(
             concept_uri="urn:asset_mgmt:TreasurySeries",
@@ -445,13 +450,8 @@ async def test_mixed_sqlite_pdf_docx_md_glossary_to_certified_vault(tmp_path: Pa
             description="US Treasury benchmark yield series.",
             key_authority_tier="TIER_1_GLOBAL_STANDARD",
             bkcc_default="FRED",
-            table_bindings=[
-                ConceptTableBinding(
-                    source_id=sqlite_sum.source_id,
-                    table_id=f"{sqlite_sum.source_id}:treasury_rates",
-                    col_name="series_id",
-                )
-            ],
+            attributes=_tbl_attrs("treasury_rates", "series_id"),
+            table_bindings=_tbl_bindings("treasury_rates"),
         ),
         AddConcept(
             concept_uri="urn:asset_mgmt:YieldCurve",
@@ -459,13 +459,8 @@ async def test_mixed_sqlite_pdf_docx_md_glossary_to_certified_vault(tmp_path: Pa
             description="US Treasury par yield curve observations.",
             key_authority_tier="TIER_1_GLOBAL_STANDARD",
             bkcc_default="YC",
-            table_bindings=[
-                ConceptTableBinding(
-                    source_id=sqlite_sum.source_id,
-                    table_id=f"{sqlite_sum.source_id}:yield_curves",
-                    col_name="curve_id",
-                )
-            ],
+            attributes=_tbl_attrs("yield_curves", "curve_id"),
+            table_bindings=_tbl_bindings("yield_curves"),
         ),
         AddConcept(
             concept_uri="urn:asset_mgmt:StewardshipEngagementCase",

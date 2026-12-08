@@ -2678,6 +2678,39 @@
               }
             ]
           },
+          "is_pii": {
+            "default": false,
+            "title": "Is Pii",
+            "type": "boolean"
+          },
+          "logical_type": {
+            "anyOf": [
+              {
+                "enum": [
+                  "FIXED_BINARY_32",
+                  "UTF8_STRING",
+                  "INT32",
+                  "INT64",
+                  "DATE32",
+                  "TIMESTAMP_UTC_US",
+                  "BOOLEAN",
+                  "JSON_DOCUMENT"
+                ],
+                "type": "string"
+              },
+              {
+                "$ref": "#/components/schemas/DecimalType"
+              },
+              {
+                "$ref": "#/components/schemas/ArrayType-Output"
+              },
+              {
+                "$ref": "#/components/schemas/MapType-Output"
+              }
+            ],
+            "default": "UTF8_STRING",
+            "title": "Logical Type"
+          },
           "mapped_concept_uris": {
             "items": {
               "type": "string"
@@ -2699,14 +2732,33 @@
             "title": "Mapped Relationship Uris",
             "type": "array"
           },
+          "nullable": {
+            "default": true,
+            "title": "Nullable",
+            "type": "boolean"
+          },
           "source_id": {
             "title": "Source Id",
             "type": "string"
+          },
+          "sql_type": {
+            "default": "VARCHAR",
+            "title": "Sql Type",
+            "type": "string"
+          },
+          "staged_candidate_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Staged Candidate Ids",
+            "type": "array"
           },
           "state": {
             "enum": [
               "MAPPED",
               "CONFIRMED_EXCLUSION",
+              "STAGED_UNACCEPTED",
+              "NEEDS_CONFIRMATION",
               "SUGGESTED_EXCLUSION",
               "UNMAPPED"
             ],
@@ -2742,6 +2794,46 @@
           "table_id": {
             "title": "Table Id",
             "type": "string"
+          },
+          "tentative_candidate_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tentative Candidate Id"
+          },
+          "tentative_concept_uri": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tentative Concept Uri"
+          },
+          "tentative_match": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TentativeMatchSpec"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "tentative_ops": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Tentative Ops",
+            "type": "array"
           }
         },
         "required": [
@@ -2779,6 +2871,18 @@
           "mapped_count": {
             "minimum": 0.0,
             "title": "Mapped Count",
+            "type": "integer"
+          },
+          "needs_confirmation_count": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Needs Confirmation Count",
+            "type": "integer"
+          },
+          "staged_unaccepted_count": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Staged Unaccepted Count",
             "type": "integer"
           },
           "suggested_exclusion_count": {
@@ -9137,6 +9241,207 @@
         "title": "ModelingPreferences",
         "type": "object"
       },
+      "OntologyAccountabilityPreviewReq": {
+        "additionalProperties": false,
+        "description": "Read-only draft preview payload for POST /ontology/accountability.",
+        "properties": {
+          "base_revision_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base Revision Id"
+          },
+          "confirmed_exclusions": {
+            "items": {
+              "$ref": "#/components/schemas/ColumnExclusionSpec"
+            },
+            "title": "Confirmed Exclusions",
+            "type": "array"
+          },
+          "operations": {
+            "anyOf": [
+              {
+                "items": {
+                  "discriminator": {
+                    "mapping": {
+                      "AddAttribute": "#/components/schemas/AddAttribute-Input",
+                      "AddConcept": "#/components/schemas/AddConcept-Input",
+                      "AddEnumeration": "#/components/schemas/AddEnumeration",
+                      "AddEnumerationCode": "#/components/schemas/AddEnumerationCode",
+                      "AddExternalMapping": "#/components/schemas/AddExternalMapping-Input",
+                      "AddKeyAuthorityPattern": "#/components/schemas/AddKeyAuthorityPattern",
+                      "AddMcpEvidence": "#/components/schemas/AddMcpEvidence",
+                      "AddRelationship": "#/components/schemas/AddRelationship-Input",
+                      "AddSourceCitation": "#/components/schemas/AddSourceCitation",
+                      "AddSynonym": "#/components/schemas/AddSynonym",
+                      "AddTableBinding": "#/components/schemas/AddTableBinding",
+                      "ChangeDomainNamespace": "#/components/schemas/ChangeDomainNamespace",
+                      "ClearParentConcept": "#/components/schemas/ClearParentConcept",
+                      "DeleteConcept": "#/components/schemas/DeleteConcept",
+                      "DeleteEnumeration": "#/components/schemas/DeleteEnumeration",
+                      "DeleteRelationship": "#/components/schemas/DeleteRelationship",
+                      "RemoveAttribute": "#/components/schemas/RemoveAttribute",
+                      "RemoveEnumerationCode": "#/components/schemas/RemoveEnumerationCode",
+                      "RemoveExternalMapping": "#/components/schemas/RemoveExternalMapping",
+                      "RemoveKeyAuthorityPattern": "#/components/schemas/RemoveKeyAuthorityPattern",
+                      "RemoveMcpEvidence": "#/components/schemas/RemoveMcpEvidence",
+                      "RemoveSourceCitation": "#/components/schemas/RemoveSourceCitation",
+                      "RemoveSynonym": "#/components/schemas/RemoveSynonym",
+                      "RemoveTableBinding": "#/components/schemas/RemoveTableBinding",
+                      "RenameConcept": "#/components/schemas/RenameConcept",
+                      "ReparentConcept": "#/components/schemas/ReparentConcept",
+                      "RepinExternalMapping": "#/components/schemas/RepinExternalMapping",
+                      "RescoreExternalMapping": "#/components/schemas/RescoreExternalMapping-Input",
+                      "ReviseDescription": "#/components/schemas/ReviseDescription",
+                      "SetConceptGovernanceTags": "#/components/schemas/SetConceptGovernanceTags",
+                      "SetConceptKeyAuthority": "#/components/schemas/SetConceptKeyAuthority",
+                      "SetDescription": "#/components/schemas/SetDescription",
+                      "SetParentConcept": "#/components/schemas/SetParentConcept",
+                      "UpdateAttributeMetadata": "#/components/schemas/UpdateAttributeMetadata-Input",
+                      "UpdateEnumerationMetadata": "#/components/schemas/UpdateEnumerationMetadata",
+                      "UpdateRelationshipMetadata": "#/components/schemas/UpdateRelationshipMetadata"
+                    },
+                    "propertyName": "op_type"
+                  },
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/AddConcept-Input"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AddAttribute-Input"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AddRelationship-Input"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AddEnumeration"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AddEnumerationCode"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AddSynonym"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AddExternalMapping-Input"
+                    },
+                    {
+                      "$ref": "#/components/schemas/SetParentConcept"
+                    },
+                    {
+                      "$ref": "#/components/schemas/SetDescription"
+                    },
+                    {
+                      "$ref": "#/components/schemas/SetConceptKeyAuthority"
+                    },
+                    {
+                      "$ref": "#/components/schemas/SetConceptGovernanceTags"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UpdateAttributeMetadata-Input"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AddTableBinding"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AddSourceCitation"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AddMcpEvidence"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AddKeyAuthorityPattern"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ReparentConcept"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ClearParentConcept"
+                    },
+                    {
+                      "$ref": "#/components/schemas/DeleteConcept"
+                    },
+                    {
+                      "$ref": "#/components/schemas/RenameConcept"
+                    },
+                    {
+                      "$ref": "#/components/schemas/RemoveAttribute"
+                    },
+                    {
+                      "$ref": "#/components/schemas/RemoveExternalMapping"
+                    },
+                    {
+                      "$ref": "#/components/schemas/RemoveSynonym"
+                    },
+                    {
+                      "$ref": "#/components/schemas/DeleteRelationship"
+                    },
+                    {
+                      "$ref": "#/components/schemas/DeleteEnumeration"
+                    },
+                    {
+                      "$ref": "#/components/schemas/RemoveEnumerationCode"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ChangeDomainNamespace"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ReviseDescription"
+                    },
+                    {
+                      "$ref": "#/components/schemas/RepinExternalMapping"
+                    },
+                    {
+                      "$ref": "#/components/schemas/RemoveTableBinding"
+                    },
+                    {
+                      "$ref": "#/components/schemas/RemoveSourceCitation"
+                    },
+                    {
+                      "$ref": "#/components/schemas/RemoveMcpEvidence"
+                    },
+                    {
+                      "$ref": "#/components/schemas/RemoveKeyAuthorityPattern"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UpdateRelationshipMetadata"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UpdateEnumerationMetadata"
+                    },
+                    {
+                      "$ref": "#/components/schemas/RescoreExternalMapping-Input"
+                    }
+                  ]
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Operations"
+          },
+          "yaml_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Yaml Text"
+          }
+        },
+        "title": "OntologyAccountabilityPreviewReq",
+        "type": "object"
+      },
       "OntologyBundleResp": {
         "additionalProperties": false,
         "description": "Complete Step 5 ontology hydration bundle.",
@@ -9497,6 +9802,12 @@
             "title": "Candidate Ids",
             "type": "array"
           },
+          "code_count": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Code Count",
+            "type": "integer"
+          },
           "description": {
             "title": "Description",
             "type": "string"
@@ -9540,6 +9851,15 @@
             "title": "Has Staged Updates",
             "type": "boolean"
           },
+          "item_kind": {
+            "default": "concept",
+            "enum": [
+              "concept",
+              "enumeration"
+            ],
+            "title": "Item Kind",
+            "type": "string"
+          },
           "mcp_evidence": {
             "items": {
               "$ref": "#/components/schemas/ExternalMcpEvidenceRef"
@@ -9559,6 +9879,17 @@
               "$ref": "#/components/schemas/ConceptRelSpec"
             },
             "title": "Relationships",
+            "type": "array"
+          },
+          "review_flags": {
+            "items": {
+              "enum": [
+                "UNMATCHED_INLINE_ATTRIBUTE",
+                "AMBIGUOUS_TABLE_MATCH"
+              ],
+              "type": "string"
+            },
+            "title": "Review Flags",
             "type": "array"
           },
           "scoped_yaml": {
@@ -9588,6 +9919,13 @@
               "$ref": "#/components/schemas/TableBindingSpec"
             },
             "title": "Table Bindings",
+            "type": "array"
+          },
+          "tentative_items": {
+            "items": {
+              "$ref": "#/components/schemas/TentativeConceptItem"
+            },
+            "title": "Tentative Items",
             "type": "array"
           }
         },
@@ -9636,6 +9974,12 @@
             "title": "Cluster",
             "type": "string"
           },
+          "code_count": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Code Count",
+            "type": "integer"
+          },
           "concept_name": {
             "title": "Concept Name",
             "type": "string"
@@ -9680,6 +10024,15 @@
             "title": "Is Locked",
             "type": "boolean"
           },
+          "item_kind": {
+            "default": "concept",
+            "enum": [
+              "concept",
+              "enumeration"
+            ],
+            "title": "Item Kind",
+            "type": "string"
+          },
           "key_tier": {
             "title": "Key Tier",
             "type": "string"
@@ -9692,10 +10045,27 @@
             "title": "Layer",
             "type": "string"
           },
+          "pending_confirmation_count": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Pending Confirmation Count",
+            "type": "integer"
+          },
           "rel_count": {
             "minimum": 0.0,
             "title": "Rel Count",
             "type": "integer"
+          },
+          "review_flags": {
+            "items": {
+              "enum": [
+                "UNMATCHED_INLINE_ATTRIBUTE",
+                "AMBIGUOUS_TABLE_MATCH"
+              ],
+              "type": "string"
+            },
+            "title": "Review Flags",
+            "type": "array"
           },
           "source_origin": {
             "enum": [
@@ -15496,6 +15866,22 @@
             ],
             "title": "Rationale"
           },
+          "requires_confirmation": {
+            "default": false,
+            "title": "Requires Confirmation",
+            "type": "boolean"
+          },
+          "review_flags": {
+            "items": {
+              "enum": [
+                "UNMATCHED_INLINE_ATTRIBUTE",
+                "AMBIGUOUS_TABLE_MATCH"
+              ],
+              "type": "string"
+            },
+            "title": "Review Flags",
+            "type": "array"
+          },
           "run_id": {
             "anyOf": [
               {
@@ -15694,6 +16080,16 @@
             },
             "title": "Table Bindings",
             "type": "array"
+          },
+          "tentative_match": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TentativeMatchSpec"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -16555,6 +16951,103 @@
           "certification_status"
         ],
         "title": "TargetManifest",
+        "type": "object"
+      },
+      "TentativeConceptItem": {
+        "additionalProperties": false,
+        "description": "Single tentative ambiguous (r8) column candidate paired with its ops and match metadata.",
+        "properties": {
+          "candidate_id": {
+            "title": "Candidate Id",
+            "type": "string"
+          },
+          "match": {
+            "$ref": "#/components/schemas/TentativeMatchSpec"
+          },
+          "ops": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Ops",
+            "type": "array"
+          }
+        },
+        "required": [
+          "candidate_id",
+          "match"
+        ],
+        "title": "TentativeConceptItem",
+        "type": "object"
+      },
+      "TentativeMatchSpec": {
+        "additionalProperties": false,
+        "description": "Non-key ambiguous (r8) column match metadata awaiting steward confirmation.",
+        "properties": {
+          "col_name": {
+            "title": "Col Name",
+            "type": "string"
+          },
+          "confidence_lower": {
+            "title": "Confidence Lower",
+            "type": "number"
+          },
+          "confidence_point": {
+            "title": "Confidence Point",
+            "type": "number"
+          },
+          "confidence_upper": {
+            "title": "Confidence Upper",
+            "type": "number"
+          },
+          "review_reason": {
+            "title": "Review Reason",
+            "type": "string"
+          },
+          "runner_ups": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Runner Ups",
+            "type": "array"
+          },
+          "sample_values": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Sample Values",
+            "type": "array"
+          },
+          "suggested_label": {
+            "title": "Suggested Label",
+            "type": "string"
+          },
+          "suggested_target_uri": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Suggested Target Uri"
+          },
+          "table_id": {
+            "title": "Table Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "table_id",
+          "col_name",
+          "suggested_label",
+          "confidence_point",
+          "confidence_lower",
+          "confidence_upper",
+          "review_reason"
+        ],
+        "title": "TentativeMatchSpec",
         "type": "object"
       },
       "TrustedWorkspaceSpec": {
@@ -19706,6 +20199,69 @@
           }
         },
         "summary": "Get Ontology Accountability"
+      },
+      "post": {
+        "operationId": "preview_ontology_accountability_api_v1_projects__project_id__ontology_accountability_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "wave_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Wave Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OntologyAccountabilityPreviewReq"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ColumnAccountabilityResp"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Preview Ontology Accountability"
       }
     },
     "/api/v1/projects/{project_id}/ontology/citations/resolve": {

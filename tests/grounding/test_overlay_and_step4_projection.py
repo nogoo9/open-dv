@@ -1146,7 +1146,9 @@ def test_step4_projection_all_4_steps_structural_guards_and_commit() -> None:
     # Step 1 checks
     assert proj.system_surrogate_cols == ["s1:src_bonds:surrogate_id"]
     assert proj.system_metadata_cols == ["s1:src_bonds:updated_at"]
-    assert len(proj.clarification_questions) == 2
+    assert len(proj.clarification_questions) == 1
+    assert proj.clarification_questions[0].question_id == "q-s1_src_held-held_pk"
+    assert len(proj.tentative_deltas) == 1
     assert all(not contains_forbidden_jargon(q.prompt) for q in proj.clarification_questions)
     assert "s1:src_held" in proj.held_table_ids
 

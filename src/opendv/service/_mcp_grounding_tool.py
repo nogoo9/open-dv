@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping, Sequence
 from typing import Any, Literal
 
 from opendv.grounding.structured.engine import ColumnGroundingEngine
@@ -142,6 +143,25 @@ def coord_ground_columns(
     existing_ont, mem_specs, locks = _hydrate_project_state(
         ctx.project_service, ctx.project_id, view.domain_namespace
     )
+    raw_sa = ctx.steward_answers
+    norm_answers: dict[str, str] | None = None
+    answered_qids: frozenset[str] = frozenset(ctx.answered_question_ids)
+    if isinstance(raw_sa, Mapping):
+        norm_answers = {str(k): str(v) for k, v in raw_sa.items()}
+        answered_qids |= frozenset(norm_answers)
+    elif isinstance(raw_sa, Sequence) and not isinstance(raw_sa, (str, bytes)):
+        paired: dict[str, str] = {}
+        for idx, entry in enumerate(raw_sa):
+            s = str(entry)
+            if idx < len(ctx.answered_question_ids):
+                paired[ctx.answered_question_ids[idx]] = s
+            elif "=" in s:
+                qk, qv = s.split("=", 1)
+                paired[qk] = qv
+        norm_answers = paired or None
+        answered_qids |= frozenset(paired)
+    eff_sa = norm_answers if norm_answers is not None else raw_sa
+
     base_src = resolve_active_base_source(
         ctx.project_service,
         ctx.project_id,
@@ -150,7 +170,7 @@ def coord_ground_columns(
         bm25_matcher=ctx.bm25_matcher,
     )
     overlay_sha = compute_overlay_sha256(
-        existing_ont, mem_specs, ctx.steward_answers, ctx.discovery_mode
+        existing_ont, mem_specs, eff_sa, ctx.discovery_mode
     )
     cache_key = (compute_profiles_fp(source_profiles), base_src.metadata.sha256, overlay_sha)
     cached_snap = None if has_adhoc_notes else ctx.grounding_snapshot_cache.get(cache_key)
@@ -177,7 +197,7 @@ def coord_ground_columns(
             run_id=ctx.run_id,
             base_source=base_src,
             discovery_mode=ctx.discovery_mode,
-            steward_answers=ctx.steward_answers,
+            steward_answers=eff_sa,
         )
         engine = ColumnGroundingEngine(overlay)
         draft = engine.ground_symbolic(request)
@@ -207,6 +227,8 @@ def coord_ground_columns(
             evolution_locks=locks,
             source=overlay,
             containment_overlaps=containment_overlaps,
+            answered_question_ids=answered_qids,
+            steward_answers=norm_answers,
         )
         if not has_adhoc_notes and table_ids is None:
             ctx.grounding_snapshot_cache[cache_key] = CachedGroundingSnapshot(
@@ -300,6 +322,12 @@ def coord_ground_columns(
         "tables": out_tables,
         "truncated_table_ids": [],
         "next_cursor": next_cursor,
+        "clarification_questions": [
+            q.model_dump(mode="json") for q in proj_res.clarification_questions
+        ],
+        "clarification_questions_truncated": False,
+        "held_table_ids": list(proj_res.held_table_ids),
+        "tentative_count": len(proj_res.tentative_deltas),
     }
     limit = min(_MAX_MCP_GROUND_BYTES, ctx.budget_tracker.budget.max_tool_payload_bytes)
     _apply_size_cascade(payload, column_offset=column_offset, limit=limit)

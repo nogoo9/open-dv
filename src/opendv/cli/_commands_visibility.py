@@ -120,6 +120,8 @@ def _fmt_accountability(res: ColumnAccountabilityResp) -> str:
         f"Column Accountability (commit_allowed={res.commit_allowed}, "
         f"total={res.total_columns}, mapped={res.mapped_count}, "
         f"confirmed_excluded={res.confirmed_exclusion_count}, "
+        f"staged_unaccepted={res.staged_unaccepted_count}, "
+        f"needs_confirmation={res.needs_confirmation_count}, "
         f"suggested_excluded={res.suggested_exclusion_count}, "
         f"unmapped={res.unmapped_count}, wave={res.freshness.wave_id}, "
         f"stale={res.freshness.is_stale}):"
@@ -138,6 +140,15 @@ def _fmt_accountability(res: ColumnAccountabilityResp) -> str:
             detail = ", ".join(targets)
         elif entry.state == "CONFIRMED_EXCLUSION" and entry.exclusion is not None:
             detail = f"{entry.exclusion.category}: {entry.exclusion.rationale}"
+        elif entry.state == "STAGED_UNACCEPTED":
+            detail = f"staged: {', '.join(entry.staged_candidate_ids)}"
+        elif entry.state == "NEEDS_CONFIRMATION":
+            tm = entry.tentative_match
+            detail = (
+                f"confirm: {tm.suggested_label} ({tm.confidence_point:.0%})"
+                if tm is not None
+                else "needs confirmation"
+            )
         elif entry.state == "SUGGESTED_EXCLUSION":
             detail = (
                 f"{entry.suggested_category or 'suggested'}: "

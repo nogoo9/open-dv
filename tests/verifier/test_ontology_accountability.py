@@ -460,3 +460,73 @@ def test_stage3_column_triage_exclusion_handoff_and_dv_col_001() -> None:
 
     v1_diags = verify_v1_structure(certified, profiles=[prof], ontology=ont)
     assert not any(d.rule_id == "DV-COL-001" for d in v1_diags)
+
+
+def test_accountability_populates_column_metadata_and_non_bk_attribute_binding() -> None:
+    from opendv.verifier._ontology_accountability import _index_ontology_mappings
+
+    tbl = TableProfile(
+        table_id="crm:trades",
+        table_name="trades",
+        row_count_est=10,
+        columns=[
+            _col("trade_id", sql_type="INT", is_pk=True),
+            ColumnProfile(
+                col_name="trader_email",
+                sql_type="VARCHAR",
+                nullable=False,
+                is_pk=False,
+                null_ratio=0.0,
+                distinct_count_est=10,
+                pii_tags=["EMAIL"],
+            ),
+            _col("notional", sql_type="DECIMAL(18,2)"),
+        ],
+    )
+    ont = GraphAOntology(
+        ontology_version="0.1.0",
+        domain_namespace="test",
+        concepts=[
+            CanonicalBusinessConcept(
+                concept_uri="urn:opendv:test:Trade",
+                concept_name="Trade",
+                description="Trade execution.",
+                key_authority_tier="TIER_2_ENTERPRISE_SOR",
+                attributes=[
+                    _attr("trade_id", is_bk=True, logical_type="INT32"),
+                    _attr("notional", is_bk=False, logical_type="UTF8_STRING"),
+                ],
+                table_bindings=[
+                    ConceptTableBinding(
+                        source_id="crm",
+                        table_id="crm:trades",
+                        col_name="trade_id",
+                        attribute_name="trade_id",
+                    ),
+                    ConceptTableBinding(
+                        source_id="crm",
+                        table_id="crm:trades",
+                        col_name="notional",
+                        attribute_name="notional",
+                    ),
+                ],
+            )
+        ],
+    )
+    _, _, _, _, _, declared_bks = _index_ontology_mappings(ont)
+    assert ("crm:trades", "trade_id") in declared_bks
+    assert ("crm:trades", "notional") not in declared_bks
+
+    res = evaluate_column_accountability(ont, [tbl], [])
+    by_col = {e.col_name: e for e in res.entries}
+    assert by_col["trade_id"].sql_type == "INT"
+    assert by_col["trade_id"].logical_type == "INT32"
+    assert by_col["trade_id"].nullable is False
+    assert by_col["trade_id"].is_pii is False
+
+    assert by_col["trader_email"].is_pii is True
+    assert by_col["trader_email"].nullable is False
+    assert by_col["trader_email"].state == "UNMAPPED"
+
+    assert by_col["notional"].sql_type == "DECIMAL(18,2)"
+    assert str(by_col["notional"].logical_type) != "UTF8_STRING"

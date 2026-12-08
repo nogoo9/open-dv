@@ -73,7 +73,9 @@ def test_f12_t2_export_core_state_excludes_source_binary_and_duckdb(
         rest_client.post(
             "/api/v1/projects/f12-excl/ontology/commit",
             json={
-                "yaml_text": build_account_ontology_yaml(),
+                "yaml_text": build_account_ontology_yaml(
+                    source_id=att["source_id"], table_id=tid
+                ),
                 "base_revision_id": base_rev,
                 "rationale": "Commit ontology for core_project_state exclusion test.",
                 "waive_quarantine": True,
@@ -132,7 +134,9 @@ def test_f12_t2_export_full_demo_blocked_by_active_duckdb_write_lease_409(
         client.post(
             "/api/v1/projects/f12-aux/ontology/commit",
             json={
-                "yaml_text": build_account_ontology_yaml(),
+                "yaml_text": build_account_ontology_yaml(
+                    source_id=att["source_id"], table_id=tid
+                ),
                 "base_revision_id": base_rev,
                 "rationale": "Commit ontology for export lock test.",
                 "waive_quarantine": True,

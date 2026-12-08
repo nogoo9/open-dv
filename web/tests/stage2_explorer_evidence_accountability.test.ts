@@ -96,11 +96,20 @@ const { ColumnAccountabilityPanel } = await import(
 const { BusinessConceptsPage } = await import(
 	"../src/pages/BusinessConceptsPage"
 );
-const { describeGroundingPath, formatOpSummary, formatOpTooltip } =
-	await import("../src/components/ontologyEvidenceHelpers");
+const {
+	describeGroundingPath,
+	formatKeyTierLabel,
+	formatOpSummary,
+	formatOpTooltip,
+} = await import("../src/components/ontologyEvidenceHelpers");
+const { BipartiteGraphCanvas } = await import(
+	"../src/components/BipartiteGraphCanvas"
+);
 const { buildFocusedConceptGraphSlice } = await import(
 	"../src/components/ConnectedConceptsPanel"
 );
+const { mergeOntologyOpsDeduped, sortOntologyDeltasTopologically } =
+	await import("../src/components/ontologyQueueHelpers");
 
 import type {
 	ColumnAccountabilityResp,
@@ -168,6 +177,9 @@ const mkSummary = (
 	is_locked: false,
 	layer: "committed",
 	has_staged_updates: false,
+	item_kind: "concept",
+	code_count: 0,
+	pending_confirmation_count: 0,
 	candidate_ids: [],
 	source_origin: "structured",
 	...over,
@@ -223,22 +235,31 @@ const mkDetail = (
 	candidate_ids: summary.candidate_ids ?? [],
 	staged_ops: [],
 	has_staged_updates: summary.has_staged_updates,
+	item_kind: summary.item_kind,
+	code_count: summary.code_count,
 	freshness: mkFreshness(),
 	...over,
 });
+
+const mountedUnmounts: (() => void)[] = [];
 
 function mount(node: React.ReactElement) {
 	const container = win.document.createElement("div");
 	win.document.body.appendChild(container);
 	const root = createRoot(container as unknown as Element);
 	flushSync(() => root.render(node));
+	let active = true;
+	const unmount = () => {
+		if (!active) return;
+		active = false;
+		flushSync(() => root.unmount());
+		container.remove();
+	};
+	mountedUnmounts.push(unmount);
 	return {
 		container,
 		rerender: (next: React.ReactElement) => flushSync(() => root.render(next)),
-		unmount: () => {
-			flushSync(() => root.unmount());
-			container.remove();
-		},
+		unmount,
 	};
 }
 
@@ -274,6 +295,9 @@ const setCtrlVal = (
 };
 
 afterEach(() => {
+	while (mountedUnmounts.length > 0) {
+		mountedUnmounts.pop()?.();
+	}
 	globalThis.fetch = origFetch;
 	useProjectStore.getState().abortRunSse();
 	useProjectStore.getState().applyDiscardReset();
@@ -655,6 +679,8 @@ describe("Stage 2 Explorer layer='all', ExtractedEvidenceTree, Inspector & Accou
 			total_columns: 4,
 			mapped_count: 1,
 			confirmed_exclusion_count: 0,
+			staged_unaccepted_count: 0,
+			needs_confirmation_count: 0,
 			suggested_exclusion_count: 2,
 			unmapped_count: 1,
 			commit_allowed: false,
@@ -663,6 +689,10 @@ describe("Stage 2 Explorer layer='all', ExtractedEvidenceTree, Inspector & Accou
 					source_id: "src-1",
 					table_id: "positions",
 					col_name: "acct_id",
+					sql_type: "VARCHAR",
+					logical_type: "UTF8_STRING",
+					nullable: false,
+					is_pii: false,
 					state: "MAPPED",
 					mapped_concept_uris: ["urn:opendv:custody_ops:Account"],
 				},
@@ -670,6 +700,10 @@ describe("Stage 2 Explorer layer='all', ExtractedEvidenceTree, Inspector & Accou
 					source_id: "src-1",
 					table_id: "positions",
 					col_name: "etl_batch_id",
+					sql_type: "VARCHAR",
+					logical_type: "UTF8_STRING",
+					nullable: true,
+					is_pii: false,
 					state: "SUGGESTED_EXCLUSION",
 					suggested_category: "system_audit_metadata",
 					suggested_rationale:
@@ -679,6 +713,10 @@ describe("Stage 2 Explorer layer='all', ExtractedEvidenceTree, Inspector & Accou
 					source_id: "src-1",
 					table_id: "positions",
 					col_name: "row_surrogate_sk",
+					sql_type: "VARCHAR",
+					logical_type: "UTF8_STRING",
+					nullable: true,
+					is_pii: false,
 					state: "SUGGESTED_EXCLUSION",
 					suggested_category: "technical_surrogate",
 					suggested_rationale: "Database synthetic surrogate sequence key.",
@@ -687,6 +725,10 @@ describe("Stage 2 Explorer layer='all', ExtractedEvidenceTree, Inspector & Accou
 					source_id: "src-1",
 					table_id: "positions",
 					col_name: "custody_flag",
+					sql_type: "VARCHAR",
+					logical_type: "UTF8_STRING",
+					nullable: true,
+					is_pii: false,
 					state: "UNMAPPED",
 				},
 			],
@@ -702,6 +744,72 @@ describe("Stage 2 Explorer layer='all', ExtractedEvidenceTree, Inspector & Accou
 		) => {
 			const url = String(input);
 			if (url.includes("/ontology/accountability")) {
+				if (init?.method === "POST") {
+					const body = JSON.parse(String(init.body ?? "{}")) as {
+						operations?: {
+							op_type?: string;
+							binding?: { table_id: string; col_name: string };
+						}[];
+						confirmed_exclusions?: {
+							source_id: string;
+							table_id: string;
+							col_name: string;
+							category: string;
+							rationale: string;
+						}[];
+					};
+					const boundCols = new Set(
+						(body.operations ?? [])
+							.filter((op) => op.op_type === "AddTableBinding" && op.binding)
+							.map((op) => `${op.binding?.table_id}::${op.binding?.col_name}`),
+					);
+					const exclMap = new Map(
+						(body.confirmed_exclusions ?? []).map((ex) => [
+							`${ex.table_id}::${ex.col_name}`,
+							ex,
+						]),
+					);
+					let mapped = 0;
+					let conf = 0;
+					let sug = 0;
+					let unmap = 0;
+					const nextEntries = (accResp.entries ?? []).map((entry) => {
+						const pk = `${entry.table_id}::${entry.col_name}`;
+						const ex = exclMap.get(pk);
+						if (ex) {
+							conf += 1;
+							return {
+								...entry,
+								state: "CONFIRMED_EXCLUSION" as const,
+								exclusion: {
+									...ex,
+									confirmed_by: "human" as const,
+								},
+							};
+						}
+						if (boundCols.has(pk) || entry.state === "MAPPED") {
+							mapped += 1;
+							return { ...entry, state: "MAPPED" as const };
+						}
+						if (entry.state === "SUGGESTED_EXCLUSION") {
+							sug += 1;
+							return entry;
+						}
+						unmap += 1;
+						return { ...entry, state: "UNMAPPED" as const };
+					});
+					return new Response(
+						JSON.stringify({
+							...accResp,
+							entries: nextEntries,
+							mapped_count: mapped,
+							confirmed_exclusion_count: conf,
+							suggested_exclusion_count: sug,
+							unmapped_count: unmap,
+							commit_allowed: sug === 0 && unmap === 0,
+						}),
+					);
+				}
 				return new Response(JSON.stringify(accResp));
 			}
 			if (url.includes("/ontology/concepts?")) {
@@ -799,7 +907,7 @@ describe("Stage 2 Explorer layer='all', ExtractedEvidenceTree, Inspector & Accou
 		const m = mount(createElement(BusinessConceptsPage));
 		await flushUntil(
 			() =>
-				m.container.textContent?.includes("Pending Your Confirmation (2)") ??
+				m.container.textContent?.includes("Suggested System Exclusion (2)") ??
 				false,
 		);
 		expect(m.container.textContent).toContain("1 unsaved edit(s)");
@@ -816,7 +924,7 @@ describe("Stage 2 Explorer layer='all', ExtractedEvidenceTree, Inspector & Accou
 		expect(m.container.textContent).toContain(
 			"Confirm Selected Exclusions (2)",
 		);
-		// Client overlay already maps custody_flag via pendingOps AddTableBinding -> Zero unmapped!
+		// Server preview maps custody_flag via pendingOps AddTableBinding -> Zero unmapped!
 		expect(m.container.textContent).toContain("Unmapped: 0");
 
 		// Uncheck second suggestion -> button updates to (1)
@@ -828,17 +936,26 @@ describe("Stage 2 Explorer layer='all', ExtractedEvidenceTree, Inspector & Accou
 		// Confirm Selected Exclusions (1) -> promotes only etl_batch_id into confirmedExclusions
 		const confirmBtn = findBtn(m.container, "Confirm Selected Exclusions (1)");
 		flushSync(() => confirmBtn?.click());
+		await flushUntil(
+			() => m.container.textContent?.includes("Steward Excluded (1)") ?? false,
+		);
 		const confirmed =
 			useProjectStore.getState().ontologyState.confirmedExclusions;
 		expect(confirmed.length).toBe(1);
 		expect(confirmed[0]?.col_name).toBe("etl_batch_id");
-		expect(m.container.textContent).toContain("Confirmed Exclusions (1)");
+		expect(m.container.textContent).toContain("Steward Excluded (1)");
 
 		// Undo removes it back; re-confirm all 2
 		flushSync(() => findBtn(m.container, "Undo", true)?.click());
-		expect(
-			useProjectStore.getState().ontologyState.confirmedExclusions.length,
-		).toBe(0);
+		await flushUntil(
+			() =>
+				(useProjectStore.getState().ontologyState.confirmedExclusions.length ===
+					0 &&
+					m.container.textContent?.includes(
+						"Suggested System Exclusion (2)",
+					)) ??
+				false,
+		);
 
 		const checkboxesAfterUndo = Array.from(
 			m.container.querySelectorAll('dialog input[type="checkbox"]'),
@@ -846,6 +963,11 @@ describe("Stage 2 Explorer layer='all', ExtractedEvidenceTree, Inspector & Accou
 		flushSync(() => checkboxesAfterUndo[1]?.click());
 		flushSync(() =>
 			findBtn(m.container, "Confirm Selected Exclusions (2)")?.click(),
+		);
+		await flushUntil(
+			() =>
+				m.container.textContent?.includes("Ready to validate and save.") ??
+				false,
 		);
 		expect(
 			useProjectStore.getState().ontologyState.confirmedExclusions.length,
@@ -1218,6 +1340,8 @@ describe("Stage 2 Explorer layer='all', ExtractedEvidenceTree, Inspector & Accou
 		const holdingDetail: OntologyConceptDetailResp = {
 			freshness: mkFreshness(),
 			summary: holdingSummary,
+			item_kind: "concept",
+			code_count: 0,
 			description: "Reported 13F holding",
 			synonyms: [],
 			attributes: [
@@ -1482,18 +1606,69 @@ describe("Stage 2 Explorer layer='all', ExtractedEvidenceTree, Inspector & Accou
 		);
 		expect(graphInspectorTab).toBeTruthy();
 		flushSync(() => graphInspectorTab?.click());
-		await flushUntil(
-			() =>
-				expM.container.textContent?.includes(
-					"1-Hop Neighborhood Graph (≤ 60 nodes)",
-				) ?? false,
+		try {
+			await flushUntil(
+				() =>
+					expM.container.textContent?.includes(
+						"Connected Concepts & Source Tables",
+					) ?? false,
+			);
+			expect(
+				expM.container.querySelector(
+					'[aria-label="Focused Concept 1-Hop Neighborhood"]',
+				),
+			).toBeTruthy();
+			// FocusedConceptGraphPanel hides MiniMap to prevent node occlusion on narrow panes
+			expect(expM.container.querySelector(".react-flow__minimap")).toBeNull();
+			// Non-clickable bronze source-table nodes keep cursor: default
+			const bronzeEl = Array.from(expM.container.querySelectorAll("div")).find(
+				(el) => el.textContent?.includes("holdings_tbl") && el.style.cursor,
+			);
+			expect(bronzeEl?.style.cursor).toBe("default");
+			expect(expM.container.textContent).toContain("Showing first 60 nodes");
+		} finally {
+			expM.unmount();
+		}
+
+		// 1b. BipartiteGraphCanvas retains MiniMap by default (Stage 3 VaultZoneExplorerTab) and FocusedConceptGraphPanel shows truncation only when > 60 nodes
+		const defaultCanvas = mount(
+			createElement(BipartiteGraphCanvas, {
+				nodes: slice.nodes,
+				edges: slice.edges,
+			}),
 		);
 		expect(
-			expM.container.querySelector(
-				'[aria-label="Focused Concept 1-Hop Neighborhood"]',
-			),
+			defaultCanvas.container.querySelector(".react-flow__minimap"),
 		).toBeTruthy();
-		expM.unmount();
+		defaultCanvas.unmount();
+
+		expect(slice.truncated).toBe(true);
+		const smallSlice = buildFocusedConceptGraphSlice({
+			...holdingDetail,
+			neighbor_uris: [filerUri],
+			relationships: [],
+		});
+		expect(smallSlice.truncated).toBe(false);
+		expect(formatKeyTierLabel("TIER_1_GLOBAL_STANDARD")).toBe(
+			"Global Standard Key",
+		);
+		expect(formatKeyTierLabel("TIER_1_GLOBAL_STD")).toBe("Global Standard Key");
+		expect(formatKeyTierLabel("TIER_3_LOCAL_SCOPED")).toBe("Local Scoped Key");
+
+		const manyTables = Array.from({ length: 30 }, (_, i) => ({
+			source_id: "src1",
+			table_id: `src1:t${i}`,
+			col_name: "id",
+			attribute_name: "id",
+			match_confidence: "exact_column" as const,
+		}));
+		const truncatedSlice = buildFocusedConceptGraphSlice({
+			...holdingDetail,
+			summary: { ...holdingSummary, key_tier: "TIER_3_LOCAL_SCOPED" },
+			table_bindings: manyTables,
+		});
+		expect(truncatedSlice.truncated).toBe(true);
+		expect(truncatedSlice.nodes[0]?.data.badge).toBe("Local Scoped Key");
 
 		// 2. BusinessConceptsPage has 3 top-level Stage 2 Views and ?tab=graph opens Explorer + Focused Concept Graph
 		useProjectStore.setState({
@@ -1509,7 +1684,7 @@ describe("Stage 2 Explorer layer='all', ExtractedEvidenceTree, Inspector & Accou
 		await flushUntil(
 			() =>
 				pageM.container.textContent?.includes(
-					"1-Hop Neighborhood Graph (≤ 60 nodes)",
+					"Connected Concepts & Source Tables",
 				) ?? false,
 		);
 		const topTabs = Array.from(
@@ -1534,5 +1709,724 @@ describe("Stage 2 Explorer layer='all', ExtractedEvidenceTree, Inspector & Accou
 			),
 		).toBeTruthy();
 		pageM.unmount();
+	});
+
+	test("Phase 5: topological sort, Accept All Ready + enums, Explorer enum read-only guard, mixed tentative confirm/dismiss/undo", async () => {
+		const sorted = sortOntologyDeltasTopologically([
+			{
+				op_type: "AddRelationship",
+				relationship: {
+					relationship_uri: "urn:r:1",
+					relationship_name: "HAS_CCY",
+					source_concept_uri: "urn:c:Trade",
+					target_concept_uri: "urn:c:Ccy",
+					cardinality: "MANY_TO_ONE",
+					target_link: "lnk_t_c",
+					grain_semantics: "Per trade",
+					description: "Ccy",
+				},
+				rationale: "rel",
+			},
+			{
+				op_type: "UpdateAttributeMetadata",
+				concept_uri: "urn:c:Trade",
+				attribute_name: "ccy",
+				nullable: false,
+				rationale: "meta",
+			},
+			{
+				op_type: "AddTableBinding",
+				concept_uri: "urn:c:Trade",
+				binding: {
+					source_id: "s1",
+					table_id: "s1:trades",
+					col_name: "ccy",
+					attribute_name: "ccy",
+				},
+				rationale: "bind",
+			},
+			{
+				op_type: "AddAttribute",
+				concept_uri: "urn:c:Trade",
+				attribute: {
+					name: "ccy",
+					logical_type: "UTF8_STRING",
+					sql_type_hint: "VARCHAR",
+					nullable: true,
+					is_business_key: false,
+					is_pii: false,
+				},
+				rationale: "attr",
+			},
+			{
+				op_type: "AddEnumerationCode",
+				enum_uri: "urn:e:Ccy",
+				code: "USD",
+				description: "US Dollar",
+				rationale: "code",
+			},
+			{
+				op_type: "AddEnumeration",
+				enumeration: {
+					enum_uri: "urn:e:Ccy",
+					enumeration_name: "Currency",
+					target_reference_table: "ref_ccy",
+					codes: { EUR: "Euro" },
+					description: "Currency codes",
+				},
+				rationale: "enum",
+			},
+			{
+				op_type: "AddConcept",
+				concept_uri: "urn:c:Trade",
+				concept_name: "Trade",
+				description: "Trade",
+				key_authority_tier: "TIER_2_ENTERPRISE_SOR",
+				rationale: "concept",
+			},
+		]);
+		expect(sorted.map((o) => o.op_type)).toEqual([
+			"AddConcept",
+			"AddEnumeration",
+			"AddEnumerationCode",
+			"AddAttribute",
+			"AddTableBinding",
+			"UpdateAttributeMetadata",
+			"AddRelationship",
+		]);
+
+		const tradeSummary = mkSummary({
+			concept_uri: "urn:opendv:custody_ops:Trade",
+			concept_name: "Trade",
+			layer: "staged",
+			has_staged_updates: true,
+			candidate_ids: ["cand-trade-core"],
+			pending_confirmation_count: 1,
+		});
+		const enumSummary = mkSummary({
+			concept_uri: "urn:opendv:enum:Ccy",
+			concept_name: "CurrencyCodes",
+			layer: "staged",
+			has_staged_updates: true,
+			item_kind: "enumeration",
+			code_count: 2,
+			candidate_ids: ["cand-enum-ccy"],
+		});
+		const tradeDetail = mkDetail(tradeSummary, {
+			staged_ops: [
+				{
+					op_type: "AddConcept",
+					concept_uri: tradeSummary.concept_uri,
+					concept_name: "Trade",
+					description: "Trade",
+					key_authority_tier: "TIER_2_ENTERPRISE_SOR",
+					rationale: "core",
+				},
+			],
+			tentative_items: [
+				{
+					candidate_id: "cand-tent-ccy",
+					ops: [
+						{
+							op_type: "AddTableBinding",
+							concept_uri: tradeSummary.concept_uri,
+							binding: {
+								source_id: "src1",
+								table_id: "src1:trades",
+								col_name: "settlement_currency",
+								attribute_name: "settlement_currency",
+							},
+							rationale: "tentative",
+						},
+					],
+					match: {
+						table_id: "src1:trades",
+						col_name: "settlement_currency",
+						suggested_target_uri: "urn:std:Ccy",
+						suggested_label: "Currency",
+						confidence_point: 0.64,
+						confidence_lower: 0.54,
+						confidence_upper: 0.74,
+						review_reason: "Ambiguous match between Currency and AccountCcy",
+						sample_values: ["USD", "EUR"],
+					},
+				},
+			],
+		});
+		const enumDetail = mkDetail(enumSummary, {
+			item_kind: "enumeration",
+			code_count: 2,
+		});
+
+		const stagedCandidates = [
+			{
+				candidate_id: "cand-trade-core",
+				concept_uri: tradeSummary.concept_uri,
+				concept_name: "Trade",
+				op_type: "AddConcept",
+				grounding_path: "PATH_B1",
+				status: "PENDING_REVIEW",
+				requires_confirmation: false,
+				staged_ops: tradeDetail.staged_ops,
+			},
+			{
+				candidate_id: "cand-tent-ccy",
+				concept_uri: tradeSummary.concept_uri,
+				concept_name: "Trade",
+				op_type: "AddTableBinding",
+				grounding_path: "PATH_B1",
+				status: "PENDING_REVIEW",
+				requires_confirmation: true,
+				staged_ops: tradeDetail.tentative_items?.[0]?.ops ?? [],
+			},
+			{
+				candidate_id: "cand-enum-ccy",
+				concept_uri: enumSummary.concept_uri,
+				concept_name: "CurrencyCodes",
+				op_type: "AddEnumeration",
+				grounding_path: "PATH_B1",
+				status: "PENDING_REVIEW",
+				requires_confirmation: false,
+				staged_ops: [
+					{
+						op_type: "AddEnumeration",
+						enumeration: {
+							enum_uri: enumSummary.concept_uri,
+							enumeration_name: "CurrencyCodes",
+							target_reference_table: "ref_ccy",
+							codes: { USD: "US Dollar", EUR: "Euro" },
+							description: "Currency",
+						},
+						rationale: "enum",
+					},
+				],
+			},
+			{
+				candidate_id: "cand-b2-other",
+				concept_uri: "urn:opendv:custody_ops:Other",
+				concept_name: "Other",
+				op_type: "AddConcept",
+				grounding_path: "PATH_B2",
+				status: "PENDING_REVIEW",
+				requires_confirmation: false,
+				staged_ops: [
+					{
+						op_type: "AddConcept",
+						concept_uri: "urn:opendv:custody_ops:Other",
+						concept_name: "Other",
+						description: "Other",
+						key_authority_tier: "TIER_3_LOCAL_SCOPED",
+						rationale: "b2",
+					},
+				],
+			},
+		];
+
+		globalThis.fetch = (async (input: RequestInfo | URL) => {
+			const url = String(input);
+			if (url.includes("/ontology/concepts?")) {
+				return new Response(
+					JSON.stringify({
+						items: [tradeSummary, enumSummary],
+						page: { limit: 50, offset: 0, total: 2, has_more: false },
+						freshness: mkFreshness(),
+					}),
+				);
+			}
+			if (url.includes(encodeURIComponent(tradeSummary.concept_uri))) {
+				return new Response(JSON.stringify(tradeDetail));
+			}
+			if (url.includes(encodeURIComponent(enumSummary.concept_uri))) {
+				return new Response(JSON.stringify(enumDetail));
+			}
+			if (url.endsWith("/ontology")) {
+				return new Response(
+					JSON.stringify({
+						ontology: {
+							ontology_version: "0.0.0",
+							domain_namespace: "custody_ops",
+							concepts: [],
+							relationships: [],
+							enumerations: [],
+							column_exclusions: [],
+						},
+						staged_candidates: stagedCandidates,
+						ontology_proposals: [],
+						evolution_locks: null,
+					}),
+				);
+			}
+			return new Response("{}");
+		}) as unknown as typeof fetch;
+
+		// 1. OntologyExplorerTab hides "Edit" on enumeration and resets active "edit" tab -> "overview"
+		useProjectStore.setState({
+			ontologyState: {
+				...createInitialOntologyState(),
+				selectedConceptUri: tradeSummary.concept_uri,
+			},
+		});
+		const exp = mount(
+			createElement(OntologyExplorerTab, {
+				projectId: "custody-w1",
+				selectedUri: null,
+				onSelectUri: () => undefined,
+			}),
+		);
+		await flushUntil(
+			() => exp.container.textContent?.includes("Edit") ?? false,
+		);
+		flushSync(() => findBtn(exp.container, "Edit", true)?.click());
+		expect(exp.container.textContent).toContain("Attribute Description Editor");
+		flushSync(() => findBtn(exp.container, "CurrencyCodes")?.click());
+		await flushUntil(
+			() =>
+				exp.container.querySelector(".h2-serif")?.textContent?.trim() ===
+					"CurrencyCodes" &&
+				!exp.container
+					.querySelector('[role="tablist"][aria-label="Concept Inspector"]')
+					?.textContent?.includes("Edit"),
+		);
+		const tabLabels = Array.from(
+			exp.container.querySelectorAll(
+				'[role="tablist"][aria-label="Concept Inspector"] button[role="tab"]',
+			),
+		).map((b) => b.textContent?.trim() ?? "");
+		expect(tabLabels).not.toContain("Edit");
+		const overviewTab = exp.container.querySelector(
+			'[role="tablist"][aria-label="Concept Inspector"] button[role="tab"][aria-selected="true"]',
+		);
+		expect(overviewTab?.textContent?.trim()).toBe("Overview");
+		exp.unmount();
+
+		// 2. ExtractedEvidenceTab: Accept All Ready excludes PATH_B2 + requires_confirmation, confirms tentative & undoes
+		useProjectStore.setState({
+			ontologyBundle: {
+				staged_candidates: stagedCandidates,
+			} as unknown as ProjectState["active_ontology_rev_id"] & never,
+			ontologyState: {
+				...createInitialOntologyState(),
+				selectedConceptUri: tradeSummary.concept_uri,
+			},
+		});
+		const ev = mount(
+			createElement(ExtractedEvidenceTab, { projectId: "custody-w1" }),
+		);
+		await flushUntil(
+			() =>
+				(ev.container.textContent?.includes("Accept All Ready (2)") &&
+					ev.container.textContent?.includes("Code List / Reference Table") &&
+					ev.container.textContent?.includes(
+						"2 item(s) need individual confirmation",
+					)) ??
+				false,
+		);
+		flushSync(() => findBtn(ev.container, "Accept All Ready (2)")?.click());
+		await flushUntil(
+			() =>
+				useProjectStore.getState().ontologyState.committedProposalIds.length ===
+				2,
+		);
+		const committedAfterBulk =
+			useProjectStore.getState().ontologyState.committedProposalIds;
+		expect(committedAfterBulk).toContain("cand-trade-core");
+		expect(committedAfterBulk).toContain("cand-enum-ccy");
+		expect(committedAfterBulk).not.toContain("cand-tent-ccy");
+		expect(committedAfterBulk).not.toContain("cand-b2-other");
+
+		// Confirm tentative card -> adds cand-tent-ccy, then Undo removes it
+		await flushUntil(
+			() => ev.container.textContent?.includes("settlement_currency") ?? false,
+		);
+		const confirmTentBtn = findBtn(ev.container, "Confirm", true);
+		flushSync(() => confirmTentBtn?.click());
+		expect(
+			useProjectStore.getState().ontologyState.committedProposalIds,
+		).toContain("cand-tent-ccy");
+		const tentSection = ev.container.querySelector(
+			'[aria-label="Needs Confirmation"]',
+		) as unknown as HappyEl | null;
+		const tentUndoBtn = tentSection
+			? findBtn(tentSection, "Undo", true)
+			: undefined;
+		flushSync(() => tentUndoBtn?.click());
+		expect(
+			useProjectStore.getState().ontologyState.committedProposalIds,
+		).not.toContain("cand-tent-ccy");
+		const tentDismissBtn = tentSection
+			? findBtn(tentSection, "Dismiss", true)
+			: undefined;
+		flushSync(() => tentDismissBtn?.click());
+		expect(
+			useProjectStore.getState().ontologyState.dismissedProposalIds,
+		).toContain("cand-tent-ccy");
+		flushSync(() =>
+			(tentSection ? findBtn(tentSection, "Undo", true) : undefined)?.click(),
+		);
+		expect(
+			useProjectStore.getState().ontologyState.dismissedProposalIds,
+		).not.toContain("cand-tent-ccy");
+		ev.unmount();
+	});
+
+	test("Phase 5: debounced preview w/ AbortController, YAML replace confirmation, manual non-BK bind, >=15 exclusion, ONT-GROUNDING waiver", async () => {
+		const abortedSignals: boolean[] = [];
+		const previewCalls: { url: string; body: Record<string, unknown> }[] = [];
+		let detailFetches = 0;
+		const validateBodies: Record<string, unknown>[] = [];
+		const commitBodies: Record<string, unknown>[] = [];
+
+		const targetConcept = mkSummary({
+			concept_uri: "urn:opendv:custody_ops:Account",
+			concept_name: "Account",
+			layer: "staged",
+			has_staged_updates: true,
+			candidate_ids: ["cand-acct-core"],
+		});
+		const enumSummary = mkSummary({
+			concept_uri: "urn:opendv:enum:Ccy",
+			concept_name: "CurrencyCodes",
+			layer: "committed",
+			item_kind: "enumeration",
+			code_count: 2,
+		});
+		const targetDetail = mkDetail(targetConcept, {
+			staged_ops: [
+				{
+					op_type: "AddConcept",
+					concept_uri: targetConcept.concept_uri,
+					concept_name: "Account",
+					description: "Account",
+					key_authority_tier: "TIER_2_ENTERPRISE_SOR",
+					rationale: "staged acct",
+				},
+			],
+		});
+
+		const basePreviewResp: ColumnAccountabilityResp = {
+			total_columns: 2,
+			mapped_count: 0,
+			staged_unaccepted_count: 0,
+			needs_confirmation_count: 1,
+			confirmed_exclusion_count: 0,
+			suggested_exclusion_count: 0,
+			unmapped_count: 1,
+			commit_allowed: false,
+			entries: [
+				{
+					source_id: "src-1",
+					table_id: "trades",
+					col_name: "settlement_currency",
+					sql_type: "VARCHAR",
+					logical_type: "UTF8_STRING",
+					nullable: true,
+					is_pii: false,
+					state: "NEEDS_CONFIRMATION",
+					tentative_candidate_id: "cand-tent-ccy",
+					tentative_concept_uri: targetConcept.concept_uri,
+					tentative_match: {
+						table_id: "trades",
+						col_name: "settlement_currency",
+						suggested_label: "Currency",
+						confidence_point: 0.64,
+						confidence_lower: 0.54,
+						confidence_upper: 0.74,
+						review_reason: "Ambiguous match",
+						sample_values: ["USD", "EUR"],
+					},
+				},
+				{
+					source_id: "src-1",
+					table_id: "trades",
+					col_name: "desk_code",
+					sql_type: "VARCHAR",
+					logical_type: "UTF8_STRING",
+					nullable: true,
+					is_pii: false,
+					state: "UNMAPPED",
+				},
+			],
+			freshness: mkFreshness(),
+		};
+
+		globalThis.fetch = (async (
+			input: RequestInfo | URL,
+			init?: RequestInit,
+		) => {
+			const url = String(input);
+			if (url.includes("/ontology/accountability") && init?.method === "POST") {
+				const body = JSON.parse(String(init.body ?? "{}")) as Record<
+					string,
+					unknown
+				>;
+				previewCalls.push({ url, body });
+				init.signal?.addEventListener("abort", () => {
+					abortedSignals.push(true);
+				});
+				const ops =
+					(body.operations as { op_type?: string }[] | undefined) ?? [];
+				const exs =
+					(body.confirmed_exclusions as { col_name: string }[] | undefined) ??
+					[];
+				const hasManual = ops.some((o) => o.op_type === "AddTableBinding");
+				return new Response(
+					JSON.stringify({
+						...basePreviewResp,
+						mapped_count: hasManual ? 2 : 0,
+						needs_confirmation_count: hasManual ? 0 : 1,
+						confirmed_exclusion_count: exs.length,
+						unmapped_count: hasManual || exs.length > 0 ? 0 : 1,
+						commit_allowed: hasManual && exs.length >= 0,
+						entries: (basePreviewResp.entries ?? []).map((e) =>
+							hasManual
+								? { ...e, state: "MAPPED" }
+								: exs.some((ex) => ex.col_name === e.col_name)
+									? {
+											...e,
+											state: "CONFIRMED_EXCLUSION",
+											exclusion: exs.find((ex) => ex.col_name === e.col_name),
+										}
+									: e,
+						),
+					}),
+				);
+			}
+			if (url.includes("/ontology/concepts?")) {
+				return new Response(
+					JSON.stringify({
+						items: [targetConcept, enumSummary],
+						page: { limit: 200, offset: 0, total: 2, has_more: false },
+						freshness: mkFreshness(),
+					}),
+				);
+			}
+			if (url.includes(encodeURIComponent(targetConcept.concept_uri))) {
+				detailFetches += 1;
+				return new Response(JSON.stringify(targetDetail));
+			}
+			if (url.endsWith("/ontology/validate") && init?.method === "POST") {
+				validateBodies.push(
+					JSON.parse(String(init.body)) as Record<string, unknown>,
+				);
+				return new Response(
+					JSON.stringify({
+						valid: true,
+						diagnostics: [
+							{
+								gate: "ONT",
+								rule_id: "ONT-GROUNDING",
+								severity: "WARN",
+								entity_name: targetConcept.concept_uri,
+								concept_uri: targetConcept.concept_uri,
+								waivable: true,
+								message: "Low confidence grounding warning",
+							},
+						],
+						proposed_bump: null,
+					}),
+				);
+			}
+			if (url.endsWith("/ontology/commit") && init?.method === "POST") {
+				commitBodies.push(
+					JSON.parse(String(init.body)) as Record<string, unknown>,
+				);
+				return new Response(
+					JSON.stringify({
+						revision_id: "ont-0.2.0",
+						ontology_version: "0.2.0",
+						committed_at: "2026-12-01T00:20:00Z",
+						rationale: "Committed",
+					}),
+				);
+			}
+			if (url.endsWith("/projects/custody-w1")) {
+				return new Response(
+					JSON.stringify(mkProject({ active_ontology_rev_id: "ont-0.2.0" })),
+				);
+			}
+			return new Response("{}");
+		}) as unknown as typeof fetch;
+
+		// 1. YAML draftChannel active -> clicking Exclude triggers YAML replace guard; manual Exclude enforces >=15 chars
+		useProjectStore.setState({
+			currentUrl: "/projects/custody-w1/concepts?tab=explorer",
+			activeProject: mkProject({ active_ontology_rev_id: null }),
+			accountabilityDrawerOpen: true,
+			ontologyState: {
+				...createInitialOntologyState(),
+				draftChannel: "yaml_text",
+				yamlText: "concepts:\n  - Account\n",
+			},
+		});
+		const m = mount(createElement(BusinessConceptsPage));
+		await flushUntil(
+			() => m.container.textContent?.includes("settlement_currency") ?? false,
+		);
+		expect(previewCalls[0]?.body.yaml_text).toContain("Account");
+		expect(m.container.textContent).toContain("Unsaved YAML edits");
+		expect(findBtn(m.container, "Validate & Save")).toBeTruthy();
+
+		// Open manual Bind on settlement_currency -> concept picker excludes CurrencyCodes enumeration
+		const drawerStartFetches = detailFetches;
+		const mapBtns = Array.from(m.container.querySelectorAll("button")).filter(
+			(b) => b.textContent?.trim() === "Map to Concept",
+		) as unknown as HTMLButtonElement[];
+		flushSync(() => mapBtns[0]?.click());
+		const selectEl = m.container.querySelector(
+			'select[aria-label="Target concept for settlement_currency"]',
+		) as unknown as HTMLSelectElement;
+		expect(selectEl).toBeTruthy();
+		expect(selectEl.textContent).toContain("Account");
+		expect(selectEl.textContent).not.toContain("CurrencyCodes");
+
+		// Bind triggers detail lookup + YAML replace guard -> Replace & Apply clears yamlText & adds AddAttribute + AddTableBinding + dismisses cand-tent-ccy
+		const bindBtn = findBtn(m.container, "Bind", true);
+		flushSync(() => bindBtn?.click());
+		await flushUntil(
+			() =>
+				m.container.textContent?.includes(
+					"Unsaved YAML edits will be replaced by queued actions",
+				) ?? false,
+		);
+		expect(detailFetches - drawerStartFetches).toBe(1);
+		flushSync(() => findBtn(m.container, "Replace & Apply", true)?.click());
+		const stAfterBind = useProjectStore.getState().ontologyState;
+		expect(stAfterBind.draftChannel).toBe("operations");
+		expect(stAfterBind.yamlText).toBe("");
+		expect(stAfterBind.dismissedProposalIds).toContain("cand-tent-ccy");
+		expect(stAfterBind.committedProposalIds).toContain("cand-acct-core");
+		expect(
+			stAfterBind.pendingOps.some(
+				(op) =>
+					op.op_type === "AddAttribute" &&
+					op.attribute.name === "settlement_currency" &&
+					op.attribute.is_business_key === false,
+			),
+		).toBe(true);
+		expect(
+			stAfterBind.pendingOps.some(
+				(op) =>
+					op.op_type === "AddTableBinding" &&
+					op.binding.col_name === "settlement_currency" &&
+					op.binding.attribute_name === "settlement_currency",
+			),
+		).toBe(true);
+
+		// Open Exclude on desk_code -> verify < 15 chars disables button, >= 15 enables
+		const excludeBtns = Array.from(
+			m.container.querySelectorAll("button"),
+		).filter(
+			(b) => b.textContent?.trim() === "Exclude",
+		) as unknown as HTMLButtonElement[];
+		flushSync(() => excludeBtns[excludeBtns.length - 1]?.click());
+		const ratInput = m.container.querySelector(
+			'input[aria-label="Exclusion rationale for desk_code"]',
+		) as unknown as HTMLInputElement;
+		const setNativeValue = (el: HTMLInputElement, val: string) => {
+			const setter = Object.getOwnPropertyDescriptor(
+				win.HTMLInputElement.prototype,
+				"value",
+			)?.set;
+			setter?.call(el, val);
+			el.dispatchEvent(new Event("input", { bubbles: true }));
+		};
+		flushSync(() => setNativeValue(ratInput, "too short"));
+		const confirmExBtn = findBtn(m.container, "Confirm Exclude", true);
+		expect(confirmExBtn?.disabled).toBe(true);
+		flushSync(() =>
+			setNativeValue(ratInput, "Legacy technical code excluded by steward"),
+		);
+		expect(findBtn(m.container, "Confirm Exclude", true)?.disabled).toBe(false);
+		flushSync(() => findBtn(m.container, "Confirm Exclude", true)?.click());
+		expect(
+			useProjectStore
+				.getState()
+				.ontologyState.confirmedExclusions.some(
+					(ex) =>
+						ex.col_name === "desk_code" && ex.category === "user_excluded",
+				),
+		).toBe(true);
+
+		// Wait for debounced preview update -> ONT-GROUNDING waiver flow
+		await flushUntil(() => previewCalls.length >= 2);
+		expect(previewCalls.length).toBeGreaterThanOrEqual(2);
+		flushSync(() => findBtn(m.container, "Validate & Save")?.click());
+		await flushUntil(
+			() =>
+				m.container.textContent?.includes(
+					"Low-Confidence Grounding Waiver Required (ONT-GROUNDING)",
+				) ?? false,
+		);
+		const waiverInput = m.container.querySelector(
+			'input[aria-label="Grounding waiver rationale"]',
+		) as unknown as HTMLInputElement;
+		flushSync(() => setNativeValue(waiverInput, "short rationale"));
+		expect(
+			findBtn(m.container, "Confirm Grounding Waiver & Save", true)?.disabled,
+		).toBe(true);
+		flushSync(() =>
+			setNativeValue(
+				waiverInput,
+				"Steward confirmed domain validity with SME evidence",
+			),
+		);
+		expect(
+			findBtn(m.container, "Confirm Grounding Waiver & Save", true)?.disabled,
+		).toBe(false);
+		flushSync(() =>
+			findBtn(m.container, "Confirm Grounding Waiver & Save", true)?.click(),
+		);
+		await flushUntil(() => commitBodies.length === 1);
+		expect(commitBodies[0]?.waive_quarantine).toBe(false);
+		expect(commitBodies[0]?.low_confidence_grounding_waiver).toBe(true);
+		expect(commitBodies[0]?.low_confidence_waiver_concepts).toEqual([
+			targetConcept.concept_uri,
+		]);
+		expect(commitBodies[0]?.grounding_rationale).toBe(
+			"Steward confirmed domain validity with SME evidence",
+		);
+		void abortedSignals;
+		m.unmount();
+	});
+
+	test("Phase 5 regression: mergeOntologyOpsDeduped coalesces multi-run AddAttribute variants by (concept_uri, attr.name)", () => {
+		const merged = mergeOntologyOpsDeduped(
+			[
+				{
+					op_type: "AddAttribute",
+					concept_uri: "urn:opendv:finance:Trades",
+					attribute: {
+						name: "custodian_bic",
+						logical_type: "UTF8_STRING",
+						sql_type_hint: "VARCHAR",
+						nullable: true,
+						is_business_key: false,
+						is_pii: false,
+						enum_uri: "urn:opendv:enum:sample_accounts",
+					},
+					rationale: "run 1",
+				},
+			],
+			[
+				{
+					op_type: "AddAttribute",
+					concept_uri: "urn:opendv:finance:Trades",
+					attribute: {
+						name: "custodian_bic",
+						logical_type: "UTF8_STRING",
+						sql_type_hint: "VARCHAR",
+						nullable: true,
+						is_business_key: false,
+						is_pii: false,
+						enum_uri: "urn:opendv:enum:custodians",
+					},
+					rationale: "run 2",
+				},
+			],
+		);
+		expect(merged.length).toBe(1);
+		if (merged[0]?.op_type === "AddAttribute") {
+			expect(merged[0].attribute.enum_uri).toBe("urn:opendv:enum:custodians");
+		}
 	});
 });

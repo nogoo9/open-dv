@@ -101,6 +101,7 @@ def looks_like_enum_column(
     cp: ColumnProfile | None,
     *,
     allow_pk: bool = False,
+    row_count_est: int | None = None,
 ) -> bool:
     t = c.choices[0] if c.choices else None
     if t and (t.entry_kind == "enumeration" or t.semantic_context.archetype == "code_classifier"):
@@ -112,8 +113,14 @@ def looks_like_enum_column(
         and (allow_pk or not cp.is_pk)
     ):
         return True
-    vals = c.inferred_value_profile.shape.observed_enum_values
-    return bool(vals and len(vals) <= 25 and (allow_pk or not (cp and cp.is_pk)))
+    sh = c.inferred_value_profile.shape
+    if allow_pk and row_count_est is not None and row_count_est <= 25 and sh.distinct_ratio >= 0.99:
+        return False
+    return bool(
+        sh.observed_enum_values
+        and len(sh.observed_enum_values) <= 25
+        and (allow_pk or not (cp and cp.is_pk))
+    )
 
 
 def resolve_key_authority(
@@ -249,7 +256,6 @@ def build_packet_lookup_indexes(
     dict[tuple[str, str], list[int]],
     dict[str, list[int]],
 ]:
-    """Build (signature_id|table_id|table_name|column_name) indexes for multi-table validation."""
     by_sig_col: dict[tuple[str, str], int] = {}
     by_tid_col: dict[tuple[str, str], int] = {}
     by_tname_col: dict[tuple[str, str], list[int]] = {}
@@ -273,7 +279,6 @@ def resolve_assignment_packet_index(
     by_tname_col: dict[tuple[str, str], list[int]],
     by_col: dict[str, list[int]],
 ) -> int:
-    """Resolve TableRerankAssignment uniquely to a RerankColumnPacket index, failing closed."""
     cn = assignment.column_name
     if assignment.signature_id is not None:
         idx = by_sig_col.get((assignment.signature_id, cn))
@@ -311,7 +316,6 @@ def resolve_assignment_packet_index(
 
 
 def sorted_declared_pks(act: Sequence[_ColPair]) -> list[_ColPair]:
-    """Return active declared PK columns sorted by (pk_ord is None, pk_ord or 0, col_idx)."""
     indexed = [
         ((cp.pk_ord is None, cp.pk_ord or 0, idx), (c, cp))
         for idx, (c, cp) in enumerate(act)
@@ -322,7 +326,6 @@ def sorted_declared_pks(act: Sequence[_ColPair]) -> list[_ColPair]:
 
 
 def _is_non_bk_float_or_measure(c: ColumnGroundingResult, cp: ColumnProfile | None) -> bool:
-    """Reject float/decimal numeric types and quantity measures from fallback BKs."""
     if c.choices and c.choices[0].semantic_context.archetype == "quantity_measure":
         return True
     if isinstance(c.inferred_value_profile.inferred_logical_type, DecimalType):
@@ -374,7 +377,6 @@ def select_own_business_keys(
     waive_pii_pk: bool = False,
     override_bk_col: str | None = None,
 ) -> list[ColumnGroundingResult]:
-    """Select own business key columns, retaining composite and declared PKs."""
     if override_bk_col is not None:
         for c, _ in cols:
             if c.column_name == override_bk_col and c.column_name not in r10:

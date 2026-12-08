@@ -13,7 +13,7 @@ from opendv.models.events import GroundingReceipt
 from opendv.models.grounding import GroundingResponse
 from opendv.models.json_hasher import sha256_jcs
 from opendv.models.ontology import GraphAOntology
-from opendv.models.project import ConceptMemorySpec, EvolutionLockSpec
+from opendv.models.project import ConceptMemorySpec, EvolutionLockSpec, StagedCandidateSpec
 from opendv.models.project_spi import ArtifactKind
 from opendv.models.wire_dtos_discovery import ScoutDigest
 from opendv.project.core.service import ProjectService
@@ -124,6 +124,156 @@ def _derive_grounding_path(op: Any) -> Literal["PATH_A1", "PATH_A2", "PATH_B1", 
     ):
         return "PATH_B1"
     return "PATH_B2"
+
+
+_GPATH = Literal["PATH_A1", "PATH_A2", "PATH_B1", "PATH_B2"]
+_PATH_RANK: dict[_GPATH, int] = {"PATH_A1": 4, "PATH_A2": 3, "PATH_B1": 2, "PATH_B2": 1}
+_PARENT_INHERIT_OPS = frozenset(
+    {
+        "SetConceptKeyAuthority",
+        "AddKeyAuthorityPattern",
+        "SetConceptGovernanceTags",
+        "UpdateAttributeMetadata",
+        "SetDescription",
+        "AddSynonym",
+        "SetParentConcept",
+        "AddExternalMapping",
+    }
+)
+
+
+def _max_gpath(cur: _GPATH | None, nxt: _GPATH) -> _GPATH:
+    if cur is None or _PATH_RANK[nxt] > _PATH_RANK[cur]:
+        return nxt
+    return cur
+
+
+def _concept_evidence_path(
+    ext_maps: Sequence[Any], tbs: Sequence[Any], cits: Sequence[Any], mcps: Sequence[Any]
+) -> _GPATH:
+    qual = [m for m in ext_maps if m.confidence >= GROUNDING_MIN_CONFIDENCE]
+    if any(m.mapping_type == "skos:exactMatch" for m in qual):
+        return "PATH_A1"
+    if any(m.mapping_type == "skos:closeMatch" for m in qual):
+        return "PATH_A2"
+    if tbs or cits or mcps:
+        return "PATH_B1"
+    return "PATH_B2"
+
+
+def derive_batch_grounding_paths(
+    ops: Sequence[Any],
+    *,
+    base_ontology: GraphAOntology | None,
+    existing_staged: Sequence[StagedCandidateSpec] = (),
+) -> list[_GPATH]:
+    """Classify additive delta ops against committed, existing staged, and current batch state."""
+    concept_paths: dict[str, _GPATH] = {}
+    bound_attrs: set[tuple[str, str]] = set()
+    cited_concepts: set[str] = set()
+    enum_paths: dict[str, _GPATH] = {}
+
+    if base_ontology is not None:
+        for c in base_ontology.concepts:
+            cu = c.concept_uri
+            concept_paths[cu] = _concept_evidence_path(
+                c.external_mappings, c.table_bindings, c.source_citations, c.mcp_evidence
+            )
+            if c.source_citations or c.mcp_evidence:
+                cited_concepts.add(cu)
+            for tb in c.table_bindings:
+                bound_attrs.add((cu, tb.col_name))
+                if tb.attribute_name:
+                    bound_attrs.add((cu, tb.attribute_name))
+        for en in base_ontology.enumerations:
+            enum_paths[en.enum_uri] = "PATH_B1" if en.source_table_bindings else "PATH_B2"
+
+    for cand in existing_staged:
+        if cand.status in ("PROMOTED", "DISMISSED") or cand.requires_confirmation:
+            continue
+        cu = cand.concept_uri
+        if cand.op_type == "AddConcept" or any(o.op_type == "AddConcept" for o in cand.staged_ops):
+            concept_paths[cu] = _max_gpath(concept_paths.get(cu), cand.grounding_path)
+        if cand.source_citations or cand.mcp_evidence:
+            cited_concepts.add(cu)
+        for tb in cand.table_bindings:
+            bound_attrs.add((cu, tb.col_name))
+            if tb.attribute_name:
+                bound_attrs.add((cu, tb.attribute_name))
+        for sop in cand.staged_ops:
+            if sop.op_type == "AddConcept":
+                for tb in sop.table_bindings:
+                    bound_attrs.add((sop.concept_uri, tb.col_name))
+                    if tb.attribute_name:
+                        bound_attrs.add((sop.concept_uri, tb.attribute_name))
+                if sop.source_citations or sop.mcp_evidence:
+                    cited_concepts.add(sop.concept_uri)
+            elif sop.op_type == "AddTableBinding":
+                bound_attrs.add((sop.concept_uri, sop.binding.col_name))
+                if sop.binding.attribute_name:
+                    bound_attrs.add((sop.concept_uri, sop.binding.attribute_name))
+            elif sop.op_type in ("AddSourceCitation", "AddMcpEvidence"):
+                cited_concepts.add(sop.concept_uri)
+            elif sop.op_type == "AddEnumeration":
+                ep: _GPATH = "PATH_B1" if sop.enumeration.source_table_bindings else "PATH_B2"
+                enum_paths[sop.enumeration.enum_uri] = _max_gpath(
+                    enum_paths.get(sop.enumeration.enum_uri), ep
+                )
+
+    for op in ops:
+        ot = op.op_type
+        if ot == "AddConcept":
+            cp = _concept_evidence_path(
+                op.external_mappings, op.table_bindings, op.source_citations, op.mcp_evidence
+            )
+            concept_paths[op.concept_uri] = _max_gpath(concept_paths.get(op.concept_uri), cp)
+            if op.source_citations or op.mcp_evidence:
+                cited_concepts.add(op.concept_uri)
+            for tb in op.table_bindings:
+                bound_attrs.add((op.concept_uri, tb.col_name))
+                if tb.attribute_name:
+                    bound_attrs.add((op.concept_uri, tb.attribute_name))
+        elif ot == "AddEnumeration":
+            ep = "PATH_B1" if op.enumeration.source_table_bindings else "PATH_B2"
+            enum_paths[op.enumeration.enum_uri] = _max_gpath(
+                enum_paths.get(op.enumeration.enum_uri), ep
+            )
+        elif ot == "AddTableBinding":
+            bound_attrs.add((op.concept_uri, op.binding.col_name))
+            if op.binding.attribute_name:
+                bound_attrs.add((op.concept_uri, op.binding.attribute_name))
+        elif ot in ("AddSourceCitation", "AddMcpEvidence"):
+            cited_concepts.add(op.concept_uri)
+
+    out: list[_GPATH] = []
+    for op in ops:
+        ot = op.op_type
+        if ot == "AddConcept":
+            out.append(concept_paths.get(op.concept_uri, "PATH_B2"))
+        elif ot == "AddEnumeration":
+            out.append(enum_paths.get(op.enumeration.enum_uri, "PATH_B2"))
+        elif ot == "AddEnumerationCode":
+            out.append(enum_paths.get(op.enum_uri, "PATH_B2"))
+        elif ot == "AddRelationship":
+            r = op.relationship
+            has_ev = bool(
+                (r.source_table_id and (r.source_col_name or r.source_col_names))
+                or r.standard_property_uri
+            )
+            out.append("PATH_B1" if has_ev else "PATH_B2")
+        elif ot == "AddAttribute":
+            parent_p = concept_paths.get(op.concept_uri, "PATH_B2")
+            aname = op.attribute.name
+            has_bind = (op.concept_uri, aname) in bound_attrs or op.concept_uri in cited_concepts
+            out.append("PATH_B1" if parent_p != "PATH_B2" and has_bind else "PATH_B2")
+        elif ot in ("AddTableBinding", "AddSourceCitation", "AddMcpEvidence"):
+            p_path = concept_paths.get(op.concept_uri, "PATH_B2")
+            out.append("PATH_B1" if p_path != "PATH_B2" else "PATH_B2")
+        elif ot in _PARENT_INHERIT_OPS:
+            out.append(concept_paths.get(op.concept_uri, "PATH_B2"))
+        else:
+            out.append("PATH_B2")
+    return out
 
 
 def load_grounding_receipts_index(
@@ -242,6 +392,7 @@ __all__ = [
     "_slug_key",
     "compute_overlay_sha256",
     "coord_dispatch_scout",
+    "derive_batch_grounding_paths",
     "load_grounding_receipts_index",
     "reconcile_op_grounding_receipts",
 ]

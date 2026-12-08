@@ -28,6 +28,7 @@ from tests.e2e_arbitrary_grounding._harness import (
     commit_staged_ontology,
     compute_sha256_jcs,
     compute_sha256_text,
+    fill_commit_accountability_exclusions,
     get_active_ontology_rev_id,
     ground_profile_via_mode1_rerank,
     inspect_opendv_zip,
@@ -1285,10 +1286,13 @@ def _t1_f11_04(env: IsolatedE2EEnv, api_client_factory: Any) -> None:
 
     post_receipts = read_bundle_grounding_receipts(client, "p-f11-imp", env.ws / "f11_04_post.opendv.zip")
     assert len(post_receipts) >= 1
-    post_com = client.post(
-        "/api/v1/projects/p-f11-imp/ontology/commit",
-        json={
-            "base_revision_id": get_active_ontology_rev_id(client, "p-f11-imp"),
+    post_base = get_active_ontology_rev_id(client, "p-f11-imp")
+    post_payload = fill_commit_accountability_exclusions(
+        client,
+        "p-f11-imp",
+        post_base,
+        {
+            "base_revision_id": post_base,
             "rationale": "Post-confirm steward-grounded commit.",
             "operations": [
                 {
@@ -1307,6 +1311,7 @@ def _t1_f11_04(env: IsolatedE2EEnv, api_client_factory: Any) -> None:
             ],
         },
     )
+    post_com = client.post("/api/v1/projects/p-f11-imp/ontology/commit", json=post_payload)
     assert post_com.status_code == 200, post_com.text
 
 
@@ -1643,9 +1648,11 @@ def _t1_f14_04(env: IsolatedE2EEnv, api_client_factory: Any) -> None:
     poll_run_until_settled(client, "p-f14-hum", app_r["resumed_run_id"])
     base_rev = get_active_ontology_rev_id(client, "p-f14-hum")
     tbl = client.get("/api/v1/projects/p-f14-hum/evidence/tables/index").json()[0]
-    commit_r = client.post(
-        "/api/v1/projects/p-f14-hum/ontology/commit",
-        json={
+    commit_payload = fill_commit_accountability_exclusions(
+        client,
+        "p-f14-hum",
+        base_rev,
+        {
             "base_revision_id": base_rev,
             "rationale": "Human stewardship commit.",
             "operations": [
@@ -1665,6 +1672,7 @@ def _t1_f14_04(env: IsolatedE2EEnv, api_client_factory: Any) -> None:
             ],
         },
     )
+    commit_r = client.post("/api/v1/projects/p-f14-hum/ontology/commit", json=commit_payload)
     assert commit_r.status_code == 200, commit_r.text
 
 

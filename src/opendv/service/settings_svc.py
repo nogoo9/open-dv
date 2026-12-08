@@ -387,8 +387,14 @@ def apply_project_settings_update(
 
     with project_service.project_lock(clean_pid):
         if require_no_active_lease and runtime_store is not None:
-            active_job = runtime_store.get_lease(
-                canonical_lease_key(clean_pid, "active_job_lease", None)
+            active_key = canonical_lease_key(clean_pid, "active_job_lease", None)
+            active_job = next(
+                (
+                    lease
+                    for lease in runtime_store.list_active_leases(project_id=clean_pid)
+                    if lease.lease_key == active_key
+                ),
+                None,
             )
             if active_job is not None:
                 raise OpenDVError(

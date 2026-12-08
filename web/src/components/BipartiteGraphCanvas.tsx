@@ -8,9 +8,10 @@ import {
 	type NodeProps,
 	Position,
 	ReactFlow,
+	useReactFlow,
 } from "@xyflow/react";
 import ELK, { type ElkNode } from "elkjs/lib/elk-api.js";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { type RefObject, useEffect, useMemo, useRef, useState } from "react";
 
 export type BipartiteNodeKind =
 	| "hub"
@@ -101,6 +102,7 @@ function BipartiteNodeView({ data, selected }: NodeProps<BipartiteCanvasNode>) {
 				minWidth: 148,
 				maxWidth: 210,
 				fontSize: 12,
+				cursor: data.kind === "bronze" ? "default" : undefined,
 				overflow: "hidden",
 				boxShadow: selected ? "0 0 0 2px rgba(204, 120, 92, 0.25)" : undefined,
 			}}
@@ -165,6 +167,40 @@ function fallbackGridLayout(
 	});
 }
 
+function FitViewOnLayout({
+	layoutVersion,
+	padding,
+	containerRef,
+}: {
+	layoutVersion: number;
+	padding: number;
+	containerRef: RefObject<HTMLElement | null>;
+}) {
+	const { fitView } = useReactFlow();
+	useEffect(() => {
+		if (layoutVersion <= 0) return;
+		let cancelled = false;
+		const runFit = () => {
+			if (cancelled) return;
+			const el = containerRef.current;
+			if (!el || el.clientWidth <= 0 || el.clientHeight <= 0) return;
+			void fitView({ padding, duration: 150 });
+		};
+		if (typeof requestAnimationFrame === "function") {
+			const id = requestAnimationFrame(runFit);
+			return () => {
+				cancelled = true;
+				cancelAnimationFrame(id);
+			};
+		}
+		runFit();
+		return () => {
+			cancelled = true;
+		};
+	}, [containerRef, fitView, layoutVersion, padding]);
+	return null;
+}
+
 export interface BipartiteGraphCanvasProps {
 	nodes: BipartiteCanvasNode[];
 	edges: BipartiteCanvasEdge[];
@@ -173,6 +209,8 @@ export interface BipartiteGraphCanvasProps {
 	layoutRunner?: ElkLayoutRunner;
 	height?: number;
 	ariaLabel?: string;
+	showMiniMap?: boolean;
+	fitViewPadding?: number;
 }
 
 export function BipartiteGraphCanvas({
@@ -183,11 +221,15 @@ export function BipartiteGraphCanvas({
 	layoutRunner,
 	height = 460,
 	ariaLabel = "Bipartite Schema Graph",
+	showMiniMap = true,
+	fitViewPadding = 0.2,
 }: BipartiteGraphCanvasProps) {
+	const containerRef = useRef<HTMLElement | null>(null);
 	const elkRef = useRef<InstanceType<typeof ELK> | null>(null);
 	const [laidOutNodes, setLaidOutNodes] = useState<BipartiteCanvasNode[]>(() =>
 		fallbackGridLayout(nodes),
 	);
+	const [layoutVersion, setLayoutVersion] = useState(0);
 	const [layoutError, setLayoutError] = useState<string | null>(null);
 
 	useEffect(() => {
@@ -209,7 +251,10 @@ export function BipartiteGraphCanvas({
 						}
 					: null);
 			if (!runner) {
-				if (!cancelled) setLaidOutNodes(fallbackGridLayout(nodes));
+				if (!cancelled) {
+					setLaidOutNodes(fallbackGridLayout(nodes));
+					setLayoutVersion((v) => v + 1);
+				}
 				return;
 			}
 			const elkGraph: ElkNode = {
@@ -247,12 +292,14 @@ export function BipartiteGraphCanvas({
 						},
 					})),
 				);
+				setLayoutVersion((v) => v + 1);
 			} catch (err) {
 				if (cancelled) return;
 				setLayoutError(
 					err instanceof Error ? err.message : "ELK layout failed.",
 				);
 				setLaidOutNodes(fallbackGridLayout(nodes));
+				setLayoutVersion((v) => v + 1);
 			}
 		};
 		void run();
@@ -280,6 +327,7 @@ export function BipartiteGraphCanvas({
 
 	return (
 		<section
+			ref={containerRef}
 			className="dag-canvas"
 			aria-label={ariaLabel}
 			style={{ height, width: "100%", position: "relative" }}
@@ -294,10 +342,16 @@ export function BipartiteGraphCanvas({
 				edges={edges}
 				nodeTypes={NODE_TYPES}
 				fitView
+				fitViewOptions={{ padding: fitViewPadding }}
 				nodesDraggable={false}
 				nodesConnectable={false}
 				onNodeClick={(_, node) => onSelectNode?.(node.id, node.data)}
 			>
+				<FitViewOnLayout
+					layoutVersion={layoutVersion}
+					padding={fitViewPadding}
+					containerRef={containerRef}
+				/>
 				<Background color="#d5cdc2" gap={18} size={1} />
 				<Controls
 					style={{
@@ -306,11 +360,13 @@ export function BipartiteGraphCanvas({
 						borderColor: "#33312d",
 					}}
 				/>
-				<MiniMap
-					bgColor="#181715"
-					maskColor="rgba(24, 23, 21, 0.72)"
-					nodeColor="#faf9f5"
-				/>
+				{showMiniMap && (
+					<MiniMap
+						bgColor="#181715"
+						maskColor="rgba(24, 23, 21, 0.72)"
+						nodeColor="#faf9f5"
+					/>
+				)}
 			</ReactFlow>
 		</section>
 	);

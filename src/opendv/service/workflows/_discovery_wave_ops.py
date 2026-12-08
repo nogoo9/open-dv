@@ -17,7 +17,6 @@ from opendv.models.project import (
     OntologyProposalSpec,
     OntologyWaiverSpec,
     RevisionMetadata,
-    StagedCandidateSpec,
 )
 from opendv.models.project_spi import (
     ARTIFACT_KIND_POLICIES,
@@ -34,7 +33,11 @@ from opendv.models.sources import DocumentMap, SourceSummary
 from opendv.models.wire_dtos_discovery import OntologyCommitReq
 from opendv.project.core.service import ProjectService
 from opendv.service._mcp_ports import list_all_project_artifacts
-from opendv.service._wave_doc_resolve import resolve_sealed_wave_pin, resolve_wave_from_view
+from opendv.service._wave_doc_resolve import (
+    iter_active_staged_candidates,
+    resolve_sealed_wave_pin,
+    resolve_wave_from_view,
+)
 
 _KIND_TO_PIN_ROLE: dict[ArtifactKind, str] = {
     ArtifactKind.SOURCE_PROFILE: "source_profile",
@@ -504,16 +507,7 @@ def build_ontology_commit_writes(
                         ),
                     )
                 )
-        for row in list_all_project_artifacts(
-            project_service,
-            project_id,
-            kind=ArtifactKind.STAGED_CANDIDATE,
-            is_active_only=True,
-            include_payload=True,
-        ):
-            if row.payload is None:
-                continue
-            cand = StagedCandidateSpec.model_validate(row.payload)
+        for row, cand in iter_active_staged_candidates(project_service, project_id):
             next_cand_status: Literal["PROMOTED", "DISMISSED"] | None = None
             if cand.candidate_id in committed_set:
                 next_cand_status = "PROMOTED"

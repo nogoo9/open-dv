@@ -401,7 +401,9 @@ def test_f17_t2_mcp_steward_artifact_put_wave_sealed_409_and_unknown_kind_400(
     rest_client.post(
         "/api/v1/projects/f17-seal/ontology/commit",
         json={
-            "yaml_text": build_account_ontology_yaml(),
+            "yaml_text": build_account_ontology_yaml(
+                source_id=att["source_id"], table_id=tid
+            ),
             "base_revision_id": base_rev,
             "rationale": "Commit ontology for MCP artifact_put sealed check.",
             "waive_quarantine": True,

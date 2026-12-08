@@ -412,7 +412,8 @@ export interface paths {
         /** Get Ontology Accountability */
         get: operations["get_ontology_accountability_api_v1_projects__project_id__ontology_accountability_get"];
         put?: never;
-        post?: never;
+        /** Preview Ontology Accountability */
+        post: operations["preview_ontology_accountability_api_v1_projects__project_id__ontology_accountability_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2733,25 +2734,56 @@ export interface components {
             /** Col Name */
             col_name: string;
             exclusion?: components["schemas"]["ColumnExclusionSpec"] | null;
+            /**
+             * Is Pii
+             * @default false
+             */
+            is_pii: boolean;
+            /**
+             * Logical Type
+             * @default UTF8_STRING
+             */
+            logical_type: ("FIXED_BINARY_32" | "UTF8_STRING" | "INT32" | "INT64" | "DATE32" | "TIMESTAMP_UTC_US" | "BOOLEAN" | "JSON_DOCUMENT") | components["schemas"]["DecimalType"] | components["schemas"]["ArrayType-Output"] | components["schemas"]["MapType-Output"];
             /** Mapped Concept Uris */
             mapped_concept_uris?: string[];
             /** Mapped Enum Uris */
             mapped_enum_uris?: string[];
             /** Mapped Relationship Uris */
             mapped_relationship_uris?: string[];
+            /**
+             * Nullable
+             * @default true
+             */
+            nullable: boolean;
             /** Source Id */
             source_id: string;
+            /**
+             * Sql Type
+             * @default VARCHAR
+             */
+            sql_type: string;
+            /** Staged Candidate Ids */
+            staged_candidate_ids?: string[];
             /**
              * State
              * @enum {string}
              */
-            state: "MAPPED" | "CONFIRMED_EXCLUSION" | "SUGGESTED_EXCLUSION" | "UNMAPPED";
+            state: "MAPPED" | "CONFIRMED_EXCLUSION" | "STAGED_UNACCEPTED" | "NEEDS_CONFIRMATION" | "SUGGESTED_EXCLUSION" | "UNMAPPED";
             /** Suggested Category */
             suggested_category?: ("technical_surrogate" | "system_audit_metadata") | null;
             /** Suggested Rationale */
             suggested_rationale?: string | null;
             /** Table Id */
             table_id: string;
+            /** Tentative Candidate Id */
+            tentative_candidate_id?: string | null;
+            /** Tentative Concept Uri */
+            tentative_concept_uri?: string | null;
+            tentative_match?: components["schemas"]["TentativeMatchSpec"] | null;
+            /** Tentative Ops */
+            tentative_ops?: {
+                [key: string]: unknown;
+            }[];
         };
         /**
          * ColumnAccountabilityResp
@@ -2767,6 +2799,16 @@ export interface components {
             freshness: components["schemas"]["FreshnessEnvelope"];
             /** Mapped Count */
             mapped_count: number;
+            /**
+             * Needs Confirmation Count
+             * @default 0
+             */
+            needs_confirmation_count: number;
+            /**
+             * Staged Unaccepted Count
+             * @default 0
+             */
+            staged_unaccepted_count: number;
             /** Suggested Exclusion Count */
             suggested_exclusion_count: number;
             /** Total Columns */
@@ -5421,6 +5463,20 @@ export interface components {
             surrogate_key_strategy: "reject_when_natural_exists" | "allow_with_bkcc_note";
         };
         /**
+         * OntologyAccountabilityPreviewReq
+         * @description Read-only draft preview payload for POST /ontology/accountability.
+         */
+        OntologyAccountabilityPreviewReq: {
+            /** Base Revision Id */
+            base_revision_id?: string | null;
+            /** Confirmed Exclusions */
+            confirmed_exclusions?: components["schemas"]["ColumnExclusionSpec"][];
+            /** Operations */
+            operations?: (components["schemas"]["AddConcept-Input"] | components["schemas"]["AddAttribute-Input"] | components["schemas"]["AddRelationship-Input"] | components["schemas"]["AddEnumeration"] | components["schemas"]["AddEnumerationCode"] | components["schemas"]["AddSynonym"] | components["schemas"]["AddExternalMapping-Input"] | components["schemas"]["SetParentConcept"] | components["schemas"]["SetDescription"] | components["schemas"]["SetConceptKeyAuthority"] | components["schemas"]["SetConceptGovernanceTags"] | components["schemas"]["UpdateAttributeMetadata-Input"] | components["schemas"]["AddTableBinding"] | components["schemas"]["AddSourceCitation"] | components["schemas"]["AddMcpEvidence"] | components["schemas"]["AddKeyAuthorityPattern"] | components["schemas"]["ReparentConcept"] | components["schemas"]["ClearParentConcept"] | components["schemas"]["DeleteConcept"] | components["schemas"]["RenameConcept"] | components["schemas"]["RemoveAttribute"] | components["schemas"]["RemoveExternalMapping"] | components["schemas"]["RemoveSynonym"] | components["schemas"]["DeleteRelationship"] | components["schemas"]["DeleteEnumeration"] | components["schemas"]["RemoveEnumerationCode"] | components["schemas"]["ChangeDomainNamespace"] | components["schemas"]["ReviseDescription"] | components["schemas"]["RepinExternalMapping"] | components["schemas"]["RemoveTableBinding"] | components["schemas"]["RemoveSourceCitation"] | components["schemas"]["RemoveMcpEvidence"] | components["schemas"]["RemoveKeyAuthorityPattern"] | components["schemas"]["UpdateRelationshipMetadata"] | components["schemas"]["UpdateEnumerationMetadata"] | components["schemas"]["RescoreExternalMapping-Input"])[] | null;
+            /** Yaml Text */
+            yaml_text?: string | null;
+        };
+        /**
          * OntologyBundleResp
          * @description Complete Step 5 ontology hydration bundle.
          */
@@ -5484,6 +5540,11 @@ export interface components {
             bm25_score?: number | null;
             /** Candidate Ids */
             candidate_ids?: string[];
+            /**
+             * Code Count
+             * @default 0
+             */
+            code_count: number;
             /** Description */
             description: string;
             /** Document Citations */
@@ -5498,12 +5559,20 @@ export interface components {
              * @default false
              */
             has_staged_updates: boolean;
+            /**
+             * Item Kind
+             * @default concept
+             * @enum {string}
+             */
+            item_kind: "concept" | "enumeration";
             /** Mcp Evidence */
             mcp_evidence?: components["schemas"]["ExternalMcpEvidenceRef"][];
             /** Neighbor Uris */
             neighbor_uris?: string[];
             /** Relationships */
             relationships?: components["schemas"]["ConceptRelSpec"][];
+            /** Review Flags */
+            review_flags?: ("UNMATCHED_INLINE_ATTRIBUTE" | "AMBIGUOUS_TABLE_MATCH")[];
             /** Scoped Yaml */
             scoped_yaml: string;
             /** Staged Ops */
@@ -5515,6 +5584,8 @@ export interface components {
             synonyms?: string[];
             /** Table Bindings */
             table_bindings?: components["schemas"]["TableBindingSpec"][];
+            /** Tentative Items */
+            tentative_items?: components["schemas"]["TentativeConceptItem"][];
         };
         /**
          * OntologyConceptSummary
@@ -5531,6 +5602,11 @@ export interface components {
             candidate_ids?: string[];
             /** Cluster */
             cluster: string;
+            /**
+             * Code Count
+             * @default 0
+             */
+            code_count: number;
             /** Concept Name */
             concept_name: string;
             /** Concept Uri */
@@ -5549,6 +5625,12 @@ export interface components {
             has_staged_updates: boolean;
             /** Is Locked */
             is_locked: boolean;
+            /**
+             * Item Kind
+             * @default concept
+             * @enum {string}
+             */
+            item_kind: "concept" | "enumeration";
             /** Key Tier */
             key_tier: string;
             /**
@@ -5556,8 +5638,15 @@ export interface components {
              * @enum {string}
              */
             layer: "committed" | "staged";
+            /**
+             * Pending Confirmation Count
+             * @default 0
+             */
+            pending_confirmation_count: number;
             /** Rel Count */
             rel_count: number;
+            /** Review Flags */
+            review_flags?: ("UNMATCHED_INLINE_ATTRIBUTE" | "AMBIGUOUS_TABLE_MATCH")[];
             /**
              * Source Origin
              * @enum {string}
@@ -7821,6 +7910,13 @@ export interface components {
             op_type: string;
             /** Rationale */
             rationale?: string | null;
+            /**
+             * Requires Confirmation
+             * @default false
+             */
+            requires_confirmation: boolean;
+            /** Review Flags */
+            review_flags?: ("UNMATCHED_INLINE_ATTRIBUTE" | "AMBIGUOUS_TABLE_MATCH")[];
             /** Run Id */
             run_id?: string | null;
             /** Source Citations */
@@ -7836,6 +7932,7 @@ export interface components {
             synonyms?: string[];
             /** Table Bindings */
             table_bindings?: components["schemas"]["ConceptTableBinding"][];
+            tentative_match?: components["schemas"]["TentativeMatchSpec"] | null;
         };
         /**
          * StagingViewSpec
@@ -8180,6 +8277,45 @@ export interface components {
              * @enum {string}
              */
             verification_tier: "RUNTIME_VERIFIED" | "SYNTAX_AND_CONTRACT_CHECKED";
+        };
+        /**
+         * TentativeConceptItem
+         * @description Single tentative ambiguous (r8) column candidate paired with its ops and match metadata.
+         */
+        TentativeConceptItem: {
+            /** Candidate Id */
+            candidate_id: string;
+            match: components["schemas"]["TentativeMatchSpec"];
+            /** Ops */
+            ops?: {
+                [key: string]: unknown;
+            }[];
+        };
+        /**
+         * TentativeMatchSpec
+         * @description Non-key ambiguous (r8) column match metadata awaiting steward confirmation.
+         */
+        TentativeMatchSpec: {
+            /** Col Name */
+            col_name: string;
+            /** Confidence Lower */
+            confidence_lower: number;
+            /** Confidence Point */
+            confidence_point: number;
+            /** Confidence Upper */
+            confidence_upper: number;
+            /** Review Reason */
+            review_reason: string;
+            /** Runner Ups */
+            runner_ups?: string[];
+            /** Sample Values */
+            sample_values?: string[];
+            /** Suggested Label */
+            suggested_label: string;
+            /** Suggested Target Uri */
+            suggested_target_uri?: string | null;
+            /** Table Id */
+            table_id: string;
         };
         /**
          * TrustedWorkspaceSpec
@@ -9661,6 +9797,43 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ColumnAccountabilityResp"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    preview_ontology_accountability_api_v1_projects__project_id__ontology_accountability_post: {
+        parameters: {
+            query?: {
+                wave_id?: string | null;
+            };
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OntologyAccountabilityPreviewReq"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {

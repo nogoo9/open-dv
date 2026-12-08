@@ -18,7 +18,14 @@ import {
 	formatLogicalType,
 } from "./ontologyEvidenceHelpers";
 
+import {
+	autoPrependStagedConcept,
+	canonicalJson,
+	formatReviewFlagLabel,
+} from "./ontologyQueueHelpers";
+
 export {
+	canonicalJson,
 	describeGroundingPath,
 	formatGroundingPathLabel,
 	formatKeyTierLabel,
@@ -49,22 +56,6 @@ export function statusBadgeClass(tone: ConceptStatusBadge["tone"]): string {
 		pii: "pill pill-pii",
 	};
 	return map[tone];
-}
-
-/** Deterministic sorted-keys JSON serialization for canonical op deduplication. */
-export function canonicalJson(value: unknown): string {
-	if (Array.isArray(value)) {
-		return `[${value.map((item) => canonicalJson(item)).join(",")}]`;
-	}
-	if (value !== null && typeof value === "object") {
-		const entries = Object.entries(value as Record<string, unknown>)
-			.filter(([, v]) => v !== undefined)
-			.sort(([a], [b]) => a.localeCompare(b));
-		return `{${entries
-			.map(([k, v]) => `${JSON.stringify(k)}:${canonicalJson(v)}`)
-			.join(",")}}`;
-	}
-	return JSON.stringify(value);
 }
 
 /** Filter out PROMOTED and DISMISSED staged candidates. */
@@ -143,51 +134,19 @@ export function buildNextStateWithDescriptionEdit(
 		autoPrependStaged: boolean;
 	},
 ): OntologyEditorState {
-	const { detail, editOp, autoPrependStaged } = params;
-	const seen = new Set(prev.pendingOps.map((o) => canonicalJson(o)));
-	const nextOps = [...prev.pendingOps];
-
-	if (autoPrependStaged) {
-		for (const rawOp of detail.staged_ops ?? []) {
-			const stagedOp = rawOp as unknown as OntologyDelta;
-			const key = canonicalJson(stagedOp);
-			if (!seen.has(key)) {
-				seen.add(key);
-				nextOps.push(stagedOp);
-			}
-		}
-	}
-
-	const editKey = canonicalJson(editOp);
-	if (!seen.has(editKey)) {
-		seen.add(editKey);
-		nextOps.push(editOp);
-	}
-
 	const cids = Array.from(
 		new Set([
-			...(detail.candidate_ids ?? []),
-			...(detail.summary.candidate_ids ?? []),
+			...(params.detail.candidate_ids ?? []),
+			...(params.detail.summary.candidate_ids ?? []),
 		]),
 	).filter(Boolean);
-
-	const nextCommitted = new Set(prev.committedProposalIds);
-	const nextDismissed = new Set(prev.dismissedProposalIds);
-	if (autoPrependStaged && cids.length > 0) {
-		for (const cid of cids) {
-			nextCommitted.add(cid);
-			nextDismissed.delete(cid);
-		}
-	}
-
-	return {
-		...prev,
-		draftChannel: "operations",
-		dirty: true,
-		pendingOps: nextOps,
-		committedProposalIds: [...nextCommitted],
-		dismissedProposalIds: [...nextDismissed],
-	};
+	return autoPrependStagedConcept({
+		prev,
+		stagedOps: params.detail.staged_ops ?? [],
+		stagedCandidateIds: cids,
+		appendOps: [params.editOp],
+		autoPrependStaged: params.autoPrependStaged,
+	});
 }
 
 export function findPendingConceptDescription(
@@ -470,6 +429,11 @@ export function ConceptAttributeInspector({
 				<span className="pill" title={detail.summary.key_tier}>
 					{formatKeyTierLabel(detail.summary.key_tier)}
 				</span>
+				{(detail.summary.review_flags ?? []).map((flag) => (
+					<span key={flag} className="pill pill-warn">
+						{formatReviewFlagLabel(flag)}
+					</span>
+				))}
 			</div>
 
 			<div className="card-subtle stack-xs">
@@ -551,7 +515,13 @@ export function ConceptAttributeInspector({
 										</td>
 										<td data-label="Source Bindings">
 											{linked.length === 0 ? (
-												<span className="text-xs text-muted">—</span>
+												<span className="text-xs text-muted">
+													{(detail.summary.review_flags ?? []).includes(
+														"UNMATCHED_INLINE_ATTRIBUTE",
+													)
+														? "No Source Column Bound"
+														: "—"}
+												</span>
 											) : (
 												<div className="row gap-sm">
 													{linked.map((b) => (

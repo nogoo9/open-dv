@@ -326,7 +326,13 @@ def copy_public_am_file(
     return dst
 
 
-def build_account_ontology_yaml(*, version: str = "1.0.0", extra_concept: str | None = None) -> str:
+def build_account_ontology_yaml(
+    *,
+    version: str = "1.0.0",
+    extra_concept: str | None = None,
+    source_id: str | None = None,
+    table_id: str | None = None,
+) -> str:
     """Build a minimal valid GraphA YAML string for `create_csv_fixture` accounts."""
     import yaml
 
@@ -362,6 +368,21 @@ def build_account_ontology_yaml(*, version: str = "1.0.0", extra_concept: str | 
                     "nullable": False,
                 },
             ],
+            **(
+                {
+                    "table_bindings": [
+                        {
+                            "source_id": source_id,
+                            "table_id": table_id,
+                            "col_name": col_name,
+                            "attribute_name": col_name,
+                        }
+                        for col_name in ("account_id", "account_name", "status")
+                    ]
+                }
+                if source_id and table_id
+                else {}
+            ),
         }
     ]
     if extra_concept:

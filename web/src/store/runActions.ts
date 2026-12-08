@@ -204,14 +204,16 @@ export function createRunHelpers<S extends RunSlice>(acc: StoreAccessor<S>) {
 		void Promise.all([
 			api.getProject(pid),
 			api.getOntologyGlossary(pid).catch(() => null),
+			api.getOntologyBundle(pid).catch(() => null),
 			api.getVaultStatus(pid).catch(() => null),
 		])
-			.then(([p, gl, vs]) =>
+			.then(([p, gl, ob, vs]) =>
 				acc.set(
 					(cur) =>
 						({
 							activeProject: p,
 							glossaryState: gl ?? cur.glossaryState,
+							ontologyBundle: ob ?? cur.ontologyBundle,
 							vaultStatus: vs ?? cur.vaultStatus,
 							latestFreshness: vs?.freshness ?? cur.latestFreshness,
 							visibilityRefreshTick: cur.visibilityRefreshTick + 1,

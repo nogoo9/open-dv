@@ -286,12 +286,22 @@ def test_projection_emits_patient_attributes_bindings_and_fk_relationship() -> N
         for op in proj.suggested_deltas
         if op.op_type == "AddAttribute"
     }
+    tent_attrs = {
+        (op.concept_uri, op.attribute.name): op.attribute
+        for grp in proj.tentative_deltas
+        for op in grp.ops
+        if op.op_type == "AddAttribute"
+    }
+    all_attrs = {**add_attrs, **tent_attrs}
     assert ("urn:opendv:ehr:Patient", "patient_id") in add_attrs
     assert add_attrs[("urn:opendv:ehr:Patient", "patient_id")].is_pii is False
-    assert ("urn:opendv:ehr:Patient", "ssn") in add_attrs
-    assert add_attrs[("urn:opendv:ehr:Patient", "ssn")].is_pii is True
-    assert ("urn:opendv:ehr:Patient", "email") in add_attrs
-    assert add_attrs[("urn:opendv:ehr:Patient", "email")].is_pii is True
+    assert ("urn:opendv:ehr:Patient", "ssn") in all_attrs
+    assert all_attrs[("urn:opendv:ehr:Patient", "ssn")].is_pii is True
+    assert ("urn:opendv:ehr:Patient", "email") in all_attrs
+    assert all_attrs[("urn:opendv:ehr:Patient", "email")].is_pii is True
+    for grp in proj.tentative_deltas:
+        if grp.tentative_match.col_name in ("ssn", "email"):
+            assert grp.tentative_match.sample_values == []
     assert any(
         op.op_type == "AddRelationship"
         and op.relationship.target_concept_uri == "urn:opendv:ehr:Patient"

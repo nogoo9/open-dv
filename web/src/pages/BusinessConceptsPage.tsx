@@ -67,6 +67,11 @@ export function BusinessConceptsPage() {
 		"Steward-reviewed ontology updates in Stage 2",
 	);
 	const [problem, setProblem] = useState<ProblemDetails | null>(null);
+	const [pendingGroundingWaiver, setPendingGroundingWaiver] = useState<{
+		conceptUris: string[];
+		messages: string[];
+	} | null>(null);
+	const [waiverRationale, setWaiverRationale] = useState("");
 
 	const switchTab = (tab: ConceptsTab) => {
 		if (!pid) return;
@@ -132,9 +137,16 @@ export function BusinessConceptsPage() {
 	};
 
 	const unsavedCount = countUnsavedOntologyEdits(ontologyState);
+	const hasUnsavedChanges =
+		unsavedCount > 0 ||
+		(ontologyState.draftChannel === "yaml_text" &&
+			ontologyState.yamlText.trim().length > 0);
 
-	const validateAndCommit = async () => {
-		if (!pid || busy || unsavedCount === 0) return;
+	const validateAndCommit = async (waiverOverride?: {
+		conceptUris: string[];
+		rationale: string;
+	}) => {
+		if (!pid || busy || !hasUnsavedChanges) return;
 		const baseRev =
 			proj?.active_ontology_rev_id ??
 			ontologyState.base_revision_id ??
@@ -142,13 +154,18 @@ export function BusinessConceptsPage() {
 		setBusy(true);
 		setProblem(null);
 		try {
+			const draftPayload =
+				ontologyState.draftChannel === "yaml_text"
+					? { yaml_text: ontologyState.yamlText }
+					: { operations: ontologyState.pendingOps };
 			const valReq: OntologyValidateReq = {
 				base_revision_id: baseRev,
-				operations: ontologyState.pendingOps,
+				...draftPayload,
 				confirmed_exclusions: ontologyState.confirmedExclusions,
 			};
 			const val = await api.validateOntology(pid, valReq);
 			if (!val.valid) {
+				setPendingGroundingWaiver(null);
 				setProblem({
 					type: "urn:opendv:error:verification-gate-failed",
 					title: "Ontology Validation Failed",
@@ -169,19 +186,48 @@ export function BusinessConceptsPage() {
 				});
 				return;
 			}
+			const groundingWarns = (val.diagnostics ?? []).filter(
+				(d) => d.rule_id === "ONT-GROUNDING",
+			);
+			if (groundingWarns.length > 0 && !waiverOverride) {
+				const conceptUris = Array.from(
+					new Set(
+						groundingWarns
+							.map((d) => d.concept_uri ?? d.entity_name)
+							.filter((u): u is string => Boolean(u)),
+					),
+				);
+				setPendingGroundingWaiver({
+					conceptUris,
+					messages: groundingWarns.map((d) => d.message),
+				});
+				return;
+			}
 			const commitReq: OntologyCommitReq = {
 				base_revision_id: baseRev,
-				operations: ontologyState.pendingOps,
+				...draftPayload,
 				committed_proposal_ids: ontologyState.committedProposalIds,
 				dismissed_proposal_ids: ontologyState.dismissedProposalIds,
 				confirmed_exclusions: ontologyState.confirmedExclusions,
 				rationale: rationale.trim() || "Steward ontology commit",
 				waive_quarantine: false,
-				low_confidence_grounding_waiver: false,
+				low_confidence_grounding_waiver: Boolean(waiverOverride),
+				...(waiverOverride
+					? {
+							low_confidence_waiver_concepts: waiverOverride.conceptUris,
+							grounding_rationale: waiverOverride.rationale,
+						}
+					: {}),
 			};
 			const rev = await api.commitOntology(pid, commitReq);
-			const nextProj = await api.getProject(pid);
+			const [nextProj, nextBundle] = await Promise.all([
+				api.getProject(pid),
+				api.getOntologyBundle(pid).catch(() => null),
+			]);
 			setActiveProject(nextProj);
+			if (nextBundle) useProjectStore.setState({ ontologyBundle: nextBundle });
+			setPendingGroundingWaiver(null);
+			setWaiverRationale("");
 			updateOntologyState({
 				...createInitialOntologyState(),
 				base_revision_id: rev.revision_id,
@@ -281,14 +327,18 @@ export function BusinessConceptsPage() {
 				onJumpToHolds={() => switchTab("holds")}
 			/>
 
-			{unsavedCount > 0 && (
+			{hasUnsavedChanges && (
 				<div
 					className="callout-amber row-between"
 					style={{ flexWrap: "wrap", gap: 8 }}
 				>
 					<span className="text-sm">
-						<strong>{unsavedCount} unsaved edit(s)</strong> pending validation
-						and commit.
+						<strong>
+							{unsavedCount > 0
+								? `${unsavedCount} unsaved edit(s)`
+								: "Unsaved YAML edits"}
+						</strong>{" "}
+						pending validation and commit.
 					</span>
 					<div className="row">
 						<input
@@ -306,6 +356,58 @@ export function BusinessConceptsPage() {
 						>
 							Validate &amp; Save
 						</button>
+					</div>
+				</div>
+			)}
+
+			{pendingGroundingWaiver && (
+				<div className="banner banner-warn stack-sm" role="alert">
+					<div>
+						<strong>
+							Low-Confidence Grounding Waiver Required (ONT-GROUNDING):
+						</strong>{" "}
+						{pendingGroundingWaiver.messages.join("; ")}
+					</div>
+					<input
+						type="text"
+						className="input"
+						aria-label="Grounding waiver rationale"
+						placeholder="Provide Steward grounding waiver rationale (min 20 characters)..."
+						value={waiverRationale}
+						onChange={(e) => setWaiverRationale(e.target.value)}
+					/>
+					<div className="row-between">
+						<span className="text-xs text-muted">
+							{waiverRationale.trim().length >= 20
+								? `Ready to waive ${pendingGroundingWaiver.conceptUris.length} concept(s).`
+								: `Enter at least 20 characters (${waiverRationale.trim().length}/20).`}
+						</span>
+						<div className="row gap-sm">
+							<button
+								type="button"
+								className="btn btn-primary btn-sm"
+								disabled={busy || waiverRationale.trim().length < 20}
+								onClick={() =>
+									void validateAndCommit({
+										conceptUris: pendingGroundingWaiver.conceptUris,
+										rationale: waiverRationale.trim(),
+									})
+								}
+							>
+								Confirm Grounding Waiver &amp; Save
+							</button>
+							<button
+								type="button"
+								className="btn btn-sm"
+								disabled={busy}
+								onClick={() => {
+									setPendingGroundingWaiver(null);
+									setWaiverRationale("");
+								}}
+							>
+								Cancel
+							</button>
+						</div>
 					</div>
 				</div>
 			)}
@@ -390,7 +492,13 @@ export function BusinessConceptsPage() {
 				</div>
 			)}
 
-			<ColumnAccountabilityPanel projectId={pid} />
+			<ColumnAccountabilityPanel
+				projectId={pid}
+				onValidateAndSave={() => {
+					setAccountabilityDrawerOpen(false);
+					void validateAndCommit();
+				}}
+			/>
 
 			<AskFiboDrawer
 				open={fiboOpen}

@@ -78,7 +78,9 @@ def test_f15_t1_six_new_project_wave_lease_verify_routes(
         rest_client.post(
             "/api/v1/projects/f15-routes/ontology/commit",
             json={
-                "yaml_text": build_account_ontology_yaml(),
+                "yaml_text": build_account_ontology_yaml(
+                    source_id=att["source_id"], table_id=tid
+                ),
                 "base_revision_id": base_rev,
                 "rationale": "Commit account ontology for REST route testing.",
                 "waive_quarantine": True,
@@ -143,7 +145,9 @@ def test_f15_t1_vault_build_seal_true_seals_wave_on_completion(
             client.post(
                 "/api/v1/projects/f15-vseal/ontology/commit",
                 json={
-                    "yaml_text": build_account_ontology_yaml(),
+                    "yaml_text": build_account_ontology_yaml(
+                        source_id=att["source_id"], table_id=tid
+                    ),
                     "base_revision_id": base_rev,
                     "rationale": "Commit account ontology for vault build seal test.",
                     "waive_quarantine": True,
@@ -264,8 +268,13 @@ def test_f16_t1_cli_wave_and_seal_flags_across_workflows(
         ["source", "attach", "--project", "f16-w", "--kind", "csv", "--uri", str(csv_path), "--wave", "wave-1"]
     )
     assert att.returncode == 0
+    with loopback_server(e2e_ws) as srv, srv.client() as c:
+        tid = c.get("/api/v1/projects/f16-w/evidence/tables/index").json()[0]["table_id"]
     ont_file = e2e_ws.workspace / "ont.yaml"
-    ont_file.write_text(build_account_ontology_yaml(), encoding="utf-8")
+    ont_file.write_text(
+        build_account_ontology_yaml(source_id=att.data["source_id"], table_id=tid),
+        encoding="utf-8",
+    )
     assert (
         cli_fast(
             [
@@ -286,8 +295,6 @@ def test_f16_t1_cli_wave_and_seal_flags_across_workflows(
         ).returncode
         == 0
     )
-    with loopback_server(e2e_ws) as srv, srv.client() as c:
-        tid = c.get("/api/v1/projects/f16-w/evidence/tables/index").json()[0]["table_id"]
     agy = write_fake_agy_bin(
         e2e_ws.root / "agy_f16w",
         draft_ir=build_account_draft_ir_dict("f16-w", att.data["source_id"], tid),

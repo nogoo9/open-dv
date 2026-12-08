@@ -139,10 +139,18 @@ def test_f6_t2_04_attach_drift_invalidates_cert(e2e_ws, cli_fast, monkeypatch):
 
 def test_f6_t2_05_ont_commit_drift_invalidates_cert(e2e_ws, cli_fast, monkeypatch):
     """Ontology drift invalidates verify/seal."""
-    _cert(e2e_ws, cli_fast, monkeypatch, "w6-oc")
+    info = _cert(e2e_ws, cli_fast, monkeypatch, "w6-oc")
     rev = _ok(cli_fast, "project show --project w6-oc")["active_ontology_rev_id"]
     y2 = e2e_ws.workspace / "w6_oc.yaml"
-    y2.write_text(build_account_ontology_yaml(version="1.1.0", extra_concept="Portfolio"), encoding="utf-8")
+    y2.write_text(
+        build_account_ontology_yaml(
+            version="1.1.0",
+            extra_concept="Portfolio",
+            source_id=info["source_id"],
+            table_id=info["table_id"],
+        ),
+        encoding="utf-8",
+    )
     _ok(cli_fast, f"ontology commit --project w6-oc --base-revision {rev} --waive-quarantine --yaml", str(y2), "--rationale", "Steward waived additive Portfolio for drift")
     assert _api(e2e_ws, "post", "w6-oc", "/vault/verify").status_code == 422
     s = _api(e2e_ws, "post", "w6-oc", "/waves/wave-1/seal")

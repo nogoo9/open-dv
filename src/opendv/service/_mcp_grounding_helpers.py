@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+import uuid
 from collections.abc import Mapping, Sequence
 from collections.abc import Set as AbstractSet
 
@@ -19,15 +21,22 @@ from opendv.models.grounding_ext import (
     SidecarMatchReport,
 )
 from opendv.models.grounding_packets import ContainmentDiagnostics
+from opendv.models.json_hasher import sha256_jcs
 from opendv.models.modeling_preferences import PkContainmentOverlap
 from opendv.models.ontology import GraphAOntology
 from opendv.models.project import (
     ConceptMemorySpec,
     EvolutionLockSpec,
     ProjectSettingsSnapshot,
+    RevisionMetadata,
 )
-from opendv.models.project_spi import ArtifactKind, ProjectView
+from opendv.models.project_spi import (
+    ArtifactKind,
+    ArtifactWriteOp,
+    ProjectView,
+)
 from opendv.models.sources import SourceProfile, TableProfile
+from opendv.models.wire_dtos_discovery import ClientAdditiveOp
 from opendv.project.core.service import ProjectService
 from opendv.project.spi import RuntimeCoordinationStore
 from opendv.service._glossary_store import (
@@ -36,10 +45,12 @@ from opendv.service._glossary_store import (
 )
 from opendv.service._mcp_ports import (
     Bm25MatcherPort,
+    commit_project_artifacts,
     latest_artifact_payload,
     list_all_project_artifacts,
     load_source_profiles_for_wave,
 )
+from opendv.service._wave_doc_resolve import iter_active_staged_candidates
 from opendv.service.secrets import KeyringSecretStore
 from opendv.service.workflows._containment_projection import get_or_compute_project_containment
 from opendv.service.workflows._ontology_knowledge_ctx import build_reference_knowledge_source
@@ -326,10 +337,83 @@ def build_clean_cluster_descriptions(
     return descriptions_by_table, sidecar_summary
 
 
+def chunk_additive_ops(
+    wrapped_ops: Sequence[ClientAdditiveOp],
+    *,
+    max_payload_bytes: int,
+) -> list[list[ClientAdditiveOp]]:
+    """Partition additive ops into serialized JSON chunks bounded by max_payload_bytes."""
+    target_bytes = min(max_payload_bytes, max(1024, max_payload_bytes - 2048))
+    chunks: list[list[ClientAdditiveOp]] = []
+    cur_chunk: list[ClientAdditiveOp] = []
+    cur_bytes = 2
+    for op in wrapped_ops:
+        item_bytes = len(
+            json.dumps(op.model_dump(mode="json"), default=str, separators=(",", ":")).encode(
+                "utf-8"
+            )
+        )
+        added_bytes = item_bytes + (1 if cur_chunk else 0)
+        if cur_chunk and (cur_bytes + added_bytes) > target_bytes:
+            chunks.append(cur_chunk)
+            cur_chunk = [op]
+            cur_bytes = 2 + item_bytes
+        else:
+            cur_chunk.append(op)
+            cur_bytes += added_bytes
+    if cur_chunk:
+        chunks.append(cur_chunk)
+    return chunks
+
+
+def supersede_prior_staged_candidates(
+    project_service: ProjectService,
+    project_id: str,
+    *,
+    run_id: str,
+    wave_id: str | None,
+    expected_lease_epoch: int | None = None,
+) -> int:
+    """Dismiss uncommitted STAGED_CANDIDATE rows from earlier runs before staging a new run."""
+    write_ops: list[ArtifactWriteOp] = []
+    for row, cand in iter_active_staged_candidates(project_service, project_id):
+        if cand.status in ("PROMOTED", "DISMISSED") or cand.run_id == run_id:
+            continue
+        updated = cand.model_copy(update={"status": "DISMISSED"})
+        payload = updated.model_dump(mode="json")
+        rev_id = f"cand-{cand.candidate_id}-superseded-{uuid.uuid4().hex[:6]}"
+        write_ops.append(
+            ArtifactWriteOp(
+                revision_id=rev_id,
+                kind=ArtifactKind.STAGED_CANDIDATE,
+                key=cand.candidate_id,
+                wave_id=wave_id,
+                run_id=run_id,
+                parent_rev_id=row.revision_id,
+                content_sha256=sha256_jcs(payload),
+                payload=payload,
+                metadata=RevisionMetadata(
+                    actor="system",
+                    reason=f"Superseded by Stage 2 discovery run {run_id}",
+                ),
+            )
+        )
+    if write_ops:
+        commit_project_artifacts(
+            project_service,
+            project_id,
+            run_id=run_id,
+            writes=write_ops,
+            expected_lease_epoch=expected_lease_epoch,
+        )
+    return len(write_ops)
+
+
 __all__ = [
     "_hydrate_project_state",
     "_parse_steward_notes",
     "build_clean_cluster_descriptions",
+    "chunk_additive_ops",
     "load_active_concept_memories",
     "load_catalog_bundles_from_port",
     "load_project_evolution_locks",
@@ -337,4 +421,5 @@ __all__ = [
     "resolve_active_base_source",
     "resolve_active_glossary_labels",
     "resolve_latest_pinned_glossary",
+    "supersede_prior_staged_candidates",
 ]

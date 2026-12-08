@@ -782,7 +782,7 @@ describe("Stage 2 Glossary, Holds, CodeMirror Guard & Telemetry", () => {
 		const split = panelM.container.querySelector(".glossary-split");
 		expect(split?.getAttribute("data-mobile-view")).toBe("visual");
 		const yamlPane = panelM.container.querySelector(".glossary-pane-yaml");
-		expect(yamlPane?.className).toContain("glossary-pane-hidden-mobile");
+		expect(yamlPane?.className).toContain("glossary-pane-hidden");
 
 		// Clicking Line 3 -> jumps to line 3 and switches mobile view to YAML
 		const jumpLineBtn = findBtn(panelM.container, "Line 3");
@@ -790,13 +790,163 @@ describe("Stage 2 Glossary, Holds, CodeMirror Guard & Telemetry", () => {
 		flushSync(() => jumpLineBtn?.click());
 		expect(split?.getAttribute("data-mobile-view")).toBe("yaml");
 		const visualPane = panelM.container.querySelector(".glossary-pane-visual");
-		expect(visualPane?.className).toContain("glossary-pane-hidden-mobile");
+		expect(visualPane?.className).toContain("glossary-pane-hidden");
 		expect(
 			panelM.container
 				.querySelector('[data-editor-mode="fallback"]')
 				?.getAttribute("data-jump-line"),
 		).toBe("3");
 		panelM.unmount();
+	});
+
+	test("<DraftGlossaryPanel> shows bootstrap busy copy, syncs Live Preview immediately on bootstrap/reject, preserves unsaved same-SHA edits, and warns feedback is required", async () => {
+		const sampleYaml1 = [
+			"version: 1",
+			"terms:",
+			"  Custodian:",
+			"    kind: entity",
+			"    label: Custodian",
+			"  Trade:",
+			"    kind: event",
+			"    label: Trade",
+			"  Currency:",
+			"    kind: code",
+			"    label: Currency",
+		].join("\n");
+		const sampleYaml2 = [
+			"version: 1",
+			"terms:",
+			"  Account:",
+			"    kind: entity",
+			"    label: Account",
+		].join("\n");
+
+		let resolveBootstrap!: () => void;
+		globalThis.fetch = (async (input: RequestInfo | URL) => {
+			const url = typeof input === "string" ? input : input.toString();
+			if (url.includes("/ontology/glossary/bootstrap")) {
+				await new Promise<void>((r) => {
+					resolveBootstrap = r;
+				});
+				return new Response(
+					JSON.stringify({
+						status: "DRAFT_PENDING",
+						provenance: "none",
+						draft_kind: "draft",
+						draft_sha256: "sha-boot-1",
+						draft_yaml: sampleYaml1,
+						patch_operations: [],
+						freshness: mkFreshness(),
+					}),
+				);
+			}
+			return new Response("{}");
+		}) as unknown as typeof fetch;
+
+		let currentGlossary: OntologyGlossaryResp = {
+			status: "EMPTY",
+			provenance: "none",
+			freshness: mkFreshness(),
+		};
+		const emptyPanel = mount(
+			createElement(DraftGlossaryPanel, {
+				projectId: "custody-arb",
+				glossary: currentGlossary,
+				onUpdated: async () => {
+					currentGlossary = {
+						status: "DRAFT_PENDING",
+						provenance: "none",
+						draft_kind: "draft",
+						draft_sha256: "sha-boot-1",
+						draft_yaml: sampleYaml1,
+						patch_operations: [],
+						freshness: mkFreshness(),
+					};
+				},
+			}),
+		);
+		const bootBtn = findBtn(emptyPanel.container, "Bootstrap Glossary Draft");
+		expect(bootBtn).toBeTruthy();
+		flushSync(() => bootBtn?.click());
+		expect(emptyPanel.container.textContent).toContain(
+			"Bootstrapping Glossary Draft…",
+		);
+		resolveBootstrap();
+		await flush(20);
+
+		emptyPanel.rerender(
+			createElement(DraftGlossaryPanel, {
+				projectId: "custody-arb",
+				glossary: currentGlossary,
+				onUpdated: async () => {},
+			}),
+		);
+		expect(emptyPanel.container.textContent).toContain("3 terms");
+		expect(emptyPanel.container.textContent).not.toContain("0 terms");
+
+		const rejectInput = emptyPanel.container.querySelector(
+			'input[aria-label="Rejection feedback"]',
+		) as unknown as HTMLInputElement;
+		expect(rejectInput?.getAttribute("placeholder")).toBe(
+			"Required: describe what to change in this draft...",
+		);
+
+		const ta = emptyPanel.container.querySelector(
+			'textarea[aria-label="Draft glossary YAML"]',
+		) as unknown as HTMLTextAreaElement;
+		expect(ta).toBeTruthy();
+		const unsavedEdit = `${sampleYaml1}\n# unsaved comment`;
+		flushSync(() => setCtrlVal(ta, unsavedEdit));
+
+		// Identical-SHA refresh keeps unsaved user edits intact
+		emptyPanel.rerender(
+			createElement(DraftGlossaryPanel, {
+				projectId: "custody-arb",
+				glossary: {
+					...currentGlossary,
+					freshness: { ...mkFreshness(), elapsed_ms: 99 },
+				},
+				onUpdated: async () => {},
+			}),
+		);
+		const taAfterSameSha = emptyPanel.container.querySelector(
+			'textarea[aria-label="Draft glossary YAML"]',
+		) as unknown as HTMLTextAreaElement;
+		expect(taAfterSameSha.value).toBe(unsavedEdit);
+
+		// Filter + then Reject regeneration (new draft_sha256) updates immediately and resets filter
+		const searchInput = emptyPanel.container.querySelector(
+			'input[aria-label="Filter glossary terms"]',
+		) as unknown as HTMLInputElement;
+		flushSync(() => setCtrlVal(searchInput, "Custodian"));
+		expect(
+			emptyPanel.container.querySelectorAll("article[data-card-kind]").length,
+		).toBe(1);
+
+		emptyPanel.rerender(
+			createElement(DraftGlossaryPanel, {
+				projectId: "custody-arb",
+				glossary: {
+					status: "DRAFT_PENDING",
+					provenance: "none",
+					draft_kind: "draft",
+					draft_sha256: "sha-regen-2",
+					draft_yaml: sampleYaml2,
+					patch_operations: [],
+					freshness: mkFreshness(),
+				},
+				onUpdated: async () => {},
+			}),
+		);
+		expect(emptyPanel.container.textContent).toContain("1 terms");
+		expect(
+			(
+				emptyPanel.container.querySelector(
+					'input[aria-label="Filter glossary terms"]',
+				) as unknown as HTMLInputElement
+			).value,
+		).toBe("");
+		emptyPanel.unmount();
 	});
 
 	test("<YamlCodeEditor> HappyDOM guard renders fallback textarea/pre, handles jumpToLine, Escape isolation, and Ctrl+S save", () => {

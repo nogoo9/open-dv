@@ -11,6 +11,7 @@ import {
 } from "./BipartiteGraphCanvas";
 import {
 	formatCardinalityLabel,
+	formatKeyTierLabel,
 	formatLogicalType,
 	shortUriLabel,
 } from "./ontologyEvidenceHelpers";
@@ -196,7 +197,11 @@ export function ConnectedConceptsPanel({
 export function buildFocusedConceptGraphSlice(
 	detail: OntologyConceptDetailResp,
 	conceptNameMap?: Record<string, string>,
-): { nodes: BipartiteCanvasNode[]; edges: BipartiteCanvasEdge[] } {
+): {
+	nodes: BipartiteCanvasNode[];
+	edges: BipartiteCanvasEdge[];
+	truncated: boolean;
+} {
 	const selfUri = detail.summary.concept_uri;
 	const nodes: BipartiteCanvasNode[] = [
 		{
@@ -207,19 +212,25 @@ export function buildFocusedConceptGraphSlice(
 				label: detail.summary.concept_name,
 				iri: selfUri,
 				kind: detail.summary.is_locked ? "concept_locked" : "concept_default",
-				badge: detail.summary.key_tier,
+				badge: detail.summary.key_tier
+					? formatKeyTierLabel(detail.summary.key_tier)
+					: undefined,
 			},
 		},
 	];
 	const edges: BipartiteCanvasEdge[] = [];
 	const addedNeighborUris = new Set<string>();
+	let truncated = false;
 
 	for (const rel of detail.relationships ?? []) {
-		if (addedNeighborUris.size >= 30) break;
 		const isOut = rel.direction === "outgoing";
 		const otherUri = isOut ? rel.target_concept_uri : rel.source_concept_uri;
 		if (!otherUri || otherUri === selfUri) continue;
 		if (!addedNeighborUris.has(otherUri)) {
+			if (addedNeighborUris.size >= 30) {
+				truncated = true;
+				continue;
+			}
 			addedNeighborUris.add(otherUri);
 			nodes.push({
 				id: otherUri,
@@ -242,8 +253,11 @@ export function buildFocusedConceptGraphSlice(
 	}
 
 	for (const uri of detail.neighbor_uris ?? []) {
-		if (addedNeighborUris.size >= 30) break;
 		if (!uri || uri === selfUri || addedNeighborUris.has(uri)) continue;
+		if (addedNeighborUris.size >= 30) {
+			truncated = true;
+			break;
+		}
 		addedNeighborUris.add(uri);
 		nodes.push({
 			id: uri,
@@ -268,6 +282,7 @@ export function buildFocusedConceptGraphSlice(
 		if (!cols.includes(b.col_name)) cols.push(b.col_name);
 		byTable.set(b.table_id, cols);
 	}
+	if (byTable.size > 28) truncated = true;
 	for (const [tableId, cols] of Array.from(byTable.entries()).slice(0, 28)) {
 		const tid = `tbl:${tableId}`;
 		const firstCol = cols[0] ?? "";
@@ -290,11 +305,13 @@ export function buildFocusedConceptGraphSlice(
 		});
 	}
 
+	if (nodes.length > 60) truncated = true;
 	const keptNodes = nodes.slice(0, 60);
 	const keptIds = new Set(keptNodes.map((n) => n.id));
 	return {
 		nodes: keptNodes,
 		edges: edges.filter((e) => keptIds.has(e.source) && keptIds.has(e.target)),
+		truncated,
 	};
 }
 
@@ -318,11 +335,16 @@ export function FocusedConceptGraphPanel({
 		<div className="stack-sm">
 			<div className="row-between">
 				<strong className="text-sm">
-					1-Hop Neighborhood Graph (≤ 60 nodes)
+					Connected Concepts &amp; Source Tables
 				</strong>
-				<span className="pill">
-					{graphSlice.nodes.length} nodes · {graphSlice.edges.length} edges
-				</span>
+				<div className="row gap-sm">
+					{graphSlice.truncated && (
+						<span className="pill pill-warn">Showing first 60 nodes</span>
+					)}
+					<span className="pill">
+						{graphSlice.nodes.length} nodes · {graphSlice.edges.length} edges
+					</span>
+				</div>
 			</div>
 			<BipartiteGraphCanvas
 				nodes={graphSlice.nodes}
@@ -333,6 +355,8 @@ export function FocusedConceptGraphPanel({
 				}}
 				ariaLabel="Focused Concept 1-Hop Neighborhood"
 				height={420}
+				showMiniMap={false}
+				fitViewPadding={0.22}
 			/>
 		</div>
 	);

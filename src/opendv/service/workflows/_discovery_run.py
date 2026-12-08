@@ -13,6 +13,7 @@ from opendv.agents import (
     load_agent_pack_with_config,
 )
 from opendv.grounding.providers.fibo.loader import FiboPackQueryAdapter
+from opendv.models.diagnostics import ClarificationQuestion
 from opendv.models.errors import ErrorCode, OpenDVError
 from opendv.models.events import RunCheckpointRecord
 from opendv.models.policy import STEP4_DEFAULT_BUDGET, HarnessBudget
@@ -474,9 +475,10 @@ class DiscoveryRunHelper:
             post_pin_digest: str | None = None
             ref_pack_id: str | None = None
             ref_pack_sha: str | None = None
+            phase_b_questions: list[ClarificationQuestion] = []
             if eff_phase_b:
                 try:
-                    post_pin_digest, ref_pack_id, ref_pack_sha = (
+                    post_pin_digest, ref_pack_id, ref_pack_sha, phase_b_questions = (
                         await run_phase_b_grounding_snapshot(
                             project_service=self._project,
                             project_id=project_id,
@@ -611,7 +613,12 @@ class DiscoveryRunHelper:
             lease_released = hold_coord.lease_released_by_hold
 
             filtered_questions, hold_resume_payload = build_final_hold_inputs(
-                parsed_out, checkpoint, eff_mode, eff_answers, eff_wave_id
+                parsed_out,
+                checkpoint,
+                eff_mode,
+                eff_answers,
+                eff_wave_id,
+                extra_questions=phase_b_questions if parsed_out is None else (),
             )
             final_state, lease_released = await asyncio.to_thread(
                 finalize_discovery_turn_records,

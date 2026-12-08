@@ -271,10 +271,18 @@ def test_f8_t1_03_untargeted_ont_commit_and_build_open_wave2(
     e2e_ws: Any, cli_fast: Any, monkeypatch: Any
 ) -> None:
     """Untargeted ontology commit and vault build auto-open wave-2."""
-    _cert(e2e_ws, cli_fast, monkeypatch, "w8-ont", seal=True)
+    info = _cert(e2e_ws, cli_fast, monkeypatch, "w8-ont", seal=True)
     rev = _ok(cli_fast, "project show --project w8-ont")["active_ontology_rev_id"]
     y2 = e2e_ws.workspace / "ont_v1_1.yaml"
-    y2.write_text(build_account_ontology_yaml(version="1.1.0", extra_concept="Portfolio"), encoding="utf-8")
+    y2.write_text(
+        build_account_ontology_yaml(
+            version="1.1.0",
+            extra_concept="Portfolio",
+            source_id=info["source_id"],
+            table_id=info["table_id"],
+        ),
+        encoding="utf-8",
+    )
     _ok(cli_fast, f"ontology commit --project w8-ont --base-revision {rev} --waive-quarantine --yaml", str(y2), "--rationale", "Steward waived additive Portfolio for W2")
     assert _ok(cli_fast, "project show --project w8-ont")["open_wave_id"] == "wave-2"
 

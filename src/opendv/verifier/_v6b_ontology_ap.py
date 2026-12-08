@@ -281,18 +281,31 @@ def lint_ontology_antipatterns(
                 is_seq_metric = bool(
                     SEQ_COL_RE.search(tb.col_name) or METRIC_COL_RE.search(tb.col_name)
                 )
+                is_code_col = bool(
+                    re.search(
+                        r"(?i)(?:_code|_status|_type|_tier|_grade|_category)$",
+                        tb.col_name,
+                    )
+                )
+                is_small_unique_entity = bool(c.external_mappings) or (
+                    not is_code_col
+                    and tp is not None
+                    and tp.row_count_est <= 25
+                    and cp is not None
+                    and (
+                        cp.shape_stats.distinct_ratio >= 0.99
+                        if cp.shape_stats is not None
+                        else cp.distinct_count_est >= tp.row_count_est
+                    )
+                )
                 is_small_lookup = (
-                    cp is not None
+                    not is_small_unique_entity
+                    and cp is not None
                     and cp.distinct_count_est <= 50
                     and not cp.is_pk
                     and len(c.attributes) <= 2
                     and (
-                        bool(
-                            re.search(
-                                r"(?i)(?:_code|_status|_type|_tier|_grade|_category)$",
-                                tb.col_name,
-                            )
-                        )
+                        is_code_col
                         or (tp is not None and tp.row_count_est > cp.distinct_count_est)
                     )
                 )

@@ -5,6 +5,7 @@ import type {
 	OntologyConceptDetailResp,
 	OntologyConceptSummary,
 	ProblemDetails,
+	TentativeConceptItem,
 } from "../api/openapi";
 import { useProjectStore } from "../store/projectStore";
 import {
@@ -15,23 +16,19 @@ import {
 	opTargetsAttribute,
 	statusBadgeClass,
 } from "./ConceptAttributeInspector";
+import { AttrFlagBadges } from "./ConnectedConceptsPanel";
+import { ExtractedEvidenceInspectorPane } from "./ExtractedEvidenceInspectorPane";
+import { buildConceptNameMap } from "./ontologyEvidenceHelpers";
 import {
-	AttrFlagBadges,
-	ConceptAttributesList,
-	ConnectedConceptsPanel,
-} from "./ConnectedConceptsPanel";
-import { EvidencePreviewPane } from "./EvidencePreviewPane";
-import {
-	buildConceptNameMap,
-	describeGroundingPath,
-	formatOpSummary,
-	formatOpTooltip,
-} from "./ontologyEvidenceHelpers";
+	formatConfidenceTierLabel,
+	formatReviewFlagLabel,
+} from "./ontologyQueueHelpers";
 
 export interface ExtractedEvidenceTreeProps {
 	projectId: string;
 	items: OntologyConceptSummary[];
-	totalCount: number;
+	readyCount: number;
+	needsConfirmCount: number;
 	offset: number;
 	hasMore: boolean;
 	staging: boolean;
@@ -46,12 +43,23 @@ export interface ExtractedEvidenceTreeProps {
 		item: OntologyConceptSummary,
 		detail: OntologyConceptDetailResp | null,
 	) => void;
+	onUndoConcept: (
+		item: OntologyConceptSummary,
+		detail: OntologyConceptDetailResp | null,
+	) => void;
+	onConfirmTentative: (
+		item: TentativeConceptItem,
+		detail: OntologyConceptDetailResp,
+	) => void;
+	onDismissTentative: (item: TentativeConceptItem) => void;
+	onUndoTentative: (item: TentativeConceptItem) => void;
 }
 
 export function ExtractedEvidenceTree({
 	projectId,
 	items,
-	totalCount,
+	readyCount,
+	needsConfirmCount,
 	offset,
 	hasMore,
 	staging,
@@ -60,6 +68,10 @@ export function ExtractedEvidenceTree({
 	onAcceptAllGrounded,
 	onAcceptConcept,
 	onDismissConcept,
+	onUndoConcept,
+	onConfirmTentative,
+	onDismissTentative,
+	onUndoTentative,
 }: ExtractedEvidenceTreeProps) {
 	const refreshTick = useProjectStore((s) => s.visibilityRefreshTick);
 	const ontologyState = useProjectStore((s) => s.ontologyState);
@@ -226,35 +238,31 @@ export function ExtractedEvidenceTree({
 
 	const committedSet = new Set(ontologyState.committedProposalIds);
 	const dismissedSet = new Set(ontologyState.dismissedProposalIds);
-	const allBindings = selectedDetail?.table_bindings ?? [];
-	const relevantBindings = selectedAttr
-		? allBindings.filter((b) => b.attribute_name === selectedAttr.name)
-		: allBindings;
-	const shownBindings =
-		relevantBindings.length > 0 ? relevantBindings : allBindings;
-	const citations = selectedDetail?.document_citations ?? [];
-	const selectedAttrs = selectedDetail?.attributes ?? [];
 	const conceptNameMap = useMemo(
 		() => buildConceptNameMap(items, detailCache),
 		[items, detailCache],
 	);
-	const groundingInfo = selectedDetail
-		? describeGroundingPath(selectedDetail.grounding_path)
-		: null;
 
 	return (
 		<div className="split-grid">
 			<section className="panel stack-sm">
-				<div className="row-between">
-					<h2 className="h2-serif">Staged Extraction Inbox ({totalCount})</h2>
-					<button
-						type="button"
-						className="btn btn-primary btn-sm"
-						disabled={staging || items.length === 0}
-						onClick={onAcceptAllGrounded}
-					>
-						{staging ? "Queuing..." : "Accept All Grounded"}
-					</button>
+				<div className="row-between" style={{ flexWrap: "wrap", gap: 8 }}>
+					<h2 className="h2-serif">Staged Extraction Inbox ({items.length})</h2>
+					<div className="row gap-sm">
+						{needsConfirmCount > 0 && (
+							<span className="text-xs text-muted">
+								{needsConfirmCount} item(s) need individual confirmation
+							</span>
+						)}
+						<button
+							type="button"
+							className="btn btn-primary btn-sm"
+							disabled={staging || readyCount === 0}
+							onClick={onAcceptAllGrounded}
+						>
+							{staging ? "Queuing..." : `Accept All Ready (${readyCount})`}
+						</button>
+					</div>
 				</div>
 
 				{items.length === 0 ? (
@@ -266,11 +274,16 @@ export function ExtractedEvidenceTree({
 						{items.map((item) => {
 							const expanded = expandedUris.has(item.concept_uri);
 							const cached = detailCache[item.concept_uri] ?? null;
-							const cids = item.candidate_ids?.length
+							const groundedCids = item.candidate_ids?.length
 								? item.candidate_ids
 								: (cached?.candidate_ids ?? []);
-							const accepted = cids.some((id) => committedSet.has(id));
-							const dismissed = cids.some((id) => dismissedSet.has(id));
+							const accepted =
+								groundedCids.length > 0 &&
+								groundedCids.every((id) => committedSet.has(id));
+							const dismissed =
+								groundedCids.length > 0 &&
+								groundedCids.every((id) => dismissedSet.has(id));
+							const isEnum = (item.item_kind ?? "concept") === "enumeration";
 							const badges = deriveConceptStatusBadges(item, ontologyState);
 							const attrs = cached?.attributes ?? [];
 
@@ -312,9 +325,19 @@ export function ExtractedEvidenceTree({
 											</button>
 										</div>
 										<div className="row gap-sm">
+											{isEnum && (
+												<span className="pill pill-sal">
+													Code List / Reference Table
+												</span>
+											)}
+											{isEnum && (
+												<span className="pill">
+													{item.code_count ?? 0} code(s)
+												</span>
+											)}
 											<span className="pill">{item.source_origin}</span>
 											<span className="pill pill-warn">
-												{item.confidence_tier ?? "NEEDS_REVIEW"}
+												{formatConfidenceTierLabel(item.confidence_tier)}
 											</span>
 										</div>
 									</div>
@@ -323,6 +346,11 @@ export function ExtractedEvidenceTree({
 										{badges.map((b) => (
 											<span key={b.label} className={statusBadgeClass(b.tone)}>
 												{b.label}
+											</span>
+										))}
+										{(item.review_flags ?? []).map((flag) => (
+											<span key={flag} className="pill pill-warn">
+												{formatReviewFlagLabel(flag)}
 											</span>
 										))}
 									</div>
@@ -348,6 +376,16 @@ export function ExtractedEvidenceTree({
 											>
 												{dismissed ? "Queued Dismiss" : "Dismiss"}
 											</button>
+											{(accepted || dismissed) && (
+												<button
+													type="button"
+													className="btn btn-sm btn-ghost"
+													disabled={staging}
+													onClick={() => onUndoConcept(item, cached)}
+												>
+													Undo
+												</button>
+											)}
 										</div>
 									</div>
 
@@ -421,7 +459,7 @@ export function ExtractedEvidenceTree({
 					</button>
 					<span className="text-xs text-muted">
 						{items.length ? offset + 1 : 0}–{offset + items.length} /{" "}
-						{totalCount}
+						{items.length}
 					</span>
 					<button
 						type="button"
@@ -434,234 +472,28 @@ export function ExtractedEvidenceTree({
 				</div>
 			</section>
 
-			<section className="panel stack-md">
-				<div className="row-between">
-					<div>
-						<h2 className="h2-serif">
-							{selectedDetail
-								? selectedAttr
-									? `${selectedDetail.summary.concept_name} · ${selectedAttr.name}`
-									: selectedDetail.summary.concept_name
-								: "Evidence Inspector"}
-						</h2>
-						{selectedDetail && (
-							<div className="mono text-xs text-muted">
-								{selectedDetail.summary.concept_uri}
-							</div>
-						)}
-					</div>
-					{selectedDetail && (
-						<div className="row gap-sm">
-							{deriveConceptStatusBadges(
-								selectedDetail.summary,
-								ontologyState,
-							).map((b) => (
-								<span key={b.label} className={statusBadgeClass(b.tone)}>
-									{b.label}
-								</span>
-							))}
-						</div>
-					)}
-				</div>
-
-				{detailProblem && (
-					<div className="banner banner-danger" role="alert">
-						{detailProblem.detail}
-					</div>
-				)}
-
-				{selectedDetail ? (
-					<div className="stack-md">
-						<div
-							className="card-subtle stack-sm"
-							aria-label="Original Source Evidence"
-						>
-							<h3 className="text-sm font-semibold" style={{ margin: 0 }}>
-								Original Source Evidence
-							</h3>
-							<p className="text-sm" style={{ margin: 0 }}>
-								{(selectedAttr
-									? selectedAttr.description
-									: selectedDetail.description) ||
-									"No source description extracted."}
-							</p>
-
-							<div className="stack-xs">
-								<strong className="text-xs text-muted">
-									Matched Source Table / Column Bindings
-								</strong>
-								{shownBindings.length === 0 ? (
-									<span className="text-sm text-muted">
-										No table/column bindings recorded.
-									</span>
-								) : (
-									<div className="row gap-sm">
-										{shownBindings.map((b) => (
-											<span
-												key={`${b.source_id}-${b.table_id}-${b.col_name}-${b.attribute_name ?? ""}`}
-												className="pill mono"
-											>
-												{b.table_id}.{b.col_name}
-												{b.attribute_name ? ` → ${b.attribute_name}` : ""}
-											</span>
-										))}
-									</div>
-								)}
-							</div>
-
-							{!selectedAttr && (
-								<>
-									<ConceptAttributesList
-										attributes={selectedAttrs}
-										onSelectAttribute={(attrName) =>
-											setSelectedConceptAndAttr(
-												selectedDetail.summary.concept_uri,
-												attrName,
-											)
-										}
-									/>
-
-									<ConnectedConceptsPanel
-										detail={selectedDetail}
-										conceptNameMap={conceptNameMap}
-										onSelectConcept={(uri) => {
-											ensureDetail(uri);
-											setSelectedConceptAndAttr(uri, null);
-										}}
-									/>
-								</>
-							)}
-
-							<div className="stack-xs">
-								<strong className="text-xs text-muted">
-									Proposed Extraction Operations
-								</strong>
-								{(selectedDetail.staged_ops ?? []).length === 0 ? (
-									<span className="text-sm text-muted">
-										No staged operations on this candidate.
-									</span>
-								) : (
-									<div className="row gap-sm" style={{ flexWrap: "wrap" }}>
-										{(selectedDetail.staged_ops ?? []).map((op, idx) => (
-											<span
-												key={`${idx}-${String(op.op_type ?? "op")}`}
-												className="pill mono"
-												title={formatOpTooltip(op)}
-											>
-												{formatOpSummary(op)}
-											</span>
-										))}
-									</div>
-								)}
-							</div>
-
-							<div className="stack-xs">
-								<strong className="text-xs text-muted">
-									Grounding Metadata
-								</strong>
-								<div className="row gap-sm" style={{ flexWrap: "wrap" }}>
-									{groundingInfo && (
-										<span
-											className={statusBadgeClass(groundingInfo.tone)}
-											title={groundingInfo.tooltip}
-										>
-											{groundingInfo.label}
-										</span>
-									)}
-									{selectedDetail.bm25_score != null && (
-										<span className="pill mono">
-											BM25: {selectedDetail.bm25_score.toFixed(3)}
-										</span>
-									)}
-									{(selectedDetail.external_mappings ?? []).map((m) => (
-										<span key={m.standard_uri} className="pill pill-sal mono">
-											{m.standard_uri} ({m.confidence})
-										</span>
-									))}
-								</div>
-								{(selectedDetail.mcp_evidence ?? []).map((ev) => (
-									<div key={ev.receipt_id} className="banner text-sm">
-										<strong className="mono">
-											{ev.server_id}/{ev.tool_name}:
-										</strong>{" "}
-										{ev.masked_excerpt}
-									</div>
-								))}
-							</div>
-
-							{citations.length > 0 && (
-								<div className="stack-xs">
-									<strong className="text-xs text-muted">
-										Verbatim Quoted Passages
-									</strong>
-									<div className="row">
-										{citations.map((cit) => (
-											<button
-												key={`${cit.doc_id}-${cit.page_number}-${cit.verbatim_quote.slice(0, 12)}`}
-												type="button"
-												className="btn btn-cite"
-												onClick={() => setActiveCitation(cit)}
-											>
-												{cit.doc_id} p.{cit.page_number}
-											</button>
-										))}
-									</div>
-									<EvidencePreviewPane
-										projectId={projectId}
-										citation={activeCitation}
-									/>
-								</div>
-							)}
-						</div>
-
-						<div
-							className="card-cream stack-sm"
-							style={{ borderLeft: "3px solid var(--primary)" }}
-							aria-label="Steward-Edited Description"
-						>
-							<div className="row-between">
-								<h3 className="text-sm font-semibold" style={{ margin: 0 }}>
-									Steward-Edited Description
-								</h3>
-								{pendingDesc && (
-									<span className="pill pill-pii">Unsaved Edit</span>
-								)}
-							</div>
-							<label className="field-col">
-								<span className="field-label">
-									{selectedAttr
-										? `Attribute Description (${selectedAttr.name})`
-										: "Concept Description"}
-								</span>
-								<textarea
-									rows={3}
-									className="textarea"
-									placeholder="Provide a Steward-approved definition..."
-									value={draftDesc}
-									onChange={(e) => setDraftDesc(e.target.value)}
-								/>
-							</label>
-							<div className="row-end">
-								<button
-									type="button"
-									className="btn btn-primary btn-sm"
-									disabled={!draftDesc.trim()}
-									onClick={queueStewardDescription}
-								>
-									{selectedAttr
-										? "Queue Attribute Description Edit"
-										: "Queue Description Edit"}
-								</button>
-							</div>
-						</div>
-					</div>
-				) : (
-					<p className="text-sm text-muted">
-						Select a staged concept or attribute to verify its source bindings,
-						grounding metadata, and quoted document evidence.
-					</p>
-				)}
-			</section>
+			<ExtractedEvidenceInspectorPane
+				projectId={projectId}
+				selectedDetail={selectedDetail}
+				selectedAttr={selectedAttr}
+				ontologyState={ontologyState}
+				detailProblem={detailProblem}
+				conceptNameMap={conceptNameMap}
+				activeCitation={activeCitation}
+				onSelectCitation={setActiveCitation}
+				pendingDesc={pendingDesc}
+				draftDesc={draftDesc}
+				onChangeDraftDesc={setDraftDesc}
+				onQueueStewardDescription={queueStewardDescription}
+				staging={staging}
+				onSelectConceptAndAttr={(uri, attrName) => {
+					ensureDetail(uri);
+					setSelectedConceptAndAttr(uri, attrName);
+				}}
+				onConfirmTentative={onConfirmTentative}
+				onDismissTentative={onDismissTentative}
+				onUndoTentative={onUndoTentative}
+			/>
 		</div>
 	);
 }

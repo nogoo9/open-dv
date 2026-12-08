@@ -332,6 +332,67 @@ def read_bundle_grounding_receipts(
     return [json.loads(line)["payload"] for line in raw.splitlines() if line.strip()]
 
 
+def fill_commit_accountability_exclusions(
+    client: Any,
+    project_id: str,
+    base_rev: str | None,
+    payload: dict[str, Any],
+) -> dict[str, Any]:
+    """Populate `confirmed_exclusions` via POST /ontology/accountability so E2E commits pass."""
+    acc_resp = client.post(
+        f"/api/v1/projects/{project_id}/ontology/accountability",
+        json={
+            "base_revision_id": base_rev,
+            "operations": payload.get("operations"),
+            "yaml_text": payload.get("yaml_text"),
+        },
+    )
+    if acc_resp.status_code == 200:
+        acc = acc_resp.json()
+        if not acc.get("commit_allowed", True):
+            confirmed_exclusions: list[dict[str, Any]] = list(
+                payload.get("confirmed_exclusions") or []
+            )
+            seen_excl: set[tuple[str, str, str]] = {
+                (e["source_id"], e["table_id"], e["col_name"])
+                for e in confirmed_exclusions
+            }
+            for entry in acc.get("entries", []):
+                key = (entry["source_id"], entry["table_id"], entry["col_name"])
+                if key in seen_excl:
+                    continue
+                state = entry.get("state")
+                if state == "SUGGESTED_EXCLUSION":
+                    seen_excl.add(key)
+                    confirmed_exclusions.append(
+                        {
+                            "source_id": entry["source_id"],
+                            "table_id": entry["table_id"],
+                            "col_name": entry["col_name"],
+                            "category": entry.get("suggested_category")
+                            or "technical_surrogate",
+                            "rationale": entry.get("suggested_rationale")
+                            or "Steward confirmed system exclusion in E2E harness.",
+                            "confirmed_by": "human",
+                        }
+                    )
+                elif state in ("UNMAPPED", "NEEDS_CONFIRMATION", "STAGED_UNACCEPTED"):
+                    seen_excl.add(key)
+                    confirmed_exclusions.append(
+                        {
+                            "source_id": entry["source_id"],
+                            "table_id": entry["table_id"],
+                            "col_name": entry["col_name"],
+                            "category": "user_excluded",
+                            "rationale": "Steward confirmed non-modeled column exclusion in E2E harness.",
+                            "confirmed_by": "human",
+                        }
+                    )
+            if confirmed_exclusions:
+                payload["confirmed_exclusions"] = confirmed_exclusions
+    return payload
+
+
 def commit_staged_ontology(
     client: Any,
     project_id: str,
@@ -510,6 +571,9 @@ def commit_staged_ontology(
             assert synth_ops, f"No proposals, staged concepts, or tables to commit for {project_id}"
             payload["operations"] = synth_ops
             payload["waive_quarantine"] = True
+
+    if expected_status == 200:
+        fill_commit_accountability_exclusions(client, project_id, base_rev, payload)
 
     resp = client.post(f"/api/v1/projects/{project_id}/ontology/commit", json=payload)
     if expected_status is not None:

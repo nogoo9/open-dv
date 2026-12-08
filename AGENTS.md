@@ -66,6 +66,7 @@ Provided all Immutable Outcomes and verification gates pass, contributors may fr
 | :---: | :--- | :--- |
 | **P0** | [`docs/designs/SITEMAP.md`](docs/designs/SITEMAP.md) | Canonical EGM design sitemap indexing V2 active specs, historical docs, and `.dev/docs` scratch routing. |
 | **P0** | [`.agents/rules/release-version-and-tagging.md`](.agents/rules/release-version-and-tagging.md) | Code-only release version & `CHANGELOG.md` parity checklist (`pyproject.toml`, `opendv.__version__`, `web/package.json`, `README.md:1`, `CHANGELOG.md`), website-only no-bump policy (`apps/opendv-website/`), optional `Releases` blog posts, and annotated `vX.Y.Z` GitHub Release tagging. |
+| **P0** | [`.agents/rules/testing-strategy-and-hygiene.md`](.agents/rules/testing-strategy-and-hygiene.md) | 4-layer offline testing pyramid, DV 2.0 invariant-first verification, strict IO/env/provider-only mock boundary, canonical test commands, and mandatory post-big-implementation test consolidation prompt. |
 | **P0** | [`docs/designs/v2-clean-sheet-architecture.md`](docs/designs/v2-clean-sheet-architecture.md) | Authoritative clean-sheet V2 specification: 5-layer DAG (with [`docs/designs/project-state-component.md`](docs/designs/project-state-component.md) for Layer-2 `ProjectStore`, `36` `ErrorCode`s, `72` CLI subcommands, and unified stdio MCP). |
 | **P0** | [`docs/designs/app-e2e-experience-redesign.md`](docs/designs/app-e2e-experience-redesign.md) · [`v2-workbench-ui-design.md`](docs/designs/v2-workbench-ui-design.md) & [`DESIGN.md`](DESIGN.md) | Canonical Claude-aligned WCAG 2.1 AA design system (`#faf9f5`, `#cc785c`, `#57554f`, `#8f442d`, `5-Zone` `Z0–Z4`, 4-tab topbar, `Project Hub`, `4-Stage` UI, `/guide`). |
 | **P0** | [`docs/29-discovery-grounding-and-evolution-scenarios.md`](docs/29-discovery-grounding-and-evolution-scenarios.md) | Canonical 9-Scenario Discovery, Grounding & Multi-Wave Matrix (`SCEN-01..09`), Path A/B1/B2 rules, privacy containment & parity rules. |
@@ -109,6 +110,8 @@ Provided all Immutable Outcomes and verification gates pass, contributors may fr
 ## 6. Essential Conformance, Verification & Testing Commands
 
 Run from `open-dv/` before concluding any task:
+
+> Follow [`.agents/rules/testing-strategy-and-hygiene.md`](.agents/rules/testing-strategy-and-hygiene.md) when organizing, writing, or running tests (zero internal mocks; IO/env/provider boundary only; proactively prompt for a test-consolidation pass after every big implementation).
 
 ```bash
 # 1. Verify environment & unified CLI contracts

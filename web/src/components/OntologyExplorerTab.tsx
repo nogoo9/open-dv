@@ -19,6 +19,7 @@ import { FocusedConceptGraphPanel } from "./ConnectedConceptsPanel";
 import { EvidencePreviewPane } from "./EvidencePreviewPane";
 import { YamlCodeEditor } from "./YamlCodeEditor";
 import { buildConceptNameMap } from "./ontologyEvidenceHelpers";
+import { formatReviewFlagLabel } from "./ontologyQueueHelpers";
 
 export type InspectorTab = "overview" | "bindings" | "graph" | "yaml" | "edit";
 
@@ -185,7 +186,12 @@ export function OntologyExplorerTab({
 	}, [pageData]);
 
 	const conceptNameMap = useMemo(() => buildConceptNameMap(items), [items]);
-	const clusters = Object.entries(pageData?.page.facets?.cluster ?? {});
+	const clusters = Object.entries(pageData?.page?.facets?.cluster ?? {});
+	const isEnumeration =
+		(detail?.summary?.item_kind ?? "concept") === "enumeration";
+	useEffect(() => {
+		if (isEnumeration && tab === "edit") setTab("overview");
+	}, [isEnumeration, tab]);
 	const detailBadges = detail
 		? deriveConceptStatusBadges(detail.summary, ontologyState)
 		: [];
@@ -267,7 +273,7 @@ export function OntologyExplorerTab({
 								setCluster("");
 							}}
 						>
-							All ({pageData?.page.total ?? 0})
+							All ({pageData?.page?.total ?? 0})
 						</button>
 						{clusters.map(([cname, cnt]) => (
 							<button
@@ -309,6 +315,16 @@ export function OntologyExplorerTab({
 												{b.label}
 											</span>
 										))}
+										{(c.item_kind ?? "concept") === "enumeration" && (
+											<span className="pill pill-sal">
+												Code List / Reference Table
+											</span>
+										)}
+										{(c.review_flags ?? []).map((flag) => (
+											<span key={flag} className="pill pill-warn">
+												{formatReviewFlagLabel(flag)}
+											</span>
+										))}
 										{c.is_locked && (
 											<span className="pill pill-sal">Locked</span>
 										)}
@@ -317,7 +333,9 @@ export function OntologyExplorerTab({
 										<span className="mono">{c.grounding_source}</span>
 										<span>·</span>
 										<span>
-											{c.attr_count} attr · {c.binding_count} bind
+											{(c.item_kind ?? "concept") === "enumeration"
+												? `${c.code_count ?? 0} codes · ${c.binding_count} bind`
+												: `${c.attr_count} attr · ${c.binding_count} bind`}
 										</span>
 									</div>
 								</button>
@@ -339,12 +357,12 @@ export function OntologyExplorerTab({
 						</button>
 						<span className="text-xs text-muted">
 							{items.length ? offset + 1 : 0}–{offset + items.length} /{" "}
-							{pageData?.page.total ?? 0}
+							{pageData?.page?.total ?? 0}
 						</span>
 						<button
 							type="button"
 							className="btn btn-sm"
-							disabled={!pageData?.page.has_more}
+							disabled={!pageData?.page?.has_more}
 							onClick={() => setOffset(offset + 50)}
 						>
 							Next
@@ -363,6 +381,11 @@ export function OntologyExplorerTab({
 									</div>
 								</div>
 								<div className="row gap-sm">
+									{isEnumeration && (
+										<span className="pill pill-sal">
+											Code List / Reference Table
+										</span>
+									)}
 									{detailBadges.map((b) => (
 										<span key={b.label} className={statusBadgeClass(b.tone)}>
 											{b.label}
@@ -388,7 +411,7 @@ export function OntologyExplorerTab({
 										["bindings", "Bindings & Citations"],
 										["graph", "Focused Concept Graph"],
 										["yaml", "YAML Slice"],
-										["edit", "Edit"],
+										...(isEnumeration ? [] : ([["edit", "Edit"]] as const)),
 									] as const
 								).map(([id, label]) => (
 									<button

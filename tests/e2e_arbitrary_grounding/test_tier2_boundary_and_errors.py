@@ -1195,7 +1195,7 @@ def _t2_f15_01(env: IsolatedE2EEnv, api_client_factory: Any) -> None:
     _init_proj(client, "p-f15-2mb")
     _attach(client, "p-f15-2mb", kind="sqlite", uri=str(nw.sqlite_path))
     boot = client.post("/api/v1/projects/p-f15-2mb/ontology/glossary/bootstrap", json={"mode": "cold_start"}).json()
-    over_2mb = write_oversized_glossary_yaml(env.ws / "over_2mb.yaml", target_bytes=2 * 1024 * 1024 + 256)
+    over_2mb = write_oversized_glossary_yaml(env.ws / "over_2mb.yaml", target_bytes=8 * 1024 * 1024 + 256)
     r = client.post(
         "/api/v1/projects/p-f15-2mb/ontology/glossary/approve",
         json={
@@ -1209,7 +1209,7 @@ def _t2_f15_01(env: IsolatedE2EEnv, api_client_factory: Any) -> None:
 
 def _t2_f15_02(env: IsolatedE2EEnv, api_client_factory: Any) -> None:
     client, _, _ = api_client_factory()
-    over_2mb = write_oversized_glossary_yaml(env.ws / "http_2mb.yaml", target_bytes=2 * 1024 * 1024 + 256)
+    over_2mb = write_oversized_glossary_yaml(env.ws / "http_2mb.yaml", target_bytes=8 * 1024 * 1024 + 256)
     req = json.loads(build_fibo_ground_request(env.ws / "fibo").read_text(encoding="utf-8"))
     r = client.post(
         "/api/v1/ontology/ground",

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 import urllib.parse
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 
 from pydantic import BaseModel
 
@@ -103,25 +103,37 @@ def _merge_attributes(
     return merged
 
 
-def _merge_governance(
-    cur: CanonicalBusinessConcept,
+def merge_governance_fields(
+    cur_tags: Sequence[str],
+    cur_constraints: Mapping[str, str | list[str]],
     extra_tags: Sequence[str],
-    extra_constraints: dict[str, str | list[str]],
+    extra_constraints: Mapping[str, str | list[str]],
 ) -> tuple[list[str], dict[str, str | list[str]]]:
-    merged_tags = list(dict.fromkeys([*cur.governance_tags, *extra_tags]))
-    merged_constraints = dict(cur.governance_constraints)
+    """Merge governance tags and constraints preserving ordered uniqueness."""
+    merged_tags = list(dict.fromkeys([*cur_tags, *extra_tags]))
+    merged_constraints: dict[str, str | list[str]] = {
+        k: (list(v) if isinstance(v, list) else v) for k, v in cur_constraints.items()
+    }
     for k, v in extra_constraints.items():
         if k not in merged_constraints:
             merged_constraints[k] = list(v) if isinstance(v, list) else v
             continue
         prev_v = merged_constraints[k]
-        if isinstance(prev_v, list) and isinstance(v, list):
-            merged_constraints[k] = list(dict.fromkeys([*prev_v, *v]))
-        elif isinstance(prev_v, list) and isinstance(v, str):
-            merged_constraints[k] = list(dict.fromkeys([*prev_v, v]))
-        elif isinstance(prev_v, str) and isinstance(v, list):
-            merged_constraints[k] = list(dict.fromkeys([prev_v, *v]))
+        if isinstance(prev_v, list) or isinstance(v, list):
+            p_list = prev_v if isinstance(prev_v, list) else [prev_v]
+            v_list = v if isinstance(v, list) else [v]
+            merged_constraints[k] = list(dict.fromkeys([*p_list, *v_list]))
     return merged_tags, merged_constraints
+
+
+def _merge_governance(
+    cur: CanonicalBusinessConcept,
+    extra_tags: Sequence[str],
+    extra_constraints: dict[str, str | list[str]],
+) -> tuple[list[str], dict[str, str | list[str]]]:
+    return merge_governance_fields(
+        cur.governance_tags, cur.governance_constraints, extra_tags, extra_constraints
+    )
 
 
 def _resolve_concept_idx(
@@ -194,6 +206,15 @@ def _fold_non_concept_op(
             enums.append(en)
         return
 
+    if op.op_type == "AddEnumerationCode":
+        if op.enum_uri in enum_by_uri:
+            e_idx = enum_by_uri[op.enum_uri]
+            cur_e = enums[e_idx]
+            enums[e_idx] = cur_e.model_copy(
+                update={"codes": {**cur_e.codes, op.code: op.description}}
+            )
+        return
+
     raw_uri = getattr(op, "concept_uri", None)
     if not isinstance(raw_uri, str):
         return
@@ -237,6 +258,36 @@ def _fold_non_concept_op(
         concepts[idx] = cur.model_copy(
             update={"source_citations": dedupe_models(cur.source_citations, [op.citation])}
         )
+    elif op.op_type == "AddSynonym":
+        if op.synonym and op.synonym not in cur.synonyms:
+            concepts[idx] = cur.model_copy(update={"synonyms": [*cur.synonyms, op.synonym]})
+    elif op.op_type == "AddExternalMapping":
+        by_std = {m.standard_uri: i for i, m in enumerate(cur.external_mappings)}
+        new_maps = list(cur.external_mappings)
+        if op.mapping.standard_uri in by_std:
+            new_maps[by_std[op.mapping.standard_uri]] = op.mapping
+        else:
+            new_maps.append(op.mapping)
+        concepts[idx] = cur.model_copy(update={"external_mappings": new_maps})
+    elif op.op_type == "AddMcpEvidence":
+        concepts[idx] = cur.model_copy(
+            update={"mcp_evidence": dedupe_models(cur.mcp_evidence, [op.evidence])}
+        )
+    elif op.op_type == "SetConceptKeyAuthority":
+        concepts[idx] = cur.model_copy(
+            update={
+                "key_authority_tier": op.key_authority_tier,
+                "bkcc_default": op.bkcc_default,
+            }
+        )
+    elif op.op_type == "AddKeyAuthorityPattern":
+        concepts[idx] = cur.model_copy(
+            update={
+                "key_authority_patterns": dedupe_models(cur.key_authority_patterns, [op.pattern])
+            }
+        )
+    elif op.op_type == "SetParentConcept":
+        concepts[idx] = cur.model_copy(update={"parent_concept_uri": op.parent_concept_uri})
 
 
 def merge_staged_candidates(
@@ -260,7 +311,7 @@ def merge_staged_candidates(
     active_cands: list[StagedCandidateSpec] = []
     for raw_p in revs:
         cand = StagedCandidateSpec.model_validate(raw_p)
-        if cand.status in ("PROMOTED", "DISMISSED"):
+        if cand.status in ("PROMOTED", "DISMISSED") or cand.requires_confirmation:
             continue
         if run_id is not None and cand.run_id != run_id:
             continue
@@ -365,9 +416,14 @@ def merge_staged_candidates(
     )
 
 
+fold_non_concept_op = _fold_non_concept_op
+
+
 __all__ = [
     "active_payloads",
     "dedupe_models",
+    "fold_non_concept_op",
+    "merge_governance_fields",
     "merge_staged_candidates",
     "safe_staged_uri",
     "sanitize_export_mappings",

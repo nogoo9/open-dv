@@ -15,9 +15,10 @@ from opendv.models.diagnostics import (
 )
 from opendv.models.grounding_ext import GlossaryPatchOp
 from opendv.models.ontology import ColumnExclusionSpec, ExternalMapping
-from opendv.models.project import DbtSqlDialect
+from opendv.models.ontology_deltas import OntologyDelta
+from opendv.models.project import DbtSqlDialect, ReviewFlagKind, TentativeMatchSpec
 from opendv.models.sources import TableIndexEntry
-from opendv.models.vault_ir import format_portable_logical_type
+from opendv.models.vault_ir import PortableLogicalType, format_portable_logical_type
 
 OntologyGroundingSource = Literal["fibo", "glossary", "inferred", "mixed"]
 SourceOriginKind = Literal["structured", "unstructured", "mixed"]
@@ -130,19 +131,38 @@ class OntologyGlossaryResp(StrictModel):
     draft_merged_preview_yaml: str | None = None
 
 
+ColumnAccountabilityState = Literal[
+    "MAPPED",
+    "CONFIRMED_EXCLUSION",
+    "STAGED_UNACCEPTED",
+    "NEEDS_CONFIRMATION",
+    "SUGGESTED_EXCLUSION",
+    "UNMAPPED",
+]
+
+
 class ColumnAccountabilityEntry(StrictModel):
     """Per-column Stage 2 mapping and exclusion accountability status."""
 
     source_id: str
     table_id: str
     col_name: str
-    state: Literal["MAPPED", "CONFIRMED_EXCLUSION", "SUGGESTED_EXCLUSION", "UNMAPPED"]
+    state: ColumnAccountabilityState
+    sql_type: str = "VARCHAR"
+    logical_type: PortableLogicalType = "UTF8_STRING"
+    nullable: bool = True
+    is_pii: bool = False
     mapped_concept_uris: list[str] = Field(default_factory=list)
     mapped_relationship_uris: list[str] = Field(default_factory=list)
     mapped_enum_uris: list[str] = Field(default_factory=list)
     suggested_category: Literal["technical_surrogate", "system_audit_metadata"] | None = None
     suggested_rationale: str | None = None
     exclusion: ColumnExclusionSpec | None = None
+    staged_candidate_ids: list[str] = Field(default_factory=list)
+    tentative_candidate_id: str | None = None
+    tentative_concept_uri: str | None = None
+    tentative_ops: list[dict[str, Any]] = Field(default_factory=list)
+    tentative_match: TentativeMatchSpec | None = None
 
 
 class ColumnAccountabilityResp(StrictModel):
@@ -153,9 +173,26 @@ class ColumnAccountabilityResp(StrictModel):
     total_columns: int = Field(ge=0)
     mapped_count: int = Field(ge=0)
     confirmed_exclusion_count: int = Field(ge=0)
+    staged_unaccepted_count: int = Field(default=0, ge=0)
+    needs_confirmation_count: int = Field(default=0, ge=0)
     suggested_exclusion_count: int = Field(ge=0)
     unmapped_count: int = Field(ge=0)
     entries: list[ColumnAccountabilityEntry] = Field(default_factory=list)
+
+
+class OntologyAccountabilityPreviewReq(StrictModel):
+    """Read-only draft preview payload for POST /ontology/accountability."""
+
+    base_revision_id: str | None = None
+    operations: list[OntologyDelta] | None = None
+    yaml_text: str | None = None
+    confirmed_exclusions: list[ColumnExclusionSpec] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def _validate_at_most_one_draft(self) -> OntologyAccountabilityPreviewReq:
+        if self.operations is not None and self.yaml_text is not None:
+            raise ValueError("Provide at most one of yaml_text or operations")
+        return self
 
 
 class ConceptAttrSpec(StrictModel):
@@ -202,6 +239,14 @@ class TableBindingSpec(StrictModel):
     match_confidence: MatchConfidence = "exact_column"
 
 
+class TentativeConceptItem(StrictModel):
+    """Single tentative ambiguous (r8) column candidate paired with its ops and match metadata."""
+
+    candidate_id: str
+    ops: list[dict[str, Any]] = Field(default_factory=list)
+    match: TentativeMatchSpec
+
+
 class OntologyConceptSummary(StrictModel):
     """Lightweight summary row for committed or staged ontology concepts."""
 
@@ -220,6 +265,10 @@ class OntologyConceptSummary(StrictModel):
     is_locked: bool
     has_staged_updates: bool = False
     candidate_ids: list[str] = Field(default_factory=list)
+    item_kind: Literal["concept", "enumeration"] = "concept"
+    code_count: int = Field(default=0, ge=0)
+    review_flags: list[ReviewFlagKind] = Field(default_factory=list)
+    pending_confirmation_count: int = Field(default=0, ge=0)
 
 
 class OntologyConceptsPageResp(StrictModel):
@@ -250,6 +299,10 @@ class OntologyConceptDetailResp(StrictModel):
     bm25_score: float | None = None
     external_mappings: list[ExternalMapping] = Field(default_factory=list)
     mcp_evidence: list[ExternalMcpEvidenceRef] = Field(default_factory=list)
+    item_kind: Literal["concept", "enumeration"] = "concept"
+    code_count: int = Field(default=0, ge=0)
+    review_flags: list[ReviewFlagKind] = Field(default_factory=list)
+    tentative_items: list[TentativeConceptItem] = Field(default_factory=list)
 
 
 class EntityColumnSpec(StrictModel):
@@ -464,6 +517,7 @@ class SampleProofResp(StrictModel):
 __all__ = [
     "ColumnAccountabilityEntry",
     "ColumnAccountabilityResp",
+    "ColumnAccountabilityState",
     "ConceptAttrSpec",
     "ConceptRelSpec",
     "ConstraintFragilityItem",
@@ -477,6 +531,7 @@ __all__ = [
     "LineageNodeSpec",
     "LineageRowSpec",
     "MatchConfidence",
+    "OntologyAccountabilityPreviewReq",
     "OntologyConceptDetailResp",
     "OntologyConceptSummary",
     "OntologyConceptsPageResp",
@@ -494,6 +549,7 @@ __all__ = [
     "SourceOriginKind",
     "TableBindingSpec",
     "TableIndexPageResp",
+    "TentativeConceptItem",
     "UiConfidenceTier",
     "VaultEntitiesPageResp",
     "VaultEntityDetailResp",

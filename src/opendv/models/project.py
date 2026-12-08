@@ -9,6 +9,7 @@ from typing import Literal
 
 from pydantic import Field, field_validator, model_validator
 
+from opendv.models._project_staging import ReviewFlagKind, TentativeMatchSpec
 from opendv.models.diagnostics import (
     DocumentCitationRef,
     ExternalMcpEvidenceRef,
@@ -394,6 +395,9 @@ class StagedCandidateSpec(StrictModel):
     synonyms: list[str] = Field(default_factory=list)
     external_mappings: list[ExternalMapping] = Field(default_factory=list)
     staged_ops: list[OntologyDelta] = Field(default_factory=list)
+    review_flags: list[ReviewFlagKind] = Field(default_factory=list)
+    requires_confirmation: bool = False
+    tentative_match: TentativeMatchSpec | None = None
 
 
 class OntologyProposalSpec(StrictModel):
@@ -514,11 +518,13 @@ __all__ = [
     "ProjectSettingsUpdateReq",
     "ProjectState",
     "ProjectSummary",
+    "ReviewFlagKind",
     "RevisionMetadata",
     "SecretBackend",
     "SecretPrecedence",
     "StagedCandidateSpec",
     "TargetManifest",
+    "TentativeMatchSpec",
     "TrustedWorkspaceSpec",
     "WorkspaceSettings",
     "compute_workspace_agents_sha256",

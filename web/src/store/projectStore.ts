@@ -316,6 +316,7 @@ export const useProjectStore = create<ProjectStore>()((set, get) => {
 				vaultStatus: null,
 				latestFreshness: null,
 				glossaryState: null,
+				ontologyBundle: null,
 				missingSecretRefs: opts.preserveMissingSecretRefs
 					? s.missingSecretRefs
 					: [],

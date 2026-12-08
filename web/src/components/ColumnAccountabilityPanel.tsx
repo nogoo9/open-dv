@@ -11,198 +11,37 @@ import type {
 	ColumnAccountabilityEntry,
 	ColumnAccountabilityResp,
 	ColumnExclusionSpec,
-	OntologyBundleResp,
+	OntologyConceptDetailResp,
+	OntologyConceptSummary,
 	OntologyDelta,
 	ProblemDetails,
 } from "../api/openapi";
 import { useProjectStore } from "../store/projectStore";
+import { ColumnAccountabilitySections } from "./ColumnAccountabilitySections";
+import {
+	autoPrependStagedConcept,
+	buildManualBindOps,
+	colEntryKey,
+	colPairKey,
+	undoManualColumnAction,
+} from "./ontologyQueueHelpers";
 
 export interface ColumnAccountabilityPanelProps {
 	projectId: string;
+	onValidateAndSave?: () => void;
 }
 
-const entryKey = (e: {
-	source_id: string;
-	table_id: string;
-	col_name: string;
-}) => `${e.source_id}::${e.table_id}::${e.col_name}`;
-
-const pairKey = (tableId: string, colName: string) => `${tableId}::${colName}`;
-
-function collectOpMappedPairs(ops: readonly OntologyDelta[]): Set<string> {
-	const mapped = new Set<string>();
-	for (const op of ops) {
-		if (op.op_type === "AddTableBinding") {
-			mapped.add(pairKey(op.binding.table_id, op.binding.col_name));
-		} else if (op.op_type === "AddConcept") {
-			for (const b of op.table_bindings ?? []) {
-				mapped.add(pairKey(b.table_id, b.col_name));
-			}
-		} else if (op.op_type === "AddEnumeration") {
-			const bindings =
-				(
-					op.enumeration as {
-						source_table_bindings?: readonly {
-							table_id: string;
-							col_name: string;
-						}[];
-					}
-				).source_table_bindings ?? [];
-			for (const b of bindings) {
-				mapped.add(pairKey(b.table_id, b.col_name));
-			}
-		} else if (
-			op.op_type === "AddRelationship" &&
-			op.relationship.source_table_id
-		) {
-			const tid = op.relationship.source_table_id;
-			if (op.relationship.source_col_name) {
-				mapped.add(pairKey(tid, op.relationship.source_col_name));
-			}
-			if (op.relationship.source_anchor_col_name) {
-				mapped.add(pairKey(tid, op.relationship.source_anchor_col_name));
-			}
-			for (const c of op.relationship.source_col_names ?? []) {
-				mapped.add(pairKey(tid, c));
-			}
-			for (const c of op.relationship.source_anchor_col_names ?? []) {
-				mapped.add(pairKey(tid, c));
-			}
-			for (const a of op.relationship.link_attributes ?? []) {
-				mapped.add(pairKey(tid, a.name));
-			}
-		}
-	}
-	return mapped;
-}
-
-function applyClientOverlay(
-	resp: ColumnAccountabilityResp,
-	confirmedExclusions: readonly ColumnExclusionSpec[],
-	pendingOps: readonly OntologyDelta[],
-	committedProposalIds: readonly string[],
-	dismissedProposalIds: readonly string[],
-	bundle: OntologyBundleResp | null,
-): ColumnAccountabilityResp {
-	const confirmedTriple = new Map<string, ColumnExclusionSpec>();
-	const confirmedPair = new Map<string, ColumnExclusionSpec>();
-	for (const ex of confirmedExclusions) {
-		confirmedTriple.set(entryKey(ex), ex);
-		confirmedPair.set(pairKey(ex.table_id, ex.col_name), ex);
-	}
-
-	const queuedMapped = collectOpMappedPairs(pendingOps);
-	const committedSet = new Set(committedProposalIds);
-	const dismissedSet = new Set(dismissedProposalIds);
-	const committedConceptUris = new Set(
-		(bundle?.ontology.concepts ?? []).map((c) => c.concept_uri),
-	);
-	const committedRelUris = new Set(
-		(bundle?.ontology.relationships ?? []).map((r) => r.relationship_uri),
-	);
-	const committedEnumUris = new Set(
-		(bundle?.ontology.enumerations ?? []).map((e) => e.enum_uri),
-	);
-	const activeNonDismissedPairs = new Set<string>();
-	const dismissedPairs = new Set<string>();
-
-	for (const cand of bundle?.staged_candidates ?? []) {
-		const candStatus = cand.status as string;
-		if (candStatus === "PROMOTED" || candStatus === "DISMISSED") continue;
-		const pairs = new Set<string>();
-		for (const b of cand.table_bindings ?? []) {
-			pairs.add(pairKey(b.table_id, b.col_name));
-		}
-		for (const p of collectOpMappedPairs(
-			(cand.staged_ops ?? []) as unknown as OntologyDelta[],
-		)) {
-			pairs.add(p);
-		}
-		if (committedSet.has(cand.candidate_id)) {
-			for (const p of pairs) queuedMapped.add(p);
-		}
-		if (dismissedSet.has(cand.candidate_id)) {
-			for (const p of pairs) dismissedPairs.add(p);
-		} else {
-			for (const p of pairs) activeNonDismissedPairs.add(p);
-		}
-	}
-
-	let mappedCount = 0;
-	let confirmedCount = 0;
-	let suggestedCount = 0;
-	let unmappedCount = 0;
-
-	const entries: ColumnAccountabilityEntry[] = (resp.entries ?? []).map(
-		(entry) => {
-			const pk = pairKey(entry.table_id, entry.col_name);
-			const confirmed =
-				confirmedTriple.get(entryKey(entry)) ?? confirmedPair.get(pk);
-			if (confirmed) {
-				confirmedCount += 1;
-				return {
-					...entry,
-					state: "CONFIRMED_EXCLUSION",
-					exclusion: confirmed,
-				};
-			}
-			if (queuedMapped.has(pk)) {
-				mappedCount += 1;
-				return {
-					...entry,
-					state: "MAPPED",
-				};
-			}
-			const hasCommittedLink =
-				(entry.mapped_concept_uris ?? []).some((u) =>
-					committedConceptUris.has(u),
-				) ||
-				(entry.mapped_relationship_uris ?? []).some((u) =>
-					committedRelUris.has(u),
-				) ||
-				(entry.mapped_enum_uris ?? []).some((u) => committedEnumUris.has(u));
-			if (
-				entry.state === "MAPPED" &&
-				dismissedPairs.has(pk) &&
-				!activeNonDismissedPairs.has(pk) &&
-				!hasCommittedLink
-			) {
-				if (entry.suggested_category) {
-					suggestedCount += 1;
-					return { ...entry, state: "SUGGESTED_EXCLUSION" };
-				}
-				unmappedCount += 1;
-				return { ...entry, state: "UNMAPPED" };
-			}
-			if (entry.state === "MAPPED") mappedCount += 1;
-			else if (entry.state === "CONFIRMED_EXCLUSION") confirmedCount += 1;
-			else if (entry.state === "SUGGESTED_EXCLUSION") suggestedCount += 1;
-			else unmappedCount += 1;
-			return entry;
-		},
-	);
-
-	return {
-		...resp,
-		entries,
-		mapped_count: mappedCount,
-		confirmed_exclusion_count: confirmedCount,
-		suggested_exclusion_count: suggestedCount,
-		unmapped_count: unmappedCount,
-		commit_allowed: suggestedCount === 0 && unmappedCount === 0,
-	};
-}
+const PREVIEW_DEBOUNCE_MS = 180;
 
 export function ColumnAccountabilityPanel({
 	projectId,
+	onValidateAndSave,
 }: ColumnAccountabilityPanelProps) {
 	const open = useProjectStore((s) => s.accountabilityDrawerOpen);
 	const setOpen = useProjectStore((s) => s.setAccountabilityDrawerOpen);
-	const setConfirmedExclusions = useProjectStore(
-		(s) => s.setConfirmedExclusions,
-	);
+	const activeProject = useProjectStore((s) => s.activeProject);
 	const ontologyState = useProjectStore((s) => s.ontologyState);
-	const ontologyBundle = useProjectStore((s) => s.ontologyBundle);
+	const updateOntologyState = useProjectStore((s) => s.updateOntologyState);
 	const refreshTick = useProjectStore((s) => s.visibilityRefreshTick);
 	const announce = useProjectStore((s) => s.announce);
 
@@ -210,21 +49,38 @@ export function ColumnAccountabilityPanel({
 	const titleId = useId();
 
 	const [data, setData] = useState<ColumnAccountabilityResp | null>(null);
-	const [fetchedBundle, setFetchedBundle] = useState<OntologyBundleResp | null>(
-		null,
-	);
+	const [concepts, setConcepts] = useState<OntologyConceptSummary[]>([]);
+	const [detailCache, setDetailCache] = useState<
+		Record<string, OntologyConceptDetailResp>
+	>({});
 	const [loading, setLoading] = useState(false);
+	const [refreshing, setRefreshing] = useState(false);
 	const [problem, setProblem] = useState<ProblemDetails | null>(null);
+	const [yamlWarning, setYamlWarning] = useState<string | null>(null);
 	const [uncheckedKeys, setUncheckedKeys] = useState<Set<string>>(
 		() => new Set(),
 	);
+	const [pendingYamlAction, setPendingYamlAction] = useState<
+		(() => void) | null
+	>(null);
+
+	const prevOpenRef = useRef(false);
+	const prevProjRef = useRef(projectId);
+	const prevTickRef = useRef(refreshTick);
+	const dataRef = useRef(data);
+	dataRef.current = data;
+	const detailCacheRef = useRef(detailCache);
+	detailCacheRef.current = detailCache;
 
 	const close = useCallback(() => setOpen(false), [setOpen]);
 
 	useEffect(() => {
 		void projectId;
+		void refreshTick;
 		setUncheckedKeys(new Set());
-	}, [projectId]);
+		setDetailCache({});
+		setPendingYamlAction(null);
+	}, [projectId, refreshTick]);
 
 	useEffect(() => {
 		const el = dialogRef.current;
@@ -268,80 +124,290 @@ export function ColumnAccountabilityPanel({
 		void refreshTick;
 		if (!open || !projectId) return;
 		const ac = new AbortController();
-		setLoading(true);
-		setProblem(null);
-		const needsBundle =
-			!ontologyBundle &&
-			(ontologyState.committedProposalIds.length > 0 ||
-				ontologyState.dismissedProposalIds.length > 0);
-		void Promise.all([
-			api.getOntologyAccountability(projectId, undefined, ac.signal),
-			needsBundle
-				? api.getOntologyBundle(projectId, ac.signal).catch(() => null)
-				: Promise.resolve(null),
-		])
-			.then(([accResp, bundleResp]) => {
+		void api
+			.listOntologyConcepts(projectId, { layer: "all", limit: 200 }, ac.signal)
+			.then((res) => {
 				if (ac.signal.aborted) return;
-				setData(accResp);
-				if (bundleResp) setFetchedBundle(bundleResp);
+				setConcepts(
+					(res.items ?? []).filter(
+						(c) => (c.item_kind ?? "concept") === "concept",
+					),
+				);
 			})
-			.catch((err) => {
-				if (!ac.signal.aborted) setProblem(parseProblemDetails(err));
-			})
-			.finally(() => {
-				if (!ac.signal.aborted) setLoading(false);
-			});
+			.catch(() => undefined);
 		return () => ac.abort();
+	}, [open, projectId, refreshTick]);
+
+	const baseRevisionId =
+		activeProject?.active_ontology_rev_id ??
+		ontologyState.base_revision_id ??
+		"genesis";
+
+	useEffect(() => {
+		if (!open || !projectId) {
+			prevOpenRef.current = open;
+			return;
+		}
+		const immediate =
+			!prevOpenRef.current ||
+			prevProjRef.current !== projectId ||
+			prevTickRef.current !== refreshTick;
+		prevOpenRef.current = true;
+		prevProjRef.current = projectId;
+		prevTickRef.current = refreshTick;
+
+		const ac = new AbortController();
+		let timer: ReturnType<typeof setTimeout> | null = null;
+
+		const runPreview = () => {
+			if (ac.signal.aborted) return;
+			setRefreshing(true);
+			setLoading((prev) => prev || dataRef.current === null);
+			setProblem(null);
+			const req = {
+				base_revision_id: baseRevisionId,
+				...(ontologyState.draftChannel === "yaml_text"
+					? { yaml_text: ontologyState.yamlText }
+					: { operations: ontologyState.pendingOps }),
+				confirmed_exclusions: ontologyState.confirmedExclusions,
+			};
+			void api
+				.previewOntologyAccountability(projectId, req, ac.signal)
+				.then((resp) => {
+					if (ac.signal.aborted) return;
+					setData(resp);
+					setYamlWarning(null);
+				})
+				.catch((err) => {
+					if (ac.signal.aborted) return;
+					const parsed = parseProblemDetails(err);
+					if (
+						ontologyState.draftChannel === "yaml_text" &&
+						(parsed.status === 400 || parsed.status === 422)
+					) {
+						setYamlWarning(
+							parsed.detail || "Current YAML draft has syntax errors.",
+						);
+					} else {
+						setProblem(parsed);
+					}
+				})
+				.finally(() => {
+					if (!ac.signal.aborted) {
+						setLoading(false);
+						setRefreshing(false);
+					}
+				});
+		};
+
+		if (immediate) {
+			runPreview();
+		} else {
+			timer = setTimeout(runPreview, PREVIEW_DEBOUNCE_MS);
+		}
+		return () => {
+			if (timer !== null) clearTimeout(timer);
+			ac.abort();
+		};
+		// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, [
 		open,
 		projectId,
 		refreshTick,
-		ontologyBundle,
-		ontologyState.committedProposalIds.length,
-		ontologyState.dismissedProposalIds.length,
-	]);
-
-	const overlaid = useMemo(() => {
-		if (!data) return null;
-		return applyClientOverlay(
-			data,
-			ontologyState.confirmedExclusions,
-			ontologyState.pendingOps,
-			ontologyState.committedProposalIds,
-			ontologyState.dismissedProposalIds,
-			ontologyBundle ?? fetchedBundle,
-		);
-	}, [
-		data,
-		ontologyState.confirmedExclusions,
+		baseRevisionId,
+		ontologyState.draftChannel,
+		ontologyState.yamlText,
 		ontologyState.pendingOps,
-		ontologyState.committedProposalIds,
-		ontologyState.dismissedProposalIds,
-		ontologyBundle,
-		fetchedBundle,
+		ontologyState.confirmedExclusions,
 	]);
 
+	const ensureConceptDetail = useCallback(
+		async (conceptUri: string): Promise<OntologyConceptDetailResp | null> => {
+			if (!projectId || !conceptUri) return null;
+			const cached = detailCacheRef.current[conceptUri];
+			if (cached) return cached;
+			try {
+				const res = await api.getOntologyConceptDetail(projectId, conceptUri);
+				setDetailCache((prev) => ({ ...prev, [conceptUri]: res }));
+				return res;
+			} catch {
+				return null;
+			}
+		},
+		[projectId],
+	);
+
+	const runWithYamlGuard = (action: () => void) => {
+		if (
+			ontologyState.draftChannel === "yaml_text" &&
+			ontologyState.yamlText.trim().length > 0
+		) {
+			setPendingYamlAction(() => action);
+			return;
+		}
+		action();
+	};
+
+	const confirmTentative = (
+		entry: ColumnAccountabilityEntry,
+		parentDetail: OntologyConceptDetailResp | null,
+	) => {
+		runWithYamlGuard(() => {
+			const parentCids = Array.from(
+				new Set([
+					...(parentDetail?.candidate_ids ?? []),
+					...(parentDetail?.summary.candidate_ids ?? []),
+				]),
+			).filter(Boolean);
+			updateOntologyState((prev) => {
+				const committedSet = new Set(prev.committedProposalIds);
+				const needsParent =
+					parentDetail?.summary.layer === "staged" &&
+					parentCids.some((id) => !committedSet.has(id));
+				return autoPrependStagedConcept({
+					prev,
+					stagedOps: parentDetail?.staged_ops ?? [],
+					stagedCandidateIds: parentCids,
+					appendOps: (entry.tentative_ops ?? []) as unknown as OntologyDelta[],
+					extraCommittedIds: entry.tentative_candidate_id
+						? [entry.tentative_candidate_id]
+						: [],
+					autoPrependStaged: needsParent,
+					clearExclusionPairs: new Set([
+						colPairKey(entry.table_id, entry.col_name),
+					]),
+				});
+			});
+			announce(
+				"polite",
+				`Confirmed tentative binding for ${entry.table_id}.${entry.col_name}.`,
+			);
+		});
+	};
+
+	const manualBind = (
+		entry: ColumnAccountabilityEntry,
+		targetDetail: OntologyConceptDetailResp,
+	) => {
+		runWithYamlGuard(() => {
+			const targetCids = Array.from(
+				new Set([
+					...(targetDetail.candidate_ids ?? []),
+					...(targetDetail.summary.candidate_ids ?? []),
+				]),
+			).filter(Boolean);
+			updateOntologyState((prev) => {
+				const committedSet = new Set(prev.committedProposalIds);
+				const needsParent =
+					targetDetail.summary.layer === "staged" &&
+					targetCids.some((id) => !committedSet.has(id));
+				const cleaned = undoManualColumnAction(prev, entry);
+				const bindOps = buildManualBindOps(
+					entry,
+					targetDetail,
+					cleaned.pendingOps,
+				);
+				return autoPrependStagedConcept({
+					prev: cleaned,
+					stagedOps: targetDetail.staged_ops ?? [],
+					stagedCandidateIds: targetCids,
+					appendOps: bindOps,
+					extraDismissedIds: entry.tentative_candidate_id
+						? [entry.tentative_candidate_id]
+						: [],
+					autoPrependStaged: needsParent,
+					clearExclusionPairs: new Set([
+						colPairKey(entry.table_id, entry.col_name),
+					]),
+				});
+			});
+			announce(
+				"polite",
+				`Bound ${entry.table_id}.${entry.col_name} to ${targetDetail.summary.concept_name}.`,
+			);
+		});
+	};
+
+	const manualExclude = (
+		entry: ColumnAccountabilityEntry,
+		rationale: string,
+	) => {
+		runWithYamlGuard(() => {
+			updateOntologyState((prev) => {
+				const cleaned = undoManualColumnAction(prev, entry);
+				const pk = colPairKey(entry.table_id, entry.col_name);
+				const nextExclusions: ColumnExclusionSpec[] = [
+					...cleaned.confirmedExclusions.filter(
+						(ex) => colPairKey(ex.table_id, ex.col_name) !== pk,
+					),
+					{
+						source_id: entry.source_id,
+						table_id: entry.table_id,
+						col_name: entry.col_name,
+						category: "user_excluded",
+						rationale,
+						confirmed_by: "human",
+					},
+				];
+				const nextDismissed = entry.tentative_candidate_id
+					? Array.from(
+							new Set([
+								...cleaned.dismissedProposalIds,
+								entry.tentative_candidate_id,
+							]),
+						)
+					: cleaned.dismissedProposalIds;
+				return {
+					...cleaned,
+					draftChannel: "operations",
+					dirty: true,
+					confirmedExclusions: nextExclusions,
+					dismissedProposalIds: nextDismissed,
+				};
+			});
+			announce(
+				"polite",
+				`Excluded ${entry.table_id}.${entry.col_name} as Steward Excluded.`,
+			);
+		});
+	};
+
+	const undoColumn = (entry: ColumnAccountabilityEntry) => {
+		updateOntologyState((prev) => undoManualColumnAction(prev, entry));
+		announce(
+			"polite",
+			`Undid queued change for ${entry.table_id}.${entry.col_name}.`,
+		);
+	};
+
+	const entries = data?.entries ?? [];
+	const needsConfirmEntries = useMemo(
+		() => entries.filter((e) => e.state === "NEEDS_CONFIRMATION"),
+		[entries],
+	);
+	const stagedUnacceptedEntries = useMemo(
+		() => entries.filter((e) => e.state === "STAGED_UNACCEPTED"),
+		[entries],
+	);
 	const suggestedEntries = useMemo(
-		() =>
-			(overlaid?.entries ?? []).filter(
-				(e) => e.state === "SUGGESTED_EXCLUSION",
-			),
-		[overlaid],
+		() => entries.filter((e) => e.state === "SUGGESTED_EXCLUSION"),
+		[entries],
 	);
 	const unmappedEntries = useMemo(
-		() => (overlaid?.entries ?? []).filter((e) => e.state === "UNMAPPED"),
-		[overlaid],
+		() => entries.filter((e) => e.state === "UNMAPPED"),
+		[entries],
 	);
 	const confirmedEntries = useMemo(
-		() =>
-			(overlaid?.entries ?? []).filter(
-				(e) => e.state === "CONFIRMED_EXCLUSION",
-			),
-		[overlaid],
+		() => entries.filter((e) => e.state === "CONFIRMED_EXCLUSION"),
+		[entries],
+	);
+	const mappedEntries = useMemo(
+		() => entries.filter((e) => e.state === "MAPPED"),
+		[entries],
 	);
 
 	const checkedSuggestions = suggestedEntries.filter(
-		(e) => !uncheckedKeys.has(entryKey(e)),
+		(e) => !uncheckedKeys.has(colEntryKey(e)),
 	);
 
 	const toggleSuggestion = (key: string) => {
@@ -355,48 +421,81 @@ export function ColumnAccountabilityPanel({
 
 	const confirmSelected = () => {
 		if (checkedSuggestions.length === 0) return;
-		const existingByKey = new Map<string, ColumnExclusionSpec>();
-		for (const ex of ontologyState.confirmedExclusions) {
-			existingByKey.set(entryKey(ex), ex);
-		}
-		for (const e of checkedSuggestions) {
-			const fallbackRationale = `Confirmed exclusion of ${e.table_id}.${e.col_name} by steward.`;
-			const rationale =
-				e.suggested_rationale && e.suggested_rationale.trim().length >= 15
-					? e.suggested_rationale.trim()
-					: fallbackRationale;
-			existingByKey.set(entryKey(e), {
-				source_id: e.source_id,
-				table_id: e.table_id,
-				col_name: e.col_name,
-				category: e.suggested_category ?? "system_audit_metadata",
-				rationale,
-				confirmed_by: "human",
+		runWithYamlGuard(() => {
+			updateOntologyState((prev) => {
+				const existingByKey = new Map<string, ColumnExclusionSpec>();
+				for (const ex of prev.confirmedExclusions) {
+					existingByKey.set(colEntryKey(ex), ex);
+				}
+				for (const e of checkedSuggestions) {
+					const fallbackRationale = `Confirmed exclusion of ${e.table_id}.${e.col_name} by steward.`;
+					const rationale =
+						e.suggested_rationale && e.suggested_rationale.trim().length >= 15
+							? e.suggested_rationale.trim()
+							: fallbackRationale;
+					existingByKey.set(colEntryKey(e), {
+						source_id: e.source_id,
+						table_id: e.table_id,
+						col_name: e.col_name,
+						category: e.suggested_category ?? "system_audit_metadata",
+						rationale,
+						confirmed_by: "human",
+					});
+				}
+				return {
+					...prev,
+					draftChannel: "operations",
+					dirty: true,
+					confirmedExclusions: Array.from(existingByKey.values()),
+				};
 			});
+			announce(
+				"polite",
+				`Confirmed ${checkedSuggestions.length} column exclusion(s).`,
+			);
+		});
+	};
+
+	const queuedPairs = useMemo(() => {
+		const pairs = new Set<string>();
+		for (const ex of ontologyState.confirmedExclusions) {
+			pairs.add(colPairKey(ex.table_id, ex.col_name));
 		}
-		const merged = Array.from(existingByKey.values());
-		setConfirmedExclusions(merged);
-		announce(
-			"polite",
-			`Confirmed ${checkedSuggestions.length} column exclusion(s).`,
-		);
-	};
+		for (const op of ontologyState.pendingOps) {
+			if (
+				op.op_type === "AddTableBinding" &&
+				op.rationale.includes("Steward manual column binding")
+			) {
+				pairs.add(colPairKey(op.binding.table_id, op.binding.col_name));
+			}
+		}
+		for (const e of entries) {
+			if (
+				e.tentative_candidate_id &&
+				(ontologyState.committedProposalIds.includes(
+					e.tentative_candidate_id,
+				) ||
+					ontologyState.dismissedProposalIds.includes(e.tentative_candidate_id))
+			) {
+				pairs.add(colPairKey(e.table_id, e.col_name));
+			}
+		}
+		return pairs;
+	}, [
+		entries,
+		ontologyState.confirmedExclusions,
+		ontologyState.pendingOps,
+		ontologyState.committedProposalIds,
+		ontologyState.dismissedProposalIds,
+	]);
 
-	const undoClientExclusion = (target: ColumnExclusionSpec) => {
-		const k = entryKey(target);
-		setConfirmedExclusions(
-			ontologyState.confirmedExclusions.filter((ex) => entryKey(ex) !== k),
-		);
-		announce(
-			"polite",
-			`Removed pending exclusion for ${target.table_id} · ${target.col_name}.`,
-		);
-	};
-
-	const clientConfirmedKeys = useMemo(
-		() => new Set(ontologyState.confirmedExclusions.map((e) => entryKey(e))),
-		[ontologyState.confirmedExclusions],
-	);
+	const hasUnsaved =
+		ontologyState.pendingOps.length > 0 ||
+		ontologyState.confirmedExclusions.length > 0 ||
+		ontologyState.committedProposalIds.length > 0 ||
+		ontologyState.dismissedProposalIds.length > 0 ||
+		(ontologyState.draftChannel === "yaml_text" &&
+			ontologyState.yamlText.trim().length > 0);
 
 	return (
 		<dialog
@@ -420,13 +519,18 @@ export function ColumnAccountabilityPanel({
 							confirmed for exclusion before saving.
 						</p>
 					</div>
-					<button
-						type="button"
-						className="btn btn-ghost btn-sm"
-						onClick={close}
-					>
-						Close
-					</button>
+					<div className="row gap-sm">
+						{refreshing && data && (
+							<span className="pill">Updating coverage…</span>
+						)}
+						<button
+							type="button"
+							className="btn btn-ghost btn-sm"
+							onClick={close}
+						>
+							Close
+						</button>
+					</div>
 				</div>
 
 				{problem && (
@@ -435,183 +539,114 @@ export function ColumnAccountabilityPanel({
 					</div>
 				)}
 
-				{loading && !overlaid && (
+				{yamlWarning && (
+					<div className="banner banner-warn" role="alert">
+						<strong>YAML Draft Preview Warning:</strong> {yamlWarning}
+					</div>
+				)}
+
+				{pendingYamlAction && (
+					<div className="callout-amber row-between" role="alert">
+						<span className="text-sm">
+							Unsaved YAML edits will be replaced by queued actions. Continue?
+						</span>
+						<div className="row gap-sm">
+							<button
+								type="button"
+								className="btn btn-primary btn-sm"
+								onClick={() => {
+									const act = pendingYamlAction;
+									setPendingYamlAction(null);
+									updateOntologyState((prev) => ({
+										...prev,
+										yamlText: "",
+										draftChannel: "operations",
+									}));
+									act();
+								}}
+							>
+								Replace &amp; Apply
+							</button>
+							<button
+								type="button"
+								className="btn btn-sm"
+								onClick={() => setPendingYamlAction(null)}
+							>
+								Cancel
+							</button>
+						</div>
+					</div>
+				)}
+
+				{loading && !data && (
 					<p className="text-sm text-muted">Loading column coverage...</p>
 				)}
 
-				{overlaid && (
+				{data && (
 					<div className="stack-md">
 						<div className="row" style={{ flexWrap: "wrap", gap: 8 }}>
-							<span className="pill pill-ok">
-								Mapped: {overlaid.mapped_count}
-							</span>
+							<span className="pill pill-ok">Mapped: {data.mapped_count}</span>
 							<span className="pill pill-sal">
-								Confirmed Excluded: {overlaid.confirmed_exclusion_count}
+								Staged — Not Yet Accepted: {data.staged_unaccepted_count ?? 0}
 							</span>
 							<span className="pill pill-warn">
-								Suggested System Exclusions:{" "}
-								{overlaid.suggested_exclusion_count}
+								Needs Confirmation: {data.needs_confirmation_count ?? 0}
+							</span>
+							<span className="pill pill-warn">
+								Suggested System Exclusion: {data.suggested_exclusion_count}
 							</span>
 							<span
-								className={`pill ${overlaid.unmapped_count > 0 ? "pill-err" : "pill-ok"}`}
+								className={`pill ${data.unmapped_count > 0 ? "pill-err" : "pill-ok"}`}
 							>
-								Unmapped: {overlaid.unmapped_count}
+								Unmapped: {data.unmapped_count}
+							</span>
+							<span className="pill pill-sal">
+								Steward Excluded: {data.confirmed_exclusion_count}
 							</span>
 						</div>
 
-						{overlaid.commit_allowed ? (
-							<div className="banner banner-ok">
-								All {overlaid.total_columns} active source column(s) are
-								accounted for. Ready to validate and save.
+						{data.commit_allowed ? (
+							<div className="banner banner-ok row-between">
+								<span>
+									All {data.total_columns} active source column(s) are accounted
+									for. Ready to validate and save.
+								</span>
+								{hasUnsaved && onValidateAndSave && (
+									<button
+										type="button"
+										className="btn btn-primary btn-sm"
+										onClick={onValidateAndSave}
+									>
+										Validate &amp; Save Changes
+									</button>
+								)}
 							</div>
 						) : (
 							<div className="callout-amber text-sm">
-								Confirm suggested system exclusions below or map remaining
-								unmapped columns in Ontology Explorer before saving.
+								Confirm suggestions, confirm tentative matches, or map/exclude
+								remaining columns below before saving.
 							</div>
 						)}
 
-						<section className="card-subtle stack-sm">
-							<div className="row-between">
-								<h3 style={{ margin: 0, fontSize: 15 }}>
-									Pending Your Confirmation ({suggestedEntries.length})
-								</h3>
-								<button
-									type="button"
-									className="btn btn-primary btn-sm"
-									disabled={checkedSuggestions.length === 0}
-									onClick={confirmSelected}
-								>
-									Confirm Selected Exclusions ({checkedSuggestions.length})
-								</button>
-							</div>
-							{suggestedEntries.length === 0 ? (
-								<p className="text-sm text-muted" style={{ margin: 0 }}>
-									No unconfirmed suggested system exclusions.
-								</p>
-							) : (
-								<>
-									<p className="text-sm text-muted" style={{ margin: 0 }}>
-										Pre-selected system and surrogate columns remain unconfirmed
-										until you confirm them. Uncheck any false positive to keep
-										it unmapped so you can assign it to a concept.
-									</p>
-									<div className="stack-sm">
-										{suggestedEntries.map((e) => {
-											const key = entryKey(e);
-											const checked = !uncheckedKeys.has(key);
-											return (
-												<label
-													key={key}
-													className="card-cream row-between"
-													style={{
-														padding: "10px 12px",
-														cursor: "pointer",
-														alignItems: "flex-start",
-														gap: 10,
-													}}
-												>
-													<div
-														className="row"
-														style={{ alignItems: "flex-start", gap: 10 }}
-													>
-														<input
-															type="checkbox"
-															checked={checked}
-															onChange={() => toggleSuggestion(key)}
-														/>
-														<div className="stack-xs">
-															<span className="font-semibold mono text-sm">
-																{e.table_id} · {e.col_name}
-															</span>
-															{e.suggested_rationale && (
-																<span className="text-sm text-muted">
-																	{e.suggested_rationale}
-																</span>
-															)}
-														</div>
-													</div>
-													<span className="pill pill-warn">
-														{e.suggested_category === "technical_surrogate"
-															? "Technical Surrogate"
-															: "System Audit Metadata"}
-													</span>
-												</label>
-											);
-										})}
-									</div>
-								</>
-							)}
-						</section>
-
-						<section className="card-subtle stack-sm">
-							<h3 style={{ margin: 0, fontSize: 15 }}>
-								Unmapped Columns ({unmappedEntries.length})
-							</h3>
-							{unmappedEntries.length === 0 ? (
-								<p className="text-sm text-muted" style={{ margin: 0 }}>
-									Zero unmapped columns remaining.
-								</p>
-							) : (
-								<ul className="stack-xs" style={{ margin: 0, paddingLeft: 18 }}>
-									{unmappedEntries.map((e) => (
-										<li key={entryKey(e)} className="text-sm">
-											<span className="mono font-semibold">
-												{e.table_id} · {e.col_name}
-											</span>{" "}
-											<span className="text-muted">({e.source_id})</span>
-										</li>
-									))}
-								</ul>
-							)}
-						</section>
-
-						{confirmedEntries.length > 0 && (
-							<section className="card-subtle stack-sm">
-								<h3 style={{ margin: 0, fontSize: 15 }}>
-									Confirmed Exclusions ({confirmedEntries.length})
-								</h3>
-								<div className="stack-xs">
-									{confirmedEntries.map((e) => {
-										const k = entryKey(e);
-										const isPendingLocal =
-											clientConfirmedKeys.has(k) && e.exclusion;
-										return (
-											<div
-												key={k}
-												className="row-between"
-												style={{
-													padding: "6px 0",
-													borderBottom: "1px solid var(--hairline-soft)",
-												}}
-											>
-												<div className="stack-xs">
-													<span className="mono text-sm font-semibold">
-														{e.table_id} · {e.col_name}
-													</span>
-													{e.exclusion?.rationale && (
-														<span className="text-xs text-muted">
-															{e.exclusion.rationale}
-														</span>
-													)}
-												</div>
-												{isPendingLocal && e.exclusion && (
-													<button
-														type="button"
-														className="btn btn-sm"
-														onClick={() =>
-															e.exclusion && undoClientExclusion(e.exclusion)
-														}
-													>
-														Undo
-													</button>
-												)}
-											</div>
-										);
-									})}
-								</div>
-							</section>
-						)}
+						<ColumnAccountabilitySections
+							needsConfirmEntries={needsConfirmEntries}
+							suggestedEntries={suggestedEntries}
+							unmappedEntries={unmappedEntries}
+							stagedUnacceptedEntries={stagedUnacceptedEntries}
+							confirmedEntries={confirmedEntries}
+							mappedEntries={mappedEntries}
+							uncheckedKeys={uncheckedKeys}
+							checkedCount={checkedSuggestions.length}
+							queuedPairs={queuedPairs}
+							concepts={concepts}
+							ensureConceptDetail={ensureConceptDetail}
+							onToggleSuggestion={toggleSuggestion}
+							onConfirmSelected={confirmSelected}
+							onConfirmTentative={confirmTentative}
+							onManualBind={manualBind}
+							onManualExclude={manualExclude}
+							onUndo={undoColumn}
+						/>
 					</div>
 				)}
 			</div>

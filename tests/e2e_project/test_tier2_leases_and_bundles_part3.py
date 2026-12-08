@@ -72,7 +72,7 @@ def _setup_account_project(
     ont_r = client.post(
         f"/api/v1/projects/{pid}/ontology/commit",
         json={
-            "yaml_text": build_account_ontology_yaml(),
+            "yaml_text": build_account_ontology_yaml(source_id=sid, table_id=tid),
             "base_revision_id": base_rev,
             "rationale": "Commit baseline ontology for Tier 2 DuckDB lease tests.",
             "waive_quarantine": True,

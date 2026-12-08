@@ -8,6 +8,7 @@ from pathlib import Path
 
 from opendv.models.document_ir import SourceBlob
 from opendv.models.errors import ErrorCode, OpenDVError
+from opendv.models.project import StagedCandidateSpec
 from opendv.models.project_spi import (
     ArtifactEnvelope,
     ArtifactKind,
@@ -263,7 +264,58 @@ def resolve_doc_source_bytes_or_path(
     return None, None, expected_sha
 
 
+def list_all_project_artifacts(
+    project_service: ProjectService,
+    project_id: str,
+    *,
+    kind: ArtifactKind | None = None,
+    wave_id: str | None = None,
+    run_id: str | None = None,
+    is_active_only: bool = False,
+    include_payload: bool = False,
+) -> list[ArtifactEnvelope]:
+    """Drain cursor-paginated artifacts from ProjectService."""
+    out: list[ArtifactEnvelope] = []
+    cur: str | None = None
+    while True:
+        pg = project_service.list_artifacts(
+            project_id,
+            kind=kind,
+            wave_id=wave_id,
+            run_id=run_id,
+            is_active_only=is_active_only,
+            cursor=cur,
+            limit=200,
+            include_payload=include_payload,
+        )
+        out.extend(pg.items)
+        if not pg.next_cursor:
+            return out
+        cur = pg.next_cursor
+
+
+def iter_active_staged_candidates(
+    project_service: ProjectService,
+    project_id: str,
+) -> list[tuple[ArtifactEnvelope, StagedCandidateSpec]]:
+    """Load and validate all active STAGED_CANDIDATE rows with non-null payloads."""
+    out: list[tuple[ArtifactEnvelope, StagedCandidateSpec]] = []
+    for row in list_all_project_artifacts(
+        project_service,
+        project_id,
+        kind=ArtifactKind.STAGED_CANDIDATE,
+        is_active_only=True,
+        include_payload=True,
+    ):
+        if row.payload is None:
+            continue
+        out.append((row, StagedCandidateSpec.model_validate(row.payload)))
+    return out
+
+
 __all__ = [
+    "iter_active_staged_candidates",
+    "list_all_project_artifacts",
     "resolve_doc_source_bytes_or_path",
     "resolve_sealed_wave_pin",
     "resolve_sealed_wave_pins_by_source",

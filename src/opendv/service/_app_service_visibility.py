@@ -8,6 +8,7 @@ from weakref import WeakKeyDictionary
 
 from opendv.models.wire_dtos_visibility import (
     ColumnAccountabilityResp,
+    OntologyAccountabilityPreviewReq,
     OntologyConceptDetailResp,
     OntologyConceptsPageResp,
     OntologyGlossaryResp,
@@ -19,6 +20,7 @@ from opendv.models.wire_dtos_visibility import (
     VaultLineageResp,
     VaultScorecardResp,
 )
+from opendv.service.workflows._visibility_accountability import preview_ontology_accountability
 from opendv.service.workflows._visibility_fragility import get_vault_fragility
 from opendv.service.workflows._visibility_lineage import get_vault_lineage
 from opendv.service.workflows._visibility_ontology import (
@@ -35,17 +37,19 @@ from opendv.service.workflows._visibility_vault import (
 )
 
 if TYPE_CHECKING:
+    from opendv.grounding.providers.fibo.loader import FiboPackQueryAdapter
     from opendv.project import ProjectService
     from opendv.project.spi import RuntimeCoordinationStore
     from opendv.service.secrets import KeyringSecretStore
 
 
 class _AppServiceVisibilityMixin:
-    """9 additive Stage 2/3 read-model, verification scorecard & DuckDB sample-proof methods."""
+    """10 additive Stage 2/3 read-model, preview & DuckDB sample-proof methods."""
 
     project_service: ProjectService
     runtime_store: RuntimeCoordinationStore
     secret_store: KeyringSecretStore
+    matcher: FiboPackQueryAdapter
     _sample_proof_semaphores: WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Semaphore]
 
     def get_ontology_glossary(self, project_id: str) -> OntologyGlossaryResp:
@@ -58,6 +62,21 @@ class _AppServiceVisibilityMixin:
         wave_id: str | None = None,
     ) -> ColumnAccountabilityResp:
         return get_ontology_accountability(self.project_service, project_id, wave_id=wave_id)
+
+    def preview_ontology_accountability(
+        self,
+        project_id: str,
+        req: OntologyAccountabilityPreviewReq,
+        *,
+        wave_id: str | None = None,
+    ) -> ColumnAccountabilityResp:
+        return preview_ontology_accountability(
+            self.project_service,
+            project_id,
+            req,
+            fibo_loader=self.matcher.loader,
+            wave_id=wave_id,
+        )
 
     def list_ontology_concepts(
         self,

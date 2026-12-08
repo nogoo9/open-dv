@@ -47,6 +47,16 @@ from opendv.service.workflows._visibility_freshness import (
     map_confidence_tier,
     validate_page_bounds,
 )
+from opendv.service.workflows._visibility_ontology_enums import (
+    build_staged_enum_detail,
+    staged_enum_to_summary,
+)
+from opendv.service.workflows._visibility_ontology_enums import (
+    committed_rels_for_uri as _committed_rels_for_uri,
+)
+from opendv.service.workflows._visibility_ontology_enums import (
+    concept_rel_counts as _concept_rel_counts,
+)
 from opendv.service.workflows._visibility_ontology_staged import (
     StagedConceptAggregate,
     append_unique_str,
@@ -157,48 +167,6 @@ def get_ontology_accountability(
     return _get_ontology_accountability(project_service, project_id, wave_id=wave_id)
 
 
-def _concept_rel_counts(raw_ont: Mapping[str, Any] | None) -> dict[str, int]:
-    counts: dict[str, int] = {}
-    if not raw_ont:
-        return counts
-    for rel in raw_ont.get("relationships") or ():
-        if not isinstance(rel, Mapping):
-            continue
-        for key in ("source_concept_uri", "target_concept_uri"):
-            uri = str(rel.get(key) or "")
-            if uri:
-                counts[uri] = counts.get(uri, 0) + 1
-    return counts
-
-
-def _committed_rels_for_uri(
-    raw_ont: Mapping[str, Any] | None, concept_uri: str
-) -> list[ConceptRelSpec]:
-    rels: list[ConceptRelSpec] = []
-    for rel in (raw_ont or {}).get("relationships") or ():
-        if not isinstance(rel, Mapping):
-            continue
-        src_u = str(rel.get("source_concept_uri") or "")
-        dst_u = str(rel.get("target_concept_uri") or "")
-        if src_u != concept_uri and dst_u != concept_uri:
-            continue
-        direction: Literal["outgoing", "incoming"] = (
-            "outgoing" if src_u == concept_uri else "incoming"
-        )
-        rels.append(
-            ConceptRelSpec(
-                relationship_uri=str(rel.get("relationship_uri") or ""),
-                relationship_name=str(rel.get("relationship_name") or ""),
-                source_concept_uri=src_u,
-                target_concept_uri=dst_u,
-                cardinality=str(rel.get("cardinality") or "MANY_TO_ONE"),
-                target_link=str(rel.get("target_link") or ""),
-                direction=direction,
-            )
-        )
-    return rels
-
-
 def _merge_committed_parts(
     raw: Mapping[str, Any],
     agg: StagedConceptAggregate | None,
@@ -293,6 +261,8 @@ def _raw_to_concept_summary(
         is_locked=is_concept_locked_uri(name, uri, locked_hubs),
         has_staged_updates=has_staged,
         candidate_ids=cids,
+        review_flags=list(agg.review_flags) if agg else [],
+        pending_confirmation_count=len(agg.tentative_items) if agg else 0,
     )
 
 
@@ -368,6 +338,11 @@ def list_ontology_concepts(
                     locked_hubs=locked_hubs,
                 )
             )
+        for e_uri, e_agg in overlay.enums_by_uri.items():
+            if e_uri in seen_uris:
+                continue
+            seen_uris.add(e_uri)
+            entries.append(staged_enum_to_summary(e_agg))
 
     facets: dict[str, dict[str, int]] = {
         "cluster": {}, "source_origin": {}, "grounding_source": {}, "confidence_tier": {},
@@ -435,6 +410,8 @@ def get_ontology_concept_detail(
     resolved_uri = overlay.resolve_uri(concept_uri)
     agg = overlay.by_uri.get(resolved_uri) or overlay.by_uri.get(concept_uri)
     if target_raw is None and agg is None:
+        if (enum_agg := overlay.enums_by_uri.get(concept_uri)) is not None:
+            return build_staged_enum_detail(enum_agg, freshness)
         raise OpenDVError(
             f"Concept '{concept_uri}' not found in project '{clean_pid}'.",
             error_code=ErrorCode.RESOURCE_NOT_FOUND,
@@ -530,4 +507,6 @@ def get_ontology_concept_detail(
         bm25_score=agg.bm25_score if agg else None,
         external_mappings=ext_maps,
         mcp_evidence=mcp_ev,
+        review_flags=list(agg.review_flags) if agg else [],
+        tentative_items=list(agg.tentative_items) if agg else [],
     )

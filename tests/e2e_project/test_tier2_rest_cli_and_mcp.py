@@ -182,8 +182,13 @@ def test_f16_t2_cli_subprocess_exit_codes_0_2_3_4_5_40(
     att = run_cli_subproc(
         e2e_ws, ["source", "attach", "--project", "f16-hold", "--kind", "csv", "--uri", str(csv_path)]
     )
+    with loopback_server(e2e_ws) as srv, srv.client() as c:
+        tid = c.get("/api/v1/projects/f16-hold/evidence/tables/index").json()[0]["table_id"]
     ont_file = e2e_ws.workspace / "f16_h_ont.yaml"
-    ont_file.write_text(build_account_ontology_yaml(), encoding="utf-8")
+    ont_file.write_text(
+        build_account_ontology_yaml(source_id=att.data["source_id"], table_id=tid),
+        encoding="utf-8",
+    )
     run_cli_subproc(
         e2e_ws,
         [
@@ -200,8 +205,6 @@ def test_f16_t2_cli_subprocess_exit_codes_0_2_3_4_5_40(
             "--waive-quarantine",
         ],
     )
-    with loopback_server(e2e_ws) as srv, srv.client() as c:
-        tid = c.get("/api/v1/projects/f16-hold/evidence/tables/index").json()[0]["table_id"]
     hold_ir = build_account_draft_ir_dict(
         "f16-hold",
         att.data["source_id"],

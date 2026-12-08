@@ -6,13 +6,17 @@ import type {
 	OntologyConceptsPageResp,
 	OntologyDelta,
 	ProblemDetails,
+	TentativeConceptItem,
 } from "../api/openapi";
 import { useProjectStore } from "../store/projectStore";
-import {
-	canonicalJson,
-	filterActiveCandidates,
-} from "./ConceptAttributeInspector";
+import { filterActiveCandidates } from "./ConceptAttributeInspector";
 import { ExtractedEvidenceTree } from "./ExtractedEvidenceTree";
+import {
+	autoPrependStagedConcept,
+	mergeOntologyOpsDeduped,
+	sortOntologyDeltasTopologically,
+	undoQueuedCandidate,
+} from "./ontologyQueueHelpers";
 
 export interface ExtractedEvidenceTabProps {
 	projectId: string;
@@ -105,15 +109,7 @@ export function ExtractedEvidenceTab({ projectId }: ExtractedEvidenceTabProps) {
 	) => {
 		if (nextOps.length === 0 && candidateIds.length === 0) return;
 		updateOntologyState((prev) => {
-			const seen = new Set(prev.pendingOps.map((o) => canonicalJson(o)));
-			const mergedOps = [...prev.pendingOps];
-			for (const op of nextOps) {
-				const k = canonicalJson(op);
-				if (!seen.has(k)) {
-					seen.add(k);
-					mergedOps.push(op);
-				}
-			}
+			const sortedOps = mergeOntologyOpsDeduped(prev.pendingOps, nextOps);
 			const nextCommitted = new Set(prev.committedProposalIds);
 			const nextDismissed = new Set(prev.dismissedProposalIds);
 			for (const cid of candidateIds) {
@@ -124,12 +120,45 @@ export function ExtractedEvidenceTab({ projectId }: ExtractedEvidenceTabProps) {
 				...prev,
 				draftChannel: nextOps.length > 0 ? "operations" : prev.draftChannel,
 				dirty: true,
-				pendingOps: mergedOps,
+				pendingOps: sortedOps,
 				committedProposalIds: [...nextCommitted],
 				dismissedProposalIds: [...nextDismissed],
 			};
 		});
 	};
+
+	const { readyCount, needsConfirmCount } = useMemo(() => {
+		const cands = ontologyBundle?.staged_candidates;
+		if (cands?.length) {
+			const active = filterActiveCandidates(cands);
+			const ready = active.filter(
+				(c) => c.grounding_path !== "PATH_B2" && !c.requires_confirmation,
+			);
+			const needs = active.filter(
+				(c) =>
+					c.grounding_path === "PATH_B2" || Boolean(c.requires_confirmation),
+			);
+			return { readyCount: ready.length, needsConfirmCount: needs.length };
+		}
+		const needsFromItems = visibleItems.reduce(
+			(acc, it) =>
+				acc +
+				(it.pending_confirmation_count ?? 0) +
+				(it.confidence_tier === "QUARANTINED" ? 1 : 0),
+			0,
+		);
+		const readyFromItems = visibleItems.filter(
+			(it) =>
+				it.confidence_tier !== "QUARANTINED" &&
+				((it.pending_confirmation_count ?? 0) === 0 ||
+					(it.item_kind ?? "concept") === "enumeration" ||
+					(it.candidate_ids?.length ?? 0) > 0),
+		).length;
+		return {
+			readyCount: readyFromItems,
+			needsConfirmCount: needsFromItems,
+		};
+	}, [ontologyBundle, visibleItems]);
 
 	const acceptAllGrounded = async () => {
 		if (!projectId || staging) return;
@@ -139,15 +168,19 @@ export function ExtractedEvidenceTab({ projectId }: ExtractedEvidenceTabProps) {
 			const bundle = await api.getOntologyBundle(projectId);
 			const cands = filterActiveCandidates(
 				bundle.staged_candidates ?? [],
-			).filter((c) => c.grounding_path !== "PATH_B2");
-			const nextOps = cands.flatMap(
-				(c) => (c.staged_ops ?? []) as unknown as OntologyDelta[],
+			).filter(
+				(c) => c.grounding_path !== "PATH_B2" && !c.requires_confirmation,
+			);
+			const nextOps = sortOntologyDeltasTopologically(
+				cands.flatMap(
+					(c) => (c.staged_ops ?? []) as unknown as OntologyDelta[],
+				),
 			);
 			const candidateIds = cands.map((c) => c.candidate_id);
 			queueAcceptedOpsAndIds(nextOps, candidateIds);
 			announce(
 				"polite",
-				`Queued ${nextOps.length} op(s) from ${candidateIds.length} staged candidate(s).`,
+				`Queued ${nextOps.length} op(s) from ${candidateIds.length} ready candidate(s).`,
 			);
 		} catch (err) {
 			setProblem(parseProblemDetails(err));
@@ -247,6 +280,88 @@ export function ExtractedEvidenceTab({ projectId }: ExtractedEvidenceTabProps) {
 		}
 	};
 
+	const undoConcept = async (
+		item: OntologyConceptSummary,
+		knownDetail: OntologyConceptDetailResp | null,
+	) => {
+		if (!projectId || staging) return;
+		const detail =
+			knownDetail ??
+			(await api
+				.getOntologyConceptDetail(projectId, item.concept_uri)
+				.catch(() => null));
+		const candidateIds = Array.from(
+			new Set([
+				...(detail?.candidate_ids ?? []),
+				...(item.candidate_ids ?? []),
+			]),
+		).filter(Boolean);
+		const ops = detail?.staged_ops ?? [];
+		updateOntologyState((prev) => undoQueuedCandidate(prev, candidateIds, ops));
+		announce("polite", `Removed queued action for ${item.concept_name}.`);
+	};
+
+	const confirmTentativeItem = (
+		item: TentativeConceptItem,
+		detail: OntologyConceptDetailResp,
+	) => {
+		const parentCids = Array.from(
+			new Set([
+				...(detail.candidate_ids ?? []),
+				...(detail.summary.candidate_ids ?? []),
+			]),
+		).filter(Boolean);
+		updateOntologyState((prev) => {
+			const committedSet = new Set(prev.committedProposalIds);
+			const needsParent =
+				detail.summary.layer === "staged" &&
+				parentCids.some((id) => !committedSet.has(id));
+			return autoPrependStagedConcept({
+				prev,
+				stagedOps: detail.staged_ops ?? [],
+				stagedCandidateIds: parentCids,
+				appendOps: (item.ops ?? []) as unknown as OntologyDelta[],
+				extraCommittedIds: [item.candidate_id],
+				autoPrependStaged: needsParent,
+			});
+		});
+		announce(
+			"polite",
+			`Confirmed tentative mapping ${item.match.table_id}.${item.match.col_name}.`,
+		);
+	};
+
+	const dismissTentativeItem = (item: TentativeConceptItem) => {
+		updateOntologyState((prev) => {
+			const cleaned = undoQueuedCandidate(
+				prev,
+				[item.candidate_id],
+				item.ops ?? [],
+			);
+			return {
+				...cleaned,
+				dirty: true,
+				dismissedProposalIds: Array.from(
+					new Set([...cleaned.dismissedProposalIds, item.candidate_id]),
+				),
+			};
+		});
+		announce(
+			"polite",
+			`Dismissed tentative match ${item.match.table_id}.${item.match.col_name}.`,
+		);
+	};
+
+	const undoTentativeItem = (item: TentativeConceptItem) => {
+		updateOntologyState((prev) =>
+			undoQueuedCandidate(prev, [item.candidate_id], item.ops ?? []),
+		);
+		announce(
+			"polite",
+			`Undid tentative decision for ${item.match.table_id}.${item.match.col_name}.`,
+		);
+	};
+
 	return (
 		<div className="stack-md">
 			{problem && (
@@ -282,17 +397,18 @@ export function ExtractedEvidenceTab({ projectId }: ExtractedEvidenceTabProps) {
 					}}
 				>
 					<option value="">All confidence tiers</option>
-					<option value="HIGH_CONFIDENCE">HIGH_CONFIDENCE</option>
-					<option value="NEEDS_REVIEW">NEEDS_REVIEW</option>
-					<option value="CUSTOM_CONCEPT">CUSTOM_CONCEPT</option>
-					<option value="QUARANTINED">QUARANTINED</option>
+					<option value="HIGH_CONFIDENCE">High Confidence</option>
+					<option value="NEEDS_REVIEW">Needs Review</option>
+					<option value="CUSTOM_CONCEPT">Custom Concept</option>
+					<option value="QUARANTINED">Needs Review (Quarantined)</option>
 				</select>
 			</div>
 
 			<ExtractedEvidenceTree
 				projectId={projectId}
 				items={visibleItems}
-				totalCount={pageData?.page.total ?? 0}
+				readyCount={readyCount}
+				needsConfirmCount={needsConfirmCount}
 				offset={offset}
 				hasMore={Boolean(pageData?.page.has_more)}
 				staging={staging}
@@ -301,6 +417,10 @@ export function ExtractedEvidenceTab({ projectId }: ExtractedEvidenceTabProps) {
 				onAcceptAllGrounded={() => void acceptAllGrounded()}
 				onAcceptConcept={(item, detail) => void acceptConcept(item, detail)}
 				onDismissConcept={(item, detail) => void dismissConcept(item, detail)}
+				onUndoConcept={(item, detail) => void undoConcept(item, detail)}
+				onConfirmTentative={confirmTentativeItem}
+				onDismissTentative={dismissTentativeItem}
+				onUndoTentative={undoTentativeItem}
 			/>
 		</div>
 	);

@@ -295,14 +295,23 @@ def build_final_hold_inputs(
     eff_mode: DiscoveryMode,
     eff_answers: dict[str, str] | None,
     eff_wave_id: str,
+    *,
+    extra_questions: Sequence[ClarificationQuestion] = (),
 ) -> tuple[list[ClarificationQuestion], dict[str, str | int | list[str]]]:
     """Filter unanswered ClarificationQuestions and construct typed hold resume payload."""
+    merged_questions: list[ClarificationQuestion] = []
+    seen_qids: set[str] = set()
+    raw_seq: Sequence[Any] = (
+        *extra_questions,
+        *(parsed_out.clarification_questions if parsed_out is not None else ()),
+    )
+    for q in raw_seq:
+        if isinstance(q, ClarificationQuestion) and q.question_id not in seen_qids:
+            seen_qids.add(q.question_id)
+            merged_questions.append(q)
     filtered_questions = [
         q
-        for q in filter_unanswered_questions(
-            parsed_out.clarification_questions if parsed_out is not None else (),
-            eff_answers,
-        )
+        for q in filter_unanswered_questions(merged_questions, eff_answers)
         if isinstance(q, ClarificationQuestion)
     ]
     hold_resume_payload: dict[str, str | int | list[str]] = {

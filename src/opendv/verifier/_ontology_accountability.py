@@ -13,6 +13,7 @@ from opendv.models.diagnostics import StrictModel
 from opendv.models.modeling_preferences import SURROGATE_BK_RE
 from opendv.models.ontology import ColumnExclusionSpec, GraphAOntology
 from opendv.models.sources import ColumnProfile, TableProfile
+from opendv.models.vault_ir import map_sql_to_portable_type
 from opendv.models.wire_dtos_visibility import ColumnAccountabilityEntry
 
 _EXTRA_SURROGATE_RE = re.compile(r"(?i)^(?:_id|.*_hk|hk_.*)$")
@@ -343,6 +344,9 @@ def evaluate_column_accountability(
                 or default_sid
             )
 
+            col_logical_type = map_sql_to_portable_type(cp.sql_type)
+            col_is_pii = bool(cp.pii_tags)
+
             if c_uris or r_uris or e_uris:
                 mapped_count += 1
                 entries.append(
@@ -350,6 +354,10 @@ def evaluate_column_accountability(
                         source_id=source_id,
                         table_id=tp.table_id,
                         col_name=cp.col_name,
+                        sql_type=cp.sql_type,
+                        logical_type=col_logical_type,
+                        nullable=cp.nullable,
+                        is_pii=col_is_pii,
                         state="MAPPED",
                         mapped_concept_uris=list(c_uris),
                         mapped_relationship_uris=list(r_uris),
@@ -363,6 +371,10 @@ def evaluate_column_accountability(
                         source_id=source_id,
                         table_id=tp.table_id,
                         col_name=cp.col_name,
+                        sql_type=cp.sql_type,
+                        logical_type=col_logical_type,
+                        nullable=cp.nullable,
+                        is_pii=col_is_pii,
                         state="CONFIRMED_EXCLUSION",
                         exclusion=confirmed_ex,
                     )
@@ -381,6 +393,10 @@ def evaluate_column_accountability(
                         source_id=source_id,
                         table_id=tp.table_id,
                         col_name=cp.col_name,
+                        sql_type=cp.sql_type,
+                        logical_type=col_logical_type,
+                        nullable=cp.nullable,
+                        is_pii=col_is_pii,
                         state="SUGGESTED_EXCLUSION",
                         suggested_category=sug_cat,
                         suggested_rationale=suggested_ex.rationale,
@@ -394,6 +410,10 @@ def evaluate_column_accountability(
                         source_id=source_id,
                         table_id=tp.table_id,
                         col_name=cp.col_name,
+                        sql_type=cp.sql_type,
+                        logical_type=col_logical_type,
+                        nullable=cp.nullable,
+                        is_pii=col_is_pii,
                         state="UNMAPPED",
                     )
                 )

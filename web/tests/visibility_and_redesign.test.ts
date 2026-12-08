@@ -413,7 +413,7 @@ describe("Redesign Views · Landing, Hub, Strategy, Stages 2-3 & Built-In Guide"
 		);
 		expect(fetched.some((u) => u.includes("layer=staged"))).toBe(true);
 		expect(ev.container.textContent).toContain("MarginCall");
-		expect(ev.container.textContent).toContain("NEEDS_REVIEW");
+		expect(ev.container.textContent).toContain("Needs Review");
 		ev.unmount();
 	});
 

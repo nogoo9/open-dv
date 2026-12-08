@@ -611,6 +611,7 @@ button:disabled {
 	background-size: 18px 18px;
 	border: 1px solid var(--hairline);
 	border-radius: var(--radius-lg);
+	overflow: hidden;
 }
 .react-flow__controls button svg {
 	fill: currentColor;

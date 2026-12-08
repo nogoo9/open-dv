@@ -21,7 +21,7 @@ from opendv.models.ontology import GraphAOntology
 from opendv.models.ontology_deltas import OntologyDelta
 from opendv.models.project import ConceptMemorySpec
 from opendv.models.project_spi import ArtifactKind
-from opendv.models.sources import ColumnProfile, SourceProfile
+from opendv.models.sources import ColumnProfile, SourceProfile, TableProfile
 from opendv.models.wire_dtos_discovery import ClientAdditiveOp, ConceptSummary
 from opendv.project.core.service import ProjectService
 from opendv.service._mcp_ports import list_all_project_artifacts, load_source_profiles_for_wave
@@ -222,6 +222,8 @@ def build_post_pin_projection_digest(
     clarification_questions: Sequence[ClarificationQuestion],
     pack_id: str,
     pack_sha256: str,
+    held_table_ids: Sequence[str] = (),
+    table_profiles: Sequence[TableProfile] = (),
     max_chars: int = 6000,
 ) -> str:
     """Build bounded Post-Pin Projection Digest for non-MCP agy Phase-B prompts."""
@@ -266,6 +268,21 @@ def build_post_pin_projection_digest(
         lines.append("Containment / FK Relationships:\n" + "\n".join(rel_lines[:30]))
     if enum_lines:
         lines.append("AP-12 Enumerations:\n" + "\n".join(enum_lines[:20]))
+    if held_table_ids:
+        tp_by_id = {tp.table_id: tp for tp in table_profiles}
+        held_lines: list[str] = []
+        for htid in held_table_ids:
+            tp = tp_by_id.get(htid)
+            if tp is not None:
+                cols = ", ".join(f"{c.col_name}:{c.sql_type}" for c in tp.columns)
+                held_lines.append(f"  - table_id={htid} ({tp.table_name}): [{cols}]")
+            else:
+                held_lines.append(f"  - table_id={htid}")
+        lines.append(
+            "Held / Unbound Tables (when proposing AddConcept here, bind EVERY non-excluded "
+            "column with explicit attribute_name in table_bindings):\n"
+            + "\n".join(held_lines)
+        )
     if clarification_questions:
         q_lines = [
             f"  - {q.question_id}: {q.concept_name} - {q.title}"
@@ -334,15 +351,21 @@ def format_step4_prompt(
         "and finish immediately without committing Graph A. Every item in `proposed_ops` MUST "
         'include `"op_type"` (`AddConcept` with inline `attributes`/`table_bindings` and valid '
         '`key_authority_tier` in `TIER_1_GLOBAL_STANDARD | TIER_2_ENTERPRISE_SOR | '
-        'TIER_3_LOCAL_SCOPED`, `AddAttribute` with nested `"attribute": {"name", "logical_type", '
-        '"sql_type_hint", "nullable", "is_business_key", "is_pii"}`, `AddRelationship` with nested '
+        'TIER_3_LOCAL_SCOPED` and multi-column `table_bindings` with explicit `"attribute_name"` '
+        'for EVERY mapped attribute — except doc-only SCEN-04 concepts with `source_citations` '
+        'and `table_bindings: []`, `AddAttribute` with nested `"attribute": '
+        '{"name", "logical_type", "sql_type_hint", "nullable", "is_business_key", "is_pii"}`, '
+        '`AddRelationship` with nested '
         '`"relationship": {"relationship_uri": "urn:...", "relationship_name": "...", '
         '"source_concept_uri": "urn:...", "target_concept_uri": "urn:...", "cardinality": '
         '"ONE_TO_ONE|ONE_TO_MANY|MANY_TO_ONE|MANY_TO_MANY", "target_link": "lnk_...", '
         '"grain_semantics": "...", "description": "..."}`, `AddTableBinding`) — '
         'example: `{"op_type": "AddConcept", "concept_uri": "urn:ns:Name", "concept_name": "Name", '
         '"description": "...", "key_authority_tier": "TIER_1_GLOBAL_STANDARD", '
-        '"table_bindings": [{"source_id": "...", "table_id": "...", "col_name": "..."}]}`.',
+        '"attributes": [{"name": "col_a", ...}, {"name": "col_b", ...}], '
+        '"table_bindings": [{"source_id": "...", "table_id": "...", "col_name": "col_a", '
+        '"attribute_name": "col_a"}, {"source_id": "...", "table_id": "...", '
+        '"col_name": "col_b", "attribute_name": "col_b"}]}`.',
     ]
     if post_pin_digest:
         parts.append(
