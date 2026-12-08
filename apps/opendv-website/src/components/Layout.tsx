@@ -17,6 +17,7 @@ export interface LayoutProps {
 	readonly canonicalPath: string;
 	readonly activeRoute: ActiveRoute;
 	readonly allowYoutubeCsp?: boolean | undefined;
+	readonly loadMermaid?: boolean | undefined;
 	readonly basePath?: string | undefined;
 	readonly siteOrigin?: string | undefined;
 	readonly ogType?: "website" | "article" | undefined;
@@ -32,6 +33,7 @@ export function DocumentShell(props: LayoutProps): React.JSX.Element {
 		canonicalPath,
 		activeRoute,
 		allowYoutubeCsp,
+		loadMermaid,
 		basePath,
 		siteOrigin,
 		ogType,
@@ -218,6 +220,15 @@ export function DocumentShell(props: LayoutProps): React.JSX.Element {
 					<div className="lightbox-stage" data-lightbox-stage />
 				</dialog>
 
+				{loadMermaid ? (
+					<>
+						<script defer src={withBase("/assets/mermaid.min.js", basePath)} />
+						<script
+							type="module"
+							src={withBase("/assets/mermaid-init.js", basePath)}
+						/>
+					</>
+				) : null}
 				<script type="module" src={withBase("/assets/hydrate.js", basePath)} />
 			</body>
 		</html>

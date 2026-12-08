@@ -1,0 +1,68 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="405" viewBox="0 0 720 405" role="img" aria-labelledby="p3-title p3-desc">
+  <title id="p3-title">Part 3 Critics, Horizon Steering, SQL Compilation, and Wave-2 Evolution</title>
+  <desc id="p3-desc">Two-lane architecture diagram showing CEGAR energy convergence and V7/V8 Horizon Critic 2-pass steering on the top lane, and Wave-1 seal plus Wave-2 additive sat_order_erp_ext_v2 evolution and multi-target SQL compilation on the bottom lane.</desc>
+  <defs>
+    <marker id="p3-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1 L 9 5 L 1 9 z" fill="#8f442d"/>
+    </marker>
+    <marker id="p3-arr-teal" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1 L 9 5 L 1 9 z" fill="#145349"/>
+    </marker>
+  </defs>
+  <rect width="720" height="405" rx="16" fill="#faf9f5" stroke="#d8d1c5" stroke-width="1.5"/>
+  <text x="28" y="34" font-family="system-ui, -apple-system, sans-serif" font-size="16" font-weight="700" fill="#141413">Part 3 · CEGAR Energy, V7/V8 Critics, SQL Output &amp; Wave-2 Evolution</text>
+  <text x="28" y="54" font-family="system-ui, -apple-system, sans-serif" font-size="13" fill="#57554f">Top: Inner verification &amp; 2-pass V8 Horizon · Bottom: Sealed Wave 1 -&gt; additive Wave 2 -&gt; 11 SQL targets</text>
+
+  <!-- Top Lane: CEGAR + V7 + V8 -->
+  <rect x="24" y="74" width="212" height="142" rx="12" fill="#f5f0e8" stroke="#8f442d" stroke-width="1.6"/>
+  <text x="38" y="98" font-family="system-ui, -apple-system, sans-serif" font-size="14" font-weight="700" fill="#8f442d">1. Inner CEGAR Loop</text>
+  <text x="38" y="122" font-family="monospace" font-size="12.5" fill="#8c2323">E(IR_1) &gt;= 100 (V6 fail)</text>
+  <text x="38" y="142" font-family="system-ui, -apple-system, sans-serif" font-size="13" fill="#141413">Strip forged V7 flag;</text>
+  <text x="38" y="160" font-family="system-ui, -apple-system, sans-serif" font-size="13" fill="#141413">fix sat_shipment_wms:</text>
+  <text x="38" y="180" font-family="monospace" font-size="12.5" fill="#145349">applied_dts = updated_at</text>
+  <text x="38" y="200" font-family="monospace" font-size="12.5" fill="#1b5e2d">V1-V6 PASS -&gt; E(IR_2)=0</text>
+
+  <rect x="254" y="74" width="212" height="142" rx="12" fill="#f5f0e8" stroke="#145349" stroke-width="1.6"/>
+  <text x="268" y="98" font-family="system-ui, -apple-system, sans-serif" font-size="14" font-weight="700" fill="#145349">2. V7 + V8 Pass 1</text>
+  <text x="268" y="122" font-family="system-ui, -apple-system, sans-serif" font-size="13" fill="#141413">V7 runs (v1_v6_fail == 0)</text>
+  <text x="268" y="142" font-family="monospace" font-size="12.5" fill="#1b5e2d">balanced &gt;= 90 (PASS)</text>
+  <text x="268" y="164" font-family="system-ui, -apple-system, sans-serif" font-size="13" font-weight="600" fill="#141413">V8 Bucket A Auto-Widen:</text>
+  <text x="268" y="182" font-family="monospace" font-size="12.5" fill="#141413">order_total -&gt; DEC(38,10)</text>
+  <text x="268" y="200" font-family="monospace" font-size="12" fill="#57554f">(credit_limit 18,2 exempt)</text>
+
+  <rect x="484" y="74" width="212" height="142" rx="12" fill="#faf9f5" stroke="#8a5112" stroke-width="1.8" stroke-dasharray="5,3"/>
+  <text x="498" y="98" font-family="system-ui, -apple-system, sans-serif" font-size="14" font-weight="700" fill="#8a5112">3. V8 Pass 2 · S6-06</text>
+  <text x="498" y="122" font-family="system-ui, -apple-system, sans-serif" font-size="13" fill="#141413">Bucket B (BRK-02):</text>
+  <text x="498" y="140" font-family="system-ui, -apple-system, sans-serif" font-size="13" fill="#57554f">Multi-warehouse split?</text>
+  <text x="498" y="164" font-family="monospace" font-size="12.5" fill="#145349">Accept | Steer (1 max)</text>
+  <text x="498" y="184" font-family="monospace" font-size="12.5" fill="#8f442d">Revert -&gt; 0-LLM fallback</text>
+  <text x="498" y="202" font-family="system-ui, -apple-system, sans-serif" font-size="12.5" fill="#57554f">Passes DuckDB ratchet</text>
+
+  <line x1="236" y1="145" x2="251" y2="145" stroke="#8f442d" stroke-width="2" marker-end="url(#p3-arr)"/>
+  <line x1="466" y1="145" x2="481" y2="145" stroke="#145349" stroke-width="2" marker-end="url(#p3-arr-teal)"/>
+
+  <!-- Bottom Lane: Seal -> Wave 2 -> SQL -->
+  <rect x="24" y="242" width="212" height="140" rx="12" fill="#f5f0e8" stroke="#d8d1c5" stroke-width="1.5"/>
+  <text x="38" y="266" font-family="system-ui, -apple-system, sans-serif" font-size="14" font-weight="700" fill="#141413">4. Wave-1 Certified</text>
+  <text x="38" y="290" font-family="monospace" font-size="12.5" fill="#141413">EvolutionLockSpec:</text>
+  <text x="38" y="310" font-family="system-ui, -apple-system, sans-serif" font-size="13" fill="#57554f">Freezes Hubs, Links &amp;</text>
+  <text x="38" y="328" font-family="system-ui, -apple-system, sans-serif" font-size="13" fill="#57554f">Wave-1 hash_diff cols.</text>
+  <text x="38" y="352" font-family="monospace" font-size="12.5" fill="#1b5e2d">Z0..Z4 SQL -&gt; 11 Targets</text>
+
+  <rect x="254" y="242" width="212" height="140" rx="12" fill="#f5f0e8" stroke="#8f442d" stroke-width="1.6"/>
+  <text x="268" y="266" font-family="system-ui, -apple-system, sans-serif" font-size="14" font-weight="700" fill="#8f442d">5. Wave-2 Drift + A.9a</text>
+  <text x="268" y="290" font-family="monospace" font-size="12.5" fill="#141413">erp_orders adds:</text>
+  <text x="268" y="308" font-family="monospace" font-size="12.5" fill="#8f442d">+ fulfillment_channel</text>
+  <text x="268" y="330" font-family="monospace" font-size="12.5" fill="#145349">sat_order_erp_ext_v2</text>
+  <text x="268" y="350" font-family="monospace" font-size="12" fill="#57554f">(companion_epoch = 2)</text>
+
+  <rect x="484" y="242" width="212" height="140" rx="12" fill="#f5f0e8" stroke="#1b5e2d" stroke-width="1.6"/>
+  <text x="498" y="266" font-family="system-ui, -apple-system, sans-serif" font-size="14" font-weight="700" fill="#1b5e2d">6. Gate V5 &amp; SQL</text>
+  <text x="498" y="290" font-family="monospace" font-size="12.5" fill="#1b5e2d">EVO-01..08: 0 breaks</text>
+  <text x="498" y="310" font-family="system-ui, -apple-system, sans-serif" font-size="13" fill="#141413">0 ALTER TABLE locks</text>
+  <text x="498" y="328" font-family="system-ui, -apple-system, sans-serif" font-size="13" fill="#141413">0 Wave-1 re-hashes</text>
+  <text x="498" y="352" font-family="monospace" font-size="12" fill="#57554f">DuckDB / Snowflake / dbt</text>
+
+  <line x1="236" y1="312" x2="251" y2="312" stroke="#8f442d" stroke-width="2" marker-end="url(#p3-arr)"/>
+  <line x1="466" y1="312" x2="481" y2="312" stroke="#145349" stroke-width="2" marker-end="url(#p3-arr-teal)"/>
+</svg>

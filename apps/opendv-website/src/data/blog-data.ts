@@ -1,4 +1,8 @@
-export type BlogCategory = "Whitepaper" | "Architecture" | "Releases";
+export type BlogCategory =
+	| "Whitepaper"
+	| "Architecture"
+	| "Resources"
+	| "Releases";
 
 export interface BlogSeriesMeta {
 	readonly id: string;
@@ -11,7 +15,9 @@ export type BlogSource =
 	| { readonly kind: "local" }
 	| {
 			readonly kind: "repo-doc";
-			readonly repoRelPath: "docs/guide/technical-whitepaper.md";
+			readonly repoRelPath:
+				| "docs/guide/technical-whitepaper.md"
+				| "docs/DV2_AGENT_REFERENCE_GUIDE.md";
 	  };
 
 export type BlogLifecycleMeta =
@@ -33,6 +39,13 @@ export type BlogPostEntry = BlogLifecycleMeta & {
 	readonly featured?: boolean | undefined;
 	readonly ogImage?: string | undefined;
 	readonly series?: BlogSeriesMeta | undefined;
+};
+
+export const BLOG_SERIES_INTROS: Readonly<Record<string, string>> = {
+	"ontology-deep-dive":
+		"Read sequentially from structured table profiling (Part 1) through policy document parsing (Part 2) to unified Step-4 overlay grounding (Part 3).",
+	"agentic-dv2-modeling":
+		"Trace one 5-table online-retail dataset through Open-DV's managed Mode-2 modeling pipeline: profiling and declarative synthesis (Part 1), deterministic codemods and DuckDB proofs (Part 2), and critics, SQL output, and Wave-2 evolution (Part 3).",
 };
 
 export const BLOG_POSTS: readonly BlogPostEntry[] = [
@@ -131,5 +144,78 @@ export const BLOG_POSTS: readonly BlogPostEntry[] = [
 		source: { kind: "local" },
 		lifecycle: "evergreen",
 		ogImage: "/screenshots/stage-1-setup.webp",
+	},
+	{
+		slug: "agentic-modeling-context-and-synthesis",
+		title:
+			"Agentic Data Vault 2.0 Modeling (Part 1): Context, Holds, and Declarative Synthesis",
+		summary:
+			"How Mode-2 agents profile five noisy online-retail tables, mask PII via HMAC tokens, resolve S6-02 and S6-05 human holds, and synthesize declarative DraftVaultIR JSON without authoring raw SQL.",
+		publishedAt: "2026-12-08",
+		author: "Eterna2",
+		category: "Architecture",
+		source: { kind: "local" },
+		lifecycle: "evergreen",
+		ogImage: "/screenshots/stage-2-ontology.webp",
+		series: {
+			id: "agentic-dv2-modeling",
+			title: "Agentic Data Vault 2.0 Modeling Deep Dive",
+			part: 1,
+			total: 3,
+		},
+	},
+	{
+		slug: "agentic-modeling-symbolic-firewall",
+		title:
+			"Agentic Data Vault 2.0 Modeling (Part 2): Codemods, Anti-Patterns, and DuckDB Proofs",
+		summary:
+			"How deterministic L1 fixpoint codemods (Alg A.1–A.4), V6b policy alignment, and two-track :memory: DuckDB V6 proofs rewrite Attempt 1 and catch bitemporal CDC grain collisions.",
+		publishedAt: "2026-12-08",
+		author: "Eterna2",
+		category: "Architecture",
+		source: { kind: "local" },
+		lifecycle: "evergreen",
+		ogImage: "/screenshots/stage-3-vault-proof.webp",
+		series: {
+			id: "agentic-dv2-modeling",
+			title: "Agentic Data Vault 2.0 Modeling Deep Dive",
+			part: 2,
+			total: 3,
+		},
+	},
+	{
+		slug: "agentic-modeling-critics-and-evolution",
+		title:
+			"Agentic Data Vault 2.0 Modeling (Part 3): Critics, Horizon Steering, SQL, and Wave 2",
+		summary:
+			"How CEGAR energy converges under V7 anti-forgery, two-pass V8 Horizon widening and S6-06 steering, deterministic 11-target SQL compilation, and additive Wave-2 evolution.",
+		publishedAt: "2026-12-08",
+		author: "Eterna2",
+		category: "Architecture",
+		source: { kind: "local" },
+		lifecycle: "evergreen",
+		ogImage: "/screenshots/stage-4-compile-seal.webp",
+		series: {
+			id: "agentic-dv2-modeling",
+			title: "Agentic Data Vault 2.0 Modeling Deep Dive",
+			part: 3,
+			total: 3,
+		},
+	},
+	{
+		slug: "dv2-agent-reference-guide",
+		title:
+			"Data Vault 2.0 Agentic Modelling & Schema Stability Reference Guide",
+		summary:
+			"Complete Data Vault 2.0 reference specification covering entity types, 6-stage pre-hash canonicalization, BKCC, INV-01..06, EVO-01..08, AP-01..15, DV-STR/COL/EVO/DYN verification rules, and Algorithms A.1–A.9b.",
+		publishedAt: "2026-12-08",
+		author: "Eterna2",
+		category: "Resources",
+		source: {
+			kind: "repo-doc",
+			repoRelPath: "docs/DV2_AGENT_REFERENCE_GUIDE.md",
+		},
+		lifecycle: "evergreen",
+		ogImage: "/screenshots/stage-3-vault-proof.webp",
 	},
 ];

@@ -291,6 +291,22 @@ export async function buildSite(
 	]);
 	if (jsCode !== undefined) outputs.set("assets/hydrate.js", jsCode);
 
+	const needsMermaid = posts.some((p) => p.ast.hasMermaid);
+	if (needsMermaid) {
+		const mermaidInitEntry = join(srcDir, "client", "mermaid-init.ts");
+		const mRes = await Bun.build({
+			entrypoints: [mermaidInitEntry],
+			target: "browser",
+			format: "esm",
+			minify: true,
+		});
+		const mOut = mRes.outputs[0];
+		if (!mRes.success || !mOut) {
+			throw new Error("Failed to bundle client/mermaid-init.ts.");
+		}
+		outputs.set("assets/mermaid-init.js", await mOut.text());
+	}
+
 	for (const post of posts) {
 		outputs.set(
 			`blog/${post.entry.slug}/index.html`,
@@ -326,6 +342,19 @@ export async function buildSite(
 	}
 	for (const [relPath, content] of outputs) {
 		writeFileSync(join(outDir, relPath), content, "utf-8");
+	}
+	if (needsMermaid) {
+		const mermaidBundle = join(
+			appRoot,
+			"node_modules",
+			"mermaid",
+			"dist",
+			"mermaid.min.js",
+		);
+		if (!existsSync(mermaidBundle)) {
+			throw new Error(`Missing mermaid bundle: ${mermaidBundle}`);
+		}
+		cpSync(mermaidBundle, join(outDir, "assets", "mermaid.min.js"));
 	}
 
 	const files: string[] = [];

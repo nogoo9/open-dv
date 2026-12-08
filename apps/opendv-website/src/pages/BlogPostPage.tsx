@@ -57,6 +57,7 @@ export function BlogPostPage({
 			canonicalPath={post.urlPath}
 			activeRoute="blog-post"
 			allowYoutubeCsp={ast.hasYoutubeEmbeds}
+			loadMermaid={ast.hasMermaid}
 			ogType="article"
 			ogImage={entry.ogImage ?? "/video/opendv-intro-poster.webp"}
 			publishedTime={entry.publishedAt}
