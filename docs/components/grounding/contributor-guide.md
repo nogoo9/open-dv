@@ -158,8 +158,8 @@ Every `.py` module below stays strictly under `5,000` `cl100k_base` tokens (`D16
 Run these commands from the repository root after editing `src/opendv/grounding/` or its integrations:
 
 ```bash
-# 1. Grounding, arbitrary-domain E2E, sources & service unit, projection, calibration & CLI/REST/MCP tests (non-live)
-uv run pytest tests/grounding/ tests/e2e_arbitrary_grounding/ tests/sources/ tests/service/ -m "not live_provider" -o addopts="" -rs -q
+# 1. Grounding, Golden Journey E2E, sources & service unit, projection, calibration & CLI/REST/MCP tests (non-live)
+uv run pytest tests/grounding/ tests/e2e/ tests/sources/ tests/service/ -m "not live_provider" -o addopts="" -rs -q
 
 # 2. Calibration held-out benchmark gate
 uv run python scripts/calibrate_fibo_grounding.py --verify-heldout
@@ -176,7 +176,7 @@ uv run ruff check src tests scripts
 uv run mypy src tests/helpers
 ```
 
-For end-to-end live-agent validation against configured providers (`agy`, `claude-cli`), run the opt-in UAT suites explicitly (`tests/grounding/test_grounding_live_uat.py` and `tests/e2e_arbitrary_grounding/` live UAT tests using isolated workspace fixtures + `OPENDV_TEST_CANARY` so host `.opendv/` stays untouched):
+For end-to-end live-agent validation against configured providers (`agy`, `claude-cli`), run the opt-in UAT suites explicitly (`tests/grounding/test_grounding_live_uat.py` and `tests/e2e/` live UAT tests using isolated workspace fixtures + `OPENDV_TEST_CANARY` so host `.opendv/` stays untouched):
 
 ```bash
 uv run pytest tests/grounding/test_grounding_live_uat.py -m live_provider -v

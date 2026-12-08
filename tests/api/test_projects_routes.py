@@ -1388,3 +1388,41 @@ async def test_multi_wave_pre_certification_step7_endpoints(tmp_path: Path) -> N
                 assert resp.status_code == 200
     finally:
         svc.close()
+
+
+@pytest.mark.asyncio
+async def test_create_project_with_starter_pack_and_skip_oversized_workspace_seed(
+    tmp_path: Path,
+) -> None:
+    """POST /api/v1/projects seeds from starter_pack_id; GET /api/v1/workspace-seeds skips >2MiB files."""
+    ws = tmp_path / "ws_seeds"
+    ws.mkdir(parents=True, exist_ok=True)
+    huge_seed = ws / "oversized_seed.yaml"
+    huge_seed.write_bytes(b"#" * ((2 * 1024 * 1024) + 64))
+
+    svc = OpenDVService(ws, state_dir=tmp_path / "state_seeds")
+    app = create_app(svc)
+    try:
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app),
+            base_url="http://127.0.0.1:8420",
+        ) as client:
+            r_seeds = await client.get("/api/v1/workspace-seeds")
+            assert r_seeds.status_code == 200
+            assert all(s["seed_id"] != "oversized_seed.yaml" for s in r_seeds.json())
+
+            r_create = await client.post(
+                "/api/v1/projects",
+                json={
+                    "project_id": "p-starter",
+                    "domain_namespace": "custom_core",
+                    "starter_pack_id": "core_spine",
+                },
+            )
+            assert r_create.status_code in (200, 201), r_create.text
+            assert r_create.json()["domain_namespace"] == "custom_core"
+            bundle = svc.get_ontology_bundle("p-starter")
+            assert bundle.ontology.domain_namespace == "custom_core"
+            assert len(bundle.ontology.concepts) >= 1
+    finally:
+        svc.close()

@@ -1195,3 +1195,46 @@ def test_import_rejects_poisoned_governance_settings_snapshot(tmp_path: Path) ->
         assert not (dst_root / "am-ibor-2026").exists()
         if dst_root.is_dir():
             assert [p for p in dst_root.iterdir() if p.name.startswith(".staging-")] == []
+
+
+def test_import_rejects_invalid_project_json_and_mismatched_manifest_project_id(
+    tmp_path: Path,
+) -> None:
+    """BundleImporter rejects schema-invalid project.json and manifest/project.json project_id mismatch."""
+    src_svc, _, src_rt = _make_bundle_env(tmp_path / "src_bad_meta")
+    _seed_project(src_svc)
+    valid_zip = tmp_path / "valid_meta.opendv.zip"
+    export_project_bundle(src_svc, src_rt, "am-ibor-2026", valid_zip, mode="core_project_state")
+
+    with zipfile.ZipFile(valid_zip, "r") as zf:
+        base_entries = {name: zf.read(name) for name in zf.namelist() if name != "manifest.json"}
+
+    bad_proj_zip = _signed_bundle(
+        tmp_path / "bad_project_schema.opendv.zip",
+        project_id="am-ibor-2026",
+        entries={**base_entries, "project.json": b'{"project_id": 12345}\n'},
+    )
+    dst1, _, dst_rt1 = _make_bundle_env(tmp_path / "dst_bad_schema")
+    with pytest.raises(OpenDVError) as bad_schema_exc:
+        import_project_bundle(
+            dst1,
+            dst_rt1,
+            bad_proj_zip,
+            secret_store=_LocalSecretStore({"DATABRICKS_TOKEN": "tok-123"}),
+        )
+    assert bad_schema_exc.value.error_code == ErrorCode.ARCHIVE_SECURITY_VIOLATION
+
+    mismatch_zip = _signed_bundle(
+        tmp_path / "mismatch_pid.opendv.zip",
+        project_id="other-project-id",
+        entries=base_entries,
+    )
+    dst2, _, dst_rt2 = _make_bundle_env(tmp_path / "dst_mismatch")
+    with pytest.raises(OpenDVError) as mismatch_exc:
+        import_project_bundle(
+            dst2,
+            dst_rt2,
+            mismatch_zip,
+            secret_store=_LocalSecretStore({"DATABRICKS_TOKEN": "tok-123"}),
+        )
+    assert mismatch_exc.value.error_code == ErrorCode.BUNDLE_HASH_MISMATCH

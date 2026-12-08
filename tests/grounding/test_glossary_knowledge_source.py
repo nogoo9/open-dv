@@ -505,3 +505,140 @@ def test_bootstrap_shard_validation_accepts_camelcase_refs_after_canonicalizatio
     terms = _validate_shard_terms(out, accumulated_terms={}, base_terms={})
     assert set(terms) == {"customer_demographic", "birth_date"}
     assert terms["birth_date"].domain_entity == "customer_demographic"
+
+
+def test_glossary_expected_type_veto_and_boost_rules() -> None:
+    """Verify expected_type veto and shape_range_score boost across temporal, boolean, and numeric columns."""
+    import yaml
+
+    from opendv.models.grounding import InferredValueProfile
+    from opendv.models.grounding_spi import RecallHit
+    from opendv.models.sources import ColumnShapeStats
+
+    glossary_doc = {
+        "version": 1,
+        "terms": {
+            "order_date": {
+                "label": "Order Date",
+                "definition": "Calendar date when order was placed.",
+                "kind": "temporal",
+                "aliases": ["order_date"],
+                "expected_type": "date",
+            },
+            "is_active": {
+                "label": "Is Active",
+                "definition": "Active status flag.",
+                "kind": "attribute",
+                "aliases": ["is_active"],
+                "expected_type": "boolean",
+            },
+            "unit_count": {
+                "label": "Unit Count",
+                "definition": "Integer quantity of units.",
+                "kind": "quantity_measure",
+                "aliases": ["unit_count"],
+                "expected_type": "integer",
+            },
+            "net_amount": {
+                "label": "Net Amount",
+                "definition": "Decimal monetary amount.",
+                "kind": "quantity_measure",
+                "aliases": ["net_amount"],
+                "expected_type": "number",
+            },
+        },
+    }
+    src = GlossaryKnowledgeSource(glossary_bytes=yaml.safe_dump(glossary_doc).encode("utf-8"))
+    shape = ColumnShapeStats(profiled_non_null_count=2, distinct_ratio=1.0)
+    date_col = ColumnEvidence(
+        column_name="order_date",
+        data_type="DATE",
+        sample_values=["2026-01-01", "2026-01-02"],
+    )
+    date_prof = InferredValueProfile(
+        observed_sample_count=2,
+        non_null_count=2,
+        masked_count=0,
+        declared_logical_type="DATE32",
+        inferred_logical_type="DATE32",
+        type_confidence=1.0,
+        shape=shape,
+    )
+    hits_for_date = [
+        RecallHit(
+            entry_id="urn:opendv:glossary:missing_term",
+            label="Missing",
+            entry_kind="glossary_term",
+            raw_score=0.9,  # type: ignore[arg-type]
+            origin_source_id="glossary",
+            origin_kind="reference_standard",
+        ),
+        RecallHit(
+            entry_id="urn:opendv:glossary:order_date",
+            label="Order Date",
+            entry_kind="glossary_term",
+            raw_score=0.9,  # type: ignore[arg-type]
+            origin_source_id="glossary",
+            origin_kind="reference_standard",
+        ),
+        RecallHit(
+            entry_id="urn:opendv:glossary:unit_count",
+            label="Unit Count",
+            entry_kind="glossary_term",
+            raw_score=0.7,  # type: ignore[arg-type]
+            origin_source_id="glossary",
+            origin_kind="reference_standard",
+        ),
+    ]
+    eval_date = src.evaluate_structured_candidates(date_col, date_prof, hits_for_date)
+    by_id_date = {r.entry_id: r for r in eval_date}
+    assert "urn:opendv:glossary:missing_term" not in by_id_date
+    assert by_id_date["urn:opendv:glossary:order_date"].hard_veto is False
+    assert by_id_date["urn:opendv:glossary:order_date"].shape_range_score == pytest.approx(0.9)
+    assert by_id_date["urn:opendv:glossary:unit_count"].hard_veto is True
+    assert (
+        by_id_date["urn:opendv:glossary:unit_count"].veto_reason
+        == "expected_numeric_contradicts_temporal_or_boolean"
+    )
+
+    bool_col = ColumnEvidence(
+        column_name="is_active",
+        data_type="BOOLEAN",
+        sample_values=["true", "false"],
+    )
+    bool_prof = InferredValueProfile(
+        observed_sample_count=2,
+        non_null_count=2,
+        masked_count=0,
+        declared_logical_type="BOOLEAN",
+        inferred_logical_type="BOOLEAN",
+        type_confidence=1.0,
+        shape=shape,
+    )
+    hits_for_bool = [
+        RecallHit(
+            entry_id="urn:opendv:glossary:is_active",
+            label="Is Active",
+            entry_kind="glossary_term",
+            raw_score=0.9,  # type: ignore[arg-type]
+            origin_source_id="glossary",
+            origin_kind="reference_standard",
+        ),
+        RecallHit(
+            entry_id="urn:opendv:glossary:net_amount",
+            label="Net Amount",
+            entry_kind="glossary_term",
+            raw_score=0.7,  # type: ignore[arg-type]
+            origin_source_id="glossary",
+            origin_kind="reference_standard",
+        ),
+    ]
+    eval_bool = src.evaluate_structured_candidates(bool_col, bool_prof, hits_for_bool)
+    by_id_bool = {r.entry_id: r for r in eval_bool}
+    assert by_id_bool["urn:opendv:glossary:is_active"].hard_veto is False
+    assert by_id_bool["urn:opendv:glossary:is_active"].shape_range_score == pytest.approx(0.9)
+    assert by_id_bool["urn:opendv:glossary:net_amount"].hard_veto is True
+    assert (
+        by_id_bool["urn:opendv:glossary:net_amount"].veto_reason
+        == "expected_numeric_contradicts_temporal_or_boolean"
+    )

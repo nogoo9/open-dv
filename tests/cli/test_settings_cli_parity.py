@@ -580,6 +580,77 @@ def test_project_settings_show_set_lease_guard_and_snapshot_inheritance(
         rc, _, _, env = _invoke_main([*prefix, "project", "settings", "show", "--project", "p_snap"])
         assert rc == 0 and env is not None and env["data"]["cegar_policy"] == "fast"
 
+        # Validation guards & --hints-file handling
+        rc, _, _, env = _invoke_main(
+            [*prefix, "project", "settings", "set", "--project", "p_snap", "--pref", "badformat"]
+        )
+        assert rc == int(CliExitCode.VALIDATION_ERROR)
+        assert env is not None and env["error_code"] == ErrorCode.SYNTAX_INVALID_ARGUMENT.value
+
+        rc, _, _, env = _invoke_main(
+            [
+                *prefix,
+                "project",
+                "settings",
+                "set",
+                "--project",
+                "p_snap",
+                "--pref",
+                "nonexistent_key=true",
+            ]
+        )
+        assert rc == int(CliExitCode.VALIDATION_ERROR)
+        assert env is not None and env["error_code"] == ErrorCode.SYNTAX_INVALID_ARGUMENT.value
+
+        hints_file = ws / "ctx_hints.txt"
+        hints_file.write_text("Prefer canonical customer BK.", encoding="utf-8")
+        rc, _, _, env = _invoke_main(
+            [
+                *prefix,
+                "project",
+                "settings",
+                "set",
+                "--project",
+                "p_snap",
+                "--hints-file",
+                str(hints_file),
+                "--hints-text",
+                "inline conflict",
+            ]
+        )
+        assert rc == int(CliExitCode.VALIDATION_ERROR)
+        assert env is not None and env["error_code"] == ErrorCode.SYNTAX_INVALID_ARGUMENT.value
+
+        rc, _, _, env = _invoke_main(
+            [
+                *prefix,
+                "project",
+                "settings",
+                "set",
+                "--project",
+                "p_snap",
+                "--hints-file",
+                str(ws / "missing_hints.txt"),
+            ]
+        )
+        assert rc == int(CliExitCode.NOT_FOUND)
+        assert env is not None and env["error_code"] == ErrorCode.RESOURCE_NOT_FOUND.value
+
+        rc, _, _, env = _invoke_main(
+            [
+                *prefix,
+                "project",
+                "settings",
+                "set",
+                "--project",
+                "p_snap",
+                "--hints-file",
+                str(hints_file),
+            ]
+        )
+        assert rc == 0 and env is not None
+        assert env["data"]["settings_snapshot"]["business_context_hints"] == "Prefer canonical customer BK."
+
         # Active lease blocks `project settings set` with 409 PROJECT_JOB_ACTIVE -> exit 4
         acquire_project_job_lease(svc.project_service, "p_snap", "run-live-1", ttl_seconds=120)
         try:

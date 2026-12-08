@@ -782,3 +782,30 @@ def test_zip_xml_guard_rejects_uppercase_cells_and_non_c_row_children() -> None:
         }
     )
     validate_xlsx_source(safe_upper, filename="safe_upper.xlsx")
+
+
+def test_sidecar_unmatched_column_and_blank_sanitized_description(tmp_path: Path) -> None:
+    """Missing column on a matched table increments unmatched_total; empty cleaned text is skipped."""
+    sq_path = tmp_path / "orders.sqlite"
+    sc = sqlite3.connect(str(sq_path))
+    try:
+        sc.execute("CREATE TABLE orders (order_id INT PRIMARY KEY, amount REAL)")
+        sc.execute("INSERT INTO orders VALUES (1, 10.5)")
+        sc.commit()
+    finally:
+        sc.close()
+    prof = profile_source("ord", "sqlite", str(sq_path))
+
+    csv_bytes = (
+        b"table_name,column_name,description\n"
+        b"orders,order_id,Primary identifier for customer order\n"
+        b"orders,nonexistent_col,Column absent from profiled table\n"
+        b'orders,amount,"<b>   </b>"\n'
+    )
+    bundle, report = parse_sidecar_dictionaries([("dict.csv", csv_bytes)], prof.tables)
+    assert report.matched_columns == 1
+    assert report.unmatched_total == 1
+    assert any("orders.nonexistent_col" in s for s in report.unmatched_sidecar_entries)
+    assert [(e.column_name, e.raw_text) for e in bundle.entries] == [
+        ("order_id", "Primary identifier for customer order")
+    ]
