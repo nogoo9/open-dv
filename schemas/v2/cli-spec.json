@@ -477,7 +477,7 @@
       ]
     },
     {
-      "help": "Emit annotated DV2.0 schemas, constraints, modeling guide, and preferences.",
+      "help": "Emit annotated DV2.0 schemas, constraints, modeling guide, skill/topic, and preferences.",
       "http_method": null,
       "http_route": null,
       "options": [
@@ -485,8 +485,18 @@
           "choices": null,
           "default": "all",
           "flag": "--part",
-          "help": "all, schema, guide, or preferences.",
+          "help": "all, schema, guide, preferences, or skill.",
           "name": "part",
+          "required": false,
+          "short": null,
+          "type": "string"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--topic",
+          "help": "Focused rule ID (e.g. DV-DYN-004), scenario (a-h), or reference name.",
+          "name": "topic",
           "required": false,
           "short": null,
           "type": "string"
@@ -3128,6 +3138,67 @@
       "path": [
         "settings",
         "trust-workspace"
+      ]
+    },
+    {
+      "help": "Export bundled public Agent Skills into a workspace or agent directory.",
+      "http_method": null,
+      "http_route": null,
+      "options": [
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--skill",
+          "help": "Specific skill name(s) to export (repeatable).",
+          "name": "skill",
+          "required": false,
+          "short": null,
+          "type": "string"
+        },
+        {
+          "choices": null,
+          "default": "agents",
+          "flag": "--target",
+          "help": "Destination layout: agents (.agents/skills), claude (.claude/skills), cursor.",
+          "name": "target",
+          "required": false,
+          "short": null,
+          "type": "string"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--dir",
+          "help": "Explicit destination directory overriding --target.",
+          "name": "dest_dir",
+          "required": false,
+          "short": null,
+          "type": "path"
+        },
+        {
+          "choices": null,
+          "default": false,
+          "flag": "--force",
+          "help": "Overwrite existing destination skill files.",
+          "name": "force",
+          "required": false,
+          "short": null,
+          "type": "boolean"
+        }
+      ],
+      "path": [
+        "skills",
+        "export"
+      ]
+    },
+    {
+      "help": "List bundled public Open-DV Agent Skills and their reference files.",
+      "http_method": null,
+      "http_route": null,
+      "options": [],
+      "path": [
+        "skills",
+        "list"
       ]
     },
     {

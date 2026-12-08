@@ -23,6 +23,7 @@ from opendv.modeling._prompt_helpers import (
     build_compact_7tuple_summary,
     scan_fragility_surface,
 )
+from opendv.modeling._skill_refs import REPAIR_SKILL_MAX_TOKENS, build_repair_skill_snippets
 from opendv.modeling.ports import ModelingPackLoader
 from opendv.models.pii_tokenizer import REDACTED_LEAK_RE, detect_pii_in_value
 from opendv.verifier.ports import VerifierReport
@@ -160,6 +161,17 @@ def build_ship_vault_prompt(
             "All hold_answers are binding Steward decisions. Apply them directly and "
             "return pending_clarifications=[] instead of re-asking under new IDs."
         )
+    repair_snippets: list[dict[str, str]] | None = None
+    if prior_report is not None or rem:
+        failing_rules = [h.rule_id for h in rem]
+        if prior_report is not None:
+            failing_rules.extend(
+                d.rule_id for d in prior_report.all_diagnostics if d.severity != "ADVISORY"
+            )
+        snippets = build_repair_skill_snippets(failing_rules, max_tokens=REPAIR_SKILL_MAX_TOKENS)
+        if snippets:
+            repair_snippets = snippets
+
     fsh, d = frozen_shared_hubs, prior_draft_ir
     pl |= {
         k: v
@@ -171,6 +183,7 @@ def build_ship_vault_prompt(
             ),
             ("prior_diagnostics", _jl(prior_report.all_diagnostics[:25]) if prior_report else None),
             ("remediation_hints", _jl(rem[:25]) if rem else None),
+            ("repair_skill_guidance", repair_snippets),
             ("horizon_assumptions", _jl(horizon_assumptions) if horizon_assumptions else None),
             ("prior_v7_verdict", _j(prior_v7_verdict) if prior_v7_verdict else None),
             ("prior_v8_verdict", _j(prior_v8_verdict) if prior_v8_verdict else None),
@@ -196,6 +209,7 @@ def build_ship_vault_prompt(
         pk_containment_overlaps=[_compact_overlap_dict(o) for o in ovs[:25]],
     )
     pl.pop("prior_draft_summary", None)
+    pl.pop("repair_skill_guidance", None)
     for k in ("prior_diagnostics", "remediation_hints"):
         if k in pl:
             pl[k] = pl[k][:12]

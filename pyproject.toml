@@ -53,6 +53,10 @@ artifacts = [
 
 [tool.hatch.build.targets.wheel.force-include]
 "schemas/v2" = "opendv/schemas/v2"
+".agents/skills/data-vault-2-modeling" = "opendv/skills/data-vault-2-modeling"
+".agents/skills/opendv-modeling" = "opendv/skills/opendv-modeling"
+".agents/skills/opendv-grounding" = "opendv/skills/opendv-grounding"
+".agents/skills/opendv-parsing" = "opendv/skills/opendv-parsing"
 
 [dependency-groups]
 dev = [

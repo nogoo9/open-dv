@@ -156,7 +156,7 @@ def test_f17_t1_mcp_resources_list_templates_and_read(
             assert 1 <= len(res_list.resources) <= 25
             assert all("{" not in str(r.uri) for r in res_list.resources)
             tmpls = await session.list_resource_templates()
-            assert len(tmpls.resource_templates) == 5
+            assert len(tmpls.resource_templates) == 7
             assert (
                 await read_mcp_resource_json(session, "opendv://projects/f17-res")
             )["project_id"] == "f17-res"

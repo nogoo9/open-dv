@@ -43,6 +43,13 @@ from opendv.service.bundles.zip_guard import (
     safe_open_no_follow,
 )
 from opendv.service.os_platform import anchor_workspace_path, validate_workspace_containment
+from opendv.service.skills_svc import (
+    PRIMARY_DV2_SKILL,
+    list_bundled_skill_references,
+    read_bundled_skill,
+    resolve_bundled_skill_topic,
+    resolve_rule_skill_ref,
+)
 from opendv.sources import validate_source_id_slug
 from opendv.sources.sidecar_dict import SidecarInput
 from opendv.verifier.ports import VerifierReport
@@ -160,15 +167,17 @@ def validate_preferences_governance(prefs: ModelingPreferences, policy: str) -> 
 
 
 def build_model_spec_payload(
-    part: Literal["all", "schema", "guide", "preferences"] = "all",
+    part: Literal["all", "schema", "guide", "preferences", "skill"] = "all",
     *,
+    topic: str | None = None,
     workspace_root: Path | str | None = None,
     trusted_workspaces: Sequence[TrustedWorkspaceSpec] = (),
 ) -> ModelSpecResp:
-    """Build ModelSpecResp for schema, guide, preferences, or all."""
-    if part not in ("all", "schema", "guide", "preferences"):
+    """Build ModelSpecResp for schema, guide, preferences, skill, topic, or all."""
+    if part not in ("all", "schema", "guide", "preferences", "skill"):
         raise OpenDVError(
-            f"Invalid model spec part '{part}'; expected all, schema, guide, or preferences.",
+            f"Invalid model spec part '{part}'; "
+            "expected all, schema, guide, preferences, or skill.",
             error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
         )
 
@@ -179,6 +188,12 @@ def build_model_spec_payload(
     guide_sha256: str | None = None
     preferences: ModelingPreferences | None = None
     preferences_schema: dict[str, Any] = {}
+    skill_name: str | None = None
+    skill_markdown: str | None = None
+    skill_sha256: str | None = None
+    skill_references: list[str] = []
+    resolved_topic: str | None = None
+    topic_markdown: str | None = None
 
     if part in ("all", "schema"):
         schema_models: tuple[type[BaseModel], ...] = (
@@ -272,6 +287,14 @@ def build_model_spec_payload(
         preferences = ModelingPreferences()
         preferences_schema = ModelingPreferences.model_json_schema()
 
+    if part in ("all", "skill") or topic is not None:
+        skill_name = PRIMARY_DV2_SKILL
+        skill_references = list_bundled_skill_references(PRIMARY_DV2_SKILL)
+        if part == "skill" and topic is None:
+            skill_markdown, skill_sha256 = read_bundled_skill(PRIMARY_DV2_SKILL)
+        if topic is not None:
+            resolved_topic, topic_markdown = resolve_bundled_skill_topic(topic)
+
     return ModelSpecResp(
         part=part,
         schemas=schemas,
@@ -281,6 +304,12 @@ def build_model_spec_payload(
         guide_sha256=guide_sha256,
         preferences=preferences,
         preferences_schema=preferences_schema,
+        skill_name=skill_name,
+        skill_markdown=skill_markdown,
+        skill_sha256=skill_sha256,
+        skill_references=skill_references,
+        topic=resolved_topic,
+        topic_markdown=topic_markdown,
     )
 
 
@@ -414,6 +443,7 @@ def build_inv05_failure_result(
             entity_name=d.entity_name,
             suggested_fix="Remove descriptive attributes from Hub and place them in a Satellite.",
             waivable=False,
+            skill_ref=resolve_rule_skill_ref("INV-05"),
         )
         for d in inv05_diags
     ]

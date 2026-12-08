@@ -84,14 +84,16 @@ from opendv.verifier import VerifierContext, survey_modeling_hints
 
 
 def get_model_spec(
-    part: Literal["all", "schema", "guide", "preferences"] = "all",
+    part: Literal["all", "schema", "guide", "preferences", "skill"] = "all",
     *,
+    topic: str | None = None,
     workspace_root: Path | str | None = None,
     trusted_workspaces: Sequence[TrustedWorkspaceSpec] = (),
 ) -> ModelSpecResp:
-    """Return annotated modeling schemas, examples, guide markdown, and preferences."""
+    """Return annotated modeling schemas, examples, guide markdown, skill/topic, and preferences."""
     return build_model_spec_payload(
         part,
+        topic=topic,
         workspace_root=workspace_root,
         trusted_workspaces=trusted_workspaces,
     )

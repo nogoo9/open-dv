@@ -88,6 +88,9 @@ def test_ci_workflow_dual_os_and_zero_skip_gates() -> None:
         "opendv/agents/packs/dv2-modeling-guide.md",
         "opendv/agents/packs/",
         "opendv/schemas/v2/",
+        "opendv/skills/",
+        "data-vault-2-modeling",
+        "skills list",
         "opendv --help",
         "agents list",
         "model spec",
@@ -129,6 +132,15 @@ def test_pyproject_wheel_packaging_configuration() -> None:
     assert "src/opendv/grounding/providers/fibo/fibo_calibration.json" in artifacts
     assert "src/opendv/grounding/providers/glossary/example_glossary.yaml" in artifacts
     assert wheel_cfg["force-include"]["schemas/v2"] == "opendv/schemas/v2"
+    for public_skill in (
+        "data-vault-2-modeling",
+        "opendv-modeling",
+        "opendv-grounding",
+        "opendv-parsing",
+    ):
+        src_rel = f".agents/skills/{public_skill}"
+        assert wheel_cfg["force-include"][src_rel] == f"opendv/skills/{public_skill}"
+        assert (REPO_ROOT / src_rel / "SKILL.md").is_file()
 
     # Confirm tracked non-generated package inputs exist on disk
     assert (

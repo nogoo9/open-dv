@@ -115,6 +115,8 @@ _CLI_HTTP_ROUTES: dict[str, tuple[str | None, str | None]] = {
     "parse render-page": (None, None),
     "parse validate": (None, None),
     "parse export": (None, None),
+    "skills list": (None, None),
+    "skills export": (None, None),
     "storage compile": ("POST", "/api/v1/projects/{project_id}/storage/compile"),
     "storage export": ("GET", "/api/v1/projects/{project_id}/storage/targets/{target_id}/bundle"),
     "storage migrate": ("POST", "/api/v1/projects/{project_id}/storage/migrate"),
@@ -397,7 +399,7 @@ def generate_cli_reference_markdown(spec: dict[str, Any] | None = None) -> str:
 
 
 def check_contracts(repo_root: Path | None = None) -> list[str]:
-    """Return a list of drift errors across generated `schemas/v2/*` contract files."""
+    """Return drift errors across `schemas/v2/*`."""
     root = find_repo_root(repo_root)
     expected = build_all_contracts(root)
     drifts: list[str] = []
@@ -420,7 +422,7 @@ def check_contracts(repo_root: Path | None = None) -> list[str]:
 
 
 def write_contracts(repo_root: Path | None = None) -> list[Path]:
-    """Write all V2 contract JSON artifacts into `schemas/v2/` deterministically."""
+    """Write V2 contract JSON artifacts into `schemas/v2/`."""
     root = find_repo_root(repo_root)
     written: list[Path] = []
     for path, content in build_all_contracts(root).items():
@@ -431,15 +433,15 @@ def write_contracts(repo_root: Path | None = None) -> list[Path]:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    """CLI entrypoint for `python -m opendv.cli.export_contracts [--check]`."""
+    """Run `export_contracts [--check]`."""
     parser = argparse.ArgumentParser(
         prog="opendv.cli.export_contracts",
-        description="Export Open-DV V2 JSON Schemas & OpenAPI contracts or check for CI drift.",
+        description="Export Open-DV V2 schemas or check drift.",
     )
     parser.add_argument(
         "--check",
         action="store_true",
-        help="Verify checked-in `schemas/v2/*` files match generated output without writing.",
+        help="Check `schemas/v2/*` without writing.",
     )
     args = parser.parse_args(list(argv) if argv is not None else None)
     root = find_repo_root()

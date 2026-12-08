@@ -113,6 +113,10 @@ class RemediationHint(StrictModel):
         default=False,
         description="Whether this finding may be resolved via an audited V6b waiver.",
     )
+    skill_ref: str | None = Field(
+        default=None,
+        description="Progressive-disclosure anchor inside bundled data-vault-2-modeling skill.",
+    )
 
 
 class FragilitySurfaceSummary(StrictModel):

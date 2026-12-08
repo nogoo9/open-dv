@@ -7,6 +7,7 @@ from typing import Any, Literal
 
 from pydantic import ValidationError
 
+from opendv.modeling._skill_refs import resolve_skill_ref_for_rule
 from opendv.modeling.models import (
     DVModelingRequest,
     VerifyDraftRequest,
@@ -208,7 +209,14 @@ def _suggest_fix(diag: VerifierDiagnostic) -> str:
 
 
 def _build_remediation_hints(report: VerifierReport) -> list[RemediationHint]:
-    hints: list[RemediationHint] = list(report.remediation_hints)
+    hints: list[RemediationHint] = [
+        (
+            h.model_copy(update={"skill_ref": resolve_skill_ref_for_rule(h.rule_id)})
+            if h.skill_ref is None
+            else h
+        )
+        for h in report.remediation_hints
+    ]
     seen: set[tuple[str, str]] = {(h.rule_id, h.entity_name) for h in hints}
     if report.prover_report is not None:
         for ce in report.prover_report.counterexamples:
@@ -227,6 +235,7 @@ def _build_remediation_hints(report: VerifierReport) -> list[RemediationHint]:
                     entity_name=entity_name,
                     suggested_fix=str(ce["remediation_hint"]),
                     waivable=False,
+                    skill_ref=resolve_skill_ref_for_rule(rule_id),
                 )
             )
     for diag in report.all_diagnostics:
@@ -243,6 +252,7 @@ def _build_remediation_hints(report: VerifierReport) -> list[RemediationHint]:
                 entity_name=diag.entity_name,
                 suggested_fix=_suggest_fix(diag),
                 waivable=diag.waivable,
+                skill_ref=resolve_skill_ref_for_rule(diag.rule_id),
             )
         )
     return hints
