@@ -9,7 +9,10 @@ const SLUG_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
 const COMMIT_HASH_RE = /^[0-9a-f]{7,40}$/;
 const PEP440_CAPTURE_RE = /^v(\d+)\.(\d+)\.(\d+)(?:(a|b|rc)(\d+))?$/;
-const ALLOWED_REPO_DOCS = new Set(["docs/guide/technical-whitepaper.md"]);
+const ALLOWED_REPO_DOCS = new Set([
+	"docs/guide/technical-whitepaper.md",
+	"docs/DV2_AGENT_REFERENCE_GUIDE.md",
+]);
 
 export interface CompiledBlogPost {
 	readonly entry: BlogPostEntry;
@@ -196,6 +199,9 @@ export function loadPublishedBlogPosts(
 		const ast = compileBlogMarkdown(raw, {
 			publicDir,
 			sourceKind: entry.source.kind,
+			...(entry.source.kind === "repo-doc"
+				? { repoRelPath: entry.source.repoRelPath }
+				: {}),
 			youtubeMap: opts?.youtubeMap,
 		});
 		compiled.push({

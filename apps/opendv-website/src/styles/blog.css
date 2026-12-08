@@ -172,6 +172,122 @@
 	border-radius: 6px;
 }
 
+.blog-mermaid-figure {
+	margin: var(--space-figure) 0;
+	border-radius: 14px;
+	background: var(--bg-canvas);
+	border: 1px solid var(--border-soft);
+	overflow: hidden;
+}
+
+.blog-mermaid-toolbar {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 0.5rem;
+	padding: 0.5rem 0.75rem;
+	background: var(--surface-soft);
+	border-block-end: 1px solid var(--border-soft);
+}
+
+.blog-mermaid-badge {
+	font-size: 0.72rem;
+	font-weight: 700;
+	letter-spacing: 0.08em;
+	text-transform: uppercase;
+	color: var(--ink-muted);
+}
+
+.blog-mermaid-actions {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 0.35rem;
+}
+
+.blog-mermaid-btn {
+	min-block-size: 32px;
+	min-inline-size: 32px;
+	padding: 0.2rem 0.55rem;
+	border-radius: 999px;
+	border: 1px solid var(--border);
+	background: var(--bg-canvas);
+	color: var(--ink);
+	font: inherit;
+	font-size: 0.78rem;
+	font-weight: 600;
+	cursor: pointer;
+}
+
+.blog-mermaid-btn:hover {
+	border-color: var(--primary);
+	color: var(--primary-active);
+}
+
+.blog-mermaid-btn:focus-visible {
+	outline: 2px solid var(--primary);
+	outline-offset: 2px;
+}
+
+.blog-mermaid-wrap {
+	max-inline-size: 100%;
+	overflow: auto;
+	padding: 1rem;
+}
+
+.blog-mermaid-wrap[data-pannable="true"] {
+	cursor: grab;
+}
+
+.blog-mermaid-wrap[data-panning="true"] {
+	cursor: grabbing;
+	user-select: none;
+}
+
+.blog-mermaid-wrap pre.mermaid {
+	margin: 0;
+	padding: 0;
+	border: 0;
+	background: transparent;
+	text-align: center;
+}
+
+.blog-mermaid-wrap svg {
+	display: block;
+	margin-inline: auto;
+	max-width: 100%;
+	height: auto;
+}
+
+.blog-mermaid-dialog {
+	width: min(96vw, 1520px);
+	height: 92vh;
+	max-width: none;
+	max-height: none;
+	padding: 0;
+	border: 0;
+	border-radius: 16px;
+	background: transparent;
+	margin: auto;
+}
+
+.blog-mermaid-dialog::backdrop {
+	background: rgba(20, 20, 19, 0.72);
+}
+
+.blog-mermaid-dialog .blog-mermaid-figure {
+	margin: 0;
+	height: 100%;
+	display: flex;
+	flex-direction: column;
+}
+
+.blog-mermaid-dialog .blog-mermaid-wrap {
+	flex: 1;
+	min-height: 0;
+	overflow: auto;
+}
+
 .blog-figure figcaption {
 	padding-inline: 0.25rem;
 	font-size: 0.84rem;
@@ -227,4 +343,96 @@
 	justify-content: space-between;
 	gap: 0.75rem;
 	font-size: 0.92rem;
+}
+
+.blog-hr {
+	border: 0;
+	border-block-start: 1px solid var(--border);
+	margin: 1rem 0;
+	max-inline-size: var(--measure-editorial);
+}
+
+.blog-blockquote {
+	max-inline-size: var(--measure-editorial);
+	margin: 0.25rem 0;
+	padding: 0.85rem 1.1rem;
+	border-inline-start: 3px solid var(--primary);
+	display: grid;
+	gap: 0.65rem;
+}
+
+.blog-callout {
+	max-inline-size: var(--measure-editorial);
+	margin: 0.35rem 0;
+	padding: 0.9rem 1.15rem;
+	border-radius: var(--radius);
+	border: 1px solid var(--border-soft);
+	border-inline-start: 4px solid var(--primary);
+	background: var(--surface-soft);
+	display: grid;
+	gap: 0.55rem;
+	font-size: 0.95rem;
+	line-height: 1.62;
+}
+
+.blog-callout--note {
+	border-inline-start-color: #145349;
+}
+
+.blog-callout--tip {
+	border-inline-start-color: #1b5e2d;
+}
+
+.blog-callout--important {
+	border-inline-start-color: var(--primary);
+}
+
+.blog-callout--warning {
+	border-inline-start-color: #8a5112;
+}
+
+.blog-callout--caution {
+	border-inline-start-color: #8c2323;
+}
+
+.blog-callout-label {
+	margin: 0;
+	font-size: 0.78rem;
+	font-weight: 700;
+	letter-spacing: 0.06em;
+	text-transform: uppercase;
+	color: var(--ink);
+}
+
+.blog-list {
+	margin: 0;
+	padding-inline-start: 1.35rem;
+	max-inline-size: var(--measure-editorial);
+}
+
+.blog-list .blog-list {
+	margin-block-start: 0.35rem;
+}
+
+.blog-math-block {
+	max-inline-size: var(--measure-editorial);
+	overflow-x: auto;
+	padding: 0.85rem 1rem;
+	border-radius: var(--radius);
+	background: var(--surface-soft);
+	border: 1px solid var(--border-soft);
+	text-align: center;
+}
+
+.guide-chapter math {
+	font-size: 1.02em;
+}
+
+.blog-h5,
+.blog-h6 {
+	max-inline-size: var(--measure-editorial);
+	margin: 1rem 0 0;
+	font-size: 0.92rem;
+	font-weight: 600;
+	color: var(--ink);
 }

@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="405" viewBox="0 0 720 405" role="img" aria-labelledby="p2-title p2-desc">
+  <title id="p2-title">Part 2 Symbolic Firewall: L1 Codemods, V6b Policy, and Two-Track DuckDB Proofs</title>
+  <desc id="p2-desc">Diagram showing L1 3-pass fixpoint codemods and V6b anti-pattern rules feeding two parallel in-memory DuckDB V6 proof tracks: schema_proof for BRK-02b partial-NULL edges and real_data_proof for DV-DYN-004 grain detection and partial-sample RI gating.</desc>
+  <defs>
+    <marker id="p2-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1 L 9 5 L 1 9 z" fill="#8f442d"/>
+    </marker>
+    <marker id="p2-arr-green" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1 L 9 5 L 1 9 z" fill="#1b5e2d"/>
+    </marker>
+  </defs>
+  <rect width="720" height="405" rx="16" fill="#faf9f5" stroke="#d8d1c5" stroke-width="1.5"/>
+  <text x="28" y="34" font-family="system-ui, -apple-system, sans-serif" font-size="16" font-weight="700" fill="#141413">Part 2 · Deterministic L1 Fixpoint, V6b Policy &amp; Two-Track DuckDB V6</text>
+  <text x="28" y="54" font-family="system-ui, -apple-system, sans-serif" font-size="13" fill="#57554f">Structural fixes run deterministically before :memory: DuckDB executes dynamic invariants</text>
+
+  <!-- Left: L1 + V6b -->
+  <rect x="24" y="76" width="246" height="304" rx="12" fill="#f5f0e8" stroke="#8f442d" stroke-width="1.6"/>
+  <text x="38" y="102" font-family="system-ui, -apple-system, sans-serif" font-size="15" font-weight="700" fill="#8f442d">L1 3-Pass Fixpoint</text>
+  <text x="38" y="124" font-family="monospace" font-size="11.5" fill="#141413">A.9a -&gt; A.4 -&gt; A.2 -&gt; A.3 -&gt; A.1</text>
+  <line x1="38" y1="138" x2="256" y2="138" stroke="#d8d1c5" stroke-width="1"/>
+  <text x="38" y="160" font-family="system-ui, -apple-system, sans-serif" font-size="13" font-weight="600" fill="#141413">Alg A.1: PII + YAGNI</text>
+  <text x="38" y="178" font-family="monospace" font-size="11.5" fill="#57554f">email -&gt; sat_*_pii (&lt;10 stay)</text>
+  <text x="38" y="202" font-family="system-ui, -apple-system, sans-serif" font-size="13" font-weight="600" fill="#141413">Alg A.2: Enum Demotion</text>
+  <text x="38" y="220" font-family="monospace" font-size="11.5" fill="#57554f">hub_order_status -&gt; Z0 ref_*</text>
+  <text x="38" y="244" font-family="system-ui, -apple-system, sans-serif" font-size="13" font-weight="600" fill="#141413">Alg A.3: Effectivity Sat</text>
+  <text x="38" y="262" font-family="monospace" font-size="11.5" fill="#57554f">turnover 0.12 -&gt; Z2 esat_*</text>
+  <text x="38" y="286" font-family="system-ui, -apple-system, sans-serif" font-size="13" font-weight="600" fill="#141413">Alg A.4 + BRK-02b</text>
+  <text x="38" y="304" font-family="monospace" font-size="11.5" fill="#57554f">BKCC GLOBAL/WMS; SHP-902 -2</text>
+  <line x1="38" y1="318" x2="256" y2="318" stroke="#d8d1c5" stroke-width="1"/>
+  <text x="38" y="340" font-family="system-ui, -apple-system, sans-serif" font-size="13" font-weight="700" fill="#145349">V6b Balanced vs Strict</text>
+  <text x="38" y="360" font-family="monospace" font-size="11.5" fill="#57554f">DV-AP-003/004/008/009/011/012</text>
+
+  <!-- Right Top: Track 1 -->
+  <rect x="296" y="76" width="400" height="142" rx="12" fill="#f5f0e8" stroke="#1b5e2d" stroke-width="1.6"/>
+  <text x="312" y="102" font-family="system-ui, -apple-system, sans-serif" font-size="15" font-weight="700" fill="#1b5e2d">Track 1 · schema_proof (:memory: DuckDB)</text>
+  <text x="312" y="126" font-family="system-ui, -apple-system, sans-serif" font-size="13" fill="#141413">Runs 15 adversarial DV-DYN probes on synthetic edge batches</text>
+  <text x="312" y="150" font-family="monospace" font-size="11.5" fill="#145349">BRK-02b probe: NULL carrier_code -&gt; '-2:^^||-2:^^'</text>
+  <text x="312" y="172" font-family="monospace" font-size="11.5" fill="#141413">hk_carrier = 0xff..ff  |  hk_shipment_carrier != 0</text>
+  <text x="312" y="196" font-family="system-ui, -apple-system, sans-serif" font-size="13" font-weight="600" fill="#1b5e2d">Result: PASS (nullable Link leg verified before real rows)</text>
+
+  <!-- Right Bottom: Track 2 -->
+  <rect x="296" y="236" width="400" height="144" rx="12" fill="#f5f0e8" stroke="#8c2323" stroke-width="1.6"/>
+  <text x="312" y="262" font-family="system-ui, -apple-system, sans-serif" font-size="15" font-weight="700" fill="#8c2323">Track 2 · real_data_proof (&lt;PII:16hex&gt; -&gt; Scalars)</text>
+  <text x="312" y="286" font-family="monospace" font-size="11.5" fill="#8c2323">Attempt 1 FAIL [DV-DYN-004]: sat_shipment_wms</text>
+  <text x="312" y="306" font-family="system-ui, -apple-system, sans-serif" font-size="13" fill="#141413">SHP-901: 2 hash_diffs share (hk_shipment, load_dts)</text>
+  <line x1="312" y1="320" x2="680" y2="320" stroke="#d8d1c5" stroke-width="1"/>
+  <text x="312" y="342" font-family="monospace" font-size="11.5" fill="#1b5e2d">DV-DYN-007: 5 complete edges OK (SHP-902 -2 key)</text>
+  <text x="312" y="362" font-family="monospace" font-size="11.5" fill="#8a5112">Mixed-sample catalog -&gt; SKIPPED_PARTIAL_SAMPLE on crm</text>
+
+  <!-- Branch Arrows -->
+  <line x1="270" y1="160" x2="293" y2="148" stroke="#1b5e2d" stroke-width="2" marker-end="url(#p2-arr-green)"/>
+  <line x1="270" y1="280" x2="293" y2="300" stroke="#8f442d" stroke-width="2" marker-end="url(#p2-arr)"/>
+</svg>
