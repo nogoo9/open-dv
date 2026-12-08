@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 from typing import Any, Literal
 
 from opendv.modeling._engine_helpers import emit_run_event, save_checkpoint
+from opendv.modeling._modeling_progress import OnLiveStateFn, notify_live_state, stage_payload
 from opendv.modeling.critics import run_v8_horizon_critic
 from opendv.modeling.models import make_v8_low_score_question, preserve_v7_waivers
 from opendv.modeling.ports import (
@@ -218,6 +219,8 @@ async def run_v8_outer_loop(
     pre_steer_fallback_draft_ir: DraftVaultIR | None = None,
     pre_steer_fallback_certified_ir: CertifiedVaultIR | None = None,
     answered_horizon_keys: Sequence[str] = (),
+    on_live_state: OnLiveStateFn | None = None,
+    attempt: int = 1,
 ) -> HorizonOutcome:
     """Execute bounded V8 Horizon outer loop (<= 1 steer, <= 1 post-steer V8 pass)."""
     assumptions = list(horizon_assumptions)
@@ -308,10 +311,15 @@ async def run_v8_outer_loop(
 
     emit_run_event(
         event_sink, seq_ref, run_id=run_id, event_type="STAGE_UPDATE",
-        payload={
-            "stage_id": "S6-06", "attempt": 1,
-            "energy_e": best_report.energy_e, "status": "RUNNING",
-        },
+        payload=stage_payload("S6-06", 1, energy_e=best_report.energy_e, status="RUNNING"),
+    )
+    notify_live_state(
+        on_live_state,
+        phase="v8_horizon",
+        attempt=attempt,
+        turns_used=turns_used,
+        tokens_used=tokens_used,
+        seq_ref=seq_ref,
     )
     verdict = await _call_v8()
     early = _hold_if_needed(verdict, is_post=post_steer)
@@ -382,6 +390,7 @@ async def run_v8_step(ctx: Any, best: Any) -> HorizonOutcome:
         post_steer=ctx.post_steer, pre_steer_fallback_ref=ctx.fb_ref,
         pre_steer_fallback_draft_ir=ctx.fb_draft, pre_steer_fallback_certified_ir=ctx.fb_cert,
         answered_horizon_keys=ctx.answered_hkeys,
+        on_live_state=ctx.on_live_state, attempt=len(ctx.attempts),
     )
 
 

@@ -18,6 +18,7 @@ from opendv.modeling import (
     ModelingResumeInput,
     WaveEvolutionInput,
 )
+from opendv.modeling._modeling_progress import OnLiveStateFn
 from opendv.models.events import RunCheckpointRecord
 from opendv.models.ontology import GraphAOntology
 from opendv.models.policy import CEGAR_POLICY_SPECS, CegarPolicy, HarnessBudget, ModelTier
@@ -46,6 +47,7 @@ from opendv.service.workflows._run_adapters import (
     coalesce_snapshot_budget,
     wrap_modeling_harness,
 )
+from opendv.service.workflows._run_telemetry import update_live_run_state
 from opendv.service.workflows._vault_revisions import resolve_pre_steer_fallback
 from opendv.storage.prover.duckdb_prover import DuckDbProverAdapter
 from opendv.verifier import VerifierContext
@@ -79,6 +81,32 @@ def resolve_step6_v7_tier(policy: CegarPolicy, snap: ProjectSettingsSnapshot) ->
     return "FRONTIER_CRITIC" if policy == "strict" else snap.v7_critic_tier
 
 
+def _build_live_state_callback(
+    runtime_store: RuntimeCoordinationStore,
+    project_id: str,
+    run_id: str,
+) -> OnLiveStateFn:
+    def _on_live_state(
+        phase: str,
+        attempt: int,
+        budget_turns_used: int,
+        budget_tokens_used: int,
+        last_seq: int,
+    ) -> None:
+        update_live_run_state(
+            runtime_store,
+            project_id,
+            run_id,
+            phase=phase,
+            attempt=attempt,
+            budget_turns_used=budget_turns_used,
+            budget_tokens_used=budget_tokens_used,
+            last_seq=last_seq,
+        )
+
+    return _on_live_state
+
+
 def _assemble_modeling_request(
     project_service: ProjectService,
     runtime_store: RuntimeCoordinationStore,
@@ -105,6 +133,7 @@ def _assemble_modeling_request(
     resume: ModelingResumeInput | None = None,
     explicit_budget: HarnessBudget | None = None,
     v7_critic_tier: ModelTier | None = None,
+    on_live_state: OnLiveStateFn | None = None,
 ) -> DVModelingRequest:
     return DVModelingRequest(
         run_id=run_id,
@@ -155,6 +184,8 @@ def _assemble_modeling_request(
         if v7_critic_tier is not None
         else resolve_step6_v7_tier(policy, view.settings_snapshot),
         model_overrides=model_overrides,
+        on_live_state=on_live_state
+        or _build_live_state_callback(runtime_store, view.project_id, run_id),
     )
 
 

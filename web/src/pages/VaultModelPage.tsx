@@ -6,6 +6,7 @@ import {
 	type HorizonActionReq,
 	type ProblemDetails,
 	type WaiverSubmitReq,
+	isRunLiveStatus,
 } from "../api/openapi";
 import { GuidedDecisionCard } from "../components/GuidedDecisionCard";
 import { MilestoneNarratorBar } from "../components/MilestoneNarratorBar";
@@ -36,6 +37,7 @@ export function VaultModelPage() {
 	const latestFreshness = useProjectStore((s) => s.latestFreshness);
 	const navigate = useProjectStore((s) => s.navigate);
 	const startRunSse = useProjectStore((s) => s.startRunSse);
+	const runControlAction = useProjectStore((s) => s.runControlAction);
 	const setActiveStep6Run = useProjectStore((s) => s.setActiveStep6Run);
 	const setActiveRunPolicy = useProjectStore((s) => s.setActiveRunPolicy);
 	const setActiveProject = useProjectStore((s) => s.setActiveProject);
@@ -57,6 +59,7 @@ export function VaultModelPage() {
 	const [strategyOpen, setStrategyOpen] = useState(false);
 	const [busy, setBusy] = useState(false);
 	const [problem, setProblem] = useState<ProblemDetails | null>(null);
+	const [hintNotice, setHintNotice] = useState<string | null>(null);
 
 	useEffect(() => {
 		if (!pid || activeStep6Run?.status !== "COMPLETED") return;
@@ -84,6 +87,7 @@ export function VaultModelPage() {
 		if (!pid || busy) return;
 		setBusy(true);
 		setProblem(null);
+		setHintNotice(null);
 		try {
 			const run = await api.buildVault(pid, {
 				policy: activeRunPolicy,
@@ -212,6 +216,19 @@ export function VaultModelPage() {
 				</div>
 			)}
 
+			{hintNotice && (
+				<output className="banner banner-ok row-between">
+					<span>{hintNotice}</span>
+					<button
+						type="button"
+						className="btn btn-ghost btn-sm"
+						onClick={() => setHintNotice(null)}
+					>
+						Dismiss
+					</button>
+				</output>
+			)}
+
 			{showHoldCards && guidedView && (
 				<div className="stack-md">
 					{guidedView.decision_cards.map((card) => (
@@ -225,21 +242,35 @@ export function VaultModelPage() {
 							busy={busy}
 							onSubmitDecision={async (answers) => {
 								if (!activeStep6Run) return;
+								setHintNotice(null);
 								const next = await api.submitVaultDecisions(
 									pid,
 									activeStep6Run.run_id,
 									{ answers },
 								);
 								setActiveStep6Run(next);
+								if (isRunLiveStatus(next.status)) {
+									void startRunSse(pid, next.run_id, "step6", {
+										backfillLogs: true,
+										initialLastSeq: 0,
+									});
+								}
 							}}
 							onSubmitHorizon={async (req: HorizonActionReq) => {
 								if (!activeStep6Run) return;
+								setHintNotice(null);
 								const next = await api.submitHorizonSteering(
 									pid,
 									activeStep6Run.run_id,
 									req,
 								);
 								setActiveStep6Run(next);
+								if (isRunLiveStatus(next.status)) {
+									void startRunSse(pid, next.run_id, "step6", {
+										backfillLogs: true,
+										initialLastSeq: 0,
+									});
+								}
 							}}
 							onSubmitWaiver={async (req: WaiverSubmitReq) => {
 								await api.submitVaultWaiver(pid, req);
@@ -247,10 +278,27 @@ export function VaultModelPage() {
 							}}
 							onAskAiRefactor={async () => {
 								if (!activeStep6Run) return;
-								await api.controlVaultRun(pid, activeStep6Run.run_id, {
-									action: "hint",
-									hint: `Resolve ${card.title} without waivers.`,
-								});
+								setProblem(null);
+								try {
+									const next = await runControlAction(
+										"step6",
+										activeStep6Run.run_id,
+										{
+											action: "hint",
+											hint: `Resolve ${card.title} without waivers.`,
+										},
+									);
+									const isPaused =
+										next.status === "HOLD_CHECKPOINTED" ||
+										next.status === "UNCERTIFIED_DRAFT";
+									const msg = isPaused
+										? `Hint queued for ${card.title}. It will apply on the next resume or rebuild without auto-resuming.`
+										: `Hint queued for ${card.title}.`;
+									setHintNotice(msg);
+									announce("polite", msg);
+								} catch (err) {
+									setProblem(parseProblemDetails(err));
+								}
 							}}
 							onNavigateStep4={() =>
 								navigate(

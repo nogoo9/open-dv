@@ -557,7 +557,7 @@ def test_wide_catalog_resolve_cluster_assignments_splits_cols_and_tables() -> No
 
 
 def test_run_ship_vault_synthesis_parallel_sharding_and_preserve_merge() -> None:
-    """run_ship_vault_synthesis runs shards in 1 parallel turn, injects UNRESOLVED, and preserves prior metadata."""
+    """run_ship_vault_synthesis runs parallel shards, sums shard turns, injects UNRESOLVED, and preserves prior metadata."""
     tables = [
         TableProfile(
             table_id=f"wide_src:tbl_{i:03d}",
@@ -665,8 +665,8 @@ def test_run_ship_vault_synthesis_parallel_sharding_and_preserve_merge() -> None
         )
     )
 
-    assert turns_used == 1
-    assert len(harness.requests) >= 2
+    assert len(harness.requests) == 2
+    assert turns_used == len(harness.requests)
     assert total_tokens == 750 * len(harness.requests)
     assert tok_src == "reported"
     for req in harness.requests:

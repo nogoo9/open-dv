@@ -21,6 +21,11 @@ import {
 	type VaultVerifyResp,
 	isRunLiveStatus,
 } from "../api/openapi";
+import {
+	type ModelingProgressState,
+	analyzeStep6Batch,
+	foldModelingBatch,
+} from "./modelingProgressSelectors";
 import { resolveCertifiedWaveId } from "./selectors";
 import {
 	type DiscoveryProgressState,
@@ -42,6 +47,7 @@ export interface RunSlice {
 	sseEvents: RunStreamEvent[];
 	milestoneEvents: RunStreamEvent[];
 	discoveryProgress: DiscoveryProgressState | null;
+	modelingProgress: ModelingProgressState | null;
 	visibilityRefreshTick: number;
 	lastReceivedSeq: number;
 	sseDisconnected: boolean;
@@ -76,6 +82,7 @@ export const createHydrateRunReset = () => ({
 	sseEvents: [] as RunStreamEvent[],
 	milestoneEvents: [] as RunStreamEvent[],
 	discoveryProgress: null as DiscoveryProgressState | null,
+	modelingProgress: null as ModelingProgressState | null,
 	lastReceivedSeq: 0,
 	sseDisconnected: false,
 });
@@ -104,11 +111,12 @@ export function mergeSseEvents(
 	incoming: RunStreamEvent[],
 ): { events: RunStreamEvent[]; lastSeq: number } {
 	if (!incoming.length) return { events: prev, lastSeq: prev.at(-1)?.seq ?? 0 };
-	const seen = new Set(prev.map((e) => e.seq));
+	const seen = new Set(prev.map((e) => `${e.run_id}:${e.seq}`));
 	const next = [...prev];
 	for (const ev of incoming) {
-		if (!seen.has(ev.seq)) {
-			seen.add(ev.seq);
+		const key = `${ev.run_id}:${ev.seq}`;
+		if (!seen.has(key)) {
+			seen.add(key);
 			next.push(ev);
 		}
 	}
@@ -229,15 +237,19 @@ export function createRunHelpers<S extends RunSlice>(acc: StoreAccessor<S>) {
 		step: "step4" | "step6",
 		opts: { backfillLogs?: boolean; initialLastSeq?: number } = {},
 	) => {
+		const prevRunId =
+			acc.get().sseActiveRunId ?? acc.get().sseEvents[0]?.run_id ?? null;
 		abortRunSse();
 		const ac = new AbortController();
 		sseAc = ac;
 		const seedSeq = opts.initialLastSeq ?? 0;
+		const runChanged = runId !== prevRunId;
 		acc.set({
 			sseActiveRunId: runId,
 			sseDisconnected: false,
 			sseBackfillActive: Boolean(opts.backfillLogs),
 			lastReceivedSeq: seedSeq,
+			...(runChanged ? { sseEvents: [], modelingProgress: null } : {}),
 		} as Partial<S>);
 		syncTicker();
 
@@ -259,7 +271,13 @@ export function createRunHelpers<S extends RunSlice>(acc: StoreAccessor<S>) {
 										hist,
 									),
 								}
-							: {}),
+							: {
+									modelingProgress: foldModelingBatch(
+										s.modelingProgress,
+										runId,
+										hist,
+									),
+								}),
 						lastReceivedSeq: Math.max(s.lastReceivedSeq, m.lastSeq, seedSeq),
 					} as Partial<S>;
 				});
@@ -281,21 +299,12 @@ export function createRunHelpers<S extends RunSlice>(acc: StoreAccessor<S>) {
 				let completed = false;
 				let holdCp = false;
 				let shouldGetRun = false;
+				let needsGuidedView = false;
 				let refreshExplorer = false;
 				for (const ev of batch) {
 					if (ev.event_type === "RUN_FAILED") failed = ev;
 					if (ev.event_type === "RUN_COMPLETED") completed = true;
 					if (ev.event_type === "HOLD_CHECKPOINTED") holdCp = true;
-					if (
-						step === "step6" &&
-						(ev.event_type === "STAGE_UPDATE" ||
-							ev.event_type === "ATTEMPT_SNAPSHOT" ||
-							ev.event_type === "HOLD_CHECKPOINTED" ||
-							ev.event_type === "RUN_COMPLETED" ||
-							ev.event_type === "RUN_FAILED")
-					) {
-						shouldGetRun = true;
-					}
 				}
 				if (step === "step4") {
 					const cur = acc.get();
@@ -307,6 +316,17 @@ export function createRunHelpers<S extends RunSlice>(acc: StoreAccessor<S>) {
 					);
 					shouldGetRun = analysis.shouldGetRun;
 					refreshExplorer = analysis.refreshExplorer;
+					holdCp = holdCp || analysis.holdCp;
+				} else {
+					const cur = acc.get();
+					const analysis = analyzeStep6Batch(
+						cur.modelingProgress,
+						runId,
+						cur.activeStep6Run?.phase ?? null,
+						batch,
+					);
+					shouldGetRun = analysis.needsRunRefresh;
+					needsGuidedView = analysis.needsGuidedView;
 					holdCp = holdCp || analysis.holdCp;
 				}
 				acc.set((s) => {
@@ -323,7 +343,13 @@ export function createRunHelpers<S extends RunSlice>(acc: StoreAccessor<S>) {
 										batch,
 									),
 								}
-							: {}),
+							: {
+									modelingProgress: foldModelingBatch(
+										s.modelingProgress,
+										runId,
+										batch,
+									),
+								}),
 						lastReceivedSeq: Math.max(s.lastReceivedSeq, m.lastSeq),
 						...(failed
 							? { lastProblem: runFailedToProblem(runId, failed.payload) }
@@ -350,7 +376,14 @@ export function createRunHelpers<S extends RunSlice>(acc: StoreAccessor<S>) {
 						.then((st) => {
 							if (ac.signal.aborted) return;
 							applyRunState(st);
-							if (step === "step6" && (holdCp || st.status === "COMPLETED")) {
+							if (
+								step === "step6" &&
+								(holdCp ||
+									needsGuidedView ||
+									st.status === "HOLD_CHECKPOINTED" ||
+									st.status === "UNCERTIFIED_DRAFT" ||
+									st.status === "COMPLETED")
+							) {
 								void api
 									.getGuidedView(pid, runId, ac.signal)
 									.then((gv) => {
@@ -374,6 +407,13 @@ export function createRunHelpers<S extends RunSlice>(acc: StoreAccessor<S>) {
 								void acc.get().refreshGlossary(pid);
 								acc.get().bumpVisibilityRefresh();
 							}
+						})
+						.catch(() => undefined);
+				} else if (step === "step6" && needsGuidedView && !ac.signal.aborted) {
+					void api
+						.getGuidedView(pid, runId, ac.signal)
+						.then((gv) => {
+							if (!ac.signal.aborted) acc.set({ guidedView: gv } as Partial<S>);
 						})
 						.catch(() => undefined);
 				}
@@ -486,19 +526,39 @@ export function createRunHelpers<S extends RunSlice>(acc: StoreAccessor<S>) {
 		runList: RunStateResp[],
 	) => {
 		const step4Run = runList.find((r) => r.step === "step4") ?? null;
+		const step6Run = runList.find((r) => r.step === "step6") ?? null;
 		acc.set({
 			activeStep4Run: step4Run,
-			activeStep6Run: runList.find((r) => r.step === "step6") ?? null,
+			activeStep6Run: step6Run,
 			activeRunPolicy: proj.settings_snapshot.cegar_policy,
 			runOrderIds: runList.map((r) => r.run_id),
 			activeStep6OntologyRevId: proj.active_ontology_rev_id ?? null,
 		} as Partial<S>);
 		syncTicker();
-		if (step4Run && isRunLiveStatus(step4Run.status)) {
+		if (step6Run && isRunLiveStatus(step6Run.status)) {
+			void startRunSse(pid, step6Run.run_id, "step6", {
+				backfillLogs: true,
+				initialLastSeq: 0,
+			});
+		} else if (step4Run && isRunLiveStatus(step4Run.status)) {
 			void startRunSse(pid, step4Run.run_id, "step4", {
 				backfillLogs: true,
 				initialLastSeq: 0,
 			});
+		}
+		if (
+			step6Run &&
+			(step6Run.status === "HOLD_CHECKPOINTED" ||
+				step6Run.status === "UNCERTIFIED_DRAFT")
+		) {
+			void api
+				.getGuidedView(pid, step6Run.run_id)
+				.then((gv) => {
+					if (acc.get().activeStep6Run?.run_id === step6Run.run_id) {
+						acc.set({ guidedView: gv } as Partial<S>);
+					}
+				})
+				.catch(() => undefined);
 		}
 	};
 

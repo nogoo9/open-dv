@@ -74,6 +74,7 @@ export function MilestoneNarratorBar({
 						[{latest.event_type} #{latest.seq}]{" "}
 						{String(
 							latest.payload.stage ??
+								latest.payload.stage_id ??
 								latest.payload.summary ??
 								latest.payload.message ??
 								"",

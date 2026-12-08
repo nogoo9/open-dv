@@ -18,6 +18,7 @@ import type {
 	WorkspaceSettings,
 } from "../api/openapi";
 import { type IngestionSlice, createIngestionSlice } from "./ingestionSlice";
+import type { ModelingProgressState } from "./modelingProgressSelectors";
 import {
 	createHydrateRunReset,
 	createRunHelpers,
@@ -91,6 +92,7 @@ export interface ProjectStore extends VisibilitySlice, IngestionSlice {
 	dirtyFlags: DirtyFlags;
 	activeStep4Run: RunStateResp | null;
 	activeStep6Run: RunStateResp | null;
+	modelingProgress: ModelingProgressState | null;
 	activeRunPolicy: CegarPolicy;
 	runOrderIds: string[];
 	activeStep6OntologyRevId: string | null;
@@ -257,6 +259,7 @@ export const useProjectStore = create<ProjectStore>()((set, get) => {
 		dirtyFlags: createInitialDirtyFlags(),
 		activeStep4Run: null,
 		activeStep6Run: null,
+		modelingProgress: null,
 		activeRunPolicy: "balanced",
 		runOrderIds: [],
 		activeStep6OntologyRevId: null,

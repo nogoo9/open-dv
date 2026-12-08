@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any, Literal
 
 import opendv.modeling._engine_helpers as eh
+from opendv.modeling._modeling_progress import phase_for_stage, stage_payload, sync_ctx_live_state
 from opendv.modeling._s605_hold import MAX_S605_HOLD_ROUNDS, merge_s605_hold_state
 from opendv.modeling._sharding import run_ship_vault_synthesis
 from opendv.modeling.critics import score_v7_step
@@ -52,8 +53,9 @@ def _stage_ev(
         ctx.seq_ref,
         run_id=ctx.req.run_id,
         event_type="STAGE_UPDATE",
-        payload={"stage_id": stage_id, "attempt": attempt, "energy_e": energy, "status": status},
+        payload=stage_payload(stage_id, attempt, energy_e=energy, status=status),
     )
+    sync_ctx_live_state(ctx, phase_for_stage(stage_id), attempt)
 
 
 def _run_l1(ctx: eh.RunCtx, draft: DraftVaultIR) -> tuple[DraftVaultIR, CertifiedVaultIR]:
@@ -441,6 +443,8 @@ async def model_vault(
             cert_ir,
             report,
         )
+        if v7_v is not None:
+            sync_ctx_live_state(ctx, "v7_critic", attempt_idx)
         ir_sha = sha256_jcs(cert_ir.model_dump(mode="json"))
         snap = AttemptSnapshotSpec(
             attempt=attempt_idx,
@@ -468,6 +472,7 @@ async def model_vault(
                 },
             },
         )
+        sync_ctx_live_state(ctx, "v7_critic" if v7_v is not None else "gates", attempt_idx)
 
         cand = CandidateState(
             draft_ir=draft_l1,

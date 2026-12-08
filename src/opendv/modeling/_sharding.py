@@ -313,7 +313,8 @@ async def run_ship_vault_synthesis(
         src: Literal["reported", "estimated"] = (
             "reported" if any(o[1].token_count_source == "reported" for o in outs) else "estimated"
         )
-        return merged, props, 1, sum(o[1].total_tokens for o in outs), src
+        shard_turns = sum(o[1].turns_used + o[2] for o in outs)
+        return merged, props, shard_turns, sum(o[1].total_tokens for o in outs), src
 
     draft, res, failed = await _run_turn_retry(
         harness=harness, req=_req(full_prompt or _prompt(), DraftVaultIR, budget),

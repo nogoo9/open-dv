@@ -8,6 +8,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from opendv.modeling._modeling_progress import OnLiveStateFn
 from opendv.modeling.ports import (
     ModelingCheckpointStore,
     ModelingControlReader,
@@ -308,6 +309,10 @@ class DVModelingRequest(BaseModel):
     model_overrides: Mapping[str, str] | None = Field(
         default=None,
         description="Optional agent or tier model overrides.",
+    )
+    on_live_state: OnLiveStateFn | None = Field(
+        default=None,
+        description="Optional coarse live run-state persistence callback.",
     )
 
 

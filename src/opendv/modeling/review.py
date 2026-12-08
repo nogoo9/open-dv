@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Literal
 
 from opendv.modeling._engine_helpers import emit_run_event, init_run_ctx
+from opendv.modeling._modeling_progress import notify_live_state, stage_payload
 from opendv.modeling.horizon import (
     record_horizon_assumptions_from_answers,
     run_v8_outer_loop,
@@ -135,6 +136,8 @@ async def run_v8_horizon_review(
         horizon_review_requested=True,
         last_sig_seq=sig_seq,
         answered_horizon_keys=answered_keys,
+        on_live_state=ctx.on_live_state,
+        attempt=prior_result.attempts_used,
     )
     total_turns = prior_result.turns_used + horizon_out.turns_added
     total_tokens = prior_result.tokens_used + horizon_out.tokens_added
@@ -181,12 +184,20 @@ async def run_v8_horizon_review(
         seq_ref,
         run_id=prior_result.run_id,
         event_type="STAGE_UPDATE",
-        payload={
-            "stage_id": "S6-07",
-            "attempt": prior_result.attempts_used,
-            "energy_e": horizon_out.verifier_report.energy_e,
-            "status": "CERTIFIED",
-        },
+        payload=stage_payload(
+            "S6-07",
+            prior_result.attempts_used,
+            energy_e=horizon_out.verifier_report.energy_e,
+            status="CERTIFIED",
+        ),
+    )
+    notify_live_state(
+        ctx.on_live_state,
+        phase="certify",
+        attempt=prior_result.attempts_used,
+        turns_used=total_turns,
+        tokens_used=total_tokens,
+        seq_ref=seq_ref,
     )
     sealed_ir = attach_wave_delta(
         horizon_out.certified_ir,
