@@ -62,7 +62,12 @@ from opendv.service.workflows._harness_factory import (
 from opendv.service.workflows._run_adapters import load_latest_run_state
 from opendv.service.workflows._vault_helpers import load_cegar_result, persist_cegar_result
 from opendv.storage import materialize_duckdb_local as real_materialize_duckdb_local
-from tests.helpers import InMemoryKeyringBackend
+from tests.helpers import (
+    DeterministicMockHarness,
+    InMemoryKeyringBackend,
+    MockTurnScript,
+    build_deterministic_vault_selector,
+)
 
 
 def _make_service(
@@ -218,123 +223,66 @@ def _draft_ir(
     )
 
 
-class _BarrierVaultHarness(AgentHarnessPort):
-    """Step 6 harness supporting async barrier pause on a chosen agent_id."""
+def _make_barrier_vault_harness(
+    *,
+    draft_ir: DraftVaultIR,
+    barrier_agent: str | None = None,
+    entered: asyncio.Event | None = None,
+    release: asyncio.Event | None = None,
+    clarifications_on_first_ship: list[ClarificationQuestion] | None = None,
+    v7_score: int = 94,
+    fail_state: dict[str, str | None] | None = None,
+    barrier_state: dict[str, Any] | None = None,
+) -> DeterministicMockHarness:
+    """Build a Step 6 DeterministicMockHarness supporting barrier pauses and failure injection."""
+    bstate = barrier_state if barrier_state is not None else {
+        "barrier_agent": barrier_agent,
+        "entered": entered,
+        "release": release,
+    }
+    fstate = fail_state if fail_state is not None else {"fail_agent": None}
 
-    def __init__(
-        self,
-        *,
-        draft_ir: DraftVaultIR,
-        barrier_agent: str | None = None,
-        entered: asyncio.Event | None = None,
-        release: asyncio.Event | None = None,
-        clarifications_on_first_ship: list[ClarificationQuestion] | None = None,
-    ) -> None:
-        self._draft_ir = draft_ir
-        self._barrier_agent = barrier_agent
-        self._entered = entered
-        self._release = release
-        self._clarifications = list(clarifications_on_first_ship or [])
-        self._ship_calls = 0
+    async def _on_turn(request: AgentTurnRequest) -> None:
+        b_agent = bstate.get("barrier_agent")
+        b_entered = bstate.get("entered")
+        b_release = bstate.get("release")
+        if b_agent == request.agent_id and b_entered is not None and b_release is not None:
+            b_entered.set()
+            await b_release.wait()
+        if fstate.get("fail_agent") == request.agent_id:
+            raise RuntimeError(f"Simulated crash in {request.agent_id}")
 
-    @property
-    def provider_name(self) -> HarnessProvider:
-        return "agy"
-
-    async def run_turn(
-        self,
-        request: AgentTurnRequest,
-        *,
-        event_sink: RunEventSink | None = None,
-        scout_dispatcher: ScoutToolDispatcher | None = None,
-    ) -> AgentTurnResult:
-        _ = event_sink, scout_dispatcher
-        if (
-            self._barrier_agent == request.agent_id
-            and self._entered is not None
-            and self._release is not None
-        ):
-            self._entered.set()
-            await self._release.wait()
-
-        if request.agent_id == "ship-vault":
-            self._ship_calls += 1
-            draft = self._draft_ir
-            if self._ship_calls == 1 and self._clarifications:
-                draft = draft.model_copy(update={"pending_clarifications": self._clarifications})
-            else:
-                draft = draft.model_copy(update={"pending_clarifications": []})
-            return AgentTurnResult(
-                agent_id=request.agent_id,
-                provider="agy",
-                model_id="mock-agy",
-                structured_output=draft.model_dump(mode="json"),
-                text_output="DraftVaultIR synthesized.",
-                turns_used=1,
-                total_tokens=100,
-            )
-        if request.agent_id == "dv-semantic-critic":
-            return AgentTurnResult(
-                agent_id=request.agent_id,
-                provider="agy",
-                model_id="mock-agy",
-                structured_output=SemanticCriticVerdict(
-                    score=94, findings=[], accepted_waiver_ids=[]
-                ).model_dump(mode="json"),
-                text_output="V7 passed.",
-                turns_used=1,
-                total_tokens=50,
-            )
-        if request.agent_id == "dv-horizon-critic":
-            return AgentTurnResult(
-                agent_id=request.agent_id,
-                provider="agy",
-                model_id="mock-agy",
-                structured_output=HorizonCriticVerdict(
-                    score=90,
-                    classification="REASONABLY_STABLE",
-                    absorbed_natively=["schema_growth"],
-                ).model_dump(mode="json"),
-                text_output="V8 passed.",
-                turns_used=1,
-                total_tokens=50,
-            )
-        raise AssertionError(f"Unexpected agent_id: {request.agent_id}")
+    return DeterministicMockHarness(
+        on_turn=_on_turn,
+        selector=build_deterministic_vault_selector(
+            draft_ir=draft_ir,
+            v7_score=v7_score,
+            clarifications_on_first_ship=clarifications_on_first_ship or (),
+        ),
+    )
 
 
-class _BarrierStep4Harness(AgentHarnessPort):
-    """Step 4 coordinator harness supporting barrier pause and optional MCP hold call."""
+def _make_barrier_step4_harness(
+    *,
+    proposed_ops: list[dict[str, Any]] | None = None,
+    entered: asyncio.Event | None = None,
+    release: asyncio.Event | None = None,
+    call_ask_hold: bool = False,
+    clarification_questions: list[dict[str, Any]] | None = None,
+    fail_state: dict[str, bool] | None = None,
+) -> DeterministicMockHarness:
+    """Build a Step 4 DeterministicMockHarness supporting barriers, MCP holds, and failures."""
+    ops = list(proposed_ops or [])
+    cqs = list(clarification_questions or [])
+    fstate = fail_state if fail_state is not None else {"fail": False}
 
-    def __init__(
-        self,
-        *,
-        proposed_ops: list[dict[str, Any]],
-        entered: asyncio.Event | None = None,
-        release: asyncio.Event | None = None,
-        call_ask_hold: bool = False,
-    ) -> None:
-        self._proposed_ops = proposed_ops
-        self._entered = entered
-        self._release = release
-        self._call_ask_hold = call_ask_hold
-
-    @property
-    def provider_name(self) -> HarnessProvider:
-        return "agy"
-
-    async def run_turn(
-        self,
-        request: AgentTurnRequest,
-        *,
-        event_sink: RunEventSink | None = None,
-        scout_dispatcher: ScoutToolDispatcher | None = None,
-    ) -> AgentTurnResult:
-        _ = event_sink, scout_dispatcher
-        if self._entered is not None and self._release is not None:
-            self._entered.set()
-            await self._release.wait()
-
-        if self._call_ask_hold:
+    async def _on_turn(request: AgentTurnRequest) -> None:
+        if entered is not None and release is not None:
+            entered.set()
+            await release.wait()
+        if fstate.get("fail"):
+            raise RuntimeError("Simulated Step 4 coordinator failure")
+        if call_ask_hold:
             from mcp.client.session import ClientSession
             from mcp.client.streamable_http import streamable_http_client
 
@@ -369,20 +317,25 @@ class _BarrierStep4Harness(AgentHarnessPort):
                         context={"reason": "stale_lease_epoch"},
                     )
 
-        return AgentTurnResult(
-            agent_id=request.agent_id,
-            provider="agy",
-            model_id="mock-agy",
+    return DeterministicMockHarness(
+        on_turn=_on_turn,
+        selector=lambda _req: MockTurnScript(
             structured_output={
-                "proposed_ops": self._proposed_ops,
-                "clarification_questions": [],
+                "proposed_ops": ops,
+                "clarification_questions": cqs,
                 "staged_candidate_ids": [],
                 "summary": "Step 4 turn complete.",
             },
             text_output="Step 4 turn complete.",
             turns_used=1,
-            total_tokens=80,
-        )
+            input_tokens=40,
+            output_tokens=40,
+        ),
+    )
+
+
+_BarrierVaultHarness = _make_barrier_vault_harness
+_BarrierStep4Harness = _make_barrier_step4_harness
 
 
 @pytest.mark.asyncio
@@ -522,9 +475,11 @@ async def test_vault_submit_decisions_and_horizon_review_fenced_stale_lease_epoc
         sample_rows=["A1"],
         impact_if_locked="Locks hub_account.",
     )
+    bstate1: dict[str, Any] = {"barrier_agent": None, "entered": None, "release": None}
     h1 = _BarrierVaultHarness(
         draft_ir=_draft_ir("p-res-fence", src1, tid1, ontology_version=ont1),
         clarifications_on_first_ship=[q_hold],
+        barrier_state=bstate1,
     )
     svc1 = _make_service(sub1, harness=h1)
     try:
@@ -534,9 +489,9 @@ async def test_vault_submit_decisions_and_horizon_review_fenced_stale_lease_epoc
         assert hold_run.status == "HOLD_CHECKPOINTED"
 
         # Enable barrier on second ship-vault turn (during submit_vault_decisions)
-        h1._barrier_agent = "ship-vault"
-        h1._entered = entered_res
-        h1._release = release_res
+        bstate1["barrier_agent"] = "ship-vault"
+        bstate1["entered"] = entered_res
+        bstate1["release"] = release_res
 
         resume_task = asyncio.create_task(
             svc1.submit_vault_decisions(
@@ -573,8 +528,10 @@ async def test_vault_submit_decisions_and_horizon_review_fenced_stale_lease_epoc
 
     entered_hor = asyncio.Event()
     release_hor = asyncio.Event()
+    bstate2: dict[str, Any] = {"barrier_agent": None, "entered": None, "release": None}
     h2 = _BarrierVaultHarness(
         draft_ir=_draft_ir("p-hor-fence", src2, tid2, ontology_version=ont2),
+        barrier_state=bstate2,
     )
     svc2 = _make_service(sub2, harness=h2)
     try:
@@ -585,9 +542,9 @@ async def test_vault_submit_decisions_and_horizon_review_fenced_stale_lease_epoc
         fast_ir_rev = svc2.get_project("p-hor-fence").active_vault_ir_rev_id
         assert fast_ir_rev is not None
 
-        h2._barrier_agent = "dv-horizon-critic"
-        h2._entered = entered_hor
-        h2._release = release_hor
+        bstate2["barrier_agent"] = "dv-horizon-critic"
+        bstate2["entered"] = entered_hor
+        bstate2["release"] = release_hor
 
         hor_task = asyncio.create_task(
             svc2.send_vault_control(
@@ -1035,119 +992,8 @@ async def test_unleased_disjoint_commits_succeed_after_force_release_and_fenced_
         svc.close()
 
 
-class _ConfigurableVaultHarness(AgentHarnessPort):
-    """Step 6 harness supporting configurable V7 score, holds, and mid-run failures."""
-
-    def __init__(
-        self,
-        *,
-        draft_ir: DraftVaultIR,
-        v7_score: int = 94,
-        clarifications_on_first_ship: list[ClarificationQuestion] | None = None,
-        fail_agent: str | None = None,
-    ) -> None:
-        self._draft_ir = draft_ir
-        self.v7_score = v7_score
-        self._clarifications = list(clarifications_on_first_ship or [])
-        self.fail_agent = fail_agent
-        self._ship_calls = 0
-
-    @property
-    def provider_name(self) -> HarnessProvider:
-        return "agy"
-
-    async def run_turn(
-        self,
-        request: AgentTurnRequest,
-        *,
-        event_sink: RunEventSink | None = None,
-        scout_dispatcher: ScoutToolDispatcher | None = None,
-    ) -> AgentTurnResult:
-        _ = event_sink, scout_dispatcher
-        if self.fail_agent == request.agent_id:
-            raise RuntimeError(f"Simulated crash in {request.agent_id}")
-        if request.agent_id == "ship-vault":
-            self._ship_calls += 1
-            qs = self._clarifications if self._ship_calls == 1 else []
-            draft = self._draft_ir.model_copy(update={"pending_clarifications": qs})
-            return AgentTurnResult(
-                agent_id=request.agent_id,
-                provider="agy",
-                model_id="mock-agy",
-                structured_output=draft.model_dump(mode="json"),
-                text_output="DraftVaultIR synthesized.",
-                turns_used=1,
-                total_tokens=100,
-            )
-        if request.agent_id == "dv-semantic-critic":
-            return AgentTurnResult(
-                agent_id=request.agent_id,
-                provider="agy",
-                model_id="mock-agy",
-                structured_output=SemanticCriticVerdict(
-                    score=self.v7_score, findings=[], accepted_waiver_ids=[]
-                ).model_dump(mode="json"),
-                text_output="V7 scored.",
-                turns_used=1,
-                total_tokens=50,
-            )
-        if request.agent_id == "dv-horizon-critic":
-            return AgentTurnResult(
-                agent_id=request.agent_id,
-                provider="agy",
-                model_id="mock-agy",
-                structured_output=HorizonCriticVerdict(
-                    score=90,
-                    classification="REASONABLY_STABLE",
-                    absorbed_natively=["schema_growth"],
-                ).model_dump(mode="json"),
-                text_output="V8 passed.",
-                turns_used=1,
-                total_tokens=50,
-            )
-        raise AssertionError(f"Unexpected agent_id: {request.agent_id}")
-
-
-class _ConfigurableStep4Harness(AgentHarnessPort):
-    """Step 4 harness supporting structured-output clarifications and mid-run failures."""
-
-    def __init__(
-        self,
-        *,
-        clarification_questions: list[dict[str, Any]] | None = None,
-        fail: bool = False,
-    ) -> None:
-        self.clarification_questions = list(clarification_questions or [])
-        self.fail = fail
-
-    @property
-    def provider_name(self) -> HarnessProvider:
-        return "agy"
-
-    async def run_turn(
-        self,
-        request: AgentTurnRequest,
-        *,
-        event_sink: RunEventSink | None = None,
-        scout_dispatcher: ScoutToolDispatcher | None = None,
-    ) -> AgentTurnResult:
-        _ = request, event_sink, scout_dispatcher
-        if self.fail:
-            raise RuntimeError("Simulated Step 4 coordinator failure")
-        return AgentTurnResult(
-            agent_id="ontology-first-mate",
-            provider="agy",
-            model_id="mock-agy",
-            structured_output={
-                "proposed_ops": [],
-                "clarification_questions": self.clarification_questions,
-                "staged_candidate_ids": [],
-                "summary": "Step 4 turn complete.",
-            },
-            text_output="Step 4 turn complete.",
-            turns_used=1,
-            total_tokens=40,
-        )
+_ConfigurableVaultHarness = _make_barrier_vault_harness
+_ConfigurableStep4Harness = _make_barrier_step4_harness
 
 
 def _install_terminal_lease_observer(
@@ -1270,9 +1116,11 @@ async def test_vault_hold_uncertified_resume_horizon_and_fail_release_lease_befo
         sample_rows=["A1"],
         impact_if_locked="Locks hub_account.",
     )
+    fail_state2: dict[str, str | None] = {"fail_agent": None}
     h2 = _ConfigurableVaultHarness(
         draft_ir=_draft_ir("p-vres", src2, tid2, ontology_version=ont2),
         clarifications_on_first_ship=[q_hold],
+        fail_state=fail_state2,
     )
     svc2 = _make_service(sub_hold, harness=h2)
     try:
@@ -1296,7 +1144,7 @@ async def test_vault_hold_uncertified_resume_horizon_and_fail_release_lease_befo
 
         # Fail path on build_vault -> FAILED + RUN_FAILED published only after lease release
         obs2.clear()
-        h2.fail_agent = "ship-vault"
+        fail_state2["fail_agent"] = "ship-vault"
         with pytest.raises(RuntimeError, match="Simulated crash in ship-vault"):
             await svc2.build_vault(
                 "p-vres", VaultBuildReq(policy="balanced"), run_id="run-fail-vb"
@@ -1306,7 +1154,7 @@ async def test_vault_hold_uncertified_resume_horizon_and_fail_release_lease_befo
         assert svc2.list_leases("p-vres") == []
 
         # Immediate follow-up run succeeds without 409 PROJECT_JOB_ACTIVE
-        h2.fail_agent = None
+        fail_state2["fail_agent"] = None
         follow = await svc2.build_vault(
             "p-vres", VaultBuildReq(policy="balanced"), run_id="run-after-fail"
         )
@@ -1322,8 +1170,10 @@ async def test_vault_hold_uncertified_resume_horizon_and_fail_release_lease_befo
     finally:
         svc_init3.close()
 
+    fail_state3: dict[str, str | None] = {"fail_agent": None}
     h3 = _ConfigurableVaultHarness(
-        draft_ir=_draft_ir("p-hor-ord", src3, tid3, ontology_version=ont3)
+        draft_ir=_draft_ir("p-hor-ord", src3, tid3, ontology_version=ont3),
+        fail_state=fail_state3,
     )
     svc3 = _make_service(sub_hor, harness=h3)
     try:
@@ -1334,7 +1184,7 @@ async def test_vault_hold_uncertified_resume_horizon_and_fail_release_lease_befo
         assert fast_st.status == "COMPLETED"
 
         obs3.clear()
-        h3.fail_agent = "dv-horizon-critic"
+        fail_state3["fail_agent"] = "dv-horizon-critic"
         with pytest.raises(RuntimeError, match="Simulated crash in dv-horizon-critic"):
             await svc3.send_vault_control(
                 "p-hor-ord", "run-fast-ord", RunControlReq(action="horizon-review")
@@ -1344,7 +1194,7 @@ async def test_vault_hold_uncertified_resume_horizon_and_fail_release_lease_befo
         assert svc3.list_leases("p-hor-ord") == []
 
         # Re-run fast build so run state is COMPLETED, then succeed horizon upgrade + seal
-        h3.fail_agent = None
+        fail_state3["fail_agent"] = None
         fast2 = await svc3.build_vault(
             "p-hor-ord", VaultBuildReq(policy="fast"), run_id="run-fast-ord-2"
         )
@@ -1435,7 +1285,8 @@ async def test_discovery_releases_lease_before_terminal_state_and_events(
         svc_mcp.close()
 
     # 4. FAILED path -> immediate follow-up run succeeds without 409 PROJECT_JOB_ACTIVE
-    h_fail = _ConfigurableStep4Harness(fail=True)
+    step4_fail_state = {"fail": True}
+    h_fail = _ConfigurableStep4Harness(fail_state=step4_fail_state)
     svc_fail = _make_service(tmp_path, harness=h_fail)
     try:
         obs_f = _install_terminal_lease_observer(monkeypatch, svc_fail, "p-dord")
@@ -1449,7 +1300,7 @@ async def test_discovery_releases_lease_before_terminal_state_and_events(
         assert ("run_event", "RUN_FAILED", []) in obs_f
         assert all(keys == [] for _, _, keys in obs_f)
 
-        h_fail.fail = False
+        step4_fail_state["fail"] = False
         st_next = await svc_fail.start_ontology_construction(
             "p-dord", OntologyConstructReq(discovery_mode="incremental_new"), run_id="r4-recover"
         )

@@ -70,36 +70,8 @@ from tests.helpers import (
     InMemoryRunEventSink,
     MockFaultSpec,
     MockTurnScript,
+    ModelingMockHarness as _ModelingMockHarness,
 )
-
-
-class _ModelingMockHarness:
-    """Adapt DeterministicMockHarness to Layer-2c ModelingHarnessPort."""
-
-    def __init__(self, inner: DeterministicMockHarness) -> None:
-        self._inner = inner
-
-    @property
-    def provider_name(self) -> HarnessProvider:
-        return self._inner.provider_name
-
-    @property
-    def requests(self) -> list[Any]:
-        return self._inner.requests
-
-    async def run_turn(
-        self,
-        request: Any,
-        *,
-        event_sink: Any = None,
-        scout_dispatcher: Any = None,
-    ) -> ModelingTurnResult:
-        res = await self._inner.run_turn(
-            request,
-            event_sink=event_sink,
-            scout_dispatcher=scout_dispatcher,
-        )
-        return ModelingTurnResult.model_validate(res.model_dump())
 
 
 def _col(

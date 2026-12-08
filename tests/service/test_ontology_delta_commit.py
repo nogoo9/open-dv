@@ -7,6 +7,7 @@ import zipfile
 from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
+from typing import Any
 
 import pytest
 from pydantic import ValidationError
@@ -946,81 +947,72 @@ async def test_step4_lease_release_on_failure_and_hold_with_proposed_ops(
     assert not svc.list_leases("lease-proj")
 
     # Coordinator calling MCP ask_domain_clarification AND returning proposed_ops ends HOLD_CHECKPOINTED
-    from opendv.agents.ports import AgentTurnResult
+    async def _hold_via_mcp(request: Any) -> None:
+        import httpx
 
-    class _HoldAndProposeHarness(DeterministicMockHarness):
-        async def run_turn(self, request, *, event_sink=None, scout_dispatcher=None):
-            import httpx
-
-            headers = {
-                "Authorization": f"Bearer {request.role_token}",
-                "Content-Type": "application/json",
-                "Accept": "application/json, text/event-stream",
-            }
-            q_payload = {
-                "jsonrpc": "2.0",
-                "id": 1,
-                "method": "tools/call",
-                "params": {
-                    "name": "ask_domain_clarification",
-                    "arguments": {
-                        "questions": [
-                            ClarificationQuestion(
-                                question_id="q-hold-1",
-                                concept_name="Filer",
-                                title="Confirm key",
-                                prompt="Confirm filer key.",
-                                sample_rows=["filer_cik=0001"],
-                                impact_if_locked="Locks key.",
-                            ).model_dump(mode="json")
-                        ]
+        headers = {
+            "Authorization": f"Bearer {request.role_token}",
+            "Content-Type": "application/json",
+            "Accept": "application/json, text/event-stream",
+        }
+        q_payload = {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "tools/call",
+            "params": {
+                "name": "ask_domain_clarification",
+                "arguments": {
+                    "questions": [
+                        ClarificationQuestion(
+                            question_id="q-hold-1",
+                            concept_name="Filer",
+                            title="Confirm key",
+                            prompt="Confirm filer key.",
+                            sample_rows=["filer_cik=0001"],
+                            impact_if_locked="Locks key.",
+                        ).model_dump(mode="json")
+                    ]
+                },
+            },
+        }
+        async with httpx.AsyncClient() as client:
+            init_resp = await client.post(
+                request.broker_url,
+                headers=headers,
+                json={
+                    "jsonrpc": "2.0",
+                    "id": 0,
+                    "method": "initialize",
+                    "params": {
+                        "protocolVersion": "2024-11-05",
+                        "capabilities": {},
+                        "clientInfo": {"name": "test", "version": "1"},
                     },
                 },
-            }
-            async with httpx.AsyncClient() as client:
-                init_resp = await client.post(
-                    request.broker_url,
-                    headers=headers,
-                    json={
-                        "jsonrpc": "2.0",
-                        "id": 0,
-                        "method": "initialize",
-                        "params": {
-                            "protocolVersion": "2024-11-05",
-                            "capabilities": {},
-                            "clientInfo": {"name": "test", "version": "1"},
-                        },
-                    },
-                )
-                sid = init_resp.headers.get("mcp-session-id")
-                if sid:
-                    headers["mcp-session-id"] = sid
-                await client.post(
-                    request.broker_url,
-                    headers=headers,
-                    json={"jsonrpc": "2.0", "method": "notifications/initialized"},
-                )
-                call_resp = await client.post(request.broker_url, headers=headers, json=q_payload)
-                assert call_resp.status_code == 200
-            payload = {
-                "proposed_ops": [_seeded_concept_ops()[0].model_dump(mode="json")],
-                "clarification_questions": [],
-                "summary": "Asked hold and also emitted ops.",
-            }
-            return AgentTurnResult(
-                agent_id=request.agent_id,
-                provider="agy",
-                model_id="mock-model",
-                text_output="",
-                structured_output=payload,
-                turns_used=1,
-                input_tokens=10,
-                output_tokens=10,
-                total_tokens=20,
-                token_count_source="estimated",
             )
+            sid = init_resp.headers.get("mcp-session-id")
+            if sid:
+                headers["mcp-session-id"] = sid
+            await client.post(
+                request.broker_url,
+                headers=headers,
+                json={"jsonrpc": "2.0", "method": "notifications/initialized"},
+            )
+            call_resp = await client.post(request.broker_url, headers=headers, json=q_payload)
+            assert call_resp.status_code == 200
 
-    svc2 = _make_service(tmp_path / "s2", harness=_HoldAndProposeHarness())
+    hold_payload = {
+        "proposed_ops": [_seeded_concept_ops()[0].model_dump(mode="json")],
+        "clarification_questions": [],
+        "summary": "Asked hold and also emitted ops.",
+    }
+    svc2 = _make_service(
+        tmp_path / "s2",
+        harness=DeterministicMockHarness(
+            on_turn=_hold_via_mcp,
+            scripts_by_agent={"ontology-first-mate": [MockTurnScript(structured_output=hold_payload)]},
+        ),
+    )
     svc2.init_project(ProjectInitReq(project_id="hold-ops", domain_namespace="asset_mgmt"))
     run_hold = await svc2.start_ontology_construction("hold-ops", OntologyConstructReq())
     assert run_hold.status == "HOLD_CHECKPOINTED"

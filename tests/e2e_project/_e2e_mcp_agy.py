@@ -17,6 +17,7 @@ from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 
 from opendv.models.errors import ProblemDetails
+from tests.helpers.fake_agy import update_fake_agy_spec, write_fake_agy_wrapper
 
 if TYPE_CHECKING:
     from tests.e2e_project.conftest import E2EProjectWorkspace
@@ -399,26 +400,9 @@ def write_fake_agy_bin(
         json.dumps({"step4_calls": 0, "ship_calls": 0, "horizon_calls": 0}),
         encoding="utf-8",
     )
-    py_script = dir_path / "fake_agy_impl.py"
-    py_script.write_text(_FAKE_AGY_PY, encoding="utf-8")
-
-    if os.name == "nt":
-        wrapper = dir_path / "fake_agy.cmd"
-        wrapper.write_text(
-            f'@echo off\r\n"{sys.executable}" "{py_script}" %*\r\n', encoding="utf-8"
-        )
-        return wrapper
-    wrapper = dir_path / "fake_agy.sh"
-    wrapper.write_text(
-        f'#!/usr/bin/env sh\n"{sys.executable}" "{py_script}" "$@"\n', encoding="utf-8"
-    )
-    wrapper.chmod(0o755)
-    return wrapper
+    return write_fake_agy_wrapper(dir_path, _FAKE_AGY_PY)
 
 
 def update_fake_agy_wave(dir_path: Path, active_wave: int) -> None:
     """Update `active_wave` in an existing `fake_agy_spec.json`."""
-    spec_path = dir_path / "fake_agy_spec.json"
-    spec = json.loads(spec_path.read_text(encoding="utf-8"))
-    spec["active_wave"] = active_wave
-    spec_path.write_text(json.dumps(spec), encoding="utf-8")
+    update_fake_agy_spec(dir_path, active_wave=active_wave)

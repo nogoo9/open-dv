@@ -39,38 +39,31 @@ from opendv.service.workflows._run_adapters import (
     load_latest_run_state,
     record_run_state,
 )
+from tests.helpers import DeterministicMockHarness, MockTurnScript
 
 
-class _CapturingStep4Harness(AgentHarnessPort):
-    def __init__(self) -> None:
-        self.requests: list[AgentTurnRequest] = []
+def _make_capturing_step4_harness() -> DeterministicMockHarness:
+    return DeterministicMockHarness(
+        model_id="stub-model",
+        scripts_by_agent={
+            "ontology-first-mate": [
+                MockTurnScript(
+                    structured_output={
+                        "proposed_ops": [],
+                        "clarification_questions": [],
+                        "staged_candidate_ids": [],
+                        "summary": "done",
+                    },
+                    turns_used=1,
+                    input_tokens=5,
+                    output_tokens=5,
+                )
+            ]
+        },
+    )
 
-    @property
-    def provider_name(self) -> str:
-        return "agy"
 
-    async def run_turn(
-        self,
-        request: AgentTurnRequest,
-        *,
-        event_sink: object = None,
-        scout_dispatcher: object = None,
-    ) -> AgentTurnResult:
-        _ = event_sink, scout_dispatcher
-        self.requests.append(request)
-        return AgentTurnResult(
-            agent_id=request.agent_id,
-            provider="agy",
-            model_id="stub-model",
-            structured_output={
-                "proposed_ops": [],
-                "clarification_questions": [],
-                "staged_candidate_ids": [],
-                "summary": "done",
-            },
-            turns_used=1,
-            total_tokens=10,
-        )
+_CapturingStep4Harness = _make_capturing_step4_harness
 
 
 def test_workspace_trust_revoke_and_project_settings_patch(tmp_path: Path) -> None:

@@ -54,7 +54,12 @@ from opendv.service.workflows._run_adapters import (
     record_run_state,
 )
 from opendv.service.workflows._vault_revisions import save_cegar_result
-from tests.helpers import InMemoryKeyringBackend
+from tests.helpers import (
+    DeterministicMockHarness,
+    InMemoryKeyringBackend,
+    MockFaultSpec,
+    MockTurnScript,
+)
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
@@ -562,34 +567,25 @@ def test_cli_client_remote_get_vault_status_filters_waivers_and_gates_holds(
         svc.close()
 
 
-class _GateProbeHarness(AgentHarnessPort):
-    """Test harness supporting async gate blocking and zero-await synchronous crashes."""
+def _make_gate_probe_harness(
+    *,
+    release_event: asyncio.Event | None = None,
+    gate_state: dict[str, asyncio.Event] | None = None,
+    sync_boom: bool = False,
+) -> DeterministicMockHarness:
+    """Build a DeterministicMockHarness supporting async gate blocking and zero-await crashes."""
 
-    def __init__(self, *, release_event: asyncio.Event, sync_boom: bool = False) -> None:
-        self._release_event = release_event
-        self._sync_boom = sync_boom
-        self.started = asyncio.Event()
+    async def _on_turn(_req: AgentTurnRequest) -> None:
+        ev = gate_state["release"] if gate_state is not None else release_event
+        if ev is not None:
+            await ev.wait()
 
-    @property
-    def provider_name(self) -> HarnessProvider:
-        return "agy"
-
-    async def run_turn(
-        self,
-        request: AgentTurnRequest,
-        *,
-        event_sink: Any = None,
-        scout_dispatcher: Any = None,
-    ) -> AgentTurnResult:
-        _ = event_sink, scout_dispatcher
-        if self._sync_boom:
-            raise RuntimeError("boom_zero_await")
-        self.started.set()
-        await self._release_event.wait()
-        return AgentTurnResult(
-            agent_id=request.agent_id,
-            provider="agy",
-            model_id="mock-agy",
+    return DeterministicMockHarness(
+        fault=MockFaultSpec(
+            raise_exception=RuntimeError("boom_zero_await") if sync_boom else None
+        ),
+        on_turn=_on_turn,
+        selector=lambda _req: MockTurnScript(
             structured_output={
                 "proposed_ops": [],
                 "clarification_questions": [],
@@ -598,8 +594,13 @@ class _GateProbeHarness(AgentHarnessPort):
             },
             text_output="Done.",
             turns_used=1,
-            total_tokens=10,
-        )
+            input_tokens=5,
+            output_tokens=5,
+        ),
+    )
+
+
+_GateProbeHarness = _make_gate_probe_harness
 
 
 def _seed_project_with_source_and_ontology(
@@ -670,7 +671,8 @@ async def test_run_task_manager_preflight_gate_blocks_202_and_cleans_step4_lease
 ) -> None:
     release = asyncio.Event()
     release.set()
-    harness = _GateProbeHarness(release_event=release)
+    gate_state = {"release": release}
+    harness = _GateProbeHarness(gate_state=gate_state)
     ws = tmp_path / "ws"
     ws.mkdir(parents=True, exist_ok=True)
     svc = OpenDVService(
@@ -846,7 +848,8 @@ async def test_run_task_manager_mid_to_thread_cancel_step6_build_vault_probe_5b(
 
     release = asyncio.Event()
     release.set()
-    harness = _GateProbeHarness(release_event=release)
+    gate_state = {"release": release}
+    harness = _GateProbeHarness(gate_state=gate_state)
     ws = tmp_path / "ws"
     ws.mkdir(parents=True, exist_ok=True)
     svc = OpenDVService(
@@ -908,7 +911,7 @@ async def test_run_task_manager_mid_to_thread_cancel_step6_build_vault_probe_5b(
 
         # Immediate follow-up launch must succeed without 409 PROJECT_JOB_ACTIVE
         hold_release = asyncio.Event()
-        harness._release_event = hold_release
+        gate_state["release"] = hold_release
         followup = await tm.launch_run(
             svc,
             pid,
@@ -935,7 +938,8 @@ async def test_run_task_manager_mid_to_thread_cancel_step4_discovery_probe_5c(
 
     release = asyncio.Event()
     release.set()
-    harness = _GateProbeHarness(release_event=release)
+    gate_state = {"release": release}
+    harness = _GateProbeHarness(gate_state=gate_state)
     ws = tmp_path / "ws"
     ws.mkdir(parents=True, exist_ok=True)
     svc = OpenDVService(
@@ -1000,7 +1004,7 @@ async def test_run_task_manager_mid_to_thread_cancel_step4_discovery_probe_5c(
 
         # Immediate follow-up launch must succeed without 409 PROJECT_JOB_ACTIVE
         hold_release = asyncio.Event()
-        harness._release_event = hold_release
+        gate_state["release"] = hold_release
         followup = await tm.launch_run(
             svc,
             pid,

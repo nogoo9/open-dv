@@ -10,12 +10,7 @@ from typing import Any
 
 import pytest
 
-from opendv.agents.ports import (
-    AgentTurnRequest,
-    AgentTurnResult,
-    RunEventSink,
-    ScoutToolDispatcher,
-)
+from opendv.agents.ports import AgentTurnRequest
 from opendv.agents.sdk_runner import SdkHarnessRunner, select_sdk_tools
 from opendv.agents.subprocess_runner import (
     build_broker_mcp_config_json,
@@ -1006,26 +1001,15 @@ async def test_orchestrator_final_turn_crash_vs_budget_exhaustion_checkpoint() -
     assert len(resumed.tables[0].columns) == 30
 
 
-class _DelayedStubHarness:
-    """Async AgentHarnessPort stub simulating wave execution delay and token usage."""
+def _make_delayed_stub_harness(
+    *, delay_seconds: float, tokens_per_turn: int
+) -> DeterministicMockHarness:
+    """Build a DeterministicMockHarness simulating wave execution delay and token usage."""
 
-    provider_name = "claude"
+    async def _delay(_request: AgentTurnRequest) -> None:
+        await asyncio.sleep(delay_seconds)
 
-    def __init__(self, *, delay_seconds: float, tokens_per_turn: int) -> None:
-        self.delay_seconds = delay_seconds
-        self.tokens_per_turn = tokens_per_turn
-        self.calls = 0
-
-    async def run_turn(
-        self,
-        request: AgentTurnRequest,
-        *,
-        event_sink: RunEventSink | None = None,
-        scout_dispatcher: ScoutToolDispatcher | None = None,
-    ) -> AgentTurnResult:
-        _ = (event_sink, scout_dispatcher)
-        self.calls += 1
-        await asyncio.sleep(self.delay_seconds)
+    def _select(request: AgentTurnRequest) -> MockTurnScript:
         payload_line = request.prompt.splitlines()[1]
         cols = json.loads(payload_line)["columns"]
         res = TableRerankResult(
@@ -1042,16 +1026,22 @@ class _DelayedStubHarness:
                 for c in cols
             ]
         )
-        return AgentTurnResult(
-            agent_id=request.agent_id,
-            provider="claude",
-            model_id="claude-sonnet-4-6",
+        return MockTurnScript(
             structured_output=res,
             turns_used=1,
-            input_tokens=self.tokens_per_turn,
+            input_tokens=tokens_per_turn,
             output_tokens=0,
-            total_tokens=self.tokens_per_turn,
         )
+
+    return DeterministicMockHarness(
+        provider="claude",
+        model_id="claude-sonnet-4-6",
+        on_turn=_delay,
+        selector=_select,
+    )
+
+
+_DelayedStubHarness = _make_delayed_stub_harness
 
 
 def _request_125_cols() -> GroundingRequest:

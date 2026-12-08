@@ -29,39 +29,21 @@ from opendv.service.readiness import HarnessReadinessService
 from opendv.service.secrets import KeyringSecretStore
 from opendv.service.settings_store import SettingsStore
 from opendv.service.workflows._harness_factory import resolve_harness
+from tests.helpers import DeterministicMockHarness, MockFaultSpec, MockTurnScript
 from tests.helpers.secret_backends import InMemoryKeyringBackend, OwnerAclStateHelper
 
 
-class _RecordingStubHarness(AgentHarnessPort):
-    def __init__(
-        self,
-        provider: HarnessProvider,
-        *,
-        error: OpenDVError | None = None,
-    ) -> None:
-        self._provider = provider
-        self._error = error
-
-    @property
-    def provider_name(self) -> HarnessProvider:
-        return self._provider
-
-    async def run_turn(
-        self,
-        request: AgentTurnRequest,
-        *,
-        event_sink: Any = None,
-        scout_dispatcher: Any = None,
-    ) -> AgentTurnResult:
-        _ = event_sink, scout_dispatcher
-        if self._error is not None:
-            raise self._error
-        return AgentTurnResult(
-            agent_id=request.agent_id,
-            provider=self._provider,
-            model_id="stub-model",
-            text_output="ok",
-        )
+def _make_recording_stub_harness(
+    provider: HarnessProvider,
+    *,
+    error: OpenDVError | None = None,
+) -> DeterministicMockHarness:
+    return DeterministicMockHarness(
+        provider=provider,
+        model_id="stub-model",
+        fault=MockFaultSpec(raise_exception=error),
+        selector=lambda _req: MockTurnScript(text_output="ok"),
+    )
 
 
 def test_build_remediation_total_coverage_and_switch_order() -> None:
@@ -280,14 +262,14 @@ async def test_passive_wrapper_secret_invalidation_and_doctor(tmp_path: Path) ->
         find_spec_fn=lambda name: object() if name == "anthropic" else None,
     )
     # Replace inner runner with recording stub (keeping ReadinessRecordingHarness wrapper)
-    wrapped_ok._inner = _RecordingStubHarness("claude")  # type: ignore[attr-defined]
+    wrapped_ok._inner = _make_recording_stub_harness("claude")  # type: ignore[attr-defined]
     await wrapped_ok.run_turn(
         AgentTurnRequest(run_id="r-pass", agent_id="ship-vault", step="step6", prompt="hi")
     )
     assert readiness.get_provider_statuses()["claude"] == "VERIFIED"
 
     # DRIVER_MISSING does NOT persist AUTH_FAILED
-    wrapped_ok._inner = _RecordingStubHarness(  # type: ignore[attr-defined]
+    wrapped_ok._inner = _make_recording_stub_harness(  # type: ignore[attr-defined]
         "claude",
         error=OpenDVError("missing sdk", error_code=ErrorCode.DRIVER_MISSING),
     )
@@ -299,7 +281,7 @@ async def test_passive_wrapper_secret_invalidation_and_doctor(tmp_path: Path) ->
     assert readiness.get_provider_statuses()["claude"] == "VERIFIED"
 
     # AGENT_NOT_CONFIGURED persists AUTH_FAILED and attaches remediation
-    wrapped_ok._inner = _RecordingStubHarness(  # type: ignore[attr-defined]
+    wrapped_ok._inner = _make_recording_stub_harness(  # type: ignore[attr-defined]
         "claude",
         error=OpenDVError("bad auth sk-ant-secret1234567890", error_code=ErrorCode.AGENT_NOT_CONFIGURED),
     )

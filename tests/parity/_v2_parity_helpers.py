@@ -35,6 +35,7 @@ from opendv.models.vault_ir import (
     LinkParticipantSpec,
     PredicateLeaf,
 )
+from tests.helpers.fake_agy import write_fake_agy_wrapper
 from opendv.models.vault_ir_certified import (
     BronzeTableSpec,
     CertifiedHubSpec,
@@ -569,8 +570,6 @@ def create_v2_parity_fake_agy_binary(
     v8_w2_first_hold: bool = True,
 ) -> Path:
     """Create cross-platform fake agy binary supporting W1/W2, Step 4/L3 holds, and V8 Horizon."""
-    import sys
-
     spec_path = directory / "fake_agy_spec.json"
     state_path = directory / "fake_agy_horizon_state.json"
     spec_path.write_text(
@@ -590,9 +589,7 @@ def create_v2_parity_fake_agy_binary(
         encoding="utf-8",
     )
 
-    py_script = directory / "fake_agy_v2_parity.py"
-    py_script.write_text(
-        f"""import json, os, sys
+    script_body = f"""import json, os, sys
 from pathlib import Path
 
 args = sys.argv[1:]
@@ -700,19 +697,8 @@ else:
         payload = spec["w1_draft"]
 
 print(json.dumps({{"event": "result", "result": {{"status": "SUCCESS", "response": json.dumps(payload)}}}}))
-""",
-        encoding="utf-8",
-    )
-    if os.name == "nt":
-        wrapper = directory / "fake_agy.cmd"
-        wrapper.write_text(
-            f'@echo off\r\n"{sys.executable}" "{py_script}" %*\r\n', encoding="utf-8"
-        )
-        return wrapper
-    wrapper = directory / "fake_agy.sh"
-    wrapper.write_text(f'#!/usr/bin/env sh\n"{sys.executable}" "{py_script}" "$@"\n', encoding="utf-8")
-    wrapper.chmod(0o755)
-    return wrapper
+"""
+    return write_fake_agy_wrapper(directory, script_body, script_name="fake_agy_v2_parity.py")
 
 
 def load_trap_profiles_and_rows() -> tuple[list[SourceProfile], dict[str, list[dict[str, Any]]]]:

@@ -16,6 +16,7 @@ from fastapi.testclient import TestClient
 
 from opendv.api.server import create_app
 from opendv.service import OpenDVService
+from tests.helpers.fake_agy import write_fake_agy_wrapper
 from tests.helpers.mock_harness import DeterministicMockHarness, MockFaultSpec, MockTurnScript
 
 
@@ -81,7 +82,6 @@ def create_fake_agy_binary(
 ) -> Path:
     """Create a cross-platform fake `agy` CLI script driven by `OPENDV_AGY_CLI_BIN`."""
     directory.mkdir(parents=True, exist_ok=True)
-    py_script = directory / "fake_agy_e2e.py"
     counter_file = directory / "fake_agy_calls.txt"
     terms_payload = terms_override or [
         {
@@ -173,21 +173,7 @@ else:
 
 print(json.dumps({{"event": "result", "result": {{"status": "SUCCESS", "response": json.dumps(payload)}}}}))
 '''
-    py_script.write_text(script_body, encoding="utf-8")
-    if os.name == "nt":
-        wrapper = directory / "fake_agy.cmd"
-        wrapper.write_text(
-            f'@echo off\r\n"{sys.executable}" "{py_script}" %*\r\n',
-            encoding="utf-8",
-        )
-        return wrapper
-    wrapper = directory / "fake_agy.sh"
-    wrapper.write_text(
-        f'#!/usr/bin/env sh\n"{sys.executable}" "{py_script}" "$@"\n',
-        encoding="utf-8",
-    )
-    wrapper.chmod(0o755)
-    return wrapper
+    return write_fake_agy_wrapper(directory, script_body, script_name="fake_agy_e2e.py")
 
 
 def _map_sql_type_simple(sql_type: str) -> str | dict[str, Any]:

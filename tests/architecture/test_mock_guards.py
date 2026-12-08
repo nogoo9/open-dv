@@ -5,6 +5,7 @@ Guards:
 2. Root `pyproject.toml` parse asserting runtime dependencies exclude test/mock libraries.
 3. Frontend `web/src/` cleanliness asserting zero mock exports or demo test harnesses.
 4. `OpenDVService` starts empty asserting zero projects and 404 `RESOURCE_NOT_FOUND` fail-closed.
+5. AST scan of `tests/` enforcing zero internal `opendv.*` mocks and zero duplicate inline harnesses.
 """
 
 from __future__ import annotations
@@ -163,3 +164,182 @@ def test_platform_starts_empty_invariant(tmp_path: Path) -> None:
         service.get_project("proj-nonexistent-demo")
     assert exc_proj.value.error_code == ErrorCode.RESOURCE_NOT_FOUND
     assert exc_proj.value.http_status == 404
+
+
+_ALLOWED_BOUNDARY_EXACT_SUFFIXES = (
+    ".socket.getaddrinfo",
+    ".httpx.Client",
+    ".importlib.util.find_spec",
+    ".importlib.import_module",
+    ".shutil.which",
+    ".os.fstat",
+    ".os.open",
+    ".os.path.realpath",
+    ".urllib.request.url2pathname",
+    ".asyncio.sleep",
+)
+
+_ALLOWED_BOUNDARY_PREFIXES = (
+    "os,",
+    "os.path,",
+    "sys,",
+    "shutil,",
+    "tempfile,",
+    "time,",
+    "importlib,",
+    "importlib.util,",
+    "Path,",
+    "zipfile.",
+    "tarfile.",
+    "sqlite3.",
+    "acl,",
+    "locks,",
+    "proc_fs,",
+    "sr,",
+    "sr.asyncio,",
+    "ir_mod.tempfile,",
+    "zg.json,",
+    "sg.os,",
+    "sqlite_mod.os,",
+    "sqlite_mod.uuid,",
+)
+
+_ALLOWED_STRING_TARGETS = (
+    "socket.getaddrinfo",
+    "subprocess.run",
+    "importlib.util.find_spec",
+    "importlib.import_module",
+    "import_module",
+    "shutil.which",
+    "liteparse.LiteParse.parse",
+    "scripts.vendor_fibo",
+    "os.path.realpath",
+    "resolve_cli_binary",
+    "databricks",
+    "pytesseract",
+)
+
+_HARNESS_CLASS_SUFFIXES = (
+    "MockHarness",
+    "StubHarness",
+    "FakeHarness",
+    "VaultHarness",
+    "Step4Harness",
+)
+
+# Temporary per-file migration allowlist for Issue #266 (burn down to frozenset() in PRs 2-4).
+LEGACY_INTERNAL_MOCK_ALLOWLIST: frozenset[str] = frozenset(
+    {
+        "tests/api/test_glossary_rest_routes.py",
+        "tests/api/test_projects_routes.py",
+        "tests/api/test_stage1_ingestion_api.py",
+        "tests/cli/test_glossary_cli.py",
+        "tests/cli/test_mcp_stdio.py",
+        "tests/cli/test_model_cli_and_governance.py",
+        "tests/cli/test_settings_cli_parity.py",
+        "tests/cli/test_skills_cli.py",
+        "tests/grounding/test_cli_rest_and_mcp_grounding.py",
+        "tests/grounding/test_fibo_pack_v2_and_sync.py",
+        "tests/grounding/test_glossary_bootstrap_and_steward_gate.py",
+        "tests/parsing/test_format_parsers_and_hash_parity.py",
+        "tests/parsing/test_local_source_containment.py",
+        "tests/parsing/test_redaction_and_ocr.py",
+        "tests/project/test_concurrency_and_leases.py",
+        "tests/project/test_os_guards.py",
+        "tests/project/test_store_conformance.py",
+        "tests/service/test_bundle_security_and_cross_os.py",
+        "tests/service/test_bundles_v2.py",
+        "tests/service/test_discovery_cutover.py",
+        "tests/service/test_lease_fencing_workflows.py",
+        "tests/service/test_m3_4_l5_cutover.py",
+        "tests/service/test_parsing_service_and_bridges.py",
+        "tests/service/test_project_settings_wiring.py",
+        "tests/service/test_stage1_queue_and_ocr.py",
+        "tests/service/test_vault_storage_cutover.py",
+        "tests/sources/test_adapters_and_document_map.py",
+    }
+)
+
+
+def _scan_test_mock_violations(py_file: Path) -> list[str]:
+    rel = py_file.relative_to(REPO_ROOT).as_posix()
+    tree = ast.parse(py_file.read_text(encoding="utf-8"), filename=str(py_file))
+    found: list[str] = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ClassDef):
+            bases = [ast.unparse(b) for b in node.bases]
+            if any(
+                b in ("AgentHarnessPort", "DeterministicMockHarness") for b in bases
+            ) or node.name.endswith(_HARNESS_CLASS_SUFFIXES):
+                found.append(f"{rel}:{node.lineno}: inline harness class '{node.name}'")
+        elif isinstance(node, ast.Call):
+            fn = ast.unparse(node.func)
+            is_umock = (
+                fn in ("patch", "MagicMock", "AsyncMock", "Mock", "create_autospec")
+                or fn.startswith("unittest.mock.")
+                or fn.endswith(
+                    (".patch.object", ".patch.dict", ".MagicMock", ".AsyncMock", ".create_autospec")
+                )
+            )
+            is_setattr = fn.endswith(".setattr")
+            if not (is_umock or is_setattr):
+                continue
+            args_str = ", ".join(ast.unparse(a) for a in node.args[:2])
+            kw_str = ", ".join(f"{kw.arg}={ast.unparse(kw.value)}" for kw in node.keywords)
+            if (
+                fn.endswith(("MagicMock", "AsyncMock", "Mock"))
+                and not args_str
+                and "wraps=" not in kw_str
+            ):
+                continue
+            if fn.endswith("patch.dict"):
+                t0 = ast.unparse(node.args[0]) if node.args else ""
+                if t0 in ("os.environ", "sys.modules"):
+                    continue
+            first_arg = ast.unparse(node.args[0]) if node.args else ""
+            second_arg = ast.unparse(node.args[1]) if len(node.args) > 1 else ""
+            raw_target = first_arg.strip("\"'")
+            combo = f"{first_arg}, {second_arg}".replace("'", "").replace('"', "")
+            if any(raw_target.endswith(sfx) for sfx in _ALLOWED_BOUNDARY_EXACT_SUFFIXES):
+                continue
+            if any(combo.startswith(pfx) for pfx in _ALLOWED_BOUNDARY_PREFIXES):
+                continue
+            if any(tok in raw_target for tok in _ALLOWED_STRING_TARGETS):
+                continue
+            found.append(f"{rel}:{node.lineno}: forbidden internal mock {fn}({args_str})")
+    return found
+
+
+@pytest.mark.architecture
+@pytest.mark.hardening
+def test_no_internal_opendv_mocks_in_tests() -> None:
+    """Guard 5: Forbid internal `opendv.*` mocks and duplicate inline harnesses across `tests/`."""
+    tests_dir = REPO_ROOT / "tests"
+    exempt = {
+        "tests/architecture/test_mock_guards.py",
+        "tests/helpers/mock_harness.py",
+        "tests/conftest.py",
+    }
+    unlisted_violations: list[str] = []
+    files_with_violations: set[str] = set()
+
+    for py_file in sorted(tests_dir.rglob("*.py")):
+        rel = py_file.relative_to(REPO_ROOT).as_posix()
+        if rel in exempt:
+            continue
+        found = _scan_test_mock_violations(py_file)
+        if found:
+            files_with_violations.add(rel)
+            if rel not in LEGACY_INTERNAL_MOCK_ALLOWLIST:
+                unlisted_violations.extend(found)
+
+    stale_allowlist = sorted(LEGACY_INTERNAL_MOCK_ALLOWLIST - files_with_violations)
+    assert not stale_allowlist, (
+        "Stale entries in LEGACY_INTERNAL_MOCK_ALLOWLIST (remove cleaned/deleted files!):\n"
+        + "\n".join(f"  - {entry}" for entry in stale_allowlist)
+    )
+    assert not unlisted_violations, (
+        "Forbidden internal `opendv.*` mocks or duplicate inline harnesses detected!\n"
+        "Use real OpenDVService + tmp_path SQLite/DuckDB or tests.helpers.DeterministicMockHarness:\n"
+        + "\n".join(f"  - {v}" for v in unlisted_violations)
+    )

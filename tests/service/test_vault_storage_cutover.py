@@ -64,7 +64,11 @@ from opendv.service._mcp_ports import list_all_project_artifacts
 from opendv.service.workflows._vault_helpers import load_cegar_result, load_verifier_inputs
 from opendv.service.workflows._vault_proving import proving_sample_path, proving_samples_dir
 from opendv.service.workflows._vault_revisions import resolve_evolution_lock_for_wave
-from tests.helpers import InMemoryKeyringBackend
+from tests.helpers import (
+    DeterministicMockHarness,
+    InMemoryKeyringBackend,
+    build_deterministic_vault_selector,
+)
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 LEGACY_M3_4_FILES = frozenset(
@@ -89,69 +93,18 @@ ALLOWED_TYPE_CHECKING_ONLY = frozenset(
 )
 
 
-class _DeterministicVaultHarness(AgentHarnessPort):
-    """Deterministic AgentHarnessPort producing valid DraftVaultIR + V7/V8 verdicts."""
+def _make_deterministic_vault_harness(*, draft_ir: DraftVaultIR) -> DeterministicMockHarness:
+    return DeterministicMockHarness(
+        selector=build_deterministic_vault_selector(
+            draft_ir=draft_ir,
+            v7_score=92,
+            v8_score=88,
+            extract_wave_from_prompt=True,
+        )
+    )
 
-    def __init__(self, *, draft_ir: DraftVaultIR) -> None:
-        self._draft_ir = draft_ir
-        self.requests: list[AgentTurnRequest] = []
 
-    @property
-    def provider_name(self) -> HarnessProvider:
-        return "agy"
-
-    async def run_turn(
-        self,
-        request: AgentTurnRequest,
-        *,
-        event_sink: RunEventSink | None = None,
-        scout_dispatcher: ScoutToolDispatcher | None = None,
-    ) -> AgentTurnResult:
-        _ = event_sink, scout_dispatcher
-        self.requests.append(request)
-        if request.agent_id == "ship-vault":
-            m = re.search(r'"wave_number"\s*:\s*(\d+)', request.prompt)
-            draft = (
-                self._draft_ir.model_copy(update={"wave_number": int(m.group(1))})
-                if m is not None
-                else self._draft_ir
-            )
-            return AgentTurnResult(
-                agent_id=request.agent_id,
-                provider="agy",
-                model_id="mock-agy",
-                structured_output=draft.model_dump(mode="json"),
-                text_output="DraftVaultIR synthesized.",
-                turns_used=1,
-                total_tokens=120,
-            )
-        if request.agent_id == "dv-semantic-critic":
-            return AgentTurnResult(
-                agent_id=request.agent_id,
-                provider="agy",
-                model_id="mock-agy",
-                structured_output=SemanticCriticVerdict(
-                    score=92, findings=[], accepted_waiver_ids=[]
-                ).model_dump(mode="json"),
-                text_output="V7 passed.",
-                turns_used=1,
-                total_tokens=60,
-            )
-        if request.agent_id == "dv-horizon-critic":
-            return AgentTurnResult(
-                agent_id=request.agent_id,
-                provider="agy",
-                model_id="mock-agy",
-                structured_output=HorizonCriticVerdict(
-                    score=88,
-                    classification="REASONABLY_STABLE",
-                    absorbed_natively=["schema_growth"],
-                ).model_dump(mode="json"),
-                text_output="V8 passed.",
-                turns_used=1,
-                total_tokens=60,
-            )
-        raise AssertionError(f"Unexpected agent_id: {request.agent_id}")
+_DeterministicVaultHarness = _make_deterministic_vault_harness
 
 
 def _make_service(

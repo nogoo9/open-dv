@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from tests.helpers.archive_builder import ArchiveFixtureBuilder
+from tests.helpers.fake_agy import update_fake_agy_spec, write_fake_agy_wrapper
 from tests.helpers.fake_external_mcp import LoopbackFakeExternalMcpServer
 from tests.helpers.mock_harness import (
     DeterministicMockHarness,
@@ -12,8 +13,11 @@ from tests.helpers.mock_harness import (
     InMemoryScoutToolDispatcher,
     MockFaultSpec,
     MockTurnScript,
+    ModelingMockHarness,
     RecordsSourceAdapter,
     ScriptSelector,
+    TurnHook,
+    build_deterministic_vault_selector,
     default_for_annotation,
     synthesize_minimal_schema_instance,
     validate_candidate_with_schema,
@@ -36,10 +40,15 @@ __all__ = [
     "LoopbackFakeExternalMcpServer",
     "MockFaultSpec",
     "MockTurnScript",
+    "ModelingMockHarness",
     "OwnerAclStateHelper",
     "RecordsSourceAdapter",
     "ScriptSelector",
+    "TurnHook",
+    "build_deterministic_vault_selector",
     "default_for_annotation",
     "synthesize_minimal_schema_instance",
+    "update_fake_agy_spec",
     "validate_candidate_with_schema",
+    "write_fake_agy_wrapper",
 ]
