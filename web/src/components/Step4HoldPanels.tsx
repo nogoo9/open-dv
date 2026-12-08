@@ -375,14 +375,16 @@ export function DraftGlossaryPanel({
 					</div>
 				</div>
 				<div className="row">
-					<button
-						type="button"
-						className="btn btn-sm"
-						disabled={busy}
-						onClick={() => void bootstrap()}
-					>
-						Bootstrap Glossary Draft
-					</button>
+					{!glossary?.draft_sha256 && glossary?.status !== "ACTIVE" && (
+						<button
+							type="button"
+							className="btn btn-sm"
+							disabled={busy}
+							onClick={() => void bootstrap()}
+						>
+							Bootstrap Glossary Draft
+						</button>
+					)}
 					{glossary?.provenance === "imported_unverified" &&
 						glossary.active_sha256 && (
 							<button

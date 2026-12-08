@@ -1024,4 +1024,52 @@ describe("Stage 2 Glossary, Holds, CodeMirror Guard & Telemetry", () => {
 		);
 		useProjectStore.getState().abortRunSse();
 	});
+
+	test("DraftGlossaryPanel shows Bootstrap Glossary Draft only when EMPTY without pending draft, hiding it on DRAFT_PENDING and ACTIVE", () => {
+		const emptyGlossary: OntologyGlossaryResp = {
+			status: "EMPTY",
+			provenance: "none",
+			freshness: mkFreshness(),
+		};
+		const m = mount(
+			createElement(DraftGlossaryPanel, {
+				projectId: "custody-arb",
+				glossary: emptyGlossary,
+				onUpdated: async () => {},
+			}),
+		);
+		expect(findBtn(m.container, "Bootstrap Glossary Draft")).toBeTruthy();
+
+		m.rerender(
+			createElement(DraftGlossaryPanel, {
+				projectId: "custody-arb",
+				glossary: {
+					status: "DRAFT_PENDING",
+					provenance: "none",
+					draft_kind: "draft",
+					draft_sha256: "sha-draft-1",
+					draft_yaml: "version: 1\nterms: {}\n",
+					freshness: mkFreshness(),
+				},
+				onUpdated: async () => {},
+			}),
+		);
+		expect(findBtn(m.container, "Bootstrap Glossary Draft")).toBeUndefined();
+
+		m.rerender(
+			createElement(DraftGlossaryPanel, {
+				projectId: "custody-arb",
+				glossary: {
+					status: "ACTIVE",
+					provenance: "local_steward_pinned",
+					active_sha256: "sha-active-1",
+					active_yaml: "version: 1\nterms: {}\n",
+					freshness: mkFreshness(),
+				},
+				onUpdated: async () => {},
+			}),
+		);
+		expect(findBtn(m.container, "Bootstrap Glossary Draft")).toBeUndefined();
+		m.unmount();
+	});
 });
