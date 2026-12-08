@@ -19,6 +19,13 @@ from opendv.models._security_guards import (
 from opendv.models.diagnostics import AntiPatternJustification
 from opendv.models.errors import ErrorCode, OpenDVError
 from opendv.models.events import ExternalMcpReceipt, RunEventLogPage, RunStep
+from opendv.models.modeling_decisions import (
+    ModelingDecisionCreateReq,
+    ModelingDecisionPatchReq,
+    ModelingDecisionsListResp,
+    ModelingDecisionStatus,
+    ProjectModelingDecision,
+)
 from opendv.models.project import TargetManifest
 from opendv.models.vault_ir_certified import CertifiedVaultIR
 from opendv.models.wire_dtos_discovery import HoldAnswersReq, RunControlReq, RunStateResp
@@ -263,6 +270,44 @@ def verify_vault(
     wave_id: str | None = Query(default=None),
 ) -> VaultVerifyResp:
     return get_service(request).verify_vault(project_id, wave_id=wave_id)
+
+
+@router.get("/projects/{project_id}/decisions", response_model=ModelingDecisionsListResp)
+def list_modeling_decisions(
+    request: Request,
+    project_id: str,
+    status: Annotated[ModelingDecisionStatus | None, Query()] = None,
+    wave_id: Annotated[str | None, Query()] = None,
+) -> ModelingDecisionsListResp:
+    return get_service(request).list_modeling_decisions(
+        project_id, status=status, wave_id=wave_id
+    )
+
+
+@router.post(
+    "/projects/{project_id}/decisions",
+    status_code=201,
+    response_model=ProjectModelingDecision,
+)
+def create_modeling_decision(
+    request: Request,
+    project_id: str,
+    body: ModelingDecisionCreateReq,
+) -> ProjectModelingDecision:
+    return get_service(request).create_modeling_decision(project_id, body)
+
+
+@router.patch(
+    "/projects/{project_id}/decisions/{decision_id}",
+    response_model=ProjectModelingDecision,
+)
+def patch_modeling_decision(
+    request: Request,
+    project_id: str,
+    decision_id: str,
+    body: ModelingDecisionPatchReq,
+) -> ProjectModelingDecision:
+    return get_service(request).patch_modeling_decision(project_id, decision_id, body)
 
 
 @router.get(

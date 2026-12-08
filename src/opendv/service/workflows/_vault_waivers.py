@@ -7,10 +7,12 @@ import uuid
 from collections.abc import Sequence
 from pathlib import Path
 
+from opendv.modeling._interrupt_policy import attach_conflicting_decision_ids
 from opendv.models.diagnostics import AntiPatternJustification
 from opendv.models.errors import ErrorCode, OpenDVError
 from opendv.models.events import AuditLogRecord
 from opendv.models.json_hasher import sha256_jcs
+from opendv.models.modeling_decisions import ProjectModelingDecision
 from opendv.models.project import RevisionMetadata
 from opendv.models.project_spi import (
     ArtifactKind,
@@ -22,14 +24,17 @@ from opendv.models.project_spi import (
 from opendv.models.vault_ir_certified import CertifiedVaultIR
 from opendv.models.wire_dtos_vault import VaultVerifyResp, WaiverSubmitReq
 from opendv.project.core.service import ProjectService
+from opendv.project.core.waves import utc_now_iso
 from opendv.project.spi import RuntimeCoordinationStore
 from opendv.service._wave_doc_resolve import resolve_sealed_wave_pin
 from opendv.service.parsing_svc import ParsingService
 from opendv.service.secrets import KeyringSecretStore
 from opendv.service.workflows._discovery_wave_ops import (
+    make_json_write_op,
     resolve_governed_write_wave,
     resolve_wave_record,
 )
+from opendv.service.workflows._vault_decisions import load_effective_active_decisions
 from opendv.service.workflows._vault_helpers import load_verifier_inputs
 from opendv.service.workflows._vault_provenance import (
     commit_wave_artifacts,
@@ -136,6 +141,12 @@ def verify_vault_for_wave(
     report: VerifierReport = run_v1_to_v6_gates(
         ir, ctx, prover=DuckDbProverAdapter(), include_v6b=True
     )
+    active_decisions = load_effective_active_decisions(
+        project_service, project_id, wave_id=eff_wave_id
+    )
+    attach_conflicting_decision_ids(
+        report, ir, ontology=ctx.ontology, active_decisions=active_decisions
+    )
     if eff_wave_id is not None:
         runtime_store.upsert_verify_receipt(
             project_id,
@@ -156,6 +167,7 @@ def _build_waiver_write_op(
         f"{project_id}:{req.rule_id}:{req.entity_name}:{req.rationale}".encode()
     ).hexdigest()[:8]
     waiver_id = f"WAIV-{digest}"
+    linked_ids = list(dict.fromkeys(d.strip() for d in req.linked_decision_ids if d.strip()))
     just = AntiPatternJustification(
         waiver_id=waiver_id,
         rule_id=req.rule_id,
@@ -163,6 +175,7 @@ def _build_waiver_write_op(
         rationale=req.rationale,
         actor="human",
         reviewed_by_v7=True,
+        linked_decision_ids=linked_ids,
     )
     payload = just.model_dump(mode="json")
     op = ArtifactWriteOp(
@@ -231,6 +244,47 @@ def _commit_waivers_atomic(
 
         wave_mutations: list[WaveMutation] = []
         expected_revs: dict[str, str | None] = {}
+        waivers_by_decision: dict[str, list[str]] = {}
+        for just in justs:
+            for did in just.linked_decision_ids:
+                bucket = waivers_by_decision.setdefault(did, [])
+                if just.waiver_id not in bucket:
+                    bucket.append(just.waiver_id)
+        if waivers_by_decision:
+            now_iso = utc_now_iso()
+            for did, new_wids in waivers_by_decision.items():
+                dec_env = project_service.get_artifact(
+                    project_id, kind=ArtifactKind.MODELING_DECISION, key=did, include_payload=True
+                )
+                dec = ProjectModelingDecision.model_validate(dec_env.payload)
+                if dec.status != "ACTIVE":
+                    raise OpenDVError(
+                        f"Modeling decision '{did}' is '{dec.status}' and cannot link waivers.",
+                        error_code=ErrorCode.REVISION_CONFLICT,
+                        context={"decision_id": did, "status": dec.status},
+                    )
+                merged_wids = list(dict.fromkeys([*dec.linked_waiver_ids, *new_wids]))
+                if merged_wids != dec.linked_waiver_ids:
+                    updated_dec = dec.model_copy(
+                        update={"linked_waiver_ids": merged_wids, "updated_at": now_iso}
+                    )
+                    writes.append(
+                        make_json_write_op(
+                            revision_id=f"mdec-{did}-{uuid.uuid4().hex[:6]}",
+                            kind=ArtifactKind.MODELING_DECISION,
+                            key=did,
+                            wave_id=eff_wave_id,
+                            parent_rev_id=dec_env.revision_id,
+                            payload=updated_dec,
+                            metadata=RevisionMetadata(
+                                actor="human",
+                                reason=f"Linked V6b waiver(s) {', '.join(new_wids)}",
+                                base_revision_id=dec_env.revision_id,
+                            ),
+                        )
+                    )
+                    expected_revs[f"{ArtifactKind.MODELING_DECISION}:{did}"] = dec_env.revision_id
+
         if ir_rev_id is not None:
             ir_env = project_service.get_artifact(
                 project_id, revision_id=ir_rev_id, include_payload=True

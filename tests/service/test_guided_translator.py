@@ -20,6 +20,7 @@ from opendv.models import (
     VerifierDiagnostic,
     create_problem_details,
 )
+from opendv.service._guided_cards import build_v1_v6_conflict_card
 from opendv.service.guided_translator import (
     ERROR_UX_TRANSLATIONS,
     FALLBACK_TEMPLATES,
@@ -28,6 +29,7 @@ from opendv.service.guided_translator import (
     GuidedRunView,
     GuidedUxTranslator,
     contains_forbidden_jargon,
+    sanitize_with_inline_glosses,
 )
 
 
@@ -486,3 +488,158 @@ def test_sample_rows_and_error_detail_filter_forbidden_jargon() -> None:
     ]
     assert "2 core verification check(s) need attention." in gap9_view.readiness_brief.blocked_reasons
     _assert_guided_view_jargon_free(gap9_view)
+
+
+def test_inline_glosses_all_11_families_options_tech_details_and_conflict_card() -> None:
+    """Verify inline-gloss substitution across all 11 families, option preservation, PII-only technical_details, and conflict card."""
+    translator = GuidedUxTranslator()
+
+    # 1. All 11 FORBIDDEN_GUIDED_JARGON families are inline-glossed cleanly without fallback erasure
+    family_samples = [
+        ("DV-STR/DYN/COL/AST/EVO/AP/G", "Check DV-STR-001, DV-DYN-004, DV-COL-007, DV-AST-005, DV-EVO-002, DV-AP-005, DV-G-001."),
+        ("ONT-AP/EVO", "Align ONT-AP-002 and ONT-EVO-001 before commit."),
+        ("ALG A.x", "Run Alg A.4 and Alg. A.1a heuristics."),
+        ("EVAL-AST/RUN/FMT", "Passed EVAL-AST-01, EVAL-RUN-02, EVAL-FMT-03."),
+        ("TRAP/BRK/KEY/TMP/INV/EVO", "Avoid TRAP-02, BRK-02, KEY-01, TMP-01, INV-03, EVO-01."),
+        ("BKCC", "Assign BKCC namespace per source."),
+        ("CDK", "Include CDK for multi-row child keys."),
+        ("CEGAR", "CEGAR loop verified structural safety."),
+        ("SQLGlot", "SQLGlot AST check confirmed alias preservation."),
+        ("Hash_Diff", "Use Hash_Diff and Hash Diff for change tracking."),
+        ("TIER_U3", "Escalate TIER_U3 local key authority."),
+    ]
+    for family_label, raw_text in family_samples:
+        assert contains_forbidden_jargon(raw_text), family_label
+        glossed = sanitize_with_inline_glosses(raw_text)
+        assert glossed.strip(), family_label
+        assert not contains_forbidden_jargon(glossed), f"{family_label} leaked into {glossed!r}"
+
+    # 2. translate_clarification_question preserves options and metadata while glossing jargon + PII
+    q_with_opts = ClarificationQuestion(
+        question_id="q-opts-1",
+        concept_name="Account",
+        title="Confirm BKCC & DV-STR-005 for alice@example.com",
+        prompt="CEGAR hit TRAP-02 on Hash_Diff and SQLGlot Alg A.5 for SSN 123-45-6789.",
+        sample_rows=["Account 1001", "BKCC=CRM; DV-COL-007"],
+        impact_if_locked="Locks EVO-01 and TIER_U3.",
+        recommended_answer="opt_shared",
+        source_agent="dv-semantic-critic",
+        risk_category="business_key",
+        reversibility="HIGH_LOCK_IN",
+        rationale="Keep hub_account stable across BRK-01 waves.",
+        scope_entities=["hub_account"],
+        scope_tables=["src_crm:crm_accounts"],
+        scope_concepts=["Account"],
+        options=[
+            HorizonOptionSpec(
+                option_id="opt_shared",
+                label="Unify via BKCC shared key",
+                description="Applies DV-DYN-004 containment check.",
+                implications="Locks INV-03 across future waves.",
+                operator_hint="SET_BKCC",
+            ),
+            HorizonOptionSpec(
+                option_id="opt_sal",
+                label="Keep CDK companion table",
+                description="Uses ONT-AP-001 isolation.",
+                implications="Preserves local keys safely.",
+            ),
+        ],
+    )
+    translated_q = translator.translate_clarification_question(q_with_opts)
+    assert [o.option_id for o in translated_q.options] == ["opt_shared", "opt_sal"]
+    assert translated_q.recommended_answer == "opt_shared"
+    assert translated_q.source_agent == "dv-semantic-critic"
+    assert translated_q.scope_entities == ["hub_account"]
+    assert translated_q.scope_tables == ["src_crm:crm_accounts"]
+    assert translated_q.scope_concepts == ["Account"]
+    assert translated_q.rationale is not None and not contains_forbidden_jargon(translated_q.rationale)
+    for opt in translated_q.options:
+        assert not contains_forbidden_jargon(opt.label)
+        assert not contains_forbidden_jargon(opt.description)
+        assert not contains_forbidden_jargon(opt.implications)
+        # Note "SET_BKCC" contains "BKCC" (non-alnum '_' triggers jargon boundary) -> operator_hint cleared cleanly
+        assert opt.operator_hint is None
+
+    # 3. technical_details enforces PII-only redaction (strips PII/placeholders, keeps rule codes/BKCC/etc.)
+    raw_pii_q = q_with_opts.model_copy(
+        update={
+            "title": "Confirm BKCC for alice@example.com <MASKED_PII>",
+            "prompt": "DV-COL-007 check for SSN 123-45-6789 [REDACTED_EMAIL]",
+        }
+    )
+    view = translator.translate_run_view(
+        RunStateResp(
+            run_id="run-tech-pii",
+            step="step6",
+            status="HOLD_CHECKPOINTED",
+            policy="balanced",
+            phase="S6-05",
+            attempt=1,
+            budget_turns_used=1,
+            budget_tokens_used=500,
+            pending_questions=[raw_pii_q],
+        )
+    )
+    hold_card = view.decision_cards[0]
+    assert hold_card.source_agent == "dv-semantic-critic"
+    assert hold_card.technical_details["raw_title"] == "Confirm BKCC for"
+    assert "DV-COL-007" in str(hold_card.technical_details["raw_prompt"])
+    assert "alice@example.com" not in str(hold_card.technical_details)
+    assert "123-45-6789" not in str(hold_card.technical_details)
+    assert "<MASKED_PII>" not in str(hold_card.technical_details)
+    assert "[REDACTED_EMAIL]" not in str(hold_card.technical_details)
+
+    # 4. build_v1_v6_conflict_card builds non-waivable conflict card with conflicting_decision_ids
+    v2_diag = VerifierDiagnostic(
+        gate="V2",
+        rule_id="DV-COL-007",
+        severity="ERROR",
+        entity_name="sat_account_pii",
+        concept_uri="urn:opendv:Account",
+        waivable=False,
+        message="DV-COL-007 Hash_Diff violation for alice@example.com [REDACTED_SSN].",
+        conflicting_decision_ids=["dec-1111aaaa", "dec-2222bbbb"],
+    )
+    conflict_card = build_v1_v6_conflict_card(v2_diag)
+    assert conflict_card.card_id == "conflict-DV-COL-007-sat_account_pii"
+    assert conflict_card.is_non_waivable_conflict is True
+    assert conflict_card.source_step == "step6_v6b"
+    assert conflict_card.source_agent == "verifier"
+    assert conflict_card.conflicting_decision_ids == ["dec-1111aaaa", "dec-2222bbbb"]
+    assert conflict_card.options == []
+    assert conflict_card.recommended_option_id == "revise_or_revoke"
+    assert not contains_forbidden_jargon(conflict_card.title)
+    assert not contains_forbidden_jargon(conflict_card.plain_summary)
+    assert not contains_forbidden_jargon(conflict_card.why_it_matters)
+    assert conflict_card.technical_details["gate"] == "V2"
+    assert conflict_card.technical_details["rule_id"] == "DV-COL-007"
+    assert conflict_card.technical_details["conflicting_decision_ids"] == [
+        "dec-1111aaaa",
+        "dec-2222bbbb",
+    ]
+    assert "DV-COL-007" in str(conflict_card.technical_details["raw_message"])
+    assert "alice@example.com" not in str(conflict_card.technical_details["raw_message"])
+    assert "[REDACTED_SSN]" not in str(conflict_card.technical_details["raw_message"])
+
+    # Also verify translate_run_view emits conflict cards ahead of V6b without creating waiver target
+    view_conflict = translator.translate_run_view(
+        RunStateResp(
+            run_id="run-v2-conflict",
+            step="step6",
+            status="UNCERTIFIED_DRAFT",
+            policy="balanced",
+            phase="S6-04",
+            attempt=1,
+            budget_turns_used=1,
+            budget_tokens_used=500,
+        ),
+        certified_ir=_sample_certified_ir(),
+        diagnostics=[v2_diag],
+    )
+    assert [c.card_id for c in view_conflict.decision_cards] == [
+        "conflict-DV-COL-007-sat_account_pii"
+    ]
+    assert view_conflict.decision_cards[0].is_non_waivable_conflict is True
+    assert view_conflict.v6b_waiver_targets == {}
+    _assert_guided_view_jargon_free(view_conflict)

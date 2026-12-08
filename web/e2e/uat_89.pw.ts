@@ -188,6 +188,110 @@ async function assertYamlCodeEditorVisible(
 	return editorTarget;
 }
 
+function mkRunStub(
+	pid: string,
+	step: "step4" | "step6",
+	over: Record<string, unknown>,
+) {
+	return {
+		project_id: pid,
+		step,
+		attempt: 1,
+		budget_turns_used: 3,
+		budget_tokens_used: 3200,
+		elapsed_seconds: 12,
+		effective_max_turns: 30,
+		effective_max_tokens: 400_000,
+		effective_timeout_seconds: 900,
+		policy: "balanced",
+		pending_questions: [],
+		...over,
+	};
+}
+
+function mkFreshnessStub(
+	pid: string,
+	wave_id: string,
+	vault_ir_rev_id: string | null,
+) {
+	return {
+		project_id: pid,
+		wave_id,
+		wave_status: "OPEN",
+		sources_fingerprint: `fp-${pid}`,
+		elapsed_ms: 5,
+		is_stale: false,
+		stale_reasons: [],
+		ontology_rev_id: "ont-1.0.0",
+		vault_ir_rev_id,
+	};
+}
+
+function baseWorkspaceRoutes(
+	pid: string,
+	o: {
+		ns: string;
+		mode: string;
+		ontRev: string;
+		wave: string;
+		sealed: string | null;
+		ir: string | null;
+		freshness: Record<string, unknown>;
+	},
+): Record<string, unknown> {
+	const pfx = `/api/v1/projects/${pid}`;
+	const hasVault = Boolean(o.ir);
+	return {
+		"/api/v1/health": { status: "ok", version: "2.1.0" },
+		"/api/v1/settings": JSON.parse(
+			'{"schema_version":"2.0","harness_provider":"agy","cegar_policy":"balanced","v7_critic_tier":"FRONTIER_CRITIC","dbt_sql_dialect":"duckdb","secret_backend":"user_state_file","secret_precedence":"store_first","updated_at":"2026-12-01T00:00:00Z"}',
+		),
+		"/api/v1/agents/readiness": JSON.parse(
+			'{"providers":[{"provider":"agy","status":"VERIFIED","credential_source":"cli_login","missing_prereqs":[],"available_models":[]}]}',
+		),
+		"/api/v1/projects": [
+			{
+				project_id: pid,
+				domain_namespace: o.ns,
+				updated_at: "2026-12-01T00:00:00Z",
+			},
+		],
+		[pfx]: {
+			project_id: pid,
+			domain_namespace: o.ns,
+			active_ontology_rev_id: o.ontRev,
+			open_wave_id: o.wave,
+			latest_sealed_wave_id: o.sealed,
+			active_vault_ir_rev_id: o.ir,
+			has_active_lease: false,
+			source_count: 1,
+			table_count: 1,
+			created_at: "2026-12-01T00:00:00Z",
+			updated_at: "2026-12-01T00:00:00Z",
+			settings_snapshot: {
+				harness_provider: "agy",
+				cegar_policy: "balanced",
+				v7_critic_tier: "FRONTIER_CRITIC",
+				dbt_sql_dialect: "duckdb",
+				discovery_mode: "incremental_new",
+				domain_mode: o.mode,
+				secret_precedence: "store_first",
+				proving_sample_rows: 200,
+				real_row_proving: true,
+			},
+		},
+		[`${pfx}/sources`]: [],
+		[`${pfx}/evidence/documents/map`]: [],
+		[`${pfx}/vault/status`]: {
+			has_vault_ir: hasVault,
+			needs_rebuild: false,
+			is_certified: hasVault,
+			active_wave_id: o.wave,
+			freshness: o.freshness,
+		},
+	};
+}
+
 async function runStage2Cuj1To4Scenario(
 	page: Page,
 	viewport: { width: number; height: number },
@@ -196,34 +300,39 @@ async function runStage2Cuj1To4Scenario(
 	const guard = attachGuards(page);
 
 	const pid = "cuj-custody-w2";
-	const freshness = {
-		project_id: pid,
-		wave_id: "wave-2",
-		wave_status: "OPEN",
-		sources_fingerprint: "fp-cuj-w2",
-		elapsed_ms: 8,
-		is_stale: false,
-		stale_reasons: [],
-		ontology_rev_id: "ont-1.0.0",
-		vault_ir_rev_id: null,
+	const freshness = mkFreshnessStub(pid, "wave-2", null);
+	const mkConcept = (name: string, layer: "committed" | "staged") => ({
+		concept_uri: `urn:opendv:custody_ops:${name}`,
+		concept_name: name,
+		key_tier: "TIER_2_ENTERPRISE_SOR",
+		grounding_source: "glossary",
+		cluster: "Core",
+		attr_count: 1,
+		rel_count: 0,
+		binding_count: 1,
+		is_locked: false,
+		layer,
+		has_staged_updates: false,
+		candidate_ids: layer === "staged" ? ["cand-settle"] : [],
+		...(layer === "staged" ? { confidence_tier: "HIGH_CONFIDENCE" } : {}),
+		source_origin: "structured",
+	});
+	const settleOp = {
+		op_type: "AddConcept",
+		concept_uri: "urn:opendv:custody_ops:Settlement",
+		concept_name: "Settlement",
+		description: "Settlement custody definition",
+		key_authority_tier: "TIER_2_ENTERPRISE_SOR",
+		rationale: "Staged extraction",
 	};
-	const patchMergedYaml = [
-		"version: 1",
-		"terms:",
-		"  Custodian:",
-		"    kind: entity",
-		"    label: Custodian",
-		"    definition: Safekeeping sub-custodian bank",
-		"    aliases:",
-		"      - Depositary",
-		"  settlement_status:",
-		"    kind: code",
-		"    label: Settlement Status",
-		"    domain_entity: Custodian",
-		"    allowed_values:",
-		"      - SETTLED",
-		"      - FAILED",
-	].join("\n");
+	const run4Done = mkRunStub(pid, "step4", {
+		run_id: "run4-resumed",
+		status: "COMPLETED",
+		phase: "review_commit",
+		last_seq: 4,
+	});
+	const patchMergedYaml =
+		"version: 1\nterms:\n  Custodian:\n    kind: entity\n    label: Custodian\n    definition: Safekeeping sub-custodian bank\n    aliases:\n      - Depositary\n  settlement_status:\n    kind: code\n    label: Settlement Status\n    domain_entity: Custodian\n    allowed_values:\n      - SETTLED\n      - FAILED";
 
 	let glossaryApproved = false;
 	let committed = false;
@@ -243,127 +352,25 @@ async function runStage2Cuj1To4Scenario(
 				body: JSON.stringify(body),
 			});
 
-		if (path === "/api/v1/health") {
-			return json({ status: "ok", version: "2.0.0" });
-		}
-		if (path === "/api/v1/settings") {
-			return json({
-				schema_version: "2.0",
-				harness_provider: "agy",
-				cegar_policy: "balanced",
-				v7_critic_tier: "FRONTIER_CRITIC",
-				dbt_sql_dialect: "duckdb",
-				secret_backend: "user_state_file",
-				secret_precedence: "store_first",
-				max_turns: null,
-				max_tokens: null,
-				timeout_seconds: null,
-				model_overrides: {},
-				connection_profiles: {},
-				trusted_workspaces: [],
-				updated_at: "2026-12-01T00:00:00Z",
-			});
-		}
-		if (path === "/api/v1/agents/readiness") {
-			return json({
-				providers: [
-					{
-						provider: "agy",
-						status: "VERIFIED",
-						credential_source: "cli_login",
-						missing_prereqs: [],
-						available_models: [],
-						active_run: false,
-						remediation: null,
-					},
-				],
-			});
-		}
-		if (path === "/api/v1/projects") {
-			return json([
-				{
-					project_id: pid,
-					domain_namespace: "custody_ops",
-					updated_at: "2026-12-01T00:00:00Z",
-				},
-			]);
-		}
-		if (path === `/api/v1/projects/${pid}`) {
-			return json({
-				project_id: pid,
-				domain_namespace: "custody_ops",
-				active_ontology_rev_id: committed ? "ont-1.1.0" : "ont-1.0.0",
-				open_wave_id: "wave-2",
-				latest_sealed_wave_id: "wave-1",
-				active_vault_ir_rev_id: null,
-				has_active_lease: false,
-				source_count: 1,
-				table_count: 1,
-				created_at: "2026-12-01T00:00:00Z",
-				updated_at: "2026-12-01T00:00:00Z",
-				settings_snapshot: {
-					harness_provider: "agy",
-					cegar_policy: "balanced",
-					v7_critic_tier: "FRONTIER_CRITIC",
-					dbt_sql_dialect: "duckdb",
-					discovery_mode: "incremental_new",
-					domain_mode: "arbitrary",
-					secret_precedence: "store_first",
-					proving_sample_rows: 200,
-					real_row_proving: true,
-					max_turns: null,
-					max_tokens: null,
-					timeout_seconds: null,
-				},
-			});
-		}
-		if (path === `/api/v1/projects/${pid}/sources`) return json([]);
-		if (path === `/api/v1/projects/${pid}/evidence/documents/map`)
-			return json([]);
-		if (path === `/api/v1/projects/${pid}/vault/status`) {
-			return json({
-				has_vault_ir: false,
-				needs_rebuild: false,
-				is_certified: false,
-				active_wave_id: "wave-2",
-				freshness,
-			});
-		}
+		const common = baseWorkspaceRoutes(pid, {
+			ns: "custody_ops",
+			mode: "arbitrary",
+			ontRev: committed ? "ont-1.1.0" : "ont-1.0.0",
+			wave: "wave-2",
+			sealed: "wave-1",
+			ir: null,
+			freshness,
+		});
+		if (path in common) return json(common[path]);
 		if (path === `/api/v1/projects/${pid}/runs`) {
 			return json([
 				glossaryApproved
-					? {
-							run_id: "run4-resumed",
-							project_id: pid,
-							step: "step4",
-							status: "COMPLETED",
-							phase: "review_commit",
-							attempt: 1,
-							last_seq: 4,
-							budget_turns_used: 4,
-							budget_tokens_used: 3200,
-							elapsed_seconds: 12,
-							effective_max_turns: 24,
-							effective_max_tokens: 300_000,
-							effective_timeout_seconds: 600,
-							policy: "balanced",
-							pending_questions: [],
-						}
-					: {
+					? run4Done
+					: mkRunStub(pid, "step4", {
 							run_id: "run4-hold",
-							project_id: pid,
-							step: "step4",
 							status: "HOLD_CHECKPOINTED",
 							phase: "glossary_approval",
-							attempt: 1,
 							last_seq: 2,
-							budget_turns_used: 1,
-							budget_tokens_used: 900,
-							elapsed_seconds: 5,
-							effective_max_turns: 24,
-							effective_max_tokens: 300_000,
-							effective_timeout_seconds: 600,
-							policy: "balanced",
 							pending_questions: [
 								{
 									question_id: "glossary_approval",
@@ -374,27 +381,11 @@ async function runStage2Cuj1To4Scenario(
 									sample_rows: [],
 								},
 							],
-						},
+						}),
 			]);
 		}
 		if (path === `/api/v1/projects/${pid}/runs/run4-resumed`) {
-			return json({
-				run_id: "run4-resumed",
-				project_id: pid,
-				step: "step4",
-				status: "COMPLETED",
-				phase: "review_commit",
-				attempt: 1,
-				last_seq: 4,
-				budget_turns_used: 4,
-				budget_tokens_used: 3200,
-				elapsed_seconds: 12,
-				effective_max_turns: 24,
-				effective_max_tokens: 300_000,
-				effective_timeout_seconds: 600,
-				policy: "balanced",
-				pending_questions: [],
-			});
+			return json(run4Done);
 		}
 		if (path === `/api/v1/projects/${pid}/runs/run4-resumed/logs`) {
 			return json({ events: [], next_since_seq: null });
@@ -431,27 +422,9 @@ async function runStage2Cuj1To4Scenario(
 							draft_kind: "patch",
 							draft_sha256: "sha-patch-w2",
 							draft_merged_preview_yaml: patchMergedYaml,
-							patch_operations: [
-								{
-									op: "add_term",
-									term_id: "Custodian",
-									term_spec: {
-										label: "Custodian",
-										definition: "Safekeeping sub-custodian bank",
-										kind: "entity",
-									},
-								},
-								{
-									op: "add_alias",
-									term_id: "Custodian",
-									aliases: ["Depositary"],
-								},
-								{
-									op: "add_allowed_values",
-									term_id: "settlement_status",
-									allowed_values: ["FAILED"],
-								},
-							],
+							patch_operations: JSON.parse(
+								'[{"op":"add_term","term_id":"Custodian","term_spec":{"label":"Custodian","definition":"Safekeeping sub-custodian bank","kind":"entity"}},{"op":"add_alias","term_id":"Custodian","aliases":["Depositary"]},{"op":"add_allowed_values","term_id":"settlement_status","allowed_values":["FAILED"]}]',
+							),
 							freshness,
 						},
 			);
@@ -466,54 +439,17 @@ async function runStage2Cuj1To4Scenario(
 			>;
 			glossaryApproved = true;
 			return json({
-				pinned_revision: {
-					revision_id: "gl-rev-w2",
-					sha256: "sha-gl-w2",
-					pinned_at: "2026-12-01T00:00:30Z",
-					approved_by: "steward",
-					provenance: "local_steward_pinned",
-				},
+				pinned_revision: JSON.parse(
+					'{"revision_id":"gl-rev-w2","sha256":"sha-gl-w2","pinned_at":"2026-12-01T00:00:30Z","approved_by":"steward","provenance":"local_steward_pinned"}',
+				),
 				resumed_run_id: "run4-resumed",
 			});
 		}
 		if (path === `/api/v1/projects/${pid}/ontology/concepts`) {
 			const layer = u.searchParams.get("layer") ?? "committed";
 			const items = [
-				{
-					concept_uri: "urn:opendv:custody_ops:Account",
-					concept_name: "Account",
-					key_tier: "TIER_2_ENTERPRISE_SOR",
-					grounding_source: "glossary",
-					cluster: "Core",
-					attr_count: 1,
-					rel_count: 0,
-					binding_count: 1,
-					is_locked: false,
-					layer: "committed",
-					has_staged_updates: false,
-					candidate_ids: [],
-					source_origin: "structured",
-				},
-				...(committed
-					? []
-					: [
-							{
-								concept_uri: "urn:opendv:custody_ops:Settlement",
-								concept_name: "Settlement",
-								key_tier: "TIER_2_ENTERPRISE_SOR",
-								grounding_source: "glossary",
-								cluster: "Core",
-								attr_count: 1,
-								rel_count: 0,
-								binding_count: 1,
-								is_locked: false,
-								layer: "staged",
-								has_staged_updates: false,
-								candidate_ids: ["cand-settle"],
-								confidence_tier: "HIGH_CONFIDENCE",
-								source_origin: "structured",
-							},
-						]),
+				mkConcept("Account", "committed"),
+				...(committed ? [] : [mkConcept("Settlement", "staged")]),
 			];
 			const filtered =
 				layer === "staged" ? items.filter((i) => i.layer === "staged") : items;
@@ -530,88 +466,41 @@ async function runStage2Cuj1To4Scenario(
 			});
 		}
 		if (path.startsWith(`/api/v1/projects/${pid}/ontology/concepts/`)) {
-			const isSettlement = path.includes("Settlement");
-			const uri = isSettlement
-				? "urn:opendv:custody_ops:Settlement"
-				: "urn:opendv:custody_ops:Account";
-			const name = isSettlement ? "Settlement" : "Account";
+			const isSettle = path.includes("Settlement");
+			const name = isSettle ? "Settlement" : "Account";
+			const uri = `urn:opendv:custody_ops:${name}`;
+			const attr = isSettle ? "settlement_dt" : "acct_id";
+			const col = isSettle ? "settle_dt" : "acct_id";
 			return json({
-				summary: {
-					concept_uri: uri,
-					concept_name: name,
-					key_tier: "TIER_2_ENTERPRISE_SOR",
-					grounding_source: "glossary",
-					cluster: "Core",
-					attr_count: 1,
-					rel_count: 0,
-					binding_count: 1,
-					is_locked: false,
-					layer: isSettlement ? "staged" : "committed",
-					has_staged_updates: false,
-					candidate_ids: isSettlement ? ["cand-settle"] : [],
-					source_origin: "structured",
-				},
+				summary: mkConcept(name, isSettle ? "staged" : "committed"),
 				description: `${name} custody definition`,
 				synonyms: [],
-				attributes: isSettlement
-					? [
-							{
-								name: "settlement_dt",
-								logical_type: "DATE",
-								is_business_key: true,
-								is_pii: false,
-								nullable: false,
-								description: "Trade settlement value date",
-								origin: "staged",
-							},
-						]
-					: [
-							{
-								name: "acct_id",
-								logical_type: "STRING",
-								is_business_key: true,
-								is_pii: false,
-								nullable: false,
-								description: "Custody account identifier",
-								origin: "committed",
-							},
-						],
+				attributes: [
+					{
+						name: attr,
+						logical_type: isSettle ? "DATE" : "STRING",
+						is_business_key: true,
+						is_pii: false,
+						nullable: false,
+						description: `${name} key attribute`,
+						origin: isSettle ? "staged" : "committed",
+					},
+				],
 				relationships: [],
-				table_bindings: isSettlement
-					? [
-							{
-								source_id: "src-1",
-								table_id: "positions",
-								col_name: "settle_dt",
-								attribute_name: "settlement_dt",
-								match_confidence: "exact_column",
-							},
-						]
-					: [
-							{
-								source_id: "src-1",
-								table_id: "positions",
-								col_name: "acct_id",
-								attribute_name: "acct_id",
-								match_confidence: "exact_column",
-							},
-						],
+				table_bindings: [
+					{
+						source_id: "src-1",
+						table_id: "positions",
+						col_name: col,
+						attribute_name: attr,
+						match_confidence: "exact_column",
+					},
+				],
 				document_citations: [],
 				neighbor_uris: [],
 				scoped_yaml: `concept_name: ${name}\nconcept_uri: ${uri}\n`,
-				candidate_ids: isSettlement ? ["cand-settle"] : [],
-				staged_ops: isSettlement
-					? [
-							{
-								op_type: "AddConcept",
-								concept_uri: uri,
-								concept_name: "Settlement",
-								description: "Settlement custody definition",
-								key_authority_tier: "TIER_2_ENTERPRISE_SOR",
-								rationale: "Staged extraction",
-							},
-						]
-					: [],
+				candidate_ids: isSettle ? ["cand-settle"] : [],
+				staged_ops: isSettle ? [settleOp] : [],
 				has_staged_updates: false,
 				freshness,
 			});
@@ -634,16 +523,7 @@ async function runStage2Cuj1To4Scenario(
 								concept_name: "Settlement",
 								grounding_path: "PATH_B1",
 								status: "STAGED",
-								staged_ops: [
-									{
-										op_type: "AddConcept",
-										concept_uri: "urn:opendv:custody_ops:Settlement",
-										concept_name: "Settlement",
-										description: "Settlement custody definition",
-										key_authority_tier: "TIER_2_ENTERPRISE_SOR",
-										rationale: "Staged extraction",
-									},
-								],
+								staged_ops: [settleOp],
 								table_bindings: [
 									{
 										source_id: "src-1",
@@ -659,6 +539,13 @@ async function runStage2Cuj1To4Scenario(
 			});
 		}
 		if (path === `/api/v1/projects/${pid}/ontology/accountability`) {
+			const e = (col_name: string, state: string, extra = {}) => ({
+				source_id: "src-1",
+				table_id: "positions",
+				col_name,
+				state,
+				...extra,
+			});
 			return json({
 				total_columns: 3,
 				mapped_count: 1,
@@ -667,28 +554,15 @@ async function runStage2Cuj1To4Scenario(
 				unmapped_count: 1,
 				commit_allowed: false,
 				entries: [
-					{
-						source_id: "src-1",
-						table_id: "positions",
-						col_name: "acct_id",
-						state: "MAPPED",
+					e("acct_id", "MAPPED", {
 						mapped_concept_uris: ["urn:opendv:custody_ops:Account"],
-					},
-					{
-						source_id: "src-1",
-						table_id: "positions",
-						col_name: "settle_dt",
-						state: "UNMAPPED",
-					},
-					{
-						source_id: "src-1",
-						table_id: "positions",
-						col_name: "etl_batch_id",
-						state: "SUGGESTED_EXCLUSION",
+					}),
+					e("settle_dt", "UNMAPPED"),
+					e("etl_batch_id", "SUGGESTED_EXCLUSION", {
 						suggested_category: "system_audit_metadata",
 						suggested_rationale:
 							"Ingestion batch identifier excluded from ontology.",
-					},
+					}),
 				],
 				freshness,
 			});
@@ -840,6 +714,282 @@ async function runStage2Cuj1To4Scenario(
 			(captured.commitBody?.confirmed_exclusions as unknown[] | undefined)
 				?.length,
 		).toBe(1);
+		await assertLayoutAndA11y(page);
+		guard.assertClean(false);
+	} finally {
+		await page.unroute("**/api/v1/**");
+	}
+}
+
+async function runStage3Cuj1To4Scenario(
+	page: Page,
+	viewport: { width: number; height: number },
+) {
+	await page.setViewportSize(viewport);
+	const guard = attachGuards(page);
+	const pid = "cuj-s3-w1";
+	const pfx = `/api/v1/projects/${pid}`;
+	let phase: "running" | "hold" | "completed" = "running";
+	let reloaded = false;
+	let eventsCalls = 0;
+	let holdAnswers: Record<string, string> | null = null;
+	const waivers: Record<string, unknown>[] = [];
+	const decisions: Record<string, unknown>[] = [];
+	const fresh = () =>
+		mkFreshnessStub(pid, "wave-1", phase === "completed" ? "ir-s3-w1" : null);
+	const run = () =>
+		mkRunStub(pid, "step6", {
+			run_id: "run6-s3",
+			status:
+				phase === "running"
+					? "RUNNING"
+					: phase === "hold"
+						? "HOLD_CHECKPOINTED"
+						: "COMPLETED",
+			phase:
+				phase === "running" ? "S6-02" : phase === "hold" ? "S6-05" : "S6-07",
+			attempt: phase === "running" ? 1 : 2,
+			last_seq: phase === "running" ? 2 : phase === "hold" ? 4 : 6,
+		});
+	const ev = (seq: number, event_type: string, payload: unknown) => ({
+		run_id: "run6-s3",
+		seq,
+		step: "step6",
+		event_type,
+		ts: "2026-12-01T00:00:05Z",
+		payload,
+	});
+	const prog = JSON.parse(
+		'{"phase":"synthesis","stage_id":"S6-02","stage":"Synthesizing (Attempt 1)","attempt":1,"max_attempts":4,"item_kind":"shard","item_label":"Shard 1","completed":1,"total":2,"energy_e":8,"v1_v6_fail_count":1,"v6b_fail_count":1,"hub_count":1,"link_count":0,"sat_count":1,"turns_used":2,"tokens_used":4800,"recent_items":["Draft Z0-Z4"],"refresh_preview":true}',
+	) as Record<string, unknown>;
+	const pageMeta = (total: number) => ({
+		total,
+		limit: 50,
+		offset: 0,
+		has_more: false,
+	});
+	const ent = (entity_name: string, zone: string, dv_role: string) => ({
+		entity_name,
+		zone,
+		dv_role,
+		col_count: 3,
+		is_pii: false,
+		is_planned_concept: false,
+		plain_summary: zone,
+		parent_or_hub: null,
+		wave_tag: null,
+	});
+	const s3Preview = {
+		run_id: "run6-s3",
+		attempt: 1,
+		max_attempts: 4,
+		is_preview: true,
+		is_certified: false,
+		energy_e: 8,
+		v1_v6_fail_count: 1,
+		v6b_fail_count: 1,
+		zone_counts: { Z0: 1, Z1: 1, Z2: 1, Z3: 1, Z4: 1 },
+		entities: (
+			[
+				["brz_acct", "Z0", "bronze"],
+				["stg_acct", "Z1", "staging"],
+				["hub_acct", "Z2", "hub"],
+				["pit_acct", "Z3", "pit"],
+				["mart_acct", "Z4", "mart_view"],
+			] as const
+		).map(([n, z, r]) => ent(n, z, r)),
+		page: pageMeta(5),
+		lineage: JSON.parse(
+			'{"focus_entity":"hub_acct","total_nodes":2,"truncated":false,"nodes":[{"node_id":"src:acct","label":"src_acct","layer":"Z0","dv_role":"bronze","is_focus":false},{"node_id":"dv:hub_acct","label":"hub_acct","layer":"Z2","dv_role":"hub","is_focus":true}],"edges":[{"edge_id":"e1","source_node_id":"src:acct","target_node_id":"dv:hub_acct","match_confidence":"exact_column"}]}',
+		),
+	};
+	const s3GuidedView = JSON.parse(
+		'{"headline":"Review Vault Choices","milestone_index":2,"steps_summary":["1. Scope","2. Review"],"ontology_rev_id":"ont-1.0.0","policy":"balanced","step4_run_id":null,"entities":[],"explainers":{},"decision_cards":[{"card_id":"hq-1","source_step":"step6_hold","source_agent":"ship-vault","title":"Confirm Account BK","plain_summary":"Key scope","why_it_matters":"No collision","lock_in_option_label":"Global","flexible_option_label":"Scoped","recommended_option_id":"opt-a","is_non_waivable_conflict":false,"sample_evidence":[],"options":[{"option_id":"opt-a","label":"Scoped","description":"Per source","implications":"Safe"}]},{"card_id":"hq-2","source_step":"step6_hold","source_agent":"dv-semantic-critic","title":"Confirm Link Key","plain_summary":"Link hub","why_it_matters":"ESAT","lock_in_option_label":"Fixed","flexible_option_label":"Adaptive","recommended_option_id":"","is_non_waivable_conflict":false,"sample_evidence":[],"options":[{"option_id":"opt-b","label":"Account Hub","description":"By account","implications":"Low churn"}]},{"card_id":"v2-conf","source_step":"step6_v6b","source_agent":"verifier","title":"Structural BK Conflict","plain_summary":"V2 fail","why_it_matters":"Blocks","lock_in_option_label":"Blocked","flexible_option_label":"Revise","recommended_option_id":"","is_non_waivable_conflict":true,"conflicting_decision_ids":["dec-1"],"technical_details":{"rule_id":"DV-COL-007"},"sample_evidence":[],"options":[]},{"card_id":"v6b-conf","source_step":"step6_v6b","source_agent":"v6b","title":"Satellite Split Advisory","plain_summary":"V6b advisory","why_it_matters":"Split","lock_in_option_label":"Waive","flexible_option_label":"Refactor","recommended_option_id":"refactor","is_non_waivable_conflict":false,"conflicting_decision_ids":["dec-2"],"sample_evidence":[],"options":[]}],"v6b_waiver_targets":{"v6b-conf":{"waiver_id":"w-ap5","rule_id":"DV-AP-005","entity_name":"sat_acct"}},"readiness_brief":{"wave_number":1,"certification_label":"UNCERTIFIED","confidence_summary":"Hold","plain_highlights":[],"watchlist":[],"blocked_reasons":[]},"technical_drawer":{"v7_score":90,"diagnostic_codes":[]}}',
+	);
+	const s3ScorecardChecks = JSON.parse(
+		'[{"rule_id":"DV-COL-007","gate":"V2","severity":"BLOCKER","source_layer":"runtime_sqlite","status":"FAIL","title":"Ambiguous BK","plain_reason":"V2 conflict","waivable":false,"entity_refs":["hub_acct"],"conflicting_decision_ids":["dec-1"]},{"rule_id":"DV-AP-005","gate":"V6b","severity":"WARNING","source_layer":"runtime_sqlite","status":"FAIL","title":"Volatile Sat","plain_reason":"V6b advisory","waivable":true,"entity_refs":["sat_acct"],"conflicting_decision_ids":["dec-2"]}]',
+	);
+
+	await page.route("**/api/v1/**", async (route) => {
+		const req = route.request();
+		const path = new URL(req.url()).pathname;
+		const json = (b: unknown) =>
+			route.fulfill({
+				status: 200,
+				contentType: "application/json",
+				body: JSON.stringify(b),
+			});
+		if (path === `${pfx}/runs/run6-s3/events`) {
+			eventsCalls += 1;
+			let e = ev(2, "STAGE_UPDATE", prog);
+			if (phase === "completed")
+				e = ev(6, "RUN_COMPLETED", { status: "COMPLETED" });
+			else if (reloaded && phase === "running") {
+				phase = "hold";
+				e = ev(4, "HOLD_CHECKPOINTED", { stage_id: "S6-05" });
+			}
+			return route.fulfill({
+				status: 200,
+				contentType: "text/event-stream",
+				body: `id: ${e.seq}\nevent: ${e.event_type}\ndata: ${JSON.stringify(e)}\n\n`,
+			});
+		}
+		if (path === `${pfx}/runs/run6-s3/decisions` && req.method() === "POST") {
+			const { answers } = JSON.parse(req.postData() ?? "{}") as {
+				answers: Record<string, string>;
+			};
+			holdAnswers = answers;
+			Object.entries(answers).forEach(([q, o], i) => {
+				decisions.push({
+					...JSON.parse(
+						'{"created_wave_id":"wave-1","origin":"synthesis_interrupt","status":"ACTIVE","scope_entities":["hub_acct"],"scope_tables":[],"scope_concepts":[],"linked_waiver_ids":[],"created_at":"2026-12-01T00:01:00Z","updated_at":"2026-12-01T00:01:00Z"}',
+					),
+					decision_id: `dec-${i + 1}`,
+					dedup_key: `hold:${q}`,
+					title: `Hold ${q}`,
+					selected_option_id: o,
+					selected_option_label: o,
+				});
+			});
+			phase = "completed";
+			return json({ ...run(), status: "RUNNING" });
+		}
+		if (path === `${pfx}/vault/waivers` && req.method() === "POST") {
+			waivers.push(
+				JSON.parse(req.postData() ?? "{}") as Record<string, unknown>,
+			);
+			return json({ ok: true });
+		}
+		const common = baseWorkspaceRoutes(pid, {
+			ns: "asset_management",
+			mode: "fibo",
+			ontRev: "ont-1.0.0",
+			wave: "wave-1",
+			sealed: null,
+			ir: phase === "completed" ? "ir-s3-w1" : null,
+			freshness: fresh(),
+		});
+		if (path in common) return json(common[path]);
+		const routes: Record<string, unknown> = {
+			[`${pfx}/runs`]: [run()],
+			[`${pfx}/runs/run6-s3`]: run(),
+			[`${pfx}/runs/run6-s3/logs`]: {
+				events: [ev(1, "STAGE_UPDATE", prog)],
+				next_since_seq: null,
+			},
+			[`${pfx}/runs/run6-s3/preview`]: s3Preview,
+			[`${pfx}/runs/run6-s3/guided-view`]: s3GuidedView,
+			[`${pfx}/decisions`]: {
+				items: decisions,
+				total: decisions.length,
+				active_prompt_tokens: decisions.length * 120,
+				token_budget_cap: 1500,
+				overflow_dropped_count: 0,
+			},
+			[`${pfx}/vault/scorecard`]: {
+				checks: s3ScorecardChecks,
+				summary_counts: { PASS: 8, FAIL: 2 },
+				page: pageMeta(2),
+				freshness: fresh(),
+			},
+			[`${pfx}/vault/entities`]: {
+				items: [ent("hub_acct", "Z2", "hub")],
+				page: pageMeta(1),
+				freshness: fresh(),
+			},
+			[`${pfx}/vault/entities/hub_acct`]: {
+				...JSON.parse(
+					'{"columns":[],"dialect":"duckdb","neighbor_entities":[],"query_hint_sql":"SELECT 1","scoped_ddl":"CREATE TABLE hub_acct ();","scoped_dml":"INSERT INTO hub_acct SELECT 1;","scoped_ir_json":{},"why_plain_english":"Certified hub"}',
+				),
+				summary: ent("hub_acct", "Z2", "hub"),
+				freshness: fresh(),
+			},
+			[`${pfx}/vault/lineage`]: {
+				nodes: [],
+				edges: [],
+				total_nodes: 0,
+				truncated: false,
+				freshness: fresh(),
+			},
+		};
+		return json(routes[path] ?? {});
+	});
+
+	const assertPreviewVisible = async () => {
+		await expect(
+			page.getByText(
+				"Live Draft Preview · Attempt 1/4 · Uncertified · Read-Only",
+			),
+		).toBeVisible({ timeout: 15_000 });
+		await expect(page.getByText("Attempt 1/4").first()).toBeVisible();
+		await expect(page.getByText("brz_acct").first()).toBeVisible();
+		await expect(page.getByText("mart_acct").first()).toBeVisible();
+		await assertLayoutAndA11y(page);
+	};
+
+	try {
+		await page.goto(`/projects/${pid}/vault?tab=model`);
+		await assertPreviewVisible();
+
+		reloaded = true;
+		await page.reload();
+		await assertPreviewVisible();
+		await expect(
+			page.getByText(/STEP6 · (RUNNING|HOLD_CHECKPOINTED)/i),
+		).toBeVisible();
+		expect(eventsCalls).toBeGreaterThanOrEqual(2);
+
+		const batchBtn = page.getByRole("button", {
+			name: /Submit All Choices & Resume/i,
+		});
+		await expect(batchBtn).toBeVisible({ timeout: 15_000 });
+		const v2Card = page
+			.locator("article")
+			.filter({ hasText: "Structural BK Conflict" });
+		await expect(
+			v2Card.getByRole("button", { name: /Review & Sign Business Waiver/i }),
+		).toHaveCount(0);
+		await expect(
+			v2Card.getByRole("link", { name: "Revise Decision" }),
+		).toHaveAttribute(
+			"href",
+			`/projects/${pid}/vault?tab=decisions&decision=dec-1`,
+		);
+
+		await page
+			.locator("article")
+			.filter({ hasText: "Satellite Split Advisory" })
+			.getByRole("button", { name: /Review & Sign Business Waiver/i })
+			.click();
+		const dlg = page.locator("dialog[open]");
+		await dlg
+			.locator("textarea")
+			.fill("Intentional co-located satellite per SLA.");
+		await dlg.getByRole("button", { name: "Submit Signed Waiver" }).click();
+		await expect(dlg).not.toBeVisible();
+		expect(waivers[0]).toMatchObject({ linked_decision_ids: ["dec-2"] });
+
+		await batchBtn.click();
+		await expect(page.getByText(/STEP6 · COMPLETED/i)).toBeVisible({
+			timeout: 15_000,
+		});
+		expect(holdAnswers).toEqual({ "hq-1": "opt-a", "hq-2": "opt-b" });
+		await page.getByRole("tab", { name: "Decisions (2)" }).click();
+		await expect(page.getByText("240 / 1,500 tokens")).toBeVisible();
+		await expect(page.getByText("Hold hq-1")).toBeVisible();
+
+		await page.getByRole("tab", { name: "Rule Scorecard" }).click();
+		const v2Row = page.locator("tbody tr", { hasText: "DV-COL-007" });
+		await expect(v2Row.getByRole("button")).toHaveCount(0);
+		await expect(
+			page
+				.locator("tbody tr", { hasText: "DV-AP-005" })
+				.getByRole("button", { name: "Linked Waiver" }),
+		).toBeVisible();
+		await v2Row.getByRole("link", { name: "Revise Decision" }).click();
+		await expect(
+			page.locator('[data-decision-id="dec-1"]').getByText("Focused"),
+		).toBeVisible();
 		await assertLayoutAndA11y(page);
 		guard.assertClean(false);
 	} finally {
@@ -1328,6 +1478,18 @@ test.describe("Open-DV V2 Redesigned Workbench 3-Viewport E2E", () => {
 			{ width: 390, height: 844 },
 		]) {
 			await runStage2Cuj1To4Scenario(page, vp);
+		}
+	});
+
+	test("Stage 3 CUJ 1-4 across 1440x920, 1024x768 & 390x844: F5 SSE reconnect, Z0-Z4 read-only preview, batched hold, Decisions (N) & V1-V6/V6b conflict triage", async ({
+		page,
+	}) => {
+		for (const vp of [
+			{ width: 1440, height: 920 },
+			{ width: 1024, height: 768 },
+			{ width: 390, height: 844 },
+		]) {
+			await runStage3Cuj1To4Scenario(page, vp);
 		}
 	});
 });

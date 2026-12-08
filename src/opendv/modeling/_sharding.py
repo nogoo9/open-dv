@@ -5,10 +5,14 @@ from __future__ import annotations
 import asyncio
 import re
 from collections.abc import Callable, Mapping, Sequence
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import ValidationError
 
+from opendv.modeling._interrupt_policy import (
+    deduplicate_clarifications,
+    select_decisions_for_shard,
+)
 from opendv.modeling._modeling_progress import emit_modeling_progress
 from opendv.modeling._sharding_helpers import (
     _est_tok,
@@ -30,6 +34,7 @@ from opendv.modeling.token_utils import (
     count_tokens,
 )
 from opendv.models.errors import ErrorCode, OpenDVError
+from opendv.models.modeling_decisions import ProjectModelingDecision
 from opendv.models.modeling_preferences import ModelingPreferences, RemediationHint, TableCluster
 from opendv.models.ontology import GraphAOntology
 from opendv.models.policy import CegarPolicy, HarnessBudget
@@ -247,6 +252,9 @@ async def run_ship_vault_synthesis(
     seq_ref: list[int] | None = None,
     turns_offset: int = 0,
     tokens_offset: int = 0,
+    active_modeling_decisions: Sequence[ProjectModelingDecision] = (),
+    answered_dedup_keys: Sequence[str] = (),
+    telemetry: dict[str, Any] | None = None,
 ) -> tuple[DraftVaultIR, list[OntologyProposalSpec], int, int, Literal["reported", "estimated"]]:
     """Execute @ship-vault in single-turn or parallel sharded mode with triage preservation."""
     sys_inst = _load_pack_text("ship-vault", pack_loader)
@@ -259,8 +267,24 @@ async def run_ship_vault_synthesis(
     batches = resolve_cluster_assignments(profiles, clusters, preallocated_hubs=pre_hubs)
     total_tables = sum(len(p.tables) for p in profiles)
     total_cols = sum(len(t.columns) for p in profiles for t in p.tables)
+    overflow_dropped_max = 0
 
     def _prompt(cid: str | None = None, ctbls: Sequence[TableProfile] = ()) -> str:
+        nonlocal overflow_dropped_max
+        sel_decs, _used_tok, dropped = select_decisions_for_shard(
+            active_modeling_decisions,
+            profiles=profiles,
+            ontology=ontology,
+            preallocated_hubs=pre_hubs,
+            cluster_tables=ctbls,
+            prior_draft_ir=prior_draft_ir,
+        )
+        if dropped > overflow_dropped_max:
+            overflow_dropped_max = dropped
+        if telemetry is not None and dropped > 0:
+            telemetry["decision_overflow_dropped"] = max(
+                int(telemetry.get("decision_overflow_dropped", 0)), dropped
+            )
         return build_ship_vault_prompt(
             project_id=project_id, wave_number=wave_number, ontology=ontology,
             profiles=profiles, locks=locks, prior_report=prior_report, hints=hints,
@@ -271,6 +295,7 @@ async def run_ship_vault_synthesis(
             pack_loader=pack_loader, remediation_hints=remediation_hints,
             horizon_assumptions=horizon_assumptions, prior_v8_verdict=prior_v8_verdict,
             prior_draft_ir=prior_draft_ir, frozen_shared_hubs=frozen_shared_hubs,
+            active_modeling_decisions=sel_decs, answered_dedup_keys=answered_dedup_keys,
         )
 
     def _req(
@@ -339,6 +364,7 @@ async def run_ship_vault_synthesis(
                     recent_items=recent_shards[-50:],
                     turns_used=turns_offset + shard_turns_acc,
                     tokens_used=tokens_offset + shard_tokens_acc,
+                    decision_overflow_dropped=overflow_dropped_max,
                 )
 
             return _on_done
@@ -371,6 +397,17 @@ async def run_ship_vault_synthesis(
             inject_unresolved_triage(merged, profiles),
             prior_draft_ir=prior_draft_ir, frozen_shared_hubs=frozen_shared_hubs,
         )
+        if merged.pending_clarifications:
+            merged = merged.model_copy(
+                update={
+                    "pending_clarifications": deduplicate_clarifications(
+                        merged.pending_clarifications,
+                        answered_dedup_keys=answered_dedup_keys,
+                        active_decisions=active_modeling_decisions,
+                        max_items=5,
+                    )
+                }
+            )
         props = [p for o in outs for p in _collect_props(o[1], wave_number)]
         src: Literal["reported", "estimated"] = (
             "reported" if any(o[1].token_count_source == "reported" for o in outs) else "estimated"
@@ -400,6 +437,7 @@ async def run_ship_vault_synthesis(
         sat_count=len(draft.satellites),
         turns_used=turns_offset + res.turns_used + failed,
         tokens_used=tokens_offset + res.total_tokens,
+        decision_overflow_dropped=overflow_dropped_max,
     )
     draft = preserve_post_merge_draft(
         inject_unresolved_triage(draft, profiles),

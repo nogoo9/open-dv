@@ -11,6 +11,7 @@ from opendv.models.diagnostics import (
     HorizonQuestion,
     VerifierDiagnostic,
 )
+from opendv.models.pii_tokenizer import strip_pii_spans
 from opendv.models.vault_ir import (
     DraftHubSpec,
     DraftLinkSpec,
@@ -40,7 +41,32 @@ from opendv.service._guided_errors import (
     filter_jargon_free_rows,
     safe_entity_label,
     sanitize_or_fallback,
+    sanitize_with_inline_glosses,
 )
+
+
+def _redact_tech(text: str) -> str:
+    return strip_pii_spans(text, strip_placeholders=True)
+
+
+def _translate_option(opt: HorizonOptionSpec, idx: int) -> HorizonOptionSpec:
+    lbl = sanitize_with_inline_glosses(opt.label, fallback=f"Option {idx + 1}")
+    desc = sanitize_with_inline_glosses(opt.description, fallback=lbl)
+    imp = sanitize_with_inline_glosses(
+        opt.implications, fallback="Applies this modeling choice."
+    )
+    hint = (
+        opt.operator_hint
+        if opt.operator_hint and not contains_forbidden_jargon(opt.operator_hint)
+        else None
+    )
+    return HorizonOptionSpec(
+        option_id=opt.option_id,
+        label=lbl,
+        description=desc,
+        implications=imp,
+        operator_hint=hint,
+    )
 
 
 def _hub_card_and_explainer(
@@ -268,48 +294,93 @@ def build_clarification_card(
     """Project a Step 4 or Step 6 ClarificationQuestion into a GuidedDecisionCard."""
     t_key: TemplateKey = "step4_hold" if source_step == "step4" else "step6_hold"
     label = safe_entity_label(q.concept_name, fallback="this concept")
-    title = sanitize_or_fallback(q.title, t_key, field="title", entity_label=label)
-    if source_step == "step4":
-        summary = sanitize_or_fallback(q.prompt, "step4_hold", field="prompt", entity_label=label)
-        why = sanitize_or_fallback(
-            q.impact_if_locked, "step4_hold", field="impact", entity_label=label
-        )
-    else:
-        summary = sanitize_or_fallback(q.prompt, "step6_hold", field="summary", entity_label=label)
-        why = sanitize_or_fallback(
-            q.impact_if_locked, "step6_hold", field="why_it_matters", entity_label=label
-        )
-    rec = q.recommended_answer
-    rec_id = (
-        rec
-        if rec and not contains_forbidden_jargon(rec) and rec in ("lock_shared", "keep_scoped")
-        else "lock_shared"
+    title = sanitize_with_inline_glosses(
+        q.title,
+        fallback=FALLBACK_TEMPLATES[t_key]["title"].format(entity_label=label),
     )
-    options = [
-        HorizonOptionSpec(
-            option_id="lock_shared",
-            label="Lock shared business key",
-            description="Unify records using a single shared identifier across feeds.",
-            implications="Locks this identifier grain across future waves.",
-        ),
-        HorizonOptionSpec(
-            option_id="keep_scoped",
-            label="Keep source-scoped",
-            description="Keep identifiers scoped per source system and link via crosswalks.",
-            implications="Preserves flexibility if feeds later diverge.",
-        ),
-    ]
+    summary_key = "prompt" if source_step == "step4" else "summary"
+    why_key = "impact" if source_step == "step4" else "why_it_matters"
+    summary = sanitize_with_inline_glosses(
+        q.prompt,
+        fallback=FALLBACK_TEMPLATES[t_key][summary_key].format(entity_label=label),
+    )
+    why = sanitize_with_inline_glosses(
+        q.impact_if_locked,
+        fallback=FALLBACK_TEMPLATES[t_key][why_key].format(entity_label=label),
+    )
+    if q.options:
+        options = [_translate_option(opt, idx) for idx, opt in enumerate(q.options)]
+        option_ids = {opt.option_id for opt in options}
+        rec_id = (
+            q.recommended_answer
+            if q.recommended_answer and q.recommended_answer in option_ids
+            else options[0].option_id
+        )
+        lock_lbl = options[0].label
+        flex_lbl = options[-1].label if len(options) > 1 else ""
+    else:
+        rec = q.recommended_answer
+        rec_id = (
+            rec
+            if rec and not contains_forbidden_jargon(rec) and rec in ("lock_shared", "keep_scoped")
+            else "lock_shared"
+        )
+        options = [
+            HorizonOptionSpec(
+                option_id="lock_shared",
+                label="Lock shared business key",
+                description="Unify records using a single shared identifier across feeds.",
+                implications="Locks this identifier grain across future waves.",
+            ),
+            HorizonOptionSpec(
+                option_id="keep_scoped",
+                label="Keep source-scoped",
+                description="Keep identifiers scoped per source system and link via crosswalks.",
+                implications="Preserves flexibility if feeds later diverge.",
+            ),
+        ]
+        lock_lbl = "Lock shared business key"
+        flex_lbl = "Keep source-scoped"
+
+    tech: dict[str, str | int | list[str]] = {
+        "question_id": q.question_id,
+        "source_agent": q.source_agent,
+        "reversibility": q.reversibility,
+        "raw_title": _redact_tech(q.title),
+        "raw_prompt": _redact_tech(q.prompt),
+        "raw_impact": _redact_tech(q.impact_if_locked),
+    }
+    for k, v in (
+        ("risk_category", q.risk_category),
+        ("rationale", q.rationale),
+    ):
+        if v:
+            tech[k] = _redact_tech(v)
+    for k, vals in (
+        ("scope_entities", q.scope_entities),
+        ("scope_tables", q.scope_tables),
+        ("scope_concepts", q.scope_concepts),
+    ):
+        if vals:
+            tech[k] = [_redact_tech(x) for x in vals]
+    if q.options:
+        tech["option_notes"] = [
+            _redact_tech(f"{o.option_id}: {o.label} - {o.description}") for o in q.options
+        ]
+
     return GuidedDecisionCard(
         card_id=f"step4-{q.question_id}" if source_step == "step4" else q.question_id,
         source_step=source_step,
+        source_agent=q.source_agent,
         title=title,
         plain_summary=summary,
         why_it_matters=why,
-        lock_in_option_label="Lock shared business key",
-        flexible_option_label="Keep source-scoped",
+        lock_in_option_label=lock_lbl,
+        flexible_option_label=flex_lbl,
         recommended_option_id=rec_id,
         options=options,
         sample_evidence=filter_jargon_free_rows(q.sample_rows, limit=5),
+        technical_details=tech,
     )
 
 
@@ -369,6 +440,7 @@ def build_horizon_card(q: HorizonQuestion) -> GuidedDecisionCard:
     return GuidedDecisionCard(
         card_id=q.question_id,
         source_step="step6_horizon",
+        source_agent="horizon",
         title=title,
         plain_summary=summary,
         why_it_matters=why,
@@ -380,6 +452,53 @@ def build_horizon_card(q: HorizonQuestion) -> GuidedDecisionCard:
     )
 
 
+def _diag_tech_details(
+    diag: VerifierDiagnostic, conflict_ids: list[str], *, always_include_conflicts: bool
+) -> dict[str, str | int | list[str]]:
+    tech: dict[str, str | int | list[str]] = {
+        "gate": diag.gate,
+        "rule_id": diag.rule_id,
+        "entity_name": _redact_tech(diag.entity_name),
+        "severity": diag.severity,
+        "raw_message": _redact_tech(diag.message),
+    }
+    if conflict_ids or always_include_conflicts:
+        tech["conflicting_decision_ids"] = conflict_ids
+    if diag.concept_uri:
+        tech["concept_uri"] = _redact_tech(diag.concept_uri)
+    return tech
+
+
+def build_v1_v6_conflict_card(diag: VerifierDiagnostic) -> GuidedDecisionCard:
+    """Project a non-waivable V1-V6 decision collision into a GuidedDecisionCard."""
+    label = safe_entity_label(diag.entity_name, fallback="this table")
+    conflict_ids = list(dict.fromkeys(diag.conflicting_decision_ids))
+    return GuidedDecisionCard(
+        card_id=f"conflict-{diag.rule_id}-{diag.entity_name}",
+        source_step="step6_v6b",
+        source_agent="verifier",
+        is_non_waivable_conflict=True,
+        conflicting_decision_ids=conflict_ids,
+        title=f"Modeling decision conflicts with required rule for {label}",
+        plain_summary=sanitize_with_inline_glosses(
+            diag.message,
+            fallback=(
+                f"An active modeling decision conflicts with a required structural rule on {label}."
+            ),
+        ),
+        why_it_matters=(
+            "Core verification rules cannot be waived. Revise or revoke the conflicting decision "
+            "in the Decisions tab to unblock certification."
+        ),
+        lock_in_option_label="Revise or Revoke Decision",
+        flexible_option_label="",
+        recommended_option_id="revise_or_revoke",
+        options=[],
+        sample_evidence=[],
+        technical_details=_diag_tech_details(diag, conflict_ids, always_include_conflicts=True),
+    )
+
+
 def build_v6b_card_and_target(
     diag: VerifierDiagnostic,
 ) -> tuple[GuidedDecisionCard, GuidedWaiverTargetSpec]:
@@ -387,19 +506,21 @@ def build_v6b_card_and_target(
     prefix = "ONTW" if diag.rule_id.startswith("ONT-") else "WAIV"
     digest = hashlib.sha256(f"{diag.rule_id}:{diag.entity_name}".encode()).hexdigest()[:8]
     waiver_id = diag.suggested_waiver_id or f"{prefix}-{digest}"
-    card_id = f"v6b-{waiver_id}"
     label = safe_entity_label(diag.entity_name, fallback="this table")
-    title = FALLBACK_TEMPLATES["step6_v6b_waiver"]["title"].format(entity_label=label)
-    summary = sanitize_or_fallback(
-        diag.message, "step6_v6b_waiver", field="summary", entity_label=label
-    )
-    why = FALLBACK_TEMPLATES["step6_v6b_waiver"]["why_it_matters"].format(entity_label=label)
+    conflict_ids = list(dict.fromkeys(diag.conflicting_decision_ids))
     card = GuidedDecisionCard(
-        card_id=card_id,
+        card_id=f"v6b-{waiver_id}",
         source_step="step6_v6b",
-        title=title,
-        plain_summary=summary,
-        why_it_matters=why,
+        source_agent="v6b",
+        conflicting_decision_ids=conflict_ids,
+        title=FALLBACK_TEMPLATES["step6_v6b_waiver"]["title"].format(entity_label=label),
+        plain_summary=sanitize_with_inline_glosses(
+            diag.message,
+            fallback=FALLBACK_TEMPLATES["step6_v6b_waiver"]["summary"].format(entity_label=label),
+        ),
+        why_it_matters=FALLBACK_TEMPLATES["step6_v6b_waiver"]["why_it_matters"].format(
+            entity_label=label
+        ),
         lock_in_option_label="Sign business waiver",
         flexible_option_label="Ask AI to refactor instead",
         recommended_option_id="refactor",
@@ -418,6 +539,7 @@ def build_v6b_card_and_target(
             ),
         ],
         sample_evidence=[],
+        technical_details=_diag_tech_details(diag, conflict_ids, always_include_conflicts=False),
     )
     target = GuidedWaiverTargetSpec(
         waiver_id=waiver_id,
@@ -435,6 +557,7 @@ __all__ = [
     "build_clarification_card",
     "build_entities_and_explainers",
     "build_horizon_card",
+    "build_v1_v6_conflict_card",
     "build_v6b_card_and_target",
     "contains_forbidden_jargon",
     "explain_entity_why_and_query_hint",

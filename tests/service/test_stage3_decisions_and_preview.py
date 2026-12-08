@@ -5,39 +5,73 @@ from __future__ import annotations
 import ast
 import json
 import sqlite3
+import zipfile
 from pathlib import Path
 from typing import Any
 
 import pytest
 
 from opendv.agents._pii_redact import redact_telemetry_text
+from opendv.modeling import DVModelingResult
+from opendv.modeling._interrupt_policy import attach_conflicting_decision_ids
 from opendv.modeling._modeling_progress import (
     _MAX_PROGRESS_FRAMES,
     _MAX_PROGRESS_PAYLOAD_BYTES,
     emit_modeling_progress,
 )
 from opendv.models import ProjectInitReq, SourceAttachReq
+from opendv.models.diagnostics import ClarificationQuestion, VerifierDiagnostic
 from opendv.models.errors import ErrorCode, OpenDVError
 from opendv.models.events import ModelingProgressPayload
-from opendv.models.json_hasher import sha256_jcs
+from opendv.models.json_hasher import dumps_jcs_bytes, sha256_jcs
+from opendv.models.modeling_decisions import (
+    ModelingDecisionCreateReq,
+    ModelingDecisionPatchReq,
+    ProjectModelingDecision,
+)
 from opendv.models.ontology import CanonicalBusinessConcept, ConceptTableBinding, GraphAOntology
-from opendv.models.project import RevisionMetadata
+from opendv.models.project import (
+    BundleProjectSnapshot,
+    ProjectSettingsSnapshot,
+    RevisionMetadata,
+)
 from opendv.models.project_spi import (
+    ArtifactEnvelope,
     ArtifactKind,
     ArtifactWriteOp,
+    InputProvenance,
     ProjectChangeSet,
     ProjectHeadUpdate,
+    WaveMutation,
 )
 from opendv.models.wire_dtos_discovery import RunStateResp
-from opendv.models.wire_dtos_vault import DraftPreviewRecord, VaultPreviewLineage
+from opendv.models.wire_dtos_vault import (
+    DraftPreviewRecord,
+    HorizonCriticVerdict,
+    VaultPreviewLineage,
+    WaiverSubmitReq,
+)
 from opendv.project.stores._sqlite_ddl import RUNTIME_USER_VERSION
 from opendv.project.stores.runtime_sqlite import SqliteRuntimeStore
 from opendv.service.app_service import OpenDVService
+from opendv.service.bundles.exporter import export_project_bundle
+from opendv.service.bundles.importer import import_project_bundle
+from opendv.service.guided_translator import GuidedUxTranslator, contains_forbidden_jargon
 from opendv.service.workflows._grounding_reranker_helpers import scrub_jargon_and_pii
 from opendv.service.workflows._run_adapters import ServiceRunEventSink
 from opendv.service.workflows._run_telemetry import record_run_state
-from opendv.service.workflows._vault_views import build_vault_run_preview
+from opendv.service.workflows._vault_decisions import (
+    create_modeling_decision,
+    list_modeling_decisions,
+    load_effective_active_decisions,
+    patch_modeling_decision,
+)
+from opendv.service.workflows._vault_provenance import compute_wave_input_provenance
+from opendv.service.workflows._vault_revisions import persist_cegar_result, save_cegar_result
+from opendv.service.workflows._vault_views import build_vault_guided_view, build_vault_run_preview
 from opendv.service.workflows._visibility_lineage import project_lineage_from_ir_dict
+from opendv.verifier.ports import VerifierReport
+from tests.helpers.archive_builder import ArchiveFixtureBuilder
 from tests.storage.test_sample_proof_prover import _ir_and_profiles
 
 
@@ -408,7 +442,7 @@ def test_p2_build_vault_run_preview_lifecycle_filters_and_errors(tmp_path: Path)
     conn.commit()
     conn.close()
 
-    svc = OpenDVService(ws)
+    svc = OpenDVService(ws, state_dir=tmp_path / "state")
     try:
         svc.init_project(ProjectInitReq(project_id="proj-prev", domain_namespace="opendv_test"))
         attached = svc.attach_source(
@@ -568,5 +602,558 @@ def test_p2_build_vault_run_preview_lifecycle_filters_and_errors(tmp_path: Path)
                 svc.project_service, svc.runtime_store, "proj-prev", "run-s6", zone="Z9"
             )
         assert exc_zone.value.error_code == ErrorCode.SYNTAX_INVALID_ARGUMENT
+    finally:
+        svc.close()
+
+
+def _init_vault_project(tmp_path: Path, project_id: str = "proj-s3-svc") -> tuple[OpenDVService, str, str]:
+    ws = tmp_path / f"ws_{project_id}"
+    ws.mkdir(parents=True, exist_ok=True)
+    db_file = ws / "sample.db"
+    conn = sqlite3.connect(db_file)
+    conn.execute("CREATE TABLE customers (cust_id TEXT PRIMARY KEY, email TEXT, tier_code TEXT)")
+    conn.execute("INSERT INTO customers VALUES ('C-1', 'c1@example.com', 'GOLD')")
+    conn.commit()
+    conn.close()
+
+    svc = OpenDVService(ws, state_dir=tmp_path / f"state_{project_id}")
+    svc.init_project(ProjectInitReq(project_id=project_id, domain_namespace="opendv_test"))
+    attached = svc.attach_source(
+        project_id, req=SourceAttachReq(kind="sqlite", uri_or_filename=str(db_file))
+    )
+    tid = svc.list_tables_index(project_id)[0].table_id
+    ont = GraphAOntology(
+        ontology_version="1.0.0",
+        domain_namespace="opendv_test",
+        concepts=[
+            CanonicalBusinessConcept(
+                concept_uri="urn:opendv:Customer",
+                concept_name="Customer",
+                description="Customer entity",
+                key_authority_tier="TIER_1_GLOBAL_STANDARD",
+                table_bindings=[
+                    ConceptTableBinding(
+                        source_id=attached.source_id, table_id=tid, col_name="cust_id"
+                    )
+                ],
+            )
+        ],
+    )
+    ont_payload = ont.model_dump(mode="json")
+    view = svc.project_service.get_project_view(project_id)
+    svc.project_service.commit_changeset(
+        ProjectChangeSet(
+            project_id=project_id,
+            required_lease_epoch=view.lease_fence_epoch,
+            artifact_writes=[
+                ArtifactWriteOp(
+                    revision_id="ont-rev-1",
+                    kind=ArtifactKind.ONTOLOGY,
+                    key="default",
+                    wave_id=view.open_wave_id,
+                    content_sha256=sha256_jcs(ont_payload),
+                    payload=ont_payload,
+                    metadata=RevisionMetadata(actor="human", reason="s3 test seed"),
+                )
+            ],
+            project_updates=ProjectHeadUpdate(active_ontology_rev_id="ont-rev-1"),
+        )
+    )
+    return svc, attached.source_id, tid
+
+
+def test_p3_decision_lifecycle_validation_and_error_guards(tmp_path: Path) -> None:
+    """Verify create, revise (supersedes+mints ACTIVE), revoke, 409/404, placeholder leak, and PII rejection."""
+    svc, _, tid = _init_vault_project(tmp_path, "proj-dec-life")
+    try:
+        # 1. Create ACTIVE decision
+        d1 = create_modeling_decision(
+            svc.project_service,
+            "proj-dec-life",
+            ModelingDecisionCreateReq(
+                title="Canonical customer key",
+                custom_direction="Use cust_id for hub_customer.",
+                rationale="Matches enterprise master key.",
+                risk_category="business_key",
+                scope_entities=["hub_customer"],
+                scope_tables=[tid],
+                scope_concepts=["Customer"],
+            ),
+        )
+        assert d1.status == "ACTIVE"
+        assert d1.origin == "manual_steward"
+        assert d1.created_wave_id == "wave-1"
+
+        # 2. Revise mints new ACTIVE and marks old SUPERSEDED
+        d2 = patch_modeling_decision(
+            svc.project_service,
+            "proj-dec-life",
+            d1.decision_id,
+            ModelingDecisionPatchReq(
+                action="revise",
+                custom_direction="Use composite cust_id + bkcc for hub_customer.",
+                rationale="Multi-system alignment.",
+            ),
+        )
+        assert d2.decision_id != d1.decision_id
+        assert d2.status == "ACTIVE"
+        assert d2.scope_entities == ["hub_customer"]
+        all_listed = list_modeling_decisions(svc.project_service, "proj-dec-life")
+        by_id = {d.decision_id: d for d in all_listed.items}
+        assert by_id[d1.decision_id].status == "SUPERSEDED"
+        assert by_id[d1.decision_id].superseded_by == d2.decision_id
+        assert by_id[d2.decision_id].status == "ACTIVE"
+
+        # 3. Mutating already SUPERSEDED -> 409 REVISION_CONFLICT
+        with pytest.raises(OpenDVError) as exc_sup:
+            patch_modeling_decision(
+                svc.project_service,
+                "proj-dec-life",
+                d1.decision_id,
+                ModelingDecisionPatchReq(action="revoke"),
+            )
+        assert exc_sup.value.error_code == ErrorCode.REVISION_CONFLICT
+
+        # 4. Revoke ACTIVE -> REVOKED; revoking again -> 409 REVISION_CONFLICT
+        d2_rev = patch_modeling_decision(
+            svc.project_service,
+            "proj-dec-life",
+            d2.decision_id,
+            ModelingDecisionPatchReq(action="revoke"),
+        )
+        assert d2_rev.status == "REVOKED"
+        with pytest.raises(OpenDVError) as exc_rev:
+            patch_modeling_decision(
+                svc.project_service,
+                "proj-dec-life",
+                d2.decision_id,
+                ModelingDecisionPatchReq(action="revise", custom_direction="Cannot revise revoked."),
+            )
+        assert exc_rev.value.error_code == ErrorCode.REVISION_CONFLICT
+
+        # 5. Missing decision_id -> 404 RESOURCE_NOT_FOUND
+        with pytest.raises(OpenDVError) as exc_404:
+            patch_modeling_decision(
+                svc.project_service,
+                "proj-dec-life",
+                "dec-nonexistent",
+                ModelingDecisionPatchReq(action="revoke"),
+            )
+        assert exc_404.value.error_code == ErrorCode.RESOURCE_NOT_FOUND
+
+        # 6. Redacted placeholder leak -> 422 REDACTED_PLACEHOLDER_LEAK; raw PII -> 400 SYNTAX_INVALID_ARGUMENT
+        for leak in ("Use <MASKED_PII> column", "See [REDACTED_EMAIL]"):
+            with pytest.raises(OpenDVError) as exc_leak:
+                create_modeling_decision(
+                    svc.project_service,
+                    "proj-dec-life",
+                    ModelingDecisionCreateReq(title="Leak check", custom_direction=leak),
+                )
+            assert exc_leak.value.error_code == ErrorCode.REDACTED_PLACEHOLDER_LEAK
+
+        for pii_text in ("Contact alice@example.com", "SSN 123-45-6789"):
+            with pytest.raises(OpenDVError) as exc_pii:
+                create_modeling_decision(
+                    svc.project_service,
+                    "proj-dec-life",
+                    ModelingDecisionCreateReq(title="PII check", custom_direction=pii_text),
+                )
+            assert exc_pii.value.error_code == ErrorCode.SYNTAX_INVALID_ARGUMENT
+
+        aud_arts = svc.project_service.list_artifacts(
+            "proj-dec-life", kind=ArtifactKind.AUDIT_LOG, include_payload=True, limit=50
+        ).items
+        ev_types = [str((a.payload or {}).get("event_type")) for a in aud_arts]
+        assert "MODELING_DECISION_RECORDED" in ev_types
+        assert "MODELING_DECISION_REVISED" in ev_types
+        assert "MODELING_DECISION_REVOKED" in ev_types
+    finally:
+        svc.close()
+
+
+def test_p3_v1_v6_vs_v6b_conflict_linking_audit_and_global_exclusion(tmp_path: Path) -> None:
+    """Verify empty-scope exclusion, V1-V6 non-waivable conflicts, V6b bi-directional waiver links, and DECISION_GATE_CONFLICT_DETECTED."""
+    svc, sid, tid = _init_vault_project(tmp_path, "proj-dec-conflicts")
+    try:
+        ir, _ = _ir_and_profiles(source_id=sid, table_id=tid)
+        ir = ir.model_copy(update={"project_id": "proj-dec-conflicts"})
+        ont = svc.get_ontology_bundle("proj-dec-conflicts").ontology
+
+        # Empty-scope global decision must NEVER collide with gate diagnostics
+        global_dec = svc.create_modeling_decision(
+            "proj-dec-conflicts",
+            ModelingDecisionCreateReq(
+                title="Global naming standard",
+                custom_direction="Prefer lowercase snake_case everywhere.",
+            ),
+        )
+        scoped_dec = svc.create_modeling_decision(
+            "proj-dec-conflicts",
+            ModelingDecisionCreateReq(
+                title="Customer PII satellite layout",
+                custom_direction="Keep email isolated in sat_customer_pii.",
+                scope_entities=["sat_customer_pii"],
+            ),
+        )
+
+        # V1-V6 (non-waivable) + V6b (waivable) diagnostics tagged on scoped_dec only
+        v2_diag = VerifierDiagnostic(
+            gate="V2",
+            rule_id="DV-COL-007",
+            severity="ERROR",
+            entity_name="sat_customer_pii",
+            waivable=False,
+            message="Case-folding mismatch in hash_diff for sat_customer_pii.",
+        )
+        v6b_diag = VerifierDiagnostic(
+            gate="V6b",
+            rule_id="DV-AP-005",
+            severity="WARN",
+            entity_name="sat_customer_pii",
+            waivable=True,
+            suggested_waiver_id="WAIV-s3test",
+            message="Wide attribute cluster on sat_customer_pii.",
+        )
+        report = VerifierReport(
+            passed=False,
+            v1_v6_fail_count=1,
+            v6b_fail_count=1,
+            v1_v6_diagnostics=[v2_diag],
+            v6b_diagnostics=[v6b_diag],
+            all_diagnostics=[v2_diag, v6b_diag],
+        )
+        active = load_effective_active_decisions(svc.project_service, "proj-dec-conflicts")
+        conflict_count = attach_conflicting_decision_ids(
+            report, ir, ontology=ont, active_decisions=active
+        )
+        assert conflict_count == 2
+        assert v2_diag.conflicting_decision_ids == [scoped_dec.decision_id]
+        assert v6b_diag.conflicting_decision_ids == [scoped_dec.decision_id]
+        assert global_dec.decision_id not in v2_diag.conflicting_decision_ids
+
+        # Unconditional DECISION_GATE_CONFLICT_DETECTED inside persist_cegar_result even for UNCERTIFIED_DRAFT (no certified_ir)
+        view = svc.project_service.get_project_view("proj-dec-conflicts")
+        persist_cegar_result(
+            svc.project_service,
+            svc.runtime_store,
+            project_id="proj-dec-conflicts",
+            run_id="run-uncert-conflict",
+            policy="balanced",
+            ontology_rev_id=view.active_ontology_rev_id,
+            result=DVModelingResult(
+                run_id="run-uncert-conflict",
+                status="UNCERTIFIED_DRAFT",
+                next_action="REPAIR_DRAFT_IR",
+                policy="balanced",
+                wave_number=1,
+                attempts_used=1,
+                certified_ir=None,
+                verifier_report=report,
+            ),
+        )
+        aud_items = svc.project_service.list_artifacts(
+            "proj-dec-conflicts", kind=ArtifactKind.AUDIT_LOG, include_payload=True, limit=50
+        ).items
+        conflict_audits = [
+            a.payload
+            for a in aud_items
+            if (a.payload or {}).get("event_type") == "DECISION_GATE_CONFLICT_DETECTED"
+        ]
+        assert len(conflict_audits) == 1
+        assert conflict_audits[0] is not None
+        assert conflict_audits[0]["details"]["conflict_count"] == 2
+        assert conflict_audits[0]["details"]["decision_count"] == 1
+
+        # Revoke global_dec before final certification so wave-1 stays non-stale when testing non-ACTIVE waiver link
+        svc.patch_modeling_decision(
+            "proj-dec-conflicts",
+            global_dec.decision_id,
+            ModelingDecisionPatchReq(action="revoke"),
+        )
+
+        # Also persist a CERTIFIED IR so V6b waiver submit updates both IR waiver & decision.linked_waiver_ids
+        persist_cegar_result(
+            svc.project_service,
+            svc.runtime_store,
+            project_id="proj-dec-conflicts",
+            run_id="run-cert-conflict",
+            policy="balanced",
+            ontology_rev_id=view.active_ontology_rev_id,
+            result=DVModelingResult(
+                run_id="run-cert-conflict",
+                status="CERTIFIED",
+                next_action="READY_FOR_DOWNSTREAM",
+                policy="balanced",
+                wave_number=1,
+                attempts_used=1,
+                certified_ir=ir,
+                verifier_report=report,
+            ),
+        )
+
+        # V6b waiver linking non-existent decision -> 404; non-ACTIVE -> 409
+        with pytest.raises(OpenDVError) as exc_miss:
+            svc.submit_vault_waiver(
+                "proj-dec-conflicts",
+                WaiverSubmitReq(
+                    waiver_id="WAIV-miss",
+                    rule_id="DV-AP-005",
+                    entity_name="sat_customer_pii",
+                    rationale="Intentional layout kept for analytical queries.",
+                    linked_decision_ids=["dec-unknown"],
+                ),
+            )
+        assert exc_miss.value.error_code == ErrorCode.RESOURCE_NOT_FOUND
+
+        # Bi-directional decision_id <-> waiver_id on valid ACTIVE decision
+        waiver = svc.submit_vault_waiver(
+            "proj-dec-conflicts",
+            WaiverSubmitReq(
+                waiver_id="WAIV-bidir",
+                rule_id="DV-AP-005",
+                entity_name="sat_customer_pii",
+                rationale="Intentional satellite grouping aligned with steward decision.",
+                linked_decision_ids=[scoped_dec.decision_id],
+            ),
+        )
+        assert waiver.linked_decision_ids == [scoped_dec.decision_id]
+        refreshed = list_modeling_decisions(svc.project_service, "proj-dec-conflicts")
+        dec_map = {d.decision_id: d for d in refreshed.items}
+        assert dec_map[scoped_dec.decision_id].linked_waiver_ids == [waiver.waiver_id]
+
+        # Non-ACTIVE decision cannot link waivers -> 409 REVISION_CONFLICT
+        with pytest.raises(OpenDVError) as exc_nonact:
+            svc.submit_vault_waiver(
+                "proj-dec-conflicts",
+                WaiverSubmitReq(
+                    waiver_id="WAIV-rev",
+                    rule_id="DV-AP-005",
+                    entity_name="sat_customer_pii",
+                    rationale="Attempting to link waiver against revoked decision.",
+                    linked_decision_ids=[global_dec.decision_id],
+                ),
+            )
+        assert exc_nonact.value.error_code == ErrorCode.REVISION_CONFLICT
+    finally:
+        svc.close()
+
+
+def test_p3_wave_seal_auto_open_wave2_bundle_roundtrip_and_advisories_watchlist(
+    tmp_path: Path,
+) -> None:
+    """Verify Wave 1 seal pins ONLY ACTIVE decisions, post-seal revoke opens Wave 2, bundle roundtrip+PII/v2.0 guards, and watchlist advisories."""
+    svc, sid, tid = _init_vault_project(tmp_path, "proj-dec-wave")
+    try:
+        d_keep = svc.create_modeling_decision(
+            "proj-dec-wave",
+            ModelingDecisionCreateReq(
+                title="Keep customer natural key",
+                custom_direction="Use cust_id for hub_customer.",
+                scope_entities=["hub_customer"],
+            ),
+        )
+        d_revoked = svc.create_modeling_decision(
+            "proj-dec-wave",
+            ModelingDecisionCreateReq(
+                title="Temporary revoked rule",
+                custom_direction="To be revoked before seal.",
+            ),
+        )
+        svc.patch_modeling_decision(
+            "proj-dec-wave", d_revoked.decision_id, ModelingDecisionPatchReq(action="revoke")
+        )
+
+        # Seed Wave 1 certified IR with provenance matching the ACTIVE decision only
+        ir, _ = _ir_and_profiles(source_id=sid, table_id=tid)
+        ir = ir.model_copy(update={"project_id": "proj-dec-wave"})
+        view_w1 = svc.project_service.get_project_view("proj-dec-wave")
+        active_dec_env = svc.project_service.get_artifact(
+            "proj-dec-wave", kind=ArtifactKind.MODELING_DECISION, key=d_keep.decision_id
+        )
+        prov = compute_wave_input_provenance(svc.project_service, view_w1, "wave-1")
+        assert prov.modeling_decision_rev_ids == [active_dec_env.revision_id]
+        ir_payload = ir.model_dump(mode="json")
+        svc.project_service.commit_changeset(
+            ProjectChangeSet(
+                project_id="proj-dec-wave",
+                required_lease_epoch=view_w1.lease_fence_epoch,
+                wave_mutations=[
+                    WaveMutation(
+                        action="update",
+                        wave_id="wave-1",
+                        certification_status="CERTIFIED",
+                        active_vault_ir_rev_id="ir-w1-seal",
+                    )
+                ],
+                artifact_writes=[
+                    ArtifactWriteOp(
+                        revision_id="ir-w1-seal",
+                        kind=ArtifactKind.VAULT_IR,
+                        key="default",
+                        wave_id="wave-1",
+                        content_sha256=sha256_jcs(ir_payload),
+                        payload=ir_payload,
+                        input_provenance=prov,
+                        metadata=RevisionMetadata(actor="agent", reason="certify w1"),
+                    )
+                ],
+            )
+        )
+        svc.project_service.seal_wave("proj-dec-wave", actor="human")
+
+        w1_pins = svc.project_service.list_wave_pins("proj-dec-wave", "wave-1")
+        w1_dec_pins = [p for p in w1_pins if p.role == "modeling_decision"]
+        assert [p.revision_id for p in w1_dec_pins] == [active_dec_env.revision_id]
+
+        # Post-seal revocation auto-opens Wave 2 while preserving Wave 1 frozen pins
+        svc.patch_modeling_decision(
+            "proj-dec-wave", d_keep.decision_id, ModelingDecisionPatchReq(action="revoke")
+        )
+        view_w2 = svc.project_service.get_project_view("proj-dec-wave")
+        assert view_w2.open_wave_id == "wave-2"
+        assert view_w2.latest_sealed_wave_id == "wave-1"
+        assert [
+            d.decision_id
+            for d in load_effective_active_decisions(
+                svc.project_service, "proj-dec-wave", wave_id="wave-1"
+            )
+        ] == [d_keep.decision_id]
+        assert (
+            load_effective_active_decisions(
+                svc.project_service, "proj-dec-wave", wave_id="wave-2"
+            )
+            == []
+        )
+
+        # Create a Wave 2 ACTIVE decision and test .opendv.zip export/import roundtrip
+        d_w2 = svc.create_modeling_decision(
+            "proj-dec-wave",
+            ModelingDecisionCreateReq(
+                title="Wave 2 hash policy",
+                custom_direction="Use canonical key ordering in wave 2.",
+                scope_entities=["hub_customer"],
+            ),
+        )
+        bundle_path, _ = export_project_bundle(
+            svc.project_service,
+            svc.runtime_store,
+            "proj-dec-wave",
+            tmp_path / "proj-dec-wave.core.opendv.zip",
+            mode="core_project_state",
+        )
+        with zipfile.ZipFile(bundle_path, "r") as zf:
+            assert "artifacts/modeling_decisions.json" in zf.namelist()
+        imp_rep = import_project_bundle(
+            svc.project_service, svc.runtime_store, bundle_path, conflict="rename"
+        )
+        assert imp_rep.project_id == "proj-dec-wave-copy"
+        imp_active = load_effective_active_decisions(svc.project_service, imp_rep.project_id)
+        assert [d.decision_id for d in imp_active] == [d_w2.decision_id]
+        assert [
+            d.decision_id
+            for d in load_effective_active_decisions(
+                svc.project_service, imp_rep.project_id, wave_id="wave-1"
+            )
+        ] == [d_keep.decision_id]
+
+        # Advisories projected into readiness_brief.watchlist via build_vault_guided_view
+        adv_q = ClarificationQuestion(
+            question_id="q-adv-watch-1",
+            concept_name="Customer",
+            title="Review BKCC alignment for DV-COL-007",
+            prompt="Consider TIER_U3 vs shared key in future waves.",
+            sample_rows=["C-1"],
+            impact_if_locked="No immediate lock-in.",
+            reversibility="REVERSIBLE",
+        )
+        save_cegar_result(
+            svc.runtime_store,
+            "proj-dec-wave",
+            "run-adv-watch",
+            DVModelingResult(
+                run_id="run-adv-watch",
+                status="CERTIFIED",
+                next_action="READY_FOR_DOWNSTREAM",
+                policy="balanced",
+                wave_number=2,
+                attempts_used=1,
+                certified_ir=ir,
+                advisories=[adv_q],
+                v8_verdict=HorizonCriticVerdict(
+                    score=92,
+                    classification="REASONABLY_STABLE",
+                    bucket_c_watchlist=["Monitor tier code expansion"],
+                ),
+            ),
+        )
+        record_run_state(
+            svc.runtime_store,
+            "proj-dec-wave",
+            RunStateResp(
+                run_id="run-adv-watch",
+                project_id="proj-dec-wave",
+                step="step6",
+                status="COMPLETED",
+                policy="balanced",
+                phase="wave_certified",
+                attempt=1,
+                budget_turns_used=1,
+                budget_tokens_used=100,
+            ),
+        )
+        guided = build_vault_guided_view(
+            svc.project_service,
+            svc.runtime_store,
+            GuidedUxTranslator(),
+            "proj-dec-wave",
+            run_id="run-adv-watch",
+        )
+        assert len(guided.readiness_brief.watchlist) == 2
+        assert any("Monitor tier code expansion" in w for w in guided.readiness_brief.watchlist)
+        assert any("source key namespace" in w for w in guided.readiness_brief.watchlist)
+        assert all(not contains_forbidden_jargon(w) for w in guided.readiness_brief.watchlist)
+
+        # PII / redacted placeholder guard on bundle import
+        builder = ArchiveFixtureBuilder(tmp_path / "archives")
+        bad_dec = ProjectModelingDecision(
+            decision_id="dec-bad-pii",
+            status="ACTIVE",
+            origin="manual_steward",
+            dedup_key="general:global:bad",
+            title="Bad decision",
+            custom_direction="Contact alice@example.com for key mapping.",
+            created_at="2026-01-01T00:00:00Z",
+            updated_at="2026-01-01T00:00:00Z",
+        ).model_dump(mode="json")
+        bad_env = ArtifactEnvelope(
+            revision_id="mdec-bad-1",
+            kind=ArtifactKind.MODELING_DECISION,
+            key="dec-bad-pii",
+            content_sha256=sha256_jcs(bad_dec),
+            payload=bad_dec,
+            metadata=RevisionMetadata(actor="human", reason="tampered pii"),
+            is_active=True,
+            created_at="2026-01-01T00:00:00Z",
+        ).model_dump(mode="json")
+        pii_zip = builder.build_valid_bundle(
+            "pii_decision.core.opendv.zip",
+            project_id="proj-bad-dec",
+            entries={
+                **builder._base_core_entries(project_id="proj-bad-dec"),
+                "artifacts/modeling_decisions.json": dumps_jcs_bytes([bad_env]) + b"\n",
+            },
+        )
+        with pytest.raises(OpenDVError) as exc_pii_imp:
+            import_project_bundle(svc.project_service, svc.runtime_store, pii_zip)
+        assert exc_pii_imp.value.error_code == ErrorCode.ARCHIVE_SECURITY_VIOLATION
+
+        # Backward-compatible zero-decision v2.0 bundle import succeeds cleanly
+        v20_zip = builder.build_valid_bundle(
+            "legacy_v20.core.opendv.zip",
+            project_id="proj-legacy-v20",
+        )
+        v20_rep = import_project_bundle(svc.project_service, svc.runtime_store, v20_zip)
+        assert v20_rep.project_id == "proj-legacy-v20"
+        assert list_modeling_decisions(svc.project_service, "proj-legacy-v20").items == []
     finally:
         svc.close()

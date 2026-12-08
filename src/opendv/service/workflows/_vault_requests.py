@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
-from typing import cast
+from typing import Literal, cast
 
 from opendv.agents import AgentHarnessPort
 from opendv.agents._pii_redact import redact_telemetry_text
@@ -21,6 +21,7 @@ from opendv.modeling import (
 )
 from opendv.modeling._modeling_progress import OnLiveStateFn
 from opendv.models.events import RunCheckpointRecord
+from opendv.models.modeling_decisions import ProjectModelingDecision
 from opendv.models.ontology import GraphAOntology
 from opendv.models.policy import CEGAR_POLICY_SPECS, CegarPolicy, HarnessBudget, ModelTier
 from opendv.models.project import (
@@ -50,6 +51,7 @@ from opendv.service.workflows._run_adapters import (
     wrap_modeling_harness,
 )
 from opendv.service.workflows._run_telemetry import update_live_run_state
+from opendv.service.workflows._vault_decisions import load_effective_active_decisions
 from opendv.service.workflows._vault_revisions import resolve_pre_steer_fallback
 from opendv.storage.prover.duckdb_prover import DuckDbProverAdapter
 from opendv.verifier import VerifierContext
@@ -157,6 +159,8 @@ def _assemble_modeling_request(
     on_live_state: OnLiveStateFn | None = None,
     on_draft_preview: Callable[[DraftPreviewRecord], None] | None = None,
     sanitize_text: Callable[[str], str] | None = None,
+    interrupts_mode: Literal["auto", "advisory_only"] = "auto",
+    active_modeling_decisions: Sequence[ProjectModelingDecision] = (),
 ) -> DVModelingRequest:
     return DVModelingRequest(
         run_id=run_id,
@@ -212,6 +216,8 @@ def _assemble_modeling_request(
         on_draft_preview=on_draft_preview
         or _build_draft_preview_callback(runtime_store, view.project_id),
         sanitize_text=sanitize_text or _sanitize_modeling_text,
+        interrupts_mode=interrupts_mode,
+        active_modeling_decisions=list(active_modeling_decisions),
     )
 
 
@@ -265,6 +271,9 @@ def build_initial_modeling_request(
         if req.business_context_hints is not None
         else snap.business_context_hints
     )
+    active_decisions = load_effective_active_decisions(
+        project_service, view.project_id, wave_id=eff_wave_id
+    )
     return _assemble_modeling_request(
         project_service,
         runtime_store,
@@ -288,6 +297,8 @@ def build_initial_modeling_request(
         business_context_hints=eff_hints,
         explicit_budget=eff_budget,
         v7_critic_tier=v7_tier,
+        interrupts_mode=req.interrupts_mode,
+        active_modeling_decisions=active_decisions,
     )
 
 
@@ -381,6 +392,9 @@ def prepare_resume_cegar_request(
         checkpoint,
         revert_requested=revert_to_pre_steer,
     )
+    active_decisions = load_effective_active_decisions(
+        project_service, project_id, wave_id=eff_wave_id
+    )
     req = _assemble_modeling_request(
         project_service,
         runtime_store,
@@ -421,6 +435,7 @@ def prepare_resume_cegar_request(
         ),
         explicit_budget=budget,
         v7_critic_tier=v7_tier,
+        active_modeling_decisions=active_decisions,
     )
     return view.active_ontology_rev_id, eff_wave_id, req
 

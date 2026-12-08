@@ -97,6 +97,7 @@ _MCP_REV_KIND_ALIASES: dict[str, ArtifactKind] = {
     "grounding_receipt": ArtifactKind.GROUNDING_RECEIPT,
     "ocr_receipt": ArtifactKind.OCR_RECEIPT,
     "mcp_receipt": ArtifactKind.MCP_RECEIPT,
+    "modeling_decision": ArtifactKind.MODELING_DECISION,
 }
 
 

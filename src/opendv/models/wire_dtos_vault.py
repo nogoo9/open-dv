@@ -48,6 +48,7 @@ class VaultBuildReq(StrictModel):
     business_context_hints: str | None = Field(default=None, max_length=12_000)
     wave_id: str | None = None
     seal: bool = False
+    interrupts_mode: Literal["auto", "advisory_only"] = "auto"
 
 
 class WaiverSubmitReq(StrictModel):
@@ -58,6 +59,7 @@ class WaiverSubmitReq(StrictModel):
     entity_name: str
     rationale: str
     wave_id: str | None = None
+    linked_decision_ids: list[str] = Field(default_factory=list)
 
     @field_validator("rationale")
     @classmethod
@@ -90,6 +92,7 @@ class SemanticCriticVerdict(StrictModel):
     score: int = Field(ge=0, le=100)
     findings: list[str] = Field(default_factory=list)
     accepted_waiver_ids: list[str] = Field(default_factory=list)
+    interrupt_questions: list[ClarificationQuestion] = Field(default_factory=list, max_length=3)
 
 
 class AttemptSnapshotSpec(StrictModel):
@@ -150,6 +153,18 @@ class GuidedDecisionCard(StrictModel):
     recommended_option_id: str
     options: list[HorizonOptionSpec]
     sample_evidence: list[str] = Field(default_factory=list)
+    source_agent: Literal[
+        "step4",
+        "survey",
+        "ship-vault",
+        "dv-semantic-critic",
+        "horizon",
+        "v6b",
+        "verifier",
+    ] | None = None
+    conflicting_decision_ids: list[str] = Field(default_factory=list)
+    is_non_waivable_conflict: bool = False
+    technical_details: dict[str, str | int | list[str]] = Field(default_factory=dict)
 
 
 class GuidedReadinessBrief(StrictModel):
@@ -195,6 +210,7 @@ class StorageTargetReq(StrictModel):
     target_id: str
     wave_id: str | None = None
     seal: bool = False
+    interrupts_mode: Literal["auto", "advisory_only"] = "auto"
 
 
 class ArtifactFileSpec(StrictModel):

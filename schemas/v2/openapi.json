@@ -933,6 +933,13 @@
             "title": "Entity Name",
             "type": "string"
           },
+          "linked_decision_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Linked Decision Ids",
+            "type": "array"
+          },
           "rationale": {
             "title": "Rationale",
             "type": "string"
@@ -2581,6 +2588,13 @@
             "title": "Impact If Locked",
             "type": "string"
           },
+          "options": {
+            "items": {
+              "$ref": "#/components/schemas/HorizonOptionSpec"
+            },
+            "title": "Options",
+            "type": "array"
+          },
           "prompt": {
             "title": "Prompt",
             "type": "string"
@@ -2588,6 +2602,17 @@
           "question_id": {
             "title": "Question Id",
             "type": "string"
+          },
+          "rationale": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rationale"
           },
           "recommended_answer": {
             "anyOf": [
@@ -2600,12 +2625,63 @@
             ],
             "title": "Recommended Answer"
           },
+          "reversibility": {
+            "default": "HIGH_LOCK_IN",
+            "enum": [
+              "HIGH_LOCK_IN",
+              "REVERSIBLE"
+            ],
+            "title": "Reversibility",
+            "type": "string"
+          },
+          "risk_category": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Risk Category"
+          },
           "sample_rows": {
             "items": {
               "type": "string"
             },
             "title": "Sample Rows",
             "type": "array"
+          },
+          "scope_concepts": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Scope Concepts",
+            "type": "array"
+          },
+          "scope_entities": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Scope Entities",
+            "type": "array"
+          },
+          "scope_tables": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Scope Tables",
+            "type": "array"
+          },
+          "source_agent": {
+            "default": "ship-vault",
+            "enum": [
+              "survey",
+              "ship-vault",
+              "dv-semantic-critic"
+            ],
+            "title": "Source Agent",
+            "type": "string"
           },
           "title": {
             "title": "Title",
@@ -7134,9 +7210,21 @@
             "title": "Card Id",
             "type": "string"
           },
+          "conflicting_decision_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Conflicting Decision Ids",
+            "type": "array"
+          },
           "flexible_option_label": {
             "title": "Flexible Option Label",
             "type": "string"
+          },
+          "is_non_waivable_conflict": {
+            "default": false,
+            "title": "Is Non Waivable Conflict",
+            "type": "boolean"
           },
           "lock_in_option_label": {
             "title": "Lock In Option Label",
@@ -7164,6 +7252,26 @@
             "title": "Sample Evidence",
             "type": "array"
           },
+          "source_agent": {
+            "anyOf": [
+              {
+                "enum": [
+                  "step4",
+                  "survey",
+                  "ship-vault",
+                  "dv-semantic-critic",
+                  "horizon",
+                  "v6b",
+                  "verifier"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Agent"
+          },
           "source_step": {
             "enum": [
               "step4",
@@ -7173,6 +7281,26 @@
             ],
             "title": "Source Step",
             "type": "string"
+          },
+          "technical_details": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                },
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                }
+              ]
+            },
+            "title": "Technical Details",
+            "type": "object"
           },
           "title": {
             "title": "Title",
@@ -9150,6 +9278,201 @@
         "title": "ModelOption",
         "type": "object"
       },
+      "ModelingDecisionCreateReq": {
+        "additionalProperties": false,
+        "description": "Request payload for manually creating a durable Steward modeling decision.",
+        "properties": {
+          "custom_direction": {
+            "maxLength": 2000,
+            "minLength": 3,
+            "title": "Custom Direction",
+            "type": "string"
+          },
+          "rationale": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rationale"
+          },
+          "risk_category": {
+            "default": "general",
+            "title": "Risk Category",
+            "type": "string"
+          },
+          "scope_concepts": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Scope Concepts",
+            "type": "array"
+          },
+          "scope_entities": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Scope Entities",
+            "type": "array"
+          },
+          "scope_tables": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Scope Tables",
+            "type": "array"
+          },
+          "title": {
+            "maxLength": 160,
+            "minLength": 3,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "custom_direction"
+        ],
+        "title": "ModelingDecisionCreateReq",
+        "type": "object"
+      },
+      "ModelingDecisionPatchReq": {
+        "additionalProperties": false,
+        "description": "Request payload for revising or revoking an existing durable modeling decision.",
+        "properties": {
+          "action": {
+            "enum": [
+              "revise",
+              "revoke"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "custom_direction": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "minLength": 3,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Custom Direction"
+          },
+          "rationale": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rationale"
+          },
+          "scope_concepts": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scope Concepts"
+          },
+          "scope_entities": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scope Entities"
+          },
+          "scope_tables": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scope Tables"
+          }
+        },
+        "required": [
+          "action"
+        ],
+        "title": "ModelingDecisionPatchReq",
+        "type": "object"
+      },
+      "ModelingDecisionsListResp": {
+        "additionalProperties": false,
+        "description": "Project modeling decisions list response with prompt token-budget accounting.",
+        "properties": {
+          "active_prompt_tokens": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Active Prompt Tokens",
+            "type": "integer"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ProjectModelingDecision"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "open_wave_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Open Wave Id"
+          },
+          "overflow_dropped_count": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Overflow Dropped Count",
+            "type": "integer"
+          },
+          "token_budget_cap": {
+            "default": 1500,
+            "minimum": 1.0,
+            "title": "Token Budget Cap",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "ModelingDecisionsListResp",
+        "type": "object"
+      },
       "ModelingPreferences": {
         "additionalProperties": false,
         "description": "Tier-1 deterministic DV2.0 modeling preferences governing L1 codemods and V6b.",
@@ -9202,6 +9525,14 @@
             ],
             "title": "Low Cardinality Strategy",
             "type": "string"
+          },
+          "max_interrupt_rounds": {
+            "default": 2,
+            "description": "Maximum human hold interrupt rounds across synthesis and V7 critic.",
+            "maximum": 4.0,
+            "minimum": 0.0,
+            "title": "Max Interrupt Rounds",
+            "type": "integer"
           },
           "max_survey_questions": {
             "anyOf": [
@@ -12305,6 +12636,189 @@
         "title": "ProjectInitReq",
         "type": "object"
       },
+      "ProjectModelingDecision": {
+        "additionalProperties": false,
+        "description": "Durable, wave-governed Steward modeling decision persisted in `core.modeling_decision`.",
+        "properties": {
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "created_run_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created Run Id"
+          },
+          "created_wave_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created Wave Id"
+          },
+          "custom_direction": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Custom Direction"
+          },
+          "decision_id": {
+            "title": "Decision Id",
+            "type": "string"
+          },
+          "dedup_key": {
+            "title": "Dedup Key",
+            "type": "string"
+          },
+          "linked_waiver_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Linked Waiver Ids",
+            "type": "array"
+          },
+          "origin": {
+            "enum": [
+              "synthesis_interrupt",
+              "v7_critic_interrupt",
+              "survey_clarification",
+              "manual_steward"
+            ],
+            "title": "Origin",
+            "type": "string"
+          },
+          "question_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Question Id"
+          },
+          "rationale": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rationale"
+          },
+          "risk_category": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Risk Category"
+          },
+          "scope_concepts": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Scope Concepts",
+            "type": "array"
+          },
+          "scope_entities": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Scope Entities",
+            "type": "array"
+          },
+          "scope_tables": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Scope Tables",
+            "type": "array"
+          },
+          "selected_option_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Selected Option Id"
+          },
+          "selected_option_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Selected Option Label"
+          },
+          "status": {
+            "enum": [
+              "ACTIVE",
+              "REVOKED",
+              "SUPERSEDED"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "superseded_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Superseded By"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "updated_at": {
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "decision_id",
+          "status",
+          "origin",
+          "dedup_key",
+          "title",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "ProjectModelingDecision",
+        "type": "object"
+      },
       "ProjectSettingsPatchReq": {
         "additionalProperties": false,
         "description": "RFC 7396 patch payload for PATCH /api/v1/projects/{project_id}/settings.",
@@ -14647,6 +15161,13 @@
         "additionalProperties": false,
         "description": "Single deterministic verification rule row in Gate V1-V6b Scorecard.",
         "properties": {
+          "conflicting_decision_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Conflicting Decision Ids",
+            "type": "array"
+          },
           "entity_refs": {
             "items": {
               "type": "string"
@@ -16440,6 +16961,15 @@
         "additionalProperties": false,
         "description": "Request payload for migrate and regenerate endpoints.",
         "properties": {
+          "interrupts_mode": {
+            "default": "auto",
+            "enum": [
+              "auto",
+              "advisory_only"
+            ],
+            "title": "Interrupts Mode",
+            "type": "string"
+          },
           "seal": {
             "default": false,
             "title": "Seal",
@@ -17852,6 +18382,15 @@
             ],
             "title": "Fk Turnover By Table"
           },
+          "interrupts_mode": {
+            "default": "auto",
+            "enum": [
+              "auto",
+              "advisory_only"
+            ],
+            "title": "Interrupts Mode",
+            "type": "string"
+          },
           "policy": {
             "anyOf": [
               {
@@ -18600,6 +19139,13 @@
             ],
             "title": "Concept Uri"
           },
+          "conflicting_decision_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Conflicting Decision Ids",
+            "type": "array"
+          },
           "counterexample_rows": {
             "items": {
               "additionalProperties": {
@@ -18696,6 +19242,13 @@
             "title": "Entity Name",
             "type": "string"
           },
+          "linked_decision_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Linked Decision Ids",
+            "type": "array"
+          },
           "rationale": {
             "title": "Rationale",
             "type": "string"
@@ -18773,7 +19326,8 @@
               "source_profile",
               "document_map",
               "source_attachment",
-              "ocr_receipt"
+              "ocr_receipt",
+              "modeling_decision"
             ],
             "title": "Role",
             "type": "string"
@@ -19725,6 +20279,187 @@
           }
         },
         "summary": "Export Bundle"
+      }
+    },
+    "/api/v1/projects/{project_id}/decisions": {
+      "get": {
+        "operationId": "list_modeling_decisions_api_v1_projects__project_id__decisions_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "ACTIVE",
+                    "REVOKED",
+                    "SUPERSEDED"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "in": "query",
+            "name": "wave_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Wave Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelingDecisionsListResp"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Modeling Decisions"
+      },
+      "post": {
+        "operationId": "create_modeling_decision_api_v1_projects__project_id__decisions_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ModelingDecisionCreateReq"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectModelingDecision"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Modeling Decision"
+      }
+    },
+    "/api/v1/projects/{project_id}/decisions/{decision_id}": {
+      "patch": {
+        "operationId": "patch_modeling_decision_api_v1_projects__project_id__decisions__decision_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "decision_id",
+            "required": true,
+            "schema": {
+              "title": "Decision Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ModelingDecisionPatchReq"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectModelingDecision"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Patch Modeling Decision"
       }
     },
     "/api/v1/projects/{project_id}/evidence/catalog": {

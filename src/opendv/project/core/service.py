@@ -425,6 +425,16 @@ class ProjectService:
         active_artifacts = list_all_artifacts(
             self._project_store, view.project_id, is_active_only=True
         )
+        modeling_decisions = list_all_artifacts(
+            self._project_store,
+            view.project_id,
+            kind=ArtifactKind.MODELING_DECISION,
+            is_active_only=True,
+            include_payload=True,
+        )
+        if modeling_decisions:
+            by_rev = {d.revision_id: d for d in modeling_decisions}
+            active_artifacts = [by_rev.get(a.revision_id, a) for a in active_artifacts]
         return compute_next_wave_open(
             view,
             allow_auto_open=allow_auto_open,

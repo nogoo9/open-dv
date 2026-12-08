@@ -810,6 +810,8 @@ describe("Stage 2 · Discovery, Holds, EvidencePreviewPane, AskFibo & Remediatio
 					prompt: "Use CIK as primary identifier for Filer?",
 					impact_if_locked: "Locks Hub business key to CIK",
 					recommended_answer: "Yes, use CIK",
+					reversibility: "HIGH_LOCK_IN" as const,
+					source_agent: "survey" as const,
 					sample_rows: ["id | cik", "1 | 0000102909"],
 				},
 			],

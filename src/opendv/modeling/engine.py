@@ -15,7 +15,7 @@ from opendv.modeling._modeling_progress import (
     stage_payload,
     sync_ctx_live_state,
 )
-from opendv.modeling._s605_hold import MAX_S605_HOLD_ROUNDS, merge_s605_hold_state
+from opendv.modeling._s605_hold import init_interrupt_session, run_gates_and_tag
 from opendv.modeling._sharding import run_ship_vault_synthesis
 from opendv.modeling.critics import score_v7_step
 from opendv.modeling.horizon import (
@@ -47,7 +47,6 @@ from opendv.models.wire_dtos_vault import AttemptSnapshotSpec, SemanticCriticVer
 from opendv.verifier.hint_survey import survey_modeling_hints
 from opendv.verifier.l1_codemods import run_l1_codemods
 from opendv.verifier.ports import IRRuntimeProver, VerifierReport
-from opendv.verifier.v2_5_gates import run_v1_to_v6_gates
 
 
 def _stage_ev(
@@ -82,7 +81,7 @@ def _execute_revert(ctx: eh.RunCtx) -> DVModelingResult:
             "Revert requested without pre-steer fallback IR.",
             error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT, run_id=ctx.req.run_id,
         )
-    rep = run_v1_to_v6_gates(cert, ctx.base_ctx, prover=ctx.prover, include_v6b=True)
+    rep = run_gates_and_tag(ctx, cert)
     cand = CandidateState(
         draft_ir=draft, certified_ir=cert, report=rep, v7_verdict=None,
         energy_e=rep.energy_e, ir_sha256=sha256_jcs(cert.model_dump(mode="json")),
@@ -99,7 +98,7 @@ def _seed_resumed(ctx: eh.RunCtx, cp_p: dict[str, Any]) -> tuple[CandidateState 
     if req.resume.resumed_certified_ir is None or req.resume.resumed_draft_ir is None:
         return None, False
     cert_in = req.resume.resumed_certified_ir
-    rep = run_v1_to_v6_gates(cert_in, ctx.base_ctx, prover=ctx.prover, include_v6b=True)
+    rep = run_gates_and_tag(ctx, cert_in)
     raw_v7 = cp_p.get("v7_score")
     res_v7 = (
         SemanticCriticVerdict(
@@ -223,13 +222,13 @@ async def model_vault(
     if s606 == "REVERT":
         return _execute_revert(ctx)
 
-    s605_hold_rounds, merged_ha, answered_qids, s605_state_extra = merge_s605_hold_state(
-        cp_p, request.resume.hold_answers, request.resume.answered_question_ids,
+    holds = init_interrupt_session(
+        ctx, cp_p, pending_questions=cp.pending_questions if cp is not None else ()
     )
     survey_qs, survey_counts = survey_modeling_hints(
         request.profiles, ontology=request.ontology,
         source_rows_by_table=ctx.base_ctx.source_rows_by_table,
-        draft_ir=request.resume.resumed_draft_ir, answered_question_ids=answered_qids,
+        draft_ir=request.resume.resumed_draft_ir, answered_question_ids=holds.answered_qids,
         fk_turnover_by_table=ctx.base_ctx.fk_turnover_by_table,
         modeling_preferences=request.modeling_preferences,
         max_questions=request.modeling_preferences.max_survey_questions or 5,
@@ -243,14 +242,15 @@ async def model_vault(
     )
     if (
         request.modeling_preferences.clarify_mode == "ask_on_ambiguity"
+        and holds.can_hold_survey(ctx)
         and survey_qs
         and not already_paused
     ):
         return eh.checkpoint_result(
             ctx, status="HOLD_CHECKPOINTED", phase="S6-02", questions=survey_qs,
-            extra={"paused_before_attempt": 1, **s605_state_extra},
+            extra={"paused_before_attempt": 1, **holds.extra},
         )
-    if request.modeling_preferences.clarify_mode == "auto":
+    if request.modeling_preferences.clarify_mode == "auto" or not holds.can_hold_survey(ctx):
         ctx.suggested_qs = list(survey_qs)
 
     best: CandidateState | None = None
@@ -282,9 +282,11 @@ async def model_vault(
         if rev and (ctx.fb_cert is not None or ctx.fb_draft is not None):
             return _execute_revert(ctx)
         if pause_req:
-            return eh.checkpoint_result(
-                ctx, status="HOLD_CHECKPOINTED", phase="S6-02",
-                extra={"paused_before_attempt": attempt_idx, **s605_state_extra}, best=best,
+            return holds.attach_advisories(
+                eh.checkpoint_result(
+                    ctx, status="HOLD_CHECKPOINTED", phase="S6-02",
+                    extra={"paused_before_attempt": attempt_idx, **holds.extra}, best=best,
+                )
             )
         if skip_synthesis:
             break
@@ -301,7 +303,7 @@ async def model_vault(
             run_id=request.run_id, project_id=request.project_id, wave_number=ctx.wave_number,
             attempt=attempt_idx, ontology=request.ontology, profiles=request.profiles,
             clusters=request.clusters, locks=request.wave.evolution_locks,
-            prior_report=prior_report, hints=ctx.hints, hold_answers=merged_ha,
+            prior_report=prior_report, hints=ctx.hints, hold_answers=holds.merged_ha,
             policy=request.policy, budget=ctx.budget, harness=ctx.harness,
             pack_loader=request.pack_loader, model_overrides=request.model_overrides,
             event_sink=ctx.sink, prior_v7_verdict=prior_v7,
@@ -312,6 +314,8 @@ async def model_vault(
             frozen_shared_hubs=frozen_hubs or None, max_attempts=max_attempts,
             on_shard_complete=request.on_shard_complete, sanitize_text=request.sanitize_text,
             seq_ref=ctx.seq_ref, turns_offset=ctx.turns_used, tokens_offset=ctx.tokens_used,
+            active_modeling_decisions=request.active_modeling_decisions,
+            answered_dedup_keys=sorted(holds.answered_dedup_keys), telemetry=ctx.telemetry,
         )
         ctx.turns_used += t_used
         ctx.tokens_used += tok_used
@@ -324,16 +328,10 @@ async def model_vault(
                 if j.actor != "agent" or j.reviewed_by_v7 else j
                 for j in draft.justifications
             ]})
-        unresolved = [q for q in draft.pending_clarifications if q.question_id not in answered_qids]
-        if unresolved and s605_hold_rounds < MAX_S605_HOLD_ROUNDS:
-            return eh.checkpoint_result(
-                ctx, status="HOLD_CHECKPOINTED", phase="S6-05", questions=unresolved,
-                extra={**s605_state_extra, "attempt": attempt_idx,
-                       "s605_hold_rounds": s605_hold_rounds + 1},
-                draft_ir=draft,
-            )
-        if unresolved:
-            ctx.telemetry["s605_suppressed_clarifications"] = len(unresolved)
+        if (
+            s_hold := holds.maybe_hold_synthesis(ctx, draft, attempt_idx, max_attempts)
+        ) is not None:
+            return s_hold
 
         _stage_ev(ctx, "S6-03", attempt_idx)
         draft_l1, cert_ir = _run_l1(ctx, draft)
@@ -348,7 +346,7 @@ async def model_vault(
         emit_l1_progress(ctx, cert_ir, attempt_idx, max_attempts)
 
         _stage_ev(ctx, "S6-04", attempt_idx)
-        report = run_v1_to_v6_gates(cert_ir, ctx.base_ctx, prover=ctx.prover, include_v6b=True)
+        report = run_gates_and_tag(ctx, cert_ir)
         eh.emit_run_event(
             ctx.sink, ctx.seq_ref, run_id=request.run_id,
             event_type="GATE_CHECK_STREAM", payload=gate_stream_payload(report),
@@ -357,6 +355,7 @@ async def model_vault(
 
         draft_l1, cert_ir, report, v7_v, energy_e = await score_v7_step(
             ctx, draft_l1, cert_ir, report, attempt=attempt_idx, max_attempts=max_attempts,
+            answered_dedup_keys=sorted(holds.answered_dedup_keys),
         )
         if v7_v is not None:
             sync_ctx_live_state(ctx, "v7_critic", attempt_idx)
@@ -385,6 +384,10 @@ async def model_vault(
         )
         if is_better_candidate(cand, best):
             best = cand
+        if (
+            v7_hold := holds.maybe_hold_v7(ctx, v7_v, cand, draft_l1, attempt_idx, max_attempts)
+        ) is not None:
+            return v7_hold
         prior_report, prior_draft = report, draft_l1
         v7_needs_fix = v7_v is not None and (
             (pspec.v7_floor is not None and v7_v.score < pspec.v7_floor)
@@ -409,7 +412,7 @@ async def model_vault(
         ):
             break
 
-    return await _finalize(ctx, best)
+    return holds.attach_advisories(await _finalize(ctx, best))
 
 
 __all__ = ["model_vault"]

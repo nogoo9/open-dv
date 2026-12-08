@@ -9,6 +9,7 @@ from typing import Any
 
 from pydantic import ValidationError
 
+from opendv.modeling._interrupt_policy import select_decisions_for_ir
 from opendv.modeling._modeling_progress import (
     emit_ctx_draft_preview,
     emit_ctx_progress,
@@ -31,6 +32,7 @@ from opendv.modeling.prompts import (
 )
 from opendv.models.diagnostics import AntiPatternJustification
 from opendv.models.errors import ErrorCode, OpenDVError
+from opendv.models.modeling_decisions import ProjectModelingDecision
 from opendv.models.modeling_preferences import FragilitySurfaceSummary, ModelingPreferences
 from opendv.models.ontology import GraphAOntology
 from opendv.models.policy import (
@@ -219,6 +221,9 @@ async def run_v7_semantic_critic(
     horizon_assumptions: Sequence[HorizonAssumptionSpec] = (),
     prior_v8_verdict: HorizonCriticVerdict | None = None,
     event_sink: ModelingEventSink | None = None,
+    active_modeling_decisions: Sequence[ProjectModelingDecision] = (),
+    answered_dedup_keys: Sequence[str] = (),
+    telemetry: dict[str, Any] | None = None,
 ) -> tuple[SemanticCriticVerdict, ModelingTurnResult]:
     """Execute single-pass Gate V7 (@dv-semantic-critic) in a zero-tool context."""
     enforce_v7_tier_lock(policy, v7_critic_tier)
@@ -227,6 +232,13 @@ async def run_v7_semantic_critic(
     sys_instructions = _resolve_pack_instructions("dv-semantic-critic", pack_loader)
     fragility = fragility_summary or scan_fragility_surface(ir, profiles)
     prefs = modeling_preferences or ModelingPreferences()
+    sel_decs, _used_tok, dropped = select_decisions_for_ir(
+        active_modeling_decisions, ir, ontology, profiles
+    )
+    if telemetry is not None and dropped > 0:
+        telemetry["decision_overflow_dropped"] = max(
+            int(telemetry.get("decision_overflow_dropped", 0)), dropped
+        )
     prompt = build_v7_prompt(
         ir,
         verifier_report,
@@ -238,6 +250,8 @@ async def run_v7_semantic_critic(
         pack_loader=pack_loader,
         horizon_assumptions=horizon_assumptions,
         prior_v8_verdict=prior_v8_verdict,
+        active_modeling_decisions=sel_decs,
+        answered_dedup_keys=answered_dedup_keys,
     )
     ovr = model_overrides or {}
     v7_override = (ovr.get("dv-semantic-critic") or ovr.get(effective_tier) or "").strip() or None
@@ -267,6 +281,13 @@ async def run_v7_semantic_critic(
         agent_id="dv-semantic-critic",
         run_id=run_id,
     )
+    if verdict.interrupt_questions:
+        norm_qs = [
+            q.model_copy(update={"source_agent": "dv-semantic-critic"})
+            if q.source_agent == "ship-vault" else q
+            for q in verdict.interrupt_questions[:3]
+        ]
+        verdict = verdict.model_copy(update={"interrupt_questions": norm_qs})
     return verdict, res
 
 
@@ -358,6 +379,9 @@ async def evaluate_v7_and_v6b(
     horizon_assumptions: Sequence[HorizonAssumptionSpec],
     prior_v8_verdict: HorizonCriticVerdict | None,
     event_sink: ModelingEventSink | None,
+    active_modeling_decisions: Sequence[ProjectModelingDecision] = (),
+    answered_dedup_keys: Sequence[str] = (),
+    telemetry: dict[str, Any] | None = None,
 ) -> tuple[
     DraftVaultIR, CertifiedVaultIR, VerifierReport, SemanticCriticVerdict | None, int, int, int, str
 ]:
@@ -374,6 +398,8 @@ async def evaluate_v7_and_v6b(
         business_context_hints=business_context_hints, guide_markdown=guide_markdown,
         pack_loader=pack_loader, horizon_assumptions=horizon_assumptions,
         prior_v8_verdict=prior_v8_verdict, event_sink=event_sink,
+        active_modeling_decisions=active_modeling_decisions,
+        answered_dedup_keys=answered_dedup_keys, telemetry=telemetry,
     )
     cert_ir, acc_ids = audit_v6b_justifications(cert_ir, v7_v)
     if acc_ids:
@@ -426,6 +452,7 @@ async def score_v7_step(
     *,
     attempt: int = 1,
     max_attempts: int = 1,
+    answered_dedup_keys: Sequence[str] = (),
 ) -> tuple[DraftVaultIR, CertifiedVaultIR, VerifierReport, SemanticCriticVerdict | None, int]:
     """Execute evaluate_v7_and_v6b using RunCtx and accumulate token/turn counters."""
     req = ctx.req
@@ -438,6 +465,8 @@ async def score_v7_step(
         guide_markdown=ctx.guide_text, pack_loader=req.pack_loader,
         horizon_assumptions=ctx.assumptions,
         prior_v8_verdict=ctx.prior_v8_verdict, event_sink=ctx.sink,
+        active_modeling_decisions=req.active_modeling_decisions,
+        answered_dedup_keys=answered_dedup_keys, telemetry=ctx.telemetry,
     )
     ctx.turns_used += t
     ctx.tokens_used += tok

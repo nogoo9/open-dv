@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Literal
 
+from opendv.modeling._interrupt_policy import attach_conflicting_decision_ids
 from opendv.models.diagnostics import (
     AntiPatternJustification,
     ClarificationQuestion,
@@ -11,6 +12,7 @@ from opendv.models.diagnostics import (
 )
 from opendv.models.errors import ErrorCode, OpenDVError
 from opendv.models.modeling_preferences import NextActionEnum
+from opendv.models.ontology import GraphAOntology
 from opendv.models.project_spi import ArtifactKind
 from opendv.models.vault_ir_certified import CertifiedVaultIR
 from opendv.models.wire_dtos_discovery import RunStateResp
@@ -32,6 +34,7 @@ from opendv.service.workflows._run_adapters import (
     load_latest_run_state,
     validate_project_id_or_error,
 )
+from opendv.service.workflows._vault_decisions import load_effective_active_decisions
 from opendv.service.workflows._vault_revisions import load_cegar_result
 from opendv.service.workflows._visibility_freshness import (
     build_page_meta,
@@ -242,18 +245,42 @@ def build_vault_guided_view(
     cert_ir = cegar_res.certified_ir if cegar_res is not None else None
     if cert_ir is None and view.active_vault_ir_rev_id is not None:
         cert_ir = load_active_certified_ir(project_service, project_id)
-    diags = (
-        list(cegar_res.verifier_report.all_diagnostics)
-        if cegar_res is not None and cegar_res.verifier_report is not None
-        else []
+    eff_wave_id = view.open_wave_id or view.latest_sealed_wave_id
+    run_wave = (
+        next((w for w in view.waves if w.wave_number == cegar_res.wave_number), None)
+        if cegar_res is not None
+        else None
     )
+    dec_wave_id = run_wave.wave_id if run_wave is not None else eff_wave_id
+    diags = []
+    if cegar_res is not None and cegar_res.verifier_report is not None:
+        active_decisions = load_effective_active_decisions(
+            project_service, project_id, wave_id=dec_wave_id
+        )
+        ont: GraphAOntology | None = None
+        ont_rev_id = (run_wave.ontology_rev_id if run_wave is not None else None) or (
+            view.active_ontology_rev_id
+        )
+        if ont_rev_id is not None:
+            ont_env = project_service.get_artifact(
+                project_id, revision_id=ont_rev_id, include_payload=True
+            )
+            if isinstance(ont_env.payload, dict):
+                ont = GraphAOntology.model_validate(ont_env.payload)
+        report_copy = cegar_res.verifier_report.model_copy(deep=True)
+        attach_conflicting_decision_ids(
+            report_copy,
+            cert_ir or cegar_res.draft_ir,
+            ontology=ont,
+            active_decisions=active_decisions,
+        )
+        diags = list(report_copy.all_diagnostics)
     cert_status: Literal["UNCERTIFIED", "CERTIFIED_FAST", "CERTIFIED"] | None = None
     if cegar_res is not None and cegar_res.status in ("CERTIFIED", "CERTIFIED_FAST"):
         cert_status = cegar_res.status
     elif cert_ir is not None and run_state.status == "COMPLETED":
         cert_status = "CERTIFIED_FAST" if run_state.policy == "fast" else "CERTIFIED"
 
-    eff_wave_id = view.open_wave_id or view.latest_sealed_wave_id
     persisted_waiver_ids = list(_load_waivers_for_wave(project_service, project_id, eff_wave_id))
     ir_waiver_ids = [j.waiver_id for j in cert_ir.justifications] if cert_ir is not None else []
     merged_waiver_ids = list(dict.fromkeys([*ir_waiver_ids, *persisted_waiver_ids]))
@@ -279,6 +306,7 @@ def build_vault_guided_view(
         attempt=run_state.attempt,
         energy_e=cegar_res.final_energy_e if cegar_res is not None else None,
         waiver_ids=merged_waiver_ids,
+        advisories=cegar_res.advisories if cegar_res is not None else (),
     )
 
 

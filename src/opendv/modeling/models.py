@@ -25,6 +25,7 @@ from opendv.models.diagnostics import (
 )
 from opendv.models.events import RunCheckpointRecord
 from opendv.models.json_hasher import sha256_jcs
+from opendv.models.modeling_decisions import ProjectModelingDecision
 from opendv.models.modeling_preferences import (
     FragilitySurfaceSummary,
     ModelingPreferences,
@@ -273,6 +274,8 @@ class DVModelingRequest(BaseModel):
     on_draft_preview: Callable[[DraftPreviewRecord], None] | None = None
     sanitize_text: Callable[[str], str] | None = None
     on_shard_complete: Callable[[int, int, str], None] | None = None
+    interrupts_mode: Literal["auto", "advisory_only"] = "auto"
+    active_modeling_decisions: list[ProjectModelingDecision] = Field(default_factory=list)
 
 
 class DVModelingResult(StrictModel):
@@ -305,6 +308,10 @@ class DVModelingResult(StrictModel):
     suggested_questions: list[ClarificationQuestion] = Field(
         default_factory=list,
         description="Advisories discovered by hint_survey without halting auto runs.",
+    )
+    advisories: list[ClarificationQuestion] = Field(
+        default_factory=list,
+        description="Non-blocking Stage 3 modeling advisories surfaced without pausing the run.",
     )
     remediation_hints: list[RemediationHint] = Field(
         default_factory=list,

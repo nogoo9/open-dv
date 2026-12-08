@@ -998,7 +998,7 @@ Re-verify and regenerate local storage artifacts against CertifiedVaultIR.
 
 ### `opendv vault build`
 
-Launch Step 6 Data Vault 2.0 synthesis (supports `--policy`, `--wave`, and `--seal`).
+Launch Step 6 Data Vault 2.0 synthesis (policy, wave, seal, no-interrupts).
 
 - **HTTP Route:** `POST /api/v1/projects/{project_id}/runs`
 
@@ -1009,6 +1009,7 @@ Launch Step 6 Data Vault 2.0 synthesis (supports `--policy`, `--wave`, and `--se
 | `--wave` | `string` | no | — | Target wave identifier. |
 | `--seal` | `boolean` | no | `False` | Atomically seal target wave if CERTIFIED. |
 | `--wait` | `boolean` | no | `False` | Poll until run finishes or pauses. |
+| `--no-interrupts` | `boolean` | no | `False` | Downgrade synthesis and V7 interrupt questions to non-blocking advisories. |
 
 ### `opendv vault control`
 
@@ -1025,6 +1026,62 @@ Send live pause, hint, accept-best, raise-budget, horizon-review, or revert cont
 | `--extra-turns` | `integer` | no | — |  |
 | `--extra-tokens` | `integer` | no | — |  |
 | `--extra-timeout` | `integer` | no | — |  |
+
+### `opendv vault decisions create`
+
+Create a durable manual Steward modeling decision.
+
+- **HTTP Route:** `POST /api/v1/projects/{project_id}/decisions`
+
+| Option | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `--project` | `string` | yes | — | Project identifier. |
+| `--title` | `string` | yes | — | Concise modeling decision title. |
+| `--direction` | `string` | yes | — | Binding modeling direction for synthesis. |
+| `--rationale` | `string` | no | — | Optional business rationale. |
+| `--risk-category` | `string` | no | `general` | Optional risk category tag. |
+| `--scope-entity` | `string` | no | — | Target Vault entity name (repeatable). |
+| `--scope-table` | `string` | no | — | Target source table ID (repeatable). |
+| `--scope-concept` | `string` | no | — | Target ontology concept name (repeatable). |
+
+### `opendv vault decisions list`
+
+List durable modeling decisions and prompt token-budget usage.
+
+- **HTTP Route:** `GET /api/v1/projects/{project_id}/decisions`
+
+| Option | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `--project` | `string` | yes | — | Project identifier. |
+| `--status` | `string` | no | — | Filter by ACTIVE, REVOKED, or SUPERSEDED. |
+| `--wave` | `string` | no | — | Filter by wave identifier. |
+
+### `opendv vault decisions revise`
+
+Revise an ACTIVE decision, superseding it with a new ACTIVE decision.
+
+- **HTTP Route:** `PATCH /api/v1/projects/{project_id}/decisions/{decision_id}`
+
+| Option | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `--decision-id` | `argument:string` | yes | — | Decision identifier to revise. |
+| `--project` | `string` | yes | — | Project identifier. |
+| `--direction` | `string` | yes | — | Updated binding modeling direction. |
+| `--rationale` | `string` | no | — | Updated business rationale. |
+| `--scope-entity` | `string` | no | — | Replacement Vault entity scope (repeatable). |
+| `--scope-table` | `string` | no | — | Replacement source table scope (repeatable). |
+| `--scope-concept` | `string` | no | — | Replacement concept scope (repeatable). |
+
+### `opendv vault decisions revoke`
+
+Revoke an ACTIVE project modeling decision.
+
+- **HTTP Route:** `PATCH /api/v1/projects/{project_id}/decisions/{decision_id}`
+
+| Option | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `--decision-id` | `argument:string` | yes | — | Decision identifier to revoke. |
+| `--project` | `string` | yes | — | Project identifier. |
 
 ### `opendv vault entities list`
 

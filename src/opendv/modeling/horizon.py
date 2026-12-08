@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 from typing import Any, Literal
 
 from opendv.modeling._engine_helpers import emit_run_event, save_checkpoint
+from opendv.modeling._interrupt_policy import evaluate_steered_report
 from opendv.modeling._modeling_progress import (
     OnLiveStateFn,
     emit_horizon_progress,
@@ -15,7 +16,7 @@ from opendv.modeling._modeling_progress import (
     stage_payload,
 )
 from opendv.modeling.critics import run_v8_horizon_critic
-from opendv.modeling.models import make_v8_low_score_question, preserve_v7_waivers
+from opendv.modeling.models import make_v8_low_score_question
 from opendv.modeling.ports import (
     ModelingCheckpointStore,
     ModelingEventSink,
@@ -25,6 +26,7 @@ from opendv.modeling.ports import (
 from opendv.models.diagnostics import HorizonOptionSpec, HorizonQuestion
 from opendv.models.events import RunCheckpointRecord
 from opendv.models.json_hasher import sha256_jcs
+from opendv.models.modeling_decisions import ProjectModelingDecision
 from opendv.models.modeling_preferences import ModelingPreferences
 from opendv.models.policy import CEGAR_POLICY_SPECS, CegarPolicy, HarnessBudget
 from opendv.models.project import EvolutionLockSpec, HorizonAssumptionSpec
@@ -39,7 +41,6 @@ from opendv.models.wire_dtos_vault import (
 )
 from opendv.verifier.l1_codemods import run_l1_codemods
 from opendv.verifier.ports import IRRuntimeProver, VerifierContext, VerifierReport
-from opendv.verifier.v2_5_gates import run_v1_to_v6_gates
 
 _ENTITY_COL_RE = re.compile(r"\b([a-z][a-z0-9_]*)\.([a-z][a-z0-9_]*)\b")
 _DV_ENTITY_RE = re.compile(r"\b((?:hub|lnk|t_lnk|sat|mas|esat|ref|brg|pit|sal)_[a-z0-9_]+)\b")
@@ -220,6 +221,7 @@ async def run_v8_outer_loop(
     answered_horizon_keys: Sequence[str] = (), on_live_state: OnLiveStateFn | None = None,
     attempt: int = 1, max_attempts: int = 1, sanitize_text: Callable[[str], str] | None = None,
     on_draft_preview: Callable[[DraftPreviewRecord], None] | None = None, wave_number: int = 1,
+    active_modeling_decisions: Sequence[ProjectModelingDecision] = (),
 ) -> HorizonOutcome:
     """Execute bounded V8 Horizon outer loop (<= 1 steer, <= 1 post-steer V8 pass)."""
     assumptions = list(horizon_assumptions)
@@ -344,8 +346,10 @@ async def run_v8_outer_loop(
             verdict, esc_b or bucket_res.bucket_b_escalations, {"v8_bucket_b_escalation": True}
         )
 
-    steered_cert = preserve_v7_waivers(steered_cert, best_cert, v7_verdict)
-    steered_report = run_v1_to_v6_gates(steered_cert, verifier_ctx, prover=prover, include_v6b=True)
+    steered_draft, steered_cert, steered_report = evaluate_steered_report(
+        steered_draft, steered_cert, best_cert, v7_verdict, verifier_ctx,
+        prover=prover, active_decisions=active_modeling_decisions,
+    )
     if (
         steered_report.v1_v6_fail_count > 0 or steered_report.deterministic_energy > 0
         or (policy == "strict" and steered_report.v6b_fail_count > 0)
@@ -357,12 +361,6 @@ async def run_v8_outer_loop(
         )], {"v8_regression_ratchet": True})
 
     auto_steers += 1
-    acc_ids = {j.waiver_id for j in steered_cert.justifications if j.reviewed_by_v7}
-    if acc_ids:
-        steered_draft = steered_draft.model_copy(update={"justifications": [
-            j.model_copy(update={"reviewed_by_v7": True}) if j.waiver_id in acc_ids else j
-            for j in steered_draft.justifications
-        ]})
     best_draft, best_cert, best_report = steered_draft, steered_cert, steered_report
 
     verdict = await _call_v8(refresh_preview=True)
@@ -390,7 +388,7 @@ async def run_v8_step(ctx: Any, best: Any) -> HorizonOutcome:
         pre_steer_fallback_certified_ir=ctx.fb_cert, answered_horizon_keys=ctx.answered_hkeys,
         on_live_state=ctx.on_live_state, attempt=len(ctx.attempts), max_attempts=max_att,
         sanitize_text=req.sanitize_text, on_draft_preview=req.on_draft_preview,
-        wave_number=ctx.wave_number,
+        wave_number=ctx.wave_number, active_modeling_decisions=req.active_modeling_decisions,
     )
 
 

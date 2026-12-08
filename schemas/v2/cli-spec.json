@@ -4067,7 +4067,7 @@
       ]
     },
     {
-      "help": "Launch Step 6 Data Vault 2.0 synthesis (supports `--policy`, `--wave`, and `--seal`).",
+      "help": "Launch Step 6 Data Vault 2.0 synthesis (policy, wave, seal, no-interrupts).",
       "http_method": "POST",
       "http_route": "/api/v1/projects/{project_id}/runs",
       "options": [
@@ -4117,6 +4117,16 @@
           "flag": "--wait",
           "help": "Poll until run finishes or pauses.",
           "name": "wait",
+          "required": false,
+          "short": null,
+          "type": "boolean"
+        },
+        {
+          "choices": null,
+          "default": false,
+          "flag": "--no-interrupts",
+          "help": "Downgrade synthesis and V7 interrupt questions to non-blocking advisories.",
+          "name": "no_interrupts",
           "required": false,
           "short": null,
           "type": "boolean"
@@ -4206,6 +4216,254 @@
       "path": [
         "vault",
         "control"
+      ]
+    },
+    {
+      "help": "Create a durable manual Steward modeling decision.",
+      "http_method": "POST",
+      "http_route": "/api/v1/projects/{project_id}/decisions",
+      "options": [
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--project",
+          "help": "Project identifier.",
+          "name": "project",
+          "required": true,
+          "short": null,
+          "type": "string"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--title",
+          "help": "Concise modeling decision title.",
+          "name": "title",
+          "required": true,
+          "short": null,
+          "type": "string"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--direction",
+          "help": "Binding modeling direction for synthesis.",
+          "name": "direction",
+          "required": true,
+          "short": null,
+          "type": "string"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--rationale",
+          "help": "Optional business rationale.",
+          "name": "rationale",
+          "required": false,
+          "short": null,
+          "type": "string"
+        },
+        {
+          "choices": null,
+          "default": "general",
+          "flag": "--risk-category",
+          "help": "Optional risk category tag.",
+          "name": "risk_category",
+          "required": false,
+          "short": null,
+          "type": "string"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--scope-entity",
+          "help": "Target Vault entity name (repeatable).",
+          "name": "scope_entity",
+          "required": false,
+          "short": null,
+          "type": "string"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--scope-table",
+          "help": "Target source table ID (repeatable).",
+          "name": "scope_table",
+          "required": false,
+          "short": null,
+          "type": "string"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--scope-concept",
+          "help": "Target ontology concept name (repeatable).",
+          "name": "scope_concept",
+          "required": false,
+          "short": null,
+          "type": "string"
+        }
+      ],
+      "path": [
+        "vault",
+        "decisions",
+        "create"
+      ]
+    },
+    {
+      "help": "List durable modeling decisions and prompt token-budget usage.",
+      "http_method": "GET",
+      "http_route": "/api/v1/projects/{project_id}/decisions",
+      "options": [
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--project",
+          "help": "Project identifier.",
+          "name": "project",
+          "required": true,
+          "short": null,
+          "type": "string"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--status",
+          "help": "Filter by ACTIVE, REVOKED, or SUPERSEDED.",
+          "name": "status",
+          "required": false,
+          "short": null,
+          "type": "string"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--wave",
+          "help": "Filter by wave identifier.",
+          "name": "wave",
+          "required": false,
+          "short": null,
+          "type": "string"
+        }
+      ],
+      "path": [
+        "vault",
+        "decisions",
+        "list"
+      ]
+    },
+    {
+      "help": "Revise an ACTIVE decision, superseding it with a new ACTIVE decision.",
+      "http_method": "PATCH",
+      "http_route": "/api/v1/projects/{project_id}/decisions/{decision_id}",
+      "options": [
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--decision-id",
+          "help": "Decision identifier to revise.",
+          "name": "decision_id",
+          "required": true,
+          "short": null,
+          "type": "argument:string"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--project",
+          "help": "Project identifier.",
+          "name": "project",
+          "required": true,
+          "short": null,
+          "type": "string"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--direction",
+          "help": "Updated binding modeling direction.",
+          "name": "direction",
+          "required": true,
+          "short": null,
+          "type": "string"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--rationale",
+          "help": "Updated business rationale.",
+          "name": "rationale",
+          "required": false,
+          "short": null,
+          "type": "string"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--scope-entity",
+          "help": "Replacement Vault entity scope (repeatable).",
+          "name": "scope_entity",
+          "required": false,
+          "short": null,
+          "type": "string"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--scope-table",
+          "help": "Replacement source table scope (repeatable).",
+          "name": "scope_table",
+          "required": false,
+          "short": null,
+          "type": "string"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--scope-concept",
+          "help": "Replacement concept scope (repeatable).",
+          "name": "scope_concept",
+          "required": false,
+          "short": null,
+          "type": "string"
+        }
+      ],
+      "path": [
+        "vault",
+        "decisions",
+        "revise"
+      ]
+    },
+    {
+      "help": "Revoke an ACTIVE project modeling decision.",
+      "http_method": "PATCH",
+      "http_route": "/api/v1/projects/{project_id}/decisions/{decision_id}",
+      "options": [
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--decision-id",
+          "help": "Decision identifier to revoke.",
+          "name": "decision_id",
+          "required": true,
+          "short": null,
+          "type": "argument:string"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--project",
+          "help": "Project identifier.",
+          "name": "project",
+          "required": true,
+          "short": null,
+          "type": "string"
+        }
+      ],
+      "path": [
+        "vault",
+        "decisions",
+        "revoke"
       ]
     },
     {

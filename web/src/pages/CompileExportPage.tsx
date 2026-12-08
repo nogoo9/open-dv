@@ -178,6 +178,7 @@ export function CompileExportPage() {
 			const body = {
 				target_id: regen ? "duckdb_local" : targetId,
 				seal: false,
+				interrupts_mode: "auto" as const,
 				wave_id: wid,
 			};
 			setMigration(

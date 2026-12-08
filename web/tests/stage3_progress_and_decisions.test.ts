@@ -175,6 +175,7 @@ const mkGuidedView = (over: Partial<GuidedRunView> = {}): GuidedRunView => ({
 			lock_in_option_label: "Keep scoped",
 			flexible_option_label: "Global",
 			recommended_option_id: "opt-a",
+			is_non_waivable_conflict: false,
 			sample_evidence: [],
 			options: [
 				{
@@ -194,6 +195,7 @@ const mkGuidedView = (over: Partial<GuidedRunView> = {}): GuidedRunView => ({
 			lock_in_option_label: "Scoped",
 			flexible_option_label: "Flexible",
 			recommended_option_id: "opt-hz",
+			is_non_waivable_conflict: false,
 			sample_evidence: [],
 			options: [
 				{
@@ -213,6 +215,7 @@ const mkGuidedView = (over: Partial<GuidedRunView> = {}): GuidedRunView => ({
 			lock_in_option_label: "Sign waiver",
 			flexible_option_label: "Refactor",
 			recommended_option_id: "refactor",
+			is_non_waivable_conflict: false,
 			sample_evidence: [],
 			options: [],
 		},

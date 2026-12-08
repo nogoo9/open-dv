@@ -41,6 +41,7 @@ INHERITABLE_OPEN_WAVE_ROLES: Final[tuple[tuple[ArtifactKind, WavePinRole], ...]]
     (ArtifactKind.ONTOLOGY, "ontology"),
     (ArtifactKind.EVOLUTION_LOCK, "evolution_lock"),
     (ArtifactKind.CONCEPT_MEMORY, "concept_memory"),
+    (ArtifactKind.MODELING_DECISION, "modeling_decision"),
 )
 
 _SEAL_WAVE_ARTIFACT_ROLES: Final[tuple[tuple[ArtifactKind, WavePinRole], ...]] = (
@@ -49,6 +50,7 @@ _SEAL_WAVE_ARTIFACT_ROLES: Final[tuple[tuple[ArtifactKind, WavePinRole], ...]] =
     (ArtifactKind.EVOLUTION_LOCK, "evolution_lock"),
     (ArtifactKind.HORIZON_ASSUMPTION, "horizon_assumption"),
     (ArtifactKind.CONCEPT_MEMORY, "concept_memory"),
+    (ArtifactKind.MODELING_DECISION, "modeling_decision"),
     (ArtifactKind.PROJECT_GLOSSARY, "project_glossary"),
     (ArtifactKind.STAGED_CANDIDATE, "staged_candidate"),
     (ArtifactKind.ONTOLOGY_PROPOSAL, "ontology_proposal"),
@@ -270,6 +272,15 @@ def build_input_provenance(
             and a.wave_id in (eff_wave_id, None)
         }
     )
+    modeling_decision_revs = sorted(
+        {
+            a.revision_id
+            for a in active_artifacts
+            if a.kind == ArtifactKind.MODELING_DECISION
+            and a.is_active
+            and (a.payload or {}).get("status") == "ACTIVE"
+        }
+    )
 
     return InputProvenance(
         ontology_rev_id=active_ont,
@@ -279,6 +290,7 @@ def build_input_provenance(
         ocr_receipt_rev_ids=sorted(matched_ocr_revs),
         waiver_rev_ids=waiver_revs,
         horizon_assumption_rev_ids=horizon_revs,
+        modeling_decision_rev_ids=modeling_decision_revs,
         concept_memory_rev_id=_resolve_concept_memory_rev(active_artifacts),
         glossary_rev_id=_resolve_glossary_rev(active_artifacts),
         preferences_sha256=compute_preferences_sha256(view.settings_snapshot),
@@ -336,6 +348,11 @@ def open_next_wave_if_needed(
     for art in active_artifacts:
         role = role_by_kind.get(art.kind)
         if role is None or not art.is_active:
+            continue
+        if (
+            art.kind == ArtifactKind.MODELING_DECISION
+            and (art.payload or {}).get("status") != "ACTIVE"
+        ):
             continue
         if art.kind == ArtifactKind.ONTOLOGY and ont_rev is None:
             ont_rev = art.revision_id
@@ -423,6 +440,11 @@ def collect_seal_pins(
             if art.wave_id in (wave_id, None):
                 _add(art.revision_id, role, None)
         elif art.is_active:
+            if (
+                art.kind == ArtifactKind.MODELING_DECISION
+                and (art.payload or {}).get("status") != "ACTIVE"
+            ):
+                continue
             policy = ARTIFACT_KIND_POLICIES[art.kind]
             if policy.scope == "project" or art.wave_id in (wave_id, None):
                 _add(art.revision_id, role, None)

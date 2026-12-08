@@ -6,6 +6,13 @@ import asyncio
 from typing import TYPE_CHECKING, Literal
 from weakref import WeakKeyDictionary
 
+from opendv.models.modeling_decisions import (
+    ModelingDecisionCreateReq,
+    ModelingDecisionPatchReq,
+    ModelingDecisionsListResp,
+    ModelingDecisionStatus,
+    ProjectModelingDecision,
+)
 from opendv.models.wire_dtos_vault import VaultRunPreviewResp
 from opendv.models.wire_dtos_visibility import (
     ColumnAccountabilityResp,
@@ -257,3 +264,22 @@ class _AppServiceVisibilityMixin:
             offset=offset,
             focus_entity=focus_entity,
         )
+
+    def list_modeling_decisions(
+        self,
+        project_id: str,
+        *,
+        status: ModelingDecisionStatus | None = None,
+        wave_id: str | None = None,
+    ) -> ModelingDecisionsListResp:
+        return self.vault.list_modeling_decisions(project_id, status=status, wave_id=wave_id)
+
+    def create_modeling_decision(
+        self, project_id: str, req: ModelingDecisionCreateReq
+    ) -> ProjectModelingDecision:
+        return self.vault.create_modeling_decision(project_id, req)
+
+    def patch_modeling_decision(
+        self, project_id: str, decision_id: str, req: ModelingDecisionPatchReq
+    ) -> ProjectModelingDecision:
+        return self.vault.patch_modeling_decision(project_id, decision_id, req)
