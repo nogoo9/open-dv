@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import asyncio
+import importlib
+import importlib.util
 import json
+import shutil
 import time
 from pathlib import Path
 from typing import Any
@@ -13,8 +16,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from opendv.api.server import create_app
-from opendv.models.document_ir import OcrBox
-from opendv.models.errors import ErrorCode, OpenDVError
+from opendv.models.errors import ErrorCode
 from opendv.models.project import ProjectSettingsPatchReq
 from opendv.models.wire_dtos_discovery import ProjectInitReq
 from opendv.service.app_service import OpenDVService
@@ -217,15 +219,17 @@ def test_stage1_upload_jobs_retry_dismiss_catalog_and_settings(
         assert tbl_body["columns"] == ["acct_id", "name"]
         assert tbl_body["rows"] == [["1", "Alice"]]
 
-        # DRIVER_MISSING (422) when Tesseract unavailable
-        def _raise_missing() -> None:
-            raise OpenDVError(
-                "Tesseract binary is not available.",
-                error_code=ErrorCode.DRIVER_MISSING,
-            )
+        # DRIVER_MISSING (422) when Tesseract unavailable (OS PATH boundary)
+        orig_which = shutil.which
+        orig_find_spec = importlib.util.find_spec
+        orig_import_module = importlib.import_module
 
         with monkeypatch.context() as mp:
-            mp.setattr(worker_mod, "ensure_ocr_driver_available", _raise_missing)
+            mp.setattr(
+                shutil,
+                "which",
+                lambda name, *a, **kw: None if name == "tesseract" else orig_which(name, *a, **kw),
+            )
             miss_ocr = client.post(
                 "/api/v1/projects/proj-api/stage1/ocr",
                 json={
@@ -237,13 +241,44 @@ def test_stage1_upload_jobs_retry_dismiss_catalog_and_settings(
             assert miss_ocr.status_code == 422
             assert miss_ocr.json()["error_code"] == ErrorCode.DRIVER_MISSING.value
 
-        # Simulate OCR failure then retry succeeding
-        monkeypatch.setattr(worker_mod, "ensure_ocr_driver_available", lambda: None)
+        # Simulate OCR failure then retry succeeding via external pytesseract/tesseract boundaries
+        ocr_state = {"fail": True}
 
-        def _boom(_png: bytes) -> tuple[list[OcrBox], str]:
-            raise RuntimeError("transient tesseract crash")
+        class _FakeOutput:
+            DICT = "dict"
 
-        monkeypatch.setattr(worker_mod, "run_pytesseract_ocr", _boom)
+        class _FakePyTesseract:
+            Output = _FakeOutput()
+
+            @staticmethod
+            def image_to_data(_img: Any, output_type: Any = None) -> dict[str, Any]:
+                if ocr_state["fail"]:
+                    raise RuntimeError("transient tesseract crash")
+                return {
+                    "text": ["Treasury", "Bond", "Facility", "Schedule"],
+                    "conf": ["95", "95", "95", "95"],
+                    "left": [10, 30, 50, 70],
+                    "top": [10, 10, 10, 10],
+                    "width": [15, 15, 15, 15],
+                    "height": [20, 20, 20, 20],
+                }
+
+        monkeypatch.setattr(
+            shutil,
+            "which",
+            lambda name, *a, **kw: "/usr/bin/tesseract" if name == "tesseract" else orig_which(name, *a, **kw),
+        )
+        monkeypatch.setattr(
+            importlib.util,
+            "find_spec",
+            lambda name, *a, **kw: object() if name == "pytesseract" else orig_find_spec(name, *a, **kw),
+        )
+        monkeypatch.setattr(
+            importlib,
+            "import_module",
+            lambda name, *a, **kw: _FakePyTesseract if name == "pytesseract" else orig_import_module(name, *a, **kw),
+        )
+
         ocr_fail_req = client.post(
             "/api/v1/projects/proj-api/stage1/ocr",
             json={"source_id": pdf_sid, "page_numbers": [p_scan], "rationale": "Run OCR page"},
@@ -253,14 +288,7 @@ def test_stage1_upload_jobs_retry_dismiss_catalog_and_settings(
         assert failed_ocr["status"] == "FAILED"
         assert failed_ocr["retryable"] is True
 
-        monkeypatch.setattr(
-            worker_mod,
-            "run_pytesseract_ocr",
-            lambda _png: (
-                [OcrBox(x0=10, y0=10, x1=90, y1=30, text="Treasury")],
-                "Treasury Bond Facility Schedule",
-            ),
-        )
+        ocr_state["fail"] = False
         retry_ocr = client.post(
             f"/api/v1/projects/proj-api/stage1/jobs/{failed_ocr['job_id']}/retry"
         )

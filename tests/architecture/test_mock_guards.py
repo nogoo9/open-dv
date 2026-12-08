@@ -228,37 +228,7 @@ _HARNESS_CLASS_SUFFIXES = (
 )
 
 # Temporary per-file migration allowlist for Issue #266 (burn down to frozenset() in PRs 2-4).
-LEGACY_INTERNAL_MOCK_ALLOWLIST: frozenset[str] = frozenset(
-    {
-        "tests/api/test_glossary_rest_routes.py",
-        "tests/api/test_projects_routes.py",
-        "tests/api/test_stage1_ingestion_api.py",
-        "tests/cli/test_glossary_cli.py",
-        "tests/cli/test_mcp_stdio.py",
-        "tests/cli/test_model_cli_and_governance.py",
-        "tests/cli/test_settings_cli_parity.py",
-        "tests/cli/test_skills_cli.py",
-        "tests/grounding/test_cli_rest_and_mcp_grounding.py",
-        "tests/grounding/test_fibo_pack_v2_and_sync.py",
-        "tests/grounding/test_glossary_bootstrap_and_steward_gate.py",
-        "tests/parsing/test_format_parsers_and_hash_parity.py",
-        "tests/parsing/test_local_source_containment.py",
-        "tests/parsing/test_redaction_and_ocr.py",
-        "tests/project/test_concurrency_and_leases.py",
-        "tests/project/test_os_guards.py",
-        "tests/project/test_store_conformance.py",
-        "tests/service/test_bundle_security_and_cross_os.py",
-        "tests/service/test_bundles_v2.py",
-        "tests/service/test_discovery_cutover.py",
-        "tests/service/test_lease_fencing_workflows.py",
-        "tests/service/test_m3_4_l5_cutover.py",
-        "tests/service/test_parsing_service_and_bridges.py",
-        "tests/service/test_project_settings_wiring.py",
-        "tests/service/test_stage1_queue_and_ocr.py",
-        "tests/service/test_vault_storage_cutover.py",
-        "tests/sources/test_adapters_and_document_map.py",
-    }
-)
+LEGACY_INTERNAL_MOCK_ALLOWLIST: frozenset[str] = frozenset()
 
 
 def _scan_test_mock_violations(py_file: Path) -> list[str]:

@@ -96,6 +96,8 @@ def _stream_into_zip(
     info: zipfile.ZipInfo,
     in_f: IO[bytes],
     total_uncompressed: int,
+    *,
+    max_uncompressed_bytes: int = MAX_BUNDLE_UNCOMPRESSED_BYTES,
 ) -> tuple[BundleEntryDigest, int]:
     hasher = hashlib.sha256()
     entry_bytes = 0
@@ -103,7 +105,7 @@ def _stream_into_zip(
         while chunk := in_f.read(CHUNK_SIZE):
             entry_bytes += len(chunk)
             total_uncompressed += len(chunk)
-            if total_uncompressed > MAX_BUNDLE_UNCOMPRESSED_BYTES:
+            if total_uncompressed > max_uncompressed_bytes:
                 raise OpenDVError(
                     "Export uncompressed size exceeds 250 MB limit.",
                     error_code=ErrorCode.ARCHIVE_SIZE_LIMIT_EXCEEDED,
@@ -141,6 +143,7 @@ def export_project_bundle(
     project_dir: Path | None = None,
     created_at: str | None = None,
     stop_roots: Sequence[Path] = (),
+    max_uncompressed_bytes: int = MAX_BUNDLE_UNCOMPRESSED_BYTES,
 ) -> tuple[Path, BundleManifest]:
     """Export a project as an archive-safe canonical v2 .opendv.zip bundle."""
     _ = project_dir
@@ -266,7 +269,7 @@ def export_project_bundle(
                     info = zipfile.ZipInfo(rel_name)
                     validate_archive_member(info, seen_norm)
                     total_uncompressed += len(raw_bytes)
-                    if total_uncompressed > MAX_BUNDLE_UNCOMPRESSED_BYTES:
+                    if total_uncompressed > max_uncompressed_bytes:
                         raise OpenDVError(
                             "Export uncompressed size exceeds 250 MB limit.",
                             error_code=ErrorCode.ARCHIVE_SIZE_LIMIT_EXCEEDED,
@@ -283,7 +286,11 @@ def export_project_bundle(
                     validate_archive_member(info, seen_norm)
                     with project_service.open_attachment(project_id, att_ref) as in_f:
                         digest_obj, total_uncompressed = _stream_into_zip(
-                            zf, info, in_f, total_uncompressed
+                            zf,
+                            info,
+                            in_f,
+                            total_uncompressed,
+                            max_uncompressed_bytes=max_uncompressed_bytes,
                         )
                     manifest_entries[rel_name] = digest_obj
 
@@ -310,7 +317,11 @@ def export_project_bundle(
                         raise
                     with in_raw as in_f:
                         digest_obj, total_uncompressed = _stream_into_zip(
-                            zf, info, in_f, total_uncompressed
+                            zf,
+                            info,
+                            in_f,
+                            total_uncompressed,
+                            max_uncompressed_bytes=max_uncompressed_bytes,
                         )
                     manifest_entries[rel_name] = digest_obj
 
@@ -325,7 +336,7 @@ def export_project_bundle(
                 )
                 manifest_bytes = _json_bytes(manifest.model_dump(mode="json"))
                 validate_archive_member(zipfile.ZipInfo("manifest.json"), seen_norm)
-                if total_uncompressed + len(manifest_bytes) > MAX_BUNDLE_UNCOMPRESSED_BYTES:
+                if total_uncompressed + len(manifest_bytes) > max_uncompressed_bytes:
                     raise OpenDVError(
                         "Export uncompressed size exceeds 250 MB limit.",
                         error_code=ErrorCode.ARCHIVE_SIZE_LIMIT_EXCEEDED,

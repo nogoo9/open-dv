@@ -730,3 +730,223 @@ def test_delta_ops_citation_binding_repin_and_cli_glossary_flow(
     assert cli_main(["--json", "ontology", "ground", "--doc", str(cli_doc), "--glossary", str(gloss_file)]) == 0
     gnd_out = json.loads(capsys.readouterr().out)
     assert gnd_out["ok"] is True and len(gnd_out["data"]["documents"]) == 1
+
+
+def test_apply_fibo_repin_cutover_and_lazy_wave_open(tmp_path: Path) -> None:
+    """FIBO repin rejects explicit sealed wave and auto-opens wave-2 when untargeted."""
+    import hashlib
+    import uuid
+
+    from opendv.grounding.providers.fibo.loader import (
+        FiboReferenceOntologyLoader,
+        get_default_fibo_loader,
+    )
+    from opendv.models.grounding import FiboDriftItem
+    from opendv.models.json_hasher import dumps_jcs_bytes
+    from opendv.models.project_spi import ProjectChangeSet, WaveMutation
+    from opendv.project.core.waves import build_input_provenance
+    from opendv.service.workflows._ontology_human_ops import apply_fibo_repin
+    from tests.helpers import InMemoryKeyringBackend
+
+    ws = tmp_path / "ws_repin"
+    ws.mkdir(parents=True, exist_ok=True)
+    svc = OpenDVService(
+        workspace_root=ws,
+        state_dir=tmp_path / "state_repin",
+        keyring_backend=InMemoryKeyringBackend(),
+    )
+    try:
+        svc.init_project(ProjectInitReq(project_id="p-repin", domain_namespace="asset_management"))
+        csv_file = svc.workspace_root / "bonds.csv"
+        csv_file.write_text("bond_id,cusip\nB1,123\n", encoding="utf-8")
+        src = svc.attach_source("p-repin", SourceAttachReq(kind="csv", uri_or_filename="bonds.csv"))
+        prof_env = svc.project_service.get_artifact(
+            "p-repin", kind=ArtifactKind.SOURCE_PROFILE, key=src.source_id, include_payload=True
+        )
+        schema_fp = str((prof_env.payload or {})["schema_fingerprint"])
+        table_id = f"{src.source_id}:bonds"
+
+        default_loader = get_default_fibo_loader()
+        old_uri = "https://spec.edmcouncil.org/fibo/ontology/SEC/Debt/Bonds/LegacyBond"
+        new_uri = "https://spec.edmcouncil.org/fibo/ontology/SEC/Debt/Bonds/Bond"
+        assert default_loader._pack_path is not None
+        pack_dict = json.loads(default_loader._pack_path.read_text(encoding="utf-8"))
+        classes = pack_dict["classes"]
+        classes[new_uri]["replaces_uris"] = sorted(
+            {*classes[new_uri].get("replaces_uris", []), old_uri}
+        )
+        classes[old_uri] = {
+            "uri": old_uri,
+            "label": "Legacy Bond",
+            "definition": "Deprecated bond.",
+            "module": "SEC",
+            "synonyms": [],
+            "sub_class_of": [],
+            "archetype": "entity",
+            "deprecated": True,
+            "replaced_by": new_uri,
+        }
+        pack_bytes = dumps_jcs_bytes(pack_dict)
+        pack_sha = hashlib.sha256(pack_bytes).hexdigest()
+        loader = FiboReferenceOntologyLoader.from_bytes(
+            pack_bytes, expected_sha256=pack_sha, verify_integrity=True
+        )
+        rcpt = GroundingReceipt(
+            target_kind="column",
+            table_id=table_id,
+            source_column="bond_id",
+            schema_fingerprint=schema_fp,
+            standard_uri=old_uri,
+            reference_pack_id=loader.pack_id,
+            reference_pack_sha256=loader.pack_sha256,
+            confidence=Decimal("0.9200"),
+            mapping_type="skos:exactMatch",
+            provenance="server_verified",
+        )
+        ont = GraphAOntology(
+            ontology_version="1.0.0",
+            domain_namespace="asset_management",
+            concepts=[
+                CanonicalBusinessConcept(
+                    concept_uri="urn:asset_management:Bond",
+                    concept_name="Bond",
+                    description="Debt bond.",
+                    key_authority_tier="TIER_1_GLOBAL_STANDARD",
+                    attributes=[
+                        ConceptAttribute(
+                            name="bond_id",
+                            logical_type="UTF8_STRING",
+                            sql_type_hint="VARCHAR",
+                            nullable=False,
+                            is_business_key=True,
+                            is_pii=False,
+                        )
+                    ],
+                    table_bindings=[
+                        ConceptTableBinding(
+                            source_id=src.source_id, table_id=table_id, col_name="bond_id"
+                        )
+                    ],
+                    external_mappings=[
+                        ExternalMapping(
+                            standard_uri=old_uri,
+                            reference_pack_id=loader.pack_id,
+                            reference_pack_sha256=loader.pack_sha256,
+                            mapping_type="skos:exactMatch",
+                            confidence=Decimal("0.9200"),
+                            grounding_receipt_id=rcpt.receipt_id,
+                        )
+                    ],
+                )
+            ],
+        )
+        view = svc.project_service.get_project_view("p-repin")
+        svc.project_service.commit_changeset(
+            ProjectChangeSet(
+                project_id="p-repin",
+                required_lease_epoch=view.lease_fence_epoch,
+                artifact_writes=[
+                    ArtifactWriteOp(
+                        revision_id=rcpt.receipt_id,
+                        kind=ArtifactKind.GROUNDING_RECEIPT,
+                        key=rcpt.receipt_id,
+                        wave_id="wave-1",
+                        content_sha256=sha256_jcs(rcpt.model_dump(mode="json")),
+                        payload=rcpt.model_dump(mode="json"),
+                        metadata=RevisionMetadata(actor="system", reason="seed receipt"),
+                        deactivate_prior_active=False,
+                    ),
+                    ArtifactWriteOp(
+                        revision_id="ont-1.0.0-seed",
+                        kind=ArtifactKind.ONTOLOGY,
+                        key="default",
+                        wave_id="wave-1",
+                        content_sha256=sha256_jcs(ont.model_dump(mode="json")),
+                        payload=ont.model_dump(mode="json"),
+                        metadata=RevisionMetadata(actor="human", reason="seed ont"),
+                    ),
+                ],
+            )
+        )
+        ps = svc.project_service
+        v_cert = ps.get_project_view("p-repin")
+        prov = build_input_provenance(
+            v_cert,
+            active_artifacts=list_all_project_artifacts(ps, "p-repin", is_active_only=True, include_payload=True),
+            wave_artifacts=list_all_project_artifacts(ps, "p-repin", wave_id="wave-1", include_payload=True),
+            ocr_receipts=list_all_project_artifacts(ps, "p-repin", kind=ArtifactKind.OCR_RECEIPT, include_payload=True),
+            target_wave_id="wave-1",
+        )
+        ir_payload = {"wave_id": "wave-1", "hubs": ["hub_bond"]}
+        ir_op = ArtifactWriteOp(
+            revision_id=f"ir-wave-1-{uuid.uuid4().hex[:6]}",
+            kind=ArtifactKind.VAULT_IR,
+            key="wave-1",
+            wave_id="wave-1",
+            content_sha256=sha256_jcs(ir_payload),
+            payload=ir_payload,
+            input_provenance=prov,
+            metadata=RevisionMetadata(actor="human", reason="certify w1"),
+        )
+        ps.commit_changeset(
+            ProjectChangeSet(
+                project_id="p-repin",
+                required_lease_epoch=v_cert.lease_fence_epoch,
+                wave_mutations=[
+                    WaveMutation(
+                        action="update",
+                        wave_id="wave-1",
+                        certification_status="CERTIFIED",
+                        active_vault_ir_rev_id=ir_op.revision_id,
+                    )
+                ],
+                artifact_writes=[ir_op],
+            )
+        )
+        svc.seal_wave("p-repin", wave_id="wave-1")
+
+        items = [
+            FiboDriftItem(
+                tier="deprecated_with_replacement",
+                target_kind="concept",
+                target_id="urn:asset_management:Bond",
+                old_standard_uri=old_uri,
+                replacement_uri=new_uri,
+                detail="Replaced",
+            )
+        ]
+        with pytest.raises(OpenDVError) as sealed_exc:
+            apply_fibo_repin(
+                svc.project_service,
+                "p-repin",
+                "ont-1.0.0-seed",
+                ont,
+                loader,
+                items,
+                plan_fn=plan_repin_with_receipt_verification,
+                wave_id="wave-1",
+            )
+        assert sealed_exc.value.error_code == ErrorCode.WAVE_SEALED
+
+        applied = apply_fibo_repin(
+            svc.project_service,
+            "p-repin",
+            "ont-1.0.0-seed",
+            ont,
+            loader,
+            items,
+            plan_fn=plan_repin_with_receipt_verification,
+        )
+        assert applied == 1
+        st = svc.get_project("p-repin")
+        assert st.open_wave_id == "wave-2"
+        assert st.active_ontology_rev_id is not None
+        assert st.active_ontology_rev_id != "ont-1.0.0-seed"
+        new_ont_env = svc.project_service.get_artifact(
+            "p-repin", kind=ArtifactKind.ONTOLOGY, key="default", include_payload=True
+        )
+        new_ont = GraphAOntology.model_validate(new_ont_env.payload)
+        assert new_ont.concepts[0].external_mappings[0].standard_uri == new_uri
+        assert new_ont.concepts[0].external_mappings[0].grounding_receipt_id is not None
+    finally:
+        svc.close()

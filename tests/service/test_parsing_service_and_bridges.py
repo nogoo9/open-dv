@@ -470,18 +470,22 @@ def test_step2_to_4_cutover_and_partial_window_cache(tmp_path: Path) -> None:
     real_psvc = ParsingService(allowed_roots=[ws])
     orig_parse = real_psvc.parse_document
 
-    def _spy_parse(source: Any, options: ParseOptions | None = None, **kwargs: Any) -> Any:
-        seen_windows.append(list(options.pages) if options and options.pages else None)
-        return orig_parse(source, options=options, **kwargs)
+    class _RecordingParsingProxy:
+        def parse_document(
+            self, source: Any, options: ParseOptions | None = None, **kwargs: Any
+        ) -> Any:
+            seen_windows.append(list(options.pages) if options and options.pages else None)
+            return orig_parse(source, options=options, **kwargs)
 
-    spy_psvc = MagicMock(wraps=real_psvc)
-    spy_psvc.parse_document.side_effect = _spy_parse
+        def __getattr__(self, name: str) -> Any:
+            return getattr(real_psvc, name)
+
     broker_ctx = BrokerToolContext(
         project_id="p_m3",
         run_id="run-m3",
         project_service=svc.project_service,
         runtime_store=svc.runtime_store,
-        parsing_service=spy_psvc,
+        parsing_service=_RecordingParsingProxy(),  # type: ignore[arg-type]
     )
 
     v12 = scout_read_document_pages(broker_ctx, attached.source_id, 1, 2)
@@ -501,7 +505,7 @@ def test_external_mcp_ocr_fail_loud_and_allow_unredacted(tmp_path: Path) -> None
     pdf_bytes = SCANNED_PDF.read_bytes()
 
     # 1. Without OCR driver/provider -> clean empty boxes without crash
-    with patch("opendv.service._ext_mcp_guards.is_ocr_driver_available", return_value=False):
+    with patch("opendv.parsing.redaction.shutil.which", return_value=None):
         boxes, ocr_txt, png_bytes = run_ocr_on_pdf_bytes(pdf_bytes, 2)
     assert boxes == [] and ocr_txt == "" and png_bytes.startswith(b"\x89PNG\r\n\x1a\n")
 

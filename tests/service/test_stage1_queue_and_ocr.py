@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import hashlib
+import importlib
+import importlib.util
 import os
+import shutil
 import threading
 import time
 from pathlib import Path
@@ -12,7 +15,7 @@ from typing import Any
 import pytest
 
 from opendv.grounding.providers.fibo.loader import FiboPackQueryAdapter
-from opendv.models.document_ir import OcrBox, PageSlice, PageSpan, ParsedDocumentIR, ParseProvenance
+from opendv.models.document_ir import PageSlice, PageSpan, ParsedDocumentIR, ParseProvenance
 from opendv.models.errors import ErrorCode, OpenDVError
 from opendv.models.events import OcrPageReceipt
 from opendv.models.json_hasher import sha256_jcs
@@ -155,8 +158,20 @@ def test_1_dynamic_concurrency_and_omp_thread_limit(
         # Verify OMP_THREAD_LIMIT=1 propagation when unset
         from opendv.parsing import redaction
 
+        orig_which = shutil.which
+        orig_find_spec = importlib.util.find_spec
+        orig_import_module = importlib.import_module
         monkeypatch.delenv("OMP_THREAD_LIMIT", raising=False)
-        monkeypatch.setattr(redaction, "ensure_ocr_driver_available", lambda: None)
+        monkeypatch.setattr(
+            shutil,
+            "which",
+            lambda name, *a, **kw: "/usr/bin/tesseract" if name == "tesseract" else orig_which(name, *a, **kw),
+        )
+        monkeypatch.setattr(
+            importlib.util,
+            "find_spec",
+            lambda name, *a, **kw: object() if name == "pytesseract" else orig_find_spec(name, *a, **kw),
+        )
 
         class _FakeOutput:
             DICT = "dict"
@@ -176,7 +191,11 @@ def test_1_dynamic_concurrency_and_omp_thread_limit(
                     "height": [20],
                 }
 
-        monkeypatch.setattr(redaction.importlib, "import_module", lambda _name: _FakePyTesseract)
+        monkeypatch.setattr(
+            importlib,
+            "import_module",
+            lambda name, *a, **kw: _FakePyTesseract if name == "pytesseract" else orig_import_module(name, *a, **kw),
+        )
         import io
         from PIL import Image
 
@@ -236,8 +255,6 @@ def test_3_and_4_ocr_dedup_zero_box_and_retry_skip(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """OCR deduplicates active jobs, commits 0-box blank pages, and retries skip completed pages."""
-    from opendv.service.workflows import _stage1_ocr_worker as worker_mod
-
     svc = _make_service(tmp_path)
     try:
         svc.init_project(ProjectInitReq(project_id="proj-ocr", domain_namespace="finance"))
@@ -247,30 +264,56 @@ def test_3_and_4_ocr_dedup_zero_box_and_retry_skip(
         assert len(scanned_pages) >= 1
         target_pages = scanned_pages[:2] if len(scanned_pages) >= 2 else scanned_pages
 
-        monkeypatch.setattr(worker_mod, "ensure_ocr_driver_available", lambda: None)
-        monkeypatch.setattr(worker_mod, "is_ocr_driver_available", lambda: True)
+        orig_which = shutil.which
+        orig_find_spec = importlib.util.find_spec
+        orig_import_module = importlib.import_module
+        monkeypatch.setattr(
+            shutil,
+            "which",
+            lambda name, *a, **kw: "/usr/bin/tesseract" if name == "tesseract" else orig_which(name, *a, **kw),
+        )
+        monkeypatch.setattr(
+            importlib.util,
+            "find_spec",
+            lambda name, *a, **kw: object() if name == "pytesseract" else orig_find_spec(name, *a, **kw),
+        )
 
         gate = threading.Event()
         calls: list[int] = []
         fail_on_second = {"enabled": True}
 
+        class _FakeOutput:
+            DICT = "dict"
+
+        class _FakePyTesseract:
+            Output = _FakeOutput()
+
+            @staticmethod
+            def image_to_data(_img: Any, output_type: Any = None) -> dict[str, Any]:
+                if fail_on_second["enabled"]:
+                    pnum = target_pages[len(calls)] if len(calls) < len(target_pages) else target_pages[-1]
+                else:
+                    pnum = target_pages[1] if len(target_pages) >= 2 else target_pages[0]
+                calls.append(pnum)
+                gate.wait(timeout=5.0)
+                if fail_on_second["enabled"] and len(target_pages) >= 2 and pnum == target_pages[1]:
+                    raise RuntimeError("transient tesseract crash")
+                if pnum == target_pages[0]:
+                    return {"text": [], "conf": [], "left": [], "top": [], "width": [], "height": []}
+                return {
+                    "text": ["Loan", "Principal"],
+                    "conf": ["95", "95"],
+                    "left": [1, 10],
+                    "top": [1, 1],
+                    "width": [8, 10],
+                    "height": [9, 9],
+                }
+
         monkeypatch.setattr(
-            svc.parsing,
-            "render_document_page",
-            lambda _blob, page_num, **_kw: (f"png-{page_num}".encode("ascii"), None),
+            importlib,
+            "import_module",
+            lambda name, *a, **kw: _FakePyTesseract if name == "pytesseract" else orig_import_module(name, *a, **kw),
         )
-
-        def _fake_ocr(png_bytes: bytes) -> tuple[list[OcrBox], str]:
-            pnum = int(png_bytes.decode("ascii").split("-", 1)[1])
-            calls.append(pnum)
-            gate.wait(timeout=5.0)
-            if fail_on_second["enabled"] and len(target_pages) >= 2 and pnum == target_pages[1]:
-                raise RuntimeError("transient tesseract crash")
-            if pnum == target_pages[0]:
-                return [], ""  # zero-box blank page test
-            return [OcrBox(x0=1, y0=1, x1=20, y1=10, text="Loan Principal")], "Loan Principal"
-
-        monkeypatch.setattr(worker_mod, "run_pytesseract_ocr", _fake_ocr)
 
         job1 = svc.enqueue_stage1_ocr(
             "proj-ocr",
@@ -463,8 +506,6 @@ def test_6_and_7_auto_approve_invariance_and_mutual_exclusion(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """auto_approve_ocr skips SEALED waves & settings_modeling_sha256; S1<->S2/3 exclude."""
-    from opendv.service.workflows import _stage1_ocr_worker as worker_mod
-
     svc = _make_service(tmp_path)
     try:
         svc.init_project(ProjectInitReq(project_id="proj-gate", domain_namespace="finance"))
@@ -534,7 +575,18 @@ def test_6_and_7_auto_approve_invariance_and_mutual_exclusion(
         _wait_terminal(svc, "proj-gate", j_block.job_id)
 
         # SEALED-only wave ignores retroactive auto_approve_ocr without opening new wave
-        monkeypatch.setattr(worker_mod, "is_ocr_driver_available", lambda: True)
+        orig_which = shutil.which
+        orig_find_spec = importlib.util.find_spec
+        monkeypatch.setattr(
+            shutil,
+            "which",
+            lambda name, *a, **kw: "/usr/bin/tesseract" if name == "tesseract" else orig_which(name, *a, **kw),
+        )
+        monkeypatch.setattr(
+            importlib.util,
+            "find_spec",
+            lambda name, *a, **kw: object() if name == "pytesseract" else orig_find_spec(name, *a, **kw),
+        )
         view = svc.project_service.get_project_view("proj-gate")
         svc.project_service.commit_changeset(
             ProjectChangeSet(

@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import asyncio
 import json
+import sqlite3
+from collections.abc import Iterator
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -61,7 +63,6 @@ from opendv.service.workflows._harness_factory import (
 )
 from opendv.service.workflows._run_adapters import load_latest_run_state
 from opendv.service.workflows._vault_helpers import load_cegar_result, persist_cegar_result
-from opendv.storage import materialize_duckdb_local as real_materialize_duckdb_local
 from tests.helpers import (
     DeterministicMockHarness,
     InMemoryKeyringBackend,
@@ -850,20 +851,27 @@ async def test_storage_migrate_target_delayed_worker_fenced_stale_lease_epoch(
         built = await svc.build_vault("p-mig", VaultBuildReq(policy="balanced"))
         assert built.status == "COMPLETED"
 
-        def _force_release_mid_materialize(*args: Any, **kwargs: Any) -> Any:
-            resp = real_materialize_duckdb_local(*args, **kwargs)
-            key = (
-                active_job_lease_key("p-mig")
-                if seal
-                else duckdb_write_lease_key("p-mig", "duckdb_local")
-            )
-            svc.force_release_lease("p-mig", lease_key=key, reason="mid-migrate force release")
-            return resp
+        orig_read_text = Path.read_text
+        triggered = {"done": False}
 
-        monkeypatch.setattr(
-            "opendv.service.workflows.storage_svc.materialize_duckdb_local",
-            _force_release_mid_materialize,
-        )
+        def _force_release_on_manifest(self: Path, *args: Any, **kwargs: Any) -> str:
+            if (
+                not triggered["done"]
+                and self.name == "target_manifest.json"
+                and "duckdb_local" in str(self)
+            ):
+                triggered["done"] = True
+                key = (
+                    active_job_lease_key("p-mig")
+                    if seal
+                    else duckdb_write_lease_key("p-mig", "duckdb_local")
+                )
+                svc.force_release_lease(
+                    "p-mig", lease_key=key, reason="mid-migrate force release"
+                )
+            return orig_read_text(self, *args, **kwargs)
+
+        monkeypatch.setattr(Path, "read_text", _force_release_on_manifest)
 
         with pytest.raises(OpenDVError) as exc_mig:
             svc.migrate_target(
@@ -996,43 +1004,114 @@ _ConfigurableVaultHarness = _make_barrier_vault_harness
 _ConfigurableStep4Harness = _make_barrier_step4_harness
 
 
+class _DbAuditObservations:
+    """SQLite-backed view of terminal lease state/event trigger observations."""
+
+    def __init__(self, db_path: Path, project_id: str) -> None:
+        self._db_path = db_path
+        self._project_id = project_id
+
+    def _rows(self) -> list[tuple[str, str, list[str]]]:
+        with sqlite3.connect(self._db_path, timeout=5.0) as conn:
+            rows = conn.execute(
+                "SELECT src, status_or_event, active_keys FROM _test_lease_audit "
+                "WHERE project_id = ? ORDER BY id ASC",
+                (self._project_id,),
+            ).fetchall()
+        return [
+            (str(src), str(ev), [] if not keys else str(keys).split(","))
+            for src, ev, keys in rows
+        ]
+
+    def clear(self) -> None:
+        with sqlite3.connect(self._db_path, timeout=5.0) as conn:
+            conn.execute(
+                "DELETE FROM _test_lease_audit WHERE project_id = ?",
+                (self._project_id,),
+            )
+            conn.commit()
+
+    def __iter__(self) -> Iterator[tuple[str, str, list[str]]]:
+        return iter(self._rows())
+
+    def __len__(self) -> int:
+        return len(self._rows())
+
+
 def _install_terminal_lease_observer(
     monkeypatch: pytest.MonkeyPatch,
     svc: OpenDVService,
     project_id: str,
-) -> list[tuple[str, str, list[str]]]:
-    """Record active lease keys at the exact moment any terminal state/event is written."""
-    observations: list[tuple[str, str, list[str]]] = []
-    terminal_statuses = {"COMPLETED", "HOLD_CHECKPOINTED", "UNCERTIFIED_DRAFT", "FAILED"}
-    terminal_events = {"RUN_COMPLETED", "HOLD_CHECKPOINTED", "RUN_FAILED"}
+) -> _DbAuditObservations:
+    """Install SQLite AFTER triggers to record active leases when terminal rows commit."""
+    _ = monkeypatch
+    from opendv.project.stores._sqlite_ddl import RUNTIME_DDL, rw_transaction
 
-    real_upsert = svc.runtime_store.upsert_run_state
-    real_append = svc.runtime_store.append_run_event
-
-    def _spy_upsert(record: Any) -> Any:
-        if record.project_id == project_id and record.record_kind == "run_state":
-            payload = json.loads(record.payload_json)
-            status = str(payload.get("status", ""))
-            if status in terminal_statuses:
-                lease_keys = [
-                    lease.lease_key
-                    for lease in svc.runtime_store.list_active_leases(project_id=project_id)
-                ]
-                observations.append(("run_state", status, lease_keys))
-        return real_upsert(record)
-
-    def _spy_append(pid: str, event: Any) -> Any:
-        if pid == project_id and event.event_type in terminal_events:
-            lease_keys = [
-                lease.lease_key
-                for lease in svc.runtime_store.list_active_leases(project_id=pid)
-            ]
-            observations.append(("run_event", event.event_type, lease_keys))
-        return real_append(pid, event)
-
-    monkeypatch.setattr(svc.runtime_store, "upsert_run_state", _spy_upsert)
-    monkeypatch.setattr(svc.runtime_store, "append_run_event", _spy_append)
-    return observations
+    db_path = svc.runtime_store.db_path
+    with rw_transaction(
+        db_path, stop_roots=svc.runtime_store.stop_roots, init_ddl=RUNTIME_DDL
+    ) as conn:
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS _test_lease_audit (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                project_id TEXT NOT NULL,
+                src TEXT NOT NULL,
+                status_or_event TEXT NOT NULL,
+                active_keys TEXT NOT NULL
+            )
+            """
+        )
+        conn.execute("DELETE FROM _test_lease_audit WHERE project_id = ?", (project_id,))
+        conn.execute("DROP TRIGGER IF EXISTS _trg_audit_run_state_ins")
+        conn.execute("DROP TRIGGER IF EXISTS _trg_audit_run_state_upd")
+        conn.execute("DROP TRIGGER IF EXISTS _trg_audit_run_event_ins")
+        for trg_name, op in (
+            ("_trg_audit_run_state_ins", "INSERT"),
+            ("_trg_audit_run_state_upd", "UPDATE"),
+        ):
+            conn.execute(
+                f"""
+                CREATE TRIGGER {trg_name}
+                AFTER {op} ON run_state_records
+                WHEN NEW.record_kind = 'run_state'
+                  AND json_extract(NEW.payload_json, '$.status') IN (
+                      'COMPLETED', 'HOLD_CHECKPOINTED', 'UNCERTIFIED_DRAFT', 'FAILED'
+                  )
+                BEGIN
+                  INSERT INTO _test_lease_audit (project_id, src, status_or_event, active_keys)
+                  VALUES (
+                    NEW.project_id,
+                    'run_state',
+                    json_extract(NEW.payload_json, '$.status'),
+                    COALESCE(
+                        (SELECT GROUP_CONCAT(lease_key, ',') FROM leases WHERE project_id = NEW.project_id),
+                        ''
+                    )
+                  );
+                END
+                """
+            )
+        conn.execute(
+            """
+            CREATE TRIGGER _trg_audit_run_event_ins
+            AFTER INSERT ON run_events
+            WHEN NEW.event_type IN ('RUN_COMPLETED', 'HOLD_CHECKPOINTED', 'RUN_FAILED')
+            BEGIN
+              INSERT INTO _test_lease_audit (project_id, src, status_or_event, active_keys)
+              VALUES (
+                NEW.project_id,
+                'run_event',
+                NEW.event_type,
+                COALESCE(
+                    (SELECT GROUP_CONCAT(lease_key, ',') FROM leases WHERE project_id = NEW.project_id),
+                    ''
+                )
+              );
+            END
+            """
+        )
+    return _DbAuditObservations(db_path, project_id)
 
 
 @pytest.mark.asyncio

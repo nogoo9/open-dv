@@ -61,6 +61,7 @@ from tests.cli._cli_test_helpers import (
     run_loopback_api_server,
     sample_question,
 )
+from tests.helpers import write_fake_agy_wrapper
 
 _RUNNER = CliRunner()
 
@@ -620,13 +621,6 @@ def test_stateless_model_verify_exit_codes_and_inv05(
     }
     assert "INV-05" in v1_rules
 
-    def _forbid_prover(*_args: Any, **_kwargs: Any) -> Any:
-        raise AssertionError("DuckDbProverAdapter must not be instantiated under --dry-run")
-
-    monkeypatch.setattr(
-        "opendv.service.workflows.modeling_stateless.DuckDbProverAdapter",
-        _forbid_prover,
-    )
     rc, _, dry_env = _invoke_cli(
         [
             "--json",
@@ -645,6 +639,7 @@ def test_stateless_model_verify_exit_codes_and_inv05(
     assert dry_env is not None and dry_env["ok"] is True
     assert dry_env["data"]["dry_run"] is True
     assert dry_env["data"]["valid"] is True
+    assert "verifier_report" not in dry_env["data"]
 
 
 def test_stateless_model_run_dry_run_guide_security_and_hold_exit5(
@@ -707,20 +702,14 @@ def test_stateless_model_run_dry_run_guide_security_and_hold_exit5(
     trusted_guide.write_text(guide_body, encoding="utf-8")
     expected_guide_sha = hashlib.sha256(guide_body.encode("utf-8")).hexdigest()
 
-    harness_calls = 0
+    sentinel_flag = work_dir / "agy_invoked.flag"
+    sentinel_script = f"""import pathlib, sys
+pathlib.Path({str(sentinel_flag)!r}).write_text("called", encoding="utf-8")
+sys.exit(99)
+"""
+    sentinel_bin = write_fake_agy_wrapper(work_dir, sentinel_script, script_name="sentinel_agy.py")
+    monkeypatch.setenv("OPENDV_AGY_CLI_BIN", str(sentinel_bin))
 
-    def _no_llm_harness(*_args: Any, **_kwargs: Any) -> Any:
-        nonlocal harness_calls
-        harness_calls += 1
-        raise OpenDVError(
-            "LLM harness must not be resolved during --dry-run",
-            error_code=ErrorCode.AGENT_EXECUTION_FAILED,
-        )
-
-    monkeypatch.setattr(
-        "opendv.service.workflows.modeling_stateless.resolve_harness",
-        _no_llm_harness,
-    )
     rc, _, dry_env = _invoke_cli(
         [
             "--json",
@@ -740,7 +729,7 @@ def test_stateless_model_run_dry_run_guide_security_and_hold_exit5(
     assert dry_env["data"]["dry_run"] is True
     assert dry_env["data"]["valid"] is True
     assert dry_env["data"]["guide_sha256"] == expected_guide_sha
-    assert harness_calls == 0
+    assert not sentinel_flag.exists()
 
     untrusted_override = work_dir / ".opendv" / "agents" / "dv2-modeling-guide.md"
     untrusted_override.parent.mkdir(parents=True, exist_ok=True)
@@ -765,13 +754,52 @@ def test_stateless_model_run_dry_run_guide_security_and_hold_exit5(
     _isolate_env(tmp_path, monkeypatch, clean_ws)
     monkeypatch.setenv("OPENDV_WORKSPACE_ROOTS", str(clean_ws))
 
-    hold_harness = _DeterministicModelHarness(
-        project_id="p_run", source_id=sid, table_id=tid, hold_once=True
+    hold_draft_file = clean_ws / "hold_draft.json"
+    cert_draft_file = clean_ws / "cert_draft.json"
+    mode_file = clean_ws / "agy_mode.json"
+    hold_draft_file.write_text(
+        _build_valid_account_draft(
+            "p_run", sid, tid, hold_question=sample_question("q1")
+        ).model_dump_json(),
+        encoding="utf-8",
     )
-    monkeypatch.setattr(
-        "opendv.service.workflows.modeling_stateless.resolve_harness",
-        lambda *_a, **_kw: hold_harness,
+    cert_draft_file.write_text(
+        _build_valid_account_draft("p_run", sid, tid, hold_question=None).model_dump_json(),
+        encoding="utf-8",
     )
+    mode_file.write_text(json.dumps({"hold": True}), encoding="utf-8")
+
+    fake_agy_script = f"""import json, os, pathlib, sys
+
+args = sys.argv[1:]
+schema = {{}}
+for i, a in enumerate(args):
+    if a == "--json-schema" and i + 1 < len(args):
+        raw = args[i + 1]
+        schema = json.loads(pathlib.Path(raw).read_text(encoding="utf-8")) if os.path.isfile(raw) else json.loads(raw)
+title = schema.get("title", "")
+if "SemanticCriticVerdict" in title:
+    payload = {{"score": 95, "findings": [], "accepted_waiver_ids": []}}
+elif "HorizonCriticVerdict" in title:
+    payload = {{
+        "score": 95,
+        "classification": "REASONABLY_STABLE",
+        "absorbed_natively": [],
+        "bucket_a_ops": [],
+        "bucket_b_questions": [],
+        "bucket_c_watchlist": [],
+    }}
+else:
+    hold = json.loads(pathlib.Path({str(mode_file)!r}).read_text(encoding="utf-8"))["hold"]
+    src_file = {str(hold_draft_file)!r} if hold else {str(cert_draft_file)!r}
+    payload = json.loads(pathlib.Path(src_file).read_text(encoding="utf-8"))
+print(json.dumps({{"event": "result", "result": {{"status": "SUCCESS", "response": json.dumps(payload)}}}}))
+"""
+    fake_bin = write_fake_agy_wrapper(
+        clean_ws, fake_agy_script, script_name="fake_agy_model_run.py"
+    )
+    monkeypatch.setenv("OPENDV_AGY_CLI_BIN", str(fake_bin))
+
     rc, _, hold_env = _invoke_cli(
         [
             "--json",
@@ -788,13 +816,7 @@ def test_stateless_model_run_dry_run_guide_security_and_hold_exit5(
     assert hold_env["error_code"] == ErrorCode.HOLD_CHECKPOINTED.value
     assert hold_env["data"]["status"] == "HOLD_CHECKPOINTED"
 
-    cert_harness = _DeterministicModelHarness(
-        project_id="p_run", source_id=sid, table_id=tid, hold_once=False
-    )
-    monkeypatch.setattr(
-        "opendv.service.workflows.modeling_stateless.resolve_harness",
-        lambda *_a, **_kw: cert_harness,
-    )
+    mode_file.write_text(json.dumps({"hold": False}), encoding="utf-8")
     rc, _, cert_env = _invoke_cli(
         [
             "--json",

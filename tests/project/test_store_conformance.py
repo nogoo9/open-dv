@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import errno
 import hashlib
 import os
 import sqlite3
@@ -172,36 +173,58 @@ def test_ro_reads_never_create_db_and_recover_unrecovered_wal(
     assert view.domain_namespace == "wal_recovered"
 
     # Simulated ?mode=ro SQLITE_CANTOPEN triggers recover_wal_readonly -> UNSAFE_WAL_FILESYSTEM
-    from opendv.project.stores import _sqlite_ddl
+    from opendv.project._os import proc_fs
 
-    def _cantopen_conn(*_args: Any, **_kwargs: Any) -> sqlite3.Connection:
-        err = sqlite3.OperationalError("unable to open database file")
-        err.sqlite_errorcode = 14
-        raise err
+    orig_connect = sqlite3.connect
 
-    monkeypatch.setattr(_sqlite_ddl, "open_sqlite_conn", _cantopen_conn)
-    monkeypatch.setattr(
-        _sqlite_ddl,
-        "check_wal_filesystem_safe",
-        lambda _p: (_ for _ in ()).throw(
-            OpenDVError("unsafe", error_code=ErrorCode.UNSAFE_WAL_FILESYSTEM)
-        ),
-    )
+    def _cantopen_ro_connect(target: object, *args: Any, **kwargs: Any) -> sqlite3.Connection:
+        if kwargs.get("uri") and "proj-wal" in str(target):
+            err = sqlite3.OperationalError("unable to open database file")
+            err.sqlite_errorcode = 14
+            raise err
+        return orig_connect(target, *args, **kwargs)  # type: ignore[call-overload]
+
+    monkeypatch.setattr("sqlite3.connect", _cantopen_ro_connect)
+    if sys.platform == "win32":
+        orig_k32 = proc_fs._KERNEL32
+
+        class _RemoteDriveKernel32:
+            def GetDriveTypeW(self, _root: object) -> int:  # noqa: N802
+                return 4  # DRIVE_REMOTE
+
+            def __getattr__(self, name: str) -> object:
+                return getattr(orig_k32, name)
+
+        monkeypatch.setattr(proc_fs, "_KERNEL32", _RemoteDriveKernel32())
+    else:
+        orig_read_text = Path.read_text
+
+        def _nfs_mounts(self: Path, *args: Any, **kwargs: Any) -> str:
+            if str(self) == "/proc/mounts":
+                return "nfs-server:/exports / nfs rw 0 0\n"
+            return orig_read_text(self, *args, **kwargs)
+
+        monkeypatch.setattr(Path, "read_text", _nfs_mounts)
+
     with pytest.raises(OpenDVError) as exc_wal:
         proj_store.get_project_view("proj-wal")
     assert exc_wal.value.error_code == ErrorCode.UNSAFE_WAL_FILESYSTEM
 
     # Unwritable WAL recovery (PermissionError on RW checkpoint open) -> INTERNAL_SERVER_ERROR
-    monkeypatch.setattr(_sqlite_ddl, "check_wal_filesystem_safe", lambda p: Path(p))
+    monkeypatch.undo()
 
     def _cantopen_ro_then_perm_rw(
-        db: Path, *, read_only: bool, ensure_wal: bool = False
+        target: object, *args: Any, **kwargs: Any
     ) -> sqlite3.Connection:
-        if read_only:
-            return _cantopen_conn(db)
-        raise PermissionError("read-only filesystem")
+        if "proj-wal" in str(target):
+            if kwargs.get("uri"):
+                err = sqlite3.OperationalError("unable to open database file")
+                err.sqlite_errorcode = 14
+                raise err
+            raise PermissionError("read-only filesystem")
+        return orig_connect(target, *args, **kwargs)  # type: ignore[call-overload]
 
-    monkeypatch.setattr(_sqlite_ddl, "open_sqlite_conn", _cantopen_ro_then_perm_rw)
+    monkeypatch.setattr("sqlite3.connect", _cantopen_ro_then_perm_rw)
     with pytest.raises(OpenDVError) as exc_perm:
         proj_store.get_project_view("proj-wal")
     assert exc_perm.value.error_code == ErrorCode.INTERNAL_SERVER_ERROR
@@ -516,18 +539,14 @@ def test_replace_project_swap_and_rollback(tmp_path: Path, monkeypatch: pytest.M
     assert v2.lease_fence_epoch == 1
 
     # Simulated failure on staging -> target swap rolls back .backup-replace-* cleanly
-    from opendv.project.stores import sqlite as sqlite_mod
+    orig_replace = os.replace
 
-    call_num = 0
+    def _fail_second_swap(src: Any, dst: Any) -> None:
+        if Path(src).name.startswith(".staging-") and Path(dst).name == "proj-rep":
+            raise OSError(errno.EXDEV, "simulated rename failure")
+        orig_replace(src, dst)
 
-    def _fail_second_swap(src: Path, dst: Path, *args: Any, **kwargs: Any) -> None:
-        nonlocal call_num
-        call_num += 1
-        if call_num == 2:
-            raise OSError("simulated rename failure")
-        replace_with_retry(src, dst, *args, **kwargs)
-
-    monkeypatch.setattr(sqlite_mod, "replace_with_retry", _fail_second_swap, raising=False)
+    monkeypatch.setattr(os, "replace", _fail_second_swap)
     with pytest.raises(OSError, match="simulated rename failure"):
         store.replace_project(
             "proj-rep",
@@ -593,14 +612,16 @@ def test_delete_corrupt_busy_diagnostics_and_verify_integrity(
     assert not (store.projects_root / "proj-bad").exists()
 
     # SQLITE_BUSY must NEVER be treated as corrupt even when allow_corrupt=True
-    from opendv.project.stores import _sqlite_lifecycle
+    orig_connect = sqlite3.connect
 
-    def _busy_open(*_args: Any, **_kwargs: Any) -> sqlite3.Connection:
-        err = sqlite3.OperationalError("database is locked")
-        err.sqlite_errorcode = 5
-        raise err
+    def _busy_open(target: object, *args: Any, **kwargs: Any) -> sqlite3.Connection:
+        if "proj-ok" in str(target):
+            err = sqlite3.OperationalError("database is locked")
+            err.sqlite_errorcode = 5
+            raise err
+        return orig_connect(target, *args, **kwargs)  # type: ignore[call-overload]
 
-    monkeypatch.setattr(_sqlite_lifecycle, "open_sqlite_conn", _busy_open)
+    monkeypatch.setattr("sqlite3.connect", _busy_open)
     with pytest.raises(OpenDVError) as exc_busy:
         store.mark_deleting_and_remove("proj-ok", allow_corrupt=True)
     assert exc_busy.value.error_code == ErrorCode.PROJECT_JOB_ACTIVE
@@ -710,13 +731,42 @@ def test_runtime_store_leases_signals_events_pruning_and_purge(
     assert any(l.lease_key == "active_job_lease:proj-foreign" for l in rt.list_active_leases())
 
     # Same-host INACCESSIBLE probe stays TTL-governed; DEAD probe allows reclaim
-    from opendv.project.stores import _runtime_queries
+    from opendv.project._os import proc_fs
 
-    monkeypatch.setattr(
-        _runtime_queries,
-        "probe_process_liveness",
-        lambda _p, _t=None: (ProcessLiveness.INACCESSIBLE, 0),
-    )
+    inacc_pid = 888_888
+    with sqlite3.connect(os.fspath(rt.db_path)) as rt_conn:
+        rt_conn.execute(
+            "UPDATE leases SET holder_pid = ? WHERE lease_key = 'active_job_lease:proj-rt'",
+            (inacc_pid,),
+        )
+        rt_conn.commit()
+
+    if sys.platform == "win32":
+        orig_k32 = proc_fs._KERNEL32
+
+        class _InaccessibleKernel32:
+            def OpenProcess(self, access: object, inherit: object, probe_pid: int) -> int:  # noqa: N802
+                import ctypes
+
+                if int(probe_pid) == inacc_pid:
+                    ctypes.set_last_error(5)  # ERROR_ACCESS_DENIED
+                    return 0
+                return int(orig_k32.OpenProcess(access, inherit, probe_pid))
+
+            def __getattr__(self, name: str) -> object:
+                return getattr(orig_k32, name)
+
+        monkeypatch.setattr(proc_fs, "_KERNEL32", _InaccessibleKernel32())
+    else:
+        orig_read_text = Path.read_text
+
+        def _eperm_read_text(self: Path, *args: Any, **kwargs: Any) -> str:
+            if str(self) == f"/proc/{inacc_pid}/stat":
+                raise PermissionError("EPERM")
+            return orig_read_text(self, *args, **kwargs)
+
+        monkeypatch.setattr(Path, "read_text", _eperm_read_text)
+
     with pytest.raises(OpenDVError):
         rt.claim_lease(
             "proj-rt",
@@ -729,12 +779,17 @@ def test_runtime_store_leases_signals_events_pruning_and_purge(
             host_id=host_a,
             ttl_seconds=60,
         )
+    monkeypatch.undo()
 
-    monkeypatch.setattr(
-        _runtime_queries,
-        "probe_process_liveness",
-        lambda _p, _t=None: (ProcessLiveness.DEAD, 0),
-    )
+    dead_proc = subprocess.Popen([sys.executable, "-c", "pass"])
+    dead_proc.wait(timeout=10)
+    with sqlite3.connect(os.fspath(rt.db_path)) as rt_conn:
+        rt_conn.execute(
+            "UPDATE leases SET holder_pid = ? WHERE lease_key = 'active_job_lease:proj-rt'",
+            (dead_proc.pid,),
+        )
+        rt_conn.commit()
+
     reclaimed = rt.claim_lease(
         "proj-rt",
         lease_key="active_job_lease:proj-rt",
@@ -747,7 +802,6 @@ def test_runtime_store_leases_signals_events_pruning_and_purge(
         ttl_seconds=60,
     )
     assert reclaimed.holder_run_id == "run-2"
-    monkeypatch.undo()
 
     # renew_lease: fail-closed on missing, mismatch, or expired
     renewed = rt.renew_lease(

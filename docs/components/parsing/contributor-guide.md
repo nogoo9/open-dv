@@ -118,8 +118,8 @@ Every `.py` module below stays strictly under `5,000` `cl100k_base` tokens (`D16
 ## 5. Local Verification & PR Checklist
 
 ```bash
-# 1. Parsing unit, containment, redaction, E2E & CLI/MCP tests (non-live)
-uv run pytest tests/parsing/ tests/parsing/e2e/ tests/cli/ tests/parity/ -m "not live_provider" -o addopts="" -rs -q
+# 1. Parsing unit, containment, redaction & CLI/MCP tests (non-live)
+uv run pytest tests/parsing/ tests/cli/ tests/parity/ -m "not live_provider" -o addopts="" -rs -q
 
 # 2. Architecture DAG, D16 (<5k tokens), clone detection, T14 & doc sync gates
 uv run pytest tests/architecture/ tests/docs/ -m "not live_provider" -o addopts="" -rs -q

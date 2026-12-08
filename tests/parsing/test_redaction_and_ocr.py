@@ -122,15 +122,17 @@ def test_render_dpi_and_40mp_pixel_preflight(
         assert res_150.dpi == 150
 
         # 2500*2500*(300/72)^2 ~= 108.5M > 40,000,000 fails in preflight before render
-        pdf_parser = engine.registry.get_parser("pdf")
+        from liteparse import LiteParse
+
         seen_screenshots: list[bool] = []
-        orig_run = pdf_parser._run_liteparse  # type: ignore[attr-defined]
+        orig_parse = LiteParse.parse
 
-        def _spy_run(*args: Any, **kwargs: Any) -> Any:
-            seen_screenshots.append(bool(kwargs.get("extract_screenshots", False)))
-            return orig_run(*args, **kwargs)
+        def _spy_parse(self: Any, *args: Any, **kwargs: Any) -> Any:
+            res = orig_parse(self, *args, **kwargs)
+            seen_screenshots.append(bool(getattr(res, "screenshots", None)))
+            return res
 
-        monkeypatch.setattr(pdf_parser, "_run_liteparse", _spy_run)
+        monkeypatch.setattr("liteparse.LiteParse.parse", _spy_parse)
         with pytest.raises(OpenDVError) as exc_px:
             engine.render_page(blob, 1, ParseOptions(dpi=300))
         assert exc_px.value.error_code == ErrorCode.ARCHIVE_SIZE_LIMIT_EXCEEDED
@@ -242,19 +244,29 @@ def test_span_based_multi_token_pii_alignment_and_fail_closed_blocking(
 
         # If parser returns empty word_boxes on a PII page -> fail closed UNREDACTED_SCAN_BLOCKED
         pdf_parser = engine.registry.get_parser("pdf")
-        orig_render = pdf_parser.render_page
 
-        def _strip_boxes(b: SourceBlob, pg: int, opts: ParseOptions) -> Any:
-            buf = orig_render(b, pg, opts)
-            return types.SimpleNamespace(
-                png_bytes=buf.png_bytes,
-                width_px=buf.width_px,
-                height_px=buf.height_px,
-                dpi=buf.dpi,
-                word_boxes=(),
-            )
+        class _EmptyBoxesPdfParser:
+            parser_id = pdf_parser.parser_id
+            parser_version = pdf_parser.parser_version
+            supports_render = pdf_parser.supports_render
 
-        monkeypatch.setattr(pdf_parser, "render_page", _strip_boxes)
+            def inspect(self, b: SourceBlob, opts: ParseOptions) -> Any:
+                return pdf_parser.inspect(b, opts)
+
+            def parse(self, b: SourceBlob, opts: ParseOptions) -> Any:
+                return pdf_parser.parse(b, opts)
+
+            def render_page(self, b: SourceBlob, pg: int, opts: ParseOptions) -> Any:
+                buf = pdf_parser.render_page(b, pg, opts)
+                return types.SimpleNamespace(
+                    png_bytes=buf.png_bytes,
+                    width_px=buf.width_px,
+                    height_px=buf.height_px,
+                    dpi=buf.dpi,
+                    word_boxes=(),
+                )
+
+        engine.registry.register_parser("pdf", _EmptyBoxesPdfParser())
         with pytest.raises(OpenDVError) as exc_miss:
             engine.render_page(blob, 1, ParseOptions(dpi=150), sink_class="MODEL_EGRESS")
         assert exc_miss.value.error_code == ErrorCode.UNREDACTED_SCAN_BLOCKED
@@ -566,20 +578,30 @@ def test_bordered_pdf_table_and_headerless_aba_redaction_across_all_surfaces(
     # 5. Fail-closed UNREDACTED_SCAN_BLOCKED if table ABA token cannot align to a word box
     local_engine = ParsingEngine()
     local_pdf_parser = local_engine.registry.get_parser("pdf")
-    orig_render = local_pdf_parser.render_page
 
-    def _drop_aba_word_box(b: SourceBlob, pg: int, opts: ParseOptions) -> Any:
-        buf = orig_render(b, pg, opts)
-        filtered = tuple(wb for wb in buf.word_boxes if "021000021" not in wb.text)
-        return types.SimpleNamespace(
-            png_bytes=buf.png_bytes,
-            width_px=buf.width_px,
-            height_px=buf.height_px,
-            dpi=buf.dpi,
-            word_boxes=filtered,
-        )
+    class _DropAbaWordBoxPdfParser:
+        parser_id = local_pdf_parser.parser_id
+        parser_version = local_pdf_parser.parser_version
+        supports_render = local_pdf_parser.supports_render
 
-    monkeypatch.setattr(local_pdf_parser, "render_page", _drop_aba_word_box)
+        def inspect(self, b: SourceBlob, opts: ParseOptions) -> Any:
+            return local_pdf_parser.inspect(b, opts)
+
+        def parse(self, b: SourceBlob, opts: ParseOptions) -> Any:
+            return local_pdf_parser.parse(b, opts)
+
+        def render_page(self, b: SourceBlob, pg: int, opts: ParseOptions) -> Any:
+            buf = local_pdf_parser.render_page(b, pg, opts)
+            filtered = tuple(wb for wb in buf.word_boxes if "021000021" not in wb.text)
+            return types.SimpleNamespace(
+                png_bytes=buf.png_bytes,
+                width_px=buf.width_px,
+                height_px=buf.height_px,
+                dpi=buf.dpi,
+                word_boxes=filtered,
+            )
+
+    local_engine.registry.register_parser("pdf", _DropAbaWordBoxPdfParser())
     with SourceBlob.from_path(bordered_pdf) as blob:
         with pytest.raises(OpenDVError) as exc_unaligned:
             local_engine.render_page(

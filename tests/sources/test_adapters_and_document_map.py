@@ -5,8 +5,10 @@ from __future__ import annotations
 import hashlib
 import importlib.util
 import io
+import sqlite3
 import struct
 import sys
+import threading
 import time
 import zipfile
 from collections.abc import Mapping, Sequence
@@ -144,7 +146,9 @@ def test_profile_real_parquet_and_csvs() -> None:
         assert csv_prof.tables[0].row_count_est == expected_rows
 
 
-def test_profile_xlsx_via_openpyxl_and_timeout_guard(tmp_path: Path) -> None:
+def test_profile_xlsx_via_openpyxl_and_timeout_guard(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """UAT-S2-02: Profile multi-sheet .xlsx via openpyxl and enforce threadpool timeout."""
     wb_path = tmp_path / "custody_fees.xlsx"
     wb = openpyxl.Workbook()
@@ -171,14 +175,27 @@ def test_profile_xlsx_via_openpyxl_and_timeout_guard(tmp_path: Path) -> None:
     page = preview_table("src_xlsx", "xlsx", str(wb_path), "fee_tiers")
     assert all(row[3] == "<MASKED_PII>" for row in page.rows)
 
-    def _slow_extract(*args: object, **kwargs: object) -> list[object]:
-        time.sleep(2.5)
-        return []
+    slow_db = tmp_path / "slow.sqlite"
+    with sqlite3.connect(slow_db) as con:
+        con.execute("CREATE TABLE items (id INTEGER PRIMARY KEY)")
+        con.execute("INSERT INTO items VALUES (1)")
+        con.commit()
 
-    with patch("opendv.sources.profiler.extract_structured_source", side_effect=_slow_extract):
+    orig_connect = sqlite3.connect
+    cancel_ev = threading.Event()
+
+    def _slow_connect(db_arg: object, *args: Any, **kwargs: Any) -> sqlite3.Connection:
+        if "slow.sqlite" in str(db_arg):
+            cancel_ev.wait(timeout=2.5)
+        return orig_connect(db_arg, *args, **kwargs)  # type: ignore[call-overload]
+
+    monkeypatch.setattr("sqlite3.connect", _slow_connect)
+    try:
         with pytest.raises(OpenDVError) as exc_info:
-            profile_source("src_slow", "csv", str(wb_path), profile_timeout_seconds=1)
+            profile_source("src_slow", "sqlite", str(slow_db), profile_timeout_seconds=1)
         assert exc_info.value.error_code == ErrorCode.INTERNAL_SERVER_ERROR
+    finally:
+        cancel_ev.set()
 
 
 def test_databricks_ssrf_cidrs_redirects_driver_missing_and_pii_tags() -> None:

@@ -611,10 +611,69 @@ def test_cli_mode2_domain_mode_sidecar_and_glossary_wait_in_process_and_remote(
     assert r_att.exit_code == 0, r_att.stdout
 
     # 3. `ontology construct --project --wait` pauses at HOLD_CHECKPOINTED (exit 5),
-    # then `ontology glossary --project ... --action approve --wait` finishes Phase B!
-    svc = OpenDVService(ws, state_dir=state_dir / "opendv", harness=_CliMockGlossaryHarness())
-    # Re-create clean service sharing same workspace + state_dir for remote server parity
-    monkeypatch.setattr("opendv.cli._client.CliClient.service", lambda self: svc)
+    # then `ontology glossary --project ... --action approve --wait` finishes Phase B via real AgyCliHarness!
+    from tests.helpers import write_fake_agy_wrapper
+
+    fake_agy_script = '''import json, os, sys
+
+args = sys.argv[1:]
+schema = {}
+prompt = ""
+for i, a in enumerate(args):
+    if a == "--json-schema" and i + 1 < len(args):
+        raw_arg = args[i + 1]
+        if os.path.isfile(raw_arg):
+            with open(raw_arg, encoding="utf-8") as fh:
+                schema = json.load(fh)
+        else:
+            schema = json.loads(raw_arg)
+    elif a.startswith("--print="):
+        prompt = a[len("--print="):]
+if not prompt and not sys.stdin.isatty():
+    prompt = sys.stdin.read()
+title = schema.get("title", "")
+if "BootstrapDraftOutput" in title:
+    payload = {
+        "terms": [
+            {
+                "term_id": "widget",
+                "label": "Widget",
+                "definition": "Manufactured widget entity.",
+                "kind": "entity",
+                "aliases": ["widget_id", "widgets"],
+            }
+        ]
+    }
+elif "TableRerankResult" in title:
+    assignments = []
+    for ln in prompt.splitlines():
+        s = ln.strip()
+        if s.startswith("{"):
+            obj = json.loads(s)
+            for col_item in obj.get("columns", []):
+                assignments.append(
+                    {
+                        "column_name": col_item["column_name"],
+                        "table_id": col_item.get("table_id") or "t",
+                        "signature_id": col_item.get("signature_id"),
+                        "selected_index": None,
+                        "abstain": True,
+                        "confidence": 0.0,
+                        "rationale": "Deterministic rerank abstain",
+                    }
+                )
+    payload = {"assignments": assignments}
+else:
+    payload = {
+        "proposed_ops": [],
+        "clarification_questions": [],
+        "staged_candidate_ids": [],
+        "summary": "Done",
+    }
+print(json.dumps({"event": "result", "result": {"status": "SUCCESS", "response": json.dumps(payload)}}))
+'''
+    fake_bin = write_fake_agy_wrapper(ws, fake_agy_script, script_name="fake_agy_cli_g.py")
+    monkeypatch.setenv("OPENDV_AGY_CLI_BIN", str(fake_bin))
 
     r_con = runner.invoke(
         app,
@@ -627,7 +686,11 @@ def test_cli_mode2_domain_mode_sidecar_and_glossary_wait_in_process_and_remote(
 
     from opendv.service._glossary_store import get_staged_glossary_draft
 
-    staged = get_staged_glossary_draft(svc.project_service, "cli-g")
+    svc_check = OpenDVService(ws, state_dir=state_dir / "opendv")
+    try:
+        staged = get_staged_glossary_draft(svc_check.project_service, "cli-g")
+    finally:
+        svc_check.close()
     assert staged is not None
     sha1 = staged.draft_sha256
 
@@ -862,8 +925,12 @@ def test_cli_mode2_domain_mode_sidecar_and_glossary_wait_in_process_and_remote(
     v3_sha = app_bundle_data["pinned_revision"]["glossary_sha256"]
 
     # 6. Remote `--action confirm` sends `If-Match` and transitions `imported_unverified` -> `local_steward_pinned`
-    bun_path, _ = svc.export_bundle("cli-g", output_path=ws / "cli-g.opendv.zip")
-    svc.import_bundle(bun_path, conflict="rename")
+    svc_exp = OpenDVService(ws, state_dir=state_dir / "opendv")
+    try:
+        bun_path, _ = svc_exp.export_bundle("cli-g", output_path=ws / "cli-g.opendv.zip")
+        svc_exp.import_bundle(bun_path, conflict="rename")
+    finally:
+        svc_exp.close()
     svc_confirm_remote = OpenDVService(
         ws, state_dir=state_dir / "opendv", harness=_CliMockGlossaryHarness()
     )

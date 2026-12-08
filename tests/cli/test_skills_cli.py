@@ -104,23 +104,22 @@ def test_cli_skills_list_and_export(tmp_path: Path, monkeypatch: pytest.MonkeyPa
 def test_cli_skills_export_rejects_symlink_destination(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Export refuses symlinked destinations cleanly."""
+    """Export refuses symlinked/junction destinations cleanly."""
+    from tests.helpers import create_dir_link
+
+    _ = monkeypatch
     real_target = tmp_path / "real_dir"
     real_target.mkdir()
     link_dir = tmp_path / "link_dir"
+    create_dir_link(link_dir, real_target)
     try:
-        os.symlink(real_target, link_dir, target_is_directory=True)
-    except OSError:
-        monkeypatch.setattr(
-            "opendv.service.bundles.zip_guard._is_reparse_or_symlink",
-            lambda p: p.name == "link_dir",
-        )
-        link_dir.mkdir()
-
-    runner = CliRunner()
-    res = runner.invoke(app, ["--json", "skills", "export", "--dir", str(link_dir)])
-    assert res.exit_code != 0
-    assert json.loads(res.output)["ok"] is False
+        runner = CliRunner()
+        res = runner.invoke(app, ["--json", "skills", "export", "--dir", str(link_dir)])
+        assert res.exit_code != 0
+        assert json.loads(res.output)["ok"] is False
+    finally:
+        if link_dir.exists():
+            link_dir.rmdir()
 
 
 def test_mcp_skills_resources_and_fail_closed_reads(

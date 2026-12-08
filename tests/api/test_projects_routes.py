@@ -6,6 +6,7 @@ import asyncio
 import io
 import json
 import sqlite3
+import tempfile
 import zipfile
 from pathlib import Path
 from typing import Any
@@ -317,32 +318,25 @@ def test_lifespan_closes_service_and_openapi_export(
     ws = tmp_path / "ws"
     ws.mkdir(parents=True, exist_ok=True)
     svc = OpenDVService(ws, state_dir=tmp_path / "state")
-    close_calls = 0
-    orig_close = svc.close
-
-    def _spy_close() -> None:
-        nonlocal close_calls
-        close_calls += 1
-        orig_close()
-
-    monkeypatch.setattr(svc, "close", _spy_close)
+    assert svc.stage1_queue._shutting_down is False
     app = create_app(svc)
     with TestClient(app) as tc:
         assert tc.get("/api/v1/health").status_code == 200
-    assert close_calls == 1
+    assert svc.stage1_queue._shutting_down is True
 
-    cls_closes = 0
-    orig_cls_close = OpenDVService.close
+    created_dirs: list[str] = []
+    orig_tempdir = tempfile.TemporaryDirectory
 
-    def _cls_spy(self: OpenDVService) -> None:
-        nonlocal cls_closes
-        cls_closes += 1
-        orig_cls_close(self)
+    class _TrackingTempDir(orig_tempdir):  # type: ignore[misc]
+        def __init__(self, *args: Any, **kwargs: Any) -> None:
+            super().__init__(*args, **kwargs)
+            created_dirs.append(self.name)
 
-    monkeypatch.setattr(OpenDVService, "close", _cls_spy)
+    monkeypatch.setattr(tempfile, "TemporaryDirectory", _TrackingTempDir)
     schema = export_openapi_schema()
     assert "paths" in schema
-    assert cls_closes == 1
+    assert len(created_dirs) == 1
+    assert not Path(created_dirs[0]).exists()
 
 
 def test_m3_caveat_corrupt_settings_json_and_rename_manifest_without_duckdb(

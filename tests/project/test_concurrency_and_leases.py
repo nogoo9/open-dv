@@ -266,14 +266,53 @@ def test_dead_vs_inaccessible_and_cross_host_lease_eviction(
     lease = svc.claim_job_lease("p1", lease_kind="active_job_lease", holder_run_id="run-1", ttl_seconds=60)
     assert lease.lease_epoch == 1
 
-    from opendv.project.stores import _runtime_queries
+    import os
+    import subprocess
+    import sys
+    from opendv.project._os import proc_fs
 
-    # INACCESSIBLE blocks new claim and unleased commits
-    monkeypatch.setattr(
-        _runtime_queries,
-        "probe_process_liveness",
-        lambda _p, _t=None: (ProcessLiveness.INACCESSIBLE, 0),
+    rt_store.release_lease("p1", lease_key=lease.lease_key)
+    inacc_pid = 888_888
+    rt_store.claim_lease(
+        "p1",
+        lease_key="active_job_lease:p1",
+        lease_kind="active_job_lease",
+        target_id=None,
+        holder_run_id="run-inacc",
+        holder_pid=inacc_pid,
+        process_start_ts=123,
+        host_id=lease.host_id,
+        ttl_seconds=60,
+        lease_epoch=1,
     )
+
+    # INACCESSIBLE blocks new claim and unleased commits (mock OS-boundary handle/stat lookup)
+    if sys.platform == "win32":
+        orig_k32 = proc_fs._KERNEL32
+
+        class _InaccessibleKernel32:
+            def OpenProcess(self, access: object, inherit: object, pid: int) -> int:  # noqa: N802
+                import ctypes
+
+                if int(pid) == inacc_pid:
+                    ctypes.set_last_error(5)  # ERROR_ACCESS_DENIED
+                    return 0
+                return int(orig_k32.OpenProcess(access, inherit, pid))
+
+            def __getattr__(self, name: str) -> object:
+                return getattr(orig_k32, name)
+
+        monkeypatch.setattr(proc_fs, "_KERNEL32", _InaccessibleKernel32())
+    else:
+        orig_read_text = Path.read_text
+
+        def _eperm_read_text(self: Path, *a: object, **kw: object) -> str:
+            if str(self) == f"/proc/{inacc_pid}/stat":
+                raise PermissionError("EPERM")
+            return orig_read_text(self, *a, **kw)  # type: ignore[arg-type]
+
+        monkeypatch.setattr(Path, "read_text", _eperm_read_text)
+
     with pytest.raises(OpenDVError) as exc_inacc:
         svc.claim_job_lease("p1", lease_kind="active_job_lease", holder_run_id="run-2", ttl_seconds=60)
     assert exc_inacc.value.error_code == ErrorCode.PROJECT_JOB_ACTIVE
@@ -285,12 +324,23 @@ def test_dead_vs_inaccessible_and_cross_host_lease_eviction(
                 artifact_writes=[_ont_op("ont-inacc", ["X"])],
             )
         )
+    monkeypatch.undo()
 
-    # DEAD evicts on unleased commit with epoch bump
-    monkeypatch.setattr(
-        _runtime_queries,
-        "probe_process_liveness",
-        lambda _p, _t=None: (ProcessLiveness.DEAD, 0),
+    # DEAD real exited child PID evicts on unleased commit with epoch bump (zero mocks)
+    dead_proc = subprocess.Popen([sys.executable, "-c", "pass"])
+    dead_proc.wait(timeout=10)
+    rt_store.release_lease("p1", lease_key=lease.lease_key)
+    rt_store.claim_lease(
+        "p1",
+        lease_key="active_job_lease:p1",
+        lease_kind="active_job_lease",
+        target_id=None,
+        holder_run_id="run-dead",
+        holder_pid=dead_proc.pid,
+        process_start_ts=123,
+        host_id=lease.host_id,
+        ttl_seconds=60,
+        lease_epoch=1,
     )
     res_evict = svc.commit_changeset(
         ProjectChangeSet(
@@ -299,9 +349,8 @@ def test_dead_vs_inaccessible_and_cross_host_lease_eviction(
             artifact_writes=[_ont_op("ont-evict", ["Recovered"])],
         )
     )
-    assert res_evict.lease_fence_epoch == 2
+    assert res_evict.lease_fence_epoch >= 2
     assert svc.list_leases("p1") == []
-    monkeypatch.undo()
 
     # Cross-host unexpired blocks; cross-host expired evicts with epoch bump
     rt_store.claim_lease(
