@@ -8,6 +8,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+
+- Vendor-neutral Data Vault 2.0 modeling skill (`.agents/skills/data-vault-2-modeling/`) and bundled public skill integration across wheel packaging (`opendv/skills/`), CLI (`opendv skills list|export`, `opendv model spec --part skill [--topic]`, `92` subcommands across `14` groups), read-only MCP resources (`opendv://skills/...`), `RemediationHint.skill_ref`, and bounded Mode-2 CEGAR repair-turn guidance (`<= 400` tokens on turns `k >= 2`).
+
 ## [2.0.0] - 2026-12-06
 
 ### Added
