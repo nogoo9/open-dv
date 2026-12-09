@@ -11,14 +11,14 @@ export function WhyOpenDvSection(): React.JSX.Element {
 			<div className="wrap">
 				<div className="section-head">
 					<div className="section-head-copy">
-						<p className="eyebrow">Motivation &amp; Agentic Mental Model</p>
+						<p className="eyebrow">Why a Governed Workbench</p>
 						<h2>
-							Why ordinary tables and raw prompt-to-SQL break across tables
-							&amp; time
+							Why raw prompt-to-SQL and manual DDL break across sources &amp;
+							time
 						</h2>
 						<p className="prose">
-							Four recurring production failures hit data teams when combining
-							multiple feeds with evolving audit rules.
+							Four recurring failure modes hit data teams when combining raw
+							feeds, domain documents, and evolving audit requirements.
 						</p>
 					</div>
 				</div>

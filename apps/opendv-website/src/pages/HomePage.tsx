@@ -7,6 +7,7 @@ import { OntologyDiagramSection } from "../sections/OntologyDiagramSection";
 import { QuickStartSection } from "../sections/QuickStartSection";
 import { TargetsSection } from "../sections/TargetsSection";
 import { VaultDiagramSection } from "../sections/VaultDiagramSection";
+import { WhatsNewSection } from "../sections/WhatsNewSection";
 import { WhyOpenDvSection } from "../sections/WhyOpenDvSection";
 
 export function HomePage({
@@ -28,6 +29,7 @@ export function HomePage({
 			{...(siteOrigin !== undefined ? { siteOrigin } : {})}
 		>
 			<HeroSection {...(basePath !== undefined ? { basePath } : {})} />
+			<WhatsNewSection {...(basePath !== undefined ? { basePath } : {})} />
 			<WhyOpenDvSection />
 			<OntologyDiagramSection
 				{...(basePath !== undefined ? { basePath } : {})}

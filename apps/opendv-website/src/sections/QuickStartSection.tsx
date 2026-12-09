@@ -7,11 +7,12 @@ export function QuickStartSection(): React.JSX.Element {
 			<div className="wrap">
 				<div className="section-head">
 					<div className="section-head-copy">
-						<p className="eyebrow">Local-First Adoption</p>
-						<h2>Three ways to run Open-DV on your own machine</h2>
+						<p className="eyebrow">Four Progressive Adoption Paths</p>
+						<h2>Four ways to run Open-DV on your own machine</h2>
 						<p className="prose">
-							Start in the browser Workbench, automate multi-wave projects in
-							CLI/CI, or expose read-scoped parsing over stdio MCP.
+							Launch the 4-stage Web Workbench, script multi-wave projects in
+							CLI/CI, connect agents over stdio MCP, or export standalone
+							modeling skills.
 						</p>
 					</div>
 				</div>
