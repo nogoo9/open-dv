@@ -713,14 +713,43 @@
       },
       "AddSourceCitation": {
         "additionalProperties": false,
-        "description": "Attach a DocumentCitationRef to a concept.",
+        "description": "Attach a DocumentCitationRef to a concept, attribute, relationship, or enumeration.",
         "properties": {
+          "attribute_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Attribute Name"
+          },
           "citation": {
             "$ref": "#/components/schemas/DocumentCitationRef"
           },
           "concept_uri": {
-            "title": "Concept Uri",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Concept Uri"
+          },
+          "enum_uri": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Enum Uri"
           },
           "op_id": {
             "anyOf": [
@@ -743,10 +772,20 @@
             "default": "",
             "title": "Rationale",
             "type": "string"
+          },
+          "relationship_uri": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Relationship Uri"
           }
         },
         "required": [
-          "concept_uri",
           "citation"
         ],
         "title": "AddSourceCitation",
@@ -1150,6 +1189,52 @@
           "draft_ir"
         ],
         "title": "AttemptSnapshotSpec",
+        "type": "object"
+      },
+      "BlindSpotSignal": {
+        "additionalProperties": false,
+        "description": "Detected structural schema blind spot driving targeted document retrieval.",
+        "properties": {
+          "col_names": {
+            "description": "Columns implicated in the structural blind spot.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Col Names",
+            "type": "array"
+          },
+          "hint_terms": {
+            "description": "Synthesized search hint terms for this blind spot.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Hint Terms",
+            "type": "array"
+          },
+          "kind": {
+            "description": "Structural blind-spot category.",
+            "enum": [
+              "wide_table",
+              "fk_less_table",
+              "competing_bks",
+              "coded_column",
+              "cryptic_unmapped"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "table_id": {
+            "description": "Table identifier exhibiting the blind spot.",
+            "minLength": 1,
+            "title": "Table Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "table_id"
+        ],
+        "title": "BlindSpotSignal",
         "type": "object"
       },
       "Body_upload_source_api_v1_projects__project_id__sources_upload_post": {
@@ -2189,6 +2274,22 @@
         "additionalProperties": false,
         "description": "Request payload for POST /api/v1/projects/{id}/ontology/citations/resolve.",
         "properties": {
+          "allow_newline_snap": {
+            "default": false,
+            "title": "Allow Newline Snap",
+            "type": "boolean"
+          },
+          "block_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Block Id"
+          },
           "content_sha256": {
             "anyOf": [
               {
@@ -3000,6 +3101,11 @@
         "additionalProperties": false,
         "description": "Flattened attribute specification on an ontology concept detail response.",
         "properties": {
+          "description": {
+            "default": "",
+            "title": "Description",
+            "type": "string"
+          },
           "is_business_key": {
             "default": false,
             "title": "Is Business Key",
@@ -3023,6 +3129,13 @@
             "title": "Nullable",
             "type": "boolean"
           },
+          "source_citations": {
+            "items": {
+              "$ref": "#/components/schemas/DocumentCitationRef"
+            },
+            "title": "Source Citations",
+            "type": "array"
+          },
           "sql_type_hint": {
             "anyOf": [
               {
@@ -3033,6 +3146,13 @@
               }
             ],
             "title": "Sql Type Hint"
+          },
+          "synonyms": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Synonyms",
+            "type": "array"
           }
         },
         "required": [
@@ -3046,6 +3166,12 @@
         "additionalProperties": false,
         "description": "Conceptual business attribute on a CanonicalBusinessConcept.",
         "properties": {
+          "description": {
+            "default": "",
+            "description": "Concept attribute description.",
+            "title": "Description",
+            "type": "string"
+          },
           "enum_uri": {
             "anyOf": [
               {
@@ -3119,6 +3245,14 @@
             "description": "Optional PII category classification.",
             "title": "Pii Category"
           },
+          "source_citations": {
+            "description": "Gate V4 document citations.",
+            "items": {
+              "$ref": "#/components/schemas/DocumentCitationRef"
+            },
+            "title": "Source Citations",
+            "type": "array"
+          },
           "sql_type_hint": {
             "description": "Informational SQL type hint from profiling.",
             "title": "Sql Type Hint",
@@ -3135,6 +3269,14 @@
             ],
             "description": "Optional external standard property URI (e.g. FIBO).",
             "title": "Standard Property Uri"
+          },
+          "synonyms": {
+            "description": "Domain synonyms for the column.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Synonyms",
+            "type": "array"
           }
         },
         "required": [
@@ -3152,6 +3294,12 @@
         "additionalProperties": false,
         "description": "Conceptual business attribute on a CanonicalBusinessConcept.",
         "properties": {
+          "description": {
+            "default": "",
+            "description": "Concept attribute description.",
+            "title": "Description",
+            "type": "string"
+          },
           "enum_uri": {
             "anyOf": [
               {
@@ -3225,6 +3373,14 @@
             "description": "Optional PII category classification.",
             "title": "Pii Category"
           },
+          "source_citations": {
+            "description": "Gate V4 document citations.",
+            "items": {
+              "$ref": "#/components/schemas/DocumentCitationRef"
+            },
+            "title": "Source Citations",
+            "type": "array"
+          },
           "sql_type_hint": {
             "description": "Informational SQL type hint from profiling.",
             "title": "Sql Type Hint",
@@ -3241,6 +3397,14 @@
             ],
             "description": "Optional external standard property URI (e.g. FIBO).",
             "title": "Standard Property Uri"
+          },
+          "synonyms": {
+            "description": "Domain synonyms for the column.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Synonyms",
+            "type": "array"
           }
         },
         "required": [
@@ -3350,6 +3514,13 @@
           "relationship_uri": {
             "title": "Relationship Uri",
             "type": "string"
+          },
+          "source_citations": {
+            "items": {
+              "$ref": "#/components/schemas/DocumentCitationRef"
+            },
+            "title": "Source Citations",
+            "type": "array"
           },
           "source_concept_uri": {
             "title": "Source Concept Uri",
@@ -4824,6 +4995,49 @@
           "sql_or_artifact_snippet"
         ],
         "title": "EmitterDefectReport",
+        "type": "object"
+      },
+      "EnrichmentRetrievalMetrics": {
+        "additionalProperties": false,
+        "description": "Telemetry counters emitted during structured-anchored document block retrieval.",
+        "properties": {
+          "blocks_dropped_pii": {
+            "default": 0,
+            "description": "Blocks dropped due to PII/redacted-placeholder overlap.",
+            "minimum": 0.0,
+            "title": "Blocks Dropped Pii",
+            "type": "integer"
+          },
+          "blocks_returned": {
+            "default": 0,
+            "description": "Blocks returned after capping.",
+            "minimum": 0.0,
+            "title": "Blocks Returned",
+            "type": "integer"
+          },
+          "blocks_scanned": {
+            "default": 0,
+            "description": "Document blocks evaluated.",
+            "minimum": 0.0,
+            "title": "Blocks Scanned",
+            "type": "integer"
+          },
+          "docs_indexed": {
+            "default": 0,
+            "description": "Documents indexed during retrieval.",
+            "minimum": 0.0,
+            "title": "Docs Indexed",
+            "type": "integer"
+          },
+          "pages_skipped_unapproved_scan": {
+            "default": 0,
+            "description": "Scanned pages excluded because they were not in approved_scan_pages.",
+            "minimum": 0.0,
+            "title": "Pages Skipped Unapproved Scan",
+            "type": "integer"
+          }
+        },
+        "title": "EnrichmentRetrievalMetrics",
         "type": "object"
       },
       "EntityColumnSpec": {
@@ -6359,6 +6573,23 @@
             "title": "Engine Version",
             "type": "string"
           },
+          "enrichment_metrics": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EnrichmentRetrievalMetrics"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "enrichment_packets": {
+            "items": {
+              "$ref": "#/components/schemas/StructuredEnrichmentPacket"
+            },
+            "title": "Enrichment Packets",
+            "type": "array"
+          },
           "knowledge_source_id": {
             "title": "Knowledge Source Id",
             "type": "string"
@@ -7173,6 +7404,16 @@
         "additionalProperties": false,
         "description": "HTTP-edge grounding request enforcing <= 50 tables and <= 500 columns.",
         "properties": {
+          "approved_scan_pages": {
+            "additionalProperties": {
+              "items": {
+                "type": "integer"
+              },
+              "type": "array"
+            },
+            "title": "Approved Scan Pages",
+            "type": "object"
+          },
           "doc_paths": {
             "items": {
               "type": "string"
@@ -9056,6 +9297,21 @@
             "title": "Rel Count",
             "type": "integer"
           },
+          "risk_tier": {
+            "anyOf": [
+              {
+                "enum": [
+                  "LOW_DESCRIPTIVE",
+                  "HIGH_STRUCTURAL"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Risk Tier"
+          },
           "source_origin": {
             "enum": [
               "structured",
@@ -9139,6 +9395,16 @@
             ],
             "title": "Hint"
           },
+          "steward_control": {
+            "default": "structural",
+            "enum": [
+              "structural",
+              "all",
+              "off"
+            ],
+            "title": "Steward Control",
+            "type": "string"
+          },
           "wave_id": {
             "anyOf": [
               {
@@ -9182,6 +9448,14 @@
             "minLength": 1,
             "title": "Enumeration Name",
             "type": "string"
+          },
+          "source_citations": {
+            "description": "Gate V4 document citations.",
+            "items": {
+              "$ref": "#/components/schemas/DocumentCitationRef"
+            },
+            "title": "Source Citations",
+            "type": "array"
           },
           "standard_uri": {
             "anyOf": [
@@ -9572,6 +9846,14 @@
             "title": "Source Anchor Col Names",
             "type": "array"
           },
+          "source_citations": {
+            "description": "Gate V4 document citations.",
+            "items": {
+              "$ref": "#/components/schemas/DocumentCitationRef"
+            },
+            "title": "Source Citations",
+            "type": "array"
+          },
           "source_col_name": {
             "anyOf": [
               {
@@ -9752,6 +10034,14 @@
               "type": "string"
             },
             "title": "Source Anchor Col Names",
+            "type": "array"
+          },
+          "source_citations": {
+            "description": "Gate V4 document citations.",
+            "items": {
+              "$ref": "#/components/schemas/DocumentCitationRef"
+            },
+            "title": "Source Citations",
             "type": "array"
           },
           "source_col_name": {
@@ -12118,15 +12408,44 @@
       },
       "RemoveSourceCitation": {
         "additionalProperties": false,
-        "description": "Remove a document citation reference from a concept.",
+        "description": "Remove a document citation reference from a concept, attribute, relationship, or enum.",
         "properties": {
+          "attribute_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Attribute Name"
+          },
           "concept_uri": {
-            "title": "Concept Uri",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Concept Uri"
           },
           "doc_id": {
             "title": "Doc Id",
             "type": "string"
+          },
+          "enum_uri": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Enum Uri"
           },
           "occurrence": {
             "default": 1,
@@ -12161,13 +12480,23 @@
             "title": "Rationale",
             "type": "string"
           },
+          "relationship_uri": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Relationship Uri"
+          },
           "verbatim_quote": {
             "title": "Verbatim Quote",
             "type": "string"
           }
         },
         "required": [
-          "concept_uri",
           "doc_id",
           "page_number",
           "verbatim_quote"
@@ -12612,6 +12941,113 @@
           "confidence"
         ],
         "title": "RescoreExternalMapping",
+        "type": "object"
+      },
+      "RetrievedDocumentBlock": {
+        "additionalProperties": false,
+        "description": "Sanitized structural document block returned for a cluster anchor query.",
+        "properties": {
+          "block_id": {
+            "description": "ParsedDocumentIR structural block ID.",
+            "minLength": 1,
+            "title": "Block Id",
+            "type": "string"
+          },
+          "block_kind": {
+            "description": "Structural block kind (heading, table, etc.).",
+            "minLength": 1,
+            "title": "Block Kind",
+            "type": "string"
+          },
+          "doc_id": {
+            "description": "Canonical attached document identifier.",
+            "minLength": 1,
+            "title": "Doc Id",
+            "type": "string"
+          },
+          "filename": {
+            "description": "Document filename.",
+            "minLength": 1,
+            "title": "Filename",
+            "type": "string"
+          },
+          "heading_path": {
+            "description": "Enclosing document section heading hierarchy.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Heading Path",
+            "type": "array"
+          },
+          "matched_anchors": {
+            "description": "Structured anchor signals that matched this block.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Matched Anchors",
+            "type": "array"
+          },
+          "page_content_sha256": {
+            "description": "SHA-256 digest of the canonical normalized page text.",
+            "minLength": 1,
+            "title": "Page Content Sha256",
+            "type": "string"
+          },
+          "page_number": {
+            "description": "1-based page number.",
+            "minimum": 1.0,
+            "title": "Page Number",
+            "type": "integer"
+          },
+          "raw_char_end": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Optional canonical exclusive end character offset on the normalized page.",
+            "title": "Raw Char End"
+          },
+          "raw_char_start": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Optional canonical start character offset on the normalized page.",
+            "title": "Raw Char Start"
+          },
+          "score": {
+            "description": "Ranked retrieval score.",
+            "minimum": 0.0,
+            "title": "Score",
+            "type": "number"
+          },
+          "text_sanitized": {
+            "description": "Untrusted-text-sanitized block content for prompt egress.",
+            "title": "Text Sanitized",
+            "type": "string"
+          }
+        },
+        "required": [
+          "doc_id",
+          "filename",
+          "page_number",
+          "block_id",
+          "block_kind",
+          "text_sanitized",
+          "score",
+          "page_content_sha256"
+        ],
+        "title": "RetrievedDocumentBlock",
         "type": "object"
       },
       "ReviseDescription": {
@@ -14389,6 +14825,16 @@
             "title": "Op Type",
             "type": "string"
           },
+          "origin": {
+            "default": "agent_delta",
+            "enum": [
+              "agent_delta",
+              "grounded_projection",
+              "doc_enrichment"
+            ],
+            "title": "Origin",
+            "type": "string"
+          },
           "rationale": {
             "anyOf": [
               {
@@ -14399,6 +14845,15 @@
               }
             ],
             "title": "Rationale"
+          },
+          "risk_tier": {
+            "default": "LOW_DESCRIPTIVE",
+            "enum": [
+              "LOW_DESCRIPTIVE",
+              "HIGH_STRUCTURAL"
+            ],
+            "title": "Risk Tier",
+            "type": "string"
           },
           "run_id": {
             "anyOf": [
@@ -14854,6 +15309,43 @@
           "total_projects"
         ],
         "title": "StoreDiagnostics",
+        "type": "object"
+      },
+      "StructuredEnrichmentPacket": {
+        "additionalProperties": false,
+        "description": "Bounded PII-safe document evidence packet anchored to one structured cluster.",
+        "properties": {
+          "blind_spots": {
+            "description": "Structural blind spots targeted by this enrichment packet.",
+            "items": {
+              "$ref": "#/components/schemas/BlindSpotSignal"
+            },
+            "title": "Blind Spots",
+            "type": "array"
+          },
+          "blocks": {
+            "description": "Ranked, sanitized structural document blocks within budget caps.",
+            "items": {
+              "$ref": "#/components/schemas/RetrievedDocumentBlock"
+            },
+            "title": "Blocks",
+            "type": "array"
+          },
+          "cluster_id": {
+            "description": "Target table cluster identifier.",
+            "minLength": 1,
+            "title": "Cluster Id",
+            "type": "string"
+          },
+          "metrics": {
+            "$ref": "#/components/schemas/EnrichmentRetrievalMetrics",
+            "description": "Retrieval and privacy/OCR gating telemetry counters."
+          }
+        },
+        "required": [
+          "cluster_id"
+        ],
+        "title": "StructuredEnrichmentPacket",
         "type": "object"
       },
       "TableAnchorCandidate": {
@@ -15487,6 +15979,17 @@
             "title": "Concept Uri",
             "type": "string"
           },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
           "enum_uri": {
             "anyOf": [
               {
@@ -15594,6 +16097,13 @@
             "title": "Rationale",
             "type": "string"
           },
+          "source_citations_add": {
+            "items": {
+              "$ref": "#/components/schemas/DocumentCitationRef"
+            },
+            "title": "Source Citations Add",
+            "type": "array"
+          },
           "sql_type_hint": {
             "anyOf": [
               {
@@ -15615,6 +16125,13 @@
               }
             ],
             "title": "Standard Property Uri"
+          },
+          "synonyms_add": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Synonyms Add",
+            "type": "array"
           }
         },
         "required": [
@@ -15636,6 +16153,17 @@
           "concept_uri": {
             "title": "Concept Uri",
             "type": "string"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
           },
           "enum_uri": {
             "anyOf": [
@@ -15744,6 +16272,13 @@
             "title": "Rationale",
             "type": "string"
           },
+          "source_citations_add": {
+            "items": {
+              "$ref": "#/components/schemas/DocumentCitationRef"
+            },
+            "title": "Source Citations Add",
+            "type": "array"
+          },
           "sql_type_hint": {
             "anyOf": [
               {
@@ -15765,6 +16300,13 @@
               }
             ],
             "title": "Standard Property Uri"
+          },
+          "synonyms_add": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Synonyms Add",
+            "type": "array"
           }
         },
         "required": [
@@ -15824,8 +16366,30 @@
       },
       "UpdateRelationshipMetadata": {
         "additionalProperties": false,
-        "description": "Update non-breaking reference URI/role metadata on an OntologyRelationship.",
+        "description": "Update non-breaking reference URI/role and additive metadata on an OntologyRelationship.",
         "properties": {
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "grain_semantics": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Grain Semantics"
+          },
           "op_id": {
             "anyOf": [
               {
@@ -15873,6 +16437,13 @@
               }
             ],
             "title": "Role Uri"
+          },
+          "source_citations_add": {
+            "items": {
+              "$ref": "#/components/schemas/DocumentCitationRef"
+            },
+            "title": "Source Citations Add",
+            "type": "array"
           },
           "standard_property_uri": {
             "anyOf": [

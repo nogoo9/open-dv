@@ -75,6 +75,7 @@ export function BusinessConceptsPage() {
 				discovery_mode:
 					proj?.settings_snapshot.discovery_mode ?? "incremental_new",
 				wave_id: proj?.open_wave_id ?? undefined,
+				steward_control: "structural",
 			});
 			setActiveStep4Run(run);
 			void startRunSse(pid, run.run_id, "step4", {

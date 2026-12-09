@@ -12,6 +12,7 @@ from opendv.models import grounding as gm
 from opendv.models import ontology as om
 from opendv.models import ontology_deltas as od
 from opendv.models.diagnostics import ClarificationQuestion, StrictModel
+from opendv.models.enrichment import EnrichmentProjectionResult
 from opendv.models.events import GroundingReceipt
 from opendv.models.modeling_preferences import PkContainmentOverlap
 from opendv.models.project import EvolutionLockSpec
@@ -64,6 +65,7 @@ class GroundingProjectionResult(StrictModel):
     system_surrogate_cols: list[str] = Field(default_factory=list)
     system_metadata_cols: list[str] = Field(default_factory=list)
     held_table_ids: list[str] = Field(default_factory=list)
+    enrichment_projection: EnrichmentProjectionResult | None = None
 
 
 def _pick_keys(

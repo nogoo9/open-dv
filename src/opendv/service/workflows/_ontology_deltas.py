@@ -21,15 +21,22 @@ from opendv.models.ontology_deltas import (
     HUMAN_ONLY_OPS,
     SERVER_ONLY_OPS,
     OntologyDelta,
+    is_agent_op_permitted,
 )
 from opendv.models.project import EvolutionLockSpec
 from opendv.models.sources import DocumentMap, SourceProfile
 from opendv.service.citations import ensure_no_redacted_placeholder
 from opendv.service.workflows._ontology_grounding import (
     GROUNDING_MIN_CONFIDENCE,
+    apply_add_source_citation,
+    apply_update_attribute_metadata,
+    check_sat_and_pii_lock_diff,
     is_auto_generated_description,
     rescore_concept,
     rescore_mapping,
+)
+from opendv.service.workflows._ontology_grounding import (
+    is_attribute_sat_locked as is_attribute_sat_locked,
 )
 from opendv.service.workflows._ontology_human_ops import (
     apply_human_delta_op,
@@ -79,6 +86,9 @@ def check_evolution_locks_diff(
                 f"Cannot remove locked business-key attributes on '{old.concept_uri}'.",
                 error_code=ErrorCode.ONT_EVO_CONTRACT_VIOLATION,
             )
+    for old in base.concepts:
+        if (new := cand_by_uri.get(old.concept_uri)) is not None:
+            check_sat_and_pii_lock_diff(old, new, locks)
     cand_rels = {r.relationship_uri: r for r in candidate.relationships}
     for rel in base.relationships:
         is_locked = rel.relationship_uri in locked_links or rel.target_link in locked_links
@@ -118,6 +128,7 @@ def _apply_additive_op(
     rels: dict[str, OntologyRelationship],
     enums: dict[str, OntologyEnumeration],
     actor: Literal["human", "agent"],
+    locks: Sequence[EvolutionLockSpec],
     locked_hubs: set[str],
     locked_links: set[str],
     bm25: KnowledgeSource | FiboPackQueryAdapter,
@@ -264,45 +275,16 @@ def _apply_additive_op(
                 }
             )
     elif op.op_type == "UpdateAttributeMetadata":
-        c = require_concept(concepts, op.concept_uri)
-        updated_attrs = []
-        found = False
-        for attr in c.attributes:
-            if attr.name == op.attribute_name:
-                found = True
-                patch: dict[str, Any] = {}
-                for fld in (
-                    "logical_type",
-                    "sql_type_hint",
-                    "nullable",
-                    "is_business_key",
-                    "is_pii",
-                    "pii_category",
-                    "enum_uri",
-                    "standard_property_uri",
-                ):
-                    val = getattr(op, fld)
-                    if val is not None:
-                        patch[fld] = val
-                updated_attrs.append(attr.model_copy(update=patch))
-            else:
-                updated_attrs.append(attr)
-        if not found:
-            raise OpenDVError(
-                f"Attribute '{op.attribute_name}' not found on '{op.concept_uri}'.",
-                error_code=ErrorCode.RESOURCE_NOT_FOUND,
-            )
-        concepts[op.concept_uri] = c.model_copy(update={"attributes": updated_attrs})
+        concepts[op.concept_uri] = apply_update_attribute_metadata(
+            require_concept(concepts, op.concept_uri), op, actor=actor, locks=locks
+        )
     elif op.op_type == "AddTableBinding":
         c = require_concept(concepts, op.concept_uri)
         concepts[op.concept_uri] = c.model_copy(
             update={"table_bindings": [*c.table_bindings, op.binding]}
         )
     elif op.op_type == "AddSourceCitation":
-        c = require_concept(concepts, op.concept_uri)
-        concepts[op.concept_uri] = c.model_copy(
-            update={"source_citations": [*c.source_citations, op.citation]}
-        )
+        apply_add_source_citation(op, concepts=concepts, rels=rels, enums=enums)
     elif op.op_type == "AddMcpEvidence":
         c = require_concept(concepts, op.concept_uri)
         concepts[op.concept_uri] = c.model_copy(
@@ -343,7 +325,7 @@ def compile_and_apply_deltas(
                 f"Client-submitted '{op_type}' is server-only and forbidden.",
                 error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
             )
-        if actor == "agent" and op_type in HUMAN_ONLY_OPS:
+        if actor == "agent" and op_type in HUMAN_ONLY_OPS and not is_agent_op_permitted(op_type):
             raise OpenDVError(
                 f"Agent actor cannot execute human-only delta '{op_type}'.",
                 error_code=ErrorCode.ONT_EVO_CONTRACT_VIOLATION,
@@ -355,6 +337,7 @@ def compile_and_apply_deltas(
                 rels=rels,
                 enums=enums,
                 actor=actor,
+                locks=locks,
                 locked_hubs=locked_hubs,
                 locked_links=locked_links,
                 bm25=bm25,
@@ -371,6 +354,7 @@ def compile_and_apply_deltas(
                 locked_links=locked_links,
                 bm25=bm25,
                 receipts_by_id=receipts_by_id,
+                actor=actor,
             )
         else:
             raise OpenDVError(

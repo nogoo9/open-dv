@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from collections.abc import Set as AbstractSet
+from typing import Literal
 
 from opendv.grounding.providers.glossary.loader import load_glossary
 from opendv.grounding.spi import KnowledgeSource
@@ -12,7 +13,10 @@ from opendv.grounding.structured._desc_cleaner import (
     sanitize_description,
     strip_boilerplate_spans,
 )
+from opendv.models.diagnostics import DocumentCitationRef
 from opendv.models.errors import ErrorCode, OpenDVError
+from opendv.models.events import GroundingReceipt
+from opendv.models.grounding import CandidateMapping, DocumentGroundingResult
 from opendv.models.grounding_ext import (
     CatalogDescriptionBundle,
     PinnedGlossaryRevision,
@@ -20,7 +24,14 @@ from opendv.models.grounding_ext import (
 )
 from opendv.models.grounding_packets import ContainmentDiagnostics
 from opendv.models.modeling_preferences import PkContainmentOverlap
-from opendv.models.ontology import GraphAOntology
+from opendv.models.ontology import CanonicalBusinessConcept, ExternalMapping, GraphAOntology
+from opendv.models.ontology_deltas import (
+    AddConcept,
+    AddExternalMapping,
+    AddSourceCitation,
+    AddSynonym,
+    OntologyDelta,
+)
 from opendv.models.project import (
     ConceptMemorySpec,
     EvolutionLockSpec,
@@ -42,6 +53,7 @@ from opendv.service._mcp_ports import (
 )
 from opendv.service.secrets import KeyringSecretStore
 from opendv.service.workflows._containment_projection import get_or_compute_project_containment
+from opendv.service.workflows._grounding_reranker import pascal_identifier
 from opendv.service.workflows._ontology_knowledge_ctx import build_reference_knowledge_source
 from opendv.sources.clustering import cluster_tables
 from opendv.sources.containment import compute_pk_containment_overlaps_with_diagnostics
@@ -326,6 +338,160 @@ def build_clean_cluster_descriptions(
     return descriptions_by_table, sidecar_summary
 
 
+def project_doc_deltas(
+    doc_res: DocumentGroundingResult,
+    *,
+    domain_namespace: str,
+    active_ont: GraphAOntology | None,
+    receipts_by_id: dict[str, GroundingReceipt],
+) -> list[OntologyDelta]:
+    """Project verified DocumentGroundingResult mentions/tables into additive OntologyDeltas."""
+    existing_by_uri: dict[str, CanonicalBusinessConcept] = (
+        {c.concept_uri: c for c in active_ont.concepts} if active_ont is not None else {}
+    )
+    deltas: list[OntologyDelta] = []
+    added_concepts: dict[str, AddConcept] = {}
+    queued_citations: dict[str, set[str]] = {}
+    queued_synonyms: dict[str, set[str]] = {}
+    queued_mappings: dict[str, set[str]] = {}
+
+    def _emit_existing(
+        uri: str,
+        cit: DocumentCitationRef,
+        top: CandidateMapping | None,
+        rcpt_id: str | None,
+        synonym: str | None,
+    ) -> None:
+        cur = existing_by_uri[uri]
+        seen_cits = queued_citations.setdefault(
+            uri, {c.model_dump_json() for c in cur.source_citations}
+        )
+        cit_key = cit.model_dump_json()
+        if cit_key not in seen_cits:
+            seen_cits.add(cit_key)
+            deltas.append(AddSourceCitation(concept_uri=uri, citation=cit))
+        if synonym:
+            seen_syns = queued_synonyms.setdefault(
+                uri,
+                {cur.concept_name.casefold(), *(s.casefold() for s in cur.synonyms)},
+            )
+            if synonym.casefold() not in seen_syns:
+                seen_syns.add(synonym.casefold())
+                deltas.append(AddSynonym(concept_uri=uri, synonym=synonym))
+        rcpt = receipts_by_id.get(rcpt_id) if rcpt_id else None
+        if (
+            top is not None
+            and rcpt is not None
+            and rcpt.mapping_type in ("skos:exactMatch", "skos:closeMatch")
+        ):
+            pred: Literal["skos:exactMatch", "skos:closeMatch"] = (
+                "skos:exactMatch" if rcpt.mapping_type == "skos:exactMatch" else "skos:closeMatch"
+            )
+            seen_maps = queued_mappings.setdefault(
+                uri, {m.standard_uri for m in cur.external_mappings}
+            )
+            if top.entry_id not in seen_maps:
+                seen_maps.add(top.entry_id)
+                deltas.append(
+                    AddExternalMapping(
+                        concept_uri=uri,
+                        mapping=ExternalMapping(
+                            standard_uri=top.entry_id,
+                            reference_pack_id=rcpt.reference_pack_id,
+                            reference_pack_sha256=rcpt.reference_pack_sha256,
+                            mapping_type=pred,
+                            confidence=rcpt.confidence,
+                            grounding_receipt_id=rcpt.receipt_id,
+                        ),
+                    )
+                )
+
+    def _emit_new(
+        raw_name: str,
+        cit: DocumentCitationRef,
+        top: CandidateMapping | None,
+        rcpt_id: str | None,
+        desc: str,
+    ) -> None:
+        slug = pascal_identifier(raw_name) or "DocumentConcept"
+        uri = f"urn:opendv:{domain_namespace}:{slug}"
+        if uri in existing_by_uri:
+            _emit_existing(uri, cit, top, rcpt_id, raw_name)
+            return
+        rcpt = receipts_by_id.get(rcpt_id) if rcpt_id else None
+        ext_map: ExternalMapping | None = None
+        if (
+            top is not None
+            and rcpt is not None
+            and rcpt.mapping_type in ("skos:exactMatch", "skos:closeMatch")
+        ):
+            pred_new: Literal["skos:exactMatch", "skos:closeMatch"] = (
+                "skos:exactMatch" if rcpt.mapping_type == "skos:exactMatch" else "skos:closeMatch"
+            )
+            ext_map = ExternalMapping(
+                standard_uri=top.entry_id,
+                reference_pack_id=rcpt.reference_pack_id,
+                reference_pack_sha256=rcpt.reference_pack_sha256,
+                mapping_type=pred_new,
+                confidence=rcpt.confidence,
+                grounding_receipt_id=rcpt.receipt_id,
+            )
+        if uri in added_concepts:
+            cur_add = added_concepts[uri]
+            cits = list(cur_add.source_citations)
+            if all(c.model_dump_json() != cit.model_dump_json() for c in cits):
+                cits.append(cit)
+            maps = list(cur_add.external_mappings)
+            if ext_map is not None and all(m.standard_uri != ext_map.standard_uri for m in maps):
+                maps.append(ext_map)
+            added_concepts[uri] = cur_add.model_copy(
+                update={"source_citations": cits, "external_mappings": maps}
+            )
+        else:
+            added_concepts[uri] = AddConcept(
+                concept_uri=uri,
+                concept_name=raw_name,
+                description=desc,
+                key_authority_tier="TIER_2_ENTERPRISE_SOR",
+                table_bindings=[],
+                source_citations=[cit],
+                external_mappings=[ext_map] if ext_map is not None else [],
+            )
+
+    for m in doc_res.mentions:
+        top = m.choices[0] if m.choices else None
+        if m.existing_concept_uri is not None and m.existing_concept_uri in existing_by_uri:
+            _emit_existing(
+                m.existing_concept_uri, m.citation, top, m.grounding_receipt_id, m.surface_form
+            )
+        elif m.existing_concept_uri is None and m.is_scen04_candidate:
+            _emit_new(
+                m.surface_form,
+                m.citation,
+                top,
+                m.grounding_receipt_id,
+                f"Document concept extracted from {doc_res.filename}.",
+            )
+
+    for tbl in doc_res.embedded_tables:
+        top = tbl.concept_choices[0] if tbl.concept_choices else None
+        if tbl.existing_concept_uri is not None and tbl.existing_concept_uri in existing_by_uri:
+            _emit_existing(
+                tbl.existing_concept_uri, tbl.citation, top, tbl.grounding_receipt_id, None
+            )
+        elif tbl.existing_concept_uri is None and tbl.is_scen04_candidate:
+            cand_name = tbl.suggested_concept_name or tbl.table_caption or "DocumentTable"
+            _emit_new(
+                cand_name,
+                tbl.citation,
+                top,
+                tbl.grounding_receipt_id,
+                f"Document table concept extracted from {doc_res.filename}.",
+            )
+
+    return [*added_concepts.values(), *deltas]
+
+
 __all__ = [
     "_hydrate_project_state",
     "_parse_steward_notes",
@@ -334,6 +500,7 @@ __all__ = [
     "load_catalog_bundles_from_port",
     "load_project_evolution_locks",
     "load_project_grounding_inputs",
+    "project_doc_deltas",
     "resolve_active_base_source",
     "resolve_active_glossary_labels",
     "resolve_latest_pinned_glossary",

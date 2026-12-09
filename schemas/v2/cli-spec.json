@@ -871,6 +871,16 @@
         },
         {
           "choices": null,
+          "default": "structural",
+          "flag": "--steward-control",
+          "help": "Steward control level: structural, all, or off.",
+          "name": "steward_control",
+          "required": false,
+          "short": null,
+          "type": "string"
+        },
+        {
+          "choices": null,
           "default": false,
           "flag": "--wait",
           "help": "Poll until run finishes or pauses.",
@@ -1338,6 +1348,16 @@
         {
           "choices": null,
           "default": null,
+          "flag": "--approved-scan-pages",
+          "help": "Repeatable approved scanned pages '<doc_id_or_filename>:<p1,p2>'.",
+          "name": "approved_scan_pages",
+          "required": false,
+          "short": null,
+          "type": "string"
+        },
+        {
+          "choices": null,
+          "default": null,
           "flag": "--emit-rerank-packets",
           "help": "Emit packed MultiTableRerankBatch JSON and exit without LLM calls.",
           "name": "emit_rerank_packets",
@@ -1372,20 +1392,10 @@
       ]
     },
     {
-      "help": "Statelessly project GroundingResponse + ProfileBundle into GraphAOntology YAML.",
+      "help": "Statelessly project GroundingResponse / EnrichmentDeltaBatch to GraphAOntology YAML.",
       "http_method": null,
       "http_route": null,
       "options": [
-        {
-          "choices": null,
-          "default": null,
-          "flag": "--grounding",
-          "help": "Path to GroundingResponse JSON file.",
-          "name": "grounding",
-          "required": true,
-          "short": null,
-          "type": "path"
-        },
         {
           "choices": null,
           "default": null,
@@ -1393,6 +1403,16 @@
           "help": "Path to ProfileBundle JSON from `opendv model profile`.",
           "name": "profile",
           "required": true,
+          "short": null,
+          "type": "path"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--grounding",
+          "help": "Optional path to GroundingResponse JSON file.",
+          "name": "grounding",
+          "required": false,
           "short": null,
           "type": "path"
         },
@@ -1425,6 +1445,46 @@
           "required": false,
           "short": null,
           "type": "path"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--doc",
+          "help": "Repeatable local document path (.pdf, .docx, .md, .txt) for citation checks.",
+          "name": "doc",
+          "required": false,
+          "short": null,
+          "type": "string"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--approved-scan-pages",
+          "help": "Repeatable approved scanned pages '<doc_id_or_filename>:<p1,p2>'.",
+          "name": "approved_scan_pages",
+          "required": false,
+          "short": null,
+          "type": "string"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--enrichment-deltas",
+          "help": "Path to EnrichmentDeltaBatch JSON file.",
+          "name": "enrichment_deltas",
+          "required": false,
+          "short": null,
+          "type": "path"
+        },
+        {
+          "choices": null,
+          "default": "structural",
+          "flag": "--steward-control",
+          "help": "Steward control level: structural, all, or off.",
+          "name": "steward_control",
+          "required": false,
+          "short": null,
+          "type": "string"
         },
         {
           "choices": null,

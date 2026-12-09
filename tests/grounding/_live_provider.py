@@ -52,7 +52,11 @@ async def require_verified_provider() -> str:
     provider = live_provider()
     binary = resolve_cli_binary(provider)
     if provider == "agy":
-        probe = await probe_agy(binary_path=binary, parent_env=dict(os.environ))
+        probe = await probe_agy(
+            binary_path=binary,
+            parent_env=dict(os.environ),
+            model_overrides=pinned_models(),
+        )
     else:
         probe = await probe_claude_cli(
             binary_path=binary, api_key=None, parent_env=dict(os.environ)

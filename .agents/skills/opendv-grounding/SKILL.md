@@ -152,9 +152,9 @@ uv run opendv --json ontology glossary \
 
 ---
 
-## Step 4: Ground Columns via Packetized Reranking (`ontology ground`)
+## Step 4: Ground Columns & Documents via Packetized / Anchored Retrieval (`ontology ground`)
 
-### 4.1 Emit Rerank Packets (`--emit-rerank-packets`)
+### 4.1 Emit Rerank Packets (`--emit-rerank-packets`) or Anchored Document Packets (`--profile --doc`)
 
 Run symbolic Stage 1–2 recall (with automatic Layer-2a DF boilerplate stripping and opacity-gated secondary BM25) and emit `RerankPacketBundle` JSON without internal LLM calls:
 
@@ -164,6 +164,17 @@ uv run opendv --json ontology ground \
   --glossary glossary.yaml \
   --knowledge-source auto \
   --emit-rerank-packets rerank_pkts.json
+```
+
+When local policy/domain documents (`.pdf`, `.docx`, `.md`, `.txt`) accompany `profile_bundle.json`, pass repeatable `--doc` (and `--approved-scan-pages <doc_id_or_filename>:<p1,p2>` for OCR-scanned pages) alongside `--profile` to emit PII-safe `StructuredEnrichmentPacket`s (`enrichment_packets` + `enrichment_metrics`) anchored by table/column blind spots, safe enum literals, and cross-cluster stubs (`--doc` cannot be combined with `--emit-rerank-packets` or `--rerank-results`):
+
+```bash
+uv run opendv --json ontology ground \
+  --profile profile_bundle.json \
+  --doc data/public_am/am_custody_and_voting_guide.pdf \
+  --doc data/public_am/am_stewardship_domain_notes.md \
+  --approved-scan-pages am_custody_and_voting_guide.pdf:4 \
+  --out anchored_grounding.json
 ```
 
 ### 4.2 Author `rerank_res.json` (`RerankResultBundle`)
@@ -226,7 +237,7 @@ uv run opendv --json ontology ground \
 
 ---
 
-## Step 5: Project `GraphAOntology` (`ontology project`)
+## Step 5: Project `GraphAOntology` & Verify Document Enrichments (`ontology project`)
 
 Project calibrated `GroundingResponse` + `ProfileBundle` into `GraphAOntology` YAML (preserving composite `source_col_names`/`target_col_names`/`source_anchor_col_names` relationships, `hal_*` self-hierarchies, `AP-12` lookup enumerations, and `played_by_uri`/`role_uri` bindings):
 
@@ -235,6 +246,45 @@ uv run opendv --json ontology project \
   --grounding grounding_resp.json \
   --profile profile_bundle.json \
   --glossary glossary.yaml \
+  --out graph_a.yaml
+```
+
+For structured-anchored document enrichments from Step 4.1 (`enrichment_packets`), author an `EnrichmentDeltaBatch` JSON (`enrichment_deltas.json`) pairing additive `OntologyDelta` operations (`SetDescription`, `UpdateAttributeMetadata`, `UpdateRelationshipMetadata`, `AddConcept`, `AddRelationship`, `AddEnumeration`, `AddSourceCitation`, etc.) with `(doc_id, page_number, block_id, verbatim_quote)` `citation_proposals` from the retrieved blocks:
+
+```json
+{
+  "ops": [
+    {
+      "op": {
+        "op_type": "UpdateAttributeMetadata",
+        "concept_uri": "urn:am:PositionHolding",
+        "attribute_name": "pb_id",
+        "description": "Prime broker identifier assigned to custody positions.",
+        "synonyms_add": ["Prime Broker ID"]
+      },
+      "citation_proposals": [
+        {
+          "doc_id": "doc-0123456789ab",
+          "page_number": 2,
+          "block_id": "p2_b1",
+          "verbatim_quote": "Prime Broker Identifier (pb_id) designates the clearing counterparty."
+        }
+      ]
+    }
+  ]
+}
+```
+
+Then run `ontology project` with `--doc`, `--enrichment-deltas`, and `--steward-control structural|all|off` (`--grounding` is optional when `--enrichment-deltas` is supplied; `--doc` is required with `--enrichment-deltas`). The server verifies every citation via Gate `V4` (`_citation_verify.py`), risk-tiers deltas into `auto_staged_deltas` (`LOW_DESCRIPTIVE`) vs. `steward_review_deltas` (`HIGH_STRUCTURAL`), checks `EvolutionLockSpec`, and materializes `auto_staged_deltas` (or both buckets when `--steward-control off`):
+
+```bash
+uv run opendv --json ontology project \
+  --profile profile_bundle.json \
+  --grounding anchored_grounding.json \
+  --doc data/public_am/am_custody_and_voting_guide.pdf \
+  --approved-scan-pages am_custody_and_voting_guide.pdf:4 \
+  --enrichment-deltas enrichment_deltas.json \
+  --steward-control structural \
   --out graph_a.yaml
 ```
 
@@ -263,7 +313,7 @@ For managed `.opendv/projects/<id>/` workflows (`domain_mode=arbitrary|glossary|
 ```bash
 uv run opendv --json project init --project my_domain --namespace my_domain --domain-mode arbitrary
 uv run opendv --json source attach --project my_domain --kind duckdb --uri warehouse.duckdb --sidecar dict.xlsx --include-catalog-comments
-uv run opendv ontology construct --project my_domain --wait
+uv run opendv --json ontology construct --project my_domain --steward-control structural --wait
 uv run opendv --json ontology glossary --project my_domain --action approve --expected-sha256 <draft_sha> --approved-by steward --wait
 uv run opendv --json ontology glossary --project my_domain --action reject --expected-sha256 <draft_sha> --feedback "Refine composite order key terms"
 uv run opendv --json ontology glossary --project my_domain --action confirm --expected-sha256 <pinned_sha>
@@ -272,9 +322,11 @@ uv run opendv --json ontology glossary --project my_domain --action confirm --ex
 | Exit Code / `ErrorCode` | Meaning | Agent Remediation |
 | :---: | :--- | :--- |
 | **`0`** | Success (`grounding_resp.json` / `graph_a.yaml` written) | Proceed to next pipeline step (`ontology project` or `model verify`). |
-| **`2`** / `SYNTAX_INVALID_ARGUMENT` | Invalid flag combo, BOM in JSON, YAML `&a`/`*a` anchors, ReDoS `pattern`, `--api-url` on Mode 1, `> 50/500` HTTP request, or glossary exceeds `8 MiB` local (`2 MiB` HTTP) | Fix flags (`--json` before group, `--glossary` xor `--fibo-pack`), strip UTF-8 BOM, remove YAML anchors, prune trivial columns, or run local Mode 1 CLI. |
-| **`2`** / `REDACTED_PLACEHOLDER_LEAK` | `<MASKED_PII>` or `[REDACTED_*]` present in `rerank_res.json` or notes | Remove redaction marker literals before submitting rerank output. |
+| **`2`** / `SYNTAX_INVALID_ARGUMENT` | Invalid flag combo (`--doc` with `--emit-rerank-packets` or `--enrichment-deltas` without `--doc`), BOM in JSON, YAML `&a`/`*a` anchors, ReDoS `pattern`, `--api-url` on Mode 1, `> 50/500` HTTP request, or glossary exceeds `8 MiB` local (`2 MiB` HTTP) | Fix flags (`--json` before group, `--glossary` xor `--fibo-pack`, pass `--doc` with `--enrichment-deltas`), strip UTF-8 BOM, remove YAML anchors, prune trivial columns, or run local Mode 1 CLI. |
+| **`2`** / `UNREDACTED_SCAN_BLOCKED` | Enrichment or citation targeted a scanned PDF page (`needs_ocr=True`) not in `--approved-scan-pages` / `source approve-scan` | Pass `--approved-scan-pages <doc_id_or_filename>:<p1,p2>` (Mode 1) or run `opendv source approve-scan` (Mode 2) after confirming redaction. |
+| **`2`** / `CITATION_SPAN_UNRESOLVED` | `verbatim_quote` could not resolve to canonical normalized page text (or `len(quote) < 12` outside headings/tables) | Re-copy an exact `>= 12`-char substring from the retrieved `block_id` on `page_number`; valid ops in the same `EnrichmentDeltaBatch` still return with `rejected_claims` diagnostics. |
+| **`2`** / `REDACTED_PLACEHOLDER_LEAK` | `<MASKED_PII>`, `[REDACTED_*]`, or raw PII overlap detected in `rerank_res.json`, `verbatim_quote`, or notes | Remove redaction marker literals and raw PII spans before submitting rerank or enrichment delta output. |
 | **`2`** / `ARCHIVE_SIZE_LIMIT_EXCEEDED` | Sidecar XLSX exceeds `10 MiB` / `64 MiB` XML / `50,000` cells (`_zip_xml_guard.py`) | Prune trivial sheets or split oversized sidecar workbooks into CSV/multiple files. |
 | **`4`** / `REVISION_CONFLICT` | Stale `--expected-sha256` / `If-Match` or `RerankResultBundle` hash mismatch | Re-read current `draft_sha256` / `request_sha256` / `knowledge_source_sha256` and retry. |
-| **`5`** / `HOLD_CHECKPOINTED` | Managed Mode-2 Phase A paused at `glossary_approval` (`0` receipts) | Present `draft_glossary_yaml` + `coverage_preview` to steward and run `--action approve\|reject`. |
-| **`2`** / `ONT_EVO_CONTRACT_VIOLATION` | Draft glossary JSON passed to `--glossary`, tampered receipt, or unconfirmed `imported_unverified` pin | Run `--action approve` (Mode 1) or `--action confirm` (Mode 2 imported `.opendv.zip`) first. |
+| **`5`** / `HOLD_CHECKPOINTED` | Managed Mode-2 Phase A paused at `glossary_approval` (`0` receipts) or `--steward-control all` paused on `HIGH_STRUCTURAL` delta | Present `draft_glossary_yaml` + `coverage_preview` (or `ClarificationQuestion`s) to steward and run `--action approve\|reject` or `ontology answer`. |
+| **`2`** / `ONT_EVO_CONTRACT_VIOLATION` | Draft glossary JSON passed to `--glossary`, tampered receipt, unconfirmed `imported_unverified` pin, or agent `UpdateAttributeMetadata(is_pii=False)` | Run `--action approve` (Mode 1) or `--action confirm` (Mode 2 imported `.opendv.zip`) first; never propose `is_pii=False` as an agent. |

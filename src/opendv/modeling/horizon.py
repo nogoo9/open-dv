@@ -145,6 +145,16 @@ def record_horizon_assumptions_from_answers(
     extra_fields = [f.strip() for f in raw_added.split(",") if f.strip()] if raw_added else []
     for q in pending_questions:
         ans = answers.answers.get(q.question_id)
+        if not ans and q.question_id.startswith("hq-v8-"):
+            ans = (
+                answers.answers.get("action")
+                or answers.answers.get("__action__")
+                or (
+                    answers.answers.get("hq-v8-low-score")
+                    if q.question_id != "hq-v8-low-score"
+                    else None
+                )
+            )
         if not ans or _classify_option(q, ans) == "REVERT":
             continue
         aid = f"ha-{q.question_id}"
@@ -218,6 +228,7 @@ async def run_v8_outer_loop(
     pre_steer_fallback_draft_ir: DraftVaultIR | None = None,
     pre_steer_fallback_certified_ir: CertifiedVaultIR | None = None,
     answered_horizon_keys: Sequence[str] = (),
+    prior_v8_verdict: HorizonCriticVerdict | None = None,
 ) -> HorizonOutcome:
     """Execute bounded V8 Horizon outer loop (<= 1 steer, <= 1 post-steer V8 pass)."""
     assumptions = list(horizon_assumptions)
@@ -231,6 +242,11 @@ async def run_v8_outer_loop(
         pre_steer_fallback_ref, pre_steer_fallback_draft_ir, pre_steer_fallback_certified_ir
     )
     accepted_low = any(a.steward_decision == "ACCEPT" for a in assumptions)
+    accepted_steer_cap = any(
+        a.assumption_id in ("ha-hq-v8-steer-cap", "ha-hq-v8-regression")
+        and a.steward_decision == "ACCEPT"
+        for a in assumptions
+    )
 
     def _out(
         status: Literal["PROCEED", "HOLD_CHECKPOINTED"], verdict: HorizonCriticVerdict,
@@ -291,7 +307,9 @@ async def run_v8_outer_loop(
         if verdict.score >= 85 and not verdict.bucket_a_ops:
             return _out("PROCEED", verdict)
         if is_post or not verdict.bucket_a_ops:
-            if not verdict.bucket_a_ops and accepted_low:
+            if (is_post and (accepted_steer_cap or accept_best_requested)) or (
+                not verdict.bucket_a_ops and accepted_low
+            ):
                 return _out("PROCEED", verdict)
             if is_post and verdict.bucket_a_ops:
                 cap_q = _q(
@@ -313,6 +331,8 @@ async def run_v8_outer_loop(
             "energy_e": best_report.energy_e, "status": "RUNNING",
         },
     )
+    if post_steer and accepted_steer_cap and prior_v8_verdict is not None:
+        return _out("PROCEED", prior_v8_verdict)
     verdict = await _call_v8()
     early = _hold_if_needed(verdict, is_post=post_steer)
     if early is not None:
@@ -382,6 +402,7 @@ async def run_v8_step(ctx: Any, best: Any) -> HorizonOutcome:
         post_steer=ctx.post_steer, pre_steer_fallback_ref=ctx.fb_ref,
         pre_steer_fallback_draft_ir=ctx.fb_draft, pre_steer_fallback_certified_ir=ctx.fb_cert,
         answered_horizon_keys=ctx.answered_hkeys,
+        prior_v8_verdict=ctx.prior_v8_verdict,
     )
 
 

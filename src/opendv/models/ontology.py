@@ -45,6 +45,13 @@ class ConceptAttribute(StrictModel):
     standard_property_uri: str | None = Field(
         default=None, description="Optional external standard property URI (e.g. FIBO)."
     )
+    description: str = Field(default="", description="Concept attribute description.")
+    synonyms: list[str] = Field(
+        default_factory=list, description="Domain synonyms for the column."
+    )
+    source_citations: list[DocumentCitationRef] = Field(
+        default_factory=list, description="Gate V4 document citations."
+    )
 
 
 class ExternalMapping(StrictModel):
@@ -155,6 +162,9 @@ class OntologyRelationship(StrictModel):
     link_attributes: list[ConceptAttribute] = Field(
         default_factory=list, description="Optional junction/transactional link payload attributes."
     )
+    source_citations: list[DocumentCitationRef] = Field(
+        default_factory=list, description="Gate V4 document citations."
+    )
 
 
 class OntologyEnumeration(StrictModel):
@@ -167,6 +177,9 @@ class OntologyEnumeration(StrictModel):
     description: str = Field(description="Business definition of the enumeration.")
     standard_uri: str | None = Field(
         default=None, description="Optional external standard enumeration URI."
+    )
+    source_citations: list[DocumentCitationRef] = Field(
+        default_factory=list, description="Gate V4 document citations."
     )
 
 

@@ -6,7 +6,7 @@ import asyncio
 import contextlib
 import uuid
 from pathlib import Path
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING
 
 from opendv.agents import (
     AgentHarnessPort,
@@ -14,7 +14,7 @@ from opendv.agents import (
     load_agent_pack_with_config,
 )
 from opendv.grounding.providers.fibo.loader import FiboPackQueryAdapter
-from opendv.models.diagnostics import ClarificationQuestion
+from opendv.models.enrichment import StewardControlLevel
 from opendv.models.errors import ErrorCode, OpenDVError
 from opendv.models.events import RunCheckpointRecord
 from opendv.models.policy import STEP4_DEFAULT_BUDGET, HarnessBudget
@@ -47,8 +47,10 @@ from opendv.service.workflows._discovery_run_phases import (
 from opendv.service.workflows._discovery_run_post import (
     Step4CoordinatorOutput,
     apply_run_control,
+    build_final_hold_resume_payload,
     build_hold_resume_payload,
-    filter_unanswered_questions,
+    drain_pending_enrichment_questions,
+    extract_checkpoint_resume_fields,
     finalize_phase_b_uncertified_draft,
     initialize_step4_broker,
     merge_steward_answers,
@@ -133,6 +135,7 @@ class DiscoveryRunHelper:
             answers=None,
             attempt=1,
             requested_wave_id=req_wave_id,
+            steward_control=req.steward_control,
         )
 
     async def answer_hold(
@@ -174,16 +177,14 @@ class DiscoveryRunHelper:
                 run_id=run_id,
             )
         merged_answers = merge_steward_answers(ckpt.resume_payload, req.answers)
-        raw_mode = ckpt.resume_payload.get("discovery_mode")
-        mode: DiscoveryMode | None = (
-            cast(DiscoveryMode, raw_mode)
-            if raw_mode in ("incremental_new", "incremental_reverify", "full_rebuild")
-            else None
-        )
+        mode, _, eff_ctl = extract_checkpoint_resume_fields(ckpt)
         next_ckpt = ckpt.model_copy(
             update={
                 "resume_payload": build_hold_resume_payload(
-                    ckpt.resume_payload, mode or "incremental_new", merged_answers
+                    ckpt.resume_payload,
+                    mode or "incremental_new",
+                    merged_answers,
+                    steward_control=eff_ctl,
                 )
             }
         )
@@ -196,6 +197,7 @@ class DiscoveryRunHelper:
             answers=merged_answers,
             attempt=prior.attempt + 1,
             prior_state=prior,
+            steward_control=eff_ctl,
         )
 
     async def resume_glossary_approved_run(
@@ -222,14 +224,7 @@ class DiscoveryRunHelper:
             self._runtime, project_id, project_service=self._project
         )
         ckpt = ckpt_store.load_checkpoint(run_id)
-        raw_mode = ckpt.resume_payload.get("discovery_mode") if ckpt is not None else None
-        mode: DiscoveryMode | None = (
-            cast(DiscoveryMode, raw_mode)
-            if raw_mode in ("incremental_new", "incremental_reverify", "full_rebuild")
-            else None
-        )
-        raw_wave = ckpt.resume_payload.get("wave_id") if ckpt is not None else None
-        resumed_wave = raw_wave if isinstance(raw_wave, str) and raw_wave else None
+        mode, resumed_wave, eff_ctl = extract_checkpoint_resume_fields(ckpt)
         return await self._execute_turn(
             project_id=project_id,
             run_id=run_id,
@@ -241,6 +236,7 @@ class DiscoveryRunHelper:
             prior_state=prior,
             requested_wave_id=resumed_wave,
             phase_b=True,
+            steward_control=eff_ctl,
         )
 
     def control_run(
@@ -350,6 +346,7 @@ class DiscoveryRunHelper:
         prior_state: RunStateResp | None = None,
         requested_wave_id: str | None = None,
         phase_b: bool = False,
+        steward_control: StewardControlLevel = "structural",
     ) -> RunStateResp:
         eff_answers = (
             merge_steward_answers(checkpoint.resume_payload if checkpoint else None, answers)
@@ -462,6 +459,7 @@ class DiscoveryRunHelper:
                     ckpt_store=ckpt_store,
                     running_state=running_state,
                     expected_lease_epoch=lease_epoch,
+                    steward_control=steward_control,
                 )
                 lease_released = True
                 return hold_resp
@@ -486,6 +484,7 @@ class DiscoveryRunHelper:
                 wave_id=eff_wave_id,
                 expected_lease_epoch=lease_epoch,
                 phase_b=phase_b,
+                steward_control=steward_control,
             )
             post_pin_digest: str | None = None
             ref_pack_id: str | None = None
@@ -611,6 +610,7 @@ class DiscoveryRunHelper:
                     reference_pack_sha256=ref_pack_sha,
                     knowledge_source=ref_source,
                 )
+                await drain_pending_enrichment_questions(broker, sink=sink, run_id=run_id)
 
             if paused_by_control and not broker.hold_coord.hold_requested:
                 broker.hold_coord.hold_requested = True
@@ -621,24 +621,14 @@ class DiscoveryRunHelper:
             broker = None
             lease_released = hold_coord.lease_released_by_hold
 
-            filtered_questions = [
-                q
-                for q in filter_unanswered_questions(
-                    parsed_out.clarification_questions if parsed_out is not None else (),
-                    eff_answers,
-                )
-                if isinstance(q, ClarificationQuestion)
-            ]
-            hold_resume_payload: dict[str, str | int | list[str]] = {
-                k: v
-                for k, v in {
-                    **build_hold_resume_payload(
-                        checkpoint.resume_payload if checkpoint else None, eff_mode, eff_answers
-                    ),
-                    "wave_id": eff_wave_id,
-                }.items()
-                if isinstance(v, (str, int, list))
-            }
+            filtered_questions, hold_resume_payload = build_final_hold_resume_payload(
+                parsed_out,
+                checkpoint.resume_payload if checkpoint else None,
+                eff_mode,
+                eff_answers,
+                steward_control=steward_control,
+                eff_wave_id=eff_wave_id,
+            )
             final_state, lease_released = await asyncio.to_thread(
                 finalize_discovery_turn_records,
                 self._project,

@@ -113,7 +113,17 @@ class ProjectionState:
             aset.add(a.name)
             self.dl.append(od.AddAttribute(concept_uri=u, attribute=a))
         elif not (u in self.lhb and a.name in self.lhb[u]):
-            meta = a.model_dump(exclude={"name", "is_business_key"})
+            meta = a.model_dump(
+                exclude={"name", "is_business_key", "synonyms", "source_citations"}
+            )
+            if meta.get("description") == "":
+                meta.pop("description", None)
+            if meta.get("is_pii") is False:
+                meta.pop("is_pii", None)
+            if a.synonyms:
+                meta["synonyms_add"] = list(a.synonyms)
+            if a.source_citations:
+                meta["source_citations_add"] = list(a.source_citations)
             self.dl.append(od.UpdateAttributeMetadata(concept_uri=u, attribute_name=a.name, **meta))
 
     def put_enum(self, eu: str, nm: str, tn: str, vals: Sequence[str], su: str | None) -> None:

@@ -8,6 +8,7 @@ from typing import Any, Literal
 import yaml
 
 from opendv.models.diagnostics import DocumentCitationRef
+from opendv.models.enrichment import EnrichmentRiskTier
 from opendv.models.errors import ErrorCode, OpenDVError
 from opendv.models.project_spi import ArtifactKind
 from opendv.models.wire_dtos_visibility import (
@@ -154,6 +155,12 @@ def _raw_to_concept_summary(
         if layer == "staged"
         else None
     )
+    raw_rt = raw.get("risk_tier")
+    risk_tier: EnrichmentRiskTier | None = (
+        raw_rt
+        if layer == "staged" and raw_rt in ("LOW_DESCRIPTIVE", "HIGH_STRUCTURAL")
+        else ("LOW_DESCRIPTIVE" if layer == "staged" else None)
+    )
     return OntologyConceptSummary(
         concept_uri=uri,
         concept_name=name,
@@ -168,6 +175,7 @@ def _raw_to_concept_summary(
         rel_count=rel_count,
         binding_count=len(tbs) + len(cits),
         is_locked=_is_concept_locked(name, uri, locked_hubs),
+        risk_tier=risk_tier,
     )
 
 
@@ -332,6 +340,11 @@ def get_ontology_concept_detail(
                 cardinality=str(rel.get("cardinality") or "MANY_TO_ONE"),
                 target_link=str(rel.get("target_link") or ""),
                 direction=direction,
+                source_citations=[
+                    DocumentCitationRef.model_validate(c)
+                    for c in (rel.get("source_citations") or ())
+                    if isinstance(c, Mapping)
+                ],
             )
         )
 
@@ -349,6 +362,13 @@ def get_ontology_concept_detail(
             nullable=bool(a.get("nullable", True)),
             is_business_key=bool(a.get("is_business_key", False)),
             is_pii=bool(a.get("is_pii", False)),
+            description=str(a.get("description") or ""),
+            synonyms=[str(s) for s in (a.get("synonyms") or ())],
+            source_citations=[
+                DocumentCitationRef.model_validate(c)
+                for c in (a.get("source_citations") or ())
+                if isinstance(c, Mapping)
+            ],
         )
         for a in (target_raw.get("attributes") or ())
         if isinstance(a, Mapping)

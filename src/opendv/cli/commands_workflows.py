@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import uuid
 from pathlib import Path
-from typing import Annotated, Any
+from typing import Annotated, Any, cast
 
 import typer
 
@@ -47,6 +47,7 @@ from opendv.models import (
     VaultBuildReq,
     WaiverSubmitReq,
 )
+from opendv.models.enrichment import StewardControlLevel
 
 RunOpt = Annotated[str, typer.Option("--run", help="Run identifier.")]
 WaitOpt = Annotated[bool, typer.Option("--wait", help="Poll until run finishes or pauses.")]
@@ -92,22 +93,32 @@ def ontology_construct(
     ] = None,
     hint: HintOpt = None,
     wave: WaveOpt = None,
+    steward_control: Annotated[
+        str,
+        typer.Option("--steward-control", help="Steward control level: structural, all, or off."),
+    ] = "structural",
     wait: WaitOpt = False,
 ) -> None:
     """Start Step 4 ontology construction discovery run."""
-    run_cli_action(
-        ctx,
-        lambda c: c.start_ontology_construct(
+
+    def _run(client: CliClient) -> Any:
+        if steward_control not in ("structural", "all", "off"):
+            raise OpenDVError(
+                f"Invalid --steward-control '{steward_control}'; expected structural, all, or off.",
+                error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
+            )
+        return client.start_ontology_construct(
             project,
             OntologyConstructReq(
                 discovery_mode=discovery_mode,  # type: ignore[arg-type]
                 hint=hint,
                 wave_id=wave,
+                steward_control=cast(StewardControlLevel, steward_control),
             ),
             wait=wait,
-        ),
-        plain_formatter=format_run_summary,
-    )
+        )
+
+    run_cli_action(ctx, _run, plain_formatter=format_run_summary)
 
 
 @ontology_app.command("control")

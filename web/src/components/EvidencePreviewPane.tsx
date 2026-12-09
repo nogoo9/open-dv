@@ -79,6 +79,7 @@ export function EvidencePreviewPane({
 					page_number: citation.page_number,
 					verbatim_quote: citation.verbatim_quote,
 					occurrence: citation.occurrence ?? 1,
+					allow_newline_snap: false,
 				},
 				ac.signal,
 			),

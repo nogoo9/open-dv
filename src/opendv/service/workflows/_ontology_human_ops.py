@@ -5,9 +5,11 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from collections.abc import Set as AbstractSet
 from decimal import Decimal
+from typing import Any, Literal
 
 from opendv.grounding.providers.fibo.loader import FiboPackQueryAdapter
 from opendv.grounding.spi import KnowledgeSource
+from opendv.models.diagnostics import DocumentCitationRef
 from opendv.models.errors import ErrorCode, OpenDVError
 from opendv.models.events import GroundingReceipt
 from opendv.models.ontology import (
@@ -18,14 +20,21 @@ from opendv.models.ontology import (
     OntologyRelationship,
 )
 from opendv.models.ontology_deltas import OntologyDelta
+from opendv.models.pii_tokenizer import ensure_no_redacted_placeholder
 from opendv.models.project import (
     EvolutionLockSpec,
     validate_domain_namespace,
 )
 from opendv.models.sources import DocumentMap, SourceProfile
 from opendv.service.workflows._fibo_repin import apply_fibo_repin as apply_fibo_repin
-from opendv.service.workflows._ontology_grounding import rescore_concept, rescore_mapping
+from opendv.service.workflows._ontology_grounding import (
+    dedupe_citations,
+    is_auto_generated_description,
+    rescore_concept,
+    rescore_mapping,
+)
 from opendv.service.workflows._receipt_verification import verify_grounding_receipt_binding
+from opendv.verifier._citation_verify import iter_ontology_citations
 
 
 def locked_hub_keys(locks: Sequence[EvolutionLockSpec]) -> set[str]:
@@ -90,6 +99,7 @@ def apply_human_delta_op(
     locked_links: set[str],
     bm25: KnowledgeSource | FiboPackQueryAdapter,
     receipts_by_id: Mapping[str, GroundingReceipt] | None = None,
+    actor: Literal["human", "agent"] = "human",
 ) -> str:
     """Execute one of the 19 HUMAN_ONLY_OPS onto mutable dicts and return updated namespace."""
     if op.op_type == "ReparentConcept":
@@ -254,29 +264,74 @@ def apply_human_delta_op(
                 upd_maps.append(rescore_mapping(trimmed, m, bm25, clear_receipt=True))
         concepts[op.concept_uri] = trimmed.model_copy(update={"external_mappings": upd_maps})
     elif op.op_type == "RemoveSourceCitation":
-        c = require_concept(concepts, op.concept_uri)
-        trimmed = c.model_copy(update={"source_citations": [
-            cit for cit in c.source_citations
-            if not (cit.doc_id == op.doc_id and cit.page_number == op.page_number
-                    and cit.verbatim_quote == op.verbatim_quote and cit.occurrence == op.occurrence)
-        ]})
-        cit_pairs = {(cit.doc_id, cit.page_number) for cit in trimmed.source_citations}
-        upd_maps = []
-        for m in trimmed.external_mappings:
-            rcpt = (
-                (receipts_by_id or {}).get(m.grounding_receipt_id)
-                if m.grounding_receipt_id
-                else None
+        def _keep_cit(cit: DocumentCitationRef) -> bool:
+            return not (
+                cit.doc_id == op.doc_id
+                and cit.page_number == op.page_number
+                and cit.verbatim_quote == op.verbatim_quote
+                and cit.occurrence == op.occurrence
             )
-            if (
-                rcpt is not None
-                and rcpt.target_kind in ("document_concept", "document_table")
-                and (rcpt.doc_id, rcpt.page_number) not in cit_pairs
-            ):
-                upd_maps.append(rescore_mapping(trimmed, m, bm25, clear_receipt=True))
-            else:
-                upd_maps.append(m)
-        concepts[op.concept_uri] = trimmed.model_copy(update={"external_mappings": upd_maps})
+
+        if op.relationship_uri is not None:
+            rel = rels.get(op.relationship_uri)
+            if rel is None:
+                raise OpenDVError(
+                    f"Relationship '{op.relationship_uri}' not found.",
+                    error_code=ErrorCode.RESOURCE_NOT_FOUND,
+                )
+            rels[op.relationship_uri] = rel.model_copy(
+                update={"source_citations": [c for c in rel.source_citations if _keep_cit(c)]}
+            )
+        elif op.enum_uri is not None:
+            enum_obj = require_enum(enums, op.enum_uri)
+            enums[op.enum_uri] = enum_obj.model_copy(
+                update={"source_citations": [c for c in enum_obj.source_citations if _keep_cit(c)]}
+            )
+        elif op.concept_uri is not None and op.attribute_name is not None:
+            c = require_concept(concepts, op.concept_uri)
+            if not any(a.name == op.attribute_name for a in c.attributes):
+                raise OpenDVError(
+                    f"Attribute '{op.attribute_name}' not found on '{op.concept_uri}'.",
+                    error_code=ErrorCode.RESOURCE_NOT_FOUND,
+                )
+            concepts[op.concept_uri] = c.model_copy(
+                update={
+                    "attributes": [
+                        a.model_copy(
+                            update={
+                                "source_citations": [
+                                    cit for cit in a.source_citations if _keep_cit(cit)
+                                ]
+                            }
+                        )
+                        if a.name == op.attribute_name
+                        else a
+                        for a in c.attributes
+                    ]
+                }
+            )
+        else:
+            c = require_concept(concepts, op.concept_uri or "")
+            trimmed = c.model_copy(
+                update={"source_citations": [cit for cit in c.source_citations if _keep_cit(cit)]}
+            )
+            cit_pairs = {(cit.doc_id, cit.page_number) for cit in trimmed.source_citations}
+            upd_maps = []
+            for m in trimmed.external_mappings:
+                rcpt = (
+                    (receipts_by_id or {}).get(m.grounding_receipt_id)
+                    if m.grounding_receipt_id
+                    else None
+                )
+                if (
+                    rcpt is not None
+                    and rcpt.target_kind in ("document_concept", "document_table")
+                    and (rcpt.doc_id, rcpt.page_number) not in cit_pairs
+                ):
+                    upd_maps.append(rescore_mapping(trimmed, m, bm25, clear_receipt=True))
+                else:
+                    upd_maps.append(m)
+            concepts[c.concept_uri] = trimmed.model_copy(update={"external_mappings": upd_maps})
     elif op.op_type == "RemoveMcpEvidence":
         c = require_concept(concepts, op.concept_uri)
         concepts[op.concept_uri] = c.model_copy(update={
@@ -294,11 +349,56 @@ def apply_human_delta_op(
                 f"Relationship '{op.relationship_uri}' not found.",
                 error_code=ErrorCode.RESOURCE_NOT_FOUND,
             )
-        patch = {
-            f: getattr(op, f)
-            for f in ("standard_property_uri", "role_uri", "played_by_uri")
-            if getattr(op, f) is not None
-        }
+        if actor == "agent":
+            if rel.relationship_uri in locked_links or rel.target_link in locked_links:
+                raise OpenDVError(
+                    f"Cannot modify Vault-locked relationship '{op.relationship_uri}'.",
+                    error_code=ErrorCode.ONT_EVO_CONTRACT_VIOLATION,
+                )
+            if (
+                op.standard_property_uri is not None
+                or op.role_uri is not None
+                or op.played_by_uri is not None
+            ):
+                raise OpenDVError(
+                    f"Agent cannot set structural URIs on relationship '{op.relationship_uri}'.",
+                    error_code=ErrorCode.ONT_EVO_CONTRACT_VIOLATION,
+                )
+            if (
+                op.description is not None
+                and not is_auto_generated_description(rel.relationship_name, rel.description)
+                and op.description != rel.description
+            ):
+                raise OpenDVError(
+                    f"Agent cannot overwrite description on '{op.relationship_uri}'.",
+                    error_code=ErrorCode.ONT_EVO_CONTRACT_VIOLATION,
+                )
+            if (
+                op.grain_semantics is not None
+                and rel.grain_semantics.strip()
+                and op.grain_semantics != rel.grain_semantics
+            ):
+                raise OpenDVError(
+                    f"Agent cannot overwrite grain_semantics on '{op.relationship_uri}'.",
+                    error_code=ErrorCode.ONT_EVO_CONTRACT_VIOLATION,
+                )
+        patch: dict[str, Any] = {}
+        for f in (
+            "standard_property_uri",
+            "role_uri",
+            "played_by_uri",
+            "description",
+            "grain_semantics",
+        ):
+            val = getattr(op, f)
+            if val is not None:
+                if f in ("description", "grain_semantics"):
+                    ensure_no_redacted_placeholder(val)
+                patch[f] = val
+        if op.source_citations_add:
+            patch["source_citations"] = dedupe_citations(
+                rel.source_citations, op.source_citations_add
+            )
         rels[op.relationship_uri] = rel.model_copy(update=patch) if patch else rel
     elif op.op_type == "UpdateEnumerationMetadata":
         enum_obj = require_enum(enums, op.enum_uri)
@@ -318,6 +418,8 @@ def reconcile_yaml_ontology(
     active_glossary_digests: AbstractSet[str] = frozenset(),
 ) -> GraphAOntology:
     """Preserve unchanged committed mappings while verifying/rescoring new/edited mappings."""
+    for target in iter_ontology_citations(candidate):
+        ensure_no_redacted_placeholder(target.citation.verbatim_quote)
     base_by_uri = {c.concept_uri: c for c in base.concepts}
     fp_map = {t.table_id: p.schema_fingerprint for p in profiles for t in p.tables}
     upd: list[CanonicalBusinessConcept] = []

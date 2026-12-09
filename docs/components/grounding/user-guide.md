@@ -1,6 +1,6 @@
 # Open-DV Ontology Grounding User Guide (`opendv.grounding`)
 
-> **Component README:** [`README.md`](README.md) · **Contributor Guide:** [`contributor-guide.md`](contributor-guide.md) · **Architecture Designs:** [`ontology-grounding-engine-and-fibo-pack.md`](../../designs/ontology-grounding-engine-and-fibo-pack.md) · [`arbitrary-domain-grounding-and-glossary-bootstrap.md`](../../designs/arbitrary-domain-grounding-and-glossary-bootstrap.md) · **Mode-1 Agent Skill:** [`.agents/skills/opendv-grounding/SKILL.md`](../../../.agents/skills/opendv-grounding/SKILL.md) · **Full CLI Reference:** [`16-cli-reference.md`](../../16-cli-reference.md)
+> **Component README:** [`README.md`](README.md) · **Contributor Guide:** [`contributor-guide.md`](contributor-guide.md) · **Architecture Designs:** [`ontology-grounding-engine-and-fibo-pack.md`](../../designs/ontology-grounding-engine-and-fibo-pack.md) · [`arbitrary-domain-grounding-and-glossary-bootstrap.md`](../../designs/arbitrary-domain-grounding-and-glossary-bootstrap.md) · [`structured-anchored-unstructured-enrichment.md`](../../designs/structured-anchored-unstructured-enrichment.md) · **Mode-1 Agent Skill:** [`.agents/skills/opendv-grounding/SKILL.md`](../../../.agents/skills/opendv-grounding/SKILL.md) · **Full CLI Reference:** [`16-cli-reference.md`](../../16-cli-reference.md)
 
 The **Ontology Grounding Engine** maps database tables, columns, sidecar data dictionaries, SQL comments, and PDF/Word documents to canonical business concepts—using either the built-in **FIBO Pack v2** (`2,240` financial classes), your own **YAML domain glossary**, or an **auto-bootstrapped glossary** for arbitrary domains.
 
@@ -49,8 +49,9 @@ Every grounded column returns one of three statuses:
 | **Financial tables (FIBO)** | `opendv ontology ground --input ...` or `--project ...` | Optional (`agentic` default) | Only with `--project` |
 | **Custom domain with YAML glossary** | `opendv ontology ground --glossary my.yaml ...` | Optional | Only with `--project` |
 | **Cold start without glossary (`arbitrary`)** | `opendv project init --domain-mode arbitrary` + `ontology construct` | Yes (bootstrap + steward approval) | Yes |
-| **Unstructured documents (`--doc`)** | `opendv ontology ground --input req.json --doc guide.pdf` | Optional | Only with `--project` |
-| **External coding agent (Mode 1 stateless)** | `model profile` -> `ontology glossary` -> `ontology ground` -> `ontology project` | **0** internal LLM calls | **0** writes (`1,000` tables / `20,000` cols) |
+| **Unstructured documents (`--doc` / Mode-1 anchored)** | `opendv ontology ground --input req.json --doc guide.pdf` or `--profile profile.json --doc guide.pdf` | Optional (`0` in Mode 1) | Only with `--project` |
+| **Managed Step-4 enrichment (`--steward-control`)** | `opendv ontology construct --project my_proj --steward-control structural` | Yes (`ground_documents(cluster_id, table_ids)`) | Yes |
+| **External coding agent (Mode 1 stateless)** | `model profile` -> `ontology glossary` -> `ontology ground [--doc]` -> `ontology project [--enrichment-deltas]` | **0** internal LLM calls | **0** writes (`1,000` tables / `20,000` cols) |
 | **Upgrade FIBO Pack in existing project** | `opendv ontology fibo-sync --check-project <id> [--apply-repin]` | **0** | Updates project ontology cleanly |
 
 ---
@@ -274,12 +275,38 @@ uv run opendv --json ontology glossary --project northwind_demo --action confirm
 
 ---
 
-### 4.4 Grounding Unstructured Documents (`--doc`)
+### 4.4 Grounding Unstructured Documents (`--doc`, `--profile --doc`, & `--approved-scan-pages`)
 
-Include local `.pdf`, `.docx`, `.md`, or `.txt` files so document definitions and embedded tables feed directly into grounding with page/character citation spans:
+Include local `.pdf`, `.docx`, `.md`, or `.txt` files so document definitions, policy rules, and embedded tables feed directly into grounding with page/block/character citation spans (`Gate V4`).
+
+1. **Standalone bottom-up document grounding (`--input --doc` or standalone `--doc` for `SCEN-04`):**
 
 ```bash
 uv run opendv --json ontology ground --input holdings_req.json --doc data/public_am/am_custody_and_voting_guide.pdf --mode deterministic_only --skip-reason "doc_context"
+```
+
+2. **Structured-anchored enrichment (`--profile --doc` + `--approved-scan-pages`):**
+
+Pair a `ProfileBundle` from `model profile` with repeatable `--doc` files (and optional `--approved-scan-pages <doc_id_or_filename>:<p1,p2>` for scanned OCR pages) to retrieve intact `ParsedDocumentIR` structural blocks (`StructuredEnrichmentPacket`) anchored by table/column blind spots, safe non-PII enum literals, and cross-cluster stubs:
+
+```bash
+uv run opendv --json ontology ground \
+  --profile profile_bundle.json \
+  --doc data/public_am/am_custody_and_voting_guide.pdf \
+  --doc data/public_am/am_stewardship_domain_notes.md \
+  --approved-scan-pages am_custody_and_voting_guide.pdf:4 \
+  --out grounding_resp.json
+```
+
+3. **Mode-2 Managed Step-4 enrichment (`--steward-control structural|all|off`):**
+
+In Mode-2 projects, `@ontology-first-mate` queries cached document blocks per cluster via `ground_documents(cluster_id=..., table_ids=...)`. Control Steward gating per run with `--steward-control`:
+- `structural` *(default)*: completes Step 4 in one pass and risk-tiers staged deltas at Step 5 (`LOW_DESCRIPTIVE` vs. `HIGH_STRUCTURAL`).
+- `all`: pauses mid-run (`HOLD_CHECKPOINTED`) on `HIGH_STRUCTURAL` proposals (`AddConcept` wide-table splits, `AddRelationship` hidden links, `is_pii=True`, `SetConceptKeyAuthority`, `AddEnumeration`).
+- `off`: auto-applies verified non-conflicting deltas without staging structural holds (agent `is_pii=False` downgrades remain hard-blocked in every mode).
+
+```bash
+uv run opendv --json ontology construct --project northwind_demo --steward-control structural --wait
 ```
 
 ---
@@ -298,11 +325,17 @@ uv run opendv --json ontology glossary --action emit-packet --profile profile_bu
 uv run opendv --json ontology glossary --action validate --draft-in draft_glossary.yaml --profile profile_bundle.json
 uv run opendv --json ontology glossary --action approve --draft-in draft_glossary.yaml --approved-by steward --out glossary.yaml
 
-# 3. Ground via external rerank packets (or deterministic_only) and project GraphAOntology YAML
+# 3. Ground via external rerank packets (or deterministic_only + --doc) and project GraphAOntology YAML
 uv run opendv --json ontology ground --profile profile_bundle.json --glossary glossary.yaml --knowledge-source auto --emit-rerank-packets rerank_pkts.json
 uv run opendv --json ontology ground --profile profile_bundle.json --glossary glossary.yaml --knowledge-source auto --rerank-results rerank_res.json --out grounding_resp.json
 uv run opendv --json ontology project --grounding grounding_resp.json --profile profile_bundle.json --glossary glossary.yaml --out graph_a.yaml
+
+# 4. Optional Mode-1 structured-anchored enrichment retrieval & citation-verified delta projection (zero internal LLM)
+uv run opendv --json ontology ground --profile profile_bundle.json --doc data/public_am/am_custody_and_voting_guide.pdf --out anchored_grounding.json
+uv run opendv --json ontology project --profile profile_bundle.json --grounding anchored_grounding.json --doc data/public_am/am_custody_and_voting_guide.pdf --enrichment-deltas enrichment_deltas.json --steward-control structural --out enriched_graph_a.yaml
 ```
+
+> **Note:** On `ontology project`, `--grounding` is optional when `--enrichment-deltas` + `--doc` are supplied (falling back to `--existing-ontology` or a genesis `GraphAOntology`). Both `--grounding` and `--enrichment-deltas` may be combined, and `--steward-control structural|all|off` partitions verified enrichments into `auto_staged_deltas` (`LOW_DESCRIPTIVE`) vs. `steward_review_deltas` (`HIGH_STRUCTURAL`).
 
 ---
 
@@ -362,9 +395,9 @@ def ground_with_overlay(glossary_path: Path, wave1_ont: GraphAOntology) -> None:
 | :--- | :--- | :--- |
 | **`ontology spec`** | `--part all\|glossary\|packets\|descriptions\|containment` | Prints live JSON Schemas for Mode-1 agents. |
 | **`ontology glossary`** | `--action`, `--project`, `--mode cold_start\|additive_patch`, `--profile`, `--existing-glossary`, `--draft-in`, `--expected-sha256`, `--feedback`, `--approved-by`, `--approve-patch`, `--out`, `--wait` | Mode 1 (`emit-packet\|validate\|approve` without `--project`) or Mode 2 (`bootstrap\|approve\|reject\|confirm` with `--project` + CAS `--expected-sha256`). |
-| **`ontology ground`** | `--project \| --input \| --profile`, repeatable `--doc`, `--knowledge-source auto\|fibo\|glossary`, `--fibo-pack`, `--glossary`, `--mode agentic\|deterministic_only`, `--skip-reason`, `--emit-rerank-packets`, `--rerank-results`, `--out` | Grounds tables and documents (`1,000` tables / `20,000` cols locally; HTTP edge limits `50` tables / `500` cols). |
-| **`ontology project`** | `--grounding`, `--profile`, `[--existing-ontology]`, `[--glossary\|--fibo-pack]`, `--out` | Projects grounded evidence + composite PK/FK containment into `GraphAOntology` YAML. |
-| **`ontology construct`** | `--project`, `--discovery-mode incremental_new\|incremental_reverify\|full_rebuild`, `--hint`, `--wait` | Runs full managed Step 4 discovery and stages `OntologyDelta`s. |
+| **`ontology ground`** | `--project \| --input \| --profile`, repeatable `--doc`, repeatable `--approved-scan-pages <doc_id_or_filename>:<p1,p2>`, `--knowledge-source auto\|fibo\|glossary`, `--fibo-pack`, `--glossary`, `--mode agentic\|deterministic_only`, `--skip-reason`, `--emit-rerank-packets`, `--rerank-results`, `--out` | Grounds tables and documents (`--profile --doc` emits `enrichment_packets`; `1,000` tables / `20,000` cols locally; HTTP edge limits `50` tables / `500` cols). |
+| **`ontology project`** | `--profile`, optional `--grounding`, `[--existing-ontology]`, `[--glossary\|--fibo-pack]`, repeatable `--doc`, repeatable `--approved-scan-pages`, `--enrichment-deltas`, `--steward-control structural\|all\|off`, `--out` | Projects grounded evidence, composite PK/FK containment, and Gate-`V4`-verified `EnrichmentDeltaBatch` proposals into `GraphAOntology` YAML. |
+| **`ontology construct`** | `--project`, `--discovery-mode incremental_new\|incremental_reverify\|full_rebuild`, `--hint`, `--wave`, `--steward-control structural\|all\|off`, `--wait` | Runs full managed Step 4 discovery (including cluster-anchored `ground_documents`) and stages risk-tiered `OntologyDelta`s. |
 | **`ontology fibo-sync\|qa`** | `--pack-file --tag`, `--check-project [--apply-repin]` / `--query --top-k` | Installs FIBO releases, audits/repins project URIs, or searches FIBO terms. |
 | **`model profile` / `source attach`** | `--sidecar PATH`, `--include-catalog-comments` | Attaches tabular data dictionaries and DB column/table comments. |
 
@@ -381,6 +414,11 @@ def ground_with_overlay(glossary_path: Path, wave1_ont: GraphAOntology) -> None:
 2. **Sample-Free LLM Prompts:** Agentic reranking never sends raw `sample_values`, `observed_enum_values`, or raw URIs—only stripped column shapes and fenced descriptions (`<<<UNTRUSTED_TABLE_DATA_{n}>>>`).
 3. **Zero Placeholder Leaks (`REDACTED_PLACEHOLDER_LEAK`):** Free-text notes strip raw PII spans cleanly without inserting `[REDACTED_*]` tokens before prompt truncation.
 4. **Tamper-Evident Receipts & Draft Quarantine:** Unapproved Phase-A drafts run with `origin_kind="draft_glossary"` and produce **`0`** `server_verified` receipts. Imported `.opendv.zip` pins stay `imported_unverified` until `--action confirm`.
+5. **Structured-Anchored Document Privacy, Scan Consent & Wave Locks (`Gate V4`):**
+   - Anchor queries only expose low-cardinality enum literals when `looks_like_enum=True`, `pii_suppressed=False`, `not pii_tags`, and `find_pii_spans(val) == []`; retrieved document blocks run through `find_pii_spans()` + `sanitize_untrusted_text()` (`blocks_dropped_pii`) and are fenced inside `<untrusted_document_evidence>`.
+   - Unapproved scanned PDF pages (`needs_ocr=True`) are excluded identically in Mode 1 and Mode 2 unless listed in `--approved-scan-pages` / `source approve-scan` (`UNREDACTED_SCAN_BLOCKED`, `pages_skipped_unapproved_scan`).
+   - Unified Layer-2 `verifier/_citation_verify.py` (`Gate V4`) snaps line-wrapped PDF quotes back to canonical raw offsets and rejects any citation overlapping `find_pii_spans()` (`REDACTED_PLACEHOLDER_LEAK`).
+   - Wave N+1 `EvolutionLockSpec` collisions (e.g., locked Hub BK overrides or `is_pii=True` on locked Satellites) downgrade to Steward advisories / `sal_*` crosswalks instead of crashing Gate `V5`, while agent `UpdateAttributeMetadata(is_pii=False)` downgrades fail closed (`ONT_EVO_CONTRACT_VIOLATION`) across all `--steward-control` modes.
 
 ---
 
@@ -395,4 +433,6 @@ def ground_with_overlay(glossary_path: Path, wave1_ont: GraphAOntology) -> None:
 | **`REVISION_CONFLICT`** | `409` / `4` | Missing, `"*"`, or stale `--expected-sha256` / `If-Match`. Re-read the active draft/pin SHA-256 and retry. |
 | **`ONT_EVO_CONTRACT_VIOLATION`** | `422` / `2` | Proposal cited an unverified, `draft_glossary`, `skos:relatedMatch`, or `imported_unverified` receipt. Approve/confirm the glossary first. |
 | **`ARCHIVE_SECURITY_VIOLATION`** | `422` / `2` | Symlink, traversal path, or XML `<!ENTITY>` detected inside ZIP/XLSX sidecar. Provide a clean file without external entities or symlinks. |
+| **`UNREDACTED_SCAN_BLOCKED`** | `422` / `2` | Enrichment or citation targeted a scanned PDF page (`needs_ocr=True`) not approved for egress. Run `opendv source approve-scan` (Mode 2) or pass `--approved-scan-pages <doc_id_or_filename>:<p1,p2>` (Mode 1). |
+| **`CITATION_SPAN_UNRESOLVED`** | `422` / `2` | `verbatim_quote` could not resolve to canonical page text (or `len(quote) < 12` outside headings/tables). Re-copy an exact >= 12-char substring from the retrieved `block_id` on `page_number`. |
 | **Masked PII stays `AMBIGUOUS`** | Exit `0` | Samples were `<MASKED_PII>` without precomputed shape stats (`unverified_masked_values`). Profile sources via `source attach` or `model profile` first. |

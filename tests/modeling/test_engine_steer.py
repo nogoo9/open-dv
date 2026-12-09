@@ -774,6 +774,30 @@ async def test_s606_steer_and_revert_contracts() -> None:
     assert rev_sig.telemetry["reverted"] is True
     assert [r for r in h_rev_sig.requests if r.agent_id == "ship-vault"] == []
 
+    # 4. Explicit ACCEPT on hq-v8-steer-cap certifies without extra V8 or @ship-vault loops
+    h_acc = _ModelingMockHarness(DeterministicMockHarness())
+    acc_cap = await model_vault(
+        DVModelingRequest(
+            run_id="run-acc-steer-cap",
+            project_id="proj_12trap",
+            ontology=ont,
+            profiles=profiles,
+            policy="balanced",
+            fk_turnover_by_table={mgr_id: {"portfolio_manager_id": 0.67}},
+            prover=prover,
+            harness=h_acc,
+            horizon_assumptions=steer_cap.horizon_assumptions,
+            resume=ModelingResumeInput(
+                checkpoint=steer_cap.checkpoint,
+                hold_answers=HoldAnswersReq(answers={"hq-v8-steer-cap": "accept"}),
+                resumed_draft_ir=steer_cap.draft_ir,
+                resumed_certified_ir=steer_cap.certified_ir,
+            ),
+        )
+    )
+    assert acc_cap.status == "CERTIFIED"
+    assert h_acc.requests == []
+
 
 @pytest.mark.asyncio
 async def test_deduplicate_horizon_questions_and_recheck_filtering() -> None:

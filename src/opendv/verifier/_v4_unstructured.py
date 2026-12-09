@@ -6,18 +6,27 @@ Zero duckdb, sqlglot, or opendv.sources imports.
 from __future__ import annotations
 
 import re
+from collections.abc import Sequence
 
+from opendv.models._pii_spans import find_pii_spans
 from opendv.models.diagnostics import (
     DocumentCitationRef,
     ExternalMcpEvidenceRef,
     VerifierDiagnostic,
 )
 from opendv.models.document_ir import compute_canonical_text_sha256, normalize_page_text
+from opendv.models.errors import ErrorCode, OpenDVError
 from opendv.models.events import ExternalMcpReceipt, OcrPageReceipt
 from opendv.models.pii_tokenizer import REDACTED_LEAK_RE
-from opendv.models.sources import PageMapSpec
+from opendv.models.sources import DocumentMap, PageMapSpec
 from opendv.models.vault_ir import DecimalType, PortableLogicalType
-from opendv.models.vault_ir_certified import CertifiedVaultIR
+from opendv.models.vault_ir_certified import CertifiedVaultIR, SourceBindingSpec
+from opendv.models.wire_dtos_discovery import CitationResolveReq
+from opendv.verifier._citation_verify import (
+    _find_nth_occurrence,
+    iter_ontology_citations,
+    verify_and_resolve_citation,
+)
 from opendv.verifier.ports import VerifierContext
 
 _RAW_BLOB_VEC_RE = re.compile(
@@ -53,87 +62,216 @@ def _format_ltype(ltype: PortableLogicalType) -> str:
     return ltype.kind
 
 
-def _nth_occurrence_offset(haystack: str, needle: str, occurrence: int) -> int | None:
-    if not needle:
-        return None
-    start = 0
-    for idx in range(1, occurrence + 1):
-        pos = haystack.find(needle, start)
-        if pos == -1:
-            return None
-        if idx == occurrence:
-            return pos
-        start = pos + len(needle)
-    return None
+def _verify_legacy_golden_ocr(
+    cit: DocumentCitationRef,
+    entity_name: str,
+    page_spec: PageMapSpec,
+    ocr_rec: OcrPageReceipt,
+    diags: list[VerifierDiagnostic],
+) -> bool:
+    """Verify legacy offline OCR receipt pinned to DocumentMap page SHA-256."""
+    if (
+        cit.char_start is None
+        or cit.char_end is None
+        or not cit.content_sha256
+        or cit.content_sha256 != ocr_rec.content_sha256
+        or ocr_rec.content_sha256 != page_spec.canonical_text_sha256
+    ):
+        return False
+    norm_ocr = normalize_page_text(ocr_rec.ocr_text_masked)
+    norm_quote = normalize_page_text(cit.verbatim_quote)
+    if (
+        (cit.char_end - cit.char_start) != len(norm_quote)
+        or not (0 <= cit.char_start < cit.char_end <= len(norm_ocr))
+        or norm_ocr[cit.char_start : cit.char_end] != norm_quote
+    ):
+        diags.append(
+            _diag(
+                "SPAN_HALLUCINATION",
+                entity_name,
+                f"OCR receipt span mismatch for {cit.doc_id} p.{cit.page_number}.",
+            )
+        )
+        return True
+    expected_occ = _find_nth_occurrence(norm_ocr, norm_quote, cit.occurrence)
+    if expected_occ is None or expected_occ != cit.char_start:
+        diags.append(
+            _diag(
+                "SPAN_HALLUCINATION",
+                entity_name,
+                f"OCR occurrence={cit.occurrence} != [{cit.char_start}:{cit.char_end}].",
+            )
+        )
+        return True
+    for pii_s, pii_e in find_pii_spans(norm_ocr, include_redacted_leaks=True):
+        if cit.char_start < pii_e and pii_s < cit.char_end:
+            diags.append(
+                _diag(
+                    "REDACTED_PLACEHOLDER_LEAK",
+                    entity_name,
+                    f"OCR span [{cit.char_start}:{cit.char_end}) overlaps PII.",
+                )
+            )
+            return True
+    return True
 
 
 def _verify_citation(
     cit: DocumentCitationRef,
     entity_name: str,
-    page_texts: dict[tuple[str, int], str],
-    page_specs: dict[tuple[str, int], PageMapSpec],
-    ocr_receipts: dict[tuple[str, int], OcrPageReceipt],
+    pages_by_doc: dict[str, dict[int, str]],
+    doc_maps_by_id: dict[str, DocumentMap],
+    ocr_receipts: Sequence[OcrPageReceipt],
     diags: list[VerifierDiagnostic],
     *,
     metadata_only_binary_absent: bool = False,
+    is_ontology_citation: bool = False,
 ) -> None:
-    if REDACTED_LEAK_RE.search(cit.verbatim_quote):
-        diags.append(
-            _diag(
-                "REDACTED_PLACEHOLDER_LEAK",
-                entity_name,
-                f"Citation on {entity_name} ({cit.doc_id} p.{cit.page_number}) leaks placeholder.",
-            )
-        )
-        return
-
-    key = (cit.doc_id, cit.page_number)
-    raw_page = page_texts.get(key)
-    page_spec = page_specs.get(key)
-    ocr_rec = ocr_receipts.get(key)
-
-    if raw_page is not None:
-        norm_page = normalize_page_text(raw_page)
-        norm_quote = normalize_page_text(cit.verbatim_quote)
-        if cit.char_start is None or cit.char_end is None:
+    doc_pages = pages_by_doc.get(cit.doc_id)
+    has_doc_pages = bool(doc_pages)
+    dmap = doc_maps_by_id.get(cit.doc_id)
+    page_spec = (
+        next((p for p in dmap.pages if p.page_number == cit.page_number), None)
+        if dmap is not None
+        else None
+    )
+    has_ocr_for_page = any(
+        r.doc_id == cit.doc_id and r.page_number == cit.page_number for r in ocr_receipts
+    )
+    if (
+        is_ontology_citation
+        and metadata_only_binary_absent
+        and not has_doc_pages
+        and page_spec is not None
+        and cit.char_start is None
+        and cit.char_end is None
+        and cit.content_sha256 is None
+        and not has_ocr_for_page
+    ):
+        if REDACTED_LEAK_RE.search(cit.verbatim_quote) or find_pii_spans(
+            cit.verbatim_quote, include_redacted_leaks=True
+        ):
             diags.append(
                 _diag(
-                    "CITATION_SPAN_UNRESOLVED",
+                    "REDACTED_PLACEHOLDER_LEAK",
                     entity_name,
-                    f"Citation ({cit.doc_id} p.{cit.page_number}) missing char_start/char_end.",
-                )
-            )
-            return
-        if not (0 <= cit.char_start < cit.char_end <= len(norm_page)):
-            diags.append(
-                _diag(
-                    "SPAN_HALLUCINATION",
-                    entity_name,
-                    f"Span [{cit.char_start}:{cit.char_end}] out of bounds for {cit.doc_id}.",
-                )
-            )
-            return
-        if norm_page[cit.char_start : cit.char_end] != norm_quote:
-            diags.append(
-                _diag(
-                    "SPAN_HALLUCINATION",
-                    entity_name,
-                    f"Slice mismatch at [{cit.char_start}:{cit.char_end}] for {cit.doc_id}.",
-                )
-            )
-            return
-        expected_occ = _nth_occurrence_offset(norm_page, norm_quote, cit.occurrence)
-        if expected_occ is None or expected_occ != cit.char_start:
-            diags.append(
-                _diag(
-                    "SPAN_HALLUCINATION",
-                    entity_name,
-                    f"occurrence={cit.occurrence} != [{cit.char_start}:{cit.char_end}].",
+                    f"Citation on {entity_name} ({cit.doc_id} p.{cit.page_number}) leaks PII.",
                 )
             )
             return
         if (
-            page_spec is not None
+            page_spec.is_scanned_or_low_density
+            and dmap is not None
+            and cit.page_number not in dmap.approved_scan_pages
+        ):
+            diags.append(
+                _diag(
+                    "UNREDACTED_SCAN_BLOCKED",
+                    entity_name,
+                    f"Scanned page {cit.page_number} of {cit.doc_id} lacks scan approval.",
+                )
+            )
+            return
+        norm_quote = normalize_page_text(cit.verbatim_quote)
+        if not norm_quote.strip() or len(norm_quote) > page_spec.char_count:
+            diags.append(
+                _diag(
+                    "CITATION_SPAN_UNRESOLVED",
+                    entity_name,
+                    f"Offline ontology citation invalid for {cit.doc_id} p.{cit.page_number}.",
+                )
+            )
+        return
+
+    req = CitationResolveReq(
+        doc_id=cit.doc_id,
+        page_number=cit.page_number,
+        verbatim_quote=cit.verbatim_quote,
+        occurrence=cit.occurrence,
+        content_sha256=cit.content_sha256,
+        allow_newline_snap=False,
+    )
+    try:
+        allow_absent = metadata_only_binary_absent or (
+            not has_doc_pages and page_spec is not None
+        )
+        resp = verify_and_resolve_citation(
+            req,
+            parsed_pages=doc_pages or None,
+            ocr_receipts=ocr_receipts,
+            document_map=dmap,
+            allow_absent_binary=allow_absent,
+        )
+    except OpenDVError as exc:
+        if (
+            exc.error_code == ErrorCode.CITATION_SPAN_UNRESOLVED
+            and metadata_only_binary_absent
+            and doc_pages is None
+            and page_spec is not None
+        ):
+            for rec in ocr_receipts:
+                if (
+                    rec.doc_id == cit.doc_id
+                    and rec.page_number == cit.page_number
+                    and _verify_legacy_golden_ocr(cit, entity_name, page_spec, rec, diags)
+                ):
+                    return
+        if exc.error_code == ErrorCode.REDACTED_PLACEHOLDER_LEAK:
+            rule_id = "REDACTED_PLACEHOLDER_LEAK"
+        elif exc.error_code == ErrorCode.UNREDACTED_SCAN_BLOCKED:
+            rule_id = "UNREDACTED_SCAN_BLOCKED"
+        else:
+            rule_id = "CITATION_SPAN_UNRESOLVED"
+        diags.append(_diag(rule_id, entity_name, str(exc)))
+        return
+
+    if cit.char_start is None or cit.char_end is None:
+        if (
+            is_ontology_citation
+            and resp.matched
+            and cit.char_start is None
+            and cit.char_end is None
+        ):
+            if (
+                resp.source_kind == "canonical_text"
+                and page_spec is not None
+                and cit.content_sha256 is not None
+                and cit.content_sha256 != page_spec.canonical_text_sha256
+            ):
+                diags.append(
+                    _diag(
+                        "CITATION_SPAN_UNRESOLVED",
+                        entity_name,
+                        (
+                            f"Digest mismatch against DocumentMap for {cit.doc_id} "
+                            f"p.{cit.page_number}."
+                        ),
+                    )
+                )
+            return
+        diags.append(
+            _diag(
+                "CITATION_SPAN_UNRESOLVED",
+                entity_name,
+                f"Citation ({cit.doc_id} p.{cit.page_number}) missing char_start/char_end.",
+            )
+        )
+        return
+
+    if resp.source_kind in ("canonical_text", "ocr_receipt"):
+        if cit.char_start != resp.char_start or cit.char_end != resp.char_end:
+            diags.append(
+                _diag(
+                    "SPAN_HALLUCINATION",
+                    entity_name,
+                    f"Span [{cit.char_start}:{cit.char_end}] != resolved "
+                    f"[{resp.char_start}:{resp.char_end}] for {cit.doc_id} p.{cit.page_number}.",
+                )
+            )
+            return
+        if (
+            resp.source_kind == "canonical_text"
+            and page_spec is not None
             and cit.content_sha256 is not None
             and cit.content_sha256 != page_spec.canonical_text_sha256
         ):
@@ -146,97 +284,17 @@ def _verify_citation(
             )
         return
 
-    # METADATA_ONLY_BINARY_ABSENT / offline receipt verification
-    if ocr_rec is not None:
-        if cit.char_start is None or cit.char_end is None:
-            diags.append(
-                _diag(
-                    "CITATION_SPAN_UNRESOLVED",
-                    entity_name,
-                    f"OCR citation ({cit.doc_id} p.{cit.page_number}) missing char_start/char_end.",
-                )
+    norm_quote = normalize_page_text(cit.verbatim_quote)
+    if (cit.char_end - cit.char_start) != len(norm_quote) or (
+        page_spec is not None and not (0 <= cit.char_start < cit.char_end <= page_spec.char_count)
+    ):
+        diags.append(
+            _diag(
+                "SPAN_HALLUCINATION",
+                entity_name,
+                f"Offline span length/bounds mismatch for {cit.doc_id} p.{cit.page_number}.",
             )
-            return
-        if not cit.content_sha256 or cit.content_sha256 != ocr_rec.content_sha256:
-            diags.append(
-                _diag(
-                    "CITATION_SPAN_UNRESOLVED",
-                    entity_name,
-                    f"OcrPageReceipt sha256 mismatch for {cit.doc_id} p.{cit.page_number}.",
-                )
-            )
-            return
-        if page_spec is not None and ocr_rec.content_sha256 != page_spec.canonical_text_sha256:
-            diags.append(
-                _diag(
-                    "CITATION_SPAN_UNRESOLVED",
-                    entity_name,
-                    f"OcrPageReceipt sha256 disagrees with DocumentMap for {cit.doc_id}.",
-                )
-            )
-            return
-        norm_ocr = normalize_page_text(ocr_rec.ocr_text_masked)
-        norm_quote = normalize_page_text(cit.verbatim_quote)
-        if (
-            (cit.char_end - cit.char_start) != len(norm_quote)
-            or not (0 <= cit.char_start < cit.char_end <= len(norm_ocr))
-            or norm_ocr[cit.char_start : cit.char_end] != norm_quote
-        ):
-            diags.append(
-                _diag(
-                    "SPAN_HALLUCINATION",
-                    entity_name,
-                    f"OCR receipt span mismatch for {cit.doc_id} p.{cit.page_number}.",
-                )
-            )
-            return
-        expected_occ = _nth_occurrence_offset(norm_ocr, norm_quote, cit.occurrence)
-        if expected_occ is None or expected_occ != cit.char_start:
-            diags.append(
-                _diag(
-                    "SPAN_HALLUCINATION",
-                    entity_name,
-                    f"OCR occurrence={cit.occurrence} != [{cit.char_start}:{cit.char_end}].",
-                )
-            )
-        return
-
-    if page_spec is not None:
-        if (
-            not cit.content_sha256
-            or cit.content_sha256 != page_spec.canonical_text_sha256
-            or cit.char_start is None
-            or cit.char_end is None
-        ):
-            diags.append(
-                _diag(
-                    "CITATION_SPAN_UNRESOLVED",
-                    entity_name,
-                    f"Offline stored-digest check failed for {cit.doc_id} p.{cit.page_number}.",
-                )
-            )
-            return
-        norm_quote = normalize_page_text(cit.verbatim_quote)
-        if (
-            (cit.char_end - cit.char_start) != len(norm_quote)
-            or not (0 <= cit.char_start < cit.char_end <= page_spec.char_count)
-        ):
-            diags.append(
-                _diag(
-                    "SPAN_HALLUCINATION",
-                    entity_name,
-                    f"Offline span length/bounds mismatch for {cit.doc_id} p.{cit.page_number}.",
-                )
-            )
-        return
-
-    diags.append(
-        _diag(
-            "CITATION_SPAN_UNRESOLVED",
-            entity_name,
-            f"No page text, OcrPageReceipt, or DocumentMap for {cit.doc_id} p.{cit.page_number}.",
         )
-    )
 
 
 def _verify_mcp_ref(
@@ -286,6 +344,32 @@ def _verify_mcp_ref(
         )
 
 
+def _verify_bindings_evidence(
+    bindings: Sequence[SourceBindingSpec],
+    entity_name: str,
+    pages_by_doc: dict[str, dict[int, str]],
+    doc_maps_by_id: dict[str, DocumentMap],
+    ocr_receipts: Sequence[OcrPageReceipt],
+    mcp_by_id: dict[str, ExternalMcpReceipt],
+    diags: list[VerifierDiagnostic],
+    *,
+    metadata_only_binary_absent: bool,
+) -> None:
+    for sb in bindings:
+        for cit in sb.doc_citations:
+            _verify_citation(
+                cit,
+                entity_name,
+                pages_by_doc,
+                doc_maps_by_id,
+                ocr_receipts,
+                diags,
+                metadata_only_binary_absent=metadata_only_binary_absent,
+            )
+        for mref in sb.mcp_evidence:
+            _verify_mcp_ref(mref, entity_name, mcp_by_id, diags)
+
+
 def verify_v4_unstructured(
     ir: CertifiedVaultIR,
     ctx: VerifierContext,
@@ -305,69 +389,54 @@ def verify_v4_unstructured(
                         )
                     )
 
-    page_specs: dict[tuple[str, int], PageMapSpec] = {}
-    for dm in ctx.document_maps:
-        for pg in dm.pages:
-            page_specs[(dm.doc_id, pg.page_number)] = pg
-
-    page_texts: dict[tuple[str, int], str] = {}
+    doc_maps_by_id: dict[str, DocumentMap] = {dm.doc_id: dm for dm in ctx.document_maps}
+    pages_by_doc: dict[str, dict[int, str]] = {}
     for view in ctx.page_text_views:
-        page_texts[(view.doc_id, view.page_number)] = view.masked_text
+        pages_by_doc.setdefault(view.doc_id, {})[view.page_number] = view.masked_text
     for doc_id, pages_map in ctx.parsed_doc_pages.items():
-        for p_num, p_text in pages_map.items():
-            page_texts[(doc_id, p_num)] = p_text
+        pages_by_doc.setdefault(doc_id, {}).update(pages_map)
 
-    ocr_by_key = {(r.doc_id, r.page_number): r for r in ctx.ocr_receipts}
     mcp_by_id = {r.receipt_id: r for r in ctx.mcp_receipts}
     meta_absent = ctx.metadata_only_binary_absent
 
     for h in ir.hubs:
-        for sb in h.source_bindings:
-            for cit in sb.doc_citations:
-                _verify_citation(
-                    cit,
-                    h.hub_name,
-                    page_texts,
-                    page_specs,
-                    ocr_by_key,
-                    diags,
-                    metadata_only_binary_absent=meta_absent,
-                )
-            for mref in sb.mcp_evidence:
-                _verify_mcp_ref(mref, h.hub_name, mcp_by_id, diags)
+        _verify_bindings_evidence(
+            h.source_bindings,
+            h.hub_name,
+            pages_by_doc,
+            doc_maps_by_id,
+            ctx.ocr_receipts,
+            mcp_by_id,
+            diags,
+            metadata_only_binary_absent=meta_absent,
+        )
 
     for sat in ir.satellites:
-        for sb in sat.source_bindings:
-            for cit in sb.doc_citations:
-                _verify_citation(
-                    cit,
-                    sat.sat_name,
-                    page_texts,
-                    page_specs,
-                    ocr_by_key,
-                    diags,
-                    metadata_only_binary_absent=meta_absent,
-                )
-            for mref in sb.mcp_evidence:
-                _verify_mcp_ref(mref, sat.sat_name, mcp_by_id, diags)
+        _verify_bindings_evidence(
+            sat.source_bindings,
+            sat.sat_name,
+            pages_by_doc,
+            doc_maps_by_id,
+            ctx.ocr_receipts,
+            mcp_by_id,
+            diags,
+            metadata_only_binary_absent=meta_absent,
+        )
 
     prov_by_parent = {
         s.parent_name: s for s in ir.satellites if s.sat_kind == "AI_PROVENANCE_SATELLITE"
     }
     for lnk in ir.links:
-        for sb in lnk.source_bindings:
-            for cit in sb.doc_citations:
-                _verify_citation(
-                    cit,
-                    lnk.link_name,
-                    page_texts,
-                    page_specs,
-                    ocr_by_key,
-                    diags,
-                    metadata_only_binary_absent=meta_absent,
-                )
-            for mref in sb.mcp_evidence:
-                _verify_mcp_ref(mref, lnk.link_name, mcp_by_id, diags)
+        _verify_bindings_evidence(
+            lnk.source_bindings,
+            lnk.link_name,
+            pages_by_doc,
+            doc_maps_by_id,
+            ctx.ocr_receipts,
+            mcp_by_id,
+            diags,
+            metadata_only_binary_absent=meta_absent,
+        )
 
         if lnk.link_kind != "UNSTRUCTURED_EXTRACTION_LINK":
             continue
@@ -436,6 +505,19 @@ def verify_v4_unstructured(
                             f"(got {actual!r}).",
                         )
                     )
+
+    if ctx.ontology is not None:
+        for target_ptr, cit in iter_ontology_citations(ctx.ontology):
+            _verify_citation(
+                cit,
+                target_ptr,
+                pages_by_doc,
+                doc_maps_by_id,
+                ctx.ocr_receipts,
+                diags,
+                metadata_only_binary_absent=meta_absent,
+                is_ontology_citation=True,
+            )
 
     return diags
 

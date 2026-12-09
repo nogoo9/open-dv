@@ -91,16 +91,30 @@ class ArchiveSecurityError(ValueError):
     """Raised when an archive, XML payload, or download violates security constraints."""
 
 
-def _win_long_path(path: Path) -> Path:
+def _win_long_path(path: Path, *, force: bool = False) -> Path:
     """Apply Windows extended-length path prefix when needed to bypass 260-char MAX_PATH."""
     if sys.platform != "win32":
         return path
     raw = os.path.abspath(os.fspath(path))
-    if raw.startswith("\\\\?\\") or len(raw) < 240:
+    if raw.startswith("\\\\?\\") or (not force and len(raw) < 240):
         return path
     if raw.startswith("\\\\"):
         return Path("\\\\?\\UNC\\" + raw.lstrip("\\"))
     return Path("\\\\?\\" + raw)
+
+
+def _rmtree_win_safe(path: Path) -> None:
+    """Remove a directory tree safely on Windows across long paths and readonly git objects."""
+
+    def _on_exc(func: object, p: str, exc: BaseException) -> None:
+        if isinstance(exc, PermissionError):
+            os.chmod(p, stat.S_IWRITE)
+            if callable(func):
+                func(p)
+            return
+        raise exc
+
+    shutil.rmtree(_win_long_path(path, force=True), onexc=_on_exc)
 
 
 def hash_file_sha256(file_path: Path, chunk_size: int = 65536) -> str:
@@ -572,8 +586,9 @@ def safe_extract_archive(archive_path: Path, target_dir: Path) -> Path:
     max_bytes = _effective_uncompressed_limit()
     target_dir.parent.mkdir(parents=True, exist_ok=True)
 
-    with tempfile.TemporaryDirectory(dir=target_dir.parent, prefix="s_") as temp_staging:
-        staging_dir = (Path(temp_staging) / "c").resolve()
+    temp_staging = Path(tempfile.mkdtemp(dir=target_dir.parent, prefix="s_"))
+    try:
+        staging_dir = (temp_staging / "c").resolve()
         staging_dir.mkdir(parents=True, exist_ok=True)
         if archive_path.name.endswith((".tar.gz", ".tgz", ".tar")):
             _extract_tar_safely(archive_path, staging_dir, max_bytes)
@@ -584,8 +599,14 @@ def safe_extract_archive(archive_path: Path, target_dir: Path) -> Path:
                 f"Unsupported archive format for {archive_path}; expected .tar.gz, .tgz, or .zip"
             )
         if target_dir.exists():
-            shutil.rmtree(_win_long_path(target_dir))
-        shutil.move(str(_win_long_path(staging_dir)), str(_win_long_path(target_dir)))
+            _rmtree_win_safe(target_dir)
+        shutil.move(
+            str(_win_long_path(staging_dir, force=True)),
+            str(_win_long_path(target_dir, force=True)),
+        )
+    finally:
+        if temp_staging.exists():
+            _rmtree_win_safe(temp_staging)
     return target_dir
 
 
@@ -634,7 +655,7 @@ def _acquire_via_git(
             and remote_proc.stdout.strip()
             and remote_proc.stdout.strip() != repo_url
         ):
-            shutil.rmtree(git_cache_dir)
+            _rmtree_win_safe(git_cache_dir)
 
     if git_cache_dir.is_dir() and (git_cache_dir / ".git").is_dir():
         rev_cmd = ["-C", str(git_cache_dir), "rev-parse", "HEAD"]
@@ -686,7 +707,7 @@ def _acquire_via_git(
         return git_cache_dir, actual_head
 
     if git_cache_dir.exists():
-        shutil.rmtree(git_cache_dir)
+        _rmtree_win_safe(git_cache_dir)
     git_cache_dir.parent.mkdir(parents=True, exist_ok=True)
 
     with tempfile.TemporaryDirectory(dir=git_cache_dir.parent) as temp_clone_parent:

@@ -1,0 +1,435 @@
+{
+  "schema_version": "1.0",
+  "benchmark_id": "am_cryptic_enrichment_v1",
+  "sqlite_fixture": "am_cryptic.sqlite",
+  "documents": [
+    "am_custody_and_voting_guide.pdf",
+    "am_stewardship_domain_notes.md"
+  ],
+  "max_blocks_per_cluster": 8,
+  "min_recall_at_8": 0.85,
+  "unapproved_scan_blocks": [
+    {
+      "filename": "am_custody_and_voting_guide.pdf",
+      "page_number": 4,
+      "block_id": "p4_b3",
+      "forbidden_text": "Scan p4"
+    },
+    {
+      "filename": "am_custody_and_voting_guide.pdf",
+      "page_number": 4,
+      "block_id": "p4_b4",
+      "forbidden_text": "[figure:p4_1]"
+    }
+  ],
+  "table_cluster_expectations": {
+    "sec_master": [
+      {
+        "target_id": "sec_master_security_bk_isin",
+        "blind_spot_kind": "competing_bks",
+        "acceptable_hits": [
+          {
+            "filename": "am_stewardship_domain_notes.md",
+            "page_number": 1,
+            "block_id": "txt_b16"
+          },
+          {
+            "filename": "am_stewardship_domain_notes.md",
+            "page_number": 1,
+            "block_id": "txt_b14"
+          }
+        ],
+        "expected_terms": ["isin", "cusip", "ticker"]
+      },
+      {
+        "target_id": "sec_master_issuer_split_lei_bk",
+        "blind_spot_kind": "wide_table",
+        "acceptable_hits": [
+          {
+            "filename": "am_stewardship_domain_notes.md",
+            "page_number": 1,
+            "block_id": "txt_b15"
+          },
+          {
+            "filename": "am_custody_and_voting_guide.pdf",
+            "page_number": 1,
+            "block_id": "p1_b0"
+          }
+        ],
+        "expected_terms": ["Issuer", "lei_code", "cik"]
+      },
+      {
+        "target_id": "sec_master_carbon_intensity_hard_breach",
+        "blind_spot_kind": "cryptic_unmapped",
+        "acceptable_hits": [
+          {
+            "filename": "am_stewardship_domain_notes.md",
+            "page_number": 1,
+            "block_id": "txt_b2"
+          },
+          {
+            "filename": "am_stewardship_domain_notes.md",
+            "page_number": 1,
+            "block_id": "txt_b1"
+          }
+        ],
+        "expected_terms": ["HARD_BREACH", "carbon_intensity_tco2e_per_musd"]
+      },
+      {
+        "target_id": "sec_master_cusip_custody_bridge",
+        "blind_spot_kind": "fk_less_table",
+        "acceptable_hits": [
+          {
+            "filename": "am_custody_and_voting_guide.pdf",
+            "page_number": 1,
+            "block_id": "p1_b0"
+          },
+          {
+            "filename": "am_custody_and_voting_guide.pdf",
+            "page_number": 2,
+            "block_id": "p2_b1"
+          },
+          {
+            "filename": "am_custody_and_voting_guide.pdf",
+            "page_number": 3,
+            "block_id": "p3_b2"
+          }
+        ],
+        "expected_terms": ["LEI", "CUSIP"]
+      }
+    ],
+    "pos_holdings": [
+      {
+        "target_id": "pos_holdings_filer_cik_stewardship_link",
+        "blind_spot_kind": "fk_less_table",
+        "acceptable_hits": [
+          {
+            "filename": "am_stewardship_domain_notes.md",
+            "page_number": 1,
+            "block_id": "txt_b2"
+          },
+          {
+            "filename": "am_stewardship_domain_notes.md",
+            "page_number": 1,
+            "block_id": "txt_b1"
+          }
+        ],
+        "expected_terms": ["InstitutionalFiler", "filer_cik", "HARD_BREACH"]
+      },
+      {
+        "target_id": "pos_holdings_custody_holdings_policy",
+        "blind_spot_kind": "fk_less_table",
+        "acceptable_hits": [
+          {
+            "filename": "am_custody_and_voting_guide.pdf",
+            "page_number": 2,
+            "block_id": "p2_b1"
+          },
+          {
+            "filename": "am_custody_and_voting_guide.pdf",
+            "page_number": 1,
+            "block_id": "p1_b0"
+          }
+        ],
+        "expected_terms": ["holdings", "custodial"]
+      },
+      {
+        "target_id": "pos_holdings_issuer_cik_authority",
+        "blind_spot_kind": "cryptic_unmapped",
+        "acceptable_hits": [
+          {
+            "filename": "am_stewardship_domain_notes.md",
+            "page_number": 1,
+            "block_id": "txt_b15"
+          },
+          {
+            "filename": "am_custody_and_voting_guide.pdf",
+            "page_number": 1,
+            "block_id": "p1_b0"
+          }
+        ],
+        "expected_terms": ["cik", "lei_code"]
+      },
+      {
+        "target_id": "pos_holdings_breach_escalation_tiers",
+        "blind_spot_kind": "coded_column",
+        "acceptable_hits": [
+          {
+            "filename": "am_stewardship_domain_notes.md",
+            "page_number": 1,
+            "block_id": "txt_b3"
+          },
+          {
+            "filename": "am_stewardship_domain_notes.md",
+            "page_number": 1,
+            "block_id": "txt_b2"
+          }
+        ],
+        "expected_terms": ["escalation_tier", "HARD_BREACH"]
+      }
+    ],
+    "proxy_votes": [
+      {
+        "target_id": "proxy_votes_prop_cat_enum",
+        "blind_spot_kind": "coded_column",
+        "acceptable_hits": [
+          {
+            "filename": "am_stewardship_domain_notes.md",
+            "page_number": 1,
+            "block_id": "txt_b8"
+          },
+          {
+            "filename": "am_stewardship_domain_notes.md",
+            "page_number": 1,
+            "block_id": "txt_b7"
+          }
+        ],
+        "expected_terms": ["CLIMATE_TRANSITION", "AI_GOVERNANCE", "ProxyBallot"]
+      },
+      {
+        "target_id": "proxy_votes_v_cast_schedule",
+        "blind_spot_kind": "coded_column",
+        "acceptable_hits": [
+          {
+            "filename": "am_custody_and_voting_guide.pdf",
+            "page_number": 3,
+            "block_id": "p3_b2"
+          },
+          {
+            "filename": "am_custody_and_voting_guide.pdf",
+            "page_number": 2,
+            "block_id": "p2_b1"
+          }
+        ],
+        "expected_terms": ["FOR", "AGAINST", "ABSTAIN"]
+      },
+      {
+        "target_id": "proxy_votes_esc_t_enum",
+        "blind_spot_kind": "coded_column",
+        "acceptable_hits": [
+          {
+            "filename": "am_stewardship_domain_notes.md",
+            "page_number": 1,
+            "block_id": "txt_b3"
+          }
+        ],
+        "expected_terms": ["DIALOGUE", "BOARD_LETTER", "CO_FILING", "DIVESTMENT_REVIEW"]
+      },
+      {
+        "target_id": "proxy_votes_officer_email_pii_sat",
+        "blind_spot_kind": "cryptic_unmapped",
+        "acceptable_hits": [
+          {
+            "filename": "am_stewardship_domain_notes.md",
+            "page_number": 1,
+            "block_id": "txt_b10"
+          },
+          {
+            "filename": "am_stewardship_domain_notes.md",
+            "page_number": 1,
+            "block_id": "txt_b7"
+          },
+          {
+            "filename": "am_stewardship_domain_notes.md",
+            "page_number": 1,
+            "block_id": "txt_b8"
+          }
+        ],
+        "expected_terms": ["stewardship_officer_email", "PII"]
+      },
+      {
+        "target_id": "proxy_votes_fiduciary_split_vote",
+        "blind_spot_kind": "fk_less_table",
+        "acceptable_hits": [
+          {
+            "filename": "am_custody_and_voting_guide.pdf",
+            "page_number": 2,
+            "block_id": "p2_b1"
+          },
+          {
+            "filename": "am_custody_and_voting_guide.pdf",
+            "page_number": 5,
+            "block_id": "p5_b5"
+          }
+        ],
+        "expected_terms": ["Proxy Voting"]
+      }
+    ],
+    "otc_coll_sched": [
+      {
+        "target_id": "otc_coll_sched_haircut_bps",
+        "blind_spot_kind": "cryptic_unmapped",
+        "acceptable_hits": [
+          {
+            "filename": "am_stewardship_domain_notes.md",
+            "page_number": 1,
+            "block_id": "txt_b13"
+          },
+          {
+            "filename": "am_stewardship_domain_notes.md",
+            "page_number": 1,
+            "block_id": "txt_b12"
+          }
+        ],
+        "expected_terms": ["IntradayMarginHaircutSchedule", "haircut_bps", "collateral"]
+      },
+      {
+        "target_id": "otc_coll_sched_sec_isin_link",
+        "blind_spot_kind": "fk_less_table",
+        "acceptable_hits": [
+          {
+            "filename": "am_stewardship_domain_notes.md",
+            "page_number": 1,
+            "block_id": "txt_b16"
+          },
+          {
+            "filename": "am_stewardship_domain_notes.md",
+            "page_number": 1,
+            "block_id": "txt_b13"
+          }
+        ],
+        "expected_terms": ["Security", "isin"]
+      },
+      {
+        "target_id": "otc_coll_sched_cp_lei_identity",
+        "blind_spot_kind": "fk_less_table",
+        "acceptable_hits": [
+          {
+            "filename": "am_stewardship_domain_notes.md",
+            "page_number": 1,
+            "block_id": "txt_b15"
+          },
+          {
+            "filename": "am_custody_and_voting_guide.pdf",
+            "page_number": 1,
+            "block_id": "p1_b0"
+          }
+        ],
+        "expected_terms": ["LEI", "Issuer"]
+      }
+    ]
+  },
+  "combined_cluster_expectations": [
+    {
+      "target_id": "combined_carbon_breach_and_filer_link",
+      "blind_spot_kind": "cryptic_unmapped",
+      "acceptable_hits": [
+        {
+          "filename": "am_stewardship_domain_notes.md",
+          "page_number": 1,
+          "block_id": "txt_b2"
+        }
+      ],
+      "expected_terms": ["HARD_BREACH", "carbon_intensity_tco2e_per_musd", "filer_cik"]
+    },
+    {
+      "target_id": "combined_escalation_tier_enum",
+      "blind_spot_kind": "coded_column",
+      "acceptable_hits": [
+        {
+          "filename": "am_stewardship_domain_notes.md",
+          "page_number": 1,
+          "block_id": "txt_b3"
+        }
+      ],
+      "expected_terms": ["DIALOGUE", "BOARD_LETTER", "CO_FILING", "DIVESTMENT_REVIEW"]
+    },
+    {
+      "target_id": "combined_proxy_prop_cat_enum",
+      "blind_spot_kind": "coded_column",
+      "acceptable_hits": [
+        {
+          "filename": "am_stewardship_domain_notes.md",
+          "page_number": 1,
+          "block_id": "txt_b8"
+        }
+      ],
+      "expected_terms": ["CLIMATE_TRANSITION", "AI_GOVERNANCE", "ProxyBallot"]
+    },
+    {
+      "target_id": "combined_officer_email_pii",
+      "blind_spot_kind": "cryptic_unmapped",
+      "acceptable_hits": [
+        {
+          "filename": "am_stewardship_domain_notes.md",
+          "page_number": 1,
+          "block_id": "txt_b10"
+        }
+      ],
+      "expected_terms": ["stewardship_officer_email", "PII"]
+    },
+    {
+      "target_id": "combined_haircut_bps_schedule",
+      "blind_spot_kind": "cryptic_unmapped",
+      "acceptable_hits": [
+        {
+          "filename": "am_stewardship_domain_notes.md",
+          "page_number": 1,
+          "block_id": "txt_b13"
+        }
+      ],
+      "expected_terms": ["IntradayMarginHaircutSchedule", "haircut_bps"]
+    },
+    {
+      "target_id": "combined_issuer_lei_priority",
+      "blind_spot_kind": "competing_bks",
+      "acceptable_hits": [
+        {
+          "filename": "am_stewardship_domain_notes.md",
+          "page_number": 1,
+          "block_id": "txt_b15"
+        }
+      ],
+      "expected_terms": ["Issuer", "lei_code", "cik"]
+    },
+    {
+      "target_id": "combined_security_isin_priority",
+      "blind_spot_kind": "competing_bks",
+      "acceptable_hits": [
+        {
+          "filename": "am_stewardship_domain_notes.md",
+          "page_number": 1,
+          "block_id": "txt_b16"
+        }
+      ],
+      "expected_terms": ["Security", "isin", "cusip"]
+    },
+    {
+      "target_id": "combined_proxy_vote_cast_table",
+      "blind_spot_kind": "coded_column",
+      "acceptable_hits": [
+        {
+          "filename": "am_custody_and_voting_guide.pdf",
+          "page_number": 3,
+          "block_id": "p3_b2"
+        },
+        {
+          "filename": "am_custody_and_voting_guide.pdf",
+          "page_number": 2,
+          "block_id": "p2_b1"
+        }
+      ],
+      "expected_terms": ["FOR", "AGAINST", "ABSTAIN"]
+    }
+  ],
+  "expected_stage3_modeling_outcomes": {
+    "tier1_bks": ["isin_cd", "iss_lei"],
+    "wide_table_split": {
+      "donor_table": "sec_master",
+      "concepts": ["Security", "Issuer"],
+      "relationship": "issued_by"
+    },
+    "hidden_links": [
+      {
+        "source_table": "proxy_votes",
+        "target_concept": "Issuer"
+      },
+      {
+        "source_table": "otc_coll_sched",
+        "target_concept": "Security"
+      }
+    ],
+    "pii_satellites": ["off_contact"],
+    "ref_enums": ["prop_cat", "v_cast", "esc_t", "bch_sev"]
+  }
+}

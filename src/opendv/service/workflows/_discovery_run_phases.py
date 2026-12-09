@@ -17,6 +17,7 @@ from opendv.grounding.providers.fibo.loader import (
 from opendv.grounding.providers.glossary.knowledge_source import GlossaryKnowledgeSource
 from opendv.grounding.structured.engine import ColumnGroundingEngine
 from opendv.models.diagnostics import ClarificationQuestion
+from opendv.models.enrichment import EnrichmentRetrievalMetrics, StewardControlLevel
 from opendv.models.errors import ErrorCode, OpenDVError
 from opendv.models.events import RunCheckpointRecord, RunStreamEvent
 from opendv.models.grounding import GroundingPolicy
@@ -24,7 +25,7 @@ from opendv.models.grounding_ext import CatalogDescriptionBundle, GlossaryDraftB
 from opendv.models.grounding_spi import TableRerankResult
 from opendv.models.modeling_preferences import PkContainmentOverlap
 from opendv.models.ontology import GraphAOntology
-from opendv.models.ontology_deltas import AGENT_ADDITIVE_OPS
+from opendv.models.ontology_deltas import is_agent_op_permitted
 from opendv.models.policy import HarnessBudget
 from opendv.models.project import (
     DiscoveryMode,
@@ -36,13 +37,24 @@ from opendv.models.wire_dtos_discovery import ClientAdditiveOp, RunStateResp
 from opendv.project.core.service import ProjectService
 from opendv.project.spi import RuntimeCoordinationStore
 from opendv.service._glossary_store import get_active_glossary, get_latest_pinned_glossary
-from opendv.service._mcp_grounding_helpers import resolve_active_base_source
+from opendv.service._mcp_grounding_helpers import (
+    resolve_active_base_source,
+    resolve_active_glossary_labels,
+)
 from opendv.service._mcp_receipt_helpers import mint_receipts_for_response
-from opendv.service._mcp_tool_helpers import CachedGroundingSnapshot, compute_overlay_sha256
+from opendv.service._mcp_tool_helpers import (
+    CachedGroundingSnapshot,
+    compute_overlay_sha256,
+    resolve_doc_records_and_inputs,
+)
 from opendv.service._mcp_tools import coord_propose_ontology_delta
 from opendv.service.workflows._discovery_run_ctx import (
     build_post_pin_projection_digest,
     compute_profiles_fp,
+)
+from opendv.service.workflows._doc_enrichment import (
+    retrieve_trimmed_enrichment_packets,
+    summarize_blind_spot_hints,
 )
 from opendv.service.workflows._glossary_bootstrap import (
     bootstrap_glossary_phase_a,
@@ -155,6 +167,7 @@ async def run_phase_a_bootstrap_hold(
     ckpt_store: ServiceRunCheckpointStore,
     running_state: RunStateResp,
     expected_lease_epoch: int | None = None,
+    steward_control: StewardControlLevel = "structural",
 ) -> RunStateResp:
     """Execute Phase-A glossary bootstrap + zero-LLM preview and pause at HOLD_CHECKPOINTED."""
     packets = build_bootstrap_packets(
@@ -199,6 +212,7 @@ async def run_phase_a_bootstrap_hold(
                     "phase": "phase_a_bootstrap",
                     "discovery_mode": eff_mode,
                     "wave_id": eff_wave_id,
+                    "steward_control": steward_control,
                 },
             )
         )
@@ -253,6 +267,7 @@ async def run_phase_a_bootstrap_hold(
                 "draft_sha256": draft_sha,
                 "discovery_mode": eff_mode,
                 "wave_id": eff_wave_id,
+                "steward_control": steward_control,
             },
         )
     )
@@ -376,6 +391,7 @@ async def run_phase_b_grounding_snapshot(
                     "completed_batch_ids": completed_ids,
                     "discovery_mode": eff_mode,
                     "wave_id": eff_wave_id,
+                    "steward_control": broker.context.steward_control,
                 },
             )
         )
@@ -430,18 +446,52 @@ async def run_phase_b_grounding_snapshot(
     wrapped_ops = [
         ClientAdditiveOp(op=op)
         for op in proj_res.suggested_deltas
-        if op.op_type in AGENT_ADDITIVE_OPS
+        if is_agent_op_permitted(op.op_type)
     ]
     if wrapped_ops:
         max_bytes = broker.context.budget_tracker.budget.max_tool_payload_bytes
         for chunk in _chunk_additive_ops(wrapped_ops, max_payload_bytes=max_bytes):
             coord_propose_ontology_delta(broker.context, chunk, origin="grounded_projection")
+
+    _v, t_docs, _di, enr_inputs = resolve_doc_records_and_inputs(broker.context)
+    blind_spot_hints: list[dict[str, Any]] = []
+    if t_docs:
+        trimmed_pkts, ret_metrics, idx = retrieve_trimmed_enrichment_packets(
+            enr_inputs,
+            source_profiles=profiles,
+            catalog_metadata=catalog_bundles,
+            containment_overlaps=overlaps,
+            grounding_response=updated_resp,
+            existing_ontology=ontology,
+            active_glossary_labels=resolve_active_glossary_labels(
+                project_service, project_id, base_src
+            ),
+            cache=broker.context._doc_block_index_cache,
+        )
+        broker.context.doc_block_index = idx
+        blind_spot_hints = summarize_blind_spot_hints(trimmed_pkts)
+    else:
+        ret_metrics = EnrichmentRetrievalMetrics()
+    sink.emit(
+        RunStreamEvent(
+            seq=sink.current_seq(run_id) + 1,
+            run_id=run_id,
+            ts=datetime.now(tz=UTC).isoformat(),
+            event_type="STAGE_UPDATE",
+            step="step4",
+            payload={
+                "phase": "phase_b_doc_enrichment",
+                "enrichment_retrieval_metrics": ret_metrics.model_dump(mode="json"),
+            },
+        )
+    )
     post_pin_digest = build_post_pin_projection_digest(
         pinned_glossary=latest_pin,
         suggested_deltas=proj_res.suggested_deltas,
         clarification_questions=proj_res.clarification_questions,
         pack_id=base_src.metadata.source_id,
         pack_sha256=base_src.metadata.sha256,
+        blind_spot_hints=blind_spot_hints,
     )
 
     return (post_pin_digest, base_src.metadata.source_id, base_src.metadata.sha256)

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import logging
 import re
 from collections.abc import Sequence
 from pathlib import Path
@@ -49,6 +50,7 @@ _DEFAULT_GUIDE = (
     "DV2: V1-V6>prefs>hints; empty Hub attrs; sat_*_pii; MAS CDKs; Z2/Z3; 100% triage."
 )
 _PACKS_DIR = Path(__file__).resolve().parent.parent / "agents" / "packs"
+_LOGGER = logging.getLogger(__name__)
 _C = tu.DEFAULT_CONTEXT_SOFT_CEILING_TOKENS
 _SP = Sequence[m.SourceProfile]
 _EL = m.EvolutionLockSpec | None
@@ -140,12 +142,13 @@ def build_ship_vault_prompt(
     """@ship-vault prompt."""
     g_txt, _ = resolve_modeling_guide(guide_markdown, pack_loader)
     act = list(cluster_tables) if cluster_tables else _tbls(profiles)
+    active_ids = {t.table_id for t in cluster_tables} if cluster_tables else None
     rem = list(remediation_hints or (prior_report.remediation_hints if prior_report else ()))
     ovs = _select_prioritized_overlaps(profiles, act, is_sharded=bool(cluster_tables))
     pl: dict[str, Any] = {
         "project_id": project_id,
         "wave_number": wave_number,
-        "ontology": _compact_ont(ontology, 12),
+        "ontology": _compact_ont(ontology, 12, active_table_ids=active_ids),
         "preallocated_hubs": list(preallocated_hubs),
         "modeling_preferences": _j(modeling_preferences or m.ModelingPreferences()),
         "modeling_guide": g_txt,
@@ -188,11 +191,17 @@ def build_ship_vault_prompt(
         if v is not None
     }
     out = _assemble(pl, business_context_hints, "preferences")
-    if tu.count_tokens(out) <= _C:
+    toks = tu.count_tokens(out)
+    if toks <= _C:
         return out
+    _LOGGER.warning(
+        "build_ship_vault_prompt exceeded %d tokens (%d); applying compact fallback",
+        _C,
+        toks,
+    )
     pl.update(
         tables=[_ser_tbl(t, True) for t in act],
-        ontology=_compact_ont(ontology, 6),
+        ontology=_compact_ont(ontology, 6, active_table_ids=active_ids, compact=True),
         pk_containment_overlaps=[_compact_overlap_dict(o) for o in ovs[:25]],
     )
     pl.pop("prior_draft_summary", None)
@@ -215,6 +224,7 @@ def _finalize_critic(
     assumptions: _HA,
     prior_v8: _V8,
     floor: str,
+    ontology: m.GraphAOntology | None = None,
 ) -> str:
     g_txt, _ = resolve_modeling_guide(guide_md, loader)
     a7 = build_compact_7tuple_summary(profiles)
@@ -228,8 +238,16 @@ def _finalize_critic(
         "graph_b_columns_7tuple": a7,
     }
     out = _assemble(base, hints, floor)
-    if tu.count_tokens(out) <= _C:
+    toks = tu.count_tokens(out)
+    if toks <= _C:
         return out
+    _LOGGER.warning(
+        "Critic prompt (%s) exceeded %d tokens (%d); applying compact fallback",
+        base.get("gate", "critic"),
+        _C,
+        toks,
+    )
+    compact_ont = _compact_ont(ontology, codes=6, compact=True) if ontology is not None else None
     sums = [
         (t.table_id, len(t.columns), sum(bool(c.pii_tags) for c in t.columns))
         for t in _tbls(profiles)
@@ -275,6 +293,8 @@ def _finalize_critic(
                 "table_summaries": sums[:mts],
             },
         }
+        if compact_ont is not None:
+            comp["ontology"] = compact_ont
         if v6b:
             comp["v6b_diagnostics"] = v6b[:40]
         out = _assemble(comp, hints, floor)
@@ -315,6 +335,7 @@ def build_v7_prompt(
         horizon_assumptions,
         prior_v8_verdict,
         "v7_floor",
+        ontology=ontology,
     )
 
 

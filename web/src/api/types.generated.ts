@@ -1786,12 +1786,16 @@ export interface components {
         };
         /**
          * AddSourceCitation
-         * @description Attach a DocumentCitationRef to a concept.
+         * @description Attach a DocumentCitationRef to a concept, attribute, relationship, or enumeration.
          */
         AddSourceCitation: {
+            /** Attribute Name */
+            attribute_name?: string | null;
             citation: components["schemas"]["DocumentCitationRef"];
             /** Concept Uri */
-            concept_uri: string;
+            concept_uri?: string | null;
+            /** Enum Uri */
+            enum_uri?: string | null;
             /** Op Id */
             op_id?: string | null;
             /**
@@ -1804,6 +1808,8 @@ export interface components {
              * @default
              */
             rationale: string;
+            /** Relationship Uri */
+            relationship_uri?: string | null;
         };
         /**
          * AddSynonym
@@ -1974,6 +1980,33 @@ export interface components {
             ir_sha256: string;
             /** V7 Score */
             v7_score?: number | null;
+        };
+        /**
+         * BlindSpotSignal
+         * @description Detected structural schema blind spot driving targeted document retrieval.
+         */
+        BlindSpotSignal: {
+            /**
+             * Col Names
+             * @description Columns implicated in the structural blind spot.
+             */
+            col_names?: string[];
+            /**
+             * Hint Terms
+             * @description Synthesized search hint terms for this blind spot.
+             */
+            hint_terms?: string[];
+            /**
+             * Kind
+             * @description Structural blind-spot category.
+             * @enum {string}
+             */
+            kind: "wide_table" | "fk_less_table" | "competing_bks" | "coded_column" | "cryptic_unmapped";
+            /**
+             * Table Id
+             * @description Table identifier exhibiting the blind spot.
+             */
+            table_id: string;
         };
         /** Body_upload_source_api_v1_projects__project_id__sources_upload_post */
         Body_upload_source_api_v1_projects__project_id__sources_upload_post: {
@@ -2400,6 +2433,13 @@ export interface components {
          * @description Request payload for POST /api/v1/projects/{id}/ontology/citations/resolve.
          */
         CitationResolveReq: {
+            /**
+             * Allow Newline Snap
+             * @default false
+             */
+            allow_newline_snap: boolean;
+            /** Block Id */
+            block_id?: string | null;
             /** Content Sha256 */
             content_sha256?: string | null;
             /** Doc Id */
@@ -2714,6 +2754,11 @@ export interface components {
          */
         ConceptAttrSpec: {
             /**
+             * Description
+             * @default
+             */
+            description: string;
+            /**
              * Is Business Key
              * @default false
              */
@@ -2732,14 +2777,24 @@ export interface components {
              * @default true
              */
             nullable: boolean;
+            /** Source Citations */
+            source_citations?: components["schemas"]["DocumentCitationRef"][];
             /** Sql Type Hint */
             sql_type_hint?: string | null;
+            /** Synonyms */
+            synonyms?: string[];
         };
         /**
          * ConceptAttribute
          * @description Conceptual business attribute on a CanonicalBusinessConcept.
          */
         "ConceptAttribute-Input": {
+            /**
+             * Description
+             * @description Concept attribute description.
+             * @default
+             */
+            description: string;
             /**
              * Enum Uri
              * @description Optional reference enumeration URI for domain values.
@@ -2776,6 +2831,11 @@ export interface components {
              */
             pii_category?: string | null;
             /**
+             * Source Citations
+             * @description Gate V4 document citations.
+             */
+            source_citations?: components["schemas"]["DocumentCitationRef"][];
+            /**
              * Sql Type Hint
              * @description Informational SQL type hint from profiling.
              */
@@ -2785,12 +2845,23 @@ export interface components {
              * @description Optional external standard property URI (e.g. FIBO).
              */
             standard_property_uri?: string | null;
+            /**
+             * Synonyms
+             * @description Domain synonyms for the column.
+             */
+            synonyms?: string[];
         };
         /**
          * ConceptAttribute
          * @description Conceptual business attribute on a CanonicalBusinessConcept.
          */
         "ConceptAttribute-Output": {
+            /**
+             * Description
+             * @description Concept attribute description.
+             * @default
+             */
+            description: string;
             /**
              * Enum Uri
              * @description Optional reference enumeration URI for domain values.
@@ -2827,6 +2898,11 @@ export interface components {
              */
             pii_category?: string | null;
             /**
+             * Source Citations
+             * @description Gate V4 document citations.
+             */
+            source_citations?: components["schemas"]["DocumentCitationRef"][];
+            /**
              * Sql Type Hint
              * @description Informational SQL type hint from profiling.
              */
@@ -2836,6 +2912,11 @@ export interface components {
              * @description Optional external standard property URI (e.g. FIBO).
              */
             standard_property_uri?: string | null;
+            /**
+             * Synonyms
+             * @description Domain synonyms for the column.
+             */
+            synonyms?: string[];
         };
         /**
          * ConceptMemorySpec
@@ -2883,6 +2964,8 @@ export interface components {
             relationship_name: string;
             /** Relationship Uri */
             relationship_uri: string;
+            /** Source Citations */
+            source_citations?: components["schemas"]["DocumentCitationRef"][];
             /** Source Concept Uri */
             source_concept_uri: string;
             /** Target Concept Uri */
@@ -3594,6 +3677,42 @@ export interface components {
             target_id: string;
         };
         /**
+         * EnrichmentRetrievalMetrics
+         * @description Telemetry counters emitted during structured-anchored document block retrieval.
+         */
+        EnrichmentRetrievalMetrics: {
+            /**
+             * Blocks Dropped Pii
+             * @description Blocks dropped due to PII/redacted-placeholder overlap.
+             * @default 0
+             */
+            blocks_dropped_pii: number;
+            /**
+             * Blocks Returned
+             * @description Blocks returned after capping.
+             * @default 0
+             */
+            blocks_returned: number;
+            /**
+             * Blocks Scanned
+             * @description Document blocks evaluated.
+             * @default 0
+             */
+            blocks_scanned: number;
+            /**
+             * Docs Indexed
+             * @description Documents indexed during retrieval.
+             * @default 0
+             */
+            docs_indexed: number;
+            /**
+             * Pages Skipped Unapproved Scan
+             * @description Scanned pages excluded because they were not in approved_scan_pages.
+             * @default 0
+             */
+            pages_skipped_unapproved_scan: number;
+        };
+        /**
          * EntityColumnSpec
          * @description Column specification inside a Data Vault entity detail view.
          */
@@ -4248,6 +4367,9 @@ export interface components {
             documents?: components["schemas"]["DocumentGroundingResult"][];
             /** Engine Version */
             engine_version: string;
+            enrichment_metrics?: components["schemas"]["EnrichmentRetrievalMetrics"] | null;
+            /** Enrichment Packets */
+            enrichment_packets?: components["schemas"]["StructuredEnrichmentPacket"][];
             /** Knowledge Source Id */
             knowledge_source_id: string;
             /** Knowledge Source Sha256 */
@@ -4562,6 +4684,10 @@ export interface components {
          * @description HTTP-edge grounding request enforcing <= 50 tables and <= 500 columns.
          */
         HttpOntologyGroundReq: {
+            /** Approved Scan Pages */
+            approved_scan_pages?: {
+                [key: string]: number[];
+            };
             /** Doc Paths */
             doc_paths?: string[];
             /** Fibo Pack */
@@ -5161,6 +5287,8 @@ export interface components {
             layer: "committed" | "staged";
             /** Rel Count */
             rel_count: number;
+            /** Risk Tier */
+            risk_tier?: ("LOW_DESCRIPTIVE" | "HIGH_STRUCTURAL") | null;
             /**
              * Source Origin
              * @enum {string}
@@ -5186,6 +5314,12 @@ export interface components {
             discovery_mode?: ("incremental_new" | "incremental_reverify" | "full_rebuild") | null;
             /** Hint */
             hint?: string | null;
+            /**
+             * Steward Control
+             * @default structural
+             * @enum {string}
+             */
+            steward_control: "structural" | "all" | "off";
             /** Wave Id */
             wave_id?: string | null;
         };
@@ -5216,6 +5350,11 @@ export interface components {
              * @description Enumeration name.
              */
             enumeration_name: string;
+            /**
+             * Source Citations
+             * @description Gate V4 document citations.
+             */
+            source_citations?: components["schemas"]["DocumentCitationRef"][];
             /**
              * Standard Uri
              * @description Optional external standard enumeration URI.
@@ -5328,6 +5467,11 @@ export interface components {
              */
             source_anchor_col_names?: string[];
             /**
+             * Source Citations
+             * @description Gate V4 document citations.
+             */
+            source_citations?: components["schemas"]["DocumentCitationRef"][];
+            /**
              * Source Col Name
              * @description Origin source column name.
              */
@@ -5429,6 +5573,11 @@ export interface components {
              * @description Ordered origin anchor column names when distinct from FK.
              */
             source_anchor_col_names?: string[];
+            /**
+             * Source Citations
+             * @description Gate V4 document citations.
+             */
+            source_citations?: components["schemas"]["DocumentCitationRef"][];
             /**
              * Source Col Name
              * @description Origin source column name.
@@ -6328,13 +6477,17 @@ export interface components {
         };
         /**
          * RemoveSourceCitation
-         * @description Remove a document citation reference from a concept.
+         * @description Remove a document citation reference from a concept, attribute, relationship, or enum.
          */
         RemoveSourceCitation: {
+            /** Attribute Name */
+            attribute_name?: string | null;
             /** Concept Uri */
-            concept_uri: string;
+            concept_uri?: string | null;
             /** Doc Id */
             doc_id: string;
+            /** Enum Uri */
+            enum_uri?: string | null;
             /**
              * Occurrence
              * @default 1
@@ -6354,6 +6507,8 @@ export interface components {
              * @default
              */
             rationale: string;
+            /** Relationship Uri */
+            relationship_uri?: string | null;
             /** Verbatim Quote */
             verbatim_quote: string;
         };
@@ -6544,6 +6699,72 @@ export interface components {
             reference_pack_sha256?: string | null;
             /** Standard Uri */
             standard_uri: string;
+        };
+        /**
+         * RetrievedDocumentBlock
+         * @description Sanitized structural document block returned for a cluster anchor query.
+         */
+        RetrievedDocumentBlock: {
+            /**
+             * Block Id
+             * @description ParsedDocumentIR structural block ID.
+             */
+            block_id: string;
+            /**
+             * Block Kind
+             * @description Structural block kind (heading, table, etc.).
+             */
+            block_kind: string;
+            /**
+             * Doc Id
+             * @description Canonical attached document identifier.
+             */
+            doc_id: string;
+            /**
+             * Filename
+             * @description Document filename.
+             */
+            filename: string;
+            /**
+             * Heading Path
+             * @description Enclosing document section heading hierarchy.
+             */
+            heading_path?: string[];
+            /**
+             * Matched Anchors
+             * @description Structured anchor signals that matched this block.
+             */
+            matched_anchors?: string[];
+            /**
+             * Page Content Sha256
+             * @description SHA-256 digest of the canonical normalized page text.
+             */
+            page_content_sha256: string;
+            /**
+             * Page Number
+             * @description 1-based page number.
+             */
+            page_number: number;
+            /**
+             * Raw Char End
+             * @description Optional canonical exclusive end character offset on the normalized page.
+             */
+            raw_char_end?: number | null;
+            /**
+             * Raw Char Start
+             * @description Optional canonical start character offset on the normalized page.
+             */
+            raw_char_start?: number | null;
+            /**
+             * Score
+             * @description Ranked retrieval score.
+             */
+            score: number;
+            /**
+             * Text Sanitized
+             * @description Untrusted-text-sanitized block content for prompt egress.
+             */
+            text_sanitized: string;
         };
         /**
          * ReviseDescription
@@ -7259,8 +7480,20 @@ export interface components {
              * @default AddConcept
              */
             op_type: string;
+            /**
+             * Origin
+             * @default agent_delta
+             * @enum {string}
+             */
+            origin: "agent_delta" | "grounded_projection" | "doc_enrichment";
             /** Rationale */
             rationale?: string | null;
+            /**
+             * Risk Tier
+             * @default LOW_DESCRIPTIVE
+             * @enum {string}
+             */
+            risk_tier: "LOW_DESCRIPTIVE" | "HIGH_STRUCTURAL";
             /** Run Id */
             run_id?: string | null;
             /** Source Citations */
@@ -7388,6 +7621,29 @@ export interface components {
             root_path: string;
             /** Total Projects */
             total_projects: number;
+        };
+        /**
+         * StructuredEnrichmentPacket
+         * @description Bounded PII-safe document evidence packet anchored to one structured cluster.
+         */
+        StructuredEnrichmentPacket: {
+            /**
+             * Blind Spots
+             * @description Structural blind spots targeted by this enrichment packet.
+             */
+            blind_spots?: components["schemas"]["BlindSpotSignal"][];
+            /**
+             * Blocks
+             * @description Ranked, sanitized structural document blocks within budget caps.
+             */
+            blocks?: components["schemas"]["RetrievedDocumentBlock"][];
+            /**
+             * Cluster Id
+             * @description Target table cluster identifier.
+             */
+            cluster_id: string;
+            /** @description Retrieval and privacy/OCR gating telemetry counters. */
+            metrics?: components["schemas"]["EnrichmentRetrievalMetrics"];
         };
         /**
          * TableAnchorCandidate
@@ -7640,6 +7896,8 @@ export interface components {
             attribute_name: string;
             /** Concept Uri */
             concept_uri: string;
+            /** Description */
+            description?: string | null;
             /** Enum Uri */
             enum_uri?: string | null;
             /** Is Business Key */
@@ -7664,10 +7922,14 @@ export interface components {
              * @default
              */
             rationale: string;
+            /** Source Citations Add */
+            source_citations_add?: components["schemas"]["DocumentCitationRef"][];
             /** Sql Type Hint */
             sql_type_hint?: string | null;
             /** Standard Property Uri */
             standard_property_uri?: string | null;
+            /** Synonyms Add */
+            synonyms_add?: string[];
         };
         /**
          * UpdateAttributeMetadata
@@ -7678,6 +7940,8 @@ export interface components {
             attribute_name: string;
             /** Concept Uri */
             concept_uri: string;
+            /** Description */
+            description?: string | null;
             /** Enum Uri */
             enum_uri?: string | null;
             /** Is Business Key */
@@ -7702,10 +7966,14 @@ export interface components {
              * @default
              */
             rationale: string;
+            /** Source Citations Add */
+            source_citations_add?: components["schemas"]["DocumentCitationRef"][];
             /** Sql Type Hint */
             sql_type_hint?: string | null;
             /** Standard Property Uri */
             standard_property_uri?: string | null;
+            /** Synonyms Add */
+            synonyms_add?: string[];
         };
         /**
          * UpdateEnumerationMetadata
@@ -7731,9 +7999,13 @@ export interface components {
         };
         /**
          * UpdateRelationshipMetadata
-         * @description Update non-breaking reference URI/role metadata on an OntologyRelationship.
+         * @description Update non-breaking reference URI/role and additive metadata on an OntologyRelationship.
          */
         UpdateRelationshipMetadata: {
+            /** Description */
+            description?: string | null;
+            /** Grain Semantics */
+            grain_semantics?: string | null;
             /** Op Id */
             op_id?: string | null;
             /**
@@ -7752,6 +8024,8 @@ export interface components {
             relationship_uri: string;
             /** Role Uri */
             role_uri?: string | null;
+            /** Source Citations Add */
+            source_citations_add?: components["schemas"]["DocumentCitationRef"][];
             /** Standard Property Uri */
             standard_property_uri?: string | null;
         };

@@ -11,6 +11,7 @@ from opendv.models.diagnostics import (
     HorizonCriticVerdict,
     StrictModel,
 )
+from opendv.models.enrichment import EnrichmentRiskTier
 from opendv.models.project import DbtSqlDialect
 from opendv.models.sources import TableIndexEntry
 
@@ -130,6 +131,9 @@ class ConceptAttrSpec(StrictModel):
     nullable: bool = True
     is_business_key: bool = False
     is_pii: bool = False
+    description: str = ""
+    synonyms: list[str] = Field(default_factory=list)
+    source_citations: list[DocumentCitationRef] = Field(default_factory=list)
 
 
 class ConceptRelSpec(StrictModel):
@@ -142,6 +146,7 @@ class ConceptRelSpec(StrictModel):
     cardinality: str
     target_link: str
     direction: Literal["outgoing", "incoming"]
+    source_citations: list[DocumentCitationRef] = Field(default_factory=list)
 
 
 class TableBindingSpec(StrictModel):
@@ -169,6 +174,7 @@ class OntologyConceptSummary(StrictModel):
     rel_count: int = Field(ge=0)
     binding_count: int = Field(ge=0)
     is_locked: bool
+    risk_tier: EnrichmentRiskTier | None = None
 
 
 class OntologyConceptsPageResp(StrictModel):

@@ -13,6 +13,7 @@ from opendv.models.diagnostics import (
     StrictModel,
     VerifierDiagnostic,
 )
+from opendv.models.enrichment import StewardControlLevel
 from opendv.models.grounding import GroundingPolicy, GroundingRequest
 from opendv.models.grounding_ext import PinnedGlossaryRevision
 from opendv.models.ontology import GraphAOntology
@@ -182,6 +183,7 @@ class OntologyConstructReq(StrictModel):
     discovery_mode: DiscoveryMode | None = None
     hint: str | None = None
     wave_id: str | None = None
+    steward_control: StewardControlLevel = "structural"
 
 
 class RunControlReq(StrictModel):
@@ -313,6 +315,8 @@ class CitationResolveReq(StrictModel):
     verbatim_quote: str = Field(min_length=1)
     occurrence: int = Field(default=1, ge=1)
     content_sha256: str | None = None
+    block_id: str | None = None
+    allow_newline_snap: bool = False
 
 
 class CitationSpanResp(StrictModel):
@@ -423,6 +427,7 @@ class HttpOntologyGroundReq(StrictModel):
     fibo_pack: str | None = None
     glossary_path: str | None = None
     policy: GroundingPolicy | None = None
+    approved_scan_pages: dict[str, list[int]] = Field(default_factory=dict)
 
     @model_validator(mode="after")
     def _validate_http_ground_req(self) -> HttpOntologyGroundReq:
