@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import functools
 import json
 import os
 import time
@@ -57,6 +58,11 @@ def _make_svc(tmp_path: Path, *, harness: DeterministicMockHarness | None = None
     ws = tmp_path / "ws"
     ws.mkdir(parents=True, exist_ok=True)
     return OpenDVService(ws, state_dir=tmp_path / "state", harness=harness)
+
+
+@functools.lru_cache(maxsize=1)
+def _cached_openapi_schema() -> dict[str, Any]:
+    return export_openapi_schema()
 
 
 def _assert_problem(
@@ -834,22 +840,9 @@ async def test_uat_v26_api_05_step4_step6_202_runs_logs_pause_and_sse_replay(
 @pytest.mark.asyncio
 async def test_uat_v26_api_06_all_70_routes_scale_200_and_public_am_w001_w002(
     tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # httpx 0.28.x rejects bracketed IPv6 entries like "[::1]" inside NO_PROXY
-    raw_no_proxy = os.environ.get("NO_PROXY") or os.environ.get("no_proxy") or ""
-    clean_hosts = [
-        h.strip() for h in raw_no_proxy.split(",") if h.strip() and h.strip() != "[::1]"
-    ]
-    for required_host in ("127.0.0.1", "localhost", "::1"):
-        if required_host not in clean_hosts:
-            clean_hosts.append(required_host)
-    clean_no_proxy = ",".join(clean_hosts)
-    monkeypatch.setenv("NO_PROXY", clean_no_proxy)
-    monkeypatch.setenv("no_proxy", clean_no_proxy)
-
     # Verify OpenAPI schema exposes exactly 108 operations and expected schemas
-    schema = export_openapi_schema()
+    schema = _cached_openapi_schema()
     op_count = sum(len(methods) for methods in schema["paths"].values())
     assert op_count == 108
     for comp in (

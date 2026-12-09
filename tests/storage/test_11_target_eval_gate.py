@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import functools
 import gc
 import json
 import time
@@ -482,6 +483,63 @@ def _build_enterprise_11type_ir(*, long_names: bool = False) -> CertifiedVaultIR
     )
 
 
+@functools.cache
+def _cached_enterprise_ir(long_names: bool = False) -> CertifiedVaultIR:
+    return _build_enterprise_11type_ir(long_names=long_names)
+
+
+@functools.cache
+def _cached_unstruct_ir() -> CertifiedVaultIR:
+    ir = _cached_enterprise_ir(False)
+    return ir.model_copy(
+        update={
+            "links": [
+                *ir.links,
+                ir.links[0].model_copy(
+                    update={
+                        "link_name": "lnk_doc_claim",
+                        "link_kind": "UNSTRUCTURED_EXTRACTION_LINK",
+                    }
+                ),
+            ]
+        }
+    )
+
+
+@functools.cache
+def _cached_wave1_ir() -> CertifiedVaultIR:
+    from tests.storage.test_wave_evolution_and_sql_guard import _build_wave1_am_ir
+
+    return _build_wave1_am_ir()
+
+
+@functools.cache
+def _cached_wave2_ir() -> CertifiedVaultIR:
+    from tests.storage.test_wave_evolution_and_sql_guard import _build_wave2_am_ir
+
+    return _build_wave2_am_ir(_cached_wave1_ir())
+
+
+_SHARED_VERIFIER = SqlAstVerifier()
+_SHARED_GATE = TargetEvalGate()
+
+
+@pytest.mark.parametrize("target_id", SQL_TARGET_IDS)
+def test_all_8_sql_dialects_compile_and_verify_5_canonical_irs(target_id: str) -> None:
+    """Compile and AST-verify full_sql + migration_sql for all 5 canonical IRs across all 8 SQL dialects."""
+    comp = SqlGlotVaultCompiler(target_id)
+    for cand_ir in (
+        _cached_enterprise_ir(False),
+        _cached_enterprise_ir(True),
+        _cached_unstruct_ir(),
+        _cached_wave1_ir(),
+        _cached_wave2_ir(),
+    ):
+        bundle = comp.compile(cand_ir)
+        assert _SHARED_VERIFIER.verify_sql(bundle.full_sql, target_id, ir=cand_ir) == []
+        assert _SHARED_VERIFIER.verify_sql(bundle.migration_sql, target_id, ir=cand_ir) == []
+
+
 def test_11_target_type_lowering_and_bigquery_nested_fallback() -> None:
     """Verify 11x11 PortableLogicalType lowering including BigQuery nested ARRAY/MAP JSON fallback."""
     nested_arr = ArrayType(element_type=ArrayType(element_type="INT64"))
@@ -502,8 +560,8 @@ def test_11_target_type_lowering_and_bigquery_nested_fallback() -> None:
 
 def test_all_8_sql_targets_compile_verify_ast_under_50ms_and_exclude_planned(tmp_path: Path) -> None:
     """Compile all 8 SQL dialects, enforce EVAL-AST-01 (<50ms), multi-sat disambiguation, and planned exclusion."""
-    ir = _build_enterprise_11type_ir()
-    gate = TargetEvalGate()
+    ir = _cached_enterprise_ir()
+    gate = _SHARED_GATE
 
     for tid in SQL_TARGET_IDS:
         compiler = SqlGlotVaultCompiler(tid)
@@ -540,7 +598,7 @@ def test_all_8_sql_targets_compile_verify_ast_under_50ms_and_exclude_planned(tmp
     # Separate pure EVAL-AST-01 latency check across ALL 8 SQL dialects (<= 50 ms/req SLO)
     from opendv.storage.sql_ast_verifier import _verify_chunk_cached
 
-    verifier = SqlAstVerifier()
+    verifier = _SHARED_VERIFIER
     # Isolate microbenchmark from gen-2 GC sweeps over earlier pytest tests' heap.
     gc.collect()
     gc_was_enabled = gc.isenabled()
@@ -574,7 +632,7 @@ def test_all_8_sql_targets_compile_verify_ast_under_50ms_and_exclude_planned(tmp
 
 def test_cross_dialect_alg_a5_vectors_and_boolean_null_branch_all_8_dialects() -> None:
     """EVAL-AST-02..03: verify Alg A.5 vectors vs ir_kernel and explicit IS NULL on BOOLEAN in all 8 dialects."""
-    gate = TargetEvalGate()
+    gate = _SHARED_GATE
     assert gate.verify_cross_dialect_vectors() == []
 
     recipe = HashRecipeSpec(
@@ -699,8 +757,8 @@ def test_deterministic_13byte_utf8_truncation_and_locked_aliases(tmp_path: Path)
 
 def test_3_format_emitters_iceberg_parquet_dbt_and_eval_fmt(tmp_path: Path) -> None:
     """Verify iceberg, parquet, and dbt emitters + EVAL-FMT-01..03 + planned exclusion."""
-    ir = _build_enterprise_11type_ir()
-    gate = TargetEvalGate()
+    ir = _cached_enterprise_ir()
+    gate = _SHARED_GATE
 
     # 1. Iceberg v2
     ice_dir = tmp_path / "iceberg"
@@ -741,8 +799,8 @@ def test_3_format_emitters_iceberg_parquet_dbt_and_eval_fmt(tmp_path: Path) -> N
 
 def test_target_eval_gate_raises_emitter_verification_failed_exit_50(tmp_path: Path) -> None:
     """Injected AST, format, and runtime defects raise OpenDVError exit 50 + EmitterDefectReport."""
-    ir = _build_enterprise_11type_ir()
-    gate = TargetEvalGate()
+    ir = _cached_enterprise_ir()
+    gate = _SHARED_GATE
 
     # 1. Injected exp.Command / Z2 DROP defect
     with pytest.raises(OpenDVError) as exc_ast:
@@ -779,7 +837,7 @@ def test_target_eval_gate_raises_emitter_verification_failed_exit_50(tmp_path: P
 
 def test_enterprise_11type_ir_verify_duckdb_runtime_mapped_esat_and_parity() -> None:
     """Execute full _build_enterprise_11type_ir() through TargetEvalGate.verify_duckdb_runtime + ESAT mapped DK."""
-    ir = _build_enterprise_11type_ir()
+    ir = _cached_enterprise_ir()
     bundle = SqlGlotVaultCompiler("duckdb_local").compile(ir)
     rows = [
         {
@@ -827,7 +885,7 @@ def test_enterprise_11type_ir_verify_duckdb_runtime_mapped_esat_and_parity() -> 
             "nested_map": None,
         },
     ]
-    gate = TargetEvalGate()
+    gate = _SHARED_GATE
     errs = gate.verify_duckdb_runtime(
         ir,
         bundle.ddl_sql,
@@ -876,8 +934,8 @@ def test_enterprise_11type_ir_verify_duckdb_runtime_mapped_esat_and_parity() -> 
 
 def test_merge_when_matched_then_delete_and_tsql_if_block_blocked() -> None:
     """Block MERGE DELETE, CREATE OR REPLACE TABLE raw_vault.*, and T-SQL IfBlock nested DROP/MERGE."""
-    verifier = SqlAstVerifier()
-    gate = TargetEvalGate()
+    verifier = _SHARED_VERIFIER
+    gate = _SHARED_GATE
     for tid in SQL_TARGET_IDS:
         for cor_sql in (
             "CREATE OR REPLACE TABLE raw_vault.hub_issuer (hk_issuer VARCHAR)",
@@ -954,7 +1012,7 @@ def test_merge_when_matched_then_delete_and_tsql_if_block_blocked() -> None:
     assert exc.value.error_code == ErrorCode.EMITTER_VERIFICATION_FAILED
     assert exc.value.exit_code == 50
 
-    ir = _build_enterprise_11type_ir()
+    ir = _cached_enterprise_ir()
     tsql_bundle = SqlGlotVaultCompiler("sqlserver_fabric").compile(ir)
     tsql_drop = verifier.verify_sql(
         tsql_bundle.ddl_sql + "\nDROP TABLE raw_vault.hub_issuer;", "sqlserver_fabric", ir=ir
@@ -1041,8 +1099,8 @@ def test_alg_a5_trailing_crlf_and_whitespace_bkcc_col_parity() -> None:
 
 def test_challenger_iter6_ast_bypasses_and_dollar_quotes_blocked_all_8_dialects() -> None:
     """Block alias UPDATE/DELETE, destructive ALTER, COPY/LOAD DATA, TokenError/$$, DROP DB/ATTACH/EXEC, Sat Subquery/Union."""
-    verifier = SqlAstVerifier()
-    gate = TargetEvalGate()
+    verifier = _SHARED_VERIFIER
+    gate = _SHARED_GATE
 
     must_block_eval = [
         "UPDATE h SET h.bkcc = 'X' FROM raw_vault.hub_issuer AS h",
@@ -1173,7 +1231,7 @@ def test_eval_runtime_composite_timestamp_utc_us_array_and_map(tmp_path: Path) -
     assert rep.ast_violations == []
 
     bundle = SqlGlotVaultCompiler("duckdb_local").compile(ir)
-    gate = TargetEvalGate()
+    gate = _SHARED_GATE
     errs = gate.verify_duckdb_runtime(
         ir,
         bundle.ddl_sql,
@@ -1188,8 +1246,8 @@ def test_eval_runtime_composite_timestamp_utc_us_array_and_map(tmp_path: Path) -
 
 def test_challenger_iter7_ast_bypasses_and_cte_dml_blocked_all_8_dialects() -> None:
     """Block aliased DELETE FROM self, parenthesized FROM/USING/JOIN, CREATE OR REPLACE SCHEMA/DB, DETACH, and CTE DML."""
-    verifier = SqlAstVerifier()
-    gate = TargetEvalGate()
+    verifier = _SHARED_VERIFIER
+    gate = _SHARED_GATE
 
     must_block_all = [
         "DELETE h FROM raw_vault.hub_issuer AS h",
@@ -1248,8 +1306,8 @@ def test_challenger_iter7_ast_bypasses_and_cte_dml_blocked_all_8_dialects() -> N
 
 def test_iter9_cte_alias_subquery_and_merge_ast_bypasses_blocked_all_8_dialects() -> None:
     """Block aliased/subquery updatable CTEs, parenthesized/inline-subquery DML, and CTE/parenthesized MERGE."""
-    verifier = SqlAstVerifier()
-    gate = TargetEvalGate()
+    verifier = _SHARED_VERIFIER
+    gate = _SHARED_GATE
 
     must_block_all = [
         # 1. Aliased updatable CTE DML (including chained CTEs)
@@ -1302,8 +1360,8 @@ def test_iter10_ast_hardening_top_lateral_nested_subq_insert_partition_and_sha25
     tmp_path: Path,
 ) -> None:
     """Block multi-paren aliases, T-SQL DELETE TOP, LATERAL/CROSS APPLY, CTE INSERT mutations, ClickHouse REPLACE PARTITION, and SHA256 DV-AST-003; allow controls."""
-    verifier = SqlAstVerifier()
-    gate = TargetEvalGate()
+    verifier = _SHARED_VERIFIER
+    gate = _SHARED_GATE
 
     must_block_all = [
         # 1. Multi-parenthesized derived-table aliases
@@ -1375,7 +1433,7 @@ def test_iter10_ast_hardening_top_lateral_nested_subq_insert_partition_and_sha25
         assert any(d.rule_id == "DV-AST-003" and d.severity == "BLOCKER" for d in sha_diags), (tid, sha_diags)
 
     # 10. Recursive Iceberg field_id uniqueness check catches nested list/struct duplicate IDs
-    ir = _build_enterprise_11type_ir()
+    ir = _cached_enterprise_ir()
     ice_dir = tmp_path / "iceberg_nested_dup"
     IcebergEmitter().emit(ir, output_dir=ice_dir)
     meta_path = sorted(ice_dir.rglob("v1.metadata.json"))[0]
@@ -1407,8 +1465,8 @@ def test_iter10_ast_hardening_top_lateral_nested_subq_insert_partition_and_sha25
 
 def test_iter11_md5_digest_and_delete_using_cte_non_shadowing() -> None:
     """Block MD5_DIGEST (bigquery/clickhouse) DV-AST-002/003 and DELETE FROM cte USING ... AS cte while preserving allowed controls."""
-    verifier = SqlAstVerifier()
-    gate = TargetEvalGate()
+    verifier = _SHARED_VERIFIER
+    gate = _SHARED_GATE
 
     for tid in SQL_TARGET_IDS:
         # 1. MD5(c) parsed as exp.MD5Digest on bigquery/clickhouse must emit DV-AST-002 and DV-AST-003
@@ -1448,8 +1506,8 @@ def test_iter11_md5_digest_and_delete_using_cte_non_shadowing() -> None:
 
 def test_iter12_hash_dialect_variants_update_cte_and_parquet_bool_csv(tmp_path: Path) -> None:
     """Block all hash digest dialect variants & non-T-SQL UPDATE CTE shadowing; parse CSV booleans accurately."""
-    verifier = SqlAstVerifier()
-    gate = TargetEvalGate()
+    verifier = _SHARED_VERIFIER
+    gate = _SHARED_GATE
 
     # 1. Hash digest dialect variants must emit DV-AST-002 + DV-AST-003 across all 8 SQL dialects
     hash_exprs = (
@@ -1579,9 +1637,9 @@ def test_iter12_hash_dialect_variants_update_cte_and_parquet_bool_csv(tmp_path: 
 
 def test_iter13_dialect_hashes_case_insensitive_planned_hub_and_dv007_guard() -> None:
     """Block remaining dialect hashes, uppercase planned hubs (DV-AST-001), and DV-AST-007 case/predicate bypasses."""
-    verifier = SqlAstVerifier()
-    gate = TargetEvalGate()
-    ir = _build_enterprise_11type_ir()
+    verifier = _SHARED_VERIFIER
+    gate = _SHARED_GATE
+    ir = _cached_enterprise_ir()
 
     # 1. Remaining dialect hash functions across all 8 SQL_TARGET_IDS
     new_hash_exprs = (
@@ -1700,9 +1758,9 @@ def test_iter13_dialect_hashes_case_insensitive_planned_hub_and_dv007_guard() ->
 
 def test_iter14_unstructured_link_compiled_seed_structural_dv007_and_hash_aliases() -> None:
     """Compiled UNSTRUCTURED_EXTRACTION_LINK passes 8/8 + Prover; structural DV-AST-007 bypasses, new hashes, and 1-arg HASHBYTES fail."""
-    verifier = SqlAstVerifier()
-    gate = TargetEvalGate()
-    ir = _build_enterprise_11type_ir()
+    verifier = _SHARED_VERIFIER
+    gate = _SHARED_GATE
+    ir = _cached_enterprise_ir()
     ir_unstruct = ir.model_copy(
         update={
             "links": [
@@ -1795,9 +1853,9 @@ def test_iter14_unstructured_link_compiled_seed_structural_dv007_and_hash_aliase
 
 def test_iter15_dv007_merge_on_cross_comma_join_and_seed_structural_hardening(tmp_path: Path) -> None:
     """Block MERGE ON inversion, CROSS/comma/1=1 joins, and all fake Zero-Key SYSTEM_SEED tricks across 8/8 dialects."""
-    verifier = SqlAstVerifier()
-    gate = TargetEvalGate()
-    ir = _build_enterprise_11type_ir()
+    verifier = _SHARED_VERIFIER
+    gate = _SHARED_GATE
+    ir = _cached_enterprise_ir()
     ir_unstruct = ir.model_copy(
         update={
             "links": [
@@ -1911,7 +1969,7 @@ def test_iter15_dv007_merge_on_cross_comma_join_and_seed_structural_hardening(tm
 
 def test_iter16_dv007_guard_and_seed_hardening() -> None:
     """Block all Iter-15 DV-AST-007 join/WHERE/forged-projection/seed bypasses across 8/8 dialects."""
-    verifier = SqlAstVerifier()
+    verifier = _SHARED_VERIFIER
     blocked_iter16 = (
         # 1. Unqualified column equality & unreferenced guarded table
         "INSERT INTO raw_vault.lnk_u (hk_u) SELECT s.hk FROM staging.s AS s INNER JOIN (SELECT 1 AS x FROM staging.s2 WHERE steward_gate_status = 'APPROVED') AS g ON s.hk = hk",
@@ -2075,7 +2133,7 @@ def test_iter16_collection_edge_cases_and_nonnull_seeds(tmp_path: Path) -> None:
         ir_nn = _build_coll_ir(lt, nullable=False, key_coll=key_coll)
         res_nn = materialize_duckdb_local(ir_nn, tmp_path / f"out_nn_{idx}", metadata_only=True)
         assert res_nn.verified is True
-        gate = TargetEvalGate()
+        gate = _SHARED_GATE
         for tid in SQL_TARGET_IDS:
             b = SqlGlotVaultCompiler(tid).compile(ir_nn)
             assert gate.verify_sql_ast(tid, b.full_sql, ir=ir_nn) == [], (tid, lt)
@@ -2083,9 +2141,9 @@ def test_iter16_collection_edge_cases_and_nonnull_seeds(tmp_path: Path) -> None:
 
 def test_iter17_dv007_positional_alias_union_dup_table_and_seed_newline() -> None:
     """Block TableAlias.columns, SetOperation ordinal shifts, cross-schema duplicate tables, and seed newline across 8/8 dialects."""
-    verifier = SqlAstVerifier()
-    gate = TargetEvalGate()
-    ir = _build_enterprise_11type_ir()
+    verifier = _SHARED_VERIFIER
+    gate = _SHARED_GATE
+    ir = _cached_enterprise_ir()
     ir_unstruct = ir.model_copy(
         update={
             "links": [
@@ -2150,9 +2208,9 @@ def test_iter17_dv007_positional_alias_union_dup_table_and_seed_newline() -> Non
 
 def test_iter18_dv007_seed_subquery_col_alias_qualifier_and_values() -> None:
     """Block TableAlias.columns, unaliased-subquery qualifiers, VALUES, and unreferenced non-seed cols in _seed_guard across 8/8 dialects."""
-    verifier = SqlAstVerifier()
-    gate = TargetEvalGate()
-    ir = _build_enterprise_11type_ir()
+    verifier = _SHARED_VERIFIER
+    gate = _SHARED_GATE
+    ir = _cached_enterprise_ir()
     ir_unstruct = ir.model_copy(
         update={
             "links": [
@@ -2218,9 +2276,9 @@ def test_iter19_dv007_pivot_lateral_sample_anti_side_and_star_shadow() -> None:
 
     from opendv.storage._steward_guard import has_steward_approved_guard
 
-    verifier = SqlAstVerifier()
-    gate = TargetEvalGate()
-    ir = _build_enterprise_11type_ir()
+    verifier = _SHARED_VERIFIER
+    gate = _SHARED_GATE
+    ir = _cached_enterprise_ir()
     ir_unstruct = ir.model_copy(
         update={
             "links": [
@@ -2316,9 +2374,9 @@ def test_iter20_dv007_tvf_and_star_modifiers() -> None:
     from opendv.storage._seed_guard import is_zero_key_system_seed
     from opendv.storage._steward_guard import has_steward_approved_guard
 
-    verifier = SqlAstVerifier()
-    gate = TargetEvalGate()
-    ir = _build_enterprise_11type_ir()
+    verifier = _SHARED_VERIFIER
+    gate = _SHARED_GATE
+    ir = _cached_enterprise_ir()
     ir_unstruct = ir.model_copy(
         update={
             "links": [
@@ -2398,9 +2456,9 @@ def test_iter21_dv007_dv006_scalar_agg_grouping_and_file_table_refs() -> None:
     """Block scalar aggregates, empty/grand-total GROUP BY, and string-literal/file-path/format tables across 8/8 dialects."""
     from opendv.storage._steward_guard import has_steward_approved_guard
 
-    verifier = SqlAstVerifier()
-    gate = TargetEvalGate()
-    ir = _build_enterprise_11type_ir()
+    verifier = _SHARED_VERIFIER
+    gate = _SHARED_GATE
+    ir = _cached_enterprise_ir()
     ir_unstruct = ir.model_copy(
         update={
             "links": [
@@ -2527,9 +2585,9 @@ def test_iter22_nested_empty_groupby_full_aggs_sat_cte_merge_and_tvfs() -> None:
     """Block nested empty GROUP BY tuples, all DuckDB/dialect aggs + FILTER/WITHIN GROUP, DV-AST-006 CTE/MERGE, TVFs on sat/hub, BigQuery 3-part & format prefixes."""
     from opendv.storage._steward_guard import has_steward_approved_guard
 
-    verifier = SqlAstVerifier()
-    gate = TargetEvalGate()
-    ir = _build_enterprise_11type_ir()
+    verifier = _SHARED_VERIFIER
+    gate = _SHARED_GATE
+    ir = _cached_enterprise_ir()
     ir_unstruct = ir.model_copy(
         update={
             "links": [
@@ -2727,9 +2785,9 @@ def test_iter23_lateral_tvf_sat_from_subq_any_lhs_some_and_set() -> None:
     """Block LATERAL/APPLY TVFs, DV-AST-006 FROM subqueries, ANY() LHS, SOME(), and SET across 8/8 dialects."""
     from opendv.storage._steward_guard import has_steward_approved_guard
 
-    verifier = SqlAstVerifier()
-    gate = TargetEvalGate()
-    ir = _build_enterprise_11type_ir()
+    verifier = _SHARED_VERIFIER
+    gate = _SHARED_GATE
+    ir = _cached_enterprise_ir()
     ir_unstruct = ir.model_copy(
         update={
             "links": [
@@ -2842,9 +2900,9 @@ def test_iter24_join_lateral_fromless_any_rhs_and_session_io_parity() -> None:
     """Block non-LEFT JOIN/LATERAL/FROM-less DV-AST-006, RHS ANY(pred), and session/IO EVAL-AST-01 across 8/8 dialects."""
     from opendv.storage._steward_guard import has_steward_approved_guard
 
-    verifier = SqlAstVerifier()
-    gate = TargetEvalGate()
-    ir = _build_enterprise_11type_ir()
+    verifier = _SHARED_VERIFIER
+    gate = _SHARED_GATE
+    ir = _cached_enterprise_ir()
     ir_unstruct = ir.model_copy(
         update={
             "links": [
@@ -2967,9 +3025,9 @@ def test_iter25_parenthesized_joins_subq_left_join_any_rhs_and_copy_put_parity()
     """Block Iter-25 DV-AST-006, DV-AST-007 ANY(pred/bool), and Snowflake COPY/PUT across 8/8 dialects."""
     from opendv.storage._steward_guard import has_steward_approved_guard
 
-    verifier = SqlAstVerifier()
-    gate = TargetEvalGate()
-    ir = _build_enterprise_11type_ir()
+    verifier = _SHARED_VERIFIER
+    gate = _SHARED_GATE
+    ir = _cached_enterprise_ir()
     ir_unstruct = ir.model_copy(
         update={
             "links": [
@@ -3096,9 +3154,9 @@ def test_iter26_window_agg_clauses_left_join_any_lhs_rhs_and_stage_load_parity()
     """Block Iter-26 DV-AST-006, DV-AST-007 ANY(), and Snowflake/LoadData EVAL-AST-01 across 8/8 dialects."""
     from opendv.storage._steward_guard import has_steward_approved_guard
 
-    verifier = SqlAstVerifier()
-    gate = TargetEvalGate()
-    ir = _build_enterprise_11type_ir()
+    verifier = _SHARED_VERIFIER
+    gate = _SHARED_GATE
+    ir = _cached_enterprise_ir()
     ir_unstruct = ir.model_copy(
         update={
             "links": [
@@ -3226,22 +3284,10 @@ def test_iter27_pivot_setop_left_join_any_and_external_ddl_parity() -> None:
     """Block Iter-27 DV-AST-006, DV-AST-007 ANY(), and external-table/DDL EVAL-AST-01 across 8/8 dialects."""
     from opendv.storage._steward_guard import has_steward_approved_guard
 
-    verifier = SqlAstVerifier()
-    gate = TargetEvalGate()
-    ir = _build_enterprise_11type_ir()
-    ir_unstruct = ir.model_copy(
-        update={
-            "links": [
-                *ir.links,
-                ir.links[0].model_copy(
-                    update={
-                        "link_name": "lnk_doc_claim",
-                        "link_kind": "UNSTRUCTURED_EXTRACTION_LINK",
-                    }
-                ),
-            ]
-        }
-    )
+    verifier = _SHARED_VERIFIER
+    gate = _SHARED_GATE
+    ir = _cached_enterprise_ir()
+    ir_unstruct = _cached_unstruct_ir()
 
     sat_blocked_all_dialects = (
         # PIVOT (standard FOR ... IN)
@@ -3460,22 +3506,10 @@ def test_iter28_pivot_subquery_all_bool_and_external_ddl_parity() -> None:
     from opendv.storage._steward_guard import has_steward_approved_guard
     from opendv.storage.sql_compiler import SqlGlotVaultCompiler
 
-    verifier = SqlAstVerifier()
-    gate = TargetEvalGate()
-    ir = _build_enterprise_11type_ir()
-    ir_unstruct = ir.model_copy(
-        update={
-            "links": [
-                *ir.links,
-                ir.links[0].model_copy(
-                    update={
-                        "link_name": "lnk_doc_claim",
-                        "link_kind": "UNSTRUCTURED_EXTRACTION_LINK",
-                    }
-                ),
-            ]
-        }
-    )
+    verifier = _SHARED_VERIFIER
+    gate = _SHARED_GATE
+    ir = _cached_enterprise_ir()
+    ir_unstruct = _cached_unstruct_ir()
 
     duckdb_pivots_no_using = (
         "INSERT INTO raw_vault.sat_issuer_core (hk_issuer, load_dts, rec_src, hash_diff) "
@@ -3684,23 +3718,10 @@ def test_iter29_nontable_insert_udf_summarize_and_bool_guard_parity() -> None:
     from opendv.storage._steward_guard import has_steward_approved_guard
     from opendv.storage.sql_compiler import SqlGlotVaultCompiler
 
-    verifier = SqlAstVerifier()
-    gate = TargetEvalGate()
-    ir = _build_enterprise_11type_ir()
-    ir_long = _build_enterprise_11type_ir(long_names=True)
-    ir_unstruct = ir.model_copy(
-        update={
-            "links": [
-                *ir.links,
-                ir.links[0].model_copy(
-                    update={
-                        "link_name": "lnk_doc_claim",
-                        "link_kind": "UNSTRUCTURED_EXTRACTION_LINK",
-                    }
-                ),
-            ]
-        }
-    )
+    verifier = _SHARED_VERIFIER
+    gate = _SHARED_GATE
+    ir = _cached_enterprise_ir()
+    ir_unstruct = _cached_unstruct_ir()
 
     nontable_and_ddl_blocked = (
         (
@@ -3955,11 +3976,6 @@ def test_iter29_nontable_insert_udf_summarize_and_bool_guard_parity() -> None:
             assert exc_u.value.error_code == ErrorCode.EMITTER_VERIFICATION_FAILED
             assert exc_u.value.exit_code == 50
 
-        # Compiled bundles zero-FP verification (short, long, unstruct)
-        for cand_ir in (ir, ir_long, ir_unstruct):
-            bundle = SqlGlotVaultCompiler(tid).compile(cand_ir)
-            assert verifier.verify_sql(bundle.full_sql, tid, ir=cand_ir) == []
-            assert verifier.verify_sql(bundle.migration_sql, tid, ir=cand_ir) == []
 
 
 def test_iter30_nontable_insert_trigger_show_and_bool_guard_parity() -> None:
@@ -3967,23 +3983,10 @@ def test_iter30_nontable_insert_trigger_show_and_bool_guard_parity() -> None:
     from opendv.storage._steward_guard import has_steward_approved_guard
     from opendv.storage.sql_compiler import SqlGlotVaultCompiler
 
-    verifier = SqlAstVerifier()
-    gate = TargetEvalGate()
-    ir = _build_enterprise_11type_ir()
-    ir_long = _build_enterprise_11type_ir(long_names=True)
-    ir_unstruct = ir.model_copy(
-        update={
-            "links": [
-                *ir.links,
-                ir.links[0].model_copy(
-                    update={
-                        "link_name": "lnk_doc_claim",
-                        "link_kind": "UNSTRUCTURED_EXTRACTION_LINK",
-                    }
-                ),
-            ]
-        }
-    )
+    verifier = _SHARED_VERIFIER
+    gate = _SHARED_GATE
+    ir = _cached_enterprise_ir()
+    ir_unstruct = _cached_unstruct_ir()
 
     nontable_and_ddl_blocked = (
         ("clickhouse", "INSERT INTO s3('https://b/x.parquet', 'Parquet') SELECT s.hk FROM staging.s AS s"),
@@ -4192,10 +4195,6 @@ def test_iter30_nontable_insert_trigger_show_and_bool_guard_parity() -> None:
             assert exc_u.value.error_code == ErrorCode.EMITTER_VERIFICATION_FAILED
             assert exc_u.value.exit_code == 50
 
-        for cand_ir in (ir, ir_long, ir_unstruct):
-            bundle = SqlGlotVaultCompiler(tid).compile(cand_ir)
-            assert verifier.verify_sql(bundle.full_sql, tid, ir=cand_ir) == []
-            assert verifier.verify_sql(bundle.migration_sql, tid, ir=cand_ir) == []
 
 
 def test_iter31_eval_ast_show_unnest_struct_container_and_const_case_parity() -> None:
@@ -4209,23 +4208,10 @@ def test_iter31_eval_ast_show_unnest_struct_container_and_const_case_parity() ->
         _build_wave2_am_ir,
     )
 
-    verifier = SqlAstVerifier()
-    gate = TargetEvalGate()
-    ir = _build_enterprise_11type_ir()
-    ir_long = _build_enterprise_11type_ir(long_names=True)
-    ir_unstruct = ir.model_copy(
-        update={
-            "links": [
-                *ir.links,
-                ir.links[0].model_copy(
-                    update={
-                        "link_name": "lnk_doc_claim",
-                        "link_kind": "UNSTRUCTURED_EXTRACTION_LINK",
-                    }
-                ),
-            ]
-        }
-    )
+    verifier = _SHARED_VERIFIER
+    gate = _SHARED_GATE
+    ir = _cached_enterprise_ir()
+    ir_unstruct = _cached_unstruct_ir()
 
     # 1. EVAL-AST-01 Snowflake external integration properties
     for sf_ddl in (
@@ -4456,14 +4442,6 @@ def test_iter31_eval_ast_show_unnest_struct_container_and_const_case_parity() ->
 
 
 
-    w1 = _build_wave1_am_ir()
-    w2 = _build_wave2_am_ir(w1)
-    for tid in SQL_TARGET_IDS:
-        comp = SqlGlotVaultCompiler(tid)
-        for cand_ir in (ir, ir_long, ir_unstruct, w1, w2):
-            bundle = comp.compile(cand_ir)
-            assert verifier.verify_sql(bundle.full_sql, tid, ir=cand_ir) == []
-            assert verifier.verify_sql(bundle.migration_sql, tid, ir=cand_ir) == []
 
 
 def test_iter32_kleene_3vl_init_smap_unnest_containers_and_quoted_show() -> None:
@@ -4478,23 +4456,10 @@ def test_iter32_kleene_3vl_init_smap_unnest_containers_and_quoted_show() -> None
         _build_wave2_am_ir,
     )
 
-    verifier = SqlAstVerifier()
-    gate = TargetEvalGate()
-    ir = _build_enterprise_11type_ir()
-    ir_long = _build_enterprise_11type_ir(long_names=True)
-    ir_unstruct = ir.model_copy(
-        update={
-            "links": [
-                *ir.links,
-                ir.links[0].model_copy(
-                    update={
-                        "link_name": "lnk_doc_claim",
-                        "link_kind": "UNSTRUCTURED_EXTRACTION_LINK",
-                    }
-                ),
-            ]
-        }
-    )
+    verifier = _SHARED_VERIFIER
+    gate = _SHARED_GATE
+    ir = _cached_enterprise_ir()
+    ir_unstruct = _cached_unstruct_ir()
 
     # 1. eval_const_lit OFFSET rejection
     assert eval_const_lit(sqlglot.parse_one("SELECT 1 OFFSET 1", read="duckdb")) is UNKNOWN
@@ -4765,14 +4730,6 @@ def test_iter32_kleene_3vl_init_smap_unnest_containers_and_quoted_show() -> None
 
 
 
-    w1 = _build_wave1_am_ir()
-    w2 = _build_wave2_am_ir(w1)
-    for tid in SQL_TARGET_IDS:
-        comp = SqlGlotVaultCompiler(tid)
-        for cand_ir in (ir, ir_long, ir_unstruct, w1, w2):
-            bundle = comp.compile(cand_ir)
-            assert verifier.verify_sql(bundle.full_sql, tid, ir=cand_ir) == []
-            assert verifier.verify_sql(bundle.migration_sql, tid, ir=cand_ir) == []
 
 
 def test_iter33_subquery_shadowing_containers_lambdas_3vl_and_fail_closed() -> None:
@@ -4786,23 +4743,10 @@ def test_iter33_subquery_shadowing_containers_lambdas_3vl_and_fail_closed() -> N
         _build_wave2_am_ir,
     )
 
-    verifier = SqlAstVerifier()
-    gate = TargetEvalGate()
-    ir = _build_enterprise_11type_ir()
-    ir_long = _build_enterprise_11type_ir(long_names=True)
-    ir_unstruct = ir.model_copy(
-        update={
-            "links": [
-                *ir.links,
-                ir.links[0].model_copy(
-                    update={
-                        "link_name": "lnk_doc_claim",
-                        "link_kind": "UNSTRUCTURED_EXTRACTION_LINK",
-                    }
-                ),
-            ]
-        }
-    )
+    verifier = _SHARED_VERIFIER
+    gate = _SHARED_GATE
+    ir = _cached_enterprise_ir()
+    ir_unstruct = _cached_unstruct_ir()
 
     # 1. Live DuckDB proof of Iter-32 bypasses & valid controls
     ddb = duckdb.connect(":memory:")
@@ -5065,14 +5009,6 @@ def test_iter33_subquery_shadowing_containers_lambdas_3vl_and_fail_closed() -> N
 
 
 
-    w1 = _build_wave1_am_ir()
-    w2 = _build_wave2_am_ir(w1)
-    for tid in SQL_TARGET_IDS:
-        comp = SqlGlotVaultCompiler(tid)
-        for cand_ir in (ir, ir_long, ir_unstruct, w1, w2):
-            bundle = comp.compile(cand_ir)
-            assert verifier.verify_sql(bundle.full_sql, tid, ir=cand_ir) == []
-            assert verifier.verify_sql(bundle.migration_sql, tid, ir=cand_ir) == []
 
 
 def test_iter34_lexical_scope_lambdas_containers_and_null_guards() -> None:
@@ -5086,23 +5022,10 @@ def test_iter34_lexical_scope_lambdas_containers_and_null_guards() -> None:
         _build_wave2_am_ir,
     )
 
-    verifier = SqlAstVerifier()
-    gate = TargetEvalGate()
-    ir = _build_enterprise_11type_ir()
-    ir_long = _build_enterprise_11type_ir(long_names=True)
-    ir_unstruct = ir.model_copy(
-        update={
-            "links": [
-                *ir.links,
-                ir.links[0].model_copy(
-                    update={
-                        "link_name": "lnk_doc_claim",
-                        "link_kind": "UNSTRUCTURED_EXTRACTION_LINK",
-                    }
-                ),
-            ]
-        }
-    )
+    verifier = _SHARED_VERIFIER
+    gate = _SHARED_GATE
+    ir = _cached_enterprise_ir()
+    ir_unstruct = _cached_unstruct_ir()
 
     # 1. Live DuckDB proof of r1 bypasses & 3-level correlated shadowing control
     ddb = duckdb.connect(":memory:")
@@ -5328,14 +5251,6 @@ def test_iter34_lexical_scope_lambdas_containers_and_null_guards() -> None:
 
 
 
-    w1 = _build_wave1_am_ir()
-    w2 = _build_wave2_am_ir(w1)
-    for tid in SQL_TARGET_IDS:
-        comp = SqlGlotVaultCompiler(tid)
-        for cand_ir in (ir, ir_long, ir_unstruct, w1, w2):
-            bundle = comp.compile(cand_ir)
-            assert verifier.verify_sql(bundle.full_sql, tid, ir=cand_ir) == []
-            assert verifier.verify_sql(bundle.migration_sql, tid, ir=cand_ir) == []
 
 
 def test_iter35_any_nullable_json_branches_oob_and_container_edge_cases() -> None:
@@ -5350,23 +5265,10 @@ def test_iter35_any_nullable_json_branches_oob_and_container_edge_cases() -> Non
         _build_wave2_am_ir,
     )
 
-    verifier = SqlAstVerifier()
-    gate = TargetEvalGate()
-    ir = _build_enterprise_11type_ir()
-    ir_long = _build_enterprise_11type_ir(long_names=True)
-    ir_unstruct = ir.model_copy(
-        update={
-            "links": [
-                *ir.links,
-                ir.links[0].model_copy(
-                    update={
-                        "link_name": "lnk_doc_claim",
-                        "link_kind": "UNSTRUCTURED_EXTRACTION_LINK",
-                    }
-                ),
-            ]
-        }
-    )
+    verifier = _SHARED_VERIFIER
+    gate = _SHARED_GATE
+    ir = _cached_enterprise_ir()
+    ir_unstruct = _cached_unstruct_ir()
 
     # 1. Live DuckDB proof of r2 bypasses & valid controls
     ddb = duckdb.connect(":memory:")
@@ -5585,14 +5487,6 @@ def test_iter35_any_nullable_json_branches_oob_and_container_edge_cases() -> Non
 
 
 
-    w1 = _build_wave1_am_ir()
-    w2 = _build_wave2_am_ir(w1)
-    for tid in SQL_TARGET_IDS:
-        comp = SqlGlotVaultCompiler(tid)
-        for cand_ir in (ir, ir_long, ir_unstruct, w1, w2):
-            bundle = comp.compile(cand_ir)
-            assert verifier.verify_sql(bundle.full_sql, tid, ir=cand_ir) == []
-            assert verifier.verify_sql(bundle.migration_sql, tid, ir=cand_ir) == []
 
 
 def test_iter36_r3_cast_hof_slice_json_map_window_and_scalar_nulls() -> None:
@@ -5607,23 +5501,10 @@ def test_iter36_r3_cast_hof_slice_json_map_window_and_scalar_nulls() -> None:
         _build_wave2_am_ir,
     )
 
-    verifier = SqlAstVerifier()
-    gate = TargetEvalGate()
-    ir = _build_enterprise_11type_ir()
-    ir_long = _build_enterprise_11type_ir(long_names=True)
-    ir_unstruct = ir.model_copy(
-        update={
-            "links": [
-                *ir.links,
-                ir.links[0].model_copy(
-                    update={
-                        "link_name": "lnk_doc_claim",
-                        "link_kind": "UNSTRUCTURED_EXTRACTION_LINK",
-                    }
-                ),
-            ]
-        }
-    )
+    verifier = _SHARED_VERIFIER
+    gate = _SHARED_GATE
+    ir = _cached_enterprise_ir()
+    ir_unstruct = _cached_unstruct_ir()
 
     ddb = duckdb.connect(":memory:")
     ddb.execute("CREATE SCHEMA staging")
@@ -5848,14 +5729,6 @@ def test_iter36_r3_cast_hof_slice_json_map_window_and_scalar_nulls() -> None:
 
 
 
-    w1 = _build_wave1_am_ir()
-    w2 = _build_wave2_am_ir(w1)
-    for tid in SQL_TARGET_IDS:
-        comp = SqlGlotVaultCompiler(tid)
-        for cand_ir in (ir, ir_long, ir_unstruct, w1, w2):
-            bundle = comp.compile(cand_ir)
-            assert verifier.verify_sql(bundle.full_sql, tid, ir=cand_ir) == []
-            assert verifier.verify_sql(bundle.migration_sql, tid, ir=cand_ir) == []
 
 
 def test_iter37_r4_concat_ws_json_case_cast_window_map_scalar_and_range() -> None:
@@ -5874,23 +5747,10 @@ def test_iter37_r4_concat_ws_json_case_cast_window_map_scalar_and_range() -> Non
     assert eval_const_lit(sqlglot.parse_one("CONCAT_WS(',', 'a', NULL, 'b')", read="duckdb")) == "a,b"
     assert eval_const_lit(sqlglot.parse_one("CONCAT_WS(NULL, 'a', 'b')", read="duckdb")) is None
 
-    verifier = SqlAstVerifier()
-    gate = TargetEvalGate()
-    ir = _build_enterprise_11type_ir()
-    ir_long = _build_enterprise_11type_ir(long_names=True)
-    ir_unstruct = ir.model_copy(
-        update={
-            "links": [
-                *ir.links,
-                ir.links[0].model_copy(
-                    update={
-                        "link_name": "lnk_doc_claim",
-                        "link_kind": "UNSTRUCTURED_EXTRACTION_LINK",
-                    }
-                ),
-            ]
-        }
-    )
+    verifier = _SHARED_VERIFIER
+    gate = _SHARED_GATE
+    ir = _cached_enterprise_ir()
+    ir_unstruct = _cached_unstruct_ir()
 
     ddb = duckdb.connect(":memory:")
     ddb.execute("CREATE SCHEMA staging")
@@ -6090,14 +5950,6 @@ def test_iter37_r4_concat_ws_json_case_cast_window_map_scalar_and_range() -> Non
             ok_tid, ok_sql.replace("lnk_u", "lnk_doc_claim"), ir=ir_unstruct,
         ) == [], ok_pred
 
-    w1 = _build_wave1_am_ir()
-    w2 = _build_wave2_am_ir(w1)
-    for tid in SQL_TARGET_IDS:
-        comp = SqlGlotVaultCompiler(tid)
-        for cand_ir in (ir, ir_long, ir_unstruct, w1, w2):
-            bundle = comp.compile(cand_ir)
-            assert verifier.verify_sql(bundle.full_sql, tid, ir=cand_ir) == []
-            assert verifier.verify_sql(bundle.migration_sql, tid, ir=cand_ir) == []
 
 
 
@@ -6114,23 +5966,10 @@ def test_iter38_r5_json_escape_any_all_safe_withingroup_aggs_and_nullif() -> Non
         _build_wave2_am_ir,
     )
 
-    verifier = SqlAstVerifier()
-    gate = TargetEvalGate()
-    ir = _build_enterprise_11type_ir()
-    ir_long = _build_enterprise_11type_ir(long_names=True)
-    ir_unstruct = ir.model_copy(
-        update={
-            "links": [
-                *ir.links,
-                ir.links[0].model_copy(
-                    update={
-                        "link_name": "lnk_doc_claim",
-                        "link_kind": "UNSTRUCTURED_EXTRACTION_LINK",
-                    }
-                ),
-            ]
-        }
-    )
+    verifier = _SHARED_VERIFIER
+    gate = _SHARED_GATE
+    ir = _cached_enterprise_ir()
+    ir_unstruct = _cached_unstruct_ir()
 
     ddb = duckdb.connect(":memory:")
     ddb.execute("CREATE SCHEMA staging")
@@ -6372,14 +6211,6 @@ def test_iter38_r5_json_escape_any_all_safe_withingroup_aggs_and_nullif() -> Non
             ok_tid, ok_sql.replace("lnk_u", "lnk_doc_claim"), ir=ir_unstruct,
         ) == [], ok_pred
 
-    w1 = _build_wave1_am_ir()
-    w2 = _build_wave2_am_ir(w1)
-    for tid in SQL_TARGET_IDS:
-        comp = SqlGlotVaultCompiler(tid)
-        for cand_ir in (ir, ir_long, ir_unstruct, w1, w2):
-            bundle = comp.compile(cand_ir)
-            assert verifier.verify_sql(bundle.full_sql, tid, ir=cand_ir) == []
-            assert verifier.verify_sql(bundle.migration_sql, tid, ir=cand_ir) == []
 
 
 
@@ -6396,23 +6227,10 @@ def test_iter39_r6_overflow_float32_tz_round_map_nullif_safe_try() -> None:
         _build_wave2_am_ir,
     )
 
-    verifier = SqlAstVerifier()
-    gate = TargetEvalGate()
-    ir = _build_enterprise_11type_ir()
-    ir_long = _build_enterprise_11type_ir(long_names=True)
-    ir_unstruct = ir.model_copy(
-        update={
-            "links": [
-                *ir.links,
-                ir.links[0].model_copy(
-                    update={
-                        "link_name": "lnk_doc_claim",
-                        "link_kind": "UNSTRUCTURED_EXTRACTION_LINK",
-                    }
-                ),
-            ]
-        }
-    )
+    verifier = _SHARED_VERIFIER
+    gate = _SHARED_GATE
+    ir = _cached_enterprise_ir()
+    ir_unstruct = _cached_unstruct_ir()
 
     ddb = duckdb.connect(":memory:")
     ddb.execute("CREATE SCHEMA staging")
@@ -6582,14 +6400,6 @@ def test_iter39_r6_overflow_float32_tz_round_map_nullif_safe_try() -> None:
         ) == [], (ok_tid, ok_pred)
     ddb.close()
 
-    w1 = _build_wave1_am_ir()
-    w2 = _build_wave2_am_ir(w1)
-    for tid in SQL_TARGET_IDS:
-        comp = SqlGlotVaultCompiler(tid)
-        for cand_ir in (ir, ir_long, ir_unstruct, w1, w2):
-            bundle = comp.compile(cand_ir)
-            assert verifier.verify_sql(bundle.full_sql, tid, ir=cand_ir) == []
-            assert verifier.verify_sql(bundle.migration_sql, tid, ir=cand_ir) == []
 
 
 
@@ -6606,23 +6416,10 @@ def test_iter40_r7_overflow_floor_cte_double_try_bool_json_numstr() -> None:
         _build_wave2_am_ir,
     )
 
-    verifier = SqlAstVerifier()
-    gate = TargetEvalGate()
-    ir = _build_enterprise_11type_ir()
-    ir_long = _build_enterprise_11type_ir(long_names=True)
-    ir_unstruct = ir.model_copy(
-        update={
-            "links": [
-                *ir.links,
-                ir.links[0].model_copy(
-                    update={
-                        "link_name": "lnk_doc_claim",
-                        "link_kind": "UNSTRUCTURED_EXTRACTION_LINK",
-                    }
-                ),
-            ]
-        }
-    )
+    verifier = _SHARED_VERIFIER
+    gate = _SHARED_GATE
+    ir = _cached_enterprise_ir()
+    ir_unstruct = _cached_unstruct_ir()
 
     ddb = duckdb.connect(":memory:")
     ddb.execute("CREATE SCHEMA staging")
@@ -6772,14 +6569,6 @@ def test_iter40_r7_overflow_floor_cte_double_try_bool_json_numstr() -> None:
         ) == [], (ok_tid, ok_pred)
     ddb.close()
 
-    w1 = _build_wave1_am_ir()
-    w2 = _build_wave2_am_ir(w1)
-    for tid in SQL_TARGET_IDS:
-        comp = SqlGlotVaultCompiler(tid)
-        for cand_ir in (ir, ir_long, ir_unstruct, w1, w2):
-            bundle = comp.compile(cand_ir)
-            assert verifier.verify_sql(bundle.full_sql, tid, ir=cand_ir) == []
-            assert verifier.verify_sql(bundle.migration_sql, tid, ir=cand_ir) == []
 
 
 
@@ -6796,23 +6585,10 @@ def test_iter41_r8_cte_aliases_json_prov_decimal_try_and_bool_lit() -> None:
         _build_wave2_am_ir,
     )
 
-    verifier = SqlAstVerifier()
-    gate = TargetEvalGate()
-    ir = _build_enterprise_11type_ir()
-    ir_long = _build_enterprise_11type_ir(long_names=True)
-    ir_unstruct = ir.model_copy(
-        update={
-            "links": [
-                *ir.links,
-                ir.links[0].model_copy(
-                    update={
-                        "link_name": "lnk_doc_claim",
-                        "link_kind": "UNSTRUCTURED_EXTRACTION_LINK",
-                    }
-                ),
-            ]
-        }
-    )
+    verifier = _SHARED_VERIFIER
+    gate = _SHARED_GATE
+    ir = _cached_enterprise_ir()
+    ir_unstruct = _cached_unstruct_ir()
 
     ddb = duckdb.connect(":memory:")
     ddb.execute("CREATE SCHEMA staging")
@@ -6972,14 +6748,6 @@ def test_iter41_r8_cte_aliases_json_prov_decimal_try_and_bool_lit() -> None:
         ) == [], (ok_tid, ok_pred)
     ddb.close()
 
-    w1 = _build_wave1_am_ir()
-    w2 = _build_wave2_am_ir(w1)
-    for tid in SQL_TARGET_IDS:
-        comp = SqlGlotVaultCompiler(tid)
-        for cand_ir in (ir, ir_long, ir_unstruct, w1, w2):
-            bundle = comp.compile(cand_ir)
-            assert verifier.verify_sql(bundle.full_sql, tid, ir=cand_ir) == []
-            assert verifier.verify_sql(bundle.migration_sql, tid, ir=cand_ir) == []
 
 
 
@@ -6996,23 +6764,10 @@ def test_iter42_r9_decimal_fmod_json_binary_try_scope_bit_anonagg() -> None:
         _build_wave2_am_ir,
     )
 
-    verifier = SqlAstVerifier()
-    gate = TargetEvalGate()
-    ir = _build_enterprise_11type_ir()
-    ir_long = _build_enterprise_11type_ir(long_names=True)
-    ir_unstruct = ir.model_copy(
-        update={
-            "links": [
-                *ir.links,
-                ir.links[0].model_copy(
-                    update={
-                        "link_name": "lnk_doc_claim",
-                        "link_kind": "UNSTRUCTURED_EXTRACTION_LINK",
-                    }
-                ),
-            ]
-        }
-    )
+    verifier = _SHARED_VERIFIER
+    gate = _SHARED_GATE
+    ir = _cached_enterprise_ir()
+    ir_unstruct = _cached_unstruct_ir()
 
     ddb = duckdb.connect(":memory:")
     ddb.execute("CREATE SCHEMA staging")
@@ -7196,14 +6951,6 @@ def test_iter42_r9_decimal_fmod_json_binary_try_scope_bit_anonagg() -> None:
         ) == [], (ok_tid, ok_pred)
     ddb.close()
 
-    w1 = _build_wave1_am_ir()
-    w2 = _build_wave2_am_ir(w1)
-    for tid in SQL_TARGET_IDS:
-        comp = SqlGlotVaultCompiler(tid)
-        for cand_ir in (ir, ir_long, ir_unstruct, w1, w2):
-            bundle = comp.compile(cand_ir)
-            assert verifier.verify_sql(bundle.full_sql, tid, ir=cand_ir) == []
-            assert verifier.verify_sql(bundle.migration_sql, tid, ir=cand_ir) == []
 
 
 
@@ -7220,23 +6967,10 @@ def test_iter43_r10_subq_order_window_distinct_prewhere_and_ch_aggs() -> None:
         _build_wave2_am_ir,
     )
 
-    verifier = SqlAstVerifier()
-    gate = TargetEvalGate()
-    ir = _build_enterprise_11type_ir()
-    ir_long = _build_enterprise_11type_ir(long_names=True)
-    ir_unstruct = ir.model_copy(
-        update={
-            "links": [
-                *ir.links,
-                ir.links[0].model_copy(
-                    update={
-                        "link_name": "lnk_doc_claim",
-                        "link_kind": "UNSTRUCTURED_EXTRACTION_LINK",
-                    }
-                ),
-            ]
-        }
-    )
+    verifier = _SHARED_VERIFIER
+    gate = _SHARED_GATE
+    ir = _cached_enterprise_ir()
+    ir_unstruct = _cached_unstruct_ir()
 
     ddb = duckdb.connect(":memory:")
     ddb.execute("CREATE SCHEMA staging")
@@ -7353,14 +7087,6 @@ def test_iter43_r10_subq_order_window_distinct_prewhere_and_ch_aggs() -> None:
         ) == [], (ok_tid, ok_pred)
     ddb.close()
 
-    w1 = _build_wave1_am_ir()
-    w2 = _build_wave2_am_ir(w1)
-    for tid in SQL_TARGET_IDS:
-        comp = SqlGlotVaultCompiler(tid)
-        for cand_ir in (ir, ir_long, ir_unstruct, w1, w2):
-            bundle = comp.compile(cand_ir)
-            assert verifier.verify_sql(bundle.full_sql, tid, ir=cand_ir) == []
-            assert verifier.verify_sql(bundle.migration_sql, tid, ir=cand_ir) == []
 
 
 
@@ -7378,23 +7104,10 @@ def test_iter44_r11_nonfiltering_nullif_and_clickhouse_aggs() -> None:
         _build_wave2_am_ir,
     )
 
-    verifier = SqlAstVerifier()
-    gate = TargetEvalGate()
-    ir = _build_enterprise_11type_ir()
-    ir_long = _build_enterprise_11type_ir(long_names=True)
-    ir_unstruct = ir.model_copy(
-        update={
-            "links": [
-                *ir.links,
-                ir.links[0].model_copy(
-                    update={
-                        "link_name": "lnk_doc_claim",
-                        "link_kind": "UNSTRUCTURED_EXTRACTION_LINK",
-                    }
-                ),
-            ]
-        }
-    )
+    verifier = _SHARED_VERIFIER
+    gate = _SHARED_GATE
+    ir = _cached_enterprise_ir()
+    ir_unstruct = _cached_unstruct_ir()
 
     ddb = duckdb.connect(":memory:")
     ddb.execute("CREATE SCHEMA staging")
@@ -7519,14 +7232,6 @@ def test_iter44_r11_nonfiltering_nullif_and_clickhouse_aggs() -> None:
         ) == [], (ok_tid, ok_pred)
     ddb.close()
 
-    w1 = _build_wave1_am_ir()
-    w2 = _build_wave2_am_ir(w1)
-    for tid in SQL_TARGET_IDS:
-        comp = SqlGlotVaultCompiler(tid)
-        for cand_ir in (ir, ir_long, ir_unstruct, w1, w2):
-            bundle = comp.compile(cand_ir)
-            assert verifier.verify_sql(bundle.full_sql, tid, ir=cand_ir) == []
-            assert verifier.verify_sql(bundle.migration_sql, tid, ir=cand_ir) == []
 
 
 
@@ -7540,22 +7245,10 @@ def test_iter45_r12_databricks_sort_distribute_cluster_and_ch_median_window() ->
     assert "qualify" not in NON_FILTER_ARGS
     assert {"sort", "distribute", "cluster"} <= set(NON_FILTER_ARGS)
 
-    verifier = SqlAstVerifier()
-    gate = TargetEvalGate()
-    ir = _build_enterprise_11type_ir()
-    ir_unstruct = ir.model_copy(
-        update={
-            "links": [
-                *ir.links,
-                ir.links[0].model_copy(
-                    update={
-                        "link_name": "lnk_doc_claim",
-                        "link_kind": "UNSTRUCTURED_EXTRACTION_LINK",
-                    }
-                ),
-            ]
-        }
-    )
+    verifier = _SHARED_VERIFIER
+    gate = _SHARED_GATE
+    ir = _cached_enterprise_ir()
+    ir_unstruct = _cached_unstruct_ir()
 
     ch_medians = (
         "medianExact",
@@ -7702,23 +7395,10 @@ def test_iter46_r13_lag_offset_if_conds_and_passthrough_aggs() -> None:
         _build_wave2_am_ir,
     )
 
-    verifier = SqlAstVerifier()
-    gate = TargetEvalGate()
-    ir = _build_enterprise_11type_ir()
-    ir_long = _build_enterprise_11type_ir(long_names=True)
-    ir_unstruct = ir.model_copy(
-        update={
-            "links": [
-                *ir.links,
-                ir.links[0].model_copy(
-                    update={
-                        "link_name": "lnk_doc_claim",
-                        "link_kind": "UNSTRUCTURED_EXTRACTION_LINK",
-                    }
-                ),
-            ]
-        }
-    )
+    verifier = _SHARED_VERIFIER
+    gate = _SHARED_GATE
+    ir = _cached_enterprise_ir()
+    ir_unstruct = _cached_unstruct_ir()
 
     dialect_blocked: list[tuple[str, str]] = [
         # Item 1: 3-arg LAG/LEAD/LAGINFRAME/LEADINFRAME NULL offset
@@ -7792,14 +7472,6 @@ def test_iter46_r13_lag_offset_if_conds_and_passthrough_aggs() -> None:
             ok_tid, ok_sql.replace("lnk_u", "lnk_doc_claim"), ir=ir_unstruct,
         ) == [], (ok_tid, ok_pred)
 
-    w1 = _build_wave1_am_ir()
-    w2 = _build_wave2_am_ir(w1)
-    for tid in SQL_TARGET_IDS:
-        comp = SqlGlotVaultCompiler(tid)
-        for cand_ir in (ir, ir_long, ir_unstruct, w1, w2):
-            bundle = comp.compile(cand_ir)
-            assert verifier.verify_sql(bundle.full_sql, tid, ir=cand_ir) == []
-            assert verifier.verify_sql(bundle.migration_sql, tid, ir=cand_ir) == []
 
 
 
@@ -7816,23 +7488,10 @@ def test_iter47_r15_arg_by_passthrough_bool_combinators_and_nullable_if() -> Non
         _build_wave2_am_ir,
     )
 
-    verifier = SqlAstVerifier()
-    gate = TargetEvalGate()
-    ir = _build_enterprise_11type_ir()
-    ir_long = _build_enterprise_11type_ir(long_names=True)
-    ir_unstruct = ir.model_copy(
-        update={
-            "links": [
-                *ir.links,
-                ir.links[0].model_copy(
-                    update={
-                        "link_name": "lnk_doc_claim",
-                        "link_kind": "UNSTRUCTURED_EXTRACTION_LINK",
-                    }
-                ),
-            ]
-        }
-    )
+    verifier = _SHARED_VERIFIER
+    gate = _SHARED_GATE
+    ir = _cached_enterprise_ir()
+    ir_unstruct = _cached_unstruct_ir()
 
     ddb = duckdb.connect(":memory:")
     ddb.execute("CREATE SCHEMA staging")
@@ -7966,14 +7625,6 @@ def test_iter47_r15_arg_by_passthrough_bool_combinators_and_nullable_if() -> Non
             ok_tid, ok_sql.replace("lnk_u", "lnk_doc_claim"), ir=ir_unstruct,
         ) == [], (ok_tid, ok_pred)
 
-    w1 = _build_wave1_am_ir()
-    w2 = _build_wave2_am_ir(w1)
-    for tid in SQL_TARGET_IDS:
-        comp = SqlGlotVaultCompiler(tid)
-        for cand_ir in (ir, ir_long, ir_unstruct, w1, w2):
-            bundle = comp.compile(cand_ir)
-            assert verifier.verify_sql(bundle.full_sql, tid, ir=cand_ir) == []
-            assert verifier.verify_sql(bundle.migration_sql, tid, ir=cand_ir) == []
 
 
 
@@ -7990,23 +7641,10 @@ def test_iter48_r16_quantile_disc_ch_if_nontrue_and_bool_combinators() -> None:
         _build_wave2_am_ir,
     )
 
-    verifier = SqlAstVerifier()
-    gate = TargetEvalGate()
-    ir = _build_enterprise_11type_ir()
-    ir_long = _build_enterprise_11type_ir(long_names=True)
-    ir_unstruct = ir.model_copy(
-        update={
-            "links": [
-                *ir.links,
-                ir.links[0].model_copy(
-                    update={
-                        "link_name": "lnk_doc_claim",
-                        "link_kind": "UNSTRUCTURED_EXTRACTION_LINK",
-                    }
-                ),
-            ]
-        }
-    )
+    verifier = _SHARED_VERIFIER
+    gate = _SHARED_GATE
+    ir = _cached_enterprise_ir()
+    ir_unstruct = _cached_unstruct_ir()
 
     ddb = duckdb.connect(":memory:")
     ddb.execute("CREATE SCHEMA staging")
@@ -8134,14 +7772,6 @@ def test_iter48_r16_quantile_disc_ch_if_nontrue_and_bool_combinators() -> None:
             ok_tid, ok_sql.replace("lnk_u", "lnk_doc_claim"), ir=ir_unstruct,
         ) == [], (ok_tid, ok_pred)
 
-    w1 = _build_wave1_am_ir()
-    w2 = _build_wave2_am_ir(w1)
-    for tid in SQL_TARGET_IDS:
-        comp = SqlGlotVaultCompiler(tid)
-        for cand_ir in (ir, ir_long, ir_unstruct, w1, w2):
-            bundle = comp.compile(cand_ir)
-            assert verifier.verify_sql(bundle.full_sql, tid, ir=cand_ir) == []
-            assert verifier.verify_sql(bundle.migration_sql, tid, ir=cand_ir) == []
 
 
 def test_iter49_r17_median_quantile_passthrough_and_ch_quantile_if() -> None:
@@ -8156,23 +7786,10 @@ def test_iter49_r17_median_quantile_passthrough_and_ch_quantile_if() -> None:
         _build_wave2_am_ir,
     )
 
-    verifier = SqlAstVerifier()
-    gate = TargetEvalGate()
-    ir = _build_enterprise_11type_ir()
-    ir_long = _build_enterprise_11type_ir(long_names=True)
-    ir_unstruct = ir.model_copy(
-        update={
-            "links": [
-                *ir.links,
-                ir.links[0].model_copy(
-                    update={
-                        "link_name": "lnk_doc_claim",
-                        "link_kind": "UNSTRUCTURED_EXTRACTION_LINK",
-                    }
-                ),
-            ]
-        }
-    )
+    verifier = _SHARED_VERIFIER
+    gate = _SHARED_GATE
+    ir = _cached_enterprise_ir()
+    ir_unstruct = _cached_unstruct_ir()
 
     ddb = duckdb.connect(":memory:")
     ddb.execute("CREATE SCHEMA staging")
@@ -8307,14 +7924,6 @@ def test_iter49_r17_median_quantile_passthrough_and_ch_quantile_if() -> None:
             ok_tid, ok_sql.replace("lnk_u", "lnk_doc_claim"), ir=ir_unstruct,
         ) == [], (ok_tid, ok_pred)
 
-    w1 = _build_wave1_am_ir()
-    w2 = _build_wave2_am_ir(w1)
-    for tid in SQL_TARGET_IDS:
-        comp = SqlGlotVaultCompiler(tid)
-        for cand_ir in (ir, ir_long, ir_unstruct, w1, w2):
-            bundle = comp.compile(cand_ir)
-            assert verifier.verify_sql(bundle.full_sql, tid, ir=cand_ir) == []
-            assert verifier.verify_sql(bundle.migration_sql, tid, ir=cand_ir) == []
 
 
 def test_iter50_r18_within_group_ch_quantile_median_and_bracket_coalesce() -> None:
@@ -8324,22 +7933,10 @@ def test_iter50_r18_within_group_ch_quantile_median_and_bracket_coalesce() -> No
     from opendv.storage._bool_expr_guard import is_bool_or_null_expr
     from opendv.storage._steward_guard import has_steward_approved_guard
 
-    verifier = SqlAstVerifier()
-    gate = TargetEvalGate()
-    ir = _build_enterprise_11type_ir()
-    ir_unstruct = ir.model_copy(
-        update={
-            "links": [
-                *ir.links,
-                ir.links[0].model_copy(
-                    update={
-                        "link_name": "lnk_doc_claim",
-                        "link_kind": "UNSTRUCTURED_EXTRACTION_LINK",
-                    }
-                ),
-            ]
-        }
-    )
+    verifier = _SHARED_VERIFIER
+    gate = _SHARED_GATE
+    ir = _cached_enterprise_ir()
+    ir_unstruct = _cached_unstruct_ir()
 
     ddb = duckdb.connect(":memory:")
     ddb.execute("CREATE SCHEMA staging")
@@ -8459,22 +8056,10 @@ def test_iter51_r19_generalized_quantile_extraction_array_element_and_cont_null(
     from opendv.storage._bool_expr_guard import is_bool_or_null_expr
     from opendv.storage._steward_guard import has_steward_approved_guard
 
-    verifier = SqlAstVerifier()
-    gate = TargetEvalGate()
-    ir = _build_enterprise_11type_ir()
-    ir_unstruct = ir.model_copy(
-        update={
-            "links": [
-                *ir.links,
-                ir.links[0].model_copy(
-                    update={
-                        "link_name": "lnk_doc_claim",
-                        "link_kind": "UNSTRUCTURED_EXTRACTION_LINK",
-                    }
-                ),
-            ]
-        }
-    )
+    verifier = _SHARED_VERIFIER
+    gate = _SHARED_GATE
+    ir = _cached_enterprise_ir()
+    ir_unstruct = _cached_unstruct_ir()
 
     ddb = duckdb.connect(":memory:")
     ddb.execute("CREATE SCHEMA staging")
@@ -8621,22 +8206,10 @@ def test_iter52_r20_quantile_passthrough_reverse_and_array_cast() -> None:
     from opendv.storage._bool_expr_guard import is_bool_or_null_expr
     from opendv.storage._steward_guard import has_steward_approved_guard
 
-    verifier = SqlAstVerifier()
-    gate = TargetEvalGate()
-    ir = _build_enterprise_11type_ir()
-    ir_unstruct = ir.model_copy(
-        update={
-            "links": [
-                *ir.links,
-                ir.links[0].model_copy(
-                    update={
-                        "link_name": "lnk_doc_claim",
-                        "link_kind": "UNSTRUCTURED_EXTRACTION_LINK",
-                    }
-                ),
-            ]
-        }
-    )
+    verifier = _SHARED_VERIFIER
+    gate = _SHARED_GATE
+    ir = _cached_enterprise_ir()
+    ir_unstruct = _cached_unstruct_ir()
 
     ddb = duckdb.connect(":memory:")
     ddb.execute("CREATE SCHEMA staging")

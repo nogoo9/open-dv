@@ -41,7 +41,7 @@ from opendv.models.vault_ir import (
 from opendv.models.wire_dtos_vault import HorizonCriticVerdict, SemanticCriticVerdict
 from opendv.storage import DuckDbProverAdapter
 from opendv.verifier.l1_codemods import run_l1_codemods
-from tests.agents.test_cegar_v7_v8_horizon import _triage_all
+from tests.agents.test_cegar_modeling_and_horizon import _triage_all
 from tests.helpers import DeterministicMockHarness, ModelingMockHarness as _ModelingMockHarness
 
 
