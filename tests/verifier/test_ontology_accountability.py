@@ -530,3 +530,53 @@ def test_accountability_populates_column_metadata_and_non_bk_attribute_binding()
 
     assert by_col["notional"].sql_type == "DECIMAL(18,2)"
     assert str(by_col["notional"].logical_type) != "UTF8_STRING"
+
+
+def test_unbound_concept_attribute_diagnostics_flags_missing_and_exempts_doc_only() -> None:
+    from opendv.models.diagnostics import DocumentCitationRef
+    from opendv.verifier._ontology_accountability import (
+        evaluate_unbound_concept_attribute_diagnostics,
+    )
+
+    tbl = TableProfile(
+        table_id="crm:custodians",
+        table_name="custodians",
+        row_count_est=3,
+        columns=[_col("custodian_bic", is_pk=True), _col("custodian_name")],
+    )
+    ont = GraphAOntology(
+        ontology_version="0.1.0",
+        domain_namespace="test",
+        concepts=[
+            CanonicalBusinessConcept(
+                concept_uri="urn:opendv:test:Custodian",
+                concept_name="Custodian",
+                description="Custodian.",
+                key_authority_tier="TIER_1_GLOBAL_STANDARD",
+                attributes=[_attr("custodian_bic", is_bk=True), _attr("custodian_name")],
+                table_bindings=[
+                    ConceptTableBinding(
+                        source_id="crm",
+                        table_id="crm:custodians",
+                        col_name="custodian_bic",
+                        attribute_name=None,
+                    )
+                ],
+            ),
+            CanonicalBusinessConcept(
+                concept_uri="urn:opendv:test:DocPolicy",
+                concept_name="DocPolicy",
+                description="Doc-only concept.",
+                key_authority_tier="TIER_3_LOCAL_SCOPED",
+                attributes=[_attr("policy_term")],
+                source_citations=[
+                    DocumentCitationRef(doc_id="d1", page_number=1, verbatim_quote="Policy")
+                ],
+            ),
+        ],
+    )
+    diags = evaluate_unbound_concept_attribute_diagnostics(ont, [tbl])
+    assert len(diags) == 1
+    assert diags[0].rule_id == "ONT-BIND-UNBOUND-ATTR"
+    assert diags[0].severity == "WARN"
+    assert diags[0].entity_name == "Custodian.custodian_name"

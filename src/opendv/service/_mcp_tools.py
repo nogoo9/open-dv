@@ -40,7 +40,7 @@ from opendv.project.core.service import ProjectService
 from opendv.project.spi import RuntimeCoordinationStore
 from opendv.service._mcp_concept_binding_guard import (
     index_op_meta,
-    run_binding_guard_if_needed,
+    run_batch_binding_guards,
     validate_op_text_fields,
 )
 from opendv.service._mcp_ports import (
@@ -230,7 +230,7 @@ def _build_staged_candidate(
             )
         cn, cu = target_name or ot, str(target_uri or raw_ref)
         cid = f"{_slug_key('CAND', f'{ot}-{raw_ref}-{op_attr}-{op.model_dump_json()}')}-{run_tag}"
-        tbs, cits, mcps, syns, exts, rflags = [], [], [], [], [], []
+        tbs, cits, mcps, syns, exts, rflags = [], [], [], [], [], list(review_flags)
     return StagedCandidateSpec(
         candidate_id=cid, concept_name=cn, concept_uri=cu,
         grounding_path=grounding_path or _derive_grounding_path(op),
@@ -353,10 +353,17 @@ def coord_propose_ontology_delta(
                 "emit AddAttribute first.",
                 ErrorCode.RESOURCE_NOT_FOUND,
             )
-        op, r_flags = run_binding_guard_if_needed(
-            ctx, op, origin=origin, diags_out=diags, counts_out=counts
-        )
-        prepared.append((op, target_name, target_uri, r_flags))
+        prepared.append((op, target_name, target_uri, []))
+
+    prepared = run_batch_binding_guards(
+        ctx,
+        prepared,
+        base_ont=base_ont,
+        existing_staged=existing_staged,
+        origin=origin,
+        diags_out=diags,
+        counts_out=counts,
+    )
 
     batch_paths = derive_batch_grounding_paths(
         [p[0] for p in prepared], base_ontology=base_ont, existing_staged=existing_staged
