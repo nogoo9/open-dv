@@ -331,6 +331,137 @@ def test_cli_mode1_stateless_spec_profile_glossary_ground_project_zero_sqlite(
     parsed_ont = yaml.safe_load(ont_out.read_text(encoding="utf-8"))
     assert parsed_ont["concepts"]
 
+    # Mode-1 validation & fallback branches (fibo, mismatched rerank sha, --part invalid, --existing-ontology, blank approved_by)
+    fibo_out = ws / "grounding_fibo.json"
+    res_fibo = runner.invoke(
+        app,
+        [
+            "--json",
+            "ontology",
+            "ground",
+            "--profile",
+            str(prof_path),
+            "--knowledge-source",
+            "fibo",
+            "--mode",
+            "deterministic_only",
+            "--skip-reason",
+            "fibo_fallback",
+            "--out",
+            str(fibo_out),
+        ],
+    )
+    assert res_fibo.exit_code == 0, res_fibo.stdout
+    assert fibo_out.is_file()
+
+    bad_rerank_path = ws / "bad_rerank_results.json"
+    bad_rerank_path.write_text(
+        RerankResultBundle(
+            request_sha256="0" * 64,
+            knowledge_source_sha256=pkt_bundle.knowledge_source_sha256,
+            batch_results=batch_results,
+        ).model_dump_json(indent=2),
+        encoding="utf-8",
+    )
+    res_bad_sha = runner.invoke(
+        app,
+        [
+            "--json",
+            "ontology",
+            "ground",
+            "--profile",
+            str(prof_path),
+            "--glossary",
+            str(pinned_yaml),
+            "--rerank-results",
+            str(bad_rerank_path),
+        ],
+    )
+    assert res_bad_sha.exit_code != 0
+    assert json.loads(res_bad_sha.stdout)["error_code"] == ErrorCode.ONT_EVO_CONTRACT_VIOLATION.value
+
+    res_bad_part = runner.invoke(app, ["--json", "ontology", "spec", "--part", "bogus"])
+    assert res_bad_part.exit_code == 2
+    assert json.loads(res_bad_part.stdout)["error_code"] == ErrorCode.SYNTAX_INVALID_ARGUMENT.value
+
+    ont_existing_out = ws / "graph_a_existing.yaml"
+    res_proj_existing = runner.invoke(
+        app,
+        [
+            "--json",
+            "ontology",
+            "project",
+            "--grounding",
+            str(ground_out),
+            "--profile",
+            str(prof_path),
+            "--existing-ontology",
+            str(ont_out),
+            "--glossary",
+            str(pinned_yaml),
+            "--out",
+            str(ont_existing_out),
+        ],
+    )
+    assert res_proj_existing.exit_code == 0, res_proj_existing.stdout
+    assert ont_existing_out.is_file()
+
+    bad_ont_yaml = ws / "bad_existing.yaml"
+    bad_ont_yaml.write_text("ontology_version: [\n", encoding="utf-8")
+    res_proj_bad_yaml = runner.invoke(
+        app,
+        [
+            "--json",
+            "ontology",
+            "project",
+            "--grounding",
+            str(ground_out),
+            "--profile",
+            str(prof_path),
+            "--existing-ontology",
+            str(bad_ont_yaml),
+            "--glossary",
+            str(pinned_yaml),
+        ],
+    )
+    assert res_proj_bad_yaml.exit_code == 2
+    assert json.loads(res_proj_bad_yaml.stdout)["error_code"] == ErrorCode.SYNTAX_INVALID_ARGUMENT.value
+
+    from opendv.models import OpenDVError as _OpenDVError
+    from opendv.models.wire_dtos_vault import ProfileBundle as _ProfileBundle
+    from opendv.service.workflows.ontology_stateless import (
+        approve_glossary_draft_stateless,
+        ground_stateless,
+    )
+
+    with pytest.raises(_OpenDVError) as blank_actor_exc:
+        approve_glossary_draft_stateless(pinned_yaml.read_text(encoding="utf-8"), approved_by="   ")
+    assert blank_actor_exc.value.error_code == ErrorCode.SYNTAX_INVALID_ARGUMENT
+
+    prof_bundle_obj = _ProfileBundle.model_validate_json(prof_path.read_text(encoding="utf-8"))
+    with pytest.raises(_OpenDVError) as missing_gl_exc:
+        import asyncio as _asyncio
+
+        _asyncio.run(
+            ground_stateless(
+                prof_bundle_obj,
+                knowledge_source="auto",
+                glossary_path=ws / "missing_glossary.yaml",
+            )
+        )
+    assert missing_gl_exc.value.error_code == ErrorCode.RESOURCE_NOT_FOUND
+
+    import asyncio as _asyncio2
+
+    auto_fibo_resp = _asyncio2.run(
+        ground_stateless(
+            prof_bundle_obj,
+            knowledge_source="auto",
+            policy=GroundingPolicy(mode="deterministic_only", skip_reason="auto_fibo_fallback"),
+        )
+    )
+    assert auto_fibo_resp.tables
+
     # Zero .opendv/ or SQLite writes from all Mode-1 stateless invocations
     assert not (ws / ".opendv").exists()
     assert not list(state_dir.rglob("*.sqlite"))
@@ -480,10 +611,69 @@ def test_cli_mode2_domain_mode_sidecar_and_glossary_wait_in_process_and_remote(
     assert r_att.exit_code == 0, r_att.stdout
 
     # 3. `ontology construct --project --wait` pauses at HOLD_CHECKPOINTED (exit 5),
-    # then `ontology glossary --project ... --action approve --wait` finishes Phase B!
-    svc = OpenDVService(ws, state_dir=state_dir / "opendv", harness=_CliMockGlossaryHarness())
-    # Re-create clean service sharing same workspace + state_dir for remote server parity
-    monkeypatch.setattr("opendv.cli._client.CliClient.service", lambda self: svc)
+    # then `ontology glossary --project ... --action approve --wait` finishes Phase B via real AgyCliHarness!
+    from tests.helpers import write_fake_agy_wrapper
+
+    fake_agy_script = '''import json, os, sys
+
+args = sys.argv[1:]
+schema = {}
+prompt = ""
+for i, a in enumerate(args):
+    if a == "--json-schema" and i + 1 < len(args):
+        raw_arg = args[i + 1]
+        if os.path.isfile(raw_arg):
+            with open(raw_arg, encoding="utf-8") as fh:
+                schema = json.load(fh)
+        else:
+            schema = json.loads(raw_arg)
+    elif a.startswith("--print="):
+        prompt = a[len("--print="):]
+if not prompt and not sys.stdin.isatty():
+    prompt = sys.stdin.read()
+title = schema.get("title", "")
+if "BootstrapDraftOutput" in title:
+    payload = {
+        "terms": [
+            {
+                "term_id": "widget",
+                "label": "Widget",
+                "definition": "Manufactured widget entity.",
+                "kind": "entity",
+                "aliases": ["widget_id", "widgets"],
+            }
+        ]
+    }
+elif "TableRerankResult" in title:
+    assignments = []
+    for ln in prompt.splitlines():
+        s = ln.strip()
+        if s.startswith("{"):
+            obj = json.loads(s)
+            for col_item in obj.get("columns", []):
+                assignments.append(
+                    {
+                        "column_name": col_item["column_name"],
+                        "table_id": col_item.get("table_id") or "t",
+                        "signature_id": col_item.get("signature_id"),
+                        "selected_index": None,
+                        "abstain": True,
+                        "confidence": 0.0,
+                        "rationale": "Deterministic rerank abstain",
+                    }
+                )
+    payload = {"assignments": assignments}
+else:
+    payload = {
+        "proposed_ops": [],
+        "clarification_questions": [],
+        "staged_candidate_ids": [],
+        "summary": "Done",
+    }
+print(json.dumps({"event": "result", "result": {"status": "SUCCESS", "response": json.dumps(payload)}}))
+'''
+    fake_bin = write_fake_agy_wrapper(ws, fake_agy_script, script_name="fake_agy_cli_g.py")
+    monkeypatch.setenv("OPENDV_AGY_CLI_BIN", str(fake_bin))
 
     r_con = runner.invoke(
         app,
@@ -496,7 +686,11 @@ def test_cli_mode2_domain_mode_sidecar_and_glossary_wait_in_process_and_remote(
 
     from opendv.service._glossary_store import get_staged_glossary_draft
 
-    staged = get_staged_glossary_draft(svc.project_service, "cli-g")
+    svc_check = OpenDVService(ws, state_dir=state_dir / "opendv")
+    try:
+        staged = get_staged_glossary_draft(svc_check.project_service, "cli-g")
+    finally:
+        svc_check.close()
     assert staged is not None
     sha1 = staged.draft_sha256
 
@@ -590,6 +784,81 @@ def test_cli_mode2_domain_mode_sidecar_and_glossary_wait_in_process_and_remote(
         assert r_app_rem.exit_code == 0, r_app_rem.stdout
         assert json.loads(r_app_rem.stdout)["data"]["pinned_revision"]["rev_key"] == "v0002"
 
+        # Remote glossary `--action approve --wait` resuming paused Step-4 Phase B (`resumed_run_id` poll)
+        r_init_rem2 = runner.invoke(
+            app,
+            [
+                "--api-url",
+                base_url,
+                "--json",
+                "project",
+                "init",
+                "--project",
+                "cli-g-rem",
+                "--namespace",
+                "mfg",
+                "--domain-mode",
+                "arbitrary",
+            ],
+        )
+        assert r_init_rem2.exit_code == 0, r_init_rem2.stdout
+        r_att_rem2 = runner.invoke(
+            app,
+            [
+                "--api-url",
+                base_url,
+                "--json",
+                "source",
+                "attach",
+                "--project",
+                "cli-g-rem",
+                "--kind",
+                "sqlite",
+                "--uri",
+                str(sqlite_path),
+            ],
+        )
+        assert r_att_rem2.exit_code == 0, r_att_rem2.stdout
+        r_con_rem2 = runner.invoke(
+            app,
+            [
+                "--api-url",
+                base_url,
+                "--json",
+                "ontology",
+                "construct",
+                "--project",
+                "cli-g-rem",
+                "--wait",
+            ],
+        )
+        assert r_con_rem2.exit_code == 5, r_con_rem2.stdout
+        staged_rem2 = get_staged_glossary_draft(svc_remote.project_service, "cli-g-rem")
+        assert staged_rem2 is not None
+        r_app_rem2 = runner.invoke(
+            app,
+            [
+                "--api-url",
+                base_url,
+                "--json",
+                "ontology",
+                "glossary",
+                "--project",
+                "cli-g-rem",
+                "--action",
+                "approve",
+                "--expected-sha256",
+                staged_rem2.draft_sha256,
+                "--approved-by",
+                "steward",
+                "--wait",
+            ],
+        )
+        assert r_app_rem2.exit_code == 0, r_app_rem2.stdout
+        app_rem2_data = json.loads(r_app_rem2.stdout)["data"]
+        assert app_rem2_data["resumed_run_id"]
+        assert app_rem2_data["run_state"]["status"] == "COMPLETED"
+
     # 5. Mode-2 `--action approve --draft-in <GlossaryDraftBundle.json>` & malformed JSON rejection
     r_boot_json = runner.invoke(
         app,
@@ -656,8 +925,12 @@ def test_cli_mode2_domain_mode_sidecar_and_glossary_wait_in_process_and_remote(
     v3_sha = app_bundle_data["pinned_revision"]["glossary_sha256"]
 
     # 6. Remote `--action confirm` sends `If-Match` and transitions `imported_unverified` -> `local_steward_pinned`
-    bun_path, _ = svc.export_bundle("cli-g", output_path=ws / "cli-g.opendv.zip")
-    svc.import_bundle(bun_path, conflict="rename")
+    svc_exp = OpenDVService(ws, state_dir=state_dir / "opendv")
+    try:
+        bun_path, _ = svc_exp.export_bundle("cli-g", output_path=ws / "cli-g.opendv.zip")
+        svc_exp.import_bundle(bun_path, conflict="rename")
+    finally:
+        svc_exp.close()
     svc_confirm_remote = OpenDVService(
         ws, state_dir=state_dir / "opendv", harness=_CliMockGlossaryHarness()
     )

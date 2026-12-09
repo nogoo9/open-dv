@@ -181,10 +181,8 @@ def test_streaming_64kb_export_and_import_roundtrip(
 
 
 def test_streaming_export_size_overflow_cleans_temp_zip(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path,
 ) -> None:
-    import opendv.service.bundles.exporter as exporter_mod
-
     src_svc, _, src_rt = _make_bundle_env(tmp_path / "src_ws")
     _seed_project(src_svc)
     big_bytes = b"X" * (512 * 1024)
@@ -208,13 +206,17 @@ def test_streaming_export_size_overflow_cleans_temp_zip(
         )
     )
 
-    monkeypatch.setattr(exporter_mod, "MAX_BUNDLE_UNCOMPRESSED_BYTES", 256 * 1024)
     exports_dir = tmp_path / "exports"
     out_zip = exports_dir / "overflow.opendv.zip"
 
     with pytest.raises(OpenDVError) as exc_info:
         export_project_bundle(
-            src_svc, src_rt, "am-ibor-2026", out_zip, mode="full_demo"
+            src_svc,
+            src_rt,
+            "am-ibor-2026",
+            out_zip,
+            mode="full_demo",
+            max_uncompressed_bytes=256 * 1024,
         )
     assert exc_info.value.error_code == ErrorCode.ARCHIVE_SIZE_LIMIT_EXCEEDED
     assert not out_zip.exists()
@@ -805,8 +807,6 @@ def test_layer4_receipt_verification_fibo_ocr_and_mcp(tmp_path: Path) -> None:
 def test_step15_full_demo_export_claims_duckdb_export_read_lease_and_blocks_duckdb_write(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    import opendv.service.bundles.exporter as exporter_mod
-
     src_svc, _, src_rt = _make_bundle_env(tmp_path / "src_ws")
     _seed_project(src_svc)
     ir_env = src_svc.get_artifact("am-ibor-2026", kind=ArtifactKind.VAULT_IR, key="W001")
@@ -816,10 +816,20 @@ def test_step15_full_demo_export_claims_duckdb_export_read_lease_and_blocks_duck
     epoch_before = src_svc.get_project_view("am-ibor-2026").lease_fence_epoch
 
     observed_during_stream: dict[str, Any] = {}
-    orig_stream = exporter_mod._stream_into_zip
+    orig_zip_open = zipfile.ZipFile.open
 
-    def _spy_stream(zf: Any, info: Any, in_f: Any, total_uncompressed: int) -> Any:
-        if info.filename.startswith("targets/duckdb_local/") and not observed_during_stream:
+    def _spy_zip_open(
+        self: zipfile.ZipFile,
+        name: str | zipfile.ZipInfo,
+        mode: str = "r",
+        *args: Any,
+        **kwargs: Any,
+    ) -> Any:
+        if (
+            isinstance(name, zipfile.ZipInfo)
+            and name.filename.startswith("targets/duckdb_local/")
+            and not observed_during_stream
+        ):
             leases = src_svc.list_leases("am-ibor-2026")
             observed_during_stream["leases"] = leases
             # Concurrent duckdb_write must conflict while duckdb_export_read is held
@@ -846,9 +856,9 @@ def test_step15_full_demo_export_claims_duckdb_export_read_lease_and_blocks_duck
                 lease_key=second_reader.lease_key,
                 holder_run_id="reader-2",
             )
-        return orig_stream(zf, info, in_f, total_uncompressed)
+        return orig_zip_open(self, name, mode, *args, **kwargs)  # type: ignore[arg-type]
 
-    monkeypatch.setattr(exporter_mod, "_stream_into_zip", _spy_stream)
+    monkeypatch.setattr("zipfile.ZipFile.open", _spy_zip_open)
 
     out_zip = tmp_path / "lease_handoff.full_demo.opendv.zip"
     export_project_bundle(src_svc, src_rt, "am-ibor-2026", out_zip, mode="full_demo")
@@ -1195,3 +1205,46 @@ def test_import_rejects_poisoned_governance_settings_snapshot(tmp_path: Path) ->
         assert not (dst_root / "am-ibor-2026").exists()
         if dst_root.is_dir():
             assert [p for p in dst_root.iterdir() if p.name.startswith(".staging-")] == []
+
+
+def test_import_rejects_invalid_project_json_and_mismatched_manifest_project_id(
+    tmp_path: Path,
+) -> None:
+    """BundleImporter rejects schema-invalid project.json and manifest/project.json project_id mismatch."""
+    src_svc, _, src_rt = _make_bundle_env(tmp_path / "src_bad_meta")
+    _seed_project(src_svc)
+    valid_zip = tmp_path / "valid_meta.opendv.zip"
+    export_project_bundle(src_svc, src_rt, "am-ibor-2026", valid_zip, mode="core_project_state")
+
+    with zipfile.ZipFile(valid_zip, "r") as zf:
+        base_entries = {name: zf.read(name) for name in zf.namelist() if name != "manifest.json"}
+
+    bad_proj_zip = _signed_bundle(
+        tmp_path / "bad_project_schema.opendv.zip",
+        project_id="am-ibor-2026",
+        entries={**base_entries, "project.json": b'{"project_id": 12345}\n'},
+    )
+    dst1, _, dst_rt1 = _make_bundle_env(tmp_path / "dst_bad_schema")
+    with pytest.raises(OpenDVError) as bad_schema_exc:
+        import_project_bundle(
+            dst1,
+            dst_rt1,
+            bad_proj_zip,
+            secret_store=_LocalSecretStore({"DATABRICKS_TOKEN": "tok-123"}),
+        )
+    assert bad_schema_exc.value.error_code == ErrorCode.ARCHIVE_SECURITY_VIOLATION
+
+    mismatch_zip = _signed_bundle(
+        tmp_path / "mismatch_pid.opendv.zip",
+        project_id="other-project-id",
+        entries=base_entries,
+    )
+    dst2, _, dst_rt2 = _make_bundle_env(tmp_path / "dst_mismatch")
+    with pytest.raises(OpenDVError) as mismatch_exc:
+        import_project_bundle(
+            dst2,
+            dst_rt2,
+            mismatch_zip,
+            secret_store=_LocalSecretStore({"DATABRICKS_TOKEN": "tok-123"}),
+        )
+    assert mismatch_exc.value.error_code == ErrorCode.BUNDLE_HASH_MISMATCH

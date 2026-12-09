@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import functools
 import json
 import os
 import time
@@ -57,6 +58,11 @@ def _make_svc(tmp_path: Path, *, harness: DeterministicMockHarness | None = None
     ws = tmp_path / "ws"
     ws.mkdir(parents=True, exist_ok=True)
     return OpenDVService(ws, state_dir=tmp_path / "state", harness=harness)
+
+
+@functools.lru_cache(maxsize=1)
+def _cached_openapi_schema() -> dict[str, Any]:
+    return export_openapi_schema()
 
 
 def _assert_problem(
@@ -594,26 +600,13 @@ async def test_uat_v26_api_05_step4_step6_202_runs_logs_pause_and_sse_replay(
     pause_started = asyncio.Event()
     pause_release = asyncio.Event()
 
-    class _BarrierHarness(DeterministicMockHarness):
-        async def run_turn(
-            self,
-            request: Any,
-            *,
-            event_sink: Any = None,
-            scout_dispatcher: Any = None,
-        ) -> Any:
-            if request.metadata.get("discovery_mode") == "full_rebuild" and request.checkpoint is None:
-                pause_started.set()
-                await pause_release.wait()
-                return await super().run_turn(
-                    request, event_sink=event_sink, scout_dispatcher=scout_dispatcher
-                )
-            if request.agent_id == "ship-vault" and request.cegar_policy == "fast":
-                await asyncio.sleep(0.02)
-                raise RuntimeError("synthetic_async_boom")
-            return await super().run_turn(
-                request, event_sink=event_sink, scout_dispatcher=scout_dispatcher
-            )
+    async def _barrier_on_turn(request: Any) -> None:
+        if request.metadata.get("discovery_mode") == "full_rebuild" and request.checkpoint is None:
+            pause_started.set()
+            await pause_release.wait()
+        elif request.agent_id == "ship-vault" and request.cegar_policy == "fast":
+            await asyncio.sleep(0.02)
+            raise RuntimeError("synthetic_async_boom")
 
     def _sel(req: Any) -> MockTurnScript:
         if req.agent_id == "ontology-first-mate":
@@ -690,7 +683,7 @@ async def test_uat_v26_api_05_step4_step6_202_runs_logs_pause_and_sse_replay(
             )
         return MockTurnScript(text_output="{}")
 
-    svc = _make_svc(tmp_path, harness=_BarrierHarness(selector=_sel))
+    svc = _make_svc(tmp_path, harness=DeterministicMockHarness(selector=_sel, on_turn=_barrier_on_turn))
     svc.init_project(ProjectInitReq(project_id="p-sse", domain_namespace="asset_mgmt"))
     src = svc.attach_source(
         "p-sse",
@@ -847,22 +840,9 @@ async def test_uat_v26_api_05_step4_step6_202_runs_logs_pause_and_sse_replay(
 @pytest.mark.asyncio
 async def test_uat_v26_api_06_all_70_routes_scale_200_and_public_am_w001_w002(
     tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # httpx 0.28.x rejects bracketed IPv6 entries like "[::1]" inside NO_PROXY
-    raw_no_proxy = os.environ.get("NO_PROXY") or os.environ.get("no_proxy") or ""
-    clean_hosts = [
-        h.strip() for h in raw_no_proxy.split(",") if h.strip() and h.strip() != "[::1]"
-    ]
-    for required_host in ("127.0.0.1", "localhost", "::1"):
-        if required_host not in clean_hosts:
-            clean_hosts.append(required_host)
-    clean_no_proxy = ",".join(clean_hosts)
-    monkeypatch.setenv("NO_PROXY", clean_no_proxy)
-    monkeypatch.setenv("no_proxy", clean_no_proxy)
-
     # Verify OpenAPI schema exposes exactly 108 operations and expected schemas
-    schema = export_openapi_schema()
+    schema = _cached_openapi_schema()
     op_count = sum(len(methods) for methods in schema["paths"].values())
     assert op_count == 108
     for comp in (
@@ -902,29 +882,19 @@ async def test_uat_v26_api_06_all_70_routes_scale_200_and_public_am_w001_w002(
     fake_mcp = LoopbackFakeExternalMcpServer(server_id="fake-fibo-mcp")
     fake_mcp.start()
 
-    class _McpMockHarness(DeterministicMockHarness):
-        async def run_turn(
-            self,
-            request: Any,
-            *,
-            event_sink: Any = None,
-            scout_dispatcher: Any = None,
-        ) -> Any:
-            if request.agent_id == "ontology-first-mate" and request.checkpoint is None:
-                gw = ExternalMcpGateway(
-                    project_service=svc.project_service,
-                    secret_store=svc.secret_store,
-                    settings_store=svc.settings_store,
-                )
-                await gw.invoke_tool(
-                    project_id="am-e2e",
-                    run_id=request.run_id,
-                    server_id="fake-fibo-mcp",
-                    tool_name="lookup_entity",
-                    arguments={"symbol": "Filer"},
-                )
-            return await super().run_turn(
-                request, event_sink=event_sink, scout_dispatcher=scout_dispatcher
+    async def _invoke_fake_mcp_on_first_mate(request: Any) -> None:
+        if request.agent_id == "ontology-first-mate" and request.checkpoint is None:
+            gw = ExternalMcpGateway(
+                project_service=svc.project_service,
+                secret_store=svc.secret_store,
+                settings_store=svc.settings_store,
+            )
+            await gw.invoke_tool(
+                project_id="am-e2e",
+                run_id=request.run_id,
+                server_id="fake-fibo-mcp",
+                tool_name="lookup_entity",
+                arguments={"symbol": "Filer"},
             )
 
     def _sel(req: Any) -> MockTurnScript:
@@ -1065,7 +1035,7 @@ async def test_uat_v26_api_06_all_70_routes_scale_200_and_public_am_w001_w002(
     svc = OpenDVService(
         ws,
         state_dir=state_dir,
-        harness=_McpMockHarness(selector=_sel),
+        harness=DeterministicMockHarness(selector=_sel, on_turn=_invoke_fake_mcp_on_first_mate),
         readiness_service=readiness_svc,
     )
     app = create_app(svc)
@@ -1869,39 +1839,28 @@ async def test_uat_v26_api_06_all_70_routes_scale_200_and_public_am_w001_w002(
 async def test_remediation_step4_step6_stream_seq_monotonicity(tmp_path: Path) -> None:
     copy_public_am_wave1(tmp_path / "ws")
 
-    class _StreamingHarness(DeterministicMockHarness):
-        async def run_turn(
-            self,
-            request: Any,
-            *,
-            event_sink: Any = None,
-            scout_dispatcher: Any = None,
-        ) -> Any:
-            if event_sink is not None:
-                event_sink.emit(
-                    RunStreamEvent(
-                        seq=1,
-                        run_id=request.run_id,
-                        ts="2026-11-24T00:00:00Z",
-                        event_type="SESSION_START",
-                        step=request.step,
-                        payload={"agent_id": request.agent_id},
-                    )
+    def _stream_events_for(req: Any) -> list[RunStreamEvent]:
+        return [
+            RunStreamEvent(
+                seq=1,
+                run_id=req.run_id,
+                ts="2026-11-24T00:00:00Z",
+                event_type="SESSION_START",
+                step=req.step,
+                payload={"agent_id": req.agent_id},
+            ),
+            *[
+                RunStreamEvent(
+                    seq=idx + 2,
+                    run_id=req.run_id,
+                    ts="2026-11-24T00:00:00Z",
+                    event_type="TEXT_DELTA",
+                    step=req.step,
+                    payload={"delta_text": f"chunk-{idx}"},
                 )
-                for idx in range(10):
-                    event_sink.emit(
-                        RunStreamEvent(
-                            seq=idx + 2,
-                            run_id=request.run_id,
-                            ts="2026-11-24T00:00:00Z",
-                            event_type="TEXT_DELTA",
-                            step=request.step,
-                            payload={"delta_text": f"chunk-{idx}"},
-                        )
-                    )
-            return await super().run_turn(
-                request, event_sink=event_sink, scout_dispatcher=scout_dispatcher
-            )
+                for idx in range(10)
+            ],
+        ]
 
     def _sel(req: Any) -> MockTurnScript:
         if req.agent_id == "ontology-first-mate":
@@ -1946,7 +1905,12 @@ async def test_remediation_step4_step6_stream_seq_monotonicity(tmp_path: Path) -
             )
         return MockTurnScript(text_output="{}")
 
-    svc = _make_svc(tmp_path, harness=_StreamingHarness(selector=_sel))
+    def _sel_with_events(req: Any) -> MockTurnScript:
+        script = _sel(req)
+        script.emit_events = _stream_events_for(req)
+        return script
+
+    svc = _make_svc(tmp_path, harness=DeterministicMockHarness(selector=_sel_with_events))
     svc.init_project(ProjectInitReq(project_id="p-seq", domain_namespace="asset_mgmt"))
     src = svc.attach_source(
         "p-seq",
@@ -2070,26 +2034,16 @@ async def test_remediation_step6_pause_resume_and_zero_await_crash(tmp_path: Pat
     attempt1_release = asyncio.Event()
     mode: dict[str, str] = {"phase": "pause_attempt1"}
 
-    class _Step6RemediationHarness(DeterministicMockHarness):
-        async def run_turn(
-            self,
-            request: Any,
-            *,
-            event_sink: Any = None,
-            scout_dispatcher: Any = None,
-        ) -> Any:
-            if mode["phase"] == "sync_boom" and request.agent_id == "ship-vault":
-                raise RuntimeError("boom_zero_await")
-            if (
-                mode["phase"] == "pause_attempt1"
-                and request.agent_id == "ship-vault"
-                and request.attempt == 1
-            ):
-                attempt1_started.set()
-                await attempt1_release.wait()
-            return await super().run_turn(
-                request, event_sink=event_sink, scout_dispatcher=scout_dispatcher
-            )
+    async def _remediation_on_turn(request: Any) -> None:
+        if mode["phase"] == "sync_boom" and request.agent_id == "ship-vault":
+            raise RuntimeError("boom_zero_await")
+        if (
+            mode["phase"] == "pause_attempt1"
+            and request.agent_id == "ship-vault"
+            and request.attempt == 1
+        ):
+            attempt1_started.set()
+            await attempt1_release.wait()
 
     def _sel(req: Any) -> MockTurnScript:
         if req.agent_id == "ship-vault":
@@ -2125,7 +2079,7 @@ async def test_remediation_step6_pause_resume_and_zero_await_crash(tmp_path: Pat
             )
         return MockTurnScript(text_output="{}")
 
-    svc = _make_svc(tmp_path, harness=_Step6RemediationHarness(selector=_sel))
+    svc = _make_svc(tmp_path, harness=DeterministicMockHarness(selector=_sel, on_turn=_remediation_on_turn))
     svc.init_project(ProjectInitReq(project_id="p-s6rem", domain_namespace="asset_mgmt"))
     src = svc.attach_source(
         "p-s6rem",
@@ -2371,38 +2325,28 @@ async def test_remediation_s6_05_s6_06_resume_payload_and_step4_isolation(tmp_pa
     observed_ship: list[tuple[int, int, int, int, list[str]]] = []
     observed_v8: list[tuple[int, int, int]] = []
 
-    class _SyncHarness(DeterministicMockHarness):
-        async def run_turn(
-            self,
-            request: Any,
-            *,
-            event_sink: Any = None,
-            scout_dispatcher: Any = None,
-        ) -> Any:
-            if request.agent_id == "ship-vault":
-                prompt_data = json.loads(request.prompt)
-                observed_ship.append(
-                    (
-                        request.attempt,
-                        request.budget.max_turns,
-                        request.budget.max_tokens,
-                        request.budget.timeout_seconds,
-                        list(prompt_data.get("hints", [])),
-                    )
+    async def _sync_on_turn(request: Any) -> None:
+        if request.agent_id == "ship-vault":
+            prompt_data = json.loads(request.prompt)
+            observed_ship.append(
+                (
+                    request.attempt,
+                    request.budget.max_turns,
+                    request.budget.max_tokens,
+                    request.budget.timeout_seconds,
+                    list(prompt_data.get("hints", [])),
                 )
-                if request.attempt == 1 and not a1_started.is_set():
-                    a1_started.set()
-                    await a1_release.wait()
-            elif request.agent_id == "dv-horizon-critic":
-                observed_v8.append(
-                    (
-                        request.budget.max_turns,
-                        request.budget.max_tokens,
-                        request.budget.timeout_seconds,
-                    )
+            )
+            if request.attempt == 1 and not a1_started.is_set():
+                a1_started.set()
+                await a1_release.wait()
+        elif request.agent_id == "dv-horizon-critic":
+            observed_v8.append(
+                (
+                    request.budget.max_turns,
+                    request.budget.max_tokens,
+                    request.budget.timeout_seconds,
                 )
-            return await super().run_turn(
-                request, event_sink=event_sink, scout_dispatcher=scout_dispatcher
             )
 
     def _sel(req: Any) -> MockTurnScript:
@@ -2487,7 +2431,7 @@ async def test_remediation_s6_05_s6_06_resume_payload_and_step4_isolation(tmp_pa
             )
         return MockTurnScript(text_output="{}")
 
-    svc = _make_svc(tmp_path, harness=_SyncHarness(selector=_sel))
+    svc = _make_svc(tmp_path, harness=DeterministicMockHarness(selector=_sel, on_turn=_sync_on_turn))
     svc.init_project(ProjectInitReq(project_id="p-iso", domain_namespace="asset_mgmt"))
     src = svc.attach_source(
         "p-iso",
@@ -2739,27 +2683,17 @@ async def test_r4_active_run_resume_does_not_clobber_lease_and_horizon_no_rev_le
     s6_release = asyncio.Event()
     mode: dict[str, str] = {"s6": "hold_running"}
 
-    class _BarrierHarness(DeterministicMockHarness):
-        async def run_turn(
-            self,
-            request: Any,
-            *,
-            event_sink: Any = None,
-            scout_dispatcher: Any = None,
-        ) -> Any:
-            if request.agent_id == "ontology-first-mate" and request.checkpoint is None:
-                s4_started.set()
-                await s4_release.wait()
-            elif request.agent_id == "ship-vault":
-                if mode["s6"] == "fail":
-                    await asyncio.sleep(0.2)
-                    raise RuntimeError("boom_for_failed_horizon_check")
-                if not s6_started.is_set():
-                    s6_started.set()
-                    await s6_release.wait()
-            return await super().run_turn(
-                request, event_sink=event_sink, scout_dispatcher=scout_dispatcher
-            )
+    async def _lease_barrier_on_turn(request: Any) -> None:
+        if request.agent_id == "ontology-first-mate" and request.checkpoint is None:
+            s4_started.set()
+            await s4_release.wait()
+        elif request.agent_id == "ship-vault":
+            if mode["s6"] == "fail":
+                await asyncio.sleep(0.2)
+                raise RuntimeError("boom_for_failed_horizon_check")
+            if not s6_started.is_set():
+                s6_started.set()
+                await s6_release.wait()
 
     def _sel(req: Any) -> MockTurnScript:
         if req.agent_id == "ontology-first-mate":
@@ -2788,7 +2722,7 @@ async def test_r4_active_run_resume_does_not_clobber_lease_and_horizon_no_rev_le
             )
         return MockTurnScript(text_output="{}")
 
-    svc = _make_svc(tmp_path, harness=_BarrierHarness(selector=_sel))
+    svc = _make_svc(tmp_path, harness=DeterministicMockHarness(selector=_sel, on_turn=_lease_barrier_on_turn))
     svc.init_project(ProjectInitReq(project_id="p-r4-lease", domain_namespace="asset_mgmt"))
     src = svc.attach_source(
         "p-r4-lease",
@@ -3477,21 +3411,11 @@ async def test_r5_horizon_assumptions_pause_watermark_and_out_of_order_active_wa
     a1_release = asyncio.Event()
     v8_prompts: list[dict[str, Any]] = []
 
-    class _PauseBarrierHarness(DeterministicMockHarness):
-        async def run_turn(
-            self,
-            request: Any,
-            *,
-            event_sink: Any = None,
-            scout_dispatcher: Any = None,
-        ) -> Any:
-            if request.agent_id == "ship-vault" and state["pause_gate"]:
-                state["pause_gate"] = False
-                a1_started.set()
-                await a1_release.wait()
-            return await super().run_turn(
-                request, event_sink=event_sink, scout_dispatcher=scout_dispatcher
-            )
+    async def _pause_on_turn(request: Any) -> None:
+        if request.agent_id == "ship-vault" and state["pause_gate"]:
+            state["pause_gate"] = False
+            a1_started.set()
+            await a1_release.wait()
 
     def _sel(req: Any) -> MockTurnScript:
         if req.agent_id == "ship-vault":
@@ -3524,7 +3448,7 @@ async def test_r5_horizon_assumptions_pause_watermark_and_out_of_order_active_wa
             )
         return MockTurnScript(text_output="{}")
 
-    svc = _make_svc(tmp_path, harness=_PauseBarrierHarness(selector=_sel))
+    svc = _make_svc(tmp_path, harness=DeterministicMockHarness(selector=_sel, on_turn=_pause_on_turn))
     svc.init_project(ProjectInitReq(project_id="p-r5-h345", domain_namespace="asset_mgmt"))
     s_sql = svc.attach_source(
         "p-r5-h345",

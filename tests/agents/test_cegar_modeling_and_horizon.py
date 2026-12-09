@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import functools
 import json
 from pathlib import Path
 from typing import Any
@@ -80,6 +81,11 @@ from tests.helpers import (
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 PUBLIC_AM = REPO_ROOT / "data" / "public_am"
+
+
+@functools.cache
+def _cached_public_am_profile(source_id: str, kind: str, filename: str) -> SourceProfile:
+    return profile_source(source_id, kind, str(PUBLIC_AM / filename))  # type: ignore[arg-type]
 
 
 def _triage_all(
@@ -479,7 +485,7 @@ def _build_12trap_draft(
 @pytest.mark.asyncio
 async def test_uat_v25_agt_06_cegar_12trap_duckdb_repair_and_cycle_guard() -> None:
     """UAT-V25-AGT-06: ds_cegar_12trap.duckdb + DuckDbProverAdapter repair + 2-cycle guard."""
-    prof = profile_source("trap_db", "duckdb", str(PUBLIC_AM / "ds_cegar_12trap.duckdb"))
+    prof = _cached_public_am_profile("trap_db", "duckdb", "ds_cegar_12trap.duckdb")
     profiles = [prof]
     ont = _build_12trap_ontology()
     prover = DuckDbProverAdapter()
@@ -560,7 +566,7 @@ async def test_uat_v25_agt_06_cegar_12trap_duckdb_repair_and_cycle_guard() -> No
 @pytest.mark.asyncio
 async def test_uat_v25_agt_07_cegar_all_4_policies_waivers_and_gates() -> None:
     """UAT-V25-AGT-07: symbolic_only, fast (+horizon-review), balanced, strict, UNCERTIFIED_DRAFT."""
-    prof = profile_source("trap_db", "duckdb", str(PUBLIC_AM / "ds_cegar_12trap.duckdb"))
+    prof = _cached_public_am_profile("trap_db", "duckdb", "ds_cegar_12trap.duckdb")
     profiles = [prof]
     ont = _build_12trap_ontology()
     prover = DuckDbProverAdapter()
@@ -722,7 +728,7 @@ async def test_uat_v25_agt_07_cegar_all_4_policies_waivers_and_gates() -> None:
 @pytest.mark.asyncio
 async def test_uat_v25_agt_08_v8_horizon_bucket_a_reroute_bucket_b_and_fast_path() -> None:
     """UAT-V25-AGT-08: prime_allocations_w2.csv Bucket A (<=1) + DuckDbProverAdapter, Bucket B, >=85."""
-    alloc_prof = profile_source("src_alloc", "csv", str(PUBLIC_AM / "prime_allocations_w2.csv"))
+    alloc_prof = _cached_public_am_profile("src_alloc", "csv", "prime_allocations_w2.csv")
     profiles = [alloc_prof]
     tbl_id = alloc_prof.tables[0].table_id
     prover = DuckDbProverAdapter()
@@ -1232,7 +1238,7 @@ async def test_uat_v25_agt_09_scale_200_cluster_sharded_cegar() -> None:
 @pytest.mark.asyncio
 async def test_uat_v25_agt_10_multiwave_w1_to_w2_locks_otc_hold_and_proposals() -> None:
     """UAT-V25-AGT-10: W1 (am_sec_treasury_ibor.sqlite) -> W2 (custody/nav/otc) locks, hold, proposal."""
-    w1_prof = profile_source("am_sqlite", "sqlite", str(PUBLIC_AM / "am_sec_treasury_ibor.sqlite"))
+    w1_prof = _cached_public_am_profile("am_sqlite", "sqlite", "am_sec_treasury_ibor.sqlite")
     w1_ont = GraphAOntology(
         ontology_version="1.0.0",
         domain_namespace="asset_management",
@@ -1378,9 +1384,9 @@ async def test_uat_v25_agt_10_multiwave_w1_to_w2_locks_otc_hold_and_proposals() 
     assert w1_res.certified_ir is not None and w1_res.evolution_lock is not None
 
     # Wave 2 attaches EU custody parquet + bitemporal NAV + ambiguous OTC collateral
-    w2_eu = profile_source("w2_eu", "parquet", str(PUBLIC_AM / "wave2_eu_custody_lei_and_drift.parquet"))
-    w2_nav = profile_source("w2_nav", "csv", str(PUBLIC_AM / "wave2_bitemporal_nav_restatements.csv"))
-    w2_otc = profile_source("w2_otc", "csv", str(PUBLIC_AM / "wave2_ambiguous_otc_collateral.csv"))
+    w2_eu = _cached_public_am_profile("w2_eu", "parquet", "wave2_eu_custody_lei_and_drift.parquet")
+    w2_nav = _cached_public_am_profile("w2_nav", "csv", "wave2_bitemporal_nav_restatements.csv")
+    w2_otc = _cached_public_am_profile("w2_otc", "csv", "wave2_ambiguous_otc_collateral.csv")
     w2_profiles = [w1_prof, w2_eu, w2_nav, w2_otc]
 
     eu_id = w2_eu.tables[0].table_id
@@ -1663,7 +1669,7 @@ async def test_uat_v25_agt_10_multiwave_w1_to_w2_locks_otc_hold_and_proposals() 
 @pytest.mark.asyncio
 async def test_cegar_v8_low_score_pause_v7_critique_and_model_override_forwarding() -> None:
     """Regression: V8 < 85 pauses for Steward review, V7 critique feeds Attempt k+1, overrides forward."""
-    prof = profile_source("trap_db", "duckdb", str(PUBLIC_AM / "ds_cegar_12trap.duckdb"))
+    prof = _cached_public_am_profile("trap_db", "duckdb", "ds_cegar_12trap.duckdb")
     profiles = [prof]
     ont = _build_12trap_ontology()
     prover = DuckDbProverAdapter()
@@ -1784,7 +1790,7 @@ async def test_cegar_v8_low_score_pause_v7_critique_and_model_override_forwardin
     assert any(a.assumption_id == "ha-hq-v8-low-score" and a.steward_decision == "ACCEPT" for a in res_accepted.horizon_assumptions)
 
     # 2. Post-steer V8 < 85 (with empty Bucket A/B) also pauses at S6-06
-    alloc_prof = profile_source("src_alloc", "csv", str(PUBLIC_AM / "prime_allocations_w2.csv"))
+    alloc_prof = _cached_public_am_profile("src_alloc", "csv", "prime_allocations_w2.csv")
     tbl_id = alloc_prof.tables[0].table_id
     alloc_ont = GraphAOntology(
         ontology_version="1.0.0",
@@ -1884,7 +1890,7 @@ async def test_cegar_v8_low_score_pause_v7_critique_and_model_override_forwardin
 @pytest.mark.asyncio
 async def test_cegar_strict_bucket_a_waiver_preservation_and_v6b_regression_ratchet() -> None:
     """Regression: Bucket A preserves V7-reviewed waivers and strict V6b regression triggers ratchet."""
-    prof = profile_source("trap_db", "duckdb", str(PUBLIC_AM / "ds_cegar_12trap.duckdb"))
+    prof = _cached_public_am_profile("trap_db", "duckdb", "ds_cegar_12trap.duckdb")
     profiles = [prof]
     ont = _build_12trap_ontology()
     prover = DuckDbProverAdapter()
@@ -2013,7 +2019,7 @@ async def test_cegar_strict_bucket_a_waiver_preservation_and_v6b_regression_ratc
 @pytest.mark.asyncio
 async def test_v8_horizon_review_guards_seq_wave_delta_fast_resume_watchlist_and_shard_merge() -> None:
     """Regression: V8 review guards, seq continuity, wave_delta refresh, fast S6-06 resume, watchlist, shards."""
-    alloc_prof = profile_source("src_alloc", "csv", str(PUBLIC_AM / "prime_allocations_w2.csv"))
+    alloc_prof = _cached_public_am_profile("src_alloc", "csv", "prime_allocations_w2.csv")
     tbl_id = alloc_prof.tables[0].table_id
     prover = DuckDbProverAdapter()
     ont = GraphAOntology(
@@ -2318,7 +2324,7 @@ async def test_v8_horizon_review_guards_seq_wave_delta_fast_resume_watchlist_and
 @pytest.mark.asyncio
 async def test_m1_remediation_monotonic_seq_steer_accept_multitable_hub_and_waiver_forgery() -> None:
     """Regression: monotonic seq across S6-05/S6-06 holds, STEER->ACCEPT, unlocked multi-table hub, V7 forgery."""
-    prof = profile_source("trap_db", "duckdb", str(PUBLIC_AM / "ds_cegar_12trap.duckdb"))
+    prof = _cached_public_am_profile("trap_db", "duckdb", "ds_cegar_12trap.duckdb")
     profiles = [prof]
     ont = _build_12trap_ontology()
     prover = DuckDbProverAdapter()
@@ -2710,7 +2716,7 @@ async def test_ship_vault_human_waiver_forgery_and_single_table_hub_cross_table_
     tmp_path: Path,
 ) -> None:
     """Regression: block @ship-vault actor='human' forgery, escalate single-table Hub+Link/Sat cross-table promote, dedup demoted_cols."""
-    prof = profile_source("trap_db", "duckdb", str(PUBLIC_AM / "ds_cegar_12trap.duckdb"))
+    prof = _cached_public_am_profile("trap_db", "duckdb", "ds_cegar_12trap.duckdb")
     profiles = [prof]
     ont = _build_12trap_ontology()
     prover = DuckDbProverAdapter()

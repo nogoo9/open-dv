@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import os
+import socket
 import sqlite3
+import sys
+import types
 from pathlib import Path
 from typing import Any
 
@@ -12,7 +15,6 @@ from pydantic import ValidationError
 
 from opendv.agents import AgentHarnessPort, AgentTurnRequest, AgentTurnResult
 from opendv.models import (
-    ColumnProfile,
     ErrorCode,
     ExternalMcpServerSpec,
     OntologyConstructReq,
@@ -22,10 +24,7 @@ from opendv.models import (
     RunControlReq,
     SourceAttachReq,
     SourceInspectReq,
-    SourceProfile,
     SourceReattachReq,
-    TablePreviewPage,
-    TableProfile,
     VaultBuildReq,
     WorkspaceSettings,
 )
@@ -39,38 +38,31 @@ from opendv.service.workflows._run_adapters import (
     load_latest_run_state,
     record_run_state,
 )
+from tests.helpers import DeterministicMockHarness, MockTurnScript
 
 
-class _CapturingStep4Harness(AgentHarnessPort):
-    def __init__(self) -> None:
-        self.requests: list[AgentTurnRequest] = []
+def _make_capturing_step4_harness() -> DeterministicMockHarness:
+    return DeterministicMockHarness(
+        model_id="stub-model",
+        scripts_by_agent={
+            "ontology-first-mate": [
+                MockTurnScript(
+                    structured_output={
+                        "proposed_ops": [],
+                        "clarification_questions": [],
+                        "staged_candidate_ids": [],
+                        "summary": "done",
+                    },
+                    turns_used=1,
+                    input_tokens=5,
+                    output_tokens=5,
+                )
+            ]
+        },
+    )
 
-    @property
-    def provider_name(self) -> str:
-        return "agy"
 
-    async def run_turn(
-        self,
-        request: AgentTurnRequest,
-        *,
-        event_sink: object = None,
-        scout_dispatcher: object = None,
-    ) -> AgentTurnResult:
-        _ = event_sink, scout_dispatcher
-        self.requests.append(request)
-        return AgentTurnResult(
-            agent_id=request.agent_id,
-            provider="agy",
-            model_id="stub-model",
-            structured_output={
-                "proposed_ops": [],
-                "clarification_questions": [],
-                "staged_candidate_ids": [],
-                "summary": "done",
-            },
-            turns_used=1,
-            total_tokens=10,
-        )
+_CapturingStep4Harness = _make_capturing_step4_harness
 
 
 def test_workspace_trust_revoke_and_project_settings_patch(tmp_path: Path) -> None:
@@ -331,58 +323,76 @@ def test_databricks_attach_reattach_sync_and_preview_access_token(
     svc.init_project(ProjectInitReq(project_id="proj-dbx", domain_namespace="asset_mgmt"))
     svc.set_secret("DBX_TOK", "dapi-test-token-123456")
 
-    seen_profile_calls: list[dict[str, Any]] = []
-    seen_preview_calls: list[dict[str, Any]] = []
+    seen_connect_calls: list[dict[str, Any]] = []
+    orig_getaddrinfo = socket.getaddrinfo
 
-    def fake_profile(source_id: str, _kind: Any, uri: str, **kwargs: Any) -> SourceProfile:
-        seen_profile_calls.append({"uri": uri, **kwargs})
-        return SourceProfile(
-            source_id=source_id,
-            schema_fingerprint="fp-1",
-            table_count=1,
-            tables=[
-                TableProfile(
-                    table_id=f"{source_id}:holdings",
-                    table_name="holdings",
-                    row_count_est=10,
-                    columns=[
-                        ColumnProfile(
-                            col_name="id",
-                            sql_type="INTEGER",
-                            nullable=False,
-                            is_pk=True,
-                            null_ratio=0.0,
-                            distinct_count_est=10,
-                        )
-                    ],
-                )
-            ],
+    def _fake_getaddrinfo(
+        host: Any, port: Any, family: int = 0, type: int = 0, proto: int = 0, flags: int = 0
+    ) -> Any:
+        if isinstance(host, str) and host.endswith(".azuredatabricks.net"):
+            return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("52.1.2.3", int(port or 443)))]
+        return orig_getaddrinfo(host, port, family, type, proto, flags)
+
+    monkeypatch.setattr("socket.getaddrinfo", _fake_getaddrinfo)
+
+    class _FakeCursor:
+        def __init__(self) -> None:
+            self._sql = ""
+
+        def execute(self, sql: str, *_args: Any, **_kwargs: Any) -> Any:
+            self._sql = sql.lower()
+            return self
+
+        def fetchall(self) -> list[tuple[Any, ...]]:
+            if "information_schema.tables" in self._sql:
+                return [("holdings", None)]
+            if "information_schema.columns" in self._sql:
+                return [("holdings", "id", "INT", "NO", None)]
+            if "information_schema.column_tags" in self._sql:
+                return []
+            if "information_schema.table_constraints" in self._sql:
+                return [("holdings", "pk_holdings", "PRIMARY KEY", "id", 1, None, None)]
+            if " limit " in self._sql:
+                return [(1,)]
+            return []
+
+        def fetchone(self) -> tuple[Any, ...] | None:
+            if "approx_count_distinct" in self._sql:
+                return (0, 1)
+            if "count(*)" in self._sql:
+                return (1,)
+            return None
+
+    class _FakeConnection:
+        def cursor(self) -> _FakeCursor:
+            return _FakeCursor()
+
+        def close(self) -> None:
+            pass
+
+    fake_pkg = types.ModuleType("databricks")
+    fake_sql_mod = types.ModuleType("databricks.sql")
+
+    def _fake_connect(
+        *,
+        server_hostname: str,
+        http_path: str,
+        access_token: str | None = None,
+        **_kwargs: Any,
+    ) -> _FakeConnection:
+        seen_connect_calls.append(
+            {
+                "server_hostname": server_hostname,
+                "http_path": http_path,
+                "access_token": access_token,
+            }
         )
+        return _FakeConnection()
 
-    def fake_preview(source_id: str, _kind: Any, uri: str, table_name: str, **kwargs: Any) -> TablePreviewPage:
-        seen_preview_calls.append({"uri": uri, "table_name": table_name, **kwargs})
-        return TablePreviewPage(
-            table_id=f"{source_id}:holdings",
-            source_id=source_id,
-            columns=["id"],
-            rows=[["1"]],
-            total_rows=1,
-        )
-
-    def fake_profile_with_samples(
-        source_id: str, _kind: Any, uri: str, **kwargs: Any
-    ) -> tuple[SourceProfile, dict[str, list[dict[str, Any]]], dict[str, bool]]:
-        prof = fake_profile(source_id, _kind, uri, **kwargs)
-        return prof, {f"{source_id}:holdings": [{"id": "1"}]}, {f"{source_id}:holdings": False}
-
-    monkeypatch.setattr(
-        "opendv.service.workflows._vault_proving.profile_source_with_samples",
-        fake_profile_with_samples,
-    )
-    monkeypatch.setattr(
-        "opendv.service.workflows._source_docs.run_table_preview",
-        fake_preview,
-    )
+    fake_sql_mod.connect = _fake_connect  # type: ignore[attr-defined]
+    fake_pkg.sql = fake_sql_mod  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "databricks", fake_pkg)
+    monkeypatch.setitem(sys.modules, "databricks.sql", fake_sql_mod)
 
     attached = svc.attach_source(
         "proj-dbx",
@@ -395,7 +405,8 @@ def test_databricks_attach_reattach_sync_and_preview_access_token(
     )
     assert attached.uri_or_filename == "adb-111.azuredatabricks.net"
     assert len(svc.list_tables_index("proj-dbx")) == 1
-    assert seen_profile_calls[-1]["access_token"] == "dapi-test-token-123456"
+    assert seen_connect_calls[-1]["server_hostname"] == "adb-111.azuredatabricks.net"
+    assert seen_connect_calls[-1]["access_token"] == "dapi-test-token-123456"
 
     # Partial reattach updating uri_or_filename with options=None updates new_opts["host"]
     reattached = svc.reattach_source(
@@ -404,6 +415,7 @@ def test_databricks_attach_reattach_sync_and_preview_access_token(
         SourceReattachReq(uri_or_filename="adb-222.azuredatabricks.net"),
     )
     assert reattached.uri_or_filename == "adb-222.azuredatabricks.net"
+    assert seen_connect_calls[-1]["server_hostname"] == "adb-222.azuredatabricks.net"
     src_sum = next(s for s in svc.list_sources("proj-dbx") if s.source_id == attached.source_id)
     assert src_sum.connector_config is not None
     assert src_sum.connector_config.options["host"] == "adb-222.azuredatabricks.net"
@@ -411,7 +423,7 @@ def test_databricks_attach_reattach_sync_and_preview_access_token(
     # Preview forwards access_token, and deleted secret fails closed even when status is READY_OFFLINE
     page = svc.preview_table("proj-dbx", attached.source_id, "holdings")
     assert page.rows == [["1"]]
-    assert seen_preview_calls[-1]["access_token"] == "dapi-test-token-123456"
+    assert seen_connect_calls[-1]["access_token"] == "dapi-test-token-123456"
 
     svc.delete_secret("DBX_TOK")
     with pytest.raises(OpenDVError) as missing_prev:

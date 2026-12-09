@@ -41,37 +41,8 @@ from opendv.models.vault_ir import (
 from opendv.models.wire_dtos_vault import HorizonCriticVerdict, SemanticCriticVerdict
 from opendv.storage import DuckDbProverAdapter
 from opendv.verifier.l1_codemods import run_l1_codemods
-from tests.agents.test_cegar_v7_v8_horizon import _triage_all
-from tests.helpers import DeterministicMockHarness
-
-
-class _ModelingMockHarness:
-    """Adapt DeterministicMockHarness to Layer-2c ModelingHarnessPort."""
-
-    def __init__(self, inner: DeterministicMockHarness) -> None:
-        self._inner = inner
-
-    @property
-    def provider_name(self) -> HarnessProvider:
-        return self._inner.provider_name
-
-    @property
-    def requests(self) -> list[Any]:
-        return self._inner.requests
-
-    async def run_turn(
-        self,
-        request: Any,
-        *,
-        event_sink: Any = None,
-        scout_dispatcher: Any = None,
-    ) -> ModelingTurnResult:
-        res = await self._inner.run_turn(
-            request,
-            event_sink=event_sink,
-            scout_dispatcher=scout_dispatcher,
-        )
-        return ModelingTurnResult.model_validate(res.model_dump())
+from tests.agents.test_cegar_modeling_and_horizon import _triage_all
+from tests.helpers import DeterministicMockHarness, ModelingMockHarness as _ModelingMockHarness
 
 
 def _col(

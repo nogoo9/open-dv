@@ -37,6 +37,7 @@ from opendv.models import (
     SemanticCriticVerdict,
 )
 from opendv.service import OpenDVService
+from tests.helpers.fake_agy import write_fake_agy_wrapper
 from opendv.service.workflows._discovery_run import Step4CoordinatorOutput
 
 
@@ -338,9 +339,6 @@ def create_fake_agy_binary(
     unresolved: bool = False,
 ) -> Path:
     """Create a cross-platform fake `agy` CLI wrapper for subprocess CLI & MCP tests."""
-    import sys
-
-    py_script = directory / "fake_agy_impl.py"
     ir_template = build_account_draft_ir(
         project_id, source_id, table_id, unresolved=unresolved
     ).model_dump(mode="json")
@@ -384,15 +382,7 @@ else:
     payload = json.loads({json.dumps(json.dumps(ir_template))})
 print(json.dumps({{"event": "result", "result": {{"status": "SUCCESS", "response": json.dumps(payload)}}}}))
 '''
-    py_script.write_text(script_body, encoding="utf-8")
-    if os.name == "nt":
-        wrapper = directory / "fake_agy.cmd"
-        wrapper.write_text(f'@echo off\r\n"{sys.executable}" "{py_script}" %*\r\n', encoding="utf-8")
-        return wrapper
-    wrapper = directory / "fake_agy.sh"
-    wrapper.write_text(f'#!/usr/bin/env sh\n"{sys.executable}" "{py_script}" "$@"\n', encoding="utf-8")
-    wrapper.chmod(0o755)
-    return wrapper
+    return write_fake_agy_wrapper(directory, script_body)
 
 
 def free_loopback_port() -> int:

@@ -146,8 +146,8 @@ Every module below is kept strictly under `5,000` `cl100k_base` tokens (`D16`):
 Run these checks from the repository root before opening or merging a PR touching `src/opendv/modeling/`:
 
 ```bash
-# 1. Targeted modeling, verifier, project E2E & CLI test suites
-uv run pytest tests/modeling/ tests/verifier/ tests/e2e_project/ tests/cli/ -m "not live_provider" -o addopts="" -q
+# 1. Targeted modeling, verifier, Golden Journey E2E & CLI test suites
+uv run pytest tests/modeling/ tests/verifier/ tests/e2e/ tests/cli/ -m "not live_provider" -o addopts="" -q
 
 # 2. Architecture boundary, token ceiling (< 5,000 tok), mock, & LLM seam guards
 uv run pytest tests/architecture/ -q

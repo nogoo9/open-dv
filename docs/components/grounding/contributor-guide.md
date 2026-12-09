@@ -139,12 +139,12 @@ Every `.py` module below stays strictly under `5,000` `cl100k_base` tokens (`D16
 ### Adding a New Structural Pattern Validator
 1. Add the pure-stdlib checksum/format validator in `src/opendv/grounding/structured/validators.py` and register its key in `STRUCTURAL_PATTERN_KEYS` and `PATTERN_VALIDATORS`.
 2. Map the pattern key inside `FiboKnowledgeSource.match_values_or_mentions()` (or `GlossaryKnowledgeSource`), distinguishing checksum-backed patterns from checksum-less patterns in `check_fast_path_eligible()` if relevant.
-3. Add test cases in `tests/grounding/test_validators_and_shapes.py` and re-check `scripts/calibrate_fibo_grounding.py --verify-heldout`.
+3. Add test cases in `tests/grounding/test_grounding_kernel_and_calibration.py` and re-check `scripts/calibrate_fibo_grounding.py --verify-heldout`.
 
 ### Updating Bundled FIBO Pack v2 & Calibration
 1. Run build-time compilation: `uv run python scripts/vendor_fibo.py --update-repo` (verifies archive security, `starter_packs/` Path A $\ge 0.6500$, size/latency ceilings, and updates `schemas/v2/baseline-digests.json`).
 2. Re-fit and verify calibration if Pack v2 scores changed materially: `uv run python scripts/calibrate_fibo_grounding.py` followed by `--verify-heldout`.
-3. Verify `tests/grounding/test_fibo_pack_v2_and_sync.py`, `tests/grounding/test_calibration_and_selection.py`, and `tests/sources/test_fibo_and_starter_packs.py`.
+3. Verify `tests/grounding/test_knowledge_sources_and_sidecars.py`, `tests/grounding/test_grounding_kernel_and_calibration.py`, and `tests/sources/test_fibo_and_starter_packs.py`.
 
 ### Adding or Modifying CLI Options (`opendv ontology ground|fibo-sync`)
 1. Update Layer-1 request DTOs in `src/opendv/models/grounding.py` with `Field(description=...)` if adding request fields.
@@ -158,8 +158,8 @@ Every `.py` module below stays strictly under `5,000` `cl100k_base` tokens (`D16
 Run these commands from the repository root after editing `src/opendv/grounding/` or its integrations:
 
 ```bash
-# 1. Grounding, arbitrary-domain E2E, sources & service unit, projection, calibration & CLI/REST/MCP tests (non-live)
-uv run pytest tests/grounding/ tests/e2e_arbitrary_grounding/ tests/sources/ tests/service/ -m "not live_provider" -o addopts="" -rs -q
+# 1. Grounding, Golden Journey E2E, sources & service unit, projection, calibration & CLI/REST/MCP tests (non-live)
+uv run pytest tests/grounding/ tests/e2e/ tests/sources/ tests/service/ -m "not live_provider" -o addopts="" -rs -q
 
 # 2. Calibration held-out benchmark gate
 uv run python scripts/calibrate_fibo_grounding.py --verify-heldout
@@ -176,7 +176,7 @@ uv run ruff check src tests scripts
 uv run mypy src tests/helpers
 ```
 
-For end-to-end live-agent validation against configured providers (`agy`, `claude-cli`), run the opt-in UAT suites explicitly (`tests/grounding/test_grounding_live_uat.py` and `tests/e2e_arbitrary_grounding/` live UAT tests using isolated workspace fixtures + `OPENDV_TEST_CANARY` so host `.opendv/` stays untouched):
+For end-to-end live-agent validation against configured providers (`agy`, `claude-cli`), run the opt-in UAT suites explicitly (`tests/grounding/test_grounding_live_uat.py` and `tests/e2e/` live UAT tests using isolated workspace fixtures + `OPENDV_TEST_CANARY` so host `.opendv/` stays untouched):
 
 ```bash
 uv run pytest tests/grounding/test_grounding_live_uat.py -m live_provider -v

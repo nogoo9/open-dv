@@ -1,13 +1,11 @@
-"""M2.1 tests for calibration, iso_codes.json, ProjectGraphASource & OverlayKnowledgeSource."""
+"""Consolidated GraphA projection, overlay, composite PK/table binding, and unstructured grounding tests."""
 
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from collections.abc import Set as AbstractSet
 from decimal import Decimal
-
 import pytest
-
 from opendv.grounding import KnowledgeSource
 from opendv.grounding.kernel import (
     CalibrationOutcome,
@@ -59,11 +57,55 @@ from opendv.models.ontology import (
 from opendv.models.project import ConceptMemorySpec
 from opendv.models.sources import ColumnShapeStats
 from opendv.service._guided_errors import contains_forbidden_jargon
+from opendv.models import grounding as gm
+from opendv.models import ontology as om
+from opendv.models import ontology_deltas as od
+from opendv.models.modeling_preferences import PkContainmentOverlap
+from opendv.models.sources import ColumnProfile, TableProfile
+from opendv.service.workflows._grounding_orchestrator import ProjectionState
+from opendv.service.workflows._grounding_projection import project_grounding_to_deltas
+from opendv.service.workflows._grounding_reranker_helpers import (
+    coalesce_key_authority_deltas,
+    sorted_declared_pks,
+    triage_phase_a_tables,
+)
+from opendv.service.workflows._step4_op_normalizer import normalize_step4_raw_ops
+from pathlib import Path
+from opendv.grounding.kernel import CompositeKnowledgeSource
+from opendv.grounding.providers.fibo import FiboKnowledgeSource
+from opendv.grounding.providers.glossary import GlossaryKnowledgeSource
+from opendv.grounding.unstructured import UnstructuredGroundingEngine
+from opendv.models.document_ir import (
+    DocumentBlock,
+    PageSlice,
+    PageSpan,
+    ParsedDocumentIR,
+    ParseProvenance,
+    SourceBlob,
+    compute_canonical_text_sha256,
+    normalize_page_text,
+)
+from opendv.models.grounding_spi import DocumentCalibrationParams, DocumentGroundingInput
+from opendv.models.sources import DocumentMap, PageMapSpec
+from opendv.models.vault_ir_certified import CertifiedHubSpec, CertifiedVaultIR, SourceBindingSpec
+from opendv.models.wire_dtos_discovery import CitationResolveReq
+from opendv.parsing import ParsingEngine
+from opendv.service.citations import resolve_citation
+from opendv.verifier._v4_unstructured import VerifierContext, verify_v4_unstructured
+from opendv.models.diagnostics import DocumentCitationRef
+from opendv.models._pii_spans import find_pii_spans
+from opendv.models.pii_tokenizer import REDACTED_LEAK_RE
+from opendv.service import ParsingService
+
+# ---------------------------------------------------------------------------
+# Migrated from test_overlay_and_step4_projection.py
+# ---------------------------------------------------------------------------
 
 _FIBO_LE = "https://spec.edmcouncil.org/fibo/ontology/BE/LegalEntities/LegalPersons/LegalEntity"
-_FIBO_LEI = "https://spec.edmcouncil.org/fibo/ontology/BE/LegalEntities/LEIEntities/LegalEntityIdentifier"
-_FIBO_CCY = "https://spec.edmcouncil.org/fibo/ontology/FND/Accounting/CurrencyAmount/Currency"
 
+_FIBO_LEI = "https://spec.edmcouncil.org/fibo/ontology/BE/LegalEntities/LEIEntities/LegalEntityIdentifier"
+
+_FIBO_CCY = "https://spec.edmcouncil.org/fibo/ontology/FND/Accounting/CurrencyAmount/Currency"
 
 class _StubBaseSource:
     """Minimal in-memory KnowledgeSource test double for OverlayKnowledgeSource tests."""
@@ -159,7 +201,6 @@ class _StubBaseSource:
     def vocabulary_terms(self) -> tuple[str, ...]:
         return self._index.vocabulary_terms()
 
-
 def test_iso_codes_table_completeness() -> None:
     """iso_codes.json loads full 249 ISO 3166-1 countries and major ISO 4217 currencies."""
     iso = load_iso_codes()
@@ -173,7 +214,6 @@ def test_iso_codes_table_completeness() -> None:
     assert len(iso.currency_codes) >= 175
     assert iso.fibo_currency_uri.endswith("/Currency")
     assert iso.fibo_country_uri.endswith("/Country")
-
 
 def test_calibration_channels_r5_m4_m6_disagree_ci_and_k1_null() -> None:
     """Verify R5-M4 phi_agent monotonicity, R5-M6 M_active, sigma_disagree, CI, and K=1 softmax."""
@@ -267,7 +307,6 @@ def test_calibration_channels_r5_m4_m6_disagree_ci_and_k1_null() -> None:
     assert compute_phi_lex(1.5) == 1.0
     assert compute_phi_anchor(-0.8, -0.4) == -1.0
 
-
 def test_calibration_selection_fast_path_predicates_and_jargon() -> None:
     """Verify fast-path corroboration, pruning, predicate stripping, categories & jargon."""
     params = CalibrationParams.analytic_defaults()
@@ -356,7 +395,6 @@ def test_calibration_selection_fast_path_predicates_and_jargon() -> None:
     assert opaque_res.status == "NO_MATCH"
     assert opaque_res.no_match_category == "insufficient_evidence"
     assert not contains_forbidden_jargon(opaque_res.steward_summary)
-
 
 def test_overlay_and_project_graph_a_source_wave2_features() -> None:
     """Verify SCEN-04 planned concepts, Wave-1 folding, PINNED reference URI, MUTED & full_rebuild."""
@@ -545,7 +583,6 @@ def test_overlay_and_project_graph_a_source_wave2_features() -> None:
     flat_overlay = OverlayKnowledgeSource(flat_base, empty_proj)
     assert flat_overlay.metadata.anchor_entry_kinds == frozenset()
 
-
 def test_muted_project_uri_blocks_post_fold_resurrection() -> None:
     """BUG-1: Muting a Wave-1 project_graph_a concept URI blocks post-fold recall, get_item, score."""
     ont = GraphAOntology(
@@ -611,7 +648,6 @@ def test_muted_project_uri_blocks_post_fold_resurrection() -> None:
     )
     assert bypassed.get_item(_FIBO_LE) is not None
     assert any(h.entry_id == _FIBO_LE for h in bypassed.recall_by_text("Legal Entity"))
-
 
 def test_steward_summary_sanitizes_jargon_and_veto_drops_surface_obs() -> None:
     """BUG-3 & Challenge 2: Sanitize FORBIDDEN_GUIDED_JARGON and ignore vetoed surface rules."""
@@ -687,7 +723,6 @@ def test_steward_summary_sanitizes_jargon_and_veto_drops_surface_obs() -> None:
     assert any_veto is True
     assert len(scored) == 1
     assert "surface" not in scored[0].m_obs
-
 
 def test_step4_projection_all_4_steps_structural_guards_and_commit() -> None:
     """Verify Step 1 triage, Step 2 structural guards, Step 3 Phase B, Step 4 tags, & compile."""
@@ -1225,7 +1260,6 @@ def test_step4_projection_all_4_steps_structural_guards_and_commit() -> None:
     seq_attr = next(a for a in bond_concept.attributes if a.name == "seq_no")
     assert seq_attr.is_business_key is False
 
-
 @pytest.mark.parametrize(
     "seq_mode",
     ["datatype_property", "no_match_row9", "identifier_row3"],
@@ -1492,7 +1526,6 @@ def test_mas_child_guard_step3_excludes_fk_and_protects_cdk(seq_mode: str) -> No
     assert bond_c.key_authority_tier == "TIER_1_GLOBAL_STANDARD"
     assert {a.name for a in bond_c.attributes if a.is_business_key} == {"isin_code"}
     assert {a.name for a in bond_c.attributes} >= {"isin_code", "leg_amt"}
-
 
 def test_containment_index_composite_pk_fk_ap12_hierarchy_and_draft_quarantine() -> None:
     """Verify LogicalFkEdge subsumption, multi-tenant composite projection, AP-12, hal_*, and draft_glossary."""
@@ -1830,7 +1863,6 @@ def test_containment_index_composite_pk_fk_ap12_hierarchy_and_draft_quarantine()
     assert len(junc_rels[0].source_anchor_col_names) == 2
     assert {a.name for a in junc_rels[0].link_attributes} == {"alloc_qty"}
 
-
 def test_ap12_cold_start_row9_empty_choices_emits_enum_without_hub() -> None:
     """Cold-start Row 9 (choices=[]) lookup tables trigger AP-12 AddEnumeration and Row 4 bindings."""
     from opendv.models.grounding import (
@@ -2017,7 +2049,6 @@ def test_ap12_cold_start_row9_empty_choices_emits_enum_without_hub() -> None:
     assert orders_attrs["prio_key"].enum_uri == "urn:opendv:enum:ref_priority"
     assert orders_attrs["tier_code"].enum_uri == "urn:opendv:enum:ref_tier"
 
-
 def test_composite_knowledge_source_and_overlay_in_run_and_provenance() -> None:
     """Verify CompositeKnowledgeSource priority/partitioning & Overlay in_run_ontology/full_rebuild."""
     from opendv.grounding.kernel import CompositeKnowledgeSource
@@ -2157,5 +2188,1024 @@ def test_composite_knowledge_source_and_overlay_in_run_and_provenance() -> None:
     assert "inrunconcept" in rebuild_overlay.vocabulary_terms()
     assert rebuild_overlay.resolve_entry_source(gloss_uri) == gloss.metadata
 
+# ---------------------------------------------------------------------------
+# Migrated from test_table_binding_and_composite_pk.py
+# ---------------------------------------------------------------------------
 
+def _cp(
+    name: str,
+    *,
+    sql_type: str = "VARCHAR",
+    is_pk: bool = False,
+    pk_ord: int | None = None,
+    fk_ref: str | None = None,
+    distinct: int = 100,
+    distinct_ratio: float = 1.0,
+    pii_tags: list[str] | None = None,
+) -> ColumnProfile:
+    return ColumnProfile(
+        col_name=name,
+        sql_type=sql_type,
+        nullable=not is_pk,
+        is_pk=is_pk,
+        pk_ord=pk_ord,
+        fk_ref=fk_ref,
+        null_ratio=0.0,
+        distinct_count_est=distinct,
+        pii_tags=pii_tags or [],
+        shape_stats=ColumnShapeStats(
+            profiled_non_null_count=max(1, distinct),
+            distinct_ratio=distinct_ratio,
+            observed_enum_values=[],
+            pii_suppressed=bool(pii_tags),
+        ),
+    )
 
+def _col_res(
+    table_name: str,
+    col_name: str,
+    *,
+    status: gm.SelectionStatus = "NO_MATCH",
+    no_match_category: gm.NoMatchCategory | None = "out_of_vocabulary_domain",
+    choices: list[gm.CandidateMapping] | None = None,
+    distinct_ratio: float = 1.0,
+    pii_tags: list[str] | None = None,
+) -> gm.ColumnGroundingResult:
+    return gm.ColumnGroundingResult(
+        table_name=table_name,
+        column_name=col_name,
+        status=status,
+        choices=choices or [],
+        no_match_probability=0.1 if status == "MATCHED" else 0.9,
+        no_match_category=no_match_category if status == "NO_MATCH" else None,
+        steward_summary=f"Summary for {col_name}",
+        inferred_value_profile=gm.InferredValueProfile(
+            observed_sample_count=20,
+            non_null_count=20,
+            masked_count=0,
+            declared_logical_type="UTF8_STRING",
+            inferred_logical_type="UTF8_STRING",
+            type_confidence=1.0,
+            pii_tags=pii_tags or [],
+            shape=ColumnShapeStats(
+                profiled_non_null_count=20,
+                distinct_ratio=distinct_ratio,
+                observed_enum_values=[],
+                pii_suppressed=bool(pii_tags),
+            ),
+        ),
+        execution_mode_used="deterministic_only",
+        selection_rule_applied="test_stub",
+    )
+
+def _cand(
+    entry_id: str,
+    label: str,
+    *,
+    entry_kind: gm.EntryKind = "datatype_property",
+    origin_kind: gm.OriginKind = "reference_standard",
+    predicate: gm.CandidatePredicate = "skos:exactMatch",
+    archetype: gm.ArchetypeKind | None = None,
+    standard_authority: str | None = None,
+    identifier_scope: str | None = None,
+    target_entity_uri: str | None = None,
+    point: float = 0.9,
+) -> gm.CandidateMapping:
+    return gm.CandidateMapping(
+        rank=1,
+        entry_id=entry_id,
+        label=label,
+        entry_kind=entry_kind,
+        origin_kind=origin_kind,
+        confidence=gm.ConfidenceInterval(
+            point=point,
+            lower=max(0.0, point - 0.05),
+            upper=min(1.0, point + 0.05),
+            level=0.90,
+            calibration_mode="analytic_logit_normal",
+        ),
+        suggested_predicate=predicate,
+        semantic_context=gm.SemanticContext(
+            archetype=archetype,
+            standard_authority=standard_authority,
+            identifier_scope=identifier_scope,  # type: ignore[arg-type]
+            target_entity_uri=target_entity_uri,
+        ),
+    )
+
+def _resp(tables: list[gm.TableGroundingResult]) -> gm.GroundingResponse:
+    return gm.GroundingResponse(
+        knowledge_source_id="stub",
+        knowledge_source_version="1.0.0",
+        knowledge_source_sha256="a" * 64,
+        engine_version="2.0.0",
+        mode_used="deterministic_only",
+        skip_reason="unit test",
+        tables=tables,
+    )
+
+def _empty_ont(ns: str = "test") -> om.GraphAOntology:
+    return om.GraphAOntology(ontology_version="0.0.0", domain_namespace=ns)
+
+def test_full_column_attribute_bindings_and_upgrade() -> None:
+    tid = "crm:accounts"
+    tp = TableProfile(
+        table_id=tid,
+        table_name="accounts",
+        row_count_est=50,
+        columns=[
+            _cp("acct_code", is_pk=True, pk_ord=1),
+            _cp("legal_name", distinct=45, distinct_ratio=0.9),
+            _cp("credit_limit", sql_type="DECIMAL(12,2)", distinct=12, distinct_ratio=0.24),
+        ],
+    )
+    t_res = gm.TableGroundingResult(
+        table_name="accounts",
+        table_id=tid,
+        columns=[
+            _col_res(
+                "accounts",
+                "acct_code",
+                choices=[_cand("urn:id:acct", "Account Code", archetype="identifier")],
+            ),
+            _col_res("accounts", "legal_name"),
+            _col_res("accounts", "credit_limit"),
+        ],
+    )
+    out = project_grounding_to_deltas(
+        _resp([t_res]),
+        table_profiles=[tp],
+        existing_ontology=_empty_ont(),
+        table_id_map={"accounts": tid},
+        receipts_by_id={},
+    )
+    add_concept = next(d for d in out.suggested_deltas if isinstance(d, od.AddConcept))
+    bound_pairs: set[tuple[str, str | None]] = {
+        (b.col_name, b.attribute_name) for b in add_concept.table_bindings
+    }
+    for d in out.suggested_deltas:
+        if isinstance(d, od.AddTableBinding):
+            bound_pairs.add((d.binding.col_name, d.binding.attribute_name))
+    assert bound_pairs == {
+        ("acct_code", "acct_code"),
+        ("legal_name", "legal_name"),
+        ("credit_limit", "credit_limit"),
+    }
+
+    # ProjectionState.bind upgrades unlinked AddTableBinding(attribute_name=None)
+    st = ProjectionState(_empty_ont(), _resp([]), {}, {}, {}, ())
+    uri = "urn:opendv:test:Order"
+    st.cn[uri] = "Order"
+    st.bind(uri, "erp:orders", "order_no", attribute_name=None)
+    st.bind(uri, "erp:orders", "order_no", attribute_name="order_no")
+    assert len(st.dl) == 1
+    assert isinstance(st.dl[0], od.AddTableBinding)
+    assert st.dl[0].binding.attribute_name == "order_no"
+
+def test_composite_pk_ord_ordering_and_conservative_tier_d4() -> None:
+    # Columns listed out of pk_ord order; one Tier 1 (LEI) and one Tier 3 (local dept_code)
+    tid = "risk:positions"
+    tp = TableProfile(
+        table_id=tid,
+        table_name="positions",
+        row_count_est=100,
+        columns=[
+            _cp("dept_code", is_pk=True, pk_ord=2),
+            _cp("lei_code", is_pk=True, pk_ord=1),
+            _cp("market_value", sql_type="DECIMAL(18,2)", distinct=80, distinct_ratio=0.8),
+        ],
+    )
+    c_dept = _col_res(
+        "positions",
+        "dept_code",
+        status="MATCHED",
+        choices=[
+            _cand(
+                "urn:fibo:dept",
+                "Department Code",
+                archetype="identifier",
+                identifier_scope="local_source",
+            )
+        ],
+    )
+    c_lei = _col_res(
+        "positions",
+        "lei_code",
+        status="MATCHED",
+        choices=[
+            _cand(
+                "urn:fibo:lei",
+                "LEI",
+                archetype="identifier",
+                standard_authority="LEI",
+                identifier_scope="global_standard",
+            )
+        ],
+    )
+    pks = sorted_declared_pks([(c_dept, tp.columns[0]), (c_lei, tp.columns[1])])
+    assert [c.column_name for c, _ in pks] == ["lei_code", "dept_code"]
+
+    # Direct coalesce_key_authority_deltas check: TIER_3_LOCAL_SCOPED wins over TIER_1_GLOBAL_STANDARD
+    ka_ops = coalesce_key_authority_deltas(
+        "urn:opendv:test:Position",
+        [
+            ((False, 2, 0), "dept_code", c_dept.choices[0].semantic_context),
+            ((False, 1, 1), "lei_code", c_lei.choices[0].semantic_context),
+        ],
+    )
+    set_ka = next(o for o in ka_ops if isinstance(o, od.SetConceptKeyAuthority))
+    pat_ka = next(o for o in ka_ops if isinstance(o, od.AddKeyAuthorityPattern))
+    assert set_ka.key_authority_tier == "TIER_3_LOCAL_SCOPED"
+    assert pat_ka.pattern.column_patterns == ["lei_code", "dept_code"]
+
+    # End-to-end project_grounding_to_deltas retains pk_ord order and conservative tier
+    t_res = gm.TableGroundingResult(
+        table_name="positions",
+        table_id=tid,
+        columns=[c_dept, c_lei, _col_res("positions", "market_value")],
+    )
+    out = project_grounding_to_deltas(
+        _resp([t_res]),
+        table_profiles=[tp],
+        existing_ontology=_empty_ont(),
+        table_id_map={"positions": tid},
+        receipts_by_id={},
+    )
+    pat_proj = next(d for d in out.suggested_deltas if isinstance(d, od.AddKeyAuthorityPattern))
+    assert pat_proj.pattern.tier == "TIER_3_LOCAL_SCOPED"
+    assert pat_proj.pattern.column_patterns == ["lei_code", "dept_code"]
+
+def test_pii_in_pk_hold_and_steward_answer_resume_branches() -> None:
+    tid = "crm:clients"
+    tp = TableProfile(
+        table_id=tid,
+        table_name="clients",
+        row_count_est=50,
+        columns=[
+            _cp("ssn", is_pk=True, pk_ord=1, pii_tags=["SSN"]),
+            _cp("client_code", is_pk=False, distinct=50, distinct_ratio=1.0),
+            _cp("alt_client_id", is_pk=False, distinct=50, distinct_ratio=1.0),
+        ],
+    )
+    t_res = gm.TableGroundingResult(
+        table_name="clients",
+        table_id=tid,
+        columns=[
+            _col_res("clients", "ssn", pii_tags=["SSN"]),
+            _col_res("clients", "client_code", distinct_ratio=1.0),
+            _col_res("clients", "alt_client_id", distinct_ratio=1.0),
+        ],
+    )
+    q_id = "q-pii-pk-crm_clients"
+
+    # Unanswered -> hold with q-pii-pk-<slug(tid)>
+    held = project_grounding_to_deltas(
+        _resp([t_res]),
+        table_profiles=[tp],
+        existing_ontology=_empty_ont(),
+        table_id_map={"clients": tid},
+        receipts_by_id={},
+    )
+    assert tid in held.held_table_ids
+    assert any(q.question_id == q_id for q in held.clarification_questions)
+
+    def _bks_for_answer(ans: str) -> list[str]:
+        res = project_grounding_to_deltas(
+            _resp([t_res]),
+            table_profiles=[tp],
+            existing_ontology=_empty_ont(),
+            table_id_map={"clients": tid},
+            receipts_by_id={},
+            answered_question_ids={q_id},
+            steward_answers={q_id: ans},
+        )
+        assert tid not in res.held_table_ids
+        return [
+            d.attribute.name
+            for d in res.suggested_deltas
+            if isinstance(d, od.AddAttribute) and d.attribute.is_business_key
+        ]
+
+    assert _bks_for_answer("isolate_pii_use_non_pii_bk") == ["client_code"]
+    assert _bks_for_answer("alt_client_id") == ["alt_client_id"]
+    assert _bks_for_answer("waive_pii_pk") == ["ssn", "client_code"] or "ssn" in _bks_for_answer(
+        "waive_pii_pk"
+    )
+
+def test_junction_hold_vs_self_referencing_hal_link() -> None:
+    # 1) <2-slot junction triggers q-junc-<slug(tid)> hold
+    junc_tid = "crm:broken_link"
+    junc_tp = TableProfile(
+        table_id=junc_tid,
+        table_name="broken_link",
+        row_count_est=25,
+        columns=[
+            _cp("owner_id", is_pk=True, pk_ord=1, fk_ref="unknown_a.id"),
+            _cp("target_id", is_pk=True, pk_ord=2, fk_ref="unknown_b.id"),
+            _cp("weight", sql_type="DECIMAL(5,2)", distinct=10, distinct_ratio=0.4),
+        ],
+    )
+    junc_res = gm.TableGroundingResult(
+        table_name="broken_link",
+        table_id=junc_tid,
+        columns=[
+            _col_res("broken_link", "owner_id"),
+            _col_res("broken_link", "target_id"),
+            _col_res("broken_link", "weight", distinct_ratio=0.4),
+        ],
+    )
+    held_junc = project_grounding_to_deltas(
+        _resp([junc_res]),
+        table_profiles=[junc_tp],
+        existing_ontology=_empty_ont(),
+        table_id_map={"broken_link": junc_tid},
+        receipts_by_id={},
+    )
+    assert junc_tid in held_junc.held_table_ids
+    assert any(q.question_id == "q-junc-crm_broken_link" for q in held_junc.clarification_questions)
+
+    # 2) Valid self-referencing hierarchy emits hal_* Link
+    org_tid = "crm:org_units"
+    org_rel_tid = "crm:org_hierarchy"
+    org_tp = TableProfile(
+        table_id=org_tid,
+        table_name="org_units",
+        row_count_est=10,
+        columns=[_cp("org_code", is_pk=True, pk_ord=1), _cp("org_name", distinct=10)],
+    )
+    org_rel_tp = TableProfile(
+        table_id=org_rel_tid,
+        table_name="org_hierarchy",
+        row_count_est=15,
+        columns=[
+            _cp("child_org_code", is_pk=True, pk_ord=1, fk_ref="org_units.org_code"),
+            _cp("parent_org_code", is_pk=True, pk_ord=2, fk_ref="org_units.org_code"),
+        ],
+    )
+    org_res = gm.TableGroundingResult(
+        table_name="org_units",
+        table_id=org_tid,
+        columns=[_col_res("org_units", "org_code"), _col_res("org_units", "org_name")],
+    )
+    org_rel_res = gm.TableGroundingResult(
+        table_name="org_hierarchy",
+        table_id=org_rel_tid,
+        columns=[
+            _col_res("org_hierarchy", "child_org_code"),
+            _col_res("org_hierarchy", "parent_org_code"),
+        ],
+    )
+    overlaps = [
+        PkContainmentOverlap(
+            left_source_id="crm",
+            left_table_id=org_rel_tid,
+            left_col="child_org_code",
+            right_source_id="crm",
+            right_table_id=org_tid,
+            right_col="org_code",
+            overlap_ratio=1.0,
+            compared_hashes=15,
+            confidence_tier="HIGH",
+        ),
+        PkContainmentOverlap(
+            left_source_id="crm",
+            left_table_id=org_rel_tid,
+            left_col="parent_org_code",
+            right_source_id="crm",
+            right_table_id=org_tid,
+            right_col="org_code",
+            overlap_ratio=1.0,
+            compared_hashes=15,
+            confidence_tier="HIGH",
+        ),
+    ]
+    res_hal = project_grounding_to_deltas(
+        _resp([org_res, org_rel_res]),
+        table_profiles=[org_tp, org_rel_tp],
+        existing_ontology=_empty_ont(),
+        table_id_map={"org_units": org_tid, "org_hierarchy": org_rel_tid},
+        receipts_by_id={},
+        containment_overlaps=overlaps,
+    )
+    assert org_rel_tid not in res_hal.held_table_ids
+    rels = [d.relationship for d in res_hal.suggested_deltas if isinstance(d, od.AddRelationship)]
+    assert any(r.target_link.startswith("hal_") for r in rels)
+
+def test_triage_phase_a_tables_conservation_and_normalizer() -> None:
+    tid = "erp:items"
+    cols: list[tuple[gm.ColumnGroundingResult, ColumnProfile | None]] = [
+        (_col_res("items", "sur_id", status="NO_MATCH", no_match_category="technical_surrogate"), _cp("sur_id")),
+        (_col_res("items", "updated_at", status="NO_MATCH", no_match_category="system_audit_metadata"), _cp("updated_at")),
+        (_col_res("items", "amb_col", status="AMBIGUOUS"), _cp("amb_col")),
+        (_col_res("items", "low_col", status="NO_MATCH", no_match_category="below_threshold"), _cp("low_col")),
+        (_col_res("items", "oov_col", status="NO_MATCH", no_match_category="out_of_vocabulary_domain"), _cp("oov_col")),
+        (
+            _col_res(
+                "items",
+                "rel_col",
+                status="MATCHED",
+                choices=[_cand("urn:rel", "Rel", predicate="skos:relatedMatch")],
+            ),
+            _cp("rel_col"),
+        ),
+        (
+            _col_res(
+                "items",
+                "exact_col",
+                status="MATCHED",
+                choices=[_cand("urn:exact", "Exact", predicate="skos:exactMatch")],
+            ),
+            _cp("exact_col"),
+        ),
+    ]
+    tbl = gm.TableGroundingResult(table_name="items", table_id=tid, columns=[c for c, _ in cols])
+    r8m, r9m, pbm, r10s, r10m, qs, sur, met = triage_phase_a_tables([(tid, tbl, cols)])
+    assert len(r8m[tid]) == 2
+    assert len(r9m[tid]) == 2
+    assert len(pbm[tid]) == 1
+    assert r10s[tid] == ["sur_id"]
+    assert r10m[tid] == ["updated_at"]
+    assert len(qs) == 2
+    assert sur == [f"{tid}:sur_id"]
+    assert met == [f"{tid}:updated_at"]
+    assert len(r8m[tid]) + len(r9m[tid]) + len(pbm[tid]) + len(r10s[tid]) + len(r10m[tid]) == len(cols)
+
+    # normalize_step4_raw_ops: composite col_names expansion
+    tb_ops = normalize_step4_raw_ops(
+        {
+            "op_type": "AddTableBinding",
+            "concept_uri": "urn:opendv:test:Position",
+            "table_id": "risk:positions",
+            "col_names": ["lei_code", "dept_code"],
+        }
+    )
+    assert len(tb_ops) == 2
+    assert [op["binding"]["col_name"] for op in tb_ops] == ["lei_code", "dept_code"]
+    assert all(op["binding"]["source_id"] == "risk" for op in tb_ops)
+
+    # normalize_step4_raw_ops: nested AddAttribute(table_bindings=[...]) preserving description & attribute_name
+    attr_ops = normalize_step4_raw_ops(
+        {
+            "op_type": "AddAttribute",
+            "concept_uri": "urn:opendv:test:Position",
+            "attribute": {
+                "name": "market_value",
+                "logical_type": "DECIMAL(18,4)",
+                "description": "End-of-day mark-to-market position valuation.",
+            },
+            "table_bindings": [
+                {"source_id": "risk", "table_id": "risk:positions", "col_name": "mkt_val"}
+            ],
+        }
+    )
+    assert len(attr_ops) == 2
+    assert attr_ops[0]["op_type"] == "AddAttribute"
+    assert attr_ops[0]["attribute"]["description"] == "End-of-day mark-to-market position valuation."
+    assert attr_ops[1]["op_type"] == "AddTableBinding"
+    assert attr_ops[1]["binding"]["attribute_name"] == "market_value"
+    assert attr_ops[1]["binding"]["col_name"] == "mkt_val"
+
+# ---------------------------------------------------------------------------
+# Migrated from test_unstructured_engine.py
+# ---------------------------------------------------------------------------
+
+_GLOSSARY_YAML = (
+    "version: 1\n"
+    "terms:\n"
+    "  MarginCall:\n"
+    "    label: Margin Call\n"
+    "    kind: entity\n"
+    "    definition: Demand for additional collateral posted under an agreement.\n"
+    "    aliases:\n"
+    "      - Collateral Call\n"
+    "  SettlementDate:\n"
+    "    label: Settlement Date\n"
+    "    kind: event\n"
+    "    definition: Date on which cash and securities transfer between parties.\n"
+)
+
+def _make_ir(doc_text_by_page: dict[int, tuple[str, bool]], blocks: list[DocumentBlock]) -> ParsedDocumentIR:
+    pages = []
+    for pno, (txt, needs_ocr) in sorted(doc_text_by_page.items()):
+        norm = normalize_page_text(txt)
+        pages.append(
+            PageSlice(
+                page_number=pno,
+                slice_kind="physical_page",
+                renderable=True,
+                canonical_text=txt,
+                canonical_text_sha256=compute_canonical_text_sha256(norm),
+                raw_text_length=len(txt),
+                non_ws_chars=len("".join(norm.split())),
+                image_block_count=1 if needs_ocr else 0,
+                needs_ocr=needs_ocr,
+                extracted_via="ocr_text" if needs_ocr else "native_text",
+            )
+        )
+    return ParsedDocumentIR(
+        provenance=ParseProvenance(
+            parser_id="test",
+            parser_version="1.0",
+            source_uri_sanitized="file:///doc.md",
+            binary_sha256="a" * 64,
+            format_id="markdown",
+            page_count=len(pages),
+        ),
+        pages=pages,
+        blocks=blocks,
+    )
+
+def test_real_markdown_parsing_v4_citations_and_pii_shrink(tmp_path: Path) -> None:
+    """Verify Gate V4 resolution, PII shrink/skip, heading/table scrubbing on real Markdown."""
+    md_path = tmp_path / "policy.md"
+    md_text = (
+        "# Overview\n\n"
+        "Routine overview boilerplate.\n\n"
+        "## Account Holder: Jane Doe (123-45-6789)\n\n"
+        "A Margin Call is defined as a formal collateral request sent when SSN 123-45-6789 is reviewed.\n\n"
+        "Customer contact alice@example.com holds secret 123-45-6789 inside body prose.\n\n"
+        "| Margin Call Schedule | Counterparty | Secret alice@example.com |\n"
+        "| --- | --- | --- |\n"
+        "| Daily | Clearing House | 98765 |\n"
+    )
+    md_path.write_text(md_text, encoding="utf-8")
+
+    blob = SourceBlob.from_path(md_path)
+    try:
+        ir = ParsingEngine().parse(blob)
+    finally:
+        blob.close()
+
+    gloss = GlossaryKnowledgeSource(glossary_text=_GLOSSARY_YAML)
+    engine = UnstructuredGroundingEngine(gloss)
+    results = engine.ground([DocumentGroundingInput(doc_id="doc-md", filename="policy.md", parsed_ir=ir)])
+    assert len(results) == 1
+    res = results[0]
+    assert res.readiness_status == "READY"
+
+    mc = next(m for m in res.mentions if "Margin Call" in m.surface_form)
+    assert mc.status == "MATCHED"
+    assert mc.is_scen04_candidate is True
+    # PII-bearing ancestor heading must be scrubbed/dropped
+    assert all("123-45-6789" not in h and "Jane Doe" not in h for h in mc.section_heading_path)
+    # PII-bearing body term must not be emitted
+    assert all("alice@example.com" not in m.surface_form for m in res.mentions)
+    assert all("123-45-6789" not in m.citation.verbatim_quote for m in res.mentions)
+
+    # Gate V4 via resolve_citation and verify_v4_unstructured
+    parsed_pages = {pg.page_number: pg.canonical_text for pg in ir.pages}
+    page_specs = [
+        PageMapSpec(
+            page_number=pg.page_number,
+            char_count=pg.raw_text_length,
+            has_images=pg.image_block_count > 0,
+            canonical_text_sha256=pg.canonical_text_sha256,
+            is_scanned_or_low_density=pg.needs_ocr,
+            ocr_box_count=0,
+            table_headers=[],
+        )
+        for pg in ir.pages
+    ]
+    dmap = DocumentMap(
+        doc_id="doc-md",
+        filename="policy.md",
+        format="markdown",
+        page_count=len(ir.pages),
+        pages=page_specs,
+    )
+    resolved = resolve_citation(
+        CitationResolveReq(
+            doc_id="doc-md",
+            page_number=mc.citation.page_number,
+            verbatim_quote=mc.citation.verbatim_quote,
+            occurrence=mc.citation.occurrence,
+            content_sha256=mc.citation.content_sha256,
+        ),
+        parsed_pages=parsed_pages,
+        document_map=dmap,
+    )
+    assert resolved.matched is True
+
+    # Embedded table scrubbed of alice@example.com header and Gate-V4 valid
+    assert res.embedded_tables
+    tbl = res.embedded_tables[0]
+    assert all("alice@example.com" not in h for h in tbl.headers)
+    assert tbl.table_caption is None or "alice@example.com" not in tbl.table_caption
+
+    v4_ir = CertifiedVaultIR(
+        project_id="fin",
+        ontology_version="1.0.0",
+        wave_number=1,
+        hubs=[
+            CertifiedHubSpec(
+                hub_name="hub_margin_call",
+                key_tier="TIER_2_ENTERPRISE_SOR",
+                is_planned_concept=True,
+                source_bindings=[
+                    SourceBindingSpec(
+                        source_id="doc-md",
+                        table_id="doc-md",
+                        col_mappings={},
+                        doc_citations=[mc.citation, tbl.citation],
+                    )
+                ],
+            )
+        ],
+    )
+    diags = verify_v4_unstructured(
+        v4_ir,
+        VerifierContext(document_maps=[dmap], parsed_doc_pages={"doc-md": parsed_pages}),
+    )
+    assert diags == []
+
+def test_readiness_states_and_scen04_structural_vs_body_admission() -> None:
+    """Verify BINARY_ABSENT, SCAN_UNAPPROVED, PARTIAL_SCAN_UNAPPROVED, and 1x vs 2x gating."""
+    gloss = GlossaryKnowledgeSource(glossary_text=_GLOSSARY_YAML)
+    engine = UnstructuredGroundingEngine(gloss)
+
+    absent_res = engine.ground(
+        [
+            DocumentGroundingInput(
+                doc_id="d-absent",
+                filename="missing.pdf",
+                parsed_ir=None,
+                metadata_only_binary_absent=True,
+            )
+        ]
+    )[0]
+    assert absent_res.readiness_status == "BINARY_ABSENT"
+
+    scan_ir = _make_ir({1: ("", True)}, [])
+    scan_res = engine.ground([DocumentGroundingInput(doc_id="d-scan", filename="scan.pdf", parsed_ir=scan_ir)])[0]
+    assert scan_res.readiness_status == "SCAN_UNAPPROVED"
+    assert scan_res.unapproved_scan_pages == [1]
+
+    partial_ir = _make_ir(
+        {
+            1: ("Scan page", True),
+            2: ("Collateral Buffer is held here.\n\nUnique Body Term appears once.", False),
+            3: ("Collateral Buffer is reviewed monthly.", False),
+        },
+        [
+            DocumentBlock(
+                block_id="b1",
+                kind="paragraph",
+                reading_order=0,
+                spans=[PageSpan(page_number=2)],
+                text="Collateral Buffer is held here.\n\nUnique Body Term appears once.",
+            ),
+            DocumentBlock(
+                block_id="b2",
+                kind="paragraph",
+                reading_order=1,
+                spans=[PageSpan(page_number=3)],
+                text="Collateral Buffer is reviewed monthly.",
+            ),
+        ],
+    )
+    partial_res = engine.ground(
+        [DocumentGroundingInput(doc_id="d-partial", filename="mixed.pdf", parsed_ir=partial_ir)]
+    )[0]
+    assert partial_res.readiness_status == "PARTIAL_SCAN_UNAPPROVED"
+    assert partial_res.unapproved_scan_pages == [1]
+
+    by_form = {m.surface_form: m for m in partial_res.mentions}
+    assert by_form["Collateral Buffer"].corroborating_occurrences == 2
+    assert by_form["Collateral Buffer"].is_scen04_candidate is True
+    assert by_form["Unique Body Term"].corroborating_occurrences == 1
+    assert by_form["Unique Body Term"].is_scen04_candidate is False
+
+def test_overlay_folding_caption_absent_table_and_distinct_tie() -> None:
+    """Verify OverlayKnowledgeSource in-run folding, max-8-header table recall & AMBIGUOUS ties."""
+    gloss = GlossaryKnowledgeSource(glossary_text=_GLOSSARY_YAML)
+    fibo = FiboKnowledgeSource()
+    comp = CompositeKnowledgeSource((gloss, fibo))
+    in_run = GraphAOntology(
+        ontology_version="1.0.0",
+        domain_namespace="fin",
+        concepts=[
+            CanonicalBusinessConcept(
+                concept_uri="urn:opendv:fin:MarginCall",
+                concept_name="Margin Call",
+                description="Staged margin call hub concept",
+                key_authority_tier="TIER_2_ENTERPRISE_SOR",
+                external_mappings=[
+                    ExternalMapping(
+                        standard_uri="urn:opendv:glossary:MarginCall",
+                        reference_pack_id="glossary",
+                        reference_pack_sha256=gloss.metadata.sha256,
+                        mapping_type="skos:exactMatch",
+                        confidence=Decimal("0.9200"),
+                    )
+                ],
+            )
+        ],
+    )
+    overlay = OverlayKnowledgeSource(comp, in_run_ontology=in_run, discovery_mode="full_rebuild")
+    engine = UnstructuredGroundingEngine(overlay)
+
+    ir = _make_ir(
+        {
+            1: (
+                "Margin Call Policy\n\nMargin Call is defined as notice.\n\n| Settlement Date | Counterparty |\n| --- | --- |\n| T+2 | Broker |\n",
+                False,
+            )
+        },
+        [
+            DocumentBlock(
+                block_id="h1",
+                kind="heading",
+                heading_level=1,
+                reading_order=0,
+                spans=[PageSpan(page_number=1)],
+                text="Margin Call Policy",
+            ),
+            DocumentBlock(
+                block_id="p1",
+                kind="paragraph",
+                reading_order=1,
+                spans=[PageSpan(page_number=1)],
+                text="Margin Call is defined as notice.",
+            ),
+            DocumentBlock(
+                block_id="t1",
+                kind="table",
+                reading_order=2,
+                spans=[PageSpan(page_number=1)],
+                text="| Settlement Date | Counterparty |\n| --- | --- |\n| T+2 | Broker |",
+                table_headers=["Settlement Date", "Counterparty"],
+                table_rows=[["T+2", "Broker"]],
+                caption=None,
+            ),
+        ],
+    )
+    res = engine.ground(
+        [DocumentGroundingInput(doc_id="d1", filename="doc.md", parsed_ir=ir)],
+        calibration=DocumentCalibrationParams(),
+    )[0]
+    mc = next(m for m in res.mentions if m.surface_form == "Margin Call")
+    assert mc.existing_concept_uri == "urn:opendv:fin:MarginCall"
+    assert mc.is_scen04_candidate is False
+
+    tbl = res.embedded_tables[0]
+    assert tbl.table_caption is None
+    assert tbl.status == "MATCHED"
+    assert tbl.concept_choices and "Settlement Date" in tbl.concept_choices[0].label
+
+    # Pre-margin distinct-label exact tie forces AMBIGUOUS
+    tie_yaml = (
+        "version: 1\n"
+        "terms:\n"
+        "  AlphaTerm:\n"
+        "    label: Clearing Notice\n"
+        "    kind: entity\n"
+        "    definition: Clearing notice definition.\n"
+        "  BetaTerm:\n"
+        "    label: Settlement Notice\n"
+        "    kind: entity\n"
+        "    definition: Settlement notice definition.\n"
+    )
+    tie_src = GlossaryKnowledgeSource(glossary_text=tie_yaml)
+    tie_engine = UnstructuredGroundingEngine(tie_src)
+    tie_ir = _make_ir(
+        {1: ("Notice\n\n## Notice\n", False)},
+        [
+            DocumentBlock(
+                block_id="h1",
+                kind="heading",
+                heading_level=1,
+                reading_order=0,
+                spans=[PageSpan(page_number=1)],
+                text="Notice",
+            )
+        ],
+    )
+    tie_res = tie_engine.ground([DocumentGroundingInput(doc_id="d-tie", filename="t.md", parsed_ir=tie_ir)])[0]
+    if tie_res.mentions and len(tie_res.mentions[0].choices) >= 2:
+        assert tie_res.mentions[0].status in ("AMBIGUOUS", "NO_MATCH")
+
+# ---------------------------------------------------------------------------
+# Migrated from test_unstructured_benchmark.py
+# ---------------------------------------------------------------------------
+
+_REPO_ROOT = Path(__file__).resolve().parents[2]
+
+_CUSTODY_PDF = _REPO_ROOT / "data" / "public_am" / "am_custody_and_voting_guide.pdf"
+
+_IRS_DOCX = _REPO_ROOT / "tests" / "parsing" / "fixtures_public" / "irs_soi_21incddocguide.docx"
+
+_STEWARD_MD = _REPO_ROOT / "data" / "public_am" / "am_stewardship_domain_notes.md"
+
+_BENCHMARK_GLOSSARY = """
+version: 1
+terms:
+  stewardship_engagement_case:
+    label: StewardshipEngagementCase
+    kind: entity
+    definition: Formal escalation case opened when an issuer breaches stewardship thresholds.
+    aliases:
+      - Stewardship Engagement Case
+  proxy_ballot:
+    label: ProxyBallot
+    kind: entity
+    definition: Institutional shareholder proxy voting ballot record and rationale.
+    aliases:
+      - Proxy Ballot
+  macro_regime_signal:
+    label: MacroRegimeSignal
+    kind: entity
+    definition: Macro yield curve stress signal used for intraday margin checks.
+    aliases:
+      - Macro Regime Signal
+  intraday_margin_haircut_schedule:
+    label: IntradayMarginHaircutSchedule
+    kind: entity
+    definition: Intraday collateral haircut schedule applied under stress regimes.
+    aliases:
+      - Intraday Margin Haircut Schedule
+  compliance_breach_alert:
+    label: ComplianceBreachAlert
+    kind: entity
+    definition: Mandate breach alert requiring escalation or committee waiver.
+"""
+
+_GOLD_CONCEPTS: dict[str, set[str]] = {
+    "am_custody_and_voting_guide.pdf": {
+        "asset",
+        "settlement",
+        "issuer",
+        "account",
+        "legal entity",
+        "custodian",
+        "cusip",
+        "policy",
+        "interest",
+        "schedule",
+    },
+    "irs_soi_21incddocguide.docx": {
+        "zip code",
+        "income",
+        "division",
+        "service",
+        "household",
+        "claim",
+        "security",
+        "employment",
+    },
+    "am_stewardship_domain_notes.md": {
+        "stewardshipengagementcase",
+        "issuer",
+        "policy",
+        "compliancebreachalert",
+        "proxyballot",
+        "macroregimesignal",
+        "intradaymarginhaircutschedule",
+        "financialinstrument",
+        "security",
+        "yield",
+        "schedule",
+        "collateral",
+        "isin",
+        "exchange",
+    },
+}
+
+_GOLD_TABLE_HEADERS = {"VARIABLE NAME", "DESCRIPTION", "VALUE/LINE REFERENCE", "TYPE"}
+
+def _has_pii_or_leak(text: str) -> bool:
+    return bool(REDACTED_LEAK_RE.search(text) or find_pii_spans(text))
+
+def test_heldout_multiformat_unstructured_benchmark_metrics(tmp_path: Path) -> None:
+    pii_md = tmp_path / "pii_custody.md"
+    pii_md.write_text(
+        (
+            "# Custodian Contact Note\n\n"
+            "Contact alice.steward@example.com or 123-45-6789 regarding Issuer "
+            "and Settlement Date; ABA 021000021.\n"
+        ),
+        encoding="utf-8",
+    )
+
+    psvc = ParsingService(allowed_roots=[_REPO_ROOT, tmp_path])
+    source = CompositeKnowledgeSource(
+        [GlossaryKnowledgeSource(glossary_text=_BENCHMARK_GLOSSARY), FiboKnowledgeSource()]
+    )
+    engine = UnstructuredGroundingEngine(source)
+
+    fixture_paths = [_CUSTODY_PDF, _IRS_DOCX, _STEWARD_MD, pii_md]
+    irs_by_doc: dict[str, object] = {}
+    inputs: list[DocumentGroundingInput] = []
+    for idx, fpath in enumerate(fixture_paths, start=1):
+        ir = psvc.parse_document(SourceBlob.from_path(fpath), sink_class="LOCAL_HUMAN_IO", redaction="off")
+        doc_id = f"bench-{idx}"
+        irs_by_doc[doc_id] = ir
+        inputs.append(DocumentGroundingInput(doc_id=doc_id, filename=fpath.name, parsed_ir=ir))
+
+    results = engine.ground(inputs, max_choices=3)
+    assert len(results) == 4
+    by_name = {r.filename: r for r in results}
+
+    matched_total = 0
+    matched_relevant = 0
+    gold_total = 0
+    gold_recalled = 0
+    citation_total = 0
+    citation_passed = 0
+    pii_leak_count = 0
+
+    for res in results:
+        ir = irs_by_doc[res.doc_id]
+        page_texts = {p.page_number: p.canonical_text for p in ir.pages}  # type: ignore[attr-defined]
+        observed_terms: set[str] = set()
+        cits_to_verify: list[DocumentCitationRef] = []
+
+        for m in res.mentions:
+            observed_terms.add(m.surface_form.strip().lower())
+            if m.choices:
+                observed_terms.add(m.choices[0].label.strip().lower())
+            cits_to_verify.append(m.citation)
+            if res.filename in _GOLD_CONCEPTS and m.status == "MATCHED":
+                matched_total += 1
+                lbl = m.choices[0].label.lower() if m.choices else ""
+                if (
+                    m.surface_form.strip().lower() in _GOLD_CONCEPTS[res.filename]
+                    or lbl in _GOLD_CONCEPTS[res.filename]
+                ):
+                    matched_relevant += 1
+            for txt in [m.surface_form, m.citation.verbatim_quote, *m.section_heading_path]:
+                if _has_pii_or_leak(txt):
+                    pii_leak_count += 1
+
+        for t in res.embedded_tables:
+            cits_to_verify.append(t.citation)
+            texts = [t.citation.verbatim_quote, *t.headers]
+            if t.table_caption:
+                texts.append(t.table_caption)
+            for txt in texts:
+                if _has_pii_or_leak(txt):
+                    pii_leak_count += 1
+
+        if res.filename in _GOLD_CONCEPTS:
+            gold = _GOLD_CONCEPTS[res.filename]
+            gold_total += len(gold)
+            gold_recalled += len(gold & observed_terms)
+
+        # Gate V4 + resolve_citation verification across every emitted citation
+        for cit in cits_to_verify:
+            citation_total += 1
+            resp = resolve_citation(
+                CitationResolveReq(
+                    doc_id=cit.doc_id,
+                    page_number=cit.page_number,
+                    verbatim_quote=cit.verbatim_quote,
+                    occurrence=cit.occurrence,
+                    content_sha256=cit.content_sha256,
+                ),
+                parsed_pages=page_texts,
+            )
+            norm_page = normalize_page_text(page_texts[cit.page_number])
+            assert resp.matched and resp.char_start is not None and resp.char_end is not None
+            assert norm_page[resp.char_start : resp.char_end] == normalize_page_text(
+                cit.verbatim_quote
+            )
+            citation_passed += 1
+
+        if cits_to_verify:
+            vir = CertifiedVaultIR(
+                project_id="bench",
+                ontology_version="1.0.0",
+                wave_number=1,
+                hubs=[
+                    CertifiedHubSpec(
+                        hub_name="hub_benchmark_concept",
+                        key_tier="TIER_2_ENTERPRISE_SOR",
+                        is_planned_concept=True,
+                        source_bindings=[
+                            SourceBindingSpec(
+                                source_id=res.doc_id,
+                                table_id=res.doc_id,
+                                col_mappings={},
+                                doc_citations=cits_to_verify,
+                            )
+                        ],
+                    )
+                ],
+            )
+            diags = verify_v4_unstructured(
+                vir,
+                VerifierContext(parsed_doc_pages={res.doc_id: page_texts}),
+            )
+            assert diags == [], diags
+
+    irs_headers = {h for t in by_name[_IRS_DOCX.name].embedded_tables for h in t.headers}
+    table_header_recall = len(_GOLD_TABLE_HEADERS & irs_headers) / len(_GOLD_TABLE_HEADERS)
+    mention_precision = matched_relevant / max(1, matched_total)
+    mention_recall = gold_recalled / max(1, gold_total)
+    v4_citation_pass_rate = citation_passed / max(1, citation_total)
+
+    assert matched_total >= 10
+    assert mention_precision >= 0.80, f"precision={mention_precision:.3f}"
+    assert mention_recall >= 0.70, f"recall={mention_recall:.3f}"
+    assert table_header_recall >= 0.80, f"table_header_recall={table_header_recall:.3f}"
+    assert v4_citation_pass_rate == 1.0
+    assert pii_leak_count == 0

@@ -56,7 +56,7 @@ from opendv.service.workflows._run_telemetry import (
 )
 from opendv.sources.profiler import profile_source
 from opendv.storage import DuckDbProverAdapter
-from tests.agents.test_cegar_v7_v8_horizon import (
+from tests.agents.test_cegar_modeling_and_horizon import (
     PUBLIC_AM,
     _build_12trap_draft,
     _build_12trap_ontology,

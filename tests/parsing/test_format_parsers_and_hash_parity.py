@@ -317,16 +317,18 @@ def test_pdf_rotate_90_scanned_predicate_encrypted_corrupt_oob_and_preflight(
         assert exc_timeout.value.error_code == ErrorCode.INTERNAL_SERVER_ERROR
 
     # 5. Pre-render 40,000,000 px preflight aborts BEFORE screenshot extraction
+    from liteparse import LiteParse
+
     huge_pdf = _make_pdf(tmp_path / "huge_40mp.pdf", ["Large canvas"], width=2500, height=2500)
     screenshot_calls: list[bool] = []
-    pdf_parser = engine.registry.get_parser("pdf")
-    orig_run = pdf_parser._run_liteparse  # type: ignore[attr-defined]
+    orig_parse = LiteParse.parse
 
-    def _spy_run(*args: Any, **kwargs: Any) -> Any:
-        screenshot_calls.append(bool(kwargs.get("extract_screenshots", False)))
-        return orig_run(*args, **kwargs)
+    def _spy_parse(self: Any, *args: Any, **kwargs: Any) -> Any:
+        res = orig_parse(self, *args, **kwargs)
+        screenshot_calls.append(bool(getattr(res, "screenshots", None)))
+        return res
 
-    monkeypatch.setattr(pdf_parser, "_run_liteparse", _spy_run)
+    monkeypatch.setattr("liteparse.LiteParse.parse", _spy_parse)
     with SourceBlob.from_path(huge_pdf) as blob:
         with pytest.raises(OpenDVError) as exc_px:
             engine.render_page(blob, 1, ParseOptions(dpi=300))

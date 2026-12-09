@@ -69,3 +69,31 @@ def _isolate_host_keyring(monkeypatch: pytest.MonkeyPatch) -> InMemoryKeyringBac
     monkeypatch.setattr(keyring, "get_keyring", lambda: mem_kr)
     monkeypatch.setenv("PYTHON_KEYRING_BACKEND", "keyring.backends.null.Keyring")
     return mem_kr
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _bypass_proxy_for_loopback() -> Generator[None, None, None]:
+    """Ensure loopback HTTP traffic (127.0.0.1/localhost) bypasses host proxy env vars."""
+    prev_upper = os.environ.get("NO_PROXY")
+    prev_lower = os.environ.get("no_proxy")
+    merged_tokens = [
+        tok
+        for raw in (prev_upper, prev_lower, "127.0.0.1,localhost,::1")
+        if raw
+        for tok in raw.split(",")
+        if tok.strip()
+    ]
+    deduped = ",".join(dict.fromkeys(tok.strip() for tok in merged_tokens))
+    os.environ["NO_PROXY"] = deduped
+    os.environ["no_proxy"] = deduped
+    try:
+        yield
+    finally:
+        if prev_upper is None:
+            os.environ.pop("NO_PROXY", None)
+        else:
+            os.environ["NO_PROXY"] = prev_upper
+        if prev_lower is None:
+            os.environ.pop("no_proxy", None)
+        else:
+            os.environ["no_proxy"] = prev_lower
