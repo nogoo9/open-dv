@@ -11,9 +11,16 @@
 
 AI agents propose business concepts and declarative `VaultSchemaIR v2.0` models, while deterministic Python gates (`L1` + `V1–V8`) and pure SQLGlot compilers verify every invariant—**never trusting an LLM to write raw SQL**.
 
-### Launch the Local Workbench in Two Commands
+### Launch the Local Workbench
 
-Requires **Python 3.12+** and **`uv`** (plus **Bun 1.x** when building the `web/` frontend from source):
+Install from PyPI as `open-dv-py` (`Python 3.12+` required; Web Workbench static assets and offline `tiktoken` vocabulary are bundled):
+
+```bash
+uv tool install open-dv-py   # or: pip install open-dv-py
+opendv serve
+```
+
+Or run directly from a source checkout with `uv` (plus **Bun 1.x** when rebuilding the `web/` frontend):
 
 ```bash
 uv sync && uv run opendv serve

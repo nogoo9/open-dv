@@ -1522,7 +1522,7 @@ wheels = [
 ]
 
 [[package]]
-name = "opendv"
+name = "open-dv-py"
 version = "2.1.0"
 source = { editable = "." }
 dependencies = [

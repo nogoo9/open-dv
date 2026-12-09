@@ -13,6 +13,8 @@ import yaml
 from tests.architecture.conftest import REPO_ROOT
 
 CI_YML_PATH = REPO_ROOT / ".github" / "workflows" / "ci.yml"
+RELEASE_YML_PATH = REPO_ROOT / ".github" / "workflows" / "workflow.yml"
+LEGACY_RELEASE_YML_PATH = REPO_ROOT / ".github" / "workflows" / "release.yml"
 PAGES_YML_PATH = REPO_ROOT / ".github" / "workflows" / "pages.yml"
 PYPROJECT_PATH = REPO_ROOT / "pyproject.toml"
 ENV_EXAMPLE_PATH = REPO_ROOT / ".env.example"
@@ -80,7 +82,11 @@ def test_ci_workflow_dual_os_and_zero_skip_gates() -> None:
 
     wheel_cmd = runs[wheel_idx]
     for required_asset in (
+        "open_dv_py-*.whl",
         "opendv/api/static/index.html",
+        "opendv/api/static/assets/tokens.css",
+        "opendv/api/static/assets/guide/intro.json",
+        "opendv/_tiktoken_data/9b5ad71b2ce5302211f9c61530b329a4922fc6a4",
         "opendv/grounding/kernel/iso_codes.json",
         "opendv/grounding/providers/fibo/fibo-core-pack.json",
         "opendv/grounding/providers/fibo/fibo_calibration.json",
@@ -94,6 +100,7 @@ def test_ci_workflow_dual_os_and_zero_skip_gates() -> None:
         "opendv --help",
         "agents list",
         "model spec",
+        "opendv.cli.main",
     ):
         assert required_asset in wheel_cmd, f"Wheel check missing '{required_asset}'"
 
@@ -115,10 +122,11 @@ def test_ci_workflow_dual_os_and_zero_skip_gates() -> None:
 
 @pytest.mark.architecture
 def test_pyproject_wheel_packaging_configuration() -> None:
-    """Assert `pyproject.toml` ships static UI, FIBO core pack, schemas/v2, and `opendv` CLI."""
+    """Assert `pyproject.toml` ships open-dv-py wheel/sdist, static UI, tiktoken BPE, & CLI."""
     assert PYPROJECT_PATH.is_file(), f"Missing {PYPROJECT_PATH}"
     data = tomllib.loads(PYPROJECT_PATH.read_text(encoding="utf-8"))
 
+    assert data["project"]["name"] == "open-dv-py"
     assert data["project"]["scripts"]["opendv"] == "opendv.cli.main:main"
     assert "dev" in data["dependency-groups"]
     assert "dev" not in data["project"].get("optional-dependencies", {})
@@ -127,6 +135,7 @@ def test_pyproject_wheel_packaging_configuration() -> None:
     assert wheel_cfg["packages"] == ["src/opendv"]
     artifacts = set(wheel_cfg["artifacts"])
     assert "src/opendv/api/static/**" in artifacts
+    assert "src/opendv/_tiktoken_data/**" in artifacts
     assert "src/opendv/grounding/kernel/iso_codes.json" in artifacts
     assert "src/opendv/grounding/providers/fibo/fibo-core-pack.json" in artifacts
     assert "src/opendv/grounding/providers/fibo/fibo_calibration.json" in artifacts
@@ -142,7 +151,15 @@ def test_pyproject_wheel_packaging_configuration() -> None:
         assert wheel_cfg["force-include"][src_rel] == f"opendv/skills/{public_skill}"
         assert (REPO_ROOT / src_rel / "SKILL.md").is_file()
 
+    sdist_cfg = data["tool"]["hatch"]["build"]["targets"]["sdist"]
+    sdist_includes = set(sdist_cfg["only-include"])
+    assert {"src/opendv", "schemas/v2", "pyproject.toml", "README.md", "CHANGELOG.md", "LICENSE"} <= sdist_includes
+    assert {"src/opendv/api/static/**", "src/opendv/_tiktoken_data/**"} <= set(sdist_cfg["artifacts"])
+
     # Confirm tracked non-generated package inputs exist on disk
+    assert (
+        SRC_OPENDV_DIR / "_tiktoken_data" / "9b5ad71b2ce5302211f9c61530b329a4922fc6a4"
+    ).is_file()
     assert (
         SRC_OPENDV_DIR / "grounding" / "kernel" / "iso_codes.json"
     ).is_file()
@@ -159,6 +176,47 @@ def test_pyproject_wheel_packaging_configuration() -> None:
     pack_skills = sorted((SRC_OPENDV_DIR / "agents" / "packs").glob("*/SKILL.md"))
     assert len(pack_skills) == 6
     assert (REPO_ROOT / "schemas" / "v2" / "openapi.json").is_file()
+
+
+@pytest.mark.architecture
+def test_release_workflow_pypi_oidc_and_packaging() -> None:
+    """Assert `.github/workflows/workflow.yml` builds web+wheel+sdist and publishes to PyPI via OIDC."""
+    assert RELEASE_YML_PATH.is_file(), f"Missing {RELEASE_YML_PATH}"
+    assert not LEGACY_RELEASE_YML_PATH.exists(), f"Remove legacy {LEGACY_RELEASE_YML_PATH}"
+
+    raw_rel = RELEASE_YML_PATH.read_text(encoding="utf-8")
+    parsed: dict[str, Any] = yaml.safe_load(raw_rel)
+    on_cfg = parsed.get("on") or parsed.get(True)
+    assert on_cfg["push"]["tags"] == ["v*"]
+
+    build_job = parsed["jobs"]["verify-and-build"]
+    build_runs = [str(step.get("run", "")) for step in build_job["steps"]]
+    web_idx = next(i for i, cmd in enumerate(build_runs) if "bun run --cwd web build" in cmd)
+    pkg_idx = next(i for i, cmd in enumerate(build_runs) if "uv build" in cmd)
+    assert web_idx < pkg_idx, "`bun run --cwd web build` must run before `uv build`"
+
+    pkg_cmd = build_runs[pkg_idx]
+    for token in (
+        "open_dv_py-*.whl",
+        "open_dv_py-*.tar.gz",
+        "opendv/api/static/index.html",
+        "opendv/api/static/assets/tokens.css",
+        "opendv/_tiktoken_data/9b5ad71b2ce5302211f9c61530b329a4922fc6a4",
+        "opendv/skills/",
+        "opendv --json doctor",
+        "resolve_cl100k_encoding",
+        "opendv.cli.main",
+    ):
+        assert token in pkg_cmd, f"workflow.yml build verification missing '{token}'"
+
+    joined_build = "\n".join(build_runs)
+    assert "CHANGELOG.md" in joined_build and "release-notes.md" in joined_build
+
+    pypi_job = parsed["jobs"]["publish-pypi"]
+    assert pypi_job["environment"]["name"] == "pypi"
+    assert pypi_job["permissions"]["id-token"] == "write"
+    uses_steps = [str(step.get("uses", "")) for step in pypi_job["steps"]]
+    assert any(u.startswith("pypa/gh-action-pypi-publish@") for u in uses_steps)
 
 
 @pytest.mark.architecture

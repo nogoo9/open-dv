@@ -16,12 +16,13 @@ Stage 2 replaces inline YAML textareas with a lazy-loaded CodeMirror 6 editor pa
 
 Stage 3 adds live `ModelingProgressPayload` SSE telemetry (`LiveModelingProgressPanel`), read-only `Z0–Z4` draft previews persisted in `.runtime/runtime.sqlite` (`RUNTIME_USER_VERSION = 3`), unified `@ship-vault` and `V7` `HIGH_LOCK_IN` interrupt handling, and durable `ArtifactKind.MODELING_DECISION` records (`Decisions` tab, Stage 4 rebuild cue UI, REST/CLI CRUD, and sealed-wave pinning). Issue `#265` resolves 9 DV 2.0 verifier and prover parity gaps across `hint_survey`, `DV-DYN-004`/`006`/`007`, `Alg A.4`, `DV-AP-012`, composite `driving_keys`, and write-amplification estimation.
 
-### Bundled Data Vault 2.0 Skills & Unified CLI (`97` Subcommands)
+### Bundled Data Vault 2.0 Skills, PyPI (`open-dv-py`) & Unified CLI (`97` Subcommands)
 
-External coding agents can now discover and export Open-DV's Data Vault 2.0 skill bundle directly from the installed wheel:
+Teams can now install `open-dv-py` directly (with prebuilt Web Workbench static assets and offline `tiktoken` `cl100k_base` BPE fallback) or run from source to launch the Workbench and export Data Vault 2.0 skills:
 
 ```bash
-uv sync && uv run opendv serve
+pip install open-dv-py && opendv serve
+# Or from source: uv sync && uv run opendv serve
 uv run opendv --json skills list
 uv run opendv skills export --skill data-vault-2-modeling --target agents
 ```

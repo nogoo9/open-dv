@@ -9,6 +9,8 @@ from typing import Any
 
 import tiktoken
 
+from opendv._tiktoken import get_cl100k_encoding
+
 DEFAULT_CONTEXT_SOFT_CEILING_TOKENS = 40_000
 
 _UNTRUSTED_OPEN_RE = re.compile(r"<\s*untrusted_business_context\s*>", re.IGNORECASE)
@@ -17,7 +19,7 @@ _UNTRUSTED_CLOSE_RE = re.compile(r"<\s*/\s*untrusted_business_context\s*>", re.I
 
 @lru_cache(maxsize=1)
 def _cl100k_encoding() -> tiktoken.Encoding:
-    return tiktoken.get_encoding("cl100k_base")
+    return get_cl100k_encoding()
 
 
 def count_tokens(text: str) -> int:

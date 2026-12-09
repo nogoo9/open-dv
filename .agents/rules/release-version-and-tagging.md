@@ -11,7 +11,7 @@ description: "Mandatory checklist when bumping versions, updating CHANGELOG.md, 
 
 | Change Scope | Version Bump + `CHANGELOG.md` + `vX.Y.Z` Tag? | How It Ships |
 | :--- | :--- | :--- |
-| **Application / Platform Code:** `src/opendv/**`, `web/**`, `schemas/v2/**`, `pyproject.toml` dependencies/packaging, CLI/HTTP/MCP behavior, or bundled packs/templates (including mixed PRs touching both code and website/docs) | **Yes** | Synchronized version bump + `CHANGELOG.md` release section -> tagged GitHub Release via [`.github/workflows/release.yml`](../../.github/workflows/release.yml) |
+| **Application / Platform Code:** `src/opendv/**`, `web/**`, `schemas/v2/**`, `pyproject.toml` dependencies/packaging, CLI/HTTP/MCP behavior, or bundled packs/templates (including mixed PRs touching both code and website/docs) | **Yes** | Synchronized version bump + `CHANGELOG.md` release section -> tagged GitHub Release & `open-dv-py` PyPI publish via [`.github/workflows/workflow.yml`](../../.github/workflows/workflow.yml) |
 | **Website-Only Updates:** `apps/opendv-website/**` (blog posts, tutorials, diagrams, CSS, static copy/routes, website tests) | **No** | Deploys automatically on push to `main` via [`.github/workflows/pages.yml`](../../.github/workflows/pages.yml) without a bump or tag |
 | **Pure Documentation / Agent Rules:** `docs/**`, `README.md` prose (excluding line 1 version badge), `.agents/**` rules/skills | **No** | Merged to `main` without a version bump, `CHANGELOG.md` release entry, or git tag |
 
@@ -19,7 +19,7 @@ description: "Mandatory checklist when bumping versions, updating CHANGELOG.md, 
 
 ## 2. Synchronized Version Bump (Code Release PR)
 
-Keep every version surface in lockstep so [`tests/docs/test_version_parity.py`](../../tests/docs/test_version_parity.py) and [`.github/workflows/release.yml`](../../.github/workflows/release.yml) pass:
+Keep every version surface in lockstep so [`tests/docs/test_version_parity.py`](../../tests/docs/test_version_parity.py) and [`.github/workflows/workflow.yml`](../../.github/workflows/workflow.yml) pass:
 
 1. **`pyproject.toml`:** Update `[project].version` and the inline version inside `[project].description`.
 2. **`src/opendv/__init__.py`:** Update `__version__` (`src/opendv/cli/export_contracts.py` imports `CLI_SPEC_VERSION` directly from `opendv.__version__`, and `apps/opendv-website/src/lib/version.ts` reads `[project].version` dynamically from `pyproject.toml`).
@@ -33,7 +33,7 @@ Keep every version surface in lockstep so [`tests/docs/test_version_parity.py`](
    - `uv run python scripts/generate_cli_reference.py`
 8. **Optional Release Announcement Blog Post & `vX.Y.Z` Release Notes Extraction:**
    - Add a `category: "Releases"` (`lifecycle: "point-in-time"`) post under `apps/opendv-website/content/blog/<slug>.md` and register it in `apps/opendv-website/src/data/blog-data.ts` with `openDvVersion: "vX.Y.Z"` (must match PEP-440 tag format and satisfy `<= resolveOpenDvVersion()`).
-   - `.github/workflows/release.yml` extracts the matching `## [X.Y.Z]` section verbatim from [`CHANGELOG.md`](../../CHANGELOG.md) into the `release-notes` artifact (appending compare and `docs/ENGINEERING_CHANGELOG.md` links) so non-product commits never leak into the GitHub Release body.
+   - `.github/workflows/workflow.yml` builds `web/` static assets, packages `open-dv-py` (wheel + sdist with static assets and bundled `tiktoken` `cl100k_base` BPE), extracts the matching `## [X.Y.Z]` section verbatim from [`CHANGELOG.md`](../../CHANGELOG.md) into `release-notes`, publishes the GitHub Release, and publishes `open-dv-py` to PyPI via OIDC Trusted Publishing (`environment: pypi`).
 
 ## 3. Pre-Merge Verification
 
@@ -55,7 +55,7 @@ bun test apps/opendv-website/tests
    git push origin vX.Y.Z
    ```
    *(Baseline initial release tag after merging the V2 website refactor PR is `v2.0.0`.)*
-2. Confirm [`.github/workflows/release.yml`](../../.github/workflows/release.yml) finishes both `verify-and-build` and `publish-release` jobs cleanly and check the published GitHub Release:
+2. Confirm [`.github/workflows/workflow.yml`](../../.github/workflows/workflow.yml) finishes `verify-and-build`, `publish-release`, and `publish-pypi` (`pypi` OIDC) cleanly and verify both the GitHub Release and PyPI (`pip install open-dv-py`):
    ```bash
    gh release view vX.Y.Z
    ```

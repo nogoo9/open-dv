@@ -1,0 +1,350 @@
+# Tagged software/platform releases and PyPI OIDC publishing (src/opendv/, web/, schemas/v2/).
+# PyPI Trusted Publisher: Project=open-dv-py, Repository=nogoo9/open-dv, Workflow=workflow.yml, Environment=pypi.
+# Website-only updates (apps/opendv-website/) deploy via pages.yml without version bumps or tags.
+name: Release & Publish open-dv-py
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions: {}
+
+jobs:
+  verify-and-build:
+    name: Verify Release & Build Wheel/SDist
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout tagged commit
+        uses: actions/checkout@v4
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.3.13"
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          version: "0.11.11"
+          enable-cache: true
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Validate tag matches PEP-440 & pyproject.toml
+        shell: bash
+        run: |
+          set -euo pipefail
+          TAG="${GITHUB_REF_NAME}"
+          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+((a|b|rc)[0-9]+)?$ ]]; then
+            echo "Invalid PEP-440 release tag: $TAG" >&2
+            exit 1
+          fi
+          PY_VER="$(python -c "import tomllib; print(tomllib.load(open('pyproject.toml','rb'))['project']['version'])")"
+          if [[ "$TAG" != "v${PY_VER}" ]]; then
+            echo "Tag $TAG does not match pyproject.toml version v${PY_VER}" >&2
+            exit 1
+          fi
+          {
+            echo "TAG=${TAG}"
+            echo "PY_VER=${PY_VER}"
+          } >> "$GITHUB_ENV"
+
+      - name: Verify uv lockfile & install dev environment
+        run: |
+          uv lock --check
+          uv sync --locked --group dev
+
+      - name: Verify contracts, CLI reference & docs parity
+        run: |
+          uv run python -m opendv.cli.export_contracts --check
+          uv run python scripts/generate_cli_reference.py
+          git diff --exit-code docs/16-cli-reference.md
+          uv run pytest tests/docs/ -v
+
+      - name: Install JS workspaces & test website before wheel build
+        run: |
+          bun install --cwd web --frozen-lockfile
+          bun install --cwd apps/opendv-website --frozen-lockfile
+          bun test apps/opendv-website/tests
+
+      - name: Build Web Workbench static assets
+        run: bun run --cwd web build
+
+      - name: Build & verify wheel + sdist in isolated venvs
+        shell: bash
+        run: |
+          set -euo pipefail
+          DIST_DIR="$RUNNER_TEMP/release-dist"
+          rm -rf "$DIST_DIR" && mkdir -p "$DIST_DIR"
+          uv build --out-dir "$DIST_DIR"
+          WHL="$(ls "$DIST_DIR"/open_dv_py-*.whl | head -n 1)"
+          SDIST="$(ls "$DIST_DIR"/open_dv_py-*.tar.gz | head -n 1)"
+          uv run --no-sync python - "$WHL" "$SDIST" <<'PY'
+          import hashlib
+          import sys
+          import tarfile
+          import zipfile
+
+          expected_sha = "223921b76ee99bde995b7ff738513eef100fb51d18c93597a113bcffe865b2a7"
+          bpe_rel = "opendv/_tiktoken_data/9b5ad71b2ce5302211f9c61530b329a4922fc6a4"
+
+          with zipfile.ZipFile(sys.argv[1]) as zf:
+              names = set(zf.namelist())
+              assert "opendv/api/static/index.html" in names, "Missing web static index.html in wheel"
+              assert "opendv/api/static/assets/tokens.css" in names, "Missing tokens.css in wheel"
+              assert "opendv/api/static/assets/elk-worker.js" in names, "Missing elk-worker.js in wheel"
+              assert "opendv/api/static/assets/guide/intro.json" in names, "Missing intro.json in wheel"
+              assert "opendv/api/static/assets/guide/whitepaper.json" in names, "Missing whitepaper.json in wheel"
+              js_bundles = [n for n in names if n.startswith("opendv/api/static/assets/") and n.endswith(".js")]
+              assert len(js_bundles) >= 2, f"Expected compiled JS chunks in wheel, got {js_bundles}"
+              fonts = [n for n in names if n.startswith("opendv/api/static/assets/fonts/") and n.endswith(".woff2")]
+              assert len(fonts) == 4, f"Expected 4 woff2 fonts in wheel, got {fonts}"
+              assert bpe_rel in names, f"Missing {bpe_rel} in wheel"
+              assert hashlib.sha256(zf.read(bpe_rel)).hexdigest() == expected_sha, "Wheel tiktoken BPE SHA-256 mismatch"
+              assert "opendv/grounding/kernel/iso_codes.json" in names, "Missing iso_codes.json in wheel"
+              assert "opendv/grounding/providers/fibo/fibo-core-pack.json" in names, "Missing fibo-core-pack.json in wheel"
+              assert "opendv/grounding/providers/fibo/fibo_calibration.json" in names, "Missing fibo_calibration.json in wheel"
+              assert "opendv/grounding/providers/glossary/example_glossary.yaml" in names, "Missing example_glossary.yaml in wheel"
+              assert "opendv/agents/packs/dv2-modeling-guide.md" in names, "Missing dv2-modeling-guide.md in wheel"
+              packs = [n for n in names if n.startswith("opendv/agents/packs/") and n.endswith("/SKILL.md")]
+              assert len(packs) == 6, f"Expected 6 SKILL.md packs, got {len(packs)}: {packs}"
+              for skill in ("data-vault-2-modeling", "opendv-modeling", "opendv-grounding", "opendv-parsing"):
+                  assert f"opendv/skills/{skill}/SKILL.md" in names, f"Missing opendv/skills/{skill}/SKILL.md in wheel"
+              for rel in ("cli-spec.json", "error-codes.json", "openapi.json", "baseline-digests.json", "matchers/bm25_fibo_v1.json"):
+                  assert f"opendv/schemas/v2/{rel}" in names, f"Missing opendv/schemas/v2/{rel} in wheel"
+
+          with tarfile.open(sys.argv[2], "r:gz") as tf:
+              tnames = set(tf.getnames())
+              assert any(n.endswith("/src/opendv/api/static/index.html") for n in tnames), "Missing web static index.html in sdist"
+              assert any(n.endswith("/src/opendv/_tiktoken_data/9b5ad71b2ce5302211f9c61530b329a4922fc6a4") for n in tnames), "Missing tiktoken BPE in sdist"
+              assert any(n.endswith("/.agents/skills/data-vault-2-modeling/SKILL.md") for n in tnames), "Missing skill in sdist"
+              assert any(n.endswith("/schemas/v2/openapi.json") for n in tnames), "Missing schemas/v2 in sdist"
+          PY
+
+          WHEEL_CHECK="$RUNNER_TEMP/release-venv-check"
+          rm -rf "$WHEEL_CHECK" && mkdir -p "$WHEEL_CHECK"
+          uv venv "$WHEEL_CHECK/venv" --python 3.12
+          VENV_BIN="$WHEEL_CHECK/venv/bin"
+          VENV_PY="$VENV_BIN/python"
+          uv pip install --python "$VENV_PY" "$WHL"
+          (
+            cd "$WHEEL_CHECK"
+            export PATH="$VENV_BIN:$PATH"
+            export OPENDV_HOME="$WHEEL_CHECK/opendv_home"
+            export XDG_STATE_HOME="$WHEEL_CHECK/state"
+            export TIKTOKEN_CACHE_DIR="$WHEEL_CHECK/empty_tiktoken_cache"
+            mkdir -p "$TIKTOKEN_CACHE_DIR"
+            opendv --help >/dev/null
+            opendv --json doctor | python -c "import json, sys; d = json.load(sys.stdin); assert d['ok'] is True"
+            opendv --json agents list | python -c "import json, sys; d = json.load(sys.stdin); assert d['ok'] is True and len(d['data']) == 6"
+            opendv --json skills list | python -c "import json, sys; d = json.load(sys.stdin); assert d['ok'] is True and len(d['data']) == 4"
+            opendv --json model spec --part preferences | python -c "import json, sys; d = json.load(sys.stdin); assert d['ok'] is True and 'preferences' in d['data']"
+            python - <<'PY'
+          import json
+          import re
+          import socket
+          import subprocess
+          import sys
+          import time
+          from pathlib import Path
+
+          import httpx
+          import opendv
+          from opendv._tiktoken import (
+              count_cl100k_tokens,
+              load_bundled_cl100k_encoding,
+              resolve_cl100k_encoding,
+          )
+          from opendv.grounding.providers.fibo import FiboKnowledgeSource
+          from opendv.grounding.providers.fibo.loader import FiboReferenceOntologyLoader
+          from opendv.grounding.providers.glossary import GlossaryKnowledgeSource
+
+          p = Path(opendv.__file__).parent
+          assert (p / "api/static/index.html").is_file()
+          assert (p / "_tiktoken_data/9b5ad71b2ce5302211f9c61530b329a4922fc6a4").is_file()
+          assert (p / "grounding/kernel/iso_codes.json").is_file()
+          assert (p / "grounding/providers/fibo/fibo-core-pack.json").is_file()
+          assert (p / "grounding/providers/fibo/fibo_calibration.json").is_file()
+          assert (p / "grounding/providers/glossary/example_glossary.yaml").is_file()
+          assert (p / "schemas/v2/openapi.json").is_file()
+          assert FiboKnowledgeSource().calibration_params is not None
+          assert len(FiboReferenceOntologyLoader().search_candidates("Legal Entity", limit=1)) == 1
+          assert GlossaryKnowledgeSource().metadata.source_id == "glossary"
+
+          def _fail(_name: str):
+              raise OSError("offline test")
+
+          enc = resolve_cl100k_encoding(primary_loader=_fail)
+          bundled = load_bundled_cl100k_encoding()
+          assert enc.encode("Data Vault 2.0") == bundled.encode("Data Vault 2.0")
+          assert count_cl100k_tokens("Data Vault 2.0") > 0
+
+          with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+              sock.bind(("127.0.0.1", 0))
+              serve_port = int(sock.getsockname()[1])
+
+          proc = subprocess.Popen(
+              [sys.executable, "-m", "opendv.cli.main", "serve", "--host", "127.0.0.1", "--port", str(serve_port)],
+              stdout=subprocess.PIPE,
+              stderr=subprocess.PIPE,
+          )
+          try:
+              base = f"http://127.0.0.1:{serve_port}"
+              deadline = time.monotonic() + 25.0
+              while time.monotonic() < deadline:
+                  try:
+                      r = httpx.get(f"{base}/api/v1/health", timeout=2.0)
+                      if r.status_code == 200:
+                          break
+                  except httpx.HTTPError:
+                      time.sleep(0.3)
+              else:
+                  raise RuntimeError("opendv serve failed to become healthy in time")
+
+              html_resp = httpx.get(f"{base}/", timeout=5.0)
+              assert html_resp.status_code == 200 and '<div id="root">' in html_resp.text
+              css_resp = httpx.get(f"{base}/assets/tokens.css", timeout=5.0)
+              assert css_resp.status_code == 200 and len(css_resp.content) > 100
+              guide_resp = httpx.get(f"{base}/assets/guide/intro.json", timeout=5.0)
+              assert guide_resp.status_code == 200
+              js_match = re.search(r'/assets/[^"\']+\.js', html_resp.text)
+              assert js_match is not None, "Missing script src in served index.html"
+              js_resp = httpx.get(f"{base}{js_match.group(0)}", timeout=5.0)
+              assert js_resp.status_code == 200 and len(js_resp.content) > 100
+              doc_resp = httpx.get(f"{base}/api/v1/system/doctor", timeout=5.0)
+              assert doc_resp.status_code == 200 and isinstance(json.loads(doc_resp.text), dict)
+          finally:
+              proc.terminate()
+              proc.wait(timeout=10)
+          print("WHEEL_SERVE_AND_TIKTOKEN_OK")
+          PY
+          )
+          rm -rf "$WHEEL_CHECK"
+
+      - name: Extract product-scoped release notes from CHANGELOG.md
+        shell: bash
+        run: |
+          set -euo pipefail
+          NOTES_DIR="$RUNNER_TEMP/release-notes"
+          rm -rf "$NOTES_DIR" && mkdir -p "$NOTES_DIR"
+          python - <<'PY' > "$NOTES_DIR/release-notes.md"
+          import os
+          import re
+          from pathlib import Path
+
+          py_ver = os.environ["PY_VER"]
+          tag = os.environ["TAG"]
+          repo = os.environ["GITHUB_REPOSITORY"]
+          text = Path("CHANGELOG.md").read_text(encoding="utf-8")
+
+          heading_re = re.compile(
+              r"^## \[" + re.escape(py_ver) + r"\](?:\s+-\s+\d{4}-\d{2}-\d{2})?\s*$",
+              re.MULTILINE,
+          )
+          match = heading_re.search(text)
+          if match is None:
+              raise SystemExit(f"CHANGELOG.md missing section for version {py_ver}")
+
+          any_section_re = re.compile(r"^## \[([^\]]+)\].*$", re.MULTILINE)
+          next_match = any_section_re.search(text, match.end())
+          body = (
+              text[match.end() : next_match.start()]
+              if next_match is not None
+              else text[match.end() :]
+          ).strip()
+          if not body:
+              raise SystemExit(f"CHANGELOG.md section [{py_ver}] is empty")
+
+          lines = [body, "", "---", ""]
+          lines.append(
+              f"- **Engineering & Website Changelog:** [docs/ENGINEERING_CHANGELOG.md](https://github.com/{repo}/blob/{tag}/docs/ENGINEERING_CHANGELOG.md)"
+          )
+          if next_match is not None:
+              prev_ver = next_match.group(1)
+              if prev_ver != "Unreleased":
+                  lines.append(
+                      f"- **Full Changelog:** https://github.com/{repo}/compare/v{prev_ver}...{tag}"
+                  )
+          print("\n".join(lines))
+          PY
+
+      - name: Upload built release distributions
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-dist
+          path: ${{ runner.temp }}/release-dist
+          if-no-files-found: error
+
+      - name: Upload extracted release notes
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-notes
+          path: ${{ runner.temp }}/release-notes
+          if-no-files-found: error
+
+  publish-release:
+    name: Publish GitHub Release
+    needs: verify-and-build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download verified distributions
+        uses: actions/download-artifact@v4
+        with:
+          name: release-dist
+          path: release-dist
+
+      - name: Download extracted release notes
+        uses: actions/download-artifact@v4
+        with:
+          name: release-notes
+          path: release-notes
+
+      - name: Create GitHub Release (idempotent)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          TAG="${GITHUB_REF_NAME}"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Release $TAG already exists; skipping creation."
+            exit 0
+          fi
+          EXTRA_FLAGS=()
+          if [[ "$TAG" =~ (a|b|rc)[0-9]+$ ]]; then
+            EXTRA_FLAGS+=("--prerelease")
+          fi
+          gh release create "$TAG" release-dist/* \
+            --verify-tag \
+            --notes-file release-notes/release-notes.md \
+            "${EXTRA_FLAGS[@]}"
+
+  publish-pypi:
+    name: Publish open-dv-py to PyPI
+    needs: [verify-and-build, publish-release]
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/p/open-dv-py
+    permissions:
+      id-token: write
+    steps:
+      - name: Download verified distributions
+        uses: actions/download-artifact@v4
+        with:
+          name: release-dist
+          path: dist
+
+      - name: Publish distributions to PyPI via Trusted Publishing (OIDC)
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          packages-dir: dist
+          skip-existing: true

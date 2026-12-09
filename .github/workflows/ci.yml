@@ -94,12 +94,15 @@ jobs:
           WHEEL_DIR="$RUNNER_TEMP/opendv_wheel_check"
           rm -rf "$WHEEL_DIR" && mkdir -p "$WHEEL_DIR"
           uv build --wheel --out-dir "$WHEEL_DIR"
-          WHL="$(ls "$WHEEL_DIR"/opendv-*.whl | head -n 1)"
+          WHL="$(ls "$WHEEL_DIR"/open_dv_py-*.whl | head -n 1)"
           uv run --no-sync python - "$WHL" <<'PY'
           import sys, zipfile
           with zipfile.ZipFile(sys.argv[1]) as zf:
               names = set(zf.namelist())
           assert "opendv/api/static/index.html" in names, "Missing web static index.html in wheel"
+          assert "opendv/api/static/assets/tokens.css" in names, "Missing tokens.css in wheel"
+          assert "opendv/api/static/assets/guide/intro.json" in names, "Missing intro.json in wheel"
+          assert "opendv/_tiktoken_data/9b5ad71b2ce5302211f9c61530b329a4922fc6a4" in names, "Missing bundled tiktoken BPE in wheel"
           assert "opendv/grounding/kernel/iso_codes.json" in names, "Missing iso_codes.json in wheel"
           assert "opendv/grounding/providers/fibo/fibo-core-pack.json" in names, "Missing fibo-core-pack.json in wheel"
           assert "opendv/grounding/providers/fibo/fibo_calibration.json" in names, "Missing fibo_calibration.json in wheel"
@@ -134,7 +137,40 @@ jobs:
             opendv --json skills list | python -c "import json, sys; d = json.load(sys.stdin); assert d['ok'] is True and len(d['data']) == 4"
             opendv --json model spec --part preferences | python -c "import json, sys; d = json.load(sys.stdin); assert d['ok'] is True and 'preferences' in d['data']"
             opendv --json model spec --part skill | python -c "import json, sys; d = json.load(sys.stdin); assert d['ok'] is True and d['data']['skill_name'] == 'data-vault-2-modeling' and d['data']['skill_markdown']"
-            python -c "from pathlib import Path; import opendv; from opendv.grounding.providers.fibo import FiboKnowledgeSource; from opendv.grounding.providers.fibo.loader import FiboReferenceOntologyLoader; from opendv.grounding.providers.glossary import GlossaryKnowledgeSource; p = Path(opendv.__file__).parent; assert (p / 'api/static/index.html').is_file(); assert (p / 'grounding/kernel/iso_codes.json').is_file(); assert (p / 'grounding/providers/fibo/fibo-core-pack.json').is_file(); assert (p / 'grounding/providers/fibo/fibo_calibration.json').is_file(); assert (p / 'grounding/providers/glossary/example_glossary.yaml').is_file(); assert (p / 'schemas/v2/openapi.json').is_file(); assert FiboKnowledgeSource().calibration_params is not None; assert len(FiboReferenceOntologyLoader().search_candidates('Legal Entity', limit=1)) == 1; assert GlossaryKnowledgeSource().metadata.source_id == 'glossary'; print('WHEEL_OK')"
+            python -c "from pathlib import Path; import opendv; from opendv._tiktoken import resolve_cl100k_encoding; from opendv.grounding.providers.fibo import FiboKnowledgeSource; from opendv.grounding.providers.fibo.loader import FiboReferenceOntologyLoader; from opendv.grounding.providers.glossary import GlossaryKnowledgeSource; p = Path(opendv.__file__).parent; assert (p / 'api/static/index.html').is_file(); assert (p / '_tiktoken_data/9b5ad71b2ce5302211f9c61530b329a4922fc6a4').is_file(); assert resolve_cl100k_encoding(primary_loader=lambda _n: (_ for _ in ()).throw(OSError('offline'))).encode('test'); assert (p / 'grounding/kernel/iso_codes.json').is_file(); assert (p / 'grounding/providers/fibo/fibo-core-pack.json').is_file(); assert (p / 'grounding/providers/fibo/fibo_calibration.json').is_file(); assert (p / 'grounding/providers/glossary/example_glossary.yaml').is_file(); assert (p / 'schemas/v2/openapi.json').is_file(); assert FiboKnowledgeSource().calibration_params is not None; assert len(FiboReferenceOntologyLoader().search_candidates('Legal Entity', limit=1)) == 1; assert GlossaryKnowledgeSource().metadata.source_id == 'glossary'; print('WHEEL_OK')"
+            python - <<'PY'
+          import socket
+          import subprocess
+          import sys
+          import time
+          import httpx
+
+          with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+              sock.bind(("127.0.0.1", 0))
+              serve_port = int(sock.getsockname()[1])
+
+          proc = subprocess.Popen(
+              [sys.executable, "-m", "opendv.cli.main", "serve", "--host", "127.0.0.1", "--port", str(serve_port)],
+              stdout=subprocess.PIPE,
+              stderr=subprocess.PIPE,
+          )
+          try:
+              base = f"http://127.0.0.1:{serve_port}"
+              for _ in range(50):
+                  try:
+                      if httpx.get(f"{base}/api/v1/health", timeout=1.0).status_code == 200:
+                          break
+                  except httpx.HTTPError:
+                      time.sleep(0.3)
+              else:
+                  raise RuntimeError("opendv serve failed")
+              h = httpx.get(f"{base}/", timeout=5.0)
+              assert h.status_code == 200 and '<div id="root">' in h.text
+              assert httpx.get(f"{base}/assets/tokens.css", timeout=5.0).status_code == 200
+          finally:
+              proc.terminate()
+              proc.wait(timeout=10)
+          PY
           )
           rm -rf "$WHEEL_DIR"
 
