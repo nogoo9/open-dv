@@ -13,6 +13,7 @@ import { MilestoneNarratorBar } from "../components/MilestoneNarratorBar";
 import { ModelingStrategyDialog } from "../components/ModelingStrategyDialog";
 import { RemediationList } from "../components/RemediationList";
 import { SampleRowProofTab } from "../components/SampleRowProofTab";
+import { TermHint } from "../components/TermHint";
 import { VaultDecisionsTab } from "../components/VaultDecisionsTab";
 import { VaultFragilityTab } from "../components/VaultFragilityTab";
 import { VaultHoldCardsSection } from "../components/VaultHoldCardsSection";
@@ -199,31 +200,42 @@ export function VaultModelPage() {
 			<div className="row-between" style={{ flexWrap: "wrap", gap: 10 }}>
 				<div>
 					<h1 className="h1-serif">Stage 3 · Vault Model &amp; Proof</h1>
-					<p className="wb-sub">
-						Wave:{" "}
-						<span className="mono">
-							{proj.open_wave_id ?? proj.latest_sealed_wave_id ?? "wave-1"}
-						</span>{" "}
-						· Vault IR:{" "}
-						<span className="mono">
-							{proj.active_vault_ir_rev_id ?? "Not built"}
+					<p className="wb-sub term-label">
+						<span>
+							Wave:{" "}
+							<span className="mono">
+								{proj.open_wave_id ?? proj.latest_sealed_wave_id ?? "wave-1"}
+							</span>
 						</span>
+						<TermHint term="wave" />
+						<span>
+							· Vault IR:{" "}
+							<span className="mono">
+								{proj.active_vault_ir_rev_id ?? "Not built"}
+							</span>
+						</span>
+						<TermHint term="vault_ir" />
 					</p>
 				</div>
 				<div className="row" style={{ flexWrap: "wrap", gap: 6 }}>
-					<select
-						className="select"
-						style={{ maxWidth: 150 }}
-						aria-label="Build Policy"
-						value={activeRunPolicy}
-						onChange={(e) => setActiveRunPolicy(e.target.value as CegarPolicy)}
-					>
-						{POLICIES.map((pol) => (
-							<option key={pol} value={pol}>
-								{CEGAR_POLICY_DEFAULTS[pol].label}
-							</option>
-						))}
-					</select>
+					<span className="term-label">
+						<select
+							className="select"
+							style={{ maxWidth: 150 }}
+							aria-label="Build Policy"
+							value={activeRunPolicy}
+							onChange={(e) =>
+								setActiveRunPolicy(e.target.value as CegarPolicy)
+							}
+						>
+							{POLICIES.map((pol) => (
+								<option key={pol} value={pol}>
+									{CEGAR_POLICY_DEFAULTS[pol].label}
+								</option>
+							))}
+						</select>
+						<TermHint term="build_policy" />
+					</span>
 					<button
 						type="button"
 						className="btn btn-sm"
@@ -258,9 +270,12 @@ export function VaultModelPage() {
 			{isStale && (
 				<output className="banner banner-warn row-between">
 					<span>
-						<strong>Open wave is stale — Vault rebuild required</strong> (
-						{(freshness?.stale_reasons ?? []).join(", ") || "upstream drift"}).
-						Decisions or inputs changed since the last build; inline rule
+						<span className="term-label">
+							<strong>Open wave is stale — Vault rebuild required</strong>
+							<TermHint term="stale_wave" />
+						</span>{" "}
+						({(freshness?.stale_reasons ?? []).join(", ") || "upstream drift"}
+						). Decisions or inputs changed since the last build; inline rule
 						waivers are disabled until you rebuild the Vault.
 					</span>
 					<button

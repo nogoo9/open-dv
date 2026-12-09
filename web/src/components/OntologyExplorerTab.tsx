@@ -17,6 +17,7 @@ import {
 } from "./ConceptAttributeInspector";
 import { FocusedConceptGraphPanel } from "./ConnectedConceptsPanel";
 import { EvidencePreviewPane } from "./EvidencePreviewPane";
+import { TermHint } from "./TermHint";
 import { YamlCodeEditor } from "./YamlCodeEditor";
 import { buildConceptNameMap } from "./ontologyEvidenceHelpers";
 import { formatReviewFlagLabel } from "./ontologyQueueHelpers";
@@ -439,7 +440,14 @@ export function OntologyExplorerTab({
 							{tab === "bindings" && (
 								<div className="stack-md">
 									<div className="stack-xs">
-										<strong className="text-sm">Structured Bindings</strong>
+										<strong className="text-sm term-label">
+											Structured Bindings
+											<TermHint term="table_binding" />
+										</strong>
+										<span className="text-xs text-muted">
+											Maps columns from your attached source tables to this
+											business concept.
+										</span>
 										{(detail.table_bindings ?? []).length === 0 ? (
 											<p className="text-sm text-muted">
 												No structured bindings.

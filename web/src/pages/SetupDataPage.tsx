@@ -27,6 +27,7 @@ import { Stage1CatalogTab } from "../components/Stage1CatalogTab";
 import { Stage1JobQueuePanel } from "../components/Stage1JobQueuePanel";
 import { Stage1PreviewPanel } from "../components/Stage1PreviewPanel";
 import { Stage1SourcesTab } from "../components/Stage1SourcesTab";
+import { TermHint } from "../components/TermHint";
 import {
 	estimateTokenCount,
 	parseAppRoute,
@@ -328,9 +329,13 @@ export function SetupDataPage() {
 
 			{locked && (
 				<output className="callout-amber">
-					<strong>Project Locked (Active Run):</strong> A Stage 2 or Stage 3 run
-					currently holds the project lease. Stage 1 uploads, detach, and local
-					OCR actions are disabled until the active run completes.
+					<span className="term-label">
+						<strong>Project Locked (Active Run):</strong>
+						<TermHint term="project_lease" />
+					</span>{" "}
+					A Stage 2 or Stage 3 run currently holds the project lease. Stage 1
+					uploads, detach, and local OCR actions are disabled until the active
+					run completes.
 				</output>
 			)}
 
@@ -355,7 +360,10 @@ export function SetupDataPage() {
 			)}
 
 			<section className="panel stack-sm">
-				<h2 className="h2-serif">Domain Mode &amp; Business Context</h2>
+				<h2 className="h2-serif term-label">
+					Domain Mode &amp; Business Context
+					<TermHint term="domain_mode" />
+				</h2>
 				<div className="grid-3">
 					{DOMAIN_MODES.map(([mode, title, desc]) => {
 						const active = proj.settings_snapshot.domain_mode === mode;
@@ -420,9 +428,12 @@ export function SetupDataPage() {
 
 				<div className="field-col">
 					<div className="row-between">
-						<label htmlFor="hints-box" className="field-label">
-							Business Context Hints (PII-checked, fed fenced into Stage 2)
-						</label>
+						<span className="term-label">
+							<label htmlFor="hints-box" className="field-label">
+								Business Context Hints (PII-checked, fed fenced into Stage 2)
+							</label>
+							<TermHint term="business_context_hints" />
+						</span>
 						<span className={`pill mono ${overBudget ? "pill-err" : ""}`}>
 							{tokenCount} / 1,500 tokens
 						</span>

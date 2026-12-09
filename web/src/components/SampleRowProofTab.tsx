@@ -2,6 +2,7 @@ import { useState } from "react";
 import { api, parseProblemDetails } from "../api/client";
 import type { ProblemDetails, SampleProofResp } from "../api/openapi";
 import { useProjectStore } from "../store/projectStore";
+import { TermHint } from "./TermHint";
 
 export interface SampleRowProofTabProps {
 	projectId: string;
@@ -57,7 +58,10 @@ export function SampleRowProofTab({
 		<div className="stack-md">
 			<form className="panel stack-sm" onSubmit={(e) => void executeProof(e)}>
 				<div className="row-between" style={{ flexWrap: "wrap", gap: 8 }}>
-					<h2 className="h2-serif">Bounded :memory: DuckDB Sample-Row Proof</h2>
+					<h2 className="h2-serif term-label">
+						Bounded :memory: DuckDB Sample-Row Proof
+						<TermHint term="sample_row_proof" />
+					</h2>
 					<div className="row">
 						<select
 							className="select"
@@ -111,10 +115,13 @@ export function SampleRowProofTab({
 						</button>
 					</div>
 				</div>
-				<p className="text-xs text-muted" style={{ margin: 0 }}>
-					Isolated 128 MB :memory: DuckDB slice (≤ 20 tables, ≤ 15 rows/table,
-					10s timeout). Shows -1 Unknown / -2 Error Zero-Keys, Ghost seeds, and{" "}
-					&lt;MASKED_PII&gt;.
+				<p className="text-xs text-muted term-label" style={{ margin: 0 }}>
+					<span>
+						Isolated 128 MB :memory: DuckDB slice (≤ 20 tables, ≤ 15 rows/table,
+						10s timeout). Shows -1 Unknown / -2 Error Zero-Keys, Ghost seeds,
+						and &lt;MASKED_PII&gt;.
+					</span>
+					<TermHint term="zero_keys_and_ghosts" />
 				</p>
 			</form>
 

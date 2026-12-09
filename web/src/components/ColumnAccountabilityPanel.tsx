@@ -18,6 +18,7 @@ import type {
 } from "../api/openapi";
 import { useProjectStore } from "../store/projectStore";
 import { ColumnAccountabilitySections } from "./ColumnAccountabilitySections";
+import { TermHint } from "./TermHint";
 import {
 	autoPrependStagedConcept,
 	buildManualBindOps,
@@ -511,8 +512,9 @@ export function ColumnAccountabilityPanel({
 			<div className="drawer-panel">
 				<div className="row-between">
 					<div>
-						<h2 id={titleId} className="dialog-title">
+						<h2 id={titleId} className="dialog-title term-label">
 							Column Coverage &amp; Exclusions
+							<TermHint term="column_coverage" />
 						</h2>
 						<p className="wb-sub">
 							Every active source column must be mapped to a concept or

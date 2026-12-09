@@ -4,6 +4,7 @@ import type {
 	OntologyConceptSummary,
 } from "../api/openapi";
 import { ColumnAccountabilityRowActions } from "./ColumnAccountabilityRowActions";
+import { TermHint } from "./TermHint";
 import {
 	colEntryKey,
 	colPairKey,
@@ -104,8 +105,9 @@ export function ColumnAccountabilitySections({
 
 			<section className="card-subtle stack-sm">
 				<div className="row-between">
-					<h3 style={{ margin: 0, fontSize: 15 }}>
+					<h3 className="term-label" style={{ margin: 0, fontSize: 15 }}>
 						Suggested System Exclusion ({suggestedEntries.length})
+						<TermHint term="steward_exclusion" />
 					</h3>
 					<button
 						type="button"
@@ -243,8 +245,9 @@ export function ColumnAccountabilitySections({
 
 			{confirmedEntries.length > 0 && (
 				<section className="card-subtle stack-sm">
-					<h3 style={{ margin: 0, fontSize: 15 }}>
+					<h3 className="term-label" style={{ margin: 0, fontSize: 15 }}>
 						Steward Excluded ({confirmedEntries.length})
+						<TermHint term="steward_exclusion" />
 					</h3>
 					<div className="stack-xs">
 						{confirmedEntries.map((e) => {

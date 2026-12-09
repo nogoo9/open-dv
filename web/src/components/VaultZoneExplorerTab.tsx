@@ -15,6 +15,7 @@ import {
 	BipartiteGraphCanvas,
 	type BipartiteNodeKind,
 } from "./BipartiteGraphCanvas";
+import { TermHint } from "./TermHint";
 
 export interface VaultZoneExplorerTabProps {
 	projectId: string;
@@ -218,6 +219,7 @@ export function VaultZoneExplorerTab({
 					>
 						Current Wave Changes Only
 					</button>
+					<TermHint term="zones" />
 				</div>
 
 				<div className="row" style={{ gap: 6 }}>
@@ -270,7 +272,12 @@ export function VaultZoneExplorerTab({
 									<thead>
 										<tr>
 											<th>Entity</th>
-											<th>Zone / Role</th>
+											<th>
+												<span className="term-label">
+													Zone / Role
+													<TermHint term="dv_roles" />
+												</span>
+											</th>
 											<th>Cols</th>
 											<th>Tags</th>
 										</tr>

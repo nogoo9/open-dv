@@ -19,6 +19,7 @@ import {
 	DraftGlossaryPanel,
 	HoldQuestionCard,
 } from "../components/Step4HoldPanels";
+import { TermHint } from "../components/TermHint";
 import {
 	countUnsavedOntologyEdits,
 	createInitialOntologyState,
@@ -268,33 +269,44 @@ export function BusinessConceptsPage() {
 			<div className="row-between" style={{ flexWrap: "wrap", gap: 10 }}>
 				<div>
 					<h1 className="h1-serif">Stage 2 · Business Concepts</h1>
-					<p className="wb-sub">
-						Ontology:{" "}
-						<span className="mono">
-							{proj.active_ontology_rev_id ?? "Genesis v0.0.0"}
-						</span>{" "}
-						· Mode: {proj.settings_snapshot.domain_mode}
+					<p className="wb-sub term-label">
+						<span>
+							Ontology:{" "}
+							<span className="mono">
+								{proj.active_ontology_rev_id ?? "Genesis v0.0.0"}
+							</span>
+						</span>
+						<TermHint
+							term={proj.active_ontology_rev_id ? "ontology" : "genesis"}
+						/>
+						<span>· Mode: {proj.settings_snapshot.domain_mode}</span>
 					</p>
 				</div>
 				<div className="row">
-					<button
-						type="button"
-						className="btn btn-sm"
-						onClick={() => setAccountabilityDrawerOpen(true)}
-					>
-						Column Coverage
-						{ontologyState.confirmedExclusions.length > 0
-							? ` (${ontologyState.confirmedExclusions.length} excl.)`
-							: ""}
-					</button>
-					{proj.settings_snapshot.domain_mode === "fibo" && (
+					<div className="term-label">
 						<button
 							type="button"
 							className="btn btn-sm"
-							onClick={() => setFiboOpen(true)}
+							onClick={() => setAccountabilityDrawerOpen(true)}
 						>
-							Ask FIBO
+							Column Coverage
+							{ontologyState.confirmedExclusions.length > 0
+								? ` (${ontologyState.confirmedExclusions.length} excl.)`
+								: ""}
 						</button>
+						<TermHint term="column_coverage" />
+					</div>
+					{proj.settings_snapshot.domain_mode === "fibo" && (
+						<div className="term-label">
+							<button
+								type="button"
+								className="btn btn-sm"
+								onClick={() => setFiboOpen(true)}
+							>
+								Ask FIBO
+							</button>
+							<TermHint term="fibo" />
+						</div>
 					)}
 					<button
 						type="button"

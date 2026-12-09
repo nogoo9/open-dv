@@ -11,6 +11,7 @@ import {
 	type WaveRecord,
 } from "../api/openapi";
 import { TargetDdlPanel } from "../components/TargetDdlPanel";
+import { TermHint } from "../components/TermHint";
 import { WaveSealBar } from "../components/WaveSealBar";
 import { useProjectStore } from "../store/projectStore";
 import { resolveCertifiedWaveId } from "../store/selectors";
@@ -261,21 +262,27 @@ export function CompileExportPage() {
 							))}
 						</select>
 					</label>
-					<label className="radio-row text-sm">
-						<input
-							type="checkbox"
-							checked={verifyRt}
-							onChange={(e) => setVerifyRt(e.target.checked)}
-						/>
-						<span>verify_runtime</span>
-					</label>
-					<button
-						type="button"
-						className="btn btn-secondary"
-						onClick={() => openExportModal(null)}
-					>
-						Export .opendv.zip
-					</button>
+					<div className="term-label">
+						<label className="radio-row text-sm">
+							<input
+								type="checkbox"
+								checked={verifyRt}
+								onChange={(e) => setVerifyRt(e.target.checked)}
+							/>
+							<span>verify_runtime</span>
+						</label>
+						<TermHint term="verify_runtime" />
+					</div>
+					<div className="term-label">
+						<button
+							type="button"
+							className="btn btn-secondary"
+							onClick={() => openExportModal(null)}
+						>
+							Export .opendv.zip
+						</button>
+						<TermHint term="opendv_bundle" />
+					</div>
 				</div>
 			</div>
 
@@ -355,10 +362,11 @@ export function CompileExportPage() {
 
 			<div className="card stack-sm">
 				<div className="row-between" style={{ flexWrap: "wrap", gap: 8 }}>
-					<h2 className="h2-serif">
+					<h2 className="h2-serif term-label">
 						11 Storage &amp; Format Targets (
 						{manifests.filter((m) => m.last_compiled_wave != null).length}/11
 						compiled)
+						<TermHint term="verification_tier" />
 					</h2>
 					<div className="row">
 						<button
@@ -440,14 +448,17 @@ export function CompileExportPage() {
 							<span className="pill mono">{selMetaId}</span>
 						</div>
 						<div className="row">
-							<button
-								type="button"
-								className="btn btn-secondary"
-								disabled={locked || !selMeta?.supports_migrate}
-								onClick={() => void runMigrate(false)}
-							>
-								Materialize Target
-							</button>
+							<div className="term-label">
+								<button
+									type="button"
+									className="btn btn-secondary"
+									disabled={locked || !selMeta?.supports_migrate}
+									onClick={() => void runMigrate(false)}
+								>
+									Materialize Target
+								</button>
+								<TermHint term="materialize_target" />
+							</div>
 							<button
 								type="button"
 								className="btn btn-secondary"

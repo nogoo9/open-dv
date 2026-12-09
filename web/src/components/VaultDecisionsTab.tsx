@@ -7,6 +7,7 @@ import type {
 	ProjectModelingDecision,
 } from "../api/openapi";
 import { useProjectStore } from "../store/projectStore";
+import { TermHint } from "./TermHint";
 
 export interface VaultDecisionsTabProps {
 	projectId: string;
@@ -269,8 +270,9 @@ export function VaultDecisionsTab({
 						))}
 					</div>
 					<div className="row" style={{ gap: 10 }}>
-						<span className="text-sm mono">
+						<span className="text-sm mono term-label">
 							{usedTokens.toLocaleString()} / {tokenCap.toLocaleString()} tokens
+							<TermHint term="prompt_budget" />
 						</span>
 						<progress
 							aria-label="Decision prompt token budget"

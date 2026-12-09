@@ -1278,3 +1278,88 @@ mark.cite-mark {
 	color: var(--body-strong);
 	margin: 0;
 }
+
+.term-label {
+	display: inline-flex;
+	align-items: center;
+	gap: 5px;
+}
+.term-hint-wrap {
+	position: relative;
+	display: inline-flex;
+	align-items: center;
+}
+.term-hint-btn {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 17px;
+	height: 17px;
+	min-height: 17px;
+	padding: 0;
+	border-radius: 999px;
+	border: 1px solid var(--hairline-strong);
+	background: var(--surface-soft);
+	color: var(--muted);
+	font: 600 11px / 1 var(--font-sans);
+	flex-shrink: 0;
+	vertical-align: middle;
+	--interest-delay-start: 0.15s;
+	/* biome-ignore lint/correctness/noUnknownProperty: CSS Interest Invoker property */
+	interest-delay-start: var(--interest-delay-start);
+	--interest-delay-end: 0.1s;
+	/* biome-ignore lint/correctness/noUnknownProperty: CSS Interest Invoker property */
+	interest-delay-end: var(--interest-delay-end);
+}
+.term-hint-btn:hover,
+.term-hint-btn:focus-visible {
+	border-color: var(--primary-active);
+	color: var(--ink);
+	background: var(--canvas);
+}
+.term-hint-popover {
+	max-width: 300px;
+	background: var(--canvas);
+	color: var(--ink);
+	border: 1px solid var(--hairline-strong);
+	border-radius: var(--radius-md);
+	padding: 8px 10px;
+	box-shadow: 0 6px 20px rgba(20, 20, 19, 0.12);
+	font: 400 12px / 1.45 var(--font-sans);
+	white-space: normal;
+	text-align: left;
+	z-index: 40;
+}
+.term-hint-title {
+	display: block;
+	font-weight: 600;
+	color: var(--ink);
+	margin-bottom: 2px;
+}
+[popover].term-hint-popover:is(:popover-open, .\:popover-open) {
+	display: block;
+}
+@supports not selector(:popover-open) {
+	.term-hint-popover[data-fallback-open="false"] {
+		display: none;
+	}
+	.term-hint-popover[data-fallback-open="true"] {
+		display: block;
+		position: absolute;
+		top: calc(100% + 4px);
+		left: 0;
+		width: max-content;
+		max-width: 280px;
+	}
+}
+/* biome-ignore lint/correctness/noUnknownProperty: CSS Anchor Positioning feature query */
+@supports (position-area: block-end) {
+	.term-hint-popover[popover] {
+		inset: auto;
+		margin: 4px 0 0 0;
+		/* biome-ignore lint/correctness/noUnknownProperty: CSS Anchor Positioning property */
+		position-area: block-end span-inline-end;
+		/* biome-ignore lint/correctness/noUnknownProperty: CSS Anchor Positioning property */
+		position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
+	}
+}

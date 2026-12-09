@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api } from "../api/client";
 import type { WaveRecord } from "../api/openapi";
+import { TermHint } from "../components/TermHint";
 import { useProjectStore } from "../store/projectStore";
 
 export function ProjectHubPage() {
@@ -64,8 +65,9 @@ export function ProjectHubPage() {
 						<span>·</span>
 						<span>Mode: {proj.settings_snapshot.domain_mode}</span>
 						<span>·</span>
-						<span className="mono">
+						<span className="term-label mono">
 							Open Wave: {proj.open_wave_id ?? "None (all sealed)"}
+							<TermHint term="wave" />
 						</span>
 						<span>·</span>
 						<span className="mono">
@@ -81,6 +83,7 @@ export function ProjectHubPage() {
 								: "Fresh"
 							: "Pre-Vault"}
 					</span>
+					{stale && <TermHint term="stale_wave" />}
 					<button
 						type="button"
 						className="btn btn-primary btn-sm"
@@ -117,8 +120,11 @@ export function ProjectHubPage() {
 				<article className="panel stack-sm">
 					<div className="row-between">
 						<h2 className="h2-serif">2. Business Concepts</h2>
-						<span className="pill mono">
-							Ont: {proj.active_ontology_rev_id ?? "Genesis"}
+						<span className="term-label">
+							<span className="pill mono">
+								Ont: {proj.active_ontology_rev_id ?? "Genesis"}
+							</span>
+							<TermHint term="ontology" />
 						</span>
 					</div>
 					<p className="text-sm text-muted" style={{ margin: 0 }}>
@@ -138,7 +144,10 @@ export function ProjectHubPage() {
 
 				<article className="panel stack-sm">
 					<div className="row-between">
-						<h2 className="h2-serif">3. Vault Model & Proof</h2>
+						<h2 className="h2-serif term-label">
+							3. Vault Model &amp; Proof
+							<TermHint term="vault_ir" />
+						</h2>
 						<span className={`pill ${stale ? "pill-warn" : "pill-sal"}`}>
 							{vaultStatus?.certification_status ??
 								(proj.active_vault_ir_rev_id ? "Ready" : "Not Built")}
@@ -182,7 +191,10 @@ export function ProjectHubPage() {
 
 			<section className="panel stack-sm">
 				<div className="row-between">
-					<h2 className="h2-serif">Release Waves ({waves.length})</h2>
+					<h2 className="h2-serif term-label">
+						Release Waves ({waves.length})
+						<TermHint term="wave" />
+					</h2>
 					{vaultStatus && (vaultStatus.waived_rules?.length ?? 0) > 0 && (
 						<span className="pill pill-warn">
 							{vaultStatus.waived_rules?.length} waived anti-patterns

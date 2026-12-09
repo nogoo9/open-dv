@@ -11,6 +11,7 @@ import {
 	useProjectStore,
 } from "../store/projectStore";
 import { ConnectedConceptsPanel } from "./ConnectedConceptsPanel";
+import { TermHint } from "./TermHint";
 import {
 	describeGroundingPath,
 	formatGroundingPathLabel,
@@ -425,15 +426,21 @@ export function ConceptAttributeInspector({
 					<span className="pill pill-sal">Single Business Key</span>
 				) : null}
 				{detail.summary.bkcc && (
-					<span
-						className="pill"
-						title="Business Key Collision Code (BKCC): namespaces identical business keys across independent source systems."
-					>
-						Collision Scope (BKCC): {detail.summary.bkcc}
+					<span className="term-label">
+						<span
+							className="pill"
+							title="Business Key Collision Code (BKCC): namespaces identical business keys across independent source systems."
+						>
+							Collision Scope (BKCC): {detail.summary.bkcc}
+						</span>
+						<TermHint term="bkcc" />
 					</span>
 				)}
-				<span className="pill" title={detail.summary.key_tier}>
-					{formatKeyTierLabel(detail.summary.key_tier)}
+				<span className="term-label">
+					<span className="pill" title={detail.summary.key_tier}>
+						{formatKeyTierLabel(detail.summary.key_tier)}
+					</span>
+					<TermHint term="key_tier" />
 				</span>
 				{(detail.summary.review_flags ?? []).map((flag) => (
 					<span key={flag} className="pill pill-warn">
@@ -475,7 +482,12 @@ export function ConceptAttributeInspector({
 							<tr>
 								<th>Attribute</th>
 								<th>Type</th>
-								<th>Source Bindings</th>
+								<th>
+									<span className="term-label">
+										Source Bindings
+										<TermHint term="table_binding" />
+									</span>
+								</th>
 								<th>Description &amp; Flags</th>
 							</tr>
 						</thead>

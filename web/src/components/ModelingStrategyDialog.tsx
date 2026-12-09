@@ -7,6 +7,7 @@ import type {
 	ProjectState,
 } from "../api/openapi";
 import { RemediationList } from "./RemediationList";
+import { TermHint } from "./TermHint";
 
 export interface ModelingStrategyDialogProps {
 	open: boolean;
@@ -136,10 +137,14 @@ export function ModelingStrategyDialog({
 				)}
 
 				<div className="grid-2">
-					<label className="field-col">
-						<span className="field-label">Multi-Source Hub Strategy</span>
+					<div className="field-col">
+						<span className="term-label">
+							<span className="field-label">Multi-Source Hub Strategy</span>
+							<TermHint term="multi_source_hub" />
+						</span>
 						<select
 							className="select"
+							aria-label="Multi-Source Hub Strategy"
 							value={prefs.multi_source_hub_strategy}
 							onChange={(e) =>
 								setPrefs((p) => ({
@@ -156,12 +161,16 @@ export function ModelingStrategyDialog({
 								Companion Hub + Same-As Link
 							</option>
 						</select>
-					</label>
+					</div>
 
-					<label className="field-col">
-						<span className="field-label">Low-Cardinality Strategy</span>
+					<div className="field-col">
+						<span className="term-label">
+							<span className="field-label">Low-Cardinality Strategy</span>
+							<TermHint term="low_cardinality" />
+						</span>
 						<select
 							className="select"
+							aria-label="Low-Cardinality Strategy"
 							value={prefs.low_cardinality_strategy}
 							onChange={(e) =>
 								setPrefs((p) => ({
@@ -176,12 +185,16 @@ export function ModelingStrategyDialog({
 							</option>
 							<option value="keep_in_satellite">Keep inside Satellite</option>
 						</select>
-					</label>
+					</div>
 
-					<label className="field-col">
-						<span className="field-label">Link Cardinality</span>
+					<div className="field-col">
+						<span className="term-label">
+							<span className="field-label">Link Cardinality</span>
+							<TermHint term="link_cardinality" />
+						</span>
 						<select
 							className="select"
+							aria-label="Link Cardinality"
 							value={prefs.link_cardinality_strategy}
 							onChange={(e) =>
 								setPrefs((p) => ({
@@ -198,12 +211,16 @@ export function ModelingStrategyDialog({
 								Allow Transactional Links
 							</option>
 						</select>
-					</label>
+					</div>
 
-					<label className="field-col">
-						<span className="field-label">Effectivity Satellite (ESAT)</span>
+					<div className="field-col">
+						<span className="term-label">
+							<span className="field-label">Effectivity Satellite (ESAT)</span>
+							<TermHint term="esat" />
+						</span>
 						<select
 							className="select"
+							aria-label="Effectivity Satellite (ESAT)"
 							value={prefs.esat_on_mutable_links}
 							onChange={(e) =>
 								setPrefs((p) => ({
@@ -221,12 +238,16 @@ export function ModelingStrategyDialog({
 							</option>
 							<option value="off">Off</option>
 						</select>
-					</label>
+					</div>
 
-					<label className="field-col">
-						<span className="field-label">Surrogate Key Policy</span>
+					<div className="field-col">
+						<span className="term-label">
+							<span className="field-label">Surrogate Key Policy</span>
+							<TermHint term="surrogate_key_policy" />
+						</span>
 						<select
 							className="select"
+							aria-label="Surrogate Key Policy"
 							value={prefs.surrogate_key_strategy}
 							onChange={(e) =>
 								setPrefs((p) => ({
@@ -243,7 +264,7 @@ export function ModelingStrategyDialog({
 								Allow with BKCC annotation
 							</option>
 						</select>
-					</label>
+					</div>
 
 					<label className="field-col">
 						<span className="field-label">Ambiguity Clarification</span>
@@ -289,7 +310,10 @@ export function ModelingStrategyDialog({
 
 				<div className="card-subtle stack-xs">
 					<div className="row-between">
-						<strong className="text-sm">Downgraded V6b Anti-Patterns</strong>
+						<strong className="text-sm term-label">
+							Downgraded V6b Anti-Patterns
+							<TermHint term="v6b_blocks" />
+						</strong>
 						{strictLock && (
 							<span className="pill pill-warn">Locked under Strict policy</span>
 						)}

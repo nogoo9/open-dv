@@ -6,6 +6,7 @@ import type {
 	VaultScorecardResp,
 } from "../api/openapi";
 import { useProjectStore } from "../store/projectStore";
+import { TermHint } from "./TermHint";
 
 export interface VaultScorecardTabProps {
 	projectId: string;
@@ -212,7 +213,12 @@ export function VaultScorecardTab({
 						<thead>
 							<tr>
 								<th>Rule</th>
-								<th>Gate</th>
+								<th>
+									<span className="term-label">
+										Gate
+										<TermHint term="scorecard_gates" />
+									</span>
+								</th>
 								<th>Status</th>
 								<th>Detail</th>
 								<th>Action</th>

@@ -16,6 +16,7 @@ import {
 } from "./ConnectedConceptsPanel";
 import { EvidencePreviewPane } from "./EvidencePreviewPane";
 import { ExtractedEvidenceTentativeSection } from "./ExtractedEvidenceTentativeSection";
+import { TermHint } from "./TermHint";
 import {
 	describeGroundingPath,
 	formatOpSummary,
@@ -138,8 +139,9 @@ export function ExtractedEvidenceInspectorPane({
 						</p>
 
 						<div className="stack-xs">
-							<strong className="text-xs text-muted">
+							<strong className="text-xs text-muted term-label">
 								Matched Source Table / Column Bindings
+								<TermHint term="table_binding" />
 							</strong>
 							{shownBindings.length === 0 ? (
 								<span className="text-sm text-muted">
@@ -181,8 +183,9 @@ export function ExtractedEvidenceInspectorPane({
 						)}
 
 						<div className="stack-xs">
-							<strong className="text-xs text-muted">
+							<strong className="text-xs text-muted term-label">
 								Proposed Extraction Operations
+								<TermHint term="staged_ops" />
 							</strong>
 							{(selectedDetail.staged_ops ?? []).length === 0 ? (
 								<span className="text-sm text-muted">
@@ -204,7 +207,10 @@ export function ExtractedEvidenceInspectorPane({
 						</div>
 
 						<div className="stack-xs">
-							<strong className="text-xs text-muted">Grounding Metadata</strong>
+							<strong className="text-xs text-muted term-label">
+								Grounding Metadata
+								<TermHint term="grounding" />
+							</strong>
 							<div className="row gap-sm" style={{ flexWrap: "wrap" }}>
 								{groundingInfo && (
 									<span
@@ -215,8 +221,11 @@ export function ExtractedEvidenceInspectorPane({
 									</span>
 								)}
 								{selectedDetail.bm25_score != null && (
-									<span className="pill mono">
-										BM25: {selectedDetail.bm25_score.toFixed(3)}
+									<span className="term-label">
+										<span className="pill mono">
+											BM25: {selectedDetail.bm25_score.toFixed(3)}
+										</span>
+										<TermHint term="bm25" />
 									</span>
 								)}
 								{(selectedDetail.external_mappings ?? []).map((m) => (
