@@ -41,7 +41,14 @@ Test doubles are permitted **strictly at external IO, OS/environment, unavailabl
 ### 2.3 Hygiene & Maintainability Limits
 - **Keep test files cohesive:** Split or parametrize via shared data tables when any single test file approaches `1,500` LOC (do not duplicate near-identical tests per target dialect or per scenario).
 - **Helper budget:** Respect the `< 5,000` `cl100k_base` token ceiling enforced on [`tests/conftest.py`](../../tests/conftest.py) and `tests/helpers/` by [`tests/architecture/test_module_token_budget.py`](../../tests/architecture/test_module_token_budget.py).
-- **Zero-skip offline gate:** Tests collected under `-m "not live_provider"` must never dynamically skip at runtime; mark genuinely live-LLM tests `@pytest.mark.live_provider`.
+- **Zero-skip offline gate:** Tests collected under `-m "not live_provider"` must never dynamically skip at runtime; mark genuinely live-LLM tests under `tests/live/` with `@pytest.mark.live_provider` plus one tier marker (`live_smoke`, `live_e2e`, or `live_parity`). Orphan `@pytest.mark.live_agy` / `OPENDV_LIVE_AGY` skip guards are forbidden.
+
+### 2.4 Three-Tier Situational Live Suite (`tests/live/`)
+Every live test lives in `tests/live/`, carries `@pytest.mark.live_provider` plus one tier marker, and uses `tests/live/_harnesses.py` (supporting `agy`, `claude-cli`, `claude` SDK, and `gemini` SDK without host OS keyring):
+
+- **`live_smoke`** (`tests/live/test_live_smoke.py`, `agy` default, `< 3` min): Fast pre-push sanity (2 tests: Tier-2 probe + Step-4 MCP roundtrip; 1-table `public_am` REST/CLI/SSE/DuckDB/stdio MCP + secret canary + `opendv skills list`).
+- **`live_e2e`** (`tests/live/test_live_e2e_journeys.py`, `agy` default): 5 journeys (`L-J1`..`L-J5`) covering Stage 1–3 governance (`MODELING_DECISION`, `/preview`, interrupts, Wave 2), Northwind accountability + tentative `r8`, Stage 1 upload/OCR queue + Gate V4, Mode-1 external agent + bundled `skills export`, and 71-table AdventureWorks sharding (`L-J5` gated by `@pytest.mark.slow`).
+- **`live_parity`** (`tests/live/test_live_harness_parity.py`, 2 unparametrized async tests `P-1` & `P-2`): Resolves harnesses at **test-execution time** (never at collection time) via `resolve_parity_harnesses()`. When `OPENDV_PARITY_HARNESSES` is unset, auto-detects configured harnesses across `agy`, `claude-cli`, `claude`, and `gemini` (requiring `>= 2` configured, failing fast with `--extra sdk` / credential remediation rather than skipping). When `OPENDV_PARITY_HARNESSES` is explicitly set (e.g. `agy,claude-cli,claude,gemini`), fails fast on any missing binary, `--extra sdk` package, or credential.
 
 ---
 
@@ -66,10 +73,15 @@ uv run pytest tests/ -m "not live_provider" -o addopts="" -q -rs
 uv run pytest tests/ -m "not live_provider" --cov=src/opendv --cov-branch --cov-report=json:cov.json -o addopts="" -q
 uvx --with pytest-randomly pytest tests/<component>/ -o addopts="" -q -rs
 
-# 5. Frontend & live-provider opt-in checks
+# 5. Frontend & live-provider opt-in checks (situational tiers under tests/live/)
 bun run --cwd web test
 bun test apps/opendv-website/tests
-uv run pytest tests/ -m live_provider -v
+uv run pytest tests/live/ -m live_smoke -v                          # Tier 1 (<3 min, agy default)
+uv run pytest tests/live/ -m "live_e2e and not slow" -v             # Tier 2 pre-release (L-J1..L-J4)
+uv run pytest tests/live/ -m live_e2e -v                            # Tier 2 full incl. @slow L-J5
+uv sync --group dev --extra sdk
+uv run pytest tests/live/ -m live_parity -v                         # Tier 3 auto-detect (>=2 harnesses)
+# Or explicit matrix: $env:OPENDV_PARITY_HARNESSES = 'agy,claude-cli,claude,gemini'; uv run pytest tests/live/ -m live_parity -v
 ```
 
 ### Linux / macOS (POSIX)
@@ -89,9 +101,14 @@ uv run pytest tests/ -m "not live_provider" -o addopts="" -q -rs
 uv run pytest tests/ -m "not live_provider" --cov=src/opendv --cov-branch --cov-report=json:cov.json -o addopts="" -q
 uvx --with pytest-randomly pytest tests/<component>/ -o addopts="" -q -rs
 
-# 5. Frontend & live-provider opt-in checks
+# 5. Frontend & live-provider opt-in checks (situational tiers under tests/live/)
 bun run --cwd web test && bun test apps/opendv-website/tests
-uv run pytest tests/ -m live_provider -v
+uv run pytest tests/live/ -m live_smoke -v                          # Tier 1 (<3 min, agy default)
+uv run pytest tests/live/ -m "live_e2e and not slow" -v             # Tier 2 pre-release (L-J1..L-J4)
+uv run pytest tests/live/ -m live_e2e -v                            # Tier 2 full incl. @slow L-J5
+uv sync --group dev --extra sdk
+uv run pytest tests/live/ -m live_parity -v                         # Tier 3 auto-detect (>=2 harnesses)
+# Or explicit matrix: OPENDV_PARITY_HARNESSES=agy,claude-cli,claude,gemini uv run pytest tests/live/ -m live_parity -v
 ```
 
 ---
