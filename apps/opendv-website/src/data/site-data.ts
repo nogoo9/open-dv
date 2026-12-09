@@ -2,7 +2,11 @@ import {
 	type VersionLookupOptions,
 	resolveOpenDvVersion,
 } from "../lib/version";
-import type { QuickStartModeTab, StorageTargetSpec } from "./diagram-schema";
+import type {
+	QuickStartModeTab,
+	StorageTargetSpec,
+	WhatsNewCard,
+} from "./diagram-schema";
 import dialectSamples from "./fixtures/dialect-sql-samples.json";
 import type {
 	DialectTabSample,
@@ -52,7 +56,7 @@ export const DOC_REFS: readonly DocRef[] = [
 		label: "V2 Workbench UI Design",
 		path: "designs/v2-workbench-ui-design.md",
 		topic:
-			"7-Step Guided ⇄ Observatory Workbench, Budget Meter, DV Schema Explorer, Run Explorer & WCAG AA tokens",
+			"4-Stage Guided ⇄ Observatory Workbench, Budget Meter, DV Schema Explorer, Run Explorer & WCAG AA tokens",
 	},
 	{
 		id: "docs/29",
@@ -98,22 +102,52 @@ export const PRIMARY_NAV_LINKS: readonly NavLinkSpec[] = [
 	{ label: "About", target: SITE_ROUTES.about, routeKey: "about" },
 ];
 
+export const WHATS_NEW_CARDS: readonly WhatsNewCard[] = [
+	{
+		id: "whats-new-v2-1-0",
+		badge: "v2.1.0 Release",
+		title: "What's New in v2.1.0",
+		summary:
+			"Stage 1 async upload & OCR queue, Stage 2 100% column accountability, Stage 3 live progress & Decisions, and bundled agent skills.",
+		href: "/blog/",
+		ctaLabel: "Read Release Notes →",
+	},
+	{
+		id: "current-architecture",
+		badge: "Architecture",
+		title: "Current System Architecture",
+		summary:
+			"5-layer Python core, 4-stage Workbench-to-pipeline mapping, 97 CLI subcommands across 14 entries, and Data Vault 2.0 invariants.",
+		href: "/blog/dv2-agent-reference-guide/",
+		ctaLabel: "Explore Architecture & Guide →",
+	},
+	{
+		id: "agentic-dv2-series",
+		badge: "3-Part Series",
+		title: "Agentic DV 2.0 Modeling (3-Part Series)",
+		summary:
+			"Trace one 5-table dataset from profiling and human holds through deterministic codemods, DuckDB proofs, and Wave-2 evolution.",
+		href: "/blog/agentic-modeling-context-and-synthesis/",
+		ctaLabel: "Read Part 1 →",
+	},
+];
+
 export const WHY_FAILURE_MODES: readonly FailureModeCard[] = [
 	{
 		id: "collision",
 		title: "1. Silent Key Collisions Across Files",
 		symptom:
-			"Holdings cik (asset manager) and Security Master cik (issuer) share one column name.",
+			"Two CSV or SQL feeds share a column name like id or cik that represents different business entities.",
 		impact:
-			"Naive SQL joins unrelated entities while custody rules buried inside PDFs go unapplied.",
+			"Naive SQL joins unrelated records while domain rules buried inside PDFs go unapplied.",
 	},
 	{
 		id: "overwrite",
 		title: "2. Overwritten Audit History & Fragile Alters",
 		symptom:
-			"UPDATE-in-place overwrites October NAV 216.28 with November restatement 245.00.",
+			"UPDATE-in-place overwrites prior snapshots and restated measurements.",
 		impact:
-			"Audit trails vanish and schema changes force risky ALTER TABLE lock windows.",
+			"Audit lineage vanishes and schema additions force risky ALTER TABLE lock windows.",
 	},
 	{
 		id: "boilerplate",
@@ -136,23 +170,23 @@ export const WHY_FAILURE_MODES: readonly FailureModeCard[] = [
 export const AGENTIC_PILLARS: readonly LifecyclePillar[] = [
 	{
 		id: "pillar-ontology",
-		title: "1. Infer Shared Meaning Before SQL",
+		title: "1. Reconcile Concepts Before SQL",
 		summary:
-			"Profile tables and policy PDFs locally, pause at Clarification Holds on ambiguous IDs, and lock Graph A.",
+			"Profile tables and PDFs locally, pause at Clarification Holds on ambiguous IDs, and enforce 100% column accountability.",
 		href: "#how-it-works",
 	},
 	{
 		id: "pillar-proof",
 		title: "2. AI Plans JSON; Firewall Proves SQL",
 		summary:
-			"Agents emit declarative Data Vault IR while symbolic checks and :memory: DuckDB prove every transformation.",
+			"Agents emit declarative Data Vault IR while symbolic checks and :memory: DuckDB prove every row and invariant.",
 		href: "#strategy",
 	},
 	{
 		id: "pillar-waves",
 		title: "3. Seal Waves & Evolve Additively",
 		summary:
-			"Freeze Wave 1 keys and onboard ESG, EU LEI, and restated NAV waves without ALTER IN-PLACE rewrites.",
+			"Freeze certified Wave 1 keys and onboard new feeds and restatements additively without ALTER IN-PLACE rewrites.",
 		href: "#resilience",
 	},
 ];
@@ -239,6 +273,16 @@ export const QUICKSTART_MODES: readonly QuickStartModeTab[] = [
 			"uv run opendv mcp serve",
 			"uv run opendv --json parse inspect data/public_am/am_custody_and_voting_guide.pdf",
 			"uv run opendv --json model verify --project am_demo",
+		],
+	},
+	{
+		id: "skills",
+		label: "Standalone Skills",
+		summary:
+			"Export the bundled data-vault-2-modeling and open-dv skills into external coding agents with zero project DB required.",
+		commands: [
+			"uv run opendv skills list",
+			"uv run opendv skills export --skill data-vault-2-modeling --target agents",
 		],
 	},
 ];

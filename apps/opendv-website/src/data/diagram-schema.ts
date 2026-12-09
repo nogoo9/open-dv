@@ -131,10 +131,19 @@ export interface StorageTargetSpec {
 }
 
 export interface QuickStartModeTab {
-	readonly id: "workbench" | "cli" | "mcp";
+	readonly id: "workbench" | "cli" | "mcp" | "skills";
 	readonly label: string;
 	readonly summary: string;
 	readonly commands: readonly string[];
+}
+
+export interface WhatsNewCard {
+	readonly id: string;
+	readonly badge: string;
+	readonly title: string;
+	readonly summary: string;
+	readonly href: string;
+	readonly ctaLabel: string;
 }
 
 export interface VideoChapterCue {
