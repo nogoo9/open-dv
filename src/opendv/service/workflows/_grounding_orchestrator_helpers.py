@@ -173,11 +173,19 @@ class ProjectionState:
             self.dl.append(od.AddAttribute(concept_uri=u, attribute=a))
         elif not (u in self.lhb and a.name in self.lhb[u]):
             excl = (
-                {"name"}
+                {"name", "synonyms", "source_citations"}
                 if (a.is_business_key and u not in self.lhb)
-                else {"name", "is_business_key"}
+                else {"name", "is_business_key", "synonyms", "source_citations"}
             )
             meta = a.model_dump(exclude=excl)
+            if meta.get("description") == "":
+                meta.pop("description", None)
+            if meta.get("is_pii") is False:
+                meta.pop("is_pii", None)
+            if a.synonyms:
+                meta["synonyms_add"] = list(a.synonyms)
+            if a.source_citations:
+                meta["source_citations_add"] = list(a.source_citations)
             self.dl.append(od.UpdateAttributeMetadata(concept_uri=u, attribute_name=a.name, **meta))
         if tid is not None and col_name is not None:
             self.bind(u, tid, col_name, attribute_name=a.name)

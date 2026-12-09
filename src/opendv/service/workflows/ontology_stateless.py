@@ -4,26 +4,19 @@ from __future__ import annotations
 
 import hashlib
 import json
-from collections.abc import Sequence
+from collections.abc import Collection, Mapping, Sequence
 from datetime import UTC, datetime
-from decimal import Decimal
 from pathlib import Path
 from typing import Any, Literal
 
 from opendv.agents.ports import AgentHarnessPort
 from opendv.grounding.providers.fibo.knowledge_source import FiboKnowledgeSource
-from opendv.grounding.providers.fibo.loader import FiboPackQueryAdapter
 from opendv.grounding.providers.glossary.knowledge_source import GlossaryKnowledgeSource
 from opendv.grounding.spi import KnowledgeSource
 from opendv.grounding.structured.engine import ColumnGroundingEngine
+from opendv.models.enrichment import EnrichmentDeltaBatch, StewardControlLevel
 from opendv.models.errors import ErrorCode, OpenDVError
-from opendv.models.grounding import (
-    ColumnEvidence,
-    GroundingPolicy,
-    GroundingRequest,
-    GroundingResponse,
-    InferredValueProfile,
-)
+from opendv.models.grounding import GroundingPolicy, GroundingRequest, GroundingResponse
 from opendv.models.grounding_ext import (
     CatalogDescriptionBundle,
     GlossaryDocument,
@@ -39,20 +32,12 @@ from opendv.models.grounding_packets import (
     RerankPacketBundle,
     RerankResultBundle,
 )
-from opendv.models.grounding_spi import (
-    BackendReasoningResult,
-    CalibrationParams,
-    KnowledgeItem,
-    KnowledgeSourceMetadata,
-    RecallHit,
-    TableReasoningContext,
-    TableRerankAssignment,
-    TableRerankResult,
-)
+from opendv.models.grounding_spi import TableRerankAssignment, TableRerankResult
 from opendv.models.json_hasher import sha256_jcs
 from opendv.models.modeling_preferences import PkContainmentOverlap
 from opendv.models.ontology import GraphAOntology
 from opendv.models.policy import STEP4_DEFAULT_BUDGET
+from opendv.models.project import EvolutionLockSpec
 from opendv.models.wire_dtos_vault import ProfileBundle
 from opendv.service.workflows._glossary_approval import (
     dump_glossary_yaml,
@@ -65,116 +50,14 @@ from opendv.service.workflows._grounding_orchestrator import (
     pack_multi_table_rerank_batches,
     unpack_batch_result_into_assignments,
 )
-from opendv.service.workflows._grounding_projection import (
-    GroundingProjectionResult,
-    project_grounding_to_deltas,
+from opendv.service.workflows._grounding_projection import GroundingProjectionResult
+from opendv.service.workflows.grounding_stateless import (
+    build_stateless_enrichment_packets,
+    project_stateless_ontology,
 )
-from opendv.service.workflows._ontology_deltas import compile_and_apply_deltas
-from opendv.service.workflows._ontology_rescore import ConceptMatcher
 from opendv.sources.grounding_adapter import profile_bundle_to_grounding_request
 
 _MAX_LOCAL_GLOSSARY_READ = 8 * 1024 * 1024 + 1
-
-
-class _ResponseBackedMatcher:
-    """Minimal KnowledgeSource adapter preserving calibrated GroundingResponse scores."""
-
-    def __init__(self, response: GroundingResponse) -> None:
-        self._meta = KnowledgeSourceMetadata(
-            source_id=response.knowledge_source_id,
-            version=response.knowledge_source_version,
-            sha256=response.knowledge_source_sha256,
-            anchor_entry_kinds=frozenset(),
-            origin_kind="reference_standard",
-        )
-        self._items: dict[str, KnowledgeItem] = {}
-        self._scores: dict[str, Decimal] = {}
-        for tbl in response.tables:
-            for anc in tbl.inferred_table_anchors:
-                self._items.setdefault(
-                    anc.entry_id,
-                    KnowledgeItem(
-                        entry_id=anc.entry_id,
-                        label=anc.label,
-                        entry_kind="glossary_term",
-                        definition=anc.label,
-                    ),
-                )
-                conf = anc.to_quantized_confidence()
-                if conf > self._scores.get(anc.entry_id, Decimal("0.0000")):
-                    self._scores[anc.entry_id] = conf
-            for col in tbl.columns:
-                for ch in col.choices:
-                    self._items.setdefault(
-                        ch.entry_id,
-                        KnowledgeItem(
-                            entry_id=ch.entry_id,
-                            label=ch.label,
-                            entry_kind=ch.entry_kind,
-                            definition=ch.label,
-                            semantic_context=ch.semantic_context,
-                        ),
-                    )
-                    conf = ch.to_quantized_confidence()
-                    if conf > self._scores.get(ch.entry_id, Decimal("0.0000")):
-                        self._scores[ch.entry_id] = conf
-
-    @property
-    def metadata(self) -> KnowledgeSourceMetadata:
-        return self._meta
-
-    @property
-    def calibration_params(self) -> CalibrationParams | None:
-        return None
-
-    def expand_query_terms(
-        self, tokens: Sequence[str], *, context_text: str | None = None
-    ) -> list[str]:
-        _ = context_text
-        return list(tokens)
-
-    def recall_by_text(
-        self, query: str, *, entry_kinds: Any = None, top_k: int = 25
-    ) -> list[RecallHit]:
-        _ = (query, entry_kinds, top_k)
-        return []
-
-    def match_values_or_mentions(
-        self,
-        surface_forms: Sequence[str],
-        *,
-        pii_tags: Sequence[str] = (),
-        context_hint: str | None = None,
-        structural_patterns: Any = None,
-    ) -> list[RecallHit]:
-        _ = (surface_forms, pii_tags, context_hint, structural_patterns)
-        return []
-
-    def get_item(self, entry_id: str) -> KnowledgeItem | None:
-        return self._items.get(entry_id)
-
-    def get_ancestors(self, entry_id: str, *, max_depth: int = 8) -> list[str]:
-        _ = (entry_id, max_depth)
-        return []
-
-    def evaluate_structured_candidates(
-        self,
-        column: ColumnEvidence,
-        profile: InferredValueProfile,
-        candidates: Sequence[RecallHit],
-        *,
-        table_context: TableReasoningContext | None = None,
-    ) -> list[BackendReasoningResult]:
-        _ = (column, profile, candidates, table_context)
-        return []
-
-    def score(self, query: str, entry_id: str) -> Decimal:
-        _ = query
-        return self._scores.get(entry_id, Decimal("0.0000"))
-
-    def vocabulary_terms(self) -> tuple[str, ...]:
-        """Return deduplicated surface terms exposed by the response items."""
-        return tuple(sorted({it.label for it in self._items.values() if it.label}))
 
 
 def spec_stateless(
@@ -423,6 +306,8 @@ async def ground_stateless(
     emit_rerank_packets: bool = False,
     rerank_results: RerankResultBundle | None = None,
     harness: AgentHarnessPort | None = None,
+    doc_paths: Sequence[str | Path] = (),
+    approved_scan_pages: Mapping[str, Collection[int]] | None = None,
 ) -> GroundingResponse | RerankPacketBundle:
     """Run Mode-1 stateless grounding, rerank-packet emission, or packet-resume finalization."""
     if emit_rerank_packets and rerank_results is not None:
@@ -499,69 +384,66 @@ async def ground_stateless(
             tkey: TableRerankResult(assignments=list(amap.values()))
             for tkey, amap in assignments_by_table.items()
         }
-        return engine.finalize(request, draft, rerank_results=final_rerank)
+        resp = engine.finalize(request, draft, rerank_results=final_rerank)
+    elif request.policy.mode == "deterministic_only" or harness is None:
+        resp = engine.ground(request)
+    else:
+        resp = await ground_columns_orchestrated(
+            request,
+            source=source,
+            harness=harness,
+            budget=STEP4_DEFAULT_BUDGET,
+        )
 
-    if request.policy.mode == "deterministic_only" or harness is None:
-        return engine.ground(request)
-    return await ground_columns_orchestrated(
-        request,
-        source=source,
-        harness=harness,
-        budget=STEP4_DEFAULT_BUDGET,
-    )
+    if doc_paths and isinstance(profile_or_request, ProfileBundle):
+        pkts, metrics = build_stateless_enrichment_packets(
+            profile_or_request,
+            resp,
+            doc_paths=doc_paths,
+            approved_scan_pages=approved_scan_pages,
+            source=source,
+        )
+        resp = resp.model_copy(
+            update={"enrichment_packets": pkts, "enrichment_metrics": metrics}
+        )
+    return resp
 
 
 def project_stateless(
-    response: GroundingResponse,
-    profile_bundle: ProfileBundle,
+    response: GroundingResponse | None = None,
+    profile_bundle: ProfileBundle | None = None,
     *,
     existing_ontology: GraphAOntology | None = None,
     glossary_bytes: bytes | None = None,
-    glossary_path: Path | None = None,
-    fibo_pack_path: Path | None = None,
+    glossary_path: str | Path | None = None,
+    fibo_pack_path: str | Path | None = None,
+    doc_paths: Sequence[str | Path] = (),
+    approved_scan_pages: Mapping[str, Collection[int]] | None = None,
+    enrichment_deltas: EnrichmentDeltaBatch | None = None,
+    steward_control: StewardControlLevel = "structural",
+    evolution_locks: Sequence[EvolutionLockSpec] = (),
 ) -> tuple[GraphAOntology, GroundingProjectionResult]:
-    """Project GroundingResponse + ProfileBundle into GraphAOntology without SQLite writes."""
-    table_profiles = [t for p in profile_bundle.profiles for t in p.tables]
-    overlaps = profile_bundle.pk_containment_overlaps or [
-        ov for p in profile_bundle.profiles for ov in p.pk_containment_overlaps
-    ]
-    table_id_map: dict[str, str] = {}
-    for t in table_profiles:
-        table_id_map[t.table_id] = t.table_id
-        table_id_map.setdefault(t.table_name, t.table_id)
-    base_ont = existing_ontology or GraphAOntology(
-        ontology_version="0.0.0",
-        domain_namespace="opendv",
-    )
-    proj_res = project_grounding_to_deltas(
-        response,
-        table_profiles=table_profiles,
-        existing_ontology=base_ont,
-        table_id_map=table_id_map,
-        receipts_by_id={},
-        containment_overlaps=overlaps,
-    )
-    matcher: ConceptMatcher
-    if (
-        glossary_bytes is not None
-        or glossary_path is not None
-        or response.knowledge_source_id != "fibo"
-    ):
-        matcher = _ResponseBackedMatcher(response)
-    else:
-        matcher = (
-            FiboPackQueryAdapter(pack_path=fibo_pack_path)
-            if fibo_pack_path is not None
-            else FiboPackQueryAdapter()
+    """Project GroundingResponse and/or EnrichmentDeltaBatch into GraphAOntology."""
+    if profile_bundle is None:
+        raise OpenDVError(
+            "profile_bundle is required for project_stateless.",
+            error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
         )
-    updated_ont = compile_and_apply_deltas(
-        base_ont,
-        proj_res.suggested_deltas,
-        actor="agent",
-        matcher=matcher,
-        profiles=profile_bundle.profiles,
+    g_path = Path(glossary_path) if glossary_path is not None else None
+    raw_glossary = _read_glossary_bytes(glossary_path=g_path, glossary_bytes=glossary_bytes)
+    return project_stateless_ontology(
+        response,
+        profile_bundle,
+        existing_ontology=existing_ontology,
+        raw_glossary_bytes=raw_glossary,
+        has_glossary=(glossary_bytes is not None or g_path is not None),
+        fibo_pack_path=Path(fibo_pack_path) if fibo_pack_path is not None else None,
+        doc_paths=doc_paths,
+        approved_scan_pages=approved_scan_pages,
+        enrichment_deltas=enrichment_deltas,
+        steward_control=steward_control,
+        evolution_locks=evolution_locks,
     )
-    return updated_ont, proj_res
 
 
 __all__ = [

@@ -13,6 +13,7 @@ from opendv.models.diagnostics import (
     HorizonCriticVerdict,
     StrictModel,
 )
+from opendv.models.enrichment import EnrichmentRiskTier
 from opendv.models.grounding_ext import GlossaryPatchOp
 from opendv.models.ontology import ColumnExclusionSpec, ExternalMapping
 from opendv.models.ontology_deltas import OntologyDelta
@@ -205,6 +206,8 @@ class ConceptAttrSpec(StrictModel):
     is_business_key: bool = False
     is_pii: bool = False
     description: str | None = None
+    synonyms: list[str] = Field(default_factory=list)
+    source_citations: list[DocumentCitationRef] = Field(default_factory=list)
     origin: Literal["committed", "staged"] = "committed"
 
     @field_validator("logical_type", mode="before")
@@ -227,6 +230,7 @@ class ConceptRelSpec(StrictModel):
     cardinality: str
     target_link: str
     direction: Literal["outgoing", "incoming"]
+    source_citations: list[DocumentCitationRef] = Field(default_factory=list)
 
 
 class TableBindingSpec(StrictModel):
@@ -269,6 +273,7 @@ class OntologyConceptSummary(StrictModel):
     code_count: int = Field(default=0, ge=0)
     review_flags: list[ReviewFlagKind] = Field(default_factory=list)
     pending_confirmation_count: int = Field(default=0, ge=0)
+    risk_tier: EnrichmentRiskTier | None = None
 
 
 class OntologyConceptsPageResp(StrictModel):

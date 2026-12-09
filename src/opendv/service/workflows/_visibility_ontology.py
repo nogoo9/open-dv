@@ -9,9 +9,11 @@ import yaml
 
 from opendv.grounding.providers.glossary.loader import load_glossary
 from opendv.models.diagnostics import DocumentCitationRef, ExternalMcpEvidenceRef
+from opendv.models.enrichment import EnrichmentRiskTier
 from opendv.models.errors import ErrorCode, OpenDVError
 from opendv.models.grounding_ext import GlossaryPatchOp
 from opendv.models.ontology import ExternalMapping
+from opendv.models.project_spi import ArtifactKind
 from opendv.models.wire_dtos_visibility import (
     ColumnAccountabilityResp,
     ConceptAttrSpec,
@@ -34,7 +36,7 @@ from opendv.service.workflows._glossary_approval import (
     dump_glossary_yaml,
 )
 from opendv.service.workflows._run_adapters import validate_project_id_or_error
-from opendv.service.workflows._staged_merge import dedupe_models
+from opendv.service.workflows._staged_merge import active_payloads, dedupe_models
 from opendv.service.workflows._visibility_accountability import (
     get_ontology_accountability as _get_ontology_accountability,
 )
@@ -73,14 +75,35 @@ from opendv.service.workflows._visibility_ontology_staged import (
 )
 
 
+def _doc_cits(raw: Any) -> list[DocumentCitationRef]:
+    return [DocumentCitationRef.model_validate(c) for c in (raw or ()) if isinstance(c, Mapping)]
+
+
+def _cand_risk_map(project_service: ProjectService, project_id: str) -> dict[str, str]:
+    return {
+        str(p.get("candidate_id") or ""): str(p.get("risk_tier") or "")
+        for p in active_payloads(project_service, project_id, ArtifactKind.STAGED_CANDIDATE)
+    }
+
+
+def _with_staged_risk(
+    s: OntologyConceptSummary, cand_rt: Mapping[str, str]
+) -> OntologyConceptSummary:
+    rt: EnrichmentRiskTier = (
+        "HIGH_STRUCTURAL"
+        if any(cand_rt.get(cid) == "HIGH_STRUCTURAL" for cid in s.candidate_ids)
+        else "LOW_DESCRIPTIVE"
+    )
+    return s.model_copy(update={"risk_tier": rt})
+
+
 def _locked_concept_hub_names(project_service: ProjectService, project_id: str) -> set[str]:
-    locks = active_evolution_locks_for_project(project_service, project_id)
-    locked: set[str] = set()
-    for lk in locks:
-        for hub_name in lk.locked_hub_bks:
-            locked.add(hub_name.lower())
-            locked.add(hub_name.lower().removeprefix("hub_"))
-    return locked
+    return {
+        s
+        for lk in active_evolution_locks_for_project(project_service, project_id)
+        for h in lk.locked_hub_bks
+        for s in (h.lower(), h.lower().removeprefix("hub_"))
+    }
 
 
 def get_ontology_glossary(project_service: ProjectService, project_id: str) -> OntologyGlossaryResp:
@@ -90,70 +113,41 @@ def get_ontology_glossary(project_service: ProjectService, project_id: str) -> O
     active = get_active_glossary(project_service, clean_pid)
     draft = get_staged_glossary_draft(project_service, clean_pid)
     patch = get_staged_glossary_patch(project_service, clean_pid)
+    p_patch = patch if patch and patch.approval_status == "PENDING_STEWARD_APPROVAL" else None
+    p_draft = draft if draft and draft.approval_status == "PENDING_STEWARD_APPROVAL" else None
 
-    pending_patch = (
-        patch if patch is not None and patch.approval_status == "PENDING_STEWARD_APPROVAL" else None
-    )
-    pending_draft = (
-        draft if draft is not None and draft.approval_status == "PENDING_STEWARD_APPROVAL" else None
-    )
-
-    draft_yaml: str | None = None
-    draft_sha: str | None = None
-    draft_kind: Literal["draft", "patch"] | None = None
-    draft_approval_status: Literal["PENDING_STEWARD_APPROVAL", "APPROVED", "REJECTED"] | None = (
-        None
-    )
-    patch_operations: list[GlossaryPatchOp] = []
-    draft_merged_preview_yaml: str | None = None
-
-    if pending_patch is not None:
-        draft_yaml = yaml.safe_dump(pending_patch.model_dump(mode="json"), sort_keys=False)
-        draft_sha = pending_patch.patch_sha256
-        draft_kind = "patch"
-        draft_approval_status = pending_patch.approval_status
-        patch_operations = list(pending_patch.operations)
+    draft_yaml = draft_sha = draft_kind = draft_approval_status = preview_yaml = None
+    patch_ops: list[GlossaryPatchOp] = []
+    if p_patch is not None:
+        draft_yaml = yaml.safe_dump(p_patch.model_dump(mode="json"), sort_keys=False)
+        draft_sha, draft_kind = p_patch.patch_sha256, "patch"
+        draft_approval_status = p_patch.approval_status
+        patch_ops = list(p_patch.operations)
         if active is not None:
             try:
-                base_loaded = load_glossary(glossary_text=active.yaml_text)
-                patched_doc = apply_glossary_patch_ops(
-                    base_loaded.document, pending_patch.operations
-                )
-                draft_merged_preview_yaml = dump_glossary_yaml(patched_doc)
+                base_doc = load_glossary(glossary_text=active.yaml_text).document
+                preview_yaml = dump_glossary_yaml(apply_glossary_patch_ops(base_doc, patch_ops))
             except (OpenDVError, ValueError):
-                draft_merged_preview_yaml = None
-    elif pending_draft is not None:
-        draft_yaml = pending_draft.draft_glossary_yaml
-        draft_sha = pending_draft.draft_sha256
-        draft_kind = "draft"
-        draft_approval_status = pending_draft.approval_status
+                preview_yaml = None
+    elif p_draft is not None:
+        draft_yaml, draft_sha = p_draft.draft_glossary_yaml, p_draft.draft_sha256
+        draft_kind, draft_approval_status = "draft", p_draft.approval_status
 
-    provenance: Literal["local_steward_pinned", "imported_unverified", "none"]
-    if active is not None:
-        status: Literal["ACTIVE", "DRAFT_PENDING", "EMPTY"] = (
-            "DRAFT_PENDING" if draft_yaml is not None else "ACTIVE"
-        )
-        provenance = active.provenance
-        active_yaml: str | None = active.yaml_text
-        active_sha: str | None = active.glossary_sha256
-    else:
-        status = "DRAFT_PENDING" if draft_yaml is not None else "EMPTY"
-        provenance = "none"
-        active_yaml = None
-        active_sha = None
-
+    status: Literal["ACTIVE", "DRAFT_PENDING", "EMPTY"] = (
+        "DRAFT_PENDING" if draft_yaml is not None else ("ACTIVE" if active is not None else "EMPTY")
+    )
     return OntologyGlossaryResp(
         freshness=freshness,
         status=status,
-        provenance=provenance,
-        active_yaml=active_yaml,
-        active_sha256=active_sha,
+        provenance=active.provenance if active is not None else "none",
+        active_yaml=active.yaml_text if active is not None else None,
+        active_sha256=active.glossary_sha256 if active is not None else None,
         draft_yaml=draft_yaml,
         draft_sha256=draft_sha,
-        draft_kind=draft_kind,
+        draft_kind=draft_kind,  # type: ignore[arg-type]
         draft_approval_status=draft_approval_status,
-        patch_operations=patch_operations,
-        draft_merged_preview_yaml=draft_merged_preview_yaml,
+        patch_operations=patch_ops,
+        draft_merged_preview_yaml=preview_yaml,
     )
 
 
@@ -168,9 +162,7 @@ def get_ontology_accountability(
 
 
 def _merge_committed_parts(
-    raw: Mapping[str, Any],
-    agg: StagedConceptAggregate | None,
-    rel_cands: Sequence[str] = (),
+    raw: Mapping[str, Any], agg: StagedConceptAggregate | None, rel_cands: Sequence[str] = ()
 ) -> tuple[
     list[ConceptAttrSpec],
     list[TableBindingSpec],
@@ -184,7 +176,15 @@ def _merge_committed_parts(
     def _maps(key: str) -> list[Mapping[str, Any]]:
         return [x for x in (raw.get(key) or ()) if isinstance(x, Mapping)]
 
-    c_attrs = [to_attr_spec(a, origin="committed") for a in _maps("attributes")]
+    c_attrs = [
+        to_attr_spec(a, origin="committed").model_copy(
+            update={
+                "synonyms": [str(s) for s in (a.get("synonyms") or ()) if s],
+                "source_citations": _doc_cits(a.get("source_citations")),
+            }
+        )
+        for a in _maps("attributes")
+    ]
     if agg and agg.attr_patches:
         c_attrs = [
             a.apply_patch(agg.attr_patches[a.name]) if a.name in agg.attr_patches else a
@@ -192,12 +192,10 @@ def _merge_committed_parts(
         ]
     attrs = merge_attr_specs(c_attrs, agg.attributes if agg else ())
     bindings = merge_bindings(
-        [to_binding_spec(tb) for tb in _maps("table_bindings")],
-        agg.table_bindings if agg else (),
+        [to_binding_spec(tb) for tb in _maps("table_bindings")], agg.table_bindings if agg else ()
     )
     citations = dedupe_models(
-        [DocumentCitationRef.model_validate(c) for c in _maps("source_citations")],
-        agg.source_citations if agg else [],
+        _doc_cits(raw.get("source_citations")), agg.source_citations if agg else []
     )
     ext_maps = merge_ext_mappings(
         [ExternalMapping.model_validate(m) for m in _maps("external_mappings")],
@@ -215,8 +213,9 @@ def _merge_committed_parts(
         if agg is not None and agg.description_overridden
         else str(raw.get("description") or raw.get("rationale") or "")
     )
-    cids = list(dict.fromkeys([*(agg.candidate_ids if agg else ()), *rel_cands]))
-    return attrs, bindings, citations, ext_maps, mcp_ev, syns, desc, cids
+    return attrs, bindings, citations, ext_maps, mcp_ev, syns, desc, list(
+        dict.fromkeys([*(agg.candidate_ids if agg else ()), *rel_cands])
+    )
 
 
 def _raw_to_concept_summary(
@@ -238,13 +237,13 @@ def _raw_to_concept_summary(
         if (agg is not None or staged_rels)
         else rel_count
     )
-    has_staged = bool(cids or agg is not None or staged_rels)
-    tier = (
-        map_confidence_tier(raw.get("grounding_path") or raw.get("status"))
-        if layer == "staged"
-        else None
-    )
     gp = (agg.grounding_path if agg else None) or (str(raw.get("grounding_path") or "") or None)
+    raw_rt = raw.get("risk_tier")
+    risk_tier: EnrichmentRiskTier | None = (
+        raw_rt
+        if layer == "staged" and raw_rt in ("LOW_DESCRIPTIVE", "HIGH_STRUCTURAL")
+        else ("LOW_DESCRIPTIVE" if layer == "staged" else None)
+    )
     return OntologyConceptSummary(
         concept_uri=uri,
         concept_name=name,
@@ -252,17 +251,22 @@ def _raw_to_concept_summary(
         layer=layer,
         grounding_source=derive_grounding_source_from_parts(exts, gp),
         source_origin=derive_source_origin(binds, cits),
-        confidence_tier=tier,
+        confidence_tier=(
+            map_confidence_tier(raw.get("grounding_path") or raw.get("status"))
+            if layer == "staged"
+            else None
+        ),
         key_tier=str(raw.get("key_authority_tier") or "TIER_2_ENTERPRISE_SOR"),
         bkcc=str(raw["bkcc_default"]) if raw.get("bkcc_default") else None,
         attr_count=len(attrs),
         rel_count=eff_rel_count,
         binding_count=len(binds) + len(cits),
         is_locked=is_concept_locked_uri(name, uri, locked_hubs),
-        has_staged_updates=has_staged,
+        has_staged_updates=bool(cids or agg is not None or staged_rels),
         candidate_ids=cids,
         review_flags=list(agg.review_flags) if agg else [],
         pending_confirmation_count=len(agg.tentative_items) if agg else 0,
+        risk_tier=risk_tier,
     )
 
 
@@ -287,13 +291,11 @@ def list_ontology_concepts(
     locked_hubs = _locked_concept_hub_names(project_service, clean_pid)
     _, raw_ont = load_active_ontology_raw(project_service, clean_pid)
     rel_counts = _concept_rel_counts(raw_ont)
-    committed_raws = [
-        r for r in ((raw_ont or {}).get("concepts") or ()) if isinstance(r, Mapping)
-    ]
+    committed_raws = [r for r in ((raw_ont or {}).get("concepts") or ()) if isinstance(r, Mapping)]
     committed_names = {
-        str(r.get("concept_uri") or ""): str(r.get("concept_name") or "")
+        u: str(r.get("concept_name") or "")
         for r in committed_raws
-        if r.get("concept_uri")
+        if (u := str(r.get("concept_uri") or ""))
     }
     ns = str((raw_ont or {}).get("domain_namespace") or "domain")
     overlay = (
@@ -307,73 +309,63 @@ def list_ontology_concepts(
     entries: list[OntologyConceptSummary] = []
     seen_uris: set[str] = set()
     if layer in ("committed", "all"):
+        is_all = layer == "all"
         for raw in committed_raws:
             uri = str(raw.get("concept_uri") or "")
             seen_uris.add(uri)
-            agg = overlay.by_uri.get(uri) if overlay else None
-            s_rels = overlay.rels_by_uri.get(uri, []) if overlay else []
-            r_cands = overlay.rel_cands_by_uri.get(uri, []) if overlay else []
             entries.append(
                 _raw_to_concept_summary(
                     raw,
                     layer="committed",
                     rel_count=rel_counts.get(uri, 0),
                     locked_hubs=locked_hubs,
-                    agg=agg if layer == "all" else None,
-                    raw_ont=raw_ont if layer == "all" else None,
-                    rel_cands=r_cands if layer == "all" else (),
-                    staged_rels=s_rels if layer == "all" else (),
+                    agg=overlay.by_uri.get(uri) if is_all and overlay else None,
+                    raw_ont=raw_ont if is_all else None,
+                    rel_cands=overlay.rel_cands_by_uri.get(uri, []) if is_all and overlay else (),
+                    staged_rels=overlay.rels_by_uri.get(uri, []) if is_all and overlay else (),
                 )
             )
     if layer in ("staged", "all") and overlay is not None:
+        cand_rt = _cand_risk_map(project_service, clean_pid)
         for uri, agg in overlay.by_uri.items():
             if uri in seen_uris:
                 continue
             seen_uris.add(uri)
             entries.append(
-                staged_agg_to_summary(
-                    agg,
-                    rel_count=len(overlay.rels_by_uri.get(uri, ())),
-                    extra_candidate_ids=overlay.rel_cands_by_uri.get(uri, ()),
-                    locked_hubs=locked_hubs,
+                _with_staged_risk(
+                    staged_agg_to_summary(
+                        agg,
+                        rel_count=len(overlay.rels_by_uri.get(uri, ())),
+                        extra_candidate_ids=overlay.rel_cands_by_uri.get(uri, ()),
+                        locked_hubs=locked_hubs,
+                    ),
+                    cand_rt,
                 )
             )
         for e_uri, e_agg in overlay.enums_by_uri.items():
-            if e_uri in seen_uris:
-                continue
-            seen_uris.add(e_uri)
-            entries.append(staged_enum_to_summary(e_agg))
+            if e_uri not in seen_uris:
+                seen_uris.add(e_uri)
+                entries.append(_with_staged_risk(staged_enum_to_summary(e_agg), cand_rt))
 
     facets: dict[str, dict[str, int]] = {
-        "cluster": {}, "source_origin": {}, "grounding_source": {}, "confidence_tier": {},
+        k: {} for k in ("cluster", "source_origin", "grounding_source", "confidence_tier")
     }
-
-    def _bump(bucket: str, val: str | None) -> None:
-        if val:
-            facets[bucket][val] = facets[bucket].get(val, 0) + 1
-
     q_clean = (q or "").strip().lower()
     filtered: list[OntologyConceptSummary] = []
     for item in entries:
-        _bump("cluster", item.cluster)
-        _bump("source_origin", item.source_origin)
-        _bump("grounding_source", item.grounding_source)
-        _bump("confidence_tier", item.confidence_tier)
-        if cluster and item.cluster.lower() != cluster.strip().lower():
-            continue
-        if source_origin and item.source_origin != source_origin:
-            continue
-        if grounding and item.grounding_source != grounding:
-            continue
-        if tier and (item.confidence_tier or "").upper() != tier.strip().upper():
-            continue
-        if locked is not None and item.is_locked != locked:
-            continue
+        for b in facets:
+            if (val := getattr(item, b)):
+                facets[b][val] = facets[b].get(val, 0) + 1
         if (
-            q_clean
-            and q_clean not in item.concept_name.lower()
-            and q_clean not in item.concept_uri.lower()
-            and q_clean not in item.cluster.lower()
+            (cluster and item.cluster.lower() != cluster.strip().lower())
+            or (source_origin and item.source_origin != source_origin)
+            or (grounding and item.grounding_source != grounding)
+            or (tier and (item.confidence_tier or "").upper() != tier.strip().upper())
+            or (locked is not None and item.is_locked != locked)
+            or (
+                q_clean
+                and q_clean not in f"{item.concept_name} {item.concept_uri} {item.cluster}".lower()
+            )
         ):
             continue
         filtered.append(item)
@@ -393,15 +385,15 @@ def get_ontology_concept_detail(
     locked_hubs = _locked_concept_hub_names(project_service, clean_pid)
     _, raw_ont = load_active_ontology_raw(project_service, clean_pid)
 
-    target_raw: dict[str, Any] | None = None
-    committed_names: dict[str, str] = {}
-    for raw in (raw_ont or {}).get("concepts") or ():
-        if isinstance(raw, dict):
-            u = str(raw.get("concept_uri") or "")
-            if u:
-                committed_names[u] = str(raw.get("concept_name") or "")
-            if u == concept_uri:
-                target_raw = raw
+    concepts_raw = [r for r in (raw_ont or {}).get("concepts") or () if isinstance(r, dict)]
+    committed_names = {
+        u: str(r.get("concept_name") or "")
+        for r in concepts_raw
+        if (u := str(r.get("concept_uri") or ""))
+    }
+    target_raw = next(
+        (r for r in concepts_raw if str(r.get("concept_uri") or "") == concept_uri), None
+    )
 
     ns = str((raw_ont or {}).get("domain_namespace") or "domain")
     overlay = load_staged_ontology_overlay(
@@ -418,20 +410,39 @@ def get_ontology_concept_detail(
         )
 
     eff_uri = concept_uri if target_raw is not None else (agg.concept_uri if agg else resolved_uri)
-    staged_rels = overlay.rels_by_uri.get(eff_uri) or overlay.rels_by_uri.get(concept_uri) or []
-    rel_cands = (
-        overlay.rel_cands_by_uri.get(eff_uri) or overlay.rel_cands_by_uri.get(concept_uri) or []
+
+    def _ov(m: Mapping[str, list[Any]]) -> list[Any]:
+        return m.get(eff_uri) or m.get(concept_uri) or []
+
+    staged_rels, rel_cands, rel_ops = (
+        _ov(overlay.rels_by_uri),
+        _ov(overlay.rel_cands_by_uri),
+        _ov(overlay.rel_ops_by_uri),
     )
-    rel_ops = overlay.rel_ops_by_uri.get(eff_uri) or overlay.rel_ops_by_uri.get(concept_uri) or []
-    rels = merge_rel_specs(_committed_rels_for_uri(raw_ont, eff_uri), staged_rels)
+    raw_rel_cits = {
+        (r.get("relationship_uri"), r.get("source_concept_uri"), r.get("target_concept_uri")): (
+            _doc_cits(r.get("source_citations"))
+        )
+        for r in ((raw_ont or {}).get("relationships") or ())
+        if isinstance(r, Mapping)
+    }
+    rels = [
+        r.model_copy(update={"source_citations": cits})
+        if not r.source_citations
+        and (
+            cits := raw_rel_cits.get(
+                (r.relationship_uri, r.source_concept_uri, r.target_concept_uri)
+            )
+        )
+        else r
+        for r in merge_rel_specs(_committed_rels_for_uri(raw_ont, eff_uri), staged_rels)
+    ]
     neighbors = sorted(
         {
-            other
+            o
             for r in rels
-            for other in (
-                r.target_concept_uri if r.direction == "outgoing" else r.source_concept_uri,
-            )
-            if other and other != eff_uri
+            if (o := r.target_concept_uri if r.direction == "outgoing" else r.source_concept_uri)
+            and o != eff_uri
         }
     )
 
@@ -451,40 +462,36 @@ def get_ontology_concept_detail(
             rel_cands=rel_cands,
             staged_rels=staged_rels,
         )
-        yaml_concept = dict(target_raw)
-        yaml_concept.update(
-            {
-                "description": desc,
-                "synonyms": syns,
-                "attributes": [a.model_dump(mode="json") for a in attrs],
-                "table_bindings": [b.model_dump(mode="json") for b in bindings],
-                "source_citations": [c.model_dump(mode="json") for c in citations],
-            }
-        )
+        yaml_concept: dict[str, Any] = dict(target_raw)
     else:
         assert agg is not None
         attrs, bindings = list(agg.attributes), list(agg.table_bindings)
         citations, ext_maps = list(agg.source_citations), list(agg.external_mappings)
         mcp_ev, syns, desc = list(agg.mcp_evidence), list(agg.synonyms), agg.description
         cids = list(dict.fromkeys([*agg.candidate_ids, *rel_cands]))
-        s_ops = [*agg.staged_ops, *rel_ops]
-        has_staged = True
-        summary = staged_agg_to_summary(
-            agg, rel_count=len(rels), extra_candidate_ids=rel_cands, locked_hubs=locked_hubs
+        s_ops, has_staged = [*agg.staged_ops, *rel_ops], True
+        summary = _with_staged_risk(
+            staged_agg_to_summary(
+                agg, rel_count=len(rels), extra_candidate_ids=rel_cands, locked_hubs=locked_hubs
+            ),
+            _cand_risk_map(project_service, clean_pid),
         )
         yaml_concept = {
             "concept_uri": agg.concept_uri,
             "concept_name": agg.concept_name,
-            "description": desc,
             "key_authority_tier": agg.key_authority_tier,
             "bkcc_default": agg.bkcc_default,
+            "external_mappings": [m.model_dump(mode="json") for m in ext_maps],
+        }
+    yaml_concept.update(
+        {
+            "description": desc,
             "synonyms": syns,
             "attributes": [a.model_dump(mode="json") for a in attrs],
             "table_bindings": [b.model_dump(mode="json") for b in bindings],
             "source_citations": [c.model_dump(mode="json") for c in citations],
-            "external_mappings": [m.model_dump(mode="json") for m in ext_maps],
         }
-
+    )
     scoped_yaml = yaml.safe_dump(
         {"concept": yaml_concept, "relationships": [r.model_dump(mode="json") for r in rels]},
         sort_keys=False,

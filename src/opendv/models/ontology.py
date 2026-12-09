@@ -50,6 +50,12 @@ class ConceptAttribute(StrictModel):
         max_length=512,
         description="Optional business description of the attribute.",
     )
+    synonyms: list[str] = Field(
+        default_factory=list, description="Domain synonyms for the column."
+    )
+    source_citations: list[DocumentCitationRef] = Field(
+        default_factory=list, description="Gate V4 document citations."
+    )
 
 
 class ExternalMapping(StrictModel):
@@ -164,6 +170,9 @@ class OntologyRelationship(StrictModel):
     link_attributes: list[ConceptAttribute] = Field(
         default_factory=list, description="Optional junction/transactional link payload attributes."
     )
+    source_citations: list[DocumentCitationRef] = Field(
+        default_factory=list, description="Gate V4 document citations."
+    )
 
 
 class OntologyEnumeration(StrictModel):
@@ -180,6 +189,9 @@ class OntologyEnumeration(StrictModel):
     source_table_bindings: list[ConceptTableBinding] = Field(
         default_factory=list,
         description="Source table/column bindings backing this reference enumeration.",
+    )
+    source_citations: list[DocumentCitationRef] = Field(
+        default_factory=list, description="Gate V4 document citations."
     )
 
 

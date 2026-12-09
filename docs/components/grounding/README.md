@@ -10,7 +10,7 @@ flowchart TB
     L2B["Layer 2b: sources/<br/>(Pre-masking ColumnShapeStats, Sidecars, Catalog Comments, Composite Containment)"] --> L2A
     subgraph L2A_IN ["src/opendv/grounding/"]
         ST["structured/<br/>DF Boilerplate Cleaner + Secondary BM25 + Stage 1-3 Engine"] --> KR["kernel/<br/>Posting-List BM25 + Logit-Normal Calibration + pii_core + Overlay"]
-        UN["unstructured/<br/>Mention &amp; Table Extractor (Gate V4 Spans)"] --> KR
+        UN["unstructured/<br/>Structured-Anchored Block Retriever (_anchors, _retriever) &amp; Mention/Table Extractor (Gate V4)"] --> KR
         KR --> SPI["spi.py: KnowledgeSource Protocol"]
         SPI --> FIBO["providers/fibo/ (Pack v2: 2,240 classes)"]
         SPI --> GLOS["providers/glossary/ (YAML Glossaries, 10 kinds)"]
@@ -25,6 +25,7 @@ flowchart TB
 | **Pluggable `KnowledgeSource` SPI** | Unify FIBO Pack v2, YAML glossaries, and Wave overlays behind one Protocol + Logit-Normal calibration. | Avoids hardcoding financial ontology assumptions into scoring math while keeping arbitrary-domain cold starts calibrated. |
 | **Runtime JSON Pack (`0` `rdflib`)** | Compile EDM Council FIBO TTL at build time (`scripts/vendor_fibo.py`) into static JCS JSON. | Cuts cold-start latency to milliseconds and eliminates heavy OWL/RDF dependencies from runtime environments. |
 | **Phase A -> Hold -> Phase B (`arbitrary`)** | Generate `BootstrapDraftOutput` first (`0` receipts), require Steward approval, then ground once post-pin. | Prevents unverified AI-invented glossary terms from silently self-certifying `server_verified` receipts without human sign-off. |
+| **Structured-Anchored Enrichment + Gate `V4` + `--steward-control`** | Retrieve intact `ParsedDocumentIR` blocks via 4-signal structured anchors (`_anchors.py`, `_retriever.py`), verify spans via unified Layer-2 `verifier/_citation_verify.py`, and risk-tier Mode-1/Mode-2 deltas (`--steward-control structural\|all\|off`, default `structural`). | Replaces blind prose mining with deterministic blind-spot/enum-anchored retrieval and single-pass Step-5 steward review without mid-run double-gating or Stage-3 citation bloat (`_compact_ont()`). |
 
 ## Component Documentation Suite (`REQ-DOC-01`)
 
@@ -32,6 +33,6 @@ flowchart TB
 | :--- | :--- | :--- |
 | **Component README** ([`docs/components/grounding/README.md`](README.md)) | All | Component architecture diagram, tradeoffs, and navigation index (this file). |
 | **User Guide** ([`user-guide.md`](user-guide.md)) | Operators & Users | Step-by-step walkthroughs for FIBO, custom YAML glossaries, arbitrary cold starts, sidecars, `--doc`, Mode-1 stateless flows, `fibo-sync`, and troubleshooting. |
-| **Architecture Designs** | Architects & Reviewers | [`ontology-grounding-engine-and-fibo-pack.md`](../../designs/ontology-grounding-engine-and-fibo-pack.md) · [`arbitrary-domain-grounding-and-glossary-bootstrap.md`](../../designs/arbitrary-domain-grounding-and-glossary-bootstrap.md) · [`unstructured-ontology-grounding-and-step4-unification.md`](../../designs/unstructured-ontology-grounding-and-step4-unification.md) |
+| **Architecture Designs** | Architects & Reviewers | [`ontology-grounding-engine-and-fibo-pack.md`](../../designs/ontology-grounding-engine-and-fibo-pack.md) · [`arbitrary-domain-grounding-and-glossary-bootstrap.md`](../../designs/arbitrary-domain-grounding-and-glossary-bootstrap.md) · [`unstructured-ontology-grounding-and-step4-unification.md`](../../designs/unstructured-ontology-grounding-and-step4-unification.md) · [`structured-anchored-unstructured-enrichment.md`](../../designs/structured-anchored-unstructured-enrichment.md) |
 | **Contributor Guide** ([`contributor-guide.md`](contributor-guide.md)) | Maintainers & Agents | Layer-2a/2b `V2_LAYER_BANS` import contract, module map, `D16` token budget, `BootstrapDraftOutput` rules, extension recipes, and PR checks. |
 | **Mode-1 External-Agent Skill** ([`.agents/skills/opendv-grounding/SKILL.md`](../../../.agents/skills/opendv-grounding/SKILL.md)) | External Coding Agents | Normative 6-step stateless Mode-1 CLI workflow (`ontology spec` -> `model profile` -> `ontology glossary` -> `ontology ground` -> `ontology project` -> `model verify`). |

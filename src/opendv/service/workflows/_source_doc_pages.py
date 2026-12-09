@@ -7,7 +7,7 @@ import uuid
 from pathlib import Path
 from typing import cast
 
-from opendv.models.document_ir import ParseOptions, SourceBlob
+from opendv.models.document_ir import ParsedDocumentIR, ParseOptions, SourceBlob
 from opendv.models.errors import ErrorCode, OpenDVError
 from opendv.models.events import AuditLogRecord, OcrPageReceipt
 from opendv.models.project import RevisionMetadata
@@ -84,7 +84,7 @@ def resolve_readable_source_path(
     return disk_path
 
 
-def load_doc_pages_for_record(
+def load_doc_ir_for_record(
     project_service: ProjectService,
     workspace_root: Path,
     project_id: str,
@@ -94,8 +94,8 @@ def load_doc_pages_for_record(
     *,
     parsing_service: ParsingService | None = None,
     wave_id: str | None = None,
-) -> dict[int, str] | None:
-    """Resolve and extract 1-based normalized pages for a stored document if binary exists."""
+) -> ParsedDocumentIR | None:
+    """Resolve and parse full ParsedDocumentIR for a stored document if binary exists."""
     if src.status == "METADATA_ONLY_BINARY_ABSENT":
         return None
     disk_path, raw_bytes, _sha = resolve_doc_source_with_digest(
@@ -123,12 +123,101 @@ def load_doc_pages_for_record(
         else SourceBlob.from_bytes(raw_bytes or b"", filename_hint=dmap.filename)
     )
     with blob_ctx as blob:
-        ir = svc.parse_document(
+        return svc.parse_document(
             blob,
             sink_class="LOCAL_HUMAN_IO",
             redaction="off",
         )
-    return {pg.page_number: pg.canonical_text for pg in ir.pages}
+
+
+def load_doc_pages_for_record(
+    project_service: ProjectService,
+    workspace_root: Path,
+    project_id: str,
+    source_id: str,
+    src: SourceSummary,
+    dmap: DocumentMap,
+    *,
+    parsing_service: ParsingService | None = None,
+    wave_id: str | None = None,
+) -> dict[int, str] | None:
+    """Resolve and extract 1-based normalized pages for a stored document if binary exists."""
+    ir = load_doc_ir_for_record(
+        project_service,
+        workspace_root,
+        project_id,
+        source_id,
+        src,
+        dmap,
+        parsing_service=parsing_service,
+        wave_id=wave_id,
+    )
+    return {pg.page_number: pg.canonical_text for pg in ir.pages} if ir is not None else None
+
+
+def load_doc_ir_and_ocr_receipts(
+    project_service: ProjectService,
+    workspace_root: Path,
+    view: ProjectView,
+    src: SourceSummary,
+    dmap: DocumentMap,
+    dmap_rev_id: str,
+    *,
+    parsing_service: ParsingService | None = None,
+    wave_id: str | None = None,
+) -> tuple[dict[int, str] | None, ParsedDocumentIR | None, list[OcrPageReceipt], bool]:
+    """Load parsed pages, ParsedDocumentIR (tolerant of absent binary), and OCR receipts."""
+    meta_only = src.status == "METADATA_ONLY_BINARY_ABSENT"
+    expected_sha = expected_attachment_sha256(
+        project_service, view, src.source_id, wave_id=wave_id
+    )
+    pages: dict[int, str] | None = None
+    parsed_ir: ParsedDocumentIR | None = None
+    if not meta_only:
+        try:
+            parsed_ir = load_doc_ir_for_record(
+                project_service,
+                workspace_root,
+                view.project_id,
+                src.source_id,
+                src,
+                dmap,
+                parsing_service=parsing_service,
+                wave_id=wave_id,
+            )
+            if parsed_ir is not None:
+                pages = {pg.page_number: pg.canonical_text for pg in parsed_ir.pages}
+            if expected_sha is None:
+                if parsed_ir is not None and parsed_ir.provenance.binary_sha256:
+                    expected_sha = parsed_ir.provenance.binary_sha256
+                else:
+                    disk_path, raw_bytes, resolved_sha = resolve_doc_source_with_digest(
+                        project_service,
+                        workspace_root,
+                        view.project_id,
+                        src,
+                        wave_id=wave_id,
+                        verify_sha256=False,
+                    )
+                    if resolved_sha is not None:
+                        expected_sha = resolved_sha
+                    elif disk_path is not None:
+                        expected_sha = SourceBlob.from_path(disk_path).binary_sha256
+                    elif raw_bytes is not None:
+                        expected_sha = hashlib.sha256(raw_bytes).hexdigest()
+        except OpenDVError as exc:
+            if exc.error_code != ErrorCode.SOURCE_BINARY_ABSENT:
+                raise
+    ocr_receipts = load_matched_ocr_receipts(
+        project_service,
+        view.project_id,
+        source_id=src.source_id,
+        dmap=dmap,
+        dmap_rev_id=dmap_rev_id,
+        expected_binary_sha256=expected_sha,
+        wave_id=wave_id,
+    )
+    return pages, parsed_ir, ocr_receipts, meta_only
 
 
 def load_doc_pages_and_ocr_receipts(
@@ -143,48 +232,14 @@ def load_doc_pages_and_ocr_receipts(
     wave_id: str | None = None,
 ) -> tuple[dict[int, str] | None, list[OcrPageReceipt], bool]:
     """Load parsed page texts (tolerant of SOURCE_BINARY_ABSENT) and digest-matched OCR receipts."""
-    meta_only = src.status == "METADATA_ONLY_BINARY_ABSENT"
-    expected_sha = expected_attachment_sha256(
-        project_service, view, src.source_id, wave_id=wave_id
-    )
-    pages: dict[int, str] | None = None
-    if not meta_only:
-        try:
-            pages = load_doc_pages_for_record(
-                project_service,
-                workspace_root,
-                view.project_id,
-                src.source_id,
-                src,
-                dmap,
-                parsing_service=parsing_service,
-                wave_id=wave_id,
-            )
-            if expected_sha is None:
-                disk_path, raw_bytes, resolved_sha = resolve_doc_source_with_digest(
-                    project_service,
-                    workspace_root,
-                    view.project_id,
-                    src,
-                    wave_id=wave_id,
-                    verify_sha256=False,
-                )
-                if resolved_sha is not None:
-                    expected_sha = resolved_sha
-                elif disk_path is not None:
-                    expected_sha = SourceBlob.from_path(disk_path).binary_sha256
-                elif raw_bytes is not None:
-                    expected_sha = hashlib.sha256(raw_bytes).hexdigest()
-        except OpenDVError as exc:
-            if exc.error_code != ErrorCode.SOURCE_BINARY_ABSENT:
-                raise
-    ocr_receipts = load_matched_ocr_receipts(
+    pages, _ir, ocr_receipts, meta_only = load_doc_ir_and_ocr_receipts(
         project_service,
-        view.project_id,
-        source_id=src.source_id,
-        dmap=dmap,
-        dmap_rev_id=dmap_rev_id,
-        expected_binary_sha256=expected_sha,
+        workspace_root,
+        view,
+        src,
+        dmap,
+        dmap_rev_id,
+        parsing_service=parsing_service,
         wave_id=wave_id,
     )
     return pages, ocr_receipts, meta_only

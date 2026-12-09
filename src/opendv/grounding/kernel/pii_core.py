@@ -215,13 +215,33 @@ def sanitize_untrusted_text(
     return cleaned
 
 
+def format_untrusted_document_evidence(
+    doc_id: str,
+    page_number: int,
+    block_id: str,
+    text_sanitized: str,
+) -> str:
+    """Wrap sanitized document block text inside untrusted-evidence XML delimiters."""
+    doc_attr = html.escape(doc_id, quote=True)
+    blk_attr = html.escape(block_id, quote=True)
+    safe_body = sanitize_untrusted_text(text_sanitized, context="enrichment_evidence")
+    escaped_body = html.escape(safe_body, quote=False)
+    return (
+        f'<untrusted_document_evidence doc_id="{doc_attr}" '
+        f'page="{page_number}" block_id="{blk_attr}">\n'
+        f"{escaped_body}\n"
+        "</untrusted_document_evidence>"
+    )
+
+
 __all__ = [
     "MASKED_PII_TOKEN", "PII_TOKEN_RE", "REDACTED_LEAK_RE",
     "RE_ABA_CONTEXT", "RE_ABA_DIGITS", "RE_CC_PAN", "RE_EIN", "RE_EMAIL",
     "RE_HEX_64", "RE_IBAN", "RE_PHONE", "RE_PII_COLUMN", "RE_SSN",
     "compute_salt_digest", "compute_shannon_entropy", "detect_pii_in_column_name",
     "detect_pii_in_value", "ensure_no_redacted_placeholder", "find_high_entropy_tokens",
-    "find_pii_spans", "find_pipe_table_aba_spans", "has_redacted_placeholder",
+    "find_pii_spans", "find_pipe_table_aba_spans", "format_untrusted_document_evidence",
+    "has_redacted_placeholder",
     "is_non_credential_digest_column", "is_valid_aba_routing", "is_valid_luhn",
     "mask_cell_value", "mask_pii_text", "redact_pii_value_frequencies",
     "sanitize_untrusted_text", "sanitize_untrusted_text_with_count",

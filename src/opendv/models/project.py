@@ -15,6 +15,7 @@ from opendv.models.diagnostics import (
     ExternalMcpEvidenceRef,
     StrictModel,
 )
+from opendv.models.enrichment import EnrichmentRiskTier
 from opendv.models.modeling_preferences import ModelingPreferences
 from opendv.models.ontology import ConceptTableBinding, ExternalMapping
 from opendv.models.ontology_deltas import OntologyDelta
@@ -398,6 +399,8 @@ class StagedCandidateSpec(StrictModel):
     review_flags: list[ReviewFlagKind] = Field(default_factory=list)
     requires_confirmation: bool = False
     tentative_match: TentativeMatchSpec | None = None
+    risk_tier: EnrichmentRiskTier = "LOW_DESCRIPTIVE"
+    origin: Literal["agent_delta", "grounded_projection", "doc_enrichment"] = "agent_delta"
 
 
 class OntologyProposalSpec(StrictModel):

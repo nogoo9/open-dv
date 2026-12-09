@@ -100,9 +100,7 @@ from opendv.service.workflows._ontology_knowledge_ctx import (
     build_reference_knowledge_source,
 )
 from opendv.service.workflows._run_adapters import load_latest_run_state
-from opendv.service.workflows._source_docs import (
-    load_doc_pages_and_ocr_receipts,
-)
+from opendv.service.workflows._source_doc_pages import load_doc_ir_and_ocr_receipts
 from opendv.service.workflows._staged_merge import merge_staged_candidates
 from opendv.service.workflows.grounding_stateless import (
     build_doc_only_grounding_response,
@@ -413,7 +411,7 @@ class DiscoveryService:
                 raise
             if req.doc_id not in (src.source_id, dmap.doc_id):
                 continue
-            page_map, ocr_receipts, meta_only = load_doc_pages_and_ocr_receipts(
+            page_map, parsed_ir, ocr_receipts, meta_only = load_doc_ir_and_ocr_receipts(
                 self._project,
                 self._workspace_root,
                 view,
@@ -423,12 +421,15 @@ class DiscoveryService:
                 parsing_service=self._parsing,
                 wave_id=wave_id,
             )
+            eff_req = req.model_copy(update={"allow_newline_snap": True}) if req.block_id else req
             return resolve_citation(
-                req,
+                eff_req,
                 parsed_pages=page_map,
+                parsed_ir=parsed_ir,
                 ocr_receipts=ocr_receipts,
                 metadata_only_binary_absent=meta_only,
                 document_map=dmap,
+                approved_scan_pages=dmap.approved_scan_pages,
             )
         raise OpenDVError(
             f"Document '{req.doc_id}' not found in project '{project_id}'.",

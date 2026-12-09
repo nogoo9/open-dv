@@ -149,7 +149,10 @@ def run_all_dyn_invariants(
                     hint = (
                         f"Link '{lk.link_name}' -> Hub '{p.hub_name}' ({p.fk_col_name}) has "
                         f"orphan FKs: bind every Link source table to Hub '{p.hub_name}' with "
-                        "matching BK/BKCC."
+                        "matching BK/BKCC, or when keyspaces/tiers differ (e.g. surrogate vs "
+                        "natural FK), bridge via a companion Hub and directional SAME_AS "
+                        "('sal_*') Link backed by the mapping table (never mix Tier-1/Tier-3 "
+                        "BKs on one Hub without sal_*)."
                     )
                     _fail(
                         "DV-DYN-007",

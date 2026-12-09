@@ -6,6 +6,7 @@ import json
 import uuid
 from collections.abc import Mapping, Sequence
 from collections.abc import Set as AbstractSet
+from typing import Any, Literal
 
 from opendv.grounding.providers.glossary.loader import load_glossary
 from opendv.grounding.spi import KnowledgeSource
@@ -14,7 +15,10 @@ from opendv.grounding.structured._desc_cleaner import (
     sanitize_description,
     strip_boilerplate_spans,
 )
+from opendv.models.diagnostics import DocumentCitationRef
 from opendv.models.errors import ErrorCode, OpenDVError
+from opendv.models.events import GroundingReceipt
+from opendv.models.grounding import CandidateMapping, DocumentGroundingResult
 from opendv.models.grounding_ext import (
     CatalogDescriptionBundle,
     PinnedGlossaryRevision,
@@ -23,7 +27,14 @@ from opendv.models.grounding_ext import (
 from opendv.models.grounding_packets import ContainmentDiagnostics
 from opendv.models.json_hasher import sha256_jcs
 from opendv.models.modeling_preferences import PkContainmentOverlap
-from opendv.models.ontology import GraphAOntology
+from opendv.models.ontology import CanonicalBusinessConcept, ExternalMapping, GraphAOntology
+from opendv.models.ontology_deltas import (
+    AddConcept,
+    AddExternalMapping,
+    AddSourceCitation,
+    AddSynonym,
+    OntologyDelta,
+)
 from opendv.models.project import (
     ConceptMemorySpec,
     EvolutionLockSpec,
@@ -53,6 +64,7 @@ from opendv.service._mcp_ports import (
 from opendv.service._wave_doc_resolve import iter_active_staged_candidates
 from opendv.service.secrets import KeyringSecretStore
 from opendv.service.workflows._containment_projection import get_or_compute_project_containment
+from opendv.service.workflows._grounding_reranker import pascal_identifier
 from opendv.service.workflows._ontology_knowledge_ctx import build_reference_knowledge_source
 from opendv.sources.clustering import cluster_tables
 from opendv.sources.containment import compute_pk_containment_overlaps_with_diagnostics
@@ -84,38 +96,42 @@ def _parse_steward_notes(
     return table_notes, col_notes, global_notes
 
 
+def _load_specs(
+    ps: ProjectService, pid: str, kind: ArtifactKind, model_cls: Any, *, active_only: bool
+) -> list[Any]:
+    return [
+        model_cls.model_validate(art.payload)
+        for art in list_all_project_artifacts(
+            ps, pid, kind=kind, is_active_only=active_only, include_payload=True
+        )
+        if art.payload is not None
+    ]
+
+
 def load_active_concept_memories(
     project_service: ProjectService, project_id: str
 ) -> list[ConceptMemorySpec]:
     """Load active ConceptMemorySpec artifacts for a project."""
-    return [
-        ConceptMemorySpec.model_validate(art.payload)
-        for art in list_all_project_artifacts(
-            project_service,
-            project_id,
-            kind=ArtifactKind.CONCEPT_MEMORY,
-            is_active_only=True,
-            include_payload=True,
-        )
-        if art.payload is not None
-    ]
+    return _load_specs(
+        project_service,
+        project_id,
+        ArtifactKind.CONCEPT_MEMORY,
+        ConceptMemorySpec,
+        active_only=True,
+    )
 
 
 def load_project_evolution_locks(
     project_service: ProjectService, project_id: str
 ) -> list[EvolutionLockSpec]:
     """Load all persisted EvolutionLockSpec artifacts for a project."""
-    return [
-        EvolutionLockSpec.model_validate(art.payload)
-        for art in list_all_project_artifacts(
-            project_service,
-            project_id,
-            kind=ArtifactKind.EVOLUTION_LOCK,
-            is_active_only=False,
-            include_payload=True,
-        )
-        if art.payload is not None
-    ]
+    return _load_specs(
+        project_service,
+        project_id,
+        ArtifactKind.EVOLUTION_LOCK,
+        EvolutionLockSpec,
+        active_only=False,
+    )
 
 
 def _hydrate_project_state(
@@ -316,22 +332,17 @@ def build_clean_cluster_descriptions(
 
     sidecar_summary: SidecarMatchReport | None = None
     if reports:
-        matched_tables = sum(r.matched_tables for r in reports)
-        matched_columns = sum(r.matched_columns for r in reports)
-        unmatched_total = sum(r.unmatched_total for r in reports)
-        ambiguous_total = sum(r.ambiguous_total for r in reports)
-        unmatched_entries = [x for r in reports for x in r.unmatched_sidecar_entries][:100]
-        ambiguous_matches = [x for r in reports for x in r.ambiguous_table_matches][:100]
-        parse_warnings = [x for r in reports for x in r.parse_warnings][:100]
         avg_cov = sum(r.coverage_pct for r in reports) / len(reports)
         sidecar_summary = SidecarMatchReport(
-            matched_tables=matched_tables,
-            matched_columns=matched_columns,
-            unmatched_total=unmatched_total,
-            ambiguous_total=ambiguous_total,
-            unmatched_sidecar_entries=unmatched_entries,
-            ambiguous_table_matches=ambiguous_matches,
-            parse_warnings=parse_warnings,
+            matched_tables=sum(r.matched_tables for r in reports),
+            matched_columns=sum(r.matched_columns for r in reports),
+            unmatched_total=sum(r.unmatched_total for r in reports),
+            ambiguous_total=sum(r.ambiguous_total for r in reports),
+            unmatched_sidecar_entries=[
+                x for r in reports for x in r.unmatched_sidecar_entries
+            ][:100],
+            ambiguous_table_matches=[x for r in reports for x in r.ambiguous_table_matches][:100],
+            parse_warnings=[x for r in reports for x in r.parse_warnings][:100],
             coverage_pct=max(0.0, min(100.0, avg_cov)),
         )
     return descriptions_by_table, sidecar_summary
@@ -353,14 +364,13 @@ def chunk_additive_ops(
                 "utf-8"
             )
         )
-        added_bytes = item_bytes + (1 if cur_chunk else 0)
-        if cur_chunk and (cur_bytes + added_bytes) > target_bytes:
+        added = item_bytes + (1 if cur_chunk else 0)
+        if cur_chunk and (cur_bytes + added) > target_bytes:
             chunks.append(cur_chunk)
-            cur_chunk = [op]
-            cur_bytes = 2 + item_bytes
+            cur_chunk, cur_bytes = [op], 2 + item_bytes
         else:
             cur_chunk.append(op)
-            cur_bytes += added_bytes
+            cur_bytes += added
     if cur_chunk:
         chunks.append(cur_chunk)
     return chunks
@@ -379,12 +389,10 @@ def supersede_prior_staged_candidates(
     for row, cand in iter_active_staged_candidates(project_service, project_id):
         if cand.status in ("PROMOTED", "DISMISSED") or cand.run_id == run_id:
             continue
-        updated = cand.model_copy(update={"status": "DISMISSED"})
-        payload = updated.model_dump(mode="json")
-        rev_id = f"cand-{cand.candidate_id}-superseded-{uuid.uuid4().hex[:6]}"
+        payload = cand.model_copy(update={"status": "DISMISSED"}).model_dump(mode="json")
         write_ops.append(
             ArtifactWriteOp(
-                revision_id=rev_id,
+                revision_id=f"cand-{cand.candidate_id}-superseded-{uuid.uuid4().hex[:6]}",
                 kind=ArtifactKind.STAGED_CANDIDATE,
                 key=cand.candidate_id,
                 wave_id=wave_id,
@@ -409,6 +417,136 @@ def supersede_prior_staged_candidates(
     return len(write_ops)
 
 
+def _ext_map_from_receipt(
+    top: CandidateMapping | None,
+    rcpt_id: str | None,
+    receipts_by_id: Mapping[str, GroundingReceipt],
+) -> ExternalMapping | None:
+    rcpt = receipts_by_id.get(rcpt_id) if rcpt_id else None
+    if (
+        top is None
+        or rcpt is None
+        or rcpt.mapping_type not in ("skos:exactMatch", "skos:closeMatch")
+    ):
+        return None
+    pred: Literal["skos:exactMatch", "skos:closeMatch"] = (
+        "skos:exactMatch" if rcpt.mapping_type == "skos:exactMatch" else "skos:closeMatch"
+    )
+    return ExternalMapping(
+        standard_uri=top.entry_id,
+        reference_pack_id=rcpt.reference_pack_id,
+        reference_pack_sha256=rcpt.reference_pack_sha256,
+        mapping_type=pred,
+        confidence=rcpt.confidence,
+        grounding_receipt_id=rcpt.receipt_id,
+    )
+
+
+def project_doc_deltas(
+    doc_res: DocumentGroundingResult,
+    *,
+    domain_namespace: str,
+    active_ont: GraphAOntology | None,
+    receipts_by_id: dict[str, GroundingReceipt],
+) -> list[OntologyDelta]:
+    """Project verified DocumentGroundingResult mentions/tables into additive OntologyDeltas."""
+    existing_by_uri: dict[str, CanonicalBusinessConcept] = (
+        {c.concept_uri: c for c in active_ont.concepts} if active_ont is not None else {}
+    )
+    deltas: list[OntologyDelta] = []
+    added_concepts: dict[str, AddConcept] = {}
+    queued_citations: dict[str, set[str]] = {}
+    queued_synonyms: dict[str, set[str]] = {}
+    queued_mappings: dict[str, set[str]] = {}
+
+    def _emit_existing(
+        uri: str,
+        cit: DocumentCitationRef,
+        top: CandidateMapping | None,
+        rcpt_id: str | None,
+        synonym: str | None,
+    ) -> None:
+        cur = existing_by_uri[uri]
+        seen_cits = queued_citations.setdefault(
+            uri, {c.model_dump_json() for c in cur.source_citations}
+        )
+        cit_key = cit.model_dump_json()
+        if cit_key not in seen_cits:
+            seen_cits.add(cit_key)
+            deltas.append(AddSourceCitation(concept_uri=uri, citation=cit))
+        if synonym:
+            seen_syns = queued_synonyms.setdefault(
+                uri,
+                {cur.concept_name.casefold(), *(s.casefold() for s in cur.synonyms)},
+            )
+            if synonym.casefold() not in seen_syns:
+                seen_syns.add(synonym.casefold())
+                deltas.append(AddSynonym(concept_uri=uri, synonym=synonym))
+        if (ext_map := _ext_map_from_receipt(top, rcpt_id, receipts_by_id)) is not None:
+            seen_maps = queued_mappings.setdefault(
+                uri, {m.standard_uri for m in cur.external_mappings}
+            )
+            if ext_map.standard_uri not in seen_maps:
+                seen_maps.add(ext_map.standard_uri)
+                deltas.append(AddExternalMapping(concept_uri=uri, mapping=ext_map))
+
+    def _emit_new(
+        raw_name: str,
+        cit: DocumentCitationRef,
+        top: CandidateMapping | None,
+        rcpt_id: str | None,
+        desc: str,
+    ) -> None:
+        slug = pascal_identifier(raw_name) or "DocumentConcept"
+        uri = f"urn:opendv:{domain_namespace}:{slug}"
+        if uri in existing_by_uri:
+            _emit_existing(uri, cit, top, rcpt_id, raw_name)
+            return
+        ext_map = _ext_map_from_receipt(top, rcpt_id, receipts_by_id)
+        if uri in added_concepts:
+            cur_add = added_concepts[uri]
+            cits = list(cur_add.source_citations)
+            if all(c.model_dump_json() != cit.model_dump_json() for c in cits):
+                cits.append(cit)
+            maps = list(cur_add.external_mappings)
+            if ext_map is not None and all(m.standard_uri != ext_map.standard_uri for m in maps):
+                maps.append(ext_map)
+            added_concepts[uri] = cur_add.model_copy(
+                update={"source_citations": cits, "external_mappings": maps}
+            )
+        else:
+            added_concepts[uri] = AddConcept(
+                concept_uri=uri,
+                concept_name=raw_name,
+                description=desc,
+                key_authority_tier="TIER_2_ENTERPRISE_SOR",
+                table_bindings=[],
+                source_citations=[cit],
+                external_mappings=[ext_map] if ext_map is not None else [],
+            )
+
+    m_desc = f"Document concept extracted from {doc_res.filename}."
+    t_desc = f"Document table concept extracted from {doc_res.filename}."
+    items = [
+        (m.choices, m.existing_concept_uri, m.is_scen04_candidate, m.surface_form,
+         m.citation, m.grounding_receipt_id, m.surface_form, m_desc)
+        for m in doc_res.mentions
+    ] + [
+        (t.concept_choices, t.existing_concept_uri, t.is_scen04_candidate,
+         t.suggested_concept_name or t.table_caption or "DocumentTable",
+         t.citation, t.grounding_receipt_id, None, t_desc)
+        for t in doc_res.embedded_tables
+    ]
+    for choices, ex_uri, is_cand, raw_nm, cit, rcpt_id, syn, desc in items:
+        top = choices[0] if choices else None
+        if ex_uri is not None and ex_uri in existing_by_uri:
+            _emit_existing(ex_uri, cit, top, rcpt_id, syn)
+        elif ex_uri is None and is_cand:
+            _emit_new(raw_nm, cit, top, rcpt_id, desc)
+
+    return [*added_concepts.values(), *deltas]
+
+
 __all__ = [
     "_hydrate_project_state",
     "_parse_steward_notes",
@@ -418,6 +556,7 @@ __all__ = [
     "load_catalog_bundles_from_port",
     "load_project_evolution_locks",
     "load_project_grounding_inputs",
+    "project_doc_deltas",
     "resolve_active_base_source",
     "resolve_active_glossary_labels",
     "resolve_latest_pinned_glossary",

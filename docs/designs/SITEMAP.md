@@ -24,6 +24,7 @@
 - [Harness Readiness](harness-readiness-and-cli-parity-design.md) (v2.0.0) - Readiness, keyring, CLI parity.
 - [Parsing Engine](unstructured-parsing-engine.md) (v2.0.0) - liteparse/DOCX/MD parser, opendv parse.
 - [Unstructured Step 4](unstructured-ontology-grounding-and-step4-unification.md) (Impl) - Doc grounding, Step-4 MCP.
+- [Structured-Anchored Enrichment](structured-anchored-unstructured-enrichment.md) (Status: Implemented) - Cluster-anchored 3-channel block retrieval, unified Gate V4, `--steward-control`, `_compact_ont()`.
 - [Project State](project-state-component.md) (Impl) - Split SQLite, wave seal, 23 kinds, .opendv.zip.
 - [App E2E Redesign](app-e2e-experience-redesign.md) (Impl) - 4-Stage Workbench, Project Hub, /guide.
 - [Website & Video](educational-website-and-dual-video-redesign.md) (Impl) - Bun/React SSG, 3-wave diagrams, video.

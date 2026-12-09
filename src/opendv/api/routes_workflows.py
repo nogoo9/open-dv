@@ -197,6 +197,7 @@ async def ground_ontology(
         fibo_pack=None,
         glossary_path="<preloaded>" if glossary_bytes is not None else None,
         policy=body.policy,
+        approved_scan_pages=body.approved_scan_pages,
     )
     sem = getattr(request.app.state, "ground_semaphore", None)
     if sem is None:

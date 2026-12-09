@@ -229,6 +229,7 @@ Start Step 4 ontology construction discovery run.
 | `--discovery-mode` | `string` | no | — | incremental_new, incremental_reverify, or full_rebuild. |
 | `--hint` | `string` | no | — | Optional steering hint. |
 | `--wave` | `string` | no | — | Target wave identifier. |
+| `--steward-control` | `string` | no | `structural` | Steward control level: structural, all, or off. |
 | `--wait` | `boolean` | no | `False` | Poll until run finishes or pauses. |
 
 ### `opendv ontology control`
@@ -323,23 +324,28 @@ Ground table columns or unstructured documents against FIBO Pack v2 or a YAML gl
 | `--mode` | `string` | no | — | Execution mode: agentic or deterministic_only. |
 | `--skip-reason` | `string` | no | — | Required rationale when --mode deterministic_only. |
 | `--doc` | `string` | no | — | Repeatable local document path (.pdf, .docx, .md, .txt) for document grounding. |
+| `--approved-scan-pages` | `string` | no | — | Repeatable approved scanned pages '<doc_id_or_filename>:<p1,p2>'. |
 | `--emit-rerank-packets` | `path` | no | — | Emit packed MultiTableRerankBatch JSON and exit without LLM calls. |
 | `--rerank-results` | `path` | no | — | Finalize Mode-1 grounding from RerankResultBundle JSON. |
 | `--out` | `path` | no | — | Write GroundingResponse JSON to file. |
 
 ### `opendv ontology project`
 
-Statelessly project GroundingResponse + ProfileBundle into GraphAOntology YAML.
+Statelessly project GroundingResponse / EnrichmentDeltaBatch to GraphAOntology YAML.
 
 - **Execution:** Local / In-process
 
 | Option | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
-| `--grounding` | `path` | yes | — | Path to GroundingResponse JSON file. |
 | `--profile` | `path` | yes | — | Path to ProfileBundle JSON from `opendv model profile`. |
+| `--grounding` | `path` | no | — | Optional path to GroundingResponse JSON file. |
 | `--existing-ontology` | `path` | no | — | Optional existing GraphAOntology YAML file. |
 | `--glossary` | `path` | no | — | Optional pinned glossary YAML file. |
 | `--fibo-pack` | `path` | no | — | Optional custom FIBO Pack v2 JSON file. |
+| `--doc` | `string` | no | — | Repeatable local document path (.pdf, .docx, .md, .txt) for citation checks. |
+| `--approved-scan-pages` | `string` | no | — | Repeatable approved scanned pages '<doc_id_or_filename>:<p1,p2>'. |
+| `--enrichment-deltas` | `path` | no | — | Path to EnrichmentDeltaBatch JSON file. |
+| `--steward-control` | `string` | no | `structural` | Steward control level: structural, all, or off. |
 | `--out` | `path` | no | — | Write projected GraphAOntology YAML to file. |
 
 ### `opendv ontology spec`

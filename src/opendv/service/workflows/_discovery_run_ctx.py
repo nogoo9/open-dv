@@ -4,25 +4,25 @@ from __future__ import annotations
 
 import hashlib
 import json
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
 from pydantic import Field, TypeAdapter, ValidationError
 
-from opendv.grounding.spi import KnowledgeSource
+from opendv.grounding.kernel.pii_core import format_untrusted_document_evidence
 from opendv.modeling.token_utils import format_untrusted_business_context
 from opendv.models.diagnostics import ClarificationQuestion, StrictModel
 from opendv.models.document_ir import DOC_SOURCE_KINDS
 from opendv.models.errors import ErrorCode, OpenDVError
 from opendv.models.grounding_ext import PinnedGlossaryRevision
 from opendv.models.modeling_preferences import PkContainmentOverlap
-from opendv.models.ontology import GraphAOntology
+from opendv.models.ontology import CanonicalBusinessConcept, GraphAOntology
 from opendv.models.ontology_deltas import OntologyDelta
 from opendv.models.project import ConceptMemorySpec
 from opendv.models.project_spi import ArtifactKind
 from opendv.models.sources import ColumnProfile, SourceProfile, TableProfile
-from opendv.models.wire_dtos_discovery import ClientAdditiveOp, ConceptSummary
+from opendv.models.wire_dtos_discovery import ConceptSummary
 from opendv.project.core.service import ProjectService
 from opendv.service._mcp_ports import list_all_project_artifacts, load_source_profiles_for_wave
 from opendv.service.parsing_svc import ParsingService, _summarize_document_map
@@ -32,6 +32,7 @@ from opendv.service.workflows._discovery_wave_ops import (
     load_matched_ocr_receipts,
 )
 from opendv.service.workflows._ocr_hydration import select_latest_ocr_receipts
+from opendv.service.workflows._ontology_grounding import extract_attr_scalar_patch
 from opendv.service.workflows._project_seeds import discover_workspace_seeds
 from opendv.service.workflows._source_docs import resolve_doc_source_with_digest
 from opendv.service.workflows._step4_op_normalizer import (
@@ -44,7 +45,7 @@ from opendv.service.workflows._step4_op_normalizer import (
     normalize_step4_raw_ops as normalize_step4_raw_ops,
 )
 from opendv.service.workflows._step4_op_normalizer import (
-    validate_step4_additive_op,
+    validate_step4_additive_op as validate_step4_additive_op,
 )
 
 
@@ -78,57 +79,40 @@ def build_source_and_doc_context(
             raise
         approved = set(dmap.approved_scan_pages)
         disk_path, raw_bytes, binary_sha = (
-            (None, None, None)
-            if src.status == "METADATA_ONLY_BINARY_ABSENT"
+            (None, None, None) if src.status == "METADATA_ONLY_BINARY_ABSENT"
             else resolve_doc_source_with_digest(
-                project_service,
-                workspace_root,
-                project_id,
-                src,
-                wave_id=wave_id,
+                project_service, workspace_root, project_id, src, wave_id=wave_id
             )
         )
         unapproved: list[int] = []
         if disk_path is None and raw_bytes is None:
             readiness = "BINARY_ABSENT"
         else:
-            matched = load_matched_ocr_receipts(
-                project_service,
-                project_id,
-                source_id=src.source_id,
-                dmap=dmap,
-                dmap_rev_id=dmap_rev_id,
-                expected_binary_sha256=binary_sha
-                or expected_attachment_sha256(project_service, view, src.source_id),
-                wave_id=wave_id,
-            )
-            rcpts_by_page = select_latest_ocr_receipts(matched)
+            exp_sha = binary_sha or expected_attachment_sha256(project_service, view, src.source_id)
+            rcpts_by_page = select_latest_ocr_receipts(load_matched_ocr_receipts(
+                project_service, project_id, source_id=src.source_id, dmap=dmap,
+                dmap_rev_id=dmap_rev_id, expected_binary_sha256=exp_sha, wave_id=wave_id,
+            ))
             unapproved = sorted(
-                pg.page_number
-                for pg in dmap.pages
+                pg.page_number for pg in dmap.pages
                 if pg.is_scanned_or_low_density and pg.page_number not in approved
             )
             readable_cnt = sum(
-                1
-                for pg in dmap.pages
+                1 for pg in dmap.pages
                 if (
                     (not pg.is_scanned_or_low_density or pg.page_number in approved)
                     and pg.char_count > 0
-                )
-                or (
+                ) or (
                     pg.page_number in approved
                     and pg.page_number in rcpts_by_page
                     and bool(rcpts_by_page[pg.page_number].ocr_text_masked.strip())
                 )
             )
-            if unapproved and readable_cnt == 0:
-                readiness = "SCAN_UNAPPROVED"
-            elif unapproved:
-                readiness = "PARTIAL_SCAN_UNAPPROVED"
-            elif readable_cnt == 0:
-                readiness = "EMPTY_TEXT"
-            else:
-                readiness = "READY"
+            readiness = (
+                "SCAN_UNAPPROVED" if unapproved and readable_cnt == 0
+                else "PARTIAL_SCAN_UNAPPROVED" if unapproved
+                else "EMPTY_TEXT" if readable_cnt == 0 else "READY"
+            )
         dmap_summary = _summarize_document_map(
             dmap, status=readiness, unapproved_pages=unapproved, max_chars=1500
         )
@@ -148,71 +132,50 @@ def compute_profiles_fp(profiles: list[SourceProfile]) -> str:
 
 
 def build_workspace_seed_concepts(
-    project_service: ProjectService,
-    project_id: str,
-    workspace_root: Path,
+    project_service: ProjectService, project_id: str, workspace_root: Path
 ) -> list[ConceptSummary]:
     """Assemble ConceptSummary entries from workspace seeds and persisted concept memory."""
-    out: list[ConceptSummary] = []
-    for seed, _ont in discover_workspace_seeds(workspace_root):
-        out.append(
-            ConceptSummary(
-                concept_uri=f"seed:{seed.seed_id}",
-                concept_name=seed.domain_namespace,
-                source_layer="workspace_seed",
-                locked_in_vault=False,
-            )
+    out = [
+        ConceptSummary(
+            concept_uri=f"seed:{seed.seed_id}", concept_name=seed.domain_namespace,
+            source_layer="workspace_seed", locked_in_vault=False,
         )
-    mem_arts = list_all_project_artifacts(
-        project_service,
-        project_id,
-        kind=ArtifactKind.CONCEPT_MEMORY,
-        is_active_only=True,
-        include_payload=True,
-    )
-    for art in mem_arts:
-        if art.payload is None:
-            continue
-        mem = ConceptMemorySpec.model_validate(art.payload)
-        if mem.concept_uri:
-            out.append(
-                ConceptSummary(
-                    concept_uri=mem.concept_uri,
-                    concept_name=mem.term,
-                    source_layer="concept_memory",
-                    locked_in_vault=False,
-                )
-            )
+        for seed, _ont in discover_workspace_seeds(workspace_root)
+    ]
+    for art in list_all_project_artifacts(
+        project_service, project_id, kind=ArtifactKind.CONCEPT_MEMORY,
+        is_active_only=True, include_payload=True,
+    ):
+        if art.payload is not None and (
+            mem := ConceptMemorySpec.model_validate(art.payload)
+        ).concept_uri:
+            out.append(ConceptSummary(
+                concept_uri=mem.concept_uri, concept_name=mem.term,
+                source_layer="concept_memory", locked_in_vault=False,
+            ))
     return out
 
 
 def _select_pk_fk_first_columns(
-    columns: Sequence[ColumnProfile],
-    containment_fk_cols: set[str],
-    *,
-    max_cols: int = 12,
+    columns: Sequence[ColumnProfile], containment_fk_cols: set[str], *, max_cols: int = 12
 ) -> tuple[list[tuple[ColumnProfile, str]], int]:
-    indexed_pks = [
-        (c.pk_ord if c.pk_ord is not None else 999, idx, c)
-        for idx, c in enumerate(columns)
-        if c.is_pk
+    pk_cols = [
+        (c, "(PK)")
+        for _, _, c in sorted(
+            (c.pk_ord if c.pk_ord is not None else 999, i, c)
+            for i, c in enumerate(columns) if c.is_pk
+        )
     ]
-    indexed_pks.sort(key=lambda item: (item[0], item[1]))
-    pk_cols = [(c, "(PK)") for _, _, c in indexed_pks]
     fk_cols = [
-        (c, "(FK)")
-        for c in columns
+        (c, "(FK)") for c in columns
         if not c.is_pk and (bool(c.fk_ref) or c.col_name in containment_fk_cols)
     ]
     other_cols = [
-        (c, "")
-        for c in columns
+        (c, "") for c in columns
         if not c.is_pk and not c.fk_ref and c.col_name not in containment_fk_cols
     ]
-    rem = max(0, max_cols - len(pk_cols) - len(fk_cols))
-    selected = [*pk_cols, *fk_cols, *other_cols[:rem]]
-    overflow = max(0, len(columns) - len(selected))
-    return selected, overflow
+    sel = [*pk_cols, *fk_cols, *other_cols[: max(0, max_cols - len(pk_cols) - len(fk_cols))]]
+    return sel, max(0, len(columns) - len(sel))
 
 
 def build_post_pin_projection_digest(
@@ -224,76 +187,102 @@ def build_post_pin_projection_digest(
     pack_sha256: str,
     held_table_ids: Sequence[str] = (),
     table_profiles: Sequence[TableProfile] = (),
-    max_chars: int = 6000,
+    blind_spot_hints: Sequence[Mapping[str, Any]] | None = None,
+    max_chars: int = 12000,
 ) -> str:
     """Build bounded Post-Pin Projection Digest for non-MCP agy Phase-B prompts."""
-    lines: list[str] = []
-    if pinned_glossary is not None:
-        lines.append(
-            f"Active Pinned Glossary: {pinned_glossary.rev_key} "
-            f"(sha256={pinned_glossary.glossary_sha256[:12]}, "
-            f"terms={pinned_glossary.term_count}, pack_id={pack_id})"
+    lines: list[str] = [
+        (
+            f"Active Pinned Glossary: {pinned_glossary.rev_key} (sha256="
+            f"{pinned_glossary.glossary_sha256[:12]}, terms={pinned_glossary.term_count}, "
+            f"pack_id={pack_id})"
         )
-    else:
-        lines.append(f"Active Knowledge Pack: {pack_id} (sha256={pack_sha256[:12]})")
-
-    concept_lines: list[str] = []
-    rel_lines: list[str] = []
-    enum_lines: list[str] = []
+        if pinned_glossary is not None
+        else f"Active Knowledge Pack: {pack_id} (sha256={pack_sha256[:12]})"
+    ]
+    concept_lines, rel_lines, enum_lines = [], [], []
+    attrs_by_uri: dict[str, list[str]] = {}
+    for op in suggested_deltas:
+        if op.op_type == "AddAttribute":
+            attrs_by_uri.setdefault(op.concept_uri, []).append(op.attribute.name)
     for op in suggested_deltas:
         if op.op_type == "AddConcept":
             rcpts = [
                 f"{m.standard_uri}#{m.grounding_receipt_id}"
-                for m in op.external_mappings
-                if m.grounding_receipt_id
+                for m in op.external_mappings if m.grounding_receipt_id
             ]
-            rcpt_str = f" receipts=[{','.join(rcpts[:3])}]" if rcpts else ""
-            concept_lines.append(f"  - {op.concept_name} ({op.concept_uri}){rcpt_str}")
+            b_items = list(dict.fromkeys(f"{b.table_id}:{b.col_name}" for b in op.table_bindings))
+            a_names = list(dict.fromkeys([
+                *(a.name for a in op.attributes), *attrs_by_uri.get(op.concept_uri, ())
+            ]))
+            b_s = f" tables=[{','.join(b_items[:8])}]" if b_items else ""
+            a_s = f" attrs=[{','.join(a_names[:12])}]" if a_names else ""
+            r_s = f" receipts=[{','.join(rcpts[:3])}]" if rcpts else ""
+            concept_lines.append(f"  - {op.concept_name} ({op.concept_uri}){b_s}{a_s}{r_s}")
         elif op.op_type == "AddRelationship":
             rel = op.relationship
-            scols = rel.source_col_names or ([rel.source_col_name] if rel.source_col_name else [])
-            tcols = rel.target_col_names or ([rel.target_col_name] if rel.target_col_name else [])
-            rel_lines.append(
-                f"  - {rel.target_link}: {rel.source_table_id or ''}{scols} -> {tcols}"
-            )
+            sc = rel.source_col_names or ([rel.source_col_name] if rel.source_col_name else [])
+            tc = rel.target_col_names or ([rel.target_col_name] if rel.target_col_name else [])
+            rel_lines.append(f"  - {rel.target_link}: {rel.source_table_id or ''}{sc} -> {tc}")
         elif op.op_type == "AddEnumeration":
             en = op.enumeration
             enum_lines.append(
                 f"  - {en.enumeration_name} ({en.enum_uri}) table={en.target_reference_table or ''}"
             )
 
-    if concept_lines:
-        lines.append("Staged Concepts:\n" + "\n".join(concept_lines[:30]))
-    if rel_lines:
-        lines.append("Containment / FK Relationships:\n" + "\n".join(rel_lines[:30]))
-    if enum_lines:
-        lines.append("AP-12 Enumerations:\n" + "\n".join(enum_lines[:20]))
+    for hdr, items in (
+        ("Staged Concepts", concept_lines[:30]),
+        ("Containment / FK Relationships", rel_lines[:30]),
+        ("AP-12 Enumerations", enum_lines[:20]),
+    ):
+        if items:
+            lines.append(f"{hdr}:\n" + "\n".join(items))
     if held_table_ids:
         tp_by_id = {tp.table_id: tp for tp in table_profiles}
-        held_lines: list[str] = []
-        for htid in held_table_ids:
-            tp = tp_by_id.get(htid)
-            if tp is not None:
-                cols = ", ".join(f"{c.col_name}:{c.sql_type}" for c in tp.columns)
-                held_lines.append(f"  - table_id={htid} ({tp.table_name}): [{cols}]")
-            else:
-                held_lines.append(f"  - table_id={htid}")
+        held_lines = [
+            f"  - table_id={ht} ({tp.table_name}): "
+            f"[{', '.join(f'{c.col_name}:{c.sql_type}' for c in tp.columns)}]"
+            if (tp := tp_by_id.get(ht)) is not None else f"  - table_id={ht}"
+            for ht in held_table_ids
+        ]
         lines.append(
             "Held / Unbound Tables (when proposing AddConcept here, bind EVERY non-excluded "
-            "column with explicit attribute_name in table_bindings):\n"
-            + "\n".join(held_lines)
+            "column with explicit attribute_name in table_bindings):\n" + "\n".join(held_lines)
         )
     if clarification_questions:
-        q_lines = [
-            f"  - {q.question_id}: {q.concept_name} - {q.title}"
-            for q in clarification_questions[:15]
+        lines.append(
+            "Open Clarifications:\n"
+            + "\n".join(
+                f"  - {q.question_id}: {q.concept_name} - {q.title}"
+                for q in clarification_questions[:15]
+            )
+        )
+    if blind_spot_hints:
+        bs_lines = [
+            f"  - [{h.get('cluster_id', '')}] {h.get('kind', '')} on {h.get('table_id', '')} "
+            f"cols={h.get('col_names', [])} blocks=" + repr([
+                (b.get("doc_id"), b.get("page_number"), b.get("block_id"))
+                for b in (h.get("matched_blocks") or ())[:2]
+            ])
+            for h in blind_spot_hints[:12]
         ]
-        lines.append("Open Clarifications:\n" + "\n".join(q_lines))
+        ev_blocks: dict[tuple[str, int, str], str] = {}
+        for h in blind_spot_hints:
+            for b in h.get("matched_blocks") or ():
+                txt = str(b.get("text_sanitized") or "").strip()
+                k = (
+                    str(b.get("doc_id") or ""),
+                    int(b.get("page_number") or 1),
+                    str(b.get("block_id") or ""),
+                )
+                if txt and k[0] and k[2] and k not in ev_blocks:
+                    ev_blocks[k] = format_untrusted_document_evidence(*k, txt)
+        lines.append("Document Blind-Spot Hints:\n" + "\n".join(bs_lines))
+        if ev_blocks:
+            lines.append("Document Evidence Blocks:\n" + "\n".join(ev_blocks.values()))
 
     digest = "\n".join(lines)
-    if len(digest) > max_chars:
-        return digest[: max_chars - 3] + "..."
-    return digest
+    return digest[: max_chars - 3] + "..." if len(digest) > max_chars else digest
 
 
 def format_step4_prompt(
@@ -322,13 +311,11 @@ def format_step4_prompt(
     for prof in profiles:
         for tbl in prof.tables:
             selected, overflow = _select_pk_fk_first_columns(
-                tbl.columns,
-                fk_cols_by_tid.get(tbl.table_id, set()),
-                max_cols=max_cols_per_table,
+                tbl.columns, fk_cols_by_tid.get(tbl.table_id, set()), max_cols=max_cols_per_table
             )
             cols = ", ".join(f"{c.col_name}:{c.sql_type}{tag}" for c, tag in selected)
             if overflow > 0:
-                cols = f"{cols}, ... (+{overflow} more)"
+                cols += f", ... (+{overflow} more)"
             table_lines.append(
                 f"- source_id={prof.source_id} table_id={tbl.table_id} "
                 f"({tbl.row_count_est} rows): [{cols}]"
@@ -340,42 +327,34 @@ def format_step4_prompt(
         f"Existing concepts: {existing}",
         "Structured tables:\n" + ("\n".join(table_lines) if table_lines else "- none"),
         "Documents:\n" + ("\n".join(doc_summaries) if doc_summaries else "- none"),
-        "INSTRUCTIONS: All available source schemas and documents are supplied above. "
-        "Do NOT call local filesystem or shell tools (`read_file`, `run_command`, etc.). "
-        "If MCP Coordinator tools (`ground_columns`, `ground_documents`, `search_concepts`, "
-        "`search_fibo`, `propose_ontology_delta`, `dispatch_scout`, `ask_domain_clarification` "
-        "via `mcp__opendv_broker__*`) are attached, use them (call `ground_columns` on tables "
-        "and `ground_documents` on documents); otherwise propose additive Graph A deltas directly "
-        "inside JSON matching "
-        "Step4CoordinatorOutput (`proposed_ops`, `clarification_questions`, `summary`) "
-        "and finish immediately without committing Graph A. Every item in `proposed_ops` MUST "
-        'include `"op_type"` (`AddConcept` with inline `attributes`/`table_bindings` and valid '
-        '`key_authority_tier` in `TIER_1_GLOBAL_STANDARD | TIER_2_ENTERPRISE_SOR | '
-        'TIER_3_LOCAL_SCOPED` and multi-column `table_bindings` with explicit `"attribute_name"` '
-        'for EVERY mapped attribute — except doc-only SCEN-04 concepts with `source_citations` '
-        'and `table_bindings: []`, `AddAttribute` with nested `"attribute": '
-        '{"name", "logical_type", "sql_type_hint", "nullable", "is_business_key", "is_pii"}`, '
-        '`AddRelationship` with nested '
-        '`"relationship": {"relationship_uri": "urn:...", "relationship_name": "...", '
-        '"source_concept_uri": "urn:...", "target_concept_uri": "urn:...", "cardinality": '
-        '"ONE_TO_ONE|ONE_TO_MANY|MANY_TO_ONE|MANY_TO_MANY", "target_link": "lnk_...", '
-        '"grain_semantics": "...", "description": "..."}`, `AddTableBinding`) — '
-        'example: `{"op_type": "AddConcept", "concept_uri": "urn:ns:Name", "concept_name": "Name", '
-        '"description": "...", "key_authority_tier": "TIER_1_GLOBAL_STANDARD", '
-        '"attributes": [{"name": "col_a", ...}, {"name": "col_b", ...}], '
-        '"table_bindings": [{"source_id": "...", "table_id": "...", "col_name": "col_a", '
-        '"attribute_name": "col_a"}, {"source_id": "...", "table_id": "...", '
-        '"col_name": "col_b", "attribute_name": "col_b"}]}`.',
+        "INSTRUCTIONS: All schemas/docs are above; do NOT call filesystem or shell tools. "
+        "If MCP tools (`ground_columns`, `ground_documents`, `search_concepts`, `search_fibo`, "
+        "`propose_ontology_delta`, `dispatch_scout`, `ask_domain_clarification` via "
+        "`mcp__opendv_broker__*`) are attached, use them (`ground_columns` on tables, "
+        "`ground_documents` on docs); else return Step4CoordinatorOutput JSON (`proposed_ops`, "
+        "`clarification_questions`, `summary`) without committing Graph A. Each op needs "
+        '`"op_type"`: `AddConcept` (`attributes`/`table_bindings` with `"attribute_name"` per '
+        "mapped attr, except doc-only SCEN-04 `source_citations` + `table_bindings: []`, "
+        "`key_authority_tier` in "
+        "`TIER_1_GLOBAL_STANDARD|TIER_2_ENTERPRISE_SOR|TIER_3_LOCAL_SCOPED`), "
+        "`AddAttribute` (`attribute: "
+        "{name,logical_type,sql_type_hint,nullable,is_business_key,is_pii}`), "
+        "`AddRelationship` (`relationship: {relationship_uri,relationship_name,source_concept_uri,"
+        "target_concept_uri,cardinality,target_link,grain_semantics,description}`), "
+        "`AddTableBinding`, `AddEnumeration` (`enumeration: {enum_uri,enumeration_name,"
+        "target_reference_table,codes,description}`), `UpdateAttributeMetadata`, "
+        "`AddSourceCitation` (`citation: {doc_id,page_number,verbatim_quote}`).",
     ]
     if post_pin_digest:
         parts.append(
-            "Note: Grounded projection deltas summarized below are ALREADY pre-staged; "
-            "leave `proposed_ops` empty (`[]`) unless adding new cross-table concepts or "
-            f"relationships.\n\nPost-Pin Projection Digest:\n{post_pin_digest}"
+            "Baseline deltas below are pre-staged. With MCP tools, use propose_ontology_delta; "
+            "without MCP tools, keep `proposed_ops` concise (<=25 ops: new/split concepts, "
+            "cross-table links, enumerations, modified-only attr/PII updates, and verbatim "
+            "citations from Document Evidence Blocks; omit repeating unchanged attributes).\n\n"
+            f"Post-Pin Projection Digest:\n{post_pin_digest}"
         )
-    fenced_hints = format_untrusted_business_context(business_context_hints)
-    if fenced_hints:
-        parts.append(f"Project business context:\n{fenced_hints}")
+    if fenced := format_untrusted_business_context(business_context_hints):
+        parts.append(f"Project business context:\n{fenced}")
     if hint:
         parts.append(f"Steward hint: {hint}")
     if answers:
@@ -396,43 +375,82 @@ class Step4CoordinatorOutput(StrictModel):
 
 
 def parse_step4_coordinator_output(
-    structured_output: Any,
-    text_output: str,
+    structured_output: Any, text_output: str
 ) -> Step4CoordinatorOutput | None:
     """Parse structured or JSON text output from a Step 4 coordinator turn."""
     if isinstance(structured_output, Step4CoordinatorOutput):
         return structured_output
-    if isinstance(structured_output, dict):
+    raw_obj: Any = structured_output if isinstance(structured_output, dict) else None
+    if raw_obj is None and text_output.strip().startswith("{"):
         try:
-            return Step4CoordinatorOutput.model_validate(structured_output)
-        except ValidationError:
+            decoded = json.loads(text_output)
+            raw_obj = decoded if isinstance(decoded, dict) else None
+        except json.JSONDecodeError:
             return None
-    if text_output.strip().startswith("{"):
-        try:
-            raw_txt = json.loads(text_output)
-            if isinstance(raw_txt, dict):
-                return Step4CoordinatorOutput.model_validate(raw_txt)
-        except (json.JSONDecodeError, ValidationError):
-            return None
-    return None
+    if raw_obj is None:
+        return None
+    try:
+        return Step4CoordinatorOutput.model_validate(raw_obj)
+    except ValidationError:
+        return None
 
 
-def build_step4_wrapped_ops(
-    proposed_ops: list[dict[str, Any]],
-    *,
-    run_id: str,
-    knowledge_source: KnowledgeSource | None = None,
-    reference_pack_id: str | None = None,
-    reference_pack_sha256: str | None = None,
-) -> list[ClientAdditiveOp]:
-    """Normalize and validate additive Step 4 coordinator delta operations."""
-    wrapped_ops: list[ClientAdditiveOp] = []
-    for raw_op in proposed_ops:
-        for norm_op in normalize_step4_raw_ops(
-            raw_op,
-            knowledge_source=knowledge_source,
-            reference_pack_id=reference_pack_id,
-            reference_pack_sha256=reference_pack_sha256,
+def build_eff_ont_and_attrs(
+    base_ont: GraphAOntology, staged_envs: Sequence[Any], batch_ops: Sequence[Any]
+) -> tuple[GraphAOntology, dict[str, set[str]]]:
+    """Fold staged revisions and batch ops into an effective ontology snapshot."""
+    concepts = {c.concept_uri: c for c in base_ont.concepts}
+    rels = {r.relationship_uri: r for r in base_ont.relationships}
+    known = {c.concept_uri: {a.name for a in c.attributes} for c in base_ont.concepts}
+    deferred_attrs: dict[str, list[Any]] = {}
+
+    def _absorb(raw_op: Any) -> None:
+        op: Any = _DELTA_ADAPTER.validate_python(raw_op) if isinstance(raw_op, Mapping) else raw_op
+        ot, cu = getattr(op, "op_type", None), getattr(op, "concept_uri", None)
+        if ot == "AddConcept" and cu:
+            merged = list(op.attributes)
+            seen_a = {a.name for a in merged}
+            for da in deferred_attrs.pop(cu, ()):
+                if da.name not in seen_a:
+                    merged.append(da)
+                    seen_a.add(da.name)
+            known.setdefault(cu, set()).update(seen_a)
+            concepts.setdefault(cu, CanonicalBusinessConcept(
+                concept_uri=cu, concept_name=op.concept_name, description=op.description or "",
+                key_authority_tier=op.key_authority_tier, attributes=merged,
+            ))
+        elif ot == "AddAttribute" and cu:
+            known.setdefault(cu, set()).add(op.attribute.name)
+            if (c := concepts.get(cu)) is None:
+                deferred_attrs.setdefault(cu, []).append(op.attribute)
+            elif all(a.name != op.attribute.name for a in c.attributes):
+                concepts[cu] = c.model_copy(update={"attributes": [*c.attributes, op.attribute]})
+        elif ot == "SetDescription" and cu and (c := concepts.get(cu)) is not None:
+            concepts[cu] = c.model_copy(update={"description": op.description})
+        elif ot == "UpdateAttributeMetadata" and cu and (c := concepts.get(cu)) is not None:
+            if patch := extract_attr_scalar_patch(op):
+                concepts[cu] = c.model_copy(update={"attributes": [
+                    a.model_copy(update=patch) if a.name == op.attribute_name else a
+                    for a in c.attributes
+                ]})
+        elif ot == "AddRelationship":
+            rels.setdefault(op.relationship.relationship_uri, op.relationship)
+        elif (
+            ot == "UpdateRelationshipMetadata"
+            and (ru := getattr(op, "relationship_uri", None))
+            and (r := rels.get(ru)) is not None
+            and op.description is not None
         ):
-            wrapped_ops.append(validate_step4_additive_op(norm_op, run_id=run_id))
-    return wrapped_ops
+            rels[ru] = r.model_copy(update={"description": op.description})
+
+    for env in staged_envs:
+        if (raw := getattr(env, "payload", None)) is not None:
+            for s_op in (
+                raw.get("staged_ops", []) if isinstance(raw, Mapping)
+                else getattr(raw, "staged_ops", [])
+            ) or ():
+                _absorb(s_op)
+    for item in batch_ops:
+        _absorb(getattr(item, "op", item))
+    upd = {"concepts": list(concepts.values()), "relationships": list(rels.values())}
+    return base_ont.model_copy(update=upd), known

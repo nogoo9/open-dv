@@ -7,7 +7,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any, NoReturn
 
 if TYPE_CHECKING:
     from opendv.agents.ports import ScoutToolDispatcher
@@ -16,13 +16,19 @@ if TYPE_CHECKING:
     from opendv.service.parsing_svc import ParsingService
 
 from opendv.models.diagnostics import ClarificationQuestion, VerifierDiagnostic
+from opendv.models.enrichment import EnrichmentVerificationMetrics, StewardControlLevel
 from opendv.models.errors import ErrorCode, OpenDVError
 from opendv.models.events import RunCheckpointRecord
 from opendv.models.ontology import GraphAOntology
-from opendv.models.ontology_deltas import AGENT_ADDITIVE_OPS, HUMAN_ONLY_OPS, SERVER_ONLY_OPS
+from opendv.models.ontology_deltas import (
+    SERVER_ONLY_OPS,
+    OntologyDelta,
+    is_agent_op_permitted,
+)
 from opendv.models.project import (
     ConceptMemorySpec,
     DiscoveryMode,
+    EvolutionLockSpec,
     ReviewFlagKind,
     RevisionMetadata,
     StagedCandidateSpec,
@@ -32,17 +38,15 @@ from opendv.models.wire_dtos_discovery import (
     ClientAdditiveOp,
     ConceptSummary,
     DeltaStageResp,
-    FiboQueryReq,
-    FiboQueryResp,
     HoldAck,
 )
 from opendv.project.core.service import ProjectService
 from opendv.project.spi import RuntimeCoordinationStore
 from opendv.service._mcp_concept_binding_guard import (
-    index_op_meta,
     run_batch_binding_guards,
     validate_op_text_fields,
 )
+from opendv.service._mcp_grounding_helpers import load_project_evolution_locks
 from opendv.service._mcp_ports import (
     Bm25MatcherPort,
     BrokerBudgetTracker,
@@ -54,6 +58,7 @@ from opendv.service._mcp_ports import (
     release_fenced_job_lease,
     stage_candidate_writes,
 )
+from opendv.service._mcp_receipt_helpers import build_delta_candidate_spec
 from opendv.service._mcp_scout_tools import (
     scout_call_external_mcp,
     scout_inspect_table_cluster,
@@ -63,17 +68,27 @@ from opendv.service._mcp_scout_tools import (
 )
 from opendv.service._mcp_tool_helpers import (
     CachedGroundingSnapshot,
-    _derive_grounding_path,
     _locked_hub_names,
     _locked_link_names,
     _norm_slug,
-    _slug_key,
+    check_op_no_leaks,
     coord_dispatch_scout,
     derive_batch_grounding_paths,
     load_grounding_receipts_index,
     reconcile_op_grounding_receipts,
 )
+from opendv.service._mcp_tool_helpers import (
+    _derive_grounding_path as _derive_grounding_path,
+)
+from opendv.service._mcp_tool_helpers import (
+    coord_search_fibo as coord_search_fibo,
+)
 from opendv.service._self_link import with_hal_for_self_reference
+from opendv.service.workflows._discovery_run_ctx import build_eff_ont_and_attrs
+from opendv.service.workflows._doc_enrichment_verify import (
+    check_enrichment_lock_collision,
+    classify_delta_risk,
+)
 
 
 @dataclass
@@ -110,6 +125,12 @@ class BrokerToolContext:
     table_profiles_by_id: dict[str, tuple[str, Any]] = field(default_factory=dict)
     held_table_ids: list[str] = field(default_factory=list)
     answered_question_ids: list[str] = field(default_factory=list)
+    steward_control: StewardControlLevel = "structural"
+    doc_block_index: Any | None = None
+    seen_enrichment_blocks: set[tuple[str, int, str]] = field(default_factory=set)
+    pending_enrichment_questions: list[ClarificationQuestion] = field(default_factory=list)
+    enrichment_verification_metrics: dict[str, int] | None = None
+    _doc_block_index_cache: dict[Any, Any] = field(default_factory=dict, repr=False)
 
     def coord(self) -> BrokerHoldCoordinator:
         if self.hold_coord is None:
@@ -135,17 +156,9 @@ def coord_search_concepts(
     results: list[ConceptSummary] = []
 
     def _hit(uri: str, name: str, layer: Any, is_locked: bool = False) -> None:
-        results.append(
-            ConceptSummary(
-                concept_uri=uri, concept_name=name, source_layer=layer, locked_in_vault=is_locked
-            )
-        )
-
-    def _arts(kind: ArtifactKind) -> list[dict[str, Any]]:
-        res = list_all_project_artifacts(
-            ps, pid, kind=kind, is_active_only=True, include_payload=True
-        )
-        return [a.payload for a in res if a.payload is not None]
+        results.append(ConceptSummary(
+            concept_uri=uri, concept_name=name, source_layer=layer, locked_in_vault=is_locked
+        ))
 
     if raw_ont := latest_artifact_payload(ps, pid, ArtifactKind.ONTOLOGY):
         for c in GraphAOntology.model_validate(raw_ont).concepts:
@@ -154,15 +167,19 @@ def coord_search_concepts(
                     c.concept_uri, c.concept_name, "committed_graph_a",
                     _norm_slug(c.concept_name) in locked,
                 )
-    for payload in _arts(ArtifactKind.STAGED_CANDIDATE):
-        cand = StagedCandidateSpec.model_validate(payload)
-        if not q or q in cand.concept_name.lower():
-            _hit(cand.concept_uri, cand.concept_name, "in_run")
-    for payload in _arts(ArtifactKind.CONCEPT_MEMORY):
-        mem = ConceptMemorySpec.model_validate(payload)
-        if (not q or q in mem.term.lower()) and mem.concept_uri:
-            _hit(mem.concept_uri, mem.term, "concept_memory")
-
+    for kind, layer, cls, nm_attr in (
+        (ArtifactKind.STAGED_CANDIDATE, "in_run", StagedCandidateSpec, "concept_name"),
+        (ArtifactKind.CONCEPT_MEMORY, "concept_memory", ConceptMemorySpec, "term"),
+    ):
+        for art in list_all_project_artifacts(
+            ps, pid, kind=kind, is_active_only=True, include_payload=True
+        ):
+            if art.payload is None:
+                continue
+            obj = cls.model_validate(art.payload)
+            nm = str(getattr(obj, nm_attr))
+            if obj.concept_uri and (not q or q in nm.lower()):
+                _hit(obj.concept_uri, nm, layer)
     if include_seeds:
         results.extend(s for s in ctx.workspace_seeds if not q or q in s.concept_name.lower())
 
@@ -170,84 +187,24 @@ def coord_search_concepts(
         [r.model_dump(mode="json") for r in results], label="search_concepts result"
     )
     ctx.coord().emit(
-        "TOOL_RESULT",
-        {"tool_name": "search_concepts", "ok": True, "summary": f"{len(results)} hits"},
+        "TOOL_RESULT", {"tool_name": "search_concepts", "ok": True, "summary": f"{len(results)}"}
     )
     return results
-
-
-def coord_search_fibo(
-    ctx: BrokerToolContext, query: str, domain_namespace: str | None = None, top_k: int = 10
-) -> FiboQueryResp:
-    """Query precompiled FIBO BM25 matcher via Bm25MatcherPort."""
-    ctx.budget_tracker.check_and_consume({"query": query, "top_k": top_k}, tool_name="search_fibo")
-    ctx.coord().emit("TOOL_CALL", {"tool_name": "search_fibo", "args_redacted": query})
-    resp = (
-        FiboQueryResp(matches=[])
-        if ctx.bm25_matcher is None
-        else ctx.bm25_matcher.query(
-            FiboQueryReq(query=query, domain_namespace=domain_namespace, top_k=top_k)
-        )
-    )
-    ctx.budget_tracker.check_payload_size(resp.model_dump(mode="json"), label="search_fibo result")
-    ctx.coord().emit(
-        "TOOL_RESULT",
-        {"tool_name": "search_fibo", "ok": True, "summary": f"{len(resp.matches)} matches"},
-    )
-    return resp
-
-
-def _build_staged_candidate(
-    op: Any,
-    *,
-    target_name: str,
-    target_uri: Any,
-    run_id: str,
-    run_tag: str,
-    review_flags: Sequence[ReviewFlagKind] = (),
-    grounding_path: Literal["PATH_A1", "PATH_A2", "PATH_B1", "PATH_B2"] | None = None,
-) -> StagedCandidateSpec:
-    ot = op.op_type
-    if ot == "AddConcept":
-        cid = f"{_slug_key('CAND', op.concept_name)}-{run_tag}"
-        cn, cu = op.concept_name, op.concept_uri
-        tbs, cits, mcps = list(op.table_bindings), list(op.source_citations), list(op.mcp_evidence)
-        syns, exts = list(op.synonyms), list(op.external_mappings)
-        rflags = list(review_flags)
-    else:
-        if ot == "AddRelationship":
-            raw_ref, op_attr = op.relationship.relationship_uri, op.relationship.target_link
-        elif ot == "AddEnumeration":
-            raw_ref, op_attr = op.enumeration.enum_uri, op.enumeration.target_reference_table
-        elif ot == "AddEnumerationCode":
-            raw_ref, op_attr = op.enum_uri, op.code
-        else:
-            raw_ref = getattr(op, "concept_uri", "") or ot
-            op_attr = (
-                getattr(op, "attribute_name", None)
-                or getattr(getattr(op, "attribute", None), "name", None)
-                or ""
-            )
-        cn, cu = target_name or ot, str(target_uri or raw_ref)
-        cid = f"{_slug_key('CAND', f'{ot}-{raw_ref}-{op_attr}-{op.model_dump_json()}')}-{run_tag}"
-        tbs, cits, mcps, syns, exts, rflags = [], [], [], [], [], list(review_flags)
-    return StagedCandidateSpec(
-        candidate_id=cid, concept_name=cn, concept_uri=cu,
-        grounding_path=grounding_path or _derive_grounding_path(op),
-        table_bindings=tbs, source_citations=cits,
-        mcp_evidence=mcps, synonyms=syns, external_mappings=exts, run_id=run_id, op_type=ot,
-        status="QUARANTINED", staged_ops=[op], review_flags=rflags,
-    )
 
 
 def coord_propose_ontology_delta(
     ctx: BrokerToolContext, ops: Sequence[ClientAdditiveOp], *, origin: str | None = None
 ) -> DeltaStageResp:
     """Validate and stage additive _AOps into revisions (rejecting _DOps/server ops/locks/leaks)."""
+    from opendv.service._mcp_doc_grounding_tool import (
+        resolve_op_citations_in_ctx,
+        validate_agent_rel_update,
+    )
+
     ps, pid, rid = ctx.project_service, ctx.project_id, ctx.run_id
     hc = ctx.coord()
 
-    def _fail(msg: str, code: ErrorCode) -> Any:
+    def _fail(msg: str, code: ErrorCode) -> NoReturn:
         raise OpenDVError(msg, error_code=code, run_id=rid)
 
     if hc.hold_requested:
@@ -260,133 +217,135 @@ def coord_propose_ontology_delta(
         {"tool_name": "propose_ontology_delta", "args_redacted": f"{len(ops)} ops"},
     )
 
+    view = ps.get_project_view(pid)
     locked, locked_links = _locked_hub_names(ps, pid), _locked_link_names(ps, pid)
-    uri_to_name: dict[str, str] = {}
-    known_attrs: dict[str, set[str]] = {}
-    base_ont: GraphAOntology | None = None
-    if raw_ont := latest_artifact_payload(ps, pid, ArtifactKind.ONTOLOGY):
-        base_ont = GraphAOntology.model_validate(raw_ont)
-        uri_to_name = {c.concept_uri: c.concept_name for c in base_ont.concepts}
-        known_attrs = {c.concept_uri: {a.name for a in c.attributes} for c in base_ont.concepts}
-
+    locks: list[EvolutionLockSpec] = load_project_evolution_locks(ps, pid)
+    raw_ont = latest_artifact_payload(ps, pid, ArtifactKind.ONTOLOGY)
+    base_ont = (
+        GraphAOntology.model_validate(raw_ont) if raw_ont
+        else GraphAOntology(ontology_version="0.0.0", domain_namespace=view.domain_namespace)
+    )
+    uri_to_name = {c.concept_uri: c.concept_name for c in base_ont.concepts}
+    staged_envs = list_all_project_artifacts(
+        ps, pid, kind=ArtifactKind.STAGED_CANDIDATE, is_active_only=False, include_payload=True
+    )
     staged_uris: set[str] = set()
     existing_staged: list[StagedCandidateSpec] = []
-    for env in list_all_project_artifacts(
-        ps, pid, kind=ArtifactKind.STAGED_CANDIDATE, is_active_only=False, include_payload=True
-    ):
-        raw = env.payload
-        if not isinstance(raw, Mapping):
-            continue
-        st = str(raw.get("status") or "").upper()
-        is_act = env.is_active and st not in ("PROMOTED", "DISMISSED")
-        if is_act:
+    for env in staged_envs:
+        if (
+            isinstance(raw := env.payload, Mapping)
+            and env.is_active
+            and str(raw.get("status") or "").upper() not in ("PROMOTED", "DISMISSED")
+        ):
             existing_staged.append(StagedCandidateSpec.model_validate(raw))
-            if raw.get("concept_uri"):
-                staged_uris.add(str(raw["concept_uri"]))
+            if cu_s := raw.get("concept_uri"):
+                staged_uris.add(str(cu_s))
                 if raw.get("op_type") == "AddConcept" and raw.get("concept_name"):
-                    uri_to_name.setdefault(str(raw["concept_uri"]), str(raw["concept_name"]))
-        for s_op in raw.get("staged_ops") or ():
-            index_op_meta(s_op, uri_to_name, known_attrs, record_name=is_act)
+                    uri_to_name.setdefault(str(cu_s), str(raw["concept_name"]))
     for item in ops:
-        index_op_meta(item.op, uri_to_name, known_attrs, record_name=True)
+        if item.op.op_type == "AddConcept" and item.op.concept_uri and item.op.concept_name:
+            uri_to_name.setdefault(str(item.op.concept_uri), str(item.op.concept_name))
+    eff_ont, known_attrs = build_eff_ont_and_attrs(base_ont, staged_envs, ops)
 
-    view = ps.get_project_view(pid)
     proj_tag = hashlib.sha256(pid.encode("utf-8")).hexdigest()[:12]
     run_tag = hashlib.sha256(rid.encode("utf-8")).hexdigest()[:6]
     staged_records: list[tuple[str, str, StagedCandidateSpec, RevisionMetadata]] = []
-    rcpts: dict[str, Any] | None = None
     diags: list[VerifierDiagnostic] = []
-    counts: dict[str, int] = {
+    pending_q: list[tuple[OntologyDelta, StagedCandidateSpec, str, str | None]] = []
+    rcpts: dict[str, Any] | None = None
+    counts = {
         "llm_backfill_bound_count": 0,
         "llm_ambiguous_attr_count": 0,
         "llm_unmatched_attr_count": 0,
     }
+    c_ver = c_rej = d_low = d_high = d_lock = d_rej = 0
     prepared: list[tuple[Any, str, Any, list[ReviewFlagKind]]] = []
+
     for item in ops:
         op = item.op
         if (
             op.op_type == "AddConcept"
             and any(m.grounding_receipt_id for m in op.external_mappings)
         ) or (op.op_type == "AddExternalMapping" and op.mapping.grounding_receipt_id):
-            if rcpts is None:
-                rcpts = load_grounding_receipts_index(ps, pid)
+            rcpts = rcpts if rcpts is not None else load_grounding_receipts_index(ps, pid)
             op = reconcile_op_grounding_receipts(op, rcpts, run_id=rid)
         if op.op_type == "AddRelationship":
             op = with_hal_for_self_reference(op)
         ot = op.op_type
         if ot in SERVER_ONLY_OPS:
-            _fail(f"Server-only op '{ot}' is forbidden.", ErrorCode.SYNTAX_INVALID_ARGUMENT)
-        if ot in HUMAN_ONLY_OPS or ot not in AGENT_ADDITIVE_OPS:
-            _fail(
-                f"Human-only/destructive op '{ot}' is forbidden.",
-                ErrorCode.ONT_EVO_CONTRACT_VIOLATION,
-            )
+            _fail(f"Server-only delta op '{ot}' forbidden.", ErrorCode.SYNTAX_INVALID_ARGUMENT)
+        if not is_agent_op_permitted(ot):
+            _fail(f"Disallowed agent op '{ot}'.", ErrorCode.ONT_EVO_CONTRACT_VIOLATION)
         validate_op_text_fields(op)
+        check_op_no_leaks(op)
+        if op.op_type == "UpdateRelationshipMetadata":
+            validate_agent_rel_update(op, eff_ont, locked_links, run_id=rid)
         if op.op_type == "AddRelationship" and (
             op.relationship.relationship_uri in locked_links
             or op.relationship.target_link in locked_links
         ):
             _fail(
-                f"Locked link '{op.relationship.target_link}'.",
+                f"Cannot propose AddRelationship on locked link '{op.relationship.target_link}'.",
                 ErrorCode.ONT_EVO_CONTRACT_VIOLATION,
             )
         target_uri = getattr(op, "concept_uri", None)
         target_name = uri_to_name.get(target_uri, "") if target_uri else ""
-        if (
-            target_name
-            and _norm_slug(target_name) in locked
-            and (
-                op.op_type in ("SetConceptKeyAuthority", "AddKeyAuthorityPattern")
-                or (op.op_type == "AddAttribute" and op.attribute.is_business_key)
-                or (op.op_type == "UpdateAttributeMetadata" and op.is_business_key is not None)
-            )
+        if bool(target_name and _norm_slug(target_name) in locked) and (
+            ot in ("SetConceptKeyAuthority", "AddKeyAuthorityPattern")
+            or (op.op_type == "AddAttribute" and op.attribute.is_business_key)
+            or (op.op_type == "UpdateAttributeMetadata" and op.is_business_key is not None)
         ):
             _fail(
-                f"Locked business key on '{target_name}' via '{ot}'.",
+                f"Cannot modify locked business key on '{target_name}' via '{ot}'.",
                 ErrorCode.ONT_EVO_CONTRACT_VIOLATION,
             )
-        if op.op_type == "UpdateAttributeMetadata" and (
-            op.attribute_name not in known_attrs.get(op.concept_uri, set())
+        if (
+            op.op_type == "UpdateAttributeMetadata"
+            and op.attribute_name not in known_attrs.get(str(op.concept_uri or ""), set())
         ):
             _fail(
                 f"Unknown attr '{op.attribute_name}' on '{op.concept_uri}'; "
                 "emit AddAttribute first.",
                 ErrorCode.RESOURCE_NOT_FOUND,
             )
+        op, cit_ok, cit_diag = resolve_op_citations_in_ctx(ctx, view, op)
+        c_ver += cit_ok
+        if cit_diag is not None:
+            c_rej += 1
+            d_rej += 1
+            diags.append(cit_diag)
+            continue
         prepared.append((op, target_name, target_uri, []))
 
     prepared = run_batch_binding_guards(
-        ctx,
-        prepared,
-        base_ont=base_ont,
-        existing_staged=existing_staged,
-        origin=origin,
-        diags_out=diags,
-        counts_out=counts,
+        ctx, prepared, base_ont=base_ont, existing_staged=existing_staged,
+        origin=origin, diags_out=diags, counts_out=counts,
     )
-
     batch_paths = derive_batch_grounding_paths(
         [p[0] for p in prepared], base_ontology=base_ont, existing_staged=existing_staged
     )
-    for (op, target_name, target_uri, r_flags), gpath in zip(prepared, batch_paths, strict=True):
-        spec = _build_staged_candidate(
-            op,
-            target_name=target_name,
-            target_uri=target_uri,
-            run_id=rid,
-            run_tag=run_tag,
-            review_flags=r_flags,
-            grounding_path=gpath,
-        )
-        cid = spec.candidate_id
-        meta = RevisionMetadata(
-            actor="agent", reason=f"{origin}:{op.op_type}" if origin else op.op_type
-        )
-        staged_records.append((f"rev-{proj_tag}-{cid}", cid, spec, meta))
+    for (op, _tname, _turi, r_flags), gpath in zip(prepared, batch_paths, strict=True):
+        tier = classify_delta_risk(op, eff_ont, actor="agent")
+        adv = check_enrichment_lock_collision(op, eff_ont, locks)
+        d_lock += int(adv is not None)
+        d_low += int(tier == "LOW_DESCRIPTIVE")
+        d_high += int(tier != "LOW_DESCRIPTIVE")
+        spec = build_delta_candidate_spec(
+            ctx, op, eff_ont=eff_ont, uri_to_name=uri_to_name,
+            risk_tier=tier, origin=origin, run_tag=run_tag,
+        ).model_copy(update={"grounding_path": gpath, "review_flags": list(r_flags)})
+        pending_q.append((op, spec, tier, adv))
+        reason = f"{origin}:{op.op_type}" if origin else op.op_type
+        staged_records.append((
+            f"rev-{proj_tag}-{spec.candidate_id}", spec.candidate_id, spec,
+            RevisionMetadata(actor="agent", reason=reason),
+        ))
 
-    cids = stage_candidate_writes(
-        ps, pid, run_id=rid, wave_id=ctx.wave_id or view.open_wave_id,
-        staged_records=staged_records, expected_lease_epoch=ctx.expected_lease_epoch,
+    cids = (
+        stage_candidate_writes(
+            ps, pid, run_id=rid, wave_id=ctx.wave_id or view.open_wave_id,
+            staged_records=staged_records, expected_lease_epoch=ctx.expected_lease_epoch,
+        ) if staged_records else []
     )
     if cids:
         try:
@@ -395,34 +354,45 @@ def coord_propose_ontology_delta(
             pass
         else:
             staged_uris.update(s.concept_uri for _, _, s, _ in staged_records)
-            names = list(
-                dict.fromkeys(
-                    s.concept_name for _, _, s, _ in staged_records
-                    if s.op_type == "AddConcept" or s.concept_name != s.op_type
-                )
-            ) or list(dict.fromkeys(s.concept_name for _, _, s, _ in staged_records))
-            label = (
+            names = list(dict.fromkeys(
+                s.concept_name for _, _, s, _ in staged_records
+                if s.op_type == "AddConcept" or s.concept_name != s.op_type
+            )) or list(dict.fromkeys(s.concept_name for _, _, s, _ in staged_records))
+            lbl = (
                 f"{names[-1]} ({len(cids)}/{len(ops)})" if names else f"{len(cids)} candidate(s)"
-            )
+            )[:160]
             emit_discovery_progress(
                 hc.event_sink, rid, phase="phase_b_discovery",
-                stage=f"Staged {len(cids)} ontology candidate(s)",
-                item_kind="concept", item_label=label[:160],
-                completed=len(cids), total=len(ops),
+                stage=f"Staged {len(cids)} ontology candidate(s)", item_kind="concept",
+                item_label=lbl, completed=len(cids), total=len(ops),
                 staged_concepts_count=len(staged_uris), recent_items=names[:50],
                 refresh_explorer=True,
             )
+    if origin != "grounded_projection" and ctx.steward_control != "off":
+        for op_q, spec_q, tier_q, adv_q in pending_q:
+            need_q = (
+                ctx.steward_control == "all" and (tier_q == "HIGH_STRUCTURAL" or adv_q is not None)
+            ) or (ctx.steward_control == "structural" and adv_q is not None)
+            if need_q:
+                ctx.pending_enrichment_questions.append(ClarificationQuestion(
+                    question_id=f"enr-{spec_q.candidate_id}", concept_name=spec_q.concept_name,
+                    title=f"Steward review: {op_q.op_type} on {spec_q.concept_name}",
+                    prompt=adv_q or f"Approve {tier_q} {op_q.op_type} ({spec_q.concept_uri})?",
+                    sample_rows=[],
+                    impact_if_locked=adv_q or f"Stages {tier_q} delta on {spec_q.concept_name}.",
+                    recommended_answer="approve",
+                ))
 
-    hc.emit(
-        "TOOL_RESULT",
-        {
-            "tool_name": "propose_ontology_delta",
-            "ok": True,
-            "summary": f"staged {len(cids)}",
-            **counts,
-            "entry_path": origin or "mcp_or_coordinator",
-        },
-    )
+    m_dump = EnrichmentVerificationMetrics(
+        citations_verified=c_ver, citations_rejected_v4=c_rej, deltas_low_descriptive=d_low,
+        deltas_high_structural=d_high, deltas_lock_downgraded=d_lock, deltas_rejected=d_rej,
+    ).model_dump(mode="json")
+    ctx.enrichment_verification_metrics = m_dump
+    hc.emit("TOOL_RESULT", {
+        "tool_name": "propose_ontology_delta", "ok": True, "summary": f"staged {len(cids)}",
+        **counts, "entry_path": origin or "mcp_or_coordinator",
+        "enrichment_verification_metrics": m_dump,
+    })
     return DeltaStageResp(staged_count=len(cids), candidate_ids=cids, diagnostics=diags)
 
 
@@ -444,34 +414,36 @@ async def coord_ask_domain_clarification(
     await hc.wait_for_drain()
 
     release_fenced_job_lease(
-        ctx.project_service, ctx.project_id, ctx.run_id,
+        ctx.project_service,
+        ctx.project_id,
+        ctx.run_id,
         expected_lease_epoch=ctx.expected_lease_epoch,
     )
     hc.lease_released_by_hold = True
-    checkpoint_seq = hc.sync_seq() + 1
-    q_ids = [q.question_id for q in questions]
+    checkpoint_seq, q_ids = hc.sync_seq() + 1, [q.question_id for q in questions]
     cp = RunCheckpointRecord(
         run_id=ctx.run_id, step="step4", phase="S4-HOLD", status="HOLD_CHECKPOINTED",
         last_seq=checkpoint_seq, ontology_rev_id=ctx.ontology_rev_id,
         sources_fingerprint=ctx.sources_fingerprint, pending_questions=list(questions),
         budget_turns_used=ctx.budget_tracker.calls_used, budget_tokens_used=0,
         token_count_source="estimated",
-        resume_payload={"pending_question_ids": q_ids, "discovery_mode": ctx.discovery_mode},
+        resume_payload={
+            "pending_question_ids": q_ids, "discovery_mode": ctx.discovery_mode,
+            "steward_control": ctx.steward_control,
+            **({"wave_id": ctx.wave_id} if ctx.wave_id else {}),
+        },
     )
-    existing_cps = ctx.runtime_store.list_run_states(
-        ctx.project_id, "run_checkpoint", run_id=ctx.run_id
-    )
-    cp_seq = max((r.seq for r in existing_cps), default=-1) + 1
-    ctx.runtime_store.upsert_run_state(
-        RunStateRecord(
-            project_id=ctx.project_id, run_id=ctx.run_id, record_kind="run_checkpoint",
-            seq=cp_seq, payload_json=cp.model_dump_json(),
-            updated_at=datetime.now(tz=UTC).isoformat(),
-        )
-    )
+    cps = ctx.runtime_store.list_run_states(ctx.project_id, "run_checkpoint", run_id=ctx.run_id)
+    cp_seq = max((r.seq for r in cps), default=-1) + 1
+    ctx.runtime_store.upsert_run_state(RunStateRecord(
+        project_id=ctx.project_id, run_id=ctx.run_id, record_kind="run_checkpoint",
+        seq=cp_seq, payload_json=cp.model_dump_json(), updated_at=datetime.now(tz=UTC).isoformat(),
+    ))
     seq = hc.emit("HOLD_CHECKPOINTED", {"pending_questions": q_dicts, "last_seq": checkpoint_seq})
     return HoldAck(
-        run_id=ctx.run_id, checkpoint_seq=seq, status="HOLD_CHECKPOINTED",
+        run_id=ctx.run_id,
+        checkpoint_seq=seq,
+        status="HOLD_CHECKPOINTED",
         pending_question_ids=q_ids,
     )
 

@@ -58,6 +58,7 @@ ALL_DESIGN_DOCS = (
     "docs/designs/stage-2-business-concepts-enhancements.md",
     "docs/designs/stage2-binding-grounding-accountability-and-ui-fixes.md",
     "docs/designs/stage-3-modeling-visibility-and-interrupts.md",
+    "docs/designs/structured-anchored-unstructured-enrichment.md",
     "docs/designs/v2.1.0-release-readiness-and-consolidation.md",
 )
 

@@ -28,6 +28,7 @@ from opendv.agents.ports import (
     ScoutToolDispatcher,
 )
 from opendv.models.diagnostics import ClarificationQuestion
+from opendv.models.enrichment import StewardControlLevel
 from opendv.models.errors import ErrorCode, OpenDVError
 from opendv.models.grounding_packets import ClusterContextShardResp
 from opendv.models.policy import STEP4_DEFAULT_BUDGET, HarnessBudget
@@ -205,6 +206,8 @@ def _build_coord_server(ctx: BrokerToolContext) -> MCPServer:
         mention_offset: int = 0,
         steward_notes: dict[str, str] | None = None,
         max_choices: int = 3,
+        cluster_id: str | None = None,
+        table_ids: list[str] | None = None,
     ) -> dict[str, Any]:
         """Synchronously ground unstructured documents (<= 64 KB) and mint receipts."""
         return coord_ground_documents(
@@ -213,12 +216,19 @@ def _build_coord_server(ctx: BrokerToolContext) -> MCPServer:
             mention_offset=mention_offset,
             steward_notes=steward_notes,
             max_choices=max_choices,
+            cluster_id=cluster_id,
+            table_ids=table_ids,
         )
 
     @srv.tool()
-    def propose_ontology_delta(ops: list[ClientAdditiveOp]) -> DeltaStageResp:
+    async def propose_ontology_delta(ops: list[ClientAdditiveOp]) -> DeltaStageResp:
         """Stage additive ontology delta operations for Steward review."""
-        return coord_propose_ontology_delta(ctx, ops)
+        resp = coord_propose_ontology_delta(ctx, ops)
+        if ctx.pending_enrichment_questions and not ctx.coord().hold_requested:
+            qs = list(ctx.pending_enrichment_questions)
+            ctx.pending_enrichment_questions.clear()
+            await coord_ask_domain_clarification(ctx, qs)
+        return resp
 
     @srv.tool()
     async def ask_domain_clarification(questions: list[ClarificationQuestion]) -> HoldAck:
@@ -313,6 +323,7 @@ class JobMcpBroker:
         wave_id: str | None = None,
         expected_lease_epoch: int | None = None,
         secret_store: Any | None = None,
+        steward_control: StewardControlLevel = "structural",
         bind_host: str | None = None,
         port: int = 0,
     ) -> None:
@@ -362,6 +373,7 @@ class JobMcpBroker:
             wave_id=wave_id,
             expected_lease_epoch=expected_lease_epoch,
             secret_store=secret_store,
+            steward_control=steward_control,
         )
         self.coord_server = _build_coord_server(self.context)
         self.scout_server = _build_scout_server(self.context)

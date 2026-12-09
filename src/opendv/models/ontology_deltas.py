@@ -5,7 +5,7 @@ from __future__ import annotations
 from decimal import Decimal
 from typing import Annotated, Literal
 
-from pydantic import Field
+from pydantic import Field, model_validator
 
 from opendv.models.diagnostics import (
     DocumentCitationRef,
@@ -170,6 +170,8 @@ class UpdateAttributeMetadata(BaseOntologyDeltaOp):
     enum_uri: str | None = None
     standard_property_uri: str | None = None
     description: str | None = Field(default=None, max_length=512)
+    synonyms_add: list[str] = Field(default_factory=list)
+    source_citations_add: list[DocumentCitationRef] = Field(default_factory=list)
 
 
 class AddTableBinding(BaseOntologyDeltaOp):
@@ -180,12 +182,51 @@ class AddTableBinding(BaseOntologyDeltaOp):
     binding: ConceptTableBinding
 
 
+_VALID_CITATION_TARGET_SHAPES: frozenset[tuple[str, ...]] = frozenset(
+    {
+        ("concept_uri",),
+        ("concept_uri", "attribute_name"),
+        ("relationship_uri",),
+        ("enum_uri",),
+    }
+)
+
+
+def _validate_citation_target(op: AddSourceCitation | RemoveSourceCitation) -> None:
+    """Enforce non-blank values and strictly one target shape for source citations."""
+    fields = (
+        ("concept_uri", op.concept_uri),
+        ("attribute_name", op.attribute_name),
+        ("relationship_uri", op.relationship_uri),
+        ("enum_uri", op.enum_uri),
+    )
+    present: list[str] = []
+    for name, val in fields:
+        if val is not None:
+            if not val.strip():
+                raise ValueError(f"{name} must be non-blank when provided")
+            present.append(name)
+    if tuple(present) not in _VALID_CITATION_TARGET_SHAPES:
+        raise ValueError(
+            "Citation target must be exactly one of: (concept_uri), "
+            "(concept_uri, attribute_name), (relationship_uri), or (enum_uri)"
+        )
+
+
 class AddSourceCitation(BaseOntologyDeltaOp):
-    """Attach a DocumentCitationRef to a concept."""
+    """Attach a DocumentCitationRef to a concept, attribute, relationship, or enumeration."""
 
     op_type: Literal["AddSourceCitation"] = "AddSourceCitation"
-    concept_uri: str
+    concept_uri: str | None = None
+    attribute_name: str | None = None
+    relationship_uri: str | None = None
+    enum_uri: str | None = None
     citation: DocumentCitationRef
+
+    @model_validator(mode="after")
+    def _validate_target(self) -> AddSourceCitation:
+        _validate_citation_target(self)
+        return self
 
 
 class AddMcpEvidence(BaseOntologyDeltaOp):
@@ -325,14 +366,22 @@ class RemoveTableBinding(BaseOntologyDeltaOp):
 
 
 class RemoveSourceCitation(BaseOntologyDeltaOp):
-    """Remove a document citation reference from a concept."""
+    """Remove a document citation reference from a concept, attribute, relationship, or enum."""
 
     op_type: Literal["RemoveSourceCitation"] = "RemoveSourceCitation"
-    concept_uri: str
+    concept_uri: str | None = None
+    attribute_name: str | None = None
+    relationship_uri: str | None = None
+    enum_uri: str | None = None
     doc_id: str
     page_number: int = Field(ge=1)
     verbatim_quote: str
     occurrence: int = Field(default=1, ge=1)
+
+    @model_validator(mode="after")
+    def _validate_target(self) -> RemoveSourceCitation:
+        _validate_citation_target(self)
+        return self
 
 
 class RemoveMcpEvidence(BaseOntologyDeltaOp):
@@ -352,13 +401,16 @@ class RemoveKeyAuthorityPattern(BaseOntologyDeltaOp):
 
 
 class UpdateRelationshipMetadata(BaseOntologyDeltaOp):
-    """Update non-breaking reference URI/role metadata on an OntologyRelationship."""
+    """Update non-breaking reference URI/role and additive metadata on an OntologyRelationship."""
 
     op_type: Literal["UpdateRelationshipMetadata"] = "UpdateRelationshipMetadata"
     relationship_uri: str
     standard_property_uri: str | None = None
     role_uri: str | None = None
     played_by_uri: str | None = None
+    description: str | None = None
+    grain_semantics: str | None = None
+    source_citations_add: list[DocumentCitationRef] = Field(default_factory=list)
 
 
 class UpdateEnumerationMetadata(BaseOntologyDeltaOp):
@@ -473,8 +525,16 @@ HUMAN_ONLY_OPS: frozenset[str] = frozenset(
 
 SERVER_ONLY_OPS: frozenset[str] = frozenset({"RescoreExternalMapping"})
 
+AGENT_CONDITIONAL_ADDITIVE_OPS: frozenset[str] = frozenset({"UpdateRelationshipMetadata"})
+
+
+def is_agent_op_permitted(op_type: str) -> bool:
+    """Return True if an agent may propose `op_type` unconditionally or conditionally."""
+    return op_type in AGENT_ADDITIVE_OPS or op_type in AGENT_CONDITIONAL_ADDITIVE_OPS
+
 __all__ = [
     "AGENT_ADDITIVE_OPS",
+    "AGENT_CONDITIONAL_ADDITIVE_OPS",
     "HUMAN_ONLY_OPS",
     "SERVER_ONLY_OPS",
     "AddAttribute",
@@ -517,4 +577,5 @@ __all__ = [
     "UpdateAttributeMetadata",
     "UpdateEnumerationMetadata",
     "UpdateRelationshipMetadata",
+    "is_agent_op_permitted",
 ]
