@@ -1,8 +1,9 @@
 # Open-DV V2: Project-Scoped Ontology Studio & Schema-Validated Data Vault 2.0 Platform
 
 *   **Author:** Eterna2
-*   **Status:** Approved
+*   **Status:** Implemented (v2.0.0)
 *   **Date:** 2026-11-22
+*   **Living Architecture:** Historical baseline design record; see [`docs/ARCHITECTURE.md`](../ARCHITECTURE.md) for current system topology.
 
 > [!NOTE]
 > **2026-11-26 Amendment ([`harness-readiness-and-cli-parity-design.md`](harness-readiness-and-cli-parity-design.md)):** Per-provider Tier-1/Tier-2 harness readiness (`readiness.json`), user-global `"opendv"` keyring + `secret_keys.json` manifest, `ProblemDetails.remediation`, `65 -> 70` `/api/v1` endpoints, `46 -> 53` CLI subcommands (`_commands_settings.py`), and Step 4/6 `ProjectSettingsSnapshot` runtime wiring are governed by the approved amendment specification.

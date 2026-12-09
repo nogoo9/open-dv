@@ -1,8 +1,9 @@
 # Stage 2 Discovery-to-Commit Column Binding, Grounding-Path Acceptance, and UI Fixes (`release/v2.0.1`)
 
 *   **Author:** Antigravity Agent
-*   **Status:** Proposed
+*   **Status:** Implemented (v2.1.0)
 *   **Date:** 2026-12-08
+*   **Living Architecture:** Historical feature design record (promoted from `release/v2.0.1` to `v2.1.0`); see [`docs/ARCHITECTURE.md`](../ARCHITECTURE.md) for current system topology.
 
 --------------------------------------------------------------------------------
 

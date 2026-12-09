@@ -1,8 +1,9 @@
 # Stage 3 Live Modeling Visibility, Generalized Agent Interrupts & Persisted Project Decisions
 
 *   **Author:** Eterna2
-*   **Status:** Proposed
+*   **Status:** Implemented (v2.1.0)
 *   **Date:** 2026-12-08
+*   **Living Architecture:** Historical feature design record; see [`docs/ARCHITECTURE.md`](../ARCHITECTURE.md) for current system topology.
 
 --------------------------------------------------------------------------------
 
@@ -16,8 +17,8 @@ Stage 3 (**Vault Model & Proof**) synthesizes, verifies, and certifies Data Vaul
 
 This design closes Stage 3 usability, control, and DV 2.0 verifier-parity gaps targeting branch `feat/stage-three-modeling-visibility` (rebased on `release/v2.0.1` `212388b9`):
 
-1.  **Phase 1 — Live Status Bug Fixes (`v2.0.1` patch scope):** Fix six confirmed live-tracking bugs across SSE `step6` reload hydration (`guidedView`), post-hold/horizon/hint SSE reconnection, consecutive-run `run_id:seq` deduplication, narrator `stage` label rendering, `api.getRun()` polling / mid-run `run_state` tracking, and sharded turn accounting.
-2.  **Phase 1B — DV 2.0 Verifier, Prover & Compiler Parity (`v2.0.1` bugfix track, GitHub Issue #265 Gaps 1–9):** Resolve the nine confirmed parity bugs across `hint_survey.py` `P4` ranking/dedup/preference alignment, `DV-DYN-004` bitemporal CDC remediation, per-edge `DV-DYN-006`/`007` completeness reporting and Pass-2 RI superseding, `Alg A.4` sparse mega-link splitting (`DV-AP-002` vs. `BRK-02b`), `DV-AP-012` `MAS`-exclusion parity, composite `driving_keys` `ESAT_INTERVALS` projection, `Alg A.1` <-> `V6b` shared write-amplification estimation, and `DV-EVO-005` / `DV-COL-007` / `DV-AST-005` rule parity.
+1.  **Phase 1 — Live Status Bug Fixes (`v2.1.0` scope, originally `v2.0.1` patch):** Fix six confirmed live-tracking bugs across SSE `step6` reload hydration (`guidedView`), post-hold/horizon/hint SSE reconnection, consecutive-run `run_id:seq` deduplication, narrator `stage` label rendering, `api.getRun()` polling / mid-run `run_state` tracking, and sharded turn accounting.
+2.  **Phase 1B — DV 2.0 Verifier, Prover & Compiler Parity (`v2.1.0` scope, originally `v2.0.1` bugfix track, GitHub Issue #265 Gaps 1–9):** Resolve the nine confirmed parity bugs across `hint_survey.py` `P4` ranking/dedup/preference alignment, `DV-DYN-004` bitemporal CDC remediation, per-edge `DV-DYN-006`/`007` completeness reporting and Pass-2 RI superseding, `Alg A.4` sparse mega-link splitting (`DV-AP-002` vs. `BRK-02b`), `DV-AP-012` `MAS`-exclusion parity, composite `driving_keys` `ESAT_INTERVALS` projection, `Alg A.1` <-> `V6b` shared write-amplification estimation, and `DV-EVO-005` / `DV-COL-007` / `DV-AST-005` rule parity.
 3.  **Phase 2 — Progressive Visibility & Read-Only Draft Preview (`v2.1.0` visibility):** Add bounded Stage 3 progress streaming into a collapsible `LiveModelingProgressPanel` paired with an ephemeral read-only `Z0–Z4` preview updated after each synthesis attempt without altering the last certified wave.
 4.  **Phase 3 — Generalized Agent Interrupts & Persisted Project Decisions (`v2.1.0` governance):** Allow both the synthesis agent (`@ship-vault`) and the semantic critic (`V7`) to pause on non-deterministic errors or irreversible data model risks with structured options, a recommendation, custom steward direction, project-level persistence pinned at wave seal, and deterministic conflict attribution when a saved decision collides with `V1–V6` or `V6b`.
 
@@ -121,8 +122,8 @@ None. All three architectural questions (run-scoped preview endpoint, dedicated 
 
 The design spans Layers 1–5 (`opendv.models` -> `opendv.project` -> `opendv.modeling` / `opendv.verifier` / `opendv.storage` -> `opendv.service` -> `opendv.api` / `opendv.cli` -> `web/`) while isolating changes across four delivery tracks:
 
-*   **Phase 1 (`v2.0.1` patch scope — zero new persistent contracts):** Fixes SSE reconnection, consecutive-run `run_id:seq` deduplication, narrator label fallback, coarse mid-run SQLite `run_state` tracking, and sharded turn accounting. Requires zero changes to `ArtifactKind`, `.opendv.zip` bundles, or CLI subcommands.
-*   **Phase 1B (`v2.0.1` verifier/prover parity — GitHub Issue #265 Gaps 1–9):** Fixes `hint_survey.py` `P4` ranking and cross-table deduplication, `DV-DYN-004` bitemporal CDC remediation, per-edge `DV-DYN-006`/`007` completeness and Pass-2 RI superseding, `Alg A.4` sparse mega-link splitting (`DV-AP-002`), `DV-AP-012` `MAS` exclusion, composite `driving_keys` ESAT interval projection, shared `Alg A.1` / `V6b` write-amplification estimation, and `DV-EVO-005` / `DV-COL-007` / `DV-AST-005` parity.
+*   **Phase 1 (`v2.1.0` — zero new persistent contracts):** Fixes SSE reconnection, consecutive-run `run_id:seq` deduplication, narrator label fallback, coarse mid-run SQLite `run_state` tracking, and sharded turn accounting. Requires zero changes to `ArtifactKind`, `.opendv.zip` bundles, or CLI subcommands.
+*   **Phase 1B (`v2.1.0` — verifier/prover parity, GitHub Issue #265 Gaps 1–9):** Fixes `hint_survey.py` `P4` ranking and cross-table deduplication, `DV-DYN-004` bitemporal CDC remediation, per-edge `DV-DYN-006`/`007` completeness and Pass-2 RI superseding, `Alg A.4` sparse mega-link splitting (`DV-AP-002`), `DV-AP-012` `MAS` exclusion, composite `driving_keys` ESAT interval projection, shared `Alg A.1` / `V6b` write-amplification estimation, and `DV-EVO-005` / `DV-COL-007` / `DV-AST-005` parity.
 *   **Phase 2 (`v2.1.0` visibility — telemetry + read-only preview):** Introduces `ModelingProgressPayload`, the ephemeral `run_draft_previews` SQLite table in `RuntimeCoordinationStore`, `GET /api/v1/projects/{project_id}/runs/{rid}/preview`, `modelingProgressSelectors.ts`, `LiveModelingProgressPanel`, and the read-only `Z0–Z4` draft preview view.
 *   **Phase 3 (`v2.1.0` governance — interrupts + persisted decisions):** Extends `ClarificationQuestion`, `SemanticCriticVerdict`, `ModelingPreferences`, `VaultBuildReq`, `VerifierDiagnostic`, and `GuidedDecisionCard`; adds inline-gloss translation and batched multi-card hold submission; registers `ArtifactKind.MODELING_DECISION`; adds the 5th `Decisions` tab in `VaultModelPage`, REST/CLI CRUD routes, and deterministic `V1–V6` vs. `V6b` gate-conflict attribution.
 
@@ -306,7 +307,7 @@ sequenceDiagram
 
 *   **Security & Privacy:** All `ModelingProgressPayload` text, agent-authored interrupt fields (`title`, `prompt`, `options`, `rationale`, `sample_rows`), and user inputs (`custom_direction`, `rationale`) are screened with `opendv.models.pii_tokenizer` (plus Layer-4 `redact_telemetry_text`, `REDACTED_LEAK_RE`, and `detect_pii_in_value`) before SQLite persistence, SSE emission, or prompt injection. Every decision creation, revision, revocation, and gate conflict records a tamper-evident `AuditLogRecord`. Preview endpoints are strictly read-only and never expose unmasked source rows.
 *   **Performance, Storage & Token Budgets:** Stage 3 progress emission is capped at `<= 250` frames per run and `<= 8,192` bytes per frame (`ServiceRunEventSink.can_emit_progress` checked via duck typing / `ModelingEventSink`). The frontend SSE store caps history at `2,000` frames (keyed by `run_id:seq`) and progress feed items at `200` plus overflow count; preview refreshes are trailing-debounced at `1,200 ms` with `O(1)` upserted `run_draft_previews` storage. Prompt-injected `ACTIVE` project decisions are filtered by shard scope and capped at `MAX_PROJECT_DECISIONS_TOKENS = 1_500` (dropping oldest overflow entries deterministically with an explicit warning), `V7` `interrupt_questions` are capped at `<= 3`, and merged synthesis shard clarifications are capped at `<= 5`. Every new or modified `.py`, `.ts`, and `.tsx` module must remain under `5,000` `cl100k_base` tokens (`D16`).
-*   **Backward Compatibility, Rollout & Rollback:** All new `StrictModel` fields carry explicit defaults so existing SQLite `run_state`, `run_checkpoint`, `attempt_snapshot`, and `cegar_result` payloads deserialize with zero migration scripts, and `ensure_wal_schema()` upgrades existing `v1`/`v2` `runtime.sqlite` files to `RUNTIME_USER_VERSION = 3` via idempotent `CREATE TABLE IF NOT EXISTS run_draft_previews`. Older `bundle_version="2.0"` `.opendv.zip` archives import when zero `core.modeling_decision` entries exist. Phase 1 ships independently as a patch-safe `v2.0.1` fix; Phase 3 interrupts can be dialed down to non-blocking advisories per project or build via `max_interrupt_rounds = 0` or CLI `--no-interrupts` without rolling back code.
+*   **Backward Compatibility, Rollout & Rollback:** All new `StrictModel` fields carry explicit defaults so existing SQLite `run_state`, `run_checkpoint`, `attempt_snapshot`, and `cegar_result` payloads deserialize with zero migration scripts, and `ensure_wal_schema()` upgrades existing `v1`/`v2` `runtime.sqlite` files to `RUNTIME_USER_VERSION = 3` via idempotent `CREATE TABLE IF NOT EXISTS run_draft_previews`. Older `bundle_version="2.0"` `.opendv.zip` archives import when zero `core.modeling_decision` entries exist. Phase 1 ships independently as a patch-safe `v2.1.0` fix; Phase 3 interrupts can be dialed down to non-blocking advisories per project or build via `max_interrupt_rounds = 0` or CLI `--no-interrupts` without rolling back code.
 *   **Accessibility & Responsive Layout (`D26`):** `LiveModelingProgressPanel`, `VaultDecisionsTab`, the batched hold submission bar, and `Technical Details` disclosures maintain WCAG 2.1 AA contrast on `DESIGN.md` tokens (`#faf9f5` / `#141413` / `#181715`) and zero horizontal overflow across `1440×920`, `1024×768`, and `390×844` viewports.
 
 --------------------------------------------------------------------------------
@@ -332,7 +333,7 @@ sequenceDiagram
 
 ### Target Files to Create/Modify
 
-#### Phase 1 — Live Status, SSE Reconnection, Narrator & Sharded Turn Fixes (`v2.0.1` Patch Scope)
+#### Phase 1 — Live Status, SSE Reconnection, Narrator & Sharded Turn Fixes (`v2.1.0`)
 
 ##### 1. `src/opendv/modeling/_modeling_progress.py` (Create)
 *   **Type / Scope**: Layer-3 modeling stage-label and `RunCtx` milestone helper (`D16` split keeping [`engine.py`](../../src/opendv/modeling/engine.py) and [`_engine_helpers.py`](../../src/opendv/modeling/_engine_helpers.py) under `5,000` tokens)
@@ -381,7 +382,7 @@ sequenceDiagram
 *   **Type / Scope**: Frontend Stage 3 workspace page (`/projects/:id/vault?tab=model|scorecard|fragility|proof`)
 *   **Proposed Changes**: Restart `startRunSse(pid, next.run_id, "step6", { backfillLogs: true, initialLastSeq: 0 })` after `onSubmitDecision` and `onSubmitHorizon` when `isRunLiveStatus(next.status)` is true, and route `onAskAiRefactor` through `runControlAction("step6", ...)` (displaying feedback on paused `HOLD_CHECKPOINTED` / `UNCERTIFIED_DRAFT` runs that the hint is queued for the next resume or rebuild without auto-resuming).
 
-#### Phase 1B — DV 2.0 Verifier, Prover & Compiler Parity (`v2.0.1` Bugfix Track — Issue #265 Gaps 1–9)
+#### Phase 1B — DV 2.0 Verifier, Prover & Compiler Parity (`v2.1.0` — Issue #265 Gaps 1–9)
 
 ##### 9A. [`src/opendv/verifier/hint_survey.py`](../../src/opendv/verifier/hint_survey.py), [`src/opendv/modeling/engine.py`](../../src/opendv/modeling/engine.py), & [`src/opendv/service/workflows/modeling_stateless.py`](../../src/opendv/service/workflows/modeling_stateless.py) (Modify)
 *   **Type / Scope**: Layer-3/4 survey prioritization, deduplication & preference alignment (`#265 Gap 1`)
@@ -593,7 +594,7 @@ sequenceDiagram
 
 Run checks from `<worktree-root>` (`feat/stage-three-modeling-visibility` worktree); set loopback proxy exclusions before any API, SSE, MCP, or E2E command (`$env:NO_PROXY = '127.0.0.1,localhost,::1'` on PowerShell, `export NO_PROXY=127.0.0.1,localhost,::1` on POSIX):
 
-*   **Phase 1 Checkpoint (`v2.0.1` Patch Commit):**
+*   **Phase 1 Checkpoint (`v2.1.0`):**
     *   `uv run pytest tests/architecture/test_import_contracts.py tests/architecture/test_module_token_budget.py tests/modeling/test_stage3_progress_and_interrupts.py tests/api/test_loopback_http_and_sse.py -k "test_p1_ or live_status or shard" -v`
     *   `bun run --cwd web typecheck; bun run --cwd web test`
 *   **Phase 1B Checkpoint (Issue #265 Verifier/Prover Parity Commit — `RealDataRuleResult` does not alter `openapi.json` or `types.generated.ts`, so TS codegen runs in Phase 2):**

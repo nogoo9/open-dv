@@ -26,6 +26,15 @@ flowchart LR
 
 ## 2. High-Level Workflows
 
+### Workbench Stages to Pipeline Steps Mapping
+
+| Workbench Stage | Pipeline Steps | Primary Deliverables & Components |
+| :--- | :--- | :--- |
+| **1. Setup & Data** | **Steps 1–3** | Project init (`wave-1`), structured source attachment & profiling (`opendv.sources`), unstructured parsing & OCR (`opendv.parsing`) into `SOURCE_PROFILE` and `DOCUMENT_MAP`. |
+| **2. Business Concepts** | **Steps 4–5** | Managed or Mode-1 grounding (`opendv.grounding` + MCP broker), glossary bootstrap & `HOLD_CHECKPOINTED` steward sign-off, 100% column accountability, committed `GraphAOntology` (`core.ontology`). |
+| **3. Vault Model & Proof** | **Step 6** | DV 2.0 synthesis & 3-loop CEGAR (`opendv.modeling`, `opendv.verifier`, `:memory:` DuckDB `V1–V8`), `MODELING_DECISION` persistence, and `CertifiedVaultIR` (`core.vault_ir`). |
+| **4. Compile & Export** | **Step 7** | Multi-dialect DDL/DML & bundle compilation (`opendv.storage`, 11 targets), `TargetEvalGate` verification, and `.opendv.zip` v2 export/import. |
+
 ### A. Forward Schema Construction (Create -> Ontology -> Data Vault 2.0 -> Export DDL)
 
 1. **Create Project & Scope (`Step 1`):** Initialize a project (`project init` or Web Step 1) with an initial `OPEN` wave (`wave-1`), domain mode (`fibo`, `glossary`, or `arbitrary`), modeling preferences, and optional seed ontology.

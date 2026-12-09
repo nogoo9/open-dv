@@ -1,9 +1,10 @@
 ﻿# Pluggable Unstructured Data Ingestion & Parsing Engine (`opendv.parsing`)
 
 * **Author:** Eterna2
-* **Status:** Proposed (Rebased on `origin/main @ 67d2cdd` — Round-2 EGM Reviewed & Simplified)
+* **Status:** Implemented (v2.0.0)
 * **Worktree / Branch:** `worktrees/unstructured-parsing` (`feat/unstructured-parsing` rebased on `origin/main @ 67d2cdd`)
 * **Date:** 2026-11-27
+* **Living Architecture:** Historical feature design record; see [`docs/ARCHITECTURE.md`](../ARCHITECTURE.md) for current system topology.
 
 --------------------------------------------------------------------------------
 

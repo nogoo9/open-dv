@@ -1,8 +1,9 @@
 # Stage 2 Business Concepts: Progressive Discovery Feedback, Hold Clarity, Unified Explorer, Visual Glossary & Table-Binding Integrity
 
 *   **Author:** Eterna2
-*   **Status:** Approved
+*   **Status:** Implemented (v2.1.0)
 *   **Date:** 2026-12-07
+*   **Living Architecture:** Historical feature design record; see [`docs/ARCHITECTURE.md`](../ARCHITECTURE.md) for current system topology.
 
 --------------------------------------------------------------------------------
 
