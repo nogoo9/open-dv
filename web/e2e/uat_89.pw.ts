@@ -539,6 +539,17 @@ async function runStage2Cuj1To4Scenario(
 			});
 		}
 		if (path === `/api/v1/projects/${pid}/ontology/accountability`) {
+			const reqBody =
+				req.method() === "POST"
+					? (JSON.parse(req.postData() ?? "{}") as {
+							operations?: unknown[];
+							confirmed_exclusions?: Array<{ col_name?: string }>;
+						})
+					: {};
+			const exclusions = reqBody.confirmed_exclusions ?? [];
+			const ops = reqBody.operations ?? [];
+			const hasSettleOp = ops.length > 0;
+			const hasExcl = exclusions.some((ex) => ex.col_name === "etl_batch_id");
 			const e = (col_name: string, state: string, extra = {}) => ({
 				source_id: "src-1",
 				table_id: "positions",
@@ -548,21 +559,37 @@ async function runStage2Cuj1To4Scenario(
 			});
 			return json({
 				total_columns: 3,
-				mapped_count: 1,
-				confirmed_exclusion_count: 0,
-				suggested_exclusion_count: 1,
-				unmapped_count: 1,
-				commit_allowed: false,
+				mapped_count: hasSettleOp ? 2 : 1,
+				confirmed_exclusion_count: hasExcl ? 1 : 0,
+				suggested_exclusion_count: hasExcl ? 0 : 1,
+				unmapped_count: hasSettleOp ? 0 : 1,
+				commit_allowed: hasSettleOp && hasExcl,
 				entries: [
 					e("acct_id", "MAPPED", {
 						mapped_concept_uris: ["urn:opendv:custody_ops:Account"],
 					}),
-					e("settle_dt", "UNMAPPED"),
-					e("etl_batch_id", "SUGGESTED_EXCLUSION", {
-						suggested_category: "system_audit_metadata",
-						suggested_rationale:
-							"Ingestion batch identifier excluded from ontology.",
-					}),
+					hasSettleOp
+						? e("settle_dt", "MAPPED", {
+								mapped_concept_uris: ["urn:opendv:custody_ops:Settlement"],
+							})
+						: e("settle_dt", "UNMAPPED"),
+					hasExcl
+						? e("etl_batch_id", "CONFIRMED_EXCLUSION", {
+								exclusion: {
+									source_id: "src-1",
+									table_id: "positions",
+									col_name: "etl_batch_id",
+									category: "system_audit_metadata",
+									rationale:
+										"Ingestion batch identifier excluded from ontology.",
+									confirmed_by: "human",
+								},
+							})
+						: e("etl_batch_id", "SUGGESTED_EXCLUSION", {
+								suggested_category: "system_audit_metadata",
+								suggested_rationale:
+									"Ingestion batch identifier excluded from ontology.",
+							}),
 				],
 				freshness,
 			});
@@ -693,16 +720,16 @@ async function runStage2Cuj1To4Scenario(
 		await expect(page.getByText(/1 unsaved edit\(s\)/i)).toBeVisible();
 
 		// CUJ 4: Column Coverage slide-over drawer confirmation & Validate & Save
-		await page.getByRole("button", { name: /Column Coverage/i }).click();
+		await page.getByRole("button", { name: /^Column Coverage/i }).click();
 		const accDlg = page.locator("dialog[open]");
 		await expect(accDlg).toBeVisible();
 		await expect(
-			accDlg.getByText("Pending Your Confirmation (1)"),
+			accDlg.getByText("Suggested System Exclusion (1)"),
 		).toBeVisible();
 		await accDlg
 			.getByRole("button", { name: "Confirm Selected Exclusions (1)" })
 			.click();
-		await expect(accDlg.getByText("Confirmed Exclusions (1)")).toBeVisible();
+		await expect(accDlg.getByText("Steward Excluded (1)")).toBeVisible();
 		await expect(accDlg.getByText("Ready to validate and save.")).toBeVisible();
 		await accDlg.getByRole("button", { name: "Close" }).click();
 
@@ -717,6 +744,7 @@ async function runStage2Cuj1To4Scenario(
 		await assertLayoutAndA11y(page);
 		guard.assertClean(false);
 	} finally {
+		await page.goto("about:blank");
 		await page.unroute("**/api/v1/**");
 	}
 }
@@ -993,6 +1021,7 @@ async function runStage3Cuj1To4Scenario(
 		await assertLayoutAndA11y(page);
 		guard.assertClean(false);
 	} finally {
+		await page.goto("about:blank");
 		await page.unroute("**/api/v1/**");
 	}
 }
@@ -1210,7 +1239,7 @@ test.describe("Open-DV V2 Redesigned Workbench 3-Viewport E2E", () => {
 		// Stage staged grounded candidates via Extracted Evidence and commit to Graph A
 		await page.getByRole("tab", { name: "Extracted Evidence" }).click();
 		await expect(page.getByText(/Staged Extraction Inbox/i)).toBeVisible();
-		await page.getByRole("button", { name: "Accept All Grounded" }).click();
+		await page.getByRole("button", { name: /^Accept All Ready/i }).click();
 		await expect(page.getByText(/unsaved edit\(s\)/i)).toBeVisible({
 			timeout: 10_000,
 		});
@@ -1238,7 +1267,7 @@ test.describe("Open-DV V2 Redesigned Workbench 3-Viewport E2E", () => {
 			/concept_name:/i,
 		);
 		await page.getByRole("tab", { name: "Overview" }).click();
-		await page.getByRole("button", { name: /Column Coverage/i }).click();
+		await page.getByRole("button", { name: /^Column Coverage/i }).click();
 		const covDlg = page.locator("dialog[open]");
 		await expect(
 			covDlg.getByRole("heading", { name: /Column Coverage & Exclusions/i }),
@@ -1262,6 +1291,11 @@ test.describe("Open-DV V2 Redesigned Workbench 3-Viewport E2E", () => {
 		await fiboDlg.getByRole("button", { name: "Close" }).click();
 
 		// Queue an edit op -> verify unsaved state survives SPA navigation to /guide and back via Workspace
+		await page
+			.locator("main")
+			.getByRole("button", { name: /^Institutional Filer\b/i })
+			.first()
+			.click();
 		await page.getByRole("tab", { name: "Edit", exact: true }).click();
 		await page
 			.getByLabel("Concept Description")
@@ -1355,7 +1389,9 @@ test.describe("Open-DV V2 Redesigned Workbench 3-Viewport E2E", () => {
 			timeout: 20_000,
 		});
 		await page.getByLabel("Filter generated files").fill(".sql");
-		await page.getByRole("button", { name: "Materialize Target" }).click();
+		await page
+			.getByRole("button", { name: "Materialize Target", exact: true })
+			.click();
 		await expect(page.getByText(/Loaded \d+ rows/i)).toBeVisible({
 			timeout: 25_000,
 		});
