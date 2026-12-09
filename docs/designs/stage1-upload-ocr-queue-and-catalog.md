@@ -1,8 +1,9 @@
 # Stage 1 Multi-File Upload Queue, Eager Local OCR & Harmonized Sources/Catalog
 
 *   **Author:** Eterna2
-*   **Status:** Proposed
+*   **Status:** Implemented (v2.1.0)
 *   **Date:** 2026-12-07
+*   **Living Architecture:** Historical feature design record; see [`docs/ARCHITECTURE.md`](../ARCHITECTURE.md) for current system topology.
 
 --------------------------------------------------------------------------------
 

@@ -1,8 +1,9 @@
 # Open-DV V2 Web Workbench: UI Mock-Up Specification & Frontend Architecture
 
 *   **Author:** Eterna2
-*   **Status:** Approved
+*   **Status:** Implemented (v2.0.0; Superseded by app-e2e-experience-redesign.md)
 *   **Date:** 2026-11-22
+*   **Living Architecture:** Historical baseline UI spec; see [`docs/ARCHITECTURE.md`](../ARCHITECTURE.md) for current system topology.
 *   **Companion Specifications:** [`v2-clean-sheet-architecture.md`](v2-clean-sheet-architecture.md) · [`DESIGN.md`](../../DESIGN.md) · [`SITEMAP.md`](SITEMAP.md)
 
 > [!NOTE]

@@ -1,8 +1,9 @@
 # Arbitrary-Domain Grounding, Cold-Start Glossary Bootstrap & Schema Description Support
 
 *   **Author:** Eterna2
-*   **Status:** Proposed
+*   **Status:** Implemented (v2.0.0)
 *   **Date:** 2026-11-28
+*   **Living Architecture:** Historical feature design record; see [`docs/ARCHITECTURE.md`](../ARCHITECTURE.md) for current system topology.
 
 --------------------------------------------------------------------------------
 
