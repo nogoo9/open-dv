@@ -230,7 +230,7 @@ export const BLOG_POSTS: readonly BlogPostEntry[] = [
 		category: "Releases",
 		source: { kind: "local" },
 		lifecycle: "point-in-time",
-		openDvVersion: "v2.1.0",
+		openDvVersion: "v2.1.0rc1",
 		ogImage: "/video/opendv-intro-poster.webp",
 	},
 	{

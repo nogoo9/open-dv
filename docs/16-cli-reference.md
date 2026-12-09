@@ -1,6 +1,6 @@
 # Open-DV V2 CLI Reference
 
-> Generated from `schemas/v2/cli-spec.json` (`cli_version: 2.1.0`).
+> Generated from `schemas/v2/cli-spec.json` (`cli_version: 2.1.0rc1`).
 
 ## Global Options
 

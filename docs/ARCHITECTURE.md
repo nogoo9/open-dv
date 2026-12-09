@@ -6,7 +6,7 @@ Open-DV is a neuro-symbolic Data Vault 2.0 modeling, evolution, and verification
 
 | Metric | Value | Source of Truth |
 | :--- | :--- | :--- |
-| `Version` | `2.1.0` | `opendv.__version__` (`src/opendv/__init__.py`) |
+| `Version` | `2.1.0rc1` | `opendv.__version__` (`src/opendv/__init__.py`) |
 | `CLI Subcommands` | `97` | `schemas/v2/cli-spec.json` (`subcommands`) |
 | `CLI Top-Level Entries` | `14` | `12` Typer groups + `2` root commands (`serve`, `doctor`) |
 | `Storage Targets` | `11` | `8` SQL dialects + `dbt`, `iceberg`, `parquet` (`src/opendv/storage/`) |

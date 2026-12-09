@@ -1,4 +1,4 @@
-# `open-dv` — Data Vault 2.0 Modeller, Prover & Multi-Dialect Compiler (`2.1.0`)
+# `open-dv` — Data Vault 2.0 Modeller, Prover & Multi-Dialect Compiler (`2.1.0rc1`)
 
 [![Website: opendv.nogoo9.xyz](https://img.shields.io/badge/Website-opendv.nogoo9.xyz-141413.svg)](https://opendv.nogoo9.xyz/)
 [![Architecture: Zero Unverified LLM SQL](https://img.shields.io/badge/Architecture-Zero%20Unverified%20LLM%20SQL-cc785c.svg)](docs/designs/v2-clean-sheet-architecture.md)

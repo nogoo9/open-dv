@@ -4,6 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { QUICKSTART_MODES, WHATS_NEW_CARDS } from "../src/data/site-data";
 import { withBase } from "../src/lib/base-path";
 import { loadPublishedBlogPosts } from "../src/lib/blog-loader";
+import { resolveOpenDvVersion } from "../src/lib/version";
 import { HomePage } from "../src/pages/HomePage";
 
 describe("Open-DV HomePage splash architecture", () => {
@@ -76,7 +77,7 @@ describe("Open-DV HomePage splash architecture", () => {
 			rel?.entry.lifecycle === "point-in-time"
 				? rel.entry.openDvVersion
 				: undefined,
-		).toBe("v2.1.0");
+		).toBe(resolveOpenDvVersion());
 		expect(arch?.entry.category).toBe("Resources");
 		expect(arch?.ast.hasMermaid).toBe(true);
 	});
