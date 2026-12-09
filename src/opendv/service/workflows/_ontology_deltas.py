@@ -34,6 +34,7 @@ from opendv.service.workflows._ontology_grounding import (
     rescore_mapping,
 )
 from opendv.service.workflows._ontology_human_ops import (
+    apply_add_table_binding,
     apply_human_delta_op,
     check_attr_description_safe,
     is_concept_locked,
@@ -345,10 +346,7 @@ def _apply_additive_op(
             )
         concepts[op.concept_uri] = c.model_copy(update={"attributes": updated_attrs})
     elif op.op_type == "AddTableBinding":
-        c = require_concept(concepts, op.concept_uri)
-        concepts[op.concept_uri] = c.model_copy(
-            update={"table_bindings": [*c.table_bindings, op.binding]}
-        )
+        apply_add_table_binding(concepts, op)
     elif op.op_type == "AddSourceCitation":
         c = require_concept(concepts, op.concept_uri)
         concepts[op.concept_uri] = c.model_copy(

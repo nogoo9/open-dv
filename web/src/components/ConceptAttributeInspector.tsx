@@ -246,12 +246,18 @@ export function ConceptAttributeInspector({
 		}
 	}, [activeAttrName, activeAttr?.description, pendingAttrDesc]);
 
+	const attrNamesLower = new Map(
+		attributes.map((a) => [a.name.toLowerCase(), a.name]),
+	);
 	const bindingsByAttr = new Map<string, ConceptBindingSpec[]>();
 	for (const b of bindings) {
-		if (!b.attribute_name) continue;
-		const list = bindingsByAttr.get(b.attribute_name) ?? [];
+		const targetAttr =
+			b.attribute_name ||
+			(b.col_name ? attrNamesLower.get(b.col_name.toLowerCase()) : undefined);
+		if (!targetAttr) continue;
+		const list = bindingsByAttr.get(targetAttr) ?? [];
 		list.push(b);
-		bindingsByAttr.set(b.attribute_name, list);
+		bindingsByAttr.set(targetAttr, list);
 	}
 
 	const queueConceptDescription = () => {

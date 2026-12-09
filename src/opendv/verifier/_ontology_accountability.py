@@ -9,7 +9,7 @@ from typing import Literal
 
 from pydantic import Field
 
-from opendv.models.diagnostics import StrictModel
+from opendv.models.diagnostics import StrictModel, VerifierDiagnostic
 from opendv.models.modeling_preferences import SURROGATE_BK_RE
 from opendv.models.ontology import ColumnExclusionSpec, GraphAOntology
 from opendv.models.sources import ColumnProfile, TableProfile
@@ -431,8 +431,43 @@ def evaluate_column_accountability(
     )
 
 
+def evaluate_unbound_concept_attribute_diagnostics(
+    ontology: GraphAOntology,
+    table_profiles: Sequence[TableProfile],
+) -> list[VerifierDiagnostic]:
+    """Emit ONT-BIND-UNBOUND-ATTR warnings for table-backed concept attributes without bindings."""
+    if not any(tp.columns for tp in table_profiles):
+        return []
+    diags: list[VerifierDiagnostic] = []
+    for concept in ontology.concepts:
+        if not concept.attributes or (
+            not concept.table_bindings and (concept.source_citations or concept.mcp_evidence)
+        ):
+            continue
+        bound_lower = {
+            tb.attribute_name.lower() for tb in concept.table_bindings if tb.attribute_name
+        } | {tb.col_name.lower() for tb in concept.table_bindings if tb.attribute_name is None}
+        for attr in concept.attributes:
+            if attr.name.lower() not in bound_lower:
+                diags.append(
+                    VerifierDiagnostic(
+                        gate="ONT",
+                        rule_id="ONT-BIND-UNBOUND-ATTR",
+                        severity="WARN",
+                        entity_name=f"{concept.concept_name}.{attr.name}",
+                        concept_uri=concept.concept_uri,
+                        message=(
+                            f"Attribute '{attr.name}' on concept '{concept.concept_name}' "
+                            "has no physical table_binding."
+                        ),
+                    )
+                )
+    return diags
+
+
 __all__ = [
     "ColumnAccountabilityResult",
     "detect_suggested_system_exclusions",
     "evaluate_column_accountability",
+    "evaluate_unbound_concept_attribute_diagnostics",
 ]

@@ -25,6 +25,7 @@ from opendv.verifier._ontology_accountability import (
     ColumnAccountabilityResult,
     detect_suggested_system_exclusions,
     evaluate_column_accountability,
+    evaluate_unbound_concept_attribute_diagnostics,
 )
 
 
@@ -148,12 +149,12 @@ def evaluate_accountability_diagnostics(
     candidate: GraphAOntology,
     table_profiles: Sequence[TableProfile],
 ) -> list[VerifierDiagnostic]:
-    """Run column accountability evaluation and return per-column ERROR diagnostics."""
+    """Run column accountability evaluation and return accountability + unbound-attr diagnostics."""
     suggested = detect_suggested_system_exclusions(table_profiles, candidate)
     acc = evaluate_column_accountability(candidate, table_profiles, suggested)
-    if acc.commit_allowed:
-        return []
-    return build_accountability_diagnostics(acc)
+    diags = [] if acc.commit_allowed else build_accountability_diagnostics(acc)
+    diags.extend(evaluate_unbound_concept_attribute_diagnostics(candidate, table_profiles))
+    return diags
 
 
 def enforce_ontology_commit_gates(

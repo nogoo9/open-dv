@@ -2429,4 +2429,80 @@ describe("Stage 2 Explorer layer='all', ExtractedEvidenceTree, Inspector & Accou
 			expect(merged[0].attribute.enum_uri).toBe("urn:opendv:enum:custodians");
 		}
 	});
+
+	test("ConceptAttributeInspector matches concept-level table_bindings with attribute_name: null by col_name", () => {
+		const conceptUri = "urn:opendv:finance:Custodians";
+		const detail: OntologyConceptDetailResp = {
+			freshness: mkFreshness(),
+			summary: mkSummary({
+				concept_uri: conceptUri,
+				concept_name: "Custodians",
+				layer: "committed",
+				has_staged_updates: false,
+				attr_count: 2,
+				rel_count: 0,
+				binding_count: 1,
+				candidate_ids: [],
+			}),
+			item_kind: "concept",
+			code_count: 0,
+			description: "Custodian bank",
+			synonyms: [],
+			attributes: [
+				{
+					name: "custodian_bic",
+					logical_type: "UTF8_STRING",
+					sql_type_hint: "VARCHAR",
+					nullable: false,
+					is_business_key: true,
+					is_pii: false,
+					origin: "committed",
+				},
+				{
+					name: "custodian_name",
+					logical_type: "UTF8_STRING",
+					sql_type_hint: "VARCHAR",
+					nullable: true,
+					is_business_key: false,
+					is_pii: false,
+					origin: "committed",
+				},
+			],
+			relationships: [],
+			table_bindings: [
+				{
+					source_id: "src-1",
+					table_id: "src-1:custodians",
+					col_name: "custodian_bic",
+					attribute_name: null,
+					match_confidence: "exact_column",
+				},
+			],
+			document_citations: [],
+			neighbor_uris: [],
+			scoped_yaml: "",
+			has_staged_updates: false,
+			staged_ops: [],
+			grounding_path: "PATH_B1",
+			bm25_score: 0.9,
+			external_mappings: [],
+			mcp_evidence: [],
+		};
+		const m = mount(
+			createElement(ConceptAttributeInspector, {
+				detail,
+				mode: "overview",
+			}),
+		);
+		try {
+			expect(m.container.textContent).toContain(
+				"src-1:custodians.custodian_bic",
+			);
+			const rows = Array.from(m.container.querySelectorAll("tbody tr"));
+			expect(rows[0]?.textContent).toContain("src-1:custodians.custodian_bic");
+			expect(rows[1]?.textContent).toContain("—");
+		} finally {
+			m.unmount();
+		}
+	});
 });

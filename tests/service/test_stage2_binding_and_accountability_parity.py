@@ -1139,3 +1139,258 @@ def test_multi_run_staged_op_semantic_dedup_and_supersede(tmp_path: Path) -> Non
             get_ontology_concept_detail(svc.project_service, "dedup-p1", cu)
     finally:
         svc.close()
+
+
+def test_unanchored_and_normalized_add_concept_plus_add_attribute_guard_and_upgrade(
+    tmp_path: Path,
+) -> None:
+    """Fix #267: unanchored unique/normalized AddConcept, AddAttribute guard, and None-binding upgrade."""
+    # 1. Unanchored AddConcept with unique col + camelCase + anchor inference across 2 tables
+    tp_cust = TableProfile(
+        table_id="csv3:custodians",
+        table_name="custodians",
+        row_count_est=3,
+        columns=[
+            _cp("custodian_bic", distinct=3),
+            _cp("custodian_name", distinct=3),
+            _cp("domicile_country", distinct=2),
+            _cp("lei_code", distinct=3),
+        ],
+    )
+    tp_other = TableProfile(
+        table_id="csv4:other_custodians",
+        table_name="other_custodians",
+        row_count_est=3,
+        columns=[_cp("custodian_bic", distinct=3), _cp("domicile_country", distinct=2)],
+    )
+    unanchored = AddConcept(
+        concept_uri="urn:fin:Custodian",
+        concept_name="Custodian",
+        description="Custodian bank",
+        key_authority_tier="TIER_1_GLOBAL_STANDARD",
+        attributes=[
+            ConceptAttribute(
+                name="custodian_name",
+                logical_type="UTF8_STRING",
+                sql_type_hint="VARCHAR",
+                nullable=False,
+                is_business_key=False,
+                is_pii=False,
+            ),
+            ConceptAttribute(
+                name="leiCode",
+                logical_type="UTF8_STRING",
+                sql_type_hint="VARCHAR",
+                nullable=True,
+                is_business_key=False,
+                is_pii=False,
+            ),
+            ConceptAttribute(
+                name="domicile_country",
+                logical_type="UTF8_STRING",
+                sql_type_hint="VARCHAR",
+                nullable=True,
+                is_business_key=False,
+                is_pii=False,
+            ),
+        ],
+    )
+    upd, flags, diags, counts = enforce_add_concept_bindings(
+        unanchored,
+        table_profiles_by_id={
+            "csv3:custodians": ("csv3", tp_cust),
+            "csv4:other_custodians": ("csv4", tp_other),
+        },
+        held_table_ids=[],
+    )
+    assert flags == [] and diags == []
+    assert counts["llm_backfill_bound_count"] == 3
+    assert {(b.table_id, b.col_name, b.attribute_name) for b in upd.table_bindings} == {
+        ("csv3:custodians", "custodian_name", "custodian_name"),
+        ("csv3:custodians", "lei_code", "leiCode"),
+        ("csv3:custodians", "domicile_country", "domicile_country"),
+    }
+
+    # 2. AddAttribute guard in coord_propose_ontology_delta + SCEN-04 exemption + AddTableBinding upgrade
+    ws = tmp_path / "ws_attr"
+    ws.mkdir(parents=True, exist_ok=True)
+    db_file = ws / "attr_guard.db"
+    conn = sqlite3.connect(db_file)
+    conn.execute(
+        "CREATE TABLE custodians (custodian_bic TEXT PRIMARY KEY, custodian_name TEXT, lei_code TEXT)"
+    )
+    conn.execute("INSERT INTO custodians VALUES ('BIC1', 'Cust One', 'LEI1')")
+    conn.commit()
+    conn.close()
+
+    svc = OpenDVService(ws, state_dir=tmp_path / "st_attr")
+    try:
+        svc.init_project(ProjectInitReq(project_id="attr-guard-p1", domain_namespace="fin"))
+        src = svc.attach_source(
+            "attr-guard-p1", SourceAttachReq(kind="sqlite", uri_or_filename=str(db_file))
+        )
+        tid = f"{src.source_id}:custodians"
+        ctx = BrokerToolContext(
+            project_id="attr-guard-p1",
+            run_id="run4-ag",
+            project_service=svc.project_service,
+            runtime_store=svc.runtime_store,
+        )
+        cust_uri = "urn:fin:Custodian"
+        doc_uri = "urn:fin:PolicyDoc"
+
+        res = coord_propose_ontology_delta(
+            ctx,
+            [
+                ClientAdditiveOp(
+                    op=AddConcept(
+                        concept_uri=cust_uri,
+                        concept_name="Custodian",
+                        description="Custodian bank",
+                        key_authority_tier="TIER_1_GLOBAL_STANDARD",
+                        attributes=[
+                            ConceptAttribute(
+                                name="custodian_bic",
+                                logical_type="UTF8_STRING",
+                                sql_type_hint="VARCHAR",
+                                nullable=False,
+                                is_business_key=True,
+                                is_pii=False,
+                            )
+                        ],
+                        table_bindings=[
+                            ConceptTableBinding(
+                                source_id=src.source_id,
+                                table_id=tid,
+                                col_name="custodian_bic",
+                                attribute_name="custodian_bic",
+                            )
+                        ],
+                    )
+                ),
+                ClientAdditiveOp(
+                    op=AddAttribute(
+                        concept_uri=cust_uri,
+                        attribute=ConceptAttribute(
+                            name="custodian_name",
+                            logical_type="UTF8_STRING",
+                            sql_type_hint="VARCHAR",
+                            nullable=True,
+                            is_business_key=False,
+                            is_pii=False,
+                        ),
+                    )
+                ),
+                ClientAdditiveOp(
+                    op=AddAttribute(
+                        concept_uri=cust_uri,
+                        attribute=ConceptAttribute(
+                            name="imaginary_attr",
+                            logical_type="UTF8_STRING",
+                            sql_type_hint="VARCHAR",
+                            nullable=True,
+                            is_business_key=False,
+                            is_pii=False,
+                        ),
+                    )
+                ),
+                ClientAdditiveOp(
+                    op=AddConcept(
+                        concept_uri=doc_uri,
+                        concept_name="PolicyDoc",
+                        description="Document-only concept",
+                        key_authority_tier="TIER_3_LOCAL_SCOPED",
+                        source_citations=[
+                            DocumentCitationRef(
+                                doc_id="doc1", page_number=1, verbatim_quote="Policy rule"
+                            )
+                        ],
+                    )
+                ),
+                ClientAdditiveOp(
+                    op=AddAttribute(
+                        concept_uri=doc_uri,
+                        attribute=ConceptAttribute(
+                            name="policy_term",
+                            logical_type="UTF8_STRING",
+                            sql_type_hint="VARCHAR",
+                            nullable=True,
+                            is_business_key=False,
+                            is_pii=False,
+                        ),
+                    )
+                ),
+            ],
+        )
+        assert any(
+            d.rule_id == "ONT-BIND-UNMATCHED" and "imaginary_attr" in d.message
+            for d in res.diagnostics
+        )
+        assert not any("policy_term" in d.message for d in res.diagnostics)
+
+        det_cust = get_ontology_concept_detail(svc.project_service, "attr-guard-p1", cust_uri)
+        assert {
+            (b.col_name, b.attribute_name) for b in det_cust.table_bindings
+        } == {("custodian_bic", "custodian_bic"), ("custodian_name", "custodian_name")}
+
+        cands = [
+            c
+            for c in svc.get_ontology_bundle("attr-guard-p1").staged_candidates
+            if c.concept_uri == cust_uri and c.op_type == "AddAttribute"
+        ]
+        by_attr_cand = {c.staged_ops[0].attribute.name: c for c in cands}  # type: ignore[union-attr]
+        assert by_attr_cand["custodian_name"].grounding_path == "PATH_B1"
+        assert by_attr_cand["custodian_name"].review_flags == []
+        assert by_attr_cand["imaginary_attr"].grounding_path == "PATH_B2"
+        assert by_attr_cand["imaginary_attr"].review_flags == ["UNMATCHED_INLINE_ATTRIBUTE"]
+
+        # 3. AddTableBinding upgrades existing attribute_name=None in compile_and_apply_deltas without duplicating
+        base = GraphAOntology(
+            ontology_version="0.1.0",
+            domain_namespace="fin",
+            concepts=[
+                CanonicalBusinessConcept(
+                    concept_uri=cust_uri,
+                    concept_name="Custodian",
+                    description="Custodian",
+                    key_authority_tier="TIER_1_GLOBAL_STANDARD",
+                    attributes=[
+                        ConceptAttribute(
+                            name="custodian_bic",
+                            logical_type="UTF8_STRING",
+                            sql_type_hint="VARCHAR",
+                            nullable=False,
+                            is_business_key=True,
+                            is_pii=False,
+                        )
+                    ],
+                    table_bindings=[
+                        ConceptTableBinding(
+                            source_id=src.source_id,
+                            table_id=tid,
+                            col_name="custodian_bic",
+                            attribute_name=None,
+                        )
+                    ],
+                )
+            ],
+        )
+        compiled = compile_and_apply_deltas(
+            base,
+            [
+                AddTableBinding(
+                    concept_uri=cust_uri,
+                    binding=ConceptTableBinding(
+                        source_id=src.source_id,
+                        table_id=tid,
+                        col_name="custodian_bic",
+                        attribute_name="custodian_bic",
+                    ),
+                )
+            ],
+            actor="human",
+        )
+        assert len(compiled.concepts[0].table_bindings) == 1
+        assert compiled.concepts[0].table_bindings[0].attribute_name == "custodian_bic"
+    finally:
+        svc.close()

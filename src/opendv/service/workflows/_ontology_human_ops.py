@@ -19,7 +19,7 @@ from opendv.models.ontology import (
     OntologyEnumeration,
     OntologyRelationship,
 )
-from opendv.models.ontology_deltas import OntologyDelta
+from opendv.models.ontology_deltas import AddTableBinding, OntologyDelta
 from opendv.models.project import (
     EvolutionLockSpec,
     validate_domain_namespace,
@@ -29,6 +29,30 @@ from opendv.service.citations import ensure_no_redacted_placeholder
 from opendv.service.workflows._fibo_repin import apply_fibo_repin as apply_fibo_repin
 from opendv.service.workflows._ontology_grounding import rescore_concept, rescore_mapping
 from opendv.service.workflows._receipt_verification import verify_grounding_receipt_binding
+
+
+def apply_add_table_binding(
+    concepts: dict[str, CanonicalBusinessConcept],
+    op: AddTableBinding,
+) -> None:
+    """Apply AddTableBinding idempotently, upgrading matching attribute_name=None entries."""
+    c = require_concept(concepts, op.concept_uri)
+    b = op.binding
+    updated = list(c.table_bindings)
+    exact = (b.source_id, b.table_id, b.col_name, b.attribute_name)
+    if any((tb.source_id, tb.table_id, tb.col_name, tb.attribute_name) == exact for tb in updated):
+        return
+    unlinked = (b.source_id, b.table_id, b.col_name, None)
+    if b.attribute_name and any(
+        (tb.source_id, tb.table_id, tb.col_name, tb.attribute_name) == unlinked for tb in updated
+    ):
+        updated = [
+            b if (tb.source_id, tb.table_id, tb.col_name, tb.attribute_name) == unlinked else tb
+            for tb in updated
+        ]
+    else:
+        updated.append(b)
+    concepts[op.concept_uri] = c.model_copy(update={"table_bindings": updated})
 
 
 def check_attr_description_safe(
