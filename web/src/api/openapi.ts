@@ -114,12 +114,10 @@ export type ExternalMcpReceipt = S["ExternalMcpReceipt"];
 
 export type VaultBuildReq = S["VaultBuildReq"];
 export type VaultVerifyResp = S["VaultVerifyResp"];
-export type WaiverSubmitReq = S["WaiverSubmitReq"];
 export type AntiPatternJustification = S["AntiPatternJustification"];
 export type VerifierDiagnostic = S["VerifierDiagnostic"];
 export type EmitterDefectReport = S["EmitterDefectReport"];
 export type GuidedRunView = S["GuidedRunView"];
-export type GuidedDecisionCard = S["GuidedDecisionCard"];
 export type GuidedReadinessBrief = S["GuidedReadinessBrief"];
 export type GuidedEntityCardSpec = S["GuidedEntityCardSpec"];
 export type GuidedTableExplainerSpec = S["GuidedTableExplainerSpec"];

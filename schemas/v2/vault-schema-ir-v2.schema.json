@@ -16,6 +16,13 @@
           "title": "Entity Name",
           "type": "string"
         },
+        "linked_decision_ids": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Linked Decision Ids",
+          "type": "array"
+        },
         "rationale": {
           "title": "Rationale",
           "type": "string"

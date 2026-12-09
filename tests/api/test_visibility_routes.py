@@ -50,7 +50,7 @@ def _seed_project(tmp_path: Path) -> tuple[OpenDVService, TestClient, str]:
     conn.commit()
     conn.close()
 
-    svc = OpenDVService(ws)
+    svc = OpenDVService(ws, state_dir=tmp_path / "state")
     svc.init_project(ProjectInitReq(project_id="proj-vis", domain_namespace="opendv_test"))
     attached = svc.attach_source(
         "proj-vis",
@@ -174,6 +174,15 @@ def test_visibility_endpoints_and_spa_security(tmp_path: Path) -> None:
     assert sc_before.status_code == 200
     dyn_rows = [r for r in sc_before.json()["checks"] if r["gate"] == "V6"]
     assert all(r["status"] == "SKIPPED" for r in dyn_rows)
+
+    # Verify Gate V2 scorecard catalog includes DV-COL-007 (and excludes Gate V6 DV-AST-005)
+    sc_v2 = client.get("/api/v1/projects/proj-vis/vault/scorecard?gate=V2")
+    assert sc_v2.status_code == 200
+    v2_rows = {r["rule_id"]: r for r in sc_v2.json()["checks"]}
+    assert "DV-COL-007" in v2_rows
+    assert v2_rows["DV-COL-007"]["gate"] == "V2"
+    assert v2_rows["DV-COL-007"]["status"] == "PASS"
+    assert "DV-AST-005" not in {r["rule_id"] for r in sc_before.json()["checks"]}
 
     ver_resp = client.post("/api/v1/projects/proj-vis/vault/verify")
     assert ver_resp.status_code == 200
@@ -690,5 +699,91 @@ def test_post_ontology_accountability_preview_modes_and_errors(tmp_path: Path) -
             json={"base_revision_id": active_rev, "operations": [], "yaml_text": "foo: bar"},
         )
         assert both_r.status_code == 400
+    finally:
+        svc.close()
+
+
+def test_scorecard_pre_and_post_decision_conflicting_decision_ids(tmp_path: Path) -> None:
+    """GET /vault/scorecard projects conflicting_decision_ids cleanly before/after decision mutations."""
+    svc, client, _ = _seed_project(tmp_path)
+    try:
+        # 1. Pre-decision: failing rows exist on hub_customer/sat_customer_pii with empty conflicts
+        pre_sc = client.get("/api/v1/projects/proj-vis/vault/scorecard?status=FAIL")
+        assert pre_sc.status_code == 200
+        pre_by_rule = {row["rule_id"]: row for row in pre_sc.json()["checks"]}
+        assert "DV-COL-003" in pre_by_rule
+        assert "DV-COL-013" in pre_by_rule
+        assert all(row["conflicting_decision_ids"] == [] for row in pre_by_rule.values())
+
+        # 2. Global (empty-scope) decision must NOT collide with any scorecard row
+        glob_resp = client.post(
+            "/api/v1/projects/proj-vis/decisions",
+            json={
+                "title": "Global warehouse naming convention",
+                "custom_direction": "Prefer lowercase snake_case across entities.",
+            },
+        )
+        assert glob_resp.status_code == 201
+        global_did = glob_resp.json()["decision_id"]
+
+        sc_after_global = client.get("/api/v1/projects/proj-vis/vault/scorecard?status=FAIL")
+        assert sc_after_global.status_code == 200
+        assert all(
+            row["conflicting_decision_ids"] == [] for row in sc_after_global.json()["checks"]
+        )
+
+        # 3. Entity-scoped ACTIVE decision on hub_customer collides with hub_customer rows only
+        scoped_resp = client.post(
+            "/api/v1/projects/proj-vis/decisions",
+            json={
+                "title": "Lock hub_customer key policy",
+                "custom_direction": "Use cust_id as canonical key for hub_customer.",
+                "scope_entities": ["hub_customer"],
+            },
+        )
+        assert scoped_resp.status_code == 201
+        scoped_did = scoped_resp.json()["decision_id"]
+
+        post_sc = client.get("/api/v1/projects/proj-vis/vault/scorecard?status=FAIL")
+        assert post_sc.status_code == 200
+        post_by_rule = {row["rule_id"]: row for row in post_sc.json()["checks"]}
+        assert post_by_rule["DV-COL-003"]["conflicting_decision_ids"] == [scoped_did]
+        assert post_by_rule["DV-COL-006"]["conflicting_decision_ids"] == []
+        assert post_by_rule["DV-COL-013"]["conflicting_decision_ids"] == [scoped_did]
+        assert global_did not in post_by_rule["DV-COL-003"]["conflicting_decision_ids"]
+
+        # 3b. Concept-scoped ACTIVE decision on Customer collides across hub_customer & derived sat_customer_pii
+        con_resp = client.post(
+            "/api/v1/projects/proj-vis/decisions",
+            json={
+                "title": "Customer concept hash_diff policy",
+                "custom_direction": "Preserve Customer case across feeds.",
+                "scope_concepts": ["Customer"],
+            },
+        )
+        assert con_resp.status_code == 201
+        con_did = con_resp.json()["decision_id"]
+
+        post_con_sc = client.get("/api/v1/projects/proj-vis/vault/scorecard?status=FAIL")
+        assert post_con_sc.status_code == 200
+        post_con_by_rule = {row["rule_id"]: row for row in post_con_sc.json()["checks"]}
+        assert post_con_by_rule["DV-COL-003"]["conflicting_decision_ids"] == sorted(
+            [scoped_did, con_did]
+        )
+        assert post_con_by_rule["DV-COL-006"]["conflicting_decision_ids"] == [con_did]
+        assert post_con_by_rule["DV-COL-013"]["conflicting_decision_ids"] == sorted(
+            [scoped_did, con_did]
+        )
+
+        # 4. Revoking the scoped & concept decisions clears conflicting_decision_ids back to []
+        for did in (scoped_did, con_did):
+            rev_resp = client.patch(
+                f"/api/v1/projects/proj-vis/decisions/{did}",
+                json={"action": "revoke"},
+            )
+            assert rev_resp.status_code == 200
+        cleared_sc = client.get("/api/v1/projects/proj-vis/vault/scorecard?status=FAIL")
+        assert cleared_sc.status_code == 200
+        assert all(row["conflicting_decision_ids"] == [] for row in cleared_sc.json()["checks"])
     finally:
         svc.close()

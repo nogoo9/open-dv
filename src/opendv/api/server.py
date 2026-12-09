@@ -18,6 +18,7 @@ from keyring.backends import null
 from opendv import __version__
 from opendv.models._security_guards import validate_containment
 from opendv.models.errors import ErrorCode, OpenDVError, ProblemDetails
+from opendv.models.events import ModelingProgressPayload
 from opendv.models.wire_dtos_discovery import ProjectImportPathReq, SourceReattachReq
 from opendv.models.wire_dtos_ingestion import Stage1JobEvent
 from opendv.service.app_service import OpenDVService
@@ -159,7 +160,13 @@ def _install_openapi_customizer(app: FastAPI) -> None:
         )
         components = schema.setdefault("components", {})
         schemas = components.setdefault("schemas", {})
-        for model_cls in (ProjectImportPathReq, SourceReattachReq, ProblemDetails, Stage1JobEvent):
+        for model_cls in (
+            ProjectImportPathReq,
+            SourceReattachReq,
+            ProblemDetails,
+            Stage1JobEvent,
+            ModelingProgressPayload,
+        ):
             if model_cls.__name__ not in schemas:
                 model_schema = model_cls.model_json_schema(
                     ref_template="#/components/schemas/{model}"

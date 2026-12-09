@@ -239,3 +239,38 @@ def list_run_states_query(
         params,
     ).fetchall()
     return [row_to_run_state(r) for r in rows]
+
+
+def get_draft_preview_query(
+    conn: sqlite3.Connection,
+    project_id: str,
+    run_id: str,
+) -> str | None:
+    """Return persisted DraftPreviewRecord JSON for (project_id, run_id) or None."""
+    row = conn.execute(
+        "SELECT payload_json FROM run_draft_previews WHERE project_id = ? AND run_id = ?",
+        (project_id, run_id),
+    ).fetchone()
+    return str(row["payload_json"]) if row is not None else None
+
+
+def upsert_draft_preview_tx(
+    conn: sqlite3.Connection,
+    project_id: str,
+    run_id: str,
+    payload_json: str,
+    *,
+    updated_at: str,
+) -> None:
+    """Insert or replace the single O(1) draft preview row for (project_id, run_id)."""
+    conn.execute(
+        """
+        INSERT INTO run_draft_previews (
+            project_id, run_id, payload_json, updated_at
+        ) VALUES (?, ?, ?, ?)
+        ON CONFLICT(project_id, run_id) DO UPDATE SET
+            payload_json = excluded.payload_json,
+            updated_at = excluded.updated_at
+        """,
+        (project_id, run_id, payload_json, updated_at),
+    )

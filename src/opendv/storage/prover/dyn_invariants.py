@@ -36,6 +36,7 @@ def run_all_dyn_invariants(
     batch_summary: AdversarialBatchSummary,
     *,
     skip_rules: frozenset[str] = frozenset(),
+    failed_ri_edges_out: dict[str, set[str]] | None = None,
 ) -> tuple[dict[str, bool], list[dict[str, str | int | float | None]]]:
     """Evaluate all 15 docs/03 §2.1 DV-DYN-001..015 invariants against :memory: DuckDB."""
     planned_hubs, excluded_links, excluded_sats = planned_exclusion_sets(ir)
@@ -141,6 +142,10 @@ def run_all_dyn_invariants(
                     pii_cols,
                 )
                 if orphans:
+                    if failed_ri_edges_out is not None:
+                        failed_ri_edges_out.setdefault("DV-DYN-007", set()).add(
+                            f"{lk.link_name}->{p.hub_name}"
+                        )
                     hint = (
                         f"Link '{lk.link_name}' -> Hub '{p.hub_name}' ({p.fk_col_name}) has "
                         f"orphan FKs: bind every Link source table to Hub '{p.hub_name}' with "
@@ -171,6 +176,7 @@ def run_all_dyn_invariants(
         pii_cols,
         _fail,
         skip_rules=skip_rules,
+        failed_ri_edges_out=failed_ri_edges_out,
     )
 
     # DV-DYN-009: Zero Keys (-1, -2) and Ghost Record presence

@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from typing import Literal
 
+from opendv.modeling._interrupt_policy import attach_conflicting_decision_ids
 from opendv.models.diagnostics import AntiPatternJustification, IRProverReport, VerifierDiagnostic
 from opendv.models.events import OcrPageReceipt
 from opendv.models.ontology import GraphAOntology
@@ -21,6 +23,7 @@ from opendv.project.core.service import ProjectService
 from opendv.project.spi import RuntimeCoordinationStore
 from opendv.service._mcp_ports import list_all_project_artifacts, load_source_profiles_for_wave
 from opendv.service.workflows._run_adapters import list_project_runs
+from opendv.service.workflows._vault_decisions import load_effective_active_decisions
 from opendv.service.workflows._vault_revisions import (
     load_cegar_result,
     resolve_evolution_lock_for_wave,
@@ -42,6 +45,7 @@ _V1_V5_RULE_CATALOG: tuple[tuple[ScorecardGateId, str, str], ...] = (
     ("V2", "DV-COL-004", "Hash-diff recipe canonical ordering"),
     ("V2", "DV-COL-005", "BKCC collision scope policy compliance"),
     ("V2", "DV-COL-006", "Hub surrogate/natural key tier enforcement"),
+    ("V2", "DV-COL-007", "Satellite hash_diff case-preserving normalization"),
     ("V2", "DV-COL-008", "Link participant hash recipe completeness"),
     ("V2", "DV-COL-009", "Staging hash recipe & raw pass-through alignment"),
     ("V2", "DV-COL-010", "Reference table key determinism"),
@@ -166,6 +170,10 @@ def _load_wave_v6_report(
     return None
 
 
+def _union_conflicts(diags: Sequence[VerifierDiagnostic]) -> list[str]:
+    return sorted({did for d in diags for did in d.conflicting_decision_ids})
+
+
 def get_vault_scorecard(
     project_service: ProjectService,
     runtime_store: RuntimeCoordinationStore,
@@ -186,6 +194,12 @@ def get_vault_scorecard(
     eff_wave_id = target_wave.wave_id if target_wave else wave_id
     ctx = _load_lightweight_context(project_service, clean_pid, eff_wave_id)
     report = run_v1_to_v6_gates(ir, ctx, prover=None, include_v6b=True)
+    active_decisions = load_effective_active_decisions(
+        project_service, clean_pid, wave_id=eff_wave_id
+    )
+    attach_conflicting_decision_ids(
+        report, ir, ontology=ctx.ontology, active_decisions=active_decisions
+    )
     waiver_by_rule: dict[tuple[str, str], str] = {}
     for w in [*ir.justifications, *ctx.persisted_waivers]:
         waiver_by_rule[(w.rule_id, w.entity_name)] = w.waiver_id
@@ -215,6 +229,7 @@ def get_vault_scorecard(
                     waivable=False,
                     entity_refs=sorted({m.entity_name for m in matched}),
                     plain_reason=first.message,
+                    conflicting_decision_ids=_union_conflicts(matched),
                 )
             )
         else:
@@ -239,6 +254,7 @@ def get_vault_scorecard(
             reason = "Disabled in project Modeling Strategy preferences."
             wid: str | None = None
             refs: list[str] = []
+            conflicts: list[str] = []
         elif matched:
             first = matched[0]
             wid = waiver_by_rule.get((ap_id, first.entity_name)) or waiver_by_rule.get((ap_id, "*"))
@@ -250,12 +266,14 @@ def get_vault_scorecard(
             )
             reason = first.message
             refs = sorted({m.entity_name for m in matched})
+            conflicts = _union_conflicts(matched)
         else:
             wid = waiver_by_rule.get((ap_id, "*"))
             row_st = "WAIVED" if wid else "PASS"
             sev = "INFO"
             reason = f"No {ap_id} anti-pattern detected."
             refs = []
+            conflicts = []
         rows.append(
             ScorecardCheckRow(
                 gate="V6b",
@@ -268,6 +286,7 @@ def get_vault_scorecard(
                 waiver_id=wid,
                 entity_refs=refs,
                 plain_reason=reason,
+                conflicting_decision_ids=conflicts,
             )
         )
 
@@ -279,6 +298,11 @@ def get_vault_scorecard(
         ir.wave_number,
         ir_env.content_sha256,
     )
+    if v6_report is not None:
+        v6_report = v6_report.model_copy(deep=True)
+        attach_conflicting_decision_ids(
+            v6_report, ir, ontology=ctx.ontology, active_decisions=active_decisions
+        )
     prover_rep: IRProverReport | None = v6_report.prover_report if v6_report else None
     v6_diags_by_rule: dict[str, list[VerifierDiagnostic]] = {}
     if v6_report is not None:
@@ -303,6 +327,7 @@ def get_vault_scorecard(
                     plain_reason=(
                         d_list[0].message if d_list else f"Verified in :memory: DuckDB ({dyn_id})."
                     ),
+                    conflicting_decision_ids=[] if ok else _union_conflicts(d_list),
                 )
             )
         else:
@@ -345,6 +370,9 @@ def get_vault_scorecard(
         ap11_st = "PASS"
         ap11_msg = "No technical-churn attribute isolated failure detected."
         ap11_wid = None
+    ap11_conflicts = (
+        _union_conflicts(ap11_diags) if ap11_st in ("FAIL", "WAIVED", "ADVISORY") else []
+    )
     rows.append(
         ScorecardCheckRow(
             gate="V6",
@@ -357,6 +385,7 @@ def get_vault_scorecard(
             waiver_id=ap11_wid,
             entity_refs=sorted({d.entity_name for d in ap11_diags}),
             plain_reason=ap11_msg,
+            conflicting_decision_ids=ap11_conflicts,
         )
     )
 

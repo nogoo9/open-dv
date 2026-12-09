@@ -21,6 +21,7 @@ from opendv.models.vault_ir_certified import (
     HashRecipeSpec,
     LinkParticipantHashSpec,
 )
+from opendv.verifier._v2_hash_checks import check_sat_hash_diff_normalization
 
 
 def _hub_canon_bks(hub: CertifiedHubSpec) -> list[str]:
@@ -427,6 +428,7 @@ def verify_v2_hash_and_bkcc(ir: CertifiedVaultIR) -> list[VerifierDiagnostic]:
                     )
                 )
 
+    diags.extend(check_sat_hash_diff_normalization(ir))
     return diags
 
 

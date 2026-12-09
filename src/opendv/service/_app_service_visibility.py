@@ -6,6 +6,14 @@ import asyncio
 from typing import TYPE_CHECKING, Literal
 from weakref import WeakKeyDictionary
 
+from opendv.models.modeling_decisions import (
+    ModelingDecisionCreateReq,
+    ModelingDecisionPatchReq,
+    ModelingDecisionsListResp,
+    ModelingDecisionStatus,
+    ProjectModelingDecision,
+)
+from opendv.models.wire_dtos_vault import VaultRunPreviewResp
 from opendv.models.wire_dtos_visibility import (
     ColumnAccountabilityResp,
     OntologyAccountabilityPreviewReq,
@@ -19,6 +27,7 @@ from opendv.models.wire_dtos_visibility import (
     VaultFragilityResp,
     VaultLineageResp,
     VaultScorecardResp,
+    VaultZoneId,
 )
 from opendv.service.workflows._visibility_accountability import preview_ontology_accountability
 from opendv.service.workflows._visibility_fragility import get_vault_fragility
@@ -41,15 +50,17 @@ if TYPE_CHECKING:
     from opendv.project import ProjectService
     from opendv.project.spi import RuntimeCoordinationStore
     from opendv.service.secrets import KeyringSecretStore
+    from opendv.service.workflows.vault_svc import VaultService
 
 
 class _AppServiceVisibilityMixin:
-    """10 additive Stage 2/3 read-model, preview & DuckDB sample-proof methods."""
+    """11 additive Stage 2/3 read-model, preview & DuckDB sample-proof methods."""
 
     project_service: ProjectService
     runtime_store: RuntimeCoordinationStore
     secret_store: KeyringSecretStore
     matcher: FiboPackQueryAdapter
+    vault: VaultService
     _sample_proof_semaphores: WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Semaphore]
 
     def get_ontology_glossary(self, project_id: str) -> OntologyGlossaryResp:
@@ -232,3 +243,43 @@ class _AppServiceVisibilityMixin:
             req,
             semaphore_holder=self._sample_proof_semaphores,
         )
+
+    def get_vault_run_preview(
+        self,
+        project_id: str,
+        run_id: str,
+        *,
+        zone: VaultZoneId | str | None = None,
+        q: str | None = None,
+        limit: int = 50,
+        offset: int = 0,
+        focus_entity: str | None = None,
+    ) -> VaultRunPreviewResp:
+        return self.vault.get_vault_run_preview(
+            project_id,
+            run_id,
+            zone=zone,
+            q=q,
+            limit=limit,
+            offset=offset,
+            focus_entity=focus_entity,
+        )
+
+    def list_modeling_decisions(
+        self,
+        project_id: str,
+        *,
+        status: ModelingDecisionStatus | None = None,
+        wave_id: str | None = None,
+    ) -> ModelingDecisionsListResp:
+        return self.vault.list_modeling_decisions(project_id, status=status, wave_id=wave_id)
+
+    def create_modeling_decision(
+        self, project_id: str, req: ModelingDecisionCreateReq
+    ) -> ProjectModelingDecision:
+        return self.vault.create_modeling_decision(project_id, req)
+
+    def patch_modeling_decision(
+        self, project_id: str, decision_id: str, req: ModelingDecisionPatchReq
+    ) -> ProjectModelingDecision:
+        return self.vault.patch_modeling_decision(project_id, decision_id, req)

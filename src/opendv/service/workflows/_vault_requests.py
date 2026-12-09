@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
-from typing import cast
+from typing import Literal, cast
 
 from opendv.agents import AgentHarnessPort
+from opendv.agents._pii_redact import redact_telemetry_text
 from opendv.agents.pack_loader import load_modeling_guide
 from opendv.modeling import (
     DVModelingRequest,
@@ -18,7 +19,9 @@ from opendv.modeling import (
     ModelingResumeInput,
     WaveEvolutionInput,
 )
+from opendv.modeling._modeling_progress import OnLiveStateFn
 from opendv.models.events import RunCheckpointRecord
+from opendv.models.modeling_decisions import ProjectModelingDecision
 from opendv.models.ontology import GraphAOntology
 from opendv.models.policy import CEGAR_POLICY_SPECS, CegarPolicy, HarnessBudget, ModelTier
 from opendv.models.project import (
@@ -31,12 +34,13 @@ from opendv.models.project_spi import ProjectView, WaveRecord
 from opendv.models.sources import SourceProfile
 from opendv.models.vault_ir_certified import CertifiedVaultIR
 from opendv.models.wire_dtos_discovery import HoldAnswersReq, RunStateResp
-from opendv.models.wire_dtos_vault import VaultBuildReq
+from opendv.models.wire_dtos_vault import DraftPreviewRecord, VaultBuildReq
 from opendv.project.core.service import ProjectService
 from opendv.project.spi import RuntimeCoordinationStore
 from opendv.service.parsing_svc import ParsingService
 from opendv.service.secrets import KeyringSecretStore
 from opendv.service.workflows._discovery_wave_ops import resolve_wave_record
+from opendv.service.workflows._grounding_reranker_helpers import scrub_jargon_and_pii
 from opendv.service.workflows._run_adapters import (
     ServiceControlSignalReader,
     ServiceModelingPackLoader,
@@ -46,6 +50,8 @@ from opendv.service.workflows._run_adapters import (
     coalesce_snapshot_budget,
     wrap_modeling_harness,
 )
+from opendv.service.workflows._run_telemetry import update_live_run_state
+from opendv.service.workflows._vault_decisions import load_effective_active_decisions
 from opendv.service.workflows._vault_revisions import resolve_pre_steer_fallback
 from opendv.storage.prover.duckdb_prover import DuckDbProverAdapter
 from opendv.verifier import VerifierContext
@@ -79,6 +85,51 @@ def resolve_step6_v7_tier(policy: CegarPolicy, snap: ProjectSettingsSnapshot) ->
     return "FRONTIER_CRITIC" if policy == "strict" else snap.v7_critic_tier
 
 
+def _build_live_state_callback(
+    runtime_store: RuntimeCoordinationStore,
+    project_id: str,
+    run_id: str,
+) -> OnLiveStateFn:
+    def _on_live_state(
+        phase: str,
+        attempt: int,
+        budget_turns_used: int,
+        budget_tokens_used: int,
+        last_seq: int,
+    ) -> None:
+        update_live_run_state(
+            runtime_store,
+            project_id,
+            run_id,
+            phase=phase,
+            attempt=attempt,
+            budget_turns_used=budget_turns_used,
+            budget_tokens_used=budget_tokens_used,
+            last_seq=last_seq,
+        )
+
+    return _on_live_state
+
+
+def _build_draft_preview_callback(
+    runtime_store: RuntimeCoordinationStore,
+    project_id: str,
+) -> Callable[[DraftPreviewRecord], None]:
+    def _on_draft_preview(rec: DraftPreviewRecord) -> None:
+        runtime_store.upsert_draft_preview(
+            project_id,
+            rec.run_id,
+            rec.model_dump_json(),
+            updated_at=rec.updated_at,
+        )
+
+    return _on_draft_preview
+
+
+def _sanitize_modeling_text(value: str) -> str:
+    return redact_telemetry_text(scrub_jargon_and_pii(value))
+
+
 def _assemble_modeling_request(
     project_service: ProjectService,
     runtime_store: RuntimeCoordinationStore,
@@ -105,6 +156,11 @@ def _assemble_modeling_request(
     resume: ModelingResumeInput | None = None,
     explicit_budget: HarnessBudget | None = None,
     v7_critic_tier: ModelTier | None = None,
+    on_live_state: OnLiveStateFn | None = None,
+    on_draft_preview: Callable[[DraftPreviewRecord], None] | None = None,
+    sanitize_text: Callable[[str], str] | None = None,
+    interrupts_mode: Literal["auto", "advisory_only"] = "auto",
+    active_modeling_decisions: Sequence[ProjectModelingDecision] = (),
 ) -> DVModelingRequest:
     return DVModelingRequest(
         run_id=run_id,
@@ -155,6 +211,13 @@ def _assemble_modeling_request(
         if v7_critic_tier is not None
         else resolve_step6_v7_tier(policy, view.settings_snapshot),
         model_overrides=model_overrides,
+        on_live_state=on_live_state
+        or _build_live_state_callback(runtime_store, view.project_id, run_id),
+        on_draft_preview=on_draft_preview
+        or _build_draft_preview_callback(runtime_store, view.project_id),
+        sanitize_text=sanitize_text or _sanitize_modeling_text,
+        interrupts_mode=interrupts_mode,
+        active_modeling_decisions=list(active_modeling_decisions),
     )
 
 
@@ -208,6 +271,9 @@ def build_initial_modeling_request(
         if req.business_context_hints is not None
         else snap.business_context_hints
     )
+    active_decisions = load_effective_active_decisions(
+        project_service, view.project_id, wave_id=eff_wave_id
+    )
     return _assemble_modeling_request(
         project_service,
         runtime_store,
@@ -231,6 +297,8 @@ def build_initial_modeling_request(
         business_context_hints=eff_hints,
         explicit_budget=eff_budget,
         v7_critic_tier=v7_tier,
+        interrupts_mode=req.interrupts_mode,
+        active_modeling_decisions=active_decisions,
     )
 
 
@@ -324,6 +392,9 @@ def prepare_resume_cegar_request(
         checkpoint,
         revert_requested=revert_to_pre_steer,
     )
+    active_decisions = load_effective_active_decisions(
+        project_service, project_id, wave_id=eff_wave_id
+    )
     req = _assemble_modeling_request(
         project_service,
         runtime_store,
@@ -364,6 +435,7 @@ def prepare_resume_cegar_request(
         ),
         explicit_budget=budget,
         v7_critic_tier=v7_tier,
+        active_modeling_decisions=active_decisions,
     )
     return view.active_ontology_rev_id, eff_wave_id, req
 

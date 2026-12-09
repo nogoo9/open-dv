@@ -361,8 +361,14 @@ def test_e2e1_real_am_wave1_to_wave2_to_wave3_locks_and_bucket_a(tmp_path: Path)
     )
     assert cusip_spec.is_nullable is True
 
+    # 4-Hub link lnk_esg_stewardship_event preserved unsplit without IS_NOT_NULL drop
+    esg_lnk = next(l for l in cert_w1.links if l.link_name == "lnk_esg_stewardship_event")
+    assert len(esg_lnk.participants) == 4
+    assert esg_lnk.load_semantics is not None and esg_lnk.load_semantics.filter_ast is None
+
     rep_w1 = run_v1_to_v6_gates(cert_w1, VerifierContext(profiles=w1_profiles))
     assert rep_w1.v1_v6_fail_count == 0, rep_w1.v1_v6_diagnostics
+    assert not any(d.rule_id == "DV-AP-002" for d in rep_w1.v6b_diagnostics)
 
     # Seal Wave 1 locks & evolve to Wave 2 with wave2 parquet + bitemporal + prime_allocations
     locks_w1 = build_evolution_lock_from_certified(cert_w1)
@@ -2279,6 +2285,7 @@ def test_remediation_v1_v2_v4_v5_negative_and_boundary_gates() -> None:
     )
     evo_rules = {d.rule_id for d in verify_v5_evolution(evo_bad, locks=locks_w1, prior_ir=cert)}
     assert {"DV-EVO-001", "DV-EVO-003", "DV-EVO-006", "DV-EVO-007", "DV-EVO-008"}.issubset(evo_rules)
+    assert "DV-EVO-005" not in evo_rules  # Incompatible type changes map to DV-EVO-007
     evo_drop = cert.model_copy(update={"satellites": [cert.satellites[0].model_copy(update={"attributes": []})]})
     assert any(d.rule_id == "DV-EVO-004" for d in verify_v5_evolution(evo_drop, locks=locks_w1, prior_ir=cert))
 

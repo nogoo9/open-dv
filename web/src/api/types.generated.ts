@@ -228,6 +228,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{project_id}/decisions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Modeling Decisions */
+        get: operations["list_modeling_decisions_api_v1_projects__project_id__decisions_get"];
+        put?: never;
+        /** Create Modeling Decision */
+        post: operations["create_modeling_decision_api_v1_projects__project_id__decisions_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/decisions/{decision_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Patch Modeling Decision */
+        patch: operations["patch_modeling_decision_api_v1_projects__project_id__decisions__decision_id__patch"];
+        trace?: never;
+    };
     "/api/v1/projects/{project_id}/evidence/catalog": {
         parameters: {
             query?: never;
@@ -872,6 +907,23 @@ export interface paths {
         };
         /** Get Run Logs */
         get: operations["get_run_logs_api_v1_projects__project_id__runs__rid__logs_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/runs/{rid}/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Vault Run Preview */
+        get: operations["get_vault_run_preview_api_v1_projects__project_id__runs__rid__preview_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2058,6 +2110,8 @@ export interface components {
             actor: "human" | "agent";
             /** Entity Name */
             entity_name: string;
+            /** Linked Decision Ids */
+            linked_decision_ids?: string[];
             /** Rationale */
             rationale: string;
             /**
@@ -2695,14 +2749,38 @@ export interface components {
             concept_name: string;
             /** Impact If Locked */
             impact_if_locked: string;
+            /** Options */
+            options?: components["schemas"]["HorizonOptionSpec"][];
             /** Prompt */
             prompt: string;
             /** Question Id */
             question_id: string;
+            /** Rationale */
+            rationale?: string | null;
             /** Recommended Answer */
             recommended_answer?: string | null;
+            /**
+             * Reversibility
+             * @default HIGH_LOCK_IN
+             * @enum {string}
+             */
+            reversibility: "HIGH_LOCK_IN" | "REVERSIBLE";
+            /** Risk Category */
+            risk_category?: string | null;
             /** Sample Rows */
             sample_rows: string[];
+            /** Scope Concepts */
+            scope_concepts?: string[];
+            /** Scope Entities */
+            scope_entities?: string[];
+            /** Scope Tables */
+            scope_tables?: string[];
+            /**
+             * Source Agent
+             * @default ship-vault
+             * @enum {string}
+             */
+            source_agent: "survey" | "ship-vault" | "dv-semantic-critic";
             /** Title */
             title: string;
         };
@@ -4699,8 +4777,15 @@ export interface components {
         GuidedDecisionCard: {
             /** Card Id */
             card_id: string;
+            /** Conflicting Decision Ids */
+            conflicting_decision_ids?: string[];
             /** Flexible Option Label */
             flexible_option_label: string;
+            /**
+             * Is Non Waivable Conflict
+             * @default false
+             */
+            is_non_waivable_conflict: boolean;
             /** Lock In Option Label */
             lock_in_option_label: string;
             /** Options */
@@ -4711,11 +4796,17 @@ export interface components {
             recommended_option_id: string;
             /** Sample Evidence */
             sample_evidence?: string[];
+            /** Source Agent */
+            source_agent?: ("step4" | "survey" | "ship-vault" | "dv-semantic-critic" | "horizon" | "v6b" | "verifier") | null;
             /**
              * Source Step
              * @enum {string}
              */
             source_step: "step4" | "step6_hold" | "step6_v6b" | "step6_horizon";
+            /** Technical Details */
+            technical_details?: {
+                [key: string]: string | number | string[];
+            };
             /** Title */
             title: string;
             /** Why It Matters */
@@ -5404,6 +5495,75 @@ export interface components {
             source: "default";
         };
         /**
+         * ModelingDecisionCreateReq
+         * @description Request payload for manually creating a durable Steward modeling decision.
+         */
+        ModelingDecisionCreateReq: {
+            /** Custom Direction */
+            custom_direction: string;
+            /** Rationale */
+            rationale?: string | null;
+            /**
+             * Risk Category
+             * @default general
+             */
+            risk_category: string;
+            /** Scope Concepts */
+            scope_concepts?: string[];
+            /** Scope Entities */
+            scope_entities?: string[];
+            /** Scope Tables */
+            scope_tables?: string[];
+            /** Title */
+            title: string;
+        };
+        /**
+         * ModelingDecisionPatchReq
+         * @description Request payload for revising or revoking an existing durable modeling decision.
+         */
+        ModelingDecisionPatchReq: {
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "revise" | "revoke";
+            /** Custom Direction */
+            custom_direction?: string | null;
+            /** Rationale */
+            rationale?: string | null;
+            /** Scope Concepts */
+            scope_concepts?: string[] | null;
+            /** Scope Entities */
+            scope_entities?: string[] | null;
+            /** Scope Tables */
+            scope_tables?: string[] | null;
+        };
+        /**
+         * ModelingDecisionsListResp
+         * @description Project modeling decisions list response with prompt token-budget accounting.
+         */
+        ModelingDecisionsListResp: {
+            /**
+             * Active Prompt Tokens
+             * @default 0
+             */
+            active_prompt_tokens: number;
+            /** Items */
+            items: components["schemas"]["ProjectModelingDecision"][];
+            /** Open Wave Id */
+            open_wave_id?: string | null;
+            /**
+             * Overflow Dropped Count
+             * @default 0
+             */
+            overflow_dropped_count: number;
+            /**
+             * Token Budget Cap
+             * @default 1500
+             */
+            token_budget_cap: number;
+        };
+        /**
          * ModelingPreferences
          * @description Tier-1 deterministic DV2.0 modeling preferences governing L1 codemods and V6b.
          */
@@ -5442,6 +5602,12 @@ export interface components {
              */
             low_cardinality_strategy: "auto_ref_table" | "keep_in_satellite";
             /**
+             * Max Interrupt Rounds
+             * @description Maximum human hold interrupt rounds across synthesis and V7 critic.
+             * @default 2
+             */
+            max_interrupt_rounds: number;
+            /**
              * Max Survey Questions
              * @description Maximum clarification survey questions returned per discovery batch.
              * @default 5
@@ -5461,6 +5627,96 @@ export interface components {
              * @enum {string}
              */
             surrogate_key_strategy: "reject_when_natural_exists" | "allow_with_bkcc_note";
+        };
+        /**
+         * ModelingProgressPayload
+         * @description Sanitized progressive Step 6 STAGE_UPDATE payload (omits status key intentionally).
+         */
+        ModelingProgressPayload: {
+            /** Attempt */
+            attempt: number;
+            /** Completed */
+            completed: number;
+            /**
+             * Decision Overflow Dropped
+             * @default 0
+             */
+            decision_overflow_dropped: number;
+            /**
+             * Energy E
+             * @default null
+             */
+            energy_e: number | null;
+            /**
+             * Hub Count
+             * @default 0
+             */
+            hub_count: number;
+            /**
+             * Item Kind
+             * @enum {string}
+             */
+            item_kind: "shard" | "codemod" | "gate" | "critic" | "attempt" | "advisory";
+            /** Item Label */
+            item_label: string;
+            /**
+             * Link Count
+             * @default 0
+             */
+            link_count: number;
+            /** Max Attempts */
+            max_attempts: number;
+            /**
+             * Phase
+             * @enum {string}
+             */
+            phase: "survey" | "synthesis" | "l1_codemods" | "gates" | "v7_critic" | "v8_horizon" | "certify";
+            /** Recent Items */
+            recent_items?: string[];
+            /**
+             * Refresh Preview
+             * @default false
+             */
+            refresh_preview: boolean;
+            /**
+             * Sat Count
+             * @default 0
+             */
+            sat_count: number;
+            /** Stage */
+            stage: string;
+            /**
+             * Stage Id
+             * @enum {string}
+             */
+            stage_id: "S6-01" | "S6-02" | "S6-03" | "S6-04" | "S6-05" | "S6-06" | "S6-07";
+            /**
+             * Tokens Used
+             * @default 0
+             */
+            tokens_used: number;
+            /** Total */
+            total: number;
+            /**
+             * Turns Used
+             * @default 0
+             */
+            turns_used: number;
+            /**
+             * V1 V6 Fail Count
+             * @default null
+             */
+            v1_v6_fail_count: number | null;
+            /**
+             * V6B Fail Count
+             * @default null
+             */
+            v6b_fail_count: number | null;
+            /**
+             * V7 Score
+             * @default null
+             */
+            v7_score: number | null;
         };
         /**
          * OntologyAccountabilityPreviewReq
@@ -6420,6 +6676,58 @@ export interface components {
             workspace_seed_id?: string | null;
         };
         /**
+         * ProjectModelingDecision
+         * @description Durable, wave-governed Steward modeling decision persisted in `core.modeling_decision`.
+         */
+        ProjectModelingDecision: {
+            /** Created At */
+            created_at: string;
+            /** Created Run Id */
+            created_run_id?: string | null;
+            /** Created Wave Id */
+            created_wave_id?: string | null;
+            /** Custom Direction */
+            custom_direction?: string | null;
+            /** Decision Id */
+            decision_id: string;
+            /** Dedup Key */
+            dedup_key: string;
+            /** Linked Waiver Ids */
+            linked_waiver_ids?: string[];
+            /**
+             * Origin
+             * @enum {string}
+             */
+            origin: "synthesis_interrupt" | "v7_critic_interrupt" | "survey_clarification" | "manual_steward";
+            /** Question Id */
+            question_id?: string | null;
+            /** Rationale */
+            rationale?: string | null;
+            /** Risk Category */
+            risk_category?: string | null;
+            /** Scope Concepts */
+            scope_concepts?: string[];
+            /** Scope Entities */
+            scope_entities?: string[];
+            /** Scope Tables */
+            scope_tables?: string[];
+            /** Selected Option Id */
+            selected_option_id?: string | null;
+            /** Selected Option Label */
+            selected_option_label?: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "ACTIVE" | "REVOKED" | "SUPERSEDED";
+            /** Superseded By */
+            superseded_by?: string | null;
+            /** Title */
+            title: string;
+            /** Updated At */
+            updated_at: string;
+        };
+        /**
          * ProjectSettingsPatchReq
          * @description RFC 7396 patch payload for PATCH /api/v1/projects/{project_id}/settings.
          */
@@ -7332,6 +7640,8 @@ export interface components {
          * @description Single deterministic verification rule row in Gate V1-V6b Scorecard.
          */
         ScorecardCheckRow: {
+            /** Conflicting Decision Ids */
+            conflicting_decision_ids?: string[];
             /** Entity Refs */
             entity_refs?: string[];
             /**
@@ -8010,6 +8320,12 @@ export interface components {
          */
         StorageTargetReq: {
             /**
+             * Interrupts Mode
+             * @default auto
+             * @enum {string}
+             */
+            interrupts_mode: "auto" | "advisory_only";
+            /**
              * Seal
              * @default false
              */
@@ -8522,6 +8838,12 @@ export interface components {
                     [key: string]: number;
                 };
             } | null;
+            /**
+             * Interrupts Mode
+             * @default auto
+             * @enum {string}
+             */
+            interrupts_mode: "auto" | "advisory_only";
             /** Policy */
             policy?: ("symbolic_only" | "fast" | "balanced" | "strict") | null;
             /** Real Row Proving */
@@ -8653,6 +8975,68 @@ export interface components {
             unmapped_count: number;
         };
         /**
+         * VaultPreviewLineage
+         * @description Bounded <=60-node lineage slice for an uncertified live draft preview.
+         */
+        VaultPreviewLineage: {
+            /** Edges */
+            edges: components["schemas"]["LineageEdgeSpec"][];
+            /** Focus Entity */
+            focus_entity?: string | null;
+            /** Nodes */
+            nodes: components["schemas"]["LineageNodeSpec"][];
+            /**
+             * Total Nodes
+             * @default 0
+             */
+            total_nodes: number;
+            /**
+             * Truncated
+             * @default false
+             */
+            truncated: boolean;
+        };
+        /**
+         * VaultRunPreviewResp
+         * @description Read-only live draft preview projection returned by GET /runs/{rid}/preview.
+         */
+        VaultRunPreviewResp: {
+            /** Attempt */
+            attempt: number;
+            /** Energy E */
+            energy_e?: number | null;
+            /** Entities */
+            entities: components["schemas"]["VaultEntitySummary"][];
+            /**
+             * Is Preview
+             * @default true
+             * @constant
+             */
+            is_preview: true;
+            lineage: components["schemas"]["VaultPreviewLineage"];
+            /** Max Attempts */
+            max_attempts: number;
+            page: components["schemas"]["PageMeta"];
+            /** Run Id */
+            run_id: string;
+            /**
+             * V1 V6 Fail Count
+             * @default 0
+             */
+            v1_v6_fail_count: number;
+            /**
+             * V6B Fail Count
+             * @default 0
+             */
+            v6b_fail_count: number;
+            /** V7 Score */
+            v7_score?: number | null;
+            /** Zone Counts */
+            zone_counts: {
+                [key: string]: number;
+            };
+        };
+        /**
          * VaultScorecardResp
          * @description Rule Scorecard combining live symbolic V1-V5/V6b checks with runtime V6 results.
          */
@@ -8710,6 +9094,8 @@ export interface components {
         VerifierDiagnostic: {
             /** Concept Uri */
             concept_uri?: string | null;
+            /** Conflicting Decision Ids */
+            conflicting_decision_ids?: string[];
             /** Counterexample Rows */
             counterexample_rows?: {
                 [key: string]: string | number | null;
@@ -8745,6 +9131,8 @@ export interface components {
         WaiverSubmitReq: {
             /** Entity Name */
             entity_name: string;
+            /** Linked Decision Ids */
+            linked_decision_ids?: string[];
             /** Rationale */
             rationale: string;
             /** Rule Id */
@@ -8774,7 +9162,7 @@ export interface components {
              * Role
              * @enum {string}
              */
-            role: "ontology" | "vault_ir" | "evolution_lock" | "horizon_assumption" | "concept_memory" | "project_glossary" | "staged_candidate" | "ontology_proposal" | "vault_waiver" | "ontology_waiver" | "source_profile" | "document_map" | "source_attachment" | "ocr_receipt";
+            role: "ontology" | "vault_ir" | "evolution_lock" | "horizon_assumption" | "concept_memory" | "project_glossary" | "staged_candidate" | "ontology_proposal" | "vault_waiver" | "ontology_waiver" | "source_profile" | "document_map" | "source_attachment" | "ocr_receipt" | "modeling_decision";
             /** Source Id */
             source_id?: string | null;
             /** Wave Id */
@@ -9397,6 +9785,111 @@ export interface operations {
                 content: {
                     "application/json": unknown;
                     "application/zip": string;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_modeling_decisions_api_v1_projects__project_id__decisions_get: {
+        parameters: {
+            query?: {
+                status?: ("ACTIVE" | "REVOKED" | "SUPERSEDED") | null;
+                wave_id?: string | null;
+            };
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModelingDecisionsListResp"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_modeling_decision_api_v1_projects__project_id__decisions_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ModelingDecisionCreateReq"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectModelingDecision"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    patch_modeling_decision_api_v1_projects__project_id__decisions__decision_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+                decision_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ModelingDecisionPatchReq"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectModelingDecision"];
                 };
             };
             /** @description Validation Error */
@@ -10918,6 +11411,44 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RunEventLogPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_vault_run_preview_api_v1_projects__project_id__runs__rid__preview_get: {
+        parameters: {
+            query?: {
+                zone?: ("Z0" | "Z1" | "Z2" | "Z3" | "Z4") | null;
+                q?: string | null;
+                limit?: number;
+                offset?: number;
+                focus_entity?: string | null;
+            };
+            header?: never;
+            path: {
+                project_id: string;
+                rid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VaultRunPreviewResp"];
                 };
             };
             /** @description Validation Error */

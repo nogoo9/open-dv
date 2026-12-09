@@ -209,7 +209,14 @@ def apply_alg_a4_bkcc_and_sparse_fks(
             and lnk.link_name not in opts.waived_ap007_entities
         ):
             lnk = lnk.model_copy(update={"link_kind": "STANDARD"})
-        if lnk.link_kind == "STANDARD" and any(p.hub_name.strip() for p in lnk.participants):
+        if (
+            lnk.link_kind == "STANDARD"
+            and any(p.hub_name.strip() for p in lnk.participants)
+            and (
+                len(lnk.participants) < 5
+                or all(p.is_nullable is not None for p in lnk.participants)
+            )
+        ):
             updated_links.append(lnk)
             continue
 
@@ -225,7 +232,7 @@ def apply_alg_a4_bkcc_and_sparse_fks(
         if not sparse:
             updated_links.append(lnk)
             continue
-        if len(lnk.participants) <= 2 or lnk.link_name in locked_links or len(mandatory) < 2:
+        if len(lnk.participants) <= 2 or lnk.link_name in locked_links or len(mandatory) < 3:
             if (node := _is_not_null_ast([c for _, cols in sparse for c in cols])) is not None:
                 link_filters[lnk.link_name] = node
             updated_links.append(lnk)

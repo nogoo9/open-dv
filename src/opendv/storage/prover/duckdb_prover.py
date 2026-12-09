@@ -60,6 +60,16 @@ def open_duckdb_conn(
     )
 
 
+def _ce_edge_key(ce: Mapping[str, str | int | float | None]) -> tuple[str, str] | None:
+    rid = ce.get("rule_id")
+    ent = ce.get("entity_name")
+    if rid == "DV-DYN-007" and isinstance(ent, str) and isinstance(ce.get("hub_name"), str):
+        return (rid, f"{ent}->{ce['hub_name']}")
+    if rid == "DV-DYN-006" and isinstance(ent, str) and isinstance(ce.get("parent_name"), str):
+        return (rid, f"{ent}->{ce['parent_name']}")
+    return None
+
+
 class DuckDbProverAdapter(IRRuntimeProver):
     """Isolated :memory: DuckDB V6 runtime prover implementing IRRuntimeProver."""
 
@@ -100,6 +110,7 @@ class DuckDbProverAdapter(IRRuntimeProver):
         schema_proof_results: dict[str, bool]
         counterexamples: list[dict[str, str | int | float | None]]
         empirical_smells: list[VerifierDiagnostic]
+        failed_ri_edges: dict[str, set[str]] = {}
         conn1 = self._open_conn()
         timer1 = threading.Timer(pass_timeout, conn1.interrupt)
         timer1.daemon = True
@@ -119,12 +130,14 @@ class DuckDbProverAdapter(IRRuntimeProver):
                 bundle.physical_aliases,
                 bundle.stg_hd_col_map,
                 batch_summary,
+                failed_ri_edges_out=failed_ri_edges,
             )
             empirical_smells = batch_summary.empirical_smells
         except duckdb.Error as exc:
             schema_proof_results = {"DV-DYN-004": False}
             counterexamples = [{"rule_id": "DV-DYN-004", "error": scrub_prover_exception(str(exc))}]
             empirical_smells = []
+            failed_ri_edges = {}
         finally:
             timer1.cancel()
             conn1.close()
@@ -170,20 +183,31 @@ class DuckDbProverAdapter(IRRuntimeProver):
 
         dyn_results = dict(schema_proof_results)
         superseded_ri_rules: set[str] = set()
+        superseded_ri_edges: set[tuple[str, str]] = set()
         for rule_id, r_res in real_data_proof_results.items():
             if r_res.status == "FAIL":
                 dyn_results[rule_id] = False
-            elif rule_id in ("DV-DYN-006", "DV-DYN-007") and r_res.status == "PASS_FULL":
-                # Pass 1 synthesizes per-table rows from bounded sample_values[:5] without FK joins;
-                # a PASS_FULL real-data proof verifies 100% of rows across all participating tables.
-                dyn_results[rule_id] = True
-                superseded_ri_rules.add(rule_id)
+            elif rule_id in ("DV-DYN-006", "DV-DYN-007"):
+                verified_set = set(r_res.verified_edges)
+                superseded_ri_edges.update((rule_id, edge_key) for edge_key in verified_set)
+                failed_edges = failed_ri_edges.get(rule_id, set())
+                if r_res.status == "PASS_FULL":
+                    # Pass 1 synthesizes per-table rows without FK joins; PASS_FULL verifies all
+                    # rows across all participating tables.
+                    dyn_results[rule_id] = True
+                    superseded_ri_rules.add(rule_id)
+                elif failed_edges <= verified_set:
+                    dyn_results[rule_id] = True
 
-        filtered_schema_ce = (
-            [ce for ce in counterexamples if ce.get("rule_id") not in superseded_ri_rules]
-            if superseded_ri_rules
-            else counterexamples
-        )
+        if superseded_ri_rules or superseded_ri_edges:
+            filtered_schema_ce = [
+                ce
+                for ce in counterexamples
+                if ce.get("rule_id") not in superseded_ri_rules
+                and _ce_edge_key(ce) not in superseded_ri_edges
+            ]
+        else:
+            filtered_schema_ce = counterexamples
 
         return IRProverReport(
             dyn_results=dyn_results,

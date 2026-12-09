@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING
 
 from opendv.agents import AgentHarnessPort
 from opendv.modeling import DVModelingRequest, DVModelingResult, model_vault, run_v8_horizon_review
+from opendv.models import modeling_decisions as _md
 from opendv.models.diagnostics import AntiPatternJustification
 from opendv.models.errors import ErrorCode, OpenDVError
 from opendv.models.policy import CegarPolicy
@@ -22,10 +23,12 @@ from opendv.models.wire_dtos_vault import (
     GuidedRunView,
     HorizonActionReq,
     VaultBuildReq,
+    VaultRunPreviewResp,
     VaultStatusResp,
     VaultVerifyResp,
     WaiverSubmitReq,
 )
+from opendv.models.wire_dtos_visibility import VaultZoneId
 from opendv.project.core.service import ProjectService
 from opendv.project.spi import RuntimeCoordinationStore
 from opendv.service.guided_translator import GuidedUxTranslator
@@ -33,6 +36,7 @@ from opendv.service.parsing_svc import ParsingService
 from opendv.service.readiness import HarnessReadinessService
 from opendv.service.secrets import KeyringSecretStore
 from opendv.service.settings_store import SettingsStore
+from opendv.service.workflows import _vault_decisions as _vd
 from opendv.service.workflows._discovery_wave_ops import resolve_wave_record
 from opendv.service.workflows._run_adapters import (
     await_cancellable_preflight,
@@ -63,6 +67,7 @@ from opendv.service.workflows._vault_run import (
     require_step6_run,
     resolve_post_modeling_fence,
 )
+from opendv.service.workflows._vault_views import build_vault_run_preview
 from opendv.service.workflows._vault_waivers import (
     apply_vault_waivers_op,
     get_vault_ir_for_wave,
@@ -129,26 +134,17 @@ class VaultService:
                 persist_cegar_result,
                 self._project,
                 self._runtime,
-                project_id=project_id,
-                run_id=run_id,
-                policy=policy,
-                ontology_rev_id=ontology_rev_id,
-                target_wave_id=target_wave_id,
-                result=result,
-                holder_run_id=eff_holder,
-                expected_lease_epoch=eff_epoch,
+                project_id=project_id, run_id=run_id, policy=policy,
+                ontology_rev_id=ontology_rev_id, target_wave_id=target_wave_id,
+                result=result, holder_run_id=eff_holder, expected_lease_epoch=eff_epoch,
                 defer_terminal_state=True,
             )
             final_state, lease_released = await asyncio.to_thread(
                 complete_vault_lease_and_state,
                 self._project,
                 self._runtime,
-                project_id=project_id,
-                run_id=run_id,
-                target_wave_id=target_wave_id,
-                modeling_req=modeling_req,
-                final_state=final_state,
-                eff_epoch=eff_epoch,
+                project_id=project_id, run_id=run_id, target_wave_id=target_wave_id,
+                modeling_req=modeling_req, final_state=final_state, eff_epoch=eff_epoch,
                 lease_released=lease_released,
                 will_seal=bool(req_seal and result.status == "CERTIFIED"),
             )
@@ -198,46 +194,27 @@ class VaultService:
 
         eff_run_id = run_id or f"run6-{uuid.uuid4().hex[:10]}"
         defer_run_preflight()
-        (
-            view,
-            target_wave_id,
-            modeling_req,
-            running,
-            lease_epoch,
-        ) = await await_cancellable_preflight(
-            asyncio.to_thread(
-                prepare_build_turn_and_lease,
-                self._project,
-                self._runtime,
-                self._secrets,
-                self._workspace_root,
-                self._load_ws_settings(),
-                project_id=project_id,
-                req=req,
-                eff_run_id=eff_run_id,
-                effective_policy=effective_policy,
-                req_wave_id=req_wave_id,
-                injected_harness=self._injected_harness,
-                readiness_service=self._readiness_service,
-                parsing_service=self._parsing,
-                pre_claim_guard=stage1_lease_guard(self._stage1_queue, project_id),
-            ),
-            project_service=self._project,
-            runtime_store=self._runtime,
-            project_id=project_id,
-            run_id=eff_run_id,
+        view, target_wave_id, modeling_req, running, lease_epoch = (
+            await await_cancellable_preflight(
+                asyncio.to_thread(
+                    prepare_build_turn_and_lease,
+                    self._project, self._runtime, self._secrets,
+                    self._workspace_root, self._load_ws_settings(),
+                    project_id=project_id, req=req, eff_run_id=eff_run_id,
+                    effective_policy=effective_policy, req_wave_id=req_wave_id,
+                    injected_harness=self._injected_harness,
+                    readiness_service=self._readiness_service, parsing_service=self._parsing,
+                    pre_claim_guard=stage1_lease_guard(self._stage1_queue, project_id),
+                ),
+                project_service=self._project, runtime_store=self._runtime,
+                project_id=project_id, run_id=eff_run_id,
+            )
         )
         return await self._execute_and_finalize_vault(
-            project_id=project_id,
-            run_id=eff_run_id,
-            policy=effective_policy,
-            ontology_rev_id=view.active_ontology_rev_id,
-            target_wave_id=target_wave_id,
-            modeling_req=modeling_req,
-            running_state=running,
-            lease_epoch=lease_epoch,
-            run_fn=lambda: model_vault(modeling_req),
-            req_seal=req_seal,
+            project_id=project_id, run_id=eff_run_id, policy=effective_policy,
+            ontology_rev_id=view.active_ontology_rev_id, target_wave_id=target_wave_id,
+            modeling_req=modeling_req, running_state=running, lease_epoch=lease_epoch,
+            run_fn=lambda: model_vault(modeling_req), req_seal=req_seal,
         )
 
     def get_vault_run(self, project_id: str, run_id: str) -> RunStateResp:
@@ -246,19 +223,11 @@ class VaultService:
         return require_step6_run(self._runtime, project_id, run_id)
 
     def get_vault_status(
-        self,
-        project_id: str,
-        *,
-        run_id: str | None = None,
-        holds_only: bool = False,
+        self, project_id: str, *, run_id: str | None = None, holds_only: bool = False
     ) -> VaultStatusResp:
         """Return project vault status, wave pointers, open holds, and waivers."""
         return build_vault_status(
-            self._project,
-            self._runtime,
-            project_id,
-            run_id=run_id,
-            holds_only=holds_only,
+            self._project, self._runtime, project_id, run_id=run_id, holds_only=holds_only
         )
 
     def list_vault_attempts(self, project_id: str, run_id: str) -> list[AttemptSnapshotSpec]:
@@ -392,50 +361,30 @@ class VaultService:
         req_wave_id = wave_id if wave_id is not None else getattr(req, "wave_id", None)
         defer_run_preflight()
         (
-            eff_policy,
-            ont_rev_id,
-            target_wave_id,
-            prior_res,
-            modeling_req,
-            running_state,
-            lease_epoch,
+            eff_policy, ont_rev_id, target_wave_id, prior_res,
+            modeling_req, running_state, lease_epoch,
         ) = await await_cancellable_preflight(
             asyncio.to_thread(
                 prepare_resume_and_lease,
-                self._project,
-                self._runtime,
-                self._secrets,
-                self._workspace_root,
-                self._load_ws_settings(),
-                project_id=project_id,
-                run_id=run_id,
-                req=req,
-                horizon_req=horizon_req,
-                revert=revert,
-                wave_id=req_wave_id,
+                self._project, self._runtime, self._secrets,
+                self._workspace_root, self._load_ws_settings(),
+                project_id=project_id, run_id=run_id, req=req,
+                horizon_req=horizon_req, revert=revert, wave_id=req_wave_id,
                 injected_harness=self._injected_harness,
-                readiness_service=self._readiness_service,
-                parsing_service=self._parsing,
+                readiness_service=self._readiness_service, parsing_service=self._parsing,
                 pre_claim_guard=stage1_lease_guard(self._stage1_queue, project_id),
             ),
-            project_service=self._project,
-            runtime_store=self._runtime,
-            project_id=project_id,
-            run_id=run_id,
+            project_service=self._project, runtime_store=self._runtime,
+            project_id=project_id, run_id=run_id,
         )
         async def _run_resume() -> DVModelingResult:
             return carry_prior_proposals(prior_res, await model_vault(modeling_req))
 
         return await self._execute_and_finalize_vault(
-            project_id=project_id,
-            run_id=run_id,
-            policy=eff_policy,
-            ontology_rev_id=ont_rev_id,
-            target_wave_id=target_wave_id,
-            modeling_req=modeling_req,
-            running_state=running_state,
-            lease_epoch=lease_epoch,
-            run_fn=_run_resume,
+            project_id=project_id, run_id=run_id, policy=eff_policy,
+            ontology_rev_id=ont_rev_id, target_wave_id=target_wave_id,
+            modeling_req=modeling_req, running_state=running_state,
+            lease_epoch=lease_epoch, run_fn=_run_resume,
         )
 
     async def submit_horizon_steering(
@@ -522,13 +471,8 @@ class VaultService:
     def verify_vault(self, project_id: str, *, wave_id: str | None = None) -> VaultVerifyResp:
         """Execute deterministic V1-V6 + V6b verification, gating stale open-wave IR."""
         return verify_vault_for_wave(
-            self._project,
-            self._runtime,
-            self._workspace_root,
-            project_id,
-            wave_id=wave_id,
-            secret_store=self._secrets,
-            parsing_service=self._parsing,
+            self._project, self._runtime, self._workspace_root, project_id,
+            wave_id=wave_id, secret_store=self._secrets, parsing_service=self._parsing,
         )
 
     def submit_vault_waiver(
@@ -551,14 +495,8 @@ class VaultService:
     ) -> VaultVerifyResp:
         """Server-stamp WAIV-<sha8> waivers onto open wave CertifiedVaultIR and re-verify."""
         return apply_vault_waivers_op(
-            self._project,
-            self._runtime,
-            self._workspace_root,
-            project_id,
-            waivers,
-            wave_id=wave_id,
-            secret_store=self._secrets,
-            parsing_service=self._parsing,
+            self._project, self._runtime, self._workspace_root, project_id, waivers,
+            wave_id=wave_id, secret_store=self._secrets, parsing_service=self._parsing,
         )
 
     def get_guided_view(self, project_id: str, run_id: str | None = None) -> GuidedRunView:
@@ -566,3 +504,41 @@ class VaultService:
         return build_vault_guided_view(
             self._project, self._runtime, self._translator, project_id, run_id=run_id
         )
+
+    def get_vault_run_preview(
+        self,
+        project_id: str,
+        run_id: str,
+        *,
+        zone: VaultZoneId | str | None = None,
+        q: str | None = None,
+        limit: int = 50,
+        offset: int = 0,
+        focus_entity: str | None = None,
+    ) -> VaultRunPreviewResp:
+        """Project volatile post-L1 draft preview for an active or paused Step 6 run."""
+        return build_vault_run_preview(
+            self._project, self._runtime, project_id, run_id,
+            zone=zone, q=q, limit=limit, offset=offset, focus_entity=focus_entity,
+        )
+
+    def list_modeling_decisions(
+        self,
+        project_id: str,
+        *,
+        status: _md.ModelingDecisionStatus | None = None,
+        wave_id: str | None = None,
+    ) -> _md.ModelingDecisionsListResp:
+        return _vd.list_modeling_decisions(
+            self._project, project_id, status=status, wave_id=wave_id
+        )
+
+    def create_modeling_decision(
+        self, project_id: str, req: _md.ModelingDecisionCreateReq
+    ) -> _md.ProjectModelingDecision:
+        return _vd.create_modeling_decision(self._project, project_id, req)
+
+    def patch_modeling_decision(
+        self, project_id: str, decision_id: str, req: _md.ModelingDecisionPatchReq
+    ) -> _md.ProjectModelingDecision:
+        return _vd.patch_modeling_decision(self._project, project_id, decision_id, req)

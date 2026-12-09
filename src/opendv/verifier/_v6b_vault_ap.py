@@ -13,7 +13,8 @@ from opendv.models.modeling_preferences import SURROGATE_BK_RE, ModelingPreferen
 from opendv.models.ontology import GraphAOntology
 from opendv.models.policy import CEGAR_POLICY_SPECS, CegarPolicy
 from opendv.models.sources import SourceProfile
-from opendv.models.vault_ir_certified import CertifiedVaultIR
+from opendv.models.vault_ir_certified import CertifiedSatelliteSpec, CertifiedVaultIR
+from opendv.verifier._sat_volatility import _BYTES_PER_MB, estimate_sat_write_amplification
 from opendv.verifier._v6b_ontology_ap import (
     FLOAT_SQL_RE,
     SEQ_COL_RE,
@@ -31,7 +32,6 @@ _KNOWN_STANDARD_ENTITY_IDS: frozenset[str] = frozenset(
 _FORBIDDEN_Z1_EXPR_RE = re.compile(
     r"(?i)(?:\bJOIN\b|\bGROUP\s+BY\b|\bHAVING\b|\bWHERE\b|\bCASE\b[\s\S]*?\bWHEN\b|\bUNION\b)"
 )
-_BYTES_PER_MB = 1024 * 1024
 
 
 def _dv_diag(
@@ -149,9 +149,15 @@ def lint_vault_antipatterns(
         elif len(lnk.participants) == 2 and tbl_id and lnk.link_kind == "STANDARD":
             binary_by_table.setdefault(tbl_id, []).append(lnk.link_name)
 
-        if len(lnk.participants) >= 5 and tbl_id:
+        if (
+            len(lnk.participants) >= 5
+            and tbl_id
+            and not (lnk.load_semantics is not None and lnk.load_semantics.filter_ast is not None)
+        ):
             has_sparse = False
             for part in lnk.participants:
+                if part.is_nullable is not None:
+                    continue
                 for sc in part.source_col_names:
                     cp = col_idx.get((tbl_id, sc))
                     if cp is not None and (1.0 - cp.null_ratio) < 0.95:
@@ -263,7 +269,7 @@ def lint_vault_antipatterns(
                     )
                 )
 
-    micro_groups: dict[tuple[str, str, str], list[tuple[str, int, str]]] = {}
+    micro_groups: dict[tuple[str, str, str], list[CertifiedSatelliteSpec]] = {}
     for sat in ir.satellites:
         if sat.sat_kind != "PII":
             for attr in sat.attributes:
@@ -279,15 +285,19 @@ def lint_vault_antipatterns(
                     break
 
         if sat.sat_kind in ("STANDARD", "PII", "MAS", "EXT"):
-            tbl_cdc = cdc.get(sat.source_table_id, {})
-            lams = [tbl_cdc.get(a.name, 0.01) for a in sat.attributes]
-            tp = tbl_idx.get(sat.source_table_id)
-            n_ent = max(ent_counts.get(sat.source_table_id, 1), tp.row_count_est if tp else 1)
-            max_lam = max(lams, default=0.0)
-            min_lam = min(lams, default=0.0)
-            w_amp = n_ent * max_lam * (32.0 * sum(1 for v in lams if v <= 0.05))
+            write_amp, _, log_span = estimate_sat_write_amplification(
+                sat.attributes,
+                sat.source_table_id,
+                tbl_idx,
+                col_idx,
+                cdc,
+                entity_counts=ent_counts,
+            )
             if len(sat.attributes) >= 25 or (
-                max_lam >= 0.50 and min_lam <= 0.01 and w_amp >= 50 * _BYTES_PER_MB
+                sat.sat_kind == "STANDARD"
+                and len(sat.attributes) >= 10
+                and log_span >= 2.0
+                and write_amp >= 50 * _BYTES_PER_MB
             ):
                 diags.append(
                     _dv_diag(
@@ -299,20 +309,25 @@ def lint_vault_antipatterns(
 
         if sat.sat_kind == "STANDARD" and len(sat.attributes) <= 2 and ir.wave_number == 1:
             key = (sat.parent_name, sat.source_id, sat.source_table_id)
-            micro_groups.setdefault(key, []).append(
-                (sat.sat_name, len(sat.attributes), sat.source_table_id)
-            )
+            micro_groups.setdefault(key, []).append(sat)
 
     for (_, _, tbl_id), group in micro_groups.items():
         if len(group) >= 3:
-            tp = tbl_idx.get(tbl_id)
-            n_ent = max(ent_counts.get(tbl_id, 1), tp.row_count_est if tp else 1)
-            max_lam = max(cdc.get(tbl_id, {}).values(), default=0.01)
-            if n_ent * max_lam * (len(group) * 64.0) < 50 * _BYTES_PER_MB:
+            all_fields = [a for s in group for a in s.attributes]
+            write_amp, _, _ = estimate_sat_write_amplification(
+                all_fields,
+                tbl_id,
+                tbl_idx,
+                col_idx,
+                cdc,
+                entity_counts=ent_counts,
+                include_high_freq=True,
+            )
+            if write_amp < 50 * _BYTES_PER_MB:
                 diags.append(
                     _dv_diag(
                         "DV-AP-006",
-                        group[0][0],
+                        group[0].sat_name,
                         f"Micro-satellite sprawl on {tbl_id}: {len(group)} tiny Satellites.",
                     )
                 )
@@ -386,10 +401,14 @@ def lint_vault_antipatterns(
                 )
 
     pit_hubs = {pb.root_hub for pb in ir.pit_bridges}
+    non_mas_sat_counts: dict[str, int] = {}
+    for s in ir.satellites:
+        if s.sat_kind != "MAS" and not s.child_dependent_keys:
+            non_mas_sat_counts[s.parent_name] = non_mas_sat_counts.get(s.parent_name, 0) + 1
     for h in ir.hubs:
         if h.is_planned_concept:
             continue
-        sat_count = sum(1 for s in ir.satellites if s.parent_name == h.hub_name)
+        sat_count = non_mas_sat_counts.get(h.hub_name, 0)
         if sat_count >= 3 and h.hub_name not in pit_hubs:
             diags.append(
                 _dv_diag(
@@ -399,7 +418,11 @@ def lint_vault_antipatterns(
                 )
             )
     for mart in ir.information_marts:
-        if len(mart.joined_entities) >= 4 and mart.root_entity not in pit_hubs:
+        if (
+            len(mart.joined_entities) >= 4
+            and mart.root_entity not in pit_hubs
+            and non_mas_sat_counts.get(mart.root_entity, 0) >= 2
+        ):
             diags.append(
                 _dv_diag(
                     "DV-AP-012",

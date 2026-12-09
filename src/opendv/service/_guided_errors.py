@@ -25,6 +25,37 @@ FORBIDDEN_GUIDED_JARGON: re.Pattern[str] = re.compile(
     r")(?![A-Za-z0-9])"
 )
 
+_GLOSS_SPECS: tuple[tuple[str, str], ...] = (
+    (r"DV-STR-\d*", "structural warehouse rule"),
+    (r"DV-DYN-\d*", "runtime data check"),
+    (r"DV-COL-\d*", "column formatting rule"),
+    (r"DV-AST-\d*", "query safety check"),
+    (r"DV-EVO-\d*", "wave compatibility rule"),
+    (r"DV-AP-\d*", "design quality warning"),
+    (r"DV-G-\d*", "warehouse naming rule"),
+    (r"ONT-AP-\d+", "business concept design check"),
+    (r"ONT-EVO-\d+", "business concept compatibility rule"),
+    (r"ALG\.?\s*A\.[1-9][ab]?", "modeling heuristic"),
+    (r"EVAL-(?:AST|RUN|FMT)-\d+", "evaluation check"),
+    (r"TRAP-\d+", "modeling pitfall check"),
+    (r"BRK-\d+", "future schema risk"),
+    (r"KEY-\d+", "key policy rule"),
+    (r"TMP-\d+", "timeline tracking check"),
+    (r"INV-\d+", "core invariant"),
+    (r"EVO-\d+", "wave evolution guarantee"),
+    (r"SQLGlot", "SQL parser"),
+    (r"TIER_U3", "custom unverified tier"),
+    (r"BKCC", "source key namespace"),
+    (r"CDK", "multi-row sequence key"),
+    (r"Hash[\s_]*Diff", "change-detection fingerprint"),
+    (r"CEGAR", "automated verification loop"),
+)
+
+FORBIDDEN_TERM_GLOSSES: tuple[tuple[re.Pattern[str], str], ...] = tuple(
+    (re.compile(rf"(?i)(?<![A-Za-z0-9]){pat}(?![A-Za-z0-9])"), gloss)
+    for pat, gloss in _GLOSS_SPECS
+)
+
 GUIDED_MILESTONES: tuple[str, str, str, str] = (
     "Setup & Data",
     "Business Concepts",
@@ -145,6 +176,21 @@ def sanitize_or_fallback(
     if template is None:
         template = next(iter(FALLBACK_TEMPLATES[template_key].values()))
     return template.format(entity_label=safe_label, wave_number=wave_number)
+
+
+def sanitize_with_inline_glosses(text: str, *, fallback: str = "") -> str:
+    """Replace banned technical jargon with inline plain-English glosses without erasing text."""
+    out = text.strip()
+    if not out:
+        return fallback
+    for pattern, gloss in FORBIDDEN_TERM_GLOSSES:
+        out = pattern.sub(gloss, out)
+    if contains_forbidden_jargon(out):
+        out = FORBIDDEN_GUIDED_JARGON.sub("technical rule", out)
+    out = re.sub(r" {2,}", " ", out).strip()
+    if not out or contains_forbidden_jargon(out):
+        return fallback
+    return out
 
 
 class GuidedErrorTranslation(StrictModel):
@@ -449,6 +495,7 @@ __all__ = [
     "ERROR_UX_TRANSLATIONS",
     "FALLBACK_TEMPLATES",
     "FORBIDDEN_GUIDED_JARGON",
+    "FORBIDDEN_TERM_GLOSSES",
     "GUIDED_MILESTONES",
     "GuidedErrorTranslation",
     "TemplateKey",
@@ -456,6 +503,7 @@ __all__ = [
     "filter_jargon_free_rows",
     "safe_entity_label",
     "sanitize_or_fallback",
+    "sanitize_with_inline_glosses",
     "translate_error_code",
     "translate_problem_details",
 ]

@@ -9,6 +9,7 @@ from typing import Annotated, Any
 import typer
 
 from opendv.cli._client import CliClient
+from opendv.cli._commands_decisions import decisions_app, vault_preview
 from opendv.cli._commands_glossary_cli import (
     ontology_glossary,
     ontology_project,
@@ -273,7 +274,9 @@ vault_app = typer.Typer(
     no_args_is_help=True,
 )
 vault_app.add_typer(vault_entities_app, name="entities")
+vault_app.add_typer(decisions_app, name="decisions")
 vault_app.command("lineage")(vault_lineage)
+vault_app.command("preview")(vault_preview)
 vault_app.command("scorecard")(vault_scorecard)
 vault_app.command("fragility")(vault_fragility)
 vault_app.command("sample-proof")(vault_sample_proof)
@@ -289,13 +292,25 @@ def vault_build(
     wave: WaveOpt = None,
     seal: SealOpt = False,
     wait: WaitOpt = False,
+    no_interrupts: Annotated[
+        bool,
+        typer.Option(
+            "--no-interrupts",
+            help="Downgrade synthesis and V7 interrupt questions to non-blocking advisories.",
+        ),
+    ] = False,
 ) -> None:
-    """Launch Step 6 Data Vault 2.0 synthesis (supports `--policy`, `--wave`, and `--seal`)."""
+    """Launch Step 6 Data Vault 2.0 synthesis (policy, wave, seal, no-interrupts)."""
     run_cli_action(
         ctx,
         lambda c: c.build_vault(
             project,
-            VaultBuildReq(policy=policy, wave_id=wave, seal=seal),  # type: ignore[arg-type]
+            VaultBuildReq(
+                policy=policy,  # type: ignore[arg-type]
+                wave_id=wave,
+                seal=seal,
+                interrupts_mode="advisory_only" if no_interrupts else "auto",
+            ),
             wait=wait,
         ),
         plain_formatter=format_run_summary,

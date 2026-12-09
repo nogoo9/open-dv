@@ -37,6 +37,8 @@ class RealDataRuleResult(StrictModel):
     detail: str
     table_row_counts: dict[str, int] = Field(default_factory=dict)
     consequence: str | None = None
+    verified_edges: list[str] = Field(default_factory=list)
+    skipped_edges: list[str] = Field(default_factory=list)
 
 
 class DocumentCitationRef(StrictModel):
@@ -61,6 +63,16 @@ class ExternalMcpEvidenceRef(StrictModel):
     masked_excerpt: str
 
 
+class HorizonOptionSpec(StrictModel):
+    """Selectable option for a Horizon Critic architectural choice."""
+
+    option_id: str
+    label: str
+    description: str
+    implications: str
+    operator_hint: str | None = None
+
+
 class ClarificationQuestion(StrictModel):
     """Steward hold clarification question emitted during discovery or synthesis."""
 
@@ -71,16 +83,14 @@ class ClarificationQuestion(StrictModel):
     sample_rows: list[str]
     impact_if_locked: str
     recommended_answer: str | None = None
-
-
-class HorizonOptionSpec(StrictModel):
-    """Selectable option for a Horizon Critic architectural choice."""
-
-    option_id: str
-    label: str
-    description: str
-    implications: str
-    operator_hint: str | None = None
+    options: list[HorizonOptionSpec] = Field(default_factory=list)
+    source_agent: Literal["survey", "ship-vault", "dv-semantic-critic"] = "ship-vault"
+    risk_category: str | None = None
+    reversibility: Literal["HIGH_LOCK_IN", "REVERSIBLE"] = "HIGH_LOCK_IN"
+    rationale: str | None = None
+    scope_entities: list[str] = Field(default_factory=list)
+    scope_tables: list[str] = Field(default_factory=list)
+    scope_concepts: list[str] = Field(default_factory=list)
 
 
 class HorizonQuestion(StrictModel):
@@ -138,6 +148,7 @@ class VerifierDiagnostic(StrictModel):
     suggested_waiver_id: str | None = None
     message: str
     counterexample_rows: list[dict[str, str | int | float | None]] = Field(default_factory=list)
+    conflicting_decision_ids: list[str] = Field(default_factory=list)
 
 
 class EmitterDefectReport(StrictModel):
@@ -159,6 +170,7 @@ class AntiPatternJustification(StrictModel):
     rationale: str
     actor: Literal["human", "agent"]
     reviewed_by_v7: bool = False
+    linked_decision_ids: list[str] = Field(default_factory=list)
 
 
 class IRProverReport(StrictModel):

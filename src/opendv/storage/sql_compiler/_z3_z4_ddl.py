@@ -171,19 +171,18 @@ def build_esat_intervals_view_ddl(
         )
         for dk in dks
     ]
-    driving_expr = dk_exprs[0]
-
-    out_hk = quote_ident(mart.columns[0].name if len(mart.columns) >= 1 else lnk_hk, dialect)
-    out_dk = quote_ident(mart.columns[1].name if len(mart.columns) >= 2 else dks[0], dialect)
-    out_eff_from = quote_ident(
-        mart.columns[2].name if len(mart.columns) >= 3 else "effective_from", dialect
+    out_hk = quote_ident(mart.columns[0].name if mart.columns else lnk_hk, dialect)
+    out_dks = (
+        [quote_ident(c.name, dialect) for c in mart.columns[1:-3]]
+        if len(mart.columns) >= 4
+        else []
     )
-    out_eff_to = quote_ident(
-        mart.columns[3].name if len(mart.columns) >= 4 else "effective_to", dialect
-    )
-    out_is_cur = quote_ident(
-        mart.columns[4].name if len(mart.columns) >= 5 else "is_current", dialect
-    )
+    if len(out_dks) != len(dk_exprs):
+        out_dks = [quote_ident(dk, dialect) for dk in dks]
+    tail_cols = mart.columns[-3:] if len(mart.columns) >= 4 else []
+    out_eff_from = quote_ident(tail_cols[0].name if tail_cols else "effective_from", dialect)
+    out_eff_to = quote_ident(tail_cols[1].name if tail_cols else "effective_to", dialect)
+    out_is_cur = quote_ident(tail_cols[2].name if tail_cols else "is_current", dialect)
 
     app_col = sat.applied_dts_col if (sat.is_bitemporal and sat.applied_dts_col) else None
     if app_col is not None:
@@ -218,10 +217,14 @@ def build_esat_intervals_view_ddl(
         f"lnk.{q_plhk} <> {zero_ff}",
         *(f"{dk_e} <> {zero_00} AND {dk_e} <> {zero_ff}" for dk_e in dk_exprs),
     ]
+    dk_select_lines = "".join(
+        f"    {dk_e} AS {out_dk},\n"
+        for dk_e, out_dk in zip(dk_exprs, out_dks, strict=True)
+    )
     select_sql = (
         f"SELECT\n"
         f"    sat.{q_lhk} AS {out_hk},\n"
-        f"    {driving_expr} AS {out_dk},\n"
+        f"{dk_select_lines}"
         f"    {eff_expr} AS {out_eff_from},\n"
         f"    {next_eff} AS {out_eff_to},\n"
         f"    {is_cur_expr} AS {out_is_cur}\n"

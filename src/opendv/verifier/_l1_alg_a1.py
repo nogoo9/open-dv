@@ -5,7 +5,6 @@ Zero duckdb, sqlglot, or opendv.sources imports.
 
 from __future__ import annotations
 
-import math
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Literal
@@ -19,11 +18,11 @@ from opendv.models.vault_ir import (
     DraftSatelliteSpec,
     DraftVaultIR,
 )
-
-_HIGH_FREQ_HINT_RE_PREFIXES: tuple[str, ...] = ("daily_", "intraday_", "realtime_", "live_")
-_STATIC_HINT_RE_SUFFIXES: tuple[str, ...] = ("_date", "_code")
-_STATIC_HINT_SUBSTRS: tuple[str, ...] = ("_country", "_tier", "_cycle", "_family")
-_BYTES_PER_MB = 1024 * 1024
+from opendv.verifier._sat_volatility import (
+    _BYTES_PER_MB,
+    _infer_lambda,
+    estimate_sat_write_amplification,
+)
 
 
 @dataclass(frozen=True)
@@ -77,51 +76,6 @@ def _is_pii_field(field: DraftField, col_prof: ColumnProfile | None) -> bool:
         ):
             return True
     return bool(RE_PII_COLUMN.search(field.name))
-
-
-def _estimate_avg_width(field: DraftField, col_prof: ColumnProfile | None) -> float:
-    if col_prof is not None and col_prof.sample_values:
-        lengths = [len(v.encode("utf-8")) for v in col_prof.sample_values if v is not None]
-        if lengths:
-            return max(8.0, float(sum(lengths)) / len(lengths))
-    ltype = field.logical_type
-    if isinstance(ltype, str):
-        if ltype in ("INT32", "DATE32", "BOOLEAN"):
-            return 4.0
-        if ltype in ("INT64", "TIMESTAMP_UTC_US"):
-            return 8.0
-    return 32.0
-
-
-def _infer_lambda(
-    field: DraftField,
-    table_id: str,
-    cdc_volatility: Mapping[str, Mapping[str, float]] | None,
-) -> float:
-    if cdc_volatility and table_id in cdc_volatility:
-        tmap = cdc_volatility[table_id]
-        if field.name in tmap:
-            return max(0.0, float(tmap[field.name]))
-    if field.classification_tag:
-        tag = field.classification_tag.upper()
-        if tag.startswith("LAMBDA:"):
-            raw = tag.split(":", 1)[1].strip()
-            try:
-                return max(0.0, float(raw))
-            except ValueError:
-                pass
-        if tag == "HIGH_FREQ":
-            return 0.5
-        if tag == "STATIC":
-            return 0.0005
-    low_name = field.name.lower()
-    if low_name.startswith(_HIGH_FREQ_HINT_RE_PREFIXES):
-        return 0.5
-    if low_name.endswith(_STATIC_HINT_RE_SUFFIXES) or any(
-        sub in low_name for sub in _STATIC_HINT_SUBSTRS
-    ):
-        return 0.0005
-    return 0.01
 
 
 def _remap_triage(
@@ -179,21 +133,18 @@ def _split_single_sat_3axis(
     if not general_fields:
         return results, remap
 
-    tbl_prof = tbl_idx.get(tbl_id)
-    n_entities = max(1, tbl_prof.row_count_est if tbl_prof else 1)
-    if entity_counts and tbl_id in entity_counts:
-        n_entities = max(n_entities, entity_counts[tbl_id])
-
     lambdas = {f.name: _infer_lambda(f, tbl_id, cdc_volatility) for f in general_fields}
-    log_vals = [math.log10(v + opts.lambda_epsilon) for v in lambdas.values()]
-    log_span = (max(log_vals) - min(log_vals)) if len(log_vals) > 1 else 0.0
-    max_lam = max(lambdas.values()) if lambdas else 0.0
-    slow_bytes = sum(
-        _estimate_avg_width(f, col_idx.get((tbl_id, f.name)))
-        for f in general_fields
-        if lambdas[f.name] <= opts.high_freq_lambda
+    write_amp, _, log_span = estimate_sat_write_amplification(
+        general_fields,
+        tbl_id,
+        tbl_idx,
+        col_idx,
+        cdc_volatility,
+        entity_counts=entity_counts,
+        lambda_epsilon=opts.lambda_epsilon,
+        high_freq_lambda=opts.high_freq_lambda,
+        include_high_freq=False,
     )
-    write_amp = n_entities * max_lam * slow_bytes
 
     should_split = (
         len(general_fields) >= opts.yagni_min_general_cols
@@ -354,19 +305,19 @@ def apply_alg_a1_satellite_split(
             if len(micro_group) < 3:
                 merged_sats.extend(micro_group)
                 continue
-            tbl_prof = tbl_idx.get(tbl_id)
-            n_ent = max(1, tbl_prof.row_count_est if tbl_prof else 1)
-            if entity_count_overrides and tbl_id in entity_count_overrides:
-                n_ent = max(n_ent, entity_count_overrides[tbl_id])
             all_fields = [f for s in micro_group for f in s.attributes]
-            max_lam = max(
-                (_infer_lambda(f, tbl_id, cdc_volatility_by_table) for f in all_fields),
-                default=0.0,
+            write_amp, _, _ = estimate_sat_write_amplification(
+                all_fields,
+                tbl_id,
+                tbl_idx,
+                col_idx,
+                cdc_volatility_by_table,
+                entity_counts=entity_count_overrides,
+                lambda_epsilon=opts.lambda_epsilon,
+                high_freq_lambda=opts.high_freq_lambda,
+                include_high_freq=True,
             )
-            slow_bytes = sum(
-                _estimate_avg_width(f, col_idx.get((tbl_id, f.name))) for f in all_fields
-            )
-            if n_ent * max_lam * slow_bytes >= opts.yagni_min_write_amp_bytes:
+            if write_amp >= opts.yagni_min_write_amp_bytes:
                 merged_sats.extend(micro_group)
                 continue
             base = micro_group[0]

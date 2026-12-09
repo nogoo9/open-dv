@@ -10,6 +10,7 @@ import pytest
 
 from opendv.modeling import (
     DVModelingRequest,
+    ModelingPreferences,
     ModelingResumeInput,
     ModelingTurnRequest,
     ModelingTurnResult,
@@ -1746,6 +1747,7 @@ async def test_cegar_v8_low_score_pause_v7_critique_and_model_override_forwardin
         "score": 80,
         "findings": ["Missing Link lnk_foo"],
         "accepted_waiver_ids": [],
+        "interrupt_questions": [],
     }
     assert next(r for r in h.requests if r.agent_id == "dv-semantic-critic").model_override == "ovr-v7"
     assert next(r for r in h.requests if r.agent_id == "dv-horizon-critic").model_override == "ovr-v8"
@@ -2335,13 +2337,15 @@ async def test_m1_remediation_monotonic_seq_steer_accept_multitable_hub_and_waiv
     )
     draft_s605 = clean_draft.model_copy(update={"pending_clarifications": [clar_q]})
     sink_s605 = InMemoryRunEventSink()
-    hold_s605 = await model_vault(
+    ask_prefs = ModelingPreferences(clarify_mode="ask_on_ambiguity")
+    hold_s602 = await model_vault(
         DVModelingRequest(
             run_id="r-seq-s605",
             project_id="proj_12trap",
             ontology=ont,
             profiles=profiles,
             policy="fast",
+            modeling_preferences=ask_prefs,
             verifier_ctx=VerifierContext(
                 profiles=profiles,
                 fk_turnover_by_table={mgr_id: {"portfolio_manager_id": 0.67}},
@@ -2351,9 +2355,39 @@ async def test_m1_remediation_monotonic_seq_steer_accept_multitable_hub_and_waiv
             harness=DeterministicMockHarness(scripts_by_agent={"ship-vault": [draft_s605]}),
         )
     )
+    assert hold_s602.status == "HOLD_CHECKPOINTED"
+    assert hold_s602.checkpoint is not None
+    assert hold_s602.checkpoint.phase == "S6-02"
+    s602_answers = {
+        q.question_id: (q.recommended_answer or "accept") for q in hold_s602.pending_questions
+    }
+    hold_s605 = await model_vault(
+        DVModelingRequest(
+            run_id="r-seq-s605",
+            project_id="proj_12trap",
+            ontology=ont,
+            profiles=profiles,
+            policy="fast",
+            modeling_preferences=ask_prefs,
+            verifier_ctx=VerifierContext(
+                profiles=profiles,
+                fk_turnover_by_table={mgr_id: {"portfolio_manager_id": 0.67}},
+            ),
+            prover=prover,
+            event_sink=sink_s605,
+            resume=ModelingResumeInput(
+                checkpoint=hold_s602.checkpoint,
+                hold_answers=HoldAnswersReq(answers=s602_answers),
+            ),
+            harness=DeterministicMockHarness(scripts_by_agent={"ship-vault": [draft_s605]}),
+        )
+    )
     assert hold_s605.status == "HOLD_CHECKPOINTED"
     assert hold_s605.checkpoint is not None
-    hold_ev_s605 = next(ev for ev in sink_s605.events if ev.event_type == "HOLD_CHECKPOINTED")
+    assert hold_s605.checkpoint.phase == "S6-05"
+    hold_ev_s605 = [
+        ev for ev in sink_s605.events if ev.event_type == "HOLD_CHECKPOINTED"
+    ][-1]
     assert hold_s605.checkpoint.last_seq == hold_ev_s605.seq
 
     res_s605 = await model_vault(
@@ -2363,6 +2397,7 @@ async def test_m1_remediation_monotonic_seq_steer_accept_multitable_hub_and_waiv
             ontology=ont,
             profiles=profiles,
             policy="fast",
+            modeling_preferences=ask_prefs,
             verifier_ctx=VerifierContext(
                 profiles=profiles,
                 fk_turnover_by_table={mgr_id: {"portfolio_manager_id": 0.67}},

@@ -357,27 +357,54 @@ def persist_cegar_result(
                 wm_kwargs["evolution_lock_rev_id"] = lock_rev_id
             wave_mutations.append(WaveMutation(**wm_kwargs))  # type: ignore[arg-type]
 
+        audit_records = [
+            AuditLogRecord(
+                event_type="STEP6_CEGAR_OUTCOME",
+                actor="agent",
+                step="step6",
+                summary=f"Step 6 CEGAR ended with {result.status} (wave={result.wave_number}).",
+                details={
+                    "run_id": run_id,
+                    "status": result.status,
+                    "wave_number": result.wave_number,
+                    "attempts_used": result.attempts_used,
+                    "energy_e": result.final_energy_e,
+                },
+            )
+        ]
+        conflict_sigs: set[tuple[str, str, str, str]] = set()
+        conflict_decision_ids: set[str] = set()
+        if result.verifier_report is not None:
+            for diag in result.verifier_report.all_diagnostics:
+                if diag.conflicting_decision_ids:
+                    conflict_sigs.add((diag.gate, diag.rule_id, diag.entity_name, diag.message))
+                    conflict_decision_ids.update(diag.conflicting_decision_ids)
+        if conflict_sigs:
+            audit_records.append(
+                AuditLogRecord(
+                    event_type="DECISION_GATE_CONFLICT_DETECTED",
+                    actor="system",
+                    step="step6",
+                    summary=(
+                        f"Detected {len(conflict_sigs)} gate diagnostic conflict(s) across "
+                        f"{len(conflict_decision_ids)} active modeling decision(s)."
+                    ),
+                    details={
+                        "run_id": run_id,
+                        "wave_number": result.wave_number,
+                        "status": result.status,
+                        "conflict_count": len(conflict_sigs),
+                        "decision_count": len(conflict_decision_ids),
+                    },
+                )
+            )
         commit_wave_artifacts(
             project_service,
             view,
             wave_mutations=wave_mutations,
             artifact_writes=writes,
             expected_revisions=expected_revs,
-            audit_records=[
-                AuditLogRecord(
-                    event_type="STEP6_CEGAR_OUTCOME",
-                    actor="agent",
-                    step="step6",
-                    summary=f"Step 6 CEGAR ended with {result.status} (wave={result.wave_number}).",
-                    details={
-                        "run_id": run_id,
-                        "status": result.status,
-                        "wave_number": result.wave_number,
-                        "attempts_used": result.attempts_used,
-                        "energy_e": result.final_energy_e,
-                    },
-                )
-            ],
+            audit_records=audit_records,
             holder_run_id=holder_run_id,
             expected_lease_epoch=expected_lease_epoch,
         )

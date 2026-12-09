@@ -248,11 +248,30 @@ def assign_physical_aliases(
     for _, _, logical_name in entities:
         if "." in logical_name:
             schema_part, obj_part = logical_name.split(".", 1)
-            s_alias = truncate_identifier_utf8(schema_part, max_bytes, used, locked_aliases=aliases)
-            o_alias = truncate_identifier_utf8(obj_part, max_bytes, used, locked_aliases=aliases)
-            aliases[schema_part] = s_alias
-            aliases[obj_part] = o_alias
-            aliases[logical_name] = f"{s_alias}.{o_alias}"
+            if logical_name in aliases:
+                locked_full = aliases[logical_name]
+                if "." in locked_full:
+                    s_alias, o_alias = locked_full.split(".", 1)
+                else:
+                    s_alias = truncate_identifier_utf8(
+                        schema_part, max_bytes, used, locked_aliases=aliases
+                    )
+                    o_alias = locked_full
+                    aliases[logical_name] = f"{s_alias}.{o_alias}"
+                aliases.setdefault(schema_part, s_alias)
+                aliases.setdefault(obj_part, o_alias)
+                used.add(s_alias)
+                used.add(o_alias)
+            else:
+                s_alias = truncate_identifier_utf8(
+                    schema_part, max_bytes, used, locked_aliases=aliases
+                )
+                o_alias = truncate_identifier_utf8(
+                    obj_part, max_bytes, used, locked_aliases=aliases
+                )
+                aliases[schema_part] = s_alias
+                aliases[obj_part] = o_alias
+                aliases[logical_name] = f"{s_alias}.{o_alias}"
         else:
             aliases[logical_name] = truncate_identifier_utf8(
                 logical_name, max_bytes, used, locked_aliases=aliases

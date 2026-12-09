@@ -286,14 +286,33 @@ export interface DiscoveryProgressState {
 	overflowCount: number;
 }
 
+const DISCOVERY_PHASES = new Set<string>([
+	"phase_a_glossary",
+	"steward_glossary_gate",
+	"phase_b_grounding",
+	"phase_b_reranking",
+	"phase_b_discovery",
+	"review_commit",
+]);
+
+const DISCOVERY_ITEM_KINDS = new Set<string>([
+	"shard",
+	"table",
+	"document",
+	"batch",
+	"concept",
+]);
+
 export function isDiscoveryProgressPayload(
 	payload: unknown,
 ): payload is DiscoveryProgressPayload {
+	if (typeof payload !== "object" || payload === null) return false;
+	const rec = payload as Record<string, unknown>;
 	return (
-		typeof payload === "object" &&
-		payload !== null &&
-		"item_kind" in payload &&
-		typeof (payload as { item_kind?: unknown }).item_kind === "string"
+		typeof rec.phase === "string" &&
+		DISCOVERY_PHASES.has(rec.phase) &&
+		typeof rec.item_kind === "string" &&
+		DISCOVERY_ITEM_KINDS.has(rec.item_kind)
 	);
 }
 

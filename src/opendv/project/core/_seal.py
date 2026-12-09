@@ -150,7 +150,16 @@ def seal_wave_under_lock(
         is_active_only=True,
         include_payload=True,
     )
-    enriched_by_rev = {d.revision_id: d for d in (*doc_maps, *glossaries)}
+    modeling_decisions = list_all_artifacts(
+        project_store,
+        project_id,
+        kind=ArtifactKind.MODELING_DECISION,
+        is_active_only=True,
+        include_payload=True,
+    )
+    enriched_by_rev = {
+        d.revision_id: d for d in (*doc_maps, *glossaries, *modeling_decisions)
+    }
     enriched_active = [enriched_by_rev.get(a.revision_id, a) for a in active_artifacts]
 
     live_prov = build_input_provenance(

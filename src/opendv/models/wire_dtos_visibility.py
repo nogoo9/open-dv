@@ -415,6 +415,7 @@ class ScorecardCheckRow(StrictModel):
     waiver_id: str | None = None
     entity_refs: list[str] = Field(default_factory=list)
     plain_reason: str
+    conflicting_decision_ids: list[str] = Field(default_factory=list)
 
 
 class VaultScorecardResp(StrictModel):

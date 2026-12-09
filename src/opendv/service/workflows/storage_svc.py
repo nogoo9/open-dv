@@ -285,7 +285,13 @@ class StorageService:
                 output_dir=target_dir,
                 certification_status=cert_status,
             )
-            gate.verify_sql_ast(tid, bundle.full_sql, ir=ir)
+            gate.verify_sql_ast(
+                tid,
+                bundle.full_sql,
+                ir=ir,
+                locks=locks,
+                physical_aliases=bundle.physical_aliases,
+            )
             if tid == "duckdb_local" and req.verify_runtime:
                 gate.verify_duckdb_runtime(
                     ir,

@@ -49,6 +49,46 @@ def record_run_state(
     return next_seq
 
 
+def update_live_run_state(
+    runtime_store: RuntimeCoordinationStore,
+    project_id: str,
+    run_id: str,
+    *,
+    phase: str,
+    attempt: int,
+    budget_turns_used: int,
+    budget_tokens_used: int,
+    last_seq: int,
+) -> None:
+    """Persist coarse mid-run progress onto active run_state while keeping seq=0 immutable."""
+    rows = runtime_store.list_run_states(project_id, "run_state", run_id=run_id)
+    if not rows:
+        return
+    latest = max(rows, key=lambda r: r.seq)
+    state = RunStateResp.model_validate_json(latest.payload_json)
+    if state.status not in ("QUEUED", "RUNNING", "HOLD_REQUESTED"):
+        return
+    updated = state.model_copy(
+        update={
+            "phase": phase,
+            "attempt": max(0, attempt),
+            "budget_turns_used": max(state.budget_turns_used, budget_turns_used),
+            "budget_tokens_used": max(state.budget_tokens_used, budget_tokens_used),
+            "last_seq": max(state.last_seq, last_seq),
+        }
+    )
+    runtime_store.upsert_run_state(
+        RunStateRecord(
+            project_id=project_id,
+            run_id=run_id,
+            record_kind="run_state",
+            seq=max(1, latest.seq),
+            payload_json=updated.model_dump_json(),
+            updated_at=datetime.now(tz=UTC).isoformat(),
+        )
+    )
+
+
 def mark_run_failed(
     runtime_store: RuntimeCoordinationStore,
     project_id: str,
@@ -445,4 +485,5 @@ __all__ = [
     "record_run_state",
     "signal_run_preflight_ready",
     "tail_run_logs",
+    "update_live_run_state",
 ]

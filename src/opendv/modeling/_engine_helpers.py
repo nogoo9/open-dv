@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any, Literal
 
+from opendv.modeling._modeling_progress import OnLiveStateFn, stage_payload, sync_ctx_live_state
 from opendv.modeling.models import (
     CandidateState,
     DVModelingRequest,
@@ -93,6 +94,7 @@ class RunCtx:
     fb_draft: DraftVaultIR | None = None
     fb_cert: CertifiedVaultIR | None = None
     prior_v8_verdict: HorizonCriticVerdict | None = None
+    on_live_state: OnLiveStateFn | None = None
 
 
 def emit_run_event(
@@ -181,6 +183,7 @@ def init_run_ctx(
         fb_draft=req.resume.pre_steer_fallback_draft_ir,
         fb_cert=req.resume.pre_steer_fallback_certified_ir,
         prior_v8_verdict=HorizonCriticVerdict.model_validate_json(v8j) if v8j else None,
+        on_live_state=req.on_live_state,
     ), cp_p
 
 
@@ -382,11 +385,9 @@ def seal_result(
     """Seal CertifiedVaultIR, build EvolutionLockSpec, emit RUN_COMPLETED."""
     emit_run_event(
         ctx.sink, ctx.seq_ref, run_id=ctx.req.run_id, event_type="STAGE_UPDATE",
-        payload={
-            "stage_id": "S6-07", "attempt": len(ctx.attempts),
-            "energy_e": best.energy_e, "status": status,
-        },
+        payload=stage_payload("S6-07", len(ctx.attempts), energy_e=best.energy_e, status=status),
     )
+    sync_ctx_live_state(ctx, "certify", len(ctx.attempts))
     sealed = attach_wave_delta(
         best.certified_ir, prior_ir=ctx.req.wave.prior_certified_ir,
         locks=ctx.req.wave.evolution_locks, force_refresh=(auto_steers > 0),

@@ -26,6 +26,7 @@ const DEFAULT_PREFS: ModelingPreferences = {
 	esat_on_mutable_links: "auto_when_turnover_known",
 	surrogate_key_strategy: "reject_when_natural_exists",
 	clarify_mode: "auto",
+	max_interrupt_rounds: 2,
 	max_survey_questions: 5,
 	disabled_v6b_blocks: [],
 };
@@ -261,6 +262,27 @@ export function ModelingStrategyDialog({
 							<option value="ask_on_ambiguity">
 								Pause for Hold clarification
 							</option>
+						</select>
+					</label>
+
+					<label className="field-col">
+						<span className="field-label">Max Interrupt Rounds (0–4)</span>
+						<select
+							className="select"
+							aria-label="Max Interrupt Rounds"
+							value={String(prefs.max_interrupt_rounds ?? 2)}
+							onChange={(e) =>
+								setPrefs((p) => ({
+									...p,
+									max_interrupt_rounds: Number.parseInt(e.target.value, 10),
+								}))
+							}
+						>
+							<option value="0">0 — Advisory only (never pause)</option>
+							<option value="1">1 — Shared synthesis/critic round</option>
+							<option value="2">2 — Balanced (reserves 1 V7 round)</option>
+							<option value="3">3 — Extended (2 synthesis + 1 V7)</option>
+							<option value="4">4 — Thorough (3 synthesis + 1 V7)</option>
 						</select>
 					</label>
 				</div>

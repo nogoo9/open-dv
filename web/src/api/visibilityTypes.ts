@@ -66,6 +66,12 @@ export type ConceptRelSpec = S["ConceptRelSpec"];
 export type TableBindingSpec = S["TableBindingSpec"];
 export type OntologyConceptDetailResp = S["OntologyConceptDetailResp"];
 export type VaultEntitySummary = S["VaultEntitySummary"];
+export type VaultZoneId = VaultEntitySummary["zone"];
+export type ModelingProgressPayload = S["ModelingProgressPayload"];
+export type ModelingProgressPhase = ModelingProgressPayload["phase"];
+export type ModelingItemKind = ModelingProgressPayload["item_kind"];
+export type VaultPreviewLineage = S["VaultPreviewLineage"];
+export type VaultRunPreviewResp = S["VaultRunPreviewResp"];
 export type VaultEntitiesPageResp = S["VaultEntitiesPageResp"];
 export type EntityColumnSpec = S["EntityColumnSpec"];
 export type VaultEntityDetailResp = S["VaultEntityDetailResp"];
@@ -76,6 +82,13 @@ export type VaultLineageEdge = LineageEdgeSpec;
 export type VaultLineageResp = S["VaultLineageResp"];
 export type ScorecardCheckRow = S["ScorecardCheckRow"];
 export type VaultScorecardResp = S["VaultScorecardResp"];
+export type GuidedDecisionCard = S["GuidedDecisionCard"];
+export type WaiverSubmitReq = S["WaiverSubmitReq"];
+export type ProjectModelingDecision = S["ProjectModelingDecision"];
+export type ModelingDecisionCreateReq = S["ModelingDecisionCreateReq"];
+export type ModelingDecisionPatchReq = S["ModelingDecisionPatchReq"];
+export type ModelingDecisionsListResp = S["ModelingDecisionsListResp"];
+export type ModelingDecisionStatus = ProjectModelingDecision["status"];
 export type ConstraintFragilityItem = S["ConstraintFragilityItem"];
 export type EvoGuaranteeItem = S["EvoGuaranteeItem"];
 export type FragilityItem = ConstraintFragilityItem;
@@ -104,6 +117,9 @@ export const VISIBILITY_ROUTES = {
 	vaultScorecard: `${P}/vault/scorecard`,
 	vaultFragility: `${P}/vault/fragility`,
 	vaultSampleProof: `${P}/vault/sample-proof`,
+	runPreview: `${P}/runs/{rid}/preview`,
+	modelingDecisions: `${P}/decisions`,
+	modelingDecisionDetail: `${P}/decisions/{decision_id}`,
 } as const;
 
 export interface StaticTargetMeta {

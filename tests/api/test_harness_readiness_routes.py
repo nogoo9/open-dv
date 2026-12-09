@@ -719,7 +719,10 @@ async def test_vault_routes_launch_run_policy_propagation(tmp_path: Path) -> Non
     ) as client:
         r_patch = await client.patch(
             "/api/v1/projects/proj-pol/settings",
-            json={"cegar_policy": "fast"},
+            json={
+                "cegar_policy": "fast",
+                "modeling_preferences": {"clarify_mode": "ask_on_ambiguity"},
+            },
         )
         assert r_patch.status_code == 200
 
@@ -731,9 +734,25 @@ async def test_vault_routes_launch_run_policy_propagation(tmp_path: Path) -> Non
         assert recorded_launches[-1] == ("proj-pol", rid, "step6", "fast")
 
         await wait_run_via_sse(client, f"/api/v1/projects/proj-pol/runs/{rid}/events")
-        assert (await client.get(f"/api/v1/projects/proj-pol/runs/{rid}")).json()[
-            "status"
-        ] == "HOLD_CHECKPOINTED"
+        st_hold = (await client.get(f"/api/v1/projects/proj-pol/runs/{rid}")).json()
+        assert st_hold["status"] == "HOLD_CHECKPOINTED"
+
+        # Resolve initial S6-02 survey hold when present so ship-vault produces q-pol-1
+        pending_ids = {q["question_id"] for q in st_hold.get("pending_questions", [])}
+        if "q-pol-1" not in pending_ids and pending_ids:
+            survey_answers = {
+                q["question_id"]: (q.get("recommended_answer") or "opt_keep")
+                for q in st_hold.get("pending_questions", [])
+            }
+            r_survey = await client.post(
+                f"/api/v1/projects/proj-pol/runs/{rid}/decisions",
+                json={"answers": survey_answers},
+            )
+            assert r_survey.status_code == 202
+            assert recorded_launches[-1] == ("proj-pol", rid, "step6", "fast")
+            await wait_run_via_sse(client, f"/api/v1/projects/proj-pol/runs/{rid}/events")
+            st_hold = (await client.get(f"/api/v1/projects/proj-pol/runs/{rid}")).json()
+            assert st_hold["status"] == "HOLD_CHECKPOINTED"
 
         # Resume via /decisions preserves prior_state.policy ("fast")
         r_dec = await client.post(

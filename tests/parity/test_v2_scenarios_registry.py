@@ -1123,6 +1123,7 @@ def _verify_trap(trap_id: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) 
         mega_lnk = clean_ir.links[1].model_copy(
             update={
                 "link_name": "lnk_mega_sparse",
+                "load_semantics": None,
                 "participants": [
                     LinkParticipantSpec(hub_name="hub_ibor_acct", role_name="A", fk_col_name="hk_ibor_acct", source_col_names=["account_id"]),
                     LinkParticipantSpec(hub_name="hub_broker", role_name="B", fk_col_name="hk_broker", source_col_names=["executing_broker_lei"]),

@@ -7,6 +7,7 @@ from typing import Literal
 
 from opendv.models.diagnostics import (
     ClarificationQuestion,
+    HorizonOptionSpec,
     HorizonQuestion,
     VerifierDiagnostic,
 )
@@ -32,6 +33,7 @@ from opendv.service._guided_cards import (
     build_clarification_card,
     build_entities_and_explainers,
     build_horizon_card,
+    build_v1_v6_conflict_card,
     build_v6b_card_and_target,
     contains_forbidden_jargon,
     explain_entity_why_and_query_hint,
@@ -40,8 +42,10 @@ from opendv.service._guided_cards import (
 )
 from opendv.service._guided_errors import (
     ERROR_UX_TRANSLATIONS,
+    FORBIDDEN_TERM_GLOSSES,
     GuidedErrorTranslation,
     filter_jargon_free_rows,
+    sanitize_with_inline_glosses,
     translate_error_code,
     translate_problem_details,
 )
@@ -52,18 +56,49 @@ CertificationLabel = Literal["UNCERTIFIED", "CERTIFIED_FAST", "CERTIFIED"]
 def translate_clarification_question(question: ClarificationQuestion) -> ClarificationQuestion:
     """Sanitize a Step 4/6 ClarificationQuestion so primary prompts are jargon-free."""
     label = safe_entity_label(question.concept_name, fallback="this business concept")
-    clean_title = sanitize_or_fallback(
-        question.title, "step4_hold", field="title", entity_label=label
+    clean_title = sanitize_with_inline_glosses(
+        question.title,
+        fallback=FALLBACK_TEMPLATES["step4_hold"]["title"].format(entity_label=label),
     )
-    clean_prompt = sanitize_or_fallback(
-        question.prompt, "step4_hold", field="prompt", entity_label=label
+    clean_prompt = sanitize_with_inline_glosses(
+        question.prompt,
+        fallback=FALLBACK_TEMPLATES["step4_hold"]["prompt"].format(entity_label=label),
     )
-    clean_impact = sanitize_or_fallback(
-        question.impact_if_locked, "step4_hold", field="impact", entity_label=label
+    clean_impact = sanitize_with_inline_glosses(
+        question.impact_if_locked,
+        fallback=FALLBACK_TEMPLATES["step4_hold"]["impact"].format(entity_label=label),
     )
+    clean_options: list[HorizonOptionSpec] = []
+    for idx, opt in enumerate(question.options):
+        opt_label = sanitize_with_inline_glosses(opt.label, fallback=f"Option {idx + 1}")
+        clean_options.append(
+            HorizonOptionSpec(
+                option_id=opt.option_id,
+                label=opt_label,
+                description=sanitize_with_inline_glosses(opt.description, fallback=opt_label),
+                implications=sanitize_with_inline_glosses(
+                    opt.implications, fallback="Applies this modeling choice."
+                ),
+                operator_hint=(
+                    opt.operator_hint
+                    if opt.operator_hint and not contains_forbidden_jargon(opt.operator_hint)
+                    else None
+                ),
+            )
+        )
+    option_ids = {o.option_id for o in clean_options}
     clean_rec: str | None = question.recommended_answer
-    if clean_rec is not None and contains_forbidden_jargon(clean_rec):
-        clean_rec = "Use the shared business identifier option"
+    if (
+        clean_rec is not None
+        and clean_rec not in option_ids
+        and contains_forbidden_jargon(clean_rec)
+    ):
+        clean_rec = sanitize_with_inline_glosses(
+            clean_rec, fallback="Use the shared business identifier option"
+        )
+    clean_rationale = (
+        sanitize_with_inline_glosses(question.rationale) if question.rationale else None
+    )
     return ClarificationQuestion(
         question_id=question.question_id,
         concept_name=label,
@@ -72,6 +107,14 @@ def translate_clarification_question(question: ClarificationQuestion) -> Clarifi
         sample_rows=filter_jargon_free_rows(question.sample_rows),
         impact_if_locked=clean_impact,
         recommended_answer=clean_rec,
+        options=clean_options,
+        source_agent=question.source_agent,
+        risk_category=question.risk_category,
+        reversibility=question.reversibility,
+        rationale=clean_rationale,
+        scope_entities=list(question.scope_entities),
+        scope_tables=list(question.scope_tables),
+        scope_concepts=list(question.scope_concepts),
     )
 
 
@@ -146,6 +189,7 @@ class GuidedUxTranslator:
         attempt: int | None = None,
         energy_e: int | None = None,
         waiver_ids: Sequence[str] = (),
+        advisories: Sequence[ClarificationQuestion] = (),
     ) -> GuidedRunView:
         """Build a jargon-free GuidedRunView while keeping raw telemetry in technical_drawer."""
         active_ir: CertifiedVaultIR | DraftVaultIR | None = certified_ir or draft_ir
@@ -188,8 +232,18 @@ class GuidedUxTranslator:
                     seen_q_ids.add(hq.question_id)
                     decision_cards.append(build_horizon_card(hq))
 
+        seen_conflict_ids: set[str] = set()
         for diag in diagnostics:
-            if diag.gate == "V6b" and diag.waivable and diag.severity != "ADVISORY":
+            if (
+                diag.gate in ("V1", "V2", "V3", "V4", "V5", "V6")
+                and not diag.waivable
+                and diag.conflicting_decision_ids
+            ):
+                c_card = build_v1_v6_conflict_card(diag)
+                if c_card.card_id not in seen_conflict_ids:
+                    seen_conflict_ids.add(c_card.card_id)
+                    decision_cards.append(c_card)
+            elif diag.gate == "V6b" and diag.waivable and diag.severity != "ADVISORY":
                 card, target = build_v6b_card_and_target(diag)
                 if target.waiver_id not in waived_set:
                     decision_cards.append(card)
@@ -234,13 +288,27 @@ class GuidedUxTranslator:
                 )
 
         watchlist: list[str] = []
+        seen_watch: set[str] = set()
         if v8_verdict is not None:
             for item in v8_verdict.bucket_c_watchlist:
-                watchlist.append(
-                    sanitize_or_fallback(
-                        item, "step6_v8_horizon", field="summary", entity_label="this wave"
-                    )
+                clean_item = sanitize_or_fallback(
+                    item, "step6_v8_horizon", field="summary", entity_label="this wave"
                 )
+                if clean_item and clean_item not in seen_watch:
+                    seen_watch.add(clean_item)
+                    watchlist.append(clean_item)
+        for adv in advisories:
+            adv_label = safe_entity_label(adv.concept_name, fallback="this model")
+            adv_title = sanitize_with_inline_glosses(adv.title, fallback=f"Note for {adv_label}")
+            adv_prompt = sanitize_with_inline_glosses(adv.prompt)
+            entry = (
+                f"{adv_title}: {adv_prompt}"
+                if adv_prompt and adv_prompt != adv_title
+                else adv_title
+            )
+            if entry and entry not in seen_watch:
+                seen_watch.add(entry)
+                watchlist.append(entry)
 
         blocked_reasons: list[str] = []
         if cert_label == "UNCERTIFIED":
@@ -333,6 +401,7 @@ __all__ = [
     "ERROR_UX_TRANSLATIONS",
     "FALLBACK_TEMPLATES",
     "FORBIDDEN_GUIDED_JARGON",
+    "FORBIDDEN_TERM_GLOSSES",
     "GUIDED_MILESTONES",
     "CertificationLabel",
     "GuidedErrorTranslation",
@@ -342,6 +411,7 @@ __all__ = [
     "build_guided_run_view",
     "contains_forbidden_jargon",
     "sanitize_or_fallback",
+    "sanitize_with_inline_glosses",
     "translate_clarification_question",
     "translate_error_code",
     "translate_problem_details",

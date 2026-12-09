@@ -28,7 +28,14 @@ from opendv.models.policy import CegarPolicy
 from opendv.models.project import DbtSqlDialect, TargetManifest
 from opendv.models.sources import DocumentMap, SourceProfile
 from opendv.models.vault_ir import DraftVaultIR
-from opendv.models.wire_dtos_visibility import FreshnessEnvelope
+from opendv.models.wire_dtos_visibility import (
+    FreshnessEnvelope,
+    LineageEdgeSpec,
+    LineageNodeSpec,
+    PageMeta,
+    VaultEntitySummary,
+    VaultZoneId,
+)
 
 
 class VaultBuildReq(StrictModel):
@@ -41,6 +48,7 @@ class VaultBuildReq(StrictModel):
     business_context_hints: str | None = Field(default=None, max_length=12_000)
     wave_id: str | None = None
     seal: bool = False
+    interrupts_mode: Literal["auto", "advisory_only"] = "auto"
 
 
 class WaiverSubmitReq(StrictModel):
@@ -51,6 +59,7 @@ class WaiverSubmitReq(StrictModel):
     entity_name: str
     rationale: str
     wave_id: str | None = None
+    linked_decision_ids: list[str] = Field(default_factory=list)
 
     @field_validator("rationale")
     @classmethod
@@ -83,6 +92,7 @@ class SemanticCriticVerdict(StrictModel):
     score: int = Field(ge=0, le=100)
     findings: list[str] = Field(default_factory=list)
     accepted_waiver_ids: list[str] = Field(default_factory=list)
+    interrupt_questions: list[ClarificationQuestion] = Field(default_factory=list, max_length=3)
 
 
 class AttemptSnapshotSpec(StrictModel):
@@ -143,6 +153,18 @@ class GuidedDecisionCard(StrictModel):
     recommended_option_id: str
     options: list[HorizonOptionSpec]
     sample_evidence: list[str] = Field(default_factory=list)
+    source_agent: Literal[
+        "step4",
+        "survey",
+        "ship-vault",
+        "dv-semantic-critic",
+        "horizon",
+        "v6b",
+        "verifier",
+    ] | None = None
+    conflicting_decision_ids: list[str] = Field(default_factory=list)
+    is_non_waivable_conflict: bool = False
+    technical_details: dict[str, str | int | list[str]] = Field(default_factory=dict)
 
 
 class GuidedReadinessBrief(StrictModel):
@@ -188,6 +210,7 @@ class StorageTargetReq(StrictModel):
     target_id: str
     wave_id: str | None = None
     seal: bool = False
+    interrupts_mode: Literal["auto", "advisory_only"] = "auto"
 
 
 class ArtifactFileSpec(StrictModel):
@@ -284,11 +307,54 @@ class VaultStatusResp(StrictModel):
     freshness: FreshnessEnvelope | None = None
 
 
+class DraftPreviewRecord(StrictModel):
+    """Volatile run-scoped post-L1 draft snapshot stored in run_draft_previews."""
+
+    run_id: str
+    wave_number: int = Field(ge=1)
+    attempt: int = Field(ge=0)
+    max_attempts: int = Field(ge=1)
+    energy_e: int | None = None
+    v1_v6_fail_count: int = Field(default=0, ge=0)
+    v6b_fail_count: int = Field(default=0, ge=0)
+    v7_score: int | None = None
+    certified_ir: dict[str, Any]
+    updated_at: str
+
+
+class VaultPreviewLineage(StrictModel):
+    """Bounded <=60-node lineage slice for an uncertified live draft preview."""
+
+    nodes: list[LineageNodeSpec]
+    edges: list[LineageEdgeSpec]
+    focus_entity: str | None = None
+    truncated: bool = False
+    total_nodes: int = Field(default=0, ge=0)
+
+
+class VaultRunPreviewResp(StrictModel):
+    """Read-only live draft preview projection returned by GET /runs/{rid}/preview."""
+
+    is_preview: Literal[True] = True
+    run_id: str
+    attempt: int = Field(ge=0)
+    max_attempts: int = Field(ge=1)
+    energy_e: int | None = None
+    v1_v6_fail_count: int = Field(default=0, ge=0)
+    v6b_fail_count: int = Field(default=0, ge=0)
+    v7_score: int | None = None
+    zone_counts: dict[VaultZoneId, int]
+    entities: list[VaultEntitySummary]
+    page: PageMeta
+    lineage: VaultPreviewLineage
+
+
 __all__ = [
     "ArtifactFileSpec",
     "AttemptSnapshotSpec",
     "BucketAOperator",
     "BucketAOperatorCall",
+    "DraftPreviewRecord",
     "GuidedDecisionCard",
     "GuidedEntityCardSpec",
     "GuidedReadinessBrief",
@@ -309,6 +375,8 @@ __all__ = [
     "StorageTargetReq",
     "TargetBundleResp",
     "VaultBuildReq",
+    "VaultPreviewLineage",
+    "VaultRunPreviewResp",
     "VaultStatusResp",
     "VaultVerifyResp",
     "WaiverSubmitReq",

@@ -22,7 +22,16 @@ from opendv.models import (
     VaultFragilityResp,
     VaultLineageResp,
     VaultScorecardResp,
+    VaultZoneId,
 )
+from opendv.models.modeling_decisions import (
+    ModelingDecisionCreateReq,
+    ModelingDecisionPatchReq,
+    ModelingDecisionsListResp,
+    ModelingDecisionStatus,
+    ProjectModelingDecision,
+)
+from opendv.models.wire_dtos_vault import VaultRunPreviewResp
 from opendv.models.wire_dtos_visibility import ColumnAccountabilityResp
 
 if TYPE_CHECKING:
@@ -199,3 +208,89 @@ class CliVisibilityMixin:
                 ).json()
             )
         return asyncio.run(self.service().run_sample_proof(project_id, req))
+
+    def get_vault_run_preview(
+        self,
+        project_id: str,
+        run_id: str,
+        *,
+        zone: VaultZoneId | None = None,
+        q: str | None = None,
+        limit: int = 50,
+        offset: int = 0,
+        focus_entity: str | None = None,
+    ) -> VaultRunPreviewResp:
+        esc_rid = esc_non_blank(run_id, "run_id")
+        params = _clean_params(
+            {
+                "zone": zone,
+                "q": q,
+                "limit": limit,
+                "offset": offset,
+                "focus_entity": focus_entity,
+            }
+        )
+        return self._call(
+            lambda s: s.get_vault_run_preview(
+                project_id,
+                run_id,
+                zone=zone,
+                q=q,
+                limit=limit,
+                offset=offset,
+                focus_entity=focus_entity,
+            ),
+            VaultRunPreviewResp,
+            "GET",
+            proj_route(project_id, f"/runs/{esc_rid}/preview"),
+            params=params,
+        )
+
+    def list_modeling_decisions(
+        self,
+        project_id: str,
+        *,
+        status: ModelingDecisionStatus | None = None,
+        wave_id: str | None = None,
+    ) -> ModelingDecisionsListResp:
+        """List project modeling decisions with optional status and wave filters."""
+        params = _clean_params({"status": status, "wave_id": wave_id})
+        return self._call(
+            lambda s: s.list_modeling_decisions(
+                project_id, status=status, wave_id=wave_id
+            ),
+            ModelingDecisionsListResp,
+            "GET",
+            proj_route(project_id, "/decisions"),
+            params=params or None,
+        )
+
+    def create_modeling_decision(
+        self,
+        project_id: str,
+        payload: ModelingDecisionCreateReq,
+    ) -> ProjectModelingDecision:
+        """Create a durable manual Steward modeling decision on the project."""
+        return self._call(
+            lambda s: s.create_modeling_decision(project_id, payload),
+            ProjectModelingDecision,
+            "POST",
+            proj_route(project_id, "/decisions"),
+            json_body=payload.model_dump(mode="json"),
+        )
+
+    def patch_modeling_decision(
+        self,
+        project_id: str,
+        decision_id: str,
+        payload: ModelingDecisionPatchReq,
+    ) -> ProjectModelingDecision:
+        """Revise or revoke an active project modeling decision."""
+        esc_did = esc_non_blank(decision_id, "decision_id")
+        return self._call(
+            lambda s: s.patch_modeling_decision(project_id, decision_id, payload),
+            ProjectModelingDecision,
+            "PATCH",
+            proj_route(project_id, f"/decisions/{esc_did}"),
+            json_body=payload.model_dump(mode="json"),
+        )

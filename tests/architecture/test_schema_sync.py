@@ -35,7 +35,7 @@ def test_v2_contracts_match_exporters() -> None:
     live_spec = build_cli_spec()
     assert spec == live_spec
     cmd_paths = {" ".join(cmd["path"]) for cmd in spec["subcommands"]}
-    assert len(cmd_paths) == 92
+    assert len(cmd_paths) == 97
     assert {
         "project init",
         "project verify",
@@ -47,9 +47,14 @@ def test_v2_contracts_match_exporters() -> None:
         "ontology concepts show",
         "ontology accountability",
         "vault build",
+        "vault decisions list",
+        "vault decisions create",
+        "vault decisions revise",
+        "vault decisions revoke",
         "vault entities list",
         "vault entities show",
         "vault lineage",
+        "vault preview",
         "vault scorecard",
         "vault fragility",
         "vault sample-proof",
@@ -66,12 +71,21 @@ def test_v2_contracts_match_exporters() -> None:
         "vault entities list",
         "vault entities show",
         "vault lineage",
+        "vault preview",
         "vault scorecard",
         "vault fragility",
         "vault sample-proof",
     ):
         assert by_path[vis_cmd]["http_method"] in ("GET", "POST")
         assert by_path[vis_cmd]["http_route"]
+    for dec_cmd, method, route in (
+        ("vault decisions list", "GET", "/api/v1/projects/{project_id}/decisions"),
+        ("vault decisions create", "POST", "/api/v1/projects/{project_id}/decisions"),
+        ("vault decisions revise", "PATCH", "/api/v1/projects/{project_id}/decisions/{decision_id}"),
+        ("vault decisions revoke", "PATCH", "/api/v1/projects/{project_id}/decisions/{decision_id}"),
+    ):
+        assert by_path[dec_cmd]["http_method"] == method
+        assert by_path[dec_cmd]["http_route"] == route
     assert "settings project-set" not in cmd_paths
 
 

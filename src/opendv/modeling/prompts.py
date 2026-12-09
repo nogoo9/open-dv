@@ -10,6 +10,7 @@ from typing import Any
 
 import opendv.modeling.token_utils as tu
 import opendv.models as m
+from opendv.modeling._interrupt_policy import format_decision_for_prompt
 from opendv.modeling._prompt_helpers import (
     CompactColumnTuple,
     _compact_ir,
@@ -25,6 +26,7 @@ from opendv.modeling._prompt_helpers import (
 )
 from opendv.modeling._skill_refs import REPAIR_SKILL_MAX_TOKENS, build_repair_skill_snippets
 from opendv.modeling.ports import ModelingPackLoader
+from opendv.models.modeling_decisions import ProjectModelingDecision
 from opendv.models.pii_tokenizer import REDACTED_LEAK_RE, detect_pii_in_value
 from opendv.verifier.ports import VerifierReport
 
@@ -137,6 +139,8 @@ def build_ship_vault_prompt(
     prior_v8_verdict: _V8 = None,
     prior_draft_ir: m.DraftVaultIR | None = None,
     frozen_shared_hubs: dict[str, list[str]] | Any = None,
+    active_modeling_decisions: Sequence[ProjectModelingDecision] = (),
+    answered_dedup_keys: Sequence[str] = (),
 ) -> str:
     """@ship-vault prompt."""
     g_txt, _ = resolve_modeling_guide(guide_markdown, pack_loader)
@@ -156,11 +160,19 @@ def build_ship_vault_prompt(
         "hints": list(hints),
         "hold_answers": hold_answers.answers if hold_answers else {},
     }
-    if hold_answers and hold_answers.answers:
+    if (hold_answers and hold_answers.answers) or active_modeling_decisions or answered_dedup_keys:
         pl["hold_resolution_rule"] = (
-            "All hold_answers are binding Steward decisions. Apply them directly and "
-            "return pending_clarifications=[] instead of re-asking under new IDs."
+            "Apply hold_answers and active_modeling_decisions as binding Steward decisions. "
+            "Only omit pending_clarifications whose dedup_key matches an already-resolved "
+            "decision or answered hold question; still report newly discovered HIGH_LOCK_IN "
+            "ambiguities."
         )
+    if active_modeling_decisions:
+        pl["active_modeling_decisions"] = [
+            format_decision_for_prompt(d) for d in active_modeling_decisions
+        ]
+    if answered_dedup_keys:
+        pl["resolved_dedup_keys"] = list(answered_dedup_keys)
     repair_snippets: list[dict[str, str]] | None = None
     if prior_report is not None or rem:
         failing_rules = [h.rule_id for h in rem]
@@ -310,14 +322,23 @@ def build_v7_prompt(
     remediation_hints: _RH = (),
     horizon_assumptions: _HA = (),
     prior_v8_verdict: _V8 = None,
+    active_modeling_decisions: Sequence[ProjectModelingDecision] = (),
+    answered_dedup_keys: Sequence[str] = (),
 ) -> str:
     """V7 critic prompt."""
+    base: dict[str, Any] = {
+        "gate": "V7",
+        "ontology": _compact_ont(ontology),
+        "v6b_diagnostics": _jl(verifier_report.v6b_diagnostics),
+    }
+    if active_modeling_decisions:
+        base["active_modeling_decisions"] = [
+            format_decision_for_prompt(d) for d in active_modeling_decisions
+        ]
+    if answered_dedup_keys:
+        base["resolved_dedup_keys"] = list(answered_dedup_keys)
     return _finalize_critic(
-        {
-            "gate": "V7",
-            "ontology": _compact_ont(ontology),
-            "v6b_diagnostics": _jl(verifier_report.v6b_diagnostics),
-        },
+        base,
         ir,
         profiles,
         None,

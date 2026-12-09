@@ -861,10 +861,10 @@ async def test_uat_v26_api_06_all_70_routes_scale_200_and_public_am_w001_w002(
     monkeypatch.setenv("NO_PROXY", clean_no_proxy)
     monkeypatch.setenv("no_proxy", clean_no_proxy)
 
-    # Verify OpenAPI schema exposes exactly 104 operations and expected schemas
+    # Verify OpenAPI schema exposes exactly 108 operations and expected schemas
     schema = export_openapi_schema()
     op_count = sum(len(methods) for methods in schema["paths"].values())
-    assert op_count == 104
+    assert op_count == 108
     for comp in (
         "OntologyAccountabilityPreviewReq",
         "ProjectImportPathReq",
@@ -884,6 +884,13 @@ async def test_uat_v26_api_06_all_70_routes_scale_200_and_public_am_w001_w002(
         "GlossaryRejectReq",
         "GlossaryConfirmReq",
         "ColumnAccountabilityResp",
+        "ModelingProgressPayload",
+        "VaultPreviewLineage",
+        "VaultRunPreviewResp",
+        "ProjectModelingDecision",
+        "ModelingDecisionCreateReq",
+        "ModelingDecisionPatchReq",
+        "ModelingDecisionsListResp",
     ):
         assert comp in schema["components"]["schemas"]
 
@@ -1083,7 +1090,7 @@ async def test_uat_v26_api_06_all_70_routes_scale_200_and_public_am_w001_w002(
                 _walk_routes(list(route.routes), f"{prefix}{sub_prefix}")
 
     _walk_routes(list(app.routes))
-    assert len(expected_ops) == 104
+    assert len(expected_ops) == 108
     called_ops: set[tuple[str, str]] = set()
 
     def _mark(method: str, path_tmpl: str) -> None:
@@ -1418,6 +1425,9 @@ async def test_uat_v26_api_06_all_70_routes_scale_200_and_public_am_w001_w002(
             _mark("GET", "/api/v1/projects/{project_id}/runs/{rid}/attempts")
             assert (await client.get(f"/api/v1/projects/am-e2e/runs/{rid_w1}/guided-view")).status_code == 200
             _mark("GET", "/api/v1/projects/{project_id}/runs/{rid}/guided-view")
+            r_prev_w1 = await client.get(f"/api/v1/projects/am-e2e/runs/{rid_w1}/preview")
+            assert r_prev_w1.status_code == 200 and r_prev_w1.json()["is_preview"] is True
+            _mark("GET", "/api/v1/projects/{project_id}/runs/{rid}/preview")
             assert (await client.get("/api/v1/projects/am-e2e/vault/ir")).status_code == 200
             _mark("GET", "/api/v1/projects/{project_id}/vault/ir")
             assert (await client.get("/api/v1/projects/am-e2e/vault/status")).status_code == 200
@@ -1675,6 +1685,30 @@ async def test_uat_v26_api_06_all_70_routes_scale_200_and_public_am_w001_w002(
             assert (
                 await client.get(f"/api/v1/projects/scale-200/evidence/tables/{first_tid}")
             ).status_code == 200
+
+            # --- Modeling Decisions CRUD parity on isolated scale-200 project (3 routes) ---
+            r_dec_create = await client.post(
+                "/api/v1/projects/scale-200/decisions",
+                json={
+                    "title": "Use natural key for scale hub",
+                    "custom_direction": "Prefer business code over surrogate.",
+                    "scope_entities": ["hub_scale"],
+                },
+            )
+            assert r_dec_create.status_code == 201
+            _mark("POST", "/api/v1/projects/{project_id}/decisions")
+            created_did = r_dec_create.json()["decision_id"]
+            r_dec_list = await client.get("/api/v1/projects/scale-200/decisions")
+            assert r_dec_list.status_code == 200
+            assert any(item["decision_id"] == created_did for item in r_dec_list.json()["items"])
+            _mark("GET", "/api/v1/projects/{project_id}/decisions")
+            r_dec_patch = await client.patch(
+                f"/api/v1/projects/scale-200/decisions/{created_did}",
+                json={"action": "revoke"},
+            )
+            assert r_dec_patch.status_code == 200
+            assert r_dec_patch.json()["status"] == "REVOKED"
+            _mark("PATCH", "/api/v1/projects/{project_id}/decisions/{decision_id}")
 
             # --- Glossary bootstrap / reject / approve / confirm smoke ---
             assert (
