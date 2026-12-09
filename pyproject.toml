@@ -171,7 +171,9 @@ markers = [
     "hardening: Security, fail-fast, and isolation invariant tests",
     "slow: Long-running multi-wave or end-to-end integration tests",
     "live_provider: Integration tests requiring live LLM providers",
-    "live_agy: Opt-in integration tests requiring live agy CLI (OPENDV_LIVE_AGY=1)",
+    "live_smoke: Tier-1 fast live-provider smoke tests (< 3 min on agy)",
+    "live_e2e: Tier-2 live-provider end-to-end user journey tests (agy default)",
+    "live_parity: Tier-3 live-provider cross-harness parity tests (agy, claude-cli, claude, gemini)",
     "architecture: Architecture, import contract, and no-duplication tests",
 ]
 pythonpath = ["src"]

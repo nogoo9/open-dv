@@ -70,7 +70,6 @@ import duckdb
 import openpyxl  # type: ignore[import-untyped]
 import yaml
 from opendv.agents import AgentTurnRequest, AgentTurnResult
-from tests.grounding._live_provider import live_provider, pinned_models, require_verified_provider
 from opendv.agents.ports import RunEventSink, ScoutToolDispatcher
 from opendv.grounding.providers.glossary import (
     MAX_GLOSSARY_BYTES,
@@ -151,7 +150,6 @@ from opendv.sources.containment import compute_pk_containment_overlaps_with_diag
 from opendv.sources.grounding_adapter import source_profiles_to_grounding_request
 from opendv.sources.profiler import profile_source_with_metadata
 from opendv.sources.sidecar_dict import parse_sidecar_dictionaries
-from tests.api._api_test_helpers import wait_run_via_sse
 from tests.grounding.benchmarks.arbitrary_domain_v1 import (
     DOMAIN_IDS,
     generate_all_domains,
@@ -2640,220 +2638,133 @@ async def test_cuj8_adversarial_pii_xxe_and_imported_unverified_isolation(
     assert confirmed.rev_key == "v0002"
     assert confirmed.provenance == "local_steward_pinned"
 
-@pytest.mark.live_provider
-@pytest.mark.asyncio
-async def test_live_agy_construct_step6_step7_benchmark_ecommerce(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Live agy UAT on ecommerce_fulfillment benchmark: Phase A -> Pin -> Phase B -> Step 5 -> Step 6 -> Step 7 DuckDB."""
-    await require_verified_provider()
+def test_scorecard_xlsx_opaque_lift_and_mimic_10k_cap_offline(tmp_path: Path) -> None:
+    """Offline demotion: D3 College Scorecard .xlsx + opaque-header recall lift + MIMIC >10k cap."""
+    from tests.fixtures.arbitrary_real.fetch_real_datasets import RealDatasetFetcher
 
-    env = setup_isolated_env(tmp_path, monkeypatch, preserve_live_auth=True)
-    pre_mtimes = snapshot_dir_mtimes(env.host_local_opendv)
-    monkeypatch.setenv("OPENDV_TEST_CANARY", "CANARY-BENCH-LIVE-7F2B")
+    d3 = RealDatasetFetcher(cache_dir=tmp_path / "uat_cache", mode="offline").fetch_all(
+        ("D3_scorecard_mimic",)
+    )["D3_scorecard_mimic"]
 
-    fx = generate_domain_corpus("ecommerce_fulfillment", env.ws / "corpus")
-    svc = env.make_service()
-    svc.update_settings(
-        WorkspaceSettings(
-            harness_provider=live_provider(),
-            timeout_seconds=600,
-            max_turns=30,
-            model_overrides=pinned_models(),
+    sc_res = profile_source_with_metadata(
+        "sc",
+        "csv",
+        str(d3["scorecard_csv"]),
+        sidecar_paths=[str(d3["scorecard_xlsx"])],
+    )
+    assert sc_res.sidecar_report is not None
+    assert sc_res.sidecar_report.matched_columns >= 8
+    assert sc_res.sidecar_report.coverage_pct == 100.0
+
+    opq_res = profile_source_with_metadata(
+        "sc_opq",
+        "csv",
+        str(d3["scorecard_opaque_csv"]),
+        sidecar_paths=[str(d3["scorecard_opaque_xlsx"])],
+    )
+    sc_glossary = """version: 1
+terms:
+  institution_unit_id:
+    label: IPEDS Unit Identifier
+    definition: IPEDS institutional unit identifier primary key for university.
+    aliases: [ipeds_id]
+    kind: identifier
+  institution_name:
+    label: Institution Name
+    definition: Official college or university institution name.
+    aliases: [college_name]
+    kind: attribute
+  postal_state_code:
+    label: State Postal Code
+    definition: US postal state abbreviation code for campus.
+    aliases: [state_code]
+    kind: code
+  admission_rate:
+    label: Admission Rate
+    definition: Undergraduate admissions acceptance selectivity rate ratio.
+    aliases: [acceptance_rate]
+    kind: quantity_measure
+  completion_rate:
+    label: Graduation Completion Rate
+    definition: Six-year bachelor graduation completion rate percentage.
+    aliases: [grad_rate]
+    kind: quantity_measure
+  median_earnings:
+    label: Median Graduate Earnings
+    definition: Median post-graduation annual graduate earnings ten years after entry.
+    aliases: [earnings_10yr]
+    kind: quantity_measure
+  tuition_in_state:
+    label: In-State Tuition Fee
+    definition: Published annual in-state undergraduate tuition fee amount.
+    aliases: [tuition_fee]
+    kind: quantity_measure
+  pell_grant_pct:
+    label: Pell Grant Percentage
+    definition: Percentage share of undergraduate students receiving federal Pell grant aid.
+    aliases: [pell_share]
+    kind: quantity_measure
+"""
+    gold = {
+        "col_01": "urn:opendv:glossary:institution_unit_id",
+        "col_02": "urn:opendv:glossary:institution_name",
+        "col_03": "urn:opendv:glossary:postal_state_code",
+        "col_04": "urn:opendv:glossary:admission_rate",
+        "col_05": "urn:opendv:glossary:completion_rate",
+        "col_06": "urn:opendv:glossary:median_earnings",
+        "col_07": "urn:opendv:glossary:tuition_in_state",
+        "col_08": "urn:opendv:glossary:pell_grant_pct",
+    }
+    eng = ColumnGroundingEngine(GlossaryKnowledgeSource(glossary_text=sc_glossary))
+    cats = (
+        {"sc_opq": opq_res.catalog_description_bundle}
+        if opq_res.catalog_description_bundle
+        else None
+    )
+    r_no = eng.ground(
+        source_profiles_to_grounding_request(
+            [opq_res.profile],
+            policy=GroundingPolicy(
+                mode="deterministic_only", skip_reason="opq0", enable_description_recall=False
+            ),
+            catalog_metadata=cats,
         )
     )
-    proj = svc.init_project(
-        ProjectInitReq(project_id="live-bench-ecom", domain_mode="arbitrary", domain_namespace="ecom")
+    r_yes = eng.ground(
+        source_profiles_to_grounding_request(
+            [opq_res.profile],
+            policy=GroundingPolicy(
+                mode="deterministic_only", skip_reason="opq1", enable_description_recall=True
+            ),
+            catalog_metadata=cats,
+        )
     )
-    svc.attach_source(
-        proj.project_id,
-        SourceAttachReq(
-            kind="sqlite",
-            uri_or_filename=str(fx.zero_fk_db_path.relative_to(env.ws)),
-            sidecar_paths=[str(fx.sidecar_paths[0].relative_to(env.ws))],
-        ),
+    t1_0 = sum(
+        1
+        for c in r_no.tables[0].columns
+        if c.status != "NO_MATCH" and c.choices and c.choices[0].entry_id == gold[c.column_name]
     )
-
-    with run_loopback_api_server(svc) as base_url:
-        async with httpx.AsyncClient(base_url=base_url, timeout=900.0) as client:
-            r4 = await client.post(
-                f"/api/v1/projects/{proj.project_id}/ontology/construct",
-                json={"discovery_mode": "incremental_new"},
-            )
-            assert r4.status_code == 202, r4.text
-            rid4 = r4.json()["run_id"]
-            await wait_run_via_sse(client, f"/api/v1/projects/{proj.project_id}/ontology/runs/{rid4}/events")
-            run4 = (await client.get(f"/api/v1/projects/{proj.project_id}/ontology/runs/{rid4}")).json()
-            assert run4["status"] == "HOLD_CHECKPOINTED", run4
-            assert svc.project_service.list_artifacts(
-                proj.project_id, kind=ArtifactKind.GROUNDING_RECEIPT
-            ).items == []
-
-            draft = get_staged_glossary_draft(svc.project_service, proj.project_id)
-            assert draft is not None
-            draft_sha = draft.draft_sha256
-            app_r = await client.post(
-                f"/api/v1/projects/{proj.project_id}/ontology/glossary/approve",
-                json={
-                    "draft_yaml": fx.glossary_yaml,
-                    "expected_draft_sha256": draft_sha,
-                    "approved_by": "bench_steward",
-                },
-            )
-            assert app_r.status_code == 202, app_r.text
-            sse4 = await wait_run_via_sse(client, f"/api/v1/projects/{proj.project_id}/ontology/runs/{rid4}/events")
-            run4_done = (await client.get(f"/api/v1/projects/{proj.project_id}/ontology/runs/{rid4}")).json()
-            for _ in range(6):
-                if run4_done["status"] != "HOLD_CHECKPOINTED":
-                    break
-                answers = {
-                    q["question_id"]: (
-                        q.get("recommended_answer")
-                        or "Confirm attribute mapping and keep composite natural business keys."
-                    )
-                    for q in run4_done.get("pending_questions", [])
-                }
-                if not answers:
-                    break
-                ans_r = await client.post(
-                    f"/api/v1/projects/{proj.project_id}/ontology/runs/{rid4}/answers",
-                    json={"answers": answers},
-                )
-                assert ans_r.status_code == 202, ans_r.text
-                sse4 = await wait_run_via_sse(client, f"/api/v1/projects/{proj.project_id}/ontology/runs/{rid4}/events")
-                run4_done = (await client.get(f"/api/v1/projects/{proj.project_id}/ontology/runs/{rid4}")).json()
-            assert run4_done["status"] == "COMPLETED", (run4_done, sse4)
-
-    rcpts = [
-        r
-        for r in svc.project_service.list_artifacts(
-            proj.project_id, kind=ArtifactKind.GROUNDING_RECEIPT, include_payload=True
-        ).items
-        if r.run_id == rid4 and r.payload is not None
-    ]
-    assert len(rcpts) >= 1
-    assert all((r.payload or {})["provenance"] == "server_verified" for r in rcpts)
-    assert all((r.payload or {})["knowledge_source_kind"] == "pinned_glossary" for r in rcpts)
-
-    # Step 5 commit directly from live agy run's staged_candidates (no local re-grounding or waive_quarantine)
-    bundle = svc.get_ontology_bundle(proj.project_id)
-    assert len(bundle.staged_candidates) >= 1
-    _op_order = {
-        "AddConcept": 0,
-        "AddEnumeration": 1,
-        "AddEnumerationCode": 2,
-        "AddTableBinding": 3,
-        "AddAttribute": 4,
-        "UpdateAttributeMetadata": 5,
-        "SetConceptKeyAuthority": 6,
-        "AddKeyAuthorityPattern": 7,
-        "AddRelationship": 8,
-        "SetConceptGovernanceTags": 9,
-    }
-    raw_ops = [
-        op
-        for sc in bundle.staged_candidates
-        if sc.status != "PROMOTED"
-        for op in sc.staged_ops
-    ]
-    raw_ops.sort(key=lambda o: _op_order.get(o.op_type, 10))
-    commit_ops: list[Any] = []
-    seen_c: set[str] = set()
-    seen_r: set[str] = set()
-    seen_e: set[str] = set()
-    seen_b: set[tuple[str, str, str]] = set()
-    seen_a: set[tuple[str, str]] = set()
-    for op in raw_ops:
-        if op.op_type == "AddConcept":
-            if op.concept_uri in seen_c:
-                continue
-            seen_c.add(op.concept_uri)
-            for b in op.table_bindings:
-                seen_b.add((op.concept_uri, b.table_id, b.col_name))
-            for a in op.attributes:
-                seen_a.add((op.concept_uri, a.name))
-        elif op.op_type == "AddTableBinding":
-            bk = (op.concept_uri, op.binding.table_id, op.binding.col_name)
-            if bk in seen_b:
-                continue
-            seen_b.add(bk)
-        elif op.op_type == "AddAttribute":
-            ak = (op.concept_uri, op.attribute.name)
-            if ak in seen_a:
-                continue
-            seen_a.add(ak)
-        elif op.op_type == "AddRelationship":
-            if op.relationship.relationship_uri in seen_r:
-                continue
-            seen_r.add(op.relationship.relationship_uri)
-        elif op.op_type == "AddEnumeration":
-            if op.enumeration.enum_uri in seen_e:
-                continue
-            seen_e.add(op.enumeration.enum_uri)
-        commit_ops.append(op)
-    assert commit_ops, "Expected non-empty staged_ops from live agy Phase-B run"
-    base_rev = svc.get_project(proj.project_id).active_ontology_rev_id or "rev_0"
-    svc.commit_ontology(
-        proj.project_id,
-        OntologyCommitReq(
-            operations=commit_ops,
-            base_revision_id=base_rev,
-            rationale="Commit ecommerce benchmark Step 5 from live agy staged_candidates.",
-            committed_proposal_ids=[sc.candidate_id for sc in bundle.staged_candidates],
-        ),
+    t3_0 = sum(
+        1
+        for c in r_no.tables[0].columns
+        if gold[c.column_name] in [ch.entry_id for ch in c.choices[:3]]
     )
+    t1_1 = sum(
+        1
+        for c in r_yes.tables[0].columns
+        if c.status != "NO_MATCH" and c.choices and c.choices[0].entry_id == gold[c.column_name]
+    )
+    t3_1 = sum(
+        1
+        for c in r_yes.tables[0].columns
+        if gold[c.column_name] in [ch.entry_id for ch in c.choices[:3]]
+    )
+    assert (t1_1 - t1_0) / len(gold) >= 0.15
+    assert (t3_1 - t3_0) / len(gold) >= 0.20
 
-    # Step 6 vault build + Step 7 DuckDB compile & migrate
-    with run_loopback_api_server(svc) as base_url:
-        async with httpx.AsyncClient(base_url=base_url, timeout=900.0) as client:
-            r6 = await client.post(f"/api/v1/projects/{proj.project_id}/runs", json={"policy": "fast"})
-            assert r6.status_code == 202, r6.text
-            rid6 = r6.json()["run_id"]
-            sse6 = await wait_run_via_sse(client, f"/api/v1/projects/{proj.project_id}/runs/{rid6}/events")
-            run6 = (await client.get(f"/api/v1/projects/{proj.project_id}/runs/{rid6}")).json()
-            for _ in range(6):
-                if run6["status"] != "HOLD_CHECKPOINTED":
-                    break
-                answers6 = {
-                    q["question_id"]: (
-                        q.get("recommended_answer")
-                        or "Proceed with standard Data Vault 2.0 Hub/Link/Satellite decomposition."
-                    )
-                    for q in run6.get("pending_questions", [])
-                }
-                if not answers6:
-                    break
-                dec_r = await client.post(
-                    f"/api/v1/projects/{proj.project_id}/runs/{rid6}/decisions",
-                    json={"answers": answers6},
-                )
-                assert dec_r.status_code == 202, dec_r.text
-                sse6 = await wait_run_via_sse(client, f"/api/v1/projects/{proj.project_id}/runs/{rid6}/events")
-                run6 = (await client.get(f"/api/v1/projects/{proj.project_id}/runs/{rid6}")).json()
-            assert run6["status"] == "COMPLETED", (run6, sse6)
-
-    svc.compile_target(proj.project_id, StorageCompileReq(target_id="duckdb_local"))
-    mig = svc.migrate_target(proj.project_id, StorageTargetReq(target_id="duckdb_local"))
-    assert mig.verified is True
-    assert mig.rows_loaded >= 1
-    db_files = list((env.opendv_home / "projects" / proj.project_id / "targets" / "duckdb_local").glob("*.duckdb"))
-    assert db_files
-    dconn = duckdb.connect(str(db_files[0]), read_only=True)
-    try:
-        hub_tbls = [
-            (r[0], r[1])
-            for r in dconn.execute(
-                "SELECT table_schema, table_name FROM information_schema.tables "
-                "WHERE table_schema IN ('raw_vault', 'main') AND table_name LIKE 'hub_%'"
-            ).fetchall()
-        ]
-        assert hub_tbls
-        row_cnt = dconn.execute(f'SELECT COUNT(*) FROM "{hub_tbls[0][0]}"."{hub_tbls[0][1]}"').fetchone()[0]
-        assert int(row_cnt) >= 1
-    finally:
-        dconn.close()
-
-    assert snapshot_dir_mtimes(env.host_local_opendv) == pre_mtimes
+    mimic_prof = profile_source_with_metadata("mimic", "sqlite", str(d3["mimic_icd_sqlite"]))
+    assert mimic_prof.containment_diagnostics is not None
+    assert mimic_prof.containment_diagnostics.target_digests_tables_capped >= 1
 
 def test_step4_raw_op_normalizer_wraps_flat_table_binding_and_external_mapping() -> None:
     """Flat AddTableBinding / AddExternalMapping LLM dicts normalize into strict OntologyDelta ops."""

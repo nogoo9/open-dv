@@ -610,29 +610,3 @@ async def test_coord_ground_columns_and_binding_guard_parity(tmp_path: Path) -> 
         )
     finally:
         await broker.stop()
-
-
-@pytest.mark.live_provider
-@pytest.mark.live_agy
-@pytest.mark.skipif(os.environ.get("OPENDV_LIVE_AGY") != "1", reason="Requires OPENDV_LIVE_AGY=1")
-@pytest.mark.asyncio
-async def test_live_agy_sandbox_step4_roundtrip(tmp_path: Path) -> None:
-    svc, broker, _ = await _make_broker_ctx(tmp_path)
-    try:
-        runner = SubprocessHarnessRunner("agy")
-        res = await runner.run_turn(
-            AgentTurnRequest(
-                run_id="run-par",
-                agent_id="ontology-first-mate",
-                step="step4",
-                role_kind="coord",
-                broker_url=broker.coord_url,
-                role_token=broker.coord_token,
-                prompt="Ground documents via MCP and summarize.",
-                output_schema=Step4CoordinatorOutput,
-            )
-        )
-        assert isinstance(res.structured_output, Step4CoordinatorOutput)
-        _ = svc
-    finally:
-        await broker.stop()

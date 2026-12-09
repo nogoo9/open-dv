@@ -3751,3 +3751,330 @@ def test_composite_fk_tpcds_shared_semantic_tokens_and_high_ratio_trap_guard(
         "s:store_sales",
         ("ss_item_sk", "ss_ticket_number"),
     ) not in comp_pairs
+
+
+def _fibo_sync_test_pack_dict(*, deprecated_bond: bool, keep_yield: bool) -> dict[str, Any]:
+    fibo_base = "https://spec.edmcouncil.org/fibo/ontology"
+    bond_uri = f"{fibo_base}/SEC/Debt/Bonds/Bond"
+    acct_uri = f"{fibo_base}/FBC/Accounts/Account"
+    yield_uri = f"{fibo_base}/IND/InterestRates/InterestRates/InterestRate"
+    classes: dict[str, Any] = {
+        bond_uri: {
+            "uri": bond_uri,
+            "label": "Bond",
+            "definition": "A negotiable debt security obligation.",
+            "module": "SEC",
+            "synonyms": ["bond", "bond_id"],
+            "sub_class_of": [],
+            "archetype": "entity",
+            "deprecated": deprecated_bond,
+            "replaced_by": acct_uri if deprecated_bond else None,
+        },
+        acct_uri: {
+            "uri": acct_uri,
+            "label": "Account",
+            "definition": "Financial account entity.",
+            "module": "FBC",
+            "synonyms": ["account"],
+            "sub_class_of": [],
+            "archetype": "entity",
+            "deprecated": False,
+            "replaced_by": None,
+        },
+    }
+    if keep_yield:
+        classes[yield_uri] = {
+            "uri": yield_uri,
+            "label": "Interest Rate",
+            "definition": "Rate of return or yield percentage.",
+            "module": "IND",
+            "synonyms": ["yield", "interest_rate"],
+            "sub_class_of": [],
+            "archetype": "attribute",
+            "deprecated": False,
+            "replaced_by": None,
+        }
+    return {
+        "metadata": {
+            "pack_id": "fibo-live-sync-v2",
+            "pack_schema_version": "2.0.0",
+            "version": "2.0.0-uat",
+            "modules": ["BE", "FBC", "FND", "IND", "SEC"],
+        },
+        "classes": classes,
+        "properties": {
+            f"{fibo_base}/SEC/Debt/Bonds/hasMaturityDate": {
+                "uri": f"{fibo_base}/SEC/Debt/Bonds/hasMaturityDate",
+                "label": "maturity date",
+                "definition": "Contractual date on which principal repayment is due.",
+                "module": "SEC",
+                "synonyms": ["maturity_date", "mat_dt"],
+                "property_type": "DatatypeProperty",
+                "domain": [bond_uri],
+                "range": ["xsd:date"],
+                "sub_property_of": [],
+                "inverse_of": [],
+                "is_functional": True,
+                "is_inverse_functional": False,
+                "deprecated": False,
+            }
+        },
+        "relations": [],
+        "individuals": {},
+    }
+
+
+def test_fibo_sync_drift_and_repin_offline(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Offline demotion: Pure-JSON `fibo-sync` repins Wave-1 project (0 rdflib, 0 LLM) + validates."""
+    import shutil
+
+    from opendv.models import OntologyCommitReq, SourceAttachReq
+    from opendv.models.ontology import ColumnExclusionSpec
+    from opendv.models.ontology_deltas import AddConcept
+    from opendv.models.wire_dtos_visibility import OntologyAccountabilityPreviewReq
+    from tests.cli._cli_test_helpers import run_loopback_api_server
+    from tests.parity._v2_parity_helpers import setup_isolated_env, snapshot_dir_mtimes
+
+    env = setup_isolated_env(tmp_path, monkeypatch, preserve_live_auth=False)
+    pre_mtimes = snapshot_dir_mtimes(env.host_local_opendv)
+    public_am = Path(__file__).resolve().parents[2] / "data" / "public_am"
+    am_dir = env.ws / "public_am"
+    am_dir.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(public_am / "am_sec_treasury_ibor.sqlite", am_dir / "am_sec_treasury_ibor.sqlite")
+    svc = env.make_service()
+    try:
+        pack_v1 = env.ws / "pack_v1.json"
+        pack_v1.write_bytes(
+            json.dumps(
+                _fibo_sync_test_pack_dict(deprecated_bond=False, keep_yield=True),
+                sort_keys=True,
+                separators=(",", ":"),
+                ensure_ascii=False,
+            ).encode("utf-8")
+        )
+        sub_env = env.subprocess_env()
+        install_v1 = subprocess.run(
+            [
+                sys.executable,
+                "-c",
+                (
+                    "import sys; from opendv.cli.main import main; "
+                    "rc = main(); assert 'rdflib' not in sys.modules; raise SystemExit(rc)"
+                ),
+                "--json",
+                "ontology",
+                "fibo-sync",
+                "--pack-file",
+                str(pack_v1),
+                "--tag",
+                "v2026q1",
+            ],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            cwd=str(env.ws),
+            env=sub_env,
+            check=False,
+        )
+        assert install_v1.returncode == 0, install_v1.stderr or install_v1.stdout
+        sha_v1 = json.loads(install_v1.stdout)["data"]["pack_sha256"]
+
+        proj = svc.init_project(
+            ProjectInitReq(project_id="offline-fibo-sync", domain_namespace="asset_management")
+        )
+        src_sum = svc.attach_source(
+            proj.project_id,
+            SourceAttachReq(
+                kind="sqlite",
+                uri_or_filename="public_am/am_sec_treasury_ibor.sqlite",
+                selected_tables=["securities", "yield_curves"],
+            ),
+        )
+        fibo_base = "https://spec.edmcouncil.org/fibo/ontology"
+        bond_uri = f"{fibo_base}/SEC/Debt/Bonds/Bond"
+        acct_uri = f"{fibo_base}/FBC/Accounts/Account"
+        yield_uri = f"{fibo_base}/IND/InterestRates/InterestRates/InterestRate"
+        ops = [
+            AddConcept(
+                concept_uri="urn:opendv:asset_management:bond",
+                concept_name="Bond",
+                description="Debt security",
+                key_authority_tier="TIER_1_GLOBAL_STANDARD",
+                external_mappings=[
+                    ExternalMapping(
+                        standard_uri=bond_uri,
+                        reference_pack_id="fibo-live-sync-v2",
+                        reference_pack_sha256=sha_v1,
+                        mapping_type="skos:exactMatch",
+                        confidence=Decimal("0.9100"),
+                    )
+                ],
+                table_bindings=[
+                    ConceptTableBinding(
+                        source_id=src_sum.source_id,
+                        table_id=f"{src_sum.source_id}:securities",
+                        col_name="cusip",
+                    )
+                ],
+                attributes=[
+                    ConceptAttribute(
+                        name="cusip",
+                        logical_type="UTF8_STRING",
+                        sql_type_hint="VARCHAR",
+                        nullable=False,
+                        is_business_key=True,
+                        is_pii=False,
+                    )
+                ],
+            ),
+            AddConcept(
+                concept_uri="urn:opendv:asset_management:yield",
+                concept_name="Yield",
+                description="Interest rate return",
+                key_authority_tier="TIER_2_ENTERPRISE_SOR",
+                external_mappings=[
+                    ExternalMapping(
+                        standard_uri=yield_uri,
+                        reference_pack_id="fibo-live-sync-v2",
+                        reference_pack_sha256=sha_v1,
+                        mapping_type="skos:closeMatch",
+                        confidence=Decimal("0.8500"),
+                    )
+                ],
+                table_bindings=[
+                    ConceptTableBinding(
+                        source_id=src_sum.source_id,
+                        table_id=f"{src_sum.source_id}:yield_curves",
+                        col_name="curve_id",
+                    )
+                ],
+                attributes=[
+                    ConceptAttribute(
+                        name="curve_id",
+                        logical_type="UTF8_STRING",
+                        sql_type_hint="VARCHAR",
+                        nullable=False,
+                        is_business_key=True,
+                        is_pii=False,
+                    )
+                ],
+            ),
+        ]
+        prev = svc.preview_ontology_accountability(
+            proj.project_id,
+            OntologyAccountabilityPreviewReq(
+                base_revision_id=proj.active_ontology_rev_id, operations=ops
+            ),
+        )
+        exclusions = [
+            ColumnExclusionSpec(
+                source_id=e.source_id,
+                table_id=e.table_id,
+                col_name=e.col_name,
+                category=e.suggested_category or "user_excluded",
+                rationale=e.suggested_rationale or "Excluded for offline FIBO drift audit.",
+                confirmed_by="human",
+            )
+            for e in prev.entries
+            if e.state in ("UNMAPPED", "SUGGESTED_EXCLUSION")
+        ]
+        svc.commit_ontology(
+            proj.project_id,
+            OntologyCommitReq(
+                operations=ops,
+                base_revision_id=proj.active_ontology_rev_id,
+                confirmed_exclusions=exclusions,
+                rationale="Seed committed Wave-1 Bond + Yield concepts for FIBO drift audit.",
+            ),
+        )
+
+        pack_v2 = env.ws / "pack_v2.json"
+        pack_v2.write_bytes(
+            json.dumps(
+                _fibo_sync_test_pack_dict(deprecated_bond=True, keep_yield=False),
+                sort_keys=True,
+                separators=(",", ":"),
+                ensure_ascii=False,
+            ).encode("utf-8")
+        )
+        repin_proc = subprocess.run(
+            [
+                sys.executable,
+                "-c",
+                (
+                    "import sys; from opendv.cli.main import main; "
+                    "rc = main(); assert 'rdflib' not in sys.modules; raise SystemExit(rc)"
+                ),
+                "--json",
+                "ontology",
+                "fibo-sync",
+                "--pack-file",
+                str(pack_v2),
+                "--tag",
+                "v2026q2",
+                "--check-project",
+                proj.project_id,
+                "--apply-repin",
+            ],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            cwd=str(env.ws),
+            env=sub_env,
+            check=False,
+        )
+        assert repin_proc.returncode == 0, repin_proc.stderr or repin_proc.stdout
+        data = json.loads(repin_proc.stdout)["data"]
+        report = data["drift_report"]
+        tiers = {item["tier"] for item in report["items"]}
+        assert "deprecated_with_replacement" in tiers
+        assert "removed_or_split" in tiers
+        assert report["repin_deltas_applied"] >= 1
+
+        bundle = svc.get_ontology_bundle(proj.project_id)
+        by_name = {c.concept_name: c for c in bundle.ontology.concepts}
+        assert by_name["Bond"].external_mappings[0].standard_uri == acct_uri
+        assert by_name["Yield"].external_mappings[0].standard_uri == yield_uri
+
+        repinned_yaml_path = env.ws / "repinned_ont.yaml"
+        yaml_text, _ = svc.export_ontology(proj.project_id, fmt="yaml")
+        repinned_yaml_path.write_text(yaml_text, encoding="utf-8")
+        with run_loopback_api_server(svc) as base_url:
+            val_proc = subprocess.run(
+                [
+                    sys.executable,
+                    "-c",
+                    (
+                        "import sys; from opendv.cli.main import main; "
+                        "rc = main(); assert 'rdflib' not in sys.modules; raise SystemExit(rc)"
+                    ),
+                    "--json",
+                    "--api-url",
+                    base_url,
+                    "ontology",
+                    "validate",
+                    "--project",
+                    proj.project_id,
+                    "--yaml",
+                    str(repinned_yaml_path),
+                ],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                cwd=str(env.ws),
+                env={**sub_env, "OPENDV_WORKSPACE_ROOTS": str(env.ws)},
+                check=False,
+            )
+        assert val_proc.returncode == 0, val_proc.stderr or val_proc.stdout
+        val_env = json.loads(val_proc.stdout)
+        assert val_env["ok"] is True
+        assert val_env["data"]["valid"] is True
+    finally:
+        svc.close()
+
+    assert snapshot_dir_mtimes(env.host_local_opendv) == pre_mtimes

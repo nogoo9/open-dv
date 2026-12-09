@@ -905,3 +905,49 @@ def test_mcp_parse_validate_ir_non_utf8_returns_syntax_invalid_argument(
         problem = ProblemDetails.model_validate_json(raw_msg[raw_msg.find("{") :])
         assert problem.error_code == ErrorCode.SYNTAX_INVALID_ARGUMENT
         assert problem.status == 400
+
+
+def test_public_fixtures_cli_and_render_page_approve_scan_offline(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Offline demotion: 4 real public fixtures + CLI `parse render-page --approve-scan`."""
+    ws, _state_dir, _ = _setup_cli_env(tmp_path, monkeypatch)
+    public_fixtures = REPO_ROOT / "tests" / "parsing" / "fixtures_public"
+    scan_pdf = REPO_ROOT / "examples" / "sample_pdfs" / "institutional_scanned_schedule_ocr_test.pdf"
+    fed_g19 = public_fixtures / "fed_g19_consumer_credit.pdf"
+    irs_docx = public_fixtures / "irs_soi_21incddocguide.docx"
+    stripe_md = public_fixtures / "fivetran_dbt_stripe_readme.md"
+    rfc9110_txt = public_fixtures / "rfc9110_http_semantics.txt"
+
+    for doc_path, extra_flags in (
+        (fed_g19, ["--redact"]),
+        (irs_docx, []),
+        (stripe_md, []),
+        (rfc9110_txt, ["--pages", "1-2"]),
+    ):
+        c_insp, e_insp = _run_json_cli(["parse", "inspect", str(doc_path)])
+        assert c_insp == 0 and isinstance(e_insp.data, dict)
+        out_p = ws / f"{doc_path.stem}_ir.json"
+        ce, _ = _run_json_cli(["parse", "extract", str(doc_path), *extra_flags, "--out", str(out_p)])
+        assert ce == 0
+        cv, _ = _run_json_cli(["parse", "validate", str(out_p)])
+        assert cv == 0
+        ParsedDocumentIR.model_validate_json(out_p.read_text(encoding="utf-8"))
+
+    c_insp_scan, e_insp_scan = _run_json_cli(["parse", "inspect", str(scan_pdf)])
+    assert c_insp_scan == 0 and isinstance(e_insp_scan.data, dict)
+    assert 2 in e_insp_scan.data["scanned_pages"]
+
+    c_blk, e_blk = _run_json_cli(["parse", "render-page", str(scan_pdf), "--page", "2"])
+    assert c_blk == int(CliExitCode.VALIDATION_ERROR)
+    assert e_blk.error_code == ErrorCode.UNREDACTED_SCAN_BLOCKED
+
+    scan_png = ws / "scan_p2.png"
+    c_app, e_app = _run_json_cli(
+        ["parse", "render-page", str(scan_pdf), "--page", "2", "--approve-scan", "--out", str(scan_png)]
+    )
+    assert c_app == 0 and scan_png.is_file()
+    assert isinstance(e_app.data, dict) and e_app.data["redacted"] is False
+    with Image.open(scan_png) as im:
+        assert im.width > 0 and im.height > 0
+    assert not (ws / ".opendv").exists()
