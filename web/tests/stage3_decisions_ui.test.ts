@@ -34,11 +34,9 @@ Object.assign(globalThis, {
 	requestAnimationFrame: stubRaf,
 	cancelAnimationFrame: stubCaf,
 });
-
 if (typeof win.HTMLDialogElement !== "undefined") {
 	const proto = win.HTMLDialogElement.prototype as unknown as {
 		open: boolean;
-		returnValue: string;
 		showModal?: () => void;
 		close?: () => void;
 	};
@@ -172,6 +170,29 @@ const mkCard = (
 	...over,
 });
 
+const mkGuidedView = (over: Partial<GuidedRunView> = {}): GuidedRunView => ({
+	headline: "Review Choices",
+	milestone_index: 2,
+	steps_summary: [],
+	ontology_rev_id: "ont-1.0.0",
+	policy: "balanced",
+	step4_run_id: null,
+	entities: [],
+	explainers: {},
+	decision_cards: [],
+	v6b_waiver_targets: {},
+	readiness_brief: {
+		wave_number: 1,
+		certification_label: "UNCERTIFIED",
+		confidence_summary: "Waiting for steward choice.",
+		plain_highlights: [],
+		watchlist: [],
+		blocked_reasons: [],
+	},
+	technical_drawer: { v7_score: 90, diagnostic_codes: [] },
+	...over,
+});
+
 const mkDecision = (
 	over: Partial<ProjectModelingDecision> = {},
 ): ProjectModelingDecision => ({
@@ -193,6 +214,25 @@ const mkDecision = (
 	...over,
 });
 
+const jsonRes = (data: unknown, status = 200) =>
+	new Response(JSON.stringify(data), { status });
+
+type FetchRoute = {
+	match: (url: string, method: string) => boolean;
+	handle: (url: string, init?: RequestInit) => Response | Promise<Response>;
+};
+
+const installFetchRouter = (routes: FetchRoute[]) => {
+	globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+		const url = String(input);
+		const method = init?.method ?? "GET";
+		for (const r of routes) {
+			if (r.match(url, method)) return r.handle(url, init);
+		}
+		return jsonRes({});
+	}) as unknown as typeof fetch;
+};
+
 function mount(node: React.ReactElement) {
 	const container = win.document.createElement("div");
 	win.document.body.appendChild(container);
@@ -212,7 +252,6 @@ const flushUntil = async (pred: () => boolean, timeoutMs = 1500) => {
 	const deadline = Date.now() + timeoutMs;
 	while (!pred() && Date.now() < deadline) await flush();
 };
-
 const findBtn = (
 	root: ReturnType<typeof win.document.createElement>,
 	txt: string,
@@ -240,6 +279,26 @@ const setNativeValue = (
 	el.dispatchEvent(
 		new win.Event("change", { bubbles: true }) as unknown as Event,
 	);
+};
+
+const submitForm = (form: HTMLFormElement) => {
+	flushSync(() => {
+		form.dispatchEvent(
+			new win.Event("submit", {
+				bubbles: true,
+				cancelable: true,
+			}) as unknown as Event,
+		);
+	});
+};
+
+const noopCallbacks = {
+	onSubmitDecision: async () => undefined,
+	onSubmitHorizon: async () => undefined,
+	onSubmitWaiver: async () => undefined,
+	onAskAiRefactor: async () => undefined,
+	onNavigateStep4: () => undefined,
+	onNavigateDecision: () => undefined,
 };
 
 afterEach(() => {
@@ -296,7 +355,6 @@ describe("Phase 3 Stage 3 Decisions, Conflict Triage & Strategy UI", () => {
 				.navigate("/projects/p-s3/vault?tab=decisions&decision=dec-1"),
 		).toBe(true);
 		expect(useProjectStore.getState().pendingNav).toBeNull();
-
 		expect(useProjectStore.getState().navigate("/projects/p-s3/setup")).toBe(
 			false,
 		);
@@ -305,10 +363,7 @@ describe("Phase 3 Stage 3 Decisions, Conflict Triage & Strategy UI", () => {
 
 	test("VaultHoldCardsSection scopes pendingHoldAnswers to step6_hold, seeds defaults, and submits one batch", async () => {
 		const submittedBatches: Record<string, string>[] = [];
-		const c1 = mkCard({
-			card_id: "hq-1",
-			recommended_option_id: "opt-rec",
-		});
+		const c1 = mkCard({ card_id: "hq-1", recommended_option_id: "opt-rec" });
 		const c2 = mkCard({
 			card_id: "hq-2",
 			title: "Confirm Link Driving Key",
@@ -349,42 +404,19 @@ describe("Phase 3 Stage 3 Decisions, Conflict Triage & Strategy UI", () => {
 				},
 			],
 		});
-
-		const guidedView: GuidedRunView = {
-			headline: "Review Choices",
-			milestone_index: 2,
-			steps_summary: [],
-			ontology_rev_id: "ont-1.0.0",
-			policy: "balanced",
-			step4_run_id: null,
-			entities: [],
-			explainers: {},
+		const guidedView = mkGuidedView({
 			decision_cards: [c1, c2, cNonWaivable, cHorizon],
-			v6b_waiver_targets: {},
-			readiness_brief: {
-				wave_number: 1,
-				certification_label: "UNCERTIFIED",
-				confidence_summary: "Waiting for steward choice.",
-				plain_highlights: [],
-				watchlist: [],
-				blocked_reasons: [],
-			},
-			technical_drawer: { v7_score: 90, diagnostic_codes: [] },
-		};
+		});
 
 		const m = mount(
 			createElement(VaultHoldCardsSection, {
+				...noopCallbacks,
 				projectId: "p-s3",
 				run: mkRun(),
 				guidedView,
 				onSubmitDecision: async (answers) => {
 					submittedBatches.push(answers);
 				},
-				onSubmitHorizon: async () => undefined,
-				onSubmitWaiver: async () => undefined,
-				onAskAiRefactor: async () => undefined,
-				onNavigateStep4: () => undefined,
-				onNavigateDecision: () => undefined,
 			}),
 		);
 		try {
@@ -393,14 +425,12 @@ describe("Phase 3 Stage 3 Decisions, Conflict Triage & Strategy UI", () => {
 			expect(batchBtn?.disabled).toBe(false);
 			expect(findBtn(m.container, "Submit Choice & Resume")).toBeUndefined();
 
-			// Update hq-2 to opt-second and enter custom answer for hq-1
 			const radio2 = m.container.querySelector(
 				'input[name="card-hq-2"][value="opt-second"]',
 			) as unknown as HTMLInputElement;
 			expect(radio2).toBeTruthy();
-			flushSync(() => {
-				radio2.click();
-			});
+			flushSync(() => radio2.click());
+
 			const customInputs = m.container.querySelectorAll(
 				'input[placeholder="Or write a custom answer..."]',
 			);
@@ -423,29 +453,21 @@ describe("Phase 3 Stage 3 Decisions, Conflict Triage & Strategy UI", () => {
 			m.unmount();
 		}
 
-		// Single step6_hold card uses per-card Submit Choice & Resume without batch bar
 		const singleMount = mount(
 			createElement(VaultHoldCardsSection, {
+				...noopCallbacks,
 				projectId: "p-s3",
 				run: mkRun({ status: "HOLD_REQUESTED" }),
 				guidedView: { ...guidedView, decision_cards: [c1] },
-				onSubmitDecision: async () => undefined,
-				onSubmitHorizon: async () => undefined,
-				onSubmitWaiver: async () => undefined,
-				onAskAiRefactor: async () => undefined,
-				onNavigateStep4: () => undefined,
-				onNavigateDecision: () => undefined,
 			}),
 		);
 		try {
 			expect(
 				findBtn(singleMount.container, "Submit All Choices & Resume"),
 			).toBeUndefined();
-			const singleBtn = findBtn(
-				singleMount.container,
-				"Submit Choice & Resume",
-			);
-			expect(singleBtn?.disabled).toBe(true);
+			expect(
+				findBtn(singleMount.container, "Submit Choice & Resume")?.disabled,
+			).toBe(true);
 		} finally {
 			singleMount.unmount();
 		}
@@ -456,21 +478,21 @@ describe("Phase 3 Stage 3 Decisions, Conflict Triage & Strategy UI", () => {
 		const waivers: WaiverSubmitReq[] = [];
 
 		// 1. Non-waivable V1-V6 conflict on step6_v6b suppresses Ask AI & Waiver
-		const nonWaivableCard = mkCard({
-			card_id: "v2-card",
-			source_step: "step6_v6b",
-			source_agent: "verifier",
-			title: "Structural BK Violation",
-			is_non_waivable_conflict: true,
-			conflicting_decision_ids: ["dec-v2-1"],
-			technical_details: {
-				rule_id: "DV-COL-007",
-				affected_columns: ["acct_no", "bk_hash"],
-			},
-		});
 		const m1 = mount(
 			createElement(GuidedDecisionCard, {
-				card: nonWaivableCard,
+				...noopCallbacks,
+				card: mkCard({
+					card_id: "v2-card",
+					source_step: "step6_v6b",
+					source_agent: "verifier",
+					title: "Structural BK Violation",
+					is_non_waivable_conflict: true,
+					conflicting_decision_ids: ["dec-v2-1"],
+					technical_details: {
+						rule_id: "DV-COL-007",
+						affected_columns: ["acct_no", "bk_hash"],
+					},
+				}),
 				run: mkRun(),
 				projectId: "p-s3",
 				waveNumber: 1,
@@ -480,11 +502,6 @@ describe("Phase 3 Stage 3 Decisions, Conflict Triage & Strategy UI", () => {
 					entity_name: "hub_acct",
 				},
 				onNavigateDecision: (did) => navIds.push(did),
-				onSubmitDecision: async () => undefined,
-				onSubmitHorizon: async () => undefined,
-				onSubmitWaiver: async () => undefined,
-				onAskAiRefactor: async () => undefined,
-				onNavigateStep4: () => undefined,
 			}),
 		);
 		try {
@@ -519,17 +536,17 @@ describe("Phase 3 Stage 3 Decisions, Conflict Triage & Strategy UI", () => {
 		}
 
 		// 2. Waivable V6b conflict forwards linked_decision_ids on waiver submit
-		const v6bCard = mkCard({
-			card_id: "v6b-card",
-			source_step: "step6_v6b",
-			source_agent: "v6b",
-			title: "Split Volatile Satellite",
-			is_non_waivable_conflict: false,
-			conflicting_decision_ids: ["dec-v6b-1"],
-		});
 		const m2 = mount(
 			createElement(GuidedDecisionCard, {
-				card: v6bCard,
+				...noopCallbacks,
+				card: mkCard({
+					card_id: "v6b-card",
+					source_step: "step6_v6b",
+					source_agent: "v6b",
+					title: "Split Volatile Satellite",
+					is_non_waivable_conflict: false,
+					conflicting_decision_ids: ["dec-v6b-1"],
+				}),
 				run: mkRun(),
 				projectId: "p-s3",
 				waveNumber: 1,
@@ -539,49 +556,35 @@ describe("Phase 3 Stage 3 Decisions, Conflict Triage & Strategy UI", () => {
 					entity_name: "sat_acct",
 				},
 				onNavigateDecision: (did) => navIds.push(did),
-				onSubmitDecision: async () => undefined,
-				onSubmitHorizon: async () => undefined,
 				onSubmitWaiver: async (req) => {
 					waivers.push(req);
 				},
-				onAskAiRefactor: async () => undefined,
-				onNavigateStep4: () => undefined,
 			}),
 		);
 		try {
 			expect(findBtn(m2.container, "Ask AI to Refactor Instead")).toBeTruthy();
-			const waiveBtn = findBtn(m2.container, "Review & Sign Business Waiver");
-			expect(waiveBtn).toBeTruthy();
-			flushSync(() => waiveBtn?.click());
+			flushSync(() =>
+				findBtn(m2.container, "Review & Sign Business Waiver")?.click(),
+			);
 
 			const submitWaiverBtn = findBtn(m2.container, "Submit Signed Waiver");
-			expect(submitWaiverBtn?.disabled).toBe(true);
 			const textarea = m2.container.querySelector(
 				"dialog textarea",
 			) as unknown as HTMLTextAreaElement;
-			flushSync(() => {
-				setNativeValue(textarea, "Too short (19 char)");
-			});
+			expect(submitWaiverBtn?.disabled).toBe(true);
+			flushSync(() => setNativeValue(textarea, "Too short (19 char)"));
 			expect(submitWaiverBtn?.disabled).toBe(true);
 
-			flushSync(() => {
+			flushSync(() =>
 				setNativeValue(
 					textarea,
 					"Intentional co-located satellite per business SLA.",
-				);
-			});
+				),
+			);
 			expect(submitWaiverBtn?.disabled).toBe(false);
-			const form = m2.container.querySelector(
-				"dialog form",
-			) as unknown as HTMLFormElement;
-			flushSync(() => {
-				form.dispatchEvent(
-					new win.Event("submit", {
-						bubbles: true,
-						cancelable: true,
-					}) as unknown as Event,
-				);
-			});
+			submitForm(
+				m2.container.querySelector("dialog form") as unknown as HTMLFormElement,
+			);
 			await flushUntil(() => waivers.length === 1);
 			expect(waivers).toEqual([
 				{
@@ -613,71 +616,73 @@ describe("Phase 3 Stage 3 Decisions, Conflict Triage & Strategy UI", () => {
 			}),
 		];
 
-		globalThis.fetch = (async (
-			input: RequestInfo | URL,
-			init?: RequestInit,
-		) => {
-			const url = String(input);
-			const method = init?.method ?? "GET";
-			if (url.includes("/decisions") && method === "GET") {
-				queries.push(url);
-				const u = new URL(url, "http://127.0.0.1:8420");
-				const st = u.searchParams.get("status");
-				const filtered = st
-					? decisions.filter((d) => d.status === st)
-					: decisions;
-				return new Response(
-					JSON.stringify({
+		installFetchRouter([
+			{
+				match: (u, m) => u.includes("/decisions") && m === "GET",
+				handle: (u) => {
+					queries.push(u);
+					const st = new URL(u, "http://127.0.0.1:8420").searchParams.get(
+						"status",
+					);
+					const filtered = st
+						? decisions.filter((d) => d.status === st)
+						: decisions;
+					return jsonRes({
 						items: filtered,
 						total: filtered.length,
 						active_prompt_tokens: 1250,
 						token_budget_cap: 1500,
 						overflow_dropped_count: 2,
-					}),
-				);
-			}
-			if (url.endsWith("/decisions") && method === "POST") {
-				const body = JSON.parse(String(init?.body ?? "{}")) as Record<
-					string,
-					unknown
-				>;
-				posts.push(body);
-				const created = mkDecision({
-					decision_id: "dec-3",
-					title: String(body.title),
-					custom_direction: String(body.custom_direction),
-				});
-				decisions = [created, ...decisions];
-				return new Response(JSON.stringify(created), { status: 201 });
-			}
-			if (url.includes("/decisions/") && method === "PATCH") {
-				const body = JSON.parse(String(init?.body ?? "{}")) as Record<
-					string,
-					unknown
-				>;
-				patches.push({ url, body });
-				if (body.action === "revoke") {
-					decisions = decisions.map((d) =>
-						url.endsWith(`/${d.decision_id}`) ? { ...d, status: "REVOKED" } : d,
-					);
-				}
-				if (body.action === "revise") {
-					decisions = [
-						mkDecision({
-							decision_id: "dec-1-r2",
-							custom_direction: String(body.custom_direction),
-						}),
-						...decisions.map((d) =>
-							d.decision_id === "dec-1"
-								? { ...d, status: "SUPERSEDED" as const }
-								: d,
-						),
-					];
-				}
-				return new Response(JSON.stringify(decisions[0]));
-			}
-			return new Response("{}");
-		}) as unknown as typeof fetch;
+					});
+				},
+			},
+			{
+				match: (u, m) => u.endsWith("/decisions") && m === "POST",
+				handle: (_u, init) => {
+					const body = JSON.parse(String(init?.body ?? "{}")) as Record<
+						string,
+						unknown
+					>;
+					posts.push(body);
+					const created = mkDecision({
+						decision_id: "dec-3",
+						title: String(body.title),
+						custom_direction: String(body.custom_direction),
+					});
+					decisions = [created, ...decisions];
+					return jsonRes(created, 201);
+				},
+			},
+			{
+				match: (u, m) => u.includes("/decisions/") && m === "PATCH",
+				handle: (u, init) => {
+					const body = JSON.parse(String(init?.body ?? "{}")) as Record<
+						string,
+						unknown
+					>;
+					patches.push({ url: u, body });
+					if (body.action === "revoke") {
+						decisions = decisions.map((d) =>
+							u.endsWith(`/${d.decision_id}`) ? { ...d, status: "REVOKED" } : d,
+						);
+					}
+					if (body.action === "revise") {
+						decisions = [
+							mkDecision({
+								decision_id: "dec-1-r2",
+								custom_direction: String(body.custom_direction),
+							}),
+							...decisions.map((d) =>
+								d.decision_id === "dec-1"
+									? { ...d, status: "SUPERSEDED" as const }
+									: d,
+							),
+						];
+					}
+					return jsonRes(decisions[0]);
+				},
+			},
+		]);
 
 		// Pre-certification VaultModelPage (?tab=decisions&decision=dec-1)
 		useProjectStore.setState({
@@ -713,9 +718,7 @@ describe("Phase 3 Stage 3 Decisions, Conflict Triage & Strategy UI", () => {
 				(tabMount.container.textContent ?? "").includes("dec-1"),
 			);
 
-			// Status filter
-			const revokedChip = findBtn(tabMount.container, "REVOKED");
-			flushSync(() => revokedChip?.click());
+			flushSync(() => findBtn(tabMount.container, "REVOKED")?.click());
 			await flushUntil(() => queries.some((u) => u.includes("status=REVOKED")));
 			flushSync(() => findBtn(tabMount.container, "All")?.click());
 			await flushUntil(() =>
@@ -739,14 +742,7 @@ describe("Phase 3 Stage 3 Decisions, Conflict Triage & Strategy UI", () => {
 				setNativeValue(inputs[2] as HTMLInputElement, "Audit lineage");
 				setNativeValue(inputs[3] as HTMLInputElement, "hub_trade");
 			});
-			flushSync(() => {
-				createForm.dispatchEvent(
-					new win.Event("submit", {
-						bubbles: true,
-						cancelable: true,
-					}) as unknown as Event,
-				);
-			});
+			submitForm(createForm);
 			await flushUntil(() =>
 				(tabMount.container.textContent ?? "").includes("Keep Trade Key"),
 			);
@@ -768,20 +764,13 @@ describe("Phase 3 Stage 3 Decisions, Conflict Triage & Strategy UI", () => {
 			const reviseForm = dec1Card.querySelector(
 				"form",
 			) as unknown as HTMLFormElement;
-			const revTextarea = reviseForm.querySelector(
-				"textarea",
-			) as HTMLTextAreaElement;
 			flushSync(() => {
-				setNativeValue(revTextarea, "Revised source-scoped BK rule.");
-			});
-			flushSync(() => {
-				reviseForm.dispatchEvent(
-					new win.Event("submit", {
-						bubbles: true,
-						cancelable: true,
-					}) as unknown as Event,
+				setNativeValue(
+					reviseForm.querySelector("textarea") as HTMLTextAreaElement,
+					"Revised source-scoped BK rule.",
 				);
 			});
+			submitForm(reviseForm);
 			await flushUntil(() =>
 				(tabMount.container.textContent ?? "").includes(
 					"Revised source-scoped BK rule.",
@@ -841,14 +830,11 @@ describe("Phase 3 Stage 3 Decisions, Conflict Triage & Strategy UI", () => {
 			},
 		];
 
-		globalThis.fetch = (async (
-			input: RequestInfo | URL,
-			init?: RequestInit,
-		) => {
-			const url = String(input);
-			if (url.includes("/vault/scorecard")) {
-				return new Response(
-					JSON.stringify({
+		installFetchRouter([
+			{
+				match: (u) => u.includes("/vault/scorecard"),
+				handle: () =>
+					jsonRes({
 						checks,
 						summary_counts: { PASS: 10, FAIL: 2 },
 						page: { total: 2, limit: 50, offset: 0, has_more: false },
@@ -860,16 +846,17 @@ describe("Phase 3 Stage 3 Decisions, Conflict Triage & Strategy UI", () => {
 							wave_id: "wave-1",
 						},
 					}),
-				);
-			}
-			if (url.includes("/vault/waivers") && init?.method === "POST") {
-				waiversSent.push(
-					JSON.parse(String(init.body ?? "{}")) as Record<string, unknown>,
-				);
-				return new Response(JSON.stringify({ ok: true }));
-			}
-			return new Response("{}");
-		}) as unknown as typeof fetch;
+			},
+			{
+				match: (u, m) => u.includes("/vault/waivers") && m === "POST",
+				handle: (_u, init) => {
+					waiversSent.push(
+						JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>,
+					);
+					return jsonRes({ ok: true });
+				},
+			},
+		]);
 
 		const m = mount(
 			createElement(VaultScorecardTab, {
@@ -884,7 +871,7 @@ describe("Phase 3 Stage 3 Decisions, Conflict Triage & Strategy UI", () => {
 			const rows = Array.from(m.container.querySelectorAll("tbody tr"));
 			expect(rows.length).toBe(2);
 
-			// Row 0: V2 non-waivable -> conflict links only, no Waive/Linked Waiver button
+			// Row 0: V2 non-waivable -> conflict links only, 0 action buttons
 			const v2Row = rows[0] as unknown as HTMLElement;
 			expect(v2Row.textContent).toContain("Conflict: dec-v2");
 			expect(v2Row.querySelectorAll("button").length).toBe(0);
@@ -909,22 +896,14 @@ describe("Phase 3 Stage 3 Decisions, Conflict Triage & Strategy UI", () => {
 				"textarea",
 			) as unknown as HTMLTextAreaElement;
 
-			flushSync(() => setNativeValue(ta, "1234567890123456789")); // 19 chars
+			flushSync(() => setNativeValue(ta, "1234567890123456789"));
 			expect(submitBtn?.disabled).toBe(true);
 
 			flushSync(() =>
 				setNativeValue(ta, "Approved business justification over 20 chars."),
 			);
 			expect(submitBtn?.disabled).toBe(false);
-			const form = dlg.querySelector("form") as unknown as HTMLFormElement;
-			flushSync(() => {
-				form.dispatchEvent(
-					new win.Event("submit", {
-						bubbles: true,
-						cancelable: true,
-					}) as unknown as Event,
-				);
-			});
+			submitForm(dlg.querySelector("form") as unknown as HTMLFormElement);
 			await flushUntil(() => waiversSent.length === 1);
 			expect(waiversSent[0]).toMatchObject({
 				rule_id: "DV-AP-005",
@@ -942,19 +921,18 @@ describe("Phase 3 Stage 3 Decisions, Conflict Triage & Strategy UI", () => {
 		let savedCount = 0;
 		let closedCount = 0;
 
-		globalThis.fetch = (async (
-			input: RequestInfo | URL,
-			init?: RequestInit,
-		) => {
-			if (String(input).includes("/settings") && init?.method === "PATCH") {
-				patchedBody = JSON.parse(String(init.body ?? "{}")) as Record<
-					string,
-					unknown
-				>;
-				return new Response(JSON.stringify(mkProject()));
-			}
-			return new Response("{}");
-		}) as unknown as typeof fetch;
+		installFetchRouter([
+			{
+				match: (u, m) => u.includes("/settings") && m === "PATCH",
+				handle: (_u, init) => {
+					patchedBody = JSON.parse(String(init?.body ?? "{}")) as Record<
+						string,
+						unknown
+					>;
+					return jsonRes(mkProject());
+				},
+			},
+		]);
 
 		const m = mount(
 			createElement(ModelingStrategyDialog, {
@@ -987,17 +965,9 @@ describe("Phase 3 Stage 3 Decisions, Conflict Triage & Strategy UI", () => {
 			]);
 
 			flushSync(() => setNativeValue(sel, "4"));
-			const form = m.container.querySelector(
-				"form",
-			) as unknown as HTMLFormElement;
-			flushSync(() => {
-				form.dispatchEvent(
-					new win.Event("submit", {
-						bubbles: true,
-						cancelable: true,
-					}) as unknown as Event,
-				);
-			});
+			submitForm(
+				m.container.querySelector("form") as unknown as HTMLFormElement,
+			);
 			await flushUntil(() => savedCount === 1 && closedCount === 1);
 			expect(
 				(

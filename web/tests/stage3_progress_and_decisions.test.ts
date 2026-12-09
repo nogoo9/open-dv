@@ -34,11 +34,9 @@ Object.assign(globalThis, {
 	requestAnimationFrame: stubRaf,
 	cancelAnimationFrame: stubCaf,
 });
-
 if (typeof win.HTMLDialogElement !== "undefined") {
 	const proto = win.HTMLDialogElement.prototype as unknown as {
 		open: boolean;
-		returnValue: string;
 		showModal?: () => void;
 		close?: () => void;
 	};
@@ -73,8 +71,9 @@ const { createHydrateRunReset } = await import("../src/store/runActions");
 const { isDiscoveryProgressPayload, isTelemetryOnlyStageUpdate } = await import(
 	"../src/store/visibilitySelectors"
 );
-const { createInitialOntologyState, mergeSseEvents, useProjectStore } =
-	await import("../src/store/projectStore");
+const { mergeSseEvents, useProjectStore } = await import(
+	"../src/store/projectStore"
+);
 const { LiveModelingProgressPanel } = await import(
 	"../src/components/LiveModelingProgressPanel"
 );
@@ -87,6 +86,7 @@ const { VaultRunPreviewView } = await import(
 const { VaultModelPage } = await import("../src/pages/VaultModelPage");
 
 import type {
+	GuidedDecisionCard as GuidedDecisionCardDTO,
 	GuidedRunView,
 	ModelingProgressPayload,
 	ProjectState,
@@ -156,6 +156,33 @@ const mkEv = (over: Partial<RunStreamEvent> = {}): RunStreamEvent => ({
 	...over,
 });
 
+const mkCard = (
+	card_id: string,
+	source_step: GuidedDecisionCardDTO["source_step"],
+	title: string,
+	optId: string,
+	optLabel: string,
+): GuidedDecisionCardDTO => ({
+	card_id,
+	source_step,
+	title,
+	plain_summary: `${title} summary.`,
+	why_it_matters: `${title} rationale.`,
+	lock_in_option_label: optLabel,
+	flexible_option_label: "Flexible",
+	recommended_option_id: optId,
+	is_non_waivable_conflict: false,
+	sample_evidence: [],
+	options: [
+		{
+			option_id: optId,
+			label: optLabel,
+			description: `${optLabel} description.`,
+			implications: "Balanced.",
+		},
+	],
+});
+
 const mkGuidedView = (over: Partial<GuidedRunView> = {}): GuidedRunView => ({
 	headline: "Review Vault Choices",
 	milestone_index: 2,
@@ -166,59 +193,15 @@ const mkGuidedView = (over: Partial<GuidedRunView> = {}): GuidedRunView => ({
 	entities: [],
 	explainers: {},
 	decision_cards: [
-		{
-			card_id: "hq-1",
-			source_step: "step6_hold",
-			title: "Confirm Account Key",
-			plain_summary: "Pick natural business key.",
-			why_it_matters: "Stabilizes Hub keys.",
-			lock_in_option_label: "Keep scoped",
-			flexible_option_label: "Global",
-			recommended_option_id: "opt-a",
-			is_non_waivable_conflict: false,
-			sample_evidence: [],
-			options: [
-				{
-					option_id: "opt-a",
-					label: "Keep scoped",
-					description: "Source-scoped key.",
-					implications: "Safe.",
-				},
-			],
-		},
-		{
-			card_id: "hz-1",
-			source_step: "step6_horizon",
-			title: "Horizon Scope",
-			plain_summary: "Confirm horizon boundary.",
-			why_it_matters: "Prevents rework.",
-			lock_in_option_label: "Scoped",
-			flexible_option_label: "Flexible",
-			recommended_option_id: "opt-hz",
-			is_non_waivable_conflict: false,
-			sample_evidence: [],
-			options: [
-				{
-					option_id: "opt-hz",
-					label: "Scoped",
-					description: "Scoped option.",
-					implications: "Balanced.",
-				},
-			],
-		},
-		{
-			card_id: "v6b-1",
-			source_step: "step6_v6b",
-			title: "Split High-Volatility Satellite",
-			plain_summary: "Consider splitting volatile attributes.",
-			why_it_matters: "Reduces write amplification.",
-			lock_in_option_label: "Sign waiver",
-			flexible_option_label: "Refactor",
-			recommended_option_id: "refactor",
-			is_non_waivable_conflict: false,
-			sample_evidence: [],
-			options: [],
-		},
+		mkCard("hq-1", "step6_hold", "Confirm Account Key", "opt-a", "Keep scoped"),
+		mkCard("hz-1", "step6_horizon", "Horizon Scope", "opt-hz", "Scoped"),
+		mkCard(
+			"v6b-1",
+			"step6_v6b",
+			"Split High-Volatility Satellite",
+			"refactor",
+			"Refactor",
+		),
 	],
 	v6b_waiver_targets: {
 		"v6b-1": {
@@ -237,484 +220,6 @@ const mkGuidedView = (over: Partial<GuidedRunView> = {}): GuidedRunView => ({
 	},
 	technical_drawer: { v7_score: 88, diagnostic_codes: [] },
 	...over,
-});
-
-function mount(node: React.ReactElement) {
-	const container = win.document.createElement("div");
-	win.document.body.appendChild(container);
-	const root = createRoot(container as unknown as Element);
-	flushSync(() => root.render(node));
-	return {
-		container,
-		unmount: () => {
-			flushSync(() => root.unmount());
-			container.remove();
-		},
-	};
-}
-
-const flush = () => new Promise((r) => setTimeout(r, 15));
-const flushUntil = async (pred: () => boolean, timeoutMs = 1500) => {
-	const deadline = Date.now() + timeoutMs;
-	while (!pred() && Date.now() < deadline) await flush();
-};
-
-const findBtn = (
-	root: ReturnType<typeof win.document.createElement>,
-	txt: string,
-) =>
-	Array.from(root.querySelectorAll("button")).find((b) =>
-		b.textContent?.includes(txt),
-	) as unknown as HTMLButtonElement | undefined;
-
-afterEach(() => {
-	globalThis.fetch = origFetch;
-	useProjectStore.getState().abortRunSse();
-	useProjectStore.getState().applyDiscardReset();
-	useProjectStore.setState({
-		activeProject: null,
-		activeStep4Run: null,
-		activeStep6Run: null,
-		modelingProgress: null,
-		guidedView: null,
-		sseEvents: [],
-		milestoneEvents: [],
-		lastReceivedSeq: 0,
-		sseDisconnected: false,
-		sseActiveRunId: null,
-		sseBackfillActive: false,
-		liveAnnouncements: { polite: "", assertive: "" },
-		currentUrl: "/",
-	});
-});
-
-describe("Phase 1 Stage 3 Visibility & Reconnect Controls", () => {
-	test("analyzeStep6Batch & foldModelingBatch gate getRun on phase/hold/terminal and flag UNCERTIFIED_DRAFT", () => {
-		const sameStageBatch = [
-			mkEv({
-				seq: 1,
-				payload: {
-					stage_id: "S6-02",
-					stage: "Synthesizing candidate (Attempt 1)",
-					attempt: 1,
-					energy_e: 12,
-					status: "RUNNING",
-				},
-			}),
-			mkEv({
-				seq: 2,
-				event_type: "ATTEMPT_SNAPSHOT",
-				payload: { attempt: 1, energy_e: 12 },
-			}),
-			mkEv({
-				seq: 3,
-				payload: {
-					stage_id: "S6-02",
-					stage: "Synthesizing candidate (Attempt 2)",
-					attempt: 2,
-					energy_e: 4,
-					status: "RUNNING",
-				},
-			}),
-		];
-
-		const a1 = analyzeStep6Batch(null, "run6-1", "S6-02", sameStageBatch);
-		expect(a1).toEqual({
-			needsRunRefresh: false,
-			needsGuidedView: false,
-			holdCp: false,
-		});
-
-		const folded = foldModelingBatch(null, "run6-1", sameStageBatch);
-		expect(folded).toEqual({
-			runId: "run6-1",
-			activePhase: "S6-02",
-			lastStageId: "S6-02",
-			lastStageLabel: "Synthesizing candidate (Attempt 2)",
-			lastStatus: "RUNNING",
-			attempt: 2,
-			energyE: 4,
-		});
-
-		const phaseTransition = analyzeStep6Batch(folded, "run6-1", "S6-02", [
-			mkEv({
-				seq: 4,
-				payload: {
-					stage_id: "S6-03",
-					stage: "Running gates",
-					status: "RUNNING",
-				},
-			}),
-		]);
-		expect(phaseTransition.needsRunRefresh).toBe(true);
-		expect(phaseTransition.needsGuidedView).toBe(false);
-
-		const uncertified = analyzeStep6Batch(folded, "run6-1", "S6-02", [
-			mkEv({
-				seq: 5,
-				payload: { stage_id: "S6-02", status: "UNCERTIFIED_DRAFT" },
-			}),
-		]);
-		expect(uncertified).toEqual({
-			needsRunRefresh: true,
-			needsGuidedView: true,
-			holdCp: false,
-		});
-
-		const holdEv = analyzeStep6Batch(folded, "run6-1", "S6-02", [
-			mkEv({ seq: 6, event_type: "HOLD_CHECKPOINTED", payload: {} }),
-		]);
-		expect(holdEv).toEqual({
-			needsRunRefresh: true,
-			needsGuidedView: true,
-			holdCp: true,
-		});
-
-		const termEv = analyzeStep6Batch(folded, "run6-1", "S6-02", [
-			mkEv({ seq: 7, event_type: "RUN_COMPLETED", payload: {} }),
-		]);
-		expect(termEv.needsRunRefresh).toBe(true);
-	});
-
-	test("mergeSseEvents deduplicates by run_id:seq and startRunSse clears sseEvents on runId change", async () => {
-		const m1 = mergeSseEvents(
-			[mkEv({ run_id: "run-a", seq: 1 })],
-			[mkEv({ run_id: "run-a", seq: 1 }), mkEv({ run_id: "run-b", seq: 1 })],
-		);
-		expect(m1.events.map((e) => `${e.run_id}:${e.seq}`)).toEqual([
-			"run-a:1",
-			"run-b:1",
-		]);
-
-		let getRunCalls = 0;
-		let guidedCalls = 0;
-		const sseBody = [
-			`id: 1\nevent: STAGE_UPDATE\ndata: ${JSON.stringify(
-				mkEv({
-					run_id: "run-b",
-					seq: 1,
-					payload: { stage_id: "S6-02", attempt: 1, status: "RUNNING" },
-				}),
-			)}\n\n`,
-			`id: 2\nevent: STAGE_UPDATE\ndata: ${JSON.stringify(
-				mkEv({
-					run_id: "run-b",
-					seq: 2,
-					payload: { stage_id: "S6-02", attempt: 2, status: "RUNNING" },
-				}),
-			)}\n\n`,
-			`id: 3\nevent: STAGE_UPDATE\ndata: ${JSON.stringify(
-				mkEv({
-					run_id: "run-b",
-					seq: 3,
-					payload: { stage_id: "S6-02", status: "UNCERTIFIED_DRAFT" },
-				}),
-			)}\n\n`,
-		].join("");
-
-		globalThis.fetch = (async (
-			input: RequestInfo | URL,
-			init?: RequestInit,
-		) => {
-			const url = String(input);
-			if (url.includes("/runs/run-b/events")) {
-				const stream = new ReadableStream<Uint8Array>({
-					start(ctrl) {
-						ctrl.enqueue(new TextEncoder().encode(sseBody));
-						init?.signal?.addEventListener("abort", () => {
-							try {
-								ctrl.close();
-							} catch {
-								/* closed */
-							}
-						});
-					},
-				});
-				return new Response(stream, {
-					status: 200,
-					headers: { "Content-Type": "text/event-stream" },
-				});
-			}
-			if (url.endsWith("/runs/run-b")) {
-				getRunCalls += 1;
-				return new Response(
-					JSON.stringify(
-						mkRun({
-							run_id: "run-b",
-							phase: "S6-02",
-							status: "UNCERTIFIED_DRAFT",
-						}),
-					),
-				);
-			}
-			if (url.endsWith("/runs/run-b/guided-view")) {
-				guidedCalls += 1;
-				return new Response(JSON.stringify(mkGuidedView()));
-			}
-			return new Response("{}");
-		}) as unknown as typeof fetch;
-
-		useProjectStore.setState({
-			activeProject: mkProject(),
-			activeStep6Run: mkRun({ run_id: "run-b", phase: "S6-02" }),
-			sseActiveRunId: null,
-			sseEvents: [mkEv({ run_id: "run-a", seq: 1 })],
-		});
-
-		void useProjectStore.getState().startRunSse("p-s3", "run-b", "step6", {
-			backfillLogs: false,
-			initialLastSeq: 0,
-		});
-		await flushUntil(() => useProjectStore.getState().guidedView !== null);
-
-		const st = useProjectStore.getState();
-		expect(st.sseEvents.every((e) => e.run_id === "run-b")).toBe(true);
-		expect(st.sseEvents.length).toBe(3);
-		expect(getRunCalls).toBe(1);
-		expect(guidedCalls).toBe(1);
-	});
-
-	test("hydrateProjectShell enforces dual-run SSE precedence (step6 > step4) and fetches guidedView for paused step6", async () => {
-		const urls: string[] = [];
-		const makeSseStream = () =>
-			new ReadableStream<Uint8Array>({
-				start() {
-					/* keep open until abort */
-				},
-			});
-
-		let runsPayload: RunStateResp[] = [
-			mkRun({ run_id: "r4-live", step: "step4", status: "RUNNING" }),
-			mkRun({ run_id: "r6-live", step: "step6", status: "RUNNING" }),
-		];
-
-		globalThis.fetch = (async (input: RequestInfo | URL) => {
-			const url = String(input);
-			urls.push(url);
-			if (url.endsWith("/projects/p-s3"))
-				return new Response(JSON.stringify(mkProject()));
-			if (url.endsWith("/sources") || url.endsWith("/evidence/documents/map"))
-				return new Response("[]");
-			if (url.endsWith("/runs"))
-				return new Response(JSON.stringify(runsPayload));
-			if (url.endsWith("/vault/status") || url.endsWith("/ontology/glossary"))
-				return new Response("{}", { status: 404 });
-			if (url.includes("/guided-view"))
-				return new Response(JSON.stringify(mkGuidedView()));
-			if (url.includes("/logs"))
-				return new Response(
-					JSON.stringify({ events: [], next_since_seq: null }),
-				);
-			if (url.includes("/events"))
-				return new Response(makeSseStream(), {
-					status: 200,
-					headers: { "Content-Type": "text/event-stream" },
-				});
-			return new Response("{}");
-		}) as unknown as typeof fetch;
-
-		await useProjectStore.getState().hydrateProjectShell("p-s3");
-		await flushUntil(() =>
-			urls.some((u) => u.includes("/runs/r6-live/events")),
-		);
-		expect(urls.some((u) => u.includes("/runs/r6-live/events"))).toBe(true);
-		expect(urls.some((u) => u.includes("/ontology/runs/r4-live/events"))).toBe(
-			false,
-		);
-
-		urls.length = 0;
-		runsPayload = [
-			mkRun({ run_id: "r4-live", step: "step4", status: "RUNNING" }),
-			mkRun({
-				run_id: "r6-paused",
-				step: "step6",
-				status: "UNCERTIFIED_DRAFT",
-			}),
-		];
-		await useProjectStore.getState().hydrateProjectShell("p-s3");
-		await flushUntil(
-			() =>
-				urls.some((u) => u.includes("/ontology/runs/r4-live/events")) &&
-				useProjectStore.getState().guidedView !== null,
-		);
-		expect(urls.some((u) => u.includes("/ontology/runs/r4-live/events"))).toBe(
-			true,
-		);
-		expect(urls.some((u) => u.includes("/runs/r6-paused/guided-view"))).toBe(
-			true,
-		);
-	});
-
-	test("MilestoneNarratorBar falls back payload.stage -> stage_id -> summary -> message", () => {
-		useProjectStore.setState({
-			activeProject: mkProject(),
-			milestoneEvents: [
-				mkEv({
-					run_id: "r-stage",
-					seq: 1,
-					payload: {
-						stage: "Synthesizing candidate (Attempt 1)",
-						stage_id: "S6-02",
-					},
-				}),
-				mkEv({
-					run_id: "r-hist",
-					seq: 2,
-					payload: { stage_id: "S6-04" },
-				}),
-				mkEv({
-					run_id: "r-sum",
-					seq: 3,
-					payload: { summary: "Legacy summary" },
-				}),
-			],
-		});
-
-		const m1 = mount(
-			createElement(MilestoneNarratorBar, {
-				projectId: "p-s3",
-				step: "step6",
-				run: mkRun({ run_id: "r-stage" }),
-			}),
-		);
-		expect(m1.container.textContent).toContain(
-			"[STAGE_UPDATE #1] Synthesizing candidate (Attempt 1)",
-		);
-		m1.unmount();
-
-		const m2 = mount(
-			createElement(MilestoneNarratorBar, {
-				projectId: "p-s3",
-				step: "step6",
-				run: mkRun({ run_id: "r-hist" }),
-			}),
-		);
-		expect(m2.container.textContent).toContain("[STAGE_UPDATE #2] S6-04");
-		m2.unmount();
-
-		const m3 = mount(
-			createElement(MilestoneNarratorBar, {
-				projectId: "p-s3",
-				step: "step6",
-				run: mkRun({ run_id: "r-sum" }),
-			}),
-		);
-		expect(m3.container.textContent).toContain(
-			"[STAGE_UPDATE #3] Legacy summary",
-		);
-		m3.unmount();
-	});
-
-	test("VaultModelPage reconnects SSE on live decision/horizon resume and queues hint without auto-resuming", async () => {
-		const seenUrls: string[] = [];
-		globalThis.fetch = (async (input: RequestInfo | URL) => {
-			const url = String(input);
-			seenUrls.push(url);
-			if (url.endsWith("/decisions") || url.endsWith("/horizon")) {
-				return new Response(
-					JSON.stringify(mkRun({ run_id: "r6-hold", status: "RUNNING" })),
-					{ status: 202 },
-				);
-			}
-			if (url.endsWith("/controls")) {
-				return new Response(
-					JSON.stringify(
-						mkRun({ run_id: "r6-hold", status: "HOLD_CHECKPOINTED" }),
-					),
-				);
-			}
-			if (url.endsWith("/guided-view")) {
-				return new Response(JSON.stringify(mkGuidedView()));
-			}
-			if (url.includes("/logs")) {
-				return new Response(
-					JSON.stringify({ events: [], next_since_seq: null }),
-				);
-			}
-			if (url.includes("/events")) {
-				return new Response(
-					new ReadableStream<Uint8Array>({
-						start() {
-							/* stay open until aborted */
-						},
-					}),
-					{ status: 200, headers: { "Content-Type": "text/event-stream" } },
-				);
-			}
-			return new Response("{}");
-		}) as unknown as typeof fetch;
-
-		useProjectStore.setState({
-			activeProject: mkProject(),
-			currentUrl: "/projects/p-s3/vault?tab=model",
-			activeStep6Run: mkRun({
-				run_id: "r6-hold",
-				status: "HOLD_CHECKPOINTED",
-			}),
-			guidedView: mkGuidedView(),
-		});
-
-		const m = mount(createElement(VaultModelPage));
-		try {
-			// Ask AI to Refactor queues hint without auto-resuming and shows confirmation banner + announcement
-			const refactorBtn = findBtn(m.container, "Ask AI to Refactor Instead");
-			expect(refactorBtn).toBeTruthy();
-			flushSync(() => refactorBtn?.click());
-			await flushUntil(() =>
-				Boolean(m.container.querySelector(".banner-ok")?.textContent),
-			);
-			expect(m.container.querySelector(".banner-ok")?.textContent).toContain(
-				"next resume or rebuild",
-			);
-			expect(useProjectStore.getState().liveAnnouncements.polite).toContain(
-				"next resume or rebuild",
-			);
-			expect(useProjectStore.getState().activeStep6Run?.status).toBe(
-				"HOLD_CHECKPOINTED",
-			);
-			expect(seenUrls.some((u) => u.includes("/runs/r6-hold/events"))).toBe(
-				false,
-			);
-
-			// Submit Hold decision returning RUNNING -> restarts step6 SSE with backfill
-			const submitHoldBtn = findBtn(m.container, "Submit Choice & Resume");
-			expect(submitHoldBtn).toBeTruthy();
-			flushSync(() => submitHoldBtn?.click());
-			await flushUntil(() =>
-				seenUrls.some((u) => u.includes("/runs/r6-hold/events")),
-			);
-			expect(
-				seenUrls.some((u) => u.includes("/runs/r6-hold/logs?since_seq=0")),
-			).toBe(true);
-
-			// Reset to HOLD_CHECKPOINTED and verify Horizon submit also restarts SSE when RUNNING
-			seenUrls.length = 0;
-			useProjectStore.getState().abortRunSse();
-			useProjectStore.setState({
-				activeStep6Run: mkRun({
-					run_id: "r6-hold",
-					status: "HOLD_CHECKPOINTED",
-				}),
-			});
-			await flushUntil(() =>
-				Boolean(
-					findBtn(m.container, "Confirm Business Choice & Certify Wave 1"),
-				),
-			);
-			const horizonBtn = findBtn(
-				m.container,
-				"Confirm Business Choice & Certify Wave 1",
-			);
-			expect(horizonBtn).toBeTruthy();
-			flushSync(() => horizonBtn?.click());
-			await flushUntil(() =>
-				seenUrls.some((u) => u.includes("/runs/r6-hold/events")),
-			);
-			expect(seenUrls.some((u) => u.endsWith("/horizon"))).toBe(true);
-		} finally {
-			m.unmount();
-		}
-	});
 });
 
 const mkModelingPayload = (
@@ -744,7 +249,7 @@ const mkModelingPayload = (
 	...over,
 });
 
-const mkPreviewResp = (
+const mkPreview = (
 	over: Partial<VaultRunPreviewResp> = {},
 ): VaultRunPreviewResp => ({
 	is_preview: true,
@@ -826,6 +331,493 @@ const mkPreviewResp = (
 	...over,
 });
 
+const jsonRes = (data: unknown, status = 200) =>
+	new Response(JSON.stringify(data), { status });
+
+const sseRes = (body?: string, init?: RequestInit) =>
+	new Response(
+		new ReadableStream<Uint8Array>({
+			start(ctrl) {
+				if (body) ctrl.enqueue(new TextEncoder().encode(body));
+				init?.signal?.addEventListener("abort", () => {
+					try {
+						ctrl.close();
+					} catch {
+						/* closed */
+					}
+				});
+			},
+		}),
+		{ status: 200, headers: { "Content-Type": "text/event-stream" } },
+	);
+
+type FetchRoute = {
+	match: (url: string, method: string) => boolean;
+	handle: (url: string, init?: RequestInit) => Response | Promise<Response>;
+};
+
+const installFetchRouter = (routes: FetchRoute[], seen?: string[]) => {
+	globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+		const url = String(input);
+		const method = init?.method ?? "GET";
+		seen?.push(url);
+		for (const r of routes) {
+			if (r.match(url, method)) return r.handle(url, init);
+		}
+		return jsonRes({});
+	}) as unknown as typeof fetch;
+};
+
+function mount(node: React.ReactElement) {
+	const container = win.document.createElement("div");
+	win.document.body.appendChild(container);
+	const root = createRoot(container as unknown as Element);
+	flushSync(() => root.render(node));
+	return {
+		container,
+		unmount: () => {
+			flushSync(() => root.unmount());
+			container.remove();
+		},
+	};
+}
+
+const flush = () => new Promise((r) => setTimeout(r, 15));
+const flushUntil = async (pred: () => boolean, timeoutMs = 1500) => {
+	const deadline = Date.now() + timeoutMs;
+	while (!pred() && Date.now() < deadline) await flush();
+};
+const findBtn = (
+	root: ReturnType<typeof win.document.createElement>,
+	txt: string,
+) =>
+	Array.from(root.querySelectorAll("button")).find((b) =>
+		b.textContent?.includes(txt),
+	) as unknown as HTMLButtonElement | undefined;
+
+afterEach(() => {
+	globalThis.fetch = origFetch;
+	useProjectStore.getState().abortRunSse();
+	useProjectStore.getState().applyDiscardReset();
+	useProjectStore.setState({
+		activeProject: null,
+		activeStep4Run: null,
+		activeStep6Run: null,
+		modelingProgress: null,
+		guidedView: null,
+		sseEvents: [],
+		milestoneEvents: [],
+		lastReceivedSeq: 0,
+		sseDisconnected: false,
+		sseActiveRunId: null,
+		sseBackfillActive: false,
+		liveAnnouncements: { polite: "", assertive: "" },
+		pendingNav: null,
+		currentUrl: "/",
+	});
+});
+
+describe("Phase 1 Stage 3 Visibility & Reconnect Controls", () => {
+	test("analyzeStep6Batch & foldModelingBatch gate getRun on phase/hold/terminal and flag UNCERTIFIED_DRAFT", () => {
+		const sameStageBatch = [
+			mkEv({
+				seq: 1,
+				payload: {
+					stage_id: "S6-02",
+					stage: "Synthesizing candidate (Attempt 1)",
+					attempt: 1,
+					energy_e: 12,
+					status: "RUNNING",
+				},
+			}),
+			mkEv({
+				seq: 2,
+				event_type: "ATTEMPT_SNAPSHOT",
+				payload: { attempt: 1, energy_e: 12 },
+			}),
+			mkEv({
+				seq: 3,
+				payload: {
+					stage_id: "S6-02",
+					stage: "Synthesizing candidate (Attempt 2)",
+					attempt: 2,
+					energy_e: 4,
+					status: "RUNNING",
+				},
+			}),
+		];
+		expect(analyzeStep6Batch(null, "run6-1", "S6-02", sameStageBatch)).toEqual({
+			needsRunRefresh: false,
+			needsGuidedView: false,
+			holdCp: false,
+		});
+		const folded = foldModelingBatch(null, "run6-1", sameStageBatch);
+		expect(folded).toEqual({
+			runId: "run6-1",
+			activePhase: "S6-02",
+			lastStageId: "S6-02",
+			lastStageLabel: "Synthesizing candidate (Attempt 2)",
+			lastStatus: "RUNNING",
+			attempt: 2,
+			energyE: 4,
+		});
+		expect(
+			analyzeStep6Batch(folded, "run6-1", "S6-02", [
+				mkEv({
+					seq: 4,
+					payload: {
+						stage_id: "S6-03",
+						stage: "Running gates",
+						status: "RUNNING",
+					},
+				}),
+			]),
+		).toEqual({
+			needsRunRefresh: true,
+			needsGuidedView: false,
+			holdCp: false,
+		});
+		expect(
+			analyzeStep6Batch(folded, "run6-1", "S6-02", [
+				mkEv({
+					seq: 5,
+					payload: { stage_id: "S6-02", status: "UNCERTIFIED_DRAFT" },
+				}),
+			]),
+		).toEqual({
+			needsRunRefresh: true,
+			needsGuidedView: true,
+			holdCp: false,
+		});
+		expect(
+			analyzeStep6Batch(folded, "run6-1", "S6-02", [
+				mkEv({ seq: 6, event_type: "HOLD_CHECKPOINTED", payload: {} }),
+			]),
+		).toEqual({
+			needsRunRefresh: true,
+			needsGuidedView: true,
+			holdCp: true,
+		});
+		expect(
+			analyzeStep6Batch(folded, "run6-1", "S6-02", [
+				mkEv({ seq: 7, event_type: "RUN_COMPLETED", payload: {} }),
+			]).needsRunRefresh,
+		).toBe(true);
+	});
+
+	test("mergeSseEvents deduplicates by run_id:seq and startRunSse captures prevRunId before clearing sseEvents", async () => {
+		const merged = mergeSseEvents(
+			[mkEv({ run_id: "run-a", seq: 1 })],
+			[mkEv({ run_id: "run-a", seq: 1 }), mkEv({ run_id: "run-b", seq: 1 })],
+		);
+		expect(merged.events.map((e) => `${e.run_id}:${e.seq}`)).toEqual([
+			"run-a:1",
+			"run-b:1",
+		]);
+
+		let getRunCalls = 0;
+		let guidedCalls = 0;
+		const sseBody = [
+			mkEv({
+				run_id: "run-b",
+				seq: 1,
+				payload: { stage_id: "S6-02", attempt: 1, status: "RUNNING" },
+			}),
+			mkEv({
+				run_id: "run-b",
+				seq: 2,
+				payload: { stage_id: "S6-02", attempt: 2, status: "RUNNING" },
+			}),
+			mkEv({
+				run_id: "run-b",
+				seq: 3,
+				payload: { stage_id: "S6-02", status: "UNCERTIFIED_DRAFT" },
+			}),
+		]
+			.map(
+				(ev) =>
+					`id: ${ev.seq}\nevent: STAGE_UPDATE\ndata: ${JSON.stringify(ev)}\n\n`,
+			)
+			.join("");
+
+		installFetchRouter([
+			{
+				match: (u) => u.includes("/runs/run-b/events"),
+				handle: (_u, init) => sseRes(sseBody, init),
+			},
+			{
+				match: (u) => u.endsWith("/runs/run-b"),
+				handle: () => {
+					getRunCalls += 1;
+					return jsonRes(
+						mkRun({
+							run_id: "run-b",
+							phase: "S6-02",
+							status: "UNCERTIFIED_DRAFT",
+						}),
+					);
+				},
+			},
+			{
+				match: (u) => u.endsWith("/runs/run-b/guided-view"),
+				handle: () => {
+					guidedCalls += 1;
+					return jsonRes(mkGuidedView());
+				},
+			},
+		]);
+
+		useProjectStore.setState({
+			activeProject: mkProject(),
+			activeStep6Run: mkRun({ run_id: "run-b", phase: "S6-02" }),
+			sseActiveRunId: "run-a",
+			sseEvents: [mkEv({ run_id: "run-a", seq: 1 })],
+			modelingProgress: {
+				runId: "run-a",
+				activePhase: "S6-02",
+				lastStageId: "S6-02",
+				lastStageLabel: "Old run",
+				lastStatus: "RUNNING",
+				attempt: 1,
+				energyE: null,
+			},
+		});
+
+		void useProjectStore.getState().startRunSse("p-s3", "run-b", "step6", {
+			backfillLogs: false,
+			initialLastSeq: 0,
+		});
+		await flushUntil(() => useProjectStore.getState().guidedView !== null);
+
+		const st = useProjectStore.getState();
+		expect(st.sseActiveRunId).toBe("run-b");
+		expect(st.sseEvents.every((e) => e.run_id === "run-b")).toBe(true);
+		expect(st.sseEvents.length).toBe(3);
+		expect(st.modelingProgress?.runId).toBe("run-b");
+		expect(getRunCalls).toBe(1);
+		expect(guidedCalls).toBe(1);
+	});
+
+	test("hydrateProjectShell enforces dual-run SSE precedence (step6 > step4) and fetches guidedView for paused step6", async () => {
+		const urls: string[] = [];
+		let runsPayload: RunStateResp[] = [
+			mkRun({ run_id: "r4-live", step: "step4", status: "RUNNING" }),
+			mkRun({ run_id: "r6-live", step: "step6", status: "RUNNING" }),
+		];
+
+		installFetchRouter(
+			[
+				{
+					match: (u) => u.endsWith("/projects/p-s3"),
+					handle: () => jsonRes(mkProject()),
+				},
+				{
+					match: (u) =>
+						u.endsWith("/sources") || u.endsWith("/evidence/documents/map"),
+					handle: () => jsonRes([]),
+				},
+				{
+					match: (u) => u.endsWith("/runs"),
+					handle: () => jsonRes(runsPayload),
+				},
+				{
+					match: (u) =>
+						u.endsWith("/vault/status") || u.endsWith("/ontology/glossary"),
+					handle: () => jsonRes({}, 404),
+				},
+				{
+					match: (u) => u.includes("/guided-view"),
+					handle: () => jsonRes(mkGuidedView()),
+				},
+				{
+					match: (u) => u.includes("/logs"),
+					handle: () => jsonRes({ events: [], next_since_seq: null }),
+				},
+				{ match: (u) => u.includes("/events"), handle: () => sseRes() },
+			],
+			urls,
+		);
+
+		await useProjectStore.getState().hydrateProjectShell("p-s3");
+		await flushUntil(() =>
+			urls.some((u) => u.includes("/runs/r6-live/events")),
+		);
+		expect(urls.some((u) => u.includes("/runs/r6-live/events"))).toBe(true);
+		expect(urls.some((u) => u.includes("/ontology/runs/r4-live/events"))).toBe(
+			false,
+		);
+
+		urls.length = 0;
+		runsPayload = [
+			mkRun({ run_id: "r4-live", step: "step4", status: "RUNNING" }),
+			mkRun({
+				run_id: "r6-paused",
+				step: "step6",
+				status: "UNCERTIFIED_DRAFT",
+			}),
+		];
+		await useProjectStore.getState().hydrateProjectShell("p-s3");
+		await flushUntil(
+			() =>
+				urls.some((u) => u.includes("/ontology/runs/r4-live/events")) &&
+				useProjectStore.getState().guidedView !== null,
+		);
+		expect(urls.some((u) => u.includes("/ontology/runs/r4-live/events"))).toBe(
+			true,
+		);
+		expect(urls.some((u) => u.includes("/runs/r6-paused/guided-view"))).toBe(
+			true,
+		);
+	});
+
+	test("MilestoneNarratorBar falls back payload.stage -> stage_id -> summary -> message", () => {
+		const cases = [
+			{
+				runId: "r-stage",
+				seq: 1,
+				payload: {
+					stage: "Synthesizing candidate (Attempt 1)",
+					stage_id: "S6-02",
+				},
+				expected: "[STAGE_UPDATE #1] Synthesizing candidate (Attempt 1)",
+			},
+			{
+				runId: "r-hist",
+				seq: 2,
+				payload: { stage_id: "S6-04" },
+				expected: "[STAGE_UPDATE #2] S6-04",
+			},
+			{
+				runId: "r-sum",
+				seq: 3,
+				payload: { summary: "Legacy summary" },
+				expected: "[STAGE_UPDATE #3] Legacy summary",
+			},
+			{
+				runId: "r-msg",
+				seq: 4,
+				payload: { message: "Fallback message" },
+				expected: "[STAGE_UPDATE #4] Fallback message",
+			},
+		];
+		useProjectStore.setState({
+			activeProject: mkProject(),
+			milestoneEvents: cases.map((c) =>
+				mkEv({ run_id: c.runId, seq: c.seq, payload: c.payload }),
+			),
+		});
+
+		for (const c of cases) {
+			const m = mount(
+				createElement(MilestoneNarratorBar, {
+					projectId: "p-s3",
+					step: "step6",
+					run: mkRun({ run_id: c.runId }),
+				}),
+			);
+			try {
+				expect(m.container.textContent).toContain(c.expected);
+			} finally {
+				m.unmount();
+			}
+		}
+	});
+
+	test("VaultModelPage reconnects SSE on live decision/horizon resume and queues hint without auto-resuming", async () => {
+		const seenUrls: string[] = [];
+		installFetchRouter(
+			[
+				{
+					match: (u) => u.endsWith("/decisions") || u.endsWith("/horizon"),
+					handle: () =>
+						jsonRes(mkRun({ run_id: "r6-hold", status: "RUNNING" }), 202),
+				},
+				{
+					match: (u) => u.endsWith("/controls"),
+					handle: () =>
+						jsonRes(mkRun({ run_id: "r6-hold", status: "HOLD_CHECKPOINTED" })),
+				},
+				{
+					match: (u) => u.endsWith("/guided-view"),
+					handle: () => jsonRes(mkGuidedView()),
+				},
+				{
+					match: (u) => u.includes("/logs"),
+					handle: () => jsonRes({ events: [], next_since_seq: null }),
+				},
+				{ match: (u) => u.includes("/events"), handle: () => sseRes() },
+			],
+			seenUrls,
+		);
+
+		useProjectStore.setState({
+			activeProject: mkProject(),
+			currentUrl: "/projects/p-s3/vault?tab=model",
+			activeStep6Run: mkRun({ run_id: "r6-hold", status: "HOLD_CHECKPOINTED" }),
+			guidedView: mkGuidedView(),
+		});
+
+		const m = mount(createElement(VaultModelPage));
+		try {
+			// Ask AI to Refactor queues hint without auto-resuming
+			flushSync(() =>
+				findBtn(m.container, "Ask AI to Refactor Instead")?.click(),
+			);
+			await flushUntil(() =>
+				Boolean(m.container.querySelector(".banner-ok")?.textContent),
+			);
+			expect(m.container.querySelector(".banner-ok")?.textContent).toContain(
+				"next resume or rebuild",
+			);
+			expect(useProjectStore.getState().liveAnnouncements.polite).toContain(
+				"next resume or rebuild",
+			);
+			expect(useProjectStore.getState().activeStep6Run?.status).toBe(
+				"HOLD_CHECKPOINTED",
+			);
+			expect(seenUrls.some((u) => u.includes("/runs/r6-hold/events"))).toBe(
+				false,
+			);
+
+			// Submit Hold decision returning RUNNING -> restarts step6 SSE with backfill
+			flushSync(() => findBtn(m.container, "Submit Choice & Resume")?.click());
+			await flushUntil(() =>
+				seenUrls.some((u) => u.includes("/runs/r6-hold/events")),
+			);
+			expect(
+				seenUrls.some((u) => u.includes("/runs/r6-hold/logs?since_seq=0")),
+			).toBe(true);
+
+			// Reset to HOLD_CHECKPOINTED -> Horizon submit also restarts SSE when RUNNING
+			seenUrls.length = 0;
+			useProjectStore.getState().abortRunSse();
+			useProjectStore.setState({
+				activeStep6Run: mkRun({
+					run_id: "r6-hold",
+					status: "HOLD_CHECKPOINTED",
+				}),
+			});
+			await flushUntil(() =>
+				Boolean(
+					findBtn(m.container, "Confirm Business Choice & Certify Wave 1"),
+				),
+			);
+			flushSync(() =>
+				findBtn(
+					m.container,
+					"Confirm Business Choice & Certify Wave 1",
+				)?.click(),
+			);
+			await flushUntil(() =>
+				seenUrls.some((u) => u.includes("/runs/r6-hold/events")),
+			);
+			expect(seenUrls.some((u) => u.endsWith("/horizon"))).toBe(true);
+		} finally {
+			m.unmount();
+		}
+	});
+});
+
 describe("Phase 2 Wave 2C: ModelingProgressPayload, LiveModelingProgressPanel & VaultRunPreviewView", () => {
 	test("discriminates Stage 3 vs Step 4 payloads, folds bounded telemetry, and resets modelingProgress", () => {
 		const s3ShardPayload = mkModelingPayload({
@@ -844,9 +836,7 @@ describe("Phase 2 Wave 2C: ModelingProgressPayload, LiveModelingProgressPanel & 
 		expect(isDiscoveryProgressPayload(s3ShardPayload)).toBe(false);
 		expect(
 			isTelemetryOnlyStageUpdate(
-				mkEv({
-					payload: s3ShardPayload as unknown as Record<string, unknown>,
-				}),
+				mkEv({ payload: s3ShardPayload as unknown as Record<string, unknown> }),
 			),
 		).toBe(true);
 
@@ -910,7 +900,6 @@ describe("Phase 2 Wave 2C: ModelingProgressPayload, LiveModelingProgressPanel & 
 
 		expect(hasRefreshPreviewSignal(batch)).toBe(true);
 		const folded = foldModelingBatch(null, "run6-1", batch);
-		expect(folded).not.toBeNull();
 		expect(folded?.energyHistory).toEqual([24, 6, 0]);
 		expect(folded?.recentItems?.length).toBe(MODELING_RECENT_ITEMS_CAP);
 		expect(folded?.overflowCount).toBe(12);
@@ -922,11 +911,11 @@ describe("Phase 2 Wave 2C: ModelingProgressPayload, LiveModelingProgressPanel & 
 	});
 
 	test("api.getVaultRunPreview passes zone, q, limit, offset, and focus_entity", async () => {
-		let capturedUrl = "";
-		globalThis.fetch = (async (input: RequestInfo | URL) => {
-			capturedUrl = String(input);
-			return new Response(JSON.stringify(mkPreviewResp()));
-		}) as unknown as typeof fetch;
+		const seenUrls: string[] = [];
+		installFetchRouter(
+			[{ match: () => true, handle: () => jsonRes(mkPreview()) }],
+			seenUrls,
+		);
 
 		const res = await api.getVaultRunPreview("p-s3", "run6-1", {
 			zone: "Z2",
@@ -936,12 +925,16 @@ describe("Phase 2 Wave 2C: ModelingProgressPayload, LiveModelingProgressPanel & 
 			focusEntity: "hub_account",
 		});
 		expect(res.is_preview).toBe(true);
-		expect(capturedUrl).toContain("/api/v1/projects/p-s3/runs/run6-1/preview");
-		expect(capturedUrl).toContain("zone=Z2");
-		expect(capturedUrl).toContain("q=acct");
-		expect(capturedUrl).toContain("limit=25");
-		expect(capturedUrl).toContain("offset=50");
-		expect(capturedUrl).toContain("focus_entity=hub_account");
+		for (const part of [
+			"/api/v1/projects/p-s3/runs/run6-1/preview",
+			"zone=Z2",
+			"q=acct",
+			"limit=25",
+			"offset=50",
+			"focus_entity=hub_account",
+		]) {
+			expect(seenUrls[0]).toContain(part);
+		}
 	});
 
 	test("LiveModelingProgressPanel renders 7-step indicator, E trend, Shard bar, counts, overflow warning, and (runId, status) toggle", () => {
@@ -996,21 +989,24 @@ describe("Phase 2 Wave 2C: ModelingProgressPayload, LiveModelingProgressPanel & 
 		const m = mount(createElement(LiveModelingProgressPanel));
 		try {
 			const txt = m.container.textContent ?? "";
-			expect(txt).toContain("Attempt 2/4");
-			expect(txt).toContain("E: 24 → 6");
-			expect(txt).toContain("1 structural issue");
-			expect(txt).toContain("2 advisory notes");
-			expect(txt).toContain("V7 Score: 92/100");
-			expect(txt).toContain("3 Hubs");
-			expect(txt).toContain("2 Links");
-			expect(txt).toContain("5 Satellites");
-			expect(txt).toContain("Shard 2/5");
-			expect(txt).toContain("Decision context cap reached");
-			expect(txt).toContain("Survey");
-			expect(txt).toContain("Certify");
+			for (const snippet of [
+				"Attempt 2/4",
+				"E: 24 → 6",
+				"1 structural issue",
+				"2 advisory notes",
+				"V7 Score: 92/100",
+				"3 Hubs",
+				"2 Links",
+				"5 Satellites",
+				"Shard 2/5",
+				"Decision context cap reached",
+				"Survey",
+				"Certify",
+			]) {
+				expect(txt).toContain(snippet);
+			}
 			expect(m.container.querySelector("progress")).toBeTruthy();
 
-			// Collapse manually on RUNNING, then status changes to HOLD_CHECKPOINTED -> stays collapsed
 			const toggleBtn = findBtn(m.container, "Modeling Progress");
 			expect(toggleBtn?.getAttribute("aria-expanded")).toBe("true");
 			flushSync(() => toggleBtn?.click());
@@ -1034,26 +1030,26 @@ describe("Phase 2 Wave 2C: ModelingProgressPayload, LiveModelingProgressPanel & 
 		}
 	});
 
-	test("VaultRunPreviewView handles 404 gracefully, debounces refreshPreview at 1200ms, and stays read-only", async () => {
+	test("VaultRunPreviewView handles 404 gracefully, debounces refreshPreview at 1200ms, stays read-only, and passes canvas props", async () => {
 		let previewCalls = 0;
 		let returnNotFound = true;
-		globalThis.fetch = (async (input: RequestInfo | URL) => {
-			const url = String(input);
-			if (url.includes("/runs/run6-1/preview")) {
-				previewCalls += 1;
-				if (returnNotFound) {
-					return new Response(
-						JSON.stringify({
-							error_code: "RESOURCE_NOT_FOUND",
-							detail: "Draft preview not ready yet.",
-						}),
-						{ status: 404 },
-					);
-				}
-				return new Response(JSON.stringify(mkPreviewResp()));
-			}
-			return new Response("{}");
-		}) as unknown as typeof fetch;
+		installFetchRouter([
+			{
+				match: (u) => u.includes("/runs/run6-1/preview"),
+				handle: () => {
+					previewCalls += 1;
+					return returnNotFound
+						? jsonRes(
+								{
+									error_code: "RESOURCE_NOT_FOUND",
+									detail: "Draft preview not ready yet.",
+								},
+								404,
+							)
+						: jsonRes(mkPreview());
+				},
+			},
+		]);
 
 		useProjectStore.setState({
 			activeProject: mkProject(),
@@ -1086,28 +1082,21 @@ describe("Phase 2 Wave 2C: ModelingProgressPayload, LiveModelingProgressPanel & 
 			);
 			expect(m.container.querySelector('[role="alert"]')).toBeNull();
 
-			// Trigger two rapid refreshPreview ticks -> debounced 1200ms into 1 fetch
+			// Two rapid ticks coalesce into 1 fetch after 1200ms debounce
 			returnNotFound = false;
 			const baseProgress = useProjectStore.getState().modelingProgress;
 			if (!baseProgress) throw new Error("Expected modelingProgress");
-			flushSync(() => {
-				useProjectStore.setState({
-					modelingProgress: {
-						...baseProgress,
-						attempt: 2,
-						refreshPreviewTick: 1,
-					},
+			for (const tick of [1, 2]) {
+				flushSync(() => {
+					useProjectStore.setState({
+						modelingProgress: {
+							...baseProgress,
+							attempt: 2,
+							refreshPreviewTick: tick,
+						},
+					});
 				});
-			});
-			flushSync(() => {
-				useProjectStore.setState({
-					modelingProgress: {
-						...baseProgress,
-						attempt: 2,
-						refreshPreviewTick: 2,
-					},
-				});
-			});
+			}
 			expect(previewCalls).toBe(1);
 
 			await new Promise((r) => setTimeout(r, 1300));
@@ -1121,27 +1110,37 @@ describe("Phase 2 Wave 2C: ModelingProgressPayload, LiveModelingProgressPanel & 
 			);
 			expect(txt).toContain("hub_account");
 			expect(txt).toContain("sat_account_pii");
+			expect(txt).toContain(
+				"Draft 3-Hop Lineage (3 nodes) · Focus: hub_account",
+			);
 			expect(txt).not.toContain("Waive");
 			expect(txt).not.toContain("Export");
+
+			const canvas = m.container.querySelector(
+				'section[aria-label="Read-Only Draft Vault Lineage Graph"]',
+			) as unknown as HTMLElement;
+			expect(canvas).toBeTruthy();
+			expect(canvas.style.height).toBe("400px");
+			expect(canvas.querySelector(".react-flow__minimap")).toBeNull();
 		} finally {
 			m.unmount();
 		}
 	});
 
 	test("VaultModelPage separates pre-certification preview vs post-certification Certified Wave N | Live Draft Preview switcher", async () => {
-		globalThis.fetch = (async (input: RequestInfo | URL) => {
-			const url = String(input);
-			if (url.includes("/runs/run6-prev/preview")) {
-				return new Response(
-					JSON.stringify(mkPreviewResp({ run_id: "run6-prev" })),
-				);
-			}
-			if (url.includes("/vault/entities/")) {
-				return new Response("{}", { status: 404 });
-			}
-			if (url.includes("/vault/entities")) {
-				return new Response(
-					JSON.stringify({
+		installFetchRouter([
+			{
+				match: (u) => u.includes("/runs/run6-prev/preview"),
+				handle: () => jsonRes(mkPreview({ run_id: "run6-prev" })),
+			},
+			{
+				match: (u) => u.includes("/vault/entities/"),
+				handle: () => jsonRes({}, 404),
+			},
+			{
+				match: (u) => u.includes("/vault/entities"),
+				handle: () =>
+					jsonRes({
 						items: [
 							{
 								entity_name: "hub_certified_order",
@@ -1164,10 +1163,8 @@ describe("Phase 2 Wave 2C: ModelingProgressPayload, LiveModelingProgressPanel & 
 							wave_id: "wave-1",
 						},
 					}),
-				);
-			}
-			return new Response("{}");
-		}) as unknown as typeof fetch;
+			},
+		]);
 
 		// 1. Pre-certification with live step6 run: model tab shows VaultRunPreviewView; scorecard shows empty state
 		useProjectStore.setState({
