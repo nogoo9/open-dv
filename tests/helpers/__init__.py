@@ -5,7 +5,7 @@ from __future__ import annotations
 from tests.helpers.archive_builder import ArchiveFixtureBuilder
 from tests.helpers.fake_agy import update_fake_agy_spec, write_fake_agy_wrapper
 from tests.helpers.fake_external_mcp import LoopbackFakeExternalMcpServer
-from tests.helpers.fs_links import create_dir_link
+from tests.helpers.fs_links import create_dir_link, remove_dir_link
 from tests.helpers.mock_harness import (
     DeterministicMockHarness,
     InMemoryControlSignalReader,
@@ -49,6 +49,7 @@ __all__ = [
     "build_deterministic_vault_selector",
     "create_dir_link",
     "default_for_annotation",
+    "remove_dir_link",
     "synthesize_minimal_schema_instance",
     "update_fake_agy_spec",
     "validate_candidate_with_schema",

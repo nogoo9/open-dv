@@ -3,12 +3,12 @@
 from __future__ import annotations
 
 import hashlib
+import os
 import tempfile
 import uuid
 from collections.abc import Callable
 from pathlib import Path
 
-from opendv.models._security_guards import validate_containment
 from opendv.models.document_ir import SourceBlob
 from opendv.models.errors import ErrorCode, OpenDVError
 from opendv.models.project import RevisionMetadata
@@ -448,14 +448,21 @@ def reattach_source_op(
                 raw_name if raw_name not in ("", ".", "..") else f"{source_id}.{kind}"
             )
             with tempfile.TemporaryDirectory() as tmpdir:
-                tmp_file = validate_containment(Path(tmpdir), Path(tmpdir) / safe_name)
-                tmp_file.write_bytes(raw_bytes)
+                base_dir = os.path.realpath(tmpdir)
+                full_path = os.path.normpath(os.path.join(base_dir, safe_name))
+                if not full_path.startswith(base_dir + os.sep):
+                    raise OpenDVError(
+                        f"Unsafe source filename '{src.uri_or_filename}'.",
+                        error_code=ErrorCode.ARCHIVE_SECURITY_VIOLATION,
+                    )
+                with open(full_path, "wb") as fh:
+                    fh.write(raw_bytes)
                 new_profile, proving_batch = profile_structured_with_proving(
                     secret_store,
                     project_id,
                     source_id,
                     kind,
-                    str(tmp_file),
+                    full_path,
                     proving_sample_rows=proving_limit,
                     real_row_proving=real_row,
                     options=new_opts,

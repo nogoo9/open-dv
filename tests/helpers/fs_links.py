@@ -24,4 +24,16 @@ def create_dir_link(link_path: Path, target_path: Path) -> Path:
     return link_path
 
 
-__all__ = ["create_dir_link"]
+def remove_dir_link(link_path: Path) -> None:
+    """Remove a directory junction (Windows) or directory symlink (POSIX) safely."""
+    if not link_path.exists() and not link_path.is_symlink():
+        return
+    if link_path.is_symlink():
+        link_path.unlink()
+    elif sys.platform == "win32":
+        link_path.rmdir()
+    else:
+        link_path.unlink()
+
+
+__all__ = ["create_dir_link", "remove_dir_link"]

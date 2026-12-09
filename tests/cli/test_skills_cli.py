@@ -105,7 +105,7 @@ def test_cli_skills_export_rejects_symlink_destination(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Export refuses symlinked/junction destinations cleanly."""
-    from tests.helpers import create_dir_link
+    from tests.helpers import create_dir_link, remove_dir_link
 
     _ = monkeypatch
     real_target = tmp_path / "real_dir"
@@ -118,8 +118,7 @@ def test_cli_skills_export_rejects_symlink_destination(
         assert res.exit_code != 0
         assert json.loads(res.output)["ok"] is False
     finally:
-        if link_dir.exists():
-            link_dir.rmdir()
+        remove_dir_link(link_dir)
 
 
 def test_mcp_skills_resources_and_fail_closed_reads(

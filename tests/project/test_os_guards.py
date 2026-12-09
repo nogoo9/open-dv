@@ -144,7 +144,7 @@ def test_atomic_write_and_symlink_rejection(tmp_path: Path, monkeypatch: pytest.
     atomic_write_bytes(target, b"binary-v2", owner_only=True, stop_roots=stop_roots)
     assert target.read_bytes() == b"binary-v2"
 
-    from tests.helpers import create_dir_link
+    from tests.helpers import create_dir_link, remove_dir_link
 
     _ = monkeypatch
     real_linked = tmp_path / "linked_target"
@@ -155,8 +155,7 @@ def test_atomic_write_and_symlink_rejection(tmp_path: Path, monkeypatch: pytest.
         assert exc_info.value.error_code == ErrorCode.ARCHIVE_SECURITY_VIOLATION
         assert list(real_linked.glob("*.tmp")) == []
     finally:
-        if evil_dir.exists():
-            evil_dir.rmdir()
+        remove_dir_link(evil_dir)
 
 
 def test_replace_with_retry_win32_transient_and_timeout(
@@ -349,7 +348,7 @@ def test_locked_file_access_posix_inode_mismatch_retry_and_timeout(
 def test_locked_file_access_rejects_symlink_and_stops_at_macos_tmp_root(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from tests.helpers import create_dir_link
+    from tests.helpers import create_dir_link, remove_dir_link
 
     _ = monkeypatch
     real_safe = tmp_path / "real_safe_root"
@@ -368,10 +367,8 @@ def test_locked_file_access_rejects_symlink_and_stops_at_macos_tmp_root(
             pass
         assert exc_sym.value.error_code == ErrorCode.ARCHIVE_SECURITY_VIOLATION
     finally:
-        if evil_dir.exists():
-            evil_dir.rmdir()
-        if safe_dir.exists():
-            safe_dir.rmdir()
+        remove_dir_link(evil_dir)
+        remove_dir_link(safe_dir)
 
 
 def test_proc_fs_native_and_invalid_pid_ticks() -> None:
