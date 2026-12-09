@@ -116,10 +116,12 @@ export function createVisibilitySlice<
 			if (!pid) return;
 			try {
 				const data = await api.getVaultStatus(pid);
-				set({
-					vaultStatus: data,
-					latestFreshness: data.freshness ?? get().latestFreshness,
-				} as Partial<S>);
+				if (data && (data.project_id || data.freshness)) {
+					set({
+						vaultStatus: data,
+						latestFreshness: data.freshness ?? get().latestFreshness,
+					} as Partial<S>);
+				}
 			} catch {
 				/* non-fatal status refresh */
 			}

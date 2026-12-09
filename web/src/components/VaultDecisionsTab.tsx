@@ -11,6 +11,7 @@ import { useProjectStore } from "../store/projectStore";
 export interface VaultDecisionsTabProps {
 	projectId: string;
 	focusDecisionId?: string | null;
+	onRebuildVault?: () => void;
 }
 
 const STATUS_FILTERS: readonly ("" | ModelingDecisionStatus)[] = [
@@ -36,10 +37,16 @@ function statusPillClass(status: ModelingDecisionStatus): string {
 export function VaultDecisionsTab({
 	projectId,
 	focusDecisionId = null,
+	onRebuildVault,
 }: VaultDecisionsTabProps) {
+	const activeProject = useProjectStore((s) => s.activeProject);
+	const vaultStatus = useProjectStore((s) => s.vaultStatus);
+	const setActiveProject = useProjectStore((s) => s.setActiveProject);
+	const refreshVaultStatus = useProjectStore((s) => s.refreshVaultStatus);
 	const refreshTick = useProjectStore((s) => s.visibilityRefreshTick);
 	const bumpVisibilityRefresh = useProjectStore((s) => s.bumpVisibilityRefresh);
 	const announce = useProjectStore((s) => s.announce);
+	const hasVault = Boolean(activeProject?.active_vault_ir_rev_id);
 
 	const [statusFilter, setStatusFilter] = useState<"" | ModelingDecisionStatus>(
 		"",
@@ -47,6 +54,7 @@ export function VaultDecisionsTab({
 	const [data, setData] = useState<ModelingDecisionsListResp | null>(null);
 	const [busy, setBusy] = useState(false);
 	const [problem, setProblem] = useState<ProblemDetails | null>(null);
+	const [rebuildCueId, setRebuildCueId] = useState<string | null>(null);
 
 	const [addOpen, setAddOpen] = useState(false);
 	const [title, setTitle] = useState("");
@@ -100,13 +108,45 @@ export function VaultDecisionsTab({
 		el?.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
 	}, [focusDecisionId, data]);
 
+	useEffect(() => {
+		if (!hasVault || vaultStatus?.freshness?.is_stale === false) {
+			setRebuildCueId(null);
+		}
+	}, [hasVault, vaultStatus?.freshness?.is_stale]);
+
+	const syncAfterDecisionChange = async (
+		announcement: string,
+		mutatedId?: string,
+	) => {
+		bumpVisibilityRefresh();
+		await Promise.all([
+			fetchDecisions(),
+			refreshVaultStatus(projectId),
+			api
+				.getProject(projectId)
+				.then((fresh) => {
+					if (fresh?.project_id) setActiveProject(fresh);
+				})
+				.catch(() => undefined),
+		]);
+		if (hasVault) {
+			setRebuildCueId(mutatedId ?? null);
+			announce(
+				"polite",
+				`${announcement} Rebuild the Vault to apply this change.`,
+			);
+		} else {
+			announce("polite", announcement);
+		}
+	};
+
 	const handleCreate = async (e: React.FormEvent) => {
 		e.preventDefault();
 		if (!projectId || busy || !title.trim() || !direction.trim()) return;
 		setBusy(true);
 		setProblem(null);
 		try {
-			await api.createModelingDecision(projectId, {
+			const created = await api.createModelingDecision(projectId, {
 				title: title.trim(),
 				custom_direction: direction.trim(),
 				rationale: rationale.trim() || null,
@@ -122,9 +162,10 @@ export function VaultDecisionsTab({
 			setScopeTables("");
 			setScopeConcepts("");
 			setAddOpen(false);
-			bumpVisibilityRefresh();
-			await fetchDecisions();
-			announce("polite", "Added Steward modeling decision.");
+			await syncAfterDecisionChange(
+				"Added Steward modeling decision.",
+				created?.decision_id,
+			);
 		} catch (err) {
 			setProblem(parseProblemDetails(err));
 		} finally {
@@ -147,7 +188,7 @@ export function VaultDecisionsTab({
 		setBusy(true);
 		setProblem(null);
 		try {
-			await api.patchModelingDecision(projectId, decisionId, {
+			const revised = await api.patchModelingDecision(projectId, decisionId, {
 				action: "revise",
 				custom_direction: editDirection.trim(),
 				rationale: editRationale.trim() || null,
@@ -156,9 +197,10 @@ export function VaultDecisionsTab({
 				scope_concepts: parseScopeCsv(editConcepts),
 			});
 			setEditingId(null);
-			bumpVisibilityRefresh();
-			await fetchDecisions();
-			announce("polite", `Revised decision ${decisionId}.`);
+			await syncAfterDecisionChange(
+				`Revised decision ${decisionId}.`,
+				revised?.decision_id ?? decisionId,
+			);
 		} catch (err) {
 			setProblem(parseProblemDetails(err));
 		} finally {
@@ -175,9 +217,10 @@ export function VaultDecisionsTab({
 				action: "revoke",
 			});
 			if (editingId === decisionId) setEditingId(null);
-			bumpVisibilityRefresh();
-			await fetchDecisions();
-			announce("polite", `Revoked decision ${decisionId}.`);
+			await syncAfterDecisionChange(
+				`Revoked decision ${decisionId}.`,
+				decisionId,
+			);
 		} catch (err) {
 			setProblem(parseProblemDetails(err));
 		} finally {
@@ -430,6 +473,11 @@ export function VaultDecisionsTab({
 											type="button"
 											className="btn btn-sm btn-secondary"
 											disabled={busy}
+											title={
+												hasVault
+													? "Revise this decision — requires rebuilding the Vault to take effect"
+													: undefined
+											}
 											onClick={() => startRevise(d)}
 										>
 											Revise
@@ -438,11 +486,36 @@ export function VaultDecisionsTab({
 											type="button"
 											className="btn btn-sm"
 											disabled={busy}
+											title={
+												hasVault
+													? "Revoke this decision — requires rebuilding the Vault to take effect"
+													: undefined
+											}
 											onClick={() => void handleRevoke(d.decision_id)}
 										>
 											Revoke
 										</button>
 									</div>
+								)}
+
+								{hasVault && rebuildCueId === d.decision_id && (
+									<output className="banner banner-warn row-between">
+										<span>
+											<strong>Vault rebuild required:</strong> This decision was{" "}
+											{d.status === "REVOKED" ? "revoked" : "updated"}. Rebuild
+											the Vault to apply this change.
+										</span>
+										{onRebuildVault && (
+											<button
+												type="button"
+												className="btn btn-primary btn-sm"
+												disabled={busy}
+												onClick={onRebuildVault}
+											>
+												Rebuild Vault
+											</button>
+										)}
+									</output>
 								)}
 
 								{editingId === d.decision_id && (

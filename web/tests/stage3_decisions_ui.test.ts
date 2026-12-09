@@ -982,4 +982,145 @@ describe("Phase 3 Stage 3 Decisions, Conflict Triage & Strategy UI", () => {
 			m.unmount();
 		}
 	});
+
+	test("revoking a decision immediately marks VaultModelPage stale, updates wave, and offers Rebuild Vault", async () => {
+		let decisions: ProjectModelingDecision[] = [
+			mkDecision({ decision_id: "dec-1", status: "ACTIVE" }),
+		];
+		let revoked = false;
+		const runPosts: string[] = [];
+
+		installFetchRouter([
+			{
+				match: (u, m) => u.includes("/decisions") && m === "GET",
+				handle: () =>
+					jsonRes({
+						items: decisions,
+						total: decisions.length,
+						active_prompt_tokens: revoked ? 0 : 120,
+						token_budget_cap: 1500,
+						overflow_dropped_count: 0,
+					}),
+			},
+			{
+				match: (u, m) => u.endsWith("/decisions/dec-1") && m === "PATCH",
+				handle: (_u, init) => {
+					const body = JSON.parse(String(init?.body ?? "{}")) as {
+						action?: string;
+					};
+					if (body.action === "revoke") {
+						revoked = true;
+						decisions = decisions.map((d) =>
+							d.decision_id === "dec-1" ? { ...d, status: "REVOKED" } : d,
+						);
+					}
+					return jsonRes(decisions[0]);
+				},
+			},
+			{
+				match: (u, m) => u.includes("/vault/status") && m === "GET",
+				handle: () =>
+					jsonRes({
+						project_id: "p-s3",
+						freshness: {
+							project_id: "p-s3",
+							wave_id: revoked ? "wave-2" : "wave-1",
+							wave_status: "OPEN",
+							ontology_rev_id: "ont-1.0.0",
+							vault_ir_rev_id: "ir-1",
+							vault_ir_sha256: "sha-1",
+							sources_fingerprint: "fp-1",
+							unmodeled_source_ids: [],
+							is_stale: revoked,
+							stale_reasons: revoked ? ["INPUT_PROVENANCE_DRIFT"] : [],
+							elapsed_ms: 1,
+						},
+					}),
+			},
+			{
+				match: (u, m) => u.endsWith("/projects/p-s3") && m === "GET",
+				handle: () =>
+					jsonRes(
+						mkProject({
+							active_vault_ir_rev_id: "ir-1",
+							open_wave_id: revoked ? "wave-2" : "wave-1",
+						}),
+					),
+			},
+			{
+				match: (u, m) => u.endsWith("/runs") && m === "POST",
+				handle: (u) => {
+					runPosts.push(u);
+					return jsonRes(
+						mkRun({ run_id: "run6-rebuild", status: "RUNNING" }),
+						202,
+					);
+				},
+			},
+		]);
+
+		useProjectStore.setState({
+			activeProject: mkProject({
+				active_vault_ir_rev_id: "ir-1",
+				open_wave_id: "wave-1",
+			}),
+			vaultStatus: {
+				project_id: "p-s3",
+				active_wave_id: "wave-1",
+				certification_status: "CERTIFIED",
+				open_hold_count: 0,
+				waived_rules: [],
+				freshness: {
+					project_id: "p-s3",
+					wave_id: "wave-1",
+					wave_status: "OPEN",
+					ontology_rev_id: "ont-1.0.0",
+					vault_ir_rev_id: "ir-1",
+					vault_ir_sha256: "sha-1",
+					sources_fingerprint: "fp-1",
+					unmodeled_source_ids: [],
+					is_stale: false,
+					stale_reasons: [],
+					elapsed_ms: 1,
+				},
+			} as never,
+			latestFreshness: null,
+			currentUrl: "/projects/p-s3/vault?tab=decisions",
+		});
+
+		const m = mount(createElement(VaultModelPage));
+		try {
+			await flushUntil(() => (m.container.textContent ?? "").includes("dec-1"));
+			expect(m.container.textContent).toContain("Build Vault");
+			expect(m.container.textContent).not.toContain(
+				"Open wave is stale — Vault rebuild required",
+			);
+
+			const card = m.container.querySelector(
+				'[data-decision-id="dec-1"]',
+			) as unknown as HTMLElement;
+			await flushUntil(
+				() => !(findBtn(card as never, "Revoke")?.disabled ?? true),
+			);
+			flushSync(() => findBtn(card as never, "Revoke")?.click());
+
+			await flushUntil(() =>
+				(m.container.textContent ?? "").includes(
+					"Open wave is stale — Vault rebuild required",
+				),
+			);
+			expect(m.container.textContent).toContain("Wave: wave-2");
+			expect(m.container.textContent).toContain("Rebuild Vault");
+			expect(card.textContent).toContain("Vault rebuild required:");
+
+			const cardRebuildBtn = findBtn(card as never, "Rebuild Vault");
+			expect(cardRebuildBtn).toBeTruthy();
+			flushSync(() => cardRebuildBtn?.click());
+			await flushUntil(() => runPosts.length === 1);
+			expect(runPosts[0]).toContain("/projects/p-s3/runs");
+		} finally {
+			useProjectStore.setState({ vaultStatus: null, latestFreshness: null });
+			m.unmount();
+		}
+	});
 });

@@ -47,6 +47,7 @@ export function VaultModelPage() {
 	const setActiveStep6Run = useProjectStore((s) => s.setActiveStep6Run);
 	const setActiveRunPolicy = useProjectStore((s) => s.setActiveRunPolicy);
 	const setActiveProject = useProjectStore((s) => s.setActiveProject);
+	const refreshVaultStatus = useProjectStore((s) => s.refreshVaultStatus);
 	const bumpVisibilityRefresh = useProjectStore((s) => s.bumpVisibilityRefresh);
 	const announce = useProjectStore((s) => s.announce);
 
@@ -257,9 +258,10 @@ export function VaultModelPage() {
 			{isStale && (
 				<output className="banner banner-warn row-between">
 					<span>
-						<strong>Open wave is stale</strong> (
+						<strong>Open wave is stale — Vault rebuild required</strong> (
 						{(freshness?.stale_reasons ?? []).join(", ") || "upstream drift"}).
-						Inline rule waivers are disabled until you rebuild the Vault.
+						Decisions or inputs changed since the last build; inline rule
+						waivers are disabled until you rebuild the Vault.
 					</span>
 					<button
 						type="button"
@@ -344,6 +346,7 @@ export function VaultModelPage() {
 					onSubmitWaiver={async (req: WaiverSubmitReq) => {
 						await api.submitVaultWaiver(pid, req);
 						bumpVisibilityRefresh();
+						void refreshVaultStatus(pid);
 					}}
 					onAskAiRefactor={async (card) => {
 						setProblem(null);
@@ -403,7 +406,11 @@ export function VaultModelPage() {
 			</div>
 
 			{activeTab === "decisions" ? (
-				<VaultDecisionsTab projectId={pid} focusDecisionId={focusDecisionId} />
+				<VaultDecisionsTab
+					projectId={pid}
+					focusDecisionId={focusDecisionId}
+					onRebuildVault={() => void buildVault()}
+				/>
 			) : !proj.active_vault_ir_rev_id ? (
 				activeTab === "model" && hasPreviewableStep6Run && activeStep6Run ? (
 					<VaultRunPreviewView
@@ -498,6 +505,7 @@ export function VaultModelPage() {
 				onSaved={(updated) => {
 					setActiveProject(updated);
 					bumpVisibilityRefresh();
+					void refreshVaultStatus(pid);
 				}}
 			/>
 		</div>

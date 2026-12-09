@@ -22,6 +22,8 @@ export function CompileExportPage() {
 	const proj = useProjectStore((s) => s.activeProject);
 	const url = useProjectStore((s) => s.currentUrl);
 	const vaultIr = useProjectStore((s) => s.vaultIr);
+	const vaultStatus = useProjectStore((s) => s.vaultStatus);
+	const latestFreshness = useProjectStore((s) => s.latestFreshness);
 	const run6 = useProjectStore((s) => s.activeStep6Run);
 	const step6Rev = useProjectStore((s) => s.activeStep6OntologyRevId);
 	const superseded = useProjectStore((s) => s.supersededRunIds);
@@ -97,6 +99,10 @@ export function CompileExportPage() {
 		run6?.status === "FAILED" && !superseded.includes(run6.run_id);
 	const waveId = resolveCertifiedWaveId(proj, vaultIr, waves);
 	const verifyFailed = Boolean(waveId) && failedVerifyWave === waveId;
+	const staleVault = Boolean(
+		proj?.active_vault_ir_rev_id &&
+			(vaultStatus?.freshness ?? latestFreshness)?.is_stale,
+	);
 	const locked = !gate.unlocked || staleOnt || busy;
 
 	const manMap = new Map(manifests.map((m) => [m.target_id, m]));
@@ -220,7 +226,14 @@ export function CompileExportPage() {
 							msg: "Latest Stage 3 run failed.",
 							cta: "Return to Stage 3",
 						}
-					: null;
+					: staleVault
+						? {
+								cls: "callout-amber",
+								title: "Vault Rebuild Required:",
+								msg: "Modeling decisions or upstream inputs changed since the last build. Rebuild the Vault in Stage 3 before sealing or exporting.",
+								cta: "Rebuild in Stage 3 →",
+							}
+						: null;
 
 	return (
 		<div className="stack-md">
