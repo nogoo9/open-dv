@@ -12,6 +12,7 @@ const PEP440_CAPTURE_RE = /^v(\d+)\.(\d+)\.(\d+)(?:(a|b|rc)(\d+))?$/;
 const ALLOWED_REPO_DOCS = new Set([
 	"docs/guide/technical-whitepaper.md",
 	"docs/DV2_AGENT_REFERENCE_GUIDE.md",
+	"docs/ARCHITECTURE.md",
 ]);
 
 export interface CompiledBlogPost {

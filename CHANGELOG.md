@@ -4,13 +4,24 @@ All notable **application and platform code changes** to `open-dv` (`src/opendv/
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to Semantic Versioning / PEP-440 (`X.Y.Z` or prereleases `X.Y.ZaN`, `X.Y.ZbN`, `X.Y.ZrcN`).
 
-> **Scope Note:** Website-only updates (`apps/opendv-website/` — blog posts, tutorials, diagrams, copy) and pure documentation or agent-rule edits deploy continuously via GitHub Pages (`.github/workflows/pages.yml`) on push to `main`. They do **not** require a package version bump, a `CHANGELOG.md` release entry, or a git tag.
+> **Scope Note:** This changelog is strictly product-scoped (`src/opendv/`, `web/`, `schemas/v2/`, and runtime packaging). Website-only updates (`apps/opendv-website/`), test-suite refactors, documentation consolidation, and agent-rule updates are recorded separately in [`docs/ENGINEERING_CHANGELOG.md`](docs/ENGINEERING_CHANGELOG.md) and deploy continuously without a product bump or git tag.
 
 ## [Unreleased]
 
+## [2.1.0] - 2026-12-09
+
 ### Added
 
-- Vendor-neutral Data Vault 2.0 modeling skill (`.agents/skills/data-vault-2-modeling/`) and bundled public skill integration across wheel packaging (`opendv/skills/`), CLI (`opendv skills list|export`, `opendv model spec --part skill [--topic]`, `92` subcommands across `14` groups), read-only MCP resources (`opendv://skills/...`), `RemediationHint.skill_ref`, and bounded Mode-2 CEGAR repair-turn guidance (`<= 400` tokens on turns `k >= 2`).
+- **Stage 1 Multi-File Upload Queue, Local OCR & Catalog:** Bounded `Stage1JobManager` concurrent ingestion queue with store-owned project SSE (`/stage1/jobs/events`), eager local Tesseract OCR (`OcrPageReceipt`, retroactive `auto_approve_ocr`, and `/system/doctor` `parsing_capabilities`), server-paginated `/evidence/catalog` powering the two-tab `Sources (N)` and `Catalog (T tables · D docs)` UI, and bidirectional Stage 1 vs. Stage 2/3 `409 PROJECT_JOB_ACTIVE` mutual exclusion.
+- **Stage 2 Business Concepts Governance & Glossary Editor:** Lazy-loaded CodeMirror 6 YAML editor paired with a live CST-parsed side-by-side Glossary Visual Preview (`GlossaryVisualView`), `100%` column accountability commit gate (`ONT_EVO_CONTRACT_VIOLATION`) with four-state column exclusions, isolated tentative `r8` confirmation via `StagedCandidateSpec`, multi-run staged-op deduplication, focused concept graph inside Ontology Explorer, and live `DiscoveryProgressPayload` SSE telemetry.
+- **Stage 3 Live Modeling Visibility, Generalized Interrupts & Decisions:** Bounded `ModelingProgressPayload` live telemetry and collapsible `LiveModelingProgressPanel`, read-only `Z0–Z4` run preview (`GET /api/v1/projects/{project_id}/runs/{rid}/preview`, `run_draft_previews` table, `RUNTIME_USER_VERSION = 3`), unified `@ship-vault` + `V7` `HIGH_LOCK_IN` `ClarificationQuestion` interrupts (`max_interrupt_rounds` `0..4`, default `2`), persisted `ArtifactKind.MODELING_DECISION` (`Decisions` tab, Stage 4 rebuild cue UI, REST/CLI CRUD, sealed-wave `ACTIVE` pinning, and Wave `N+1` inheritance), and deterministic `V1–V6` vs. `V6b` gate-conflict attribution.
+- **Bundled Data Vault 2.0 Agent Skills & CLI/MCP Surface:** Vendor-neutral Data Vault 2.0 modeling skill (`.agents/skills/data-vault-2-modeling/`) and bundled public skill integration across wheel packaging (`opendv/skills/`), CLI (`opendv skills list|export`, `opendv model spec --part skill [--topic]`, `97` leaf subcommands across `14` top-level entries), read-only MCP resources (`opendv://skills/...`), `RemediationHint.skill_ref`, and bounded Mode-2 CEGAR repair-turn guidance (`<= 400` tokens on turns `k >= 2`).
+
+### Fixed
+
+- **Stage 2 Discovery-to-Commit Column Bindings (`#267`):** Format-agnostic `AP-12` enumeration guard with `ONT-AP-002` parity, deterministic business-key hold re-entry and LLM `AddConcept` binding backfill, compiled-draft `POST /ontology/accountability` preview matching commit gate semantics, and tabular non-BK manual bind + `user_excluded` controls.
+- **Stage 3 DV 2.0 Verifier & DuckDB Prover Parity (`#265`):** Resolved 9 DV 2.0 parity gaps across `hint_survey` `P4` ranking/deduplication, `DV-DYN-004` bitemporal CDC remediation, per-edge `DV-DYN-006`/`007` completeness reporting + Pass-2 RI superseding, `Alg A.4` `>= 5`-Hub sparse mega-link splits, `DV-AP-012` `MAS` exclusion, composite `driving_keys` `ESAT_INTERVALS` projection, shared `estimate_sat_write_amplification()`, `locks`/`physical_aliases` forwarding through `eval_gate.py`/`storage_svc.py`, and skill `antipattern-catalog.md` parity.
+- **Stage 3 SSE & Narrator Telemetry:** Fixed SSE `step6` reload hydration, post-hold/horizon/hint SSE reconnect, `run_id:seq` deduplication across runs, narrator stage label fallback, and sharded turn accounting.
 
 ## [2.0.0] - 2026-12-06
 

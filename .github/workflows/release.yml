@@ -50,6 +50,10 @@ jobs:
             echo "Tag $TAG does not match pyproject.toml version v${PY_VER}" >&2
             exit 1
           fi
+          {
+            echo "TAG=${TAG}"
+            echo "PY_VER=${PY_VER}"
+          } >> "$GITHUB_ENV"
 
       - name: Verify uv lockfile & install dev environment
         run: |
@@ -92,6 +96,8 @@ jobs:
           assert "opendv/agents/packs/dv2-modeling-guide.md" in names, "Missing dv2-modeling-guide.md in wheel"
           packs = [n for n in names if n.startswith("opendv/agents/packs/") and n.endswith("/SKILL.md")]
           assert len(packs) == 6, f"Expected 6 SKILL.md packs, got {len(packs)}: {packs}"
+          for skill in ("data-vault-2-modeling", "opendv-modeling", "opendv-grounding", "opendv-parsing"):
+              assert f"opendv/skills/{skill}/SKILL.md" in names, f"Missing opendv/skills/{skill}/SKILL.md in wheel"
           for rel in ("cli-spec.json", "error-codes.json", "openapi.json", "baseline-digests.json", "matchers/bm25_fibo_v1.json"):
               assert f"opendv/schemas/v2/{rel}" in names, f"Missing opendv/schemas/v2/{rel} in wheel"
           PY
@@ -108,16 +114,71 @@ jobs:
             export XDG_STATE_HOME="$WHEEL_CHECK/state"
             opendv --help >/dev/null
             opendv --json agents list | python -c "import json, sys; d = json.load(sys.stdin); assert d['ok'] is True and len(d['data']) == 6"
+            opendv --json skills list | python -c "import json, sys; d = json.load(sys.stdin); assert d['ok'] is True and len(d['data']) == 4"
             opendv --json model spec --part preferences | python -c "import json, sys; d = json.load(sys.stdin); assert d['ok'] is True and 'preferences' in d['data']"
             python -c "from pathlib import Path; import opendv; from opendv.grounding.providers.fibo import FiboKnowledgeSource; from opendv.grounding.providers.fibo.loader import FiboReferenceOntologyLoader; from opendv.grounding.providers.glossary import GlossaryKnowledgeSource; p = Path(opendv.__file__).parent; assert (p / 'api/static/index.html').is_file(); assert (p / 'grounding/kernel/iso_codes.json').is_file(); assert (p / 'grounding/providers/fibo/fibo-core-pack.json').is_file(); assert (p / 'grounding/providers/fibo/fibo_calibration.json').is_file(); assert (p / 'grounding/providers/glossary/example_glossary.yaml').is_file(); assert (p / 'schemas/v2/openapi.json').is_file(); assert FiboKnowledgeSource().calibration_params is not None; assert len(FiboReferenceOntologyLoader().search_candidates('Legal Entity', limit=1)) == 1; assert GlossaryKnowledgeSource().metadata.source_id == 'glossary'; print('WHEEL_OK')"
           )
           rm -rf "$WHEEL_CHECK"
+
+      - name: Extract product-scoped release notes from CHANGELOG.md
+        shell: bash
+        run: |
+          set -euo pipefail
+          NOTES_DIR="$RUNNER_TEMP/release-notes"
+          rm -rf "$NOTES_DIR" && mkdir -p "$NOTES_DIR"
+          python - <<'PY' > "$NOTES_DIR/release-notes.md"
+          import os
+          import re
+          from pathlib import Path
+
+          py_ver = os.environ["PY_VER"]
+          tag = os.environ["TAG"]
+          repo = os.environ["GITHUB_REPOSITORY"]
+          text = Path("CHANGELOG.md").read_text(encoding="utf-8")
+
+          heading_re = re.compile(
+              r"^## \[" + re.escape(py_ver) + r"\](?:\s+-\s+\d{4}-\d{2}-\d{2})?\s*$",
+              re.MULTILINE,
+          )
+          match = heading_re.search(text)
+          if match is None:
+              raise SystemExit(f"CHANGELOG.md missing section for version {py_ver}")
+
+          any_section_re = re.compile(r"^## \[([^\]]+)\].*$", re.MULTILINE)
+          next_match = any_section_re.search(text, match.end())
+          body = (
+              text[match.end() : next_match.start()]
+              if next_match is not None
+              else text[match.end() :]
+          ).strip()
+          if not body:
+              raise SystemExit(f"CHANGELOG.md section [{py_ver}] is empty")
+
+          lines = [body, "", "---", ""]
+          lines.append(
+              f"- **Engineering & Website Changelog:** [docs/ENGINEERING_CHANGELOG.md](https://github.com/{repo}/blob/{tag}/docs/ENGINEERING_CHANGELOG.md)"
+          )
+          if next_match is not None:
+              prev_ver = next_match.group(1)
+              if prev_ver != "Unreleased":
+                  lines.append(
+                      f"- **Full Changelog:** https://github.com/{repo}/compare/v{prev_ver}...{tag}"
+                  )
+          print("\n".join(lines))
+          PY
 
       - name: Upload built release distributions
         uses: actions/upload-artifact@v4
         with:
           name: release-dist
           path: ${{ runner.temp }}/release-dist
+          if-no-files-found: error
+
+      - name: Upload extracted release notes
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-notes
+          path: ${{ runner.temp }}/release-notes
           if-no-files-found: error
 
   publish-release:
@@ -132,6 +193,12 @@ jobs:
         with:
           name: release-dist
           path: release-dist
+
+      - name: Download extracted release notes
+        uses: actions/download-artifact@v4
+        with:
+          name: release-notes
+          path: release-notes
 
       - name: Create GitHub Release (idempotent)
         env:
@@ -150,5 +217,5 @@ jobs:
           fi
           gh release create "$TAG" release-dist/* \
             --verify-tag \
-            --generate-notes \
+            --notes-file release-notes/release-notes.md \
             "${EXTRA_FLAGS[@]}"

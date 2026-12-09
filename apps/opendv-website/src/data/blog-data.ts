@@ -17,7 +17,8 @@ export type BlogSource =
 			readonly kind: "repo-doc";
 			readonly repoRelPath:
 				| "docs/guide/technical-whitepaper.md"
-				| "docs/DV2_AGENT_REFERENCE_GUIDE.md";
+				| "docs/DV2_AGENT_REFERENCE_GUIDE.md"
+				| "docs/ARCHITECTURE.md";
 	  };
 
 export type BlogLifecycleMeta =
@@ -214,6 +215,35 @@ export const BLOG_POSTS: readonly BlogPostEntry[] = [
 		source: {
 			kind: "repo-doc",
 			repoRelPath: "docs/DV2_AGENT_REFERENCE_GUIDE.md",
+		},
+		lifecycle: "evergreen",
+		ogImage: "/screenshots/stage-3-vault-proof.webp",
+	},
+	{
+		slug: "v2-1-0-release",
+		title:
+			"Open-DV v2.1.0: Stage 1–3 Governance, Live Telemetry, and Bundled Agent Skills",
+		summary:
+			"Stage 1 async upload and OCR queue, Stage 2 100% column accountability and side-by-side glossary editor, Stage 3 live telemetry and persisted Decisions, and 4 wheel-bundled skills.",
+		publishedAt: "2026-12-09",
+		author: "Eterna2",
+		category: "Releases",
+		source: { kind: "local" },
+		lifecycle: "point-in-time",
+		openDvVersion: "v2.1.0",
+		ogImage: "/video/opendv-intro-poster.webp",
+	},
+	{
+		slug: "architecture",
+		title: "Open-DV Current System Architecture",
+		summary:
+			"Live CI-verified architectural overview: System Snapshot metrics, 5-layer downward DAG, 4-Stage Workbench-to-Steps-1–7 mapping, split SQLite stores, and 4 adoption surfaces.",
+		publishedAt: "2026-12-09",
+		author: "Eterna2",
+		category: "Resources",
+		source: {
+			kind: "repo-doc",
+			repoRelPath: "docs/ARCHITECTURE.md",
 		},
 		lifecycle: "evergreen",
 		ogImage: "/screenshots/stage-3-vault-proof.webp",

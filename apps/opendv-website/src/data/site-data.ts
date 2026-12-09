@@ -109,7 +109,7 @@ export const WHATS_NEW_CARDS: readonly WhatsNewCard[] = [
 		title: "What's New in v2.1.0",
 		summary:
 			"Stage 1 async upload & OCR queue, Stage 2 100% column accountability, Stage 3 live progress & Decisions, and bundled agent skills.",
-		href: "/blog/",
+		href: "/blog/v2-1-0-release/",
 		ctaLabel: "Read Release Notes →",
 	},
 	{
@@ -118,7 +118,7 @@ export const WHATS_NEW_CARDS: readonly WhatsNewCard[] = [
 		title: "Current System Architecture",
 		summary:
 			"5-layer Python core, 4-stage Workbench-to-pipeline mapping, 97 CLI subcommands across 14 entries, and Data Vault 2.0 invariants.",
-		href: "/blog/dv2-agent-reference-guide/",
+		href: "/blog/architecture/",
 		ctaLabel: "Explore Architecture & Guide →",
 	},
 	{

@@ -41,6 +41,6 @@ describe("Open-DV multi-part blog series invariants", () => {
 		expect(m2?.ast.hasYoutubeEmbeds).toBe(false);
 		expect(m3?.ast.hasYoutubeEmbeds).toBe(true);
 		expect([m1, m2, m3].every((p) => p?.ast.hasMermaid === false)).toBe(true);
-		expect(BLOG_POSTS).toHaveLength(10);
+		expect(BLOG_POSTS).toHaveLength(12);
 	});
 });

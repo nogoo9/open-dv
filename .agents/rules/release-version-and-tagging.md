@@ -25,13 +25,15 @@ Keep every version surface in lockstep so [`tests/docs/test_version_parity.py`](
 2. **`src/opendv/__init__.py`:** Update `__version__` (`src/opendv/cli/export_contracts.py` imports `CLI_SPEC_VERSION` directly from `opendv.__version__`, and `apps/opendv-website/src/lib/version.ts` reads `[project].version` dynamically from `pyproject.toml`).
 3. **`web/package.json`:** Update `"version"` to match `[project].version`.
 4. **`README.md`:** Update the trailing `(`X.Y.Z`)` on line 1 to match `[project].version`.
-5. **`CHANGELOG.md`:** Move accumulated items from `## [Unreleased]` under a new `## [X.Y.Z] - YYYY-MM-DD` heading following [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) format (verified by [`tests/docs/test_version_parity.py`](../../tests/docs/test_version_parity.py)), leaving an empty `## [Unreleased]` heading for the next cycle.
-6. **Regenerate lockfiles and exported contracts:**
+5. **`docs/ARCHITECTURE.md`:** Update `Version` in the System Snapshot table to match `[project].version` (`tests/docs/test_architecture_doc_sync.py`).
+6. **`CHANGELOG.md` & `docs/ENGINEERING_CHANGELOG.md` (Dual Changelogs):** Move accumulated product items from `## [Unreleased]` under a new `## [X.Y.Z] - YYYY-MM-DD` heading in [`CHANGELOG.md`](../../CHANGELOG.md) following [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) format (verified by [`tests/docs/test_version_parity.py`](../../tests/docs/test_version_parity.py)), leaving an empty `## [Unreleased]` heading for the next cycle. Keep `CHANGELOG.md` strictly product-scoped (`src/opendv/`, `web/`, `schemas/v2/`, packaging), and record non-product engineering milestones (website, tests, docs, agent rules, CI) in [`docs/ENGINEERING_CHANGELOG.md`](../../docs/ENGINEERING_CHANGELOG.md).
+7. **Regenerate lockfiles and exported contracts:**
    - `uv lock`
    - `uv run python -m opendv.cli.export_contracts`
    - `uv run python scripts/generate_cli_reference.py`
-7. **Optional Release Announcement Blog Post:**
+8. **Optional Release Announcement Blog Post & `vX.Y.Z` Release Notes Extraction:**
    - Add a `category: "Releases"` (`lifecycle: "point-in-time"`) post under `apps/opendv-website/content/blog/<slug>.md` and register it in `apps/opendv-website/src/data/blog-data.ts` with `openDvVersion: "vX.Y.Z"` (must match PEP-440 tag format and satisfy `<= resolveOpenDvVersion()`).
+   - `.github/workflows/release.yml` extracts the matching `## [X.Y.Z]` section verbatim from [`CHANGELOG.md`](../../CHANGELOG.md) into the `release-notes` artifact (appending compare and `docs/ENGINEERING_CHANGELOG.md` links) so non-product commits never leak into the GitHub Release body.
 
 ## 3. Pre-Merge Verification
 

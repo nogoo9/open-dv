@@ -143,8 +143,12 @@ describe("Open-DV Engineering Blog libraries", () => {
 	});
 
 	test("version.ts & blog-loader enforce TOML bounds, PEP-440 ordering, and validation", () => {
+		const rawToml = readFileSync(join(REPO_ROOT, "pyproject.toml"), "utf-8");
+		const verMatch = /^version\s*=\s*"([^"]+)"/m.exec(rawToml);
+		expect(verMatch).not.toBeNull();
+		const expectedVer = `v${verMatch?.[1] ?? ""}`;
 		const ver = resolveOpenDvVersion();
-		expect(ver).toBe("v2.0.0");
+		expect(ver).toBe(expectedVer);
 		expect(SITE_META.version).toBe(ver);
 		expect(parsePep440Tuple("v2.1.0rc1")).toEqual([2, 1, 0, 2, 1]);
 		expect(comparePep440("v2.1.0a1", "v2.1.0rc1")).toBeLessThan(0);

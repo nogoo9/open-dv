@@ -3,6 +3,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { QUICKSTART_MODES, WHATS_NEW_CARDS } from "../src/data/site-data";
 import { withBase } from "../src/lib/base-path";
+import { loadPublishedBlogPosts } from "../src/lib/blog-loader";
 import { HomePage } from "../src/pages/HomePage";
 
 describe("Open-DV HomePage splash architecture", () => {
@@ -58,5 +59,25 @@ describe("Open-DV HomePage splash architecture", () => {
 		expect(html).toContain(
 			"uv run opendv skills export --skill data-vault-2-modeling --target agents",
 		);
+	});
+
+	test("compiles v2.1.0 release post and living architecture Resource and links them from #whats-new", () => {
+		expect(WHATS_NEW_CARDS.map((c) => c.href)).toEqual([
+			"/blog/v2-1-0-release/",
+			"/blog/architecture/",
+			"/blog/agentic-modeling-context-and-synthesis/",
+		]);
+
+		const posts = loadPublishedBlogPosts();
+		const rel = posts.find((p) => p.entry.slug === "v2-1-0-release");
+		const arch = posts.find((p) => p.entry.slug === "architecture");
+		expect(rel?.entry.category).toBe("Releases");
+		expect(
+			rel?.entry.lifecycle === "point-in-time"
+				? rel.entry.openDvVersion
+				: undefined,
+		).toBe("v2.1.0");
+		expect(arch?.entry.category).toBe("Resources");
+		expect(arch?.ast.hasMermaid).toBe(true);
 	});
 });
