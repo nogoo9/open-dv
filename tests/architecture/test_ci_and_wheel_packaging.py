@@ -212,6 +212,11 @@ def test_release_workflow_pypi_oidc_and_packaging() -> None:
     joined_build = "\n".join(build_runs)
     assert "CHANGELOG.md" in joined_build and "release-notes.md" in joined_build
 
+    release_job = parsed["jobs"]["publish-release"]
+    release_step = release_job["steps"][-1]
+    assert release_step["env"]["GH_REPO"] == "${{ github.repository }}"
+    assert '--repo "${GITHUB_REPOSITORY}"' in str(release_step["run"])
+
     pypi_job = parsed["jobs"]["publish-pypi"]
     assert pypi_job["environment"]["name"] == "pypi"
     assert pypi_job["permissions"]["id-token"] == "write"
