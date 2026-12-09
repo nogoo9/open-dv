@@ -13,6 +13,7 @@ import yaml
 from tests.architecture.conftest import REPO_ROOT
 
 CI_YML_PATH = REPO_ROOT / ".github" / "workflows" / "ci.yml"
+CODEQL_YML_PATH = REPO_ROOT / ".github" / "workflows" / "codeql.yml"
 RELEASE_YML_PATH = REPO_ROOT / ".github" / "workflows" / "workflow.yml"
 LEGACY_RELEASE_YML_PATH = REPO_ROOT / ".github" / "workflows" / "release.yml"
 PAGES_YML_PATH = REPO_ROOT / ".github" / "workflows" / "pages.yml"
@@ -54,6 +55,9 @@ def test_ci_workflow_dual_os_and_zero_skip_gates() -> None:
     assert CI_YML_PATH.is_file(), f"Missing {CI_YML_PATH}"
     raw_ci = CI_YML_PATH.read_text(encoding="utf-8")
     parsed: dict[str, Any] = yaml.safe_load(raw_ci)
+
+    on_cfg = parsed.get("on") or parsed.get(True)
+    assert "workflow_call" in on_cfg, "ci.yml must support workflow_call for release gating"
 
     job = parsed["jobs"]["validate-v2"]
     matrix_os = job["strategy"]["matrix"]["os"]
@@ -128,6 +132,8 @@ def test_pyproject_wheel_packaging_configuration() -> None:
 
     assert data["project"]["name"] == "open-dv-py"
     assert data["project"]["scripts"]["opendv"] == "opendv.cli.main:main"
+    assert "Development Status :: 4 - Beta" in data["project"]["classifiers"]
+    assert "Development Status :: 5 - Production/Stable" not in data["project"]["classifiers"]
     assert "dev" in data["dependency-groups"]
     assert "dev" not in data["project"].get("optional-dependencies", {})
 
@@ -157,6 +163,8 @@ def test_pyproject_wheel_packaging_configuration() -> None:
     assert {"src/opendv/api/static/**", "src/opendv/_tiktoken_data/**"} <= set(sdist_cfg["artifacts"])
 
     # Confirm tracked non-generated package inputs exist on disk
+    gitattributes_text = (REPO_ROOT / ".gitattributes").read_text(encoding="utf-8")
+    assert "src/opendv/_tiktoken_data/** binary" in gitattributes_text
     assert (
         SRC_OPENDV_DIR / "_tiktoken_data" / "9b5ad71b2ce5302211f9c61530b329a4922fc6a4"
     ).is_file()
@@ -182,14 +190,28 @@ def test_pyproject_wheel_packaging_configuration() -> None:
 def test_release_workflow_pypi_oidc_and_packaging() -> None:
     """Assert `.github/workflows/workflow.yml` builds web+wheel+sdist and publishes to PyPI via OIDC."""
     assert RELEASE_YML_PATH.is_file(), f"Missing {RELEASE_YML_PATH}"
+    assert CODEQL_YML_PATH.is_file(), f"Missing {CODEQL_YML_PATH}"
     assert not LEGACY_RELEASE_YML_PATH.exists(), f"Remove legacy {LEGACY_RELEASE_YML_PATH}"
+
+    codeql_parsed: dict[str, Any] = yaml.safe_load(CODEQL_YML_PATH.read_text(encoding="utf-8"))
+    codeql_on = codeql_parsed.get("on") or codeql_parsed.get(True)
+    assert "workflow_call" in codeql_on, "codeql.yml must support workflow_call for release gating"
 
     raw_rel = RELEASE_YML_PATH.read_text(encoding="utf-8")
     parsed: dict[str, Any] = yaml.safe_load(raw_rel)
     on_cfg = parsed.get("on") or parsed.get(True)
+    assert set(on_cfg.keys()) == {"push"}
+    assert set(on_cfg["push"].keys()) == {"tags"}
     assert on_cfg["push"]["tags"] == ["v*"]
 
-    build_job = parsed["jobs"]["verify-and-build"]
+    jobs = parsed["jobs"]
+    assert jobs["ci-gate"]["uses"] == "./.github/workflows/ci.yml"
+    assert jobs["ci-gate"]["needs"] == "validate-tag"
+    assert jobs["codeql-gate"]["uses"] == "./.github/workflows/codeql.yml"
+    assert jobs["codeql-gate"]["needs"] == "validate-tag"
+
+    build_job = jobs["verify-and-build"]
+    assert {"validate-tag", "ci-gate", "codeql-gate"} <= set(build_job["needs"])
     build_runs = [str(step.get("run", "")) for step in build_job["steps"]]
     web_idx = next(i for i, cmd in enumerate(build_runs) if "bun run --cwd web build" in cmd)
     pkg_idx = next(i for i, cmd in enumerate(build_runs) if "uv build" in cmd)
@@ -212,12 +234,22 @@ def test_release_workflow_pypi_oidc_and_packaging() -> None:
     joined_build = "\n".join(build_runs)
     assert "CHANGELOG.md" in joined_build and "release-notes.md" in joined_build
 
-    release_job = parsed["jobs"]["publish-release"]
+    release_job = jobs["publish-release"]
+    assert {"validate-tag", "ci-gate", "codeql-gate", "verify-and-build"} <= set(
+        release_job["needs"]
+    )
     release_step = release_job["steps"][-1]
     assert release_step["env"]["GH_REPO"] == "${{ github.repository }}"
     assert '--repo "${GITHUB_REPOSITORY}"' in str(release_step["run"])
 
-    pypi_job = parsed["jobs"]["publish-pypi"]
+    pypi_job = jobs["publish-pypi"]
+    assert {
+        "validate-tag",
+        "ci-gate",
+        "codeql-gate",
+        "verify-and-build",
+        "publish-release",
+    } <= set(pypi_job["needs"])
     assert pypi_job["environment"]["name"] == "pypi"
     assert pypi_job["permissions"]["id-token"] == "write"
     uses_steps = [str(step.get("uses", "")) for step in pypi_job["steps"]]

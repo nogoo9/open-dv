@@ -11,8 +11,79 @@ on:
 permissions: {}
 
 jobs:
+  validate-tag:
+    name: Validate Explicit Release Tag & Version Parity
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout tagged commit
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Validate PEP-440 tag, pyproject.toml version & CHANGELOG.md section
+        shell: bash
+        run: |
+          set -euo pipefail
+          TAG="${GITHUB_REF_NAME}"
+          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+((a|b|rc)[0-9]+)?$ ]]; then
+            echo "Invalid PEP-440 release tag: $TAG" >&2
+            exit 1
+          fi
+          python - "$TAG" <<'PY'
+          import re
+          import sys
+          import tomllib
+          from pathlib import Path
+
+          tag = sys.argv[1]
+          py_ver = tomllib.loads(Path("pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
+          if tag != f"v{py_ver}":
+              raise SystemExit(f"Tag {tag} does not match pyproject.toml version v{py_ver}")
+
+          text = Path("CHANGELOG.md").read_text(encoding="utf-8")
+          heading_re = re.compile(
+              r"^## \[" + re.escape(py_ver) + r"\](?:\s+-\s+\d{4}-\d{2}-\d{2})?\s*$",
+              re.MULTILINE,
+          )
+          match = heading_re.search(text)
+          if match is None:
+              raise SystemExit(f"CHANGELOG.md missing section for version {py_ver}")
+          any_section_re = re.compile(r"^## \[([^\]]+)\].*$", re.MULTILINE)
+          next_match = any_section_re.search(text, match.end())
+          body = (
+              text[match.end() : next_match.start()]
+              if next_match is not None
+              else text[match.end() :]
+          ).strip()
+          if not body:
+              raise SystemExit(f"CHANGELOG.md section [{py_ver}] is empty")
+          print(f"Validated tag={tag} version={py_ver} against pyproject.toml and CHANGELOG.md")
+          PY
+
+  ci-gate:
+    name: Full CI Gate (Semgrep + Dual-OS)
+    needs: validate-tag
+    uses: ./.github/workflows/ci.yml
+    permissions:
+      contents: read
+
+  codeql-gate:
+    name: CodeQL Security Gate
+    needs: validate-tag
+    uses: ./.github/workflows/codeql.yml
+    permissions:
+      actions: read
+      contents: read
+      security-events: write
+
   verify-and-build:
     name: Verify Release & Build Wheel/SDist
+    needs: [validate-tag, ci-gate, codeql-gate]
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -290,7 +361,7 @@ jobs:
 
   publish-release:
     name: Publish GitHub Release
-    needs: verify-and-build
+    needs: [validate-tag, ci-gate, codeql-gate, verify-and-build]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -331,7 +402,7 @@ jobs:
 
   publish-pypi:
     name: Publish open-dv-py to PyPI
-    needs: [verify-and-build, publish-release]
+    needs: [validate-tag, ci-gate, codeql-gate, verify-and-build, publish-release]
     runs-on: ubuntu-latest
     environment:
       name: pypi

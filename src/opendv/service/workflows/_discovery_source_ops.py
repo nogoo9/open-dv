@@ -8,6 +8,7 @@ import uuid
 from collections.abc import Callable
 from pathlib import Path
 
+from opendv.models._security_guards import validate_containment
 from opendv.models.document_ir import SourceBlob
 from opendv.models.errors import ErrorCode, OpenDVError
 from opendv.models.project import RevisionMetadata
@@ -442,9 +443,12 @@ def reattach_source_op(
             )
         else:
             assert raw_bytes is not None
-            safe_name = Path(src.uri_or_filename).name or f"{source_id}.{kind}"
+            raw_name = Path(src.uri_or_filename).name
+            safe_name = (
+                raw_name if raw_name not in ("", ".", "..") else f"{source_id}.{kind}"
+            )
             with tempfile.TemporaryDirectory() as tmpdir:
-                tmp_file = Path(tmpdir) / safe_name
+                tmp_file = validate_containment(Path(tmpdir), Path(tmpdir) / safe_name)
                 tmp_file.write_bytes(raw_bytes)
                 new_profile, proving_batch = profile_structured_with_proving(
                     secret_store,

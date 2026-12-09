@@ -22,3 +22,6 @@ apps/opendv-website/**/*.css text eol=lf
 # Byte-exact public corpus fixtures verified by SHA-256 against MANIFEST.json
 tests/parsing/fixtures_public/*.md binary
 tests/parsing/fixtures_public/*.txt binary
+
+# Byte-exact bundled tiktoken BPE vocabulary verified by SHA-256
+src/opendv/_tiktoken_data/** binary

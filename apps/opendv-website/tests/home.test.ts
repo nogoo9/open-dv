@@ -4,6 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { QUICKSTART_MODES, WHATS_NEW_CARDS } from "../src/data/site-data";
 import { withBase } from "../src/lib/base-path";
 import { loadPublishedBlogPosts } from "../src/lib/blog-loader";
+import { rewriteRepoDocHref } from "../src/lib/repo-doc-helpers";
 import { resolveOpenDvVersion } from "../src/lib/version";
 import { HomePage } from "../src/pages/HomePage";
 
@@ -80,5 +81,18 @@ describe("Open-DV HomePage splash architecture", () => {
 		).toBe(resolveOpenDvVersion());
 		expect(arch?.entry.category).toBe("Resources");
 		expect(arch?.ast.hasMermaid).toBe(true);
+	});
+
+	test("rewriteRepoDocHref rejects dangerous URL schemes including vbscript:", () => {
+		for (const bad of [
+			"javascript:alert(1)",
+			"vbscript:msgbox(1)",
+			"data:text/html,<script>",
+			"file:///etc/passwd",
+		]) {
+			expect(() =>
+				rewriteRepoDocHref(bad, "README.md", new Map(), new Set()),
+			).toThrow("Disallowed link target");
+		}
 	});
 });

@@ -13,7 +13,7 @@ license = { text = "Apache-2.0" }
 authors = [{ name = "Eterna2" }]
 keywords = ["data-vault", "data-vault-2", "duckdb", "sql", "ontology", "modeling", "mcp"]
 classifiers = [
-    "Development Status :: 5 - Production/Stable",
+    "Development Status :: 4 - Beta",
     "Intended Audience :: Developers",
     "License :: OSI Approved :: Apache Software License",
     "Programming Language :: Python :: 3",

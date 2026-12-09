@@ -52,6 +52,7 @@ export function rewriteRepoDocHref(
 		!trimmed ||
 		trimmed.startsWith("//") ||
 		lower.startsWith("javascript:") ||
+		lower.startsWith("vbscript:") ||
 		lower.startsWith("data:") ||
 		lower.startsWith("file:")
 	) {
