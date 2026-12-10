@@ -1,8 +1,16 @@
 # Open-DV v2.1.0 Release Notes
 
-Open-DV `v2.1.0` adds Workbench Stage 1–3 governance controls, live modeling progress visibility, bundled Data Vault 2.0 agent skills, and verified parity fixes across the modeling engine and DuckDB prover.
+Open-DV `v2.1.0` (`v2.1.0rc2`) adds structured-anchored unstructured document enrichment with unified Layer-2 Gate `V4` verification, Workbench Stage 1–3 governance controls, live modeling progress visibility, bundled Data Vault 2.0 agent skills, and verified parity fixes across the modeling engine and DuckDB prover.
 
 ## Highlights
+
+### Structured-Anchored Unstructured Enrichment & Unified Gate `V4`
+
+Unstructured PDFs, `.docx` specs, and Markdown notes now anchor directly onto profiled database catalogs (`ClusterAnchorInventory` + 4-signal `DocumentBlockIndex` over intact `ParsedDocumentIR` blocks):
+
+- **Cryptic Column, Key-Rule & Relationship Enrichment:** Surfaces attribute descriptions, `synonyms`, `ConceptAttribute`/`OntologyRelationship`/`OntologyEnumeration` citations, hidden cross-table relationships, Tier-1 `KeyAuthorityPattern` hierarchies, wide-table Hub splits, and compact citation-stripped `_compact_ont()` handoffs to Stage 3 (`@ship-vault`).
+- **Unified Layer-2 Gate `V4` & Mode-1 Zero-LLM Support:** `src/opendv/verifier/_citation_verify.py` enforces PDF newline/hyphen snap-back, `block.spans` narrowing, `approved_scan_pages` OCR gating, and PII overlap rejection across CLI, Stage 2, and Stage 3 (`--profile --doc` on `ontology ground` plus `--enrichment-deltas` on `ontology project`).
+- **Steward Control Tiers & Multi-Wave Safety:** `--steward-control structural|all|off` (default `structural`) partitions Step-5 deltas by risk without double-gating, hard-blocks agent `is_pii=False` downgrades, and converts Wave `N+1` `is_pii=True` lock collisions into Steward advisories.
 
 ### Stage 1 Multi-File Upload Queue, Local OCR & Catalog
 

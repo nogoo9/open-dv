@@ -2,6 +2,15 @@
 
 Non-product engineering milestones for `open-dv` (`apps/opendv-website/`, `tests/`, `docs/`, `.agents/`, and CI/CD workflows). Product and runtime code changes live in [`CHANGELOG.md`](../CHANGELOG.md).
 
+## [v2.1.0rc2] - 2026-12-10
+
+### Website (`apps/opendv-website/`)
+- Updated [Building Shared Ontologies from Unstructured Documents](../apps/opendv-website/content/blog/ontology-unstructured-data.md), [Unifying Structured and Unstructured Data into One Shared Ontology](../apps/opendv-website/content/blog/ontology-unification.md), [Open-DV v2.1.0 Release Notes](../apps/opendv-website/content/blog/v2-1-0-release.md), and [`blog-data.ts`](../apps/opendv-website/src/data/blog-data.ts) (`openDvVersion: "v2.1.0rc2"`) to document structured-anchored block retrieval, `--steward-control` tiers, unified Layer-2 Gate `V4`, Mode-1 `--profile --doc` / `--enrichment-deltas`, and citation-stripped `_compact_ont()` Stage-3 handoffs.
+
+### Documentation, Skills & Tests
+- Added [`docs/designs/structured-anchored-unstructured-enrichment.md`](designs/structured-anchored-unstructured-enrichment.md) (`ALL_DESIGN_DOCS`, `SITEMAP.md`), updated grounding docs and [`docs/16-cli-reference.md`](16-cli-reference.md), and synced version references (`pyproject.toml`, `src/opendv/__init__.py`, `web/package.json`, `README.md`, `docs/ARCHITECTURE.md`) to `2.1.0rc2`.
+- Consolidated live E2E verification into [`tests/live/test_live_structured_anchored_enrichment.py`](../tests/live/test_live_structured_anchored_enrichment.py) (`@pytest.mark.live_provider` + `@pytest.mark.live_e2e`) paired with the cryptic 4-table `am_enrichment_benchmark` fixture, and eliminated internal mocks (`Guard 5`) in `tests/api/test_enrichment_api.py` and `tests/cli/test_enrichment_cli.py`.
+
 ## [v2.1.0 Window] - 2026-12-09
 
 ### Documentation & Architecture

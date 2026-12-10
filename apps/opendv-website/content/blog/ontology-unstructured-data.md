@@ -2,7 +2,7 @@
 
 Structured schemas record what is stored in database tables today, but key business semantics—eligibility thresholds, collateral haircut schedules, key authority hierarchies, and regulatory definitions—often live only in PDFs, `.docx` specifications, and Markdown policy notes. Treating documents as unstructured prose that gets pasted straight into an LLM prompt breaks three invariants simultaneously: PII leaks onto the wire, citation offsets drift whenever text is redacted in place, and every downstream Data Vault verification gate loses cryptographic provenance.
 
-`open-dv` V2 solves this with two decoupled layers: **Layer-2 parsing (`src/opendv/parsing/`)** builds an immutable raw intermediate representation (`ParsedDocumentIR`), and **Layer-2a Module 1B (`src/opendv/grounding/unstructured/`)** deterministically extracts mentions, embedded tables, and PII-safe citations before Step 4 agents touch a page.
+`open-dv` V2 solves this with two decoupled layers: **Layer-2 parsing (`src/opendv/parsing/`)** builds an immutable raw intermediate representation (`ParsedDocumentIR`), and **Layer-2a unstructured grounding (`src/opendv/grounding/unstructured/`)** pairs deterministic bottom-up extraction (`Module 1B`) with **structured-anchored block retrieval** (`_anchors.py`, `_retriever.py`) so attached policies enrich database tables safely before Step 4 or Stage 3 touches a page.
 
 ## Local Parsing Formats and Immutable Raw Pages
 
@@ -38,19 +38,23 @@ Because redacting raw page text in place would invalidate character offsets for 
 
 In addition, text normalization decodes HTML entities and strips zero-width characters *before* PII scanning (`sanitize_untrusted_text`), and executes span masking *before* prompt truncation so sensitive tokens are never sliced across chunk boundaries.
 
-## Module 1B: Synchronous Mention and Table Grounding
+## Bottom-Up Extraction and Structured-Anchored Block Retrieval
 
-Once `ParsingService` produces `ParsedDocumentIR`, Layer-2a Module 1B (`grounding/unstructured/extract.py` and `engine.py`) extracts up to `200` candidate mentions (`<= 40` per page) and `50` embedded `DocumentBlock(kind="table")` blocks deterministically with zero `opendv.parsing` or LLM imports:
+Once `ParsingService` produces `ParsedDocumentIR`, Layer-2a (`src/opendv/grounding/unstructured/`) serves two complementary paths with zero `opendv.parsing` or internal LLM imports:
 
-1. **Non-Boilerplate Structural Headings:** Headings outside generic stop-lists (`Introduction`, `Scope`, `Table of Contents`, `Appendix`) enter with `is_structural_anchor = True`.
-2. **Definition Clauses & Acronyms:** Sentences matching `"<Subject> is defined as ..."`, `"<Term> (ABBR)"`, or leading bold definition phrases qualify as single-occurrence (`1x`) policy anchors.
-3. **Vocabulary N-Grams & Embedded Tables:** Exact `1..4`-token matches against `KnowledgeSource.vocabulary_terms()` (composed over committed concepts, glossary terms, and FIBO) plus caption/header pairs on embedded PDF/DOCX tables—strictly leaving `table_bindings = []` so document tables never masquerade as physical SQL tables (`DV-COL-001`).
+1. **Bottom-Up Document Grounding (`Module 1B`, `extract.py` / `engine.py`):** Extracts up to `200` candidate mentions (`<= 40` per page) and `50` embedded `DocumentBlock(kind="table")` blocks for standalone `SCEN-04` policy concepts—capturing non-boilerplate headings (`is_structural_anchor = True`), `"<Subject> is defined as ..."` clauses, acronym definitions (`"<Term> (ABBR)"`), and `1..4`-token vocabulary n-grams against `KnowledgeSource.vocabulary_terms()` while strictly leaving `table_bindings = []` (`DV-COL-001`).
+2. **Structured-Anchored 4-Signal Retrieval (`_anchors.py` & `_retriever.py`):** When structured tables are present—either via `opendv ontology ground --profile profile_bundle.json --doc ...` in Mode 1 or Step-4 `ground_documents(cluster_id=..., table_ids=...)` in Mode 2—Open-DV builds a cached `DocumentBlockIndex` over **intact structural `DocumentBlock`s** (`heading`, `paragraph`, `list`, `table`) instead of fixed sliding character chunks, then queries them using four structured signals from `ClusterAnchorInventory`:
+   - **Table, Column & Cryptic Stem Signals:** Splits physical names (`c_int_tco2`, `hc_bps`, `f_cik`) via `split_identifier_tokens()` and expands common DDL stems (`bps`, `tco2`, `cik`, `lei`, `isin`, `cusip`, `nav`).
+   - **Safe Non-PII Enum Sample Literals & Comments:** Anchors retrieval on validated low-cardinality column codes (`HARD_BREACH`, `CLIMATE_TRANSITION`) plus sidecar data-dictionary and SQL catalog comments.
+   - **Explicit Structural Blind Spots (`BlindSpotSignal`):** Targets wide tables (`>= 10` columns), FK-less disconnected tables, competing business keys, and coded columns, paired with compact `CrossClusterTableStub` names.
+   - **Bounded Safe Egress (`<= 48 KiB`):** Packages ranked blocks up to `ENRICHMENT_PACKET_MAX_BYTES = 49,152` inside fenced `<untrusted_document_evidence>` blocks with `approved_scan_pages` OCR gating enforced in both Mode 1 and Mode 2.
 
-## Citation Shrink Rule and Evidence Scoring
+## Citation Shrink Rule and Unified Layer-2 Gate `V4`
 
-Module 1B resolves each surviving mention into a `DocumentCitationRef` pointing to raw `PageSlice.canonical_text`:
+Rather than duplicating fragile string checks per consumer, Mode-1 CLI (`ontology project`), Stage 2 commits, and Stage 3 (`Gate V4`) share one pure Layer-2 citation verifier (`src/opendv/verifier/_citation_verify.py`) backed by Module 1B's PII shrink rule:
 
 - **PII Shrink Rule:** Around `[q_start, q_end)` (`<= 240` chars expanded to sentence boundaries), `extract.py` runs `find_pii_spans(norm_page, include_redacted_leaks=True)`. Any mention whose core `surface_form` intersects a PII span is discarded outright; if PII falls inside outer sentence padding, the quote window shrinks past the token boundary while preserving at least `max(len(surface_form), 12)` characters.
-- **Document Calibration (`DocumentCalibrationParams`):** Document evidence intentionally avoids Module 1A's tabular `n_eff` and `shape_range` weights. Instead, `engine.py` combines lexical match (`w_lex = 0.65`), local context token Jaccard against definitions (`w_ctx = 0.15`), distinct-section corroboration (`w_corr = 0.10`), and score margin over competing labels (`w_margin = 0.10`)—requiring `point >= 0.65` and `lower >= 0.45` for `MATCHED` while admitting `1x` structurally anchored policy concepts (`SCEN-04`) whenever `is_structural_anchor = True`.
+- **Unified Span Snap & Privacy Checks (`_citation_verify.py`):** Resolves `(doc_id, page_number, block_id, verbatim_quote)` back to exact canonical `(char_start, char_end, occurrence, content_sha256)` on unmodified `PageSlice.canonical_text`—narrowing inside `block.spans`, snapping across PDF line wraps and hyphenation breaks, and rejecting any overlap with raw PII or `<MASKED_PII>` across concepts, `ConceptAttribute`s, `OntologyRelationship`s, and `OntologyEnumeration`s.
+- **Document Calibration (`DocumentCalibrationParams`):** Standalone Module 1B scoring combines lexical match (`w_lex = 0.65`), local context Jaccard (`w_ctx = 0.15`), section corroboration (`w_corr = 0.10`), and score margin (`w_margin = 0.10`)—requiring `point >= 0.65` and `lower >= 0.45` for `MATCHED` while admitting `1x` structurally anchored policy concepts (`SCEN-04`) whenever `is_structural_anchor = True`.
 
-Next, [Part 3 of this series](/blog/ontology-unification/) examines how Step 4 unifies Module 1A tabular groundings and Module 1B document claims through `OverlayKnowledgeSource`, reconciles cross-modal conflicts, and feeds Data Vault 2.0 synthesis and Day-2 multi-wave evolution.
+Next, [Part 3 of this series](/blog/ontology-unification/) examines how Step 4 and Mode 1 unify tabular schemas and document enrichments under `OverlayKnowledgeSource`, single-pass `--steward-control` governance, and citation-stripped Stage-3 Data Vault 2.0 modeling.

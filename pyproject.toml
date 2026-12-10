@@ -5,8 +5,8 @@ build-backend = "hatchling.build"
 
 [project]
 name = "open-dv-py"
-version = "2.1.0rc1"
-description = "Open-DV (2.1.0rc1): Neuro-Symbolic Data Vault 2.0 Modeller, 3-Loop CEGAR Prover & Multi-Dialect Compiler"
+version = "2.1.0rc2"
+description = "Open-DV (2.1.0rc2): Neuro-Symbolic Data Vault 2.0 Modeller, 3-Loop CEGAR Prover & Multi-Dialect Compiler"
 readme = "README.md"
 requires-python = ">=3.12"
 license = { text = "Apache-2.0" }

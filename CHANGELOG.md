@@ -8,6 +8,19 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [2.1.0rc2] - 2026-12-10
+
+### Added
+
+- **Structured-Anchored Unstructured Document Enrichment (`src/opendv/grounding/unstructured/`, `src/opendv/service/workflows/_doc_enrichment.py`):** Anchors PDF, `.docx`, and Markdown retrieval directly onto profiled structured catalogs via 4-signal `ClusterAnchorInventory` queries (cryptic DDL stem expansion, safe non-PII low-cardinality enum literals, sidecar/catalog comments, explicit structural blind spots, and cross-cluster table stubs) over a cached `DocumentBlockIndex` of intact `ParsedDocumentIR` structural blocks (`<= 48 KiB` packets wrapped in `<untrusted_document_evidence>`).
+- **Attribute, Relationship & Enumeration Provenance Enrichment:** Adds `description`, `synonyms`, and `source_citations` to `ConceptAttribute` and `source_citations` to `OntologyRelationship` and `OntologyEnumeration` (cutting over pinned starter packs and `schemas/v2/` contracts cleanly), extends `UpdateAttributeMetadata` / `AddSourceCitation` / `UpdateRelationshipMetadata` within the `36`-op `OntologyDelta` algebra, and preserves `HUMAN_ONLY_OPS` by solving wide-table entity splits in pre-projection enrichment ordering.
+- **Unified Layer-2 Gate `V4` & Privacy Hardening (`src/opendv/verifier/_citation_verify.py`):** Unifies citation span resolution, PDF newline/hyphen snap-back, `block.spans` narrowing, `approved_scan_pages` OCR gating, and `find_pii_spans()` / `<MASKED_PII>` overlap rejection across Mode-1 CLI, Stage 2 commits, and Stage 3 Gate `V4`, while enforcing `EvolutionLockSpec` advisories for Wave `N+1` `UpdateAttributeMetadata(is_pii=True)` collisions and hard-blocking agent `is_pii=False` downgrades.
+- **Steward Control Tiers, Mode-1 Enrichment CLI & Compact Stage-3 Handoff:** Lifts the `--profile` + `--doc` mutual exclusion in `opendv ontology ground`, adds `--enrichment-deltas`, `--doc`, `--approved-scan-pages`, and `--steward-control structural|all|off` (`structural` default single-pass risk-tiering) across `opendv ontology ground|project|construct` and `ground_documents(cluster_id, table_ids)`, and upgrades `_compact_ont()` in `src/opendv/modeling/_prompt_helpers.py` to strip raw `source_citations`/`external_mappings` while forwarding truncated concept descriptions, `key_authority_patterns`, governance metadata, and modeling-significant cluster-scoped attributes to `@ship-vault`.
+
+### Fixed
+
+- **Hardened Script Deletion & Enrichment Citation Safety (`scripts/vendor_fibo_archive.py`, `src/opendv/service/workflows/_doc_enrichment_verify.py`):** Preserves Windows read-only safe removal (`_rmtree_win_safe`) alongside `CodeQL` cleanup guards and null-safe optional attribute description checks during citation verification.
+
 ## [2.1.0rc1] - 2026-12-09
 
 ### Added

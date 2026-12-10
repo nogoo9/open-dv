@@ -249,9 +249,9 @@ def apply_add_source_citation(
         )
 
 
-def is_auto_generated_description(concept_name: str, description: str) -> bool:
+def is_auto_generated_description(concept_name: str, description: str | None) -> bool:
     """Return True if description is blank or matches a generated placeholder template."""
-    clean = " ".join(description.strip().split())
+    clean = " ".join((description or "").strip().split())
     if not clean:
         return True
     lower = clean.casefold()

@@ -20229,7 +20229,7 @@
   "info": {
     "description": "Neuro-Symbolic Data Vault 2.0 Discovery, CEGAR Synthesis, and Emitter API.",
     "title": "Open-DV V2 Platform API",
-    "version": "2.1.0rc1"
+    "version": "2.1.0rc2"
   },
   "openapi": "3.1.0",
   "paths": {

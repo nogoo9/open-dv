@@ -88,7 +88,7 @@ export const BLOG_POSTS: readonly BlogPostEntry[] = [
 		slug: "ontology-unstructured-data",
 		title: "Building Shared Ontologies from Unstructured Documents",
 		summary:
-			"How Layer-2 local parsing and Module 1B extract headings, definitions, and embedded PDF/DOCX tables into ParsedDocumentIR while masking PII before model egress.",
+			"How Layer-2 parsing, Module 1B, and structured-anchored DocumentBlockIndex retrieval extract PII-safe blocks and Gate V4 citations from PDF/DOCX/MD specs.",
 		publishedAt: "2026-12-06",
 		author: "Eterna2",
 		category: "Architecture",
@@ -106,7 +106,7 @@ export const BLOG_POSTS: readonly BlogPostEntry[] = [
 		slug: "ontology-unification",
 		title: "Unifying Structured and Unstructured Data into One Shared Ontology",
 		summary:
-			"How OverlayKnowledgeSource reconciles tabular concepts and document rules under one Step-4 MCP broker contract to drive Data Vault 2.0 synthesis and Day-2 waves.",
+			"How OverlayKnowledgeSource, structured-anchored enrichment, --steward-control tiers, and citation-stripped _compact_ont() drive DV 2.0 synthesis.",
 		publishedAt: "2026-12-06",
 		author: "Eterna2",
 		category: "Architecture",
@@ -222,15 +222,15 @@ export const BLOG_POSTS: readonly BlogPostEntry[] = [
 	{
 		slug: "v2-1-0-release",
 		title:
-			"Open-DV v2.1.0: Stage 1–3 Governance, Live Telemetry, and Bundled Agent Skills",
+			"Open-DV v2.1.0: Structured-Anchored Enrichment, Stage 1–3 Governance & Bundled Skills",
 		summary:
-			"Stage 1 async upload and OCR queue, Stage 2 100% column accountability and side-by-side glossary editor, Stage 3 live telemetry and persisted Decisions, and 4 wheel-bundled skills.",
-		publishedAt: "2026-12-09",
+			"Structured-anchored document enrichment & unified Gate V4, Stage 1–3 governance and live telemetry, DV 2.0 prover fixes, and 4 wheel-bundled skills.",
+		publishedAt: "2026-12-10",
 		author: "Eterna2",
 		category: "Releases",
 		source: { kind: "local" },
 		lifecycle: "point-in-time",
-		openDvVersion: "v2.1.0rc1",
+		openDvVersion: "v2.1.0rc2",
 		ogImage: "/video/opendv-intro-poster.webp",
 	},
 	{
