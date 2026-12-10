@@ -69,7 +69,6 @@ function renderActivePage(route: ReturnType<typeof parseAppRoute>) {
 export function App() {
 	const currentUrl = useProjectStore((s) => s.currentUrl);
 	const lastWorkspaceUrl = useProjectStore((s) => s.lastWorkspaceUrl);
-	const bootstrapped = useProjectStore((s) => s.bootstrapped);
 	const healthOk = useProjectStore((s) => s.healthOk);
 	const healthVersion = useProjectStore((s) => s.healthVersion);
 	const activeProject = useProjectStore((s) => s.activeProject);
@@ -119,12 +118,15 @@ export function App() {
 	);
 
 	useEffect(() => {
-		if (!bootstrapped && typeof window !== "undefined") {
+		if (
+			!useProjectStore.getState().bootstrapped &&
+			typeof window !== "undefined"
+		) {
 			void useProjectStore
 				.getState()
 				.bootstrapRoute(window.location.pathname, window.location.search);
 		}
-	}, [bootstrapped]);
+	}, []);
 
 	useEffect(() => {
 		if (typeof window === "undefined") return;

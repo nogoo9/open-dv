@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import json
+import os
 from pathlib import Path
 from typing import Any
 
@@ -60,7 +61,7 @@ def _setup_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, P
     monkeypatch.setenv("OPENDV_HOME", str(ws / ".opendv"))
     monkeypatch.setenv("LOCALAPPDATA", str(state_dir))
     monkeypatch.setenv("XDG_DATA_HOME", str(state_dir))
-    monkeypatch.setenv("OPENDV_WORKSPACE_ROOTS", f"{ws};{REPO_ROOT}")
+    monkeypatch.setenv("OPENDV_WORKSPACE_ROOTS", f"{ws}{os.pathsep}{REPO_ROOT}")
     monkeypatch.chdir(ws)
     return ws, state_dir
 

@@ -172,6 +172,7 @@ export interface ProjectStore extends VisibilitySlice, IngestionSlice {
 
 let hydrateAc: AbortController | null = null;
 let hydrateGen = 0;
+let projectsSummaryGen = 0;
 
 export const useProjectStore = create<ProjectStore>()((set, get) => {
 	const runs = createRunHelpers<ProjectStore>({ get, set });
@@ -354,6 +355,7 @@ export const useProjectStore = create<ProjectStore>()((set, get) => {
 
 		bootstrapRoute: async (pathname, search = "") => {
 			const r = parseAppRoute(pathname, search);
+			const pGen = ++projectsSummaryGen;
 			set({ currentUrl: r.normalizedUrl, bootstrapped: true });
 			const [hRes, sRes, pRes] = await Promise.allSettled([
 				api.getHealth(),
@@ -366,7 +368,9 @@ export const useProjectStore = create<ProjectStore>()((set, get) => {
 				const h = hRes.status === "fulfilled" ? hRes.value : null;
 				const ws = sRes.status === "fulfilled" ? sRes.value : cur.settings;
 				const projs =
-					pRes.status === "fulfilled" ? pRes.value : cur.projectsSummary;
+					pRes.status === "fulfilled" && pGen === projectsSummaryGen
+						? pRes.value
+						: cur.projectsSummary;
 				return {
 					healthOk: h ? h.status === "ok" : false,
 					healthVersion: h ? h.version : cur.healthVersion,
@@ -537,7 +541,10 @@ export const useProjectStore = create<ProjectStore>()((set, get) => {
 		setSources: sp("sources"),
 		setDocumentMaps: sp("documentMaps"),
 		setOntologyBundle: sp("ontologyBundle"),
-		setProjectsSummary: sp("projectsSummary"),
+		setProjectsSummary: (p) => {
+			projectsSummaryGen += 1;
+			set({ projectsSummary: p });
+		},
 		setActiveProject: sp("activeProject"),
 		setSettings: sp("settings"),
 		setReadiness: sp("readiness"),

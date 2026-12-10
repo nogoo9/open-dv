@@ -1191,4 +1191,36 @@ describe("ProblemDetails, Readiness, Step 7 Gate & Thin-Client Guards", () => {
 		rcRoot2.unmount();
 		rcWrap.remove();
 	});
+
+	test("stale bootstrapRoute listProjects cannot overwrite newer setProjectsSummary", async () => {
+		installMockFetch([]);
+		const origFetch = globalThis.fetch;
+		let releaseList!: (r: Response) => void;
+		const delayedList = new Promise<Response>((res) => {
+			releaseList = res;
+		});
+		globalThis.fetch = ((url: RequestInfo | URL, init?: RequestInit) => {
+			if (String(url).endsWith("/api/v1/projects")) return delayedList;
+			return origFetch(url, init);
+		}) as unknown as typeof fetch;
+
+		const bootPromise = useProjectStore.getState().bootstrapRoute("/", "");
+		useProjectStore.getState().setProjectsSummary([]);
+		releaseList(
+			new Response(
+				JSON.stringify([
+					{
+						project_id: "am-disp",
+						domain_namespace: "asset_management",
+						created_at: "2026-12-10T00:00:00Z",
+						open_wave_id: "W1",
+						latest_sealed_wave_id: null,
+					},
+				]),
+				{ status: 200, headers: { "content-type": "application/json" } },
+			),
+		);
+		await bootPromise;
+		expect(useProjectStore.getState().projectsSummary).toEqual([]);
+	});
 });
