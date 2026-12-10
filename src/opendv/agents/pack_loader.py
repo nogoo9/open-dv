@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import os
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Literal
@@ -139,19 +140,33 @@ def _read_pack_file(
 
     if workspace_root is not None:
         verify_workspace_override_trust(workspace_root, trusted_workspaces)
-        override_file = workspace_root / ".opendv" / "agents" / agent_id / "SKILL.md"
-        if override_file.is_file():
-            raw = override_file.read_text(encoding="utf-8")
+        agents_root = os.path.realpath(str(workspace_root / ".opendv" / "agents"))
+        override_path = os.path.normpath(os.path.join(agents_root, agent_id, "SKILL.md"))
+        if not override_path.startswith(agents_root + os.sep):
+            raise OpenDVError(
+                f"Unsafe agent pack override path for '{agent_id}'.",
+                error_code=ErrorCode.RESOURCE_NOT_FOUND,
+            )
+        if os.path.isfile(override_path):
+            with open(override_path, encoding="utf-8") as fh:
+                raw = fh.read()
             cfg, body = _parse_skill_markdown(raw, expected_agent_id=agent_id)
             return cfg, body, "workspace_override", compute_pack_sha256(raw)
 
-    builtin_file = _BUILTIN_PACKS_DIR / agent_id / "SKILL.md"
-    if not builtin_file.is_file():
+    builtin_root = os.path.realpath(str(_BUILTIN_PACKS_DIR))
+    builtin_path = os.path.normpath(os.path.join(builtin_root, agent_id, "SKILL.md"))
+    if not builtin_path.startswith(builtin_root + os.sep):
+        raise OpenDVError(
+            f"Unsafe builtin agent pack path for '{agent_id}'.",
+            error_code=ErrorCode.RESOURCE_NOT_FOUND,
+        )
+    if not os.path.isfile(builtin_path):
         raise OpenDVError(
             f"Builtin agent pack file missing for '{agent_id}'.",
             error_code=ErrorCode.RESOURCE_NOT_FOUND,
         )
-    raw = builtin_file.read_text(encoding="utf-8")
+    with open(builtin_path, encoding="utf-8") as fh:
+        raw = fh.read()
     cfg, body = _parse_skill_markdown(raw, expected_agent_id=agent_id)
     return cfg, body, "builtin", compute_pack_sha256(raw)
 

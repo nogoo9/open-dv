@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import re
 from collections.abc import Collection, Iterator, Mapping, Sequence
 from typing import Literal, NamedTuple
 
@@ -20,12 +19,18 @@ from opendv.models.ontology import GraphAOntology
 from opendv.models.pii_tokenizer import ensure_no_redacted_placeholder
 from opendv.models.sources import DocumentMap, PageMapSpec
 from opendv.models.wire_dtos_discovery import CitationResolveReq, CitationSpanResp
+from opendv.verifier._citation_wrap import (
+    find_folded_nth_span as _find_folded_nth_span,
+)
+from opendv.verifier._citation_wrap import (
+    find_mixed_wrap_nth_span as _find_mixed_wrap_nth_span,
+)
+from opendv.verifier._citation_wrap import (
+    find_nth_occurrence as _find_nth_occurrence,
+)
 
 _MIN_PROSE_QUOTE_LEN = 12
 _MIN_STRUCTURAL_QUOTE_LEN = 4
-_HYPHEN_WRAP_RE = re.compile(r"-[ \t]*(?:\n[ \t]*)+")
-_NEWLINE_WRAP_RE = re.compile(r"(?:[ \t]*\n[ \t]*)+")
-_MAX_MIXED_WRAP_REGEX_LEN = 500
 
 
 class OntologyCitationTarget(NamedTuple):
@@ -37,20 +42,6 @@ class OntologyCitationTarget(NamedTuple):
 
 def _unresolved(msg: str) -> OpenDVError:
     return OpenDVError(msg, error_code=ErrorCode.CITATION_SPAN_UNRESOLVED)
-
-
-def _find_nth_occurrence(haystack: str, needle: str, occurrence: int) -> int | None:
-    if not needle or occurrence < 1:
-        return None
-    start = 0
-    for idx in range(1, occurrence + 1):
-        pos = haystack.find(needle, start)
-        if pos == -1:
-            return None
-        if idx == occurrence:
-            return pos
-        start = pos + len(needle)
-    return None
 
 
 def compute_page_occurrence(norm_page: str, char_start: int, char_end: int) -> int | None:
@@ -67,75 +58,6 @@ def compute_page_occurrence(norm_page: str, char_start: int, char_end: int) -> i
         if found == char_start:
             return occ
         pos = found + len(quote)
-
-
-def _build_folded_index_map(
-    text: str, *, keep_wrap_hyphen: bool
-) -> tuple[str, list[int], list[int]]:
-    """Fold line-wrap newlines/hyphens while preserving 1-to-1 raw slice indices."""
-    folded_chars: list[str] = []
-    orig_starts: list[int] = []
-    orig_ends: list[int] = []
-    n, i = len(text), 0
-    while i < n:
-        if text[i] == "-" and i > 0 and text[i - 1].isalnum():
-            m_hyph = _HYPHEN_WRAP_RE.match(text, i)
-            if m_hyph is not None:
-                if keep_wrap_hyphen:
-                    folded_chars.append("-")
-                    orig_starts.append(i)
-                    orig_ends.append(i + 1)
-                i = m_hyph.end()
-                continue
-        m_nl = _NEWLINE_WRAP_RE.match(text, i)
-        if m_nl is not None:
-            folded_chars.append(" ")
-            orig_starts.append(i)
-            orig_ends.append(m_nl.end())
-            i = m_nl.end()
-            continue
-        folded_chars.append(text[i])
-        orig_starts.append(i)
-        orig_ends.append(i + 1)
-        i += 1
-    return "".join(folded_chars), orig_starts, orig_ends
-
-
-def _find_folded_nth_span(
-    haystack: str, norm_quote: str, occurrence: int, *, keep_wrap_hyphen: bool
-) -> tuple[int, int] | None:
-    folded_haystack, orig_starts, orig_ends = _build_folded_index_map(
-        haystack, keep_wrap_hyphen=keep_wrap_hyphen
-    )
-    folded_quote, _, _ = _build_folded_index_map(norm_quote, keep_wrap_hyphen=keep_wrap_hyphen)
-    pos = _find_nth_occurrence(folded_haystack, folded_quote, occurrence)
-    if pos is None or not folded_quote:
-        return None
-    return orig_starts[pos], orig_ends[pos + len(folded_quote) - 1]
-
-
-def _find_mixed_wrap_nth_span(
-    haystack: str, norm_quote: str, occurrence: int
-) -> tuple[int, int] | None:
-    """Fallback for quotes spanning both dropped soft-hyphens and kept hyphen wraps."""
-    folded_q = _NEWLINE_WRAP_RE.sub(" ", norm_quote)
-    if not folded_q or len(folded_q) > _MAX_MIXED_WRAP_REGEX_LEN:
-        return None
-    parts: list[str] = []
-    for idx, ch in enumerate(folded_q):
-        if ch == " ":
-            parts.append(r"[ \t\n]+")
-        elif ch == "-":
-            parts.append(r"-(?:[ \t]*\n[ \t\n]*)?")
-        else:
-            if idx > 0 and folded_q[idx - 1].isalnum():
-                parts.append(r"(?:-[ \t]*\n[ \t\n]*)?")
-            parts.append(re.escape(ch))
-    pattern = re.compile("".join(parts))
-    for match_idx, match in enumerate(pattern.finditer(haystack), start=1):
-        if match_idx == occurrence:
-            return match.start(), match.end()
-    return None
 
 
 def _resolve_span_in_haystack(

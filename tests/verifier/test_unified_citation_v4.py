@@ -1051,3 +1051,34 @@ def test_absent_pii_rejection_doc_pages_no_bypass_and_mixed_wrap_redos_safety() 
         parsed_pages={1: "| col_a | col_b |\n| ---\n| val_1 |"},
     )
     assert md_resp.matched is True
+
+
+def test_folded_index_map_linear_time_no_redos() -> None:
+    """50k repeated tabs/spaces fold in linear time while preserving newline/hyphen snap."""
+    import time
+
+    from opendv.verifier._citation_wrap import (
+        build_folded_index_map,
+        fold_newline_wraps,
+    )
+
+    tabs_50k = "alpha" + ("\t" * 50_000) + "beta"
+    t0 = time.monotonic()
+    folded, starts, ends = build_folded_index_map(tabs_50k, keep_wrap_hyphen=False)
+    collapsed = fold_newline_wraps(tabs_50k)
+    assert (time.monotonic() - t0) < 0.5
+    assert folded == tabs_50k
+    assert collapsed == tabs_50k
+    assert len(starts) == len(ends) == len(tabs_50k)
+
+    nl_tabs = "alpha" + ("\t" * 20_000) + "\n" + ("\t" * 20_000) + "beta"
+    t1 = time.monotonic()
+    nl_folded, _, _ = build_folded_index_map(nl_tabs, keep_wrap_hyphen=False)
+    nl_collapsed = fold_newline_wraps(nl_tabs)
+    assert (time.monotonic() - t1) < 0.5
+    assert nl_folded == "alpha beta"
+    assert nl_collapsed == "alpha beta"
+
+    hyph_text = "collateral-\t\n\t schedule"
+    h_folded, _, _ = build_folded_index_map(hyph_text, keep_wrap_hyphen=False)
+    assert h_folded == "collateralschedule"

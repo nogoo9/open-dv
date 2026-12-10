@@ -23,10 +23,10 @@ from opendv.models.vault_ir import DecimalType, PortableLogicalType
 from opendv.models.vault_ir_certified import CertifiedVaultIR, SourceBindingSpec
 from opendv.models.wire_dtos_discovery import CitationResolveReq
 from opendv.verifier._citation_verify import (
-    _find_nth_occurrence,
     iter_ontology_citations,
     verify_and_resolve_citation,
 )
+from opendv.verifier._citation_wrap import find_nth_occurrence as _find_nth_occurrence
 from opendv.verifier.ports import VerifierContext
 
 _RAW_BLOB_VEC_RE = re.compile(
