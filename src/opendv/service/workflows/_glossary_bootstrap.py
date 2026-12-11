@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import hashlib
-import json
 import logging
 import time
 from collections.abc import Mapping, Sequence
@@ -12,10 +11,7 @@ from typing import Literal
 from pydantic import ValidationError
 
 from opendv.agents.ports import AgentHarnessPort, AgentTurnRequest, RunEventSink
-from opendv.grounding.providers.glossary._ref_resolution import (
-    TERM_ID_PROMPT_RULE,
-    canonicalize_term_items,
-)
+from opendv.grounding.providers.glossary._ref_resolution import canonicalize_term_items
 from opendv.grounding.providers.glossary.loader import (
     MAX_GLOSSARY_BYTES,
     GlossaryDocument,
@@ -34,8 +30,6 @@ from opendv.models.grounding_ext import (
 )
 from opendv.models.grounding_packets import (
     BootstrapDraftOutput,
-    BootstrapTermItem,
-    GlossaryBootstrapPacket,
     GlossaryBootstrapPacketBundle,
 )
 from opendv.models.json_hasher import sha256_jcs
@@ -50,119 +44,33 @@ from opendv.service._glossary_store import (
     save_staged_glossary_draft,
     save_staged_glossary_patch,
 )
+from opendv.service.workflows._discovery_progress import (
+    Step4RunMetrics,
+    emit_discovery_progress,
+    remaining_step4_budget,
+)
+from opendv.service.workflows._discovery_progress import (
+    build_shard_prompt as _build_shard_prompt,
+)
+from opendv.service.workflows._discovery_progress import (
+    item_to_term_spec as _item_to_term_spec,
+)
+from opendv.service.workflows._discovery_progress import (
+    parse_bootstrap_output as _parse_bootstrap_output,
+)
+from opendv.service.workflows._discovery_progress import (
+    prune_post_llm_terms as _prune_post_llm_terms,
+)
 from opendv.service.workflows._glossary_approval import (
     _check_term_pii_free,
     apply_glossary_patch_ops,
     dump_glossary_yaml,
     preview_glossary_coverage,
 )
-from opendv.service.workflows._glossary_packets import (
-    _BOOTSTRAP_EXCLUDED_AUDIT_COLS,
-    build_bootstrap_packets,
-)
+from opendv.service.workflows._glossary_packets import build_bootstrap_packets
 from opendv.service.workflows._run_adapters import append_audit_log
 
 _LOGGER = logging.getLogger(__name__)
-
-
-def _item_to_term_spec(item: BootstrapTermItem) -> GlossaryTermSpec:
-    return GlossaryTermSpec(
-        label=item.label,
-        definition=item.definition,
-        aliases=list(item.aliases),
-        kind=item.kind,
-        domain_entity=item.domain_entity,
-        target_entity=item.target_entity,
-        parent=item.parent,
-        expected_type=item.expected_type,
-        identifies=item.identifies,
-        identifier_scope=item.identifier_scope,
-        pii_category_hint=(
-            None
-            if item.kind in {"entity", "party_role", "event", "agreement"}
-            else item.pii_category_hint
-        ),
-        allowed_values=list(item.allowed_values),
-        pattern=item.pattern,
-        played_by=item.played_by,
-        role=item.role,
-    )
-
-
-def _normalize_ref_id(ref: str) -> str:
-    val = ref.strip()
-    if val.startswith("urn:opendv:glossary:"):
-        return val.removeprefix("urn:opendv:glossary:")
-    return val
-
-
-def _prune_post_llm_terms(terms: Mapping[str, GlossaryTermSpec]) -> dict[str, GlossaryTermSpec]:
-    protected_refs: set[str] = set()
-    for tid, spec in terms.items():
-        low = tid.strip().lower()
-        if low in _BOOTSTRAP_EXCLUDED_AUDIT_COLS or low.startswith(("etl_", "_etl_")):
-            continue
-        for ref in (
-            spec.domain_entity,
-            spec.target_entity,
-            spec.identifies,
-            spec.played_by,
-            spec.parent,
-        ):
-            if ref:
-                protected_refs.add(_normalize_ref_id(ref).casefold())
-
-    anchor_kinds = frozenset({"entity", "party_role", "event", "agreement", "code"})
-    out: dict[str, GlossaryTermSpec] = {}
-    for tid in sorted(terms):
-        low = tid.strip().lower()
-        is_audit = low in _BOOTSTRAP_EXCLUDED_AUDIT_COLS or low.startswith(("etl_", "_etl_"))
-        if not is_audit or tid.casefold() in protected_refs:
-            out[tid] = terms[tid]
-    if not out:
-        out = dict(sorted(terms.items()))
-
-    by_low = {k.strip().lower(): k for k in out}
-    for tid in list(out):
-        spec = out[tid]
-        low = tid.strip().lower()
-        if (
-            spec.kind != "identifier"
-            or spec.identifies is not None
-            or tid.casefold() in protected_refs
-        ):
-            continue
-        if not low.endswith("_id") or len(low) <= 3:
-            continue
-        stem = low[:-3]
-        target_tid = next(
-            (
-                by_low[cand]
-                for cand in (stem, f"{stem}s")
-                if cand in by_low and out[by_low[cand]].kind in anchor_kinds
-            ),
-            None,
-        )
-        if target_tid is not None and target_tid != tid:
-            base_spec = out[target_tid]
-            merged = list(dict.fromkeys([*base_spec.aliases, *spec.aliases]))
-            out[target_tid] = base_spec.model_copy(update={"aliases": merged})
-            del out[tid]
-    return out
-
-
-def _parse_bootstrap_output(raw_out: object, text_out: str) -> BootstrapDraftOutput:
-    if isinstance(raw_out, BootstrapDraftOutput):
-        return raw_out
-    if isinstance(raw_out, dict):
-        return BootstrapDraftOutput.model_validate(raw_out)
-    cleaned = text_out.strip()
-    if cleaned.startswith("{"):
-        return BootstrapDraftOutput.model_validate_json(cleaned)
-    raise OpenDVError(
-        "Glossary bootstrapper returned empty or non-JSON output.",
-        error_code=ErrorCode.AGENT_EXECUTION_FAILED,
-    )
 
 
 def _validate_shard_terms(
@@ -189,42 +97,6 @@ def _validate_shard_terms(
     return shard_terms
 
 
-def _build_shard_prompt(
-    shard: GlossaryBootstrapPacket,
-    *,
-    prior_feedback: str | None,
-    repair_error: str | None,
-) -> str:
-    payload = {
-        "shard_id": shard.shard_id,
-        "total_shards": shard.total_shards,
-        "mode": shard.mode,
-        "base_glossary_term_ids": shard.base_glossary_term_ids[:100],
-        "table_summaries": shard.table_summaries,
-        "deduplicated_signatures": [
-            s.model_dump(mode="json") for s in shard.deduplicated_signatures
-        ],
-        "containment_edges": [e.model_dump(mode="json") for e in shard.containment_edges],
-    }
-    parts = [
-        "Draft a domain glossary matching BootstrapDraftOutput(terms=[BootstrapTermItem...]).",
-        "Focus on domain concepts (`entity`, `party_role`, `event`, `agreement`, `code`, "
-        "`relationship`) rather than emitting separate per-column `identifier` terms; attach PK "
-        "aliases directly to the owning concept term (or set `identifies` if separate).",
-        "Populate `kind` (`entity`, `party_role`, `event`, `agreement`, `identifier`, `attribute`, "
-        "`code`, `temporal`, `quantity_measure`, or `relationship`) and `aliases` (exact physical "
-        "table and column names from signatures) for every term. "
-        "Exclude audit/ETL timestamps (created_at, updated_at, record_source, etl_*).",
-        TERM_ID_PROMPT_RULE,
-        f"Shard packet JSON:\n{json.dumps(payload, separators=(',', ':'))}",
-    ]
-    if prior_feedback:
-        parts.append(f"Steward rejection feedback to address:\n{prior_feedback}")
-    if repair_error:
-        parts.append(f"Fix this validation error from the previous attempt:\n{repair_error}")
-    return "\n\n".join(parts)
-
-
 async def bootstrap_glossary_phase_a(
     project_service: ProjectService,
     project_id: str,
@@ -245,6 +117,7 @@ async def bootstrap_glossary_phase_a(
     expected_lease_epoch: int | None = None,
     model_overrides: Mapping[str, str] | None = None,
     max_validation_retries: int = 2,
+    metrics: Step4RunMetrics | None = None,
 ) -> GlossaryDraftBundle | GlossaryPatchProposal:
     """Run Phase-A cluster-sharded bootstrapper with repair loop and UNCERTIFIED_DRAFT resume."""
     project_service.get_project_view(project_id)
@@ -303,10 +176,16 @@ async def bootstrap_glossary_phase_a(
         ):
             prior_feedback = prev_patch.rejection_feedback
 
+    eff_metrics = metrics if metrics is not None else Step4RunMetrics()
+    rem_budget = remaining_step4_budget(budget, eff_metrics)
     phase_a_turns = (
         max(1, round(budget.max_turns * phase_a_budget_fraction)) if budget.max_turns > 1 else 1
     )
-    phase_a_tokens = max(1, round(budget.max_tokens * phase_a_budget_fraction))
+    phase_a_turns = min(phase_a_turns, rem_budget.max_turns)
+    phase_a_tokens = min(
+        max(1, round(budget.max_tokens * phase_a_budget_fraction)),
+        rem_budget.max_tokens,
+    )
     phase_a_timeout = max(1, round(budget.timeout_seconds * phase_a_budget_fraction))
     phase_a_budget = HarnessBudget(
         max_turns=phase_a_turns,
@@ -318,6 +197,7 @@ async def bootstrap_glossary_phase_a(
     deadline = time.monotonic() + float(phase_a_timeout)
     turns_used = 0
     tokens_used = 0
+    total_shards = len(packets.shards)
 
     for shard in packets.shards:
         if shard.shard_id in completed_shards:
@@ -387,8 +267,12 @@ async def bootstrap_glossary_phase_a(
                 metadata={"model_overrides": dict(model_overrides or {})},
             )
             turn_res = await harness.run_turn(req, event_sink=sink)
-            turns_used += max(1, turn_res.turns_used)
+            turn_inc = max(1, turn_res.turns_used)
+            turns_used += turn_inc
             tokens_used += max(0, turn_res.total_tokens)
+            eff_metrics.record_turn(
+                turn_res.total_tokens, turn_res.token_count_source, turns=turn_inc
+            )
             try:
                 parsed_out = _parse_bootstrap_output(
                     turn_res.structured_output, turn_res.text_output
@@ -426,6 +310,20 @@ async def bootstrap_glossary_phase_a(
         for tid in shard_terms:
             term_evidence[tid] = list(dict.fromkeys([*term_evidence.get(tid, []), *shard_tables]))
         completed_shards.append(shard.shard_id)
+        emit_discovery_progress(
+            sink,
+            run_id,
+            phase="phase_a_glossary",
+            stage=f"Drafted glossary terms for shard {shard.shard_id}",
+            item_kind="shard",
+            item_label=f"{shard.shard_id} ({len(completed_shards)}/{total_shards})",
+            completed=len(completed_shards),
+            total=total_shards,
+            extracted_terms_count=len(accumulated_terms),
+            recent_items=[shard_terms[tid].label or tid for tid in sorted(shard_terms)][:20],
+            turns_used=eff_metrics.turns_used,
+            tokens_used=eff_metrics.tokens_used,
+        )
 
     pruned_terms = _prune_post_llm_terms(accumulated_terms)
     if mode == "additive_patch" or pinned_glossary is not None:

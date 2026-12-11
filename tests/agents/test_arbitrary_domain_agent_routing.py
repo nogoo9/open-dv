@@ -63,9 +63,9 @@ async def test_agy_glossary_bootstrapper_fast_model_routing_and_precedence(
     fake_bin = tmp_path / "agy.exe"
     fake_bin.write_text("stub", encoding="utf-8")
 
-    # Sanity guard: policy pack lists stay intact (6 packs, 8 override targets)
+    # Sanity guard: policy pack lists stay intact (6 packs, 9 override targets incl. document_scan)
     assert len(AGENT_PACK_IDS) == 6
-    assert len(VALID_MODEL_OVERRIDE_TARGETS) == 8
+    assert len(VALID_MODEL_OVERRIDE_TARGETS) == 9
 
     draft_payload = {
         "terms": [
@@ -261,6 +261,7 @@ def test_ship_vault_and_ontology_first_mate_skill_pack_invariants() -> None:
         "search_fibo",
         "ground_columns",
         "ground_documents",
+        "browse_documents",
         "propose_ontology_delta",
         "ask_domain_clarification",
         "dispatch_scout",

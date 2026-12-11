@@ -100,6 +100,12 @@
 	--xy-minimap-background-color: #181715;
 	--xy-minimap-mask-background-color: rgba(24, 23, 21, 0.72);
 	--xy-minimap-node-background-color: #faf9f5;
+	--cm-bg: #181715;
+	--cm-gutter-bg: #1f1e1b;
+	--cm-gutter-ink: #a09d96;
+	--cm-border: #33312d;
+	--cm-focus-ring: #cc785c;
+	--cm-active-line: rgba(250, 249, 245, 0.05);
 }
 
 *,
@@ -605,6 +611,7 @@ button:disabled {
 	background-size: 18px 18px;
 	border: 1px solid var(--hairline);
 	border-radius: var(--radius-lg);
+	overflow: hidden;
 }
 .react-flow__controls button svg {
 	fill: currentColor;
@@ -1031,4 +1038,328 @@ mark.cite-mark {
 	background: var(--surface-dark);
 	color: var(--on-dark);
 	border-color: var(--surface-dark);
+}
+
+/* Phase 2: Glossary split-view, Visual | YAML pill, CodeMirror 6 #181715 tokens, LiveDiscoveryProgressPanel & ExtractedEvidenceTree */
+.glossary-split {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+	gap: 16px;
+	align-items: start;
+}
+.glossary-split > * {
+	min-width: 0;
+	max-width: 100%;
+}
+.glossary-mobile-toggle {
+	display: none;
+	align-items: center;
+	gap: 6px;
+}
+.glossary-view-pill {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	padding: 2px;
+	border-radius: 9999px;
+	border: 1px solid var(--hairline-strong);
+	background: var(--surface-soft);
+}
+.glossary-view-pill .zone-chip {
+	border-color: transparent;
+	background: transparent;
+	color: var(--body-strong);
+}
+.glossary-view-pill .zone-chip[aria-pressed="true"] {
+	background: var(--surface-dark);
+	color: var(--on-dark);
+	border-color: var(--surface-dark);
+}
+.glossary-visual-scroll {
+	max-height: min(68vh, 680px);
+	overflow-y: auto;
+	padding-right: 4px;
+}
+@media (max-width: 1023px) {
+	.glossary-split {
+		grid-template-columns: minmax(0, 1fr);
+	}
+	.glossary-mobile-toggle {
+		display: inline-flex;
+	}
+	.glossary-pane-hidden {
+		display: none;
+	}
+	.glossary-visual-scroll {
+		max-height: min(62vh, 560px);
+	}
+}
+
+.yaml-editor-shell {
+	background: var(--cm-bg);
+	color: var(--on-dark);
+	border: 1px solid var(--cm-border);
+	border-radius: var(--radius-md);
+	overflow: hidden;
+}
+.yaml-editor-shell:focus-within,
+.cm-editor.cm-focused {
+	outline: 2px solid var(--cm-focus-ring);
+	outline-offset: 1px;
+}
+.cm-editor .cm-gutters {
+	background: var(--cm-gutter-bg);
+	color: var(--cm-gutter-ink);
+	border-right: 1px solid var(--cm-border);
+}
+.cm-editor .cm-activeLine {
+	background: var(--cm-active-line);
+}
+.cm-editor .cm-activeLineGutter {
+	background: var(--surface-dark-elevated);
+	color: var(--on-dark);
+}
+
+.badge-committed {
+	background: var(--pass-fill);
+	color: var(--pass-ink);
+	border-color: var(--pass-stroke);
+}
+.badge-staged {
+	background: var(--sal-fill);
+	color: var(--sal-ink);
+	border-color: var(--sal-stroke);
+}
+.badge-mixed {
+	background: var(--surface-cream-strong);
+	color: var(--ink);
+	border-color: var(--hairline-strong);
+}
+.badge-queued-accept {
+	background: var(--pass-fill);
+	color: var(--pass-ink);
+	border-color: var(--pass-stroke);
+}
+.badge-queued-dismiss {
+	background: var(--danger-fill);
+	color: var(--danger-ink);
+	border-color: var(--danger-stroke);
+}
+.badge-unsaved,
+.badge-steward-desc {
+	background: var(--pii-fill);
+	color: var(--primary-ink);
+	border-color: var(--primary-active);
+}
+
+.discovery-progress-panel {
+	background: var(--surface-soft);
+	border: 1px solid var(--hairline-strong);
+}
+.discovery-toggle-btn {
+	background: var(--canvas);
+	color: var(--ink);
+}
+.discovery-progress-body {
+	padding-top: 6px;
+	border-top: 1px solid var(--hairline);
+}
+.discovery-stepper {
+	list-style: none;
+	margin: 0;
+	padding: 0;
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+}
+.discovery-step {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	padding: 4px 10px;
+	border-radius: 9999px;
+	border: 1px solid var(--hairline-strong);
+	background: var(--canvas);
+	color: var(--muted);
+	font: 500 12px / 1.25 var(--font-sans);
+}
+.discovery-step[data-state="active"] {
+	background: var(--surface-dark);
+	color: var(--on-dark);
+	border-color: var(--surface-dark);
+}
+.discovery-step[data-state="done"] {
+	background: var(--pass-fill);
+	color: var(--pass-ink);
+	border-color: var(--pass-stroke);
+}
+.discovery-step-num {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 18px;
+	height: 18px;
+	border-radius: 9999px;
+	font: 500 11px / 1 var(--font-mono);
+	background: var(--surface-card);
+	color: var(--ink);
+}
+.discovery-step[data-state="active"] .discovery-step-num {
+	background: var(--primary);
+	color: var(--ink);
+}
+.discovery-step[data-state="done"] .discovery-step-num {
+	background: var(--pass-ink);
+	color: var(--on-primary);
+}
+.discovery-progress-bar {
+	width: 100%;
+	height: 8px;
+	accent-color: var(--primary-active);
+}
+.discovery-progress-feed {
+	list-style: disc;
+	margin: 0;
+	padding: 8px 12px 8px 26px;
+	max-block-size: 168px;
+	overflow-y: auto;
+	scrollbar-gutter: stable;
+	overscroll-behavior: contain;
+	border-radius: var(--radius-md);
+	border: 1px solid var(--hairline);
+	background: var(--canvas);
+	color: var(--body-strong);
+	display: flex;
+	flex-direction: column;
+	gap: 3px;
+}
+.discovery-handoff {
+	margin-top: 2px;
+}
+
+.evidence-tree {
+	list-style: none;
+	margin: 0;
+	padding: 0;
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+}
+.evidence-tree-children {
+	list-style: none;
+	margin: 6px 0 0 18px;
+	padding-left: 12px;
+	border-left: 1px solid var(--hairline-strong);
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+}
+.evidence-tree-node {
+	border: 1px solid var(--hairline);
+	border-radius: var(--radius-md);
+	background: var(--canvas);
+	padding: 8px 10px;
+}
+.evidence-tree-node[data-selected="true"] {
+	background: var(--surface-cream-strong);
+	border-color: var(--primary-active);
+}
+.evidence-steward-box {
+	background: var(--pii-fill);
+	border: 1px solid var(--primary);
+	border-radius: var(--radius-md);
+	padding: 10px 12px;
+	color: var(--ink);
+}
+.evidence-source-quote {
+	background: var(--surface-soft);
+	border-left: 3px solid var(--hairline-strong);
+	padding: 8px 12px;
+	color: var(--body-strong);
+	margin: 0;
+}
+
+.term-label {
+	display: inline-flex;
+	align-items: center;
+	gap: 5px;
+}
+.term-hint-wrap {
+	position: relative;
+	display: inline-flex;
+	align-items: center;
+}
+.term-hint-btn {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 17px;
+	height: 17px;
+	min-height: 17px;
+	padding: 0;
+	border-radius: 999px;
+	border: 1px solid var(--hairline-strong);
+	background: var(--surface-soft);
+	color: var(--muted);
+	font: 600 11px / 1 var(--font-sans);
+	flex-shrink: 0;
+	vertical-align: middle;
+	--interest-delay-start: 0.15s;
+	/* biome-ignore lint/correctness/noUnknownProperty: CSS Interest Invoker property */
+	interest-delay-start: var(--interest-delay-start);
+	--interest-delay-end: 0.1s;
+	/* biome-ignore lint/correctness/noUnknownProperty: CSS Interest Invoker property */
+	interest-delay-end: var(--interest-delay-end);
+}
+.term-hint-btn:hover,
+.term-hint-btn:focus-visible {
+	border-color: var(--primary-active);
+	color: var(--ink);
+	background: var(--canvas);
+}
+.term-hint-popover {
+	max-width: 300px;
+	background: var(--canvas);
+	color: var(--ink);
+	border: 1px solid var(--hairline-strong);
+	border-radius: var(--radius-md);
+	padding: 8px 10px;
+	box-shadow: 0 6px 20px rgba(20, 20, 19, 0.12);
+	font: 400 12px / 1.45 var(--font-sans);
+	white-space: normal;
+	text-align: left;
+	z-index: 40;
+}
+.term-hint-title {
+	display: block;
+	font-weight: 600;
+	color: var(--ink);
+	margin-bottom: 2px;
+}
+[popover].term-hint-popover:is(:popover-open, .\:popover-open) {
+	display: block;
+}
+@supports not selector(:popover-open) {
+	.term-hint-popover[data-fallback-open="false"] {
+		display: none;
+	}
+	.term-hint-popover[data-fallback-open="true"] {
+		display: block;
+		position: absolute;
+		top: calc(100% + 4px);
+		left: 0;
+		width: max-content;
+		max-width: 280px;
+	}
+}
+/* biome-ignore lint/correctness/noUnknownProperty: CSS Anchor Positioning feature query */
+@supports (position-area: block-end) {
+	.term-hint-popover[popover] {
+		inset: auto;
+		margin: 4px 0 0 0;
+		/* biome-ignore lint/correctness/noUnknownProperty: CSS Anchor Positioning property */
+		position-area: block-end span-inline-end;
+		/* biome-ignore lint/correctness/noUnknownProperty: CSS Anchor Positioning property */
+		position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
+	}
 }

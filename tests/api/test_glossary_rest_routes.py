@@ -355,8 +355,8 @@ async def test_glossary_rest_routes_lifecycle_guards_and_async_resume(
         draft = r_boot.json()
         draft_sha = draft["draft_sha256"]
 
-        # 3. Approve > 2 MiB draft_yaml -> 400 SYNTAX_INVALID_ARGUMENT
-        oversized = "version: 1\nterms:\n  t:\n    label: T\n    definition: " + ("x" * (2 * 1024 * 1024 + 64))
+        # 3. Approve > 8 MiB draft_yaml -> 400 SYNTAX_INVALID_ARGUMENT
+        oversized = "version: 1\nterms:\n  t:\n    label: T\n    definition: " + ("x" * (8 * 1024 * 1024 + 64))
         r_big = await ac.post(
             "/api/v1/projects/g-rest/ontology/glossary/approve",
             json={
@@ -484,19 +484,28 @@ async def test_glossary_rest_routes_lifecycle_guards_and_async_resume(
         assert conf_json["rev_key"] == "v0002"
         assert conf_json["glossary_sha256"] == v1_sha
 
-    # 10. 202 UNCERTIFIED_DRAFT when Phase-A pauses on budget
-    async def _paused_bootstrap(pid: str, req: Any = None) -> Any:
-        _ = (pid, req)
-        from opendv.models import OpenDVError
+    # 10. 202 UNCERTIFIED_DRAFT when Phase-A pauses on budget (real DeterministicMockHarness fault)
+    from tests.helpers import DeterministicMockHarness, MockFaultSpec
 
-        raise OpenDVError("Phase A paused at shard_0", error_code=ErrorCode.UNCERTIFIED_DRAFT)
-
-    monkeypatch.setattr(svc, "bootstrap_glossary", _paused_bootstrap)
-    async with httpx.AsyncClient(transport=transport, base_url="http://127.0.0.1") as ac:
-        r_pause = await ac.post(
-            "/api/v1/projects/g-rest/ontology/glossary/bootstrap",
-            json={"mode": "cold_start"},
-        )
-        assert r_pause.status_code == 202
-        assert r_pause.json()["error_code"] == ErrorCode.UNCERTIFIED_DRAFT.value
-        assert json.loads(r_pause.text)["error_code"] == ErrorCode.UNCERTIFIED_DRAFT.value
+    pause_svc = _make_svc(
+        tmp_path,
+        monkeypatch,
+        harness=DeterministicMockHarness(
+            fault=MockFaultSpec(
+                raise_error_code=ErrorCode.UNCERTIFIED_DRAFT,
+                raise_message="Phase A paused at shard_0",
+            )
+        ),
+    )
+    pause_transport = httpx.ASGITransport(app=create_app(service=pause_svc))
+    try:
+        async with httpx.AsyncClient(transport=pause_transport, base_url="http://127.0.0.1") as ac:
+            r_pause = await ac.post(
+                "/api/v1/projects/g-rest/ontology/glossary/bootstrap",
+                json={"mode": "cold_start"},
+            )
+            assert r_pause.status_code == 202
+            assert r_pause.json()["error_code"] == ErrorCode.UNCERTIFIED_DRAFT.value
+            assert json.loads(r_pause.text)["error_code"] == ErrorCode.UNCERTIFIED_DRAFT.value
+    finally:
+        pause_svc.close()

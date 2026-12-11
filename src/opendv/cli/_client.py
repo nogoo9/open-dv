@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Any, Literal
 import httpx
 from pydantic import ValidationError
 
+from opendv.cli._client_ingestion import CliIngestionMixin
 from opendv.cli._client_project import CliProjectMixin
 from opendv.cli._client_visibility import CliVisibilityMixin
 from opendv.cli._client_workflows import esc_non_blank, proj_route
@@ -120,7 +121,7 @@ def _validate_workspace_arg(path: Path | str) -> str:
         ) from exc
 
 
-class CliClient(CliVisibilityMixin, CliProjectMixin):
+class CliClient(CliIngestionMixin, CliVisibilityMixin, CliProjectMixin):
     """Dispatch CLI operations either directly to `OpenDVService` or via `--api-url`."""
 
     def __init__(

@@ -6,6 +6,7 @@ import asyncio
 import io
 import json
 import sqlite3
+import tempfile
 import zipfile
 from pathlib import Path
 from typing import Any
@@ -317,32 +318,25 @@ def test_lifespan_closes_service_and_openapi_export(
     ws = tmp_path / "ws"
     ws.mkdir(parents=True, exist_ok=True)
     svc = OpenDVService(ws, state_dir=tmp_path / "state")
-    close_calls = 0
-    orig_close = svc.close
-
-    def _spy_close() -> None:
-        nonlocal close_calls
-        close_calls += 1
-        orig_close()
-
-    monkeypatch.setattr(svc, "close", _spy_close)
+    assert svc.stage1_queue._shutting_down is False
     app = create_app(svc)
     with TestClient(app) as tc:
         assert tc.get("/api/v1/health").status_code == 200
-    assert close_calls == 1
+    assert svc.stage1_queue._shutting_down is True
 
-    cls_closes = 0
-    orig_cls_close = OpenDVService.close
+    created_dirs: list[str] = []
+    orig_tempdir = tempfile.TemporaryDirectory
 
-    def _cls_spy(self: OpenDVService) -> None:
-        nonlocal cls_closes
-        cls_closes += 1
-        orig_cls_close(self)
+    class _TrackingTempDir(orig_tempdir):  # type: ignore[misc]
+        def __init__(self, *args: Any, **kwargs: Any) -> None:
+            super().__init__(*args, **kwargs)
+            created_dirs.append(self.name)
 
-    monkeypatch.setattr(OpenDVService, "close", _cls_spy)
+    monkeypatch.setattr(tempfile, "TemporaryDirectory", _TrackingTempDir)
     schema = export_openapi_schema()
     assert "paths" in schema
-    assert cls_closes == 1
+    assert len(created_dirs) == 1
+    assert not Path(created_dirs[0]).exists()
 
 
 def test_m3_caveat_corrupt_settings_json_and_rename_manifest_without_duckdb(
@@ -1386,5 +1380,43 @@ async def test_multi_wave_pre_certification_step7_endpoints(tmp_path: Path) -> N
             ):
                 resp = await client.post(f"/api/v1/projects/p-mw-step7{ep}", json=payload)
                 assert resp.status_code == 200
+    finally:
+        svc.close()
+
+
+@pytest.mark.asyncio
+async def test_create_project_with_starter_pack_and_skip_oversized_workspace_seed(
+    tmp_path: Path,
+) -> None:
+    """POST /api/v1/projects seeds from starter_pack_id; GET /api/v1/workspace-seeds skips >2MiB files."""
+    ws = tmp_path / "ws_seeds"
+    ws.mkdir(parents=True, exist_ok=True)
+    huge_seed = ws / "oversized_seed.yaml"
+    huge_seed.write_bytes(b"#" * ((2 * 1024 * 1024) + 64))
+
+    svc = OpenDVService(ws, state_dir=tmp_path / "state_seeds")
+    app = create_app(svc)
+    try:
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app),
+            base_url="http://127.0.0.1:8420",
+        ) as client:
+            r_seeds = await client.get("/api/v1/workspace-seeds")
+            assert r_seeds.status_code == 200
+            assert all(s["seed_id"] != "oversized_seed.yaml" for s in r_seeds.json())
+
+            r_create = await client.post(
+                "/api/v1/projects",
+                json={
+                    "project_id": "p-starter",
+                    "domain_namespace": "custom_core",
+                    "starter_pack_id": "core_spine",
+                },
+            )
+            assert r_create.status_code in (200, 201), r_create.text
+            assert r_create.json()["domain_namespace"] == "custom_core"
+            bundle = svc.get_ontology_bundle("p-starter")
+            assert bundle.ontology.domain_namespace == "custom_core"
+            assert len(bundle.ontology.concepts) >= 1
     finally:
         svc.close()

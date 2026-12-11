@@ -1,0 +1,43 @@
+# Engineering Changelog
+
+Non-product engineering milestones for `open-dv` (`apps/opendv-website/`, `tests/`, `docs/`, `.agents/`, and CI/CD workflows). Product and runtime code changes live in [`CHANGELOG.md`](../CHANGELOG.md).
+
+## [v2.1.0 Final] - 2026-12-11
+
+### Release Parity, Glossary & Workbench (`/guide`)
+- Finalized `2.1.0` version parity across `pyproject.toml`, `src/opendv/__init__.py`, `web/package.json`, `uv.lock`, `schemas/v2/`, `docs/16-cli-reference.md`, and `CHANGELOG.md` (`## [2.1.0]` consolidated above `## [2.0.0]`).
+- Added canonical [`docs/guide/ontology-lifecycle-glossary.md`](guide/ontology-lifecycle-glossary.md) compiled into offline Workbench `/guide?tab=glossary` (`web/src/store/guideTabs.ts`, `web/tests/guide.test.ts`, [`scripts/verify_distribution.py`](../scripts/verify_distribution.py)) and fixed `v6b_blocks` (`DV-AP-001..012`) in `web/src/components/termGlossary.ts`.
+- Synced `README.md`, `docs/ARCHITECTURE.md`, `docs/guide/{introduction,technical-whitepaper}.md`, `docs/32-v2-user-experience-and-scenario-guide.md`, the 5 drifted `docs/components/` guides, `docs/designs/SITEMAP.md`, `examples/v2_asset_management/README.md`, `AGENTS.md`, `CLAUDE.md`, and `.agents/skills/{open-dv-workflow,open-dv-elephant}/`.
+
+### Website (`apps/opendv-website/`)
+- Launched the 4-part *Ontology Construction Deep Dive* series (`/blog/ontology-concepts-attributes-enums/`, `/blog/ontology-structured-profiling/`, `/blog/ontology-document-enrichment/`, `/blog/ontology-contradictions-stage3-handoff/`), published `/blog/ontology-lifecycle-glossary/` (`Ontology Lifecycle Glossary`), updated `/blog/v2-1-0-release/` (`openDvVersion: "v2.1.0"`), retired the two legacy ontology posts, and refreshed system diagrams and `v2.1.0` Workbench screenshots.
+
+### CI/CD Security & Resilience
+- Hardened CI/CD workflows and repository release governance (`docs/designs/cicd-security-and-resilience.md`): cleared `happy-dom` Dependabot alerts (`^21.0.4`), eliminated CodeQL `py/path-injection` taint paths in `pack_loader.py` and removed `.github/codeql/`, pinned all external Actions to 40-char commit SHAs (`persist-credentials: false`, explicit `timeout-minutes`, PR concurrency cancellation), locked `pip-audit` and `twine` in `pyproject.toml`, and added weekly grouped Dependabot updates (`uv`, `bun`, `github-actions`).
+- Restructured `.github/workflows/ci.yml` (`static-gate`, fail-closed `semgrep` via `scripts/run_semgrep_gate.py`, 4x2 deterministic file-level `pytest` shards via `scripts/run_pytest_shard.py`, unified dual-OS `package-and-e2e` with `scripts/verify_distribution.py` and failure trace uploads, terminal `CI Gate`), upgraded `codeql.yml` to `@v4` with fork-safe SARIF inspection (`scripts/check_sarif_gate.py`, `CodeQL Gate`), split `pages.yml` concurrency/added `release/**` PR verification, and reordered `workflow.yml` to atomic `publish-pypi` -> PyPI digest parity verification -> SLSA build provenance (`actions/attest-build-provenance`) -> `publish-release` (`tests/scripts/test_ci_release_scripts.py`).
+
+## [v2.1.0rc2] - 2026-12-10
+
+### Website (`apps/opendv-website/`)
+- Updated *Building Shared Ontologies from Unstructured Documents* (historical; retired in v2.1.0), *Unifying Structured and Unstructured Data into One Shared Ontology* (historical; retired in v2.1.0), [Open-DV v2.1.0 Release Notes](../apps/opendv-website/content/blog/v2-1-0-release.md), and [`blog-data.ts`](../apps/opendv-website/src/data/blog-data.ts) (`openDvVersion: "v2.1.0rc2"`) to document structured-anchored block retrieval, `--steward-control` tiers, unified Layer-2 Gate `V4`, Mode-1 `--profile --doc` / `--enrichment-deltas`, and citation-stripped `_compact_ont()` Stage-3 handoffs.
+
+### Documentation, Skills & Tests
+- Added [`docs/designs/structured-anchored-unstructured-enrichment.md`](designs/structured-anchored-unstructured-enrichment.md) (`ALL_DESIGN_DOCS`, `SITEMAP.md`), updated grounding docs and [`docs/16-cli-reference.md`](16-cli-reference.md), and synced version references (`pyproject.toml`, `src/opendv/__init__.py`, `web/package.json`, `README.md`, `docs/ARCHITECTURE.md`) to `2.1.0rc2`.
+- Consolidated live E2E verification into [`tests/live/test_live_structured_anchored_enrichment.py`](../tests/live/test_live_structured_anchored_enrichment.py) (`@pytest.mark.live_provider` + `@pytest.mark.live_e2e`) paired with the cryptic 4-table `am_enrichment_benchmark` fixture, and eliminated internal mocks (`Guard 5`) in `tests/api/test_enrichment_api.py` and `tests/cli/test_enrichment_cli.py`.
+
+## [v2.1.0 Window] - 2026-12-09
+
+### Documentation & Architecture
+- Created living [`docs/ARCHITECTURE.md`](ARCHITECTURE.md) backed by automated contract synchronization tests in [`tests/docs/test_architecture_doc_sync.py`](../tests/docs/test_architecture_doc_sync.py) and published it as an evergreen `Resources` guide on the website (`/blog/architecture/`).
+- Slimmed [`docs/designs/SITEMAP.md`](designs/SITEMAP.md) below `12 KiB` (`MAX_SITEMAP_BYTES = 15_360` CI guard in [`tests/docs/test_m5_phase1_to_4_doc_sync.py`](../tests/docs/test_m5_phase1_to_4_doc_sync.py)), updated stale `Status:` headers across shipped design records, updated [`docs/components/project/README.md`](components/project/README.md) counts (`97` leaf CLI subcommands across `14` entries, `23` `ArtifactKind`s, `7` runtime SQLite tables, `22` `RuntimeCoordinationStore` methods), and added the 4-Stage Workbench mapping table to [`docs/designs/platform-workflow-vision.md`](designs/platform-workflow-vision.md).
+- Refocused [`README.md`](../README.md) around Workbench engineers (`uv sync && uv run opendv serve`), updated CLI counts (`97` subcommands), added `opendv skills` standalone instructions, and framed the Core 4-Stage Workflow Overview media.
+- Added Antigravity workspace rule frontmatter, a session-end Stop consolidation hook, and trimmed [`AGENTS.md`](../AGENTS.md) below `24 KB`.
+
+### Website (`apps/opendv-website/`)
+- Published the 3-part *Agentic Data Vault 2.0 Modeling Deep Dive* blog series, [`docs/DV2_AGENT_REFERENCE_GUIDE.md`](DV2_AGENT_REFERENCE_GUIDE.md) as a `Resources` entry, marked/KaTeX/Mermaid rendering support, and the `v2.1.0` release announcement post (`/blog/v2-1-0-release/`).
+- Updated the HomePage splash copy for Workbench engineers, added the 3-card `WhatsNewSection` callout band directly below `HeroSection`, and expanded `QuickStartSection` from 3 to 4 tabs (`Standalone Skills`).
+
+### Testing & Release CI/CD
+- Streamlined the offline pytest suite (`#266`) into consolidated domain modules and 9 Golden Journeys, unified test doubles, removed internal mocks, and added Guard 5 AST mock scanning.
+- Consolidated 17 scattered live tests into the situationally triggered 3-tier `tests/live/` suite (`live_smoke`, `live_e2e`, `live_parity` across `agy`, `claude-cli`, `claude`, and `gemini`), retired 6 legacy live test modules plus orphan `live_agy`, and demoted deterministic `fibo-sync`, `.xlsx`/MIMIC, and 4 public parsing checks to the offline suite.
+- Configured [`.github/workflows/workflow.yml`](../.github/workflows/workflow.yml) (`open-dv-py` PyPI OIDC Trusted Publishing via the `pypi` environment) to build Web Workbench static assets, package wheel and sdist archives (with static UI and bundled `tiktoken` `cl100k_base` BPE), verify all 4 bundled public `opendv/skills/*/SKILL.md` files and offline `opendv serve` in an isolated venv, and extract product-scoped release notes directly from [`CHANGELOG.md`](../CHANGELOG.md).

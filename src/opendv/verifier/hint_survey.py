@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from collections import defaultdict
 from collections.abc import Collection, Mapping, Sequence
 from typing import Any
@@ -9,9 +10,10 @@ from typing import Any
 import networkx as nx  # type: ignore[import-untyped]
 
 from opendv.models.diagnostics import ClarificationQuestion
+from opendv.models.modeling_preferences import ModelingPreferences
 from opendv.models.ontology import GraphAOntology
 from opendv.models.pii_tokenizer import detect_pii_in_column_name
-from opendv.models.sources import ColumnProfile, SourceProfile
+from opendv.models.sources import ColumnProfile, SourceProfile, TableProfile
 from opendv.models.vault_ir import DraftVaultIR
 from opendv.verifier._hint_survey_helpers import (
     _AUDIT_RE,
@@ -135,7 +137,8 @@ def _p1(ctx: _Ctx) -> list[ClarificationQuestion]:
 
 def _p2(ctx: _Ctx, g: nx.DiGraph) -> list[ClarificationQuestion]:
     resolved = {_stem(b.root_hub.removeprefix("hub_")) for b in (ctx.d.bridges if ctx.d else ())}
-    nodes, out = sorted(g.nodes()), []
+    nodes = sorted(g.nodes())
+    best_by_ch: dict[str, tuple[list[str], list[str]]] = {}
     for root in nodes:
         if ctx.st[root] in resolved:
             continue
@@ -149,12 +152,16 @@ def _p2(ctx: _Ctx, g: nx.DiGraph) -> list[ClarificationQuestion]:
         for path in sorted(paths, key=lambda p: (-len(p), p)):
             stems = [ctx.st[n] for n in path]
             ch = " -> ".join(stems)
-            out.append(_q(
-                f"Q-P2-{stems[0]}-{stems[-1]}-{_hid('->'.join(path))}", f"brg_{'_'.join(stems)}",
-                f"Bridge ({len(path) - 1} hops): {ch}", f"Materialize {ch} as Z3 brg_*?",
-                [ch], "Z3 DraftBridgeSpec", f"Create brg_{'_'.join(stems)}",
-            ))
-    return out
+            if ch not in best_by_ch or path < best_by_ch[ch][0]:
+                best_by_ch[ch] = (path, stems)
+    return [
+        _q(
+            f"Q-P2-{stems[0]}-{stems[-1]}-{_hid(ch)}", f"brg_{'_'.join(stems)}",
+            f"Bridge ({len(path) - 1} hops): {ch}", f"Materialize {ch} as Z3 brg_*?",
+            [ch], "Z3 DraftBridgeSpec", f"Create brg_{'_'.join(stems)}",
+        )
+        for ch, (path, stems) in best_by_ch.items()
+    ]
 
 
 def _p3(ctx: _Ctx, g: nx.DiGraph) -> list[ClarificationQuestion]:
@@ -215,12 +222,33 @@ def _p3(ctx: _Ctx, g: nx.DiGraph) -> list[ClarificationQuestion]:
     return out
 
 
-def _p4(ctx: _Ctx, g: nx.DiGraph) -> list[ClarificationQuestion]:
+_SLUG_RE = re.compile(r"[^a-z0-9]+")
+
+
+def _concept_map(ctx: _Ctx) -> dict[str, str]:
+    out: dict[str, str] = {}
+    if ctx.o is not None:
+        for con in ctx.o.concepts:
+            slug = _SLUG_RE.sub("_", _stem(con.concept_name)).strip("_")
+            if slug:
+                for tb in con.table_bindings:
+                    out.setdefault(tb.table_id, slug)
+    return out
+
+
+def _p4(
+    ctx: _Ctx, g: nx.DiGraph, prefs: ModelingPreferences | None = None
+) -> list[ClarificationQuestion]:
     refs = {
         (e.table_id, e.col_name) for e in (ctx.d.column_triage if ctx.d else ())
         if e.disposition == "OMITTED_INTENTIONALLY" or (e.target_ref or "").startswith("ref_")
     }
     bks = {(b.table_id, b.col_name) for h in (ctx.d.hubs if ctx.d else ()) for b in h.business_keys}
+    enum_rec = (prefs or ModelingPreferences()).low_cardinality_strategy
+    cmap = _concept_map(ctx)
+    enum_groups: dict[tuple[str, str], list[tuple[str, TableProfile, ColumnProfile]]] = defaultdict(
+        list
+    )
     out: list[ClarificationQuestion] = []
     for tid, tbl in sorted(ctx.t.items()):
         st, pks, nat = ctx.st[tid], [c for c in tbl.columns if c.is_pk], ctx.n[tid]
@@ -245,12 +273,39 @@ def _p4(ctx: _Ctx, g: nx.DiGraph) -> list[ClarificationQuestion]:
                 tbl.row_count_est > c.distinct_count_est
                 or cn.lower().endswith(_ESFX) or c.format_shape == "CODE_UPPER"
             ):
-                out.append(_q(
-                    f"Q-P4-ENUM-{st}-{cn}-{_hid(tid)}", f"ref_{cn}",
-                    f"Low-card {tbl.table_name}.{cn} ({c.distinct_count_est})",
-                    f"Promote {tbl.table_name}.{cn} to Z0 ref_* or Sat?",
-                    [], "low_cardinality_strategy", "keep_in_satellite",
-                ))
+                enum_groups[(cmap.get(tid, st), cn.lower())].append((tid, tbl, c))
+    for (concept_or_stem, _), ents in sorted(enum_groups.items()):
+        sent = sorted(ents, key=lambda e: (e[0], e[2].col_name))
+        sorted_tids = [tid for tid, _, _ in sent]
+        cn = sent[0][2].col_name
+        d_vals = [c.distinct_count_est for _, _, c in sent]
+        d_lo, d_hi = min(d_vals), max(d_vals)
+        d_rng = str(d_lo) if d_lo == d_hi else f"{d_lo}..{d_hi}"
+        raw_names = [tbl.table_name for _, tbl, _ in sent]
+        lbls = (
+            [f"{ctx.s[tid]}:{tbl.table_name}" for tid, tbl, _ in sent]
+            if len(set(raw_names)) < len(raw_names)
+            else raw_names
+        )
+        t_names = ", ".join(dict.fromkeys(lbls))
+        title = (
+            f"Low-card {t_names}.{cn} ({d_rng})"
+            if len(sent) == 1
+            else f"Low-card {cn} across [{t_names}] ({d_rng})"
+        )
+        prompt = (
+            f"Promote {t_names}.{cn} to Z0 ref_* or Sat?"
+            if len(sent) == 1
+            else f"Promote {cn} across [{t_names}] (distinct {d_rng}) to Z0 ref_* or Sat?"
+        )
+        samples = [
+            f"{tid} ({tbl.table_name}.{c.col_name}: distinct={c.distinct_count_est})"
+            for tid, tbl, c in sent
+        ]
+        out.append(_q(
+            f"Q-P4-ENUM-{concept_or_stem}-{cn}-{_hid(','.join(sorted_tids))}", f"ref_{cn}",
+            title, prompt, samples, "low_cardinality_strategy", enum_rec,
+        ))
     return out
 
 
@@ -262,6 +317,7 @@ def survey_modeling_hints(
     answered_question_ids: Collection[str] | None = None,
     *,
     fk_turnover_by_table: Mapping[str, Mapping[str, float]] | None = None,
+    modeling_preferences: ModelingPreferences | None = None,
     max_questions: int | None = 5,
     offset: int = 0,
 ) -> tuple[list[ClarificationQuestion], dict[str, int]]:
@@ -277,9 +333,13 @@ def survey_modeling_hints(
         source_rows_by_table or {}, fk_turnover_by_table or {}, ontology, draft_ir,
     )
     ans, fg = set(answered_question_ids or ()), _fk_graph(ctx)
-    p1, p2, p3, p4 = (
+    p1, p2, p3 = (
         sorted((q for q in qs if q.question_id not in ans), key=lambda q: q.question_id)
-        for qs in (_p1(ctx), _p2(ctx, fg), _p3(ctx, fg), _p4(ctx, fg))
+        for qs in (_p1(ctx), _p2(ctx, fg), _p3(ctx, fg))
+    )
+    p4 = sorted(
+        (q for q in _p4(ctx, fg, modeling_preferences) if q.question_id not in ans),
+        key=lambda q: (0 if q.question_id.startswith("Q-P4-SURR-") else 1, q.question_id),
     )
     cands = [*p1, *p2, *p3, *p4]
     total, off = len(cands), max(0, offset)

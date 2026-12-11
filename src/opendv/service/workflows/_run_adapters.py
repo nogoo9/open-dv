@@ -33,6 +33,7 @@ from opendv.models.wire_dtos_discovery import RunStateResp
 from opendv.models.wire_dtos_vault import AttemptSnapshotSpec
 from opendv.project.core.service import ProjectService
 from opendv.project.spi import RuntimeCoordinationStore
+from opendv.service.workflows._discovery_progress import merge_hold_checkpoint_scalars
 from opendv.service.workflows._harness_factory import (
     ServiceModelingHarnessAdapter,
     ServiceModelingPackLoader,
@@ -44,11 +45,13 @@ from opendv.service.workflows._harness_factory import (
     duckdb_write_lease_key,
     release_project_job_lease,
     resolve_harness,
+    stage1_lease_guard,
     wrap_modeling_harness,
 )
 from opendv.service.workflows._run_telemetry import (
     RunPreflightCancelledError,
     RunPreflightGate,
+    _resolve_artifact_kind,
     await_cancellable_preflight,
     bind_run_preflight_gate,
     cancel_run_preflight,
@@ -73,35 +76,6 @@ def validate_project_id_or_error(project_id: str) -> str:
         return validate_project_id(project_id)
     except ValueError as exc:
         raise OpenDVError(str(exc), error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT) from exc
-
-
-_MCP_REV_KIND_ALIASES: dict[str, ArtifactKind] = {
-    "ontology_version": ArtifactKind.ONTOLOGY,
-    "wave_ir": ArtifactKind.VAULT_IR,
-    "evolution_lock": ArtifactKind.EVOLUTION_LOCK,
-    "horizon_assumption": ArtifactKind.HORIZON_ASSUMPTION,
-    "concept_memory": ArtifactKind.CONCEPT_MEMORY,
-    "project_glossary": ArtifactKind.PROJECT_GLOSSARY,
-    "catalog_descriptions": ArtifactKind.CATALOG_DESCRIPTIONS,
-    "staged_candidate": ArtifactKind.STAGED_CANDIDATE,
-    "ontology_proposal": ArtifactKind.ONTOLOGY_PROPOSAL,
-    "vault_waiver": ArtifactKind.VAULT_WAIVER,
-    "ontology_waiver": ArtifactKind.ONTOLOGY_WAIVER,
-    "source_profile": ArtifactKind.SOURCE_PROFILE,
-    "document_map": ArtifactKind.DOCUMENT_MAP,
-    "source_attachment": ArtifactKind.SOURCE_ATTACHMENT,
-    "target_manifest": ArtifactKind.TARGET_MANIFEST,
-    "target_config": ArtifactKind.TARGET_CONFIG,
-    "audit_log": ArtifactKind.AUDIT_LOG,
-    "grounding_receipt": ArtifactKind.GROUNDING_RECEIPT,
-    "ocr_receipt": ArtifactKind.OCR_RECEIPT,
-    "mcp_receipt": ArtifactKind.MCP_RECEIPT,
-}
-
-
-def _resolve_artifact_kind(rev_kind: str) -> ArtifactKind:
-    mapped = _MCP_REV_KIND_ALIASES.get(rev_kind)
-    return mapped if mapped is not None else ArtifactKind(rev_kind)
 
 
 def _drain_artifacts(
@@ -139,6 +113,19 @@ class ServiceRunEventSink(RunEventSink):
         self._seq_lock = threading.Lock()
         self._last_seq_by_run: dict[str, int] = {}
         self._deferred_events: list[RunStreamEvent] = []
+        self._progress_counts: dict[str, int] = {}
+
+    def can_emit_progress(self, run_id: str, max_frames: int = 250) -> bool:
+        """Return True while progress frames emitted for run_id are below max_frames."""
+        with self._seq_lock:
+            return self._progress_counts.get(run_id, 0) < max_frames
+
+    def record_progress_frame(self, run_id: str) -> int:
+        """Increment and return emitted progress frame count for run_id."""
+        with self._seq_lock:
+            count = self._progress_counts.get(run_id, 0) + 1
+            self._progress_counts[run_id] = count
+            return count
 
     def enable_deferred_terminal_events(self) -> None:
         """Buffer RUN_COMPLETED and HOLD_CHECKPOINTED until flush_deferred_events()."""
@@ -494,6 +481,19 @@ def finalize_discovery_turn_records(
                 )
             )
         else:
+            if new_ckpt is not None and resume_payload is not None and all_ckpts:
+                updated_ckpt = merge_hold_checkpoint_scalars(
+                    new_ckpt, resume_payload, turns_used=turns_used,
+                    total_tokens=total_tokens, token_count_source=token_count_source,
+                )
+                runtime_store.upsert_run_state(
+                    RunStateRecord(
+                        project_id=project_id, run_id=run_id, record_kind="run_checkpoint",
+                        seq=all_ckpts[-1].seq, attempt_id=all_ckpts[-1].attempt_id,
+                        payload_json=updated_ckpt.model_dump_json(),
+                        updated_at=datetime.now(tz=UTC).isoformat(),
+                    )
+                )
             if not lease_released:
                 ckpt_store.release_active_lease(run_id)
                 lease_released = True
@@ -579,6 +579,7 @@ __all__ = [
     "release_project_job_lease",
     "resolve_harness",
     "signal_run_preflight_ready",
+    "stage1_lease_guard",
     "tail_run_logs",
     "validate_project_id_or_error",
     "wrap_modeling_harness",

@@ -71,6 +71,46 @@ def _logical_type_from_sql(sql_type: str) -> PortableLogicalType:
     return "UTF8_STRING"
 
 
+def _concept_attrs_and_bindings(
+    tables_by_name: dict[str, tuple[str, Any]],
+    table_name: str,
+    bk_col: str,
+    attr_cols: list[str] | None = None,
+    *,
+    pii_cols: tuple[str, ...] = (),
+) -> tuple[list[ConceptAttribute], list[ConceptTableBinding]]:
+    source_id, tbl = tables_by_name[table_name]
+    col_by_name = {c.col_name: c for c in tbl.columns}
+    selected = (
+        [bk_col, *attr_cols]
+        if attr_cols is not None
+        else [bk_col, *(c.col_name for c in tbl.columns if c.col_name != bk_col)]
+    )
+    attrs: list[ConceptAttribute] = []
+    bindings: list[ConceptTableBinding] = []
+    for col_name in selected:
+        col = col_by_name[col_name]
+        attrs.append(
+            ConceptAttribute(
+                name=col_name,
+                logical_type=_logical_type_from_sql(col.sql_type),
+                sql_type_hint=col.sql_type,
+                nullable=col.nullable,
+                is_business_key=(col_name == bk_col),
+                is_pii=bool(col.pii_tags) or col_name in pii_cols,
+            )
+        )
+        bindings.append(
+            ConceptTableBinding(
+                source_id=source_id,
+                table_id=tbl.table_id,
+                col_name=col_name,
+                attribute_name=col_name,
+            )
+        )
+    return attrs, bindings
+
+
 def _build_parquet_esg_split(
     prof: SourceProfile,
     tbl: Any,
@@ -645,6 +685,100 @@ async def test_midbuild_e2e_public_am_checkpoint(tmp_path: Path) -> None:
         c.candidate_id for c in svc.get_ontology_bundle("public-am-e2e").staged_candidates
     ]
     assert staged_ids
+    tables_by_name: dict[str, tuple[str, Any]] = {}
+    for src_sum in (sqlite_sum, pq_sum):
+        prof = SourceProfile.model_validate(
+            svc.get_artifact(
+                "public-am-e2e", kind=ArtifactKind.SOURCE_PROFILE, key=src_sum.source_id
+            ).payload
+        )
+        for tbl in prof.tables:
+            tables_by_name[tbl.table_name] = (src_sum.source_id, tbl)
+
+    inst_attrs, inst_binds = _concept_attrs_and_bindings(
+        tables_by_name, "institutional_filers", "filer_cik"
+    )
+    inst_binds.append(
+        ConceptTableBinding(
+            source_id=sqlite_sum.source_id,
+            table_id=f"{sqlite_sum.source_id}:holdings_13f",
+            col_name="filer_cik",
+            attribute_name="filer_cik",
+        )
+    )
+    hold_attrs, hold_binds = _concept_attrs_and_bindings(
+        tables_by_name,
+        "holdings_13f",
+        "holding_id",
+        [
+            "cusip",
+            "ticker",
+            "issuer_name",
+            "shares",
+            "market_value_usd",
+            "investment_discretion",
+        ],
+    )
+    issuer_attrs, issuer_binds = _concept_attrs_and_bindings(tables_by_name, "issuers", "cik")
+    sec_attrs, sec_binds = _concept_attrs_and_bindings(tables_by_name, "securities", "ticker")
+    tr_attrs, tr_binds = _concept_attrs_and_bindings(
+        tables_by_name, "treasury_rates", "series_id"
+    )
+    yc_attrs, yc_binds = _concept_attrs_and_bindings(tables_by_name, "yield_curves", "curve_id")
+    esg_attrs, esg_binds = _concept_attrs_and_bindings(
+        tables_by_name,
+        "am_esg_stewardship_proxy",
+        "esg_rating_id",
+        [
+            "filer_cik",
+            "ticker",
+            "cusip",
+            "issuer_name",
+            "esg_provider_code",
+            "esg_overall_grade",
+            "environmental_score",
+            "social_score",
+            "governance_score",
+            "controversy_flag",
+            "rating_effective_date",
+        ],
+    )
+    carb_attrs, carb_binds = _concept_attrs_and_bindings(
+        tables_by_name,
+        "am_esg_stewardship_proxy",
+        "carbon_disclosure_id",
+        [
+            "reporting_fiscal_year",
+            "scope1_tco2e",
+            "scope2_tco2e",
+            "scope3_tco2e",
+            "carbon_intensity_tco2e_per_musd",
+            "sbti_net_zero_status",
+        ],
+    )
+    prx_attrs, prx_binds = _concept_attrs_and_bindings(
+        tables_by_name,
+        "am_esg_stewardship_proxy",
+        "proxy_ballot_id",
+        [
+            "agm_meeting_date",
+            "proposal_category",
+            "proposal_title",
+            "management_recommendation",
+            "vote_cast",
+            "voted_shares",
+            "stewardship_policy_code",
+            "steward_review_required",
+        ],
+        pii_cols=("steward_review_required",),
+    )
+    mand_attrs, mand_binds = _concept_attrs_and_bindings(
+        tables_by_name,
+        "am_esg_stewardship_proxy",
+        "mandate_rule_id",
+        ["mandate_policy_name", "breach_severity"],
+    )
+
     commit_ops = [
         AddConcept(
             concept_uri="urn:asset_mgmt:InstitutionalFiler",
@@ -652,23 +786,8 @@ async def test_midbuild_e2e_public_am_checkpoint(tmp_path: Path) -> None:
             description="Registered institutional manager filing Form 13F.",
             key_authority_tier="TIER_1_GLOBAL_STANDARD",
             bkcc_default="SEC_CIK",
-            attributes=[
-                ConceptAttribute(
-                    name="filer_cik",
-                    logical_type="UTF8_STRING",
-                    sql_type_hint="VARCHAR",
-                    nullable=False,
-                    is_business_key=True,
-                    is_pii=False,
-                )
-            ],
-            table_bindings=[
-                ConceptTableBinding(
-                    source_id=sqlite_sum.source_id,
-                    table_id=f"{sqlite_sum.source_id}:institutional_filers",
-                    col_name="filer_cik",
-                )
-            ],
+            attributes=inst_attrs,
+            table_bindings=inst_binds,
             source_citations=[
                 DocumentCitationRef(
                     doc_id=md_sum.source_id,
@@ -697,13 +816,8 @@ async def test_midbuild_e2e_public_am_checkpoint(tmp_path: Path) -> None:
             description="Form 13F equity holding position.",
             key_authority_tier="TIER_2_ENTERPRISE_SOR",
             bkcc_default="SEC_13F",
-            table_bindings=[
-                ConceptTableBinding(
-                    source_id=sqlite_sum.source_id,
-                    table_id=f"{sqlite_sum.source_id}:holdings_13f",
-                    col_name="holding_id",
-                )
-            ],
+            attributes=hold_attrs,
+            table_bindings=hold_binds,
         ),
         AddConcept(
             concept_uri="urn:asset_mgmt:Issuer",
@@ -711,13 +825,8 @@ async def test_midbuild_e2e_public_am_checkpoint(tmp_path: Path) -> None:
             description="Public corporate issuer identified by SEC CIK.",
             key_authority_tier="TIER_1_GLOBAL_STANDARD",
             bkcc_default="SEC_CIK",
-            table_bindings=[
-                ConceptTableBinding(
-                    source_id=sqlite_sum.source_id,
-                    table_id=f"{sqlite_sum.source_id}:issuers",
-                    col_name="cik",
-                )
-            ],
+            attributes=issuer_attrs,
+            table_bindings=issuer_binds,
         ),
         AddConcept(
             concept_uri="urn:asset_mgmt:Security",
@@ -725,13 +834,8 @@ async def test_midbuild_e2e_public_am_checkpoint(tmp_path: Path) -> None:
             description="Listed tradable security identified by ticker.",
             key_authority_tier="TIER_1_GLOBAL_STANDARD",
             bkcc_default="TICKER",
-            table_bindings=[
-                ConceptTableBinding(
-                    source_id=sqlite_sum.source_id,
-                    table_id=f"{sqlite_sum.source_id}:securities",
-                    col_name="ticker",
-                )
-            ],
+            attributes=sec_attrs,
+            table_bindings=sec_binds,
         ),
         AddConcept(
             concept_uri="urn:asset_mgmt:TreasurySeries",
@@ -739,13 +843,8 @@ async def test_midbuild_e2e_public_am_checkpoint(tmp_path: Path) -> None:
             description="US Treasury benchmark yield series.",
             key_authority_tier="TIER_1_GLOBAL_STANDARD",
             bkcc_default="FRED",
-            table_bindings=[
-                ConceptTableBinding(
-                    source_id=sqlite_sum.source_id,
-                    table_id=f"{sqlite_sum.source_id}:treasury_rates",
-                    col_name="series_id",
-                )
-            ],
+            attributes=tr_attrs,
+            table_bindings=tr_binds,
         ),
         AddConcept(
             concept_uri="urn:asset_mgmt:YieldCurve",
@@ -753,13 +852,8 @@ async def test_midbuild_e2e_public_am_checkpoint(tmp_path: Path) -> None:
             description="US Treasury par yield curve observations.",
             key_authority_tier="TIER_2_ENTERPRISE_SOR",
             bkcc_default="YC",
-            table_bindings=[
-                ConceptTableBinding(
-                    source_id=sqlite_sum.source_id,
-                    table_id=f"{sqlite_sum.source_id}:yield_curves",
-                    col_name="curve_id",
-                )
-            ],
+            attributes=yc_attrs,
+            table_bindings=yc_binds,
         ),
         AddConcept(
             concept_uri="urn:asset_mgmt:EsgRating",
@@ -767,13 +861,8 @@ async def test_midbuild_e2e_public_am_checkpoint(tmp_path: Path) -> None:
             description="ESG stewardship rating record.",
             key_authority_tier="TIER_1_GLOBAL_STANDARD",
             bkcc_default="ESG",
-            table_bindings=[
-                ConceptTableBinding(
-                    source_id=pq_sum.source_id,
-                    table_id=f"{pq_sum.source_id}:am_esg_stewardship_proxy",
-                    col_name="esg_rating_id",
-                )
-            ],
+            attributes=esg_attrs,
+            table_bindings=esg_binds,
         ),
         AddConcept(
             concept_uri="urn:asset_mgmt:CarbonDisclosure",
@@ -781,13 +870,8 @@ async def test_midbuild_e2e_public_am_checkpoint(tmp_path: Path) -> None:
             description="Issuer Scope 1-3 emissions disclosure.",
             key_authority_tier="TIER_1_GLOBAL_STANDARD",
             bkcc_default="CARB",
-            table_bindings=[
-                ConceptTableBinding(
-                    source_id=pq_sum.source_id,
-                    table_id=f"{pq_sum.source_id}:am_esg_stewardship_proxy",
-                    col_name="carbon_disclosure_id",
-                )
-            ],
+            attributes=carb_attrs,
+            table_bindings=carb_binds,
         ),
         AddConcept(
             concept_uri="urn:asset_mgmt:ProxyBallot",
@@ -795,13 +879,8 @@ async def test_midbuild_e2e_public_am_checkpoint(tmp_path: Path) -> None:
             description="AGM stewardship proxy ballot vote.",
             key_authority_tier="TIER_1_GLOBAL_STANDARD",
             bkcc_default="PRX",
-            table_bindings=[
-                ConceptTableBinding(
-                    source_id=pq_sum.source_id,
-                    table_id=f"{pq_sum.source_id}:am_esg_stewardship_proxy",
-                    col_name="proxy_ballot_id",
-                )
-            ],
+            attributes=prx_attrs,
+            table_bindings=prx_binds,
         ),
         AddConcept(
             concept_uri="urn:asset_mgmt:MandateRule",
@@ -809,13 +888,8 @@ async def test_midbuild_e2e_public_am_checkpoint(tmp_path: Path) -> None:
             description="Portfolio stewardship mandate compliance rule.",
             key_authority_tier="TIER_1_GLOBAL_STANDARD",
             bkcc_default="MANDATE",
-            table_bindings=[
-                ConceptTableBinding(
-                    source_id=pq_sum.source_id,
-                    table_id=f"{pq_sum.source_id}:am_esg_stewardship_proxy",
-                    col_name="mandate_rule_id",
-                )
-            ],
+            attributes=mand_attrs,
+            table_bindings=mand_binds,
         ),
         AddConcept(
             concept_uri="urn:asset_mgmt:StewardshipEngagementCase",

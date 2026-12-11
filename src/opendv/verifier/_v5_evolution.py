@@ -1,4 +1,8 @@
-"""Gate V5: EvolutionLockSpec parity (DV-EVO-001..008), cold-start guard, and IR DV-AP-010.
+"""Gate V5: EvolutionLockSpec parity (DV-EVO-001..004, 006..008), cold-start guard, DV-AP-010.
+
+Note: Legacy EVO-05 incompatible type changes are enforced by DV-EVO-007, and Raw Vault DML
+immutability (EVO-05 / INV-01 in legacy docs) is enforced in Gate V6 by DV-AST-002..004 /
+EVAL-AST-01.
 
 Zero duckdb, sqlglot, or opendv.sources imports.
 """
@@ -45,7 +49,7 @@ def verify_v5_evolution(
     policy: CegarPolicy = "balanced",
     blocking_v6b_rules: frozenset[str] | None = None,
 ) -> list[VerifierDiagnostic]:
-    """Run Gate V5 evolution lock checks (DV-EVO-001..008) and IR-only DV-AP-010."""
+    """Run Gate V5 evolution lock checks (DV-EVO-001..004, 006..008) and IR-only DV-AP-010."""
     diags: list[VerifierDiagnostic] = []
     policy_spec = CEGAR_POLICY_SPECS[policy]
     eff_blocking = (

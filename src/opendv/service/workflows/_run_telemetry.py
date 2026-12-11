@@ -16,7 +16,7 @@ from typing import Any
 from opendv.models.errors import ErrorCode, OpenDVError
 from opendv.models.events import ControlSignalRecord, RunEventLogPage, RunStep, RunStreamEvent
 from opendv.models.policy import CEGAR_POLICY_SPECS, STEP4_DEFAULT_BUDGET
-from opendv.models.project_spi import RunStateRecord
+from opendv.models.project_spi import ArtifactKind, RunStateRecord
 from opendv.models.wire_dtos_discovery import RunControlReq, RunStateResp
 from opendv.models.wire_dtos_vault import AttemptSnapshotSpec
 from opendv.project.core.service import ProjectService
@@ -47,6 +47,46 @@ def record_run_state(
         )
     )
     return next_seq
+
+
+def update_live_run_state(
+    runtime_store: RuntimeCoordinationStore,
+    project_id: str,
+    run_id: str,
+    *,
+    phase: str,
+    attempt: int,
+    budget_turns_used: int,
+    budget_tokens_used: int,
+    last_seq: int,
+) -> None:
+    """Persist coarse mid-run progress onto active run_state while keeping seq=0 immutable."""
+    rows = runtime_store.list_run_states(project_id, "run_state", run_id=run_id)
+    if not rows:
+        return
+    latest = max(rows, key=lambda r: r.seq)
+    state = RunStateResp.model_validate_json(latest.payload_json)
+    if state.status not in ("QUEUED", "RUNNING", "HOLD_REQUESTED"):
+        return
+    updated = state.model_copy(
+        update={
+            "phase": phase,
+            "attempt": max(0, attempt),
+            "budget_turns_used": max(state.budget_turns_used, budget_turns_used),
+            "budget_tokens_used": max(state.budget_tokens_used, budget_tokens_used),
+            "last_seq": max(state.last_seq, last_seq),
+        }
+    )
+    runtime_store.upsert_run_state(
+        RunStateRecord(
+            project_id=project_id,
+            run_id=run_id,
+            record_kind="run_state",
+            seq=max(1, latest.seq),
+            payload_json=updated.model_dump_json(),
+            updated_at=datetime.now(tz=UTC).isoformat(),
+        )
+    )
 
 
 def mark_run_failed(
@@ -427,9 +467,40 @@ async def await_cancellable_preflight[T](
         raise
 
 
+_MCP_REV_KIND_ALIASES: dict[str, ArtifactKind] = {
+    "ontology_version": ArtifactKind.ONTOLOGY,
+    "wave_ir": ArtifactKind.VAULT_IR,
+    "evolution_lock": ArtifactKind.EVOLUTION_LOCK,
+    "horizon_assumption": ArtifactKind.HORIZON_ASSUMPTION,
+    "concept_memory": ArtifactKind.CONCEPT_MEMORY,
+    "project_glossary": ArtifactKind.PROJECT_GLOSSARY,
+    "catalog_descriptions": ArtifactKind.CATALOG_DESCRIPTIONS,
+    "staged_candidate": ArtifactKind.STAGED_CANDIDATE,
+    "ontology_proposal": ArtifactKind.ONTOLOGY_PROPOSAL,
+    "vault_waiver": ArtifactKind.VAULT_WAIVER,
+    "ontology_waiver": ArtifactKind.ONTOLOGY_WAIVER,
+    "source_profile": ArtifactKind.SOURCE_PROFILE,
+    "document_map": ArtifactKind.DOCUMENT_MAP,
+    "source_attachment": ArtifactKind.SOURCE_ATTACHMENT,
+    "target_manifest": ArtifactKind.TARGET_MANIFEST,
+    "target_config": ArtifactKind.TARGET_CONFIG,
+    "audit_log": ArtifactKind.AUDIT_LOG,
+    "grounding_receipt": ArtifactKind.GROUNDING_RECEIPT,
+    "ocr_receipt": ArtifactKind.OCR_RECEIPT,
+    "mcp_receipt": ArtifactKind.MCP_RECEIPT,
+    "modeling_decision": ArtifactKind.MODELING_DECISION,
+}
+
+
+def _resolve_artifact_kind(rev_kind: str) -> ArtifactKind:
+    mapped = _MCP_REV_KIND_ALIASES.get(rev_kind)
+    return mapped if mapped is not None else ArtifactKind(rev_kind)
+
+
 __all__ = [
     "RunPreflightCancelledError",
     "RunPreflightGate",
+    "_resolve_artifact_kind",
     "await_cancellable_preflight",
     "bind_run_preflight_gate",
     "cancel_run_preflight",
@@ -445,4 +516,5 @@ __all__ = [
     "record_run_state",
     "signal_run_preflight_ready",
     "tail_run_logs",
+    "update_live_run_state",
 ]

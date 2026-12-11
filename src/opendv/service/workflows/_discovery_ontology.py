@@ -3,13 +3,15 @@
 from __future__ import annotations
 
 import uuid
+from collections.abc import Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 
 import yaml
 
-from opendv.grounding.providers.fibo.loader import FiboPackQueryAdapter
+from opendv.grounding.providers.fibo.loader import FiboPackQueryAdapter, FiboReferenceOntologyLoader
 from opendv.models.diagnostics import VerifierDiagnostic
+from opendv.models.document_ir import ParsedDocumentIR
 from opendv.models.errors import ErrorCode, OpenDVError
 from opendv.models.events import AuditLogRecord, GroundingReceipt, OcrPageReceipt
 from opendv.models.json_hasher import sha256_jcs
@@ -21,7 +23,7 @@ from opendv.models.project import (
     StagedCandidateSpec,
 )
 from opendv.models.project_spi import ArtifactKind, ProjectChangeSet, ProjectView
-from opendv.models.sources import DocumentMap, SourceProfile
+from opendv.models.sources import DocumentMap, SourceProfile, TableProfile
 from opendv.models.wire_dtos_discovery import (
     CitationResolveReq,
     OntologyBundleResp,
@@ -33,9 +35,17 @@ from opendv.models.wire_dtos_discovery import (
 from opendv.project.core.service import ProjectService
 from opendv.project.spi import RuntimeCoordinationStore
 from opendv.service._mcp_ports import list_all_project_artifacts, load_source_profiles_for_wave
-from opendv.service.citations import ensure_no_redacted_placeholder, resolve_citation
+from opendv.service.citations import ensure_no_redacted_placeholder
 from opendv.service.parsing_svc import ParsingService
-from opendv.service.workflows._discovery_ontology_gates import enforce_ontology_commit_gates
+from opendv.service.workflows._discovery_ontology_gates import (
+    check_base_revision_match,
+    enforce_ontology_commit_gates,
+    evaluate_accountability_diagnostics,
+    merge_confirmed_exclusions,
+)
+from opendv.service.workflows._discovery_ontology_telemetry import (
+    compute_commit_steward_telemetry,
+)
 from opendv.service.workflows._discovery_wave_ops import (
     active_evolution_locks_for_project,
     build_ontology_commit_writes,
@@ -59,8 +69,78 @@ from opendv.service.workflows._receipt_verification import (
     build_doc_maps_by_id,
     collect_active_glossary_digests,
 )
-from opendv.service.workflows._source_docs import load_doc_pages_and_ocr_receipts
+from opendv.service.workflows._source_doc_pages import load_doc_ir_and_ocr_receipts
 from opendv.verifier import lint_ontology_antipatterns
+from opendv.verifier._citation_verify import (
+    iter_ontology_citations,
+    verify_and_resolve_citation,
+)
+
+
+def parse_yaml_ontology(yaml_text: str) -> GraphAOntology:
+    """Parse raw YAML string into a validated GraphAOntology."""
+    try:
+        loaded = yaml.safe_load(yaml_text)
+        if not isinstance(loaded, dict):
+            raise OpenDVError(
+                "Ontology YAML payload must decode to a mapping object.",
+                error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
+            )
+        ont = GraphAOntology.model_validate(loaded)
+    except OpenDVError:
+        raise
+    except (yaml.YAMLError, ValueError, TypeError) as exc:
+        raise OpenDVError(
+            f"Invalid Graph A ontology YAML: {exc}",
+            error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
+        ) from exc
+    return ont
+
+
+def compile_ontology_candidate(
+    project_service: ProjectService,
+    *,
+    project_id: str,
+    base: GraphAOntology,
+    operations: list[OntologyDelta] | None,
+    yaml_text: str | None,
+    locks: list[EvolutionLockSpec],
+    receipts_by_id: dict[str, GroundingReceipt],
+    profiles: list[SourceProfile],
+    fibo_loader: FiboReferenceOntologyLoader | None,
+) -> GraphAOntology:
+    """Compile candidate GraphAOntology from delta operations or raw YAML text."""
+    active_source = build_reference_knowledge_source(
+        project_service, project_id, fibo_loader=fibo_loader
+    )
+    doc_maps_by_id, _ = build_doc_maps_by_id(project_service, project_id)
+    active_glossary_digests = collect_active_glossary_digests(
+        project_service, project_id, include_historical=False
+    )
+    if operations is not None:
+        return compile_and_apply_deltas(
+            base,
+            operations,
+            actor="human",
+            locks=locks,
+            matcher=active_source,
+            receipts_by_id=receipts_by_id,
+            profiles=profiles,
+            doc_maps_by_id=doc_maps_by_id,
+            active_glossary_digests=active_glossary_digests,
+        )
+    parsed = parse_yaml_ontology(yaml_text or "")
+    candidate = reconcile_yaml_ontology(
+        base,
+        parsed,
+        active_source,
+        receipts_by_id=receipts_by_id,
+        profiles=profiles,
+        doc_maps_by_id=doc_maps_by_id,
+        active_glossary_digests=active_glossary_digests,
+    )
+    check_evolution_locks_diff(base, candidate, locks)
+    return candidate
 
 
 class DiscoveryOntologyHelper:
@@ -119,7 +199,14 @@ class DiscoveryOntologyHelper:
         diags: list[VerifierDiagnostic] = []
         view = self._project.get_project_view(project_id)
         docs_by_id: dict[
-            str, tuple[DocumentMap, dict[int, str] | None, bool, list[OcrPageReceipt]]
+            str,
+            tuple[
+                DocumentMap,
+                dict[int, str] | None,
+                ParsedDocumentIR | None,
+                bool,
+                list[OcrPageReceipt],
+            ],
         ] = {}
         for src in view.sources:
             try:
@@ -130,7 +217,7 @@ class DiscoveryOntologyHelper:
                 if exc.error_code == ErrorCode.RESOURCE_NOT_FOUND:
                     continue
                 raise
-            pages, matched_ocr, meta_only = load_doc_pages_and_ocr_receipts(
+            pages, parsed_ir, matched_ocr, meta_only = load_doc_ir_and_ocr_receipts(
                 self._project,
                 self._workspace_root,
                 view,
@@ -140,7 +227,7 @@ class DiscoveryOntologyHelper:
                 parsing_service=self._parsing,
                 wave_id=wave_id,
             )
-            entry = (dmap, pages, meta_only, matched_ocr)
+            entry = (dmap, pages, parsed_ir, meta_only, matched_ocr)
             docs_by_id[src.source_id] = entry
             docs_by_id[dmap.doc_id] = entry
 
@@ -161,49 +248,53 @@ class DiscoveryOntologyHelper:
                             message=str(exc),
                         )
                     )
-            for cit in concept.source_citations:
-                try:
-                    ensure_no_redacted_placeholder(cit.verbatim_quote)
-                    doc_entry = docs_by_id.get(cit.doc_id)
-                    if doc_entry is None:
-                        raise OpenDVError(
-                            f"Citation on '{concept.concept_uri}' references unknown "
-                            f"document '{cit.doc_id}'.",
-                            error_code=ErrorCode.CITATION_SPAN_UNRESOLVED,
-                        )
-                    dmap, page_map, meta_only, matched_ocr = doc_entry
-                    resp = resolve_citation(
-                        CitationResolveReq(
-                            doc_id=cit.doc_id,
-                            page_number=cit.page_number,
-                            verbatim_quote=cit.verbatim_quote,
-                            occurrence=cit.occurrence,
-                            content_sha256=cit.content_sha256,
-                        ),
-                        parsed_pages=page_map,
-                        ocr_receipts=matched_ocr,
-                        metadata_only_binary_absent=meta_only,
-                        document_map=dmap,
+        for target in iter_ontology_citations(ontology):
+            cit = target.citation
+            ptr = target.target_pointer
+            c_uri = ptr.split("#", 1)[0]
+            try:
+                ensure_no_redacted_placeholder(cit.verbatim_quote)
+                doc_entry = docs_by_id.get(cit.doc_id)
+                if doc_entry is None:
+                    raise OpenDVError(
+                        f"Citation on '{ptr}' references unknown document '{cit.doc_id}'.",
+                        error_code=ErrorCode.CITATION_SPAN_UNRESOLVED,
                     )
-                    if not resp.matched:
-                        raise OpenDVError(
-                            f"Unverified citation span on '{concept.concept_uri}' "
-                            f"(doc={cit.doc_id}, page={cit.page_number}).",
-                            error_code=ErrorCode.CITATION_SPAN_UNRESOLVED,
-                        )
-                except OpenDVError as exc:
-                    if strict_raise:
-                        raise
-                    diags.append(
-                        VerifierDiagnostic(
-                            gate="ONT",
-                            rule_id="ONT-CITATION",
-                            severity="ERROR",
-                            entity_name=concept.concept_uri,
-                            concept_uri=concept.concept_uri,
-                            message=str(exc),
-                        )
+                dmap, page_map, parsed_ir, meta_only, matched_ocr = doc_entry
+                resp = verify_and_resolve_citation(
+                    CitationResolveReq(
+                        doc_id=cit.doc_id,
+                        page_number=cit.page_number,
+                        verbatim_quote=cit.verbatim_quote,
+                        occurrence=cit.occurrence,
+                        content_sha256=cit.content_sha256,
+                    ),
+                    parsed_pages=page_map,
+                    parsed_ir=parsed_ir,
+                    ocr_receipts=matched_ocr,
+                    document_map=dmap,
+                    approved_scan_pages=dmap.approved_scan_pages,
+                    allow_absent_binary=meta_only,
+                )
+                if not resp.matched:
+                    raise OpenDVError(
+                        f"Unverified citation span on '{ptr}' "
+                        f"(doc={cit.doc_id}, page={cit.page_number}).",
+                        error_code=ErrorCode.CITATION_SPAN_UNRESOLVED,
                     )
+            except OpenDVError as exc:
+                if strict_raise:
+                    raise
+                diags.append(
+                    VerifierDiagnostic(
+                        gate="ONT",
+                        rule_id="ONT-CITATION",
+                        severity="ERROR",
+                        entity_name=ptr,
+                        concept_uri=c_uri,
+                        message=str(exc),
+                    )
+                )
         return diags
 
     def get_ontology_bundle(self, project_id: str) -> OntologyBundleResp:
@@ -241,28 +332,22 @@ class DiscoveryOntologyHelper:
         )
 
     def _parse_yaml_ontology(self, yaml_text: str) -> GraphAOntology:
-        try:
-            loaded = yaml.safe_load(yaml_text)
-            if not isinstance(loaded, dict):
-                raise OpenDVError(
-                    "Ontology YAML payload must decode to a mapping object.",
-                    error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
-                )
-            ont = GraphAOntology.model_validate(loaded)
-        except OpenDVError:
-            raise
-        except (yaml.YAMLError, ValueError, TypeError) as exc:
-            raise OpenDVError(
-                f"Invalid Graph A ontology YAML: {exc}",
-                error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
-            ) from exc
-        return ont
+        return parse_yaml_ontology(yaml_text)
 
     def _enforce_commit_gates(
-        self, project_id: str, candidate: GraphAOntology
+        self,
+        project_id: str,
+        candidate: GraphAOntology,
+        *,
+        table_profiles: Sequence[TableProfile] = (),
     ) -> None:
-        if self._runtime is not None:
-            enforce_ontology_commit_gates(self._project, self._runtime, project_id, candidate)
+        enforce_ontology_commit_gates(
+            self._project,
+            self._runtime,
+            project_id,
+            candidate,
+            table_profiles=table_profiles,
+        )
 
     def _compile_candidate(
         self,
@@ -275,37 +360,17 @@ class DiscoveryOntologyHelper:
         receipts_by_id: dict[str, GroundingReceipt],
         profiles: list[SourceProfile],
     ) -> GraphAOntology:
-        active_source = build_reference_knowledge_source(
-            self._project, project_id, fibo_loader=self._matcher.loader
-        )
-        doc_maps_by_id, _ = build_doc_maps_by_id(self._project, project_id)
-        active_glossary_digests = collect_active_glossary_digests(
-            self._project, project_id, include_historical=False
-        )
-        if operations is not None:
-            return compile_and_apply_deltas(
-                base,
-                operations,
-                actor="human",
-                locks=locks,
-                matcher=active_source,
-                receipts_by_id=receipts_by_id,
-                profiles=profiles,
-                doc_maps_by_id=doc_maps_by_id,
-                active_glossary_digests=active_glossary_digests,
-            )
-        parsed = self._parse_yaml_ontology(yaml_text or "")
-        candidate = reconcile_yaml_ontology(
-            base,
-            parsed,
-            active_source,
+        return compile_ontology_candidate(
+            self._project,
+            project_id=project_id,
+            base=base,
+            operations=operations,
+            yaml_text=yaml_text,
+            locks=locks,
             receipts_by_id=receipts_by_id,
             profiles=profiles,
-            doc_maps_by_id=doc_maps_by_id,
-            active_glossary_digests=active_glossary_digests,
+            fibo_loader=self._matcher.loader,
         )
-        check_evolution_locks_diff(base, candidate, locks)
-        return candidate
 
     def validate_ontology(
         self,
@@ -316,13 +381,10 @@ class DiscoveryOntologyHelper:
     ) -> OntologyValidationResp:
         """Validate Graph A YAML or delta ops against locks, antipatterns, and citations."""
         _view, active_rev, base = self._load_active_ontology(project_id)
-        if req.base_revision_id is not None and req.base_revision_id != active_rev:
-            raise OpenDVError(
-                f"Base revision mismatch: expected '{active_rev}', got '{req.base_revision_id}'.",
-                error_code=ErrorCode.REVISION_CONFLICT,
-            )
+        check_base_revision_match(active_rev, req.base_revision_id, allow_none=True)
         locks = self._load_locks(project_id)
         profiles = self._load_source_profiles(project_id, wave_id=wave_id)
+        table_profiles = [tbl for prof in profiles for tbl in prof.tables]
         receipts_by_id = self._load_grounding_receipts(project_id)
         candidate = self._compile_candidate(
             project_id=project_id,
@@ -333,9 +395,11 @@ class DiscoveryOntologyHelper:
             receipts_by_id=receipts_by_id,
             profiles=profiles,
         )
+        candidate = merge_confirmed_exclusions(candidate, req.confirmed_exclusions)
 
         diags = lint_ontology_antipatterns(candidate, profiles)
         diags.extend(self._verify_citations(project_id, candidate, wave_id=wave_id))
+        diags.extend(evaluate_accountability_diagnostics(candidate, table_profiles))
         for ungrounded in collect_ungrounded_changed_concepts(base, candidate, set()):
             diags.append(
                 VerifierDiagnostic(
@@ -372,14 +436,12 @@ class DiscoveryOntologyHelper:
                 requested_wave_id=req_wave_id,
                 allow_auto_open=True,
             )
-            if req.base_revision_id != active_rev:
-                raise OpenDVError(
-                    f"OCC conflict: active revision is '{active_rev}', "
-                    f"got '{req.base_revision_id}'.",
-                    error_code=ErrorCode.REVISION_CONFLICT,
-                )
+            check_base_revision_match(active_rev, req.base_revision_id, allow_none=False)
             locks = self._load_locks(project_id)
-            profiles = self._load_source_profiles(project_id)
+            existing_wave_ids = {w.wave_id for w in view.waves}
+            profile_wave_id = target_wave_id if target_wave_id in existing_wave_ids else None
+            profiles = self._load_source_profiles(project_id, wave_id=profile_wave_id)
+            table_profiles = [tbl for prof in profiles for tbl in prof.tables]
             receipts_by_id = self._load_grounding_receipts(project_id)
             candidate = self._compile_candidate(
                 project_id=project_id,
@@ -390,7 +452,10 @@ class DiscoveryOntologyHelper:
                 receipts_by_id=receipts_by_id,
                 profiles=profiles,
             )
-            self._enforce_commit_gates(project_id, candidate)
+            candidate = merge_confirmed_exclusions(candidate, req.confirmed_exclusions)
+            self._enforce_commit_gates(
+                project_id, candidate, table_profiles=table_profiles
+            )
 
             explicit_uris = collect_explicit_grounding_uris(req)
             ungrounded = collect_ungrounded_changed_concepts(base, candidate, explicit_uris)
@@ -473,6 +538,9 @@ class DiscoveryOntologyHelper:
                 waiver_rationale=waiver_rationale,
                 ungrounded_uris=[c.concept_uri for c in ungrounded],
             )
+            steward_telemetry = compute_commit_steward_telemetry(
+                self._project, project_id, req, base
+            )
             commit_res = self._project.commit_changeset(
                 ProjectChangeSet(
                     project_id=project_id,
@@ -488,7 +556,11 @@ class DiscoveryOntologyHelper:
                         actor="human",
                         step="step5",
                         summary=f"Committed Graph A '{rev_id}' ({final_version}).",
-                        details={"revision_id": rev_id, "ontology_version": final_version},
+                        details={
+                            "revision_id": rev_id,
+                            "ontology_version": final_version,
+                            **steward_telemetry,
+                        },
                     )
                 ],
             )

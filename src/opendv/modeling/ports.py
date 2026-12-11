@@ -234,7 +234,13 @@ class ModelingPackLoader(Protocol):
 
 @runtime_checkable
 class ModelingEventSink(Protocol):
-    """Sink receiving RunStreamEvent records emitted during modeling."""
+    """Sink receiving RunStreamEvent records emitted during modeling.
+
+    Implementations may also expose optional duck-typed quota hooks matching
+    ``ServiceRunEventSink``:
+    - ``can_emit_progress(self, run_id: str, max_frames: int = 250) -> bool``
+    - ``record_progress_frame(self, run_id: str) -> int | None``
+    """
 
     def emit(self, event: RunStreamEvent) -> None:
         """Persist or publish a monotonic RunStreamEvent."""

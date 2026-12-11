@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 import tiktoken
 
+from opendv._tiktoken import get_cl100k_encoding
 from tests.architecture.conftest import REPO_ROOT
 
 TOKEN_LIMIT = 5000  # Strictly < 5,000 cl100k_base tokens per module
@@ -24,7 +25,7 @@ def _count_tokens(path: Path, enc: tiktoken.Encoding) -> int:
 )
 def test_v2_module_token_budget(surface: str) -> None:
     """Enforce strictly < 5,000 cl100k_base tokens across V2 Python and TS modules (D16)."""
-    enc = tiktoken.get_encoding(ENCODING_NAME)
+    enc = get_cl100k_encoding()
     targets: list[Path] = []
 
     if surface == "src_opendv":

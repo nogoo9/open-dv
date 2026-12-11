@@ -287,3 +287,348 @@ async def test_e2e_ddl_export_and_multiwave_lifecycle(
                 if n.endswith(".sql")
             )
             assert len(joined_sql) > 0
+
+
+def _commit_acct_ontology(svc: OpenDVService, pid: str, source_id: str, table_id: str) -> str:
+    from opendv.models.ontology import ConceptAttribute, ConceptTableBinding
+    from opendv.models.ontology_deltas import AddConcept
+
+    base_rev = svc.get_project(pid).active_ontology_rev_id
+    assert base_rev is not None
+    rev = svc.commit_ontology(
+        pid,
+        OntologyCommitReq(
+            base_revision_id=base_rev,
+            operations=[
+                AddConcept(
+                    concept_uri="urn:finance:Account",
+                    concept_name="Account",
+                    description="Financial account entity.",
+                    key_authority_tier="TIER_1_GLOBAL_STANDARD",
+                    bkcc_default="GLOBAL",
+                    attributes=[
+                        ConceptAttribute(
+                            name="acct_id",
+                            logical_type="UTF8_STRING",
+                            sql_type_hint="VARCHAR",
+                            nullable=False,
+                            is_business_key=True,
+                            is_pii=False,
+                        ),
+                        ConceptAttribute(
+                            name="balance",
+                            logical_type="INT64",
+                            sql_type_hint="BIGINT",
+                            nullable=False,
+                            is_business_key=False,
+                            is_pii=False,
+                        ),
+                    ],
+                    table_bindings=[
+                        ConceptTableBinding(
+                            source_id=source_id,
+                            table_id=table_id,
+                            col_name="acct_id",
+                            attribute_name="acct_id",
+                        ),
+                        ConceptTableBinding(
+                            source_id=source_id,
+                            table_id=table_id,
+                            col_name="balance",
+                            attribute_name="balance",
+                        ),
+                    ],
+                )
+            ],
+            waive_quarantine=True,
+            rationale="Commit Account concept.",
+        ),
+    )
+    return rev.ontology_version
+
+
+def _acct_draft_ir(pid: str, source_id: str, table_id: str, ont_ver: str) -> Any:
+    from opendv.models.vault_ir import (
+        BusinessKeyPart,
+        ColumnTriageEntry,
+        DraftField,
+        DraftHubSpec,
+        DraftSatelliteSpec,
+        DraftSourceBinding,
+        DraftVaultIR,
+    )
+
+    return DraftVaultIR(
+        project_id=pid,
+        ontology_version=ont_ver,
+        wave_number=1,
+        hubs=[
+            DraftHubSpec(
+                hub_name="hub_account",
+                key_tier="TIER_1_GLOBAL_STANDARD",
+                business_keys=[
+                    BusinessKeyPart(
+                        table_id=table_id,
+                        col_name="acct_id",
+                        source_id=source_id,
+                        key_tier="TIER_1_GLOBAL_STANDARD",
+                        bkcc_value="GLOBAL",
+                    )
+                ],
+                source_bindings=[
+                    DraftSourceBinding(
+                        source_id=source_id,
+                        table_id=table_id,
+                        col_mappings={"acct_id": "acct_id"},
+                    )
+                ],
+            )
+        ],
+        links=[],
+        satellites=[
+            DraftSatelliteSpec(
+                sat_name="sat_account_core",
+                sat_kind="STANDARD",
+                parent_name="hub_account",
+                source_bindings=[
+                    DraftSourceBinding(
+                        source_id=source_id,
+                        table_id=table_id,
+                        col_mappings={"balance": "balance"},
+                    )
+                ],
+                attributes=[
+                    DraftField(
+                        name="balance",
+                        logical_type="INT64",
+                        nullable=False,
+                        is_pii=False,
+                    )
+                ],
+            )
+        ],
+        column_triage=[
+            ColumnTriageEntry(
+                table_id=table_id, col_name="acct_id", disposition="MODELED", target_ref="hub_account"
+            ),
+            ColumnTriageEntry(
+                table_id=table_id, col_name="balance", disposition="MODELED", target_ref="sat_account_core"
+            ),
+        ],
+    )
+
+
+@pytest.mark.asyncio
+async def test_storage_configs_sealed_fallback_uploaded_bytes_and_stale_waiver_guard(
+    tmp_path: Path,
+) -> None:
+    """Cover target configs, migrate --seal from uploaded bytes, sealed compile fallback, and stale-wave waiver guard."""
+    from opendv.models import OpenDVError, SqlQueryReq, StorageCompileReq, StorageTargetReq
+    from opendv.models.project_spi import ArtifactKind
+    from opendv.models.wire_dtos_vault import VaultBuildReq, WaiverSubmitReq
+    from opendv.service._mcp_ports import list_all_project_artifacts
+    from tests.helpers import InMemoryKeyringBackend, build_deterministic_vault_selector
+
+    ws = tmp_path / "ws_store"
+    ws.mkdir(parents=True, exist_ok=True)
+    seed_svc = OpenDVService(
+        workspace_root=ws,
+        state_dir=tmp_path / "state_store",
+        keyring_backend=InMemoryKeyringBackend(),
+    )
+    try:
+        seed_svc.init_project(ProjectInitReq(project_id="p-store", domain_namespace="finance"))
+        up = seed_svc.upload_source(
+            "p-store",
+            filename="accounts.csv",
+            content=b"acct_id,balance\nA1,100\nA2,200\n",
+            kind="csv",
+        )
+        tid = f"{up.source_id}:accounts"
+        ont_ver = _commit_acct_ontology(seed_svc, "p-store", up.source_id, tid)
+        assert seed_svc.upsert_target_config("p-store", "duckdb_local", {"threads": 2}) == {
+            "threads": 2
+        }
+        assert seed_svc.project_service.get_artifact(
+            "p-store", kind=ArtifactKind.TARGET_CONFIG, key="duckdb_local"
+        ).payload == {"threads": 2}
+        with pytest.raises(OpenDVError):
+            seed_svc.upsert_target_config("p-store", "duckdb_local", {"api_key": "bad"})
+    finally:
+        seed_svc.close()
+
+    harness = DeterministicMockHarness(
+        selector=build_deterministic_vault_selector(
+            draft_ir=_acct_draft_ir("p-store", up.source_id, tid, ont_ver),
+            v7_score=92,
+            v8_score=88,
+            extract_wave_from_prompt=True,
+        )
+    )
+    svc = OpenDVService(
+        workspace_root=ws,
+        state_dir=tmp_path / "state_store",
+        harness=harness,
+        keyring_backend=InMemoryKeyringBackend(),
+    )
+    try:
+        # 1. Fast policy cannot seal; migrate --seal cleans up without creating .duckdb
+        await svc.build_vault("p-store", VaultBuildReq(policy="fast"))
+        duck_db = svc.runtime_store.runtime_project_dir("p-store") / "targets" / "duckdb_local" / "p-store.duckdb"
+        with pytest.raises(OpenDVError) as fast_exc:
+            svc.migrate_target("p-store", StorageTargetReq(target_id="duckdb_local"), seal=True)
+        assert fast_exc.value.error_code == ErrorCode.VERIFICATION_GATE_FAILED
+        assert not duck_db.exists()
+
+        # 2. Balanced build -> drift settings -> stale open wave rejects waivers without mutating artifacts
+        await svc.build_vault("p-store", VaultBuildReq(policy="balanced"))
+        cur_settings = svc.get_project("p-store").settings_snapshot
+        svc.update_project_settings(
+            "p-store", cur_settings.model_copy(update={"business_context_hints": "stale-trigger"})
+        )
+        waivers_before = len(
+            list_all_project_artifacts(svc.project_service, "p-store", kind=ArtifactKind.VAULT_WAIVER)
+        )
+        waiver_req = WaiverSubmitReq(
+            waiver_id="WAIV-placeholder",
+            rule_id="DV-AP-003",
+            entity_name="sat_account_core",
+            rationale="Should not persist onto stale open wave.",
+        )
+        with pytest.raises(OpenDVError) as stale_exc:
+            svc.apply_vault_waivers("p-store", [waiver_req])
+        assert stale_exc.value.error_code == ErrorCode.VERIFICATION_GATE_FAILED
+        assert (stale_exc.value.context or {}).get("reason") == "stale_open_wave_ir"
+        assert (
+            len(list_all_project_artifacts(svc.project_service, "p-store", kind=ArtifactKind.VAULT_WAIVER))
+            == waivers_before
+        )
+
+        # 3. Rebuild balanced -> migrate --seal atomically from uploaded bytes & sealed compile fallback
+        await svc.build_vault("p-store", VaultBuildReq(policy="balanced"))
+        mig = svc.migrate_target("p-store", StorageTargetReq(target_id="duckdb_local"), seal=True)
+        assert mig.verified is True and mig.rows_loaded == 2 and duck_db.is_file()
+        assert svc.get_project("p-store").latest_sealed_wave_id == "wave-1"
+
+        with pytest.raises(OpenDVError) as no_open:
+            svc.migrate_target("p-store", StorageTargetReq(target_id="duckdb_local"))
+        assert no_open.value.error_code == ErrorCode.VERIFICATION_GATE_FAILED
+
+        compiled = svc.compile_target("p-store", StorageCompileReq(target_id="duckdb_local"))
+        assert not isinstance(compiled, list) and compiled.manifest.last_compiled_wave == 1
+        q_res = svc.query_target(
+            "p-store", SqlQueryReq(sql="SELECT COUNT(*) AS cnt FROM staging.stg_accounts")
+        )
+        assert q_res.rows == [[2]]
+        regen = svc.regenerate_target(
+            "p-store", StorageTargetReq(target_id="duckdb_local"), wave_id="wave-1"
+        )
+        assert regen.verified is True and regen.rows_loaded == 2
+    finally:
+        svc.close()
+
+
+@pytest.mark.asyncio
+async def test_api_tasks_failure_release_and_preflight_cancel_cleanup(tmp_path: Path) -> None:
+    """Cover _ensure_failed_state_and_release and await_cancellable_preflight cancellation cleanup."""
+    import asyncio
+
+    from opendv.api._tasks import RunTaskManager, _ensure_failed_state_and_release
+    from opendv.models.events import RunStreamEvent
+    from opendv.service.workflows._run_adapters import (
+        ServiceRunEventSink,
+        acquire_project_job_lease,
+    )
+    from opendv.service.workflows._run_telemetry import (
+        RunPreflightCancelledError,
+        await_cancellable_preflight,
+        bind_run_preflight_gate,
+        check_run_preflight_not_cancelled,
+        load_latest_run_state,
+    )
+    from tests.helpers import InMemoryKeyringBackend
+
+    ws = tmp_path / "ws_tasks"
+    ws.mkdir(parents=True, exist_ok=True)
+    svc = OpenDVService(
+        workspace_root=ws,
+        state_dir=tmp_path / "state_tasks",
+        keyring_backend=InMemoryKeyringBackend(),
+    )
+    try:
+        svc.init_project(ProjectInitReq(project_id="p-task-fail", domain_namespace="finance"))
+        acquire_project_job_lease(
+            svc.project_service,
+            "p-task-fail",
+            "run-fail-1",
+            harness_provider="claude",
+            step="step4",
+        )
+        epoch_before = svc.project_service.get_project_view("p-task-fail").lease_fence_epoch
+        ServiceRunEventSink(svc.runtime_store, "p-task-fail").emit(
+            RunStreamEvent(
+                seq=1,
+                run_id="run-fail-1",
+                ts="2026-11-28T00:00:00Z",
+                event_type="SESSION_START",
+                step="step4",
+                payload={},
+            )
+        )
+        _ensure_failed_state_and_release(
+            svc,
+            "p-task-fail",
+            "run-fail-1",
+            "step4",
+            None,
+            error_code=str(ErrorCode.AGENT_EXECUTION_FAILED),
+            detail="simulated crash",
+        )
+        assert load_latest_run_state(svc.runtime_store, "p-task-fail", "run-fail-1").status == "FAILED"
+        assert svc.list_leases("p-task-fail") == []
+        assert svc.project_service.get_project_view("p-task-fail").lease_fence_epoch > epoch_before
+
+        # Preflight cancel cleanup via await_cancellable_preflight + bind_run_preflight_gate
+        tm = RunTaskManager()
+        entered = asyncio.Event()
+        release = asyncio.Event()
+
+        async def _cancellable_preflight_coro() -> None:
+            acquire_project_job_lease(
+                svc.project_service,
+                "p-task-fail",
+                "run-cancel-1",
+                harness_provider="agy",
+                step="step6",
+            )
+            async def _slow_work() -> str:
+                entered.set()
+                await release.wait()
+                check_run_preflight_not_cancelled()
+                return "done"
+
+            await await_cancellable_preflight(
+                _slow_work(),
+                project_service=svc.project_service,
+                runtime_store=svc.runtime_store,
+                project_id="p-task-fail",
+                run_id="run-cancel-1",
+            )
+
+        with bind_run_preflight_gate():
+            task = asyncio.create_task(_cancellable_preflight_coro())
+            await entered.wait()
+            task.cancel()
+            release.set()
+            with pytest.raises(asyncio.CancelledError):
+                await task
+        assert svc.list_leases("p-task-fail") == []
+
+        # Also exercise check_run_preflight_not_cancelled raising when gate is pre-cancelled
+        with bind_run_preflight_gate() as pre_gate:
+            pre_gate.cancel_event.set()
+            with pytest.raises(RunPreflightCancelledError):
+                check_run_preflight_not_cancelled()
+        await tm.shutdown()
+    finally:
+        svc.close()

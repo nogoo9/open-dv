@@ -4,10 +4,13 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import importlib.util
 import io
 import json
 import os
+import shutil
 import sys
+import types
 import unittest.mock
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
@@ -21,8 +24,6 @@ from fastapi import Request
 
 from opendv.agents import ProbeFn, Tier2ProbeOutcome
 from opendv.api.server import create_app
-from opendv.cli import commands_core
-from opendv.cli._client import CliClient
 from opendv.cli.main import main
 from opendv.cli.mcp_stdio import create_mcp_stdio_server
 from opendv.models import (
@@ -580,6 +581,77 @@ def test_project_settings_show_set_lease_guard_and_snapshot_inheritance(
         rc, _, _, env = _invoke_main([*prefix, "project", "settings", "show", "--project", "p_snap"])
         assert rc == 0 and env is not None and env["data"]["cegar_policy"] == "fast"
 
+        # Validation guards & --hints-file handling
+        rc, _, _, env = _invoke_main(
+            [*prefix, "project", "settings", "set", "--project", "p_snap", "--pref", "badformat"]
+        )
+        assert rc == int(CliExitCode.VALIDATION_ERROR)
+        assert env is not None and env["error_code"] == ErrorCode.SYNTAX_INVALID_ARGUMENT.value
+
+        rc, _, _, env = _invoke_main(
+            [
+                *prefix,
+                "project",
+                "settings",
+                "set",
+                "--project",
+                "p_snap",
+                "--pref",
+                "nonexistent_key=true",
+            ]
+        )
+        assert rc == int(CliExitCode.VALIDATION_ERROR)
+        assert env is not None and env["error_code"] == ErrorCode.SYNTAX_INVALID_ARGUMENT.value
+
+        hints_file = ws / "ctx_hints.txt"
+        hints_file.write_text("Prefer canonical customer BK.", encoding="utf-8")
+        rc, _, _, env = _invoke_main(
+            [
+                *prefix,
+                "project",
+                "settings",
+                "set",
+                "--project",
+                "p_snap",
+                "--hints-file",
+                str(hints_file),
+                "--hints-text",
+                "inline conflict",
+            ]
+        )
+        assert rc == int(CliExitCode.VALIDATION_ERROR)
+        assert env is not None and env["error_code"] == ErrorCode.SYNTAX_INVALID_ARGUMENT.value
+
+        rc, _, _, env = _invoke_main(
+            [
+                *prefix,
+                "project",
+                "settings",
+                "set",
+                "--project",
+                "p_snap",
+                "--hints-file",
+                str(ws / "missing_hints.txt"),
+            ]
+        )
+        assert rc == int(CliExitCode.NOT_FOUND)
+        assert env is not None and env["error_code"] == ErrorCode.RESOURCE_NOT_FOUND.value
+
+        rc, _, _, env = _invoke_main(
+            [
+                *prefix,
+                "project",
+                "settings",
+                "set",
+                "--project",
+                "p_snap",
+                "--hints-file",
+                str(hints_file),
+            ]
+        )
+        assert rc == 0 and env is not None
+        assert env["data"]["settings_snapshot"]["business_context_hints"] == "Prefer canonical customer BK."
+
         # Active lease blocks `project settings set` with 409 PROJECT_JOB_ACTIVE -> exit 4
         acquire_project_job_lease(svc.project_service, "p_snap", "run-live-1", ttl_seconds=120)
         try:
@@ -649,12 +721,45 @@ def test_doctor_probe_overlay_and_remediation_rendering(
     (ov_dir / "SKILL.md").write_text("# override\n", encoding="utf-8")
 
     if not use_remote:
-        def _make_di_client(ctx: Any) -> CliClient:
-            client = CliClient(commands_core.cli_context(ctx), workspace_root=ws, state_dir=svc.state_dir)
-            client._service = svc
-            return client
+        monkeypatch.chdir(ws)
+        orig_find_spec = importlib.util.find_spec
 
-        monkeypatch.setattr(commands_core, "make_client", _make_di_client)
+        class _FakeAuthError(Exception):
+            status_code = 401
+
+        class _FakeModels:
+            def __init__(self, api_key: str) -> None:
+                self._api_key = api_key
+
+            async def list(self, *, limit: int = 1) -> list[object]:
+                _ = limit
+                if self._api_key == "sk-ant-valid-env-override":
+                    return []
+                raise _FakeAuthError("Invalid ANTHROPIC_API_KEY")
+
+        class _FakeAsyncAnthropic:
+            def __init__(self, *, api_key: str, **_kwargs: Any) -> None:
+                self.models = _FakeModels(api_key)
+
+            async def close(self) -> None:
+                return None
+
+        fake_anthropic = types.ModuleType("anthropic")
+        fake_anthropic.AuthenticationError = _FakeAuthError  # type: ignore[attr-defined]
+        fake_anthropic.AsyncAnthropic = _FakeAsyncAnthropic  # type: ignore[attr-defined]
+        monkeypatch.setitem(sys.modules, "anthropic", fake_anthropic)
+        monkeypatch.setattr(
+            shutil,
+            "which",
+            lambda name, *a, **kw: f"/bin/{name}" if name == "claude" else None,
+        )
+        monkeypatch.setattr(
+            importlib.util,
+            "find_spec",
+            lambda name, *a, **kw: (
+                object() if name == "anthropic" else orig_find_spec(name, *a, **kw)
+            ),
+        )
 
     with _loopback_server_with_recorder(svc) as (api_url, _):
         prefix = ["--api-url", api_url, "--json"] if use_remote else ["--json"]

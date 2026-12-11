@@ -17,6 +17,7 @@ from opendv.models.diagnostics import (
     StrictModel,
     VerifierDiagnostic,
 )
+from opendv.models.enrichment import DocumentScanTableDecode
 from opendv.models.grounding_ext import CatalogDescriptionBundle
 from opendv.models.grounding_packets import ContainmentDiagnostics
 from opendv.models.modeling_preferences import (
@@ -28,7 +29,14 @@ from opendv.models.policy import CegarPolicy
 from opendv.models.project import DbtSqlDialect, TargetManifest
 from opendv.models.sources import DocumentMap, SourceProfile
 from opendv.models.vault_ir import DraftVaultIR
-from opendv.models.wire_dtos_visibility import FreshnessEnvelope
+from opendv.models.wire_dtos_visibility import (
+    FreshnessEnvelope,
+    LineageEdgeSpec,
+    LineageNodeSpec,
+    PageMeta,
+    VaultEntitySummary,
+    VaultZoneId,
+)
 
 
 class VaultBuildReq(StrictModel):
@@ -41,6 +49,7 @@ class VaultBuildReq(StrictModel):
     business_context_hints: str | None = Field(default=None, max_length=12_000)
     wave_id: str | None = None
     seal: bool = False
+    interrupts_mode: Literal["auto", "advisory_only"] = "auto"
 
 
 class WaiverSubmitReq(StrictModel):
@@ -51,6 +60,7 @@ class WaiverSubmitReq(StrictModel):
     entity_name: str
     rationale: str
     wave_id: str | None = None
+    linked_decision_ids: list[str] = Field(default_factory=list)
 
     @field_validator("rationale")
     @classmethod
@@ -83,6 +93,7 @@ class SemanticCriticVerdict(StrictModel):
     score: int = Field(ge=0, le=100)
     findings: list[str] = Field(default_factory=list)
     accepted_waiver_ids: list[str] = Field(default_factory=list)
+    interrupt_questions: list[ClarificationQuestion] = Field(default_factory=list, max_length=3)
 
 
 class AttemptSnapshotSpec(StrictModel):
@@ -143,6 +154,18 @@ class GuidedDecisionCard(StrictModel):
     recommended_option_id: str
     options: list[HorizonOptionSpec]
     sample_evidence: list[str] = Field(default_factory=list)
+    source_agent: Literal[
+        "step4",
+        "survey",
+        "ship-vault",
+        "dv-semantic-critic",
+        "horizon",
+        "v6b",
+        "verifier",
+    ] | None = None
+    conflicting_decision_ids: list[str] = Field(default_factory=list)
+    is_non_waivable_conflict: bool = False
+    technical_details: dict[str, str | int | list[str]] = Field(default_factory=dict)
 
 
 class GuidedReadinessBrief(StrictModel):
@@ -156,6 +179,31 @@ class GuidedReadinessBrief(StrictModel):
     blocked_reasons: list[str] = Field(default_factory=list)
 
 
+class DocumentScanPoolManifest(StrictModel):
+    """Persisted Stage-2 `document_scan_pool` manifest stored at seq=0 in runtime.sqlite."""
+
+    schema_version: Literal[1] = 1
+    cache_key: str
+    table_guesses: list[DocumentScanTableDecode] = Field(default_factory=list)
+    doc_section_digests: list[str] = Field(default_factory=list)
+    cluster_pools: dict[str, list[str]] = Field(default_factory=dict)
+    global_policy_section_keys: list[str] = Field(default_factory=list)
+    gating_counts: dict[str, int] = Field(default_factory=dict)
+    llm_calls_used: int = Field(default=0, ge=0)
+    turns_used: int = Field(default=0, ge=0)
+    tokens_used: int = Field(default=0, ge=0)
+    fallback_triggered: bool = False
+
+
+class DocumentScanPoolSummary(StrictModel):
+    """Read-only projection of DocumentScanPoolManifest surfaced on GuidedRunView."""
+
+    decoded_guesses: list[DocumentScanTableDecode] = Field(default_factory=list)
+    table_doc_groups: dict[str, list[str]] = Field(default_factory=dict)
+    global_policy_sections: list[str] = Field(default_factory=list)
+    gating_counts: dict[str, int] = Field(default_factory=dict)
+
+
 class GuidedRunView(StrictModel):
     """Complete plain-English Step 6 Guided Workbench projection."""
 
@@ -167,6 +215,7 @@ class GuidedRunView(StrictModel):
     ontology_rev_id: str | None = None
     policy: CegarPolicy = "balanced"
     step4_run_id: str | None = None
+    document_scan_summary: DocumentScanPoolSummary | None = None
     entities: list[GuidedEntityCardSpec] = Field(default_factory=list)
     explainers: dict[str, GuidedTableExplainerSpec] = Field(default_factory=dict)
     v6b_waiver_targets: dict[str, GuidedWaiverTargetSpec] = Field(default_factory=dict)
@@ -188,6 +237,7 @@ class StorageTargetReq(StrictModel):
     target_id: str
     wave_id: str | None = None
     seal: bool = False
+    interrupts_mode: Literal["auto", "advisory_only"] = "auto"
 
 
 class ArtifactFileSpec(StrictModel):
@@ -250,9 +300,9 @@ class ProfileBundle(StrictModel):
 
 
 class ModelSpecResp(StrictModel):
-    """Annotated schema, constraint, guide, and preference spec from `opendv model spec`."""
+    """Annotated schema, constraint, guide, preference, and skill spec from `opendv model spec`."""
 
-    part: Literal["all", "schema", "guide", "preferences"] = "all"
+    part: Literal["all", "schema", "guide", "preferences", "skill"] = "all"
     schemas: dict[str, Any] = Field(default_factory=dict)
     examples: dict[str, Any] = Field(default_factory=dict)
     constraints: dict[str, Any] = Field(default_factory=dict)
@@ -260,6 +310,12 @@ class ModelSpecResp(StrictModel):
     guide_sha256: str | None = None
     preferences: ModelingPreferences | None = None
     preferences_schema: dict[str, Any] = Field(default_factory=dict)
+    skill_name: str | None = None
+    skill_markdown: str | None = None
+    skill_sha256: str | None = None
+    skill_references: list[str] = Field(default_factory=list)
+    topic: str | None = None
+    topic_markdown: str | None = None
 
 
 class VaultStatusResp(StrictModel):
@@ -278,11 +334,56 @@ class VaultStatusResp(StrictModel):
     freshness: FreshnessEnvelope | None = None
 
 
+class DraftPreviewRecord(StrictModel):
+    """Volatile run-scoped post-L1 draft snapshot stored in run_draft_previews."""
+
+    run_id: str
+    wave_number: int = Field(ge=1)
+    attempt: int = Field(ge=0)
+    max_attempts: int = Field(ge=1)
+    energy_e: int | None = None
+    v1_v6_fail_count: int = Field(default=0, ge=0)
+    v6b_fail_count: int = Field(default=0, ge=0)
+    v7_score: int | None = None
+    certified_ir: dict[str, Any]
+    updated_at: str
+
+
+class VaultPreviewLineage(StrictModel):
+    """Bounded <=60-node lineage slice for an uncertified live draft preview."""
+
+    nodes: list[LineageNodeSpec]
+    edges: list[LineageEdgeSpec]
+    focus_entity: str | None = None
+    truncated: bool = False
+    total_nodes: int = Field(default=0, ge=0)
+
+
+class VaultRunPreviewResp(StrictModel):
+    """Read-only live draft preview projection returned by GET /runs/{rid}/preview."""
+
+    is_preview: Literal[True] = True
+    run_id: str
+    attempt: int = Field(ge=0)
+    max_attempts: int = Field(ge=1)
+    energy_e: int | None = None
+    v1_v6_fail_count: int = Field(default=0, ge=0)
+    v6b_fail_count: int = Field(default=0, ge=0)
+    v7_score: int | None = None
+    zone_counts: dict[VaultZoneId, int]
+    entities: list[VaultEntitySummary]
+    page: PageMeta
+    lineage: VaultPreviewLineage
+
+
 __all__ = [
     "ArtifactFileSpec",
     "AttemptSnapshotSpec",
     "BucketAOperator",
     "BucketAOperatorCall",
+    "DocumentScanPoolManifest",
+    "DocumentScanPoolSummary",
+    "DraftPreviewRecord",
     "GuidedDecisionCard",
     "GuidedEntityCardSpec",
     "GuidedReadinessBrief",
@@ -303,6 +404,8 @@ __all__ = [
     "StorageTargetReq",
     "TargetBundleResp",
     "VaultBuildReq",
+    "VaultPreviewLineage",
+    "VaultRunPreviewResp",
     "VaultStatusResp",
     "VaultVerifyResp",
     "WaiverSubmitReq",

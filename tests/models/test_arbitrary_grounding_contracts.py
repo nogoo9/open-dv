@@ -704,7 +704,7 @@ def test_wire_dtos_http_edge_and_glossary_endpoints() -> None:
 
     attach_req = SourceAttachReq(kind="sqlite", uri_or_filename="db.sqlite")
     assert attach_req.sidecar_paths == []
-    assert attach_req.include_catalog_comments is False
+    assert attach_req.include_catalog_comments is True
 
     # HttpOntologyGroundReq: allows GroundingRequest with max_tables=1000 when actual <= 50/500
     col = ColumnEvidence(column_name="c", data_type="VARCHAR")

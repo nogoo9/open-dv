@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+from collections.abc import Callable
 from pathlib import Path
 
 from opendv.agents import AgentHarnessPort
@@ -35,6 +36,10 @@ from opendv.service.workflows._run_adapters import (
     record_run_state,
     release_project_job_lease,
     resolve_harness,
+)
+from opendv.service.workflows._vault_decisions import (
+    load_effective_active_decisions,
+    record_decisions_from_hold_answers,
 )
 from opendv.service.workflows._vault_helpers import (
     build_initial_modeling_request,
@@ -211,6 +216,7 @@ def prepare_build_turn_and_lease(
     injected_harness: AgentHarnessPort | None,
     readiness_service: HarnessReadinessService | None,
     parsing_service: ParsingService | None,
+    pre_claim_guard: Callable[[], None] | None = None,
 ) -> tuple[ProjectView, str, DVModelingRequest, RunStateResp, int]:
     """Open wave N+1 if needed, build DVModelingRequest, and claim active_job_lease."""
     check_run_preflight_not_cancelled()
@@ -264,6 +270,7 @@ def prepare_build_turn_and_lease(
         ttl_seconds=compute_job_lease_ttl(budget.max_turns, budget.timeout_seconds),
         harness_provider=snap.harness_provider,
         step="step6",
+        pre_claim_guard=pre_claim_guard,
     )
     bind_checkpoint_lease_epoch(modeling_req, lease.lease_epoch)
     try:
@@ -291,6 +298,7 @@ def prepare_horizon_and_lease(
     injected_harness: AgentHarnessPort | None,
     readiness_service: HarnessReadinessService | None,
     parsing_service: ParsingService | None,
+    pre_claim_guard: Callable[[], None] | None = None,
 ) -> tuple[str | None, str | None, DVModelingRequest, RunStateResp, int]:
     """Validate open wave, claim lease, persist optional assumption, and prep V8 upgrade."""
     check_run_preflight_not_cancelled()
@@ -340,6 +348,7 @@ def prepare_horizon_and_lease(
         ),
         harness_provider=view.settings_snapshot.harness_provider,
         step="step6",
+        pre_claim_guard=pre_claim_guard,
     )
     bind_checkpoint_lease_epoch(modeling_req, lease.lease_epoch)
     try:
@@ -380,6 +389,7 @@ def prepare_resume_and_lease(
     injected_harness: AgentHarnessPort | None,
     readiness_service: HarnessReadinessService | None,
     parsing_service: ParsingService | None,
+    pre_claim_guard: Callable[[], None] | None = None,
 ) -> tuple[
     CegarPolicy,
     str | None,
@@ -412,6 +422,28 @@ def prepare_resume_and_lease(
         prior_res,
         requested_wave_id=wave_id,
     )
+    if horizon_req is None and not revert:
+        if ckpt is None:
+            if prior_state.status == "HOLD_CHECKPOINTED":
+                raise OpenDVError(
+                    f"Run '{run_id}' has no active checkpoint for Hold answers.",
+                    error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
+                    run_id=run_id,
+                )
+        elif ckpt.phase in ("S6-02", "S6-05"):
+            valid_qids = {q.question_id for q in ckpt.pending_questions}
+            unknown_qids = [
+                qid
+                for qid in req.answers
+                if qid not in ("action", "__action__") and qid not in valid_qids
+            ]
+            if unknown_qids:
+                raise OpenDVError(
+                    f"Unknown hold question_id(s) for run '{run_id}': "
+                    f"{', '.join(sorted(unknown_qids))}.",
+                    error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
+                    run_id=run_id,
+                )
     view = project_service.get_project_view(project_id)
     eff_policy: CegarPolicy = prior_state.policy or view.settings_snapshot.cegar_policy
     harness = resolve_harness(
@@ -452,10 +484,30 @@ def prepare_resume_and_lease(
         ),
         harness_provider=view.settings_snapshot.harness_provider,
         step="step6",
+        pre_claim_guard=pre_claim_guard,
     )
     bind_checkpoint_lease_epoch(modeling_req, lease.lease_epoch)
     try:
         check_run_preflight_not_cancelled()
+        if not revert and horizon_req is None:
+            recorded = record_decisions_from_hold_answers(
+                project_service,
+                project_id,
+                run_id=run_id,
+                wave_id=target_wave_id,
+                checkpoint=ckpt,
+                hold_answers=req,
+                revert=revert,
+                holder_run_id=run_id,
+                expected_lease_epoch=lease.lease_epoch,
+            )
+            if recorded:
+                refreshed = load_effective_active_decisions(
+                    project_service, project_id, wave_id=target_wave_id
+                )
+                modeling_req = modeling_req.model_copy(
+                    update={"active_modeling_decisions": refreshed}
+                )
         record_run_state(runtime_store, project_id, running_state)
         if horizon_req is not None and not revert:
             saved = save_horizon_assumption_revision(

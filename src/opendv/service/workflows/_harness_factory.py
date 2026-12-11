@@ -58,6 +58,16 @@ def duckdb_write_lease_key(project_id: str, target_id: str) -> str:
     return f"duckdb_write:{project_id}:{target_id}"
 
 
+def stage1_lease_guard(
+    stage1_queue: Any,
+    project_id: str,
+) -> Callable[[], None] | None:
+    """Build a Layer-2 pre_claim_guard rejecting lease claims while Stage 1 jobs run."""
+    if stage1_queue is None:
+        return None
+    return lambda: stage1_queue.assert_no_active_jobs(project_id)
+
+
 def acquire_project_job_lease(
     project_service: ProjectService,
     project_id: str,
@@ -66,6 +76,7 @@ def acquire_project_job_lease(
     ttl_seconds: int = 120,
     harness_provider: str | None = None,
     step: str | None = None,
+    pre_claim_guard: Callable[[], None] | None = None,
 ) -> LeaseRecord:
     """Claim active_job_lease:<project_id>, raising PROJECT_JOB_ACTIVE if already held."""
     return project_service.claim_job_lease(
@@ -76,6 +87,7 @@ def acquire_project_job_lease(
         ttl_seconds=ttl_seconds,
         harness_provider=harness_provider,
         step=step,
+        pre_claim_guard=pre_claim_guard,
     )
 
 

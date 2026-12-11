@@ -6,6 +6,7 @@ import importlib
 import importlib.util
 import io
 import math
+import os
 import re
 import shutil
 from collections.abc import Mapping, Sequence
@@ -295,6 +296,7 @@ def ensure_ocr_driver_available() -> None:
 def run_pytesseract_ocr(png_bytes: bytes) -> tuple[list[OcrBox], str]:
     """Run pytesseract.image_to_data on PNG bytes, failing loudly with DRIVER_MISSING if absent."""
     ensure_ocr_driver_available()
+    os.environ.setdefault("OMP_THREAD_LIMIT", "1")
     pytesseract = importlib.import_module("pytesseract")
     with Image.open(io.BytesIO(png_bytes)) as img:
         data = pytesseract.image_to_data(img, output_type=pytesseract.Output.DICT)

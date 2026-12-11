@@ -24,6 +24,7 @@ from opendv.models import (
     ClarificationQuestion,
     ColumnTriageEntry,
     ConceptAttribute,
+    ConceptTableBinding,
     DraftField,
     DraftHubSpec,
     DraftSatelliteSpec,
@@ -36,11 +37,31 @@ from opendv.models import (
     SemanticCriticVerdict,
 )
 from opendv.service import OpenDVService
+from tests.helpers.fake_agy import write_fake_agy_wrapper
 from opendv.service.workflows._discovery_run import Step4CoordinatorOutput
 
 
-def build_account_ontology(*, version: str = "1.0.0", extra_concept: str | None = None) -> GraphAOntology:
+def build_account_ontology(
+    *,
+    version: str = "1.0.0",
+    extra_concept: str | None = None,
+    source_id: str | None = None,
+    table_id: str | None = None,
+) -> GraphAOntology:
     """Create a valid minimal GraphAOntology matching `accounts.csv`."""
+    bindings = (
+        [
+            ConceptTableBinding(
+                source_id=source_id,
+                table_id=table_id,
+                col_name=col_name,
+                attribute_name=col_name,
+            )
+            for col_name in ("account_id", "account_name", "status")
+        ]
+        if source_id and table_id
+        else []
+    )
     concepts = [
         CanonicalBusinessConcept(
             concept_uri="urn:ibor:Account",
@@ -73,6 +94,7 @@ def build_account_ontology(*, version: str = "1.0.0", extra_concept: str | None 
                     nullable=False,
                 ),
             ],
+            table_bindings=bindings,
         )
     ]
     if extra_concept:
@@ -101,9 +123,20 @@ def build_account_ontology(*, version: str = "1.0.0", extra_concept: str | None 
     )
 
 
-def build_account_ontology_yaml(*, version: str = "1.0.0", extra_concept: str | None = None) -> str:
+def build_account_ontology_yaml(
+    *,
+    version: str = "1.0.0",
+    extra_concept: str | None = None,
+    source_id: str | None = None,
+    table_id: str | None = None,
+) -> str:
     """Serialize `build_account_ontology` cleanly as YAML."""
-    ont = build_account_ontology(version=version, extra_concept=extra_concept)
+    ont = build_account_ontology(
+        version=version,
+        extra_concept=extra_concept,
+        source_id=source_id,
+        table_id=table_id,
+    )
     return yaml.safe_dump(ont.model_dump(mode="json"), sort_keys=False)
 
 
@@ -306,9 +339,6 @@ def create_fake_agy_binary(
     unresolved: bool = False,
 ) -> Path:
     """Create a cross-platform fake `agy` CLI wrapper for subprocess CLI & MCP tests."""
-    import sys
-
-    py_script = directory / "fake_agy_impl.py"
     ir_template = build_account_draft_ir(
         project_id, source_id, table_id, unresolved=unresolved
     ).model_dump(mode="json")
@@ -352,15 +382,7 @@ else:
     payload = json.loads({json.dumps(json.dumps(ir_template))})
 print(json.dumps({{"event": "result", "result": {{"status": "SUCCESS", "response": json.dumps(payload)}}}}))
 '''
-    py_script.write_text(script_body, encoding="utf-8")
-    if os.name == "nt":
-        wrapper = directory / "fake_agy.cmd"
-        wrapper.write_text(f'@echo off\r\n"{sys.executable}" "{py_script}" %*\r\n', encoding="utf-8")
-        return wrapper
-    wrapper = directory / "fake_agy.sh"
-    wrapper.write_text(f'#!/usr/bin/env sh\n"{sys.executable}" "{py_script}" "$@"\n', encoding="utf-8")
-    wrapper.chmod(0o755)
-    return wrapper
+    return write_fake_agy_wrapper(directory, script_body)
 
 
 def free_loopback_port() -> int:

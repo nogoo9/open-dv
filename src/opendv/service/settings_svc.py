@@ -29,6 +29,7 @@ from opendv.models.project import (
 from opendv.models.project_spi import ArtifactWriteOp, ProjectChangeSet, ProjectHeadUpdate
 from opendv.models.sources import ExternalMcpServerSpec
 from opendv.models.wire_dtos_discovery import SecretSummary
+from opendv.project.core._leases import canonical_lease_key, lease_to_problem_context
 from opendv.project.core.service import ProjectService
 from opendv.project.spi import RuntimeCoordinationStore
 from opendv.service._project_glossary import (
@@ -88,6 +89,8 @@ class SettingsService:
         runtime_store: RuntimeCoordinationStore | None = None,
         on_secret_changed: Callable[[str], None] | None = None,
         on_secret_policy_changed: Callable[[], None] | None = None,
+        on_stage1_concurrency_changed: Callable[[int], None] | None = None,
+        on_auto_approve_ocr_enabled: Callable[[str], None] | None = None,
     ) -> None:
         self.workspace_root: Path = Path(workspace_root).resolve()
         self.settings_store = settings_store
@@ -96,6 +99,8 @@ class SettingsService:
         self.runtime_store = runtime_store
         self._on_secret_changed = on_secret_changed
         self._on_secret_policy_changed = on_secret_policy_changed
+        self._on_stage1_concurrency_changed = on_stage1_concurrency_changed
+        self._on_auto_approve_ocr_enabled = on_auto_approve_ocr_enabled
 
     def get_settings(self) -> WorkspaceSettings:
         """Load non-secret WorkspaceSettings."""
@@ -114,6 +119,11 @@ class SettingsService:
             or prior.secret_backend != saved.secret_backend
         ) and self._on_secret_policy_changed is not None:
             self._on_secret_policy_changed()
+        if (
+            prior.stage1_max_concurrency != saved.stage1_max_concurrency
+            and self._on_stage1_concurrency_changed is not None
+        ):
+            self._on_stage1_concurrency_changed(saved.stage1_max_concurrency)
         return saved
 
     def list_secrets(
@@ -229,13 +239,25 @@ class SettingsService:
         patch: ProjectSettingsPatchReq | ProjectSettingsSnapshot,
     ) -> ProjectState:
         """Atomically patch or replace ProjectSettingsSnapshot under active-lease guard."""
-        return apply_project_settings_update(
+        prev_auto_approve = False
+        if self.project_service is not None:
+            prev_auto_approve = self.project_service.get_project_view(
+                validate_project_id(project_id)
+            ).settings_snapshot.auto_approve_ocr
+        updated = apply_project_settings_update(
             self.project_service,
             project_id,
             patch,
             require_no_active_lease=True,
             runtime_store=self.runtime_store,
         )
+        if (
+            not prev_auto_approve
+            and updated.settings_snapshot.auto_approve_ocr
+            and self._on_auto_approve_ocr_enabled is not None
+        ):
+            self._on_auto_approve_ocr_enabled(updated.project_id)
+        return updated
 
 
 def _validate_policy_and_v6b_rules(
@@ -327,7 +349,6 @@ def apply_project_settings_update(
     runtime_store: RuntimeCoordinationStore | None = None,
 ) -> ProjectState:
     """Atomically patch or replace ProjectSettingsSnapshot with governance checks & audit log."""
-    _ = require_no_active_lease
     if project_service is None:
         raise OpenDVError(
             "ProjectService is required for project settings updates.",
@@ -365,6 +386,23 @@ def apply_project_settings_update(
         )
 
     with project_service.project_lock(clean_pid):
+        if require_no_active_lease and runtime_store is not None:
+            active_key = canonical_lease_key(clean_pid, "active_job_lease", None)
+            active_job = next(
+                (
+                    lease
+                    for lease in runtime_store.list_active_leases(project_id=clean_pid)
+                    if lease.lease_key == active_key
+                ),
+                None,
+            )
+            if active_job is not None:
+                raise OpenDVError(
+                    f"Project '{clean_pid}' has active lease '{active_job.lease_key}' "
+                    f"(holder='{active_job.holder_run_id}').",
+                    error_code=ErrorCode.PROJECT_JOB_ACTIVE,
+                    context=lease_to_problem_context(active_job, reason="lease_active"),
+                )
         view = project_service.get_project_view(clean_pid)
         snap = (
             view.settings_snapshot

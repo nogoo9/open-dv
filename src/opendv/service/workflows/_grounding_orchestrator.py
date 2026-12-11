@@ -6,9 +6,9 @@ import asyncio
 import inspect
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
-from typing import Any
+from typing import Any, Literal
 
-from opendv.agents.ports import AgentHarnessPort
+from opendv.agents.ports import AgentHarnessPort, RunEventSink
 from opendv.agents.sdk_runner import SdkHarnessRunner, load_optional_sdk_module
 from opendv.grounding.kernel.calibration import CandidateChannelInputs, select_and_calibrate
 from opendv.grounding.spi import KnowledgeSource
@@ -28,6 +28,10 @@ from opendv.models.grounding_spi import (
 from opendv.models.json_hasher import sha256_jcs
 from opendv.models.pii_tokenizer import strip_pii_spans
 from opendv.models.policy import STEP4_DEFAULT_BUDGET, HarnessBudget
+from opendv.service.workflows._discovery_progress import (
+    Step4RunMetrics,
+    emit_discovery_progress,
+)
 from opendv.service.workflows._grounding_orchestrator_helpers import (
     ProjectionState,
     emit_junction_relationships,
@@ -236,6 +240,9 @@ async def ground_columns_orchestrated(
     prior_batch_results: Mapping[str, TableRerankResult] | None = None,
     checkpoint_fn: Callable[[dict[str, TableRerankResult], list[str]], None] | None = None,
     checkpoint_on_budget_exhausted: bool = False,
+    event_sink: RunEventSink | None = None,
+    run_id: str | None = None,
+    metrics: Step4RunMetrics | None = None,
 ) -> gm.GroundingResponse:
     """Run synchronous Stage 0-2 grounding followed by batched rerank & 1-retry rescue."""
     engine = ColumnGroundingEngine(source, calibration=calibration)
@@ -255,6 +262,18 @@ async def ground_columns_orchestrated(
             for td in draft.table_drafts.values():
                 if cleaned not in td.steward_notes:
                     td.steward_notes.append(cleaned)
+    emit_discovery_progress(
+        event_sink,
+        run_id,
+        phase="phase_b_grounding",
+        stage=f"Completed symbolic grounding for {len(request.tables)} tables",
+        item_kind="table",
+        item_label=f"{len(request.tables)} tables",
+        completed=len(request.tables),
+        total=len(request.tables),
+        turns_used=metrics.turns_used if metrics else 0,
+        tokens_used=metrics.tokens_used if metrics else 0,
+    )
     if all(not pkts for pkts in draft.rerank_packets.values()):
         return engine.finalize(request, draft, rerank_results={})
 
@@ -284,6 +303,13 @@ async def ground_columns_orchestrated(
             async with turn_lock:
                 tokens_used += delta
 
+    async def _charge_token_source(
+        delta: int, source_kind: Literal["reported", "estimated"]
+    ) -> None:
+        if metrics is not None:
+            async with turn_lock:
+                metrics.record_turn(delta, source_kind)
+
     active_rerank: RerankFn | AsyncRerankFn = (
         rerank_fn
         if rerank_fn is not None
@@ -292,6 +318,9 @@ async def ground_columns_orchestrated(
             budget=budget,
             turn_reserve_fn=_try_reserve_turn,
             token_charge_fn=_charge_tokens,
+            token_source_charge_fn=_charge_token_source,
+            event_sink=event_sink,
+            run_id=run_id,
         )
     )
     supports_table_anchors = isinstance(active_rerank, AgentHarnessReranker) or (
@@ -373,6 +402,19 @@ async def ground_columns_orchestrated(
                 pending.append(batch)
         if not pending:
             return
+        done_count = len(batches) - len(pending)
+        emit_discovery_progress(
+            event_sink,
+            run_id,
+            phase="phase_b_reranking",
+            stage=f"Reranking {len(pending)} column batches",
+            item_kind="batch",
+            item_label=pending[0].batch_id,
+            completed=done_count,
+            total=len(batches),
+            turns_used=metrics.turns_used if metrics else turns_used,
+            tokens_used=metrics.tokens_used if metrics else tokens_used,
+        )
         results = await asyncio.gather(*(_run_batch(b) for b in pending))
         exhausted = False
         for batch, batch_res in results:
@@ -383,6 +425,19 @@ async def ground_columns_orchestrated(
             completed_batches[batch.batch_id] = batch_res
             if batch.batch_id not in completed_ids:
                 completed_ids.append(batch.batch_id)
+            done_count += 1
+            emit_discovery_progress(
+                event_sink,
+                run_id,
+                phase="phase_b_reranking",
+                stage=f"Completed rerank batch {batch.batch_id}",
+                item_kind="batch",
+                item_label=f"{batch.batch_id} ({done_count}/{len(batches)})",
+                completed=done_count,
+                total=len(batches),
+                turns_used=metrics.turns_used if metrics else turns_used,
+                tokens_used=metrics.tokens_used if metrics else tokens_used,
+            )
         if exhausted:
             if checkpoint_fn is not None:
                 checkpoint_fn(dict(completed_batches), list(completed_ids))

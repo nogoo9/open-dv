@@ -18,9 +18,12 @@ from keyring.backends import null
 from opendv import __version__
 from opendv.models._security_guards import validate_containment
 from opendv.models.errors import ErrorCode, OpenDVError, ProblemDetails
+from opendv.models.events import ModelingProgressPayload
 from opendv.models.wire_dtos_discovery import ProjectImportPathReq, SourceReattachReq
+from opendv.models.wire_dtos_ingestion import Stage1JobEvent
 from opendv.service.app_service import OpenDVService
 
+from ._routes_ingestion import router as ingestion_router
 from ._routes_visibility import router as visibility_router
 from ._security import LoopbackAndContentTypeMiddleware, register_exception_handlers
 from ._tasks import RunTaskManager
@@ -157,7 +160,13 @@ def _install_openapi_customizer(app: FastAPI) -> None:
         )
         components = schema.setdefault("components", {})
         schemas = components.setdefault("schemas", {})
-        for model_cls in (ProjectImportPathReq, SourceReattachReq, ProblemDetails):
+        for model_cls in (
+            ProjectImportPathReq,
+            SourceReattachReq,
+            ProblemDetails,
+            Stage1JobEvent,
+            ModelingProgressPayload,
+        ):
             if model_cls.__name__ not in schemas:
                 model_schema = model_cls.model_json_schema(
                     ref_template="#/components/schemas/{model}"
@@ -192,6 +201,7 @@ def create_app(
             await task_manager.shutdown()
             svc = getattr(_app.state, "service", None)
             if svc is not None:
+                await svc.shutdown_stage1_jobs()
                 svc.close()
 
     app = FastAPI(
@@ -218,6 +228,7 @@ def create_app(
     app.include_router(projects_router, prefix="/api/v1")
     app.include_router(workflows_router, prefix="/api/v1")
     app.include_router(visibility_router, prefix="/api/v1")
+    app.include_router(ingestion_router, prefix="/api/v1")
     _mount_conditional_spa(app)
     _install_openapi_customizer(app)
     return app

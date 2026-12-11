@@ -6,8 +6,11 @@ import hashlib
 import json
 import os
 import shutil
+import sqlite3
+import stat
 import subprocess
 import sys
+import types
 import uuid
 import zipfile
 from datetime import UTC, datetime
@@ -820,10 +823,15 @@ def test_malformed_revision_prevalidation_and_rollback_leave_zero_orphans(
     rollback_root = rollback_home / "projects"
     fail_svc, _, fail_rt = _make_bundle_env(rollback_home)
 
-    def _fail_replace(*args: Any, **kwargs: Any) -> Any:
-        raise RuntimeError("injected DB write failure")
+    orig_connect = sqlite3.connect
 
-    monkeypatch.setattr(fail_svc._project_store, "replace_project", _fail_replace)
+    def _fail_staging_connect(db_arg: object, *args: Any, **kwargs: Any) -> sqlite3.Connection:
+        db_str = str(db_arg)
+        if ".staging-" in db_str and db_str.endswith("project.sqlite"):
+            raise RuntimeError("injected DB write failure")
+        return orig_connect(db_arg, *args, **kwargs)  # type: ignore[call-overload]
+
+    monkeypatch.setattr("sqlite3.connect", _fail_staging_connect)
     with pytest.raises(RuntimeError, match="injected DB write failure"):
         import_project_bundle(
             fail_svc, fail_rt, good_zip, secret_store=secrets, projects_root=rollback_root
@@ -936,8 +944,6 @@ def test_malformed_source_digests_and_list_entries_preserve_existing_on_replace(
 def test_conflict_replace_mid_db_failure_restores_disk_sentinel(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    import opendv.project.stores.sqlite as sqlite_mod
-
     src_svc, _, src_rt = _make_bundle_env(tmp_path / "src_ws")
     _seed_project(src_svc)
     good_zip = tmp_path / "good_replace.opendv.zip"
@@ -954,10 +960,15 @@ def test_conflict_replace_mid_db_failure_restores_disk_sentinel(
     sentinel_file = existing_dir / "keep.txt"
     sentinel_file.write_text("do-not-delete", encoding="utf-8")
 
-    def _boom(*args: Any, **kwargs: Any) -> None:
-        raise RuntimeError("injected DB write failure on replace")
+    orig_connect = sqlite3.connect
 
-    monkeypatch.setattr(sqlite_mod, "populate_staged_project", _boom)
+    def _boom_connect(db_arg: object, *args: Any, **kwargs: Any) -> sqlite3.Connection:
+        db_str = str(db_arg)
+        if ".staging-" in db_str and db_str.endswith("project.sqlite"):
+            raise RuntimeError("injected DB write failure on replace")
+        return orig_connect(db_arg, *args, **kwargs)  # type: ignore[call-overload]
+
+    monkeypatch.setattr("sqlite3.connect", _boom_connect)
 
     secrets = _LocalSecretStore({"DATABRICKS_TOKEN": "tok-123"})
     with pytest.raises(RuntimeError, match="injected DB write failure on replace"):
@@ -1253,8 +1264,6 @@ def test_windows_illegal_filename_chars_rejected_with_zero_extracted_files(
 def test_single_handle_o_nofollow_and_post_open_swap_immunity(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    import opendv.service.bundles.zip_guard as zg
-
     src_svc, _, src_rt = _make_bundle_env(tmp_path / "src_ws")
     _seed_project(src_svc)
     bundle_zip = tmp_path / "single_handle.full_demo.opendv.zip"
@@ -1263,32 +1272,22 @@ def test_single_handle_o_nofollow_and_post_open_swap_immunity(
     )
 
     open_calls: list[Path] = []
-    orig_safe_open = zg.safe_open_no_follow
-    orig_extract = bundle_importer.safe_extract_binary_entries
-    extract_zf_args: list[Any] = []
+    zip_init_files: list[Any] = []
+    orig_os_open = os.open
+    orig_zip_init = zipfile.ZipFile.__init__
+    norm_bundle = os.path.normcase(os.path.abspath(str(bundle_zip)))
 
-    def _spy_safe_open(
-        path: Path, flags: int, mode: int = 0o600, *, stop_roots: Any = ()
-    ) -> int:
-        if path == bundle_zip:
-            open_calls.append(path)
-        return orig_safe_open(path, flags, mode, stop_roots=stop_roots)
+    def _spy_os_open(path: Any, flags: int, mode: int = 0o777, *args: Any, **kwargs: Any) -> int:
+        if os.path.normcase(os.path.abspath(os.fspath(path))) == norm_bundle:
+            open_calls.append(Path(path))
+        return orig_os_open(path, flags, mode, *args, **kwargs)
 
-    def _spy_extract(
-        zip_path: Path | None,
-        binary_entries: Any,
-        staging_root: Path,
-        *,
-        stop_roots: Any = (),
-        zf: zipfile.ZipFile | None = None,
-    ) -> list[Path]:
-        extract_zf_args.append(zf)
-        return orig_extract(
-            zip_path, binary_entries, staging_root, stop_roots=stop_roots, zf=zf
-        )
+    def _spy_zip_init(self: zipfile.ZipFile, file: Any, *args: Any, **kwargs: Any) -> None:
+        zip_init_files.append(file)
+        orig_zip_init(self, file, *args, **kwargs)
 
-    monkeypatch.setattr(zg, "safe_open_no_follow", _spy_safe_open)
-    monkeypatch.setattr(bundle_importer, "safe_extract_binary_entries", _spy_extract)
+    monkeypatch.setattr(os, "open", _spy_os_open)
+    monkeypatch.setattr("zipfile.ZipFile.__init__", _spy_zip_init)
 
     dst_home = tmp_path / "dst_ws"
     dst_svc, _, dst_rt = _make_bundle_env(dst_home)
@@ -1299,8 +1298,8 @@ def test_single_handle_o_nofollow_and_post_open_swap_immunity(
     )
     assert rep.project_id == "am-ibor-2026"
     assert len(open_calls) == 1
-    assert len(extract_zf_args) == 1
-    assert extract_zf_args[0] is not None
+    assert len(zip_init_files) == 1
+    assert not isinstance(zip_init_files[0], (str, os.PathLike))
 
 
 def test_os_open_eloop_maps_to_archive_security_violation(
@@ -1381,13 +1380,20 @@ def test_explicit_stop_roots_allows_symlinked_outer_root_rejects_inner_and_leaf(
             _remove_dir_link(inner_link)
 
         # Leaf symlink at archive itself must fail even with stop_roots
-        orig_reparse = zg._is_reparse_or_symlink
-        monkeypatch.setattr(
-            zg,
-            "_is_reparse_or_symlink",
-            lambda p: os.path.normcase(str(p)) == os.path.normcase(str(zpath_alias))
-            or orig_reparse(p),
-        )
+        orig_lstat = Path.lstat
+        norm_leaf = os.path.normcase(os.path.abspath(str(zpath_alias)))
+
+        def _leaf_lstat(self: Path, *args: Any, **kwargs: Any) -> Any:
+            st = orig_lstat(self, *args, **kwargs)
+            if os.path.normcase(os.path.abspath(str(self))) == norm_leaf:
+                return types.SimpleNamespace(
+                    st_mode=stat.S_IFLNK | 0o777,
+                    st_file_attributes=0,
+                    st_size=st.st_size,
+                )
+            return st
+
+        monkeypatch.setattr(Path, "lstat", _leaf_lstat)
         with pytest.raises(OpenDVError) as exc_leaf:
             inspect_and_verify_archive(zpath_alias, stop_roots=[ws_alias])
         assert exc_leaf.value.error_code == ErrorCode.ARCHIVE_SECURITY_VIOLATION

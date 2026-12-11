@@ -35,6 +35,7 @@ from opendv.models.vault_ir import (
     LinkParticipantSpec,
     PredicateLeaf,
 )
+from tests.helpers.fake_agy import write_fake_agy_wrapper
 from opendv.models.vault_ir_certified import (
     BronzeTableSpec,
     CertifiedHubSpec,
@@ -266,17 +267,7 @@ def commit_wave1_v1_ontology(
             "rationale": "Commit initial v0.1.0 baseline seed",
         }
     ]
-    rev0 = svc.commit_ontology(
-        project_id,
-        OntologyCommitReq.model_validate(
-            {
-                "base_revision_id": proj.active_ontology_rev_id or "",
-                "operations": seed_ops,
-                "rationale": "Commit temporary seed ontology v0.1.0",
-            }
-        ),
-    )
-    w1_ops = build_wave1_v1_ops_with_pdf_occ2(
+    w1_add_ops = build_wave1_v1_ops_with_pdf_occ2(
         sqlite_sid=sqlite_sid,
         pq_sid=pq_sid,
         md_sid=md_sid,
@@ -284,13 +275,35 @@ def commit_wave1_v1_ontology(
         pdf_sha256=r_pdf.resolved_sha256 or "",
         pdf_char_start=r_pdf.char_start or 0,
         pdf_char_end=r_pdf.char_end or 0,
+        include_seed_delete=False,
     )
+    rev0 = svc.commit_ontology(
+        project_id,
+        OntologyCommitReq.model_validate(
+            {
+                "base_revision_id": proj.active_ontology_rev_id or "genesis",
+                "operations": [*seed_ops, *w1_add_ops],
+                "rationale": "Commit temporary seed and Wave 1 baseline ontology v0.1.0",
+                "low_confidence_grounding_waiver": True,
+                "grounding_rationale": "Wave 1 public_am seed and concepts grounded via steward approval",
+                "waive_quarantine": True,
+            }
+        ),
+    )
+    del_seed_ops = [
+        {
+            "op_id": "op_del_seed",
+            "op_type": "DeleteConcept",
+            "concept_uri": "urn:asset_mgmt:TempSeed",
+            "rationale": "Promote clean Wave 1 asset management ontology to v1.0.0",
+        }
+    ]
     rev1 = svc.commit_ontology(
         project_id,
         OntologyCommitReq.model_validate(
             {
                 "base_revision_id": rev0.revision_id,
-                "operations": w1_ops,
+                "operations": del_seed_ops,
                 "rationale": "Promote grounded Wave 1 asset management ontology to v1.0.0",
                 "low_confidence_grounding_waiver": True,
                 "grounding_rationale": "Wave 1 public_am concepts grounded via steward approval",
@@ -557,8 +570,6 @@ def create_v2_parity_fake_agy_binary(
     v8_w2_first_hold: bool = True,
 ) -> Path:
     """Create cross-platform fake agy binary supporting W1/W2, Step 4/L3 holds, and V8 Horizon."""
-    import sys
-
     spec_path = directory / "fake_agy_spec.json"
     state_path = directory / "fake_agy_horizon_state.json"
     spec_path.write_text(
@@ -578,9 +589,7 @@ def create_v2_parity_fake_agy_binary(
         encoding="utf-8",
     )
 
-    py_script = directory / "fake_agy_v2_parity.py"
-    py_script.write_text(
-        f"""import json, os, sys
+    script_body = f"""import json, os, sys
 from pathlib import Path
 
 args = sys.argv[1:]
@@ -688,19 +697,8 @@ else:
         payload = spec["w1_draft"]
 
 print(json.dumps({{"event": "result", "result": {{"status": "SUCCESS", "response": json.dumps(payload)}}}}))
-""",
-        encoding="utf-8",
-    )
-    if os.name == "nt":
-        wrapper = directory / "fake_agy.cmd"
-        wrapper.write_text(
-            f'@echo off\r\n"{sys.executable}" "{py_script}" %*\r\n', encoding="utf-8"
-        )
-        return wrapper
-    wrapper = directory / "fake_agy.sh"
-    wrapper.write_text(f'#!/usr/bin/env sh\n"{sys.executable}" "{py_script}" "$@"\n', encoding="utf-8")
-    wrapper.chmod(0o755)
-    return wrapper
+"""
+    return write_fake_agy_wrapper(directory, script_body, script_name="fake_agy_v2_parity.py")
 
 
 def load_trap_profiles_and_rows() -> tuple[list[SourceProfile], dict[str, list[dict[str, Any]]]]:

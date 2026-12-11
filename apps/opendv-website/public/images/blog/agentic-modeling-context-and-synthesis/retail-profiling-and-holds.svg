@@ -1,0 +1,79 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="405" viewBox="0 0 720 405" role="img" aria-labelledby="p1-title p1-desc">
+  <title id="p1-title">Part 1 Pipeline: Retail Profiling, Human Holds, and Declarative IR Synthesis</title>
+  <desc id="p1-desc">Flow across four stages from committed Graph A concepts and five online-retail source tables through PII tokenization and S6-02 clarification holds to zero-tool DraftVaultIR synthesis and S6-05 nullable Link holds.</desc>
+  <defs>
+    <marker id="p1-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1 L 9 5 L 1 9 z" fill="#8f442d"/>
+    </marker>
+    <marker id="p1-arr-teal" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1 L 9 5 L 1 9 z" fill="#145349"/>
+    </marker>
+  </defs>
+  <rect width="720" height="405" rx="16" fill="#faf9f5" stroke="#d8d1c5" stroke-width="1.5"/>
+  <text x="28" y="34" font-family="system-ui, -apple-system, sans-serif" font-size="16" font-weight="700" fill="#141413">Part 1 · Context Assembly, Human Holds &amp; Zero-Tool Synthesis</text>
+  <text x="28" y="54" font-family="system-ui, -apple-system, sans-serif" font-size="13" fill="#57554f">All facts are deterministic and PII-tokenized before @ship-vault emits DraftVaultIR JSON</text>
+
+  <!-- Stage 1: Inputs -->
+  <rect x="24" y="76" width="154" height="232" rx="12" fill="#f5f0e8" stroke="#d8d1c5" stroke-width="1.5"/>
+  <text x="38" y="100" font-family="system-ui, -apple-system, sans-serif" font-size="14" font-weight="700" fill="#8f442d">1. Graph A + Data</text>
+  <text x="38" y="124" font-family="system-ui, -apple-system, sans-serif" font-size="13" font-weight="600" fill="#141413">4 Concepts:</text>
+  <text x="38" y="144" font-family="monospace" font-size="12.5" fill="#141413">Customer (GLOBAL)</text>
+  <text x="38" y="162" font-family="monospace" font-size="12.5" fill="#141413">Order, Carrier</text>
+  <text x="38" y="180" font-family="monospace" font-size="12.5" fill="#141413">Shipment (WMS)</text>
+  <line x1="38" y1="194" x2="164" y2="194" stroke="#d8d1c5" stroke-width="1"/>
+  <text x="38" y="212" font-family="system-ui, -apple-system, sans-serif" font-size="13" font-weight="600" fill="#141413">5 Retail Tables:</text>
+  <text x="38" y="230" font-family="monospace" font-size="12" fill="#57554f">crm_customers</text>
+  <text x="38" y="247" font-family="monospace" font-size="12" fill="#57554f">erp_customers</text>
+  <text x="38" y="264" font-family="monospace" font-size="12" fill="#57554f">erp_orders</text>
+  <text x="38" y="281" font-family="monospace" font-size="12" fill="#57554f">wms_shipments</text>
+  <text x="38" y="298" font-family="monospace" font-size="12" fill="#57554f">wms_carriers</text>
+
+  <!-- Stage 2: PII Boundary -->
+  <rect x="198" y="76" width="154" height="232" rx="12" fill="#f5f0e8" stroke="#145349" stroke-width="1.5"/>
+  <text x="212" y="100" font-family="system-ui, -apple-system, sans-serif" font-size="14" font-weight="700" fill="#145349">2. Profile &amp; Mask</text>
+  <text x="212" y="126" font-family="system-ui, -apple-system, sans-serif" font-size="13" font-weight="600" fill="#141413">HMAC Tokenization:</text>
+  <text x="212" y="148" font-family="monospace" font-size="12.5" fill="#145349">&lt;PII:8f3a...&gt;</text>
+  <text x="212" y="170" font-family="system-ui, -apple-system, sans-serif" font-size="13" fill="#57554f">Fail-closed on raw</text>
+  <text x="212" y="188" font-family="system-ui, -apple-system, sans-serif" font-size="13" fill="#57554f">email or mask leak</text>
+  <line x1="212" y1="202" x2="338" y2="202" stroke="#d8d1c5" stroke-width="1"/>
+  <text x="212" y="222" font-family="system-ui, -apple-system, sans-serif" font-size="13" font-weight="600" fill="#141413">Prompt Budgets:</text>
+  <text x="212" y="242" font-family="monospace" font-size="12.5" fill="#57554f">Guide &lt;= 2,500t</text>
+  <text x="212" y="260" font-family="monospace" font-size="12.5" fill="#57554f">Hints &lt;= 1,500t</text>
+  <text x="212" y="278" font-family="monospace" font-size="12.5" fill="#57554f">(fenced untrusted)</text>
+
+  <!-- Stage 3: S6-02 Hold -->
+  <rect x="372" y="76" width="154" height="232" rx="12" fill="#faf9f5" stroke="#8a5112" stroke-width="1.8" stroke-dasharray="5,3"/>
+  <text x="386" y="100" font-family="system-ui, -apple-system, sans-serif" font-size="14" font-weight="700" fill="#8a5112">3. S6-02 Hold</text>
+  <text x="386" y="124" font-family="system-ui, -apple-system, sans-serif" font-size="13" font-weight="600" fill="#141413">Zero-LLM Survey:</text>
+  <text x="386" y="146" font-family="monospace" font-size="12.5" fill="#141413">P1: crm vs erp</text>
+  <text x="386" y="166" font-family="monospace" font-size="12.5" fill="#141413">P2: brg_2hop</text>
+  <text x="386" y="186" font-family="monospace" font-size="12.5" fill="#141413">P3: SHP-901 swap</text>
+  <text x="386" y="206" font-family="monospace" font-size="12.5" fill="#141413">P4: code &gt; id</text>
+  <text x="386" y="226" font-family="monospace" font-size="12.5" fill="#141413">P4: auto_ref_table</text>
+  <line x1="386" y1="240" x2="512" y2="240" stroke="#d8d1c5" stroke-width="1"/>
+  <text x="386" y="262" font-family="system-ui, -apple-system, sans-serif" font-size="13" fill="#8a5112">Steward answers</text>
+  <text x="386" y="280" font-family="system-ui, -apple-system, sans-serif" font-size="13" fill="#8a5112">pinned as rules</text>
+
+  <!-- Stage 4: Synthesis + S6-05 -->
+  <rect x="546" y="76" width="150" height="232" rx="12" fill="#f5f0e8" stroke="#8f442d" stroke-width="1.8"/>
+  <text x="560" y="100" font-family="system-ui, -apple-system, sans-serif" font-size="14" font-weight="700" fill="#8f442d">4. @ship-vault</text>
+  <text x="560" y="124" font-family="monospace" font-size="12.5" fill="#141413">allowed_tools: []</text>
+  <text x="560" y="148" font-family="system-ui, -apple-system, sans-serif" font-size="13" font-weight="600" fill="#141413">Emits JSON IR:</text>
+  <text x="560" y="168" font-family="monospace" font-size="12.5" fill="#57554f">hub_order_status*</text>
+  <text x="560" y="186" font-family="monospace" font-size="12.5" fill="#57554f">sat_shipment_wms*</text>
+  <text x="560" y="204" font-family="monospace" font-size="12.5" fill="#8c2323">forged_v7=True*</text>
+  <line x1="560" y1="218" x2="682" y2="218" stroke="#d8d1c5" stroke-width="1"/>
+  <text x="560" y="240" font-family="system-ui, -apple-system, sans-serif" font-size="13" font-weight="700" fill="#8a5112">S6-05 Hold (&lt;=2)</text>
+  <text x="560" y="260" font-family="monospace" font-size="12.5" fill="#141413">SHP-902 NULL FK</text>
+  <text x="560" y="278" font-family="monospace" font-size="12.5" fill="#145349">-&gt; is_nullable</text>
+
+  <!-- Horizontal Connectors -->
+  <line x1="178" y1="190" x2="195" y2="190" stroke="#8f442d" stroke-width="2" marker-end="url(#p1-arr)"/>
+  <line x1="352" y1="190" x2="369" y2="190" stroke="#145349" stroke-width="2" marker-end="url(#p1-arr-teal)"/>
+  <line x1="526" y1="190" x2="543" y2="190" stroke="#8f442d" stroke-width="2" marker-end="url(#p1-arr)"/>
+
+  <!-- Footer Note -->
+  <rect x="24" y="326" width="672" height="58" rx="10" fill="#f5f0e8" stroke="#d8d1c5" stroke-width="1"/>
+  <text x="40" y="350" font-family="system-ui, -apple-system, sans-serif" font-size="13" font-weight="600" fill="#141413">*Intentional Attempt-1 imperfections resolved deterministically in Part 2:</text>
+  <text x="40" y="370" font-family="system-ui, -apple-system, sans-serif" font-size="13" fill="#57554f">hub_order_status -&gt; Z0 ref_order_status (Alg A.2) · forged waiver stripped · sat_shipment_wms fails DV-DYN-004</text>
+</svg>

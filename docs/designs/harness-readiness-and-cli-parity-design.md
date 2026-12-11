@@ -1,8 +1,9 @@
 # Harness Readiness Diagnostics & CLI Configuration Parity
 
 - **Author:** Eterna2
-- **Status:** Approved
+- **Status:** Implemented (v2.0.0)
 - **Date:** 2026-11-26
+- **Living Architecture:** Historical feature design record; see [`docs/ARCHITECTURE.md`](../ARCHITECTURE.md) for current system topology.
 - **RFC Record:** [`harness-readiness-and-cli-parity-rfc.md`](../archive/designs/harness-readiness-and-cli-parity-rfc.md)
 
 ## Overview

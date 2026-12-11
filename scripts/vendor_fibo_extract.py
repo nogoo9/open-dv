@@ -941,7 +941,7 @@ def load_fibo_from_directory(
             search_dirs.append(target_mod_dir)
 
     # Also include local Commons (cmns-*) directories/files if present
-    for extra in sorted(repo_root.rglob("*")):
+    for extra in sorted(_win_long_path(repo_root, force=True).rglob("*")):
         if extra.is_dir() and (
             extra.name.lower() == "commons" or extra.name.lower().startswith("cmns-")
         ):
@@ -955,7 +955,7 @@ def load_fibo_from_directory(
 
     files_to_parse: set[Path] = set(parsed_files)
     for d in search_dirs:
-        for f in d.rglob("*"):
+        for f in _win_long_path(d, force=True).rglob("*"):
             if f.is_file() and f.suffix.lower() in (".rdf", ".owl", ".ttl"):
                 files_to_parse.add(f)
 

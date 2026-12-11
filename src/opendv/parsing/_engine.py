@@ -37,7 +37,6 @@ from opendv.parsing.redaction import (
     align_pii_spans_to_boxes,
     collect_table_aba_tokens_by_page,
     ensure_ocr_driver_available,
-    is_ocr_driver_available,
     mask_page_text_with_aba_tokens,
     redact_ir,
     redact_png_boxes,
@@ -205,7 +204,7 @@ class ParsingEngine:
             return boxes_list, " ".join(b.text.strip() for b in boxes_list if b.text.strip())
         if ocr_provider is not None:
             return ocr_provider(png_bytes, page_number)
-        if require_if_missing or is_ocr_driver_available():
+        if require_if_missing:
             return run_pytesseract_ocr(png_bytes)
         raise OpenDVError(
             f"Scanned page {page_number} requires OCR driver or ocr_provider under MODEL_EGRESS.",

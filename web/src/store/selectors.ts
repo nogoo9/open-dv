@@ -1,6 +1,7 @@
 import {
 	CEGAR_POLICY_DEFAULTS,
 	type CegarPolicy,
+	type ColumnExclusionSpec,
 	type DocumentMap,
 	type GraphAOntology,
 	type OntologyBundleResp,
@@ -33,6 +34,9 @@ export interface OntologyEditorState {
 	pendingOps: OntologyDelta[];
 	committedProposalIds: string[];
 	dismissedProposalIds: string[];
+	confirmedExclusions: ColumnExclusionSpec[];
+	selectedConceptUri: string | null;
+	selectedAttributeName: string | null;
 	workingOntology: GraphAOntology | null;
 	dirty: boolean;
 	conflictHeadRevisionId: string | null;
@@ -44,6 +48,7 @@ export interface OntologyEditorState {
 export interface DirtyFlags {
 	step2Secret: boolean;
 	step3Scan: boolean;
+	step4HoldAnswers: boolean;
 	step5Waivers: boolean;
 	step6Decisions: boolean;
 	settings: boolean;
@@ -80,6 +85,7 @@ const EXEMPT_QUERY_KEYS = new Set([
 	"sub",
 	"view",
 	"tab",
+	"doc",
 	"zone",
 	"layer",
 	"cluster",
@@ -98,6 +104,7 @@ const EXEMPT_QUERY_KEYS = new Set([
 	"category",
 	"entity",
 	"focus_entity",
+	"decision",
 ]);
 
 export const createInitialOntologyState = (): OntologyEditorState => ({
@@ -109,6 +116,9 @@ export const createInitialOntologyState = (): OntologyEditorState => ({
 	pendingOps: [],
 	committedProposalIds: [],
 	dismissedProposalIds: [],
+	confirmedExclusions: [],
+	selectedConceptUri: null,
+	selectedAttributeName: null,
 	workingOntology: null,
 	dirty: false,
 	conflictHeadRevisionId: null,
@@ -120,6 +130,7 @@ export const createInitialOntologyState = (): OntologyEditorState => ({
 export const createInitialDirtyFlags = (): DirtyFlags => ({
 	step2Secret: false,
 	step3Scan: false,
+	step4HoldAnswers: false,
 	step5Waivers: false,
 	step6Decisions: false,
 	settings: false,
@@ -127,6 +138,48 @@ export const createInitialDirtyFlags = (): DirtyFlags => ({
 
 export const parseAppRoute = (pathname: string, search = ""): ParsedRoute =>
 	parseWorkspaceRoute(pathname, search);
+
+export const resolveRouteTargetUrl = (
+	r: ParsedRoute,
+	fallbackPid: string | null,
+): string => {
+	if (!r.bareLegacyTarget || !fallbackPid) return r.normalizedUrl;
+	const qs = r.query.toString();
+	return `/projects/${encodeURIComponent(fallbackPid)}/${r.bareLegacyTarget}${qs ? `?${qs}` : ""}`;
+};
+
+export const isStoreDirty = (d: DirtyFlags, o: OntologyEditorState): boolean =>
+	o.dirty ||
+	o.draftChannel !== "clean" ||
+	o.pendingOps.length > 0 ||
+	o.committedProposalIds.length > 0 ||
+	o.dismissedProposalIds.length > 0 ||
+	o.confirmedExclusions.length > 0 ||
+	d.step2Secret ||
+	d.step3Scan ||
+	d.step4HoldAnswers ||
+	d.step5Waivers ||
+	d.step6Decisions ||
+	d.settings;
+
+/** Avoid double-counting accepted staged candidates alongside their queued ops. */
+export const countUnsavedOntologyEdits = (o: OntologyEditorState): number =>
+	(o.pendingOps.length > 0
+		? o.pendingOps.length
+		: o.committedProposalIds.length) +
+	o.dismissedProposalIds.length +
+	o.confirmedExclusions.length;
+
+export const resetOntologyEditorState = (
+	prev: OntologyEditorState,
+): OntologyEditorState => ({
+	...createInitialOntologyState(),
+	base_revision_id: prev.base_revision_id,
+	baseWorkingOntology: prev.baseWorkingOntology,
+	workingOntology: prev.baseWorkingOntology,
+	baseYamlText: prev.baseYamlText,
+	yamlText: prev.baseYamlText,
+});
 
 export const buildSwitcherTargetUrl = (
 	currentUrl: string,

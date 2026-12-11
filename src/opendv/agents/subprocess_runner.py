@@ -290,7 +290,7 @@ class SubprocessHarnessRunner(AgentHarnessPort):
         )
         if (
             self._provider == "agy"
-            and request.agent_id in ("grounding-reranker", "glossary-bootstrapper")
+            and request.agent_id in ("grounding-reranker", "glossary-bootstrapper", "document_scan")
             and resolved.source == "default"
         ):
             resolved = resolved.model_copy(update={"model_id": "gemini-3.8-flash-low"})

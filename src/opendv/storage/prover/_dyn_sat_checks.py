@@ -5,14 +5,10 @@ Strictly Layer 2a: imports only opendv.models, duckdb, ddl_builders, dialect_has
 
 from __future__ import annotations
 
-import re
 from collections.abc import Callable, Mapping
 
 import duckdb
 
-from opendv.models.modeling_preferences import SURROGATE_BK_RE
-from opendv.models.sources import ColumnProfile
-from opendv.models.vault_ir import ArrayType, MapType
 from opendv.models.vault_ir_certified import (
     CertifiedHubSpec,
     CertifiedLinkSpec,
@@ -21,6 +17,10 @@ from opendv.models.vault_ir_certified import (
     LoadSemanticsSpec,
     SourceBindingSpec,
     StagingViewSpec,
+)
+from opendv.storage.prover._dyn_sat_hints import (
+    find_candidate_cdk,
+    probe_bitemporal_applied_dts,
 )
 from opendv.storage.prover.edge_batches import mask_counterexamples
 from opendv.storage.sql_compiler._scalar_exprs import predicate_to_sqlglot
@@ -95,6 +95,7 @@ def check_satellite_invariants(
     fail_fn: Callable[[str, list[dict[str, str | int | float | None]]], None],
     *,
     skip_rules: frozenset[str] = frozenset(),
+    failed_ri_edges_out: dict[str, set[str]] | None = None,
 ) -> None:
     """Evaluate DV-DYN-004, 005, 006, 008, 011, 013 across all non-planned Satellites."""
     _, _, excluded_sats = planned_exclusion_sets(ir)
@@ -181,6 +182,10 @@ def check_satellite_invariants(
                     pii_cols,
                 )
                 if orphans:
+                    if failed_ri_edges_out is not None:
+                        failed_ri_edges_out.setdefault("DV-DYN-006", set()).add(
+                            f"{sat.sat_name}->{sat.parent_name}"
+                        )
                     hint = (
                         f"Satellite '{sat.sat_name}' -> '{sat.parent_name}' has orphan parent "
                         f"keys: bind '{sat.source_table_id}' to '{sat.parent_name}' with "
@@ -328,87 +333,9 @@ def check_satellite_invariants(
                 fail_fn("DV-DYN-011", mismatch)
 
 
-_TEMPORAL_COL_RE = re.compile(
-    r"(?i)(?:^|_)(?:load_dts|applied_dts|effective_from|effective_to|"
-    r"valid_from|valid_to|created_at|updated_at|modified_at|deleted_at|ts|dts|date|timestamp)$"
-)
-_SKIP_CDK_TYPES = ("DATE32", "TIMESTAMP_UTC_US", "FIXED_BINARY_32", "BOOLEAN", "JSON_DOCUMENT")
-
-
-def _scalar_count(conn: duckdb.DuckDBPyConnection, sql: str) -> int:
-    row = conn.execute(sql).fetchone()
-    return int(row[0]) if row else 0
-
-
-def _is_unique_with_col(
-    conn: duckdb.DuckDBPyConnection, table_sql: str, col: str, grp_sql: str, agg_expr: str
-) -> bool:
-    if _scalar_count(conn, f"SELECT COUNT({col}) FROM {table_sql}") == 0:
-        return False
-    q = (
-        f"SELECT COUNT(*) FROM (SELECT 1 FROM {table_sql} "
-        f"GROUP BY {grp_sql}, {col} HAVING {agg_expr} > 1)"
-    )
-    return _scalar_count(conn, q) == 0
-
-
-def find_candidate_cdk(
-    conn: duckdb.DuckDBPyConnection,
-    sat: CertifiedSatelliteSpec,
-    sf: str,
-    g_cols: str,
-    stg: StagingViewSpec | None,
-    stg_ctx: tuple[str, str, str, str],
-    dup_flags: tuple[bool, bool],
-    col_profs: Mapping[str, ColumnProfile],
-) -> str | None:
-    """Find a non-temporal, non-surrogate column restoring Satellite uniqueness."""
-    stg_f, stg_g, stg_w, hd_c = stg_ctx
-    sat_dup, stg_dup = dup_flags
-    sat_sb = (
-        next((b for b in sat.source_bindings if b.table_id == stg.source_table_id), None)
-        if stg
-        else None
-    )
-    cmaps = sat_sb.col_mappings if sat_sb else {}
-    stg_names = (
-        {f.name for f in stg.projected_fields}
-        | set(stg.col_lineage_mappings)
-        | {r.target_col for r in stg.hash_recipes}
-        if stg
-        else set()
-    )
-    sys_cols = {sat.columns[0].name, "load_dts", "rec_src", "hash_diff"} | (
-        {sat.applied_dts_col} if sat.applied_dts_col else set()
-    )
-    sat_cols = {c.name for c in sat.columns}
-    for a in sat.attributes:
-        if (
-            a.name in sys_cols
-            or _TEMPORAL_COL_RE.search(a.name)
-            or a.logical_type in _SKIP_CDK_TYPES
-            or isinstance(a.logical_type, (ArrayType, MapType))
-            or SURROGATE_BK_RE.match(a.name)
-            or ((cp := col_profs.get(a.name)) is not None and cp.surrogate_score >= 0.75)
-        ):
-            continue
-        if stg_dup and stg is not None:
-            sc = a.name if a.name in stg_names else cmaps.get(a.name, a.name)
-            if (sc not in stg_names and sc not in cmaps.values()) or not _is_unique_with_col(
-                conn,
-                f"{stg_f} AS src WHERE {stg_w}",
-                f"src.{_qi(sc)}",
-                stg_g,
-                f"COUNT(DISTINCT src.{_qi(hd_c)})",
-            ):
-                continue
-        if sat_dup and (
-            a.name not in sat_cols
-            or not _is_unique_with_col(conn, sf, _qi(a.name), g_cols, "COUNT(*)")
-        ):
-            continue
-        return a.name
-    return None
-
-
-__all__ = ["check_satellite_invariants", "find_candidate_cdk", "query_counterexamples"]
+__all__ = [
+    "check_satellite_invariants",
+    "find_candidate_cdk",
+    "probe_bitemporal_applied_dts",
+    "query_counterexamples",
+]

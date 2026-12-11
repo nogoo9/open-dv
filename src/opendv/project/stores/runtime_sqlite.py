@@ -23,12 +23,15 @@ from opendv.project._os.acl import replace_with_retry
 from opendv.project.stores._runtime_queries import (
     append_run_event_tx,
     check_duckdb_lease_conflicts,
+    get_draft_preview_query,
     is_lease_row_live,
     lease_conflict_error,
     list_run_states_query,
     row_to_lease,
     row_to_run_state,
     tail_run_events_query,
+    upsert_draft_preview_tx,
+    upsert_run_state_tx,
 )
 from opendv.project.stores._sqlite_ddl import (
     RUNTIME_DDL,
@@ -369,26 +372,7 @@ class SqliteRuntimeStore:
         with rw_transaction(
             self.db_path, stop_roots=self.stop_roots, init_ddl=RUNTIME_DDL, project_id=pid
         ) as conn:
-            conn.execute(
-                """
-                INSERT INTO run_state_records (
-                    project_id, run_id, record_kind, seq, attempt_id, payload_json, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?)
-                ON CONFLICT(project_id, run_id, record_kind, seq) DO UPDATE SET
-                    attempt_id = excluded.attempt_id,
-                    payload_json = excluded.payload_json,
-                    updated_at = excluded.updated_at
-                """,
-                (
-                    pid,
-                    record.run_id,
-                    record.record_kind,
-                    record.seq,
-                    record.attempt_id,
-                    record.payload_json,
-                    record.updated_at,
-                ),
-            )
+            upsert_run_state_tx(conn, pid, record)
 
     def get_run_state(
         self,
@@ -544,6 +528,44 @@ class SqliteRuntimeStore:
                 (pid, wave_id, ir_sha256, report_json, utc_now_iso()),
             )
 
+    def get_draft_preview(self, project_id: str, run_id: str) -> str | None:
+        pid = self._validate_pid(project_id)
+        if not self.db_path.is_file():
+            return None
+
+        def _query(conn: sqlite3.Connection) -> str | None:
+            if not self._has_table(conn, "run_draft_previews"):
+                return None
+            return get_draft_preview_query(conn, pid, run_id)
+
+        return run_ro_query(
+            self.db_path,
+            _query,
+            stop_roots=self.stop_roots,
+            recovery_lock_path=self.recovery_lock_path,
+            project_id=pid,
+        )
+
+    def upsert_draft_preview(
+        self,
+        project_id: str,
+        run_id: str,
+        payload_json: str,
+        *,
+        updated_at: str,
+    ) -> None:
+        pid = self._validate_pid(project_id)
+        with rw_transaction(
+            self.db_path, stop_roots=self.stop_roots, init_ddl=RUNTIME_DDL, project_id=pid
+        ) as conn:
+            upsert_draft_preview_tx(
+                conn,
+                pid,
+                run_id,
+                payload_json,
+                updated_at=updated_at,
+            )
+
     def runtime_project_dir(self, project_id: str) -> Path:
         pid = self._validate_pid(project_id)
         target = self.projects_runtime_dir / pid
@@ -575,6 +597,7 @@ class SqliteRuntimeStore:
                     "control_signals",
                     "run_events",
                     "run_state_records",
+                    "run_draft_previews",
                     "sample_proof_cache",
                     "wave_verify_receipts",
                 ):

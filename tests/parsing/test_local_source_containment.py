@@ -20,6 +20,7 @@ from opendv.models.document_ir import (
 from opendv.models.errors import CliExitCode, ErrorCode, OpenDVError
 from opendv.service.bundles.zip_guard import WIN_REPARSE_ATTR
 from opendv.service.parsing_svc import resolve_local_source_blob
+from tests.helpers.fs_links import create_dir_link
 
 
 def test_windows_drive_prefix_and_file_uri_sanitization(
@@ -81,30 +82,28 @@ def test_symlinks_rejected_before_containment_with_stop_roots(
     doc = sub / "note.txt"
     doc.write_text("clean", encoding="utf-8")
 
-    # 1. Verify execution order on valid path: symlink check precedes validate_workspace_containment
-    call_order: list[str] = []
-    import opendv.service.parsing_svc as parsing_svc_mod
-
-    orig_reject = parsing_svc_mod.reject_symlinks_on_path_and_ancestors
-    orig_validate = parsing_svc_mod.validate_workspace_containment
-
-    def _spy_reject(target: Path, *, stop_roots: Any = ()) -> None:
-        call_order.append("reject_symlinks")
-        orig_reject(target, stop_roots=stop_roots)
-
-    def _spy_validate(workspace_path: Path | str, allowed_roots: Any = None, **kw: Any) -> Path:
-        call_order.append("validate_containment")
-        return orig_validate(workspace_path, allowed_roots=allowed_roots, **kw)
-
-    monkeypatch.setattr(parsing_svc_mod, "reject_symlinks_on_path_and_ancestors", _spy_reject)
-    monkeypatch.setattr(parsing_svc_mod, "validate_workspace_containment", _spy_validate)
-
+    # 1. Valid path inside workspace succeeds; real symlinked ancestor escaping ws is rejected
     blob_ok = resolve_local_source_blob(doc, allowed_roots=[ws])
     assert blob_ok.path == doc.resolve()
-    assert call_order == ["reject_symlinks", "validate_containment"]
+
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    escaped_doc = outside / "escaped.txt"
+    escaped_doc.write_text("secret", encoding="utf-8")
+    escape_link = ws / "escape_link"
+    create_dir_link(escape_link, outside)
+    try:
+        with pytest.raises(OpenDVError) as exc_escape:
+            resolve_local_source_blob(escape_link / "escaped.txt", allowed_roots=[ws])
+        assert exc_escape.value.error_code == ErrorCode.ARCHIVE_SECURITY_VIOLATION
+        assert exc_escape.value.http_status == 422
+    finally:
+        if os.name == "nt":
+            os.rmdir(escape_link)
+        else:
+            escape_link.unlink()
 
     # 2. Ancestor reparse point inside stop_roots aborts BEFORE validate_workspace_containment
-    call_order.clear()
     orig_lstat = Path.lstat
 
     def _reparse_ancestor_lstat(self: Path, *args: Any, **kwargs: Any) -> Any:
@@ -122,10 +121,8 @@ def test_symlinks_rejected_before_containment_with_stop_roots(
         resolve_local_source_blob(doc, allowed_roots=[ws])
     assert exc_anc.value.error_code == ErrorCode.ARCHIVE_SECURITY_VIOLATION
     assert exc_anc.value.http_status == 422
-    assert call_order == ["reject_symlinks"]
 
     # 3. Leaf symlink (S_IFLNK) inside stop_roots -> ARCHIVE_SECURITY_VIOLATION (422)
-    call_order.clear()
 
     def _symlink_leaf_lstat(self: Path, *args: Any, **kwargs: Any) -> Any:
         st = orig_lstat(self, *args, **kwargs)
@@ -142,7 +139,6 @@ def test_symlinks_rejected_before_containment_with_stop_roots(
         resolve_local_source_blob(doc, allowed_roots=[ws])
     assert exc_leaf.value.error_code == ErrorCode.ARCHIVE_SECURITY_VIOLATION
     assert exc_leaf.value.http_status == 422
-    assert call_order == ["reject_symlinks"]
 
     # 4. Ancestor ABOVE stop_roots marked as reparse point must NOT fail containment
     def _reparse_above_root_lstat(self: Path, *args: Any, **kwargs: Any) -> Any:

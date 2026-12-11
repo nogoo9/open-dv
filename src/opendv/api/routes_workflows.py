@@ -53,7 +53,7 @@ from .sse import SseStreamAdapter
 router = APIRouter()
 _SSE = SseStreamAdapter()
 _MAX_FIBO_PACK_BYTES = 4 * 1024 * 1024
-_MAX_GLOSSARY_BYTES = 2 * 1024 * 1024
+_MAX_GLOSSARY_BYTES = 8 * 1024 * 1024
 
 
 @router.get("/projects/{project_id}/ontology", response_model=OntologyBundleResp)
@@ -197,6 +197,7 @@ async def ground_ontology(
         fibo_pack=None,
         glossary_path="<preloaded>" if glossary_bytes is not None else None,
         policy=body.policy,
+        approved_scan_pages=body.approved_scan_pages,
     )
     sem = getattr(request.app.state, "ground_semaphore", None)
     if sem is None:

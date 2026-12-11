@@ -36,6 +36,8 @@ from opendv.service._mcp_ports import (
 )
 from opendv.service._mcp_receipt_helpers import _json_bytes
 from opendv.service.parsing_svc import ParsingService
+from opendv.service.workflows._discovery_wave_ops import load_matched_ocr_receipts
+from opendv.service.workflows._ocr_hydration import select_latest_ocr_receipts
 from opendv.sources.pii import mask_cell_value
 
 if TYPE_CHECKING:
@@ -245,10 +247,21 @@ def scout_read_document_pages(
             f"Invalid page range [{page_start}, {page_end}].",
             error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
         )
-    _view, dm, src_path, raw_bytes, _ = _load_doc_record_and_path(ctx, doc_id)
+    _view, dm, src_path, raw_bytes, dm_rev_id = _load_doc_record_and_path(ctx, doc_id)
     approved = set(dm.approved_scan_pages)
     end = min(page_end, dm.page_count)
     target_nums = [p.page_number for p in dm.pages if page_start <= p.page_number <= end]
+
+    matched_rcpts = select_latest_ocr_receipts(
+        load_matched_ocr_receipts(
+            ctx.project_service,
+            ctx.project_id,
+            source_id=doc_id,
+            dmap=dm,
+            dmap_rev_id=dm_rev_id,
+            wave_id=ctx.wave_id,
+        )
+    )
 
     page_map = ctx.parsed_pages.setdefault(doc_id, {})
     masked_store = getattr(ctx, "masked_doc_pages", None)
@@ -346,7 +359,15 @@ def scout_read_document_pages(
             masked_text=(
                 ""
                 if (p.is_scanned_or_low_density and p.page_number not in approved)
-                else masked_map.get(p.page_number, "")
+                else (
+                    matched_rcpts[p.page_number].ocr_text_masked
+                    if (
+                        p.page_number in matched_rcpts
+                        and p.page_number in approved
+                        and not masked_map.get(p.page_number, "").strip()
+                    )
+                    else masked_map.get(p.page_number, "")
+                )
             ),
             is_scanned=p.is_scanned_or_low_density,
             scan_approved=p.page_number in approved,
@@ -392,6 +413,32 @@ def scout_view_page_image(
         )
 
     pdf_bytes = raw_bytes if raw_bytes is not None else (src_path.read_bytes() if src_path else b"")
+    binary_sha256 = hashlib.sha256(pdf_bytes).hexdigest()
+    matched_rcpts = select_latest_ocr_receipts(
+        load_matched_ocr_receipts(
+            ctx.project_service,
+            ctx.project_id,
+            source_id=doc_id,
+            dmap=dm,
+            dmap_rev_id=dm_rev_id,
+            expected_binary_sha256=binary_sha256,
+            wave_id=ctx.wave_id,
+        )
+    )
+    existing_rcpt = matched_rcpts.get(page_number)
+    if existing_rcpt is not None and existing_rcpt.ocr_box_count >= 1:
+        cached_res = ImageOcrResult(
+            redacted_png_b64="",
+            ocr_text=existing_rcpt.ocr_text_masked,
+            ocr_box_count=existing_rcpt.ocr_box_count,
+            receipt_id=existing_rcpt.receipt_id,
+            redaction_applied=True,
+        )
+        ctx.budget_tracker.check_payload_size(
+            cached_res.model_dump(mode="json"), label="view_page_image result"
+        )
+        return cached_res
+
     boxes, raw_ocr_text, png_bytes = run_ocr_on_pdf_bytes(
         pdf_bytes, page_number, ocr_provider=ctx.ocr_provider
     )

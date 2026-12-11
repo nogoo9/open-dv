@@ -7,6 +7,8 @@ from pydantic import ValidationError
 from opendv.models.events import ExternalMcpReceipt, GroundingReceipt, OcrPageReceipt
 from opendv.models.grounding_ext import CatalogDescriptionBundle, PinnedGlossaryRevision
 from opendv.models.json_hasher import CanonicalizationError
+from opendv.models.modeling_decisions import ProjectModelingDecision
+from opendv.models.pii_tokenizer import REDACTED_LEAK_RE, detect_pii_in_value
 from opendv.models.project import BundleProjectSnapshot, TargetManifest
 from opendv.models.project_spi import (
     ARTIFACT_KIND_POLICIES,
@@ -32,6 +34,36 @@ from opendv.service.bundles._bundle_schema import (
     parse_jsonl,
 )
 from opendv.service.bundles.zip_guard import TARGET_MANIFEST_ENTRY
+
+
+def _validate_modeling_decision_payload(
+    decision: ProjectModelingDecision,
+    label: str,
+) -> None:
+    fields: list[tuple[str, str | None]] = [
+        ("title", decision.title),
+        ("selected_option_label", decision.selected_option_label),
+        ("custom_direction", decision.custom_direction),
+        ("rationale", decision.rationale),
+        ("dedup_key", decision.dedup_key),
+        *(("scope_entities", v) for v in decision.scope_entities),
+        *(("scope_tables", v) for v in decision.scope_tables),
+        *(("scope_concepts", v) for v in decision.scope_concepts),
+    ]
+    for field_name, val in fields:
+        if not val:
+            continue
+        if REDACTED_LEAK_RE.search(val):
+            raise _sec_invalid(
+                f"Modeling decision '{decision.decision_id}' in '{label}' "
+                f"contains forbidden redaction placeholder in '{field_name}'."
+            )
+        pii_tags = detect_pii_in_value(val, exempt_high_entropy=True)
+        if pii_tags:
+            raise _sec_invalid(
+                f"Modeling decision '{decision.decision_id}' in '{label}' "
+                f"contains raw PII ({','.join(pii_tags)}) in '{field_name}'."
+            )
 
 
 def validate_source_digests(raw: bytes | None) -> dict[str, SourceDigestEntry]:
@@ -117,6 +149,10 @@ def _validate_artifacts_entries(
                 )
             elif art.kind == ArtifactKind.CATALOG_DESCRIPTIONS and art.payload is not None:
                 CatalogDescriptionBundle.model_validate(art.payload)
+            elif art.kind == ArtifactKind.MODELING_DECISION and art.payload is not None:
+                _validate_modeling_decision_payload(
+                    ProjectModelingDecision.model_validate(art.payload), name
+                )
             if art.revision_id in artifact_rev_ids:
                 continue
             renamed_art = rename_artifact_envelope(art, orig_pid, resolved_pid)

@@ -925,3 +925,69 @@ def test_split_oversized_text_preserves_masked_pii_across_boundaries(tmp_path: P
         docx_pages = [p.canonical_text for p in ir_docx.pages]
         assert all("123-45-6789" not in t for t in docx_pages)
         _assert_no_masked_fragments(docx_pages)
+
+
+def test_parsing_engine_unsupported_fence_heading_pop_and_list_projection(
+    tmp_path: Path,
+) -> None:
+    """Cover unsupported extension error, fenced markdown blocks, heading stack pop, and list rendering."""
+    from opendv.parsing import MarkdownProjector
+
+    engine = ParsingEngine()
+    bogus = tmp_path / "payload.xyz"
+    bogus.write_text("opaque", encoding="utf-8")
+    with SourceBlob.from_path(bogus) as blob, pytest.raises(OpenDVError) as exc_fmt:
+        engine.parse(blob, sink_class="MODEL_EGRESS")
+    assert exc_fmt.value.error_code == ErrorCode.UNSUPPORTED_MEDIA_TYPE
+
+    md_path = tmp_path / "lists_and_fences.md"
+    md_path.write_text(
+        "# Title\n"
+        "## First\n"
+        "```python\n"
+        "val = 42\n"
+        "```\n"
+        "- Unordered item\n"
+        "1. Ordered item\n"
+        "## Sibling\n"
+        "Trailing text\n",
+        encoding="utf-8",
+    )
+    with SourceBlob.from_path(md_path) as md_blob:
+        ir = engine.parse(md_blob, sink_class="MODEL_EGRESS")
+    assert any("val = 42" in b.text for b in ir.blocks)
+
+    chunks = ChunksProjector().project(ir, redaction="off")
+    sibling_chunks = [c for c in chunks if "Trailing text" in c.text]
+    assert sibling_chunks and sibling_chunks[0].heading_path == ["Title", "Sibling"]
+
+    md_out = MarkdownProjector().project(ir, redaction="off")
+    assert "- Unordered item" in md_out
+    assert "1. Ordered item" in md_out
+
+    # Also exercise bare list block and ordered block without leading numeric prefix
+    synthetic_ir = ir.model_copy(
+        update={
+            "blocks": [
+                DocumentBlock(
+                    block_id="blk_u",
+                    kind="list",
+                    reading_order=0,
+                    text="Plain bullet",
+                    list_ordered=False,
+                    spans=[ir.blocks[0].spans[0]],
+                ),
+                DocumentBlock(
+                    block_id="blk_o",
+                    kind="list",
+                    reading_order=1,
+                    text="Ordered bare step",
+                    list_ordered=True,
+                    spans=[ir.blocks[0].spans[0]],
+                ),
+            ]
+        }
+    )
+    synthetic_md = MarkdownProjector().project(synthetic_ir, redaction="off")
+    assert "- Plain bullet" in synthetic_md
+    assert "1. Ordered bare step" in synthetic_md

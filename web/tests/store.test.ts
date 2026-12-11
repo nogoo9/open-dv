@@ -98,6 +98,7 @@ const mkSettings = (
 	max_turns: null,
 	max_tokens: null,
 	timeout_seconds: null,
+	stage1_max_concurrency: 2,
 	model_overrides: {},
 	connection_profiles: {},
 	trusted_workspaces: [
@@ -139,6 +140,7 @@ const mkProject = (
 		max_turns: null,
 		max_tokens: null,
 		timeout_seconds: null,
+		auto_approve_ocr: false,
 	},
 	...over,
 });
@@ -205,6 +207,11 @@ afterEach(() => {
 		sseActiveRunId: null,
 		sseBackfillActive: false,
 		pendingNav: null,
+		stage1QueueActiveDetail: null,
+		accountabilityDrawerOpen: false,
+		glossaryState: null,
+		discoveryProgress: null,
+		milestoneEvents: [],
 		ontologyState: createInitialOntologyState(),
 	});
 	win.history.replaceState(null, "", "/");
@@ -319,6 +326,12 @@ describe("Routing, Cold Start & Project Switcher", () => {
 		expect(parseAppRoute("/guide", "?tab=whitepaper").guideTab).toBe(
 			"whitepaper",
 		);
+		expect(parseAppRoute("/guide", "?tab=glossary").guideTab).toBe("glossary");
+		expect(parseAppRoute("/guide/glossary")).toMatchObject({
+			kind: "guide",
+			guideTab: "glossary",
+			normalizedUrl: "/guide?tab=glossary",
+		});
 		expect(parseAppRoute("/explorer").normalizedUrl).toBe("/");
 		expect(parseAppRoute("/runs").normalizedUrl).toBe("/");
 		expect(parseAppRoute("/settings", "?tab=mcp").kind).toBe("settings");
@@ -883,16 +896,43 @@ describe("ProblemDetails, Readiness, Step 7 Gate & Thin-Client Guards", () => {
 		expect(
 			useProjectStore.getState().settingsDraft?.trusted_workspaces?.length,
 		).toBe(1);
+
+		// step4HoldAnswers dirty flag & stage1QueueActiveDetail discard reset
+		useProjectStore.getState().setStage1QueueActiveDetail({
+			type: "urn:opendv:error:project-job-active",
+			title: "Stage 1 Active",
+			status: 409,
+			detail: "OCR busy",
+			error_code: "PROJECT_JOB_ACTIVE",
+			category: "Preconditions",
+			waivable: false,
+			rationale_required: false,
+			instance: null,
+			run_id: null,
+			diagnostics: [],
+			defect_report: null,
+			remediation: null,
+			context: { reason: "stage1_queue_active" },
+		});
+		useProjectStore.getState().setDirtyFlag("step4HoldAnswers", true);
+		expect(useProjectStore.getState().isDirty()).toBe(true);
+		expect(useProjectStore.getState().navigate("/projects/p-fast/vault")).toBe(
+			false,
+		);
+		useProjectStore.getState().confirmPendingNav();
+		expect(useProjectStore.getState().isDirty()).toBe(false);
+		expect(useProjectStore.getState().stage1QueueActiveDetail).toBeNull();
 	});
 
-	test("validates IDs, 12 upload extensions, 11 targets, Databricks host, and guided jargon regex", () => {
+	test("validates IDs, 13 upload extensions, 11 targets, Databricks host, and guided jargon regex", () => {
 		expect(validateProjectId("import")).not.toBeNull();
 		expect(validateProjectId("con")).not.toBeNull();
 		expect(validateProjectId("COM1")).not.toBeNull();
 		expect(validateProjectId("am_wave-1")).toBeNull();
-		expect(Object.keys(UPLOAD_EXT_TO_KIND).length).toBe(12);
-		expect(new Set(Object.values(UPLOAD_EXT_TO_KIND)).size).toBe(8);
+		expect(Object.keys(UPLOAD_EXT_TO_KIND).length).toBe(13);
+		expect(new Set(Object.values(UPLOAD_EXT_TO_KIND)).size).toBe(9);
 		expect(inferUploadKind("Fund.PARQUET")).toBe("parquet");
+		expect(inferUploadKind("memo.txt")).toBe("domain_note");
 		expect(STATIC_11_TARGETS.length).toBe(11);
 		expect(
 			buildSourceInspectReq({
@@ -1156,5 +1196,37 @@ describe("ProblemDetails, Readiness, Step 7 Gate & Thin-Client Guards", () => {
 		expect(submitBtn?.disabled).toBe(true);
 		rcRoot2.unmount();
 		rcWrap.remove();
+	});
+
+	test("stale bootstrapRoute listProjects cannot overwrite newer setProjectsSummary", async () => {
+		installMockFetch([]);
+		const origFetch = globalThis.fetch;
+		let releaseList!: (r: Response) => void;
+		const delayedList = new Promise<Response>((res) => {
+			releaseList = res;
+		});
+		globalThis.fetch = ((url: RequestInfo | URL, init?: RequestInit) => {
+			if (String(url).endsWith("/api/v1/projects")) return delayedList;
+			return origFetch(url, init);
+		}) as unknown as typeof fetch;
+
+		const bootPromise = useProjectStore.getState().bootstrapRoute("/", "");
+		useProjectStore.getState().setProjectsSummary([]);
+		releaseList(
+			new Response(
+				JSON.stringify([
+					{
+						project_id: "am-disp",
+						domain_namespace: "asset_management",
+						created_at: "2026-12-10T00:00:00Z",
+						open_wave_id: "W1",
+						latest_sealed_wave_id: null,
+					},
+				]),
+				{ status: 200, headers: { "content-type": "application/json" } },
+			),
+		);
+		await bootPromise;
+		expect(useProjectStore.getState().projectsSummary).toEqual([]);
 	});
 });

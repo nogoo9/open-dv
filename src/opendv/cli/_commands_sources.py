@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from enum import StrEnum
 from pathlib import Path
 from typing import Annotated, Any
 
@@ -29,6 +30,20 @@ OptionsJsonOpt = Annotated[
 source_app = typer.Typer(
     name="source", help="Inspect, attach, manage, and detach sources.", no_args_is_help=True
 )
+source_jobs_app = typer.Typer(
+    name="jobs",
+    help="Inspect, cancel, dismiss, or retry Stage 1 queue jobs.",
+    no_args_is_help=True,
+)
+source_app.add_typer(source_jobs_app, name="jobs")
+
+
+class CatalogKindOpt(StrEnum):
+    """Filter options for `opendv source catalog --kind`."""
+
+    ALL = "all"
+    TABLE = "table"
+    DOCUMENT = "document"
 
 
 @source_app.command("adapters")
@@ -89,10 +104,10 @@ def source_attach(
     include_catalog_comments: Annotated[
         bool,
         typer.Option(
-            "--include-catalog-comments",
+            "--include-catalog-comments/--no-include-catalog-comments",
             help="Extract table/column comments from catalog or DDL metadata.",
         ),
-    ] = False,
+    ] = True,
 ) -> None:
     """Attach and profile a data/document source for a project."""
 
@@ -214,3 +229,83 @@ def source_detach(
 ) -> None:
     """Detach an uncommitted source from a project."""
     run_cli_action(ctx, lambda c: c.detach_source(project, source))
+
+
+@source_app.command("catalog")
+def source_catalog(
+    ctx: typer.Context,
+    project: ProjectOpt,
+    kind: Annotated[
+        CatalogKindOpt,
+        typer.Option("--kind", help="Filter catalog entries by kind (all, table, document)."),
+    ] = CatalogKindOpt.ALL,
+    needs_ocr: Annotated[
+        bool | None,
+        typer.Option("--needs-ocr/--no-needs-ocr", help="Filter documents needing OCR."),
+    ] = None,
+    source_id: Annotated[
+        str | None,
+        typer.Option("--source-id", help="Filter entries by parent source ID."),
+    ] = None,
+    q: Annotated[
+        str | None,
+        typer.Option("--q", help="Case-insensitive substring search across title/source."),
+    ] = None,
+    limit: Annotated[
+        int,
+        typer.Option("--limit", help="Maximum catalog entries per page (1..200)."),
+    ] = 50,
+    offset: Annotated[
+        int,
+        typer.Option("--offset", help="Zero-based pagination offset."),
+    ] = 0,
+) -> None:
+    """List harmonized tables and documents in the Stage 1 evidence catalog."""
+    run_cli_action(
+        ctx,
+        lambda c: c.list_evidence_catalog(
+            project,
+            kind=kind.value,
+            needs_ocr=needs_ocr,
+            source_id=source_id,
+            q=q,
+            limit=limit,
+            offset=offset,
+        ),
+    )
+
+
+@source_jobs_app.command("list")
+def source_jobs_list(ctx: typer.Context, project: ProjectOpt) -> None:
+    """List active and recent terminal Stage 1 upload/OCR jobs for a project."""
+    run_cli_action(ctx, lambda c: c.get_stage1_jobs(project))
+
+
+@source_jobs_app.command("cancel")
+def source_jobs_cancel(
+    ctx: typer.Context,
+    project: ProjectOpt,
+    job: Annotated[str, typer.Option("--job", help="Stage 1 job identifier.")],
+) -> None:
+    """Cancel an active queued or running Stage 1 job."""
+    run_cli_action(ctx, lambda c: c.delete_stage1_job(project, job))
+
+
+@source_jobs_app.command("dismiss")
+def source_jobs_dismiss(
+    ctx: typer.Context,
+    project: ProjectOpt,
+    job: Annotated[str, typer.Option("--job", help="Stage 1 job identifier.")],
+) -> None:
+    """Dismiss a terminal Stage 1 job from the queue view."""
+    run_cli_action(ctx, lambda c: c.delete_stage1_job(project, job))
+
+
+@source_jobs_app.command("retry")
+def source_jobs_retry(
+    ctx: typer.Context,
+    project: ProjectOpt,
+    job: Annotated[str, typer.Option("--job", help="Stage 1 failed OCR job identifier.")],
+) -> None:
+    """Retry a failed server-owned Stage 1 OCR job."""
+    run_cli_action(ctx, lambda c: c.retry_stage1_job(project, job))

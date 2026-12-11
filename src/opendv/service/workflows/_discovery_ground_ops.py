@@ -44,9 +44,17 @@ from opendv.service.parsing_svc import ParsingService, _summarize_document_map
 from opendv.service.readiness import HarnessReadinessService
 from opendv.service.secrets import KeyringSecretStore
 from opendv.service.settings_store import SettingsStore
-from opendv.service.workflows._discovery_wave_ops import load_doc_map_for_source
+from opendv.service.workflows._discovery_wave_ops import (
+    expected_attachment_sha256,
+    load_doc_map_for_source,
+    load_matched_ocr_receipts,
+)
 from opendv.service.workflows._glossary_bootstrap import bootstrap_glossary_phase_a
 from opendv.service.workflows._glossary_packets import build_bootstrap_packets
+from opendv.service.workflows._ocr_hydration import (
+    hydrate_parsed_ir_with_ocr,
+    select_latest_ocr_receipts,
+)
 from opendv.service.workflows._ontology_knowledge_ctx import build_reference_knowledge_source
 from opendv.service.workflows._run_adapters import coalesce_snapshot_budget, resolve_harness
 from opendv.service.workflows._source_docs import resolve_doc_source_with_digest
@@ -325,8 +333,9 @@ def prepare_project_grounding(
         if src.kind not in DOC_SOURCE_KINDS:
             continue
         dmap: DocumentMap | None = None
+        dmap_rev_id: str | None = None
         try:
-            dmap, _ = load_doc_map_for_source(project_service, view, src)
+            dmap, dmap_rev_id = load_doc_map_for_source(project_service, view, src)
         except OpenDVError as exc:
             if exc.error_code != ErrorCode.RESOURCE_NOT_FOUND:
                 raise
@@ -338,8 +347,9 @@ def prepare_project_grounding(
         fname = dmap.filename if dmap is not None else Path(src.uri_or_filename).name
         disk_path: Path | None = None
         raw_bytes: bytes | None = None
+        binary_sha: str | None = None
         if src.status != "METADATA_ONLY_BINARY_ABSENT":
-            disk_path, raw_bytes, _sha = resolve_doc_source_with_digest(
+            disk_path, raw_bytes, binary_sha = resolve_doc_source_with_digest(
                 project_service, workspace_root, req.project_id, src
             )
         if disk_path is None and raw_bytes is None:
@@ -362,6 +372,20 @@ def prepare_project_grounding(
                 ir = parsing.parse_document(
                     blob, sink_class="LOCAL_HUMAN_IO", redaction="off"
                 )
+            att_sha = binary_sha or expected_attachment_sha256(
+                project_service, view, src.source_id
+            )
+            matched = load_matched_ocr_receipts(
+                project_service,
+                req.project_id,
+                source_id=src.source_id,
+                dmap=dmap,
+                dmap_rev_id=dmap_rev_id,
+                expected_binary_sha256=att_sha,
+            )
+            rcpts_by_page = select_latest_ocr_receipts(matched)
+            if rcpts_by_page:
+                ir = hydrate_parsed_ir_with_ocr(ir, rcpts_by_page)
             doc_inputs.append(
                 DocumentGroundingInput(
                     doc_id=did,

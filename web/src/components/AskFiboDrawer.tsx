@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { askFiboQuery, parseProblemDetails } from "../api/client";
 import type { FiboMatchSpec, ProblemDetails } from "../api/openapi";
+import { statusBadgeClass } from "./ConceptAttributeInspector";
+import { describeGroundingPath } from "./ontologyEvidenceHelpers";
 
 export interface AskFiboDrawerProps {
 	open: boolean;
@@ -186,65 +188,71 @@ export function AskFiboDrawer({
 							(skos:exactMatch / skos:closeMatch).
 						</p>
 					) : (
-						matches.map((m) => (
-							<article key={m.concept_uri} className="card-subtle stack-sm">
-								<div className="row-between">
-									<div>
-										<strong>{m.label}</strong>
-										<div className="text-sm text-muted mono">
-											{m.concept_uri}
+						matches.map((m) => {
+							const gp = describeGroundingPath(m.suggested_path);
+							return (
+								<article key={m.concept_uri} className="card-subtle stack-sm">
+									<div className="row-between">
+										<div>
+											<strong>{m.label}</strong>
+											<div className="text-sm text-muted mono">
+												{m.concept_uri}
+											</div>
+										</div>
+										<div className="row">
+											<span
+												className={statusBadgeClass(gp.tone)}
+												title={gp.tooltip}
+											>
+												{gp.label} · {m.normalized_score}
+											</span>
 										</div>
 									</div>
-									<div className="row">
-										<span
-											className={`pill ${m.suggested_path === "PATH_A1" ? "pill-ok" : "pill-warn"}`}
-										>
-											{m.suggested_path} · {m.normalized_score}
+									<p className="text-sm" style={{ margin: 0 }}>
+										{m.definition}
+									</p>
+									<div className="row-between">
+										<span className="text-sm text-muted mono">
+											BM25: {m.raw_bm25}
+											{m.parent_uri ? ` · Parent: ${m.parent_uri}` : ""}
 										</span>
-									</div>
-								</div>
-								<p className="text-sm" style={{ margin: 0 }}>
-									{m.definition}
-								</p>
-								<div className="row-between">
-									<span className="text-sm text-muted mono">
-										BM25: {m.raw_bm25}
-										{m.parent_uri ? ` · Parent: ${m.parent_uri}` : ""}
-									</span>
-									<div className="row">
-										<button
-											type="button"
-											className="btn btn-sm"
-											onClick={() => void handleCopy(m.concept_uri)}
-										>
-											{copiedUri === m.concept_uri ? "Copied IRI" : "Copy IRI"}
-										</button>
-										{canStageToDraft && onStageConcept && (
+										<div className="row">
 											<button
 												type="button"
-												className="btn btn-sm btn-primary"
-												onClick={() => onStageConcept(m)}
+												className="btn btn-sm"
+												onClick={() => void handleCopy(m.concept_uri)}
 											>
-												Stage Concept
+												{copiedUri === m.concept_uri
+													? "Copied IRI"
+													: "Copy IRI"}
 											</button>
-										)}
-										{canStageToDraft &&
-											onSetDescription &&
-											targetConceptUri.trim() && (
+											{canStageToDraft && onStageConcept && (
 												<button
 													type="button"
-													className="btn btn-sm btn-secondary"
-													onClick={() =>
-														onSetDescription(targetConceptUri.trim(), m)
-													}
+													className="btn btn-sm btn-primary"
+													onClick={() => onStageConcept(m)}
 												>
-													Set Description
+													Stage Concept
 												</button>
 											)}
+											{canStageToDraft &&
+												onSetDescription &&
+												targetConceptUri.trim() && (
+													<button
+														type="button"
+														className="btn btn-sm btn-secondary"
+														onClick={() =>
+															onSetDescription(targetConceptUri.trim(), m)
+														}
+													>
+														Set Description
+													</button>
+												)}
+										</div>
 									</div>
-								</div>
-							</article>
-						))
+								</article>
+							);
+						})
 					)}
 				</div>
 			</div>

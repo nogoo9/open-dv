@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable, Mapping, Sequence
+from decimal import Decimal
 from typing import TYPE_CHECKING, Any, Literal
 
 from opendv.grounding.spi import KnowledgeSource
+from opendv.models.enrichment import EnrichmentRiskTier
 from opendv.models.events import GroundingReceipt
 from opendv.models.grounding import (
     ColumnGroundingResult,
@@ -14,10 +16,13 @@ from opendv.models.grounding import (
     TableAnchorCandidate,
     TableGroundingResult,
 )
+from opendv.models.ontology import GraphAOntology
 from opendv.models.ontology_deltas import OntologyDelta
+from opendv.models.project import StagedCandidateSpec
 from opendv.models.project_spi import ArtifactWriteOp
 from opendv.project.core.service import ProjectService
 from opendv.service._mcp_ports import commit_project_artifacts, grounding_receipt_write_op
+from opendv.service._mcp_tool_helpers import _derive_grounding_path, _slug_key
 from opendv.service.workflows._ontology_knowledge_ctx import resolve_mapping_pack_meta
 
 if TYPE_CHECKING:
@@ -28,6 +33,57 @@ _ELIGIBLE_PREDICATES = frozenset({"skos:exactMatch", "skos:closeMatch"})
 
 def _json_bytes(payload: Any) -> int:
     return len(json.dumps(payload, default=str, separators=(",", ":")).encode("utf-8"))
+
+
+def _mint_struct_receipt(
+    *,
+    target_kind: Literal["table_anchor", "column"],
+    table_id: str,
+    source_column: str | None,
+    schema_fp: str,
+    standard_uri: str,
+    confidence: Decimal,
+    mapping_type: Literal["skos:exactMatch", "skos:closeMatch"],
+    table_anchor_uri: str | None,
+    response: GroundingResponse,
+    source: KnowledgeSource | None,
+    knowledge_source_kind: Literal["fibo", "pinned_glossary"] | None,
+    run_id: str,
+    wave_id: str | None,
+    write_ops: list[ArtifactWriteOp],
+    receipts_by_id: dict[str, GroundingReceipt],
+) -> GroundingReceipt:
+    pack_id, pack_sha = resolve_mapping_pack_meta(
+        standard_uri,
+        None,
+        source,
+        fallback_id=response.knowledge_source_id,
+        fallback_sha256=response.knowledge_source_sha256,
+    )
+    eff_kind: Literal["fibo", "pinned_glossary"] = (
+        (knowledge_source_kind or "fibo") if pack_id == "glossary" else "fibo"
+    )
+    rcpt = GroundingReceipt(
+        target_kind=target_kind,
+        table_id=table_id,
+        source_column=source_column,
+        schema_fingerprint=schema_fp,
+        standard_uri=standard_uri,
+        reference_pack_id=pack_id,
+        reference_pack_sha256=pack_sha,
+        confidence=confidence,
+        mapping_type=mapping_type,
+        table_anchor_uri=table_anchor_uri,
+        provenance="server_verified",
+        knowledge_source_kind=eff_kind,
+    )
+    write_ops.append(
+        grounding_receipt_write_op(
+            rcpt, run_id=run_id, wave_id=wave_id, reason=f"grounding_receipt:{target_kind}"
+        )
+    )
+    receipts_by_id[rcpt.receipt_id] = rcpt
+    return rcpt
 
 
 def mint_receipts_for_response(
@@ -67,39 +123,27 @@ def mint_receipts_for_response(
                 and anc.origin_kind == "reference_standard"
                 and anc.suggested_predicate in _ELIGIBLE_PREDICATES
             ):
-                pack_id, pack_sha = resolve_mapping_pack_meta(
-                    anc.entry_id,
-                    None,
-                    source,
-                    fallback_id=response.knowledge_source_id,
-                    fallback_sha256=response.knowledge_source_sha256,
-                )
-                eff_kind: Literal["fibo", "pinned_glossary"] = (
-                    (knowledge_source_kind or "fibo") if pack_id == "glossary" else "fibo"
-                )
-                rcpt = GroundingReceipt(
+                rcpt = _mint_struct_receipt(
                     target_kind="table_anchor",
                     table_id=tid,
                     source_column=None,
-                    schema_fingerprint=fp,
+                    schema_fp=fp,
                     standard_uri=anc.entry_id,
-                    reference_pack_id=pack_id,
-                    reference_pack_sha256=pack_sha,
                     confidence=anc.to_quantized_confidence(),
-                    mapping_type=anc.suggested_predicate,
+                    mapping_type=(
+                        "skos:exactMatch"
+                        if anc.suggested_predicate == "skos:exactMatch"
+                        else "skos:closeMatch"
+                    ),
                     table_anchor_uri=anc.entry_id,
-                    provenance="server_verified",
-                    knowledge_source_kind=eff_kind,
+                    response=response,
+                    source=source,
+                    knowledge_source_kind=knowledge_source_kind,
+                    run_id=run_id,
+                    wave_id=eff_wave_id,
+                    write_ops=write_ops,
+                    receipts_by_id=receipts_by_id,
                 )
-                write_ops.append(
-                    grounding_receipt_write_op(
-                        rcpt,
-                        run_id=run_id,
-                        wave_id=eff_wave_id,
-                        reason="grounding_receipt:table_anchor",
-                    )
-                )
-                receipts_by_id[rcpt.receipt_id] = rcpt
                 updated_anchors.append(
                     anc.model_copy(update={"grounding_receipt_id": rcpt.receipt_id})
                 )
@@ -119,39 +163,27 @@ def mint_receipts_for_response(
                 and top.origin_kind == "reference_standard"
                 and top.suggested_predicate in _ELIGIBLE_PREDICATES
             ):
-                pack_id, pack_sha = resolve_mapping_pack_meta(
-                    top.entry_id,
-                    None,
-                    source,
-                    fallback_id=response.knowledge_source_id,
-                    fallback_sha256=response.knowledge_source_sha256,
-                )
-                eff_kind_col: Literal["fibo", "pinned_glossary"] = (
-                    (knowledge_source_kind or "fibo") if pack_id == "glossary" else "fibo"
-                )
-                rcpt = GroundingReceipt(
+                rcpt = _mint_struct_receipt(
                     target_kind="column",
                     table_id=tid,
                     source_column=col_res.column_name,
-                    schema_fingerprint=fp,
+                    schema_fp=fp,
                     standard_uri=top.entry_id,
-                    reference_pack_id=pack_id,
-                    reference_pack_sha256=pack_sha,
                     confidence=top.to_quantized_confidence(),
-                    mapping_type=top.suggested_predicate,
+                    mapping_type=(
+                        "skos:exactMatch"
+                        if top.suggested_predicate == "skos:exactMatch"
+                        else "skos:closeMatch"
+                    ),
                     table_anchor_uri=top_anchor_uri,
-                    provenance="server_verified",
-                    knowledge_source_kind=eff_kind_col,
+                    response=response,
+                    source=source,
+                    knowledge_source_kind=knowledge_source_kind,
+                    run_id=run_id,
+                    wave_id=eff_wave_id,
+                    write_ops=write_ops,
+                    receipts_by_id=receipts_by_id,
                 )
-                write_ops.append(
-                    grounding_receipt_write_op(
-                        rcpt,
-                        run_id=run_id,
-                        wave_id=eff_wave_id,
-                        reason="grounding_receipt:column",
-                    )
-                )
-                receipts_by_id[rcpt.receipt_id] = rcpt
                 updated_cols.append(
                     col_res.model_copy(update={"grounding_receipt_id": rcpt.receipt_id})
                 )
@@ -273,6 +305,8 @@ def _partition_deltas_by_table(
             resolved_tids = list(enum_to_tids.get(op.enumeration.enum_uri, ()))
         elif op.op_type == "AddEnumerationCode":
             resolved_tids = list(enum_to_tids.get(op.enum_uri, ()))
+        elif op.op_type == "AddSourceCitation" and op.concept_uri is None:
+            resolved_tids = list(enum_to_tids.get(op.enum_uri, ())) if op.enum_uri else []
         else:
             cu = getattr(op, "concept_uri", None)
             if isinstance(cu, str):
@@ -361,6 +395,75 @@ def _apply_size_cascade(
         offset=column_offset,
         limit=limit,
     )
+    if _json_bytes(payload) <= limit:
+        return
+    cqs = payload.get("clarification_questions")
+    if isinstance(cqs, list):
+        for q in cqs:
+            if isinstance(q, dict) and q.get("sample_rows"):
+                q["sample_rows"] = []
+        while cqs and _json_bytes(payload) > limit:
+            cqs.pop()
+            payload["clarification_questions_truncated"] = True
+
+
+def build_delta_candidate_spec(
+    ctx: BrokerToolContext, op: OntologyDelta, *, eff_ont: GraphAOntology,
+    uri_to_name: Mapping[str, str], risk_tier: EnrichmentRiskTier, origin: str | None,
+    run_tag: str,
+) -> StagedCandidateSpec:
+    """Build StagedCandidateSpec; derive URI/name from rel/enum if concept_uri missing."""
+    eff_ori: Any = (
+        origin if origin in ("agent_delta", "grounded_projection", "doc_enrichment")
+        else "agent_delta"
+    )
+    ot = op.op_type
+    base: dict[str, Any] = {
+        "grounding_path": _derive_grounding_path(op), "run_id": ctx.run_id, "op_type": ot,
+        "status": "QUARANTINED", "staged_ops": [op], "risk_tier": risk_tier, "origin": eff_ori,
+    }
+    if op.op_type == "AddConcept":
+        return StagedCandidateSpec(
+            candidate_id=f"{_slug_key('CAND', op.concept_name)}-{run_tag}",
+            concept_name=op.concept_name, concept_uri=str(op.concept_uri or ""),
+            table_bindings=list(op.table_bindings), source_citations=list(op.source_citations),
+            mcp_evidence=list(op.mcp_evidence), synonyms=list(op.synonyms),
+            external_mappings=list(op.external_mappings), **base,
+        )
+    cu = getattr(op, "concept_uri", None)
+    ru = (
+        op.relationship.relationship_uri if op.op_type == "AddRelationship"
+        else getattr(op, "relationship_uri", None)
+    )
+    eu = (
+        op.enumeration.enum_uri if op.op_type == "AddEnumeration"
+        else getattr(op, "enum_uri", None)
+    )
+    eff_uri = str(cu or ru or eu or ot)
+    nmap = (
+        {r.relationship_uri: r.relationship_name for r in eff_ont.relationships}
+        | {e.enum_uri: e.enumeration_name for e in eff_ont.enumerations}
+    )
+    fb = (
+        op.relationship.relationship_name if op.op_type == "AddRelationship"
+        else op.enumeration.enumeration_name if op.op_type == "AddEnumeration"
+        else eff_uri.rsplit(":", 1)[-1]
+    )
+    eff_name = (uri_to_name.get(cu, "") if cu else "") or nmap.get(eff_uri, "") or fb or ot
+    oa = getattr(op, "attribute", None)
+    attr_nm = getattr(op, "attribute_name", "") or getattr(oa, "name", "")
+    raw_ref, op_attr = (
+        (op.relationship.relationship_uri, op.relationship.target_link)
+        if op.op_type == "AddRelationship"
+        else (op.enumeration.enum_uri, op.enumeration.target_reference_table)
+        if op.op_type == "AddEnumeration"
+        else (op.enum_uri, op.code) if op.op_type == "AddEnumerationCode"
+        else (eff_uri, attr_nm)
+    )
+    cid = f"{_slug_key('CAND', f'{ot}-{raw_ref}-{op_attr}-{op.model_dump_json()}')}-{run_tag}"
+    return StagedCandidateSpec(
+        candidate_id=cid, concept_name=eff_name, concept_uri=eff_uri, **base
+    )
 
 
 __all__ = [
@@ -371,5 +474,6 @@ __all__ = [
     "_partition_deltas_by_table",
     "_serialize_choice",
     "apply_size_cascade_items",
+    "build_delta_candidate_spec",
     "mint_receipts_for_response",
 ]

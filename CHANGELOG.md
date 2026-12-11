@@ -4,9 +4,30 @@ All notable **application and platform code changes** to `open-dv` (`src/opendv/
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to Semantic Versioning / PEP-440 (`X.Y.Z` or prereleases `X.Y.ZaN`, `X.Y.ZbN`, `X.Y.ZrcN`).
 
-> **Scope Note:** Website-only updates (`apps/opendv-website/` — blog posts, tutorials, diagrams, copy) and pure documentation or agent-rule edits deploy continuously via GitHub Pages (`.github/workflows/pages.yml`) on push to `main`. They do **not** require a package version bump, a `CHANGELOG.md` release entry, or a git tag.
+> **Scope Note:** This changelog is strictly product-scoped (`src/opendv/`, `web/`, `schemas/v2/`, and runtime packaging). Website-only updates (`apps/opendv-website/`), test-suite refactors, documentation consolidation, and agent-rule updates are recorded separately in [`docs/ENGINEERING_CHANGELOG.md`](docs/ENGINEERING_CHANGELOG.md) and deploy continuously without a product bump or git tag.
 
 ## [Unreleased]
+
+## [2.1.0] - 2026-12-11
+
+> Consolidates and supersedes prereleases `2.1.0rc1` and `2.1.0rc2`.
+
+### Added
+
+- **Generalized Cross-Domain Unstructured Document Enrichment (`#269`, `src/opendv/grounding/unstructured/`, `src/opendv/service/workflows/_doc_enrichment.py`):** Adds a knowledge-first `"document_scan"` Stage-2 phase (`0` LLM calls when no docs are attached) with a Precedence Ladder, heading-less topical sliding windows, soft table-to-document pooling with shared `cross_cutting_blocks`, Data-First 4-Gate Enforcement (`ONT-AP-001..003` Stage-2 synchronous staging with `--ontology-waivers` + Gate-`V6b` `ONT-AP-001..005`), bounded `browse_documents` MCP (`<= 4` calls) and Mode-1 `opendv ontology docs {sections,search,read}` browsing, atomic non-MCP `agy` `post_pin_digest` gating, and deterministic Checks 1–5 prose-vs.-schema contradiction staging (`PROSE_SCHEMA_CONTRADICTION` + hard-blocked `PII_DISMISSAL`).
+- **Structured-Anchored Retrieval & Provenance Enrichment (`ConceptAttribute`, `OntologyRelationship`, `OntologyEnumeration`):** Anchors PDF, `.docx`, and Markdown retrieval via `ClusterAnchorInventory` queries (cryptic DDL stem expansion, safe non-PII enum literals, sidecar/catalog comments, explicit blind spots, and cross-cluster stubs) over a cached `DocumentBlockIndex` of `ParsedDocumentIR` blocks (`<= 48 KiB`), extends `36`-op `OntologyDelta` provenance (`description`, `synonyms`, `source_citations`), and exposes `--enrichment-deltas`, `--doc`, `--approved-scan-pages`, `--query-terms`, and `--steward-control structural|all|off` plus `_compact_ont()` (`src/opendv/modeling/_prompt_helpers.py`) Stage-3 handoffs.
+- **Unified Layer-2 Gate `V4` & Privacy Hardening (`src/opendv/verifier/_citation_verify.py`):** Unifies span resolution, PDF newline/hyphen snap-back, `approved_scan_pages` OCR gating, ISO-13616 / ISO-7064 Mod-97 IBAN validation (`is_valid_iban()`), email/chat speaker-attribution splitting, `find_pii_spans()` / `<MASKED_PII>` overlap rejection, Wave `N+1` `EvolutionLockSpec` advisories, and hard-blocked agent `is_pii=False` downgrades.
+- **Stage 1 Multi-File Upload Queue, Local OCR & Catalog:** Bounded `Stage1JobManager` concurrent ingestion queue with store-owned SSE (`/stage1/jobs/events`), eager local Tesseract OCR (`OcrPageReceipt`, `auto_approve_ocr`), server-paginated `/evidence/catalog` powering `Sources` and `Catalog`, and bidirectional Stage 1 vs. Stage 2/3 `409 PROJECT_JOB_ACTIVE` mutual exclusion.
+- **Stage 2 Business Concepts Governance, Glossary Editor & `TermHint` Tooltips:** Lazy-loaded CodeMirror 6 YAML editor paired with a live CST-parsed `GlossaryVisualView`, `100%` column accountability commit gate (`ONT_EVO_CONTRACT_VIOLATION`), `StagedCandidateSpec` confirmation, `TermHint` plain-English UI tooltips, and the offline **Ontology Lifecycle Glossary** tab (`/guide?tab=glossary` compiling `glossary.json`).
+- **Stage 3 Live Modeling Visibility, Generalized Interrupts & Decisions:** Bounded `ModelingProgressPayload` telemetry and `LiveModelingProgressPanel`, read-only `Z0–Z4` run preview (`/runs/{rid}/preview`, `RUNTIME_USER_VERSION = 4`), unified `@ship-vault` + `V7` `HIGH_LOCK_IN` `ClarificationQuestion` interrupts (`max_interrupt_rounds` `0..4`), persisted `ArtifactKind.MODELING_DECISION` (`Decisions` tab, Stage 4 rebuild cue, sealed-wave `ACTIVE` pinning), and deterministic `V1–V6` vs. `V6b` gate attribution.
+- **Bundled Data Vault 2.0 Agent Skills & CLI/MCP Surface:** Vendor-neutral DV 2.0 skills packaged into the wheel (`opendv/skills/`), CLI (`opendv skills list|export`, `opendv model spec --part skill [--topic]`, `100` leaf subcommands across `14` top-level entries), read-only MCP resources (`opendv://skills/...`), `RemediationHint.skill_ref`, and bounded Mode-2 repair-turn guidance.
+- **PyPI Packaging (`open-dv-py`) & Offline Portability:** Renamed PyPI distribution to `open-dv-py` (retaining `opendv` module/CLI), bundled prebuilt Web Workbench static assets and SHA-256 verified `tiktoken` `cl100k_base` BPE vocabulary, and configured PyPI OIDC Trusted Publishing in `.github/workflows/workflow.yml`.
+
+### Fixed
+
+- **Stage 2 Discovery-to-Commit Column Bindings (`#267`):** Format-agnostic `AP-12` enumeration guard with `ONT-AP-002` parity, deterministic BK hold re-entry and `AddConcept` binding backfill, compiled-draft `POST /ontology/accountability` preview parity, and tabular manual bind + `user_excluded` controls.
+- **Stage 3 DV 2.0 Verifier & DuckDB Prover Parity (`#265`):** Resolved 9 DV 2.0 parity gaps across `hint_survey` `P4` ranking, `DV-DYN-004` CDC remediation, `DV-DYN-006`/`007` completeness & Pass-2 RI superseding, `Alg A.4` `>= 5`-Hub mega-link splits, `DV-AP-012` `MAS` exclusion, composite `driving_keys` `ESAT_INTERVALS`, `estimate_sat_write_amplification()`, `locks`/`physical_aliases` forwarding, and skill `antipattern-catalog.md` parity.
+- **Script Deletion, Citation Safety & SSE Telemetry:** Hardened Windows read-only safe removal (`_rmtree_win_safe`), CodeQL cleanup guards, null-safe optional attribute description checks during citation verification, SSE reload hydration, post-hold/horizon/hint SSE reconnect, and sharded turn accounting.
 
 ## [2.0.0] - 2026-12-06
 

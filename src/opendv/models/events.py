@@ -151,7 +151,12 @@ class GroundingReceipt(StrictModel):
 
 
 class RunCheckpointRecord(StrictModel):
-    """Stateless Hold / Draft checkpoint state persisted in events_and_receipts."""
+    """Stateless Hold / Draft checkpoint state persisted in events_and_receipts.
+
+    Pinned flat scalar `resume_payload` keys preserved across Step 4 holds:
+    `prior_turns_used`, `prior_tokens_used`, `prior_reported_turns`,
+    `prior_estimated_turns`, and `doc_browse_calls_used`.
+    """
 
     run_id: str
     step: RunStep
@@ -193,6 +198,67 @@ class RunStreamEvent(StrictModel):
     payload: dict[str, Any]
 
 
+class DiscoveryProgressPayload(StrictModel):
+    """Sanitized progressive Step 4 STAGE_UPDATE payload."""
+
+    phase: Literal[
+        "document_scan",
+        "phase_a_glossary",
+        "steward_glossary_gate",
+        "phase_b_grounding",
+        "phase_b_reranking",
+        "phase_b_doc_enrichment",
+        "phase_b_discovery",
+        "review_commit",
+    ]
+    stage: str = Field(max_length=240)
+    item_kind: Literal["shard", "table", "document", "batch", "concept"]
+    item_label: str = Field(max_length=160)
+    completed: int = Field(ge=0)
+    total: int = Field(ge=0)
+    extracted_terms_count: int = Field(default=0, ge=0)
+    staged_concepts_count: int = Field(default=0, ge=0)
+    recent_items: list[str] = Field(default_factory=list, max_length=50)
+    turns_used: int = Field(default=0, ge=0)
+    tokens_used: int = Field(default=0, ge=0)
+    refresh_explorer: bool = False
+    enrichment_retrieval_metrics: dict[str, int | list[str]] | None = None
+
+
+class ModelingProgressPayload(StrictModel):
+    """Sanitized progressive Step 6 STAGE_UPDATE payload (omits status key intentionally)."""
+
+    phase: Literal[
+        "survey",
+        "synthesis",
+        "l1_codemods",
+        "gates",
+        "v7_critic",
+        "v8_horizon",
+        "certify",
+    ]
+    stage: str = Field(max_length=240)
+    stage_id: Literal["S6-01", "S6-02", "S6-03", "S6-04", "S6-05", "S6-06", "S6-07"]
+    attempt: int = Field(ge=0)
+    max_attempts: int = Field(ge=1)
+    item_kind: Literal["shard", "codemod", "gate", "critic", "attempt", "advisory"]
+    item_label: str = Field(max_length=160)
+    completed: int = Field(ge=0)
+    total: int = Field(ge=0)
+    energy_e: int | None = None
+    v1_v6_fail_count: int | None = None
+    v6b_fail_count: int | None = None
+    v7_score: int | None = None
+    hub_count: int = Field(default=0, ge=0)
+    link_count: int = Field(default=0, ge=0)
+    sat_count: int = Field(default=0, ge=0)
+    recent_items: list[str] = Field(default_factory=list, max_length=50)
+    turns_used: int = Field(default=0, ge=0)
+    tokens_used: int = Field(default=0, ge=0)
+    decision_overflow_dropped: int = Field(default=0, ge=0)
+    refresh_preview: bool = False
+
+
 class RunEventLogPage(StrictModel):
     """Paginated slice of historical RunStreamEvent records."""
 
@@ -204,8 +270,10 @@ __all__ = [
     "GLOSSARY_AUDIT_EVENT_TYPES",
     "AuditLogRecord",
     "ControlSignalRecord",
+    "DiscoveryProgressPayload",
     "ExternalMcpReceipt",
     "GroundingReceipt",
+    "ModelingProgressPayload",
     "OcrPageReceipt",
     "RunCheckpointRecord",
     "RunEventLogPage",

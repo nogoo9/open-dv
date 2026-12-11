@@ -1,6 +1,8 @@
+import { INGESTION_ROUTES } from "./ingestionTypes";
 import type { components } from "./types.generated";
 import { VISIBILITY_ROUTES } from "./visibilityTypes";
 
+export * from "./ingestionTypes";
 export * from "./visibilityTypes";
 
 type S = components["schemas"];
@@ -76,6 +78,7 @@ export type StagedCandidateSpec = S["StagedCandidateSpec"];
 export type OntologyProposalSpec = S["OntologyProposalSpec"];
 export type OntologyWaiverSpec = S["OntologyWaiverSpec"];
 export type EvidenceGroundingApproval = S["EvidenceGroundingApproval"];
+export type ColumnExclusionSpec = S["ColumnExclusionSpec"];
 export type OntologyConstructReq = S["OntologyConstructReq"];
 export type OntologyValidateReq = S["OntologyValidateReq"];
 export type OntologyValidationResp = S["OntologyValidationResp"];
@@ -83,7 +86,7 @@ export type ValidationBumpSpec = S["ValidationBumpSpec"];
 export type OntologyCommitReq = S["OntologyCommitReq"];
 export type OntologyRevisionResp = S["OntologyRevisionResp"];
 export type OntologyDelta = NonNullable<
-	OntologyValidateReq["operations"]
+	S["OntologyValidateReq"]["operations"]
 >[number];
 export type OntologyProposalDelta = OntologyProposalSpec["delta_ops"][number];
 
@@ -111,12 +114,10 @@ export type ExternalMcpReceipt = S["ExternalMcpReceipt"];
 
 export type VaultBuildReq = S["VaultBuildReq"];
 export type VaultVerifyResp = S["VaultVerifyResp"];
-export type WaiverSubmitReq = S["WaiverSubmitReq"];
 export type AntiPatternJustification = S["AntiPatternJustification"];
 export type VerifierDiagnostic = S["VerifierDiagnostic"];
 export type EmitterDefectReport = S["EmitterDefectReport"];
 export type GuidedRunView = S["GuidedRunView"];
-export type GuidedDecisionCard = S["GuidedDecisionCard"];
 export type GuidedReadinessBrief = S["GuidedReadinessBrief"];
 export type GuidedEntityCardSpec = S["GuidedEntityCardSpec"];
 export type GuidedTableExplainerSpec = S["GuidedTableExplainerSpec"];
@@ -199,6 +200,7 @@ export const API_ROUTES = {
 	documentPages: `${P}/evidence/documents/{did}/pages`,
 	approveScan: `${P}/evidence/documents/{did}/approve-scan`,
 	conceptMemory: `${P}/evidence/concept-memory`,
+	...INGESTION_ROUTES,
 	...VISIBILITY_ROUTES,
 	ontology: `${P}/ontology`,
 	ontologyConstruct: `${P}/ontology/construct`,
@@ -305,6 +307,7 @@ export const UPLOAD_EXT_TO_KIND = {
 	".pdf": "pdf",
 	".md": "markdown",
 	".markdown": "markdown",
+	".txt": "domain_note",
 	".docx": "docx",
 } as const;
 

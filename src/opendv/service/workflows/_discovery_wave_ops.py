@@ -17,7 +17,6 @@ from opendv.models.project import (
     OntologyProposalSpec,
     OntologyWaiverSpec,
     RevisionMetadata,
-    StagedCandidateSpec,
 )
 from opendv.models.project_spi import (
     ARTIFACT_KIND_POLICIES,
@@ -34,7 +33,11 @@ from opendv.models.sources import DocumentMap, SourceSummary
 from opendv.models.wire_dtos_discovery import OntologyCommitReq
 from opendv.project.core.service import ProjectService
 from opendv.service._mcp_ports import list_all_project_artifacts
-from opendv.service._wave_doc_resolve import resolve_sealed_wave_pin, resolve_wave_from_view
+from opendv.service._wave_doc_resolve import (
+    iter_active_staged_candidates,
+    resolve_sealed_wave_pin,
+    resolve_wave_from_view,
+)
 
 _KIND_TO_PIN_ROLE: dict[ArtifactKind, str] = {
     ArtifactKind.SOURCE_PROFILE: "source_profile",
@@ -284,6 +287,11 @@ def _receipt_matches_context(
         doc_ids.add(dmap.doc_id)
     if art.key not in doc_ids and rcpt.doc_id not in doc_ids:
         return False
+    binary_sha_matched = bool(
+        rcpt.source_binary_sha256
+        and expected_binary_sha256 is not None
+        and rcpt.source_binary_sha256 == expected_binary_sha256
+    )
     if (
         rcpt.source_binary_sha256
         and expected_binary_sha256 is not None
@@ -291,7 +299,8 @@ def _receipt_matches_context(
     ):
         return False
     if (
-        rcpt.document_map_rev_id
+        not binary_sha_matched
+        and rcpt.document_map_rev_id
         and dmap_rev_id is not None
         and rcpt.document_map_rev_id != dmap_rev_id
     ):
@@ -498,28 +507,27 @@ def build_ontology_commit_writes(
                         ),
                     )
                 )
-        for row in list_all_project_artifacts(
-            project_service,
-            project_id,
-            kind=ArtifactKind.STAGED_CANDIDATE,
-            is_active_only=True,
-            include_payload=True,
-        ):
-            if row.payload is None:
-                continue
-            cand = StagedCandidateSpec.model_validate(row.payload)
-            if cand.candidate_id in committed_set and cand.status != "PROMOTED":
+        for row, cand in iter_active_staged_candidates(project_service, project_id):
+            next_cand_status: Literal["PROMOTED", "DISMISSED"] | None = None
+            if cand.candidate_id in committed_set:
+                next_cand_status = "PROMOTED"
+            elif cand.candidate_id in dismissed_set:
+                next_cand_status = "DISMISSED"
+            if next_cand_status is not None and cand.status != next_cand_status:
                 writes.append(
                     make_json_write_op(
-                        revision_id=f"cand-{cand.candidate_id}-promoted-{uuid.uuid4().hex[:4]}",
+                        revision_id=(
+                            f"cand-{cand.candidate_id}-{next_cand_status.lower()}-"
+                            f"{uuid.uuid4().hex[:4]}"
+                        ),
                         kind=ArtifactKind.STAGED_CANDIDATE,
                         key=cand.candidate_id,
                         wave_id=target_wave_id,
                         parent_rev_id=row.revision_id,
-                        payload=cand.model_copy(update={"status": "PROMOTED"}),
+                        payload=cand.model_copy(update={"status": next_cand_status}),
                         metadata=RevisionMetadata(
                             actor="human",
-                            reason=f"Steward commit {rev_id}: PROMOTED",
+                            reason=f"Steward commit {rev_id}: {next_cand_status}",
                             base_revision_id=active_rev,
                         ),
                     )

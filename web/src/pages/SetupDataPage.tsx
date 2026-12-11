@@ -1,12 +1,19 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+	useCallback,
+	useEffect,
+	useId,
+	useMemo,
+	useRef,
+	useState,
+} from "react";
 import { api, parseProblemDetails } from "../api/client";
 import type {
+	CatalogCounts,
+	CatalogEntry,
 	ProblemDetails,
 	ProjectInitReq,
 	SecretSummary,
 	SourceSummary,
-	TableIndexPageResp,
-	TablePreviewPage,
 } from "../api/openapi";
 import { HarnessReadinessCard } from "../components/HarnessReadinessCard";
 import { RemediationList } from "../components/RemediationList";
@@ -16,13 +23,19 @@ import {
 	type RecoveryDialogMode,
 	SourceRecoveryDialogs,
 } from "../components/SourceRecoveryDialogs";
-import { Step3bScanView } from "../components/Step3bScanView";
-import { estimateTokenCount, useProjectStore } from "../store/projectStore";
+import { Stage1CatalogTab } from "../components/Stage1CatalogTab";
+import { Stage1JobQueuePanel } from "../components/Stage1JobQueuePanel";
+import { Stage1PreviewPanel } from "../components/Stage1PreviewPanel";
+import { Stage1SourcesTab } from "../components/Stage1SourcesTab";
+import { TermHint } from "../components/TermHint";
+import {
+	estimateTokenCount,
+	parseAppRoute,
+	useProjectStore,
+} from "../store/projectStore";
 
 type DomainModeKind = ProjectInitReq["domain_mode"];
-
-const sourceLabel = (s: SourceSummary): string =>
-	s.uri_or_filename.split(/[\\/]/).pop() || s.source_id;
+type LeftTabKind = "catalog" | "sources";
 
 const DOMAIN_MODES: readonly [DomainModeKind, string, string][] = [
 	[
@@ -46,9 +59,14 @@ const DOC_KINDS = new Set(["pdf", "markdown", "docx", "domain_note"]);
 
 export function SetupDataPage() {
 	const proj = useProjectStore((s) => s.activeProject);
+	const currentUrl = useProjectStore((s) => s.currentUrl);
 	const settings = useProjectStore((s) => s.settings);
 	const settingsDraft = useProjectStore((s) => s.settingsDraft);
 	const readiness = useProjectStore((s) => s.readiness);
+	const parsingCapabilities = useProjectStore((s) => s.parsingCapabilities);
+	const stage1CatalogRefreshTick = useProjectStore(
+		(s) => s.stage1CatalogRefreshTick,
+	);
 	const sources = useProjectStore((s) => s.sources);
 	const documentMaps = useProjectStore((s) => s.documentMaps);
 	const setSources = useProjectStore((s) => s.setSources);
@@ -57,36 +75,57 @@ export function SetupDataPage() {
 	const setSettings = useProjectStore((s) => s.setSettings);
 	const setSettingsDraft = useProjectStore((s) => s.setSettingsDraft);
 	const fetchReadiness = useProjectStore((s) => s.fetchReadiness);
+	const startStage1Sse = useProjectStore((s) => s.startStage1Sse);
 	const navigate = useProjectStore((s) => s.navigate);
 	const announce = useProjectStore((s) => s.announce);
 
 	const pid = proj?.project_id ?? "";
+	const locked = Boolean(proj?.has_active_lease);
+	const route = parseAppRoute(
+		new URL(currentUrl, "http://localhost").pathname,
+		new URL(currentUrl, "http://localhost").search,
+	);
+	const tabParam = route.query.get("tab");
+	const docParam = route.query.get("doc");
+
 	const [hints, setHints] = useState(
 		proj?.settings_snapshot.business_context_hints ?? "",
 	);
 	const [problem, setProblem] = useState<ProblemDetails | null>(null);
 	const [savingHints, setSavingHints] = useState(false);
+	const [savingAutoOcr, setSavingAutoOcr] = useState(false);
+	const [autoOcrConfirmOpen, setAutoOcrConfirmOpen] = useState(false);
 
-	const [q, setQ] = useState("");
-	const [sourceFilter, setSourceFilter] = useState("");
-	const [offset, setOffset] = useState(0);
-	const [tablesPage, setTablesPage] = useState<TableIndexPageResp | null>(null);
-
-	const [previewKind, setPreviewKind] = useState<"table" | "doc">("table");
-	const [selectedTid, setSelectedTid] = useState<string | null>(null);
-	const [selectedDid, setSelectedDid] = useState<string | null>(null);
-	const selectedTidRef = useRef(selectedTid);
-	selectedTidRef.current = selectedTid;
-	const selectedDidRef = useRef(selectedDid);
-	selectedDidRef.current = selectedDid;
-	const [colFilter, setColFilter] = useState("");
-	const [tablePreview, setTablePreview] = useState<TablePreviewPage | null>(
-		null,
-	);
+	const [leftTab, setLeftTab] = useState<LeftTabKind>("catalog");
+	const [selectedEntry, setSelectedEntry] = useState<CatalogEntry | null>(null);
+	const [catalogCounts, setCatalogCounts] = useState<CatalogCounts>({
+		total_tables: 0,
+		total_docs: 0,
+		needs_ocr_docs: 0,
+	});
 
 	const [secrets, setSecrets] = useState<SecretSummary[]>([]);
 	const [dlgSource, setDlgSource] = useState<SourceSummary | null>(null);
 	const [dlgMode, setDlgMode] = useState<RecoveryDialogMode>(null);
+
+	const autoDlgRef = useRef<HTMLDialogElement>(null);
+	const autoDlgTitleId = useId();
+
+	useEffect(() => {
+		const el = autoDlgRef.current;
+		if (!el) return;
+		if (autoOcrConfirmOpen && !el.open) {
+			el.showModal ? el.showModal() : el.setAttribute("open", "");
+		} else if (!autoOcrConfirmOpen && el.open) {
+			el.close ? el.close() : el.removeAttribute("open");
+		}
+	}, [autoOcrConfirmOpen]);
+
+	useEffect(() => {
+		if (tabParam === "scan" || docParam) {
+			setLeftTab("catalog");
+		}
+	}, [tabParam, docParam]);
 
 	useEffect(() => {
 		setHints(proj?.settings_snapshot.business_context_hints ?? "");
@@ -101,69 +140,97 @@ export function SetupDataPage() {
 		}
 	}, []);
 
-	const refreshCatalog = useCallback(async () => {
+	const refreshStage1Metadata = useCallback(async () => {
 		if (!pid) return;
 		try {
-			const [nextProj, nextSrcs, nextDocs, page] = await Promise.all([
+			const [nextProj, nextSrcs, nextDocs] = await Promise.all([
 				api.getProject(pid),
 				api.listSources(pid),
 				api.listDocumentMaps(pid),
-				api.listTablesIndexPage(pid, {
-					q: q.trim() || undefined,
-					source_id: sourceFilter || undefined,
-					limit: 50,
-					offset,
-				}),
 			]);
 			if (nextProj?.project_id && nextProj.settings_snapshot) {
 				setActiveProject(nextProj);
 			}
 			if (Array.isArray(nextSrcs)) setSources(nextSrcs);
 			if (Array.isArray(nextDocs)) setDocumentMaps(nextDocs);
-			if (page && Array.isArray(page.items)) {
-				setTablesPage(page);
-				if (!selectedTidRef.current && page.items[0]) {
-					setSelectedTid(page.items[0].table_id);
-					setPreviewKind("table");
-				}
-			}
-			if (!selectedDidRef.current && Array.isArray(nextDocs) && nextDocs[0]) {
-				setSelectedDid(nextDocs[0].doc_id);
-			}
 		} catch {
 			/* non-fatal on mount/offline */
 		}
-	}, [
-		pid,
-		q,
-		sourceFilter,
-		offset,
-		setActiveProject,
-		setSources,
-		setDocumentMaps,
-	]);
+	}, [pid, setActiveProject, setSources, setDocumentMaps]);
+
+	const refreshStage1Shell = useCallback(async () => {
+		if (!pid) return;
+		await refreshStage1Metadata();
+		useProjectStore.setState((s) => ({
+			stage1CatalogRefreshTick: s.stage1CatalogRefreshTick + 1,
+		}));
+	}, [pid, refreshStage1Metadata]);
 
 	useEffect(() => {
-		void refreshCatalog().catch(() => undefined);
+		if (stage1CatalogRefreshTick > 0) {
+			void refreshStage1Metadata().catch(() => undefined);
+		}
+	}, [stage1CatalogRefreshTick, refreshStage1Metadata]);
+
+	useEffect(() => {
+		if (pid) startStage1Sse(pid);
+	}, [pid, startStage1Sse]);
+
+	useEffect(() => {
+		void refreshStage1Shell().catch(() => undefined);
 		void refreshSecrets().catch(() => undefined);
-	}, [refreshCatalog, refreshSecrets]);
+	}, [refreshStage1Shell, refreshSecrets]);
 
-	useEffect(() => {
-		if (!pid || !selectedTid || previewKind !== "table") return;
-		const ac = new AbortController();
-		void api
-			.previewTable(pid, selectedTid, { limit: 25, offset: 0 }, ac.signal)
-			.then((data) => {
-				if (!ac.signal.aborted) setTablePreview(data);
-			})
-			.catch((err) => {
-				if (!ac.signal.aborted) setProblem(parseProblemDetails(err));
+	const pendingOcrPageCount = useMemo(() => {
+		if (!proj || !proj.open_wave_id) return 0;
+		const offlineIds = new Set(
+			sources
+				.filter((s) => s.status === "METADATA_ONLY_BINARY_ABSENT")
+				.map((s) => s.source_id),
+		);
+		let count = 0;
+		for (const dm of documentMaps) {
+			if (offlineIds.has(dm.doc_id)) continue;
+			const approved = new Set(dm.approved_scan_pages ?? []);
+			for (const pg of dm.pages ?? []) {
+				if (
+					pg.is_scanned_or_low_density &&
+					pg.ocr_box_count === 0 &&
+					!approved.has(pg.page_number)
+				) {
+					count += 1;
+				}
+			}
+		}
+		return count;
+	}, [proj, sources, documentMaps]);
+
+	const applyAutoApproveOcr = async (enabled: boolean) => {
+		if (!pid || savingAutoOcr || locked) return;
+		setSavingAutoOcr(true);
+		setProblem(null);
+		try {
+			const updated = await api.patchProjectSettings(pid, {
+				auto_approve_ocr: enabled,
 			});
-		return () => ac.abort();
-	}, [pid, selectedTid, previewKind]);
+			setActiveProject(updated);
+			if (enabled) startStage1Sse(pid);
+			await refreshStage1Shell();
+			announce(
+				"polite",
+				enabled
+					? "Auto-approve local OCR enabled."
+					: "Auto-approve local OCR disabled.",
+			);
+		} catch (err) {
+			setProblem(parseProblemDetails(err));
+		} finally {
+			setSavingAutoOcr(false);
+		}
+	};
 
 	const saveDomainMode = async (mode: DomainModeKind) => {
-		if (!pid) return;
+		if (!pid || locked) return;
 		setProblem(null);
 		try {
 			const updated = await api.patchProjectSettings(pid, {
@@ -177,7 +244,7 @@ export function SetupDataPage() {
 	};
 
 	const saveHints = async () => {
-		if (!pid || savingHints) return;
+		if (!pid || savingHints || locked) return;
 		setSavingHints(true);
 		setProblem(null);
 		try {
@@ -211,29 +278,39 @@ export function SetupDataPage() {
 		}
 	};
 
+	const detachSource = async (src: SourceSummary) => {
+		setProblem(null);
+		try {
+			await api.detachSource(pid, src.source_id);
+			if (selectedEntry?.source_id === src.source_id) {
+				setSelectedEntry(null);
+			}
+			await refreshStage1Shell();
+			announce("polite", `Detached source ${src.source_id}.`);
+		} catch (err) {
+			setProblem(parseProblemDetails(err));
+		}
+	};
+
 	const tokenCount = estimateTokenCount(hints);
 	const overBudget = tokenCount > 1500;
 	const docSources = sources.filter((s) => DOC_KINDS.has(s.kind));
-	const visibleCols = useMemo(() => {
-		if (!tablePreview) return [];
-		const term = colFilter.trim().toLowerCase();
-		return tablePreview.columns
-			.map((name, idx) => ({ name, idx }))
-			.filter((c) => !term || c.name.toLowerCase().includes(term));
-	}, [tablePreview, colFilter]);
+	const displayTableCount =
+		catalogCounts.total_tables || proj?.table_count || 0;
+	const displayDocCount = catalogCounts.total_docs || docSources.length;
+	const tesseractUnavailable =
+		parsingCapabilities !== null && !parsingCapabilities.pytesseract_available;
 
 	if (!proj)
 		return <p className="text-muted">Select or create a project first.</p>;
 
 	const draftWs = settingsDraft ?? settings;
-	const items = tablesPage?.items ?? [];
-	const totalTables = tablesPage?.page?.total ?? 0;
 
 	return (
 		<div className="stack-md">
 			<div className="row-between">
 				<div>
-					<h1 className="h1-serif">Stage 1 · Setup & Data</h1>
+					<h1 className="h1-serif">Stage 1 · Setup &amp; Data</h1>
 					<p className="wb-sub">
 						Configure AI readiness, choose domain grounding mode, attach
 						structured or document sources, and inspect previews.
@@ -249,6 +326,18 @@ export function SetupDataPage() {
 					Continue to Business Concepts →
 				</button>
 			</div>
+
+			{locked && (
+				<output className="callout-amber">
+					<span className="term-label">
+						<strong>Project Locked (Active Run):</strong>
+						<TermHint term="project_lease" />
+					</span>{" "}
+					A Stage 2 or Stage 3 run currently holds the project lease. Stage 1
+					uploads, detach, and local OCR actions are disabled until the active
+					run completes.
+				</output>
+			)}
 
 			{problem && (
 				<div className="banner banner-danger stack-sm" role="alert">
@@ -271,7 +360,10 @@ export function SetupDataPage() {
 			)}
 
 			<section className="panel stack-sm">
-				<h2 className="h2-serif">Domain Mode & Business Context</h2>
+				<h2 className="h2-serif term-label">
+					Domain Mode &amp; Business Context
+					<TermHint term="domain_mode" />
+				</h2>
 				<div className="grid-3">
 					{DOMAIN_MODES.map(([mode, title, desc]) => {
 						const active = proj.settings_snapshot.domain_mode === mode;
@@ -279,6 +371,7 @@ export function SetupDataPage() {
 							<button
 								key={mode}
 								type="button"
+								disabled={locked}
 								className={
 									active ? "card-selected stack-xs" : "card-subtle stack-xs"
 								}
@@ -298,11 +391,49 @@ export function SetupDataPage() {
 					})}
 				</div>
 
+				<div
+					className="card-subtle row-between"
+					style={{ flexWrap: "wrap", gap: 8 }}
+				>
+					<label className="radio-row text-sm">
+						<input
+							type="checkbox"
+							disabled={locked || tesseractUnavailable || savingAutoOcr}
+							checked={Boolean(proj.settings_snapshot.auto_approve_ocr)}
+							onChange={(e) => {
+								const nextVal = e.target.checked;
+								if (nextVal && pendingOcrPageCount > 0) {
+									setAutoOcrConfirmOpen(true);
+								} else {
+									void applyAutoApproveOcr(nextVal);
+								}
+							}}
+						/>
+						<span>
+							Auto-approve local Tesseract OCR for newly uploaded and{" "}
+							<code>OPEN</code>-wave scanned PDFs
+						</span>
+					</label>
+					{tesseractUnavailable ? (
+						<span className="pill pill-err text-xs">
+							DRIVER_MISSING · Tesseract unavailable
+						</span>
+					) : (
+						<span className="pill text-xs mono">
+							Local OCR:{" "}
+							{proj.settings_snapshot.auto_approve_ocr ? "Auto" : "Manual"}
+						</span>
+					)}
+				</div>
+
 				<div className="field-col">
 					<div className="row-between">
-						<label htmlFor="hints-box" className="field-label">
-							Business Context Hints (PII-checked, fed fenced into Stage 2)
-						</label>
+						<span className="term-label">
+							<label htmlFor="hints-box" className="field-label">
+								Business Context Hints (PII-checked, fed fenced into Stage 2)
+							</label>
+							<TermHint term="business_context_hints" />
+						</span>
 						<span className={`pill mono ${overBudget ? "pill-err" : ""}`}>
 							{tokenCount} / 1,500 tokens
 						</span>
@@ -311,6 +442,7 @@ export function SetupDataPage() {
 						id="hints-box"
 						rows={2}
 						className="textarea"
+						disabled={locked}
 						placeholder="Optional domain context (no emails, SSNs, or personal contact strings)..."
 						value={hints}
 						onChange={(e) => setHints(e.target.value)}
@@ -319,7 +451,7 @@ export function SetupDataPage() {
 						<button
 							type="button"
 							className="btn btn-sm"
-							disabled={savingHints}
+							disabled={locked || savingHints}
 							onClick={() => void saveHints()}
 						>
 							{savingHints ? "Saving..." : "Save Hints"}
@@ -330,270 +462,126 @@ export function SetupDataPage() {
 
 			<SourceAttachPanel
 				projectId={pid}
-				onAttached={refreshCatalog}
+				disabled={locked}
+				onAttached={refreshStage1Shell}
 				onProblem={setProblem}
 			/>
 
+			<Stage1JobQueuePanel projectId={pid} locked={locked} />
+
 			<div className="split-grid">
 				<section className="panel stack-sm">
-					<div className="row-between">
-						<h2 className="h2-serif">
-							Catalog ({totalTables} tables · {docSources.length} docs)
-						</h2>
-						<div className="row">
-							<input
-								type="search"
-								className="input"
-								style={{ maxWidth: 160 }}
-								aria-label="Filter catalog tables"
-								placeholder="Search table..."
-								value={q}
-								onChange={(e) => {
-									setOffset(0);
-									setQ(e.target.value);
-								}}
-							/>
-							<select
-								className="select"
-								style={{ maxWidth: 140 }}
-								aria-label="Filter by source"
-								value={sourceFilter}
-								onChange={(e) => {
-									setOffset(0);
-									setSourceFilter(e.target.value);
-								}}
-							>
-								<option value="">All sources</option>
-								{sources.map((s) => (
-									<option key={s.source_id} value={s.source_id}>
-										{sourceLabel(s)}
-									</option>
-								))}
-							</select>
-						</div>
+					<div
+						className="tab-strip"
+						role="tablist"
+						aria-label="Evidence browser"
+					>
+						<button
+							type="button"
+							role="tab"
+							aria-selected={leftTab === "catalog"}
+							className="tab-btn"
+							onClick={() => setLeftTab("catalog")}
+						>
+							Catalog ({displayTableCount} tables · {displayDocCount} docs)
+						</button>
+						<button
+							type="button"
+							role="tab"
+							aria-selected={leftTab === "sources"}
+							className="tab-btn"
+							onClick={() => setLeftTab("sources")}
+						>
+							Sources ({sources.length})
+						</button>
 					</div>
 
-					{sources.length > 0 && (
-						<div className="row">
-							{sources.map((s) => (
-								<div
-									key={s.source_id}
-									className="pill"
-									title={`${s.source_id} · ${s.uri_or_filename}`}
-								>
-									<span className="mono">{sourceLabel(s)}</span>
-									<span className="text-muted">({s.kind})</span>
-									{s.locked_in_wave && (
-										<span className="pill mono">{`LOCK-${s.locked_in_wave}`}</span>
-									)}
-									<button
-										type="button"
-										className="btn-ghost text-xs"
-										onClick={() => {
-											setDlgSource(s);
-											setDlgMode("preview");
-										}}
-									>
-										Inspect
-									</button>
-									<button
-										type="button"
-										className="btn-ghost text-xs"
-										onClick={() => {
-											setDlgSource(s);
-											setDlgMode("reattach");
-										}}
-									>
-										Edit
-									</button>
-									<button
-										type="button"
-										className="btn-ghost text-xs"
-										disabled={Boolean(s.locked_in_wave)}
-										onClick={() =>
-											void api
-												.detachSource(pid, s.source_id)
-												.then(() => refreshCatalog())
-												.catch((err) => setProblem(parseProblemDetails(err)))
-										}
-									>
-										Detach
-									</button>
-								</div>
-							))}
-						</div>
-					)}
-
-					<div className="table-scroll-region">
-						<table className="responsive-table">
-							<thead>
-								<tr>
-									<th>Table</th>
-									<th>Cluster</th>
-									<th>Cols / PII</th>
-									<th>Badge</th>
-								</tr>
-							</thead>
-							<tbody>
-								{items.map((t) => (
-									<tr
-										key={t.table_id}
-										style={{
-											background:
-												previewKind === "table" && selectedTid === t.table_id
-													? "var(--surface-soft)"
-													: undefined,
-										}}
-									>
-										<td>
-											<button
-												type="button"
-												className="btn btn-sm btn-ghost mono"
-												onClick={() => {
-													setPreviewKind("table");
-													setSelectedTid(t.table_id);
-												}}
-											>
-												{t.table_name}
-											</button>
-										</td>
-										<td className="mono text-sm">{t.cluster_id}</td>
-										<td className="mono text-sm">
-											{t.col_count} / {t.pii_col_count}
-										</td>
-										<td>
-											<span className="pill">{t.badge}</span>
-										</td>
-									</tr>
-								))}
-							</tbody>
-						</table>
-					</div>
-
-					<div className="row-between">
-						<span className="text-sm text-muted">
-							Showing {items.length ? offset + 1 : 0}–{offset + items.length} of{" "}
-							{totalTables}
-						</span>
-						<div className="row">
-							<button
-								type="button"
-								className="btn btn-sm"
-								disabled={offset === 0}
-								onClick={() => setOffset(Math.max(0, offset - 50))}
-							>
-								Prev
-							</button>
-							<button
-								type="button"
-								className="btn btn-sm"
-								disabled={!tablesPage?.page.has_more}
-								onClick={() => setOffset(offset + 50)}
-							>
-								Next
-							</button>
-						</div>
-					</div>
-				</section>
-
-				<section className="panel stack-sm">
-					<div className="row-between">
-						<h2 className="h2-serif">Source & Document Preview</h2>
-						<div className="row" role="tablist" aria-label="Preview type">
-							<button
-								type="button"
-								role="tab"
-								aria-selected={previewKind === "table"}
-								className={`btn btn-sm ${previewKind === "table" ? "btn-primary" : ""}`}
-								onClick={() => setPreviewKind("table")}
-							>
-								Table Rows
-							</button>
-							<button
-								type="button"
-								role="tab"
-								aria-selected={previewKind === "doc"}
-								className={`btn btn-sm ${previewKind === "doc" ? "btn-primary" : ""}`}
-								onClick={() => setPreviewKind("doc")}
-							>
-								Documents ({documentMaps.length})
-							</button>
-						</div>
-					</div>
-
-					{previewKind === "table" ? (
-						tablePreview ? (
-							<div className="stack-sm">
-								<div className="row-between">
-									<span className="mono text-sm">
-										{tablePreview.table_id} ({tablePreview.total_rows} rows)
-									</span>
-									<input
-										type="search"
-										className="input"
-										style={{ maxWidth: 180 }}
-										aria-label="Filter columns"
-										placeholder="Filter columns..."
-										value={colFilter}
-										onChange={(e) => setColFilter(e.target.value)}
-									/>
-								</div>
-								<div className="table-scroll-region">
-									<table className="responsive-table">
-										<thead>
-											<tr>
-												{visibleCols.map((c) => (
-													<th key={c.name} className="mono">
-														{c.name}
-													</th>
-												))}
-											</tr>
-										</thead>
-										<tbody>
-											{tablePreview.rows.map((row, ri) => (
-												<tr key={`${tablePreview.table_id}-r-${ri}`}>
-													{visibleCols.map((c) => (
-														<td key={`${ri}-${c.name}`} className="mono">
-															{row[c.idx] ?? "NULL"}
-														</td>
-													))}
-												</tr>
-											))}
-										</tbody>
-									</table>
-								</div>
-							</div>
-						) : (
-							<p className="text-sm text-muted">
-								Select a table from the catalog to preview masked sample rows.
-							</p>
-						)
-					) : documentMaps.length === 0 ? (
-						<p className="text-sm text-muted">No documents attached yet.</p>
+					{leftTab === "catalog" ? (
+						<Stage1CatalogTab
+							projectId={pid}
+							sources={sources}
+							selectedEntry={selectedEntry}
+							focusDocId={docParam}
+							onSelectEntry={setSelectedEntry}
+							onCatalogLoaded={(res) => setCatalogCounts(res.counts)}
+							onProblem={setProblem}
+						/>
 					) : (
-						<div className="stack-sm">
-							<select
-								className="select mono"
-								aria-label="Select document to preview"
-								value={selectedDid ?? documentMaps[0]?.doc_id ?? ""}
-								onChange={(e) => setSelectedDid(e.target.value)}
-							>
-								{documentMaps.map((d) => (
-									<option key={d.doc_id} value={d.doc_id}>
-										{d.filename} ({d.format} · {d.page_count}p)
-									</option>
-								))}
-							</select>
-							<Step3bScanView
-								inline
-								projectId={pid}
-								selectedDocId={selectedDid ?? documentMaps[0]?.doc_id ?? null}
-								setProblem={setProblem}
-							/>
-						</div>
+						<Stage1SourcesTab
+							sources={sources}
+							documentMaps={documentMaps}
+							locked={locked}
+							onInspect={(s) => {
+								setDlgSource(s);
+								setDlgMode("preview");
+							}}
+							onEdit={(s) => {
+								setDlgSource(s);
+								setDlgMode("reattach");
+							}}
+							onDetach={detachSource}
+						/>
 					)}
 				</section>
+
+				<Stage1PreviewPanel
+					projectId={pid}
+					selectedEntry={selectedEntry}
+					sources={sources}
+					documentMaps={documentMaps}
+					locked={locked}
+					onInspectSource={(s) => {
+						setDlgSource(s);
+						setDlgMode("preview");
+					}}
+					onEditSource={(s) => {
+						setDlgSource(s);
+						setDlgMode("reattach");
+					}}
+					onDetachSource={detachSource}
+					onProblem={setProblem}
+				/>
 			</div>
+
+			<dialog
+				ref={autoDlgRef}
+				className="dialog-panel"
+				aria-labelledby={autoDlgTitleId}
+				onCancel={(e) => {
+					e.preventDefault();
+					setAutoOcrConfirmOpen(false);
+				}}
+			>
+				<div className="stack-md">
+					<h3 id={autoDlgTitleId} className="dialog-title">
+						Confirm Auto-Approve Local OCR
+					</h3>
+					<p className="text-sm">
+						Enabling Auto-approve OCR will immediately approve and enqueue local
+						Tesseract OCR for <strong>{pendingOcrPageCount}</strong> scanned
+						page(s) in the active <code>OPEN</code> wave.
+					</p>
+					<div className="row-end" style={{ gap: 8 }}>
+						<button
+							type="button"
+							className="btn btn-sm"
+							onClick={() => setAutoOcrConfirmOpen(false)}
+						>
+							Cancel
+						</button>
+						<button
+							type="button"
+							className="btn btn-primary btn-sm"
+							onClick={() => {
+								setAutoOcrConfirmOpen(false);
+								void applyAutoApproveOcr(true);
+							}}
+						>
+							Approve &amp; Run OCR
+						</button>
+					</div>
+				</div>
+			</dialog>
 
 			<SourceRecoveryDialogs
 				projectId={pid}
@@ -606,7 +594,7 @@ export function SetupDataPage() {
 					setDlgSource(null);
 					setDlgMode(null);
 				}}
-				onUpdated={refreshCatalog}
+				onUpdated={refreshStage1Shell}
 			/>
 		</div>
 	);

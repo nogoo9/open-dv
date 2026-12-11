@@ -6,6 +6,7 @@ import {
 	streamRunEvents,
 } from "../api/client";
 import {
+	type CegarPolicy,
 	type CertifiedVaultIR,
 	type FreshnessEnvelope,
 	type GuidedRunView,
@@ -20,8 +21,18 @@ import {
 	type VaultVerifyResp,
 	isRunLiveStatus,
 } from "../api/openapi";
+import {
+	type ModelingProgressState,
+	analyzeStep6Batch,
+	foldModelingBatch,
+} from "./modelingProgressSelectors";
 import { resolveCertifiedWaveId } from "./selectors";
-import { mergeMilestoneEvents } from "./visibilitySelectors";
+import {
+	type DiscoveryProgressState,
+	analyzeStep4Batch,
+	foldDiscoveryBatch,
+	mergeMilestoneEvents,
+} from "./visibilitySelectors";
 
 export const SSE_RING_MAX = 2000;
 
@@ -29,11 +40,14 @@ export interface RunSlice {
 	activeProject: ProjectState | null;
 	activeStep4Run: RunStateResp | null;
 	activeStep6Run: RunStateResp | null;
+	activeRunPolicy: CegarPolicy;
 	runOrderIds: string[];
 	activeStep6OntologyRevId: string | null;
 	supersededRunIds: string[];
 	sseEvents: RunStreamEvent[];
 	milestoneEvents: RunStreamEvent[];
+	discoveryProgress: DiscoveryProgressState | null;
+	modelingProgress: ModelingProgressState | null;
 	visibilityRefreshTick: number;
 	lastReceivedSeq: number;
 	sseDisconnected: boolean;
@@ -52,13 +66,38 @@ export interface RunSlice {
 export type StoreAccessor<S extends RunSlice> = {
 	get: () => S & {
 		announce: (lvl: "polite" | "assertive", m: string) => void;
+		refreshGlossary: (pid: string) => Promise<void>;
+		bumpVisibilityRefresh: () => void;
 	};
 	set: (partial: Partial<S> | ((prev: S) => Partial<S>)) => void;
 };
 
+export const createHydrateRunReset = () => ({
+	activeStep4Run: null as RunStateResp | null,
+	activeStep6Run: null as RunStateResp | null,
+	supersededRunIds: [] as string[],
+	runOrderIds: [] as string[],
+	activeStep6OntologyRevId: null as string | null,
+	guidedView: null as GuidedRunView | null,
+	sseEvents: [] as RunStreamEvent[],
+	milestoneEvents: [] as RunStreamEvent[],
+	discoveryProgress: null as DiscoveryProgressState | null,
+	modelingProgress: null as ModelingProgressState | null,
+	lastReceivedSeq: 0,
+	sseDisconnected: false,
+});
+
 let sseAc: AbortController | null = null;
 let verifyAc: AbortController | null = null;
 let tickTimer: ReturnType<typeof setInterval> | null = null;
+let explorerDebounceTimer: ReturnType<typeof setTimeout> | null = null;
+
+function clearExplorerDebounce(): void {
+	if (explorerDebounceTimer !== null) {
+		clearTimeout(explorerDebounceTimer);
+		explorerDebounceTimer = null;
+	}
+}
 
 export function stopElapsedTicker(): void {
 	if (tickTimer !== null) {
@@ -72,11 +111,12 @@ export function mergeSseEvents(
 	incoming: RunStreamEvent[],
 ): { events: RunStreamEvent[]; lastSeq: number } {
 	if (!incoming.length) return { events: prev, lastSeq: prev.at(-1)?.seq ?? 0 };
-	const seen = new Set(prev.map((e) => e.seq));
+	const seen = new Set(prev.map((e) => `${e.run_id}:${e.seq}`));
 	const next = [...prev];
 	for (const ev of incoming) {
-		if (!seen.has(ev.seq)) {
-			seen.add(ev.seq);
+		const key = `${ev.run_id}:${ev.seq}`;
+		if (!seen.has(key)) {
+			seen.add(key);
 			next.push(ev);
 		}
 	}
@@ -84,6 +124,39 @@ export function mergeSseEvents(
 	const capped = next.length > SSE_RING_MAX ? next.slice(-SSE_RING_MAX) : next;
 	return { events: capped, lastSeq: capped.at(-1)?.seq ?? 0 };
 }
+
+const foldStepEvents = <S extends RunSlice>(
+	step: "step4" | "step6",
+	s: S,
+	runId: string,
+	incoming: RunStreamEvent[],
+	minSeq = 0,
+): Partial<S> => {
+	const m = mergeSseEvents(s.sseEvents, incoming);
+	const mm = mergeMilestoneEvents(s.milestoneEvents, incoming);
+	const progress =
+		step === "step4"
+			? {
+					discoveryProgress: foldDiscoveryBatch(
+						s.discoveryProgress,
+						runId,
+						incoming,
+					),
+				}
+			: {
+					modelingProgress: foldModelingBatch(
+						s.modelingProgress,
+						runId,
+						incoming,
+					),
+				};
+	return {
+		sseEvents: m.events,
+		milestoneEvents: mm,
+		...progress,
+		lastReceivedSeq: Math.max(s.lastReceivedSeq, m.lastSeq, minSeq),
+	} as Partial<S>;
+};
 
 const prependRunId = (ids: string[], rid: string) =>
 	ids[0] === rid ? ids : [rid, ...ids.filter((x) => x !== rid)];
@@ -138,12 +211,22 @@ export function createRunHelpers<S extends RunSlice>(acc: StoreAccessor<S>) {
 		sseAc?.abort();
 		sseAc = null;
 		stopElapsedTicker();
+		clearExplorerDebounce();
 		acc.set({ sseActiveRunId: null } as Partial<S>);
 	};
 
 	const abortVerify = () => {
 		verifyAc?.abort();
 		verifyAc = null;
+	};
+
+	const fetchGuided = (pid: string, rid: string, sig?: AbortSignal) => {
+		void api
+			.getGuidedView(pid, rid, sig)
+			.then((gv) => {
+				if (!sig?.aborted) acc.set({ guidedView: gv } as Partial<S>);
+			})
+			.catch(() => undefined);
 	};
 
 	const refreshStep6PostFinish = (pid: string, runId: string) => {
@@ -167,20 +250,24 @@ export function createRunHelpers<S extends RunSlice>(acc: StoreAccessor<S>) {
 			.catch(() => undefined);
 	};
 
-	const refreshStep4PostFinish = (pid: string) => {
+	const refreshStep4PostFinish = (pid: string, runId: string) => {
 		void Promise.all([
 			api.getProject(pid),
 			api.getOntologyGlossary(pid).catch(() => null),
+			api.getOntologyBundle(pid).catch(() => null),
 			api.getVaultStatus(pid).catch(() => null),
+			api.getGuidedView(pid, runId).catch(() => null),
 		])
-			.then(([p, gl, vs]) =>
+			.then(([p, gl, ob, vs, gv]) =>
 				acc.set(
 					(cur) =>
 						({
 							activeProject: p,
 							glossaryState: gl ?? cur.glossaryState,
+							ontologyBundle: ob ?? cur.ontologyBundle,
 							vaultStatus: vs ?? cur.vaultStatus,
 							latestFreshness: vs?.freshness ?? cur.latestFreshness,
+							guidedView: gv ?? cur.guidedView,
 							visibilityRefreshTick: cur.visibilityRefreshTick + 1,
 						}) as Partial<S>,
 				),
@@ -194,15 +281,26 @@ export function createRunHelpers<S extends RunSlice>(acc: StoreAccessor<S>) {
 		step: "step4" | "step6",
 		opts: { backfillLogs?: boolean; initialLastSeq?: number } = {},
 	) => {
+		const prevRunId =
+			acc.get().sseActiveRunId ?? acc.get().sseEvents[0]?.run_id ?? null;
 		abortRunSse();
 		const ac = new AbortController();
 		sseAc = ac;
 		const seedSeq = opts.initialLastSeq ?? 0;
+		const runChanged = runId !== prevRunId;
 		acc.set({
 			sseActiveRunId: runId,
 			sseDisconnected: false,
 			sseBackfillActive: Boolean(opts.backfillLogs),
 			lastReceivedSeq: seedSeq,
+			...(runChanged
+				? {
+						sseEvents: [],
+						...(step === "step6"
+							? { modelingProgress: null }
+							: { discoveryProgress: null }),
+					}
+				: {}),
 		} as Partial<S>);
 		syncTicker();
 
@@ -210,15 +308,7 @@ export function createRunHelpers<S extends RunSlice>(acc: StoreAccessor<S>) {
 			try {
 				const hist = await fetchAllRunLogs(pid, runId, 0, ac.signal);
 				if (ac.signal.aborted) return;
-				acc.set((s) => {
-					const m = mergeSseEvents(s.sseEvents, hist);
-					const mm = mergeMilestoneEvents(s.milestoneEvents, hist);
-					return {
-						sseEvents: m.events,
-						milestoneEvents: mm,
-						lastReceivedSeq: Math.max(s.lastReceivedSeq, m.lastSeq, seedSeq),
-					} as Partial<S>;
-				});
+				acc.set((s) => foldStepEvents(step, s, runId, hist, seedSeq));
 			} catch (e) {
 				if (ac.signal.aborted) return;
 				acc.set({ lastProblem: parseProblemDetails(e) } as Partial<S>);
@@ -236,33 +326,50 @@ export function createRunHelpers<S extends RunSlice>(acc: StoreAccessor<S>) {
 				let failed: RunStreamEvent | null = null;
 				let completed = false;
 				let holdCp = false;
-				let milestone = false;
+				let shouldGetRun = false;
+				let needsGuidedView = false;
+				let refreshExplorer = false;
 				for (const ev of batch) {
 					if (ev.event_type === "RUN_FAILED") failed = ev;
 					if (ev.event_type === "RUN_COMPLETED") completed = true;
 					if (ev.event_type === "HOLD_CHECKPOINTED") holdCp = true;
-					if (
-						ev.event_type === "STAGE_UPDATE" ||
-						ev.event_type === "ATTEMPT_SNAPSHOT" ||
-						ev.event_type === "HOLD_CHECKPOINTED" ||
-						ev.event_type === "RUN_COMPLETED" ||
-						ev.event_type === "RUN_FAILED"
-					) {
-						milestone = true;
-					}
 				}
-				acc.set((s) => {
-					const m = mergeSseEvents(s.sseEvents, batch);
-					const mm = mergeMilestoneEvents(s.milestoneEvents, batch);
-					return {
-						sseEvents: m.events,
-						milestoneEvents: mm,
-						lastReceivedSeq: Math.max(s.lastReceivedSeq, m.lastSeq),
-						...(failed
-							? { lastProblem: runFailedToProblem(runId, failed.payload) }
-							: {}),
-					} as Partial<S>;
-				});
+				if (step === "step4") {
+					const cur = acc.get();
+					const analysis = analyzeStep4Batch(
+						cur.discoveryProgress,
+						runId,
+						cur.activeStep4Run?.phase ?? null,
+						batch,
+					);
+					shouldGetRun = analysis.shouldGetRun;
+					refreshExplorer = analysis.refreshExplorer;
+					holdCp = holdCp || analysis.holdCp;
+				} else {
+					const cur = acc.get();
+					const analysis = analyzeStep6Batch(
+						cur.modelingProgress,
+						runId,
+						cur.activeStep6Run?.phase ?? null,
+						batch,
+					);
+					shouldGetRun = analysis.needsRunRefresh;
+					needsGuidedView = analysis.needsGuidedView;
+					holdCp = holdCp || analysis.holdCp;
+				}
+				acc.set((s) => ({
+					...foldStepEvents(step, s, runId, batch),
+					...(failed
+						? { lastProblem: runFailedToProblem(runId, failed.payload) }
+						: {}),
+				}));
+				if (step === "step4" && refreshExplorer && !ac.signal.aborted) {
+					clearExplorerDebounce();
+					explorerDebounceTimer = setTimeout(() => {
+						explorerDebounceTimer = null;
+						if (!ac.signal.aborted) acc.get().bumpVisibilityRefresh();
+					}, 1200);
+				}
 				if (failed) {
 					stopElapsedTicker();
 					acc.get().announce("assertive", `Run ${runId} failed.`);
@@ -270,30 +377,42 @@ export function createRunHelpers<S extends RunSlice>(acc: StoreAccessor<S>) {
 				if (completed && step === "step6") {
 					acc.set({ failedVerifyWaveId: null } as Partial<S>);
 				}
-				if (milestone && !ac.signal.aborted) {
+				if (shouldGetRun && !ac.signal.aborted) {
 					void api
 						.getRun(pid, runId, ac.signal)
 						.then((st) => {
 							if (ac.signal.aborted) return;
 							applyRunState(st);
-							if (step === "step6" && (holdCp || st.status === "COMPLETED")) {
-								void api
-									.getGuidedView(pid, runId, ac.signal)
-									.then((gv) => {
-										if (!ac.signal.aborted)
-											acc.set({ guidedView: gv } as Partial<S>);
-									})
-									.catch(() => undefined);
+							if (
+								step === "step6" &&
+								(holdCp ||
+									needsGuidedView ||
+									st.status === "HOLD_CHECKPOINTED" ||
+									st.status === "UNCERTIFIED_DRAFT" ||
+									st.status === "COMPLETED")
+							) {
+								fetchGuided(pid, runId, ac.signal);
 							}
 							if (st.status === "COMPLETED") {
 								if (step === "step6") {
 									refreshStep6PostFinish(pid, runId);
 								} else {
-									refreshStep4PostFinish(pid);
+									clearExplorerDebounce();
+									refreshStep4PostFinish(pid, runId);
 								}
+							} else if (
+								step === "step4" &&
+								(holdCp || st.status === "HOLD_CHECKPOINTED")
+							) {
+								clearExplorerDebounce();
+								void acc.get().refreshGlossary(pid);
+								fetchGuided(pid, runId, ac.signal);
+								acc.get().bumpVisibilityRefresh();
 							}
 						})
 						.catch(() => undefined);
+				} else if (step === "step6" && needsGuidedView && !ac.signal.aborted) {
+					fetchGuided(pid, runId, ac.signal);
 				}
 			},
 			onReconciledState: (st) => {
@@ -303,12 +422,15 @@ export function createRunHelpers<S extends RunSlice>(acc: StoreAccessor<S>) {
 					(st.status === "HOLD_CHECKPOINTED" ||
 						st.status === "UNCERTIFIED_DRAFT")
 				) {
-					void api
-						.getGuidedView(pid, runId, ac.signal)
-						.then((gv) => {
-							if (!ac.signal.aborted) acc.set({ guidedView: gv } as Partial<S>);
-						})
-						.catch(() => undefined);
+					fetchGuided(pid, runId, ac.signal);
+				} else if (
+					step === "step4" &&
+					(st.status === "HOLD_CHECKPOINTED" || st.status === "COMPLETED")
+				) {
+					clearExplorerDebounce();
+					void acc.get().refreshGlossary(pid);
+					fetchGuided(pid, runId, ac.signal);
+					acc.get().bumpVisibilityRefresh();
 				}
 			},
 			onDisconnected: () => {
@@ -337,15 +459,7 @@ export function createRunHelpers<S extends RunSlice>(acc: StoreAccessor<S>) {
 			if (needLogs) {
 				try {
 					const missed = await fetchAllRunLogs(pid, runId, s.lastReceivedSeq);
-					acc.set((cur) => {
-						const m = mergeSseEvents(cur.sseEvents, missed);
-						const mm = mergeMilestoneEvents(cur.milestoneEvents, missed);
-						return {
-							sseEvents: m.events,
-							milestoneEvents: mm,
-							lastReceivedSeq: Math.max(cur.lastReceivedSeq, m.lastSeq),
-						} as Partial<S>;
-					});
+					acc.set((cur) => foldStepEvents(step, cur, runId, missed));
 				} catch {
 					/* ignore backfill failure */
 				}
@@ -355,11 +469,13 @@ export function createRunHelpers<S extends RunSlice>(acc: StoreAccessor<S>) {
 					acc.set({ failedVerifyWaveId: null } as Partial<S>);
 					refreshStep6PostFinish(pid, runId);
 				} else {
-					void api
-						.getGuidedView(pid, runId)
-						.then((gv) => acc.set({ guidedView: gv } as Partial<S>))
-						.catch(() => undefined);
+					fetchGuided(pid, runId);
 				}
+			} else if (
+				resp.status === "COMPLETED" ||
+				resp.status === "HOLD_CHECKPOINTED"
+			) {
+				fetchGuided(pid, runId);
 			}
 		} else if (acc.get().sseActiveRunId !== runId) {
 			void startRunSse(pid, runId, step, {
@@ -391,12 +507,72 @@ export function createRunHelpers<S extends RunSlice>(acc: StoreAccessor<S>) {
 		}
 	};
 
+	const hydrateRuns = (
+		pid: string,
+		proj: ProjectState,
+		runList: RunStateResp[],
+	) => {
+		const step4Run = runList.find((r) => r.step === "step4") ?? null;
+		const step6Run = runList.find((r) => r.step === "step6") ?? null;
+		acc.set({
+			activeStep4Run: step4Run,
+			activeStep6Run: step6Run,
+			activeRunPolicy: proj.settings_snapshot.cegar_policy,
+			runOrderIds: runList.map((r) => r.run_id),
+			activeStep6OntologyRevId: proj.active_ontology_rev_id ?? null,
+		} as Partial<S>);
+		syncTicker();
+		if (step6Run && isRunLiveStatus(step6Run.status)) {
+			void startRunSse(pid, step6Run.run_id, "step6", {
+				backfillLogs: true,
+				initialLastSeq: 0,
+			});
+		} else if (step4Run && isRunLiveStatus(step4Run.status)) {
+			void startRunSse(pid, step4Run.run_id, "step4", {
+				backfillLogs: true,
+				initialLastSeq: 0,
+			});
+		}
+		const step6Guided =
+			step6Run &&
+			(step6Run.status === "HOLD_CHECKPOINTED" ||
+				step6Run.status === "UNCERTIFIED_DRAFT");
+		if (step6Guided && step6Run) {
+			fetchGuided(pid, step6Run.run_id);
+		} else if (
+			step4Run &&
+			(step4Run.status === "HOLD_CHECKPOINTED" ||
+				step4Run.status === "COMPLETED")
+		) {
+			fetchGuided(pid, step4Run.run_id);
+		}
+	};
+
+	const resumeAfterGlossaryApproval = async (
+		pid: string,
+		resumedRunId: string,
+	): Promise<void> => {
+		abortRunSse();
+		const [run] = await Promise.all([
+			api.getRun(pid, resumedRunId),
+			acc.get().refreshGlossary(pid),
+		]);
+		applyRunState(run);
+		acc.get().bumpVisibilityRefresh();
+		void startRunSse(pid, resumedRunId, "step4", {
+			backfillLogs: true,
+			initialLastSeq: 0,
+		});
+	};
+
 	return {
 		syncTicker,
 		applyRunState,
 		abortRunSse,
 		abortVerify,
 		startRunSse,
+		hydrateRuns,
+		resumeAfterGlossaryApproval,
 		runControlAction,
 		verifyVaultAction,
 	};

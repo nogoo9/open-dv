@@ -28,7 +28,7 @@ export type TablesIndexPageQuery = {
 	offset?: number;
 };
 export type ConceptListQuery = {
-	layer?: "committed" | "staged";
+	layer?: "committed" | "staged" | "all";
 	q?: string;
 	cluster?: string;
 	source_origin?: "structured" | "unstructured" | "mixed";
@@ -73,6 +73,18 @@ export type VaultFragilityQuery = {
 	limit?: number;
 	offset?: number;
 };
+export type VaultRunPreviewQuery = {
+	zone?: T.VaultZoneId;
+	q?: string;
+	limit?: number;
+	offset?: number;
+	focusEntity?: string;
+	signal?: S;
+};
+export type ModelingDecisionsQuery = {
+	status?: T.ModelingDecisionStatus;
+	wave_id?: string;
+};
 
 const sub = (pid: string, t: string, x?: Record<string, string>) =>
 	br(t, x ? { project_id: pid, ...x } : { project_id: pid });
@@ -106,7 +118,12 @@ export function createVisibilityApi(apiRequest: ReqFn) {
 			pid: string,
 			b: T.GlossaryBootstrapReq = { mode: "cold_start" },
 			s?: S,
-		) => p<T.GlossaryDraftBundle>(sub(pid, R.ontologyGlossaryBootstrap), b, s),
+		) =>
+			p<T.GlossaryDraftBundle | T.GlossaryPatchProposal>(
+				sub(pid, R.ontologyGlossaryBootstrap),
+				b,
+				s,
+			),
 		approveGlossary: (
 			pid: string,
 			b: T.GlossaryApproveReq,
@@ -125,14 +142,29 @@ export function createVisibilityApi(apiRequest: ReqFn) {
 			expectedSha256?: string,
 			s?: S,
 		) =>
-			apiRequest<T.GlossaryDraftBundle>(sub(pid, R.ontologyGlossaryReject), {
-				method: "POST",
-				body: b,
-				signal: s,
-				headers: expectedSha256 ? { "If-Match": expectedSha256 } : undefined,
-			}),
+			apiRequest<T.GlossaryDraftBundle | T.GlossaryPatchProposal>(
+				sub(pid, R.ontologyGlossaryReject),
+				{
+					method: "POST",
+					body: b,
+					signal: s,
+					headers: expectedSha256 ? { "If-Match": expectedSha256 } : undefined,
+				},
+			),
 		confirmGlossary: (pid: string, b: T.GlossaryConfirmReq, s?: S) =>
-			p<T.GlossaryApproveResp>(sub(pid, R.ontologyGlossaryConfirm), b, s),
+			p<T.PinnedGlossaryRevision>(sub(pid, R.ontologyGlossaryConfirm), b, s),
+		getOntologyAccountability: (pid: string, waveId?: string, s?: S) =>
+			g<T.ColumnAccountabilityResp>(
+				sub(pid, R.ontologyAccountability),
+				s,
+				waveId ? { wave_id: waveId } : undefined,
+			),
+		previewOntologyAccountability: (
+			pid: string,
+			b: T.OntologyAccountabilityPreviewReq,
+			s?: S,
+		) =>
+			p<T.ColumnAccountabilityResp>(sub(pid, R.ontologyAccountability), b, s),
 		listOntologyConcepts: (pid: string, query: ConceptListQuery = {}, s?: S) =>
 			g<T.OntologyConceptsPageResp>(sub(pid, R.ontologyConcepts), s, query),
 		getOntologyConceptDetail: (pid: string, conceptUri: string, s?: S) =>
@@ -166,5 +198,43 @@ export function createVisibilityApi(apiRequest: ReqFn) {
 			g<T.VaultFragilityResp>(sub(pid, R.vaultFragility), s, query),
 		runSampleProof: (pid: string, b: T.SampleProofReq, s?: S) =>
 			p<T.SampleProofResp>(sub(pid, R.vaultSampleProof), b, s),
+		getVaultRunPreview: (
+			projectId: string,
+			runId: string,
+			opts: VaultRunPreviewQuery = {},
+		): Promise<T.VaultRunPreviewResp> => {
+			const { signal, focusEntity, ...rest } = opts;
+			return g<T.VaultRunPreviewResp>(
+				sub(projectId, R.runPreview, { rid: runId }),
+				signal,
+				{
+					...rest,
+					focus_entity: focusEntity,
+				},
+			);
+		},
+		listModelingDecisions: (
+			pid: string,
+			query: ModelingDecisionsQuery = {},
+			s?: S,
+		) =>
+			g<T.ModelingDecisionsListResp>(sub(pid, R.modelingDecisions), s, query),
+		createModelingDecision: (
+			pid: string,
+			req: T.ModelingDecisionCreateReq,
+			s?: S,
+		) => p<T.ProjectModelingDecision>(sub(pid, R.modelingDecisions), req, s),
+		patchModelingDecision: (
+			pid: string,
+			decisionId: string,
+			req: T.ModelingDecisionPatchReq,
+			s?: S,
+		) =>
+			p<T.ProjectModelingDecision>(
+				sub(pid, R.modelingDecisionDetail, { decision_id: decisionId }),
+				req,
+				s,
+				"PATCH",
+			),
 	};
 }

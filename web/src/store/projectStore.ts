@@ -17,7 +17,12 @@ import type {
 	VaultVerifyResp,
 	WorkspaceSettings,
 } from "../api/openapi";
-import { createRunHelpers, stopElapsedTicker } from "./runActions";
+import { type IngestionSlice, createIngestionSlice } from "./ingestionSlice";
+import {
+	createHydrateRunReset,
+	createRunHelpers,
+	stopElapsedTicker,
+} from "./runActions";
 import {
 	type DirtyFlags,
 	type EffectiveBudgetView,
@@ -29,10 +34,17 @@ import {
 	deriveReadinessPill,
 	deriveStep7Gate,
 	isExemptIntraRouteChange,
+	isStoreDirty,
 	parseAppRoute,
+	resetOntologyEditorState,
 	resolveEffectiveBudget,
+	resolveRouteTargetUrl,
 } from "./selectors";
-import { type VisibilitySlice, createVisibilitySlice } from "./visibilitySlice";
+import {
+	VISIBILITY_RESET_PATCH,
+	type VisibilitySlice,
+	createVisibilitySlice,
+} from "./visibilitySlice";
 
 export * from "./selectors";
 export { SSE_RING_MAX, mergeSseEvents } from "./runActions";
@@ -51,7 +63,7 @@ export interface PendingNavigation {
 	onConfirm?: () => void;
 }
 
-export interface ProjectStore extends VisibilitySlice {
+export interface ProjectStore extends VisibilitySlice, IngestionSlice {
 	healthOk: boolean;
 	healthVersion: string;
 	bootstrapped: boolean;
@@ -117,6 +129,10 @@ export interface ProjectStore extends VisibilitySlice {
 		step: "step4" | "step6",
 		opts?: { backfillLogs?: boolean; initialLastSeq?: number },
 	) => Promise<void>;
+	resumeAfterGlossaryApproval: (
+		pid: string,
+		resumedRunId: string,
+	) => Promise<void>;
 	abortRunSse: () => void;
 	runControlAction: (
 		step: "step4" | "step6",
@@ -156,10 +172,12 @@ export interface ProjectStore extends VisibilitySlice {
 
 let hydrateAc: AbortController | null = null;
 let hydrateGen = 0;
+let projectsSummaryGen = 0;
 
 export const useProjectStore = create<ProjectStore>()((set, get) => {
 	const runs = createRunHelpers<ProjectStore>({ get, set });
 	const vis = createVisibilitySlice<ProjectStore>(set, get);
+	const ing = createIngestionSlice<ProjectStore>(set, get);
 
 	const execNav = (to: string, replace = false) => {
 		const u = new URL(to, "http://localhost");
@@ -171,17 +189,11 @@ export const useProjectStore = create<ProjectStore>()((set, get) => {
 		) {
 			set({ lastWorkspaceUrl: prev });
 		}
-		let targetUrl = r.normalizedUrl;
-		if (r.bareLegacyTarget) {
-			const fallbackPid =
-				get().activeProject?.project_id ??
-				get().projectsSummary[0]?.project_id ??
-				null;
-			if (fallbackPid) {
-				const qs = r.query.toString();
-				targetUrl = `/projects/${encodeURIComponent(fallbackPid)}/${r.bareLegacyTarget}${qs ? `?${qs}` : ""}`;
-			}
-		}
+		const fallbackPid =
+			get().activeProject?.project_id ??
+			get().projectsSummary[0]?.project_id ??
+			null;
+		const targetUrl = resolveRouteTargetUrl(r, fallbackPid);
 		if (typeof window !== "undefined")
 			window.history[replace ? "replaceState" : "pushState"](
 				null,
@@ -215,6 +227,7 @@ export const useProjectStore = create<ProjectStore>()((set, get) => {
 
 	return {
 		...vis,
+		...ing,
 		healthOk: true,
 		healthVersion: "",
 		bootstrapped: false,
@@ -256,36 +269,16 @@ export const useProjectStore = create<ProjectStore>()((set, get) => {
 		sseBackfillActive: false,
 		pendingNav: null,
 
-		isDirty: () => {
-			const { dirtyFlags: d, ontologyState: o } = get();
-			return (
-				o.dirty ||
-				o.draftChannel !== "clean" ||
-				o.pendingOps.length > 0 ||
-				o.committedProposalIds.length > 0 ||
-				o.dismissedProposalIds.length > 0 ||
-				d.step2Secret ||
-				d.step3Scan ||
-				d.step5Waivers ||
-				d.step6Decisions ||
-				d.settings
-			);
-		},
+		isDirty: () => isStoreDirty(get().dirtyFlags, get().ontologyState),
 
 		applyDiscardReset: () => {
 			stopElapsedTicker();
 			set((s) => ({
+				...VISIBILITY_RESET_PATCH,
 				dirtyFlags: createInitialDirtyFlags(),
 				step3ScanDraft: {},
 				settingsDraft: s.settings ? structuredClone(s.settings) : null,
-				ontologyState: {
-					...createInitialOntologyState(),
-					base_revision_id: s.ontologyState.base_revision_id,
-					baseWorkingOntology: s.ontologyState.baseWorkingOntology,
-					workingOntology: s.ontologyState.baseWorkingOntology,
-					baseYamlText: s.ontologyState.baseYamlText,
-					yamlText: s.ontologyState.baseYamlText,
-				},
+				ontologyState: resetOntologyEditorState(s.ontologyState),
 			}));
 		},
 
@@ -315,16 +308,8 @@ export const useProjectStore = create<ProjectStore>()((set, get) => {
 			hydrateAc = ac;
 			const gen = ++hydrateGen;
 			set((s) => ({
-				activeStep4Run: null,
-				activeStep6Run: null,
-				supersededRunIds: [],
-				runOrderIds: [],
-				activeStep6OntologyRevId: null,
-				guidedView: null,
-				sseEvents: [],
-				milestoneEvents: [],
-				lastReceivedSeq: 0,
-				sseDisconnected: false,
+				...createHydrateRunReset(),
+				...VISIBILITY_RESET_PATCH,
 				lastProblem: null,
 				hiddenProposalIds: [],
 				failedVerifyWaveId: null,
@@ -332,6 +317,7 @@ export const useProjectStore = create<ProjectStore>()((set, get) => {
 				vaultStatus: null,
 				latestFreshness: null,
 				glossaryState: null,
+				ontologyBundle: null,
 				missingSecretRefs: opts.preserveMissingSecretRefs
 					? s.missingSecretRefs
 					: [],
@@ -354,17 +340,13 @@ export const useProjectStore = create<ProjectStore>()((set, get) => {
 					vaultStatus: statusResp,
 					latestFreshness: statusResp?.freshness ?? null,
 					glossaryState: glossaryResp,
-					activeStep4Run: runList.find((r) => r.step === "step4") ?? null,
-					activeStep6Run: runList.find((r) => r.step === "step6") ?? null,
-					activeRunPolicy: proj.settings_snapshot.cegar_policy,
-					runOrderIds: runList.map((r) => r.run_id),
-					activeStep6OntologyRevId: proj.active_ontology_rev_id ?? null,
 					ontologyState: {
 						...createInitialOntologyState(),
-						base_revision_id: proj.active_ontology_rev_id ?? null,
+						base_revision_id: proj.active_ontology_rev_id ?? "genesis",
 					},
 				});
-				runs.syncTicker();
+				get().startStage1Sse(pid);
+				runs.hydrateRuns(pid, proj, runList);
 			} catch (e) {
 				if (!ac.signal.aborted && gen === hydrateGen)
 					set({ lastProblem: parseProblemDetails(e) });
@@ -373,18 +355,22 @@ export const useProjectStore = create<ProjectStore>()((set, get) => {
 
 		bootstrapRoute: async (pathname, search = "") => {
 			const r = parseAppRoute(pathname, search);
+			const pGen = ++projectsSummaryGen;
 			set({ currentUrl: r.normalizedUrl, bootstrapped: true });
 			const [hRes, sRes, pRes] = await Promise.allSettled([
 				api.getHealth(),
 				api.getSettings(),
 				api.listProjects(),
 				get().fetchReadiness(),
+				get().fetchParsingCapabilities(),
 			]);
 			set((cur) => {
 				const h = hRes.status === "fulfilled" ? hRes.value : null;
 				const ws = sRes.status === "fulfilled" ? sRes.value : cur.settings;
 				const projs =
-					pRes.status === "fulfilled" ? pRes.value : cur.projectsSummary;
+					pRes.status === "fulfilled" && pGen === projectsSummaryGen
+						? pRes.value
+						: cur.projectsSummary;
 				return {
 					healthOk: h ? h.status === "ok" : false,
 					healthVersion: h ? h.version : cur.healthVersion,
@@ -401,11 +387,9 @@ export const useProjectStore = create<ProjectStore>()((set, get) => {
 				};
 			});
 			if (r.bareLegacyTarget) {
-				const targetPid = get().projectsSummary[0]?.project_id;
+				const targetPid = get().projectsSummary[0]?.project_id ?? null;
 				if (targetPid) {
-					const qs = r.query.toString();
-					const redir = `/projects/${encodeURIComponent(targetPid)}/${r.bareLegacyTarget}${qs ? `?${qs}` : ""}`;
-					execNav(redir, true);
+					execNav(resolveRouteTargetUrl(r, targetPid), true);
 					return;
 				}
 			}
@@ -423,17 +407,11 @@ export const useProjectStore = create<ProjectStore>()((set, get) => {
 		navigate: (to, opts = {}) => {
 			const u = new URL(to, "http://localhost");
 			const r = parseAppRoute(u.pathname, u.search);
-			let targetUrl = r.normalizedUrl;
-			if (r.bareLegacyTarget) {
-				const fallbackPid =
-					get().activeProject?.project_id ??
-					get().projectsSummary[0]?.project_id ??
-					null;
-				if (fallbackPid) {
-					const qs = r.query.toString();
-					targetUrl = `/projects/${encodeURIComponent(fallbackPid)}/${r.bareLegacyTarget}${qs ? `?${qs}` : ""}`;
-				}
-			}
+			const fallbackPid =
+				get().activeProject?.project_id ??
+				get().projectsSummary[0]?.project_id ??
+				null;
+			const targetUrl = resolveRouteTargetUrl(r, fallbackPid);
 			if (
 				!opts.bypassDirtyGuard &&
 				!isExemptIntraRouteChange(get().currentUrl, targetUrl) &&
@@ -493,6 +471,7 @@ export const useProjectStore = create<ProjectStore>()((set, get) => {
 		deriveStep7Gate: () => deriveStep7Gate(get()),
 
 		startRunSse: runs.startRunSse,
+		resumeAfterGlossaryApproval: runs.resumeAfterGlossaryApproval,
 		abortRunSse: runs.abortRunSse,
 		runControlAction: runs.runControlAction,
 		verifyVaultAction: runs.verifyVaultAction,
@@ -562,7 +541,10 @@ export const useProjectStore = create<ProjectStore>()((set, get) => {
 		setSources: sp("sources"),
 		setDocumentMaps: sp("documentMaps"),
 		setOntologyBundle: sp("ontologyBundle"),
-		setProjectsSummary: sp("projectsSummary"),
+		setProjectsSummary: (p) => {
+			projectsSummaryGen += 1;
+			set({ projectsSummary: p });
+		},
 		setActiveProject: sp("activeProject"),
 		setSettings: sp("settings"),
 		setReadiness: sp("readiness"),

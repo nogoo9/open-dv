@@ -7,6 +7,8 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, Query, Request
 
 from opendv.models.wire_dtos_visibility import (
+    ColumnAccountabilityResp,
+    OntologyAccountabilityPreviewReq,
     OntologyConceptDetailResp,
     OntologyConceptsPageResp,
     OntologyGlossaryResp,
@@ -33,13 +35,40 @@ def get_ontology_glossary(request: Request, project_id: str) -> OntologyGlossary
 
 
 @router.get(
+    "/projects/{project_id}/ontology/accountability",
+    response_model=ColumnAccountabilityResp,
+)
+def get_ontology_accountability(
+    request: Request,
+    project_id: str,
+    wave_id: str | None = Query(default=None),
+) -> ColumnAccountabilityResp:
+    return get_service(request).get_ontology_accountability(project_id, wave_id=wave_id)
+
+
+@router.post(
+    "/projects/{project_id}/ontology/accountability",
+    response_model=ColumnAccountabilityResp,
+)
+def preview_ontology_accountability(
+    request: Request,
+    project_id: str,
+    body: OntologyAccountabilityPreviewReq,
+    wave_id: str | None = Query(default=None),
+) -> ColumnAccountabilityResp:
+    return get_service(request).preview_ontology_accountability(
+        project_id, body, wave_id=wave_id
+    )
+
+
+@router.get(
     "/projects/{project_id}/ontology/concepts",
     response_model=OntologyConceptsPageResp,
 )
 def list_ontology_concepts(
     request: Request,
     project_id: str,
-    layer: Literal["committed", "staged"] = Query(default="committed"),
+    layer: Literal["committed", "staged", "all"] = Query(default="committed"),
     q: str | None = Query(default=None),
     cluster: str | None = Query(default=None),
     source_origin: Literal["structured", "unstructured", "mixed"] | None = Query(default=None),

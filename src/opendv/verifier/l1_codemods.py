@@ -97,7 +97,7 @@ def run_l1_codemods(
         )
     else:
         opts = options or L1CodemodOptions()
-    working = inject_unresolved_triage(draft, profiles)
+    working = inject_unresolved_triage(draft, profiles, ontology=ontology)
 
     bucket_res: BucketAExecutionResult | None = None
     protected_split_sats: set[str] = set()

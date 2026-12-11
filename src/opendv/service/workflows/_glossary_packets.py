@@ -6,12 +6,14 @@ from collections.abc import Mapping, Sequence
 from collections.abc import Set as AbstractSet
 from typing import Literal
 
+from opendv.grounding.kernel.pii_core import sanitize_untrusted_text
 from opendv.grounding.structured._desc_cleaner import (
     compute_boilerplate_stoplist_from_bundles,
     sanitize_description,
     strip_boilerplate_spans,
 )
 from opendv.grounding.structured.steward_context import _AUDIT_COLS
+from opendv.models.enrichment import TableRoleHint
 from opendv.models.grounding_ext import CatalogDescriptionBundle
 from opendv.models.grounding_packets import (
     BootstrapShardColumn,
@@ -147,6 +149,8 @@ def build_bootstrap_packets(
     mode: Literal["cold_start", "additive_patch"] = "cold_start",
     max_tables_per_shard: int = 40,
     max_cols_per_shard: int = 300,
+    doc_excerpts_by_cluster: Mapping[str, Sequence[str]] | None = None,
+    table_role_hints_by_table: Mapping[str, TableRoleHint] | None = None,
 ) -> GlossaryBootstrapPacketBundle:
     """Build deterministic, auto-pruned, cluster-sharded GlossaryBootstrapPacketBundle."""
     if not table_profiles:
@@ -193,6 +197,7 @@ def build_bootstrap_packets(
     raw_shards: list[
         tuple[
             str,
+            str,
             list[BootstrapShardColumn],
             list[dict[str, str]],
             list[PkContainmentOverlap],
@@ -200,6 +205,7 @@ def build_bootstrap_packets(
     ] = []
 
     def _pack_chunk(
+        base_cid: str,
         shard_id: str,
         items: list[tuple[TableProfile, list[ColumnProfile]]],
     ) -> None:
@@ -257,13 +263,13 @@ def build_bootstrap_packets(
                 if ek not in seen_edges:
                     seen_edges.add(ek)
                     chunk_edges.append(ov)
-        raw_shards.append((shard_id, list(sig_map.values()), summaries, chunk_edges))
+        raw_shards.append((base_cid, shard_id, list(sig_map.values()), summaries, chunk_edges))
 
     for cid in sorted(by_cluster):
         entries = by_cluster[cid]
         total_cols = sum(len(cols) for _, cols in entries)
         if len(entries) <= max_tables_per_shard and total_cols <= max_cols_per_shard:
-            _pack_chunk(cid, entries)
+            _pack_chunk(cid, cid, entries)
             continue
 
         sub_idx = 1
@@ -272,12 +278,13 @@ def build_bootstrap_packets(
         for tbl, cols in entries:
             if len(cols) > max_cols_per_shard:
                 if cur_batch:
-                    _pack_chunk(f"{cid}_s{sub_idx}", cur_batch)
+                    _pack_chunk(cid, f"{cid}_s{sub_idx}", cur_batch)
                     sub_idx += 1
                     cur_batch = []
                     cur_cols = 0
                 for start in range(0, len(cols), max_cols_per_shard):
                     _pack_chunk(
+                        cid,
                         f"{cid}_s{sub_idx}",
                         [(tbl, cols[start : start + max_cols_per_shard])],
                     )
@@ -287,20 +294,36 @@ def build_bootstrap_packets(
                 len(cur_batch) + 1 > max_tables_per_shard
                 or cur_cols + len(cols) > max_cols_per_shard
             ):
-                _pack_chunk(f"{cid}_s{sub_idx}", cur_batch)
+                _pack_chunk(cid, f"{cid}_s{sub_idx}", cur_batch)
                 sub_idx += 1
                 cur_batch = []
                 cur_cols = 0
             cur_batch.append((tbl, cols))
             cur_cols += len(cols)
         if cur_batch:
-            _pack_chunk(f"{cid}_s{sub_idx}", cur_batch)
+            _pack_chunk(cid, f"{cid}_s{sub_idx}", cur_batch)
 
     total_shards = len(raw_shards)
     base_ids = sorted(set(existing_glossary_term_ids))
     packets: list[GlossaryBootstrapPacket] = []
-    for shard_id, sigs, summaries, chunk_edges in raw_shards:
-        body = {
+    for base_cid, shard_id, sigs, summaries, chunk_edges in raw_shards:
+        raw_excerpts = (
+            (doc_excerpts_by_cluster or {}).get(shard_id)
+            or (doc_excerpts_by_cluster or {}).get(base_cid)
+            or ()
+        )
+        shard_excerpts = [
+            sanitized
+            for text in list(raw_excerpts)[:4]
+            if (sanitized := sanitize_untrusted_text(str(text), max_len=600).strip())
+        ]
+        hint_map = table_role_hints_by_table or {}
+        shard_hints = [
+            hint_map[tid]
+            for s in summaries
+            if (tid := s.get("table_id")) and tid in hint_map
+        ]
+        body: dict[str, object] = {
             "schema_version": 1,
             "shard_id": shard_id,
             "total_shards": total_shards,
@@ -310,6 +333,10 @@ def build_bootstrap_packets(
             "table_summaries": summaries,
             "containment_edges": [e.model_dump(mode="json") for e in chunk_edges],
         }
+        if shard_excerpts:
+            body["doc_excerpts"] = shard_excerpts
+        if shard_hints:
+            body["table_role_hints"] = [h.model_dump(mode="json") for h in shard_hints]
         packets.append(
             GlossaryBootstrapPacket(
                 packet_sha256=sha256_jcs(body),
@@ -320,6 +347,8 @@ def build_bootstrap_packets(
                 deduplicated_signatures=sigs,
                 table_summaries=summaries,
                 containment_edges=chunk_edges,
+                doc_excerpts=shard_excerpts,
+                table_role_hints=shard_hints,
             )
         )
     bundle_sha = sha256_jcs([p.model_dump(mode="json") for p in packets])

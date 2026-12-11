@@ -6,7 +6,7 @@ Strictly Layer 2a: imports only opendv.models, dialects, sqlglot, and stdlib.
 from __future__ import annotations
 
 import re
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from functools import lru_cache
 from typing import Any
 
@@ -15,9 +15,11 @@ from sqlglot import TokenType, exp
 from sqlglot import errors as sqlglot_errors
 
 from opendv.models.diagnostics import VerifierDiagnostic
+from opendv.models.project import EvolutionLockSpec
 from opendv.models.vault_ir_certified import CertifiedVaultIR
 from opendv.storage import _sql_ast_checks as _chk
-from opendv.storage.dialects import get_dialect_profile
+from opendv.storage._sql_ast_ir_checks import check_ir_ast_parity, is_hex_wrapper, unwrap_parens
+from opendv.storage.dialects import assign_physical_aliases, get_dialect_profile
 
 _TOKEN_SCAN_RE = re.compile(
     r"--[^\n]*|/\*[\s\S]*?\*/|'(?:''|\\.|[^'])*'|\"(?:\"\"|[^\"])*\"|"
@@ -186,12 +188,35 @@ def _inspect_statement(
     diags: list[tuple[str, str, str]],
     tables_seen: set[str],
     dml_targets: list[tuple[str, bool]],
+    hd_case_folds: list[tuple[str, str, tuple[str, ...]]],
+    view_windows: list[tuple[str, tuple[str, ...]]],
     string_token_starts: frozenset[int] = frozenset(),
 ) -> None:
     if isinstance(stmt, (exp.Alias, exp.Column)):
         msg = f"Unsupported SQL statement in {dialect}: {stmt.sql(dialect=dialect)[:120]}"
         diags.append(("EVAL-AST-01", "sql_ast", msg))
         return
+    first_tbl = stmt.find(exp.Table)
+    stmt_tbl = (first_tbl.name or "").lower() if first_tbl is not None else ""
+    if isinstance(stmt, exp.Create) and str(stmt.args.get("kind") or "").upper() == "VIEW":
+        vtgt = _chk.unwrap_target_table(stmt.this)
+        vname = (vtgt.name or "").lower() if vtgt is not None else ""
+        if vname:
+            stmt_tbl = vname
+            for win in stmt.find_all(exp.Window):
+                if win.this is not None and (
+                    isinstance(win.this, exp.Lead) or _chk.func_name(win.this) == "LEAD"
+                ):
+                    pcols = tuple(
+                        (
+                            p.name.lower()
+                            if isinstance(p, exp.Column)
+                            else p.sql(dialect=dialect).lower()
+                        )
+                        for x in (win.args.get("partition_by") or ())
+                        for p in (unwrap_parens(x),)
+                    )
+                    view_windows.append((vname, pcols))
     tbl_ctx: exp.Table | None = None
     for sub in stmt.walk():
         if isinstance(sub, exp.Command):
@@ -230,8 +255,17 @@ def _inspect_statement(
                 diags.append(("DV-AST-004", "sql_ast", msg))
         elif isinstance(sub, exp.Alias):
             aname = sub.alias
-            if aname[:3].lower() == "hk_" or aname[:9].lower() == "hash_diff":
+            aname_low = aname.lower()
+            if aname_low[:3] == "hk_" or aname_low[:9] == "hash_diff":
                 _check_hash_expr_purity(sub, dialect, _chk.table_label(tbl_ctx), diags)
+            if (aname_low == "hash_diff" or aname_low.startswith("hash_diff__")) and sub.this:
+                for ul in sub.this.find_all(exp.Upper, exp.Lower):
+                    if ul.this is not None and not is_hex_wrapper(ul.this):
+                        cols = tuple(
+                            sorted({c.name.lower() for c in ul.this.find_all(exp.Column) if c.name})
+                        )
+                        if cols:
+                            hd_case_folds.append((stmt_tbl, aname_low, cols))
         elif isinstance(sub, (exp.Func, exp.Anonymous)):
             fname = _chk.func_name(sub)
             if fname in _EXEC_FUNCS:
@@ -341,24 +375,46 @@ def _inspect_statement(
 def _verify_chunk_cached(
     dialect: str,
     chunk: str,
-) -> tuple[tuple[tuple[str, str, str], ...], tuple[str, ...], tuple[tuple[str, bool], ...]]:
+) -> tuple[
+    tuple[tuple[str, str, str], ...],
+    tuple[str, ...],
+    tuple[tuple[str, bool], ...],
+    tuple[tuple[str, str, tuple[str, ...]], ...],
+    tuple[tuple[str, tuple[str, ...]], ...],
+]:
     tokenizer, parser = _get_dialect_tools(dialect)
     try:
         tokens = tokenizer.tokenize(chunk)
         statements = parser.parse(tokens, chunk)
     except (sqlglot_errors.ParseError, sqlglot_errors.TokenError, ValueError) as exc:
-        return ((("EVAL-AST-01", "sql_ast", f"SQL parse failure in {dialect}: {exc}"),), (), ())
+        err_d = ("EVAL-AST-01", "sql_ast", f"SQL parse failure in {dialect}: {exc}")
+        return ((err_d,), (), (), (), ())
 
     string_token_starts = frozenset(t.start for t in tokens if t.token_type == TokenType.STRING)
     diags: list[tuple[str, str, str]] = []
     tables_seen: set[str] = set()
     dml_targets: list[tuple[str, bool]] = []
+    hd_case_folds: list[tuple[str, str, tuple[str, ...]]] = []
+    view_windows: list[tuple[str, tuple[str, ...]]] = []
     for stmt in statements:
         if stmt is not None:
             _inspect_statement(
-                stmt, dialect, diags, tables_seen, dml_targets, string_token_starts
+                stmt,
+                dialect,
+                diags,
+                tables_seen,
+                dml_targets,
+                hd_case_folds,
+                view_windows,
+                string_token_starts,
             )
-    return tuple(diags), tuple(sorted(tables_seen)), tuple(dml_targets)
+    return (
+        tuple(diags),
+        tuple(sorted(tables_seen)),
+        tuple(dml_targets),
+        tuple(hd_case_folds),
+        tuple(view_windows),
+    )
 
 
 class SqlAstVerifier:
@@ -371,6 +427,8 @@ class SqlAstVerifier:
         *,
         ir: CertifiedVaultIR | None = None,
         extra_unstructured_links: Sequence[str] = (),
+        locks: EvolutionLockSpec | None = None,
+        physical_aliases: Mapping[str, str] | None = None,
     ) -> list[VerifierDiagnostic]:
         """Verify SQL script against EVAL-AST-01 and Alg A.6 rules in a single AST pass."""
         profile = get_dialect_profile(target_or_dialect)
@@ -382,15 +440,25 @@ class SqlAstVerifier:
             else {}
         )
         dml_targets_all: list[tuple[str, bool]] = []
+        hd_folds_all: list[tuple[str, str, tuple[str, ...]]] = []
+        view_windows_all: list[tuple[str, tuple[str, ...]]] = []
 
         for chunk in _split_sql_statements(sql, track_blocks=(dialect == "tsql")):
-            cdiags, ctables, cdml = _verify_chunk_cached(dialect, chunk)
+            cdiags, ctables, cdml, chd_folds, cwin = _verify_chunk_cached(dialect, chunk)
             diags.extend(_diag(r, e, m) for r, e, m in cdiags)
             for tname in ctables:
                 if (canon_name := planned_hub_map.get(tname)) is not None:
                     msg = f"Planned concept Hub '{canon_name}' must not appear in compiled SQL."
                     diags.append(_diag("DV-AST-001", canon_name, msg))
             dml_targets_all.extend(cdml)
+            hd_folds_all.extend(chd_folds)
+            view_windows_all.extend(cwin)
+
+        if ir is not None and (hd_folds_all or view_windows_all):
+            aliases = physical_aliases or assign_physical_aliases(
+                ir, target_or_dialect, locks=locks
+            )
+            check_ir_ast_parity(ir, aliases, hd_folds_all, view_windows_all, diags)
 
         unstructured_map = {u.lower(): u for u in extra_unstructured_links}
         if ir is not None:

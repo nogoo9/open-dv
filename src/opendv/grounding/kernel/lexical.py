@@ -31,13 +31,6 @@ _LEX_SEP_RE: Final[re.Pattern[str]] = re.compile(r"[-_/.,\\]+")
 _LEX_TOK_RE: Final[re.Pattern[str]] = re.compile(r"\b[^\W_]+\b")
 _LEX_RAW_RE: Final[re.Pattern[str]] = re.compile(r"[A-Za-z0-9_]+")
 
-_SEC_CONTEXT_TRIGGERS: Final[frozenset[str]] = frozenset(
-    {"filing", "cik", "13f", "10k", "edgar", "regulator"}
-)
-_SEC_EXCLUSION_TOKENS: Final[frozenset[str]] = frozenset(
-    {"second", "seconds", "sector", "security_id"}
-)
-
 STOPWORDS: Final[frozenset[str]] = frozenset(
     {
         "the",
@@ -177,6 +170,9 @@ class LexicalIndex:
         config_path: Path | str | None = None,
         *,
         acronyms: Mapping[str, Sequence[str]] | None = None,
+        conditional_acronyms: (
+            Mapping[str, tuple[Sequence[str], AbstractSet[str], AbstractSet[str]]] | None
+        ) = None,
     ) -> None:
         self.config: LexicalMatcherConfig = load_lexical_matcher_config(config_path)
         self._k1: Decimal = Decimal(self.config.k1)
@@ -189,6 +185,16 @@ class LexicalIndex:
 
         self._acronyms: dict[str, tuple[str, ...]] = {
             k.lower(): tuple(str(tok) for tok in v) for k, v in (acronyms or {}).items()
+        }
+        self._conditional_acronyms: dict[
+            str, tuple[tuple[str, ...], frozenset[str], frozenset[str]]
+        ] = {
+            k.lower(): (
+                tuple(str(tok) for tok in v[0]),
+                frozenset(str(x).lower() for x in v[1]),
+                frozenset(str(x).lower() for x in v[2]),
+            )
+            for k, v in (conditional_acronyms or {}).items()
         }
         self._items_by_id: dict[str, tuple[str, _IndexedItem]] = {}
         self._scopes: dict[str, _CorpusScope] = {}
@@ -225,16 +231,19 @@ class LexicalIndex:
             | set(lowered)
             | {w.lower() for w in _LEX_RAW_RE.findall(normalized)}
         )
-        allow_sec_expansion = bool(
-            "sec" in active_acronyms
-            and (effective_ctx & _SEC_CONTEXT_TRIGGERS)
-            and not (effective_ctx & _SEC_EXCLUSION_TOKENS)
-        )
 
         token_entries: list[tuple[str, bool]] = []
         for t in lowered:
-            if t == "sec" and not allow_sec_expansion:
-                token_entries.append((t, False))
+            if t in self._conditional_acronyms:
+                exp_tokens, triggers, exclusions = self._conditional_acronyms[t]
+                allow_cond = (not triggers or bool(effective_ctx & triggers)) and not bool(
+                    effective_ctx & exclusions
+                )
+                if allow_cond:
+                    for exp_token in exp_tokens:
+                        token_entries.append((exp_token, True))
+                else:
+                    token_entries.append((t, False))
             elif t in active_acronyms:
                 for exp_token in active_acronyms[t]:
                     token_entries.append((exp_token, True))

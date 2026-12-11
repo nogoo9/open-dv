@@ -57,7 +57,7 @@ from opendv.models.wire_dtos_vault import (
 from opendv.sources.profiler import profile_source
 from opendv.storage import DuckDbProverAdapter
 from opendv.verifier.ports import VerifierContext
-from tests.agents.test_cegar_v7_v8_horizon import (
+from tests.agents.test_cegar_modeling_and_horizon import (
     PUBLIC_AM,
     _build_12trap_draft,
     _build_12trap_ontology,
@@ -70,36 +70,8 @@ from tests.helpers import (
     InMemoryRunEventSink,
     MockFaultSpec,
     MockTurnScript,
+    ModelingMockHarness as _ModelingMockHarness,
 )
-
-
-class _ModelingMockHarness:
-    """Adapt DeterministicMockHarness to Layer-2c ModelingHarnessPort."""
-
-    def __init__(self, inner: DeterministicMockHarness) -> None:
-        self._inner = inner
-
-    @property
-    def provider_name(self) -> HarnessProvider:
-        return self._inner.provider_name
-
-    @property
-    def requests(self) -> list[Any]:
-        return self._inner.requests
-
-    async def run_turn(
-        self,
-        request: Any,
-        *,
-        event_sink: Any = None,
-        scout_dispatcher: Any = None,
-    ) -> ModelingTurnResult:
-        res = await self._inner.run_turn(
-            request,
-            event_sink=event_sink,
-            scout_dispatcher=scout_dispatcher,
-        )
-        return ModelingTurnResult.model_validate(res.model_dump())
 
 
 def _col(
@@ -773,6 +745,30 @@ async def test_s606_steer_and_revert_contracts() -> None:
     assert rev_sig.status == "CERTIFIED"
     assert rev_sig.telemetry["reverted"] is True
     assert [r for r in h_rev_sig.requests if r.agent_id == "ship-vault"] == []
+
+    # 4. Explicit ACCEPT on hq-v8-steer-cap certifies without extra V8 or @ship-vault loops
+    h_acc = _ModelingMockHarness(DeterministicMockHarness())
+    acc_cap = await model_vault(
+        DVModelingRequest(
+            run_id="run-acc-steer-cap",
+            project_id="proj_12trap",
+            ontology=ont,
+            profiles=profiles,
+            policy="balanced",
+            fk_turnover_by_table={mgr_id: {"portfolio_manager_id": 0.67}},
+            prover=prover,
+            harness=h_acc,
+            horizon_assumptions=steer_cap.horizon_assumptions,
+            resume=ModelingResumeInput(
+                checkpoint=steer_cap.checkpoint,
+                hold_answers=HoldAnswersReq(answers={"hq-v8-steer-cap": "accept"}),
+                resumed_draft_ir=steer_cap.draft_ir,
+                resumed_certified_ir=steer_cap.certified_ir,
+            ),
+        )
+    )
+    assert acc_cap.status == "CERTIFIED"
+    assert h_acc.requests == []
 
 
 @pytest.mark.asyncio

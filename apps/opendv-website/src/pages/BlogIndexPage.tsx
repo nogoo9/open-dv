@@ -1,5 +1,6 @@
 import type React from "react";
 import { DocumentShell } from "../components/Layout";
+import { BLOG_SERIES_INTROS } from "../data/blog-data";
 import { SITE_ROUTES } from "../data/site-data";
 import { withBase } from "../lib/base-path";
 import type { CompiledBlogPost } from "../lib/blog-loader";
@@ -18,11 +19,14 @@ export function BlogIndexPage({
 
 	const seriesGroups = new Map<string, CompiledBlogPost[]>();
 	const standalone: CompiledBlogPost[] = [];
+	const resources: CompiledBlogPost[] = [];
 	for (const post of remaining) {
 		if (post.entry.series) {
 			const list = seriesGroups.get(post.entry.series.id) ?? [];
 			list.push(post);
 			seriesGroups.set(post.entry.series.id, list);
+		} else if (post.entry.category === "Resources") {
+			resources.push(post);
 		} else {
 			standalone.push(post);
 		}
@@ -36,7 +40,7 @@ export function BlogIndexPage({
 	return (
 		<DocumentShell
 			title="Engineering Blog — open-dv"
-			description="Open-DV Engineering Blog: V2 Technical Whitepaper, three-part Ontology Construction deep dive, and release notes."
+			description="Open-DV Engineering Blog: V2 Technical Whitepaper, multi-part deep dives on Agentic Data Vault 2.0 Modeling and Ontology Construction, architecture guides, and reference specs."
 			canonicalPath={SITE_ROUTES.blog}
 			activeRoute="blog"
 			{...(basePath !== undefined ? { basePath } : {})}
@@ -135,21 +139,21 @@ export function BlogIndexPage({
 				</section>
 			) : null}
 
-			{[...seriesGroups.entries()].map(([seriesId, groupPosts]) => {
+			{[...seriesGroups.entries()].map(([seriesId, groupPosts], idx) => {
 				const seriesTitle =
 					groupPosts[0]?.entry.series?.title ?? "Technical Series";
+				const seriesIntro = BLOG_SERIES_INTROS[seriesId];
+				const bandClass = idx % 2 === 0 ? "band band-soft" : "band";
 				return (
-					<section key={seriesId} className="band band-soft">
+					<section key={seriesId} className={bandClass}>
 						<div className="wrap">
 							<div className="section-head">
 								<div className="section-head-copy">
 									<p className="eyebrow">Multi-Part Series</p>
 									<h2>{seriesTitle}</h2>
-									<p className="section-intro">
-										Read sequentially from structured table profiling (Part 1)
-										through policy document parsing (Part 2) to unified Step-4
-										overlay grounding (Part 3).
-									</p>
+									{seriesIntro ? (
+										<p className="section-intro">{seriesIntro}</p>
+									) : null}
 								</div>
 							</div>
 							<div className="blog-card-grid">
@@ -187,6 +191,48 @@ export function BlogIndexPage({
 					</section>
 				);
 			})}
+
+			{resources.length > 0 ? (
+				<section
+					className={seriesGroups.size % 2 === 0 ? "band band-soft" : "band"}
+					data-blog-section="resources"
+				>
+					<div className="wrap">
+						<div className="section-head">
+							<div className="section-head-copy">
+								<p className="eyebrow">Reference Guides &amp; Resources</p>
+								<h2>Technical References &amp; Standards</h2>
+							</div>
+						</div>
+						<div className="blog-card-grid">
+							{resources.map((post) => (
+								<article
+									key={post.entry.slug}
+									className="card-subtle blog-card"
+									data-blog-card={post.entry.slug}
+								>
+									<div className="blog-card-meta">
+										<span className="pill">{post.entry.category}</span>
+										<span>{post.ast.readingTimeMinutes} min read</span>
+									</div>
+									<h3>
+										<a href={withBase(post.urlPath, basePath)}>
+											{post.entry.title}
+										</a>
+									</h3>
+									<p className="blog-card-summary">{post.entry.summary}</p>
+									<div className="blog-card-foot">
+										<span>{post.entry.publishedAt}</span>
+										<a href={withBase(post.urlPath, basePath)}>
+											Read reference →
+										</a>
+									</div>
+								</article>
+							))}
+						</div>
+					</div>
+				</section>
+			) : null}
 		</DocumentShell>
 	);
 }

@@ -186,11 +186,14 @@ class ProjectGraphASource:
             for attr in concept.attributes:
                 attr_id = f"{concept.concept_uri}#{attr.name}"
                 std_prop = [attr.standard_property_uri] if attr.standard_property_uri else []
+                attr_def = f"Attribute {attr.name} of {concept.concept_name}"
+                if attr.description and attr.description.strip():
+                    attr_def = f"{attr.description.strip()} — {attr_def}"
                 attr_item = KnowledgeItem(
                     entry_id=attr_id,
                     label=attr.name,
                     entry_kind="datatype_property",
-                    definition=f"Attribute {attr.name} of {concept.concept_name}",
+                    definition=attr_def,
                     aliases=[],
                     parent_ids=[],
                     neighborhood_links={},

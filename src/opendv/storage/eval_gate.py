@@ -22,7 +22,7 @@ import yaml
 from opendv.models.diagnostics import EmitterDefectReport
 from opendv.models.errors import ErrorCode, OpenDVError
 from opendv.models.ir_kernel import execute_hash_recipe
-from opendv.models.project import DbtSqlDialect
+from opendv.models.project import DbtSqlDialect, EvolutionLockSpec
 from opendv.models.vault_ir import ArrayType, DecimalType, MapType, PortableLogicalType
 from opendv.models.vault_ir_certified import (
     CertifiedVaultIR,
@@ -109,10 +109,18 @@ class TargetEvalGate:
         sql: str,
         ir: CertifiedVaultIR | None = None,
         *,
+        locks: EvolutionLockSpec | None = None,
+        physical_aliases: Mapping[str, str] | None = None,
         raise_on_error: bool = True,
     ) -> list[str]:
         """Run EVAL-AST-01 & Alg A.6 checks; raise EMITTER_VERIFICATION_FAILED on failure."""
-        diags = self._ast_verifier.verify_sql(sql, target_id, ir=ir)
+        diags = self._ast_verifier.verify_sql(
+            sql,
+            target_id,
+            ir=ir,
+            locks=locks,
+            physical_aliases=physical_aliases,
+        )
         msgs = [f"[{d.rule_id}] {d.entity_name}: {d.message}" for d in diags]
         if diags and raise_on_error:
             EmitterDefectReporter.raise_emitter_defect(

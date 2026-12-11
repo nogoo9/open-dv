@@ -204,7 +204,7 @@ export function OntologyView3Svg(): React.JSX.Element {
 					2. DOC SCANNER
 				</text>
 				<text x="206" y="84" fill="#141413" fontSize="12" fontWeight="700">
-					Parses PDF &amp; MD
+					doc_scan + OCR
 				</text>
 				<text x="206" y="110" fill="#3d3d3a" fontSize="12">
 					• liteparse + Pillow
@@ -241,7 +241,7 @@ export function OntologyView3Svg(): React.JSX.Element {
 					• Table cluster map
 				</text>
 				<text x="398" y="130" fill="#3d3d3a" fontSize="12">
-					• PDF quote finder
+					• Soft-pooled blocks
 				</text>
 				<text x="398" y="150" fill="#3d3d3a" fontSize="12">
 					• Cannot edit Graph
@@ -334,7 +334,7 @@ export function OntologyView3Svg(): React.JSX.Element {
 					• Checks receipts
 				</text>
 				<text x="944" y="130" fill="#3d3d3a" fontSize="12">
-					• Verifies V4 cites
+					• Checks 1-5 &amp; Gate V4
 				</text>
 				<text x="944" y="150" fill="#3d3d3a" fontSize="12">
 					• Locks JCS hash

@@ -100,6 +100,12 @@ class ModelingPreferences(StrictModel):
         ge=1,
         description="Maximum clarification survey questions returned per discovery batch.",
     )
+    max_interrupt_rounds: int = Field(
+        default=2,
+        ge=0,
+        le=4,
+        description="Maximum human hold interrupt rounds across synthesis and V7 critic.",
+    )
 
 
 class RemediationHint(StrictModel):
@@ -112,6 +118,10 @@ class RemediationHint(StrictModel):
     waivable: bool = Field(
         default=False,
         description="Whether this finding may be resolved via an audited V6b waiver.",
+    )
+    skill_ref: str | None = Field(
+        default=None,
+        description="Progressive-disclosure anchor inside bundled data-vault-2-modeling skill.",
     )
 
 

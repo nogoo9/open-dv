@@ -6,12 +6,21 @@ import type {
 	VaultScorecardResp,
 } from "../api/openapi";
 import { useProjectStore } from "../store/projectStore";
+import { TermHint } from "./TermHint";
 
 export interface VaultScorecardTabProps {
 	projectId: string;
+	onNavigateDecision?: (decisionId: string) => void;
 }
 
-export function VaultScorecardTab({ projectId }: VaultScorecardTabProps) {
+function decisionHref(projectId: string, decisionId: string): string {
+	return `/projects/${encodeURIComponent(projectId)}/vault?tab=decisions&decision=${encodeURIComponent(decisionId)}`;
+}
+
+export function VaultScorecardTab({
+	projectId,
+	onNavigateDecision,
+}: VaultScorecardTabProps) {
 	const refreshTick = useProjectStore((s) => s.visibilityRefreshTick);
 	const verifyVaultAction = useProjectStore((s) => s.verifyVaultAction);
 	const bumpVisibilityRefresh = useProjectStore((s) => s.bumpVisibilityRefresh);
@@ -90,18 +99,20 @@ export function VaultScorecardTab({ projectId }: VaultScorecardTabProps) {
 
 	const submitWaiver = async (e: React.FormEvent) => {
 		e.preventDefault();
-		if (!projectId || !waiveTarget || busy || rationale.trim().length < 15) {
+		if (!projectId || !waiveTarget || busy || rationale.trim().length < 20) {
 			return;
 		}
 		setBusy(true);
 		setProblem(null);
 		try {
 			const ent = waiveTarget.entity_refs?.[0] ?? "vault";
+			const linked = waiveTarget.conflicting_decision_ids ?? [];
 			await api.submitVaultWaiver(projectId, {
 				waiver_id: `w-${waiveTarget.rule_id}-${Date.now()}`,
 				rule_id: waiveTarget.rule_id,
 				entity_name: ent,
 				rationale: rationale.trim(),
+				...(linked.length > 0 ? { linked_decision_ids: linked } : {}),
 			});
 			setWaiveTarget(null);
 			setRationale("");
@@ -202,7 +213,12 @@ export function VaultScorecardTab({ projectId }: VaultScorecardTabProps) {
 						<thead>
 							<tr>
 								<th>Rule</th>
-								<th>Gate</th>
+								<th>
+									<span className="term-label">
+										Gate
+										<TermHint term="scorecard_gates" />
+									</span>
+								</th>
 								<th>Status</th>
 								<th>Detail</th>
 								<th>Action</th>
@@ -217,6 +233,7 @@ export function VaultScorecardTab({ projectId }: VaultScorecardTabProps) {
 											? "pill-err"
 											: "pill-warn";
 								const refs = c.entity_refs?.join(",") || "all";
+								const conflicts = c.conflicting_decision_ids ?? [];
 								return (
 									<tr key={`${c.gate}-${c.rule_id}-${refs}`}>
 										<td className="mono">{c.rule_id}</td>
@@ -227,26 +244,70 @@ export function VaultScorecardTab({ projectId }: VaultScorecardTabProps) {
 										<td>
 											<div>{c.title}</div>
 											<div className="text-xs text-muted">{c.plain_reason}</div>
+											{conflicts.length > 0 && (
+												<div
+													className="row"
+													style={{ gap: 6, marginTop: 6, flexWrap: "wrap" }}
+												>
+													{conflicts.map((did) => (
+														<span key={did} className="pill pill-err mono">
+															Conflict: {did}
+														</span>
+													))}
+												</div>
+											)}
 										</td>
 										<td>
-											{c.waivable && c.status !== "WAIVED" && (
-												<button
-													type="button"
-													className="btn btn-sm"
-													disabled={isStale}
-													title={
-														isStale
-															? "Rebuild stale wave before waiving"
-															: "Submit Steward waiver"
-													}
-													onClick={() => {
-														setRationale("");
-														setWaiveTarget(c);
-													}}
-												>
-													Waive Rule
-												</button>
-											)}
+											<div className="stack-xs">
+												{conflicts.map((did) => {
+													const href = decisionHref(projectId, did);
+													const go = (
+														e: React.MouseEvent<HTMLAnchorElement>,
+													) => {
+														if (!onNavigateDecision) return;
+														e.preventDefault();
+														onNavigateDecision(did);
+													};
+													return (
+														<div key={did} className="row" style={{ gap: 6 }}>
+															<a
+																className="btn btn-sm btn-secondary"
+																href={href}
+																onClick={go}
+															>
+																Revise Decision
+															</a>
+															<a
+																className="btn btn-sm"
+																href={href}
+																onClick={go}
+															>
+																Revoke Decision
+															</a>
+														</div>
+													);
+												})}
+												{c.waivable && c.status !== "WAIVED" && (
+													<button
+														type="button"
+														className="btn btn-sm"
+														disabled={isStale}
+														title={
+															isStale
+																? "Rebuild stale wave before waiving"
+																: "Submit Steward waiver"
+														}
+														onClick={() => {
+															setRationale("");
+															setWaiveTarget(c);
+														}}
+													>
+														{conflicts.length > 0
+															? "Linked Waiver"
+															: "Waive Rule"}
+													</button>
+												)}
+											</div>
 										</td>
 									</tr>
 								);
@@ -294,15 +355,23 @@ export function VaultScorecardTab({ projectId }: VaultScorecardTabProps) {
 					<p className="text-sm text-muted" style={{ margin: 0 }}>
 						{waiveTarget?.plain_reason}
 					</p>
+					{(waiveTarget?.conflicting_decision_ids?.length ?? 0) > 0 && (
+						<div className="card-cream text-sm">
+							<strong>Linked Decisions:</strong>{" "}
+							<span className="mono">
+								{waiveTarget?.conflicting_decision_ids?.join(", ")}
+							</span>
+						</div>
+					)}
 					<label className="field-col">
 						<span className="field-label">
-							Steward Justification (min 15 characters)
+							Steward Justification (min 20 characters)
 						</span>
 						<textarea
 							required
 							// biome-ignore lint/a11y/noAutofocus: initial focus inside modal form
 							autoFocus
-							minLength={15}
+							minLength={20}
 							rows={3}
 							className="textarea"
 							value={rationale}
@@ -320,7 +389,7 @@ export function VaultScorecardTab({ projectId }: VaultScorecardTabProps) {
 						<button
 							type="submit"
 							className="btn btn-primary"
-							disabled={busy || rationale.trim().length < 15}
+							disabled={busy || rationale.trim().length < 20}
 						>
 							{busy ? "Saving..." : "Sign & Submit Waiver"}
 						</button>

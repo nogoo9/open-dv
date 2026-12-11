@@ -6,7 +6,12 @@ import json
 
 import pytest
 
-from opendv.modeling import DVModelingRequest, ModelingResumeInput, model_vault
+from opendv.modeling import (
+    DVModelingRequest,
+    ModelingPreferences,
+    ModelingResumeInput,
+    model_vault,
+)
 from opendv.models.diagnostics import ClarificationQuestion
 from opendv.models.wire_dtos_discovery import HoldAnswersReq
 from opendv.storage import DuckDbProverAdapter
@@ -62,6 +67,10 @@ async def test_s605_accumulates_hold_answers_and_caps_infinite_clarifications() 
             profiles=profiles,
             clusters=clusters,
             policy="fast",
+            modeling_preferences=ModelingPreferences(
+                clarify_mode="ask_on_ambiguity",
+                max_interrupt_rounds=3,
+            ),
             fk_turnover_by_table={rel_tid: {"manager_id": 0.4}},
             prover=prover,
             harness=mock,
@@ -69,12 +78,30 @@ async def test_s605_accumulates_hold_answers_and_caps_infinite_clarifications() 
             resume=resume or ModelingResumeInput(),
         )
 
-    # Round 1 -> holds on Q001
-    r1 = await model_vault(_req())
+    # Round 0 -> S6-02 survey hold (ask_on_ambiguity enables blocking interrupts under fast)
+    s0 = await model_vault(_req())
+    assert s0.status == "HOLD_CHECKPOINTED"
+    assert s0.checkpoint is not None
+    assert s0.checkpoint.phase == "S6-02"
+    s0_answers = {
+        q.question_id: (q.recommended_answer or "accept") for q in s0.pending_questions
+    }
+
+    # Round 1 -> holds on Q001 (S6-05 synthesis round 1 of 2 allowed under max_interrupt_rounds=3)
+    r1 = await model_vault(
+        _req(
+            ModelingResumeInput(
+                checkpoint=s0.checkpoint,
+                hold_answers=HoldAnswersReq(answers=s0_answers),
+            )
+        )
+    )
     assert r1.status == "HOLD_CHECKPOINTED"
+    assert r1.checkpoint is not None
+    assert r1.checkpoint.phase == "S6-05"
     assert [q.question_id for q in r1.pending_questions] == ["Q001"]
 
-    # Round 2 -> resume with A1, model re-asks under Q002 -> holds on Q002
+    # Round 2 -> resume with A1, model re-asks under Q002 -> holds on Q002 (synthesis round 2)
     r2 = await model_vault(
         _req(
             ModelingResumeInput(
@@ -85,11 +112,16 @@ async def test_s605_accumulates_hold_answers_and_caps_infinite_clarifications() 
         )
     )
     assert r2.status == "HOLD_CHECKPOINTED"
+    assert r2.checkpoint is not None
+    assert r2.checkpoint.phase == "S6-05"
     assert [q.question_id for q in r2.pending_questions] == ["Q002"]
-    assert json.loads(mock.requests[1].prompt)["hold_answers"] == {"Q001": "Answer 1"}
+    assert json.loads(mock.requests[1].prompt)["hold_answers"] == {
+        **s0_answers,
+        "Q001": "Answer 1",
+    }
 
-    # Round 3 -> resume with A2; prompt sees BOTH Q001 & Q002; even if model still emits Q003,
-    # S6-05 hold cap (2) lets it proceed to verification and seal CERTIFIED_FAST.
+    # Round 3 -> resume with A2; prompt sees S6-02 + Q001 + Q002; even if model still emits Q003,
+    # synthesis hold cap (max_interrupt_rounds - 1 = 2) downgrades Q003 to advisory and seals CERTIFIED_FAST.
     r3 = await model_vault(
         _req(
             ModelingResumeInput(
@@ -100,7 +132,12 @@ async def test_s605_accumulates_hold_answers_and_caps_infinite_clarifications() 
         )
     )
     payload_turn3 = json.loads(mock.requests[2].prompt)
-    assert payload_turn3["hold_answers"] == {"Q001": "Answer 1", "Q002": "Answer 2"}
+    assert payload_turn3["hold_answers"] == {
+        **s0_answers,
+        "Q001": "Answer 1",
+        "Q002": "Answer 2",
+    }
     assert "hold_resolution_rule" in payload_turn3
     assert r3.status == "CERTIFIED_FAST"
     assert r3.telemetry.get("s605_suppressed_clarifications") == 1
+    assert [q.question_id for q in r3.advisories] == ["Q003"]

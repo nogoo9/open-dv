@@ -54,6 +54,29 @@ from opendv.service.workflows._vault_proving import (
     proving_sample_path,
 )
 from opendv.sources import compute_salt_digest
+from tests.helpers import DeterministicMockHarness, build_deterministic_vault_selector
+
+
+def _make_deterministic_vault_harness(
+    *,
+    draft_ir: DraftVaultIR,
+    accepted_waiver_ids: list[str],
+) -> DeterministicMockHarness:
+    return DeterministicMockHarness(
+        model_id="gemini-3.8-flash-high",
+        selector=build_deterministic_vault_selector(
+            draft_ir=draft_ir,
+            v7_score=96,
+            v8_score=93,
+            accepted_waiver_ids=accepted_waiver_ids,
+            v7_findings=["Clean Wave-1 DV2.0 vault with audited V6b waiver."],
+            v8_absorbed=["sat_customer_pii isolates customer_email"],
+            v8_watchlist=["Monitor regional code expansion"],
+        ),
+    )
+
+
+_DeterministicVaultHarness = _make_deterministic_vault_harness
 
 
 def _create_duckdb_customers(path: Path, row_count: int = 5) -> None:
@@ -131,95 +154,6 @@ def _create_sqlite_customers(path: Path, *, surrogate_pk: bool = False) -> bytes
     finally:
         conn.close()
     return path.read_bytes()
-
-
-class _DeterministicVaultHarness(AgentHarnessPort):
-    """Lightweight deterministic AgentHarnessPort returning DraftVaultIR + V7/V8 verdicts."""
-
-    def __init__(
-        self,
-        *,
-        draft_ir: DraftVaultIR,
-        accepted_waiver_ids: list[str],
-    ) -> None:
-        self._draft_ir = draft_ir
-        self._accepted_waiver_ids = list(accepted_waiver_ids)
-        self.requests: list[AgentTurnRequest] = []
-
-    @property
-    def provider_name(self) -> HarnessProvider:
-        return "agy"
-
-    async def run_turn(
-        self,
-        request: AgentTurnRequest,
-        *,
-        event_sink: RunEventSink | None = None,
-        scout_dispatcher: ScoutToolDispatcher | None = None,
-    ) -> AgentTurnResult:
-        _ = event_sink, scout_dispatcher
-        assert isinstance(request, AgentTurnRequest)
-        self.requests.append(request)
-
-        if request.agent_id == "ship-vault":
-            return AgentTurnResult(
-                agent_id=request.agent_id,
-                provider=self.provider_name,
-                model_id="gemini-3.8-flash-high",
-                structured_output=self._draft_ir,
-                turns_used=1,
-                input_tokens=180,
-                output_tokens=120,
-                total_tokens=300,
-                token_count_source="reported",
-            )
-        if request.agent_id == "dv-semantic-critic":
-            return AgentTurnResult(
-                agent_id=request.agent_id,
-                provider=self.provider_name,
-                model_id="gemini-4-argon-high",
-                structured_output=SemanticCriticVerdict(
-                    score=96,
-                    findings=["Clean Wave-1 DV2.0 vault with audited V6b waiver."],
-                    accepted_waiver_ids=list(self._accepted_waiver_ids),
-                ),
-                turns_used=1,
-                input_tokens=120,
-                output_tokens=60,
-                total_tokens=180,
-                token_count_source="reported",
-            )
-        if request.agent_id == "dv-horizon-critic":
-            return AgentTurnResult(
-                agent_id=request.agent_id,
-                provider=self.provider_name,
-                model_id="gemini-4-argon-high",
-                structured_output=HorizonCriticVerdict(
-                    score=93,
-                    classification="REASONABLY_STABLE",
-                    absorbed_natively=["sat_customer_pii isolates customer_email"],
-                    bucket_c_watchlist=["Monitor regional code expansion"],
-                ),
-                turns_used=1,
-                input_tokens=110,
-                output_tokens=55,
-                total_tokens=165,
-                token_count_source="reported",
-            )
-        return AgentTurnResult(
-            agent_id=request.agent_id,
-            provider=self.provider_name,
-            model_id="gemini-3.8-flash-high",
-            text_output="{}",
-            turns_used=1,
-            input_tokens=20,
-            output_tokens=10,
-            total_tokens=30,
-            token_count_source="reported",
-        )
-
-    def check_budget(self, budget: HarnessBudget, *, turns: int, tokens: int) -> bool:
-        return turns <= budget.max_turns and tokens <= budget.max_tokens
 
 
 def test_patch_and_put_project_settings_validation_and_persistence(tmp_path: Path) -> None:
@@ -591,14 +525,43 @@ async def test_wave1_pre_cert_waiver_and_vault_build_hydration(tmp_path: Path) -
                             nullable=False,
                             is_business_key=True,
                             is_pii=False,
-                        )
+                        ),
+                        ConceptAttribute(
+                            name="customer_email",
+                            logical_type="UTF8_STRING",
+                            sql_type_hint="TEXT",
+                            nullable=False,
+                            is_business_key=False,
+                            is_pii=True,
+                        ),
+                        ConceptAttribute(
+                            name="region_code",
+                            logical_type="UTF8_STRING",
+                            sql_type_hint="TEXT",
+                            nullable=False,
+                            is_business_key=False,
+                            is_pii=False,
+                        ),
                     ],
                     table_bindings=[
                         ConceptTableBinding(
                             source_id=src_sum.source_id,
                             table_id=tid,
                             col_name="id",
-                        )
+                            attribute_name="id",
+                        ),
+                        ConceptTableBinding(
+                            source_id=src_sum.source_id,
+                            table_id=tid,
+                            col_name="customer_email",
+                            attribute_name="customer_email",
+                        ),
+                        ConceptTableBinding(
+                            source_id=src_sum.source_id,
+                            table_id=tid,
+                            col_name="region_code",
+                            attribute_name="region_code",
+                        ),
                     ],
                 )
             ],

@@ -543,27 +543,70 @@ async def test_broker_oauth_404_bearer_auth_and_sdk_parity_over_streamable_http(
         await broker.stop()
 
 
-@pytest.mark.live_provider
-@pytest.mark.live_agy
-@pytest.mark.skipif(os.environ.get("OPENDV_LIVE_AGY") != "1", reason="Requires OPENDV_LIVE_AGY=1")
 @pytest.mark.asyncio
-async def test_live_agy_sandbox_step4_roundtrip(tmp_path: Path) -> None:
+async def test_coord_ground_columns_and_binding_guard_parity(tmp_path: Path) -> None:
     svc, broker, _ = await _make_broker_ctx(tmp_path)
     try:
-        runner = SubprocessHarnessRunner("agy")
-        res = await runner.run_turn(
-            AgentTurnRequest(
-                run_id="run-par",
-                agent_id="ontology-first-mate",
-                step="step4",
-                role_kind="coord",
-                broker_url=broker.coord_url,
-                role_token=broker.coord_token,
-                prompt="Ground documents via MCP and summarize.",
-                output_schema=Step4CoordinatorOutput,
-            )
+        import sqlite3
+
+        from opendv.models import AddConcept, ClientAdditiveOp, ConceptAttribute
+        from opendv.service._mcp_grounding_tool import coord_ground_columns
+        from opendv.service._mcp_tools import coord_propose_ontology_delta
+
+        db_path = tmp_path / "ws" / "par_tbl.db"
+        conn = sqlite3.connect(db_path)
+        conn.execute(
+            "CREATE TABLE sweep_tbl (sweep_id TEXT PRIMARY KEY, sweep_name TEXT)"
         )
-        assert isinstance(res.structured_output, Step4CoordinatorOutput)
-        _ = svc
+        conn.execute("INSERT INTO sweep_tbl VALUES ('SW-1', 'Overnight')")
+        conn.commit()
+        conn.close()
+        src_sql = svc.attach_source(
+            "mcp-par", SourceAttachReq(kind="sqlite", uri_or_filename=str(db_path))
+        )
+        tid = f"{src_sql.source_id}:sweep_tbl"
+        broker.context.held_table_ids = [tid]
+        ground_payload = coord_ground_columns(broker.context)
+        assert "clarification_questions" in ground_payload
+        assert "held_table_ids" in ground_payload
+        assert "tentative_count" in ground_payload
+        assert ground_payload["clarification_questions_truncated"] is False
+
+        stage_resp = coord_propose_ontology_delta(
+            broker.context,
+            [
+                ClientAdditiveOp(
+                    op=AddConcept(
+                        concept_uri="urn:asset_mgmt:SweepCustom",
+                        concept_name="SweepCustom",
+                        description="Custom sweep table",
+                        key_authority_tier="TIER_2_ENTERPRISE_SOR",
+                        attributes=[
+                            ConceptAttribute(
+                                name="sweep_id",
+                                logical_type="UTF8_STRING",
+                                sql_type_hint="VARCHAR",
+                                nullable=False,
+                                is_business_key=True,
+                                is_pii=False,
+                            ),
+                            ConceptAttribute(
+                                name="ghost_col",
+                                logical_type="UTF8_STRING",
+                                sql_type_hint="VARCHAR",
+                                nullable=True,
+                                is_business_key=False,
+                                is_pii=False,
+                            ),
+                        ],
+                    )
+                )
+            ],
+        )
+        assert stage_resp.staged_count == 1
+        assert any(
+            d.gate == "ONT" and d.severity == "WARN" and d.rule_id == "ONT-BIND-UNMATCHED"
+            for d in stage_resp.diagnostics
+        )
     finally:
         await broker.stop()

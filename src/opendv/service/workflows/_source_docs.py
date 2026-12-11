@@ -7,7 +7,6 @@ import tempfile
 from pathlib import Path
 from typing import Literal, cast, get_args, overload
 
-from opendv.models._security_guards import validate_containment
 from opendv.models.document_ir import (
     DOC_SOURCE_KINDS as DOC_SOURCE_KINDS,
 )
@@ -451,15 +450,20 @@ def preview_source_table(
             profile_timeout_seconds=cfg.profile_timeout_seconds,
         )
     if raw_bytes is not None:
-        safe_name = Path(src.uri_or_filename).name or f"{source_id}.{kind}"
+        raw_name = Path(src.uri_or_filename).name
+        safe_name = raw_name if raw_name not in ("", ".", "..") else f"{source_id}.{kind}"
         with tempfile.TemporaryDirectory() as tmpdir:
-            tmp_root = Path(tmpdir)
-            tmp_file = validate_containment(tmp_root, tmp_root / safe_name)
-            tmp_file.write_bytes(raw_bytes)
+            base_dir = os.path.realpath(tmpdir)
+            full_path = os.path.normpath(os.path.join(base_dir, safe_name))
+            msg = f"Unsafe preview filename '{src.uri_or_filename}'."
+            if not full_path.startswith(base_dir + os.sep):
+                raise OpenDVError(msg, error_code=ErrorCode.ARCHIVE_SECURITY_VIOLATION)
+            with open(full_path, "wb") as preview_fh:
+                preview_fh.write(raw_bytes)
             return run_table_preview(
                 source_id,
                 kind,
-                str(tmp_file),
+                full_path,
                 target_tbl.table_name,
                 options=cfg.options,
                 secret_refs=cfg.secret_refs,

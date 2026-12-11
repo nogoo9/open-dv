@@ -9,12 +9,14 @@ import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DOCS_DIR = REPO_ROOT / "docs"
+MAX_SITEMAP_BYTES = 15_360
 
 ACTIVE_V2_DOCS = [
     "README.md",
     "AGENTS.md",
     "CLAUDE.md",
     "DESIGN.md",
+    "docs/ARCHITECTURE.md",
     "docs/16-cli-reference.md",
     "docs/29-discovery-grounding-and-evolution-scenarios.md",
     "docs/30-enterprise-dv2-modeling-and-loop-engineering.md",
@@ -45,8 +47,24 @@ ACTIVE_V2_DOCS = [
     "docs/designs/harness-readiness-and-cli-parity-design.md",
     "docs/guide/introduction.md",
     "docs/guide/technical-whitepaper.md",
+    "docs/guide/ontology-lifecycle-glossary.md",
     "examples/v2_asset_management/README.md",
 ]
+
+ALL_DESIGN_DOCS = (
+    "docs/designs/dv2-modeling-engine-and-governance.md",
+    "docs/designs/educational-website-and-dual-video-redesign.md",
+    "docs/designs/generalize-unstructured-document-enrichment.md",
+    "docs/designs/website-engineering-blog-and-ia-refactor.md",
+    "docs/designs/stage1-upload-ocr-queue-and-catalog.md",
+    "docs/designs/stage-2-business-concepts-enhancements.md",
+    "docs/designs/stage2-binding-grounding-accountability-and-ui-fixes.md",
+    "docs/designs/stage-3-modeling-visibility-and-interrupts.md",
+    "docs/designs/structured-anchored-unstructured-enrichment.md",
+    "docs/designs/v2.1.0-release-readiness-and-consolidation.md",
+    "docs/designs/cicd-security-and-resilience.md",
+    "docs/designs/v2.1.0-final-docs-glossary-and-blog-overhaul.md",
+)
 
 HISTORICAL_AND_THEORY_DOCS = [
     *[
@@ -86,8 +104,34 @@ def _read_doc(rel_path: str) -> str:
     return path.read_text(encoding="utf-8")
 
 
-def _strip_fenced_blocks(text: str) -> str:
-    return re.sub(r"```.*?```", "", text, flags=re.DOTALL)
+def _strip_fenced_blocks(text: str, *, strip_inline_code: bool = False) -> str:
+    stripped = re.sub(r"```.*?```", "", text, flags=re.DOTALL)
+    if strip_inline_code:
+        stripped = re.sub(r"``[^\n]*?``|`[^`\n]+`", "", stripped)
+    return stripped
+
+
+def _find_broken_relative_links(
+    rel_paths: list[str] | tuple[str, ...],
+    *,
+    strip_inline_code: bool = False,
+) -> list[str]:
+    broken: list[str] = []
+    for rel_path in rel_paths:
+        doc_path = REPO_ROOT / rel_path
+        assert doc_path.is_file(), f"Missing documentation file: {rel_path}"
+        stripped = _strip_fenced_blocks(
+            doc_path.read_text(encoding="utf-8"),
+            strip_inline_code=strip_inline_code,
+        )
+        for raw_target in re.findall(r"\[[^\]]*\]\(([^)]+)\)", stripped):
+            clean = raw_target.split("#", 1)[0].strip()
+            if not clean or clean.startswith(("http://", "https://", "mailto:", "file:")):
+                continue
+            resolved = (doc_path.parent / clean).resolve()
+            if not resolved.exists():
+                broken.append(f"{rel_path}: {raw_target} -> {resolved}")
+    return broken
 
 
 def _extract_python_blocks(text: str) -> list[str]:
@@ -197,16 +241,33 @@ def test_all_docs_python_blocks_compile() -> None:
 
 def test_active_v2_docs_relative_markdown_links_resolve() -> None:
     """All relative markdown links in active V2 docs must resolve cleanly on disk."""
-    broken: list[str] = []
-    for rel_path in ACTIVE_V2_DOCS:
-        doc_path = REPO_ROOT / rel_path
-        stripped = _strip_fenced_blocks(doc_path.read_text(encoding="utf-8"))
-        for raw_target in re.findall(r"\[[^\]]*\]\(([^)]+)\)", stripped):
-            clean = raw_target.split("#", 1)[0].strip()
-            if not clean or clean.startswith(("http://", "https://", "mailto:", "file:")):
-                continue
-            resolved = (doc_path.parent / clean).resolve()
-            if not resolved.exists():
-                broken.append(f"{rel_path}: {raw_target} -> {resolved}")
-
+    broken = _find_broken_relative_links(ACTIVE_V2_DOCS)
     assert not broken, "Broken relative markdown links in active V2 docs:\n" + "\n".join(broken)
+
+
+def test_all_design_docs_links_and_sitemap_registration() -> None:
+    """Remaining `docs/designs/*.md` specs resolve links, register in SITEMAP, and stay indexed."""
+    broken = _find_broken_relative_links(ALL_DESIGN_DOCS, strip_inline_code=True)
+    assert not broken, "Broken relative markdown links in ALL_DESIGN_DOCS:\n" + "\n".join(broken)
+
+    sitemap_path = DOCS_DIR / "designs" / "SITEMAP.md"
+    sitemap_bytes = sitemap_path.read_bytes()
+    assert len(sitemap_bytes) <= MAX_SITEMAP_BYTES, (
+        f"docs/designs/SITEMAP.md is {len(sitemap_bytes)} bytes; ceiling is {MAX_SITEMAP_BYTES}"
+    )
+
+    sitemap_text = sitemap_bytes.decode("utf-8")
+    indexed_specs = {
+        p for p in ACTIVE_V2_DOCS if p.startswith("docs/designs/") and p != "docs/designs/SITEMAP.md"
+    } | set(ALL_DESIGN_DOCS)
+    disk_specs = {
+        p.relative_to(REPO_ROOT).as_posix()
+        for p in sorted((DOCS_DIR / "designs").glob("*.md"))
+        if p.name != "SITEMAP.md"
+    }
+    assert indexed_specs == disk_specs, (
+        f"Design doc inventory drift: missing={disk_specs - indexed_specs}, extra={indexed_specs - disk_specs}"
+    )
+
+    unregistered = [Path(p).name for p in sorted(disk_specs) if f"({Path(p).name})" not in sitemap_text]
+    assert not unregistered, f"Specs missing from docs/designs/SITEMAP.md: {unregistered}"

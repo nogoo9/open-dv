@@ -32,7 +32,7 @@ from opendv.models import (
 if TYPE_CHECKING:
     from opendv.cli._client import CliClient
 
-_VALID_SPEC_PARTS = frozenset({"all", "schema", "guide", "preferences"})
+_VALID_SPEC_PARTS = frozenset({"all", "schema", "guide", "preferences", "skill"})
 _STATELESS_HANDLED_EXC_TYPES: tuple[type[BaseException], ...] = (
     CliHandledError,
     OpenDVError,
@@ -312,21 +312,30 @@ def model_spec(
     ctx: typer.Context,
     part: Annotated[
         str,
-        typer.Option("--part", help="all, schema, guide, or preferences."),
+        typer.Option("--part", help="all, schema, guide, preferences, or skill."),
     ] = "all",
+    topic: Annotated[
+        str | None,
+        typer.Option(
+            "--topic",
+            help="Focused rule ID (e.g. DV-DYN-004), scenario (a-h), or reference name.",
+        ),
+    ] = None,
 ) -> None:
-    """Emit annotated DV2.0 schemas, constraints, modeling guide, and preferences."""
+    """Emit annotated DV2.0 schemas, constraints, modeling guide, skill/topic, and preferences."""
 
     def _run(_opts: CliGlobalOptions) -> Any:
         if part not in _VALID_SPEC_PARTS:
             raise OpenDVError(
-                f"Invalid --part '{part}'; expected all, schema, guide, or preferences.",
+                f"Invalid --part '{part}'; "
+                "expected all, schema, guide, preferences, or skill.",
                 error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
             )
         from opendv.service.workflows.modeling_stateless import get_model_spec
 
-        typed_part: Literal["all", "schema", "guide", "preferences"] = part  # type: ignore[assignment]
-        return get_model_spec(part=typed_part)
+        eff_part = "skill" if (topic is not None and part == "all") else part
+        typed_part: Literal["all", "schema", "guide", "preferences", "skill"] = eff_part  # type: ignore[assignment]
+        return get_model_spec(part=typed_part, topic=topic)
 
     _run_stateless_action(ctx, _run)
 
@@ -371,10 +380,10 @@ def model_profile(
     include_catalog_comments: Annotated[
         bool,
         typer.Option(
-            "--include-catalog-comments",
+            "--include-catalog-comments/--no-include-catalog-comments",
             help="Extract table/column comments from catalog or DDL metadata.",
         ),
-    ] = False,
+    ] = True,
     out: Annotated[
         Path | None,
         typer.Option("--out", help="Write ProfileBundle JSON to file."),

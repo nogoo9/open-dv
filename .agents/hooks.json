@@ -1,0 +1,11 @@
+{
+  "test-consolidation-trigger": {
+    "Stop": [
+      {
+        "type": "command",
+        "command": "uv run --no-project python hooks/test_consolidation_check.py",
+        "timeout": 10
+      }
+    ]
+  }
+}

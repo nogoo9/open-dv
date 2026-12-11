@@ -1,17 +1,26 @@
 name: "CodeQL"
 
 on:
+  workflow_call:
   push:
     branches: ["main"]
   pull_request:
-    branches: ["main"]
+    branches: ["main", "release/**"]
   schedule:
     - cron: "23 17 * * 5"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: codeql-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   analyze:
     name: Analyze (${{ matrix.language }})
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     permissions:
       actions: read
       contents: read
@@ -30,16 +39,40 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Initialize CodeQL
-        uses: github/codeql-action/init@v3
+        uses: github/codeql-action/init@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
         with:
           languages: ${{ matrix.language }}
           build-mode: ${{ matrix.build-mode }}
-          config-file: ./.github/codeql/codeql-config.yml
 
       - name: Perform CodeQL Analysis
-        uses: github/codeql-action/analyze@v3
+        uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
         with:
           category: "/language:${{ matrix.language }}"
+          output: sarif-results
+          upload: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'always' || 'never' }}
+
+      - name: Enforce fail-closed local SARIF gate
+        run: python3 scripts/check_sarif_gate.py sarif-results
+
+  codeql-gate:
+    name: CodeQL Gate
+    needs: analyze
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    if: always()
+    steps:
+      - name: Assert all CodeQL analyses passed
+        env:
+          ANALYZE_RESULT: ${{ needs.analyze.result }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "${ANALYZE_RESULT}" != "success" ]; then
+            echo "CodeQL Gate failed: analyze status is '${ANALYZE_RESULT}'" >&2
+            exit 1
+          fi

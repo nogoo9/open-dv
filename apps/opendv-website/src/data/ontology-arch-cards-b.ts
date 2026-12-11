@@ -94,9 +94,9 @@ export const ONTOLOGY_COMPONENTS_B: readonly EngineComponentCard[] = [
 		summary:
 			"Think of a strict database commit hook + CI check: it re-verifies every receipt, quote hash, and modeling rule before locking Graph A.",
 		responsibilities: [
-			"Verifies every bound column owns a valid grounding_receipt_id and every PDF claim matches exact verbatim page text.",
-			"Runs 5 ontology quality rules (ONT-AP-001..005) catching missing business keys, orphan relationships, or generic names.",
-			"Computes an immutable canonical JSON hash (JCS SHA-256) and hands Verified Graph A directly to Diagram 2 (Vault Builder).",
+			"Verifies every bound column owns a grounding_receipt_id and every quote passes unified Gate V4 (_citation_verify.py).",
+			"Runs synchronous Stage-2 checks (Checks 1-5 contradictions, 100% column accountability, ONT-AP-001..005, --steward-control).",
+			"Computes canonical JCS SHA-256 and hands citation-stripped _compact_ont() Graph A directly to Diagram 2 (Vault Builder).",
 		],
 		guardrail:
 			"Guardrail: Never trusts agent prose—server code independently re-checks receipts, hashes, and ONT-AP rules before commit.",

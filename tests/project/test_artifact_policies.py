@@ -1,4 +1,4 @@
-"""Tests for the closed 19-kind `ArtifactKind` policies, digest verification, and heads."""
+"""Tests for the closed 23-kind `ArtifactKind` policies, digest verification, and heads."""
 
 from __future__ import annotations
 
@@ -94,8 +94,9 @@ def test_closed_19_artifact_kind_policies_and_invalid_kind_rejection(tmp_path: P
         ArtifactKind.CATALOG_DESCRIPTIONS: ("source", "mutable", False, "core_project_state", "freeze"),
         ArtifactKind.GLOSSARY_DRAFT: ("project", "mutable", False, "never", "append_only"),
         ArtifactKind.GLOSSARY_PATCH: ("project", "mutable", False, "never", "append_only"),
+        ArtifactKind.MODELING_DECISION: ("project", "mutable", False, "core_project_state", "freeze"),
     }
-    assert len(ArtifactKind) == 22
+    assert len(ArtifactKind) == 23
     assert set(ARTIFACT_KIND_POLICIES) == set(ArtifactKind)
     assert "core.target_artifact" not in {str(k) for k in ArtifactKind}
     for kind, spec in expected.items():
@@ -372,7 +373,12 @@ def test_sealed_wave_policy_freeze_vs_append_only_when_no_open_wave(tmp_path: Pa
         )
 
     for idx, kind in enumerate(
-        (ArtifactKind.CONCEPT_MEMORY, ArtifactKind.ONTOLOGY, ArtifactKind.STAGED_CANDIDATE)
+        (
+            ArtifactKind.CONCEPT_MEMORY,
+            ArtifactKind.ONTOLOGY,
+            ArtifactKind.STAGED_CANDIDATE,
+            ArtifactKind.MODELING_DECISION,
+        )
     ):
         with pytest.raises(OpenDVError) as exc_freeze:
             svc.commit_changeset(
@@ -558,3 +564,150 @@ def test_derived_project_head_updates_and_list_artifacts_pagination(tmp_path: Pa
             svc.list_artifacts("p1", limit=bad_limit)
         assert exc_lim.value.error_code == ErrorCode.SYNTAX_INVALID_ARGUMENT
     svc.close()
+
+
+def test_modeling_decision_policy_seal_pinning_and_wave_inheritance(tmp_path: Path) -> None:
+    """MODELING_DECISION policy freezes sealed writes, pins only ACTIVE rows, and inherits on Wave N+1."""
+    from opendv.project.core.waves import open_next_wave_if_needed
+
+    pol = ARTIFACT_KIND_POLICIES[ArtifactKind.MODELING_DECISION]
+    assert (
+        pol.scope,
+        pol.mutability,
+        pol.is_binary,
+        pol.export_policy,
+        pol.sealed_wave_policy,
+    ) == ("project", "mutable", False, "core_project_state", "freeze")
+
+    svc = _make_svc(tmp_path)
+    try:
+        svc.init_project("p1", "finance", ProjectSettingsSnapshot())
+        dec_active = {
+            "decision_id": "dec-act1",
+            "status": "ACTIVE",
+            "origin": "manual_steward",
+            "dedup_key": "general:hub_customer:bk",
+            "title": "Use customer_id",
+            "custom_direction": "Use customer_id as hub_customer BK.",
+            "created_wave_id": "wave-1",
+            "created_at": "2026-01-01T00:00:00Z",
+            "updated_at": "2026-01-01T00:00:00Z",
+        }
+        dec_revoked = {
+            "decision_id": "dec-rev1",
+            "status": "REVOKED",
+            "origin": "manual_steward",
+            "dedup_key": "general:hub_order:bk",
+            "title": "Revoked order BK",
+            "custom_direction": "Old order rule.",
+            "created_wave_id": "wave-1",
+            "created_at": "2026-01-01T00:00:00Z",
+            "updated_at": "2026-01-01T00:01:00Z",
+        }
+        dec_super = {
+            "decision_id": "dec-sup1",
+            "status": "SUPERSEDED",
+            "origin": "manual_steward",
+            "dedup_key": "general:hub_trade:bk",
+            "title": "Superseded trade BK",
+            "custom_direction": "Old trade rule.",
+            "superseded_by": "dec-act1",
+            "created_wave_id": "wave-1",
+            "created_at": "2026-01-01T00:00:00Z",
+            "updated_at": "2026-01-01T00:02:00Z",
+        }
+        svc.commit_changeset(
+            ProjectChangeSet(
+                project_id="p1",
+                required_lease_epoch=0,
+                artifact_writes=[
+                    _json_op(
+                        "mdec-act1", ArtifactKind.MODELING_DECISION, "dec-act1", dec_active, wave_id="wave-1"
+                    ),
+                    _json_op(
+                        "mdec-rev1", ArtifactKind.MODELING_DECISION, "dec-rev1", dec_revoked, wave_id="wave-1"
+                    ),
+                    _json_op(
+                        "mdec-sup1", ArtifactKind.MODELING_DECISION, "dec-sup1", dec_super, wave_id="wave-1"
+                    ),
+                ],
+            )
+        )
+        prov = InputProvenance(
+            modeling_decision_rev_ids=["mdec-act1"],
+            preferences_sha256=sha256_jcs(ProjectSettingsSnapshot().modeling_preferences),
+            settings_modeling_sha256=sha256_jcs(
+                {
+                    "business_context_hints": None,
+                    "cegar_policy": "balanced",
+                    "dbt_sql_dialect": "duckdb",
+                    "v7_critic_tier": "FRONTIER_CRITIC",
+                }
+            ),
+        )
+        svc.commit_changeset(
+            ProjectChangeSet(
+                project_id="p1",
+                required_lease_epoch=0,
+                wave_mutations=[
+                    WaveMutation(
+                        action="update",
+                        wave_id="wave-1",
+                        certification_status="CERTIFIED",
+                        active_vault_ir_rev_id="ir-1",
+                    )
+                ],
+                artifact_writes=[
+                    ArtifactWriteOp(
+                        revision_id="ir-1",
+                        kind=ArtifactKind.VAULT_IR,
+                        key="default",
+                        wave_id="wave-1",
+                        content_sha256=sha256_jcs({"h": 1}),
+                        payload={"h": 1},
+                        input_provenance=prov,
+                        metadata=_meta(),
+                    )
+                ],
+            )
+        )
+        svc.seal_wave("p1", actor="human")
+
+        # Wave 1 pins include ONLY the ACTIVE decision revision
+        w1_pins = svc.list_wave_pins("p1", "wave-1")
+        dec_pins_w1 = [p for p in w1_pins if p.role == "modeling_decision"]
+        assert [p.revision_id for p in dec_pins_w1] == ["mdec-act1"]
+
+        # Sealed wave blocks direct MODELING_DECISION writes
+        with pytest.raises(OpenDVError) as exc_sealed:
+            svc.commit_changeset(
+                ProjectChangeSet(
+                    project_id="p1",
+                    required_lease_epoch=0,
+                    artifact_writes=[
+                        _json_op(
+                            "mdec-sealed",
+                            ArtifactKind.MODELING_DECISION,
+                            "dec-sealed",
+                            dec_active,
+                            wave_id="wave-1",
+                        )
+                    ],
+                )
+            )
+        assert exc_sealed.value.error_code == ErrorCode.WAVE_SEALED
+
+        # Wave 2 lazy inheritance brings forward ONLY ACTIVE modeling decisions
+        view_sealed = svc.get_project_view("p1")
+        active_arts = svc.list_artifacts("p1", is_active_only=True, include_payload=True, limit=200).items
+        opened = open_next_wave_if_needed(
+            view_sealed, allow_auto_open=True, active_artifacts=active_arts
+        )
+        assert opened is not None
+        wave2_mut, wave2_pins = opened
+        assert wave2_mut.wave_id == "wave-2"
+        assert [p.revision_id for p in wave2_pins if p.role == "modeling_decision"] == [
+            "mdec-act1"
+        ]
+    finally:
+        svc.close()

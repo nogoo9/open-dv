@@ -3,6 +3,7 @@ import { useShallow } from "zustand/react/shallow";
 import { CatPawIcon } from "./components/CatPawIcon";
 import { ExportImportModal } from "./components/ExportImportModal";
 import { RemediationList } from "./components/RemediationList";
+import { ViewErrorBoundary } from "./components/ViewErrorBoundary";
 import { BusinessConceptsPage } from "./pages/BusinessConceptsPage";
 import { CompileExportPage } from "./pages/CompileExportPage";
 import { ProjectHubPage } from "./pages/ProjectHubPage";
@@ -68,7 +69,6 @@ function renderActivePage(route: ReturnType<typeof parseAppRoute>) {
 export function App() {
 	const currentUrl = useProjectStore((s) => s.currentUrl);
 	const lastWorkspaceUrl = useProjectStore((s) => s.lastWorkspaceUrl);
-	const bootstrapped = useProjectStore((s) => s.bootstrapped);
 	const healthOk = useProjectStore((s) => s.healthOk);
 	const healthVersion = useProjectStore((s) => s.healthVersion);
 	const activeProject = useProjectStore((s) => s.activeProject);
@@ -118,12 +118,15 @@ export function App() {
 	);
 
 	useEffect(() => {
-		if (!bootstrapped && typeof window !== "undefined") {
+		if (
+			!useProjectStore.getState().bootstrapped &&
+			typeof window !== "undefined"
+		) {
 			void useProjectStore
 				.getState()
 				.bootstrapRoute(window.location.pathname, window.location.search);
 		}
-	}, [bootstrapped]);
+	}, []);
 
 	useEffect(() => {
 		if (typeof window === "undefined") return;
@@ -403,9 +406,13 @@ export function App() {
 						<RemediationList remediation={lastProblem.remediation} />
 					</div>
 				)}
-				<Suspense fallback={<div className="card-subtle">Loading view...</div>}>
-					{renderActivePage(route)}
-				</Suspense>
+				<ViewErrorBoundary resetKey={currentUrl}>
+					<Suspense
+						fallback={<div className="card-subtle">Loading view...</div>}
+					>
+						{renderActivePage(route)}
+					</Suspense>
+				</ViewErrorBoundary>
 			</main>
 
 			<footer className="wb-footer text-sm text-muted">

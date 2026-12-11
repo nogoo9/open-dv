@@ -1,0 +1,85 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="450" viewBox="0 0 960 450" role="img" aria-labelledby="rubric-title rubric-desc">
+  <title id="rubric-title">Ontology Modeling Decision Rubric: Concept vs Attribute vs Enumeration vs Link</title>
+  <desc id="rubric-desc">Four-way Graph A identity rubric and four-gate Data-First enforcement across SEC 13F Financial and Healthcare EHR examples.</desc>
+  <defs>
+    <marker id="r-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#8f442d" />
+    </marker>
+    <marker id="r-arr-teal" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#145349" />
+    </marker>
+  </defs>
+
+  <rect x="0" y="0" width="960" height="450" rx="14" fill="#faf9f5" stroke="#e6dfd8" stroke-width="1.5" />
+  <text x="28" y="34" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="16" font-weight="700">Part 1 · 4-Way Ontology Decision Rubric &amp; #269 Data-First Enforcement</text>
+  <text x="28" y="54" fill="#57554f" font-family="'DM Sans', system-ui, sans-serif" font-size="12">Classify every field by identity, lifecycle, and data evidence before generating a single Hub, Link, Satellite, or ref_* table.</text>
+
+  <!-- Left panel: 4-Way Decision Tree -->
+  <rect x="28" y="74" width="560" height="348" rx="10" fill="#f5f0e8" stroke="#d5cdc2" stroke-width="1.2" />
+  <text x="44" y="98" fill="#8f442d" font-family="'JetBrains Mono', monospace" font-size="11" font-weight="700">1. FOUR-WAY IDENTITY &amp; LIFECYCLE RUBRIC</text>
+
+  <!-- Card 1: Concept -->
+  <rect x="44" y="114" width="256" height="136" rx="8" fill="#eef8f5" stroke="#5db8a6" stroke-width="1.5" />
+  <text x="56" y="136" fill="#145349" font-family="'DM Sans', system-ui, sans-serif" font-size="13" font-weight="700">Canonical Concept (hub_*)</text>
+  <text x="56" y="156" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="11.5">Independent key &amp; lifecycle across sources</text>
+  <text x="56" y="176" fill="#3d3d3a" font-family="'JetBrains Mono', monospace" font-size="10.5">FIBO: Issuer (cusip), Filer (cik)</text>
+  <text x="56" y="194" fill="#3d3d3a" font-family="'JetBrains Mono', monospace" font-size="10.5">EHR:  Patient (mrn), Encounter</text>
+  <text x="56" y="218" fill="#1b5e2d" font-family="'DM Sans', system-ui, sans-serif" font-size="11" font-weight="600">Signal: unique natural BK + Tier-1..3 BKCC</text>
+  <text x="56" y="236" fill="#57554f" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5">Rejects 1:1 raw table silos (ONT-AP-001)</text>
+
+  <!-- Card 2: Attribute -->
+  <rect x="316" y="114" width="256" height="136" rx="8" fill="#ffffff" stroke="#e8a55a" stroke-width="1.5" />
+  <text x="328" y="136" fill="#8a5112" font-family="'DM Sans', system-ui, sans-serif" font-size="13" font-weight="700">Concept Attribute (sat_*)</text>
+  <text x="328" y="156" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="11.5">Describes or measures an owning Concept/Link</text>
+  <text x="328" y="176" fill="#3d3d3a" font-family="'JetBrains Mono', monospace" font-size="10.5">FIBO: shares, market_value_usd</text>
+  <text x="328" y="194" fill="#3d3d3a" font-family="'JetBrains Mono', monospace" font-size="10.5">EHR:  vital_bp, copay_amt, email (PII)</text>
+  <text x="328" y="218" fill="#8a5112" font-family="'DM Sans', system-ui, sans-serif" font-size="11" font-weight="600">Signal: depends on parent key; rate-of-change</text>
+  <text x="328" y="236" fill="#8f442d" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5">PII attrs route to sat_*_pii (ONT-AP-005)</text>
+
+  <!-- Card 3: Enumeration -->
+  <rect x="44" y="266" width="256" height="140" rx="8" fill="#fdf4f0" stroke="#cc785c" stroke-width="1.5" />
+  <text x="56" y="288" fill="#8f442d" font-family="'DM Sans', system-ui, sans-serif" font-size="13" font-weight="700">Enumeration (Z0 ref_*)</text>
+  <text x="56" y="308" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="11.5">Closed code set shared across records</text>
+  <text x="56" y="328" fill="#3d3d3a" font-family="'JetBrains Mono', monospace" font-size="10.5">FIBO: discretion {SOLE,SHARED,NONE}</text>
+  <text x="56" y="346" fill="#3d3d3a" font-family="'JetBrains Mono', monospace" font-size="10.5">EHR:  svc_cd {1=OP, 2=IP, 3=ER}</text>
+  <text x="56" y="370" fill="#8f442d" font-family="'DM Sans', system-ui, sans-serif" font-size="11" font-weight="600">Signal: distinct &lt;= 50, non-PK domain codes</text>
+  <text x="56" y="388" fill="#8c2323" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5">Blocks super-hub contention (ONT-AP-002)</text>
+
+  <!-- Card 4: Relationship / Role Link -->
+  <rect x="316" y="266" width="256" height="140" rx="8" fill="#eef8f1" stroke="#5db872" stroke-width="1.5" />
+  <text x="328" y="288" fill="#1b5e2d" font-family="'DM Sans', system-ui, sans-serif" font-size="13" font-weight="700">Relationship / Role (lnk_*)</text>
+  <text x="328" y="308" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="11.5">Binds 2+ Concepts or isolates contextual roles</text>
+  <text x="328" y="328" fill="#3d3d3a" font-family="'JetBrains Mono', monospace" font-size="10.5">FIBO: SecurityHolding (Filer&lt;-&gt;Issuer)</text>
+  <text x="328" y="346" fill="#3d3d3a" font-family="'JetBrains Mono', monospace" font-size="10.5">EHR:  Attending vs Admitting Physician</text>
+  <text x="328" y="370" fill="#1b5e2d" font-family="'DM Sans', system-ui, sans-serif" font-size="11" font-weight="600">Signal: FK edge + unit-of-work cardinality</text>
+  <text x="328" y="388" fill="#57554f" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5">Same Party Hub; role_uri on Relationship</text>
+
+  <!-- Right panel: #269 4-Gate Enforcement -->
+  <rect x="608" y="74" width="324" height="348" rx="10" fill="#f5f0e8" stroke="#d5cdc2" stroke-width="1.2" />
+  <text x="624" y="98" fill="#145349" font-family="'JetBrains Mono', monospace" font-size="11" font-weight="700">2. #269 DATA-FIRST 4-GATE ENFORCEMENT</text>
+
+  <rect x="624" y="114" width="292" height="62" rx="6" fill="#ffffff" stroke="#5db8a6" />
+  <text x="634" y="134" fill="#145349" font-family="'JetBrains Mono', monospace" font-size="11" font-weight="700">Gate 1 · Tier-1 Data-First Stats</text>
+  <text x="634" y="152" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="11">Shape, cardinality &amp; PK overlap detect opaque</text>
+  <text x="634" y="167" fill="#3d3d3a" font-family="'JetBrains Mono', monospace" font-size="10.5">KUNNR / col_04 / svc_cd in {1,2,3}</text>
+
+  <line x1="770" y1="176" x2="770" y2="192" stroke="#145349" stroke-width="1.6" marker-end="url(#r-arr-teal)" />
+
+  <rect x="624" y="194" width="292" height="62" rx="6" fill="#ffffff" stroke="#e8a55a" />
+  <text x="634" y="214" fill="#8a5112" font-family="'JetBrains Mono', monospace" font-size="11" font-weight="700">Gate 2 · Tier-2 Identifier Tokens</text>
+  <text x="634" y="232" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="11">split_identifier_tokens() on clean column</text>
+  <text x="634" y="247" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="11">names acts only as secondary tie-breaker.</text>
+
+  <line x1="770" y1="256" x2="770" y2="272" stroke="#8f442d" stroke-width="1.6" marker-end="url(#r-arr)" />
+
+  <rect x="624" y="274" width="292" height="62" rx="6" fill="#fdf4f0" stroke="#cc785c" />
+  <text x="634" y="294" fill="#8f442d" font-family="'JetBrains Mono', monospace" font-size="11" font-weight="700">Gate 3 · Stage-2 / Mode-1 Sync Gate</text>
+  <text x="634" y="312" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="11">ONT-AP-001..003 checked before commit;</text>
+  <text x="634" y="327" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="11">stages fixes or signed --ontology-waivers.</text>
+
+  <line x1="770" y1="336" x2="770" y2="352" stroke="#8f442d" stroke-width="1.6" marker-end="url(#r-arr)" />
+
+  <rect x="624" y="354" width="292" height="54" rx="6" fill="#eef8f1" stroke="#5db872" />
+  <text x="634" y="374" fill="#1b5e2d" font-family="'JetBrains Mono', monospace" font-size="11" font-weight="700">Gate 4 · Stage-3 V6b Backstop</text>
+  <text x="634" y="392" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="11">Full ONT-AP-001..005 audit on Vault compile.</text>
+</svg>

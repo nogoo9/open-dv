@@ -1,6 +1,6 @@
 # Open-DV V2 CLI Reference
 
-> Generated from `schemas/v2/cli-spec.json` (`cli_version: 2.0.0`).
+> Generated from `schemas/v2/cli-spec.json` (`cli_version: 2.1.0`).
 
 ## Global Options
 
@@ -104,7 +104,7 @@ Statelessly profile sources, compute PK containment, and survey modeling hints.
 | `--max-questions` | `integer` | no | `5` | Max clarification survey questions (0 returns all remaining). |
 | `--questions-offset` | `integer` | no | `0` | Zero-based pagination offset for questions. |
 | `--sidecar` | `string` | no | — | Repeatable CSV/XLSX/Markdown data-dictionary sidecar path. |
-| `--include-catalog-comments` | `boolean` | no | `False` | Extract table/column comments from catalog or DDL metadata. |
+| `--include-catalog-comments` | `boolean` | no | `True` | Extract table/column comments from catalog or DDL metadata. |
 | `--out` | `path` | no | — | Write ProfileBundle JSON to file. |
 
 ### `opendv model run`
@@ -123,13 +123,14 @@ Mode-2 stateless managed CEGAR modeling run (with optional --guide and --profile
 
 ### `opendv model spec`
 
-Emit annotated DV2.0 schemas, constraints, modeling guide, and preferences.
+Emit annotated DV2.0 schemas, constraints, modeling guide, skill/topic, and preferences.
 
 - **Execution:** Local / In-process
 
 | Option | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
-| `--part` | `string` | no | `all` | all, schema, guide, or preferences. |
+| `--part` | `string` | no | `all` | all, schema, guide, preferences, or skill. |
+| `--topic` | `string` | no | — | Focused rule ID (e.g. DV-DYN-004), scenario (a-h), or reference name. |
 
 ### `opendv model verify`
 
@@ -144,6 +145,17 @@ Mode-1 zero-LLM deterministic verification (L1 + V1-V6 + tiered V6b).
 | `--profile` | `path` | no | — | Optional ProfileBundle JSON from `opendv model profile`. |
 | `--dry-run` | `boolean` | no | `False` | Validate schemas and PII tokenization without proving. |
 | `--out` | `path` | no | — | Write verification result JSON to file. |
+
+### `opendv ontology accountability`
+
+Inspect Stage 2 source-column mapping and exclusion accountability.
+
+- **HTTP Route:** `GET /api/v1/projects/{project_id}/ontology/accountability`
+
+| Option | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `--project` | `string` | yes | — | Project identifier. |
+| `--wave` | `string` | no | — | Target wave identifier. |
 
 ### `opendv ontology answer`
 
@@ -172,6 +184,8 @@ Commit validated Graph A YAML revision with optimistic concurrency guard.
 | `--rationale` | `string` | yes | — |  |
 | `--waive-quarantine` | `boolean` | no | `False` |  |
 | `--wave` | `string` | no | — | Target wave identifier. |
+| `--confirm-suggested-exclusions` | `boolean` | no | `False` | Confirm all suggested system column exclusions before committing. |
+| `--exclude-column` | `string` | no | — | Exclude column: <table_id>.<col_name>=<rationale> (>=15 chars). |
 
 ### `opendv ontology concepts list`
 
@@ -182,7 +196,7 @@ List paginated Graph A concepts or Extracted Evidence inbox.
 | Option | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
 | `--project` | `string` | yes | — | Project identifier. |
-| `--layer` | `string` | no | `committed` | committed or staged. |
+| `--layer` | `string` | no | `committed` | committed, staged, or all. |
 | `--q` | `string` | no | — | Search query. |
 | `--cluster` | `string` | no | — | Filter by domain cluster. |
 | `--source-origin` | `string` | no | — | structured, unstructured, or mixed. |
@@ -215,6 +229,7 @@ Start Step 4 ontology construction discovery run.
 | `--discovery-mode` | `string` | no | — | incremental_new, incremental_reverify, or full_rebuild. |
 | `--hint` | `string` | no | — | Optional steering hint. |
 | `--wave` | `string` | no | — | Target wave identifier. |
+| `--steward-control` | `string` | no | `structural` | Steward control level: structural, all, or off. |
 | `--wait` | `boolean` | no | `False` | Poll until run finishes or pauses. |
 
 ### `opendv ontology control`
@@ -232,6 +247,50 @@ Send live pause, hint, or raise-budget control signal to a Step 4 run.
 | `--extra-turns` | `integer` | no | — |  |
 | `--extra-tokens` | `integer` | no | — |  |
 | `--extra-timeout` | `integer` | no | — |  |
+
+### `opendv ontology docs read`
+
+Read bounded PII-safe blocks from a document section with Gate V4 citations.
+
+- **Execution:** Local / In-process
+
+| Option | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `--section` | `string` | yes | — | Section key returned by `opendv ontology docs sections`. |
+| `--doc` | `path` | no | — | Local document path (.pdf, .docx, .md, .txt). |
+| `--ir` | `path` | no | — | Cached ParsedDocumentIR JSON from `opendv parse extract`. |
+| `--approved-scan-pages` | `string` | no | — | Approved scanned pages ('<p1,p2>' or '<doc>:<p1,p2>'). |
+| `--limit` | `integer` | no | `16` | Maximum number of section blocks to return. |
+| `--cursor` | `string` | no | — | Zero-based offset cursor string (e.g., '0', '16'). |
+
+### `opendv ontology docs search`
+
+Search sanitized document blocks locally with Gate V4 span provenance.
+
+- **Execution:** Local / In-process
+
+| Option | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `--query` | `string` | yes | — | Plain-English search query across document blocks. |
+| `--doc` | `path` | no | — | Local document path (.pdf, .docx, .md, .txt). |
+| `--ir` | `path` | no | — | Cached ParsedDocumentIR JSON from `opendv parse extract`. |
+| `--approved-scan-pages` | `string` | no | — | Approved scanned pages ('<p1,p2>' or '<doc>:<p1,p2>'). |
+| `--limit` | `integer` | no | `8` | Maximum number of matching blocks to return. |
+| `--cursor` | `string` | no | — | Zero-based offset cursor string (e.g., '0', '8'). |
+
+### `opendv ontology docs sections`
+
+List PII-safe document sections from a local file or ParsedDocumentIR JSON.
+
+- **Execution:** Local / In-process
+
+| Option | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `--doc` | `path` | no | — | Local document path (.pdf, .docx, .md, .txt). |
+| `--ir` | `path` | no | — | Cached ParsedDocumentIR JSON from `opendv parse extract`. |
+| `--approved-scan-pages` | `string` | no | — | Approved scanned pages ('<p1,p2>' or '<doc>:<p1,p2>'). |
+| `--limit` | `integer` | no | `25` | Maximum number of sections to return. |
+| `--cursor` | `string` | no | — | Zero-based offset cursor string (e.g., '0', '25'). |
 
 ### `opendv ontology export`
 
@@ -309,34 +368,41 @@ Ground table columns or unstructured documents against FIBO Pack v2 or a YAML gl
 | `--mode` | `string` | no | — | Execution mode: agentic or deterministic_only. |
 | `--skip-reason` | `string` | no | — | Required rationale when --mode deterministic_only. |
 | `--doc` | `string` | no | — | Repeatable local document path (.pdf, .docx, .md, .txt) for document grounding. |
+| `--approved-scan-pages` | `string` | no | — | Repeatable approved scanned pages '<doc_id_or_filename>:<p1,p2>'. |
 | `--emit-rerank-packets` | `path` | no | — | Emit packed MultiTableRerankBatch JSON and exit without LLM calls. |
 | `--rerank-results` | `path` | no | — | Finalize Mode-1 grounding from RerankResultBundle JSON. |
+| `--query-terms` | `string` | no | — | Repeatable Mode-1 search terms appended to document retrieval anchors. |
 | `--out` | `path` | no | — | Write GroundingResponse JSON to file. |
 
 ### `opendv ontology project`
 
-Statelessly project GroundingResponse + ProfileBundle into GraphAOntology YAML.
+Statelessly project GroundingResponse / EnrichmentDeltaBatch to GraphAOntology YAML.
 
 - **Execution:** Local / In-process
 
 | Option | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
-| `--grounding` | `path` | yes | — | Path to GroundingResponse JSON file. |
 | `--profile` | `path` | yes | — | Path to ProfileBundle JSON from `opendv model profile`. |
+| `--grounding` | `path` | no | — | Optional path to GroundingResponse JSON file. |
 | `--existing-ontology` | `path` | no | — | Optional existing GraphAOntology YAML file. |
 | `--glossary` | `path` | no | — | Optional pinned glossary YAML file. |
 | `--fibo-pack` | `path` | no | — | Optional custom FIBO Pack v2 JSON file. |
+| `--doc` | `string` | no | — | Repeatable local document path (.pdf, .docx, .md, .txt) for citation checks. |
+| `--approved-scan-pages` | `string` | no | — | Repeatable approved scanned pages '<doc_id_or_filename>:<p1,p2>'. |
+| `--enrichment-deltas` | `path` | no | — | Path to EnrichmentDeltaBatch JSON file. |
+| `--steward-control` | `string` | no | `structural` | Steward control level: structural, all, or off. |
+| `--ontology-waivers` | `path` | no | — | YAML/JSON OntologyWaiverSpec mapping ({waivers: [...]}). |
 | `--out` | `path` | no | — | Write projected GraphAOntology YAML to file. |
 
 ### `opendv ontology spec`
 
-Emit Layer-1 glossary, work-packet, description, and containment JSON schemas.
+Emit Layer-1 glossary, work-packet, description, containment, and enrichment schemas.
 
 - **Execution:** Local / In-process
 
 | Option | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
-| `--part` | `string` | no | `all` | Spec subset: all, glossary, packets, descriptions, or containment. |
+| `--part` | `string` | no | `all` | Spec subset: all, glossary, packets, descriptions, containment, or enrichment. |
 
 ### `opendv ontology validate`
 
@@ -537,6 +603,7 @@ Atomically patch per-project execution, modeling, hints, proving, or glossary se
 | `--hints-text` | `string` | no | — | Inline business context hints text. |
 | `--proving-sample-rows` | `integer` | no | — | Proving sample row limit (1..5000). |
 | `--real-row-proving` | `boolean` | no | — | Toggle Step 2/3 real-row proving capture. |
+| `--auto-approve-ocr` | `boolean` | no | — | Auto-approve and run local Tesseract OCR for scanned pages. |
 
 ### `opendv project settings show`
 
@@ -715,6 +782,7 @@ Update workspace-level defaults with strict schema validation.
 | `--max-turns` | `integer` | no | — | Max agent turns per run (1..500). |
 | `--max-tokens` | `integer` | no | — | Max token budget per run (>= 1). |
 | `--timeout-seconds` | `integer` | no | — | Per-turn timeout in seconds (1..7200). |
+| `--stage1-max-concurrency` | `integer` | no | — | Stage 1 upload/OCR worker concurrency (1..8). |
 | `--model-override` | `string` | no | — | Set TARGET=MODEL override (repeatable). |
 | `--clear-model-override` | `string` | no | — | Clear TARGET model override (repeatable). |
 | `--clear` | `choice` | no | — | Clear nullable fields (repeatable). |
@@ -735,6 +803,25 @@ Approve or revoke SHA-256 hashes for `.opendv/agents/*/SKILL.md` overrides.
 | --- | --- | --- | --- | --- |
 | `--path` | `string` | yes | — | Workspace directory path to trust or revoke. |
 | `--revoke` | `boolean` | no | `False` | Revoke workspace trust via POST /api/v1/settings/trusted-workspaces/revoke. |
+
+### `opendv skills export`
+
+Export bundled public Agent Skills into a workspace or agent directory.
+
+- **Execution:** Local / In-process
+
+| Option | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `--skill` | `string` | no | — | Specific skill name(s) to export (repeatable). |
+| `--target` | `string` | no | `agents` | Destination layout: agents (.agents/skills), claude (.claude/skills), cursor. |
+| `--dir` | `path` | no | — | Explicit destination directory overriding --target. |
+| `--force` | `boolean` | no | `False` | Overwrite existing destination skill files. |
+
+### `opendv skills list`
+
+List bundled public Open-DV Agent Skills and their reference files.
+
+- **Execution:** Local / In-process
 
 ### `opendv source adapters`
 
@@ -773,7 +860,23 @@ Attach and profile a data/document source for a project.
 | `--secret-ref` | `string` | no | — | Secret key referenced by connector or MCP server. |
 | `--wave` | `string` | no | — | Target OPEN wave identifier. |
 | `--sidecar` | `string` | no | — | Repeatable CSV/XLSX/Markdown data-dictionary sidecar path. |
-| `--include-catalog-comments` | `boolean` | no | `False` | Extract table/column comments from catalog or DDL metadata. |
+| `--include-catalog-comments` | `boolean` | no | `True` | Extract table/column comments from catalog or DDL metadata. |
+
+### `opendv source catalog`
+
+List harmonized tables and documents in the Stage 1 evidence catalog.
+
+- **HTTP Route:** `GET /api/v1/projects/{project_id}/evidence/catalog`
+
+| Option | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `--project` | `string` | yes | — | Project identifier. |
+| `--kind` | `choice` | no | `all` | Filter catalog entries by kind (all, table, document). |
+| `--needs-ocr` | `boolean` | no | — | Filter documents needing OCR. |
+| `--source-id` | `string` | no | — | Filter entries by parent source ID. |
+| `--q` | `string` | no | — | Case-insensitive substring search across title/source. |
+| `--limit` | `integer` | no | `50` | Maximum catalog entries per page (1..200). |
+| `--offset` | `integer` | no | `0` | Zero-based pagination offset. |
 
 ### `opendv source detach`
 
@@ -798,6 +901,49 @@ Preview tables and redaction profile for a candidate source.
 | `--uri` | `string` | yes | — | Source URI or local path. |
 | `--options-json` | `string` | no | — | Connector options JSON object or file path. |
 | `--secret-ref` | `string` | no | — | Secret key referenced by connector or MCP server. |
+
+### `opendv source jobs cancel`
+
+Cancel an active queued or running Stage 1 job.
+
+- **HTTP Route:** `DELETE /api/v1/projects/{project_id}/stage1/jobs/{job_id}`
+
+| Option | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `--project` | `string` | yes | — | Project identifier. |
+| `--job` | `string` | yes | — | Stage 1 job identifier. |
+
+### `opendv source jobs dismiss`
+
+Dismiss a terminal Stage 1 job from the queue view.
+
+- **HTTP Route:** `DELETE /api/v1/projects/{project_id}/stage1/jobs/{job_id}`
+
+| Option | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `--project` | `string` | yes | — | Project identifier. |
+| `--job` | `string` | yes | — | Stage 1 job identifier. |
+
+### `opendv source jobs list`
+
+List active and recent terminal Stage 1 upload/OCR jobs for a project.
+
+- **HTTP Route:** `GET /api/v1/projects/{project_id}/stage1/jobs`
+
+| Option | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `--project` | `string` | yes | — | Project identifier. |
+
+### `opendv source jobs retry`
+
+Retry a failed server-owned Stage 1 OCR job.
+
+- **HTTP Route:** `POST /api/v1/projects/{project_id}/stage1/jobs/{job_id}/retry`
+
+| Option | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `--project` | `string` | yes | — | Project identifier. |
+| `--job` | `string` | yes | — | Stage 1 failed OCR job identifier. |
 
 ### `opendv source list`
 
@@ -904,7 +1050,7 @@ Re-verify and regenerate local storage artifacts against CertifiedVaultIR.
 
 ### `opendv vault build`
 
-Launch Step 6 Data Vault 2.0 synthesis (supports `--policy`, `--wave`, and `--seal`).
+Launch Step 6 Data Vault 2.0 synthesis (policy, wave, seal, no-interrupts).
 
 - **HTTP Route:** `POST /api/v1/projects/{project_id}/runs`
 
@@ -915,6 +1061,7 @@ Launch Step 6 Data Vault 2.0 synthesis (supports `--policy`, `--wave`, and `--se
 | `--wave` | `string` | no | — | Target wave identifier. |
 | `--seal` | `boolean` | no | `False` | Atomically seal target wave if CERTIFIED. |
 | `--wait` | `boolean` | no | `False` | Poll until run finishes or pauses. |
+| `--no-interrupts` | `boolean` | no | `False` | Downgrade synthesis and V7 interrupt questions to non-blocking advisories. |
 
 ### `opendv vault control`
 
@@ -931,6 +1078,62 @@ Send live pause, hint, accept-best, raise-budget, horizon-review, or revert cont
 | `--extra-turns` | `integer` | no | — |  |
 | `--extra-tokens` | `integer` | no | — |  |
 | `--extra-timeout` | `integer` | no | — |  |
+
+### `opendv vault decisions create`
+
+Create a durable manual Steward modeling decision.
+
+- **HTTP Route:** `POST /api/v1/projects/{project_id}/decisions`
+
+| Option | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `--project` | `string` | yes | — | Project identifier. |
+| `--title` | `string` | yes | — | Concise modeling decision title. |
+| `--direction` | `string` | yes | — | Binding modeling direction for synthesis. |
+| `--rationale` | `string` | no | — | Optional business rationale. |
+| `--risk-category` | `string` | no | `general` | Optional risk category tag. |
+| `--scope-entity` | `string` | no | — | Target Vault entity name (repeatable). |
+| `--scope-table` | `string` | no | — | Target source table ID (repeatable). |
+| `--scope-concept` | `string` | no | — | Target ontology concept name (repeatable). |
+
+### `opendv vault decisions list`
+
+List durable modeling decisions and prompt token-budget usage.
+
+- **HTTP Route:** `GET /api/v1/projects/{project_id}/decisions`
+
+| Option | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `--project` | `string` | yes | — | Project identifier. |
+| `--status` | `string` | no | — | Filter by ACTIVE, REVOKED, or SUPERSEDED. |
+| `--wave` | `string` | no | — | Filter by wave identifier. |
+
+### `opendv vault decisions revise`
+
+Revise an ACTIVE decision, superseding it with a new ACTIVE decision.
+
+- **HTTP Route:** `PATCH /api/v1/projects/{project_id}/decisions/{decision_id}`
+
+| Option | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `--decision-id` | `argument:string` | yes | — | Decision identifier to revise. |
+| `--project` | `string` | yes | — | Project identifier. |
+| `--direction` | `string` | yes | — | Updated binding modeling direction. |
+| `--rationale` | `string` | no | — | Updated business rationale. |
+| `--scope-entity` | `string` | no | — | Replacement Vault entity scope (repeatable). |
+| `--scope-table` | `string` | no | — | Replacement source table scope (repeatable). |
+| `--scope-concept` | `string` | no | — | Replacement concept scope (repeatable). |
+
+### `opendv vault decisions revoke`
+
+Revoke an ACTIVE project modeling decision.
+
+- **HTTP Route:** `PATCH /api/v1/projects/{project_id}/decisions/{decision_id}`
+
+| Option | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `--decision-id` | `argument:string` | yes | — | Decision identifier to revoke. |
+| `--project` | `string` | yes | — | Project identifier. |
 
 ### `opendv vault entities list`
 
@@ -1034,6 +1237,22 @@ Fetch persisted JSONL run observability events.
 | `--run` | `string` | no | — | Run id (defaults to latest). |
 | `--since-seq` | `integer` | no | `0` |  |
 | `--limit` | `integer` | no | — |  |
+
+### `opendv vault preview`
+
+Inspect read-only live draft preview for an active or paused Step 6 run.
+
+- **HTTP Route:** `GET /api/v1/projects/{project_id}/runs/{rid}/preview`
+
+| Option | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `--project` | `string` | yes | — | Project identifier. |
+| `--run` | `string` | yes | — | Step 6 run identifier. |
+| `--zone` | `string` | no | — | Zone Z0..Z4 filter. |
+| `--q` | `string` | no | — | Search query. |
+| `--limit` | `integer` | no | `50` | Page size (1..200). |
+| `--offset` | `integer` | no | `0` | Pagination offset. |
+| `--focus-entity` | `string` | no | — | Focus entity name for lineage slice. |
 
 ### `opendv vault sample-proof`
 

@@ -6,6 +6,7 @@ from collections.abc import Mapping, Sequence
 from collections.abc import Set as AbstractSet
 from typing import Any, Literal
 
+from opendv.grounding.kernel.pii_core import detect_pii_in_value
 from opendv.grounding.providers.fibo.loader import FiboPackQueryAdapter
 from opendv.grounding.spi import KnowledgeSource
 from opendv.models.errors import ErrorCode, OpenDVError
@@ -21,18 +22,28 @@ from opendv.models.ontology_deltas import (
     HUMAN_ONLY_OPS,
     SERVER_ONLY_OPS,
     OntologyDelta,
+    UpdateAttributeMetadata,
+    is_agent_op_permitted,
 )
 from opendv.models.project import EvolutionLockSpec
 from opendv.models.sources import DocumentMap, SourceProfile
 from opendv.service.citations import ensure_no_redacted_placeholder
 from opendv.service.workflows._ontology_grounding import (
     GROUNDING_MIN_CONFIDENCE,
+    apply_add_source_citation,
+    apply_update_attribute_metadata,
+    check_sat_and_pii_lock_diff,
     is_auto_generated_description,
     rescore_concept,
     rescore_mapping,
 )
+from opendv.service.workflows._ontology_grounding import (
+    is_attribute_sat_locked as is_attribute_sat_locked,
+)
 from opendv.service.workflows._ontology_human_ops import (
+    apply_add_table_binding,
     apply_human_delta_op,
+    check_attr_description_safe,
     is_concept_locked,
     locked_hub_keys,
     locked_link_keys,
@@ -40,6 +51,51 @@ from opendv.service.workflows._ontology_human_ops import (
     require_enum,
 )
 from opendv.service.workflows._receipt_verification import verify_grounding_receipt_binding
+
+ATTR_METADATA_FIELDS: tuple[str, ...] = (
+    "logical_type",
+    "sql_type_hint",
+    "nullable",
+    "is_business_key",
+    "is_pii",
+    "pii_category",
+    "enum_uri",
+    "standard_property_uri",
+    "description",
+)
+
+_ADDITIVE_OP_ORDER: dict[str, int] = {
+    "AddConcept": 0,
+    "AddEnumeration": 1,
+    "AddEnumerationCode": 2,
+    "AddAttribute": 3,
+    "AddTableBinding": 4,
+    "SetParentConcept": 5,
+    "SetDescription": 5,
+    "AddSynonym": 5,
+    "AddExternalMapping": 5,
+    "AddSourceCitation": 5,
+    "AddMcpEvidence": 5,
+    "SetConceptKeyAuthority": 5,
+    "AddKeyAuthorityPattern": 5,
+    "SetConceptGovernanceTags": 5,
+    "UpdateAttributeMetadata": 5,
+    "AddRelationship": 6,
+}
+
+
+def sort_additive_deltas(ops: Sequence[OntologyDelta]) -> list[OntologyDelta]:
+    """Return additive delta ops in deterministic topological dependency order."""
+    return sorted(ops, key=lambda op: _ADDITIVE_OP_ORDER.get(op.op_type, 7))
+
+
+def extract_attr_metadata_patch(op: UpdateAttributeMetadata) -> dict[str, Any]:
+    """Extract non-None attribute metadata patch fields from an UpdateAttributeMetadata op."""
+    return {
+        fld: val
+        for fld in ATTR_METADATA_FIELDS
+        if (val := getattr(op, fld)) is not None
+    }
 
 
 def check_evolution_locks_diff(
@@ -79,6 +135,9 @@ def check_evolution_locks_diff(
                 f"Cannot remove locked business-key attributes on '{old.concept_uri}'.",
                 error_code=ErrorCode.ONT_EVO_CONTRACT_VIOLATION,
             )
+    for old in base.concepts:
+        if (new := cand_by_uri.get(old.concept_uri)) is not None:
+            check_sat_and_pii_lock_diff(old, new, locks)
     cand_rels = {r.relationship_uri: r for r in candidate.relationships}
     for rel in base.relationships:
         is_locked = rel.relationship_uri in locked_links or rel.target_link in locked_links
@@ -118,6 +177,7 @@ def _apply_additive_op(
     rels: dict[str, OntologyRelationship],
     enums: dict[str, OntologyEnumeration],
     actor: Literal["human", "agent"],
+    locks: Sequence[EvolutionLockSpec],
     locked_hubs: set[str],
     locked_links: set[str],
     bm25: KnowledgeSource | FiboPackQueryAdapter,
@@ -127,6 +187,12 @@ def _apply_additive_op(
             raise OpenDVError(
                 f"Concept '{op.concept_uri}' already exists.",
                 error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
+            )
+        for attr in op.attributes:
+            check_attr_description_safe(
+                attr.description,
+                context=f"Concept '{op.concept_uri}' attribute '{attr.name}' description",
+                detector=detect_pii_in_value,
             )
         new_c = CanonicalBusinessConcept(
             concept_uri=op.concept_uri,
@@ -153,6 +219,11 @@ def _apply_additive_op(
                 f"Attribute '{op.attribute.name}' already exists on '{op.concept_uri}'.",
                 error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
             )
+        check_attr_description_safe(
+            op.attribute.description,
+            context=f"Concept '{op.concept_uri}' attribute '{op.attribute.name}' description",
+            detector=detect_pii_in_value,
+        )
         concepts[op.concept_uri] = c.model_copy(
             update={"attributes": [*c.attributes, op.attribute]}
         )
@@ -264,45 +335,18 @@ def _apply_additive_op(
                 }
             )
     elif op.op_type == "UpdateAttributeMetadata":
-        c = require_concept(concepts, op.concept_uri)
-        updated_attrs = []
-        found = False
-        for attr in c.attributes:
-            if attr.name == op.attribute_name:
-                found = True
-                patch: dict[str, Any] = {}
-                for fld in (
-                    "logical_type",
-                    "sql_type_hint",
-                    "nullable",
-                    "is_business_key",
-                    "is_pii",
-                    "pii_category",
-                    "enum_uri",
-                    "standard_property_uri",
-                ):
-                    val = getattr(op, fld)
-                    if val is not None:
-                        patch[fld] = val
-                updated_attrs.append(attr.model_copy(update=patch))
-            else:
-                updated_attrs.append(attr)
-        if not found:
-            raise OpenDVError(
-                f"Attribute '{op.attribute_name}' not found on '{op.concept_uri}'.",
-                error_code=ErrorCode.RESOURCE_NOT_FOUND,
-            )
-        concepts[op.concept_uri] = c.model_copy(update={"attributes": updated_attrs})
+        check_attr_description_safe(
+            op.description,
+            context=f"Concept '{op.concept_uri}' attribute '{op.attribute_name}' description",
+            detector=detect_pii_in_value,
+        )
+        concepts[op.concept_uri] = apply_update_attribute_metadata(
+            require_concept(concepts, op.concept_uri), op, actor=actor, locks=locks
+        )
     elif op.op_type == "AddTableBinding":
-        c = require_concept(concepts, op.concept_uri)
-        concepts[op.concept_uri] = c.model_copy(
-            update={"table_bindings": [*c.table_bindings, op.binding]}
-        )
+        apply_add_table_binding(concepts, op)
     elif op.op_type == "AddSourceCitation":
-        c = require_concept(concepts, op.concept_uri)
-        concepts[op.concept_uri] = c.model_copy(
-            update={"source_citations": [*c.source_citations, op.citation]}
-        )
+        apply_add_source_citation(op, concepts=concepts, rels=rels, enums=enums)
     elif op.op_type == "AddMcpEvidence":
         c = require_concept(concepts, op.concept_uri)
         concepts[op.concept_uri] = c.model_copy(
@@ -336,47 +380,62 @@ def compile_and_apply_deltas(
     enums: dict[str, OntologyEnumeration] = {e.enum_uri: e for e in base.enumerations}
     namespace = base.domain_namespace
 
-    for op in operations:
+    for op_index, op in enumerate(operations):
         op_type = op.op_type
         if op_type in SERVER_ONLY_OPS:
             raise OpenDVError(
+                f"[op_index={op_index}, op_type={op_type}] "
                 f"Client-submitted '{op_type}' is server-only and forbidden.",
                 error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
             )
-        if actor == "agent" and op_type in HUMAN_ONLY_OPS:
+        if actor == "agent" and op_type in HUMAN_ONLY_OPS and not is_agent_op_permitted(op_type):
             raise OpenDVError(
                 f"Agent actor cannot execute human-only delta '{op_type}'.",
                 error_code=ErrorCode.ONT_EVO_CONTRACT_VIOLATION,
             )
-        if op_type in AGENT_ADDITIVE_OPS:
-            _apply_additive_op(
-                op,
-                concepts=concepts,
-                rels=rels,
-                enums=enums,
-                actor=actor,
-                locked_hubs=locked_hubs,
-                locked_links=locked_links,
-                bm25=bm25,
-            )
-        elif op_type in HUMAN_ONLY_OPS:
-            namespace = apply_human_delta_op(
-                op,
-                concepts=concepts,
-                rels=rels,
-                enums=enums,
-                namespace=namespace,
-                locks=locks,
-                locked_hubs=locked_hubs,
-                locked_links=locked_links,
-                bm25=bm25,
-                receipts_by_id=receipts_by_id,
-            )
-        else:
-            raise OpenDVError(
-                f"Unknown ontology delta op_type '{op_type}'.",
-                error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
-            )
+        try:
+            if op_type in AGENT_ADDITIVE_OPS:
+                _apply_additive_op(
+                    op,
+                    concepts=concepts,
+                    rels=rels,
+                    enums=enums,
+                    actor=actor,
+                    locks=locks,
+                    locked_hubs=locked_hubs,
+                    locked_links=locked_links,
+                    bm25=bm25,
+                )
+            elif op_type in HUMAN_ONLY_OPS:
+                namespace = apply_human_delta_op(
+                    op,
+                    concepts=concepts,
+                    rels=rels,
+                    enums=enums,
+                    namespace=namespace,
+                    locks=locks,
+                    locked_hubs=locked_hubs,
+                    locked_links=locked_links,
+                    bm25=bm25,
+                    receipts_by_id=receipts_by_id,
+                    actor=actor,
+                )
+            else:
+                raise OpenDVError(
+                    f"Unknown ontology delta op_type '{op_type}'.",
+                    error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
+                )
+        except OpenDVError as exc:
+            if exc.error_code in (
+                ErrorCode.SYNTAX_INVALID_ARGUMENT,
+                ErrorCode.RESOURCE_NOT_FOUND,
+            ) and f"op_index={op_index}" not in exc.message:
+                raise OpenDVError(
+                    f"[op_index={op_index}, op_type={op_type}] {exc.message}",
+                    error_code=exc.error_code,
+                    run_id=exc.run_id,
+                ) from exc
+            raise
 
     candidate = GraphAOntology(
         ontology_version=base.ontology_version,
@@ -384,6 +443,7 @@ def compile_and_apply_deltas(
         concepts=list(concepts.values()),
         relationships=list(rels.values()),
         enumerations=list(enums.values()),
+        column_exclusions=list(base.column_exclusions),
     )
     table_fp_map = {t.table_id: p.schema_fingerprint for p in profiles for t in p.tables}
     base_by_uri = {c.concept_uri: c for c in base.concepts}
@@ -410,12 +470,12 @@ def index_existing_ontology_for_projection(
     g: GraphAOntology, locks: Sequence[EvolutionLockSpec], slug_fn: Any,
 ) -> tuple[
     dict[str, str], dict[str, str], dict[str, str], dict[str, str], dict[str, set[str]],
-    set[tuple[str, str, str, str]], dict[str, set[str]], dict[str, str], set[str],
+    set[tuple[str, str, str, str, str | None]], dict[str, set[str]], dict[str, str], set[str],
     dict[str, list[str]], dict[str, dict[str, str | list[str]]], dict[str, set[str]], set[str],
 ]:
     """Pre-index existing GraphAOntology and evolution locks for 4-step projection."""
     cn, pby, s2u, n2u, ats, tgs, cns = {}, {}, {}, {}, {}, {}, {}
-    bds: set[tuple[str, str, str, str]] = set()
+    bds: set[tuple[str, str, str, str, str | None]] = set()
     for c in g.concepts:
         u = c.concept_uri
         cn[u], n2u[slug_fn(c.concept_name)] = c.concept_name, u
@@ -423,7 +483,9 @@ def index_existing_ontology_for_projection(
         tgs[u], cns[u] = list(c.governance_tags), dict(c.governance_constraints)
         if isinstance(pb := c.governance_constraints.get("played_by_uri"), str):
             pby[pb] = u
-        bds.update((u, b.source_id, b.table_id, b.col_name) for b in c.table_bindings)
+        bds.update(
+            (u, b.source_id, b.table_id, b.col_name, b.attribute_name) for b in c.table_bindings
+        )
         for m in c.external_mappings:
             if (
                 m.mapping_type in {"skos:exactMatch", "skos:closeMatch"}

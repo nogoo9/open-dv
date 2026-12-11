@@ -2,12 +2,17 @@
 
 from __future__ import annotations
 
+import json
 import re
 from collections import Counter
-from collections.abc import Iterable, Sequence
+from collections.abc import Collection, Iterable, Sequence
 from typing import Any
 
 import opendv.models as m
+from opendv.modeling.token_utils import count_tokens
+from opendv.models.pii_tokenizer import strip_pii_spans
+
+MAX_ATTR_DESCRIPTION_TOKENS = 4_000
 
 CompactColumnTuple = tuple[str, str, str, int | None, str | None, float, str | None]
 _MAS_RE = re.compile(r"(?i)(?:_seq|_line|_item|_ord|_idx|status|state|type)$")
@@ -132,25 +137,181 @@ def scan_fragility_surface(
     })
 
 
-def _compact_ont(ont: m.GraphAOntology | None, codes: int = 12) -> dict[str, Any]:
+def _partition_concept_bindings(
+    concept: m.CanonicalBusinessConcept,
+) -> tuple[list[str], dict[str, list[str]]]:
+    bk_attr_names = {a.name for a in concept.attributes if a.is_business_key}
+    bk_seen: dict[str, None] = {}
+    attr_by_table: dict[str, dict[str, None]] = {}
+    for binding in concept.table_bindings:
+        if binding.attribute_name is None or binding.attribute_name in bk_attr_names:
+            bk_seen[f"{binding.table_id}.{binding.col_name}"] = None
+        else:
+            label = (
+                binding.col_name
+                if binding.col_name == binding.attribute_name
+                else f"{binding.col_name}:{binding.attribute_name}"
+            )
+            attr_by_table.setdefault(binding.table_id, {})[label] = None
+    return list(bk_seen.keys()), {tid: list(cols.keys()) for tid, cols in attr_by_table.items()}
+
+
+def _select_budgeted_attr_descriptions(
+    concepts: Sequence[m.CanonicalBusinessConcept],
+    *,
+    budget_tokens: int = MAX_ATTR_DESCRIPTION_TOKENS,
+) -> list[dict[str, str]]:
+    per_concept: list[dict[str, str]] = [{} for _ in concepts]
+    candidates: list[tuple[tuple[int, int, int, int], int, str, str]] = []
+    for c_idx, concept in enumerate(concepts):
+        for a_idx, attr in enumerate(concept.attributes):
+            desc = " ".join(strip_pii_spans(attr.description or "").split())
+            if not desc:
+                continue
+            priority = (
+                0 if attr.is_business_key else 1,
+                0 if attr.standard_property_uri is None else 1,
+                c_idx,
+                a_idx,
+            )
+            candidates.append((priority, c_idx, attr.name, desc))
+    candidates.sort(key=lambda item: item[0])
+    used_tokens = 0
+    for _, c_idx, attr_name, desc in candidates:
+        item_tokens = count_tokens(json.dumps({attr_name: desc}, separators=(",", ":")))
+        if used_tokens + item_tokens > budget_tokens:
+            continue
+        per_concept[c_idx][attr_name] = desc
+        used_tokens += item_tokens
+    return per_concept
+
+
+def _clean_desc(text: str | None, limit: int) -> str:
+    return strip_pii_spans(text).strip()[:limit].rstrip() if text else ""
+
+
+def _proj_attr(a: m.ConceptAttribute, *, compact: bool) -> dict[str, Any]:
+    out: dict[str, Any] = {
+        "name": a.name,
+        "logical_type": _j(a.logical_type),
+        "is_business_key": a.is_business_key,
+        "is_pii": a.is_pii,
+        "pii_category": a.pii_category,
+        "enum_uri": a.enum_uri,
+    }
+    if not compact:
+        out["description"] = _clean_desc(a.description, 100)
+        out["synonyms"] = list(a.synonyms[:3])
+    return out
+
+
+def _proj_rel(r: m.OntologyRelationship, *, compact: bool) -> dict[str, Any]:
+    out: dict[str, Any] = {
+        "relationship_uri": r.relationship_uri,
+        "relationship_name": r.relationship_name,
+        "source_concept_uri": r.source_concept_uri,
+        "target_concept_uri": r.target_concept_uri,
+        "cardinality": r.cardinality,
+        "target_link": r.target_link,
+        "grain_semantics": r.grain_semantics,
+        "standard_property_uri": r.standard_property_uri,
+        "role_uri": r.role_uri,
+        "played_by_uri": r.played_by_uri,
+        "source_table_id": r.source_table_id,
+        "source_col_name": r.source_col_name,
+        "target_col_name": r.target_col_name,
+        "source_anchor_col_name": r.source_anchor_col_name,
+        "source_col_names": list(r.source_col_names),
+        "target_col_names": list(r.target_col_names),
+        "source_anchor_col_names": list(r.source_anchor_col_names),
+        "link_attributes": [_proj_attr(a, compact=compact) for a in r.link_attributes],
+    }
+    if not compact:
+        out["description"] = _clean_desc(r.description, 160)
+    return out
+
+
+def _proj_concept(
+    c: m.CanonicalBusinessConcept,
+    *,
+    compact: bool,
+    attr_descriptions: dict[str, str] | None = None,
+) -> dict[str, Any]:
+    bk_bindings, attr_bindings = _partition_concept_bindings(c)
+    out: dict[str, Any] = {
+        "name": c.concept_name,
+        "uri": c.concept_uri,
+        "tier": c.key_authority_tier,
+        "bkcc": c.bkcc_default,
+        "synonyms": list(c.synonyms[:5]),
+        "bindings": bk_bindings,
+        "bk_bindings": bk_bindings,
+        "attr_bindings": attr_bindings,
+        "key_authority_patterns": _jl(c.key_authority_patterns),
+        "governance_tags": list(c.governance_tags),
+        "governance_constraints": {
+            k: (list(v) if isinstance(v, list) else v)
+            for k, v in c.governance_constraints.items()
+        },
+        "attributes": [
+            _proj_attr(a, compact=compact)
+            for a in c.attributes
+            if (
+                a.is_business_key
+                or a.is_pii
+                or a.enum_uri is not None
+                or bool(a.description)
+                or bool(a.synonyms)
+            )
+        ],
+    }
+    if not compact:
+        out["description"] = _clean_desc(c.description, 160)
+        out["attr_descriptions"] = dict(attr_descriptions or {})
+    return out
+
+
+def _compact_ont(
+    ont: m.GraphAOntology | None,
+    codes: int = 12,
+    *,
+    active_table_ids: Collection[str] | None = None,
+    compact: bool = False,
+    max_attr_desc_tokens: int = MAX_ATTR_DESCRIPTION_TOKENS,
+) -> dict[str, Any]:
     if ont is None:
         return {"concepts": [], "relationships": [], "enumerations": []}
+    if active_table_ids is not None:
+        active_ids = set(active_table_ids)
+        bound_uris = {
+            c.concept_uri
+            for c in ont.concepts
+            if any(tb.table_id in active_ids for tb in c.table_bindings)
+        }
+        rels = [
+            r
+            for r in ont.relationships
+            if r.source_concept_uri in bound_uris or r.target_concept_uri in bound_uris
+        ]
+        scoped_uris = bound_uris | {
+            u for r in rels for u in (r.source_concept_uri, r.target_concept_uri)
+        }
+        concepts = [c for c in ont.concepts if c.concept_uri in scoped_uris]
+    else:
+        concepts = list(ont.concepts)
+        rels = list(ont.relationships)
+    desc_map = (
+        [{} for _ in concepts]
+        if compact
+        else _select_budgeted_attr_descriptions(concepts, budget_tokens=max_attr_desc_tokens)
+    )
     return {
         "ontology_version": ont.ontology_version,
         "concepts": [
-            {
-                "name": c.concept_name,
-                "uri": c.concept_uri,
-                "tier": c.key_authority_tier,
-                "bkcc": c.bkcc_default,
-                "synonyms": c.synonyms[:5],
-                "bindings": list(
-                    dict.fromkeys(f"{b.table_id}.{b.col_name}" for b in c.table_bindings)
-                ),
-            }
-            for c in ont.concepts
+            _proj_concept(c, compact=compact, attr_descriptions=desc_map[idx])
+            for idx, c in enumerate(concepts)
         ],
-        "relationships": _jl(ont.relationships),
+        "relationships": [_proj_rel(r, compact=compact) for r in rels],
         "enumerations": [
             {
                 "name": e.enumeration_name,

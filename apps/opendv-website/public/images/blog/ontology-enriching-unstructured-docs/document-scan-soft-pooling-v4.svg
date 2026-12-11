@@ -1,0 +1,99 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="450" viewBox="0 0 960 450" role="img" aria-labelledby="docscan-title docscan-desc">
+  <title id="docscan-title">Structured-Anchored Unstructured Enrichment and Unified Gate V4</title>
+  <desc id="docscan-desc">Pipeline from ParsedDocumentIR and local OCR through DocumentBlockIndex, ClusterAnchorInventory, soft pooling, browse_documents, and Gate V4 verification.</desc>
+  <defs>
+    <marker id="ds-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#8f442d" />
+    </marker>
+    <marker id="ds-teal" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#145349" />
+    </marker>
+  </defs>
+
+  <rect x="0" y="0" width="960" height="450" rx="14" fill="#faf9f5" stroke="#e6dfd8" stroke-width="1.5" />
+  <text x="28" y="34" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="16" font-weight="700">Part 3 · Structured-Anchored Document Scan, Soft Pooling &amp; Unified Gate V4</text>
+  <text x="28" y="54" fill="#57554f" font-family="'DM Sans', system-ui, sans-serif" font-size="12">Stop scanning entire PDFs blindly: index safe local blocks, score them against table anchors, and verify every quote through Gate V4.</text>
+
+  <!-- Step 1: Parse + Redact -->
+  <rect x="28" y="76" width="214" height="346" rx="10" fill="#f5f0e8" stroke="#d5cdc2" stroke-width="1.2" />
+  <text x="42" y="100" fill="#8f442d" font-family="'JetBrains Mono', monospace" font-size="11" font-weight="700">1. PARSE &amp; REDACT</text>
+
+  <rect x="42" y="114" width="186" height="100" rx="6" fill="#ffffff" stroke="#cc785c" />
+  <text x="52" y="134" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="12" font-weight="700">ParsedDocumentIR</text>
+  <text x="52" y="152" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="11">PDF (liteparse), DOCX, MD</text>
+  <text x="52" y="168" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="11">Local Tesseract OcrReceipt</text>
+  <text x="52" y="186" fill="#57554f" font-family="'JetBrains Mono', monospace" font-size="10">PageSlice offsets pinned</text>
+
+  <rect x="42" y="226" width="186" height="180" rx="6" fill="#fdf4f0" stroke="#cc785c" />
+  <text x="52" y="246" fill="#8f442d" font-family="'DM Sans', system-ui, sans-serif" font-size="12" font-weight="700">Deterministic Filters</text>
+  <text x="52" y="266" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="11">• Repeating header/footer</text>
+  <text x="52" y="284" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="11">• ISO-7064 Mod-97 IBAN</text>
+  <text x="52" y="302" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="11">• Chat speaker splits:</text>
+  <text x="52" y="318" fill="#57554f" font-family="'JetBrains Mono', monospace" font-size="9.5">  From: Dr. Lee &lt;...&gt; -</text>
+  <text x="52" y="338" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="11">• Heading-less windows</text>
+  <text x="52" y="358" fill="#8c2323" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5">Rejects 0-consent scan pages</text>
+
+  <line x1="242" y1="248" x2="266" y2="248" stroke="#8f442d" stroke-width="1.8" marker-end="url(#ds-arr)" />
+
+  <!-- Step 2: Anchor + Soft Pooling -->
+  <rect x="270" y="76" width="234" height="346" rx="10" fill="#f5f0e8" stroke="#d5cdc2" stroke-width="1.2" />
+  <text x="284" y="100" fill="#145349" font-family="'JetBrains Mono', monospace" font-size="11" font-weight="700">2. ANCHORS + SOFT POOLING</text>
+
+  <rect x="284" y="114" width="206" height="118" rx="6" fill="#eef8f5" stroke="#5db8a6" />
+  <text x="294" y="134" fill="#145349" font-family="'DM Sans', system-ui, sans-serif" font-size="12" font-weight="700">ClusterAnchorInventory</text>
+  <text x="294" y="152" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="11">Carries BlindSpotSignal items:</text>
+  <text x="294" y="168" fill="#3d3d3a" font-family="'JetBrains Mono', monospace" font-size="10">cryptic_unmapped (col_04)</text>
+  <text x="294" y="184" fill="#3d3d3a" font-family="'JetBrains Mono', monospace" font-size="10">coded_column (svc_cd 1/2/3)</text>
+  <text x="294" y="200" fill="#3d3d3a" font-family="'JetBrains Mono', monospace" font-size="10">wide_table, competing_bks</text>
+  <text x="294" y="218" fill="#57554f" font-family="'DM Sans', system-ui, sans-serif" font-size="10">+ Non-PII safe_enum_literals</text>
+
+  <rect x="284" y="244" width="206" height="162" rx="6" fill="#ffffff" stroke="#e8a55a" />
+  <text x="294" y="264" fill="#8a5112" font-family="'DM Sans', system-ui, sans-serif" font-size="12" font-weight="700">Soft Block Pooling</text>
+  <text x="294" y="284" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="11">Knowledge-First Precedence</text>
+  <text x="294" y="302" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="11">• direct_pool (cluster match)</text>
+  <text x="294" y="320" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="11">• cross_cutting_blocks</text>
+  <text x="294" y="338" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="11">• lexical_fallback</text>
+  <text x="294" y="362" fill="#57554f" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5">Hoists multi-cluster policy</text>
+  <text x="294" y="378" fill="#57554f" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5">blocks instead of hard-siloing.</text>
+
+  <line x1="504" y1="248" x2="528" y2="248" stroke="#145349" stroke-width="1.8" marker-end="url(#ds-teal)" />
+
+  <!-- Step 3: Bounded Agent + Mode-1 -->
+  <rect x="532" y="76" width="198" height="346" rx="10" fill="#f5f0e8" stroke="#d5cdc2" stroke-width="1.2" />
+  <text x="546" y="100" fill="#8f442d" font-family="'JetBrains Mono', monospace" font-size="11" font-weight="700">3. BOUNDED EGRESS</text>
+
+  <rect x="546" y="114" width="170" height="136" rx="6" fill="#ffffff" stroke="#e8a55a" />
+  <text x="556" y="134" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="12" font-weight="700">Structured Packet</text>
+  <text x="556" y="152" fill="#3d3d3a" font-family="'JetBrains Mono', monospace" font-size="10.5">&lt;= 48 KiB envelope</text>
+  <text x="556" y="170" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="11">Mode 2: browse_documents</text>
+  <text x="556" y="186" fill="#57554f" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5">capped at &lt;= 4 calls</text>
+  <text x="556" y="206" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="11">Non-MCP agy: atomic</text>
+  <text x="556" y="222" fill="#57554f" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5">post_pin_digest handoff</text>
+
+  <rect x="546" y="262" width="170" height="144" rx="6" fill="#ffffff" stroke="#d5cdc2" />
+  <text x="556" y="282" fill="#145349" font-family="'DM Sans', system-ui, sans-serif" font-size="12" font-weight="700">Mode-1 Offline CLI</text>
+  <text x="556" y="302" fill="#3d3d3a" font-family="'JetBrains Mono', monospace" font-size="10">ontology docs sections</text>
+  <text x="556" y="318" fill="#3d3d3a" font-family="'JetBrains Mono', monospace" font-size="10">ontology docs search</text>
+  <text x="556" y="334" fill="#3d3d3a" font-family="'JetBrains Mono', monospace" font-size="10">ontology docs read</text>
+  <text x="556" y="356" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="11">Plus --profile --doc</text>
+  <text x="556" y="372" fill="#57554f" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5">emits enrichment_packets.</text>
+
+  <line x1="730" y1="248" x2="754" y2="248" stroke="#8f442d" stroke-width="1.8" marker-end="url(#ds-arr)" />
+
+  <!-- Step 4: Unified Gate V4 -->
+  <rect x="758" y="76" width="174" height="346" rx="10" fill="#eef8f1" stroke="#5db872" stroke-width="1.5" />
+  <text x="772" y="100" fill="#1b5e2d" font-family="'JetBrains Mono', monospace" font-size="11" font-weight="700">4. UNIFIED GATE V4</text>
+
+  <rect x="772" y="114" width="146" height="292" rx="6" fill="#ffffff" stroke="#5db872" />
+  <text x="782" y="134" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="12" font-weight="700">_citation_verify.py</text>
+  <text x="782" y="158" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="11">• Canonical SHA-256</text>
+  <text x="782" y="174" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="11">  verbatim quote check</text>
+  <text x="782" y="198" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="11">• PDF newline/hyphen</text>
+  <text x="782" y="214" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="11">  snap-back spans</text>
+  <text x="782" y="238" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="11">• 1-char enum guard:</text>
+  <text x="782" y="254" fill="#57554f" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5">  contextual tokens</text>
+  <text x="782" y="278" fill="#8c2323" font-family="'DM Sans', system-ui, sans-serif" font-size="11">• Blocks &lt;MASKED_PII&gt;</text>
+  <text x="782" y="294" fill="#8c2323" font-family="'DM Sans', system-ui, sans-serif" font-size="11">  or unapproved OCR</text>
+  <text x="782" y="324" fill="#1b5e2d" font-family="'DM Sans', system-ui, sans-serif" font-size="11" font-weight="600">Shared identically by</text>
+  <text x="782" y="340" fill="#1b5e2d" font-family="'DM Sans', system-ui, sans-serif" font-size="11" font-weight="600">Mode 1, Stage 2 &amp; V4.</text>
+</svg>

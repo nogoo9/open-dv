@@ -2,7 +2,7 @@
 
 Open-DV V2 pairs bounded AI agents with deterministic compilers to build, verify, and evolve Data Vault 2.0 warehouses. Agents propose business semantics and declarative plans from redacted metadata, while Python verifiers and an in-memory DuckDB sandbox prove every rule before emitting SQL, dbt, or Apache Iceberg definitions.
 
-> Architecture Specification · Version 2.0 · Apache-2.0 License · Audience: Data Platform Architects, Analytics Engineers, AI Infrastructure Engineers, and Compliance Officers
+> Architecture Specification · Version 2.1.0 · Apache-2.0 License · Audience: Data Platform Architects, Analytics Engineers, AI Infrastructure Engineers, and Compliance Officers
 
 ## Executive Summary
 
@@ -114,7 +114,7 @@ Every backend package under `src/opendv/` obeys a strict downward dependency DAG
 | Layer 2 · Domain Engines | `project/`, `grounding/`, `sources/`, `parsing/`, `verifier/`, `storage/` | SQLite WAL stores, FIBO and Glossary SPI, 6 source adapters, document parsing, `L1` and `V1–V6b` gates, SQLGlot emitters, and `:memory:` DuckDB prover. |
 | Layer 3 · AI Orchestration | `agents/`, `modeling/` | Harness adapters (`agy`, `claude-cli`, `claude`, `gemini`), `Budget Meter`, read-only scouts, CEGAR loop, sharding, and `V7`/`V8` critics. |
 | Layer 4 · Workflow Facade | `service/` | Unified `OpenDVService`, CAS concurrency, `FreshnessEnvelope`, `.opendv.zip` v2 bundles, OS keyring secrets, paginated visibility endpoints, and SSE streams. |
-| Layer 5 · Thin Transports | `api/`, `cli/` | Loopback FastAPI + SSE server (`:8420`), 84-subcommand `opendv` CLI (`cli-spec.json`), and 37-tool `stdio` MCP server (`opendv mcp serve`). |
+| Layer 5 · Thin Transports | `api/`, `cli/` | Loopback FastAPI + SSE server (`:8420`), 100-subcommand `opendv` CLI (`cli-spec.json`), and 37-tool `stdio` MCP server (`opendv mcp serve`). |
 
 ## 2. Three-Tier Key Authority & BKCC Resolution
 
@@ -136,7 +136,7 @@ Open-DV matches tables and documents to business meanings across three modes bac
 - **Enterprise glossary.** `glossary` loads YAML or Excel vocabularies (capped at `8 MiB` local / `2 MiB` HTTP), strips glossary boilerplate (`_desc_cleaner.py`), and ranks terms with calibrated BM25 bounds (`[0.52, 0.62]`).
 - **Arbitrary domain cold start.** `arbitrary` operates with zero pre-built taxonomy. Phase A proposes a compact `< 4,096`-byte `BootstrapDraftOutput` held behind `HOLD_CHECKPOINTED` approval; Phase B binds columns and multi-column foreign keys against the approved project glossary persisted in `.opendv.zip`.
 
-Policy rules in custody PDFs or notes ground separately through `ground_documents`. Cited passages such as `"carbon_intensity_tco2e_per_musd > 350.0"` must hash verbatim to normalized page text (`canonical_text_sha256`) and reject any `<MASKED_PII>` token (`UNREDACTED_SCAN_BLOCKED`, `CITATION_SPAN_UNRESOLVED`).
+Policy rules in custody PDFs, clinical notes, or domain manuals ground through `ground_documents` and structured `"document_scan"` enrichment (`src/opendv/grounding/`). After local parsing removes repeating headers and synthesizes topical windows, Stage 2 scores intact blocks against cluster anchors via `ClusterAnchorInventory`, soft pooling, and bounded `browse_documents` / `opendv ontology docs` queries (`<= 48 KiB`), verifies every verbatim `DocumentCitationRef` through Gate `V4`, and stages `Checks 1–5` contradictions under `--steward-control` (`structural`, `all`, or `off`) while rejecting `<MASKED_PII>` tokens (`UNREDACTED_SCAN_BLOCKED`, `CITATION_SPAN_UNRESOLVED`).
 
 The diagram below traces how structured column overlap profiling and policy document spans converge through a Clarification Hold into a verified `Graph A`:
 
@@ -205,7 +205,7 @@ Every change to `open-dv` obeys fifteen invariants tracked in `AGENTS.md`:
 
 - **Vault correctness:** Zero unverified LLM SQL (`1`), 100% column triage (`2`), Algorithm A.5 keys with `BKCC` and `-1`/`-2` sentinels (`3`), `INSERT`-only Raw Vault `INV-01..06` (`4`), and additive Day-2 schema evolution (`5`).
 - **Provenance & privacy:** Span-grounded document quotes (`6`), fail-closed `<MASKED_PII>` masking `FR-INT-02` (`7`), and guarded read-only ingestion adapters (`13`).
-- **Architecture & runtime discipline:** `StrictModel` / RFC 8785 determinism (`8`), exporter-only `schemas/v2/` generation (`9`), strict 5-layer downward DAG (`10`), typed `ProblemDetails` across 36 `ErrorCode`s (`11`), unified 84-command `opendv` CLI (`12`), lease-fenced `Graph A` locks `409 PROJECT_JOB_ACTIVE` (`14`), and 4-doc component parity (`15`).
+- **Architecture & runtime discipline:** `StrictModel` / RFC 8785 determinism (`8`), exporter-only `schemas/v2/` generation (`9`), strict 5-layer downward DAG (`10`), typed `ProblemDetails` across 36 `ErrorCode`s (`11`), unified 100-command `opendv` CLI (`12`), lease-fenced `Graph A` locks `409 PROJECT_JOB_ACTIVE` (`14`), and 4-doc component parity (`15`).
 
 ## 4. Day-2 Wave Evolution & EVO-01..08 Guarantees
 
@@ -513,16 +513,19 @@ Open-DV does not replace Spark or Trino query engines, Kafka CDC pipelines, BI d
 
 Both workflows share the same verified Python engine without locking teams into a single runtime:
 
-- **Stateless CLI and Agent Skills.** Run `opendv parse`, `opendv ontology`, `opendv model`, and `opendv storage compile` directly inside CI pipelines or coding-agent skills (`.agents/skills/`) with zero database overhead.
-- **Managed Local Workbench.** Start the 4-Stage React Workbench (`127.0.0.1:8420`) with WAL project locking, live SSE tracing, `Budget Meter`, `Run Explorer`, and 11-target exports.
+- **Stateless CLI and Agent Skills.** Install `open-dv-py` (`pip install open-dv-py` or `uv tool install open-dv-py`) or run from source via `uv run opendv`, invoke `opendv parse`, `opendv ontology`, `opendv model`, and `opendv storage compile`, and inspect or install bundled agent skills with `opendv skills list` / `opendv skills export`.
+- **Managed Local Workbench.** Start the 4-Stage React Workbench (`127.0.0.1:8420`) with WAL project locking, live SSE tracing, `Budget Meter`, `Run Explorer`, offline `/guide?tab=intro|whitepaper|glossary` docs, and 11-target exports.
 
 ```bash
-# Install dependencies & launch local loopback Workbench (:8420)
+# Install PyPI distribution & launch local loopback Workbench (:8420)
+uv tool install open-dv-py && opendv serve
+# Or run from source checkout
 uv sync && uv run opendv serve
 
-# Inspect harness readiness & CLI subcommands
+# Inspect harness readiness, bundled skills & CLI subcommands
 uv run opendv --help
 uv run opendv --json doctor
+uv run opendv skills list
 
 # Expose scoped stdio MCP tools for external agent harnesses
 uv run opendv mcp serve --profile all --capability steward_full

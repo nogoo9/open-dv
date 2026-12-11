@@ -10,6 +10,7 @@ from typing import Literal
 from pydantic import Field
 
 from opendv.models.diagnostics import StrictModel
+from opendv.models.enrichment import TableRoleHint
 from opendv.models.grounding_ext import (
     GlossaryExpectedType,
     GlossaryKind,
@@ -73,6 +74,8 @@ class GlossaryBootstrapPacket(StrictModel):
     deduplicated_signatures: list[BootstrapShardColumn] = Field(default_factory=list)
     table_summaries: list[dict[str, str]] = Field(default_factory=list)
     containment_edges: list[PkContainmentOverlap] = Field(default_factory=list)
+    doc_excerpts: list[str] = Field(default_factory=list)
+    table_role_hints: list[TableRoleHint] = Field(default_factory=list)
 
 
 class GlossaryBootstrapPacketBundle(StrictModel):

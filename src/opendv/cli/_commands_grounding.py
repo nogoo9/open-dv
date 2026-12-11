@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from collections import Counter
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Annotated, Any, Literal, cast
 
@@ -80,6 +81,15 @@ def format_grounding_response(resp: GroundingResponse | RerankPacketBundle) -> s
                 f"  table: {t.table_caption or hdr_txt} | {t.status} | {top_lbl} "
                 f"| p{t.citation.page_number}"
             )
+    if resp.enrichment_metrics is not None:
+        em = resp.enrichment_metrics
+        lines.append(
+            f"enrichment_metrics docs_indexed={em.docs_indexed} "
+            f"blocks_scanned={em.blocks_scanned} "
+            f"blocks_returned={em.blocks_returned} "
+            f"blocks_dropped_pii={em.blocks_dropped_pii} "
+            f"pages_skipped_unapproved_scan={em.pages_skipped_unapproved_scan}"
+        )
     return "\n".join(lines)
 
 
@@ -115,6 +125,50 @@ def format_fibo_sync_response(resp: FiboSyncResp) -> str:
     return "\n".join(parts) if parts else "fibo-sync completed."
 
 
+def parse_approved_scan_pages(items: Sequence[str] | None) -> dict[str, list[int]]:
+    """Parse repeatable `<doc_id_or_filename>:<p1,p2>` options into sorted unique page lists."""
+    if not items:
+        return {}
+    approved: dict[str, list[int]] = {}
+    for raw in items:
+        if ":" not in raw:
+            raise OpenDVError(
+                f"Invalid --approved-scan-pages '{raw}'; expected '<doc_id_or_filename>:<p1,p2>'.",
+                error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
+            )
+        raw_key, raw_pages = raw.rsplit(":", 1)
+        doc_key = raw_key.strip()
+        if not doc_key:
+            raise OpenDVError(
+                f"Blank document key in --approved-scan-pages '{raw}'.",
+                error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
+            )
+        parts = [p.strip() for p in raw_pages.split(",")]
+        if not parts or any(not p for p in parts):
+            raise OpenDVError(
+                f"Invalid page list in --approved-scan-pages '{raw}'; expected positive integers.",
+                error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
+            )
+        pages = approved.setdefault(doc_key, [])
+        for part in parts:
+            if not (part.isascii() and part.isdigit()):
+                raise OpenDVError(
+                    f"Invalid page number '{part}' in --approved-scan-pages '{raw}'; "
+                    "expected positive integer.",
+                    error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
+                )
+            page = int(part)
+            if page <= 0:
+                raise OpenDVError(
+                    f"Invalid page number '{part}' in --approved-scan-pages '{raw}'; "
+                    "page numbers must be >= 1.",
+                    error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
+                )
+            if page not in pages:
+                pages.append(page)
+    return {k: sorted(v) for k, v in approved.items()}
+
+
 def _validate_ground_flags(
     *,
     project: str | None,
@@ -126,17 +180,29 @@ def _validate_ground_flags(
     emit_rerank_packets: Path | None,
     rerank_results: Path | None,
     doc: list[str] | None = None,
+    query_terms: list[str] | None = None,
 ) -> None:
+    if query_terms is not None:
+        if project is not None or emit_rerank_packets is not None or rerank_results is not None:
+            raise OpenDVError(
+                "--query-terms cannot be combined with "
+                "--project, --emit-rerank-packets, or --rerank-results.",
+                error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
+            )
+        if not query_terms or any(not t.strip() for t in query_terms):
+            raise OpenDVError(
+                "--query-terms cannot be blank.",
+                error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
+            )
     if doc is not None:
         if project is not None:
             raise OpenDVError(
                 "--doc cannot be combined with --project.",
                 error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
             )
-        if profile is not None or emit_rerank_packets is not None or rerank_results is not None:
+        if emit_rerank_packets is not None or rerank_results is not None:
             raise OpenDVError(
-                "--doc cannot be combined with --profile, --emit-rerank-packets, "
-                "or --rerank-results.",
+                "--doc cannot be combined with --emit-rerank-packets or --rerank-results.",
                 error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
             )
         if not doc or any(not item.strip() for item in doc):
@@ -256,6 +322,13 @@ def ontology_ground(
             help="Repeatable local document path (.pdf, .docx, .md, .txt) for document grounding.",
         ),
     ] = None,
+    approved_scan_pages: Annotated[
+        list[str] | None,
+        typer.Option(
+            "--approved-scan-pages",
+            help="Repeatable approved scanned pages '<doc_id_or_filename>:<p1,p2>'.",
+        ),
+    ] = None,
     emit_rerank_packets: Annotated[
         Path | None,
         typer.Option(
@@ -268,6 +341,13 @@ def ontology_ground(
         typer.Option(
             "--rerank-results",
             help="Finalize Mode-1 grounding from RerankResultBundle JSON.",
+        ),
+    ] = None,
+    query_terms: Annotated[
+        list[str] | None,
+        typer.Option(
+            "--query-terms",
+            help="Repeatable Mode-1 search terms appended to document retrieval anchors.",
         ),
     ] = None,
     out: Annotated[
@@ -299,7 +379,9 @@ def ontology_ground(
                 emit_rerank_packets=emit_rerank_packets,
                 rerank_results=rerank_results,
                 doc=doc,
+                query_terms=query_terms,
             )
+            parsed_approved = parse_approved_scan_pages(approved_scan_pages)
             if opts.api_url:
                 raise OpenDVError(
                     "Mode-1 `--profile`, `--emit-rerank-packets`, and `--rerank-results` "
@@ -311,6 +393,15 @@ def ontology_ground(
                 policy = GroundingPolicy(
                     mode=mode or "agentic",  # type: ignore[arg-type]
                     skip_reason=skip_reason,
+                )
+            elif (
+                profile is not None
+                and emit_rerank_packets is None
+                and rerank_results is None
+            ):
+                policy = GroundingPolicy(
+                    mode="deterministic_only",
+                    skip_reason="mode1_stateless_cli",
                 )
             target_obj: ProfileBundle | GroundingRequest
             if profile is not None:
@@ -341,6 +432,9 @@ def ontology_ground(
                     policy=policy,
                     emit_rerank_packets=emit_rerank_packets is not None,
                     rerank_results=rerank_bundle,
+                    doc_paths=list(doc or ()),
+                    approved_scan_pages=parsed_approved,
+                    extra_query_terms=list(query_terms or ()),
                 )
             )
             if emit_rerank_packets is not None and isinstance(res, RerankPacketBundle):
@@ -363,7 +457,9 @@ def ontology_ground(
             emit_rerank_packets=emit_rerank_packets,
             rerank_results=rerank_results,
             doc=doc,
+            query_terms=query_terms,
         )
+        parsed_approved = parse_approved_scan_pages(approved_scan_pages)
         ground_req: GroundingRequest | None = None
         if input_path is not None:
             raw_json = read_text_arg(input_path, label="--input")
@@ -383,6 +479,7 @@ def ontology_ground(
             "fibo_pack": fibo_pack,
             "glossary_path": glossary,
             "policy": policy,
+            "approved_scan_pages": parsed_approved,
         }
         if knowledge_source is not None:
             req_kwargs["knowledge_source"] = knowledge_source
@@ -467,4 +564,5 @@ __all__ = [
     "format_grounding_response",
     "ontology_fibo_sync",
     "ontology_ground",
+    "parse_approved_scan_pages",
 ]

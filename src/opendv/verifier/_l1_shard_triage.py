@@ -12,6 +12,7 @@ from opendv.models.diagnostics import (
     ClarificationQuestion,
     KeyTierEnum,
 )
+from opendv.models.ontology import GraphAOntology
 from opendv.models.sources import SourceProfile
 from opendv.models.vault_ir import (
     ColumnTriageEntry,
@@ -24,6 +25,7 @@ from opendv.models.vault_ir import (
     DraftVaultIR,
     LinkParticipantSpec,
     SatKind,
+    TriageDisposition,
 )
 
 _TIER_RANK: dict[KeyTierEnum, int] = {
@@ -385,11 +387,24 @@ def merge_draft_shards(
     )
 
 
+def _normalize_exclusion_rationale(rationale: str, category: str) -> str:
+    cleaned = rationale.strip()
+    if len(cleaned) >= 15:
+        return cleaned
+    fallback = (
+        "Confirmed technical surrogate key excluded in Stage 2."
+        if category == "technical_surrogate"
+        else "Confirmed column exclusion recorded in Stage 2."
+    )
+    return f"{cleaned} - {fallback}" if cleaned else fallback
+
+
 def inject_unresolved_triage(
     draft: DraftVaultIR,
     profiles: Sequence[SourceProfile],
+    ontology: GraphAOntology | None = None,
 ) -> DraftVaultIR:
-    """S6-03: inject UNRESOLVED ColumnTriageEntry for any omitted Graph B (table_id, col_name)."""
+    """S6-03: seed Stage 2 exclusions and inject UNRESOLVED entries for omitted columns."""
     dedup: dict[tuple[str, str], ColumnTriageEntry] = {}
     for entry in draft.column_triage:
         key = (entry.table_id, entry.col_name)
@@ -398,6 +413,23 @@ def inject_unresolved_triage(
             _DISPOSITION_RANK[entry.disposition] < _DISPOSITION_RANK[prev.disposition]
         ):
             dedup[key] = entry
+    if ontology is not None:
+        for ex in ontology.column_exclusions:
+            disp: TriageDisposition = (
+                "SYSTEM_SURROGATE_DROPPED"
+                if ex.category == "technical_surrogate"
+                else "OMITTED_INTENTIONALLY"
+            )
+            key = (ex.table_id, ex.col_name)
+            prev = dedup.get(key)
+            if prev is None or _DISPOSITION_RANK[disp] < _DISPOSITION_RANK[prev.disposition]:
+                dedup[key] = ColumnTriageEntry(
+                    table_id=ex.table_id,
+                    col_name=ex.col_name,
+                    disposition=disp,
+                    target_ref=None,
+                    rationale=_normalize_exclusion_rationale(ex.rationale, ex.category),
+                )
     for prof in profiles:
         for tbl in prof.tables:
             for col in tbl.columns:

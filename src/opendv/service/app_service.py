@@ -77,6 +77,7 @@ from opendv.models.wire_dtos_vault import (
 from opendv.models.wire_dtos_visibility import TableIndexPageResp
 from opendv.project import ProjectService, SqliteProjectStore, SqliteRuntimeStore
 from opendv.service._app_service_glossary import _AppServiceGlossaryMixin
+from opendv.service._app_service_ingestion import _AppServiceIngestionMixin
 from opendv.service._app_service_storage import _AppServiceStorageMixin
 from opendv.service._app_service_visibility import _AppServiceVisibilityMixin
 from opendv.service._project_facade import _ProjectFacadeMixin
@@ -96,6 +97,7 @@ from opendv.service.workflows._run_adapters import (
     load_latest_run_state,
     tail_run_logs,
 )
+from opendv.service.workflows._stage1_queue import Stage1JobManager
 from opendv.service.workflows.discovery_svc import DiscoveryService
 from opendv.service.workflows.storage_svc import StorageService
 from opendv.service.workflows.vault_svc import VaultService
@@ -103,6 +105,7 @@ from opendv.service.workflows.vault_svc import VaultService
 
 class OpenDVService(
     _ProjectFacadeMixin,
+    _AppServiceIngestionMixin,
     _AppServiceGlossaryMixin,
     _AppServiceStorageMixin,
     _AppServiceVisibilityMixin,
@@ -156,6 +159,9 @@ class OpenDVService(
             runtime_store=self.runtime_store,
         )
         self._readiness = self.harnesses.readiness
+        self.stage1_queue = Stage1JobManager(
+            get_max_concurrency=lambda: self.settings_store.load_settings().stage1_max_concurrency,
+        )
         self.settings = SettingsService(
             self.workspace_root,
             self.settings_store,
@@ -164,6 +170,8 @@ class OpenDVService(
             runtime_store=self.runtime_store,
             on_secret_changed=self.harnesses.clear_for_secret,
             on_secret_policy_changed=self.harnesses.clear_all,
+            on_stage1_concurrency_changed=lambda _val: self.stage1_queue.wake_dispatchers(),
+            on_auto_approve_ocr_enabled=self._on_auto_approve_ocr_enabled,
         )
 
         self.parsing = ParsingService(workspace_root=self.workspace_root)
@@ -178,6 +186,7 @@ class OpenDVService(
             readiness_service=self._readiness,
             state_dir=self.state_dir,
             parsing_service=self.parsing,
+            stage1_queue=self.stage1_queue,
         )
         self.vault = VaultService(
             project_service=self.project_service,
@@ -188,6 +197,7 @@ class OpenDVService(
             settings_store=self.settings_store,
             readiness_service=self._readiness,
             parsing_service=self.parsing,
+            stage1_queue=self.stage1_queue,
         )
         self.storage = StorageService(
             project_service=self.project_service,
@@ -246,7 +256,15 @@ class OpenDVService(
         return await self.harnesses.test_readiness(provider)
 
     def run_doctor(self, *, check_agents: bool = False, check_mcp: bool = False) -> DoctorResponse:
-        return self.harnesses.run_doctor(check_agents=check_agents, check_mcp=check_mcp)
+        return self.harnesses.run_doctor(
+            check_agents=check_agents,
+            check_mcp=check_mcp,
+            parsing_capabilities=self.parsing.get_capabilities(),
+        )
+
+    def close(self) -> None:
+        self.stage1_queue.cancel_all()
+        super().close()
 
     def update_project_settings(
         self, project_id: str, req: ProjectSettingsPatchReq | ProjectSettingsSnapshot
@@ -307,9 +325,15 @@ class OpenDVService(
         content: bytes,
         kind: str | None = None,
         wave_id: str | None = None,
+        include_catalog_comments: bool = True,
     ) -> SourceSummary:
         return self.discovery.upload_source(
-            project_id, filename=filename, content=content, kind=kind, wave_id=wave_id
+            project_id,
+            filename=filename,
+            content=content,
+            kind=kind,
+            wave_id=wave_id,
+            include_catalog_comments=include_catalog_comments,
         )
 
     def list_sources(self, project_id: str) -> list[SourceSummary]:
@@ -389,9 +413,14 @@ class OpenDVService(
         *,
         page_start: int = 1,
         page_end: int | None = None,
+        skip_unapproved: bool = False,
     ) -> list[PageTextView]:
         return self.discovery.get_document_pages(
-            project_id, source_id, page_start=page_start, page_end=page_end
+            project_id,
+            source_id,
+            page_start=page_start,
+            page_end=page_end,
+            skip_unapproved=skip_unapproved,
         )
 
     def approve_scan_pages(

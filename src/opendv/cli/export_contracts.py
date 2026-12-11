@@ -19,102 +19,10 @@ import typer
 import typer.main
 
 from opendv import __version__ as _opendv_version
+from opendv.cli._contract_routes import _CLI_HTTP_ROUTES
 from opendv.models import BundleManifest, CertifiedVaultIR, CliExitCode, export_error_codes_catalog
 
 CLI_SPEC_VERSION = _opendv_version
-
-_CLI_HTTP_ROUTES: dict[str, tuple[str | None, str | None]] = {
-    "serve": (None, None),
-    "doctor": ("GET", "/api/v1/system/doctor"),
-    "settings show": ("GET", "/api/v1/settings"),
-    "settings set": ("PUT", "/api/v1/settings"),
-    "settings models": ("GET", "/api/v1/agents/readiness"),
-    "settings trust-workspace": ("PUT", "/api/v1/settings"),
-    "settings profile list": ("GET", "/api/v1/settings"),
-    "settings profile set": ("PUT", "/api/v1/settings"),
-    "settings profile delete": ("PUT", "/api/v1/settings"),
-    "settings profile test": ("POST", "/api/v1/sources/inspect"),
-    "agents list": ("GET", "/api/v1/agents"),
-    "agents inspect": ("GET", "/api/v1/agents/{agent_id}"),
-    "mcp list": ("GET", "/api/v1/mcp/servers"),
-    "mcp register": ("POST", "/api/v1/mcp/servers"),
-    "mcp remove": ("DELETE", "/api/v1/mcp/servers/{server_id}"),
-    "mcp serve": (None, None),
-    "secrets set": ("POST", "/api/v1/secrets"),
-    "secrets list": ("GET", "/api/v1/secrets"),
-    "secrets delete": ("DELETE", "/api/v1/secrets/{key}"),
-    "project init": ("POST", "/api/v1/projects"),
-    "project list": ("GET", "/api/v1/projects"),
-    "project show": ("GET", "/api/v1/projects/{project_id}"),
-    "project settings show": ("GET", "/api/v1/projects/{project_id}"),
-    "project settings set": ("PATCH", "/api/v1/projects/{project_id}/settings"),
-    "project delete": ("DELETE", "/api/v1/projects/{project_id}"),
-    "project export": ("GET", "/api/v1/projects/{project_id}/bundle"),
-    "project import": ("POST", "/api/v1/projects/import"),
-    "project verify": ("POST", "/api/v1/projects/{project_id}/verify"),
-    "project wave list": ("GET", "/api/v1/projects/{project_id}/waves"),
-    "project wave show": ("GET", "/api/v1/projects/{project_id}/waves/{wave_id}"),
-    "project wave seal": ("POST", "/api/v1/projects/{project_id}/waves/{wave_id}/seal"),
-    "project lease list": ("GET", "/api/v1/projects/{project_id}/leases"),
-    "project lease release": ("DELETE", "/api/v1/projects/{project_id}/leases/{lease_key}"),
-    "source adapters": ("GET", "/api/v1/sources/adapters"),
-    "source inspect": ("POST", "/api/v1/sources/inspect"),
-    "source list": ("GET", "/api/v1/projects/{project_id}/sources"),
-    "source attach": ("POST", "/api/v1/projects/{project_id}/sources"),
-    "source reattach": ("PATCH", "/api/v1/projects/{project_id}/sources/{sid}"),
-    "source note": ("POST", "/api/v1/projects/{project_id}/sources/upload"),
-    "source approve-scan": (
-        "POST",
-        "/api/v1/projects/{project_id}/evidence/documents/{did}/approve-scan",
-    ),
-    "source detach": ("DELETE", "/api/v1/projects/{project_id}/sources/{sid}"),
-    "ontology construct": ("POST", "/api/v1/projects/{project_id}/ontology/construct"),
-    "ontology control": ("POST", "/api/v1/projects/{project_id}/ontology/runs/{rid}/controls"),
-    "ontology answer": ("POST", "/api/v1/projects/{project_id}/ontology/runs/{rid}/answers"),
-    "ontology fibo-qa": ("POST", "/api/v1/ontology/fibo-qa"),
-    "ontology fibo-sync": (None, None),
-    "ontology glossary": ("POST", "/api/v1/projects/{project_id}/ontology/glossary/bootstrap"),
-    "ontology concepts list": ("GET", "/api/v1/projects/{project_id}/ontology/concepts"),
-    "ontology concepts show": (
-        "GET",
-        "/api/v1/projects/{project_id}/ontology/concepts/{concept_uri}",
-    ),
-    "ontology ground": ("POST", "/api/v1/ontology/ground"),
-    "ontology project": (None, None),
-    "ontology spec": (None, None),
-    "ontology validate": ("POST", "/api/v1/projects/{project_id}/ontology/validate"),
-    "ontology commit": ("POST", "/api/v1/projects/{project_id}/ontology/commit"),
-    "ontology export": ("GET", "/api/v1/projects/{project_id}/ontology/export"),
-    "vault build": ("POST", "/api/v1/projects/{project_id}/runs"),
-    "vault entities list": ("GET", "/api/v1/projects/{project_id}/vault/entities"),
-    "vault entities show": ("GET", "/api/v1/projects/{project_id}/vault/entities/{entity_name}"),
-    "vault fragility": ("GET", "/api/v1/projects/{project_id}/vault/fragility"),
-    "vault lineage": ("GET", "/api/v1/projects/{project_id}/vault/lineage"),
-    "vault sample-proof": ("POST", "/api/v1/projects/{project_id}/vault/sample-proof"),
-    "vault scorecard": ("GET", "/api/v1/projects/{project_id}/vault/scorecard"),
-    "vault verify": ("POST", "/api/v1/projects/{project_id}/vault/verify"),
-    "vault waive": ("POST", "/api/v1/projects/{project_id}/vault/waivers"),
-    "vault hold": ("POST", "/api/v1/projects/{project_id}/runs/{rid}/decisions"),
-    "vault control": ("POST", "/api/v1/projects/{project_id}/runs/{rid}/controls"),
-    "vault horizon": ("POST", "/api/v1/projects/{project_id}/runs/{rid}/horizon"),
-    "vault status": ("GET", "/api/v1/projects/{project_id}/vault/status"),
-    "vault logs": ("GET", "/api/v1/projects/{project_id}/runs/{rid}/logs"),
-    "model spec": (None, None),
-    "model profile": (None, None),
-    "model verify": (None, None),
-    "model run": (None, None),
-    "parse spec": (None, None),
-    "parse inspect": (None, None),
-    "parse extract": (None, None),
-    "parse render-page": (None, None),
-    "parse validate": (None, None),
-    "parse export": (None, None),
-    "storage compile": ("POST", "/api/v1/projects/{project_id}/storage/compile"),
-    "storage export": ("GET", "/api/v1/projects/{project_id}/storage/targets/{target_id}/bundle"),
-    "storage migrate": ("POST", "/api/v1/projects/{project_id}/storage/migrate"),
-    "storage regenerate": ("POST", "/api/v1/projects/{project_id}/storage/regenerate"),
-    "storage query": ("POST", "/api/v1/projects/{project_id}/storage/query"),
-}
 
 
 def find_repo_root(start: Path | None = None) -> Path:
@@ -391,7 +299,7 @@ def generate_cli_reference_markdown(spec: dict[str, Any] | None = None) -> str:
 
 
 def check_contracts(repo_root: Path | None = None) -> list[str]:
-    """Return a list of drift errors across generated `schemas/v2/*` contract files."""
+    """Return drift errors across `schemas/v2/*`."""
     root = find_repo_root(repo_root)
     expected = build_all_contracts(root)
     drifts: list[str] = []
@@ -414,7 +322,7 @@ def check_contracts(repo_root: Path | None = None) -> list[str]:
 
 
 def write_contracts(repo_root: Path | None = None) -> list[Path]:
-    """Write all V2 contract JSON artifacts into `schemas/v2/` deterministically."""
+    """Write V2 contract JSON artifacts into `schemas/v2/`."""
     root = find_repo_root(repo_root)
     written: list[Path] = []
     for path, content in build_all_contracts(root).items():
@@ -425,15 +333,15 @@ def write_contracts(repo_root: Path | None = None) -> list[Path]:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    """CLI entrypoint for `python -m opendv.cli.export_contracts [--check]`."""
+    """Run `export_contracts [--check]`."""
     parser = argparse.ArgumentParser(
         prog="opendv.cli.export_contracts",
-        description="Export Open-DV V2 JSON Schemas & OpenAPI contracts or check for CI drift.",
+        description="Export Open-DV V2 schemas or check drift.",
     )
     parser.add_argument(
         "--check",
         action="store_true",
-        help="Verify checked-in `schemas/v2/*` files match generated output without writing.",
+        help="Check `schemas/v2/*` without writing.",
     )
     args = parser.parse_args(list(argv) if argv is not None else None)
     root = find_repo_root()

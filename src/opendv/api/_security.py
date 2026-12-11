@@ -31,7 +31,7 @@ _PROXY_FORWARDING_HEADERS: frozenset[str] = frozenset(
     {"x-forwarded-for", "forwarded", "x-real-ip", "x-forwarded-host"}
 )
 _IMPORT_PATH = "/api/v1/projects/import"
-_UPLOAD_RE = re.compile(r"^/api/v1/projects/[^/]+/sources/upload$")
+_UPLOAD_RE = re.compile(r"^/api/v1/projects/[^/]+/(?:sources|stage1)/upload$")
 _PATCH_SOURCE_RE = re.compile(r"^/api/v1/projects/[^/]+/sources/[^/]+$")
 
 

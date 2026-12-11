@@ -31,6 +31,10 @@ from opendv.cli._mcp_redaction import (
 from opendv.cli._mcp_redaction import (
     redact_source_summary as redact_source_summary,
 )
+from opendv.cli._mcp_skill_resources import (
+    build_skill_concrete_resources,
+    register_skill_mcp_resources,
+)
 from opendv.models.errors import ErrorCode, OpenDVError
 from opendv.models.events import OcrPageReceipt
 from opendv.models.pii_tokenizer import (
@@ -324,7 +328,9 @@ def build_concrete_resources(
                     f"Wave {wave.wave_id} ({wave.status})",
                 )
             )
-        return entries[:MCP_MAX_CONCRETE_RESOURCES]
+        return entries[:MCP_MAX_CONCRETE_RESOURCES] + build_skill_concrete_resources(
+            max(0, MCP_MAX_CONCRETE_RESOURCES - len(entries))
+        )
 
     for proj in sorted(svc.list_projects(), key=lambda p: p.updated_at, reverse=True)[
         :MCP_MAX_CONCRETE_RESOURCES
@@ -336,7 +342,9 @@ def build_concrete_resources(
                 f"Project '{proj.project_id}' ({proj.domain_namespace})",
             )
         )
-    return entries
+    if len(entries) < MCP_MAX_CONCRETE_RESOURCES:
+        entries.extend(build_skill_concrete_resources(MCP_MAX_CONCRETE_RESOURCES - len(entries)))
+    return entries[:MCP_MAX_CONCRETE_RESOURCES]
 
 
 def _resource_json(value: Any, *, summary: str, hint: str) -> str:
@@ -406,7 +414,8 @@ def register_opendv_resources(
     svc: OpenDVService,
     pinned_project_id: str | None,
 ) -> None:
-    """Register the 5 opendv:// resource templates (distinct from resources/list)."""
+    """Register project + bundled skill opendv:// resource templates (distinct from list)."""
+    register_skill_mcp_resources(mcp, max_bytes=MCP_MAX_RESPONSE_BYTES)
 
     async def _read_scoped(uri: str, project_id: str, fn: Callable[[str], str]) -> str:
         def _call() -> str:

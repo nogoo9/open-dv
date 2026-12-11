@@ -1,0 +1,76 @@
+import { describe, expect, test } from "bun:test";
+import { BLOG_POSTS, BLOG_SERIES_INTROS } from "../src/data/blog-data";
+import { loadPublishedBlogPosts } from "../src/lib/blog-loader";
+
+describe("Open-DV multi-part blog series invariants", () => {
+	test("registers keyed series intros and contiguous parts for both 4-part and 3-part series", () => {
+		const posts = loadPublishedBlogPosts();
+		const bySeries = new Map<string, typeof posts>();
+		for (const post of posts) {
+			const sid = post.entry.series?.id;
+			if (!sid) continue;
+			const list = bySeries.get(sid) ?? [];
+			list.push(post);
+			bySeries.set(sid, list);
+		}
+
+		expect([...bySeries.keys()].sort()).toEqual([
+			"agentic-dv2-modeling",
+			"ontology-deep-dive",
+		]);
+		expect(
+			BLOG_SERIES_INTROS["ontology-deep-dive"]?.trim().length ?? 0,
+		).toBeGreaterThan(20);
+		expect(
+			BLOG_SERIES_INTROS["agentic-dv2-modeling"]?.trim().length ?? 0,
+		).toBeGreaterThan(20);
+
+		const ontParts = (bySeries.get("ontology-deep-dive") ?? [])
+			.map((p) => p.entry.series?.part ?? 0)
+			.sort((a, b) => a - b);
+		expect(ontParts).toEqual([1, 2, 3, 4]);
+
+		const o1 = posts.find(
+			(p) => p.entry.slug === "ontology-concepts-attributes-enums",
+		);
+		const o2 = posts.find(
+			(p) => p.entry.slug === "ontology-from-structured-tables",
+		);
+		const o3 = posts.find(
+			(p) => p.entry.slug === "ontology-enriching-unstructured-docs",
+		);
+		const o4 = posts.find(
+			(p) => p.entry.slug === "ontology-governance-steward-handoff",
+		);
+		expect([o1, o2, o3].every((p) => p?.ast.hasYoutubeEmbeds === false)).toBe(
+			true,
+		);
+		expect(o4?.ast.hasYoutubeEmbeds).toBe(true);
+
+		const modParts = (bySeries.get("agentic-dv2-modeling") ?? [])
+			.map((p) => p.entry.series?.part ?? 0)
+			.sort((a, b) => a - b);
+		expect(modParts).toEqual([1, 2, 3]);
+
+		const m1 = posts.find(
+			(p) => p.entry.slug === "agentic-modeling-context-and-synthesis",
+		);
+		const m2 = posts.find(
+			(p) => p.entry.slug === "agentic-modeling-symbolic-firewall",
+		);
+		const m3 = posts.find(
+			(p) => p.entry.slug === "agentic-modeling-critics-and-evolution",
+		);
+		expect(m1?.ast.hasYoutubeEmbeds).toBe(false);
+		expect(m2?.ast.hasYoutubeEmbeds).toBe(false);
+		expect(m3?.ast.hasYoutubeEmbeds).toBe(true);
+		expect([m1, m2, m3].every((p) => p?.ast.hasMermaid === false)).toBe(true);
+
+		const glossary = posts.find(
+			(p) => p.entry.slug === "ontology-lifecycle-glossary",
+		);
+		expect(glossary?.entry.category).toBe("Resources");
+		expect(glossary?.ast.chapters.length).toBeGreaterThanOrEqual(8);
+		expect(BLOG_POSTS).toHaveLength(14);
+	});
+});

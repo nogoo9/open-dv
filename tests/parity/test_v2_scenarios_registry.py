@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import sys
 import zipfile
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -28,6 +28,7 @@ from opendv.models.ir_kernel import execute_hash_recipe
 from opendv.models.project_spi import ArtifactKind
 from opendv.models.ontology import (
     CanonicalBusinessConcept,
+    ColumnExclusionSpec,
     ConceptAttribute,
     ConceptTableBinding,
     GraphAOntology,
@@ -174,6 +175,31 @@ def _w1_selector(svc_box: list[OpenDVService], pid: str) -> Callable[[Any], Any]
     return _sel
 
 
+def _unmapped_exclusions_for_ops(
+    svc: OpenDVService, project_id: str, ops: Sequence[Any]
+) -> list[ColumnExclusionSpec]:
+    """Build confirmed exclusions for attached columns not bound by isolated scenario ops."""
+    bound: set[tuple[str, str]] = set()
+    for raw_op in ops:
+        op = raw_op.model_dump(mode="json") if hasattr(raw_op, "model_dump") else dict(raw_op)
+        for tb in op.get("table_bindings") or ():
+            bound.add((str(tb["table_id"]), str(tb["col_name"])))
+    acc = svc.get_ontology_accountability(project_id)
+    return [
+        ColumnExclusionSpec(
+            source_id=entry.source_id,
+            table_id=entry.table_id,
+            col_name=entry.col_name,
+            category=entry.suggested_category or "user_excluded",
+            rationale="Excluded non-scenario column for isolated scenario verification.",
+            confirmed_by="human",
+        )
+        for entry in acc.entries
+        if entry.state not in ("MAPPED", "CONFIRMED_EXCLUSION")
+        and (entry.table_id, entry.col_name) not in bound
+    ]
+
+
 async def _scen_01(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     env, svc, sids = _setup_w1_svc(tmp_path, monkeypatch)
     with run_loopback_api_server(svc) as url:
@@ -185,32 +211,35 @@ async def _scen_01(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
             assert cli_qa.exit_code == 0 and json.loads(cli_qa.stdout)["data"]["matches"]
             rev0 = svc.get_project("scen-proj").active_ontology_rev_id or ""
             tbl_id = f"{sids['sqlite']}:issuers"
+            ops = [
+                {
+                    "op_id": "op_s01",
+                    "op_type": "AddConcept",
+                    "concept_uri": "urn:asset_mgmt:ExactIssuer",
+                    "concept_name": "ExactIssuer",
+                    "description": "Exact FIBO Issuer",
+                    "key_authority_tier": "TIER_1_GLOBAL_STANDARD",
+                    "external_mappings": [
+                        {
+                            "standard_uri": top["concept_uri"],
+                            "reference_pack_id": "fibo_core",
+                            "reference_pack_sha256": get_bundled_fibo_pack_sha256(),
+                            "mapping_type": "skos:exactMatch",
+                            "confidence": 0.92,
+                        }
+                    ],
+                    "table_bindings": [{"source_id": sids["sqlite"], "table_id": tbl_id, "col_name": "cik"}],
+                    "rationale": "Exact FIBO mapping",
+                }
+            ]
+            exclusions = [e.model_dump(mode="json") for e in _unmapped_exclusions_for_ops(svc, "scen-proj", ops)]
             r = await client.post(
                 "/api/v1/projects/scen-proj/ontology/commit",
                 json={
                     "base_revision_id": rev0,
                     "rationale": "SCEN-01 exact FIBO match commit without waivers",
-                    "operations": [
-                        {
-                            "op_id": "op_s01",
-                            "op_type": "AddConcept",
-                            "concept_uri": "urn:asset_mgmt:ExactIssuer",
-                            "concept_name": "ExactIssuer",
-                            "description": "Exact FIBO Issuer",
-                            "key_authority_tier": "TIER_1_GLOBAL_STANDARD",
-                            "external_mappings": [
-                                {
-                                    "standard_uri": top["concept_uri"],
-                                    "reference_pack_id": "fibo_core",
-                                    "reference_pack_sha256": get_bundled_fibo_pack_sha256(),
-                                    "mapping_type": "skos:exactMatch",
-                                    "confidence": 0.92,
-                                }
-                            ],
-                            "table_bindings": [{"source_id": sids["sqlite"], "table_id": tbl_id, "col_name": "cik"}],
-                            "rationale": "Exact FIBO mapping",
-                        }
-                    ],
+                    "operations": ops,
+                    "confirmed_exclusions": exclusions,
                 },
             )
             assert r.status_code == 200, r.text
@@ -245,11 +274,20 @@ async def _scen_02(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
                     "rationale": "SCEN-02 closeMatch TreasuryRate mapping",
                 }
             ]
-            v = await client.post("/api/v1/projects/scen-proj/ontology/validate", json={"base_revision_id": rev0, "operations": ops})
+            exclusions = [e.model_dump(mode="json") for e in _unmapped_exclusions_for_ops(svc, "scen-proj", ops)]
+            v = await client.post(
+                "/api/v1/projects/scen-proj/ontology/validate",
+                json={"base_revision_id": rev0, "operations": ops, "confirmed_exclusions": exclusions},
+            )
             assert v.status_code == 200 and v.json()["valid"] is True
             c = await client.post(
                 "/api/v1/projects/scen-proj/ontology/commit",
-                json={"base_revision_id": rev0, "operations": ops, "rationale": "SCEN-02 closeMatch commit"},
+                json={
+                    "base_revision_id": rev0,
+                    "operations": ops,
+                    "confirmed_exclusions": exclusions,
+                    "rationale": "SCEN-02 closeMatch commit",
+                },
             )
             assert c.status_code == 200, c.text
 
@@ -259,30 +297,33 @@ async def _scen_03(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     pub_dir = Path(sids["pub_dir"])
     w2_alloc = svc.attach_source("scen-proj", SourceAttachReq(kind="csv", uri_or_filename=str(pub_dir / "prime_allocations_w2.csv")))
     rev0 = svc.get_project("scen-proj").active_ontology_rev_id or ""
+    ops = [
+        AddConcept(
+            op_id="op_s03",
+            concept_uri="urn:asset_mgmt:ClearingAllocationBucket",
+            concept_name="ClearingAllocationBucket",
+            description="Proprietary prime brokerage allocation block.",
+            key_authority_tier="TIER_2_ENTERPRISE_SOR",
+            external_mappings=[],
+            table_bindings=[
+                ConceptTableBinding(
+                    source_id=w2_alloc.source_id,
+                    table_id=f"{w2_alloc.source_id}:prime_allocations_w2",
+                    col_name="block_id",
+                )
+            ],
+            rationale="SCEN-03 novel empirical concept",
+        )
+    ]
+    exclusions = _unmapped_exclusions_for_ops(svc, "scen-proj", ops)
     res = svc.commit_ontology(
         "scen-proj",
         OntologyCommitReq(
             base_revision_id=rev0,
             low_confidence_grounding_waiver=False,
             rationale="SCEN-03 Beyond-FIBO empirical concept commit",
-            operations=[
-                AddConcept(
-                    op_id="op_s03",
-                    concept_uri="urn:asset_mgmt:ClearingAllocationBucket",
-                    concept_name="ClearingAllocationBucket",
-                    description="Proprietary prime brokerage allocation block.",
-                    key_authority_tier="TIER_2_ENTERPRISE_SOR",
-                    external_mappings=[],
-                    table_bindings=[
-                        ConceptTableBinding(
-                            source_id=w2_alloc.source_id,
-                            table_id=f"{w2_alloc.source_id}:prime_allocations_w2",
-                            col_name="block_id",
-                        )
-                    ],
-                    rationale="SCEN-03 novel empirical concept",
-                )
-            ],
+            operations=ops,
+            confirmed_exclusions=exclusions,
         ),
     )
     assert res.ontology_version == "0.1.0"
@@ -295,33 +336,36 @@ async def _scen_04(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         CitationResolveReq(doc_id=sids["markdown"], page_number=1, verbatim_quote=MD_STEWARDSHIP_QUOTE, occurrence=1),
     )
     rev0 = svc.get_project("scen-proj").active_ontology_rev_id or ""
+    ops = [
+        AddConcept(
+            op_id="op_s04",
+            concept_uri="urn:asset_mgmt:StewardshipEngagementCase",
+            concept_name="StewardshipEngagementCase",
+            description="Document-only policy entity zero physical table.",
+            key_authority_tier="TIER_2_ENTERPRISE_SOR",
+            table_bindings=[],
+            source_citations=[
+                DocumentCitationRef(
+                    doc_id=sids["markdown"],
+                    page_number=1,
+                    verbatim_quote=MD_STEWARDSHIP_QUOTE,
+                    occurrence=1,
+                    char_start=r_md.char_start,
+                    char_end=r_md.char_end,
+                    content_sha256=r_md.resolved_sha256,
+                )
+            ],
+            rationale="SCEN-04 document-only entity",
+        )
+    ]
+    exclusions = _unmapped_exclusions_for_ops(svc, "scen-proj", ops)
     res = svc.commit_ontology(
         "scen-proj",
         OntologyCommitReq(
             base_revision_id=rev0,
             rationale="SCEN-04 document-only planned entity grounded by citation",
-            operations=[
-                AddConcept(
-                    op_id="op_s04",
-                    concept_uri="urn:asset_mgmt:StewardshipEngagementCase",
-                    concept_name="StewardshipEngagementCase",
-                    description="Document-only policy entity zero physical table.",
-                    key_authority_tier="TIER_2_ENTERPRISE_SOR",
-                    table_bindings=[],
-                    source_citations=[
-                        DocumentCitationRef(
-                            doc_id=sids["markdown"],
-                            page_number=1,
-                            verbatim_quote=MD_STEWARDSHIP_QUOTE,
-                            occurrence=1,
-                            char_start=r_md.char_start,
-                            char_end=r_md.char_end,
-                            content_sha256=r_md.resolved_sha256,
-                        )
-                    ],
-                    rationale="SCEN-04 document-only entity",
-                )
-            ],
+            operations=ops,
+            confirmed_exclusions=exclusions,
         ),
     )
     assert res.ontology_version == "0.1.0"
@@ -335,23 +379,26 @@ async def _scen_05(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         CitationResolveReq(doc_id=sids["pdf"], page_number=5, verbatim_quote=PDF_EXCEPTION_QUOTE, occurrence=2),
     )
     rev0 = svc.get_project("scen-proj").active_ontology_rev_id or ""
+    ops = [
+        AddConcept(
+            op_id="op_s05_a",
+            concept_uri="urn:asset_mgmt:CustodyAccount",
+            concept_name="CustodyAccount",
+            description="Hybrid custody account.",
+            key_authority_tier="TIER_3_LOCAL_SCOPED",
+            table_bindings=[ConceptTableBinding(source_id=sids["sqlite"], table_id=f"{sids['sqlite']}:issuers", col_name="cik")],
+            source_citations=[DocumentCitationRef(doc_id=sids["pdf"], page_number=5, verbatim_quote=PDF_EXCEPTION_QUOTE, occurrence=2, char_start=r_pdf.char_start, char_end=r_pdf.char_end, content_sha256=r_pdf.resolved_sha256)],
+            rationale="Initial hybrid concept",
+        )
+    ]
+    exclusions = _unmapped_exclusions_for_ops(svc, "scen-proj", ops)
     r1 = svc.commit_ontology(
         "scen-proj",
         OntologyCommitReq(
             base_revision_id=rev0,
             rationale="SCEN-05 initial local tier concept",
-            operations=[
-                AddConcept(
-                    op_id="op_s05_a",
-                    concept_uri="urn:asset_mgmt:CustodyAccount",
-                    concept_name="CustodyAccount",
-                    description="Hybrid custody account.",
-                    key_authority_tier="TIER_3_LOCAL_SCOPED",
-                    table_bindings=[ConceptTableBinding(source_id=sids["sqlite"], table_id=f"{sids['sqlite']}:issuers", col_name="cik")],
-                    source_citations=[DocumentCitationRef(doc_id=sids["pdf"], page_number=5, verbatim_quote=PDF_EXCEPTION_QUOTE, occurrence=2, char_start=r_pdf.char_start, char_end=r_pdf.char_end, content_sha256=r_pdf.resolved_sha256)],
-                    rationale="Initial hybrid concept",
-                )
-            ],
+            operations=ops,
+            confirmed_exclusions=exclusions,
         ),
     )
     r2 = svc.commit_ontology(
@@ -383,6 +430,8 @@ async def _scen_06(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     calls = [0]
 
     def _s06_sel(req: Any) -> Any:
+        if getattr(req, "agent_id", "") == "document_scan":
+            return {"guesses": []}
         calls[0] += 1
         if calls[0] == 1 and "Clarify" not in req.prompt and "q_poly" not in req.prompt:
             return {
@@ -435,9 +484,15 @@ async def _scen_07(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
                     "rationale": "Test fail-closed Path B2",
                 }
             ]
+            exclusions = [e.model_dump(mode="json") for e in _unmapped_exclusions_for_ops(svc, "scen-proj", ops)]
             blocked = await client.post(
                 "/api/v1/projects/scen-proj/ontology/commit",
-                json={"base_revision_id": rev0, "operations": ops, "rationale": "Try without waiver"},
+                json={
+                    "base_revision_id": rev0,
+                    "operations": ops,
+                    "confirmed_exclusions": exclusions,
+                    "rationale": "Try without waiver",
+                },
             )
             assert blocked.status_code == 422
             assert blocked.json()["error_code"] == ErrorCode.UNGROUNDED_CANDIDATE_QUARANTINED.value
@@ -446,6 +501,7 @@ async def _scen_07(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
                 json={
                     "base_revision_id": rev0,
                     "operations": ops,
+                    "confirmed_exclusions": exclusions,
                     "rationale": "Admin signed waiver approving placeholder entity",
                     "waive_quarantine": True,
                 },
@@ -1069,6 +1125,7 @@ def _verify_trap(trap_id: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) 
         mega_lnk = clean_ir.links[1].model_copy(
             update={
                 "link_name": "lnk_mega_sparse",
+                "load_semantics": None,
                 "participants": [
                     LinkParticipantSpec(hub_name="hub_ibor_acct", role_name="A", fk_col_name="hk_ibor_acct", source_col_names=["account_id"]),
                     LinkParticipantSpec(hub_name="hub_broker", role_name="B", fk_col_name="hk_broker", source_col_names=["executing_broker_lei"]),

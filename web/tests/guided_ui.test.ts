@@ -103,6 +103,7 @@ const mkProject = (over: Partial<ProjectState> = {}): ProjectState => ({
 		max_turns: null,
 		max_tokens: null,
 		timeout_seconds: null,
+		auto_approve_ocr: false,
 	},
 	...over,
 });
@@ -166,6 +167,7 @@ const mkGuidedView = (over: Partial<GuidedRunView> = {}): GuidedRunView => ({
 			lock_in_option_label: "Keep source-scoped",
 			flexible_option_label: "Unify globally",
 			recommended_option_id: "opt-scoped",
+			is_non_waivable_conflict: false,
 			sample_evidence: ["ACCT_001 | Custody Bank A"],
 			options: [
 				{
@@ -191,6 +193,7 @@ const mkGuidedView = (over: Partial<GuidedRunView> = {}): GuidedRunView => ({
 			lock_in_option_label: "Sign business waiver",
 			flexible_option_label: "Ask AI to refactor instead",
 			recommended_option_id: "refactor",
+			is_non_waivable_conflict: false,
 			sample_evidence: [],
 			options: [],
 		},
@@ -203,6 +206,7 @@ const mkGuidedView = (over: Partial<GuidedRunView> = {}): GuidedRunView => ({
 			lock_in_option_label: "Resolve in Step 4",
 			flexible_option_label: "Defer",
 			recommended_option_id: "lock_shared",
+			is_non_waivable_conflict: false,
 			sample_evidence: [],
 			options: [],
 		},
@@ -352,6 +356,7 @@ const mkSettings = (
 	max_turns: null,
 	max_tokens: null,
 	timeout_seconds: null,
+	stage1_max_concurrency: 2,
 	model_overrides: {},
 	connection_profiles: {
 		prod_dbx: {
@@ -1523,6 +1528,7 @@ describe("Track C Guided UX, Observatory, Step 7, Explorers & Settings", () => {
 			).toEqual({
 				target_id: "duckdb_local",
 				seal: false,
+				interrupts_mode: "auto",
 				wave_id: "wave-1",
 			});
 			expect(
@@ -1530,6 +1536,7 @@ describe("Track C Guided UX, Observatory, Step 7, Explorers & Settings", () => {
 			).toEqual({
 				target_id: "duckdb_local",
 				seal: false,
+				interrupts_mode: "auto",
 				wave_id: "wave-1",
 			});
 			expect(container.textContent).toContain("Loaded 4 rows");
@@ -1736,6 +1743,7 @@ describe("Track C Guided UX, Observatory, Step 7, Explorers & Settings", () => {
 				).toEqual({
 					target_id: "duckdb_local",
 					seal: false,
+					interrupts_mode: "auto",
 					wave_id: sc.expectedWaveId,
 				});
 				expect(
@@ -1743,6 +1751,7 @@ describe("Track C Guided UX, Observatory, Step 7, Explorers & Settings", () => {
 				).toEqual({
 					target_id: "duckdb_local",
 					seal: false,
+					interrupts_mode: "auto",
 					wave_id: sc.expectedWaveId,
 				});
 			} finally {

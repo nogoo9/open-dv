@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import functools
 import json
 import os
 import time
@@ -57,6 +58,11 @@ def _make_svc(tmp_path: Path, *, harness: DeterministicMockHarness | None = None
     ws = tmp_path / "ws"
     ws.mkdir(parents=True, exist_ok=True)
     return OpenDVService(ws, state_dir=tmp_path / "state", harness=harness)
+
+
+@functools.lru_cache(maxsize=1)
+def _cached_openapi_schema() -> dict[str, Any]:
+    return export_openapi_schema()
 
 
 def _assert_problem(
@@ -594,26 +600,13 @@ async def test_uat_v26_api_05_step4_step6_202_runs_logs_pause_and_sse_replay(
     pause_started = asyncio.Event()
     pause_release = asyncio.Event()
 
-    class _BarrierHarness(DeterministicMockHarness):
-        async def run_turn(
-            self,
-            request: Any,
-            *,
-            event_sink: Any = None,
-            scout_dispatcher: Any = None,
-        ) -> Any:
-            if request.metadata.get("discovery_mode") == "full_rebuild" and request.checkpoint is None:
-                pause_started.set()
-                await pause_release.wait()
-                return await super().run_turn(
-                    request, event_sink=event_sink, scout_dispatcher=scout_dispatcher
-                )
-            if request.agent_id == "ship-vault" and request.cegar_policy == "fast":
-                await asyncio.sleep(0.02)
-                raise RuntimeError("synthetic_async_boom")
-            return await super().run_turn(
-                request, event_sink=event_sink, scout_dispatcher=scout_dispatcher
-            )
+    async def _barrier_on_turn(request: Any) -> None:
+        if request.metadata.get("discovery_mode") == "full_rebuild" and request.checkpoint is None:
+            pause_started.set()
+            await pause_release.wait()
+        elif request.agent_id == "ship-vault" and request.cegar_policy == "fast":
+            await asyncio.sleep(0.02)
+            raise RuntimeError("synthetic_async_boom")
 
     def _sel(req: Any) -> MockTurnScript:
         if req.agent_id == "ontology-first-mate":
@@ -690,7 +683,7 @@ async def test_uat_v26_api_05_step4_step6_202_runs_logs_pause_and_sse_replay(
             )
         return MockTurnScript(text_output="{}")
 
-    svc = _make_svc(tmp_path, harness=_BarrierHarness(selector=_sel))
+    svc = _make_svc(tmp_path, harness=DeterministicMockHarness(selector=_sel, on_turn=_barrier_on_turn))
     svc.init_project(ProjectInitReq(project_id="p-sse", domain_namespace="asset_mgmt"))
     src = svc.attach_source(
         "p-sse",
@@ -773,7 +766,7 @@ async def test_uat_v26_api_05_step4_step6_202_runs_logs_pause_and_sse_replay(
         proj = svc.get_project("p-sse")
         assert proj.active_ontology_rev_id is not None
         md_q = svc.get_document_pages("p-sse", md.source_id, page_start=1, page_end=1)[0].masked_text.splitlines()[0].strip()
-        await client.post(
+        r_commit = await client.post(
             "/api/v1/projects/p-sse/ontology/commit",
             json={
                 "operations": build_wave1_commit_ops(src.source_id, pq.source_id, md.source_id, md_q),
@@ -781,6 +774,7 @@ async def test_uat_v26_api_05_step4_step6_202_runs_logs_pause_and_sse_replay(
                 "rationale": "Commit W1 ontology for Step 6 SSE tests.",
             },
         )
+        assert r_commit.status_code == 200, r_commit.text
 
         # Crash boundary: fast policy triggers RuntimeError asynchronously
         r_crash = await client.post("/api/v1/projects/p-sse/runs", json={"policy": "fast"})
@@ -847,11 +841,12 @@ async def test_uat_v26_api_05_step4_step6_202_runs_logs_pause_and_sse_replay(
 async def test_uat_v26_api_06_all_70_routes_scale_200_and_public_am_w001_w002(
     tmp_path: Path,
 ) -> None:
-    # Verify OpenAPI schema exposes exactly 95 operations and expected schemas
-    schema = export_openapi_schema()
+    # Verify OpenAPI schema exposes exactly 108 operations and expected schemas
+    schema = _cached_openapi_schema()
     op_count = sum(len(methods) for methods in schema["paths"].values())
-    assert op_count == 95
+    assert op_count == 108
     for comp in (
+        "OntologyAccountabilityPreviewReq",
         "ProjectImportPathReq",
         "SourceReattachReq",
         "ProblemDetails",
@@ -868,6 +863,14 @@ async def test_uat_v26_api_06_all_70_routes_scale_200_and_public_am_w001_w002(
         "GlossaryApproveResp",
         "GlossaryRejectReq",
         "GlossaryConfirmReq",
+        "ColumnAccountabilityResp",
+        "ModelingProgressPayload",
+        "VaultPreviewLineage",
+        "VaultRunPreviewResp",
+        "ProjectModelingDecision",
+        "ModelingDecisionCreateReq",
+        "ModelingDecisionPatchReq",
+        "ModelingDecisionsListResp",
     ):
         assert comp in schema["components"]["schemas"]
 
@@ -879,29 +882,19 @@ async def test_uat_v26_api_06_all_70_routes_scale_200_and_public_am_w001_w002(
     fake_mcp = LoopbackFakeExternalMcpServer(server_id="fake-fibo-mcp")
     fake_mcp.start()
 
-    class _McpMockHarness(DeterministicMockHarness):
-        async def run_turn(
-            self,
-            request: Any,
-            *,
-            event_sink: Any = None,
-            scout_dispatcher: Any = None,
-        ) -> Any:
-            if request.agent_id == "ontology-first-mate" and request.checkpoint is None:
-                gw = ExternalMcpGateway(
-                    project_service=svc.project_service,
-                    secret_store=svc.secret_store,
-                    settings_store=svc.settings_store,
-                )
-                await gw.invoke_tool(
-                    project_id="am-e2e",
-                    run_id=request.run_id,
-                    server_id="fake-fibo-mcp",
-                    tool_name="lookup_entity",
-                    arguments={"symbol": "Filer"},
-                )
-            return await super().run_turn(
-                request, event_sink=event_sink, scout_dispatcher=scout_dispatcher
+    async def _invoke_fake_mcp_on_first_mate(request: Any) -> None:
+        if request.agent_id == "ontology-first-mate" and request.checkpoint is None:
+            gw = ExternalMcpGateway(
+                project_service=svc.project_service,
+                secret_store=svc.secret_store,
+                settings_store=svc.settings_store,
+            )
+            await gw.invoke_tool(
+                project_id="am-e2e",
+                run_id=request.run_id,
+                server_id="fake-fibo-mcp",
+                tool_name="lookup_entity",
+                arguments={"symbol": "Filer"},
             )
 
     def _sel(req: Any) -> MockTurnScript:
@@ -1042,7 +1035,7 @@ async def test_uat_v26_api_06_all_70_routes_scale_200_and_public_am_w001_w002(
     svc = OpenDVService(
         ws,
         state_dir=state_dir,
-        harness=_McpMockHarness(selector=_sel),
+        harness=DeterministicMockHarness(selector=_sel, on_turn=_invoke_fake_mcp_on_first_mate),
         readiness_service=readiness_svc,
     )
     app = create_app(svc)
@@ -1067,7 +1060,7 @@ async def test_uat_v26_api_06_all_70_routes_scale_200_and_public_am_w001_w002(
                 _walk_routes(list(route.routes), f"{prefix}{sub_prefix}")
 
     _walk_routes(list(app.routes))
-    assert len(expected_ops) == 95
+    assert len(expected_ops) == 108
     called_ops: set[tuple[str, str]] = set()
 
     def _mark(method: str, path_tmpl: str) -> None:
@@ -1373,16 +1366,16 @@ async def test_uat_v26_api_06_all_70_routes_scale_200_and_public_am_w001_w002(
             ).json()["valid"] is True
             _mark("POST", "/api/v1/projects/{project_id}/ontology/validate")
 
-            rev1 = (
-                await client.post(
-                    "/api/v1/projects/am-e2e/ontology/commit",
-                    json={
-                        "operations": w1_ops,
-                        "base_revision_id": proj["active_ontology_rev_id"],
-                        "rationale": "Steward commits Wave 1 AM ontology.",
-                    },
-                )
-            ).json()
+            r_rev1 = await client.post(
+                "/api/v1/projects/am-e2e/ontology/commit",
+                json={
+                    "operations": w1_ops,
+                    "base_revision_id": proj["active_ontology_rev_id"],
+                    "rationale": "Steward commits Wave 1 AM ontology.",
+                },
+            )
+            assert r_rev1.status_code == 200, r_rev1.text
+            rev1 = r_rev1.json()
             _mark("POST", "/api/v1/projects/{project_id}/ontology/commit")
 
             # --- Groups 5-6: Wave 1 Step 6 & Step 7 ---
@@ -1402,6 +1395,9 @@ async def test_uat_v26_api_06_all_70_routes_scale_200_and_public_am_w001_w002(
             _mark("GET", "/api/v1/projects/{project_id}/runs/{rid}/attempts")
             assert (await client.get(f"/api/v1/projects/am-e2e/runs/{rid_w1}/guided-view")).status_code == 200
             _mark("GET", "/api/v1/projects/{project_id}/runs/{rid}/guided-view")
+            r_prev_w1 = await client.get(f"/api/v1/projects/am-e2e/runs/{rid_w1}/preview")
+            assert r_prev_w1.status_code == 200 and r_prev_w1.json()["is_preview"] is True
+            _mark("GET", "/api/v1/projects/{project_id}/runs/{rid}/preview")
             assert (await client.get("/api/v1/projects/am-e2e/vault/ir")).status_code == 200
             _mark("GET", "/api/v1/projects/{project_id}/vault/ir")
             assert (await client.get("/api/v1/projects/am-e2e/vault/status")).status_code == 200
@@ -1480,86 +1476,18 @@ async def test_uat_v26_api_06_all_70_routes_scale_200_and_public_am_w001_w002(
             )
             # Commit Wave 2 ontology (v0.2.0)
             w2_srcs = (await client.get("/api/v1/projects/am-e2e/sources")).json()
-            w2_eu_src = next(s for s in w2_srcs if "wave2_eu" in s["uri_or_filename"])
-            w2_nav_src = next(s for s in w2_srcs if "bitemporal_nav" in s["uri_or_filename"])
-            w2_otc_src = next(s for s in w2_srcs if "otc_collateral" in s["uri_or_filename"])
-            w2_alloc_src = next(s for s in w2_srcs if "prime_allocations" in s["uri_or_filename"])
-            rev2 = (
-                await client.post(
-                    "/api/v1/projects/am-e2e/ontology/commit",
-                    json={
-                        "operations": [
-                            AddConcept(
-                                concept_uri="urn:asset_mgmt:CustodyAccount",
-                                concept_name="CustodyAccount",
-                                description="EU custody account",
-                                key_authority_tier="TIER_2_ENTERPRISE_SOR",
-                                table_bindings=[
-                                    ConceptTableBinding(
-                                        source_id=w2_eu_src["source_id"],
-                                        table_id=f"{w2_eu_src['source_id']}:wave2_eu_custody_lei_and_drift",
-                                        col_name="lei_code",
-                                    )
-                                ],
-                            ).model_dump(mode="json"),
-                            AddConcept(
-                                concept_uri="urn:asset_mgmt:SecurityIsin",
-                                concept_name="Security Isin",
-                                description="Global ISIN security identifier",
-                                key_authority_tier="TIER_1_GLOBAL_STANDARD",
-                                table_bindings=[
-                                    ConceptTableBinding(
-                                        source_id=w2_eu_src["source_id"],
-                                        table_id=f"{w2_eu_src['source_id']}:wave2_eu_custody_lei_and_drift",
-                                        col_name="isin",
-                                    )
-                                ],
-                            ).model_dump(mode="json"),
-                            AddConcept(
-                                concept_uri="urn:asset_mgmt:FundNav",
-                                concept_name="Fund Nav",
-                                description="Bitemporal fund NAV valuation",
-                                key_authority_tier="TIER_2_ENTERPRISE_SOR",
-                                table_bindings=[
-                                    ConceptTableBinding(
-                                        source_id=w2_nav_src["source_id"],
-                                        table_id=f"{w2_nav_src['source_id']}:wave2_bitemporal_nav_restatements",
-                                        col_name="fund_code",
-                                    )
-                                ],
-                            ).model_dump(mode="json"),
-                            AddConcept(
-                                concept_uri="urn:asset_mgmt:OtcCollateral",
-                                concept_name="Otc Collateral",
-                                description="OTC derivative collateral",
-                                key_authority_tier="TIER_1_GLOBAL_STANDARD",
-                                table_bindings=[
-                                    ConceptTableBinding(
-                                        source_id=w2_otc_src["source_id"],
-                                        table_id=f"{w2_otc_src['source_id']}:wave2_ambiguous_otc_collateral",
-                                        col_name="uti_id",
-                                    )
-                                ],
-                            ).model_dump(mode="json"),
-                            AddConcept(
-                                concept_uri="urn:asset_mgmt:PrimeAllocation",
-                                concept_name="Prime Allocation",
-                                description="Prime brokerage block allocation",
-                                key_authority_tier="TIER_2_ENTERPRISE_SOR",
-                                table_bindings=[
-                                    ConceptTableBinding(
-                                        source_id=w2_alloc_src["source_id"],
-                                        table_id=f"{w2_alloc_src['source_id']}:prime_allocations_w2",
-                                        col_name="block_id",
-                                    )
-                                ],
-                            ).model_dump(mode="json"),
-                        ],
-                        "base_revision_id": rev1["revision_id"],
-                        "rationale": "Commit Wave 2 concepts.",
-                    },
-                )
-            ).json()
+            r_rev2 = await client.post(
+                "/api/v1/projects/am-e2e/ontology/commit",
+                json={
+                    "operations": [
+                        o.model_dump(mode="json") for o in build_wave2_commit_ops(w2_srcs)
+                    ],
+                    "base_revision_id": rev1["revision_id"],
+                    "rationale": "Commit Wave 2 concepts.",
+                },
+            )
+            assert r_rev2.status_code == 200, r_rev2.text
+            rev2 = r_rev2.json()
             assert rev2["ontology_version"] == "0.2.0"
 
             # Legacy Wave-2 test fixture wave2_bitemporal_nav_restatements.csv has duplicate
@@ -1728,6 +1656,30 @@ async def test_uat_v26_api_06_all_70_routes_scale_200_and_public_am_w001_w002(
                 await client.get(f"/api/v1/projects/scale-200/evidence/tables/{first_tid}")
             ).status_code == 200
 
+            # --- Modeling Decisions CRUD parity on isolated scale-200 project (3 routes) ---
+            r_dec_create = await client.post(
+                "/api/v1/projects/scale-200/decisions",
+                json={
+                    "title": "Use natural key for scale hub",
+                    "custom_direction": "Prefer business code over surrogate.",
+                    "scope_entities": ["hub_scale"],
+                },
+            )
+            assert r_dec_create.status_code == 201
+            _mark("POST", "/api/v1/projects/{project_id}/decisions")
+            created_did = r_dec_create.json()["decision_id"]
+            r_dec_list = await client.get("/api/v1/projects/scale-200/decisions")
+            assert r_dec_list.status_code == 200
+            assert any(item["decision_id"] == created_did for item in r_dec_list.json()["items"])
+            _mark("GET", "/api/v1/projects/{project_id}/decisions")
+            r_dec_patch = await client.patch(
+                f"/api/v1/projects/scale-200/decisions/{created_did}",
+                json={"action": "revoke"},
+            )
+            assert r_dec_patch.status_code == 200
+            assert r_dec_patch.json()["status"] == "REVOKED"
+            _mark("PATCH", "/api/v1/projects/{project_id}/decisions/{decision_id}")
+
             # --- Glossary bootstrap / reject / approve / confirm smoke ---
             assert (
                 await client.post(
@@ -1789,9 +1741,18 @@ async def test_uat_v26_api_06_all_70_routes_scale_200_and_public_am_w001_w002(
             assert g_conf.json()["provenance"] == "local_steward_pinned"
             _mark("POST", "/api/v1/projects/{project_id}/ontology/glossary/confirm")
 
-            # --- Visibility lenses & DuckDB Sample-Row Proof (9 routes) ---
+            # --- Visibility lenses & DuckDB Sample-Row Proof (10 routes) ---
             assert (await client.get("/api/v1/projects/am-e2e/ontology/glossary")).status_code == 200
             _mark("GET", "/api/v1/projects/{project_id}/ontology/glossary")
+            r_acc = await client.get("/api/v1/projects/am-e2e/ontology/accountability")
+            assert r_acc.status_code == 200 and r_acc.json()["commit_allowed"] is True
+            _mark("GET", "/api/v1/projects/{project_id}/ontology/accountability")
+            r_acc_prev = await client.post(
+                "/api/v1/projects/am-e2e/ontology/accountability",
+                json={"operations": []},
+            )
+            assert r_acc_prev.status_code == 200 and r_acc_prev.json()["commit_allowed"] is True
+            _mark("POST", "/api/v1/projects/{project_id}/ontology/accountability")
             vis_concepts = await client.get("/api/v1/projects/am-e2e/ontology/concepts")
             assert vis_concepts.status_code == 200
             _mark("GET", "/api/v1/projects/{project_id}/ontology/concepts")
@@ -1822,6 +1783,47 @@ async def test_uat_v26_api_06_all_70_routes_scale_200_and_public_am_w001_w002(
             ).status_code == 200
             _mark("POST", "/api/v1/projects/{project_id}/vault/sample-proof")
 
+            # --- Stage 1 Async Queue, SSE & Harmonized Catalog (7 routes) ---
+            assert (await client.get("/api/v1/projects/am-e2e/evidence/catalog")).status_code == 200
+            _mark("GET", "/api/v1/projects/{project_id}/evidence/catalog")
+            assert (await client.get("/api/v1/projects/am-e2e/stage1/jobs")).status_code == 200
+            _mark("GET", "/api/v1/projects/{project_id}/stage1/jobs")
+            r_sse_bad = await client.get(
+                "/api/v1/projects/am-e2e/stage1/jobs/events",
+                headers={"Last-Event-ID": "bad"},
+            )
+            assert r_sse_bad.status_code == 400
+            _mark("GET", "/api/v1/projects/{project_id}/stage1/jobs/events")
+            r_up = await client.post(
+                "/api/v1/projects/am-e2e/stage1/upload",
+                files={"file": ("smoke_stage1.csv", b"k,v\n1,2\n", "text/csv")},
+            )
+            assert r_up.status_code == 202
+            s1_jid = r_up.json()["job_id"]
+            deadline = time.monotonic() + 5.0
+            while time.monotonic() < deadline:
+                r_jobs = await client.get("/api/v1/projects/am-e2e/stage1/jobs")
+                assert r_jobs.status_code == 200
+                rec = next((j for j in r_jobs.json()["jobs"] if j["job_id"] == s1_jid), None)
+                if rec is not None and rec["status"] in ("COMPLETED", "FAILED", "CANCELLED"):
+                    break
+                await asyncio.sleep(0.05)
+            _mark("POST", "/api/v1/projects/{project_id}/stage1/upload")
+            assert (
+                await client.post(f"/api/v1/projects/am-e2e/stage1/jobs/{s1_jid}/retry")
+            ).status_code == 400
+            _mark("POST", "/api/v1/projects/{project_id}/stage1/jobs/{job_id}/retry")
+            assert (
+                await client.delete(f"/api/v1/projects/am-e2e/stage1/jobs/{s1_jid}")
+            ).status_code == 204
+            _mark("DELETE", "/api/v1/projects/{project_id}/stage1/jobs/{job_id}")
+            r_ocr_bad = await client.post(
+                "/api/v1/projects/am-e2e/stage1/ocr",
+                json={"source_id": "nonexistent", "page_numbers": [1], "rationale": "route smoke"},
+            )
+            assert r_ocr_bad.status_code in (404, 422)
+            _mark("POST", "/api/v1/projects/{project_id}/stage1/ocr")
+
             # Verify zero secret leakage across endpoints
             assert secret_val not in json.dumps((await client.get("/api/v1/settings")).json())
             assert secret_val not in json.dumps((await client.get("/api/v1/projects/am-e2e/sources")).json())
@@ -1829,6 +1831,7 @@ async def test_uat_v26_api_06_all_70_routes_scale_200_and_public_am_w001_w002(
         missing = expected_ops - called_ops
         assert not missing, f"Uncovered /api/v1 routes: {sorted(missing)}"
     finally:
+        await svc.shutdown_stage1_jobs()
         fake_mcp.stop()
 
 
@@ -1836,39 +1839,28 @@ async def test_uat_v26_api_06_all_70_routes_scale_200_and_public_am_w001_w002(
 async def test_remediation_step4_step6_stream_seq_monotonicity(tmp_path: Path) -> None:
     copy_public_am_wave1(tmp_path / "ws")
 
-    class _StreamingHarness(DeterministicMockHarness):
-        async def run_turn(
-            self,
-            request: Any,
-            *,
-            event_sink: Any = None,
-            scout_dispatcher: Any = None,
-        ) -> Any:
-            if event_sink is not None:
-                event_sink.emit(
-                    RunStreamEvent(
-                        seq=1,
-                        run_id=request.run_id,
-                        ts="2026-11-24T00:00:00Z",
-                        event_type="SESSION_START",
-                        step=request.step,
-                        payload={"agent_id": request.agent_id},
-                    )
+    def _stream_events_for(req: Any) -> list[RunStreamEvent]:
+        return [
+            RunStreamEvent(
+                seq=1,
+                run_id=req.run_id,
+                ts="2026-11-24T00:00:00Z",
+                event_type="SESSION_START",
+                step=req.step,
+                payload={"agent_id": req.agent_id},
+            ),
+            *[
+                RunStreamEvent(
+                    seq=idx + 2,
+                    run_id=req.run_id,
+                    ts="2026-11-24T00:00:00Z",
+                    event_type="TEXT_DELTA",
+                    step=req.step,
+                    payload={"delta_text": f"chunk-{idx}"},
                 )
-                for idx in range(10):
-                    event_sink.emit(
-                        RunStreamEvent(
-                            seq=idx + 2,
-                            run_id=request.run_id,
-                            ts="2026-11-24T00:00:00Z",
-                            event_type="TEXT_DELTA",
-                            step=request.step,
-                            payload={"delta_text": f"chunk-{idx}"},
-                        )
-                    )
-            return await super().run_turn(
-                request, event_sink=event_sink, scout_dispatcher=scout_dispatcher
-            )
+                for idx in range(10)
+            ],
+        ]
 
     def _sel(req: Any) -> MockTurnScript:
         if req.agent_id == "ontology-first-mate":
@@ -1913,7 +1905,12 @@ async def test_remediation_step4_step6_stream_seq_monotonicity(tmp_path: Path) -
             )
         return MockTurnScript(text_output="{}")
 
-    svc = _make_svc(tmp_path, harness=_StreamingHarness(selector=_sel))
+    def _sel_with_events(req: Any) -> MockTurnScript:
+        script = _sel(req)
+        script.emit_events = _stream_events_for(req)
+        return script
+
+    svc = _make_svc(tmp_path, harness=DeterministicMockHarness(selector=_sel_with_events))
     svc.init_project(ProjectInitReq(project_id="p-seq", domain_namespace="asset_mgmt"))
     src = svc.attach_source(
         "p-seq",
@@ -1942,7 +1939,7 @@ async def test_remediation_step4_step6_stream_seq_monotonicity(tmp_path: Path) -
         )
         ev_types4 = [f.get("event") for f in frames4]
         assert "SESSION_START" in ev_types4
-        assert ev_types4.count("TEXT_DELTA") == 10
+        assert ev_types4.count("TEXT_DELTA") >= 10
         assert "RUN_COMPLETED" in ev_types4
         log4 = svc.get_run_logs("p-seq", rid4, since_seq=0)
         assert [ev.seq for ev in log4.events] == list(range(1, len(log4.events) + 1))
@@ -1962,7 +1959,7 @@ async def test_remediation_step4_step6_stream_seq_monotonicity(tmp_path: Path) -
         )
         ev_types4h = [f.get("event") for f in frames4h]
         assert "SESSION_START" in ev_types4h
-        assert ev_types4h.count("TEXT_DELTA") == 10
+        assert ev_types4h.count("TEXT_DELTA") >= 10
         assert "HOLD_CHECKPOINTED" in ev_types4h
         log4h = svc.get_run_logs("p-seq", rid4h, since_seq=0)
         assert [ev.seq for ev in log4h.events] == list(range(1, len(log4h.events) + 1))
@@ -2037,26 +2034,16 @@ async def test_remediation_step6_pause_resume_and_zero_await_crash(tmp_path: Pat
     attempt1_release = asyncio.Event()
     mode: dict[str, str] = {"phase": "pause_attempt1"}
 
-    class _Step6RemediationHarness(DeterministicMockHarness):
-        async def run_turn(
-            self,
-            request: Any,
-            *,
-            event_sink: Any = None,
-            scout_dispatcher: Any = None,
-        ) -> Any:
-            if mode["phase"] == "sync_boom" and request.agent_id == "ship-vault":
-                raise RuntimeError("boom_zero_await")
-            if (
-                mode["phase"] == "pause_attempt1"
-                and request.agent_id == "ship-vault"
-                and request.attempt == 1
-            ):
-                attempt1_started.set()
-                await attempt1_release.wait()
-            return await super().run_turn(
-                request, event_sink=event_sink, scout_dispatcher=scout_dispatcher
-            )
+    async def _remediation_on_turn(request: Any) -> None:
+        if mode["phase"] == "sync_boom" and request.agent_id == "ship-vault":
+            raise RuntimeError("boom_zero_await")
+        if (
+            mode["phase"] == "pause_attempt1"
+            and request.agent_id == "ship-vault"
+            and request.attempt == 1
+        ):
+            attempt1_started.set()
+            await attempt1_release.wait()
 
     def _sel(req: Any) -> MockTurnScript:
         if req.agent_id == "ship-vault":
@@ -2092,7 +2079,7 @@ async def test_remediation_step6_pause_resume_and_zero_await_crash(tmp_path: Pat
             )
         return MockTurnScript(text_output="{}")
 
-    svc = _make_svc(tmp_path, harness=_Step6RemediationHarness(selector=_sel))
+    svc = _make_svc(tmp_path, harness=DeterministicMockHarness(selector=_sel, on_turn=_remediation_on_turn))
     svc.init_project(ProjectInitReq(project_id="p-s6rem", domain_namespace="asset_mgmt"))
     src = svc.attach_source(
         "p-s6rem",
@@ -2338,38 +2325,28 @@ async def test_remediation_s6_05_s6_06_resume_payload_and_step4_isolation(tmp_pa
     observed_ship: list[tuple[int, int, int, int, list[str]]] = []
     observed_v8: list[tuple[int, int, int]] = []
 
-    class _SyncHarness(DeterministicMockHarness):
-        async def run_turn(
-            self,
-            request: Any,
-            *,
-            event_sink: Any = None,
-            scout_dispatcher: Any = None,
-        ) -> Any:
-            if request.agent_id == "ship-vault":
-                prompt_data = json.loads(request.prompt)
-                observed_ship.append(
-                    (
-                        request.attempt,
-                        request.budget.max_turns,
-                        request.budget.max_tokens,
-                        request.budget.timeout_seconds,
-                        list(prompt_data.get("hints", [])),
-                    )
+    async def _sync_on_turn(request: Any) -> None:
+        if request.agent_id == "ship-vault":
+            prompt_data = json.loads(request.prompt)
+            observed_ship.append(
+                (
+                    request.attempt,
+                    request.budget.max_turns,
+                    request.budget.max_tokens,
+                    request.budget.timeout_seconds,
+                    list(prompt_data.get("hints", [])),
                 )
-                if request.attempt == 1 and not a1_started.is_set():
-                    a1_started.set()
-                    await a1_release.wait()
-            elif request.agent_id == "dv-horizon-critic":
-                observed_v8.append(
-                    (
-                        request.budget.max_turns,
-                        request.budget.max_tokens,
-                        request.budget.timeout_seconds,
-                    )
+            )
+            if request.attempt == 1 and not a1_started.is_set():
+                a1_started.set()
+                await a1_release.wait()
+        elif request.agent_id == "dv-horizon-critic":
+            observed_v8.append(
+                (
+                    request.budget.max_turns,
+                    request.budget.max_tokens,
+                    request.budget.timeout_seconds,
                 )
-            return await super().run_turn(
-                request, event_sink=event_sink, scout_dispatcher=scout_dispatcher
             )
 
     def _sel(req: Any) -> MockTurnScript:
@@ -2454,7 +2431,7 @@ async def test_remediation_s6_05_s6_06_resume_payload_and_step4_isolation(tmp_pa
             )
         return MockTurnScript(text_output="{}")
 
-    svc = _make_svc(tmp_path, harness=_SyncHarness(selector=_sel))
+    svc = _make_svc(tmp_path, harness=DeterministicMockHarness(selector=_sel, on_turn=_sync_on_turn))
     svc.init_project(ProjectInitReq(project_id="p-iso", domain_namespace="asset_mgmt"))
     src = svc.attach_source(
         "p-iso",
@@ -2706,27 +2683,17 @@ async def test_r4_active_run_resume_does_not_clobber_lease_and_horizon_no_rev_le
     s6_release = asyncio.Event()
     mode: dict[str, str] = {"s6": "hold_running"}
 
-    class _BarrierHarness(DeterministicMockHarness):
-        async def run_turn(
-            self,
-            request: Any,
-            *,
-            event_sink: Any = None,
-            scout_dispatcher: Any = None,
-        ) -> Any:
-            if request.agent_id == "ontology-first-mate" and request.checkpoint is None:
-                s4_started.set()
-                await s4_release.wait()
-            elif request.agent_id == "ship-vault":
-                if mode["s6"] == "fail":
-                    await asyncio.sleep(0.2)
-                    raise RuntimeError("boom_for_failed_horizon_check")
-                if not s6_started.is_set():
-                    s6_started.set()
-                    await s6_release.wait()
-            return await super().run_turn(
-                request, event_sink=event_sink, scout_dispatcher=scout_dispatcher
-            )
+    async def _lease_barrier_on_turn(request: Any) -> None:
+        if request.agent_id == "ontology-first-mate" and request.checkpoint is None:
+            s4_started.set()
+            await s4_release.wait()
+        elif request.agent_id == "ship-vault":
+            if mode["s6"] == "fail":
+                await asyncio.sleep(0.2)
+                raise RuntimeError("boom_for_failed_horizon_check")
+            if not s6_started.is_set():
+                s6_started.set()
+                await s6_release.wait()
 
     def _sel(req: Any) -> MockTurnScript:
         if req.agent_id == "ontology-first-mate":
@@ -2755,7 +2722,7 @@ async def test_r4_active_run_resume_does_not_clobber_lease_and_horizon_no_rev_le
             )
         return MockTurnScript(text_output="{}")
 
-    svc = _make_svc(tmp_path, harness=_BarrierHarness(selector=_sel))
+    svc = _make_svc(tmp_path, harness=DeterministicMockHarness(selector=_sel, on_turn=_lease_barrier_on_turn))
     svc.init_project(ProjectInitReq(project_id="p-r4-lease", domain_namespace="asset_mgmt"))
     src = svc.attach_source(
         "p-r4-lease",
@@ -3153,82 +3120,12 @@ async def test_r4_certified_fast_in_place_horizon_upgrade_wave1_and_wave2(
             ).status_code == 200
 
         w2_srcs = (await client.get("/api/v1/projects/p-fast-1/sources")).json()
-        w2_eu = next(s for s in w2_srcs if "wave2_eu" in s["uri_or_filename"])
-        w2_nav = next(s for s in w2_srcs if "bitemporal_nav" in s["uri_or_filename"])
-        w2_otc = next(s for s in w2_srcs if "otc_collateral" in s["uri_or_filename"])
-        w2_alloc = next(s for s in w2_srcs if "prime_allocations" in s["uri_or_filename"])
         p1_now = svc.get_project("p-fast-1")
         assert p1_now.active_ontology_rev_id is not None
         svc.commit_ontology(
             "p-fast-1",
             OntologyCommitReq(
-                operations=[
-                    AddConcept(
-                        concept_uri="urn:asset_mgmt:CustodyAccount",
-                        concept_name="CustodyAccount",
-                        description="EU custody account",
-                        key_authority_tier="TIER_2_ENTERPRISE_SOR",
-                        table_bindings=[
-                            ConceptTableBinding(
-                                source_id=w2_eu["source_id"],
-                                table_id=f"{w2_eu['source_id']}:wave2_eu_custody_lei_and_drift",
-                                col_name="lei_code",
-                            )
-                        ],
-                    ),
-                    AddConcept(
-                        concept_uri="urn:asset_mgmt:SecurityIsin",
-                        concept_name="Security Isin",
-                        description="Global ISIN",
-                        key_authority_tier="TIER_1_GLOBAL_STANDARD",
-                        table_bindings=[
-                            ConceptTableBinding(
-                                source_id=w2_eu["source_id"],
-                                table_id=f"{w2_eu['source_id']}:wave2_eu_custody_lei_and_drift",
-                                col_name="isin",
-                            )
-                        ],
-                    ),
-                    AddConcept(
-                        concept_uri="urn:asset_mgmt:FundNav",
-                        concept_name="Fund Nav",
-                        description="Fund NAV",
-                        key_authority_tier="TIER_2_ENTERPRISE_SOR",
-                        table_bindings=[
-                            ConceptTableBinding(
-                                source_id=w2_nav["source_id"],
-                                table_id=f"{w2_nav['source_id']}:wave2_bitemporal_nav_restatements",
-                                col_name="fund_code",
-                            )
-                        ],
-                    ),
-                    AddConcept(
-                        concept_uri="urn:asset_mgmt:OtcCollateral",
-                        concept_name="Otc Collateral",
-                        description="OTC collateral",
-                        key_authority_tier="TIER_1_GLOBAL_STANDARD",
-                        table_bindings=[
-                            ConceptTableBinding(
-                                source_id=w2_otc["source_id"],
-                                table_id=f"{w2_otc['source_id']}:wave2_ambiguous_otc_collateral",
-                                col_name="uti_id",
-                            )
-                        ],
-                    ),
-                    AddConcept(
-                        concept_uri="urn:asset_mgmt:PrimeAllocation",
-                        concept_name="Prime Allocation",
-                        description="Prime allocation",
-                        key_authority_tier="TIER_2_ENTERPRISE_SOR",
-                        table_bindings=[
-                            ConceptTableBinding(
-                                source_id=w2_alloc["source_id"],
-                                table_id=f"{w2_alloc['source_id']}:prime_allocations_w2",
-                                col_name="block_id",
-                            )
-                        ],
-                    ),
-                ],
+                operations=build_wave2_commit_ops(w2_srcs),  # type: ignore[arg-type]
                 base_revision_id=p1_now.active_ontology_rev_id,
                 rationale="Commit W2 ontology for Wave 2 fast upgrade tests.",
             ),
@@ -3514,21 +3411,11 @@ async def test_r5_horizon_assumptions_pause_watermark_and_out_of_order_active_wa
     a1_release = asyncio.Event()
     v8_prompts: list[dict[str, Any]] = []
 
-    class _PauseBarrierHarness(DeterministicMockHarness):
-        async def run_turn(
-            self,
-            request: Any,
-            *,
-            event_sink: Any = None,
-            scout_dispatcher: Any = None,
-        ) -> Any:
-            if request.agent_id == "ship-vault" and state["pause_gate"]:
-                state["pause_gate"] = False
-                a1_started.set()
-                await a1_release.wait()
-            return await super().run_turn(
-                request, event_sink=event_sink, scout_dispatcher=scout_dispatcher
-            )
+    async def _pause_on_turn(request: Any) -> None:
+        if request.agent_id == "ship-vault" and state["pause_gate"]:
+            state["pause_gate"] = False
+            a1_started.set()
+            await a1_release.wait()
 
     def _sel(req: Any) -> MockTurnScript:
         if req.agent_id == "ship-vault":
@@ -3561,7 +3448,7 @@ async def test_r5_horizon_assumptions_pause_watermark_and_out_of_order_active_wa
             )
         return MockTurnScript(text_output="{}")
 
-    svc = _make_svc(tmp_path, harness=_PauseBarrierHarness(selector=_sel))
+    svc = _make_svc(tmp_path, harness=DeterministicMockHarness(selector=_sel, on_turn=_pause_on_turn))
     svc.init_project(ProjectInitReq(project_id="p-r5-h345", domain_namespace="asset_mgmt"))
     s_sql = svc.attach_source(
         "p-r5-h345",

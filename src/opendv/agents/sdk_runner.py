@@ -57,6 +57,7 @@ _COORD_TOOL_NAMES: tuple[str, ...] = (
     "search_fibo",
     "ground_columns",
     "ground_documents",
+    "browse_documents",
     "propose_ontology_delta",
     "ask_domain_clarification",
     "dispatch_scout",

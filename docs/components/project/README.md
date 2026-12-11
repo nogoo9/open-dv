@@ -6,16 +6,16 @@ The **Project State Component** (`src/opendv/project/`, Layer 2 + Layer-1 `model
 
 ```mermaid
 flowchart TB
-    L5["Layer 5: REST (:8420), CLI (76 subcommands), Unified stdio MCP"] --> L4["Layer 4: OpenDVService, Streaming .opendv.zip Bundles, Workflows"]
+    L5["Layer 5: REST (:8420), CLI (100 subcommands / 14 entries), Unified stdio MCP"] --> L4["Layer 4: OpenDVService, Streaming .opendv.zip Bundles, Workflows"]
     L4 --> CORE["Layer 2 (project/core/): ProjectService, Wave Lifecycle, Lease Fencing, Artifact Policies"]
     CORE --> OS["project/_os/: Cross-OS File Mutexes, Win32/POSIX ACLs, Tri-State Liveness"]
     CORE --> PS["ProjectStore SPI (13 methods)<br/>SqliteProjectStore -> project.sqlite (5 tables WAL)"]
-    CORE --> RS["RuntimeCoordinationStore SPI (16 methods)<br/>SqliteRuntimeStore -> .runtime/runtime.sqlite (4 tables)"]
-    PS &amp; RS --> L1["Layer 1: models/project_spi.py (22 ArtifactKinds) &amp; _security_guards.py"]
+    CORE --> RS["RuntimeCoordinationStore SPI (22 methods)<br/>SqliteRuntimeStore -> .runtime/runtime.sqlite (7 tables)"]
+    PS &amp; RS --> L1["Layer 1: models/project_spi.py (23 ArtifactKinds) &amp; _security_guards.py"]
 ```
 
-- **Two-Protocol Layer-2 SPI (`src/opendv/project/spi.py`):** Exposes strictly two `@runtime_checkable` protocols: `ProjectStore` (`13` methods backed by `SqliteProjectStore` across `5` WAL tables in `.opendv/projects/<id>/project.sqlite`) and `RuntimeCoordinationStore` (`16` methods backed by `SqliteRuntimeStore` across `4` tables in `.opendv/.runtime/runtime.sqlite`), orchestrated by `ProjectService`.
-- **Multi-Wave Governance & Lease Fencing:** Enforces `OPEN -> SEALED` wave lifecycles (`WaveRecord` + `wave_pinned_revisions`), explicit-only `CERTIFIED` sealing with expanded `InputProvenance` checks, lazy Wave `N+1` auto-open, `22` closed `core.*` `ArtifactKind` policies (with unified `core.project_glossary` + `core.{catalog_descriptions,glossary_draft,glossary_patch}`), and job-lease-only `lease_fence_epoch` fencing under `_registry.lock -> <id>.lock -> project.sqlite -> runtime.sqlite`.
+- **Two-Protocol Layer-2 SPI (`src/opendv/project/spi.py`):** Exposes strictly two `@runtime_checkable` protocols: `ProjectStore` (`13` methods backed by `SqliteProjectStore` across `5` WAL tables in `.opendv/projects/<id>/project.sqlite`) and `RuntimeCoordinationStore` (`22` methods backed by `SqliteRuntimeStore` across `7` tables in `.opendv/.runtime/runtime.sqlite`), orchestrated by `ProjectService`.
+- **Multi-Wave Governance & Lease Fencing:** Enforces `OPEN -> SEALED` wave lifecycles (`WaveRecord` + `wave_pinned_revisions`), explicit-only `CERTIFIED` sealing with expanded `InputProvenance` checks, lazy Wave `N+1` auto-open, `23` closed `core.*` `ArtifactKind` policies (including `core.modeling_decision`, unified `core.project_glossary`, and `core.{catalog_descriptions,glossary_draft,glossary_patch}`), and job-lease-only `lease_fence_epoch` fencing under `_registry.lock -> <id>.lock -> project.sqlite -> runtime.sqlite`.
 - **Cross-OS Security & Streaming Bundles:** Shares `O_NOFOLLOW` / symlink / containment / `ZipInfo` primitives in Layer-1 `opendv.models._security_guards`, Win32 SID DACL / POSIX `0600`/`0700` ACLs, and canonical v2-only `64 KB` chunked streaming `.opendv.zip` codecs (`MAX_BUNDLE_ENTRIES = 500`, `target_manifest.json` exemption).
 
 ## Key Design Tradeoffs
@@ -29,7 +29,7 @@ flowchart TB
 ## Schema & Module Summary (`21` Modules in `src/opendv/project/`)
 
 - **Durable (`project.sqlite`, `5` tables):** `projects`, `waves`, `wave_pinned_revisions`, `sources`, `artifacts` (`PRAGMA user_version = 1`, `?mode=ro` recovery).
-- **Volatile (`.runtime/runtime.sqlite`, `4` tables):** `leases`, `control_signals`, `run_events` (pruned past `10,000` rows), `run_state_records`.
+- **Volatile (`.runtime/runtime.sqlite`, `7` tables, `PRAGMA user_version = 4`):** `leases`, `control_signals`, `run_events` (pruned past `10,000` rows), `run_state_records`, `sample_proof_cache`, `wave_verify_receipts`, `run_draft_previews`.
 - **Modules (`21`):** root (`__init__.py`, `spi.py`), `_os/` (`__init__.py`, `acl.py`, `locks.py`, `proc_fs.py`), `core/` (`__init__.py`, `service.py`, `waves.py`, `_leases.py`, `_policies.py`, `_seal.py`, `_sweep.py`), `stores/` (`__init__.py`, `sqlite.py`, `runtime_sqlite.py`, `_sqlite_ddl.py`, `_sqlite_queries.py`, `_sqlite_lifecycle.py`, `_sqlite_mutations.py`, `_runtime_queries.py`).
 
 ## Component Documentation Suite (`REQ-DOC-01`)

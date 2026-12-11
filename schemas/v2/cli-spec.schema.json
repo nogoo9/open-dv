@@ -7,7 +7,7 @@
   "required": ["cli_version", "root_command", "global_options", "subcommands"],
   "properties": {
     "$schema": { "type": "string" },
-    "cli_version": { "type": "string", "pattern": "^2\\.\\d+\\.\\d+$" },
+    "cli_version": { "type": "string", "pattern": "^2\\.\\d+\\.\\d+((a|b|rc)\\d+)?$" },
     "root_command": { "type": "string", "const": "opendv" },
     "global_options": {
       "type": "array",

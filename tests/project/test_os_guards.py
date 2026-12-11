@@ -144,16 +144,18 @@ def test_atomic_write_and_symlink_rejection(tmp_path: Path, monkeypatch: pytest.
     atomic_write_bytes(target, b"binary-v2", owner_only=True, stop_roots=stop_roots)
     assert target.read_bytes() == b"binary-v2"
 
-    evil_dir = tmp_path / "linked"
-    evil_dir.mkdir()
-    monkeypatch.setattr(
-        "opendv.models._security_guards._is_reparse_or_symlink",
-        lambda p: p.name == "linked",
-    )
-    with pytest.raises(OpenDVError) as exc_info:
-        atomic_write_text(evil_dir / "data.json", "{}", stop_roots=stop_roots)
-    assert exc_info.value.error_code == ErrorCode.ARCHIVE_SECURITY_VIOLATION
-    assert list(evil_dir.glob("*.tmp")) == []
+    from tests.helpers import create_dir_link, remove_dir_link
+
+    _ = monkeypatch
+    real_linked = tmp_path / "linked_target"
+    evil_dir = create_dir_link(tmp_path / "linked", real_linked)
+    try:
+        with pytest.raises(OpenDVError) as exc_info:
+            atomic_write_text(evil_dir / "data.json", "{}", stop_roots=stop_roots)
+        assert exc_info.value.error_code == ErrorCode.ARCHIVE_SECURITY_VIOLATION
+        assert list(real_linked.glob("*.tmp")) == []
+    finally:
+        remove_dir_link(evil_dir)
 
 
 def test_replace_with_retry_win32_transient_and_timeout(
@@ -346,24 +348,27 @@ def test_locked_file_access_posix_inode_mismatch_retry_and_timeout(
 def test_locked_file_access_rejects_symlink_and_stops_at_macos_tmp_root(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    stop_roots = build_stop_roots([tmp_path / "sym_root"])
-    monkeypatch.setattr(
-        "opendv.models._security_guards._is_reparse_or_symlink",
-        lambda p: p.name in ("sym_root", "evil_lock"),
-    )
-    safe_dir = tmp_path / "sym_root"
-    safe_dir.mkdir()
-    with locked_file_access(safe_dir / "ok.lock", stop_roots=stop_roots):
-        pass
+    from tests.helpers import create_dir_link, remove_dir_link
 
-    evil_dir = safe_dir / "evil_lock"
-    evil_dir.mkdir()
-    with (
-        pytest.raises(OpenDVError) as exc_sym,
-        locked_file_access(evil_dir / "bad.lock", stop_roots=stop_roots),
-    ):
-        pass
-    assert exc_sym.value.error_code == ErrorCode.ARCHIVE_SECURITY_VIOLATION
+    _ = monkeypatch
+    real_safe = tmp_path / "real_safe_root"
+    safe_dir = create_dir_link(tmp_path / "sym_root", real_safe)
+    real_evil = tmp_path / "real_evil_lock"
+    evil_dir = create_dir_link(real_safe / "evil_lock", real_evil)
+    try:
+        stop_roots = build_stop_roots([safe_dir])
+        with locked_file_access(safe_dir / "ok.lock", stop_roots=stop_roots):
+            pass
+
+        with (
+            pytest.raises(OpenDVError) as exc_sym,
+            locked_file_access(safe_dir / "evil_lock" / "bad.lock", stop_roots=stop_roots),
+        ):
+            pass
+        assert exc_sym.value.error_code == ErrorCode.ARCHIVE_SECURITY_VIOLATION
+    finally:
+        remove_dir_link(evil_dir)
+        remove_dir_link(safe_dir)
 
 
 def test_proc_fs_native_and_invalid_pid_ticks() -> None:

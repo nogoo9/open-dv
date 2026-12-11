@@ -7,6 +7,7 @@ import type {
 	ProjectState,
 } from "../api/openapi";
 import { RemediationList } from "./RemediationList";
+import { TermHint } from "./TermHint";
 
 export interface ModelingStrategyDialogProps {
 	open: boolean;
@@ -26,6 +27,7 @@ const DEFAULT_PREFS: ModelingPreferences = {
 	esat_on_mutable_links: "auto_when_turnover_known",
 	surrogate_key_strategy: "reject_when_natural_exists",
 	clarify_mode: "auto",
+	max_interrupt_rounds: 2,
 	max_survey_questions: 5,
 	disabled_v6b_blocks: [],
 };
@@ -135,10 +137,14 @@ export function ModelingStrategyDialog({
 				)}
 
 				<div className="grid-2">
-					<label className="field-col">
-						<span className="field-label">Multi-Source Hub Strategy</span>
+					<div className="field-col">
+						<span className="term-label">
+							<span className="field-label">Multi-Source Hub Strategy</span>
+							<TermHint term="multi_source_hub" />
+						</span>
 						<select
 							className="select"
+							aria-label="Multi-Source Hub Strategy"
 							value={prefs.multi_source_hub_strategy}
 							onChange={(e) =>
 								setPrefs((p) => ({
@@ -155,12 +161,16 @@ export function ModelingStrategyDialog({
 								Companion Hub + Same-As Link
 							</option>
 						</select>
-					</label>
+					</div>
 
-					<label className="field-col">
-						<span className="field-label">Low-Cardinality Strategy</span>
+					<div className="field-col">
+						<span className="term-label">
+							<span className="field-label">Low-Cardinality Strategy</span>
+							<TermHint term="low_cardinality" />
+						</span>
 						<select
 							className="select"
+							aria-label="Low-Cardinality Strategy"
 							value={prefs.low_cardinality_strategy}
 							onChange={(e) =>
 								setPrefs((p) => ({
@@ -175,12 +185,16 @@ export function ModelingStrategyDialog({
 							</option>
 							<option value="keep_in_satellite">Keep inside Satellite</option>
 						</select>
-					</label>
+					</div>
 
-					<label className="field-col">
-						<span className="field-label">Link Cardinality</span>
+					<div className="field-col">
+						<span className="term-label">
+							<span className="field-label">Link Cardinality</span>
+							<TermHint term="link_cardinality" />
+						</span>
 						<select
 							className="select"
+							aria-label="Link Cardinality"
 							value={prefs.link_cardinality_strategy}
 							onChange={(e) =>
 								setPrefs((p) => ({
@@ -197,12 +211,16 @@ export function ModelingStrategyDialog({
 								Allow Transactional Links
 							</option>
 						</select>
-					</label>
+					</div>
 
-					<label className="field-col">
-						<span className="field-label">Effectivity Satellite (ESAT)</span>
+					<div className="field-col">
+						<span className="term-label">
+							<span className="field-label">Effectivity Satellite (ESAT)</span>
+							<TermHint term="esat" />
+						</span>
 						<select
 							className="select"
+							aria-label="Effectivity Satellite (ESAT)"
 							value={prefs.esat_on_mutable_links}
 							onChange={(e) =>
 								setPrefs((p) => ({
@@ -220,12 +238,16 @@ export function ModelingStrategyDialog({
 							</option>
 							<option value="off">Off</option>
 						</select>
-					</label>
+					</div>
 
-					<label className="field-col">
-						<span className="field-label">Surrogate Key Policy</span>
+					<div className="field-col">
+						<span className="term-label">
+							<span className="field-label">Surrogate Key Policy</span>
+							<TermHint term="surrogate_key_policy" />
+						</span>
 						<select
 							className="select"
+							aria-label="Surrogate Key Policy"
 							value={prefs.surrogate_key_strategy}
 							onChange={(e) =>
 								setPrefs((p) => ({
@@ -242,7 +264,7 @@ export function ModelingStrategyDialog({
 								Allow with BKCC annotation
 							</option>
 						</select>
-					</label>
+					</div>
 
 					<label className="field-col">
 						<span className="field-label">Ambiguity Clarification</span>
@@ -263,11 +285,35 @@ export function ModelingStrategyDialog({
 							</option>
 						</select>
 					</label>
+
+					<label className="field-col">
+						<span className="field-label">Max Interrupt Rounds (0–4)</span>
+						<select
+							className="select"
+							aria-label="Max Interrupt Rounds"
+							value={String(prefs.max_interrupt_rounds ?? 2)}
+							onChange={(e) =>
+								setPrefs((p) => ({
+									...p,
+									max_interrupt_rounds: Number.parseInt(e.target.value, 10),
+								}))
+							}
+						>
+							<option value="0">0 — Advisory only (never pause)</option>
+							<option value="1">1 — Shared synthesis/critic round</option>
+							<option value="2">2 — Balanced (reserves 1 V7 round)</option>
+							<option value="3">3 — Extended (2 synthesis + 1 V7)</option>
+							<option value="4">4 — Thorough (3 synthesis + 1 V7)</option>
+						</select>
+					</label>
 				</div>
 
 				<div className="card-subtle stack-xs">
 					<div className="row-between">
-						<strong className="text-sm">Downgraded V6b Anti-Patterns</strong>
+						<strong className="text-sm term-label">
+							Downgraded V6b Anti-Patterns
+							<TermHint term="v6b_blocks" />
+						</strong>
 						{strictLock && (
 							<span className="pill pill-warn">Locked under Strict policy</span>
 						)}

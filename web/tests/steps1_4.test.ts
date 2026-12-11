@@ -97,12 +97,14 @@ const PROJ_SNAP = {
 	real_row_proving: true,
 	secret_precedence: "store_first" as const,
 	v7_critic_tier: "FRONTIER_CRITIC" as const,
+	auto_approve_ocr: false,
 };
 
 const WORKSPACE_SETTINGS = {
 	...PROJ_SNAP,
 	schema_version: "2.0" as const,
 	secret_backend: "keyring" as const,
+	stage1_max_concurrency: 2,
 	updated_at: "2026-01-01T00:00:00Z",
 	connection_profiles: {
 		prod_uc: {
@@ -412,6 +414,38 @@ describe("Landing & Stage 1 · Project Init, Domain Mode, Sources & Recovery", (
 			}
 			if (url.endsWith("/sources")) return jsonResp([srcLocked, srcDb]);
 			if (url.endsWith("/evidence/documents/map")) return jsonResp([]);
+			if (url.endsWith("/stage1/jobs")) {
+				return jsonResp({
+					project_id: "p2",
+					max_concurrency: 2,
+					workspace_active_count: 0,
+					queued_count: 0,
+					running_count: 0,
+					failed_count: 0,
+					jobs: [],
+					latest_seq: 0,
+				});
+			}
+			if (url.includes("/evidence/catalog")) {
+				return jsonResp({
+					items: [
+						{
+							entry_id: "t1",
+							entry_kind: "table",
+							source_id: "src-locked",
+							source_name: "am.sqlite",
+							source_kind: "sqlite",
+							title: "positions",
+							cluster_id: "c1",
+							col_count: 2,
+							pii_col_count: 0,
+							badge: "NEW",
+						},
+					],
+					counts: { total_tables: 1, total_docs: 0, needs_ocr_docs: 0 },
+					page: { limit: 50, offset: 0, total: 1, has_more: false },
+				});
+			}
 			if (url.includes("/evidence/tables/index")) {
 				return jsonResp({
 					items: [
@@ -472,8 +506,8 @@ describe("Landing & Stage 1 · Project Init, Domain Mode, Sources & Recovery", (
 			return jsonResp({});
 		}) as typeof fetch;
 
-		expect(Object.keys(UPLOAD_EXT_TO_KIND).length).toBe(12);
-		expect(new Set(Object.values(UPLOAD_EXT_TO_KIND)).size).toBe(8);
+		expect(Object.keys(UPLOAD_EXT_TO_KIND).length).toBe(13);
+		expect(new Set(Object.values(UPLOAD_EXT_TO_KIND)).size).toBe(9);
 		expect(inferUploadKind("notes.markdown")).toBe("markdown");
 		expect(MAX_UPLOAD_BYTES).toBeGreaterThan(0);
 
@@ -510,6 +544,10 @@ describe("Landing & Stage 1 · Project Init, Domain Mode, Sources & Recovery", (
 		expect(
 			calls.some((c) => c.includes("POST /api/v1/projects/p2/sources")),
 		).toBe(true);
+
+		const sourcesTab = btn(host, "Sources (2)");
+		expect(sourcesTab).toBeTruthy();
+		await click(sourcesTab as unknown as Element);
 
 		const inspectBtns = [...host.querySelectorAll("button")].filter(
 			(b) => b.textContent?.trim() === "Inspect",
@@ -603,6 +641,37 @@ describe("Stage 1 Catalog Pagination & Document Scan Gate", () => {
 					},
 				]);
 			}
+			if (url.endsWith("/stage1/jobs")) {
+				return jsonResp({
+					project_id: "p3",
+					max_concurrency: 2,
+					workspace_active_count: 0,
+					queued_count: 0,
+					running_count: 0,
+					failed_count: 0,
+					jobs: [],
+					latest_seq: 0,
+				});
+			}
+			if (url.includes("/evidence/catalog")) {
+				const off = url.includes("offset=50") ? 50 : 0;
+				return jsonResp({
+					items: pageItems.map((it) => ({
+						entry_id: off ? `tbl-p2-${it.table_id}` : it.table_id,
+						entry_kind: "table",
+						source_id: "src-off",
+						source_name: "off.sqlite",
+						source_kind: "sqlite",
+						title: it.table_name,
+						cluster_id: it.cluster_id,
+						col_count: it.col_count,
+						pii_col_count: it.pii_col_count,
+						badge: it.badge,
+					})),
+					counts: { total_tables: 400, total_docs: 0, needs_ocr_docs: 0 },
+					page: { limit: 50, offset: off, total: 400, has_more: off === 0 },
+				});
+			}
 			if (url.includes("/evidence/tables/index")) {
 				const off = url.includes("offset=50") ? 50 : 0;
 				return jsonResp({
@@ -633,6 +702,26 @@ describe("Stage 1 Catalog Pagination & Document Scan Gate", () => {
 						scan_approved: true,
 					},
 				]);
+			}
+			if (url.endsWith("/stage1/ocr") && init?.method === "POST") {
+				cap.approve = JSON.parse(String(init.body));
+				return jsonResp({
+					job_id: "s1-ocr-1",
+					project_id: "p3",
+					kind: "ocr_local",
+					status: "QUEUED",
+					label: "OCR: policy.pdf",
+					source_id: "doc-1",
+					source_binary_sha256: null,
+					attempt: 1,
+					progress_current: 0,
+					progress_total: 1,
+					progress_phase: "queued",
+					waiting_for_workspace_slot: false,
+					retryable: true,
+					error: null,
+					created_at: "2026-01-01T00:00:00Z",
+				});
 			}
 			if (
 				url.endsWith("/evidence/documents/doc-1/approve-scan") &&
@@ -693,9 +782,9 @@ describe("Stage 1 Catalog Pagination & Document Scan Gate", () => {
 		);
 		await submitForm(scanHost.querySelector("form.callout-coral") as Element);
 		expect(cap.approve).toEqual({
+			source_id: "doc-1",
 			page_numbers: [2],
 			rationale: "Verified OCR box mask",
-			allow_unredacted_external_ocr: false,
 		});
 	});
 });
@@ -721,6 +810,8 @@ describe("Stage 2 · Discovery, Holds, EvidencePreviewPane, AskFibo & Remediatio
 					prompt: "Use CIK as primary identifier for Filer?",
 					impact_if_locked: "Locks Hub business key to CIK",
 					recommended_answer: "Yes, use CIK",
+					reversibility: "HIGH_LOCK_IN" as const,
+					source_agent: "survey" as const,
 					sample_rows: ["id | cik", "1 | 0000102909"],
 				},
 			],

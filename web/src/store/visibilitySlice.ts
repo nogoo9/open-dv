@@ -1,11 +1,23 @@
 import { api } from "../api/client";
 import type {
+	ColumnExclusionSpec,
 	FreshnessEnvelope,
 	OntologyGlossaryResp,
+	ProblemDetails,
 	RunStreamEvent,
 	VaultStatusResp,
 } from "../api/openapi";
-import type { DrawerKind } from "./visibilitySelectors";
+import type { ModelingProgressState } from "./modelingProgressSelectors";
+import type { OntologyEditorState } from "./selectors";
+import type { DiscoveryProgressState, DrawerKind } from "./visibilitySelectors";
+
+export type { ModelingProgressState } from "./modelingProgressSelectors";
+export type { DiscoveryProgressState } from "./visibilitySelectors";
+
+export const VISIBILITY_RESET_PATCH = {
+	stage1QueueActiveDetail: null as ProblemDetails | null,
+	accountabilityDrawerOpen: false,
+};
 
 export interface VisibilitySlice {
 	lastWorkspaceUrl: string;
@@ -14,16 +26,29 @@ export interface VisibilitySlice {
 	vaultStatus: VaultStatusResp | null;
 	latestFreshness: FreshnessEnvelope | null;
 	milestoneEvents: RunStreamEvent[];
+	discoveryProgress: DiscoveryProgressState | null;
+	modelingProgress: ModelingProgressState | null;
 	visibilityRefreshTick: number;
+	stage1QueueActiveDetail: ProblemDetails | null;
+	accountabilityDrawerOpen: boolean;
 	setDrawerOpen: (drawer: DrawerKind) => void;
 	setLastWorkspaceUrl: (url: string) => void;
 	setLatestFreshness: (freshness: FreshnessEnvelope | null) => void;
 	bumpVisibilityRefresh: () => void;
 	refreshGlossary: (pid: string) => Promise<void>;
 	refreshVaultStatus: (pid: string) => Promise<void>;
+	setStage1QueueActiveDetail: (detail: ProblemDetails | null) => void;
+	setAccountabilityDrawerOpen: (open: boolean) => void;
+	setConfirmedExclusions: (exclusions: ColumnExclusionSpec[]) => void;
+	setSelectedConceptAndAttr: (
+		conceptUri: string | null,
+		attributeName?: string | null,
+	) => void;
 }
 
-export function createVisibilitySlice<S extends VisibilitySlice>(
+export function createVisibilitySlice<
+	S extends VisibilitySlice & { ontologyState: OntologyEditorState },
+>(
 	set: (partial: Partial<S> | ((prev: S) => Partial<S>)) => void,
 	get: () => S,
 ): VisibilitySlice {
@@ -34,7 +59,11 @@ export function createVisibilitySlice<S extends VisibilitySlice>(
 		vaultStatus: null,
 		latestFreshness: null,
 		milestoneEvents: [],
+		discoveryProgress: null,
+		modelingProgress: null,
 		visibilityRefreshTick: 0,
+		stage1QueueActiveDetail: null,
+		accountabilityDrawerOpen: false,
 		setDrawerOpen: (drawerOpen) => set({ drawerOpen } as Partial<S>),
 		setLastWorkspaceUrl: (lastWorkspaceUrl) =>
 			set({ lastWorkspaceUrl } as Partial<S>),
@@ -45,6 +74,31 @@ export function createVisibilitySlice<S extends VisibilitySlice>(
 				(s) =>
 					({
 						visibilityRefreshTick: s.visibilityRefreshTick + 1,
+					}) as Partial<S>,
+			),
+		setStage1QueueActiveDetail: (stage1QueueActiveDetail) =>
+			set({ stage1QueueActiveDetail } as Partial<S>),
+		setAccountabilityDrawerOpen: (accountabilityDrawerOpen) =>
+			set({ accountabilityDrawerOpen } as Partial<S>),
+		setConfirmedExclusions: (confirmedExclusions) =>
+			set(
+				(s) =>
+					({
+						ontologyState: {
+							...s.ontologyState,
+							confirmedExclusions,
+						},
+					}) as Partial<S>,
+			),
+		setSelectedConceptAndAttr: (selectedConceptUri, attributeName = null) =>
+			set(
+				(s) =>
+					({
+						ontologyState: {
+							...s.ontologyState,
+							selectedConceptUri,
+							selectedAttributeName: attributeName ?? null,
+						},
 					}) as Partial<S>,
 			),
 		refreshGlossary: async (pid) => {
@@ -62,10 +116,12 @@ export function createVisibilitySlice<S extends VisibilitySlice>(
 			if (!pid) return;
 			try {
 				const data = await api.getVaultStatus(pid);
-				set({
-					vaultStatus: data,
-					latestFreshness: data.freshness ?? get().latestFreshness,
-				} as Partial<S>);
+				if (data && (data.project_id || data.freshness)) {
+					set({
+						vaultStatus: data,
+						latestFreshness: data.freshness ?? get().latestFreshness,
+					} as Partial<S>);
+				}
 			} catch {
 				/* non-fatal status refresh */
 			}

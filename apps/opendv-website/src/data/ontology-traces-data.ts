@@ -22,7 +22,7 @@ export const ONTOLOGY_TRACES: readonly DiagramNodeTrace[] = [
 		outputBadge: "CONCEPT + ATTR",
 		outputTitle: "Derived Entity: InstitutionalFiler",
 		outputCode:
-			'{\n  "concept_name": "InstitutionalFiler",\n  "key_authority_tier": "TIER_3_LOCAL_SCOPED",\n  "bkcc": "SEC_13F",\n  "attributes": [\n    { "name": "filer_cik", "is_business_key": true, "is_pii": false }\n  ],\n  "table_bindings": ["sec_13f_holdings.cik"],\n  "external_mappings": ["fibo:InstitutionalFilerCIK (0.61 -> clarified)"]\n}',
+			'{\n  "concept_name": "InstitutionalFiler",\n  "key_authority_tier": "TIER_3_LOCAL_SCOPED",\n  "bkcc_default": "SEC_13F",\n  "attributes": [\n    { "name": "filer_cik", "is_business_key": true, "is_pii": false }\n  ],\n  "table_bindings": [{ "source_id": "src_sec_13f", "table_id": "sec_13f_holdings", "col_name": "cik", "attribute_name": "filer_cik" }],\n  "external_mappings": [{ "standard_uri": "fibo:InstitutionalFilerCIK", "confidence": "0.61" }]\n}',
 		gateNote:
 			"Diagram 2 Vault Handoff: becomes hub_filer (filer_hk hashed with SEC_13F collision prefix).",
 		inputFragment:
@@ -59,7 +59,7 @@ export const ONTOLOGY_TRACES: readonly DiagramNodeTrace[] = [
 		outputBadge: "CONCEPT + 2 BINDINGS",
 		outputTitle: "Derived Entity: Issuer",
 		outputCode:
-			'{\n  "concept_name": "Issuer",\n  "key_authority_tier": "TIER_1_GLOBAL_STANDARD",\n  "attributes": [\n    { "name": "cusip", "is_business_key": true },\n    { "name": "issuer_cik", "is_business_key": false },\n    { "name": "issuer_name", "is_business_key": false }\n  ],\n  "table_bindings": ["sec_13f_holdings.cusip", "sec_security_master.cik"]\n}',
+			'{\n  "concept_name": "Issuer",\n  "key_authority_tier": "TIER_1_GLOBAL_STANDARD",\n  "attributes": [\n    { "name": "cusip", "is_business_key": true },\n    { "name": "issuer_cik", "is_business_key": false },\n    { "name": "issuer_name", "is_business_key": false }\n  ],\n  "table_bindings": [\n    { "source_id": "src_sec_13f", "table_id": "sec_13f_holdings", "col_name": "cusip", "attribute_name": "cusip" },\n    { "source_id": "src_sec_master", "table_id": "sec_security_master", "col_name": "cik", "attribute_name": "issuer_cik" }\n  ]\n}',
 		gateNote:
 			"Diagram 2 Vault Handoff: becomes hub_issuer + descriptive Satellite rows.",
 		inputFragment:
@@ -86,18 +86,18 @@ export const ONTOLOGY_TRACES: readonly DiagramNodeTrace[] = [
 			'[Page 1 quote from am_stewardship_domain_notes.md]:\n"Whenever an issuer triggers HARD_BREACH\n (carbon_intensity_tco2e_per_musd > 350.0),\n open a StewardshipEngagementCase identified by\n engagement_case_id (ENG-YYYY-NNNN)..."\n\n[Redacted]: contact_email -> <MASKED_PII>',
 		inputNote:
 			"This rule and entity exist only in Markdown/PDF policy prose in Wave 1 before the ESG Parquet feed arrives in Wave 2.",
-		logicBadge: "PATH B1 DOC CITE",
-		logicTitle: "Masked Parsing + Exact Quote Grounding + PII Isolation",
+		logicBadge: "DOC_SCAN + GATE V4",
+		logicTitle: "Block Indexing + Soft Pooling + Exact Quote Verification",
 		logicSteps: [
-			"DocumentMap (liteparse) gates OCR scan pages, hashes canonical page text (canonical_text_sha256), and masks contact_email -> <MASKED_PII>.",
-			"Not present in FIBO? ground_documents extracts exact verbatim quote span as Path B1 empirical proof (table_bindings = []).",
-			"Server verifies the verbatim quote matches the stored page hash with zero <MASKED_PII> inside quotes, and marks contact_email: is_pii = true.",
-			"Steward approves adding opens/targets policy edges to Filer and Issuer.",
+			"DocumentBlockIndex ('document_scan') strips repeating headers, masks PII (<MASKED_PII>), and pins canonical_text_sha256.",
+			"Soft pooling scores intact blocks against cluster anchors; browse_documents (<= 4 calls) retrieves exact policy spans.",
+			"Unified Gate V4 verifies verbatim quotes against the stored page hash with zero <MASKED_PII>, and flags contact_email: is_pii = true.",
+			"Steward control ('--steward-control structural') stages checks 1-5 contradictions and approves policy edges cleanly.",
 		],
 		outputBadge: "DOC-ONLY + PII",
 		outputTitle: "Derived Entity: StewardshipEngagementCase",
 		outputCode:
-			'{\n  "concept_name": "StewardshipEngagementCase",\n  "table_bindings": [],\n  "attributes": [\n    { "name": "engagement_case_id", "is_business_key": true, "is_pii": false },\n    { "name": "contact_email", "is_pii": true, "pii_category": "EMAIL" }\n  ],\n  "source_citations": [{ "doc_id": "notes.md", "page": 1, "quote": "...> 350.0" }]\n}',
+			'{\n  "concept_name": "StewardshipEngagementCase",\n  "table_bindings": [],\n  "attributes": [\n    { "name": "engagement_case_id", "is_business_key": true, "is_pii": false },\n    { "name": "contact_email", "is_pii": true, "pii_category": "EMAIL" }\n  ],\n  "source_citations": [{ "doc_id": "notes.md", "page_number": 1, "verbatim_quote": "...> 350.0" }]\n}',
 		gateNote:
 			"Diagram 2 Vault Handoff: is_pii=true quarantines contact_email into sat_case_contact_pii.",
 		inputFragment:
@@ -133,7 +133,7 @@ export const ONTOLOGY_TRACES: readonly DiagramNodeTrace[] = [
 		outputBadge: "RELATIONSHIP + ENUM",
 		outputTitle: "Derived Relationship: SecurityHolding",
 		outputCode:
-			'{\n  "relationship_name": "SecurityHolding",\n  "from": "InstitutionalFiler", "to": "Issuer",\n  "cardinality": "MANY_TO_MANY", "target_link": "lnk_holding",\n  "link_attributes": [\n    { "name": "shares", "logical_type": "INT64" },\n    { "name": "market_value_usd", "logical_type": "DECIMAL" }\n  ],\n  "enum": { "InvestmentDiscretion": ["SOLE", "SHARED", "NONE"] }\n}',
+			'{\n  "relationship_name": "SecurityHolding",\n  "from": "InstitutionalFiler", "to": "Issuer",\n  "cardinality": "MANY_TO_MANY", "target_link": "lnk_holding",\n  "link_attributes": [\n    { "name": "shares", "logical_type": "INT64" },\n    { "name": "market_value_usd", "logical_type": "DECIMAL" }\n  ],\n  "target_reference_table": "ref_investment_discretion",\n  "codes": { "SOLE": "Sole", "SHARED": "Shared", "NONE": "None" }\n}',
 		gateNote:
 			"Diagram 2 Vault Handoff: lnk_holding + sat_holding_position + Z0 ref_investment_discretion.",
 		inputFragment:

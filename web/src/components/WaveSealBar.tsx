@@ -1,6 +1,7 @@
 import { useId, useRef, useState } from "react";
 import { api, parseProblemDetails } from "../api/client";
 import type { ProjectState, WaveSealResp } from "../api/openapi";
+import { TermHint } from "./TermHint";
 
 export interface WaveSealBarProps {
 	projectId: string;
@@ -63,6 +64,7 @@ export function WaveSealBar({
 					<span className="pill pill-sal mono">
 						Latest Sealed: {sealedWaveId ?? "None"}
 					</span>
+					<TermHint term="seal_wave" />
 				</div>
 				{openWaveId ? (
 					<button

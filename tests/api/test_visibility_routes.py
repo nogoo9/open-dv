@@ -50,7 +50,7 @@ def _seed_project(tmp_path: Path) -> tuple[OpenDVService, TestClient, str]:
     conn.commit()
     conn.close()
 
-    svc = OpenDVService(ws)
+    svc = OpenDVService(ws, state_dir=tmp_path / "state")
     svc.init_project(ProjectInitReq(project_id="proj-vis", domain_namespace="opendv_test"))
     attached = svc.attach_source(
         "proj-vis",
@@ -174,6 +174,15 @@ def test_visibility_endpoints_and_spa_security(tmp_path: Path) -> None:
     assert sc_before.status_code == 200
     dyn_rows = [r for r in sc_before.json()["checks"] if r["gate"] == "V6"]
     assert all(r["status"] == "SKIPPED" for r in dyn_rows)
+
+    # Verify Gate V2 scorecard catalog includes DV-COL-007 (and excludes Gate V6 DV-AST-005)
+    sc_v2 = client.get("/api/v1/projects/proj-vis/vault/scorecard?gate=V2")
+    assert sc_v2.status_code == 200
+    v2_rows = {r["rule_id"]: r for r in sc_v2.json()["checks"]}
+    assert "DV-COL-007" in v2_rows
+    assert v2_rows["DV-COL-007"]["gate"] == "V2"
+    assert v2_rows["DV-COL-007"]["status"] == "PASS"
+    assert "DV-AST-005" not in {r["rule_id"] for r in sc_before.json()["checks"]}
 
     ver_resp = client.post("/api/v1/projects/proj-vis/vault/verify")
     assert ver_resp.status_code == 200
@@ -470,3 +479,311 @@ def test_10k_table_and_2840_concept_page_payload_budget(tmp_path: Path) -> None:
     assert r_con.json()["page"]["total"] == 2_840
     assert len(r_con.json()["items"]) == 50
     svc.close()
+
+
+def test_post_ontology_accountability_preview_modes_and_errors(tmp_path: Path) -> None:
+    svc, client, wid = _seed_project(tmp_path)
+    try:
+        tbl_idx = svc.list_tables_index("proj-vis")
+        actual_tid = tbl_idx[0].table_id
+        actual_sid = actual_tid.split(":", 1)[0]
+        view = svc.project_service.get_project_view("proj-vis")
+        active_rev = view.active_ontology_rev_id
+        assert active_rev is not None
+
+        # Seed active STAGED_CANDIDATE (normal -> STAGED_UNACCEPTED) and tentative (NEEDS_CONFIRMATION)
+        from opendv.models import AddTableBinding
+        from opendv.models.project import TentativeMatchSpec
+
+        tier_cand = StagedCandidateSpec(
+            candidate_id="cand-tier",
+            concept_name="Customer",
+            concept_uri="urn:opendv:Customer",
+            grounding_path="PATH_B1",
+            op_type="AddTableBinding",
+            status="QUARANTINED",
+            table_bindings=[
+                ConceptTableBinding(
+                    source_id=actual_sid,
+                    table_id=actual_tid,
+                    col_name="tier_code",
+                    attribute_name="tier_code",
+                )
+            ],
+            staged_ops=[
+                AddTableBinding(
+                    concept_uri="urn:opendv:Customer",
+                    binding=ConceptTableBinding(
+                        source_id=actual_sid,
+                        table_id=actual_tid,
+                        col_name="tier_code",
+                        attribute_name="tier_code",
+                    ),
+                )
+            ],
+        )
+        email_cand = StagedCandidateSpec(
+            candidate_id="cand-email-tent",
+            concept_name="Customer",
+            concept_uri="urn:opendv:Customer",
+            grounding_path="PATH_B1",
+            op_type="AddAttribute",
+            status="QUARANTINED",
+            requires_confirmation=True,
+            tentative_match=TentativeMatchSpec(
+                table_id=actual_tid,
+                col_name="email",
+                suggested_target_uri="urn:std:Email",
+                suggested_label="Email Address",
+                confidence_point=0.64,
+                confidence_lower=0.52,
+                confidence_upper=0.74,
+                review_reason="competing_candidates",
+                sample_values=[],
+                runner_ups=["Contact Point"],
+            ),
+        )
+        meta = RevisionMetadata(actor="agent", reason="seed staged accountability")
+        cur_view = svc.project_service.get_project_view("proj-vis")
+        svc.project_service.commit_changeset(
+            ProjectChangeSet(
+                project_id="proj-vis",
+                required_lease_epoch=cur_view.lease_fence_epoch,
+                artifact_writes=[
+                    ArtifactWriteOp(
+                        revision_id="cand-tier-rev",
+                        kind=ArtifactKind.STAGED_CANDIDATE,
+                        key="cand-tier",
+                        wave_id=wid,
+                        content_sha256=sha256_jcs(tier_cand.model_dump(mode="json")),
+                        payload=tier_cand.model_dump(mode="json"),
+                        metadata=meta,
+                    ),
+                    ArtifactWriteOp(
+                        revision_id="cand-email-rev",
+                        kind=ArtifactKind.STAGED_CANDIDATE,
+                        key="cand-email-tent",
+                        wave_id=wid,
+                        content_sha256=sha256_jcs(email_cand.model_dump(mode="json")),
+                        payload=email_cand.model_dump(mode="json"),
+                        metadata=meta,
+                    ),
+                ],
+            )
+        )
+
+        # 1. Committed-base preview (both operations and yaml_text omitted)
+        base_prev = client.post(
+            "/api/v1/projects/proj-vis/ontology/accountability",
+            json={"base_revision_id": active_rev, "confirmed_exclusions": []},
+        )
+        assert base_prev.status_code == 200, base_prev.text
+        body = base_prev.json()
+        assert body["commit_allowed"] is False
+        assert body["mapped_count"] == 1
+        assert body["staged_unaccepted_count"] == 1
+        assert body["needs_confirmation_count"] == 1
+        by_col = {e["col_name"]: e for e in body["entries"]}
+        assert by_col["tier_code"]["state"] == "STAGED_UNACCEPTED"
+        assert by_col["tier_code"]["staged_candidate_ids"] == ["cand-tier"]
+        assert by_col["email"]["state"] == "NEEDS_CONFIRMATION"
+        assert by_col["email"]["tentative_candidate_id"] == "cand-email-tent"
+
+        # 2. Operations preview promotes pendingOps to MAPPED & commit_allowed=True without mutating GET
+        ops_prev = client.post(
+            "/api/v1/projects/proj-vis/ontology/accountability",
+            json={
+                "base_revision_id": active_rev,
+                "operations": [
+                    {
+                        "op_type": "AddAttribute",
+                        "concept_uri": "urn:opendv:Customer",
+                        "attribute": {
+                            "name": "tier_code",
+                            "logical_type": "UTF8_STRING",
+                            "sql_type_hint": "VARCHAR",
+                            "nullable": True,
+                            "is_business_key": False,
+                            "is_pii": False,
+                        },
+                    },
+                    {
+                        "op_type": "AddTableBinding",
+                        "concept_uri": "urn:opendv:Customer",
+                        "binding": {
+                            "source_id": actual_sid,
+                            "table_id": actual_tid,
+                            "col_name": "tier_code",
+                            "attribute_name": "tier_code",
+                        },
+                    },
+                ],
+                "confirmed_exclusions": [
+                    {
+                        "source_id": actual_sid,
+                        "table_id": actual_tid,
+                        "col_name": "email",
+                        "category": "user_excluded",
+                        "rationale": "Excluded contact column per privacy review policy.",
+                        "confirmed_by": "human",
+                    }
+                ],
+            },
+        )
+        assert ops_prev.status_code == 200, ops_prev.text
+        ops_body = ops_prev.json()
+        assert ops_body["commit_allowed"] is True
+        assert ops_body["mapped_count"] == 2
+        assert ops_body["confirmed_exclusion_count"] == 1
+
+        # GET remains read-only (still uncommitted)
+        get_after = client.get("/api/v1/projects/proj-vis/ontology/accountability").json()
+        assert get_after["commit_allowed"] is False
+
+        # 3. YAML preview mode
+        ont_cur = svc.get_ontology_bundle("proj-vis").ontology
+        import yaml
+
+        upd_ont = ont_cur.model_copy(
+            update={
+                "concepts": [
+                    ont_cur.concepts[0].model_copy(
+                        update={
+                            "table_bindings": [
+                                *ont_cur.concepts[0].table_bindings,
+                                ConceptTableBinding(
+                                    source_id=actual_sid,
+                                    table_id=actual_tid,
+                                    col_name="tier_code",
+                                    attribute_name="tier_code",
+                                ),
+                                ConceptTableBinding(
+                                    source_id=actual_sid,
+                                    table_id=actual_tid,
+                                    col_name="email",
+                                    attribute_name="email",
+                                ),
+                            ]
+                        }
+                    )
+                ]
+            }
+        )
+        yaml_prev = client.post(
+            "/api/v1/projects/proj-vis/ontology/accountability",
+            json={
+                "base_revision_id": active_rev,
+                "yaml_text": yaml.safe_dump(upd_ont.model_dump(mode="json")),
+                "confirmed_exclusions": [],
+            },
+        )
+        assert yaml_prev.status_code == 200, yaml_prev.text
+        assert yaml_prev.json()["mapped_count"] == 3
+        assert yaml_prev.json()["commit_allowed"] is True
+
+        # 4. 409 stale base_revision_id, 400 invalid YAML, 422 both operations & yaml_text
+        stale_r = client.post(
+            "/api/v1/projects/proj-vis/ontology/accountability",
+            json={"base_revision_id": "stale-rev-id"},
+        )
+        assert stale_r.status_code == 409
+
+        bad_yaml = client.post(
+            "/api/v1/projects/proj-vis/ontology/accountability",
+            json={"base_revision_id": active_rev, "yaml_text": ": bad: ["},
+        )
+        assert bad_yaml.status_code == 400
+
+        both_r = client.post(
+            "/api/v1/projects/proj-vis/ontology/accountability",
+            json={"base_revision_id": active_rev, "operations": [], "yaml_text": "foo: bar"},
+        )
+        assert both_r.status_code == 400
+    finally:
+        svc.close()
+
+
+def test_scorecard_pre_and_post_decision_conflicting_decision_ids(tmp_path: Path) -> None:
+    """GET /vault/scorecard projects conflicting_decision_ids cleanly before/after decision mutations."""
+    svc, client, _ = _seed_project(tmp_path)
+    try:
+        # 1. Pre-decision: failing rows exist on hub_customer/sat_customer_pii with empty conflicts
+        pre_sc = client.get("/api/v1/projects/proj-vis/vault/scorecard?status=FAIL")
+        assert pre_sc.status_code == 200
+        pre_by_rule = {row["rule_id"]: row for row in pre_sc.json()["checks"]}
+        assert "DV-COL-003" in pre_by_rule
+        assert "DV-COL-013" in pre_by_rule
+        assert all(row["conflicting_decision_ids"] == [] for row in pre_by_rule.values())
+
+        # 2. Global (empty-scope) decision must NOT collide with any scorecard row
+        glob_resp = client.post(
+            "/api/v1/projects/proj-vis/decisions",
+            json={
+                "title": "Global warehouse naming convention",
+                "custom_direction": "Prefer lowercase snake_case across entities.",
+            },
+        )
+        assert glob_resp.status_code == 201
+        global_did = glob_resp.json()["decision_id"]
+
+        sc_after_global = client.get("/api/v1/projects/proj-vis/vault/scorecard?status=FAIL")
+        assert sc_after_global.status_code == 200
+        assert all(
+            row["conflicting_decision_ids"] == [] for row in sc_after_global.json()["checks"]
+        )
+
+        # 3. Entity-scoped ACTIVE decision on hub_customer collides with hub_customer rows only
+        scoped_resp = client.post(
+            "/api/v1/projects/proj-vis/decisions",
+            json={
+                "title": "Lock hub_customer key policy",
+                "custom_direction": "Use cust_id as canonical key for hub_customer.",
+                "scope_entities": ["hub_customer"],
+            },
+        )
+        assert scoped_resp.status_code == 201
+        scoped_did = scoped_resp.json()["decision_id"]
+
+        post_sc = client.get("/api/v1/projects/proj-vis/vault/scorecard?status=FAIL")
+        assert post_sc.status_code == 200
+        post_by_rule = {row["rule_id"]: row for row in post_sc.json()["checks"]}
+        assert post_by_rule["DV-COL-003"]["conflicting_decision_ids"] == [scoped_did]
+        assert post_by_rule["DV-COL-006"]["conflicting_decision_ids"] == []
+        assert post_by_rule["DV-COL-013"]["conflicting_decision_ids"] == [scoped_did]
+        assert global_did not in post_by_rule["DV-COL-003"]["conflicting_decision_ids"]
+
+        # 3b. Concept-scoped ACTIVE decision on Customer collides across hub_customer & derived sat_customer_pii
+        con_resp = client.post(
+            "/api/v1/projects/proj-vis/decisions",
+            json={
+                "title": "Customer concept hash_diff policy",
+                "custom_direction": "Preserve Customer case across feeds.",
+                "scope_concepts": ["Customer"],
+            },
+        )
+        assert con_resp.status_code == 201
+        con_did = con_resp.json()["decision_id"]
+
+        post_con_sc = client.get("/api/v1/projects/proj-vis/vault/scorecard?status=FAIL")
+        assert post_con_sc.status_code == 200
+        post_con_by_rule = {row["rule_id"]: row for row in post_con_sc.json()["checks"]}
+        assert post_con_by_rule["DV-COL-003"]["conflicting_decision_ids"] == sorted(
+            [scoped_did, con_did]
+        )
+        assert post_con_by_rule["DV-COL-006"]["conflicting_decision_ids"] == [con_did]
+        assert post_con_by_rule["DV-COL-013"]["conflicting_decision_ids"] == sorted(
+            [scoped_did, con_did]
+        )
+
+        # 4. Revoking the scoped & concept decisions clears conflicting_decision_ids back to []
+        for did in (scoped_did, con_did):
+            rev_resp = client.patch(
+                f"/api/v1/projects/proj-vis/decisions/{did}",
+                json={"action": "revoke"},
+            )
+            assert rev_resp.status_code == 200
+        cleared_sc = client.get("/api/v1/projects/proj-vis/vault/scorecard?status=FAIL")
+        assert cleared_sc.status_code == 200
+        assert all(row["conflicting_decision_ids"] == [] for row in cleared_sc.json()["checks"])
+    finally:
+        svc.close()

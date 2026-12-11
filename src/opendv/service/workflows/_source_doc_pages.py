@@ -7,7 +7,7 @@ import uuid
 from pathlib import Path
 from typing import cast
 
-from opendv.models.document_ir import ParseOptions, SourceBlob
+from opendv.models.document_ir import ParsedDocumentIR, ParseOptions, SourceBlob
 from opendv.models.errors import ErrorCode, OpenDVError
 from opendv.models.events import AuditLogRecord, OcrPageReceipt
 from opendv.models.project import RevisionMetadata
@@ -21,7 +21,9 @@ from opendv.models.project_spi import (
 )
 from opendv.models.sources import DocumentMap, PageTextView, SourceSummary
 from opendv.models.wire_dtos_discovery import ScanApprovalReq
+from opendv.project.core._leases import ensure_no_live_leases
 from opendv.project.core.service import ProjectService
+from opendv.project.spi import RuntimeCoordinationStore
 from opendv.service._mcp_ports import list_all_project_artifacts
 from opendv.service._wave_doc_resolve import (
     resolve_doc_source_bytes_or_path,
@@ -36,6 +38,10 @@ from opendv.service.workflows._discovery_wave_ops import (
     make_json_write_op,
     resolve_governed_write_wave,
     resolve_wave_record,
+)
+from opendv.service.workflows._ocr_hydration import (
+    overlay_page_text_views,
+    select_latest_ocr_receipts,
 )
 
 
@@ -78,7 +84,7 @@ def resolve_readable_source_path(
     return disk_path
 
 
-def load_doc_pages_for_record(
+def load_doc_ir_for_record(
     project_service: ProjectService,
     workspace_root: Path,
     project_id: str,
@@ -88,8 +94,8 @@ def load_doc_pages_for_record(
     *,
     parsing_service: ParsingService | None = None,
     wave_id: str | None = None,
-) -> dict[int, str] | None:
-    """Resolve and extract 1-based normalized pages for a stored document if binary exists."""
+) -> ParsedDocumentIR | None:
+    """Resolve and parse full ParsedDocumentIR for a stored document if binary exists."""
     if src.status == "METADATA_ONLY_BINARY_ABSENT":
         return None
     disk_path, raw_bytes, _sha = resolve_doc_source_with_digest(
@@ -117,12 +123,101 @@ def load_doc_pages_for_record(
         else SourceBlob.from_bytes(raw_bytes or b"", filename_hint=dmap.filename)
     )
     with blob_ctx as blob:
-        ir = svc.parse_document(
+        return svc.parse_document(
             blob,
             sink_class="LOCAL_HUMAN_IO",
             redaction="off",
         )
-    return {pg.page_number: pg.canonical_text for pg in ir.pages}
+
+
+def load_doc_pages_for_record(
+    project_service: ProjectService,
+    workspace_root: Path,
+    project_id: str,
+    source_id: str,
+    src: SourceSummary,
+    dmap: DocumentMap,
+    *,
+    parsing_service: ParsingService | None = None,
+    wave_id: str | None = None,
+) -> dict[int, str] | None:
+    """Resolve and extract 1-based normalized pages for a stored document if binary exists."""
+    ir = load_doc_ir_for_record(
+        project_service,
+        workspace_root,
+        project_id,
+        source_id,
+        src,
+        dmap,
+        parsing_service=parsing_service,
+        wave_id=wave_id,
+    )
+    return {pg.page_number: pg.canonical_text for pg in ir.pages} if ir is not None else None
+
+
+def load_doc_ir_and_ocr_receipts(
+    project_service: ProjectService,
+    workspace_root: Path,
+    view: ProjectView,
+    src: SourceSummary,
+    dmap: DocumentMap,
+    dmap_rev_id: str,
+    *,
+    parsing_service: ParsingService | None = None,
+    wave_id: str | None = None,
+) -> tuple[dict[int, str] | None, ParsedDocumentIR | None, list[OcrPageReceipt], bool]:
+    """Load parsed pages, ParsedDocumentIR (tolerant of absent binary), and OCR receipts."""
+    meta_only = src.status == "METADATA_ONLY_BINARY_ABSENT"
+    expected_sha = expected_attachment_sha256(
+        project_service, view, src.source_id, wave_id=wave_id
+    )
+    pages: dict[int, str] | None = None
+    parsed_ir: ParsedDocumentIR | None = None
+    if not meta_only:
+        try:
+            parsed_ir = load_doc_ir_for_record(
+                project_service,
+                workspace_root,
+                view.project_id,
+                src.source_id,
+                src,
+                dmap,
+                parsing_service=parsing_service,
+                wave_id=wave_id,
+            )
+            if parsed_ir is not None:
+                pages = {pg.page_number: pg.canonical_text for pg in parsed_ir.pages}
+            if expected_sha is None:
+                if parsed_ir is not None and parsed_ir.provenance.binary_sha256:
+                    expected_sha = parsed_ir.provenance.binary_sha256
+                else:
+                    disk_path, raw_bytes, resolved_sha = resolve_doc_source_with_digest(
+                        project_service,
+                        workspace_root,
+                        view.project_id,
+                        src,
+                        wave_id=wave_id,
+                        verify_sha256=False,
+                    )
+                    if resolved_sha is not None:
+                        expected_sha = resolved_sha
+                    elif disk_path is not None:
+                        expected_sha = SourceBlob.from_path(disk_path).binary_sha256
+                    elif raw_bytes is not None:
+                        expected_sha = hashlib.sha256(raw_bytes).hexdigest()
+        except OpenDVError as exc:
+            if exc.error_code != ErrorCode.SOURCE_BINARY_ABSENT:
+                raise
+    ocr_receipts = load_matched_ocr_receipts(
+        project_service,
+        view.project_id,
+        source_id=src.source_id,
+        dmap=dmap,
+        dmap_rev_id=dmap_rev_id,
+        expected_binary_sha256=expected_sha,
+        wave_id=wave_id,
+    )
+    return pages, parsed_ir, ocr_receipts, meta_only
 
 
 def load_doc_pages_and_ocr_receipts(
@@ -137,48 +232,14 @@ def load_doc_pages_and_ocr_receipts(
     wave_id: str | None = None,
 ) -> tuple[dict[int, str] | None, list[OcrPageReceipt], bool]:
     """Load parsed page texts (tolerant of SOURCE_BINARY_ABSENT) and digest-matched OCR receipts."""
-    meta_only = src.status == "METADATA_ONLY_BINARY_ABSENT"
-    expected_sha = expected_attachment_sha256(
-        project_service, view, src.source_id, wave_id=wave_id
-    )
-    pages: dict[int, str] | None = None
-    if not meta_only:
-        try:
-            pages = load_doc_pages_for_record(
-                project_service,
-                workspace_root,
-                view.project_id,
-                src.source_id,
-                src,
-                dmap,
-                parsing_service=parsing_service,
-                wave_id=wave_id,
-            )
-            if expected_sha is None:
-                disk_path, raw_bytes, resolved_sha = resolve_doc_source_with_digest(
-                    project_service,
-                    workspace_root,
-                    view.project_id,
-                    src,
-                    wave_id=wave_id,
-                    verify_sha256=False,
-                )
-                if resolved_sha is not None:
-                    expected_sha = resolved_sha
-                elif disk_path is not None:
-                    expected_sha = SourceBlob.from_path(disk_path).binary_sha256
-                elif raw_bytes is not None:
-                    expected_sha = hashlib.sha256(raw_bytes).hexdigest()
-        except OpenDVError as exc:
-            if exc.error_code != ErrorCode.SOURCE_BINARY_ABSENT:
-                raise
-    ocr_receipts = load_matched_ocr_receipts(
+    pages, _ir, ocr_receipts, meta_only = load_doc_ir_and_ocr_receipts(
         project_service,
-        view.project_id,
-        source_id=src.source_id,
-        dmap=dmap,
-        dmap_rev_id=dmap_rev_id,
-        expected_binary_sha256=expected_sha,
+        workspace_root,
+        view,
+        src,
+        dmap,
+        dmap_rev_id,
+        parsing_service=parsing_service,
         wave_id=wave_id,
     )
     return pages, ocr_receipts, meta_only
@@ -255,6 +316,7 @@ def get_document_pages(
     page_end: int | None = None,
     parsing_service: ParsingService | None = None,
     wave_id: str | None = None,
+    skip_unapproved: bool = False,
 ) -> list[PageTextView]:
     """Return masked page text views, blocking absent binaries and unapproved scans."""
     view = project_service.get_project_view(project_id)
@@ -264,13 +326,13 @@ def get_document_pages(
             f"Source '{source_id}' not found in project '{project_id}'.",
             error_code=ErrorCode.RESOURCE_NOT_FOUND,
         )
-    doc_map, _ = load_doc_map_for_source(project_service, view, src, wave_id=wave_id)
+    doc_map, doc_map_rev_id = load_doc_map_for_source(project_service, view, src, wave_id=wave_id)
     if src.status == "METADATA_ONLY_BINARY_ABSENT":
         raise OpenDVError(
             f"Document binary for source '{source_id}' is absent (metadata-only import).",
             error_code=ErrorCode.SOURCE_BINARY_ABSENT,
         )
-    disk_path, raw_bytes, _sha = resolve_doc_source_with_digest(
+    disk_path, raw_bytes, binary_sha = resolve_doc_source_with_digest(
         project_service,
         workspace_root,
         project_id,
@@ -289,16 +351,49 @@ def get_document_pages(
             f"Invalid page range [{page_start}, {page_end}] for '{source_id}'.",
             error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
         )
-    for page in doc_map.pages:
-        if (
-            page_start <= page.page_number <= end
-            and page.is_scanned_or_low_density
-            and page.page_number not in approved
-        ):
-            raise OpenDVError(
-                f"Scanned page {page.page_number} of '{source_id}' requires Steward consent.",
-                error_code=ErrorCode.UNREDACTED_SCAN_BLOCKED,
+    unapproved_in_window = {
+        page.page_number
+        for page in doc_map.pages
+        if page_start <= page.page_number <= end
+        and page.is_scanned_or_low_density
+        and page.page_number not in approved
+    }
+    if unapproved_in_window and not skip_unapproved:
+        first_unapproved = min(unapproved_in_window)
+        raise OpenDVError(
+            f"Scanned page {first_unapproved} of '{source_id}' requires Steward consent.",
+            error_code=ErrorCode.UNREDACTED_SCAN_BLOCKED,
+        )
+
+    matched = load_matched_ocr_receipts(
+        project_service,
+        project_id,
+        source_id=source_id,
+        dmap=doc_map,
+        dmap_rev_id=doc_map_rev_id,
+        expected_binary_sha256=binary_sha
+        or expected_attachment_sha256(project_service, view, source_id),
+        wave_id=wave_id,
+    )
+    rcpts_by_page = select_latest_ocr_receipts(matched)
+
+    readable_pages = [
+        p
+        for p in range(page_start, end + 1)
+        if p not in unapproved_in_window
+    ]
+    if not readable_pages:
+        return [
+            PageTextView(
+                doc_id=source_id,
+                page_number=p,
+                masked_text="",
+                is_scanned=True,
+                scan_approved=False,
             )
+            for p in range(page_start, end + 1)
+        ]
+
     allowed_roots = [workspace_root]
     if disk_path is not None:
         allowed_roots.append(disk_path.parent)
@@ -314,7 +409,7 @@ def get_document_pages(
     with blob_ctx as blob:
         ir = svc.parse_document(
             blob,
-            options=ParseOptions(pages=list(range(page_start, end + 1))) if is_pdf else None,
+            options=ParseOptions(pages=readable_pages) if is_pdf else None,
             sink_class="MODEL_EGRESS" if is_pdf else "LOCAL_HUMAN_IO",
             redaction="on" if is_pdf else "off",
         )
@@ -328,8 +423,37 @@ def get_document_pages(
         approved_scan_pages=sorted(approved),
     )
     assert isinstance(proj, dict)
-    views = cast(list[PageTextView], proj["page_text_views"])
-    return views if is_pdf else [v for v in views if page_start <= v.page_number <= end]
+    raw_views = cast(list[PageTextView], proj["page_text_views"])
+    hydrated_by_page = {
+        v.page_number: v
+        for v in overlay_page_text_views(raw_views, rcpts_by_page, approved_pages=approved)
+    }
+    if not unapproved_in_window:
+        return (
+            [hydrated_by_page[n] for n in sorted(hydrated_by_page)]
+            if is_pdf
+            else [
+                v
+                for v in overlay_page_text_views(raw_views, rcpts_by_page, approved_pages=approved)
+                if page_start <= v.page_number <= end
+            ]
+        )
+
+    out_views: list[PageTextView] = []
+    for p in range(page_start, end + 1):
+        if p in unapproved_in_window:
+            out_views.append(
+                PageTextView(
+                    doc_id=source_id,
+                    page_number=p,
+                    masked_text="",
+                    is_scanned=True,
+                    scan_approved=False,
+                )
+            )
+        elif p in hydrated_by_page:
+            out_views.append(hydrated_by_page[p])
+    return out_views
 
 
 def approve_scan_pages(
@@ -339,6 +463,9 @@ def approve_scan_pages(
     req: ScanApprovalReq,
     *,
     wave_id: str | None = None,
+    runtime_store: RuntimeCoordinationStore | None = None,
+    allow_auto_open: bool = True,
+    audit_details_extra: dict[str, str | int | float | bool | None] | None = None,
 ) -> DocumentMap:
     """Record Steward consent for scanned PDF pages, auto-clearing OPEN wave certification."""
     if not source_id.strip():
@@ -351,8 +478,12 @@ def approve_scan_pages(
             "page_numbers must contain at least one 1-based page number.",
             error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
         )
+    if runtime_store is not None:
+        ensure_no_live_leases(runtime_store, project_id)
     req_wave_id = wave_id if wave_id is not None else getattr(req, "wave_id", None)
     with project_service.project_lock(project_id):
+        if runtime_store is not None:
+            ensure_no_live_leases(runtime_store, project_id)
         view = project_service.get_project_view(project_id)
         src = next((s for s in view.sources if s.source_id == source_id), None)
         if src is None:
@@ -364,7 +495,7 @@ def approve_scan_pages(
             project_service,
             view,
             requested_wave_id=req_wave_id,
-            allow_auto_open=True,
+            allow_auto_open=allow_auto_open,
         )
         try:
             dm_env = project_service.get_artifact(
@@ -441,6 +572,7 @@ def approve_scan_pages(
                         "doc_id": source_id,
                         "pages": ",".join(str(p) for p in merged),
                         "allow_unredacted_external_ocr": bool(req.allow_unredacted_external_ocr),
+                        **(audit_details_extra or {}),
                     },
                 )
             ],

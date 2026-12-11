@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import logging
 import re
 from collections.abc import Sequence
 from pathlib import Path
@@ -10,6 +11,7 @@ from typing import Any
 
 import opendv.modeling.token_utils as tu
 import opendv.models as m
+from opendv.modeling._interrupt_policy import format_decision_for_prompt
 from opendv.modeling._prompt_helpers import (
     CompactColumnTuple,
     _compact_ir,
@@ -23,7 +25,9 @@ from opendv.modeling._prompt_helpers import (
     build_compact_7tuple_summary,
     scan_fragility_surface,
 )
+from opendv.modeling._skill_refs import REPAIR_SKILL_MAX_TOKENS, build_repair_skill_snippets
 from opendv.modeling.ports import ModelingPackLoader
+from opendv.models.modeling_decisions import ProjectModelingDecision
 from opendv.models.pii_tokenizer import REDACTED_LEAK_RE, detect_pii_in_value
 from opendv.verifier.ports import VerifierReport
 
@@ -49,6 +53,7 @@ _DEFAULT_GUIDE = (
     "DV2: V1-V6>prefs>hints; empty Hub attrs; sat_*_pii; MAS CDKs; Z2/Z3; 100% triage."
 )
 _PACKS_DIR = Path(__file__).resolve().parent.parent / "agents" / "packs"
+_LOGGER = logging.getLogger(__name__)
 _C = tu.DEFAULT_CONTEXT_SOFT_CEILING_TOKENS
 _SP = Sequence[m.SourceProfile]
 _EL = m.EvolutionLockSpec | None
@@ -136,16 +141,19 @@ def build_ship_vault_prompt(
     prior_v8_verdict: _V8 = None,
     prior_draft_ir: m.DraftVaultIR | None = None,
     frozen_shared_hubs: dict[str, list[str]] | Any = None,
+    active_modeling_decisions: Sequence[ProjectModelingDecision] = (),
+    answered_dedup_keys: Sequence[str] = (),
 ) -> str:
     """@ship-vault prompt."""
     g_txt, _ = resolve_modeling_guide(guide_markdown, pack_loader)
     act = list(cluster_tables) if cluster_tables else _tbls(profiles)
+    active_ids = {t.table_id for t in cluster_tables} if cluster_tables else None
     rem = list(remediation_hints or (prior_report.remediation_hints if prior_report else ()))
     ovs = _select_prioritized_overlaps(profiles, act, is_sharded=bool(cluster_tables))
     pl: dict[str, Any] = {
         "project_id": project_id,
         "wave_number": wave_number,
-        "ontology": _compact_ont(ontology, 12),
+        "ontology": _compact_ont(ontology, 12, active_table_ids=active_ids),
         "preallocated_hubs": list(preallocated_hubs),
         "modeling_preferences": _j(modeling_preferences or m.ModelingPreferences()),
         "modeling_guide": g_txt,
@@ -155,11 +163,30 @@ def build_ship_vault_prompt(
         "hints": list(hints),
         "hold_answers": hold_answers.answers if hold_answers else {},
     }
-    if hold_answers and hold_answers.answers:
+    if (hold_answers and hold_answers.answers) or active_modeling_decisions or answered_dedup_keys:
         pl["hold_resolution_rule"] = (
-            "All hold_answers are binding Steward decisions. Apply them directly and "
-            "return pending_clarifications=[] instead of re-asking under new IDs."
+            "Apply hold_answers and active_modeling_decisions as binding Steward decisions. "
+            "Only omit pending_clarifications whose dedup_key matches an already-resolved "
+            "decision or answered hold question; still report newly discovered HIGH_LOCK_IN "
+            "ambiguities."
         )
+    if active_modeling_decisions:
+        pl["active_modeling_decisions"] = [
+            format_decision_for_prompt(d) for d in active_modeling_decisions
+        ]
+    if answered_dedup_keys:
+        pl["resolved_dedup_keys"] = list(answered_dedup_keys)
+    repair_snippets: list[dict[str, str]] | None = None
+    if prior_report is not None or rem:
+        failing_rules = [h.rule_id for h in rem]
+        if prior_report is not None:
+            failing_rules.extend(
+                d.rule_id for d in prior_report.all_diagnostics if d.severity != "ADVISORY"
+            )
+        snippets = build_repair_skill_snippets(failing_rules, max_tokens=REPAIR_SKILL_MAX_TOKENS)
+        if snippets:
+            repair_snippets = snippets
+
     fsh, d = frozen_shared_hubs, prior_draft_ir
     pl |= {
         k: v
@@ -171,6 +198,7 @@ def build_ship_vault_prompt(
             ),
             ("prior_diagnostics", _jl(prior_report.all_diagnostics[:25]) if prior_report else None),
             ("remediation_hints", _jl(rem[:25]) if rem else None),
+            ("repair_skill_guidance", repair_snippets),
             ("horizon_assumptions", _jl(horizon_assumptions) if horizon_assumptions else None),
             ("prior_v7_verdict", _j(prior_v7_verdict) if prior_v7_verdict else None),
             ("prior_v8_verdict", _j(prior_v8_verdict) if prior_v8_verdict else None),
@@ -188,14 +216,21 @@ def build_ship_vault_prompt(
         if v is not None
     }
     out = _assemble(pl, business_context_hints, "preferences")
-    if tu.count_tokens(out) <= _C:
+    toks = tu.count_tokens(out)
+    if toks <= _C:
         return out
+    _LOGGER.warning(
+        "build_ship_vault_prompt exceeded %d tokens (%d); applying compact fallback",
+        _C,
+        toks,
+    )
     pl.update(
         tables=[_ser_tbl(t, True) for t in act],
-        ontology=_compact_ont(ontology, 6),
+        ontology=_compact_ont(ontology, 6, active_table_ids=active_ids, compact=True),
         pk_containment_overlaps=[_compact_overlap_dict(o) for o in ovs[:25]],
     )
     pl.pop("prior_draft_summary", None)
+    pl.pop("repair_skill_guidance", None)
     for k in ("prior_diagnostics", "remediation_hints"):
         if k in pl:
             pl[k] = pl[k][:12]
@@ -215,6 +250,7 @@ def _finalize_critic(
     assumptions: _HA,
     prior_v8: _V8,
     floor: str,
+    ontology: m.GraphAOntology | None = None,
 ) -> str:
     g_txt, _ = resolve_modeling_guide(guide_md, loader)
     a7 = build_compact_7tuple_summary(profiles)
@@ -228,8 +264,16 @@ def _finalize_critic(
         "graph_b_columns_7tuple": a7,
     }
     out = _assemble(base, hints, floor)
-    if tu.count_tokens(out) <= _C:
+    toks = tu.count_tokens(out)
+    if toks <= _C:
         return out
+    _LOGGER.warning(
+        "Critic prompt (%s) exceeded %d tokens (%d); applying compact fallback",
+        base.get("gate", "critic"),
+        _C,
+        toks,
+    )
+    compact_ont = _compact_ont(ontology, codes=6, compact=True) if ontology is not None else None
     sums = [
         (t.table_id, len(t.columns), sum(bool(c.pii_tags) for c in t.columns))
         for t in _tbls(profiles)
@@ -275,6 +319,8 @@ def _finalize_critic(
                 "table_summaries": sums[:mts],
             },
         }
+        if compact_ont is not None:
+            comp["ontology"] = compact_ont
         if v6b:
             comp["v6b_diagnostics"] = v6b[:40]
         out = _assemble(comp, hints, floor)
@@ -296,14 +342,23 @@ def build_v7_prompt(
     remediation_hints: _RH = (),
     horizon_assumptions: _HA = (),
     prior_v8_verdict: _V8 = None,
+    active_modeling_decisions: Sequence[ProjectModelingDecision] = (),
+    answered_dedup_keys: Sequence[str] = (),
 ) -> str:
     """V7 critic prompt."""
+    base: dict[str, Any] = {
+        "gate": "V7",
+        "ontology": _compact_ont(ontology),
+        "v6b_diagnostics": _jl(verifier_report.v6b_diagnostics),
+    }
+    if active_modeling_decisions:
+        base["active_modeling_decisions"] = [
+            format_decision_for_prompt(d) for d in active_modeling_decisions
+        ]
+    if answered_dedup_keys:
+        base["resolved_dedup_keys"] = list(answered_dedup_keys)
     return _finalize_critic(
-        {
-            "gate": "V7",
-            "ontology": _compact_ont(ontology),
-            "v6b_diagnostics": _jl(verifier_report.v6b_diagnostics),
-        },
+        base,
         ir,
         profiles,
         None,
@@ -315,6 +370,7 @@ def build_v7_prompt(
         horizon_assumptions,
         prior_v8_verdict,
         "v7_floor",
+        ontology=ontology,
     )
 
 

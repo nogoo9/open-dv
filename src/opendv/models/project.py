@@ -9,11 +9,13 @@ from typing import Literal
 
 from pydantic import Field, field_validator, model_validator
 
+from opendv.models._project_staging import ReviewFlagKind, TentativeMatchSpec
 from opendv.models.diagnostics import (
     DocumentCitationRef,
     ExternalMcpEvidenceRef,
     StrictModel,
 )
+from opendv.models.enrichment import ContradictionProvenance, EnrichmentRiskTier
 from opendv.models.modeling_preferences import ModelingPreferences
 from opendv.models.ontology import ConceptTableBinding, ExternalMapping
 from opendv.models.ontology_deltas import OntologyDelta
@@ -134,6 +136,7 @@ class WorkspaceSettings(StrictModel):
     connection_profiles: dict[str, ConnectorConfigPayload] = Field(default_factory=dict)
     trusted_workspaces: list[TrustedWorkspaceSpec] = Field(default_factory=list)
     modeling_preferences: ModelingPreferences = Field(default_factory=ModelingPreferences)
+    stage1_max_concurrency: int = Field(default=2, ge=1, le=8)
     updated_at: str = ""
 
     @field_validator("model_overrides")
@@ -172,6 +175,7 @@ class ProjectSettingsSnapshot(StrictModel):
     business_context_hints: str | None = Field(default=None, max_length=12_000)
     proving_sample_rows: int = Field(default=200, ge=1, le=5000)
     real_row_proving: bool = True
+    auto_approve_ocr: bool = False
 
     @field_validator("model_overrides")
     @classmethod
@@ -222,6 +226,7 @@ class ProjectSettingsPatchReq(StrictModel):
     business_context_hints: str | None = Field(default=None, max_length=12_000)
     proving_sample_rows: int | None = Field(default=None, ge=1, le=5000)
     real_row_proving: bool | None = None
+    auto_approve_ocr: bool | None = None
     glossary_yaml: str | None = Field(default=None, max_length=2_097_152)
     glossary_label: str | None = None
 
@@ -384,13 +389,19 @@ class StagedCandidateSpec(StrictModel):
     table_bindings: list[ConceptTableBinding] = Field(default_factory=list)
     source_citations: list[DocumentCitationRef] = Field(default_factory=list)
     mcp_evidence: list[ExternalMcpEvidenceRef] = Field(default_factory=list)
-    status: Literal["QUARANTINED", "WAIVED", "PROMOTED"]
+    status: Literal["QUARANTINED", "WAIVED", "PROMOTED", "DISMISSED"]
     rationale: str | None = None
     run_id: str | None = None
     op_type: str = "AddConcept"
     synonyms: list[str] = Field(default_factory=list)
     external_mappings: list[ExternalMapping] = Field(default_factory=list)
     staged_ops: list[OntologyDelta] = Field(default_factory=list)
+    review_flags: list[ReviewFlagKind] = Field(default_factory=list)
+    contradictions: list[ContradictionProvenance] = Field(default_factory=list)
+    requires_confirmation: bool = False
+    tentative_match: TentativeMatchSpec | None = None
+    risk_tier: EnrichmentRiskTier = "LOW_DESCRIPTIVE"
+    origin: Literal["agent_delta", "grounded_projection", "doc_enrichment"] = "agent_delta"
 
 
 class OntologyProposalSpec(StrictModel):
@@ -511,11 +522,13 @@ __all__ = [
     "ProjectSettingsUpdateReq",
     "ProjectState",
     "ProjectSummary",
+    "ReviewFlagKind",
     "RevisionMetadata",
     "SecretBackend",
     "SecretPrecedence",
     "StagedCandidateSpec",
     "TargetManifest",
+    "TentativeMatchSpec",
     "TrustedWorkspaceSpec",
     "WorkspaceSettings",
     "compute_workspace_agents_sha256",

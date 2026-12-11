@@ -228,6 +228,61 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{project_id}/decisions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Modeling Decisions */
+        get: operations["list_modeling_decisions_api_v1_projects__project_id__decisions_get"];
+        put?: never;
+        /** Create Modeling Decision */
+        post: operations["create_modeling_decision_api_v1_projects__project_id__decisions_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/decisions/{decision_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Patch Modeling Decision */
+        patch: operations["patch_modeling_decision_api_v1_projects__project_id__decisions__decision_id__patch"];
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/evidence/catalog": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Evidence Catalog
+         * @description Return server-paginated harmonized table and document rows for project_id.
+         */
+        get: operations["list_evidence_catalog_api_v1_projects__project_id__evidence_catalog_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{project_id}/evidence/concept-memory": {
         parameters: {
             query?: never;
@@ -376,6 +431,24 @@ export interface paths {
         get: operations["get_ontology_bundle_api_v1_projects__project_id__ontology_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/ontology/accountability": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Ontology Accountability */
+        get: operations["get_ontology_accountability_api_v1_projects__project_id__ontology_accountability_get"];
+        put?: never;
+        /** Preview Ontology Accountability */
+        post: operations["preview_ontology_accountability_api_v1_projects__project_id__ontology_accountability_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -842,6 +915,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{project_id}/runs/{rid}/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Vault Run Preview */
+        get: operations["get_vault_run_preview_api_v1_projects__project_id__runs__rid__preview_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{project_id}/settings": {
         parameters: {
             query?: never;
@@ -911,6 +1001,126 @@ export interface paths {
         head?: never;
         /** Reattach Source */
         patch: operations["reattach_source_api_v1_projects__project_id__sources__sid__patch"];
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/stage1/jobs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Stage1 Jobs
+         * @description Return active and recent terminal Stage 1 queue jobs for project_id.
+         */
+        get: operations["get_stage1_jobs_api_v1_projects__project_id__stage1_jobs_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/stage1/jobs/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Stream Stage1 Job Events
+         * @description Stream real-time Stage 1 queue snapshots and job delta events via W3C SSE.
+         */
+        get: operations["stream_stage1_job_events_api_v1_projects__project_id__stage1_jobs_events_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/stage1/jobs/{job_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete Stage1 Job
+         * @description Cancel an active Stage 1 job or dismiss a terminal job.
+         */
+        delete: operations["delete_stage1_job_api_v1_projects__project_id__stage1_jobs__job_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/stage1/jobs/{job_id}/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Retry Stage1 Job
+         * @description Retry a failed server-owned Stage 1 OCR job.
+         */
+        post: operations["retry_stage1_job_api_v1_projects__project_id__stage1_jobs__job_id__retry_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/stage1/ocr": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Enqueue Stage1 Ocr
+         * @description Approve scanned pages and enqueue local Tesseract OCR extraction.
+         */
+        post: operations["enqueue_stage1_ocr_api_v1_projects__project_id__stage1_ocr_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/stage1/upload": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Enqueue Stage1 Upload
+         * @description Preflight and enqueue an uploaded source file into the Stage 1 worker queue.
+         */
+        post: operations["enqueue_stage1_upload_api_v1_projects__project_id__stage1_upload_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v1/projects/{project_id}/storage/compile": {
@@ -1786,12 +1996,16 @@ export interface components {
         };
         /**
          * AddSourceCitation
-         * @description Attach a DocumentCitationRef to a concept.
+         * @description Attach a DocumentCitationRef to a concept, attribute, relationship, or enumeration.
          */
         AddSourceCitation: {
+            /** Attribute Name */
+            attribute_name?: string | null;
             citation: components["schemas"]["DocumentCitationRef"];
             /** Concept Uri */
-            concept_uri: string;
+            concept_uri?: string | null;
+            /** Enum Uri */
+            enum_uri?: string | null;
             /** Op Id */
             op_id?: string | null;
             /**
@@ -1804,6 +2018,8 @@ export interface components {
              * @default
              */
             rationale: string;
+            /** Relationship Uri */
+            relationship_uri?: string | null;
         };
         /**
          * AddSynonym
@@ -1900,6 +2116,8 @@ export interface components {
             actor: "human" | "agent";
             /** Entity Name */
             entity_name: string;
+            /** Linked Decision Ids */
+            linked_decision_ids?: string[];
             /** Rationale */
             rationale: string;
             /**
@@ -1975,10 +2193,56 @@ export interface components {
             /** V7 Score */
             v7_score?: number | null;
         };
+        /**
+         * BlindSpotSignal
+         * @description Detected structural schema blind spot driving targeted document retrieval.
+         */
+        BlindSpotSignal: {
+            /**
+             * Col Names
+             * @description Columns implicated in the structural blind spot.
+             */
+            col_names?: string[];
+            /**
+             * Hint Terms
+             * @description Synthesized search hint terms for this blind spot.
+             */
+            hint_terms?: string[];
+            /**
+             * Kind
+             * @description Structural blind-spot category.
+             * @enum {string}
+             */
+            kind: "wide_table" | "fk_less_table" | "competing_bks" | "coded_column" | "cryptic_unmapped";
+            /**
+             * Table Id
+             * @description Table identifier exhibiting the blind spot.
+             */
+            table_id: string;
+        };
+        /** Body_enqueue_stage1_upload_api_v1_projects__project_id__stage1_upload_post */
+        Body_enqueue_stage1_upload_api_v1_projects__project_id__stage1_upload_post: {
+            /** File */
+            file: string;
+            /**
+             * Include Catalog Comments
+             * @default true
+             */
+            include_catalog_comments: boolean;
+            /** Kind */
+            kind?: string | null;
+            /** Wave Id */
+            wave_id?: string | null;
+        };
         /** Body_upload_source_api_v1_projects__project_id__sources_upload_post */
         Body_upload_source_api_v1_projects__project_id__sources_upload_post: {
             /** File */
             file: string;
+            /**
+             * Include Catalog Comments
+             * @default true
+             */
+            include_catalog_comments: boolean;
             /** Kind */
             kind?: string | null;
             /** Wave Id */
@@ -2208,6 +2472,82 @@ export interface components {
             table_bindings?: components["schemas"]["ConceptTableBinding"][];
         };
         /**
+         * CatalogCounts
+         * @description Project-wide unfiltered counts for tables, documents, and documents needing OCR.
+         */
+        CatalogCounts: {
+            /**
+             * Needs Ocr Docs
+             * @default 0
+             */
+            needs_ocr_docs: number;
+            /**
+             * Total Docs
+             * @default 0
+             */
+            total_docs: number;
+            /**
+             * Total Tables
+             * @default 0
+             */
+            total_tables: number;
+        };
+        /**
+         * CatalogEntry
+         * @description Unified catalog row representing either a profiled table or an attached document.
+         */
+        CatalogEntry: {
+            /** Active Job Id */
+            active_job_id?: string | null;
+            /** Approved Page Count */
+            approved_page_count?: number | null;
+            /** Badge */
+            badge?: string | null;
+            /** Cluster Id */
+            cluster_id?: string | null;
+            /** Col Count */
+            col_count?: number | null;
+            /** Entry Id */
+            entry_id: string;
+            /**
+             * Entry Kind
+             * @enum {string}
+             */
+            entry_kind: "table" | "document";
+            /** Locked In Wave */
+            locked_in_wave?: string | null;
+            /** Ocr Completed Pages */
+            ocr_completed_pages?: number | null;
+            /** Ocr Status */
+            ocr_status?: ("TEXT_READY" | "NEEDS_OCR_APPROVAL" | "OCR_QUEUED" | "OCR_RUNNING" | "OCR_READY" | "OCR_FAILED" | "BINARY_ABSENT") | null;
+            /** Page Count */
+            page_count?: number | null;
+            /** Pages Needing Ocr */
+            pages_needing_ocr?: number | null;
+            /** Pii Col Count */
+            pii_col_count?: number | null;
+            /** Scanned Page Count */
+            scanned_page_count?: number | null;
+            /** Source Id */
+            source_id: string;
+            /** Source Kind */
+            source_kind: string;
+            /** Source Name */
+            source_name: string;
+            /** Title */
+            title: string;
+        };
+        /**
+         * CatalogPageResp
+         * @description Server-paginated harmonized Stage 1 evidence catalog response.
+         */
+        CatalogPageResp: {
+            counts: components["schemas"]["CatalogCounts"];
+            /** Items */
+            items?: components["schemas"]["CatalogEntry"][];
+            page: components["schemas"]["PageMeta"];
+        };
+        /**
          * CertifiedHubSpec
          * @description Certified Zone Z2 Hub specification.
          */
@@ -2400,6 +2740,13 @@ export interface components {
          * @description Request payload for POST /api/v1/projects/{id}/ontology/citations/resolve.
          */
         CitationResolveReq: {
+            /**
+             * Allow Newline Snap
+             * @default false
+             */
+            allow_newline_snap: boolean;
+            /** Block Id */
+            block_id?: string | null;
             /** Content Sha256 */
             content_sha256?: string | null;
             /** Doc Id */
@@ -2442,14 +2789,38 @@ export interface components {
             concept_name: string;
             /** Impact If Locked */
             impact_if_locked: string;
+            /** Options */
+            options?: components["schemas"]["HorizonOptionSpec"][];
             /** Prompt */
             prompt: string;
             /** Question Id */
             question_id: string;
+            /** Rationale */
+            rationale?: string | null;
             /** Recommended Answer */
             recommended_answer?: string | null;
+            /**
+             * Reversibility
+             * @default HIGH_LOCK_IN
+             * @enum {string}
+             */
+            reversibility: "HIGH_LOCK_IN" | "REVERSIBLE";
+            /** Risk Category */
+            risk_category?: string | null;
             /** Sample Rows */
             sample_rows: string[];
+            /** Scope Concepts */
+            scope_concepts?: string[];
+            /** Scope Entities */
+            scope_entities?: string[];
+            /** Scope Tables */
+            scope_tables?: string[];
+            /**
+             * Source Agent
+             * @default ship-vault
+             * @enum {string}
+             */
+            source_agent: "survey" | "ship-vault" | "dv-semantic-critic";
             /** Title */
             title: string;
         };
@@ -2472,6 +2843,96 @@ export interface components {
              * @default
              */
             rationale: string;
+        };
+        /**
+         * ColumnAccountabilityEntry
+         * @description Per-column Stage 2 mapping and exclusion accountability status.
+         */
+        ColumnAccountabilityEntry: {
+            /** Col Name */
+            col_name: string;
+            exclusion?: components["schemas"]["ColumnExclusionSpec"] | null;
+            /**
+             * Is Pii
+             * @default false
+             */
+            is_pii: boolean;
+            /**
+             * Logical Type
+             * @default UTF8_STRING
+             */
+            logical_type: ("FIXED_BINARY_32" | "UTF8_STRING" | "INT32" | "INT64" | "DATE32" | "TIMESTAMP_UTC_US" | "BOOLEAN" | "JSON_DOCUMENT") | components["schemas"]["DecimalType"] | components["schemas"]["ArrayType-Output"] | components["schemas"]["MapType-Output"];
+            /** Mapped Concept Uris */
+            mapped_concept_uris?: string[];
+            /** Mapped Enum Uris */
+            mapped_enum_uris?: string[];
+            /** Mapped Relationship Uris */
+            mapped_relationship_uris?: string[];
+            /**
+             * Nullable
+             * @default true
+             */
+            nullable: boolean;
+            /** Source Id */
+            source_id: string;
+            /**
+             * Sql Type
+             * @default VARCHAR
+             */
+            sql_type: string;
+            /** Staged Candidate Ids */
+            staged_candidate_ids?: string[];
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "MAPPED" | "CONFIRMED_EXCLUSION" | "STAGED_UNACCEPTED" | "NEEDS_CONFIRMATION" | "SUGGESTED_EXCLUSION" | "UNMAPPED";
+            /** Suggested Category */
+            suggested_category?: ("technical_surrogate" | "system_audit_metadata") | null;
+            /** Suggested Rationale */
+            suggested_rationale?: string | null;
+            /** Table Id */
+            table_id: string;
+            /** Tentative Candidate Id */
+            tentative_candidate_id?: string | null;
+            /** Tentative Concept Uri */
+            tentative_concept_uri?: string | null;
+            tentative_match?: components["schemas"]["TentativeMatchSpec"] | null;
+            /** Tentative Ops */
+            tentative_ops?: {
+                [key: string]: unknown;
+            }[];
+        };
+        /**
+         * ColumnAccountabilityResp
+         * @description Stage 2 source-column accountability summary and commit gate status.
+         */
+        ColumnAccountabilityResp: {
+            /** Commit Allowed */
+            commit_allowed: boolean;
+            /** Confirmed Exclusion Count */
+            confirmed_exclusion_count: number;
+            /** Entries */
+            entries?: components["schemas"]["ColumnAccountabilityEntry"][];
+            freshness: components["schemas"]["FreshnessEnvelope"];
+            /** Mapped Count */
+            mapped_count: number;
+            /**
+             * Needs Confirmation Count
+             * @default 0
+             */
+            needs_confirmation_count: number;
+            /**
+             * Staged Unaccepted Count
+             * @default 0
+             */
+            staged_unaccepted_count: number;
+            /** Suggested Exclusion Count */
+            suggested_exclusion_count: number;
+            /** Total Columns */
+            total_columns: number;
+            /** Unmapped Count */
+            unmapped_count: number;
         };
         /**
          * ColumnEvidence
@@ -2514,6 +2975,45 @@ export interface components {
             sidecar_description?: string | null;
             /** Steward Note */
             steward_note?: string | null;
+        };
+        /**
+         * ColumnExclusionSpec
+         * @description Human-confirmed exclusion of a source column from ontology concept mapping.
+         */
+        ColumnExclusionSpec: {
+            /**
+             * Category
+             * @description Classification category for the excluded column.
+             * @enum {string}
+             */
+            category: "technical_surrogate" | "system_audit_metadata" | "user_excluded";
+            /**
+             * Col Name
+             * @description Excluded source column name.
+             */
+            col_name: string;
+            /**
+             * Confirmed By
+             * @description Confirmation actor; column exclusions require explicit human confirmation.
+             * @default human
+             * @constant
+             */
+            confirmed_by: "human";
+            /**
+             * Rationale
+             * @description Human-confirmed rationale explaining why this column is excluded.
+             */
+            rationale: string;
+            /**
+             * Source Id
+             * @description Source system identifier.
+             */
+            source_id: string;
+            /**
+             * Table Id
+             * @description Source table identifier.
+             */
+            table_id: string;
         };
         /**
          * ColumnGroundingResult
@@ -2713,6 +3213,8 @@ export interface components {
          * @description Flattened attribute specification on an ontology concept detail response.
          */
         ConceptAttrSpec: {
+            /** Description */
+            description?: string | null;
             /**
              * Is Business Key
              * @default false
@@ -2732,14 +3234,29 @@ export interface components {
              * @default true
              */
             nullable: boolean;
+            /**
+             * Origin
+             * @default committed
+             * @enum {string}
+             */
+            origin: "committed" | "staged";
+            /** Source Citations */
+            source_citations?: components["schemas"]["DocumentCitationRef"][];
             /** Sql Type Hint */
             sql_type_hint?: string | null;
+            /** Synonyms */
+            synonyms?: string[];
         };
         /**
          * ConceptAttribute
          * @description Conceptual business attribute on a CanonicalBusinessConcept.
          */
         "ConceptAttribute-Input": {
+            /**
+             * Description
+             * @description Optional business description of the attribute.
+             */
+            description?: string | null;
             /**
              * Enum Uri
              * @description Optional reference enumeration URI for domain values.
@@ -2776,6 +3293,11 @@ export interface components {
              */
             pii_category?: string | null;
             /**
+             * Source Citations
+             * @description Gate V4 document citations.
+             */
+            source_citations?: components["schemas"]["DocumentCitationRef"][];
+            /**
              * Sql Type Hint
              * @description Informational SQL type hint from profiling.
              */
@@ -2785,12 +3307,22 @@ export interface components {
              * @description Optional external standard property URI (e.g. FIBO).
              */
             standard_property_uri?: string | null;
+            /**
+             * Synonyms
+             * @description Domain synonyms for the column.
+             */
+            synonyms?: string[];
         };
         /**
          * ConceptAttribute
          * @description Conceptual business attribute on a CanonicalBusinessConcept.
          */
         "ConceptAttribute-Output": {
+            /**
+             * Description
+             * @description Optional business description of the attribute.
+             */
+            description?: string | null;
             /**
              * Enum Uri
              * @description Optional reference enumeration URI for domain values.
@@ -2827,6 +3359,11 @@ export interface components {
              */
             pii_category?: string | null;
             /**
+             * Source Citations
+             * @description Gate V4 document citations.
+             */
+            source_citations?: components["schemas"]["DocumentCitationRef"][];
+            /**
              * Sql Type Hint
              * @description Informational SQL type hint from profiling.
              */
@@ -2836,6 +3373,11 @@ export interface components {
              * @description Optional external standard property URI (e.g. FIBO).
              */
             standard_property_uri?: string | null;
+            /**
+             * Synonyms
+             * @description Domain synonyms for the column.
+             */
+            synonyms?: string[];
         };
         /**
          * ConceptMemorySpec
@@ -2883,6 +3425,8 @@ export interface components {
             relationship_name: string;
             /** Relationship Uri */
             relationship_uri: string;
+            /** Source Citations */
+            source_citations?: components["schemas"]["DocumentCitationRef"][];
             /** Source Concept Uri */
             source_concept_uri: string;
             /** Target Concept Uri */
@@ -2895,6 +3439,11 @@ export interface components {
          * @description Source column grounding reference on a concept or staged candidate.
          */
         ConceptTableBinding: {
+            /**
+             * Attribute Name
+             * @description Optional concept attribute name bound to this source column.
+             */
+            attribute_name?: string | null;
             /**
              * Col Name
              * @description Source column name grounded to this concept.
@@ -3019,6 +3568,51 @@ export interface components {
             recommended_fix: string;
         };
         /**
+         * ContradictionProvenance
+         * @description Server-verified schema-vs.-prose contradiction provenance record.
+         */
+        ContradictionProvenance: {
+            /**
+             * Check Id
+             * @description Deterministic contradiction check ID.
+             * @enum {string}
+             */
+            check_id: "ENUM_DOMAIN_MISMATCH" | "BK_UNIQUENESS_OR_LOCK" | "POPULATED_COL_DEPRECATION" | "KEYLESS_VALUE_OBJECT_SPLIT" | "PII_DISMISSAL";
+            /** @description Optional verified document citation backing the prose claim. */
+            citation?: components["schemas"]["DocumentCitationRef"] | null;
+            /**
+             * Column Name
+             * @description Profiled column name involved when column-scoped.
+             */
+            column_name?: string | null;
+            /**
+             * Disposition
+             * @description Server governance disposition for the contradicted claim.
+             * @enum {string}
+             */
+            disposition: "STAGED_HIGH_STRUCTURAL" | "REJECTED";
+            /**
+             * Op Index
+             * @description Optional 0-based op index correlating provenance to a batch claim.
+             */
+            op_index?: number | null;
+            /**
+             * Prose Claim
+             * @description Contradictory claim or excerpt from proposed delta/docs.
+             */
+            prose_claim: string;
+            /**
+             * Schema Fact
+             * @description Deterministic structured profile or lock fact.
+             */
+            schema_fact: string;
+            /**
+             * Table Id
+             * @description Profiled table identifier involved.
+             */
+            table_id: string;
+        };
+        /**
          * DecimalType
          * @description Fixed-precision decimal logical type.
          */
@@ -3131,6 +3725,7 @@ export interface components {
             mcp_servers?: {
                 [key: string]: unknown;
             }[] | null;
+            parsing_capabilities?: components["schemas"]["ParsingCapabilitiesSnapshot"] | null;
             project_store?: components["schemas"]["StoreDiagnostics"] | null;
             readiness: components["schemas"]["ReadinessResponse"];
             /** Remediation */
@@ -3254,6 +3849,55 @@ export interface components {
             steward_summary: string;
             /** Surface Form */
             surface_form: string;
+        };
+        /**
+         * DocumentScanPoolSummary
+         * @description Read-only projection of DocumentScanPoolManifest surfaced on GuidedRunView.
+         */
+        DocumentScanPoolSummary: {
+            /** Decoded Guesses */
+            decoded_guesses?: components["schemas"]["DocumentScanTableDecode"][];
+            /** Gating Counts */
+            gating_counts?: {
+                [key: string]: number;
+            };
+            /** Global Policy Sections */
+            global_policy_sections?: string[];
+            /** Table Doc Groups */
+            table_doc_groups?: {
+                [key: string]: string[];
+            };
+        };
+        /**
+         * DocumentScanTableDecode
+         * @description Per-table semantic guess decoded during the Stage-2 `document_scan` phase.
+         */
+        DocumentScanTableDecode: {
+            /**
+             * Confidence
+             * @description Estimated confidence score in [0.0, 1.0].
+             */
+            confidence: number;
+            /**
+             * Cross Cutting Topics
+             * @description Cross-cutting policy or shared domain topics linked to this table.
+             */
+            cross_cutting_topics?: string[];
+            /**
+             * Plain English Meaning
+             * @description Concise plain-English domain meaning inferred for the table.
+             */
+            plain_english_meaning: string;
+            /**
+             * Query Terms
+             * @description Sanitized search query terms expanded from schema and document scan.
+             */
+            query_terms?: string[];
+            /**
+             * Table Id
+             * @description Profiled source table identifier.
+             */
+            table_id: string;
         };
         /**
          * DocumentTableGroundingResult
@@ -3592,6 +4236,95 @@ export interface components {
             stage: string;
             /** Target Id */
             target_id: string;
+        };
+        /**
+         * EnrichmentRetrievalMetrics
+         * @description Telemetry counters emitted during structured-anchored document block retrieval.
+         */
+        EnrichmentRetrievalMetrics: {
+            /**
+             * Abbreviations Mined Count
+             * @description Unique corpus abbreviation pairs mined during indexing.
+             * @default 0
+             */
+            abbreviations_mined_count: number;
+            /**
+             * Blocks Dropped Pii
+             * @description Blocks dropped due to PII/redacted-placeholder overlap.
+             * @default 0
+             */
+            blocks_dropped_pii: number;
+            /**
+             * Blocks Returned
+             * @description Blocks returned after capping.
+             * @default 0
+             */
+            blocks_returned: number;
+            /**
+             * Blocks Scanned
+             * @description Document blocks evaluated.
+             * @default 0
+             */
+            blocks_scanned: number;
+            /**
+             * Blocks Shrunk Pii
+             * @description Blocks segmented cleanly around PII/attribution spans without full drop.
+             * @default 0
+             */
+            blocks_shrunk_pii: number;
+            /**
+             * Blocks Stripped Boilerplate
+             * @description Repeating PDF header/footer/page-number blocks suppressed during indexing.
+             * @default 0
+             */
+            blocks_stripped_boilerplate: number;
+            /**
+             * Blocks Trimmed Budget
+             * @description Blocks omitted after priority-tiered packet budget trimming.
+             * @default 0
+             */
+            blocks_trimmed_budget: number;
+            /**
+             * Control Chars Scrubbed
+             * @description Benign zero-width or control characters stripped during egress sanitization.
+             * @default 0
+             */
+            control_chars_scrubbed: number;
+            /**
+             * Docs Indexed
+             * @description Documents indexed during retrieval.
+             * @default 0
+             */
+            docs_indexed: number;
+            /**
+             * Ocr Pages Approved Missing Receipt
+             * @description Approved scan pages missing an OCR receipt artifact.
+             * @default 0
+             */
+            ocr_pages_approved_missing_receipt: number;
+            /**
+             * Ocr Pages Hydrated
+             * @description Approved OCR pages hydrated onto document blocks.
+             * @default 0
+             */
+            ocr_pages_hydrated: number;
+            /**
+             * Pages Skipped Unapproved Scan
+             * @description Scanned pages excluded because they were not in approved_scan_pages.
+             * @default 0
+             */
+            pages_skipped_unapproved_scan: number;
+            /**
+             * Windows Synthesized
+             * @description Topical windows synthesized for heading-less document blocks.
+             * @default 0
+             */
+            windows_synthesized: number;
+            /**
+             * Zero Match Clusters
+             * @description Cluster IDs that matched zero document blocks.
+             */
+            zero_match_clusters?: string[];
         };
         /**
          * EntityColumnSpec
@@ -4149,6 +4882,11 @@ export interface components {
          */
         GraphAOntology: {
             /**
+             * Column Exclusions
+             * @description Human-confirmed source column exclusions recorded in Stage 2.
+             */
+            column_exclusions?: components["schemas"]["ColumnExclusionSpec"][];
+            /**
              * Concepts
              * @description Canonical Business Concepts in the domain.
              */
@@ -4244,10 +4982,15 @@ export interface components {
          * @description Top-level response returned by the column/document grounding engine/service.
          */
         GroundingResponse: {
+            /** Cross Cutting Blocks */
+            cross_cutting_blocks?: components["schemas"]["RetrievedDocumentBlock"][];
             /** Documents */
             documents?: components["schemas"]["DocumentGroundingResult"][];
             /** Engine Version */
             engine_version: string;
+            enrichment_metrics?: components["schemas"]["EnrichmentRetrievalMetrics"] | null;
+            /** Enrichment Packets */
+            enrichment_packets?: components["schemas"]["StructuredEnrichmentPacket"][];
             /** Knowledge Source Id */
             knowledge_source_id: string;
             /** Knowledge Source Sha256 */
@@ -4288,8 +5031,15 @@ export interface components {
         GuidedDecisionCard: {
             /** Card Id */
             card_id: string;
+            /** Conflicting Decision Ids */
+            conflicting_decision_ids?: string[];
             /** Flexible Option Label */
             flexible_option_label: string;
+            /**
+             * Is Non Waivable Conflict
+             * @default false
+             */
+            is_non_waivable_conflict: boolean;
             /** Lock In Option Label */
             lock_in_option_label: string;
             /** Options */
@@ -4300,11 +5050,17 @@ export interface components {
             recommended_option_id: string;
             /** Sample Evidence */
             sample_evidence?: string[];
+            /** Source Agent */
+            source_agent?: ("step4" | "survey" | "ship-vault" | "dv-semantic-critic" | "horizon" | "v6b" | "verifier") | null;
             /**
              * Source Step
              * @enum {string}
              */
             source_step: "step4" | "step6_hold" | "step6_v6b" | "step6_horizon";
+            /** Technical Details */
+            technical_details?: {
+                [key: string]: string | number | string[];
+            };
             /** Title */
             title: string;
             /** Why It Matters */
@@ -4357,6 +5113,7 @@ export interface components {
         GuidedRunView: {
             /** Decision Cards */
             decision_cards: components["schemas"]["GuidedDecisionCard"][];
+            document_scan_summary?: components["schemas"]["DocumentScanPoolSummary"] | null;
             /** Entities */
             entities?: components["schemas"]["GuidedEntityCardSpec"][];
             /** Explainers */
@@ -4562,6 +5319,10 @@ export interface components {
          * @description HTTP-edge grounding request enforcing <= 50 tables and <= 500 columns.
          */
         HttpOntologyGroundReq: {
+            /** Approved Scan Pages */
+            approved_scan_pages?: {
+                [key: string]: number[];
+            };
             /** Doc Paths */
             doc_paths?: string[];
             /** Fibo Pack */
@@ -4993,6 +5754,75 @@ export interface components {
             source: "default";
         };
         /**
+         * ModelingDecisionCreateReq
+         * @description Request payload for manually creating a durable Steward modeling decision.
+         */
+        ModelingDecisionCreateReq: {
+            /** Custom Direction */
+            custom_direction: string;
+            /** Rationale */
+            rationale?: string | null;
+            /**
+             * Risk Category
+             * @default general
+             */
+            risk_category: string;
+            /** Scope Concepts */
+            scope_concepts?: string[];
+            /** Scope Entities */
+            scope_entities?: string[];
+            /** Scope Tables */
+            scope_tables?: string[];
+            /** Title */
+            title: string;
+        };
+        /**
+         * ModelingDecisionPatchReq
+         * @description Request payload for revising or revoking an existing durable modeling decision.
+         */
+        ModelingDecisionPatchReq: {
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "revise" | "revoke";
+            /** Custom Direction */
+            custom_direction?: string | null;
+            /** Rationale */
+            rationale?: string | null;
+            /** Scope Concepts */
+            scope_concepts?: string[] | null;
+            /** Scope Entities */
+            scope_entities?: string[] | null;
+            /** Scope Tables */
+            scope_tables?: string[] | null;
+        };
+        /**
+         * ModelingDecisionsListResp
+         * @description Project modeling decisions list response with prompt token-budget accounting.
+         */
+        ModelingDecisionsListResp: {
+            /**
+             * Active Prompt Tokens
+             * @default 0
+             */
+            active_prompt_tokens: number;
+            /** Items */
+            items: components["schemas"]["ProjectModelingDecision"][];
+            /** Open Wave Id */
+            open_wave_id?: string | null;
+            /**
+             * Overflow Dropped Count
+             * @default 0
+             */
+            overflow_dropped_count: number;
+            /**
+             * Token Budget Cap
+             * @default 1500
+             */
+            token_budget_cap: number;
+        };
+        /**
          * ModelingPreferences
          * @description Tier-1 deterministic DV2.0 modeling preferences governing L1 codemods and V6b.
          */
@@ -5031,6 +5861,12 @@ export interface components {
              */
             low_cardinality_strategy: "auto_ref_table" | "keep_in_satellite";
             /**
+             * Max Interrupt Rounds
+             * @description Maximum human hold interrupt rounds across synthesis and V7 critic.
+             * @default 2
+             */
+            max_interrupt_rounds: number;
+            /**
              * Max Survey Questions
              * @description Maximum clarification survey questions returned per discovery batch.
              * @default 5
@@ -5050,6 +5886,110 @@ export interface components {
              * @enum {string}
              */
             surrogate_key_strategy: "reject_when_natural_exists" | "allow_with_bkcc_note";
+        };
+        /**
+         * ModelingProgressPayload
+         * @description Sanitized progressive Step 6 STAGE_UPDATE payload (omits status key intentionally).
+         */
+        ModelingProgressPayload: {
+            /** Attempt */
+            attempt: number;
+            /** Completed */
+            completed: number;
+            /**
+             * Decision Overflow Dropped
+             * @default 0
+             */
+            decision_overflow_dropped: number;
+            /**
+             * Energy E
+             * @default null
+             */
+            energy_e: number | null;
+            /**
+             * Hub Count
+             * @default 0
+             */
+            hub_count: number;
+            /**
+             * Item Kind
+             * @enum {string}
+             */
+            item_kind: "shard" | "codemod" | "gate" | "critic" | "attempt" | "advisory";
+            /** Item Label */
+            item_label: string;
+            /**
+             * Link Count
+             * @default 0
+             */
+            link_count: number;
+            /** Max Attempts */
+            max_attempts: number;
+            /**
+             * Phase
+             * @enum {string}
+             */
+            phase: "survey" | "synthesis" | "l1_codemods" | "gates" | "v7_critic" | "v8_horizon" | "certify";
+            /** Recent Items */
+            recent_items?: string[];
+            /**
+             * Refresh Preview
+             * @default false
+             */
+            refresh_preview: boolean;
+            /**
+             * Sat Count
+             * @default 0
+             */
+            sat_count: number;
+            /** Stage */
+            stage: string;
+            /**
+             * Stage Id
+             * @enum {string}
+             */
+            stage_id: "S6-01" | "S6-02" | "S6-03" | "S6-04" | "S6-05" | "S6-06" | "S6-07";
+            /**
+             * Tokens Used
+             * @default 0
+             */
+            tokens_used: number;
+            /** Total */
+            total: number;
+            /**
+             * Turns Used
+             * @default 0
+             */
+            turns_used: number;
+            /**
+             * V1 V6 Fail Count
+             * @default null
+             */
+            v1_v6_fail_count: number | null;
+            /**
+             * V6B Fail Count
+             * @default null
+             */
+            v6b_fail_count: number | null;
+            /**
+             * V7 Score
+             * @default null
+             */
+            v7_score: number | null;
+        };
+        /**
+         * OntologyAccountabilityPreviewReq
+         * @description Read-only draft preview payload for POST /ontology/accountability.
+         */
+        OntologyAccountabilityPreviewReq: {
+            /** Base Revision Id */
+            base_revision_id?: string | null;
+            /** Confirmed Exclusions */
+            confirmed_exclusions?: components["schemas"]["ColumnExclusionSpec"][];
+            /** Operations */
+            operations?: (components["schemas"]["AddConcept-Input"] | components["schemas"]["AddAttribute-Input"] | components["schemas"]["AddRelationship-Input"] | components["schemas"]["AddEnumeration"] | components["schemas"]["AddEnumerationCode"] | components["schemas"]["AddSynonym"] | components["schemas"]["AddExternalMapping-Input"] | components["schemas"]["SetParentConcept"] | components["schemas"]["SetDescription"] | components["schemas"]["SetConceptKeyAuthority"] | components["schemas"]["SetConceptGovernanceTags"] | components["schemas"]["UpdateAttributeMetadata-Input"] | components["schemas"]["AddTableBinding"] | components["schemas"]["AddSourceCitation"] | components["schemas"]["AddMcpEvidence"] | components["schemas"]["AddKeyAuthorityPattern"] | components["schemas"]["ReparentConcept"] | components["schemas"]["ClearParentConcept"] | components["schemas"]["DeleteConcept"] | components["schemas"]["RenameConcept"] | components["schemas"]["RemoveAttribute"] | components["schemas"]["RemoveExternalMapping"] | components["schemas"]["RemoveSynonym"] | components["schemas"]["DeleteRelationship"] | components["schemas"]["DeleteEnumeration"] | components["schemas"]["RemoveEnumerationCode"] | components["schemas"]["ChangeDomainNamespace"] | components["schemas"]["ReviseDescription"] | components["schemas"]["RepinExternalMapping"] | components["schemas"]["RemoveTableBinding"] | components["schemas"]["RemoveSourceCitation"] | components["schemas"]["RemoveMcpEvidence"] | components["schemas"]["RemoveKeyAuthorityPattern"] | components["schemas"]["UpdateRelationshipMetadata"] | components["schemas"]["UpdateEnumerationMetadata"] | components["schemas"]["RescoreExternalMapping-Input"])[] | null;
+            /** Yaml Text */
+            yaml_text?: string | null;
         };
         /**
          * OntologyBundleResp
@@ -5072,6 +6012,8 @@ export interface components {
             base_revision_id: string;
             /** Committed Proposal Ids */
             committed_proposal_ids?: string[];
+            /** Confirmed Exclusions */
+            confirmed_exclusions?: components["schemas"]["ColumnExclusionSpec"][];
             /** Dismissed Proposal Ids */
             dismissed_proposal_ids?: string[];
             /** Evidence Grounding */
@@ -5109,22 +6051,58 @@ export interface components {
         OntologyConceptDetailResp: {
             /** Attributes */
             attributes?: components["schemas"]["ConceptAttrSpec"][];
+            /** Bm25 Score */
+            bm25_score?: number | null;
+            /** Candidate Ids */
+            candidate_ids?: string[];
+            /**
+             * Code Count
+             * @default 0
+             */
+            code_count: number;
+            /** Contradictions */
+            contradictions?: components["schemas"]["ContradictionProvenance"][];
             /** Description */
             description: string;
             /** Document Citations */
             document_citations?: components["schemas"]["DocumentCitationRef"][];
+            /** External Mappings */
+            external_mappings?: components["schemas"]["ExternalMapping-Output"][];
             freshness: components["schemas"]["FreshnessEnvelope"];
+            /** Grounding Path */
+            grounding_path?: ("PATH_A1" | "PATH_A2" | "PATH_B1" | "PATH_B2") | null;
+            /**
+             * Has Staged Updates
+             * @default false
+             */
+            has_staged_updates: boolean;
+            /**
+             * Item Kind
+             * @default concept
+             * @enum {string}
+             */
+            item_kind: "concept" | "enumeration";
+            /** Mcp Evidence */
+            mcp_evidence?: components["schemas"]["ExternalMcpEvidenceRef"][];
             /** Neighbor Uris */
             neighbor_uris?: string[];
             /** Relationships */
             relationships?: components["schemas"]["ConceptRelSpec"][];
+            /** Review Flags */
+            review_flags?: ("UNMATCHED_INLINE_ATTRIBUTE" | "AMBIGUOUS_TABLE_MATCH" | "PROSE_SCHEMA_CONTRADICTION")[];
             /** Scoped Yaml */
             scoped_yaml: string;
+            /** Staged Ops */
+            staged_ops?: {
+                [key: string]: unknown;
+            }[];
             summary: components["schemas"]["OntologyConceptSummary"];
             /** Synonyms */
             synonyms?: string[];
             /** Table Bindings */
             table_bindings?: components["schemas"]["TableBindingSpec"][];
+            /** Tentative Items */
+            tentative_items?: components["schemas"]["TentativeConceptItem"][];
         };
         /**
          * OntologyConceptSummary
@@ -5137,8 +6115,15 @@ export interface components {
             binding_count: number;
             /** Bkcc */
             bkcc?: string | null;
+            /** Candidate Ids */
+            candidate_ids?: string[];
             /** Cluster */
             cluster: string;
+            /**
+             * Code Count
+             * @default 0
+             */
+            code_count: number;
             /** Concept Name */
             concept_name: string;
             /** Concept Uri */
@@ -5150,8 +6135,19 @@ export interface components {
              * @enum {string}
              */
             grounding_source: "fibo" | "glossary" | "inferred" | "mixed";
+            /**
+             * Has Staged Updates
+             * @default false
+             */
+            has_staged_updates: boolean;
             /** Is Locked */
             is_locked: boolean;
+            /**
+             * Item Kind
+             * @default concept
+             * @enum {string}
+             */
+            item_kind: "concept" | "enumeration";
             /** Key Tier */
             key_tier: string;
             /**
@@ -5159,8 +6155,17 @@ export interface components {
              * @enum {string}
              */
             layer: "committed" | "staged";
+            /**
+             * Pending Confirmation Count
+             * @default 0
+             */
+            pending_confirmation_count: number;
             /** Rel Count */
             rel_count: number;
+            /** Review Flags */
+            review_flags?: ("UNMATCHED_INLINE_ATTRIBUTE" | "AMBIGUOUS_TABLE_MATCH" | "PROSE_SCHEMA_CONTRADICTION")[];
+            /** Risk Tier */
+            risk_tier?: ("LOW_DESCRIPTIVE" | "HIGH_STRUCTURAL") | null;
             /**
              * Source Origin
              * @enum {string}
@@ -5186,6 +6191,12 @@ export interface components {
             discovery_mode?: ("incremental_new" | "incremental_reverify" | "full_rebuild") | null;
             /** Hint */
             hint?: string | null;
+            /**
+             * Steward Control
+             * @default structural
+             * @enum {string}
+             */
+            steward_control: "structural" | "all" | "off";
             /** Wave Id */
             wave_id?: string | null;
         };
@@ -5217,6 +6228,16 @@ export interface components {
              */
             enumeration_name: string;
             /**
+             * Source Citations
+             * @description Gate V4 document citations.
+             */
+            source_citations?: components["schemas"]["DocumentCitationRef"][];
+            /**
+             * Source Table Bindings
+             * @description Source table/column bindings backing this reference enumeration.
+             */
+            source_table_bindings?: components["schemas"]["ConceptTableBinding"][];
+            /**
              * Standard Uri
              * @description Optional external standard enumeration URI.
              */
@@ -5236,11 +6257,19 @@ export interface components {
             active_sha256?: string | null;
             /** Active Yaml */
             active_yaml?: string | null;
+            /** Draft Approval Status */
+            draft_approval_status?: ("PENDING_STEWARD_APPROVAL" | "APPROVED" | "REJECTED") | null;
+            /** Draft Kind */
+            draft_kind?: ("draft" | "patch") | null;
+            /** Draft Merged Preview Yaml */
+            draft_merged_preview_yaml?: string | null;
             /** Draft Sha256 */
             draft_sha256?: string | null;
             /** Draft Yaml */
             draft_yaml?: string | null;
             freshness: components["schemas"]["FreshnessEnvelope"];
+            /** Patch Operations */
+            patch_operations?: components["schemas"]["GlossaryPatchOp"][];
             /**
              * Provenance
              * @enum {string}
@@ -5327,6 +6356,11 @@ export interface components {
              * @description Ordered origin anchor column names when distinct from FK.
              */
             source_anchor_col_names?: string[];
+            /**
+             * Source Citations
+             * @description Gate V4 document citations.
+             */
+            source_citations?: components["schemas"]["DocumentCitationRef"][];
             /**
              * Source Col Name
              * @description Origin source column name.
@@ -5430,6 +6464,11 @@ export interface components {
              */
             source_anchor_col_names?: string[];
             /**
+             * Source Citations
+             * @description Gate V4 document citations.
+             */
+            source_citations?: components["schemas"]["DocumentCitationRef"][];
+            /**
              * Source Col Name
              * @description Origin source column name.
              */
@@ -5496,6 +6535,8 @@ export interface components {
         OntologyValidateReq: {
             /** Base Revision Id */
             base_revision_id?: string | null;
+            /** Confirmed Exclusions */
+            confirmed_exclusions?: components["schemas"]["ColumnExclusionSpec"][];
             /** Operations */
             operations?: (components["schemas"]["AddConcept-Input"] | components["schemas"]["AddAttribute-Input"] | components["schemas"]["AddRelationship-Input"] | components["schemas"]["AddEnumeration"] | components["schemas"]["AddEnumerationCode"] | components["schemas"]["AddSynonym"] | components["schemas"]["AddExternalMapping-Input"] | components["schemas"]["SetParentConcept"] | components["schemas"]["SetDescription"] | components["schemas"]["SetConceptKeyAuthority"] | components["schemas"]["SetConceptGovernanceTags"] | components["schemas"]["UpdateAttributeMetadata-Input"] | components["schemas"]["AddTableBinding"] | components["schemas"]["AddSourceCitation"] | components["schemas"]["AddMcpEvidence"] | components["schemas"]["AddKeyAuthorityPattern"] | components["schemas"]["ReparentConcept"] | components["schemas"]["ClearParentConcept"] | components["schemas"]["DeleteConcept"] | components["schemas"]["RenameConcept"] | components["schemas"]["RemoveAttribute"] | components["schemas"]["RemoveExternalMapping"] | components["schemas"]["RemoveSynonym"] | components["schemas"]["DeleteRelationship"] | components["schemas"]["DeleteEnumeration"] | components["schemas"]["RemoveEnumerationCode"] | components["schemas"]["ChangeDomainNamespace"] | components["schemas"]["ReviseDescription"] | components["schemas"]["RepinExternalMapping"] | components["schemas"]["RemoveTableBinding"] | components["schemas"]["RemoveSourceCitation"] | components["schemas"]["RemoveMcpEvidence"] | components["schemas"]["RemoveKeyAuthorityPattern"] | components["schemas"]["UpdateRelationshipMetadata"] | components["schemas"]["UpdateEnumerationMetadata"] | components["schemas"]["RescoreExternalMapping-Input"])[] | null;
             /** Yaml Text */
@@ -5612,6 +6653,22 @@ export interface components {
             page_number: number;
             /** Scan Approved */
             scan_approved: boolean;
+        };
+        /**
+         * ParsingCapabilitiesSnapshot
+         * @description Tier-1 installed driver capabilities for opendv.parsing.
+         */
+        ParsingCapabilitiesSnapshot: {
+            /** Docx Available */
+            docx_available: boolean;
+            /** Liteparse Version */
+            liteparse_version?: string | null;
+            /** Pillow Version */
+            pillow_version?: string | null;
+            /** Pytesseract Available */
+            pytesseract_available: boolean;
+            /** Tesseract Binary */
+            tesseract_binary?: string | null;
         };
         /**
          * PhysicalLayoutHints
@@ -5829,39 +6886,25 @@ export interface components {
              * @enum {string}
              */
             category: "Syntax" | "Preconditions" | "Resolution" | "Verification" | "Execution";
-            /**
-             * Context
-             * @default null
-             */
-            context: {
+            /** Context */
+            context?: {
                 [key: string]: string | number | boolean | null;
             } | null;
-            /** @default null */
-            defect_report: components["schemas"]["EmitterDefectReport"] | null;
+            defect_report?: components["schemas"]["EmitterDefectReport"] | null;
             /** Detail */
             detail: string;
             /** Diagnostics */
             diagnostics?: components["schemas"]["VerifierDiagnostic"][];
             error_code: components["schemas"]["ErrorCode"];
-            /**
-             * Instance
-             * @default null
-             */
-            instance: string | null;
+            /** Instance */
+            instance?: string | null;
             /** Rationale Required */
             rationale_required: boolean;
-            /** @default null */
-            remediation: components["schemas"]["ErrorRemediation"] | null;
-            /**
-             * Run Id
-             * @default null
-             */
-            run_id: string | null;
-            /**
-             * Status
-             * @default null
-             */
-            status: number | null;
+            remediation?: components["schemas"]["ErrorRemediation"] | null;
+            /** Run Id */
+            run_id?: string | null;
+            /** Status */
+            status?: number | null;
             /** Title */
             title: string;
             /** Type */
@@ -5917,10 +6960,64 @@ export interface components {
             workspace_seed_id?: string | null;
         };
         /**
+         * ProjectModelingDecision
+         * @description Durable, wave-governed Steward modeling decision persisted in `core.modeling_decision`.
+         */
+        ProjectModelingDecision: {
+            /** Created At */
+            created_at: string;
+            /** Created Run Id */
+            created_run_id?: string | null;
+            /** Created Wave Id */
+            created_wave_id?: string | null;
+            /** Custom Direction */
+            custom_direction?: string | null;
+            /** Decision Id */
+            decision_id: string;
+            /** Dedup Key */
+            dedup_key: string;
+            /** Linked Waiver Ids */
+            linked_waiver_ids?: string[];
+            /**
+             * Origin
+             * @enum {string}
+             */
+            origin: "synthesis_interrupt" | "v7_critic_interrupt" | "survey_clarification" | "manual_steward";
+            /** Question Id */
+            question_id?: string | null;
+            /** Rationale */
+            rationale?: string | null;
+            /** Risk Category */
+            risk_category?: string | null;
+            /** Scope Concepts */
+            scope_concepts?: string[];
+            /** Scope Entities */
+            scope_entities?: string[];
+            /** Scope Tables */
+            scope_tables?: string[];
+            /** Selected Option Id */
+            selected_option_id?: string | null;
+            /** Selected Option Label */
+            selected_option_label?: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "ACTIVE" | "REVOKED" | "SUPERSEDED";
+            /** Superseded By */
+            superseded_by?: string | null;
+            /** Title */
+            title: string;
+            /** Updated At */
+            updated_at: string;
+        };
+        /**
          * ProjectSettingsPatchReq
          * @description RFC 7396 patch payload for PATCH /api/v1/projects/{project_id}/settings.
          */
         ProjectSettingsPatchReq: {
+            /** Auto Approve Ocr */
+            auto_approve_ocr?: boolean | null;
             /** Business Context Hints */
             business_context_hints?: string | null;
             /** Cegar Policy */
@@ -5962,6 +7059,11 @@ export interface components {
          * @description Per-project settings snapshot persisted in projects.settings_snapshot_json.
          */
         ProjectSettingsSnapshot: {
+            /**
+             * Auto Approve Ocr
+             * @default false
+             */
+            auto_approve_ocr: boolean;
             /** Business Context Hints */
             business_context_hints?: string | null;
             /**
@@ -6328,13 +7430,17 @@ export interface components {
         };
         /**
          * RemoveSourceCitation
-         * @description Remove a document citation reference from a concept.
+         * @description Remove a document citation reference from a concept, attribute, relationship, or enum.
          */
         RemoveSourceCitation: {
+            /** Attribute Name */
+            attribute_name?: string | null;
             /** Concept Uri */
-            concept_uri: string;
+            concept_uri?: string | null;
             /** Doc Id */
             doc_id: string;
+            /** Enum Uri */
+            enum_uri?: string | null;
             /**
              * Occurrence
              * @default 1
@@ -6354,6 +7460,8 @@ export interface components {
              * @default
              */
             rationale: string;
+            /** Relationship Uri */
+            relationship_uri?: string | null;
             /** Verbatim Quote */
             verbatim_quote: string;
         };
@@ -6384,6 +7492,8 @@ export interface components {
          * @description Remove a source table binding from a concept.
          */
         RemoveTableBinding: {
+            /** Attribute Name */
+            attribute_name?: string | null;
             /** Col Name */
             col_name: string;
             /** Concept Uri */
@@ -6544,6 +7654,88 @@ export interface components {
             reference_pack_sha256?: string | null;
             /** Standard Uri */
             standard_uri: string;
+        };
+        /**
+         * RetrievedDocumentBlock
+         * @description Sanitized structural document block returned for a cluster anchor query.
+         */
+        RetrievedDocumentBlock: {
+            /**
+             * Block Id
+             * @description ParsedDocumentIR structural block ID.
+             */
+            block_id: string;
+            /**
+             * Block Kind
+             * @description Structural block kind (heading, table, etc.).
+             */
+            block_kind: string;
+            /**
+             * Doc Id
+             * @description Canonical attached document identifier.
+             */
+            doc_id: string;
+            /**
+             * Filename
+             * @description Document filename.
+             */
+            filename: string;
+            /**
+             * Heading Path
+             * @description Enclosing document section heading hierarchy.
+             */
+            heading_path?: string[];
+            /**
+             * Matched Anchors
+             * @description Structured anchor signals that matched this block.
+             */
+            matched_anchors?: string[];
+            /**
+             * Matched Channels
+             * @description Retrieval channels that contributed to matching this block.
+             */
+            matched_channels?: string[];
+            /**
+             * Page Content Sha256
+             * @description SHA-256 digest of the canonical normalized page text.
+             */
+            page_content_sha256: string;
+            /**
+             * Page Number
+             * @description 1-based page number.
+             */
+            page_number: number;
+            /**
+             * Pool Source
+             * @description Pooling channel that supplied this block.
+             */
+            pool_source?: ("direct_pool" | "cross_cutting_policy" | "lexical_fallback") | null;
+            /**
+             * Raw Char End
+             * @description Optional canonical exclusive end character offset on the normalized page.
+             */
+            raw_char_end?: number | null;
+            /**
+             * Raw Char Start
+             * @description Optional canonical start character offset on the normalized page.
+             */
+            raw_char_start?: number | null;
+            /**
+             * Score
+             * @description Ranked retrieval score.
+             */
+            score: number;
+            /**
+             * Span Modified By Pii Shrink
+             * @description True when PII/attribution prefix stripping modified block text.
+             * @default false
+             */
+            span_modified_by_pii_shrink: boolean;
+            /**
+             * Text Sanitized
+             * @description Untrusted-text-sanitized block content for prompt egress.
+             */
+            text_sanitized: string;
         };
         /**
          * ReviseDescription
@@ -6820,6 +8012,8 @@ export interface components {
          * @description Single deterministic verification rule row in Gate V1-V6b Scorecard.
          */
         ScorecardCheckRow: {
+            /** Conflicting Decision Ids */
+            conflicting_decision_ids?: string[];
             /** Entity Refs */
             entity_refs?: string[];
             /**
@@ -7052,7 +8246,7 @@ export interface components {
         SourceAttachReq: {
             /**
              * Include Catalog Comments
-             * @default false
+             * @default true
              */
             include_catalog_comments: boolean;
             /** Kind */
@@ -7233,6 +8427,143 @@ export interface components {
             rows: (string | number | boolean | null)[][];
         };
         /**
+         * Stage1JobEvent
+         * @description Single Server-Sent Event frame emitted by GET /stage1/jobs/events.
+         */
+        Stage1JobEvent: {
+            /**
+             * Event Type
+             * @enum {string}
+             */
+            event_type: "snapshot" | "job_enqueued" | "job_updated" | "job_removed";
+            /** @default null */
+            job: components["schemas"]["Stage1JobRecord"] | null;
+            /**
+             * Removed Job Id
+             * @default null
+             */
+            removed_job_id: string | null;
+            /** Seq */
+            seq: number;
+            /** @default null */
+            snapshot: components["schemas"]["Stage1QueueSnapshotResp"] | null;
+        };
+        /**
+         * Stage1JobRecord
+         * @description Status snapshot for a single Stage 1 upload_ingest or ocr_local background job.
+         */
+        Stage1JobRecord: {
+            /**
+             * Attempt
+             * @default 1
+             */
+            attempt: number;
+            /** Created At */
+            created_at: string;
+            error?: components["schemas"]["ProblemDetails"] | null;
+            /** Finished At */
+            finished_at?: string | null;
+            /** Job Id */
+            job_id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "upload_ingest" | "ocr_local";
+            /** Label */
+            label: string;
+            /**
+             * Progress Current
+             * @default 0
+             */
+            progress_current: number;
+            /**
+             * Progress Phase
+             * @default queued
+             * @enum {string}
+             */
+            progress_phase: "queued" | "parsing" | "profiling" | "rendering" | "ocr" | "committing" | "completed" | "failed" | "cancelled";
+            /**
+             * Progress Total
+             * @default 0
+             */
+            progress_total: number;
+            /** Project Id */
+            project_id: string;
+            /**
+             * Retryable
+             * @default false
+             */
+            retryable: boolean;
+            /** Source Binary Sha256 */
+            source_binary_sha256?: string | null;
+            /** Source Id */
+            source_id?: string | null;
+            /** Started At */
+            started_at?: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "QUEUED" | "RUNNING" | "COMPLETED" | "FAILED" | "CANCELLED";
+            /**
+             * Waiting For Workspace Slot
+             * @default false
+             */
+            waiting_for_workspace_slot: boolean;
+        };
+        /**
+         * Stage1OcrEnqueueReq
+         * @description Request payload for POST /api/v1/projects/{project_id}/stage1/ocr.
+         */
+        Stage1OcrEnqueueReq: {
+            /** Page Numbers */
+            page_numbers?: number[] | null;
+            /** Rationale */
+            rationale: string;
+            /** Source Id */
+            source_id: string;
+            /** Wave Id */
+            wave_id?: string | null;
+        };
+        /**
+         * Stage1QueueSnapshotResp
+         * @description Per-project Stage 1 queue state and active workspace concurrency summary.
+         */
+        Stage1QueueSnapshotResp: {
+            /**
+             * Failed Count
+             * @default 0
+             */
+            failed_count: number;
+            /** Jobs */
+            jobs?: components["schemas"]["Stage1JobRecord"][];
+            /**
+             * Latest Seq
+             * @default 0
+             */
+            latest_seq: number;
+            /** Max Concurrency */
+            max_concurrency: number;
+            /** Project Id */
+            project_id: string;
+            /**
+             * Queued Count
+             * @default 0
+             */
+            queued_count: number;
+            /**
+             * Running Count
+             * @default 0
+             */
+            running_count: number;
+            /**
+             * Workspace Active Count
+             * @default 0
+             */
+            workspace_active_count: number;
+        };
+        /**
          * StagedCandidateSpec
          * @description Quarantined, waived, or promoted discovery candidate stored in revisions.
          */
@@ -7245,6 +8576,8 @@ export interface components {
             concept_name: string;
             /** Concept Uri */
             concept_uri: string;
+            /** Contradictions */
+            contradictions?: components["schemas"]["ContradictionProvenance"][];
             /** External Mappings */
             external_mappings?: components["schemas"]["ExternalMapping-Output"][];
             /**
@@ -7259,8 +8592,27 @@ export interface components {
              * @default AddConcept
              */
             op_type: string;
+            /**
+             * Origin
+             * @default agent_delta
+             * @enum {string}
+             */
+            origin: "agent_delta" | "grounded_projection" | "doc_enrichment";
             /** Rationale */
             rationale?: string | null;
+            /**
+             * Requires Confirmation
+             * @default false
+             */
+            requires_confirmation: boolean;
+            /** Review Flags */
+            review_flags?: ("UNMATCHED_INLINE_ATTRIBUTE" | "AMBIGUOUS_TABLE_MATCH" | "PROSE_SCHEMA_CONTRADICTION")[];
+            /**
+             * Risk Tier
+             * @default LOW_DESCRIPTIVE
+             * @enum {string}
+             */
+            risk_tier: "LOW_DESCRIPTIVE" | "HIGH_STRUCTURAL";
             /** Run Id */
             run_id?: string | null;
             /** Source Citations */
@@ -7271,11 +8623,12 @@ export interface components {
              * Status
              * @enum {string}
              */
-            status: "QUARANTINED" | "WAIVED" | "PROMOTED";
+            status: "QUARANTINED" | "WAIVED" | "PROMOTED" | "DISMISSED";
             /** Synonyms */
             synonyms?: string[];
             /** Table Bindings */
             table_bindings?: components["schemas"]["ConceptTableBinding"][];
+            tentative_match?: components["schemas"]["TentativeMatchSpec"] | null;
         };
         /**
          * StagingViewSpec
@@ -7353,6 +8706,12 @@ export interface components {
          */
         StorageTargetReq: {
             /**
+             * Interrupts Mode
+             * @default auto
+             * @enum {string}
+             */
+            interrupts_mode: "auto" | "advisory_only";
+            /**
              * Seal
              * @default false
              */
@@ -7388,6 +8747,34 @@ export interface components {
             root_path: string;
             /** Total Projects */
             total_projects: number;
+        };
+        /**
+         * StructuredEnrichmentPacket
+         * @description Bounded PII-safe document evidence packet anchored to one structured cluster.
+         */
+        StructuredEnrichmentPacket: {
+            /**
+             * Blind Spots
+             * @description Structural blind spots targeted by this enrichment packet.
+             */
+            blind_spots?: components["schemas"]["BlindSpotSignal"][];
+            /**
+             * Blocks
+             * @description Ranked, sanitized structural document blocks within budget caps.
+             */
+            blocks?: components["schemas"]["RetrievedDocumentBlock"][];
+            /**
+             * Cluster Id
+             * @description Target table cluster identifier.
+             */
+            cluster_id: string;
+            /**
+             * Cross Cutting Block Ids
+             * @description Block IDs hoisted into shared GroundingResponse.cross_cutting_blocks.
+             */
+            cross_cutting_block_ids?: string[];
+            /** @description Retrieval and privacy/OCR gating telemetry counters. */
+            metrics?: components["schemas"]["EnrichmentRetrievalMetrics"];
         };
         /**
          * TableAnchorCandidate
@@ -7427,6 +8814,8 @@ export interface components {
          * @description Structured table-column binding projected onto an ontology concept.
          */
         TableBindingSpec: {
+            /** Attribute Name */
+            attribute_name?: string | null;
             /** Col Name */
             col_name: string;
             /**
@@ -7620,6 +9009,45 @@ export interface components {
             verification_tier: "RUNTIME_VERIFIED" | "SYNTAX_AND_CONTRACT_CHECKED";
         };
         /**
+         * TentativeConceptItem
+         * @description Single tentative ambiguous (r8) column candidate paired with its ops and match metadata.
+         */
+        TentativeConceptItem: {
+            /** Candidate Id */
+            candidate_id: string;
+            match: components["schemas"]["TentativeMatchSpec"];
+            /** Ops */
+            ops?: {
+                [key: string]: unknown;
+            }[];
+        };
+        /**
+         * TentativeMatchSpec
+         * @description Non-key ambiguous (r8) column match metadata awaiting steward confirmation.
+         */
+        TentativeMatchSpec: {
+            /** Col Name */
+            col_name: string;
+            /** Confidence Lower */
+            confidence_lower: number;
+            /** Confidence Point */
+            confidence_point: number;
+            /** Confidence Upper */
+            confidence_upper: number;
+            /** Review Reason */
+            review_reason: string;
+            /** Runner Ups */
+            runner_ups?: string[];
+            /** Sample Values */
+            sample_values?: string[];
+            /** Suggested Label */
+            suggested_label: string;
+            /** Suggested Target Uri */
+            suggested_target_uri?: string | null;
+            /** Table Id */
+            table_id: string;
+        };
+        /**
          * TrustedWorkspaceSpec
          * @description Approved workspace override pack digest recorded in OS user-state settings.
          */
@@ -7640,6 +9068,8 @@ export interface components {
             attribute_name: string;
             /** Concept Uri */
             concept_uri: string;
+            /** Description */
+            description?: string | null;
             /** Enum Uri */
             enum_uri?: string | null;
             /** Is Business Key */
@@ -7664,10 +9094,14 @@ export interface components {
              * @default
              */
             rationale: string;
+            /** Source Citations Add */
+            source_citations_add?: components["schemas"]["DocumentCitationRef"][];
             /** Sql Type Hint */
             sql_type_hint?: string | null;
             /** Standard Property Uri */
             standard_property_uri?: string | null;
+            /** Synonyms Add */
+            synonyms_add?: string[];
         };
         /**
          * UpdateAttributeMetadata
@@ -7678,6 +9112,8 @@ export interface components {
             attribute_name: string;
             /** Concept Uri */
             concept_uri: string;
+            /** Description */
+            description?: string | null;
             /** Enum Uri */
             enum_uri?: string | null;
             /** Is Business Key */
@@ -7702,10 +9138,14 @@ export interface components {
              * @default
              */
             rationale: string;
+            /** Source Citations Add */
+            source_citations_add?: components["schemas"]["DocumentCitationRef"][];
             /** Sql Type Hint */
             sql_type_hint?: string | null;
             /** Standard Property Uri */
             standard_property_uri?: string | null;
+            /** Synonyms Add */
+            synonyms_add?: string[];
         };
         /**
          * UpdateEnumerationMetadata
@@ -7731,9 +9171,13 @@ export interface components {
         };
         /**
          * UpdateRelationshipMetadata
-         * @description Update non-breaking reference URI/role metadata on an OntologyRelationship.
+         * @description Update non-breaking reference URI/role and additive metadata on an OntologyRelationship.
          */
         UpdateRelationshipMetadata: {
+            /** Description */
+            description?: string | null;
+            /** Grain Semantics */
+            grain_semantics?: string | null;
             /** Op Id */
             op_id?: string | null;
             /**
@@ -7752,6 +9196,8 @@ export interface components {
             relationship_uri: string;
             /** Role Uri */
             role_uri?: string | null;
+            /** Source Citations Add */
+            source_citations_add?: components["schemas"]["DocumentCitationRef"][];
             /** Standard Property Uri */
             standard_property_uri?: string | null;
         };
@@ -7820,6 +9266,12 @@ export interface components {
                     [key: string]: number;
                 };
             } | null;
+            /**
+             * Interrupts Mode
+             * @default auto
+             * @enum {string}
+             */
+            interrupts_mode: "auto" | "advisory_only";
             /** Policy */
             policy?: ("symbolic_only" | "fast" | "balanced" | "strict") | null;
             /** Real Row Proving */
@@ -7951,6 +9403,68 @@ export interface components {
             unmapped_count: number;
         };
         /**
+         * VaultPreviewLineage
+         * @description Bounded <=60-node lineage slice for an uncertified live draft preview.
+         */
+        VaultPreviewLineage: {
+            /** Edges */
+            edges: components["schemas"]["LineageEdgeSpec"][];
+            /** Focus Entity */
+            focus_entity?: string | null;
+            /** Nodes */
+            nodes: components["schemas"]["LineageNodeSpec"][];
+            /**
+             * Total Nodes
+             * @default 0
+             */
+            total_nodes: number;
+            /**
+             * Truncated
+             * @default false
+             */
+            truncated: boolean;
+        };
+        /**
+         * VaultRunPreviewResp
+         * @description Read-only live draft preview projection returned by GET /runs/{rid}/preview.
+         */
+        VaultRunPreviewResp: {
+            /** Attempt */
+            attempt: number;
+            /** Energy E */
+            energy_e?: number | null;
+            /** Entities */
+            entities: components["schemas"]["VaultEntitySummary"][];
+            /**
+             * Is Preview
+             * @default true
+             * @constant
+             */
+            is_preview: true;
+            lineage: components["schemas"]["VaultPreviewLineage"];
+            /** Max Attempts */
+            max_attempts: number;
+            page: components["schemas"]["PageMeta"];
+            /** Run Id */
+            run_id: string;
+            /**
+             * V1 V6 Fail Count
+             * @default 0
+             */
+            v1_v6_fail_count: number;
+            /**
+             * V6B Fail Count
+             * @default 0
+             */
+            v6b_fail_count: number;
+            /** V7 Score */
+            v7_score?: number | null;
+            /** Zone Counts */
+            zone_counts: {
+                [key: string]: number;
+            };
+        };
+        /**
          * VaultScorecardResp
          * @description Rule Scorecard combining live symbolic V1-V5/V6b checks with runtime V6 results.
          */
@@ -8008,6 +9522,8 @@ export interface components {
         VerifierDiagnostic: {
             /** Concept Uri */
             concept_uri?: string | null;
+            /** Conflicting Decision Ids */
+            conflicting_decision_ids?: string[];
             /** Counterexample Rows */
             counterexample_rows?: {
                 [key: string]: string | number | null;
@@ -8043,6 +9559,8 @@ export interface components {
         WaiverSubmitReq: {
             /** Entity Name */
             entity_name: string;
+            /** Linked Decision Ids */
+            linked_decision_ids?: string[];
             /** Rationale */
             rationale: string;
             /** Rule Id */
@@ -8072,7 +9590,7 @@ export interface components {
              * Role
              * @enum {string}
              */
-            role: "ontology" | "vault_ir" | "evolution_lock" | "horizon_assumption" | "concept_memory" | "project_glossary" | "staged_candidate" | "ontology_proposal" | "vault_waiver" | "ontology_waiver" | "source_profile" | "document_map" | "source_attachment" | "ocr_receipt";
+            role: "ontology" | "vault_ir" | "evolution_lock" | "horizon_assumption" | "concept_memory" | "project_glossary" | "staged_candidate" | "ontology_proposal" | "vault_waiver" | "ontology_waiver" | "source_profile" | "document_map" | "source_attachment" | "ocr_receipt" | "modeling_decision";
             /** Source Id */
             source_id?: string | null;
             /** Wave Id */
@@ -8195,6 +9713,11 @@ export interface components {
              * @enum {string}
              */
             secret_precedence: "store_first" | "env_first";
+            /**
+             * Stage1 Max Concurrency
+             * @default 2
+             */
+            stage1_max_concurrency: number;
             /** Timeout Seconds */
             timeout_seconds?: number | null;
             /** Trusted Workspaces */
@@ -8703,6 +10226,149 @@ export interface operations {
             };
         };
     };
+    list_modeling_decisions_api_v1_projects__project_id__decisions_get: {
+        parameters: {
+            query?: {
+                status?: ("ACTIVE" | "REVOKED" | "SUPERSEDED") | null;
+                wave_id?: string | null;
+            };
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModelingDecisionsListResp"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_modeling_decision_api_v1_projects__project_id__decisions_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ModelingDecisionCreateReq"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectModelingDecision"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    patch_modeling_decision_api_v1_projects__project_id__decisions__decision_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+                decision_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ModelingDecisionPatchReq"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectModelingDecision"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_evidence_catalog_api_v1_projects__project_id__evidence_catalog_get: {
+        parameters: {
+            query?: {
+                kind?: "all" | "table" | "document";
+                needs_ocr?: boolean | null;
+                source_id?: string | null;
+                q?: string | null;
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CatalogPageResp"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_concept_memory_api_v1_projects__project_id__evidence_concept_memory_get: {
         parameters: {
             query?: never;
@@ -8841,6 +10507,7 @@ export interface operations {
             query?: {
                 page_start?: number;
                 page_end?: number | null;
+                skip_unapproved?: boolean;
             };
             header?: never;
             path: {
@@ -9039,6 +10706,76 @@ export interface operations {
             };
         };
     };
+    get_ontology_accountability_api_v1_projects__project_id__ontology_accountability_get: {
+        parameters: {
+            query?: {
+                wave_id?: string | null;
+            };
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ColumnAccountabilityResp"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    preview_ontology_accountability_api_v1_projects__project_id__ontology_accountability_post: {
+        parameters: {
+            query?: {
+                wave_id?: string | null;
+            };
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OntologyAccountabilityPreviewReq"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ColumnAccountabilityResp"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     resolve_citation_span_api_v1_projects__project_id__ontology_citations_resolve_post: {
         parameters: {
             query?: never;
@@ -9112,7 +10849,7 @@ export interface operations {
     list_ontology_concepts_api_v1_projects__project_id__ontology_concepts_get: {
         parameters: {
             query?: {
-                layer?: "committed" | "staged";
+                layer?: "committed" | "staged" | "all";
                 q?: string | null;
                 cluster?: string | null;
                 source_origin?: ("structured" | "unstructured" | "mixed") | null;
@@ -10115,6 +11852,44 @@ export interface operations {
             };
         };
     };
+    get_vault_run_preview_api_v1_projects__project_id__runs__rid__preview_get: {
+        parameters: {
+            query?: {
+                zone?: ("Z0" | "Z1" | "Z2" | "Z3" | "Z4") | null;
+                q?: string | null;
+                limit?: number;
+                offset?: number;
+                focus_entity?: string | null;
+            };
+            header?: never;
+            path: {
+                project_id: string;
+                rid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VaultRunPreviewResp"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     put_project_settings_api_v1_projects__project_id__settings_put: {
         parameters: {
             query?: never;
@@ -10345,6 +12120,205 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SourceSummary"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_stage1_jobs_api_v1_projects__project_id__stage1_jobs_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Stage1QueueSnapshotResp"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    stream_stage1_job_events_api_v1_projects__project_id__stage1_jobs_events_get: {
+        parameters: {
+            query?: {
+                since_seq?: number | null;
+            };
+            header?: {
+                "Last-Event-ID"?: string | null;
+            };
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                    "text/event-stream": string;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_stage1_job_api_v1_projects__project_id__stage1_jobs__job_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    retry_stage1_job_api_v1_projects__project_id__stage1_jobs__job_id__retry_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Stage1JobRecord"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    enqueue_stage1_ocr_api_v1_projects__project_id__stage1_ocr_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Stage1OcrEnqueueReq"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Stage1JobRecord"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    enqueue_stage1_upload_api_v1_projects__project_id__stage1_upload_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_enqueue_stage1_upload_api_v1_projects__project_id__stage1_upload_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Stage1JobRecord"];
                 };
             };
             /** @description Validation Error */

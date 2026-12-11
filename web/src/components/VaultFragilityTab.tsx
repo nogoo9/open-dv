@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { api, parseProblemDetails } from "../api/client";
 import type { ProblemDetails, VaultFragilityResp } from "../api/openapi";
 import { useProjectStore } from "../store/projectStore";
+import { TermHint } from "./TermHint";
 
 export interface VaultFragilityTabProps {
 	projectId: string;
@@ -80,7 +81,10 @@ export function VaultFragilityTab({ projectId }: VaultFragilityTabProps) {
 				style={{ flexWrap: "wrap", gap: 10 }}
 			>
 				<div className="stack-xs">
-					<h2 className="h2-serif">Tier-B Horizon Review (V8)</h2>
+					<h2 className="h2-serif term-label">
+						Tier-B Horizon Review (V8)
+						<TermHint term="horizon_review" />
+					</h2>
 					<span className="pill mono">
 						{data?.tier_b_v8_status ?? "NOT_RUN"}
 					</span>
@@ -115,8 +119,9 @@ export function VaultFragilityTab({ projectId }: VaultFragilityTabProps) {
 
 			<section className="panel stack-sm">
 				<div className="row-between">
-					<h2 className="h2-serif">
+					<h2 className="h2-serif term-label">
 						Tier-A Structural Fragility ({data?.page?.total ?? 0})
+						<TermHint term="fragility" />
 					</h2>
 					<div className="row">
 						<select
@@ -196,8 +201,9 @@ export function VaultFragilityTab({ projectId }: VaultFragilityTabProps) {
 			</section>
 
 			<section className="panel stack-sm">
-				<h2 className="h2-serif">
+				<h2 className="h2-serif term-label">
 					Safe Wave Evolution Guarantees (EVO-01..08)
+					<TermHint term="evo_guarantees" />
 				</h2>
 				<div className="grid-2">
 					{(data?.safe_absorptions ?? []).map((ev) => (

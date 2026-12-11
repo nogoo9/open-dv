@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 
 from opendv.modeling.models import VerifyDraftRequest
@@ -912,3 +914,61 @@ def test_validate_source_rows_rejects_untagged_pii_cols_raw_pii_and_leaks() -> N
                 },
             )
         assert leak_exc.value.error_code == ErrorCode.REDACTED_PLACEHOLDER_LEAK
+
+
+def test_profile_stateless_missing_file_10k_cap_and_verify_invalid_request(
+    tmp_path: Path,
+) -> None:
+    """Mode-1 profile_sources_stateless rejects missing files, marks >=10k key digest cap, and validates VerifyDraftRequest."""
+    import sqlite3
+
+    from opendv.service.workflows.modeling_stateless import (
+        profile_sources_stateless,
+        verify_draft_stateless,
+    )
+
+    with pytest.raises(OpenDVError) as absent_exc:
+        profile_sources_stateless(
+            [{"kind": "csv", "uri_or_path": str(tmp_path / "absent.csv")}],
+            workspace_root=tmp_path,
+        )
+    assert absent_exc.value.error_code == ErrorCode.SOURCE_BINARY_ABSENT
+
+    sq_path = tmp_path / "cap10k.sqlite"
+    conn = sqlite3.connect(str(sq_path))
+    try:
+        conn.execute("CREATE TABLE patients (patient_id TEXT PRIMARY KEY)")
+        conn.execute("CREATE TABLE encounters (enc_id TEXT PRIMARY KEY, patient_id TEXT)")
+        conn.executemany(
+            "INSERT INTO patients (patient_id) VALUES (?)",
+            [(f"P-{i:05d}",) for i in range(10_005)],
+        )
+        conn.executemany(
+            "INSERT INTO encounters (enc_id, patient_id) VALUES (?, ?)",
+            [(f"E-{i}", f"P-{i:05d}") for i in range(5)],
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+    bundle = profile_sources_stateless(
+        [{"kind": "sqlite", "uri_or_path": str(sq_path)}],
+        workspace_root=tmp_path,
+        real_row_proving=True,
+        proving_sample_rows=50,
+    )
+    assert Path(sq_path).is_file()
+    assert bundle.containment_diagnostics is not None
+    assert bundle.containment_diagnostics.target_digests_tables_capped >= 1
+
+    ont, profs, draft, _ = _build_multi_source_fixture()
+    with pytest.raises(OpenDVError) as bad_req_exc:
+        verify_draft_stateless(
+            {
+                "ontology": ont.model_dump(mode="json"),
+                "source_profiles": [p.model_dump(mode="json") for p in profs],
+                "policy": "invalid-policy-value",
+            },
+            draft_data=draft,
+        )
+    assert bad_req_exc.value.error_code == ErrorCode.SYNTAX_INVALID_ARGUMENT

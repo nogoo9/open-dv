@@ -385,6 +385,29 @@ export function SettingsProviderTab({
 							}
 						/>
 					</label>
+					<label className="field-col">
+						<span className="field-label">
+							Stage 1 Worker Concurrency (1..8)
+						</span>
+						<input
+							type="number"
+							min={1}
+							max={8}
+							className="input"
+							aria-label="Stage 1 Worker Concurrency"
+							value={draft.stage1_max_concurrency ?? 2}
+							onChange={(e) => {
+								const raw = Number.parseInt(e.target.value, 10);
+								const clamped = Number.isFinite(raw)
+									? Math.min(8, Math.max(1, raw))
+									: 2;
+								onChangeDraft({
+									...draft,
+									stage1_max_concurrency: clamped,
+								});
+							}}
+						/>
+					</label>
 				</section>
 			</div>
 

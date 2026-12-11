@@ -272,7 +272,7 @@ def profile_structured_with_proving(
     profile_timeout_seconds: int = 30,
     access_token: str | None = None,
     sidecar_paths: Sequence[SidecarInput] = (),
-    include_catalog_comments: bool = False,
+    include_catalog_comments: bool = True,
 ) -> tuple[SourceProfile, ProvingSampleBatch]:
     """Profile structured source with project proving salt and return profile + batch."""
     salt_key, salt_hex, salt_digest = get_or_create_proving_salt(secret_store, project_id)

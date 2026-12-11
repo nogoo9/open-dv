@@ -28,6 +28,7 @@ ARTIFACT_BUNDLE_GROUP_FILE: dict[ArtifactKind, str] = {
     ArtifactKind.CONCEPT_MEMORY: "artifacts/concept_memory.json",
     ArtifactKind.PROJECT_GLOSSARY: "artifacts/project_glossary.json",
     ArtifactKind.CATALOG_DESCRIPTIONS: "artifacts/catalog_descriptions.json",
+    ArtifactKind.MODELING_DECISION: "artifacts/modeling_decisions.json",
     ArtifactKind.STAGED_CANDIDATE: "artifacts/staged_candidates.json",
     ArtifactKind.ONTOLOGY_PROPOSAL: "artifacts/ontology_proposals.json",
     ArtifactKind.SOURCE_PROFILE: "artifacts/source_profiles.json",

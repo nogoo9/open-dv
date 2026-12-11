@@ -3,13 +3,60 @@ import type { components } from "./types.generated";
 type S = components["schemas"];
 type CegarPolicy = NonNullable<S["RunStateResp"]["policy"]>;
 
+export type DiscoveryProgressPhase =
+	| "phase_a_glossary"
+	| "steward_glossary_gate"
+	| "document_scan"
+	| "phase_b_grounding"
+	| "phase_b_reranking"
+	| "phase_b_discovery"
+	| "phase_b_doc_enrichment"
+	| "review_commit";
+
+export type DiscoveryItemKind =
+	| "shard"
+	| "table"
+	| "document"
+	| "batch"
+	| "concept";
+
+export interface DiscoveryProgressPayload {
+	phase: DiscoveryProgressPhase;
+	stage: string;
+	item_kind: DiscoveryItemKind;
+	item_label: string;
+	completed: number;
+	total: number;
+	extracted_terms_count: number;
+	staged_concepts_count: number;
+	recent_items: string[];
+	turns_used: number;
+	tokens_used: number;
+	refresh_explorer: boolean;
+	enrichment_retrieval_metrics?: Record<string, number | string[]> | null;
+}
+
+export type DocumentScanPoolSummary = S["DocumentScanPoolSummary"];
+export type DocumentScanTableDecode = S["DocumentScanTableDecode"];
+export type ContradictionProvenance = S["ContradictionProvenance"];
+
 export type ModelingPreferences = S["ModelingPreferences"];
 export type ProjectSettingsPatchReq = S["ProjectSettingsPatchReq"];
 export type VaultStatusResp = S["VaultStatusResp"];
 export type FreshnessEnvelope = S["FreshnessEnvelope"];
 export type PageMeta = S["PageMeta"];
 export type TableIndexPageResp = S["TableIndexPageResp"];
+export type GlossaryPatchOp = S["GlossaryPatchOp"];
+export type GlossaryPatchProposal = S["GlossaryPatchProposal"];
+export type PinnedGlossaryRevision = S["PinnedGlossaryRevision"];
 export type OntologyGlossaryResp = S["OntologyGlossaryResp"];
+export type ColumnAccountabilityEntry = S["ColumnAccountabilityEntry"];
+export type ColumnAccountabilityState = ColumnAccountabilityEntry["state"];
+export type ColumnAccountabilityResp = S["ColumnAccountabilityResp"];
+export type OntologyAccountabilityPreviewReq =
+	S["OntologyAccountabilityPreviewReq"];
+export type TentativeMatchSpec = S["TentativeMatchSpec"];
+export type TentativeConceptItem = S["TentativeConceptItem"];
 export type GlossaryBootstrapReq = S["GlossaryBootstrapReq"];
 export type GlossaryDraftBundle = S["GlossaryDraftBundle"];
 export type GlossaryApproveReq = S["GlossaryApproveReq"];
@@ -17,11 +64,21 @@ export type GlossaryApproveResp = S["GlossaryApproveResp"];
 export type GlossaryRejectReq = S["GlossaryRejectReq"];
 export type GlossaryConfirmReq = S["GlossaryConfirmReq"];
 export type OntologyConceptSummary = S["OntologyConceptSummary"];
+export type ReviewFlagKind = NonNullable<
+	OntologyConceptSummary["review_flags"]
+>[number];
 export type OntologyConceptsPageResp = S["OntologyConceptsPageResp"];
 export type ConceptAttrSpec = S["ConceptAttrSpec"];
 export type ConceptRelSpec = S["ConceptRelSpec"];
+export type TableBindingSpec = S["TableBindingSpec"];
 export type OntologyConceptDetailResp = S["OntologyConceptDetailResp"];
 export type VaultEntitySummary = S["VaultEntitySummary"];
+export type VaultZoneId = VaultEntitySummary["zone"];
+export type ModelingProgressPayload = S["ModelingProgressPayload"];
+export type ModelingProgressPhase = ModelingProgressPayload["phase"];
+export type ModelingItemKind = ModelingProgressPayload["item_kind"];
+export type VaultPreviewLineage = S["VaultPreviewLineage"];
+export type VaultRunPreviewResp = S["VaultRunPreviewResp"];
 export type VaultEntitiesPageResp = S["VaultEntitiesPageResp"];
 export type EntityColumnSpec = S["EntityColumnSpec"];
 export type VaultEntityDetailResp = S["VaultEntityDetailResp"];
@@ -32,6 +89,13 @@ export type VaultLineageEdge = LineageEdgeSpec;
 export type VaultLineageResp = S["VaultLineageResp"];
 export type ScorecardCheckRow = S["ScorecardCheckRow"];
 export type VaultScorecardResp = S["VaultScorecardResp"];
+export type GuidedDecisionCard = S["GuidedDecisionCard"];
+export type WaiverSubmitReq = S["WaiverSubmitReq"];
+export type ProjectModelingDecision = S["ProjectModelingDecision"];
+export type ModelingDecisionCreateReq = S["ModelingDecisionCreateReq"];
+export type ModelingDecisionPatchReq = S["ModelingDecisionPatchReq"];
+export type ModelingDecisionsListResp = S["ModelingDecisionsListResp"];
+export type ModelingDecisionStatus = ProjectModelingDecision["status"];
 export type ConstraintFragilityItem = S["ConstraintFragilityItem"];
 export type EvoGuaranteeItem = S["EvoGuaranteeItem"];
 export type FragilityItem = ConstraintFragilityItem;
@@ -52,6 +116,7 @@ export const VISIBILITY_ROUTES = {
 	ontologyGlossaryConfirm: `${P}/ontology/glossary/confirm`,
 	ontologyConcepts: `${P}/ontology/concepts`,
 	ontologyConceptDetail: `${P}/ontology/concepts/{concept_uri}`,
+	ontologyAccountability: `${P}/ontology/accountability`,
 	vaultStatus: `${P}/vault/status`,
 	vaultEntities: `${P}/vault/entities`,
 	vaultEntityDetail: `${P}/vault/entities/{entity_name}`,
@@ -59,6 +124,9 @@ export const VISIBILITY_ROUTES = {
 	vaultScorecard: `${P}/vault/scorecard`,
 	vaultFragility: `${P}/vault/fragility`,
 	vaultSampleProof: `${P}/vault/sample-proof`,
+	runPreview: `${P}/runs/{rid}/preview`,
+	modelingDecisions: `${P}/decisions`,
+	modelingDecisionDetail: `${P}/decisions/{decision_id}`,
 } as const;
 
 export interface StaticTargetMeta {

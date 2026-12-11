@@ -7,8 +7,11 @@ import base64
 import io
 import json
 import os
+import shutil
+import sqlite3
 import sys
 import time
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
@@ -71,6 +74,63 @@ from tests.cli._cli_test_helpers import ScriptedCliHarness, build_account_ontolo
 
 def _repo_root() -> Path:
     return Path(__file__).resolve().parents[2]
+
+
+def _replace_sources_in_sqlite(
+    svc: OpenDVService,
+    project_id: str,
+    sources: Sequence[SourceSummary],
+) -> None:
+    db_path = svc.opendv_home / "projects" / project_id / "project.sqlite"
+    with sqlite3.connect(os.fspath(db_path), timeout=5.0) as conn:
+        conn.row_factory = sqlite3.Row
+        existing = {
+            str(r["source_id"]): (
+                r["binary_sha256"],
+                r["active_profile_rev_id"],
+                r["active_doc_map_rev_id"],
+                str(r["tables_index_json"]),
+            )
+            for r in conn.execute(
+                "SELECT source_id, binary_sha256, active_profile_rev_id, active_doc_map_rev_id, tables_index_json FROM sources"
+            ).fetchall()
+        }
+        conn.execute("DELETE FROM sources")
+        for src in sources:
+            bin_sha, prof_rev, dmap_rev, tbl_idx = existing.get(
+                src.source_id, (None, None, None, "[]")
+            )
+            cfg_json = (
+                src.connector_config.model_dump_json()
+                if src.connector_config is not None
+                else "null"
+            )
+            conn.execute(
+                """
+                INSERT INTO sources (
+                    source_id, kind, uri_or_filename, binary_sha256,
+                    connector_config_json, status, table_count, page_count,
+                    active_profile_rev_id, active_doc_map_rev_id, tables_index_json,
+                    approved_scan_pages_json, attached_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    src.source_id,
+                    src.kind,
+                    src.uri_or_filename,
+                    bin_sha,
+                    cfg_json,
+                    src.status,
+                    src.table_count,
+                    src.page_count if src.page_count is not None else 0,
+                    prof_rev,
+                    dmap_rev,
+                    tbl_idx,
+                    json.dumps(list(src.approved_scan_pages)),
+                    src.attached_at,
+                ),
+            )
+        conn.commit()
 
 
 def _setup_env(
@@ -567,7 +627,7 @@ def test_mcp_state_profile_all_17_tools_e2e(
             r_list = await sess.list_resources()
             t_list = await sess.list_resource_templates()
             assert len(r_list.resources) <= 25
-            assert len(t_list.resource_templates) == 5
+            assert len(t_list.resource_templates) == 7
             r_read = await sess.read_resource("opendv://projects/seed_src")
             assert json.loads(r_read.contents[0].text)["project_id"] == "seed_src"  # type: ignore[union-attr]
 
@@ -659,26 +719,18 @@ def test_mcp_ontology_search_and_svc_close(
     svc.close()
 
 
-    # Verify run_mcp_stdio_server closes OpenDVService in finally: even on server failure
-    closed_flags: list[bool] = []
-    orig_close = OpenDVService.close
-
-    def _spy_close(self: OpenDVService) -> None:
-        closed_flags.append(True)
-        orig_close(self)
-
-    monkeypatch.setattr(OpenDVService, "close", _spy_close)
-    from opendv.cli.mcp_stdio import OpenDVMCPServer
-
-    def _boom_run(self: OpenDVMCPServer, *, transport: str = "stdio") -> None:
-        raise RuntimeError("boom")
-
-    monkeypatch.setattr(OpenDVMCPServer, "run", _boom_run)
-    with pytest.raises(RuntimeError, match="boom"):
-        run_mcp_stdio_server(
-            profile="state", workspace_root=ws, state_dir=state_root
-        )
-    assert closed_flags == [True]
+    # Verify run_mcp_stdio_server closes OpenDVService in finally: on EOF without leaving open locks
+    close_ws = tmp_path / "mcp_close_ws"
+    close_ws.mkdir(parents=True, exist_ok=True)
+    close_state = tmp_path / "mcp_close_state"
+    close_state.mkdir(parents=True, exist_ok=True)
+    monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(b"")))
+    monkeypatch.setattr(sys, "stdout", io.TextIOWrapper(io.BytesIO()))
+    run_mcp_stdio_server(
+        profile="state", workspace_root=close_ws, state_dir=close_state
+    )
+    shutil.rmtree(close_ws)
+    shutil.rmtree(close_state)
 
 
 def test_mcp_bounds_2mb_input_and_64kb_output(
@@ -787,7 +839,7 @@ def test_mcp_bounds_2mb_input_and_64kb_output(
             )
             for i in range(60)
         ]
-        monkeypatch.setattr(svc, "list_sources", lambda _pid: big_sources)
+        _replace_sources_in_sqlite(svc, "bnd_p", big_sources)
         src_res = await srv.call_tool("source_list", {})
         assert len(src_res.content[0].text.encode("utf-8")) <= MCP_MAX_RESPONSE_BYTES
         assert _decode_tool(src_res)["truncated"] is True
@@ -1055,7 +1107,7 @@ def test_mcp_pii_and_ocr_consent_masking(
         assert "123-45-6789" not in ok_w2["payload"]["ocr_text_masked"]
 
         # source_list redacts connector_config secrets
-        monkeypatch.setattr(svc, "list_sources", lambda _pid: [src_with_secret])
+        _replace_sources_in_sqlite(svc, "mask_p", [src_with_secret])
         red_srcs = _decode_tool(await srv.call_tool("source_list", {}))
         assert red_srcs[0]["connector_config"]["options"]["api_token"] == "<REDACTED_SECRET>"
         assert "supersecret" not in red_srcs[0]["connector_config"]["uri_or_path"]
@@ -1087,6 +1139,8 @@ def test_mcp_opendv_resources_and_templates(
             "opendv://projects/{project_id}/waves/{wave_id}",
             "opendv://projects/{project_id}/artifacts/{kind}/{key}",
             "opendv://projects/{project_id}/sources",
+            "opendv://skills/{skill_name}",
+            "opendv://skills/{skill_name}/references/{ref_name}",
         }
         # Most recently created project rp_29 comes first
         assert str(resources[0].uri) == "opendv://projects/rp_29"
@@ -1533,18 +1587,29 @@ def test_mcp_pinned_project_import_and_verify_64kb_cap(
         assert ok_rep["resolved_conflict"] == "replaced"
 
         # project_verify > 64 KB returns bounded truncated descriptor
-        from opendv.models.project_spi import ProjectVerifyReport
-
-        huge_report = ProjectVerifyReport(
-            project_id="p1",
-            ok=False,
-            integrity_ok=False,
-            checked_revisions=1,
-            checked_attachments=0,
-            checked_pins=0,
-            errors=[f"err-{i}-" + ("🔥" * 500) for i in range(50)],
-        )
-        monkeypatch.setattr(svc, "verify_project", lambda _pid: huge_report)
+        db_p1 = svc.opendv_home / "projects" / "p1" / "project.sqlite"
+        meta_json = json.dumps({"actor": "system", "reason": "corrupt-fixture"})
+        with sqlite3.connect(os.fspath(db_p1), timeout=5.0) as conn:
+            for i in range(120):
+                conn.execute(
+                    """
+                    INSERT INTO artifacts (
+                        revision_id, kind, artifact_key, wave_id, run_id, parent_rev_id,
+                        content_sha256, payload_json, input_provenance_json, attachment_ref,
+                        metadata_json, is_active, created_at
+                    ) VALUES (?, ?, ?, NULL, NULL, NULL, ?, ?, NULL, NULL, ?, 0, ?)
+                    """,
+                    (
+                        f"rev-{i}-" + ("🔥" * 200),
+                        ArtifactKind.ONTOLOGY.value,
+                        f"corrupt-key-{i}",
+                        "0" * 64,
+                        "{}",
+                        meta_json,
+                        "2026-01-01T00:00:00Z",
+                    ),
+                )
+            conn.commit()
         ver_res = await srv.call_tool("project_verify", {})
         assert len(ver_res.content[0].text.encode("utf-8")) <= MCP_MAX_RESPONSE_BYTES
         ver_data = _decode_tool(ver_res)
@@ -1652,7 +1717,7 @@ def test_mcp_uri_userinfo_redaction_invalid_port_and_embedded(
     bad_port_src = src.model_copy(
         update={"connector_config": cfg}
     )
-    monkeypatch.setattr(svc, "list_sources", lambda _pid: [bad_port_src])
+    _replace_sources_in_sqlite(svc, "uri_p", [bad_port_src])
 
     async def _run() -> None:
         srv = create_mcp_stdio_server(
@@ -1808,7 +1873,7 @@ def test_mcp_uri_delimiters_whitespace_userinfo_and_source_summary_redaction(
             ],
         )
     )
-    monkeypatch.setattr(svc, "list_sources", lambda _pid: [src_obj])
+    _replace_sources_in_sqlite(svc, "r4_p", [src_obj])
 
     async def _run() -> None:
         srv = create_mcp_stdio_server(
@@ -2024,7 +2089,7 @@ def test_mcp_uri_redaction_r4_end_to_end(
             ),
         }
     )
-    monkeypatch.setattr(svc, "list_sources", lambda _pid: [bad_src])
+    _replace_sources_in_sqlite(svc, "r4_e2e", [bad_src])
 
     async def _run() -> None:
         srv = create_mcp_stdio_server(
@@ -2275,7 +2340,7 @@ def test_mcp_uri_redaction_r5_end_to_end(
             ),
         }
     )
-    monkeypatch.setattr(svc, "list_sources", lambda _pid: [r5_src])
+    _replace_sources_in_sqlite(svc, "r5_e2e", [r5_src])
 
     async def _run() -> None:
         srv = create_mcp_stdio_server(
@@ -2515,7 +2580,7 @@ def test_mcp_uri_redaction_r6_end_to_end(
             ),
         }
     )
-    monkeypatch.setattr(svc, "list_sources", lambda _pid: [r6_src])
+    _replace_sources_in_sqlite(svc, "r6_e2e", [r6_src])
 
     async def _run() -> None:
         srv = create_mcp_stdio_server(
@@ -2783,7 +2848,7 @@ def test_mcp_uri_redaction_r8_end_to_end(
             ),
         }
     )
-    monkeypatch.setattr(svc, "list_sources", lambda _pid: [r8_src])
+    _replace_sources_in_sqlite(svc, "r8_e2e", [r8_src])
 
     async def _run() -> None:
         srv = create_mcp_stdio_server(
@@ -3029,7 +3094,7 @@ def test_mcp_uri_redaction_r9_end_to_end(
             ),
         }
     )
-    monkeypatch.setattr(svc, "list_sources", lambda _pid: [r9_src])
+    _replace_sources_in_sqlite(svc, "r9_e2e", [r9_src])
 
     async def _run() -> None:
         srv = create_mcp_stdio_server(

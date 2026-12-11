@@ -2,27 +2,264 @@
 
 from __future__ import annotations
 
+import re
+from collections.abc import Callable, Sequence
 from decimal import Decimal
-from typing import Literal
+from typing import Any, Literal
 
 from opendv.grounding.providers.fibo.loader import (
     FiboPackQueryAdapter,
     get_bundled_fibo_pack_sha256,
 )
 from opendv.grounding.spi import KnowledgeSource
-from opendv.models.ontology import CanonicalBusinessConcept, ExternalMapping, GraphAOntology
+from opendv.models.diagnostics import DocumentCitationRef
+from opendv.models.errors import ErrorCode, OpenDVError
+from opendv.models.ontology import (
+    CanonicalBusinessConcept,
+    ExternalMapping,
+    GraphAOntology,
+    OntologyEnumeration,
+    OntologyRelationship,
+)
+from opendv.models.ontology_deltas import (
+    AddAttribute,
+    AddConcept,
+    AddEnumeration,
+    AddRelationship,
+    AddSourceCitation,
+    OntologyDelta,
+    UpdateAttributeMetadata,
+    UpdateRelationshipMetadata,
+)
+from opendv.models.pii_tokenizer import ensure_no_redacted_placeholder
+from opendv.models.project import EvolutionLockSpec
 from opendv.models.wire_dtos_discovery import OntologyCommitReq, ValidationBumpSpec
 
 GROUNDING_MIN_CONFIDENCE: Decimal = Decimal("0.6500")
+_SLUG_RE = re.compile(r"[^a-z0-9]+")
 
 
-def is_auto_generated_description(concept_name: str, description: str) -> bool:
+def _norm_slug(val: str) -> str:
+    return _SLUG_RE.sub("_", val.strip().lower()).strip("_")
+
+
+def is_attribute_sat_locked(
+    concept: CanonicalBusinessConcept,
+    attr_name: str,
+    locks: Sequence[EvolutionLockSpec],
+) -> bool:
+    """Return True if attr_name is locked in any non-_pii EvolutionLockSpec SAT hash-diff."""
+    if not locks:
+        return False
+    c_slug = _norm_slug(concept.concept_name)
+    tbl_slugs = {
+        s
+        for tb in concept.table_bindings
+        for s in (_norm_slug(tb.table_id.split(":", 1)[-1]), _norm_slug(tb.table_id))
+        if s
+    }
+    attr_slug = _norm_slug(attr_name)
+    for lk in locks:
+        for sat_name, cols in lk.locked_sat_hash_diffs.items():
+            sat_slug = _norm_slug(sat_name)
+            if sat_slug.endswith("_pii") or "_pii_" in sat_slug:
+                continue
+            if not ((c_slug and c_slug in sat_slug) or any(ts in sat_slug for ts in tbl_slugs)):
+                continue
+            if attr_name in cols or attr_slug in {_norm_slug(col) for col in cols}:
+                return True
+    return False
+
+
+def check_sat_and_pii_lock_diff(
+    old: CanonicalBusinessConcept,
+    new: CanonicalBusinessConcept,
+    locks: Sequence[EvolutionLockSpec],
+) -> None:
+    """Reject is_pii flips and locked SAT hash-diff mutations under active EvolutionLockSpec."""
+    new_attrs = {a.name: a for a in new.attributes}
+    for oa in old.attributes:
+        na = new_attrs.get(oa.name)
+        if na is not None and oa.is_pii != na.is_pii:
+            raise OpenDVError(
+                f"Cannot flip is_pii on '{old.concept_uri}.{oa.name}' under evolution locks.",
+                error_code=ErrorCode.ONT_EVO_CONTRACT_VIOLATION,
+            )
+        if is_attribute_sat_locked(old, oa.name, locks) and (
+            na is None
+            or na.logical_type != oa.logical_type
+            or na.sql_type_hint != oa.sql_type_hint
+            or na.nullable != oa.nullable
+            or na.is_business_key != oa.is_business_key
+        ):
+            raise OpenDVError(
+                f"Cannot mutate locked SAT hash-diff attribute '{old.concept_uri}.{oa.name}'.",
+                error_code=ErrorCode.ONT_EVO_CONTRACT_VIOLATION,
+            )
+
+
+ATTR_SCALAR_PATCH_FIELDS: tuple[str, ...] = (
+    "logical_type",
+    "sql_type_hint",
+    "nullable",
+    "is_business_key",
+    "is_pii",
+    "pii_category",
+    "enum_uri",
+    "standard_property_uri",
+)
+
+
+def extract_attr_scalar_patch(op: UpdateAttributeMetadata) -> dict[str, Any]:
+    """Extract non-None scalar metadata fields from UpdateAttributeMetadata."""
+    return {f: val for f in ATTR_SCALAR_PATCH_FIELDS if (val := getattr(op, f)) is not None}
+
+
+def dedupe_citations(
+    existing: Sequence[DocumentCitationRef], extra: Sequence[DocumentCitationRef]
+) -> list[DocumentCitationRef]:
+    """Append citations preserving order while rejecting placeholder leaks and duplicates."""
+    seen = {c.model_dump_json() for c in existing}
+    out = list(existing)
+    for cit in extra:
+        ensure_no_redacted_placeholder(cit.verbatim_quote)
+        key = cit.model_dump_json()
+        if key not in seen:
+            seen.add(key)
+            out.append(cit)
+    return out
+
+
+def apply_update_attribute_metadata(
+    c: CanonicalBusinessConcept,
+    op: UpdateAttributeMetadata,
+    *,
+    actor: Literal["human", "agent"],
+    locks: Sequence[EvolutionLockSpec],
+) -> CanonicalBusinessConcept:
+    """Apply UpdateAttributeMetadata with PII downgrade, SAT lock, and description guards."""
+    target = next((a for a in c.attributes if a.name == op.attribute_name), None)
+    if actor == "agent" and op.is_pii is False and (target is None or target.is_pii):
+        raise OpenDVError(
+            f"Agent cannot downgrade is_pii=False on '{op.concept_uri}.{op.attribute_name}'.",
+            error_code=ErrorCode.ONT_EVO_CONTRACT_VIOLATION,
+        )
+    if target is None:
+        raise OpenDVError(
+            f"Attribute '{op.attribute_name}' not found on '{op.concept_uri}'.",
+            error_code=ErrorCode.RESOURCE_NOT_FOUND,
+        )
+    if op.is_pii is True and is_attribute_sat_locked(c, op.attribute_name, locks):
+        raise OpenDVError(
+            f"Cannot set is_pii=True on locked SAT attribute "
+            f"'{op.concept_uri}.{op.attribute_name}'.",
+            error_code=ErrorCode.ONT_EVO_CONTRACT_VIOLATION,
+        )
+    patch: dict[str, Any] = extract_attr_scalar_patch(op)
+    if op.description is not None:
+        ensure_no_redacted_placeholder(op.description)
+        if (
+            actor == "agent"
+            and not is_auto_generated_description(target.name, target.description)
+            and op.description != target.description
+        ):
+            raise OpenDVError(
+                f"Agent cannot overwrite description on '{op.concept_uri}.{op.attribute_name}'.",
+                error_code=ErrorCode.ONT_EVO_CONTRACT_VIOLATION,
+            )
+        patch["description"] = op.description
+    if op.synonyms_add:
+        patch["synonyms"] = list(
+            dict.fromkeys([*target.synonyms, *(s for s in op.synonyms_add if s)])
+        )
+    if op.source_citations_add:
+        patch["source_citations"] = dedupe_citations(
+            target.source_citations, op.source_citations_add
+        )
+    return c.model_copy(
+        update={
+            "attributes": [
+                a.model_copy(update=patch) if a.name == op.attribute_name else a
+                for a in c.attributes
+            ]
+        }
+    )
+
+
+def apply_add_source_citation(
+    op: AddSourceCitation,
+    *,
+    concepts: dict[str, CanonicalBusinessConcept],
+    rels: dict[str, OntologyRelationship],
+    enums: dict[str, OntologyEnumeration],
+) -> None:
+    """Attach a deduplicated DocumentCitationRef to concept, attribute, relationship, or enum."""
+    ensure_no_redacted_placeholder(op.citation.verbatim_quote)
+    if op.relationship_uri is not None:
+        rel = rels.get(op.relationship_uri)
+        if rel is None:
+            raise OpenDVError(
+                f"Relationship '{op.relationship_uri}' not found.",
+                error_code=ErrorCode.RESOURCE_NOT_FOUND,
+            )
+        rels[op.relationship_uri] = rel.model_copy(
+            update={"source_citations": dedupe_citations(rel.source_citations, [op.citation])}
+        )
+        return
+    if op.enum_uri is not None:
+        en = enums.get(op.enum_uri)
+        if en is None:
+            raise OpenDVError(
+                f"Enumeration '{op.enum_uri}' not found in Graph A ontology.",
+                error_code=ErrorCode.RESOURCE_NOT_FOUND,
+            )
+        enums[op.enum_uri] = en.model_copy(
+            update={"source_citations": dedupe_citations(en.source_citations, [op.citation])}
+        )
+        return
+    c = concepts.get(op.concept_uri or "")
+    if c is None:
+        raise OpenDVError(
+            f"Concept '{op.concept_uri}' not found in Graph A ontology.",
+            error_code=ErrorCode.RESOURCE_NOT_FOUND,
+        )
+    if op.attribute_name is not None:
+        if not any(a.name == op.attribute_name for a in c.attributes):
+            raise OpenDVError(
+                f"Attribute '{op.attribute_name}' not found on '{op.concept_uri}'.",
+                error_code=ErrorCode.RESOURCE_NOT_FOUND,
+            )
+        concepts[c.concept_uri] = c.model_copy(
+            update={
+                "attributes": [
+                    a.model_copy(
+                        update={
+                            "source_citations": dedupe_citations(a.source_citations, [op.citation])
+                        }
+                    )
+                    if a.name == op.attribute_name
+                    else a
+                    for a in c.attributes
+                ]
+            }
+        )
+    else:
+        concepts[c.concept_uri] = c.model_copy(
+            update={"source_citations": dedupe_citations(c.source_citations, [op.citation])}
+        )
+
+
+def is_auto_generated_description(concept_name: str, description: str | None) -> bool:
     """Return True if description is blank or matches a generated placeholder template."""
-    clean = " ".join(description.strip().split())
+    clean = " ".join((description or "").strip().split())
     if not clean:
         return True
     lower = clean.casefold()
     if lower == f"{concept_name.strip().casefold()} business concept.":
+        return True
+    if lower.startswith(
+        ("document concept extracted from ", "document table concept extracted from ")
+    ):
         return True
     return lower.startswith("staged (") and lower.endswith(")")
 
@@ -166,7 +403,10 @@ def compute_bump_spec(
         or set(cand_e) != set(base_e)
     ):
         bump_kind = "MINOR"
-    elif candidate.model_copy(update={"ontology_version": base.ontology_version}) != base:
+    elif (
+        candidate.model_copy(update={"ontology_version": base.ontology_version}) != base
+        or base.column_exclusions != candidate.column_exclusions
+    ):
         bump_kind = "PATCH"
     else:
         bump_kind = "NONE"
@@ -210,6 +450,67 @@ def collect_explicit_grounding_uris(req: OntologyCommitReq) -> set[str]:
         if item.source_refs and item.rationale.strip():
             uris.add(item.concept_uri)
     return uris
+
+
+def _inline_citations(op: OntologyDelta) -> list[DocumentCitationRef]:
+    if isinstance(op, AddSourceCitation):
+        return [op.citation]
+    if isinstance(op, AddConcept):
+        return [*op.source_citations, *(c for a in op.attributes for c in a.source_citations)]
+    if isinstance(op, AddAttribute):
+        return list(op.attribute.source_citations)
+    if isinstance(op, (UpdateAttributeMetadata, UpdateRelationshipMetadata)):
+        return list(op.source_citations_add)
+    if isinstance(op, AddRelationship):
+        return [
+            *op.relationship.source_citations,
+            *(c for la in op.relationship.link_attributes for c in la.source_citations),
+        ]
+    if isinstance(op, AddEnumeration):
+        return list(op.enumeration.source_citations)
+    return []
+
+
+def map_op_citations(
+    op: OntologyDelta, fn: Callable[[DocumentCitationRef], DocumentCitationRef]
+) -> OntologyDelta:
+    """Apply `fn` across all DocumentCitationRefs attached to `op`."""
+    if isinstance(op, AddSourceCitation):
+        return op.model_copy(update={"citation": fn(op.citation)})
+    if isinstance(op, AddConcept):
+        return op.model_copy(update={
+            "source_citations": [fn(c) for c in op.source_citations],
+            "attributes": [
+                a.model_copy(update={"source_citations": [fn(c) for c in a.source_citations]})
+                for a in op.attributes
+            ],
+        })
+    if isinstance(op, AddAttribute):
+        attr = op.attribute.model_copy(
+            update={"source_citations": [fn(c) for c in op.attribute.source_citations]}
+        )
+        return op.model_copy(update={"attribute": attr})
+    if isinstance(op, (UpdateAttributeMetadata, UpdateRelationshipMetadata)):
+        return op.model_copy(
+            update={"source_citations_add": [fn(c) for c in op.source_citations_add]}
+        )
+    if isinstance(op, AddRelationship):
+        rel = op.relationship.model_copy(
+            update={
+                "source_citations": [fn(c) for c in op.relationship.source_citations],
+                "link_attributes": [
+                    la.model_copy(update={"source_citations": [fn(c) for c in la.source_citations]})
+                    for la in op.relationship.link_attributes
+                ],
+            }
+        )
+        return op.model_copy(update={"relationship": rel})
+    if isinstance(op, AddEnumeration):
+        en = op.enumeration.model_copy(
+            update={"source_citations": [fn(c) for c in op.enumeration.source_citations]}
+        )
+        return op.model_copy(update={"enumeration": en})
+    return op
 
 
 def collect_ungrounded_changed_concepts(

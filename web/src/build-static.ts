@@ -8,6 +8,7 @@ import {
 	writeFileSync,
 } from "node:fs";
 import { resolve } from "node:path";
+import { GUIDE_TABS } from "./store/guideTabs";
 
 const FONT_FILES = [
 	"dm-sans-latin.woff2",
@@ -134,6 +135,17 @@ function validateStrictLocalSpans(spans: readonly GuideInlineSpan[]): void {
 		if (span.kind !== "link") continue;
 		const href = span.href.trim();
 		if (!href) throw new Error("Empty guide link target");
+		if (
+			href === "/blog" ||
+			href.startsWith("/blog/") ||
+			href === "/guide" ||
+			href.startsWith("/guide/") ||
+			href.startsWith("/guide?")
+		) {
+			throw new Error(
+				`Disallowed internal route link in guide doc (use in-document #anchors): ${href}`,
+			);
+		}
 		if (
 			href.startsWith("//") ||
 			!(
@@ -375,12 +387,8 @@ export function buildStaticAssets(): void {
 		copyFileSync(srcFont, resolve(fontsDir, fontFile));
 	}
 
-	const guidePairs: readonly [string, string][] = [
-		["introduction.md", "intro.json"],
-		["technical-whitepaper.md", "whitepaper.json"],
-	];
-	for (const [mdName, jsonName] of guidePairs) {
-		const mdPath = resolve(repoRoot, "docs", "guide", mdName);
+	for (const tab of GUIDE_TABS) {
+		const mdPath = resolve(repoRoot, "docs", "guide", tab.mdFile);
 		if (!existsSync(mdPath)) {
 			throw new Error(`Missing canonical guide source: ${mdPath}`);
 		}
@@ -389,7 +397,7 @@ export function buildStaticAssets(): void {
 			strictLocalAssets: true,
 		});
 		writeFileSync(
-			resolve(guideAssetsDir, jsonName),
+			resolve(guideAssetsDir, tab.jsonFile),
 			JSON.stringify(ast),
 			"utf-8",
 		);

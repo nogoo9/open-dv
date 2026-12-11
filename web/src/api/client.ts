@@ -1,8 +1,10 @@
+import { createIngestionApi } from "./ingestionClient";
 import type * as T from "./openapi";
 import { API_ROUTES as R, buildApiRoute as br } from "./openapi";
 import type { paths } from "./types.generated";
 import { createVisibilityApi } from "./visibilityClient";
 
+export * from "./ingestionClient";
 export * from "./sse";
 export * from "./visibilityClient";
 
@@ -305,6 +307,7 @@ export type BundleMode = "core_project_state" | "full_demo";
 export type OntExportFmt = "yaml" | "json" | "ttl";
 
 export const api = {
+	...createIngestionApi(apiRequest),
 	...createVisibilityApi(apiRequest),
 	getHealth: g0(R.health),
 	getSettings: g0(R.settings),
@@ -363,10 +366,18 @@ export const api = {
 			source_id: o.sourceId,
 		}),
 	listDocumentMaps: pG(R.documentsMap),
-	getDocumentPages: (pid: string, did: string, ps = 1, pe?: number, s?: S) =>
+	getDocumentPages: (
+		pid: string,
+		did: string,
+		ps = 1,
+		pe?: number,
+		s?: S,
+		skipUnapproved?: boolean,
+	) =>
 		g<T.PageTextView[]>(sub(pid, R.documentPages, { did }), s, {
 			page_start: ps,
 			page_end: pe,
+			skip_unapproved: skipUnapproved,
 		}),
 	approveScan: (pid: string, did: string, b: T.ScanApprovalReq, s?: S) =>
 		p<T.DocumentMap>(sub(pid, R.approveScan, { did }), b, s),

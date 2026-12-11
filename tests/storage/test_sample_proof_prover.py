@@ -483,11 +483,52 @@ def test_runtime_sqlite_v1_to_v2_migration_and_purge(tmp_path: Path) -> None:
     check_conn = sqlite3.connect(rt.db_path)
     ver = int(check_conn.execute("PRAGMA user_version").fetchone()[0])
     check_conn.close()
-    assert ver == RUNTIME_USER_VERSION == 2
+    assert ver == RUNTIME_USER_VERSION == 4
 
     rt.purge_project_runtime_state("proj-a")
     assert rt.get_sample_proof("proj-a", "k1") is None
     assert rt.get_verify_receipt("proj-a", "wave-001", "sha1") is None
+
+    # Verify v2 -> v3 migration on a v2 runtime.sqlite (6 tables, user_version=2)
+    rt_v2 = SqliteRuntimeStore(tmp_path / ".opendv_v2")
+    rt_v2.runtime_dir.mkdir(parents=True, exist_ok=True)
+    v2_conn = sqlite3.connect(rt_v2.db_path)
+    for stmt in (
+        "CREATE TABLE leases (lease_key TEXT PRIMARY KEY, project_id TEXT NOT NULL, "
+        "lease_kind TEXT NOT NULL, target_id TEXT, holder_run_id TEXT NOT NULL, "
+        "holder_pid INTEGER NOT NULL, process_start_ts INTEGER NOT NULL, host_id TEXT NOT NULL, "
+        "lease_epoch INTEGER NOT NULL DEFAULT 0, harness_provider TEXT, step TEXT, "
+        "heartbeat_at TEXT NOT NULL, expires_at TEXT NOT NULL)",
+        "CREATE TABLE control_signals (seq INTEGER PRIMARY KEY AUTOINCREMENT, "
+        "project_id TEXT NOT NULL, run_id TEXT NOT NULL, signal_id TEXT NOT NULL UNIQUE, "
+        "payload_json TEXT NOT NULL, created_at TEXT NOT NULL)",
+        "CREATE TABLE run_events (project_id TEXT NOT NULL, run_id TEXT NOT NULL, "
+        "seq INTEGER NOT NULL, ts TEXT NOT NULL, event_type TEXT NOT NULL, step TEXT NOT NULL, "
+        "payload_json TEXT NOT NULL, PRIMARY KEY (project_id, run_id, seq))",
+        "CREATE TABLE run_state_records (project_id TEXT NOT NULL, run_id TEXT NOT NULL, "
+        "record_kind TEXT NOT NULL, seq INTEGER NOT NULL DEFAULT 0, attempt_id TEXT, "
+        "payload_json TEXT NOT NULL, updated_at TEXT NOT NULL, "
+        "PRIMARY KEY (project_id, run_id, record_kind, seq))",
+        "CREATE TABLE sample_proof_cache (project_id TEXT NOT NULL, cache_key TEXT NOT NULL, "
+        "wave_id TEXT NOT NULL, vault_ir_sha256 TEXT NOT NULL, payload_json TEXT NOT NULL, "
+        "updated_at TEXT NOT NULL, PRIMARY KEY (project_id, cache_key))",
+        "CREATE TABLE wave_verify_receipts (project_id TEXT NOT NULL, wave_id TEXT NOT NULL, "
+        "ir_sha256 TEXT NOT NULL, report_json TEXT NOT NULL, verified_at TEXT NOT NULL, "
+        "PRIMARY KEY (project_id, wave_id, ir_sha256))",
+    ):
+        v2_conn.execute(stmt)
+    v2_conn.execute("PRAGMA user_version = 2")
+    v2_conn.commit()
+    v2_conn.close()
+
+    assert rt_v2.get_draft_preview("proj-b", "run-1") is None
+    rt_v2.upsert_draft_preview("proj-b", "run-1", '{"run_id":"run-1"}', updated_at="2026-01-01T00:00:00Z")
+    assert rt_v2.get_draft_preview("proj-b", "run-1") == '{"run_id":"run-1"}'
+    v2_check = sqlite3.connect(rt_v2.db_path)
+    assert int(v2_check.execute("PRAGMA user_version").fetchone()[0]) == RUNTIME_USER_VERSION == 4
+    v2_check.close()
+    rt_v2.purge_project_runtime_state("proj-b")
+    assert rt_v2.get_draft_preview("proj-b", "run-1") is None
 
     # Verify durable project.sqlite USER_VERSION remains 1
     proj_conn = sqlite3.connect(":memory:")

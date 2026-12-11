@@ -11,7 +11,11 @@ from pathlib import Path
 from typing import Final
 
 from opendv.grounding.kernel.lexical import LexicalIndex
-from opendv.grounding.kernel.pii_core import MASKED_PII_TOKEN, has_redacted_placeholder
+from opendv.grounding.kernel.pii_core import (
+    MASKED_PII_TOKEN,
+    find_pii_spans,
+    has_redacted_placeholder,
+)
 from opendv.grounding.providers.glossary._ref_resolution import resolve_term_key
 from opendv.grounding.providers.glossary.loader import (
     GlossaryKind,
@@ -36,6 +40,7 @@ from opendv.models.grounding_spi import (
     RecallHit,
     TableReasoningContext,
 )
+from opendv.models.pii_tokenizer import DDL_STOPWORDS, split_identifier_tokens
 from opendv.models.vault_ir import DecimalType
 
 _ZERO_DEC: Final[Decimal] = Decimal("0.0000")
@@ -254,8 +259,45 @@ class GlossaryKnowledgeSource:
         *,
         context_text: str | None = None,
     ) -> list[str]:
+        """Expand query tokens with matched glossary labels, aliases, and allowed_values (<= 16)."""
         _ = context_text
-        return list(dict.fromkeys(t.lower() for t in tokens if t))
+        out: dict[str, None] = {}
+        query_toks: set[str] = set()
+        for t in tokens:
+            low = t.strip().lower()
+            if low and not has_redacted_placeholder(low) and not find_pii_spans(low):
+                out.setdefault(low, None)
+                query_toks.update(
+                    split_identifier_tokens(low, drop_stopwords=True, stopwords=DDL_STOPWORDS)
+                )
+        if not query_toks:
+            return list(out)[:16]
+
+        for term_id, spec in sorted(self._loaded.document.terms.items()):
+            candidates = (term_id, spec.label, *spec.aliases)
+            matched = False
+            for c in candidates:
+                ctoks = set(
+                    split_identifier_tokens(c, drop_stopwords=True, stopwords=DDL_STOPWORDS)
+                )
+                if ctoks and ctoks == query_toks:
+                    matched = True
+                    break
+            if not matched:
+                continue
+            for cand in (spec.label, *spec.aliases, *spec.allowed_values):
+                for tok in split_identifier_tokens(
+                    cand, drop_stopwords=True, stopwords=DDL_STOPWORDS
+                ):
+                    if (
+                        len(tok) >= 2
+                        and not has_redacted_placeholder(tok)
+                        and not find_pii_spans(tok)
+                    ):
+                        out.setdefault(tok, None)
+                        if len(out) >= 16:
+                            return list(out)[:16]
+        return list(out)[:16]
 
     def recall_by_text(
         self,

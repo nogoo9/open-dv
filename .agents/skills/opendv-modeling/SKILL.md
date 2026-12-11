@@ -14,6 +14,8 @@ description: >-
 Use this 5-step workflow to author, verify, and certify a Data Vault 2.0 schema (`VaultSchemaIR v2.0`) from physical sources without creating `.opendv/` project state or writing raw SQL DDL/DML.
 
 > **CLI Flag Contract:** Use only flags declared in `schemas/v2/cli-spec.json` (`--json` is a global flag placed before `model`). Mode 1 (`opendv model verify`) requires zero internal LLM API keys; Mode 2 (`opendv model run`) executes Open-DV's managed CEGAR loop.
+>
+> **DV 2.0 Reasoning Pair:** Before or while constructing `DraftVaultIR`, read [`data-vault-2-modeling`](../data-vault-2-modeling/SKILL.md) for vendor-neutral DV 2.0 decomposition rules (3-Tier `BKCC`, Dual Zero Keys vs. Ghost Records, bitemporal CDC vs. `MAS`, antipattern checks, and worked examples).
 
 ---
 
@@ -31,6 +33,8 @@ Fetch individual sections when minimizing context size:
 uv run opendv --json model spec --part schema
 uv run opendv --json model spec --part guide
 uv run opendv --json model spec --part preferences
+uv run opendv --json model spec --part skill
+uv run opendv --json model spec --topic DV-DYN-004
 ```
 
 Key fields in `ModelSpecResp`:

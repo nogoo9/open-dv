@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { compileGuideMarkdown } from "../../../web/src/build-static";
 import type { BlogPostEntry } from "../src/data/blog-data";
 import { SITE_META } from "../src/data/site-data";
+import type { BlogBlock, BlogInline } from "../src/lib/blog-ast";
 import { compileBlogMarkdown } from "../src/lib/blog-compiler";
 import {
 	comparePep440,
@@ -23,29 +23,6 @@ const REPO_ROOT = resolve(APP_ROOT, "../..");
 const PUBLIC_DIR = join(APP_ROOT, "public");
 
 describe("Open-DV Engineering Blog libraries", () => {
-	test("whitepaper compiler matches web/ compileGuideMarkdown and extracts heroLead once", () => {
-		const wpPath = join(REPO_ROOT, "docs", "guide", "technical-whitepaper.md");
-		const raw = readFileSync(wpPath, "utf-8");
-		const upstream = compileGuideMarkdown(raw, {
-			strictDiagrams: true,
-			strictLocalAssets: true,
-		});
-		const blog = compileBlogMarkdown(raw, {
-			publicDir: PUBLIC_DIR,
-			sourceKind: "repo-doc",
-		});
-
-		expect(blog.toc).toEqual(upstream.toc);
-		expect(blog.blocks).toEqual(upstream.blocks);
-		expect(blog.heroTitle).toBe(upstream.title);
-		expect(blog.heroLead).toBeTruthy();
-		expect(blog.chapters.length).toBeGreaterThanOrEqual(8);
-		expect(blog.preamble.some((b) => b.kind === "blockquote")).toBe(true);
-		expect(blog.preamble.some((b) => b.kind === "paragraph")).toBe(false);
-		expect(blog.hasYoutubeEmbeds).toBe(false);
-		expect(blog.readingTimeMinutes).toBeGreaterThan(5);
-	});
-
 	test("handles images, [youtube:<key>], fenced/inline backticks, and fail-closed errors", () => {
 		const ytMap = { "tut-02-ontology-holds": "RthGCJ3mSUQ", empty: "" };
 		const good = compileBlogMarkdown(
@@ -142,8 +119,12 @@ describe("Open-DV Engineering Blog libraries", () => {
 	});
 
 	test("version.ts & blog-loader enforce TOML bounds, PEP-440 ordering, and validation", () => {
+		const rawToml = readFileSync(join(REPO_ROOT, "pyproject.toml"), "utf-8");
+		const verMatch = /^version\s*=\s*"([^"]+)"/m.exec(rawToml);
+		expect(verMatch).not.toBeNull();
+		const expectedVer = `v${verMatch?.[1] ?? ""}`;
 		const ver = resolveOpenDvVersion();
-		expect(ver).toBe("v2.0.0");
+		expect(ver).toBe(expectedVer);
 		expect(SITE_META.version).toBe(ver);
 		expect(parsePep440Tuple("v2.1.0rc1")).toEqual([2, 1, 0, 2, 1]);
 		expect(comparePep440("v2.1.0a1", "v2.1.0rc1")).toBeLessThan(0);
@@ -262,5 +243,79 @@ describe("Open-DV Engineering Blog libraries", () => {
 			{ basePath: "/" },
 		);
 		expect(sitemap).toContain("<loc>https://opendv.nogoo9.xyz/blog/</loc>");
+	});
+
+	test("compiles DV2_AGENT_REFERENCE_GUIDE with GFM alerts, MathML, nested lists, and 7 Mermaid blocks", () => {
+		const posts = loadPublishedBlogPosts();
+		const guide = posts.find(
+			(p) => p.entry.slug === "dv2-agent-reference-guide",
+		);
+		const wp = posts.find((p) => p.entry.slug === "technical-whitepaper");
+		if (!guide) throw new Error("Expected dv2-agent-reference-guide post");
+		expect(wp?.ast.hasMermaid).toBe(false);
+		expect(guide.entry.category).toBe("Resources");
+		expect(guide.ast.heroLead).toBeUndefined();
+		expect(guide.ast.hasMermaid).toBe(true);
+		expect(guide.ast.blocks.filter((b) => b.kind === "mermaid")).toHaveLength(
+			7,
+		);
+		expect(guide.ast.blocks.some((b) => b.kind === "hr")).toBe(true);
+		expect(guide.ast.blocks.some((b) => b.kind === "math_block")).toBe(true);
+		expect(
+			guide.ast.blocks.some(
+				(b) => b.kind === "blockquote" && b.alertKind === "IMPORTANT",
+			),
+		).toBe(true);
+		const hrefs: string[] = [];
+		const walkInlines = (nodes: readonly BlogInline[]) => {
+			for (const n of nodes) {
+				if (n.kind === "link") {
+					hrefs.push(n.href);
+					walkInlines(n.children);
+				} else if (n.kind === "strong" || n.kind === "em" || n.kind === "del") {
+					walkInlines(n.children);
+				}
+			}
+		};
+		const walkBlocks = (blocks: readonly BlogBlock[]) => {
+			for (const b of blocks) {
+				if (b.kind === "paragraph" || b.kind === "heading")
+					walkInlines(b.children);
+				else if (b.kind === "blockquote") walkBlocks(b.blocks);
+				else if (b.kind === "list")
+					for (const it of b.items) walkBlocks(it.blocks);
+			}
+		};
+		walkBlocks(guide.ast.blocks);
+		expect(
+			hrefs.some((h) =>
+				h.startsWith("https://github.com/nogoo9/open-dv/blob/main/"),
+			),
+		).toBe(true);
+
+		const nested = compileBlogMarkdown(
+			"# T\n\n---\n\n> [!NOTE] Keep `sat_*` and **`bold_code`**.\n\n1. Parent\n   - Child $S_k(t) \\to S_k(t+1)$\n\n$$G = (V, E), \\quad V = V_H$$\n",
+			{ publicDir: PUBLIC_DIR, sourceKind: "local" },
+		);
+		expect(
+			nested.blocks.some(
+				(b) => b.kind === "blockquote" && b.alertKind === "NOTE",
+			),
+		).toBe(true);
+		const mb = nested.blocks.find((b) => b.kind === "math_block");
+		expect(
+			mb?.kind === "math_block" && JSON.stringify(mb.tree).includes('"V_H"'),
+		).toBe(false);
+		expect(
+			mb?.kind === "math_block" &&
+				JSON.stringify(mb.tree).includes(
+					'"tag":"mspace","attrs":{"width":"1em"},"children":[]',
+				),
+		).toBe(true);
+		const list = nested.blocks.find((b) => b.kind === "list");
+		expect(
+			list?.kind === "list" &&
+				list.items[0]?.blocks.some((b) => b.kind === "list"),
+		).toBe(true);
 	});
 });

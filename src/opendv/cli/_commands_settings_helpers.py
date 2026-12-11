@@ -155,6 +155,10 @@ TimeoutSecondsFlag = Annotated[
     int | None,
     typer.Option("--timeout-seconds", help="Per-turn timeout in seconds (1..7200)."),
 ]
+Stage1MaxConcurrencyFlag = Annotated[
+    int | None,
+    typer.Option("--stage1-max-concurrency", help="Stage 1 upload/OCR worker concurrency (1..8)."),
+]
 ModelOverrideFlag = Annotated[
     list[str] | None,
     typer.Option("--model-override", help="Set TARGET=MODEL override (repeatable)."),
@@ -343,6 +347,7 @@ __all__ = [
     "SecretBackendOpt",
     "SecretPrecedenceFlag",
     "SecretPrecedenceOpt",
+    "Stage1MaxConcurrencyFlag",
     "StructuredAdapterOpt",
     "TimeoutSecondsFlag",
     "collect_updates",

@@ -39,6 +39,7 @@ _DRIFT_ARTIFACT_KINDS: frozenset[ArtifactKind] = frozenset(
         ArtifactKind.CONCEPT_MEMORY,
         ArtifactKind.PROJECT_GLOSSARY,
         ArtifactKind.CATALOG_DESCRIPTIONS,
+        ArtifactKind.MODELING_DECISION,
     }
 )
 

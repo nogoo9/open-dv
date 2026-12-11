@@ -19,15 +19,15 @@ export function HeroSection({
 				<div className="split">
 					<div>
 						<p className="eyebrow">
-							Agentic Data Vault 2.0 Compiler &amp; Lifecycle Manager
+							4-Stage Data Vault 2.0 Workbench &amp; Compiler
 						</p>
 						<h1 className="display-title">
 							Build and evolve a <em>verified</em> Data Vault warehouse
 						</h1>
 						<p className="lede">
-							Across messy tables, policy docs, and time. Open-DV profiles local
-							CSVs, Parquet, and custody PDFs, pauses on ambiguous IDs, and
-							proves 5-zone SQL and dbt outputs inside in-memory DuckDB.
+							Ingest CSV, Parquet, Excel, and PDFs, reconcile business concepts
+							with 100% column accountability, and prove Data Vault 2.0 SQL on
+							real rows inside in-memory DuckDB.
 						</p>
 
 						<div className="btn-row">
@@ -55,24 +55,24 @@ export function HeroSection({
 
 						<div className="hero-pillars">
 							<div className="hero-pillar">
-								<h3>Across Tables</h3>
+								<h3>Across Sources</h3>
 								<p>
-									Disentangle colliding <code>cik</code> keys with explicit BKCC
-									collision scopes.
-								</p>
-							</div>
-							<div className="hero-pillar">
-								<h3>Agent + Proof</h3>
-								<p>
-									AI drafts declarative JSON; symbolic gates + DuckDB prove the
+									Profile tables and PDFs locally; resolve key collisions before
 									SQL.
 								</p>
 							</div>
 							<div className="hero-pillar">
-								<h3>Across Time</h3>
+								<h3>Accountable + Proven</h3>
 								<p>
-									Onboard Wave 2/3 ESG, LEI, and restated NAVs without rewriting
-									Wave 1.
+									AI drafts declarative IR; deterministic gates + DuckDB prove
+									the SQL.
+								</p>
+							</div>
+							<div className="hero-pillar">
+								<h3>Across Waves</h3>
+								<p>
+									Seal certified models and evolve additively with zero ALTER
+									rewrites.
 								</p>
 							</div>
 						</div>
@@ -80,7 +80,7 @@ export function HeroSection({
 
 					<div className="card" data-video-scope="intro">
 						<h2 style={{ fontSize: "1.35rem", marginBottom: "0.5rem" }}>
-							60–90s Voiced Introduction
+							Core 4-Stage Workflow Overview (60–90s)
 						</h2>
 						{ytId ? (
 							<YoutubeFacade

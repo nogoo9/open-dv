@@ -1,11 +1,8 @@
 import { useEffect, useState } from "react";
 import type { GuideBlock, GuideDocAst } from "../build-static";
 import { GuideMarkdownView } from "../components/GuideMarkdownView";
-import {
-	type GuideTab,
-	parseAppRoute,
-	useProjectStore,
-} from "../store/projectStore";
+import { GUIDE_TABS, GUIDE_TAB_BY_ID, type GuideTab } from "../store/guideTabs";
+import { parseAppRoute, useProjectStore } from "../store/projectStore";
 
 function splitGuideChapters(blocks: readonly GuideBlock[]): {
 	preamble: GuideBlock[];
@@ -36,8 +33,7 @@ export function GuidePage() {
 		new URL(currentUrl, "http://localhost").pathname,
 		new URL(currentUrl, "http://localhost").search,
 	);
-	const activeTab: GuideTab =
-		route.guideTab === "whitepaper" ? "whitepaper" : "intro";
+	const activeTab: GuideTab = route.guideTab ?? "intro";
 
 	const [docAst, setDocAst] = useState<GuideDocAst | null>(null);
 	const [loading, setLoading] = useState(false);
@@ -47,7 +43,7 @@ export function GuidePage() {
 		const ac = new AbortController();
 		setLoading(true);
 		setErrText(null);
-		const file = activeTab === "whitepaper" ? "whitepaper.json" : "intro.json";
+		const file = GUIDE_TAB_BY_ID[activeTab].jsonFile;
 		void fetch(`/assets/guide/${file}`, { signal: ac.signal })
 			.then(async (res) => {
 				if (!res.ok) throw new Error(`Failed to load guide (${res.status}).`);
@@ -99,24 +95,18 @@ export function GuidePage() {
 						className="row"
 						style={{ gap: 6 }}
 					>
-						<button
-							type="button"
-							role="tab"
-							aria-selected={activeTab === "intro"}
-							className={`btn btn-sm ${activeTab === "intro" ? "btn-primary" : ""}`}
-							onClick={() => switchTab("intro")}
-						>
-							Introduction
-						</button>
-						<button
-							type="button"
-							role="tab"
-							aria-selected={activeTab === "whitepaper"}
-							className={`btn btn-sm ${activeTab === "whitepaper" ? "btn-primary" : ""}`}
-							onClick={() => switchTab("whitepaper")}
-						>
-							Technical Whitepaper
-						</button>
+						{GUIDE_TABS.map((tab) => (
+							<button
+								key={tab.id}
+								type="button"
+								role="tab"
+								aria-selected={activeTab === tab.id}
+								className={`btn btn-sm ${activeTab === tab.id ? "btn-primary" : ""}`}
+								onClick={() => switchTab(tab.id)}
+							>
+								{tab.label}
+							</button>
+						))}
 					</div>
 				</div>
 				<span className="pill">Offline Built-In Documentation</span>

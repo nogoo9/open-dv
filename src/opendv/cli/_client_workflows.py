@@ -20,6 +20,7 @@ from opendv.cli._client_grounding import (
     execute_reject_glossary,
 )
 from opendv.cli._output import CliHandledError
+from opendv.cli._output_holds import build_hold_remediation
 from opendv.models import (
     AntiPatternJustification,
     ErrorCode,
@@ -184,11 +185,18 @@ class CliWorkflowMixin:
                 resuming = False
 
         if current.status == "HOLD_CHECKPOINTED":
+            eff_pid = current.project_id or pid
             raise CliHandledError(
                 OpenDVError(
                     f"Run '{current.run_id}' paused at HOLD_CHECKPOINTED.",
                     error_code=ErrorCode.HOLD_CHECKPOINTED,
                     run_id=current.run_id,
+                    remediation=build_hold_remediation(eff_pid, current),
+                    context={
+                        "project_id": eff_pid,
+                        "step": current.step,
+                        "phase": current.phase,
+                    },
                 ),
                 data=current,
             )

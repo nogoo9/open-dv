@@ -169,10 +169,6 @@ def test_cli_01_all_subcommands_and_env_first_parity(
     ont_file = ws / "ont_v1.yaml"
     ont_file.write_text(build_account_ontology_yaml(), encoding="utf-8")
     ont_v2_file = ws / "ont_v2.yaml"
-    ont_v2_file.write_text(
-        build_account_ontology_yaml(version="1.1.0", extra_concept="Counterparty"),
-        encoding="utf-8",
-    )
 
     with run_loopback_api_server(svc) as api_url:
         prefix: list[str] = ["--api-url", api_url, "--json"] if use_remote else ["--json"]
@@ -295,6 +291,15 @@ def test_cli_01_all_subcommands_and_env_first_parity(
         rc, _, env = _invoke_cli([*prefix, "source", "list", "--project", "proj_cli"])
         assert rc == 0 and env is not None and any(s["source_id"] == src_id for s in env["data"])
         table_id = svc.list_tables_index("proj_cli")[0].table_id
+        ont_v2_file.write_text(
+            build_account_ontology_yaml(
+                version="1.1.0",
+                extra_concept="Counterparty",
+                source_id=src_id,
+                table_id=table_id,
+            ),
+            encoding="utf-8",
+        )
         harness.bind_source(src_id, table_id)
         if not use_remote:
             fake_bin = create_fake_agy_binary(ws, source_id=src_id, table_id=table_id, project_id="proj_cli")
@@ -866,7 +871,12 @@ def test_cli_04_stdio_mcp_17_tools_end_to_end_and_error_survival(
             assert st4["run_id"] == c_run["run_id"]
 
             # Step 4 validate + Step 6 build/verify + Step 7 compile/migrate/query over stdio subprocess
-            v2_yaml = build_account_ontology_yaml(version="1.1.0", extra_concept="Book")
+            v2_yaml = build_account_ontology_yaml(
+                version="1.1.0",
+                extra_concept="Book",
+                source_id=src_id,
+                table_id=table_id,
+            )
             val_res = _decode_result(
                 await session.call_tool(
                     "ontology_validate", {"yaml_text": v2_yaml, "base_revision_id": base_rev}
@@ -1078,8 +1088,8 @@ def test_cli_05_contract_exports_and_markdown_reference() -> None:
     jsonschema.validate(instance=cli_spec, schema=cli_schema)
 
     top_groups = {cmd["path"][0] for cmd in cli_spec["subcommands"]}
-    assert len(top_groups) == 13
-    assert len(cli_spec["subcommands"]) == 84
+    assert len(top_groups) == 14
+    assert len(cli_spec["subcommands"]) == 100
     assert top_groups == {
         "serve",
         "doctor",
@@ -1094,6 +1104,7 @@ def test_cli_05_contract_exports_and_markdown_reference() -> None:
         "storage",
         "model",
         "parse",
+        "skills",
     }
     cmd_paths = {" ".join(cmd["path"]) for cmd in cli_spec["subcommands"]}
     assert {
@@ -1110,6 +1121,7 @@ def test_cli_05_contract_exports_and_markdown_reference() -> None:
         "project wave seal",
         "project lease list",
         "project lease release",
+        "ontology accountability",
     }.issubset(cmd_paths)
     assert "settings project-set" not in cmd_paths
     settings_set_spec = next(c for c in cli_spec["subcommands"] if c["path"] == ["settings", "set"])

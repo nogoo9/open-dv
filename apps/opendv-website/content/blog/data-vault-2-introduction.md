@@ -62,7 +62,7 @@ In practice, they complement each other: if your team already standardizes on db
 Once the core Hubs, Links, Satellites, and `Z0`–`Z4` zone boundaries are clear, explore the rest of the engineering documentation in sequence:
 
 - **[Data Vault 2.0 Modeling Anti-Patterns](/blog/data-vault-modeling-antipatterns/):** How `open-dv` turns common DV 2.0 mistakes into executable `L1`, `Gate V6b`, and DuckDB checks.
-- **[Ontology Construction Deep Dive (Part 1)](/blog/ontology-structured-data/):** How `open-dv` discovers shared business keys and domain ontologies from tables, PDFs, and glossaries before modeling starts.
+- **[Ontology Construction Deep Dive (Part 1)](/blog/ontology-concepts-attributes-enums/):** How `open-dv` separates Concepts, Attributes, Enumerations, and Role Links across tables and PDFs before modeling starts ([Ontology Lifecycle Glossary](/blog/ontology-lifecycle-glossary/)).
 - **[Open-DV V2 Technical Whitepaper](/blog/technical-whitepaper/):** Full specification of Three-Graph Separation, `BKCC`, 3-Loop CEGAR (`V1`–`V8`), and all 11 emitters.
 - **[7 Narrated Workbench Tutorials](/tutorials/):** Step-by-step walkthrough of `open-dv` running on real SEC 13F, Treasury, ESG Parquet, and Markdown policy data.
 

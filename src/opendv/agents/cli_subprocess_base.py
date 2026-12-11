@@ -16,8 +16,7 @@ from pathlib import Path
 from types import TracebackType
 from typing import TYPE_CHECKING, Any
 
-import tiktoken
-
+from opendv._tiktoken import count_cl100k_tokens
 from opendv.agents._cli_env import (
     BASE_OS_ENV_ALLOWLIST,
     build_isolated_child_env,
@@ -41,7 +40,6 @@ if TYPE_CHECKING:
 SubprocessExecFn = Callable[..., Awaitable[asyncio.subprocess.Process]]
 
 _MAX_CLI_FLAG_CHARS = 7500
-_CL100K_ENCODING = tiktoken.get_encoding("cl100k_base")
 
 
 def build_stateless_turn_prompt(
@@ -73,12 +71,6 @@ def build_stateless_turn_prompt(
         )
     parts.append(request.prompt.strip())
     return "\n\n".join(p for p in parts if p)
-
-def count_cl100k_tokens(text: str) -> int:
-    """Count exact cl100k_base tokens for a string."""
-    if not text:
-        return 0
-    return len(_CL100K_ENCODING.encode(text))
 
 
 def unwrap_windows_npm_shim(

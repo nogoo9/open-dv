@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 from pathlib import Path
-from typing import Literal, overload
+from typing import TYPE_CHECKING, Literal, overload
 
 import yaml
 
@@ -100,14 +100,15 @@ from opendv.service.workflows._ontology_knowledge_ctx import (
     build_reference_knowledge_source,
 )
 from opendv.service.workflows._run_adapters import load_latest_run_state
-from opendv.service.workflows._source_docs import (
-    load_doc_pages_and_ocr_receipts,
-)
+from opendv.service.workflows._source_doc_pages import load_doc_ir_and_ocr_receipts
 from opendv.service.workflows._staged_merge import merge_staged_candidates
 from opendv.service.workflows.grounding_stateless import (
     build_doc_only_grounding_response,
     ground_ontology_stateless,
 )
+
+if TYPE_CHECKING:
+    from opendv.service.workflows._stage1_queue import Stage1JobManager
 
 
 class DiscoveryService:
@@ -126,6 +127,7 @@ class DiscoveryService:
         readiness_service: HarnessReadinessService | None = None,
         state_dir: Path | None = None,
         parsing_service: ParsingService | None = None,
+        stage1_queue: Stage1JobManager | None = None,
     ) -> None:
         self._project = project_service
         self._runtime = runtime_store
@@ -143,6 +145,7 @@ class DiscoveryService:
             secret_store,
             workspace_root,
             parsing_service=self._parsing,
+            stage1_queue=stage1_queue,
         )
         self._ontology = DiscoveryOntologyHelper(
             project_service,
@@ -161,6 +164,7 @@ class DiscoveryService:
             injected_harness=injected_harness,
             readiness_service=readiness_service,
             parsing_service=self._parsing,
+            stage1_queue=stage1_queue,
         )
 
     def list_adapters(self) -> list[ConnectorAdapterSpec]:
@@ -182,9 +186,15 @@ class DiscoveryService:
         content: bytes,
         kind: str | None = None,
         wave_id: str | None = None,
+        include_catalog_comments: bool = True,
     ) -> SourceSummary:
         return self._sources.upload_source(
-            project_id, filename=filename, content=content, kind=kind, wave_id=wave_id
+            project_id,
+            filename=filename,
+            content=content,
+            kind=kind,
+            wave_id=wave_id,
+            include_catalog_comments=include_catalog_comments,
         )
 
     def list_sources(self, project_id: str) -> list[SourceSummary]:
@@ -290,6 +300,7 @@ class DiscoveryService:
         page_start: int = 1,
         page_end: int | None = None,
         wave_id: str | None = None,
+        skip_unapproved: bool = False,
     ) -> list[PageTextView]:
         return self._sources.get_document_pages(
             project_id,
@@ -297,6 +308,7 @@ class DiscoveryService:
             page_start=page_start,
             page_end=page_end,
             wave_id=wave_id,
+            skip_unapproved=skip_unapproved,
         )
 
     def approve_scan_pages(
@@ -399,7 +411,7 @@ class DiscoveryService:
                 raise
             if req.doc_id not in (src.source_id, dmap.doc_id):
                 continue
-            page_map, ocr_receipts, meta_only = load_doc_pages_and_ocr_receipts(
+            page_map, parsed_ir, ocr_receipts, meta_only = load_doc_ir_and_ocr_receipts(
                 self._project,
                 self._workspace_root,
                 view,
@@ -409,12 +421,15 @@ class DiscoveryService:
                 parsing_service=self._parsing,
                 wave_id=wave_id,
             )
+            eff_req = req.model_copy(update={"allow_newline_snap": True}) if req.block_id else req
             return resolve_citation(
-                req,
+                eff_req,
                 parsed_pages=page_map,
+                parsed_ir=parsed_ir,
                 ocr_receipts=ocr_receipts,
                 metadata_only_binary_absent=meta_only,
                 document_map=dmap,
+                approved_scan_pages=dmap.approved_scan_pages,
             )
         raise OpenDVError(
             f"Document '{req.doc_id}' not found in project '{project_id}'.",

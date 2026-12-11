@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import uuid
+from collections.abc import Callable
 
 from opendv.models.errors import ErrorCode, OpenDVError
 from opendv.models.events import AuditLogRecord
@@ -106,6 +107,7 @@ def claim_lease_under_lock(
     host_id: str,
     harness_provider: str | None = None,
     step: str | None = None,
+    pre_claim_guard: Callable[[], None] | None = None,
 ) -> LeaseRecord:
     """Claim a job or DuckDB lease under `<project_id>.lock` with atomic epoch bump."""
     if not holder_run_id.strip():
@@ -132,8 +134,12 @@ def claim_lease_under_lock(
                 error_code=ErrorCode.PROJECT_JOB_ACTIVE,
                 context=lease_to_problem_context(live_job, reason="lease_active"),
             )
+        if pre_claim_guard is not None:
+            pre_claim_guard()
         lease_epoch = project_store.bump_lease_fence_epoch(project_id)
     else:
+        if pre_claim_guard is not None:
+            pre_claim_guard()
         lease_epoch = view.lease_fence_epoch
 
     return runtime_store.claim_lease(

@@ -20,7 +20,6 @@ from opendv.models.json_hasher import sha256_jcs
 from opendv.models.policy import STEP4_DEFAULT_BUDGET, HarnessBudget
 from opendv.models.project import RevisionMetadata, SecretPrecedence, StagedCandidateSpec
 from opendv.models.project_spi import (
-    ArtifactEnvelope,
     ArtifactKind,
     ArtifactWriteOp,
     CommitResult,
@@ -35,6 +34,7 @@ from opendv.models.wire_dtos_discovery import (
 )
 from opendv.project.core.service import ProjectService
 from opendv.service._wave_doc_resolve import (
+    list_all_project_artifacts,
     resolve_doc_source_bytes_or_path,
     resolve_sealed_wave_pin,
     resolve_sealed_wave_pins_by_source,
@@ -45,36 +45,6 @@ from opendv.service._wave_doc_resolve import (
 def default_loopback_host() -> str:
     """Return IPv4 loopback address without embedding hardcoded endpoint literals."""
     return ipaddress.IPv4Address(0x7F000001).compressed
-
-
-def list_all_project_artifacts(
-    project_service: ProjectService,
-    project_id: str,
-    *,
-    kind: ArtifactKind | None = None,
-    wave_id: str | None = None,
-    run_id: str | None = None,
-    is_active_only: bool = False,
-    include_payload: bool = False,
-) -> list[ArtifactEnvelope]:
-    """Drain cursor-paginated artifacts from ProjectService."""
-    out: list[ArtifactEnvelope] = []
-    cur: str | None = None
-    while True:
-        pg = project_service.list_artifacts(
-            project_id,
-            kind=kind,
-            wave_id=wave_id,
-            run_id=run_id,
-            is_active_only=is_active_only,
-            cursor=cur,
-            limit=200,
-            include_payload=include_payload,
-        )
-        out.extend(pg.items)
-        if not pg.next_cursor:
-            return out
-        cur = pg.next_cursor
 
 
 def latest_artifact_payload(
@@ -484,6 +454,11 @@ class BrokerHoldCoordinator:
         self.lease_released_by_hold = False
         self._drain_event = asyncio.Event()
         self._drain_event.set()
+
+    @property
+    def event_sink(self) -> RunEventSink | None:
+        """Return the attached RunEventSink, if any."""
+        return self._sink
 
     def sync_seq(self) -> int:
         """Synchronize seq with the attached RunEventSink if it exposes current_seq."""

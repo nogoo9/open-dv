@@ -5,52 +5,34 @@ Zero duckdb, sqlglot, or opendv.sources imports.
 
 from __future__ import annotations
 
-import hashlib
-import re
 from collections.abc import Mapping, Sequence
 
 from opendv.models.diagnostics import AntiPatternJustification, VerifierDiagnostic
 from opendv.models.errors import ErrorCode, OpenDVError
 from opendv.models.modeling_preferences import ModelingPreferences
 from opendv.models.ontology import CanonicalBusinessConcept, GraphAOntology
-from opendv.models.pii_tokenizer import RE_PII_COLUMN
+from opendv.models.ontology_deltas import OntologyDelta
+from opendv.models.pii_tokenizer import split_identifier_tokens
 from opendv.models.policy import CEGAR_POLICY_SPECS, VALID_V6B_RULE_IDS, CegarPolicy
 from opendv.models.project import OntologyWaiverSpec
 from opendv.models.sources import ColumnProfile, SourceProfile, TableProfile
-
-SOURCE_PREFIX_RE = re.compile(r"(?i)^(?:hub_)?(?:sfdc|sap|erp|crm|csv|parquet|tbl)_")
-SEQ_COL_RE = re.compile(r"(?i)(?:^line_no$|^seq_no$|^item_idx$|_seq$|_line_no$)")
-METRIC_COL_RE = re.compile(r"(?i)(?:_amt$|_amount$|_pct$|_qty$|_rate$)")
-FLOAT_SQL_RE = re.compile(r"(?i)^(?:DOUBLE|FLOAT|REAL|FLOAT4|FLOAT8)$")
-ID_GROUP_RE = re.compile(r"(?i)(?:_id$|_cik$|_ticker$|_cusip$|_lei$|_code$)")
-
-
-def is_diagnostic_waived(
-    diag: VerifierDiagnostic,
-    *,
-    justifications: Sequence[AntiPatternJustification] = (),
-    ontology_waivers: Sequence[OntologyWaiverSpec] = (),
-) -> bool:
-    """Return True if a waivable V6b diagnostic has an accepted human/V7 or ontology waiver."""
-    if not diag.waivable:
-        return False
-    for just in justifications:
-        if (just.actor == "human" or just.reviewed_by_v7) and (
-            (just.rule_id == diag.rule_id and just.entity_name == diag.entity_name)
-            or (diag.suggested_waiver_id is not None and just.waiver_id == diag.suggested_waiver_id)
-        ):
-            return True
-    if diag.rule_id.startswith("ONT-AP-"):
-        for ow in ontology_waivers:
-            if ow.rule_id == diag.rule_id and (
-                (diag.concept_uri is not None and ow.concept_uri == diag.concept_uri)
-                or (
-                    diag.suggested_waiver_id is not None
-                    and ow.waiver_id == diag.suggested_waiver_id
-                )
-            ):
-                return True
-    return False
+from opendv.verifier._v6b_ontology_ap_local import (
+    CODE_COL_RE,
+    FLOAT_SQL_RE,
+    ID_GROUP_RE,
+    METRIC_COL_RE,
+    SEQ_COL_RE,
+    SOURCE_PREFIX_RE,
+    check_concept_local_antipatterns,
+    classify_table_role_hint,
+    index_profiles,
+    is_diagnostic_waived,
+    is_sensitive_col,
+    waiver_id,
+)
+from opendv.verifier._v6b_ontology_ap_local import (
+    ont_diag as _ont_diag,
+)
 
 
 def resolve_effective_v6b_blocking_rules(
@@ -134,55 +116,6 @@ def apply_v6b_governance(
     return governed
 
 
-def waiver_id(prefix: str, rule_id: str, entity_name: str) -> str:
-    """Compute deterministic 8-hex suggested waiver identifier."""
-    digest = hashlib.sha256(f"{rule_id}:{entity_name}".encode()).hexdigest()[:8]
-    return f"{prefix}-{digest}"
-
-
-def _ont_diag(
-    rule_id: str,
-    entity_name: str,
-    concept_uri: str | None,
-    message: str,
-) -> VerifierDiagnostic:
-    return VerifierDiagnostic(
-        gate="V6b",
-        rule_id=rule_id,
-        severity="WARN",
-        entity_name=entity_name,
-        concept_uri=concept_uri,
-        waivable=True,
-        suggested_waiver_id=waiver_id("ONTW", rule_id, concept_uri or entity_name),
-        message=message,
-    )
-
-
-def index_profiles(
-    profiles: Sequence[SourceProfile],
-) -> tuple[dict[tuple[str, str], ColumnProfile], dict[str, TableProfile]]:
-    """Index ColumnProfile and TableProfile objects for V6b rules."""
-    cols: dict[tuple[str, str], ColumnProfile] = {}
-    tbls: dict[str, TableProfile] = {}
-    for prof in profiles:
-        for t in prof.tables:
-            tbls[t.table_id] = t
-            for c in t.columns:
-                cols[(t.table_id, c.col_name)] = c
-    return cols, tbls
-
-
-def is_sensitive_col(
-    name: str, col_prof: ColumnProfile | None, is_pii_flag: bool = False
-) -> bool:
-    """Return True if column is tagged PII or matches sensitive column regex."""
-    if is_pii_flag:
-        return True
-    if col_prof is not None and col_prof.pii_tags:
-        return True
-    return bool(RE_PII_COLUMN.search(name))
-
-
 def lint_ontology_antipatterns(
     ontology: GraphAOntology,
     profiles: Sequence[SourceProfile] = (),
@@ -201,38 +134,22 @@ def lint_ontology_antipatterns(
 
     concept_tokens: list[tuple[CanonicalBusinessConcept, set[str]]] = []
     for c in ontology.concepts:
-        if SOURCE_PREFIX_RE.search(c.concept_name):
-            diags.append(
-                _ont_diag(
-                    "ONT-AP-001",
-                    c.concept_name,
-                    c.concept_uri,
-                    f"Concept '{c.concept_name}' carries a source/format prefix token.",
-                )
-            )
-        toks = {a.name.lower() for a in c.attributes} | {
-            pat.lower() for kp in c.key_authority_patterns for pat in kp.column_patterns
-        }
+        toks = set(split_identifier_tokens(c.concept_name, drop_stopwords=False))
+        for a in c.attributes:
+            toks.update(split_identifier_tokens(a.name, drop_stopwords=False))
+        for kp in c.key_authority_patterns:
+            for pat in kp.column_patterns:
+                toks.update(split_identifier_tokens(pat, drop_stopwords=False))
         concept_tokens.append((c, toks))
-
-        bound_tables = {tb.table_id for tb in c.table_bindings}
-        if len(c.attributes) >= 15 and len(bound_tables) == 1:
-            t_id = next(iter(bound_tables))
-            tbl = tbl_idx.get(t_id)
-            id_cols = {
-                col.col_name
-                for col in (tbl.columns if tbl else [])
-                if col.is_pk or ID_GROUP_RE.search(col.col_name)
-            }
-            if len(id_cols) >= 2:
-                diags.append(
-                    _ont_diag(
-                        "ONT-AP-001",
-                        c.concept_name,
-                        c.concept_uri,
-                        f"'{c.concept_name}' clones {len(c.attributes)} attrs from '{t_id}'.",
-                    )
-                )
+        diags.extend(
+            check_concept_local_antipatterns(
+                c,
+                col_idx=col_idx,
+                tbl_idx=tbl_idx,
+                enum_names=enum_names,
+                cdc=cdc,
+            )
+        )
 
     for idx, (c1, t1) in enumerate(concept_tokens):
         for c2, t2 in concept_tokens[idx + 1 :]:
@@ -248,113 +165,6 @@ def lint_ontology_antipatterns(
                             f"'{c1.concept_name}' and '{c2.concept_name}' overlap {jaccard:.0%}.",
                         )
                     )
-
-    for c in ontology.concepts:
-        bk_attrs = [a for a in c.attributes if a.is_business_key]
-        if len(bk_attrs) >= 4:
-            diags.append(
-                _ont_diag(
-                    "ONT-AP-003",
-                    c.concept_name,
-                    c.concept_uri,
-                    f"Kitchen-sink business key ({len(bk_attrs)} BKs) on '{c.concept_name}'.",
-                )
-            )
-        for kp in c.key_authority_patterns:
-            if kp.authority_name.upper() in ("MONOTONIC_INT", "RANDOM_UUID_V4"):
-                diags.append(
-                    _ont_diag(
-                        "ONT-AP-003",
-                        c.concept_name,
-                        c.concept_uri,
-                        f"Fragile key pattern '{kp.authority_name}' on '{c.concept_name}'.",
-                    )
-                )
-
-        if c.concept_name.lower() not in enum_names:
-            for tb in c.table_bindings:
-                cp = col_idx.get((tb.table_id, tb.col_name))
-                tp = tbl_idx.get(tb.table_id)
-                is_seq_metric = bool(
-                    SEQ_COL_RE.search(tb.col_name) or METRIC_COL_RE.search(tb.col_name)
-                )
-                is_small_lookup = (
-                    cp is not None
-                    and cp.distinct_count_est <= 50
-                    and not cp.is_pk
-                    and len(c.attributes) <= 2
-                    and (
-                        bool(
-                            re.search(
-                                r"(?i)(?:_code|_status|_type|_tier|_grade|_category)$",
-                                tb.col_name,
-                            )
-                        )
-                        or (tp is not None and tp.row_count_est > cp.distinct_count_est)
-                    )
-                )
-                if is_seq_metric or is_small_lookup:
-                    diags.append(
-                        _ont_diag(
-                            "ONT-AP-002",
-                            c.concept_name,
-                            c.concept_uri,
-                            f"Concept '{c.concept_name}' wraps lookup/seq/metric '{tb.col_name}'.",
-                        )
-                    )
-                    break
-
-        for tb in c.table_bindings:
-            cp = col_idx.get((tb.table_id, tb.col_name))
-            is_bk_col = any(a.name == tb.col_name and a.is_business_key for a in c.attributes) or (
-                cp is not None and cp.is_pk
-            )
-            if not is_bk_col or cp is None:
-                continue
-            avg_len = (
-                sum(len(s) for s in cp.sample_values if s is not None)
-                / max(1, sum(1 for s in cp.sample_values if s is not None))
-                if cp.sample_values
-                else 0.0
-            )
-            lam = cdc.get(tb.table_id, {}).get(tb.col_name, 0.0)
-            if (
-                FLOAT_SQL_RE.match(cp.sql_type.strip())
-                or cp.null_ratio > 0.01
-                or avg_len > 64.0
-                or lam > 0.0
-            ):
-                diags.append(
-                    _ont_diag(
-                        "ONT-AP-003",
-                        c.concept_name,
-                        c.concept_uri,
-                        f"Fragile BK '{tb.table_id}.{tb.col_name}' on '{c.concept_name}'.",
-                    )
-                )
-
-        has_pii_gov = "PII_ISOLATION" in {g.upper() for g in c.governance_tags} or any(
-            "PII_ISOLATION" in str(v).upper() for v in c.governance_constraints.values()
-        )
-        if not has_pii_gov:
-            pii_hits: list[str] = []
-            for attr in c.attributes:
-                if is_sensitive_col(attr.name, None, attr.is_pii):
-                    pii_hits.append(attr.name)
-            for tb in c.table_bindings:
-                cp = col_idx.get((tb.table_id, tb.col_name))
-                if is_sensitive_col(tb.col_name, cp):
-                    pii_hits.append(tb.col_name)
-            if pii_hits:
-                diags.append(
-                    _ont_diag(
-                        "ONT-AP-005",
-                        c.concept_name,
-                        c.concept_uri,
-                        f"Concept '{c.concept_name}' has PII {sorted(set(pii_hits))} "
-                        "without PII_ISOLATION.",
-                    )
-                )
 
     rel_deg: dict[str, int] = {c.concept_uri: 0 for c in ontology.concepts}
     for rel in ontology.relationships:
@@ -445,14 +255,158 @@ def lint_ontology_antipatterns(
     return diags
 
 
+def _is_structural_or_pii_op(op: OntologyDelta) -> bool:
+    ot = op.op_type
+    if ot in (
+        "AddConcept",
+        "AddAttribute",
+        "AddTableBinding",
+        "SetConceptKeyAuthority",
+        "AddKeyAuthorityPattern",
+        "SetConceptGovernanceTags",
+    ):
+        return True
+    if op.op_type == "UpdateAttributeMetadata":
+        return (
+            op.is_pii is not None
+            or op.is_business_key is not None
+            or op.logical_type is not None
+        )
+    return False
+
+
+def _fold_op_onto_concept(
+    c: CanonicalBusinessConcept, op: OntologyDelta
+) -> CanonicalBusinessConcept:
+    if op.op_type == "AddAttribute":
+        if any(a.name == op.attribute.name for a in c.attributes):
+            return c
+        return c.model_copy(update={"attributes": [*c.attributes, op.attribute]})
+    if op.op_type == "AddTableBinding":
+        return c.model_copy(update={"table_bindings": [*c.table_bindings, op.binding]})
+    if op.op_type == "SetConceptKeyAuthority":
+        upd: dict[str, object] = {"key_authority_tier": op.key_authority_tier}
+        if op.bkcc_default is not None:
+            upd["bkcc_default"] = op.bkcc_default
+        return c.model_copy(update=upd)
+    if op.op_type == "AddKeyAuthorityPattern":
+        return c.model_copy(
+            update={"key_authority_patterns": [*c.key_authority_patterns, op.pattern]}
+        )
+    if op.op_type == "SetConceptGovernanceTags":
+        return c.model_copy(
+            update={
+                "governance_tags": list({*c.governance_tags, *op.governance_tags}),
+                "governance_constraints": {
+                    **c.governance_constraints,
+                    **op.governance_constraints,
+                },
+            }
+        )
+    if op.op_type == "UpdateAttributeMetadata":
+        new_attrs = []
+        for a in c.attributes:
+            if a.name != op.attribute_name:
+                new_attrs.append(a)
+                continue
+            patch: dict[str, object] = {}
+            if op.is_pii is not None:
+                patch["is_pii"] = op.is_pii
+            if op.is_business_key is not None:
+                patch["is_business_key"] = op.is_business_key
+            if op.logical_type is not None:
+                patch["logical_type"] = op.logical_type
+            new_attrs.append(a.model_copy(update=patch) if patch else a)
+        return c.model_copy(update={"attributes": new_attrs})
+    return c
+
+
+def lint_local_op_antipatterns(
+    ops: Sequence[OntologyDelta],
+    *,
+    eff_ontology: GraphAOntology,
+    table_profiles: Sequence[TableProfile] = (),
+    ontology_waivers: Sequence[OntologyWaiverSpec] = (),
+    cdc_volatility_by_table: Mapping[str, Mapping[str, float]] | None = None,
+) -> list[VerifierDiagnostic]:
+    """Gate-3 synchronous local anti-pattern lint over concepts touched by ops (no ONT-AP-004)."""
+    if not ops:
+        return []
+    col_idx: dict[tuple[str, str], ColumnProfile] = {}
+    tbl_idx: dict[str, TableProfile] = {}
+    for tbl in table_profiles:
+        tbl_idx[tbl.table_id] = tbl
+        for col in tbl.columns:
+            col_idx[(tbl.table_id, col.col_name)] = col
+
+    concepts_by_uri: dict[str, CanonicalBusinessConcept] = {
+        c.concept_uri: c for c in eff_ontology.concepts
+    }
+    enum_names = {e.enumeration_name.lower() for e in eff_ontology.enumerations}
+    touched_uris: list[str] = []
+    seen_uris: set[str] = set()
+    for op in ops:
+        if op.op_type == "AddConcept" and op.concept_uri not in concepts_by_uri:
+            concepts_by_uri[op.concept_uri] = CanonicalBusinessConcept(
+                concept_uri=op.concept_uri,
+                concept_name=op.concept_name,
+                description=op.description,
+                parent_concept_uri=op.parent_concept_uri,
+                key_authority_tier=op.key_authority_tier,
+                key_authority_patterns=list(op.key_authority_patterns),
+                bkcc_default=op.bkcc_default,
+                governance_tags=list(op.governance_tags),
+                governance_constraints=dict(op.governance_constraints),
+                attributes=list(op.attributes),
+                synonyms=list(op.synonyms),
+                external_mappings=list(op.external_mappings),
+                table_bindings=list(op.table_bindings),
+                source_citations=list(op.source_citations),
+                mcp_evidence=list(op.mcp_evidence),
+            )
+        elif op.op_type == "AddEnumeration":
+            enum_names.add(op.enumeration.enumeration_name.lower())
+        elif isinstance(uri := getattr(op, "concept_uri", None), str) and uri in concepts_by_uri:
+            concepts_by_uri[uri] = _fold_op_onto_concept(concepts_by_uri[uri], op)
+        if not _is_structural_or_pii_op(op):
+            continue
+        uri = getattr(op, "concept_uri", None)
+        if isinstance(uri, str) and uri and uri not in seen_uris:
+            seen_uris.add(uri)
+            touched_uris.append(uri)
+
+    cdc = cdc_volatility_by_table or {}
+    diags: list[VerifierDiagnostic] = []
+    for uri in touched_uris:
+        concept = concepts_by_uri.get(uri)
+        if concept is None:
+            continue
+        diags.extend(
+            check_concept_local_antipatterns(
+                concept,
+                col_idx=col_idx,
+                tbl_idx=tbl_idx,
+                enum_names=enum_names,
+                cdc=cdc,
+                include_small_wrapper_check=False,
+            )
+        )
+    return [d for d in diags if not is_diagnostic_waived(d, ontology_waivers=ontology_waivers)]
+
+
 __all__ = [
+    "CODE_COL_RE",
     "FLOAT_SQL_RE",
+    "ID_GROUP_RE",
+    "METRIC_COL_RE",
     "SEQ_COL_RE",
     "SOURCE_PREFIX_RE",
     "apply_v6b_governance",
+    "classify_table_role_hint",
     "index_profiles",
     "is_diagnostic_waived",
     "is_sensitive_col",
+    "lint_local_op_antipatterns",
     "lint_ontology_antipatterns",
     "resolve_effective_v6b_blocking_rules",
     "waiver_id",

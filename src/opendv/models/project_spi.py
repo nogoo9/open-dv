@@ -20,7 +20,13 @@ ArtifactScope = Literal["project", "wave", "source", "run"]
 ArtifactMutability = Literal["immutable", "mutable", "append_only"]
 ExportPolicy = Literal["core_project_state", "full_demo", "never"]
 SealedWavePolicy = Literal["freeze", "append_only"]
-RunRecordKind = Literal["run_state", "run_checkpoint", "attempt_snapshot", "cegar_result"]
+RunRecordKind = Literal[
+    "run_state",
+    "run_checkpoint",
+    "attempt_snapshot",
+    "cegar_result",
+    "document_scan_pool",
+]
 LeaseKind = Literal["active_job_lease", "duckdb_write", "duckdb_export_read"]
 WavePinRole = Literal[
     "ontology",
@@ -37,11 +43,12 @@ WavePinRole = Literal[
     "document_map",
     "source_attachment",
     "ocr_receipt",
+    "modeling_decision",
 ]
 
 
 class ArtifactKind(StrEnum):
-    """Closed 22-member canonical durable `core.*` artifact kind enumeration."""
+    """Closed 23-member canonical durable `core.*` artifact kind enumeration."""
 
     ONTOLOGY = "core.ontology"
     VAULT_IR = "core.vault_ir"
@@ -65,6 +72,7 @@ class ArtifactKind(StrEnum):
     CATALOG_DESCRIPTIONS = "core.catalog_descriptions"
     GLOSSARY_DRAFT = "core.glossary_draft"
     GLOSSARY_PATCH = "core.glossary_patch"
+    MODELING_DECISION = "core.modeling_decision"
 
 class ArtifactKindPolicy(StrictModel):
     """Static governance policy governing a single canonical ArtifactKind."""
@@ -255,6 +263,14 @@ ARTIFACT_KIND_POLICIES: Mapping[ArtifactKind, ArtifactKindPolicy] = MappingProxy
             export_policy="never",
             sealed_wave_policy="append_only",
         ),
+        ArtifactKind.MODELING_DECISION: ArtifactKindPolicy(
+            kind=ArtifactKind.MODELING_DECISION,
+            scope="project",
+            mutability="mutable",
+            is_binary=False,
+            export_policy="core_project_state",
+            sealed_wave_policy="freeze",
+        ),
     }
 )
 
@@ -269,6 +285,7 @@ class InputProvenance(StrictModel):
     ocr_receipt_rev_ids: list[str] = Field(default_factory=list)
     waiver_rev_ids: list[str] = Field(default_factory=list)
     horizon_assumption_rev_ids: list[str] = Field(default_factory=list)
+    modeling_decision_rev_ids: list[str] = Field(default_factory=list)
     concept_memory_rev_id: str | None = None
     glossary_rev_id: str | None = None
     preferences_sha256: str

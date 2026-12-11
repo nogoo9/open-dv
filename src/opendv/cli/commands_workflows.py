@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import uuid
 from pathlib import Path
-from typing import Annotated, Any
+from typing import Annotated, Any, cast
 
 import typer
 
 from opendv.cli._client import CliClient
+from opendv.cli._commands_decisions import decisions_app, vault_preview
+from opendv.cli._commands_docs_cli import docs_app
 from opendv.cli._commands_glossary_cli import (
     ontology_glossary,
     ontology_project,
@@ -16,7 +18,9 @@ from opendv.cli._commands_glossary_cli import (
 )
 from opendv.cli._commands_grounding import ontology_fibo_sync, ontology_ground
 from opendv.cli._commands_visibility import (
+    ontology_accountability,
     ontology_concepts_app,
+    resolve_commit_exclusions,
     vault_entities_app,
     vault_fragility,
     vault_lineage,
@@ -47,6 +51,7 @@ from opendv.models import (
     VaultBuildReq,
     WaiverSubmitReq,
 )
+from opendv.models.enrichment import StewardControlLevel
 
 RunOpt = Annotated[str, typer.Option("--run", help="Run identifier.")]
 WaitOpt = Annotated[bool, typer.Option("--wait", help="Poll until run finishes or pauses.")]
@@ -76,7 +81,9 @@ ontology_app.command("glossary")(ontology_glossary)
 ontology_app.command("ground")(ontology_ground)
 ontology_app.command("project")(ontology_project)
 ontology_app.command("fibo-sync")(ontology_fibo_sync)
+ontology_app.command("accountability")(ontology_accountability)
 ontology_app.add_typer(ontology_concepts_app, name="concepts")
+ontology_app.add_typer(docs_app, name="docs")
 
 
 @ontology_app.command("construct")
@@ -92,22 +99,32 @@ def ontology_construct(
     ] = None,
     hint: HintOpt = None,
     wave: WaveOpt = None,
+    steward_control: Annotated[
+        str,
+        typer.Option("--steward-control", help="Steward control level: structural, all, or off."),
+    ] = "structural",
     wait: WaitOpt = False,
 ) -> None:
     """Start Step 4 ontology construction discovery run."""
-    run_cli_action(
-        ctx,
-        lambda c: c.start_ontology_construct(
+
+    def _run(client: CliClient) -> Any:
+        if steward_control not in ("structural", "all", "off"):
+            raise OpenDVError(
+                f"Invalid --steward-control '{steward_control}'; expected structural, all, or off.",
+                error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
+            )
+        return client.start_ontology_construct(
             project,
             OntologyConstructReq(
                 discovery_mode=discovery_mode,  # type: ignore[arg-type]
                 hint=hint,
                 wave_id=wave,
+                steward_control=cast(StewardControlLevel, steward_control),
             ),
             wait=wait,
-        ),
-        plain_formatter=format_run_summary,
-    )
+        )
+
+    run_cli_action(ctx, _run, plain_formatter=format_run_summary)
 
 
 @ontology_app.command("control")
@@ -208,11 +225,32 @@ def ontology_commit(
     rationale: Annotated[str, typer.Option("--rationale")],
     waive_quarantine: Annotated[bool, typer.Option("--waive-quarantine")] = False,
     wave: WaveOpt = None,
+    confirm_suggested_exclusions: Annotated[
+        bool,
+        typer.Option(
+            "--confirm-suggested-exclusions",
+            help="Confirm all suggested system column exclusions before committing.",
+        ),
+    ] = False,
+    exclude_column: Annotated[
+        list[str] | None,
+        typer.Option(
+            "--exclude-column",
+            help="Exclude column: <table_id>.<col_name>=<rationale> (>=15 chars).",
+        ),
+    ] = None,
 ) -> None:
     """Commit validated Graph A YAML revision with optimistic concurrency guard."""
-    run_cli_action(
-        ctx,
-        lambda c: c.commit_ontology(
+
+    def _run(client: CliClient) -> Any:
+        confirmed_exclusions = resolve_commit_exclusions(
+            client,
+            project,
+            wave_id=wave,
+            confirm_suggested_exclusions=confirm_suggested_exclusions,
+            exclude_columns=exclude_column,
+        )
+        return client.commit_ontology(
             project,
             OntologyCommitReq(
                 yaml_text=read_text_arg(yaml, label="--yaml"),
@@ -220,9 +258,11 @@ def ontology_commit(
                 rationale=rationale,
                 waive_quarantine=waive_quarantine,
                 wave_id=wave,
+                confirmed_exclusions=confirmed_exclusions,
             ),
-        ),
-    )
+        )
+
+    run_cli_action(ctx, _run)
 
 
 @ontology_app.command("export")
@@ -247,7 +287,9 @@ vault_app = typer.Typer(
     no_args_is_help=True,
 )
 vault_app.add_typer(vault_entities_app, name="entities")
+vault_app.add_typer(decisions_app, name="decisions")
 vault_app.command("lineage")(vault_lineage)
+vault_app.command("preview")(vault_preview)
 vault_app.command("scorecard")(vault_scorecard)
 vault_app.command("fragility")(vault_fragility)
 vault_app.command("sample-proof")(vault_sample_proof)
@@ -263,13 +305,25 @@ def vault_build(
     wave: WaveOpt = None,
     seal: SealOpt = False,
     wait: WaitOpt = False,
+    no_interrupts: Annotated[
+        bool,
+        typer.Option(
+            "--no-interrupts",
+            help="Downgrade synthesis and V7 interrupt questions to non-blocking advisories.",
+        ),
+    ] = False,
 ) -> None:
-    """Launch Step 6 Data Vault 2.0 synthesis (supports `--policy`, `--wave`, and `--seal`)."""
+    """Launch Step 6 Data Vault 2.0 synthesis (policy, wave, seal, no-interrupts)."""
     run_cli_action(
         ctx,
         lambda c: c.build_vault(
             project,
-            VaultBuildReq(policy=policy, wave_id=wave, seal=seal),  # type: ignore[arg-type]
+            VaultBuildReq(
+                policy=policy,  # type: ignore[arg-type]
+                wave_id=wave,
+                seal=seal,
+                interrupts_mode="advisory_only" if no_interrupts else "auto",
+            ),
             wait=wait,
         ),
         plain_formatter=format_run_summary,

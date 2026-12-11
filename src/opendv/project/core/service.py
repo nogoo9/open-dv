@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from contextlib import AbstractContextManager, contextmanager
 from pathlib import Path
 from typing import BinaryIO
@@ -425,6 +425,16 @@ class ProjectService:
         active_artifacts = list_all_artifacts(
             self._project_store, view.project_id, is_active_only=True
         )
+        modeling_decisions = list_all_artifacts(
+            self._project_store,
+            view.project_id,
+            kind=ArtifactKind.MODELING_DECISION,
+            is_active_only=True,
+            include_payload=True,
+        )
+        if modeling_decisions:
+            by_rev = {d.revision_id: d for d in modeling_decisions}
+            active_artifacts = [by_rev.get(a.revision_id, a) for a in active_artifacts]
         return compute_next_wave_open(
             view,
             allow_auto_open=allow_auto_open,
@@ -465,6 +475,7 @@ class ProjectService:
         ttl_seconds: int,
         harness_provider: str | None = None,
         step: str | None = None,
+        pre_claim_guard: Callable[[], None] | None = None,
     ) -> LeaseRecord:
         """Claim an active_job_lease, duckdb_write, or duckdb_export_read lease under lock."""
         pid = self._validate_pid(project_id)
@@ -480,6 +491,7 @@ class ProjectService:
                 host_id=self._host_id,
                 harness_provider=harness_provider,
                 step=step,
+                pre_claim_guard=pre_claim_guard,
             )
 
     def renew_job_lease(

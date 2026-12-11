@@ -7,8 +7,10 @@ from typing import Annotated, Any, Literal, cast
 
 import typer
 import yaml
+from pydantic import ValidationError
 
 from opendv.cli._client import CliClient
+from opendv.cli._commands_grounding import parse_approved_scan_pages
 from opendv.cli._output import CliGlobalOptions, read_text_arg
 from opendv.cli.commands_core import run_cli_action
 from opendv.cli.commands_model import _run_stateless_action, _write_out_json
@@ -21,10 +23,14 @@ from opendv.models import (
     GroundingResponse,
     OpenDVError,
 )
+from opendv.models.enrichment import EnrichmentDeltaBatch, StewardControlLevel
 from opendv.models.ontology import GraphAOntology
+from opendv.models.project import OntologyWaiverSpec
 from opendv.models.wire_dtos_vault import ProfileBundle
 
-_VALID_SPEC_PARTS = frozenset({"all", "glossary", "packets", "descriptions", "containment"})
+_VALID_SPEC_PARTS = frozenset(
+    {"all", "glossary", "packets", "descriptions", "containment", "enrichment"}
+)
 _MODE1_GLOSSARY_ACTIONS = frozenset({"emit-packet", "validate", "approve"})
 _MODE2_GLOSSARY_ACTIONS = frozenset({"show", "bootstrap", "approve", "reject", "confirm"})
 
@@ -44,11 +50,11 @@ def ontology_spec(
         str,
         typer.Option(
             "--part",
-            help="Spec subset: all, glossary, packets, descriptions, or containment.",
+            help="Spec subset: all, glossary, packets, descriptions, containment, or enrichment.",
         ),
     ] = "all",
 ) -> None:
-    """Emit Layer-1 glossary, work-packet, description, and containment JSON schemas."""
+    """Emit Layer-1 glossary, work-packet, description, containment, and enrichment schemas."""
 
     def _run(_opts: CliGlobalOptions) -> Any:
         if part not in _VALID_SPEC_PARTS:
@@ -59,7 +65,7 @@ def ontology_spec(
         from opendv.service.workflows.ontology_stateless import spec_stateless
 
         typed_part = cast(
-            Literal["all", "glossary", "packets", "descriptions", "containment"],
+            Literal["all", "glossary", "packets", "descriptions", "containment", "enrichment"],
             part,
         )
         return spec_stateless(part=typed_part)
@@ -69,14 +75,14 @@ def ontology_spec(
 
 def ontology_project(
     ctx: typer.Context,
-    grounding: Annotated[
-        Path,
-        typer.Option("--grounding", help="Path to GroundingResponse JSON file."),
-    ],
     profile: Annotated[
         Path,
         typer.Option("--profile", help="Path to ProfileBundle JSON from `opendv model profile`."),
     ],
+    grounding: Annotated[
+        Path | None,
+        typer.Option("--grounding", help="Optional path to GroundingResponse JSON file."),
+    ] = None,
     existing_ontology: Annotated[
         Path | None,
         typer.Option("--existing-ontology", help="Optional existing GraphAOntology YAML file."),
@@ -89,12 +95,41 @@ def ontology_project(
         Path | None,
         typer.Option("--fibo-pack", help="Optional custom FIBO Pack v2 JSON file."),
     ] = None,
+    doc: Annotated[
+        list[str] | None,
+        typer.Option(
+            "--doc",
+            help="Repeatable local document path (.pdf, .docx, .md, .txt) for citation checks.",
+        ),
+    ] = None,
+    approved_scan_pages: Annotated[
+        list[str] | None,
+        typer.Option(
+            "--approved-scan-pages",
+            help="Repeatable approved scanned pages '<doc_id_or_filename>:<p1,p2>'.",
+        ),
+    ] = None,
+    enrichment_deltas: Annotated[
+        Path | None,
+        typer.Option("--enrichment-deltas", help="Path to EnrichmentDeltaBatch JSON file."),
+    ] = None,
+    steward_control: Annotated[
+        str,
+        typer.Option("--steward-control", help="Steward control level: structural, all, or off."),
+    ] = "structural",
+    ontology_waivers: Annotated[
+        Path | None,
+        typer.Option(
+            "--ontology-waivers",
+            help="YAML/JSON OntologyWaiverSpec mapping ({waivers: [...]}).",
+        ),
+    ] = None,
     out: Annotated[
         Path | None,
         typer.Option("--out", help="Write projected GraphAOntology YAML to file."),
     ] = None,
 ) -> None:
-    """Statelessly project GroundingResponse + ProfileBundle into GraphAOntology YAML."""
+    """Statelessly project GroundingResponse / EnrichmentDeltaBatch to GraphAOntology YAML."""
 
     def _run(_opts: CliGlobalOptions) -> Any:
         from opendv.service.os_platform import atomic_write_text
@@ -105,8 +140,34 @@ def ontology_project(
                 "Specify at most one of --glossary or --fibo-pack.",
                 error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
             )
-        resp = GroundingResponse.model_validate_json(
-            read_text_arg(str(grounding), label="--grounding")
+        if grounding is None and enrichment_deltas is None:
+            raise OpenDVError(
+                "Specify at least one of --grounding or --enrichment-deltas.",
+                error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
+            )
+        if doc is not None and (not doc or any(not item.strip() for item in doc)):
+            raise OpenDVError(
+                "--doc cannot be blank.",
+                error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
+            )
+        if enrichment_deltas is not None and not doc:
+            raise OpenDVError(
+                "--doc is required when --enrichment-deltas is provided.",
+                error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
+            )
+        if steward_control not in ("structural", "all", "off"):
+            raise OpenDVError(
+                f"Invalid --steward-control '{steward_control}'; expected structural, all, or off.",
+                error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
+            )
+        parsed_approved = parse_approved_scan_pages(approved_scan_pages)
+
+        resp: GroundingResponse | None = (
+            GroundingResponse.model_validate_json(
+                read_text_arg(str(grounding), label="--grounding")
+            )
+            if grounding is not None
+            else None
         )
         prof = ProfileBundle.model_validate_json(read_text_arg(str(profile), label="--profile"))
         base_ont: GraphAOntology | None = None
@@ -121,17 +182,56 @@ def ontology_project(
                 ) from exc
             base_ont = GraphAOntology.model_validate(parsed)
 
+        enr_batch: EnrichmentDeltaBatch | None = (
+            EnrichmentDeltaBatch.model_validate_json(
+                read_text_arg(str(enrichment_deltas), label="--enrichment-deltas")
+            )
+            if enrichment_deltas is not None
+            else None
+        )
         glossary_bytes = (
             read_text_arg(str(glossary), label="--glossary").encode("utf-8")
             if glossary is not None
             else None
         )
+        waivers_list: list[OntologyWaiverSpec] = []
+        if ontology_waivers is not None:
+            raw_w = read_text_arg(str(ontology_waivers), label="--ontology-waivers")
+            try:
+                parsed_w = yaml.safe_load(raw_w)
+            except yaml.YAMLError as exc:
+                raise OpenDVError(
+                    f"Invalid YAML/JSON in --ontology-waivers: {exc}",
+                    error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
+                ) from exc
+            if isinstance(parsed_w, list):
+                raise OpenDVError(
+                    "--ontology-waivers must be a mapping with a 'waivers' list, not a bare list.",
+                    error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
+                )
+            if not isinstance(parsed_w, dict) or not isinstance(parsed_w.get("waivers"), list):
+                raise OpenDVError(
+                    "--ontology-waivers expects a mapping containing a 'waivers' list.",
+                    error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
+                )
+            try:
+                waivers_list = [OntologyWaiverSpec.model_validate(w) for w in parsed_w["waivers"]]
+            except ValidationError as exc:
+                raise OpenDVError(
+                    f"Invalid OntologyWaiverSpec entry in --ontology-waivers: {exc}",
+                    error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
+                ) from exc
         updated_ont, proj_res = project_stateless(
             resp,
             prof,
             existing_ontology=base_ont,
             glossary_bytes=glossary_bytes,
             fibo_pack_path=Path(fibo_pack) if fibo_pack is not None else None,
+            doc_paths=list(doc or ()),
+            approved_scan_pages=parsed_approved,
+            enrichment_deltas=enr_batch,
+            steward_control=cast(StewardControlLevel, steward_control),
+            ontology_waivers=waivers_list,
         )
         ont_yaml = yaml.safe_dump(updated_ont.model_dump(mode="json"), sort_keys=False)
         out_path: str | None = None
@@ -145,6 +245,11 @@ def ontology_project(
             "suggested_delta_count": len(proj_res.suggested_deltas),
             "clarification_question_count": len(proj_res.clarification_questions),
             "held_table_ids": list(proj_res.held_table_ids),
+            "enrichment_projection": (
+                proj_res.enrichment_projection.model_dump(mode="json")
+                if proj_res.enrichment_projection is not None
+                else None
+            ),
             "out_path": out_path,
         }
 
