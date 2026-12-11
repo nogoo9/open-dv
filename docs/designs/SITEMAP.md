@@ -35,6 +35,7 @@
 - [Stage 2 Binding Fixes](stage2-binding-grounding-accountability-and-ui-fixes.md) (v2.1.0) - Backfill, r8, coverage parity.
 - [Stage 3 Visibility](stage-3-modeling-visibility-and-interrupts.md) (v2.1.0) - Telemetry, /preview, interrupts, decisions.
 - [v2.1.0 Release Plan](v2.1.0-release-readiness-and-consolidation.md) (Approved) - ARCHITECTURE.md, tests/live/, release.yml.
+- [CI/CD Hardening & Resilience](cicd-security-and-resilience.md) (Approved; 2026-12-11; Eterna2) - CI/CD workflows, GitHub rulesets, scripts, pack loader; Phase 0 alerts, SHA pinning, SARIF gate, sharded CI, PyPI-first CD.
 
 ## 2. Active Domain Mathematics, Hardening Guardrails & Active ADRs
 

@@ -1,7 +1,0 @@
-library: true
-name: opendv/codeql-python-models
-version: 0.1.0
-extensionTargets:
-  codeql/python-all: "*"
-dataExtensions:
-  - path-sanitizers.model.yml

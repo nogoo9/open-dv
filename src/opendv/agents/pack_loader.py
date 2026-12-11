@@ -24,6 +24,7 @@ from opendv.models.wire_dtos_discovery import AgentPackDetail, AgentPackSummary
 
 _BUILTIN_PACKS_DIR = Path(__file__).resolve().parent / "packs"
 _MAX_MODELING_GUIDE_TOKENS = 2_500
+_AGENT_PACK_ID_MAP: dict[str, str] = {pack_id: pack_id for pack_id in AGENT_PACK_IDS}
 
 
 class AgentPackConfig(StrictModel):
@@ -101,11 +102,11 @@ def compute_workspace_agents_sha256(workspace_root: Path) -> str | None:
     return _compute_workspace_agents_sha256(workspace_root)
 
 
-def verify_workspace_override_trust(
+def _resolve_trusted_workspace_root(
     workspace_root: Path,
     trusted_workspaces: Sequence[TrustedWorkspaceSpec] = (),
-) -> str | None:
-    """Verify workspace .opendv/agents overrides against WorkspaceSettings.trusted_workspaces."""
+) -> tuple[Path, str] | None:
+    """Resolve and verify workspace .opendv/agents overrides against trusted_workspaces."""
     digest = compute_workspace_agents_sha256(workspace_root)
     if digest is None:
         return None
@@ -113,11 +114,11 @@ def verify_workspace_override_trust(
     resolved_root = str(workspace_root.resolve())
     for spec in trusted_workspaces:
         try:
-            spec_root = str(Path(spec.workspace_root).resolve())
+            spec_path = Path(spec.workspace_root).resolve()
         except OSError:
             continue
-        if spec_root == resolved_root and spec.agent_pack_sha256 == digest:
-            return digest
+        if str(spec_path) == resolved_root and spec.agent_pack_sha256 == digest:
+            return spec_path, digest
 
     raise OpenDVError(
         f"Untrusted workspace agent override under '{resolved_root}' (digest {digest}). "
@@ -126,48 +127,59 @@ def verify_workspace_override_trust(
     )
 
 
+def verify_workspace_override_trust(
+    workspace_root: Path,
+    trusted_workspaces: Sequence[TrustedWorkspaceSpec] = (),
+) -> str | None:
+    """Verify workspace .opendv/agents overrides against WorkspaceSettings.trusted_workspaces."""
+    resolved = _resolve_trusted_workspace_root(workspace_root, trusted_workspaces)
+    return resolved[1] if resolved is not None else None
+
+
 def _read_pack_file(
     agent_id: str,
     *,
     workspace_root: Path | None,
     trusted_workspaces: Sequence[TrustedWorkspaceSpec],
 ) -> tuple[AgentPackConfig, str, Literal["builtin", "workspace_override"], str]:
-    if agent_id not in AGENT_PACK_IDS:
+    canonical_id = _AGENT_PACK_ID_MAP.get(agent_id)
+    if canonical_id is None:
         raise OpenDVError(
             f"Unknown agent pack '{agent_id}'.",
             error_code=ErrorCode.RESOURCE_NOT_FOUND,
         )
 
     if workspace_root is not None:
-        verify_workspace_override_trust(workspace_root, trusted_workspaces)
-        agents_root = os.path.realpath(str(workspace_root / ".opendv" / "agents"))
-        override_path = os.path.normpath(os.path.join(agents_root, agent_id, "SKILL.md"))
-        if not override_path.startswith(agents_root + os.sep):
-            raise OpenDVError(
-                f"Unsafe agent pack override path for '{agent_id}'.",
-                error_code=ErrorCode.RESOURCE_NOT_FOUND,
-            )
-        if os.path.isfile(override_path):
-            with open(override_path, encoding="utf-8") as fh:
-                raw = fh.read()
-            cfg, body = _parse_skill_markdown(raw, expected_agent_id=agent_id)
-            return cfg, body, "workspace_override", compute_pack_sha256(raw)
+        trusted = _resolve_trusted_workspace_root(workspace_root, trusted_workspaces)
+        if trusted is not None:
+            agents_root = os.path.realpath(str(trusted[0] / ".opendv" / "agents"))
+            override_path = os.path.normpath(os.path.join(agents_root, canonical_id, "SKILL.md"))
+            if not override_path.startswith(agents_root + os.sep):
+                raise OpenDVError(
+                    f"Unsafe agent pack override path for '{canonical_id}'.",
+                    error_code=ErrorCode.RESOURCE_NOT_FOUND,
+                )
+            if os.path.isfile(override_path):
+                with open(override_path, encoding="utf-8") as fh:
+                    raw = fh.read()
+                cfg, body = _parse_skill_markdown(raw, expected_agent_id=canonical_id)
+                return cfg, body, "workspace_override", compute_pack_sha256(raw)
 
     builtin_root = os.path.realpath(str(_BUILTIN_PACKS_DIR))
-    builtin_path = os.path.normpath(os.path.join(builtin_root, agent_id, "SKILL.md"))
+    builtin_path = os.path.normpath(os.path.join(builtin_root, canonical_id, "SKILL.md"))
     if not builtin_path.startswith(builtin_root + os.sep):
         raise OpenDVError(
-            f"Unsafe builtin agent pack path for '{agent_id}'.",
+            f"Unsafe builtin agent pack path for '{canonical_id}'.",
             error_code=ErrorCode.RESOURCE_NOT_FOUND,
         )
     if not os.path.isfile(builtin_path):
         raise OpenDVError(
-            f"Builtin agent pack file missing for '{agent_id}'.",
+            f"Builtin agent pack file missing for '{canonical_id}'.",
             error_code=ErrorCode.RESOURCE_NOT_FOUND,
         )
     with open(builtin_path, encoding="utf-8") as fh:
         raw = fh.read()
-    cfg, body = _parse_skill_markdown(raw, expected_agent_id=agent_id)
+    cfg, body = _parse_skill_markdown(raw, expected_agent_id=canonical_id)
     return cfg, body, "builtin", compute_pack_sha256(raw)
 
 
@@ -241,10 +253,18 @@ def load_modeling_guide(
     """Load builtin or trusted workspace-override dv2-modeling-guide.md and its SHA-256."""
     raw: str | None = None
     if workspace_root is not None:
-        verify_workspace_override_trust(workspace_root, trusted_workspaces)
-        override_file = workspace_root / ".opendv" / "agents" / "dv2-modeling-guide.md"
-        if override_file.is_file():
-            raw = override_file.read_text(encoding="utf-8")
+        trusted = _resolve_trusted_workspace_root(workspace_root, trusted_workspaces)
+        if trusted is not None:
+            agents_root = os.path.realpath(str(trusted[0] / ".opendv" / "agents"))
+            override_path = os.path.normpath(os.path.join(agents_root, "dv2-modeling-guide.md"))
+            if not override_path.startswith(agents_root + os.sep):
+                raise OpenDVError(
+                    "Unsafe modeling guide override path.",
+                    error_code=ErrorCode.RESOURCE_NOT_FOUND,
+                )
+            if os.path.isfile(override_path):
+                with open(override_path, encoding="utf-8") as fh:
+                    raw = fh.read()
 
     if raw is None:
         builtin_file = _BUILTIN_PACKS_DIR / "dv2-modeling-guide.md"
