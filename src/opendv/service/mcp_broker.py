@@ -46,6 +46,7 @@ from opendv.models.wire_dtos_discovery import (
 )
 from opendv.project.core.service import ProjectService
 from opendv.project.spi import RuntimeCoordinationStore
+from opendv.service._mcp_doc_browse_tools import register_coord_doc_browse_tool
 from opendv.service._mcp_doc_grounding_tool import coord_ground_documents
 from opendv.service._mcp_grounding_tool import coord_ground_columns
 from opendv.service._mcp_ports import (
@@ -220,6 +221,8 @@ def _build_coord_server(ctx: BrokerToolContext) -> MCPServer:
             table_ids=table_ids,
         )
 
+    register_coord_doc_browse_tool(srv, ctx)
+
     @srv.tool()
     async def propose_ontology_delta(ops: list[ClientAdditiveOp]) -> DeltaStageResp:
         """Stage additive ontology delta operations for Steward review."""
@@ -324,6 +327,10 @@ class JobMcpBroker:
         expected_lease_epoch: int | None = None,
         secret_store: Any | None = None,
         steward_control: StewardControlLevel = "structural",
+        doc_block_index: Any | None = None,
+        prior_resume_payload: Mapping[str, Any] | None = None,
+        doc_browse_calls_used: int = 0,
+        step4_metrics_scalars: Mapping[str, int] | None = None,
         bind_host: str | None = None,
         port: int = 0,
     ) -> None:
@@ -374,6 +381,10 @@ class JobMcpBroker:
             expected_lease_epoch=expected_lease_epoch,
             secret_store=secret_store,
             steward_control=steward_control,
+            doc_block_index=doc_block_index,
+            doc_browse_calls_used=doc_browse_calls_used,
+            prior_resume_payload=dict(prior_resume_payload or {}),
+            step4_metrics_scalars=dict(step4_metrics_scalars or {}),
         )
         self.coord_server = _build_coord_server(self.context)
         self.scout_server = _build_scout_server(self.context)

@@ -380,10 +380,10 @@ def model_profile(
     include_catalog_comments: Annotated[
         bool,
         typer.Option(
-            "--include-catalog-comments",
+            "--include-catalog-comments/--no-include-catalog-comments",
             help="Extract table/column comments from catalog or DDL metadata.",
         ),
-    ] = False,
+    ] = True,
     out: Annotated[
         Path | None,
         typer.Option("--out", help="Write ProfileBundle JSON to file."),

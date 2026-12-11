@@ -33,6 +33,7 @@ from opendv.models.wire_dtos_discovery import RunStateResp
 from opendv.models.wire_dtos_vault import AttemptSnapshotSpec
 from opendv.project.core.service import ProjectService
 from opendv.project.spi import RuntimeCoordinationStore
+from opendv.service.workflows._discovery_progress import merge_hold_checkpoint_scalars
 from opendv.service.workflows._harness_factory import (
     ServiceModelingHarnessAdapter,
     ServiceModelingPackLoader,
@@ -50,6 +51,7 @@ from opendv.service.workflows._harness_factory import (
 from opendv.service.workflows._run_telemetry import (
     RunPreflightCancelledError,
     RunPreflightGate,
+    _resolve_artifact_kind,
     await_cancellable_preflight,
     bind_run_preflight_gate,
     cancel_run_preflight,
@@ -74,36 +76,6 @@ def validate_project_id_or_error(project_id: str) -> str:
         return validate_project_id(project_id)
     except ValueError as exc:
         raise OpenDVError(str(exc), error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT) from exc
-
-
-_MCP_REV_KIND_ALIASES: dict[str, ArtifactKind] = {
-    "ontology_version": ArtifactKind.ONTOLOGY,
-    "wave_ir": ArtifactKind.VAULT_IR,
-    "evolution_lock": ArtifactKind.EVOLUTION_LOCK,
-    "horizon_assumption": ArtifactKind.HORIZON_ASSUMPTION,
-    "concept_memory": ArtifactKind.CONCEPT_MEMORY,
-    "project_glossary": ArtifactKind.PROJECT_GLOSSARY,
-    "catalog_descriptions": ArtifactKind.CATALOG_DESCRIPTIONS,
-    "staged_candidate": ArtifactKind.STAGED_CANDIDATE,
-    "ontology_proposal": ArtifactKind.ONTOLOGY_PROPOSAL,
-    "vault_waiver": ArtifactKind.VAULT_WAIVER,
-    "ontology_waiver": ArtifactKind.ONTOLOGY_WAIVER,
-    "source_profile": ArtifactKind.SOURCE_PROFILE,
-    "document_map": ArtifactKind.DOCUMENT_MAP,
-    "source_attachment": ArtifactKind.SOURCE_ATTACHMENT,
-    "target_manifest": ArtifactKind.TARGET_MANIFEST,
-    "target_config": ArtifactKind.TARGET_CONFIG,
-    "audit_log": ArtifactKind.AUDIT_LOG,
-    "grounding_receipt": ArtifactKind.GROUNDING_RECEIPT,
-    "ocr_receipt": ArtifactKind.OCR_RECEIPT,
-    "mcp_receipt": ArtifactKind.MCP_RECEIPT,
-    "modeling_decision": ArtifactKind.MODELING_DECISION,
-}
-
-
-def _resolve_artifact_kind(rev_kind: str) -> ArtifactKind:
-    mapped = _MCP_REV_KIND_ALIASES.get(rev_kind)
-    return mapped if mapped is not None else ArtifactKind(rev_kind)
 
 
 def _drain_artifacts(
@@ -509,6 +481,19 @@ def finalize_discovery_turn_records(
                 )
             )
         else:
+            if new_ckpt is not None and resume_payload is not None and all_ckpts:
+                updated_ckpt = merge_hold_checkpoint_scalars(
+                    new_ckpt, resume_payload, turns_used=turns_used,
+                    total_tokens=total_tokens, token_count_source=token_count_source,
+                )
+                runtime_store.upsert_run_state(
+                    RunStateRecord(
+                        project_id=project_id, run_id=run_id, record_kind="run_checkpoint",
+                        seq=all_ckpts[-1].seq, attempt_id=all_ckpts[-1].attempt_id,
+                        payload_json=updated_ckpt.model_dump_json(),
+                        updated_at=datetime.now(tz=UTC).isoformat(),
+                    )
+                )
             if not lease_released:
                 ckpt_store.release_active_lease(run_id)
                 lease_released = True

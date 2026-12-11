@@ -612,7 +612,7 @@ async def test_broker_role_isolation_bearer_auth_and_http_tool_calls(tmp_path: P
             r_404 = await raw_hc.get(f"http://{broker.bind_host}:{broker.port}/mcp/wrong/coord")
             assert r_404.status_code == 404
 
-        # 2. /coord exposes strictly the 7 coordinator tools (no raw evidence tools)
+        # 2. /coord exposes strictly the 8 coordinator tools (no raw evidence tools)
         async with (
             httpx.AsyncClient(headers={"Authorization": f"Bearer {broker.coord_token}"}) as hc,
             streamable_http_client(broker.coord_url, http_client=hc) as (r_s, w_s),
@@ -626,6 +626,7 @@ async def test_broker_role_isolation_bearer_auth_and_http_tool_calls(tmp_path: P
                 "search_fibo",
                 "ground_columns",
                 "ground_documents",
+                "browse_documents",
                 "propose_ontology_delta",
                 "ask_domain_clarification",
                 "dispatch_scout",

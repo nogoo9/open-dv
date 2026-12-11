@@ -58,7 +58,6 @@ from opendv.service._mcp_ports import (
     release_fenced_job_lease,
     stage_candidate_writes,
 )
-from opendv.service._mcp_receipt_helpers import build_delta_candidate_spec
 from opendv.service._mcp_scout_tools import (
     scout_call_external_mcp,
     scout_inspect_table_cluster,
@@ -83,12 +82,13 @@ from opendv.service._mcp_tool_helpers import (
 from opendv.service._mcp_tool_helpers import (
     coord_search_fibo as coord_search_fibo,
 )
+from opendv.service._mcp_waiver_helpers import (
+    accumulate_verification_metrics,
+    build_mcp_hold_resume_payload,
+    stage_prepared_batch_with_gate3,
+)
 from opendv.service._self_link import with_hal_for_self_reference
 from opendv.service.workflows._discovery_run_ctx import build_eff_ont_and_attrs
-from opendv.service.workflows._doc_enrichment_verify import (
-    check_enrichment_lock_collision,
-    classify_delta_risk,
-)
 
 
 @dataclass
@@ -107,6 +107,7 @@ class BrokerToolContext:
     workspace_seeds: list[ConceptSummary] = field(default_factory=list)
     parsed_pages: dict[str, dict[int, str]] = field(default_factory=dict)
     parsed_irs: dict[str, ParsedDocumentIR] = field(default_factory=dict)
+    _ocr_digest_by_doc: dict[str, str] = field(default_factory=dict)
     masked_doc_pages: dict[str, dict[int, str]] = field(default_factory=dict)
     source_path_resolver: Callable[[str, str], Path | None] | None = None
     ocr_provider: OcrProviderFn | None = None
@@ -130,6 +131,9 @@ class BrokerToolContext:
     seen_enrichment_blocks: set[tuple[str, int, str]] = field(default_factory=set)
     pending_enrichment_questions: list[ClarificationQuestion] = field(default_factory=list)
     enrichment_verification_metrics: dict[str, int] | None = None
+    doc_browse_calls_used: int = 0
+    prior_resume_payload: dict[str, Any] = field(default_factory=dict)
+    step4_metrics_scalars: dict[str, int] = field(default_factory=dict)
     _doc_block_index_cache: dict[Any, Any] = field(default_factory=dict, repr=False)
 
     def coord(self) -> BrokerHoldCoordinator:
@@ -324,22 +328,12 @@ def coord_propose_ontology_delta(
     batch_paths = derive_batch_grounding_paths(
         [p[0] for p in prepared], base_ontology=base_ont, existing_staged=existing_staged
     )
-    for (op, _tname, _turi, r_flags), gpath in zip(prepared, batch_paths, strict=True):
-        tier = classify_delta_risk(op, eff_ont, actor="agent")
-        adv = check_enrichment_lock_collision(op, eff_ont, locks)
-        d_lock += int(adv is not None)
-        d_low += int(tier == "LOW_DESCRIPTIVE")
-        d_high += int(tier != "LOW_DESCRIPTIVE")
-        spec = build_delta_candidate_spec(
-            ctx, op, eff_ont=eff_ont, uri_to_name=uri_to_name,
-            risk_tier=tier, origin=origin, run_tag=run_tag,
-        ).model_copy(update={"grounding_path": gpath, "review_flags": list(r_flags)})
-        pending_q.append((op, spec, tier, adv))
-        reason = f"{origin}:{op.op_type}" if origin else op.op_type
-        staged_records.append((
-            f"rev-{proj_tag}-{spec.candidate_id}", spec.candidate_id, spec,
-            RevisionMetadata(actor="agent", reason=reason),
-        ))
+    pre_diags = len(diags)
+    staged_records, pending_q, d_low, d_high, d_lock = stage_prepared_batch_with_gate3(
+        ctx, prepared, batch_paths, eff_ont=eff_ont, uri_to_name=uri_to_name,
+        locks=locks, diags_out=diags, origin=origin, proj_tag=proj_tag, run_tag=run_tag,
+    )
+    d_rej += sum(1 for d in diags[pre_diags:] if d.rule_id == "PII_DISMISSAL")
 
     cids = (
         stage_candidate_writes(
@@ -387,7 +381,9 @@ def coord_propose_ontology_delta(
         citations_verified=c_ver, citations_rejected_v4=c_rej, deltas_low_descriptive=d_low,
         deltas_high_structural=d_high, deltas_lock_downgraded=d_lock, deltas_rejected=d_rej,
     ).model_dump(mode="json")
-    ctx.enrichment_verification_metrics = m_dump
+    ctx.enrichment_verification_metrics = accumulate_verification_metrics(
+        ctx.enrichment_verification_metrics, m_dump
+    )
     hc.emit("TOOL_RESULT", {
         "tool_name": "propose_ontology_delta", "ok": True, "summary": f"staged {len(cids)}",
         **counts, "entry_path": origin or "mcp_or_coordinator",
@@ -427,11 +423,7 @@ async def coord_ask_domain_clarification(
         sources_fingerprint=ctx.sources_fingerprint, pending_questions=list(questions),
         budget_turns_used=ctx.budget_tracker.calls_used, budget_tokens_used=0,
         token_count_source="estimated",
-        resume_payload={
-            "pending_question_ids": q_ids, "discovery_mode": ctx.discovery_mode,
-            "steward_control": ctx.steward_control,
-            **({"wave_id": ctx.wave_id} if ctx.wave_id else {}),
-        },
+        resume_payload=build_mcp_hold_resume_payload(ctx, q_ids),
     )
     cps = ctx.runtime_store.list_run_states(ctx.project_id, "run_checkpoint", run_id=ctx.run_id)
     cp_seq = max((r.seq for r in cps), default=-1) + 1

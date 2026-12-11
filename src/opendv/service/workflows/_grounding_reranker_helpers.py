@@ -149,6 +149,7 @@ def build_projected_attribute(
     is_pii: bool,
     enum_uri: str | None = None,
     std_prop_uri: str | None = None,
+    catalog_description: str | None = None,
 ) -> ConceptAttribute:
     st, t = (cp.sql_type if cp else "VARCHAR"), (c.choices[0] if c.choices else None)
     tags = c.inferred_value_profile.pii_tags or (cp.pii_tags if cp else ())
@@ -168,6 +169,7 @@ def build_projected_attribute(
         pii_category=pc,
         enum_uri=enum_uri,
         standard_property_uri=std_prop_uri,
+        description=(catalog_description or ""),
     )
 
 

@@ -81,9 +81,9 @@ def test_agent_pack_ids_and_model_override_targets_consistency() -> None:
     assert PACK_LOADER_IDS == AGENT_PACK_IDS
     assert models.AGENT_PACK_IDS == AGENT_PACK_IDS
     assert frozenset(
-        {"FRONTIER_CRITIC", "STANDARD_WORKER", *AGENT_PACK_IDS}
+        {"FRONTIER_CRITIC", "STANDARD_WORKER", *AGENT_PACK_IDS, "document_scan"}
     ) == VALID_MODEL_OVERRIDE_TARGETS
-    assert len(VALID_MODEL_OVERRIDE_TARGETS) == 8
+    assert len(VALID_MODEL_OVERRIDE_TARGETS) == 9
 
 
 def test_workspace_and_project_settings_bounds_and_model_overrides() -> None:

@@ -2675,24 +2675,31 @@ def test_lexical_index_bm25_parity_class_scoped_idf_and_sec_guard() -> None:
     idx_mixed.index_items([*class_items, *extra_items])
     assert idx_classes_only.score("rate", "urn:c:1") == idx_mixed.score("rate", "urn:c:1")
 
-    # Conditional "sec" acronym guard
-    assert idx.tokenize("SEC filing") == [
+    # Conditional "sec" acronym guard (explicitly opted into via FIBO_CONDITIONAL_ACRONYMS)
+    from opendv.grounding.providers.fibo.acronyms import FIBO_CONDITIONAL_ACRONYMS
+
+    assert LexicalIndex().tokenize("SEC filing") == ["sec", "filing"]
+    cond_idx = LexicalIndex(
+        acronyms=FINANCIAL_ACRONYMS,
+        conditional_acronyms=FIBO_CONDITIONAL_ACRONYMS,
+    )
+    assert cond_idx.tokenize("SEC filing") == [
         "securities",
         "and",
         "exchange",
         "commission",
         "filing",
     ]
-    assert idx.tokenize("sec", context_tokens={"13f"}) == [
+    assert cond_idx.tokenize("sec", context_tokens={"13f"}) == [
         "securities",
         "and",
         "exchange",
         "commission",
     ]
-    assert idx.tokenize("sec") == ["sec"]
-    assert idx.tokenize("sec", context_tokens={"13f", "sector"}) == ["sec"]
-    assert idx.tokenize("sec 13f seconds") == ["sec", "13f", "seconds"]
-    assert idx.tokenize("sec filing security_id") == ["sec", "filing", "security", "id"]
+    assert cond_idx.tokenize("sec") == ["sec"]
+    assert cond_idx.tokenize("sec", context_tokens={"13f", "sector"}) == ["sec"]
+    assert cond_idx.tokenize("sec 13f seconds") == ["sec", "13f", "seconds"]
+    assert cond_idx.tokenize("sec filing security_id") == ["sec", "filing", "security", "id"]
 
 def test_fibo_pack_v2_loader_closure_and_query_adapter(tmp_path: Path) -> None:
     payload = _synthetic_pack_v2_payload()

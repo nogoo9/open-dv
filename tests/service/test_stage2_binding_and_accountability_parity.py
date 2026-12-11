@@ -41,6 +41,7 @@ from opendv.models import (
     SetDescription,
     SetParentConcept,
     SourceAttachReq,
+    StagedCandidateSpec,
     TableProfile,
     UpdateAttributeMetadata,
 )
@@ -877,6 +878,52 @@ def test_track_a4_paths_merge_enums_sort_and_preview_commit_parity(tmp_path: Pat
         assert paths[2] == "PATH_B1"  # cited concept lifts document-derived attribute to PATH_B1
         assert paths[4] == "PATH_B1"  # AddEnumeration with source_table_bindings
         assert paths[5] == "PATH_B1"  # AddEnumerationCode inherits parent enum
+
+        # Existing staged PATH_B2 AddConcept promoted to PATH_B1 on AddTableBinding / AddSourceCitation
+        b2_cand = StagedCandidateSpec(
+            candidate_id="cand-b2-issuer",
+            concept_name="Issuer",
+            concept_uri="urn:fin:Issuer",
+            grounding_path="PATH_B2",
+            status="QUARANTINED",
+            staged_ops=[
+                AddConcept(
+                    concept_uri="urn:fin:Issuer",
+                    concept_name="Issuer",
+                    description="Legal entity.",
+                    key_authority_tier="TIER_1_GLOBAL_STANDARD",
+                )
+            ],
+        )
+        follow_up = [
+            AddAttribute(
+                concept_uri="urn:fin:Issuer",
+                attribute=ConceptAttribute(
+                    name="iss_lei",
+                    logical_type="UTF8_STRING",
+                    sql_type_hint="VARCHAR",
+                    nullable=False,
+                    is_business_key=True,
+                    is_pii=False,
+                ),
+            ),
+            AddTableBinding(
+                concept_uri="urn:fin:Issuer",
+                binding=ConceptTableBinding(
+                    source_id="src-1",
+                    table_id="sec_master",
+                    col_name="iss_lei",
+                    attribute_name="iss_lei",
+                ),
+            ),
+            AddSourceCitation(
+                concept_uri="urn:fin:Issuer",
+                citation=DocumentCitationRef(doc_id="d1", page_number=1, verbatim_quote="Issuer"),
+            ),
+        ]
+        assert derive_batch_grounding_paths(
+            follow_up, base_ontology=None, existing_staged=[b2_cand]
+        ) == ["PATH_B1", "PATH_B1", "PATH_B1"]
 
         # Stage ops via BrokerToolContext & test _staged_merge + enum visibility + JSON parity
         ctx = BrokerToolContext(

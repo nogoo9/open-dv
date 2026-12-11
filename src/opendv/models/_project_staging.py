@@ -8,7 +8,11 @@ from pydantic import Field
 
 from opendv.models.diagnostics import StrictModel
 
-ReviewFlagKind = Literal["UNMATCHED_INLINE_ATTRIBUTE", "AMBIGUOUS_TABLE_MATCH"]
+ReviewFlagKind = Literal[
+    "UNMATCHED_INLINE_ATTRIBUTE",
+    "AMBIGUOUS_TABLE_MATCH",
+    "PROSE_SCHEMA_CONTRADICTION",
+]
 
 
 class TentativeMatchSpec(StrictModel):

@@ -8,11 +8,13 @@ import {
 import {
 	type AttemptSnapshotSpec,
 	type ExternalMcpReceipt,
+	type GuidedRunView,
 	type RunStateResp,
 	type RunStreamEvent,
 	isRunHaltStatus,
 	isRunLiveStatus,
 } from "../api/openapi";
+import { DocumentScanSummaryCard } from "../components/DocumentScanSummaryCard";
 import { useProjectStore } from "../store/projectStore";
 
 const TRACE_TABS = [
@@ -44,6 +46,8 @@ export function RunExplorerPage() {
 	const [attempts, setAttempts] = useState<AttemptSnapshotSpec[]>([]);
 	const [selectedAttemptIdx, setSelectedAttemptIdx] = useState(0);
 	const [receipts, setReceipts] = useState<ExternalMcpReceipt[]>([]);
+	const [inspectedGuidedView, setInspectedGuidedView] =
+		useState<GuidedRunView | null>(null);
 	const [activeTab, setActiveTab] = useState<TraceTab>("payload");
 	const [followTail, setFollowTail] = useState(true);
 	const sseAcRef = useRef<AbortController | null>(null);
@@ -79,8 +83,14 @@ export function RunExplorerPage() {
 			} else {
 				setAttempts([]);
 			}
-			const rcpts = await api.listReceipts(pid, sig).catch(() => []);
-			if (!sig.aborted) setReceipts(rcpts);
+			const [rcpts, gv] = await Promise.all([
+				api.listReceipts(pid, sig).catch(() => []),
+				api.getGuidedView(pid, run.run_id, sig).catch(() => null),
+			]);
+			if (!sig.aborted) {
+				setReceipts(rcpts);
+				setInspectedGuidedView(gv);
+			}
 		},
 		[pid, syncStoreIfMatching],
 	);
@@ -106,6 +116,7 @@ export function RunExplorerPage() {
 				setInspectedRun(null);
 				setInspectedEvents([]);
 				setAttempts([]);
+				setInspectedGuidedView(null);
 			}
 		};
 		void load().catch((err) => {
@@ -300,6 +311,12 @@ export function RunExplorerPage() {
 				</div>
 			</div>
 
+			{inspectedGuidedView?.document_scan_summary && (
+				<DocumentScanSummaryCard
+					summary={inspectedGuidedView.document_scan_summary}
+				/>
+			)}
+
 			{!inspectedRun ? (
 				<div className="card-subtle text-sm text-muted">
 					Select or start a Step 4 or Step 6 run to inspect its ledger.
@@ -467,6 +484,17 @@ export function RunExplorerPage() {
 										<strong>Elapsed Active Seconds:</strong>{" "}
 										{inspectedRun.elapsed_seconds}s
 									</div>
+									{inspectedGuidedView?.technical_drawer &&
+										Object.entries(inspectedGuidedView.technical_drawer)
+											.filter(
+												(entry): entry is [string, number] =>
+													typeof entry[1] === "number",
+											)
+											.map(([k, v]) => (
+												<div key={k}>
+													<strong>{k.replaceAll("_", " ")}:</strong> {v}
+												</div>
+											))}
 								</div>
 							)}
 						</div>

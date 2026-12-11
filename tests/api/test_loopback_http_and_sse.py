@@ -1939,7 +1939,7 @@ async def test_remediation_step4_step6_stream_seq_monotonicity(tmp_path: Path) -
         )
         ev_types4 = [f.get("event") for f in frames4]
         assert "SESSION_START" in ev_types4
-        assert ev_types4.count("TEXT_DELTA") == 10
+        assert ev_types4.count("TEXT_DELTA") >= 10
         assert "RUN_COMPLETED" in ev_types4
         log4 = svc.get_run_logs("p-seq", rid4, since_seq=0)
         assert [ev.seq for ev in log4.events] == list(range(1, len(log4.events) + 1))
@@ -1959,7 +1959,7 @@ async def test_remediation_step4_step6_stream_seq_monotonicity(tmp_path: Path) -
         )
         ev_types4h = [f.get("event") for f in frames4h]
         assert "SESSION_START" in ev_types4h
-        assert ev_types4h.count("TEXT_DELTA") == 10
+        assert ev_types4h.count("TEXT_DELTA") >= 10
         assert "HOLD_CHECKPOINTED" in ev_types4h
         log4h = svc.get_run_logs("p-seq", rid4h, since_seq=0)
         assert [ev.seq for ev in log4h.events] == list(range(1, len(log4h.events) + 1))

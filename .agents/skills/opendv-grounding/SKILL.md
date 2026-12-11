@@ -33,6 +33,7 @@ uv run opendv --json ontology spec --part glossary
 uv run opendv --json ontology spec --part packets
 uv run opendv --json ontology spec --part descriptions
 uv run opendv --json ontology spec --part containment
+uv run opendv --json ontology spec --part enrichment
 ```
 
 Key schemas returned in `schemas`:
@@ -40,18 +41,18 @@ Key schemas returned in `schemas`:
 - **`packets`:** `BootstrapDraftOutput`, `GlossaryBootstrapPacketBundle`, `RerankPacketBundle`, `RerankResultBundle`.
 - **`descriptions`:** `CatalogDescriptionBundle`, `SidecarMatchReport`.
 - **`containment`:** `ContainmentDiagnostics`, `PkContainmentOverlap`.
+- **`enrichment`:** `EnrichmentDeltaBatch`, `StructuredEnrichmentPacket`, `EnrichmentProjectionResult`, `DocumentBrowseResp`.
 
 ---
 
 ## Step 2: Profile Sources, Sidecar Dictionaries & Catalog Comments (`model profile`)
 
-Profile local files or databases (`sqlite`, `duckdb`, `parquet`, `csv`, `xlsx`, `databricks_uc`) using `--source <kind>:<uri>` or `--sources-file`. Pass repeatable `--sidecar` (`CSV`, `TSV`, `XLSX/XLSM <= 10 MiB` & `<= 50,000` cells, or strict GFM `Markdown`) and `--include-catalog-comments` to extract PII-stripped raw descriptions alongside single/composite PK/FK containment (`arity 2..4`):
+Profile local files or databases (`sqlite`, `duckdb`, `parquet`, `csv`, `xlsx`, `databricks_uc`) using `--source <kind>:<uri>` or `--sources-file`. Pass repeatable `--sidecar` (`CSV`, `TSV`, `XLSX/XLSM <= 10 MiB` & `<= 50,000` cells, or strict GFM `Markdown`); `include_catalog_comments=True` is enabled by default (`--no-include-catalog-comments` disables) to extract PII-stripped raw descriptions alongside single/composite PK/FK containment (`arity 2..4`):
 
 ```bash
 uv run opendv --json model profile \
   --sources-file manifest.json \
   --sidecar data_dictionary.xlsx \
-  --include-catalog-comments \
   --out profile_bundle.json
 ```
 
@@ -249,7 +250,7 @@ uv run opendv --json ontology project \
   --out graph_a.yaml
 ```
 
-For structured-anchored document enrichments from Step 4.1 (`enrichment_packets`), author an `EnrichmentDeltaBatch` JSON (`enrichment_deltas.json`) pairing additive `OntologyDelta` operations (`SetDescription`, `UpdateAttributeMetadata`, `UpdateRelationshipMetadata`, `AddConcept`, `AddRelationship`, `AddEnumeration`, `AddSourceCitation`, etc.) with `(doc_id, page_number, block_id, verbatim_quote)` `citation_proposals` from the retrieved blocks:
+For structured-anchored document enrichments from Step 4.1 (`enrichment_packets`, optionally steered with repeatable `--query-terms` or inspected via `opendv ontology docs --action sections|search|read` using `--doc` or `--ir`), author an `EnrichmentDeltaBatch` JSON (`enrichment_deltas.json`) pairing additive `OntologyDelta` operations (`SetDescription`, `UpdateAttributeMetadata`, `UpdateRelationshipMetadata`, `AddConcept`, `AddRelationship`, `AddEnumeration`, `AddSourceCitation`, etc.) with `(doc_id, page_number, block_id, verbatim_quote)` `citation_proposals` from the retrieved blocks:
 
 ```json
 {
@@ -275,7 +276,7 @@ For structured-anchored document enrichments from Step 4.1 (`enrichment_packets`
 }
 ```
 
-Then run `ontology project` with `--doc`, `--enrichment-deltas`, and `--steward-control structural|all|off` (`--grounding` is optional when `--enrichment-deltas` is supplied; `--doc` is required with `--enrichment-deltas`). The server verifies every citation via Gate `V4` (`_citation_verify.py`), risk-tiers deltas into `auto_staged_deltas` (`LOW_DESCRIPTIVE`) vs. `steward_review_deltas` (`HIGH_STRUCTURAL`), checks `EvolutionLockSpec`, and materializes `auto_staged_deltas` (or both buckets when `--steward-control off`):
+Then run `ontology project` with `--doc`, `--enrichment-deltas`, optional `--ontology-waivers <waivers.json>`, and `--steward-control structural|all|off` (`--grounding` is optional when `--enrichment-deltas` is supplied; `--doc` is required with `--enrichment-deltas`). The server verifies every citation via Gate `V4` (`_citation_verify.py`), enforces Gate-3 `ONT-AP-001..005`, risk-tiers deltas into `auto_staged_deltas` (`LOW_DESCRIPTIVE`) vs. `steward_review_deltas` (`HIGH_STRUCTURAL`), checks `EvolutionLockSpec`, and materializes `auto_staged_deltas` (or both buckets when `--steward-control off`):
 
 ```bash
 uv run opendv --json ontology project \
@@ -284,6 +285,7 @@ uv run opendv --json ontology project \
   --doc data/public_am/am_custody_and_voting_guide.pdf \
   --approved-scan-pages am_custody_and_voting_guide.pdf:4 \
   --enrichment-deltas enrichment_deltas.json \
+  --ontology-waivers waivers.json \
   --steward-control structural \
   --out graph_a.yaml
 ```

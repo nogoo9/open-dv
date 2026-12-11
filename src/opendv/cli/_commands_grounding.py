@@ -180,7 +180,20 @@ def _validate_ground_flags(
     emit_rerank_packets: Path | None,
     rerank_results: Path | None,
     doc: list[str] | None = None,
+    query_terms: list[str] | None = None,
 ) -> None:
+    if query_terms is not None:
+        if project is not None or emit_rerank_packets is not None or rerank_results is not None:
+            raise OpenDVError(
+                "--query-terms cannot be combined with "
+                "--project, --emit-rerank-packets, or --rerank-results.",
+                error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
+            )
+        if not query_terms or any(not t.strip() for t in query_terms):
+            raise OpenDVError(
+                "--query-terms cannot be blank.",
+                error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
+            )
     if doc is not None:
         if project is not None:
             raise OpenDVError(
@@ -330,6 +343,13 @@ def ontology_ground(
             help="Finalize Mode-1 grounding from RerankResultBundle JSON.",
         ),
     ] = None,
+    query_terms: Annotated[
+        list[str] | None,
+        typer.Option(
+            "--query-terms",
+            help="Repeatable Mode-1 search terms appended to document retrieval anchors.",
+        ),
+    ] = None,
     out: Annotated[
         Path | None,
         typer.Option("--out", help="Write GroundingResponse JSON to file."),
@@ -359,6 +379,7 @@ def ontology_ground(
                 emit_rerank_packets=emit_rerank_packets,
                 rerank_results=rerank_results,
                 doc=doc,
+                query_terms=query_terms,
             )
             parsed_approved = parse_approved_scan_pages(approved_scan_pages)
             if opts.api_url:
@@ -413,6 +434,7 @@ def ontology_ground(
                     rerank_results=rerank_bundle,
                     doc_paths=list(doc or ()),
                     approved_scan_pages=parsed_approved,
+                    extra_query_terms=list(query_terms or ()),
                 )
             )
             if emit_rerank_packets is not None and isinstance(res, RerankPacketBundle):
@@ -435,6 +457,7 @@ def ontology_ground(
             emit_rerank_packets=emit_rerank_packets,
             rerank_results=rerank_results,
             doc=doc,
+            query_terms=query_terms,
         )
         parsed_approved = parse_approved_scan_pages(approved_scan_pages)
         ground_req: GroundingRequest | None = None

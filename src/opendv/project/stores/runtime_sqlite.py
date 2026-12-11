@@ -31,6 +31,7 @@ from opendv.project.stores._runtime_queries import (
     row_to_run_state,
     tail_run_events_query,
     upsert_draft_preview_tx,
+    upsert_run_state_tx,
 )
 from opendv.project.stores._sqlite_ddl import (
     RUNTIME_DDL,
@@ -371,26 +372,7 @@ class SqliteRuntimeStore:
         with rw_transaction(
             self.db_path, stop_roots=self.stop_roots, init_ddl=RUNTIME_DDL, project_id=pid
         ) as conn:
-            conn.execute(
-                """
-                INSERT INTO run_state_records (
-                    project_id, run_id, record_kind, seq, attempt_id, payload_json, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?)
-                ON CONFLICT(project_id, run_id, record_kind, seq) DO UPDATE SET
-                    attempt_id = excluded.attempt_id,
-                    payload_json = excluded.payload_json,
-                    updated_at = excluded.updated_at
-                """,
-                (
-                    pid,
-                    record.run_id,
-                    record.record_kind,
-                    record.seq,
-                    record.attempt_id,
-                    record.payload_json,
-                    record.updated_at,
-                ),
-            )
+            upsert_run_state_tx(conn, pid, record)
 
     def get_run_state(
         self,

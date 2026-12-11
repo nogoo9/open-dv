@@ -16,8 +16,9 @@ from opendv.grounding.providers.fibo.loader import (
 )
 from opendv.grounding.providers.glossary.knowledge_source import GlossaryKnowledgeSource
 from opendv.grounding.structured.engine import ColumnGroundingEngine
+from opendv.grounding.unstructured import DocumentBlockIndex
 from opendv.models.diagnostics import ClarificationQuestion
-from opendv.models.enrichment import EnrichmentRetrievalMetrics, StewardControlLevel
+from opendv.models.enrichment import StewardControlLevel
 from opendv.models.errors import ErrorCode, OpenDVError
 from opendv.models.events import RunCheckpointRecord, RunStreamEvent
 from opendv.models.grounding import GroundingPolicy
@@ -31,6 +32,7 @@ from opendv.models.project import DiscoveryMode, ProjectSettingsSnapshot
 from opendv.models.project_spi import ProjectView
 from opendv.models.sources import SourceProfile, TableProfile
 from opendv.models.wire_dtos_discovery import ClientAdditiveOp, RunStateResp
+from opendv.models.wire_dtos_vault import DocumentScanPoolManifest
 from opendv.project.core.service import ProjectService
 from opendv.project.spi import RuntimeCoordinationStore
 from opendv.service._glossary_store import get_active_glossary, get_latest_pinned_glossary
@@ -44,21 +46,15 @@ from opendv.service._mcp_grounding_helpers import (
     supersede_prior_staged_candidates,
 )
 from opendv.service._mcp_receipt_helpers import mint_receipts_for_response
-from opendv.service._mcp_tool_helpers import (
-    CachedGroundingSnapshot,
-    compute_overlay_sha256,
-    resolve_doc_records_and_inputs,
-)
+from opendv.service._mcp_tool_helpers import CachedGroundingSnapshot, compute_overlay_sha256
 from opendv.service._mcp_tools import coord_propose_ontology_delta
-from opendv.service.workflows._discovery_progress import Step4RunMetrics, emit_discovery_progress
-from opendv.service.workflows._discovery_run_ctx import (
-    build_post_pin_projection_digest,
-    compute_profiles_fp,
+from opendv.service.workflows._discovery_progress import (
+    Step4RunMetrics,
+    emit_discovery_progress,
+    remaining_step4_budget,
+    step4_metrics_resume_scalars,
 )
-from opendv.service.workflows._doc_enrichment import (
-    retrieve_trimmed_enrichment_packets,
-    summarize_blind_spot_hints,
-)
+from opendv.service.workflows._discovery_run_ctx import compute_profiles_fp
 from opendv.service.workflows._glossary_bootstrap import (
     bootstrap_glossary_phase_a,
     build_bootstrap_packets,
@@ -72,7 +68,10 @@ from opendv.service.workflows._run_adapters import (
     load_latest_run_state,
     record_run_state,
 )
+from opendv.service.workflows._semantic_scan_helpers import extract_phase_a_doc_excerpts_by_cluster
+from opendv.service.workflows._semantic_scan_turn import collect_phase_b_doc_enrichment
 from opendv.sources.grounding_adapter import source_profiles_to_grounding_request
+from opendv.verifier._v6b_ontology_ap import classify_table_role_hint
 
 if TYPE_CHECKING:
     from opendv.service.mcp_broker import JobMcpBroker
@@ -106,6 +105,7 @@ def should_trigger_phase_a(
     project_service: ProjectService, project_id: str, settings_snapshot: ProjectSettingsSnapshot,
     profiles: Sequence[SourceProfile], catalog_bundles: Mapping[str, CatalogDescriptionBundle],
     overlaps: Sequence[PkContainmentOverlap], matcher: FiboPackQueryAdapter,
+    *, ontology: GraphAOntology | None = None,
 ) -> bool:
     """Determine whether Step 4 must enter Phase-A glossary bootstrap hold before Phase B."""
     latest_pin = get_active_glossary(project_service, project_id)
@@ -115,6 +115,8 @@ def should_trigger_phase_a(
                 "Imported glossary revision must be confirmed via glossary --action confirm.",
                 error_code=ErrorCode.ONT_EVO_CONTRACT_VIOLATION,
             )
+        return False
+    if ontology is not None and any(c.table_bindings for c in ontology.concepts):
         return False
     total_tables = sum(len(p.tables) for p in profiles)
     if total_tables == 0:
@@ -145,6 +147,8 @@ async def run_phase_a_bootstrap_hold(
     sink: ServiceRunEventSink, ckpt_store: ServiceRunCheckpointStore,
     running_state: RunStateResp, expected_lease_epoch: int | None = None,
     metrics: Step4RunMetrics | None = None, steward_control: StewardControlLevel = "structural",
+    scan_manifest: DocumentScanPoolManifest | None = None,
+    doc_block_index: DocumentBlockIndex | None = None,
 ) -> RunStateResp:
     """Execute Phase-A glossary bootstrap + zero-LLM preview and pause at HOLD_CHECKPOINTED."""
     eff_metrics = metrics if metrics is not None else Step4RunMetrics()
@@ -173,8 +177,18 @@ async def run_phase_a_bootstrap_hold(
         _emit_step4_event(sink, run_id, event_type, event_payload, seq=seq)
         return load_latest_run_state(runtime_store, project_id, run_id)
 
+    excerpts_by_cluster = (
+        extract_phase_a_doc_excerpts_by_cluster(scan_manifest, doc_block_index)
+        if scan_manifest is not None and doc_block_index is not None
+        else None
+    )
+    hints_by_table = {
+        t.table_id: classify_table_role_hint(t, overlaps) for t in table_profiles
+    }
     packets = build_bootstrap_packets(
-        table_profiles, catalog_metadata=catalog_bundles, containment_overlaps=overlaps
+        table_profiles, catalog_metadata=catalog_bundles, containment_overlaps=overlaps,
+        doc_excerpts_by_cluster=excerpts_by_cluster,
+        table_role_hints_by_table=hints_by_table,
     )
     _prog(sink, run_id, eff_metrics, "phase_a_glossary",
           f"Drafting domain glossary across {len(packets.shards)} table groups",
@@ -196,6 +210,7 @@ async def run_phase_a_bootstrap_hold(
             resume_payload={
                 "phase": "phase_a_bootstrap", "discovery_mode": eff_mode,
                 "wave_id": eff_wave_id, "steward_control": steward_control,
+                **step4_metrics_resume_scalars(eff_metrics),
             },
             event_payload={"status": "UNCERTIFIED_DRAFT", "phase": "phase_a_bootstrap"},
         )
@@ -222,6 +237,7 @@ async def run_phase_a_bootstrap_hold(
         resume_payload={
             "phase": "glossary_approval", "draft_sha256": draft_sha,
             "discovery_mode": eff_mode, "wave_id": eff_wave_id, "steward_control": steward_control,
+            **step4_metrics_resume_scalars(eff_metrics),
         },
         event_payload={
             "pending_questions": [hold_q.model_dump(mode="json")],
@@ -241,6 +257,7 @@ async def run_phase_b_grounding_snapshot(
     answers: Mapping[str, str] | None, checkpoint: RunCheckpointRecord | None,
     sink: ServiceRunEventSink, ckpt_store: ServiceRunCheckpointStore, broker: JobMcpBroker,
     expected_lease_epoch: int | None = None, metrics: Step4RunMetrics | None = None,
+    scan_manifest: DocumentScanPoolManifest | None = None,
 ) -> tuple[str | None, str, str, list[ClarificationQuestion]]:
     """Run single post-pin ground_columns_orchestrated() pass, cache snapshot, and stage agy ops."""
     if not table_profiles:
@@ -289,11 +306,16 @@ async def run_phase_b_grounding_snapshot(
                 ),
                 "completed_batch_ids": done_ids, "discovery_mode": eff_mode,
                 "wave_id": eff_wave_id, "steward_control": broker.context.steward_control,
+                **step4_metrics_resume_scalars(
+                    eff_metrics,
+                    doc_browse_calls_used=getattr(broker.context, "doc_browse_calls_used", 0),
+                ),
             },
         ))
 
     raw_resp = await ground_columns_orchestrated(
-        req, source=overlay, harness=harness, budget=budget, prior_batch_results=prior_batches,
+        req, source=overlay, harness=harness, budget=remaining_step4_budget(budget, eff_metrics),
+        prior_batch_results=prior_batches,
         checkpoint_fn=_ckpt_fn, checkpoint_on_budget_exhausted=True, event_sink=sink,
         run_id=run_id, metrics=eff_metrics,
     )
@@ -306,12 +328,15 @@ async def run_phase_b_grounding_snapshot(
         allow_receipts=base_src.metadata.origin_kind == "reference_standard",
         wave_id=eff_wave_id, expected_lease_epoch=expected_lease_epoch,
     )
+    active_labels = resolve_active_glossary_labels(project_service, project_id, base_src)
     proj_res = project_grounding_to_deltas(
         updated_resp, table_profiles=table_profiles, existing_ontology=ontology,
         table_id_map=table_id_map, receipts_by_id=receipts_by_id, evolution_locks=locks,
         containment_overlaps=overlaps,
         answered_question_ids=frozenset(answers.keys()) if answers else frozenset(),
         steward_answers=answers,
+        catalog_metadata=catalog_bundles,
+        active_glossary_labels=active_labels,
     )
     for idx, tbl in enumerate(table_profiles, start=1):
         _prog(sink, run_id, eff_metrics, "phase_b_grounding",
@@ -353,20 +378,26 @@ async def run_phase_b_grounding_snapshot(
     if proj_res.tentative_deltas:
         stage_tentative_candidate_groups(bc, proj_res.tentative_deltas)
 
-    _, t_docs, _, enr_inputs = resolve_doc_records_and_inputs(bc)
-    hints: list[dict[str, Any]] = []
-    ret_m = EnrichmentRetrievalMetrics()
-    if t_docs:
-        pkts, ret_m, blk_idx = retrieve_trimmed_enrichment_packets(
-            enr_inputs, source_profiles=profiles, catalog_metadata=catalog_bundles,
-            containment_overlaps=overlaps, grounding_response=updated_resp,
-            existing_ontology=ontology,
-            active_glossary_labels=resolve_active_glossary_labels(
-                project_service, project_id, base_src
-            ),
-            cache=bc._doc_block_index_cache,
-        )
-        bc.doc_block_index, hints = blk_idx, summarize_blind_spot_hints(pkts)
+    digest = collect_phase_b_doc_enrichment(
+        bc=bc,
+        sink=sink,
+        project_service=project_service,
+        project_id=project_id,
+        run_id=run_id,
+        profiles=profiles,
+        table_profiles=table_profiles,
+        catalog_bundles=catalog_bundles,
+        overlaps=overlaps,
+        grounding_response=updated_resp,
+        ontology=ontology,
+        base_src=base_src,
+        held_table_ids=proj_res.held_table_ids,
+        suggested_deltas=proj_res.suggested_deltas,
+        clarification_questions=proj_res.clarification_questions,
+        latest_pin=latest_pin,
+        scan_manifest=scan_manifest,
+        eff_metrics=eff_metrics,
+    )
     decs = proj_res.ap12_decisions
     _emit_step4_event(sink, run_id, "TOOL_RESULT", {
         "tool_name": "phase_b_grounding_snapshot", "ok": True,
@@ -376,18 +407,8 @@ async def run_phase_b_grounding_snapshot(
         ),
         "tentative_r8_count": len(proj_res.tentative_deltas), "ap12_decisions": decs,
     })
-    _emit_step4_event(sink, run_id, "STAGE_UPDATE", {
-        "phase": "phase_b_doc_enrichment",
-        "enrichment_retrieval_metrics": ret_m.model_dump(mode="json"),
-    })
     return (
-        build_post_pin_projection_digest(
-            pinned_glossary=latest_pin, suggested_deltas=proj_res.suggested_deltas,
-            clarification_questions=proj_res.clarification_questions,
-            pack_id=base_src.metadata.source_id, pack_sha256=base_src.metadata.sha256,
-            held_table_ids=proj_res.held_table_ids, table_profiles=table_profiles,
-            blind_spot_hints=hints,
-        ),
+        digest,
         base_src.metadata.source_id, base_src.metadata.sha256,
         list(proj_res.clarification_questions),
     )

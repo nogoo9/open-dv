@@ -13,7 +13,6 @@ from opendv.models.enrichment import EnrichmentRiskTier
 from opendv.models.errors import ErrorCode, OpenDVError
 from opendv.models.grounding_ext import GlossaryPatchOp
 from opendv.models.ontology import ExternalMapping
-from opendv.models.project_spi import ArtifactKind
 from opendv.models.wire_dtos_visibility import (
     ColumnAccountabilityResp,
     ConceptAttrSpec,
@@ -36,7 +35,7 @@ from opendv.service.workflows._glossary_approval import (
     dump_glossary_yaml,
 )
 from opendv.service.workflows._run_adapters import validate_project_id_or_error
-from opendv.service.workflows._staged_merge import active_payloads, dedupe_models
+from opendv.service.workflows._staged_merge import dedupe_models
 from opendv.service.workflows._visibility_accountability import (
     get_ontology_accountability as _get_ontology_accountability,
 )
@@ -54,10 +53,16 @@ from opendv.service.workflows._visibility_ontology_enums import (
     staged_enum_to_summary,
 )
 from opendv.service.workflows._visibility_ontology_enums import (
+    cand_risk_map as _cand_risk_map,
+)
+from opendv.service.workflows._visibility_ontology_enums import (
     committed_rels_for_uri as _committed_rels_for_uri,
 )
 from opendv.service.workflows._visibility_ontology_enums import (
     concept_rel_counts as _concept_rel_counts,
+)
+from opendv.service.workflows._visibility_ontology_enums import (
+    doc_cits_list as _doc_cits,
 )
 from opendv.service.workflows._visibility_ontology_staged import (
     StagedConceptAggregate,
@@ -73,17 +78,6 @@ from opendv.service.workflows._visibility_ontology_staged import (
     to_attr_spec,
     to_binding_spec,
 )
-
-
-def _doc_cits(raw: Any) -> list[DocumentCitationRef]:
-    return [DocumentCitationRef.model_validate(c) for c in (raw or ()) if isinstance(c, Mapping)]
-
-
-def _cand_risk_map(project_service: ProjectService, project_id: str) -> dict[str, str]:
-    return {
-        str(p.get("candidate_id") or ""): str(p.get("risk_tier") or "")
-        for p in active_payloads(project_service, project_id, ArtifactKind.STAGED_CANDIDATE)
-    }
 
 
 def _with_staged_risk(
@@ -516,4 +510,5 @@ def get_ontology_concept_detail(
         mcp_evidence=mcp_ev,
         review_flags=list(agg.review_flags) if agg else [],
         tentative_items=list(agg.tentative_items) if agg else [],
+        contradictions=list(agg.contradictions) if agg else [],
     )

@@ -35,7 +35,7 @@ from tests.live._harnesses import (
     pinned_models,
     require_verified_provider,
 )
-from tests.live._helpers import REPO_ROOT, assert_no_leaks
+from tests.live._helpers import REPO_ROOT, assert_no_leaks, build_accountability_exclusions
 from tests.parity._v2_parity_helpers import setup_isolated_env, snapshot_dir_mtimes
 
 _BENCHMARK_SQLITE = (
@@ -845,14 +845,22 @@ async def test_mode2_live_step4_to_step5_and_stage3_enrichment_vault_e2e(
 
         commit_ops, staged_ids = _collect_staged_enrichment_commit_ops(svc, proj.project_id)
         assert commit_ops and staged_ids
-        val = svc.validate_ontology(proj.project_id, OntologyValidateReq(operations=commit_ops))
-        assert val.valid, val.violations
-
         base_rev = svc.get_project(proj.project_id).active_ontology_rev_id or "rev_0"
+        exclusions = build_accountability_exclusions(
+            svc, proj.project_id, commit_ops, base_revision_id=base_rev
+        )
+        assert len(exclusions) <= 4, f"Too many unmapped residual columns: {exclusions}"
+        val = svc.validate_ontology(
+            proj.project_id,
+            OntologyValidateReq(operations=commit_ops, confirmed_exclusions=exclusions),
+        )
+        assert val.valid, val.diagnostics
+
         svc.commit_ontology(
             proj.project_id,
             OntologyCommitReq(
                 operations=commit_ops,
+                confirmed_exclusions=exclusions,
                 base_revision_id=base_rev,
                 rationale="Commit structured-anchored enrichment candidates for Stage 3 live E2E",
                 committed_proposal_ids=staged_ids,

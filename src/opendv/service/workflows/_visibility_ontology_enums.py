@@ -9,9 +9,11 @@ from typing import Any, Literal
 
 import yaml
 
+from opendv.models.diagnostics import DocumentCitationRef
 from opendv.models.ontology import ExternalMapping
 from opendv.models.ontology_deltas import AddEnumeration, AddEnumerationCode
 from opendv.models.project import StagedCandidateSpec
+from opendv.models.project_spi import ArtifactKind
 from opendv.models.wire_dtos_visibility import (
     ConceptRelSpec,
     FreshnessEnvelope,
@@ -21,6 +23,8 @@ from opendv.models.wire_dtos_visibility import (
     TableBindingSpec,
     TentativeConceptItem,
 )
+from opendv.project.core.service import ProjectService
+from opendv.service.workflows._staged_merge import active_payloads
 from opendv.service.workflows._visibility_freshness import (
     derive_concept_cluster,
     derive_source_origin,
@@ -341,13 +345,28 @@ def is_concept_locked_uri(name: str, uri: str, locked_hubs: set[str]) -> bool:
     )
 
 
+def doc_cits_list(raw: Any) -> list[DocumentCitationRef]:
+    """Parse raw citation list dictionaries into validated DocumentCitationRefs."""
+    return [DocumentCitationRef.model_validate(c) for c in (raw or ()) if isinstance(c, Mapping)]
+
+
+def cand_risk_map(project_service: ProjectService, project_id: str) -> dict[str, str]:
+    """Return active STAGED_CANDIDATE risk_tier mapping keyed by candidate_id."""
+    return {
+        str(p.get("candidate_id") or ""): str(p.get("risk_tier") or "")
+        for p in active_payloads(project_service, project_id, ArtifactKind.STAGED_CANDIDATE)
+    }
+
+
 __all__ = [
     "StagedEnumAggregate",
     "attach_tentative_candidate",
     "build_staged_enum_detail",
+    "cand_risk_map",
     "committed_rels_for_uri",
     "concept_rel_counts",
     "derive_grounding_source_from_parts",
+    "doc_cits_list",
     "index_staged_enumerations",
     "is_concept_locked_uri",
     "merge_staged_ops_deduped",

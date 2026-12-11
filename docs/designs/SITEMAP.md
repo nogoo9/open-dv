@@ -11,7 +11,7 @@
 - [`ARCHITECTURE.md`](../ARCHITECTURE.md) - Living DAG, 4-Stage/Steps 1-7, SQLite stores, surfaces.
 - [`AGENTS.md`](../../AGENTS.md) · [`CLAUDE.md`](../../CLAUDE.md) · [`DESIGN.md`](../../DESIGN.md) - 15 DV 2.0 invariants, agent entrypoint, AA tokens.
 - Components: [`parsing`](../components/parsing/README.md) · [`grounding`](../components/grounding/README.md) · [`modeling`](../components/modeling/README.md) · [`project`](../components/project/README.md)
-- [`16-cli-reference.md`](../16-cli-reference.md) (97 subcommands / 14 entries) · [`29`](../29-discovery-grounding-and-evolution-scenarios.md)-[`32`](../32-v2-user-experience-and-scenario-guide.md) (V2 guides)
+- [`16-cli-reference.md`](../16-cli-reference.md) (100 subcommands / 14 entries) · [`29`](../29-discovery-grounding-and-evolution-scenarios.md)-[`32`](../32-v2-user-experience-and-scenario-guide.md) (V2 guides)
 
 ## 1B. Historical Feature Design Records
 
@@ -25,6 +25,7 @@
 - [Parsing Engine](unstructured-parsing-engine.md) (v2.0.0) - liteparse/DOCX/MD parser, opendv parse.
 - [Unstructured Step 4](unstructured-ontology-grounding-and-step4-unification.md) (Impl) - Doc grounding, Step-4 MCP.
 - [Structured-Anchored Enrichment](structured-anchored-unstructured-enrichment.md) (Status: Implemented) - Cluster-anchored 3-channel block retrieval, unified Gate V4, `--steward-control`, `_compact_ont()`.
+- [Generalize Unstructured Enrichment](generalize-unstructured-document-enrichment.md) (Implemented) - Domain-neutral "document_scan", soft pooling, Mode-1 docs CLI, metadata & ONT-AP enforcement.
 - [Project State](project-state-component.md) (Impl) - Split SQLite, wave seal, 23 kinds, .opendv.zip.
 - [App E2E Redesign](app-e2e-experience-redesign.md) (Impl) - 4-Stage Workbench, Project Hub, /guide.
 - [Website & Video](educational-website-and-dual-video-redesign.md) (Impl) - Bun/React SSG, 3-wave diagrams, video.

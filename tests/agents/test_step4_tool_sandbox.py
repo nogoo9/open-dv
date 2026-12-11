@@ -512,8 +512,8 @@ async def test_uat_v25_agt_04_sdk_runner_fail_closed_tool_scoping_and_tokens() -
         role_kind="coord",
         prompt="Coordinate discovery",
     )
-    assert len(select_sdk_tools(step4_req)) == 7
-    assert "ground_documents" in {t["name"] for t in select_sdk_tools(step4_req)}
+    assert len(select_sdk_tools(step4_req)) == 8
+    assert {"ground_documents", "browse_documents"} <= {t["name"] for t in select_sdk_tools(step4_req)}
     res_step4 = await claude_runner.run_turn(
         step4_req,
         scout_dispatcher=dispatcher,

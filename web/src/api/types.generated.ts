@@ -3568,6 +3568,51 @@ export interface components {
             recommended_fix: string;
         };
         /**
+         * ContradictionProvenance
+         * @description Server-verified schema-vs.-prose contradiction provenance record.
+         */
+        ContradictionProvenance: {
+            /**
+             * Check Id
+             * @description Deterministic contradiction check ID.
+             * @enum {string}
+             */
+            check_id: "ENUM_DOMAIN_MISMATCH" | "BK_UNIQUENESS_OR_LOCK" | "POPULATED_COL_DEPRECATION" | "KEYLESS_VALUE_OBJECT_SPLIT" | "PII_DISMISSAL";
+            /** @description Optional verified document citation backing the prose claim. */
+            citation?: components["schemas"]["DocumentCitationRef"] | null;
+            /**
+             * Column Name
+             * @description Profiled column name involved when column-scoped.
+             */
+            column_name?: string | null;
+            /**
+             * Disposition
+             * @description Server governance disposition for the contradicted claim.
+             * @enum {string}
+             */
+            disposition: "STAGED_HIGH_STRUCTURAL" | "REJECTED";
+            /**
+             * Op Index
+             * @description Optional 0-based op index correlating provenance to a batch claim.
+             */
+            op_index?: number | null;
+            /**
+             * Prose Claim
+             * @description Contradictory claim or excerpt from proposed delta/docs.
+             */
+            prose_claim: string;
+            /**
+             * Schema Fact
+             * @description Deterministic structured profile or lock fact.
+             */
+            schema_fact: string;
+            /**
+             * Table Id
+             * @description Profiled table identifier involved.
+             */
+            table_id: string;
+        };
+        /**
          * DecimalType
          * @description Fixed-precision decimal logical type.
          */
@@ -3804,6 +3849,55 @@ export interface components {
             steward_summary: string;
             /** Surface Form */
             surface_form: string;
+        };
+        /**
+         * DocumentScanPoolSummary
+         * @description Read-only projection of DocumentScanPoolManifest surfaced on GuidedRunView.
+         */
+        DocumentScanPoolSummary: {
+            /** Decoded Guesses */
+            decoded_guesses?: components["schemas"]["DocumentScanTableDecode"][];
+            /** Gating Counts */
+            gating_counts?: {
+                [key: string]: number;
+            };
+            /** Global Policy Sections */
+            global_policy_sections?: string[];
+            /** Table Doc Groups */
+            table_doc_groups?: {
+                [key: string]: string[];
+            };
+        };
+        /**
+         * DocumentScanTableDecode
+         * @description Per-table semantic guess decoded during the Stage-2 `document_scan` phase.
+         */
+        DocumentScanTableDecode: {
+            /**
+             * Confidence
+             * @description Estimated confidence score in [0.0, 1.0].
+             */
+            confidence: number;
+            /**
+             * Cross Cutting Topics
+             * @description Cross-cutting policy or shared domain topics linked to this table.
+             */
+            cross_cutting_topics?: string[];
+            /**
+             * Plain English Meaning
+             * @description Concise plain-English domain meaning inferred for the table.
+             */
+            plain_english_meaning: string;
+            /**
+             * Query Terms
+             * @description Sanitized search query terms expanded from schema and document scan.
+             */
+            query_terms?: string[];
+            /**
+             * Table Id
+             * @description Profiled source table identifier.
+             */
+            table_id: string;
         };
         /**
          * DocumentTableGroundingResult
@@ -4149,6 +4243,12 @@ export interface components {
          */
         EnrichmentRetrievalMetrics: {
             /**
+             * Abbreviations Mined Count
+             * @description Unique corpus abbreviation pairs mined during indexing.
+             * @default 0
+             */
+            abbreviations_mined_count: number;
+            /**
              * Blocks Dropped Pii
              * @description Blocks dropped due to PII/redacted-placeholder overlap.
              * @default 0
@@ -4167,17 +4267,64 @@ export interface components {
              */
             blocks_scanned: number;
             /**
+             * Blocks Shrunk Pii
+             * @description Blocks segmented cleanly around PII/attribution spans without full drop.
+             * @default 0
+             */
+            blocks_shrunk_pii: number;
+            /**
+             * Blocks Stripped Boilerplate
+             * @description Repeating PDF header/footer/page-number blocks suppressed during indexing.
+             * @default 0
+             */
+            blocks_stripped_boilerplate: number;
+            /**
+             * Blocks Trimmed Budget
+             * @description Blocks omitted after priority-tiered packet budget trimming.
+             * @default 0
+             */
+            blocks_trimmed_budget: number;
+            /**
+             * Control Chars Scrubbed
+             * @description Benign zero-width or control characters stripped during egress sanitization.
+             * @default 0
+             */
+            control_chars_scrubbed: number;
+            /**
              * Docs Indexed
              * @description Documents indexed during retrieval.
              * @default 0
              */
             docs_indexed: number;
             /**
+             * Ocr Pages Approved Missing Receipt
+             * @description Approved scan pages missing an OCR receipt artifact.
+             * @default 0
+             */
+            ocr_pages_approved_missing_receipt: number;
+            /**
+             * Ocr Pages Hydrated
+             * @description Approved OCR pages hydrated onto document blocks.
+             * @default 0
+             */
+            ocr_pages_hydrated: number;
+            /**
              * Pages Skipped Unapproved Scan
              * @description Scanned pages excluded because they were not in approved_scan_pages.
              * @default 0
              */
             pages_skipped_unapproved_scan: number;
+            /**
+             * Windows Synthesized
+             * @description Topical windows synthesized for heading-less document blocks.
+             * @default 0
+             */
+            windows_synthesized: number;
+            /**
+             * Zero Match Clusters
+             * @description Cluster IDs that matched zero document blocks.
+             */
+            zero_match_clusters?: string[];
         };
         /**
          * EntityColumnSpec
@@ -4835,6 +4982,8 @@ export interface components {
          * @description Top-level response returned by the column/document grounding engine/service.
          */
         GroundingResponse: {
+            /** Cross Cutting Blocks */
+            cross_cutting_blocks?: components["schemas"]["RetrievedDocumentBlock"][];
             /** Documents */
             documents?: components["schemas"]["DocumentGroundingResult"][];
             /** Engine Version */
@@ -4964,6 +5113,7 @@ export interface components {
         GuidedRunView: {
             /** Decision Cards */
             decision_cards: components["schemas"]["GuidedDecisionCard"][];
+            document_scan_summary?: components["schemas"]["DocumentScanPoolSummary"] | null;
             /** Entities */
             entities?: components["schemas"]["GuidedEntityCardSpec"][];
             /** Explainers */
@@ -5910,6 +6060,8 @@ export interface components {
              * @default 0
              */
             code_count: number;
+            /** Contradictions */
+            contradictions?: components["schemas"]["ContradictionProvenance"][];
             /** Description */
             description: string;
             /** Document Citations */
@@ -5937,7 +6089,7 @@ export interface components {
             /** Relationships */
             relationships?: components["schemas"]["ConceptRelSpec"][];
             /** Review Flags */
-            review_flags?: ("UNMATCHED_INLINE_ATTRIBUTE" | "AMBIGUOUS_TABLE_MATCH")[];
+            review_flags?: ("UNMATCHED_INLINE_ATTRIBUTE" | "AMBIGUOUS_TABLE_MATCH" | "PROSE_SCHEMA_CONTRADICTION")[];
             /** Scoped Yaml */
             scoped_yaml: string;
             /** Staged Ops */
@@ -6011,7 +6163,7 @@ export interface components {
             /** Rel Count */
             rel_count: number;
             /** Review Flags */
-            review_flags?: ("UNMATCHED_INLINE_ATTRIBUTE" | "AMBIGUOUS_TABLE_MATCH")[];
+            review_flags?: ("UNMATCHED_INLINE_ATTRIBUTE" | "AMBIGUOUS_TABLE_MATCH" | "PROSE_SCHEMA_CONTRADICTION")[];
             /** Risk Tier */
             risk_tier?: ("LOW_DESCRIPTIVE" | "HIGH_STRUCTURAL") | null;
             /**
@@ -7539,6 +7691,11 @@ export interface components {
              */
             matched_anchors?: string[];
             /**
+             * Matched Channels
+             * @description Retrieval channels that contributed to matching this block.
+             */
+            matched_channels?: string[];
+            /**
              * Page Content Sha256
              * @description SHA-256 digest of the canonical normalized page text.
              */
@@ -7548,6 +7705,11 @@ export interface components {
              * @description 1-based page number.
              */
             page_number: number;
+            /**
+             * Pool Source
+             * @description Pooling channel that supplied this block.
+             */
+            pool_source?: ("direct_pool" | "cross_cutting_policy" | "lexical_fallback") | null;
             /**
              * Raw Char End
              * @description Optional canonical exclusive end character offset on the normalized page.
@@ -7563,6 +7725,12 @@ export interface components {
              * @description Ranked retrieval score.
              */
             score: number;
+            /**
+             * Span Modified By Pii Shrink
+             * @description True when PII/attribution prefix stripping modified block text.
+             * @default false
+             */
+            span_modified_by_pii_shrink: boolean;
             /**
              * Text Sanitized
              * @description Untrusted-text-sanitized block content for prompt egress.
@@ -8078,7 +8246,7 @@ export interface components {
         SourceAttachReq: {
             /**
              * Include Catalog Comments
-             * @default false
+             * @default true
              */
             include_catalog_comments: boolean;
             /** Kind */
@@ -8408,6 +8576,8 @@ export interface components {
             concept_name: string;
             /** Concept Uri */
             concept_uri: string;
+            /** Contradictions */
+            contradictions?: components["schemas"]["ContradictionProvenance"][];
             /** External Mappings */
             external_mappings?: components["schemas"]["ExternalMapping-Output"][];
             /**
@@ -8436,7 +8606,7 @@ export interface components {
              */
             requires_confirmation: boolean;
             /** Review Flags */
-            review_flags?: ("UNMATCHED_INLINE_ATTRIBUTE" | "AMBIGUOUS_TABLE_MATCH")[];
+            review_flags?: ("UNMATCHED_INLINE_ATTRIBUTE" | "AMBIGUOUS_TABLE_MATCH" | "PROSE_SCHEMA_CONTRADICTION")[];
             /**
              * Risk Tier
              * @default LOW_DESCRIPTIVE
@@ -8598,6 +8768,11 @@ export interface components {
              * @description Target table cluster identifier.
              */
             cluster_id: string;
+            /**
+             * Cross Cutting Block Ids
+             * @description Block IDs hoisted into shared GroundingResponse.cross_cutting_blocks.
+             */
+            cross_cutting_block_ids?: string[];
             /** @description Retrieval and privacy/OCR gating telemetry counters. */
             metrics?: components["schemas"]["EnrichmentRetrievalMetrics"];
         };

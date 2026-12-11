@@ -32,7 +32,7 @@ from opendv.service.parsing_svc import ParsingService
 from opendv.service.workflows._discovery_wave_ops import load_doc_map_for_source
 from opendv.service.workflows._doc_enrichment import EnrichmentDocInput
 from opendv.service.workflows._doc_enrichment_verify import check_op_no_leaks
-from opendv.service.workflows._ocr_hydration import hydrate_ir_from_project_receipts
+from opendv.service.workflows._ocr_hydration import hydrate_ir_with_receipts_digest
 from opendv.service.workflows._ontology_grounding import (
     GROUNDING_MIN_CONFIDENCE,
     map_op_citations,
@@ -205,8 +205,10 @@ def derive_batch_grounding_paths(
             )
         elif ot == "AddTableBinding" and cu:
             _rec_tb(cu, op.binding)
+            concept_paths[cu] = _max_gpath(concept_paths.get(cu), "PATH_B1")
         elif ot in ("AddSourceCitation", "AddMcpEvidence") and cu:
             cited_concepts.add(cu)
+            concept_paths[cu] = _max_gpath(concept_paths.get(cu), "PATH_B1")
 
     if base_ontology is not None:
         for c in base_ontology.concepts:
@@ -222,7 +224,9 @@ def derive_batch_grounding_paths(
             enum_paths[en.enum_uri] = "PATH_B1" if en.source_table_bindings else "PATH_B2"
 
     for cand in existing_staged:
-        if cand.status in ("PROMOTED", "DISMISSED") or cand.requires_confirmation:
+        if cand.status in ("PROMOTED", "DISMISSED") or (
+            cand.requires_confirmation and cand.tentative_match is not None
+        ):
             continue
         cu = cand.concept_uri
         if cand.op_type == "AddConcept" or any(o.op_type == "AddConcept" for o in cand.staged_ops):
@@ -403,7 +407,7 @@ def load_doc_ir_for_ctx(
             cached_ir = psvc.parse_document(
                 blob, options=None, sink_class="LOCAL_HUMAN_IO", redaction="off"
             )
-    cached_ir = hydrate_ir_from_project_receipts(
+    cached_ir, ocr_digest = hydrate_ir_with_receipts_digest(
         ctx.project_service,
         ctx.project_id,
         cached_ir,
@@ -414,6 +418,7 @@ def load_doc_ir_for_ctx(
     if dmap is not None:
         ctx.parsed_irs[dmap.doc_id] = cached_ir
     ctx.parsed_irs[sid] = cached_ir
+    ctx._ocr_digest_by_doc[sid] = ocr_digest
     return cached_ir
 
 
@@ -478,6 +483,7 @@ def resolve_doc_records_and_inputs(
                     binary_sha256=cached_ir.provenance.binary_sha256,
                     parsed_ir=cached_ir,
                     approved_scan_pages=tuple(approved),
+                    ocr_receipts_sha256=ctx._ocr_digest_by_doc.get(sid, ""),
                 )
             )
     return view, target_docs, doc_inputs, enr_inputs

@@ -104,7 +104,7 @@ Statelessly profile sources, compute PK containment, and survey modeling hints.
 | `--max-questions` | `integer` | no | `5` | Max clarification survey questions (0 returns all remaining). |
 | `--questions-offset` | `integer` | no | `0` | Zero-based pagination offset for questions. |
 | `--sidecar` | `string` | no | — | Repeatable CSV/XLSX/Markdown data-dictionary sidecar path. |
-| `--include-catalog-comments` | `boolean` | no | `False` | Extract table/column comments from catalog or DDL metadata. |
+| `--include-catalog-comments` | `boolean` | no | `True` | Extract table/column comments from catalog or DDL metadata. |
 | `--out` | `path` | no | — | Write ProfileBundle JSON to file. |
 
 ### `opendv model run`
@@ -248,6 +248,50 @@ Send live pause, hint, or raise-budget control signal to a Step 4 run.
 | `--extra-tokens` | `integer` | no | — |  |
 | `--extra-timeout` | `integer` | no | — |  |
 
+### `opendv ontology docs read`
+
+Read bounded PII-safe blocks from a document section with Gate V4 citations.
+
+- **Execution:** Local / In-process
+
+| Option | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `--section` | `string` | yes | — | Section key returned by `opendv ontology docs sections`. |
+| `--doc` | `path` | no | — | Local document path (.pdf, .docx, .md, .txt). |
+| `--ir` | `path` | no | — | Cached ParsedDocumentIR JSON from `opendv parse extract`. |
+| `--approved-scan-pages` | `string` | no | — | Approved scanned pages ('<p1,p2>' or '<doc>:<p1,p2>'). |
+| `--limit` | `integer` | no | `16` | Maximum number of section blocks to return. |
+| `--cursor` | `string` | no | — | Zero-based offset cursor string (e.g., '0', '16'). |
+
+### `opendv ontology docs search`
+
+Search sanitized document blocks locally with Gate V4 span provenance.
+
+- **Execution:** Local / In-process
+
+| Option | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `--query` | `string` | yes | — | Plain-English search query across document blocks. |
+| `--doc` | `path` | no | — | Local document path (.pdf, .docx, .md, .txt). |
+| `--ir` | `path` | no | — | Cached ParsedDocumentIR JSON from `opendv parse extract`. |
+| `--approved-scan-pages` | `string` | no | — | Approved scanned pages ('<p1,p2>' or '<doc>:<p1,p2>'). |
+| `--limit` | `integer` | no | `8` | Maximum number of matching blocks to return. |
+| `--cursor` | `string` | no | — | Zero-based offset cursor string (e.g., '0', '8'). |
+
+### `opendv ontology docs sections`
+
+List PII-safe document sections from a local file or ParsedDocumentIR JSON.
+
+- **Execution:** Local / In-process
+
+| Option | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `--doc` | `path` | no | — | Local document path (.pdf, .docx, .md, .txt). |
+| `--ir` | `path` | no | — | Cached ParsedDocumentIR JSON from `opendv parse extract`. |
+| `--approved-scan-pages` | `string` | no | — | Approved scanned pages ('<p1,p2>' or '<doc>:<p1,p2>'). |
+| `--limit` | `integer` | no | `25` | Maximum number of sections to return. |
+| `--cursor` | `string` | no | — | Zero-based offset cursor string (e.g., '0', '25'). |
+
 ### `opendv ontology export`
 
 Export active Graph A ontology (optionally including staged candidates).
@@ -327,6 +371,7 @@ Ground table columns or unstructured documents against FIBO Pack v2 or a YAML gl
 | `--approved-scan-pages` | `string` | no | — | Repeatable approved scanned pages '<doc_id_or_filename>:<p1,p2>'. |
 | `--emit-rerank-packets` | `path` | no | — | Emit packed MultiTableRerankBatch JSON and exit without LLM calls. |
 | `--rerank-results` | `path` | no | — | Finalize Mode-1 grounding from RerankResultBundle JSON. |
+| `--query-terms` | `string` | no | — | Repeatable Mode-1 search terms appended to document retrieval anchors. |
 | `--out` | `path` | no | — | Write GroundingResponse JSON to file. |
 
 ### `opendv ontology project`
@@ -346,17 +391,18 @@ Statelessly project GroundingResponse / EnrichmentDeltaBatch to GraphAOntology Y
 | `--approved-scan-pages` | `string` | no | — | Repeatable approved scanned pages '<doc_id_or_filename>:<p1,p2>'. |
 | `--enrichment-deltas` | `path` | no | — | Path to EnrichmentDeltaBatch JSON file. |
 | `--steward-control` | `string` | no | `structural` | Steward control level: structural, all, or off. |
+| `--ontology-waivers` | `path` | no | — | YAML/JSON OntologyWaiverSpec mapping ({waivers: [...]}). |
 | `--out` | `path` | no | — | Write projected GraphAOntology YAML to file. |
 
 ### `opendv ontology spec`
 
-Emit Layer-1 glossary, work-packet, description, and containment JSON schemas.
+Emit Layer-1 glossary, work-packet, description, containment, and enrichment schemas.
 
 - **Execution:** Local / In-process
 
 | Option | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
-| `--part` | `string` | no | `all` | Spec subset: all, glossary, packets, descriptions, or containment. |
+| `--part` | `string` | no | `all` | Spec subset: all, glossary, packets, descriptions, containment, or enrichment. |
 
 ### `opendv ontology validate`
 
@@ -814,7 +860,7 @@ Attach and profile a data/document source for a project.
 | `--secret-ref` | `string` | no | — | Secret key referenced by connector or MCP server. |
 | `--wave` | `string` | no | — | Target OPEN wave identifier. |
 | `--sidecar` | `string` | no | — | Repeatable CSV/XLSX/Markdown data-dictionary sidecar path. |
-| `--include-catalog-comments` | `boolean` | no | `False` | Extract table/column comments from catalog or DDL metadata. |
+| `--include-catalog-comments` | `boolean` | no | `True` | Extract table/column comments from catalog or DDL metadata. |
 
 ### `opendv source catalog`
 

@@ -391,7 +391,7 @@
         },
         {
           "choices": null,
-          "default": false,
+          "default": true,
           "flag": "--include-catalog-comments",
           "help": "Extract table/column comments from catalog or DDL metadata.",
           "name": "include_catalog_comments",
@@ -1038,6 +1038,212 @@
       ]
     },
     {
+      "help": "Read bounded PII-safe blocks from a document section with Gate V4 citations.",
+      "http_method": null,
+      "http_route": null,
+      "options": [
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--section",
+          "help": "Section key returned by `opendv ontology docs sections`.",
+          "name": "section",
+          "required": true,
+          "short": null,
+          "type": "string"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--doc",
+          "help": "Local document path (.pdf, .docx, .md, .txt).",
+          "name": "doc",
+          "required": false,
+          "short": null,
+          "type": "path"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--ir",
+          "help": "Cached ParsedDocumentIR JSON from `opendv parse extract`.",
+          "name": "ir",
+          "required": false,
+          "short": null,
+          "type": "path"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--approved-scan-pages",
+          "help": "Approved scanned pages ('<p1,p2>' or '<doc>:<p1,p2>').",
+          "name": "approved_scan_pages",
+          "required": false,
+          "short": null,
+          "type": "string"
+        },
+        {
+          "choices": null,
+          "default": 16,
+          "flag": "--limit",
+          "help": "Maximum number of section blocks to return.",
+          "name": "limit",
+          "required": false,
+          "short": null,
+          "type": "integer"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--cursor",
+          "help": "Zero-based offset cursor string (e.g., '0', '16').",
+          "name": "cursor",
+          "required": false,
+          "short": null,
+          "type": "string"
+        }
+      ],
+      "path": [
+        "ontology",
+        "docs",
+        "read"
+      ]
+    },
+    {
+      "help": "Search sanitized document blocks locally with Gate V4 span provenance.",
+      "http_method": null,
+      "http_route": null,
+      "options": [
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--query",
+          "help": "Plain-English search query across document blocks.",
+          "name": "query",
+          "required": true,
+          "short": null,
+          "type": "string"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--doc",
+          "help": "Local document path (.pdf, .docx, .md, .txt).",
+          "name": "doc",
+          "required": false,
+          "short": null,
+          "type": "path"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--ir",
+          "help": "Cached ParsedDocumentIR JSON from `opendv parse extract`.",
+          "name": "ir",
+          "required": false,
+          "short": null,
+          "type": "path"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--approved-scan-pages",
+          "help": "Approved scanned pages ('<p1,p2>' or '<doc>:<p1,p2>').",
+          "name": "approved_scan_pages",
+          "required": false,
+          "short": null,
+          "type": "string"
+        },
+        {
+          "choices": null,
+          "default": 8,
+          "flag": "--limit",
+          "help": "Maximum number of matching blocks to return.",
+          "name": "limit",
+          "required": false,
+          "short": null,
+          "type": "integer"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--cursor",
+          "help": "Zero-based offset cursor string (e.g., '0', '8').",
+          "name": "cursor",
+          "required": false,
+          "short": null,
+          "type": "string"
+        }
+      ],
+      "path": [
+        "ontology",
+        "docs",
+        "search"
+      ]
+    },
+    {
+      "help": "List PII-safe document sections from a local file or ParsedDocumentIR JSON.",
+      "http_method": null,
+      "http_route": null,
+      "options": [
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--doc",
+          "help": "Local document path (.pdf, .docx, .md, .txt).",
+          "name": "doc",
+          "required": false,
+          "short": null,
+          "type": "path"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--ir",
+          "help": "Cached ParsedDocumentIR JSON from `opendv parse extract`.",
+          "name": "ir",
+          "required": false,
+          "short": null,
+          "type": "path"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--approved-scan-pages",
+          "help": "Approved scanned pages ('<p1,p2>' or '<doc>:<p1,p2>').",
+          "name": "approved_scan_pages",
+          "required": false,
+          "short": null,
+          "type": "string"
+        },
+        {
+          "choices": null,
+          "default": 25,
+          "flag": "--limit",
+          "help": "Maximum number of sections to return.",
+          "name": "limit",
+          "required": false,
+          "short": null,
+          "type": "integer"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--cursor",
+          "help": "Zero-based offset cursor string (e.g., '0', '25').",
+          "name": "cursor",
+          "required": false,
+          "short": null,
+          "type": "string"
+        }
+      ],
+      "path": [
+        "ontology",
+        "docs",
+        "sections"
+      ]
+    },
+    {
       "help": "Export active Graph A ontology (optionally including staged candidates).",
       "http_method": "GET",
       "http_route": "/api/v1/projects/{project_id}/ontology/export",
@@ -1439,6 +1645,16 @@
         {
           "choices": null,
           "default": null,
+          "flag": "--query-terms",
+          "help": "Repeatable Mode-1 search terms appended to document retrieval anchors.",
+          "name": "query_terms",
+          "required": false,
+          "short": null,
+          "type": "string"
+        },
+        {
+          "choices": null,
+          "default": null,
           "flag": "--out",
           "help": "Write GroundingResponse JSON to file.",
           "name": "out",
@@ -1550,6 +1766,16 @@
         {
           "choices": null,
           "default": null,
+          "flag": "--ontology-waivers",
+          "help": "YAML/JSON OntologyWaiverSpec mapping ({waivers: [...]}).",
+          "name": "ontology_waivers",
+          "required": false,
+          "short": null,
+          "type": "path"
+        },
+        {
+          "choices": null,
+          "default": null,
           "flag": "--out",
           "help": "Write projected GraphAOntology YAML to file.",
           "name": "out",
@@ -1564,7 +1790,7 @@
       ]
     },
     {
-      "help": "Emit Layer-1 glossary, work-packet, description, and containment JSON schemas.",
+      "help": "Emit Layer-1 glossary, work-packet, description, containment, and enrichment schemas.",
       "http_method": null,
       "http_route": null,
       "options": [
@@ -1572,7 +1798,7 @@
           "choices": null,
           "default": "all",
           "flag": "--part",
-          "help": "Spec subset: all, glossary, packets, descriptions, or containment.",
+          "help": "Spec subset: all, glossary, packets, descriptions, containment, or enrichment.",
           "name": "part",
           "required": false,
           "short": null,
@@ -3429,7 +3655,7 @@
         },
         {
           "choices": null,
-          "default": false,
+          "default": true,
           "flag": "--include-catalog-comments",
           "help": "Extract table/column comments from catalog or DDL metadata.",
           "name": "include_catalog_comments",

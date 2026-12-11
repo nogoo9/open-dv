@@ -114,10 +114,10 @@ def _write_scanned_quote_pdf(path: Path, text: str) -> None:
     path.write_bytes(out_buf.getvalue())
 
 
-def test_cli_subcommand_count_preserved_97() -> None:
-    """Closed 97-subcommand CLI contract remains unchanged across Phase-4 additions."""
+def test_cli_subcommand_count_is_100() -> None:
+    """Closed 100-subcommand CLI contract includes the 3 Mode-1 `ontology docs` commands."""
     spec = build_cli_spec()
-    assert len(spec["subcommands"]) == 97
+    assert len(spec["subcommands"]) == 100
 
 
 def test_cli_ontology_ground_profile_doc_json_plain_and_scan_gating(
@@ -814,3 +814,132 @@ print(json.dumps({"event": "result", "result": {"status": "SUCCESS", "response":
             assert g_resp.documents[0].unapproved_scan_pages == []
         finally:
             client.close()
+
+
+def test_cli_mode1_ontology_docs_query_terms_waivers_and_spec_enrichment(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Mode-1 `ontology docs`, `--query-terms`, `--ontology-waivers`, and `spec --part enrichment`."""
+    ws, _ = _setup_env(tmp_path, monkeypatch)
+    runner = CliRunner()
+    app = build_cli_app()
+
+    # 1. `ontology spec --part enrichment` exposes Phase-1 DTO schemas cleanly
+    r_spec = runner.invoke(app, ["--json", "ontology", "spec", "--part", "enrichment"])
+    assert r_spec.exit_code == 0, r_spec.stdout
+    schemas = json.loads(r_spec.stdout)["data"]["schemas"]
+    assert {
+        "EnrichmentDeltaBatch",
+        "StructuredEnrichmentPacket",
+        "EnrichmentProjectionResult",
+        "DocumentBrowseResp",
+    }.issubset(schemas)
+
+    # 2. `ontology docs {sections, search, read}` via `--doc` and cached `--ir` (with --redact PII segmentation)
+    note = ws / "notes.md"
+    note.write_text(
+        "# Telemetry Rules\n\nSpindle vibration alerts trigger at 4.5 mm/s. "
+        "Reported by Alice alice@example.com for shift lead.\n",
+        encoding="utf-8",
+    )
+    ir_path = ws / "notes_ir.json"
+    r_parse = runner.invoke(
+        app, ["--json", "parse", "extract", str(note), "--redact", "--out", str(ir_path)]
+    )
+    assert r_parse.exit_code == 0, r_parse.stdout
+
+    r_sec = runner.invoke(app, ["--json", "ontology", "docs", "sections", "--doc", str(note)])
+    assert r_sec.exit_code == 0, r_sec.stdout
+    sec_data = json.loads(r_sec.stdout)["data"]
+    assert sec_data["sections"]
+    sec_key = sec_data["sections"][0]["section_key"]
+
+    r_search = runner.invoke(
+        app,
+        ["--json", "ontology", "docs", "search", "--ir", str(ir_path), "--query", "spindle vibration"],
+    )
+    assert r_search.exit_code == 0, r_search.stdout
+    hits = json.loads(r_search.stdout)["data"]["hits"]
+    assert hits
+    assert "alice@example.com" not in hits[0]["text_sanitized"]
+    assert "<MASKED_PII>" not in hits[0]["text_sanitized"]
+
+    r_read = runner.invoke(
+        app,
+        ["--json", "ontology", "docs", "read", "--ir", str(ir_path), "--section", sec_key],
+    )
+    assert r_read.exit_code == 0, r_read.stdout
+    assert json.loads(r_read.stdout)["data"]["hits"]
+
+    # Cursor, --api-url, and mutually exclusive --doc/--ir guards
+    r_bad_cursor = runner.invoke(
+        app, ["--json", "ontology", "docs", "sections", "--doc", str(note), "--cursor", "-1"]
+    )
+    assert r_bad_cursor.exit_code != 0
+    r_remote = runner.invoke(
+        app,
+        ["--api-url", "http://127.0.0.1:9999", "--json", "ontology", "docs", "sections", "--doc", str(note)],
+    )
+    assert r_remote.exit_code != 0
+    r_both = runner.invoke(
+        app,
+        ["--json", "ontology", "docs", "sections", "--doc", str(note), "--ir", str(ir_path)],
+    )
+    assert r_both.exit_code != 0
+
+    # 3. `ontology ground --query-terms` validation + execution
+    prof_path = _write_benchmark_profile(ws)
+    r_qt = runner.invoke(
+        app,
+        [
+            "--json",
+            "ontology",
+            "ground",
+            "--profile",
+            str(prof_path),
+            "--doc",
+            str(note),
+            "--query-terms",
+            "spindle vibration",
+        ],
+    )
+    assert r_qt.exit_code == 0, r_qt.stdout
+    r_qt_bad = runner.invoke(
+        app,
+        [
+            "--json",
+            "ontology",
+            "ground",
+            "--profile",
+            str(prof_path),
+            "--emit-rerank-packets",
+            str(ws / "pkts.json"),
+            "--query-terms",
+            "bad",
+        ],
+    )
+    assert r_qt_bad.exit_code != 0
+
+    # 4. `ontology project --ontology-waivers` rejects bare lists
+    bad_waivers = ws / "bad_waivers.yaml"
+    bad_waivers.write_text("- waiver_id: w1\n  rule_id: ONT-AP-003\n", encoding="utf-8")
+    enr_batch_path = ws / "enr_batch.json"
+    enr_batch_path.write_text(EnrichmentDeltaBatch().model_dump_json(), encoding="utf-8")
+    r_bad_w = runner.invoke(
+        app,
+        [
+            "--json",
+            "ontology",
+            "project",
+            "--profile",
+            str(prof_path),
+            "--doc",
+            str(note),
+            "--enrichment-deltas",
+            str(enr_batch_path),
+            "--ontology-waivers",
+            str(bad_waivers),
+        ],
+    )
+    assert r_bad_w.exit_code != 0
+    assert json.loads(r_bad_w.stdout)["error_code"] == ErrorCode.SYNTAX_INVALID_ARGUMENT.value

@@ -18,6 +18,7 @@ import { Stage1ConceptsBanner } from "../components/Stage1JobQueuePanel";
 import {
 	DraftGlossaryPanel,
 	HoldQuestionCard,
+	Step4HoldDiagnosticsCard,
 } from "../components/Step4HoldPanels";
 import { TermHint } from "../components/TermHint";
 import {
@@ -35,6 +36,8 @@ export function BusinessConceptsPage() {
 	const activeStep4Run = useProjectStore((s) => s.activeStep4Run);
 	const stage1Queue = useProjectStore((s) => s.stage1Queue);
 	const ontologyState = useProjectStore((s) => s.ontologyState);
+	const ontologyBundle = useProjectStore((s) => s.ontologyBundle);
+	const guidedView = useProjectStore((s) => s.guidedView);
 	const glossaryState = useProjectStore((s) => s.glossaryState);
 	const navigate = useProjectStore((s) => s.navigate);
 	const startRunSse = useProjectStore((s) => s.startRunSse);
@@ -264,6 +267,14 @@ export function BusinessConceptsPage() {
 			(problem.context?.gate === "column_accountability" ||
 				problem.diagnostics?.some((d) => d.rule_id === "ONT-ACCOUNTABILITY")),
 	);
+	const contradictionCandCount = (
+		ontologyBundle?.staged_candidates ?? []
+	).filter(
+		(c) =>
+			c.status !== "PROMOTED" &&
+			c.status !== "DISMISSED" &&
+			(c.contradictions?.length ?? 0) > 0,
+	).length;
 
 	return (
 		<div className="stack-md">
@@ -339,6 +350,26 @@ export function BusinessConceptsPage() {
 				projectId={pid}
 				onJumpToHolds={() => switchTab("holds")}
 			/>
+
+			{contradictionCandCount > 0 && (
+				<div className="banner banner-warn row-between">
+					<span className="text-sm">
+						<strong>
+							{contradictionCandCount} staged concept(s) flagged with Prose /
+							Schema Contradiction:
+						</strong>{" "}
+						document claims conflict with profiled schema evidence and require
+						confirmation.
+					</span>
+					<button
+						type="button"
+						className="btn btn-sm"
+						onClick={() => switchTab("evidence")}
+					>
+						Inspect in Extracted Evidence →
+					</button>
+				</div>
+			)}
 
 			{hasUnsavedChanges && (
 				<div
@@ -487,6 +518,10 @@ export function BusinessConceptsPage() {
 
 			{activeTab === "holds" && (
 				<div className="stack-md">
+					<Step4HoldDiagnosticsCard
+						run={activeStep4Run}
+						guidedView={guidedView}
+					/>
 					{activeStep4Run?.status === "HOLD_CHECKPOINTED" &&
 						activeStep4Run.phase !== "glossary_approval" &&
 						questions.length > 0 && (

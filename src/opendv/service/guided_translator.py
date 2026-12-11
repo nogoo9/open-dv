@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from typing import Literal
 
 from opendv.models.diagnostics import (
@@ -18,6 +18,7 @@ from opendv.models.vault_ir import DraftVaultIR
 from opendv.models.vault_ir_certified import CertifiedVaultIR
 from opendv.models.wire_dtos_discovery import RunStateResp
 from opendv.models.wire_dtos_vault import (
+    DocumentScanPoolSummary,
     GuidedDecisionCard,
     GuidedReadinessBrief,
     GuidedRunView,
@@ -190,6 +191,8 @@ class GuidedUxTranslator:
         energy_e: int | None = None,
         waiver_ids: Sequence[str] = (),
         advisories: Sequence[ClarificationQuestion] = (),
+        document_scan_summary: DocumentScanPoolSummary | None = None,
+        doc_telemetry: Mapping[str, int] | None = None,
     ) -> GuidedRunView:
         """Build a jargon-free GuidedRunView while keeping raw telemetry in technical_drawer."""
         active_ir: CertifiedVaultIR | DraftVaultIR | None = certified_ir or draft_ir
@@ -364,6 +367,9 @@ class GuidedUxTranslator:
             technical_drawer["v8_score"] = v8_verdict.score
             technical_drawer["v8_classification"] = v8_verdict.classification
             technical_drawer["v8_watchlist_raw"] = list(v8_verdict.bucket_c_watchlist)
+        if doc_telemetry:
+            for k, v in doc_telemetry.items():
+                technical_drawer[k] = int(v)
 
         return GuidedRunView(
             headline=headline,
@@ -381,6 +387,7 @@ class GuidedUxTranslator:
             ontology_rev_id=ontology_rev_id,
             policy=eff_policy,
             step4_run_id=step4_run_id,
+            document_scan_summary=document_scan_summary,
             entities=entities,
             explainers=explainers,
             v6b_waiver_targets=v6b_targets,

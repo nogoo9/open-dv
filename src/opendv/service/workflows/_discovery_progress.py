@@ -12,21 +12,24 @@ from opendv.agents._pii_redact import redact_telemetry_text
 from opendv.agents.ports import RunEventSink
 from opendv.grounding.providers.glossary._ref_resolution import TERM_ID_PROMPT_RULE
 from opendv.models.errors import ErrorCode, OpenDVError
-from opendv.models.events import DiscoveryProgressPayload, RunStreamEvent
+from opendv.models.events import DiscoveryProgressPayload, RunCheckpointRecord, RunStreamEvent
 from opendv.models.grounding_ext import GlossaryTermSpec
 from opendv.models.grounding_packets import (
     BootstrapDraftOutput,
     BootstrapTermItem,
     GlossaryBootstrapPacket,
 )
+from opendv.models.policy import HarnessBudget
 from opendv.service.workflows._glossary_packets import _BOOTSTRAP_EXCLUDED_AUDIT_COLS
 from opendv.service.workflows._grounding_reranker_helpers import scrub_jargon_and_pii
 
 DiscoveryProgressPhase = Literal[
+    "document_scan",
     "phase_a_glossary",
     "steward_glossary_gate",
     "phase_b_grounding",
     "phase_b_reranking",
+    "phase_b_doc_enrichment",
     "phase_b_discovery",
     "review_commit",
 ]
@@ -84,6 +87,24 @@ def _serialized_payload_bytes(dumped: dict[str, object]) -> int:
     return len(encoded)
 
 
+def _sanitize_enrichment_metrics(
+    raw: Mapping[str, object] | None,
+) -> dict[str, int | list[str]] | None:
+    if not raw:
+        return None
+    out: dict[str, int | list[str]] = {}
+    for k, v in raw.items():
+        if isinstance(v, int) and not isinstance(v, bool):
+            out[str(k)] = max(0, v)
+        elif isinstance(v, Sequence) and not isinstance(v, (str, bytes)):
+            out[str(k)] = [
+                cleaned
+                for item in v[:30]
+                if (cleaned := _sanitize_progress_text(str(item), max_len=120))
+            ]
+    return out or None
+
+
 def emit_discovery_progress(
     sink: RunEventSink | None,
     run_id: str | None,
@@ -100,6 +121,7 @@ def emit_discovery_progress(
     turns_used: int = 0,
     tokens_used: int = 0,
     refresh_explorer: bool = False,
+    enrichment_retrieval_metrics: Mapping[str, object] | None = None,
 ) -> bool:
     """Sanitize and emit a bounded DiscoveryProgressPayload STAGE_UPDATE event."""
     if sink is None or not run_id or not run_id.strip():
@@ -123,6 +145,7 @@ def emit_discovery_progress(
             sanitized_recent.append(cleaned_item)
         if len(sanitized_recent) >= _MAX_RECENT_ITEMS:
             break
+    sanitized_metrics = _sanitize_enrichment_metrics(enrichment_retrieval_metrics)
 
     while True:
         payload = DiscoveryProgressPayload(
@@ -138,12 +161,20 @@ def emit_discovery_progress(
             turns_used=max(0, turns_used),
             tokens_used=max(0, tokens_used),
             refresh_explorer=refresh_explorer,
+            enrichment_retrieval_metrics=sanitized_metrics,
         )
         dumped = payload.model_dump(mode="json")
         if _serialized_payload_bytes(dumped) <= _MAX_PROGRESS_PAYLOAD_BYTES:
             break
         if sanitized_recent:
             sanitized_recent.pop()
+            continue
+        if sanitized_metrics is not None:
+            zmc = sanitized_metrics.get("zero_match_clusters")
+            if isinstance(zmc, list) and zmc:
+                zmc.pop()
+                continue
+            sanitized_metrics = None
             continue
         if len(clean_stage) > 32:
             clean_stage = clean_stage[: len(clean_stage) // 2]
@@ -286,7 +317,7 @@ def build_shard_prompt(
     repair_error: str | None,
 ) -> str:
     """Construct the Phase-A shard prompt for a GlossaryBootstrapPacket."""
-    payload = {
+    payload: dict[str, object] = {
         "shard_id": shard.shard_id,
         "total_shards": shard.total_shards,
         "mode": shard.mode,
@@ -297,6 +328,10 @@ def build_shard_prompt(
         ],
         "containment_edges": [e.model_dump(mode="json") for e in shard.containment_edges],
     }
+    if shard.table_role_hints:
+        payload["table_role_hints"] = [h.model_dump(mode="json") for h in shard.table_role_hints]
+    if shard.doc_excerpts:
+        payload["doc_excerpts"] = list(shard.doc_excerpts)
     parts = [
         "Draft a domain glossary matching BootstrapDraftOutput(terms=[BootstrapTermItem...]).",
         "Focus on domain concepts (`entity`, `party_role`, `event`, `agreement`, `code`, "
@@ -316,7 +351,95 @@ def build_shard_prompt(
     return "\n\n".join(parts)
 
 
+def restore_step4_metrics(checkpoint: RunCheckpointRecord | None) -> Step4RunMetrics:
+    """Restore cumulative Step 4 turns/tokens from checkpoint resume_payload scalars."""
+    if checkpoint is None:
+        return Step4RunMetrics()
+    rp = checkpoint.resume_payload
+    if "prior_turns_used" in rp or "prior_tokens_used" in rp:
+        turns = max(0, int(rp.get("prior_turns_used") or 0))  # type: ignore[arg-type]
+        tokens = max(0, int(rp.get("prior_tokens_used") or 0))  # type: ignore[arg-type]
+        reported = max(0, int(rp.get("prior_reported_turns") or 0))  # type: ignore[arg-type]
+        estimated = max(0, int(rp.get("prior_estimated_turns") or 0))  # type: ignore[arg-type]
+        return Step4RunMetrics(
+            turns_used=turns,
+            tokens_used=tokens,
+            reported_turns=reported,
+            estimated_turns=estimated,
+        )
+    turns = max(0, int(checkpoint.budget_turns_used))
+    tokens = max(0, int(checkpoint.budget_tokens_used))
+    is_rep = checkpoint.token_count_source == "reported"
+    return Step4RunMetrics(
+        turns_used=turns,
+        tokens_used=tokens,
+        reported_turns=turns if is_rep else 0,
+        estimated_turns=0 if is_rep else turns,
+    )
+
+
+def remaining_step4_budget(budget: HarnessBudget, metrics: Step4RunMetrics) -> HarnessBudget:
+    """Compute remaining single-deduction HarnessBudget from run ceiling minus spent metrics."""
+    return HarnessBudget(
+        max_turns=max(1, budget.max_turns - metrics.turns_used),
+        max_tokens=max(1, budget.max_tokens - metrics.tokens_used),
+        timeout_seconds=budget.timeout_seconds,
+        max_broker_calls=budget.max_broker_calls,
+        max_tool_payload_bytes=budget.max_tool_payload_bytes,
+    )
+
+
+def step4_metrics_resume_scalars(
+    metrics: Step4RunMetrics | None,
+    *,
+    doc_browse_calls_used: int = 0,
+) -> dict[str, int]:
+    """Build flat scalar telemetry keys persisted across Step 4 checkpoint resumes."""
+    m = metrics or Step4RunMetrics()
+    return {
+        "prior_turns_used": max(0, m.turns_used),
+        "prior_tokens_used": max(0, m.tokens_used),
+        "prior_reported_turns": max(0, m.reported_turns),
+        "prior_estimated_turns": max(0, m.estimated_turns),
+        "doc_browse_calls_used": max(0, doc_browse_calls_used),
+    }
+
+
+def merge_hold_checkpoint_scalars(
+    ckpt: RunCheckpointRecord,
+    resume_payload: Mapping[str, object],
+    *,
+    turns_used: int,
+    total_tokens: int,
+    token_count_source: Literal["reported", "estimated"],
+) -> RunCheckpointRecord:
+    """Merge flat scalar Step 4 resume keys into an existing MCP hold RunCheckpointRecord."""
+    merged = dict(ckpt.resume_payload)
+    for key in (
+        "prior_turns_used",
+        "prior_tokens_used",
+        "prior_reported_turns",
+        "prior_estimated_turns",
+        "doc_browse_calls_used",
+    ):
+        val = resume_payload.get(key)
+        if isinstance(val, int) and not isinstance(val, bool):
+            merged[key] = max(0, val)
+    return ckpt.model_copy(
+        update={
+            "budget_turns_used": max(0, turns_used),
+            "budget_tokens_used": max(0, total_tokens),
+            "token_count_source": token_count_source,
+            "resume_payload": merged,
+        }
+    )
+
+
 __all__ = [
     "Step4RunMetrics",
     "emit_discovery_progress",
+    "merge_hold_checkpoint_scalars",
+    "remaining_step4_budget",
+    "restore_step4_metrics",
+    "step4_metrics_resume_scalars",
 ]

@@ -284,14 +284,17 @@ export interface DiscoveryProgressState {
 	stagedConceptsCount: number;
 	recentItems: string[];
 	overflowCount: number;
+	enrichmentRetrievalMetrics: Record<string, number | string[]> | null;
 }
 
 const DISCOVERY_PHASES = new Set<string>([
 	"phase_a_glossary",
 	"steward_glossary_gate",
+	"document_scan",
 	"phase_b_grounding",
 	"phase_b_reranking",
 	"phase_b_discovery",
+	"phase_b_doc_enrichment",
 	"review_commit",
 ]);
 
@@ -360,6 +363,9 @@ export function reduceDiscoveryProgress(
 				: 0,
 		recentItems,
 		overflowCount: baseOverflow + overflow,
+		enrichmentRetrievalMetrics:
+			payload.enrichment_retrieval_metrics ??
+			(sameRun ? prev.enrichmentRetrievalMetrics : null),
 	};
 }
 

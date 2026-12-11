@@ -333,6 +333,9 @@ export function undoManualColumnAction(
 export function formatReviewFlagLabel(flag: ReviewFlagKind): string {
 	if (flag === "UNMATCHED_INLINE_ATTRIBUTE") return "No Source Column Bound";
 	if (flag === "AMBIGUOUS_TABLE_MATCH") return "Uncertain Column Match";
+	if (flag === "PROSE_SCHEMA_CONTRADICTION") {
+		return "Prose / Schema Contradiction";
+	}
 	return flag;
 }
 

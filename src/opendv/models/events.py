@@ -151,7 +151,12 @@ class GroundingReceipt(StrictModel):
 
 
 class RunCheckpointRecord(StrictModel):
-    """Stateless Hold / Draft checkpoint state persisted in events_and_receipts."""
+    """Stateless Hold / Draft checkpoint state persisted in events_and_receipts.
+
+    Pinned flat scalar `resume_payload` keys preserved across Step 4 holds:
+    `prior_turns_used`, `prior_tokens_used`, `prior_reported_turns`,
+    `prior_estimated_turns`, and `doc_browse_calls_used`.
+    """
 
     run_id: str
     step: RunStep
@@ -197,10 +202,12 @@ class DiscoveryProgressPayload(StrictModel):
     """Sanitized progressive Step 4 STAGE_UPDATE payload."""
 
     phase: Literal[
+        "document_scan",
         "phase_a_glossary",
         "steward_glossary_gate",
         "phase_b_grounding",
         "phase_b_reranking",
+        "phase_b_doc_enrichment",
         "phase_b_discovery",
         "review_commit",
     ]
@@ -215,6 +222,7 @@ class DiscoveryProgressPayload(StrictModel):
     turns_used: int = Field(default=0, ge=0)
     tokens_used: int = Field(default=0, ge=0)
     refresh_explorer: bool = False
+    enrichment_retrieval_metrics: dict[str, int | list[str]] | None = None
 
 
 class ModelingProgressPayload(StrictModel):

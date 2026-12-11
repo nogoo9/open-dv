@@ -1,26 +1,36 @@
-"""Layer-2a 3-channel intact DocumentBlock index and PII-safe structured retriever.
-
-Imports ONLY stdlib, ``opendv.models.*``, ``opendv.grounding.{spi, kernel}``, and
-``opendv.grounding.unstructured._anchors``.
-"""
+"""Layer-2a 3-channel intact DocumentBlock index and PII-safe structured retriever."""
 
 from __future__ import annotations
 
 import re
 from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Set as AbstractSet
 from dataclasses import dataclass
 from typing import Final
 
 from opendv.grounding.kernel.lexical import LexicalIndex
-from opendv.grounding.kernel.pii_core import (
-    REDACTED_LEAK_RE,
-    find_pii_spans,
-    sanitize_untrusted_text_with_count,
-)
+from opendv.grounding.kernel.pii_core import sanitize_untrusted_text_detailed
 from opendv.grounding.unstructured._anchors import (
-    AnchorQueryBundle,
+    ExpandQueryFn,
+    _extract_subtokens,
     build_cluster_anchor_queries,
-    split_identifier_tokens,
+)
+from opendv.grounding.unstructured._index_prep import (
+    build_topical_windows,
+    detect_boilerplate_block_ids,
+    extract_structured_one_char_codes,
+    mine_corpus_abbreviations,
+)
+from opendv.grounding.unstructured._pii_egress import (
+    has_pii_or_leak,
+    sanitize_block_for_egress,
+)
+from opendv.grounding.unstructured._retriever_scoring import (
+    candidate_entry_ids,
+    collect_sibling_expansions,
+    merge_domain_expansions,
+    score_bm25_channel,
+    score_single_block,
 )
 from opendv.models.document_ir import (
     DocumentBlock,
@@ -30,6 +40,7 @@ from opendv.models.document_ir import (
 )
 from opendv.models.enrichment import (
     ClusterAnchorInventory,
+    DocumentReadinessStatus,
     EnrichmentRetrievalMetrics,
     RetrievedDocumentBlock,
     StructuredEnrichmentPacket,
@@ -42,7 +53,6 @@ _LITERAL_CODE_RE: Final[re.Pattern[str]] = re.compile(r"[A-Za-z0-9_\-./]{2,24}")
 _PAREN_DEF_RE: Final[re.Pattern[str]] = re.compile(
     r"\b([A-Za-z][A-Za-z0-9 /&\-]{2,50}?)\s*\(([A-Za-z0-9_]{2,24})\)"
 )
-_SENTENCE_SPLIT_RE: Final[re.Pattern[str]] = re.compile(r"(?<=[.!?])\s+")
 
 
 @dataclass(frozen=True, slots=True)
@@ -62,10 +72,7 @@ class _IndexedBlock:
     ident_subtokens: frozenset[str]
     upper_codes: frozenset[str]
     literal_codes: frozenset[str]
-
-
-def _extract_subtokens(text: str) -> set[str]:
-    return {tok for tok in split_identifier_tokens(text) if len(tok) >= 2}
+    one_char_codes: dict[str, tuple[str, ...]]
 
 
 def _block_index_text(block: DocumentBlock) -> str:
@@ -110,17 +117,51 @@ class DocumentBlockIndex:
         docs_indexed: int,
         blocks_scanned: int,
         pages_skipped_unapproved_scan: int,
+        blocks_stripped_boilerplate: int = 0,
+        windows_synthesized: int = 0,
+        abbreviations_mined_count: int = 0,
+        ocr_pages_hydrated: int = 0,
+        ocr_pages_approved_missing_receipt: int = 0,
+        unapproved_scan_pages: tuple[int, ...] = (),
+        readiness_status: DocumentReadinessStatus = "READY",
+        mined_abbreviations: Mapping[str, Sequence[tuple[str, str]]] | None = None,
         records: tuple[_IndexedBlock, ...],
         lexical: LexicalIndex,
     ) -> None:
         self.docs_indexed = docs_indexed
         self.blocks_scanned = blocks_scanned
         self.pages_skipped_unapproved_scan = pages_skipped_unapproved_scan
+        self.blocks_stripped_boilerplate = blocks_stripped_boilerplate
+        self.windows_synthesized = windows_synthesized
+        self.abbreviations_mined_count = abbreviations_mined_count
+        self.ocr_pages_hydrated = ocr_pages_hydrated
+        self.ocr_pages_approved_missing_receipt = ocr_pages_approved_missing_receipt
+        self.unapproved_scan_pages = unapproved_scan_pages
+        self.readiness_status = readiness_status
+        self.mined_abbreviations = {k: list(v) for k, v in (mined_abbreviations or {}).items()}
         self._records = records
+        self._lexical = lexical
+        self._pii_cache: dict[str, tuple[tuple[int, int], ...]] = {}
         self._records_by_doc: dict[str, list[_IndexedBlock]] = {}
+        self._record_by_entry_id: dict[str, _IndexedBlock] = {}
+        self._post_ident_raw: dict[str, set[str]] = {}
+        self._post_ident_sub: dict[str, set[str]] = {}
+        self._post_upper: dict[str, set[str]] = {}
+        self._post_literal: dict[str, set[str]] = {}
+        self._post_one_char: dict[str, set[str]] = {}
         for rec in records:
             self._records_by_doc.setdefault(rec.doc_id, []).append(rec)
-        self._lexical = lexical
+            self._record_by_entry_id[rec.entry_id] = rec
+            for tok in rec.ident_raw_set:
+                self._post_ident_raw.setdefault(tok, set()).add(rec.entry_id)
+            for tok in rec.ident_subtokens:
+                self._post_ident_sub.setdefault(tok, set()).add(rec.entry_id)
+            for code in rec.upper_codes:
+                self._post_upper.setdefault(code, set()).add(rec.entry_id)
+            for lit in rec.literal_codes:
+                self._post_literal.setdefault(lit, set()).add(rec.entry_id)
+            for code in rec.one_char_codes:
+                self._post_one_char.setdefault(code, set()).add(rec.entry_id)
 
     @classmethod
     def build(
@@ -130,6 +171,10 @@ class DocumentBlockIndex:
             | Mapping[str, tuple[str, ParsedDocumentIR]]
         ),
         approved_scan_pages: Mapping[str, Collection[int]] | None = None,
+        *,
+        conditional_acronyms: (
+            Mapping[str, tuple[Sequence[str], AbstractSet[str], AbstractSet[str]]] | None
+        ) = None,
     ) -> DocumentBlockIndex:
         """Build a deterministic 3-channel DocumentBlockIndex once per run or CLI call."""
         doc_entries = (
@@ -140,6 +185,13 @@ class DocumentBlockIndex:
         records: list[_IndexedBlock] = []
         lexical_items: list[KnowledgeItem] = []
         pages_skipped = 0
+        boilerplate_stripped = 0
+        windows_synthesized = 0
+        ocr_hydrated = 0
+        ocr_missing_receipt = 0
+        unapproved_all: set[int] = set()
+        any_readable_page = False
+        doc_texts: list[tuple[str, str]] = []
 
         for doc_idx, (doc_id, filename, ir) in enumerate(doc_entries):
             approved: set[int] = set()
@@ -152,45 +204,73 @@ class DocumentBlockIndex:
             readable_pages: dict[int, tuple[str, str]] = {}
             unapproved_pages: set[int] = set()
             for page in ir.pages:
-                if page.needs_ocr and page.page_number not in approved:
+                is_scan = page.needs_ocr or page.extracted_via == "ocr_text"
+                if is_scan and page.page_number not in approved:
                     pages_skipped += 1
                     unapproved_pages.add(page.page_number)
+                    unapproved_all.add(page.page_number)
                 else:
+                    any_readable_page = True
+                    if page.needs_ocr and page.page_number in approved:
+                        ocr_missing_receipt += 1
+                    elif page.extracted_via == "ocr_text" and page.page_number in approved:
+                        ocr_hydrated += 1
                     norm_page = normalize_page_text(page.canonical_text)
                     readable_pages[page.page_number] = (
                         norm_page,
                         compute_canonical_text_sha256(norm_page),
                     )
 
-            heading_stack: list[tuple[int, str]] = []
-            doc_order = 0
-            for block in sorted(ir.blocks, key=lambda b: (b.reading_order, b.block_id)):
-                page_no = block.spans[0].page_number if block.spans else 1
-                if page_no not in readable_pages or any(
-                    sp.page_number in unapproved_pages for sp in block.spans
-                ):
-                    continue
+            ordered_blocks = [
+                blk
+                for blk in sorted(ir.blocks, key=lambda b: (b.reading_order, b.block_id))
+                if (blk.spans[0].page_number if blk.spans else 1) in readable_pages
+                and not any(sp.page_number in unapproved_pages for sp in blk.spans)
+            ]
+            boilerplate_ids = detect_boilerplate_block_ids(
+                ordered_blocks, page_count=len(ir.pages)
+            )
+            boilerplate_stripped += len(boilerplate_ids)
 
+            heading_stack: list[tuple[int, str]] = []
+            doc_stage: list[tuple[int, DocumentBlock, tuple[str, ...]]] = []
+            for block in ordered_blocks:
+                if block.block_id in boilerplate_ids:
+                    continue
+                page_no = block.spans[0].page_number if block.spans else 1
                 if block.kind == "heading":
                     lvl = block.heading_level or 1
                     raw_title = normalize_page_text(block.text).strip("#* \t")
                     while heading_stack and heading_stack[-1][0] >= lvl:
                         heading_stack.pop()
-                    safe_title, n_title_pii = sanitize_untrusted_text_with_count(
+                    safe_title, n_title_pii, _ = sanitize_untrusted_text_detailed(
                         raw_title, max_len=200
                     )
-                    if safe_title and n_title_pii == 0 and not _has_pii_or_leak(raw_title):
+                    if safe_title and n_title_pii == 0 and not has_pii_or_leak(raw_title):
                         heading_stack.append((lvl, safe_title))
+                doc_stage.append((page_no, block, tuple(title for _, title in heading_stack)))
 
-                heading_path = tuple(title for _, title in heading_stack)
+            win_by_block, doc_wins = build_topical_windows(doc_stage, doc_id=doc_id)
+            windows_synthesized += doc_wins
+
+            for doc_order, (page_no, block, heading_path) in enumerate(doc_stage):
                 norm_page, page_sha = readable_pages[page_no]
                 index_text = _block_index_text(block)
+                doc_texts.append((doc_id, index_text))
                 ident_raw, ident_sub, upper_codes, literal_codes = _extract_block_channels(
                     index_text, heading_path
                 )
+                code_map: dict[str, list[str]] = {}
+                for code, lbl in extract_structured_one_char_codes(block):
+                    code_map.setdefault(code, []).append(lbl)
+                one_char_frozen = {c: tuple(lbls) for c, lbls in code_map.items()}
 
                 entry_id = f"{doc_idx}:{page_no}:{block.block_id}:{doc_order}"
-                sec_suffix = "/".join(heading_path) if heading_path else f"p{page_no}"
+                section_key = win_by_block.get(block.block_id) or (
+                    f"{doc_id}:p{page_no}:{'/'.join(heading_path)}"
+                    if heading_path
+                    else f"{doc_id}:p{page_no}:p{page_no}"
+                )
                 records.append(
                     _IndexedBlock(
                         entry_id=entry_id,
@@ -200,7 +280,7 @@ class DocumentBlockIndex:
                         order_idx=doc_order,
                         block=block,
                         heading_path=heading_path,
-                        section_key=f"{doc_id}:p{page_no}:{sec_suffix}",
+                        section_key=section_key,
                         norm_page=norm_page,
                         page_content_sha256=page_sha,
                         lower_text=" ".join((*heading_path, index_text)).lower(),
@@ -208,6 +288,7 @@ class DocumentBlockIndex:
                         ident_subtokens=ident_sub,
                         upper_codes=upper_codes,
                         literal_codes=literal_codes,
+                        one_char_codes=one_char_frozen,
                     )
                 )
                 label_parts = [
@@ -224,255 +305,34 @@ class DocumentBlockIndex:
                         aliases=sorted({*upper_codes, *(t for t in ident_raw if "_" in t)}),
                     )
                 )
-                doc_order += 1
 
-        lexical = LexicalIndex()
+        mined_abbrs, abbr_count = mine_corpus_abbreviations(doc_texts)
+        if not any_readable_page and unapproved_all:
+            readiness: DocumentReadinessStatus = "SCAN_UNAPPROVED"
+        elif unapproved_all:
+            readiness = "PARTIAL_SCAN_UNAPPROVED"
+        elif not records:
+            readiness = "EMPTY_TEXT"
+        else:
+            readiness = "READY"
+
+        lexical = LexicalIndex(conditional_acronyms=conditional_acronyms)
         lexical.index_items(lexical_items)
         return cls(
             docs_indexed=len(doc_entries),
             blocks_scanned=len(records),
             pages_skipped_unapproved_scan=pages_skipped,
+            blocks_stripped_boilerplate=boilerplate_stripped,
+            windows_synthesized=windows_synthesized,
+            abbreviations_mined_count=abbr_count,
+            ocr_pages_hydrated=ocr_hydrated,
+            ocr_pages_approved_missing_receipt=ocr_missing_receipt,
+            unapproved_scan_pages=tuple(sorted(unapproved_all)),
+            readiness_status=readiness,
+            mined_abbreviations=mined_abbrs,
             records=tuple(records),
             lexical=lexical,
         )
-
-
-def _score_bm25_channel(index: DocumentBlockIndex, bundle: AnchorQueryBundle) -> dict[str, float]:
-    scores: dict[str, float] = {}
-    if index.blocks_scanned == 0:
-        return scores
-    primary = " ".join((
-        *bundle.raw_identifiers,
-        *bundle.expanded_terms,
-        *bundle.enum_literals,
-        *bundle.semantic_terms,
-        *bundle.blind_spot_terms,
-    ))
-    cross = " ".join(bundle.cross_cluster_terms)
-    for query, min_k, weight, cap, rate in (
-        (primary, 64, 1.0, 1.2, 0.04),
-        (cross, 32, 0.35, 1.0, 0.03),
-    ):
-        if not query.strip():
-            continue
-        for hit, raw_bm25, _ in index._lexical.match_detailed(
-            query, top_k=max(min_k, index.blocks_scanned)
-        ):
-            scores[hit.entry_id] = scores.get(hit.entry_id, 0.0) + weight * (
-                float(hit.raw_score) + min(cap, float(raw_bm25) * rate)
-            )
-    return scores
-
-
-def _term_matches_block(term: str, rec: _IndexedBlock) -> bool:
-    low = term.lower().strip()
-    if not low:
-        return False
-    if " " in low:
-        return low in rec.lower_text
-    if low in rec.ident_raw_set or low in rec.ident_subtokens:
-        return True
-    subtoks = _extract_subtokens(term)
-    return bool(subtoks and subtoks.issubset(rec.ident_subtokens))
-
-
-def _score_single_block(
-    rec: _IndexedBlock,
-    bundle: AnchorQueryBundle,
-    bm25_score: float,
-) -> tuple[float, list[str]]:
-    ident_score = 0.0
-    code_score = 0.0
-    anchors: dict[str, None] = {}
-
-    for raw_id in bundle.raw_identifiers:
-        if raw_id.lower() in rec.ident_raw_set:
-            ident_score += 1.25
-            anchors.setdefault(raw_id, None)
-
-    for term in bundle.expanded_terms:
-        low = term.lower()
-        if " " in low:
-            if low in rec.lower_text:
-                ident_score += 1.1
-                anchors.setdefault(term, None)
-        elif low in rec.ident_raw_set or low in rec.ident_subtokens:
-            ident_score += 0.65
-            anchors.setdefault(term, None)
-
-    for sem in bundle.semantic_terms:
-        if _term_matches_block(sem, rec):
-            ident_score += 0.9
-            anchors.setdefault(sem, None)
-        elif overlap := (_extract_subtokens(sem) & rec.ident_subtokens):
-            ident_score += 0.35 * len(overlap)
-            anchors.setdefault(sem, None)
-
-    for terms, weight in ((bundle.blind_spot_terms, 0.4), (bundle.cross_cluster_terms, 0.25)):
-        for t in terms:
-            if _term_matches_block(t, rec):
-                ident_score += weight
-                anchors.setdefault(t, None)
-
-    for code in bundle.enum_literals:
-        matched = (
-            code in rec.upper_codes
-            if code.isupper()
-            else (code in rec.literal_codes or code.lower() in rec.ident_raw_set)
-        )
-        if matched:
-            code_score += 1.65
-            anchors.setdefault(code, None)
-
-    return bm25_score + ident_score + code_score, list(anchors)
-
-
-def _has_pii_or_leak(text: str) -> bool:
-    return bool(find_pii_spans(text, include_redacted_leaks=True) or REDACTED_LEAK_RE.search(text))
-
-
-def _segment_has_anchor(seg: str, anchors: Sequence[str]) -> bool:
-    if not anchors:
-        return True
-    seg_low = seg.lower()
-    seg_sub = _extract_subtokens(seg)
-    for anc in anchors:
-        if anc == "sibling_expansion":
-            continue
-        low = anc.lower()
-        if low in seg_low:
-            return True
-        sub = _extract_subtokens(anc)
-        if sub and sub.issubset(seg_sub):
-            return True
-    return False
-
-
-def _overlaps(spans: Sequence[tuple[int, int]], start: int, end: int) -> bool:
-    return any(ps < end and start < pe for ps, pe in spans)
-
-
-def _keep_clean_line_segments(
-    stripped_line: str,
-    line_start: int,
-    pii_spans: Sequence[tuple[int, int]],
-    out: list[str],
-) -> None:
-    line_end = line_start + len(stripped_line)
-    if not _overlaps(pii_spans, line_start, line_end) and not REDACTED_LEAK_RE.search(
-        stripped_line
-    ):
-        if stripped_line.strip():
-            out.append(stripped_line.strip())
-        return
-    s_pos = 0
-    slices = [(m.start(), m.end()) for m in _SENTENCE_SPLIT_RE.finditer(stripped_line)]
-    for seg_end, next_pos in [*slices, (len(stripped_line), len(stripped_line))]:
-        seg = stripped_line[s_pos:seg_end].strip()
-        if (
-            seg
-            and not _overlaps(pii_spans, line_start + s_pos, line_start + seg_end)
-            and not _has_pii_or_leak(seg)
-        ):
-            out.append(seg)
-        s_pos = next_pos
-
-
-def _sanitize_block_for_egress(
-    rec: _IndexedBlock,
-    anchors: Sequence[str],
-    *,
-    max_chars_per_block: int,
-) -> tuple[str, list[str], int | None, int | None] | None:
-    """Apply PII core-drop vs peripheral boundary-shrink and untrusted text scrubbing."""
-    raw_text = normalize_page_text(rec.block.text)
-    pii_spans = find_pii_spans(raw_text, include_redacted_leaks=True)
-    had_pii = bool(pii_spans or REDACTED_LEAK_RE.search(raw_text))
-
-    if had_pii:
-        clean_segments: list[str] = []
-        pos = 0
-        for line in raw_text.splitlines(keepends=True):
-            _keep_clean_line_segments(line.rstrip("\r\n"), pos, pii_spans, clean_segments)
-            pos += len(line)
-        kept_text = "\n".join(clean_segments)
-        if not clean_segments or not _segment_has_anchor(kept_text, anchors):
-            return None
-    else:
-        kept_text = raw_text
-
-    sanitized, n_scrubbed = sanitize_untrusted_text_with_count(
-        kept_text, max_len=max_chars_per_block
-    )
-    if not sanitized or (not had_pii and n_scrubbed > 0) or _has_pii_or_leak(sanitized):
-        return None
-
-    clean_headings: list[str] = []
-    for hp in rec.heading_path:
-        if not _has_pii_or_leak(hp):
-            scrubbed, n_hp = sanitize_untrusted_text_with_count(hp, max_len=200)
-            if scrubbed and n_hp == 0 and not _has_pii_or_leak(scrubbed):
-                clean_headings.append(scrubbed)
-
-    char_start: int | None = None
-    char_end: int | None = None
-    if not had_pii:
-        span = next((s for s in rec.block.spans if s.page_number == rec.page_number), None)
-        if (
-            span is not None
-            and span.char_start is not None
-            and span.char_end is not None
-            and 0 <= span.char_start <= span.char_end <= len(rec.norm_page)
-        ):
-            char_start, char_end = span.char_start, span.char_end
-
-    return sanitized, clean_headings, char_start, char_end
-
-
-def _collect_sibling_expansions(
-    index: DocumentBlockIndex,
-    ranked_direct: Sequence[tuple[_IndexedBlock, float, list[str]]],
-    *,
-    max_seeds: int,
-) -> dict[str, tuple[_IndexedBlock, float, list[str]]]:
-    """Identify enclosing headings and adjacent sibling list/table/body blocks."""
-    expanded: dict[str, tuple[_IndexedBlock, float, list[str]]] = {}
-    direct_ids = {rec.entry_id for rec, _, _ in ranked_direct}
-
-    for rec, parent_score, parent_anchors in ranked_direct[:max_seeds]:
-        doc_recs = index._records_by_doc.get(rec.doc_id, [])
-        if not doc_recs:
-            continue
-        parent_heading = rec.heading_path[-1] if rec.heading_path else None
-        exp_score = min(0.15, round(0.1 * parent_score, 6))
-        exp_anchors = list(parent_anchors[:3]) or ["sibling_expansion"]
-
-        # Nearest preceding enclosing heading
-        if parent_heading is not None:
-            for cand in reversed(doc_recs[: rec.order_idx]):
-                if (
-                    cand.block.kind == "heading"
-                    and cand.heading_path
-                    and cand.heading_path[-1] == parent_heading
-                ):
-                    if cand.entry_id not in direct_ids and cand.entry_id not in expanded:
-                        expanded[cand.entry_id] = (cand, exp_score, exp_anchors)
-                    break
-
-        # Adjacent same-section blocks within +-2 reading positions on same page
-        lo = max(0, rec.order_idx - 2)
-        hi = min(len(doc_recs), rec.order_idx + 3)
-        for cand in doc_recs[lo:hi]:
-            if cand.entry_id == rec.entry_id or cand.entry_id in direct_ids:
-                continue
-            if cand.page_number != rec.page_number or cand.section_key != rec.section_key:
-                continue
-            if cand.block.kind in ("heading", "table", "list", "paragraph"):
-                prev = expanded.get(cand.entry_id)
-                if prev is None or exp_score > prev[1]:
-                    expanded[cand.entry_id] = (cand, exp_score, exp_anchors)
-
-    return expanded
 
 
 def retrieve_for_cluster(
@@ -482,24 +342,33 @@ def retrieve_for_cluster(
     max_blocks_per_cluster: int = 8,
     max_chars_per_block: int = 1_200,
     seen_block_keys: set[tuple[str, int, str]] | None = None,
+    domain_expansions: Mapping[str, Sequence[str]] | None = None,
+    extra_query_terms: Sequence[str] = (),
+    extra_expand_fn: ExpandQueryFn | None = None,
 ) -> StructuredEnrichmentPacket:
     """Retrieve ranked, PII-safe intact structural blocks anchored to a table cluster."""
-    bundle = build_cluster_anchor_queries(inventory)
-    bm25_scores = _score_bm25_channel(index, bundle)
+    eff_expansions = merge_domain_expansions(index, inventory, domain_expansions)
+    bundle = build_cluster_anchor_queries(
+        inventory,
+        domain_expansions=eff_expansions,
+        extra_query_terms=extra_query_terms,
+        extra_expand_fn=extra_expand_fn,
+    )
+    bm25_scores = score_bm25_channel(index, bundle)
 
-    direct_hits: list[tuple[_IndexedBlock, float, list[str]]] = []
-    for rec in index._records:
-        score, anchors = _score_single_block(
+    direct_hits: list[tuple[_IndexedBlock, float, list[str], list[str]]] = []
+    for entry_id in candidate_entry_ids(index, bundle, bm25_scores):
+        rec = index._record_by_entry_id[entry_id]
+        score, anchors, channels = score_single_block(
             rec, bundle, bm25_scores.get(rec.entry_id, 0.0)
         )
         if score > 0.0 and (anchors or bm25_scores.get(rec.entry_id, 0.0) > 0.0):
-            direct_hits.append((rec, score, anchors))
+            direct_hits.append((rec, score, anchors, channels))
 
     direct_hits.sort(
         key=lambda row: (-row[1], row[0].doc_id, row[0].page_number, row[0].order_idx)
     )
-
-    expansions = _collect_sibling_expansions(
+    expansions = collect_sibling_expansions(
         index, direct_hits, max_seeds=max(1, max_blocks_per_cluster)
     )
     combined = list(direct_hits) + list(expansions.values())
@@ -509,22 +378,33 @@ def retrieve_for_cluster(
 
     returned: list[RetrievedDocumentBlock] = []
     blocks_dropped_pii = 0
+    blocks_shrunk_pii = 0
+    ctrl_scrubbed = 0
 
-    for rec, score, anchors in combined:
+    for rec, score, anchors, channels in combined:
         if len(returned) >= max_blocks_per_cluster:
             break
         block_key = (rec.doc_id, rec.page_number, rec.block.block_id)
         if seen_block_keys is not None and block_key in seen_block_keys:
             continue
 
-        egress = _sanitize_block_for_egress(
-            rec, anchors, max_chars_per_block=max_chars_per_block
+        out = sanitize_block_for_egress(
+            rec.block,
+            rec.norm_page,
+            rec.page_number,
+            rec.heading_path,
+            anchors,
+            cache_key=rec.entry_id,
+            pii_cache=index._pii_cache,
+            max_chars_per_block=max_chars_per_block,
         )
-        if egress is None:
+        ctrl_scrubbed += out.control_chars_scrubbed
+        if not out.accepted:
             blocks_dropped_pii += 1
             continue
+        if out.shrunk_pii:
+            blocks_shrunk_pii += 1
 
-        text_sanitized, clean_headings, char_start, char_end = egress
         returned.append(
             RetrievedDocumentBlock(
                 doc_id=rec.doc_id,
@@ -532,13 +412,15 @@ def retrieve_for_cluster(
                 page_number=rec.page_number,
                 block_id=rec.block.block_id,
                 block_kind=rec.block.kind,
-                heading_path=clean_headings,
-                text_sanitized=text_sanitized,
+                heading_path=list(out.heading_path),
+                text_sanitized=out.text_sanitized,
                 matched_anchors=list(anchors),
                 score=round(score, 6),
-                raw_char_start=char_start,
-                raw_char_end=char_end,
+                raw_char_start=out.raw_char_start,
+                raw_char_end=out.raw_char_end,
                 page_content_sha256=rec.page_content_sha256,
+                span_modified_by_pii_shrink=out.span_modified_by_pii_shrink,
+                matched_channels=list(channels),
             )
         )
         if seen_block_keys is not None:
@@ -554,6 +436,14 @@ def retrieve_for_cluster(
             blocks_returned=len(returned),
             blocks_dropped_pii=blocks_dropped_pii,
             pages_skipped_unapproved_scan=index.pages_skipped_unapproved_scan,
+            blocks_stripped_boilerplate=index.blocks_stripped_boilerplate,
+            windows_synthesized=index.windows_synthesized,
+            abbreviations_mined_count=index.abbreviations_mined_count,
+            ocr_pages_hydrated=index.ocr_pages_hydrated,
+            ocr_pages_approved_missing_receipt=index.ocr_pages_approved_missing_receipt,
+            blocks_shrunk_pii=blocks_shrunk_pii,
+            control_chars_scrubbed=ctrl_scrubbed,
+            zero_match_clusters=[] if returned else [inventory.cluster_id],
         ),
     )
 

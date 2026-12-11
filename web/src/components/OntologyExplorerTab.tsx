@@ -16,6 +16,7 @@ import {
 	statusBadgeClass,
 } from "./ConceptAttributeInspector";
 import { FocusedConceptGraphPanel } from "./ConnectedConceptsPanel";
+import { ContradictionCards } from "./ContradictionCards";
 import { EvidencePreviewPane } from "./EvidencePreviewPane";
 import { TermHint } from "./TermHint";
 import { YamlCodeEditor } from "./YamlCodeEditor";
@@ -392,6 +393,12 @@ export function OntologyExplorerTab({
 											{b.label}
 										</span>
 									))}
+									{(detail.contradictions?.length ?? 0) > 0 && (
+										<span className="pill pill-warn">
+											Prose / Schema Contradiction (
+											{detail.contradictions?.length})
+										</span>
+									)}
 									<span className="pill" title={detail.summary.key_tier}>
 										{formatKeyTierLabel(detail.summary.key_tier)}
 									</span>
@@ -429,16 +436,29 @@ export function OntologyExplorerTab({
 							</div>
 
 							{tab === "overview" && (
-								<ConceptAttributeInspector
-									detail={detail}
-									mode="overview"
-									conceptNameMap={conceptNameMap}
-									onSelectConcept={selectConcept}
-								/>
+								<div className="stack-md">
+									<ContradictionCards
+										contradictions={detail.contradictions ?? []}
+										onSelectCitation={(cit) => {
+											setActiveCitation(cit);
+											setTab("bindings");
+										}}
+									/>
+									<ConceptAttributeInspector
+										detail={detail}
+										mode="overview"
+										conceptNameMap={conceptNameMap}
+										onSelectConcept={selectConcept}
+									/>
+								</div>
 							)}
 
 							{tab === "bindings" && (
 								<div className="stack-md">
+									<ContradictionCards
+										contradictions={detail.contradictions ?? []}
+										onSelectCitation={setActiveCitation}
+									/>
 									<div className="stack-xs">
 										<strong className="text-sm term-label">
 											Structured Bindings

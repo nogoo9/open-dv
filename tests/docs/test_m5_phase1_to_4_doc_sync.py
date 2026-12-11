@@ -53,6 +53,7 @@ ACTIVE_V2_DOCS = [
 ALL_DESIGN_DOCS = (
     "docs/designs/dv2-modeling-engine-and-governance.md",
     "docs/designs/educational-website-and-dual-video-redesign.md",
+    "docs/designs/generalize-unstructured-document-enrichment.md",
     "docs/designs/website-engineering-blog-and-ia-refactor.md",
     "docs/designs/stage1-upload-ocr-queue-and-catalog.md",
     "docs/designs/stage-2-business-concepts-enhancements.md",

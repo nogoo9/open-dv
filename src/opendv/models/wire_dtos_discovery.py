@@ -148,7 +148,7 @@ class SourceAttachReq(StrictModel):
     profile_timeout_seconds: int = Field(default=30, ge=1)
     wave_id: str | None = None
     sidecar_paths: list[str] = Field(default_factory=list)
-    include_catalog_comments: bool = False
+    include_catalog_comments: bool = True
 
 
 class SourceReattachReq(StrictModel):

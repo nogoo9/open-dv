@@ -19,7 +19,7 @@ from opendv.project._os.locks import locked_file_access
 from opendv.project._os.proc_fs import check_wal_filesystem_safe
 
 USER_VERSION: Final[int] = 1
-RUNTIME_USER_VERSION: Final[int] = 3
+RUNTIME_USER_VERSION: Final[int] = 4
 _BUSY_TIMEOUT_MS: Final[int] = 5000
 
 _SQLITE_BUSY_CODES: Final[frozenset[int]] = frozenset({5, 6})
@@ -178,7 +178,13 @@ RUNTIME_DDL: Final[tuple[str, ...]] = (
         project_id TEXT NOT NULL,
         run_id TEXT NOT NULL,
         record_kind TEXT NOT NULL CHECK (
-            record_kind IN ('run_state', 'run_checkpoint', 'attempt_snapshot', 'cegar_result')
+            record_kind IN (
+                'run_state',
+                'run_checkpoint',
+                'attempt_snapshot',
+                'cegar_result',
+                'document_scan_pool'
+            )
         ),
         seq INTEGER NOT NULL DEFAULT 0,
         attempt_id TEXT,
@@ -338,8 +344,50 @@ def open_sqlite_conn(
     return conn
 
 
+def _rebuild_run_state_records_v4(conn: sqlite3.Connection) -> None:
+    """Rebuild run_state_records with v4 CHECK constraint supporting document_scan_pool."""
+    conn.execute("DROP TABLE IF EXISTS run_state_records_v4")
+    conn.execute(
+        """
+        CREATE TABLE run_state_records_v4 (
+            project_id TEXT NOT NULL,
+            run_id TEXT NOT NULL,
+            record_kind TEXT NOT NULL CHECK (
+                record_kind IN (
+                    'run_state',
+                    'run_checkpoint',
+                    'attempt_snapshot',
+                    'cegar_result',
+                    'document_scan_pool'
+                )
+            ),
+            seq INTEGER NOT NULL DEFAULT 0,
+            attempt_id TEXT,
+            payload_json TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            PRIMARY KEY (project_id, run_id, record_kind, seq)
+        )
+        """
+    )
+    conn.execute(
+        """
+        INSERT INTO run_state_records_v4 (
+            project_id, run_id, record_kind, seq, attempt_id, payload_json, updated_at
+        )
+        SELECT project_id, run_id, record_kind, seq, attempt_id, payload_json, updated_at
+        FROM run_state_records
+        """
+    )
+    conn.execute("DROP TABLE run_state_records")
+    conn.execute("ALTER TABLE run_state_records_v4 RENAME TO run_state_records")
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_run_state_proj_kind "
+        "ON run_state_records(project_id, record_kind, updated_at)"
+    )
+
+
 def ensure_wal_schema(conn: sqlite3.Connection, ddl: tuple[str, ...], db_name: str) -> None:
-    """Initialize DDL on empty DBs, upgrade runtime v1/v2 -> v3, and verify user_version."""
+    """Initialize DDL on empty DBs, upgrade runtime v1..v3 -> v4, and verify user_version."""
     target_version = RUNTIME_USER_VERSION if ddl is RUNTIME_DDL else USER_VERSION
     ver_row = conn.execute("PRAGMA user_version").fetchone()
     version = int(ver_row[0]) if ver_row is not None else 0
@@ -356,9 +404,10 @@ def ensure_wal_schema(conn: sqlite3.Connection, ddl: tuple[str, ...], db_name: s
             conn.execute(stmt)
         conn.execute(f"PRAGMA user_version = {target_version}")
         return
-    if ddl is RUNTIME_DDL and version in (1, 2):
+    if ddl is RUNTIME_DDL and version in (1, 2, 3):
         for stmt in ddl:
             conn.execute(stmt)
+        _rebuild_run_state_records_v4(conn)
         conn.execute(f"PRAGMA user_version = {RUNTIME_USER_VERSION}")
         return
     if version != target_version:

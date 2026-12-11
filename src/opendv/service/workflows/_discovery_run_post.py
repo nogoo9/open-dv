@@ -36,6 +36,10 @@ from opendv.service._mcp_tools import (
 from opendv.service.parsing_svc import ParsingService
 from opendv.service.secrets import KeyringSecretStore
 from opendv.service.settings_store import SettingsStore
+from opendv.service.workflows._discovery_progress import (
+    Step4RunMetrics,
+    step4_metrics_resume_scalars,
+)
 from opendv.service.workflows._discovery_run_ctx import (
     Step4CoordinatorOutput as Step4CoordinatorOutput,
 )
@@ -46,6 +50,10 @@ from opendv.service.workflows._discovery_run_ctx import (
 )
 from opendv.service.workflows._discovery_run_ctx import (
     parse_step4_coordinator_output as _parse_step4_coordinator_fields,
+)
+from opendv.service.workflows._discovery_run_ctx_helpers import resolve_bare_urns
+from opendv.service.workflows._discovery_run_ctx_helpers import (
+    resolve_bare_urns as _resolve_bare_urns,
 )
 from opendv.service.workflows._ontology_knowledge_ctx import (
     KnowledgeSourceQueryAdapter,
@@ -66,63 +74,6 @@ if TYPE_CHECKING:
 def parse_step4_coordinator_output(turn_res: AgentTurnResult) -> Step4CoordinatorOutput | None:
     """Parse structured or JSON text output returned by the Step 4 coordinator."""
     return _parse_step4_coordinator_fields(turn_res.structured_output, turn_res.text_output)
-
-
-def _canon_ref(val: Any, by_name: Mapping[str, str], by_low: Mapping[str, str]) -> Any:
-    if not isinstance(val, str):
-        return val
-    low = val.strip().lower()
-    return by_low.get(low) or (by_name[low] if ":" not in val and low in by_name else val)
-
-
-def _resolve_bare_urns(
-    raw: dict[str, Any],
-    c_names: Mapping[str, str],
-    e_names: Mapping[str, str],
-    c_low: Mapping[str, str] | None = None,
-    e_low: Mapping[str, str] | None = None,
-) -> dict[str, Any]:
-    op, cl, el = dict(raw), c_low or {}, e_low or {}
-    ot = op.get("op_type") or op.get("type") or op.get("operation")
-    for k in ("concept_uri", "target_concept_uri", "uri"):
-        if k in op:
-            op[k] = _canon_ref(op[k], c_names, cl)
-    for k in ("enum_uri", "target_enum_uri"):
-        if k in op:
-            op[k] = _canon_ref(op[k], e_names, el)
-    tgt = op.get("target") or op.get("target_uri")
-    if ot == "AddSourceCitation" and isinstance(tgt, str):
-        tlow, tk = tgt.strip().lower(), "target" if "target" in op else "target_uri"
-        if tlow in el or (":" not in tgt and tlow in e_names):
-            op["enum_uri"] = _canon_ref(tgt, e_names, el)
-            op.pop(tk, None)
-        elif tlow in cl or (":" not in tgt and tlow in c_names):
-            op["concept_uri"] = _canon_ref(tgt, c_names, cl)
-            op.pop(tk, None)
-    if (
-        ot != "AddConcept" and "concept_uri" not in op
-        and isinstance(cn := op.get("concept_name"), str)
-        and (cval := c_names.get(cn.strip().lower()))
-    ):
-        op["concept_uri"] = cval
-    if ot == "AddConcept" and isinstance(cbox := op.get("concept"), dict):
-        op["concept"] = {
-            k: (_canon_ref(v, c_names, cl) if k in ("concept_uri", "uri") else v)
-            for k, v in cbox.items()
-        }
-    if isinstance(abox := op.get("attribute"), dict) and "enum_uri" in abox:
-        op["attribute"] = {**abox, "enum_uri": _canon_ref(abox["enum_uri"], e_names, el)}
-    if ot == "AddRelationship":
-        rel = dict(op["relationship"]) if isinstance(op.get("relationship"), dict) else op
-        for rk in (
-            "source_concept_uri", "source_concept", "from_concept_uri",
-            "target_concept_uri", "target_concept", "to_concept_uri", "played_by_uri",
-        ):
-            if rk in rel:
-                rel[rk] = _canon_ref(rel[rk], c_names, cl)
-        if rel is not op:
-            op["relationship"] = rel
-    return op
 
 
 def stage_coordinator_proposed_ops(
@@ -164,7 +115,7 @@ def stage_coordinator_proposed_ops(
     for raw in proposed_ops:
         item = validate_step4_additive_op(
             normalize_step4_raw_op(
-                _resolve_bare_urns(raw, c_names, e_names, c_low, e_low),
+                resolve_bare_urns(raw, c_names, e_names, c_low, e_low),
                 knowledge_source=knowledge_source, reference_pack_id=reference_pack_id,
                 reference_pack_sha256=reference_pack_sha256,
             ),
@@ -259,6 +210,8 @@ def build_final_hold_resume_payload(
     eff_mode: DiscoveryMode, eff_answers: Mapping[str, str] | None, *,
     steward_control: StewardControlLevel | None, eff_wave_id: str,
     extra_questions: Sequence[ClarificationQuestion] = (),
+    metrics: Step4RunMetrics | None = None,
+    doc_browse_calls_used: int = 0,
 ) -> tuple[list[ClarificationQuestion], dict[str, str | int | list[str]]]:
     """Filter unanswered ClarificationQuestions and build resume_payload for hold/checkpoint."""
     merged_questions: list[ClarificationQuestion] = []
@@ -275,14 +228,19 @@ def build_final_hold_resume_payload(
         q for q in filter_unanswered_questions(merged_questions, eff_answers)
         if isinstance(q, ClarificationQuestion)
     ]
+    raw_payload: dict[str, Any] = {
+        **build_hold_resume_payload(
+            prior_payload, eff_mode, eff_answers, steward_control=steward_control
+        ),
+        "wave_id": eff_wave_id,
+    }
+    if metrics is not None or doc_browse_calls_used > 0:
+        raw_payload.update(
+            step4_metrics_resume_scalars(metrics, doc_browse_calls_used=doc_browse_calls_used)
+        )
     resume_payload: dict[str, str | int | list[str]] = {
         k: v
-        for k, v in {
-            **build_hold_resume_payload(
-                prior_payload, eff_mode, eff_answers, steward_control=steward_control
-            ),
-            "wave_id": eff_wave_id,
-        }.items()
+        for k, v in raw_payload.items()
         if isinstance(v, (str, int, list))
     }
     return filtered_questions, resume_payload
@@ -360,6 +318,10 @@ async def initialize_step4_broker(
     steward_answers: dict[str, str] | None, wave_id: str,
     expected_lease_epoch: int, phase_b: bool,
     steward_control: StewardControlLevel = "structural",
+    doc_block_index: Any | None = None,
+    prior_resume_payload: Mapping[str, Any] | None = None,
+    doc_browse_calls_used: int = 0,
+    step4_metrics_scalars: Mapping[str, int] | None = None,
 ) -> tuple[bool, KnowledgeSource, JobMcpBroker]:
     """Resolve Phase-B knowledge source and start fenced JobMcpBroker + ExternalMcpGateway."""
     import asyncio
@@ -388,6 +350,10 @@ async def initialize_step4_broker(
         discovery_mode=discovery_mode, steward_answers=steward_answers, wave_id=wave_id,
         expected_lease_epoch=expected_lease_epoch, secret_store=secret_store,
         steward_control=steward_control,
+        doc_block_index=doc_block_index,
+        prior_resume_payload=prior_resume_payload,
+        doc_browse_calls_used=doc_browse_calls_used,
+        step4_metrics_scalars=step4_metrics_scalars,
     )
     ev_resp = await asyncio.to_thread(
         runtime_store.tail_run_events, project_id, run_id, since_seq=0
@@ -436,6 +402,7 @@ def resolve_glossary_resume_inputs(
 
 __all__ = [
     "Step4CoordinatorOutput",
+    "_resolve_bare_urns",
     "apply_run_control",
     "build_final_hold_inputs",
     "build_final_hold_resume_payload",

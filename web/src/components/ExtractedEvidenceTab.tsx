@@ -362,6 +362,14 @@ export function ExtractedEvidenceTab({ projectId }: ExtractedEvidenceTabProps) {
 		);
 	};
 
+	const contradictionCount = useMemo(
+		() =>
+			visibleItems.filter((it) =>
+				(it.review_flags ?? []).includes("PROSE_SCHEMA_CONTRADICTION"),
+			).length,
+		[visibleItems],
+	);
+
 	return (
 		<div className="stack-md">
 			{problem && (
@@ -370,38 +378,45 @@ export function ExtractedEvidenceTab({ projectId }: ExtractedEvidenceTabProps) {
 				</div>
 			)}
 
-			<div className="panel row">
-				<select
-					className="select"
-					style={{ maxWidth: 180 }}
-					aria-label="Filter staged origin"
-					value={sourceOrigin}
-					onChange={(e) => {
-						setOffset(0);
-						setSourceOrigin(e.target.value as typeof sourceOrigin);
-					}}
-				>
-					<option value="">All origins</option>
-					<option value="structured">Structured</option>
-					<option value="unstructured">Unstructured</option>
-					<option value="mixed">Mixed</option>
-				</select>
-				<select
-					className="select"
-					style={{ maxWidth: 200 }}
-					aria-label="Filter confidence tier"
-					value={tier}
-					onChange={(e) => {
-						setOffset(0);
-						setTier(e.target.value);
-					}}
-				>
-					<option value="">All confidence tiers</option>
-					<option value="HIGH_CONFIDENCE">High Confidence</option>
-					<option value="NEEDS_REVIEW">Needs Review</option>
-					<option value="CUSTOM_CONCEPT">Custom Concept</option>
-					<option value="QUARANTINED">Needs Review (Quarantined)</option>
-				</select>
+			<div className="panel row-between" style={{ flexWrap: "wrap", gap: 8 }}>
+				<div className="row">
+					<select
+						className="select"
+						style={{ maxWidth: 180 }}
+						aria-label="Filter staged origin"
+						value={sourceOrigin}
+						onChange={(e) => {
+							setOffset(0);
+							setSourceOrigin(e.target.value as typeof sourceOrigin);
+						}}
+					>
+						<option value="">All origins</option>
+						<option value="structured">Structured</option>
+						<option value="unstructured">Unstructured</option>
+						<option value="mixed">Mixed</option>
+					</select>
+					<select
+						className="select"
+						style={{ maxWidth: 200 }}
+						aria-label="Filter confidence tier"
+						value={tier}
+						onChange={(e) => {
+							setOffset(0);
+							setTier(e.target.value);
+						}}
+					>
+						<option value="">All confidence tiers</option>
+						<option value="HIGH_CONFIDENCE">High Confidence</option>
+						<option value="NEEDS_REVIEW">Needs Review</option>
+						<option value="CUSTOM_CONCEPT">Custom Concept</option>
+						<option value="QUARANTINED">Needs Review (Quarantined)</option>
+					</select>
+				</div>
+				{contradictionCount > 0 && (
+					<span className="pill pill-warn">
+						{contradictionCount} concept(s) with Prose / Schema Contradiction
+					</span>
+				)}
 			</div>
 
 			<ExtractedEvidenceTree

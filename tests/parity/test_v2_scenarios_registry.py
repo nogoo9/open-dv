@@ -430,6 +430,8 @@ async def _scen_06(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     calls = [0]
 
     def _s06_sel(req: Any) -> Any:
+        if getattr(req, "agent_id", "") == "document_scan":
+            return {"guesses": []}
         calls[0] += 1
         if calls[0] == 1 and "Clarify" not in req.prompt and "q_poly" not in req.prompt:
             return {

@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import Literal
 
+from pydantic import ValidationError
+
 from opendv.modeling._interrupt_policy import attach_conflicting_decision_ids
 from opendv.models.diagnostics import (
     AntiPatternJustification,
@@ -13,10 +15,13 @@ from opendv.models.diagnostics import (
 from opendv.models.errors import ErrorCode, OpenDVError
 from opendv.models.modeling_preferences import NextActionEnum
 from opendv.models.ontology import GraphAOntology
+from opendv.models.project import StagedCandidateSpec
 from opendv.models.project_spi import ArtifactKind
 from opendv.models.vault_ir_certified import CertifiedVaultIR
 from opendv.models.wire_dtos_discovery import RunStateResp
 from opendv.models.wire_dtos_vault import (
+    DocumentScanPoolManifest,
+    DocumentScanPoolSummary,
     DraftPreviewRecord,
     GuidedRunView,
     VaultRunPreviewResp,
@@ -285,6 +290,91 @@ def build_vault_guided_view(
     ir_waiver_ids = [j.waiver_id for j in cert_ir.justifications] if cert_ir is not None else []
     merged_waiver_ids = list(dict.fromkeys([*ir_waiver_ids, *persisted_waiver_ids]))
 
+    eff_step4_run_id = (
+        run_state.run_id
+        if run_state.step == "step4"
+        else (
+            step4_held.run_id
+            if step4_held is not None
+            else next((r.run_id for r in all_runs if r.step == "step4"), None)
+        )
+    )
+    doc_scan_summary: DocumentScanPoolSummary | None = None
+    doc_telemetry: dict[str, int] = {}
+    if eff_step4_run_id is not None:
+        doc_telemetry = {
+            "doc_scan_llm_calls": 0,
+            "doc_scan_fallback": 0,
+            "blocks_stripped_boilerplate": 0,
+            "blocks_shrunk_pii": 0,
+            "control_chars_scrubbed": 0,
+            "citations_verified": 0,
+            "citations_rejected_v4": 0,
+            "contradictions_count": 0,
+            "doc_browse_calls_used": 0,
+        }
+        scan_rec = runtime_store.get_run_state(
+            project_id, eff_step4_run_id, "document_scan_pool"
+        )
+        if scan_rec is not None:
+            try:
+                manifest = DocumentScanPoolManifest.model_validate_json(scan_rec.payload_json)
+            except ValidationError:
+                manifest = None
+            if manifest is not None:
+                doc_scan_summary = DocumentScanPoolSummary(
+                    decoded_guesses=list(manifest.table_guesses),
+                    table_doc_groups=dict(manifest.cluster_pools),
+                    global_policy_sections=list(manifest.global_policy_section_keys),
+                    gating_counts=dict(manifest.gating_counts),
+                )
+                doc_telemetry["doc_scan_llm_calls"] = int(manifest.llm_calls_used)
+                doc_telemetry["doc_scan_fallback"] = 1 if manifest.fallback_triggered else 0
+
+        s4_ckpt = ServiceRunCheckpointStore(
+            runtime_store, project_id, project_service=project_service
+        ).load_checkpoint(eff_step4_run_id)
+        if s4_ckpt is not None:
+            raw_b = s4_ckpt.resume_payload.get("doc_browse_calls_used")
+            if isinstance(raw_b, int) and not isinstance(raw_b, bool):
+                doc_telemetry["doc_browse_calls_used"] = max(0, raw_b)
+
+        s4_events = runtime_store.tail_run_events(
+            project_id, eff_step4_run_id, since_seq=0
+        ).events
+        for ev in s4_events:
+            rm = ev.payload.get("enrichment_retrieval_metrics")
+            if isinstance(rm, dict):
+                for rk in (
+                    "blocks_stripped_boilerplate",
+                    "blocks_shrunk_pii",
+                    "control_chars_scrubbed",
+                ):
+                    rv = rm.get(rk)
+                    if isinstance(rv, int) and not isinstance(rv, bool):
+                        doc_telemetry[rk] = max(doc_telemetry[rk], rv)
+            vm = ev.payload.get("enrichment_verification_metrics")
+            if isinstance(vm, dict):
+                for vk in ("citations_verified", "citations_rejected_v4"):
+                    vv = vm.get(vk)
+                    if isinstance(vv, int) and not isinstance(vv, bool):
+                        doc_telemetry[vk] = max(doc_telemetry[vk], vv)
+
+        contradictions_total = 0
+        for art in list_all_project_artifacts(
+            project_service,
+            project_id,
+            kind=ArtifactKind.STAGED_CANDIDATE,
+            is_active_only=True,
+            include_payload=True,
+        ):
+            if not isinstance(art.payload, dict):
+                continue
+            cand = StagedCandidateSpec.model_validate(art.payload)
+            if cand.status not in ("PROMOTED", "DISMISSED"):
+                contradictions_total += len(cand.contradictions)
+        doc_telemetry["contradictions_count"] = contradictions_total
+
     return translator.translate_run_view(
         run_state,
         certified_ir=cert_ir,
@@ -293,7 +383,7 @@ def build_vault_guided_view(
         v7_verdict=cegar_res.v7_verdict if cegar_res is not None else None,
         v8_verdict=cegar_res.v8_verdict if cegar_res is not None else None,
         checkpoint=ckpt,
-        step4_run_id=step4_held.run_id if step4_held is not None else None,
+        step4_run_id=eff_step4_run_id,
         step4_pending_questions=(
             [q for q in step4_held.pending_questions if isinstance(q, ClarificationQuestion)]
             if step4_held is not None
@@ -307,6 +397,8 @@ def build_vault_guided_view(
         energy_e=cegar_res.final_energy_e if cegar_res is not None else None,
         waiver_ids=merged_waiver_ids,
         advisories=cegar_res.advisories if cegar_res is not None else (),
+        document_scan_summary=doc_scan_summary,
+        doc_telemetry=doc_telemetry or None,
     )
 
 

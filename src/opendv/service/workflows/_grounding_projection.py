@@ -15,9 +15,11 @@ from opendv.models import ontology_deltas as od
 from opendv.models.diagnostics import ClarificationQuestion, StrictModel
 from opendv.models.enrichment import EnrichmentProjectionResult
 from opendv.models.events import GroundingReceipt
+from opendv.models.grounding_ext import CatalogDescriptionBundle
 from opendv.models.modeling_preferences import PkContainmentOverlap
 from opendv.models.project import EvolutionLockSpec
-from opendv.models.sources import ColumnProfile, TableProfile
+from opendv.models.sources import ColumnProfile, SourceProfile, TableProfile
+from opendv.service._mcp_grounding_helpers import build_clean_cluster_descriptions
 from opendv.service.workflows._containment_projection import (
     LogicalFkEdge,
     build_containment_index,
@@ -96,12 +98,29 @@ def project_grounding_to_deltas(
     containment_overlaps: Sequence[PkContainmentOverlap] = (),
     answered_question_ids: AbstractSet[str] = frozenset(),
     steward_answers: Mapping[str, str] | None = None,
+    catalog_metadata: Mapping[str, CatalogDescriptionBundle] | None = None,
+    active_glossary_labels: AbstractSet[str] = frozenset(),
 ) -> GroundingProjectionResult:
     """Project GroundingResponse into OntologyDelta ops in 4 deterministic steps."""
     cps = {(t.table_id, c.col_name): c for t in table_profiles for c in t.columns}
+    tbl_descs: dict[str, dict[str, str]] = {}
+    if catalog_metadata and table_profiles:
+        syn_sp = SourceProfile(
+            source_id="projection",
+            schema_fingerprint="",
+            table_count=len(table_profiles),
+            tables=list(table_profiles),
+        )
+        tbl_descs, _ = build_clean_cluster_descriptions(
+            [syn_sp],
+            catalog_metadata,
+            {t.table_id for t in table_profiles},
+            active_glossary_labels,
+        )
     st = ProjectionState(
         existing_ontology, response, cps, table_id_map, receipts_by_id, evolution_locks,
         src=source,
+        tbl_descs=tbl_descs,
     )
     tables: list[tuple[
         str, gm.TableGroundingResult, list[tuple[gm.ColumnGroundingResult, ColumnProfile | None]],

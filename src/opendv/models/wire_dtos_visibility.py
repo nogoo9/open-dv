@@ -13,7 +13,7 @@ from opendv.models.diagnostics import (
     HorizonCriticVerdict,
     StrictModel,
 )
-from opendv.models.enrichment import EnrichmentRiskTier
+from opendv.models.enrichment import ContradictionProvenance, EnrichmentRiskTier
 from opendv.models.grounding_ext import GlossaryPatchOp
 from opendv.models.ontology import ColumnExclusionSpec, ExternalMapping
 from opendv.models.ontology_deltas import OntologyDelta
@@ -308,6 +308,7 @@ class OntologyConceptDetailResp(StrictModel):
     code_count: int = Field(default=0, ge=0)
     review_flags: list[ReviewFlagKind] = Field(default_factory=list)
     tentative_items: list[TentativeConceptItem] = Field(default_factory=list)
+    contradictions: list[ContradictionProvenance] = Field(default_factory=list)
 
 
 class EntityColumnSpec(StrictModel):
