@@ -1,6 +1,10 @@
 import { readFileSync } from "node:fs";
 import { resolve, sep } from "node:path";
-import { BLOG_POSTS, type BlogPostEntry } from "../data/blog-data";
+import {
+	BLOG_POSTS,
+	type BlogPostEntry,
+	REPO_DOC_ALLOWLIST,
+} from "../data/blog-data";
 import { type BlogDocAst, compileBlogMarkdown } from "./blog-compiler";
 import { validateAndMeasurePublicImage } from "./image-meta";
 import { PEP440_TAG_RE, resolveOpenDvVersion } from "./version";
@@ -9,11 +13,7 @@ const SLUG_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
 const COMMIT_HASH_RE = /^[0-9a-f]{7,40}$/;
 const PEP440_CAPTURE_RE = /^v(\d+)\.(\d+)\.(\d+)(?:(a|b|rc)(\d+))?$/;
-const ALLOWED_REPO_DOCS = new Set([
-	"docs/guide/technical-whitepaper.md",
-	"docs/DV2_AGENT_REFERENCE_GUIDE.md",
-	"docs/ARCHITECTURE.md",
-]);
+const ALLOWED_REPO_DOCS: ReadonlySet<string> = new Set(REPO_DOC_ALLOWLIST);
 
 export interface CompiledBlogPost {
 	readonly entry: BlogPostEntry;

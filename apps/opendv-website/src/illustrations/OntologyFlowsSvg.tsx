@@ -166,7 +166,7 @@ export function OntologyView2Svg(): React.JSX.Element {
 					Entity: StewardshipCase (ENG-YYYY-NNNN)
 				</text>
 				<text x="288" y="174" fill="#8f442d" fontSize="11.5">
-					[Unstructured DOC CITE: notes.md §1] [PII: email]
+					[document_scan + Gate V4: notes.md §1] [PII: email]
 				</text>
 				<text x="288" y="194" fill="#57554f" fontSize="11.5">
 					Derived from policy prose before Wave 2 CSV arrives

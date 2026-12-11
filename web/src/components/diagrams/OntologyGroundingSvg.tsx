@@ -150,9 +150,9 @@ const NODE_GROUPS: readonly {
 				h: 148,
 				stroke: "#cc785c",
 				lines: [
-					["DocumentMap (liteparse)", "#8f442d", true],
+					["DocumentBlockIndex (doc_scan)", "#8f442d", true],
 					["Outline + PageMapSpec", "#3d3d3a"],
-					["approved_scan_pages", "#3d3d3a"],
+					["Header/footer + chat split", "#3d3d3a"],
 					["PageTextView.masked", "#8f442d"],
 					["canonical_text_sha256", "#57554f"],
 					["Zero raw PII egress", "#57554f"],
@@ -185,11 +185,11 @@ const NODE_GROUPS: readonly {
 				h: 148,
 				stroke: "#cc785c",
 				lines: [
-					["page-range-scout", "#8f442d", true],
-					["+ ground_documents:", "#141413", true],
-					["Finds Path B1 spans:", "#3d3d3a"],
+					["browse_documents (<= 4)", "#8f442d", true],
+					["Soft-pooled blocks +", "#141413", true],
+					["Path B1 Gate V4 spans:", "#3d3d3a"],
 					['"carbon > 350 -> ENG"', "#8f442d"],
-					["Exact verbatim quote", "#57554f"],
+					["Checks 1-5 contradictions", "#57554f"],
 					["0 <MASKED_PII> in cites", "#57554f"],
 				],
 			},
@@ -210,7 +210,7 @@ const NODE_GROUPS: readonly {
 					["+ AddConcept", "#145349"],
 					["+ AddTableBinding", "#145349"],
 					["+ AddExternalMapping", "#145349"],
-					["+ AddSourceCitation", "#8f442d"],
+					["--steward-control", "#8f442d"],
 					["+ AddRelationship (_AOps)", "#57554f"],
 				],
 			},
@@ -268,7 +268,7 @@ const NODE_GROUPS: readonly {
 				lines: [
 					["SecurityHolding", "#141413", true],
 					["Filer <-> Issuer link", "#145349"],
-					["0 SQL names in Graph A", "#57554f"],
+					["0 SQL DDL in Graph A", "#57554f"],
 				],
 			},
 			{
@@ -346,8 +346,8 @@ export function OntologyView1Svg(): React.JSX.Element {
 				strokeWidth="1.4"
 			/>
 			<text x="18" y="230" fill="#8f442d" fontSize="11.5" fontWeight="700">
-				TRACK B · UNSTRUCTURED DATA (DOCS -&gt; DOCUMENTMAP -&gt;
-				GROUND_DOCUMENTS)
+				TRACK B · UNSTRUCTURED ENRICHMENT (DOCS -&gt; DOCUMENT_SCAN -&gt; GATE
+				V4)
 			</text>
 			<rect
 				x="652"

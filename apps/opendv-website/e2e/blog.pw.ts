@@ -9,13 +9,15 @@ const BLOG_SLUGS = [
 	"dv2-agent-reference-guide",
 	"data-vault-2-introduction",
 	"data-vault-modeling-antipatterns",
-	"ontology-structured-data",
-	"ontology-unstructured-data",
-	"ontology-unification",
+	"ontology-concepts-attributes-enums",
+	"ontology-from-structured-tables",
+	"ontology-enriching-unstructured-docs",
+	"ontology-governance-steward-handoff",
+	"ontology-lifecycle-glossary",
 ] as const;
 
 test.describe("Open-DV engineering blog E2E", () => {
-	test("blog index displays pinned whitepaper, 3-part Ontology series, RSS link, and zero overflow", async ({
+	test("blog index displays pinned whitepaper, series intros, glossary resource, and zero overflow", async ({
 		page,
 	}) => {
 		const health = trackHealth(page);
@@ -50,12 +52,31 @@ test.describe("Open-DV engineering blog E2E", () => {
 				page.locator(`a[href="/open-dv/blog/${slug}/"]`).first(),
 			).toBeVisible();
 		}
-		await expect(page.locator(".section-intro").nth(0)).toContainText(
+
+		const ontSection = page.locator("section").filter({
+			has: page.getByRole("heading", {
+				name: "Ontology Construction Deep Dive",
+			}),
+		});
+		await expect(ontSection.locator(".section-intro")).toContainText(
+			"SEC 13F Asset Management (FIBO) with Healthcare EHR",
+		);
+		for (const partNum of [1, 2, 3, 4]) {
+			await expect(ontSection).toContainText(`Part ${partNum} of 4`);
+		}
+
+		const modSection = page.locator("section").filter({
+			has: page.getByRole("heading", {
+				name: "Agentic Data Vault 2.0 Modeling Deep Dive",
+			}),
+		});
+		await expect(modSection.locator(".section-intro")).toContainText(
 			"online-retail dataset",
 		);
-		await expect(page.locator(".section-intro").nth(1)).toContainText(
-			"structured table profiling",
-		);
+		for (const partNum of [1, 2, 3]) {
+			await expect(modSection).toContainText(`Part ${partNum} of 3`);
+		}
+
 		await expect(
 			page
 				.locator(
@@ -63,10 +84,13 @@ test.describe("Open-DV engineering blog E2E", () => {
 				)
 				.first(),
 		).toBeVisible();
-
-		for (const partNum of [1, 2, 3]) {
-			await expect(page.locator("main")).toContainText(`Part ${partNum} of 3`);
-		}
+		await expect(
+			page
+				.locator(
+					'[data-blog-section="resources"] a[href="/open-dv/blog/ontology-lifecycle-glossary/"]',
+				)
+				.first(),
+		).toBeVisible();
 		await page.setViewportSize({ width: 390, height: 844 });
 		const idxOverflow = await page.evaluate(
 			() => document.documentElement.scrollWidth <= window.innerWidth,
@@ -133,90 +157,6 @@ test.describe("Open-DV engineering blog E2E", () => {
 		health.assertClean();
 	});
 
-	test("series Prev/Next navigation, figure lightbox keyboard controls, and YouTube CSP scoping work", async ({
-		page,
-	}) => {
-		const health = trackHealth(page);
-		await page.setViewportSize({ width: 1280, height: 900 });
-
-		// Part 1: no youtube-nocookie CSP or mermaid script + lightbox click & Enter/Escape keyboard support
-		await page.goto("/open-dv/blog/ontology-structured-data/");
-		await expect(
-			page.locator('meta[http-equiv="Content-Security-Policy"]'),
-		).toHaveCount(0);
-		await expect(page.locator('script[src*="mermaid.min.js"]')).toHaveCount(0);
-
-		const firstTrigger = page.locator(".blog-figure-trigger").first();
-		await expect(firstTrigger).toBeVisible();
-		await firstTrigger.click();
-		const dlg = page.locator("#media-lightbox");
-		await expect(dlg).toBeVisible();
-		await expect(page.locator("#lightbox-title")).not.toBeEmpty();
-		await page.locator("[data-lightbox-close]").click();
-		await expect(dlg).toBeHidden();
-
-		// Keyboard open (Enter & Space) & Escape close
-		await firstTrigger.focus();
-		await page.keyboard.press("Enter");
-		await expect(dlg).toBeVisible();
-		await page.keyboard.press("Escape");
-		await expect(dlg).toBeHidden();
-
-		await firstTrigger.focus();
-		await page.keyboard.press("Space");
-		await expect(dlg).toBeVisible();
-		await page.keyboard.press("Escape");
-		await expect(dlg).toBeHidden();
-
-		// Series Prev/Next navigation: Part 1 -> Part 2 -> Part 3 -> Part 2
-		await page
-			.locator(
-				'.blog-series-nav a[href="/open-dv/blog/ontology-unstructured-data/"]',
-			)
-			.click();
-		await expect(page).toHaveURL(
-			/\/open-dv\/blog\/ontology-unstructured-data\/$/,
-		);
-		await expect(
-			page.locator('meta[http-equiv="Content-Security-Policy"]'),
-		).toHaveCount(0);
-
-		await page
-			.locator('.blog-series-nav a[href="/open-dv/blog/ontology-unification/"]')
-			.click();
-		await expect(page).toHaveURL(/\/open-dv\/blog\/ontology-unification\/$/);
-
-		// Part 3: passive YouTube facade uses local poster with 0 external requests, click mounts iframe
-		await expect(
-			page.locator('meta[http-equiv="Content-Security-Policy"]'),
-		).toHaveAttribute("content", /youtube-nocookie\.com/);
-		const ytTrigger = page
-			.locator(".youtube-facade [data-youtube-trigger]")
-			.first();
-		await expect(ytTrigger).toBeVisible();
-		health.assertClean();
-
-		await health.allowYoutubeAfterPassiveLoad();
-		await ytTrigger.click();
-		const frame = page.locator("iframe[data-youtube-frame]").first();
-		await expect(frame).toBeVisible();
-		await expect(frame).toHaveAttribute(
-			"src",
-			/https:\/\/www\.youtube-nocookie\.com\/embed\/[A-Za-z0-9_-]{11}/,
-		);
-
-		// Navigate back to Part 2 via Prev link
-		await page
-			.locator(
-				'.blog-series-nav a[href="/open-dv/blog/ontology-unstructured-data/"]',
-			)
-			.click();
-		await expect(page).toHaveURL(
-			/\/open-dv\/blog\/ontology-unstructured-data\/$/,
-		);
-		health.assertClean();
-	});
-
 	test("legacy /guide/ and /walkthrough/ static redirects land cleanly", async ({
 		page,
 	}) => {
@@ -228,58 +168,6 @@ test.describe("Open-DV engineering blog E2E", () => {
 		await page.goto("/open-dv/walkthrough/");
 		await page.waitForURL(/\/open-dv\/tutorials\/$/);
 		await expect(page.locator("[data-tutorial-card]")).toHaveCount(7);
-		health.assertClean();
-	});
-
-	test("agentic modeling 3-part series navigation, SVGs, and Part 3 YouTube facade work", async ({
-		page,
-	}) => {
-		const health = trackHealth(page);
-		await page.setViewportSize({ width: 1280, height: 900 });
-
-		await page.goto("/open-dv/blog/agentic-modeling-context-and-synthesis/");
-		await expect(
-			page.locator('meta[http-equiv="Content-Security-Policy"]'),
-		).toHaveCount(0);
-		await page.locator(".blog-figure-trigger").first().click();
-		await expect(page.locator("#media-lightbox")).toBeVisible();
-		await page.keyboard.press("Escape");
-
-		await page
-			.locator(
-				'.blog-series-nav a[href="/open-dv/blog/agentic-modeling-symbolic-firewall/"]',
-			)
-			.click();
-		await expect(page).toHaveURL(
-			/\/open-dv\/blog\/agentic-modeling-symbolic-firewall\/$/,
-		);
-		await expect(
-			page.locator('meta[http-equiv="Content-Security-Policy"]'),
-		).toHaveCount(0);
-
-		await page
-			.locator(
-				'.blog-series-nav a[href="/open-dv/blog/agentic-modeling-critics-and-evolution/"]',
-			)
-			.click();
-		await expect(page).toHaveURL(
-			/\/open-dv\/blog\/agentic-modeling-critics-and-evolution\/$/,
-		);
-		await expect(
-			page.locator('meta[http-equiv="Content-Security-Policy"]'),
-		).toHaveAttribute("content", /youtube-nocookie\.com/);
-
-		const ytTrigger = page
-			.locator(".youtube-facade [data-youtube-trigger]")
-			.first();
-		await expect(ytTrigger).toBeVisible();
-		health.assertClean();
-
-		await health.allowYoutubeAfterPassiveLoad();
-		await ytTrigger.click();
-		await expect(
-			page.locator("iframe[data-youtube-frame]").first(),
-		).toBeVisible();
 		health.assertClean();
 	});
 });

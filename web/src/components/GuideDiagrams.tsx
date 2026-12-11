@@ -164,7 +164,7 @@ export function GuideDiagram({
 					{[
 						[
 							"Layer 5 · Adapters",
-							"api/, cli/ (84 cmds + mcp_stdio.py)",
+							"api/, cli/ (100 cmds + mcp_stdio.py)",
 							12,
 							"#181715",
 							"#faf9f5",
