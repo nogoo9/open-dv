@@ -205,6 +205,15 @@ def test_release_workflow_pypi_oidc_and_packaging() -> None:
     assert on_cfg["push"]["tags"] == ["v*"]
 
     jobs = parsed["jobs"]
+    validate_job = jobs["validate-tag"]
+    checkout_step = next(
+        s for s in validate_job["steps"] if str(s.get("uses", "")).startswith("actions/checkout@")
+    )
+    assert checkout_step["with"]["fetch-depth"] == 0
+    validate_run = "\n".join(str(s.get("run", "")) for s in validate_job["steps"])
+    assert '! "$TAG" =~ (a|b|rc)[0-9]+$' in validate_run
+    assert "git merge-base --is-ancestor HEAD refs/remotes/origin/main" in validate_run
+
     assert jobs["ci-gate"]["uses"] == "./.github/workflows/ci.yml"
     assert jobs["ci-gate"]["needs"] == "validate-tag"
     assert jobs["codeql-gate"]["uses"] == "./.github/workflows/codeql.yml"

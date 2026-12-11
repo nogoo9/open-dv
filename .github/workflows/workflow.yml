@@ -19,6 +19,8 @@ jobs:
     steps:
       - name: Checkout tagged commit
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Set up Python 3.12
         uses: actions/setup-python@v5
@@ -33,6 +35,16 @@ jobs:
           if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+((a|b|rc)[0-9]+)?$ ]]; then
             echo "Invalid PEP-440 release tag: $TAG" >&2
             exit 1
+          fi
+          if [[ ! "$TAG" =~ (a|b|rc)[0-9]+$ ]]; then
+            git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
+            if ! git merge-base --is-ancestor HEAD refs/remotes/origin/main; then
+              echo "Stable release tag $TAG must point to a commit merged into main (prerelease a/b/rc tags may be cut from release branches)." >&2
+              exit 1
+            fi
+            echo "Verified stable tag $TAG is an ancestor of origin/main."
+          else
+            echo "Prerelease tag $TAG allowed from non-main branch."
           fi
           python - "$TAG" <<'PY'
           import re
