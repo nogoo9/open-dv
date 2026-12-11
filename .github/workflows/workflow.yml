@@ -184,6 +184,7 @@ jobs:
               assert "opendv/api/static/assets/elk-worker.js" in names, "Missing elk-worker.js in wheel"
               assert "opendv/api/static/assets/guide/intro.json" in names, "Missing intro.json in wheel"
               assert "opendv/api/static/assets/guide/whitepaper.json" in names, "Missing whitepaper.json in wheel"
+              assert "opendv/api/static/assets/guide/glossary.json" in names, "Missing glossary.json in wheel"
               js_bundles = [n for n in names if n.startswith("opendv/api/static/assets/") and n.endswith(".js")]
               assert len(js_bundles) >= 2, f"Expected compiled JS chunks in wheel, got {js_bundles}"
               fonts = [n for n in names if n.startswith("opendv/api/static/assets/fonts/") and n.endswith(".woff2")]
@@ -294,8 +295,9 @@ jobs:
               assert html_resp.status_code == 200 and '<div id="root">' in html_resp.text
               css_resp = httpx.get(f"{base}/assets/tokens.css", timeout=5.0)
               assert css_resp.status_code == 200 and len(css_resp.content) > 100
-              guide_resp = httpx.get(f"{base}/assets/guide/intro.json", timeout=5.0)
-              assert guide_resp.status_code == 200
+              for guide_json in ("intro.json", "whitepaper.json", "glossary.json"):
+                  guide_resp = httpx.get(f"{base}/assets/guide/{guide_json}", timeout=5.0)
+                  assert guide_resp.status_code == 200, f"Failed to fetch /assets/guide/{guide_json}"
               js_match = re.search(r'/assets/[^"\']+\.js', html_resp.text)
               assert js_match is not None, "Missing script src in served index.html"
               js_resp = httpx.get(f"{base}{js_match.group(0)}", timeout=5.0)

@@ -1,6 +1,6 @@
 # Open-DV V2 Asset Management Walkthrough (`data/public_am/`)
 
-This example guides you through **Steps 1–7** of the Open-DV V2 pipeline using real public Asset Management fixtures checked in under [`data/public_am/`](../../data/public_am/) — from SEC EDGAR 13F holdings and FRED Treasury yields to EU Custody LEI Parquet drift, unstructured stewardship PDFs, and the 12-trap CEGAR verification suite (`ds_cegar_12trap.duckdb`).
+This example guides you through **the 4-Stage Web Workbench & CLI pipeline** (`Setup`, `Concepts`, `Vault`, `Export`) using real public Asset Management fixtures checked in under [`data/public_am/`](../../data/public_am/) — from SEC EDGAR 13F holdings and FRED Treasury yields to EU Custody LEI Parquet drift, unstructured stewardship PDFs, and the 12-trap CEGAR verification suite (`ds_cegar_12trap.duckdb`).
 
 ## Included Fixtures (`data/public_am/`)
 
@@ -30,9 +30,10 @@ uv run opendv source attach --project am_v2_demo --kind parquet --uri data/publi
 uv run opendv source attach --project am_v2_demo --kind pdf --uri data/public_am/am_custody_and_voting_guide.pdf
 uv run opendv source note --project am_v2_demo --path data/public_am/am_stewardship_domain_notes.md
 
-# 4. Run ontology discovery + Query Ask FIBO + Build 5-Zone VaultSchemaIR v2.0
+# 4. Inspect PDF sections + run ontology discovery + Query Ask FIBO + Build 5-Zone VaultSchemaIR v2.0
+uv run opendv --json ontology docs --action sections --doc data/public_am/am_custody_and_voting_guide.pdf
 uv run opendv ontology fibo-qa --query "Securities Holding Issuer Yield Curve" --top-k 5
-uv run opendv ontology construct --project am_v2_demo --discovery-mode incremental_new --wait
+uv run opendv ontology construct --project am_v2_demo --discovery-mode incremental_new --steward-control structural --wait
 uv run opendv vault build --project am_v2_demo --policy balanced --wait
 uv run opendv --json vault verify --project am_v2_demo
 
@@ -49,4 +50,4 @@ uv run opendv project export --project am_v2_demo --out artifacts/am_v2_demo.cor
 uv run opendv serve --host 127.0.0.1 --port 8420
 ```
 
-Open **`http://127.0.0.1:8420`** to step through **Steps 1–7** (`Guided ⇄ Observatory`, `Budget Meter`), inspect the **5-Zone (`Z0–Z4`)** **DV Schema Explorer**, replay attempts in **Run Explorer**, and configure harnesses/secrets in **Settings**.
+Open **`http://127.0.0.1:8420`** to step through the **4 Stages** (`Setup`, `Concepts`, `Vault`, `Export`, with `Guided ⇄ Observatory` and `Budget Meter`), inspect the **5-Zone (`Z0–Z4`)** topology, replay attempts in **Run Explorer**, read the built-in **Guide** (`Introduction`, `Technical Whitepaper`, `Ontology Glossary` at `/guide`), and configure harnesses/secrets in **Settings**.

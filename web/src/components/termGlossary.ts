@@ -134,7 +134,7 @@ export const TERM_GLOSSARY = {
 	},
 	v6b_blocks: {
 		title: "V6b Anti-Pattern Blocks",
-		hint: "Specific Data Vault anti-pattern rules (DV-AP-001..007) enforced during V6 verification. Strict policy locks all of them on.",
+		hint: "Specific Data Vault anti-pattern rules (DV-AP-001..012) enforced during V6 verification. Strict policy locks all of them on.",
 	},
 	prompt_budget: {
 		title: "Decision Prompt Budget",

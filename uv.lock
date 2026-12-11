@@ -1523,7 +1523,7 @@ wheels = [
 
 [[package]]
 name = "open-dv-py"
-version = "2.1.0rc2"
+version = "2.1.0"
 source = { editable = "." }
 dependencies = [
     { name = "duckdb" },

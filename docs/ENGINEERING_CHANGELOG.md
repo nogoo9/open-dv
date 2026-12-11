@@ -2,10 +2,17 @@
 
 Non-product engineering milestones for `open-dv` (`apps/opendv-website/`, `tests/`, `docs/`, `.agents/`, and CI/CD workflows). Product and runtime code changes live in [`CHANGELOG.md`](../CHANGELOG.md).
 
+## [v2.1.0 Final] - 2026-12-11
+
+### Release Parity, Glossary & Workbench (`/guide`)
+- Finalized `2.1.0` version parity across `pyproject.toml`, `src/opendv/__init__.py`, `web/package.json`, `uv.lock`, `schemas/v2/`, `docs/16-cli-reference.md`, and `CHANGELOG.md` (`## [2.1.0]` consolidated above `## [2.0.0]`).
+- Added canonical [`docs/guide/ontology-lifecycle-glossary.md`](guide/ontology-lifecycle-glossary.md) compiled into offline Workbench `/guide?tab=glossary` (`web/src/store/guideTabs.ts`, `web/tests/guide.test.ts`, `.github/workflows/workflow.yml` wheel/serve verification) and fixed `v6b_blocks` (`DV-AP-001..012`) in `web/src/components/termGlossary.ts`.
+- Synced `README.md`, `docs/ARCHITECTURE.md`, `docs/guide/{introduction,technical-whitepaper}.md`, `docs/32-v2-user-experience-and-scenario-guide.md`, the 5 drifted `docs/components/` guides, `docs/designs/SITEMAP.md`, `examples/v2_asset_management/README.md`, `AGENTS.md`, `CLAUDE.md`, and `.agents/skills/{open-dv-workflow,open-dv-elephant}/`.
+
 ## [v2.1.0rc2] - 2026-12-10
 
 ### Website (`apps/opendv-website/`)
-- Updated [Building Shared Ontologies from Unstructured Documents](../apps/opendv-website/content/blog/ontology-unstructured-data.md), [Unifying Structured and Unstructured Data into One Shared Ontology](../apps/opendv-website/content/blog/ontology-unification.md), [Open-DV v2.1.0 Release Notes](../apps/opendv-website/content/blog/v2-1-0-release.md), and [`blog-data.ts`](../apps/opendv-website/src/data/blog-data.ts) (`openDvVersion: "v2.1.0rc2"`) to document structured-anchored block retrieval, `--steward-control` tiers, unified Layer-2 Gate `V4`, Mode-1 `--profile --doc` / `--enrichment-deltas`, and citation-stripped `_compact_ont()` Stage-3 handoffs.
+- Updated *Building Shared Ontologies from Unstructured Documents* (historical; retired in v2.1.0), *Unifying Structured and Unstructured Data into One Shared Ontology* (historical; retired in v2.1.0), [Open-DV v2.1.0 Release Notes](../apps/opendv-website/content/blog/v2-1-0-release.md), and [`blog-data.ts`](../apps/opendv-website/src/data/blog-data.ts) (`openDvVersion: "v2.1.0rc2"`) to document structured-anchored block retrieval, `--steward-control` tiers, unified Layer-2 Gate `V4`, Mode-1 `--profile --doc` / `--enrichment-deltas`, and citation-stripped `_compact_ont()` Stage-3 handoffs.
 
 ### Documentation, Skills & Tests
 - Added [`docs/designs/structured-anchored-unstructured-enrichment.md`](designs/structured-anchored-unstructured-enrichment.md) (`ALL_DESIGN_DOCS`, `SITEMAP.md`), updated grounding docs and [`docs/16-cli-reference.md`](16-cli-reference.md), and synced version references (`pyproject.toml`, `src/opendv/__init__.py`, `web/package.json`, `README.md`, `docs/ARCHITECTURE.md`) to `2.1.0rc2`.

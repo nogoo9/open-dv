@@ -47,6 +47,7 @@ ACTIVE_V2_DOCS = [
     "docs/designs/harness-readiness-and-cli-parity-design.md",
     "docs/guide/introduction.md",
     "docs/guide/technical-whitepaper.md",
+    "docs/guide/ontology-lifecycle-glossary.md",
     "examples/v2_asset_management/README.md",
 ]
 
@@ -61,6 +62,7 @@ ALL_DESIGN_DOCS = (
     "docs/designs/stage-3-modeling-visibility-and-interrupts.md",
     "docs/designs/structured-anchored-unstructured-enrichment.md",
     "docs/designs/v2.1.0-release-readiness-and-consolidation.md",
+    "docs/designs/v2.1.0-final-docs-glossary-and-blog-overhaul.md",
 )
 
 HISTORICAL_AND_THEORY_DOCS = [

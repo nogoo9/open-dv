@@ -4,7 +4,7 @@
 
 The **Modeling Engine** turns profiled tables (CSV, Parquet, SQLite, DuckDB, XLSX, Databricks UC) plus an optional ontology and business preferences into a **verified Data Vault 2.0 schema (`CertifiedVaultIR`)** and an **additive evolution lock (`EvolutionLockSpec`)**—without ever letting an LLM author raw SQL.
 
-After certification, Step 7 (`opendv storage compile` / `export`) compiles that IR deterministically across **5 Zones (`Z0`–`Z4`)** and **11 targets** (`duckdb_local`, `databricks_uc`, `snowflake`, `postgres`, `bigquery`, `sqlserver_fabric`, `redshift`, `clickhouse`, `iceberg`, `parquet`, `dbt`).
+After certification in Stage 3 (`Vault Model & Proof` / Step 6), Stage 4 (`Compile & Export` / Step 7, `opendv storage compile` / `export`) compiles that IR deterministically across **5 Zones (`Z0`–`Z4`)** and **11 targets** (`duckdb_local`, `databricks_uc`, `snowflake`, `postgres`, `bigquery`, `sqlserver_fabric`, `redshift`, `clickhouse`, `iceberg`, `parquet`, `dbt`).
 
 ---
 
@@ -29,7 +29,7 @@ flowchart LR
     MODE -->|"Mode 2: Autonomous Engine<br/>opendv vault build / model run"| CEGAR["@ship-vault CEGAR Loop<br/>+ L1 + V1-V6b + V7 Semantic + V8 Horizon"]
     VER -->|"exit 0: CERTIFIED_FAST"| IR["CertifiedVaultIR + EvolutionLockSpec<br/>(5 Zones Z0-Z4)"]
     CEGAR -->|"exit 0: CERTIFIED"| IR
-    IR --> STEP7["Step 7: opendv storage compile | export<br/>(11 SQL / dbt / Iceberg / Parquet Targets)"]
+    IR --> STEP7["Stage 4 (Step 7): opendv storage compile | export<br/>(11 SQL / dbt / Iceberg / Parquet Targets)"]
 ```
 
 Every `CertifiedVaultIR` separates physical artifacts into **5 Data Vault 2.0 Zones (`Z0`–`Z4`)**:
@@ -48,7 +48,7 @@ Every `CertifiedVaultIR` separates physical artifacts into **5 Data Vault 2.0 Zo
 
 | Need | Use | Internal LLM Keys? | Command |
 | :--- | :--- | :---: | :--- |
-| **Managed end-to-end project (`Step 6`)** | Mode 2 Project (`vault`) | Yes | `opendv vault build --project <id>` |
+| **Managed end-to-end project (`Stage 3`)** | Mode 2 Project (`vault`) | Yes | `opendv vault build --project <id>` |
 | **Standalone autonomous CEGAR** | Mode 2 Stateless (`model run`) | Yes | `opendv model run --input req.json --profile p.json` |
 | **External agent / CI verification** | Mode 1 Stateless (`model verify`) | **0** | `opendv model spec\|profile\|verify` |
 
@@ -105,11 +105,17 @@ uv run opendv --json vault horizon \
   --added-fields allocation_leg_seq,settled_amt
 # Or undo steer: uv run opendv --json vault horizon --project am_demo --run <run_id> --action revert
 
-# 6. Verify, seal the wave, and export Step-7 DDL
+# 6. Persist durable Steward modeling decisions (core.modeling_decision, Decisions tab)
+uv run opendv --json vault decisions list --project am_demo
+uv run opendv --json vault decisions create --project am_demo --title "Keep natural CUSIP BK" --direction "Key hub_security strictly on CUSIP with TIER_1_GLOBAL_STANDARD"
+
+# 7. Verify, seal the wave, and export Stage-4 (Step-7) DDL
 uv run opendv --json vault verify --project am_demo
 uv run opendv --json project wave seal --project am_demo
 uv run opendv storage export --project am_demo --target duckdb_local --out ./out_ddl
 ```
+
+- **Stage 3 Live Visibility, Draft Preview & Decisions:** Managed runs emit live `ModelingProgressPayload` telemetry over `/events` (phase, active stage, attempt counts, defect energy), store transient read-only candidate IR previews in `.runtime/runtime.sqlite` (`run_draft_previews`, `GET /api/v1/projects/{id}/runs/{rid}/preview` during `RUNNING`), pause via generalized interrupts (`interrupt_id`, `resume_payload`), and replay active `core.modeling_decision` directives (`opendv vault decisions {list,create,revise,revoke}`) into subsequent runs with stale-certification rebuild cues in the Decisions tab.
 
 ---
 
@@ -117,10 +123,13 @@ uv run opendv storage export --project am_demo --target duckdb_local --out ./out
 
 External coding agents (see [`.agents/skills/opendv-modeling/SKILL.md`](../../../.agents/skills/opendv-modeling/SKILL.md)) author `DraftVaultIR` JSON themselves and use Open-DV deterministically as a compiler/prover:
 
-### Step 1: Inspect Live Contract Schemas & Rules
+### Step 1: Inspect Live Contract Schemas, Rules & Bundled Agent Skills
 
 ```bash
 uv run opendv --json model spec --part all
+uv run opendv --json model spec --part skill
+uv run opendv skills list
+uv run opendv skills export --target agents --dir .agents/skills
 ```
 
 ### Step 2: Profile Sources & Interview Questions (`P1`–`P4`)

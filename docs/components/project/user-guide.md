@@ -33,8 +33,8 @@ flowchart LR
     PS -->|"Volatile (runtime.sqlite)"| DB2[".opendv/.runtime/runtime.sqlite<br/>leases, SSE run events, target outputs"]
 ```
 
-- **Durable per-project database (`.opendv/projects/<id>/project.sqlite`):** Stores project head pointers (`open_wave_id`, `latest_sealed_wave_id`, `active_ontology_rev_id`, `active_vault_ir_rev_id`), ordered waves (`OPEN` -> `SEALED`), source attachments (`sources/<source_id>/<rev>/`), and `22` closed `core.*` artifact kinds (`core.ontology`, `core.vault_ir`, `core.evolution_lock`, `core.project_glossary`, etc.).
-- **Volatile runtime workspace (`.opendv/.runtime/`):** Stores short-lived execution leases, run control signals, SSE logs (pruned past `10,000` rows/run), proving caches, and disposable Step-7 compiled SQL/dbt/Parquet target folders.
+- **Durable per-project database (`.opendv/projects/<id>/project.sqlite`):** Stores project head pointers (`open_wave_id`, `latest_sealed_wave_id`, `active_ontology_rev_id`, `active_vault_ir_rev_id`), ordered waves (`OPEN` -> `SEALED`), source attachments (`sources/<source_id>/<rev>/`), and `23` closed `core.*` artifact kinds (`core.ontology`, `core.vault_ir`, `core.evolution_lock`, `core.project_glossary`, `core.modeling_decision`, etc.).
+- **Volatile runtime workspace (`.opendv/.runtime/`):** Stores short-lived execution leases, run control signals, SSE logs (pruned past `10,000` rows/run), proving caches, Stage 3 draft previews, and disposable Stage-4 compiled SQL/dbt/Parquet target folders.
 
 ---
 
@@ -141,11 +141,11 @@ finally:
 
 | Surface | Entry Point | Best For |
 | :--- | :--- | :--- |
-| **Web Workbench (`:8420`)** | `uv run opendv serve --host 127.0.0.1 --port 8420` | Interactive **7-Step** modeling (`Guided ⇄ Observatory`), Export/Import modals, Wave Seal bar, and Target DDL viewer. |
+| **Web Workbench (`:8420`)** | `uv run opendv serve --host 127.0.0.1 --port 8420` | Interactive **4-Stage** modeling (`Setup`, `Concepts`, `Vault`, `Export` with `Guided ⇄ Observatory`), Export/Import modals, Wave Seal bar, and Target DDL viewer. |
 | **Unified CLI** | `uv run opendv project ...`, `vault ...`, `storage ...` | Terminal & CI automation (works in-process or remotely via `--api-url http://127.0.0.1:8420`). |
 | **FastAPI REST (`:8420`)** | `/api/v1/projects/{id}/...` | `waves`, `waves/{wid}/seal`, `leases`, `verify`, streaming `bundle`, `storage/targets/{tid}/{files,file,bundle}`. |
 | **Unified Stdio MCP** | `uv run opendv mcp serve` | Connecting external AI coding assistants via `--profile` x `--capability` + `opendv://` resources. |
-| **Python API** | `OpenDVService` / `ProjectService` | Embedded backend automation via `ProjectStore` (`13` methods) and `RuntimeCoordinationStore` (`16` methods). |
+| **Python API** | `OpenDVService` / `ProjectService` | Embedded backend automation via `ProjectStore` (`13` methods) and `RuntimeCoordinationStore` (`22` methods, `PRAGMA user_version = 4`). |
 
 ---
 
@@ -198,22 +198,24 @@ uv run opendv mcp serve --transport stdio --profile all --capability steward_ful
 - **`agent_stage`:** Adds `concept_memory_update`, `ontology_construct`, `vault_build` (without sealing), and `storage_compile`. Raw `artifact_put` stays blocked (`403 CAPABILITY_DENIED`).
 - **`steward_full`:** Unlocks all lifecycle/state writes (`seal=True`, `artifact_put`, `wave_seal`, `lease_release`, `project_init`/`delete`/`import`, `settings_patch`) while still enforcing `WAVE_SEALED`, CAS, leases, and PII guards.
 
-### 5.2 Closed `ArtifactKind` Policies (`22` `core.*` Kinds)
+### 5.2 Closed `ArtifactKind` Policies (`23` `core.*` Kinds)
 
 | `ArtifactKind` | Scope | Mutability | Binary? | Export Policy | Sealed Wave Policy |
 | :--- | :--- | :--- | :---: | :--- | :--- |
 | `core.ontology`, `core.vault_ir`, `core.evolution_lock`, `core.horizon_assumption` | `wave` | `immutable` | `False` | `core_project_state` | `freeze` |
-| `core.source_profile`, `core.document_map`, `core.catalog_descriptions` | `source` | `immutable` | `False` | `core_project_state` | `freeze` |
+| `core.source_profile`, `core.document_map` | `source` | `immutable` | `False` | `core_project_state` | `freeze` |
+| `core.catalog_descriptions` | `source` | `mutable` | `False` | `core_project_state` | `freeze` |
 | `core.source_attachment` | `source` | `immutable` | `True` | `full_demo` | `freeze` |
 | `core.concept_memory` | `project` | `mutable` | `False` | `core_project_state` | `freeze` |
 | `core.project_glossary` | `project` | `mutable` | `False` | `core_project_state` | `freeze` |
-| `core.glossary_draft`, `core.glossary_patch` | `project` | `mutable` | `False` | `never` | `freeze` |
+| `core.glossary_draft`, `core.glossary_patch` | `project` | `mutable` | `False` | `never` | `append_only` |
 | `core.staged_candidate`, `core.ontology_proposal` | `wave` | `mutable` | `False` | `core_project_state` | `freeze` |
 | `core.vault_waiver`, `core.ontology_waiver` | `wave` | `append_only` | `False` | `core_project_state` | `freeze` |
 | `core.target_manifest` | `wave` | `append_only` | `False` | `core_project_state` | `append_only` |
 | `core.grounding_receipt` | `wave` | `append_only` | `False` | `core_project_state` | `append_only` |
 | `core.target_config`, `core.audit_log` | `project` | `mutable` / `append_only` | `False` | `core_project_state` | `append_only` |
 | `core.ocr_receipt`, `core.mcp_receipt` | `source` / `run` | `append_only` | `False` | `core_project_state` | `append_only` |
+| `core.modeling_decision` | `project` | `mutable` | `False` | `core_project_state` | `freeze` |
 
 ### 5.3 Stage 1 Ingestion Queue, Concurrency & Local OCR Settings
 

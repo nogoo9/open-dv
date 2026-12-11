@@ -1,7 +1,12 @@
 import type { DiscoveryProgressPayload, RunStreamEvent } from "../api/openapi";
+import {
+	GUIDE_TABS,
+	type GuideTab,
+	resolveGuideTabFromRoute,
+} from "./guideTabs";
 
 export type WorkspaceStage = "setup" | "concepts" | "vault" | "export";
-export type GuideTab = "intro" | "whitepaper";
+export { GUIDE_TABS, type GuideTab };
 export type DrawerKind = "runs" | "settings" | null;
 
 export interface ParsedRoute {
@@ -59,10 +64,7 @@ export function normalizeGuideRoute(
 	query: URLSearchParams,
 ): ParsedRoute {
 	const next = new URLSearchParams(query);
-	let tab: GuideTab = "intro";
-	if (cleanPath === "/guide/whitepaper" || next.get("tab") === "whitepaper") {
-		tab = "whitepaper";
-	}
+	const tab = resolveGuideTabFromRoute(cleanPath, next.get("tab"));
 	next.set("tab", tab);
 	const qs = next.toString();
 	return {
@@ -86,11 +88,7 @@ export function parseWorkspaceRoute(
 	const clean = pathname.replace(/\/+$/, "") || "/";
 	const qs = raw ? `?${raw}` : "";
 
-	if (
-		clean === "/guide" ||
-		clean === "/guide/intro" ||
-		clean === "/guide/whitepaper"
-	) {
+	if (clean === "/guide" || GUIDE_TABS.some((t) => clean === t.path)) {
 		return normalizeGuideRoute(clean, query);
 	}
 	if (clean === "/settings") {

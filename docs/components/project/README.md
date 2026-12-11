@@ -6,7 +6,7 @@ The **Project State Component** (`src/opendv/project/`, Layer 2 + Layer-1 `model
 
 ```mermaid
 flowchart TB
-    L5["Layer 5: REST (:8420), CLI (97 subcommands / 14 entries), Unified stdio MCP"] --> L4["Layer 4: OpenDVService, Streaming .opendv.zip Bundles, Workflows"]
+    L5["Layer 5: REST (:8420), CLI (100 subcommands / 14 entries), Unified stdio MCP"] --> L4["Layer 4: OpenDVService, Streaming .opendv.zip Bundles, Workflows"]
     L4 --> CORE["Layer 2 (project/core/): ProjectService, Wave Lifecycle, Lease Fencing, Artifact Policies"]
     CORE --> OS["project/_os/: Cross-OS File Mutexes, Win32/POSIX ACLs, Tri-State Liveness"]
     CORE --> PS["ProjectStore SPI (13 methods)<br/>SqliteProjectStore -> project.sqlite (5 tables WAL)"]
@@ -29,7 +29,7 @@ flowchart TB
 ## Schema & Module Summary (`21` Modules in `src/opendv/project/`)
 
 - **Durable (`project.sqlite`, `5` tables):** `projects`, `waves`, `wave_pinned_revisions`, `sources`, `artifacts` (`PRAGMA user_version = 1`, `?mode=ro` recovery).
-- **Volatile (`.runtime/runtime.sqlite`, `7` tables, `PRAGMA user_version = 3`):** `leases`, `control_signals`, `run_events` (pruned past `10,000` rows), `run_state_records`, `sample_proof_cache`, `wave_verify_receipts`, `run_draft_previews`.
+- **Volatile (`.runtime/runtime.sqlite`, `7` tables, `PRAGMA user_version = 4`):** `leases`, `control_signals`, `run_events` (pruned past `10,000` rows), `run_state_records`, `sample_proof_cache`, `wave_verify_receipts`, `run_draft_previews`.
 - **Modules (`21`):** root (`__init__.py`, `spi.py`), `_os/` (`__init__.py`, `acl.py`, `locks.py`, `proc_fs.py`), `core/` (`__init__.py`, `service.py`, `waves.py`, `_leases.py`, `_policies.py`, `_seal.py`, `_sweep.py`), `stores/` (`__init__.py`, `sqlite.py`, `runtime_sqlite.py`, `_sqlite_ddl.py`, `_sqlite_queries.py`, `_sqlite_lifecycle.py`, `_sqlite_mutations.py`, `_runtime_queries.py`).
 
 ## Component Documentation Suite (`REQ-DOC-01`)

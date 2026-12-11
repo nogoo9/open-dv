@@ -29,12 +29,13 @@
 - [Project State](project-state-component.md) (Impl) - Split SQLite, wave seal, 23 kinds, .opendv.zip.
 - [App E2E Redesign](app-e2e-experience-redesign.md) (Impl) - 4-Stage Workbench, Project Hub, /guide.
 - [Website & Video](educational-website-and-dual-video-redesign.md) (Impl) - Bun/React SSG, 3-wave diagrams, video.
-- [Engineering Blog](website-engineering-blog-and-ia-refactor.md) (Impl) - /blog/ IA refactor, release.yml, parity.
+- [Engineering Blog](website-engineering-blog-and-ia-refactor.md) (Impl) - /blog/ IA refactor, workflow.yml, parity.
 - [Stage 1 Queue & OCR](stage1-upload-ocr-queue-and-catalog.md) (v2.1.0) - Upload queue, OCR, Sources/Catalog.
 - [Stage 2 Enhancements](stage-2-business-concepts-enhancements.md) (v2.1.0) - Progress SSE, visual glossary, coverage.
 - [Stage 2 Binding Fixes](stage2-binding-grounding-accountability-and-ui-fixes.md) (v2.1.0) - Backfill, r8, coverage parity.
 - [Stage 3 Visibility](stage-3-modeling-visibility-and-interrupts.md) (v2.1.0) - Telemetry, /preview, interrupts, decisions.
-- [v2.1.0 Release Plan](v2.1.0-release-readiness-and-consolidation.md) (Approved) - ARCHITECTURE.md, tests/live/, release.yml.
+- [v2.1.0 Release Plan](v2.1.0-release-readiness-and-consolidation.md) (Approved) - ARCHITECTURE.md, tests/live/, workflow.yml.
+- [v2.1.0 Final Docs, Glossary & Blog Overhaul](v2.1.0-final-docs-glossary-and-blog-overhaul.md) (Approved, 2026-12-11, Eterna2) - Final 2.1.0 parity, Ontology Lifecycle Glossary (site + /guide), 4-part ontology series, screenshots & skills.
 
 ## 2. Active Domain Mathematics, Hardening Guardrails & Active ADRs
 
