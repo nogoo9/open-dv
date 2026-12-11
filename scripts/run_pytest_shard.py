@@ -109,7 +109,7 @@ def run_shard(
             sys.stdout.write(line)
             sys.stdout.flush()
             captured_lines.append(line)
-    returncode = proc.wait()
+    returncode = int(proc.wait())
     output_text = "".join(captured_lines)
 
     skipped = count_reported_skips(output_text)
