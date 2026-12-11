@@ -1,0 +1,104 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="450" viewBox="0 0 960 450" role="img" aria-labelledby="gov-title gov-desc">
+  <title id="gov-title">Overlay Precedence, Checks 1-5 Contradictions, Steward Control, and Stage-3 Handoff</title>
+  <desc id="gov-desc">Flow through OverlayKnowledgeSource, deterministic Checks 1-5 contradiction detection, --steward-control gating, CAS 36-op OntologyDelta commit, and _compact_ont() handoff.</desc>
+  <defs>
+    <marker id="gv-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#8f442d" />
+    </marker>
+    <marker id="gv-ok" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#1b5e2d" />
+    </marker>
+  </defs>
+
+  <rect x="0" y="0" width="960" height="450" rx="14" fill="#faf9f5" stroke="#e6dfd8" stroke-width="1.5" />
+  <text x="28" y="34" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="16" font-weight="700">Part 4 · Contradiction Checks, Steward Control, CAS Commit &amp; _compact_ont() Handoff</text>
+  <text x="28" y="54" fill="#57554f" font-family="'DM Sans', system-ui, sans-serif" font-size="12">Stage prose-vs-schema disagreements explicitly, block PII downgrades, and hand Stage 3 a compact, citation-stripped Graph A.</text>
+
+  <!-- Column 1: Overlay Precedence -->
+  <rect x="28" y="76" width="210" height="346" rx="10" fill="#f5f0e8" stroke="#d5cdc2" stroke-width="1.2" />
+  <text x="42" y="100" fill="#145349" font-family="'JetBrains Mono', monospace" font-size="11" font-weight="700">1. OVERLAY PRECEDENCE</text>
+
+  <rect x="42" y="116" width="182" height="58" rx="6" fill="#eef8f5" stroke="#5db8a6" />
+  <text x="52" y="138" fill="#145349" font-family="'DM Sans', system-ui, sans-serif" font-size="12" font-weight="700">Pinned Wave Overlay</text>
+  <text x="52" y="156" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5">Prior certified / steward pins</text>
+
+  <rect x="42" y="186" width="182" height="58" rx="6" fill="#ffffff" stroke="#e8a55a" />
+  <text x="52" y="208" fill="#8a5112" font-family="'DM Sans', system-ui, sans-serif" font-size="12" font-weight="700">Custom YAML Glossary</text>
+  <text x="52" y="226" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5">Org-specific terms (&lt;= 8 MiB)</text>
+
+  <rect x="42" y="256" width="182" height="58" rx="6" fill="#ffffff" stroke="#d5cdc2" />
+  <text x="52" y="278" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="12" font-weight="700">FIBO Pack v2 Base</text>
+  <text x="52" y="296" fill="#57554f" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5">2,240 financial classes</text>
+
+  <rect x="42" y="328" width="182" height="78" rx="6" fill="#fdf2f2" stroke="#c64545" />
+  <text x="52" y="348" fill="#8c2323" font-family="'DM Sans', system-ui, sans-serif" font-size="11.5" font-weight="700">Quarantine Provenance</text>
+  <text x="52" y="366" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5">draft_glossary: 0 receipts</text>
+  <text x="52" y="382" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5">imported_unverified: confirm</text>
+
+  <line x1="238" y1="248" x2="262" y2="248" stroke="#8f442d" stroke-width="1.8" marker-end="url(#gv-arr)" />
+
+  <!-- Column 2: Checks 1-5 & Steward Control -->
+  <rect x="266" y="76" width="244" height="346" rx="10" fill="#f5f0e8" stroke="#d5cdc2" stroke-width="1.2" />
+  <text x="280" y="100" fill="#8f442d" font-family="'JetBrains Mono', monospace" font-size="11" font-weight="700">2. CHECKS 1-5 &amp; STEWARD TIERS</text>
+
+  <rect x="280" y="116" width="216" height="170" rx="6" fill="#ffffff" stroke="#cc785c" />
+  <text x="290" y="136" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="12" font-weight="700">Deterministic Contradictions</text>
+  <text x="290" y="156" fill="#3d3d3a" font-family="'JetBrains Mono', monospace" font-size="10">1 PROSE_SCHEMA_CONTRADICTION</text>
+  <text x="290" y="174" fill="#3d3d3a" font-family="'JetBrains Mono', monospace" font-size="10">2 MISSING_ENTITY_CONCEPT</text>
+  <text x="290" y="192" fill="#3d3d3a" font-family="'JetBrains Mono', monospace" font-size="10">3 AMBIGUOUS_BOUNDARY</text>
+  <text x="290" y="210" fill="#3d3d3a" font-family="'JetBrains Mono', monospace" font-size="10">4 KEY_AUTHORITY_CONFLICT</text>
+  <text x="290" y="232" fill="#8c2323" font-family="'JetBrains Mono', monospace" font-size="10" font-weight="700">5 PII_DISMISSAL (HARD BLOCK)</text>
+  <text x="290" y="252" fill="#57554f" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5">Always blocks agent is_pii=False;</text>
+  <text x="290" y="268" fill="#57554f" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5">Wave N+1 is_pii=True warns.</text>
+
+  <rect x="280" y="298" width="216" height="108" rx="6" fill="#fff8ee" stroke="#e8a55a" />
+  <text x="290" y="318" fill="#8a5112" font-family="'JetBrains Mono', monospace" font-size="11" font-weight="700">--steward-control Mode</text>
+  <text x="290" y="338" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="11">structural (default): stages 1-4</text>
+  <text x="290" y="356" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="11">all: holds before any structural op</text>
+  <text x="290" y="374" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="11">off: applies clean deltas; keeps C5</text>
+
+  <line x1="510" y1="248" x2="534" y2="248" stroke="#8f442d" stroke-width="1.8" marker-end="url(#gv-arr)" />
+
+  <!-- Column 3: Accountability + CAS Commit -->
+  <rect x="538" y="76" width="206" height="346" rx="10" fill="#f5f0e8" stroke="#d5cdc2" stroke-width="1.2" />
+  <text x="552" y="100" fill="#1b5e2d" font-family="'JetBrains Mono', monospace" font-size="11" font-weight="700">3. COMMIT &amp; CAS GATE</text>
+
+  <rect x="552" y="116" width="178" height="132" rx="6" fill="#ffffff" stroke="#5db872" />
+  <text x="562" y="136" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="12" font-weight="700">100% Column Accounting</text>
+  <text x="562" y="156" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="11">Every column mapped via</text>
+  <text x="562" y="172" fill="#3d3d3a" font-family="'JetBrains Mono', monospace" font-size="10">ConceptTableBinding</text>
+  <text x="562" y="192" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="11">or omitted explicitly via</text>
+  <text x="562" y="208" fill="#3d3d3a" font-family="'JetBrains Mono', monospace" font-size="10">ColumnExclusionSpec</text>
+  <text x="562" y="228" fill="#57554f" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5">(human rationale &gt;= 15 chars)</text>
+
+  <rect x="552" y="260" width="178" height="146" rx="6" fill="#eef8f1" stroke="#5db872" />
+  <text x="562" y="280" fill="#1b5e2d" font-family="'DM Sans', system-ui, sans-serif" font-size="12" font-weight="700">36-Op OntologyDelta</text>
+  <text x="562" y="300" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="11">16 Agent-Additive ops</text>
+  <text x="562" y="318" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="11">1 Conditional Metadata op</text>
+  <text x="562" y="336" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="11">19 Human-Only + 1 Server</text>
+  <text x="562" y="360" fill="#145349" font-family="'JetBrains Mono', monospace" font-size="10">CAS: base_sha256 JCS</text>
+  <text x="562" y="378" fill="#57554f" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5">Sealed in core.ontology</text>
+
+  <line x1="744" y1="248" x2="768" y2="248" stroke="#1b5e2d" stroke-width="1.8" marker-end="url(#gv-ok)" />
+
+  <!-- Column 4: Stage 3 & Wave 2 -->
+  <rect x="772" y="76" width="160" height="346" rx="10" fill="#eef8f5" stroke="#5db8a6" stroke-width="1.5" />
+  <text x="786" y="100" fill="#145349" font-family="'JetBrains Mono', monospace" font-size="11" font-weight="700">4. STAGE 3 &amp; W2</text>
+
+  <rect x="786" y="116" width="132" height="142" rx="6" fill="#ffffff" stroke="#5db8a6" />
+  <text x="796" y="136" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="12" font-weight="700">_compact_ont()</text>
+  <text x="796" y="156" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5">Strips bulky doc quote</text>
+  <text x="796" y="172" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5">strings while keeping</text>
+  <text x="796" y="188" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5">concepts, tiers, BKs,</text>
+  <text x="796" y="204" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5">PII tags &amp; relationships</text>
+  <text x="796" y="226" fill="#145349" font-family="'JetBrains Mono', monospace" font-size="10">Zero token bloat -&gt;</text>
+  <text x="796" y="242" fill="#145349" font-family="'JetBrains Mono', monospace" font-size="10">Stage 3 @ship-vault</text>
+
+  <rect x="786" y="270" width="132" height="136" rx="6" fill="#ffffff" stroke="#5db872" />
+  <text x="796" y="290" fill="#1b5e2d" font-family="'DM Sans', system-ui, sans-serif" font-size="12" font-weight="700">Wave 2 Evolution</text>
+  <text x="796" y="310" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5">EvolutionLockSpec</text>
+  <text x="796" y="328" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5">freezes deployed BKs.</text>
+  <text x="796" y="348" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5">ONT-EVO-001..005</text>
+  <text x="796" y="366" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5">route new fields into</text>
+  <text x="796" y="384" fill="#1b5e2d" font-family="'JetBrains Mono', monospace" font-size="10">sat_*_ext + sal_*</text>
+</svg>

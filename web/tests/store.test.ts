@@ -326,6 +326,12 @@ describe("Routing, Cold Start & Project Switcher", () => {
 		expect(parseAppRoute("/guide", "?tab=whitepaper").guideTab).toBe(
 			"whitepaper",
 		);
+		expect(parseAppRoute("/guide", "?tab=glossary").guideTab).toBe("glossary");
+		expect(parseAppRoute("/guide/glossary")).toMatchObject({
+			kind: "guide",
+			guideTab: "glossary",
+			normalizedUrl: "/guide?tab=glossary",
+		});
 		expect(parseAppRoute("/explorer").normalizedUrl).toBe("/");
 		expect(parseAppRoute("/runs").normalizedUrl).toBe("/");
 		expect(parseAppRoute("/settings", "?tab=mcp").kind).toBe("settings");

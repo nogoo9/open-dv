@@ -1,4 +1,4 @@
-# `open-dv` — Data Vault 2.0 Modeller, Prover & Multi-Dialect Compiler (`2.1.0rc2`)
+# `open-dv` — Data Vault 2.0 Modeller, Prover & Multi-Dialect Compiler (`2.1.0`)
 
 [![Website: opendv.nogoo9.xyz](https://img.shields.io/badge/Website-opendv.nogoo9.xyz-141413.svg)](https://opendv.nogoo9.xyz/)
 [![Architecture: Zero Unverified LLM SQL](https://img.shields.io/badge/Architecture-Zero%20Unverified%20LLM%20SQL-cc785c.svg)](docs/designs/v2-clean-sheet-architecture.md)
@@ -68,7 +68,7 @@ Watch all **7 live feature tutorials with voiceover and closed captions** at [**
 ### Governance Controls Across Stages 1–3
 
 - **Stage 1 (`Setup & Data`):** Async multi-file upload queue, eager local Tesseract OCR for scanned PDFs, and a harmonized source & evidence catalog.
-- **Stage 2 (`Business Concepts`):** CodeMirror YAML glossary editor with scalable visual preview, **100% column accountability gate** (every column explicitly modeled or omitted with rationale), tentative relationship confirmation, and a focused concept graph.
+- **Stage 2 (`Business Concepts`):** `"document_scan"` structured-anchored document enrichment (`Checks 1–5` contradictions, `--steward-control`), `TermHint` hover glossary definitions, CodeMirror YAML glossary editor with scalable visual preview, **100% column accountability gate** (every column explicitly modeled or omitted with rationale), tentative relationship confirmation, and a focused concept graph.
 - **Stage 3 (`Vault Model & Proof`):** Live modeling progress telemetry, read-only `Z0–Z4` run preview, generalized human-in-the-loop interrupts, and persisted `MODELING_DECISION` overrides with a Decisions tab and rebuild cue.
 - **Stage 4 (`Compile & Export`):** Certified wave sealing (`EvolutionLockSpec`), live DuckDB sample-row verification, and multi-target DDL/dbt/Iceberg export.
 
@@ -76,7 +76,7 @@ Watch all **7 live feature tutorials with voiceover and closed captions** at [**
 | :--- | :--- | :--- |
 | **Workspace (`Project Hub` + `4-Stage` Lifecycle)** | `/` · `/projects/:id` · `/projects/:id/{setup,concepts,vault,export}` | Start at `Projects Landing` or `Project Hub`, then progress through **`1. Setup & Data`**, **`2. Business Concepts`**, **`3. Vault Model & Proof`** (**5-Zone** `Z0–Z4` + `information_mart`, Rule Scorecard, Sample-Row Proof, and **`Guided ⇄ Observatory`** view with live **`Budget Meter`**), and **`4. Compile & Export`**. |
 | **Run Explorer** | `/projects/:id/runs` | Stream live SSE execution logs, compare CEGAR iteration diffs, adjust budgets, and review Horizon Critic checks. |
-| **Guide** | `/guide?tab=intro\|whitepaper` | Read the bundled offline Open-DV Introduction and Technical Whitepaper (`docs/guide/`) with architecture diagrams. |
+| **Guide** | `/guide?tab=intro\|whitepaper\|glossary` | Read the bundled offline Open-DV Introduction, Technical Whitepaper, and Ontology Lifecycle Glossary (`docs/guide/`) with architecture diagrams. |
 | **Settings** | `/settings` | Configure AI harnesses (`agy`, `claude-cli`, `claude`, `gemini`), `CegarPolicy` presets, OS keyring secrets, and MCP servers. |
 
 ---
@@ -86,7 +86,7 @@ Watch all **7 live feature tutorials with voiceover and closed captions** at [**
 ```mermaid
 flowchart LR
     WB["1. Web Workbench<br/>uv run opendv serve (:8420)"] --> CORE["Shared 4-Stage Engine<br/>Grounding + CEGAR + DuckDB Proof"]
-    CLI["2. Unified CLI (97 subcommands)<br/>uv run opendv ..."] --> CORE
+    CLI["2. Unified CLI (100 subcommands)<br/>uv run opendv ..."] --> CORE
     MCP["3. Stdio MCP Server<br/>uv run opendv mcp serve"] --> CORE
     SKILLS["4. Standalone Agent Skills<br/>uv run opendv skills export"] --> EXT["External Coding Agents<br/>(Zero Project DB Required)"]
 ```
@@ -110,7 +110,7 @@ uv run opendv --json settings show
 uv run opendv serve --host 127.0.0.1 --port 8420
 ```
 
-### Path 2: Unified CLI (`97` Subcommands Across `14` Top-Level Entries)
+### Path 2: Unified CLI (`100` Subcommands Across `14` Top-Level Entries)
 
 Run end-to-end projects on the bundled Asset Management sample dataset ([`data/public_am/`](data/public_am/) — full walkthrough in [`examples/v2_asset_management/README.md`](examples/v2_asset_management/README.md)):
 
@@ -144,13 +144,14 @@ uv run opendv --json parse export doc_ir.json --target chunks --format jsonl --o
 
 # Deterministic ontology grounding & DV 2.0 DuckDB verification
 uv run opendv --json ontology fibo-qa --query "CUSIP"
+uv run opendv --json ontology docs --action sections --doc data/public_am/am_custody_and_voting_guide.pdf
 uv run opendv --json model profile --sources-file manifest.json --sidecar dict.xlsx --include-catalog-comments --out profile.json
 uv run opendv --json ontology ground --profile profile.json --glossary glossary.yaml --mode deterministic_only --skip-reason "local_check" --out grounding_resp.json
 uv run opendv --json ontology project --grounding grounding_resp.json --profile profile.json --glossary glossary.yaml --out graph_a.yaml
 uv run opendv --json model verify --input req.json --draft-ir draft_ir.json --profile profile.json
 ```
 
-All `97` leaf CLI subcommands across `14` top-level entries are documented in [`docs/16-cli-reference.md`](docs/16-cli-reference.md) (including `--api-url http://127.0.0.1:8420` remote proxying).
+All `100` leaf CLI subcommands across `14` top-level entries are documented in [`docs/16-cli-reference.md`](docs/16-cli-reference.md) (including `--api-url http://127.0.0.1:8420` remote proxying).
 
 ### Path 3: Stdio MCP Server (`opendv mcp serve`)
 
@@ -211,7 +212,7 @@ All targets are compiled from verified `VaultSchemaIR v2.0` ASTs under [`src/ope
 | Component | Entry README | User Guide (Examples) | Contributor Guide (For Agents) | Design Spec |
 | :--- | :--- | :--- | :--- | :--- |
 | **Project State (`opendv.project`)** | [`README`](docs/components/project/README.md) | [`User Guide`](docs/components/project/user-guide.md) | [`Contributor Guide`](docs/components/project/contributor-guide.md) | [`Project State Architecture`](docs/designs/project-state-component.md) |
-| **Ontology Grounding (`opendv.grounding`)** | [`README`](docs/components/grounding/README.md) | [`User Guide`](docs/components/grounding/user-guide.md) | [`Contributor Guide`](docs/components/grounding/contributor-guide.md) | [`FIBO Pack v2`](docs/designs/ontology-grounding-engine-and-fibo-pack.md) · [`Arbitrary Domain`](docs/designs/arbitrary-domain-grounding-and-glossary-bootstrap.md) · [`Unstructured Step 4`](docs/designs/unstructured-ontology-grounding-and-step4-unification.md) |
+| **Ontology Grounding (`opendv.grounding`)** | [`README`](docs/components/grounding/README.md) | [`User Guide`](docs/components/grounding/user-guide.md) | [`Contributor Guide`](docs/components/grounding/contributor-guide.md) | [`FIBO Pack v2`](docs/designs/ontology-grounding-engine-and-fibo-pack.md) · [`Arbitrary Domain`](docs/designs/arbitrary-domain-grounding-and-glossary-bootstrap.md) · [`Unstructured Step 4`](docs/designs/unstructured-ontology-grounding-and-step4-unification.md) · [`Structured-Anchored`](docs/designs/structured-anchored-unstructured-enrichment.md) · [`Generalized Enrichment`](docs/designs/generalize-unstructured-document-enrichment.md) |
 | **DV 2.0 Modeling (`opendv.modeling`)** | [`README`](docs/components/modeling/README.md) | [`User Guide`](docs/components/modeling/user-guide.md) | [`Contributor Guide`](docs/components/modeling/contributor-guide.md) | [`DV 2.0 Modeling & Governance`](docs/designs/dv2-modeling-engine-and-governance.md) |
 | **Unstructured Parsing (`opendv.parsing`)** | [`README`](docs/components/parsing/README.md) | [`User Guide`](docs/components/parsing/user-guide.md) | [`Contributor Guide`](docs/components/parsing/contributor-guide.md) | [`Unstructured Parsing Engine`](docs/designs/unstructured-parsing-engine.md) |
 
@@ -219,7 +220,7 @@ All targets are compiled from verified `VaultSchemaIR v2.0` ASTs under [`src/ope
 
 - **Platform Vision & Design Sitemap:** [`docs/designs/platform-workflow-vision.md`](docs/designs/platform-workflow-vision.md) · [`docs/designs/SITEMAP.md`](docs/designs/SITEMAP.md)
 - **System & UI Architecture:** [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) · [`docs/designs/v2-clean-sheet-architecture.md`](docs/designs/v2-clean-sheet-architecture.md) · [`docs/designs/app-e2e-experience-redesign.md`](docs/designs/app-e2e-experience-redesign.md) · [`docs/designs/v2-workbench-ui-design.md`](docs/designs/v2-workbench-ui-design.md) · [`DESIGN.md`](DESIGN.md)
-- **Built-In Guide & Whitepaper:** [`docs/guide/introduction.md`](docs/guide/introduction.md) · [`docs/guide/technical-whitepaper.md`](docs/guide/technical-whitepaper.md)
+- **Built-In Guide & Whitepaper:** [`docs/guide/introduction.md`](docs/guide/introduction.md) · [`docs/guide/technical-whitepaper.md`](docs/guide/technical-whitepaper.md) · [`docs/guide/ontology-lifecycle-glossary.md`](docs/guide/ontology-lifecycle-glossary.md)
 - **Scenarios, Blueprints & CLI Reference:** [`docs/16-cli-reference.md`](docs/16-cli-reference.md) · [`docs/29-discovery-grounding-and-evolution-scenarios.md`](docs/29-discovery-grounding-and-evolution-scenarios.md) · [`docs/30-enterprise-dv2-modeling-and-loop-engineering.md`](docs/30-enterprise-dv2-modeling-and-loop-engineering.md) · [`docs/31-v2-e2e-requirements-gaps-and-uat-spec.md`](docs/31-v2-e2e-requirements-gaps-and-uat-spec.md) · [`docs/32-v2-user-experience-and-scenario-guide.md`](docs/32-v2-user-experience-and-scenario-guide.md)
 - **DV 2.0 Rules & Theory:** [`docs/DV2_AGENT_REFERENCE_GUIDE.md`](docs/DV2_AGENT_REFERENCE_GUIDE.md) · [`docs/00`](docs/00-mission-vision-and-functional-requirements.md) · [`01`](docs/01-core-modelling-spec.md) · [`02`](docs/02-schema-stability-and-evolution.md) · [`04`](docs/04-unstructured-and-multimodal-dv2.md) · [`05`](docs/05-elm-calculus-and-reference-algorithms.md) · [`14`](docs/14-end-to-end-consistency-and-scenarios-audit.md) · [`24`](docs/24-ontology-studio-engineering-learnings.md)
 - **External & Repo Agent Skills:** [`.agents/skills/data-vault-2-modeling/`](.agents/skills/data-vault-2-modeling/SKILL.md) · [`.agents/skills/opendv-grounding/`](.agents/skills/opendv-grounding/SKILL.md) · [`.agents/skills/opendv-modeling/`](.agents/skills/opendv-modeling/SKILL.md) · [`.agents/skills/opendv-parsing/`](.agents/skills/opendv-parsing/SKILL.md) · [`.agents/skills/opendv-website-regen/`](.agents/skills/opendv-website-regen/SKILL.md)

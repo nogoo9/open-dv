@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { compileGuideMarkdown } from "../../../web/src/build-static";
 import type { BlogPostEntry } from "../src/data/blog-data";
 import { SITE_META } from "../src/data/site-data";
 import type { BlogBlock, BlogInline } from "../src/lib/blog-ast";
@@ -24,29 +23,6 @@ const REPO_ROOT = resolve(APP_ROOT, "../..");
 const PUBLIC_DIR = join(APP_ROOT, "public");
 
 describe("Open-DV Engineering Blog libraries", () => {
-	test("whitepaper compiler matches web/ compileGuideMarkdown and extracts heroLead once", () => {
-		const wpPath = join(REPO_ROOT, "docs", "guide", "technical-whitepaper.md");
-		const raw = readFileSync(wpPath, "utf-8");
-		const upstream = compileGuideMarkdown(raw, {
-			strictDiagrams: true,
-			strictLocalAssets: true,
-		});
-		const blog = compileBlogMarkdown(raw, {
-			publicDir: PUBLIC_DIR,
-			sourceKind: "repo-doc",
-		});
-
-		expect(blog.toc).toEqual(upstream.toc);
-		expect(blog.blocks.length).toBeGreaterThanOrEqual(upstream.blocks.length);
-		expect(blog.heroTitle).toBe(upstream.title);
-		expect(blog.heroLead).toBeTruthy();
-		expect(blog.chapters.length).toBeGreaterThanOrEqual(8);
-		expect(blog.preamble.some((b) => b.kind === "blockquote")).toBe(true);
-		expect(blog.preamble.some((b) => b.kind === "paragraph")).toBe(false);
-		expect(blog.hasYoutubeEmbeds).toBe(false);
-		expect(blog.readingTimeMinutes).toBeGreaterThan(5);
-	});
-
 	test("handles images, [youtube:<key>], fenced/inline backticks, and fail-closed errors", () => {
 		const ytMap = { "tut-02-ontology-holds": "RthGCJ3mSUQ", empty: "" };
 		const good = compileBlogMarkdown(

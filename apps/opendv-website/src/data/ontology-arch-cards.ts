@@ -52,9 +52,9 @@ export const ONTOLOGY_COMPONENTS_A: readonly EngineComponentCard[] = [
 		summary:
 			"Think of a local PDF-to-indexed-text extractor: it splits manuals into searchable pages with bounding boxes and privacy redaction.",
 		responsibilities: [
-			"Extracts clean page text and section headings from PDF, Markdown, DOCX, and TXT files using liteparse and Pillow.",
-			"Detects scanned or image-only PDF pages early so users explicitly approve OCR instead of silently dropping rules.",
-			"Masks emails and personal identifiers with <MASKED_PII> locally while keeping exact page numbers for citation checks.",
+			"Extracts clean page text, DocumentBlockIndex headings, and repeating header/footer exclusions using liteparse and Pillow.",
+			"Detects scanned or image-only PDF pages early for local Tesseract OCR (OcrPageReceipt) instead of silently dropping rules.",
+			"Masks emails, Mod-97 IBANs, and chat speakers locally while keeping exact PageSlice offsets for Gate V4 citation checks.",
 		],
 		guardrail:
 			"Guardrail: Runs locally with zero cloud OCR leakage unless the human explicitly approves scanned-page OCR.",
@@ -73,7 +73,7 @@ export const ONTOLOGY_COMPONENTS_A: readonly EngineComponentCard[] = [
 		exampleAction: "Builds DocumentMap + redacted PageTextView",
 		exampleOutput: "Indexed pages + approved_scan_pages consent state",
 		passPath:
-			"Hands clean indexed pages to Page Scout (Comp 3) and preserves exact page text for quote hashing (Comp 6).",
+			"Hands soft-pooled DocumentBlockIndex packets to Scouts (Comp 3) and exact PageSlice hashes for Gate V4 checks (Comp 6).",
 		problemPath:
 			"Scanned/low-density PDF pages pause with 'Scanned document pages awaiting approval' before OCR runs.",
 		techNote:
@@ -95,7 +95,7 @@ export const ONTOLOGY_COMPONENTS_A: readonly EngineComponentCard[] = [
 			"Think of specialized research interns who read and bookmark evidence across wide schemas and PDFs—but cannot touch your final dictionary.",
 		responsibilities: [
 			"table-cluster-scout groups wide tables into domain clusters (e.g. Holdings vs Reference Rates) and flags candidate business keys.",
-			"page-range-scout skims DocumentMap headings to locate exact pages holding entity IDs, thresholds, and governance rules.",
+			"page-range-scout queries bounded soft-pooled DocumentBlockIndex blocks (browse_documents <= 4 calls) to locate rules.",
 			"Returns short, cited pointers so the Coordinator never wastes context or hallucinates from skipped pages.",
 		],
 		guardrail:

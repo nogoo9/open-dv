@@ -1,7 +1,7 @@
 # Generalize Unstructured Document Enrichment Across Domains & Casual Prose (GH Issue #269)
 
 *   **Author:** Eterna2
-*   **Status:** Proposed
+*   **Status:** Implemented
 *   **Date:** 2026-12-10
 *   **Component Docs:** [`docs/components/grounding/README.md`](../components/grounding/README.md) · [`docs/components/parsing/README.md`](../components/parsing/README.md) · [`docs/16-cli-reference.md`](../16-cli-reference.md)
 

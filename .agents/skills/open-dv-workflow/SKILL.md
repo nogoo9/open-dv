@@ -1,32 +1,33 @@
 ---
 name: open-dv-workflow
 description: >-
-  Guides users and runs end-to-end Open-DV V2 workflows across the local 7-Step
+  Guides users and runs end-to-end Open-DV V2 workflows across the local 4-Stage
   Web Workbench (:8420), unified opendv CLI, and opendv mcp serve: starting
   loopback services, configuring harnesses/keyring secrets, attaching structured
-  and PDF/note sources, constructing and committing Graph A ontologies (FIBO Q&A
-  and spans), running the 3-Loop CEGAR Vault build with Budget Meter and Run
-  Explorer, emitting Step 7 SQL/dbt across 11 targets, and exporting .opendv.zip.
+  and PDF/note sources with local OCR, constructing and committing Graph A
+  ontologies ("document_scan", FIBO Q&A, visual glossary), running the 3-Loop
+  CEGAR Vault build with Budget Meter, /preview, Decisions, and Run Explorer,
+  emitting Stage 4 (Step 7) SQL/dbt across 11 targets, and exporting .opendv.zip.
 ---
 
 # Open-DV V2 End-to-End Workflow & Q&A Guide
 
 ## Overview
 
-`open-dv-workflow` covers the unified **Open-DV V2** lifecycle across the Claude WCAG 2.1 AA **Web Workbench (`http://127.0.0.1:8420`, `web/`)**, **`uv run opendv`** (`72` subcommands across `13` groups, in-process or `--api-url http://127.0.0.1:8420`), and **`opendv mcp serve`** (`--profile project|state|parsing|all --capability read_only|agent_stage|steward_full`) *(for stateless `opendv model {spec, profile, verify, run}` agent workflows with zero `.opendv/` writes, see [opendv-modeling](../opendv-modeling/SKILL.md))*:
+`open-dv-workflow` covers the unified **Open-DV V2** lifecycle across the Claude WCAG 2.1 AA **4-Stage Web Workbench (`http://127.0.0.1:8420`, `web/`)**, **`uv run opendv`** (`100` subcommands across `14` top-level entries, in-process or `--api-url http://127.0.0.1:8420`), and **`opendv mcp serve`** (`--profile project|state|parsing|all --capability read_only|agent_stage|steward_full`), plus bundled public skills (`opendv skills list|export`) *(for stateless `opendv model {spec, profile, verify, run}` agent workflows with zero `.opendv/` writes, see [opendv-modeling](../opendv-modeling/SKILL.md))*:
 
-1. **Setup, Health & Keyring Secrets (`Settings`)**: Start/probe loopback `opendv serve`, verify LLM providers (`agy`, `claude-cli`, `claude`, `gemini`) via `opendv --json doctor [--probe]`, verify/manage project leases (`opendv project verify`, `opendv project lease {list,release}`), configure user-global OS keyring secrets (`opendv secrets`), `CegarPolicy` presets / model overrides (`opendv settings`, `opendv project settings`), and follow structured `remediation.actions`.
-2. **Scope, Sources & Evidence Previews (`1. Scope & Seeds`, `2. Sources & Secrets`, `3. Preview & Clusters`)**: Initialize project-scoped state (`.opendv/projects/<id>/project.sqlite` + `.opendv/.runtime/runtime.sqlite`, starter packs or workspace seeds, explicit wave sealing via `opendv project wave {list,show,seal}`), attach SQLite/DuckDB/Postgres/CSV/Parquet/PDF/notes with automatic PII detection and SSRF/path-escape guards (Flow B synchronous `document_map.json`, zero chunk shredding), and inspect lazy deterministic table/page previews.
-3. **Discovery & Ontology Explorer (`4. Discovery`, `5. Ontology Explorer`)**: Run agentic ontology construction (`opendv ontology construct [--discovery-mode incremental_new]`; omitting `--discovery-mode` inherits the active project `settings_snapshot`), exercise Ask FIBO Q&A + span citation resolution (`opendv ontology fibo-qa`), resolve clarification holds (`opendv ontology answer`), explore/edit YAML & graph, and validate/commit CAS `OntologyDelta`s (`opendv ontology commit`).
-4. **3-Loop CEGAR Vault Synthesis & Decisions (`6. Vault Synthesis`)**: Build `VaultSchemaIR v2.0` (`opendv vault build [--policy balanced|fast|strict|symbolic_only] --wait`; omitting `--policy` inherits the active project `settings_snapshot`), monitor the **`Budget Meter`** (`Turns · Tokens · Active Seconds`), inspect runs in **`Run Explorer`**, resolve Steward Holds (`opendv vault hold`), waivers (`opendv vault waive`), and Horizon Critic reviews (`opendv vault horizon`).
-5. **Storage, Query & Export (`7. Storage & Targets`, `DV Schema Explorer`)**: Compile & execute deterministic `5-Zone (Z0–Z4)` DDL/DML across `11` targets (`duckdb_local`, `databricks_uc`, `snowflake`, `postgres`, `bigquery`, `sqlserver_fabric`, `redshift`, `clickhouse`, `iceberg`, `parquet`, `dbt`), run read-only `opendv storage query`, and export/import portable `.opendv.zip` (`core_project_state` default).
+1. **Setup, Health & Keyring Secrets (`Settings` & `Project Hub`)**: Start/probe loopback `opendv serve`, read offline docs at `/guide?tab=intro|whitepaper|glossary`, verify LLM providers (`agy`, `claude-cli`, `claude`, `gemini`) via `opendv --json doctor [--probe]`, verify/manage project leases (`opendv project verify`, `opendv project lease {list,release}`), configure user-global OS keyring secrets (`opendv secrets`), `CegarPolicy` presets / `stage1_max_concurrency` (`opendv settings`, `opendv project settings`), and follow structured `remediation.actions`.
+2. **Stage 1 · Setup & Data (`/projects/:id/setup`)**: Initialize project-scoped state (`.opendv/projects/<id>/project.sqlite` + `.opendv/.runtime/runtime.sqlite` `user_version = 4`, starter packs or workspace seeds, explicit wave sealing via `opendv project wave {list,show,seal}`), enqueue async multi-file uploads (`upload_ingest`), attach SQLite/DuckDB/CSV/Parquet/XLSX/Databricks/PDF/notes with automatic PII detection and SSRF/path-escape guards, trigger local Tesseract OCR (`OcrPageReceipt`), and browse the paginated `Catalog` (`opendv source catalog` / `opendv source jobs list`).
+3. **Stage 2 · Business Concepts (`/projects/:id/concepts`)**: Run agentic ontology discovery (`opendv ontology construct [--discovery-mode incremental_new] [--steward-control structural]`, structured `"document_scan"` + soft pooling + `Checks 1–5` contradiction cards), inspect local doc blocks via `opendv ontology docs {sections,search,read}`, exercise Ask FIBO Q&A + span citation resolution (`opendv ontology fibo-qa`), resolve Phase-A glossary holds (`opendv ontology glossary`) & clarification holds (`opendv ontology answer`), explore scalable visual glossary previews with inline `TermHint` tooltips, enforce the `100%` column accountability gate, edit CodeMirror YAML, and validate/commit CAS `36`-op `OntologyDelta`s (`opendv ontology commit`).
+4. **Stage 3 · Vault Model & Proof (`/projects/:id/vault`)**: Build `VaultSchemaIR v2.0` (`opendv vault build [--policy balanced|fast|strict|symbolic_only] --wait`; omitting `--policy` inherits the active project `settings_snapshot`), watch live `ModelingProgressPayload` telemetry, read-only candidate IR `/preview`, and **`Budget Meter`** (`Turns · Tokens · Active Seconds`), inspect runs in **`Run Explorer`**, persist manual modeling overrides (`opendv vault decisions {list,create,revise,revoke}` / Decisions tab), resolve generalized interrupts & Steward Holds (`opendv vault hold`), waivers (`opendv vault waive`), and Horizon Critic reviews (`opendv vault horizon`).
+5. **Stage 4 · Compile & Export (`/projects/:id/export`)**: Compile & execute deterministic `5-Zone (Z0–Z4)` DDL/DML across `11` targets (`duckdb_local`, `databricks_uc`, `snowflake`, `postgres`, `bigquery`, `sqlserver_fabric`, `redshift`, `clickhouse`, `iceberg`, `parquet`, `dbt`), run read-only `opendv storage query`, seal certified waves explicitly, and export/import portable `.opendv.zip` (`core_project_state` default).
 6. **Grounded Open-DV Q&A**: Answer architecture, DV 2.0 modeling/hashing, CLI, and troubleshooting questions strictly from verified in-repo specifications.
 
 ## Dependencies
 
 - **`uv`**: Ensure `uv` is available on `PATH`. Execute every Python script and `opendv` CLI call via `uv run` (never bare `python` or `python3`).
 - **`KeyringSecretStore` / env**: Configure provider API keys or catalog credentials via `uv run opendv secrets set <NAME> --prompt` (secrets are never written to `project.sqlite` or `.opendv.zip`).
-- **`chrome-devtools`** *(plus built-in `browser` subagent)*: Use when verifying screens in `:8420` (`Project Workflow`, `DV Schema Explorer`, `Run Explorer`, `Settings`).
+- **`chrome-devtools`** *(plus built-in `browser` subagent)*: Use when verifying screens in `:8420` (`Project Hub`, `Setup`, `Concepts`, `Vault`, `Export`, `Run Explorer`, `Guide`, `Settings`).
 
 See [Web Workbench & Unified CLI Playbook](./references/ui_and_dual_cli_playbook.md), [Multi-Wave Evolution Continuation](./references/multi_wave_contract_continuation.md), and [Q&A Knowledge Index](./references/opendv_qa_knowledge_index.md).
 

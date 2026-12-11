@@ -48,11 +48,17 @@ export function OntologyDiagramSection({
 
 				<div className="blog-go-deeper">
 					<span>
-						<strong>Go Deeper:</strong> Read the 3-part Ontology Construction
-						Deep Dive covering structured columns, PDFs, and Step-4 unification.
+						<strong>Go Deeper:</strong> Read the 4-part Ontology Construction
+						Deep Dive covering Concepts vs. Enums, structured profiling,
+						document scan enrichment, and governance handoff.
 					</span>
-					<a href={withBase("/blog/ontology-structured-data/", basePath)}>
-						Read Part 1: Structured Grounding →
+					<a
+						href={withBase(
+							"/blog/ontology-concepts-attributes-enums/",
+							basePath,
+						)}
+					>
+						Read Part 1: Concepts, Attributes &amp; Enums →
 					</a>
 				</div>
 			</div>

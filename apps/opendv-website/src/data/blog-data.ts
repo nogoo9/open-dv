@@ -1,3 +1,17 @@
+import {
+	AGENTIC_DV2_MODELING_POSTS,
+	ONTOLOGY_DEEP_DIVE_POSTS,
+} from "./blog-series-posts";
+
+export const REPO_DOC_ALLOWLIST = [
+	"docs/guide/technical-whitepaper.md",
+	"docs/guide/ontology-lifecycle-glossary.md",
+	"docs/DV2_AGENT_REFERENCE_GUIDE.md",
+	"docs/ARCHITECTURE.md",
+] as const;
+
+export type AllowedRepoDocPath = (typeof REPO_DOC_ALLOWLIST)[number];
+
 export type BlogCategory =
 	| "Whitepaper"
 	| "Architecture"
@@ -15,10 +29,7 @@ export type BlogSource =
 	| { readonly kind: "local" }
 	| {
 			readonly kind: "repo-doc";
-			readonly repoRelPath:
-				| "docs/guide/technical-whitepaper.md"
-				| "docs/DV2_AGENT_REFERENCE_GUIDE.md"
-				| "docs/ARCHITECTURE.md";
+			readonly repoRelPath: AllowedRepoDocPath;
 	  };
 
 export type BlogLifecycleMeta =
@@ -44,7 +55,7 @@ export type BlogPostEntry = BlogLifecycleMeta & {
 
 export const BLOG_SERIES_INTROS: Readonly<Record<string, string>> = {
 	"ontology-deep-dive":
-		"Read sequentially from structured table profiling (Part 1) through policy document parsing (Part 2) to unified Step-4 overlay grounding (Part 3).",
+		"Contrast SEC 13F Asset Management (FIBO) with Healthcare EHR cold-start onboarding across four progressive parts: Core Classification Rubric (Part 1), Structured Table Profiling (Part 2), Structured-Anchored Document Enrichment (Part 3), and Governance Contradictions & Stage-3 Handoff (Part 4).",
 	"agentic-dv2-modeling":
 		"Trace one 5-table online-retail dataset through Open-DV's managed Mode-2 modeling pipeline: profiling and declarative synthesis (Part 1), deterministic codemods and DuckDB proofs (Part 2), and critics, SQL output, and Wave-2 evolution (Part 3).",
 };
@@ -66,60 +77,8 @@ export const BLOG_POSTS: readonly BlogPostEntry[] = [
 		featured: true,
 		ogImage: "/video/opendv-intro-poster.webp",
 	},
-	{
-		slug: "ontology-structured-data",
-		title: "Building Shared Ontologies from Structured Data",
-		summary:
-			"How Module 1A turns SQLite, DuckDB, Parquet, CSV, and XLSX sources into calibrated concepts via inverted key containment, FIBO or glossary packs, and clarification holds.",
-		publishedAt: "2026-12-06",
-		author: "Eterna2",
-		category: "Architecture",
-		source: { kind: "local" },
-		lifecycle: "evergreen",
-		ogImage: "/screenshots/stage-2-ontology.webp",
-		series: {
-			id: "ontology-deep-dive",
-			title: "Ontology Construction Deep Dive",
-			part: 1,
-			total: 3,
-		},
-	},
-	{
-		slug: "ontology-unstructured-data",
-		title: "Building Shared Ontologies from Unstructured Documents",
-		summary:
-			"How Layer-2 parsing, Module 1B, and structured-anchored DocumentBlockIndex retrieval extract PII-safe blocks and Gate V4 citations from PDF/DOCX/MD specs.",
-		publishedAt: "2026-12-06",
-		author: "Eterna2",
-		category: "Architecture",
-		source: { kind: "local" },
-		lifecycle: "evergreen",
-		ogImage: "/video/opendv-intro-poster.webp",
-		series: {
-			id: "ontology-deep-dive",
-			title: "Ontology Construction Deep Dive",
-			part: 2,
-			total: 3,
-		},
-	},
-	{
-		slug: "ontology-unification",
-		title: "Unifying Structured and Unstructured Data into One Shared Ontology",
-		summary:
-			"How OverlayKnowledgeSource, structured-anchored enrichment, --steward-control tiers, and citation-stripped _compact_ont() drive DV 2.0 synthesis.",
-		publishedAt: "2026-12-06",
-		author: "Eterna2",
-		category: "Architecture",
-		source: { kind: "local" },
-		lifecycle: "evergreen",
-		ogImage: "/video/tutorials/tut-02-ontology-holds-poster.webp",
-		series: {
-			id: "ontology-deep-dive",
-			title: "Ontology Construction Deep Dive",
-			part: 3,
-			total: 3,
-		},
-	},
+	...ONTOLOGY_DEEP_DIVE_POSTS,
+	...AGENTIC_DV2_MODELING_POSTS,
 	{
 		slug: "data-vault-modeling-antipatterns",
 		title:
@@ -147,61 +106,19 @@ export const BLOG_POSTS: readonly BlogPostEntry[] = [
 		ogImage: "/screenshots/stage-1-setup.webp",
 	},
 	{
-		slug: "agentic-modeling-context-and-synthesis",
-		title:
-			"Agentic Data Vault 2.0 Modeling (Part 1): Context, Holds, and Declarative Synthesis",
+		slug: "ontology-lifecycle-glossary",
+		title: "Open-DV Ontology Lifecycle Glossary",
 		summary:
-			"How Mode-2 agents profile five noisy online-retail tables, mask PII via HMAC tokens, resolve S6-02 and S6-05 human holds, and synthesize declarative DraftVaultIR JSON without authoring raw SQL.",
-		publishedAt: "2026-12-08",
+			"Canonical field-by-field reference defining Lifecycle terms, GraphAOntology, ConceptAttribute, Relationships vs Enumerations, 3-Tier BKCC, Domain Modes, Checks 1–5, and all 36 OntologyDelta operations.",
+		publishedAt: "2026-12-11",
 		author: "Eterna2",
-		category: "Architecture",
-		source: { kind: "local" },
+		category: "Resources",
+		source: {
+			kind: "repo-doc",
+			repoRelPath: "docs/guide/ontology-lifecycle-glossary.md",
+		},
 		lifecycle: "evergreen",
 		ogImage: "/screenshots/stage-2-ontology.webp",
-		series: {
-			id: "agentic-dv2-modeling",
-			title: "Agentic Data Vault 2.0 Modeling Deep Dive",
-			part: 1,
-			total: 3,
-		},
-	},
-	{
-		slug: "agentic-modeling-symbolic-firewall",
-		title:
-			"Agentic Data Vault 2.0 Modeling (Part 2): Codemods, Anti-Patterns, and DuckDB Proofs",
-		summary:
-			"How deterministic L1 fixpoint codemods (Alg A.1–A.4), V6b policy alignment, and two-track :memory: DuckDB V6 proofs rewrite Attempt 1 and catch bitemporal CDC grain collisions.",
-		publishedAt: "2026-12-08",
-		author: "Eterna2",
-		category: "Architecture",
-		source: { kind: "local" },
-		lifecycle: "evergreen",
-		ogImage: "/screenshots/stage-3-vault-proof.webp",
-		series: {
-			id: "agentic-dv2-modeling",
-			title: "Agentic Data Vault 2.0 Modeling Deep Dive",
-			part: 2,
-			total: 3,
-		},
-	},
-	{
-		slug: "agentic-modeling-critics-and-evolution",
-		title:
-			"Agentic Data Vault 2.0 Modeling (Part 3): Critics, Horizon Steering, SQL, and Wave 2",
-		summary:
-			"How CEGAR energy converges under V7 anti-forgery, two-pass V8 Horizon widening and S6-06 steering, deterministic 11-target SQL compilation, and additive Wave-2 evolution.",
-		publishedAt: "2026-12-08",
-		author: "Eterna2",
-		category: "Architecture",
-		source: { kind: "local" },
-		lifecycle: "evergreen",
-		ogImage: "/screenshots/stage-4-compile-seal.webp",
-		series: {
-			id: "agentic-dv2-modeling",
-			title: "Agentic Data Vault 2.0 Modeling Deep Dive",
-			part: 3,
-			total: 3,
-		},
 	},
 	{
 		slug: "dv2-agent-reference-guide",
@@ -222,15 +139,15 @@ export const BLOG_POSTS: readonly BlogPostEntry[] = [
 	{
 		slug: "v2-1-0-release",
 		title:
-			"Open-DV v2.1.0: Structured-Anchored Enrichment, Stage 1–3 Governance & Bundled Skills",
+			"Open-DV v2.1.0: Generalized Document Enrichment, Stage 1–3 Governance & Bundled Skills",
 		summary:
-			"Structured-anchored document enrichment & unified Gate V4, Stage 1–3 governance and live telemetry, DV 2.0 prover fixes, and 4 wheel-bundled skills.",
-		publishedAt: "2026-12-10",
+			"Generalized structured-anchored document enrichment (#269) & unified Gate V4, offline /guide?tab=glossary + TermHint, Stage 1–3 governance and live telemetry, DV 2.0 prover fixes, and 4 wheel-bundled skills.",
+		publishedAt: "2026-12-11",
 		author: "Eterna2",
 		category: "Releases",
 		source: { kind: "local" },
 		lifecycle: "point-in-time",
-		openDvVersion: "v2.1.0rc2",
+		openDvVersion: "v2.1.0",
 		ogImage: "/video/opendv-intro-poster.webp",
 	},
 	{

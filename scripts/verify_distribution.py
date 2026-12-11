@@ -28,6 +28,7 @@ REQUIRED_STATIC_FILES = (
     "api/static/assets/elk-worker.js",
     "api/static/assets/guide/intro.json",
     "api/static/assets/guide/whitepaper.json",
+    "api/static/assets/guide/glossary.json",
 )
 REQUIRED_GROUNDING_AND_PACK_FILES = (
     "grounding/kernel/iso_codes.json",
@@ -480,6 +481,8 @@ def _run_serve_http_smoke(
         for rel_url, min_len in (
             ("/assets/tokens.css", 100),
             ("/assets/guide/intro.json", 20),
+            ("/assets/guide/whitepaper.json", 20),
+            ("/assets/guide/glossary.json", 20),
             (js_match.group(0), 100),
         ):
             asset_status, asset_bytes = _fetch_http(opener, f"{base}{rel_url}")

@@ -1,13 +1,11 @@
 import {
 	type VersionLookupOptions,
+	resolveCliSubcommandCount,
 	resolveOpenDvVersion,
 } from "../lib/version";
-import type {
-	QuickStartModeTab,
-	StorageTargetSpec,
-	WhatsNewCard,
-} from "./diagram-schema";
+import type { StorageTargetSpec, WhatsNewCard } from "./diagram-schema";
 import dialectSamples from "./fixtures/dialect-sql-samples.json";
+export { LOCAL_GUARANTEES, QUICKSTART_MODES } from "./site-quickstart-data";
 import type {
 	DialectTabSample,
 	DocRef,
@@ -33,13 +31,15 @@ export const SITE_ROUTES = {
 export const getSiteVersion = (opts?: VersionLookupOptions): string =>
 	resolveOpenDvVersion(opts);
 
+const CLI_SUBCOMMAND_COUNT = resolveCliSubcommandCount();
+
 export const SITE_META: SiteMeta = {
 	name: "open-dv",
 	version: resolveOpenDvVersion(),
 	license: "Apache-2.0",
 	repoUrl: "https://github.com/nogoo9/open-dv",
 	docsBaseUrl: "https://github.com/nogoo9/open-dv/blob/main/docs",
-	heroInstallCmd: "uv sync && uv run opendv serve",
+	heroInstallCmd: "uv tool install open-dv-py && opendv serve",
 	tourDurationSec: 240,
 };
 
@@ -56,7 +56,7 @@ export const DOC_REFS: readonly DocRef[] = [
 		label: "V2 Workbench UI Design",
 		path: "designs/v2-workbench-ui-design.md",
 		topic:
-			"4-Stage Guided ⇄ Observatory Workbench, Budget Meter, DV Schema Explorer, Run Explorer & WCAG AA tokens",
+			"4-Stage Guided ⇄ Observatory Workbench (Setup, Concepts, Vault, Export), Budget Meter, Run Explorer, /guide & WCAG AA tokens",
 	},
 	{
 		id: "docs/29",
@@ -81,17 +81,16 @@ export const DOC_REFS: readonly DocRef[] = [
 	},
 	{
 		id: "docs/32",
-		label: "Steps 1–7 User Experience Guide",
+		label: "4-Stage Workbench UX & Scenario Guide",
 		path: "32-v2-user-experience-and-scenario-guide.md",
 		topic:
-			"Steps 1–7 Guided UX guide, 20-scenario playbook (SCEN/MOD/OPS) & offline readiness flags",
+			"4-Stage Guided UX guide, split SQLite (project.sqlite + .runtime/runtime.sqlite), 20-scenario playbook (SCEN/MOD/OPS) & offline readiness",
 	},
 	{
 		id: "docs/16",
 		label: "Unified CLI & MCP Reference",
 		path: "16-cli-reference.md",
-		topic:
-			"Unified Typer opendv CLI (in-process & --api-url) + 37-tool stdio MCP (schemas/v2/cli-spec.json)",
+		topic: `Unified Typer opendv CLI (${CLI_SUBCOMMAND_COUNT} subcommands across 14 entries) & stdio MCP (schemas/v2/cli-spec.json)`,
 	},
 ];
 
@@ -108,7 +107,7 @@ export const WHATS_NEW_CARDS: readonly WhatsNewCard[] = [
 		badge: "v2.1.0 Release",
 		title: "What's New in v2.1.0",
 		summary:
-			"Stage 1 async upload & OCR queue, Stage 2 100% column accountability, Stage 3 live progress & Decisions, and bundled agent skills.",
+			"#269 document enrichment & Checks 1–5, offline /guide?tab=glossary + TermHint tooltips, Stage 1–3 governance, and bundled skills.",
 		href: "/blog/v2-1-0-release/",
 		ctaLabel: "Read Release Notes →",
 	},
@@ -116,8 +115,7 @@ export const WHATS_NEW_CARDS: readonly WhatsNewCard[] = [
 		id: "current-architecture",
 		badge: "Architecture",
 		title: "Current System Architecture",
-		summary:
-			"5-layer Python core, 4-stage Workbench-to-pipeline mapping, 97 CLI subcommands across 14 entries, and Data Vault 2.0 invariants.",
+		summary: `5-layer Python core, 4-stage Workbench mapping, ${CLI_SUBCOMMAND_COUNT} CLI subcommands across 14 entries, and Data Vault 2.0 invariants.`,
 		href: "/blog/architecture/",
 		ctaLabel: "Explore Architecture & Guide →",
 	},
@@ -239,71 +237,3 @@ export const STORAGE_TARGETS: readonly StorageTargetSpec[] = [
 
 export const DIALECT_SQL_TABS: readonly DialectTabSample[] =
 	dialectSamples.tabs;
-
-export const QUICKSTART_MODES: readonly QuickStartModeTab[] = [
-	{
-		id: "workbench",
-		label: "Web Workbench :8420",
-		summary:
-			"Inspect files, answer clarification holds, run :memory: DuckDB proofs, and export SQL in your browser.",
-		commands: [
-			"uv sync",
-			"uv run opendv --json doctor",
-			"uv run opendv secrets set",
-			"uv run opendv serve --host 127.0.0.1 --port 8420",
-		],
-	},
-	{
-		id: "cli",
-		label: "CLI Project & .opendv.zip",
-		summary:
-			"Script reproducible projects, switch domain modes, verify gates in CI, and export portable ZIP bundles.",
-		commands: [
-			"uv run opendv project init --project am_demo --domain-mode fibo",
-			"uv run opendv --json vault verify --project am_demo",
-			"uv run opendv project export --project am_demo --out am_demo.opendv.zip",
-		],
-	},
-	{
-		id: "mcp",
-		label: "MCP & Stateless CI",
-		summary:
-			"Run local document parsing or expose scoped project state to agy, Claude, and Gemini agents via stdio MCP.",
-		commands: [
-			"uv run opendv mcp serve",
-			"uv run opendv --json parse inspect data/public_am/am_custody_and_voting_guide.pdf",
-			"uv run opendv --json model verify --project am_demo",
-		],
-	},
-	{
-		id: "skills",
-		label: "Standalone Skills",
-		summary:
-			"Export the bundled data-vault-2-modeling and open-dv skills into external coding agents with zero project DB required.",
-		commands: [
-			"uv run opendv skills list",
-			"uv run opendv skills export --skill data-vault-2-modeling --target agents",
-		],
-	},
-];
-
-export const LOCAL_GUARANTEES: readonly LocalGuaranteeCard[] = [
-	{
-		id: "keyring",
-		title: "OS Keyring Secret Isolation",
-		detail:
-			"API keys stay in KeyringSecretStore (Windows Credential Locker / macOS Keychain / SecretService), never SQLite or client bundles.",
-	},
-	{
-		id: "harnesses",
-		title: "Model-Agnostic Harnesses + CegarPolicy",
-		detail:
-			"Switch freely across agy, claude-cli, claude, and gemini harnesses while deterministic verification enforces identical quality gates.",
-	},
-	{
-		id: "loopback",
-		title: "Fail-Closed Loopback Security",
-		detail:
-			"opendv serve binds strictly to 127.0.0.1:8420 by default and exits 40 on unauthenticated non-loopback binds.",
-	},
-];

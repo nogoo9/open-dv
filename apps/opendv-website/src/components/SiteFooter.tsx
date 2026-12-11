@@ -70,9 +70,9 @@ export function SiteFooter({
 							<span className="brand-version">{SITE_META.version}</span>
 						</a>
 						<p className="footer-copy">
-							4-Stage Guided ⇄ Observatory Workbench, 4-View DV Schema Explorer,
-							Run Explorer, L1 + V1–V8 CEGAR verification, and 11-target 5-Zone
-							(Z0–Z4) + <code>information_mart</code> SQL compilation.
+							4-Stage Guided ⇄ Observatory Workbench, Project Hub, Run Explorer,
+							offline /guide, L1 + V1–V8 CEGAR verification, and 11-target
+							5-Zone (Z0–Z4) + <code>information_mart</code> SQL compilation.
 						</p>
 					</div>
 

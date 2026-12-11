@@ -55,10 +55,7 @@ def test_run_pytest_shard_partitions_all_non_live_tests_without_overlap_or_drops
         mod.select_shard_files(all_files, shard_index=5, shard_total=4)
 
 
-def test_run_pytest_shard_zero_skip_gate_and_empty_fail(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_run_pytest_shard_zero_skip_gate_and_empty_fail(tmp_path: Path) -> None:
     mod = _load_script("run_pytest_shard")
     empty_dir = tmp_path / "empty_tests"
     empty_dir.mkdir()
@@ -76,19 +73,27 @@ def test_run_pytest_shard_zero_skip_gate_and_empty_fail(
         def wait(self) -> int:
             return self._rc
 
-    monkeypatch.setattr(
-        subprocess,
-        "Popen",
-        lambda *_a, **_kw: _FakeProc(["SKIPPED [1] test_alpha.py:1: reason\n", "1 skipped in 0.1s\n"], 0),
+    assert (
+        mod.run_shard(
+            shard_index=1,
+            shard_total=1,
+            tests_dir=tests_dir,
+            popen=lambda *_a, **_kw: _FakeProc(
+                ["SKIPPED [1] test_alpha.py:1: reason\n", "1 skipped in 0.1s\n"],
+                0,
+            ),
+        )
+        == 1
     )
-    assert mod.run_shard(shard_index=1, shard_total=1, tests_dir=tests_dir) == 1
-
-    monkeypatch.setattr(
-        subprocess,
-        "Popen",
-        lambda *_a, **_kw: _FakeProc(["1 passed in 0.05s\n"], 0),
+    assert (
+        mod.run_shard(
+            shard_index=1,
+            shard_total=1,
+            tests_dir=tests_dir,
+            popen=lambda *_a, **_kw: _FakeProc(["1 passed in 0.05s\n"], 0),
+        )
+        == 0
     )
-    assert mod.run_shard(shard_index=1, shard_total=1, tests_dir=tests_dir) == 0
 
     assert mod.count_reported_skips("1 skipped in 0.12s\n") == 1
     assert mod.count_reported_skips("=== 2 passed, 1 skipped in 0.12s ===\n") == 1
@@ -415,6 +420,7 @@ only-include = [
         "src/opendv/api/static/assets/chunk2.js": b"console.log(2);",
         "src/opendv/api/static/assets/guide/intro.json": b"{}",
         "src/opendv/api/static/assets/guide/whitepaper.json": b"{}",
+        "src/opendv/api/static/assets/guide/glossary.json": b"{}",
         "src/opendv/api/static/assets/fonts/a.woff2": b"w",
         "src/opendv/api/static/assets/fonts/b.woff2": b"w",
         "src/opendv/api/static/assets/fonts/c.woff2": b"w",

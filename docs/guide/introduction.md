@@ -16,12 +16,12 @@ Because Hubs hold no descriptive attributes and Satellites are append-only, onbo
 
 ## How Open-DV Works in Four Stages
 
-Every project moves through four transparent stages inside a single browser workbench with complete CLI and MCP parity:
+Every project moves through four transparent stages inside a single browser workbench with complete CLI and MCP parity, backed by three built-in offline documentation tabs at `/guide?tab=intro|whitepaper|glossary`:
 
 [diagram:workflow-4stage]
 
 1. **Setup & Data.** Connect your AI harness (`agy`, `claude-cli`, `claude`, or `gemini`) inside `/projects/:id/setup`, choose a domain mode, attach structured sources (`sqlite`, `duckdb`, `parquet`, `csv`, `xlsx`, `databricks_uc`) and reference documents (`pdf`, `markdown`, `docx`), approve any scanned pages requiring OCR, and inspect local tables and masked text before synthesis.
-2. **Business Concepts.** Build canonical concepts (`Graph A`) grounded in local source profiles (`Graph B`) and verbatim document quotes inside `/projects/:id/concepts`. Inspect committed entities or staged proposals, explore local concept neighborhoods, and verify Steward-pinned glossary terms.
+2. **Business Concepts.** Build canonical concepts (`Graph A`) grounded in local source profiles (`Graph B`) and structured document scans (`"document_scan"`, block indexing, soft pooling, and steward contradiction staging) inside `/projects/:id/concepts`. Inspect committed entities or staged proposals, explore local concept neighborhoods, hover `TermHint` field definitions, and consult `/guide?tab=glossary` alongside Steward-pinned glossary terms.
 3. **Vault Model & Proof.** Run the deterministic 3-Loop Counterexample-Guided Abstraction Refinement (CEGAR) builder across Zones `Z0`–`Z4` inside `/projects/:id/vault`. Configure modeling strategies, inspect static rule verdicts (`V1–V6b` and opt-in `V8`), verify evolution safety, and execute bounded `:memory:` DuckDB Sample-Row Proofs end-to-end.
 4. **Compile & Export.** Lower the storage-neutral `CertifiedVaultIR` inside `/projects/:id/export` to 11 warehouse and table targets (`duckdb_local`, `databricks_uc`, `snowflake`, `postgres`, `bigquery`, `sqlserver_fabric`, `redshift`, `clickhouse`, `iceberg`, `parquet`, and `dbt`), query materialized DuckDB tables live, seal releases (`Wave 1`, `Wave 2`), or export portable `.opendv.zip` bundles.
 

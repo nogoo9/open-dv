@@ -1,0 +1,83 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="450" viewBox="0 0 960 450" role="img" aria-labelledby="struct-title struct-desc">
+  <title id="struct-title">Structured Table Profiling, Salted Containment, and 5-Channel Calibration</title>
+  <desc id="struct-desc">Pre-masking ColumnShapeStats, arity 2-4 PK/FK containment, DF boilerplate cleaning, 5-channel Logit-Normal calibration, and Domain Mode branching.</desc>
+  <defs>
+    <marker id="st-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#145349" />
+    </marker>
+    <marker id="st-warm" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#8f442d" />
+    </marker>
+  </defs>
+
+  <rect x="0" y="0" width="960" height="450" rx="14" fill="#faf9f5" stroke="#e6dfd8" stroke-width="1.5" />
+  <text x="28" y="34" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="16" font-weight="700">Part 2 · Structured Profiling, Composite Overlap &amp; 5-Channel Calibration</text>
+  <text x="28" y="54" fill="#57554f" font-family="'DM Sans', system-ui, sans-serif" font-size="12">Measure shapes, composite keys, and catalog metadata locally before Logit-Normal calibration routes FIBO, Glossary, or Cold-Start modes.</text>
+
+  <!-- Column 1: Local Graph B Profiler -->
+  <rect x="28" y="76" width="276" height="346" rx="10" fill="#f5f0e8" stroke="#d5cdc2" stroke-width="1.2" />
+  <text x="44" y="100" fill="#145349" font-family="'JetBrains Mono', monospace" font-size="11" font-weight="700">1. LOCAL GRAPH B PROFILER (0 LLM)</text>
+
+  <rect x="44" y="114" width="244" height="92" rx="6" fill="#ffffff" stroke="#5db8a6" />
+  <text x="54" y="134" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="12.5" font-weight="700">Pre-Masking ColumnShapeStats</text>
+  <text x="54" y="152" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="11">Null ratio, uniqueness, shape regex,</text>
+  <text x="54" y="167" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="11">PII scrub -&gt; &lt;MASKED_PII&gt; before egress.</text>
+  <text x="54" y="190" fill="#145349" font-family="'JetBrains Mono', monospace" font-size="10">pii_suppressed=True clears bounds</text>
+
+  <rect x="44" y="218" width="244" height="94" rx="6" fill="#eef8f5" stroke="#5db8a6" />
+  <text x="54" y="238" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="12.5" font-weight="700">Salted Inverted PK/FK Containment</text>
+  <text x="54" y="256" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="11">Single &amp; composite keys (arity 2..4):</text>
+  <text x="54" y="274" fill="#8c2323" font-family="'JetBrains Mono', monospace" font-size="10">13f.cik vs master.cik = 0.00 overlap</text>
+  <text x="54" y="292" fill="#1b5e2d" font-family="'JetBrains Mono', monospace" font-size="10">enc_hdr.(fac_id,mrn) = 0.99 match</text>
+
+  <rect x="44" y="324" width="244" height="82" rx="6" fill="#ffffff" stroke="#d5cdc2" />
+  <text x="54" y="344" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="12.5" font-weight="700">Catalog &amp; Sidecar DF Cleaner</text>
+  <text x="54" y="362" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="11">Strips generic DB/sidecar boilerplate</text>
+  <text x="54" y="378" fill="#57554f" font-family="'JetBrains Mono', monospace" font-size="10">_desc_cleaner.py · DF threshold</text>
+
+  <line x1="304" y1="246" x2="332" y2="246" stroke="#145349" stroke-width="1.8" marker-end="url(#st-arr)" />
+
+  <!-- Column 2: 5-Channel Calibration -->
+  <rect x="336" y="76" width="286" height="346" rx="10" fill="#f5f0e8" stroke="#d5cdc2" stroke-width="1.2" />
+  <text x="352" y="100" fill="#8f442d" font-family="'JetBrains Mono', monospace" font-size="11" font-weight="700">2. 5-CHANNEL LOGIT-NORMAL SCORE</text>
+
+  <rect x="352" y="114" width="254" height="172" rx="6" fill="#ffffff" stroke="#e8a55a" />
+  <text x="362" y="136" fill="#8a5112" font-family="'JetBrains Mono', monospace" font-size="11" font-weight="700">Independent Scoring Channels</text>
+  <text x="362" y="158" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="11">lex         BM25 [0.52, 0.62] name/desc</text>
+  <text x="362" y="178" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="11">surface     normalized token similarity</text>
+  <text x="362" y="198" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="11">shape_range ALPHANUM_9 / date / int</text>
+  <text x="362" y="218" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="11">anchor      PK/FK cluster neighbor context</text>
+  <text x="362" y="238" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="11">agent       rerank delta within [-2, +2]</text>
+  <text x="362" y="266" fill="#57554f" font-family="'DM Sans', system-ui, sans-serif" font-size="11">Emits 90% CI [low, high] + review flags</text>
+
+  <rect x="352" y="298" width="254" height="108" rx="6" fill="#fdf4f0" stroke="#cc785c" />
+  <text x="362" y="318" fill="#8f442d" font-family="'JetBrains Mono', monospace" font-size="11" font-weight="700">Signed GroundingReceipt Gate</text>
+  <text x="362" y="338" fill="#1b5e2d" font-family="'DM Sans', system-ui, sans-serif" font-size="11.5" font-weight="600">MATCHED (&gt;= 0.65): Server mints receipt_id</text>
+  <text x="362" y="356" fill="#8a5112" font-family="'DM Sans', system-ui, sans-serif" font-size="11.5">AMBIGUOUS: ReviewReason pause (Hold)</text>
+  <text x="362" y="374" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="11.5">NO_MATCH: Empirical Path B1 candidate</text>
+  <text x="362" y="392" fill="#8c2323" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5">0 receipts during Phase-A draft_glossary</text>
+
+  <line x1="622" y1="246" x2="650" y2="246" stroke="#8f442d" stroke-width="1.8" marker-end="url(#st-warm)" />
+
+  <!-- Column 3: Three Domain Modes -->
+  <rect x="654" y="76" width="278" height="346" rx="10" fill="#f5f0e8" stroke="#d5cdc2" stroke-width="1.2" />
+  <text x="670" y="100" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="11" font-weight="700">3. THREE DOMAIN MODES</text>
+
+  <rect x="670" y="114" width="246" height="88" rx="6" fill="#eef8f1" stroke="#5db872" />
+  <text x="680" y="134" fill="#1b5e2d" font-family="'JetBrains Mono', monospace" font-size="11.5" font-weight="700">fibo (Finance Pack v2)</text>
+  <text x="680" y="152" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="11">2,240 FIBO classes offline.</text>
+  <text x="680" y="168" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="11">cusip -&gt; 0.96 exactMatch; cik -&gt; Hold.</text>
+  <text x="680" y="186" fill="#145349" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5">Direct Path A / B1 commit flow</text>
+
+  <rect x="670" y="214" width="246" height="86" rx="6" fill="#ffffff" stroke="#e8a55a" />
+  <text x="680" y="234" fill="#8a5112" font-family="'JetBrains Mono', monospace" font-size="11.5" font-weight="700">glossary (Custom YAML/XLSX)</text>
+  <text x="680" y="252" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="11">User vocabulary (&lt;= 8 MiB local)</text>
+  <text x="680" y="268" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="11">layered atop base FIBO pack.</text>
+  <text x="680" y="286" fill="#57554f" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5">Validates references before Phase B</text>
+
+  <rect x="670" y="312" width="246" height="94" rx="6" fill="#fdf4f0" stroke="#cc785c" />
+  <text x="680" y="332" fill="#8f442d" font-family="'JetBrains Mono', monospace" font-size="11.5" font-weight="700">arbitrary (Healthcare EHR)</text>
+  <text x="680" y="350" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="11">Phase A drafts BootstrapDraftOutput</text>
+  <text x="680" y="366" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="11">-&gt; HOLD_CHECKPOINTED steward pin</text>
+  <text x="680" y="384" fill="#145349" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5">-&gt; Phase B grounds enc_hdr / pat_mstr</text>
+</svg>

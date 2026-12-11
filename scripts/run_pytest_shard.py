@@ -6,7 +6,9 @@ import argparse
 import re
 import subprocess
 import sys
+from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 _SUMMARY_SKIPPED_RE = re.compile(r"\b(\d+)\s+skipped\b")
 
@@ -64,6 +66,7 @@ def run_shard(
     shard_index: int,
     shard_total: int,
     tests_dir: Path,
+    popen: Callable[..., Any] = subprocess.Popen,
 ) -> int:
     """Execute one deterministic pytest file shard and enforce zero skipped tests."""
     all_files = collect_test_files(tests_dir)
@@ -92,7 +95,7 @@ def run_shard(
         "-q",
         "-rs",
     ]
-    proc = subprocess.Popen(
+    proc = popen(
         cmd,
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,

@@ -52,10 +52,10 @@ export const ONTOLOGY_DIAGRAM: DiagramSectionData = {
 		},
 		{
 			id: "document_map",
-			label: "DocumentMap",
+			label: "DocumentBlockIndex",
 			badge: "LOCAL DOCS GRAPH B",
-			title: "Concrete Artifact: DocumentMap + Masked PageTextView",
-			code: '// DocumentMap (structural index, no unapproved scans):\n{\n  "doc_id": "doc_stewardship_notes",\n  "filename": "am_stewardship_domain_notes.md",\n  "approved_scan_pages": [],\n  "pages": [{ "page_number": 1, "canonical_text_sha256": "a94f..." }]\n}\n\n// PageTextView (read by page-range-scout):\n{\n  "page_number": 1,\n  "masked_text": "When carbon_intensity > 350.0 (HARD_BREACH), open StewardshipEngagementCase (ENG-YYYY-NNNN) linking filer_cik to Issuer cik. Notify <MASKED_PII>."\n}',
+			title: "Concrete Artifact: document_scan Index + Soft Pooling Packet",
+			code: '// DocumentBlockIndex ("document_scan", no unapproved scans):\n{\n  "doc_id": "doc_stewardship_notes",\n  "filename": "am_stewardship_domain_notes.md",\n  "blocks_indexed": 4,\n  "cross_cutting_blocks": 1,\n  "pages": [{ "page_number": 1, "canonical_text_sha256": "a94f..." }]\n}\n\n// Soft-pooled packet (<= 48 KiB, browse_documents / ontology docs):\n{\n  "page_number": 1,\n  "pool_source": "direct_pool",\n  "masked_text": "When carbon_intensity > 350.0 (HARD_BREACH), open StewardshipEngagementCase (ENG-YYYY-NNNN) linking filer_cik to Issuer cik. Notify <MASKED_PII>."\n}',
 		},
 		{
 			id: "grounding",
@@ -69,14 +69,14 @@ export const ONTOLOGY_DIAGRAM: DiagramSectionData = {
 			label: "Generated _AOps",
 			badge: "TYPED DELTAS",
 			title: "Concrete Artifact: Coordinator _AOps Proposal Batch",
-			code: '[\n  { "op": "AddConcept", "name": "InstitutionalFiler",\n    "key_authority_tier": "TIER_3_LOCAL_SCOPED", "bkcc": "SEC_13F" },\n  { "op": "AddTableBinding", "concept": "Issuer",\n    "table": "sec_13f_holdings", "source_col_names": ["cusip"] },\n  { "op": "AddExternalMapping", "concept": "Issuer",\n    "entry_id": "fibo:CUSIP", "grounding_receipt_id": "rcpt_cusip_9821" },\n  { "op": "AddSourceCitation", "concept": "StewardshipEngagementCase",\n    "verbatim_quote": "carbon_intensity_tco2e_per_musd > 350.0" },\n  { "op": "AddRelationship", "from": "InstitutionalFiler",\n    "to": "Issuer", "role": "SecurityHolding" }\n]',
+			code: '[\n  { "op_type": "AddConcept", "concept_name": "InstitutionalFiler",\n    "key_authority_tier": "TIER_3_LOCAL_SCOPED", "bkcc_default": "SEC_13F" },\n  { "op_type": "AddTableBinding", "concept_uri": "ont:Issuer",\n    "binding": { "source_id": "src_sec_13f", "table_id": "sec_13f_holdings", "col_name": "cusip" } },\n  { "op_type": "AddExternalMapping", "concept_uri": "ont:Issuer",\n    "standard_uri": "fibo:CUSIP", "grounding_receipt_id": "rcpt_cusip_9821" },\n  { "op_type": "AddSourceCitation", "concept_uri": "ont:StewardshipEngagementCase",\n    "citation": { "doc_id": "doc_stewardship_notes", "page_number": 1, "verbatim_quote": "carbon_intensity_tco2e_per_musd > 350.0" } }\n]',
 		},
 		{
 			id: "graph_a",
 			label: "Verified Graph A",
 			badge: "SEALED CONTRACT",
 			title: "Concrete Artifact: Committed GraphAOntology (SHA-256 JCS)",
-			code: '{\n  "ontology_version": "1.0.0",\n  "revision_sha256": "jcs:4b91e7...",\n  "concepts": [\n    { "concept_name": "InstitutionalFiler", "key_authority_tier": "TIER_3_LOCAL_SCOPED",\n      "bkcc": "SEC_13F", "table_bindings": ["sec_13f_holdings.cik"] },\n    { "concept_name": "Issuer", "key_authority_tier": "TIER_1_GLOBAL_STANDARD",\n      "table_bindings": ["sec_13f_holdings.cusip", "sec_security_master.cik"] },\n    { "concept_name": "StewardshipEngagementCase", "table_bindings": [],\n      "attributes": [{ "name": "contact_email", "is_pii": true }],\n      "source_citations": ["am_stewardship_domain_notes.md#p1"] }\n  ],\n  "relationships": [{ "name": "SecurityHolding", "target_link": "lnk_holding", "cardinality": "MANY_TO_MANY" }],\n  "enumerations": [{ "name": "InvestmentDiscretion", "target_reference_table": "ref_investment_discretion" }]\n}',
+			code: '{\n  "ontology_version": "1.0.0",\n  "concepts": [\n    { "concept_name": "InstitutionalFiler", "key_authority_tier": "TIER_3_LOCAL_SCOPED",\n      "bkcc_default": "SEC_13F",\n      "table_bindings": [{ "source_id": "src_sec_13f", "table_id": "sec_13f_holdings", "col_name": "cik", "attribute_name": "filer_cik" }] },\n    { "concept_name": "Issuer", "key_authority_tier": "TIER_1_GLOBAL_STANDARD",\n      "table_bindings": [{ "source_id": "src_sec_13f", "table_id": "sec_13f_holdings", "col_name": "cusip", "attribute_name": "cusip" }] },\n    { "concept_name": "StewardshipEngagementCase", "table_bindings": [],\n      "attributes": [{ "name": "contact_email", "is_pii": true }],\n      "source_citations": [{ "doc_id": "doc_stewardship_notes", "page_number": 1, "verbatim_quote": "carbon_intensity_tco2e_per_musd > 350.0" }] }\n  ],\n  "relationships": [{ "relationship_name": "SecurityHolding", "target_link": "lnk_holding", "cardinality": "MANY_TO_MANY" }],\n  "enumerations": [{ "enumeration_name": "InvestmentDiscretion", "target_reference_table": "ref_investment_discretion" }]\n}',
 		},
 	],
 	steps: [
@@ -105,11 +105,11 @@ export const ONTOLOGY_DIAGRAM: DiagramSectionData = {
 			index: 2,
 			track: "docs",
 			defaultArtifact: "document_map",
-			title: "2. Mask PII & Extract Shapes",
+			title: "2. Mask PII, Index Blocks & Profile",
 			shortDesc:
-				"Detect column overlaps, mask personal emails locally, and index OCR pages safely.",
+				"Detect column overlaps, run deterministic document_scan, and index OCR pages safely.",
 			plainSummary:
-				"Deterministic scanners measure value overlap between files while masking contact emails locally before any AI agent inspects metadata.",
+				"Local scanners measure value overlap, strip repeating headers, split chat speakers, and mask emails before any agent inspects metadata.",
 			activeNodeIds: ["ont-n-profile", "ont-n-parse"],
 			activeEdgeIds: ["ont-e-profile-scout", "ont-e-parse-scout"],
 			sampleRows: [firstEsg],
@@ -125,12 +125,12 @@ export const ONTOLOGY_DIAGRAM: DiagramSectionData = {
 			index: 3,
 			track: "merged",
 			defaultArtifact: "grounding",
-			title: "3. Match Concepts & Quote Policies",
+			title: "3. Ground Columns & Soft-Pooled Blocks",
 			shortDesc:
-				"Score domain matches, assign key authority tiers, and flag ambiguous cik columns.",
+				"Score FIBO matches, pool document blocks around cluster anchors, and flag ambiguous cik columns.",
 			plainSummary:
-				"Clear keys like cusip bind to standard concepts with confidence scores, while ambiguous cik columns are flagged for human review.",
-			activeNodeIds: ["ont-n-scout", "ont-n-ground"],
+				"Clear keys like cusip bind to standard concepts with receipts, soft pooling links relevant PDF blocks, and ambiguous cik columns pause for review.",
+			activeNodeIds: ["ont-n-ground"],
 			activeEdgeIds: ["ont-e-scout-ground", "ont-e-ground-hold"],
 			sampleRows: [
 				{
