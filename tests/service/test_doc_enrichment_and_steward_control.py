@@ -806,6 +806,28 @@ def test_step4_op_normalizer_preserves_enrichment_metadata() -> None:
     assert wrapped_rel.op.op_type == "AddRelationship"
     assert wrapped_rel.op.relationship.source_citations == [cit]
 
+    for raw_card, expected_card in [
+        ("N:1", "MANY_TO_ONE"),
+        ("1:N", "ONE_TO_MANY"),
+        ("M:N", "MANY_TO_MANY"),
+        ("1:1", "ONE_TO_ONE"),
+    ]:
+        shorthand_rel = validate_step4_additive_op(
+            normalize_step4_raw_op(
+                {
+                    "op_type": "AddRelationship",
+                    "relationship_uri": "urn:am:rel:shorthand",
+                    "relationship_name": "shorthand",
+                    "source_concept_uri": "urn:am:Security",
+                    "target_concept_uri": "urn:am:Custodian",
+                    "cardinality": raw_card,
+                }
+            ),
+            run_id="r-norm",
+        )
+        assert shorthand_rel.op.op_type == "AddRelationship"
+        assert shorthand_rel.op.relationship.cardinality == expected_card
+
 
 def test_step4_raw_op_normalizer_handles_non_mcp_llm_aliases() -> None:
     """Non-MCP coordinator JSON aliases (table_binding, business_key_cols, target_uri, list codes) normalize cleanly."""
@@ -1802,6 +1824,7 @@ def test_ground_documents_cluster_anchored_48kib_cap_cache_and_hints(tmp_path: P
         with patch.object(ctx.coord(), "emit", side_effect=_spy_emit):
             payload = coord_ground_documents(ctx, table_ids=["sec_master"])  # type: ignore[call-arg]
         assert "enrichment_packets" in payload
+        assert "cross_cutting_blocks" in payload
         assert "enrichment_metrics" in payload
         for doc_entry in payload.get("documents", []):
             assert not doc_entry.get("mentions")
@@ -1812,12 +1835,12 @@ def test_ground_documents_cluster_anchored_48kib_cap_cache_and_hints(tmp_path: P
             b["block_id"] for p in payload["enrichment_packets"] for b in p["blocks"]
         }
         if blocks_call1:
-            assert ctx.seen_enrichment_blocks
+            assert not ctx.seen_enrichment_blocks
             payload2 = coord_ground_documents(ctx, table_ids=["sec_master"])  # type: ignore[call-arg]
             blocks_call2 = {
                 b["block_id"] for p in payload2["enrichment_packets"] for b in p["blocks"]
             }
-            assert blocks_call1.isdisjoint(blocks_call2)
+            assert blocks_call1 == blocks_call2
 
         digest = build_post_pin_projection_digest(
             pinned_glossary=None,

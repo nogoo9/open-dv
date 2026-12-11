@@ -4,6 +4,7 @@ import {
 	DISCOVERY_RECENT_ITEMS_CAP,
 	isDiscoveryProgressPayload,
 } from "../store/visibilitySelectors";
+import { DocumentScanSummaryCard } from "./DocumentScanSummaryCard";
 
 const COLD_START_STEPS = [
 	"Draft Glossary",
@@ -45,14 +46,15 @@ function resolveActiveStepIndex(
 		if (
 			phase === "phase_b_grounding" ||
 			phase === "phase_b_reranking" ||
-			phase === "phase_b_discovery"
+			phase === "phase_b_discovery" ||
+			phase === "phase_b_doc_enrichment"
 		) {
 			return 2;
 		}
 		if (phase === "steward_glossary_gate" || runPhase === "glossary_approval") {
 			return 1;
 		}
-		if (phase === "phase_a_glossary") return 0;
+		if (phase === "phase_a_glossary" || phase === "document_scan") return 0;
 		return runStatus === "RUNNING" ? 0 : -1;
 	}
 	if (
@@ -63,9 +65,11 @@ function resolveActiveStepIndex(
 		return 1;
 	}
 	if (
+		phase === "document_scan" ||
 		phase === "phase_b_grounding" ||
 		phase === "phase_b_reranking" ||
 		phase === "phase_b_discovery" ||
+		phase === "phase_b_doc_enrichment" ||
 		runStatus === "RUNNING"
 	) {
 		return 0;
@@ -113,6 +117,7 @@ export function LiveDiscoveryProgressPanel() {
 	const activeStep4Run = useProjectStore((s) => s.activeStep4Run);
 	const glossaryState = useProjectStore((s) => s.glossaryState);
 	const discoveryProgress = useProjectStore((s) => s.discoveryProgress);
+	const guidedView = useProjectStore((s) => s.guidedView);
 	const sseEvents = useProjectStore((s) => s.sseEvents);
 
 	const bodyId = useId();
@@ -195,6 +200,15 @@ export function LiveDiscoveryProgressPanel() {
 					? "Discovery complete"
 					: "Ready to discover business concepts");
 
+	const retrievalMetrics =
+		latestTelemetry?.enrichment_retrieval_metrics ??
+		discoveryProgress?.enrichmentRetrievalMetrics ??
+		null;
+	const retrievalScalars = retrievalMetrics
+		? Object.entries(retrievalMetrics).filter(
+				(entry): entry is [string, number] => typeof entry[1] === "number",
+			)
+		: [];
 	const handoffCue = resolveHandoffCue(runStatus, activeStep4Run?.phase);
 	const modeLabel =
 		domainMode === "fibo"
@@ -313,6 +327,22 @@ export function LiveDiscoveryProgressPanel() {
 							value={Math.min(completed, total)}
 							max={total}
 							aria-label="Discovery batch completion"
+						/>
+					)}
+
+					{retrievalScalars.length > 0 && (
+						<div className="row gap-sm" style={{ flexWrap: "wrap" }}>
+							{retrievalScalars.map(([k, v]) => (
+								<span key={k} className="pill mono text-xs">
+									{k.replaceAll("_", " ")}: {v}
+								</span>
+							))}
+						</div>
+					)}
+
+					{activeStep4Run && guidedView?.document_scan_summary && (
+						<DocumentScanSummaryCard
+							summary={guidedView.document_scan_summary}
 						/>
 					)}
 

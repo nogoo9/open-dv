@@ -20,7 +20,13 @@ ArtifactScope = Literal["project", "wave", "source", "run"]
 ArtifactMutability = Literal["immutable", "mutable", "append_only"]
 ExportPolicy = Literal["core_project_state", "full_demo", "never"]
 SealedWavePolicy = Literal["freeze", "append_only"]
-RunRecordKind = Literal["run_state", "run_checkpoint", "attempt_snapshot", "cegar_result"]
+RunRecordKind = Literal[
+    "run_state",
+    "run_checkpoint",
+    "attempt_snapshot",
+    "cegar_result",
+    "document_scan_pool",
+]
 LeaseKind = Literal["active_job_lease", "duckdb_write", "duckdb_export_read"]
 WavePinRole = Literal[
     "ontology",

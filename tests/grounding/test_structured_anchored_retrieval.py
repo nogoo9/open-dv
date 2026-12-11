@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 from typing import Any
 
+from opendv.grounding.providers.fibo.acronyms import FINANCIAL_ACRONYMS
 from opendv.grounding.unstructured import (
     DocumentBlockIndex,
     build_cluster_anchor_queries,
@@ -316,20 +317,30 @@ def test_four_signal_anchor_query_synthesis_and_enum_gating() -> None:
     bundle = build_cluster_anchor_queries(inv)
     assert bundle.cluster_id == "cluster_001"
 
-    # Signal 1: DDL stopwords removed from expanded tokens, compact DDL expansions present
+    # Signal 1: Neutral core removes DDL stopwords without finance expansions
     exp_lower = {t.lower() for t in bundle.expanded_terms}
     for stop in ("id", "cd", "dt", "flg", "num", "ts"):
         assert stop not in exp_lower
-    joined_exp = " ".join(exp_lower)
-    assert "basis points" in joined_exp
-    assert "carbon intensity" in joined_exp
-    assert "cik" in joined_exp
-    assert "lei" in joined_exp
-    assert "isin" in joined_exp
-    assert "cusip" in joined_exp
-    assert "nav" in joined_exp
+    joined_neutral = " ".join(exp_lower)
+    assert "basis points" not in joined_neutral
+    assert "carbon intensity" not in joined_neutral
+    for tok in ("cik", "lei", "isin", "cusip", "nav"):
+        assert tok in exp_lower
     assert "c_int_tco2" in bundle.raw_identifiers
     assert "hc_bps" in bundle.raw_identifiers
+
+    # Signal 1b: Explicit SPI domain_expansions inject finance/FIBO DDL stems on demand
+    fibo_bundle = build_cluster_anchor_queries(
+        inv,
+        domain_expansions={
+            **FINANCIAL_ACRONYMS,
+            "bps": ["basis points"],
+            "tco": ["carbon intensity"],
+        },
+    )
+    joined_exp = " ".join(t.lower() for t in fibo_bundle.expanded_terms)
+    assert "basis points" in joined_exp
+    assert "carbon intensity" in joined_exp
 
     # Signal 2: Strict enum literal privacy & shape gating
     enum_set = set(bundle.enum_literals)

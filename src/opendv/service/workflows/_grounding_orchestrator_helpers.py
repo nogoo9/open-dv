@@ -29,6 +29,7 @@ from opendv.service.workflows._grounding_reranker import (
     slugify_identifier,
 )
 from opendv.service.workflows._ontology_deltas import index_existing_ontology_for_projection
+from opendv.service.workflows._ontology_grounding import is_auto_generated_description
 from opendv.service.workflows._ontology_knowledge_ctx import build_anchor_external_mapping
 from opendv.verifier._v6b_ontology_ap import SOURCE_PREFIX_RE
 
@@ -49,6 +50,7 @@ class ProjectionState:
     locks: Sequence[EvolutionLockSpec]
     src: KnowledgeSource | None = None
     c_idx: ContainmentIndex | None = None
+    tbl_descs: Mapping[str, Mapping[str, str]] = field(default_factory=dict)
     ns: str = ""
     cn: dict[str, str] = field(default_factory=dict)
     pby: dict[str, str] = field(default_factory=dict)
@@ -66,9 +68,12 @@ class ProjectionState:
     dl: list[od.OntologyDelta] = field(default_factory=list)
     chg: set[str] = field(default_factory=set)
     tc: dict[str, str] = field(default_factory=dict)
+    existing_descs: dict[str, str] = field(default_factory=dict)
+    desc_set: set[str] = field(default_factory=set)
 
     def __post_init__(self) -> None:
         self.ns = self.ont.domain_namespace or "domain"
+        self.existing_descs = {c.concept_uri: c.description for c in self.ont.concepts}
         (
             self.cn,
             self.pby,
@@ -167,6 +172,13 @@ class ProjectionState:
     ) -> None:
         if pii:
             self.tag(u, "PII_ISOLATION")
+        if (
+            not (a.description or "").strip()
+            and tid is not None
+            and col_name is not None
+            and (cd := (self.tbl_descs.get(tid, {}).get(col_name) or "").strip())
+        ):
+            a = a.model_copy(update={"description": cd})
         aset = self.ats.setdefault(u, set())
         if a.name not in aset:
             aset.add(a.name)
@@ -244,25 +256,38 @@ class ProjectionState:
         pb: str | None = None,
     ) -> str:
         sn = slugify_identifier(nm)
+        tbl_desc = (self.tbl_descs.get(tid, {}).get("__table__") or "").strip()
         if u := ((mp and self.s2u.get(mp.standard_uri)) or self.n2u.get(sn)):
             if kc:
                 self.bind(u, tid, kc)
+            if (
+                tbl_desc
+                and u not in self.desc_set
+                and is_auto_generated_description(
+                    self.cn.get(u, nm), self.existing_descs.get(u, "")
+                )
+            ):
+                self.desc_set.add(u)
+                self.existing_descs[u] = tbl_desc
+                self.dl.append(od.SetDescription(concept_uri=u, description=tbl_desc))
             return u
         u = f"urn:opendv:{self.ns}:{pascal_identifier(nm)}"
         cs: dict[str, str | list[str]] = {"played_by_uri": pb} if pb else {}
         bs = [om.ConceptTableBinding(source_id=_sid(tid), table_id=tid, col_name=kc)] if kc else []
         if kc:
             self.bds.add((u, _sid(tid), tid, kc, None))
+        resolved_desc = tbl_desc or f"{nm} business concept."
         nc = om.CanonicalBusinessConcept(
             concept_uri=u,
             concept_name=nm,
-            description=f"{nm} business concept.",
+            description=resolved_desc,
             key_authority_tier="TIER_3_LOCAL_SCOPED",
             governance_constraints=cs,
             external_mappings=[mp] if mp else [],
             table_bindings=bs,
         )
         self.cn[u], self.n2u[sn] = nm, u
+        self.existing_descs[u] = resolved_desc
         self.ats.setdefault(u, set())
         if mp and mp.mapping_type in {"skos:exactMatch", "skos:closeMatch"}:
             self.s2u[mp.standard_uri] = u

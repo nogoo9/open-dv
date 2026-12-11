@@ -104,10 +104,10 @@ def source_attach(
     include_catalog_comments: Annotated[
         bool,
         typer.Option(
-            "--include-catalog-comments",
+            "--include-catalog-comments/--no-include-catalog-comments",
             help="Extract table/column comments from catalog or DDL metadata.",
         ),
-    ] = False,
+    ] = True,
 ) -> None:
     """Attach and profile a data/document source for a project."""
 

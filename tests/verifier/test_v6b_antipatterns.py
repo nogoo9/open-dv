@@ -563,3 +563,235 @@ def test_dv_ap_009_flags_pii_hub_business_key_and_supports_waiver() -> None:
     fail_cnt, waived_cnt, _ = evaluate_v6b_accounting(diags, justifications=waivers)
     assert fail_cnt == 0
     assert waived_cnt == 2
+
+
+def test_gate1_role_hints_gate2_tightening_gate3_local_and_ocr_revocation() -> None:
+    """Verify Gate-1 role classification, Gate-2 keyless/SCEN-04 rules, Gate-3, and OCR check."""
+    from opendv.models.document_ir import (
+        PageSlice,
+        ParsedDocumentIR,
+        ParseProvenance,
+        compute_canonical_text_sha256,
+    )
+    from opendv.models.enrichment import EnrichmentDeltaBatch, EnrichmentProposedOp, StewardControlLevel
+    from opendv.models.errors import OpenDVError
+    from opendv.models.ontology_deltas import AddConcept
+    from opendv.models.sources import ColumnShapeStats
+    from opendv.models.wire_dtos_discovery import CitationResolveReq
+    from opendv.service.workflows._doc_enrichment_verify import verify_and_classify_enrichment_deltas
+    from opendv.verifier._citation_verify import verify_and_resolve_citation
+    from opendv.verifier._v6b_ontology_ap import classify_table_role_hint, lint_local_op_antipatterns
+
+    # Gate 1: role classification across lookup, junction, wide, and default entity
+    lkp_tbl = TableProfile(
+        table_id="src:status_ref",
+        table_name="status_ref",
+        row_count_est=5,
+        columns=[
+            ColumnProfile(
+                col_name="sts_cd", sql_type="VARCHAR", nullable=False, is_pk=True,
+                null_ratio=0.0, distinct_count_est=5,
+                shape_stats=ColumnShapeStats(profiled_non_null_count=5, distinct_ratio=1.0, looks_like_enum=True),
+            ),
+            ColumnProfile(
+                col_name="label",
+                sql_type="VARCHAR",
+                nullable=False,
+                is_pk=False,
+                null_ratio=0.0,
+                distinct_count_est=5,
+            ),
+        ],
+    )
+    junc_tbl = TableProfile(
+        table_id="src:order_items",
+        table_name="order_items",
+        row_count_est=100,
+        columns=[
+            ColumnProfile(col_name="order_id", sql_type="INT", nullable=False, is_pk=True, fk_ref="src:orders.id", null_ratio=0.0, distinct_count_est=50),
+            ColumnProfile(col_name="product_id", sql_type="INT", nullable=False, is_pk=True, fk_ref="src:products.id", null_ratio=0.0, distinct_count_est=20),
+        ],
+    )
+    wide_tbl = TableProfile(
+        table_id="src:patient_visit",
+        table_name="patient_visit",
+        row_count_est=50,
+        columns=[
+            ColumnProfile(col_name="visit_id", sql_type="TEXT", nullable=False, is_pk=True, null_ratio=0.0, distinct_count_est=50),
+            ColumnProfile(col_name="patient_mrn", sql_type="TEXT", nullable=True, is_pk=False, fk_ref="src:patients.mrn", null_ratio=0.0, distinct_count_est=40),
+            ColumnProfile(col_name="provider_npi", sql_type="TEXT", nullable=True, is_pk=False, fk_ref="src:providers.npi", null_ratio=0.0, distinct_count_est=10),
+            *[ColumnProfile(col_name=f"obs_{i}", sql_type="TEXT", nullable=True, is_pk=False, null_ratio=0.0, distinct_count_est=10) for i in range(12)],
+        ],
+    )
+    assert classify_table_role_hint(lkp_tbl).role == "lookup_enum_table"
+    assert classify_table_role_hint(junc_tbl).role == "junction_link_table"
+    assert classify_table_role_hint(wide_tbl).role == "wide_multi_entity_candidate"
+
+    # Gate 2: SCEN-04 doc-only concept (table_bindings == []) is exempt; keyless bound concept triggers ONT-AP-003
+    doc_only = CanonicalBusinessConcept(
+        concept_uri="urn:opendv:hc:ClinicalPolicy",
+        concept_name="ClinicalPolicy",
+        description="Doc-only abstract concept.",
+        key_authority_tier="TIER_3_LOCAL_SCOPED",
+        attributes=[ConceptAttribute(name="policy_note", logical_type="UTF8_STRING", sql_type_hint="VARCHAR", nullable=True, is_business_key=False, is_pii=False)],
+        table_bindings=[],
+    )
+    keyless_bound = CanonicalBusinessConcept(
+        concept_uri="urn:opendv:hc:BillingAddress",
+        concept_name="BillingAddress",
+        description="Keyless bound concept.",
+        key_authority_tier="TIER_3_LOCAL_SCOPED",
+        attributes=[ConceptAttribute(name="note_text", logical_type="UTF8_STRING", sql_type_hint="VARCHAR", nullable=True, is_business_key=False, is_pii=False)],
+        table_bindings=[ConceptTableBinding(source_id="src", table_id="src:patient_visit", col_name="obs_0")],
+    )
+    diags = lint_ontology_antipatterns(
+        GraphAOntology(ontology_version="1.0.0", domain_namespace="hc", concepts=[doc_only, keyless_bound]),
+        [SourceProfile(source_id="src", schema_fingerprint="fp", table_count=1, tables=[wide_tbl])],
+    )
+    rules_by_uri = {(d.concept_uri, d.rule_id) for d in diags}
+    assert ("urn:opendv:hc:BillingAddress", "ONT-AP-003") in rules_by_uri
+    assert ("urn:opendv:hc:ClinicalPolicy", "ONT-AP-003") not in rules_by_uri
+    assert ("urn:opendv:hc:ClinicalPolicy", "ONT-AP-002") not in rules_by_uri
+
+    # Gate 3: local op linter respects OntologyWaiverSpec and blocks under steward_control='off'
+    bad_op = AddConcept(
+        concept_uri="urn:opendv:hc:BillingAddress",
+        concept_name="BillingAddress",
+        description="Keyless bound concept.",
+        key_authority_tier="TIER_3_LOCAL_SCOPED",
+        attributes=[ConceptAttribute(name="note_text", logical_type="UTF8_STRING", sql_type_hint="VARCHAR", nullable=True, is_business_key=False, is_pii=False)],
+        table_bindings=[ConceptTableBinding(source_id="src", table_id="src:patient_visit", col_name="obs_0")],
+    )
+    local_diags = lint_local_op_antipatterns(
+        [bad_op],
+        eff_ontology=GraphAOntology(ontology_version="1.0.0", domain_namespace="hc"),
+        table_profiles=[wide_tbl],
+    )
+    assert any(d.rule_id == "ONT-AP-003" for d in local_diags)
+    waiver = OntologyWaiverSpec(
+        waiver_id=local_diags[0].suggested_waiver_id or "",
+        rule_id="ONT-AP-003",
+        concept_uri="urn:opendv:hc:BillingAddress",
+        rationale="Waived value-object test.",
+    )
+    assert (
+        lint_local_op_antipatterns(
+            [bad_op],
+            eff_ontology=GraphAOntology(ontology_version="1.0.0", domain_namespace="hc"),
+            table_profiles=[wide_tbl],
+            ontology_waivers=[waiver],
+        )
+        == []
+    )
+    enr_res = verify_and_classify_enrichment_deltas(
+        EnrichmentDeltaBatch(ops=[EnrichmentProposedOp(op=bad_op)]),
+        existing_ontology=GraphAOntology(ontology_version="1.0.0", domain_namespace="hc"),
+        parsed_docs={},
+        steward_control="off",
+        table_profiles=[wide_tbl],
+    )
+    assert enr_res.auto_staged_deltas == []
+    assert len(enr_res.blocked_review_deltas) == 1
+
+    # Parquet/unkeyed entity IDs with looks_like_enum=True do NOT falsely trigger Gate-3 ONT-AP-002;
+    # genuine unkeyed enum/code columns (sts_cd) STILL trigger Gate-3 ONT-AP-002.
+    pq_tbl = TableProfile(
+        table_id="pq:mandate_proxy",
+        table_name="mandate_proxy",
+        row_count_est=10,
+        columns=[
+            ColumnProfile(
+                col_name="mandate_rule_id",
+                sql_type="VARCHAR",
+                nullable=False,
+                is_pk=False,
+                null_ratio=0.0,
+                distinct_count_est=5,
+                shape_stats=ColumnShapeStats(profiled_non_null_count=10, distinct_ratio=0.5, looks_like_enum=True),
+            ),
+            ColumnProfile(
+                col_name="sts_cd",
+                sql_type="VARCHAR",
+                nullable=False,
+                is_pk=False,
+                null_ratio=0.0,
+                distinct_count_est=2,
+                shape_stats=ColumnShapeStats(profiled_non_null_count=10, distinct_ratio=0.2, looks_like_enum=True),
+            ),
+            ColumnProfile(col_name="mandate_txt", sql_type="VARCHAR", nullable=True, is_pk=False, null_ratio=0.0, distinct_count_est=10),
+        ],
+    )
+    pq_entity_op = AddConcept(
+        concept_uri="urn:opendv:hc:MandateRule",
+        concept_name="MandateRule",
+        description="Stewardship mandate compliance rule.",
+        key_authority_tier="TIER_1_GLOBAL_STANDARD",
+        attributes=[
+            ConceptAttribute(name="mandate_rule_id", logical_type="UTF8_STRING", sql_type_hint="VARCHAR", nullable=False, is_business_key=True, is_pii=False),
+            ConceptAttribute(name="sts_cd", logical_type="UTF8_STRING", sql_type_hint="VARCHAR", nullable=False, is_business_key=False, is_pii=False),
+            ConceptAttribute(name="mandate_txt", logical_type="UTF8_STRING", sql_type_hint="VARCHAR", nullable=True, is_business_key=False, is_pii=False),
+        ],
+        table_bindings=[
+            ConceptTableBinding(source_id="pq", table_id="pq:mandate_proxy", col_name="mandate_rule_id", attribute_name="mandate_rule_id"),
+            ConceptTableBinding(source_id="pq", table_id="pq:mandate_proxy", col_name="sts_cd", attribute_name="sts_cd"),
+            ConceptTableBinding(source_id="pq", table_id="pq:mandate_proxy", col_name="mandate_txt", attribute_name="mandate_txt"),
+        ],
+    )
+    assert (
+        lint_local_op_antipatterns(
+            [pq_entity_op],
+            eff_ontology=GraphAOntology(ontology_version="1.0.0", domain_namespace="hc"),
+            table_profiles=[pq_tbl],
+        )
+        == []
+    )
+    bad_enum_op = AddConcept(
+        concept_uri="urn:opendv:hc:StatusWrapper",
+        concept_name="StatusWrapper",
+        description="Code wrapper.",
+        key_authority_tier="TIER_3_LOCAL_SCOPED",
+        attributes=[
+            ConceptAttribute(name="sts_cd", logical_type="UTF8_STRING", sql_type_hint="VARCHAR", nullable=False, is_business_key=True, is_pii=False),
+        ],
+        table_bindings=[
+            ConceptTableBinding(source_id="pq", table_id="pq:mandate_proxy", col_name="sts_cd", attribute_name="sts_cd"),
+        ],
+    )
+    bad_enum_diags = lint_local_op_antipatterns(
+        [bad_enum_op],
+        eff_ontology=GraphAOntology(ontology_version="1.0.0", domain_namespace="hc"),
+        table_profiles=[pq_tbl],
+    )
+    assert any(d.rule_id == "ONT-AP-002" for d in bad_enum_diags)
+
+    # Revoked OCR page (extracted_via == "ocr_text", needs_ocr=False) fails closed in Gate V4
+    ir = ParsedDocumentIR(
+        provenance=ParseProvenance(
+            parser_id="test", parser_version="1", ir_schema_version="1.0", normalizer_version="1.0",
+            source_uri_sanitized="scan.pdf", binary_sha256="a" * 64, detected_mime="application/pdf",
+            format_id="pdf", page_count=1, ocr_pages_detected=1,
+        ),
+        pages=[
+            PageSlice(
+                page_number=1,
+                slice_kind="physical_page",
+                renderable=False,
+                canonical_text="OCR extracted clinic policy note.",
+                canonical_text_sha256=compute_canonical_text_sha256("OCR extracted clinic policy note."),
+                raw_text_length=33,
+                non_ws_chars=29,
+                image_block_count=1,
+                needs_ocr=False,
+                extracted_via="ocr_text",
+            )
+        ],
+    )
+    try:
+        verify_and_resolve_citation(
+            CitationResolveReq(doc_id="doc-1", page_number=1, verbatim_quote="OCR extracted clinic policy note."),
+            parsed_ir=ir,
+            approved_scan_pages=[],
+        )
+        raise AssertionError("Expected SCAN_APPROVAL_REQUIRED for revoked OCR page.")
+    except OpenDVError as exc:
+        assert exc.error_code.value == "UNREDACTED_SCAN_BLOCKED"

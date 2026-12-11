@@ -14,7 +14,14 @@ from opendv.grounding.providers.fibo.knowledge_source import FiboKnowledgeSource
 from opendv.grounding.providers.glossary.knowledge_source import GlossaryKnowledgeSource
 from opendv.grounding.spi import KnowledgeSource
 from opendv.grounding.structured.engine import ColumnGroundingEngine
-from opendv.models.enrichment import EnrichmentDeltaBatch, StewardControlLevel
+from opendv.models.enrichment import (
+    DocumentBrowseResp,
+    EnrichmentDeltaBatch,
+    EnrichmentProjectionResult,
+    RetrievedDocumentBlock,
+    StewardControlLevel,
+    StructuredEnrichmentPacket,
+)
 from opendv.models.errors import ErrorCode, OpenDVError
 from opendv.models.grounding import GroundingPolicy, GroundingRequest, GroundingResponse
 from opendv.models.grounding_ext import (
@@ -37,8 +44,9 @@ from opendv.models.json_hasher import sha256_jcs
 from opendv.models.modeling_preferences import PkContainmentOverlap
 from opendv.models.ontology import GraphAOntology
 from opendv.models.policy import STEP4_DEFAULT_BUDGET
-from opendv.models.project import EvolutionLockSpec
+from opendv.models.project import EvolutionLockSpec, OntologyWaiverSpec
 from opendv.models.wire_dtos_vault import ProfileBundle
+from opendv.service.workflows._docs_browse_stateless import browse_docs_stateless
 from opendv.service.workflows._glossary_approval import (
     dump_glossary_yaml,
     preview_glossary_coverage,
@@ -61,7 +69,9 @@ _MAX_LOCAL_GLOSSARY_READ = 8 * 1024 * 1024 + 1
 
 
 def spec_stateless(
-    part: Literal["all", "glossary", "packets", "descriptions", "containment"] = "all",
+    part: Literal[
+        "all", "glossary", "packets", "descriptions", "containment", "enrichment"
+    ] = "all",
 ) -> dict[str, Any]:
     """Return Layer-1 JSON schemas and minimal examples for Mode-1 external agents."""
     schema_groups: dict[str, dict[str, Any]] = {
@@ -84,6 +94,12 @@ def spec_stateless(
         "containment": {
             "ContainmentDiagnostics": ContainmentDiagnostics.model_json_schema(),
             "PkContainmentOverlap": PkContainmentOverlap.model_json_schema(),
+        },
+        "enrichment": {
+            "EnrichmentDeltaBatch": EnrichmentDeltaBatch.model_json_schema(),
+            "StructuredEnrichmentPacket": StructuredEnrichmentPacket.model_json_schema(),
+            "EnrichmentProjectionResult": EnrichmentProjectionResult.model_json_schema(),
+            "DocumentBrowseResp": DocumentBrowseResp.model_json_schema(),
         },
     }
     examples: dict[str, Any] = {
@@ -308,6 +324,7 @@ async def ground_stateless(
     harness: AgentHarnessPort | None = None,
     doc_paths: Sequence[str | Path] = (),
     approved_scan_pages: Mapping[str, Collection[int]] | None = None,
+    extra_query_terms: Sequence[str] = (),
 ) -> GroundingResponse | RerankPacketBundle:
     """Run Mode-1 stateless grounding, rerank-packet emission, or packet-resume finalization."""
     if emit_rerank_packets and rerank_results is not None:
@@ -396,15 +413,22 @@ async def ground_stateless(
         )
 
     if doc_paths and isinstance(profile_or_request, ProfileBundle):
+        cc_blocks: list[RetrievedDocumentBlock] = []
         pkts, metrics = build_stateless_enrichment_packets(
             profile_or_request,
             resp,
             doc_paths=doc_paths,
             approved_scan_pages=approved_scan_pages,
             source=source,
+            extra_query_terms=extra_query_terms,
+            cross_cutting_out=cc_blocks,
         )
         resp = resp.model_copy(
-            update={"enrichment_packets": pkts, "enrichment_metrics": metrics}
+            update={
+                "enrichment_packets": pkts,
+                "enrichment_metrics": metrics,
+                "cross_cutting_blocks": cc_blocks,
+            }
         )
     return resp
 
@@ -422,6 +446,7 @@ def project_stateless(
     enrichment_deltas: EnrichmentDeltaBatch | None = None,
     steward_control: StewardControlLevel = "structural",
     evolution_locks: Sequence[EvolutionLockSpec] = (),
+    ontology_waivers: Sequence[OntologyWaiverSpec] = (),
 ) -> tuple[GraphAOntology, GroundingProjectionResult]:
     """Project GroundingResponse and/or EnrichmentDeltaBatch into GraphAOntology."""
     if profile_bundle is None:
@@ -443,11 +468,13 @@ def project_stateless(
         enrichment_deltas=enrichment_deltas,
         steward_control=steward_control,
         evolution_locks=evolution_locks,
+        ontology_waivers=ontology_waivers,
     )
 
 
 __all__ = [
     "approve_glossary_draft_stateless",
+    "browse_docs_stateless",
     "emit_bootstrap_packets_stateless",
     "extract_yaml_from_draft_input",
     "ground_stateless",

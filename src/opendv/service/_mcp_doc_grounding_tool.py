@@ -5,10 +5,12 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any, Literal
 
+from opendv.agents._pii_redact import redact_telemetry_text
 from opendv.grounding.spi import KnowledgeSource
 from opendv.grounding.unstructured import UnstructuredGroundingEngine
 from opendv.models.diagnostics import DocumentCitationRef, VerifierDiagnostic
 from opendv.models.document_ir import DOC_SOURCE_KINDS
+from opendv.models.enrichment import RetrievedDocumentBlock
 from opendv.models.errors import ErrorCode, OpenDVError
 from opendv.models.events import GroundingReceipt
 from opendv.models.grounding import (
@@ -177,7 +179,7 @@ def coord_ground_documents(
         "TOOL_CALL",
         {
             "tool_name": "ground_documents",
-            "args_redacted": (
+            "args_redacted": redact_telemetry_text(
                 f"docs={doc_ids},offset={mention_offset},cluster={cluster_id},tables={table_ids}"
             ),
         },
@@ -230,6 +232,7 @@ def coord_ground_documents(
                 ENRICHMENT_PACKET_MAX_BYTES,
                 max(256, ctx.budget_tracker.budget.max_tool_payload_bytes - 4096),
             )
+            cc_blocks: list[RetrievedDocumentBlock] = []
             trimmed, metrics, idx = retrieve_trimmed_enrichment_packets(
                 enr_inputs,
                 source_profiles=source_profiles,
@@ -245,9 +248,10 @@ def coord_ground_documents(
                 cluster_shards=shards,
                 cluster_id=cluster_id,
                 table_ids=table_ids,
-                seen_block_keys=ctx.seen_enrichment_blocks,
+                seen_block_keys=None,
                 cache=ctx._doc_block_index_cache,
                 max_bytes=pkt_cap,
+                cross_cutting_out=cc_blocks,
             )
             ctx.doc_block_index = idx
             readable_ids = {d.doc_id for d in enr_inputs}
@@ -278,6 +282,7 @@ def coord_ground_documents(
                 "documents": anchored_docs,
                 "truncated_doc_ids": [],
                 "enrichment_packets": [p.model_dump(mode="json") for p in trimmed],
+                "cross_cutting_blocks": [b.model_dump(mode="json") for b in cc_blocks],
                 "enrichment_metrics": metrics_dump,
             }
             ctx.budget_tracker.check_payload_size(anchored_payload, label="ground_documents result")
@@ -421,6 +426,7 @@ def coord_ground_documents(
         "knowledge_source_version": meta.version,
         "knowledge_source_sha256": meta.sha256,
         "documents": out_docs,
+        "cross_cutting_blocks": [],
         "truncated_doc_ids": [],
     }
     limit = min(_MAX_MCP_GROUND_BYTES, ctx.budget_tracker.budget.max_tool_payload_bytes)

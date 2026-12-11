@@ -74,35 +74,16 @@ def _replace_pii_spans_with_count(
     """Replace detected PII/secret spans in text with `token` and return replacement count."""
     if not text:
         return text, 0
-
-    result = text
-    count = 0
-    aba_spans = find_pipe_table_aba_spans(result)
-    for start, end in reversed(aba_spans):
-        result = result[:start] + token + result[end:]
-    count += len(aba_spans)
-
-    for pattern in (RE_SSN, RE_EIN, RE_EMAIL, RE_PHONE, RE_IBAN):
-        result, n_sub = pattern.subn(token, result)
-        count += n_sub
-
-    def _luhn_sub(match: re.Match[str]) -> str:
-        nonlocal count
-        if is_valid_luhn(match.group(0)):
-            count += 1
-            return token
-        return match.group(0)
-
-    result = RE_CC_PAN.sub(_luhn_sub, result)
-    if not is_non_credential_digest_column(col_name):
-        result, n_hex = RE_HEX_64.subn(token, result)
-        count += n_hex
-        for tok in find_high_entropy_tokens(result):
-            n_tok = result.count(tok)
-            if n_tok:
-                result = result.replace(tok, token)
-                count += n_tok
-    return result, count
+    spans = find_pii_spans(text, col_name=col_name, include_redacted_leaks=False)
+    if not spans:
+        return text, 0
+    out: list[str] = []
+    pos = 0
+    for start, end in spans:
+        out.extend((text[pos:start], token))
+        pos = end
+    out.append(text[pos:])
+    return "".join(out), len(spans)
 
 
 def _strip_redacted_brackets_once(text: str) -> str:
@@ -161,21 +142,21 @@ def _normalize_lines(text: str) -> str:
     return lines[0] if lines else ""
 
 
-def sanitize_untrusted_text_with_count(
+def sanitize_untrusted_text_detailed(
     text: str | None,
     *,
     col_name: str | None = None,
     max_len: int | None = None,
     strip_uris: bool = False,
     context: str = "Description",
-) -> tuple[str, int]:
-    """Normalize entities/controls/HTML, strip PII & placeholders, verify, and truncate."""
+) -> tuple[str, int, int]:
+    """Normalize entities/controls/HTML and strip PII/placeholders."""
     if not text:
-        return "", 0
+        return "", 0, 0
 
     cleaned = html.unescape(text).replace("\u00a0", " ")
-    cleaned = _ZERO_WIDTH_BIDI_RE.sub("", cleaned)
-    cleaned = _CTRL_CHARS_RE.sub("", cleaned)
+    cleaned, n_zw = _ZERO_WIDTH_BIDI_RE.subn("", cleaned)
+    cleaned, n_ctl = _CTRL_CHARS_RE.subn("", cleaned)
     cleaned = _HTML_COMMENT_RE.sub(" ", cleaned)
     cleaned = _HTML_BLOCK_TAG_RE.sub(" ", cleaned)
     cleaned = _HTML_INLINE_TAG_RE.sub("", cleaned)
@@ -193,7 +174,26 @@ def sanitize_untrusted_text_with_count(
         cleaned = cleaned[:max_len].rstrip()
         ensure_no_redacted_placeholder(cleaned, context=context)
 
-    return cleaned, (n_angle_redacted + n_ph1 + n_pii + n_ph2)
+    return cleaned, (n_angle_redacted + n_ph1 + n_pii + n_ph2), (n_zw + n_ctl)
+
+
+def sanitize_untrusted_text_with_count(
+    text: str | None,
+    *,
+    col_name: str | None = None,
+    max_len: int | None = None,
+    strip_uris: bool = False,
+    context: str = "Description",
+) -> tuple[str, int]:
+    """Normalize entities/controls/HTML, strip PII & placeholders, verify, and truncate."""
+    cleaned, n_pii, _ = sanitize_untrusted_text_detailed(
+        text,
+        col_name=col_name,
+        max_len=max_len,
+        strip_uris=strip_uris,
+        context=context,
+    )
+    return cleaned, n_pii
 
 
 def sanitize_untrusted_text(
@@ -244,6 +244,7 @@ __all__ = [
     "has_redacted_placeholder",
     "is_non_credential_digest_column", "is_valid_aba_routing", "is_valid_luhn",
     "mask_cell_value", "mask_pii_text", "redact_pii_value_frequencies",
-    "sanitize_untrusted_text", "sanitize_untrusted_text_with_count",
+    "sanitize_untrusted_text", "sanitize_untrusted_text_detailed",
+    "sanitize_untrusted_text_with_count",
     "strip_pii_spans", "tokenize_pii_scalar", "tokenize_row_pii",
 ]

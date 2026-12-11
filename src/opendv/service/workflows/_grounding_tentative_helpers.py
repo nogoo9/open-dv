@@ -27,7 +27,7 @@ from opendv.service.workflows._grounding_reranker_helpers import (
     sorted_declared_pks,
 )
 from opendv.service.workflows._ontology_grounding import GROUNDING_MIN_CONFIDENCE
-from opendv.verifier._v6b_ontology_ap import SOURCE_PREFIX_RE
+from opendv.verifier._v6b_ontology_ap import SOURCE_PREFIX_RE, classify_table_role_hint
 
 _ANC = frozenset({"entity", "agreement", "event_occurrence", "party_role"})
 _LBL = re.compile(
@@ -55,6 +55,8 @@ def _ap12_decision(
     incoming_fk_count: int,
     qual_anc: gm.TableAnchorCandidate | None,
     row_count_est: int | None,
+    *,
+    table_role_hint: str | None = None,
 ) -> dict[str, Any]:
     return {
         "table_id": tid,
@@ -64,6 +66,7 @@ def _ap12_decision(
         "incoming_fk_count": incoming_fk_count,
         "anchor_archetype": qual_anc.archetype if qual_anc is not None else None,
         "row_count_est": row_count_est,
+        "table_role_hint": table_role_hint,
     }
 
 
@@ -113,6 +116,8 @@ def detect_ap12_tables(
         r10 = set(r10s.get(tid, [])) | set(r10m.get(tid, []))
         act = [(c, cp) for c, cp in ccps if c.column_name not in r10]
         tp = table_profiles_by_id.get(tid)
+        role_hint = classify_table_role_hint(tp, containment_overlaps) if tp is not None else None
+        role_str = role_hint.role if role_hint is not None else None
         row_count_est = tp.row_count_est if tp is not None else None
         declared_pks = sorted_declared_pks(act)
         ct = SOURCE_PREFIX_RE.sub("", tbl.table_name)
@@ -127,10 +132,31 @@ def detect_ap12_tables(
             ),
             None,
         )
+        if role_str in ("wide_multi_entity_candidate", "junction_link_table"):
+            decisions.append(
+                _ap12_decision(
+                    tid,
+                    False,
+                    f"gate1_{role_str}",
+                    declared_pks,
+                    inc_cnt,
+                    qual_anc,
+                    row_count_est,
+                    table_role_hint=role_str,
+                )
+            )
+            continue
         if qual_anc is not None:
             decisions.append(
                 _ap12_decision(
-                    tid, False, "entity_anchor_veto", declared_pks, inc_cnt, qual_anc, row_count_est
+                    tid,
+                    False,
+                    "entity_anchor_veto",
+                    declared_pks,
+                    inc_cnt,
+                    qual_anc,
+                    row_count_est,
+                    table_role_hint=role_str,
                 )
             )
             continue
@@ -163,6 +189,7 @@ def detect_ap12_tables(
                     inc_cnt,
                     qual_anc,
                     row_count_est,
+                    table_role_hint=role_str,
                 )
             )
             continue
@@ -207,13 +234,29 @@ def detect_ap12_tables(
             ap12_bindings[tid] = source_table_bindings
             decisions.append(
                 _ap12_decision(
-                    tid, True, "ap12_lookup_table", declared_pks, inc_cnt, qual_anc, row_count_est
+                    tid,
+                    True,
+                    "ap12_lookup_table",
+                    declared_pks,
+                    inc_cnt,
+                    qual_anc,
+                    row_count_est,
+                    table_role_hint=role_str,
                 )
             )
         else:
             reason = "unkeyed_no_lookup_evidence" if not declared_pks and not pks else "not_ap12"
             decisions.append(
-                _ap12_decision(tid, False, reason, declared_pks, inc_cnt, qual_anc, row_count_est)
+                _ap12_decision(
+                    tid,
+                    False,
+                    reason,
+                    declared_pks,
+                    inc_cnt,
+                    qual_anc,
+                    row_count_est,
+                    table_role_hint=role_str,
+                )
             )
     return ap12_tids, ap12_enums, ap12_bindings, decisions
 

@@ -47,6 +47,7 @@ from opendv.service._glossary_store import (
 from opendv.service.workflows._discovery_progress import (
     Step4RunMetrics,
     emit_discovery_progress,
+    remaining_step4_budget,
 )
 from opendv.service.workflows._discovery_progress import (
     build_shard_prompt as _build_shard_prompt,
@@ -175,10 +176,16 @@ async def bootstrap_glossary_phase_a(
         ):
             prior_feedback = prev_patch.rejection_feedback
 
+    eff_metrics = metrics if metrics is not None else Step4RunMetrics()
+    rem_budget = remaining_step4_budget(budget, eff_metrics)
     phase_a_turns = (
         max(1, round(budget.max_turns * phase_a_budget_fraction)) if budget.max_turns > 1 else 1
     )
-    phase_a_tokens = max(1, round(budget.max_tokens * phase_a_budget_fraction))
+    phase_a_turns = min(phase_a_turns, rem_budget.max_turns)
+    phase_a_tokens = min(
+        max(1, round(budget.max_tokens * phase_a_budget_fraction)),
+        rem_budget.max_tokens,
+    )
     phase_a_timeout = max(1, round(budget.timeout_seconds * phase_a_budget_fraction))
     phase_a_budget = HarnessBudget(
         max_turns=phase_a_turns,
@@ -190,7 +197,6 @@ async def bootstrap_glossary_phase_a(
     deadline = time.monotonic() + float(phase_a_timeout)
     turns_used = 0
     tokens_used = 0
-    eff_metrics = metrics if metrics is not None else Step4RunMetrics()
     total_shards = len(packets.shards)
 
     for shard in packets.shards:

@@ -4,22 +4,19 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import logging
 import uuid
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from opendv.agents import (
-    AgentHarnessPort,
-    AgentPackConfig,
-    AgentTurnRequest,
-    load_agent_pack_with_config,
-)
+from opendv.agents import AgentHarnessPort, load_agent_pack_with_config
 from opendv.grounding.providers.fibo.loader import FiboPackQueryAdapter
+from opendv.grounding.unstructured import DocumentBlockIndex
 from opendv.models.enrichment import StewardControlLevel
 from opendv.models.errors import ErrorCode, OpenDVError
 from opendv.models.events import RunCheckpointRecord, RunStreamEvent
-from opendv.models.policy import STEP4_DEFAULT_BUDGET, HarnessBudget
+from opendv.models.policy import HarnessBudget
 from opendv.models.project import DiscoveryMode, WorkspaceSettings
 from opendv.models.project_spi import ProjectView
 from opendv.models.wire_dtos_discovery import (
@@ -35,8 +32,10 @@ from opendv.service.readiness import HarnessReadinessService
 from opendv.service.secrets import KeyringSecretStore
 from opendv.service.settings_store import SettingsStore
 from opendv.service.workflows._discovery_progress import (
-    Step4RunMetrics,
     emit_discovery_progress,
+    remaining_step4_budget,
+    restore_step4_metrics,
+    step4_metrics_resume_scalars,
 )
 from opendv.service.workflows._discovery_run_ctx import (
     build_source_and_doc_context,
@@ -62,28 +61,24 @@ from opendv.service.workflows._discovery_run_post import (
     resolve_glossary_resume_inputs,
     stage_coordinator_proposed_ops,
 )
-from opendv.service.workflows._discovery_wave_ops import (
-    load_active_ontology_from_service,
-    open_and_commit_governed_wave,
-)
+from opendv.service.workflows._discovery_wave_ops import load_active_ontology_from_service
+from opendv.service.workflows._doc_enrichment import DocBlockIndexCacheKey
 from opendv.service.workflows._run_adapters import (
     ServiceRunCheckpointStore,
     ServiceRunEventSink,
-    acquire_project_job_lease,
     await_cancellable_preflight,
-    check_run_preflight_not_cancelled,
-    coalesce_prior_state_budget,
-    coalesce_snapshot_budget,
-    compute_job_lease_ttl,
     defer_run_preflight,
     finalize_discovery_turn_records,
     load_latest_run_state,
     record_run_state,
     release_lease_and_mark_run_failed,
     release_project_job_lease,
-    resolve_harness,
     signal_run_preflight_ready,
-    stage1_lease_guard,
+)
+from opendv.service.workflows._semantic_scan import run_document_scan_and_pool
+from opendv.service.workflows._semantic_scan_turn import (
+    build_step4_coord_turn_request,
+    prepare_step4_turn_and_claim_lease,
 )
 
 __all__ = [
@@ -93,7 +88,6 @@ __all__ = [
 
 if TYPE_CHECKING:
     from opendv.models.diagnostics import ClarificationQuestion
-    from opendv.models.wire_dtos_discovery import AgentPackDetail
     from opendv.service.mcp_broker import JobMcpBroker
     from opendv.service.parsing_svc import ParsingService
 
@@ -207,46 +201,21 @@ class DiscoveryRunHelper:
         ProjectView, str, DiscoveryMode, HarnessBudget, WorkspaceSettings,
         AgentHarnessPort, RunStateResp, int, int,
     ]:
-        check_run_preflight_not_cancelled()
-        view, eff_wave_id = open_and_commit_governed_wave(
-            self._project, project_id, requested_wave_id=requested_wave_id, allow_auto_open=True
-        )
-        snap = view.settings_snapshot
-        eff_mode: DiscoveryMode = discovery_mode or snap.discovery_mode
-        budget = (
-            coalesce_prior_state_budget(STEP4_DEFAULT_BUDGET, prior_state)
-            if checkpoint is not None and prior_state is not None
-            else coalesce_snapshot_budget(STEP4_DEFAULT_BUDGET, snap)
-        )
-        ws_settings = self._settings.load_settings()
-        harness = resolve_harness(
-            snap, self._secrets, injected_harness=self._injected_harness,
+        return prepare_step4_turn_and_claim_lease(
+            project_service=self._project,
+            runtime_store=self._runtime,
+            settings_store=self._settings,
+            secret_store=self._secrets,
             readiness_service=self._readiness_service,
-        )
-        running_state = RunStateResp(
-            run_id=run_id, project_id=project_id, step="step4", status="RUNNING",
-            phase="discovery_scouting", attempt=attempt, budget_turns_used=0, budget_tokens_used=0,
-            effective_max_turns=budget.max_turns, effective_max_tokens=budget.max_tokens,
-            effective_timeout_seconds=budget.timeout_seconds,
-        )
-        check_run_preflight_not_cancelled()
-        lease = acquire_project_job_lease(
-            self._project, project_id, run_id,
-            ttl_seconds=compute_job_lease_ttl(budget.max_turns, budget.timeout_seconds),
-            harness_provider=snap.harness_provider, step="step4",
-            pre_claim_guard=stage1_lease_guard(self._stage1_queue, project_id),
-        )
-        try:
-            check_run_preflight_not_cancelled()
-            pre_sig_count = len(self._runtime.poll_control_signals(project_id, run_id))
-            record_run_state(self._runtime, project_id, running_state)
-        except Exception:
-            with contextlib.suppress(OpenDVError):
-                release_project_job_lease(self._project, project_id, run_id)
-            raise
-        return (
-            view, eff_wave_id, eff_mode, budget, ws_settings,
-            harness, running_state, pre_sig_count, lease.lease_epoch,
+            injected_harness=self._injected_harness,
+            stage1_queue=self._stage1_queue,
+            project_id=project_id,
+            run_id=run_id,
+            discovery_mode=discovery_mode,
+            checkpoint=checkpoint,
+            prior_state=prior_state,
+            requested_wave_id=requested_wave_id,
+            attempt=attempt,
         )
 
     async def _execute_turn(
@@ -301,11 +270,21 @@ class DiscoveryRunHelper:
                 self._runtime, project_id, project_service=self._project,
                 expected_lease_epoch=lease_epoch,
             )
-            metrics = Step4RunMetrics()
+            metrics = restore_step4_metrics(checkpoint)
+            doc_block_cache: dict[DocBlockIndexCacheKey, DocumentBlockIndex] = {}
+            scan_manifest, pre_doc_index, _ = await run_document_scan_and_pool(
+                project_service=self._project, runtime_store=self._runtime,
+                project_id=project_id, run_id=run_id, view=view, eff_wave_id=eff_wave_id,
+                eff_mode=eff_mode, profiles=profiles, table_profiles=table_profiles,
+                catalog_bundles=catalog_bundles, overlaps=overlaps, ontology=ontology,
+                matcher=self._matcher, harness=harness, budget=budget, fp=fp,
+                sink=sink, metrics=metrics, parsing_service=self._parsing,
+                doc_block_index_cache=doc_block_cache,
+            )
 
             if not phase_b and await asyncio.to_thread(
                 should_trigger_phase_a, self._project, project_id, snap, profiles,
-                catalog_bundles, overlaps, self._matcher,
+                catalog_bundles, overlaps, self._matcher, ontology=ontology,
             ):
                 hold_resp = await run_phase_a_bootstrap_hold(
                     project_service=self._project, runtime_store=self._runtime,
@@ -315,10 +294,19 @@ class DiscoveryRunHelper:
                     budget=budget, eff_mode=eff_mode, fp=fp, sink=sink, ckpt_store=ckpt_store,
                     running_state=running_state, expected_lease_epoch=lease_epoch,
                     metrics=metrics, steward_control=steward_control,
+                    scan_manifest=scan_manifest, doc_block_index=pre_doc_index,
                 )
                 lease_released = True
                 return hold_resp
 
+            raw_bc = (
+                checkpoint.resume_payload.get("doc_browse_calls_used")
+                if checkpoint is not None
+                else 0
+            )
+            restored_browse_calls = (
+                max(0, raw_bc) if isinstance(raw_bc, int) and not isinstance(raw_bc, bool) else 0
+            )
             eff_phase_b, ref_source, broker = await initialize_step4_broker(
                 project_service=self._project, runtime_store=self._runtime,
                 project_id=project_id, run_id=run_id, matcher=self._matcher,
@@ -328,7 +316,13 @@ class DiscoveryRunHelper:
                 sources_fingerprint=fp, discovery_mode=eff_mode, steward_answers=eff_answers,
                 wave_id=eff_wave_id, expected_lease_epoch=lease_epoch, phase_b=phase_b,
                 steward_control=steward_control,
+                doc_block_index=pre_doc_index,
+                prior_resume_payload=checkpoint.resume_payload if checkpoint else None,
+                doc_browse_calls_used=restored_browse_calls,
+                step4_metrics_scalars=step4_metrics_resume_scalars(metrics),
             )
+            if doc_block_cache:
+                broker.context._doc_block_index_cache.update(doc_block_cache)
             post_pin_digest: str | None = None
             ref_pack_id: str | None = None
             ref_pack_sha: str | None = None
@@ -346,6 +340,7 @@ class DiscoveryRunHelper:
                             eff_mode=eff_mode, answers=eff_answers, checkpoint=checkpoint,
                             sink=sink, ckpt_store=ckpt_store, broker=broker,
                             expected_lease_epoch=lease_epoch, metrics=metrics,
+                            scan_manifest=scan_manifest,
                         )
                     )
                 except OpenDVError as exc:
@@ -384,16 +379,24 @@ class DiscoveryRunHelper:
                 workspace_root=self._workspace_root,
                 trusted_workspaces=ws_settings.trusted_workspaces,
             )
+            if pre_doc_index is not None and "browse_documents" not in pack_cfg.allowed_tools:
+                logging.getLogger(__name__).warning(
+                    "Workspace pack override omits 'browse_documents'; "
+                    "falling back to pooled ground_documents packets and @page-range-scout."
+                )
             prompt = format_step4_prompt(
                 project_id=project_id, ontology=ontology, profiles=profiles,
                 doc_summaries=doc_summaries, discovery_mode=eff_mode, hint=hint,
                 answers=eff_answers, containment_overlaps=overlaps,
                 post_pin_digest=post_pin_digest,
                 business_context_hints=snap.business_context_hints,
+                catalog_metadata=catalog_bundles,
             )
-            turn_req = self._build_turn_request(
+            turn_req = build_step4_coord_turn_request(
                 run_id=run_id, prompt=prompt, pack_detail=pack_detail, pack_cfg=pack_cfg,
-                broker=broker, budget=budget, checkpoint=checkpoint, attempt=attempt,
+                broker_coord_token=broker.coord_token, broker_coord_url=broker.coord_url,
+                budget=remaining_step4_budget(budget, metrics),
+                checkpoint=checkpoint, attempt=attempt,
                 eff_mode=eff_mode, model_overrides=dict(snap.model_overrides),
             )
             pre_ckpt_count = len(
@@ -433,6 +436,7 @@ class DiscoveryRunHelper:
                 await broker.hold_coord.wait_for_drain()
             hold_coord = broker.hold_coord
             hold_requested = hold_coord.hold_requested
+            browse_calls = int(getattr(broker.context, "doc_browse_calls_used", 0))
             await broker.stop()
             broker = None
             lease_released = hold_coord.lease_released_by_hold
@@ -441,6 +445,8 @@ class DiscoveryRunHelper:
                 parsed_out, checkpoint.resume_payload if checkpoint else None,
                 eff_mode, eff_answers, steward_control=steward_control, eff_wave_id=eff_wave_id,
                 extra_questions=phase_b_questions if parsed_out is None else (),
+                metrics=metrics,
+                doc_browse_calls_used=browse_calls,
             )
             final_state, lease_released = await asyncio.to_thread(
                 finalize_discovery_turn_records, self._project, self._runtime,
@@ -469,19 +475,3 @@ class DiscoveryRunHelper:
             if not lease_released:
                 with contextlib.suppress(OpenDVError):
                     release_project_job_lease(self._project, project_id, run_id)
-
-    @staticmethod
-    def _build_turn_request(
-        *,
-        run_id: str, prompt: str, pack_detail: AgentPackDetail, pack_cfg: AgentPackConfig,
-        broker: JobMcpBroker, budget: HarnessBudget, checkpoint: RunCheckpointRecord | None,
-        attempt: int, eff_mode: DiscoveryMode, model_overrides: dict[str, str],
-    ) -> AgentTurnRequest:
-        return AgentTurnRequest(
-            run_id=run_id, agent_id="ontology-first-mate", step="step4", prompt=prompt,
-            system_instructions=pack_detail.markdown_body, output_schema=Step4CoordinatorOutput,
-            model_tier=pack_cfg.model_tier, role_kind="coord", role_token=broker.coord_token,
-            broker_url=broker.coord_url, allowed_tools=list(pack_cfg.allowed_tools),
-            budget=budget, checkpoint=checkpoint, attempt=attempt,
-            metadata={"discovery_mode": eff_mode, "model_overrides": model_overrides},
-        )

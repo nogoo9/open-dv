@@ -15,6 +15,7 @@ from opendv.grounding.kernel import IsoCodesTable, load_iso_codes
 from opendv.grounding.kernel.lexical import LexicalIndex
 from opendv.grounding.kernel.pii_core import MASKED_PII_TOKEN, has_redacted_placeholder
 from opendv.grounding.providers.fibo.acronyms import (
+    FIBO_CONDITIONAL_ACRONYMS,
     FINANCIAL_ACRONYMS,
     check_arch_type_veto,
     expand_financial_tokens,
@@ -72,6 +73,9 @@ class FiboKnowledgeSource:
         expected_sha256: str | None = None, verify_integrity: bool = True,
         calibration_path: Path | str | None = None, config_path: Path | str | None = None,
     ) -> None:
+        vkw: dict[str, Any] = {
+            "expected_sha256": expected_sha256, "verify_integrity": verify_integrity,
+        }
         if loader is not None:
             if verify_integrity and not loader.integrity_verified:
                 raise ReferenceOntologyCorruptError("Unverified FiboReferenceOntologyLoader")
@@ -79,18 +83,10 @@ class FiboKnowledgeSource:
                 verify_expected_sha(expected_sha256, loader.pack_sha256)
             self._loader = loader
         elif pack_bytes is not None:
-            self._loader = FiboReferenceOntologyLoader.from_bytes(
-                pack_bytes, expected_sha256=expected_sha256, verify_integrity=verify_integrity
-            )
+            self._loader = FiboReferenceOntologyLoader.from_bytes(pack_bytes, **vkw)
         else:
-            self._loader = get_default_fibo_loader(
-                pack_path=pack_path, expected_sha256=expected_sha256,
-                verify_integrity=verify_integrity,
-            )
-        self._cal = (
-            Path(calibration_path) if calibration_path is not None
-            else Path(__file__).with_name("fibo_calibration.json")
-        )
+            self._loader = get_default_fibo_loader(pack_path=pack_path, **vkw)
+        self._cal = Path(calibration_path or Path(__file__).with_name("fibo_calibration.json"))
         self._iso: IsoCodesTable = load_iso_codes()
         ldr = self._loader
         self._closure = SubclassClosureResolver(ldr)
@@ -110,7 +106,11 @@ class FiboKnowledgeSource:
         self._build_items(cls, props)
         self._ind: dict[str, tuple[str, str]] = {}
         self._build_inds(ldr.get_individuals())
-        self._lex = LexicalIndex(config_path=config_path, acronyms=FINANCIAL_ACRONYMS)
+        self._lex = LexicalIndex(
+            config_path=config_path,
+            acronyms=FINANCIAL_ACRONYMS,
+            conditional_acronyms=FIBO_CONDITIONAL_ACRONYMS,
+        )
         self._lex.index_items(
             list(self._items.values()),
             origin_source_id=ldr.pack_id, origin_kind="reference_standard",
@@ -193,17 +193,14 @@ class FiboKnowledgeSource:
             )
         if (cu := iso.fibo_country_uri) not in items:
             self._pat["iso_3166_country"] = cu
-            items[cu] = KnowledgeItem(
-                entry_id=cu, label="country", entry_kind="class",
-                definition="Geopolitical sovereign country or territory (ISO 3166-1).",
-                aliases=["country code", "iso country", "nation"],
-                semantic_context=SemanticContext(
-                    archetype="code_classifier", identifier_scope="global_standard",
-                    standard_authority="ISO_3166",
-                ),
-                metadata={
-                    "module": "CMNS", "has_surface_rule": True, "pattern_key": "iso_3166_country",
-                },
+            _put(
+                cu, "country", "class",
+                {"definition": "Sovereign country (ISO 3166-1).",
+                 "synonyms": ["country code", "iso country", "nation"]},
+                "sub_class_of", {},
+                {"module": "CMNS", "has_surface_rule": True, "pattern_key": "iso_3166_country"},
+                archetype="code_classifier",
+                identifier_scope="global_standard", standard_authority="ISO_3166",
             )
         for uri, p in sorted(props.items()):
             if p.get("deprecated"):

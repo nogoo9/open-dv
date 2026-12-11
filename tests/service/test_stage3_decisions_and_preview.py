@@ -209,7 +209,7 @@ def test_p2_runtime_sqlite_v2_to_v3_migration_upsert_and_purge(tmp_path: Path) -
     assert fresh_store.get_draft_preview("proj-fresh", "run-1") is None
     fresh_store.upsert_draft_preview("proj-fresh", "run-1", '{"run_id":"run-1","attempt":1}', updated_at="2026-01-01T00:00:00Z")
     with sqlite3.connect(fresh_store.db_path) as conn_fresh:
-        assert int(conn_fresh.execute("PRAGMA user_version").fetchone()[0]) == RUNTIME_USER_VERSION == 3
+        assert int(conn_fresh.execute("PRAGMA user_version").fetchone()[0]) == RUNTIME_USER_VERSION == 4
         assert conn_fresh.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='run_draft_previews'").fetchone() is not None
 
     v2_store = SqliteRuntimeStore(tmp_path / "v2_home")
@@ -226,7 +226,7 @@ def test_p2_runtime_sqlite_v2_to_v3_migration_upsert_and_purge(tmp_path: Path) -
     assert v2_store.get_draft_preview("proj-b", "run-1") == '{"run_id":"run-1","attempt":1}'
 
     with sqlite3.connect(v2_store.db_path) as conn_v3:
-        assert int(conn_v3.execute("PRAGMA user_version").fetchone()[0]) == 3
+        assert int(conn_v3.execute("PRAGMA user_version").fetchone()[0]) == RUNTIME_USER_VERSION == 4
         assert int(conn_v3.execute("SELECT COUNT(*) FROM run_draft_previews WHERE project_id = ? AND run_id = ?", ("proj-a", "run-1")).fetchone()[0]) == 1
 
     v2_store.purge_project_runtime_state("proj-a")

@@ -7,11 +7,11 @@ Open-DV is a neuro-symbolic Data Vault 2.0 modeling, evolution, and verification
 | Metric | Value | Source of Truth |
 | :--- | :--- | :--- |
 | `Version` | `2.1.0rc2` | `opendv.__version__` (`src/opendv/__init__.py`) |
-| `CLI Subcommands` | `97` | `schemas/v2/cli-spec.json` (`subcommands`) |
+| `CLI Subcommands` | `100` | `schemas/v2/cli-spec.json` (`subcommands`) |
 | `CLI Top-Level Entries` | `14` | `12` Typer groups + `2` root commands (`serve`, `doctor`) |
 | `Storage Targets` | `11` | `8` SQL dialects + `dbt`, `iceberg`, `parquet` (`src/opendv/storage/`) |
 | `ArtifactKinds` | `23` | `ArtifactKind` enum (`src/opendv/models/project_spi.py`) |
-| `Runtime DB Version` | `3` | `RUNTIME_USER_VERSION` (`src/opendv/project/stores/_sqlite_ddl.py`) |
+| `Runtime DB Version` | `4` | `RUNTIME_USER_VERSION` (`src/opendv/project/stores/_sqlite_ddl.py`) |
 | `Runtime DB Tables` | `7` | `RUNTIME_DDL` in `.runtime/runtime.sqlite` |
 | `ErrorCodes` | `36` | `ErrorCode` enum (`src/opendv/models/errors.py`) |
 | `Harnesses` | `4` | `agy`, `claude-cli`, `claude`, `gemini` (`src/opendv/agents/ports.py`) |
@@ -47,14 +47,14 @@ The React 19 Workbench maps four user-facing lifecycle stages onto the internal 
 ### Split SQLite Architecture
 
 *   **Durable Project Store (`project.sqlite`, `PRAGMA user_version = 1`, `5` tables):** Per-project WAL database under `.opendv/projects/<id>/project.sqlite` containing `projects`, `waves`, `wave_pinned_revisions`, `artifacts` (`23` closed `core.*` `ArtifactKind`s including `core.modeling_decision`), and `sources`, protected by OS-level file locks and `lease_fence_epoch` fencing.
-*   **Volatile Runtime Store (`.runtime/runtime.sqlite`, `PRAGMA user_version = 3`, `7` tables):** Disposable workspace coordination database under `.opendv/.runtime/runtime.sqlite` managed via `RuntimeCoordinationStore` (`22` SPI methods) across `leases`, `control_signals`, `run_events`, `run_state_records`, `sample_proof_cache`, `wave_verify_receipts`, and `run_draft_previews`.
+*   **Volatile Runtime Store (`.runtime/runtime.sqlite`, `PRAGMA user_version = 4`, `7` tables):** Disposable workspace coordination database under `.opendv/.runtime/runtime.sqlite` managed via `RuntimeCoordinationStore` (`22` SPI methods) across `leases`, `control_signals`, `run_events`, `run_state_records`, `sample_proof_cache`, `wave_verify_receipts`, and `run_draft_previews`.
 
 ## 3. Four Adoption Surfaces
 
 | Surface | Entry Command | Scope & Notes |
 | :--- | :--- | :--- |
 | **Web Workbench** | `uv run opendv serve` | Loopback FastAPI + W3C SSE (`127.0.0.1:8420`) serving the React 19 SPA (`web/`): Projects Landing, Project Hub, 4 Stages, Run Explorer, Guide, and Settings. |
-| **Unified CLI** | `uv run opendv` | `97` leaf subcommands across `14` top-level entries (`12` Typer groups + `serve`, `doctor`) supporting in-process execution, `--api-url`, and `--json` `ProblemDetails`. |
+| **Unified CLI** | `uv run opendv` | `100` leaf subcommands across `14` top-level entries (`12` Typer groups + `serve`, `doctor`) supporting in-process execution, `--api-url`, and `--json` `ProblemDetails`. |
 | **Stdio MCP Server** | `uv run opendv mcp serve` | Unified `stdio` Model Context Protocol server (`--profile project|state|parsing|all --capability read_only|agent_stage|steward_full`) with `opendv://` resources. |
 | **Bundled Public Skills** | `uv run opendv skills list` | `4` wheel-bundled skills (`data-vault-2-modeling`, `opendv-modeling`, `opendv-grounding`, `opendv-parsing`) exported via `opendv skills export` for external agents. |
 

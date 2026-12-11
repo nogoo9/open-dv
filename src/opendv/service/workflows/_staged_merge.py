@@ -498,7 +498,9 @@ def merge_staged_candidates(
     pairs: list[tuple[StagedCandidateSpec, OntologyDelta]] = []
     for raw_p in revs:
         cand = StagedCandidateSpec.model_validate(raw_p)
-        if cand.status in ("PROMOTED", "DISMISSED") or cand.requires_confirmation:
+        if cand.status in ("PROMOTED", "DISMISSED") or (
+            cand.requires_confirmation and cand.tentative_match is not None
+        ):
             continue
         if run_id is not None and cand.run_id != run_id:
             continue

@@ -483,7 +483,7 @@ def test_runtime_sqlite_v1_to_v2_migration_and_purge(tmp_path: Path) -> None:
     check_conn = sqlite3.connect(rt.db_path)
     ver = int(check_conn.execute("PRAGMA user_version").fetchone()[0])
     check_conn.close()
-    assert ver == RUNTIME_USER_VERSION == 3
+    assert ver == RUNTIME_USER_VERSION == 4
 
     rt.purge_project_runtime_state("proj-a")
     assert rt.get_sample_proof("proj-a", "k1") is None
@@ -525,7 +525,7 @@ def test_runtime_sqlite_v1_to_v2_migration_and_purge(tmp_path: Path) -> None:
     rt_v2.upsert_draft_preview("proj-b", "run-1", '{"run_id":"run-1"}', updated_at="2026-01-01T00:00:00Z")
     assert rt_v2.get_draft_preview("proj-b", "run-1") == '{"run_id":"run-1"}'
     v2_check = sqlite3.connect(rt_v2.db_path)
-    assert int(v2_check.execute("PRAGMA user_version").fetchone()[0]) == 3
+    assert int(v2_check.execute("PRAGMA user_version").fetchone()[0]) == RUNTIME_USER_VERSION == 4
     v2_check.close()
     rt_v2.purge_project_runtime_state("proj-b")
     assert rt_v2.get_draft_preview("proj-b", "run-1") is None

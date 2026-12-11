@@ -8,6 +8,7 @@ from collections.abc import Collection, Mapping, Sequence
 from pathlib import Path
 
 from opendv.agents import AgentHarnessPort
+from opendv.grounding.providers.fibo.acronyms import FINANCIAL_ACRONYMS
 from opendv.grounding.providers.fibo.knowledge_source import FiboKnowledgeSource
 from opendv.grounding.providers.fibo.loader import (
     FiboPackQueryAdapter,
@@ -15,12 +16,13 @@ from opendv.grounding.providers.fibo.loader import (
 )
 from opendv.grounding.providers.glossary.knowledge_source import GlossaryKnowledgeSource
 from opendv.grounding.spi import KnowledgeSource
-from opendv.grounding.unstructured import UnstructuredGroundingEngine, retrieve_for_cluster
+from opendv.grounding.unstructured import UnstructuredGroundingEngine
 from opendv.models.document_ir import ParsedDocumentIR
 from opendv.models.enrichment import (
     EnrichmentDeltaBatch,
     EnrichmentProjectionResult,
     EnrichmentRetrievalMetrics,
+    RetrievedDocumentBlock,
     StewardControlLevel,
     StructuredEnrichmentPacket,
 )
@@ -34,8 +36,9 @@ from opendv.models.grounding import (
 )
 from opendv.models.grounding_spi import DocumentGroundingInput
 from opendv.models.ontology import GraphAOntology
+from opendv.models.pii_tokenizer import REDACTED_LEAK_RE, find_pii_spans, strip_pii_spans
 from opendv.models.policy import STEP4_DEFAULT_BUDGET
-from opendv.models.project import EvolutionLockSpec
+from opendv.models.project import EvolutionLockSpec, OntologyWaiverSpec
 from opendv.models.sources import DocumentMap
 from opendv.models.wire_dtos_vault import ProfileBundle
 from opendv.service.os_platform import resolve_user_state_dir
@@ -49,9 +52,7 @@ from opendv.service.secrets import KeyringSecretStore
 from opendv.service.settings_store import SettingsStore
 from opendv.service.workflows._doc_enrichment import (
     EnrichmentDocInput,
-    aggregate_retrieval_metrics,
-    build_cluster_anchor_inventories,
-    get_or_build_doc_block_index,
+    retrieve_trimmed_enrichment_packets,
     stateless_doc_id,
 )
 from opendv.service.workflows._doc_enrichment_verify import verify_and_classify_enrichment_deltas
@@ -83,6 +84,7 @@ def project_stateless_ontology(
     enrichment_deltas: EnrichmentDeltaBatch | None,
     steward_control: StewardControlLevel,
     evolution_locks: Sequence[EvolutionLockSpec],
+    ontology_waivers: Sequence[OntologyWaiverSpec] = (),
 ) -> tuple[GraphAOntology, GroundingProjectionResult]:
     """Execute Mode-1 stateless ontology projection with optional Gate V4 enrichment deltas."""
     if enrichment_deltas is not None and not doc_paths:
@@ -117,6 +119,7 @@ def project_stateless_ontology(
             receipts_by_id={},
             evolution_locks=evolution_locks,
             containment_overlaps=overlaps,
+            catalog_metadata=profile_bundle.catalog_metadata,
         )
         updated_ont = compile_and_apply_deltas(
             base_ont,
@@ -140,6 +143,7 @@ def project_stateless_ontology(
             steward_control=steward_control,
             evolution_locks=evolution_locks,
             matcher=matcher,
+            ontology_waivers=ontology_waivers,
         )
         proj_res = proj_res.model_copy(update={"enrichment_projection": enr_proj})
     return updated_ont, proj_res
@@ -279,27 +283,39 @@ def build_stateless_enrichment_packets(
     doc_paths: Sequence[str | Path],
     approved_scan_pages: Mapping[str, Collection[int]] | None,
     source: KnowledgeSource,
+    extra_query_terms: Sequence[str] = (),
+    cross_cutting_out: list[RetrievedDocumentBlock] | None = None,
 ) -> tuple[list[StructuredEnrichmentPacket], EnrichmentRetrievalMetrics]:
     """Build structured-anchored enrichment packets and retrieval metrics for Mode 1."""
     doc_entries, _, _ = parse_stateless_enrichment_docs(doc_paths, approved_scan_pages)
-    idx = get_or_build_doc_block_index(doc_entries)
     overlaps = profile_bundle.pk_containment_overlaps or [
         ov for p in profile_bundle.profiles for ov in p.pk_containment_overlaps
     ]
-    invs = build_cluster_anchor_inventories(
-        profile_bundle.profiles,
+    clean_terms = [
+        cleaned
+        for raw in extra_query_terms
+        if (cleaned := strip_pii_spans(raw, strip_placeholders=True).strip())
+        and not REDACTED_LEAK_RE.search(cleaned)
+        and not find_pii_spans(cleaned, include_redacted_leaks=True)
+    ]
+    pkts, metrics, _ = retrieve_trimmed_enrichment_packets(
+        doc_entries,
+        source_profiles=profile_bundle.profiles,
         catalog_metadata=profile_bundle.catalog_metadata,
         containment_overlaps=overlaps,
         grounding_response=response,
+        existing_ontology=None,
         active_glossary_labels=(
             frozenset(source.vocabulary_terms())
             if isinstance(source, GlossaryKnowledgeSource)
             else frozenset()
         ),
+        cross_cutting_out=cross_cutting_out,
+        domain_expansions=(FINANCIAL_ACRONYMS if isinstance(source, FiboKnowledgeSource) else None),
+        extra_query_terms=clean_terms,
+        extra_expand_fn=source.expand_query_terms,
     )
-    seen: set[tuple[str, int, str]] = set()
-    pkts = [retrieve_for_cluster(idx, inv, seen_block_keys=seen) for inv in invs]
-    return pkts, aggregate_retrieval_metrics(pkts, index=idx)
+    return pkts, metrics
 
 
 def apply_stateless_enrichment_deltas(
@@ -312,9 +328,11 @@ def apply_stateless_enrichment_deltas(
     steward_control: StewardControlLevel,
     evolution_locks: Sequence[EvolutionLockSpec],
     matcher: ConceptMatcher | FiboPackQueryAdapter,
+    ontology_waivers: Sequence[OntologyWaiverSpec] = (),
 ) -> tuple[GraphAOntology, EnrichmentProjectionResult]:
-    """Verify enrichment deltas via Gate V4 and apply eligible ops onto GraphAOntology."""
+    """Verify enrichment deltas via Gate V4/Gate 3 and apply eligible ops onto GraphAOntology."""
     _, parsed_docs, app_by_id = parse_stateless_enrichment_docs(doc_paths, approved_scan_pages)
+    table_profiles = [t for p in profile_bundle.profiles for t in p.tables]
     enr_proj = verify_and_classify_enrichment_deltas(
         enrichment_deltas,
         existing_ontology=updated_ont,
@@ -323,6 +341,8 @@ def apply_stateless_enrichment_deltas(
         evolution_locks=evolution_locks,
         steward_control=steward_control,
         actor="agent",
+        table_profiles=table_profiles,
+        ontology_waivers=ontology_waivers,
     )
     to_apply = list(enr_proj.auto_staged_deltas)
     if steward_control == "off":

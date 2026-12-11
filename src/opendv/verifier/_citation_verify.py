@@ -318,7 +318,10 @@ def verify_and_resolve_citation(
     ocr_rec = _select_ocr_receipt(req, ocr_receipts)
 
     is_scanned = bool(
-        (ir_page is not None and ir_page.needs_ocr)
+        (
+            ir_page is not None
+            and (ir_page.needs_ocr or ir_page.extracted_via == "ocr_text")
+        )
         or (page_spec is not None and page_spec.is_scanned_or_low_density)
     )
     if (

@@ -44,6 +44,12 @@ SEC_EXCLUSION_TOKENS: Final[frozenset[str]] = frozenset(
     {"second", "seconds", "sector", "security_id"}
 )
 
+FIBO_CONDITIONAL_ACRONYMS: Final[
+    dict[str, tuple[Sequence[str], AbstractSet[str], AbstractSet[str]]]
+] = {
+    "sec": (FINANCIAL_ACRONYMS["sec"], SEC_CONTEXT_TRIGGERS, SEC_EXCLUSION_TOKENS),
+}
+
 
 def should_expand_sec(context_tokens: AbstractSet[str]) -> bool:
     """Return True iff regulatory SEC context is present and non-SEC exclusions are absent."""

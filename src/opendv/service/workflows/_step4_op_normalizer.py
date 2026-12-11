@@ -17,10 +17,27 @@ from opendv.models.ontology import (
     OntologyRelationship,
 )
 from opendv.models.ontology_deltas import OntologyDelta, is_agent_op_permitted
-from opendv.models.vault_ir import map_sql_to_portable_type
 from opendv.models.wire_dtos_discovery import ClientAdditiveOp
 from opendv.service.fibo_pack_ops import _is_fibo_backed_uri
 from opendv.service.workflows._ontology_knowledge_ctx import resolve_pack_metadata_for_uri
+from opendv.service.workflows._step4_op_norm_fields import (
+    normalize_cardinality as _normalize_cardinality,
+)
+from opendv.service.workflows._step4_op_norm_fields import (
+    normalize_citation_dict as _normalize_citation_dict,
+)
+from opendv.service.workflows._step4_op_norm_fields import (
+    normalize_citations_list as _normalize_citations_list,
+)
+from opendv.service.workflows._step4_op_norm_fields import (
+    normalize_enumeration_dict as _normalize_enumeration_dict,
+)
+from opendv.service.workflows._step4_op_norm_fields import (
+    normalize_logical_type as normalize_logical_type,
+)
+from opendv.service.workflows._step4_op_norm_fields import (
+    slug_name as _slug,
+)
 
 _DELTA_ADAPTER: TypeAdapter[OntologyDelta] = TypeAdapter(OntologyDelta)
 _TOP_KEYS_BY_OP: dict[str, frozenset[str]] = {
@@ -32,59 +49,6 @@ _KEY_TIER_ALIASES: dict[str, str] = {
     "TIER_3_ENTERPRISE_STANDARD": "TIER_3_LOCAL_SCOPED",
     "TIER_2_INDUSTRY_CONSORTIUM": "TIER_2_ENTERPRISE_SOR",
 }
-
-
-def _slug(val: Any, fallback: str) -> str:
-    s = "".join(c if c.isalnum() else "_" for c in str(val or fallback).lower()).strip("_")
-    return s or fallback
-
-
-def _normalize_citation_dict(raw_c: dict[str, Any]) -> dict[str, Any]:
-    c = dict(raw_c)
-    if "verbatim_quote" not in c and "quote" in c:
-        c["verbatim_quote"] = c.pop("quote")
-    if "page_number" not in c and "page" in c:
-        c["page_number"] = c.pop("page")
-    return {k: v for k, v in c.items() if k in DocumentCitationRef.model_fields}
-
-
-def _normalize_citations_list(raw_list: Any) -> list[dict[str, Any]]:
-    return (
-        [_normalize_citation_dict(c) for c in raw_list if isinstance(c, dict)]
-        if isinstance(raw_list, list)
-        else []
-    )
-
-
-def _normalize_enumeration_dict(raw_e: dict[str, Any]) -> dict[str, Any]:
-    e = dict(raw_e)
-    raw_codes = e.get("codes")
-    if isinstance(raw_codes, list):
-        e["codes"] = {
-            str(x["code"] if isinstance(x, dict) else x): str(
-                (x.get("description") or x.get("label") or x["code"]) if isinstance(x, dict) else x
-            )
-            for x in raw_codes
-            if (isinstance(x, str) and x) or (isinstance(x, dict) and x.get("code"))
-        }
-    elif not isinstance(raw_codes, dict):
-        e["codes"] = {}
-    rt = str(e.get("target_reference_table") or "").strip()
-    if not rt.startswith("ref_"):
-        rt = f"ref_{rt or _slug(e.get('enumeration_name'), 'codes')}"
-    e["target_reference_table"] = rt
-    e.setdefault("description", str(e.get("enumeration_name") or rt))
-    if "source_citations" in e:
-        e["source_citations"] = _normalize_citations_list(e["source_citations"])
-    return {k: v for k, v in e.items() if k in OntologyEnumeration.model_fields}
-
-
-def normalize_logical_type(raw_val: Any) -> Any:
-    """Map SQL/LLM type shorthands onto PortableLogicalType via precision-safe mapper."""
-    if isinstance(raw_val, str):
-        mapped = map_sql_to_portable_type(raw_val)
-        return mapped.model_dump(mode="json") if isinstance(mapped, BaseModel) else mapped
-    return raw_val
 
 
 def _pop_first_str(mapping: dict[str, Any], *keys: str, pop: bool = False) -> str | None:
@@ -147,7 +111,7 @@ def _normalize_relationship_dict(rel: dict[str, Any], *, fallback_desc: str = ""
         "relationship_name": name,
         "source_concept_uri": su,
         "target_concept_uri": du,
-        "cardinality": str(rel.get("cardinality") or "ONE_TO_MANY").strip().upper(),
+        "cardinality": _normalize_cardinality(rel.get("cardinality")),
         "target_link": tl if tl.startswith(("lnk_", "t_lnk_", "sal_", "hal_")) else f"lnk_{tl}",
         "grain_semantics": gs,
         "description": desc,

@@ -255,9 +255,9 @@ uv run opendv ontology ground --input billing_records.json --knowledge-source gl
 No existing glossary? Use `domain_mode=arbitrary`. Attach data dictionaries (`--sidecar` supporting `.csv`, `.tsv`, `.xlsx` up to `10 MiB` / `50k` cells, or GFM Markdown) and database comments (`--include-catalog-comments` supporting Databricks UC, DuckDB, SQLite `--`, and Parquet KV metadata):
 
 ```bash
-# 1. Create an arbitrary-domain project & attach data + dictionary + comments
+# 1. Create an arbitrary-domain project & attach data + dictionary (`include_catalog_comments=True` by default)
 uv run opendv project init --project northwind_demo --namespace retail_ops --domain-mode arbitrary
-uv run opendv source attach --project northwind_demo --kind sqlite --uri northwind.db --sidecar northwind_dict.csv --include-catalog-comments
+uv run opendv source attach --project northwind_demo --kind sqlite --uri northwind.db --sidecar northwind_dict.csv
 
 # 2. Run Step 4 discovery -> Phase A bootstraps a draft glossary and pauses for review (exit 5)
 uv run opendv ontology construct --project northwind_demo --wait
@@ -295,12 +295,18 @@ uv run opendv --json ontology ground \
   --doc data/public_am/am_custody_and_voting_guide.pdf \
   --doc data/public_am/am_stewardship_domain_notes.md \
   --approved-scan-pages am_custody_and_voting_guide.pdf:4 \
+  --query-terms "custody omnibus" \
   --out grounding_resp.json
+
+# Browse PII-safe sections, search blocks, or read sections using pre-parsed --ir
+uv run opendv --json ontology docs --action sections --doc data/public_am/am_custody_and_voting_guide.pdf
+uv run opendv --json ontology docs --action search --ir parsed_ir.json --query "omnibus"
+uv run opendv --json ontology docs --action read --ir parsed_ir.json --section-key "<section_key>"
 ```
 
-3. **Mode-2 Managed Step-4 enrichment (`--steward-control structural|all|off`):**
+3. **Mode-2 Managed Step-4 enrichment (`"document_scan"`, `browse_documents`, Checks 1–5 & `--steward-control`):**
 
-In Mode-2 projects, `@ontology-first-mate` queries cached document blocks per cluster via `ground_documents(cluster_id=..., table_ids=...)`. Control Steward gating per run with `--steward-control`:
+In Mode-2 projects, Step 4 runs a knowledge-first `"document_scan"` phase (`0` LLM calls when no documents are attached) before Phase A/B, soft-pools document blocks with `cross_cutting_blocks`, and lets `@ontology-first-mate` query `ground_documents(cluster_id=..., table_ids=...)` plus bounded `browse_documents(action="sections"|"search"|"read", ...)` (`<= 4` calls/run). Server-side `verify_and_classify_enrichment_deltas` runs Gate-3 `ONT-AP-001..005` and deterministic Checks 1–5 prose-vs.-schema contradiction detection (quarantining `PII_DISMISSAL` and flagging Checks 1–4 as `PROSE_SCHEMA_CONTRADICTION` unless waived via `--ontology-waivers`). Control Steward gating per run with `--steward-control`:
 - `structural` *(default)*: completes Step 4 in one pass and risk-tiers staged deltas at Step 5 (`LOW_DESCRIPTIVE` vs. `HIGH_STRUCTURAL`).
 - `all`: pauses mid-run (`HOLD_CHECKPOINTED`) on `HIGH_STRUCTURAL` proposals (`AddConcept` wide-table splits, `AddRelationship` hidden links, `is_pii=True`, `SetConceptKeyAuthority`, `AddEnumeration`).
 - `off`: auto-applies verified non-conflicting deltas without staging structural holds (agent `is_pii=False` downgrades remain hard-blocked in every mode).
@@ -332,7 +338,7 @@ uv run opendv --json ontology project --grounding grounding_resp.json --profile 
 
 # 4. Optional Mode-1 structured-anchored enrichment retrieval & citation-verified delta projection (zero internal LLM)
 uv run opendv --json ontology ground --profile profile_bundle.json --doc data/public_am/am_custody_and_voting_guide.pdf --out anchored_grounding.json
-uv run opendv --json ontology project --profile profile_bundle.json --grounding anchored_grounding.json --doc data/public_am/am_custody_and_voting_guide.pdf --enrichment-deltas enrichment_deltas.json --steward-control structural --out enriched_graph_a.yaml
+uv run opendv --json ontology project --profile profile_bundle.json --grounding anchored_grounding.json --doc data/public_am/am_custody_and_voting_guide.pdf --enrichment-deltas enrichment_deltas.json --ontology-waivers waivers.json --steward-control structural --out enriched_graph_a.yaml
 ```
 
 > **Note:** On `ontology project`, `--grounding` is optional when `--enrichment-deltas` + `--doc` are supplied (falling back to `--existing-ontology` or a genesis `GraphAOntology`). Both `--grounding` and `--enrichment-deltas` may be combined, and `--steward-control structural|all|off` partitions verified enrichments into `auto_staged_deltas` (`LOW_DESCRIPTIVE`) vs. `steward_review_deltas` (`HIGH_STRUCTURAL`).

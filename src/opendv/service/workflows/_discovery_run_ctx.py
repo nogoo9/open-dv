@@ -10,14 +10,14 @@ from typing import Any
 
 from pydantic import Field, TypeAdapter, ValidationError
 
-from opendv.grounding.kernel.pii_core import format_untrusted_document_evidence
 from opendv.modeling.token_utils import format_untrusted_business_context
 from opendv.models.diagnostics import ClarificationQuestion, StrictModel
 from opendv.models.document_ir import DOC_SOURCE_KINDS
+from opendv.models.enrichment import RetrievedDocumentBlock
 from opendv.models.errors import ErrorCode, OpenDVError
-from opendv.models.grounding_ext import PinnedGlossaryRevision
+from opendv.models.grounding_ext import CatalogDescriptionBundle, PinnedGlossaryRevision
 from opendv.models.modeling_preferences import PkContainmentOverlap
-from opendv.models.ontology import CanonicalBusinessConcept, GraphAOntology
+from opendv.models.ontology import GraphAOntology
 from opendv.models.ontology_deltas import OntologyDelta
 from opendv.models.project import ConceptMemorySpec
 from opendv.models.project_spi import ArtifactKind
@@ -26,13 +26,17 @@ from opendv.models.wire_dtos_discovery import ConceptSummary
 from opendv.project.core.service import ProjectService
 from opendv.service._mcp_ports import list_all_project_artifacts, load_source_profiles_for_wave
 from opendv.service.parsing_svc import ParsingService, _summarize_document_map
+from opendv.service.workflows._discovery_run_ctx_helpers import (
+    absorb_step4_op_into_snapshot,
+    format_bounded_catalog_descriptions,
+    pack_post_pin_digest_atomic,
+)
 from opendv.service.workflows._discovery_wave_ops import (
     expected_attachment_sha256,
     load_doc_map_for_source,
     load_matched_ocr_receipts,
 )
 from opendv.service.workflows._ocr_hydration import select_latest_ocr_receipts
-from opendv.service.workflows._ontology_grounding import extract_attr_scalar_patch
 from opendv.service.workflows._project_seeds import discover_workspace_seeds
 from opendv.service.workflows._source_docs import resolve_doc_source_with_digest
 from opendv.service.workflows._step4_op_normalizer import (
@@ -188,6 +192,7 @@ def build_post_pin_projection_digest(
     held_table_ids: Sequence[str] = (),
     table_profiles: Sequence[TableProfile] = (),
     blind_spot_hints: Sequence[Mapping[str, Any]] | None = None,
+    cross_cutting_blocks: Sequence[RetrievedDocumentBlock] = (),
     max_chars: int = 12000,
 ) -> str:
     """Build bounded Post-Pin Projection Digest for non-MCP agy Phase-B prompts."""
@@ -257,32 +262,12 @@ def build_post_pin_projection_digest(
                 for q in clarification_questions[:15]
             )
         )
-    if blind_spot_hints:
-        bs_lines = [
-            f"  - [{h.get('cluster_id', '')}] {h.get('kind', '')} on {h.get('table_id', '')} "
-            f"cols={h.get('col_names', [])} blocks=" + repr([
-                (b.get("doc_id"), b.get("page_number"), b.get("block_id"))
-                for b in (h.get("matched_blocks") or ())[:2]
-            ])
-            for h in blind_spot_hints[:12]
-        ]
-        ev_blocks: dict[tuple[str, int, str], str] = {}
-        for h in blind_spot_hints:
-            for b in h.get("matched_blocks") or ():
-                txt = str(b.get("text_sanitized") or "").strip()
-                k = (
-                    str(b.get("doc_id") or ""),
-                    int(b.get("page_number") or 1),
-                    str(b.get("block_id") or ""),
-                )
-                if txt and k[0] and k[2] and k not in ev_blocks:
-                    ev_blocks[k] = format_untrusted_document_evidence(*k, txt)
-        lines.append("Document Blind-Spot Hints:\n" + "\n".join(bs_lines))
-        if ev_blocks:
-            lines.append("Document Evidence Blocks:\n" + "\n".join(ev_blocks.values()))
-
-    digest = "\n".join(lines)
-    return digest[: max_chars - 3] + "..." if len(digest) > max_chars else digest
+    return pack_post_pin_digest_atomic(
+        lines,
+        blind_spot_hints=blind_spot_hints,
+        cross_cutting_blocks=cross_cutting_blocks,
+        max_chars=max_chars,
+    )
 
 
 def format_step4_prompt(
@@ -298,6 +283,7 @@ def format_step4_prompt(
     post_pin_digest: str | None = None,
     max_cols_per_table: int = 12,
     business_context_hints: str | None = None,
+    catalog_metadata: Mapping[str, CatalogDescriptionBundle] | None = None,
 ) -> str:
     """Build compact stateless Step 4 coordinator prompt with PK/FK-first column selection."""
     fk_cols_by_tid: dict[str, set[str]] = {}
@@ -342,9 +328,14 @@ def format_step4_prompt(
         "`AddRelationship` (`relationship: {relationship_uri,relationship_name,source_concept_uri,"
         "target_concept_uri,cardinality,target_link,grain_semantics,description}`), "
         "`AddTableBinding`, `AddEnumeration` (`enumeration: {enum_uri,enumeration_name,"
-        "target_reference_table,codes,description}`), `UpdateAttributeMetadata`, "
-        "`AddSourceCitation` (`citation: {doc_id,page_number,verbatim_quote}`).",
+        "target_reference_table,codes,description}`), `AddEnumerationCode`, `AddExternalMapping`, "
+        "`SetDescription`, `AddSynonym`, `SetConceptKeyAuthority`, `AddKeyAuthorityPattern`, "
+        "`SetConceptGovernanceTags`, `SetParentConcept`, `UpdateAttributeMetadata`, "
+        "`AddSourceCitation` (`citation: {doc_id,page_number,verbatim_quote}`; never include "
+        "'[...]' elision markers inside `verbatim_quote`).",
     ]
+    if cat_text := format_bounded_catalog_descriptions(profiles, catalog_metadata):
+        parts.append(f"Catalog & Sidecar Metadata:\n{cat_text}")
     if post_pin_digest:
         parts.append(
             "Baseline deltas below are pre-staged. With MCP tools, use propose_ontology_delta; "
@@ -406,42 +397,7 @@ def build_eff_ont_and_attrs(
 
     def _absorb(raw_op: Any) -> None:
         op: Any = _DELTA_ADAPTER.validate_python(raw_op) if isinstance(raw_op, Mapping) else raw_op
-        ot, cu = getattr(op, "op_type", None), getattr(op, "concept_uri", None)
-        if ot == "AddConcept" and cu:
-            merged = list(op.attributes)
-            seen_a = {a.name for a in merged}
-            for da in deferred_attrs.pop(cu, ()):
-                if da.name not in seen_a:
-                    merged.append(da)
-                    seen_a.add(da.name)
-            known.setdefault(cu, set()).update(seen_a)
-            concepts.setdefault(cu, CanonicalBusinessConcept(
-                concept_uri=cu, concept_name=op.concept_name, description=op.description or "",
-                key_authority_tier=op.key_authority_tier, attributes=merged,
-            ))
-        elif ot == "AddAttribute" and cu:
-            known.setdefault(cu, set()).add(op.attribute.name)
-            if (c := concepts.get(cu)) is None:
-                deferred_attrs.setdefault(cu, []).append(op.attribute)
-            elif all(a.name != op.attribute.name for a in c.attributes):
-                concepts[cu] = c.model_copy(update={"attributes": [*c.attributes, op.attribute]})
-        elif ot == "SetDescription" and cu and (c := concepts.get(cu)) is not None:
-            concepts[cu] = c.model_copy(update={"description": op.description})
-        elif ot == "UpdateAttributeMetadata" and cu and (c := concepts.get(cu)) is not None:
-            if patch := extract_attr_scalar_patch(op):
-                concepts[cu] = c.model_copy(update={"attributes": [
-                    a.model_copy(update=patch) if a.name == op.attribute_name else a
-                    for a in c.attributes
-                ]})
-        elif ot == "AddRelationship":
-            rels.setdefault(op.relationship.relationship_uri, op.relationship)
-        elif (
-            ot == "UpdateRelationshipMetadata"
-            and (ru := getattr(op, "relationship_uri", None))
-            and (r := rels.get(ru)) is not None
-            and op.description is not None
-        ):
-            rels[ru] = r.model_copy(update={"description": op.description})
+        absorb_step4_op_into_snapshot(op, concepts, rels, known, deferred_attrs)
 
     for env in staged_envs:
         if (raw := getattr(env, "payload", None)) is not None:

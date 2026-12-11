@@ -280,6 +280,15 @@ def test_enrichment_literals_and_strict_round_trip() -> None:
         "blocks_returned": 0,
         "blocks_dropped_pii": 0,
         "pages_skipped_unapproved_scan": 0,
+        "blocks_stripped_boilerplate": 0,
+        "windows_synthesized": 0,
+        "abbreviations_mined_count": 0,
+        "ocr_pages_hydrated": 0,
+        "ocr_pages_approved_missing_receipt": 0,
+        "blocks_shrunk_pii": 0,
+        "control_chars_scrubbed": 0,
+        "blocks_trimmed_budget": 0,
+        "zero_match_clusters": [],
     }
     default_ver = EnrichmentVerificationMetrics()
     assert default_ver.model_dump() == {
@@ -906,3 +915,63 @@ def test_staged_candidate_and_wire_dto_extensions() -> None:
     )
     bundle_rt = OntologyBundleResp.model_validate(bundle.model_dump(mode="json"))
     assert bundle_rt.ontology.enumerations[0].source_citations == [cit]
+
+    # Phase-1 DTO round-trips: DocumentBrowseResp, TableRoleHint, ContradictionProvenance, blocked_review_deltas
+    from opendv.models.enrichment import (
+        ContradictionProvenance,
+        DocumentBrowseHit,
+        DocumentBrowseResp,
+        DocumentBrowseSection,
+        TableRoleHint,
+    )
+    from opendv.models.ontology_deltas import AddConcept
+
+    browse = DocumentBrowseResp(
+        action="search",
+        doc_ids=["doc-aaa"],
+        readiness_status="READY",
+        sections=[
+            DocumentBrowseSection(
+                doc_id="doc-aaa",
+                filename="a.md",
+                section_key="s1",
+                title="Sec",
+                page_start=1,
+                page_end=1,
+                char_count=10,
+                block_count=1,
+            )
+        ],
+        hits=[
+            DocumentBrowseHit(
+                doc_id="doc-aaa",
+                filename="a.md",
+                section_key="s1",
+                block_id="b1",
+                block_kind="paragraph",
+                page_number=1,
+                text_sanitized="ok",
+                score=0.9,
+                page_content_sha256="a" * 64,
+            )
+        ],
+        truncated=False,
+        next_cursor="8",
+        metrics=EnrichmentRetrievalMetrics(blocks_returned=1, blocks_shrunk_pii=1),
+    )
+    assert DocumentBrowseResp.model_validate_json(browse.model_dump_json()) == browse
+    role = TableRoleHint(table_id="src:orders", role="entity_table", reasons=["pk"])
+    assert TableRoleHint.model_validate_json(role.model_dump_json()) == role
+    contra = ContradictionProvenance(
+        op_index=0,
+        check_id="ENUM_DOMAIN_MISMATCH",
+        disposition="STAGED_HIGH_STRUCTURAL",
+        table_id="src:tbl",
+        column_name="a",
+        schema_fact="enum=['A']",
+        prose_claim="enum=['A','B']",
+    )
+    assert ContradictionProvenance.model_validate_json(contra.model_dump_json()) == contra
+    sample_op = AddConcept(concept_uri="urn:am:X", concept_name="X", description="x")
+    proj_blk = EnrichmentProjectionResult(blocked_review_deltas=[sample_op])
+    assert EnrichmentProjectionResult.model_validate_json(proj_blk.model_dump_json()) == proj_blk

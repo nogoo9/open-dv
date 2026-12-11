@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 from typing import Any, Literal
 
 from opendv.models.diagnostics import DocumentCitationRef, ExternalMcpEvidenceRef
+from opendv.models.enrichment import ContradictionProvenance
 from opendv.models.ontology import ExternalMapping
 from opendv.models.ontology_deltas import AddConcept, OntologyDelta
 from opendv.models.project import ReviewFlagKind, StagedCandidateSpec
@@ -82,6 +83,7 @@ class StagedConceptAggregate:
     status: str = "QUARANTINED"
     review_flags: list[ReviewFlagKind] = field(default_factory=list)
     tentative_items: list[TentativeConceptItem] = field(default_factory=list)
+    contradictions: list[ContradictionProvenance] = field(default_factory=list)
 
 
 @dataclass
@@ -230,6 +232,7 @@ def _attach_candidate_meta(agg: StagedConceptAggregate, cand: StagedCandidateSpe
     for rf in cand.review_flags:
         if rf not in agg.review_flags:
             agg.review_flags.append(rf)
+    agg.contradictions = dedupe_models(agg.contradictions, list(cand.contradictions))
     agg.staged_ops = merge_staged_ops_deduped(
         agg.staged_ops, [op.model_dump(mode="json") for op in cand.staged_ops]
     )
@@ -360,7 +363,7 @@ def load_staged_ontology_overlay(
     # Pass 0: Segregate requires_confirmation=True tentative candidates out of normal staging.
     normal_cands: list[StagedCandidateSpec] = []
     for cand in active_cands:
-        if cand.requires_confirmation:
+        if cand.requires_confirmation and cand.tentative_match is not None:
             attach_tentative_candidate(_get_or_init(cand, None), cand)
         else:
             normal_cands.append(cand)

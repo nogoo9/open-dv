@@ -2,12 +2,64 @@ import { useEffect, useState } from "react";
 import { api, parseProblemDetails } from "../api/client";
 import type {
 	ClarificationQuestion,
+	GuidedRunView,
 	OntologyGlossaryResp,
 	ProblemDetails,
+	RunStateResp,
 } from "../api/openapi";
 import { useProjectStore } from "../store/projectStore";
+import { DocumentScanSummaryCard } from "./DocumentScanSummaryCard";
 import { GlossaryVisualView } from "./GlossaryVisualView";
 import { YamlCodeEditor } from "./YamlCodeEditor";
+
+export interface Step4HoldDiagnosticsCardProps {
+	run: RunStateResp | null;
+	guidedView: GuidedRunView | null;
+}
+
+export function Step4HoldDiagnosticsCard({
+	run,
+	guidedView,
+}: Step4HoldDiagnosticsCardProps) {
+	if (!run && !guidedView?.document_scan_summary) return null;
+	const maxTurns = run?.effective_max_turns ?? null;
+	const maxTokens = run?.effective_max_tokens ?? null;
+	const remTurns =
+		maxTurns !== null && run
+			? Math.max(0, maxTurns - run.budget_turns_used)
+			: null;
+	const remTokens =
+		maxTokens !== null && run
+			? Math.max(0, maxTokens - run.budget_tokens_used)
+			: null;
+	const browseUsed = guidedView?.technical_drawer?.doc_browse_calls_used;
+
+	return (
+		<div className="stack-sm">
+			{run && (
+				<div className="card-subtle row gap-sm" style={{ flexWrap: "wrap" }}>
+					<span className="text-xs font-semibold text-muted">
+						Discovery Budget
+					</span>
+					<span className="pill mono text-xs">
+						Turns: {run.budget_turns_used}
+						{remTurns !== null ? ` (${remTurns} remaining)` : ""}
+					</span>
+					<span className="pill mono text-xs">
+						Tokens: {run.budget_tokens_used}
+						{remTokens !== null ? ` (${remTokens} remaining)` : ""}
+					</span>
+					{typeof browseUsed === "number" && (
+						<span className="pill mono text-xs">
+							Document Browse Calls: {browseUsed} / 4
+						</span>
+					)}
+				</div>
+			)}
+			<DocumentScanSummaryCard summary={guidedView?.document_scan_summary} />
+		</div>
+	);
+}
 
 const A: Record<string, Record<string, unknown>> = {
 	s: { tabIndex: 0 },

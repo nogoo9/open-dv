@@ -112,7 +112,7 @@ def profile_sources_stateless(
     fk_turnover_by_table: Mapping[str, Mapping[str, float]] | None = None,
     modeling_preferences: ModelingPreferences | None = None,
     sidecar_paths: Sequence[SidecarInput] = (),
-    include_catalog_comments: bool = False,
+    include_catalog_comments: bool = True,
     workspace_root: Path | str | None = None,
     allowed_roots: Sequence[Path | str] | None = None,
     parsing_service: ParsingService | None = None,

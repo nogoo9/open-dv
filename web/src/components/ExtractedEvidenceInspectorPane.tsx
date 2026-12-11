@@ -14,6 +14,7 @@ import {
 	ConceptAttributesList,
 	ConnectedConceptsPanel,
 } from "./ConnectedConceptsPanel";
+import { ContradictionCards } from "./ContradictionCards";
 import { EvidencePreviewPane } from "./EvidencePreviewPane";
 import { ExtractedEvidenceTentativeSection } from "./ExtractedEvidenceTentativeSection";
 import { TermHint } from "./TermHint";
@@ -96,6 +97,11 @@ export function ExtractedEvidenceInspectorPane({
 				</div>
 				{selectedDetail?.summary && (
 					<div className="row gap-sm">
+						{(selectedDetail.contradictions?.length ?? 0) > 0 && (
+							<span className="pill pill-warn">
+								Prose / Schema Contradiction
+							</span>
+						)}
 						{deriveConceptStatusBadges(
 							selectedDetail.summary,
 							ontologyState,
@@ -123,6 +129,10 @@ export function ExtractedEvidenceInspectorPane({
 						onConfirmTentative={onConfirmTentative}
 						onDismissTentative={onDismissTentative}
 						onUndoTentative={onUndoTentative}
+					/>
+					<ContradictionCards
+						contradictions={selectedDetail.contradictions ?? []}
+						onSelectCitation={onSelectCitation}
 					/>
 					<div
 						className="card-subtle stack-sm"

@@ -10,6 +10,7 @@ import typer
 
 from opendv.cli._client import CliClient
 from opendv.cli._commands_decisions import decisions_app, vault_preview
+from opendv.cli._commands_docs_cli import docs_app
 from opendv.cli._commands_glossary_cli import (
     ontology_glossary,
     ontology_project,
@@ -82,6 +83,7 @@ ontology_app.command("project")(ontology_project)
 ontology_app.command("fibo-sync")(ontology_fibo_sync)
 ontology_app.command("accountability")(ontology_accountability)
 ontology_app.add_typer(ontology_concepts_app, name="concepts")
+ontology_app.add_typer(docs_app, name="docs")
 
 
 @ontology_app.command("construct")

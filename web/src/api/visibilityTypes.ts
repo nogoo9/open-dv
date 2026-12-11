@@ -6,9 +6,11 @@ type CegarPolicy = NonNullable<S["RunStateResp"]["policy"]>;
 export type DiscoveryProgressPhase =
 	| "phase_a_glossary"
 	| "steward_glossary_gate"
+	| "document_scan"
 	| "phase_b_grounding"
 	| "phase_b_reranking"
 	| "phase_b_discovery"
+	| "phase_b_doc_enrichment"
 	| "review_commit";
 
 export type DiscoveryItemKind =
@@ -31,7 +33,12 @@ export interface DiscoveryProgressPayload {
 	turns_used: number;
 	tokens_used: number;
 	refresh_explorer: boolean;
+	enrichment_retrieval_metrics?: Record<string, number | string[]> | null;
 }
+
+export type DocumentScanPoolSummary = S["DocumentScanPoolSummary"];
+export type DocumentScanTableDecode = S["DocumentScanTableDecode"];
+export type ContradictionProvenance = S["ContradictionProvenance"];
 
 export type ModelingPreferences = S["ModelingPreferences"];
 export type ProjectSettingsPatchReq = S["ProjectSettingsPatchReq"];

@@ -17,6 +17,7 @@ from opendv.models.diagnostics import (
     StrictModel,
     VerifierDiagnostic,
 )
+from opendv.models.enrichment import DocumentScanTableDecode
 from opendv.models.grounding_ext import CatalogDescriptionBundle
 from opendv.models.grounding_packets import ContainmentDiagnostics
 from opendv.models.modeling_preferences import (
@@ -178,6 +179,31 @@ class GuidedReadinessBrief(StrictModel):
     blocked_reasons: list[str] = Field(default_factory=list)
 
 
+class DocumentScanPoolManifest(StrictModel):
+    """Persisted Stage-2 `document_scan_pool` manifest stored at seq=0 in runtime.sqlite."""
+
+    schema_version: Literal[1] = 1
+    cache_key: str
+    table_guesses: list[DocumentScanTableDecode] = Field(default_factory=list)
+    doc_section_digests: list[str] = Field(default_factory=list)
+    cluster_pools: dict[str, list[str]] = Field(default_factory=dict)
+    global_policy_section_keys: list[str] = Field(default_factory=list)
+    gating_counts: dict[str, int] = Field(default_factory=dict)
+    llm_calls_used: int = Field(default=0, ge=0)
+    turns_used: int = Field(default=0, ge=0)
+    tokens_used: int = Field(default=0, ge=0)
+    fallback_triggered: bool = False
+
+
+class DocumentScanPoolSummary(StrictModel):
+    """Read-only projection of DocumentScanPoolManifest surfaced on GuidedRunView."""
+
+    decoded_guesses: list[DocumentScanTableDecode] = Field(default_factory=list)
+    table_doc_groups: dict[str, list[str]] = Field(default_factory=dict)
+    global_policy_sections: list[str] = Field(default_factory=list)
+    gating_counts: dict[str, int] = Field(default_factory=dict)
+
+
 class GuidedRunView(StrictModel):
     """Complete plain-English Step 6 Guided Workbench projection."""
 
@@ -189,6 +215,7 @@ class GuidedRunView(StrictModel):
     ontology_rev_id: str | None = None
     policy: CegarPolicy = "balanced"
     step4_run_id: str | None = None
+    document_scan_summary: DocumentScanPoolSummary | None = None
     entities: list[GuidedEntityCardSpec] = Field(default_factory=list)
     explainers: dict[str, GuidedTableExplainerSpec] = Field(default_factory=dict)
     v6b_waiver_targets: dict[str, GuidedWaiverTargetSpec] = Field(default_factory=dict)
@@ -354,6 +381,8 @@ __all__ = [
     "AttemptSnapshotSpec",
     "BucketAOperator",
     "BucketAOperatorCall",
+    "DocumentScanPoolManifest",
+    "DocumentScanPoolSummary",
     "DraftPreviewRecord",
     "GuidedDecisionCard",
     "GuidedEntityCardSpec",

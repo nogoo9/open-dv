@@ -3,36 +3,41 @@
 from __future__ import annotations
 
 from collections.abc import Collection, Mapping, Sequence
-from typing import Any, Literal
+from typing import Literal
 
 from opendv.models.diagnostics import DocumentCitationRef
-from opendv.models.document_ir import ParsedDocumentIR, normalize_page_text
+from opendv.models.document_ir import ParsedDocumentIR
 from opendv.models.enrichment import (
-    EnrichmentCitationProposal,
+    ContradictionProvenance,
     EnrichmentDeltaBatch,
     EnrichmentProjectionResult,
     EnrichmentProposedOp,
     EnrichmentRiskTier,
     EnrichmentVerificationMetrics,
     RejectedEnrichmentClaim,
+    RetrievedDocumentBlock,
     StewardControlLevel,
 )
 from opendv.models.errors import ErrorCode, OpenDVError
 from opendv.models.events import OcrPageReceipt
+from opendv.models.modeling_preferences import PkContainmentOverlap
 from opendv.models.ontology import GraphAOntology
 from opendv.models.ontology_deltas import (
-    AddAttribute,
-    AddConcept,
-    AddEnumeration,
-    AddMcpEvidence,
-    AddRelationship,
     OntologyDelta,
     is_agent_op_permitted,
 )
-from opendv.models.pii_tokenizer import ensure_no_redacted_placeholder
-from opendv.models.project import EvolutionLockSpec
-from opendv.models.sources import DocumentMap
-from opendv.models.wire_dtos_discovery import CitationResolveReq, CitationSpanResp
+from opendv.models.project import EvolutionLockSpec, OntologyWaiverSpec
+from opendv.models.sources import DocumentMap, SourceProfile, TableProfile
+from opendv.models.wire_dtos_discovery import CitationResolveReq
+from opendv.service.workflows._discovery_run_ctx import build_eff_ont_and_attrs
+from opendv.service.workflows._doc_contradictions import detect_prose_schema_contradictions
+from opendv.service.workflows._doc_enrichment_verify_helpers import (
+    _apply_inline_resolutions,
+    _fix_hint,
+    _target_pointer,
+    check_op_no_leaks,
+    snap_citation_ref,
+)
 from opendv.service.workflows._ontology_deltas import is_attribute_sat_locked
 from opendv.service.workflows._ontology_grounding import (
     _inline_citations,
@@ -44,10 +49,8 @@ from opendv.service.workflows._ontology_human_ops import (
     locked_hub_keys,
     locked_link_keys,
 )
-from opendv.verifier._citation_verify import (
-    compute_page_occurrence,
-    verify_and_resolve_citation,
-)
+from opendv.verifier._citation_verify import verify_and_resolve_citation
+from opendv.verifier._v6b_ontology_ap import lint_local_op_antipatterns
 
 _ATTR_STRUCTURAL_FIELDS = (
     "logical_type",
@@ -231,125 +234,6 @@ def check_enrichment_lock_collision(
     return None
 
 
-def _target_pointer(op: OntologyDelta) -> str:
-    if op.op_type == "AddSourceCitation":
-        if op.relationship_uri:
-            return op.relationship_uri
-        if op.enum_uri:
-            return op.enum_uri
-        if op.attribute_name and op.concept_uri:
-            return f"{op.concept_uri}#attr:{op.attribute_name}"
-        return op.concept_uri or "citation"
-    if op.op_type == "UpdateAttributeMetadata":
-        return f"{op.concept_uri}#attr:{op.attribute_name}"
-    if op.op_type == "AddAttribute":
-        return f"{op.concept_uri}#attr:{op.attribute.name}"
-    if op.op_type == "AddRelationship":
-        return op.relationship.relationship_uri
-    if op.op_type == "UpdateRelationshipMetadata":
-        return op.relationship_uri
-    if op.op_type == "AddEnumeration":
-        return op.enumeration.enum_uri
-    if op.op_type == "AddEnumerationCode":
-        return op.enum_uri
-    return str(getattr(op, "concept_uri", None) or op.op_type)
-
-
-def check_op_no_leaks(
-    op: OntologyDelta, proposals: Sequence[EnrichmentCitationProposal] = ()
-) -> None:
-    """Enforce zero redacted-placeholder leaks across proposals, citations, and op text."""
-    ot = op.op_type
-    for prop in proposals:
-        ensure_no_redacted_placeholder(
-            prop.verbatim_quote, context="citation_proposals.verbatim_quote"
-        )
-    for cit in _inline_citations(op):
-        ensure_no_redacted_placeholder(cit.verbatim_quote, context=f"{ot}.source_citations")
-    for fld in ("description", "grain_semantics", "synonym", "code_label"):
-        if isinstance(val := getattr(op, fld, None), str) and val:
-            ensure_no_redacted_placeholder(val, context=f"{ot}.{fld}")
-    for syn in getattr(op, "synonyms", ()) or getattr(op, "synonyms_add", ()):
-        ensure_no_redacted_placeholder(syn, context=f"{ot}.synonyms")
-    ev_it = (
-        op.mcp_evidence if isinstance(op, AddConcept)
-        else ([op.evidence] if isinstance(op, AddMcpEvidence) else ())
-    )
-    for ev in ev_it:
-        ensure_no_redacted_placeholder(ev.masked_excerpt, context=f"{ot}.mcp_evidence")
-    nested: list[Any] = (
-        list(op.attributes) if isinstance(op, AddConcept)
-        else [op.attribute] if isinstance(op, AddAttribute)
-        else [op.relationship, *op.relationship.link_attributes] if isinstance(op, AddRelationship)
-        else [op.enumeration] if isinstance(op, AddEnumeration)
-        else []
-    )
-    for obj in nested:
-        for fld in ("description", "grain_semantics"):
-            if isinstance(val := getattr(obj, fld, None), str) and val:
-                ensure_no_redacted_placeholder(val, context=f"{ot}.{fld}")
-        for syn in getattr(obj, "synonyms", ()):
-            ensure_no_redacted_placeholder(syn, context=f"{ot}.synonyms")
-
-
-def snap_citation_ref(
-    cit: DocumentCitationRef,
-    sp: CitationSpanResp,
-    *,
-    parsed_ir: ParsedDocumentIR | None = None,
-    parsed_pages: Mapping[int, str] | None = None,
-) -> DocumentCitationRef:
-    """Snap `cit` to verified canonical quote, occurrence, offsets, and sha256."""
-    upd_q, upd_occ = cit.verbatim_quote, cit.occurrence
-    if sp.source_kind == "canonical_text" and sp.char_start is not None and sp.char_end is not None:
-        raw_pg = (
-            next(
-                (p.canonical_text for p in parsed_ir.pages if p.page_number == cit.page_number),
-                None,
-            )
-            if parsed_ir is not None
-            else (parsed_pages.get(cit.page_number) if parsed_pages is not None else None)
-        )
-        if raw_pg is not None:
-            pg_txt = normalize_page_text(raw_pg)
-            if 0 <= sp.char_start <= sp.char_end <= len(pg_txt):
-                upd_q = pg_txt[sp.char_start : sp.char_end]
-                if (occ := compute_page_occurrence(pg_txt, sp.char_start, sp.char_end)) is not None:
-                    upd_occ = occ
-    return cit.model_copy(
-        update={
-            "verbatim_quote": upd_q,
-            "occurrence": upd_occ,
-            "char_start": sp.char_start,
-            "char_end": sp.char_end,
-            "content_sha256": sp.resolved_sha256 or cit.content_sha256,
-        }
-    )
-
-
-def _apply_inline_resolutions(
-    op: OntologyDelta, resolved: Mapping[str, DocumentCitationRef]
-) -> OntologyDelta:
-    def _replace(cit: DocumentCitationRef) -> DocumentCitationRef:
-        return resolved.get(cit.model_dump_json(), cit)
-
-    return map_op_citations(op, _replace)
-
-
-def _fix_hint(code: ErrorCode, doc_id: str, page_number: int) -> str:
-    if code == ErrorCode.UNREDACTED_SCAN_BLOCKED:
-        return (
-            f"Run 'opendv source scan-approve {doc_id} --pages {page_number}' "
-            "or remove the scanned-page citation."
-        )
-    if code == ErrorCode.SOURCE_BINARY_ABSENT:
-        return f"Attach readable document source for doc_id '{doc_id}' before verifying claims."
-    return (
-        f"Copy an exact substring (>=12 chars or exact heading/cell) from '{doc_id}' "
-        f"page {page_number} with matching occurrence and block_id."
-    )
-
-
 def verify_and_classify_enrichment_deltas(
     batch: EnrichmentDeltaBatch,
     *,
@@ -361,9 +245,41 @@ def verify_and_classify_enrichment_deltas(
     evolution_locks: Sequence[EvolutionLockSpec] = (),
     steward_control: StewardControlLevel = "structural",
     actor: Literal["agent", "human"] = "agent",
+    table_profiles: Sequence[TableProfile] = (),
+    ontology_waivers: Sequence[OntologyWaiverSpec] = (),
+    profiles: Sequence[SourceProfile] = (),
+    containment_overlaps: Sequence[PkContainmentOverlap] = (),
+    retrieved_blocks: Sequence[RetrievedDocumentBlock] = (),
 ) -> EnrichmentProjectionResult:
-    """Verify enrichment citations via Gate V4, classify risk, and split by steward_control."""
+    """Verify enrichment citations via Gate V4, contradictions, risk, and steward_control."""
+    eff_ont_all, _ = build_eff_ont_and_attrs(existing_ontology, (), [x.op for x in batch.ops])
+    eff_profiles = list(profiles)
+    if not eff_profiles and table_profiles:
+        eff_profiles = [
+            SourceProfile(
+                source_id="src-profiles",
+                schema_fingerprint="0" * 64,
+                table_count=len(table_profiles),
+                tables=list(table_profiles),
+            )
+        ]
+    c_prov_map, c_rejected = detect_prose_schema_contradictions(
+        [x.op for x in batch.ops],
+        eff_ont_all,
+        eff_profiles,
+        containment_overlaps=containment_overlaps,
+        locks=evolution_locks,
+        retrieved_blocks=retrieved_blocks,
+        ontology_waivers=ontology_waivers,
+    )
+    c_rejected_set = set(c_rejected)
+    contradictions_out: list[ContradictionProvenance] = [
+        cp for cps in c_prov_map.values() for cp in cps
+    ]
+
     prepared: list[tuple[int, EnrichmentProposedOp, EnrichmentRiskTier]] = []
+    rejected_claims: list[RejectedEnrichmentClaim] = []
+    deltas_rejected = 0
     for idx, item in enumerate(batch.ops):
         op = item.op
         if actor == "agent" and not is_agent_op_permitted(op.op_type):
@@ -372,19 +288,37 @@ def verify_and_classify_enrichment_deltas(
                 error_code=ErrorCode.ONT_EVO_CONTRACT_VIOLATION,
             )
         check_op_no_leaks(op, item.citation_proposals)
+        if idx in c_rejected_set:
+            deltas_rejected += 1
+            c_items = c_prov_map.get(idx, ())
+            msg = "; ".join(f"{ci.check_id}: {ci.schema_fact}" for ci in c_items) or (
+                "Prose claim contradicted PII tag."
+            )
+            rejected_claims.append(
+                RejectedEnrichmentClaim(
+                    op_index=idx,
+                    op_type=op.op_type,
+                    target_pointer=_target_pointer(op),
+                    error_code=ErrorCode.ONT_EVO_CONTRACT_VIOLATION.value,
+                    message=msg,
+                    fix_hint="Preserve is_pii=True on columns tagged with PII.",
+                )
+            )
+            continue
         tier = classify_delta_risk(op, existing_ontology, actor=actor)
+        if idx in c_prov_map:
+            tier = "HIGH_STRUCTURAL"
         prepared.append((idx, item, tier))
 
     auto_staged: list[OntologyDelta] = []
     steward_review: list[OntologyDelta] = []
+    blocked_review: list[OntologyDelta] = []
     lock_advisories: list[str] = []
-    rejected_claims: list[RejectedEnrichmentClaim] = []
     citations_verified = 0
     citations_rejected_v4 = 0
     deltas_low = 0
     deltas_high = 0
     deltas_lock_downgraded = 0
-    deltas_rejected = 0
 
     for idx, item, tier in prepared:
         op = item.op
@@ -486,6 +420,33 @@ def verify_and_classify_enrichment_deltas(
             deltas_lock_downgraded += 1
             continue
 
+        eff_ont, _ = build_eff_ont_and_attrs(
+            existing_ontology, (), [*auto_staged, *steward_review]
+        )
+        ap_diags = lint_local_op_antipatterns(
+            [op],
+            eff_ontology=eff_ont,
+            table_profiles=table_profiles,
+            ontology_waivers=ontology_waivers,
+        )
+        c_hits = c_prov_map.get(idx, [])
+        if c_hits:
+            for ch in c_hits:
+                lock_advisories.append(
+                    f"PROSE_SCHEMA_CONTRADICTION {ch.check_id}: {ch.schema_fact}"
+                )
+        if ap_diags or c_hits:
+            for d in ap_diags:
+                lock_advisories.append(
+                    f"Gate-3 {d.rule_id}: {d.message} (waiver_id={d.suggested_waiver_id})"
+                )
+            deltas_high += 1
+            if steward_control == "off":
+                blocked_review.append(op)
+            else:
+                steward_review.append(op)
+            continue
+
         if tier == "LOW_DESCRIPTIVE":
             deltas_low += 1
         else:
@@ -501,6 +462,8 @@ def verify_and_classify_enrichment_deltas(
     return EnrichmentProjectionResult(
         auto_staged_deltas=auto_staged,
         steward_review_deltas=steward_review,
+        blocked_review_deltas=blocked_review,
+        contradictions=contradictions_out,
         lock_advisories=lock_advisories,
         rejected_claims=rejected_claims,
         metrics=EnrichmentVerificationMetrics(

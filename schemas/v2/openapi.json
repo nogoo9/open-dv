@@ -4536,6 +4536,94 @@
         "title": "ConstraintFragilityItem",
         "type": "object"
       },
+      "ContradictionProvenance": {
+        "additionalProperties": false,
+        "description": "Server-verified schema-vs.-prose contradiction provenance record.",
+        "properties": {
+          "check_id": {
+            "description": "Deterministic contradiction check ID.",
+            "enum": [
+              "ENUM_DOMAIN_MISMATCH",
+              "BK_UNIQUENESS_OR_LOCK",
+              "POPULATED_COL_DEPRECATION",
+              "KEYLESS_VALUE_OBJECT_SPLIT",
+              "PII_DISMISSAL"
+            ],
+            "title": "Check Id",
+            "type": "string"
+          },
+          "citation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DocumentCitationRef"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Optional verified document citation backing the prose claim."
+          },
+          "column_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Profiled column name involved when column-scoped.",
+            "title": "Column Name"
+          },
+          "disposition": {
+            "description": "Server governance disposition for the contradicted claim.",
+            "enum": [
+              "STAGED_HIGH_STRUCTURAL",
+              "REJECTED"
+            ],
+            "title": "Disposition",
+            "type": "string"
+          },
+          "op_index": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Optional 0-based op index correlating provenance to a batch claim.",
+            "title": "Op Index"
+          },
+          "prose_claim": {
+            "description": "Contradictory claim or excerpt from proposed delta/docs.",
+            "title": "Prose Claim",
+            "type": "string"
+          },
+          "schema_fact": {
+            "description": "Deterministic structured profile or lock fact.",
+            "title": "Schema Fact",
+            "type": "string"
+          },
+          "table_id": {
+            "description": "Profiled table identifier involved.",
+            "minLength": 1,
+            "title": "Table Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "check_id",
+          "disposition",
+          "table_id",
+          "schema_fact",
+          "prose_claim"
+        ],
+        "title": "ContradictionProvenance",
+        "type": "object"
+      },
       "DecimalType": {
         "additionalProperties": false,
         "description": "Fixed-precision decimal logical type.",
@@ -5077,6 +5165,93 @@
           "citation"
         ],
         "title": "DocumentMentionGroundingResult",
+        "type": "object"
+      },
+      "DocumentScanPoolSummary": {
+        "additionalProperties": false,
+        "description": "Read-only projection of DocumentScanPoolManifest surfaced on GuidedRunView.",
+        "properties": {
+          "decoded_guesses": {
+            "items": {
+              "$ref": "#/components/schemas/DocumentScanTableDecode"
+            },
+            "title": "Decoded Guesses",
+            "type": "array"
+          },
+          "gating_counts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Gating Counts",
+            "type": "object"
+          },
+          "global_policy_sections": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Global Policy Sections",
+            "type": "array"
+          },
+          "table_doc_groups": {
+            "additionalProperties": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "title": "Table Doc Groups",
+            "type": "object"
+          }
+        },
+        "title": "DocumentScanPoolSummary",
+        "type": "object"
+      },
+      "DocumentScanTableDecode": {
+        "additionalProperties": false,
+        "description": "Per-table semantic guess decoded during the Stage-2 `document_scan` phase.",
+        "properties": {
+          "confidence": {
+            "description": "Estimated confidence score in [0.0, 1.0].",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Confidence",
+            "type": "number"
+          },
+          "cross_cutting_topics": {
+            "description": "Cross-cutting policy or shared domain topics linked to this table.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Cross Cutting Topics",
+            "type": "array"
+          },
+          "plain_english_meaning": {
+            "description": "Concise plain-English domain meaning inferred for the table.",
+            "minLength": 1,
+            "title": "Plain English Meaning",
+            "type": "string"
+          },
+          "query_terms": {
+            "description": "Sanitized search query terms expanded from schema and document scan.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Query Terms",
+            "type": "array"
+          },
+          "table_id": {
+            "description": "Profiled source table identifier.",
+            "minLength": 1,
+            "title": "Table Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "table_id",
+          "plain_english_meaning",
+          "confidence"
+        ],
+        "title": "DocumentScanTableDecode",
         "type": "object"
       },
       "DocumentTableGroundingResult": {
@@ -5716,6 +5891,13 @@
         "additionalProperties": false,
         "description": "Telemetry counters emitted during structured-anchored document block retrieval.",
         "properties": {
+          "abbreviations_mined_count": {
+            "default": 0,
+            "description": "Unique corpus abbreviation pairs mined during indexing.",
+            "minimum": 0.0,
+            "title": "Abbreviations Mined Count",
+            "type": "integer"
+          },
           "blocks_dropped_pii": {
             "default": 0,
             "description": "Blocks dropped due to PII/redacted-placeholder overlap.",
@@ -5737,11 +5919,53 @@
             "title": "Blocks Scanned",
             "type": "integer"
           },
+          "blocks_shrunk_pii": {
+            "default": 0,
+            "description": "Blocks segmented cleanly around PII/attribution spans without full drop.",
+            "minimum": 0.0,
+            "title": "Blocks Shrunk Pii",
+            "type": "integer"
+          },
+          "blocks_stripped_boilerplate": {
+            "default": 0,
+            "description": "Repeating PDF header/footer/page-number blocks suppressed during indexing.",
+            "minimum": 0.0,
+            "title": "Blocks Stripped Boilerplate",
+            "type": "integer"
+          },
+          "blocks_trimmed_budget": {
+            "default": 0,
+            "description": "Blocks omitted after priority-tiered packet budget trimming.",
+            "minimum": 0.0,
+            "title": "Blocks Trimmed Budget",
+            "type": "integer"
+          },
+          "control_chars_scrubbed": {
+            "default": 0,
+            "description": "Benign zero-width or control characters stripped during egress sanitization.",
+            "minimum": 0.0,
+            "title": "Control Chars Scrubbed",
+            "type": "integer"
+          },
           "docs_indexed": {
             "default": 0,
             "description": "Documents indexed during retrieval.",
             "minimum": 0.0,
             "title": "Docs Indexed",
+            "type": "integer"
+          },
+          "ocr_pages_approved_missing_receipt": {
+            "default": 0,
+            "description": "Approved scan pages missing an OCR receipt artifact.",
+            "minimum": 0.0,
+            "title": "Ocr Pages Approved Missing Receipt",
+            "type": "integer"
+          },
+          "ocr_pages_hydrated": {
+            "default": 0,
+            "description": "Approved OCR pages hydrated onto document blocks.",
+            "minimum": 0.0,
+            "title": "Ocr Pages Hydrated",
             "type": "integer"
           },
           "pages_skipped_unapproved_scan": {
@@ -5750,6 +5974,21 @@
             "minimum": 0.0,
             "title": "Pages Skipped Unapproved Scan",
             "type": "integer"
+          },
+          "windows_synthesized": {
+            "default": 0,
+            "description": "Topical windows synthesized for heading-less document blocks.",
+            "minimum": 0.0,
+            "title": "Windows Synthesized",
+            "type": "integer"
+          },
+          "zero_match_clusters": {
+            "description": "Cluster IDs that matched zero document blocks.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Zero Match Clusters",
+            "type": "array"
           }
         },
         "title": "EnrichmentRetrievalMetrics",
@@ -7285,6 +7524,13 @@
         "additionalProperties": false,
         "description": "Top-level response returned by the column/document grounding engine/service.",
         "properties": {
+          "cross_cutting_blocks": {
+            "items": {
+              "$ref": "#/components/schemas/RetrievedDocumentBlock"
+            },
+            "title": "Cross Cutting Blocks",
+            "type": "array"
+          },
           "documents": {
             "items": {
               "$ref": "#/components/schemas/DocumentGroundingResult"
@@ -7643,6 +7889,16 @@
             },
             "title": "Decision Cards",
             "type": "array"
+          },
+          "document_scan_summary": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DocumentScanPoolSummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "entities": {
             "items": {
@@ -10547,6 +10803,13 @@
             "title": "Code Count",
             "type": "integer"
           },
+          "contradictions": {
+            "items": {
+              "$ref": "#/components/schemas/ContradictionProvenance"
+            },
+            "title": "Contradictions",
+            "type": "array"
+          },
           "description": {
             "title": "Description",
             "type": "string"
@@ -10624,7 +10887,8 @@
             "items": {
               "enum": [
                 "UNMATCHED_INLINE_ATTRIBUTE",
-                "AMBIGUOUS_TABLE_MATCH"
+                "AMBIGUOUS_TABLE_MATCH",
+                "PROSE_SCHEMA_CONTRADICTION"
               ],
               "type": "string"
             },
@@ -10799,7 +11063,8 @@
             "items": {
               "enum": [
                 "UNMATCHED_INLINE_ATTRIBUTE",
-                "AMBIGUOUS_TABLE_MATCH"
+                "AMBIGUOUS_TABLE_MATCH",
+                "PROSE_SCHEMA_CONTRADICTION"
               ],
               "type": "string"
             },
@@ -14817,6 +15082,14 @@
             "title": "Matched Anchors",
             "type": "array"
           },
+          "matched_channels": {
+            "description": "Retrieval channels that contributed to matching this block.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Matched Channels",
+            "type": "array"
+          },
           "page_content_sha256": {
             "description": "SHA-256 digest of the canonical normalized page text.",
             "minLength": 1,
@@ -14828,6 +15101,23 @@
             "minimum": 1.0,
             "title": "Page Number",
             "type": "integer"
+          },
+          "pool_source": {
+            "anyOf": [
+              {
+                "enum": [
+                  "direct_pool",
+                  "cross_cutting_policy",
+                  "lexical_fallback"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pooling channel that supplied this block.",
+            "title": "Pool Source"
           },
           "raw_char_end": {
             "anyOf": [
@@ -14860,6 +15150,12 @@
             "minimum": 0.0,
             "title": "Score",
             "type": "number"
+          },
+          "span_modified_by_pii_shrink": {
+            "default": false,
+            "description": "True when PII/attribution prefix stripping modified block text.",
+            "title": "Span Modified By Pii Shrink",
+            "type": "boolean"
           },
           "text_sanitized": {
             "description": "Untrusted-text-sanitized block content for prompt egress.",
@@ -16110,7 +16406,7 @@
         "description": "Request payload for POST /api/v1/projects/{id}/sources.",
         "properties": {
           "include_catalog_comments": {
-            "default": false,
+            "default": true,
             "title": "Include Catalog Comments",
             "type": "boolean"
           },
@@ -16950,6 +17246,13 @@
             "title": "Concept Uri",
             "type": "string"
           },
+          "contradictions": {
+            "items": {
+              "$ref": "#/components/schemas/ContradictionProvenance"
+            },
+            "title": "Contradictions",
+            "type": "array"
+          },
           "external_mappings": {
             "items": {
               "$ref": "#/components/schemas/ExternalMapping-Output"
@@ -17009,7 +17312,8 @@
             "items": {
               "enum": [
                 "UNMATCHED_INLINE_ATTRIBUTE",
-                "AMBIGUOUS_TABLE_MATCH"
+                "AMBIGUOUS_TABLE_MATCH",
+                "PROSE_SCHEMA_CONTRADICTION"
               ],
               "type": "string"
             },
@@ -17526,6 +17830,14 @@
             "minLength": 1,
             "title": "Cluster Id",
             "type": "string"
+          },
+          "cross_cutting_block_ids": {
+            "description": "Block IDs hoisted into shared GroundingResponse.cross_cutting_blocks.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Cross Cutting Block Ids",
+            "type": "array"
           },
           "metrics": {
             "$ref": "#/components/schemas/EnrichmentRetrievalMetrics",

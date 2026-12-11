@@ -9,21 +9,18 @@ from typing import Any, Literal
 from pydantic import Field, model_validator
 
 from opendv.models.diagnostics import DocumentCitationRef, StrictModel
-from opendv.models.enrichment import EnrichmentRetrievalMetrics, StructuredEnrichmentPacket
+from opendv.models.enrichment import (
+    DocumentReadinessStatus,
+    EnrichmentRetrievalMetrics,
+    RetrievedDocumentBlock,
+    StructuredEnrichmentPacket,
+)
 from opendv.models.modeling_preferences import PkContainmentOverlap
 from opendv.models.sources import ColumnShapeStats
 from opendv.models.vault_ir import PortableLogicalType
 
 OriginKind = Literal["project_graph_a", "reference_standard", "draft_glossary"]
 InferredLogicalType = PortableLogicalType | Literal["unknown"]
-
-DocumentReadinessStatus = Literal[
-    "READY",
-    "PARTIAL_SCAN_UNAPPROVED",
-    "BINARY_ABSENT",
-    "SCAN_UNAPPROVED",
-    "EMPTY_TEXT",
-]
 
 ArchetypeKind = Literal[
     "identifier",
@@ -439,6 +436,7 @@ class GroundingResponse(StrictModel):
     tables: list[TableGroundingResult] = Field(default_factory=list)
     documents: list[DocumentGroundingResult] = Field(default_factory=list)
     enrichment_packets: list[StructuredEnrichmentPacket] = Field(default_factory=list)
+    cross_cutting_blocks: list[RetrievedDocumentBlock] = Field(default_factory=list)
     enrichment_metrics: EnrichmentRetrievalMetrics | None = None
 
 

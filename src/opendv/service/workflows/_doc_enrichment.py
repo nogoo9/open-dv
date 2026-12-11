@@ -2,20 +2,21 @@
 
 from __future__ import annotations
 
-import json
-import re
 from collections.abc import Callable, Collection, Mapping, MutableMapping, Sequence
 from collections.abc import Set as AbstractSet
 from dataclasses import dataclass
 from typing import Any, Final
 
 from opendv.grounding.kernel.pii_core import (
-    REDACTED_LEAK_RE,
-    find_pii_spans,
     format_untrusted_document_evidence,
 )
 from opendv.grounding.unstructured import DocumentBlockIndex, retrieve_for_cluster
-from opendv.grounding.unstructured._anchors import split_identifier_tokens
+from opendv.grounding.unstructured._anchors import (
+    ExpandQueryFn,
+    collect_safe_enum_literals,
+    derive_table_blind_spots,
+    split_identifier_tokens,
+)
 from opendv.models.document_ir import ParsedDocumentIR, SourceBlob
 from opendv.models.enrichment import (
     BlindSpotSignal,
@@ -25,12 +26,15 @@ from opendv.models.enrichment import (
     RetrievedDocumentBlock,
     StructuredEnrichmentPacket,
 )
+from opendv.models.enrichment import (
+    aggregate_retrieval_metrics as _merge_retrieval_metrics,
+)
 from opendv.models.errors import ErrorCode, OpenDVError
 from opendv.models.grounding import GroundingResponse
 from opendv.models.grounding_ext import CatalogDescriptionBundle
 from opendv.models.modeling_preferences import PkContainmentOverlap
 from opendv.models.ontology import GraphAOntology
-from opendv.models.sources import SourceProfile, TableProfile
+from opendv.models.sources import SourceProfile
 from opendv.service._mcp_grounding_helpers import build_clean_cluster_descriptions
 from opendv.service.workflows._glossary_packets import _is_audit_or_surrogate_pruned
 from opendv.sources.clustering import cluster_tables
@@ -38,12 +42,7 @@ from opendv.sources.clustering import cluster_tables
 ENRICHMENT_PACKET_MAX_BYTES: Final[int] = 49_152
 ENRICHMENT_CLIP_TEXT_CHARS: Final[int] = 600
 
-_ENUM_LIT_RE: Final[re.Pattern[str]] = re.compile(r"^[A-Za-z0-9_\-./]+$")
-_BK_ID_STEMS: Final[frozenset[str]] = frozenset(
-    {"isin", "cusip", "lei", "cik", "sedol", "figi", "ticker", "tkr"}
-)
-
-DocEntryCacheKey = tuple[str, str, tuple[int, ...]]
+DocEntryCacheKey = tuple[str, str, tuple[int, ...], str]
 DocBlockIndexCacheKey = tuple[DocEntryCacheKey, ...]
 
 
@@ -57,120 +56,12 @@ class EnrichmentDocInput:
     parsed_ir: ParsedDocumentIR | None = None
     approved_scan_pages: tuple[int, ...] = ()
     ir_loader: Callable[[], ParsedDocumentIR] | None = None
+    ocr_receipts_sha256: str = ""
 
 
 def stateless_doc_id(blob: SourceBlob) -> str:
     """Return content-addressed stateless doc_id shared across ground and project."""
     return f"doc-{blob.binary_sha256[:12]}"
-
-
-def _derive_table_blind_spots(
-    tbl: TableProfile,
-    *,
-    overlap_tids: AbstractSet[str],
-) -> list[BlindSpotSignal]:
-    signals: list[BlindSpotSignal] = []
-    kept_cols = [
-        c for c in tbl.columns if not _is_audit_or_surrogate_pruned(c, tbl, protected_cols=set())
-    ] or list(tbl.columns)
-    if len(tbl.columns) >= 10:
-        signals.append(
-            BlindSpotSignal(
-                kind="wide_table",
-                table_id=tbl.table_id,
-                col_names=[c.col_name for c in kept_cols],
-                hint_terms=["entity definition", "split", "issuer", "security"],
-            )
-        )
-    if not any(c.fk_ref for c in tbl.columns) and tbl.table_id not in overlap_tids:
-        signals.append(
-            BlindSpotSignal(
-                kind="fk_less_table",
-                table_id=tbl.table_id,
-                col_names=[c.col_name for c in kept_cols if not c.is_pk][:6],
-                hint_terms=["relationship", "links", "collateral", "issuer", "filer"],
-            )
-        )
-    unique_non_surrogate = [
-        c.col_name
-        for c in kept_cols
-        if tbl.row_count_est > 0
-        and c.distinct_count_est >= tbl.row_count_est
-        and not c.is_pk
-        and not c.pii_tags
-    ]
-    bk_id_cols = [
-        c.col_name
-        for c in kept_cols
-        if not c.pii_tags
-        and (
-            c.is_pk
-            or c.col_name == tbl.best_non_surrogate_bk_candidate_col
-            or any(tok in _BK_ID_STEMS for tok in split_identifier_tokens(c.col_name))
-        )
-    ]
-    if len(unique_non_surrogate) >= 2 or len(bk_id_cols) >= 2:
-        signals.append(
-            BlindSpotSignal(
-                kind="competing_bks",
-                table_id=tbl.table_id,
-                col_names=unique_non_surrogate if len(unique_non_surrogate) >= 2 else bk_id_cols,
-                hint_terms=["canonical", "primary", "identifier", "authority", "hierarchy"],
-            )
-        )
-    coded_cols = [
-        c.col_name
-        for c in kept_cols
-        if c.shape_stats is not None
-        and c.shape_stats.looks_like_enum
-        and not c.shape_stats.pii_suppressed
-        and not c.pii_tags
-    ]
-    if coded_cols:
-        signals.append(
-            BlindSpotSignal(
-                kind="coded_column",
-                table_id=tbl.table_id,
-                col_names=coded_cols,
-                hint_terms=["enumeration", "code", "tier", "category", "severity"],
-            )
-        )
-    cryptic_cols = [c.col_name for c in kept_cols if "_" in c.col_name or len(c.col_name) <= 5]
-    if cryptic_cols:
-        signals.append(
-            BlindSpotSignal(
-                kind="cryptic_unmapped",
-                table_id=tbl.table_id,
-                col_names=cryptic_cols,
-                hint_terms=[],
-            )
-        )
-    return signals
-
-
-def _collect_safe_enums(tables: Sequence[TableProfile]) -> dict[str, list[str]]:
-    out: dict[str, list[str]] = {}
-    for tbl in tables:
-        for col in tbl.columns:
-            ss = col.shape_stats
-            if ss is None or not ss.looks_like_enum or ss.pii_suppressed or col.pii_tags:
-                continue
-            vals = list(
-                dict.fromkeys(
-                    [*ss.observed_enum_values, *(vf.value for vf in col.top_value_frequencies)]
-                )
-            )
-            safe = [
-                v
-                for v in vals
-                if 2 <= len(v) <= 24
-                and bool(_ENUM_LIT_RE.fullmatch(v))
-                and not find_pii_spans(v, include_redacted_leaks=True)
-                and not REDACTED_LEAK_RE.search(v)
-            ]
-            if safe:
-                out[f"{tbl.table_id}.{col.col_name}"] = safe
-    return out
 
 
 def build_cluster_anchor_inventories(
@@ -272,7 +163,13 @@ def build_cluster_anchor_inventories(
             for key in (tbl.table_id, tbl.table_name):
                 for cname in concepts_by_tid.get(key, ()):
                     prelim.setdefault(cname, None)
-            blind_spots.extend(_derive_table_blind_spots(tbl, overlap_tids=overlap_tids))
+            kept_cols = [
+                c for c in tbl.columns
+                if not _is_audit_or_surrogate_pruned(c, tbl, protected_cols=set())
+            ] or list(tbl.columns)
+            blind_spots.extend(
+                derive_table_blind_spots(tbl, overlap_tids=overlap_tids, kept_cols=kept_cols)
+            )
 
         if active_glossary_labels:
             for lbl in sorted(active_glossary_labels):
@@ -306,7 +203,7 @@ def build_cluster_anchor_inventories(
                 preliminary_concepts=list(prelim),
                 blind_spots=blind_spots,
                 cross_cluster_stubs=stubs,
-                safe_enum_literals=_collect_safe_enums(shard_tables),
+                safe_enum_literals=collect_safe_enum_literals(shard_tables),
             )
         )
     return inventories
@@ -317,10 +214,15 @@ def get_or_build_doc_block_index(
     *,
     cache: MutableMapping[DocBlockIndexCacheKey, DocumentBlockIndex] | None = None,
 ) -> DocumentBlockIndex:
-    """Return a cached DocumentBlockIndex keyed by (doc_id, sha256, approved_scan_pages)."""
+    """Return cached DocumentBlockIndex keyed by (doc_id, sha256, approved_scans, ocr_sha256)."""
     cache_key: DocBlockIndexCacheKey = tuple(
         sorted(
-            (doc.doc_id, doc.binary_sha256, tuple(sorted(set(doc.approved_scan_pages))))
+            (
+                doc.doc_id,
+                doc.binary_sha256,
+                tuple(sorted(set(doc.approved_scan_pages))),
+                doc.ocr_receipts_sha256,
+            )
             for doc in docs
         )
     )
@@ -353,39 +255,35 @@ def aggregate_retrieval_metrics(
     index: DocumentBlockIndex | None = None,
 ) -> EnrichmentRetrievalMetrics:
     """Aggregate document block retrieval and PII/OCR gating telemetry across packets."""
-    if not packets:
-        return EnrichmentRetrievalMetrics(
-            docs_indexed=index.docs_indexed if index is not None else 0,
-            blocks_scanned=index.blocks_scanned if index is not None else 0,
-            blocks_returned=0,
-            blocks_dropped_pii=0,
-            pages_skipped_unapproved_scan=(
-                index.pages_skipped_unapproved_scan if index is not None else 0
-            ),
+    merged = _merge_retrieval_metrics([p.metrics for p in packets])
+    zero_cids = sorted(
+        {p.cluster_id for p in packets if not p.blocks} | set(merged.zero_match_clusters)
+    )
+    if index is None:
+        return merged.model_copy(
+            update={
+                "blocks_returned": sum(len(p.blocks) for p in packets),
+                "zero_match_clusters": zero_cids,
+            }
         )
-    return EnrichmentRetrievalMetrics(
-        docs_indexed=(
-            index.docs_indexed
-            if index is not None
-            else max(p.metrics.docs_indexed for p in packets)
-        ),
-        blocks_scanned=(
-            index.blocks_scanned
-            if index is not None
-            else max(p.metrics.blocks_scanned for p in packets)
-        ),
-        blocks_returned=sum(len(p.blocks) for p in packets),
-        blocks_dropped_pii=sum(p.metrics.blocks_dropped_pii for p in packets),
-        pages_skipped_unapproved_scan=(
-            index.pages_skipped_unapproved_scan
-            if index is not None
-            else max(p.metrics.pages_skipped_unapproved_scan for p in packets)
-        ),
+    return merged.model_copy(
+        update={
+            "docs_indexed": index.docs_indexed,
+            "blocks_scanned": index.blocks_scanned,
+            "blocks_returned": sum(len(p.blocks) for p in packets),
+            "pages_skipped_unapproved_scan": index.pages_skipped_unapproved_scan,
+            "blocks_stripped_boilerplate": index.blocks_stripped_boilerplate,
+            "windows_synthesized": index.windows_synthesized,
+            "abbreviations_mined_count": index.abbreviations_mined_count,
+            "ocr_pages_hydrated": index.ocr_pages_hydrated,
+            "ocr_pages_approved_missing_receipt": index.ocr_pages_approved_missing_receipt,
+            "zero_match_clusters": zero_cids,
+        }
     )
 
 
 def _packets_json_size(packets: Sequence[StructuredEnrichmentPacket]) -> int:
-    return len(json.dumps([p.model_dump(mode="json") for p in packets]).encode("utf-8"))
+    return sum(len(p.model_dump_json()) for p in packets) + max(0, len(packets) * 2)
 
 
 def _with_updated_blocks(
@@ -419,22 +317,21 @@ def trim_enrichment_packets_to_budget(
     if _packets_json_size(cur) <= max_bytes:
         return cur
 
-    def _drop_lowest_block(*, keep_at_least_one_per_pkt: bool) -> bool:
-        min_len = 1 if keep_at_least_one_per_pkt else 0
-        candidates = [
-            (pkt.blocks[-1].score, -p_idx, p_idx)
-            for p_idx, pkt in enumerate(cur)
-            if len(pkt.blocks) > min_len
-        ]
+    def _drop_lowest_block(*, reserve_slots: bool) -> bool:
+        candidates: list[tuple[int, float, int, int]] = []
+        for p_idx, pkt in enumerate(cur):
+            min_keep = (2 if pkt.blind_spots else 1) if reserve_slots else 0
+            if len(pkt.blocks) > min_keep:
+                prio = 1 if pkt.blind_spots else 0
+                candidates.append((prio, pkt.blocks[-1].score, -p_idx, p_idx))
         if not candidates:
             return False
-        _, _, victim_idx = min(candidates)
+        _, _, _, victim_idx = min(candidates)
         cur[victim_idx] = _with_updated_blocks(cur[victim_idx], cur[victim_idx].blocks[:-1])
         return True
 
-    while _packets_json_size(cur) > max_bytes and _drop_lowest_block(
-        keep_at_least_one_per_pkt=True
-    ):
+    before_counts = [len(p.blocks) for p in cur]
+    while _packets_json_size(cur) > max_bytes and _drop_lowest_block(reserve_slots=True):
         pass
 
     if _packets_json_size(cur) > max_bytes:
@@ -453,12 +350,19 @@ def trim_enrichment_packets_to_budget(
             for p in cur
         ]
 
-    while _packets_json_size(cur) > max_bytes and _drop_lowest_block(
-        keep_at_least_one_per_pkt=False
-    ):
+    while _packets_json_size(cur) > max_bytes and _drop_lowest_block(reserve_slots=False):
         pass
 
-    return cur
+    return [
+        p.model_copy(
+            update={
+                "metrics": p.metrics.model_copy(
+                    update={"blocks_trimmed_budget": max(0, prev_len - len(p.blocks))}
+                )
+            }
+        )
+        for p, prev_len in zip(cur, before_counts, strict=True)
+    ]
 
 
 def summarize_blind_spot_hints(
@@ -467,9 +371,10 @@ def summarize_blind_spot_hints(
     max_items: int = 12,
     max_blocks_per_pkt: int = 8,
 ) -> list[dict[str, Any]]:
-    """Build compact PII-safe blind-spot hints for `build_post_pin_projection_digest`."""
+    """Build compact PII-safe hints (blind spots prioritized, reserving slots for clean tables)."""
     kind_rank = {"wide_table": 0, "coded_column": 1, "competing_bks": 2, "fk_less_table": 3}
     hints: list[dict[str, Any]] = []
+    clean_fallback: list[dict[str, Any]] = []
     for pkt in packets:
         ranked = [
             bs
@@ -496,6 +401,18 @@ def summarize_blind_spot_hints(
             }
             for b in pkt.blocks[:max_blocks_per_pkt]
         ]
+        if not ordered:
+            if block_dicts:
+                clean_fallback.append(
+                    {
+                        "cluster_id": pkt.cluster_id,
+                        "kind": "clean_table_context",
+                        "table_id": pkt.cluster_id,
+                        "col_names": [],
+                        "matched_blocks": block_dicts[:2],
+                    }
+                )
+            continue
         compact_refs = [
             {"doc_id": bd["doc_id"], "page_number": bd["page_number"], "block_id": bd["block_id"]}
             for bd in block_dicts[:2]
@@ -512,6 +429,8 @@ def summarize_blind_spot_hints(
             )
             if len(hints) >= max_items:
                 return hints
+    if len(hints) < max_items and clean_fallback:
+        hints.extend(clean_fallback[: max_items - len(hints)])
     return hints
 
 
@@ -537,6 +456,10 @@ def retrieve_trimmed_enrichment_packets(
     seen_block_keys: set[tuple[str, int, str]] | None = None,
     cache: MutableMapping[DocBlockIndexCacheKey, DocumentBlockIndex] | None = None,
     max_bytes: int = ENRICHMENT_PACKET_MAX_BYTES,
+    cross_cutting_out: list[RetrievedDocumentBlock] | None = None,
+    domain_expansions: Mapping[str, Sequence[str]] | None = None,
+    extra_query_terms: Sequence[str] = (),
+    extra_expand_fn: ExpandQueryFn | None = None,
 ) -> tuple[list[StructuredEnrichmentPacket], EnrichmentRetrievalMetrics, DocumentBlockIndex]:
     """Build/cache DocumentBlockIndex and retrieve <= max_bytes trimmed enrichment packets."""
     idx = get_or_build_doc_block_index(enr_inputs, cache=cache)
@@ -552,9 +475,55 @@ def retrieve_trimmed_enrichment_packets(
         table_ids=table_ids,
     )
     raw_pkts = [
-        retrieve_for_cluster(idx, inv, seen_block_keys=seen_block_keys) for inv in inventories
+        retrieve_for_cluster(
+            idx,
+            inv,
+            seen_block_keys=seen_block_keys,
+            domain_expansions=domain_expansions,
+            extra_query_terms=extra_query_terms,
+            extra_expand_fn=extra_expand_fn,
+        )
+        for inv in inventories
     ]
     trimmed = trim_enrichment_packets_to_budget(raw_pkts, max_bytes=max_bytes)
+
+    key_clusters: dict[tuple[str, int, str], set[str]] = {}
+    best_blocks: dict[tuple[str, int, str], RetrievedDocumentBlock] = {}
+    for pkt in trimmed:
+        for blk in pkt.blocks:
+            bkey = (blk.doc_id, blk.page_number, blk.block_id)
+            key_clusters.setdefault(bkey, set()).add(pkt.cluster_id)
+            prev = best_blocks.get(bkey)
+            if prev is None or blk.score > prev.score:
+                best_blocks[bkey] = blk
+    cc_keys = {
+        bkey
+        for bkey, cids in key_clusters.items()
+        if len(cids) >= 2 or best_blocks[bkey].pool_source == "cross_cutting_policy"
+    }
+    if cc_keys:
+        if cross_cutting_out is not None:
+            existing_cc = {(b.doc_id, b.page_number, b.block_id) for b in cross_cutting_out}
+            for bkey in sorted(
+                cc_keys,
+                key=lambda k: (-best_blocks[k].score, k[0], k[1], k[2]),
+            ):
+                if bkey not in existing_cc:
+                    cross_cutting_out.append(best_blocks[bkey])
+                    existing_cc.add(bkey)
+        trimmed = [
+            pkt.model_copy(
+                update={
+                    "cross_cutting_block_ids": [
+                        b.block_id
+                        for b in pkt.blocks
+                        if (b.doc_id, b.page_number, b.block_id) in cc_keys
+                    ]
+                }
+            )
+            for pkt in trimmed
+        ]
+
     return trimmed, aggregate_retrieval_metrics(trimmed, index=idx), idx
 
 

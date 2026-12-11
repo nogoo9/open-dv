@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import sqlite3
 from datetime import UTC, datetime
 from typing import Any, Final, cast
@@ -13,6 +14,10 @@ from opendv.project._os.proc_fs import ProcessLiveness, probe_process_liveness
 
 RUN_EVENTS_MAX_ROWS: Final[int] = 10_000
 RUN_EVENTS_PRUNE_INTERVAL: Final[int] = 100
+DOC_SCAN_POOL_KEEP_LIMIT: Final[int] = 10
+_ACTIVE_RUN_STATUSES: Final[frozenset[str]] = frozenset(
+    {"RUNNING", "HOLD_CHECKPOINTED", "QUEUED"}
+)
 
 
 def row_to_lease(row: sqlite3.Row) -> LeaseRecord:
@@ -274,3 +279,91 @@ def upsert_draft_preview_tx(
         """,
         (project_id, run_id, payload_json, updated_at),
     )
+
+
+def prune_document_scan_pools_tx(
+    conn: sqlite3.Connection,
+    project_id: str,
+    *,
+    keep_limit: int = DOC_SCAN_POOL_KEEP_LIMIT,
+) -> int:
+    """Prune old document_scan_pool rows past keep_limit while sparing active runs."""
+    pool_rows = conn.execute(
+        """
+        SELECT run_id, seq, updated_at
+        FROM run_state_records
+        WHERE project_id = ? AND record_kind = 'document_scan_pool'
+        ORDER BY updated_at DESC, run_id DESC, seq DESC
+        """,
+        (project_id,),
+    ).fetchall()
+    if len(pool_rows) <= keep_limit:
+        return 0
+
+    latest_runs = conn.execute(
+        """
+        SELECT r.run_id, r.payload_json
+        FROM run_state_records r
+        JOIN (
+            SELECT run_id, MAX(seq) AS max_seq
+            FROM run_state_records
+            WHERE project_id = ? AND record_kind = 'run_state'
+            GROUP BY run_id
+        ) latest ON r.run_id = latest.run_id AND r.seq = latest.max_seq
+        WHERE r.project_id = ? AND r.record_kind = 'run_state'
+        """,
+        (project_id, project_id),
+    ).fetchall()
+    active_run_ids: set[str] = set()
+    for row in latest_runs:
+        try:
+            payload = json.loads(str(row["payload_json"]))
+        except ValueError:
+            continue
+        if isinstance(payload, dict) and payload.get("status") in _ACTIVE_RUN_STATUSES:
+            active_run_ids.add(str(row["run_id"]))
+
+    deleted = 0
+    for row in pool_rows[keep_limit:]:
+        rid = str(row["run_id"])
+        if rid in active_run_ids:
+            continue
+        conn.execute(
+            """
+            DELETE FROM run_state_records
+            WHERE project_id = ? AND run_id = ? AND record_kind = 'document_scan_pool' AND seq = ?
+            """,
+            (project_id, rid, int(row["seq"])),
+        )
+        deleted += 1
+    return deleted
+
+
+def upsert_run_state_tx(
+    conn: sqlite3.Connection,
+    project_id: str,
+    record: RunStateRecord,
+) -> None:
+    """Upsert RunStateRecord and prune old inactive document_scan_pool rows when applicable."""
+    conn.execute(
+        """
+        INSERT INTO run_state_records (
+            project_id, run_id, record_kind, seq, attempt_id, payload_json, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(project_id, run_id, record_kind, seq) DO UPDATE SET
+            attempt_id = excluded.attempt_id,
+            payload_json = excluded.payload_json,
+            updated_at = excluded.updated_at
+        """,
+        (
+            project_id,
+            record.run_id,
+            record.record_kind,
+            record.seq,
+            record.attempt_id,
+            record.payload_json,
+            record.updated_at,
+        ),
+    )
+    if record.record_kind == "document_scan_pool":
+        prune_document_scan_pools_tx(conn, project_id)

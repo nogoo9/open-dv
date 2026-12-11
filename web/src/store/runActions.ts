@@ -220,6 +220,15 @@ export function createRunHelpers<S extends RunSlice>(acc: StoreAccessor<S>) {
 		verifyAc = null;
 	};
 
+	const fetchGuided = (pid: string, rid: string, sig?: AbortSignal) => {
+		void api
+			.getGuidedView(pid, rid, sig)
+			.then((gv) => {
+				if (!sig?.aborted) acc.set({ guidedView: gv } as Partial<S>);
+			})
+			.catch(() => undefined);
+	};
+
 	const refreshStep6PostFinish = (pid: string, runId: string) => {
 		void Promise.all([
 			api.getProject(pid),
@@ -241,14 +250,15 @@ export function createRunHelpers<S extends RunSlice>(acc: StoreAccessor<S>) {
 			.catch(() => undefined);
 	};
 
-	const refreshStep4PostFinish = (pid: string) => {
+	const refreshStep4PostFinish = (pid: string, runId: string) => {
 		void Promise.all([
 			api.getProject(pid),
 			api.getOntologyGlossary(pid).catch(() => null),
 			api.getOntologyBundle(pid).catch(() => null),
 			api.getVaultStatus(pid).catch(() => null),
+			api.getGuidedView(pid, runId).catch(() => null),
 		])
-			.then(([p, gl, ob, vs]) =>
+			.then(([p, gl, ob, vs, gv]) =>
 				acc.set(
 					(cur) =>
 						({
@@ -257,6 +267,7 @@ export function createRunHelpers<S extends RunSlice>(acc: StoreAccessor<S>) {
 							ontologyBundle: ob ?? cur.ontologyBundle,
 							vaultStatus: vs ?? cur.vaultStatus,
 							latestFreshness: vs?.freshness ?? cur.latestFreshness,
+							guidedView: gv ?? cur.guidedView,
 							visibilityRefreshTick: cur.visibilityRefreshTick + 1,
 						}) as Partial<S>,
 				),
@@ -380,20 +391,14 @@ export function createRunHelpers<S extends RunSlice>(acc: StoreAccessor<S>) {
 									st.status === "UNCERTIFIED_DRAFT" ||
 									st.status === "COMPLETED")
 							) {
-								void api
-									.getGuidedView(pid, runId, ac.signal)
-									.then((gv) => {
-										if (!ac.signal.aborted)
-											acc.set({ guidedView: gv } as Partial<S>);
-									})
-									.catch(() => undefined);
+								fetchGuided(pid, runId, ac.signal);
 							}
 							if (st.status === "COMPLETED") {
 								if (step === "step6") {
 									refreshStep6PostFinish(pid, runId);
 								} else {
 									clearExplorerDebounce();
-									refreshStep4PostFinish(pid);
+									refreshStep4PostFinish(pid, runId);
 								}
 							} else if (
 								step === "step4" &&
@@ -401,17 +406,13 @@ export function createRunHelpers<S extends RunSlice>(acc: StoreAccessor<S>) {
 							) {
 								clearExplorerDebounce();
 								void acc.get().refreshGlossary(pid);
+								fetchGuided(pid, runId, ac.signal);
 								acc.get().bumpVisibilityRefresh();
 							}
 						})
 						.catch(() => undefined);
 				} else if (step === "step6" && needsGuidedView && !ac.signal.aborted) {
-					void api
-						.getGuidedView(pid, runId, ac.signal)
-						.then((gv) => {
-							if (!ac.signal.aborted) acc.set({ guidedView: gv } as Partial<S>);
-						})
-						.catch(() => undefined);
+					fetchGuided(pid, runId, ac.signal);
 				}
 			},
 			onReconciledState: (st) => {
@@ -421,18 +422,14 @@ export function createRunHelpers<S extends RunSlice>(acc: StoreAccessor<S>) {
 					(st.status === "HOLD_CHECKPOINTED" ||
 						st.status === "UNCERTIFIED_DRAFT")
 				) {
-					void api
-						.getGuidedView(pid, runId, ac.signal)
-						.then((gv) => {
-							if (!ac.signal.aborted) acc.set({ guidedView: gv } as Partial<S>);
-						})
-						.catch(() => undefined);
+					fetchGuided(pid, runId, ac.signal);
 				} else if (
 					step === "step4" &&
 					(st.status === "HOLD_CHECKPOINTED" || st.status === "COMPLETED")
 				) {
 					clearExplorerDebounce();
 					void acc.get().refreshGlossary(pid);
+					fetchGuided(pid, runId, ac.signal);
 					acc.get().bumpVisibilityRefresh();
 				}
 			},
@@ -472,11 +469,13 @@ export function createRunHelpers<S extends RunSlice>(acc: StoreAccessor<S>) {
 					acc.set({ failedVerifyWaveId: null } as Partial<S>);
 					refreshStep6PostFinish(pid, runId);
 				} else {
-					void api
-						.getGuidedView(pid, runId)
-						.then((gv) => acc.set({ guidedView: gv } as Partial<S>))
-						.catch(() => undefined);
+					fetchGuided(pid, runId);
 				}
+			} else if (
+				resp.status === "COMPLETED" ||
+				resp.status === "HOLD_CHECKPOINTED"
+			) {
+				fetchGuided(pid, runId);
 			}
 		} else if (acc.get().sseActiveRunId !== runId) {
 			void startRunSse(pid, runId, step, {
@@ -534,19 +533,18 @@ export function createRunHelpers<S extends RunSlice>(acc: StoreAccessor<S>) {
 				initialLastSeq: 0,
 			});
 		}
-		if (
+		const step6Guided =
 			step6Run &&
 			(step6Run.status === "HOLD_CHECKPOINTED" ||
-				step6Run.status === "UNCERTIFIED_DRAFT")
+				step6Run.status === "UNCERTIFIED_DRAFT");
+		if (step6Guided && step6Run) {
+			fetchGuided(pid, step6Run.run_id);
+		} else if (
+			step4Run &&
+			(step4Run.status === "HOLD_CHECKPOINTED" ||
+				step4Run.status === "COMPLETED")
 		) {
-			void api
-				.getGuidedView(pid, step6Run.run_id)
-				.then((gv) => {
-					if (acc.get().activeStep6Run?.run_id === step6Run.run_id) {
-						acc.set({ guidedView: gv } as Partial<S>);
-					}
-				})
-				.catch(() => undefined);
+			fetchGuided(pid, step4Run.run_id);
 		}
 	};
 
