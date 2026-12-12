@@ -30,6 +30,7 @@ from opendv.verifier._l1_shard_triage import (
     build_entity_shard_provenance_map,
     inject_unresolved_triage,
     merge_draft_shards,
+    validate_frozen_shared_hub_keys,
 )
 from opendv.verifier.ports import BucketAExecutionResult
 
@@ -183,4 +184,5 @@ __all__ = [
     "merge_draft_shards",
     "promote_draft_to_certified",
     "run_l1_codemods",
+    "validate_frozen_shared_hub_keys",
 ]

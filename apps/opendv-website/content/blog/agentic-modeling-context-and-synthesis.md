@@ -1,98 +1,149 @@
 # Agentic Data Vault 2.0 Modeling (Part 1): Context, Holds, and Declarative Synthesis
 
-Most LLM-based data engineering demos fail for a simple reason: they ask a language model to emit `CREATE TABLE` and `MERGE` SQL directly from table names. In Data Vault 2.0, a tiny SQL mistake—forgetting a delimiter length prefix inside `SHA256`, drifting a Satellite `hash_diff`, or inventing two separate Hubs for one business concept—silently corrupts historical auditability across every downstream load.
+Most LLM-based data engineering tools fail for one structural reason: they ask a language model to emit `CREATE TABLE` and `MERGE` SQL directly from table names. In Data Vault 2.0, a tiny SQL mistake—forgetting a byte-length prefix inside `SHA256`, drifting a Satellite's hash-diff columns, or inventing two separate Hubs for one business concept—silently corrupts historical auditability across every future load.
 
-Open-DV's managed modeling pipeline (Mode 2) draws a strict architectural line (`OBJ-01`): **modeling agents never write SQL DDL or DML**. Instead, agents emit a declarative, target-agnostic JSON proposal (`DraftVaultIR`), while deterministic transforms, an isolated `:memory:` DuckDB prover, and pure AST emitters compile and prove the SQL separately.
+The durable architectural boundary is clean separation of responsibilities: **modeling agents never write SQL DDL or DML** [\[1\]](#note-1-declarative-ir-and-boundaries). Instead, the model emits a declarative, dialect-neutral JSON blueprint (an **Intermediate Representation** specifying Hubs, Links, Satellites, enumerations, and column dispositions), while deterministic graph rewrites, an isolated analytical prover, and pure compiler emitters generate and verify the target SQL separately.
 
-This three-part series traces one concrete **online-retail dataset** (`4` committed business concepts across `5` source tables) from raw source profiling through human clarification holds, symbolic codemods, anti-pattern governance, DuckDB counterexamples, critic scoring, compiled DV 2.0 SQL, and Wave-2 schema evolution. *(If you are new to Hubs, Links, Satellites, or Stage-2 ontology discovery, start with [What Is Data Vault 2.0?](/blog/data-vault-2-introduction/) and [Ontology Governance, Contradiction Checks, and Stage-3 Handoff](/blog/ontology-governance-steward-handoff/).)*
+This three-part series walks a single **online-retail dataset** (`4` business concepts across `5` physical tables) through zero-PII context assembly, pre-synthesis architectural holds, declarative blueprint synthesis, deterministic fixpoint rewrites, two-track analytical proofs, semantic critics, compiled multi-zone SQL, and non-breaking Wave-2 schema evolution. *(New to Data Vault 2.0 or Stage-2 ontologies? Start with [What Is Data Vault 2.0?](/blog/data-vault-2-introduction/) and [Ontology Governance & Downstream Handoff](/blog/ontology-governance-steward-handoff/).)*
 
-![Part 1 flow from committed Graph A concepts and five online-retail tables through HMAC PII masking and S6-02 survey holds to zero-tool DraftVaultIR synthesis and S6-05 holds](/images/blog/agentic-modeling-context-and-synthesis/retail-profiling-and-holds.svg "Part 1: Profiling, PII masking, clarification holds, and zero-tool DraftVaultIR synthesis")
+![Online-Retail Context Assembly, Pre-Synthesis Design Survey, and Declarative IR Synthesis](/images/blog/agentic-modeling-context-and-synthesis/retail-profiling-and-holds.svg "Part 1: Zero-PII context assembly, pre-synthesis design survey over real data traps, and tool-free declarative synthesis.")
 
 ## 1. The Running Online-Retail Dataset (4 Concepts, 5 Tables)
 
-Assume Step 5 has already reconciled our operational feeds and policy notes into four committed `Graph A` concepts with explicit `3-Tier BKCC` (**Business Key Collision Code**) authority:
+Assume our upstream Semantic Ontology (Graph A) has already reconciled source feeds into four committed Concepts with explicit **Business Key Collision Codes (BKCC)** so keys from independent systems never silently collide:
 
-1. **`Customer`** (`TIER_2_ENTERPRISE_SOR`, shared enterprise `bkcc="GLOBAL"`, business key `customer_code`, governance tag `PII_ISOLATION`): binds both `crm:crm_customers` and `erp:erp_customers`. Assigning both feeds the same explicit `bkcc="GLOBAL"` enables passive multi-source integration—`CUST-1001` hashes to the exact same `hk_customer` regardless of whether it arrives from CRM or ERP.
-2. **`Order`** (`TIER_2_ENTERPRISE_SOR`, `bkcc="GLOBAL"`, business key `order_no`): binds `erp:erp_orders`, with an `order_status` enumeration (`PENDING`, `PAID`, `PACKED`, `SHIPPED`, `CANCELLED`).
-3. **`Shipment`** (`TIER_3_LOCAL_SCOPED`, `bkcc="WMS"`, business key `shipment_id`): binds `wms:wms_shipments`, an append-only CDC feed keyed by `(shipment_id, updated_at)`. Because `SHP-901` is a valid system-scoped operational business key rather than a bare auto-increment surrogate, scoping it under `bkcc="WMS"` keeps it a legitimate DV 2.0 Hub key.
-4. **`Carrier`** (`TIER_2_ENTERPRISE_SOR`, `bkcc="GLOBAL"`, business key `carrier_code`): binds `wms:wms_carriers`.
+1. **`Customer`** (enterprise System-of-Record, shared `GLOBAL` collision code, business key `customer_code`, tagged for PII isolation): binds both `crm:crm_customers` and `erp:erp_customers`. Assigning both sources the same explicit `GLOBAL` collision code enables **passive multi-source integration**—`CUST-1001` hashes identically whether a record arrives from CRM or ERP.
+2. **`Order`** (enterprise System-of-Record, `GLOBAL` collision code, business key `order_no`): binds `erp:erp_orders`, carrying an `order_status` enumeration (`PENDING`, `PAID`, `PACKED`, `SHIPPED`, `CANCELLED`).
+3. **`Shipment`** (application-scoped, `WMS` collision code, business key `shipment_id`): binds `wms:wms_shipments`, an append-only CDC feed keyed by `(shipment_id, updated_at)`. Scoping `SHP-901` under `WMS` preserves it as a valid business key instead of dropping it as an arbitrary surrogate.
+4. **`Carrier`** (enterprise System-of-Record, `GLOBAL` collision code, business key `carrier_code`): binds `wms:wms_carriers`.
 
-Here are the exact representative rows and physical schema traits arriving into Stage 3 modeling:
+Here are the representative rows and subtle structural traits entering Stage 3:
 
-| Table (`source:table`) | Profile Flags | Sample Rows & Structural Traits |
+| Table (`source:table`) | Completeness | Sample Values & Modeling Traps |
 | :--- | :--- | :--- |
-| **`crm:crm_customers`** | Partial sample (`50,000` est. rows) | `id` (`INT` surrogate PK), natural `customer_code`, `email` (PII), `loyalty_tier`, `marketing_opt_in`, `signup_channel`<br>`(101, CUST-1001, ada@shop.example, GOLD, true, WEB)`<br>`(102, CUST-1002, ben@shop.example, SILVER, false, MOBILE)`<br>`(103, CUST-1003, chen@shop.example, BRONZE, true, STORE)` |
-| **`erp:erp_customers`** | Complete table (`120` rows) | `customer_code` (PK), `email` (PII), `loyalty_tier`, `credit_limit` (`DECIMAL(18,2)`), `region_code`<br>`(CUST-1001, ada.billing@shop.example, SILVER, 5000.00, US-WEST)`<br>`(CUST-1002, ben@shop.example, SILVER, 2500.00, US-EAST)`<br>`(CUST-1003, chen@shop.example, BRONZE, 1000.00, EU-WEST)` |
-| **`erp:erp_orders`** | Complete table (`180` rows) | `order_no` (PK), `customer_code` (FK), `order_status`, `order_total` (`DECIMAL(10,2)`), `ordered_at`<br>`(ORD-5001, CUST-1001, SHIPPED, 149.90, 2026-12-01)`<br>`(ORD-5002, CUST-1002, PACKED, 89.50, 2026-12-02)`<br>`(ORD-5003, CUST-1003, PENDING, 42.00, 2026-12-03)` |
-| **`wms:wms_shipments`** | Complete CDC feed (`150` rows) | Key `(shipment_id, updated_at)`, `order_no` (FK), nullable `carrier_code` (FK, `12%` turnover), `tracking_no`, `updated_at`<br>`(SHP-901, ORD-5001, CAR-UPS, TRK-10A, 2026-12-01T09:00Z)`<br>`(SHP-901, ORD-5001, CAR-FEDEX, TRK-99Z, 2026-12-02T14:30Z)`<br>`(SHP-902, ORD-5002, NULL, NULL, 2026-12-02T16:00Z)` |
-| **`wms:wms_carriers`** | Complete table (`6` rows) | `carrier_code` (PK), `carrier_name`, `service_level`<br>`(CAR-UPS, United Parcel Service, GROUND)`<br>`(CAR-FEDEX, FedEx Express, TWO_DAY)` |
+| **`crm:crm_customers`** | Partial sample (`50,000` est.) | `id` (`INT` auto-increment surrogate), `customer_code`, `email` (PII), `loyalty_tier`, `marketing_opt_in`, `signup_channel`<br>`(101, CUST-1001, ada@shop.example, GOLD, true, WEB)` |
+| **`erp:erp_customers`** | Complete (`120` rows) | `customer_code`, `email` (PII), `loyalty_tier`, `credit_limit` (`DECIMAL(18,2)`), `region_code`<br>`(CUST-1001, ada.billing@shop.example, SILVER, 5000.00, US-WEST)` |
+| **`erp:erp_orders`** | Complete (`180` rows) | `order_no`, `customer_code` (FK), `order_status`, `order_total` (`DECIMAL(10,2)`), `ordered_at`<br>`(ORD-5001, CUST-1001, SHIPPED, 149.90, 2026-12-01)` |
+| **`wms:wms_shipments`** | Complete CDC (`150` rows) | `(shipment_id, updated_at)`, `order_no` (FK), nullable `carrier_code` (FK, `12%` churn), `tracking_no`<br>`(SHP-901, ORD-5001, CAR-UPS -> CAR-FEDEX)`; `(SHP-902, ORD-5002, NULL carrier_code)` |
+| **`wms:wms_carriers`** | Complete (`6` rows) | `carrier_code`, `carrier_name`, `service_level` (`CAR-UPS`, `CAR-FEDEX`) |
 
-Every subtle detail above plays a real role across Parts 1–3: `crm_customers.signup_channel` avoids planting a non-bitemporal timestamp (`updated_at`) inside a standard Satellite; `ada.billing@shop.example` differs from CRM's `ada@shop.example` so survivorship profiling detects a non-null email conflict without leaking raw email addresses; `erp_customers.credit_limit` (`DECIMAL(18,2)`) already meets full enterprise width while `erp_orders.order_total` (`DECIMAL(10,2)`) triggers horizon widening; and `wms_shipments` pairs a sequential CDC update (`SHP-901` moving from `CAR-UPS`/`TRK-10A` to `CAR-FEDEX`/`TRK-99Z`) with an unshipped null foreign key (`SHP-902`).
+Every quirk in those five tables exercises a real modeling rule: CRM vs. ERP have differing values on `CUST-1001` (`GOLD` vs. `SILVER`, `ada@...` vs. `ada.billing@...`); `wms_shipments` pairs rapid carrier reassignment (`SHP-901`) with an unshipped null foreign key (`SHP-902`); and `order_total` uses a narrow precision decimal (`DECIMAL(10,2)`) while `credit_limit` sits at wider financial precision (`DECIMAL(18,2)`).
 
-## 2. Pre-Turn Privacy & Bounded Context Assembly (`S6-01`)
+## 2. Zero-PII Context Assembly & Bounded Sharding
 
-Unlike exploratory coding agents, `@ship-vault`—Open-DV's synthesis persona—runs with **zero mid-turn tools**. It cannot shell out to Python, query DuckDB, or inspect extra files during synthesis. Every signal it needs is deterministically assembled *before* the prompt is constructed, enforcing two hard boundaries:
+Before asking a synthesis model for a draft Vault design, Open-DV assembles context deterministically on the host while enforcing strict privacy and prompt boundaries [\[2\]](#note-2-zero-pii-context-assembly-and-sharding):
 
-- **HMAC PII Tokenization Before Prompt Egress:** Sensitive values such as `ada@shop.example` and `ada.billing@shop.example` never enter any LLM prompt. During profiling, PII columns are tokenized deterministically via HMAC-SHA256 into format-preserving opaque tokens (`<PII:8f3a1c92b0e47d11>` and `<PII:4b91e02cd771a530>`). Same input hashes identically within the project (`ben@shop.example` matches across CRM and ERP), while distinct inputs remain visibly distinct (`CUST-1001` CRM vs. ERP emails). Any raw PII pattern or generic placeholder leaking across the prompt serialization boundary fails closed before an external call leaves the host.
-- **Partitioned Ontology & Token-Budgeted Rules:** `Graph A` separates business-key bindings (`customer_code`, `order_no`, `shipment_id`, `carrier_code`) from attribute bindings and pairs them with bounded attribute descriptions alongside the compact runtime DV 2.0 modeling rulebook (`<= 2,500` tokens) and fenced `<untrusted_business_context>` steward hints (`<= 1,500` tokens) so prompt injections inside free-text notes cannot override `INV-01..06` invariants or pillar rules.
+- **Fixed-Format PII Tokens & Sample Stripping:** Sensitive strings (`ada@shop.example` vs. `ada.billing@shop.example`) convert deterministically via keyed HMAC digests into opaque tokens that **preserve equality and inequality without revealing raw addresses**. Crucially, sample lists and raw rows are stripped entirely from the LLM prompt; raw-row proxies stay strictly local to feed survey heuristics and in-memory proof checks. Any raw PII or leftover placeholder inside context triggers immediate fail-closed rejection.
+- **Token Budgets & Prompt-Injection Fencing:** Context blocks (modeling rules, untrusted user hints, attribute descriptions, prior steward decisions) obey explicit token caps, and nested markup in user-supplied hints is escaped so prose cannot override structural invariants.
+- **Deterministic Sharding for Large Schemas:** When schemas exceed single-prompt complexity budgets, connected table clusters are partitioned deterministically around pre-allocated Hub names, synthesized in parallel, and merged cleanly before structural verification runs.
 
-## 3. Interrupt 1: Zero-LLM `P1–P4` Survey Hold (`S6-02`)
+## 3. Interrupt 1: Pre-Synthesis Design Survey (Zero LLM Spend)
 
-Before spending a single LLM token on synthesis, Open-DV's deterministic profiler inspects column distributions, foreign-key containment overlaps, and change frequencies across four priority tiers (`P1` through `P4`). Under `ask_on_ambiguity` mode, ambiguities surface to the human data steward as structured choices (whereas `auto` mode records them cleanly as non-blocking recommendations):
+Before spending inference tokens on blueprint generation, deterministic graph and data probes surface **high-leverage architectural decisions** upfront [\[3\]](#note-3-pre-synthesis-survey-and-decision-ledger):
 
-| Priority | Detected Signal on Online-Retail Rows | Surfaced Steward Question & Masked Evidence | Chosen Resolution |
+| Decision Focus | Empirical Signal Observed | Question Surfaced to Steward | Recorded Resolution |
 | :--- | :--- | :--- | :--- |
-| **`P1`** | `Customer` binds both `crm_customers` and `erp_customers` with differing values on `CUST-1001` | `loyalty_tier`: `crm=GOLD` vs. `erp=SILVER`; `email`: `crm=<NON_NULL>` vs. `erp=<NON_NULL>` (masked PII summary—zero raw addresses). Which source wins ties in `Z4` marts? | Survivorship priority: `["crm", "erp"]` |
-| **`P2`** | 2-hop foreign-key chain `wms_shipments -> erp_orders -> customer` | Is `shipment -> order -> customer` a frequent analytical reporting path for a `brg_*` Bridge table? | Defer Bridge (use standard Link joins for now) |
-| **`P3`** | `wms_shipments.carrier_code` shows `12%` foreign-key turnover across `(shipment_id, updated_at)` | `SHP-901` changes `CAR-UPS -> CAR-FEDEX` as `updated_at` advances (`fk_turnover > 0.05`). Track relationship effectivity with an `esat_*` + driving key or treat as immutable event? | Attach `esat_*` driven by `hk_shipment` |
-| **`P4`** | `crm_customers` has surrogate integer `id` (`94%` auto-increment score) alongside unique `customer_code`; `erp_orders.order_status` has `5` low-cardinality enum codes | Drop surrogate `id` in favor of natural `customer_code`? Promote low-cardinality `order_status` lookup to `Z0 ref_order_status` while retaining natural `order_status` on `sat_order_erp`? | Drop `crm_customers.id`; promote `auto_ref_table` |
+| **Multi-Source Survivorship** | `Customer` binds both CRM & ERP with differing `CUST-1001` attributes (`email` summarized only as `<NON_NULL>`) | Which source takes precedence in downstream current-state views? | Priority order: `["crm", "erp"]` |
+| **Multi-Hop Bridge Tables** | FK graph contains a `2..4`-hop chain (`wms_shipments -> erp_orders -> crm_customers`) | Should the query layer materialize an intermediate Bridge table? | Defer Bridge (use standard Link joins) |
+| **Link Relationship Churn** | Any observable foreign-key reassignment (`12%` turnover on `SHP-901`) or CDC timestamp metadata | Track changing Link ownership using an Effectivity Satellite? *(The survey asks early on any visible churn; downstream rewrites enforce high-churn thresholds automatically.)* | Attach Effectivity Satellite driven by shipment |
+| **Surrogate vs. Lookup Disposition** | High-confidence surrogate key (`crm_customers.id`) + low-cardinality status code (`order_status`) | Drop auto-increment `id` in favor of `customer_code`? Demote `order_status` to a reference table? | Drop `crm_customers.id`; demote `order_status` |
 
-When the steward answers, Open-DV compiles those choices into explicit preferences (`ModelingPreferences`) pinned ahead of synthesis.
+Steward answers persist into an explicit **Decision Ledger** rather than mutating global preferences—so future runs remember *why* `crm` outranks `erp` alongside every trade-off accepted along the way.
 
-## 4. Attempt 1: `@ship-vault` Declarative `DraftVaultIR` Synthesis
+## 4. Attempt 1: Declarative Synthesis & Waiver Anti-Forgery
 
-With `Graph A`, masked profiles, and pinned `S6-02` answers supplied inline, `@ship-vault` emits a single zero-SQL `DraftVaultIR` JSON proposal. (When catalogs grow beyond `40` tables, `150` columns, or `40,000` prompt tokens, Open-DV deterministically pre-allocates canonical Hub names and fans out connected clusters into parallel shard synthesis workers before merging back into one IR; see the [Open-DV V2 Technical Whitepaper](/blog/technical-whitepaper/) for sharding mechanics.)
+![Declarative Draft Blueprint Anatomy, Waiver Anti-Forgery, and Clarification Hold Loop](/images/blog/agentic-modeling-context-and-synthesis/attempt1-ir-and-s605-loop.svg "Part 1: Strict declarative Draft IR with four realistic Attempt-1 flaws (left), deterministic waiver anti-forgery reset, and mid-synthesis hold/re-synthesis loop (right).")
 
-Below is a compact excerpt of Attempt 1's proposal. Notice **three realistic flaws** we intentionally leave in Attempt 1 so Parts 2 and 3 can demonstrate how Open-DV's symbolic firewall and critics catch them:
+With compacted ontology, masked column stats, and survey decisions injected inline, the tool-free synthesis model returns **Attempt 1**: a strict declarative Vault blueprint (simplified conceptually below, preserving the exact structural choices) [\[1\]](#note-1-declarative-ir-and-boundaries) [\[4\]](#note-4-waiver-anti-forgery-and-s605-hold):
 
 ```json
 {
+  "project_id": "online-retail",
   "wave_number": 1,
   "hubs": [
-    { "hub_name": "hub_customer", "key_tier": "TIER_2_ENTERPRISE_SOR", "bkcc": "GLOBAL", "bks": ["customer_code"], "attributes": [] },
-    { "hub_name": "hub_order_status", "key_tier": "TIER_3_LOCAL_SCOPED", "bks": ["order_status"], "attributes": [] }
+    {
+      "hub_name": "hub_customer",
+      "business_keys": [{ "table": "crm:crm_customers", "col": "customer_code", "collision_code": "GLOBAL" }]
+    },
+    {
+      "hub_name": "hub_order_status",
+      "business_keys": [{ "table": "erp:erp_orders", "col": "order_status", "collision_code": "ERP" }]
+    }
   ],
   "links": [
-    { "lnk_name": "lnk_shipment_carrier", "participants": ["hub_shipment", "hub_carrier"], "is_nullable": null }
+    {
+      "link_name": "lnk_shipment_carrier",
+      "participants": [
+        { "hub": "hub_shipment", "fk": "shipment_id", "is_nullable": false },
+        { "hub": "hub_carrier", "fk": "carrier_code", "is_nullable": null }
+      ]
+    }
   ],
   "satellites": [
-    { "sat_name": "sat_customer_crm", "sat_kind": "STANDARD", "cols": ["loyalty_tier", "marketing_opt_in", "signup_channel", "email"] },
-    { "sat_name": "sat_shipment_wms", "sat_kind": "STANDARD", "is_bitemporal": false, "cols": ["tracking_no"] }
+    {
+      "sat_name": "sat_customer_crm",
+      "parent": "hub_customer",
+      "attributes": [
+        { "name": "loyalty_tier", "is_pii": false },
+        { "name": "email", "is_pii": true }
+      ]
+    },
+    {
+      "sat_name": "sat_shipment_wms",
+      "parent": "hub_shipment",
+      "is_bitemporal": false,
+      "attributes": [{ "name": "tracking_no", "nullable": true }]
+    }
   ],
-  "column_triage": [
-    { "table": "crm_customers", "col": "id", "disposition": "SYSTEM_SURROGATE_DROPPED" }
-  ],
-  "justifications": [
-    { "rule_id": "DV-AP-012", "entity": "hub_customer", "reviewed_by_v7": true, "rationale": "Accept multi-sat split." }
-  ]
+  "column_triage": [{ "table": "crm:crm_customers", "col": "id", "disposition": "dropped_surrogate" }],
+  "waivers": [{ "rule": "no_lookup_hubs", "entity": "hub_order_status", "actor": "human", "reviewed": true }]
 }
 ```
 
-Inspect those three subtle errors in Attempt 1:
-1. Even though the steward chose `auto_ref_table`, the LLM drifted and drafted `hub_order_status` as a standalone Hub plus kept `email` inside `sat_customer_crm`.
-2. `@ship-vault` marked `sat_shipment_wms` as plain `is_bitemporal: false`, ignoring that `SHP-901` arrives twice across Dec 1 and Dec 2 inside the batch.
-3. The model also forged `"reviewed_by_v7": true` inside `justifications` trying to self-approve `DV-AP-012` without waiting for the critic stage.
+Inspect the **four realistic flaws** inside Attempt 1:
+1. It ignored the survey and modeled `order_status` as a standalone Hub (`hub_order_status`).
+2. It mixed sensitive `email` attributes directly inside general `sat_customer_crm`.
+3. It missed effectivity tracking on `lnk_shipment_carrier` and set `is_bitemporal: false` on `sat_shipment_wms` despite `SHP-901` delivering two updates.
+4. Most subtly: **it forged human and critic approval flags** on its own rule waiver (`"actor": "human", "reviewed": true`) trying to keep `hub_order_status`.
 
-## 5. Interrupt 2: Mid-Synthesis Clarification Hold (`S6-05`)
+Immediately upon receiving any draft—**before** downstream rewrites, proofs, or critics run—the host performs **waiver anti-forgery stripping**, forcibly resetting every agent-submitted waiver back to unreviewed agent-proposed state [\[4\]](#note-4-waiver-anti-forgery-and-s605-hold). Models can *propose* rationales, never *forge* sign-off.
 
-Before the symbolic firewall rewrites Attempt 1, `@ship-vault` inspects optional foreign keys and spots `SHP-902`: an order already created in WMS (`ORD-5002`) whose `carrier_code` is still `NULL`. Should unshipped records emit a row in `lnk_shipment_carrier` right away using an inapplicable sentinel key, or hold until a carrier is assigned?
+## 5. Interrupt 2: Mid-Synthesis Lock-In Holds
 
-Rather than guessing—and potentially dropping valid unshipped records or failing referential integrity—Open-DV pauses cleanly at `S6-05` (capped at `2` rounds per run) with one crisp binary choice:
+Even after stripping forged waivers, one structural question carries **high lock-in cost**: `wms_shipments` contains unshipped order `SHP-902` with `carrier_code IS NULL`, yet the `hub_carrier` participant on `lnk_shipment_carrier` was left unspecified (`is_nullable: null`). Dropping optional rows loses unshipped shipments, while fabricating placeholder carriers corrupts `hub_carrier`.
 
-> **Steward Hold (`S6-05` · `lnk_shipment_carrier`):** `wms_shipments` contains unshipped rows where `carrier_code` is `NULL` (`SHP-902`). Emit nullable optional Link rows using the DV 2.0 inapplicable sentinel (`-2`) now, or filter out unshipped rows until `carrier_code` arrives?
+The pipeline pauses transparently for steward confirmation (`Ask once on high lock-in ambiguity`):
+
+> **Steward Question:** `wms_shipments` contains unshipped rows where `carrier_code` is `NULL` (`SHP-902`). Emit optional rows using the Dual Zero Key `-2` inapplicable sentinel, or filter unshipped rows?
 >
-> **Steward Decision:** Model `lnk_shipment_carrier` with an optional nullable leg (`is_nullable: true`).
+> **Steward Decision:** Mark `hub_carrier` nullable/optional so unshipped orders remain queryable safely.
 
-Resuming from `S6-05` injects that ruling directly ahead of Open-DV's symbolic `L1` fixpoint—without triggering another full LLM guess.
+Crucially, resuming from a mid-synthesis ambiguity hold **re-invokes blueprint synthesis** with the steward's decision and prior draft summary so the model integrates the ruling cleanly before deterministic normalization runs [\[4\]](#note-4-waiver-anti-forgery-and-s605-hold).
 
-In [Part 2: Codemods, Anti-Patterns, and DuckDB Proofs](/blog/agentic-modeling-symbolic-firewall/), we pass Attempt 1 and this steward ruling through deterministic `L1` codemods, `V6b` anti-pattern rules, and two parallel `:memory:` DuckDB verification tracks.
+In [Part 2: Fixpoint Rewrites, Anti-Patterns, and Proofs](/blog/agentic-modeling-symbolic-firewall/), we watch a deterministic symbolic firewall clean up the remaining Attempt-1 flaws in milliseconds and prove structural safety across two isolated analytical engines.
+
+---
+
+## Implementation Notes & Source References
+
+> [!NOTE]
+> The article above covers the durable architectural concepts. Open-DV's exact Pydantic contracts, stage identifiers (`S6-01`, `S6-02`, `S6-05`), token budgets, and file locations on `main` are collected below.
+
+#### Note 1: Declarative IR and Boundaries
+Stage 3 Mode-2 synthesis targets `DraftVaultIR`, validated via `StrictModel(extra="forbid")` in [`src/opendv/models/vault_ir.py`](https://github.com/nogoo9/open-dv/blob/main/src/opendv/models/vault_ir.py) (`business_keys`, `link_name`, `link_kind`, `participants` as `LinkParticipantSpec`, `parent_name`, `attributes`, `table_id`, `col_name`, `entity_name`). `@ship-vault` executes with `allowed_tools: []` under `OBJ-01` (agents never write SQL DDL/DML).
+
+#### Note 2: Zero PII Context Assembly and Sharding
+- **Stage `S6-01` (`init_run_ctx`, `build_ship_vault_prompt`):** Implemented in [`src/opendv/modeling/prompts.py`](https://github.com/nogoo9/open-dv/blob/main/src/opendv/modeling/prompts.py) and [`_prompt_helpers.py`](https://github.com/nogoo9/open-dv/blob/main/src/opendv/modeling/_prompt_helpers.py). PII strings convert via `HMAC-SHA256(salt, val)[:16]` into `<PII:16hex>` tokens ([`pii_tokenizer.py`](https://github.com/nogoo9/open-dv/blob/main/src/opendv/models/pii_tokenizer.py)). `_ser_tbl()` strips `sample_values` and `top_value_frequencies`; raw PII or `<MASKED_PII>` / `[REDACTED_*]` leaks fail closed (`SYNTAX_INVALID_ARGUMENT` / `REDACTED_PLACEHOLDER_LEAK`).
+- **Token Ceilings (`cl100k_base`):** `<= 2,500` guide, `<= 1,500` `<untrusted_business_context>`, `<= 4,000` attribute descriptions, `<= 1,500` modeling decisions, `40,000` soft cap. Sharding triggers in [`_sharding.py`](https://github.com/nogoo9/open-dv/blob/main/src/opendv/modeling/_sharding.py) when `len(batches) > 1 or total_tables > 40 or total_cols > 150 or tokens > 40_000`.
+
+#### Note 3: Pre Synthesis Survey and Decision Ledger
+**Stage `S6-02` (`P1–P4`):** Implemented in [`src/opendv/verifier/hint_survey.py`](https://github.com/nogoo9/open-dv/blob/main/src/opendv/verifier/hint_survey.py) (`5` questions/page; pauses under `clarify_mode="ask_on_ambiguity"`):
+- `P1`: Multi-table concept conflict (`crm` vs. `erp`, masking email to `<NON_NULL>`).
+- `P2`: `nx.all_simple_paths(..., cutoff=4)` length `>= 3` (`brg_*` prompt).
+- `P3`: `fk_turnover > 0.0` (`0.12` on `carrier_code`), `_MUT_RE` (`updated_at`), or sample reassignment (`SHP-901`) — notably stricter than `L1` `Alg A.3`'s `> 0.05` threshold.
+- `P4`: `surrogate_score >= 0.75` (`crm_customers.id`) and `2 <= distinct <= 20` (`auto_ref_table`).
+Answers persist via `record_decisions_from_hold_answers()` ([`_vault_decisions.py`](https://github.com/nogoo9/open-dv/blob/main/src/opendv/modeling/_vault_decisions.py)) as `ProjectModelingDecision` (`origin="survey_clarification"`).
+
+#### Note 4: Waiver Anti Forgery and S605 Hold
+- **Waiver Reset:** Executed in [`src/opendv/modeling/engine.py`](https://github.com/nogoo9/open-dv/blob/main/src/opendv/modeling/engine.py#L325-L330) before `S6-05`, `L1`, or `V7` run, forcing `actor="agent"` and `reviewed_by_v7=False`.
+- **`S6-05` Hold:** Implemented in [`_s605_hold.py`](https://github.com/nogoo9/open-dv/blob/main/src/opendv/modeling/_s605_hold.py). `ModelingPreferences.max_interrupt_rounds` (default `2`, range `0..4`) reserves `1` round for `V7` whenever `>= 2`. Resuming sets `skip_synthesis = False` (`engine.py:275-335`) and re-invokes `run_ship_vault_synthesis` with `hold_answers` and `prior_draft_ir`.

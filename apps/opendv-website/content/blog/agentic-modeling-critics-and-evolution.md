@@ -1,92 +1,157 @@
-# Agentic Data Vault 2.0 Modeling (Part 3): Critics, Horizon Steering, SQL, and Wave 2
+# Agentic Data Vault 2.0 Modeling (Part 3): Critics, Hash Canonicalization, SQL & Evolution
 
-By the end of [Part 2](/blog/agentic-modeling-symbolic-firewall/), Open-DV's `L1` codemods had fixed `@ship-vault`'s structural mistakes (`sat_*_pii`, `ref_order_status`, `esat_shipment_carrier_wms`, `-2` optional Link keys), yet Attempt 1 still stopped in `:memory:` DuckDB on one real data failure (`DV-DYN-004` on `sat_shipment_wms`) alongside a forged `reviewed_by_v7: true` waiver claim.
+By the end of [Part 2](/blog/agentic-modeling-symbolic-firewall/), deterministic fixpoint rewrites had normalized our online-retail blueprint (`sat_*_pii`, `ref_order_status`, `esat_shipment_carrier_wms`, `pit_customer`, `-2` optional Link keys), yet Attempt 1 halted cleanly inside DuckDB on one real data counterexample (`sat_shipment_wms` bitemporal grain collision) while carrying a stripped forged waiver.
 
-Part 3 completes the Mode-2 journey: watching CEGAR energy converge cleanly to `0`, running `V7` Semantic and two-pass `V8` Horizon critics (`S6-06`), inspecting the compiled SQL emitted across 11 warehouse targets, and extending the sealed Wave-1 Vault into Wave 2 with zero historical hash rewrites.
+Part 3 completes the lifecycle: converging the refinement loop to zero error energy, auditing business readiness with two-stage critics, compiling canonical cross-dialect hash SQL across four warehouse zones, and evolving Wave 1 into Wave 2 without breaking historical hash keys.
 
-![Part 3 two-lane flow showing inner CEGAR energy convergence and V7/V8 Horizon steering above Wave-1 seal, Wave-2 Alg A.9a extension, and 11-target SQL compilation](/images/blog/agentic-modeling-critics-and-evolution/cegar-horizon-and-wave2.svg "Part 3: CEGAR energy convergence, V7/V8 critics, compiled SQL, and Wave-2 evolution")
+![Error-Energy Refinement, Semantic & Readiness Critics, and Wave-2 Additive Evolution](/images/blog/agentic-modeling-critics-and-evolution/cegar-horizon-and-wave2.svg "Part 3: Monotonic Counterexample-Guided Refinement (CEGAR), Semantic and Future-Readiness Critics, Evolution Locks, and additive Wave-2 schema evolution.")
 
-## 1. Inner CEGAR Energy, Waiver Anti-Forgery, & `V7` Semantic Critic
+## 1. Closed-Loop Refinement, Error Energy & Semantic Critics
 
-Open-DV tracks verification progress with a scalar energy function (`E(IR_k) = 100 * v1_v6_fail + 10 * v6b_fail`, plus any semantic penalty once deterministic checks pass):
+Automated repair loops fail when agents oscillate endlessly between two bad schemas or waste expensive frontier-model calls debugging syntax typos. Open-DV governs the refinement loop with a **hierarchical error-energy scalar** alongside cycle detection and escalation bounds [\[1\]](#note-1-cegar-energy-and-v7-critic):
 
-1. **Waiver Anti-Forgery Stripping (Immediate Post-Synthesis):** Before `L1` or `V7` ever trusts an agent-written entry in `justifications`, Open-DV forcibly resets `"reviewed_by_v7": false` on any uncertified proposal. `@ship-vault` can *propose* a rationale, never grant its own sign-off.
-2. **Attempt 1 -> Attempt 2 (`E(IR_1) >= 100 -> E(IR_2) = 0`):** Because `v1_v6_fail = 1` (`DV-DYN-004` on `sat_shipment_wms`), Attempt 1 halts with `E(IR_1) >= 100` and feeds a structured `RemediationHint` counterexample back to `@ship-vault`. Note that `V7` does **not** burn LLM tokens while deterministic `V1–V6` blockers exist—it waits until `v1_v6_fail == 0`.
-3. **Attempt 2 Repair & Row Counts:** `@ship-vault` updates `sat_shipment_wms` to `is_bitemporal: true, applied_dts_col: "updated_at"` (keeping `SHP-901`'s sequential tracking history distinct on `(hk_shipment, load_dts, applied_dts)`). Across our single CDC batch, DuckDB verifies exact DV 2.0 row counts cleanly:
-   - `hub_shipment`: `2` distinct keys (`SHP-901`, `SHP-902`)
-   - `sat_shipment_wms`: `3` bitemporal rows (`2` timestamps for `SHP-901`, `1` for `SHP-902`)
-   - `lnk_shipment_carrier`: `3` unique `(hk_shipment, hk_carrier)` pairs (`SHP-901`+`CAR-UPS`, `SHP-901`+`CAR-FEDEX`, `SHP-902`+`-2` sentinel)
-   - `esat_shipment_carrier_wms`: `3` effectivity timeline rows driven by `hk_shipment`
-4. **`V7` Semantic Critic (`v1_v6_fail == 0`):** Now that all `V1–V6` invariants pass cleanly, `V7` audits semantic fidelity and reviews `DV-AP-012` (`hub_customer`'s 4 Satellites, choosing `pit_customer` vs. governed advisory under `balanced` where the floor is `>= 90` vs. `>= 95` under `strict`). With `E(IR_2) = 0`, the inner loop certifies the structural baseline! *(See the [Open-DV V2 Technical Whitepaper](/blog/technical-whitepaper/) for canonical-digest cycle halting and live operator controls like `pause`, `accept-best`, and `revert`.)*
+$$E(\text{IR}_k) = 100 \cdot (\text{structural/proof failures}) + 10 \cdot (\text{policy warnings}) + (\text{semantic critic gap})$$
 
-## 2. Two-Pass `V8` Frontier Horizon Critic & `S6-06` Interrupt
+Notice the lexicographic weighting (`100` vs. `10` vs. `1`):
+1. **Structural Proofs Always Preempt LLM Critics:** Because Attempt 1 has `1` blocking grain failure on `sat_shipment_wms` (`E >= 100`), semantic LLM critics **never burn tokens** until deterministic proofs turn completely green. Instead, the concrete `updated_at` counterexample feeds directly back into synthesis.
+2. **Attempt 2 Repair (`E -> 0`):** Updating `sat_shipment_wms` to bitemporal tracking along `updated_at` passes every synthetic and real-data DuckDB check cleanly, preserving exact business counts (separate from `-1`/`-2` Zero-Key and Ghost seed rows):
+   - `hub_customer`, `hub_order`, `hub_carrier`, and **`2` `hub_shipment` records** (`SHP-901`, `SHP-902`)
+   - **`3` bitemporal `sat_shipment_wms` records** (`2` timestamp versions for `SHP-901`, `1` for `SHP-902`)
+   - **`3` Link & Effectivity timeline rows** (`SHP-901 + CAR-UPS`, `SHP-901 + CAR-FEDEX`, `SHP-902 + -2` sentinel)
+3. **Semantic Fidelity Critic:** Once deterministic gates hit zero (`0`), a bounded LLM critic scores domain modeling clarity against strict floors. Because the earlier fixpoint rewrites already split PII and generated `pit_customer`, semantic checks clear immediately and total error energy converges to **`0`**.
 
-Certified Wave 1 next passes through `V8` (**Frontier Horizon Critic**), which stress-tests future-proofing against eight breakage classes (`BRK-01..08`, filtering out patterns already handled natively by `sat_*_pii`, `sat_*_ext`, or `sal_*`) across a deterministic two-pass sequence capped at `<= 1` auto-steer:
+## 2. Two-Pass Future-Readiness Critic & Rollback Safety
 
-- **Pass 1 — Zero-LLM Bucket A Fix (`WIDEN_TYPE_TO_DECIMAL`):** `V8` flags `erp_orders.order_total` (`DECIMAL(10,2)`) as vulnerable to future multi-billion enterprise totals (`erp_customers.credit_limit` at `DECIMAL(18,2)` is already exempt above Open-DV's narrow-decimal threshold). Before modifying anything, `V8` snapshots a rollback checkpoint (`pre_steer_fallback`), widens `order_total` automatically to `DECIMAL(38,10)`, and runs a DuckDB regression ratchet to prove zero regressions.
-- **Pass 2 — Interrupt 3 (`S6-06` `BRK-02` Bucket B Hold):** `V8` then surfaces one forward-looking architectural question for human decision:
+Passing today's data checks does not guarantee surviving next quarter's traffic or schema changes. Certified Wave 1 therefore passes through a two-pass **Horizon Critic** designed to flag brittle future assumptions across eight risk categories while guaranteeing non-regressive edits [\[2\]](#note-2-two-pass-horizon-critic-and-ratchet):
 
-> **Steward Hold (`S6-06` · `BRK-02` Horizon Question):** Today each `wms_shipments` row links to one `erp_orders` header. Should future multi-warehouse split shipments allow multiple `hub_shipment` records per `hub_order` via an `M:N` Link grain?
->
-> - **`accept`:** Accept current `1:N` Link structure (`lnk_shipment_order`) with zero re-synthesis.
-> - **`steer`:** Inject a new `HorizonAssumptionSpec` pinning multi-warehouse split-shipment multiplicity and re-synthesize once cleanly.
-> - **`revert`:** Zero-LLM rollback restoring `pre_steer_fallback` verbatim if a steer degrades metrics.
+- **Pass 1 — Deterministic Safe Widening + Regression Ratchet:** A fast fragility scan checks narrow numeric columns (such as `erp_orders.order_total` at `DECIMAL(10,2)`) while intentionally sparing standard high-precision financial currencies (`erp_customers.credit_limit` at `DECIMAL(18,2)`). The critic recommends widening `order_total` to high-precision decimal, snapshots clean rollback checkpoints, applies the widening deterministically via fixpoint rewrites (zero extra synthesis tokens), and re-runs the DuckDB proof suite and Semantic Fidelity Critic as a **regression ratchet**.
+- **Pass 2 — Architectural Horizon Trade-Off (`accept` / `steer` / `revert`):** Finally, the critic surfaces one high-impact architectural question to the steward:
 
-Selecting `accept` preserves our certified model immediately without touching a single certified key.
+> **Horizon Trade-Off:** Today each `wms_shipments` row belongs to one `erp_orders` header. Should future multi-warehouse split shipments allow multiple shipments per order via an `M:N` Link grain?
+> - **Accept:** Lock the certified `1:N` baseline and proceed straight to SQL compilation.
+> - **Steer:** Re-enter the refinement loop to remodel split-shipment grain.
+> - **Revert:** Restore the exact pre-critic verified IR snapshot deterministically if steering degrades proofs.
 
-## 3. Compiled DV 2.0 SQL Across 11 Targets
+Accepting freezes our verified `1:N` Wave-1 model for pure AST compilation.
 
-Only after `E(IR) = 0` and `V8` clears does Open-DV lower the zero-SQL `VaultSchemaIR v2.0` deterministically into SQL/dbt across **11 warehouse targets** (`duckdb_local`, `databricks_uc`, `snowflake`, `postgres`, `bigquery`, `sqlserver_fabric`, `redshift`, `clickhouse`, `iceberg`, `parquet`, and `dbt`). Notice there is zero LLM text generation in this step—every column prefix, byte-length hash (`Alg A.5`), and zone schema (`staging`, `raw_vault`, `business_vault`, `information_mart`) comes from deterministic AST emitters:
+## 3. Cross-Dialect Hash Canonicalization & 4-Zone SQL
+
+![4-Zone SQL Architecture and Length-Prefixed Canonical Hashing Across 11 Warehouse Targets](/images/blog/agentic-modeling-critics-and-evolution/alg-a5-hash-and-zones-sql.svg "Part 3: Pure AST compilation from raw Bronze landing through length-prefixed Staging hashing, Raw Vault Hubs/Links/Satellites, Business Vault timelines, and Information Mart views.")
+
+Only when error energy reaches `0` and Horizon checks finish does a pure AST compiler lower the certified blueprint across **11 warehouse targets** (major SQL engines—DuckDB, Databricks, Snowflake, Postgres, BigQuery, SQL Server/Fabric, Redshift, ClickHouse—plus Parquet, Iceberg, and dbt `automate_dv`) [\[3\]](#note-3-alg-a5-hashing-and-4-zone-sql).
+
+Three subtle SQL guarantees differentiate machine-verified Data Vault SQL from fragile hand-written templates:
+
+1. **Length-Prefixed Null-Safe Canonicalization (`len:val`):** Concatenating raw business keys blindly (`'A' || 'B' || 'C'`) collides `'AB' + 'C'` with `'A' + 'BC'`. Instead, every non-null component is normalized (`UPPER(TRIM(...))` for keys) and prefixed with its UTF-8 byte length (`6:GLOBAL||8:ORD-5001`), while `NULL`s and `-1`/`-2` sentinels wrap the **entire `<len>:<val>` expression** into `-1:^^` or `-2:^^` (never accidentally emitting `'0:-1:^^'`).
+2. **Effectivity Timeline Views Join Source Links:** Insert-only Effectivity Satellites never overwrite historical rows. Business Vault interval views join back to the parent Link table to expose clean `effective_from`, `effective_to` (via `LEAD()`), and `is_current` flags while filtering Zero Keys.
+3. **Fan-Out-Free Information Marts Exclude PII:** Current-state mart views pick the latest `load_dts` per Satellite inside bounded `ROW_NUMBER() _rn = 1` CTEs, apply explicit survivorship order (`CRM` before `ERP`), and exclude dedicated `*_pii` Satellites by construction.
 
 ```sql
--- Z1: Hashed Staging View (Alg A.5 UTF-8 byte-length-prefixed SHA256; disambiguated hash_diff__sat_order_erp)
+-- Zone 1: Hashed Staging View (length-prefixed canonical hashing + -1/-2 short-circuits)
 CREATE OR REPLACE VIEW staging.stg_erp_orders AS
 SELECT
-  order_no, customer_code, order_status, CAST(order_total AS DECIMAL(38, 10)) AS order_total, ordered_at,
-  'GLOBAL' AS bkcc, CURRENT_TIMESTAMP AS load_dts, 'erp:erp_orders' AS rec_src,
-  UNHEX(SHA256(CONCAT(
-    CAST(OCTET_LENGTH(ENCODE('GLOBAL')) AS VARCHAR), ':', 'GLOBAL', '||',
-    CAST(OCTET_LENGTH(ENCODE(TRIM(CAST(order_no AS VARCHAR)))) AS VARCHAR), ':', COALESCE(TRIM(CAST(order_no AS VARCHAR)), '-1:^^')
-  ))) AS hk_order,
-  UNHEX(SHA256(CONCAT(
-    CAST(OCTET_LENGTH(ENCODE(COALESCE(CAST(order_status AS VARCHAR), ''))) AS VARCHAR), ':', COALESCE(CAST(order_status AS VARCHAR), '-1:^^'), '||',
-    CAST(OCTET_LENGTH(ENCODE(COALESCE(CAST(order_total AS VARCHAR), ''))) AS VARCHAR), ':', COALESCE(CAST(order_total AS VARCHAR), '-1:^^')
-  ))) AS hash_diff__sat_order_erp
-FROM raw.erp_orders;
+  src.order_no, src.customer_code, src.order_status, src.order_total, src.ordered_at,
+  CAST(CURRENT_TIMESTAMP AS TIMESTAMPTZ) AS load_dts, 'erp' AS rec_src,
+  CASE
+    WHEN NULLIF(UPPER(TRIM(CAST(src.order_no AS VARCHAR))), '') = '-2' THEN UNHEX(REPEAT('ff', 32))
+    WHEN NULLIF(UPPER(TRIM(CAST(src.order_no AS VARCHAR))), '') IS NULL
+      OR NULLIF(UPPER(TRIM(CAST(src.order_no AS VARCHAR))), '') = '-1' THEN UNHEX(REPEAT('00', 32))
+    ELSE UNHEX(SHA256('6:GLOBAL' || '||' || COALESCE(
+      CAST(OCTET_LENGTH(ENCODE(NULLIF(UPPER(TRIM(CAST(src.order_no AS VARCHAR))), ''))) AS VARCHAR)
+      || ':' || NULLIF(UPPER(TRIM(CAST(src.order_no AS VARCHAR))), ''), '-1:^^')))
+  END AS hk_order,
+  UNHEX(SHA256(
+    COALESCE(CAST(OCTET_LENGTH(ENCODE(CAST(src.order_status AS VARCHAR))) AS VARCHAR)
+      || ':' || CAST(src.order_status AS VARCHAR), '-1:^^') || '||' ||
+    COALESCE(CAST(OCTET_LENGTH(ENCODE(CAST(src.order_total AS VARCHAR))) AS VARCHAR)
+      || ':' || CAST(src.order_total AS VARCHAR), '-1:^^') || '||' ||
+    COALESCE(CAST(OCTET_LENGTH(ENCODE(CAST(src.ordered_at AS VARCHAR))) AS VARCHAR)
+      || ':' || CAST(src.ordered_at AS VARCHAR), '-1:^^')
+  )) AS hash_diff
+FROM bronze.bronze_erp_orders AS src;
 
--- Z2 & Z3: Insert-Only Effectivity Interval View (no UPDATE locks)
+-- Zone 3: Insert-Only Effectivity Interval View
 CREATE OR REPLACE VIEW business_vault.vw_esat_shipment_carrier_wms_intervals AS
-SELECT hk_shipment_carrier, hk_shipment, load_dts AS effective_from, applied_dts,
-  LEAD(applied_dts) OVER (PARTITION BY hk_shipment ORDER BY applied_dts, load_dts) AS effective_to
-FROM raw_vault.esat_shipment_carrier_wms;
+SELECT sat.hk_shipment_carrier, lnk.hk_shipment,
+  COALESCE(sat.updated_at, sat.load_dts) AS effective_from,
+  LEAD(COALESCE(sat.updated_at, sat.load_dts)) OVER (
+    PARTITION BY lnk.hk_shipment ORDER BY COALESCE(sat.updated_at, sat.load_dts) ASC, sat.load_dts ASC
+  ) AS effective_to,
+  CASE WHEN LEAD(COALESCE(sat.updated_at, sat.load_dts)) OVER (
+    PARTITION BY lnk.hk_shipment ORDER BY COALESCE(sat.updated_at, sat.load_dts) ASC, sat.load_dts ASC
+  ) IS NULL THEN TRUE ELSE FALSE END AS is_current
+FROM raw_vault.esat_shipment_carrier_wms AS sat
+INNER JOIN raw_vault.lnk_shipment_carrier AS lnk ON lnk.hk_shipment_carrier = sat.hk_shipment_carrier
+WHERE sat.hk_shipment_carrier <> UNHEX(REPEAT('00', 32))
+  AND sat.hk_shipment_carrier <> UNHEX(REPEAT('ff', 32))
+  AND lnk.hk_shipment <> UNHEX(REPEAT('00', 32)) AND lnk.hk_shipment <> UNHEX(REPEAT('ff', 32));
 
--- Z4: Information Mart Survivorship (COALESCE ["crm", "erp"]; sat_*_pii excluded)
+-- Zone 4: Latest-Row Survivorship Mart (PII satellites excluded; _rn = 1 prevents fan-out)
 CREATE OR REPLACE VIEW information_mart.vw_customer_current AS
-SELECT h.hk_customer, h.bkcc, h.customer_code,
-  COALESCE(crm.loyalty_tier, erp.loyalty_tier) AS loyalty_tier,
-  crm.marketing_opt_in, crm.signup_channel, erp.credit_limit, erp.region_code
-FROM raw_vault.hub_customer h
-LEFT JOIN raw_vault.sat_customer_crm crm ON crm.hk_customer = h.hk_customer
-LEFT JOIN raw_vault.sat_customer_erp erp ON erp.hk_customer = h.hk_customer;
+WITH cur_sat_customer_crm AS (
+  SELECT hk_customer, loyalty_tier, marketing_opt_in, signup_channel,
+    ROW_NUMBER() OVER (PARTITION BY hk_customer ORDER BY load_dts DESC) AS _rn
+  FROM raw_vault.sat_customer_crm
+  WHERE hk_customer <> UNHEX(REPEAT('00', 32)) AND hk_customer <> UNHEX(REPEAT('ff', 32))
+), cur_sat_customer_erp AS (
+  SELECT hk_customer, loyalty_tier, credit_limit, region_code,
+    ROW_NUMBER() OVER (PARTITION BY hk_customer ORDER BY load_dts DESC) AS _rn
+  FROM raw_vault.sat_customer_erp
+  WHERE hk_customer <> UNHEX(REPEAT('00', 32)) AND hk_customer <> UNHEX(REPEAT('ff', 32))
+)
+SELECT hub_customer.hk_customer, hub_customer.customer_code,
+  COALESCE(NULLIF(TRIM(sat_customer_crm.loyalty_tier), ''),
+           NULLIF(TRIM(sat_customer_erp.loyalty_tier), '')) AS loyalty_tier,
+  sat_customer_crm.marketing_opt_in, sat_customer_crm.signup_channel,
+  sat_customer_erp.credit_limit, sat_customer_erp.region_code
+FROM raw_vault.hub_customer AS hub_customer
+LEFT JOIN cur_sat_customer_crm AS sat_customer_crm
+  ON sat_customer_crm.hk_customer = hub_customer.hk_customer AND sat_customer_crm._rn = 1
+LEFT JOIN cur_sat_customer_erp AS sat_customer_erp
+  ON sat_customer_erp.hk_customer = hub_customer.hk_customer AND sat_customer_erp._rn = 1
+WHERE hub_customer.hk_customer <> UNHEX(REPEAT('00', 32))
+  AND hub_customer.hk_customer <> UNHEX(REPEAT('ff', 32));
 ```
 
-Watch the narrated UI walkthrough of the Vault scorecard in action below (poster loads locally with zero third-party network requests until played):
+Watch the narrated product walkthrough of Open-DV's Vault scorecard and verification flow below (click to load YouTube):
 
 [youtube:tut-03-vault-scorecard]
 
-## 4. Day-2 Wave-2 Evolution (`EvolutionLockSpec` + `Alg A.9a` + Gate `V5`)
+## 4. Day-2 Wave-2 Schema Evolution Without Backfills
 
-Shipping Wave 1 seals an immutable `EvolutionLockSpec` freezing all Wave-1 Hubs, Links (`hk_order`, `hk_shipment_carrier`, etc.), and historical `hash_diff` attribute lists.
+Two weeks after deploying Wave 1, `erp_orders` gains a new `fulfillment_channel` column (`ONLINE_WEB`, `BOPIS`). Simply altering `sat_order_erp` in place would shift every order's `hash_diff` digest and trigger expensive full-table backfills across historical data.
 
-Two weeks later (Wave 2), `erp_orders` adds a new upstream column: `fulfillment_channel` (`ONLINE_WEB`, `BOPIS`). Without Open-DV's evolution guardrails, mutating `sat_order_erp` in place would alter `hash_diff__sat_order_erp` for every historical row (`ORD-5001..5003`) and trigger an expensive table-lock reload.
-
-Instead:
-1. **`Alg A.9a` routes only the new column** into a companion extension Satellite: `sat_order_erp_ext_v2` (`extends_sat_name: "sat_order_erp"`, `companion_epoch: 2`), sharing `hk_order` + `load_dts`.
-2. **Gate `V5` (`EVO-01..08`) proves backwards compatibility:** every Wave-1 Hub, Link, and `sat_order_erp` digest stays bit-for-bit identical, zero `ALTER TABLE` or `DROP COLUMN` statements emit, and queries seamlessly left-join `sat_order_erp_ext_v2`.
+Because Wave 1 sealed an **Evolution Lock** over deployed Hub keys, Links, and Satellite hash columns [\[4\]](#note-4-wave-2-evolution-locks-and-gate-v5):
+1. **Companion Extension Isolation:** New Wave-2 attributes route into a companion extension Satellite (`sat_order_erp_ext_v2`) sharing `(hk_order, load_dts)`, while staging disambiguates cleanly into separate hash-diff columns (`hash_diff__sat_order_erp` vs. `hash_diff__sat_order_erp_ext_v2`).
+2. **Additive Bronze, Immutable Raw Vault:** Raw Bronze landing appends `fulfillment_channel`, while evolution gates enforce **zero destructive mutations** on sealed `sat_order_erp` digests. Every Wave-1 hash key and historical digest remains bit-for-bit identical!
 
 ---
 
 ### Where to Go Next
 
-- **Full Formal Spec:** Read the [Data Vault 2.0 Reference Guide](/blog/dv2-agent-reference-guide/) (`INV-01..06`, `EVO-01..08`, `AP-01..15`, and `Algorithms A.1–A.9b`) or the [Open-DV V2 Technical Whitepaper](/blog/technical-whitepaper/).
+- **Full Formal Spec:** Read the [Data Vault 2.0 Reference Guide](/blog/dv2-agent-reference-guide/) or the [Open-DV V2 Technical Whitepaper](/blog/technical-whitepaper/).
+- **Anti-Pattern Catalog:** Inspect why every invariant holds in [Data Vault 2.0 Modeling Anti-Patterns](/blog/data-vault-modeling-antipatterns/).
 - **Hands-On Tutorials:** Explore all 7 interactive product walkthroughs in [Workbench Tutorials](/tutorials/).
+
+---
+
+## Implementation Notes & Source References
+
+> [!NOTE]
+> Exact CEGAR energy constants, Horizon critic passes (`V8` / `S6-06`), `Alg A.5` SQL compiler modules, and Gate `V5` evolution rules on `main` are collected below.
+
+#### Note 1: CEGAR Energy and V7 Critic
+Implemented in [`src/opendv/models/policy.py`](https://github.com/nogoo9/open-dv/blob/main/src/opendv/models/policy.py) and [`src/opendv/modeling/critics.py`](https://github.com/nogoo9/open-dv/blob/main/src/opendv/modeling/critics.py):
+- Energy formula: $E(\text{IR}_k) = 100 \cdot \text{fail}_{V1..V6} + 10 \cdot \text{fail}_{V6b} + \max(0, \text{floor}_{V7} - \text{score}_{V7})$, bounded by `k_max = 4` / `v7_floor = 90` (`balanced`) or `k_max = 6` / `v7_floor = 95` (`strict`) with JCS-digest cycle halting.
+- Waiver anti-forgery reset executes in [`engine.py`](https://github.com/nogoo9/open-dv/blob/main/src/opendv/modeling/engine.py#L325-L330). Verified Attempt-2 business counts exclude `-1`/`-2` Zero-Key and `1900-01-01` Ghost seed rows.
+
+#### Note 2: Two Pass Horizon Critic and Ratchet
+Implemented in [`src/opendv/modeling/horizon.py`](https://github.com/nogoo9/open-dv/blob/main/src/opendv/modeling/horizon.py) and [`_horizon_helpers.py`](https://github.com/nogoo9/open-dv/blob/main/src/opendv/modeling/_horizon_helpers.py) across `BRK-01..08` (`<= 1` auto-steer, `<= 2` `V8` LLM calls):
+- **Pass 1 (`FRONTIER_CRITIC` -> Bucket A + DuckDB & `V7` ratchet):** `scan_fragility_surface()` in [`_prompt_helpers.py`](https://github.com/nogoo9/open-dv/blob/main/src/opendv/modeling/_prompt_helpers.py#L106-L110) checks `pr <= 19 and pr != 18` (mapping `INT32` -> `19`), flagging `DECIMAL(10,2)` (`order_total` -> `WIDEN_TYPE_TO_DECIMAL(38,10)`) while sparing `DECIMAL(18,2)` (`credit_limit`), snapshotting `pre_steer_fallback_ref`, `pre_steer_fallback_draft_ir`, and `pre_steer_fallback_certified_ir`. Once deterministic `V1–V6b` checks pass, `run_v8_outer_loop()` re-runs Gate `V7` (`evaluate_v7_and_v6b()`) on the steered IR, triggers the `hq-v8-regression` ratchet if semantic fidelity drops below `v7_floor`, and propagates the updated `v7_verdict` back to `DVModelingResult`.
+- **Pass 2 (`S6-06` Hold):** Records `HorizonAssumptionSpec(steward_decision="ACCEPT" | "STEER" | "REVERT")`, setting `skip_synthesis=True` on `ACCEPT`.
+
+#### Note 3: Alg A5 Hashing and 4 Zone SQL
+Implemented across [`src/opendv/storage/sql_compiler/`](https://github.com/nogoo9/open-dv/tree/main/src/opendv/storage/sql_compiler) (`ddl_builders.py`, `dialect_hashing.py`, `_scalar_exprs.py`, `_z3_z4_ddl.py`) and [`src/opendv/storage/emitters/`](https://github.com/nogoo9/open-dv/tree/main/src/opendv/storage/emitters) across **11 targets** (`8` SQL dialects—`duckdb_local`, `databricks_uc`, `snowflake`, `postgres`, `bigquery`, `sqlserver_fabric`, `redshift`, `clickhouse`—plus `iceberg`, `parquet`, and `dbt` `automate_dv`). Uses `Alg A.5` (`COALESCE(<len>:<val>, '-1:^^')` wrapping the full token; `6:GLOBAL`; `hash_diff__<sat>` when staging feeds `>= 2` Satellites), `bronze.bronze_*` (`Z0`), `staging.stg_*` (`Z1`), `raw_vault.*` (`Z2`), `business_vault.*` (`Z3`), and `information_mart.*` (`Z4`).
+
+#### Note 4: Wave 2 Evolution Locks and Gate V5
+Sealing Wave 1 creates `EvolutionLockSpec` (`companion_epoch = 1`). In Wave 2, `Alg A.9a` isolates `fulfillment_channel` into `sat_order_erp_ext_v2` (`sat_kind: "EXT"`, `extends_sat_name: "sat_order_erp"`, `companion_epoch: 2`), `WaveMigrator` alters only `Z0` `bronze.bronze_erp_orders`, and Gate `V5` ([`_v5_evolution.py`](https://github.com/nogoo9/open-dv/blob/main/src/opendv/verifier/_v5_evolution.py)) enforces `DV-EVO-001..004, 006..008`.

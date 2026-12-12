@@ -266,9 +266,10 @@ def resolve_deterministic_guesses(
             if not strong:
                 continue
             top = max(strong, key=lambda a: a.to_quantized_confidence())
-            extra = list(expand_fn(top.label)) if callable(expand_fn) else []
+            label_toks = _extract_subtokens(top.label)
+            extra = list(expand_fn(label_toks or [top.label])) if callable(expand_fn) else []
             terms = list(
-                dict.fromkeys([top.label, *_extract_subtokens(top.label), *extra[:6]])
+                dict.fromkeys([top.label, *label_toks, *extra[:6]])
             )[:12]
             guesses[tbl.table_id] = DocumentScanTableDecode(
                 table_id=tbl.table_id,

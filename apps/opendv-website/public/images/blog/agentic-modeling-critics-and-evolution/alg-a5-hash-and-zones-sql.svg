@@ -1,0 +1,126 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="630" viewBox="0 0 1120 630" role="img" aria-labelledby="m3-sql-title m3-sql-desc">
+  <title id="m3-sql-title">4-Zone Deterministic SQL Lowering and Length-Prefixed Canonical Hashing Across 11 Targets</title>
+  <desc id="m3-sql-desc">End-to-end deterministic SQL compiler lowering from raw Bronze ingestion through length-prefixed Staging hashing and Dual Zero keys, insert-only Raw Vault tables, Business Vault interval views, and Information Mart survivorship views across 11 targets.</desc>
+  <defs>
+    <marker id="z-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#145349" />
+    </marker>
+    <marker id="z-green" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#1b5e2d" />
+    </marker>
+  </defs>
+
+  <rect x="0" y="0" width="1120" height="630" rx="16" fill="#faf9f5" stroke="#e6dfd8" stroke-width="1.5" />
+  <rect x="24" y="20" width="96" height="24" rx="12" fill="#145349" />
+  <text x="72" y="36" text-anchor="middle" fill="#faf9f5" font-family="'JetBrains Mono', monospace" font-size="11" font-weight="700">4-ZONE SQL</text>
+  <text x="132" y="38" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="18" font-weight="700">Deterministic 4-Zone SQL &amp; Length-Prefixed Canonical Hashing</text>
+  <text x="24" y="60" fill="#57554f" font-family="'DM Sans', system-ui, sans-serif" font-size="12.5">Certified Vault IR compiles cleanly via pure AST templates to 8 SQL warehouses + Iceberg, Parquet, and dbt automate_dv.</text>
+
+  <!-- Top Row: Z0 -> Z1 -> Z2 -->
+  <!-- Zone 0 Bronze -->
+  <rect x="24" y="80" width="222" height="254" rx="12" fill="#f5f0e8" stroke="#d5cdc2" stroke-width="1.2" />
+  <rect x="38" y="94" width="54" height="20" rx="4" fill="#181715" />
+  <text x="65" y="108" text-anchor="middle" fill="#faf9f5" font-family="'JetBrains Mono', monospace" font-size="10" font-weight="700">Zone 0</text>
+  <text x="100" y="108" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="13" font-weight="700">Bronze + Refs</text>
+  <rect x="38" y="124" width="194" height="196" rx="8" fill="#ffffff" stroke="#d5cdc2" />
+  <text x="48" y="144" fill="#145349" font-family="'JetBrains Mono', monospace" font-size="10" font-weight="700">bronze.bronze_erp_orders</text>
+  <text x="48" y="164" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="9.5">ORD-5001 | CUST-1001</text>
+  <text x="48" y="180" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="9.5">SHIPPED  | 149.90</text>
+  <line x1="48" y1="194" x2="220" y2="194" stroke="#e6dfd8" />
+  <text x="48" y="214" fill="#8f442d" font-family="'JetBrains Mono', monospace" font-size="10" font-weight="700">bronze.ref_order_status</text>
+  <text x="48" y="232" fill="#3d3d3a" font-family="'JetBrains Mono', monospace" font-size="9.5">PENDING, PAID, PACKED,</text>
+  <text x="48" y="247" fill="#3d3d3a" font-family="'JetBrains Mono', monospace" font-size="9.5">SHIPPED, CANCELLED</text>
+  <text x="48" y="274" fill="#57554f" font-family="'DM Sans', system-ui, sans-serif" font-size="10">Wave-2 adds cols here via</text>
+  <text x="48" y="289" fill="#57554f" font-family="'DM Sans', system-ui, sans-serif" font-size="10">ALTER TABLE ADD COLUMN.</text>
+
+  <line x1="246" y1="205" x2="270" y2="205" stroke="#145349" stroke-width="2" marker-end="url(#z-arr)" />
+
+  <!-- Zone 1 Staging -->
+  <rect x="274" y="80" width="496" height="254" rx="12" fill="#f5f0e8" stroke="#5db8a6" stroke-width="1.5" />
+  <rect x="290" y="94" width="54" height="20" rx="4" fill="#145349" />
+  <text x="317" y="108" text-anchor="middle" fill="#faf9f5" font-family="'JetBrains Mono', monospace" font-size="10" font-weight="700">Zone 1</text>
+  <text x="352" y="108" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="13" font-weight="700">staging.stg_erp_orders (Canonical Hashing)</text>
+
+  <rect x="290" y="124" width="464" height="196" rx="8" fill="#181715" />
+  <text x="304" y="144" fill="#5db8a6" font-family="'JetBrains Mono', monospace" font-size="10" font-weight="700">1. Audit Metadata &amp; Key Normalization</text>
+  <text x="304" y="162" fill="#faf9f5" font-family="'JetBrains Mono', monospace" font-size="9.5">CAST(CURRENT_TIMESTAMP AS TIMESTAMPTZ) AS load_dts, 'erp' AS rec_src</text>
+  <text x="304" y="178" fill="#faf9f5" font-family="'JetBrains Mono', monospace" font-size="9.5">bk_norm = NULLIF(UPPER(TRIM(REPLACE(order_no, CRLF-&gt;LF))), '')</text>
+  <text x="304" y="198" fill="#e8a55a" font-family="'JetBrains Mono', monospace" font-size="10" font-weight="700">2. Dual-Zero + Length-Prefixed SHA256 (Cross-Dialect)</text>
+  <text x="304" y="216" fill="#faf9f5" font-family="'JetBrains Mono', monospace" font-size="9.5">CASE WHEN norm = '-2' THEN UNHEX(REPEAT('ff',32)) WHEN norm IS NULL</text>
+  <text x="304" y="232" fill="#faf9f5" font-family="'JetBrains Mono', monospace" font-size="9.5">THEN UNHEX(REPEAT('00',32)) ELSE UNHEX(SHA256('6:GLOBAL' || '||' ||</text>
+  <text x="304" y="248" fill="#5db872" font-family="'JetBrains Mono', monospace" font-size="9.5">  COALESCE(OCTET_LENGTH(ENCODE(norm)) || ':' || norm, '-1:^^'))) END</text>
+  <text x="304" y="268" fill="#cc785c" font-family="'JetBrains Mono', monospace" font-size="10" font-weight="700">3. Sat Hash Diff (case-preserving + decimal trailing-zero trim)</text>
+  <text x="304" y="286" fill="#faf9f5" font-family="'JetBrains Mono', monospace" font-size="9.5">W1 single sat -&gt; AS hash_diff | W2 multi-sat -&gt; AS hash_diff__sat_order_erp</text>
+  <text x="304" y="304" fill="#a09d96" font-family="'DM Sans', system-ui, sans-serif" font-size="9.5">Note: COALESCE wraps the full &lt;len&gt;:&lt;val&gt; token so NULLs emit '-1:^^', never '0:-1:^^'.</text>
+
+  <line x1="770" y1="205" x2="794" y2="205" stroke="#1b5e2d" stroke-width="2" marker-end="url(#z-green)" />
+
+  <!-- Zone 2 Raw Vault -->
+  <rect x="798" y="80" width="298" height="254" rx="12" fill="#eef8f1" stroke="#5db872" stroke-width="1.5" />
+  <rect x="814" y="94" width="54" height="20" rx="4" fill="#1b5e2d" />
+  <text x="841" y="108" text-anchor="middle" fill="#faf9f5" font-family="'JetBrains Mono', monospace" font-size="10" font-weight="700">Zone 2</text>
+  <text x="876" y="108" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="13" font-weight="700">raw_vault (INSERT-Only)</text>
+  <rect x="814" y="124" width="266" height="196" rx="8" fill="#ffffff" stroke="#5db872" />
+  <text x="826" y="144" fill="#1b5e2d" font-family="'JetBrains Mono', monospace" font-size="10" font-weight="700">Hubs, Links, Sats &amp; ESATs</text>
+  <text x="826" y="164" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="9.5">• hub_order (hk_order, bkcc,</text>
+  <text x="826" y="179" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="9.5">    order_no, load_dts, rec_src)</text>
+  <text x="826" y="198" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="9.5">• sat_order_erp (+ hash_diff)</text>
+  <text x="826" y="216" fill="#8f442d" font-family="'JetBrains Mono', monospace" font-size="9.5">• sat_customer_crm_pii (isolated)</text>
+  <text x="826" y="234" fill="#145349" font-family="'JetBrains Mono', monospace" font-size="9.5">• sat_order_erp_ext_v2 (Wave 2)</text>
+  <text x="826" y="254" fill="#57554f" font-family="'DM Sans', system-ui, sans-serif" font-size="10">Seeded with -1 (00..00), -2 (ff..ff)</text>
+  <text x="826" y="269" fill="#57554f" font-family="'DM Sans', system-ui, sans-serif" font-size="10">&amp; 1900-01-01 Ghost Sentinel Rows</text>
+  <text x="826" y="294" fill="#8c2323" font-family="'JetBrains Mono', monospace" font-size="9.5">Zero UPDATE / DELETE / DROP</text>
+
+  <!-- Bottom Row: Zone 3 + Zone 4 + 11 Targets -->
+  <!-- Zone 3 Business Vault -->
+  <rect x="24" y="352" width="360" height="254" rx="12" fill="#f5f0e8" stroke="#e8a55a" stroke-width="1.5" />
+  <rect x="40" y="366" width="54" height="20" rx="4" fill="#8a5112" />
+  <text x="67" y="380" text-anchor="middle" fill="#faf9f5" font-family="'JetBrains Mono', monospace" font-size="10" font-weight="700">Zone 3</text>
+  <text x="102" y="380" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="13" font-weight="700">business_vault (PIT + ESAT)</text>
+  <rect x="40" y="396" width="328" height="196" rx="8" fill="#ffffff" stroke="#e8a55a" />
+  <text x="52" y="416" fill="#8a5112" font-family="'JetBrains Mono', monospace" font-size="10" font-weight="700">vw_esat_shipment_carrier_wms_intervals</text>
+  <text x="52" y="436" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="9.5">FROM raw_vault.esat_shipment_carrier_wms sat</text>
+  <text x="52" y="452" fill="#145349" font-family="'JetBrains Mono', monospace" font-size="9.5">INNER JOIN raw_vault.lnk_shipment_carrier lnk</text>
+  <text x="52" y="468" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="9.5">  ON lnk.hk_shipment_carrier = sat.hk_...</text>
+  <text x="52" y="488" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="9.5">effective_from = COALESCE(updated_at, load_dts)</text>
+  <text x="52" y="504" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="9.5">effective_to   = LEAD(...) OVER (hk_shipment)</text>
+  <text x="52" y="520" fill="#1b5e2d" font-family="'JetBrains Mono', monospace" font-size="9.5">is_current     = CASE WHEN LEAD IS NULL ...</text>
+  <text x="52" y="544" fill="#8c2323" font-family="'JetBrains Mono', monospace" font-size="9.5">WHERE keys &lt;&gt; 00..00 AND keys &lt;&gt; ff..ff</text>
+  <text x="52" y="570" fill="#57554f" font-family="'DM Sans', system-ui, sans-serif" font-size="10">+ Auto-generated business_vault.pit_customer</text>
+
+  <line x1="384" y1="478" x2="408" y2="478" stroke="#145349" stroke-width="2" marker-end="url(#z-arr)" />
+
+  <!-- Zone 4 Information Mart -->
+  <rect x="412" y="352" width="400" height="254" rx="12" fill="#f5f0e8" stroke="#5db8a6" stroke-width="1.5" />
+  <rect x="428" y="366" width="54" height="20" rx="4" fill="#145349" />
+  <text x="455" y="380" text-anchor="middle" fill="#faf9f5" font-family="'JetBrains Mono', monospace" font-size="10" font-weight="700">Zone 4</text>
+  <text x="490" y="380" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="13" font-weight="700">information_mart.vw_customer_current</text>
+  <rect x="428" y="396" width="368" height="196" rx="8" fill="#ffffff" stroke="#5db8a6" />
+  <text x="440" y="416" fill="#145349" font-family="'JetBrains Mono', monospace" font-size="10" font-weight="700">Latest-Row CTEs + Survivorship Mart</text>
+  <text x="440" y="436" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="9.5">WITH cur_sat_customer_crm AS (SELECT *,</text>
+  <text x="440" y="452" fill="#145349" font-family="'JetBrains Mono', monospace" font-size="9.5">  ROW_NUMBER() OVER (PARTITION BY hk_customer</text>
+  <text x="440" y="468" fill="#145349" font-family="'JetBrains Mono', monospace" font-size="9.5">    ORDER BY load_dts DESC) AS _rn ...),</text>
+  <text x="440" y="484" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="9.5">cur_sat_customer_erp AS (...)</text>
+  <text x="440" y="504" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="9.5">SELECT hub.hk_customer, hub.customer_code,</text>
+  <text x="440" y="520" fill="#8f442d" font-family="'JetBrains Mono', monospace" font-size="9.5">  COALESCE(NULLIF(TRIM(crm.loyalty_tier),''),</text>
+  <text x="440" y="536" fill="#8f442d" font-family="'JetBrains Mono', monospace" font-size="9.5">           NULLIF(TRIM(erp.loyalty_tier),''))</text>
+  <text x="440" y="556" fill="#8c2323" font-family="'JetBrains Mono', monospace" font-size="9.5">Excludes sat_*_pii, bkcc &amp; Zero/Ghost keys</text>
+  <text x="440" y="576" fill="#57554f" font-family="'DM Sans', system-ui, sans-serif" font-size="9.5">Joins each cur_sat_* on _rn = 1 (zero fan-out)</text>
+
+  <line x1="812" y1="478" x2="836" y2="478" stroke="#1b5e2d" stroke-width="2" marker-end="url(#z-green)" />
+
+  <!-- 11 Downstream Targets -->
+  <rect x="840" y="352" width="256" height="254" rx="12" fill="#181715" />
+  <text x="858" y="380" fill="#cc785c" font-family="'JetBrains Mono', monospace" font-size="11.5" font-weight="700">11 DOWNSTREAM TARGETS</text>
+  <text x="858" y="406" fill="#5db8a6" font-family="'JetBrains Mono', monospace" font-size="10" font-weight="700">8 SQL Dialects (AST Lowering):</text>
+  <text x="858" y="426" fill="#faf9f5" font-family="'JetBrains Mono', monospace" font-size="10">• duckdb_local</text>
+  <text x="858" y="443" fill="#faf9f5" font-family="'JetBrains Mono', monospace" font-size="10">• databricks_uc</text>
+  <text x="858" y="460" fill="#faf9f5" font-family="'JetBrains Mono', monospace" font-size="10">• snowflake</text>
+  <text x="858" y="477" fill="#faf9f5" font-family="'JetBrains Mono', monospace" font-size="10">• postgres</text>
+  <text x="858" y="494" fill="#faf9f5" font-family="'JetBrains Mono', monospace" font-size="10">• bigquery</text>
+  <text x="858" y="511" fill="#faf9f5" font-family="'JetBrains Mono', monospace" font-size="10">• sqlserver_fabric</text>
+  <text x="858" y="528" fill="#faf9f5" font-family="'JetBrains Mono', monospace" font-size="10">• redshift &amp; clickhouse</text>
+  <text x="858" y="554" fill="#e8a55a" font-family="'JetBrains Mono', monospace" font-size="10" font-weight="700">3 Format / Bundle Emitters:</text>
+  <text x="858" y="574" fill="#faf9f5" font-family="'JetBrains Mono', monospace" font-size="10">• iceberg · parquet</text>
+  <text x="858" y="591" fill="#faf9f5" font-family="'JetBrains Mono', monospace" font-size="10">• dbt (automate_dv)</text>
+</svg>

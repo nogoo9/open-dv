@@ -323,6 +323,79 @@ def _compact_ont(
     }
 
 
+def _compact_hub(h: m.CertifiedHubSpec) -> dict[str, Any]:
+    out: dict[str, Any] = {
+        "hub_name": h.hub_name,
+        "key_tier": h.key_tier,
+        "bks": [x.col_name for x in h.business_keys],
+        "sources": sorted({b.source_id for b in h.source_bindings}),
+        "is_planned": h.is_planned_concept,
+    }
+    bkcc = sorted({
+        *(x.bkcc_value for x in h.business_keys if x.bkcc_value),
+        *(f"col:{x.bkcc_col}" for x in h.business_keys if x.bkcc_col),
+    })
+    if bkcc:
+        out["bkcc"] = bkcc
+    if h.survivorship_priority:
+        out["survivorship_priority"] = list(h.survivorship_priority)
+    return out
+
+
+def _compact_link(k: m.CertifiedLinkSpec) -> dict[str, Any]:
+    out: dict[str, Any] = {
+        "link_name": k.link_name,
+        "kind": k.link_kind,
+        "participants": [p.hub_name for p in k.participants],
+    }
+    has_details = any(
+        p.role_name or p.is_nullable is not None or p.bkcc_value or p.bkcc_col
+        for p in k.participants
+    )
+    if has_details:
+        out["participant_details"] = [
+            {
+                "hub": p.hub_name,
+                **({"role": p.role_name} if p.role_name else {}),
+                **({"nullable": p.is_nullable} if p.is_nullable is not None else {}),
+                **(
+                    {"bkcc": f"col:{p.bkcc_col}" if p.bkcc_col else p.bkcc_value}
+                    if (p.bkcc_value or p.bkcc_col)
+                    else {}
+                ),
+            }
+            for p in k.participants
+        ]
+    if k.driving_hub is not None:
+        out["driving_hub"] = k.driving_hub
+    if k.degenerate_keys:
+        out["degenerate_keys"] = list(k.degenerate_keys)
+    if k.attributes:
+        out["attrs"] = [a.name for a in k.attributes]
+    return out
+
+
+def _compact_pit_bridge(pb: m.PitBridgeSpec) -> dict[str, Any]:
+    out: dict[str, Any] = {
+        "object_name": pb.object_name,
+        "kind": pb.object_kind,
+        "root_hub": pb.root_hub,
+        "targets": list(pb.target_satellites_or_links),
+    }
+    if pb.grain_cols:
+        out["grain_cols"] = list(pb.grain_cols)
+    if pb.hops:
+        out["hops"] = [
+            {
+                "link_name": hp.link_name,
+                **({"from_fk_col": hp.from_fk_col} if hp.from_fk_col else {}),
+                **({"to_fk_col": hp.to_fk_col} if hp.to_fk_col else {}),
+            }
+            for hp in pb.hops
+        ]
+    return out
+
+
 def _compact_ir(
     ir: m.CertifiedVaultIR,
     *,
@@ -331,28 +404,12 @@ def _compact_ir(
     cap: int | None = None,
 ) -> dict[str, Any]:
     flag = fl or set()
-    return {
+    out: dict[str, Any] = {
         "project_id": ir.project_id,
         "wave_number": ir.wave_number,
         "ontology_version": ir.ontology_version,
-        "hubs": [
-            {
-                "hub_name": h.hub_name,
-                "key_tier": h.key_tier,
-                "bks": [x.col_name for x in h.business_keys],
-                "sources": sorted({b.source_id for b in h.source_bindings}),
-                "is_planned": h.is_planned_concept,
-            }
-            for h in ir.hubs[:cap]
-        ],
-        "links": [
-            {
-                "link_name": k.link_name,
-                "kind": k.link_kind,
-                "participants": [p.hub_name for p in k.participants],
-            }
-            for k in ir.links[:cap]
-        ],
+        "hubs": [_compact_hub(h) for h in ir.hubs[:cap]],
+        "links": [_compact_link(k) for k in ir.links[:cap]],
         "satellites": [
             {
                 "sat_name": s.sat_name,
@@ -392,6 +449,20 @@ def _compact_ir(
         ],
         "justifications": _jl(ir.justifications),
     }
+    if ir.reference_tables:
+        out["reference_tables"] = [
+            {
+                "ref_name": r.ref_name,
+                "enum_uri": r.enum_uri,
+                "code_col": r.code_col,
+                "label_col": r.label_col,
+                "code_count": len(r.codes),
+            }
+            for r in ir.reference_tables[:cap]
+        ]
+    if ir.pit_bridges:
+        out["pit_bridges"] = [_compact_pit_bridge(pb) for pb in ir.pit_bridges[:cap]]
+    return out
 
 
 def _ser_tbl(t: m.TableProfile, compact: bool) -> dict[str, Any]:

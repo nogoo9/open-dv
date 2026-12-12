@@ -168,7 +168,7 @@ async def _finalize(ctx: eh.RunCtx, best: CandidateState | None) -> DVModelingRe
         ctx.assumptions = hout.horizon_assumptions
         best = CandidateState(
             draft_ir=hout.draft_ir, certified_ir=hout.certified_ir, report=hout.verifier_report,
-            v7_verdict=best.v7_verdict, energy_e=hout.verifier_report.energy_e,
+            v7_verdict=hout.v7_verdict or best.v7_verdict, energy_e=hout.verifier_report.energy_e,
             ir_sha256=sha256_jcs(hout.certified_ir.model_dump(mode="json")),
         )
         if hout.status == "HOLD_CHECKPOINTED":

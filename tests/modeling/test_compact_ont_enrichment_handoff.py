@@ -20,7 +20,7 @@ from opendv.modeling import (
     ModelingTurnResult,
     model_vault,
 )
-from opendv.modeling._prompt_helpers import _clean_desc, _compact_ont
+from opendv.modeling._prompt_helpers import _clean_desc, _compact_ir, _compact_ont
 from opendv.modeling.prompts import (
     _finalize_critic,
     build_ship_vault_prompt,
@@ -1748,3 +1748,172 @@ async def test_am_cryptic_stage3_ab_benchmark_and_v1_to_v6_gates() -> None:
         assert "external_mappings" not in seen_prompt
         assert "SENTINEL_SECURITY" not in seen_prompt
         assert "canonical identity prioritizes ISO 6166" not in seen_prompt
+
+
+def test_compact_ir_exposes_critic_governance_bridges_refs_and_bkcc() -> None:
+    from opendv.models.vault_ir import BridgeHopSpec, LinkParticipantSpec
+    from opendv.models.vault_ir_certified import (
+        CertifiedHubSpec,
+        CertifiedLinkSpec,
+        CertifiedVaultIR,
+        PhysicalLayoutHints,
+        PitBridgeSpec,
+        RefTableSpec,
+        SourceBindingSpec,
+    )
+
+    ir = CertifiedVaultIR(
+        project_id="proj-compact-ir",
+        ontology_version="1.0.0",
+        wave_number=1,
+        hubs=[
+            CertifiedHubSpec(
+                hub_name="hub_account",
+                key_tier="TIER_2_ENTERPRISE_SOR",
+                business_keys=[
+                    BusinessKeyPart(
+                        table_id="tbl-acct",
+                        col_name="acct_no",
+                        source_id="erp",
+                        key_tier="TIER_2_ENTERPRISE_SOR",
+                        bkcc_value="ERP_GLOBAL",
+                        bkcc_col="src_region",
+                    )
+                ],
+                source_bindings=[
+                    SourceBindingSpec(
+                        source_id="erp", table_id="tbl-acct", col_mappings={"acct_no": "acct_no"}
+                    )
+                ],
+                survivorship_priority=["erp", "crm"],
+                physical_hints=PhysicalLayoutHints(),
+            ),
+            CertifiedHubSpec(
+                hub_name="hub_customer",
+                key_tier="TIER_2_ENTERPRISE_SOR",
+                business_keys=[
+                    BusinessKeyPart(
+                        table_id="tbl-cust",
+                        col_name="cust_no",
+                        source_id="crm",
+                        key_tier="TIER_2_ENTERPRISE_SOR",
+                        bkcc_value="CRM_CORE",
+                    )
+                ],
+                source_bindings=[
+                    SourceBindingSpec(
+                        source_id="crm", table_id="tbl-cust", col_mappings={"cust_no": "cust_no"}
+                    )
+                ],
+                physical_hints=PhysicalLayoutHints(),
+            ),
+        ],
+        links=[
+            CertifiedLinkSpec(
+                link_name="lnk_account_customer",
+                link_kind="HIERARCHICAL",
+                participants=[
+                    LinkParticipantSpec(
+                        hub_name="hub_account",
+                        role_name="child_account",
+                        fk_col_name="hk_account",
+                        source_col_names=["acct_no"],
+                        is_nullable=False,
+                        bkcc_value="ERP_GLOBAL",
+                    ),
+                    LinkParticipantSpec(
+                        hub_name="hub_customer",
+                        role_name="beneficial_owner",
+                        fk_col_name="hk_customer",
+                        source_col_names=["cust_no"],
+                        is_nullable=True,
+                        bkcc_col="owner_bkcc_col",
+                    ),
+                ],
+                driving_hub="hub_account",
+                degenerate_keys=["line_seq_no"],
+                attributes=[
+                    DraftField(
+                        name="allocation_note",
+                        logical_type="UTF8_STRING",
+                        nullable=True,
+                        is_pii=False,
+                    )
+                ],
+                physical_hints=PhysicalLayoutHints(),
+            )
+        ],
+        reference_tables=[
+            RefTableSpec(
+                ref_name="ref_status",
+                enum_uri="urn:opendv:enum:Status",
+                code_col="status_cd",
+                label_col="status_nm",
+                codes={"A": "Active", "I": "Inactive"},
+            )
+        ],
+        pit_bridges=[
+            PitBridgeSpec(
+                object_name="pit_account_daily",
+                object_kind="PIT",
+                root_hub="hub_account",
+                target_satellites_or_links=["sat_account_erp"],
+                grain_cols=["snapshot_dts"],
+            ),
+            PitBridgeSpec(
+                object_name="brg_account_customer",
+                object_kind="BRIDGE",
+                root_hub="hub_account",
+                target_satellites_or_links=["hub_customer"],
+                grain_cols=[],
+                hops=[
+                    BridgeHopSpec(
+                        link_name="lnk_account_customer",
+                        from_fk_col="hk_account",
+                        to_fk_col="hk_customer",
+                    )
+                ],
+            ),
+        ],
+    )
+
+    for comp_mode in (False, True):
+        snap = _compact_ir(ir, comp=comp_mode)
+        hub_acct = snap["hubs"][0]
+        assert hub_acct["bkcc"] == ["ERP_GLOBAL", "col:src_region"]
+        assert hub_acct["survivorship_priority"] == ["erp", "crm"]
+
+        lnk = snap["links"][0]
+        assert lnk["driving_hub"] == "hub_account"
+        assert lnk["degenerate_keys"] == ["line_seq_no"]
+        assert lnk["attrs"] == ["allocation_note"]
+        assert lnk["participant_details"] == [
+            {"hub": "hub_account", "role": "child_account", "nullable": False, "bkcc": "ERP_GLOBAL"},
+            {"hub": "hub_customer", "role": "beneficial_owner", "nullable": True, "bkcc": "col:owner_bkcc_col"},
+        ]
+
+        assert snap["reference_tables"] == [
+            {
+                "ref_name": "ref_status",
+                "enum_uri": "urn:opendv:enum:Status",
+                "code_col": "status_cd",
+                "label_col": "status_nm",
+                "code_count": 2,
+            }
+        ]
+        assert snap["pit_bridges"] == [
+            {
+                "object_name": "pit_account_daily",
+                "kind": "PIT",
+                "root_hub": "hub_account",
+                "targets": ["sat_account_erp"],
+                "grain_cols": ["snapshot_dts"],
+            },
+            {
+                "object_name": "brg_account_customer",
+                "kind": "BRIDGE",
+                "root_hub": "hub_account",
+                "targets": ["hub_customer"],
+                "hops": [{"link_name": "lnk_account_customer", "from_fk_col": "hk_account", "to_fk_col": "hk_customer"}],
+            },
+        ]

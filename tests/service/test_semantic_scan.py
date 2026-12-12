@@ -9,7 +9,10 @@ from typing import Any, Literal
 
 from opendv.agents import AgentTurnRequest, AgentTurnResult
 from opendv.agents.ports import RunEventSink, ScoutToolDispatcher
+from opendv.grounding.kernel.lexical import LexicalIndex
 from opendv.grounding.providers.fibo.loader import FiboPackQueryAdapter
+from opendv.grounding.providers.glossary import GlossaryKnowledgeSource
+from opendv.grounding.unstructured import DocumentBlockIndex
 from opendv.models.document_ir import (
     DocumentBlock,
     PageSlice,
@@ -39,6 +42,7 @@ from opendv.service.workflows._semantic_scan import (
     compute_document_scan_cache_key,
     run_document_scan_and_pool,
 )
+from opendv.service.workflows._semantic_scan_helpers import resolve_deterministic_guesses
 from tests.helpers import InMemoryKeyringBackend
 
 
@@ -391,3 +395,53 @@ def test_phase_a_trigger_packets_and_discovery_progress_phases(tmp_path: Path) -
         assert parsed.enrichment_retrieval_metrics["blocks_stripped_boilerplate"] == 4
     finally:
         svc.close()
+
+
+def test_resolve_deterministic_guesses_passes_tokenized_label_to_expand_query_terms() -> None:
+    glossary_yaml = """
+version: 1
+terms:
+  widget_batch:
+    label: Widget Batch
+    kind: entity
+    definition: Physical manufacturing lot of processed wafers.
+    aliases:
+      - wafer_lot
+      - lot_serial
+"""
+    src = GlossaryKnowledgeSource(glossary_text=glossary_yaml)
+    prof = SourceProfile(
+        source_id="src-mfg",
+        schema_fingerprint="b" * 64,
+        table_count=1,
+        tables=[
+            TableProfile(
+                table_id="tbl-wb",
+                table_name="widget_batch_events",
+                row_count_est=100,
+                columns=[_col("widget_batch_id", pk=True)],
+            )
+        ],
+    )
+    guesses, remaining, gating = resolve_deterministic_guesses(
+        table_profiles=prof.tables,
+        ontology=None,
+        base_src=src,
+        profiles=[prof],
+        catalog_bundles={},
+        overlaps=(),
+        active_labels=src.glossary_labels,
+        doc_index=DocumentBlockIndex(
+            docs_indexed=0,
+            blocks_scanned=0,
+            pages_skipped_unapproved_scan=0,
+            records=(),
+            lexical=LexicalIndex(),
+        ),
+    )
+    assert remaining == []
+    assert gating["knowledge_resolved"] == 1
+    decode = guesses["tbl-wb"]
+    assert "widget" in decode.query_terms
+    assert "wafer" in decode.query_terms or "lot" in decode.query_terms
+    assert all(len(t) > 1 for t in decode.query_terms)

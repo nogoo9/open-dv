@@ -55,9 +55,9 @@ export type BlogPostEntry = BlogLifecycleMeta & {
 
 export const BLOG_SERIES_INTROS: Readonly<Record<string, string>> = {
 	"ontology-deep-dive":
-		"Contrast SEC 13F Asset Management (FIBO) with Healthcare EHR cold-start onboarding across four progressive parts: Core Classification Rubric (Part 1), Structured Table Profiling (Part 2), Structured-Anchored Document Enrichment (Part 3), and Governance Contradictions & Stage-3 Handoff (Part 4).",
+		"Contrast SEC 13F Asset Management (FIBO) with Healthcare EHR onboarding across four ByteByteGo-style architectural walkthroughs: semantic separation & four structural gates (Part 1), local profiling, privacy-preserving join discovery & calibrated matching (Part 2), table-anchored document enrichment & citation verification (Part 3), and layered precedence, contradiction firewalls & downstream handoff (Part 4).",
 	"agentic-dv2-modeling":
-		"Trace one 5-table online-retail dataset through Open-DV's managed Mode-2 modeling pipeline: profiling and declarative synthesis (Part 1), deterministic codemods and DuckDB proofs (Part 2), and critics, SQL output, and Wave-2 evolution (Part 3).",
+		"Trace one 5-table online-retail dataset through a governed agentic Data Vault 2.0 pipeline across three ByteByteGo-style architectural walkthroughs: zero-PII context assembly, declarative synthesis & steward holds (Part 1), deterministic fixpoint rewrites, Dual Zero Key integrity & two-track analytical proofs (Part 2), and error-energy refinement, hash canonicalization, 4-zone SQL & Wave-2 evolution (Part 3).",
 };
 
 export const BLOG_POSTS: readonly BlogPostEntry[] = [
@@ -137,11 +137,25 @@ export const BLOG_POSTS: readonly BlogPostEntry[] = [
 		ogImage: "/screenshots/stage-3-vault-proof.webp",
 	},
 	{
+		slug: "v2-1-1-release",
+		title:
+			"Open-DV v2.1.1 Changelog: Cold-Start Isolation, Sharded Merge, Post-Steer V7 & OpenSSF Scorecard",
+		summary:
+			"Soundness & supply-chain patch release: cold-start glossary isolation, tokenized scan expansion, full Critic IR handoff, ordered sharded merge & frozen shared-hub enforcement, post-steer V7 ratchet, SECURITY.md, and OpenSSF Scorecard.",
+		publishedAt: "2026-12-12",
+		author: "Eterna2",
+		category: "Releases",
+		source: { kind: "local" },
+		lifecycle: "point-in-time",
+		openDvVersion: "v2.1.1",
+		ogImage: "/video/opendv-intro-poster.webp",
+	},
+	{
 		slug: "v2-1-0-release",
 		title:
-			"Open-DV v2.1.0: Generalized Document Enrichment, Stage 1–3 Governance & Bundled Skills",
+			"Open-DV v2.1.0 Changelog: Cross-Domain Enrichment, Stage 1–3 Governance & Bundled Skills",
 		summary:
-			"Generalized structured-anchored document enrichment (#269) & unified Gate V4, offline /guide?tab=glossary + TermHint, Stage 1–3 governance and live telemetry, DV 2.0 prover fixes, and 4 wheel-bundled skills.",
+			"Engineering changelog for v2.1.0: #269 document enrichment & unified Gate V4, Stage 1–3 UI governance & /guide?tab=glossary, open-dv-py PyPI packaging with bundled skills, and #267/#265 fixes.",
 		publishedAt: "2026-12-11",
 		author: "Eterna2",
 		category: "Releases",
@@ -149,6 +163,20 @@ export const BLOG_POSTS: readonly BlogPostEntry[] = [
 		lifecycle: "point-in-time",
 		openDvVersion: "v2.1.0",
 		ogImage: "/video/opendv-intro-poster.webp",
+	},
+	{
+		slug: "v2-0-0-release",
+		title:
+			"Open-DV v2.0.0 Changelog: Clean-Sheet 5-Layer V2 Architecture, 3-Loop CEGAR & 11 Emitters",
+		summary:
+			"Initial V2 engineering release: 5-layer downward DAG, FIBO/glossary/unstructured grounding, 3-Loop CEGAR with DuckDB verification, 11 storage emitters, React 19 Workbench, and 84 CLI subcommands.",
+		publishedAt: "2026-12-06",
+		author: "Eterna2",
+		category: "Releases",
+		source: { kind: "local" },
+		lifecycle: "point-in-time",
+		openDvVersion: "v2.0.0",
+		ogImage: "/screenshots/stage-3-vault-proof.webp",
 	},
 	{
 		slug: "architecture",

@@ -8,6 +8,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [2.1.1] - 2026-12-12
+
+### Fixed
+
+- **Cold-Start Glossary Isolation (`src/opendv/grounding/providers/glossary/knowledge_source.py`, `src/opendv/service/workflows/_ontology_knowledge_ctx.py`):** Added `GlossaryKnowledgeSource.empty()` and updated `build_reference_knowledge_source()` so unpinned `"arbitrary"` and `"glossary"` projects start with a zero-term knowledge source instead of silently loading the bundled SaaS `example_glossary.yaml`.
+- **Semantic Scan Query-Term Tokenization (`src/opendv/service/workflows/_semantic_scan_helpers.py`):** Tokenized multi-word anchor labels via `_extract_subtokens()` before invoking `expand_query_terms()`, eliminating single-character slicing during deterministic table decode.
+- **Critic IR Visibility (`src/opendv/modeling/_prompt_helpers.py`):** Extended `_compact_ir()` to surface Hub `bkcc_*` and `survivorship_priority`, Link `participant_details`, `driving_hub`, `degenerate_keys`, and `attributes`, plus `reference_tables` and `pit_bridges` (with `hops`) to Gates `V7` and `V8`.
+- **Sharded Merge & Frozen Shared-Hub Integrity (`src/opendv/verifier/_l1_shard_triage.py`, `src/opendv/modeling/_sharding_helpers.py`, `src/opendv/modeling/_sharding.py`):** Preserved per-table composite business-key `pk_ord` order in `merge_draft_shards()`, replaced tied `_SAT_KIND_PRIORITY` ranks with a strict total order, computed and passed `boundary_neighbors_by_shard` for cross-shard halo filtering, and wired `validate_frozen_shared_hub_keys()` via `enforce_frozen_shared_hub_keys()`.
+- **Post-Steer Gate `V7` Ratchet (`src/opendv/modeling/horizon.py`, `src/opendv/modeling/_horizon_helpers.py`, `src/opendv/modeling/engine.py`, `src/opendv/modeling/review.py`):** Re-runs Gate `V7` (`evaluate_v7_and_v6b()`) after `Bucket A` structural rewrites pass deterministic `V1–V6b` checks, tripping the `hq-v8-regression` ratchet on `V7` score drops below `v7_floor` and propagating updated `v7_verdict` results back to `DVModelingResult`.
+
 ## [2.1.0] - 2026-12-11
 
 > Consolidates and supersedes prereleases `2.1.0rc1` and `2.1.0rc2`.

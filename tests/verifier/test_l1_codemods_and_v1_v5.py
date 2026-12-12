@@ -56,6 +56,7 @@ from opendv.verifier import (
     verify_v4_unstructured,
     verify_v5_evolution,
 )
+from opendv.verifier.l1_codemods import validate_frozen_shared_hub_keys
 from tests.fixtures.scale_200 import build_scale_200_table_profiles
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -2616,4 +2617,130 @@ def test_l1_promote_sanitizes_link_raw_fk_mappings_and_bitemporal_applied_dts() 
     assert rep.v1_v6_fail_count == 0, rep.v1_v6_diagnostics
     prov = DuckDbProverAdapter().prove(cert, [prof])
     assert len(prov.dyn_results) == 15 and all(prov.dyn_results.values()), prov.counterexamples
+
+
+def test_merge_draft_shards_preserves_composite_bk_order_sat_priority_and_validates_frozen_hubs() -> None:
+    def _bks(cols: list[str], *, source_id: str = "s1", table_id: str = "t1") -> list[BusinessKeyPart]:
+        return [
+            BusinessKeyPart(
+                table_id=table_id,
+                col_name=c,
+                source_id=source_id,
+                key_tier="TIER_2_ENTERPRISE_SOR",
+                bkcc_value="ERP",
+            )
+            for c in cols
+        ]
+
+    # 1. Composite-BK pk_ord sequence is preserved (never sorted alphabetically)
+    s_a = DraftShardIR(
+        cluster_id="c0",
+        hubs=[
+            DraftHubSpec(
+                hub_name="hub_order",
+                key_tier="TIER_2_ENTERPRISE_SOR",
+                business_keys=_bks(["z_tenant_id", "m_book_id", "a_order_no"]),
+                source_bindings=[
+                    DraftSourceBinding(
+                        source_id="s1",
+                        table_id="t1",
+                        col_mappings={"z_tenant_id": "z_tenant_id", "m_book_id": "m_book_id", "a_order_no": "a_order_no"},
+                    )
+                ],
+            )
+        ],
+        satellites=[
+            DraftSatelliteSpec(
+                sat_name="sat_combo",
+                sat_kind="EXT",
+                parent_name="hub_order",
+                source_bindings=[DraftSourceBinding(source_id="s1", table_id="t1", col_mappings={"x": "x"})],
+                attributes=[DraftField(name="x", logical_type="UTF8_STRING", nullable=True, is_pii=False)],
+            ),
+            DraftSatelliteSpec(
+                sat_name="sat_dual",
+                sat_kind="MAS",
+                parent_name="hub_order",
+                source_bindings=[DraftSourceBinding(source_id="s1", table_id="t1", col_mappings={"y": "y"})],
+                attributes=[DraftField(name="y", logical_type="UTF8_STRING", nullable=True, is_pii=False)],
+            ),
+        ],
+    )
+    s_b = DraftShardIR(
+        cluster_id="c1",
+        hubs=[
+            DraftHubSpec(
+                hub_name="hub_order",
+                key_tier="TIER_2_ENTERPRISE_SOR",
+                business_keys=[
+                    *_bks(["z_tenant_id", "m_book_id", "a_order_no"]),
+                    *_bks(["z_line_seq", "a_sub_id"], source_id="s2", table_id="t2"),
+                ],
+                source_bindings=[
+                    DraftSourceBinding(
+                        source_id="s2",
+                        table_id="t2",
+                        col_mappings={"z_line_seq": "z_line_seq", "a_sub_id": "a_sub_id"},
+                    )
+                ],
+            )
+        ],
+        satellites=[
+            DraftSatelliteSpec(
+                sat_name="sat_combo",
+                sat_kind="PII",
+                parent_name="hub_order",
+                source_bindings=[DraftSourceBinding(source_id="s2", table_id="t2", col_mappings={"p": "p"})],
+                attributes=[DraftField(name="p", logical_type="UTF8_STRING", nullable=True, is_pii=True)],
+            ),
+            DraftSatelliteSpec(
+                sat_name="sat_dual",
+                sat_kind="ESAT",
+                parent_name="hub_order",
+                source_bindings=[DraftSourceBinding(source_id="s2", table_id="t2", col_mappings={"e": "e"})],
+                attributes=[DraftField(name="e", logical_type="UTF8_STRING", nullable=True, is_pii=False)],
+            ),
+        ],
+    )
+
+    merged_ab = merge_draft_shards([s_a, s_b], project_id="p", ontology_version="1.0", wave_number=1)
+    merged_ba = merge_draft_shards([s_b, s_a], project_id="p", ontology_version="1.0", wave_number=1)
+    assert [b.col_name for b in merged_ab.hubs[0].business_keys] == [
+        "z_tenant_id", "m_book_id", "a_order_no", "z_line_seq", "a_sub_id",
+    ]
+    assert [b.col_name for b in merged_ba.hubs[0].business_keys] == [
+        "z_tenant_id", "m_book_id", "a_order_no", "z_line_seq", "a_sub_id",
+    ]
+
+    # 2. _SAT_KIND_PRIORITY resolves identically regardless of shard arrival order
+    assert {s.sat_name: s.sat_kind for s in merged_ab.satellites} == {"sat_combo": "PII", "sat_dual": "ESAT"}
+    assert {s.sat_name: s.sat_kind for s in merged_ba.satellites} == {"sat_combo": "PII", "sat_dual": "ESAT"}
+
+    # 3. validate_frozen_shared_hub_keys catches column/tier drift & BK reordering without subset false positives
+    prov_map = {"hub_order": ["c0", "c1"]}
+    shard_subset_ok = DraftShardIR(
+        cluster_id="c1",
+        hubs=[
+            DraftHubSpec(
+                hub_name="hub_order",
+                key_tier="TIER_2_ENTERPRISE_SOR",
+                business_keys=_bks(["z_line_seq", "a_sub_id"], source_id="s2", table_id="t2"),
+                source_bindings=[DraftSourceBinding(source_id="s2", table_id="t2", col_mappings={"z_line_seq": "z_line_seq"})],
+            )
+        ],
+    )
+    assert validate_frozen_shared_hub_keys(merged_ab, shard_subset_ok, prov_map) == []
+
+    shard_reordered = DraftShardIR(
+        cluster_id="c1",
+        hubs=[
+            DraftHubSpec(
+                hub_name="hub_order",
+                key_tier="TIER_2_ENTERPRISE_SOR",
+                business_keys=_bks(["a_sub_id", "z_line_seq"], source_id="s2", table_id="t2"),
+                source_bindings=[DraftSourceBinding(source_id="s2", table_id="t2", col_mappings={"z_line_seq": "z_line_seq"})],
+            )
+        ],
+    )
+    assert validate_frozen_shared_hub_keys(merged_ab, shard_reordered, prov_map) == ["hub_order"]
 

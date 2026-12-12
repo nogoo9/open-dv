@@ -1,0 +1,136 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="630" viewBox="0 0 1120 630" role="img" aria-labelledby="p1-gates-title p1-gates-desc">
+  <title id="p1-gates-title">Data-First Four-Gate Enforcement Across Profiling, Tokenization, Authoring, and Audit</title>
+  <desc id="p1-gates-desc">Four sequential enforcement gates catching source silos, lookup Hubs, fragile keys, topology flaws, and unisolated PII.</desc>
+  <defs>
+    <marker id="g-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#8f442d" />
+    </marker>
+    <marker id="g-teal" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#145349" />
+    </marker>
+    <marker id="g-green" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#1b5e2d" />
+    </marker>
+  </defs>
+
+  <rect x="0" y="0" width="1120" height="630" rx="16" fill="#faf9f5" stroke="#e6dfd8" stroke-width="1.5" />
+  <rect x="24" y="20" width="66" height="24" rx="12" fill="#8f442d" />
+  <text x="57" y="36" text-anchor="middle" fill="#faf9f5" font-family="'JetBrains Mono', monospace" font-size="11" font-weight="700">GATES</text>
+  <text x="102" y="38" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="18" font-weight="700">Data-First 4-Gate Structural Enforcement</text>
+  <text x="24" y="60" fill="#57554f" font-family="'DM Sans', system-ui, sans-serif" font-size="12.5">Why empirical row distributions run before column names, and structural invariants lock synchronously before commit.</text>
+
+  <!-- Gate 1 -->
+  <rect x="24" y="80" width="248" height="390" rx="12" fill="#f5f0e8" stroke="#5db8a6" stroke-width="1.5" />
+  <rect x="38" y="94" width="220" height="30" rx="6" fill="#145349" />
+  <text x="148" y="113" text-anchor="middle" fill="#faf9f5" font-family="'JetBrains Mono', monospace" font-size="11.5" font-weight="700">GATE 1 · DATA-FIRST STATS</text>
+
+  <rect x="38" y="136" width="220" height="106" rx="8" fill="#ffffff" stroke="#5db8a6" />
+  <text x="48" y="156" fill="#145349" font-family="'DM Sans', system-ui, sans-serif" font-size="12" font-weight="700">Empirical Shape Stats</text>
+  <text x="48" y="176" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="10.5">candidate_enum =</text>
+  <text x="48" y="192" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="10.5">  low distinct count AND</text>
+  <text x="48" y="208" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="10.5">  low distinct_ratio (&lt;=0.20)</text>
+  <text x="48" y="228" fill="#57554f" font-family="'DM Sans', system-ui, sans-serif" font-size="10">(not float, not boolean)</text>
+
+  <rect x="38" y="252" width="220" height="114" rx="8" fill="#eef8f5" stroke="#5db8a6" />
+  <text x="48" y="272" fill="#145349" font-family="'DM Sans', system-ui, sans-serif" font-size="12" font-weight="700">Table Role Classification</text>
+  <text x="48" y="292" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="10">• Junction link table</text>
+  <text x="48" y="308" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="10">• Small lookup / enum (&lt;=5c)</text>
+  <text x="48" y="324" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="10">• Wide multi-entity table</text>
+  <text x="48" y="339" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="10">  (many cols + 2+ ID keys)</text>
+  <text x="48" y="356" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="10">• Core entity table (default)</text>
+
+  <rect x="38" y="376" width="220" height="80" rx="8" fill="#ffffff" stroke="#d5cdc2" />
+  <text x="48" y="396" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="11.5" font-weight="700">Why First?</text>
+  <text x="48" y="414" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5">Catches cryptic svc_cd in {1,2,3}</text>
+  <text x="48" y="430" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5">and keeps high-card KUNNR as BK.</text>
+  <text x="48" y="446" fill="#145349" font-family="'JetBrains Mono', monospace" font-size="10">Auto-enum cutoff &lt;= 25 vals</text>
+
+  <line x1="272" y1="275" x2="298" y2="275" stroke="#145349" stroke-width="2" marker-end="url(#g-teal)" />
+
+  <!-- Gate 2 -->
+  <rect x="302" y="80" width="248" height="390" rx="12" fill="#f5f0e8" stroke="#e8a55a" stroke-width="1.5" />
+  <rect x="316" y="94" width="220" height="30" rx="6" fill="#8a5112" />
+  <text x="426" y="113" text-anchor="middle" fill="#faf9f5" font-family="'JetBrains Mono', monospace" font-size="11.5" font-weight="700">GATE 2 · TOKEN TIE-BREAKER</text>
+
+  <rect x="316" y="136" width="220" height="130" rx="8" fill="#ffffff" stroke="#e8a55a" />
+  <text x="326" y="156" fill="#8a5112" font-family="'DM Sans', system-ui, sans-serif" font-size="12" font-weight="700">Boundary Token Splitting</text>
+  <text x="326" y="178" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="10.5">att_phys_id -&gt; [att, phys, id]</text>
+  <text x="326" y="196" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="10.5">filer_cik   -&gt; [filer, cik]</text>
+  <text x="326" y="214" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="10.5">CamelCase   -&gt; [camel, case]</text>
+  <text x="326" y="238" fill="#57554f" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5">Clean boundary tokens prevent</text>
+  <text x="326" y="254" fill="#57554f" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5">false substring suffix hits.</text>
+
+  <rect x="316" y="278" width="220" height="178" rx="8" fill="#fff8ee" stroke="#e8a55a" />
+  <text x="326" y="298" fill="#8a5112" font-family="'DM Sans', system-ui, sans-serif" font-size="12" font-weight="700">Suffix &amp; PII Tag Signals</text>
+  <text x="326" y="320" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="10">• Enum suffixes: _cd _code _type</text>
+  <text x="326" y="336" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="10">  _status _tier _grade _flag</text>
+  <text x="326" y="356" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="10">• Seq / Metric: _seq _line_no</text>
+  <text x="326" y="372" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="10">  _amt _amount _pct _qty _rate</text>
+  <text x="326" y="392" fill="#8c2323" font-family="'JetBrains Mono', monospace" font-size="10">• Boundary PII: ssn, ein, dob,</text>
+  <text x="326" y="408" fill="#8c2323" font-family="'JetBrains Mono', monospace" font-size="10">  iban, email, phone, salary</text>
+  <text x="326" y="432" fill="#57554f" font-family="'DM Sans', system-ui, sans-serif" font-size="10">Only acts as secondary tie-breaker</text>
+  <text x="326" y="446" fill="#57554f" font-family="'DM Sans', system-ui, sans-serif" font-size="10">behind Tier-1 shape statistics.</text>
+
+  <line x1="550" y1="275" x2="576" y2="275" stroke="#8f442d" stroke-width="2" marker-end="url(#g-arr)" />
+
+  <!-- Gate 3 -->
+  <rect x="580" y="80" width="256" height="390" rx="12" fill="#f5f0e8" stroke="#cc785c" stroke-width="1.5" />
+  <rect x="594" y="94" width="228" height="30" rx="6" fill="#8f442d" />
+  <text x="708" y="113" text-anchor="middle" fill="#faf9f5" font-family="'JetBrains Mono', monospace" font-size="11.5" font-weight="700">GATE 3 · AUTHORING CHECK</text>
+
+  <rect x="594" y="136" width="228" height="236" rx="8" fill="#ffffff" stroke="#cc785c" />
+  <text x="604" y="156" fill="#8f442d" font-family="'JetBrains Mono', monospace" font-size="10.5" font-weight="700">Sync Concept Hygiene Gate</text>
+  <text x="604" y="178" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="10.5" font-weight="700">Rule 1: No Silo / Wide Clone</text>
+  <text x="604" y="194" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5">ETL prefixes or wide tables packing</text>
+  <text x="604" y="209" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5">multiple IDs into 1 Concept</text>
+
+  <text x="604" y="232" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="10.5" font-weight="700">Rule 2: No Lookup/Seq Hubs</text>
+  <text x="604" y="248" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5">Low-card code, _seq, _amt in Concept</text>
+
+  <text x="604" y="271" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="10.5" font-weight="700">Rule 3: Healthy Business Keys</text>
+  <text x="604" y="287" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5">No missing BK, float/UUID, 4+ key</text>
+  <text x="604" y="302" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5">pileups, or high-null columns</text>
+
+  <text x="604" y="325" fill="#8c2323" font-family="'JetBrains Mono', monospace" font-size="10.5" font-weight="700">Rule 5: Mandatory PII Isolation</text>
+  <text x="604" y="341" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5">PII col missing isolation tag</text>
+  <text x="604" y="362" fill="#57554f" font-family="'DM Sans', system-ui, sans-serif" font-size="10">Runs synchronously before commit</text>
+
+  <rect x="594" y="382" width="228" height="74" rx="8" fill="#fdf4f0" stroke="#cc785c" />
+  <text x="604" y="402" fill="#8f442d" font-family="'DM Sans', system-ui, sans-serif" font-size="11.5" font-weight="700">Routing Outcome</text>
+  <text x="604" y="420" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5">Promotes hits to steward review</text>
+  <text x="604" y="436" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5">unless explicitly waived by human</text>
+
+  <line x1="836" y1="275" x2="862" y2="275" stroke="#1b5e2d" stroke-width="2" marker-end="url(#g-green)" />
+
+  <!-- Gate 4 -->
+  <rect x="866" y="80" width="230" height="390" rx="12" fill="#eef8f1" stroke="#5db872" stroke-width="1.5" />
+  <rect x="880" y="94" width="202" height="30" rx="6" fill="#1b5e2d" />
+  <text x="981" y="113" text-anchor="middle" fill="#faf9f5" font-family="'JetBrains Mono', monospace" font-size="11.5" font-weight="700">GATE 4 · GRAPH AUDIT</text>
+
+  <rect x="880" y="136" width="202" height="202" rx="8" fill="#ffffff" stroke="#5db872" />
+  <text x="890" y="156" fill="#1b5e2d" font-family="'JetBrains Mono', monospace" font-size="10.5" font-weight="700">Full-Graph Audit</text>
+  <text x="890" y="178" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="10.5" font-weight="700">+ Near-Duplicate Merge</text>
+  <text x="890" y="194" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5">Overlapping attrs (&gt;= 70%)</text>
+  <text x="890" y="218" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="10.5" font-weight="700">+ Small Lookup Wrapper</text>
+  <text x="890" y="234" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5">Low distinct + &lt;=2 attrs</text>
+  <text x="890" y="258" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="10.5" font-weight="700">+ Graph Topology Flaws</text>
+  <text x="890" y="274" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5">Starburst degree &gt;= 8 OR</text>
+  <text x="890" y="289" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5">Orphan sharing FKs/cols</text>
+  <text x="890" y="314" fill="#57554f" font-family="'DM Sans', system-ui, sans-serif" font-size="10">Audits ontology &amp; vault rules</text>
+  <text x="890" y="328" fill="#57554f" font-family="'DM Sans', system-ui, sans-serif" font-size="10">together before SQL sealing</text>
+
+  <rect x="880" y="348" width="202" height="108" rx="8" fill="#ffffff" stroke="#5db872" />
+  <text x="890" y="368" fill="#1b5e2d" font-family="'DM Sans', system-ui, sans-serif" font-size="11.5" font-weight="700">Policy Modes</text>
+  <text x="890" y="388" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="10">balanced: ADVISORY warn</text>
+  <text x="890" y="404" fill="#8c2323" font-family="'JetBrains Mono', monospace" font-size="10">strict:   ERROR (blocks)</text>
+  <text x="890" y="424" fill="#57554f" font-family="'DM Sans', system-ui, sans-serif" font-size="10">Exceptions need signed</text>
+  <text x="890" y="440" fill="#57554f" font-family="'DM Sans', system-ui, sans-serif" font-size="10">human rationale waiver</text>
+
+  <!-- Bottom Waiver & Real Example Strip -->
+  <rect x="24" y="488" width="1072" height="118" rx="12" fill="#181715" />
+  <text x="44" y="514" fill="#cc785c" font-family="'JetBrains Mono', monospace" font-size="11.5" font-weight="700">WORKED EXAMPLE: WHY DATA-FIRST BEATS COLUMN-NAME HEURISTICS</text>
+  <text x="44" y="538" fill="#faf9f5" font-family="'JetBrains Mono', monospace" font-size="11">1. ibor_db:issuers.exchange   -&gt; distinct=2, ratio=0.04 -&gt; Gate 1 flags enum domain -&gt; Reference Enumeration (ref_exchange)</text>
+  <text x="44" y="558" fill="#faf9f5" font-family="'JetBrains Mono', monospace" font-size="11">2. EHR:enc_hdr.svc_cd {1,2,3} -&gt; Gate 1 flags enum even without "_status" in name; Gate 3 blocks lookup Hub creation</text>
+  <text x="44" y="578" fill="#5db8a6" font-family="'JetBrains Mono', monospace" font-size="11">3. am_esg_stewardship_proxy   -&gt; 31 cols + 3 ID anchors -&gt; Gate 1 flags multi-entity split; Part 3 splits it cleanly</text>
+  <text x="44" y="596" fill="#a09d96" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5">Waivers require explicit human-signed rationale (never self-approved by model guesses)</text>
+</svg>

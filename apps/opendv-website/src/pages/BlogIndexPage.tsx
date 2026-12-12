@@ -3,7 +3,7 @@ import { DocumentShell } from "../components/Layout";
 import { BLOG_SERIES_INTROS } from "../data/blog-data";
 import { SITE_ROUTES } from "../data/site-data";
 import { withBase } from "../lib/base-path";
-import type { CompiledBlogPost } from "../lib/blog-loader";
+import { type CompiledBlogPost, comparePep440 } from "../lib/blog-loader";
 
 export function BlogIndexPage({
 	posts,
@@ -20,6 +20,7 @@ export function BlogIndexPage({
 	const seriesGroups = new Map<string, CompiledBlogPost[]>();
 	const standalone: CompiledBlogPost[] = [];
 	const resources: CompiledBlogPost[] = [];
+	const releases: CompiledBlogPost[] = [];
 	for (const post of remaining) {
 		if (post.entry.series) {
 			const list = seriesGroups.get(post.entry.series.id) ?? [];
@@ -27,6 +28,8 @@ export function BlogIndexPage({
 			seriesGroups.set(post.entry.series.id, list);
 		} else if (post.entry.category === "Resources") {
 			resources.push(post);
+		} else if (post.entry.category === "Releases") {
+			releases.push(post);
 		} else {
 			standalone.push(post);
 		}
@@ -36,11 +39,24 @@ export function BlogIndexPage({
 			(a, b) => (a.entry.series?.part ?? 0) - (b.entry.series?.part ?? 0),
 		);
 	}
+	releases.sort((a, b) => {
+		const byDate = b.entry.publishedAt.localeCompare(a.entry.publishedAt);
+		if (byDate !== 0) return byDate;
+		if (
+			a.entry.lifecycle === "point-in-time" &&
+			a.entry.openDvVersion &&
+			b.entry.lifecycle === "point-in-time" &&
+			b.entry.openDvVersion
+		) {
+			return comparePep440(b.entry.openDvVersion, a.entry.openDvVersion);
+		}
+		return b.entry.slug.localeCompare(a.entry.slug);
+	});
 
 	return (
 		<DocumentShell
 			title="Engineering Blog — open-dv"
-			description="Open-DV Engineering Blog: V2 Technical Whitepaper, multi-part deep dives on Agentic Data Vault 2.0 Modeling and Ontology Construction, architecture guides, and reference specs."
+			description="Open-DV Engineering Blog: V2 Technical Whitepaper, multi-part deep dives on Agentic Data Vault 2.0 Modeling and Ontology Construction, architecture guides, reference specs, and release changelogs."
 			canonicalPath={SITE_ROUTES.blog}
 			activeRoute="blog"
 			{...(basePath !== undefined ? { basePath } : {})}
@@ -225,6 +241,58 @@ export function BlogIndexPage({
 										<span>{post.entry.publishedAt}</span>
 										<a href={withBase(post.urlPath, basePath)}>
 											Read reference →
+										</a>
+									</div>
+								</article>
+							))}
+						</div>
+					</div>
+				</section>
+			) : null}
+
+			{releases.length > 0 ? (
+				<section
+					className={
+						(seriesGroups.size + (resources.length > 0 ? 1 : 0)) % 2 === 0
+							? "band band-soft"
+							: "band"
+					}
+					data-blog-section="releases"
+				>
+					<div className="wrap">
+						<div className="section-head">
+							<div className="section-head-copy">
+								<p className="eyebrow">Release Notes &amp; Changelogs</p>
+								<h2>Releases</h2>
+							</div>
+						</div>
+						<div className="blog-card-grid">
+							{releases.map((post) => (
+								<article
+									key={post.entry.slug}
+									className="card-subtle blog-card"
+									data-blog-card={post.entry.slug}
+								>
+									<div className="blog-card-meta">
+										{post.entry.lifecycle === "point-in-time" &&
+										post.entry.openDvVersion ? (
+											<span className="pill pill-accent">
+												{post.entry.openDvVersion}
+											</span>
+										) : null}
+										<span className="pill">{post.entry.category}</span>
+										<span>{post.ast.readingTimeMinutes} min read</span>
+									</div>
+									<h3>
+										<a href={withBase(post.urlPath, basePath)}>
+											{post.entry.title}
+										</a>
+									</h3>
+									<p className="blog-card-summary">{post.entry.summary}</p>
+									<div className="blog-card-foot">
+										<span>{post.entry.publishedAt}</span>
+										<a href={withBase(post.urlPath, basePath)}>
+											Read changelog →
 										</a>
 									</div>
 								</article>

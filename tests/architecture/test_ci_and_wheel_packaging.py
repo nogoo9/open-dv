@@ -17,6 +17,7 @@ CODEQL_YML_PATH = REPO_ROOT / ".github" / "workflows" / "codeql.yml"
 RELEASE_YML_PATH = REPO_ROOT / ".github" / "workflows" / "workflow.yml"
 LEGACY_RELEASE_YML_PATH = REPO_ROOT / ".github" / "workflows" / "release.yml"
 PAGES_YML_PATH = REPO_ROOT / ".github" / "workflows" / "pages.yml"
+SCORECARD_YML_PATH = REPO_ROOT / ".github" / "workflows" / "scorecard.yml"
 DEPENDABOT_YML_PATH = REPO_ROOT / ".github" / "dependabot.yml"
 CODEQL_CONFIG_DIR = REPO_ROOT / ".github" / "codeql"
 PYPROJECT_PATH = REPO_ROOT / "pyproject.toml"
@@ -62,7 +63,13 @@ def _load_workflow(path: Path) -> dict[str, Any]:
 @pytest.mark.architecture
 def test_all_workflows_enforce_sha_pinning_timeouts_concurrency_and_safe_checkouts() -> None:
     """Enforce supply-chain and operational baselines across every GitHub workflow."""
-    for wf_path in (CI_YML_PATH, CODEQL_YML_PATH, PAGES_YML_PATH, RELEASE_YML_PATH):
+    for wf_path in (
+        CI_YML_PATH,
+        CODEQL_YML_PATH,
+        PAGES_YML_PATH,
+        RELEASE_YML_PATH,
+        SCORECARD_YML_PATH,
+    ):
         parsed = _load_workflow(wf_path)
         assert "concurrency" in parsed and parsed["concurrency"], (
             f"{wf_path.name} must define top-level concurrency"

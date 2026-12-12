@@ -18,6 +18,8 @@ from opendv.modeling._sharding_helpers import (
     _est_tok,
     _fallback_groups,
     _split_wide_table,
+    compute_boundary_neighbors_by_shard,
+    enforce_frozen_shared_hub_keys,
     extract_containment_pins,
 )
 from opendv.modeling.ports import (
@@ -388,10 +390,17 @@ async def run_ship_vault_synthesis(
             task.add_done_callback(_make_done_cb(cid))
             tasks.append(task)
         outs = await asyncio.gather(*tasks)
+        raw_shards = [o[0] for o in outs]
+        b_neighbors = compute_boundary_neighbors_by_shard(profiles, ct_map)
         merged = merge_draft_shards(
-            [o[0] for o in outs], project_id=project_id,
+            raw_shards, project_id=project_id,
             ontology_version=ontology.ontology_version, wave_number=wave_number,
-            cluster_tables_by_id=ct_map,
+            cluster_tables_by_id=ct_map, boundary_neighbors_by_shard=b_neighbors,
+        )
+        merged = enforce_frozen_shared_hub_keys(
+            merged, raw_shards, prior_draft_ir=prior_draft_ir,
+            cluster_tables_by_id=ct_map, boundary_neighbors_by_shard=b_neighbors,
+            telemetry=telemetry,
         )
         merged = preserve_post_merge_draft(
             inject_unresolved_triage(merged, profiles),

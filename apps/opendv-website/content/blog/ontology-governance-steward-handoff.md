@@ -1,67 +1,111 @@
-# Part 4: Overlay Precedence, Contradiction Checks, Steward Control, and Stage-3 Handoff
+# Part 4: Layered Precedence, Contradiction Firewalls, Steward Control & Downstream Handoff
 
-In Parts 1–3, we learned how to classify [Concepts, Attributes, Enumerations, and Role Links](/blog/ontology-concepts-attributes-enums/), how to profile [structured tables with salted key containment](/blog/ontology-from-structured-tables/), and how [structured-anchored `"document_scan"`](/blog/ontology-enriching-unstructured-docs/) pulls bounded, Gate `V4`-verified spans from custody PDFs and informal clinical notes.
+Across Parts 1–3, we established [the four Semantic Graph building blocks](/blog/ontology-concepts-attributes-enums/), inferred [calibrated structure and foreign keys locally from tables](/blog/ontology-from-structured-tables/), and retrieved [table-anchored, quote-verified enrichments from policy documents](/blog/ontology-enriching-unstructured-docs/).
 
-Now the pieces converge at the commit boundary. What happens when a policy PDF claims `mrn` is an enterprise global identifier while `enc_hdr` reveals site-local duplicates? What prevents an over-eager model from flipping `is_pii=True` back to `False` on an email column, or from silently dropping 12 "miscellaneous" columns before Stage 3 (`Vault Model & Proof`) begins? This final part walks through Open-DV `v2.1.0`'s governance layer—from overlay resolution and deterministic contradiction staging down to `_compact_ont()` handoff and Wave-2 evolution.
+Everything now converges at the **governance & commit boundary**. Three hard questions remain: What prevents unverified drafts from masquerading as certified evidence? What happens when policy prose directly contradicts physical database data? And how does the Semantic Graph hand clean contracts downstream to SQL synthesis—and evolve across future data waves without breaking existing tables?
 
-![Overlay Precedence, Checks 1-5 Contradictions, Steward Control Tiers, CAS Commit, and Stage-3 _compact_ont Handoff](/images/blog/ontology-governance-steward-handoff/governance-contradictions-handoff.svg "Part 4: OverlayKnowledgeSource, Checks 1-5 contradictions, --steward-control gating, CAS 36-op OntologyDelta commits, and _compact_ont().")
+![Layered Vocabulary Precedence, Quarantine Rules, Contradiction Firewalls, and Tiered Steward Control](/images/blog/ontology-governance-steward-handoff/governance-contradictions-handoff.svg "Part 4: Layered vocabulary precedence keeps project truth above external standards; prose-vs.-schema firewalls catch stale documentation before stewards commit.")
 
-## 1. `OverlayKnowledgeSource` Precedence & Receipt Quarantine
+## 1. Layered Vocabulary Precedence & Quarantine
 
-Whenever multiple vocabulary sources exist inside the same workspace, Open-DV resolves definitions through **`OverlayKnowledgeSource`** (`src/opendv/grounding/`), strictly in three-layer precedence order:
+Real projects rarely rely on a single static vocabulary. A team may use a broad financial standard (`fibo`), layer on a company-specific YAML glossary, and pin explicit steward overrides on individual concepts. Rather than cloning and mutating standard files in place, Open-DV composes vocabularies through a **strict two-tier overlay** [\[1\]](#note-1-overlay-precedence-and-quarantine):
 
-1. **Pinned Wave Overlay (`core.project_glossary` / Wave Pins):** Highest authority. Decisions confirmed by stewards in prior waves (`v1.0.0`) override generic dictionary terms so deployed Hubs never drift on Day 2.
-2. **Custom Enterprise Glossary (`glossary` mode YAML/XLSX):** Organization-specific terminology (`<= 8 MiB` local / `<= 2 MiB` HTTP) vetted before project discovery.
-3. **Bundled Reference Pack (`FIBO Pack v2`):** Offline baseline (`2,240` financial classes) grounding standard financial terms when no local override exists.
+1. **Top Overlay — Active Project Graph & Steward Pins:** Merges the committed project ontology with in-run edits, steward clarifications, and concept pins—allowing stewards to elevate a domain match (`PINNED`) or silence an irrelevant standard class (`MUTED`).
+2. **Base Reference Layer — Standard Pack or Pinned Glossary:** In standard-pack mode, a project glossary outranks the baseline pack on ties (`Composite`); in glossary-only or cold-start modes, the project-pinned YAML glossary stands alone with zero silent fallback.
 
-To keep unverified drafts from impersonating certified evidence, `GroundingReceipt` enforces two **quarantine states**:
-- **`origin_kind="draft_glossary"`:** Unapproved Phase-A bootstraps (`arbitrary` cold start during `HOLD_CHECKPOINTED`) produce **`0`** `server_verified` receipts until a human explicitly approves the pinned revision.
-- **`provenance="imported_unverified"`:** When a teammate imports a `.opendv.zip` bundle, historical glossary pins remain marked unverified until confirmed via `opendv ontology glossary --project <id> --action confirm --expected-sha256 <sha>`.
+Just as critical is **quarantine** for unreviewed vocabularies:
+- Unapproved cold-start drafts load in a quarantined draft state and mint **zero** certified evidence receipts until a steward confirms them.
+- Imported bundle glossaries remain quarantined until their content hash is explicitly acknowledged—preventing supply-chain drift from sneaking into committed lineage.
 
-## 2. Deterministic Contradictions (Checks 1–5) & `--steward-control`
+## 2. Deterministic Contradiction Firewalls & Tiered Steward Control
 
-Policy documents and physical database tables regularly disagree. Rather than silently letting the LLM pick whichever source happened to appear later in context, Stage 2 and Mode-1 `opendv ontology project` run **5 Deterministic Contradiction Checks** across every `EnrichmentDeltaBatch`:
+Policy PDFs age poorly; databases reflect what production actually writes today. Before any document-derived proposal modifies the Semantic Graph, **five deterministic prose-vs.-schema firewalls** cross-check AI claims against empirical SQL profiles [\[2\]](#note-2-contradiction-checks-1-to-5-and-steward-control):
 
-| Check # | Code & Name | Real Example (`SEC 13F` / `Healthcare EHR`) | Steward Outcome |
+| Firewall Check | Condition Caught | Worked Asset Management Failure | Governance Outcome |
 | :---: | :--- | :--- | :--- |
-| **Check 1** | `PROSE_SCHEMA_CONTRADICTION` | Note states *"All encounters require integer discharge timestamps"*, while profiled `enc_hdr` shows nullable ISO strings with `38%` `NULL`. | Staged as a plain-English contradiction card with exact PDF/note span. |
-| **Check 2** | `MISSING_ENTITY_CONCEPT` | Custody PDF defines `StewardshipEngagementCase` (`ENG-YYYY-NNNN`), absent from all attached Wave-1 CSV tables. | Stages a planned document-observed Concept instead of crashing Stage 3. |
-| **Check 3** | `AMBIGUOUS_BOUNDARY` | Prose mentions `custodian_id` across both `Portfolio` and `Order` clusters with competing anchor candidates. | Staged for steward boundary choice (`HOLD_CHECKPOINTED`). |
-| **Check 4** | `KEY_AUTHORITY_CONFLICT` | Policy PDF mandates global `ISO 17442` LEI, whereas Wave-1 CSVs carry local integer `cik` with zero global overlap. | Surfaces Key Tier resolution (`TIER_1_GLOBAL_STANDARD` vs. `TIER_3_LOCAL_SCOPED`). |
-| **Check 5** | `PII_DISMISSAL` *(Non-Waivable)* | Physical profiler tagged `stewardship_officer_email` or `pat_mstr.ssn` as PII, while agent prose claims *"internal test identifier, not sensitive"*. | **Hard-blocked in ALL modes** (`--steward-control structural\|all\|off`): agent `is_pii=False` downgrades never apply. |
+| **1. Enum Domain Mismatch** | Document defines an Enumeration missing codes observed in live rows. | Note lists `{NONE, HARD_BREACH}` while `esg_proxy.breach_severity` contains `WATCHLIST`. | Held for confirmation / waiver |
+| **2. Uniqueness / Lock Violation** | Prose picks a low-cardinality or locked field as a Hub Business Key. | Note proposes `filer_cik` (`0.05` distinct ratio) or `cusip` in `esg_proxy` (`0.50` ratio) as unique BK. | Held for confirmation / waiver |
+| **3. Active Column Deprecation** | Policy claims a column is "retired / unused" despite populated rows. | Old guide marks `cusip` deprecated while `holdings_13f` is `100%` populated. | Held for confirmation / waiver |
+| **4. Keyless Entity Split** | Splitting a wide table creates a sub-Concept with zero business keys. | Extracting `CarbonScoreSummary` without binding `carbon_disclosure_id` as BK. | Held for confirmation / waiver |
+| **5. PII Dismissal** *(Non-Waivable)* | Proposal flips an already-flagged PII attribute back to non-PII. | Agent attempts to un-flag `stewardship_officer_email` (`is_pii: false`). | **Hard-rejected in ALL governance modes** |
 
-To match workflow speed with governance rigor, `--steward-control` classifies every verified delta into two risk tiers:
-- **`LOW_DESCRIPTIVE`** (synonyms, attribute descriptions, enum labels, verified `source_citations`): enrich documentation without changing keys or Vault structure, so they apply smoothly without noisy interruption.
-- **`HIGH_STRUCTURAL`** (new Concepts from wide-table splits, new relationships, key authority upgrades, new enumerations, `is_pii=True`): governed cleanly by `--steward-control structural` (default: single-pass completion with structural + Checks 1–4 items staged for review), `all` (strict checkpoint before commit), or `off` (auto-apply non-conflicting structural deltas while still keeping Check 5 `PII_DISMISSAL` and Gate `V4` hard-blocked). Meanwhile on Wave `N+1`, upgrading an existing non-PII column to `is_pii=True` cleanly surfaces as a Steward advisory so crypto-shredding migrations stay deliberate.
+Notice how cleanly **server-side risk classification** complements these checks: the server ignores any risk label guessed by the agent and treats descriptive additions (synonyms, blank descriptions, citations) separately from **structural mutations** (new Concepts, Relationships, Enumerations, key authority edits, PII tags, or firewall hits). Through three **steward control profiles** (`structural` default, strict `all`, or batch-automated `off`), teams tune how aggressively structural changes pause for human sign-off—while non-waivable rules like PII protection and citation validity always stay locked shut [\[2\]](#note-2-contradiction-checks-1-to-5-and-steward-control).
 
-## 3. 100% Column Accountability, 36 `_AOps` & Compare-And-Swap Commits
+## 3. 100% Column Accountability, Typed Deltas & Atomic CAS Commits
 
-Before Stage 2 allows a user to commit `GraphAOntology` (in the visual glossary + CodeMirror YAML workbench at `/projects/:id/concepts`):
+At revision commit time, an ontology cannot leave inconvenient source columns silently unaccounted for [\[3\]](#note-3-accountability-36-delta-ops-and-cas-commits):
 
-1. **100% Column Accountability Gate:** Every source column discovered in Stage 1 must be accounted for explicitly—either bound to a Concept/Relationship/Enumeration via `ConceptTableBinding` or documented inside `GraphAOntology.column_exclusions` as a `ColumnExclusionSpec` (`technical_surrogate`, `system_audit_metadata`, or `user_excluded`, requiring human confirmation and a >= 15-character rationale). Silent column drops fail commit cleanly (`ONT_EVO_CONTRACT_VIOLATION`).
-2. **36 Typed `OntologyDelta` Operations & CAS Hashing:** Agents never rewrite `ontology.yaml` arbitrarily. Every mutation passes through 36 typed PascalCase operations (`16` `AGENT_ADDITIVE_OPS`, `1` `AGENT_CONDITIONAL_ADDITIVE_OPS`, `19` `HUMAN_ONLY_OPS`, and `1` `SERVER_ONLY_OPS`), verified against an optimistic Compare-And-Swap hash (`base_sha256` over RFC 8785 canonical JSON) so concurrent edits never clobber one another (`409 REVISION_CONFLICT`).
+1. **100% Column Accountability:** Every non-ignored source column must either bind cleanly to a Concept attribute, Relationship, or Enumeration—or receive an explicit human-confirmed exclusion record (`technical_surrogate`, `system_audit_metadata`, or `user_excluded` with rationale).
+2. **Scoped Operation Vocabulary:** Mutations must belong to typed operation families partitioned by actor privilege: additive operations available to agents, destructive/breaking operations reserved strictly for human stewards (deletions, renames, reparenting, description overrides), and system-only rescoring passes.
+3. **Compare-and-Swap (CAS) & Deterministic SemVer:** Each commit passes the parent `base_revision_id`, rejecting stale concurrent writers (`409 Conflict`), seals a canonical JSON SHA-256 digest, and bumps semantic versioning deterministically (`MAJOR` on breaking key/name removals, `MINOR` on additions, `PATCH` on edits/exclusions).
 
-Below is Open-DV's full Stage-2 flow from structured tables and `"document_scan"` through clarification holds to verified `Graph A` (explore the interactive 3-view stepper on the [homepage](/#how-it-works)):
+Explore Open-DV's interactive end-to-end grounding flow from source profiling through holds to verified Graph A (also featured on the [homepage](/#how-it-works)):
 
 [diagram:ontology-grounding]
 
-## 4. Compact Handoff (`_compact_ont()`) to Stage 3 & Wave-2 Evolution
+## 4. Compact Downstream Handoff & Day-2 Additive Evolution
 
-Once committed, Stage 2 hands `Graph A` off to Stage 3 (`@ship-vault` + 3-Loop CEGAR + `:memory:` DuckDB prover). Crucially, it does **not** dump megabytes of quoted PDF policy prose into Stage 3's synthesis prompt:
+Once committed, the Semantic Graph hands off to Stage-3 Data Vault modeling. Flooding SQL synthesis prompts with raw PDF quotes, rejected column lists, and verbose ontology provenance would burn context tokens and invite distraction. Instead, Open-DV produces a **token-budgeted compact view** [\[4\]](#note-4-compact-handoff-and-wave-2-evolution):
 
-- **`_compact_ont()` (`src/opendv/modeling/_prompt_helpers.py`):** Deterministically strips bulky document citation quote strings and internal audit trails from `GraphAOntology` while preserving every **concept name**, **key authority tier & `bkcc_default`**, **business keys**, **`is_pii` governance flags**, **relationships (`target_link`)**, **enumerations (`target_reference_table`)**, and **column exclusions**. Stage 3 keeps the full structural intent at a fraction of the token budget.
-- **Wave-2 Evolution (`EvolutionLockSpec` & `ONT-EVO-001..005`):** When Wave 1 seals in Stage 4 and new Wave-2 feeds arrive (`wave2_eu_custody_lei_and_drift.parquet` adding `lei_code`, or HL7 v3 outpatient lab feeds arriving in Healthcare EHR), Stage 2 runs in `incremental_new` mode—reusing `EvolutionLockSpec` pins so existing Hubs never mutate incompatibly (`sat_*_ext_*` and `sal_*` handle additive growth).
+![Column Accountability, Atomic CAS Commit, Compact Context Handoff, and Wave-2 Additive Evolution](/images/blog/ontology-governance-steward-handoff/cas-commit-compact-wave2.svg "Part 4: Atomic CAS commits freeze Wave-1 ontology contracts, emit compact modeling context without verbose quote bloat, and evolve additively when Wave-2 feeds arrive.")
 
-Watch our Stage-2 holds and clarification workflow live in this walkthrough (click to load YouTube):
+- **Retained for Modeling:** Domain namespace, version, Concepts (scoped locally to each shard's tables + 1-hop neighbors), key tiers, collision codes, relationships, enumeration codes, PII flags, and governance constraints—prioritizing business key descriptions inside a bounded token budget.
+- **Stripped at Boundary:** Raw PDF verbatim quotes, internal tool evidence logs, external taxonomy match internals, SQL type hints, and already-settled human exclusion lists.
+
+```json
+{
+  "ontology_version": "1.0.0",
+  "concepts": [
+    {
+      "name": "ProxyBallot",
+      "key_authority": "local_scoped",
+      "governance_tags": ["PII_ISOLATION"],
+      "attributes": [
+        { "name": "proxy_ballot_id", "logical_type": "string", "is_business_key": true, "is_pii": false },
+        { "name": "stewardship_officer_email", "logical_type": "string", "is_business_key": false, "is_pii": true, "pii_category": "email" }
+      ]
+    }
+  ],
+  "enumerations": [{ "name": "BreachSeverity", "codes": ["HARD_BREACH", "WATCHLIST", "NONE"] }]
+}
+```
+
+### Surviving Wave 2 Without Breaking Wave 1
+
+When Wave 1 ships to production, every deployed Hub business key, Link structure, and Satellite hash scope seals into an immutable **Evolution Lock**. Weeks later, Wave 2 arrives with European custody feeds adding `lei_code`, `isin`, `swift_bic`, `settlement_ccy`, and `custodian_fee_bps`:
+
+- **Ontology Governance:** Blocks silent renames, deletions, or key-authority mutations on Wave-1 locked Concepts while allowing additive enrichment.
+- **Warehouse Stability:** Existing `Issuer` (`cik`) and `Security` (`cusip`) Hubs stay untouched—no historical re-hashing storms! New attributes route cleanly into companion Wave-2 extension Satellites, `lei_code` and `isin` connect via Same-As crosswalk Links, and ISO codes become `Z0` enumerations.
+
+Watch Open-DV's Stage-2 holds and clarification workflow live in this product walkthrough (click to load YouTube):
 
 [youtube:tut-02-ontology-holds]
 
-## 5. Under the Hood in Open-DV `v2.1.0`
+With Graph A committed, audited, and compacted cleanly, follow those exact contracts into our second mini-series: [Agentic Data Vault 2.0 Modeling (Part 1): Context, Holds, and Declarative Synthesis](/blog/agentic-modeling-context-and-synthesis/), or explore the full reference guide in the [Open-DV Ontology Lifecycle Glossary](/blog/ontology-lifecycle-glossary/).
 
-Every governance invariant in this closing part has a canonical entry in the [Open-DV Ontology Lifecycle Glossary](/blog/ontology-lifecycle-glossary/#8-the-36-ontologydelta-operations-and-stage-3-handoff):
+---
 
-- **Deterministic Contradictions (Checks 1–5) & `--steward-control`:** Full breakdown of `LOW_DESCRIPTIVE` vs. `HIGH_STRUCTURAL`, `PII_DISMISSAL`, and Steward Hold behavior — see [Deterministic Contradictions (Checks 1 to 5)](/blog/ontology-lifecycle-glossary/#deterministic-contradictions-checks-1-to-5) and [Steward Control Tiers (`--steward-control`) and Risk Classification](/blog/ontology-lifecycle-glossary/#steward-control-tiers-steward-control-and-risk-classification).
-- **Column Exclusions (`ColumnExclusionSpec`) & Root Fields (`GraphAOntology`):** Schema rules for the 100% accountability gate — see [ColumnExclusionSpec Fields](/blog/ontology-lifecycle-glossary/#columnexclusionspec-fields) and [GraphAOntology Root Fields](/blog/ontology-lifecycle-glossary/#graphaontology-root-fields).
-- **The 36 `OntologyDelta` Operations & `_compact_ont()` Handoff:** Authoring vs. human vs. server permissions and Stage-3 serialization — see [Operation Families](/blog/ontology-lifecycle-glossary/#operation-families-agentadditiveops-humanonlyops-serveronlyops) and [Stage-3 Modeling Handoff (`_compact_ont()`)](/blog/ontology-lifecycle-glossary/#stage-3-modeling-handoff-compactont).
+## Implementation Notes & Source References
 
-With `Graph A` verified and committed, follow your model downstream into physical Data Vault 2.0 synthesis in [Agentic Data Vault 2.0 Modeling (Part 1): Context, Holds, and Declarative Synthesis](/blog/agentic-modeling-context-and-synthesis/) and review the structural invariants checked during Stage 3 in [Data Vault 2.0 Modeling Anti-Patterns](/blog/data-vault-modeling-antipatterns/).
+> [!NOTE]
+> Exact Open-DV classes, 5 contradiction rule codes, 36 delta operations, compaction helpers, and Wave-2 evolution checks on `main` are mapped below.
+
+#### Note 1: Overlay Precedence and Quarantine
+`OverlayKnowledgeSource` ([`src/opendv/grounding/kernel/overlay.py`](https://github.com/nogoo9/open-dv/blob/main/src/opendv/grounding/kernel/overlay.py)) layers `ProjectGraphASource` (with `ConceptMemorySpec` floors: `PINNED = 0.9200`, `MUTED` suppressed) over `build_reference_knowledge_source()` ([`_ontology_knowledge_ctx.py`](https://github.com/nogoo9/open-dv/blob/main/src/opendv/service/workflows/_ontology_knowledge_ctx.py): `CompositeKnowledgeSource([gloss_src, fibo_src])` vs. `GlossaryKnowledgeSource` vs. `FiboKnowledgeSource`). Quarantine blocks `GroundingReceipt` minting (`0` `server_verified` receipts) when `origin_kind="draft_glossary"` or `provenance="imported_unverified"` until confirmed via `opendv ontology glossary --project <id> --action confirm --expected-sha256 <sha>`.
+
+#### Note 2: Contradiction Checks 1 to 5 and Steward Control
+`detect_prose_schema_contradictions()` ([`src/opendv/service/workflows/_doc_contradictions.py`](https://github.com/nogoo9/open-dv/blob/main/src/opendv/service/workflows/_doc_contradictions.py)) evaluates `ContradictionCheckKind` ([`models/enrichment.py`](https://github.com/nogoo9/open-dv/blob/main/src/opendv/models/enrichment.py)):
+1. `ENUM_DOMAIN_MISMATCH` (`ColumnShapeStats.observed_enum_values` missed)
+2. `BK_UNIQUENESS_OR_LOCK` (`>= 20`-row table with `distinct_ratio < 0.99` or `null_ratio > 0.01`, or `EvolutionLockSpec` collision)
+3. `POPULATED_COL_DEPRECATION` (deprecation terms on populated SQL column)
+4. `KEYLESS_VALUE_OBJECT_SPLIT` (`>= 2` attrs, `0` BKs, `0` patterns, `0` PKs)
+5. `PII_DISMISSAL` (non-waivable; hard-blocked via `ONT_EVO_CONTRACT_VIOLATION`)
+
+Checks 1–4 emit `PROSE_SCHEMA_CONTRADICTION` and require an `OntologyWaiverSpec` (`rationale >= 20` non-whitespace chars). Server risk classification (`classify_delta_risk()` -> `LOW_DESCRIPTIVE` vs. `HIGH_STRUCTURAL`) and `--steward-control` (`structural` default / `all` / `off` across `verify_and_classify_enrichment_deltas` and `coord_propose_ontology_delta`) live in [`_doc_enrichment_verify.py`](https://github.com/nogoo9/open-dv/blob/main/src/opendv/service/workflows/_doc_enrichment_verify.py). See [Steward Control Tiers](/blog/ontology-lifecycle-glossary/#steward-control-tiers-steward-control-and-risk-classification).
+
+#### Note 3: Accountability 36 Delta Ops and CAS Commits
+`enforce_ontology_commit_gates()` checks `ColumnExclusionSpec` (`category` in `{"technical_surrogate", "system_audit_metadata", "user_excluded"}`, `rationale >= 15` chars, `confirmed_by="human"`), `check_base_revision_match()` (`409 REVISION_CONFLICT`), RFC 8785 JCS `content_sha256`, and all **`36` `OntologyDelta` operations** (`16` `AGENT_ADDITIVE_OPS` + `19` `HUMAN_ONLY_OPS` incl. conditional `UpdateRelationshipMetadata` + `1` `SERVER_ONLY_OPS` `RescoreExternalMapping`) in [`src/opendv/models/ontology_deltas.py`](https://github.com/nogoo9/open-dv/blob/main/src/opendv/models/ontology_deltas.py). Full breakdown: [Operation Families](/blog/ontology-lifecycle-glossary/#operation-families-agentadditiveops-humanonlyops-serveronlyops).
+
+#### Note 4: Compact Handoff and Wave 2 Evolution
+- **Compact Modeling Context:** `_compact_ont()` in [`src/opendv/modeling/_prompt_helpers.py`](https://github.com/nogoo9/open-dv/blob/main/src/opendv/modeling/_prompt_helpers.py) keeps shard-scoped `concepts` (+1-hop), `relationships`, `enumerations` (first `12` codes), and `<= 4,000`-token `attr_descriptions`, while stripping `source_citations`, `mcp_evidence`, `external_mappings`, `parent_concept_uri`, `sql_type_hint`, `nullable`, and `column_exclusions`. See [Stage-3 Modeling Handoff](/blog/ontology-lifecycle-glossary/#stage-3-modeling-handoff-compactont).
+- **Wave-2 Locks (`wave2_eu_custody_lei_and_drift.parquet`, `240` rows):** Enforced in Stage 2 via `check_evolution_locks_diff()` (`ONT_EVO_CONTRACT_VIOLATION` / `lock_advisories`) and in Stage 3 Gate `V5` (`DV-EVO-001..004, 006..008`) via [`src/opendv/verifier/_v5_evolution.py`](https://github.com/nogoo9/open-dv/blob/main/src/opendv/verifier/_v5_evolution.py).

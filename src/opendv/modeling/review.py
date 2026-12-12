@@ -133,6 +133,7 @@ async def run_v8_horizon_review(
         guide_markdown=ctx.guide_text,
         pack_loader=request.pack_loader,
         v7_verdict=prior_result.v7_verdict,
+        v7_critic_tier=request.v7_critic_tier,
         horizon_review_requested=True,
         last_sig_seq=sig_seq,
         answered_horizon_keys=answered_keys,
@@ -170,6 +171,7 @@ async def run_v8_horizon_review(
                     horizon_out.certified_ir, request.profiles, request.wave.evolution_locks
                 ),
                 "v8_verdict": horizon_out.v8_verdict,
+                "v7_verdict": horizon_out.v7_verdict or prior_result.v7_verdict,
                 "horizon_assumptions": horizon_out.horizon_assumptions,
                 "pending_questions": pending,
                 "checkpoint": horizon_out.checkpoint,
@@ -236,6 +238,7 @@ async def run_v8_horizon_review(
                 sealed_ir, request.profiles, request.wave.evolution_locks
             ),
             "v8_verdict": horizon_out.v8_verdict,
+            "v7_verdict": horizon_out.v7_verdict or prior_result.v7_verdict,
             "horizon_assumptions": horizon_out.horizon_assumptions,
             "pending_questions": [],
             "turns_used": total_turns,

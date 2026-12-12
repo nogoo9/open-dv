@@ -2,12 +2,21 @@
 
 from __future__ import annotations
 
-import re
-from collections.abc import Callable, Collection, Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
 from opendv.modeling._engine_helpers import emit_run_event, save_checkpoint
+from opendv.modeling._horizon_helpers import (
+    _q,
+    deduplicate_horizon_questions,
+    format_horizon_key,
+    horizon_question_dedup_key,
+    make_post_steer_exhausted_question,
+    record_horizon_assumptions_from_answers,
+    resolve_s606_resume_action,
+    with_revert_option,
+)
 from opendv.modeling._interrupt_policy import evaluate_steered_report
 from opendv.modeling._modeling_progress import (
     OnLiveStateFn,
@@ -15,7 +24,7 @@ from opendv.modeling._modeling_progress import (
     notify_live_state,
     stage_payload,
 )
-from opendv.modeling.critics import run_v8_horizon_critic
+from opendv.modeling.critics import evaluate_v7_and_v6b, run_v8_horizon_critic
 from opendv.modeling.models import make_v8_low_score_question
 from opendv.modeling.ports import (
     ModelingCheckpointStore,
@@ -23,17 +32,16 @@ from opendv.modeling.ports import (
     ModelingHarnessPort,
     ModelingPackLoader,
 )
-from opendv.models.diagnostics import HorizonOptionSpec, HorizonQuestion
+from opendv.models.diagnostics import HorizonQuestion
 from opendv.models.events import RunCheckpointRecord
 from opendv.models.json_hasher import sha256_jcs
 from opendv.models.modeling_decisions import ProjectModelingDecision
 from opendv.models.modeling_preferences import ModelingPreferences
-from opendv.models.policy import CEGAR_POLICY_SPECS, CegarPolicy, HarnessBudget
+from opendv.models.policy import CEGAR_POLICY_SPECS, CegarPolicy, HarnessBudget, ModelTier
 from opendv.models.project import EvolutionLockSpec, HorizonAssumptionSpec
 from opendv.models.sources import SourceProfile
 from opendv.models.vault_ir import DraftVaultIR
 from opendv.models.vault_ir_certified import CertifiedVaultIR
-from opendv.models.wire_dtos_discovery import HoldAnswersReq
 from opendv.models.wire_dtos_vault import (
     DraftPreviewRecord,
     HorizonCriticVerdict,
@@ -41,9 +49,6 @@ from opendv.models.wire_dtos_vault import (
 )
 from opendv.verifier.l1_codemods import run_l1_codemods
 from opendv.verifier.ports import IRRuntimeProver, VerifierContext, VerifierReport
-
-_ENTITY_COL_RE = re.compile(r"\b([a-z][a-z0-9_]*)\.([a-z][a-z0-9_]*)\b")
-_DV_ENTITY_RE = re.compile(r"\b((?:hub|lnk|t_lnk|sat|mas|esat|ref|brg|pit|sal)_[a-z0-9_]+)\b")
 
 
 @dataclass
@@ -66,140 +71,7 @@ class HorizonOutcome:
     pre_steer_fallback_draft_ir: DraftVaultIR | None = None
     pre_steer_fallback_certified_ir: CertifiedVaultIR | None = None
     answered_horizon_keys: list[str] = field(default_factory=list)
-
-
-def horizon_question_dedup_key(question: HorizonQuestion) -> tuple[str, str, str]:
-    """Derive canonical (brk_code, entity_name, column_name) deduplication tuple."""
-    brk = question.brk_code.strip().upper()
-    text = " ".join(
-        p for p in (*(o.operator_hint or "" for o in question.options),
-                    question.title, question.prompt, question.question_id) if p
-    )
-    if (dot := _ENTITY_COL_RE.search(text)):
-        return (brk, dot.group(1), dot.group(2))
-    ent = _DV_ENTITY_RE.search(text)
-    return (brk, ent.group(1), "") if ent else (brk, question.question_id, "")
-
-
-def format_horizon_key(key: tuple[str, str, str]) -> str:
-    """Serialize (brk_code, entity_name, column_name) key into a stable string."""
-    return f"{key[0]}|{key[1]}|{key[2]}"
-
-
-def deduplicate_horizon_questions(
-    questions: Sequence[HorizonQuestion], answered_keys: Collection[str] = (),
-) -> list[HorizonQuestion]:
-    """Deduplicate HorizonQuestion items by (brk_code, entity_name, column_name)."""
-    seen, out = set(answered_keys), []
-    for q in questions:
-        k = format_horizon_key(horizon_question_dedup_key(q))
-        if k not in seen and q.question_id not in seen:
-            seen.add(k)
-            out.append(q)
-    return out
-
-
-def _classify_option(
-    question: HorizonQuestion, answer: str,
-) -> Literal["ACCEPT", "STEER", "REVERT"]:
-    norm = answer.strip().lower()
-    if norm in ("revert", "steer"):
-        return "REVERT" if norm == "revert" else "STEER"
-    for opt in question.options:
-        if (oid := opt.option_id.strip().lower()) == norm:
-            hint = (opt.operator_hint or "").strip().upper()
-            if oid == "revert":
-                return "REVERT"
-            return "STEER" if oid == "steer" or hint.startswith("STEER") else "ACCEPT"
-    return "ACCEPT"
-
-
-def resolve_s606_resume_action(
-    pending_questions: Sequence[HorizonQuestion], answers: HoldAnswersReq | None,
-    *, revert_requested: bool = False,
-) -> Literal["PROCEED", "STEER", "REVERT"]:
-    """Resolve explicit Steward S6-06 resume mode from structured answers and flags."""
-    if revert_requested:
-        return "REVERT"
-    if not (aa := answers.answers if answers else None):
-        return "PROCEED"
-    if (top := (aa.get("action") or aa.get("__action__") or "").strip().lower()) in (
-        "revert", "steer",
-    ):
-        return "REVERT" if top == "revert" else "STEER"
-    q_by_id = {q.question_id: q for q in pending_questions}
-    decs = [
-        _classify_option(q_by_id[qid], raw) if qid in q_by_id else raw.strip().upper()
-        for qid, raw in aa.items() if qid not in ("action", "__action__")
-    ]
-    return "REVERT" if "REVERT" in decs else ("STEER" if "STEER" in decs else "PROCEED")
-
-
-def record_horizon_assumptions_from_answers(
-    existing: Sequence[HorizonAssumptionSpec], pending_questions: Sequence[HorizonQuestion],
-    answers: HoldAnswersReq | None, *, existing_keys: Sequence[str] = (),
-) -> tuple[list[HorizonAssumptionSpec], list[str]]:
-    """Persist Steward Horizon choices into HorizonAssumptionSpec and answered dedup keys."""
-    updated, keys = list(existing), list(dict.fromkeys(existing_keys))
-    if not (aa := answers.answers if answers else None):
-        return updated, keys
-    idx_by_id = {a.assumption_id: i for i, a in enumerate(updated)}
-    extra = [f.strip() for f in aa.get("added_fields", "").split(",") if f.strip()]
-    for q in pending_questions:
-        ans = aa.get(q.question_id)
-        if not ans and q.question_id.startswith("hq-v8-"):
-            ans = aa.get("action") or aa.get("__action__") or (
-                aa.get("hq-v8-low-score") if q.question_id != "hq-v8-low-score" else None
-            )
-        if not ans or (dec := _classify_option(q, ans)) == "REVERT":
-            continue
-        aid = f"ha-{q.question_id}"
-        spec = HorizonAssumptionSpec(
-            assumption_id=aid, brk_code=q.brk_code, title=q.title, notes=ans,
-            steward_decision="STEER" if dec == "STEER" else "ACCEPT",
-            selected_option_ids=[ans], added_fields=extra,
-        )
-        if aid in idx_by_id:
-            updated[idx_by_id[aid]] = spec
-        else:
-            idx_by_id[aid] = len(updated)
-            updated.append(spec)
-        if (k := format_horizon_key(horizon_question_dedup_key(q))) not in keys:
-            keys.append(k)
-    return updated, keys
-
-
-def with_revert_option(question: HorizonQuestion) -> HorizonQuestion:
-    """Append an explicit 'revert' HorizonOptionSpec when pre-steer fallback is available."""
-    if any(opt.option_id == "revert" for opt in question.options):
-        return question
-    return question.model_copy(update={"options": [*question.options, HorizonOptionSpec(
-        option_id="revert", label="Revert to pre-steer schema",
-        description="Restore pre-steer snapshot without re-synthesis.",
-        implications="Discards steered modifications.",
-    )]})
-
-
-def _q(
-    qid: str, title: str, prompt: str, opt_id: str, opt_label: str, impact: str,
-) -> HorizonQuestion:
-    return HorizonQuestion(
-        question_id=qid, brk_code="BRK-01", title=title, prompt=prompt,
-        options=[HorizonOptionSpec(
-            option_id=opt_id, label=opt_label,
-            description="Proceed with choice.", implications="Updates S6-06 horizon state.",
-        )],
-        impact_summary=impact,
-    )
-
-
-def make_post_steer_exhausted_question() -> HorizonQuestion:
-    """Build S6-06 hold question when post-STEER synthesis exhausts K_max."""
-    return with_revert_option(_q(
-        "hq-v8-post-steer-exhausted", "Post-steer synthesis did not reach certification",
-        "Steered synthesis exhausted K_max without passing all gates. Revert or re-steer.",
-        "steer", "Retry steer", "Preserves pre-steer certified snapshot for direct revert.",
-    ))
+    v7_verdict: SemanticCriticVerdict | None = None
 
 
 async def run_v8_outer_loop(
@@ -216,6 +88,7 @@ async def run_v8_outer_loop(
     modeling_preferences: ModelingPreferences | None = None,
     business_context_hints: str | None = None, guide_markdown: str | None = None,
     pack_loader: ModelingPackLoader | None = None, v7_verdict: SemanticCriticVerdict | None = None,
+    v7_critic_tier: ModelTier = "FRONTIER_CRITIC",
     horizon_review_requested: bool = False, last_sig_seq: int = 0, hints: Sequence[str] = (),
     accept_best_requested: bool = False, post_steer: bool = False,
     pre_steer_fallback_ref: str | None = None,
@@ -244,6 +117,7 @@ async def run_v8_outer_loop(
         and a.steward_decision == "ACCEPT"
         for a in assumptions
     )
+    cur_v7 = v7_verdict
     v7s = v7_verdict.score if v7_verdict else None
 
     def _out(
@@ -256,6 +130,7 @@ async def run_v8_outer_loop(
             turns_added=ta, tokens_added=ka, token_count_source=tok_src, checkpoint=cp,
             pre_steer_fallback_ref=fb_ref, pre_steer_fallback_draft_ir=fb_draft,
             pre_steer_fallback_certified_ir=fb_cert, answered_horizon_keys=ak,
+            v7_verdict=cur_v7,
         )
 
     def _hold(
@@ -364,6 +239,40 @@ async def run_v8_outer_loop(
             "Accept retained schema", "Retains prior passing candidate.",
         )], {"v8_regression_ratchet": True})
 
+    (
+        sd, sc, sr, new_v7, _v7_e, v7_t, v7_tok, v7_tsrc,
+    ) = await evaluate_v7_and_v6b(
+        run_id=run_id, draft_l1=sd, cert_ir=sc, report=sr, base_ctx=vctx,
+        profiles=profiles, ontology=vctx.ontology, policy=policy, budget=budget,
+        harness=harness, v7_critic_tier=v7_critic_tier, model_overrides=model_overrides,
+        modeling_preferences=modeling_preferences or ModelingPreferences(),
+        business_context_hints=business_context_hints, guide_markdown=guide_markdown,
+        pack_loader=pack_loader, horizon_assumptions=assumptions, prior_v8_verdict=v,
+        event_sink=event_sink, active_modeling_decisions=active_modeling_decisions,
+    )
+    ta += v7_t
+    ka += v7_tok
+    if v7_tsrc == "reported":
+        tok_src = "reported"
+    pspec = CEGAR_POLICY_SPECS[policy]
+    if new_v7 is not None and (
+        (pspec.v7_floor is not None and new_v7.score < pspec.v7_floor)
+        or sr.deterministic_energy > 0
+        or (policy == "strict" and sr.v6b_fail_count > 0)
+    ):
+        return _hold(v, [_q(
+            "hq-v8-regression", "Horizon auto-steer regressed semantic critic gate",
+            "Bucket A steer regressed Gate V7; prior candidate retained.", "accept_best",
+            "Accept retained schema", "Retains prior passing candidate.",
+        )], {
+            "v8_regression_ratchet": True,
+            "v8_v7_regression": True,
+            "post_steer_v7_score": new_v7.score,
+        })
+    if new_v7 is not None:
+        cur_v7 = new_v7
+        v7s = new_v7.score
+
     steers += 1
     bd, bc, br = sd, sc, sr
 
@@ -386,6 +295,7 @@ async def run_v8_step(ctx: Any, best: Any) -> HorizonOutcome:
         model_overrides=req.model_overrides, modeling_preferences=req.modeling_preferences,
         business_context_hints=req.business_context_hints, guide_markdown=ctx.guide_text,
         pack_loader=req.pack_loader, v7_verdict=best.v7_verdict,
+        v7_critic_tier=req.v7_critic_tier,
         horizon_review_requested=ctx.horizon_review_requested, last_sig_seq=ctx.last_sig_seq[0],
         hints=ctx.hints, accept_best_requested=ctx.accept_best_requested, post_steer=ctx.post_steer,
         pre_steer_fallback_ref=ctx.fb_ref, pre_steer_fallback_draft_ir=ctx.fb_draft,

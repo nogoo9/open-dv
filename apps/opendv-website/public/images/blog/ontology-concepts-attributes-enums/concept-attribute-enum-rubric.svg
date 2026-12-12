@@ -1,85 +1,170 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="960" height="450" viewBox="0 0 960 450" role="img" aria-labelledby="rubric-title rubric-desc">
-  <title id="rubric-title">Ontology Modeling Decision Rubric: Concept vs Attribute vs Enumeration vs Link</title>
-  <desc id="rubric-desc">Four-way Graph A identity rubric and four-gate Data-First enforcement across SEC 13F Financial and Healthcare EHR examples.</desc>
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="630" viewBox="0 0 1120 630" role="img" aria-labelledby="p1-rubric-title p1-rubric-desc">
+  <title id="p1-rubric-title">How Raw Source Tables Map into Semantic Graph A Before SQL</title>
+  <desc id="p1-rubric-desc">Conceptual walkthrough tracing ibor_db, am_esg_stewardship_proxy, and Healthcare EHR enc_hdr through the 4-way identity rubric into Concepts, Attributes, Enumerations, and Relationships.</desc>
   <defs>
-    <marker id="r-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+    <marker id="arr-dark" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#57554f" />
+    </marker>
+    <marker id="arr-teal" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#145349" />
+    </marker>
+    <marker id="arr-coral" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
       <path d="M 0 1 L 10 5 L 0 9 z" fill="#8f442d" />
     </marker>
-    <marker id="r-arr-teal" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-      <path d="M 0 1 L 10 5 L 0 9 z" fill="#145349" />
+    <marker id="arr-green" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#1b5e2d" />
     </marker>
   </defs>
 
-  <rect x="0" y="0" width="960" height="450" rx="14" fill="#faf9f5" stroke="#e6dfd8" stroke-width="1.5" />
-  <text x="28" y="34" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="16" font-weight="700">Part 1 · 4-Way Ontology Decision Rubric &amp; #269 Data-First Enforcement</text>
-  <text x="28" y="54" fill="#57554f" font-family="'DM Sans', system-ui, sans-serif" font-size="12">Classify every field by identity, lifecycle, and data evidence before generating a single Hub, Link, Satellite, or ref_* table.</text>
+  <rect x="0" y="0" width="1120" height="630" rx="16" fill="#faf9f5" stroke="#e6dfd8" stroke-width="1.5" />
 
-  <!-- Left panel: 4-Way Decision Tree -->
-  <rect x="28" y="74" width="560" height="348" rx="10" fill="#f5f0e8" stroke="#d5cdc2" stroke-width="1.2" />
-  <text x="44" y="98" fill="#8f442d" font-family="'JetBrains Mono', monospace" font-size="11" font-weight="700">1. FOUR-WAY IDENTITY &amp; LIFECYCLE RUBRIC</text>
+  <!-- Header -->
+  <rect x="24" y="20" width="66" height="24" rx="12" fill="#181715" />
+  <text x="57" y="36" text-anchor="middle" fill="#faf9f5" font-family="'JetBrains Mono', monospace" font-size="11" font-weight="700">PART 1</text>
+  <text x="102" y="38" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="18" font-weight="700">From Raw Source Tables to Graph A: The 4-Way Semantic Router</text>
+  <text x="24" y="60" fill="#57554f" font-family="'DM Sans', system-ui, sans-serif" font-size="12.5">Never map 1 table = 1 Hub. Route every column by identity, cardinality, and ownership before generating a single line of DDL.</text>
 
-  <!-- Card 1: Concept -->
-  <rect x="44" y="114" width="256" height="136" rx="8" fill="#eef8f5" stroke="#5db8a6" stroke-width="1.5" />
-  <text x="56" y="136" fill="#145349" font-family="'DM Sans', system-ui, sans-serif" font-size="13" font-weight="700">Canonical Concept (hub_*)</text>
-  <text x="56" y="156" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="11.5">Independent key &amp; lifecycle across sources</text>
-  <text x="56" y="176" fill="#3d3d3a" font-family="'JetBrains Mono', monospace" font-size="10.5">FIBO: Issuer (cusip), Filer (cik)</text>
-  <text x="56" y="194" fill="#3d3d3a" font-family="'JetBrains Mono', monospace" font-size="10.5">EHR:  Patient (mrn), Encounter</text>
-  <text x="56" y="218" fill="#1b5e2d" font-family="'DM Sans', system-ui, sans-serif" font-size="11" font-weight="600">Signal: unique natural BK + Tier-1..3 BKCC</text>
-  <text x="56" y="236" fill="#57554f" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5">Rejects 1:1 raw table silos (ONT-AP-001)</text>
+  <!-- Column 1: Real Sample Tables -->
+  <rect x="24" y="78" width="328" height="528" rx="12" fill="#f5f0e8" stroke="#d5cdc2" stroke-width="1.2" />
+  <circle cx="46" cy="102" r="12" fill="#181715" />
+  <text x="46" y="106" text-anchor="middle" fill="#faf9f5" font-family="'JetBrains Mono', monospace" font-size="11" font-weight="700">1</text>
+  <text x="66" y="106" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="13" font-weight="700">RAW INPUT TABLES (REAL TRAPS)</text>
 
-  <!-- Card 2: Attribute -->
-  <rect x="316" y="114" width="256" height="136" rx="8" fill="#ffffff" stroke="#e8a55a" stroke-width="1.5" />
-  <text x="328" y="136" fill="#8a5112" font-family="'DM Sans', system-ui, sans-serif" font-size="13" font-weight="700">Concept Attribute (sat_*)</text>
-  <text x="328" y="156" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="11.5">Describes or measures an owning Concept/Link</text>
-  <text x="328" y="176" fill="#3d3d3a" font-family="'JetBrains Mono', monospace" font-size="10.5">FIBO: shares, market_value_usd</text>
-  <text x="328" y="194" fill="#3d3d3a" font-family="'JetBrains Mono', monospace" font-size="10.5">EHR:  vital_bp, copay_amt, email (PII)</text>
-  <text x="328" y="218" fill="#8a5112" font-family="'DM Sans', system-ui, sans-serif" font-size="11" font-weight="600">Signal: depends on parent key; rate-of-change</text>
-  <text x="328" y="236" fill="#8f442d" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5">PII attrs route to sat_*_pii (ONT-AP-005)</text>
+  <!-- Table A: ibor_db.holdings_13f -->
+  <rect x="38" y="122" width="300" height="122" rx="8" fill="#ffffff" stroke="#d5cdc2" />
+  <rect x="38" y="122" width="300" height="24" rx="8" fill="#181715" />
+  <rect x="38" y="138" width="300" height="8" fill="#181715" />
+  <text x="50" y="138" fill="#faf9f5" font-family="'JetBrains Mono', monospace" font-size="11" font-weight="700">ibor_db:holdings_13f (20 rows)</text>
+  <text x="50" y="164" fill="#145349" font-family="'JetBrains Mono', monospace" font-size="10.5" font-weight="700">cusip: 037833100   ticker: AAPL</text>
+  <text x="50" y="182" fill="#8c2323" font-family="'JetBrains Mono', monospace" font-size="10.5">filer_cik: 0001067983 (Berkshire)</text>
+  <text x="50" y="200" fill="#8a5112" font-family="'JetBrains Mono', monospace" font-size="10.5">shares: 300000000  mkt_val: 69B</text>
+  <text x="50" y="218" fill="#8f442d" font-family="'JetBrains Mono', monospace" font-size="10.5">investment_discretion: SOLE (enum)</text>
+  <text x="50" y="235" fill="#57554f" font-family="'DM Sans', system-ui, sans-serif" font-size="10">Trap: filer_cik != issuer cik; discretion=code</text>
 
-  <!-- Card 3: Enumeration -->
-  <rect x="44" y="266" width="256" height="140" rx="8" fill="#fdf4f0" stroke="#cc785c" stroke-width="1.5" />
-  <text x="56" y="288" fill="#8f442d" font-family="'DM Sans', system-ui, sans-serif" font-size="13" font-weight="700">Enumeration (Z0 ref_*)</text>
-  <text x="56" y="308" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="11.5">Closed code set shared across records</text>
-  <text x="56" y="328" fill="#3d3d3a" font-family="'JetBrains Mono', monospace" font-size="10.5">FIBO: discretion {SOLE,SHARED,NONE}</text>
-  <text x="56" y="346" fill="#3d3d3a" font-family="'JetBrains Mono', monospace" font-size="10.5">EHR:  svc_cd {1=OP, 2=IP, 3=ER}</text>
-  <text x="56" y="370" fill="#8f442d" font-family="'DM Sans', system-ui, sans-serif" font-size="11" font-weight="600">Signal: distinct &lt;= 50, non-PK domain codes</text>
-  <text x="56" y="388" fill="#8c2323" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5">Blocks super-hub contention (ONT-AP-002)</text>
+  <!-- Table B: ibor_db.issuers & securities -->
+  <rect x="38" y="256" width="300" height="106" rx="8" fill="#ffffff" stroke="#d5cdc2" />
+  <rect x="38" y="256" width="300" height="24" rx="8" fill="#181715" />
+  <rect x="38" y="272" width="300" height="8" fill="#181715" />
+  <text x="50" y="272" fill="#faf9f5" font-family="'JetBrains Mono', monospace" font-size="11" font-weight="700">ibor_db:issuers (50) + securities (62)</text>
+  <text x="50" y="298" fill="#145349" font-family="'JetBrains Mono', monospace" font-size="10.5">issuers.cik: 0000320193 (Apple Inc.)</text>
+  <text x="50" y="316" fill="#8f442d" font-family="'JetBrains Mono', monospace" font-size="10.5">exchange: NASDAQ | NYSE (2 codes)</text>
+  <text x="50" y="334" fill="#145349" font-family="'JetBrains Mono', monospace" font-size="10.5">securities.ticker -&gt; issuers.cik</text>
+  <text x="50" y="352" fill="#57554f" font-family="'DM Sans', system-ui, sans-serif" font-size="10">Trap: 100% FK containment on cik &amp; ticker</text>
 
-  <!-- Card 4: Relationship / Role Link -->
-  <rect x="316" y="266" width="256" height="140" rx="8" fill="#eef8f1" stroke="#5db872" stroke-width="1.5" />
-  <text x="328" y="288" fill="#1b5e2d" font-family="'DM Sans', system-ui, sans-serif" font-size="13" font-weight="700">Relationship / Role (lnk_*)</text>
-  <text x="328" y="308" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="11.5">Binds 2+ Concepts or isolates contextual roles</text>
-  <text x="328" y="328" fill="#3d3d3a" font-family="'JetBrains Mono', monospace" font-size="10.5">FIBO: SecurityHolding (Filer&lt;-&gt;Issuer)</text>
-  <text x="328" y="346" fill="#3d3d3a" font-family="'JetBrains Mono', monospace" font-size="10.5">EHR:  Attending vs Admitting Physician</text>
-  <text x="328" y="370" fill="#1b5e2d" font-family="'DM Sans', system-ui, sans-serif" font-size="11" font-weight="600">Signal: FK edge + unit-of-work cardinality</text>
-  <text x="328" y="388" fill="#57554f" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5">Same Party Hub; role_uri on Relationship</text>
+  <!-- Table C: esg_proxy (31 cols) -->
+  <rect x="38" y="374" width="300" height="106" rx="8" fill="#ffffff" stroke="#cc785c" />
+  <rect x="38" y="374" width="300" height="24" rx="8" fill="#8f442d" />
+  <rect x="38" y="390" width="300" height="8" fill="#8f442d" />
+  <text x="50" y="390" fill="#faf9f5" font-family="'JetBrains Mono', monospace" font-size="11" font-weight="700">am_esg_stewardship_proxy (31 cols!)</text>
+  <text x="50" y="416" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="10.5">esg_rating_id, carbon_disclosure_id</text>
+  <text x="50" y="434" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="10.5">proxy_ballot_id, vote_cast, scope1..3</text>
+  <text x="50" y="452" fill="#8f442d" font-family="'JetBrains Mono', monospace" font-size="10.5">breach_severity: HARD_BREACH/WATCHLIST</text>
+  <text x="50" y="470" fill="#57554f" font-family="'DM Sans', system-ui, sans-serif" font-size="10">Trap: Wide denormalized feed bundles 3 entities</text>
 
-  <!-- Right panel: #269 4-Gate Enforcement -->
-  <rect x="608" y="74" width="324" height="348" rx="10" fill="#f5f0e8" stroke="#d5cdc2" stroke-width="1.2" />
-  <text x="624" y="98" fill="#145349" font-family="'JetBrains Mono', monospace" font-size="11" font-weight="700">2. #269 DATA-FIRST 4-GATE ENFORCEMENT</text>
+  <!-- Table D: Healthcare EHR Cold Start -->
+  <rect x="38" y="492" width="300" height="100" rx="8" fill="#ffffff" stroke="#5db8a6" />
+  <rect x="38" y="492" width="300" height="24" rx="8" fill="#145349" />
+  <rect x="38" y="508" width="300" height="8" fill="#145349" />
+  <text x="50" y="508" fill="#faf9f5" font-family="'JetBrains Mono', monospace" font-size="11" font-weight="700">EHR Cold Start: enc_hdr + pat_mstr</text>
+  <text x="50" y="534" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="10.5">enc_id, (fac_id, mrn), svc_cd in {1,2,3}</text>
+  <text x="50" y="552" fill="#1b5e2d" font-family="'JetBrains Mono', monospace" font-size="10.5">att_phys_id &amp; adm_phys_id -&gt; Physician</text>
+  <text x="50" y="570" fill="#8c2323" font-family="'JetBrains Mono', monospace" font-size="10.5">pat_mstr.ssn, dob, email (PII) + col_04</text>
+  <text x="50" y="584" fill="#57554f" font-family="'DM Sans', system-ui, sans-serif" font-size="10">Trap: Role-playing FKs + cryptic codes</text>
 
-  <rect x="624" y="114" width="292" height="62" rx="6" fill="#ffffff" stroke="#5db8a6" />
-  <text x="634" y="134" fill="#145349" font-family="'JetBrains Mono', monospace" font-size="11" font-weight="700">Gate 1 · Tier-1 Data-First Stats</text>
-  <text x="634" y="152" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="11">Shape, cardinality &amp; PK overlap detect opaque</text>
-  <text x="634" y="167" fill="#3d3d3a" font-family="'JetBrains Mono', monospace" font-size="10.5">KUNNR / col_04 / svc_cd in {1,2,3}</text>
+  <!-- Column 2: 4-Way Decision Router -->
+  <rect x="378" y="78" width="290" height="528" rx="12" fill="#f5f0e8" stroke="#d5cdc2" stroke-width="1.2" />
+  <circle cx="400" cy="102" r="12" fill="#8f442d" />
+  <text x="400" y="106" text-anchor="middle" fill="#faf9f5" font-family="'JetBrains Mono', monospace" font-size="11" font-weight="700">2</text>
+  <text x="420" y="106" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="13" font-weight="700">4-WAY IDENTITY ROUTER</text>
 
-  <line x1="770" y1="176" x2="770" y2="192" stroke="#145349" stroke-width="1.6" marker-end="url(#r-arr-teal)" />
+  <!-- Decision Box 1 -->
+  <rect x="394" y="128" width="258" height="96" rx="8" fill="#eef8f5" stroke="#5db8a6" stroke-width="1.5" />
+  <text x="406" y="148" fill="#145349" font-family="'DM Sans', system-ui, sans-serif" font-size="12.5" font-weight="700">Q1. Independent Business Key?</text>
+  <text x="406" y="166" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="11">High uniqueness + lifecycle across feeds,</text>
+  <text x="406" y="181" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="11">and NOT a numeric metric or sequence.</text>
+  <text x="406" y="202" fill="#145349" font-family="'JetBrains Mono', monospace" font-size="10.5" font-weight="700">YES -&gt; Core Business Concept</text>
+  <text x="406" y="216" fill="#57554f" font-family="'JetBrains Mono', monospace" font-size="9.5">Assign Tier (Global / Enterprise / Local)</text>
 
-  <rect x="624" y="194" width="292" height="62" rx="6" fill="#ffffff" stroke="#e8a55a" />
-  <text x="634" y="214" fill="#8a5112" font-family="'JetBrains Mono', monospace" font-size="11" font-weight="700">Gate 2 · Tier-2 Identifier Tokens</text>
-  <text x="634" y="232" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="11">split_identifier_tokens() on clean column</text>
-  <text x="634" y="247" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="11">names acts only as secondary tie-breaker.</text>
+  <!-- Decision Box 2 -->
+  <rect x="394" y="242" width="258" height="98" rx="8" fill="#fff8ee" stroke="#e8a55a" stroke-width="1.5" />
+  <text x="406" y="262" fill="#8a5112" font-family="'DM Sans', system-ui, sans-serif" font-size="12.5" font-weight="700">Q2. Strict Parent-Owned Fact?</text>
+  <text x="406" y="280" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="11">Describes/measures one parent entity or</text>
+  <text x="406" y="295" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="11">link; no meaning without parent key.</text>
+  <text x="406" y="316" fill="#8a5112" font-family="'JetBrains Mono', monospace" font-size="10.5" font-weight="700">YES -&gt; Descriptive Attribute</text>
+  <text x="406" y="330" fill="#8c2323" font-family="'JetBrains Mono', monospace" font-size="9.5">If PII -&gt; isolate in PII satellite</text>
 
-  <line x1="770" y1="256" x2="770" y2="272" stroke="#8f442d" stroke-width="1.6" marker-end="url(#r-arr)" />
+  <!-- Decision Box 3 -->
+  <rect x="394" y="358" width="258" height="106" rx="8" fill="#fdf4f0" stroke="#cc785c" stroke-width="1.5" />
+  <text x="406" y="378" fill="#8f442d" font-family="'DM Sans', system-ui, sans-serif" font-size="12.5" font-weight="700">Q3. Closed Low-Card Code Set?</text>
+  <text x="406" y="396" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="11">Non-float, non-bool, distinct &lt;= 30 and</text>
+  <text x="406" y="411" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5">ratio &lt;= 0.20 (or 2-4 col lookup table).</text>
+  <text x="406" y="432" fill="#8f442d" font-family="'JetBrains Mono', monospace" font-size="10.5" font-weight="700">YES -&gt; Reference Enumeration</text>
+  <text x="406" y="448" fill="#57554f" font-family="'JetBrains Mono', monospace" font-size="9.5">Keep off Hub list (prevents lookup Hubs)</text>
 
-  <rect x="624" y="274" width="292" height="62" rx="6" fill="#fdf4f0" stroke="#cc785c" />
-  <text x="634" y="294" fill="#8f442d" font-family="'JetBrains Mono', monospace" font-size="11" font-weight="700">Gate 3 · Stage-2 / Mode-1 Sync Gate</text>
-  <text x="634" y="312" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="11">ONT-AP-001..003 checked before commit;</text>
-  <text x="634" y="327" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="11">stages fixes or signed --ontology-waivers.</text>
+  <!-- Decision Box 4 -->
+  <rect x="394" y="482" width="258" height="110" rx="8" fill="#eef8f1" stroke="#5db872" stroke-width="1.5" />
+  <text x="406" y="502" fill="#1b5e2d" font-family="'DM Sans', system-ui, sans-serif" font-size="12.5" font-weight="700">Q4. Multi-Entity Event or Role?</text>
+  <text x="406" y="520" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="11">FK edge, junction table, or one entity</text>
+  <text x="406" y="535" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="11">acting in 2+ situational roles (att/adm).</text>
+  <text x="406" y="556" fill="#1b5e2d" font-family="'JetBrains Mono', monospace" font-size="10.5" font-weight="700">YES -&gt; Relationship / Role Link</text>
+  <text x="406" y="572" fill="#57554f" font-family="'JetBrains Mono', monospace" font-size="9.5">1 base Hub + named roles (Attending/Admit)</text>
+  <text x="406" y="586" fill="#57554f" font-family="'JetBrains Mono', monospace" font-size="9.5">Child seq (line_no) -&gt; multi-active</text>
 
-  <line x1="770" y1="336" x2="770" y2="352" stroke="#8f442d" stroke-width="1.6" marker-end="url(#r-arr)" />
+  <!-- Arrows 1 -> 2 -->
+  <line x1="352" y1="176" x2="390" y2="176" stroke="#145349" stroke-width="2" marker-end="url(#arr-teal)" />
+  <line x1="352" y1="291" x2="390" y2="291" stroke="#57554f" stroke-width="2" marker-end="url(#arr-dark)" />
+  <line x1="352" y1="411" x2="390" y2="411" stroke="#8f442d" stroke-width="2" marker-end="url(#arr-coral)" />
+  <line x1="352" y1="537" x2="390" y2="537" stroke="#1b5e2d" stroke-width="2" marker-end="url(#arr-green)" />
 
-  <rect x="624" y="354" width="292" height="54" rx="6" fill="#eef8f1" stroke="#5db872" />
-  <text x="634" y="374" fill="#1b5e2d" font-family="'JetBrains Mono', monospace" font-size="11" font-weight="700">Gate 4 · Stage-3 V6b Backstop</text>
-  <text x="634" y="392" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="11">Full ONT-AP-001..005 audit on Vault compile.</text>
+  <!-- Column 3: GraphAOntology Output Objects -->
+  <rect x="694" y="78" width="402" height="528" rx="12" fill="#f5f0e8" stroke="#d5cdc2" stroke-width="1.2" />
+  <circle cx="716" cy="102" r="12" fill="#145349" />
+  <text x="716" y="106" text-anchor="middle" fill="#faf9f5" font-family="'JetBrains Mono', monospace" font-size="11" font-weight="700">3</text>
+  <text x="736" y="106" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="13" font-weight="700">GRAPH A OBJECTS (TARGET-NEUTRAL)</text>
+
+  <!-- Output 1: CanonicalBusinessConcept -->
+  <rect x="710" y="128" width="370" height="106" rx="8" fill="#ffffff" stroke="#5db8a6" stroke-width="1.5" />
+  <rect x="722" y="138" width="108" height="20" rx="4" fill="#181715" />
+  <text x="776" y="152" text-anchor="middle" fill="#faf9f5" font-family="'JetBrains Mono', monospace" font-size="10" font-weight="700">Hub Entity</text>
+  <text x="840" y="152" fill="#145349" font-family="'DM Sans', system-ui, sans-serif" font-size="12.5" font-weight="700">Business Concept</text>
+  <text x="722" y="175" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="10.5">Security (cusip, Global) | Issuer (cik, SOR)</text>
+  <text x="722" y="193" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="10.5">InstitutionalFiler (filer_cik, bkcc="CIK")</text>
+  <text x="722" y="211" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="10.5">EHR: Patient (mrn), Encounter, Physician (npi)</text>
+  <text x="722" y="226" fill="#57554f" font-family="'DM Sans', system-ui, sans-serif" font-size="10">Tracks table bindings + standard mappings (zero SQL DDL)</text>
+
+  <!-- Output 2: ConceptAttribute -->
+  <rect x="710" y="244" width="370" height="102" rx="8" fill="#ffffff" stroke="#e8a55a" stroke-width="1.5" />
+  <rect x="722" y="254" width="128" height="20" rx="4" fill="#fff8ee" stroke="#e8a55a" />
+  <text x="786" y="268" text-anchor="middle" fill="#8a5112" font-family="'JetBrains Mono', monospace" font-size="10" font-weight="700">Satellite Fact</text>
+  <text x="860" y="268" fill="#8a5112" font-family="'DM Sans', system-ui, sans-serif" font-size="12.5" font-weight="700">Concept Attribute</text>
+  <text x="722" y="291" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="10.5">shares, market_value_usd (on link facts)</text>
+  <text x="722" y="309" fill="#8c2323" font-family="'JetBrains Mono', monospace" font-size="10.5">pat_mstr.dob / ssn (PII -&gt; isolated PII sat)</text>
+  <text x="722" y="327" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="10.5">col_04 -&gt; triage_priority (via Part 3 doc scan)</text>
+  <text x="722" y="340" fill="#57554f" font-family="'DM Sans', system-ui, sans-serif" font-size="10">100% column accountability via binding or signed exclusion</text>
+
+  <!-- Output 3: OntologyEnumeration -->
+  <rect x="710" y="356" width="370" height="108" rx="8" fill="#ffffff" stroke="#cc785c" stroke-width="1.5" />
+  <rect x="722" y="366" width="108" height="20" rx="4" fill="#fdf4f0" stroke="#cc785c" />
+  <text x="776" y="380" text-anchor="middle" fill="#8f442d" font-family="'JetBrains Mono', monospace" font-size="10" font-weight="700">Zone-0 Ref</text>
+  <text x="840" y="380" fill="#8f442d" font-family="'DM Sans', system-ui, sans-serif" font-size="12.5" font-weight="700">Enumeration</text>
+  <text x="722" y="403" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="10.5">ExchangeCode -&gt; ref_exchange {NASDAQ, NYSE}</text>
+  <text x="722" y="421" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="10.5">BreachSeverity -&gt; {HARD_BREACH, WATCHLIST, NONE}</text>
+  <text x="722" y="439" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="10.5">EHR ServiceSetting -&gt; {1: OP, 2: IP, 3: ER}</text>
+  <text x="722" y="456" fill="#57554f" font-family="'DM Sans', system-ui, sans-serif" font-size="10">Eliminates low-cardinality Hub hotspot bottlenecks</text>
+
+  <!-- Output 4: OntologyRelationship -->
+  <rect x="710" y="474" width="370" height="118" rx="8" fill="#ffffff" stroke="#5db872" stroke-width="1.5" />
+  <rect x="722" y="484" width="108" height="20" rx="4" fill="#eef8f1" stroke="#5db872" />
+  <text x="776" y="498" text-anchor="middle" fill="#1b5e2d" font-family="'JetBrains Mono', monospace" font-size="10" font-weight="700">Link Table</text>
+  <text x="840" y="498" fill="#1b5e2d" font-family="'DM Sans', system-ui, sans-serif" font-size="12.5" font-weight="700">Relationship / Role</text>
+  <text x="722" y="521" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="10.5">SecurityHolding (InstitutionalFiler &lt;-&gt; Security)</text>
+  <text x="722" y="539" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="10.5">EHR AttendingCare (role: Attending Physician)</text>
+  <text x="722" y="557" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="10.5">EHR AdmittingCare (played by base Physician Hub)</text>
+  <text x="722" y="579" fill="#57554f" font-family="'DM Sans', system-ui, sans-serif" font-size="10">Supports single &amp; composite multi-column foreign keys</text>
+
+  <!-- Arrows 2 -> 3 -->
+  <line x1="652" y1="176" x2="706" y2="176" stroke="#145349" stroke-width="2" marker-end="url(#arr-teal)" />
+  <line x1="652" y1="291" x2="706" y2="291" stroke="#57554f" stroke-width="2" marker-end="url(#arr-dark)" />
+  <line x1="652" y1="411" x2="706" y2="411" stroke="#8f442d" stroke-width="2" marker-end="url(#arr-coral)" />
+  <line x1="652" y1="537" x2="706" y2="537" stroke="#1b5e2d" stroke-width="2" marker-end="url(#arr-green)" />
 </svg>

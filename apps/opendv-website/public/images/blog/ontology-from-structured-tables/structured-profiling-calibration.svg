@@ -1,83 +1,125 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="960" height="450" viewBox="0 0 960 450" role="img" aria-labelledby="struct-title struct-desc">
-  <title id="struct-title">Structured Table Profiling, Salted Containment, and 5-Channel Calibration</title>
-  <desc id="struct-desc">Pre-masking ColumnShapeStats, arity 2-4 PK/FK containment, DF boilerplate cleaning, 5-channel Logit-Normal calibration, and Domain Mode branching.</desc>
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="630" viewBox="0 0 1120 630" role="img" aria-labelledby="p2-prof-title p2-prof-desc">
+  <title id="p2-prof-title">Local Profiling, Pre-Masking PII Firewall, Salted Containment, and Boilerplate Cleaning</title>
+  <desc id="p2-prof-desc">Local host profiling measuring checksum patterns before PII masking, computing salted single and composite PK/FK overlaps, stripping boilerplate catalog text, and rescuing opaque column descriptions.</desc>
   <defs>
-    <marker id="st-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+    <marker id="p2-teal" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
       <path d="M 0 1 L 10 5 L 0 9 z" fill="#145349" />
     </marker>
-    <marker id="st-warm" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+    <marker id="p2-coral" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
       <path d="M 0 1 L 10 5 L 0 9 z" fill="#8f442d" />
     </marker>
   </defs>
 
-  <rect x="0" y="0" width="960" height="450" rx="14" fill="#faf9f5" stroke="#e6dfd8" stroke-width="1.5" />
-  <text x="28" y="34" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="16" font-weight="700">Part 2 · Structured Profiling, Composite Overlap &amp; 5-Channel Calibration</text>
-  <text x="28" y="54" fill="#57554f" font-family="'DM Sans', system-ui, sans-serif" font-size="12">Measure shapes, composite keys, and catalog metadata locally before Logit-Normal calibration routes FIBO, Glossary, or Cold-Start modes.</text>
+  <rect x="0" y="0" width="1120" height="630" rx="16" fill="#faf9f5" stroke="#e6dfd8" stroke-width="1.5" />
+  <rect x="24" y="20" width="66" height="24" rx="12" fill="#145349" />
+  <text x="57" y="36" text-anchor="middle" fill="#faf9f5" font-family="'JetBrains Mono', monospace" font-size="11" font-weight="700">PART 2</text>
+  <text x="102" y="38" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="18" font-weight="700">Local Profiling: Zero-Egress Signals Without Leaking Raw Rows</text>
+  <text x="24" y="60" fill="#57554f" font-family="'DM Sans', system-ui, sans-serif" font-size="12.5">Structured connectors measure shape checksums, privacy-safe foreign-key overlaps, and cleaned catalog descriptions on host.</text>
 
-  <!-- Column 1: Local Graph B Profiler -->
-  <rect x="28" y="76" width="276" height="346" rx="10" fill="#f5f0e8" stroke="#d5cdc2" stroke-width="1.2" />
-  <text x="44" y="100" fill="#145349" font-family="'JetBrains Mono', monospace" font-size="11" font-weight="700">1. LOCAL GRAPH B PROFILER (0 LLM)</text>
+  <!-- Step 1: Pre-masking Shape + PII Firewall -->
+  <rect x="24" y="80" width="346" height="526" rx="12" fill="#f5f0e8" stroke="#5db8a6" stroke-width="1.5" />
+  <circle cx="46" cy="104" r="12" fill="#145349" />
+  <text x="46" y="108" text-anchor="middle" fill="#faf9f5" font-family="'JetBrains Mono', monospace" font-size="11" font-weight="700">1</text>
+  <text x="66" y="108" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="13" font-weight="700">PRE-MASKING SHAPE &amp; PII WALL</text>
 
-  <rect x="44" y="114" width="244" height="92" rx="6" fill="#ffffff" stroke="#5db8a6" />
-  <text x="54" y="134" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="12.5" font-weight="700">Pre-Masking ColumnShapeStats</text>
-  <text x="54" y="152" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="11">Null ratio, uniqueness, shape regex,</text>
-  <text x="54" y="167" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="11">PII scrub -&gt; &lt;MASKED_PII&gt; before egress.</text>
-  <text x="54" y="190" fill="#145349" font-family="'JetBrains Mono', monospace" font-size="10">pii_suppressed=True clears bounds</text>
+  <rect x="38" y="124" width="318" height="156" rx="8" fill="#ffffff" stroke="#5db8a6" />
+  <text x="50" y="144" fill="#145349" font-family="'JetBrains Mono', monospace" font-size="11" font-weight="700">Step A: Inspect Local Sample</text>
+  <text x="50" y="164" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="11">Run 13 Structural Checksums/Formats:</text>
+  <text x="50" y="182" fill="#1b5e2d" font-family="'JetBrains Mono', monospace" font-size="10">Checksummed (7): CUSIP, ISIN, LEI,</text>
+  <text x="50" y="198" fill="#1b5e2d" font-family="'JetBrains Mono', monospace" font-size="10">  SEDOL, IBAN, ABA routing, FIGI</text>
+  <text x="50" y="216" fill="#3d3d3a" font-family="'JetBrains Mono', monospace" font-size="10">Format/Table (6): BIC, ISO CCY,</text>
+  <text x="50" y="232" fill="#3d3d3a" font-family="'JetBrains Mono', monospace" font-size="10">  ISO country, UUID, ISO date, TS</text>
+  <text x="50" y="254" fill="#145349" font-family="'JetBrains Mono', monospace" font-size="10">holdings_13f.cusip -&gt; 100% CUSIP</text>
+  <text x="50" y="270" fill="#145349" font-family="'JetBrains Mono', monospace" font-size="10">holding_id -&gt; prefixed operational</text>
 
-  <rect x="44" y="218" width="244" height="94" rx="6" fill="#eef8f5" stroke="#5db8a6" />
-  <text x="54" y="238" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="12.5" font-weight="700">Salted Inverted PK/FK Containment</text>
-  <text x="54" y="256" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="11">Single &amp; composite keys (arity 2..4):</text>
-  <text x="54" y="274" fill="#8c2323" font-family="'JetBrains Mono', monospace" font-size="10">13f.cik vs master.cik = 0.00 overlap</text>
-  <text x="54" y="292" fill="#1b5e2d" font-family="'JetBrains Mono', monospace" font-size="10">enc_hdr.(fac_id,mrn) = 0.99 match</text>
+  <rect x="38" y="292" width="318" height="170" rx="8" fill="#fdf2f2" stroke="#c64545" />
+  <text x="50" y="312" fill="#8c2323" font-family="'JetBrains Mono', monospace" font-size="11" font-weight="700">Step B: PII Scanners &amp; Masking</text>
+  <text x="50" y="332" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="11">SSN, EIN, Email, Phone, Credit Card</text>
+  <text x="50" y="348" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="11">(Luhn), IBAN (Mod-97), ABA, Secrets</text>
+  <text x="50" y="368" fill="#8c2323" font-family="'JetBrains Mono', monospace" font-size="10">When PII Flag Triggers:</text>
+  <text x="50" y="384" fill="#8c2323" font-family="'JetBrains Mono', monospace" font-size="10">  min/max bounds &amp; enum lists cleared</text>
+  <text x="50" y="400" fill="#8c2323" font-family="'JetBrains Mono', monospace" font-size="10">  raw sample strings suppressed</text>
+  <text x="50" y="418" fill="#145349" font-family="'JetBrains Mono', monospace" font-size="10">Keeps: cardinality + pattern ratios</text>
+  <text x="50" y="438" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="10">LLM samples -&gt; Masked Placeholder</text>
+  <text x="50" y="452" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="10">Local proving -&gt; Keyed HMAC Token</text>
 
-  <rect x="44" y="324" width="244" height="82" rx="6" fill="#ffffff" stroke="#d5cdc2" />
-  <text x="54" y="344" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="12.5" font-weight="700">Catalog &amp; Sidecar DF Cleaner</text>
-  <text x="54" y="362" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="11">Strips generic DB/sidecar boilerplate</text>
-  <text x="54" y="378" fill="#57554f" font-family="'JetBrains Mono', monospace" font-size="10">_desc_cleaner.py · DF threshold</text>
+  <rect x="38" y="474" width="318" height="118" rx="8" fill="#ffffff" stroke="#d5cdc2" />
+  <text x="50" y="494" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="12" font-weight="700">Live AM Probe Outputs</text>
+  <text x="50" y="514" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="10">issuers.exchange: CODE_UPPER, dr=0.04,</text>
+  <text x="50" y="529" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="10">  enum=True, vals=['NASDAQ', 'NYSE']</text>
+  <text x="50" y="549" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="10">esg_proxy.breach_severity: enum=True,</text>
+  <text x="50" y="564" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="10">  vals=['HARD_BREACH', 'WATCHLIST', 'NONE']</text>
+  <text x="50" y="582" fill="#57554f" font-family="'DM Sans', system-ui, sans-serif" font-size="10">Sentinel cleaning strips N/A, -1, -2 cleanly</text>
 
-  <line x1="304" y1="246" x2="332" y2="246" stroke="#145349" stroke-width="1.8" marker-end="url(#st-arr)" />
+  <line x1="370" y1="340" x2="394" y2="340" stroke="#145349" stroke-width="2" marker-end="url(#p2-teal)" />
 
-  <!-- Column 2: 5-Channel Calibration -->
-  <rect x="336" y="76" width="286" height="346" rx="10" fill="#f5f0e8" stroke="#d5cdc2" stroke-width="1.2" />
-  <text x="352" y="100" fill="#8f442d" font-family="'JetBrains Mono', monospace" font-size="11" font-weight="700">2. 5-CHANNEL LOGIT-NORMAL SCORE</text>
+  <!-- Step 2: Salted PK/FK Containment -->
+  <rect x="398" y="80" width="348" height="526" rx="12" fill="#f5f0e8" stroke="#cc785c" stroke-width="1.5" />
+  <circle cx="420" cy="104" r="12" fill="#8f442d" />
+  <text x="420" y="108" text-anchor="middle" fill="#faf9f5" font-family="'JetBrains Mono', monospace" font-size="11" font-weight="700">2</text>
+  <text x="440" y="108" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="13" font-weight="700">SALTED PK/FK CONTAINMENT</text>
 
-  <rect x="352" y="114" width="254" height="172" rx="6" fill="#ffffff" stroke="#e8a55a" />
-  <text x="362" y="136" fill="#8a5112" font-family="'JetBrains Mono', monospace" font-size="11" font-weight="700">Independent Scoring Channels</text>
-  <text x="362" y="158" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="11">lex         BM25 [0.52, 0.62] name/desc</text>
-  <text x="362" y="178" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="11">surface     normalized token similarity</text>
-  <text x="362" y="198" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="11">shape_range ALPHANUM_9 / date / int</text>
-  <text x="362" y="218" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="11">anchor      PK/FK cluster neighbor context</text>
-  <text x="362" y="238" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="11">agent       rerank delta within [-2, +2]</text>
-  <text x="362" y="266" fill="#57554f" font-family="'DM Sans', system-ui, sans-serif" font-size="11">Emits 90% CI [low, high] + review flags</text>
+  <rect x="412" y="124" width="320" height="156" rx="8" fill="#ffffff" stroke="#cc785c" />
+  <text x="424" y="144" fill="#8f442d" font-family="'JetBrains Mono', monospace" font-size="11" font-weight="700">Salted Inverted Index</text>
+  <text x="424" y="164" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="10">1. Canonicalize keys: strip sentinels,</text>
+  <text x="424" y="180" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="10">   normalize 100.0 -&gt; "100", casefold UUID</text>
+  <text x="424" y="198" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="10">2. Keyed HMAC digest per scalar value</text>
+  <text x="424" y="216" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="10">3. Composite keys: canonical tuple digest</text>
+  <text x="424" y="236" fill="#8f442d" font-family="'JetBrains Mono', monospace" font-size="10.5" font-weight="700">Containment = |A intersect B| / |A|</text>
+  <text x="424" y="256" fill="#57554f" font-family="'DM Sans', system-ui, sans-serif" font-size="10">High-confidence admission &amp; completeness gates</text>
+  <text x="424" y="270" fill="#57554f" font-family="'DM Sans', system-ui, sans-serif" font-size="10">Zero raw join values leave host</text>
 
-  <rect x="352" y="298" width="254" height="108" rx="6" fill="#fdf4f0" stroke="#cc785c" />
-  <text x="362" y="318" fill="#8f442d" font-family="'JetBrains Mono', monospace" font-size="11" font-weight="700">Signed GroundingReceipt Gate</text>
-  <text x="362" y="338" fill="#1b5e2d" font-family="'DM Sans', system-ui, sans-serif" font-size="11.5" font-weight="600">MATCHED (&gt;= 0.65): Server mints receipt_id</text>
-  <text x="362" y="356" fill="#8a5112" font-family="'DM Sans', system-ui, sans-serif" font-size="11.5">AMBIGUOUS: ReviewReason pause (Hold)</text>
-  <text x="362" y="374" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="11.5">NO_MATCH: Empirical Path B1 candidate</text>
-  <text x="362" y="392" fill="#8c2323" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5">0 receipts during Phase-A draft_glossary</text>
+  <rect x="412" y="292" width="320" height="184" rx="8" fill="#eef8f5" stroke="#5db8a6" />
+  <text x="424" y="312" fill="#145349" font-family="'DM Sans', system-ui, sans-serif" font-size="12" font-weight="700">Real Overlaps Measured on AM + EHR</text>
+  <text x="424" y="334" fill="#1b5e2d" font-family="'JetBrains Mono', monospace" font-size="10">esg_proxy.ticker -&gt; holdings_13f.ticker</text>
+  <text x="424" y="349" fill="#1b5e2d" font-family="'JetBrains Mono', monospace" font-size="10">  ratio=1.000  rev=0.750  HIGH (lookup)</text>
+  <text x="424" y="369" fill="#1b5e2d" font-family="'JetBrains Mono', monospace" font-size="10">securities.cik -&gt; issuers.cik</text>
+  <text x="424" y="384" fill="#1b5e2d" font-family="'JetBrains Mono', monospace" font-size="10">  ratio=1.000  rev=1.000  HIGH (foreign_key)</text>
+  <text x="424" y="404" fill="#8c2323" font-family="'JetBrains Mono', monospace" font-size="10">holdings_13f.filer_cik -&gt; issuers.cik</text>
+  <text x="424" y="419" fill="#8c2323" font-family="'JetBrains Mono', monospace" font-size="9.5">  1 hash, rev=2% -&gt; Suppressed (min sample)</text>
+  <text x="424" y="439" fill="#145349" font-family="'JetBrains Mono', monospace" font-size="10">EHR: enc_hdr.(fac_id, mrn) -&gt; pat_mstr</text>
+  <text x="424" y="454" fill="#145349" font-family="'JetBrains Mono', monospace" font-size="10">  composite FK overlap confirmed</text>
 
-  <line x1="622" y1="246" x2="650" y2="246" stroke="#8f442d" stroke-width="1.8" marker-end="url(#st-warm)" />
+  <rect x="412" y="488" width="320" height="104" rx="8" fill="#ffffff" stroke="#d5cdc2" />
+  <text x="424" y="508" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="12" font-weight="700">False-Positive &amp; PII Safety Guards</text>
+  <text x="424" y="528" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5">• Blocks joining PII cols to non-PII cols</text>
+  <text x="424" y="546" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5">• Blocks accidental numeric-sequence overlaps</text>
+  <text x="424" y="564" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5">• Caps inverted index memory deterministically</text>
+  <text x="424" y="582" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5">• Groups wide table clusters via MinHash</text>
 
-  <!-- Column 3: Three Domain Modes -->
-  <rect x="654" y="76" width="278" height="346" rx="10" fill="#f5f0e8" stroke="#d5cdc2" stroke-width="1.2" />
-  <text x="670" y="100" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="11" font-weight="700">3. THREE DOMAIN MODES</text>
+  <line x1="746" y1="340" x2="770" y2="340" stroke="#8f442d" stroke-width="2" marker-end="url(#p2-coral)" />
 
-  <rect x="670" y="114" width="246" height="88" rx="6" fill="#eef8f1" stroke="#5db872" />
-  <text x="680" y="134" fill="#1b5e2d" font-family="'JetBrains Mono', monospace" font-size="11.5" font-weight="700">fibo (Finance Pack v2)</text>
-  <text x="680" y="152" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="11">2,240 FIBO classes offline.</text>
-  <text x="680" y="168" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="11">cusip -&gt; 0.96 exactMatch; cik -&gt; Hold.</text>
-  <text x="680" y="186" fill="#145349" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5">Direct Path A / B1 commit flow</text>
+  <!-- Step 3: DF Cleaner + Secondary Description Recall -->
+  <rect x="774" y="80" width="322" height="526" rx="12" fill="#f5f0e8" stroke="#e8a55a" stroke-width="1.5" />
+  <circle cx="796" cy="104" r="12" fill="#8a5112" />
+  <text x="796" y="108" text-anchor="middle" fill="#faf9f5" font-family="'JetBrains Mono', monospace" font-size="11" font-weight="700">3</text>
+  <text x="816" y="108" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="13" font-weight="700">CATALOG, DF CLEAN &amp; RESCUE</text>
 
-  <rect x="670" y="214" width="246" height="86" rx="6" fill="#ffffff" stroke="#e8a55a" />
-  <text x="680" y="234" fill="#8a5112" font-family="'JetBrains Mono', monospace" font-size="11.5" font-weight="700">glossary (Custom YAML/XLSX)</text>
-  <text x="680" y="252" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="11">User vocabulary (&lt;= 8 MiB local)</text>
-  <text x="680" y="268" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="11">layered atop base FIBO pack.</text>
-  <text x="680" y="286" fill="#57554f" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5">Validates references before Phase B</text>
+  <rect x="788" y="124" width="294" height="172" rx="8" fill="#ffffff" stroke="#e8a55a" />
+  <text x="800" y="144" fill="#8a5112" font-family="'JetBrains Mono', monospace" font-size="11" font-weight="700">DF N-Gram Boilerplate Cleaner</text>
+  <text x="800" y="164" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5">Sources: DB comments (prio 1) &lt; sidecars (prio 2)</text>
+  <text x="800" y="182" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="10">Triggers when n_tables &gt;= 2 &amp; n_cols &gt;= 15:</text>
+  <text x="800" y="200" fill="#8c2323" font-family="'JetBrains Mono', monospace" font-size="10">Strip 2/3-word n-grams where:</text>
+  <text x="800" y="216" fill="#8c2323" font-family="'JetBrains Mono', monospace" font-size="10">  (col_df / n_cols) &gt; 0.35 AND tbl_df &gt;= 2</text>
+  <text x="800" y="236" fill="#1b5e2d" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5">Protects table names &amp; glossary labels.</text>
+  <text x="800" y="256" fill="#57554f" font-family="'JetBrains Mono', monospace" font-size="9.5">"Generated by EHR v4.2 - Internal Use"</text>
+  <text x="800" y="272" fill="#145349" font-family="'JetBrains Mono', monospace" font-size="9.5">-&gt; stripped cleanly before BM25 runs</text>
+  <text x="800" y="286" fill="#57554f" font-family="'DM Sans', system-ui, sans-serif" font-size="9.5">Caps: 512 chars/col, 1,024 chars/table</text>
 
-  <rect x="670" y="312" width="246" height="94" rx="6" fill="#fdf4f0" stroke="#cc785c" />
-  <text x="680" y="332" fill="#8f442d" font-family="'JetBrains Mono', monospace" font-size="11.5" font-weight="700">arbitrary (Healthcare EHR)</text>
-  <text x="680" y="350" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="11">Phase A drafts BootstrapDraftOutput</text>
-  <text x="680" y="366" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="11">-&gt; HOLD_CHECKPOINTED steward pin</text>
-  <text x="680" y="384" fill="#145349" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5">-&gt; Phase B grounds enc_hdr / pat_mstr</text>
+  <rect x="788" y="308" width="294" height="176" rx="8" fill="#fff8ee" stroke="#e8a55a" />
+  <text x="800" y="328" fill="#8a5112" font-family="'JetBrains Mono', monospace" font-size="11" font-weight="700">Secondary Description BM25</text>
+  <text x="800" y="348" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="10">Triggered on Weak / Opaque Names:</text>
+  <text x="800" y="364" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="10">• Weak primary lexical score, OR</text>
+  <text x="800" y="380" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="10">• Opaque identifier (col_04)</text>
+  <text x="800" y="402" fill="#8f442d" font-family="'JetBrains Mono', monospace" font-size="10.5" font-weight="700">Capped confidence range [0.52..0.62]</text>
+  <text x="800" y="422" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5">Supplements weak column names safely</text>
+  <text x="800" y="440" fill="#8c2323" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5">Safety guard: prose hints never emit</text>
+  <text x="800" y="456" fill="#8c2323" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5">auto-accepted exact standard matches</text>
+  <text x="800" y="474" fill="#57554f" font-family="'JetBrains Mono', monospace" font-size="10">Bounded tokens &amp; top-k candidates</text>
+
+  <rect x="788" y="496" width="294" height="96" rx="8" fill="#181715" />
+  <text x="800" y="518" fill="#5db8a6" font-family="'JetBrains Mono', monospace" font-size="11" font-weight="700">OUTPUT -&gt; 5-CHANNEL CALIBRATOR</text>
+  <text x="800" y="540" fill="#faf9f5" font-family="'DM Sans', system-ui, sans-serif" font-size="11">All 5 channels combine in log-odds</text>
+  <text x="800" y="558" fill="#faf9f5" font-family="'DM Sans', system-ui, sans-serif" font-size="11">space to emit a point score + 90% CI</text>
+  <text x="800" y="578" fill="#cc785c" font-family="'JetBrains Mono', monospace" font-size="10.5">[point, lower, upper] (next figure)</text>
 </svg>

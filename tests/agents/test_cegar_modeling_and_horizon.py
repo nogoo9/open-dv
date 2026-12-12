@@ -4132,3 +4132,112 @@ async def test_ship_vault_synthesis_retries_once_on_invalid_structured_json(tmp_
         )
     assert exc_fail.value.error_code == ErrorCode.AGENT_EXECUTION_FAILED
     assert len(fail_harness.calls) == 2
+
+
+def test_compute_boundary_neighbors_and_enforce_frozen_shared_hub_keys() -> None:
+    from opendv.modeling._sharding_helpers import (
+        compute_boundary_neighbors_by_shard,
+        enforce_frozen_shared_hub_keys,
+    )
+    from opendv.models.sources import ColumnProfile, ColumnShapeStats, TableProfile
+
+    def _col_id(name: str, pk: bool = True, fk: str | None = None) -> ColumnProfile:
+        return ColumnProfile(
+            col_name=name,
+            sql_type="VARCHAR(32)",
+            nullable=not pk,
+            is_pk=pk,
+            pk_ord=1 if pk else None,
+            fk_ref=fk,
+            null_ratio=0.0,
+            distinct_count_est=10,
+            surrogate_score=0.0,
+            shape_stats=ColumnShapeStats(profiled_non_null_count=10, distinct_ratio=1.0),
+        )
+    prof = SourceProfile(
+        source_id="src1",
+        schema_fingerprint="3" * 64,
+        table_count=2,
+        tables=[
+            TableProfile(
+                table_id="t_cust", table_name="customers", columns=[_col_id("cust_id")],
+                row_count_est=10,
+            ),
+            TableProfile(
+                table_id="t_ord", table_name="orders",
+                columns=[_col_id("order_id"), _col_id("cust_id", pk=False, fk="customers.cust_id")],
+                row_count_est=10,
+            ),
+        ],
+    )
+    ct_map = {"c_cust": ["t_cust"], "c_ord": ["t_ord"]}
+    b_neighbors = compute_boundary_neighbors_by_shard([prof], ct_map)
+    assert b_neighbors == {"c_cust": ["t_ord"], "c_ord": ["t_cust"]}
+
+    # Prior attempt froze hub_customer with composite BKs in order [z_org, a_cust]
+    frozen_bks = [
+        BusinessKeyPart(table_id="t_cust", col_name="z_org", source_id="src1", key_tier="TIER_2_ENTERPRISE_SOR", bkcc_value="ERP"),
+        BusinessKeyPart(table_id="t_cust", col_name="a_cust", source_id="src1", key_tier="TIER_2_ENTERPRISE_SOR", bkcc_value="ERP"),
+    ]
+    drifted_bks = list(reversed(frozen_bks))
+    prior_draft = DraftVaultIR(
+        project_id="p",
+        ontology_version="1.0",
+        wave_number=1,
+        hubs=[
+            DraftHubSpec(
+                hub_name="hub_customer",
+                key_tier="TIER_2_ENTERPRISE_SOR",
+                business_keys=frozen_bks,
+                source_bindings=[DraftSourceBinding(source_id="src1", table_id="t_cust", col_mappings={"z_org": "z_org", "a_cust": "a_cust"})],
+            )
+        ],
+    )
+    # c_cust owns hub_customer; c_ord hallucinates hub_customer via its halo table t_cust
+    # while c_cust attempts to reorder/drift hub_customer's BKs.
+    raw_shards = [
+        DraftShardIR(
+            cluster_id="c_cust",
+            hubs=[
+                DraftHubSpec(
+                    hub_name="hub_customer",
+                    key_tier="TIER_2_ENTERPRISE_SOR",
+                    business_keys=drifted_bks,
+                    source_bindings=[DraftSourceBinding(source_id="src1", table_id="t_cust", col_mappings={"z_org": "z_org", "a_cust": "a_cust"})],
+                )
+            ],
+        ),
+        DraftShardIR(
+            cluster_id="c_ord",
+            hubs=[
+                # Halo binding to t_cust should be stripped by boundary_neighbors_by_shard,
+                # while t_ord owned binding participates across shards for provenance.
+                DraftHubSpec(
+                    hub_name="hub_customer",
+                    key_tier="TIER_2_ENTERPRISE_SOR",
+                    business_keys=[
+                        *drifted_bks,
+                        BusinessKeyPart(table_id="t_ord", col_name="cust_id", source_id="src1", key_tier="TIER_2_ENTERPRISE_SOR", bkcc_value="ERP"),
+                    ],
+                    source_bindings=[
+                        DraftSourceBinding(source_id="src1", table_id="t_cust", col_mappings={"z_org": "z_org"}),
+                        DraftSourceBinding(source_id="src1", table_id="t_ord", col_mappings={"cust_id": "cust_id"}),
+                    ],
+                )
+            ],
+        ),
+    ]
+    merged = merge_draft_shards(
+        raw_shards, project_id="p", ontology_version="1.0", wave_number=1,
+        cluster_tables_by_id=ct_map, boundary_neighbors_by_shard=b_neighbors,
+    )
+    # Halo-stripped merge keeps drifted order until enforce_frozen_shared_hub_keys restores prior order.
+    telemetry: dict[str, Any] = {}
+    enforced = enforce_frozen_shared_hub_keys(
+        merged, raw_shards, prior_draft_ir=prior_draft,
+        cluster_tables_by_id=ct_map, boundary_neighbors_by_shard=b_neighbors, telemetry=telemetry,
+    )
+    assert telemetry["frozen_shared_hub_restored"] == ["hub_customer"]
+    assert [(b.table_id, b.col_name) for b in enforced.hubs[0].business_keys] == [
+        ("t_cust", "z_org"), ("t_cust", "a_cust"), ("t_ord", "cust_id"),
+    ]

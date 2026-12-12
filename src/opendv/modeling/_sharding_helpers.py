@@ -6,10 +6,16 @@ import re
 from collections import defaultdict
 from collections.abc import Mapping, Sequence
 from collections.abc import Set as AbstractSet
+from typing import Any
 
 from opendv.modeling.token_utils import compact_json_dumps, count_tokens
 from opendv.models.modeling_preferences import PkContainmentOverlap
 from opendv.models.sources import ColumnProfile, SourceProfile, TableProfile
+from opendv.models.vault_ir import DraftShardIR, DraftVaultIR
+from opendv.verifier.l1_codemods import (
+    build_entity_shard_provenance_map,
+    validate_frozen_shared_hub_keys,
+)
 
 _SHARD_SFX_RE = re.compile(r"(?:_p(?:art)?\d+|_\d{2,8}|_shard\d+)$", re.IGNORECASE)
 
@@ -149,26 +155,11 @@ def _fallback_groups(
     t_nm = {t.table_name: t for t in tables}
     t_nm_norm = _build_norm_table_map(by_id)
     stems: dict[str, list[str]] = defaultdict(list)
-    adj: dict[str, set[str]] = {t.table_id: set() for t in tables}
+    adj = _build_fk_containment_adjacency(by_id, t_nm, t_nm_norm, overlaps)
     for t in tables:
         stems[_SHARD_SFX_RE.sub("", t.table_name.strip().lower()) or t.table_name.lower()].append(
             t.table_id
         )
-        for c in t.columns:
-            if c.fk_ref:
-                raw_tgt = c.fk_ref.rsplit(".", 2)[-2] if "." in c.fk_ref else c.fk_ref
-                tgt = _resolve_table(raw_tgt, by_id, t_nm, t_nm_norm)
-                if tgt and tgt.table_id != t.table_id:
-                    adj[t.table_id].add(tgt.table_id)
-                    adj[tgt.table_id].add(t.table_id)
-    for o in overlaps:
-        if o.confidence_tier == "LOW_SUPPRESSED":
-            continue
-        lt = _resolve_table(o.left_table_id, by_id, t_nm, t_nm_norm)
-        rt = _resolve_table(o.right_table_id, by_id, t_nm, t_nm_norm)
-        if lt and rt and lt.table_id != rt.table_id:
-            adj[lt.table_id].add(rt.table_id)
-            adj[rt.table_id].add(lt.table_id)
     for ids in stems.values():
         for o_id in ids[1:]:
             adj[ids[0]].add(o_id)
@@ -190,3 +181,87 @@ def _fallback_groups(
         comp.sort(key=lambda x: x.table_id)
         groups.append((f"cluster_{len(groups) + 1:03d}", comp))
     return groups
+
+
+def _build_fk_containment_adjacency(
+    by_id: Mapping[str, TableProfile],
+    t_nm: Mapping[str, TableProfile],
+    t_nm_norm: Mapping[str, TableProfile],
+    overlaps: Sequence[PkContainmentOverlap],
+) -> dict[str, set[str]]:
+    adj: dict[str, set[str]] = {tid: set() for tid in by_id}
+    for t in by_id.values():
+        for c in t.columns:
+            if c.fk_ref:
+                raw_tgt = c.fk_ref.rsplit(".", 2)[-2] if "." in c.fk_ref else c.fk_ref
+                tgt = _resolve_table(raw_tgt, by_id, t_nm, t_nm_norm)
+                if tgt and tgt.table_id != t.table_id:
+                    adj[t.table_id].add(tgt.table_id)
+                    adj[tgt.table_id].add(t.table_id)
+    for o in overlaps:
+        if o.confidence_tier == "LOW_SUPPRESSED":
+            continue
+        lt = _resolve_table(o.left_table_id, by_id, t_nm, t_nm_norm)
+        rt = _resolve_table(o.right_table_id, by_id, t_nm, t_nm_norm)
+        if lt and rt and lt.table_id != rt.table_id:
+            adj[lt.table_id].add(rt.table_id)
+            adj[rt.table_id].add(lt.table_id)
+    return adj
+
+
+def compute_boundary_neighbors_by_shard(
+    profiles: Sequence[SourceProfile],
+    cluster_tables_by_id: Mapping[str, Sequence[str]],
+) -> dict[str, list[str]]:
+    """Compute cross-cluster neighbor table_ids per shard from FKs and PK containment edges."""
+    by_id = {t.table_id: t for p in profiles for t in p.tables}
+    t_nm = {t.table_name: t for t in by_id.values()}
+    t_nm_norm = _build_norm_table_map(by_id)
+    overlaps = [o for p in profiles for o in p.pk_containment_overlaps]
+    adj = _build_fk_containment_adjacency(by_id, t_nm, t_nm_norm, overlaps)
+    return {
+        cid: sorted({nb for tid in owned for nb in adj.get(tid, ()) if nb not in owned_set})
+        for cid, owned in cluster_tables_by_id.items()
+        for owned_set in (set(owned),)
+    }
+
+
+def enforce_frozen_shared_hub_keys(
+    merged: DraftVaultIR,
+    raw_shards: Sequence[DraftShardIR],
+    *,
+    prior_draft_ir: DraftVaultIR | None,
+    cluster_tables_by_id: Mapping[str, Sequence[str]],
+    boundary_neighbors_by_shard: Mapping[str, Sequence[str]],
+    telemetry: dict[str, Any] | None = None,
+) -> DraftVaultIR:
+    """Restore frozen shared-Hub business keys whenever any shard diverges across attempts."""
+    if prior_draft_ir is None:
+        return merged
+    prov = build_entity_shard_provenance_map(
+        raw_shards,
+        cluster_tables_by_id=cluster_tables_by_id,
+        boundary_neighbors_by_shard=boundary_neighbors_by_shard,
+    )
+    diverged: set[str] = set()
+    for shard in raw_shards:
+        diverged.update(validate_frozen_shared_hub_keys(prior_draft_ir, shard, prov))
+    if not diverged:
+        return merged
+    prior_hubs = {h.hub_name: h for h in prior_draft_ir.hubs}
+    updated_hubs = []
+    for hub in merged.hubs:
+        prior_h = prior_hubs.get(hub.hub_name)
+        if hub.hub_name not in diverged or prior_h is None:
+            updated_hubs.append(hub)
+            continue
+        prior_tbls = {(bk.source_id, bk.table_id) for bk in prior_h.business_keys}
+        extra_bks = [
+            bk for bk in hub.business_keys if (bk.source_id, bk.table_id) not in prior_tbls
+        ]
+        updated_hubs.append(
+            hub.model_copy(update={"business_keys": [*prior_h.business_keys, *extra_bks]})
+        )
+    if telemetry is not None:
+        telemetry["frozen_shared_hub_restored"] = sorted(diverged)
+    return merged.model_copy(update={"hubs": updated_hubs})

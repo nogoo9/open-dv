@@ -15,6 +15,7 @@ from opendv.models.diagnostics import (
 from opendv.models.ontology import GraphAOntology
 from opendv.models.sources import SourceProfile
 from opendv.models.vault_ir import (
+    BusinessKeyPart,
     ColumnTriageEntry,
     DraftField,
     DraftHubSpec,
@@ -34,12 +35,12 @@ _TIER_RANK: dict[KeyTierEnum, int] = {
     "TIER_3_LOCAL_SCOPED": 3,
 }
 _SAT_KIND_PRIORITY: dict[SatKind, int] = {
-    "MAS": 1,
-    "ESAT": 1,
     "PII": 1,
-    "EXT": 1,
-    "AI_PROVENANCE_SATELLITE": 1,
-    "STANDARD": 2,
+    "ESAT": 2,
+    "MAS": 3,
+    "AI_PROVENANCE_SATELLITE": 4,
+    "EXT": 5,
+    "STANDARD": 6,
 }
 _DISPOSITION_RANK: dict[str, int] = {
     "MODELED": 1,
@@ -213,7 +214,7 @@ def validate_frozen_shared_hub_keys(
     shard: DraftShardIR,
     provenance_map: Mapping[str, Sequence[str]],
 ) -> list[str]:
-    """Return shared-Hub names whose business keys diverged from prior_draft."""
+    """Return shared-Hub names whose ordered business keys diverged from prior_draft."""
     prior_hubs = {h.hub_name: h for h in prior_draft.hubs}
     diverged: list[str] = []
     for h in shard.hubs:
@@ -221,15 +222,20 @@ def validate_frozen_shared_hub_keys(
         prior_h = prior_hubs.get(h.hub_name)
         if len(owners) <= 1 or prior_h is None:
             continue
-        prior_sig = sorted(
-            (bk.table_id, bk.col_name, bk.canonical_col_name, bk.key_tier)
-            for bk in prior_h.business_keys
-        )
-        cur_sig = sorted(
-            (bk.table_id, bk.col_name, bk.canonical_col_name, bk.key_tier)
-            for bk in h.business_keys
-        )
-        if cur_sig != prior_sig:
+        if not h.business_keys and prior_h.business_keys:
+            diverged.append(h.hub_name)
+            continue
+        prior_by_tbl: dict[tuple[str, str], list[tuple[str, str | None, KeyTierEnum]]] = {}
+        for bk in prior_h.business_keys:
+            prior_by_tbl.setdefault((bk.source_id, bk.table_id), []).append(
+                (bk.col_name, bk.canonical_col_name, bk.key_tier)
+            )
+        cur_by_tbl: dict[tuple[str, str], list[tuple[str, str | None, KeyTierEnum]]] = {}
+        for bk in h.business_keys:
+            cur_by_tbl.setdefault((bk.source_id, bk.table_id), []).append(
+                (bk.col_name, bk.canonical_col_name, bk.key_tier)
+            )
+        if any(cur_by_tbl[tk] != prior_by_tbl[tk] for tk in cur_by_tbl if tk in prior_by_tbl):
             diverged.append(h.hub_name)
     return sorted(set(diverged))
 
@@ -262,10 +268,11 @@ def merge_draft_shards(
                 hub_map[h.hub_name] = h.model_copy(deep=True)
             else:
                 prev = hub_map[h.hub_name]
-                bk_seen = {(b.table_id, b.col_name, b.source_id): b for b in prev.business_keys}
-                for b in h.business_keys:
-                    bk_seen.setdefault((b.table_id, b.col_name, b.source_id), b)
-                merged_bks = [bk_seen[k] for k in sorted(bk_seen.keys())]
+                # Preserve composite-BK pk_ord sequence per (source_id, table_id).
+                by_tbl: dict[tuple[str, str], dict[str, BusinessKeyPart]] = {}
+                for b in (*prev.business_keys, *h.business_keys):
+                    by_tbl.setdefault((b.source_id, b.table_id), {}).setdefault(b.col_name, b)
+                merged_bks = [bk for tk in sorted(by_tbl) for bk in by_tbl[tk].values()]
                 best_tier = min(prev.key_tier, h.key_tier, key=lambda t: _TIER_RANK[t])
                 merged_bindings = _merge_bindings([*prev.source_bindings, *h.source_bindings])
                 merged_prio = list(

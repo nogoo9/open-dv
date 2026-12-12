@@ -134,7 +134,7 @@ def build_reference_knowledge_source(
     )
 
     if knowledge_source == "glossary" or domain_mode in ("arbitrary", "glossary"):
-        return gloss_src if gloss_src is not None else GlossaryKnowledgeSource()
+        return gloss_src if gloss_src is not None else GlossaryKnowledgeSource.empty()
 
     fibo_src: KnowledgeSource = (
         FiboKnowledgeSource(pack_bytes=fibo_pack_bytes)
