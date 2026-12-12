@@ -109,11 +109,18 @@ def run_v1_to_v6_gates(
     effective_blocking_rules = resolve_effective_v6b_blocking_rules(
         context.policy, context.modeling_preferences
     )
-    merged_justifications = _merge_justifications(
-        ir.justifications, context.persisted_waivers
-    )
+    merged_justifications = _merge_justifications(ir.justifications, context.persisted_waivers)
 
-    v1 = verify_v1_structure(ir, profiles=context.profiles, ontology=context.ontology)
+    v1 = verify_v1_structure(
+        ir,
+        profiles=context.profiles,
+        ontology=context.ontology,
+        justifications=merged_justifications,
+        ontology_waivers=context.ontology_waivers,
+        active_modeling_decisions=context.active_modeling_decisions,
+        modeling_preferences=context.modeling_preferences,
+        evolution_locks=context.evolution_locks,
+    )
     v2 = verify_v2_hash_and_bkcc(ir)
     v3 = verify_v3_sentinels_and_temporal(ir)
     v4 = verify_v4_unstructured(ir, context)
@@ -179,9 +186,7 @@ def run_v1_to_v6_gates(
         )
     v6b_all = [*v6b_diags, *v6_empirical]
 
-    v1_v6_fail = len(
-        {(d.rule_id, d.entity_name) for d in v1_v6_diags if d.severity != "ADVISORY"}
-    )
+    v1_v6_fail = len({(d.rule_id, d.entity_name) for d in v1_v6_diags if d.severity != "ADVISORY"})
     v6b_fail, waived_cnt, advisory_cnt = evaluate_v6b_accounting(
         v6b_all,
         justifications=merged_justifications,

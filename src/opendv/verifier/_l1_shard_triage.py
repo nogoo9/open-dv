@@ -280,6 +280,7 @@ def merge_draft_shards(
                 )
                 hub_map[h.hub_name] = prev.model_copy(
                     update={
+                        "concept_uri": prev.concept_uri or h.concept_uri,
                         "business_keys": merged_bks,
                         "key_tier": best_tier,
                         "source_bindings": merged_bindings,
@@ -305,6 +306,7 @@ def merge_draft_shards(
                         part_seen[pkey] = _merge_participant(part_seen[pkey], p)
                 link_map[lnk.link_name] = prev_l.model_copy(
                     update={
+                        "relationship_uri": prev_l.relationship_uri or lnk.relationship_uri,
                         "participants": list(part_seen.values()),
                         "driving_hub": prev_l.driving_hub or lnk.driving_hub,
                         "degenerate_keys": sorted(
@@ -330,9 +332,7 @@ def merge_draft_shards(
                     default=None,
                 )
                 merged_load = (
-                    sat.load_mode
-                    if prev_s.load_mode == "INSERT_ONLY_DELTA"
-                    else prev_s.load_mode
+                    sat.load_mode if prev_s.load_mode == "INSERT_ONLY_DELTA" else prev_s.load_mode
                 )
                 sat_map[sat.sat_name] = prev_s.model_copy(
                     update={

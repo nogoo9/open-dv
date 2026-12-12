@@ -20,6 +20,7 @@ from opendv.models.diagnostics import (
     VerifierDiagnostic,
 )
 from opendv.models.events import ExternalMcpReceipt, OcrPageReceipt
+from opendv.models.modeling_decisions import ProjectModelingDecision
 from opendv.models.modeling_preferences import ModelingPreferences, RemediationHint
 from opendv.models.ontology import GraphAOntology
 from opendv.models.policy import CegarPolicy
@@ -80,8 +81,9 @@ class VerifierContext(StrictModel):
     source_rows_by_table: dict[str, list[dict[str, Any]]] | None = None
     table_sample_flags: dict[str, bool] | None = None
     real_row_proving: bool = True
-    modeling_preferences: ModelingPreferences = Field(default_factory=ModelingPreferences)
+    modeling_preferences: ModelingPreferences | None = Field(default_factory=ModelingPreferences)
     persisted_waivers: list[AntiPatternJustification] = Field(default_factory=list)
+    active_modeling_decisions: tuple[ProjectModelingDecision, ...] = ()
 
 
 class VerifierReport(StrictModel):

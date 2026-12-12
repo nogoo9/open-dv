@@ -1741,6 +1741,11 @@ export interface components {
             };
             /** Governance Tags */
             governance_tags?: string[];
+            /**
+             * Is Planned Deferral
+             * @default false
+             */
+            is_planned_deferral: boolean;
             /** Key Authority Patterns */
             key_authority_patterns?: components["schemas"]["KeyAuthorityPattern"][];
             /**
@@ -1798,6 +1803,11 @@ export interface components {
             };
             /** Governance Tags */
             governance_tags?: string[];
+            /**
+             * Is Planned Deferral
+             * @default false
+             */
+            is_planned_deferral: boolean;
             /** Key Authority Patterns */
             key_authority_patterns?: components["schemas"]["KeyAuthorityPattern"][];
             /**
@@ -2441,6 +2451,12 @@ export interface components {
              */
             governance_tags?: string[];
             /**
+             * Is Planned Deferral
+             * @description True when concept realization in Vault IR is intentionally deferred to a future wave.
+             * @default false
+             */
+            is_planned_deferral: boolean;
+            /**
              * Key Authority Patterns
              * @description Key authority patterns across sources.
              */
@@ -2564,6 +2580,8 @@ export interface components {
             business_keys?: components["schemas"]["BusinessKeyPart"][];
             /** Columns */
             columns?: components["schemas"]["IRField"][];
+            /** Concept Uri */
+            concept_uri?: string | null;
             hash_recipe?: components["schemas"]["HashRecipeSpec"] | null;
             /** Hub Name */
             hub_name: string;
@@ -2615,6 +2633,8 @@ export interface components {
             /** Participants */
             participants: components["schemas"]["LinkParticipantSpec"][];
             physical_hints: components["schemas"]["PhysicalLayoutHints"];
+            /** Relationship Uri */
+            relationship_uri?: string | null;
             /** Source Bindings */
             source_bindings?: components["schemas"]["SourceBindingSpec"][];
             /**
@@ -3318,6 +3338,11 @@ export interface components {
              * @description Domain synonyms for the column.
              */
             synonyms?: string[];
+            /**
+             * Temporal Role
+             * @description Optional business or technical temporal role classification.
+             */
+            temporal_role?: ("bitemporal_effective" | "valid_at" | "valid_from" | "valid_to" | "event_timestamp" | "technical_audit") | null;
         };
         /**
          * ConceptAttribute
@@ -3384,6 +3409,11 @@ export interface components {
              * @description Domain synonyms for the column.
              */
             synonyms?: string[];
+            /**
+             * Temporal Role
+             * @description Optional business or technical temporal role classification.
+             */
+            temporal_role?: ("bitemporal_effective" | "valid_at" | "valid_from" | "valid_to" | "event_timestamp" | "technical_audit") | null;
         };
         /**
          * ConceptMemorySpec
@@ -4002,6 +4032,11 @@ export interface components {
              */
             business_keys?: components["schemas"]["BusinessKeyPart"][];
             /**
+             * Concept Uri
+             * @description Optional explicit GraphAOntology concept URI realized by this Hub.
+             */
+            concept_uri?: string | null;
+            /**
              * Hub Name
              * @description Zone Z2 Hub table name (hub_*).
              */
@@ -4065,6 +4100,11 @@ export interface components {
              * @description Ordered Hub role participants in this Link.
              */
             participants: components["schemas"]["LinkParticipantSpec"][];
+            /**
+             * Relationship Uri
+             * @description Optional explicit GraphAOntology relationship URI realized by this Link.
+             */
+            relationship_uri?: string | null;
             /**
              * Source Bindings
              * @description Source table lineage bindings feeding this Link.
@@ -5841,6 +5881,13 @@ export interface components {
              */
             clarify_mode: "auto" | "ask_on_ambiguity";
             /**
+             * Cross Provider Critics
+             * @description Pair V7/V8 critics with an orthogonal model family when available.
+             * @default auto
+             * @enum {string}
+             */
+            cross_provider_critics: "auto" | "required" | "disabled";
+            /**
              * Disabled V6B Blocks
              * @description Valid V6b rule IDs downgraded from blocking under non-strict policies.
              */
@@ -6328,6 +6375,12 @@ export interface components {
              */
             grain_semantics: string;
             /**
+             * Is Planned Deferral
+             * @description True when relationship realization in Vault IR is intentionally deferred to a future wave.
+             * @default false
+             */
+            is_planned_deferral: boolean;
+            /**
              * Link Attributes
              * @description Optional junction/transactional link payload attributes.
              */
@@ -6434,6 +6487,12 @@ export interface components {
              * @description Unit-of-Work grain definition for the relationship.
              */
             grain_semantics: string;
+            /**
+             * Is Planned Deferral
+             * @description True when relationship realization in Vault IR is intentionally deferred to a future wave.
+             * @default false
+             */
+            is_planned_deferral: boolean;
             /**
              * Link Attributes
              * @description Optional junction/transactional link payload attributes.
@@ -9108,6 +9167,8 @@ export interface components {
             standard_property_uri?: string | null;
             /** Synonyms Add */
             synonyms_add?: string[];
+            /** Temporal Role */
+            temporal_role?: ("bitemporal_effective" | "valid_at" | "valid_from" | "valid_to" | "event_timestamp" | "technical_audit") | null;
         };
         /**
          * UpdateAttributeMetadata
@@ -9152,6 +9213,8 @@ export interface components {
             standard_property_uri?: string | null;
             /** Synonyms Add */
             synonyms_add?: string[];
+            /** Temporal Role */
+            temporal_role?: ("bitemporal_effective" | "valid_at" | "valid_from" | "valid_to" | "event_timestamp" | "technical_audit") | null;
         };
         /**
          * UpdateEnumerationMetadata

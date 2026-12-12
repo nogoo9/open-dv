@@ -253,6 +253,10 @@ class DraftHubSpec(StrictModel):
     """Draft Hub specification emitted by Step 6 agent synthesis."""
 
     hub_name: str = Field(min_length=1, description="Zone Z2 Hub table name (hub_*).")
+    concept_uri: str | None = Field(
+        default=None,
+        description="Optional explicit GraphAOntology concept URI realized by this Hub.",
+    )
     business_keys: list[BusinessKeyPart] = Field(
         default_factory=list, description="Contributing business key parts across sources."
     )
@@ -294,6 +298,10 @@ class DraftLinkSpec(StrictModel):
     """Draft Link specification emitted by Step 6 agent synthesis."""
 
     link_name: str = Field(min_length=1, description="Zone Z2 Link table name (lnk_*).")
+    relationship_uri: str | None = Field(
+        default=None,
+        description="Optional explicit GraphAOntology relationship URI realized by this Link.",
+    )
     link_kind: LinkKind = Field(description="Structural Data Vault Link classification.")
     participants: list[LinkParticipantSpec] = Field(
         description="Ordered Hub role participants in this Link."

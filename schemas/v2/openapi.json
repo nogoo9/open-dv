@@ -151,6 +151,11 @@
             "title": "Governance Tags",
             "type": "array"
           },
+          "is_planned_deferral": {
+            "default": false,
+            "title": "Is Planned Deferral",
+            "type": "boolean"
+          },
           "key_authority_patterns": {
             "items": {
               "$ref": "#/components/schemas/KeyAuthorityPattern"
@@ -304,6 +309,11 @@
             },
             "title": "Governance Tags",
             "type": "array"
+          },
+          "is_planned_deferral": {
+            "default": false,
+            "title": "Is Planned Deferral",
+            "type": "boolean"
           },
           "key_authority_patterns": {
             "items": {
@@ -1708,6 +1718,12 @@
             "title": "Governance Tags",
             "type": "array"
           },
+          "is_planned_deferral": {
+            "default": false,
+            "description": "True when concept realization in Vault IR is intentionally deferred to a future wave.",
+            "title": "Is Planned Deferral",
+            "type": "boolean"
+          },
           "key_authority_patterns": {
             "description": "Key authority patterns across sources.",
             "items": {
@@ -2041,6 +2057,17 @@
             "title": "Columns",
             "type": "array"
           },
+          "concept_uri": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Concept Uri"
+          },
           "hash_recipe": {
             "anyOf": [
               {
@@ -2205,6 +2232,17 @@
           },
           "physical_hints": {
             "$ref": "#/components/schemas/PhysicalLayoutHints"
+          },
+          "relationship_uri": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Relationship Uri"
           },
           "source_bindings": {
             "items": {
@@ -3965,6 +4003,26 @@
             },
             "title": "Synonyms",
             "type": "array"
+          },
+          "temporal_role": {
+            "anyOf": [
+              {
+                "enum": [
+                  "bitemporal_effective",
+                  "valid_at",
+                  "valid_from",
+                  "valid_to",
+                  "event_timestamp",
+                  "technical_audit"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Optional business or technical temporal role classification.",
+            "title": "Temporal Role"
           }
         },
         "required": [
@@ -4100,6 +4158,26 @@
             },
             "title": "Synonyms",
             "type": "array"
+          },
+          "temporal_role": {
+            "anyOf": [
+              {
+                "enum": [
+                  "bitemporal_effective",
+                  "valid_at",
+                  "valid_from",
+                  "valid_to",
+                  "event_timestamp",
+                  "technical_audit"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Optional business or technical temporal role classification.",
+            "title": "Temporal Role"
           }
         },
         "required": [
@@ -5467,6 +5545,18 @@
             "title": "Business Keys",
             "type": "array"
           },
+          "concept_uri": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Optional explicit GraphAOntology concept URI realized by this Hub.",
+            "title": "Concept Uri"
+          },
           "hub_name": {
             "description": "Zone Z2 Hub table name (hub_*).",
             "minLength": 1,
@@ -5570,6 +5660,18 @@
             },
             "title": "Participants",
             "type": "array"
+          },
+          "relationship_uri": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Optional explicit GraphAOntology relationship URI realized by this Link.",
+            "title": "Relationship Uri"
           },
           "source_bindings": {
             "description": "Source table lineage bindings feeding this Link.",
@@ -9969,6 +10071,17 @@
             "title": "Clarify Mode",
             "type": "string"
           },
+          "cross_provider_critics": {
+            "default": "auto",
+            "description": "Pair V7/V8 critics with an orthogonal model family when available.",
+            "enum": [
+              "auto",
+              "required",
+              "disabled"
+            ],
+            "title": "Cross Provider Critics",
+            "type": "string"
+          },
           "disabled_v6b_blocks": {
             "description": "Valid V6b rule IDs downgraded from blocking under non-strict policies.",
             "items": {
@@ -11615,6 +11728,12 @@
             "title": "Grain Semantics",
             "type": "string"
           },
+          "is_planned_deferral": {
+            "default": false,
+            "description": "True when relationship realization in Vault IR is intentionally deferred to a future wave.",
+            "title": "Is Planned Deferral",
+            "type": "boolean"
+          },
           "link_attributes": {
             "description": "Optional junction/transactional link payload attributes.",
             "items": {
@@ -11804,6 +11923,12 @@
             "description": "Unit-of-Work grain definition for the relationship.",
             "title": "Grain Semantics",
             "type": "string"
+          },
+          "is_planned_deferral": {
+            "default": false,
+            "description": "True when relationship realization in Vault IR is intentionally deferred to a future wave.",
+            "title": "Is Planned Deferral",
+            "type": "boolean"
           },
           "link_attributes": {
             "description": "Optional junction/transactional link payload attributes.",
@@ -18745,6 +18870,25 @@
             },
             "title": "Synonyms Add",
             "type": "array"
+          },
+          "temporal_role": {
+            "anyOf": [
+              {
+                "enum": [
+                  "bitemporal_effective",
+                  "valid_at",
+                  "valid_from",
+                  "valid_to",
+                  "event_timestamp",
+                  "technical_audit"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Temporal Role"
           }
         },
         "required": [
@@ -18921,6 +19065,25 @@
             },
             "title": "Synonyms Add",
             "type": "array"
+          },
+          "temporal_role": {
+            "anyOf": [
+              {
+                "enum": [
+                  "bitemporal_effective",
+                  "valid_at",
+                  "valid_from",
+                  "valid_to",
+                  "event_timestamp",
+                  "technical_audit"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Temporal Role"
           }
         },
         "required": [

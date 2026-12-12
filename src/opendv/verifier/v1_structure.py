@@ -7,8 +7,11 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
-from opendv.models.diagnostics import VerifierDiagnostic
+from opendv.models.diagnostics import AntiPatternJustification, VerifierDiagnostic
+from opendv.models.modeling_decisions import ProjectModelingDecision
+from opendv.models.modeling_preferences import ModelingPreferences
 from opendv.models.ontology import GraphAOntology
+from opendv.models.project import EvolutionLockSpec, OntologyWaiverSpec
 from opendv.models.sources import SourceProfile
 from opendv.models.vault_ir_certified import CertifiedVaultIR
 from opendv.verifier._v1_bridge_rules import (
@@ -19,11 +22,14 @@ from opendv.verifier._v1_bridge_rules import (
     validate_survivorship_and_z4_types,
 )
 from opendv.verifier._v1_dag_rules import check_v1_dag_rules, v1_diag
+from opendv.verifier._v1b_ontology_alignment import (
+    norm_entity_slug,
+    verify_v1b_forward_ontology_alignment,
+)
 
 
 def _validate_hub_inv05_and_raw_bks(
-    ir: CertifiedVaultIR,
-    profiles: Sequence[SourceProfile],
+    ir: CertifiedVaultIR, profiles: Sequence[SourceProfile]
 ) -> list[VerifierDiagnostic]:
     diags: list[VerifierDiagnostic] = []
     src_cols_by_tbl = source_cols_by_table(ir, profiles)
@@ -67,8 +73,8 @@ def _validate_hub_inv05_and_raw_bks(
                             "BLOCKER",
                             stg.view_name,
                             f"StagingViewSpec {stg.view_name} canonical BK "
-                            f"'{bk.canonical_col_name}' <- '{bk.col_name}' collides with "
-                            f"'{mapped}'.",
+                            f"'{bk.canonical_col_name}' ({bk.col_name}) "
+                            f"collides with '{mapped}'.",
                         )
                     )
                 elif tbl_cols is not None and bk.canonical_col_name in tbl_cols:
@@ -91,8 +97,8 @@ def _validate_hub_inv05_and_raw_bks(
                         "DV-COL-002",
                         "BLOCKER",
                         entity,
-                        f"Staging {entity} ({tbl_id}) maps multiple raw BKs {sorted(raws)} "
-                        f"to '{canon}'.",
+                        f"Staging {entity} ({tbl_id}) maps multiple raw BKs "
+                        f"{sorted(raws)} to '{canon}'.",
                     )
                 )
         for raw, canons in raw_to_canons.get(tbl_id, {}).items():
@@ -102,22 +108,11 @@ def _validate_hub_inv05_and_raw_bks(
                         "DV-COL-002",
                         "BLOCKER",
                         entity,
-                        f"Staging {entity} ({tbl_id}) maps raw BK '{raw}' to conflicting "
-                        f"canonical columns {sorted(canons)}.",
+                        f"Staging {entity} ({tbl_id}) maps raw BK '{raw}' to "
+                        f"conflicting canonical columns {sorted(canons)}.",
                     )
                 )
     return diags
-
-
-def _norm_slug(name: str) -> str:
-    low = name.strip().lower()
-    for prefix in ("hub_", "lnk_", "t_lnk_", "sal_", "sat_", "mas_", "esat_", "ref_"):
-        if low.startswith(prefix):
-            low = low[len(prefix) :]
-            break
-    if low.endswith("_canonical"):
-        low = low[: -len("_canonical")]
-    return low.replace("_", "").replace("-", "").replace(" ", "")
 
 
 def verify_v1_structure(
@@ -125,6 +120,11 @@ def verify_v1_structure(
     *,
     profiles: Sequence[SourceProfile] = (),
     ontology: GraphAOntology | None = None,
+    justifications: Sequence[AntiPatternJustification] = (),
+    ontology_waivers: Sequence[OntologyWaiverSpec] = (),
+    active_modeling_decisions: Sequence[ProjectModelingDecision] = (),
+    modeling_preferences: ModelingPreferences | None = None,
+    evolution_locks: EvolutionLockSpec | None = None,
 ) -> list[VerifierDiagnostic]:
     """Run Gate V1 symbolic DAG topology and column triage checks."""
     diags = check_v1_dag_rules(ir)
@@ -155,9 +155,7 @@ def verify_v1_structure(
             seen_names.add(name)
 
     # Reject Hub/Link hash-key column collisions (e.g. hub_X and lnk_X both producing hk_X)
-    hub_hk_owners: dict[str, str] = {
-        h.columns[0].name: h.hub_name for h in ir.hubs if h.columns
-    }
+    hub_hk_owners = {h.columns[0].name: h.hub_name for h in ir.hubs if h.columns}
     seen_link_hks: dict[str, str] = {}
     for lnk in ir.links:
         if not lnk.columns:
@@ -169,8 +167,8 @@ def verify_v1_structure(
                     "DV-STR-DUP",
                     "BLOCKER",
                     lnk.link_name,
-                    f"Link '{lnk.link_name}' hash key '{l_hk}' collides with Hub "
-                    f"'{hub_hk_owners[l_hk]}'; rename the Link to avoid staging collision.",
+                    f"Link '{lnk.link_name}' hash key '{l_hk}' collides with "
+                    f"Hub '{hub_hk_owners[l_hk]}'; rename the Link.",
                 )
             )
         elif l_hk in seen_link_hks and seen_link_hks[l_hk] != lnk.link_name:
@@ -179,8 +177,8 @@ def verify_v1_structure(
                     "DV-STR-DUP",
                     "BLOCKER",
                     lnk.link_name,
-                    f"Link '{lnk.link_name}' hash key '{l_hk}' collides with Link "
-                    f"'{seen_link_hks[l_hk]}'; rename the Link.",
+                    f"Link '{lnk.link_name}' hash key '{l_hk}' collides with "
+                    f"Link '{seen_link_hks[l_hk]}'; rename the Link.",
                 )
             )
         else:
@@ -208,8 +206,7 @@ def verify_v1_structure(
                     f"Non-planned Hub {h.hub_name} has zero BusinessKeyParts.",
                 )
             )
-        has_triage_ref = any(e.target_ref == h.hub_name for e in ir.column_triage)
-        if not h.source_bindings and not has_triage_ref:
+        if not h.source_bindings and not any(e.target_ref == h.hub_name for e in ir.column_triage):
             diags.append(
                 v1_diag(
                     "PHANTOM_HUB_REJECTED",
@@ -270,7 +267,8 @@ def verify_v1_structure(
 
     # ANTI_SILO_VIOLATION & DV-G4-001 (ontology grounding check)
     if ontology is not None:
-        concept_by_slug = {_norm_slug(c.concept_name): c for c in ontology.concepts}
+        concepts_by_uri = {c.concept_uri: c for c in ontology.concepts}
+        concept_by_slug = {norm_entity_slug(c.concept_name): c for c in ontology.concepts}
         concept_by_binding = {
             (tb.source_id, tb.table_id, tb.col_name): c
             for c in ontology.concepts
@@ -278,12 +276,15 @@ def verify_v1_structure(
         }
         uri_to_hubs: dict[str, list[str]] = {}
         for h in ir.hubs:
-            matched_c = concept_by_slug.get(_norm_slug(h.hub_name))
-            if matched_c is None:
-                for bk in h.business_keys:
-                    matched_c = concept_by_binding.get((bk.source_id, bk.table_id, bk.col_name))
-                    if matched_c is not None:
-                        break
+            if h.concept_uri is not None:
+                matched_c = concepts_by_uri.get(h.concept_uri)
+            else:
+                matched_c = concept_by_slug.get(norm_entity_slug(h.hub_name))
+                if matched_c is None:
+                    for bk in h.business_keys:
+                        matched_c = concept_by_binding.get((bk.source_id, bk.table_id, bk.col_name))
+                        if matched_c is not None:
+                            break
             if matched_c is None:
                 if not h.is_planned_concept and not h.hub_name.endswith("_canonical"):
                     diags.append(
@@ -309,6 +310,19 @@ def verify_v1_structure(
                         concept_uri=uri,
                     )
                 )
+
+        diags.extend(
+            verify_v1b_forward_ontology_alignment(
+                ir,
+                profiles=profiles,
+                ontology=ontology,
+                justifications=justifications,
+                ontology_waivers=ontology_waivers,
+                active_modeling_decisions=active_modeling_decisions,
+                modeling_preferences=modeling_preferences,
+                evolution_locks=evolution_locks,
+            )
+        )
 
     return diags
 

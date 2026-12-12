@@ -149,6 +149,7 @@ def _assemble_modeling_request(
     guide_text: str,
     trusted_workspaces: Sequence[TrustedWorkspaceSpec],
     model_overrides: Mapping[str, str] | None,
+    secondary_critic_harness: AgentHarnessPort | ModelingHarnessPort | None = None,
     prior_wave_id: str | None = None,
     wave_override: int | None = None,
     business_context_hints: str | None = None,
@@ -171,6 +172,11 @@ def _assemble_modeling_request(
         policy=policy,
         budget=explicit_budget,
         harness=wrap_modeling_harness(harness),
+        secondary_critic_harness=(
+            wrap_modeling_harness(secondary_critic_harness)
+            if secondary_critic_harness is not None
+            else None
+        ),
         pack_loader=ServiceModelingPackLoader(
             workspace_root=workspace_root,
             trusted_workspaces=trusted_workspaces,
@@ -230,6 +236,7 @@ def build_initial_modeling_request(
     run_id: str,
     req: VaultBuildReq,
     harness: AgentHarnessPort | ModelingHarnessPort,
+    secondary_critic_harness: AgentHarnessPort | ModelingHarnessPort | None = None,
     secret_store: KeyringSecretStore | None = None,
     trusted_workspaces: Sequence[TrustedWorkspaceSpec] = (),
     model_overrides: Mapping[str, str] | None = None,
@@ -282,6 +289,7 @@ def build_initial_modeling_request(
         run_id=run_id,
         policy=effective_policy,
         harness=harness,
+        secondary_critic_harness=secondary_critic_harness,
         ontology=ontology,
         profiles=profiles,
         clusters=clusters,
@@ -312,6 +320,7 @@ def prepare_resume_cegar_request(
     policy: CegarPolicy,
     harness: AgentHarnessPort | ModelingHarnessPort,
     prior_res: DVModelingResult | None,
+    secondary_critic_harness: AgentHarnessPort | ModelingHarnessPort | None = None,
     ckpt_store: ServiceRunCheckpointStore | None = None,
     checkpoint: RunCheckpointRecord | None = None,
     hold_answers: HoldAnswersReq | None = None,
@@ -403,6 +412,7 @@ def prepare_resume_cegar_request(
         run_id=run_id,
         policy=policy,
         harness=harness,
+        secondary_critic_harness=secondary_critic_harness,
         ontology=ontology,
         profiles=profiles,
         clusters=clusters,

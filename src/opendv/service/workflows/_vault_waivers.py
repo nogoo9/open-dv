@@ -126,9 +126,7 @@ def verify_vault_for_wave(
             context={"wave_id": target_wave.wave_id, "reason": "stale_open_wave_ir"},
         )
     eff_wave_id = target_wave.wave_id if target_wave is not None else wave_id
-    _, ir_sha256, ir = _load_vault_ir_with_digest(
-        project_service, project_id, wave_id=eff_wave_id
-    )
+    _, ir_sha256, ir = _load_vault_ir_with_digest(project_service, project_id, wave_id=eff_wave_id)
     _ont, _profs, _cls, _locks, _prior, _assump, ctx = load_verifier_inputs(
         project_service,
         runtime_store,
@@ -138,11 +136,12 @@ def verify_vault_for_wave(
         secret_store=secret_store,
         parsing_service=parsing_service,
     )
-    report: VerifierReport = run_v1_to_v6_gates(
-        ir, ctx, prover=DuckDbProverAdapter(), include_v6b=True
-    )
     active_decisions = load_effective_active_decisions(
         project_service, project_id, wave_id=eff_wave_id
+    )
+    ctx = ctx.model_copy(update={"active_modeling_decisions": tuple(active_decisions)})
+    report: VerifierReport = run_v1_to_v6_gates(
+        ir, ctx, prover=DuckDbProverAdapter(), include_v6b=True
     )
     attach_conflicting_decision_ids(
         report, ir, ontology=ctx.ontology, active_decisions=active_decisions

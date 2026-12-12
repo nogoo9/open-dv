@@ -149,6 +149,7 @@ class CertifiedHubSpec(StrictModel):
     """Certified Zone Z2 Hub specification."""
 
     hub_name: str = Field(min_length=1)
+    concept_uri: str | None = None
     zone_id: ZoneId = "Z2"
     business_keys: list[BusinessKeyPart] = Field(default_factory=list)
     key_tier: KeyTierEnum
@@ -175,6 +176,7 @@ class CertifiedLinkSpec(StrictModel):
     """Certified Zone Z2 Link specification."""
 
     link_name: str = Field(min_length=1)
+    relationship_uri: str | None = None
     zone_id: ZoneId = "Z2"
     link_kind: LinkKind
     participants: list[LinkParticipantSpec]
@@ -251,9 +253,7 @@ class StagingViewSpec(StrictModel):
 
     @model_validator(mode="after")
     def _validate_field_ids(self) -> StagingViewSpec:
-        _assert_monotonic_field_ids(
-            self.projected_fields, f"StagingViewSpec({self.view_name})"
-        )
+        _assert_monotonic_field_ids(self.projected_fields, f"StagingViewSpec({self.view_name})")
         return self
 
 

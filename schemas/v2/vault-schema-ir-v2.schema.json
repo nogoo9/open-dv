@@ -273,6 +273,18 @@
           "title": "Columns",
           "type": "array"
         },
+        "concept_uri": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Concept Uri"
+        },
         "hash_recipe": {
           "anyOf": [
             {
@@ -443,6 +455,18 @@
         },
         "physical_hints": {
           "$ref": "#/$defs/PhysicalLayoutHints"
+        },
+        "relationship_uri": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Relationship Uri"
         },
         "source_bindings": {
           "items": {

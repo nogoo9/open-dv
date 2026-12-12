@@ -155,6 +155,9 @@ def _build_verifier_context(
             "policy": request.policy,
             "modeling_preferences": request.modeling_preferences,
             "persisted_waivers": list(request.persisted_waivers),
+            "active_modeling_decisions": tuple(
+                getattr(request, "active_modeling_decisions", ()) or base.active_modeling_decisions
+            ),
             "source_rows_by_table": rows_copy,
             "table_sample_flags": flags_copy,
             "real_row_proving": real_row,
@@ -200,6 +203,18 @@ def _suggest_fix(diag: VerifierDiagnostic) -> str:
         return "Isolate PII columns into a sat_*_pii Satellite (sat_kind='PII') or waive."
     if diag.rule_id == "DV-AP-003":
         return "Replace surrogate/float BK with a natural key, or use TIER_3_LOCAL_SCOPED / waive."
+    if diag.rule_id in {
+        "DV-STR-018",
+        "DV-STR-019",
+        "DV-STR-020",
+        "DV-STR-021",
+        "DV-STR-022",
+        "DV-STR-023",
+    }:
+        return (
+            f"Align Vault IR entity '{diag.entity_name}' with Graph A ({diag.rule_id}): "
+            f"{diag.message}"
+        )
     if diag.waivable:
         return (
             f"Remediate {diag.rule_id} on '{diag.entity_name}' ({diag.message}) "
@@ -424,11 +439,7 @@ def verify_draft_vault(
     )
     fragility = scan_fragility_surface(cert_ir, request.profiles, request.wave.evolution_locks)
 
-    is_certified = (
-        report.passed
-        and report.v1_v6_fail_count == 0
-        and report.v6b_fail_count == 0
-    )
+    is_certified = report.passed and report.v1_v6_fail_count == 0 and report.v6b_fail_count == 0
     status: Literal["CERTIFIED_FAST", "UNCERTIFIED_DRAFT"] = (
         "CERTIFIED_FAST" if is_certified else "UNCERTIFIED_DRAFT"
     )

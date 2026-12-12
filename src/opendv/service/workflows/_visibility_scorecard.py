@@ -8,6 +8,7 @@ from typing import Literal
 from opendv.modeling._interrupt_policy import attach_conflicting_decision_ids
 from opendv.models.diagnostics import AntiPatternJustification, IRProverReport, VerifierDiagnostic
 from opendv.models.events import OcrPageReceipt
+from opendv.models.modeling_preferences import ModelingPreferences
 from opendv.models.ontology import GraphAOntology
 from opendv.models.project import EvolutionLockSpec, OntologyWaiverSpec
 from opendv.models.project_spi import ArtifactKind
@@ -39,6 +40,12 @@ _V1_V5_RULE_CATALOG: tuple[tuple[ScorecardGateId, str, str], ...] = (
         ("V1", f"DV-STR-{i:03d}", f"Structural Vault invariant DV-STR-{i:03d}")
         for i in range(1, 18)
     ],
+    ("V1", "DV-STR-018", "Forward ontology concept & hierarchy Hub realization"),
+    ("V1", "DV-STR-019", "Forward ontology relationship, role & payload Link realization"),
+    ("V1", "DV-STR-020", "Forward ontology bound enumeration RefTable realization"),
+    ("V1", "DV-STR-021", "Forward Graph A PII & PII_ISOLATION non-exposure"),
+    ("V1", "DV-STR-022", "Forward key_authority_tier & bkcc_default fidelity"),
+    ("V1", "DV-STR-023", "Forward temporal_role & user_excluded fidelity"),
     ("V1", "DV-COL-001", "Source column uniqueness & type soundness"),
     ("V1", "DV-COL-002", "System metadata column integrity"),
     ("V2", "DV-COL-003", "Hash key & BKCC determinism"),
@@ -66,6 +73,10 @@ _V6B_RULE_TITLES: tuple[str, ...] = (
     *(f"ONT-AP-00{i}" for i in range(1, 6)),
     *(f"DV-AP-{i:03d}" for i in range(1, 11)),
     "DV-AP-012",
+)
+
+_WAIVABLE_V1_RULES: frozenset[str] = frozenset(
+    {"DV-STR-018", "DV-STR-019", "DV-STR-020", "DV-STR-022"}
 )
 
 
@@ -132,6 +143,7 @@ def _load_lightweight_context(
     locks: EvolutionLockSpec | None = None
     if wave_id:
         locks = resolve_evolution_lock_for_wave(project_service, project_id, wave_id, None)
+    active_decisions = load_effective_active_decisions(project_service, project_id, wave_id=wave_id)
     return VerifierContext(
         profiles=profiles,
         ontology=ont,
@@ -143,6 +155,7 @@ def _load_lightweight_context(
         policy=view.settings_snapshot.cegar_policy,
         modeling_preferences=view.settings_snapshot.modeling_preferences,
         persisted_waivers=persisted_waivers,
+        active_modeling_decisions=tuple(active_decisions),
         real_row_proving=False,
     )
 
@@ -194,28 +207,37 @@ def get_vault_scorecard(
     eff_wave_id = target_wave.wave_id if target_wave else wave_id
     ctx = _load_lightweight_context(project_service, clean_pid, eff_wave_id)
     report = run_v1_to_v6_gates(ir, ctx, prover=None, include_v6b=True)
-    active_decisions = load_effective_active_decisions(
+    active_decisions = list(ctx.active_modeling_decisions) or load_effective_active_decisions(
         project_service, clean_pid, wave_id=eff_wave_id
     )
     attach_conflicting_decision_ids(
         report, ir, ontology=ctx.ontology, active_decisions=active_decisions
     )
     waiver_by_rule: dict[tuple[str, str], str] = {}
+    v1b_waiver_by_rule: dict[str, str] = {}
     for w in [*ir.justifications, *ctx.persisted_waivers]:
         waiver_by_rule[(w.rule_id, w.entity_name)] = w.waiver_id
         waiver_by_rule.setdefault((w.rule_id, "*"), w.waiver_id)
+        if w.actor == "human" or w.reviewed_by_v7:
+            v1b_waiver_by_rule.setdefault(w.rule_id, w.waiver_id)
+    for ow in ctx.ontology_waivers:
+        waiver_by_rule[(ow.rule_id, ow.concept_uri)] = ow.waiver_id
+        v1b_waiver_by_rule.setdefault(ow.rule_id, ow.waiver_id)
 
     diags_by_rule: dict[str, list[VerifierDiagnostic]] = {}
     for d in report.all_diagnostics:
         diags_by_rule.setdefault(d.rule_id, []).append(d)
 
     disabled_v6b = (
-        set(ctx.modeling_preferences.disabled_v6b_blocks) if ctx.policy != "strict" else set()
+        set((ctx.modeling_preferences or ModelingPreferences()).disabled_v6b_blocks)
+        if ctx.policy != "strict"
+        else set()
     )
     rows: list[ScorecardCheckRow] = []
 
     for g_id, r_id, title in _V1_V5_RULE_CATALOG:
         matched = diags_by_rule.get(r_id, [])
+        is_waivable = r_id in _WAIVABLE_V1_RULES
         if matched:
             first = matched[0]
             rows.append(
@@ -226,10 +248,24 @@ def get_vault_scorecard(
                     severity="BLOCKER" if first.severity in ("BLOCKER", "ERROR") else "WARNING",
                     status="FAIL",
                     source_layer="project_sqlite",
-                    waivable=False,
+                    waivable=is_waivable,
                     entity_refs=sorted({m.entity_name for m in matched}),
                     plain_reason=first.message,
                     conflicting_decision_ids=_union_conflicts(matched),
+                )
+            )
+        elif is_waivable and (v1_wid := v1b_waiver_by_rule.get(r_id)):
+            rows.append(
+                ScorecardCheckRow(
+                    gate=g_id,
+                    rule_id=r_id,
+                    title=title,
+                    severity="INFO",
+                    status="WAIVED",
+                    source_layer="project_sqlite",
+                    waivable=True,
+                    waiver_id=v1_wid,
+                    plain_reason=f"Waived for Wave {ir.wave_number} ({v1_wid}).",
                 )
             )
         else:
@@ -241,7 +277,7 @@ def get_vault_scorecard(
                     severity="INFO",
                     status="PASS",
                     source_layer="project_sqlite",
-                    waivable=False,
+                    waivable=is_waivable,
                     plain_reason=f"Verified cleanly for Wave {ir.wave_number}.",
                 )
             )

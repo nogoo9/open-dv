@@ -14,11 +14,9 @@ from opendv.models.vault_ir import (
     DraftField,
     DraftVaultIR,
     PredicateNode,
-    hub_canonical_bk_cols,
     map_sql_to_portable_type,
 )
 from opendv.models.vault_ir_certified import (
-    CertifiedHubSpec,
     CertifiedLinkSpec,
     CertifiedSatelliteSpec,
     CertifiedVaultIR,
@@ -31,6 +29,7 @@ from opendv.models.vault_ir_certified import (
     SourceBindingSpec,
     ZoneId,
 )
+from opendv.verifier._l1_hub_promote_helpers import promote_draft_hubs
 from opendv.verifier._l1_link_promote_helpers import (
     build_link_binding_hash_recipe,
     lower_draft_bridges,
@@ -41,7 +40,6 @@ from opendv.verifier._l1_link_promote_helpers import (
 from opendv.verifier._l1_zone_builders import (
     FieldSpec,
     assign_ir_fields,
-    build_hash_recipes_for_hub,
     build_z0_z1_specs,
     build_z3_z4_specs,
     collect_prior_field_ids,
@@ -75,57 +73,12 @@ def promote_draft_to_certified(
             for col in tbl.columns:
                 col_idx[(tbl.table_id, col.col_name)] = col
 
-    hubs_cert: list[CertifiedHubSpec] = []
-    for h in draft.hubs:
-        if h.attributes:
-            raise ValueError(
-                f"INV-05 violation: DraftHubSpec '{h.hub_name}' must have empty attributes."
-            )
-        slug = h.hub_name.removeprefix("hub_")
-        hk_col = f"hk_{slug}"
-        hub_recipe, bindings_h = build_hash_recipes_for_hub(h)
-        for bh in bindings_h:
-            if bh.hash_recipe is not None:
-                hub_recipes_by_table.setdefault(bh.table_id, []).append(bh.hash_recipe)
-        canon_bk_cols = hub_canonical_bk_cols(h)
-        col_specs_h: list[FieldSpec] = [
-            (hk_col, "FIXED_BINARY_32", False, False, "HASH_KEY"),
-            ("bkcc", "UTF8_STRING", False, False, "BKCC"),
-            ("load_dts", "TIMESTAMP_UTC_US", False, False, "AUDIT_DTS"),
-            ("rec_src", "UTF8_STRING", False, False, "AUDIT_SRC"),
-            *((col, "UTF8_STRING", False, False, "BUSINESS_KEY") for col in canon_bk_cols),
-        ]
-        ir_cols = assign_ir_fields(
-            h.hub_name,
-            dedup_field_specs(col_specs_h),
-            prior_field_ids=prior_fids,
-            hwm_map=hwm_map,
-        )
-        hints = (
-            None
-            if h.is_planned_concept
-            else PhysicalLayoutHints(cluster_by_cols=[hk_col], iceberg_tags={"zone": "Z2"})
-        )
-        hubs_cert.append(
-            CertifiedHubSpec(
-                hub_name=h.hub_name,
-                zone_id="Z2",
-                business_keys=list(h.business_keys),
-                key_tier=h.key_tier,
-                source_bindings=bindings_h,
-                attributes=[],
-                is_planned_concept=h.is_planned_concept,
-                survivorship_priority=list(h.survivorship_priority),
-                columns=ir_cols,
-                hash_recipe=hub_recipe,
-                load_semantics=(
-                    LoadSemanticsSpec(source_table_id=bindings_h[0].table_id)
-                    if bindings_h and not h.is_planned_concept
-                    else None
-                ),
-                physical_hints=hints,
-            )
-        )
+    hubs_cert = promote_draft_hubs(
+        draft.hubs,
+        prior_field_ids=prior_fids,
+        hwm_map=hwm_map,
+        hub_recipes_by_table=hub_recipes_by_table,
+    )
 
     hub_cert_by_name = {h.hub_name: h for h in hubs_cert}
     links_cert: list[CertifiedLinkSpec] = []
@@ -243,6 +196,7 @@ def promote_draft_to_certified(
         links_cert.append(
             CertifiedLinkSpec(
                 link_name=lnk.link_name,
+                relationship_uri=lnk.relationship_uri,
                 zone_id=zone,
                 link_kind=lnk.link_kind,
                 participants=list(lnk.participants),
@@ -448,9 +402,7 @@ def promote_draft_to_certified(
                 (sat.applied_dts_col, "TIMESTAMP_UTC_US", False, False, "APPLIED_DTS")
             )
         for a in sat_attrs:
-            col_specs_s.append(
-                (a.name, a.logical_type, a.nullable, a.is_pii, a.classification_tag)
-            )
+            col_specs_s.append((a.name, a.logical_type, a.nullable, a.is_pii, a.classification_tag))
         sats_cert.append(
             CertifiedSatelliteSpec(
                 sat_name=sat.sat_name,

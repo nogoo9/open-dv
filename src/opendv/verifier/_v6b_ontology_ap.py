@@ -347,23 +347,7 @@ def lint_local_op_antipatterns(
     seen_uris: set[str] = set()
     for op in ops:
         if op.op_type == "AddConcept" and op.concept_uri not in concepts_by_uri:
-            concepts_by_uri[op.concept_uri] = CanonicalBusinessConcept(
-                concept_uri=op.concept_uri,
-                concept_name=op.concept_name,
-                description=op.description,
-                parent_concept_uri=op.parent_concept_uri,
-                key_authority_tier=op.key_authority_tier,
-                key_authority_patterns=list(op.key_authority_patterns),
-                bkcc_default=op.bkcc_default,
-                governance_tags=list(op.governance_tags),
-                governance_constraints=dict(op.governance_constraints),
-                attributes=list(op.attributes),
-                synonyms=list(op.synonyms),
-                external_mappings=list(op.external_mappings),
-                table_bindings=list(op.table_bindings),
-                source_citations=list(op.source_citations),
-                mcp_evidence=list(op.mcp_evidence),
-            )
+            concepts_by_uri[op.concept_uri] = op.to_concept()
         elif op.op_type == "AddEnumeration":
             enum_names.add(op.enumeration.enumeration_name.lower())
         elif isinstance(uri := getattr(op, "concept_uri", None), str) and uri in concepts_by_uri:

@@ -106,6 +106,10 @@ class ModelingPreferences(StrictModel):
         le=4,
         description="Maximum human hold interrupt rounds across synthesis and V7 critic.",
     )
+    cross_provider_critics: Literal["auto", "required", "disabled"] = Field(
+        default="auto",
+        description="Pair V7/V8 critics with an orthogonal model family when available.",
+    )
 
 
 class RemediationHint(StrictModel):

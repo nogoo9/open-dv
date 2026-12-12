@@ -161,29 +161,25 @@ def _select_budgeted_attr_descriptions(
     *,
     budget_tokens: int = MAX_ATTR_DESCRIPTION_TOKENS,
 ) -> list[dict[str, str]]:
-    per_concept: list[dict[str, str]] = [{} for _ in concepts]
-    candidates: list[tuple[tuple[int, int, int, int], int, str, str]] = []
-    for c_idx, concept in enumerate(concepts):
-        for a_idx, attr in enumerate(concept.attributes):
-            desc = " ".join(strip_pii_spans(attr.description or "").split())
-            if not desc:
-                continue
-            priority = (
-                0 if attr.is_business_key else 1,
-                0 if attr.standard_property_uri is None else 1,
-                c_idx,
-                a_idx,
-            )
-            candidates.append((priority, c_idx, attr.name, desc))
-    candidates.sort(key=lambda item: item[0])
-    used_tokens = 0
-    for _, c_idx, attr_name, desc in candidates:
-        item_tokens = count_tokens(json.dumps({attr_name: desc}, separators=(",", ":")))
-        if used_tokens + item_tokens > budget_tokens:
-            continue
-        per_concept[c_idx][attr_name] = desc
-        used_tokens += item_tokens
-    return per_concept
+    per: list[dict[str, str]] = [{} for _ in concepts]
+    cands: list[tuple[tuple[int, int, int, int], int, str, str]] = []
+    for ci, c in enumerate(concepts):
+        for ai, a in enumerate(c.attributes):
+            if desc := " ".join(strip_pii_spans(a.description or "").split()):
+                pri = (
+                    0 if a.is_business_key else 1,
+                    0 if a.standard_property_uri is None else 1,
+                    ci,
+                    ai,
+                )
+                cands.append((pri, ci, a.name, desc))
+    used = 0
+    for _, ci, aname, desc in sorted(cands, key=lambda x: x[0]):
+        tok = count_tokens(json.dumps({aname: desc}, separators=(",", ":")))
+        if used + tok <= budget_tokens:
+            per[ci][aname] = desc
+            used += tok
+    return per
 
 
 def _clean_desc(text: str | None, limit: int) -> str:
@@ -192,12 +188,8 @@ def _clean_desc(text: str | None, limit: int) -> str:
 
 def _proj_attr(a: m.ConceptAttribute, *, compact: bool) -> dict[str, Any]:
     out: dict[str, Any] = {
-        "name": a.name,
-        "logical_type": _j(a.logical_type),
-        "is_business_key": a.is_business_key,
-        "is_pii": a.is_pii,
-        "pii_category": a.pii_category,
-        "enum_uri": a.enum_uri,
+        "name": a.name, "logical_type": _j(a.logical_type), "is_business_key": a.is_business_key,
+        "is_pii": a.is_pii, "pii_category": a.pii_category, "enum_uri": a.enum_uri,
     }
     if not compact:
         out["description"] = _clean_desc(a.description, 100)
@@ -206,26 +198,17 @@ def _proj_attr(a: m.ConceptAttribute, *, compact: bool) -> dict[str, Any]:
 
 
 def _proj_rel(r: m.OntologyRelationship, *, compact: bool) -> dict[str, Any]:
-    out: dict[str, Any] = {
-        "relationship_uri": r.relationship_uri,
-        "relationship_name": r.relationship_name,
-        "source_concept_uri": r.source_concept_uri,
-        "target_concept_uri": r.target_concept_uri,
-        "cardinality": r.cardinality,
-        "target_link": r.target_link,
-        "grain_semantics": r.grain_semantics,
-        "standard_property_uri": r.standard_property_uri,
-        "role_uri": r.role_uri,
-        "played_by_uri": r.played_by_uri,
-        "source_table_id": r.source_table_id,
-        "source_col_name": r.source_col_name,
-        "target_col_name": r.target_col_name,
-        "source_anchor_col_name": r.source_anchor_col_name,
-        "source_col_names": list(r.source_col_names),
-        "target_col_names": list(r.target_col_names),
-        "source_anchor_col_names": list(r.source_anchor_col_names),
-        "link_attributes": [_proj_attr(a, compact=compact) for a in r.link_attributes],
-    }
+    keys = (
+        "relationship_uri", "relationship_name", "source_concept_uri", "target_concept_uri",
+        "cardinality", "target_link", "grain_semantics", "standard_property_uri", "role_uri",
+        "played_by_uri", "source_table_id", "source_col_name", "target_col_name",
+        "source_anchor_col_name",
+    )
+    out: dict[str, Any] = {k: getattr(r, k) for k in keys}
+    out["source_col_names"] = list(r.source_col_names)
+    out["target_col_names"] = list(r.target_col_names)
+    out["source_anchor_col_names"] = list(r.source_anchor_col_names)
+    out["link_attributes"] = [_proj_attr(a, compact=compact) for a in r.link_attributes]
     if not compact:
         out["description"] = _clean_desc(r.description, 160)
     return out
@@ -237,32 +220,20 @@ def _proj_concept(
     compact: bool,
     attr_descriptions: dict[str, str] | None = None,
 ) -> dict[str, Any]:
-    bk_bindings, attr_bindings = _partition_concept_bindings(c)
+    bk_b, attr_b = _partition_concept_bindings(c)
     out: dict[str, Any] = {
-        "name": c.concept_name,
-        "uri": c.concept_uri,
-        "tier": c.key_authority_tier,
-        "bkcc": c.bkcc_default,
-        "synonyms": list(c.synonyms[:5]),
-        "bindings": bk_bindings,
-        "bk_bindings": bk_bindings,
-        "attr_bindings": attr_bindings,
+        "name": c.concept_name, "uri": c.concept_uri, "tier": c.key_authority_tier,
+        "bkcc": c.bkcc_default, "synonyms": list(c.synonyms[:5]),
+        "bindings": bk_b, "bk_bindings": bk_b, "attr_bindings": attr_b,
         "key_authority_patterns": _jl(c.key_authority_patterns),
         "governance_tags": list(c.governance_tags),
         "governance_constraints": {
-            k: (list(v) if isinstance(v, list) else v)
-            for k, v in c.governance_constraints.items()
+            k: (list(v) if isinstance(v, list) else v) for k, v in c.governance_constraints.items()
         },
         "attributes": [
-            _proj_attr(a, compact=compact)
-            for a in c.attributes
-            if (
-                a.is_business_key
-                or a.is_pii
-                or a.enum_uri is not None
-                or bool(a.description)
-                or bool(a.synonyms)
-            )
+            _proj_attr(a, compact=compact) for a in c.attributes
+            if a.is_business_key or a.is_pii or a.enum_uri is not None
+            or a.description or a.synonyms
         ],
     }
     if not compact:
@@ -282,87 +253,73 @@ def _compact_ont(
     if ont is None:
         return {"concepts": [], "relationships": [], "enumerations": []}
     if active_table_ids is not None:
-        active_ids = set(active_table_ids)
-        bound_uris = {
+        aids = set(active_table_ids)
+        bu = {
             c.concept_uri
             for c in ont.concepts
-            if any(tb.table_id in active_ids for tb in c.table_bindings)
+            if any(tb.table_id in aids for tb in c.table_bindings)
         }
         rels = [
-            r
-            for r in ont.relationships
-            if r.source_concept_uri in bound_uris or r.target_concept_uri in bound_uris
+            r for r in ont.relationships
+            if r.source_concept_uri in bu or r.target_concept_uri in bu
         ]
-        scoped_uris = bound_uris | {
-            u for r in rels for u in (r.source_concept_uri, r.target_concept_uri)
-        }
-        concepts = [c for c in ont.concepts if c.concept_uri in scoped_uris]
+        su = bu | {u for r in rels for u in (r.source_concept_uri, r.target_concept_uri)}
+        concepts = [c for c in ont.concepts if c.concept_uri in su]
     else:
-        concepts = list(ont.concepts)
-        rels = list(ont.relationships)
-    desc_map = (
+        concepts, rels = list(ont.concepts), list(ont.relationships)
+    dmap = (
         [{} for _ in concepts]
         if compact
         else _select_budgeted_attr_descriptions(concepts, budget_tokens=max_attr_desc_tokens)
     )
     return {
         "ontology_version": ont.ontology_version,
-        "concepts": [
-            _proj_concept(c, compact=compact, attr_descriptions=desc_map[idx])
-            for idx, c in enumerate(concepts)
-        ],
+        "concepts": [_proj_concept(c, compact=compact, attr_descriptions=dmap[i])
+                     for i, c in enumerate(concepts)],
         "relationships": [_proj_rel(r, compact=compact) for r in rels],
         "enumerations": [
-            {
-                "name": e.enumeration_name,
-                "ref": e.target_reference_table,
-                "codes": dict(list(e.codes.items())[:codes]),
-            }
+            {"name": e.enumeration_name, "ref": e.target_reference_table,
+             "codes": dict(list(e.codes.items())[:codes])}
             for e in ont.enumerations
         ],
     }
 
 
-def _compact_hub(h: m.CertifiedHubSpec) -> dict[str, Any]:
+def _compact_hub(h: m.CertifiedHubSpec, stub: bool = False) -> dict[str, Any]:
     out: dict[str, Any] = {
-        "hub_name": h.hub_name,
-        "key_tier": h.key_tier,
+        "hub_name": h.hub_name, "key_tier": h.key_tier,
         "bks": [x.col_name for x in h.business_keys],
         "sources": sorted({b.source_id for b in h.source_bindings}),
         "is_planned": h.is_planned_concept,
     }
-    bkcc = sorted({
+    if bkcc := sorted({
         *(x.bkcc_value for x in h.business_keys if x.bkcc_value),
         *(f"col:{x.bkcc_col}" for x in h.business_keys if x.bkcc_col),
-    })
-    if bkcc:
+    }):
         out["bkcc"] = bkcc
     if h.survivorship_priority:
         out["survivorship_priority"] = list(h.survivorship_priority)
+    if stub:
+        out["is_boundary_stub"] = True
     return out
 
 
 def _compact_link(k: m.CertifiedLinkSpec) -> dict[str, Any]:
     out: dict[str, Any] = {
-        "link_name": k.link_name,
-        "kind": k.link_kind,
+        "link_name": k.link_name, "kind": k.link_kind,
         "participants": [p.hub_name for p in k.participants],
     }
-    has_details = any(
+    if any(
         p.role_name or p.is_nullable is not None or p.bkcc_value or p.bkcc_col
         for p in k.participants
-    )
-    if has_details:
+    ):
         out["participant_details"] = [
             {
                 "hub": p.hub_name,
                 **({"role": p.role_name} if p.role_name else {}),
                 **({"nullable": p.is_nullable} if p.is_nullable is not None else {}),
-                **(
-                    {"bkcc": f"col:{p.bkcc_col}" if p.bkcc_col else p.bkcc_value}
-                    if (p.bkcc_value or p.bkcc_col)
-                    else {}
-                ),
+                **({"bkcc": f"col:{p.bkcc_col}" if p.bkcc_col else p.bkcc_value}
+                   if (p.bkcc_value or p.bkcc_col) else {}),
             }
             for p in k.participants
         ]
@@ -377,20 +334,16 @@ def _compact_link(k: m.CertifiedLinkSpec) -> dict[str, Any]:
 
 def _compact_pit_bridge(pb: m.PitBridgeSpec) -> dict[str, Any]:
     out: dict[str, Any] = {
-        "object_name": pb.object_name,
-        "kind": pb.object_kind,
-        "root_hub": pb.root_hub,
-        "targets": list(pb.target_satellites_or_links),
+        "object_name": pb.object_name, "kind": pb.object_kind,
+        "root_hub": pb.root_hub, "targets": list(pb.target_satellites_or_links),
     }
     if pb.grain_cols:
         out["grain_cols"] = list(pb.grain_cols)
     if pb.hops:
         out["hops"] = [
-            {
-                "link_name": hp.link_name,
-                **({"from_fk_col": hp.from_fk_col} if hp.from_fk_col else {}),
-                **({"to_fk_col": hp.to_fk_col} if hp.to_fk_col else {}),
-            }
+            {"link_name": hp.link_name,
+             **({"from_fk_col": hp.from_fk_col} if hp.from_fk_col else {}),
+             **({"to_fk_col": hp.to_fk_col} if hp.to_fk_col else {})}
             for hp in pb.hops
         ]
     return out
@@ -402,88 +355,82 @@ def _compact_ir(
     comp: bool = False,
     fl: set[str] | None = None,
     cap: int | None = None,
+    boundary_hubs: set[str] | None = None,
 ) -> dict[str, Any]:
-    flag = fl or set()
+    ef = set(fl or ()) | {j.entity_name for j in ir.justifications if j.entity_name}
+    nb: set[str] = set()
+    for s in ir.satellites:
+        if s.sat_name in ef:
+            nb.add(s.parent_name)
+        elif s.parent_name in ef:
+            nb.add(s.sat_name)
+    for k in ir.links:
+        ps = {p.hub_name for p in k.participants}
+        if k.link_name in ef or k.link_name in nb or (ps & ef):
+            nb.update(ps, (k.link_name,))
+    for pb in ir.pit_bridges:
+        refs = {pb.root_hub, *pb.target_satellites_or_links}
+        if pb.object_name in ef:
+            nb.update(refs)
+        elif refs & ef:
+            nb.add(pb.object_name)
+    nb -= ef
+    bh = boundary_hubs or set()
+
+    def _p(n: str) -> int:
+        return 0 if n in ef else 1 if n in nb else 2
+
+    hs = sorted(ir.hubs, key=lambda h: _p(h.hub_name))
+    ks = sorted(ir.links, key=lambda k: _p(k.link_name))
+    ss = sorted(ir.satellites, key=lambda s: _p(s.sat_name))
+    rs = sorted(ir.reference_tables, key=lambda r: _p(r.ref_name))
+    pbs = sorted(ir.pit_bridges, key=lambda b: _p(b.object_name))
     out: dict[str, Any] = {
-        "project_id": ir.project_id,
-        "wave_number": ir.wave_number,
+        "project_id": ir.project_id, "wave_number": ir.wave_number,
         "ontology_version": ir.ontology_version,
-        "hubs": [_compact_hub(h) for h in ir.hubs[:cap]],
-        "links": [_compact_link(k) for k in ir.links[:cap]],
+        "hubs": [_compact_hub(h, h.hub_name in bh) for h in hs[:cap]],
+        "links": [_compact_link(k) for k in ks[:cap]],
         "satellites": [
-            {
-                "sat_name": s.sat_name,
-                "kind": s.sat_kind,
-                "parent": s.parent_name,
-                "is_bitemporal": s.is_bitemporal,
-            }
-            | (
-                {
-                    "col_count": len(ts),
-                    "pii_count": sum(a.is_pii for a in attrs),
-                    "type_hist": dict(Counter(ts)),
-                }
-                if comp
-                and s.sat_name not in flag
-                and s.parent_name not in flag
-                and s.sat_kind == "STANDARD"
-                and len(ts) < 8
-                else {
-                    "cdks": s.child_dependent_keys,
-                    "driving_keys": s.driving_keys,
-                    "applied_dts_col": s.applied_dts_col,
-                    "attrs": [
-                        f"{a.name}:{t}" if comp else a.name
-                        for a, t in zip(attrs, ts, strict=True)
-                    ],
-                }
-            )
-            for s in ir.satellites[:cap]
-            for attrs in (s.attributes,)
-            for ts in (
-                [
-                    a.logical_type if isinstance(a.logical_type, str) else a.logical_type.kind
-                    for a in attrs
-                ],
-            )
+            {"sat_name": s.sat_name, "kind": s.sat_kind, "parent": s.parent_name,
+             "is_bitemporal": s.is_bitemporal}
+            | ({"col_count": len(ts), "pii_count": sum(a.is_pii for a in attrs),
+                "type_hist": dict(Counter(ts))}
+               if comp and s.sat_name not in ef and s.parent_name not in ef
+               and s.sat_kind == "STANDARD" and len(ts) < 8
+               else {"cdks": s.child_dependent_keys, "driving_keys": s.driving_keys,
+                     "applied_dts_col": s.applied_dts_col,
+                     "attrs": [f"{a.name}:{t}" if comp else a.name
+                               for a, t in zip(attrs, ts, strict=True)]})
+            for s in ss[:cap] for attrs in (s.attributes,)
+            for ts in ([a.logical_type if isinstance(a.logical_type, str)
+                        else a.logical_type.kind for a in attrs],)
         ],
         "justifications": _jl(ir.justifications),
     }
-    if ir.reference_tables:
+    if rs:
         out["reference_tables"] = [
-            {
-                "ref_name": r.ref_name,
-                "enum_uri": r.enum_uri,
-                "code_col": r.code_col,
-                "label_col": r.label_col,
-                "code_count": len(r.codes),
-            }
-            for r in ir.reference_tables[:cap]
+            {"ref_name": r.ref_name, "enum_uri": r.enum_uri, "code_col": r.code_col,
+             "label_col": r.label_col, "code_count": len(r.codes)} for r in rs[:cap]
         ]
-    if ir.pit_bridges:
-        out["pit_bridges"] = [_compact_pit_bridge(pb) for pb in ir.pit_bridges[:cap]]
+    if pbs:
+        out["pit_bridges"] = [_compact_pit_bridge(pb) for pb in pbs[:cap]]
+    if cap is not None and (
+        om := {k: len(xs) - len(xs[:cap])
+               for k, xs in (("hubs", hs), ("links", ks), ("satellites", ss),
+                             ("reference_tables", rs), ("pit_bridges", pbs))
+               if len(xs) > len(xs[:cap])}
+    ):
+        out["omitted_counts"] = om
     return out
 
 
 def _ser_tbl(t: m.TableProfile, compact: bool) -> dict[str, Any]:
     cols: Any = (
-        [
-            (
-                c.col_name,
-                c.sql_type,
-                c.pk_ord,
-                c.fk_ref,
-                round(c.null_ratio, 3),
-                round(c.surrogate_score, 2),
-                c.pii_tags[0] if c.pii_tags else None,
-            )
-            for c in t.columns
-        ]
+        [(c.col_name, c.sql_type, c.pk_ord, c.fk_ref, round(c.null_ratio, 3),
+          round(c.surrogate_score, 2), c.pii_tags[0] if c.pii_tags else None) for c in t.columns]
         if compact
-        else [
-            c.model_dump(mode="json", exclude={"sample_values", "top_value_frequencies"})
-            for c in t.columns
-        ]
+        else [c.model_dump(mode="json", exclude={"sample_values", "top_value_frequencies"})
+              for c in t.columns]
     )
     return t.model_dump(mode="json", exclude={"columns"}) | {"columns": cols}
 

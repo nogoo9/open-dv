@@ -216,22 +216,17 @@ def _apply_pass1_add_concept(
                 "table_bindings": dedupe_models(cur.table_bindings, tbs),
                 "source_citations": dedupe_models(cur.source_citations, cits),
                 "mcp_evidence": dedupe_models(cur.mcp_evidence, mcps),
+                "is_planned_deferral": cur.is_planned_deferral or op.is_planned_deferral,
             }
         )
     else:
-        concepts[uri] = CanonicalBusinessConcept(
+        concepts[uri] = op.to_concept(
             concept_uri=uri,
             concept_name=op.concept_name or cand.concept_name,
             description=op.description
             or cand.rationale
             or f"Staged ({cand.status}, {cand.grounding_path})",
-            parent_concept_uri=op.parent_concept_uri,
-            key_authority_tier=op.key_authority_tier,
-            key_authority_patterns=list(op.key_authority_patterns),
-            bkcc_default=op.bkcc_default,
             governance_tags=list(op.governance_tags) or [f"staged:{cand.status.lower()}"],
-            governance_constraints=dict(op.governance_constraints),
-            attributes=list(op.attributes),
             synonyms=_uniq_str(op.synonyms, cand.synonyms),
             external_mappings=ext_maps,
             table_bindings=tbs,

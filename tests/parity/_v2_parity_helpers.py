@@ -162,9 +162,11 @@ def setup_isolated_env(
             monkeypatch.setenv("HOME", str(user_state))
             monkeypatch.setenv("USERPROFILE", str(user_state))
             monkeypatch.setenv("APPDATA", str(user_state / "Roaming"))
-        elif os.environ.get("OPENDV_AGY_CLI_BIN") == "disabled":
-            # Undo tests/parity/conftest.py import-time guard when explicitly running live providers.
-            monkeypatch.delenv("OPENDV_AGY_CLI_BIN", raising=False)
+        else:
+            for env_var in ("OPENDV_AGY_CLI_BIN", "OPENDV_CLAUDE_CLI_BIN"):
+                if os.environ.get(env_var) == "disabled":
+                    # Undo tests/parity/conftest.py import-time guard when running live providers.
+                    monkeypatch.delenv(env_var, raising=False)
 
     return IsolatedWorkspace(
         ws=ws,

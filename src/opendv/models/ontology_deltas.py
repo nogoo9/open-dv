@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from decimal import Decimal
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import Field, model_validator
 
@@ -14,12 +14,14 @@ from opendv.models.diagnostics import (
     StrictModel,
 )
 from opendv.models.ontology import (
+    CanonicalBusinessConcept,
     ConceptAttribute,
     ConceptTableBinding,
     ExternalMapping,
     KeyAuthorityPattern,
     OntologyEnumeration,
     OntologyRelationship,
+    TemporalRole,
 )
 from opendv.models.vault_ir import PortableLogicalType
 
@@ -72,6 +74,30 @@ class AddConcept(BaseOntologyDeltaOp):
     table_bindings: list[ConceptTableBinding] = Field(default_factory=list)
     source_citations: list[DocumentCitationRef] = Field(default_factory=list)
     mcp_evidence: list[ExternalMcpEvidenceRef] = Field(default_factory=list)
+    is_planned_deferral: bool = False
+
+    def to_concept(self, **overrides: Any) -> CanonicalBusinessConcept:
+        """Project this AddConcept delta into a CanonicalBusinessConcept."""
+        data: dict[str, Any] = {
+            "concept_uri": self.concept_uri,
+            "concept_name": self.concept_name,
+            "description": self.description,
+            "parent_concept_uri": self.parent_concept_uri,
+            "key_authority_tier": self.key_authority_tier,
+            "key_authority_patterns": list(self.key_authority_patterns),
+            "bkcc_default": self.bkcc_default,
+            "governance_tags": list(self.governance_tags),
+            "governance_constraints": dict(self.governance_constraints),
+            "attributes": list(self.attributes),
+            "synonyms": list(self.synonyms),
+            "external_mappings": list(self.external_mappings),
+            "table_bindings": list(self.table_bindings),
+            "source_citations": list(self.source_citations),
+            "mcp_evidence": list(self.mcp_evidence),
+            "is_planned_deferral": self.is_planned_deferral,
+        }
+        data.update(overrides)
+        return CanonicalBusinessConcept(**data)
 
 
 class AddAttribute(BaseOntologyDeltaOp):
@@ -168,6 +194,7 @@ class UpdateAttributeMetadata(BaseOntologyDeltaOp):
     is_pii: bool | None = None
     pii_category: str | None = None
     enum_uri: str | None = None
+    temporal_role: TemporalRole | None = None
     standard_property_uri: str | None = None
     description: str | None = Field(default=None, max_length=512)
     synonyms_add: list[str] = Field(default_factory=list)

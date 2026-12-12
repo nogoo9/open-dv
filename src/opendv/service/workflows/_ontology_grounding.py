@@ -106,6 +106,7 @@ ATTR_SCALAR_PATCH_FIELDS: tuple[str, ...] = (
     "is_pii",
     "pii_category",
     "enum_uri",
+    "temporal_role",
     "standard_property_uri",
 )
 
