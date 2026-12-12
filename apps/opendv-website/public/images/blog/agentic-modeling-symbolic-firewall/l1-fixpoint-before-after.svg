@@ -1,0 +1,117 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="630" viewBox="0 0 1120 630" role="img" aria-labelledby="m2-l1-title m2-l1-desc">
+  <title id="m2-l1-title">Deterministic Fixpoint Rewrites and Dual Zero Key Integrity on Optional Shipments</title>
+  <desc id="m2-l1-desc">Before and after transformation of online-retail Draft Vault IR through deterministic fixpoint rewrite passes plus auto-generated pit_customer and exact Dual Zero Key optional Link hashing.</desc>
+  <defs>
+    <marker id="l1-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#8f442d" />
+    </marker>
+    <marker id="l1-teal" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#145349" />
+    </marker>
+    <marker id="l1-green" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#1b5e2d" />
+    </marker>
+  </defs>
+
+  <rect x="0" y="0" width="1120" height="630" rx="16" fill="#faf9f5" stroke="#e6dfd8" stroke-width="1.5" />
+  <rect x="24" y="20" width="66" height="24" rx="12" fill="#8f442d" />
+  <text x="57" y="36" text-anchor="middle" fill="#faf9f5" font-family="'JetBrains Mono', monospace" font-size="11" font-weight="700">PART 2</text>
+  <text x="102" y="38" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="18" font-weight="700">Deterministic Fixpoint Rewrites &amp; Dual Zero Key Integrity</text>
+  <text x="24" y="60" fill="#57554f" font-family="'DM Sans', system-ui, sans-serif" font-size="12.5">Fast deterministic graph rewrites converge cleanly on canonical structure before in-memory analytical proofs run.</text>
+
+  <!-- Left: Attempt 1 Flaws -->
+  <rect x="24" y="78" width="234" height="366" rx="12" fill="#fdf2f2" stroke="#c64545" stroke-width="1.4" />
+  <text x="40" y="102" fill="#8c2323" font-family="'JetBrains Mono', monospace" font-size="11.5" font-weight="700">INPUT (ATTEMPT 1 IR)</text>
+
+  <rect x="38" y="118" width="206" height="68" rx="6" fill="#ffffff" stroke="#c64545" />
+  <text x="48" y="138" fill="#8c2323" font-family="'JetBrains Mono', monospace" font-size="10" font-weight="700">Mixed PII + General Sats</text>
+  <text x="48" y="156" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5">email inside sat_customer_crm</text>
+  <text x="48" y="172" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5">and sat_customer_erp</text>
+
+  <rect x="38" y="196" width="206" height="68" rx="6" fill="#ffffff" stroke="#c64545" />
+  <text x="48" y="216" fill="#8c2323" font-family="'JetBrains Mono', monospace" font-size="10" font-weight="700">Enum Hub Drift</text>
+  <text x="48" y="234" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5">hub_order_status + Link on</text>
+  <text x="48" y="250" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5">5-value order_status</text>
+
+  <rect x="38" y="274" width="206" height="72" rx="6" fill="#ffffff" stroke="#c64545" />
+  <text x="48" y="294" fill="#8c2323" font-family="'JetBrains Mono', monospace" font-size="10" font-weight="700">Bare Mutable Link</text>
+  <text x="48" y="312" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5">lnk_shipment_carrier lacks</text>
+  <text x="48" y="328" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5">ESAT despite 12% swap rate</text>
+
+  <rect x="38" y="356" width="206" height="74" rx="6" fill="#ffffff" stroke="#e8a55a" />
+  <text x="48" y="376" fill="#8a5112" font-family="'JetBrains Mono', monospace" font-size="10" font-weight="700">Remaining Non-Rewrite Bug</text>
+  <text x="48" y="394" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5">sat_shipment_wms still has</text>
+  <text x="48" y="410" fill="#8c2323" font-family="'JetBrains Mono', monospace" font-size="9.5">is_bitemporal = false</text>
+
+  <line x1="258" y1="260" x2="282" y2="260" stroke="#8f442d" stroke-width="2" marker-end="url(#l1-arr)" />
+
+  <!-- Center: Fixpoint Rewrite Cascade -->
+  <rect x="286" y="78" width="466" height="366" rx="12" fill="#f5f0e8" stroke="#8f442d" stroke-width="1.5" />
+  <text x="304" y="102" fill="#8f442d" font-family="'JetBrains Mono', monospace" font-size="11.5" font-weight="700">FIXPOINT REWRITE CASCADE (CONVERGES IN &lt;= 3 PASSES)</text>
+
+  <rect x="302" y="116" width="434" height="54" rx="6" fill="#ffffff" stroke="#d5cdc2" />
+  <text x="314" y="136" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="10.5" font-weight="700">1. Wave-Drift Guard (Wave N+1 additive isolation)</text>
+  <text x="314" y="155" fill="#57554f" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5">No-op in Wave 1; routes Wave-2 new cols into sat_*_ext_v2.</text>
+
+  <rect x="302" y="176" width="434" height="60" rx="6" fill="#eef8f5" stroke="#5db8a6" />
+  <text x="314" y="196" fill="#145349" font-family="'JetBrains Mono', monospace" font-size="10.5" font-weight="700">2. Key Collision &amp; Sparse FK Integrity</text>
+  <text x="314" y="214" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5">Preserves explicit GLOBAL / WMS collision codes and</text>
+  <text x="314" y="229" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5">keeps optional lnk_shipment_carrier leg (is_nullable=True).</text>
+
+  <rect x="302" y="242" width="434" height="62" rx="6" fill="#fdf4f0" stroke="#cc785c" />
+  <text x="314" y="262" fill="#8f442d" font-family="'JetBrains Mono', monospace" font-size="10.5" font-weight="700">3. Lookup Code Demotion (&lt;= 20 distinct)</text>
+  <text x="314" y="280" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5">Demotes hub_order_status -&gt; Z0 ref_order_status, removes Link,</text>
+  <text x="314" y="295" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5">keeps natural order_status inside sat_order_erp hash-diff.</text>
+
+  <rect x="302" y="310" width="434" height="60" rx="6" fill="#fff8ee" stroke="#e8a55a" />
+  <text x="314" y="330" fill="#8a5112" font-family="'JetBrains Mono', monospace" font-size="10.5" font-weight="700">4. Mutable Link Effectivity (&gt; 5% churn)</text>
+  <text x="314" y="348" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5">12% swap rate -&gt; attaches esat_shipment_carrier_wms (driven by</text>
+  <text x="314" y="363" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5">hk_shipment, updated_at) + Business Vault interval view.</text>
+
+  <rect x="302" y="376" width="434" height="58" rx="6" fill="#ffffff" stroke="#5db872" />
+  <text x="314" y="396" fill="#1b5e2d" font-family="'JetBrains Mono', monospace" font-size="10.5" font-weight="700">5. PII Isolation + Anti-Over-Splitting Guard</text>
+  <text x="314" y="414" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5">Extracts email -&gt; sat_customer_{crm,erp}_pii; skips unnecessary</text>
+  <text x="314" y="428" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5">split on narrow 3-column sat_customer_crm.</text>
+
+  <line x1="752" y1="260" x2="776" y2="260" stroke="#1b5e2d" stroke-width="2" marker-end="url(#l1-green)" />
+
+  <!-- Right: Normalized Certified IR Output -->
+  <rect x="780" y="78" width="316" height="366" rx="12" fill="#eef8f1" stroke="#5db872" stroke-width="1.5" />
+  <text x="796" y="102" fill="#1b5e2d" font-family="'JetBrains Mono', monospace" font-size="11.5" font-weight="700">NORMALIZED VAULT BLUEPRINT</text>
+
+  <rect x="794" y="118" width="288" height="312" rx="8" fill="#ffffff" stroke="#5db872" />
+  <text x="806" y="138" fill="#145349" font-family="'JetBrains Mono', monospace" font-size="10.5" font-weight="700">Zone-0 Reference (1):</text>
+  <text x="806" y="154" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="10">  ref_order_status</text>
+  <text x="806" y="176" fill="#145349" font-family="'JetBrains Mono', monospace" font-size="10.5" font-weight="700">Zone-2 Hubs (4) &amp; Links (3):</text>
+  <text x="806" y="192" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="10">  hub_customer, hub_order,</text>
+  <text x="806" y="207" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="10">  hub_shipment, hub_carrier</text>
+  <text x="806" y="222" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="10">  lnk_order_customer,</text>
+  <text x="806" y="237" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="10">  lnk_shipment_order,</text>
+  <text x="806" y="252" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="10">  lnk_shipment_carrier (-2 leg)</text>
+  <text x="806" y="274" fill="#145349" font-family="'JetBrains Mono', monospace" font-size="10.5" font-weight="700">Zone-2 Satellites (7 + 1 ESAT):</text>
+  <text x="806" y="290" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="10">  sat_customer_{crm,erp}[_pii],</text>
+  <text x="806" y="305" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="10">  sat_order_erp, sat_carrier_wms,</text>
+  <text x="806" y="320" fill="#8c2323" font-family="'JetBrains Mono', monospace" font-size="10">  sat_shipment_wms (caught next!),</text>
+  <text x="806" y="335" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="10">  esat_shipment_carrier_wms</text>
+  <text x="806" y="357" fill="#1b5e2d" font-family="'JetBrains Mono', monospace" font-size="10.5" font-weight="700">Zone-3 &amp; Zone-4 Auto-Builders:</text>
+  <text x="806" y="373" fill="#1b5e2d" font-family="'JetBrains Mono', monospace" font-size="10">  pit_customer (auto &gt;=2 Sats!)</text>
+  <text x="806" y="388" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="10">  vw_esat_*_intervals (Z3)</text>
+  <text x="806" y="403" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="10">  vw_customer_current (Z4)</text>
+  <text x="806" y="421" fill="#57554f" font-family="'DM Sans', system-ui, sans-serif" font-size="9.5">Auto PIT avoids multi-Sat fan-out</text>
+
+  <!-- Bottom Strip: Dual Zero Key Hashing Mechanics -->
+  <rect x="24" y="460" width="1072" height="146" rx="12" fill="#181715" />
+  <text x="42" y="486" fill="#5db8a6" font-family="'JetBrains Mono', monospace" font-size="11.5" font-weight="700">DUAL ZERO KEY PATTERN ON UNSHIPPED SHP-902 (carrier_code IS NULL, Optional Link Leg)</text>
+
+  <rect x="42" y="502" width="494" height="88" rx="8" fill="#252320" stroke="#e8a55a" />
+  <text x="54" y="523" fill="#e8a55a" font-family="'JetBrains Mono', monospace" font-size="10.5" font-weight="700">1. Optional Foreign Key (hk_carrier)</text>
+  <text x="54" y="543" fill="#faf9f5" font-family="'JetBrains Mono', monospace" font-size="10">Short-circuits directly via CASE WHEN (&lt;norm&gt;) IS NULL:</text>
+  <text x="54" y="561" fill="#5db872" font-family="'JetBrains Mono', monospace" font-size="10.5" font-weight="700">hk_carrier = UNHEX(REPEAT('ff', 32))   -- -2 Key (0xff..ff)</text>
+  <text x="54" y="579" fill="#a09d96" font-family="'DM Sans', system-ui, sans-serif" font-size="10">Never hashes '-2:^^||-2:^^' for hk_carrier itself (-1 = 0x00..00)</text>
+
+  <rect x="556" y="502" width="522" height="88" rx="8" fill="#252320" stroke="#5db8a6" />
+  <text x="568" y="523" fill="#5db8a6" font-family="'JetBrains Mono', monospace" font-size="10.5" font-weight="700">2. Link Hash Key (hk_shipment_carrier)</text>
+  <text x="568" y="543" fill="#faf9f5" font-family="'JetBrains Mono', monospace" font-size="10">Hashes raw participant (BKCC, BK) tokens (NOT hk_shipment!):</text>
+  <text x="568" y="561" fill="#cc785c" font-family="'JetBrains Mono', monospace" font-size="10.5" font-weight="700">SHA256('3:WMS||7:SHP-902||-2:^^||-2:^^')</text>
+  <text x="568" y="579" fill="#a09d96" font-family="'DM Sans', system-ui, sans-serif" font-size="10">Non-zero unique Link HK keeps SHP-902 queryable until carrier arrives</text>
+</svg>

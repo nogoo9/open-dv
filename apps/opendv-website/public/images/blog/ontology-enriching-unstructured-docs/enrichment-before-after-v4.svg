@@ -1,0 +1,135 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="630" viewBox="0 0 1120 630" role="img" aria-labelledby="p3-enr-title p3-enr-desc">
+  <title id="p3-enr-title">Before and After Graph A Enrichment on Asset Management Data with Citation Proof</title>
+  <desc id="p3-enr-desc">Retrieval scores from domain notes and custody guide PDF transforming monolithic AmEsgStewardshipProxy into StewardshipEngagementCase, ProxyBallot with PII email, MacroRegimeSignal, and lei_code/isin identifiers, verified by 6-step citation proof.</desc>
+  <defs>
+    <marker id="e3-teal" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#145349" />
+    </marker>
+    <marker id="e3-green" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#1b5e2d" />
+    </marker>
+  </defs>
+
+  <rect x="0" y="0" width="1120" height="630" rx="16" fill="#faf9f5" stroke="#e6dfd8" stroke-width="1.5" />
+  <rect x="24" y="20" width="110" height="24" rx="12" fill="#1b5e2d" />
+  <text x="79" y="36" text-anchor="middle" fill="#faf9f5" font-family="'JetBrains Mono', monospace" font-size="11" font-weight="700">ENRICHMENT</text>
+  <text x="146" y="38" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="18" font-weight="700">Before &amp; After: How Real Documents Enrich Concepts &amp; Attributes</text>
+  <text x="24" y="60" fill="#57554f" font-family="'DM Sans', system-ui, sans-serif" font-size="12.5">Trace ranked document evidence into concrete Graph A deltas, verified fail-closed against exact page spans.</text>
+
+  <!-- Left: Before (Structured Only) -->
+  <rect x="24" y="78" width="276" height="398" rx="12" fill="#f5f0e8" stroke="#d5cdc2" stroke-width="1.2" />
+  <text x="40" y="102" fill="#8f442d" font-family="'JetBrains Mono', monospace" font-size="11.5" font-weight="700">BEFORE (TABLES ONLY)</text>
+
+  <rect x="38" y="116" width="248" height="196" rx="8" fill="#fdf4f0" stroke="#cc785c" />
+  <text x="48" y="136" fill="#8f442d" font-family="'JetBrains Mono', monospace" font-size="11" font-weight="700">AmEsgStewardshipProxy</text>
+  <text x="48" y="156" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5">31 columns jammed in 1 draft:</text>
+  <text x="48" y="174" fill="#3d3d3a" font-family="'JetBrains Mono', monospace" font-size="10">• wide_table (31 cols)</text>
+  <text x="48" y="190" fill="#3d3d3a" font-family="'JetBrains Mono', monospace" font-size="10">• competing_bks:</text>
+  <text x="48" y="205" fill="#3d3d3a" font-family="'JetBrains Mono', monospace" font-size="10">  esg_rating_id, carbon_id,</text>
+  <text x="48" y="220" fill="#3d3d3a" font-family="'JetBrains Mono', monospace" font-size="10">  proxy_ballot_id</text>
+  <text x="48" y="240" fill="#8c2323" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5">Missing from SQL:</text>
+  <text x="48" y="258" fill="#8c2323" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5">• No StewardshipEngagementCase</text>
+  <text x="48" y="274" fill="#8c2323" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5">• No stewardship_officer_email</text>
+  <text x="48" y="290" fill="#8c2323" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5">• No HARD_BREACH (&gt;350) SLA</text>
+
+  <rect x="38" y="324" width="248" height="138" rx="8" fill="#ffffff" stroke="#d5cdc2" />
+  <text x="48" y="344" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="11" font-weight="700">yield_curves + Issuers</text>
+  <text x="48" y="364" fill="#3d3d3a" font-family="'JetBrains Mono', monospace" font-size="10">• yield_curves: fk_less_table</text>
+  <text x="48" y="382" fill="#3d3d3a" font-family="'JetBrains Mono', monospace" font-size="10">  (spread_10y_2y unanchored)</text>
+  <text x="48" y="402" fill="#3d3d3a" font-family="'JetBrains Mono', monospace" font-size="10">• Issuers: cik only (no lei)</text>
+  <text x="48" y="420" fill="#3d3d3a" font-family="'JetBrains Mono', monospace" font-size="10">• Security: cusip/ticker only</text>
+  <text x="48" y="438" fill="#3d3d3a" font-family="'JetBrains Mono', monospace" font-size="10">  (no ISO 6166 isin yet)</text>
+
+  <line x1="300" y1="270" x2="322" y2="270" stroke="#145349" stroke-width="2" marker-end="url(#e3-teal)" />
+
+  <!-- Center: Live Retrieved Blocks -->
+  <rect x="326" y="78" width="388" height="398" rx="12" fill="#f5f0e8" stroke="#5db8a6" stroke-width="1.5" />
+  <text x="342" y="102" fill="#145349" font-family="'JetBrains Mono', monospace" font-size="11.5" font-weight="700">LIVE TOP SCORED BLOCKS (REAL RUN)</text>
+
+  <rect x="340" y="116" width="360" height="62" rx="6" fill="#ffffff" stroke="#5db8a6" />
+  <text x="350" y="135" fill="#145349" font-family="'JetBrains Mono', monospace" font-size="10.5" font-weight="700">28.91  txt_b2  [bm25, ident, enum]</text>
+  <text x="350" y="152" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5">HARD_BREACH (&gt;350.0) opens StewardshipEngagementCase</text>
+  <text x="350" y="167" fill="#57554f" font-family="'JetBrains Mono', monospace" font-size="9.5">anchors: filer_cik, breach_severity, PARIS_ALIGNED</text>
+
+  <rect x="340" y="186" width="360" height="62" rx="6" fill="#ffffff" stroke="#5db8a6" />
+  <text x="350" y="205" fill="#145349" font-family="'JetBrains Mono', monospace" font-size="10.5" font-weight="700">18.75  txt_b13 [bm25, ident]</text>
+  <text x="350" y="222" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5">spread_10y_2y &lt; 0 produces MacroRegimeSignal linked to</text>
+  <text x="350" y="237" fill="#57554f" font-family="'JetBrains Mono', monospace" font-size="9.5">YieldCurve + IntradayMarginHaircutSchedule</text>
+
+  <rect x="340" y="256" width="360" height="62" rx="6" fill="#ffffff" stroke="#cc785c" />
+  <text x="350" y="275" fill="#8f442d" font-family="'JetBrains Mono', monospace" font-size="10.5" font-weight="700">18.26  txt_b8  [bm25, ident, enum]</text>
+  <text x="350" y="292" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5">ProxyBallot adds vote_rationale_summary +</text>
+  <text x="350" y="307" fill="#8c2323" font-family="'JetBrains Mono', monospace" font-size="9.5">stewardship_officer_email (PII!) + 10-day cutoff</text>
+
+  <rect x="340" y="326" width="360" height="62" rx="6" fill="#ffffff" stroke="#5db8a6" />
+  <text x="350" y="345" fill="#145349" font-family="'JetBrains Mono', monospace" font-size="10.5" font-weight="700">15.74 &amp; 12.22  txt_b16 / txt_b15 [bm25, ident]</text>
+  <text x="350" y="362" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5">Security prioritizes ISO 6166 isin &gt; cusip &gt; ticker;</text>
+  <text x="350" y="377" fill="#57554f" font-family="'JetBrains Mono', monospace" font-size="9.5">Issuer prioritizes ISO 17442 lei_code &gt; SEC cik</text>
+
+  <rect x="340" y="396" width="360" height="66" rx="6" fill="#eef8f5" stroke="#5db8a6" />
+  <text x="350" y="415" fill="#145349" font-family="'JetBrains Mono', monospace" font-size="10.5" font-weight="700">13.47 &amp; 13.38  p2_b1 / p3_b2 (Voting PDF)</text>
+  <text x="350" y="432" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5">Confirms AGM ballot_id, issuer_cusip &amp; split-vote rule</text>
+  <text x="350" y="448" fill="#57554f" font-family="'JetBrains Mono', monospace" font-size="9.5">Page 4 scan stays blocked until steward approves OCR</text>
+
+  <line x1="714" y1="270" x2="736" y2="270" stroke="#1b5e2d" stroke-width="2" marker-end="url(#e3-green)" />
+
+  <!-- Right: After (Enriched Graph A) -->
+  <rect x="740" y="78" width="356" height="398" rx="12" fill="#eef8f1" stroke="#5db872" stroke-width="1.5" />
+  <text x="756" y="102" fill="#1b5e2d" font-family="'JetBrains Mono', monospace" font-size="11.5" font-weight="700">AFTER (ENRICHED GRAPH A)</text>
+
+  <rect x="754" y="116" width="328" height="114" rx="8" fill="#ffffff" stroke="#5db872" />
+  <text x="764" y="136" fill="#1b5e2d" font-family="'JetBrains Mono', monospace" font-size="11" font-weight="700">+ New Concepts &amp; Relationships</text>
+  <text x="764" y="156" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="10">• StewardshipEngagementCase</text>
+  <text x="764" y="172" fill="#57554f" font-family="'JetBrains Mono', monospace" font-size="9.5">  BK: engagement_case_id (ENG-YYYY-NNNN)</text>
+  <text x="764" y="188" fill="#57554f" font-family="'JetBrains Mono', monospace" font-size="9.5">  links Filer &lt;-&gt; Issuer + 180d SLA</text>
+  <text x="764" y="206" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="10">• MacroRegimeSignal + HaircutSchedule</text>
+  <text x="764" y="221" fill="#57554f" font-family="'JetBrains Mono', monospace" font-size="9.5">  anchors yield_curves (spread &lt; 0)</text>
+
+  <rect x="754" y="240" width="328" height="106" rx="8" fill="#fdf4f0" stroke="#cc785c" />
+  <text x="764" y="260" fill="#8f442d" font-family="'JetBrains Mono', monospace" font-size="11" font-weight="700">+ Enriched Attributes &amp; PII Tag</text>
+  <text x="764" y="280" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="10">• ProxyBallot.vote_rationale_summary</text>
+  <text x="764" y="298" fill="#8c2323" font-family="'JetBrains Mono', monospace" font-size="10" font-weight="700">• ProxyBallot.stewardship_officer_email</text>
+  <text x="764" y="314" fill="#8c2323" font-family="'JetBrains Mono', monospace" font-size="9.5">  is_pii=True, pii_category="email"</text>
+  <text x="764" y="332" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="10">• Issuer.lei_code &amp; Security.isin</text>
+
+  <rect x="754" y="356" width="328" height="106" rx="8" fill="#ffffff" stroke="#5db872" />
+  <text x="764" y="376" fill="#1b5e2d" font-family="'JetBrains Mono', monospace" font-size="11" font-weight="700">+ Verified Verbatim Citations</text>
+  <text x="764" y="396" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="9.5">doc_id: am_stewardship_domain_notes</text>
+  <text x="764" y="412" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="9.5">page: 1, span: [char_start, char_end)</text>
+  <text x="764" y="428" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="9.5">content_sha256: exact page digest</text>
+  <text x="764" y="446" fill="#57554f" font-family="'DM Sans', system-ui, sans-serif" font-size="10">Staged cleanly as additive deltas</text>
+
+  <!-- Bottom Bar: Unified Layer-2 Citation Gate -->
+  <rect x="24" y="492" width="1072" height="114" rx="12" fill="#181715" />
+  <text x="42" y="518" fill="#5db872" font-family="'JetBrains Mono', monospace" font-size="11.5" font-weight="700">FAIL-CLOSED 6-STEP CITATION GATE · ENFORCED ACROSS CLI, AUTHORING &amp; WAREHOUSE AUDIT</text>
+
+  <rect x="42" y="532" width="166" height="58" rx="6" fill="#252320" stroke="#c64545" />
+  <text x="52" y="551" fill="#faf9f5" font-family="'JetBrains Mono', monospace" font-size="10" font-weight="700">1. Redaction Check</text>
+  <text x="52" y="568" fill="#a09d96" font-family="'DM Sans', system-ui, sans-serif" font-size="10">Rejects masked tokens</text>
+  <text x="52" y="582" fill="#c64545" font-family="'JetBrains Mono', monospace" font-size="9">placeholder leak block</text>
+
+  <rect x="218" y="532" width="166" height="58" rx="6" fill="#252320" stroke="#c64545" />
+  <text x="228" y="551" fill="#faf9f5" font-family="'JetBrains Mono', monospace" font-size="10" font-weight="700">2. Scan Approval</text>
+  <text x="228" y="568" fill="#a09d96" font-family="'DM Sans', system-ui, sans-serif" font-size="10">Rejects unapproved scan</text>
+  <text x="228" y="582" fill="#c64545" font-family="'JetBrains Mono', monospace" font-size="9">raster egress blocked</text>
+
+  <rect x="394" y="532" width="166" height="58" rx="6" fill="#252320" stroke="#5db8a6" />
+  <text x="404" y="551" fill="#faf9f5" font-family="'JetBrains Mono', monospace" font-size="10" font-weight="700">3. Canonical SHA-256</text>
+  <text x="404" y="568" fill="#a09d96" font-family="'DM Sans', system-ui, sans-serif" font-size="10">Verifies page text or</text>
+  <text x="404" y="582" fill="#5db8a6" font-family="'JetBrains Mono', monospace" font-size="9">masked OCR digest</text>
+
+  <rect x="570" y="532" width="166" height="58" rx="6" fill="#252320" stroke="#e8a55a" />
+  <text x="580" y="551" fill="#faf9f5" font-family="'JetBrains Mono', monospace" font-size="10" font-weight="700">4. Block Scope + Len</text>
+  <text x="580" y="568" fill="#a09d96" font-family="'DM Sans', system-ui, sans-serif" font-size="10">Searches cited interval;</text>
+  <text x="580" y="582" fill="#e8a55a" font-family="'JetBrains Mono', monospace" font-size="9">minimum non-ws length</text>
+
+  <rect x="746" y="532" width="166" height="58" rx="6" fill="#252320" stroke="#5db872" />
+  <text x="756" y="551" fill="#faf9f5" font-family="'JetBrains Mono', monospace" font-size="10" font-weight="700">5. Snap-Back Policy</text>
+  <text x="756" y="568" fill="#a09d96" font-family="'DM Sans', system-ui, sans-serif" font-size="10">Ingest: snap line wraps</text>
+  <text x="756" y="582" fill="#5db872" font-family="'JetBrains Mono', monospace" font-size="9">Seal: exact offsets only</text>
+
+  <rect x="922" y="532" width="156" height="58" rx="6" fill="#252320" stroke="#c64545" />
+  <text x="932" y="551" fill="#faf9f5" font-family="'JetBrains Mono', monospace" font-size="10" font-weight="700">6. Full-Page PII Check</text>
+  <text x="932" y="568" fill="#a09d96" font-family="'DM Sans', system-ui, sans-serif" font-size="10">Rejects if [start,end)</text>
+  <text x="932" y="582" fill="#c64545" font-family="'JetBrains Mono', monospace" font-size="9">overlaps any PII span</text>
+</svg>

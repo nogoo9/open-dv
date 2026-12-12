@@ -4,9 +4,9 @@ export const ONTOLOGY_DEEP_DIVE_POSTS: readonly BlogPostEntry[] = [
 	{
 		slug: "ontology-concepts-attributes-enums",
 		title:
-			"Concepts vs. Attributes vs. Enumerations vs. Links: Ontology Modeling Before SQL",
+			"Concepts, Attributes, Enumerations & Links: Modeling Business Meaning Before SQL",
 		summary:
-			"A practical decision rubric contrasting SEC 13F Financial and Healthcare EHR schemas: when fields belong in Hubs, Satellites, Z0 enumerations, or role-playing Links under #269 Data-First enforcement.",
+			"Walk through real Asset Management tables and Healthcare EHR feeds to see how a Semantic Graph separates core Concepts, descriptive Attributes, reference Enumerations, and role-playing Links before generating any warehouse SQL.",
 		publishedAt: "2026-12-11",
 		author: "Eterna2",
 		category: "Architecture",
@@ -23,9 +23,9 @@ export const ONTOLOGY_DEEP_DIVE_POSTS: readonly BlogPostEntry[] = [
 	{
 		slug: "ontology-from-structured-tables",
 		title:
-			"Structured Table Profiling, Composite Keys, and Calibrated Grounding",
+			"Structured Profiling, Privacy-Preserving Join Discovery & Calibrated Grounding",
 		summary:
-			"How local Graph B profiling computes pre-masking ColumnShapeStats, salted arity 2–4 PK/FK overlaps, and 5-channel Logit-Normal calibration across FIBO, Glossary, and Cold-Start domain modes.",
+			"Trace real columns from local pre-masking shape profiling and salted overlap discovery through five-signal calibrated matching, deterministic projection, and domain onboarding modes.",
 		publishedAt: "2026-12-11",
 		author: "Eterna2",
 		category: "Architecture",
@@ -41,9 +41,10 @@ export const ONTOLOGY_DEEP_DIVE_POSTS: readonly BlogPostEntry[] = [
 	},
 	{
 		slug: "ontology-enriching-unstructured-docs",
-		title: "Structured-Anchored Document Enrichment and Unified Gate V4",
+		title:
+			"Structured-Anchored Document Enrichment, Soft Pooling & Verifiable Citations",
 		summary:
-			"How Open-DV v2.1.0 replaces blind prose chunking with deterministic DocumentBlockIndex soft pooling, Mod-97 IBAN/chat-split PII guards, bounded retrieval, and unified Layer-2 Gate V4.",
+			"Follow a wide 31-column ESG table and custody policy documents through local scan gating, table-anchored block retrieval, PII isolation, and verbatim citation verification.",
 		publishedAt: "2026-12-11",
 		author: "Eterna2",
 		category: "Architecture",
@@ -60,9 +61,9 @@ export const ONTOLOGY_DEEP_DIVE_POSTS: readonly BlogPostEntry[] = [
 	{
 		slug: "ontology-governance-steward-handoff",
 		title:
-			"Overlay Precedence, Contradiction Checks, Steward Control, and Stage-3 Handoff",
+			"Layered Precedence, Contradiction Firewalls, Steward Control & Downstream Handoff",
 		summary:
-			"How OverlayKnowledgeSource, Checks 1–5 contradictions, --steward-control tiers, 100% column accountability, 36-op CAS commits, and _compact_ont() connect Stage 2 cleanly to Data Vault synthesis.",
+			"Trace layered vocabulary precedence, prose-vs.-schema contradiction firewalls, tiered steward approval, atomic commits, compact modeling handoff, and additive evolution.",
 		publishedAt: "2026-12-11",
 		author: "Eterna2",
 		category: "Architecture",
@@ -84,7 +85,7 @@ export const AGENTIC_DV2_MODELING_POSTS: readonly BlogPostEntry[] = [
 		title:
 			"Agentic Data Vault 2.0 Modeling (Part 1): Context, Holds, and Declarative Synthesis",
 		summary:
-			"How Mode-2 agents profile five noisy online-retail tables, mask PII via HMAC tokens, resolve S6-02 and S6-05 human holds, and synthesize declarative DraftVaultIR JSON without authoring raw SQL.",
+			"Trace a 5-table online-retail dataset through zero-PII context assembly, pre-synthesis architectural surveys, declarative IR generation, waiver anti-forgery, and human-in-the-loop holds.",
 		publishedAt: "2026-12-08",
 		author: "Eterna2",
 		category: "Architecture",
@@ -101,9 +102,9 @@ export const AGENTIC_DV2_MODELING_POSTS: readonly BlogPostEntry[] = [
 	{
 		slug: "agentic-modeling-symbolic-firewall",
 		title:
-			"Agentic Data Vault 2.0 Modeling (Part 2): Codemods, Anti-Patterns, and DuckDB Proofs",
+			"Agentic Data Vault 2.0 Modeling (Part 2): Fixpoint Rewrites, Anti-Patterns, and Proofs",
 		summary:
-			"How deterministic L1 fixpoint codemods (Alg A.1–A.4), V6b policy alignment, and two-track :memory: DuckDB V6 proofs rewrite Attempt 1 and catch bitemporal CDC grain collisions.",
+			"Walk through deterministic fixpoint rewrites, Dual Zero Key referential safety, auto-generated Point-in-Time bridges, policy auditing, and two-track in-memory analytical proofs.",
 		publishedAt: "2026-12-08",
 		author: "Eterna2",
 		category: "Architecture",
@@ -120,9 +121,9 @@ export const AGENTIC_DV2_MODELING_POSTS: readonly BlogPostEntry[] = [
 	{
 		slug: "agentic-modeling-critics-and-evolution",
 		title:
-			"Agentic Data Vault 2.0 Modeling (Part 3): Critics, Horizon Steering, SQL, and Wave 2",
+			"Agentic Data Vault 2.0 Modeling (Part 3): Critics, Hash Canonicalization, SQL & Evolution",
 		summary:
-			"How CEGAR energy converges under V7 anti-forgery, two-pass V8 Horizon widening and S6-06 steering, deterministic 11-target SQL compilation, and additive Wave-2 evolution.",
+			"Follow error-energy convergence, semantic readiness critics, cross-dialect hash canonicalization, 4-zone Data Vault SQL architecture, and non-breaking Wave-2 schema evolution.",
 		publishedAt: "2026-12-08",
 		author: "Eterna2",
 		category: "Architecture",

@@ -4,7 +4,7 @@
 > Kept under Antigravity's `24 KB` single-rule limit so zero lines are truncated; deep operational checklists live in triggered [`.agents/rules/`](.agents/rules/testing-strategy-and-hygiene.md) modules.
 
 > [!IMPORTANT]
-> **Clean-Sheet V2 Architecture (`2.1.0`):** See [`docs/designs/SITEMAP.md`](docs/designs/SITEMAP.md). Open-DV V2 replaces the legacy V1 monorepo (`packages/*`, `opendvctl`, `/sessions`, `--mode deterministic`, `CanonicalIR`, `.odvstudio.zip`) with a 5-layer DAG in [`src/opendv/`](src/opendv/), unified `opendv` CLI, React 19 [`web/`](web/) 4-Stage Workbench (Projects Landing, `Project Hub`, `Stage 1..4`, `Run Explorer`, `Budget Meter`, `/guide?tab=intro|whitepaper|glossary`), `ProjectStore` (`.opendv/projects/<id>/project.sqlite` + `.runtime/runtime.sqlite`), [`schemas/v2/`](schemas/v2/), `UniversalVaultSchemaIR v2.0` (`VaultSchemaIR v2.0`), 11 Step 7 dialect emitters, and portable `.opendv.zip` (`core_project_state` default) archives.
+> **Clean-Sheet V2 Architecture (`2.1.1`):** See [`docs/designs/SITEMAP.md`](docs/designs/SITEMAP.md). Open-DV V2 replaces the legacy V1 monorepo (`packages/*`, `opendvctl`, `/sessions`, `--mode deterministic`, `CanonicalIR`, `.odvstudio.zip`) with a 5-layer DAG in [`src/opendv/`](src/opendv/), unified `opendv` CLI, React 19 [`web/`](web/) 4-Stage Workbench (Projects Landing, `Project Hub`, `Stage 1..4`, `Run Explorer`, `Budget Meter`, `/guide?tab=intro|whitepaper|glossary`), `ProjectStore` (`.opendv/projects/<id>/project.sqlite` + `.runtime/runtime.sqlite`), [`schemas/v2/`](schemas/v2/), `UniversalVaultSchemaIR v2.0` (`VaultSchemaIR v2.0`), 11 Step 7 dialect emitters, and portable `.opendv.zip` (`core_project_state` default) archives.
 
 ---
 

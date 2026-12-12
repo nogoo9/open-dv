@@ -1,68 +1,114 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="720" height="405" viewBox="0 0 720 405" role="img" aria-labelledby="p3-title p3-desc">
-  <title id="p3-title">Part 3 Critics, Horizon Steering, SQL Compilation, and Wave-2 Evolution</title>
-  <desc id="p3-desc">Two-lane architecture diagram showing CEGAR energy convergence and V7/V8 Horizon Critic 2-pass steering on the top lane, and Wave-1 seal plus Wave-2 additive sat_order_erp_ext_v2 evolution and multi-target SQL compilation on the bottom lane.</desc>
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="630" viewBox="0 0 1120 630" role="img" aria-labelledby="m3-cegar-title m3-cegar-desc">
+  <title id="m3-cegar-title">CEGAR Energy Convergence, Semantic &amp; Horizon Critics, and Wave-2 Evolution</title>
+  <desc id="m3-cegar-desc">Top lane traces CEGAR error-energy convergence from Attempt 1 to Attempt 2, Semantic Critic scoring, and two-pass Horizon Critic safety ratchet; bottom lane traces Wave-1 Evolution Locks, additive Wave-2 extension Satellites, and evolution invariants.</desc>
   <defs>
-    <marker id="p3-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-      <path d="M 1 1 L 9 5 L 1 9 z" fill="#8f442d"/>
+    <marker id="c3-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#8f442d" />
     </marker>
-    <marker id="p3-arr-teal" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-      <path d="M 1 1 L 9 5 L 1 9 z" fill="#145349"/>
+    <marker id="c3-teal" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#145349" />
+    </marker>
+    <marker id="c3-green" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#1b5e2d" />
     </marker>
   </defs>
-  <rect width="720" height="405" rx="16" fill="#faf9f5" stroke="#d8d1c5" stroke-width="1.5"/>
-  <text x="28" y="34" font-family="system-ui, -apple-system, sans-serif" font-size="16" font-weight="700" fill="#141413">Part 3 · CEGAR Energy, V7/V8 Critics, SQL Output &amp; Wave-2 Evolution</text>
-  <text x="28" y="54" font-family="system-ui, -apple-system, sans-serif" font-size="13" fill="#57554f">Top: Inner verification &amp; 2-pass V8 Horizon · Bottom: Sealed Wave 1 -&gt; additive Wave 2 -&gt; 11 SQL targets</text>
 
-  <!-- Top Lane: CEGAR + V7 + V8 -->
-  <rect x="24" y="74" width="212" height="142" rx="12" fill="#f5f0e8" stroke="#8f442d" stroke-width="1.6"/>
-  <text x="38" y="98" font-family="system-ui, -apple-system, sans-serif" font-size="14" font-weight="700" fill="#8f442d">1. Inner CEGAR Loop</text>
-  <text x="38" y="122" font-family="monospace" font-size="12.5" fill="#8c2323">E(IR_1) &gt;= 100 (V6 fail)</text>
-  <text x="38" y="142" font-family="system-ui, -apple-system, sans-serif" font-size="13" fill="#141413">Strip forged V7 flag;</text>
-  <text x="38" y="160" font-family="system-ui, -apple-system, sans-serif" font-size="13" fill="#141413">fix sat_shipment_wms:</text>
-  <text x="38" y="180" font-family="monospace" font-size="12.5" fill="#145349">applied_dts = updated_at</text>
-  <text x="38" y="200" font-family="monospace" font-size="12.5" fill="#1b5e2d">V1-V6 PASS -&gt; E(IR_2)=0</text>
+  <rect x="0" y="0" width="1120" height="630" rx="16" fill="#faf9f5" stroke="#e6dfd8" stroke-width="1.5" />
+  <rect x="24" y="20" width="66" height="24" rx="12" fill="#1b5e2d" />
+  <text x="57" y="36" text-anchor="middle" fill="#faf9f5" font-family="'JetBrains Mono', monospace" font-size="11" font-weight="700">PART 3</text>
+  <text x="102" y="38" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="18" font-weight="700">Error-Energy Convergence, Readiness Critics &amp; Wave-2 Evolution</text>
+  <text x="24" y="60" fill="#57554f" font-family="'DM Sans', system-ui, sans-serif" font-size="12.5">Top: Counterexample-guided convergence &amp; 2-pass Horizon steering · Bottom: Sealed Wave 1 -&gt; additive Wave 2 -&gt; evolution lock invariants.</text>
 
-  <rect x="254" y="74" width="212" height="142" rx="12" fill="#f5f0e8" stroke="#145349" stroke-width="1.6"/>
-  <text x="268" y="98" font-family="system-ui, -apple-system, sans-serif" font-size="14" font-weight="700" fill="#145349">2. V7 + V8 Pass 1</text>
-  <text x="268" y="122" font-family="system-ui, -apple-system, sans-serif" font-size="13" fill="#141413">V7 runs (v1_v6_fail == 0)</text>
-  <text x="268" y="142" font-family="monospace" font-size="12.5" fill="#1b5e2d">balanced &gt;= 90 (PASS)</text>
-  <text x="268" y="164" font-family="system-ui, -apple-system, sans-serif" font-size="13" font-weight="600" fill="#141413">V8 Bucket A Auto-Widen:</text>
-  <text x="268" y="182" font-family="monospace" font-size="12.5" fill="#141413">order_total -&gt; DEC(38,10)</text>
-  <text x="268" y="200" font-family="monospace" font-size="12" fill="#57554f">(credit_limit 18,2 exempt)</text>
+  <!-- TOP LANE: CEGAR + Critics + Horizon -->
+  <rect x="24" y="78" width="1072" height="270" rx="12" fill="#f5f0e8" stroke="#d5cdc2" stroke-width="1.2" />
+  <text x="42" y="100" fill="#8f442d" font-family="'JetBrains Mono', monospace" font-size="11.5" font-weight="700">TOP LANE · ERROR-ENERGY CONVERGENCE, SEMANTIC CRITIC &amp; HORIZON STEERING</text>
 
-  <rect x="484" y="74" width="212" height="142" rx="12" fill="#faf9f5" stroke="#8a5112" stroke-width="1.8" stroke-dasharray="5,3"/>
-  <text x="498" y="98" font-family="system-ui, -apple-system, sans-serif" font-size="14" font-weight="700" fill="#8a5112">3. V8 Pass 2 · S6-06</text>
-  <text x="498" y="122" font-family="system-ui, -apple-system, sans-serif" font-size="13" fill="#141413">Bucket B (BRK-02):</text>
-  <text x="498" y="140" font-family="system-ui, -apple-system, sans-serif" font-size="13" fill="#57554f">Multi-warehouse split?</text>
-  <text x="498" y="164" font-family="monospace" font-size="12.5" fill="#145349">Accept | Steer (1 max)</text>
-  <text x="498" y="184" font-family="monospace" font-size="12.5" fill="#8f442d">Revert -&gt; 0-LLM fallback</text>
-  <text x="498" y="202" font-family="system-ui, -apple-system, sans-serif" font-size="12.5" fill="#57554f">Passes DuckDB ratchet</text>
+  <!-- Box 1: Inner CEGAR -->
+  <rect x="40" y="112" width="290" height="222" rx="8" fill="#ffffff" stroke="#cc785c" stroke-width="1.5" />
+  <text x="52" y="132" fill="#8f442d" font-family="'JetBrains Mono', monospace" font-size="11" font-weight="700">1. Closed-Loop CEGAR</text>
+  <text x="52" y="152" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="9.5">E = 100*proof_fail + 10*policy + gap</text>
+  <text x="52" y="172" fill="#8c2323" font-family="'JetBrains Mono', monospace" font-size="10">Attempt 1: E &gt;= 100 (grain failure)</text>
+  <text x="52" y="190" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5">• Anti-forgery reset strips self-signed</text>
+  <text x="52" y="205" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5">  waivers before any gate evaluates</text>
+  <text x="52" y="224" fill="#1b5e2d" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5">• Attempt 2 repairs sat_shipment_wms:</text>
+  <text x="52" y="240" fill="#145349" font-family="'JetBrains Mono', monospace" font-size="9.5">  bitemporal=True along updated_at</text>
+  <text x="52" y="260" fill="#1b5e2d" font-family="'JetBrains Mono', monospace" font-size="9.5">Verified row counts (business rows):</text>
+  <text x="52" y="276" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="9.5">  hub=2, sat=3, lnk=3, esat=3 -&gt; E = 0</text>
+  <text x="52" y="298" fill="#57554f" font-family="'DM Sans', system-ui, sans-serif" font-size="10">Bounded repair attempts per run</text>
+  <text x="52" y="314" fill="#57554f" font-family="'DM Sans', system-ui, sans-serif" font-size="10">Halts cleanly if canonical IR cycles</text>
 
-  <line x1="236" y1="145" x2="251" y2="145" stroke="#8f442d" stroke-width="2" marker-end="url(#p3-arr)"/>
-  <line x1="466" y1="145" x2="481" y2="145" stroke="#145349" stroke-width="2" marker-end="url(#p3-arr-teal)"/>
+  <line x1="330" y1="222" x2="352" y2="222" stroke="#145349" stroke-width="2" marker-end="url(#c3-teal)" />
 
-  <!-- Bottom Lane: Seal -> Wave 2 -> SQL -->
-  <rect x="24" y="242" width="212" height="140" rx="12" fill="#f5f0e8" stroke="#d8d1c5" stroke-width="1.5"/>
-  <text x="38" y="266" font-family="system-ui, -apple-system, sans-serif" font-size="14" font-weight="700" fill="#141413">4. Wave-1 Certified</text>
-  <text x="38" y="290" font-family="monospace" font-size="12.5" fill="#141413">EvolutionLockSpec:</text>
-  <text x="38" y="310" font-family="system-ui, -apple-system, sans-serif" font-size="13" fill="#57554f">Freezes Hubs, Links &amp;</text>
-  <text x="38" y="328" font-family="system-ui, -apple-system, sans-serif" font-size="13" fill="#57554f">Wave-1 hash_diff cols.</text>
-  <text x="38" y="352" font-family="monospace" font-size="12.5" fill="#1b5e2d">Z0..Z4 SQL -&gt; 11 Targets</text>
+  <!-- Box 2: Semantic Critic + Horizon Pass 1 -->
+  <rect x="356" y="112" width="352" height="222" rx="8" fill="#eef8f5" stroke="#5db8a6" stroke-width="1.5" />
+  <text x="368" y="132" fill="#145349" font-family="'JetBrains Mono', monospace" font-size="11" font-weight="700">2. Semantic Critic + Horizon Pass 1</text>
+  <text x="368" y="152" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5">• Semantic critic runs ONLY when proofs pass:</text>
+  <text x="368" y="168" fill="#1b5e2d" font-family="'JetBrains Mono', monospace" font-size="10">  scores domain quality vs. policy floor</text>
+  <text x="368" y="186" fill="#57554f" font-family="'DM Sans', system-ui, sans-serif" font-size="10">  (auto PIT &amp; PII split clear immediately)</text>
+  <text x="368" y="208" fill="#145349" font-family="'JetBrains Mono', monospace" font-size="10.5" font-weight="700">• Horizon Pass 1 (Numeric Ratchet):</text>
+  <text x="368" y="226" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5">  Catches narrow DECIMAL(10,2) order_total</text>
+  <text x="368" y="242" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5">  while sparing standard DECIMAL(18,2) credit</text>
+  <text x="368" y="262" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="9.5">1. Snapshot verified rollback state</text>
+  <text x="368" y="278" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="9.5">2. Deterministic widening to DECIMAL(38,10)</text>
+  <text x="368" y="294" fill="#1b5e2d" font-family="'JetBrains Mono', monospace" font-size="9.5">3. Re-run DuckDB proof suite as ratchet</text>
+  <text x="368" y="314" fill="#57554f" font-family="'DM Sans', system-ui, sans-serif" font-size="10">Skips risks already solved by EXT/PII/SAL</text>
 
-  <rect x="254" y="242" width="212" height="140" rx="12" fill="#f5f0e8" stroke="#8f442d" stroke-width="1.6"/>
-  <text x="268" y="266" font-family="system-ui, -apple-system, sans-serif" font-size="14" font-weight="700" fill="#8f442d">5. Wave-2 Drift + A.9a</text>
-  <text x="268" y="290" font-family="monospace" font-size="12.5" fill="#141413">erp_orders adds:</text>
-  <text x="268" y="308" font-family="monospace" font-size="12.5" fill="#8f442d">+ fulfillment_channel</text>
-  <text x="268" y="330" font-family="monospace" font-size="12.5" fill="#145349">sat_order_erp_ext_v2</text>
-  <text x="268" y="350" font-family="monospace" font-size="12" fill="#57554f">(companion_epoch = 2)</text>
+  <line x1="708" y1="222" x2="730" y2="222" stroke="#8f442d" stroke-width="2" marker-end="url(#c3-arr)" />
 
-  <rect x="484" y="242" width="212" height="140" rx="12" fill="#f5f0e8" stroke="#1b5e2d" stroke-width="1.6"/>
-  <text x="498" y="266" font-family="system-ui, -apple-system, sans-serif" font-size="14" font-weight="700" fill="#1b5e2d">6. Gate V5 &amp; SQL</text>
-  <text x="498" y="290" font-family="monospace" font-size="12.5" fill="#1b5e2d">EVO-01..08: 0 breaks</text>
-  <text x="498" y="310" font-family="system-ui, -apple-system, sans-serif" font-size="13" fill="#141413">0 ALTER TABLE locks</text>
-  <text x="498" y="328" font-family="system-ui, -apple-system, sans-serif" font-size="13" fill="#141413">0 Wave-1 re-hashes</text>
-  <text x="498" y="352" font-family="monospace" font-size="12" fill="#57554f">DuckDB / Snowflake / dbt</text>
+  <!-- Box 3: Horizon Pass 2 + Steward Decision -->
+  <rect x="734" y="112" width="344" height="222" rx="8" fill="#fff8ee" stroke="#e8a55a" stroke-width="1.6" stroke-dasharray="5,3" />
+  <text x="746" y="132" fill="#8a5112" font-family="'JetBrains Mono', monospace" font-size="11" font-weight="700">3. Horizon Pass 2 &amp; Steward Hold</text>
+  <text x="746" y="152" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5">Post-steer readiness review</text>
+  <text x="746" y="170" fill="#8a5112" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5" font-weight="700">Future Grain: Split shipments M:N?</text>
+  <text x="746" y="194" fill="#1b5e2d" font-family="'JetBrains Mono', monospace" font-size="10" font-weight="700">• accept (PROCEED):</text>
+  <text x="746" y="210" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="10">  Lock certified 1:N Wave-1 baseline</text>
+  <text x="746" y="232" fill="#8f442d" font-family="'JetBrains Mono', monospace" font-size="10" font-weight="700">• steer (REMODEL):</text>
+  <text x="746" y="248" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="10">  Record horizon decision &amp; re-enter</text>
+  <text x="746" y="263" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="10">  synthesis loop for M:N link grain</text>
+  <text x="746" y="285" fill="#145349" font-family="'JetBrains Mono', monospace" font-size="10" font-weight="700">• revert (ROLLBACK):</text>
+  <text x="746" y="301" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="10">  Zero-LLM restore of pre-steer snapshot</text>
+  <text x="746" y="320" fill="#57554f" font-family="'DM Sans', system-ui, sans-serif" font-size="9.5">Accept advances cleanly to SQL emission</text>
 
-  <line x1="236" y1="312" x2="251" y2="312" stroke="#8f442d" stroke-width="2" marker-end="url(#p3-arr)"/>
-  <line x1="466" y1="312" x2="481" y2="312" stroke="#145349" stroke-width="2" marker-end="url(#p3-arr-teal)"/>
+  <!-- BOTTOM LANE: Wave-1 Seal -> Wave 2 -> Evolution Audit -->
+  <rect x="24" y="366" width="1072" height="240" rx="12" fill="#f5f0e8" stroke="#1b5e2d" stroke-width="1.5" />
+  <text x="42" y="390" fill="#1b5e2d" font-family="'JetBrains Mono', monospace" font-size="11.5" font-weight="700">BOTTOM LANE · WAVE-1 EVOLUTION LOCKS, ADDITIVE EXTENSION &amp; EVOLUTION AUDIT</text>
+
+  <!-- Box 4: Wave 1 Seal -->
+  <rect x="40" y="406" width="318" height="184" rx="8" fill="#181715" />
+  <text x="54" y="428" fill="#5db8a6" font-family="'JetBrains Mono', monospace" font-size="11" font-weight="700">4. Wave-1 Evolution Lock</text>
+  <text x="54" y="450" fill="#faf9f5" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5">Seals deployed Wave-1 contracts:</text>
+  <text x="54" y="470" fill="#faf9f5" font-family="'JetBrains Mono', monospace" font-size="10">• Hub business keys (customer, order...)</text>
+  <text x="54" y="487" fill="#faf9f5" font-family="'JetBrains Mono', monospace" font-size="10">• Link participant structures</text>
+  <text x="54" y="504" fill="#faf9f5" font-family="'JetBrains Mono', monospace" font-size="10">• Satellite hash-diff column lists</text>
+  <text x="54" y="521" fill="#faf9f5" font-family="'JetBrains Mono', monospace" font-size="10">• Satellite companion epochs (v1)</text>
+  <text x="54" y="544" fill="#5db872" font-family="'JetBrains Mono', monospace" font-size="10">Lowers SQL / dbt across 11 Targets</text>
+  <text x="54" y="568" fill="#a09d96" font-family="'DM Sans', system-ui, sans-serif" font-size="10">Pure AST emission (zero LLM text gen)</text>
+
+  <line x1="358" y1="498" x2="382" y2="498" stroke="#8f442d" stroke-width="2" marker-end="url(#c3-arr)" />
+
+  <!-- Box 5: Wave 2 Drift + Extension -->
+  <rect x="386" y="406" width="340" height="184" rx="8" fill="#ffffff" stroke="#cc785c" stroke-width="1.5" />
+  <text x="400" y="428" fill="#8f442d" font-family="'JetBrains Mono', monospace" font-size="11" font-weight="700">5. Wave-2 Drift + Extension Satellite</text>
+  <text x="400" y="448" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="10">erp_orders adds: fulfillment_channel</text>
+  <text x="400" y="468" fill="#145349" font-family="'JetBrains Mono', monospace" font-size="10" font-weight="700">Isolates drift in companion Satellite:</text>
+  <text x="400" y="485" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="10">  sat_name         = "sat_order_erp_ext_v2"</text>
+  <text x="400" y="501" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="10">  extends          = "sat_order_erp"</text>
+  <text x="400" y="517" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="10">  companion_epoch  = 2</text>
+  <text x="400" y="540" fill="#8f442d" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5" font-weight="600">Non-destructive Wave migration:</text>
+  <text x="400" y="556" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="10">• Bronze Zone: ALTER TABLE ADD COLUMN</text>
+  <text x="400" y="572" fill="#1b5e2d" font-family="'DM Sans', system-ui, sans-serif" font-size="10">• Raw Vault sat_order_erp: 0 mutations!</text>
+
+  <line x1="726" y1="498" x2="750" y2="498" stroke="#1b5e2d" stroke-width="2" marker-end="url(#c3-green)" />
+
+  <!-- Box 6: Evolution Invariants -->
+  <rect x="754" y="406" width="324" height="184" rx="8" fill="#eef8f1" stroke="#5db872" stroke-width="1.5" />
+  <text x="768" y="428" fill="#1b5e2d" font-family="'JetBrains Mono', monospace" font-size="11" font-weight="700">6. Additive Evolution Invariants</text>
+  <text x="768" y="448" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="9.5">• Zero-key &amp; ghost seed rows preserved</text>
+  <text x="768" y="464" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="9.5">• No raw historical vault deletes</text>
+  <text x="768" y="480" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="9.5">• Deployed Hub BKs &amp; Links immutable</text>
+  <text x="768" y="496" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="9.5">• Locked Satellite columns stay intact</text>
+  <text x="768" y="512" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="9.5">• New attrs enter additive EXT epochs</text>
+  <text x="768" y="528" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="9.5">• No destructive column type narrowing</text>
+  <text x="768" y="544" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="9.5">• No non-null reversal on existing cols</text>
+  <text x="768" y="570" fill="#57554f" font-family="'DM Sans', system-ui, sans-serif" font-size="9.5">Re-verified in DuckDB before deploy</text>
 </svg>

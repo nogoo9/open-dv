@@ -12,6 +12,7 @@
 - [`AGENTS.md`](../../AGENTS.md) · [`CLAUDE.md`](../../CLAUDE.md) · [`DESIGN.md`](../../DESIGN.md) - 15 DV 2.0 invariants, agent entrypoint, AA tokens.
 - Components: [`parsing`](../components/parsing/README.md) · [`grounding`](../components/grounding/README.md) · [`modeling`](../components/modeling/README.md) · [`project`](../components/project/README.md)
 - [`16-cli-reference.md`](../16-cli-reference.md) (100 subcommands / 14 entries) · [`29`](../29-discovery-grounding-and-evolution-scenarios.md)-[`32`](../32-v2-user-experience-and-scenario-guide.md) (V2 guides)
+- Research Notes: [Agentic Ontology Discovery & Verified DV 2.0](../research/agentic-ontology-dv2-research.md)
 
 ## 1B. Historical Feature Design Records
 

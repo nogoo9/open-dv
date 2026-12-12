@@ -1,0 +1,125 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="630" viewBox="0 0 1120 630" role="img" aria-labelledby="p2-proj-title p2-proj-desc">
+  <title id="p2-proj-title">Deterministic Projection from Calibrated Matches to Graph A and Onboarding Modes</title>
+  <desc id="p2-proj-desc">Four-step deterministic projection emitting Concepts, Attributes, Enumerations, and Relationships on Asset Management data, plus Domain Standard, Custom Glossary, and Cold-Start onboarding modes.</desc>
+  <defs>
+    <marker id="pj-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#145349" />
+    </marker>
+    <marker id="pj-warm" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#8f442d" />
+    </marker>
+  </defs>
+
+  <rect x="0" y="0" width="1120" height="630" rx="16" fill="#faf9f5" stroke="#e6dfd8" stroke-width="1.5" />
+  <rect x="24" y="20" width="104" height="24" rx="12" fill="#145349" />
+  <text x="76" y="36" text-anchor="middle" fill="#faf9f5" font-family="'JetBrains Mono', monospace" font-size="11" font-weight="700">PROJECTION</text>
+  <text x="140" y="38" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="18" font-weight="700">How Calibrated Grounding Projects into Graph A &amp; Onboarding Modes</text>
+  <text x="24" y="60" fill="#57554f" font-family="'DM Sans', system-ui, sans-serif" font-size="12.5">Deterministic 4-step projection turns calibrated column matches into Concepts, Attributes, Enums, and Links across 3 modes.</text>
+
+  <!-- Top Lane: 4-Step Deterministic Projection -->
+  <rect x="24" y="78" width="1072" height="278" rx="12" fill="#f5f0e8" stroke="#d5cdc2" stroke-width="1.2" />
+  <text x="42" y="102" fill="#145349" font-family="'JetBrains Mono', monospace" font-size="11.5" font-weight="700">TOP LANE · DETERMINISTIC SEMANTIC PROJECTION</text>
+
+  <!-- Step 1 -->
+  <rect x="40" y="116" width="234" height="224" rx="8" fill="#ffffff" stroke="#5db8a6" />
+  <text x="52" y="136" fill="#145349" font-family="'JetBrains Mono', monospace" font-size="11" font-weight="700">1. Column Triage Partition</text>
+  <text x="52" y="156" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="11">Partitions every column:</text>
+  <text x="52" y="176" fill="#1b5e2d" font-family="'JetBrains Mono', monospace" font-size="10">• Matched (cusip)</text>
+  <text x="52" y="193" fill="#8a5112" font-family="'JetBrains Mono', monospace" font-size="10">• Ambiguous (exchange)</text>
+  <text x="52" y="210" fill="#3d3d3a" font-family="'JetBrains Mono', monospace" font-size="10">• Unmatched (cik, scope1)</text>
+  <text x="52" y="227" fill="#57554f" font-family="'JetBrains Mono', monospace" font-size="10">• Surrogates / audit metadata</text>
+  <text x="52" y="248" fill="#8f442d" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5" font-weight="600">No declared PK? Raises Hold:</text>
+  <text x="52" y="264" fill="#8f442d" font-family="'JetBrains Mono', monospace" font-size="9.5">Confirm esg_proxy PK candidate</text>
+  <text x="52" y="286" fill="#145349" font-family="'JetBrains Mono', monospace" font-size="10" font-weight="700">Pre-Step-2: Lookup Extraction</text>
+  <text x="52" y="302" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="10">Small code lookup tables emit</text>
+  <text x="52" y="317" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="10">Enumerations immediately.</text>
+
+  <line x1="274" y1="226" x2="296" y2="226" stroke="#145349" stroke-width="2" marker-end="url(#pj-arr)" />
+
+  <!-- Step 2 -->
+  <rect x="300" y="116" width="244" height="224" rx="8" fill="#ffffff" stroke="#5db8a6" />
+  <text x="312" y="136" fill="#145349" font-family="'JetBrains Mono', monospace" font-size="11" font-weight="700">2. Table-Anchor Resolution</text>
+  <text x="312" y="156" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="11">Routes each table deterministically:</text>
+  <text x="312" y="176" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="10">• Multi-Active: FK + seq/code</text>
+  <text x="312" y="193" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="10">• Junction: &gt;=2 FKs, 0 BKs -&gt; Link</text>
+  <text x="312" y="210" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="10">• Role-playing: folds base Hub</text>
+  <text x="312" y="227" fill="#1b5e2d" font-family="'JetBrains Mono', monospace" font-size="10">• Entity: emits Concept +</text>
+  <text x="312" y="242" fill="#1b5e2d" font-family="'JetBrains Mono', monospace" font-size="10">  table bindings + mappings</text>
+  <text x="312" y="264" fill="#145349" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5" font-weight="700">Live IBOR + ESG Concepts:</text>
+  <text x="312" y="280" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="9.5">InstitutionalFilers, Issuers,</text>
+  <text x="312" y="295" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="9.5">Security, AmEsgStewardshipProxy</text>
+  <text x="312" y="314" fill="#8f442d" font-family="'DM Sans', system-ui, sans-serif" font-size="10">Notice: 31-col ESG is still monolithic</text>
+  <text x="312" y="328" fill="#8f442d" font-family="'DM Sans', system-ui, sans-serif" font-size="10">(awaits Part 3 document split!)</text>
+
+  <line x1="544" y1="226" x2="566" y2="226" stroke="#145349" stroke-width="2" marker-end="url(#pj-arr)" />
+
+  <!-- Step 3 & 4 -->
+  <rect x="570" y="116" width="256" height="224" rx="8" fill="#ffffff" stroke="#e8a55a" />
+  <text x="582" y="136" fill="#8a5112" font-family="'JetBrains Mono', monospace" font-size="11" font-weight="700">3 &amp; 4. Column Projection Rules</text>
+  <text x="582" y="156" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="10">1. Composite FKs -&gt; Relationship</text>
+  <text x="582" y="173" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="10">2. Own BKs -&gt; Business Key +</text>
+  <text x="582" y="190" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="10">   Key Authority + Collision Code</text>
+  <text x="582" y="207" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="10">   (or crosswalk if Hub locked)</text>
+  <text x="582" y="224" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="10">3. Enums -&gt; Enumeration + bind</text>
+  <text x="582" y="241" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="10">4. FKs / self-FK -&gt; Link / Hier</text>
+  <text x="582" y="258" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="10">5. Matched/local -&gt; Attributes (20)</text>
+  <text x="582" y="275" fill="#8a5112" font-family="'JetBrains Mono', monospace" font-size="10">6. Ambiguous -&gt; Tentative groups</text>
+  <text x="582" y="294" fill="#8c2323" font-family="'JetBrains Mono', monospace" font-size="10">7. Coalesce Governance Tags:</text>
+  <text x="582" y="310" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="10">(PII isolation, surrogates, CDKs)</text>
+  <text x="582" y="328" fill="#57554f" font-family="'JetBrains Mono', monospace" font-size="9.5">Staged cleanly for steward review</text>
+
+  <line x1="826" y1="226" x2="848" y2="226" stroke="#8f442d" stroke-width="2" marker-end="url(#pj-warm)" />
+
+  <!-- Output Summary -->
+  <rect x="852" y="116" width="228" height="224" rx="8" fill="#181715" />
+  <text x="866" y="138" fill="#cc785c" font-family="'JetBrains Mono', monospace" font-size="11" font-weight="700">LIVE IBOR + ESG OUTPUT</text>
+  <text x="866" y="160" fill="#faf9f5" font-family="'JetBrains Mono', monospace" font-size="10.5">Suggested Deltas (56):</text>
+  <text x="866" y="180" fill="#5db8a6" font-family="'JetBrains Mono', monospace" font-size="10">  Concepts:                4</text>
+  <text x="866" y="196" fill="#5db8a6" font-family="'JetBrains Mono', monospace" font-size="10">  Attributes:             20</text>
+  <text x="866" y="212" fill="#5db8a6" font-family="'JetBrains Mono', monospace" font-size="10">  Table Bindings:         16</text>
+  <text x="866" y="228" fill="#5db8a6" font-family="'JetBrains Mono', monospace" font-size="10">  Key Authorities:         4</text>
+  <text x="866" y="244" fill="#5db8a6" font-family="'JetBrains Mono', monospace" font-size="10">  Key Patterns:            4</text>
+  <text x="866" y="260" fill="#5db8a6" font-family="'JetBrains Mono', monospace" font-size="10">  Relationships:           2</text>
+  <text x="866" y="276" fill="#5db8a6" font-family="'JetBrains Mono', monospace" font-size="10">  Governance Tags:         2</text>
+  <text x="866" y="298" fill="#e8a55a" font-family="'JetBrains Mono', monospace" font-size="10">Tentative Groups:       18</text>
+  <text x="866" y="314" fill="#e8a55a" font-family="'JetBrains Mono', monospace" font-size="10">Clarification Holds:     4</text>
+  <text x="866" y="330" fill="#a09d96" font-family="'DM Sans', system-ui, sans-serif" font-size="9.5">Ready for Steward + Part 3 docs</text>
+
+  <!-- Bottom Lane: Three Domain Modes -->
+  <rect x="24" y="372" width="1072" height="234" rx="12" fill="#f5f0e8" stroke="#d5cdc2" stroke-width="1.2" />
+  <text x="42" y="396" fill="#8f442d" font-family="'JetBrains Mono', monospace" font-size="11.5" font-weight="700">BOTTOM LANE · HOW THE THREE ONBOARDING MODES SOURCE VOCABULARY BEFORE PROJECTION</text>
+
+  <!-- Mode 1: fibo -->
+  <rect x="40" y="410" width="320" height="182" rx="8" fill="#eef8f1" stroke="#5db872" stroke-width="1.5" />
+  <text x="54" y="432" fill="#1b5e2d" font-family="'JetBrains Mono', monospace" font-size="12" font-weight="700">Domain Standard ("fibo")</text>
+  <text x="54" y="452" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="11">Uses offline FIBO standard taxonomy</text>
+  <text x="54" y="468" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="11">(2,240 classes, 767 props, 942 indivs)</text>
+  <text x="54" y="486" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="11">or layers a pinned project glossary above.</text>
+  <text x="54" y="510" fill="#1b5e2d" font-family="'JetBrains Mono', monospace" font-size="10">• Falls back to draft glossary ONLY if</text>
+  <text x="54" y="526" fill="#1b5e2d" font-family="'JetBrains Mono', monospace" font-size="10">  &lt; 10% of tables match baseline pack.</text>
+  <text x="54" y="548" fill="#57554f" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5">Best for capital markets, banking, SEC 13F</text>
+  <text x="54" y="566" fill="#145349" font-family="'JetBrains Mono', monospace" font-size="10">Produces reference-verified receipts</text>
+
+  <!-- Mode 2: glossary -->
+  <rect x="378" y="410" width="320" height="182" rx="8" fill="#ffffff" stroke="#e8a55a" stroke-width="1.5" />
+  <text x="392" y="432" fill="#8a5112" font-family="'JetBrains Mono', monospace" font-size="12" font-weight="700">Custom Glossary ("glossary")</text>
+  <text x="392" y="452" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="11">Uses project YAML glossary ONLY</text>
+  <text x="392" y="468" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="11">(zero implicit fallback to industry</text>
+  <text x="392" y="484" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="11">standards beneath the organization pack).</text>
+  <text x="392" y="508" fill="#8a5112" font-family="'JetBrains Mono', monospace" font-size="10">• Validates ReDoS-safe regexes &amp; refs</text>
+  <text x="392" y="524" fill="#8a5112" font-family="'JetBrains Mono', monospace" font-size="10">• Matches custom allowed codes &amp; rules</text>
+  <text x="392" y="548" fill="#57554f" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5">Best for teams with HL7/FHIR or org YAML</text>
+  <text x="392" y="566" fill="#8a5112" font-family="'JetBrains Mono', monospace" font-size="10">Fails closed cleanly if unpinned</text>
+
+  <!-- Mode 3: arbitrary -->
+  <rect x="716" y="410" width="364" height="182" rx="8" fill="#fdf4f0" stroke="#cc785c" stroke-width="1.5" />
+  <text x="730" y="432" fill="#8f442d" font-family="'JetBrains Mono', monospace" font-size="12" font-weight="700">Cold Start ("arbitrary")</text>
+  <text x="730" y="452" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="10.5" font-weight="700">Phase A (Tool-Free Draft):</text>
+  <text x="730" y="468" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5">  Synthesizes a compact candidate YAML glossary</text>
+  <text x="730" y="484" fill="#8c2323" font-family="'JetBrains Mono', monospace" font-size="10">  Quarantined as draft -&gt; 0 certified receipts!</text>
+  <text x="730" y="504" fill="#8f442d" font-family="'JetBrains Mono', monospace" font-size="10.5" font-weight="700">Steward Hold &amp; Digest Pin:</text>
+  <text x="730" y="520" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5">  Human reviews and pins versioned revision v0001</text>
+  <text x="730" y="540" fill="#1b5e2d" font-family="'JetBrains Mono', monospace" font-size="10.5" font-weight="700">Phase B (Deterministic Resume):</text>
+  <text x="730" y="556" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5">  Grounds legacy EHR tables cleanly on pinned pack</text>
+  <text x="730" y="574" fill="#57554f" font-family="'DM Sans', system-ui, sans-serif" font-size="10">Deterministic sharding scales wide multi-table feeds</text>
+</svg>

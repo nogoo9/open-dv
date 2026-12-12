@@ -1,0 +1,124 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="630" viewBox="0 0 1120 630" role="img" aria-labelledby="p4-cas-title p4-cas-desc">
+  <title id="p4-cas-title">100% Column Accountability, Atomic CAS Commit, Compact Handoff, and Wave-2 Evolution</title>
+  <desc id="p4-cas-desc">Commit gates enforcing 100% column accountability, scoped typed deltas under optimistic CAS locking, compact modeling context handoff, and Wave-2 EU custody additive evolution.</desc>
+  <defs>
+    <marker id="c4-green" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#1b5e2d" />
+    </marker>
+    <marker id="c4-teal" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#145349" />
+    </marker>
+  </defs>
+
+  <rect x="0" y="0" width="1120" height="630" rx="16" fill="#faf9f5" stroke="#e6dfd8" stroke-width="1.5" />
+  <rect x="24" y="20" width="94" height="24" rx="12" fill="#1b5e2d" />
+  <text x="71" y="36" text-anchor="middle" fill="#faf9f5" font-family="'JetBrains Mono', monospace" font-size="11" font-weight="700">COMMIT-&gt;W2</text>
+  <text x="130" y="38" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="18" font-weight="700">Atomic CAS Commit, Compact Handoff &amp; Wave-2 Evolution</text>
+  <text x="24" y="60" fill="#57554f" font-family="'DM Sans', system-ui, sans-serif" font-size="12.5">Account for 100% of columns, strip bulky prose quotes at modeling handoff, and evolve Wave 2 additively behind evolution locks.</text>
+
+  <!-- Column 1: Accountability + Typed Ops + CAS -->
+  <rect x="24" y="80" width="352" height="526" rx="12" fill="#f5f0e8" stroke="#5db872" stroke-width="1.5" />
+  <circle cx="46" cy="104" r="12" fill="#1b5e2d" />
+  <text x="46" y="108" text-anchor="middle" fill="#faf9f5" font-family="'JetBrains Mono', monospace" font-size="11" font-weight="700">1</text>
+  <text x="66" y="108" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="12.5" font-weight="700">ACCOUNTABILITY &amp; CAS COMMIT</text>
+
+  <rect x="38" y="124" width="324" height="148" rx="8" fill="#ffffff" stroke="#5db872" />
+  <text x="50" y="144" fill="#1b5e2d" font-family="'JetBrains Mono', monospace" font-size="11" font-weight="700">100% Column Accountability Gate</text>
+  <text x="50" y="164" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5">Every profiled column must be EITHER:</text>
+  <text x="50" y="182" fill="#145349" font-family="'JetBrains Mono', monospace" font-size="10">• Bound to a Concept, Attribute,</text>
+  <text x="50" y="197" fill="#145349" font-family="'JetBrains Mono', monospace" font-size="10">  Relationship, or Enumeration, OR</text>
+  <text x="50" y="215" fill="#8f442d" font-family="'JetBrains Mono', monospace" font-size="10">• Signed Exclusion Record:</text>
+  <text x="50" y="231" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="10">  surrogate / system_audit / user</text>
+  <text x="50" y="247" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="10">  with rationale confirmed by human</text>
+  <text x="50" y="264" fill="#8c2323" font-family="'JetBrains Mono', monospace" font-size="9.5">Silent omissions hard-blocked at commit</text>
+
+  <rect x="38" y="284" width="324" height="158" rx="8" fill="#eef8f1" stroke="#5db872" />
+  <text x="50" y="304" fill="#1b5e2d" font-family="'JetBrains Mono', monospace" font-size="11" font-weight="700">Permission-Scoped Delta Families</text>
+  <text x="50" y="324" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="10">• Agent-Safe Additive Ops:       16</text>
+  <text x="50" y="341" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="10">• Human-Only Breaking Ops:       19</text>
+  <text x="50" y="358" fill="#8a5112" font-family="'JetBrains Mono', monospace" font-size="10">  (1 conditional shared op for</text>
+  <text x="50" y="373" fill="#8a5112" font-family="'JetBrains Mono', monospace" font-size="9.5">   non-breaking relationship notes)</text>
+  <text x="50" y="391" fill="#145349" font-family="'JetBrains Mono', monospace" font-size="10">• Server-Only Rescoring Op:       1</text>
+  <text x="50" y="407" fill="#57554f" font-family="'JetBrains Mono', monospace" font-size="9.5">  (re-calibrating mappings safely)</text>
+  <text x="50" y="429" fill="#1b5e2d" font-family="'JetBrains Mono', monospace" font-size="10" font-weight="700">Explicit least-privilege vocabulary</text>
+
+  <rect x="38" y="454" width="324" height="138" rx="8" fill="#ffffff" stroke="#d5cdc2" />
+  <text x="50" y="474" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="11" font-weight="700">Optimistic CAS &amp; SemVer</text>
+  <text x="50" y="494" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="10">Commit sends base revision ID</text>
+  <text x="50" y="510" fill="#8c2323" font-family="'JetBrains Mono', monospace" font-size="10">Stale writer -&gt; 409 Conflict</text>
+  <text x="50" y="530" fill="#145349" font-family="'JetBrains Mono', monospace" font-size="10">Canonical JCS SHA-256 sealed</text>
+  <text x="50" y="550" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="10">SemVer: MAJOR (delete/rename/BK),</text>
+  <text x="50" y="566" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="10">MINOR (new entities), PATCH (notes)</text>
+  <text x="50" y="582" fill="#57554f" font-family="'JetBrains Mono', monospace" font-size="9.5">Requires standard or empirical proof</text>
+
+  <line x1="376" y1="335" x2="400" y2="335" stroke="#1b5e2d" stroke-width="2" marker-end="url(#c4-green)" />
+
+  <!-- Column 2: Compact Serializer -->
+  <rect x="404" y="80" width="346" height="526" rx="12" fill="#f5f0e8" stroke="#5db8a6" stroke-width="1.5" />
+  <circle cx="426" cy="104" r="12" fill="#145349" />
+  <text x="426" y="108" text-anchor="middle" fill="#faf9f5" font-family="'JetBrains Mono', monospace" font-size="11" font-weight="700">2</text>
+  <text x="446" y="108" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="12.5" font-weight="700">COMPACT CONTEXT HANDOFF</text>
+
+  <rect x="418" y="124" width="318" height="232" rx="8" fill="#eef8f5" stroke="#5db8a6" />
+  <text x="430" y="144" fill="#145349" font-family="'JetBrains Mono', monospace" font-size="11" font-weight="700">KEPT FOR MODEL SYNTHESIS</text>
+  <text x="430" y="164" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="10">• Shard scope: active tables +</text>
+  <text x="430" y="179" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="10">  1-hop neighbor concepts</text>
+  <text x="430" y="197" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="10">• Key authority tiers &amp; collision codes</text>
+  <text x="430" y="213" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="10">• Physical table &amp; BK column bindings</text>
+  <text x="430" y="229" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="10">• Governance tags &amp; constraints</text>
+  <text x="430" y="245" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="10">• Key attributes (BK, PII, enum ref,</text>
+  <text x="430" y="260" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="10">  and documented semantics)</text>
+  <text x="430" y="278" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="10">• Token-budgeted descriptions (BKs first)</text>
+  <text x="430" y="294" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="10">• Relationships (roles, composite FKs)</text>
+  <text x="430" y="310" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="10">• Enumerations (bounded sample codes)</text>
+  <text x="430" y="336" fill="#57554f" font-family="'DM Sans', system-ui, sans-serif" font-size="10">Focused structural contract only</text>
+
+  <rect x="418" y="368" width="318" height="224" rx="8" fill="#fdf2f2" stroke="#c64545" />
+  <text x="430" y="388" fill="#8c2323" font-family="'JetBrains Mono', monospace" font-size="11" font-weight="700">STRIPPED AT BOUNDARY</text>
+  <text x="430" y="410" fill="#8c2323" font-family="'JetBrains Mono', monospace" font-size="10">✗ Raw PDF verbatim citation quotes</text>
+  <text x="430" y="428" fill="#8c2323" font-family="'JetBrains Mono', monospace" font-size="10">✗ External evidence payloads</text>
+  <text x="430" y="446" fill="#8c2323" font-family="'JetBrains Mono', monospace" font-size="10">✗ Standard taxonomy match receipts</text>
+  <text x="430" y="464" fill="#8c2323" font-family="'JetBrains Mono', monospace" font-size="10">✗ Internal hierarchy parent URIs</text>
+  <text x="430" y="482" fill="#8c2323" font-family="'JetBrains Mono', monospace" font-size="10">✗ Already-settled column exclusions</text>
+  <text x="430" y="502" fill="#8c2323" font-family="'JetBrains Mono', monospace" font-size="10">✗ Dialect SQL hints &amp; nullability flags</text>
+  <text x="430" y="530" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5">Keeps downstream modeling strictly focused</text>
+  <text x="430" y="546" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5">on structural Vault grain, BKs &amp; PII,</text>
+  <text x="430" y="562" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5">without burning tokens on policy prose.</text>
+  <text x="430" y="580" fill="#57554f" font-family="'JetBrains Mono', monospace" font-size="9.5">Full audit trail stays preserved in Graph A</text>
+
+  <line x1="750" y1="335" x2="774" y2="335" stroke="#145349" stroke-width="2" marker-end="url(#c4-teal)" />
+
+  <!-- Column 3: Wave-2 Evolution -->
+  <rect x="778" y="80" width="318" height="526" rx="12" fill="#f5f0e8" stroke="#181715" stroke-width="1.5" />
+  <circle cx="800" cy="104" r="12" fill="#cc785c" />
+  <text x="800" y="108" text-anchor="middle" fill="#faf9f5" font-family="'JetBrains Mono', monospace" font-size="11" font-weight="700">3</text>
+  <text x="820" y="108" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="12.5" font-weight="700">WAVE-2 ADDITIVE EVOLUTION</text>
+
+  <rect x="792" y="124" width="290" height="136" rx="8" fill="#ffffff" stroke="#cc785c" />
+  <text x="804" y="144" fill="#8f442d" font-family="'JetBrains Mono', monospace" font-size="10.5" font-weight="700">Wave 2 Input (EU Custody Feed)</text>
+  <text x="804" y="164" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="9.5">wave2_eu_custody_lei_and_drift.parquet</text>
+  <text x="804" y="182" fill="#145349" font-family="'JetBrains Mono', monospace" font-size="9.5">(240 rows, 7 cols):</text>
+  <text x="804" y="198" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="9.5">custody_acct_id, lei_code, isin,</text>
+  <text x="804" y="214" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="9.5">swift_bic, settlement_ccy (EUR/GBP),</text>
+  <text x="804" y="230" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="9.5">custodian_fee_bps, effective_dts</text>
+  <text x="804" y="249" fill="#57554f" font-family="'DM Sans', system-ui, sans-serif" font-size="9.5">Arrives after Wave 1 is SEALED</text>
+
+  <rect x="792" y="272" width="290" height="162" rx="8" fill="#181715" />
+  <text x="804" y="294" fill="#e8a55a" font-family="'JetBrains Mono', monospace" font-size="10.5" font-weight="700">Evolution Lock Enforcement</text>
+  <text x="804" y="314" fill="#faf9f5" font-family="'JetBrains Mono', monospace" font-size="9.5">Seals: Hub BKs, Links &amp; Sat digests</text>
+  <text x="804" y="334" fill="#faf9f5" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5">• Ontology Gate:</text>
+  <text x="804" y="350" fill="#c64545" font-family="'JetBrains Mono', monospace" font-size="9.5">  Blocks breaking BK rename, delete,</text>
+  <text x="804" y="365" fill="#c64545" font-family="'JetBrains Mono', monospace" font-size="9.5">  tier change, or PII downgrade</text>
+  <text x="804" y="386" fill="#faf9f5" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5">• Warehouse Evolution Audit:</text>
+  <text x="804" y="402" fill="#5db872" font-family="'JetBrains Mono', monospace" font-size="9.5">  Enforces additive-only extension</text>
+  <text x="804" y="418" fill="#5db872" font-family="'JetBrains Mono', monospace" font-size="9.5">  epochs and immutable Hub keys</text>
+
+  <rect x="792" y="446" width="290" height="146" rx="8" fill="#eef8f1" stroke="#5db872" />
+  <text x="804" y="466" fill="#1b5e2d" font-family="'JetBrains Mono', monospace" font-size="10.5" font-weight="700">Resulting Wave-2 DV 2.0 Output</text>
+  <text x="804" y="486" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="10">• hub_issuer &amp; hub_security stay intact</text>
+  <text x="804" y="504" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="10">• New attrs -&gt; sat_*_ext_v2</text>
+  <text x="804" y="522" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="10">• Cross-tier lei_code / isin keys -&gt;</text>
+  <text x="804" y="538" fill="#1b5e2d" font-family="'JetBrains Mono', monospace" font-size="10">  Same-As crosswalk Links (sal_*)</text>
+  <text x="804" y="558" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="10">• swift_bic / ccy -&gt; Zone-0 ref enums</text>
+  <text x="804" y="578" fill="#57554f" font-family="'DM Sans', system-ui, sans-serif" font-size="9.5">Zero Wave-1 historical re-hashing!</text>
+</svg>

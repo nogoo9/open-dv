@@ -1,53 +1,111 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="720" height="405" viewBox="0 0 720 405" role="img" aria-labelledby="p2-title p2-desc">
-  <title id="p2-title">Part 2 Symbolic Firewall: L1 Codemods, V6b Policy, and Two-Track DuckDB Proofs</title>
-  <desc id="p2-desc">Diagram showing L1 3-pass fixpoint codemods and V6b anti-pattern rules feeding two parallel in-memory DuckDB V6 proof tracks: schema_proof for BRK-02b partial-NULL edges and real_data_proof for DV-DYN-004 grain detection and partial-sample RI gating.</desc>
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="630" viewBox="0 0 1120 630" role="img" aria-labelledby="m2-v6-title m2-v6-desc">
+  <title id="m2-v6-title">Policy-Driven Anti-Pattern Audit and Two-Track In-Memory DuckDB Proofs</title>
+  <desc id="m2-v6-desc">Left panel shows anti-pattern policy modes and read/insert AST checks; right panels show isolated Track 1 synthetic edge proofs (including optional Link probes) and Track 2 real-data execution proofs (catching SHP-901 grain collision and guarding partial samples).</desc>
   <defs>
-    <marker id="p2-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-      <path d="M 1 1 L 9 5 L 1 9 z" fill="#8f442d"/>
+    <marker id="v6-green" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#1b5e2d" />
     </marker>
-    <marker id="p2-arr-green" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-      <path d="M 1 1 L 9 5 L 1 9 z" fill="#1b5e2d"/>
+    <marker id="v6-red" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#8c2323" />
     </marker>
   </defs>
-  <rect width="720" height="405" rx="16" fill="#faf9f5" stroke="#d8d1c5" stroke-width="1.5"/>
-  <text x="28" y="34" font-family="system-ui, -apple-system, sans-serif" font-size="16" font-weight="700" fill="#141413">Part 2 · Deterministic L1 Fixpoint, V6b Policy &amp; Two-Track DuckDB V6</text>
-  <text x="28" y="54" font-family="system-ui, -apple-system, sans-serif" font-size="13" fill="#57554f">Structural fixes run deterministically before :memory: DuckDB executes dynamic invariants</text>
 
-  <!-- Left: L1 + V6b -->
-  <rect x="24" y="76" width="246" height="304" rx="12" fill="#f5f0e8" stroke="#8f442d" stroke-width="1.6"/>
-  <text x="38" y="102" font-family="system-ui, -apple-system, sans-serif" font-size="15" font-weight="700" fill="#8f442d">L1 3-Pass Fixpoint</text>
-  <text x="38" y="124" font-family="monospace" font-size="11.5" fill="#141413">A.9a -&gt; A.4 -&gt; A.2 -&gt; A.3 -&gt; A.1</text>
-  <line x1="38" y1="138" x2="256" y2="138" stroke="#d8d1c5" stroke-width="1"/>
-  <text x="38" y="160" font-family="system-ui, -apple-system, sans-serif" font-size="13" font-weight="600" fill="#141413">Alg A.1: PII + YAGNI</text>
-  <text x="38" y="178" font-family="monospace" font-size="11.5" fill="#57554f">email -&gt; sat_*_pii (&lt;10 stay)</text>
-  <text x="38" y="202" font-family="system-ui, -apple-system, sans-serif" font-size="13" font-weight="600" fill="#141413">Alg A.2: Enum Demotion</text>
-  <text x="38" y="220" font-family="monospace" font-size="11.5" fill="#57554f">hub_order_status -&gt; Z0 ref_*</text>
-  <text x="38" y="244" font-family="system-ui, -apple-system, sans-serif" font-size="13" font-weight="600" fill="#141413">Alg A.3: Effectivity Sat</text>
-  <text x="38" y="262" font-family="monospace" font-size="11.5" fill="#57554f">turnover 0.12 -&gt; Z2 esat_*</text>
-  <text x="38" y="286" font-family="system-ui, -apple-system, sans-serif" font-size="13" font-weight="600" fill="#141413">Alg A.4 + BRK-02b</text>
-  <text x="38" y="304" font-family="monospace" font-size="11.5" fill="#57554f">BKCC GLOBAL/WMS; SHP-902 -2</text>
-  <line x1="38" y1="318" x2="256" y2="318" stroke="#d8d1c5" stroke-width="1"/>
-  <text x="38" y="340" font-family="system-ui, -apple-system, sans-serif" font-size="13" font-weight="700" fill="#145349">V6b Balanced vs Strict</text>
-  <text x="38" y="360" font-family="monospace" font-size="11.5" fill="#57554f">DV-AP-003/004/008/009/011/012</text>
+  <rect x="0" y="0" width="1120" height="630" rx="16" fill="#faf9f5" stroke="#e6dfd8" stroke-width="1.5" />
+  <rect x="24" y="20" width="110" height="24" rx="12" fill="#181715" />
+  <text x="79" y="36" text-anchor="middle" fill="#faf9f5" font-family="'JetBrains Mono', monospace" font-size="11" font-weight="700">AUDIT &amp; PROOF</text>
+  <text x="146" y="38" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="18" font-weight="700">Anti-Pattern Auditing, AST Gate &amp; Two-Track In-Memory Proofs</text>
+  <text x="24" y="60" fill="#57554f" font-family="'DM Sans', system-ui, sans-serif" font-size="12.5">Two isolated DuckDB sandboxes test synthetic edge traps first, then tokenized real retail rows.</text>
+
+  <!-- Left Panel: Anti-Pattern Audit + AST Gate -->
+  <rect x="24" y="80" width="388" height="526" rx="12" fill="#f5f0e8" stroke="#cc785c" stroke-width="1.5" />
+  <text x="42" y="104" fill="#8f442d" font-family="'JetBrains Mono', monospace" font-size="11.5" font-weight="700">1. ANTI-PATTERN AUDIT &amp; SQL AST GATE</text>
+
+  <rect x="40" y="120" width="356" height="148" rx="8" fill="#ffffff" stroke="#cc785c" />
+  <text x="52" y="140" fill="#8f442d" font-family="'JetBrains Mono', monospace" font-size="11" font-weight="700">Policy Modes: balanced vs. strict</text>
+  <text x="52" y="160" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5">Audits 5 ontology rules + 12 Data Vault invariants</text>
+  <text x="52" y="175" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5">(static topology rules + dynamic reload churn)</text>
+  <text x="52" y="196" fill="#145349" font-family="'JetBrains Mono', monospace" font-size="10" font-weight="700">balanced (default):</text>
+  <text x="52" y="212" fill="#3d3d3a" font-family="'JetBrains Mono', monospace" font-size="9.5">  Hard-blocks 5 core safety rules; advisories review</text>
+  <text x="52" y="232" fill="#8c2323" font-family="'JetBrains Mono', monospace" font-size="10" font-weight="700">strict (zero exemptions):</text>
+  <text x="52" y="248" fill="#8c2323" font-family="'JetBrains Mono', monospace" font-size="9.5">  Blocks ALL unwaived rules with higher critic bar</text>
+
+  <rect x="40" y="280" width="356" height="172" rx="8" fill="#ffffff" stroke="#e8a55a" />
+  <text x="52" y="300" fill="#8a5112" font-family="'JetBrains Mono', monospace" font-size="11" font-weight="700">Key Rules on Online-Retail</text>
+  <text x="52" y="320" fill="#1b5e2d" font-family="'JetBrains Mono', monospace" font-size="10" font-weight="700">• Surrogate vs. Scoped BK Hygiene:</text>
+  <text x="52" y="336" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="10">  crm_customers.id dropped; SHP-901 (WMS) valid.</text>
+  <text x="52" y="356" fill="#1b5e2d" font-family="'JetBrains Mono', monospace" font-size="10" font-weight="700">• Canonical Hash-Diff Ordering:</text>
+  <text x="52" y="372" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="10">  Sorted payload cols; excludes load_dts &amp; keys</text>
+  <text x="52" y="392" fill="#8a5112" font-family="'JetBrains Mono', monospace" font-size="10" font-weight="700">• Spurious Reload Churn (&gt; 95%):</text>
+  <text x="52" y="408" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="10">  Guards against technical timestamps/etags;</text>
+  <text x="52" y="423" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="10">  keeps signup_channel clean inside CRM Sat</text>
+  <text x="52" y="442" fill="#145349" font-family="'JetBrains Mono', monospace" font-size="9.5">• Multi-Sat fan-out cleared via auto pit_customer</text>
+
+  <rect x="40" y="464" width="356" height="126" rx="8" fill="#181715" />
+  <text x="52" y="486" fill="#5db8a6" font-family="'JetBrains Mono', monospace" font-size="10.5" font-weight="700">Hermetic Sandbox &amp; SQL AST Safety</text>
+  <text x="52" y="506" fill="#faf9f5" font-family="'JetBrains Mono', monospace" font-size="10">Strictly in-memory (no network / disk writes)</text>
+  <text x="52" y="522" fill="#faf9f5" font-family="'JetBrains Mono', monospace" font-size="10">Locked runtime configuration &amp; bounded memory</text>
+  <text x="52" y="538" fill="#faf9f5" font-family="'JetBrains Mono', monospace" font-size="10">Interruptible execution budget per track</text>
+  <text x="52" y="558" fill="#e8a55a" font-family="'DM Sans', system-ui, sans-serif" font-size="10">AST gate verifies zero UPDATE/DELETE/DROP/SELECT *</text>
+  <text x="52" y="574" fill="#e8a55a" font-family="'DM Sans', system-ui, sans-serif" font-size="10">before Track 1 or Track 2 executes SQL.</text>
+
+  <line x1="412" y1="210" x2="438" y2="210" stroke="#1b5e2d" stroke-width="2" marker-end="url(#v6-green)" />
+  <line x1="412" y1="440" x2="438" y2="440" stroke="#8c2323" stroke-width="2" marker-end="url(#v6-red)" />
 
   <!-- Right Top: Track 1 -->
-  <rect x="296" y="76" width="400" height="142" rx="12" fill="#f5f0e8" stroke="#1b5e2d" stroke-width="1.6"/>
-  <text x="312" y="102" font-family="system-ui, -apple-system, sans-serif" font-size="15" font-weight="700" fill="#1b5e2d">Track 1 · schema_proof (:memory: DuckDB)</text>
-  <text x="312" y="126" font-family="system-ui, -apple-system, sans-serif" font-size="13" fill="#141413">Runs 15 adversarial DV-DYN probes on synthetic edge batches</text>
-  <text x="312" y="150" font-family="monospace" font-size="11.5" fill="#145349">BRK-02b probe: NULL carrier_code -&gt; '-2:^^||-2:^^'</text>
-  <text x="312" y="172" font-family="monospace" font-size="11.5" fill="#141413">hk_carrier = 0xff..ff  |  hk_shipment_carrier != 0</text>
-  <text x="312" y="196" font-family="system-ui, -apple-system, sans-serif" font-size="13" font-weight="600" fill="#1b5e2d">Result: PASS (nullable Link leg verified before real rows)</text>
+  <rect x="442" y="80" width="654" height="252" rx="12" fill="#eef8f1" stroke="#5db872" stroke-width="1.6" />
+  <rect x="458" y="94" width="84" height="22" rx="11" fill="#1b5e2d" />
+  <text x="500" y="109" text-anchor="middle" fill="#faf9f5" font-family="'JetBrains Mono', monospace" font-size="10.5" font-weight="700">PASS</text>
+  <text x="554" y="110" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="14" font-weight="700">Track 1 · Synthetic Edge Proofs (4 Batches · 15 Dynamic Invariants)</text>
+
+  <rect x="458" y="128" width="302" height="190" rx="8" fill="#ffffff" stroke="#5db872" />
+  <text x="470" y="148" fill="#1b5e2d" font-family="'JetBrains Mono', monospace" font-size="10.5" font-weight="700">Four Deterministic Test Batches</text>
+  <text x="470" y="168" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5">B1: Schema DDL + masked PII de-collision +</text>
+  <text x="470" y="183" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5">    synthetic optional-NULL Link edges + DML</text>
+  <text x="470" y="202" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5">B2: Reload DML idempotency (0 dupes)</text>
+  <text x="470" y="221" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5">B3: Delimiter/UTF-8 parity + dynamic reload</text>
+  <text x="470" y="236" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5">    churn detection (&lt; 95% insert growth)</text>
+  <text x="470" y="255" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5">B4: +31d bitemporal restatements &amp; PIT</text>
+  <text x="470" y="270" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5">    timeline consistency checks</text>
+  <text x="470" y="296" fill="#57554f" font-family="'DM Sans', system-ui, sans-serif" font-size="9.5">Adversarial synthetic probes before real data</text>
+
+  <rect x="772" y="128" width="308" height="190" rx="8" fill="#181715" />
+  <text x="784" y="148" fill="#5db872" font-family="'JetBrains Mono', monospace" font-size="10.5" font-weight="700">Dual Zero Key Probe Query</text>
+  <text x="784" y="172" fill="#faf9f5" font-family="'JetBrains Mono', monospace" font-size="10">SELECT COUNT(*) FROM lnk_shipment_carrier</text>
+  <text x="784" y="190" fill="#faf9f5" font-family="'JetBrains Mono', monospace" font-size="10">WHERE hk_shipment_carrier &lt;&gt;</text>
+  <text x="784" y="206" fill="#5db8a6" font-family="'JetBrains Mono', monospace" font-size="10">      UNHEX(REPEAT('00', 32))</text>
+  <text x="784" y="224" fill="#faf9f5" font-family="'JetBrains Mono', monospace" font-size="10">  AND hk_shipment_carrier &lt;&gt;</text>
+  <text x="784" y="240" fill="#5db8a6" font-family="'JetBrains Mono', monospace" font-size="10">      UNHEX(REPEAT('ff', 32))</text>
+  <text x="784" y="258" fill="#faf9f5" font-family="'JetBrains Mono', monospace" font-size="10">  AND hk_carrier =</text>
+  <text x="784" y="274" fill="#e8a55a" font-family="'JetBrains Mono', monospace" font-size="10">      UNHEX(REPEAT('ff', 32));</text>
+  <text x="784" y="300" fill="#5db872" font-family="'JetBrains Mono', monospace" font-size="10">Asserts COUNT(*) &gt;= 1 (PASS!)</text>
 
   <!-- Right Bottom: Track 2 -->
-  <rect x="296" y="236" width="400" height="144" rx="12" fill="#f5f0e8" stroke="#8c2323" stroke-width="1.6"/>
-  <text x="312" y="262" font-family="system-ui, -apple-system, sans-serif" font-size="15" font-weight="700" fill="#8c2323">Track 2 · real_data_proof (&lt;PII:16hex&gt; -&gt; Scalars)</text>
-  <text x="312" y="286" font-family="monospace" font-size="11.5" fill="#8c2323">Attempt 1 FAIL [DV-DYN-004]: sat_shipment_wms</text>
-  <text x="312" y="306" font-family="system-ui, -apple-system, sans-serif" font-size="13" fill="#141413">SHP-901: 2 hash_diffs share (hk_shipment, load_dts)</text>
-  <line x1="312" y1="320" x2="680" y2="320" stroke="#d8d1c5" stroke-width="1"/>
-  <text x="312" y="342" font-family="monospace" font-size="11.5" fill="#1b5e2d">DV-DYN-007: 5 complete edges OK (SHP-902 -2 key)</text>
-  <text x="312" y="362" font-family="monospace" font-size="11.5" fill="#8a5112">Mixed-sample catalog -&gt; SKIPPED_PARTIAL_SAMPLE on crm</text>
+  <rect x="442" y="346" width="654" height="260" rx="12" fill="#fdf2f2" stroke="#c64545" stroke-width="1.6" />
+  <rect x="458" y="360" width="124" height="22" rx="11" fill="#8c2323" />
+  <text x="520" y="375" text-anchor="middle" fill="#faf9f5" font-family="'JetBrains Mono', monospace" font-size="10.5" font-weight="700">ATTEMPT 1 FAIL</text>
+  <text x="594" y="376" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="14" font-weight="700">Track 2 · Real-Data Execution Proof (Tokenized PII)</text>
 
-  <!-- Branch Arrows -->
-  <line x1="270" y1="160" x2="293" y2="148" stroke="#1b5e2d" stroke-width="2" marker-end="url(#p2-arr-green)"/>
-  <line x1="270" y1="280" x2="293" y2="300" stroke="#8f442d" stroke-width="2" marker-end="url(#p2-arr)"/>
+  <rect x="458" y="394" width="320" height="198" rx="8" fill="#ffffff" stroke="#c64545" />
+  <text x="470" y="414" fill="#8c2323" font-family="'JetBrains Mono', monospace" font-size="10.5" font-weight="700">Satellite Grain Collision Caught!</text>
+  <text x="470" y="434" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5">SHP-901 arrives twice in 1 batch:</text>
+  <text x="470" y="452" fill="#3d3d3a" font-family="'JetBrains Mono', monospace" font-size="9.5">  2026-12-01T09:00Z -&gt; TRK-10A</text>
+  <text x="470" y="468" fill="#3d3d3a" font-family="'JetBrains Mono', monospace" font-size="9.5">  2026-12-02T14:30Z -&gt; TRK-99Z</text>
+  <text x="470" y="488" fill="#8c2323" font-family="'JetBrains Mono', monospace" font-size="9.5">GROUP BY (hk_shipment, load_dts)</text>
+  <text x="470" y="504" fill="#8c2323" font-family="'JetBrains Mono', monospace" font-size="9.5">HAVING COUNT(DISTINCT hash_diff) = 2 &gt; 1</text>
+  <text x="470" y="526" fill="#145349" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5" font-weight="700">Automated Remediation Counterexample:</text>
+  <text x="470" y="544" fill="#145349" font-family="'DM Sans', system-ui, sans-serif" font-size="10">Ranks bitemporal updated_at FIRST</text>
+  <text x="470" y="560" fill="#145349" font-family="'DM Sans', system-ui, sans-serif" font-size="10">before Multi-Active child sequences</text>
+  <text x="470" y="580" fill="#8f442d" font-family="'JetBrains Mono', monospace" font-size="9.5">-&gt; Emits fix hint for Attempt 2</text>
+
+  <rect x="790" y="394" width="290" height="198" rx="8" fill="#ffffff" stroke="#5db8a6" />
+  <text x="802" y="414" fill="#145349" font-family="'JetBrains Mono', monospace" font-size="10.5" font-weight="700">Partial-Sample Referential Guard</text>
+  <text x="802" y="434" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5">6 total Link-&gt;Hub RI edges:</text>
+  <text x="802" y="454" fill="#1b5e2d" font-family="'JetBrains Mono', monospace" font-size="9.5">✓ 5 complete edges VERIFIED</text>
+  <text x="802" y="470" fill="#57554f" font-family="'DM Sans', system-ui, sans-serif" font-size="10">  (incl. SHP-902 -2 key edge!)</text>
+  <text x="802" y="492" fill="#8a5112" font-family="'JetBrains Mono', monospace" font-size="9.5">⚠ 1 edge SKIPPED_PARTIAL_SAMPLE:</text>
+  <text x="802" y="508" fill="#8a5112" font-family="'JetBrains Mono', monospace" font-size="9.5">  lnk_order_customer -&gt; hub_customer</text>
+  <text x="802" y="528" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="10">crm_customers is partial sample;</text>
+  <text x="802" y="544" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="10">prevents false orphan-FK alarms!</text>
+  <text x="802" y="568" fill="#145349" font-family="'JetBrains Mono', monospace" font-size="9.5">PII tokens project into type-valid</text>
+  <text x="802" y="582" fill="#145349" font-family="'JetBrains Mono', monospace" font-size="9.5">local DuckDB scalars safely</text>
 </svg>

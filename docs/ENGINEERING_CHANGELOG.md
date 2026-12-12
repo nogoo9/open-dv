@@ -2,6 +2,19 @@
 
 Non-product engineering milestones for `open-dv` (`apps/opendv-website/`, `tests/`, `docs/`, `.agents/`, and CI/CD workflows). Product and runtime code changes live in [`CHANGELOG.md`](../CHANGELOG.md).
 
+## [v2.1.1] - 2026-12-12
+
+### Release Parity & Security Posture
+- Bumped synchronized platform version to `2.1.1` across `pyproject.toml`, `src/opendv/__init__.py`, `web/package.json`, `uv.lock`, `schemas/v2/`, [`docs/16-cli-reference.md`](16-cli-reference.md), [`docs/ARCHITECTURE.md`](ARCHITECTURE.md), [`README.md`](../README.md), [`AGENTS.md`](../AGENTS.md), [`CLAUDE.md`](../CLAUDE.md), `web/e2e/uat_89.pw.ts`, and [`CHANGELOG.md`](../CHANGELOG.md).
+- Added root [`SECURITY.md`](../SECURITY.md) (vulnerability disclosure policy, credit policy, and `gh attestation verify` / `SHA256SUMS.txt` / PyPI PEP 740 release verification), [`CONTRIBUTING.md`](../CONTRIBUTING.md) (automated test policy and **Code Review Standards**), [`GOVERNANCE.md`](../GOVERNANCE.md), [`CODE_OF_CONDUCT.md`](../CODE_OF_CONDUCT.md), [`ROADMAP.md`](../ROADMAP.md), [`docs/SECURITY_ASSURANCE.md`](SECURITY_ASSURANCE.md), `.github/ISSUE_TEMPLATE/{bug_report,feature_request}.md`, SHA-pinned [`.github/workflows/scorecard.yml`](../.github/workflows/scorecard.yml) (`ossf/scorecard-action` `v2.6.0` covered by [`tests/architecture/test_ci_and_wheel_packaging.py`](../tests/architecture/test_ci_and_wheel_packaging.py)), and PyPI (`open-dv-py`), OpenSSF Scorecard, OpenSSF Best Practices (`#18040`), and Semgrep SAST shields in [`README.md`](../README.md).
+
+### Website (`apps/opendv-website/`)
+- Refactored the 4-part Ontology and 3-part Agentic Modeling deep-dive series into conceptual narratives with bottom implementation footnotes and 15 cleaned `1120x630` SVG diagrams.
+- Added a dedicated `Releases` section (`data-blog-section="releases"`) on `/blog/`, standardized release posts into Keep-a-Changelog engineering format (`v2.1.1`, `v2.1.0`, `v2.0.0`), and updated HomePage `#whats-new` to highlight `v2.1.1`.
+
+### Research & Architecture Notes
+- Added [`docs/research/agentic-ontology-dv2-research.md`](research/agentic-ontology-dv2-research.md) (indexed in [`docs/designs/SITEMAP.md`](designs/SITEMAP.md)) capturing remaining Phases 1–3 research after resolving Phase-0 soundness fixes.
+
 ## [v2.1.0 Final] - 2026-12-11
 
 ### Release Parity, Glossary & Workbench (`/guide`)

@@ -1,11 +1,15 @@
-# `open-dv` — Data Vault 2.0 Modeller, Prover & Multi-Dialect Compiler (`2.1.0`)
+# `open-dv` — Data Vault 2.0 Modeller, Prover & Multi-Dialect Compiler (`2.1.1`)
 
+[![PyPI version](https://img.shields.io/pypi/v/open-dv-py.svg?color=2d7a4f&label=PyPI%20open-dv-py)](https://pypi.org/project/open-dv-py/)
+[![OpenSSF Scorecard](https://api.securityscorecards.dev/projects/github.com/nogoo9/open-dv/badge)](https://scorecard.dev/viewer/?uri=github.com/nogoo9/open-dv)
+[![OpenSSF Best Practices](https://www.bestpractices.dev/projects/18040/badge)](https://www.bestpractices.dev/projects/18040)
+[![Semgrep SAST](https://img.shields.io/github/actions/workflow/status/nogoo9/open-dv/ci.yml?branch=main&label=Semgrep%20SAST&logo=semgrep&logoColor=white)](https://github.com/nogoo9/open-dv/actions/workflows/ci.yml)
 [![Website: opendv.nogoo9.xyz](https://img.shields.io/badge/Website-opendv.nogoo9.xyz-141413.svg)](https://opendv.nogoo9.xyz/)
 [![Architecture: Zero Unverified LLM SQL](https://img.shields.io/badge/Architecture-Zero%20Unverified%20LLM%20SQL-cc785c.svg)](docs/designs/v2-clean-sheet-architecture.md)
 [![Data Vault: 2.0 Verified](https://img.shields.io/badge/Data%20Vault-2.0%205--Zone%20(Z0--Z4)-181715.svg)](docs/DV2_AGENT_REFERENCE_GUIDE.md)
 [![Storage Targets: 11 Emitters](https://img.shields.io/badge/Emitters-11%20Targets-2d7a4f.svg)](src/opendv/storage/)
 
-> **Website & Resources:** [Interactive Overview](https://opendv.nogoo9.xyz/) · [7 Live Workbench Video Tutorials](https://opendv.nogoo9.xyz/tutorials/) · [Engineering Blog](https://opendv.nogoo9.xyz/blog/) · [Technical Whitepaper](https://opendv.nogoo9.xyz/blog/technical-whitepaper/) · [Meet the Collective](https://opendv.nogoo9.xyz/about/) · [Changelog](CHANGELOG.md)
+> **Website & Resources:** [Interactive Overview](https://opendv.nogoo9.xyz/) · [7 Live Workbench Video Tutorials](https://opendv.nogoo9.xyz/tutorials/) · [Engineering Blog](https://opendv.nogoo9.xyz/blog/) · [Technical Whitepaper](https://opendv.nogoo9.xyz/blog/technical-whitepaper/) · [Contributing](CONTRIBUTING.md) · [Security Policy](SECURITY.md) · [Changelog](CHANGELOG.md)
 
 **`open-dv`** is a local-first **4-Stage Data Vault 2.0 Workbench & Compiler**. Ingest CSV, Parquet, Excel, SQL databases, and PDF/Word documents, reconcile business concepts with **100% column accountability**, and prove deterministic Data Vault 2.0 SQL (**Hubs**, **Links**, **Satellites**, **PITs**, **Bridges**, and **Reference Tables**) across **11 warehouse targets** inside in-memory DuckDB.
 
@@ -225,7 +229,7 @@ All targets are compiled from verified `VaultSchemaIR v2.0` ASTs under [`src/ope
 - **DV 2.0 Rules & Theory:** [`docs/DV2_AGENT_REFERENCE_GUIDE.md`](docs/DV2_AGENT_REFERENCE_GUIDE.md) · [`docs/00`](docs/00-mission-vision-and-functional-requirements.md) · [`01`](docs/01-core-modelling-spec.md) · [`02`](docs/02-schema-stability-and-evolution.md) · [`04`](docs/04-unstructured-and-multimodal-dv2.md) · [`05`](docs/05-elm-calculus-and-reference-algorithms.md) · [`14`](docs/14-end-to-end-consistency-and-scenarios-audit.md) · [`24`](docs/24-ontology-studio-engineering-learnings.md)
 - **External & Repo Agent Skills:** [`.agents/skills/data-vault-2-modeling/`](.agents/skills/data-vault-2-modeling/SKILL.md) · [`.agents/skills/opendv-grounding/`](.agents/skills/opendv-grounding/SKILL.md) · [`.agents/skills/opendv-modeling/`](.agents/skills/opendv-modeling/SKILL.md) · [`.agents/skills/opendv-parsing/`](.agents/skills/opendv-parsing/SKILL.md) · [`.agents/skills/opendv-website-regen/`](.agents/skills/opendv-website-regen/SKILL.md)
 - **Team & Collective:** [opendv.nogoo9.xyz/about/](https://opendv.nogoo9.xyz/about/) (13 cats, 2 humans, plus Claude, Gemini & Google Antigravity)
-- **Core Directories:** [`src/opendv/`](src/opendv/) (5-layer Python package), [`web/`](web/) (React 19 Workbench), [`schemas/v2/`](schemas/v2/) (OpenAPI/CLI/error contracts), and [`docs/archive/`](docs/archive/README.md) (archived V1 docs & mockups).
+- **Governance, Security & Core Directories:** [`CONTRIBUTING.md`](CONTRIBUTING.md) · [`GOVERNANCE.md`](GOVERNANCE.md) · [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md) · [`ROADMAP.md`](ROADMAP.md) · [`SECURITY.md`](SECURITY.md) · [`docs/SECURITY_ASSURANCE.md`](docs/SECURITY_ASSURANCE.md) · [`LICENSE`](LICENSE) · [`src/opendv/`](src/opendv/) (5-layer Python package), [`web/`](web/) (React 19 Workbench), [`schemas/v2/`](schemas/v2/) (OpenAPI/CLI/error contracts), and [`docs/archive/`](docs/archive/README.md) (archived V1 docs & mockups).
 
 ---
 

@@ -103,13 +103,13 @@ export const PRIMARY_NAV_LINKS: readonly NavLinkSpec[] = [
 
 export const WHATS_NEW_CARDS: readonly WhatsNewCard[] = [
 	{
-		id: "whats-new-v2-1-0",
-		badge: "v2.1.0 Release",
-		title: "What's New in v2.1.0",
+		id: "whats-new-v2-1-1",
+		badge: "v2.1.1 Release",
+		title: "What's New in v2.1.1",
 		summary:
-			"#269 document enrichment & Checks 1–5, offline /guide?tab=glossary + TermHint tooltips, Stage 1–3 governance, and bundled skills.",
-		href: "/blog/v2-1-0-release/",
-		ctaLabel: "Read Release Notes →",
+			"Cold-start glossary isolation, full Critic IR visibility, composite-BK sharded merge + frozen hub guards, post-steer V7 ratchet, and OpenSSF Scorecard hardening.",
+		href: "/blog/v2-1-1-release/",
+		ctaLabel: "Read Changelog →",
 	},
 	{
 		id: "current-architecture",

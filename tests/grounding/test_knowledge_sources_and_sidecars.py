@@ -2104,10 +2104,22 @@ def test_pinned_glossary_precedence_and_project_glossary_fallback(tmp_path: Path
     svc = _make_service(tmp_path)
     svc.init_project(ProjectInitReq(project_id="prec-p", domain_namespace="ops", domain_mode="arbitrary"))
 
-    # Without any glossary in arbitrary mode -> empty GlossaryKnowledgeSource, never FIBO.
+    # Without any glossary in arbitrary/glossary mode -> empty GlossaryKnowledgeSource, never FIBO or SaaS example.
     empty_ref = build_reference_knowledge_source(svc.project_service, "prec-p")
     assert isinstance(empty_ref, GlossaryKnowledgeSource)
+    assert empty_ref.glossary_labels == frozenset()
+    assert empty_ref.recall_by_text("subscription", top_k=10) == []
+    assert empty_ref.recall_by_text("customer", top_k=10) == []
+    assert empty_ref.get_item("urn:opendv:glossary:customer") is None
     _assert_no_fibo_leakage(empty_ref)
+
+    svc.init_project(ProjectInitReq(project_id="prec-gloss", domain_namespace="ops", domain_mode="glossary"))
+    empty_gloss_ref = build_reference_knowledge_source(svc.project_service, "prec-gloss")
+    assert isinstance(empty_gloss_ref, GlossaryKnowledgeSource)
+    assert empty_gloss_ref.glossary_labels == frozenset()
+    assert empty_gloss_ref.recall_by_text("subscription", top_k=10) == []
+    assert empty_gloss_ref.get_item("urn:opendv:glossary:customer") is None
+    _assert_no_fibo_leakage(empty_gloss_ref)
 
     # Set project_glossary -> fallback resolves it.
     svc.update_project_settings(

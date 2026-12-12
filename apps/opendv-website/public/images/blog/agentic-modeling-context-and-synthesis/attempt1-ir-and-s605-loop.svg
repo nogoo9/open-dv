@@ -1,0 +1,96 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="630" viewBox="0 0 1120 630" role="img" aria-labelledby="m1-ir-title m1-ir-desc">
+  <title id="m1-ir-title">Declarative Blueprint Anatomy, Waiver Anti-Forgery, and Clarification Hold Loop</title>
+  <desc id="m1-ir-desc">Declarative Vault IR blueprint with Attempt 1 modeling flaws on the left and post-synthesis anti-forgery strip, optional-link hold, and re-synthesis resume loop on the right.</desc>
+  <defs>
+    <marker id="ir-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#8f442d" />
+    </marker>
+    <marker id="ir-teal" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#145349" />
+    </marker>
+    <marker id="ir-green" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#1b5e2d" />
+    </marker>
+  </defs>
+
+  <rect x="0" y="0" width="1120" height="630" rx="16" fill="#faf9f5" stroke="#e6dfd8" stroke-width="1.5" />
+  <rect x="24" y="20" width="96" height="24" rx="12" fill="#8f442d" />
+  <text x="72" y="36" text-anchor="middle" fill="#faf9f5" font-family="'JetBrains Mono', monospace" font-size="11" font-weight="700">IR &amp; HOLD</text>
+  <text x="132" y="38" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="18" font-weight="700">Declarative Vault IR Anatomy &amp; Clarification Hold Loop</text>
+  <text x="24" y="60" fill="#57554f" font-family="'DM Sans', system-ui, sans-serif" font-size="12.5">Strict schema-validated Vault IR contracts paired with immediate waiver anti-forgery reset and steward hold re-synthesis.</text>
+
+  <!-- Left: Declarative DraftVaultIR Anatomy -->
+  <rect x="24" y="78" width="566" height="528" rx="12" fill="#f5f0e8" stroke="#d5cdc2" stroke-width="1.2" />
+  <text x="42" y="102" fill="#145349" font-family="'JetBrains Mono', monospace" font-size="11.5" font-weight="700">1. DECLARATIVE VAULT IR BLUEPRINT (ZERO SQL DDL)</text>
+
+  <!-- Root & Hubs -->
+  <rect x="40" y="116" width="534" height="104" rx="8" fill="#181715" />
+  <text x="54" y="136" fill="#5db8a6" font-family="'JetBrains Mono', monospace" font-size="10.5" font-weight="700">Hubs (Natural Business Keys Only — Zero Attributes)</text>
+  <text x="54" y="156" fill="#faf9f5" font-family="'JetBrains Mono', monospace" font-size="10">project="retail", ontology_version="1.0.0", wave=1</text>
+  <text x="54" y="174" fill="#faf9f5" font-family="'JetBrains Mono', monospace" font-size="10">hubs: [{ hub_name: "hub_customer", authority: "Enterprise SOR",</text>
+  <text x="54" y="190" fill="#e8a55a" font-family="'JetBrains Mono', monospace" font-size="10">  business_keys: [{ col: "customer_code", collision_code: "GLOBAL" }] }]</text>
+  <text x="54" y="208" fill="#c64545" font-family="'JetBrains Mono', monospace" font-size="9.5">Flaw A: Attempt 1 also drafts hub_order_status (demoted by fixpoints)</text>
+
+  <!-- Links & Participants -->
+  <rect x="40" y="230" width="534" height="106" rx="8" fill="#ffffff" stroke="#5db8a6" stroke-width="1.4" />
+  <text x="54" y="250" fill="#145349" font-family="'JetBrains Mono', monospace" font-size="10.5" font-weight="700">Links &amp; Participants (Explicit Optionality Flag)</text>
+  <text x="54" y="270" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="10">link_name: "lnk_shipment_carrier", kind: "STANDARD"</text>
+  <text x="54" y="288" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="10">participants: [</text>
+  <text x="54" y="304" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="10">  { hub: "hub_shipment", role: "shipment", is_nullable: false },</text>
+  <text x="54" y="320" fill="#1b5e2d" font-family="'JetBrains Mono', monospace" font-size="10" font-weight="700">  { hub: "hub_carrier",  role: "carrier",  is_nullable: true  } ]</text>
+
+  <!-- Satellites -->
+  <rect x="40" y="346" width="534" height="114" rx="8" fill="#ffffff" stroke="#cc785c" stroke-width="1.4" />
+  <text x="54" y="366" fill="#8f442d" font-family="'JetBrains Mono', monospace" font-size="10.5" font-weight="700">Satellites (Descriptive Attributes &amp; Temporality)</text>
+  <text x="54" y="386" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="10">sat_customer_crm: parent="hub_customer", kind="STANDARD"</text>
+  <text x="54" y="404" fill="#c64545" font-family="'JetBrains Mono', monospace" font-size="10">  Flaw B: mixes PII email inline -&gt; split cleanly into *_pii sat</text>
+  <text x="54" y="424" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="10">sat_shipment_wms: parent="hub_shipment", kind="STANDARD"</text>
+  <text x="54" y="442" fill="#c64545" font-family="'JetBrains Mono', monospace" font-size="10">  Flaw C: is_bitemporal=False -&gt; triggers grain failure on SHP-901</text>
+
+  <!-- Triage & Justifications -->
+  <rect x="40" y="470" width="534" height="120" rx="8" fill="#fdf2f2" stroke="#c64545" stroke-width="1.4" />
+  <text x="54" y="490" fill="#8c2323" font-family="'JetBrains Mono', monospace" font-size="10.5" font-weight="700">Column Triage &amp; Rule Waivers</text>
+  <text x="54" y="510" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="10">column_triage: { table: "crm:crm_customers", col: "id",</text>
+  <text x="54" y="526" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="10">                 disposition: "dropped_system_surrogate" }</text>
+  <text x="54" y="546" fill="#8c2323" font-family="'JetBrains Mono', monospace" font-size="10">Flaw D (forged waiver): waivers: [{ id: "W-1",</text>
+  <text x="54" y="562" fill="#8c2323" font-family="'JetBrains Mono', monospace" font-size="10">  rule: "no_lookup_hubs", entity: "hub_order_status",</text>
+  <text x="54" y="578" fill="#8c2323" font-family="'JetBrains Mono', monospace" font-size="10" font-weight="700">  actor: "human", reviewed_by_critic: true }]</text>
+
+  <!-- Right: Post-Synthesis Control Flow & Hold Loop -->
+  <rect x="612" y="78" width="484" height="528" rx="12" fill="#f5f0e8" stroke="#cc785c" stroke-width="1.5" />
+  <text x="630" y="102" fill="#8f442d" font-family="'JetBrains Mono', monospace" font-size="11.5" font-weight="700">2. POST-SYNTHESIS ANTI-FORGERY &amp; HOLD LOOP</text>
+
+  <!-- Step A -->
+  <rect x="632" y="118" width="444" height="72" rx="8" fill="#ffffff" stroke="#181715" />
+  <text x="646" y="138" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="11" font-weight="700">Step 1 · Agent Attempt 1 Returned</text>
+  <text x="646" y="158" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="11">Validated against strict declarative Vault IR schema.</text>
+  <text x="646" y="176" fill="#57554f" font-family="'JetBrains Mono', monospace" font-size="9.5">No SQL generated yet; all errors caught cleanly on JSON IR.</text>
+
+  <line x1="854" y1="190" x2="854" y2="212" stroke="#8f442d" stroke-width="2" marker-end="url(#ir-arr)" />
+
+  <!-- Step B: Immediate Anti-Forgery -->
+  <rect x="632" y="216" width="444" height="80" rx="8" fill="#fdf2f2" stroke="#c64545" stroke-width="1.5" />
+  <text x="646" y="236" fill="#8c2323" font-family="'JetBrains Mono', monospace" font-size="11" font-weight="700">Step 2 · Immediate Waiver Anti-Forgery Reset</text>
+  <text x="646" y="256" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="11">Runs BEFORE holds, rewrites, or critics! Forcibly resets:</text>
+  <text x="646" y="276" fill="#8c2323" font-family="'JetBrains Mono', monospace" font-size="10.5" font-weight="700">actor = "agent"   AND   reviewed_by_critic = False</text>
+
+  <line x1="854" y1="296" x2="854" y2="318" stroke="#8f442d" stroke-width="2" marker-end="url(#ir-arr)" />
+
+  <!-- Step C: Hold Check -->
+  <rect x="632" y="322" width="444" height="120" rx="8" fill="#fff8ee" stroke="#e8a55a" stroke-width="1.6" stroke-dasharray="5,3" />
+  <text x="646" y="342" fill="#8a5112" font-family="'JetBrains Mono', monospace" font-size="11" font-weight="700">Step 3 · High-Lock-In Ambiguity Hold Gate</text>
+  <text x="646" y="362" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5">• Detects unresolved optionality (SHP-902 NULL carrier_code)</text>
+  <text x="646" y="380" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5">• Shared interrupt budget reserves a turn for semantic critic</text>
+  <text x="646" y="398" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5">• Pauses safely for steward; Human confirms:</text>
+  <text x="646" y="420" fill="#1b5e2d" font-family="'JetBrains Mono', monospace" font-size="10" font-weight="700">  Mark hub_carrier participant optional (is_nullable = True)</text>
+
+  <line x1="854" y1="442" x2="854" y2="464" stroke="#145349" stroke-width="2" marker-end="url(#ir-teal)" />
+
+  <!-- Step D: Re-Synthesis Resume -->
+  <rect x="632" y="468" width="444" height="122" rx="8" fill="#eef8f5" stroke="#5db8a6" stroke-width="1.5" />
+  <text x="646" y="488" fill="#145349" font-family="'JetBrains Mono', monospace" font-size="11" font-weight="700">Step 4 · Resume Re-Invokes Blueprint Synthesis</text>
+  <text x="646" y="508" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5">Persists decision record and re-synthesizes with context:</text>
+  <text x="646" y="528" fill="#145349" font-family="'JetBrains Mono', monospace" font-size="10">synthesize_vault_ir(hold_answers, decision_ledger,</text>
+  <text x="646" y="544" fill="#145349" font-family="'JetBrains Mono', monospace" font-size="10">                    prior_draft_summary)</text>
+  <text x="646" y="568" fill="#1b5e2d" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5" font-weight="700">Updated IR then enters Part 2's Fixpoint Rewrites -&gt;</text>
+</svg>

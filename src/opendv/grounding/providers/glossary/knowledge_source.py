@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import re
 from collections import deque
 from collections.abc import Mapping, Sequence
@@ -32,6 +33,7 @@ from opendv.models.grounding import (
     OriginKind,
     SemanticContext,
 )
+from opendv.models.grounding_ext import GlossaryDocument
 from opendv.models.grounding_spi import (
     BackendReasoningResult,
     CalibrationParams,
@@ -114,6 +116,7 @@ class GlossaryKnowledgeSource:
         config_path: Path | str | None = None,
         approval_state: str | None = None,
         origin_kind: OriginKind | None = None,
+        _loaded: LoadedGlossary | None = None,
     ) -> None:
         derived_origin: OriginKind = "reference_standard"
         if approval_state is not None:
@@ -134,11 +137,19 @@ class GlossaryKnowledgeSource:
             )
         resolved_origin: OriginKind = origin_kind or derived_origin
 
-        loaded: LoadedGlossary = load_glossary(
-            glossary_path,
-            glossary_bytes=glossary_bytes,
-            glossary_text=glossary_text,
-        )
+        if _loaded is not None:
+            if any(x is not None for x in (glossary_path, glossary_bytes, glossary_text)):
+                raise OpenDVError(
+                    "Cannot use _loaded with glossary_path, glossary_bytes, or glossary_text.",
+                    error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
+                )
+            loaded = _loaded
+        else:
+            loaded = load_glossary(
+                glossary_path,
+                glossary_bytes=glossary_bytes,
+                glossary_text=glossary_text,
+            )
         self._loaded = loaded
         self._source_id = source_id
         self._version = version
@@ -231,6 +242,29 @@ class GlossaryKnowledgeSource:
             sha256=self._loaded.sha256,
             anchor_entry_kinds=frozenset({"glossary_term"}) if self._has_anchors else frozenset(),
             origin_kind=self._origin_kind,
+        )
+
+    @classmethod
+    def empty(
+        cls,
+        *,
+        source_id: str = "glossary",
+        version: str = "1.0.0",
+        approval_state: str = "approved",
+        origin_kind: OriginKind | None = None,
+    ) -> GlossaryKnowledgeSource:
+        """Return a zero-term GlossaryKnowledgeSource without loading the bundled example YAML."""
+        empty_loaded = LoadedGlossary(
+            document=GlossaryDocument.model_construct(version=1, terms={}),
+            sha256=hashlib.sha256(b"").hexdigest(),
+            compiled_patterns={},
+        )
+        return cls(
+            source_id=source_id,
+            version=version,
+            approval_state=approval_state,
+            origin_kind=origin_kind,
+            _loaded=empty_loaded,
         )
 
     @property

@@ -1069,3 +1069,92 @@ async def test_ontology_proposals_harvested_from_ship_vault_tool_events() -> Non
     assert res.ontology_proposals[0].proposal_id == "prop-w1-account-region"
     assert res.ontology_proposals[0].status == "PENDING_STEWARD"
     assert len(res.ontology_proposals[0].delta_ops) == 1
+
+
+@pytest.mark.asyncio
+async def test_v8_bucket_a_steer_reruns_v7_and_ratchets_on_semantic_regression() -> None:
+    prof = profile_source("trap_db", "duckdb", str(PUBLIC_AM / "ds_cegar_12trap.duckdb"))
+    profiles = [prof]
+    ont = _build_12trap_ontology()
+    prover = DuckDbProverAdapter()
+    mgr_id = next(t.table_id for t in prof.tables if t.table_name == "trap_manager_eff")
+    clean_draft = _build_12trap_draft(profiles, defective=False)
+    widen_op = BucketAOperatorCall(
+        operator="WIDEN_TYPE_TO_DECIMAL",
+        sat_name="sat_trade_nav",
+        source_column="nav_per_share",
+        params={"target_column": "nav_per_share", "precision": "28", "scale": "6"},
+    )
+
+    # 1. Passing post-steer V7 re-run updates DVModelingResult.v7_verdict
+    h_pass = _ModelingMockHarness(
+        DeterministicMockHarness(
+            scripts_by_agent={
+                "ship-vault": [clean_draft],
+                "dv-semantic-critic": [
+                    SemanticCriticVerdict(score=91),
+                    SemanticCriticVerdict(score=94),
+                ],
+                "dv-horizon-critic": [
+                    HorizonCriticVerdict(score=74, classification="NEEDS_STEER", bucket_a_ops=[widen_op]),
+                    HorizonCriticVerdict(score=92, classification="REASONABLY_STABLE"),
+                ],
+            }
+        )
+    )
+    res_pass = await model_vault(
+        DVModelingRequest(
+            run_id="run-v8-v7-pass",
+            project_id="proj_12trap",
+            ontology=ont,
+            profiles=profiles,
+            policy="balanced",
+            fk_turnover_by_table={mgr_id: {"portfolio_manager_id": 0.67}},
+            prover=prover,
+            harness=h_pass,
+        )
+    )
+    assert res_pass.status == "CERTIFIED"
+    assert res_pass.horizon_auto_steers_used == 1
+    assert len([r for r in h_pass.requests if r.agent_id == "dv-semantic-critic"]) == 2
+    assert res_pass.v7_verdict is not None and res_pass.v7_verdict.score == 94
+
+    # 2. Regressing post-steer V7 drops below v7_floor -> triggers hq-v8-regression ratchet
+    h_reg = _ModelingMockHarness(
+        DeterministicMockHarness(
+            scripts_by_agent={
+                "ship-vault": [clean_draft],
+                "dv-semantic-critic": [
+                    SemanticCriticVerdict(score=95),
+                    SemanticCriticVerdict(score=60),
+                ],
+                "dv-horizon-critic": [
+                    HorizonCriticVerdict(score=74, classification="NEEDS_STEER", bucket_a_ops=[widen_op]),
+                ],
+            }
+        )
+    )
+    res_reg = await model_vault(
+        DVModelingRequest(
+            run_id="run-v8-v7-reg",
+            project_id="proj_12trap",
+            ontology=ont,
+            profiles=profiles,
+            policy="balanced",
+            fk_turnover_by_table={mgr_id: {"portfolio_manager_id": 0.67}},
+            prover=prover,
+            harness=h_reg,
+        )
+    )
+    assert res_reg.status == "HOLD_CHECKPOINTED"
+    assert res_reg.horizon_auto_steers_used == 0
+    assert len([r for r in h_reg.requests if r.agent_id == "dv-semantic-critic"]) == 2
+    assert res_reg.checkpoint is not None
+    assert res_reg.checkpoint.pending_questions[0].question_id == "hq-v8-regression"
+    assert res_reg.checkpoint.resume_payload.get("v8_regression_ratchet") is True
+    assert res_reg.checkpoint.resume_payload.get("v8_v7_regression") is True
+    assert res_reg.v7_verdict is not None and res_reg.v7_verdict.score == 95
+    assert res_reg.certified_ir is not None
+    nav_sat = next(s for s in res_reg.certified_ir.satellites if s.sat_name == "sat_trade_nav")
+    nav_attr = next(a for a in nav_sat.attributes if a.name == "nav_per_share")
+    assert getattr(nav_attr.logical_type, "precision", None) != 28

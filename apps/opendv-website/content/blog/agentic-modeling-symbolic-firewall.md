@@ -1,48 +1,95 @@
-# Agentic Data Vault 2.0 Modeling (Part 2): Codemods, Anti-Patterns, and DuckDB Proofs
+# Agentic Data Vault 2.0 Modeling (Part 2): Fixpoint Rewrites, Anti-Patterns, and Proofs
 
-In [Part 1](/blog/agentic-modeling-context-and-synthesis/), `@ship-vault` produced Attempt 1 of our online-retail `DraftVaultIR` alongside two steward rulings (`S6-02` and `S6-05`). Notice that Attempt 1 still carried several classic mistakes: it lumped `email` into a general Customer Satellite, drifted into drafting `hub_order_status` as a Hub, omitted the effectivity satellite on our mutable carrier Link, left `sat_shipment_wms` non-bitemporal on a CDC feed, and even forged a `reviewed_by_v7: true` waiver.
+In [Part 1](/blog/agentic-modeling-context-and-synthesis/), declarative synthesis produced Attempt 1 alongside steward rulings (`is_nullable: true` on optional shipments). Yet Attempt 1 still carried structural mistakes: it kept sensitive `email` columns inside a standard Satellite, drafted `order_status` as a standalone Hub, omitted effectivity tracking on `lnk_shipment_carrier`, marked `sat_shipment_wms` non-bitemporal, and forged approval flags on a waiver.
 
-Instead of wasting LLM turns scolding the model for structural mistakes that code can solve deterministically, Open-DV pushes Attempt 1 through a **symbolic firewall** (`L1 -> V6b -> V6`): deterministic codemods fix structure automatically, anti-pattern governance evaluates policy rules, and an isolated `:memory:` DuckDB sandbox proves grain, hashing, and referential integrity against both synthetic traps and real rows.
+Rather than burning extra LLM turns lecturing a model over rules that deterministic algorithms can repair in milliseconds, the pipeline routes every draft through a **three-layer symbolic firewall**:
+1. **Fixpoint Graph Rewrites** — normalize PII, enumerations, collision codes, effectivity tracking, and Point-in-Time bridges deterministically until convergence.
+2. **Policy-Driven Anti-Pattern Audit** — enforce Data Vault structural rules consistently without prompt drift.
+3. **Two-Track Analytical Proofs** — verify synthetic edge-case safety *and* execute real profiled rows inside isolated in-memory DuckDB connections.
 
-![Part 2 symbolic firewall showing L1 3-pass fixpoint codemods and V6b policy feeding DuckDB Track 1 schema_proof and Track 2 real_data_proof](/images/blog/agentic-modeling-symbolic-firewall/two-track-duckdb-proof.svg "Part 2: L1 fixpoint codemods, V6b alignment, and two-track DuckDB verification")
+![Deterministic Fixpoint Rewrites and Dual Zero Key Integrity on Optional Shipments](/images/blog/agentic-modeling-symbolic-firewall/l1-fixpoint-before-after.svg "Part 2: Deterministic fixpoint rewrite cascade, auto-generated Customer PIT bridge, and Dual Zero Key hashing on unshipped optional links.")
 
-## 1. Deterministic `L1` 3-Pass Fixpoint Codemods
+## 1. Deterministic Fixpoint Structural Rewrites
 
-Before DuckDB ever runs, Open-DV executes a **3-pass deterministic fixpoint** over `DraftVaultIR` in fixed rule order (`Alg A.9a -> Alg A.4 -> Alg A.2 -> Alg A.3 -> Alg A.1`). Each codemod obeys strict algebraic rewrites—never LLM heuristics:
+Before any proof SQL executes, a **fixed-point rewrite pass** runs a fixed rule sequence repeatedly (up to convergence) until the normalized model's canonical digest stops changing [\[1\]](#note-1-fixpoint-codemod-cascade):
 
-| Algorithm | Attempt 1 Input | Deterministic `L1` Rewrite on Online-Retail | Why This Matters in DV 2.0 |
+| Rewrite Pass | Attempt-1 Input | Deterministic Transformation on Online-Retail | Conceptual Data Vault Rationale |
 | :--- | :--- | :--- | :--- |
-| **`Alg A.1`** *(PII Isolation + YAGNI Guard)* | `sat_customer_crm` holds `email`, `loyalty_tier`, `marketing_opt_in`, `signup_channel` (and ERP similarly mixes `email` with `credit_limit`) | Unconditionally extracts `email` into dedicated `sat_customer_crm_pii` and `sat_customer_erp_pii`. Meanwhile, its 3-part YAGNI cost guard (`>= 10` non-PII columns, `>= 100x` rate-of-change spread, and `>= 50 MiB/day` write amplification) keeps `loyalty_tier`, `marketing_opt_in`, and `signup_channel` together in `sat_customer_crm`. | Ensures zero PII enters `Z4` analytical marts without fragmenting tiny 3-column tables into write-amplifying micro-satellites. |
-| **`Alg A.2`** *(Enum Lookup Demotion)* | Drafted `hub_order_status` + `lnk_order_order_status` around 5 status codes | Demotes `hub_order_status` to a `Z0 ref_order_status` reference dictionary (`PENDING`..`CANCELLED`), dissolves `lnk_order_order_status`, and **retains natural `order_status` inside `sat_order_erp`'s `hash_diff`**. | Low-cardinality status dictionaries lack independent Hub lifecycles, and keeping `order_status` inside `sat_order_erp` preserves full historical order-state transitions. |
-| **`Alg A.3`** *(Mutable Link Effectivity)* | Bare `lnk_shipment_carrier` without timeline tracking | Detects `fk_turnover = 0.12 > 0.05` and `updated_at` on `wms_shipments`; attaches `Z2 esat_shipment_carrier_wms` (`driving_keys=["hk_shipment"]`, `applied_dts_col="updated_at"`, `is_bitemporal=True`) plus `Z3 business_vault.vw_esat_shipment_carrier_wms_intervals`. | End-dates `SHP-901 -> CAR-UPS` at `2026-12-02T14:30Z` when `CAR-FEDEX` supersedes it—using strictly `INSERT`-only rows and window-function interval derivation. |
-| **`Alg A.4` + `BRK-02b`** *(BKCC Normalization & Dual Zero Keys)* | Missing `carrier_code` ambiguity and BKCC edge normalization | Preserves explicit shared `bkcc="GLOBAL"` on both `crm` and `erp` bindings of `hub_customer` and `bkcc="WMS"` on `hub_shipment`. For `SHP-902` (`carrier_code IS NULL`), `BRK-02b` preserves the optional Link row using the **inapplicable `-2` Zero Key** (`0xff..ff`) rather than dropping `SHP-902` or zeroing `hk_shipment_carrier`. | Avoids breaking `hub_customer` passive integration (if `L1` fell back to per-source `'CRM'`/`'ERP'` collision codes, `CUST-1001` would split into two Hubs!). Distinguishes optional `-2` keys from unknown mandatory `-1` (`0x00..00`) keys and Satellite Ghost Records (`(0x00..00, 1900-01-01)` for PIT inner equi-joins)—see the [DV 2.0 Reference Guide](/blog/dv2-agent-reference-guide/) for exact byte-prefix rules. |
+| **1. Wave-Drift Guard** | Wave-1 baseline | No-op in Wave 1; in Wave 2, routes added attributes into companion extension Satellites rather than mutating deployed tables. | Prevents rewriting historical hash digests across schema evolutions. |
+| **2. Key Collision & Optionality** | `hub_customer` (`GLOBAL`), `SHP-902` (`carrier_code=NULL`) | Preserves explicit shared collision codes (`GLOBAL` / `WMS`) and keeps `hub_carrier` optional on `lnk_shipment_carrier`. | Avoids splitting `CUST-1001` across CRM/ERP and stops dropping unshipped orders. |
+| **3. Lookup Demotion** | `hub_order_status` + connecting Link | Demotes low-cardinality `order_status` into a Zone-0 reference table, removes the unnecessary Link, and restores natural `order_status` into Order details. | Eliminates write-hotspot Hub bottlenecks caused by tiny code domains. |
+| **4. Mutable Link Effectivity** | Bare `lnk_shipment_carrier` | Detects `12%` foreign-key churn (`SHP-901`: `CAR-UPS -> CAR-FEDEX`) + `updated_at`; attaches an Effectivity Satellite driven by shipment + interval views. | Tracks ownership changes strictly via append-only inserts instead of destructive updates. |
+| **5. PII Isolation & YAGNI Guard** | `email` inside `sat_customer_crm` / `erp` | Splits `email` into dedicated PII Satellites (`sat_customer_crm_pii`, `sat_customer_erp_pii`), while keeping tiny 3-column general Satellites unsplit. | Isolates GDPR/retention deletes without over-fragmenting narrow tables. |
 
-Notice an important detail on `BRK-02b`: because Open-DV's length-prefixed hash serializer (`Alg A.5`) feeds both the `BKCC` slot and the business-key slot into `SHA256`, `SHP-902`'s missing optional `carrier_code` encodes both slots uniformly as `'-2:^^||-2:^^'` (lowering to all-`0xFF` bytes for `hk_carrier`), while `hk_shipment_carrier` still hashes cleanly from `hk_shipment` plus that `-2` leg so `SHP-902` stays queryable in `lnk_shipment_carrier`.
+### The Dual Zero Key Pattern on Optional Shipments (`SHP-902`)
 
-After the 3-pass `L1` fixpoint completes, our certified Wave-1 retail topology contains:
-- **4 Hubs (`Z2` Raw Vault):** `hub_customer` (`bkcc="GLOBAL"`), `hub_order` (`bkcc="GLOBAL"`), `hub_shipment` (`bkcc="WMS"`), `hub_carrier` (`bkcc="GLOBAL"`).
-- **3 Links (`Z2` Raw Vault):** `lnk_order_customer`, `lnk_shipment_order`, `lnk_shipment_carrier` (optional nullable carrier leg).
-- **7 Satellites + 1 ESAT (`Z2` Raw Vault):** `sat_customer_crm`, `sat_customer_crm_pii`, `sat_customer_erp`, `sat_customer_erp_pii`, `sat_order_erp`, `sat_shipment_wms`, `sat_carrier_wms`, plus `esat_shipment_carrier_wms`.
-- **Reference, Business Vault & Delivery Views (`Z0`, `Z3`, `Z4`):** `Z0 ref_order_status`, `Z3 business_vault.vw_esat_shipment_carrier_wms_intervals`, `Z3 pit_customer` (or `DV-AP-012` multi-satellite advisory across Customer's 4 Satellites), and `Z4 information_mart.vw_customer_current`.
+Optional relationships (`wms_shipments` where `carrier_code IS NULL` on `SHP-902`) create a classic Data Vault paradox: using an `unknown (-1)` sentinel conflates **missing data errors** with **valid unshipped business states**, while using `NULL` breaks inner/equi-joins in SQL warehouses.
 
-## 2. Anti-Pattern Governance (`V6b`: `balanced` vs. `strict`)
+Open-DV resolves this with the **Dual Zero Key pattern** (`-1` for Missing/Unknown, `-2` for Optional/Inapplicable) [\[2\]](#note-2-dual-zero-key-and-pit-generation):
+1. **Parent Hub Foreign Key (`hk_carrier`):** When an optional participant key is `NULL`, the carrier Hub foreign key short-circuits deterministically directly to the all-`0xff` inapplicable sentinel—never inserting fake rows into `hub_carrier`.
+2. **Link Hash Key (`hk_shipment_carrier`):** The Link hash key still hashes the raw canonicalized `(collision_code, key)` tokens across every slot, encoding the missing optional carrier leg as explicit `-2` sentinel tokens:
 
-Once `L1` finishes rewriting structural fixes, Gate `V6b` audits the IR against Open-DV's ontology and Vault anti-pattern rules (see the full catalog in [Data Vault 2.0 Modeling Anti-Patterns and How Open-DV Enforces Them](/blog/data-vault-modeling-antipatterns/)). Two rules on our retail model illustrate why precise definitions matter:
+$$h_{\text{link}} = \operatorname{SHA256}\!\left(\text{"3:WMS||7:SHP-902||-2:\textasciicircum\textasciicircum||-2:\textasciicircum\textasciicircum"}\right)$$
 
-- **`DV-AP-003` (Surrogate Key vs. Local Scoped Business Key):** `crm_customers.id` (`INT` PK, `94%` auto-increment score) would violate `DV-AP-003` if used as `hub_customer`'s key because `customer_code` is a true natural key—so triaging `id` as `SYSTEM_SURROGATE_DROPPED` satisfies `DV-AP-003` cleanly. Conversely, `wms_shipments.shipment_id` (`SHP-901`, `bkcc="WMS"`) is a valid `TIER_3_LOCAL_SCOPED` operational key, **not** an auto-increment surrogate violation.
-- **`DV-COL-008` vs. `DV-AP-011` (Technical Column Exclusion vs. Payload Churn):** Static rule `DV-COL-008` keeps vault metadata (`load_dts`, `rec_src`, `hash_diff`) out of Satellite payloads, whereas dynamic rule `DV-AP-011` inspects batch data for un-excluded technical timestamps (`updated_at`, `modified_ts`) inside non-bitemporal Satellites that force false `hash_diff` versions when business columns haven't changed. Keeping `signup_channel` (a real business column) in `sat_customer_crm` avoids `DV-AP-011`, while `updated_at` on `wms_shipments` serves explicitly as the bitemporal timeline key rather than a plain payload attribute.
-- **Policy Modes (`balanced` vs. `strict`):** Under `balanced`, Open-DV blocks only five high-severity structural and security failures (`DV-AP-001`, `003`, `009`, `010`, and dynamic `DV-AP-011`) and respects `ModelingPreferences`—letting `hub_customer`'s 4 Satellites (2 standard + 2 PII) surface `DV-AP-012` as an advisory (`pit_customer` recommended) rather than an error, and letting `V7` evaluate governed waivers (`>= 90` floor). Under `strict`, all `17` `ONT-AP` + `DV-AP` rules become hard blockers with a raised `V7` threshold (`>= 95`).
+Because `SHP-902` provides a real shipment key, `hk_shipment_carrier` computes a unique non-zero, non-`ff` primary key—keeping unshipped order `ORD-5002` safely joined and auditable.
 
-## 3. Two-Track `:memory:` DuckDB Verification (`V6`)
+### Auto-Generated Point-in-Time Bridges
 
-With structure normalized and `V6b` evaluated, Gate `V6` compiles the `DraftVaultIR` into an isolated `:memory:` DuckDB sandbox (locked to read-only file boundaries and zero network/filesystem escapes) and proves it across **two distinct tracks**:
+Once fixed-point normalization stabilizes into `4` Hubs, `3` Links, `7` Satellites (`2` PII + `5` Standard), `1` Effectivity Satellite, and `1` Reference Table, a builder pass scans multi-satellite Hubs and **automatically synthesizes `pit_customer`** (`hub_customer` spans 4 Satellites across CRM and ERP), eliminating join fan-out overhead without waiting on a manual critic warning [\[2\]](#note-2-dual-zero-key-and-pit-generation).
 
-1. **Track 1 — `schema_proof` (Adversarial Edge Probes):** Synthesizes adversarial edge rows across all `15` `DV-DYN` invariants before touching real data. On `lnk_shipment_carrier`, Track 1 injects a synthetic partial-NULL carrier row (`BRK-02b`) and asserts verbatim: `hk_carrier = 0xff..ff` (`-2` key) while `hk_shipment_carrier != 0`, confirming nullable Link legs preserve unshipped records safely.
-2. **Track 2 — `real_data_proof` (Type-Preserving Token Projection):** Projects the profiled `<PII:16hex>` tokens and real source sample rows into deterministic scalars inside DuckDB so row-level checks execute cleanly with zero raw PII exposed.
+## 2. Policy-Driven Anti-Pattern Auditing
 
-Here is what Track 2 reveals on Attempt 1:
+![Policy-Driven Anti-Pattern Audit and Two-Track In-Memory Analytical Proofs](/images/blog/agentic-modeling-symbolic-firewall/two-track-duckdb-proof.svg "Part 2: Policy governance, read/insert AST checks, and dual isolated analytical proofs combining synthetic traps with real profiled rows.")
 
-- **Catches Attempt 1's `DV-DYN-004` Grain Collision on `SHP-901`:** When `sat_shipment_wms` loads both CDC versions of `SHP-901` (`TRK-10A` at `2026-12-01T09:00Z` and `TRK-99Z` at `2026-12-02T14:30Z`) into the same initial batch with `is_bitemporal: false`, DuckDB executes `DV-DYN-004` grouped by `(hk_shipment, load_dts)` and finds `COUNT(DISTINCT hash_diff) = 2 > 1`! Notice why **bitemporal** modeling—not a multi-active Satellite (`mas_*`)—is the right DV 2.0 answer here: `TRK-99Z` *supersedes* `TRK-10A` sequentially along `updated_at`; the two tracking numbers are not concurrently active at the same instant. Setting `is_bitemporal: true, applied_dts_col: "updated_at"` resolves the grain cleanly on `(hk_shipment, load_dts, applied_dts)`.
-- **Verifies Real `SHP-902` & Guards Partial Samples (`DV-DYN-007`):** Track 2 verifies all `5` complete Link-to-Hub edges—including `lnk_shipment_carrier -> hub_carrier` where `SHP-902` carries the `-2` sentinel key—while recognizing that `crm_customers` (`50,000` est. rows) was loaded as a partial sample (`is_complete_table = False`). Instead of firing false orphan foreign-key alarms on `erp_orders` rows referencing unsampled `crm_customers` keys, `DV-DYN-007` marks partial edges as sample-skipped while complete-table invariants prove cleanly.
+Next, a deterministic auditor evaluates Data Vault anti-patterns across configurable governance policies (`balanced` default vs. strict enforcement) [\[3\]](#note-3-anti-pattern-policy-modes):
 
-Right now, Attempt 1 has `1` blocking `V6` failure (`DV-DYN-004` on `sat_shipment_wms`) and `1` forged waiver flagged inside `justifications`. In [Part 3: Critics, Horizon Steering, SQL, and Wave 2](/blog/agentic-modeling-critics-and-evolution/), we watch the CEGAR loop repair `sat_shipment_wms`, run `V7` and `V8` critics, inspect the compiled DV 2.0 SQL, and evolve Wave 1 safely into Wave 2.
+- **Surrogate vs. Scoped Key Hygiene:** Confirms auto-increment `crm_customers.id` stays dropped while application-scoped `shipment_id` remains valid under explicit `WMS` scoping.
+- **Hash-Diff Column Purity & Churn:** Verifies technical load timestamps, hash keys, and driving timestamps stay excluded from payload hash-diffs so every reload doesn't trigger spurious `> 95%` duplicate inserts (`updated_at` on `wms_shipments` serves explicitly as an effectivity timestamp, while `signup_channel` stays safely versioned).
+- **Policy Enforcement:** Critical integrity failures always block progression; softer architectural best practices surface either as advisory signals requiring human/critic review (`balanced`) or hard blockers (`strict`). *(See the full catalog in [Data Vault 2.0 Modeling Anti-Patterns](/blog/data-vault-modeling-antipatterns/).)*
+
+## 3. Two-Track In-Memory Analytical Proofs
+
+Static JSON rules cannot prove how compiled `INSERT INTO` and `LEFT JOIN` queries behave on tricky edge cases. After a static SQL AST check confirms the compiled plan contains zero destructive mutations (`UPDATE`, `DELETE`, `DROP`, `SELECT *`), Open-DV spins up **two strictly isolated in-memory DuckDB sandboxes** [\[4\]](#note-4-two-track-duckdb-proving):
+
+1. **Track 1 — Synthetic Structural Edge Proofs:** Executes generated DDL/DML across synthetic test batches designed to break naive SQL: optional `NULL` Link edges asserting Dual Zero Key invariants verbatim, duplicate reload idempotency checks, UTF-8 / delimiter collision probes, and `+31`-day bitemporal restatements + PIT rebuilds.
+
+```sql
+SELECT COUNT(*) FROM raw_vault.lnk_shipment_carrier
+WHERE hk_shipment_carrier <> UNHEX(REPEAT('00', 32))
+  AND hk_shipment_carrier <> UNHEX(REPEAT('ff', 32))
+  AND hk_carrier = UNHEX(REPEAT('ff', 32));
+```
+
+2. **Track 2 — Real-Data Execution Proof (Zero PII Exposure):** Maps deterministic `<PII:16hex>` tokens into type-valid synthetic scalars inside local memory so actual source row shapes run against compiled SQL without exposing customer emails:
+   - **Catches the `SHP-901` Grain Collision:** Because Attempt 1 set `sat_shipment_wms` to `is_bitemporal: false`, loading both `2026-12-01` (`TRK-10A`) and `2026-12-02` (`TRK-99Z`) rows for `SHP-901` hits a primary-key / grain violation (`2` distinct hash-diffs under one load timestamp!). An automated remediator inspects candidate timestamp columns and emits a precise counterexample: **`updated_at` tracks sequential bitemporal supersession (`is_bitemporal: true`)**.
+   - **Protects Partial Samples from False Orphan Alarms:** Out of `6` Link-to-Hub edges, `5` complete edges verify cleanly (including optional `SHP-902`), while `crm_customers` (profiled earlier as a partial `50,000`-row sample) is safely flagged as `SKIPPED_PARTIAL_SAMPLE` rather than raising false missing-parent failures.
+
+Attempt 1 now stops cleanly with **one actionable proof counterexample** on `sat_shipment_wms`. In [Part 3: Critics, Hash Canonicalization, SQL & Evolution](/blog/agentic-modeling-critics-and-evolution/), the refinement loop resolves that grain failure, runs semantic critics, compiles deterministic multi-zone SQL, and evolves safely into Wave 2.
+
+---
+
+## Implementation Notes & Source References
+
+> [!NOTE]
+> Exact `L1` algorithm numbers, `BRK-02b` symbols, `V6b` / `V6` DuckDB probe settings, and module paths on `main` are collected below.
+
+#### Note 1: Fixpoint Codemod Cascade
+Implemented in `run_l1_codemods()` ([`src/opendv/verifier/l1_codemods.py`](https://github.com/nogoo9/open-dv/blob/main/src/opendv/verifier/l1_codemods.py)) with `max_passes = 3` (early exit on invariant `sha256_jcs(working)`) in strict order `Alg A.9a -> Alg A.4 -> Alg A.2 -> Alg A.3 -> Alg A.1`:
+- **`Alg A.9a`:** Wave-2 `sat_*_ext_v2` routing & `Z1` column padding.
+- **`Alg A.4` ([`_l1_drift_and_bucket_a.py`](https://github.com/nogoo9/open-dv/blob/main/src/opendv/verifier/_l1_drift_and_bucket_a.py)):** Preserves explicit `bkcc_value`s (`GLOBAL` / `WMS`).
+- **`Alg A.2` ([`_l1_alg_a2.py`](https://github.com/nogoo9/open-dv/blob/main/src/opendv/verifier/_l1_alg_a2.py)):** Demotes hubs at `distinct <= 20` under `auto_ref_table` (standalone default `50`) via `compile_l1_options_from_preferences()`.
+- **`Alg A.3` ([`_l1_rules_alg.py`](https://github.com/nogoo9/open-dv/blob/main/src/opendv/verifier/_l1_rules_alg.py)):** Triggers `Z2 esat_*` (`driving_keys=["hk_shipment"]`, `applied_dts_col="updated_at"`, `load_mode="APPEND_WITH_EFFECTIVITY"`) + `Z3 vw_*_intervals` at `fk_turnover > 0.05` (`esat_turnover_threshold`).
+- **`Alg A.1` ([`_l1_alg_a1.py`](https://github.com/nogoo9/open-dv/blob/main/src/opendv/verifier/_l1_alg_a1.py)):** Unconditional `sat_kind="PII"` extraction; velocity split requires `>= 10` general cols, `>= 2.0` `log10` span (`100x`), and `>= 50 MiB/day`.
+
+#### Note 2: Dual Zero Key and PIT Generation
+- **`BRK-02b` Dual Zero Key:** Compiled in [`dialect_hashing.py`](https://github.com/nogoo9/open-dv/blob/main/src/opendv/storage/sql_compiler/dialect_hashing.py) and [`_ir_kernel_links.py`](https://github.com/nogoo9/open-dv/blob/main/src/opendv/storage/sql_compiler/_ir_kernel_links.py). Optional Hub FKs short-circuit via `CASE WHEN (<norm>) IS NULL THEN UNHEX(REPEAT('ff', 32))`, while Link HKs hash `"3:WMS||7:SHP-902||-2:^^||-2:^^"`.
+- **Auto PIT (`pit_customer`):** `build_z3_z4_specs()` in [`_l1_z3_builders.py`](https://github.com/nogoo9/open-dv/blob/main/src/opendv/verifier/_l1_z3_builders.py) emits `Z3 business_vault.pit_<hub>` automatically when any Hub accumulates `>= 2` non-MAS Satellites (clearing `DV-AP-012` post-`L1`). Promotion produces `CertifiedVaultIR` in [`vault_ir_certified.py`](https://github.com/nogoo9/open-dv/blob/main/src/opendv/models/vault_ir_certified.py).
+
+#### Note 3: Anti Pattern Policy Modes
+Gate `V6b` ([`src/opendv/verifier/v6b_antipatterns.py`](https://github.com/nogoo9/open-dv/blob/main/src/opendv/verifier/v6b_antipatterns.py), [`policy.py`](https://github.com/nogoo9/open-dv/blob/main/src/opendv/models/policy.py)) audits **`17` rules** (`ONT-AP-001..005`, static `DV-AP-001..010, 012`, Batch-3 `DV-AP-011`) plus `DV-COL-008` across `symbolic_only`, `fast`, `balanced` (`5` hard-blockers: `DV-AP-001, 003, 009, 010, 011`; `k_max=4`, `v7_floor=90`), and `strict` (`17` hard-blockers; `k_max=6`, `v7_floor=95`). See [Data Vault 2.0 Reference Guide](/blog/dv2-agent-reference-guide/).
+
+#### Note 4: Two Track DuckDB Proving
+`SqlAstVerifier` (`Alg A.6`) + `DuckDBProver` ([`src/opendv/storage/prover/duckdb_prover.py`](https://github.com/nogoo9/open-dv/blob/main/src/opendv/storage/prover/duckdb_prover.py), [`edge_batches.py`](https://github.com/nogoo9/open-dv/blob/main/src/opendv/storage/prover/edge_batches.py), [`_real_data_prover.py`](https://github.com/nogoo9/open-dv/blob/main/src/opendv/storage/prover/_real_data_prover.py)):
+- Sandbox limits: `:memory:`, `memory_limit="512MB"`, `threads=2`, `enable_external_access=False`, `lock_configuration=True`, `30.0s` total timeout (`15.0s`/pass).
+- **Track 1 (`schema_proof`):** `4` batches covering `15` `DV-DYN` checks (`DV-DYN-002`, `012`, `015`, `DV-AP-011`).
+- **Track 2 (`real_data_proof`):** `project_pii_token_for_type` maps `<PII:16hex>` cleanly; catches `DV-DYN-004` on `sat_shipment_wms` via `suggest_sat_004_remediation()` (ranking `applied_dts_col="updated_at"` priority `0`), and guards incomplete samples in `DV-DYN-007` (`SKIPPED_PARTIAL_SAMPLE`).

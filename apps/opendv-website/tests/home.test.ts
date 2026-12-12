@@ -63,15 +63,15 @@ describe("Open-DV HomePage splash architecture", () => {
 		);
 	});
 
-	test("compiles v2.1.0 release post and living architecture Resource and links them from #whats-new", () => {
+	test("compiles v2.1.1 release post and living architecture Resource and links them from #whats-new", () => {
 		expect(WHATS_NEW_CARDS.map((c) => c.href)).toEqual([
-			"/blog/v2-1-0-release/",
+			"/blog/v2-1-1-release/",
 			"/blog/architecture/",
 			"/blog/agentic-modeling-context-and-synthesis/",
 		]);
 
 		const posts = loadPublishedBlogPosts();
-		const rel = posts.find((p) => p.entry.slug === "v2-1-0-release");
+		const rel = posts.find((p) => p.entry.slug === "v2-1-1-release");
 		const arch = posts.find((p) => p.entry.slug === "architecture");
 		expect(rel?.entry.category).toBe("Releases");
 		expect(
