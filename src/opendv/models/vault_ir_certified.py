@@ -6,6 +6,12 @@ from typing import Literal
 
 from pydantic import Field, model_validator
 
+from opendv.models._vault_ir_z1_z3 import (
+    IRField,
+    PhysicalLayoutHints,
+    _assert_monotonic_field_ids,
+)
+from opendv.models.business_vault import BusinessRuleSatSpec
 from opendv.models.diagnostics import (
     AntiPatternJustification,
     DocumentCitationRef,
@@ -21,7 +27,6 @@ from opendv.models.vault_ir import (
     LateralUnnestSpec,
     LinkKind,
     LinkParticipantSpec,
-    PortableLogicalType,
     PredicateNode,
     SatKind,
     SatLoadMode,
@@ -30,28 +35,6 @@ from opendv.models.vault_ir import (
 )
 
 ZoneId = Literal["Z0", "Z1", "Z2", "Z3", "Z4"]
-
-
-class IRField(StrictModel):
-    """Physical column definition with monotonic field_id for Iceberg/DDL stability."""
-
-    field_id: int = Field(ge=1)
-    name: str = Field(min_length=1)
-    logical_type: PortableLogicalType
-    nullable: bool
-    is_pii: bool
-    classification_tag: str | None = None
-
-
-def _assert_monotonic_field_ids(fields: list[IRField], label: str) -> None:
-    prev = 0
-    for field in fields:
-        if field.field_id <= prev:
-            raise ValueError(
-                f"{label} IRField.field_id must be strictly increasing "
-                f"(got {field.field_id} after {prev})"
-            )
-        prev = field.field_id
 
 
 class LinkParticipantHashSpec(StrictModel):
@@ -119,14 +102,6 @@ class SourceBindingSpec(StrictModel):
     load_semantics: LoadSemanticsSpec | None = None
     doc_citations: list[DocumentCitationRef] = Field(default_factory=list)
     mcp_evidence: list[ExternalMcpEvidenceRef] = Field(default_factory=list)
-
-
-class PhysicalLayoutHints(StrictModel):
-    """Optional clustering, partitioning, and Iceberg tagging metadata."""
-
-    cluster_by_cols: list[str] = Field(default_factory=list)
-    partition_grain: str | None = None
-    iceberg_tags: dict[str, str] = Field(default_factory=dict)
 
 
 class SchemaWaveDelta(StrictModel):
@@ -381,6 +356,7 @@ class CertifiedVaultIR(StrictModel):
     satellites: list[CertifiedSatelliteSpec] = Field(default_factory=list)
     reference_tables: list[RefTableSpec] = Field(default_factory=list)
     pit_bridges: list[PitBridgeSpec] = Field(default_factory=list)
+    business_rule_sats: list[BusinessRuleSatSpec] = Field(default_factory=list)
     information_marts: list[MartViewSpec] = Field(default_factory=list)
     seed_records: SeedRecordsSpec = Field(default_factory=SeedRecordsSpec)
     column_triage: list[ColumnTriageEntry] = Field(default_factory=list)

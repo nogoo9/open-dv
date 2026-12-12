@@ -15,7 +15,12 @@ from opendv.models.project import EvolutionLockSpec, TargetManifest
 from opendv.models.vault_ir import ArrayType, DecimalType, MapType, PortableLogicalType, StructType
 from opendv.models.vault_ir_certified import CertifiedVaultIR, IRField
 from opendv.storage.dialects import assign_physical_aliases, lower_logical_type
-from opendv.storage.sql_compiler.ddl_builders import ZONE_SCHEMAS, planned_exclusion_sets
+from opendv.storage.sql_compiler._business_sat_compiler import resolve_bv_sat_columns
+from opendv.storage.sql_compiler.ddl_builders import (
+    ZONE_SCHEMAS,
+    excluded_business_sat_names,
+    planned_exclusion_sets,
+)
 
 
 def _iceberg_type_json(
@@ -119,6 +124,12 @@ class IcebergEmitter:
             if sat.sat_name not in excluded_sats:
                 hk = sat.columns[0].name if sat.columns else "parent_hk"
                 entities.append((ZONE_SCHEMAS[sat.zone_id], sat.sat_name, sat.columns, [hk]))
+        excluded_bv = excluded_business_sat_names(ir, planned_hubs, excluded_links, excluded_sats)
+        for bv in ir.business_rule_sats:
+            if bv.sat_name not in excluded_bv:
+                bv_cols = resolve_bv_sat_columns(bv)
+                hk = bv_cols[0].name if bv_cols else bv.parent_hk_col
+                entities.append((ZONE_SCHEMAS[bv.zone_id], bv.sat_name, bv_cols, [hk]))
 
         prior_cols_map: dict[str, dict[str, IRField]] = {}
         if prior_ir is not None:
@@ -130,6 +141,10 @@ class IcebergEmitter:
                 prior_cols_map[pl.link_name] = {c.name: c for c in pl.columns}
             for ps in prior_ir.satellites:
                 prior_cols_map[ps.sat_name] = {c.name: c for c in ps.columns}
+            for pbv in prior_ir.business_rule_sats:
+                prior_cols_map[pbv.sat_name] = {
+                    c.name: c for c in resolve_bv_sat_columns(pbv)
+                }
 
         add_columns: list[dict[str, Any]] = []
         widen_types: list[dict[str, Any]] = []

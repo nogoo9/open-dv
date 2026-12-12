@@ -49,6 +49,12 @@ ModelingStatus = Literal[
     "UNCERTIFIED_DRAFT",
     "FAILED",
 ]
+InferredCardinality = Literal[
+    "ONE_TO_ONE",
+    "MANY_TO_ONE",
+    "ONE_TO_MANY",
+    "MANY_TO_MANY",
+]
 
 
 class ModelingPreferences(StrictModel):
@@ -210,6 +216,22 @@ class PkContainmentOverlap(StrictModel):
         default_factory=list,
         description="Deterministic reasons if edge was downgraded or suppressed.",
     )
+    sentinel_filtered_count: int = Field(
+        default=0,
+        ge=0,
+        description="Non-null left FK row occurrences excluded as sentinels prior to overlap.",
+    )
+    orphan_ratio: float = Field(
+        default=0.0,
+        ge=0.0,
+        le=1.0,
+        allow_inf_nan=False,
+        description="Fraction of distinct non-sentinel left hashes absent from right hashes.",
+    )
+    inferred_cardinality: InferredCardinality | None = Field(
+        default=None,
+        description="Empirical FK-to-target cardinality inferred over non-sentinel rows.",
+    )
 
 
 class CachedTableSample(StrictModel):
@@ -288,6 +310,7 @@ __all__ = [
     "CachedTableSample",
     "ColumnFormatShape",
     "FragilitySurfaceSummary",
+    "InferredCardinality",
     "ModelingPreferences",
     "ModelingStatus",
     "NextActionEnum",

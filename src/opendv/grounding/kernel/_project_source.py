@@ -7,7 +7,9 @@ from collections.abc import Set as AbstractSet
 from decimal import Decimal
 from typing import Final
 
+from opendv.grounding.kernel.char_ngram import HybridRecallIndex
 from opendv.grounding.kernel.lexical import STOPWORDS, LexicalIndex
+from opendv.grounding.spi import DenseEmbedderPort
 from opendv.models.grounding import (
     ArchetypeKind,
     ColumnEvidence,
@@ -82,16 +84,16 @@ class ProjectGraphASource:
         source_id: str = "project-graph-a",
         version: str | None = None,
         sha256: str | None = None,
+        dense_embedder: DenseEmbedderPort | None = None,
     ) -> None:
         self._ontology = ontology
         self._source_id = source_id
         self._version = version or (ontology.ontology_version if ontology else "0.0.0")
-        empty_ont: dict[str, list[object]] = {
-            "concepts": [],
-            "relationships": [],
-            "enumerations": [],
-        }
-        self._sha256 = sha256 or sha256_jcs(ontology if ontology is not None else empty_ont)
+        self._sha256 = sha256 or sha256_jcs(
+            ontology
+            if ontology is not None
+            else {"concepts": [], "relationships": [], "enumerations": []}
+        )
         self.steward_notes: tuple[str, ...] = _normalize_steward_notes(steward_answers)
 
         self._items: dict[str, KnowledgeItem] = {}
@@ -115,13 +117,10 @@ class ProjectGraphASource:
             elif mem.state == "MUTED":
                 if mem.concept_uri:
                     muted_uris.add(mem.concept_uri)
-                    if mem.concept_uri in self.standard_to_project_uri:
-                        proj_uri = self.standard_to_project_uri[mem.concept_uri]
+                    if proj_uri := self.standard_to_project_uri.get(mem.concept_uri):
                         muted_uris.add(proj_uri)
-                        for std_uri in self.project_to_standard_uris.get(proj_uri, ()):
-                            muted_uris.add(std_uri)
-                    for std_uri in self.project_to_standard_uris.get(mem.concept_uri, ()):
-                        muted_uris.add(std_uri)
+                        muted_uris.update(self.project_to_standard_uris.get(proj_uri, ()))
+                    muted_uris.update(self.project_to_standard_uris.get(mem.concept_uri, ()))
                 if term:
                     muted_terms.add(term.casefold())
 
@@ -129,12 +128,10 @@ class ProjectGraphASource:
         self.muted_terms: frozenset[str] = frozenset(muted_terms)
 
         indexed_items: list[KnowledgeItem] = []
-        for entry_id, item in self._items.items():
-            extra_terms = self.pinned_project_terms.get(entry_id, [])
-            if extra_terms:
-                merged_aliases = dedupe_str_list([*item.aliases, *extra_terms])
-                item = item.model_copy(update={"aliases": merged_aliases})
-                self._items[entry_id] = item
+        for eid, item in self._items.items():
+            if extra := self.pinned_project_terms.get(eid):
+                item = item.model_copy(update={"aliases": dedupe_str_list([*item.aliases, *extra])})
+                self._items[eid] = item
             indexed_items.append(item)
 
         self._index = LexicalIndex()
@@ -142,6 +139,13 @@ class ProjectGraphASource:
             indexed_items,
             origin_source_id=self._source_id,
             origin_kind="project_graph_a",
+        )
+        self._hybrid = HybridRecallIndex.from_items(
+            indexed_items,
+            origin_source_id=self._source_id,
+            origin_kind="project_graph_a",
+            lexical_index=self._index,
+            dense_embedder=dense_embedder,
         )
         self._steward_tokens: list[tuple[frozenset[str], str]] = [
             (frozenset(self._index.tokenize(note)), note) for note in self.steward_notes
@@ -275,21 +279,17 @@ class ProjectGraphASource:
 
     def _register_pinned(self, concept_uri: str | None, term: str) -> None:
         if concept_uri:
-            if concept_uri in self._items:
-                if term:
-                    self.pinned_project_terms.setdefault(concept_uri, []).append(term)
-            elif concept_uri in self.standard_to_project_uri:
-                proj_uri = self.standard_to_project_uri[concept_uri]
-                if term:
-                    self.pinned_project_terms.setdefault(proj_uri, []).append(term)
-            else:
-                self.pinned_reference_uris.setdefault(concept_uri, [])
-                if term:
-                    self.pinned_reference_uris[concept_uri].append(term)
-        elif term:
-            matched_id = self._label_to_id.get(term.casefold())
-            if matched_id:
-                self.pinned_project_terms.setdefault(matched_id, []).append(term)
+            target = (
+                concept_uri
+                if concept_uri in self._items
+                else self.standard_to_project_uri.get(concept_uri)
+            )
+            bucket = self.pinned_project_terms if target else self.pinned_reference_uris
+            terms = bucket.setdefault(target or concept_uri, [])
+            if term:
+                terms.append(term)
+        elif term and (matched_id := self._label_to_id.get(term.casefold())):
+            self.pinned_project_terms.setdefault(matched_id, []).append(term)
 
     @property
     def metadata(self) -> KnowledgeSourceMetadata:
@@ -382,7 +382,9 @@ class ProjectGraphASource:
     ) -> list[RecallHit]:
         """Recall committed Graph A items plus uncommitted pinned reference hits."""
         hits_by_id: dict[str, RecallHit] = {}
-        for hit in self._index.match(query, top_k=max(top_k * 2, 25), entry_kinds=entry_kinds):
+        for hit in self._hybrid.recall_by_text(
+            query, entry_kinds=entry_kinds, top_k=max(top_k * 2, 25)
+        ):
             if self.is_muted(hit.entry_id, hit.label):
                 continue
             score = hit.raw_score
@@ -506,6 +508,18 @@ class ProjectGraphASource:
         if entry_id in self.pinned_project_terms and base > _ZERO_DEC:
             return min(_ONE_DEC, max(base, _PINNED_MIN_SCORE))
         return base
+
+    @property
+    def has_dense_embedder(self) -> bool:
+        """Return True when a DenseEmbedderPort is attached to this source."""
+        return self._hybrid.has_dense_embedder
+
+    def dense_score(self, query: str, entry_id: str) -> float | None:
+        """Return dense cosine score for unmuted entry_id, or None."""
+        item = self._items.get(entry_id)
+        if item is None or self.is_muted(entry_id, item.label):
+            return None
+        return self._hybrid.dense_score(query, entry_id)
 
     def vocabulary_terms(self) -> tuple[str, ...]:
         """Return deduplicated surface terms across unmuted committed class entries."""

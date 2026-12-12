@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import hashlib
+import math
 import re
 from pathlib import Path
 from typing import Literal
 
-from pydantic import Field
+from pydantic import Field, model_validator
 
 from opendv.models.diagnostics import StrictModel
 
@@ -74,8 +75,48 @@ class TentativeMatchSpec(StrictModel):
     runner_ups: list[str] = Field(default_factory=list)
 
 
+class HorizonAssumptionSpec(StrictModel):
+    """Persisted Steward acceptance/steering record for a Horizon BRK assumption."""
+
+    assumption_id: str
+    brk_code: str
+    title: str
+    notes: str
+    steward_decision: Literal["ACCEPT", "STEER"]
+    selected_option_ids: list[str] = Field(default_factory=list)
+    added_fields: list[str] = Field(default_factory=list)
+
+
+class ConceptMemorySpec(StrictModel):
+    """User-pinned or muted term preference and optional online calibration observation."""
+
+    term: str
+    state: Literal["PINNED", "MUTED", "UNSET"]
+    concept_uri: str | None = None
+    observed_nonconformity_score: float | None = Field(
+        default=None, ge=0.0, le=1.0, allow_inf_nan=False
+    )
+    predicted_probability_at_label: float | None = Field(
+        default=None, ge=0.0, le=1.0, allow_inf_nan=False
+    )
+    calibration_domain_key: str | None = None
+    calibration_buffer_scores: list[float] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def _validate_calibration_buffer_scores(self) -> ConceptMemorySpec:
+        """Validate all calibration_buffer_scores are finite values in [0.0, 1.0]."""
+        for idx, score in enumerate(self.calibration_buffer_scores):
+            if not math.isfinite(score) or score < 0.0 or score > 1.0:
+                raise ValueError(
+                    f"calibration_buffer_scores[{idx}] must be finite in [0.0, 1.0], got {score}"
+                )
+        return self
+
+
 __all__ = [
     "REFERENCE_PACK_ID_RE",
+    "ConceptMemorySpec",
+    "HorizonAssumptionSpec",
     "ReviewFlagKind",
     "TentativeMatchSpec",
     "TrustedWorkspaceSpec",

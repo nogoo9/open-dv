@@ -20,8 +20,10 @@ from opendv.models.project import EvolutionLockSpec, TargetManifest
 from opendv.models.vault_ir import ArrayType, DecimalType, MapType, PortableLogicalType, StructType
 from opendv.models.vault_ir_certified import CertifiedVaultIR, IRField, SeedRecordsSpec
 from opendv.storage.dialects import assign_physical_aliases, get_dialect_profile, lower_logical_type
+from opendv.storage.sql_compiler._business_sat_compiler import resolve_bv_sat_columns
 from opendv.storage.sql_compiler.ddl_builders import (
     ZONE_SCHEMAS,
+    excluded_business_sat_names,
     is_pit_bridge_excluded,
     planned_exclusion_sets,
     resolve_bridge_hop_columns,
@@ -290,6 +292,23 @@ class ParquetEmitter:
             rows = [ghost, *data_map.get(sat.sat_name, ())]
             _write_table(rel, sat.columns, rows)
             manifest_tables.append({"entity": sat.sat_name, "zone": sat.zone_id})
+
+        # Z3 Business Rule Satellites
+        excluded_bv = excluded_business_sat_names(ir, planned_hubs, excluded_links, excluded_sats)
+        for bv in ir.business_rule_sats:
+            if bv.sat_name in excluded_bv:
+                continue
+            phys = aliases.get(bv.sat_name, bv.sat_name)
+            rel = f"{ZONE_SCHEMAS[bv.zone_id]}/{phys}/wave=W{wave:03d}/part-00000.zstd.parquet"
+            bv_cols = resolve_bv_sat_columns(bv)
+            parent_hk = bv_cols[0].name if bv_cols else bv.parent_hk_col
+            ghost = {
+                c.name: _seed_value(c, ir.seed_records, is_error=False, parent_hk_name=parent_hk)
+                for c in bv_cols
+            }
+            rows = [ghost, *data_map.get(bv.sat_name, ())]
+            _write_table(rel, bv_cols, rows)
+            manifest_tables.append({"entity": bv.sat_name, "zone": bv.zone_id})
 
         # Z3 Derived PIT / Bridge -> z3_derived/<name>/latest/part-00000.zstd.parquet
         max_ident = get_dialect_profile("parquet").max_ident_bytes

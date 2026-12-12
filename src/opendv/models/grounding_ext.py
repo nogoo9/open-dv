@@ -81,7 +81,16 @@ class RawDescriptionEntry(StrictModel):
     table_id: str
     column_name: str | None = None
     raw_text: str
-    origin: Literal["catalog_comment", "sidecar_csv", "sidecar_xlsx", "sidecar_md"]
+    origin: Literal[
+        "catalog_comment",
+        "sidecar_csv",
+        "sidecar_xlsx",
+        "sidecar_md",
+        "sidecar_sql",
+        "sidecar_json",
+        "sap_ddic",
+        "query_log_alias",
+    ]
     origin_locator: str
     pii_spans_stripped: int = Field(default=0, ge=0)
 

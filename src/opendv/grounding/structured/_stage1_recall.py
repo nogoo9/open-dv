@@ -176,6 +176,7 @@ def recall_column_stage1(
     sh = prof.shape
     cands: list[CandidateChannelInputs] = []
     has_surf = chk = nochk = False
+    has_dense = bool(getattr(source, "has_dense_embedder", False))
     if pc is None:
         th = {h.entry_id: h for h in source.recall_by_text(bq, top_k=25)}
         ct = sc.split_ident_tokens(cn)
@@ -231,6 +232,16 @@ def recall_column_stage1(
         chk = any(pats.get(k, 0.0) >= 0.50 for k in get_checksum_validator_keys())
         nochk = any(pats.get(k, 0.0) >= 0.50 for k in get_corroboration_required_validator_keys())
         has_surf = chk or nochk or bool(shits)
+        dense_scores: dict[str, float] | None = None
+        if has_dense:
+            dense_fn = getattr(source, "dense_score", None)
+            if callable(dense_fn):
+                dense_q = " ".join(ct) if ct else bq
+                dense_scores = {}
+                for h in merged:
+                    ds = dense_fn(dense_q, h.entry_id)
+                    if isinstance(ds, int | float) and not isinstance(ds, bool):
+                        dense_scores[h.entry_id] = float(ds)
         cands = build_candidate_channel_inputs(
             source,
             col,
@@ -250,6 +261,7 @@ def recall_column_stage1(
             is_bool=isb,
             desc_scores=desc_scores,
             desc_details=desc_details,
+            dense_scores=dense_scores,
         )
     bc = ColumnCalibrationContext(
         cn,
@@ -266,6 +278,7 @@ def recall_column_stage1(
         False,
         pc,  # type: ignore[arg-type]
         pd,
+        dense_enabled=has_dense,
     )
     return (bc, cands, cnote, isb)
 

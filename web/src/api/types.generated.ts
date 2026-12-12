@@ -2141,6 +2141,55 @@ export interface components {
             waiver_id: string;
         };
         /**
+         * ApproximateFdCluster
+         * @description Empirical approximate functional dependency cluster X -> {Y_1, ..., Y_k} (g3 <= epsilon).
+         */
+        ApproximateFdCluster: {
+            /**
+             * Dependent Cols
+             * @description Ordered non-PK dependent column names determined by determinant_cols.
+             */
+            dependent_cols: string[];
+            /**
+             * Determinant Cols
+             * @description Ordered unary (|X|=1) or binary (|X|=2) sub-entity determinant column names.
+             */
+            determinant_cols: string[];
+            /**
+             * Distinct Determinant Count
+             * @description Distinct non-null non-sentinel determinant tuple count in sampled rows.
+             */
+            distinct_determinant_count: number;
+            /**
+             * G3 Error By Col
+             * @description Per-dependent-column g3 error e(X -> Y) in [0.0, 1.0].
+             */
+            g3_error_by_col?: {
+                [key: string]: number;
+            };
+            /**
+             * Max G3 Error
+             * @description Worst-case Kivinen-Mannila g3 error across dependent_cols in [0.0, 1.0].
+             */
+            max_g3_error: number;
+            /**
+             * Sampled Row Count
+             * @description Total sampled row count N evaluated.
+             */
+            sampled_row_count: number;
+            /**
+             * Support Ratio
+             * @description Fraction of sampled rows carrying non-null non-sentinel determinant values.
+             * @default 1
+             */
+            support_ratio: number;
+            /**
+             * Table Id
+             * @description Optional owning TableProfile.table_id when hoisted into cluster packets.
+             */
+            table_id?: string | null;
+        };
+        /**
          * ArrayType
          * @description Ordered array logical type.
          */
@@ -2202,6 +2251,26 @@ export interface components {
             ir_sha256: string;
             /** V7 Score */
             v7_score?: number | null;
+        };
+        /**
+         * BinaryArithExpr
+         * @description Binary arithmetic expression supporting safe division (DIV_SAFE -> NULLIF(..., 0)).
+         */
+        BinaryArithExpr: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            expr_kind: "BINARY_ARITH";
+            /** Left */
+            left: components["schemas"]["ColRefExpr"] | components["schemas"]["LiteralExpr"] | components["schemas"]["BinaryArithExpr"] | components["schemas"]["CoalesceExpr"] | components["schemas"]["CaseWhenExpr"] | components["schemas"]["CastExpr"];
+            /**
+             * Op
+             * @enum {string}
+             */
+            op: "ADD" | "SUB" | "MUL" | "DIV_SAFE";
+            /** Right */
+            right: components["schemas"]["ColRefExpr"] | components["schemas"]["LiteralExpr"] | components["schemas"]["BinaryArithExpr"] | components["schemas"]["CoalesceExpr"] | components["schemas"]["CaseWhenExpr"] | components["schemas"]["CastExpr"];
         };
         /**
          * BlindSpotSignal
@@ -2329,6 +2398,30 @@ export interface components {
             target_hub?: string | null;
         };
         /**
+         * BusinessComputedFieldSpec
+         * @description Computed payload attribute materialized in a Zone-3 BusinessRuleSatSpec.
+         */
+        BusinessComputedFieldSpec: {
+            /** Description */
+            description?: string | null;
+            /** Expr */
+            expr: components["schemas"]["ColRefExpr"] | components["schemas"]["LiteralExpr"] | components["schemas"]["BinaryArithExpr"] | components["schemas"]["CoalesceExpr"] | components["schemas"]["CaseWhenExpr"] | components["schemas"]["CastExpr"];
+            /**
+             * Is Pii
+             * @default false
+             */
+            is_pii: boolean;
+            /** Logical Type */
+            logical_type: ("FIXED_BINARY_32" | "UTF8_STRING" | "INT32" | "INT64" | "DATE32" | "TIMESTAMP_UTC_US" | "BOOLEAN" | "JSON_DOCUMENT") | components["schemas"]["DecimalType"] | components["schemas"]["ArrayType-Output"] | components["schemas"]["MapType-Output"] | components["schemas"]["StructType-Output"];
+            /** Name */
+            name: string;
+            /**
+             * Nullable
+             * @default true
+             */
+            nullable: boolean;
+        };
+        /**
          * BusinessKeyPart
          * @description Source column contributing to a Hub business key and its BKCC tier.
          */
@@ -2369,6 +2462,63 @@ export interface components {
              * @description Source table identifier.
              */
             table_id: string;
+        };
+        /**
+         * BusinessRuleSatSpec
+         * @description Certified Zone-3 Business Vault rule Satellite specification (bv_sat_*).
+         */
+        BusinessRuleSatSpec: {
+            /** Columns */
+            columns?: components["schemas"]["IRField"][];
+            /** Computed Fields */
+            computed_fields: components["schemas"]["BusinessComputedFieldSpec"][];
+            /** Filter Predicate */
+            filter_predicate?: (components["schemas"]["PredicateBranch"] | components["schemas"]["PredicateLeaf"]) | null;
+            /** Inputs */
+            inputs: components["schemas"]["BusinessSatInputSpec"][];
+            /** Parent Hk Col */
+            parent_hk_col: string;
+            /** Parent Name */
+            parent_name: string;
+            physical_hints?: components["schemas"]["PhysicalLayoutHints"];
+            /**
+             * Rationale
+             * @default
+             */
+            rationale: string;
+            /** Rule Id */
+            rule_id: string;
+            /** Sat Name */
+            sat_name: string;
+            /**
+             * Zone Id
+             * @default Z3
+             * @constant
+             */
+            zone_id: "Z3";
+        };
+        /**
+         * BusinessSatInputSpec
+         * @description Declared Zone-2/Zone-3 upstream entity input for a BusinessRuleSatSpec.
+         */
+        BusinessSatInputSpec: {
+            /** Alias */
+            alias: string;
+            /** Entity Name */
+            entity_name: string;
+            /**
+             * Join Kind
+             * @default LEFT
+             * @enum {string}
+             */
+            join_kind: "ANCHOR" | "INNER" | "LEFT";
+            /** Join On Hk Col */
+            join_on_hk_col?: string | null;
+            /**
+             * Latest Only
+             * @default true
+             */
+            latest_only: boolean;
         };
         /**
          * CandidateMapping
@@ -2492,6 +2642,46 @@ export interface components {
              * @description Grounded source table/column bindings.
              */
             table_bindings?: components["schemas"]["ConceptTableBinding"][];
+        };
+        /**
+         * CaseWhenBranch
+         * @description Single WHEN <PredicateNode> THEN <BusinessExprNode> branch.
+         */
+        CaseWhenBranch: {
+            /** Then Expr */
+            then_expr: components["schemas"]["ColRefExpr"] | components["schemas"]["LiteralExpr"] | components["schemas"]["BinaryArithExpr"] | components["schemas"]["CoalesceExpr"] | components["schemas"]["CaseWhenExpr"] | components["schemas"]["CastExpr"];
+            /** When Predicate */
+            when_predicate: components["schemas"]["PredicateBranch"] | components["schemas"]["PredicateLeaf"];
+        };
+        /**
+         * CaseWhenExpr
+         * @description Searched CASE WHEN ... ELSE ... END expression AST.
+         */
+        CaseWhenExpr: {
+            /** Branches */
+            branches: components["schemas"]["CaseWhenBranch"][];
+            /** Else Expr */
+            else_expr: components["schemas"]["ColRefExpr"] | components["schemas"]["LiteralExpr"] | components["schemas"]["BinaryArithExpr"] | components["schemas"]["CoalesceExpr"] | components["schemas"]["CaseWhenExpr"] | components["schemas"]["CastExpr"];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            expr_kind: "CASE_WHEN";
+        };
+        /**
+         * CastExpr
+         * @description Explicit type cast to a PortableLogicalType.
+         */
+        CastExpr: {
+            /** Expr */
+            expr: components["schemas"]["ColRefExpr"] | components["schemas"]["LiteralExpr"] | components["schemas"]["BinaryArithExpr"] | components["schemas"]["CoalesceExpr"] | components["schemas"]["CaseWhenExpr"] | components["schemas"]["CastExpr"];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            expr_kind: "CAST";
+            /** Target Type */
+            target_type: ("FIXED_BINARY_32" | "UTF8_STRING" | "INT32" | "INT64" | "DATE32" | "TIMESTAMP_UTC_US" | "BOOLEAN" | "JSON_DOCUMENT") | components["schemas"]["DecimalType"] | components["schemas"]["ArrayType-Output"] | components["schemas"]["MapType-Output"] | components["schemas"]["StructType-Output"];
         };
         /**
          * CatalogCounts
@@ -2708,6 +2898,8 @@ export interface components {
         CertifiedVaultIR: {
             /** Bronze Tables */
             bronze_tables?: components["schemas"]["BronzeTableSpec"][];
+            /** Business Rule Sats */
+            business_rule_sats?: components["schemas"]["BusinessRuleSatSpec"][];
             /** Column Triage */
             column_triage?: components["schemas"]["ColumnTriageEntry"][];
             /** Hubs */
@@ -2869,6 +3061,34 @@ export interface components {
              * @default
              */
             rationale: string;
+        };
+        /**
+         * CoalesceExpr
+         * @description Ordered COALESCE expression over one or more BusinessExprNode arguments.
+         */
+        CoalesceExpr: {
+            /** Args */
+            args: (components["schemas"]["ColRefExpr"] | components["schemas"]["LiteralExpr"] | components["schemas"]["BinaryArithExpr"] | components["schemas"]["CoalesceExpr"] | components["schemas"]["CaseWhenExpr"] | components["schemas"]["CastExpr"])[];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            expr_kind: "COALESCE";
+        };
+        /**
+         * ColRefExpr
+         * @description Typed column reference scoped to a declared BusinessSatInputSpec alias.
+         */
+        ColRefExpr: {
+            /** Column Name */
+            column_name: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            expr_kind: "COL_REF";
+            /** Source Alias */
+            source_alias: string;
         };
         /**
          * ColumnAccountabilityEntry
@@ -3051,6 +3271,10 @@ export interface components {
             choices?: components["schemas"]["CandidateMapping"][];
             /** Column Name */
             column_name: string;
+            /** Conformal Quantile Used */
+            conformal_quantile_used?: number | null;
+            /** Conformal Set Ids */
+            conformal_set_ids?: string[];
             /**
              * Execution Mode Used
              * @enum {string}
@@ -3065,6 +3289,11 @@ export interface components {
             no_match_detail?: string | null;
             /** No Match Probability */
             no_match_probability: number;
+            /**
+             * Null In Conformal Set
+             * @default false
+             */
+            null_in_conformal_set: boolean;
             /** Review Reason */
             review_reason?: ("competing_candidates" | "wide_confidence_interval" | "elevated_null_probability" | "unverified_masked_values" | "close_match_nuance") | null;
             /** Selection Rule Applied */
@@ -3233,6 +3462,70 @@ export interface components {
             table_id: string;
             /** Target Ref */
             target_ref?: string | null;
+        };
+        /**
+         * CompetencyQuestionSpec
+         * @description Formal business competency question governing CQ2Onto coverage and CQ2SQL proving.
+         */
+        CompetencyQuestionSpec: {
+            /**
+             * Aggregation Grain Uris
+             * @description Concept URIs defining GROUP BY grain when agg_fn != 'NONE'.
+             */
+            aggregation_grain_uris?: string[];
+            /**
+             * Anchor Concept Uri
+             * @description Primary anchor CanonicalBusinessConcept URI.
+             */
+            anchor_concept_uri: string;
+            /**
+             * As Of Timestamp
+             * @description Optional ISO-8601 UTC snapshot timestamp for AS_OF_PIT/BITEMPORAL_AS_AT.
+             */
+            as_of_timestamp?: string | null;
+            /**
+             * Cq Id
+             * @description Unique competency question identifier (CQ-*).
+             */
+            cq_id: string;
+            /**
+             * Filter Predicates
+             * @description Optional typed PredicateNode filter AST over concept attributes.
+             */
+            filter_predicates?: (components["schemas"]["PredicateBranch"] | components["schemas"]["PredicateLeaf"]) | null;
+            /**
+             * Question Text
+             * @description Natural-language business competency question.
+             */
+            question_text: string;
+            /**
+             * Rationale
+             * @description Business or regulatory rationale for answering this competency question.
+             * @default
+             */
+            rationale: string;
+            /**
+             * Required Attributes
+             * @description Concept or relationship attributes projected or aggregated by this question.
+             */
+            required_attributes?: components["schemas"]["CqRequiredAttributeRef"][];
+            /**
+             * Required Concept Uris
+             * @description Required CanonicalBusinessConcept URIs (anchor auto-included).
+             */
+            required_concept_uris?: string[];
+            /**
+             * Required Relationship Uris
+             * @description Explicit OntologyRelationship URIs traversed for path disambiguation.
+             */
+            required_relationship_uris?: string[];
+            /**
+             * Temporal Mode
+             * @description Temporal semantics required to answer this question.
+             * @default CURRENT
+             * @enum {string}
+             */
+            temporal_mode: "CURRENT" | "AS_OF_PIT" | "BITEMPORAL_AS_AT" | "INTERVAL_HISTORY";
         };
         /**
          * ConceptAttrSpec
@@ -3417,11 +3710,19 @@ export interface components {
         };
         /**
          * ConceptMemorySpec
-         * @description User-pinned or muted term preference stored in revisions.
+         * @description User-pinned or muted term preference and optional online calibration observation.
          */
         ConceptMemorySpec: {
+            /** Calibration Buffer Scores */
+            calibration_buffer_scores?: number[];
+            /** Calibration Domain Key */
+            calibration_domain_key?: string | null;
             /** Concept Uri */
             concept_uri?: string | null;
+            /** Observed Nonconformity Score */
+            observed_nonconformity_score?: number | null;
+            /** Predicted Probability At Label */
+            predicted_probability_at_label?: number | null;
             /**
              * State
              * @enum {string}
@@ -3435,8 +3736,14 @@ export interface components {
          * @description Update term pin/mute state in ConceptMemory.
          */
         ConceptMemoryUpdate: {
+            /** Calibration Domain Key */
+            calibration_domain_key?: string | null;
             /** Concept Uri */
             concept_uri?: string | null;
+            /** Observed Nonconformity Score */
+            observed_nonconformity_score?: number | null;
+            /** Predicted Probability At Label */
+            predicted_probability_at_label?: number | null;
             /**
              * State
              * @enum {string}
@@ -3647,6 +3954,29 @@ export interface components {
              * @description Profiled table identifier involved.
              */
             table_id: string;
+        };
+        /**
+         * CqRequiredAttributeRef
+         * @description Attribute reference required to project or aggregate a CompetencyQuestionSpec.
+         */
+        CqRequiredAttributeRef: {
+            /**
+             * Agg Fn
+             * @description Optional SQL aggregation function applied in CQ2SQL.
+             * @default NONE
+             * @enum {string}
+             */
+            agg_fn: "NONE" | "COUNT" | "COUNT_DISTINCT" | "SUM" | "AVG" | "MIN" | "MAX";
+            /**
+             * Attribute Name
+             * @description Required canonical attribute name on the concept or relationship.
+             */
+            attribute_name: string;
+            /**
+             * Concept Uri
+             * @description Owning concept URI (or OntologyRelationship URI for link_attributes).
+             */
+            concept_uri: string;
         };
         /**
          * DecimalType
@@ -3996,6 +4326,29 @@ export interface components {
             root_hub: string;
         };
         /**
+         * DraftBusinessRuleSatSpec
+         * @description Pre-L1 Draft specification for a Zone-3 Business Vault rule Satellite (bv_sat_*).
+         */
+        DraftBusinessRuleSatSpec: {
+            /** Computed Fields */
+            computed_fields: components["schemas"]["BusinessComputedFieldSpec"][];
+            /** Filter Predicate */
+            filter_predicate?: (components["schemas"]["PredicateBranch"] | components["schemas"]["PredicateLeaf"]) | null;
+            /** Inputs */
+            inputs: components["schemas"]["BusinessSatInputSpec"][];
+            /** Parent Name */
+            parent_name: string;
+            /**
+             * Rationale
+             * @default
+             */
+            rationale: string;
+            /** Rule Id */
+            rule_id: string;
+            /** Sat Name */
+            sat_name: string;
+        };
+        /**
          * DraftField
          * @description Descriptive attribute column on a DraftVaultIR entity.
          */
@@ -4278,6 +4631,11 @@ export interface components {
              * @description Post-merge Zone Z3 multi-hop Bridge declarations.
              */
             bridges?: components["schemas"]["DraftBridgeSpec"][];
+            /**
+             * Business Rule Sats
+             * @description Zone Z3 expressive Business Vault Satellite specifications (bv_sat_*).
+             */
+            business_rule_sats?: components["schemas"]["DraftBusinessRuleSatSpec"][];
             /**
              * Column Triage
              * @description 100% source column triage ledger.
@@ -5033,6 +5391,11 @@ export interface components {
              */
             column_exclusions?: components["schemas"]["ColumnExclusionSpec"][];
             /**
+             * Competency Questions
+             * @description Formal Stage-2 competency questions verified by CQ2Onto (ONT-AP-006) and CQ2SQL.
+             */
+            competency_questions?: components["schemas"]["CompetencyQuestionSpec"][];
+            /**
              * Concepts
              * @description Canonical Business Concepts in the domain.
              */
@@ -5068,6 +5431,8 @@ export interface components {
              * @default 0.9
              */
             ci_level: number;
+            /** Conformal Alpha */
+            conformal_alpha?: number | null;
             /**
              * Cumulative Mass Target
              * @default 0.9
@@ -5083,6 +5448,10 @@ export interface components {
              * @default true
              */
             enable_table_context: boolean;
+            /** Matched Min Lower Bound */
+            matched_min_lower_bound?: number | null;
+            /** Matched Min Top1 Probability */
+            matched_min_top1_probability?: number | null;
             /**
              * Max Choices
              * @default 3
@@ -5101,6 +5470,11 @@ export interface components {
             no_match_threshold: number;
             /** Skip Reason */
             skip_reason?: string | null;
+            /**
+             * Use Conformal Sets
+             * @default false
+             */
+            use_conformal_sets: boolean;
         };
         /**
          * GroundingRequest
@@ -5825,6 +6199,21 @@ export interface components {
              * @description Predicate matching Unknown (-1) sentinel participant rows.
              */
             unknown_predicate?: (components["schemas"]["PredicateBranch"] | components["schemas"]["PredicateLeaf"]) | null;
+        };
+        /**
+         * LiteralExpr
+         * @description Typed scalar literal expression inside a BusinessExprNode AST.
+         */
+        LiteralExpr: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            expr_kind: "LITERAL";
+            /** Logical Type */
+            logical_type?: ("FIXED_BINARY_32" | "UTF8_STRING" | "INT32" | "INT64" | "DATE32" | "TIMESTAMP_UTC_US" | "BOOLEAN" | "JSON_DOCUMENT") | components["schemas"]["DecimalType"] | components["schemas"]["ArrayType-Output"] | components["schemas"]["MapType-Output"] | components["schemas"]["StructType-Output"] | null;
+            /** Value */
+            value?: string | number | boolean | null;
         };
         /**
          * LoadSemanticsSpec
@@ -7119,6 +7508,11 @@ export interface components {
              */
             edge_scope?: ("intra_source" | "cross_source") | null;
             /**
+             * Inferred Cardinality
+             * @description Empirical FK-to-target cardinality inferred over non-sentinel rows.
+             */
+            inferred_cardinality?: ("ONE_TO_ONE" | "MANY_TO_ONE" | "ONE_TO_MANY" | "MANY_TO_MANY") | null;
+            /**
              * Left Col
              * @description Candidate FK column name.
              */
@@ -7143,6 +7537,12 @@ export interface components {
              * @description Table ID of the candidate FK column.
              */
             left_table_id: string;
+            /**
+             * Orphan Ratio
+             * @description Fraction of distinct non-sentinel left hashes absent from right hashes.
+             * @default 0
+             */
+            orphan_ratio: number;
             /**
              * Overlap Ratio
              * @description Fraction of distinct left hashes contained in right hashes.
@@ -7184,6 +7584,12 @@ export interface components {
              */
             right_table_id: string;
             /**
+             * Sentinel Filtered Count
+             * @description Non-null left FK row occurrences excluded as sentinels prior to overlap.
+             * @default 0
+             */
+            sentinel_filtered_count: number;
+            /**
              * Suppression Reasons
              * @description Deterministic reasons if edge was downgraded or suppressed.
              */
@@ -7204,18 +7610,20 @@ export interface components {
         };
         /**
          * PredicateLeaf
-         * @description Atomic filter/sentinel predicate leaf node.
+         * @description Atomic filter/sentinel predicate leaf node across 10 SQL operators.
          */
         PredicateLeaf: {
             /** Column */
             column: string;
             /** Literal */
             literal?: string | number | boolean | null;
+            /** Literals */
+            literals?: (string | number | boolean)[];
             /**
              * @description discriminator enum property added by openapi-typescript
              * @enum {string}
              */
-            op: "EQ" | "IS_NOT_NULL";
+            op: "EQ" | "GT" | "GTE" | "IN" | "IS_NOT_NULL" | "IS_NULL" | "LT" | "LTE" | "NEQ" | "NOT_IN";
         };
         /**
          * ProblemDetails
@@ -7599,6 +8007,107 @@ export interface components {
              * @enum {string}
              */
             status: "MISSING_PREREQ" | "CONFIGURED_UNVERIFIED" | "VERIFIED" | "AUTH_FAILED";
+        };
+        /**
+         * QueryLogDerivedMetricHint
+         * @description Literal-redacted derived business metric mined from CASE WHEN or arithmetic projections.
+         */
+        QueryLogDerivedMetricHint: {
+            /**
+             * Expression Kind
+             * @description Whether derived from CASE WHEN branching or arithmetic operators.
+             * @enum {string}
+             */
+            expression_kind: "case_when" | "arithmetic";
+            /**
+             * Metric Alias
+             * @description PII-scrubbed business alias.
+             */
+            metric_alias: string;
+            /**
+             * Occurrence Count
+             * @default 1
+             */
+            occurrence_count: number;
+            /**
+             * Sanitized Formula
+             * @description Literal-redacted, PII-scrubbed SQL template (max 256 chars).
+             */
+            sanitized_formula: string;
+            /**
+             * Source Column Refs
+             * @description Sorted 'table_id.col_name' inputs referenced by the expression.
+             */
+            source_column_refs: string[];
+        };
+        /**
+         * QueryLogJoinHint
+         * @description Empirical equi-join and role-playing alias hint mined from read-only SQL query logs.
+         */
+        QueryLogJoinHint: {
+            /**
+             * Join Kind
+             * @description Normalized SQL join type (INNER, LEFT).
+             * @default INNER
+             */
+            join_kind: string;
+            /**
+             * Left Cols
+             * @description Ordered left join key column names.
+             */
+            left_cols: string[];
+            /**
+             * Left Role Alias
+             * @description Semantic role-playing table alias on left side (e.g. 'issuer').
+             */
+            left_role_alias?: string | null;
+            /**
+             * Left Table Id
+             * @description Resolved left TableProfile.table_id or raw table name.
+             */
+            left_table_id: string;
+            /**
+             * Occurrence Count
+             * @description Observed query count.
+             * @default 1
+             */
+            occurrence_count: number;
+            /**
+             * Right Cols
+             * @description Ordered right join key column names.
+             */
+            right_cols: string[];
+            /**
+             * Right Role Alias
+             * @description Semantic role-playing table alias on right side (e.g. 'custodian').
+             */
+            right_role_alias?: string | null;
+            /**
+             * Right Table Id
+             * @description Resolved right TableProfile.table_id or raw table name.
+             */
+            right_table_id: string;
+        };
+        /**
+         * QueryLogSurvivorshipHint
+         * @description Ordered column fallback priority mined from SQL COALESCE/NVL/IFNULL expressions.
+         */
+        QueryLogSurvivorshipHint: {
+            /**
+             * Occurrence Count
+             * @default 1
+             */
+            occurrence_count: number;
+            /**
+             * Ordered Column Refs
+             * @description Priority-ordered 'table_id.col_name' references inside COALESCE.
+             */
+            ordered_column_refs: string[];
+            /**
+             * Target Alias
+             * @description PII-scrubbed SELECT business alias of the COALESCE expression.
+             */
+            target_alias?: string | null;
         };
         /**
          * ReadinessResponse
@@ -8665,6 +9174,21 @@ export interface components {
              */
             pk_containment_overlaps?: components["schemas"]["PkContainmentOverlap"][];
             /**
+             * Query Log Derived Metrics
+             * @description PII-scrubbed CASE WHEN and arithmetic derived metric hints from SQL logs.
+             */
+            query_log_derived_metrics?: components["schemas"]["QueryLogDerivedMetricHint"][];
+            /**
+             * Query Log Join Hints
+             * @description Empirical equi-join and role-alias hints mined from SQL query logs.
+             */
+            query_log_join_hints?: components["schemas"]["QueryLogJoinHint"][];
+            /**
+             * Query Log Survivorship Hints
+             * @description Column survivorship priority orders mined from SQL COALESCE expressions.
+             */
+            query_log_survivorship_hints?: components["schemas"]["QueryLogSurvivorshipHint"][];
+            /**
              * Schema Fingerprint
              * @description Canonical source schema fingerprint.
              */
@@ -9183,6 +9707,11 @@ export interface components {
          */
         StructuredEnrichmentPacket: {
             /**
+             * Approx Fd Clusters
+             * @description Empirical approximate FD sub-entity clusters across tables in this cluster.
+             */
+            approx_fd_clusters?: components["schemas"]["ApproximateFdCluster"][];
+            /**
              * Blind Spots
              * @description Structural blind spots targeted by this enrichment packet.
              */
@@ -9402,6 +9931,11 @@ export interface components {
          * @description Physical table profile inside SourceProfile.
          */
         TableProfile: {
+            /**
+             * Approx Fd Clusters
+             * @description Empirical g3 <= epsilon approximate functional dependency sub-entity clusters.
+             */
+            approx_fd_clusters?: components["schemas"]["ApproximateFdCluster"][];
             /**
              * Best Non Surrogate Bk Candidate Col
              * @description Highest-scoring non-surrogate natural BK candidate column.

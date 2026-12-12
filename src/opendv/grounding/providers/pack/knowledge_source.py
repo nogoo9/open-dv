@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from collections import deque
+from collections import OrderedDict, deque
 from collections.abc import Mapping, Sequence
 from collections.abc import Set as AbstractSet
 from decimal import Decimal
@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any, Final
 
 from opendv.grounding.kernel import IsoCodesTable, load_iso_codes
+from opendv.grounding.kernel.char_ngram import CharNgramIndex, DenseRecallIndex, HybridRecallIndex
 from opendv.grounding.kernel.lexical import LexicalIndex
 from opendv.grounding.providers.fibo.acronyms import expand_financial_tokens
 from opendv.grounding.providers.fibo.closure import SubclassClosureResolver
@@ -35,6 +36,7 @@ from opendv.grounding.providers.pack.loader import (
     ReferencePackLoader,
     get_reference_pack_loader,
 )
+from opendv.grounding.spi import DenseEmbedderPort
 from opendv.models.errors import ReferenceOntologyCorruptError
 from opendv.models.grounding import (
     ArchetypeKind,
@@ -54,6 +56,17 @@ from opendv.models.grounding_spi import (
 
 _ZERO: Final[Decimal] = Decimal("0.0000")
 _TOK_RE = re.compile(r"[A-Za-z0-9_]+")
+_PACK_BUNDLE_CACHE_MAX: Final[int] = 16
+_PackIndexBundle = tuple[
+    SubclassClosureResolver,
+    set[str],
+    dict[str, KnowledgeItem],
+    dict[str, str],
+    dict[str, tuple[str, str]],
+    LexicalIndex,
+    CharNgramIndex,
+]
+_PACK_BUNDLE_CACHE: OrderedDict[tuple[Any, ...], _PackIndexBundle] = OrderedDict()
 
 
 class ReferencePackKnowledgeSource:
@@ -76,6 +89,7 @@ class ReferencePackKnowledgeSource:
         ) = None,
         type_priority: Sequence[str] = (),
         inject_fibo_iso_country: bool = False,
+        dense_embedder: DenseEmbedderPort | None = None,
     ) -> None:
         if loader is not None:
             if verify_integrity and not loader.integrity_verified:
@@ -114,34 +128,90 @@ class ReferencePackKnowledgeSource:
             else {**VERTICAL_PACK_ACRONYMS, **(acronyms or {})}
         )
 
-        self._closure = SubclassClosureResolver(ldr)
-        cls, props = ldr.get_classes(), ldr.get_properties()
-        self._func: set[str] = {
-            u for u, p in props.items()
-            if not p.get("deprecated") and (
-                p.get("is_functional") or p.get("is_inverse_functional")
+        cache_key = (
+            ldr.pack_sha256,
+            ldr.pack_id,
+            str(Path(config_path).resolve()) if config_path is not None else "",
+            self._inject_fibo_iso_country,
+            self._type_priority,
+            tuple(sorted((k, tuple(v)) for k, v in self._acronyms.items())),
+            tuple(
+                sorted(
+                    (k, (tuple(v[0]), tuple(sorted(v[1])), tuple(sorted(v[2]))))
+                    for k, v in self._cond_acronyms.items()
+                )
+            ),
+        )
+        cached = _PACK_BUNDLE_CACHE.get(cache_key)
+        if cached is not None:
+            _PACK_BUNDLE_CACHE.move_to_end(cache_key)
+            (
+                self._closure,
+                self._func,
+                self._items,
+                self._pat,
+                self._ind,
+                self._lex,
+                ng_idx,
+            ) = cached
+        else:
+            self._closure = SubclassClosureResolver(ldr)
+            cls, props = ldr.get_classes(), ldr.get_properties()
+            self._func = {
+                u
+                for u, p in props.items()
+                if not p.get("deprecated")
+                and (p.get("is_functional") or p.get("is_inverse_functional"))
+            } | {
+                a["property_uri"]
+                for c in cls.values()
+                if not c.get("deprecated")
+                for a in (c.get("associated_properties") or ())
+                if a.get("max_card") == 1 and isinstance(a.get("property_uri"), str)
+            }
+            self._items = {}
+            self._pat = {}
+            self._build_items(cls, props)
+            self._ind = {}
+            self._build_inds(ldr.get_individuals())
+            item_list = list(self._items.values())
+            self._lex = LexicalIndex(
+                config_path=config_path,
+                acronyms=self._acronyms,
+                conditional_acronyms=self._cond_acronyms or None,
             )
-        } | {
-            a["property_uri"]
-            for c in cls.values()
-            if not c.get("deprecated")
-            for a in (c.get("associated_properties") or ())
-            if a.get("max_card") == 1 and isinstance(a.get("property_uri"), str)
-        }
-        self._items: dict[str, KnowledgeItem] = {}
-        self._pat: dict[str, str] = {}
-        self._build_items(cls, props)
-        self._ind: dict[str, tuple[str, str]] = {}
-        self._build_inds(ldr.get_individuals())
-        self._lex = LexicalIndex(
-            config_path=config_path,
-            acronyms=self._acronyms,
-            conditional_acronyms=self._cond_acronyms or None,
-        )
-        self._lex.index_items(
-            list(self._items.values()),
-            origin_source_id=ldr.pack_id, origin_kind="reference_standard",
-        )
+            self._lex.index_items(
+                item_list,
+                origin_source_id=ldr.pack_id,
+                origin_kind="reference_standard",
+            )
+            ng_idx = CharNgramIndex()
+            ng_idx.index_items(
+                item_list,
+                origin_source_id=ldr.pack_id,
+                origin_kind="reference_standard",
+            )
+            if len(_PACK_BUNDLE_CACHE) >= _PACK_BUNDLE_CACHE_MAX:
+                _PACK_BUNDLE_CACHE.popitem(last=False)
+            _PACK_BUNDLE_CACHE[cache_key] = (
+                self._closure,
+                self._func,
+                self._items,
+                self._pat,
+                self._ind,
+                self._lex,
+                ng_idx,
+            )
+
+        dense_idx: DenseRecallIndex | None = None
+        if dense_embedder is not None:
+            dense_idx = DenseRecallIndex(dense_embedder)
+            dense_idx.index_items(
+                list(self._items.values()),
+                origin_source_id=ldr.pack_id,
+                origin_kind="reference_standard",
+            )
+        self._hybrid = HybridRecallIndex(self._lex, ng_idx, dense_index=dense_idx)
 
     def _pii(self, uris: Sequence[str]) -> str | None:
         ldr = self._loader
@@ -320,7 +390,7 @@ class ReferencePackKnowledgeSource:
     def recall_by_text(
         self, query: str, *, entry_kinds: AbstractSet[str] | None = None, top_k: int = 25,
     ) -> list[RecallHit]:
-        return self._lex.match(query, top_k=top_k, entry_kinds=entry_kinds)
+        return self._hybrid.recall_by_text(query, entry_kinds=entry_kinds, top_k=top_k)
 
     def match_values_or_mentions(
         self, surface_forms: Sequence[str], *, pii_tags: Sequence[str] = (),
@@ -377,6 +447,15 @@ class ReferencePackKnowledgeSource:
 
     def score(self, query: str, entry_id: str) -> Decimal:
         return _ZERO if entry_id not in self._items else self._lex.score(query, entry_id)
+
+    @property
+    def has_dense_embedder(self) -> bool:
+        """Return True when a DenseEmbedderPort is attached to this pack source."""
+        return self._hybrid.has_dense_embedder
+
+    def dense_score(self, query: str, entry_id: str) -> float | None:
+        """Return dense cosine score for entry_id, or None when dense_embedder is unset."""
+        return None if entry_id not in self._items else self._hybrid.dense_score(query, entry_id)
 
     def vocabulary_terms(self) -> tuple[str, ...]:
         return self._lex.vocabulary_terms(entry_kinds=frozenset({"class"}))

@@ -313,6 +313,36 @@ def build_sat_ddl(
     )
 
 
+def excluded_business_sat_names(
+    ir: CertifiedVaultIR,
+    planned_hubs: set[str],
+    excluded_links: set[str],
+    excluded_sats: set[str],
+) -> set[str]:
+    """Return transitive set of BusinessRuleSatSpec names referencing planned concepts."""
+    excluded_bv: set[str] = set()
+    changed = True
+    while changed:
+        changed = False
+        for bv in ir.business_rule_sats:
+            if bv.sat_name in excluded_bv:
+                continue
+            if (
+                bv.parent_name in planned_hubs
+                or bv.parent_name in excluded_links
+                or any(
+                    inp.entity_name in planned_hubs
+                    or inp.entity_name in excluded_links
+                    or inp.entity_name in excluded_sats
+                    or inp.entity_name in excluded_bv
+                    for inp in bv.inputs
+                )
+            ):
+                excluded_bv.add(bv.sat_name)
+                changed = True
+    return excluded_bv
+
+
 def compile_full_ddl(
     ir: CertifiedVaultIR,
     profile: SqlDialectProfile,
@@ -343,6 +373,13 @@ def compile_full_ddl(
     for pb in ir.pit_bridges:
         if not is_pit_bridge_excluded(pb, planned_hubs, excluded_links):
             stmts.extend(build_pit_bridge_ddl(pb, ir, profile, aliases))
+    excluded_bv = excluded_business_sat_names(ir, planned_hubs, excluded_links, excluded_sats)
+    if excluded_bv or ir.business_rule_sats:
+        from opendv.storage.sql_compiler._business_sat_compiler import build_business_sat_ddl
+
+        for bv in ir.business_rule_sats:
+            if bv.sat_name not in excluded_bv:
+                stmts.append(build_business_sat_ddl(bv, profile, aliases))
     for mart in ir.information_marts:
         if (
             mart.root_entity not in planned_hubs
@@ -368,6 +405,7 @@ __all__ = [
     "build_schema_ddl",
     "build_staging_view_ddl",
     "compile_full_ddl",
+    "excluded_business_sat_names",
     "is_pit_bridge_excluded",
     "planned_exclusion_sets",
     "qualify_name",

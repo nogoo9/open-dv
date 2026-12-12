@@ -9,6 +9,8 @@ from typing import Literal
 from pydantic import Field, field_validator, model_validator
 
 from opendv.models._project_staging import (
+    ConceptMemorySpec,
+    HorizonAssumptionSpec,
     ReviewFlagKind,
     TentativeMatchSpec,
     TrustedWorkspaceSpec,
@@ -314,26 +316,6 @@ class RevisionMetadata(StrictModel):
     base_revision_id: str | None = None
     is_waiver_signed: bool = False
     waiver_rationale: str | None = None
-
-
-class HorizonAssumptionSpec(StrictModel):
-    """Persisted Steward acceptance/steering record for a Horizon BRK assumption."""
-
-    assumption_id: str
-    brk_code: str
-    title: str
-    notes: str
-    steward_decision: Literal["ACCEPT", "STEER"]
-    selected_option_ids: list[str] = Field(default_factory=list)
-    added_fields: list[str] = Field(default_factory=list)
-
-
-class ConceptMemorySpec(StrictModel):
-    """User-pinned or muted term preference stored in revisions."""
-
-    term: str
-    state: Literal["PINNED", "MUTED", "UNSET"]
-    concept_uri: str | None = None
 
 
 class ProjectGlossarySpec(StrictModel):

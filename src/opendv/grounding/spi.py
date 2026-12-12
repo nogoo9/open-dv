@@ -19,6 +19,15 @@ from opendv.models.grounding_spi import (
 
 
 @runtime_checkable
+class DenseEmbedderPort(Protocol):
+    """Optional batch text embedder protocol returning L2-comparable float vectors."""
+
+    def __call__(self, texts: Sequence[str]) -> Sequence[tuple[float, ...]]:
+        """Embed a sequence of query/document strings into L2-comparable float vectors."""
+        ...
+
+
+@runtime_checkable
 class KnowledgeSource(Protocol):
     """Modality-neutral synchronous knowledge-source protocol (Module 2 SPI)."""
 
@@ -90,4 +99,4 @@ class KnowledgeSource(Protocol):
         ...
 
 
-__all__ = ["KnowledgeSource"]
+__all__ = ["DenseEmbedderPort", "KnowledgeSource"]

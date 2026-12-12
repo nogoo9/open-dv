@@ -16,11 +16,15 @@ from opendv.models.grounding_ext import (
 )
 from opendv.models.json_hasher import sha256_jcs
 from opendv.models.sources import TableProfile
+from opendv.sources._sap_ddic_parser import is_sap_ddic_input, parse_sap_ddic_sidecars
 from opendv.sources._sidecar_parsers import (
+    SidecarOrigin,
     norm_squash,
     norm_underscore,
     parse_csv_sidecar,
+    parse_json_sidecar,
     parse_markdown_sidecar,
+    parse_sql_comment_sidecar,
     parse_xlsx_sidecar,
     strip_ident_quotes,
 )
@@ -141,20 +145,59 @@ def parse_sidecar_dictionaries(
     ambiguous_total = 0
     merged: dict[tuple[str, str | None], RawDescriptionEntry] = {}
 
-    for item in items:
+    loaded: list[tuple[str, bytes, str]] = []
+    sap_items: list[tuple[str, bytes]] = []
+    sap_indices: set[int] = set()
+    first_sap_idx: int | None = None
+    for idx, item in enumerate(items):
         filename, raw_bytes, ext = _load_sidecar_input(item)
-        if ext in (".csv", ".tsv"):
-            parsed = parse_csv_sidecar(raw_bytes, filename, warnings)
-        elif ext in (".xlsx", ".xlsm"):
-            parsed = parse_xlsx_sidecar(raw_bytes, filename, lookup.resolve_table, warnings)
-        elif ext in (".md", ".markdown"):
-            parsed = parse_markdown_sidecar(raw_bytes, filename, warnings)
-        else:
+        if ext not in (
+            ".csv",
+            ".tsv",
+            ".xlsx",
+            ".xlsm",
+            ".md",
+            ".markdown",
+            ".json",
+            ".jsonl",
+            ".ndjson",
+            ".sql",
+        ):
             raise OpenDVError(
                 f"Unsupported sidecar dictionary extension '{ext}' for '{filename}'",
                 error_code=ErrorCode.UNSUPPORTED_MEDIA_TYPE,
             )
+        loaded.append((filename, raw_bytes, ext))
+        if ext in (".csv", ".tsv", ".json", ".jsonl", ".ndjson", ".xlsx", ".xlsm") and (
+            is_sap_ddic_input(filename, raw_bytes, ext)
+        ):
+            sap_items.append((filename, raw_bytes))
+            sap_indices.add(idx)
+            if first_sap_idx is None:
+                first_sap_idx = idx
 
+    sap_records: list[tuple[str, str | None, str, SidecarOrigin, str]] = (
+        parse_sap_ddic_sidecars(sap_items, warnings=warnings).records if sap_items else []
+    )
+
+    batches: list[list[tuple[str, str | None, str, SidecarOrigin, str]]] = []
+    for idx, (filename, raw_bytes, ext) in enumerate(loaded):
+        if idx in sap_indices:
+            if idx == first_sap_idx and sap_records:
+                batches.append(sap_records)
+            continue
+        if ext in (".csv", ".tsv"):
+            batches.append(parse_csv_sidecar(raw_bytes, filename, warnings))
+        elif ext in (".xlsx", ".xlsm"):
+            batches.append(parse_xlsx_sidecar(raw_bytes, filename, lookup.resolve_table, warnings))
+        elif ext in (".md", ".markdown"):
+            batches.append(parse_markdown_sidecar(raw_bytes, filename, warnings))
+        elif ext in (".json", ".jsonl", ".ndjson"):
+            batches.append(parse_json_sidecar(raw_bytes, filename, warnings))
+        elif ext == ".sql":
+            batches.append(parse_sql_comment_sidecar(raw_bytes, filename, warnings))
+
+    for parsed in batches:
         for raw_tbl, raw_col, raw_desc, origin, locator in parsed:
             tbl, status = lookup.resolve_table(raw_tbl)
             if status == "ambiguous":

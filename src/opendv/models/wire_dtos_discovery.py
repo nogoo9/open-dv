@@ -175,6 +175,13 @@ class ConceptMemoryUpdate(StrictModel):
     term: str = Field(min_length=1)
     state: Literal["PINNED", "MUTED", "UNSET"]
     concept_uri: str | None = None
+    observed_nonconformity_score: float | None = Field(
+        default=None, ge=0.0, le=1.0, allow_inf_nan=False
+    )
+    predicted_probability_at_label: float | None = Field(
+        default=None, ge=0.0, le=1.0, allow_inf_nan=False
+    )
+    calibration_domain_key: str | None = None
 
 
 class OntologyConstructReq(StrictModel):

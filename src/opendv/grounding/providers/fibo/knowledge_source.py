@@ -14,6 +14,7 @@ from opendv.grounding.providers.fibo.loader import (
     get_default_fibo_loader,
 )
 from opendv.grounding.providers.pack.knowledge_source import ReferencePackKnowledgeSource
+from opendv.grounding.spi import DenseEmbedderPort
 
 
 class FiboKnowledgeSource(ReferencePackKnowledgeSource):
@@ -29,6 +30,7 @@ class FiboKnowledgeSource(ReferencePackKnowledgeSource):
         verify_integrity: bool = True,
         calibration_path: Path | str | None = None,
         config_path: Path | str | None = None,
+        dense_embedder: DenseEmbedderPort | None = None,
     ) -> None:
         if loader is not None:
             active_loader = loader
@@ -52,6 +54,7 @@ class FiboKnowledgeSource(ReferencePackKnowledgeSource):
             conditional_acronyms=FIBO_CONDITIONAL_ACRONYMS,
             type_priority=FIBO_INDIVIDUAL_TYPE_PRIORITY,
             inject_fibo_iso_country=True,
+            dense_embedder=dense_embedder,
         )
 
 

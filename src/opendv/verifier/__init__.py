@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from opendv.verifier._cq_ontology_coverage import verify_cq_ontology_coverage
 from opendv.verifier._l1_drift_and_bucket_a import (
     apply_alg_a9a_schema_drift,
     column_name_similarity,
@@ -73,6 +74,7 @@ __all__ = [
     "run_l1_codemods",
     "run_v1_to_v6_gates",
     "survey_modeling_hints",
+    "verify_cq_ontology_coverage",
     "verify_v1_structure",
     "verify_v2_hash_and_bkcc",
     "verify_v3_sentinels_and_temporal",

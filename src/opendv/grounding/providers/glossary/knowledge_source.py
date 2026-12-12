@@ -11,6 +11,7 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Final
 
+from opendv.grounding.kernel.char_ngram import HybridRecallIndex
 from opendv.grounding.kernel.lexical import LexicalIndex
 from opendv.grounding.kernel.pii_core import (
     find_pii_spans,
@@ -27,6 +28,7 @@ from opendv.grounding.providers.glossary.loader import (
     LoadedGlossary,
     load_glossary,
 )
+from opendv.grounding.spi import DenseEmbedderPort
 from opendv.models.errors import ErrorCode, OpenDVError
 from opendv.models.grounding import (
     ColumnEvidence,
@@ -66,6 +68,7 @@ class GlossaryKnowledgeSource:
         approval_state: str | None = None,
         origin_kind: OriginKind | None = None,
         _loaded: LoadedGlossary | None = None,
+        dense_embedder: DenseEmbedderPort | None = None,
     ) -> None:
         derived_origin: OriginKind = "reference_standard"
         if approval_state is not None:
@@ -125,6 +128,13 @@ class GlossaryKnowledgeSource:
             list(self._items.values()),
             origin_source_id=self._source_id,
             origin_kind=self._origin_kind,
+        )
+        self._hybrid = HybridRecallIndex.from_items(
+            list(self._items.values()),
+            origin_source_id=self._source_id,
+            origin_kind=self._origin_kind,
+            lexical_index=self._lexical,
+            dense_embedder=dense_embedder,
         )
         self._metadata = KnowledgeSourceMetadata(
             source_id=self._source_id,
@@ -230,7 +240,7 @@ class GlossaryKnowledgeSource:
         entry_kinds: AbstractSet[str] | None = None,
         top_k: int = 25,
     ) -> list[RecallHit]:
-        return self._lexical.match(query, top_k=top_k, entry_kinds=entry_kinds)
+        return self._hybrid.recall_by_text(query, entry_kinds=entry_kinds, top_k=top_k)
 
     def match_values_or_mentions(
         self,
@@ -296,6 +306,15 @@ class GlossaryKnowledgeSource:
         if entry_id not in self._items:
             return _ZERO_DEC
         return self._lexical.score(query, entry_id)
+
+    @property
+    def has_dense_embedder(self) -> bool:
+        """Return True when a DenseEmbedderPort is attached to this glossary source."""
+        return self._hybrid.has_dense_embedder
+
+    def dense_score(self, query: str, entry_id: str) -> float | None:
+        """Return dense cosine score for entry_id, or None when dense_embedder is unset."""
+        return None if entry_id not in self._items else self._hybrid.dense_score(query, entry_id)
 
     def vocabulary_terms(self) -> tuple[str, ...]:
         return self._lexical.vocabulary_terms(entry_kinds=frozenset({"glossary_term"}))

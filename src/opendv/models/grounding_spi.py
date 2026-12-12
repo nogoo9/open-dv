@@ -5,6 +5,7 @@ Intentionally excluded from `opendv.models.__init__` to respect the D16 token bu
 
 from __future__ import annotations
 
+import math
 from copy import deepcopy
 from decimal import Decimal
 from typing import Any, Literal
@@ -63,6 +64,19 @@ class CalibrationParams(StrictModel):
     ambiguous_null_threshold: float = 0.25
     min_tail_probability: float = 0.03
     max_effective_sample_count: int = 200
+    conformal_alpha: float = Field(default=0.10, gt=0.0, lt=1.0, allow_inf_nan=False)
+    conformal_quantile: float | None = Field(default=None, ge=0.0, le=1.0, allow_inf_nan=False)
+    conformal_calibration_scores: tuple[float, ...] = ()
+
+    @model_validator(mode="after")
+    def _validate_conformal_scores(self) -> CalibrationParams:
+        """Validate all conformal_calibration_scores are finite values in [0.0, 1.0]."""
+        for idx, score in enumerate(self.conformal_calibration_scores):
+            if not math.isfinite(score) or score < 0.0 or score > 1.0:
+                raise ValueError(
+                    f"conformal_calibration_scores[{idx}] must be finite in [0.0, 1.0], got {score}"
+                )
+        return self
 
     @classmethod
     def analytic_defaults(cls) -> CalibrationParams:

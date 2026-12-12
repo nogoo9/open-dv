@@ -189,6 +189,29 @@ class CompositeKnowledgeSource:
             return owner.score(query, entry_id)
         return max((s.score(query, entry_id) for s in self._sources), default=_ZERO_DEC)
 
+    @property
+    def has_dense_embedder(self) -> bool:
+        """Return True if any child KnowledgeSource has an attached DenseEmbedderPort."""
+        return any(bool(getattr(s, "has_dense_embedder", False)) for s in self._sources)
+
+    def dense_score(self, query: str, entry_id: str) -> float | None:
+        """Delegate dense cosine scoring to owning child or max across dense children."""
+        owner = next((s for s in self._sources if s.get_item(entry_id) is not None), None)
+        if owner is not None:
+            fn = getattr(owner, "dense_score", None)
+            if callable(fn) and (res := fn(query, entry_id)) is not None:
+                return float(res)
+            return None
+        scores: list[float] = []
+        for s in self._sources:
+            if (
+                getattr(s, "has_dense_embedder", False)
+                and callable(fn := getattr(s, "dense_score", None))
+                and (res := fn(query, entry_id)) is not None
+            ):
+                scores.append(float(res))
+        return max(scores) if scores else None
+
     def vocabulary_terms(self) -> tuple[str, ...]:
         """Return deduplicated union of vocabulary terms across child sources."""
         seen: dict[str, None] = {}

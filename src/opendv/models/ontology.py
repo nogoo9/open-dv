@@ -7,6 +7,7 @@ from typing import Literal
 
 from pydantic import Field
 
+from opendv.models.competency import CompetencyQuestionSpec
 from opendv.models.diagnostics import (
     DocumentCitationRef,
     ExternalMcpEvidenceRef,
@@ -255,6 +256,12 @@ class GraphAOntology(StrictModel):
     column_exclusions: list[ColumnExclusionSpec] = Field(
         default_factory=list,
         description="Human-confirmed source column exclusions recorded in Stage 2.",
+    )
+    competency_questions: list[CompetencyQuestionSpec] = Field(
+        default_factory=list,
+        description=(
+            "Formal Stage-2 competency questions verified by CQ2Onto (ONT-AP-006) and CQ2SQL."
+        ),
     )
 
 

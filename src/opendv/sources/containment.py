@@ -18,6 +18,8 @@ from opendv.sources._containment_helpers import (
     canonicalize_key_value,
     digest_scalar,
     digest_tuple,
+    infer_edge_cardinality,
+    is_fk_sentinel_value,
     is_int_seq_coincidence,
     is_target_col,
     matches_table_stem,
@@ -50,24 +52,32 @@ def _extract_col_digests(
     *,
     salt_bytes: bytes,
     digest_cache: dict[str, int] | None = None,
-) -> tuple[set[int], list[str]]:
+) -> tuple[set[int], list[str], int, int]:
     digests: set[int] = set()
     raw_texts: list[str] = []
+    valid_row_count = 0
+    sentinel_filtered_count = 0
     col_name = col.col_name
     sql_type = col.sql_type
     format_shape = col.format_shape
     is_pk = col.is_pk
     is_dec = isinstance(map_sql_to_portable_type(sql_type), DecimalType)
     for row in rows:
+        raw_val = row.get(col_name)
+        if not is_pk and is_fk_sentinel_value(raw_val, col):
+            sentinel_filtered_count += 1
+            continue
         canon = canonicalize_key_value(
-            row.get(col_name),
+            raw_val,
             sql_type=sql_type,
             format_shape=format_shape,
             is_pk=is_pk,
             is_decimal_type=is_dec,
+            col=col,
         )
         if canon is None:
             continue
+        valid_row_count += 1
         raw_texts.append(canon)
         if digest_cache is not None:
             d = digest_cache.get(canon)
@@ -77,7 +87,7 @@ def _extract_col_digests(
             digests.add(d)
         else:
             digests.add(digest_scalar(canon, salt_bytes=salt_bytes))
-    return digests, raw_texts
+    return digests, raw_texts, valid_row_count, sentinel_filtered_count
 
 
 def compute_pk_containment_overlaps_with_diagnostics(
@@ -120,8 +130,10 @@ def compute_pk_containment_overlaps_with_diagnostics(
                 if is_tgt and not is_complete and pre_digests:
                     digests = {int(d) for d in pre_digests}
                     raw_texts: list[str] = []
+                    valid_rows = tbl.row_count_est
+                    sentinel_cnt = 0
                 else:
-                    digests, raw_texts = _extract_col_digests(
+                    digests, raw_texts, valid_rows, sentinel_cnt = _extract_col_digests(
                         rows, col, salt_bytes=salt_bytes, digest_cache=digest_cache
                     )
                 if not digests:
@@ -165,6 +177,8 @@ def compute_pk_containment_overlaps_with_diagnostics(
                     type_family=fam,
                     numeric_norm_digests=norm_digests,
                     has_zero_padded_digits=has_zp,
+                    valid_row_count=valid_rows,
+                    sentinel_filtered_count=sentinel_cnt,
                 )
                 col_entries.append(entry)
                 col_by_tbl[tbl.table_id][col.col_name] = entry
@@ -226,6 +240,7 @@ def compute_pk_containment_overlaps_with_diagnostics(
                 edge_kind=edge_kind,
                 confidence_tier="LOW_SUPPRESSED",
                 suppression_reasons=[reason],
+                sentinel_filtered_count=left.sentinel_filtered_count,
             )
         )
 
@@ -456,6 +471,21 @@ def compute_pk_containment_overlaps_with_diagnostics(
             )
             if r_rev > r_fwd:
                 chosen = rev
+        l_sole_pk = chosen.left.col.is_pk and sum(
+            1 for c in chosen.left.table.columns if c.is_pk
+        ) == 1
+        r_full_pk = chosen.right.col.is_pk and sum(
+            1 for c in chosen.right.table.columns if c.is_pk
+        ) == 1
+        card = infer_edge_cardinality(
+            left_distinct=chosen.compared_hashes,
+            left_valid_rows=chosen.left.valid_row_count,
+            left_is_sole_pk=l_sole_pk,
+            right_distinct=chosen.right_distinct,
+            right_valid_rows=chosen.right.valid_row_count,
+            right_is_full_pk=r_full_pk,
+            right_pk_uniqueness=chosen.right.table.pk_uniqueness_ratio,
+        )
         final_single.append(
             to_overlap_dto(
                 chosen.left.source_id,
@@ -472,6 +502,8 @@ def compute_pk_containment_overlaps_with_diagnostics(
                 right_is_complete=chosen.right.is_complete,
                 edge_kind=chosen.edge_kind,
                 confidence_tier=chosen.confidence_tier,
+                sentinel_filtered_count=chosen.left.sentinel_filtered_count,
+                inferred_cardinality=card,
             )
         )
 

@@ -142,9 +142,42 @@ class DraftPitSpec(StrictModel):
     )
 
 
+class IRField(StrictModel):
+    """Physical column definition with monotonic field_id for Iceberg/DDL stability."""
+
+    field_id: int = Field(ge=1)
+    name: str = Field(min_length=1)
+    logical_type: PortableLogicalType
+    nullable: bool
+    is_pii: bool
+    classification_tag: str | None = None
+
+
+def _assert_monotonic_field_ids(fields: list[IRField], label: str) -> None:
+    prev = 0
+    for field in fields:
+        if field.field_id <= prev:
+            raise ValueError(
+                f"{label} IRField.field_id must be strictly increasing "
+                f"(got {field.field_id} after {prev})"
+            )
+        prev = field.field_id
+
+
+class PhysicalLayoutHints(StrictModel):
+    """Optional clustering, partitioning, and Iceberg tagging metadata."""
+
+    cluster_by_cols: list[str] = Field(default_factory=list)
+    partition_grain: str | None = None
+    iceberg_tags: dict[str, str] = Field(default_factory=dict)
+
+
 __all__ = [
     "DraftPitSpec",
     "DraftStagingSpec",
+    "IRField",
     "LateralUnnestSpec",
+    "PhysicalLayoutHints",
     "StructuredExtractSpec",
+    "_assert_monotonic_field_ids",
 ]

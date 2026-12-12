@@ -231,8 +231,15 @@ def classify_table_role_hint(
             return TableRoleHint(table_id=tid, role="lookup_enum_table", reasons=reasons)
 
     id_cols, prefixes = _table_id_groups(cols)
-    if (len(cols) >= 15 and len(id_cols) >= 2) or (len(cols) >= 12 and len(prefixes) >= 3):
-        reasons.append(f"wide_table_cols={len(cols)}_key_groups={len(prefixes)}")
+    fd_cnt = len(table_profile.approx_fd_clusters)
+    if (
+        (len(cols) >= 15 and len(id_cols) >= 2)
+        or (len(cols) >= 12 and len(prefixes) >= 3)
+        or (len(cols) >= 10 and fd_cnt >= 2)
+    ):
+        reasons.append(
+            f"wide_table_cols={len(cols)}_key_groups={len(prefixes)}_approx_fd_clusters={fd_cnt}"
+        )
         role = "wide_multi_entity_candidate"
     else:
         reasons.append("default_entity_table")
@@ -262,11 +269,24 @@ def check_concept_local_antipatterns(
             )
         )
     bound_tables = {tb.table_id for tb in c.table_bindings}
-    if len(c.attributes) >= 15 and len(bound_tables) == 1:
+    if len(bound_tables) == 1:
         t_id = next(iter(bound_tables))
         tbl = tbl_idx.get(t_id)
+        fds = tbl.approx_fd_clusters if tbl else ()
         id_cols, prefixes = _table_id_groups(tbl.columns if tbl else ())
-        if len(id_cols) >= 2 or len(prefixes) >= 3:
+        bound_cols = {
+            tb.col_name for tb in c.table_bindings if tb.table_id == t_id
+        } | {a.name for a in c.attributes}
+        spanned_fds = sum(
+            1
+            for fd in fds
+            if (set(fd.determinant_cols) & bound_cols)
+            and len(set(fd.dependent_cols) & bound_cols) >= 2
+        )
+        if (
+            len(c.attributes) >= 15
+            and (len(id_cols) >= 2 or len(prefixes) >= 3 or len(fds) >= 2)
+        ) or (len(c.attributes) >= 10 and spanned_fds >= 2):
             raw.append(
                 ont_diag(
                     "ONT-AP-001",

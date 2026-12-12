@@ -18,6 +18,11 @@ from opendv.models.diagnostics import VerifierDiagnostic
 from opendv.models.project import EvolutionLockSpec
 from opendv.models.vault_ir_certified import CertifiedVaultIR
 from opendv.storage import _sql_ast_checks as _chk
+from opendv.storage._ast_bv_and_zone_rules import (
+    ZoneIoTuple,
+    check_zone_bypass_io,
+    extract_stmt_zone_io,
+)
 from opendv.storage._ast_z1_z3_rules import (
     check_hash_expr_purity,
     check_sat_dv_ast_006,
@@ -117,6 +122,7 @@ def _inspect_statement(
     dml_targets: list[tuple[str, bool]],
     hd_case_folds: list[tuple[str, str, tuple[str, ...]]],
     view_windows: list[tuple[str, tuple[str, ...]]],
+    zone_io: list[ZoneIoTuple],
     string_token_starts: frozenset[int] = frozenset(),
 ) -> None:
     if isinstance(stmt, (exp.Alias, exp.Column)):
@@ -298,6 +304,7 @@ def _inspect_statement(
                         msg = f"INSERT ON CONFLICT UPDATE forbidden on Z2 Raw Vault {lbl}."
                         diags.append(("EVAL-AST-01", lbl, msg))
                 check_sat_dv_ast_006(sub, rv_targets, diags)
+    zone_io.extend(extract_stmt_zone_io(stmt))
 
 
 @lru_cache(maxsize=2048)
@@ -310,6 +317,7 @@ def _verify_chunk_cached(
     tuple[tuple[str, bool], ...],
     tuple[tuple[str, str, tuple[str, ...]], ...],
     tuple[tuple[str, tuple[str, ...]], ...],
+    tuple[ZoneIoTuple, ...],
 ]:
     tokenizer, parser = _get_dialect_tools(dialect)
     try:
@@ -317,7 +325,7 @@ def _verify_chunk_cached(
         statements = parser.parse(tokens, chunk)
     except (sqlglot_errors.ParseError, sqlglot_errors.TokenError, ValueError) as exc:
         err_d = ("EVAL-AST-01", "sql_ast", f"SQL parse failure in {dialect}: {exc}")
-        return ((err_d,), (), (), (), ())
+        return ((err_d,), (), (), (), (), ())
 
     string_token_starts = frozenset(t.start for t in tokens if t.token_type == TokenType.STRING)
     diags: list[tuple[str, str, str]] = []
@@ -325,6 +333,7 @@ def _verify_chunk_cached(
     dml_targets: list[tuple[str, bool]] = []
     hd_case_folds: list[tuple[str, str, tuple[str, ...]]] = []
     view_windows: list[tuple[str, tuple[str, ...]]] = []
+    zone_io: list[ZoneIoTuple] = []
     for stmt in statements:
         if stmt is not None:
             _inspect_statement(
@@ -335,6 +344,7 @@ def _verify_chunk_cached(
                 dml_targets,
                 hd_case_folds,
                 view_windows,
+                zone_io,
                 string_token_starts,
             )
     return (
@@ -343,6 +353,7 @@ def _verify_chunk_cached(
         tuple(dml_targets),
         tuple(hd_case_folds),
         tuple(view_windows),
+        tuple(zone_io),
     )
 
 
@@ -371,9 +382,10 @@ class SqlAstVerifier:
         dml_targets_all: list[tuple[str, bool]] = []
         hd_folds_all: list[tuple[str, str, tuple[str, ...]]] = []
         view_windows_all: list[tuple[str, tuple[str, ...]]] = []
+        zone_io_all: list[ZoneIoTuple] = []
 
         for chunk in _split_sql_statements(sql, track_blocks=(dialect == "tsql")):
-            cdiags, ctables, cdml, chd_folds, cwin = _verify_chunk_cached(dialect, chunk)
+            cdiags, ctables, cdml, chd_folds, cwin, czio = _verify_chunk_cached(dialect, chunk)
             diags.extend(_diag(r, e, m) for r, e, m in cdiags)
             for tname in ctables:
                 if (canon_name := planned_hub_map.get(tname)) is not None:
@@ -382,6 +394,12 @@ class SqlAstVerifier:
             dml_targets_all.extend(cdml)
             hd_folds_all.extend(chd_folds)
             view_windows_all.extend(cwin)
+            zone_io_all.extend(czio)
+
+        if zone_io_all:
+            z_diags: list[tuple[str, str, str]] = []
+            check_zone_bypass_io(zone_io_all, ir, z_diags)
+            diags.extend(_diag(r, e, m) for r, e, m in z_diags)
 
         if ir is not None and (hd_folds_all or view_windows_all):
             aliases = physical_aliases or assign_physical_aliases(

@@ -310,16 +310,36 @@ def encode_token_ast(norm_expr: exp.Expr, dialect: DbtSqlDialect) -> exp.Expr:
     return _parse_expr(encode_token_sql(norm_expr.sql(dialect=dialect), dialect), dialect)
 
 
+def _literal_to_sqlglot(
+    lit: str | int | float | bool,
+    dialect: DbtSqlDialect | None,
+) -> exp.Expr:
+    if isinstance(lit, bool):
+        if dialect == "tsql":
+            return exp.Cast(
+                this=exp.Literal.number(1 if lit else 0),
+                to=exp.DataType.build("BIT", dialect="tsql"),
+            )
+        return exp.Boolean(this=lit)
+    if isinstance(lit, (int, float)):
+        return exp.Literal.number(lit)
+    return exp.Literal.string(str(lit))
+
+
 def predicate_to_sqlglot(
     node: PredicateNode,
     *,
     table_alias: str | None = None,
+    dialect: DbtSqlDialect | None = None,
 ) -> exp.Expr:
     """Compile a PredicateNode AST into a sqlglot boolean condition expression."""
     if isinstance(node, PredicateBranch):
         if not node.children:
             return exp.true() if node.op == "AND" else exp.false()
-        compiled = [predicate_to_sqlglot(child, table_alias=table_alias) for child in node.children]
+        compiled = [
+            predicate_to_sqlglot(child, table_alias=table_alias, dialect=dialect)
+            for child in node.children
+        ]
         acc = compiled[0]
         for nxt in compiled[1:]:
             acc = (
@@ -330,22 +350,44 @@ def predicate_to_sqlglot(
         return exp.Paren(this=acc)
 
     if isinstance(node, PredicateLeaf):
-        col = exp.column(
-            to_sqlglot_ident(node.column),
-            table=to_sqlglot_ident(table_alias) if table_alias else None,
-        )
+        if "." in node.column:
+            col_alias, col_name = node.column.rsplit(".", 1)
+            col = exp.column(to_sqlglot_ident(col_name), table=to_sqlglot_ident(col_alias))
+        else:
+            col = exp.column(
+                to_sqlglot_ident(node.column),
+                table=to_sqlglot_ident(table_alias) if table_alias else None,
+            )
+
+        if node.op == "IS_NULL":
+            return exp.Is(this=col, expression=exp.Null())
         if node.op == "IS_NOT_NULL":
             return exp.Not(this=exp.Is(this=col, expression=exp.Null()))
+        if node.op in ("IN", "NOT_IN"):
+            if not node.literals:
+                return exp.false() if node.op == "IN" else exp.true()
+            in_expr = exp.In(
+                this=col,
+                expressions=[_literal_to_sqlglot(item, dialect) for item in node.literals],
+            )
+            return exp.Not(this=in_expr) if node.op == "NOT_IN" else in_expr
+
         lit = node.literal
         if lit is None:
             return exp.false()
-        if isinstance(lit, bool):
-            val_expr: exp.Expr = exp.Boolean(this=lit)
-        elif isinstance(lit, (int, float)):
-            val_expr = exp.Literal.number(lit)
-        else:
-            val_expr = exp.Literal.string(str(lit))
-        return exp.EQ(this=col, expression=val_expr)
+        val_expr = _literal_to_sqlglot(lit, dialect)
+        if node.op == "EQ":
+            return exp.EQ(this=col, expression=val_expr)
+        if node.op == "NEQ":
+            return exp.NEQ(this=col, expression=val_expr)
+        if node.op == "GT":
+            return exp.GT(this=col, expression=val_expr)
+        if node.op == "GTE":
+            return exp.GTE(this=col, expression=val_expr)
+        if node.op == "LT":
+            return exp.LT(this=col, expression=val_expr)
+        if node.op == "LTE":
+            return exp.LTE(this=col, expression=val_expr)
 
     raise TypeError(f"Unsupported PredicateNode: {type(node).__name__}")
 

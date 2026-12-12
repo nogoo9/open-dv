@@ -335,6 +335,9 @@ class ColumnGroundingEngine:
                     suggested_broad_parent_uri=bp, best_rejected_candidate=rej,
                     steward_summary=out.steward_summary, inferred_value_profile=d.profile,
                     execution_mode_used=em, selection_rule_applied=out.selection_rule_applied,
+                    conformal_set_ids=list(out.conformal_set_ids),
+                    null_in_conformal_set=out.null_in_conformal_set,
+                    conformal_quantile_used=out.conformal_quantile_used,
                 ))
             tres.append(_g.TableGroundingResult(
                 table_name=tn, table_id=tbl.table_id, inferred_table_anchors=td.anchors,

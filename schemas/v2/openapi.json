@@ -1017,6 +1017,87 @@
         "title": "AntiPatternJustification",
         "type": "object"
       },
+      "ApproximateFdCluster": {
+        "additionalProperties": false,
+        "description": "Empirical approximate functional dependency cluster X -> {Y_1, ..., Y_k} (g3 <= epsilon).",
+        "properties": {
+          "dependent_cols": {
+            "description": "Ordered non-PK dependent column names determined by determinant_cols.",
+            "items": {
+              "type": "string"
+            },
+            "minItems": 2,
+            "title": "Dependent Cols",
+            "type": "array"
+          },
+          "determinant_cols": {
+            "description": "Ordered unary (|X|=1) or binary (|X|=2) sub-entity determinant column names.",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 2,
+            "minItems": 1,
+            "title": "Determinant Cols",
+            "type": "array"
+          },
+          "distinct_determinant_count": {
+            "description": "Distinct non-null non-sentinel determinant tuple count in sampled rows.",
+            "minimum": 2.0,
+            "title": "Distinct Determinant Count",
+            "type": "integer"
+          },
+          "g3_error_by_col": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "description": "Per-dependent-column g3 error e(X -> Y) in [0.0, 1.0].",
+            "title": "G3 Error By Col",
+            "type": "object"
+          },
+          "max_g3_error": {
+            "description": "Worst-case Kivinen-Mannila g3 error across dependent_cols in [0.0, 1.0].",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Max G3 Error",
+            "type": "number"
+          },
+          "sampled_row_count": {
+            "description": "Total sampled row count N evaluated.",
+            "minimum": 1.0,
+            "title": "Sampled Row Count",
+            "type": "integer"
+          },
+          "support_ratio": {
+            "default": 1.0,
+            "description": "Fraction of sampled rows carrying non-null non-sentinel determinant values.",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Support Ratio",
+            "type": "number"
+          },
+          "table_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Optional owning TableProfile.table_id when hoisted into cluster packets.",
+            "title": "Table Id"
+          }
+        },
+        "required": [
+          "determinant_cols",
+          "dependent_cols",
+          "max_g3_error",
+          "distinct_determinant_count",
+          "sampled_row_count"
+        ],
+        "title": "ApproximateFdCluster",
+        "type": "object"
+      },
       "ArrayType-Input": {
         "additionalProperties": false,
         "description": "Ordered array logical type.",
@@ -1212,6 +1293,103 @@
           "draft_ir"
         ],
         "title": "AttemptSnapshotSpec",
+        "type": "object"
+      },
+      "BinaryArithExpr": {
+        "additionalProperties": false,
+        "description": "Binary arithmetic expression supporting safe division (DIV_SAFE -> NULLIF(..., 0)).",
+        "properties": {
+          "expr_kind": {
+            "const": "BINARY_ARITH",
+            "default": "BINARY_ARITH",
+            "title": "Expr Kind",
+            "type": "string"
+          },
+          "left": {
+            "discriminator": {
+              "mapping": {
+                "BINARY_ARITH": "#/components/schemas/BinaryArithExpr",
+                "CASE_WHEN": "#/components/schemas/CaseWhenExpr",
+                "CAST": "#/components/schemas/CastExpr",
+                "COALESCE": "#/components/schemas/CoalesceExpr",
+                "COL_REF": "#/components/schemas/ColRefExpr",
+                "LITERAL": "#/components/schemas/LiteralExpr"
+              },
+              "propertyName": "expr_kind"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ColRefExpr"
+              },
+              {
+                "$ref": "#/components/schemas/LiteralExpr"
+              },
+              {
+                "$ref": "#/components/schemas/BinaryArithExpr"
+              },
+              {
+                "$ref": "#/components/schemas/CoalesceExpr"
+              },
+              {
+                "$ref": "#/components/schemas/CaseWhenExpr"
+              },
+              {
+                "$ref": "#/components/schemas/CastExpr"
+              }
+            ],
+            "title": "Left"
+          },
+          "op": {
+            "enum": [
+              "ADD",
+              "SUB",
+              "MUL",
+              "DIV_SAFE"
+            ],
+            "title": "Op",
+            "type": "string"
+          },
+          "right": {
+            "discriminator": {
+              "mapping": {
+                "BINARY_ARITH": "#/components/schemas/BinaryArithExpr",
+                "CASE_WHEN": "#/components/schemas/CaseWhenExpr",
+                "CAST": "#/components/schemas/CastExpr",
+                "COALESCE": "#/components/schemas/CoalesceExpr",
+                "COL_REF": "#/components/schemas/ColRefExpr",
+                "LITERAL": "#/components/schemas/LiteralExpr"
+              },
+              "propertyName": "expr_kind"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ColRefExpr"
+              },
+              {
+                "$ref": "#/components/schemas/LiteralExpr"
+              },
+              {
+                "$ref": "#/components/schemas/BinaryArithExpr"
+              },
+              {
+                "$ref": "#/components/schemas/CoalesceExpr"
+              },
+              {
+                "$ref": "#/components/schemas/CaseWhenExpr"
+              },
+              {
+                "$ref": "#/components/schemas/CastExpr"
+              }
+            ],
+            "title": "Right"
+          }
+        },
+        "required": [
+          "op",
+          "left",
+          "right"
+        ],
+        "title": "BinaryArithExpr",
         "type": "object"
       },
       "BlindSpotSignal": {
@@ -1498,6 +1676,110 @@
         "title": "BucketAOperatorCall",
         "type": "object"
       },
+      "BusinessComputedFieldSpec": {
+        "additionalProperties": false,
+        "description": "Computed payload attribute materialized in a Zone-3 BusinessRuleSatSpec.",
+        "properties": {
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "expr": {
+            "discriminator": {
+              "mapping": {
+                "BINARY_ARITH": "#/components/schemas/BinaryArithExpr",
+                "CASE_WHEN": "#/components/schemas/CaseWhenExpr",
+                "CAST": "#/components/schemas/CastExpr",
+                "COALESCE": "#/components/schemas/CoalesceExpr",
+                "COL_REF": "#/components/schemas/ColRefExpr",
+                "LITERAL": "#/components/schemas/LiteralExpr"
+              },
+              "propertyName": "expr_kind"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ColRefExpr"
+              },
+              {
+                "$ref": "#/components/schemas/LiteralExpr"
+              },
+              {
+                "$ref": "#/components/schemas/BinaryArithExpr"
+              },
+              {
+                "$ref": "#/components/schemas/CoalesceExpr"
+              },
+              {
+                "$ref": "#/components/schemas/CaseWhenExpr"
+              },
+              {
+                "$ref": "#/components/schemas/CastExpr"
+              }
+            ],
+            "title": "Expr"
+          },
+          "is_pii": {
+            "default": false,
+            "title": "Is Pii",
+            "type": "boolean"
+          },
+          "logical_type": {
+            "anyOf": [
+              {
+                "enum": [
+                  "FIXED_BINARY_32",
+                  "UTF8_STRING",
+                  "INT32",
+                  "INT64",
+                  "DATE32",
+                  "TIMESTAMP_UTC_US",
+                  "BOOLEAN",
+                  "JSON_DOCUMENT"
+                ],
+                "type": "string"
+              },
+              {
+                "$ref": "#/components/schemas/DecimalType"
+              },
+              {
+                "$ref": "#/components/schemas/ArrayType-Output"
+              },
+              {
+                "$ref": "#/components/schemas/MapType-Output"
+              },
+              {
+                "$ref": "#/components/schemas/StructType-Output"
+              }
+            ],
+            "title": "Logical Type"
+          },
+          "name": {
+            "minLength": 1,
+            "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+            "title": "Name",
+            "type": "string"
+          },
+          "nullable": {
+            "default": true,
+            "title": "Nullable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "logical_type",
+          "expr"
+        ],
+        "title": "BusinessComputedFieldSpec",
+        "type": "object"
+      },
       "BusinessKeyPart": {
         "additionalProperties": false,
         "description": "Source column contributing to a Hub business key and its BKCC tier.",
@@ -1565,6 +1847,168 @@
           "bkcc_value"
         ],
         "title": "BusinessKeyPart",
+        "type": "object"
+      },
+      "BusinessRuleSatSpec": {
+        "additionalProperties": false,
+        "description": "Certified Zone-3 Business Vault rule Satellite specification (bv_sat_*).",
+        "properties": {
+          "columns": {
+            "items": {
+              "$ref": "#/components/schemas/IRField"
+            },
+            "title": "Columns",
+            "type": "array"
+          },
+          "computed_fields": {
+            "items": {
+              "$ref": "#/components/schemas/BusinessComputedFieldSpec"
+            },
+            "minItems": 1,
+            "title": "Computed Fields",
+            "type": "array"
+          },
+          "filter_predicate": {
+            "anyOf": [
+              {
+                "discriminator": {
+                  "mapping": {
+                    "AND": "#/components/schemas/PredicateBranch",
+                    "EQ": "#/components/schemas/PredicateLeaf",
+                    "GT": "#/components/schemas/PredicateLeaf",
+                    "GTE": "#/components/schemas/PredicateLeaf",
+                    "IN": "#/components/schemas/PredicateLeaf",
+                    "IS_NOT_NULL": "#/components/schemas/PredicateLeaf",
+                    "IS_NULL": "#/components/schemas/PredicateLeaf",
+                    "LT": "#/components/schemas/PredicateLeaf",
+                    "LTE": "#/components/schemas/PredicateLeaf",
+                    "NEQ": "#/components/schemas/PredicateLeaf",
+                    "NOT_IN": "#/components/schemas/PredicateLeaf",
+                    "OR": "#/components/schemas/PredicateBranch"
+                  },
+                  "propertyName": "op"
+                },
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/PredicateBranch"
+                  },
+                  {
+                    "$ref": "#/components/schemas/PredicateLeaf"
+                  }
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Filter Predicate"
+          },
+          "inputs": {
+            "items": {
+              "$ref": "#/components/schemas/BusinessSatInputSpec"
+            },
+            "minItems": 1,
+            "title": "Inputs",
+            "type": "array"
+          },
+          "parent_hk_col": {
+            "minLength": 1,
+            "pattern": "^hk_[a-z0-9_]+$",
+            "title": "Parent Hk Col",
+            "type": "string"
+          },
+          "parent_name": {
+            "minLength": 1,
+            "pattern": "^(?:hub|lnk)_[a-z0-9_]+$",
+            "title": "Parent Name",
+            "type": "string"
+          },
+          "physical_hints": {
+            "$ref": "#/components/schemas/PhysicalLayoutHints"
+          },
+          "rationale": {
+            "default": "",
+            "title": "Rationale",
+            "type": "string"
+          },
+          "rule_id": {
+            "minLength": 1,
+            "title": "Rule Id",
+            "type": "string"
+          },
+          "sat_name": {
+            "minLength": 1,
+            "pattern": "^bv_sat_[a-z0-9_]+$",
+            "title": "Sat Name",
+            "type": "string"
+          },
+          "zone_id": {
+            "const": "Z3",
+            "default": "Z3",
+            "title": "Zone Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "sat_name",
+          "parent_name",
+          "parent_hk_col",
+          "rule_id",
+          "inputs",
+          "computed_fields"
+        ],
+        "title": "BusinessRuleSatSpec",
+        "type": "object"
+      },
+      "BusinessSatInputSpec": {
+        "additionalProperties": false,
+        "description": "Declared Zone-2/Zone-3 upstream entity input for a BusinessRuleSatSpec.",
+        "properties": {
+          "alias": {
+            "minLength": 1,
+            "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+            "title": "Alias",
+            "type": "string"
+          },
+          "entity_name": {
+            "minLength": 1,
+            "pattern": "^(?:hub|lnk|sat|esat|pit|brg|sal|bv_sat)_[a-z0-9_]+$",
+            "title": "Entity Name",
+            "type": "string"
+          },
+          "join_kind": {
+            "default": "LEFT",
+            "enum": [
+              "ANCHOR",
+              "INNER",
+              "LEFT"
+            ],
+            "title": "Join Kind",
+            "type": "string"
+          },
+          "join_on_hk_col": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Join On Hk Col"
+          },
+          "latest_only": {
+            "default": true,
+            "title": "Latest Only",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "alias",
+          "entity_name"
+        ],
+        "title": "BusinessSatInputSpec",
         "type": "object"
       },
       "CandidateMapping": {
@@ -1800,6 +2244,222 @@
           "key_authority_tier"
         ],
         "title": "CanonicalBusinessConcept",
+        "type": "object"
+      },
+      "CaseWhenBranch": {
+        "additionalProperties": false,
+        "description": "Single WHEN <PredicateNode> THEN <BusinessExprNode> branch.",
+        "properties": {
+          "then_expr": {
+            "discriminator": {
+              "mapping": {
+                "BINARY_ARITH": "#/components/schemas/BinaryArithExpr",
+                "CASE_WHEN": "#/components/schemas/CaseWhenExpr",
+                "CAST": "#/components/schemas/CastExpr",
+                "COALESCE": "#/components/schemas/CoalesceExpr",
+                "COL_REF": "#/components/schemas/ColRefExpr",
+                "LITERAL": "#/components/schemas/LiteralExpr"
+              },
+              "propertyName": "expr_kind"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ColRefExpr"
+              },
+              {
+                "$ref": "#/components/schemas/LiteralExpr"
+              },
+              {
+                "$ref": "#/components/schemas/BinaryArithExpr"
+              },
+              {
+                "$ref": "#/components/schemas/CoalesceExpr"
+              },
+              {
+                "$ref": "#/components/schemas/CaseWhenExpr"
+              },
+              {
+                "$ref": "#/components/schemas/CastExpr"
+              }
+            ],
+            "title": "Then Expr"
+          },
+          "when_predicate": {
+            "discriminator": {
+              "mapping": {
+                "AND": "#/components/schemas/PredicateBranch",
+                "EQ": "#/components/schemas/PredicateLeaf",
+                "GT": "#/components/schemas/PredicateLeaf",
+                "GTE": "#/components/schemas/PredicateLeaf",
+                "IN": "#/components/schemas/PredicateLeaf",
+                "IS_NOT_NULL": "#/components/schemas/PredicateLeaf",
+                "IS_NULL": "#/components/schemas/PredicateLeaf",
+                "LT": "#/components/schemas/PredicateLeaf",
+                "LTE": "#/components/schemas/PredicateLeaf",
+                "NEQ": "#/components/schemas/PredicateLeaf",
+                "NOT_IN": "#/components/schemas/PredicateLeaf",
+                "OR": "#/components/schemas/PredicateBranch"
+              },
+              "propertyName": "op"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PredicateBranch"
+              },
+              {
+                "$ref": "#/components/schemas/PredicateLeaf"
+              }
+            ],
+            "title": "When Predicate"
+          }
+        },
+        "required": [
+          "when_predicate",
+          "then_expr"
+        ],
+        "title": "CaseWhenBranch",
+        "type": "object"
+      },
+      "CaseWhenExpr": {
+        "additionalProperties": false,
+        "description": "Searched CASE WHEN ... ELSE ... END expression AST.",
+        "properties": {
+          "branches": {
+            "items": {
+              "$ref": "#/components/schemas/CaseWhenBranch"
+            },
+            "minItems": 1,
+            "title": "Branches",
+            "type": "array"
+          },
+          "else_expr": {
+            "discriminator": {
+              "mapping": {
+                "BINARY_ARITH": "#/components/schemas/BinaryArithExpr",
+                "CASE_WHEN": "#/components/schemas/CaseWhenExpr",
+                "CAST": "#/components/schemas/CastExpr",
+                "COALESCE": "#/components/schemas/CoalesceExpr",
+                "COL_REF": "#/components/schemas/ColRefExpr",
+                "LITERAL": "#/components/schemas/LiteralExpr"
+              },
+              "propertyName": "expr_kind"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ColRefExpr"
+              },
+              {
+                "$ref": "#/components/schemas/LiteralExpr"
+              },
+              {
+                "$ref": "#/components/schemas/BinaryArithExpr"
+              },
+              {
+                "$ref": "#/components/schemas/CoalesceExpr"
+              },
+              {
+                "$ref": "#/components/schemas/CaseWhenExpr"
+              },
+              {
+                "$ref": "#/components/schemas/CastExpr"
+              }
+            ],
+            "title": "Else Expr"
+          },
+          "expr_kind": {
+            "const": "CASE_WHEN",
+            "default": "CASE_WHEN",
+            "title": "Expr Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "branches",
+          "else_expr"
+        ],
+        "title": "CaseWhenExpr",
+        "type": "object"
+      },
+      "CastExpr": {
+        "additionalProperties": false,
+        "description": "Explicit type cast to a PortableLogicalType.",
+        "properties": {
+          "expr": {
+            "discriminator": {
+              "mapping": {
+                "BINARY_ARITH": "#/components/schemas/BinaryArithExpr",
+                "CASE_WHEN": "#/components/schemas/CaseWhenExpr",
+                "CAST": "#/components/schemas/CastExpr",
+                "COALESCE": "#/components/schemas/CoalesceExpr",
+                "COL_REF": "#/components/schemas/ColRefExpr",
+                "LITERAL": "#/components/schemas/LiteralExpr"
+              },
+              "propertyName": "expr_kind"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ColRefExpr"
+              },
+              {
+                "$ref": "#/components/schemas/LiteralExpr"
+              },
+              {
+                "$ref": "#/components/schemas/BinaryArithExpr"
+              },
+              {
+                "$ref": "#/components/schemas/CoalesceExpr"
+              },
+              {
+                "$ref": "#/components/schemas/CaseWhenExpr"
+              },
+              {
+                "$ref": "#/components/schemas/CastExpr"
+              }
+            ],
+            "title": "Expr"
+          },
+          "expr_kind": {
+            "const": "CAST",
+            "default": "CAST",
+            "title": "Expr Kind",
+            "type": "string"
+          },
+          "target_type": {
+            "anyOf": [
+              {
+                "enum": [
+                  "FIXED_BINARY_32",
+                  "UTF8_STRING",
+                  "INT32",
+                  "INT64",
+                  "DATE32",
+                  "TIMESTAMP_UTC_US",
+                  "BOOLEAN",
+                  "JSON_DOCUMENT"
+                ],
+                "type": "string"
+              },
+              {
+                "$ref": "#/components/schemas/DecimalType"
+              },
+              {
+                "$ref": "#/components/schemas/ArrayType-Output"
+              },
+              {
+                "$ref": "#/components/schemas/MapType-Output"
+              },
+              {
+                "$ref": "#/components/schemas/StructType-Output"
+              }
+            ],
+            "title": "Target Type"
+          }
+        },
+        "required": [
+          "expr",
+          "target_type"
+        ],
+        "title": "CastExpr",
         "type": "object"
       },
       "CatalogCounts": {
@@ -2462,6 +3122,13 @@
             "title": "Bronze Tables",
             "type": "array"
           },
+          "business_rule_sats": {
+            "items": {
+              "$ref": "#/components/schemas/BusinessRuleSatSpec"
+            },
+            "title": "Business Rule Sats",
+            "type": "array"
+          },
           "column_triage": {
             "items": {
               "$ref": "#/components/schemas/ColumnTriageEntry"
@@ -2881,6 +3548,91 @@
           "concept_uri"
         ],
         "title": "ClearParentConcept",
+        "type": "object"
+      },
+      "CoalesceExpr": {
+        "additionalProperties": false,
+        "description": "Ordered COALESCE expression over one or more BusinessExprNode arguments.",
+        "properties": {
+          "args": {
+            "items": {
+              "discriminator": {
+                "mapping": {
+                  "BINARY_ARITH": "#/components/schemas/BinaryArithExpr",
+                  "CASE_WHEN": "#/components/schemas/CaseWhenExpr",
+                  "CAST": "#/components/schemas/CastExpr",
+                  "COALESCE": "#/components/schemas/CoalesceExpr",
+                  "COL_REF": "#/components/schemas/ColRefExpr",
+                  "LITERAL": "#/components/schemas/LiteralExpr"
+                },
+                "propertyName": "expr_kind"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/ColRefExpr"
+                },
+                {
+                  "$ref": "#/components/schemas/LiteralExpr"
+                },
+                {
+                  "$ref": "#/components/schemas/BinaryArithExpr"
+                },
+                {
+                  "$ref": "#/components/schemas/CoalesceExpr"
+                },
+                {
+                  "$ref": "#/components/schemas/CaseWhenExpr"
+                },
+                {
+                  "$ref": "#/components/schemas/CastExpr"
+                }
+              ]
+            },
+            "minItems": 1,
+            "title": "Args",
+            "type": "array"
+          },
+          "expr_kind": {
+            "const": "COALESCE",
+            "default": "COALESCE",
+            "title": "Expr Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "args"
+        ],
+        "title": "CoalesceExpr",
+        "type": "object"
+      },
+      "ColRefExpr": {
+        "additionalProperties": false,
+        "description": "Typed column reference scoped to a declared BusinessSatInputSpec alias.",
+        "properties": {
+          "column_name": {
+            "minLength": 1,
+            "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+            "title": "Column Name",
+            "type": "string"
+          },
+          "expr_kind": {
+            "const": "COL_REF",
+            "default": "COL_REF",
+            "title": "Expr Kind",
+            "type": "string"
+          },
+          "source_alias": {
+            "minLength": 1,
+            "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+            "title": "Source Alias",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source_alias",
+          "column_name"
+        ],
+        "title": "ColRefExpr",
         "type": "object"
       },
       "ColumnAccountabilityEntry": {
@@ -3347,6 +4099,26 @@
             "title": "Column Name",
             "type": "string"
           },
+          "conformal_quantile_used": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Conformal Quantile Used"
+          },
+          "conformal_set_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Conformal Set Ids",
+            "type": "array"
+          },
           "execution_mode_used": {
             "enum": [
               "symbolic_fast_path",
@@ -3405,6 +4177,11 @@
             "minimum": 0.0,
             "title": "No Match Probability",
             "type": "number"
+          },
+          "null_in_conformal_set": {
+            "default": false,
+            "title": "Null In Conformal Set",
+            "type": "boolean"
           },
           "review_reason": {
             "anyOf": [
@@ -3811,6 +4588,138 @@
         "title": "ColumnTriageEntry",
         "type": "object"
       },
+      "CompetencyQuestionSpec": {
+        "additionalProperties": false,
+        "description": "Formal business competency question governing CQ2Onto coverage and CQ2SQL proving.",
+        "properties": {
+          "aggregation_grain_uris": {
+            "description": "Concept URIs defining GROUP BY grain when agg_fn != 'NONE'.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Aggregation Grain Uris",
+            "type": "array"
+          },
+          "anchor_concept_uri": {
+            "description": "Primary anchor CanonicalBusinessConcept URI.",
+            "minLength": 1,
+            "title": "Anchor Concept Uri",
+            "type": "string"
+          },
+          "as_of_timestamp": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Optional ISO-8601 UTC snapshot timestamp for AS_OF_PIT/BITEMPORAL_AS_AT.",
+            "title": "As Of Timestamp"
+          },
+          "cq_id": {
+            "description": "Unique competency question identifier (CQ-*).",
+            "minLength": 1,
+            "pattern": "^CQ-[A-Za-z0-9_-]{1,60}$",
+            "title": "Cq Id",
+            "type": "string"
+          },
+          "filter_predicates": {
+            "anyOf": [
+              {
+                "discriminator": {
+                  "mapping": {
+                    "AND": "#/components/schemas/PredicateBranch",
+                    "EQ": "#/components/schemas/PredicateLeaf",
+                    "GT": "#/components/schemas/PredicateLeaf",
+                    "GTE": "#/components/schemas/PredicateLeaf",
+                    "IN": "#/components/schemas/PredicateLeaf",
+                    "IS_NOT_NULL": "#/components/schemas/PredicateLeaf",
+                    "IS_NULL": "#/components/schemas/PredicateLeaf",
+                    "LT": "#/components/schemas/PredicateLeaf",
+                    "LTE": "#/components/schemas/PredicateLeaf",
+                    "NEQ": "#/components/schemas/PredicateLeaf",
+                    "NOT_IN": "#/components/schemas/PredicateLeaf",
+                    "OR": "#/components/schemas/PredicateBranch"
+                  },
+                  "propertyName": "op"
+                },
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/PredicateBranch"
+                  },
+                  {
+                    "$ref": "#/components/schemas/PredicateLeaf"
+                  }
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Optional typed PredicateNode filter AST over concept attributes.",
+            "title": "Filter Predicates"
+          },
+          "question_text": {
+            "description": "Natural-language business competency question.",
+            "maxLength": 512,
+            "minLength": 10,
+            "title": "Question Text",
+            "type": "string"
+          },
+          "rationale": {
+            "default": "",
+            "description": "Business or regulatory rationale for answering this competency question.",
+            "maxLength": 512,
+            "title": "Rationale",
+            "type": "string"
+          },
+          "required_attributes": {
+            "description": "Concept or relationship attributes projected or aggregated by this question.",
+            "items": {
+              "$ref": "#/components/schemas/CqRequiredAttributeRef"
+            },
+            "title": "Required Attributes",
+            "type": "array"
+          },
+          "required_concept_uris": {
+            "description": "Required CanonicalBusinessConcept URIs (anchor auto-included).",
+            "items": {
+              "type": "string"
+            },
+            "title": "Required Concept Uris",
+            "type": "array"
+          },
+          "required_relationship_uris": {
+            "description": "Explicit OntologyRelationship URIs traversed for path disambiguation.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Required Relationship Uris",
+            "type": "array"
+          },
+          "temporal_mode": {
+            "default": "CURRENT",
+            "description": "Temporal semantics required to answer this question.",
+            "enum": [
+              "CURRENT",
+              "AS_OF_PIT",
+              "BITEMPORAL_AS_AT",
+              "INTERVAL_HISTORY"
+            ],
+            "title": "Temporal Mode",
+            "type": "string"
+          }
+        },
+        "required": [
+          "cq_id",
+          "question_text",
+          "anchor_concept_uri"
+        ],
+        "title": "CompetencyQuestionSpec",
+        "type": "object"
+      },
       "ConceptAttrSpec": {
         "additionalProperties": false,
         "description": "Flattened attribute specification on an ontology concept detail response.",
@@ -4209,8 +5118,26 @@
       },
       "ConceptMemorySpec": {
         "additionalProperties": false,
-        "description": "User-pinned or muted term preference stored in revisions.",
+        "description": "User-pinned or muted term preference and optional online calibration observation.",
         "properties": {
+          "calibration_buffer_scores": {
+            "items": {
+              "type": "number"
+            },
+            "title": "Calibration Buffer Scores",
+            "type": "array"
+          },
+          "calibration_domain_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Calibration Domain Key"
+          },
           "concept_uri": {
             "anyOf": [
               {
@@ -4221,6 +5148,32 @@
               }
             ],
             "title": "Concept Uri"
+          },
+          "observed_nonconformity_score": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Observed Nonconformity Score"
+          },
+          "predicted_probability_at_label": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Predicted Probability At Label"
           },
           "state": {
             "enum": [
@@ -4247,6 +5200,17 @@
         "additionalProperties": false,
         "description": "Update term pin/mute state in ConceptMemory.",
         "properties": {
+          "calibration_domain_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Calibration Domain Key"
+          },
           "concept_uri": {
             "anyOf": [
               {
@@ -4257,6 +5221,32 @@
               }
             ],
             "title": "Concept Uri"
+          },
+          "observed_nonconformity_score": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Observed Nonconformity Score"
+          },
+          "predicted_probability_at_label": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Predicted Probability At Label"
           },
           "state": {
             "enum": [
@@ -4719,6 +5709,45 @@
           "prose_claim"
         ],
         "title": "ContradictionProvenance",
+        "type": "object"
+      },
+      "CqRequiredAttributeRef": {
+        "additionalProperties": false,
+        "description": "Attribute reference required to project or aggregate a CompetencyQuestionSpec.",
+        "properties": {
+          "agg_fn": {
+            "default": "NONE",
+            "description": "Optional SQL aggregation function applied in CQ2SQL.",
+            "enum": [
+              "NONE",
+              "COUNT",
+              "COUNT_DISTINCT",
+              "SUM",
+              "AVG",
+              "MIN",
+              "MAX"
+            ],
+            "title": "Agg Fn",
+            "type": "string"
+          },
+          "attribute_name": {
+            "description": "Required canonical attribute name on the concept or relationship.",
+            "minLength": 1,
+            "title": "Attribute Name",
+            "type": "string"
+          },
+          "concept_uri": {
+            "description": "Owning concept URI (or OntologyRelationship URI for link_attributes).",
+            "minLength": 1,
+            "title": "Concept Uri",
+            "type": "string"
+          }
+        },
+        "required": [
+          "concept_uri",
+          "attribute_name"
+        ],
+        "title": "CqRequiredAttributeRef",
         "type": "object"
       },
       "DecimalType": {
@@ -5496,6 +6525,94 @@
         "title": "DraftBridgeSpec",
         "type": "object"
       },
+      "DraftBusinessRuleSatSpec": {
+        "additionalProperties": false,
+        "description": "Pre-L1 Draft specification for a Zone-3 Business Vault rule Satellite (bv_sat_*).",
+        "properties": {
+          "computed_fields": {
+            "items": {
+              "$ref": "#/components/schemas/BusinessComputedFieldSpec"
+            },
+            "minItems": 1,
+            "title": "Computed Fields",
+            "type": "array"
+          },
+          "filter_predicate": {
+            "anyOf": [
+              {
+                "discriminator": {
+                  "mapping": {
+                    "AND": "#/components/schemas/PredicateBranch",
+                    "EQ": "#/components/schemas/PredicateLeaf",
+                    "GT": "#/components/schemas/PredicateLeaf",
+                    "GTE": "#/components/schemas/PredicateLeaf",
+                    "IN": "#/components/schemas/PredicateLeaf",
+                    "IS_NOT_NULL": "#/components/schemas/PredicateLeaf",
+                    "IS_NULL": "#/components/schemas/PredicateLeaf",
+                    "LT": "#/components/schemas/PredicateLeaf",
+                    "LTE": "#/components/schemas/PredicateLeaf",
+                    "NEQ": "#/components/schemas/PredicateLeaf",
+                    "NOT_IN": "#/components/schemas/PredicateLeaf",
+                    "OR": "#/components/schemas/PredicateBranch"
+                  },
+                  "propertyName": "op"
+                },
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/PredicateBranch"
+                  },
+                  {
+                    "$ref": "#/components/schemas/PredicateLeaf"
+                  }
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Filter Predicate"
+          },
+          "inputs": {
+            "items": {
+              "$ref": "#/components/schemas/BusinessSatInputSpec"
+            },
+            "minItems": 1,
+            "title": "Inputs",
+            "type": "array"
+          },
+          "parent_name": {
+            "minLength": 1,
+            "pattern": "^(?:hub|lnk)_[a-z0-9_]+$",
+            "title": "Parent Name",
+            "type": "string"
+          },
+          "rationale": {
+            "default": "",
+            "title": "Rationale",
+            "type": "string"
+          },
+          "rule_id": {
+            "minLength": 1,
+            "title": "Rule Id",
+            "type": "string"
+          },
+          "sat_name": {
+            "minLength": 1,
+            "pattern": "^bv_sat_[a-z0-9_]+$",
+            "title": "Sat Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "sat_name",
+          "parent_name",
+          "rule_id",
+          "inputs",
+          "computed_fields"
+        ],
+        "title": "DraftBusinessRuleSatSpec",
+        "type": "object"
+      },
       "DraftField": {
         "additionalProperties": false,
         "description": "Descriptive attribute column on a DraftVaultIR entity.",
@@ -5999,6 +7116,14 @@
               "$ref": "#/components/schemas/DraftBridgeSpec"
             },
             "title": "Bridges",
+            "type": "array"
+          },
+          "business_rule_sats": {
+            "description": "Zone Z3 expressive Business Vault Satellite specifications (bv_sat_*).",
+            "items": {
+              "$ref": "#/components/schemas/DraftBusinessRuleSatSpec"
+            },
+            "title": "Business Rule Sats",
             "type": "array"
           },
           "column_triage": {
@@ -7709,6 +8834,14 @@
             "title": "Column Exclusions",
             "type": "array"
           },
+          "competency_questions": {
+            "description": "Formal Stage-2 competency questions verified by CQ2Onto (ONT-AP-006) and CQ2SQL.",
+            "items": {
+              "$ref": "#/components/schemas/CompetencyQuestionSpec"
+            },
+            "title": "Competency Questions",
+            "type": "array"
+          },
           "concepts": {
             "description": "Canonical Business Concepts in the domain.",
             "items": {
@@ -7762,6 +8895,19 @@
             "title": "Ci Level",
             "type": "number"
           },
+          "conformal_alpha": {
+            "anyOf": [
+              {
+                "exclusiveMaximum": 1.0,
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Conformal Alpha"
+          },
           "cumulative_mass_target": {
             "default": 0.9,
             "exclusiveMinimum": 0.0,
@@ -7778,6 +8924,32 @@
             "default": true,
             "title": "Enable Table Context",
             "type": "boolean"
+          },
+          "matched_min_lower_bound": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Matched Min Lower Bound"
+          },
+          "matched_min_top1_probability": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Matched Min Top1 Probability"
           },
           "max_choices": {
             "default": 3,
@@ -7811,6 +8983,11 @@
               }
             ],
             "title": "Skip Reason"
+          },
+          "use_conformal_sets": {
+            "default": false,
+            "title": "Use Conformal Sets",
+            "type": "boolean"
           }
         },
         "title": "GroundingPolicy",
@@ -8444,7 +9621,15 @@
                   "mapping": {
                     "AND": "#/components/schemas/PredicateBranch",
                     "EQ": "#/components/schemas/PredicateLeaf",
+                    "GT": "#/components/schemas/PredicateLeaf",
+                    "GTE": "#/components/schemas/PredicateLeaf",
+                    "IN": "#/components/schemas/PredicateLeaf",
                     "IS_NOT_NULL": "#/components/schemas/PredicateLeaf",
+                    "IS_NULL": "#/components/schemas/PredicateLeaf",
+                    "LT": "#/components/schemas/PredicateLeaf",
+                    "LTE": "#/components/schemas/PredicateLeaf",
+                    "NEQ": "#/components/schemas/PredicateLeaf",
+                    "NOT_IN": "#/components/schemas/PredicateLeaf",
                     "OR": "#/components/schemas/PredicateBranch"
                   },
                   "propertyName": "op"
@@ -8515,7 +9700,15 @@
                   "mapping": {
                     "AND": "#/components/schemas/PredicateBranch",
                     "EQ": "#/components/schemas/PredicateLeaf",
+                    "GT": "#/components/schemas/PredicateLeaf",
+                    "GTE": "#/components/schemas/PredicateLeaf",
+                    "IN": "#/components/schemas/PredicateLeaf",
                     "IS_NOT_NULL": "#/components/schemas/PredicateLeaf",
+                    "IS_NULL": "#/components/schemas/PredicateLeaf",
+                    "LT": "#/components/schemas/PredicateLeaf",
+                    "LTE": "#/components/schemas/PredicateLeaf",
+                    "NEQ": "#/components/schemas/PredicateLeaf",
+                    "NOT_IN": "#/components/schemas/PredicateLeaf",
                     "OR": "#/components/schemas/PredicateBranch"
                   },
                   "propertyName": "op"
@@ -9573,7 +10766,15 @@
                   "mapping": {
                     "AND": "#/components/schemas/PredicateBranch",
                     "EQ": "#/components/schemas/PredicateLeaf",
+                    "GT": "#/components/schemas/PredicateLeaf",
+                    "GTE": "#/components/schemas/PredicateLeaf",
+                    "IN": "#/components/schemas/PredicateLeaf",
                     "IS_NOT_NULL": "#/components/schemas/PredicateLeaf",
+                    "IS_NULL": "#/components/schemas/PredicateLeaf",
+                    "LT": "#/components/schemas/PredicateLeaf",
+                    "LTE": "#/components/schemas/PredicateLeaf",
+                    "NEQ": "#/components/schemas/PredicateLeaf",
+                    "NOT_IN": "#/components/schemas/PredicateLeaf",
                     "OR": "#/components/schemas/PredicateBranch"
                   },
                   "propertyName": "op"
@@ -9653,7 +10854,15 @@
                   "mapping": {
                     "AND": "#/components/schemas/PredicateBranch",
                     "EQ": "#/components/schemas/PredicateLeaf",
+                    "GT": "#/components/schemas/PredicateLeaf",
+                    "GTE": "#/components/schemas/PredicateLeaf",
+                    "IN": "#/components/schemas/PredicateLeaf",
                     "IS_NOT_NULL": "#/components/schemas/PredicateLeaf",
+                    "IS_NULL": "#/components/schemas/PredicateLeaf",
+                    "LT": "#/components/schemas/PredicateLeaf",
+                    "LTE": "#/components/schemas/PredicateLeaf",
+                    "NEQ": "#/components/schemas/PredicateLeaf",
+                    "NOT_IN": "#/components/schemas/PredicateLeaf",
                     "OR": "#/components/schemas/PredicateBranch"
                   },
                   "propertyName": "op"
@@ -9716,7 +10925,15 @@
                   "mapping": {
                     "AND": "#/components/schemas/PredicateBranch",
                     "EQ": "#/components/schemas/PredicateLeaf",
+                    "GT": "#/components/schemas/PredicateLeaf",
+                    "GTE": "#/components/schemas/PredicateLeaf",
+                    "IN": "#/components/schemas/PredicateLeaf",
                     "IS_NOT_NULL": "#/components/schemas/PredicateLeaf",
+                    "IS_NULL": "#/components/schemas/PredicateLeaf",
+                    "LT": "#/components/schemas/PredicateLeaf",
+                    "LTE": "#/components/schemas/PredicateLeaf",
+                    "NEQ": "#/components/schemas/PredicateLeaf",
+                    "NOT_IN": "#/components/schemas/PredicateLeaf",
                     "OR": "#/components/schemas/PredicateBranch"
                   },
                   "propertyName": "op"
@@ -9808,7 +11025,15 @@
                   "mapping": {
                     "AND": "#/components/schemas/PredicateBranch",
                     "EQ": "#/components/schemas/PredicateLeaf",
+                    "GT": "#/components/schemas/PredicateLeaf",
+                    "GTE": "#/components/schemas/PredicateLeaf",
+                    "IN": "#/components/schemas/PredicateLeaf",
                     "IS_NOT_NULL": "#/components/schemas/PredicateLeaf",
+                    "IS_NULL": "#/components/schemas/PredicateLeaf",
+                    "LT": "#/components/schemas/PredicateLeaf",
+                    "LTE": "#/components/schemas/PredicateLeaf",
+                    "NEQ": "#/components/schemas/PredicateLeaf",
+                    "NOT_IN": "#/components/schemas/PredicateLeaf",
                     "OR": "#/components/schemas/PredicateBranch"
                   },
                   "propertyName": "op"
@@ -9839,6 +11064,73 @@
         "title": "LinkParticipantSpec",
         "type": "object"
       },
+      "LiteralExpr": {
+        "additionalProperties": false,
+        "description": "Typed scalar literal expression inside a BusinessExprNode AST.",
+        "properties": {
+          "expr_kind": {
+            "const": "LITERAL",
+            "default": "LITERAL",
+            "title": "Expr Kind",
+            "type": "string"
+          },
+          "logical_type": {
+            "anyOf": [
+              {
+                "enum": [
+                  "FIXED_BINARY_32",
+                  "UTF8_STRING",
+                  "INT32",
+                  "INT64",
+                  "DATE32",
+                  "TIMESTAMP_UTC_US",
+                  "BOOLEAN",
+                  "JSON_DOCUMENT"
+                ],
+                "type": "string"
+              },
+              {
+                "$ref": "#/components/schemas/DecimalType"
+              },
+              {
+                "$ref": "#/components/schemas/ArrayType-Output"
+              },
+              {
+                "$ref": "#/components/schemas/MapType-Output"
+              },
+              {
+                "$ref": "#/components/schemas/StructType-Output"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Logical Type"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          }
+        },
+        "title": "LiteralExpr",
+        "type": "object"
+      },
       "LoadSemanticsSpec": {
         "additionalProperties": false,
         "description": "Storage-neutral ingestion filter and intra-batch deduplication specification.",
@@ -9857,7 +11149,15 @@
                   "mapping": {
                     "AND": "#/components/schemas/PredicateBranch",
                     "EQ": "#/components/schemas/PredicateLeaf",
+                    "GT": "#/components/schemas/PredicateLeaf",
+                    "GTE": "#/components/schemas/PredicateLeaf",
+                    "IN": "#/components/schemas/PredicateLeaf",
                     "IS_NOT_NULL": "#/components/schemas/PredicateLeaf",
+                    "IS_NULL": "#/components/schemas/PredicateLeaf",
+                    "LT": "#/components/schemas/PredicateLeaf",
+                    "LTE": "#/components/schemas/PredicateLeaf",
+                    "NEQ": "#/components/schemas/PredicateLeaf",
+                    "NOT_IN": "#/components/schemas/PredicateLeaf",
                     "OR": "#/components/schemas/PredicateBranch"
                   },
                   "propertyName": "op"
@@ -13573,6 +14873,24 @@
             "description": "Whether containment is within one source or across sources.",
             "title": "Edge Scope"
           },
+          "inferred_cardinality": {
+            "anyOf": [
+              {
+                "enum": [
+                  "ONE_TO_ONE",
+                  "MANY_TO_ONE",
+                  "ONE_TO_MANY",
+                  "MANY_TO_MANY"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Empirical FK-to-target cardinality inferred over non-sentinel rows.",
+            "title": "Inferred Cardinality"
+          },
           "left_col": {
             "description": "Candidate FK column name.",
             "title": "Left Col",
@@ -13607,6 +14925,14 @@
             "description": "Table ID of the candidate FK column.",
             "title": "Left Table Id",
             "type": "string"
+          },
+          "orphan_ratio": {
+            "default": 0.0,
+            "description": "Fraction of distinct non-sentinel left hashes absent from right hashes.",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Orphan Ratio",
+            "type": "number"
           },
           "overlap_ratio": {
             "description": "Fraction of distinct left hashes contained in right hashes.",
@@ -13677,6 +15003,13 @@
             "title": "Right Table Id",
             "type": "string"
           },
+          "sentinel_filtered_count": {
+            "default": 0,
+            "description": "Non-null left FK row occurrences excluded as sentinels prior to overlap.",
+            "minimum": 0.0,
+            "title": "Sentinel Filtered Count",
+            "type": "integer"
+          },
           "suppression_reasons": {
             "description": "Deterministic reasons if edge was downgraded or suppressed.",
             "items": {
@@ -13709,7 +15042,15 @@
                 "mapping": {
                   "AND": "#/components/schemas/PredicateBranch",
                   "EQ": "#/components/schemas/PredicateLeaf",
+                  "GT": "#/components/schemas/PredicateLeaf",
+                  "GTE": "#/components/schemas/PredicateLeaf",
+                  "IN": "#/components/schemas/PredicateLeaf",
                   "IS_NOT_NULL": "#/components/schemas/PredicateLeaf",
+                  "IS_NULL": "#/components/schemas/PredicateLeaf",
+                  "LT": "#/components/schemas/PredicateLeaf",
+                  "LTE": "#/components/schemas/PredicateLeaf",
+                  "NEQ": "#/components/schemas/PredicateLeaf",
+                  "NOT_IN": "#/components/schemas/PredicateLeaf",
                   "OR": "#/components/schemas/PredicateBranch"
                 },
                 "propertyName": "op"
@@ -13744,7 +15085,7 @@
       },
       "PredicateLeaf": {
         "additionalProperties": false,
-        "description": "Atomic filter/sentinel predicate leaf node.",
+        "description": "Atomic filter/sentinel predicate leaf node across 10 SQL operators.",
         "properties": {
           "column": {
             "minLength": 1,
@@ -13771,9 +15112,37 @@
             ],
             "title": "Literal"
           },
+          "literals": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "boolean"
+                }
+              ]
+            },
+            "title": "Literals",
+            "type": "array"
+          },
           "op": {
             "enum": [
               "EQ",
+              "NEQ",
+              "GT",
+              "GTE",
+              "LT",
+              "LTE",
+              "IN",
+              "NOT_IN",
+              "IS_NULL",
               "IS_NOT_NULL"
             ],
             "title": "Op",
@@ -15029,6 +16398,172 @@
           "credential_source"
         ],
         "title": "ProviderReadinessRecord",
+        "type": "object"
+      },
+      "QueryLogDerivedMetricHint": {
+        "additionalProperties": false,
+        "description": "Literal-redacted derived business metric mined from CASE WHEN or arithmetic projections.",
+        "properties": {
+          "expression_kind": {
+            "description": "Whether derived from CASE WHEN branching or arithmetic operators.",
+            "enum": [
+              "case_when",
+              "arithmetic"
+            ],
+            "title": "Expression Kind",
+            "type": "string"
+          },
+          "metric_alias": {
+            "description": "PII-scrubbed business alias.",
+            "minLength": 1,
+            "title": "Metric Alias",
+            "type": "string"
+          },
+          "occurrence_count": {
+            "default": 1,
+            "minimum": 1.0,
+            "title": "Occurrence Count",
+            "type": "integer"
+          },
+          "sanitized_formula": {
+            "description": "Literal-redacted, PII-scrubbed SQL template (max 256 chars).",
+            "title": "Sanitized Formula",
+            "type": "string"
+          },
+          "source_column_refs": {
+            "description": "Sorted 'table_id.col_name' inputs referenced by the expression.",
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1,
+            "title": "Source Column Refs",
+            "type": "array"
+          }
+        },
+        "required": [
+          "metric_alias",
+          "expression_kind",
+          "source_column_refs",
+          "sanitized_formula"
+        ],
+        "title": "QueryLogDerivedMetricHint",
+        "type": "object"
+      },
+      "QueryLogJoinHint": {
+        "additionalProperties": false,
+        "description": "Empirical equi-join and role-playing alias hint mined from read-only SQL query logs.",
+        "properties": {
+          "join_kind": {
+            "default": "INNER",
+            "description": "Normalized SQL join type (INNER, LEFT).",
+            "title": "Join Kind",
+            "type": "string"
+          },
+          "left_cols": {
+            "description": "Ordered left join key column names.",
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1,
+            "title": "Left Cols",
+            "type": "array"
+          },
+          "left_role_alias": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Semantic role-playing table alias on left side (e.g. 'issuer').",
+            "title": "Left Role Alias"
+          },
+          "left_table_id": {
+            "description": "Resolved left TableProfile.table_id or raw table name.",
+            "title": "Left Table Id",
+            "type": "string"
+          },
+          "occurrence_count": {
+            "default": 1,
+            "description": "Observed query count.",
+            "minimum": 1.0,
+            "title": "Occurrence Count",
+            "type": "integer"
+          },
+          "right_cols": {
+            "description": "Ordered right join key column names.",
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1,
+            "title": "Right Cols",
+            "type": "array"
+          },
+          "right_role_alias": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Semantic role-playing table alias on right side (e.g. 'custodian').",
+            "title": "Right Role Alias"
+          },
+          "right_table_id": {
+            "description": "Resolved right TableProfile.table_id or raw table name.",
+            "title": "Right Table Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "left_table_id",
+          "left_cols",
+          "right_table_id",
+          "right_cols"
+        ],
+        "title": "QueryLogJoinHint",
+        "type": "object"
+      },
+      "QueryLogSurvivorshipHint": {
+        "additionalProperties": false,
+        "description": "Ordered column fallback priority mined from SQL COALESCE/NVL/IFNULL expressions.",
+        "properties": {
+          "occurrence_count": {
+            "default": 1,
+            "minimum": 1.0,
+            "title": "Occurrence Count",
+            "type": "integer"
+          },
+          "ordered_column_refs": {
+            "description": "Priority-ordered 'table_id.col_name' references inside COALESCE.",
+            "items": {
+              "type": "string"
+            },
+            "minItems": 2,
+            "title": "Ordered Column Refs",
+            "type": "array"
+          },
+          "target_alias": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "PII-scrubbed SELECT business alias of the COALESCE expression.",
+            "title": "Target Alias"
+          }
+        },
+        "required": [
+          "ordered_column_refs"
+        ],
+        "title": "QueryLogSurvivorshipHint",
         "type": "object"
       },
       "ReadinessResponse": {
@@ -17498,6 +19033,30 @@
             "title": "Pk Containment Overlaps",
             "type": "array"
           },
+          "query_log_derived_metrics": {
+            "description": "PII-scrubbed CASE WHEN and arithmetic derived metric hints from SQL logs.",
+            "items": {
+              "$ref": "#/components/schemas/QueryLogDerivedMetricHint"
+            },
+            "title": "Query Log Derived Metrics",
+            "type": "array"
+          },
+          "query_log_join_hints": {
+            "description": "Empirical equi-join and role-alias hints mined from SQL query logs.",
+            "items": {
+              "$ref": "#/components/schemas/QueryLogJoinHint"
+            },
+            "title": "Query Log Join Hints",
+            "type": "array"
+          },
+          "query_log_survivorship_hints": {
+            "description": "Column survivorship priority orders mined from SQL COALESCE expressions.",
+            "items": {
+              "$ref": "#/components/schemas/QueryLogSurvivorshipHint"
+            },
+            "title": "Query Log Survivorship Hints",
+            "type": "array"
+          },
           "schema_fingerprint": {
             "description": "Canonical source schema fingerprint.",
             "title": "Schema Fingerprint",
@@ -18865,6 +20424,14 @@
         "additionalProperties": false,
         "description": "Bounded PII-safe document evidence packet anchored to one structured cluster.",
         "properties": {
+          "approx_fd_clusters": {
+            "description": "Empirical approximate FD sub-entity clusters across tables in this cluster.",
+            "items": {
+              "$ref": "#/components/schemas/ApproximateFdCluster"
+            },
+            "title": "Approx Fd Clusters",
+            "type": "array"
+          },
           "blind_spots": {
             "description": "Structural blind spots targeted by this enrichment packet.",
             "items": {
@@ -19422,6 +20989,14 @@
         "additionalProperties": false,
         "description": "Physical table profile inside SourceProfile.",
         "properties": {
+          "approx_fd_clusters": {
+            "description": "Empirical g3 <= epsilon approximate functional dependency sub-entity clusters.",
+            "items": {
+              "$ref": "#/components/schemas/ApproximateFdCluster"
+            },
+            "title": "Approx Fd Clusters",
+            "type": "array"
+          },
           "best_non_surrogate_bk_candidate_col": {
             "anyOf": [
               {

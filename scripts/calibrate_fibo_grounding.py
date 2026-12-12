@@ -15,6 +15,10 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
+from opendv.grounding.kernel._conformal import (
+    compute_nonconformity_score,
+    compute_split_conformal_quantile,
+)
 from opendv.grounding.kernel.calibration import (
     CandidateChannelInputs,
     ColumnCalibrationContext,
@@ -563,7 +567,7 @@ def tune_c_cal(
     """Tune c_cal in [0.5, 3.0] for ~90% OOF empirical CI coverage."""
     best_c = 1.0
     best_cov = 0.0
-    best_score = 10**9
+    best_score = float("inf")
     for step in range(51):
         c_val = 0.5 + step * (2.5 / 50.0)
         p_test = base_params.model_copy(update={"c_cal": c_val})
@@ -844,6 +848,8 @@ def run_calibration(
     *,
     verify_heldout: bool = False,
     verify_noisy_notes: bool = False,
+    fit_conformal: bool = False,
+    conformal_alpha: float = 0.10,
 ) -> tuple[dict[str, Any], bool]:
     records = load_benchmark(benchmark_path)
     dev_records, heldout_records, group_to_fold = split_dev_heldout_and_folds(
@@ -874,17 +880,27 @@ def run_calibration(
     fast_rows = _build_fast_rows(dev_views, base_source, base_params)
     pol = GroundingPolicy(mode="deterministic_only", skip_reason="calib_oof")
     oof_scored_rows: list[tuple[float, float, float]] = []
+    oof_conformal_scores: list[float] = []
     for fid in range(5):
         train_r = [r for r in fast_rows if r.fold_id != fid]
         val_v = [v for v in dev_views if v.fold_id == fid]
         t_f, s_f, g_f = fit_three_scalars(train_r)
         p_f = base_params.model_copy(update={"T": t_f, "s_null_base": s_f, "gamma_null": g_f})
         for v in val_v:
-            out, _ = _eval_view(v, p_f, pol, base_source)
+            out, p_null_eff = _eval_view(v, p_f, pol, base_source)
             if out.scored_candidates:
                 top_sc = out.scored_candidates[0]
                 y = 1.0 if (v.gold_uri is not None and top_sc.entry_id == v.gold_uri) else 0.0
                 oof_scored_rows.append((top_sc.probability, top_sc.sigma_eff, y))
+            if fit_conformal:
+                oof_conformal_scores.append(
+                    compute_nonconformity_score(
+                        out.scored_candidates,
+                        p_null_eff,
+                        v.gold_uri,
+                        is_prescreened=out.selection_rule_applied.startswith("prescreen_"),
+                    )
+                )
 
     # Final 3-scalar fit on all dev views
     t_final, s_final, g_final = fit_three_scalars(fast_rows)
@@ -911,6 +927,14 @@ def run_calibration(
         "channel_weights": dict(fitted_params.channel_weights),
         "heldout_metrics": {},
     }
+    conformal_quantile: float | None = None
+    if fit_conformal:
+        conformal_quantile = compute_split_conformal_quantile(
+            oof_conformal_scores, alpha=conformal_alpha
+        )
+        payload["conformal_alpha"] = conformal_alpha
+        payload["conformal_quantile"] = conformal_quantile
+        payload["conformal_calibration_scores"] = list(oof_conformal_scores)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_bytes((json.dumps(payload, indent=2, sort_keys=True) + "\n").encode("utf-8"))
 
@@ -921,6 +945,8 @@ def run_calibration(
     heldout_metrics["oof_ci90_coverage"] = round(oof_cov, 4)
     heldout_metrics["n_dev"] = n_dev
     heldout_metrics["n_dev_views"] = len(dev_views)
+    if conformal_quantile is not None:
+        heldout_metrics["conformal_quantile"] = conformal_quantile
 
     payload["heldout_metrics"] = heldout_metrics
     out_path.write_bytes((json.dumps(payload, indent=2, sort_keys=True) + "\n").encode("utf-8"))
@@ -955,6 +981,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--out", type=Path, default=DEFAULT_OUT)
     parser.add_argument("--verify-heldout", action="store_true")
     parser.add_argument("--verify-noisy-notes", action="store_true")
+    parser.add_argument("--fit-conformal", action="store_true")
+    parser.add_argument("--conformal-alpha", type=float, default=0.10)
     args = parser.parse_args(argv)
 
     bench = _resolve_repo_path(args.benchmark)
@@ -964,6 +992,8 @@ def main(argv: list[str] | None = None) -> int:
         out,
         verify_heldout=args.verify_heldout,
         verify_noisy_notes=args.verify_noisy_notes,
+        fit_conformal=args.fit_conformal,
+        conformal_alpha=args.conformal_alpha,
     )
     if (args.verify_heldout or args.verify_noisy_notes) and not passed:
         print("HELD-OUT VERIFICATION FAILED", file=sys.stderr)

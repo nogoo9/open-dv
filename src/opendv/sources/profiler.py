@@ -33,6 +33,7 @@ from opendv.sources._profiler_helpers import (
 from opendv.sources.adapters import RawColumnData, RawTableData, extract_structured_source
 from opendv.sources.clustering import cluster_tables
 from opendv.sources.containment import compute_pk_containment_overlaps_with_diagnostics
+from opendv.sources.fast_rfd import MIN_RFD_SAMPLE_ROWS, discover_approximate_fds
 from opendv.sources.pii import (
     MASKED_PII_TOKEN,
     detect_pii_in_column_name,
@@ -142,9 +143,11 @@ def _to_table_profile(
     raw: RawTableData,
     *,
     row_slice: Sequence[Sequence[str | None]] | None = None,
+    rfd_rows: Sequence[Sequence[str | None]] | None = None,
     include_shape_stats: bool = True,
 ) -> TableProfile:
     rows_for_stats = row_slice if row_slice is not None else raw.preview_rows
+    rfd_sample_rows = rfd_rows if rfd_rows is not None else rows_for_stats
     cols: list[ColumnProfile] = []
     for idx, raw_col in enumerate(raw.columns):
         col_vals = [
@@ -209,6 +212,11 @@ def _to_table_profile(
             best_bk_col = best_col.col_name
             best_bk_ratio = round(best_key[0], 6)
     table_id = f"{source_id}:{raw.table_name}"
+    approx_fds = (
+        discover_approximate_fds(cols, rfd_sample_rows, table_id=table_id)
+        if include_shape_stats and len(rfd_sample_rows) >= MIN_RFD_SAMPLE_ROWS
+        else []
+    )
     return TableProfile(
         table_id=table_id,
         table_name=raw.table_name,
@@ -217,6 +225,7 @@ def _to_table_profile(
         pk_uniqueness_ratio=pk_ratio,
         best_non_surrogate_bk_candidate_col=best_bk_col,
         best_non_surrogate_bk_uniqueness_ratio=best_bk_ratio,
+        approx_fd_clusters=approx_fds,
     )
 
 
@@ -278,11 +287,20 @@ def profile_source(
         access_token=access_token,
         sample_limit=MAX_SAMPLE_VALUES,
         preview_offset=0,
-        preview_limit=MAX_SAMPLE_VALUES,
+        preview_limit=SHAPE_SAMPLE_LIMIT if kind != "databricks_uc" else MAX_SAMPLE_VALUES,
         shape_sample_limit=SHAPE_SAMPLE_LIMIT,
     )
     table_profiles = _assign_clusters(
-        [_to_table_profile(source_id, rt, include_shape_stats=True) for rt in raw_tables]
+        [
+            _to_table_profile(
+                source_id,
+                rt,
+                row_slice=rt.preview_rows[:MAX_SAMPLE_VALUES],
+                rfd_rows=rt.preview_rows,
+                include_shape_stats=True,
+            )
+            for rt in raw_tables
+        ]
     )
     fingerprint = _compute_schema_fingerprint(table_profiles)
     return SourceProfile(
@@ -333,11 +351,20 @@ def profile_source_with_metadata(
             access_token=access_token,
             sample_limit=MAX_SAMPLE_VALUES,
             preview_offset=0,
-            preview_limit=MAX_SAMPLE_VALUES,
+            preview_limit=SHAPE_SAMPLE_LIMIT if kind != "databricks_uc" else MAX_SAMPLE_VALUES,
             shape_sample_limit=SHAPE_SAMPLE_LIMIT,
         )
         clustered_off = _assign_clusters(
-            [_to_table_profile(source_id, rt, include_shape_stats=True) for rt in raw_tables_off]
+            [
+                _to_table_profile(
+                    source_id,
+                    rt,
+                    row_slice=rt.preview_rows[:MAX_SAMPLE_VALUES],
+                    rfd_rows=rt.preview_rows,
+                    include_shape_stats=True,
+                )
+                for rt in raw_tables_off
+            ]
         )
         prof_off = SourceProfile(
             source_id=source_id,

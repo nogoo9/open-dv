@@ -4,7 +4,7 @@ This catalog pairs each Data Vault 2.0 anti-pattern with its failure mode, concr
 
 ---
 
-## 1. Ontology Anti-Patterns (`ONT-AP-001..005`)
+## 1. Ontology Anti-Patterns (`ONT-AP-001..006`)
 
 | ID | Smell | Why it breaks DV 2.0 | Broken vs. Fixed Example | Deterministic Check Signal | Open-DV Detector Status |
 | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -13,6 +13,7 @@ This catalog pairs each Data Vault 2.0 anti-pattern with its failure mode, concr
 | **`ONT-AP-003`** | **Kitchen-sink, mutable, float, or auto-gen Business Key** | Unstable, floating-point, long, or uncoordinated random BKs cause false deltas and break passive integration. | **Broken:** BK `FLOAT` or `MONOTONIC_INT` or 4-col BK or `null_ratio > 0.01`.<br>**Fixed:** Natural `VARCHAR` BK (`customer_code`, `order_no`). | $\ge 4$ BK attrs, `authority_name` in `(MONOTONIC_INT, RANDOM_UUID_V4)`, `FLOAT_SQL_RE`, `null_ratio > 0.01`, `avg_len > 64`, or `cdc_volatility > 0`. | **Enforced** (`V6b`: `_v6b_ontology_ap.py`). |
 | **`ONT-AP-004`** | **Radial starburst ($\ge 8$ rels) or disconnected orphan concept** | Over-centralized concepts hide unit-of-work Link grains; `deg=0` concepts joining via FKs create Raw Vault silos. | **Broken:** `Order` has `deg=0` despite FK to `Customer`.<br>**Fixed:** Explicit `Order -> Customer` relationship. | `rel_deg >= 8` OR (`rel_deg == 0` with shared table, FK edge, or $\ge 80\%$ col overlap with another concept). | **Enforced** (`V6b`: `_v6b_ontology_ap.py`). |
 | **`ONT-AP-005`** | **Unprotected PII concept** | Regulated attributes lack governance isolation tags, risking GDPR/CCPA exposure in public marts. | **Broken:** `Customer` binds `email` with `governance_tags=[]`.<br>**Fixed:** `governance_tags=["PII_ISOLATION"]`. | `is_sensitive_col()` matches attr/binding without `"PII_ISOLATION"` tag or constraint. | **Enforced** (`V6b`: `_v6b_ontology_ap.py`). |
+| **`ONT-AP-006`** | **Competency Question (`CQ2Onto`) coverage, join-path, or temporal gap** | Unanswered competency questions expose missing/deferred concepts, disconnected Steiner join islands, unresolved attributes/filters, or ungrounded bitemporal/interval history (`CQ2Onto`). | **Broken:** `CQ` joins `Fund` to orphan `ComplianceAuditIsland`, or `BITEMPORAL_AS_AT` lacks `temporal_role`.<br>**Fixed:** Connect concepts via active relationships / `parent_concept_uri` and ground attributes & temporal roles. | `verify_cq_ontology_coverage()` (`nx.MultiGraph` Steiner connectivity, inherited/link attr ownership, `BITEMPORAL_AS_AT` / `INTERVAL_HISTORY` role grounding). | **Enforced** (`V6b`: `_cq_ontology_coverage.py` via `_v6b_ontology_ap.py`). |
 
 ---
 

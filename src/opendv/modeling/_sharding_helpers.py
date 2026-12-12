@@ -95,6 +95,8 @@ def _pinned(
         return True
     if t.best_non_surrogate_bk_candidate_col == c.col_name:
         return True
+    if any(c.col_name in fd.determinant_cols for fd in t.approx_fd_clusters):
+        return True
     low = c.col_name.lower()
     if low in tbl_fk or _strip_ident(low) in tbl_fk:
         return True
@@ -122,9 +124,32 @@ def _split_wide_table(
             for i in range(0, len(tbl.columns), step)
         ]
     if len(pin) >= max_cols:
-        pin = pin[: max(1, max_cols // 3)]
+        fd_dets = {d for fd in tbl.approx_fd_clusters for d in fd.determinant_cols}
+        pin_sorted = sorted(
+            enumerate(pin),
+            key=lambda item: (
+                0 if (item[1].is_pk or item[1].pk_ord is not None) else (
+                    1 if item[1].col_name in fd_dets else 2
+                ),
+                item[0],
+            ),
+        )
+        pin = [c for _, c in pin_sorted[: max(1, max_cols // 3)]]
         ps = {c.col_name for c in pin}
         rest = [c for c in tbl.columns if c.col_name not in ps]
+    if tbl.approx_fd_clusters:
+        rest_by_name = {c.col_name: c for c in rest}
+        seen_rest: set[str] = set()
+        ordered_rest: list[ColumnProfile] = []
+        for fd in tbl.approx_fd_clusters:
+            for col_name in fd.dependent_cols:
+                if col_name in rest_by_name and col_name not in seen_rest:
+                    ordered_rest.append(rest_by_name[col_name])
+                    seen_rest.add(col_name)
+        for col in rest:
+            if col.col_name not in seen_rest:
+                ordered_rest.append(col)
+        rest = ordered_rest
     room = max(1, max_cols - len(pin))
     out: list[TableProfile] = []
     idx = 0

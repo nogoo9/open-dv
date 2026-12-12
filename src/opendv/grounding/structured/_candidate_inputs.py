@@ -38,6 +38,7 @@ def build_candidate_channel_inputs(
     is_bool: bool,
     desc_scores: Mapping[str, float] | None = None,
     desc_details: Mapping[str, str] | None = None,
+    dense_scores: Mapping[str, float] | None = None,
 ) -> list[CandidateChannelInputs]:
     """Assemble calibrated channel inputs for merged recall candidates."""
     has_bic = prof.shape.structural_patterns.get("swift_bic", 0.0) >= 0.50
@@ -131,6 +132,7 @@ def build_candidate_channel_inputs(
                 d_lex,
                 d_only,
                 d_det,
+                dense_scores.get(eid) if dense_scores is not None else None,
             )
         )
     return cands

@@ -37,9 +37,9 @@ Every `CertifiedVaultIR` separates physical artifacts into **5 Data Vault 2.0 Zo
 | Zone | Physical / View Prefix | Purpose |
 | :---: | :--- | :--- |
 | **`Z0` (`bronze`)** | Raw sources + `ref_*` | Immutable landed raw data plus static code/lookup reference tables (`ref_*`). |
-| **`Z1` (`staging`)** | `stg_*` | Transient views computing length-prefixed SHA-256 `hk_*`, `LINK_HK`, and alphabetical `hash_diff`. |
+| **`Z1` (`staging`)** | `stg_*` | Transient views computing length-prefixed SHA-256 `hk_*`, `LINK_HK`, alphabetical `hash_diff`, and declarative `LateralUnnestSpec` / `StructuredExtractSpec` flattening (`StructType`). |
 | **`Z2` (`raw_vault`)** | `hub_*`, `lnk_*`, `t_lnk_*`, `hal_*`, `sat_*`, `mas_*`, `esat_*`, `sat_*_pii`, `sat_*_ext_vN` | Strictly append-only Raw Vault: key-only Hubs (`INV-05`), mutable/hierarchical/transactional Links, Single/Multi-Active/Effectivity/PII Satellites, and additive Wave-2+ extensions. |
-| **`Z3` (`business_vault`)** | `sal_*`, `esat_sal_*`, `vw_<esat>_intervals`, `pit_*`, `brg_*` | Crosswalk Same-As Links (`sal_*`), closed effectivity interval views, Point-In-Time snapshots (`pit_*`), and multi-hop Bridge tables (`brg_*`). |
+| **`Z3` (`business_vault`)** | `sal_*`, `esat_sal_*`, `vw_<esat>_intervals`, `pit_*`, `pit_lnk_*`, `brg_*`, `bv_sat_*` | Crosswalk Same-As Links (`sal_*`), closed effectivity intervals, Hub/Link Point-In-Time snapshots (`pit_*`, `pit_lnk_*`), multi-hop & cycle-safe recursive `hal_*` BOM Bridges (`brg_*`), and declarative `BusinessRuleSatSpec` (`bv_sat_*`) guarded by `EVAL-AST-01`. |
 | **`Z4` (`information_mart`)** | `vw_<hub>_current` | Analytical views joining each Hub with its non-`PII`, non-`MAS` Satellites via ordered `COALESCE` survivorship. |
 
 ---
@@ -286,6 +286,19 @@ def run_mode1_example(manifest_path: Path, draft: DraftVaultIR, ontology: GraphA
 
 In Mode 2 (`model run` / `vault build`), supply plain-English modeling hints (`<= 1,500` tokens) via `project settings set --hints-file` or `business_context_hints`, or customize `.opendv/agents/dv2-modeling-guide.md` (`<= 2,500` tokens, requires `opendv settings trust-workspace`). *Note: Mode 1 `model verify` rejects `business_context_hints` and `guide_markdown`; encode those choices directly in `DraftVaultIR`.*
 
+### 5.4 Forward Ontology Alignment (`Gate V1b`), M-MAD Critics, Hardened `DuckDBProver` & Nested/BV IR
+
+- **Forward Ontology Alignment (`Gate V1b`, `DV-STR-018..023`) & Hardened `V5` Locks (`EVO-03`):**
+  When a `GraphAOntology` is supplied, `verifier/_v1b_{ontology_alignment,tier_temporal}.py` validates Graph A -> Graph C fidelity under `gate="V1"`, including non-waivable `DV-STR-021` (`is_pii=True` / `PII_ISOLATION` enforcement), key-authority alignment (`DV-STR-022`), and temporal/user-excluded columns (`DV-STR-023`). Across sealed waves, `models/evolution_lock.py` + `verifier/_v5_lock_specs.py` enforce Hub/Link/Satellite grain and column-type locks, while `Alg A.9a` emits `EVO-03` diagnostics whenever a Wave-N+1 type change is not lossless widening.
+- **M-MAD Multi-Critic Panel (`V7` / `V6b` Firewall & `>80`-Entity Partitioning):**
+  Mode-2 `Gate V7` evaluates structured `SemanticCriticSubscores` with deterministic floor gating (`MMAD_MIN_AXIS_FLOOR = 70`, `MMAD_PRIVACY_AXIS_FLOOR = 85`, `MMAD_AXIS_HEADLINE_SLACK = 15`), enforces a deterministic `V6b` agent waiver firewall (`_waiver_rubric.py` requiring `>= 30` non-whitespace chars & `>= 4` distinct words referencing grounded facts), anonymizes `cross_provider_critics` payloads (`_mmad_critics.py`), and partitions schemas exceeding `80` core entities into 1-hop Hub clusters (`_critic_partitioner.py`).
+- **Hardened `:memory:` `DuckDBProver` (`_digest_ri_prover.py`, `_bitemporal_probes.py`, `_cq_sql_prover.py`, `_metamorphic_probes.py`):**
+  - **Pass-1 Seeding & `>5,000`-Row Salted RI:** Seeds cross-keyspace Hubs from `PkContainmentOverlap` edges and verifies referential integrity on truncated `>5,000`-row parent Hubs via salted `target_key_digests` (`_digest_ri_prover.py`).
+  - **Retroactive Bitemporal Restatements & Dirty-Bronze Parity:** Probes forward, retroactive late-arrival, and same-`applied_dts` restatements (`DV-DYN-008` true-delta `hash_diff`, `DV-DYN-015` PIT/bitemporal resolution), dirty-Bronze BK canonicalization (`_dirty_probes.py`), and composite `mas_*` `CDK` uniqueness hints.
+  - **`CQ2SQL` & Metamorphic Probes (`MR-1..MR-3`):** Executes `CompetencyQuestionSpec` queries against live DuckDB schemas with Cartesian fan-out detection (`_cq_sql_prover.py`) and checks batch/permutation (`MR-1`), idempotent append (`MR-2`), and attribute-order (`MR-3`) invariance (`_metamorphic_probes.py`).
+- **Nested/Hierarchical & Business Vault Constructs (All `11` Targets):**
+  `VaultSchemaIR` supports `StructType` across all `11` targets, declarative Zone-1 `LateralUnnestSpec` & `StructuredExtractSpec` (`_z1_extract_exprs.py`), Link-PITs (`pit_lnk_*`), cycle-safe bounded recursive `hal_*` BOM Bridges (`_recursive_bridge_dml.py`), and declarative 11-target `BusinessRuleSatSpec` (`_business_sat_compiler.py`) protected by `EVAL-AST-01` Zone-0/Zone-1 bypass checks.
+
 ---
 
 ## 6. Querying Excluded `mas_*` & `sat_*_pii` Satellites
@@ -332,4 +345,7 @@ LEFT JOIN current_pii AS p ON p.hk_customer = v.hk_customer AND p._rn = 1;
 | **`DV-AP-003`** | Hub uses a surrogate key when a natural key candidate (`>= 0.99`) exists. | Switch to the natural key, or waive explicitly / set `allow_with_bkcc_note` if only local surrogate exists. |
 | **`DV-AP-009`** | PII column placed in a `STANDARD` Satellite. | Move PII columns into a dedicated `sat_*_pii` Satellite (`sat_kind="PII"`). |
 | **`DV-DYN-004` / `007`** | Duplicate `(parent_hk, load_dts)` rows (`004`) or sample truncated before proving FKs (`007`). | Model as `mas_*` with `child_dependent_keys` (`004`), or increase `--sample-rows` / verify in Step 7 (`007`). |
+| **`DV-DYN-008` / `015`** | Consecutive identical `hash_diff` in Satellite (`008`) or incomplete PIT / bitemporal `applied_dts` restatement failure (`015`). | Ensure Satellite loads filter unchanged `hash_diff` deltas (`008`) and align bitemporal `effective_from`/`applied_dts` + `pit_*`/`pit_lnk_*` joins (`015`). |
+| **`DV-STR-018..023`** | Forward ontology alignment failure (`V1b` under `gate="V1"`): unmapped concept/rel (`018–020`), `is_pii=True` leak (`021`, non-waivable), key-authority drift (`022`), or temporal/excluded mismatch (`023`). | Map active `GraphAOntology` concepts/relationships, isolate `is_pii=True` columns into `sat_*_pii`, and match declared `key_tier`/`temporal_role`. |
+| **`EVO-03` / `EVAL-AST-01`** | Non-lossless Wave-N+1 column type narrowing (`EVO-03`) or Business Vault SQL bypassing `Z0`/`Z1` (`EVAL-AST-01`). | Widen types losslessly (`Alg A.9a`) and route `BusinessRuleSatSpec` inputs strictly through `Z2`/`Z3` vault entities. |
 | **`UNTRUSTED_WORKSPACE_OVERRIDE`** | Custom `dv2-modeling-guide.md` is not trusted or contains symlinks. | Run `uv run opendv --json settings trust-workspace --path .`. |

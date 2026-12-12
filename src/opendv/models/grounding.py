@@ -127,6 +127,14 @@ class GroundingPolicy(StrictModel):
     no_match_threshold: float = Field(default=0.65, ge=0.0, le=1.0)
     enable_table_context: bool = True
     enable_description_recall: bool = True
+    use_conformal_sets: bool = False
+    conformal_alpha: float | None = Field(default=None, gt=0.0, lt=1.0, allow_inf_nan=False)
+    matched_min_top1_probability: float | None = Field(
+        default=None, ge=0.0, le=1.0, allow_inf_nan=False
+    )
+    matched_min_lower_bound: float | None = Field(
+        default=None, ge=0.0, le=1.0, allow_inf_nan=False
+    )
 
     @model_validator(mode="after")
     def _validate_skip_reason(self) -> GroundingPolicy:
@@ -351,6 +359,11 @@ class ColumnGroundingResult(StrictModel):
     execution_mode_used: GroundingExecutionMode
     selection_rule_applied: str
     grounding_receipt_id: str | None = None
+    conformal_set_ids: list[str] = Field(default_factory=list)
+    null_in_conformal_set: bool = False
+    conformal_quantile_used: float | None = Field(
+        default=None, ge=0.0, le=1.0, allow_inf_nan=False
+    )
 
 
 class TableAnchorCandidate(StrictModel):

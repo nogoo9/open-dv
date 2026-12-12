@@ -5,8 +5,9 @@ Strictly Layer 2a: imports only opendv.models, dialects, _ddl_common, _dml_commo
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 
+from opendv.models.business_vault import BusinessRuleSatSpec
 from opendv.models.vault_ir import hub_canonical_bk_cols
 from opendv.models.vault_ir_certified import (
     CertifiedHubSpec,
@@ -15,6 +16,7 @@ from opendv.models.vault_ir_certified import (
     StagingViewSpec,
 )
 from opendv.storage.dialects import SqlDialectProfile
+from opendv.storage.sql_compiler._business_sat_compiler import build_business_sat_dml
 from opendv.storage.sql_compiler._ddl_common import (
     is_pit_bridge_excluded,
     planned_exclusion_sets,
@@ -35,6 +37,7 @@ from opendv.storage.sql_compiler._scalar_exprs import (
     predicate_to_sqlglot,
 )
 from opendv.storage.sql_compiler._z3_z4_dml import build_pit_bridge_dml
+from opendv.storage.sql_compiler.ddl_builders import excluded_business_sat_names
 from opendv.storage.sql_compiler.dialect_hashing import zero_key_hex_sql
 
 
@@ -293,6 +296,32 @@ def build_link_load_dml(
     return stmts
 
 
+def order_business_rule_sats(
+    bv_sats: Sequence[BusinessRuleSatSpec],
+) -> list[BusinessRuleSatSpec]:
+    """Stable topological order so chained `bv_sat_*` dependencies load upstream-first."""
+    by_name = {bv.sat_name: bv for bv in bv_sats}
+    emitted: set[str] = set()
+    visiting: set[str] = set()
+    ordered: list[BusinessRuleSatSpec] = []
+
+    def _visit(bv: BusinessRuleSatSpec) -> None:
+        if bv.sat_name in emitted or bv.sat_name in visiting:
+            return
+        visiting.add(bv.sat_name)
+        for inp in bv.inputs:
+            dep = by_name.get(inp.entity_name)
+            if dep is not None and dep.sat_name != bv.sat_name:
+                _visit(dep)
+        visiting.remove(bv.sat_name)
+        emitted.add(bv.sat_name)
+        ordered.append(bv)
+
+    for bv in bv_sats:
+        _visit(bv)
+    return ordered
+
+
 def compile_full_dml(
     ir: CertifiedVaultIR,
     profile: SqlDialectProfile,
@@ -331,10 +360,15 @@ def compile_full_dml(
     for pb in ir.pit_bridges:
         if not is_pit_bridge_excluded(pb, planned_hubs, excluded_links):
             stmts.extend(build_pit_bridge_dml(pb, ir, ir.seed_records, profile, aliases))
+    excluded_bv = excluded_business_sat_names(ir, planned_hubs, excluded_links, excluded_sats)
+    for bv in order_business_rule_sats(ir.business_rule_sats):
+        if bv.sat_name not in excluded_bv:
+            stmts.extend(build_business_sat_dml(bv, ir, profile, aliases))
     return stmts
 
 
 __all__ = [
+    "build_business_sat_dml",
     "build_hub_load_dml",
     "build_hub_seed_dml",
     "build_link_load_dml",

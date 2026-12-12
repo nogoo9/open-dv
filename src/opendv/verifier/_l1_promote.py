@@ -39,6 +39,7 @@ from opendv.verifier._l1_link_promote_helpers import (
     should_emit_sal,
     synthesize_link_fk_recipe,
 )
+from opendv.verifier._l1_z3_builders import promote_business_rule_sats
 from opendv.verifier._l1_zone_builders import (
     FieldSpec,
     assign_ir_fields,
@@ -545,6 +546,14 @@ def promote_draft_to_certified(
         satellites=sats_cert,
         reference_tables=final_ref_tables,
         pit_bridges=pit_bridges,
+        business_rule_sats=promote_business_rule_sats(
+            draft.business_rule_sats,
+            hubs_cert,
+            links_cert,
+            prior_fids=prior_fids,
+            hwm_map=hwm_map,
+            prior_bv_sats=prior_ir.business_rule_sats if prior_ir else (),
+        ),
         information_marts=marts,
         seed_records=SeedRecordsSpec(),
         column_triage=list(draft.column_triage),

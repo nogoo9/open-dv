@@ -8,7 +8,7 @@ from decimal import Decimal
 from typing import Final
 
 from opendv.grounding.kernel._project_source import ProjectGraphASource, dedupe_str_list
-from opendv.grounding.spi import KnowledgeSource
+from opendv.grounding.spi import DenseEmbedderPort, KnowledgeSource
 from opendv.models.grounding import (
     ColumnEvidence,
     InferredValueProfile,
@@ -28,6 +28,14 @@ from opendv.models.project import ConceptMemorySpec, DiscoveryMode
 _PINNED_MIN_SCORE: Final[Decimal] = Decimal("0.9200")
 _ONE_DEC: Final[Decimal] = Decimal("1.0000")
 _ZERO_DEC: Final[Decimal] = Decimal("0.0000")
+
+
+def _call_dense(src: object, query: str, entry_id: str) -> float | None:
+    fn = getattr(src, "dense_score", None)
+    if not callable(fn):
+        return None
+    res = fn(query, entry_id)
+    return float(res) if res is not None else None
 
 
 def _merge_ontologies(
@@ -69,6 +77,7 @@ class OverlayKnowledgeSource:
         concept_memory: Sequence[ConceptMemorySpec] = (),
         steward_answers: Mapping[str, str] | Sequence[str] | None = None,
         discovery_mode: DiscoveryMode = "incremental_new",
+        dense_embedder: DenseEmbedderPort | None = None,
     ) -> None:
         self.base_source = base_source
         has_in_run = in_run_ontology is not None
@@ -79,12 +88,14 @@ class OverlayKnowledgeSource:
                 ontology=in_run_ontology,
                 concept_memory=(),
                 steward_answers=None,
+                dense_embedder=dense_embedder,
             )
         else:
             self.project_source = ProjectGraphASource(
                 ontology=_merge_ontologies(ontology, in_run_ontology),
                 concept_memory=concept_memory,
                 steward_answers=steward_answers,
+                dense_embedder=dense_embedder,
             )
         self.discovery_mode = discovery_mode
         self.is_bypassed: bool = discovery_mode == "full_rebuild" and not has_in_run
@@ -432,24 +443,29 @@ class OverlayKnowledgeSource:
 
         return [by_entry[h.entry_id] for h in candidates if h.entry_id in by_entry]
 
-    def score(self, query: str, entry_id: str) -> Decimal:
-        """Return max normalized score across project_source and mapped base_source entries."""
-        if self.is_bypassed:
-            return self.base_source.score(query, entry_id)
+    def _is_entry_muted(self, entry_id: str) -> bool:
         item = self.project_source.get_item(entry_id)
         if item is not None and self.project_source.is_muted(entry_id, item.label):
-            return _ZERO_DEC
+            return True
         base_item = self.base_source.get_item(entry_id)
         base_label = base_item.label if base_item is not None else ""
         if self.project_source.is_muted(entry_id, base_label):
-            return _ZERO_DEC
+            return True
         mapped_proj = self.project_source.standard_to_project_uri.get(entry_id)
         if mapped_proj is not None:
             mapped_item = self.project_source.get_item(mapped_proj)
             if mapped_item is not None and self.project_source.is_muted(
                 mapped_proj, mapped_item.label
             ):
-                return _ZERO_DEC
+                return True
+        return False
+
+    def score(self, query: str, entry_id: str) -> Decimal:
+        """Return max normalized score across project_source and mapped base_source entries."""
+        if self.is_bypassed:
+            return self.base_source.score(query, entry_id)
+        if self._is_entry_muted(entry_id):
+            return _ZERO_DEC
         scores = [
             self.project_source.score(query, entry_id),
             self.base_source.score(query, entry_id),
@@ -457,6 +473,36 @@ class OverlayKnowledgeSource:
         for std_uri in self.project_source.project_to_standard_uris.get(entry_id, ()):
             scores.append(self.base_source.score(query, std_uri))
         return max(scores)
+
+    @property
+    def has_dense_embedder(self) -> bool:
+        """Return True if base_source or active project_source has a dense embedder."""
+        return bool(
+            getattr(self.base_source, "has_dense_embedder", False)
+            or (
+                not self.is_bypassed
+                and getattr(self.project_source, "has_dense_embedder", False)
+            )
+        )
+
+    def dense_score(self, query: str, entry_id: str) -> float | None:
+        """Return max dense cosine score across project_source and mapped base_source entries."""
+        if self.is_bypassed:
+            return _call_dense(self.base_source, query, entry_id)
+        if self._is_entry_muted(entry_id):
+            return None
+        scores: list[float] = []
+        for src, eid in (
+            (self.project_source, entry_id),
+            (self.base_source, entry_id),
+            *(
+                (self.base_source, std_uri)
+                for std_uri in self.project_source.project_to_standard_uris.get(entry_id, ())
+            ),
+        ):
+            if (val := _call_dense(src, query, eid)) is not None:
+                scores.append(val)
+        return max(scores) if scores else None
 
     def resolve_entry_source(self, entry_id: str) -> KnowledgeSourceMetadata | None:
         """Resolve owning child metadata checking base_source recursively before project_source."""

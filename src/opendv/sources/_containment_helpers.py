@@ -6,17 +6,25 @@ import re
 import unicodedata
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
+from decimal import Decimal, InvalidOperation
 from functools import lru_cache
 from typing import Any, Final, Literal
 
 from opendv.models._ident_split import split_unicode_identifier
 from opendv.models.key_digests import (
-    canonicalize_key_value,
+    canonicalize_key_value as _base_canonicalize_key_value,
+)
+from opendv.models.key_digests import (
     digest_scalar,
     digest_tuple,
     normalize_salt,
 )
-from opendv.models.modeling_preferences import SURROGATE_BK_RE, PkContainmentOverlap
+from opendv.models.modeling_preferences import (
+    SURROGATE_BK_RE,
+    InferredCardinality,
+    PkContainmentOverlap,
+)
+from opendv.models.pii_tokenizer import MASKED_PII_TOKEN
 from opendv.models.sources import ColumnProfile, TableProfile
 from opendv.models.vault_ir import DecimalType, map_sql_to_portable_type
 
@@ -39,6 +47,11 @@ _INT_MEASURE_RE: Final[re.Pattern[str]] = re.compile(
     r"^(?:qty|quantity|rating|tier|version|ver|level|lvl|rank|count|cnt|amt|amount|score|pct|"
     r"num|seq|priority|size|age|year|month|day|days|units?|total|weight|index)$"
 )
+_SENTINEL_TEXTS: Final[frozenset[str]] = frozenset(
+    {"N/A", "NA", "NONE", "NULL", "UNKNOWN", "UNK", "UNKN", "TBD", "MISSING", "NIL", "<NULL>", "-"}
+)
+_SENTINEL_NUMS: Final[frozenset[str]] = frozenset({"0", "-1", "-2", "-99", "-999", "-9999"})
+_UNIQUE_RATIO_FLOOR: Final[float] = 0.98
 
 
 @dataclass
@@ -55,6 +68,97 @@ class ColEntry:
     type_family: str
     numeric_norm_digests: set[int] = field(default_factory=set)
     has_zero_padded_digits: bool = False
+    valid_row_count: int = 0
+    sentinel_filtered_count: int = 0
+
+
+def is_fk_sentinel_value(val: Any, col: ColumnProfile | None = None) -> bool:
+    """Return True if val is a legacy non-null FK sentinel (not None, blank, or MASKED_PII)."""
+    if val is None or isinstance(val, bool):
+        return False
+    text = val.strip() if isinstance(val, str) else str(val).strip()
+    if not text or text == MASKED_PII_TOKEN:
+        return False
+    upper = text.upper()
+    if upper in _SENTINEL_TEXTS or text in _SENTINEL_NUMS:
+        return True
+    detected = (
+        {s.upper() for s in col.shape_stats.detected_sentinels if s}
+        if col is not None and col.shape_stats is not None
+        else set()
+    )
+    if upper in detected:
+        return True
+    if text.isascii() and text.isdigit():
+        chars = set(text)
+        if (len(text) >= 2 and chars == {"0"}) or (len(text) >= 6 and chars == {"9"}):
+            return True
+    if isinstance(val, float) or "." in text or "e" in text.lower():
+        try:
+            dec = Decimal(text)
+        except InvalidOperation:
+            return False
+        if dec.is_finite() and dec == dec.to_integral_value():
+            norm_int = str(int(dec))
+            if norm_int in _SENTINEL_NUMS or norm_int.upper() in detected:
+                return True
+            if (
+                len(norm_int) >= 6
+                and norm_int.isascii()
+                and norm_int.isdigit()
+                and set(norm_int) == {"9"}
+            ):
+                return True
+    return False
+
+
+def canonicalize_key_value(
+    val: Any,
+    *,
+    sql_type: str,
+    format_shape: str,
+    is_pk: bool,
+    is_decimal_type: bool | None = None,
+    col: ColumnProfile | None = None,
+) -> str | None:
+    """Canonicalize a scalar key, rejecting nulls, masked placeholders, and non-PK sentinels."""
+    if not is_pk and is_fk_sentinel_value(val, col=col):
+        return None
+    return _base_canonicalize_key_value(
+        val,
+        sql_type=sql_type,
+        format_shape=format_shape,
+        is_pk=is_pk,
+        is_decimal_type=is_decimal_type,
+    )
+
+
+def infer_edge_cardinality(
+    *,
+    left_distinct: int,
+    left_valid_rows: int,
+    left_is_sole_pk: bool,
+    right_distinct: int,
+    right_valid_rows: int,
+    right_is_full_pk: bool,
+    right_pk_uniqueness: float | None = None,
+) -> InferredCardinality:
+    """Infer empirical ONE_TO_ONE / MANY_TO_ONE / ONE_TO_MANY / MANY_TO_MANY cardinality."""
+    u_left = 1.0 if left_is_sole_pk else (left_distinct / max(1, left_valid_rows))
+    u_right = (
+        (right_pk_uniqueness if right_pk_uniqueness is not None else 1.0)
+        if right_is_full_pk
+        else (right_distinct / max(1, right_valid_rows))
+    )
+    l_uniq = u_left >= _UNIQUE_RATIO_FLOOR
+    r_uniq = u_right >= _UNIQUE_RATIO_FLOOR
+    if l_uniq and r_uniq:
+        return "ONE_TO_ONE"
+    if not l_uniq and r_uniq:
+        return "MANY_TO_ONE"
+    if l_uniq and not r_uniq:
+        return "ONE_TO_MANY"
+    return "MANY_TO_MANY"
 
 
 def normalize_zero_padded_int_text(canon: str, *, is_pk: bool) -> str | None:
@@ -189,10 +293,18 @@ def to_overlap_dto(
     edge_kind: Literal["foreign_key", "self_table_hierarchy", "composite_fk", "lookup"],
     confidence_tier: Literal["HIGH", "MEDIUM", "LOW_SUPPRESSED"],
     suppression_reasons: Sequence[str] = (),
+    sentinel_filtered_count: int = 0,
+    inferred_cardinality: InferredCardinality | None = None,
 ) -> PkContainmentOverlap:
     """Build a populated PkContainmentOverlap DTO."""
     scope: Literal["intra_source", "cross_source"] = (
         "intra_source" if left_source_id == right_source_id else "cross_source"
+    )
+    clamped_overlap = round(min(1.0, max(0.0, overlap_ratio)), 6)
+    orphan_ratio = (
+        0.0
+        if clamped_overlap >= 1.0
+        else round(min(1.0, max(0.0, 1.0 - clamped_overlap)), 6)
     )
     return PkContainmentOverlap(
         left_source_id=left_source_id,
@@ -201,7 +313,7 @@ def to_overlap_dto(
         right_source_id=right_source_id,
         right_table_id=right_table_id,
         right_col=right_cols[-1],
-        overlap_ratio=round(min(1.0, max(0.0, overlap_ratio)), 6),
+        overlap_ratio=clamped_overlap,
         compared_hashes=max(1, compared_hashes),
         edge_scope=scope,
         edge_kind=edge_kind,
@@ -215,6 +327,9 @@ def to_overlap_dto(
         right_is_complete=right_is_complete,
         confidence_tier=confidence_tier,
         suppression_reasons=list(suppression_reasons),
+        sentinel_filtered_count=sentinel_filtered_count,
+        orphan_ratio=orphan_ratio,
+        inferred_cardinality=inferred_cardinality,
     )
 
 
@@ -266,7 +381,7 @@ def is_int_seq_coincidence(
 
     same_non_surr_name = ln.lower() == rn.lower() and not SURROGATE_BK_RE.fullmatch(ln)
     if left_distinct_ratio >= 0.95 and not same_non_surr_name:
-        return True
+        return _is_small_seq_domain(left, right, l_digests)
     if len(l_digests) <= 10:
         if (
             SURROGATE_BK_RE.fullmatch(rn)
@@ -285,12 +400,30 @@ def is_int_seq_coincidence(
     return False
 
 
+def _is_small_seq_domain(left: ColEntry, right: ColEntry, l_digests: set[int]) -> bool:
+    if len(l_digests) < 10 or not left.raw_texts:
+        return True
+    ints: list[int] = []
+    for txt in left.raw_texts:
+        stripped = txt.strip()
+        body = stripped[1:] if stripped.startswith("-") else stripped
+        if not (body and body.isascii() and body.isdigit()):
+            return True
+        ints.append(int(stripped))
+    if not ints:
+        return True
+    min_int, max_int = min(ints), max(ints)
+    span = max(len(left.digests), len(right.digests))
+    return 0 <= min_int <= max(10, len(left.digests)) and max_int <= 3 * span
+
+
 def _canon(row: Mapping[str, Any], c: ColumnProfile, is_pk: bool | None = None) -> str | None:
     return canonicalize_key_value(
         row.get(c.col_name),
         sql_type=c.sql_type,
         format_shape=c.format_shape,
         is_pk=c.is_pk if is_pk is None else is_pk,
+        col=c,
     )
 
 
@@ -323,6 +456,8 @@ __all__ = [
     "digest_scalar",
     "digest_tuple",
     "has_fk_suffix",
+    "infer_edge_cardinality",
+    "is_fk_sentinel_value",
     "is_int_seq_coincidence",
     "is_target_col",
     "matches_table_stem",

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from typing import Annotated, Literal, Protocol
+from typing import Literal, Protocol
 
 from pydantic import Field, model_validator
 
@@ -17,12 +17,19 @@ from opendv.models._portable_type_parser import (
     format_portable_logical_type,
     parse_sql_to_portable_type,
 )
+from opendv.models._predicate_eval import (
+    PredicateBranch,
+    PredicateLeaf,
+    PredicateLeafOp,
+    PredicateNode,
+)
 from opendv.models._vault_ir_z1_z3 import (
     DraftPitSpec,
     DraftStagingSpec,
     LateralUnnestSpec,
     StructuredExtractSpec,
 )
+from opendv.models.business_vault import DraftBusinessRuleSatSpec
 from opendv.models.diagnostics import (
     AntiPatternJustification,
     ClarificationQuestion,
@@ -36,25 +43,6 @@ from opendv.models.diagnostics import (
 def map_sql_to_portable_type(sql_type: str) -> PortableLogicalType:
     """Map SQL type strings or canonical PortableLogicalType literals to PortableLogicalType."""
     return parse_sql_to_portable_type(sql_type)
-
-
-class PredicateLeaf(StrictModel):
-    """Atomic filter/sentinel predicate leaf node."""
-
-    op: Literal["EQ", "IS_NOT_NULL"]
-    column: str = Field(min_length=1)
-    literal: str | int | float | bool | None = None
-
-
-class PredicateBranch(StrictModel):
-    """Boolean conjunction or disjunction over PredicateNode children."""
-
-    op: Literal["AND", "OR"]
-    children: list[PredicateNode]
-
-
-PredicateNode = Annotated[PredicateBranch | PredicateLeaf, Field(discriminator="op")]
-PredicateBranch.model_rebuild()
 
 
 class DraftField(StrictModel):
@@ -381,6 +369,10 @@ class DraftVaultIR(StrictModel):
     bridges: list[DraftBridgeSpec] = Field(
         default_factory=list, description="Post-merge Zone Z3 multi-hop Bridge declarations."
     )
+    business_rule_sats: list[DraftBusinessRuleSatSpec] = Field(
+        default_factory=list,
+        description="Zone Z3 expressive Business Vault Satellite specifications (bv_sat_*).",
+    )
     column_triage: list[ColumnTriageEntry] = Field(
         default_factory=list, description="100% source column triage ledger."
     )
@@ -432,6 +424,7 @@ __all__ = [
     "PortableLogicalType",
     "PredicateBranch",
     "PredicateLeaf",
+    "PredicateLeafOp",
     "PredicateNode",
     "SatKind",
     "SatLoadMode",

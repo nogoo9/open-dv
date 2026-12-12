@@ -203,13 +203,19 @@ def derive_table_blind_spots(
     """Derive structural blind spots for a TableProfile using domain-neutral shape/key signals."""
     cols = list(kept_cols) if kept_cols is not None else list(tbl.columns)
     signals: list[BlindSpotSignal] = []
-    if len(tbl.columns) >= 10:
+    if len(tbl.columns) >= 10 or len(tbl.approx_fd_clusters) >= 2:
+        wide_hints = ["entity definition", "split", "canonical", "attribute"]
+        if tbl.approx_fd_clusters:
+            det_terms = list(
+                dict.fromkeys(d for fd in tbl.approx_fd_clusters for d in fd.determinant_cols)
+            )
+            wide_hints.extend([*det_terms, "sub-entity", "functional dependency"])
         signals.append(
             BlindSpotSignal(
                 kind="wide_table",
                 table_id=tbl.table_id,
                 col_names=[c.col_name for c in cols],
-                hint_terms=["entity definition", "split", "canonical", "attribute"],
+                hint_terms=wide_hints,
             )
         )
     if not any(c.fk_ref for c in tbl.columns) and tbl.table_id not in overlap_tids:
@@ -229,6 +235,11 @@ def derive_table_blind_spots(
         and not c.is_pk
         and not c.pii_tags
     ]
+    unary_fd_dets = {
+        fd.determinant_cols[0]
+        for fd in tbl.approx_fd_clusters
+        if len(fd.determinant_cols) == 1
+    }
     bk_id_cols = [
         c.col_name
         for c in cols
@@ -236,6 +247,7 @@ def derive_table_blind_spots(
         and (
             c.is_pk
             or c.col_name == tbl.best_non_surrogate_bk_candidate_col
+            or c.col_name in unary_fd_dets
             or (
                 (c.shape_stats is None or not c.shape_stats.looks_like_enum)
                 and c.col_name.lower().endswith(
@@ -286,7 +298,7 @@ def derive_table_blind_spots(
 def _collect_blind_spot_kinds(inventory: ClusterAnchorInventory) -> set[BlindSpotKind]:
     kinds: set[BlindSpotKind] = {bs.kind for bs in inventory.blind_spots}
     for tbl in inventory.tables:
-        if len(tbl.columns) >= 10:
+        if len(tbl.columns) >= 10 or len(tbl.approx_fd_clusters) >= 2:
             kinds.add("wide_table")
         if not any(c.fk_ref for c in tbl.columns):
             kinds.add("fk_less_table")
