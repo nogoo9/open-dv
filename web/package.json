@@ -19,7 +19,7 @@
 		"@codemirror/state": "^6.7.6",
 		"@codemirror/view": "^6.44.2",
 		"@lezer/highlight": "^1.2.5",
-		"@xyflow/react": "^12.12.1",
+		"@xyflow/react": "^13.0.3",
 		"elkjs": "^0.12.1",
 		"react": "^19.0.0",
 		"react-dom": "^19.0.0",
