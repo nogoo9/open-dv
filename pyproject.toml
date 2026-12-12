@@ -23,23 +23,23 @@ classifiers = [
 ]
 dependencies = [
     "mcp>=1.6.0",
-    "duckdb>=1.2.0",
+    "duckdb>=2.0.1",
     "pyarrow>=18.0.0",
-    "sqlglot>=26.0.0",
-    "pydantic>=2.10.0",
-    "pyyaml>=6.0.2",
+    "sqlglot>=30.38.0",
+    "pydantic>=2.14.4",
+    "pyyaml>=6.0.4",
     "jsonschema>=4.23.0",
-    "fastapi>=0.115.0",
-    "uvicorn>=0.34.0",
-    "python-multipart>=0.0.9",
-    "liteparse>=2.21.2,<2.22",
+    "fastapi>=0.165.1",
+    "uvicorn>=0.55.0",
+    "python-multipart>=0.0.34",
+    "liteparse>=2.22.0,<2.23",
     "networkx>=3.4.0",
-    "httpx>=0.28.0",
+    "httpx>=0.29.0",
     "openpyxl>=3.1.0",
     "tiktoken>=0.8.0",
     "jinja2>=3.1.0",
     "keyring>=25.0.0",
-    "typer>=0.15.0",
+    "typer>=0.29.3",
     "python-docx>=1.1.0",
     "Pillow>=10.0.0",
 ]
@@ -54,8 +54,8 @@ Changelog = "https://github.com/nogoo9/open-dv/blob/main/CHANGELOG.md"
 Issues = "https://github.com/nogoo9/open-dv/issues"
 
 [project.optional-dependencies]
-databricks = ["databricks-sql-connector>=3.0.0"]
-sdk = ["anthropic>=0.40.0", "google-genai>=1.0.0"]
+databricks = ["databricks-sql-connector>=4.10.0"]
+sdk = ["anthropic>=2.17.0", "google-genai>=3.7.0"]
 ocr = ["pytesseract>=0.3.13"]
 
 [tool.hatch.build.targets.wheel]
@@ -97,19 +97,19 @@ artifacts = [
 [dependency-groups]
 dev = [
     "pytest>=9.0.0",
-    "pytest-asyncio>=0.25.0",
-    "httpx>=0.28.0",
-    "ruff>=0.9.0",
+    "pytest-asyncio>=1.5.0",
+    "httpx>=0.29.0",
+    "ruff>=0.17.6",
     "mypy>=1.15.0",
     "types-PyYAML>=6.0.12",
-    "pyyaml>=6.0.2",
+    "pyyaml>=6.0.4",
     "jsonschema>=4.23.0",
-    "duckdb>=1.2.0",
+    "duckdb>=2.0.1",
     "pyarrow>=18.0.0",
-    "pydantic>=2.10.0",
+    "pydantic>=2.14.4",
     "networkx>=3.4.0",
-    "sqlglot>=26.0.0",
-    "pylint>=3.0.0",
+    "sqlglot>=30.38.0",
+    "pylint>=4.1.5",
     "rdflib>=7.0.0",
     "tiktoken>=0.8.0",
     "pypdf>=5.0.0",
