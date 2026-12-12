@@ -1129,4 +1129,76 @@ describe("Phase 4 Stage 1 Upload Queue, Local OCR & Harmonized Catalog", () => {
 		await settle(40);
 		expect(host.textContent).toContain("# Notes Domain Guide");
 	});
+
+	test("9. setStage1Queue ignores stale snapshots with lower latest_seq for same project", () => {
+		const mkSnapshot = (
+			projectId: string,
+			latestSeq: number,
+			status: "RUNNING" | "COMPLETED",
+		) => ({
+			project_id: projectId,
+			max_concurrency: 2,
+			workspace_active_count: status === "RUNNING" ? 1 : 0,
+			queued_count: 0,
+			running_count: status === "RUNNING" ? 1 : 0,
+			failed_count: 0,
+			latest_seq: latestSeq,
+			jobs: [
+				{
+					job_id: "j-done",
+					project_id: projectId,
+					kind: "upload_ingest" as const,
+					status,
+					label: "am_stewardship_domain_notes.md",
+					source_id: status === "COMPLETED" ? "src-1" : null,
+					source_binary_sha256: null,
+					attempt: 1,
+					progress_current: status === "COMPLETED" ? 1 : 0,
+					progress_total: 1,
+					progress_phase:
+						status === "COMPLETED"
+							? ("completed" as const)
+							: ("profiling" as const),
+					waiting_for_workspace_slot: false,
+					retryable: false,
+					error: null,
+					created_at: "t",
+				},
+			],
+		});
+
+		useProjectStore
+			.getState()
+			.setStage1Queue(mkSnapshot("p-race", 4, "COMPLETED"));
+		expect(useProjectStore.getState().stage1Queue?.latest_seq).toBe(4);
+		expect(useProjectStore.getState().stage1Queue?.jobs?.[0]?.status).toBe(
+			"COMPLETED",
+		);
+
+		// Stale HTTP snapshot arriving after SSE seq 4 must not overwrite COMPLETED back to RUNNING
+		useProjectStore
+			.getState()
+			.setStage1Queue(mkSnapshot("p-race", 3, "RUNNING"));
+		expect(useProjectStore.getState().stage1Queue?.latest_seq).toBe(4);
+		expect(useProjectStore.getState().stage1Queue?.jobs?.[0]?.status).toBe(
+			"COMPLETED",
+		);
+
+		// Newer snapshot for same project updates cleanly
+		useProjectStore
+			.getState()
+			.setStage1Queue(mkSnapshot("p-race", 5, "COMPLETED"));
+		expect(useProjectStore.getState().stage1Queue?.latest_seq).toBe(5);
+
+		// Different project replaces snapshot even with lower seq
+		useProjectStore
+			.getState()
+			.setStage1Queue(mkSnapshot("p-other", 0, "RUNNING"));
+		expect(useProjectStore.getState().stage1Queue?.project_id).toBe("p-other");
+		expect(useProjectStore.getState().stage1Queue?.latest_seq).toBe(0);
+
+		// Null clears queue state
+		useProjectStore.getState().setStage1Queue(null);
+		expect(useProjectStore.getState().stage1Queue).toBeNull();
+	});
 });

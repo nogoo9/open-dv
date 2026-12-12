@@ -32,6 +32,21 @@ let stage1SsePid: string | null = null;
 
 const syncPendingIds = (): string[] => [...pendingUploadFiles.keys()];
 
+function mergeStage1Snapshot(
+	prev: Stage1QueueSnapshotResp | null,
+	next: Stage1QueueSnapshotResp | null,
+): Stage1QueueSnapshotResp | null {
+	if (!next) return null;
+	if (
+		prev &&
+		prev.project_id === next.project_id &&
+		next.latest_seq < prev.latest_seq
+	) {
+		return prev;
+	}
+	return next;
+}
+
 function recomputeSnapshot(
 	prev: Stage1QueueSnapshotResp | null,
 	pid: string,
@@ -60,22 +75,27 @@ export function createIngestionSlice<
 ): IngestionSlice {
 	const applyEvent = (pid: string, ev: Stage1JobEvent) => {
 		if (ev.event_type === "snapshot" && ev.snapshot) {
-			set({ stage1Queue: ev.snapshot } as Partial<S>);
+			const nextSnapshot = ev.snapshot;
+			set(
+				(s) =>
+					({
+						stage1Queue: mergeStage1Snapshot(s.stage1Queue, nextSnapshot),
+					}) as Partial<S>,
+			);
 			return;
 		}
 		if (
 			(ev.event_type === "job_enqueued" || ev.event_type === "job_updated") &&
 			ev.job
 		) {
-			const updatedJob = ev.job;
 			const cur = get().stage1Queue;
-			const prevJobs = cur?.jobs ?? [];
-			const prevEntry = prevJobs.find((j) => j.job_id === updatedJob.job_id);
-			const nextJobs = prevEntry
-				? prevJobs.map((j) => (j.job_id === updatedJob.job_id ? updatedJob : j))
-				: [...prevJobs, updatedJob];
+			if (cur && cur.project_id === pid && ev.seq < cur.latest_seq) {
+				return;
+			}
+			const updatedJob = ev.job;
+			const curEntry = cur?.jobs?.find((j) => j.job_id === updatedJob.job_id);
 			const justCompleted =
-				updatedJob.status === "COMPLETED" && prevEntry?.status !== "COMPLETED";
+				updatedJob.status === "COMPLETED" && curEntry?.status !== "COMPLETED";
 			if (justCompleted && pendingUploadFiles.has(updatedJob.job_id)) {
 				pendingUploadFiles.delete(updatedJob.job_id);
 			}
@@ -83,35 +103,62 @@ export function createIngestionSlice<
 				justCompleted &&
 				updatedJob.kind === "ocr_local" &&
 				Boolean(updatedJob.source_id);
-			set(
-				(s) =>
-					({
-						stage1Queue: recomputeSnapshot(cur, pid, nextJobs, ev.seq),
-						stage1CatalogRefreshTick: justCompleted
-							? s.stage1CatalogRefreshTick + 1
-							: s.stage1CatalogRefreshTick,
-						stage1OcrRefreshTick: ocrCompleted
-							? s.stage1OcrRefreshTick + 1
-							: s.stage1OcrRefreshTick,
-						lastCompletedOcrSourceId: ocrCompleted
-							? (updatedJob.source_id ?? s.lastCompletedOcrSourceId)
-							: s.lastCompletedOcrSourceId,
-						pendingUploadJobIds: syncPendingIds(),
-					}) as Partial<S>,
-			);
+			set((s) => {
+				if (
+					s.stage1Queue &&
+					s.stage1Queue.project_id === pid &&
+					ev.seq < s.stage1Queue.latest_seq
+				) {
+					return {};
+				}
+				const prevJobs = s.stage1Queue?.jobs ?? [];
+				const hasEntry = prevJobs.some((j) => j.job_id === updatedJob.job_id);
+				const nextJobs = hasEntry
+					? prevJobs.map((j) =>
+							j.job_id === updatedJob.job_id ? updatedJob : j,
+						)
+					: [...prevJobs, updatedJob];
+				return {
+					stage1Queue: recomputeSnapshot(s.stage1Queue, pid, nextJobs, ev.seq),
+					stage1CatalogRefreshTick: justCompleted
+						? s.stage1CatalogRefreshTick + 1
+						: s.stage1CatalogRefreshTick,
+					stage1OcrRefreshTick: ocrCompleted
+						? s.stage1OcrRefreshTick + 1
+						: s.stage1OcrRefreshTick,
+					lastCompletedOcrSourceId: ocrCompleted
+						? (updatedJob.source_id ?? s.lastCompletedOcrSourceId)
+						: s.lastCompletedOcrSourceId,
+					pendingUploadJobIds: syncPendingIds(),
+				} as Partial<S>;
+			});
 			return;
 		}
 		if (ev.event_type === "job_removed" && ev.removed_job_id) {
+			const cur = get().stage1Queue;
+			if (cur && cur.project_id === pid && ev.seq < cur.latest_seq) {
+				return;
+			}
 			const removedId = ev.removed_job_id;
 			if (pendingUploadFiles.has(removedId)) {
 				pendingUploadFiles.delete(removedId);
 			}
-			const cur = get().stage1Queue;
-			const nextJobs = (cur?.jobs ?? []).filter((j) => j.job_id !== removedId);
-			set({
-				stage1Queue: recomputeSnapshot(cur, pid, nextJobs, ev.seq),
-				pendingUploadJobIds: syncPendingIds(),
-			} as Partial<S>);
+			set((s) => {
+				if (
+					s.stage1Queue &&
+					s.stage1Queue.project_id === pid &&
+					ev.seq < s.stage1Queue.latest_seq
+				) {
+					return {};
+				}
+				const nextJobs = (s.stage1Queue?.jobs ?? []).filter(
+					(j) => j.job_id !== removedId,
+				);
+				return {
+					stage1Queue: recomputeSnapshot(s.stage1Queue, pid, nextJobs, ev.seq),
+					pendingUploadJobIds: syncPendingIds(),
+				} as Partial<S>;
+			});
 		}
 	};
 
@@ -155,7 +202,12 @@ export function createIngestionSlice<
 				.getStage1Jobs(pid, ac.signal)
 				.then((snap) => {
 					if (!ac.signal.aborted && stage1SsePid === pid) {
-						set({ stage1Queue: snap } as Partial<S>);
+						set(
+							(s) =>
+								({
+									stage1Queue: mergeStage1Snapshot(s.stage1Queue, snap),
+								}) as Partial<S>,
+						);
 					}
 				})
 				.catch(() => undefined);
@@ -177,7 +229,13 @@ export function createIngestionSlice<
 			});
 		},
 
-		setStage1Queue: (stage1Queue) => set({ stage1Queue } as Partial<S>),
+		setStage1Queue: (stage1Queue) =>
+			set(
+				(s) =>
+					({
+						stage1Queue: mergeStage1Snapshot(s.stage1Queue, stage1Queue),
+					}) as Partial<S>,
+			),
 
 		registerPendingUploadFile: (jobId, file) => {
 			pendingUploadFiles.set(jobId, file);
@@ -203,16 +261,28 @@ export function createIngestionSlice<
 					pendingUploadFiles.set(next.job_id, file);
 					await api.deleteStage1Job(pid, job.job_id).catch(() => undefined);
 					const snap = await api.getStage1Jobs(pid).catch(() => null);
-					set({
-						stage1Queue: snap ?? get().stage1Queue,
-						pendingUploadJobIds: syncPendingIds(),
-					} as Partial<S>);
+					set(
+						(s) =>
+							({
+								stage1Queue: snap
+									? mergeStage1Snapshot(s.stage1Queue, snap)
+									: s.stage1Queue,
+								pendingUploadJobIds: syncPendingIds(),
+							}) as Partial<S>,
+					);
 					return;
 				}
 				await api.retryStage1Job(pid, job.job_id);
 				if (!get().stage1SseConnected) {
 					const snap = await api.getStage1Jobs(pid).catch(() => null);
-					if (snap) set({ stage1Queue: snap } as Partial<S>);
+					if (snap) {
+						set(
+							(s) =>
+								({
+									stage1Queue: mergeStage1Snapshot(s.stage1Queue, snap),
+								}) as Partial<S>,
+						);
+					}
 				}
 			} catch (err) {
 				get().setLastProblem?.(parseProblemDetails(err));
