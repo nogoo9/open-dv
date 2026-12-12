@@ -137,6 +137,20 @@ export const BLOG_POSTS: readonly BlogPostEntry[] = [
 		ogImage: "/screenshots/stage-3-vault-proof.webp",
 	},
 	{
+		slug: "v2-1-2-release",
+		title:
+			"Open-DV v2.1.2 Changelog: Dependency Refresh, Cache-Race Fix & Combined Monthly Dependabot",
+		summary:
+			"Dependency and maintenance patch release: DuckDB 2.0 / FastAPI / Pydantic / React Flow 13 upgrades, ExtractedEvidenceTree cache-race fix, Biome 2 & ARIA hardening, and combined monthly multi-ecosystem Dependabot updates.",
+		publishedAt: "2026-12-12",
+		author: "Eterna2",
+		category: "Releases",
+		source: { kind: "local" },
+		lifecycle: "point-in-time",
+		openDvVersion: "v2.1.2",
+		ogImage: "/video/opendv-intro-poster.webp",
+	},
+	{
 		slug: "v2-1-1-release",
 		title:
 			"Open-DV v2.1.1 Changelog: Cold-Start Isolation, Sharded Merge, Post-Steer V7 & OpenSSF Scorecard",
