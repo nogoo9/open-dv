@@ -29,6 +29,11 @@ const repoRoot = resolve(import.meta.dir, "..", "..");
 
 afterEach(() => {
 	globalThis.fetch = origFetch;
+	useProjectStore.setState({
+		currentUrl: "/",
+		pendingNav: null,
+	});
+	win.document.body.innerHTML = "";
 });
 
 function collectInlineText(spans: readonly { kind: string; text: string }[]) {

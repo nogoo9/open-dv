@@ -189,15 +189,26 @@ export function Stage1PreviewPanel({
 									</tr>
 								</thead>
 								<tbody>
-									{tablePreview.rows.map((row, ri) => (
-										<tr key={`${tablePreview.table_id}-r-${ri}`}>
-											{visibleCols.map((c) => (
-												<td key={`${ri}-${c.name}`} className="mono">
-													{row[c.idx] ?? "NULL"}
-												</td>
-											))}
-										</tr>
-									))}
+									{(() => {
+										const seenRows = new Map<string, number>();
+										return tablePreview.rows.map((row) => {
+											const rowSig = visibleCols
+												.map((c) => String(row[c.idx] ?? ""))
+												.join("|");
+											const occ = (seenRows.get(rowSig) ?? 0) + 1;
+											seenRows.set(rowSig, occ);
+											const rowKey = `${tablePreview.table_id}-${rowSig}#${occ}`;
+											return (
+												<tr key={rowKey}>
+													{visibleCols.map((c) => (
+														<td key={`${rowKey}-${c.name}`} className="mono">
+															{row[c.idx] ?? "NULL"}
+														</td>
+													))}
+												</tr>
+											);
+										});
+									})()}
 								</tbody>
 							</table>
 						</div>

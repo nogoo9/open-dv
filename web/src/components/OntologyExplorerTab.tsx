@@ -18,10 +18,10 @@ import {
 import { FocusedConceptGraphPanel } from "./ConnectedConceptsPanel";
 import { ContradictionCards } from "./ContradictionCards";
 import { EvidencePreviewPane } from "./EvidencePreviewPane";
-import { TermHint } from "./TermHint";
-import { YamlCodeEditor } from "./YamlCodeEditor";
 import { buildConceptNameMap } from "./ontologyEvidenceHelpers";
 import { formatReviewFlagLabel } from "./ontologyQueueHelpers";
+import { TermHint } from "./TermHint";
+import { YamlCodeEditor } from "./YamlCodeEditor";
 
 export type InspectorTab = "overview" | "bindings" | "graph" | "yaml" | "edit";
 

@@ -168,7 +168,7 @@ export function ColumnAccountabilityRowActions({
 			</div>
 
 			{mode === "bind" && (
-				<div
+				<section
 					className="card-cream stack-xs"
 					aria-label={`Map ${entry.table_id}.${entry.col_name} to concept`}
 				>
@@ -202,11 +202,11 @@ export function ColumnAccountabilityRowActions({
 							Bind
 						</button>
 					</div>
-				</div>
+				</section>
 			)}
 
 			{mode === "exclude" && (
-				<div
+				<section
 					className="card-cream stack-xs"
 					aria-label={`Exclude ${entry.table_id}.${entry.col_name}`}
 				>
@@ -233,7 +233,7 @@ export function ColumnAccountabilityRowActions({
 							Confirm Exclude
 						</button>
 					</div>
-				</div>
+				</section>
 			)}
 		</div>
 	);

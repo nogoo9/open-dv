@@ -1,8 +1,8 @@
 import {
+	buildApiRoute as br,
 	type ProjectSettingsPatchReq,
 	type ProjectState,
 	API_ROUTES as R,
-	buildApiRoute as br,
 } from "./openapi";
 import type * as T from "./visibilityTypes";
 

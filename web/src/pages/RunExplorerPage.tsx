@@ -9,10 +9,10 @@ import {
 	type AttemptSnapshotSpec,
 	type ExternalMcpReceipt,
 	type GuidedRunView,
-	type RunStateResp,
-	type RunStreamEvent,
 	isRunHaltStatus,
 	isRunLiveStatus,
+	type RunStateResp,
+	type RunStreamEvent,
 } from "../api/openapi";
 import { DocumentScanSummaryCard } from "../components/DocumentScanSummaryCard";
 import { useProjectStore } from "../store/projectStore";
@@ -420,17 +420,28 @@ export function RunExplorerPage() {
 									) : (
 										<>
 											<div className="row">
-												{attempts.map((a, i) => (
-													<button
-														key={`${a.attempt}-${i}`}
-														type="button"
-														className={`btn btn-sm ${i === selectedAttemptIdx ? "btn-coral-fill" : "btn-secondary"}`}
-														onClick={() => setSelectedAttemptIdx(i)}
-													>
-														Attempt {a.attempt} · E={a.energy_e ?? 0} ·{" "}
-														{hideV7 ? 'V7="N/A"' : `V7=${a.v7_score ?? "—"}`}
-													</button>
-												))}
+												{(() => {
+													const seenAttempts = new Map<string, number>();
+													return attempts.map((a, i) => {
+														const base = String(a.attempt);
+														const occ = (seenAttempts.get(base) ?? 0) + 1;
+														seenAttempts.set(base, occ);
+														const aKey = occ === 1 ? base : `${base}#${occ}`;
+														return (
+															<button
+																key={aKey}
+																type="button"
+																className={`btn btn-sm ${i === selectedAttemptIdx ? "btn-coral-fill" : "btn-secondary"}`}
+																onClick={() => setSelectedAttemptIdx(i)}
+															>
+																Attempt {a.attempt} · E={a.energy_e ?? 0} ·{" "}
+																{hideV7
+																	? 'V7="N/A"'
+																	: `V7=${a.v7_score ?? "—"}`}
+															</button>
+														);
+													});
+												})()}
 											</div>
 											{activeAttempt && (
 												<pre

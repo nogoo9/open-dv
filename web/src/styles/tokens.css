@@ -74,8 +74,8 @@
 	--danger-stroke: #c64545;
 	--danger-ink: #8c2323;
 	--font-serif: "Instrument Serif", Georgia, serif;
-	--font-sans: "DM Sans", -apple-system, BlinkMacSystemFont, "Segoe UI",
-		sans-serif;
+	--font-sans:
+		"DM Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
 	--font-mono: "JetBrains Mono", ui-monospace, Menlo, monospace;
 	--topbar-h: 54px;
 	--stepper-h: 44px;
@@ -163,14 +163,14 @@ a {
 }
 @media (forced-colors: active) {
 	:where(
-			a,
-			button,
-			summary,
-			input,
-			select,
-			textarea,
-			[tabindex]
-		):focus-visible {
+		a,
+		button,
+		summary,
+		input,
+		select,
+		textarea,
+		[tabindex]
+	):focus-visible {
 		outline: 3px solid Highlight;
 	}
 	[role="tab"][aria-selected="true"],
@@ -1360,6 +1360,9 @@ mark.cite-mark {
 		/* biome-ignore lint/correctness/noUnknownProperty: CSS Anchor Positioning property */
 		position-area: block-end span-inline-end;
 		/* biome-ignore lint/correctness/noUnknownProperty: CSS Anchor Positioning property */
-		position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
+		position-try-fallbacks:
+			flip-block,
+			flip-inline,
+			flip-block flip-inline;
 	}
 }

@@ -1,12 +1,12 @@
-import { type Token, type Tokens, marked } from "marked";
+import { marked, type Token, type Tokens } from "marked";
 import type { GuideTocItem } from "../../../../web/src/build-static";
 import {
 	type BlogAlertKind,
 	type BlogBlock,
 	type BlogInline,
 	type BlogListItem,
-	type MathElementNode,
 	inlinePlainText,
+	type MathElementNode,
 	renderTexToMathTree,
 	slugifyHeading,
 } from "./blog-ast";

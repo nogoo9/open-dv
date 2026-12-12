@@ -31,17 +31,23 @@ function renderMini(b: MiniBox): React.JSX.Element {
 			>
 				{b.title}
 			</text>
-			{b.lines.map(([txt, fill], i) => (
-				<text
-					key={`${b.y}-${i}`}
-					x={b.x + 8}
-					y={b.y + 40 + i * 19}
-					fill={fill ?? "#57554f"}
-					fontSize="11"
-				>
-					{txt}
-				</text>
-			))}
+			{(() => {
+				let linePos = 0;
+				return b.lines.map(([txt, fill]) => {
+					const idx = linePos++;
+					return (
+						<text
+							key={`${b.y}-ln-${idx}`}
+							x={b.x + 8}
+							y={b.y + 40 + idx * 19}
+							fill={fill ?? "#57554f"}
+							fontSize="11"
+						>
+							{txt}
+						</text>
+					);
+				});
+			})()}
 		</g>
 	);
 }

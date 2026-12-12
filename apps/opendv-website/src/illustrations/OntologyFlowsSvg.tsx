@@ -88,7 +88,13 @@ export function OntologyView2Svg(): React.JSX.Element {
 				targets
 			</text>
 
-			<g data-trace-btn="trace-filer" aria-pressed="true">
+			{/* biome-ignore lint/a11y/useSemanticElements: HTML <button> is invalid inside SVG <g> */}
+			<g
+				data-trace-btn="trace-filer"
+				role="button"
+				tabIndex={0}
+				aria-pressed="true"
+			>
 				<rect
 					x="24"
 					y="22"
@@ -110,7 +116,13 @@ export function OntologyView2Svg(): React.JSX.Element {
 				</text>
 			</g>
 
-			<g data-trace-btn="trace-holding" aria-pressed="false">
+			{/* biome-ignore lint/a11y/useSemanticElements: HTML <button> is invalid inside SVG <g> */}
+			<g
+				data-trace-btn="trace-holding"
+				role="button"
+				tabIndex={0}
+				aria-pressed="false"
+			>
 				<rect
 					x="326"
 					y="30"
@@ -129,7 +141,13 @@ export function OntologyView2Svg(): React.JSX.Element {
 				</text>
 			</g>
 
-			<g data-trace-btn="trace-issuer" aria-pressed="false">
+			{/* biome-ignore lint/a11y/useSemanticElements: HTML <button> is invalid inside SVG <g> */}
+			<g
+				data-trace-btn="trace-issuer"
+				role="button"
+				tabIndex={0}
+				aria-pressed="false"
+			>
 				<rect
 					x="646"
 					y="22"
@@ -151,7 +169,13 @@ export function OntologyView2Svg(): React.JSX.Element {
 				</text>
 			</g>
 
-			<g data-trace-btn="trace-case" aria-pressed="false">
+			{/* biome-ignore lint/a11y/useSemanticElements: HTML <button> is invalid inside SVG <g> */}
+			<g
+				data-trace-btn="trace-case"
+				role="button"
+				tabIndex={0}
+				aria-pressed="false"
+			>
 				<rect
 					x="276"
 					y="132"

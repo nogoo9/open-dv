@@ -243,6 +243,11 @@ const mkDetail = (
 
 const mountedUnmounts: (() => void)[] = [];
 
+function Boom({ crash }: { crash: boolean }) {
+	if (crash) throw new Error("Simulated render crash");
+	return createElement("p", null, "Recovered cleanly");
+}
+
 function mount(node: React.ReactElement) {
 	const container = win.document.createElement("div");
 	win.document.body.appendChild(container);
@@ -984,7 +989,8 @@ describe("Stage 2 Explorer layer='all', ExtractedEvidenceTree, Inspector & Accou
 		expect(capturedValidateBodies[0]?.base_revision_id).toBe("genesis");
 		expect(capturedCommitBodies[0]?.base_revision_id).toBe("genesis");
 		expect(
-			(capturedCommitBodies[0]?.confirmed_exclusions as unknown[]).length,
+			(capturedCommitBodies[0]?.confirmed_exclusions as unknown[] | undefined)
+				?.length,
 		).toBe(2);
 		m.unmount();
 		expect(typeof ColumnAccountabilityPanel).toBe("function");
@@ -1127,10 +1133,6 @@ describe("Stage 2 Explorer layer='all', ExtractedEvidenceTree, Inspector & Accou
 		const origErr = console.error;
 		console.error = () => undefined;
 		try {
-			function Boom({ crash }: { crash: boolean }) {
-				if (crash) throw new Error("Simulated render crash");
-				return createElement("p", null, "Recovered cleanly");
-			}
 			const ebM = mount(
 				createElement(
 					"main",

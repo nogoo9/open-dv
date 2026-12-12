@@ -1,19 +1,19 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { GlossaryPatchOp } from "../api/openapi";
 import { GlossaryCardPanel, PatchOperationCard } from "./GlossaryVisualCards";
-import { YamlCodeEditor } from "./YamlCodeEditor";
 import {
+	filterGlossaryCards,
 	GLOSSARY_CARDS_PER_PAGE,
 	GLOSSARY_PATCHES_PER_PAGE,
 	type GlossaryCardKind,
 	type GlossaryLkgState,
+	getUtf8ByteLength,
 	LARGE_GLOSSARY_AUTO_COLLAPSE_TERMS,
 	MAX_GLOSSARY_MANUAL_SYNC_BYTES,
-	filterGlossaryCards,
-	getUtf8ByteLength,
 	reconcileGlossaryLkg,
 	summarizePatchOperations,
 } from "./glossaryParser";
+import { YamlCodeEditor } from "./YamlCodeEditor";
 
 export interface GlossaryVisualViewProps {
 	yamlText: string;

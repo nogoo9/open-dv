@@ -488,7 +488,9 @@ describe("SSE, Logs, Controls & Budget Meter", () => {
 					if (s.endsWith("/events")) {
 						sseAttempts++;
 						headersSeen.push(
-							(init?.headers as Record<string, string>)["Last-Event-ID"] ?? "",
+							(init?.headers as Record<string, string> | undefined)?.[
+								"Last-Event-ID"
+							] ?? "",
 						);
 						return new Response(
 							new ReadableStream({

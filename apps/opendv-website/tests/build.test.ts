@@ -1,8 +1,8 @@
 import { beforeAll, describe, expect, test } from "bun:test";
 import {
 	existsSync,
-	readFileSync,
 	readdirSync,
+	readFileSync,
 	rmSync,
 	statSync,
 } from "node:fs";

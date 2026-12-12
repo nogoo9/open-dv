@@ -1,6 +1,6 @@
 import { createIngestionApi } from "./ingestionClient";
 import type * as T from "./openapi";
-import { API_ROUTES as R, buildApiRoute as br } from "./openapi";
+import { buildApiRoute as br, API_ROUTES as R } from "./openapi";
 import type { paths } from "./types.generated";
 import { createVisibilityApi } from "./visibilityClient";
 
@@ -10,23 +10,25 @@ export * from "./visibilityClient";
 
 export type ErrorCategory = T.ProblemDetails["category"];
 type HttpM = "get" | "post";
-type Rq<P extends keyof paths, M extends HttpM> = paths[P] extends Record<
-	M,
-	{ requestBody: { content: { "application/json": infer B } } }
->
-	? B
-	: never;
-type Rb<P extends keyof paths, M extends HttpM> = paths[P] extends Record<
-	M,
-	{ responses: { 200: { content: { "application/json": infer A } } } }
->
-	? A
-	: paths[P] extends Record<
-				M,
-				{ responses: { 202: { content: { "application/json": infer B } } } }
-			>
+type Rq<P extends keyof paths, M extends HttpM> =
+	paths[P] extends Record<
+		M,
+		{ requestBody: { content: { "application/json": infer B } } }
+	>
 		? B
-		: unknown;
+		: never;
+type Rb<P extends keyof paths, M extends HttpM> =
+	paths[P] extends Record<
+		M,
+		{ responses: { 200: { content: { "application/json": infer A } } } }
+	>
+		? A
+		: paths[P] extends Record<
+					M,
+					{ responses: { 202: { content: { "application/json": infer B } } } }
+				>
+			? B
+			: unknown;
 type S = AbortSignal;
 type Q = Record<string, string | number | boolean | string[] | undefined>;
 type P = T.ProblemDetails;

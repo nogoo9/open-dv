@@ -269,6 +269,8 @@ describe("Stage 2 Glossary, Holds, CodeMirror Guard & Telemetry", () => {
 	test("HoldActionBanner renders Paused for Review, clarification count, unsaved warning, jump CTA, and Stage 1 409 dismissal without duplicate alert", () => {
 		let jumped = 0;
 		useProjectStore.setState({
+			currentUrl: "/projects/custody-arb/concepts",
+			pendingNav: null,
 			activeProject: mkProject(),
 			activeStep4Run: mkRun({
 				status: "HOLD_CHECKPOINTED",

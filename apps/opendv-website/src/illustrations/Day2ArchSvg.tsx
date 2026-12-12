@@ -150,7 +150,13 @@ export function Day2View3Svg(): React.JSX.Element {
 				markerEnd="url(#d2-v3-arr)"
 			/>
 
-			<g data-comp-btn="d2-sealer" aria-pressed="true">
+			{/* biome-ignore lint/a11y/useSemanticElements: HTML <button> is invalid inside SVG <g> */}
+			<g
+				data-comp-btn="d2-sealer"
+				role="button"
+				tabIndex={0}
+				aria-pressed="true"
+			>
 				<rect
 					x="20"
 					y="42"
@@ -181,7 +187,13 @@ export function Day2View3Svg(): React.JSX.Element {
 				</text>
 			</g>
 
-			<g data-comp-btn="d2-watch" aria-pressed="false">
+			{/* biome-ignore lint/a11y/useSemanticElements: HTML <button> is invalid inside SVG <g> */}
+			<g
+				data-comp-btn="d2-watch"
+				role="button"
+				tabIndex={0}
+				aria-pressed="false"
+			>
 				<rect
 					x="196"
 					y="42"
@@ -212,7 +224,13 @@ export function Day2View3Svg(): React.JSX.Element {
 				</text>
 			</g>
 
-			<g data-comp-btn="d2-planner" aria-pressed="false">
+			{/* biome-ignore lint/a11y/useSemanticElements: HTML <button> is invalid inside SVG <g> */}
+			<g
+				data-comp-btn="d2-planner"
+				role="button"
+				tabIndex={0}
+				aria-pressed="false"
+			>
 				<rect
 					x="388"
 					y="42"
@@ -243,7 +261,13 @@ export function Day2View3Svg(): React.JSX.Element {
 				</text>
 			</g>
 
-			<g data-comp-btn="d2-guard" aria-pressed="false">
+			{/* biome-ignore lint/a11y/useSemanticElements: HTML <button> is invalid inside SVG <g> */}
+			<g
+				data-comp-btn="d2-guard"
+				role="button"
+				tabIndex={0}
+				aria-pressed="false"
+			>
 				<rect
 					x="564"
 					y="42"
@@ -274,7 +298,13 @@ export function Day2View3Svg(): React.JSX.Element {
 				</text>
 			</g>
 
-			<g data-comp-btn="d2-migrator" aria-pressed="false">
+			{/* biome-ignore lint/a11y/useSemanticElements: HTML <button> is invalid inside SVG <g> */}
+			<g
+				data-comp-btn="d2-migrator"
+				role="button"
+				tabIndex={0}
+				aria-pressed="false"
+			>
 				<rect
 					x="756"
 					y="42"
@@ -305,7 +335,13 @@ export function Day2View3Svg(): React.JSX.Element {
 				</text>
 			</g>
 
-			<g data-comp-btn="d2-prover" aria-pressed="false">
+			{/* biome-ignore lint/a11y/useSemanticElements: HTML <button> is invalid inside SVG <g> */}
+			<g
+				data-comp-btn="d2-prover"
+				role="button"
+				tabIndex={0}
+				aria-pressed="false"
+			>
 				<rect
 					x="934"
 					y="42"

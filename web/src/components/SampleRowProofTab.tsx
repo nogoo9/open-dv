@@ -174,29 +174,34 @@ export function SampleRowProofTab({
 										</tr>
 									</thead>
 									<tbody>
-										{tbl.rows.map((row, idx) => {
-											const ann =
-												tbl.row_annotations?.[String(idx)] ?? "NORMAL";
-											const rowKey = tbl.columns
-												.map((col) => String(row[col] ?? ""))
-												.join("|");
-											return (
-												<tr key={`${tbl.entity_name}-${rowKey}-${idx}`}>
-													<td>
-														<span
-															className={`pill ${ann === "NORMAL" ? "" : "pill-warn"}`}
-														>
-															{ann}
-														</span>
-													</td>
-													{tbl.columns.map((col) => (
-														<td key={col} className="mono">
-															{String(row[col] ?? "NULL")}
+										{(() => {
+											const seenRows = new Map<string, number>();
+											return tbl.rows.map((row, idx) => {
+												const ann =
+													tbl.row_annotations?.[String(idx)] ?? "NORMAL";
+												const rowSig = tbl.columns
+													.map((col) => String(row[col] ?? ""))
+													.join("|");
+												const occ = (seenRows.get(rowSig) ?? 0) + 1;
+												seenRows.set(rowSig, occ);
+												return (
+													<tr key={`${tbl.entity_name}-${rowSig}#${occ}`}>
+														<td>
+															<span
+																className={`pill ${ann === "NORMAL" ? "" : "pill-warn"}`}
+															>
+																{ann}
+															</span>
 														</td>
-													))}
-												</tr>
-											);
-										})}
+														{tbl.columns.map((col) => (
+															<td key={col} className="mono">
+																{String(row[col] ?? "NULL")}
+															</td>
+														))}
+													</tr>
+												);
+											});
+										})()}
 									</tbody>
 								</table>
 							</div>

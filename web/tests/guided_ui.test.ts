@@ -1963,7 +1963,9 @@ describe("Track C Guided UX, Observatory, Step 7, Explorers & Settings", () => {
 			const putReq = requests.find(
 				(r) => r.method === "PUT" && r.url.endsWith("/settings"),
 			);
-			expect((putReq?.body as WorkspaceSettings).model_overrides).toEqual({
+			expect(
+				(putReq?.body as WorkspaceSettings | undefined)?.model_overrides,
+			).toEqual({
 				"dv-horizon-critic": "legacy-model",
 				FRONTIER_CRITIC: "gemini-4-neon-high",
 				STANDARD_WORKER: "gemini-4-hydrogen-medium",
@@ -1980,7 +1982,8 @@ describe("Track C Guided UX, Observatory, Step 7, Explorers & Settings", () => {
 					r.url.endsWith("/projects/proj-sync/settings"),
 			);
 			expect(
-				(patchReq?.body as Record<string, unknown>).model_overrides,
+				(patchReq?.body as Record<string, unknown> | undefined)
+					?.model_overrides,
 			).toEqual({
 				"dv-horizon-critic": "legacy-model",
 				FRONTIER_CRITIC: "gemini-4-neon-high",

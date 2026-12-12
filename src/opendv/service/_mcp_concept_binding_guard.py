@@ -39,9 +39,12 @@ def index_op_meta(
         for a in _g(op_obj, "attributes") or ():
             if an := _g(a, "name"):
                 known_attrs.setdefault(cu_s, set()).add(str(an))
-    elif ot == "AddAttribute" and (attr := _g(op_obj, "attribute")) is not None:
-        if an := _g(attr, "name"):
-            known_attrs.setdefault(cu_s, set()).add(str(an))
+    elif (
+        ot == "AddAttribute"
+        and (attr := _g(op_obj, "attribute")) is not None
+        and (an := _g(attr, "name"))
+    ):
+        known_attrs.setdefault(cu_s, set()).add(str(an))
 
 
 def validate_op_text_fields(op: Any) -> None:

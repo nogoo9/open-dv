@@ -1,11 +1,13 @@
 import {
-	type VersionLookupOptions,
 	resolveCliSubcommandCount,
 	resolveOpenDvVersion,
+	type VersionLookupOptions,
 } from "../lib/version";
 import type { StorageTargetSpec, WhatsNewCard } from "./diagram-schema";
 import dialectSamples from "./fixtures/dialect-sql-samples.json";
+
 export { LOCAL_GUARANTEES, QUICKSTART_MODES } from "./site-quickstart-data";
+
 import type {
 	DialectTabSample,
 	DocRef,

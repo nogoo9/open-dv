@@ -32,43 +32,49 @@ export function RemediationList({
 	return (
 		<div className="stack-sm">
 			{rem.summary && <div className="text-sm">{rem.summary}</div>}
-			{(rem.actions ?? []).map((act, idx) => (
-				<div
-					key={`${act.actor}-${act.label}-${idx}`}
-					className="card-subtle stack-sm"
-				>
-					<div className="row-between">
-						<div className="row">
-							<span
-								className={`pill ${act.actor === "agent" ? "pill-sal" : "pill-warn"}`}
-							>
-								{act.actor === "agent" ? "Agent" : "Human"}
-							</span>
-							<span className="text-sm font-semibold">{act.label}</span>
-							{act.requires_tty && (
-								<span className="pill">Interactive terminal</span>
+			{(() => {
+				const seenActs = new Map<string, number>();
+				return (rem.actions ?? []).map((act, idx) => {
+					const base = `${act.actor}-${act.label}`;
+					const occ = (seenActs.get(base) ?? 0) + 1;
+					seenActs.set(base, occ);
+					const actKey = occ === 1 ? base : `${base}#${occ}`;
+					return (
+						<div key={actKey} className="card-subtle stack-sm">
+							<div className="row-between">
+								<div className="row">
+									<span
+										className={`pill ${act.actor === "agent" ? "pill-sal" : "pill-warn"}`}
+									>
+										{act.actor === "agent" ? "Agent" : "Human"}
+									</span>
+									<span className="text-sm font-semibold">{act.label}</span>
+									{act.requires_tty && (
+										<span className="pill">Interactive terminal</span>
+									)}
+								</div>
+								{act.command && (
+									<button
+										type="button"
+										className="btn btn-sm"
+										onClick={() => void copyCmd(act.command ?? "", idx)}
+									>
+										{copiedIdx === idx ? "Copied" : "Copy"}
+									</button>
+								)}
+							</div>
+							{act.command && (
+								<code
+									className="mono text-sm"
+									style={{ overflowWrap: "anywhere", wordBreak: "break-word" }}
+								>
+									{act.command}
+								</code>
 							)}
 						</div>
-						{act.command && (
-							<button
-								type="button"
-								className="btn btn-sm"
-								onClick={() => void copyCmd(act.command ?? "", idx)}
-							>
-								{copiedIdx === idx ? "Copied" : "Copy"}
-							</button>
-						)}
-					</div>
-					{act.command && (
-						<code
-							className="mono text-sm"
-							style={{ overflowWrap: "anywhere", wordBreak: "break-word" }}
-						>
-							{act.command}
-						</code>
-					)}
-				</div>
-			))}
+					);
+				});
+			})()}
 		</div>
 	);
 }

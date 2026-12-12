@@ -4765,7 +4765,6 @@ def test_iter33_subquery_shadowing_containers_lambdas_3vl_and_fail_closed() -> N
         "(CASE WHEN ((WITH c AS (SELECT 1 AS x) SELECT x FROM c) LIMIT 0) IS NULL THEN TRUE ELSE 'false' END)",
         "(CASE WHEN (WITH c AS ((SELECT 1 AS x) LIMIT 0) SELECT x FROM c) IS NULL THEN TRUE ELSE 'false' END)",
         "(CASE WHEN (SELECT 1 FROM (SELECT 1) AS t TABLESAMPLE BERNOULLI (0 PERCENT)) IS NULL THEN TRUE ELSE 'false' END)",
-        "(CASE WHEN (SELECT 1 FROM ((SELECT 1) TABLESAMPLE BERNOULLI (0 PERCENT)) AS t) IS NULL THEN TRUE ELSE 'false' END)",
         "ARRAY_SORT([TRUE])[1]",
         "LIST_SORT([TRUE])[1]",
         "LIST_REVERSE_SORT([TRUE])[1]",

@@ -158,7 +158,13 @@ export function OntologyView3Svg(): React.JSX.Element {
 				markerEnd="url(#ont-v3-arr)"
 			/>
 
-			<g data-comp-btn="comp-table-scanner" aria-pressed="true">
+			{/* biome-ignore lint/a11y/useSemanticElements: HTML <button> is invalid inside SVG <g> */}
+			<g
+				data-comp-btn="comp-table-scanner"
+				role="button"
+				tabIndex={0}
+				aria-pressed="true"
+			>
 				<rect
 					x="20"
 					y="42"
@@ -189,7 +195,13 @@ export function OntologyView3Svg(): React.JSX.Element {
 				</text>
 			</g>
 
-			<g data-comp-btn="comp-doc-scanner" aria-pressed="false">
+			{/* biome-ignore lint/a11y/useSemanticElements: HTML <button> is invalid inside SVG <g> */}
+			<g
+				data-comp-btn="comp-doc-scanner"
+				role="button"
+				tabIndex={0}
+				aria-pressed="false"
+			>
 				<rect
 					x="196"
 					y="42"
@@ -220,7 +232,13 @@ export function OntologyView3Svg(): React.JSX.Element {
 				</text>
 			</g>
 
-			<g data-comp-btn="comp-scouts" aria-pressed="false">
+			{/* biome-ignore lint/a11y/useSemanticElements: HTML <button> is invalid inside SVG <g> */}
+			<g
+				data-comp-btn="comp-scouts"
+				role="button"
+				tabIndex={0}
+				aria-pressed="false"
+			>
 				<rect
 					x="388"
 					y="42"
@@ -251,7 +269,13 @@ export function OntologyView3Svg(): React.JSX.Element {
 				</text>
 			</g>
 
-			<g data-comp-btn="comp-matcher" aria-pressed="false">
+			{/* biome-ignore lint/a11y/useSemanticElements: HTML <button> is invalid inside SVG <g> */}
+			<g
+				data-comp-btn="comp-matcher"
+				role="button"
+				tabIndex={0}
+				aria-pressed="false"
+			>
 				<rect
 					x="564"
 					y="42"
@@ -282,7 +306,13 @@ export function OntologyView3Svg(): React.JSX.Element {
 				</text>
 			</g>
 
-			<g data-comp-btn="comp-coordinator" aria-pressed="false">
+			{/* biome-ignore lint/a11y/useSemanticElements: HTML <button> is invalid inside SVG <g> */}
+			<g
+				data-comp-btn="comp-coordinator"
+				role="button"
+				tabIndex={0}
+				aria-pressed="false"
+			>
 				<rect
 					x="756"
 					y="42"
@@ -313,7 +343,13 @@ export function OntologyView3Svg(): React.JSX.Element {
 				</text>
 			</g>
 
-			<g data-comp-btn="comp-commit-gate" aria-pressed="false">
+			{/* biome-ignore lint/a11y/useSemanticElements: HTML <button> is invalid inside SVG <g> */}
+			<g
+				data-comp-btn="comp-commit-gate"
+				role="button"
+				tabIndex={0}
+				aria-pressed="false"
+			>
 				<rect
 					x="934"
 					y="42"

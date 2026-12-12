@@ -366,11 +366,21 @@ export function LiveDiscoveryProgressPanel() {
 										+{overflowCount} earlier items
 									</li>
 								)}
-								{recentItems.map((item, idx) => (
-									<li key={`${idx}-${item}`} className="mono text-xs">
-										{item}
-									</li>
-								))}
+								{(() => {
+									const seenFeed = new Map<string, number>();
+									return recentItems.map((item) => {
+										const occ = (seenFeed.get(item) ?? 0) + 1;
+										seenFeed.set(item, occ);
+										return (
+											<li
+												key={occ === 1 ? item : `${item}#${occ}`}
+												className="mono text-xs"
+											>
+												{item}
+											</li>
+										);
+									});
+								})()}
 							</ul>
 						</div>
 					)}

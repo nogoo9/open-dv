@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { fetchAllRunLogs, parseProblemDetails } from "../api/client";
-import { type RunStateResp, isRunLiveStatus } from "../api/openapi";
+import { isRunLiveStatus, type RunStateResp } from "../api/openapi";
 import { mergeSseEvents, useProjectStore } from "../store/projectStore";
 
 export interface AgentIoDrawerProps {

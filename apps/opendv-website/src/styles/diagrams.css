@@ -48,8 +48,10 @@
 	font-size: 0.84rem;
 	font-weight: 500;
 	cursor: pointer;
-	transition: background-color 150ms ease, border-color 150ms ease, color 150ms
-		ease;
+	transition:
+		background-color 150ms ease,
+		border-color 150ms ease,
+		color 150ms ease;
 }
 
 .dia-ctrl-btn:hover {
@@ -410,7 +412,9 @@ svg.dia {
 
 @media (prefers-reduced-motion: no-preference) {
 	.dia-panel-fade {
-		transition: opacity 160ms ease, transform 160ms ease;
+		transition:
+			opacity 160ms ease,
+			transform 160ms ease;
 	}
 }
 
@@ -446,7 +450,9 @@ svg.dia [data-comp-btn][aria-pressed="true"] > rect:first-of-type {
 }
 
 svg.dia [data-col-group] {
-	transition: opacity 160ms ease, filter 160ms ease;
+	transition:
+		opacity 160ms ease,
+		filter 160ms ease;
 }
 
 svg.dia [data-col-group][data-col-dim="true"] {

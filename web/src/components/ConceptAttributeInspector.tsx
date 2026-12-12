@@ -11,19 +11,18 @@ import {
 	useProjectStore,
 } from "../store/projectStore";
 import { ConnectedConceptsPanel } from "./ConnectedConceptsPanel";
-import { TermHint } from "./TermHint";
 import {
 	describeGroundingPath,
 	formatGroundingPathLabel,
 	formatKeyTierLabel,
 	formatLogicalType,
 } from "./ontologyEvidenceHelpers";
-
 import {
 	autoPrependStagedConcept,
 	canonicalJson,
 	formatReviewFlagLabel,
 } from "./ontologyQueueHelpers";
+import { TermHint } from "./TermHint";
 
 export {
 	canonicalJson,
