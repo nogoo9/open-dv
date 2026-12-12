@@ -78,6 +78,7 @@ def build_proving_cache_file(
     salt_digest: str,
     cached_sample_rows_limit: int,
     target_key_digests_by_table: Mapping[str, Mapping[str, Sequence[int]]] | None = None,
+    capped_digest_keys_by_table: Mapping[str, Sequence[str]] | None = None,
 ) -> ProvingSampleCacheFile:
     """Build a ProvingSampleCacheFile DTO from profiled tables and PII-tokenized rows."""
     safe_source_id = validate_source_id_slug(source_id)
@@ -110,6 +111,13 @@ def build_proving_cache_file(
             if target_key_digests_by_table is not None
             else None
         )
+        raw_capped = (
+            capped_digest_keys_by_table.get(tbl.table_id)
+            or capped_digest_keys_by_table.get(tbl.table_name)
+            if capped_digest_keys_by_table is not None
+            else None
+        )
+        capped_keys = list(dict.fromkeys(str(k) for k in raw_capped)) if raw_capped else []
         cached_tables[tbl.table_id] = CachedTableSample(
             table_id=tbl.table_id,
             schema_fingerprint=compute_proving_table_fingerprint(tbl),
@@ -119,6 +127,7 @@ def build_proving_cache_file(
             is_complete_table=is_complete,
             cached_sample_rows_limit=cached_sample_rows_limit,
             target_key_digests=_validate_target_key_digests(raw_digests),
+            capped_digest_keys=capped_keys,
         )
 
     return ProvingSampleCacheFile(

@@ -34,6 +34,7 @@ from opendv.storage.prover._batch_probes import (
     mask_counterexamples,
     probe_batch4_bitemporal,
     probe_delimiter_and_utf8_parity,
+    probe_dirty_bronze_canonicalization_parity,
 )
 from opendv.storage.prover._row_insert import (
     collect_downstream_cast_types,
@@ -179,6 +180,7 @@ def _synthesize_rows_for_table(
     *,
     pii_start_idx: int,
     eq_hints: Mapping[str, Any] | None = None,
+    iso_ts_cols: set[str] | None = None,
 ) -> tuple[list[dict[str, Any]], int]:
     prof_cols: dict[str, ColumnProfile] = (
         {c.col_name: c for c in tbl_prof.columns} if tbl_prof else {}
@@ -208,7 +210,10 @@ def _synthesize_rows_for_table(
                 else:
                     row[cname] = _coerce_sample_val(sv, ltype, cname, i, is_pk=cp.is_pk)
             else:
-                row[cname] = _coerce_sample_val(None, ltype, cname, i, is_pk=not nullable)
+                if iso_ts_cols and cname in iso_ts_cols and ltype == "UTF8_STRING":
+                    row[cname] = f"2026-01-{1 + (i % 20):02d}T12:00:00Z"
+                else:
+                    row[cname] = _coerce_sample_val(None, ltype, cname, i, is_pk=not nullable)
         raw_rows.append(row)
     return decollide_masked_pii(raw_rows, start_index=pii_start_idx)
 
@@ -358,6 +363,14 @@ def run_adversarial_batches(
     exec_statements(conn, bundle.ddl_statements)
 
     eq_hints_by_tbl = _table_eq_hints(ir)
+    app_cols_by_tbl: dict[str, set[str]] = {}
+    for sat in ir.satellites:
+        if sat.is_bitemporal and sat.applied_dts_col:
+            app_cols_by_tbl.setdefault(sat.source_table_id, set()).add(sat.applied_dts_col)
+            for sb in sat.source_bindings:
+                app_cols_by_tbl.setdefault(sb.table_id, set()).add(
+                    sb.col_mappings.get(sat.applied_dts_col, sat.applied_dts_col)
+                )
     cast_targets = collect_downstream_cast_types(ir)
     pii_idx = 1
     table_rows: dict[str, list[dict[str, Any]]] = {}
@@ -373,6 +386,7 @@ def run_adversarial_batches(
                 col_defs,
                 pii_start_idx=pii_idx,
                 eq_hints=eq_hints_by_tbl.get(b.source_table_id),
+                iso_ts_cols=app_cols_by_tbl.get(b.source_table_id),
             )
         for row in rows:
             for c in b.columns:
@@ -386,7 +400,7 @@ def run_adversarial_batches(
         _inject_brk02b_edge_rows(ir, table_rows) if source_rows_by_table is None else []
     )
     if source_rows_by_table is None:
-        seed_pass1_hub_rows_from_edges(ir, table_rows)
+        seed_pass1_hub_rows_from_edges(ir, table_rows, profiles=profiles)
     for b in ir.bronze_tables:
         b_full = qualify_name("Z0", b.table_name, bundle.physical_aliases)
         _insert_rows(conn, b_full, [c.name for c in b.columns], table_rows[b.source_table_id])
@@ -423,7 +437,10 @@ def run_adversarial_batches(
     }
 
     # Batch 3: DuckDB SQL boundary-shift parity check + technical churn probe (DV-AP-011)
-    summary.boundary_shift_ok = probe_delimiter_and_utf8_parity(conn)
+    summary.boundary_shift_ok = (
+        probe_delimiter_and_utf8_parity(conn)
+        and probe_dirty_bronze_canonicalization_parity(conn)
+    )
     summary.empirical_smells = detect_batch3_churn(
         conn, ir, bundle, summary.pii_columns, policy=policy
     )

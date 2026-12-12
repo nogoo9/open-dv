@@ -237,6 +237,10 @@ class CachedTableSample(StrictModel):
             "Bounded uint64 target key digests keyed by pk_ord-ordered comma-joined column names."
         ),
     )
+    capped_digest_keys: list[str] = Field(
+        default_factory=list,
+        description="Comma-joined key specs whose target_key_digests hit the 10,000-key ceiling.",
+    )
 
 
 class ProvingSampleCacheFile(StrictModel):

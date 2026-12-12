@@ -6,6 +6,7 @@ Strictly Layer 2a: imports only opendv.models, duckdb, ddl_builders, stdlib.
 from __future__ import annotations
 
 import hashlib
+import itertools
 import re
 from collections.abc import Mapping, Sequence
 from datetime import UTC, date, datetime, timedelta
@@ -51,12 +52,19 @@ _EXCLUDED_TEMP = frozenset(
     }
 )
 _BITEMP_RANK = {
-    "updated_at": 0,
-    "modified_at": 1,
-    "changed_at": 2,
-    "applied_dts": 3,
-    "effective_from": 4,
-    "valid_from": 5,
+    "applied_dts": 0,
+    "effective_from": 1,
+    "effective_dts": 2,
+    "effective_date": 3,
+    "valid_from": 4,
+    "valid_from_dts": 5,
+    "as_of_date": 6,
+    "as_of_dts": 7,
+    "business_date": 8,
+    "observation_date": 9,
+    "changed_at": 10,
+    "modified_at": 11,
+    "updated_at": 12,
 }
 _SKIP_CDK_TYPES = ("DATE32", "TIMESTAMP_UTC_US", "FIXED_BINARY_32", "BOOLEAN", "JSON_DOCUMENT")
 
@@ -66,16 +74,28 @@ def _scalar_count(conn: duckdb.DuckDBPyConnection, sql: str) -> int:
     return int(row[0]) if row else 0
 
 
+def _is_unique_with_cols(
+    conn: duckdb.DuckDBPyConnection,
+    table_sql: str,
+    cols: Sequence[str],
+    grp_sql: str,
+    agg_expr: str,
+) -> bool:
+    for col in cols:
+        if _scalar_count(conn, f"SELECT COUNT({col}) FROM {table_sql}") == 0:
+            return False
+    cols_sql = ", ".join(cols)
+    q = (
+        f"SELECT COUNT(*) FROM (SELECT 1 FROM {table_sql} "
+        f"GROUP BY {grp_sql}, {cols_sql} HAVING {agg_expr} > 1)"
+    )
+    return _scalar_count(conn, q) == 0
+
+
 def _is_unique_with_col(
     conn: duckdb.DuckDBPyConnection, table_sql: str, col: str, grp_sql: str, agg_expr: str
 ) -> bool:
-    if _scalar_count(conn, f"SELECT COUNT({col}) FROM {table_sql}") == 0:
-        return False
-    q = (
-        f"SELECT COUNT(*) FROM (SELECT 1 FROM {table_sql} "
-        f"GROUP BY {grp_sql}, {col} HAVING {agg_expr} > 1)"
-    )
-    return _scalar_count(conn, q) == 0
+    return _is_unique_with_cols(conn, table_sql, [col], grp_sql, agg_expr)
 
 
 def probe_bitemporal_applied_dts(
@@ -169,8 +189,8 @@ def find_candidate_cdk(
     stg_ctx: tuple[str, str, str, str],
     dup_flags: tuple[bool, bool],
     col_profs: Mapping[str, ColumnProfile],
-) -> str | None:
-    """Find a non-temporal, non-surrogate column restoring Satellite uniqueness."""
+) -> list[str] | None:
+    """Find 1..3 non-temporal, non-surrogate columns restoring Satellite uniqueness."""
     stg_f, stg_g, stg_w, hd_c = stg_ctx
     sat_dup, stg_dup = dup_flags
     sat_sb = (
@@ -190,6 +210,7 @@ def find_candidate_cdk(
         {sat.applied_dts_col} if sat.applied_dts_col else set()
     )
     sat_cols = {c.name for c in sat.columns}
+    eligible: list[tuple[str, str]] = []
     for a in sat.attributes:
         if (
             a.name in sys_cols
@@ -200,22 +221,35 @@ def find_candidate_cdk(
             or ((cp := col_profs.get(a.name)) is not None and cp.surrogate_score >= 0.75)
         ):
             continue
-        if stg_dup and stg is not None:
-            sc = a.name if a.name in stg_names else cmaps.get(a.name, a.name)
-            if (sc not in stg_names and sc not in cmaps.values()) or not _is_unique_with_col(
-                conn,
-                f"{stg_f} AS src WHERE {stg_w}",
-                f"src.{_qi(sc)}",
-                stg_g,
-                f"COUNT(DISTINCT src.{_qi(hd_c)})",
-            ):
-                continue
-        if sat_dup and (
-            a.name not in sat_cols
-            or not _is_unique_with_col(conn, sf, _qi(a.name), g_cols, "COUNT(*)")
-        ):
+        sc = a.name if a.name in stg_names else cmaps.get(a.name, a.name)
+        if stg_dup and stg is not None and sc not in stg_names and sc not in cmaps.values():
             continue
-        return a.name
+        if sat_dup and a.name not in sat_cols:
+            continue
+        eligible.append((a.name, sc))
+        if len(eligible) >= 12:
+            break
+
+    for k in (1, 2, 3):
+        if k > len(eligible):
+            break
+        for combo in itertools.combinations(eligible, k):
+            attr_names = [name for name, _ in combo]
+            if stg_dup and stg is not None:
+                stg_cols = [f"src.{_qi(sc)}" for _, sc in combo]
+                if not _is_unique_with_cols(
+                    conn,
+                    f"{stg_f} AS src WHERE {stg_w}",
+                    stg_cols,
+                    stg_g,
+                    f"COUNT(DISTINCT src.{_qi(hd_c)})",
+                ):
+                    continue
+            if sat_dup:
+                sat_c = [_qi(name) for name in attr_names]
+                if not _is_unique_with_cols(conn, sf, sat_c, g_cols, "COUNT(*)"):
+                    continue
+            return attr_names
     return None
 
 
@@ -364,9 +398,10 @@ def suggest_sat_004_remediation(
                 "candidate_applied_dts_col": col,
                 "remediation_hint": hint.suggested_fix,
             }
-    cdk = find_candidate_cdk(conn, sat, sf, g_cols, stg, stg_ctx, dup_flags, col_profs)
-    if cdk is not None:
+    cdk_cols = find_candidate_cdk(conn, sat, sf, g_cols, stg, stg_ctx, dup_flags, col_profs)
+    if cdk_cols is not None:
         p_hk = sat.columns[0].name
+        cols_repr = "[" + ", ".join(f"'{c}'" for c in cdk_cols) + "]"
         hint = RemediationHint(
             gate="V6",
             rule_id="DV-DYN-004",
@@ -374,13 +409,13 @@ def suggest_sat_004_remediation(
             waivable=False,
             suggested_fix=(
                 f"Promote {sat.sat_name} to sat_kind='MAS' with "
-                f"child_dependent_keys=['{cdk}'] (restores uniqueness per {p_hk})."
+                f"child_dependent_keys={cols_repr} (restores uniqueness per {p_hk})."
             ),
         )
         return hint.suggested_fix, {
             "rule_id": "DV-DYN-004",
             "entity_name": sat.sat_name,
-            "candidate_cdk": cdk,
+            "candidate_cdk": ",".join(cdk_cols),
             "remediation_hint": hint.suggested_fix,
         }
     return None, None

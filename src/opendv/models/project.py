@@ -16,6 +16,7 @@ from opendv.models.diagnostics import (
     StrictModel,
 )
 from opendv.models.enrichment import ContradictionProvenance, EnrichmentRiskTier
+from opendv.models.evolution_lock import EvolutionLockSpec
 from opendv.models.modeling_preferences import ModelingPreferences
 from opendv.models.ontology import ConceptTableBinding, ExternalMapping
 from opendv.models.ontology_deltas import OntologyDelta
@@ -322,19 +323,6 @@ class RevisionMetadata(StrictModel):
     base_revision_id: str | None = None
     is_waiver_signed: bool = False
     waiver_rationale: str | None = None
-
-
-class EvolutionLockSpec(StrictModel):
-    """Sealed wave lock preventing destructive changes to deployed Hub BKs/Links/Sats."""
-
-    wave_number: int = Field(ge=1)
-    locked_hub_bks: dict[str, list[str]] = Field(default_factory=dict)
-    locked_links: dict[str, list[str]] = Field(default_factory=dict)
-    locked_source_columns: dict[str, list[str]] = Field(default_factory=dict)
-    locked_sat_hash_diffs: dict[str, list[str]] = Field(default_factory=dict)
-    physical_aliases: dict[str, str] = Field(default_factory=dict)
-    iceberg_high_water_marks: dict[str, int] = Field(default_factory=dict)
-    sat_epochs: dict[str, int] = Field(default_factory=dict)
 
 
 class HorizonAssumptionSpec(StrictModel):

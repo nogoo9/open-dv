@@ -98,6 +98,9 @@ class DuckDbProverAdapter(IRRuntimeProver):
         source_rows_by_table: Mapping[str, Sequence[Mapping[str, Any]]] | None = None,
         table_sample_flags: Mapping[str, bool] | None = None,
         real_row_proving: bool = True,
+        target_key_digests_by_table: Mapping[str, Mapping[str, Sequence[int]]] | None = None,
+        capped_digest_keys_by_table: Mapping[str, Sequence[str]] | None = None,
+        proving_salt: bytes | str | None = None,
     ) -> IRProverReport:
         """Execute Alg A.6 AST checks + isolated Pass-1 schema_proof + Pass-2 real_data_proof."""
         bundle = self._compiler.compile(certified_ir)
@@ -170,6 +173,9 @@ class DuckDbProverAdapter(IRRuntimeProver):
                     bundle,
                     source_rows_by_table=source_rows_by_table,
                     table_sample_flags=table_sample_flags,
+                    target_key_digests_by_table=target_key_digests_by_table,
+                    capped_digest_keys_by_table=capped_digest_keys_by_table,
+                    proving_salt=proving_salt,
                 )
             except duckdb.Error as exc:
                 scrubbed = scrub_prover_exception(str(exc))

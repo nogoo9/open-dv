@@ -47,6 +47,20 @@ from opendv.verifier._l1_zone_builders import (
 )
 
 
+def _collect_locked_entity_names(locks: EvolutionLockSpec | None) -> list[str]:
+    """Return sorted locked Hub, Link, and Satellite names across legacy and v2.1 lock specs."""
+    if locks is None:
+        return []
+    return sorted(
+        set(locks.locked_hub_bks.keys())
+        | set(locks.locked_links.keys())
+        | set(locks.locked_sat_hash_diffs.keys())
+        | set(locks.locked_hub_specs.keys())
+        | set(locks.locked_link_specs.keys())
+        | set(locks.locked_sat_specs.keys())
+    )
+
+
 def promote_draft_to_certified(
     draft: DraftVaultIR,
     *,
@@ -464,15 +478,7 @@ def promote_draft_to_certified(
             if locks and locks.wave_number < draft.wave_number
             else draft.wave_number - 1
         )
-        locked_ents = (
-            sorted(
-                set(locks.locked_hub_bks.keys())
-                | set(locks.locked_links.keys())
-                | set(locks.locked_sat_hash_diffs.keys())
-            )
-            if locks
-            else []
-        )
+        locked_ents = _collect_locked_entity_names(locks)
         ext_names = [cs.sat_name for cs in sats_cert if cs.extends_sat_name is not None]
         added_ents = [
             *(ch.hub_name for ch in hubs_cert if ch.hub_name not in locked_ents),

@@ -12,7 +12,13 @@ from sqlglot import exp
 
 from opendv.models.project import DbtSqlDialect
 from opendv.models.vault_ir import ArrayType, DecimalType, MapType, PortableLogicalType
-from opendv.models.vault_ir_certified import CertifiedSatelliteSpec, SeedRecordsSpec
+from opendv.models.vault_ir_certified import (
+    CertifiedHubSpec,
+    CertifiedLinkSpec,
+    CertifiedSatelliteSpec,
+    RefTableSpec,
+    SeedRecordsSpec,
+)
 from opendv.storage.dialects import SqlDialectProfile, lower_logical_type
 from opendv.storage.sql_compiler._ddl_common import qualify_name, quote_cols, quote_ident
 from opendv.storage.sql_compiler.dialect_hashing import zero_key_hex_sql
@@ -278,8 +284,123 @@ def build_sat_ghost_dml(
     return assert_clean_dml(sql, dialect)
 
 
+def build_ref_seed_dml(
+    ref: RefTableSpec,
+    profile: SqlDialectProfile,
+    aliases: Mapping[str, str],
+) -> list[str]:
+    """Emit idempotent reference code inserts into Z0 ref_*."""
+    if not ref.codes:
+        return []
+    dialect = profile.sqlglot_dialect or "duckdb"
+    ref_full = qualify_name("Z0", ref.ref_name, aliases, dialect)
+    q_code, q_lbl = quote_ident(ref.code_col, dialect), quote_ident(ref.label_col, dialect)
+    rows_sql = "\nUNION ALL\n".join(
+        f"SELECT '{code.replace(chr(39), chr(39) * 2)}' AS {q_code}, "
+        f"'{label.replace(chr(39), chr(39) * 2)}' AS {q_lbl}"
+        for code, label in sorted(ref.codes.items())
+    )
+    return [
+        idempotent_insert_from_select(
+            ref_full, [ref.code_col, ref.label_col], [ref.code_col], rows_sql, profile
+        )
+    ]
+
+
+def build_hub_seed_dml(
+    hub: CertifiedHubSpec,
+    seed: SeedRecordsSpec,
+    profile: SqlDialectProfile,
+    aliases: Mapping[str, str],
+) -> list[str]:
+    """Emit -1 (0x00..00) and -2 (0xff..ff) Zero-Key seed records for a Hub."""
+    dialect = profile.sqlglot_dialect or "duckdb"
+    hub_full = qualify_name(hub.zone_id, hub.hub_name, aliases, dialect)
+    hk_col = hub.columns[0].name
+    cols = [c.name for c in hub.columns]
+    ghost_ts = ts_literal_sql(seed.ghost_load_dts, profile.target_id, dialect)
+
+    stmts: list[str] = []
+    for is_err, label, num_val in (
+        (False, seed.default_string, seed.default_num),
+        (True, "ERROR", -2),
+    ):
+        z_hk = zero_key_hex_sql(dialect, is_error=is_err)
+        vals: list[str] = []
+        for c in hub.columns:
+            qc = quote_ident(c.name, dialect)
+            if c.name == hk_col:
+                vals.append(f"{z_hk} AS {qc}")
+            elif c.name == "bkcc":
+                vals.append(f"'GLOBAL' AS {qc}")
+            elif c.name == "load_dts":
+                vals.append(f"{ghost_ts} AS {qc}")
+            elif c.name == "rec_src":
+                vals.append(f"'{seed.ghost_rec_src}' AS {qc}")
+            elif c.logical_type in ("INT32", "INT64") or isinstance(c.logical_type, DecimalType):
+                dt = lower_logical_type(c.logical_type, profile.target_id)
+                vals.append(f"CAST({num_val} AS {dt}) AS {qc}")
+            elif c.logical_type == "UTF8_STRING":
+                vals.append(f"'{label}' AS {qc}")
+            else:
+                g = ghost_col_default_sql(
+                    c.name, c.logical_type, c.nullable, seed, profile.target_id, dialect
+                )
+                vals.append(f"{g} AS {qc}")
+        stmts.append(
+            idempotent_insert_from_select(
+                hub_full, cols, [hk_col], f"SELECT {', '.join(vals)}", profile
+            )
+        )
+    return stmts
+
+
+def build_link_seed_dml(
+    lnk: CertifiedLinkSpec,
+    seed: SeedRecordsSpec,
+    profile: SqlDialectProfile,
+    aliases: Mapping[str, str],
+) -> list[str]:
+    """Emit -1 (0x00..00) and -2 (0xff..ff) Zero-Key seed records for a Link."""
+    dialect = profile.sqlglot_dialect or "duckdb"
+    lnk_full = qualify_name(lnk.zone_id, lnk.link_name, aliases, dialect)
+    hk_col = lnk.columns[0].name
+    fk_cols = {p.fk_col_name for p in lnk.participants}
+    cols = [c.name for c in lnk.columns]
+    ghost_ts = ts_literal_sql(seed.ghost_load_dts, profile.target_id, dialect)
+
+    stmts: list[str] = []
+    for is_err, label in ((False, seed.default_string), (True, "ERROR")):
+        z_hk = zero_key_hex_sql(dialect, is_error=is_err)
+        vals: list[str] = []
+        for c in lnk.columns:
+            qc = quote_ident(c.name, dialect)
+            if c.name == hk_col or c.name in fk_cols:
+                vals.append(f"{z_hk} AS {qc}")
+            elif c.name == "load_dts":
+                vals.append(f"{ghost_ts} AS {qc}")
+            elif c.name == "rec_src":
+                vals.append(f"'{seed.ghost_rec_src}' AS {qc}")
+            elif c.logical_type == "UTF8_STRING":
+                vals.append(f"'{label}' AS {qc}")
+            else:
+                g = ghost_col_default_sql(
+                    c.name, c.logical_type, c.nullable, seed, profile.target_id, dialect
+                )
+                vals.append(f"{g} AS {qc}")
+        stmts.append(
+            idempotent_insert_from_select(
+                lnk_full, cols, [hk_col], f"SELECT {', '.join(vals)}", profile
+            )
+        )
+    return stmts
+
+
 __all__ = [
     "assert_clean_dml",
+    "build_hub_seed_dml",
+    "build_link_seed_dml",
+    "build_ref_seed_dml",
     "build_sat_ghost_dml",
     "ghost_col_default_sql",
     "idempotent_insert_from_select",

@@ -355,22 +355,26 @@ def run_all_dyn_invariants(
 
             if sat_obj.is_bitemporal and sat_obj.applied_dts_col:
                 q_app = _qi(sat_obj.applied_dts_col)
-                s_app_cmp = (
-                    f"CAST(s2.{q_app} AS TIMESTAMPTZ)" if app_ltype == "DATE32" else f"s2.{q_app}"
+                cast_fn = (
+                    "CAST"
+                    if app_ltype == "DATE32"
+                    else ("TRY_CAST" if app_ltype == "UTF8_STRING" else None)
                 )
-                s3_app_cmp = (
-                    f"CAST(s3.{q_app} AS TIMESTAMPTZ)" if app_ltype == "DATE32" else f"s3.{q_app}"
-                )
+                s_app_cmp = f"{cast_fn}(s.{q_app} AS TIMESTAMPTZ)" if cast_fn else f"s.{q_app}"
+                s2_app_cmp = f"{cast_fn}(s2.{q_app} AS TIMESTAMPTZ)" if cast_fn else f"s2.{q_app}"
+                s3_app_cmp = f"{cast_fn}(s3.{q_app} AS TIMESTAMPTZ)" if cast_fn else f"s3.{q_app}"
                 bad_bitemp = query_counterexamples(
                     conn,
                     f"SELECT p.{q_prhk} AS pit_hk, p.snapshot_dts FROM {pf} AS p "
-                    f"INNER JOIN {sf} AS s ON s.{q_sphk} = p.{q_hkc} AND s.load_dts = p.{q_ldc}"
+                    f"LEFT JOIN {sf} AS s ON s.{q_sphk} = p.{q_hkc} AND s.load_dts = p.{q_ldc}"
                     f"{app_join} "
-                    f"WHERE p.{q_hkc} <> {zero_00} "
-                    f"AND EXISTS (SELECT 1 FROM {sf} AS s2 "
-                    f"WHERE s2.{q_sphk} = p.{q_prhk} AND {s_app_cmp} <= p.snapshot_dts) "
-                    f"AND s.{q_app} <> (SELECT MAX(s3.{q_app}) FROM {sf} AS s3 "
-                    f"WHERE s3.{q_sphk} = p.{q_prhk} AND {s3_app_cmp} <= p.snapshot_dts)",
+                    f"WHERE (p.{q_hkc} = {zero_00} AND EXISTS (SELECT 1 FROM {sf} AS s2 "
+                    f"WHERE s2.{q_sphk} = p.{q_prhk} AND {s2_app_cmp} <= p.snapshot_dts)) "
+                    f"OR (p.{q_hkc} <> {zero_00} AND (s.{q_sphk} IS NULL "
+                    f"OR {s_app_cmp} > p.snapshot_dts OR EXISTS (SELECT 1 FROM {sf} AS s3 "
+                    f"WHERE s3.{q_sphk} = p.{q_prhk} AND {s3_app_cmp} <= p.snapshot_dts "
+                    f"AND ({s3_app_cmp} > {s_app_cmp} "
+                    f"OR ({s3_app_cmp} = {s_app_cmp} AND s3.load_dts > s.load_dts)))))",
                     pii_cols,
                 )
                 if bad_bitemp:

@@ -352,6 +352,7 @@ def profile_source_with_metadata(
             rows_by_table={},
             sample_flags={},
             table_target_key_digests={},
+            table_capped_digest_keys={},
             catalog_description_bundle=cat_bundle_off,
             sidecar_report=sc_rep_off,
             containment_diagnostics=None,
@@ -410,6 +411,7 @@ def profile_source_with_metadata(
         tables=clustered_tables,
     )
 
+    capped_digest_keys: dict[str, list[str]] = {}
     target_digests, capped_table_ids = collect_local_target_key_digests(
         kind,
         uri_or_path,
@@ -418,6 +420,7 @@ def profile_source_with_metadata(
         effective_salt=effective_salt,
         timeout_seconds=profile_timeout_seconds,
         run_with_timeout_fn=_run_with_timeout,
+        capped_keys_out=capped_digest_keys,
     )
 
     containment_diag = None
@@ -445,6 +448,7 @@ def profile_source_with_metadata(
         rows_by_table=rows_by_table,
         sample_flags=sample_flags,
         table_target_key_digests=target_digests,
+        table_capped_digest_keys=capped_digest_keys,
         catalog_description_bundle=cat_bundle,
         sidecar_report=sidecar_report,
         containment_diagnostics=containment_diag,

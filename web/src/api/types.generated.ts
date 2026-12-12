@@ -4468,6 +4468,14 @@ export interface components {
             locked_hub_bks?: {
                 [key: string]: string[];
             };
+            /** Locked Hub Specs */
+            locked_hub_specs?: {
+                [key: string]: components["schemas"]["LockedHubGrainSpec"];
+            };
+            /** Locked Link Specs */
+            locked_link_specs?: {
+                [key: string]: components["schemas"]["LockedLinkGrainSpec"];
+            };
             /** Locked Links */
             locked_links?: {
                 [key: string]: string[];
@@ -4475,6 +4483,16 @@ export interface components {
             /** Locked Sat Hash Diffs */
             locked_sat_hash_diffs?: {
                 [key: string]: string[];
+            };
+            /** Locked Sat Specs */
+            locked_sat_specs?: {
+                [key: string]: components["schemas"]["LockedSatelliteSpec"];
+            };
+            /** Locked Source Column Types */
+            locked_source_column_types?: {
+                [key: string]: {
+                    [key: string]: ("FIXED_BINARY_32" | "UTF8_STRING" | "INT32" | "INT64" | "DATE32" | "TIMESTAMP_UTC_US" | "BOOLEAN" | "JSON_DOCUMENT") | components["schemas"]["DecimalType"] | components["schemas"]["ArrayType-Output"] | components["schemas"]["MapType-Output"];
+                };
             };
             /** Locked Source Columns */
             locked_source_columns?: {
@@ -5704,6 +5722,137 @@ export interface components {
             require_review_status?: "APPROVED" | null;
             /** Source Table Id */
             source_table_id: string;
+        };
+        /**
+         * LockedHubGrainSpec
+         * @description Sealed physical and per-binding Business Key grain, KeyTier, BKCC, and type contract.
+         */
+        LockedHubGrainSpec: {
+            /** Binding Bk Tuples */
+            binding_bk_tuples?: {
+                [key: string]: string[];
+            };
+            /** Binding Key Tiers */
+            binding_key_tiers?: {
+                [key: string]: "TIER_1_GLOBAL_STANDARD" | "TIER_2_ENTERPRISE_SOR" | "TIER_3_LOCAL_SCOPED";
+            };
+            /** Bk Types */
+            bk_types?: {
+                [key: string]: ("FIXED_BINARY_32" | "UTF8_STRING" | "INT32" | "INT64" | "DATE32" | "TIMESTAMP_UTC_US" | "BOOLEAN" | "JSON_DOCUMENT") | components["schemas"]["DecimalType"] | components["schemas"]["ArrayType-Output"] | components["schemas"]["MapType-Output"];
+            };
+            /** Bkcc Cols */
+            bkcc_cols?: {
+                [key: string]: string | null;
+            };
+            /** Bkcc Literals */
+            bkcc_literals?: {
+                [key: string]: string | null;
+            };
+            /**
+             * Canonical Bk Tuple
+             * @default []
+             */
+            canonical_bk_tuple: string[];
+            /**
+             * Key Tier
+             * @enum {string}
+             */
+            key_tier: "TIER_1_GLOBAL_STANDARD" | "TIER_2_ENTERPRISE_SOR" | "TIER_3_LOCAL_SCOPED";
+        };
+        /**
+         * LockedLinkGrainSpec
+         * @description Sealed Link kind, ordered role participants, degenerate keys, and driving Hub.
+         */
+        LockedLinkGrainSpec: {
+            /**
+             * Degenerate Keys
+             * @default []
+             */
+            degenerate_keys: string[];
+            /** Driving Hub */
+            driving_hub?: string | null;
+            /**
+             * Link Kind
+             * @enum {string}
+             */
+            link_kind: "STANDARD" | "TRANSACTIONAL" | "SAME_AS" | "HIERARCHICAL" | "UNSTRUCTURED_EXTRACTION_LINK";
+            /**
+             * Participants
+             * @default []
+             */
+            participants: components["schemas"]["LockedLinkParticipantSpec"][];
+        };
+        /**
+         * LockedLinkParticipantSpec
+         * @description Ordered Hub role participant contract inside a sealed Link (preserving self-links).
+         */
+        LockedLinkParticipantSpec: {
+            /** Bkcc Col */
+            bkcc_col?: string | null;
+            /** Bkcc Literal */
+            bkcc_literal?: string | null;
+            /** Fk Col Name */
+            fk_col_name: string;
+            /** Hub Name */
+            hub_name: string;
+            /** Is Nullable */
+            is_nullable?: boolean | null;
+            /** Key Tier */
+            key_tier?: ("TIER_1_GLOBAL_STANDARD" | "TIER_2_ENTERPRISE_SOR" | "TIER_3_LOCAL_SCOPED") | null;
+            /** Role Name */
+            role_name: string;
+            /**
+             * Source Col Names
+             * @default []
+             */
+            source_col_names: string[];
+        };
+        /**
+         * LockedSatelliteSpec
+         * @description Sealed Satellite structural, temporal, hash-diff, and attribute type/nullability lock.
+         */
+        LockedSatelliteSpec: {
+            /** Applied Dts Col */
+            applied_dts_col?: string | null;
+            /** Attr Nullability */
+            attr_nullability?: {
+                [key: string]: boolean;
+            };
+            /** Attr Types */
+            attr_types?: {
+                [key: string]: ("FIXED_BINARY_32" | "UTF8_STRING" | "INT32" | "INT64" | "DATE32" | "TIMESTAMP_UTC_US" | "BOOLEAN" | "JSON_DOCUMENT") | components["schemas"]["DecimalType"] | components["schemas"]["ArrayType-Output"] | components["schemas"]["MapType-Output"];
+            };
+            /**
+             * Child Dependent Keys
+             * @default []
+             */
+            child_dependent_keys: string[];
+            /** Companion Epoch */
+            companion_epoch?: number | null;
+            /**
+             * Driving Keys
+             * @default []
+             */
+            driving_keys: string[];
+            /** Extends Sat Name */
+            extends_sat_name?: string | null;
+            /**
+             * Hash Diff Cols
+             * @default []
+             */
+            hash_diff_cols: string[];
+            /**
+             * Is Bitemporal
+             * @default false
+             */
+            is_bitemporal: boolean;
+            /** Parent Name */
+            parent_name: string;
+            /**
+             * Sat Kind
+             * @enum {string}
+             */
+            sat_kind: "STANDARD" | "MAS" | "ESAT" | "PII" | "AI_PROVENANCE_SATELLITE" | "EXT";
         };
         /**
          * MapType

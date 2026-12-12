@@ -91,9 +91,10 @@ def save_proving_sample_cache(
     salt_hex: str,
     salt_digest: str,
     target_key_digests_by_table: Mapping[str, Mapping[str, Sequence[int]]] | None = None,
+    capped_digest_keys_by_table: Mapping[str, Sequence[str]] | None = None,
 ) -> Path | None:
     """Tokenize rows via HMAC salt and persist proving_samples/<source_id>.json safely."""
-    if not rows_by_table and not target_key_digests_by_table:
+    if not rows_by_table and not target_key_digests_by_table and not capped_digest_keys_by_table:
         return None
 
     tokenized_by_table: dict[str, list[dict[str, Any]]] = {}
@@ -119,6 +120,7 @@ def save_proving_sample_cache(
         salt_digest=salt_digest,
         cached_sample_rows_limit=proving_sample_rows,
         target_key_digests_by_table=target_key_digests_by_table,
+        capped_digest_keys_by_table=capped_digest_keys_by_table,
     )
     pdir = proving_samples_dir(store, project_id)
     cache_path = proving_sample_path(store, project_id, source_id)
@@ -154,6 +156,7 @@ def load_cached_proving_samples_with_digests(
     *,
     proving_sample_rows: int,
     real_row_proving: bool,
+    capped_keys_out: dict[str, list[str]] | None = None,
 ) -> tuple[
     dict[str, list[dict[str, Any]]],
     dict[str, bool],
@@ -213,6 +216,8 @@ def load_cached_proving_samples_with_digests(
                 digests_by_table[tbl.table_id] = {
                     k: list(v) for k, v in cached_tbl.target_key_digests.items()
                 }
+            if capped_keys_out is not None and cached_tbl.capped_digest_keys:
+                capped_keys_out[tbl.table_id] = list(cached_tbl.capped_digest_keys)
 
     return rows_by_table, sample_flags, digests_by_table
 
@@ -225,6 +230,7 @@ def load_cached_proving_samples(
     *,
     proving_sample_rows: int,
     real_row_proving: bool,
+    capped_keys_out: dict[str, list[str]] | None = None,
 ) -> tuple[dict[str, list[dict[str, Any]]], dict[str, bool]]:
     """Load cached proving samples, auto-invalidating mismatched fingerprints or salt digests."""
     rows_by_table, sample_flags, _ = load_cached_proving_samples_with_digests(
@@ -234,6 +240,7 @@ def load_cached_proving_samples(
         profiles,
         proving_sample_rows=proving_sample_rows,
         real_row_proving=real_row_proving,
+        capped_keys_out=capped_keys_out,
     )
     return rows_by_table, sample_flags
 
@@ -252,6 +259,7 @@ class ProvingSampleBatch:
     salt_hex: str
     salt_digest: str
     table_target_key_digests: dict[str, dict[str, list[int]]] = field(default_factory=dict)
+    table_capped_digest_keys: dict[str, list[str]] = field(default_factory=dict)
     catalog_description_bundle: CatalogDescriptionBundle | None = None
     sidecar_report: SidecarMatchReport | None = None
     containment_diagnostics: ContainmentDiagnostics | None = None
@@ -331,6 +339,7 @@ def profile_structured_with_proving(
         salt_hex=salt_hex,
         salt_digest=salt_digest,
         table_target_key_digests=meta_res.table_target_key_digests,
+        table_capped_digest_keys=meta_res.table_capped_digest_keys,
         catalog_description_bundle=meta_res.catalog_description_bundle,
         sidecar_report=meta_res.sidecar_report,
         containment_diagnostics=meta_res.containment_diagnostics,
@@ -342,7 +351,11 @@ def sync_proving_sample_cache(
     batch: ProvingSampleBatch,
 ) -> None:
     """Persist proving sample cache when rows exist, or clear stale cache if empty."""
-    if batch.rows_by_table or batch.table_target_key_digests:
+    if (
+        batch.rows_by_table
+        or batch.table_target_key_digests
+        or batch.table_capped_digest_keys
+    ):
         save_proving_sample_cache(
             store,
             project_id=batch.project_id,
@@ -355,6 +368,7 @@ def sync_proving_sample_cache(
             salt_hex=batch.salt_hex,
             salt_digest=batch.salt_digest,
             target_key_digests_by_table=batch.table_target_key_digests or None,
+            capped_digest_keys_by_table=batch.table_capped_digest_keys or None,
         )
     else:
         delete_proving_sample_cache(store, batch.project_id, batch.source_id)

@@ -10,13 +10,33 @@ Zero duckdb, sqlglot, or opendv.sources imports.
 from __future__ import annotations
 
 import re
+from collections.abc import Mapping
 
 from opendv.models.diagnostics import VerifierDiagnostic
+from opendv.models.evolution_lock import (
+    EvolutionLockSpec,
+    LockedHubGrainSpec,
+    LockedLinkGrainSpec,
+    LockedSatelliteSpec,
+)
 from opendv.models.policy import CEGAR_POLICY_SPECS, CegarPolicy
-from opendv.models.project import EvolutionLockSpec
-from opendv.models.vault_ir import DraftField
-from opendv.models.vault_ir_certified import CertifiedVaultIR, IRField
+from opendv.models.vault_ir_certified import (
+    CertifiedHubSpec,
+    CertifiedLinkSpec,
+    CertifiedSatelliteSpec,
+    CertifiedVaultIR,
+    StagingViewSpec,
+)
 from opendv.verifier._l1_drift_and_bucket_a import is_lossless_type_widening
+from opendv.verifier._v5_lock_specs import (
+    collect_hub_grain_violations,
+    collect_hwm_violations,
+    collect_link_grain_violations,
+    collect_staging_bk_soft_null_msgs,
+    extract_locked_hub_grain,
+    extract_locked_link_grain,
+    extract_locked_sat_spec,
+)
 
 _FORBIDDEN_Z1_EXPR_RE = re.compile(
     r"(?i)(?:\bJOIN\b|\bGROUP\s+BY\b|\bHAVING\b|\bWHERE\b|\bCASE\b[\s\S]*?\bWHEN\b|\bUNION\b)"
@@ -38,6 +58,257 @@ def _diag(
         waivable=False,
         message=message,
     )
+
+
+def _blk(
+    diags: list[VerifierDiagnostic],
+    rule_id: str,
+    entity_name: str,
+    message: str,
+) -> None:
+    diags.append(_diag(rule_id, "BLOCKER", entity_name, message))
+
+
+def _verify_hub_locks(
+    locks: EvolutionLockSpec,
+    *,
+    hubs_by_name: Mapping[str, CertifiedHubSpec],
+    prior_hubs: Mapping[str, CertifiedHubSpec],
+    prior_ir: CertifiedVaultIR | None,
+    stg_by_table: Mapping[str, StagingViewSpec],
+) -> list[VerifierDiagnostic]:
+    """Verify locked Hub existence, BK grain/order, KeyTier, BKCC, soft-nulls, and BK types."""
+    diags: list[VerifierDiagnostic] = []
+    for hub_name in dict.fromkeys([*locks.locked_hub_specs, *locks.locked_hub_bks]):
+        hub = hubs_by_name.get(hub_name)
+        if hub is None:
+            _blk(diags, "DV-EVO-002", hub_name, f"Locked Hub {hub_name} deleted.")
+            continue
+
+        h_spec: LockedHubGrainSpec | None = locks.locked_hub_specs.get(hub_name)
+        if h_spec is None and hub_name in prior_hubs:
+            h_spec = extract_locked_hub_grain(prior_hubs[hub_name], prior_ir)
+
+        if h_spec is None:
+            actual_bks = sorted({bk.col_name for bk in hub.business_keys})
+            expected_bks = sorted(set(locks.locked_hub_bks.get(hub_name, ())))
+            if expected_bks != actual_bks:
+                _blk(
+                    diags,
+                    "DV-EVO-003",
+                    hub_name,
+                    f"Locked Hub {hub_name} BKs mutated: {expected_bks} != {actual_bks}.",
+                )
+            for bk in hub.business_keys:
+                for msg in collect_staging_bk_soft_null_msgs(
+                    hub_name, bk.table_id, (bk.col_name,), stg_by_table,
+                    locks.locked_source_columns,
+                ):
+                    _blk(diags, "DV-EVO-003", hub_name, msg)
+            continue
+
+        for msg in collect_hub_grain_violations(
+            hub, h_spec, stg_by_table, locks.locked_source_columns
+        ):
+            _blk(diags, "DV-EVO-003", hub_name, msg)
+
+        for col in hub.columns:
+            if col.name in h_spec.bk_types:
+                old_bt = h_spec.bk_types[col.name]
+                if old_bt != col.logical_type and not is_lossless_type_widening(
+                    old_bt, col.logical_type
+                ):
+                    _blk(
+                        diags,
+                        "DV-EVO-007",
+                        hub_name,
+                        f"Locked Hub {hub_name} BK {col.name} narrowed type.",
+                    )
+    return diags
+
+
+def _verify_link_locks(
+    locks: EvolutionLockSpec,
+    *,
+    links_by_name: Mapping[str, CertifiedLinkSpec],
+    prior_links: Mapping[str, CertifiedLinkSpec],
+) -> list[VerifierDiagnostic]:
+    """Verify locked Link existence, grain/order/role/BKCC/nullability, and participant_specs."""
+    diags: list[VerifierDiagnostic] = []
+    for link_name in dict.fromkeys([*locks.locked_link_specs, *locks.locked_links]):
+        lnk = links_by_name.get(link_name)
+        if lnk is None:
+            _blk(diags, "DV-EVO-002", link_name, f"Locked Link {link_name} deleted.")
+            continue
+
+        l_spec: LockedLinkGrainSpec | None = locks.locked_link_specs.get(link_name)
+        if l_spec is None and link_name in prior_links:
+            l_spec = extract_locked_link_grain(prior_links[link_name])
+
+        if l_spec is None:
+            actual_hubs = sorted({p.hub_name for p in lnk.participants})
+            expected_hubs = sorted(set(locks.locked_links.get(link_name, ())))
+            if expected_hubs != actual_hubs:
+                _blk(
+                    diags,
+                    "DV-EVO-004",
+                    link_name,
+                    f"Locked Link {link_name} participants mutated: "
+                    f"{expected_hubs} != {actual_hubs}.",
+                )
+            continue
+
+        for msg in collect_link_grain_violations(lnk, l_spec):
+            _blk(diags, "DV-EVO-004", link_name, msg)
+    return diags
+
+
+def _locked_sat_names(
+    locks: EvolutionLockSpec,
+    *,
+    has_active_locks: bool,
+    prior_sats: Mapping[str, CertifiedSatelliteSpec],
+) -> dict[str, None]:
+    return dict.fromkeys(
+        [
+            *locks.locked_sat_specs,
+            *locks.locked_sat_hash_diffs,
+            *(prior_sats if (not locks.locked_sat_specs and has_active_locks) else ()),
+        ]
+    )
+
+
+def _check_sat_attr_evolution(
+    sat: CertifiedSatelliteSpec,
+    s_spec: LockedSatelliteSpec,
+) -> list[VerifierDiagnostic]:
+    diags: list[VerifierDiagnostic] = []
+    attr_names = {a.name for a in sat.attributes}
+    fields = [
+        *((a.name, a.logical_type, a.nullable) for a in sat.attributes),
+        *(
+            (c.name, c.logical_type, c.nullable)
+            for c in sat.columns
+            if c.name not in attr_names and c.name in s_spec.attr_types
+        ),
+    ]
+    for name, ltype, nullable in fields:
+        old_t = s_spec.attr_types.get(name)
+        if old_t is not None and old_t != ltype and not is_lossless_type_widening(old_t, ltype):
+            _blk(diags, "DV-EVO-007", sat.sat_name, f"{sat.sat_name}.{name} narrowed type.")
+        if s_spec.attr_nullability.get(name) is True and not nullable:
+            _blk(diags, "DV-EVO-008", sat.sat_name, f"{sat.sat_name}.{name} tightened nullable.")
+    return diags
+
+
+def _verify_sat_locks(
+    locks: EvolutionLockSpec,
+    *,
+    has_active_locks: bool,
+    sats_by_name: Mapping[str, CertifiedSatelliteSpec],
+    prior_sats: Mapping[str, CertifiedSatelliteSpec],
+) -> list[VerifierDiagnostic]:
+    """Verify locked Satellites (incl. ESAT) for deletion, grain, hash-diff, EXT, types, nulls."""
+    diags: list[VerifierDiagnostic] = []
+    for sat_name in _locked_sat_names(
+        locks, has_active_locks=has_active_locks, prior_sats=prior_sats
+    ):
+        sat = sats_by_name.get(sat_name)
+        if sat is None:
+            _blk(diags, "DV-EVO-002", sat_name, f"Locked Satellite {sat_name} deleted.")
+            continue
+
+        s_spec: LockedSatelliteSpec | None = locks.locked_sat_specs.get(sat_name)
+        if s_spec is None and sat_name in prior_sats:
+            s_spec = extract_locked_sat_spec(prior_sats[sat_name])
+
+        expected_cols = (
+            set(s_spec.hash_diff_cols)
+            if s_spec is not None
+            else set(locks.locked_sat_hash_diffs.get(sat_name, ()))
+        )
+        actual_cols = {a.name for a in sat.attributes}
+        missing = expected_cols - actual_cols
+        added_in_place = actual_cols - expected_cols
+        if missing:
+            _blk(diags, "DV-EVO-004", sat_name, f"Sat {sat_name} dropped {sorted(missing)}.")
+        if added_in_place:
+            _blk(
+                diags,
+                "DV-EVO-006",
+                sat_name,
+                f"Sat {sat_name} added {sorted(added_in_place)} in-place.",
+            )
+
+        if s_spec is None:
+            if (sat.sat_kind == "EXT" or sat.extends_sat_name is not None) and (
+                not sat.extends_sat_name or sat.companion_epoch is None
+            ):
+                _blk(diags, "DV-EVO-006", sat_name, f"EXT {sat_name} missing base/epoch.")
+            continue
+
+        if (
+            sat.sat_kind != s_spec.sat_kind
+            or sat.parent_name != s_spec.parent_name
+            or tuple(sat.driving_keys) != s_spec.driving_keys
+            or sat.is_bitemporal != s_spec.is_bitemporal
+            or sat.applied_dts_col != s_spec.applied_dts_col
+            or tuple(sat.child_dependent_keys) != s_spec.child_dependent_keys
+        ):
+            _blk(diags, "DV-EVO-004", sat_name, f"Sat {sat_name} structural/temporal mutated.")
+        if (s_spec.sat_kind == "EXT" or s_spec.extends_sat_name is not None) and (
+            sat.companion_epoch != s_spec.companion_epoch
+            or sat.extends_sat_name != s_spec.extends_sat_name
+        ):
+            _blk(diags, "DV-EVO-006", sat_name, f"Retained EXT {sat_name} mutated epoch/base.")
+        diags.extend(_check_sat_attr_evolution(sat, s_spec))
+    return diags
+
+
+def _verify_new_ext_satellite(
+    sat: CertifiedSatelliteSpec,
+    locks: EvolutionLockSpec,
+    *,
+    sats_by_name: Mapping[str, CertifiedSatelliteSpec],
+    prior_sats: Mapping[str, CertifiedSatelliteSpec],
+) -> list[VerifierDiagnostic]:
+    """Verify Wave-N+1 new companion EXT Satellite epoch monotonicity and MAS CDK inheritance."""
+    diags: list[VerifierDiagnostic] = []
+    if not sat.extends_sat_name or sat.companion_epoch is None:
+        _blk(diags, "DV-EVO-006", sat.sat_name, f"EXT {sat.sat_name} needs base and epoch.")
+    else:
+        prev_epoch = locks.sat_epochs.get(sat.extends_sat_name, 1)
+        if sat.companion_epoch <= prev_epoch:
+            _blk(
+                diags,
+                "DV-EVO-006",
+                sat.sat_name,
+                f"EXT {sat.sat_name} epoch={sat.companion_epoch} <= prior {prev_epoch}.",
+            )
+    if sat.extends_sat_name:
+        base_is_mas = False
+        base_cdks: tuple[str, ...] = ()
+        if sat.extends_sat_name in locks.locked_sat_specs:
+            base_spec = locks.locked_sat_specs[sat.extends_sat_name]
+            base_is_mas = base_spec.sat_kind == "MAS" or bool(base_spec.child_dependent_keys)
+            base_cdks = base_spec.child_dependent_keys
+        else:
+            base_sat = prior_sats.get(sat.extends_sat_name) or sats_by_name.get(
+                sat.extends_sat_name
+            )
+            if base_sat is not None:
+                base_is_mas = base_sat.sat_kind == "MAS" or bool(
+                    base_sat.child_dependent_keys
+                )
+                base_cdks = tuple(base_sat.child_dependent_keys)
+        if base_is_mas and tuple(sat.child_dependent_keys) != base_cdks:
+            _blk(
+                diags,
+                "DV-EVO-006",
+                sat.sat_name,
+                f"MAS EXT {sat.sat_name} mutated child_dependent_keys.",
+            )
+    return diags
 
 
 def verify_v5_evolution(
@@ -110,16 +381,19 @@ def verify_v5_evolution(
         return diags
 
     has_active_locks = bool(
-        locks.locked_hub_bks or locks.locked_links or locks.locked_sat_hash_diffs
+        locks.locked_hub_bks
+        or locks.locked_links
+        or locks.locked_sat_hash_diffs
+        or locks.locked_hub_specs
+        or locks.locked_link_specs
+        or locks.locked_sat_specs
     )
     if cold_start_requested and has_active_locks:
-        diags.append(
-            _diag(
-                "DV-EVO-002",
-                "BLOCKER",
-                "__cold_start__",
-                f"__cold_start__ forbidden while Wave {locks.wave_number} locks are active.",
-            )
+        _blk(
+            diags,
+            "DV-EVO-002",
+            "__cold_start__",
+            f"__cold_start__ forbidden while Wave {locks.wave_number} locks are active.",
         )
 
     if (
@@ -127,241 +401,69 @@ def verify_v5_evolution(
         or ir.seed_records.error_hk_hex != "f" * 64
         or ir.seed_records.ghost_load_dts != "1900-01-01T00:00:00Z"
     ):
-        diags.append(
-            _diag(
-                "DV-EVO-001",
-                "BLOCKER",
-                "seed_records",
-                "SeedRecordsSpec sentinel keys or ghost timestamp mutated across wave.",
-            )
+        _blk(
+            diags,
+            "DV-EVO-001",
+            "seed_records",
+            "SeedRecordsSpec sentinel keys or ghost timestamp mutated across wave.",
         )
 
     hubs_by_name = {h.hub_name: h for h in ir.hubs}
     links_by_name = {lnk.link_name: lnk for lnk in ir.links}
     sats_by_name = {s.sat_name: s for s in ir.satellites}
-
-    for hub_name, locked_bks in locks.locked_hub_bks.items():
-        hub = hubs_by_name.get(hub_name)
-        if hub is None:
-            diags.append(
-                _diag("DV-EVO-002", "BLOCKER", hub_name, f"Locked Hub {hub_name} deleted.")
-            )
-            continue
-        actual_bks = sorted({bk.col_name for bk in hub.business_keys})
-        if sorted(set(locked_bks)) != actual_bks:
-            diags.append(
-                _diag(
-                    "DV-EVO-003",
-                    "BLOCKER",
-                    hub_name,
-                    f"Locked Hub {hub_name} BKs mutated: "
-                    f"{sorted(set(locked_bks))} != {actual_bks}.",
-                )
-            )
-
-    for link_name, locked_hubs in locks.locked_links.items():
-        lnk = links_by_name.get(link_name)
-        if lnk is None:
-            diags.append(
-                _diag("DV-EVO-002", "BLOCKER", link_name, f"Locked Link {link_name} deleted.")
-            )
-            continue
-        actual_hubs = sorted({p.hub_name for p in lnk.participants})
-        if sorted(set(locked_hubs)) != actual_hubs:
-            diags.append(
-                _diag(
-                    "DV-EVO-003",
-                    "BLOCKER",
-                    link_name,
-                    f"Locked Link {link_name} participants mutated: "
-                    f"{sorted(set(locked_hubs))} != {actual_hubs}.",
-                )
-            )
-
-    for sat_name, locked_cols in locks.locked_sat_hash_diffs.items():
-        locked_sat = sats_by_name.get(sat_name)
-        if locked_sat is None:
-            diags.append(
-                _diag("DV-EVO-002", "BLOCKER", sat_name, f"Locked Satellite {sat_name} deleted.")
-            )
-            continue
-        actual_cols = sorted(a.name for a in locked_sat.attributes)
-        expected_cols = sorted(set(locked_cols))
-        missing = set(expected_cols) - set(actual_cols)
-        added_in_place = set(actual_cols) - set(expected_cols)
-        if missing:
-            diags.append(
-                _diag(
-                    "DV-EVO-004",
-                    "BLOCKER",
-                    sat_name,
-                    f"Locked Satellite {sat_name} dropped columns {sorted(missing)}.",
-                )
-            )
-        if added_in_place:
-            diags.append(
-                _diag(
-                    "DV-EVO-006",
-                    "BLOCKER",
-                    sat_name,
-                    f"Locked Satellite {sat_name} added {sorted(added_in_place)} in-place.",
-                )
-            )
-
+    stg_by_table = {stg.source_table_id: stg for stg in ir.staging_views}
+    prior_hubs = {h.hub_name: h for h in prior_ir.hubs} if prior_ir is not None else {}
+    prior_links = {lnk.link_name: lnk for lnk in prior_ir.links} if prior_ir is not None else {}
     prior_sats = {s.sat_name: s for s in prior_ir.satellites} if prior_ir is not None else {}
-    prior_ext_sats = {
-        s_name: ps
-        for s_name, ps in prior_sats.items()
-        if ps.sat_kind == "EXT" or ps.extends_sat_name is not None
-    }
+
+    diags.extend(
+        _verify_hub_locks(
+            locks,
+            hubs_by_name=hubs_by_name,
+            prior_hubs=prior_hubs,
+            prior_ir=prior_ir,
+            stg_by_table=stg_by_table,
+        )
+    )
+    diags.extend(
+        _verify_link_locks(locks, links_by_name=links_by_name, prior_links=prior_links)
+    )
+    diags.extend(
+        _verify_sat_locks(
+            locks,
+            has_active_locks=has_active_locks,
+            sats_by_name=sats_by_name,
+            prior_sats=prior_sats,
+        )
+    )
+
+    locked_sat_names = _locked_sat_names(
+        locks, has_active_locks=has_active_locks, prior_sats=prior_sats
+    )
     for sat in ir.satellites:
+        if sat.sat_name in locked_sat_names:
+            continue
         if sat.sat_kind == "EXT" or sat.extends_sat_name is not None:
-            if not sat.extends_sat_name or sat.companion_epoch is None:
-                diags.append(
-                    _diag(
-                        "DV-EVO-006",
-                        "BLOCKER",
-                        sat.sat_name,
-                        f"EXT Satellite {sat.sat_name} needs extends_sat_name and companion_epoch.",
-                    )
+            diags.extend(
+                _verify_new_ext_satellite(
+                    sat, locks, sats_by_name=sats_by_name, prior_sats=prior_sats
                 )
-            elif sat.sat_name in prior_ext_sats:
-                prior_ep = prior_ext_sats[sat.sat_name].companion_epoch
-                if sat.companion_epoch != prior_ep:
-                    diags.append(
-                        _diag(
-                            "DV-EVO-006",
-                            "BLOCKER",
-                            sat.sat_name,
-                            f"Retained EXT {sat.sat_name} mutated epoch {prior_ep} -> "
-                            f"{sat.companion_epoch}.",
-                        )
-                    )
-            elif prior_ir is None and sat.sat_name in locks.locked_sat_hash_diffs:
-                pass
-            else:
-                prev_epoch = locks.sat_epochs.get(sat.extends_sat_name, 1)
-                if sat.companion_epoch <= prev_epoch:
-                    diags.append(
-                        _diag(
-                            "DV-EVO-006",
-                            "BLOCKER",
-                            sat.sat_name,
-                            f"EXT {sat.sat_name} epoch={sat.companion_epoch} "
-                            f"<= prior {prev_epoch}.",
-                        )
-                    )
-            if sat.extends_sat_name:
-                base_sat = sats_by_name.get(sat.extends_sat_name) or prior_sats.get(
-                    sat.extends_sat_name
-                )
-                if (
-                    base_sat is not None
-                    and (base_sat.sat_kind == "MAS" or bool(base_sat.child_dependent_keys))
-                    and list(sat.child_dependent_keys) != list(base_sat.child_dependent_keys)
-                ):
-                    diags.append(
-                        _diag(
-                            "DV-EVO-006",
-                            "BLOCKER",
-                            sat.sat_name,
-                            f"MAS extension {sat.sat_name} mutated child_dependent_keys from "
-                            f"{base_sat.sat_name}.",
-                        )
-                    )
+            )
         if sat.sat_name in prior_sats:
-            p_sat = prior_sats[sat.sat_name]
-            if (p_sat.sat_kind == "MAS" or bool(p_sat.child_dependent_keys)) and list(
-                sat.child_dependent_keys
-            ) != list(p_sat.child_dependent_keys):
-                diags.append(
-                    _diag(
-                        "DV-EVO-006",
-                        "BLOCKER",
-                        sat.sat_name,
-                        f"Retained Satellite {sat.sat_name} mutated child_dependent_keys.",
-                    )
+            p_spec = extract_locked_sat_spec(prior_sats[sat.sat_name])
+            if (
+                p_spec.sat_kind == "MAS" or bool(p_spec.child_dependent_keys)
+            ) and tuple(sat.child_dependent_keys) != p_spec.child_dependent_keys:
+                _blk(
+                    diags,
+                    "DV-EVO-004",
+                    sat.sat_name,
+                    f"Retained Satellite {sat.sat_name} mutated child_dependent_keys.",
                 )
+            diags.extend(_check_sat_attr_evolution(sat, p_spec))
 
-    prior_field_ids: dict[str, dict[str, int]] = {}
-    prior_attrs: dict[str, dict[str, DraftField]] = {}
-    if prior_ir is not None:
-        for h in prior_ir.hubs:
-            prior_field_ids[h.hub_name] = {c.name: c.field_id for c in h.columns}
-        for lnk in prior_ir.links:
-            prior_field_ids[lnk.link_name] = {c.name: c.field_id for c in lnk.columns}
-        for psat in prior_ir.satellites:
-            prior_field_ids[psat.sat_name] = {c.name: c.field_id for c in psat.columns}
-            prior_attrs[psat.sat_name] = {a.name: a for a in psat.attributes}
-
-    def _check_entity_hwm(entity_name: str, cols: list[IRField]) -> None:
-        hwm = locks.iceberg_high_water_marks.get(entity_name)
-        if hwm is None:
-            return
-        if prior_ir is None:
-            if cols and max(f.field_id for f in cols) < hwm:
-                diags.append(
-                    _diag(
-                        "DV-EVO-006",
-                        "BLOCKER",
-                        entity_name,
-                        f"{entity_name} max field_id < HWM={hwm}.",
-                    )
-                )
-            return
-        p_ids = prior_field_ids.get(entity_name, {})
-        for fld in cols:
-            if fld.name not in p_ids and fld.field_id <= hwm:
-                diags.append(
-                    _diag(
-                        "DV-EVO-006",
-                        "BLOCKER",
-                        entity_name,
-                        f"New IRField {entity_name}.{fld.name} "
-                        f"field_id={fld.field_id} <= HWM={hwm}.",
-                    )
-                )
-            elif fld.name in p_ids and fld.field_id != p_ids[fld.name]:
-                diags.append(
-                    _diag(
-                        "DV-EVO-006",
-                        "BLOCKER",
-                        entity_name,
-                        f"Locked IRField {entity_name}.{fld.name} changed field_id.",
-                    )
-                )
-
-    for h in ir.hubs:
-        _check_entity_hwm(h.hub_name, h.columns)
-    for lnk in ir.links:
-        _check_entity_hwm(lnk.link_name, lnk.columns)
-    for sat in ir.satellites:
-        _check_entity_hwm(sat.sat_name, sat.columns)
-        p_attr_map = prior_attrs.get(sat.sat_name, {})
-        for attr in sat.attributes:
-            old_attr = p_attr_map.get(attr.name)
-            if old_attr is None:
-                continue
-            if old_attr.logical_type != attr.logical_type and not is_lossless_type_widening(
-                old_attr.logical_type, attr.logical_type
-            ):
-                diags.append(
-                    _diag(
-                        "DV-EVO-007",
-                        "BLOCKER",
-                        sat.sat_name,
-                        f"Column {sat.sat_name}.{attr.name} narrowed/changed type.",
-                    )
-                )
-            if old_attr.nullable and not attr.nullable:
-                diags.append(
-                    _diag(
-                        "DV-EVO-008",
-                        "BLOCKER",
-                        sat.sat_name,
-                        f"Column {sat.sat_name}.{attr.name} tightened nullable=True -> False.",
-                    )
-                )
+    for entity_name, msg in collect_hwm_violations(ir, locks, prior_ir):
+        _blk(diags, "DV-EVO-006", entity_name, msg)
 
     return diags
 

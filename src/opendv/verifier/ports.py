@@ -43,6 +43,9 @@ class IRRuntimeProver(Protocol):
         source_rows_by_table: Mapping[str, Sequence[Mapping[str, Any]]] | None = None,
         table_sample_flags: Mapping[str, bool] | None = None,
         real_row_proving: bool = True,
+        target_key_digests_by_table: Mapping[str, Mapping[str, Sequence[int]]] | None = None,
+        capped_digest_keys_by_table: Mapping[str, Sequence[str]] | None = None,
+        proving_salt: bytes | str | None = None,
     ) -> IRProverReport:
         """Execute runtime dynamic invariants and AST checks on CertifiedVaultIR."""
         ...
@@ -81,6 +84,9 @@ class VerifierContext(StrictModel):
     source_rows_by_table: dict[str, list[dict[str, Any]]] | None = None
     table_sample_flags: dict[str, bool] | None = None
     real_row_proving: bool = True
+    target_key_digests_by_table: dict[str, dict[str, list[int]]] | None = None
+    capped_digest_keys_by_table: dict[str, list[str]] | None = None
+    proving_salt: str | bytes | None = Field(default=None, repr=False, exclude=True)
     modeling_preferences: ModelingPreferences | None = Field(default_factory=ModelingPreferences)
     persisted_waivers: list[AntiPatternJustification] = Field(default_factory=list)
     active_modeling_decisions: tuple[ProjectModelingDecision, ...] = ()

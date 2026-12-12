@@ -6326,6 +6326,20 @@
             "title": "Locked Hub Bks",
             "type": "object"
           },
+          "locked_hub_specs": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/LockedHubGrainSpec"
+            },
+            "title": "Locked Hub Specs",
+            "type": "object"
+          },
+          "locked_link_specs": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/LockedLinkGrainSpec"
+            },
+            "title": "Locked Link Specs",
+            "type": "object"
+          },
           "locked_links": {
             "additionalProperties": {
               "items": {
@@ -6344,6 +6358,46 @@
               "type": "array"
             },
             "title": "Locked Sat Hash Diffs",
+            "type": "object"
+          },
+          "locked_sat_specs": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/LockedSatelliteSpec"
+            },
+            "title": "Locked Sat Specs",
+            "type": "object"
+          },
+          "locked_source_column_types": {
+            "additionalProperties": {
+              "additionalProperties": {
+                "anyOf": [
+                  {
+                    "enum": [
+                      "FIXED_BINARY_32",
+                      "UTF8_STRING",
+                      "INT32",
+                      "INT64",
+                      "DATE32",
+                      "TIMESTAMP_UTC_US",
+                      "BOOLEAN",
+                      "JSON_DOCUMENT"
+                    ],
+                    "type": "string"
+                  },
+                  {
+                    "$ref": "#/components/schemas/DecimalType"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ArrayType-Output"
+                  },
+                  {
+                    "$ref": "#/components/schemas/MapType-Output"
+                  }
+                ]
+              },
+              "type": "object"
+            },
+            "title": "Locked Source Column Types",
             "type": "object"
           },
           "locked_source_columns": {
@@ -9589,6 +9643,373 @@
           "source_table_id"
         ],
         "title": "LoadSemanticsSpec",
+        "type": "object"
+      },
+      "LockedHubGrainSpec": {
+        "additionalProperties": false,
+        "description": "Sealed physical and per-binding Business Key grain, KeyTier, BKCC, and type contract.",
+        "properties": {
+          "binding_bk_tuples": {
+            "additionalProperties": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "title": "Binding Bk Tuples",
+            "type": "object"
+          },
+          "binding_key_tiers": {
+            "additionalProperties": {
+              "enum": [
+                "TIER_1_GLOBAL_STANDARD",
+                "TIER_2_ENTERPRISE_SOR",
+                "TIER_3_LOCAL_SCOPED"
+              ],
+              "type": "string"
+            },
+            "title": "Binding Key Tiers",
+            "type": "object"
+          },
+          "bk_types": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "FIXED_BINARY_32",
+                    "UTF8_STRING",
+                    "INT32",
+                    "INT64",
+                    "DATE32",
+                    "TIMESTAMP_UTC_US",
+                    "BOOLEAN",
+                    "JSON_DOCUMENT"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "$ref": "#/components/schemas/DecimalType"
+                },
+                {
+                  "$ref": "#/components/schemas/ArrayType-Output"
+                },
+                {
+                  "$ref": "#/components/schemas/MapType-Output"
+                }
+              ]
+            },
+            "title": "Bk Types",
+            "type": "object"
+          },
+          "bkcc_cols": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Bkcc Cols",
+            "type": "object"
+          },
+          "bkcc_literals": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Bkcc Literals",
+            "type": "object"
+          },
+          "canonical_bk_tuple": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Canonical Bk Tuple",
+            "type": "array"
+          },
+          "key_tier": {
+            "enum": [
+              "TIER_1_GLOBAL_STANDARD",
+              "TIER_2_ENTERPRISE_SOR",
+              "TIER_3_LOCAL_SCOPED"
+            ],
+            "title": "Key Tier",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key_tier"
+        ],
+        "title": "LockedHubGrainSpec",
+        "type": "object"
+      },
+      "LockedLinkGrainSpec": {
+        "additionalProperties": false,
+        "description": "Sealed Link kind, ordered role participants, degenerate keys, and driving Hub.",
+        "properties": {
+          "degenerate_keys": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Degenerate Keys",
+            "type": "array"
+          },
+          "driving_hub": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Driving Hub"
+          },
+          "link_kind": {
+            "enum": [
+              "STANDARD",
+              "TRANSACTIONAL",
+              "SAME_AS",
+              "HIERARCHICAL",
+              "UNSTRUCTURED_EXTRACTION_LINK"
+            ],
+            "title": "Link Kind",
+            "type": "string"
+          },
+          "participants": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/LockedLinkParticipantSpec"
+            },
+            "title": "Participants",
+            "type": "array"
+          }
+        },
+        "required": [
+          "link_kind"
+        ],
+        "title": "LockedLinkGrainSpec",
+        "type": "object"
+      },
+      "LockedLinkParticipantSpec": {
+        "additionalProperties": false,
+        "description": "Ordered Hub role participant contract inside a sealed Link (preserving self-links).",
+        "properties": {
+          "bkcc_col": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bkcc Col"
+          },
+          "bkcc_literal": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bkcc Literal"
+          },
+          "fk_col_name": {
+            "title": "Fk Col Name",
+            "type": "string"
+          },
+          "hub_name": {
+            "title": "Hub Name",
+            "type": "string"
+          },
+          "is_nullable": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Is Nullable"
+          },
+          "key_tier": {
+            "anyOf": [
+              {
+                "enum": [
+                  "TIER_1_GLOBAL_STANDARD",
+                  "TIER_2_ENTERPRISE_SOR",
+                  "TIER_3_LOCAL_SCOPED"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Key Tier"
+          },
+          "role_name": {
+            "title": "Role Name",
+            "type": "string"
+          },
+          "source_col_names": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Source Col Names",
+            "type": "array"
+          }
+        },
+        "required": [
+          "hub_name",
+          "role_name",
+          "fk_col_name"
+        ],
+        "title": "LockedLinkParticipantSpec",
+        "type": "object"
+      },
+      "LockedSatelliteSpec": {
+        "additionalProperties": false,
+        "description": "Sealed Satellite structural, temporal, hash-diff, and attribute type/nullability lock.",
+        "properties": {
+          "applied_dts_col": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Applied Dts Col"
+          },
+          "attr_nullability": {
+            "additionalProperties": {
+              "type": "boolean"
+            },
+            "title": "Attr Nullability",
+            "type": "object"
+          },
+          "attr_types": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "FIXED_BINARY_32",
+                    "UTF8_STRING",
+                    "INT32",
+                    "INT64",
+                    "DATE32",
+                    "TIMESTAMP_UTC_US",
+                    "BOOLEAN",
+                    "JSON_DOCUMENT"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "$ref": "#/components/schemas/DecimalType"
+                },
+                {
+                  "$ref": "#/components/schemas/ArrayType-Output"
+                },
+                {
+                  "$ref": "#/components/schemas/MapType-Output"
+                }
+              ]
+            },
+            "title": "Attr Types",
+            "type": "object"
+          },
+          "child_dependent_keys": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Child Dependent Keys",
+            "type": "array"
+          },
+          "companion_epoch": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Companion Epoch"
+          },
+          "driving_keys": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Driving Keys",
+            "type": "array"
+          },
+          "extends_sat_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Extends Sat Name"
+          },
+          "hash_diff_cols": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Hash Diff Cols",
+            "type": "array"
+          },
+          "is_bitemporal": {
+            "default": false,
+            "title": "Is Bitemporal",
+            "type": "boolean"
+          },
+          "parent_name": {
+            "title": "Parent Name",
+            "type": "string"
+          },
+          "sat_kind": {
+            "enum": [
+              "STANDARD",
+              "MAS",
+              "ESAT",
+              "PII",
+              "AI_PROVENANCE_SATELLITE",
+              "EXT"
+            ],
+            "title": "Sat Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "sat_kind",
+          "parent_name"
+        ],
+        "title": "LockedSatelliteSpec",
         "type": "object"
       },
       "MapType-Input": {

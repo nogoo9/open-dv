@@ -28,7 +28,7 @@ from opendv.service.parsing_svc import ParsingService
 from opendv.service.secrets import KeyringSecretStore
 from opendv.service.workflows._discovery_wave_ops import load_doc_map_for_source
 from opendv.service.workflows._source_doc_pages import load_doc_pages_and_ocr_receipts
-from opendv.service.workflows._vault_proving import load_cached_proving_samples
+from opendv.service.workflows._vault_proving import load_cached_proving_samples_with_digests
 from opendv.service.workflows._vault_requests import (
     build_initial_modeling_request,
     prepare_resume_cegar_request,
@@ -238,13 +238,20 @@ def load_verifier_inputs(
         if real_row_proving_override is None
         else real_row_proving_override
     )
-    source_rows, sample_flags = load_cached_proving_samples(
+    capped_keys: dict[str, list[str]] = {}
+    source_rows, sample_flags, target_digests = load_cached_proving_samples_with_digests(
         runtime_store,
         secret_store,
         project_id,
         profiles,
         proving_sample_rows=view.settings_snapshot.proving_sample_rows,
         real_row_proving=eff_real_row,
+        capped_keys_out=capped_keys,
+    )
+    proving_salt = (
+        secret_store.get_secret(f"PROVING_SALT_{project_id}")
+        if (secret_store is not None and eff_real_row)
+        else None
     )
     ctx = VerifierContext(
         profiles=profiles,
@@ -259,6 +266,9 @@ def load_verifier_inputs(
         source_rows_by_table=source_rows or None,
         table_sample_flags=sample_flags or None,
         real_row_proving=eff_real_row,
+        target_key_digests_by_table=target_digests or None,
+        capped_digest_keys_by_table=capped_keys or None,
+        proving_salt=proving_salt,
         modeling_preferences=view.settings_snapshot.modeling_preferences,
         persisted_waivers=vault_waivers,
         cdc_volatility_by_table={

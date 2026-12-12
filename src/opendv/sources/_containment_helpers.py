@@ -2,30 +2,23 @@
 
 from __future__ import annotations
 
-import hashlib
-import hmac
-import json
 import re
-import secrets
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from decimal import Decimal, InvalidOperation
 from functools import lru_cache
 from typing import Any, Final, Literal
 
+from opendv.models.key_digests import (
+    canonicalize_key_value,
+    digest_scalar,
+    digest_tuple,
+    normalize_salt,
+)
 from opendv.models.modeling_preferences import SURROGATE_BK_RE, PkContainmentOverlap
-from opendv.models.pii_tokenizer import MASKED_PII_TOKEN
 from opendv.models.sources import ColumnProfile, TableProfile
 from opendv.models.vault_ir import DecimalType, map_sql_to_portable_type
 
 _COL_SUFFIX_RE: Final[re.Pattern[str]] = re.compile(r"(?:_id|_key|_code|_pk|_num|_no|_sk|id)$")
-_UUID_RE: Final[re.Pattern[str]] = re.compile(
-    r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
-)
-_SENTINEL_TEXTS: Final[frozenset[str]] = frozenset(
-    {"N/A", "NA", "NONE", "NULL", "UNKNOWN", "TBD", "<NULL>"}
-)
-_SENTINEL_NUMS: Final[frozenset[str]] = frozenset({"0", "-1", "-2"})
 _SKIP_SHAPES: Final[frozenset[str]] = frozenset({"ISO_DATE", "ISO_TIMESTAMP", "FREE_TEXT"})
 _SKIP_PORTABLE: Final[frozenset[str]] = frozenset(
     {"BOOLEAN", "DATE32", "TIMESTAMP_UTC_US", "JSON_DOCUMENT"}
@@ -57,13 +50,6 @@ class ColEntry:
     is_complete: bool
     is_target: bool
     type_family: str
-
-
-def normalize_salt(salt: bytes | str | None) -> bytes:
-    """Normalize optional HMAC salt to raw bytes."""
-    if salt is None:
-        return secrets.token_bytes(16)
-    return salt.encode("utf-8") if isinstance(salt, str) else salt
 
 
 @lru_cache(maxsize=4096)
@@ -128,52 +114,6 @@ def should_skip_column(col: ColumnProfile) -> bool:
         return True
     ptype = map_sql_to_portable_type(col.sql_type)
     return isinstance(ptype, str) and ptype in _SKIP_PORTABLE
-
-
-def canonicalize_key_value(
-    val: Any,
-    *,
-    sql_type: str,
-    format_shape: str,
-    is_pk: bool,
-    is_decimal_type: bool | None = None,
-) -> str | None:
-    """Canonicalize a scalar key, skipping nulls, masked placeholders, and non-PK sentinels."""
-    if val is None:
-        return None
-    text = val.strip() if isinstance(val, str) else str(val).strip()
-    if not text or text == MASKED_PII_TOKEN:
-        return None
-    if not is_pk and (text.upper() in _SENTINEL_TEXTS or text in _SENTINEL_NUMS):
-        return None
-
-    if is_decimal_type is None:
-        is_decimal_type = isinstance(map_sql_to_portable_type(sql_type), DecimalType)
-    if isinstance(val, float) or is_decimal_type:
-        try:
-            dec = Decimal(text)
-        except InvalidOperation:
-            dec = None
-        if dec is not None and dec.is_finite() and dec == dec.to_integral_value():
-            text = str(int(dec))
-            if not is_pk and text in _SENTINEL_NUMS:
-                return None
-
-    if format_shape == "UUID" or _UUID_RE.fullmatch(text):
-        text = text.casefold()
-    return text
-
-
-def digest_scalar(text: str, *, salt_bytes: bytes) -> int:
-    """Compute unsigned 64-bit HMAC-SHA256 digest for a canonical scalar key."""
-    digest = hmac.new(salt_bytes, text.encode("utf-8"), hashlib.sha256).digest()
-    return int.from_bytes(digest[:8], "big")
-
-
-def digest_tuple(texts: Sequence[str], *, salt_bytes: bytes) -> int:
-    """Compute unsigned 64-bit HMAC-SHA256 digest for an ordered composite key tuple."""
-    payload = json.dumps(list(texts), separators=(",", ":"), ensure_ascii=False)
-    return digest_scalar(payload, salt_bytes=salt_bytes)
 
 
 def is_target_col(tbl: TableProfile, col: ColumnProfile) -> bool:

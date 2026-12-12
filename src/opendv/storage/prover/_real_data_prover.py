@@ -6,18 +6,24 @@ Strictly Layer 2a: imports only opendv.models, duckdb, stdlib, and prover/compil
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from typing import Any
+from dataclasses import dataclass, field
+from typing import Any, TypedDict
 
 import duckdb
 
 from opendv.models.diagnostics import RealDataCheckStatus, RealDataRuleResult
-from opendv.models.sources import ColumnProfile, SourceProfile
+from opendv.models.sources import ColumnProfile, SourceProfile, TableProfile
 from opendv.models.vault_ir_certified import (
     CertifiedHubSpec,
     CertifiedLinkSpec,
     CertifiedVaultIR,
 )
 from opendv.storage.prover._batch_probes import exec_statements
+from opendv.storage.prover._digest_ri_prover import (
+    DigestEdgeResult,
+    evaluate_digest_link_to_hub_edge,
+    evaluate_digest_sat_to_hub_edge,
+)
 from opendv.storage.prover._dyn_sat_checks import (
     _sat_sem_and_where,
     query_counterexamples,
@@ -90,8 +96,7 @@ def _eval_004(
         sf, p_hk = qualify_name(sat.zone_id, sat.sat_name, aliases), sat.columns[0].name
         q_phk = _qi(p_hk)
         q_app = _qi(sat.applied_dts_col) if (sat.is_bitemporal and sat.applied_dts_col) else None
-        bcol = f", {q_app}" if q_app else ""
-        g_cols = f"{q_phk}, load_dts{bcol}"
+        g_cols = f"{q_phk}, load_dts" + (f", {q_app}" if q_app else "")
         sat_dups = query_counterexamples(
             conn,
             f"SELECT {g_cols}, COUNT(*) AS cnt FROM {sf} GROUP BY {g_cols} HAVING COUNT(*) > 1",
@@ -118,14 +123,8 @@ def _eval_004(
         if sat_dups or stg_dups:
             ce.extend({"rule_id": "DV-DYN-004", **r} for r in (sat_dups or stg_dups))
             fix_text, ce_hint = suggest_sat_004_remediation(
-                conn,
-                sat,
-                sf,
-                g_cols,
-                stg,
-                (stg_f, stg_g, stg_w, hd_c),
-                (bool(sat_dups), bool(stg_dups)),
-                profs.get(sat.source_table_id, {}),
+                conn, sat, sf, g_cols, stg, (stg_f, stg_g, stg_w, hd_c),
+                (bool(sat_dups), bool(stg_dups)), profs.get(sat.source_table_id, {}),
             )
             if fix_text is not None and ce_hint is not None:
                 hints.append(fix_text)
@@ -139,6 +138,53 @@ def _eval_004(
     return _rr(pass_st, "Satellite uniqueness verified across STANDARD/PII/EXT.", counts), []
 
 
+class _DigestKw(TypedDict):
+    source_rows_by_table: Mapping[str, Sequence[Mapping[str, Any]]]
+    table_sample_flags: Mapping[str, bool]
+    target_key_digests_by_table: Mapping[str, Mapping[str, Sequence[int]]]
+    capped_digest_keys_by_table: Mapping[str, Sequence[str]]
+    proving_salt: bytes | str
+    col_profs_by_table: Mapping[str, Mapping[str, ColumnProfile]]
+    tbl_profs_by_id: Mapping[str, TableProfile]
+    pii_cols: set[str]
+
+
+@dataclass(slots=True)
+class _RiAcc:
+    ok: bool = True
+    ex: int = 0
+    sk: int = 0
+    fl: int = 0
+    same: int = 0
+    verified: list[str] = field(default_factory=list)
+    skipped: list[str] = field(default_factory=list)
+    failed: set[str] = field(default_factory=set)
+
+    def apply_digest(
+        self,
+        res: DigestEdgeResult,
+        edge: str,
+        ce: list[dict[str, str | int | float | None]],
+    ) -> None:
+        if res.outcome == "PASS_BOUNDED":
+            self.ex += 1
+            self.ok = False
+            self.verified.append(edge)
+        elif res.outcome == "FAIL":
+            self.ex += 1
+            self.fl += 1
+            self.failed.add(edge)
+            ce.extend(res.counterexamples)
+        else:
+            self.sk += 1
+            self.skipped.append(edge)
+
+    def edges(self) -> tuple[list[str], list[str]]:
+        sk_u = list(dict.fromkeys(self.skipped))
+        vf_u = [e for e in dict.fromkeys(self.verified) if e not in self.failed and e not in sk_u]
+        return vf_u, sk_u
+
+
 def _eval_ri_gates(
     conn: duckdb.DuckDBPyConnection,
     ir: CertifiedVaultIR,
@@ -149,28 +195,33 @@ def _eval_ri_gates(
     pii_cols: set[str],
     pass_st: RealDataCheckStatus,
     counts: dict[str, int],
+    *,
+    digest_kw: _DigestKw | None = None,
 ) -> tuple[RealDataRuleResult, RealDataRuleResult, list[dict[str, str | int | float | None]]]:
     _, _, excluded_sats = planned_exclusion_sets(ir)
     ce: list[dict[str, str | int | float | None]] = []
 
-    d7_ex, d7_sk, d7_fl, d7_ok = 0, 0, 0, True
-    d7_verified: list[str] = []
-    d7_skipped: list[str] = []
-    d7_failed: set[str] = set()
+    d7 = _RiAcc()
     for lk in links.values():
         lf, hk = qualify_name(lk.zone_id, lk.link_name, aliases), lk.columns[0].name
         c_ok = _all_complete([sb.table_id for sb in lk.source_bindings], flags)
         for p in lk.participants:
             if (hub := hubs.get(p.hub_name)) is None:
                 continue
-            edge_key = f"{lk.link_name}->{p.hub_name}"
+            edge = f"{lk.link_name}->{p.hub_name}"
             h_ok = _all_complete([sb.table_id for sb in hub.source_bindings], flags)
             if not h_ok:
-                d7_sk += 1
-                d7_skipped.append(edge_key)
+                if digest_kw is not None:
+                    d7.apply_digest(
+                        evaluate_digest_link_to_hub_edge(ir, lk, hub, p.fk_col_name, **digest_kw),
+                        edge, ce,
+                    )
+                else:
+                    d7.sk += 1
+                    d7.skipped.append(edge)
                 continue
-            d7_ex += 1
-            d7_ok = d7_ok and c_ok
+            d7.ex += 1
+            d7.ok = d7.ok and c_ok
             hf, h_hk = qualify_name(hub.zone_id, hub.hub_name, aliases), hub.columns[0].name
             q_hk, q_fk, q_hhk = _qi(hk), _qi(p.fk_col_name), _qi(h_hk)
             orphans = query_counterexamples(
@@ -180,8 +231,8 @@ def _eval_ri_gates(
                 pii_cols,
             )
             if orphans:
-                d7_fl += 1
-                d7_failed.add(edge_key)
+                d7.fl += 1
+                d7.failed.add(edge)
                 hint = (
                     f"Link '{lk.link_name}' -> Hub '{p.hub_name}' ({p.fk_col_name}) has "
                     f"orphan FKs: bind every Link source table to Hub '{p.hub_name}' with "
@@ -189,42 +240,27 @@ def _eval_ri_gates(
                 )
                 ce.extend(
                     {
-                        "rule_id": "DV-DYN-007",
-                        "entity_name": lk.link_name,
-                        "hub_name": p.hub_name,
-                        "fk_col": p.fk_col_name,
-                        "remediation_hint": hint,
-                        **r,
+                        "rule_id": "DV-DYN-007", "entity_name": lk.link_name,
+                        "hub_name": p.hub_name, "fk_col": p.fk_col_name,
+                        "remediation_hint": hint, **r,
                     }
                     for r in orphans
                 )
             elif c_ok and h_ok:
-                d7_verified.append(edge_key)
+                d7.verified.append(edge)
             else:
-                d7_skipped.append(edge_key)
+                d7.skipped.append(edge)
 
-    d7_skipped_u = list(dict.fromkeys(d7_skipped))
-    d7_verified_u = [
-        e for e in dict.fromkeys(d7_verified) if e not in d7_failed and e not in d7_skipped_u
-    ]
+    d7_vf, d7_sk_u = d7.edges()
     res007 = _edge_res(
-        d7_ex,
-        d7_sk,
-        d7_fl,
-        d7_ok,
-        pass_st,
-        counts,
+        d7.ex, d7.sk, d7.fl, d7.ok, pass_st, counts,
         "DV-DYN-007 Link->Hub",
-        "partial parent sample" if d7_sk else "Link->Hub",
+        "partial parent sample" if d7.sk else "Link->Hub",
         "Orphan Link FKs referencing unsampled parent Hub rows will only be caught in Step 7.",
-        verified_edges=d7_verified_u,
-        skipped_edges=d7_skipped_u,
+        verified_edges=d7_vf, skipped_edges=d7_sk_u,
     )
 
-    d6_s, d6_c, d6_sk, d6_fl, d6_ok = 0, 0, 0, 0, True
-    d6_verified: list[str] = []
-    d6_skipped: list[str] = []
-    d6_failed: set[str] = set()
+    d6 = _RiAcc()
     for sat in ir.satellites:
         if sat.sat_name in excluded_sats:
             continue
@@ -237,12 +273,17 @@ def _eval_ri_gates(
             p_tids = [sb.table_id for sb in p_l.source_bindings]
         else:
             continue
-        edge_key = f"{sat.sat_name}->{sat.parent_name}"
+        edge = f"{sat.sat_name}->{sat.parent_name}"
         sat_ok = flags.get(sat.source_table_id, False) is True
         is_same, p_ok = sat.source_table_id in set(p_tids), _all_complete(p_tids, flags)
         if not is_same and not p_ok:
-            d6_sk += 1
-            d6_skipped.append(edge_key)
+            if p_h is not None and digest_kw is not None:
+                d6.apply_digest(
+                    evaluate_digest_sat_to_hub_edge(ir, sat, p_h, **digest_kw), edge, ce
+                )
+            else:
+                d6.sk += 1
+                d6.skipped.append(edge)
             continue
         pf = qualify_name(p_zone, p_name, aliases)
         sf, p_hk = qualify_name(sat.zone_id, sat.sat_name, aliases), sat.columns[0].name
@@ -254,50 +295,38 @@ def _eval_ri_gates(
             pii_cols,
         )
         if orphans:
-            d6_fl += 1
-            d6_failed.add(edge_key)
+            d6.fl += 1
+            d6.failed.add(edge)
             hint = (
                 f"Satellite '{sat.sat_name}' -> '{sat.parent_name}' has orphan parent keys: "
                 f"bind '{sat.source_table_id}' to '{sat.parent_name}' with matching BK/BKCC."
             )
             ce.extend(
                 {
-                    "rule_id": "DV-DYN-006",
-                    "entity_name": sat.sat_name,
-                    "parent_name": sat.parent_name,
-                    "remediation_hint": hint,
-                    **r,
+                    "rule_id": "DV-DYN-006", "entity_name": sat.sat_name,
+                    "parent_name": sat.parent_name, "remediation_hint": hint, **r,
                 }
                 for r in orphans
             )
         else:
             if is_same:
-                d6_s += 1
-                d6_ok = d6_ok and sat_ok
+                d6.same += 1
+                d6.ok = d6.ok and sat_ok
             else:
-                d6_c += 1
-                d6_ok = d6_ok and sat_ok and p_ok
+                d6.ex += 1
+                d6.ok = d6.ok and sat_ok and p_ok
             if sat_ok and p_ok:
-                d6_verified.append(edge_key)
+                d6.verified.append(edge)
             else:
-                d6_skipped.append(edge_key)
+                d6.skipped.append(edge)
 
-    d6_skipped_u = list(dict.fromkeys(d6_skipped))
-    d6_verified_u = [
-        e for e in dict.fromkeys(d6_verified) if e not in d6_failed and e not in d6_skipped_u
-    ]
+    d6_vf, d6_sk_u = d6.edges()
     res006 = _edge_res(
-        d6_s + d6_c,
-        d6_sk,
-        d6_fl,
-        d6_ok,
-        pass_st,
-        counts,
+        d6.same + d6.ex, d6.sk, d6.fl, d6.ok, pass_st, counts,
         "DV-DYN-006 Satellite->Parent",
-        f"{d6_s} same-source, {d6_c} cross-source",
+        f"{d6.same} same-source, {d6.ex} cross-source",
         "Cross-source Satellite->Parent RI on partial samples is deferred to Step 7.",
-        verified_edges=d6_verified_u,
-        skipped_edges=d6_skipped_u,
+        verified_edges=d6_vf, skipped_edges=d6_sk_u,
     )
     return res006, res007, ce
 
@@ -310,13 +339,18 @@ def run_real_data_proof_pass(
     *,
     source_rows_by_table: Mapping[str, Sequence[Mapping[str, Any]]],
     table_sample_flags: Mapping[str, bool] | None = None,
+    target_key_digests_by_table: Mapping[str, Mapping[str, Sequence[int]]] | None = None,
+    capped_digest_keys_by_table: Mapping[str, Sequence[str]] | None = None,
+    proving_salt: bytes | str | None = None,
 ) -> tuple[dict[str, RealDataRuleResult], list[dict[str, str | int | float | None]]]:
     """Execute isolated Gate V6 real-data proof pass against unmodified CertifiedVaultIR."""
     pii_cols: set[str] = {c.name for b in ir.bronze_tables for c in b.columns if c.is_pii}
     cast_targets = collect_downstream_cast_types(ir)
     col_profs: dict[str, dict[str, ColumnProfile]] = {}
+    tbl_profs: dict[str, TableProfile] = {}
     for prof in profiles:
         for tbl in prof.tables:
+            tbl_profs[tbl.table_id] = tbl
             col_profs[tbl.table_id] = {c.col_name: c for c in tbl.columns}
             pii_cols.update(cp.col_name for cp in tbl.columns if cp.pii_tags)
 
@@ -331,8 +365,7 @@ def run_real_data_proof_pass(
                 {
                     c.name: project_pii_token_for_type(
                         project_bronze_pii_for_downstream(
-                            r.get(c.name),
-                            c.logical_type,
+                            r.get(c.name), c.logical_type,
                             cast_targets.get((b.source_table_id, c.name)),
                         ),
                         c.logical_type,
@@ -350,18 +383,11 @@ def run_real_data_proof_pass(
     deltas = {k: cnt_after.get(k, 0) - cnt_before.get(k, 0) for k in cnt_before}
 
     summary = AdversarialBatchSummary(
-        batch2_deltas=deltas,
-        boundary_shift_ok=True,
-        bitemporal_proof_ok=True,
-        brk02b_ok=True,
-        pii_columns=pii_cols,
+        batch2_deltas=deltas, boundary_shift_ok=True, bitemporal_proof_ok=True,
+        brk02b_ok=True, pii_columns=pii_cols,
     )
     dyn_res, base_ce = run_all_dyn_invariants(
-        conn,
-        ir,
-        bundle.physical_aliases,
-        bundle.stg_hd_col_map,
-        summary,
+        conn, ir, bundle.physical_aliases, bundle.stg_hd_col_map, summary,
         skip_rules=frozenset({"DV-DYN-004", "DV-DYN-006", "DV-DYN-007"}),
     )
 
@@ -383,20 +409,29 @@ def run_real_data_proof_pass(
     }
 
     results["DV-DYN-004"], ce004 = _eval_004(
-        conn,
-        ir,
-        bundle.physical_aliases,
-        bundle.stg_hd_col_map,
-        col_profs,
-        pii_cols,
-        _rule_pass_status(rule_tids.get("DV-DYN-004", ()), flags, pass_st),
-        counts,
+        conn, ir, bundle.physical_aliases, bundle.stg_hd_col_map, col_profs, pii_cols,
+        _rule_pass_status(rule_tids.get("DV-DYN-004", ()), flags, pass_st), counts,
     )
     planned_hubs, excluded_links, _ = planned_exclusion_sets(ir)
     hubs = {h.hub_name: h for h in ir.hubs if h.hub_name not in planned_hubs}
     links = {lk.link_name: lk for lk in ir.links if lk.link_name not in excluded_links}
+    digest_kw: _DigestKw | None = (
+        {
+            "source_rows_by_table": source_rows_by_table,
+            "table_sample_flags": flags,
+            "target_key_digests_by_table": target_key_digests_by_table,
+            "capped_digest_keys_by_table": capped_digest_keys_by_table or {},
+            "proving_salt": proving_salt,
+            "col_profs_by_table": col_profs,
+            "tbl_profs_by_id": tbl_profs,
+            "pii_cols": pii_cols,
+        }
+        if (target_key_digests_by_table and proving_salt is not None)
+        else None
+    )
     results["DV-DYN-006"], results["DV-DYN-007"], ri_ce = _eval_ri_gates(
-        conn, ir, bundle.physical_aliases, hubs, links, flags, pii_cols, pass_st, counts
+        conn, ir, bundle.physical_aliases, hubs, links, flags, pii_cols, pass_st, counts,
+        digest_kw=digest_kw,
     )
     return results, [*ce004, *ri_ce, *(c for c in base_ce if c.get("rule_id") != "DV-DYN-004")][:25]
 
