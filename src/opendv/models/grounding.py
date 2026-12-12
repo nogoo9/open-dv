@@ -181,6 +181,7 @@ class OntologyGroundReq(StrictModel):
     project_id: str | None = None
     knowledge_source: Literal["fibo", "glossary", "auto"] = "auto"
     fibo_pack: str | None = None
+    reference_pack: str | None = None
     glossary_path: str | None = None
     policy: GroundingPolicy | None = None
     approved_scan_pages: dict[str, list[int]] = Field(default_factory=dict)
@@ -220,8 +221,14 @@ class OntologyGroundReq(StrictModel):
                 "glossary_path must be non-blank when knowledge_source == 'glossary' "
                 "and request is provided"
             )
-        if self.fibo_pack is not None and self.glossary_path is not None:
-            raise ValueError("Specify at most one of fibo_pack or glossary_path")
+        if self.reference_pack is not None and not self.reference_pack.strip():
+            raise ValueError("reference_pack must be non-blank when provided")
+        if self.knowledge_source == "glossary" and self.reference_pack is not None:
+            raise ValueError("reference_pack must be None when knowledge_source == 'glossary'")
+        if sum(
+            x is not None for x in (self.fibo_pack, self.reference_pack, self.glossary_path)
+        ) > 1:
+            raise ValueError("Specify at most one of fibo_pack, reference_pack, or glossary_path")
         if self.request is not None and self.policy is not None:
             if "policy" in self.request.model_fields_set and self.policy != self.request.policy:
                 raise ValueError(

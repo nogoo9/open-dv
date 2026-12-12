@@ -1,10 +1,10 @@
-"""Deterministic server-side prose-vs.-schema contradiction detection (Checks 1-5)."""
+"""Deterministic server-side prose-vs.-schema contradiction detection (Checks 1-6)."""
 
 from __future__ import annotations
 
 import re
 from collections.abc import Sequence
-from typing import Any, Final
+from typing import Final
 
 from opendv.models.diagnostics import DocumentCitationRef
 from opendv.models.enrichment import ContradictionProvenance, RetrievedDocumentBlock
@@ -22,9 +22,15 @@ from opendv.models.ontology_deltas import (
     SetDescription,
     UpdateAttributeMetadata,
 )
-from opendv.models.pii_tokenizer import DDL_STOPWORDS, has_redacted_placeholder
+from opendv.models.pii_tokenizer import DDL_STOPWORDS
 from opendv.models.project import EvolutionLockSpec, OntologyWaiverSpec
 from opendv.models.sources import ColumnProfile, SourceProfile, TableProfile
+from opendv.service.workflows._doc_contradictions_rel import (
+    _block_citation,
+    _is_waived,
+    _op_text_summary,
+    check_relationship_containment_contradictions,
+)
 
 _DEPRECATION_RE: Final[re.Pattern[str]] = re.compile(
     r"\b(?:deprecate[ds]?|ignore[ds]?|obsolete|do\s+not\s+use|unused|retire[ds]?)\b",
@@ -41,62 +47,8 @@ def _norm_slug(name: str) -> str:
     return re.sub(r"[^a-z0-9]+", "", low)
 
 
-def _is_waived(
-    check_id: str,
-    table_id: str,
-    col_name: str | None,
-    waivers: Sequence[OntologyWaiverSpec],
-    *,
-    concept_uri: str | None = None,
-) -> bool:
-    targets = {table_id.lower()}
-    if concept_uri:
-        targets.add(concept_uri.strip().lower())
-    if col_name:
-        targets.update({col_name.lower(), f"{table_id}.{col_name}".lower()})
-    for w in waivers:
-        if (
-            w.rule_id in (check_id, "PROSE_SCHEMA_CONTRADICTION")
-            and w.concept_uri.strip().lower() in targets
-        ):
-            return True
-    return False
-
-
 def _is_populated(tbl: TableProfile, col: ColumnProfile) -> bool:
     return tbl.row_count_est > 0 and col.null_ratio < 1.0
-
-
-def _block_citation(block: RetrievedDocumentBlock) -> DocumentCitationRef | None:
-    txt = block.text_sanitized.strip()
-    if len(txt) < 12 or has_redacted_placeholder(txt) or not block.page_content_sha256:
-        return None
-    if block.span_modified_by_pii_shrink and " [...]" in txt:
-        clause = max((c.strip() for c in txt.split(" [...] ")), key=len, default="")
-        txt = clause
-    if len(txt) < 12:
-        return None
-    return DocumentCitationRef(
-        doc_id=block.doc_id,
-        page_number=block.page_number,
-        verbatim_quote=txt[:220],
-        occurrence=1,
-        content_sha256=block.page_content_sha256,
-    )
-
-
-def _op_text_summary(op: Any) -> str:
-    parts: list[str] = []
-    for fld in ("rationale", "description"):
-        val = getattr(op, fld, None)
-        if isinstance(val, str) and val.strip():
-            parts.append(val.strip())
-    for cit in getattr(op, "source_citations", ()) or ():
-        parts.append(cit.verbatim_quote)
-    single_cit = getattr(op, "citation", None)
-    if single_cit is not None:
-        parts.append(single_cit.verbatim_quote)
-    return " | ".join(parts)[:240]
 
 
 def detect_prose_schema_contradictions(
@@ -110,8 +62,7 @@ def detect_prose_schema_contradictions(
     *,
     prose_origin: bool = True,
 ) -> tuple[dict[int, list[ContradictionProvenance]], list[int]]:
-    """Run deterministic Checks 1-5 comparing proposed deltas & retrieved prose against profiles."""
-    _ = containment_overlaps
+    """Run deterministic Checks 1-6 comparing proposed deltas & retrieved prose against profiles."""
     tbl_by_id: dict[str, TableProfile] = {}
     tbl_by_name: dict[str, TableProfile] = {}
     col_map: dict[tuple[str, str], ColumnProfile] = {}
@@ -543,6 +494,19 @@ def detect_prose_schema_contradictions(
                             ),
                         ),
                     )
+
+    for rel_idx, rel_prov in check_relationship_containment_contradictions(
+        ops,
+        profiles=profiles,
+        containment_overlaps=containment_overlaps,
+        tbl_by_id=tbl_by_id,
+        tbl_by_name=tbl_by_name,
+        col_map=col_map,
+        concept_tables=concept_tables,
+        ontology_waivers=ontology_waivers,
+        prose_origin=prose_origin,
+    ):
+        _add(rel_idx, rel_prov)
 
     return prov_by_op, rejected_ops
 

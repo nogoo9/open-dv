@@ -246,7 +246,13 @@ def lint_vault_antipatterns(
                         severity=sev,
                     )
                 )
-            is_tier1_or_entity_id = (
+            has_null_filter = (
+                h.load_semantics is not None and h.load_semantics.filter_ast is not None
+            )
+            is_sparse_unfiltered = (
+                cp is not None and not cp.is_pk and cp.null_ratio >= 0.50 and not has_null_filter
+            )
+            is_tier1_or_entity_id = not is_sparse_unfiltered and (
                 is_standard_domain_entity_id(
                     bk.col_name,
                     cp.shape_stats.structural_patterns if (cp and cp.shape_stats) else None,

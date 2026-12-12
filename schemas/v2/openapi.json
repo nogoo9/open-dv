@@ -4643,7 +4643,8 @@
               "BK_UNIQUENESS_OR_LOCK",
               "POPULATED_COL_DEPRECATION",
               "KEYLESS_VALUE_OBJECT_SPLIT",
-              "PII_DISMISSAL"
+              "PII_DISMISSAL",
+              "RELATIONSHIP_CONTAINMENT_MISMATCH"
             ],
             "title": "Check Id",
             "type": "string"
@@ -6138,56 +6139,56 @@
         "properties": {
           "abbreviations_mined_count": {
             "default": 0,
-            "description": "Unique corpus abbreviation pairs mined during indexing.",
+            "description": "Abbreviation pairs mined.",
             "minimum": 0.0,
             "title": "Abbreviations Mined Count",
             "type": "integer"
           },
           "blocks_dropped_pii": {
             "default": 0,
-            "description": "Blocks dropped due to PII/redacted-placeholder overlap.",
+            "description": "Blocks dropped for PII overlap.",
             "minimum": 0.0,
             "title": "Blocks Dropped Pii",
             "type": "integer"
           },
           "blocks_returned": {
             "default": 0,
-            "description": "Blocks returned after capping.",
+            "description": "Blocks returned.",
             "minimum": 0.0,
             "title": "Blocks Returned",
             "type": "integer"
           },
           "blocks_scanned": {
             "default": 0,
-            "description": "Document blocks evaluated.",
+            "description": "Blocks evaluated.",
             "minimum": 0.0,
             "title": "Blocks Scanned",
             "type": "integer"
           },
           "blocks_shrunk_pii": {
             "default": 0,
-            "description": "Blocks segmented cleanly around PII/attribution spans without full drop.",
+            "description": "Blocks segmented around PII/attribution spans.",
             "minimum": 0.0,
             "title": "Blocks Shrunk Pii",
             "type": "integer"
           },
           "blocks_stripped_boilerplate": {
             "default": 0,
-            "description": "Repeating PDF header/footer/page-number blocks suppressed during indexing.",
+            "description": "Boilerplate blocks stripped.",
             "minimum": 0.0,
             "title": "Blocks Stripped Boilerplate",
             "type": "integer"
           },
           "blocks_trimmed_budget": {
             "default": 0,
-            "description": "Blocks omitted after priority-tiered packet budget trimming.",
+            "description": "Blocks omitted after budget trimming.",
             "minimum": 0.0,
             "title": "Blocks Trimmed Budget",
             "type": "integer"
           },
           "control_chars_scrubbed": {
             "default": 0,
-            "description": "Benign zero-width or control characters stripped during egress sanitization.",
+            "description": "Control characters stripped during sanitization.",
             "minimum": 0.0,
             "title": "Control Chars Scrubbed",
             "type": "integer"
@@ -6201,28 +6202,28 @@
           },
           "ocr_pages_approved_missing_receipt": {
             "default": 0,
-            "description": "Approved scan pages missing an OCR receipt artifact.",
+            "description": "Approved pages missing OCR receipt.",
             "minimum": 0.0,
             "title": "Ocr Pages Approved Missing Receipt",
             "type": "integer"
           },
           "ocr_pages_hydrated": {
             "default": 0,
-            "description": "Approved OCR pages hydrated onto document blocks.",
+            "description": "Approved OCR pages hydrated.",
             "minimum": 0.0,
             "title": "Ocr Pages Hydrated",
             "type": "integer"
           },
           "pages_skipped_unapproved_scan": {
             "default": 0,
-            "description": "Scanned pages excluded because they were not in approved_scan_pages.",
+            "description": "Unapproved scanned pages skipped.",
             "minimum": 0.0,
             "title": "Pages Skipped Unapproved Scan",
             "type": "integer"
           },
           "windows_synthesized": {
             "default": 0,
-            "description": "Topical windows synthesized for heading-less document blocks.",
+            "description": "Topical windows synthesized.",
             "minimum": 0.0,
             "title": "Windows Synthesized",
             "type": "integer"
@@ -7500,6 +7501,13 @@
             "title": "Definition",
             "type": "string"
           },
+          "disjoint_with": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Disjoint With",
+            "type": "array"
+          },
           "domain_entity": {
             "anyOf": [
               {
@@ -7558,6 +7566,17 @@
             ],
             "title": "Identifies"
           },
+          "inverse_of": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Inverse Of"
+          },
           "kind": {
             "anyOf": [
               {
@@ -7596,6 +7615,13 @@
               }
             ],
             "title": "Parent"
+          },
+          "parents": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Parents",
+            "type": "array"
           },
           "pattern": {
             "anyOf": [
@@ -7651,6 +7677,17 @@
               }
             ],
             "title": "Target Entity"
+          },
+          "validator_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Validator Id"
           }
         },
         "required": [
@@ -8807,6 +8844,17 @@
               }
             ],
             "title": "Project Id"
+          },
+          "reference_pack": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reference Pack"
           },
           "request": {
             "anyOf": [
@@ -14380,6 +14428,17 @@
             ],
             "title": "Real Row Proving"
           },
+          "reference_pack_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reference Pack Id"
+          },
           "secret_precedence": {
             "anyOf": [
               {
@@ -14551,6 +14610,17 @@
             "default": true,
             "title": "Real Row Proving",
             "type": "boolean"
+          },
+          "reference_pack_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reference Pack Id"
           },
           "secret_precedence": {
             "default": "store_first",
@@ -15897,7 +15967,7 @@
             "type": "array"
           },
           "page_content_sha256": {
-            "description": "SHA-256 digest of the canonical normalized page text.",
+            "description": "Normalized page text SHA-256.",
             "minLength": 1,
             "title": "Page Content Sha256",
             "type": "string"
@@ -15935,7 +16005,7 @@
                 "type": "null"
               }
             ],
-            "description": "Optional canonical exclusive end character offset on the normalized page.",
+            "description": "Optional normalized page exclusive end offset.",
             "title": "Raw Char End"
           },
           "raw_char_start": {
@@ -15948,7 +16018,7 @@
                 "type": "null"
               }
             ],
-            "description": "Optional canonical start character offset on the normalized page.",
+            "description": "Optional normalized page start offset.",
             "title": "Raw Char Start"
           },
           "score": {
@@ -15959,7 +16029,7 @@
           },
           "span_modified_by_pii_shrink": {
             "default": false,
-            "description": "True when PII/attribution prefix stripping modified block text.",
+            "description": "True when PII stripping modified text.",
             "title": "Span Modified By Pii Shrink",
             "type": "boolean"
           },

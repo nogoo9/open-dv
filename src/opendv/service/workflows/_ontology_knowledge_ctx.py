@@ -11,6 +11,7 @@ from opendv.grounding.kernel import CompositeKnowledgeSource, OverlayKnowledgeSo
 from opendv.grounding.providers.fibo.knowledge_source import FiboKnowledgeSource
 from opendv.grounding.providers.fibo.loader import FiboReferenceOntologyLoader
 from opendv.grounding.providers.glossary.knowledge_source import GlossaryKnowledgeSource
+from opendv.grounding.providers.pack.knowledge_source import ReferencePackKnowledgeSource
 from opendv.grounding.spi import KnowledgeSource
 from opendv.models.errors import ErrorCode, OpenDVError
 from opendv.models.events import GroundingReceipt
@@ -26,6 +27,7 @@ from opendv.models.project_spi import ArtifactKind
 from opendv.models.wire_dtos_discovery import FiboMatchSpec, FiboQueryReq, FiboQueryResp
 from opendv.project.core.service import ProjectService
 from opendv.service._project_glossary import get_active_glossary
+from opendv.service.reference_pack_ops import resolve_reference_pack_loader
 from opendv.service.workflows._ontology_grounding import GROUNDING_MIN_CONFIDENCE
 from opendv.service.workflows._staged_merge import (
     active_payloads,
@@ -113,12 +115,17 @@ def build_reference_knowledge_source(
     fibo_pack_path: Path | str | None = None,
     fibo_pack_bytes: bytes | None = None,
     fibo_loader: FiboReferenceOntologyLoader | None = None,
+    reference_pack_id: str | None = None,
+    reference_pack_path: Path | str | None = None,
+    reference_pack_bytes: bytes | None = None,
+    state_dir: Path | str | None = None,
     glossary_path: Path | str | None = None,
     glossary_bytes: bytes | None = None,
     allow_unverified_as_draft: bool = True,
 ) -> KnowledgeSource:
     """Build reference KnowledgeSource (`pinned_glossary` > `project_glossary`, mode-aware)."""
-    domain_mode = project_service.get_project_view(project_id).settings_snapshot.domain_mode
+    snap = project_service.get_project_view(project_id).settings_snapshot
+    domain_mode = snap.domain_mode
     gloss_src: KnowledgeSource | None = (
         GlossaryKnowledgeSource(glossary_bytes=glossary_bytes)
         if glossary_bytes is not None
@@ -136,16 +143,32 @@ def build_reference_knowledge_source(
     if knowledge_source == "glossary" or domain_mode in ("arbitrary", "glossary"):
         return gloss_src if gloss_src is not None else GlossaryKnowledgeSource.empty()
 
-    fibo_src: KnowledgeSource = (
-        FiboKnowledgeSource(pack_bytes=fibo_pack_bytes)
-        if fibo_pack_bytes is not None
-        else (
-            FiboKnowledgeSource(pack_path=fibo_pack_path)
-            if fibo_pack_path is not None
-            else FiboKnowledgeSource(loader=fibo_loader)
+    eff_pack_id = reference_pack_id or snap.reference_pack_id or "fibo-core"
+    if (
+        eff_pack_id == "fibo-core"
+        and reference_pack_path is None
+        and reference_pack_bytes is None
+    ):
+        ref_src: KnowledgeSource = (
+            FiboKnowledgeSource(pack_bytes=fibo_pack_bytes)
+            if fibo_pack_bytes is not None
+            else (
+                FiboKnowledgeSource(pack_path=fibo_pack_path)
+                if fibo_pack_path is not None
+                else FiboKnowledgeSource(loader=fibo_loader)
+            )
         )
-    )
-    return CompositeKnowledgeSource([gloss_src, fibo_src]) if gloss_src is not None else fibo_src
+    else:
+        eff_path = reference_pack_path if reference_pack_path is not None else fibo_pack_path
+        eff_bytes = reference_pack_bytes if reference_pack_bytes is not None else fibo_pack_bytes
+        ref_loader = resolve_reference_pack_loader(
+            eff_pack_id,
+            pack_path=eff_path,
+            pack_bytes=eff_bytes,
+            state_dir=state_dir,
+        )
+        ref_src = ReferencePackKnowledgeSource(loader=ref_loader)
+    return CompositeKnowledgeSource([gloss_src, ref_src]) if gloss_src is not None else ref_src
 
 
 def build_project_knowledge_source(
@@ -158,6 +181,10 @@ def build_project_knowledge_source(
     fibo_pack_path: Path | str | None = None,
     fibo_pack_bytes: bytes | None = None,
     fibo_loader: FiboReferenceOntologyLoader | None = None,
+    reference_pack_id: str | None = None,
+    reference_pack_path: Path | str | None = None,
+    reference_pack_bytes: bytes | None = None,
+    state_dir: Path | str | None = None,
     glossary_path: Path | str | None = None,
     glossary_bytes: bytes | None = None,
     discovery_mode: DiscoveryMode | None = None,
@@ -176,6 +203,10 @@ def build_project_knowledge_source(
             fibo_pack_path=fibo_pack_path,
             fibo_pack_bytes=fibo_pack_bytes,
             fibo_loader=fibo_loader,
+            reference_pack_id=reference_pack_id,
+            reference_pack_path=reference_pack_path,
+            reference_pack_bytes=reference_pack_bytes,
+            state_dir=state_dir,
             glossary_path=glossary_path,
             glossary_bytes=glossary_bytes,
         )

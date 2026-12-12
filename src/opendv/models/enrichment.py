@@ -36,6 +36,7 @@ ContradictionCheckKind = Literal[
     "POPULATED_COL_DEPRECATION",
     "KEYLESS_VALUE_OBJECT_SPLIT",
     "PII_DISMISSAL",
+    "RELATIONSHIP_CONTAINMENT_MISMATCH",
 ]
 BlindSpotKind = Literal[
     "wide_table",
@@ -132,20 +133,20 @@ class RetrievedDocumentBlock(StrictModel):
     raw_char_start: int | None = Field(
         default=None,
         ge=0,
-        description="Optional canonical start character offset on the normalized page.",
+        description="Optional normalized page start offset.",
     )
     raw_char_end: int | None = Field(
         default=None,
         ge=0,
-        description="Optional canonical exclusive end character offset on the normalized page.",
+        description="Optional normalized page exclusive end offset.",
     )
     page_content_sha256: str = Field(
         min_length=1,
-        description="SHA-256 digest of the canonical normalized page text.",
+        description="Normalized page text SHA-256.",
     )
     span_modified_by_pii_shrink: bool = Field(
         default=False,
-        description="True when PII/attribution prefix stripping modified block text.",
+        description="True when PII stripping modified text.",
     )
     pool_source: Literal["direct_pool", "cross_cutting_policy", "lexical_fallback"] | None = Field(
         default=None,
@@ -173,57 +174,57 @@ class EnrichmentRetrievalMetrics(StrictModel):
     """Telemetry counters emitted during structured-anchored document block retrieval."""
 
     docs_indexed: int = Field(default=0, ge=0, description="Documents indexed during retrieval.")
-    blocks_scanned: int = Field(default=0, ge=0, description="Document blocks evaluated.")
-    blocks_returned: int = Field(default=0, ge=0, description="Blocks returned after capping.")
+    blocks_scanned: int = Field(default=0, ge=0, description="Blocks evaluated.")
+    blocks_returned: int = Field(default=0, ge=0, description="Blocks returned.")
     blocks_dropped_pii: int = Field(
         default=0,
         ge=0,
-        description="Blocks dropped due to PII/redacted-placeholder overlap.",
+        description="Blocks dropped for PII overlap.",
     )
     pages_skipped_unapproved_scan: int = Field(
         default=0,
         ge=0,
-        description="Scanned pages excluded because they were not in approved_scan_pages.",
+        description="Unapproved scanned pages skipped.",
     )
     blocks_stripped_boilerplate: int = Field(
         default=0,
         ge=0,
-        description="Repeating PDF header/footer/page-number blocks suppressed during indexing.",
+        description="Boilerplate blocks stripped.",
     )
     windows_synthesized: int = Field(
         default=0,
         ge=0,
-        description="Topical windows synthesized for heading-less document blocks.",
+        description="Topical windows synthesized.",
     )
     abbreviations_mined_count: int = Field(
         default=0,
         ge=0,
-        description="Unique corpus abbreviation pairs mined during indexing.",
+        description="Abbreviation pairs mined.",
     )
     ocr_pages_hydrated: int = Field(
         default=0,
         ge=0,
-        description="Approved OCR pages hydrated onto document blocks.",
+        description="Approved OCR pages hydrated.",
     )
     ocr_pages_approved_missing_receipt: int = Field(
         default=0,
         ge=0,
-        description="Approved scan pages missing an OCR receipt artifact.",
+        description="Approved pages missing OCR receipt.",
     )
     blocks_shrunk_pii: int = Field(
         default=0,
         ge=0,
-        description="Blocks segmented cleanly around PII/attribution spans without full drop.",
+        description="Blocks segmented around PII/attribution spans.",
     )
     control_chars_scrubbed: int = Field(
         default=0,
         ge=0,
-        description="Benign zero-width or control characters stripped during egress sanitization.",
+        description="Control characters stripped during sanitization.",
     )
     blocks_trimmed_budget: int = Field(
         default=0,
         ge=0,
-        description="Blocks omitted after priority-tiered packet budget trimming.",
+        description="Blocks omitted after budget trimming.",
     )
     zero_match_clusters: list[str] = Field(
         default_factory=list,
@@ -407,20 +408,20 @@ class DocumentBrowseHit(StrictModel):
     raw_char_start: int | None = Field(
         default=None,
         ge=0,
-        description="Canonical start character offset when intact post-sanitization.",
+        description="Start offset when intact post-sanitization.",
     )
     raw_char_end: int | None = Field(
         default=None,
         ge=0,
-        description="Canonical exclusive end character offset when intact post-sanitization.",
+        description="Exclusive end offset when intact post-sanitization.",
     )
     page_content_sha256: str = Field(
         min_length=1,
-        description="SHA-256 digest of the canonical normalized page text.",
+        description="Normalized page text SHA-256.",
     )
     span_modified_by_pii_shrink: bool = Field(
         default=False,
-        description="True when PII/attribution prefix stripping modified block text.",
+        description="True when PII stripping modified text.",
     )
 
     @model_validator(mode="after")

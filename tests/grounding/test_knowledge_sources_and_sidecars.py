@@ -1811,7 +1811,7 @@ def test_example_glossary_loads_and_covers_all_kinds() -> None:
     assert cal.T == 0.5
     assert cal.s_null_base == -1.22
     assert cal.gamma_null == 0.1
-    assert cal.c_cal == 2.95
+    assert cal.c_cal == 1.25
     assert cal.beta_0 == -1.2
     assert cal.channel_weights == {'lex': 2.2, 'surface': 2.4, 'shape_range': 1.8, 'anchor': 1.1, 'agent': 2.0}
     assert src.pack_sha256 == src.metadata.sha256

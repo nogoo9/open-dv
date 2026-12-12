@@ -50,5 +50,39 @@
       "sha256": "9101e4ece3fc900ad2260fa808fa58d0ae657d1c378bc55f09032da73302dae9",
       "hub_count": 31
     }
+  },
+  "reference_packs": {
+    "fhir-omop-core": {
+      "path": "src/opendv/grounding/providers/pack/packs/fhir-omop-core-pack.json",
+      "sha256": "7e686a9b221caa0767947df6a3a3c248581d0ec968e4d95cd4edfa0d48882ffa",
+      "pack_schema_version": "2.0.0",
+      "concept_count": 42,
+      "property_count": 41,
+      "individual_count": 18
+    },
+    "isa95-gs1-core": {
+      "path": "src/opendv/grounding/providers/pack/packs/isa95-gs1-core-pack.json",
+      "sha256": "ecb3f8c7076acd6a87c8a5a9b819ddece76b9b0d4470085d3f074113be76c919",
+      "pack_schema_version": "2.0.0",
+      "concept_count": 34,
+      "property_count": 29,
+      "individual_count": 17
+    },
+    "tmf-sid-core": {
+      "path": "src/opendv/grounding/providers/pack/packs/tmf-sid-core-pack.json",
+      "sha256": "629ef7101092f8485fa665bc46830052fbe811afed750f53a896258e16c22da7",
+      "pack_schema_version": "2.0.0",
+      "concept_count": 35,
+      "property_count": 26,
+      "individual_count": 14
+    },
+    "schemaorg-b2b": {
+      "path": "src/opendv/grounding/providers/pack/packs/schemaorg-b2b-pack.json",
+      "sha256": "879d5b548440bc4052b1e1290701cb4c4c2fb62cc18fb5721f0f74de765adf2f",
+      "pack_schema_version": "2.0.0",
+      "concept_count": 33,
+      "property_count": 43,
+      "individual_count": 11
+    }
   }
 }

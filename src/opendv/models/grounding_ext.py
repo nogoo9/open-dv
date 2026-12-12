@@ -44,12 +44,16 @@ class GlossaryTermSpec(StrictModel):
     domain_entity: str | None = None
     target_entity: str | None = None
     parent: str | None = None
+    parents: list[str] = Field(default_factory=list)
+    disjoint_with: list[str] = Field(default_factory=list)
+    inverse_of: str | None = None
     expected_type: GlossaryExpectedType | None = None
     identifies: str | None = None
     identifier_scope: Literal["global_standard", "enterprise_sor", "local_source"] | None = None
     pii_category_hint: str | None = None
     allowed_values: list[str] = Field(default_factory=list)
     pattern: str | None = None
+    validator_id: str | None = None
     played_by: str | None = None
     role: str | None = None
 

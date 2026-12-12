@@ -2,11 +2,17 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
-from typing import Final
+from dataclasses import dataclass, replace
+from typing import TYPE_CHECKING, Final
 
 from opendv.grounding.kernel.calibration import CandidateChannelInputs, ColumnCalibrationContext
+from opendv.grounding.kernel.pii_core import (
+    detect_pii_in_column_name,
+    find_pii_spans,
+    has_redacted_placeholder,
+)
 from opendv.grounding.spi import KnowledgeSource
 from opendv.grounding.structured import steward_context as sc
 from opendv.grounding.structured._candidate_inputs import build_candidate_channel_inputs
@@ -26,8 +32,18 @@ from opendv.models.grounding import (
     TableAnchorCandidate,
     TableEvidence,
 )
-from opendv.models.grounding_spi import RecallHit, TableReasoningContext
+from opendv.models.grounding_spi import (
+    RecallHit,
+    RerankCandidateSummary,
+    RerankColumnPacket,
+    TableReasoningContext,
+)
 from opendv.models.modeling_preferences import PkContainmentOverlap
+
+if TYPE_CHECKING:
+    from opendv.grounding.structured.engine import ColumnSymbolicDraft
+
+_FK_RE: Final = re.compile(r"^\s*([^\s.(]+)\s*(?:\(([^)]+)\)|\.(\S+))")
 
 _FK_HINT_KINDS: Final[frozenset[str | None]] = frozenset({
     "foreign_key",
@@ -254,9 +270,107 @@ def recall_column_stage1(
     return (bc, cands, cnote, isb)
 
 
+def build_fk_neighbors(tables: Sequence[TableEvidence]) -> dict[tuple[str, str], list[str]]:
+    """Build PII-free 1-hop FK and containment neighbor summaries keyed by (table_key, col_low)."""
+    nbs: dict[tuple[str, str], set[str]] = {}
+    refs: dict[str, list[str]] = {}
+    for t in tables:
+        tk = t.table_id or t.table_name
+        refs.setdefault(t.table_name.strip().lower(), []).append(tk)
+        if t.table_id:
+            refs[t.table_id] = [tk]
+
+    def put(tk: str, cols: Sequence[str], val: str) -> None:
+        s = val.strip()
+        if (
+            not s
+            or has_redacted_placeholder(s)
+            or find_pii_spans(s, exempt_high_entropy=True, include_redacted_leaks=True)
+        ):
+            return
+        for c in cols:
+            if cs := c.strip().lower():
+                nbs.setdefault((tk, cs), set()).add(s)
+
+    for t in tables:
+        sk = t.table_id or t.table_name
+        for ov in t.containment_hints:
+            if ov.confidence_tier != "LOW_SUPPRESSED":
+                lc, rc = ov.left_cols or [ov.left_col], ov.right_cols or [ov.right_col]
+                put(sk, lc, f"-> {ov.right_table_id}({','.join(rc)})")
+                put(ov.right_table_id, rc, f"<- {sk}({','.join(lc)})")
+        for col in t.columns:
+            if col.fk_ref and (ref := col.fk_ref.strip()):
+                put(sk, (col.column_name,), f"-> {ref}")
+                if m := _FK_RE.match(ref):
+                    tp, cp = m[1], m[2] or m[3]
+                    for tgt in refs.get(tp, refs.get(tp.lower(), ())):
+                        put(tgt, cp.split(","), f"<- {sk}({col.column_name})")
+    return {k: sorted(v)[:8] for k, v in nbs.items()}
+
+
+def assign_rerank_packet(source: KnowledgeSource, d: ColumnSymbolicDraft) -> RerankColumnPacket:
+    """Populate candidate rerank_index slots on d and return a PII-safe RerankColumnPacket."""
+    sl = d.symbolic_outcome.scored_candidates[:15]
+    sent = {s.entry_id: i for i, s in enumerate(sl)}
+    d.candidates = [
+        replace(c, rerank_index=None if c.hard_veto else sent.get(c.entry_id, -1))
+        for c in d.candidates
+    ]
+    cn, p = d.column.column_name, d.profile
+    sums = [
+        RerankCandidateSummary(
+            index=i,
+            label=c.label,
+            entry_kind=c.entry_kind,
+            definition=sc.strip_uris_and_pii(
+                it.definition if it and it.definition else c.label, col_name=cn, max_len=400
+            )
+            or c.label,
+            semantic_hint=c.semantic_context.archetype,
+            prior_score=round(s.probability, 6),
+        )
+        for i, s in enumerate(sl)
+        for c in (s.source_input,)
+        for it in (source.get_item(c.entry_id),)
+    ]
+    evs = (
+        []
+        if (p.pii_tags or p.shape.pii_suppressed or detect_pii_in_column_name(cn))
+        else [str(v).strip() for v in p.shape.observed_enum_values[:30]]
+    )
+    if any(
+        not v
+        or has_redacted_placeholder(v)
+        or find_pii_spans(v, col_name=cn, include_redacted_leaks=True)
+        for v in evs
+    ):
+        evs = []
+    sh = p.shape.model_copy(update={"observed_enum_values": evs})
+    ud = (
+        sc.strip_uris_and_pii(d.untrusted_description, col_name=cn, max_len=512) or None
+        if d.untrusted_description
+        else None
+    )
+    return RerankColumnPacket(
+        column_name=cn,
+        data_type=d.column.data_type,
+        table_id=d.table_id,
+        table_name=d.table_name,
+        steward_note=d.clean_steward_note,
+        untrusted_description=ud,
+        inferred_value_profile=p.model_copy(update={"shape": sh}),
+        pii_tags=p.pii_tags,
+        fk_neighbors=list(d.fk_neighbors),
+        candidates=sums,
+    )
+
+
 __all__ = [
     "TableStage1State",
+    "assign_rerank_packet",
     "build_candidate_channel_inputs",
+    "build_fk_neighbors",
     "is_fk_column",
     "merge_recall_hits",
     "prepare_table_stage1",

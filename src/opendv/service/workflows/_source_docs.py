@@ -60,25 +60,16 @@ from opendv.sources import (
     validate_databricks_host,
     validate_databricks_options,
 )
-from opendv.sources import (
-    preview_table as run_table_preview,
-)
+from opendv.sources import preview_table as run_table_preview
 
 VALID_SOURCE_KINDS: frozenset[str] = frozenset(get_args(SourceKind))
 
 
 def as_doc_format(kind: str) -> Literal["pdf", "markdown", "docx", "domain_note"]:
-    if kind == "pdf":
-        return "pdf"
-    if kind == "markdown":
-        return "markdown"
-    if kind == "docx":
-        return "docx"
-    if kind == "domain_note":
-        return "domain_note"
+    if kind in ("pdf", "markdown", "docx", "domain_note"):
+        return cast(Literal["pdf", "markdown", "docx", "domain_note"], kind)
     raise OpenDVError(
-        f"Unsupported document kind '{kind}'.",
-        error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
+        f"Unsupported document kind '{kind}'.", error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT
     )
 
 
@@ -86,8 +77,7 @@ def as_source_kind(kind: str) -> SourceKind:
     if kind in VALID_SOURCE_KINDS:
         return cast(SourceKind, kind)
     raise OpenDVError(
-        f"Unsupported source kind '{kind}'.",
-        error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
+        f"Unsupported source kind '{kind}'.", error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT
     )
 
 
@@ -137,23 +127,15 @@ def locked_columns_for_source(
 
 
 def _list_tables_index_paginated(
-    project_service: ProjectService,
-    project_id: str,
-    *,
-    q: str | None,
-    source_id: str | None,
-    limit: int | None,
-    offset: int | None,
+    project_service: ProjectService, project_id: str, *, q: str | None,
+    source_id: str | None, limit: int | None, offset: int | None,
 ) -> TableIndexPageResp:
     eff_limit, eff_offset = validate_page_bounds(
         50 if limit is None else limit, 0 if offset is None else offset
     )
     prof_envs = list_all_project_artifacts(
-        project_service,
-        project_id,
-        kind=ArtifactKind.SOURCE_PROFILE,
-        is_active_only=True,
-        include_payload=True,
+        project_service, project_id, kind=ArtifactKind.SOURCE_PROFILE,
+        is_active_only=True, include_payload=True,
     )
     locks = active_evolution_locks(project_service, project_id)
     locked_cols: dict[str, set[str]] = {}
@@ -206,73 +188,44 @@ def _list_tables_index_paginated(
                 for c in cols
                 if isinstance(c, dict) and c.get("fk_target_table")
             ]
-            raw_matches.append(
-                {
-                    "table_id": tid,
-                    "source_id": sid,
-                    "table_name": tname,
-                    "cluster_id": cid,
-                    "col_count": len(cols),
-                    "pii_col_count": pii_cnt,
-                    "pk_cols": pks,
-                    "fk_refs": sorted(set(fks)),
-                    "badge": badge,
-                    "modeled_version": f"v{tw}" if tw is not None else None,
-                }
-            )
+            raw_matches.append({
+                "table_id": tid, "source_id": sid, "table_name": tname, "cluster_id": cid,
+                "col_count": len(cols), "pii_col_count": pii_cnt, "pk_cols": pks,
+                "fk_refs": sorted(set(fks)), "badge": badge,
+                "modeled_version": f"v{tw}" if tw is not None else None,
+            })
     page_meta, sliced_dicts = build_page_meta(
-        raw_matches,
-        limit=eff_limit,
-        offset=eff_offset,
+        raw_matches, limit=eff_limit, offset=eff_offset,
         facets={"source_id": source_counts, "badge": badge_counts},
     )
     return TableIndexPageResp(
-        page=page_meta,
-        items=[TableIndexEntry.model_validate(d) for d in sliced_dicts],
+        page=page_meta, items=[TableIndexEntry.model_validate(d) for d in sliced_dicts]
     )
 
 
 @overload
 def list_tables_index(
-    project_service: ProjectService,
-    project_id: str,
-    *,
-    wave_id: str | None = None,
+    project_service: ProjectService, project_id: str, *, wave_id: str | None = None
 ) -> list[TableIndexEntry]: ...
 
 
 @overload
 def list_tables_index(
-    project_service: ProjectService,
-    project_id: str,
-    *,
-    wave_id: str | None = None,
-    q: str | None = None,
-    source_id: str | None = None,
-    limit: int | None = None,
-    offset: int | None = None,
+    project_service: ProjectService, project_id: str, *, wave_id: str | None = None,
+    q: str | None = None, source_id: str | None = None,
+    limit: int | None = None, offset: int | None = None,
 ) -> list[TableIndexEntry] | TableIndexPageResp: ...
 
 
 def list_tables_index(
-    project_service: ProjectService,
-    project_id: str,
-    *,
-    wave_id: str | None = None,
-    q: str | None = None,
-    source_id: str | None = None,
-    limit: int | None = None,
-    offset: int | None = None,
+    project_service: ProjectService, project_id: str, *, wave_id: str | None = None,
+    q: str | None = None, source_id: str | None = None,
+    limit: int | None = None, offset: int | None = None,
 ) -> list[TableIndexEntry] | TableIndexPageResp:
     """Return MinHash-clustered table index entries or paginated Stage-1 projection."""
     if q is not None or source_id is not None or limit is not None or offset is not None:
         return _list_tables_index_paginated(
-            project_service,
-            project_id,
-            q=q,
-            source_id=source_id,
-            limit=limit,
-            offset=offset,
+            project_service, project_id, q=q, source_id=source_id, limit=limit, offset=offset
         )
     view, profiles = load_source_profiles_for_wave(project_service, project_id, wave_id=wave_id)
     all_tables: list[tuple[str, TableProfile]] = []
@@ -284,7 +237,10 @@ def list_tables_index(
     if len(view.sources) == 1 and all(tbl.cluster_id for _sid, tbl in all_tables):
         cluster_map = {tbl.table_id: tbl.cluster_id or "cluster-0" for _sid, tbl in all_tables}
     else:
-        cluster_map = cluster_tables([t for _sid, t in all_tables]).table_to_cluster
+        all_ovs = [o for p in profiles for o in p.pk_containment_overlaps]
+        cluster_map = cluster_tables(
+            [t for _sid, t in all_tables], containment_overlaps=all_ovs
+        ).table_to_cluster
     locks = active_evolution_locks(project_service, project_id)
     locked_cols: dict[str, set[str]] = {}
     locked_wave_by_tbl: dict[str, int] = {}
@@ -308,11 +264,8 @@ def list_tables_index(
         modeled_ver = f"v{tbl_wave}" if tbl_wave is not None else None
         out.extend(
             build_table_index_entries(
-                [tbl],
-                sid,
-                badge_map=badge_map,
-                modeled_version=modeled_ver,
-                precomputed_clusters=cluster_map,
+                [tbl], sid, badge_map=badge_map,
+                modeled_version=modeled_ver, precomputed_clusters=cluster_map,
             )
         )
     return out
@@ -322,22 +275,15 @@ def attach_driver_remediation(exc: OpenDVError) -> OpenDVError:
     """Attach DRIVER_MISSING remediation when absent without mutating other errors."""
     if exc.error_code == ErrorCode.DRIVER_MISSING and exc.remediation is None:
         return OpenDVError(
-            exc.detail,
-            error_code=exc.error_code,
-            diagnostics=exc.diagnostics,
-            defect_report=exc.defect_report,
-            run_id=exc.run_id,
+            exc.detail, error_code=exc.error_code, diagnostics=exc.diagnostics,
+            defect_report=exc.defect_report, run_id=exc.run_id,
             remediation=build_remediation(ErrorCode.DRIVER_MISSING),
         )
     return exc
 
 
 def _cached_table_preview(
-    source_id: str,
-    target_tbl: TableProfile,
-    *,
-    offset: int,
-    limit: int,
+    source_id: str, target_tbl: TableProfile, *, offset: int, limit: int
 ) -> TablePreviewPage:
     cached_count = max((len(c.sample_values) for c in target_tbl.columns), default=0)
     cached_rows: list[list[str | None]] = [
@@ -345,24 +291,15 @@ def _cached_table_preview(
         for i in range(cached_count)
     ]
     return TablePreviewPage(
-        table_id=target_tbl.table_id,
-        source_id=source_id,
+        table_id=target_tbl.table_id, source_id=source_id,
         columns=[c.col_name for c in target_tbl.columns],
-        rows=cached_rows[offset : offset + limit],
-        total_rows=target_tbl.row_count_est,
+        rows=cached_rows[offset : offset + limit], total_rows=target_tbl.row_count_est,
     )
 
 
 def preview_source_table(
-    project_service: ProjectService,
-    secret_store: KeyringSecretStore,
-    workspace_root: Path,
-    project_id: str,
-    source_id: str,
-    table_id: str,
-    *,
-    offset: int = 0,
-    limit: int = 50,
+    project_service: ProjectService, secret_store: KeyringSecretStore, workspace_root: Path,
+    project_id: str, source_id: str, table_id: str, *, offset: int = 0, limit: int = 50,
     wave_id: str | None = None,
 ) -> TablePreviewPage:
     """Return masked table preview, with offline metadata-only fallback if binary absent."""
@@ -406,8 +343,7 @@ def preview_source_table(
                 f"Missing secret binding(s) for source '{source_id}': {', '.join(missing)}",
                 error_code=ErrorCode.NEEDS_LOCAL_SECRET_BINDING,
                 remediation=build_remediation(
-                    ErrorCode.NEEDS_LOCAL_SECRET_BINDING,
-                    missing_secrets=missing,
+                    ErrorCode.NEEDS_LOCAL_SECRET_BINDING, missing_secrets=missing
                 ),
             )
         if resolved_tokens:
@@ -415,15 +351,9 @@ def preview_source_table(
     if kind == "databricks_uc":
         try:
             return run_table_preview(
-                source_id,
-                kind,
-                cfg.uri_or_path,
-                target_tbl.table_name,
-                options=cfg.options,
-                secret_refs=cfg.secret_refs,
-                offset=offset,
-                limit=limit,
-                profile_timeout_seconds=cfg.profile_timeout_seconds,
+                source_id, kind, cfg.uri_or_path, target_tbl.table_name,
+                options=cfg.options, secret_refs=cfg.secret_refs, offset=offset,
+                limit=limit, profile_timeout_seconds=cfg.profile_timeout_seconds,
                 access_token=access_token,
             )
         except OpenDVError as exc:
@@ -431,23 +361,13 @@ def preview_source_table(
     if src.status == "METADATA_ONLY_BINARY_ABSENT":
         return _cached_table_preview(source_id, target_tbl, offset=offset, limit=limit)
     disk_path, raw_bytes, _sha = resolve_doc_source_with_digest(
-        project_service,
-        workspace_root,
-        project_id,
-        src,
-        wave_id=wave_id,
+        project_service, workspace_root, project_id, src, wave_id=wave_id
     )
     if disk_path is not None:
         return run_table_preview(
-            source_id,
-            kind,
-            str(disk_path),
-            target_tbl.table_name,
-            options=cfg.options,
-            secret_refs=cfg.secret_refs,
-            offset=offset,
-            limit=limit,
-            profile_timeout_seconds=cfg.profile_timeout_seconds,
+            source_id, kind, str(disk_path), target_tbl.table_name,
+            options=cfg.options, secret_refs=cfg.secret_refs,
+            offset=offset, limit=limit, profile_timeout_seconds=cfg.profile_timeout_seconds,
         )
     if raw_bytes is not None:
         raw_name = Path(src.uri_or_filename).name
@@ -461,30 +381,17 @@ def preview_source_table(
             with open(full_path, "wb") as preview_fh:
                 preview_fh.write(raw_bytes)
             return run_table_preview(
-                source_id,
-                kind,
-                full_path,
-                target_tbl.table_name,
-                options=cfg.options,
-                secret_refs=cfg.secret_refs,
-                offset=offset,
-                limit=limit,
-                profile_timeout_seconds=cfg.profile_timeout_seconds,
+                source_id, kind, full_path, target_tbl.table_name,
+                options=cfg.options, secret_refs=cfg.secret_refs,
+                offset=offset, limit=limit, profile_timeout_seconds=cfg.profile_timeout_seconds,
             )
     return _cached_table_preview(source_id, target_tbl, offset=offset, limit=limit)
 
 
 def preview_table_by_id(
-    project_service: ProjectService,
-    secret_store: KeyringSecretStore,
-    workspace_root: Path,
-    project_id: str,
-    table_id: str,
-    *,
-    offset: int = 0,
-    limit: int = 50,
-    source_id: str | None = None,
-    wave_id: str | None = None,
+    project_service: ProjectService, secret_store: KeyringSecretStore, workspace_root: Path,
+    project_id: str, table_id: str, *, offset: int = 0, limit: int = 50,
+    source_id: str | None = None, wave_id: str | None = None,
 ) -> TablePreviewPage:
     """Resolve source_id (when omitted) for table_id and return masked TablePreviewPage."""
     if offset < 0 or limit < 1:
@@ -513,25 +420,14 @@ def preview_table_by_id(
             error_code=ErrorCode.RESOURCE_NOT_FOUND,
         )
     return preview_source_table(
-        project_service,
-        secret_store,
-        workspace_root,
-        project_id,
-        resolved_source_id,
-        table_id,
-        offset=offset,
-        limit=limit,
-        wave_id=wave_id,
+        project_service, secret_store, workspace_root, project_id, resolved_source_id,
+        table_id, offset=offset, limit=limit, wave_id=wave_id,
     )
 
 
 def check_databricks_binding(
-    uri_or_path: str,
-    options: dict[str, str | int | bool],
-    secret_refs: list[str],
-    secret_store: KeyringSecretStore,
-    *,
-    project_precedence: SecretPrecedence | None = None,
+    uri_or_path: str, options: dict[str, str | int | bool], secret_refs: list[str],
+    secret_store: KeyringSecretStore, *, project_precedence: SecretPrecedence | None = None,
 ) -> tuple[str, str]:
     """Validate Databricks connector options, host, and resolve required token secret."""
     if "host" in options and not isinstance(options["host"], str):
@@ -544,11 +440,9 @@ def check_databricks_binding(
     except OpenDVError as exc:
         if exc.error_code == ErrorCode.NEEDS_LOCAL_SECRET_BINDING and exc.remediation is None:
             raise OpenDVError(
-                exc.detail,
-                error_code=exc.error_code,
+                exc.detail, error_code=exc.error_code,
                 remediation=build_remediation(
-                    ErrorCode.NEEDS_LOCAL_SECRET_BINDING,
-                    missing_secrets=secret_refs,
+                    ErrorCode.NEEDS_LOCAL_SECRET_BINDING, missing_secrets=secret_refs
                 ),
             ) from exc
         raise
@@ -572,34 +466,22 @@ def check_databricks_binding(
             f"Missing required local secret binding(s): {', '.join(missing)}",
             error_code=ErrorCode.NEEDS_LOCAL_SECRET_BINDING,
             remediation=build_remediation(
-                ErrorCode.NEEDS_LOCAL_SECRET_BINDING,
-                missing_secrets=missing,
+                ErrorCode.NEEDS_LOCAL_SECRET_BINDING, missing_secrets=missing
             ),
         )
     return eff_host, tokens[0]
 
 
 def profile_with_remediation(
-    source_id: str,
-    kind: SourceKind,
-    uri: str,
-    *,
-    options: dict[str, str | int | bool],
-    secret_refs: list[str],
-    selected_tables: list[str] | None = None,
-    profile_timeout_seconds: int = 30,
-    access_token: str | None = None,
+    source_id: str, kind: SourceKind, uri: str, *, options: dict[str, str | int | bool],
+    secret_refs: list[str], selected_tables: list[str] | None = None,
+    profile_timeout_seconds: int = 30, access_token: str | None = None,
 ) -> SourceProfile:
     """Profile structured source and enrich missing-driver errors with remediation."""
     try:
         return profile_source(
-            source_id,
-            kind,
-            uri,
-            options=options,
-            secret_refs=secret_refs,
-            selected_tables=selected_tables,
-            profile_timeout_seconds=profile_timeout_seconds,
+            source_id, kind, uri, options=options, secret_refs=secret_refs,
+            selected_tables=selected_tables, profile_timeout_seconds=profile_timeout_seconds,
             access_token=access_token,
         )
     except OpenDVError as exc:

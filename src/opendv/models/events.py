@@ -94,7 +94,7 @@ class GroundingReceipt(StrictModel):
     mapping_type: Literal["skos:exactMatch", "skos:closeMatch", "skos:relatedMatch"]
     table_anchor_uri: str | None = None
     provenance: Literal["server_verified", "imported_unverified"] = "server_verified"
-    knowledge_source_kind: Literal["fibo", "pinned_glossary"] = "fibo"
+    knowledge_source_kind: Literal["fibo", "reference_pack", "pinned_glossary"] = "fibo"
 
     @model_validator(mode="after")
     def _validate_target_fields(self) -> GroundingReceipt:

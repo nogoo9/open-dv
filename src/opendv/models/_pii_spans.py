@@ -5,8 +5,14 @@ from __future__ import annotations
 import collections
 import math
 import re
-from collections.abc import Set as AbstractSet
 from typing import Final
+
+from opendv.models._ident_split import (
+    DDL_STOPWORDS as DDL_STOPWORDS,
+)
+from opendv.models._ident_split import (
+    split_identifier_tokens as split_identifier_tokens,
+)
 
 MASKED_PII_TOKEN: Final[str] = "<MASKED_PII>"
 REDACTED_LEAK_RE: Final[re.Pattern[str]] = re.compile(r"(?:<MASKED_PII>|\[REDACTED_)")
@@ -67,16 +73,6 @@ _EXPLICIT_PII_LABEL_RE: Final[re.Pattern[str]] = re.compile(
     r"|card|pan|visa|mastercard|amex)\b"
 )
 _ZERO_WIDTH_RE: Final[re.Pattern[str]] = re.compile(r"[\u200b-\u200f\u2060\ufeff\u00ad]")
-_IDENT_CAMEL_SPLIT_RE: Final[re.Pattern[str]] = re.compile(
-    r"(?<=[a-z])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])|(?<=[A-Za-z])(?=\d)|(?<=\d)(?=[A-Za-z])"
-)
-
-DDL_STOPWORDS: Final[frozenset[str]] = frozenset({
-    "id", "cd", "flg", "ind", "sts", "nbr", "num",
-    "dt", "ts", "dts", "tms", "key", "pk", "fk", "bk", "hk", "sk",
-    "tbl", "col", "fld", "hdr", "dtl", "mstr", "rec", "row", "val",
-    "src", "tgt", "sys", "vw", "tmp", "stg",
-})
 
 _IBAN_LEN_SPEC: Final[str] = (
     "AL28 AD24 AT20 AZ28 BH22 BY28 BE16 BA20 BR29 BG22 CR22 HR21 CY28 CZ24 DK18 DO28 "
@@ -88,29 +84,6 @@ _IBAN_LEN_SPEC: Final[str] = (
 _IBAN_COUNTRY_LENGTHS: Final[dict[str, int]] = {
     tok[:2]: int(tok[2:]) for tok in _IBAN_LEN_SPEC.split()
 }
-
-
-def split_identifier_tokens(
-    identifier: str,
-    *,
-    drop_stopwords: bool = False,
-    stopwords: AbstractSet[str] = DDL_STOPWORDS,
-) -> list[str]:
-    """Split camelCase, PascalCase, snake_case, kebab-case, spaced, and dotted identifiers."""
-    if not identifier:
-        return []
-    tokens: list[str] = []
-    for chunk in re.split(r"[^A-Za-z0-9]+", identifier):
-        if not chunk:
-            continue
-        for sub in _IDENT_CAMEL_SPLIT_RE.split(chunk):
-            low = sub.lower()
-            if not low:
-                continue
-            if drop_stopwords and low in stopwords:
-                continue
-            tokens.append(low)
-    return tokens
 
 
 def compute_shannon_entropy(text: str) -> float:

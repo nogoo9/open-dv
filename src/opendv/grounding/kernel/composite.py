@@ -66,8 +66,21 @@ class CompositeKnowledgeSource:
 
     @property
     def calibration_params(self) -> CalibrationParams | None:
-        """Return first non-None child calibration_params in priority order."""
+        """Prefer reference-pack calibration ('class' anchors) when present, else priority order."""
+        for s in self._sources:
+            if s.calibration_params and "class" in s.metadata.anchor_entry_kinds:
+                return s.calibration_params
         return next((s.calibration_params for s in self._sources if s.calibration_params), None)
+
+    @property
+    def glossary_labels(self) -> frozenset[str]:
+        """Return union of active glossary labels exposed by child sources."""
+        out: set[str] = set()
+        for s in self._sources:
+            labels: object = getattr(s, "glossary_labels", ())
+            if isinstance(labels, Sequence | AbstractSet) and not isinstance(labels, str | bytes):
+                out.update(str(lbl) for lbl in labels)
+        return frozenset(out)
 
     def resolve_entry_source(self, entry_id: str) -> KnowledgeSourceMetadata | None:
         """Return owning child KnowledgeSourceMetadata for entry_id, or None."""

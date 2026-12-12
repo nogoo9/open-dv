@@ -125,8 +125,10 @@ def _packet_signature_id(
             "distinct_ratio": sh.distinct_ratio,
             "surrogate_kind": sh.surrogate_kind,
             "structural_patterns": list(sh.structural_patterns),
+            "observed_enum_values": list(sh.observed_enum_values),
             "pii_suppressed": sh.pii_suppressed,
         },
+        "fk_neighbors": list(pkt.fk_neighbors),
         "candidates": [
             (c.index, c.label, c.entry_kind, c.definition, c.semantic_hint, c.prior_score)
             for c in pkt.candidates

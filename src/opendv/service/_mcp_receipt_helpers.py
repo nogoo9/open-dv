@@ -47,7 +47,7 @@ def _mint_struct_receipt(
     table_anchor_uri: str | None,
     response: GroundingResponse,
     source: KnowledgeSource | None,
-    knowledge_source_kind: Literal["fibo", "pinned_glossary"] | None,
+    knowledge_source_kind: Literal["fibo", "reference_pack", "pinned_glossary"] | None,
     run_id: str,
     wave_id: str | None,
     write_ops: list[ArtifactWriteOp],
@@ -60,8 +60,11 @@ def _mint_struct_receipt(
         fallback_id=response.knowledge_source_id,
         fallback_sha256=response.knowledge_source_sha256,
     )
-    eff_kind: Literal["fibo", "pinned_glossary"] = (
-        (knowledge_source_kind or "fibo") if pack_id == "glossary" else "fibo"
+    _ = knowledge_source_kind
+    eff_kind: Literal["fibo", "reference_pack", "pinned_glossary"] = (
+        "pinned_glossary"
+        if pack_id == "glossary"
+        else ("fibo" if pack_id == "fibo-core" else "reference_pack")
     )
     rcpt = GroundingReceipt(
         target_kind=target_kind,
@@ -95,7 +98,7 @@ def mint_receipts_for_response(
     source: KnowledgeSource | None = None,
     table_id_map: Mapping[str, str],
     table_fp_map: Mapping[str, str],
-    knowledge_source_kind: Literal["fibo", "pinned_glossary"] | None = None,
+    knowledge_source_kind: Literal["fibo", "reference_pack", "pinned_glossary"] | None = None,
     allow_receipts: bool = True,
     wave_id: str | None = None,
     expected_lease_epoch: int | None = None,
@@ -219,7 +222,7 @@ def _mint_receipts_for_response(
     source: KnowledgeSource | None = None,
     table_id_map: Mapping[str, str],
     table_fp_map: Mapping[str, str],
-    knowledge_source_kind: Literal["fibo", "pinned_glossary"] | None = None,
+    knowledge_source_kind: Literal["fibo", "reference_pack", "pinned_glossary"] | None = None,
     allow_receipts: bool = True,
     wave_id: str | None = None,
 ) -> tuple[GroundingResponse, dict[str, GroundingReceipt]]:

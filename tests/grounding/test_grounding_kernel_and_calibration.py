@@ -1616,7 +1616,7 @@ def test_rerank_column_packet_enforces_empty_enums_and_pii_suppression() -> None
     )
     assert pkt.inferred_value_profile.shape.observed_enum_values == []
 
-    # Non-empty observed_enum_values is rejected even when pii_suppressed=False
+    # Safe non-PII observed_enum_values are permitted when pii_suppressed=False and pii_tags=[]
     enum_shape = ColumnShapeStats(
         profiled_non_null_count=20,
         distinct_ratio=0.10,
@@ -1634,12 +1634,22 @@ def test_rerank_column_packet_enforces_empty_enums_and_pii_suppression() -> None
         pii_tags=[],
         shape=enum_shape,
     )
+    safe_pkt = RerankColumnPacket(
+        column_name="ccy",
+        data_type="VARCHAR",
+        inferred_value_profile=enum_profile,
+        pii_tags=[],
+        candidates=[],
+    )
+    assert safe_pkt.inferred_value_profile.shape.observed_enum_values == ["USD", "EUR"]
+
+    # Non-empty observed_enum_values is STILL rejected if packet is PII-tagged or value has PII
     with pytest.raises(ValidationError):
         RerankColumnPacket(
             column_name="ccy",
             data_type="VARCHAR",
             inferred_value_profile=enum_profile,
-            pii_tags=[],
+            pii_tags=["PII_COLUMN:ABA"],
             candidates=[],
         )
 
@@ -2450,11 +2460,26 @@ def test_public_and_spi_grounding_dtos_and_exports() -> None:
             inferred_value_profile=_make_profile(),
             candidates=summaries,
         )
+    safe_enum_pkt = RerankColumnPacket(
+        column_name="c",
+        data_type="VARCHAR",
+        inferred_value_profile=_make_profile(enum_vals=["USD"]),
+        candidates=summaries[:1],
+    )
+    assert safe_enum_pkt.inferred_value_profile.shape.observed_enum_values == ["USD"]
     with pytest.raises(ValidationError):
         RerankColumnPacket(
             column_name="c",
             data_type="VARCHAR",
             inferred_value_profile=_make_profile(enum_vals=["USD"]),
+            pii_tags=["EMAIL"],
+            candidates=summaries[:1],
+        )
+    with pytest.raises(ValidationError):
+        RerankColumnPacket(
+            column_name="c",
+            data_type="VARCHAR",
+            inferred_value_profile=_make_profile(enum_vals=["alice@example.com"]),
             candidates=summaries[:1],
         )
 

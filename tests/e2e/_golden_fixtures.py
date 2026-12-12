@@ -853,16 +853,71 @@ def commit_staged_ontology(client: Any, project_id: str, *, rationale: str) -> A
             payload["yaml_text"] = exp.text
         else:
             tbls = client.get(f"/api/v1/projects/{project_id}/evidence/tables/index").json()
-            payload["operations"] = [
-                {
-                    "op_type": "AddConcept",
-                    "concept_uri": f"urn:e2e:{_slug_ident(t['table_name'])}_{idx}",
-                    "concept_name": t["table_name"],
-                    "description": f"Concept for {t['table_name']}.",
-                    "table_bindings": [{"source_id": t["source_id"], "table_id": t["table_id"], "col_name": "*"}],
-                }
-                for idx, t in enumerate(tbls)
-            ]
+            probe = client.post(
+                f"/api/v1/projects/{project_id}/ontology/accountability",
+                json={"base_revision_id": base_rev},
+            ).json()
+            cols_by_tid: dict[str, list[str]] = {}
+            for entry in probe.get("entries", []):
+                cols_by_tid.setdefault(entry["table_id"], []).append(entry["col_name"])
+            concept_ops: list[dict[str, Any]] = []
+            rel_ops: list[dict[str, Any]] = []
+            concept_uri_by_pk: dict[str, str] = {}
+            first_concept_uri: str | None = None
+            for idx, t in enumerate(tbls):
+                tid = t["table_id"]
+                pks = list(t.get("pk_cols") or [])
+                t_cols = cols_by_tid.get(tid) or pks
+                if len(pks) >= 2 and t.get("col_count") == len(pks):
+                    continue
+                curi = f"urn:e2e:{_slug_ident(t['table_name'])}_{idx}"
+                if first_concept_uri is None:
+                    first_concept_uri = curi
+                if len(pks) == 1:
+                    concept_uri_by_pk.setdefault(pks[0], curi)
+                concept_ops.append(
+                    {
+                        "op_type": "AddConcept",
+                        "concept_uri": curi,
+                        "concept_name": t["table_name"],
+                        "description": f"Concept for {t['table_name']}.",
+                        "table_bindings": (
+                            [
+                                {"source_id": t["source_id"], "table_id": tid, "col_name": c}
+                                for c in t_cols
+                            ]
+                            if t_cols
+                            else [{"source_id": t["source_id"], "table_id": tid, "col_name": "*"}]
+                        ),
+                    }
+                )
+            for idx, t in enumerate(tbls):
+                tid = t["table_id"]
+                pks = list(t.get("pk_cols") or [])
+                if not (len(pks) >= 2 and t.get("col_count") == len(pks)) or not first_concept_uri:
+                    continue
+                src_u = concept_uri_by_pk.get(pks[0], first_concept_uri)
+                tgt_u = concept_uri_by_pk.get(pks[1], first_concept_uri)
+                slug = _slug_ident(t["table_name"])
+                rel_ops.append(
+                    {
+                        "op_type": "AddRelationship",
+                        "relationship": {
+                            "relationship_uri": f"urn:e2e:rel_{slug}_{idx}",
+                            "relationship_name": slug,
+                            "source_concept_uri": src_u,
+                            "target_concept_uri": tgt_u,
+                            "cardinality": "MANY_TO_MANY",
+                            "target_link": f"lnk_{slug}",
+                            "grain_semantics": f"Junction grain for {t['table_name']}.",
+                            "description": f"Junction relationship for {t['table_name']}.",
+                            "source_table_id": tid,
+                            "source_col_name": pks[0],
+                            "source_col_names": pks,
+                        },
+                    }
+                )
+            payload["operations"] = [*concept_ops, *rel_ops]
             payload["waive_quarantine"] = True
 
     acc_resp = client.post(

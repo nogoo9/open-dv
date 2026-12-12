@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import unicodedata
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from functools import lru_cache
@@ -23,6 +24,7 @@ from opendv.grounding.structured._candidate_inputs import (
 )
 from opendv.grounding.structured._paired_columns import detect_paired_columns_impl
 from opendv.grounding.structured.profiler import compute_column_shape_stats
+from opendv.models._ident_split import split_unicode_identifier
 from opendv.models.domain_packs import (
     AcronymContextGuardSpec,
     get_acronym_context_guards,
@@ -47,10 +49,7 @@ _AUDIT_COLS = frozenset({
     "loaded_at",
 })
 NON_PII_BK_PATTERNS: Final[tuple[str, ...]] = get_non_pii_bk_validator_keys()
-_RAW_ID_RE = re.compile(r"[A-Za-z0-9_]+")
-_IDENT_ALNUM_RE = re.compile(r"[A-Za-z0-9]+")
-_CAMEL_1 = re.compile(r"([a-z0-9])([A-Z])")
-_CAMEL_2 = re.compile(r"([A-Z]+)([A-Z][a-z])")
+_RAW_ID_RE = re.compile(r"\w+")
 _SRC_PREF_RE = re.compile(r"(?i)^(?:hub_)?(?:sfdc|sap|erp|crm|csv|parquet|tbl)_")
 
 
@@ -71,8 +70,7 @@ class StewardTableContext:
 
 @lru_cache(maxsize=8192)
 def _split_ident_tokens_cached(text: str) -> tuple[str, ...]:
-    s = _CAMEL_2.sub(r"\1 \2", _CAMEL_1.sub(r"\1 \2", text.strip()))
-    return tuple(t.lower() for t in _IDENT_ALNUM_RE.findall(s))
+    return tuple(split_unicode_identifier(text, split_digits=False))
 
 
 def split_ident_tokens(text: str) -> list[str]:
@@ -111,7 +109,9 @@ def strip_uris_and_pii(text: str, *, col_name: str | None = None, max_len: int =
 
 
 def _raw_toks(parts: Sequence[str]) -> frozenset[str]:
-    return frozenset(t.lower() for p in parts for t in _RAW_ID_RE.findall(p))
+    return frozenset(
+        t.lower() for p in parts for t in _RAW_ID_RE.findall(unicodedata.normalize("NFC", p))
+    )
 
 
 def _guard_allows(guard: AcronymContextGuardSpec, toks: frozenset[str]) -> bool:

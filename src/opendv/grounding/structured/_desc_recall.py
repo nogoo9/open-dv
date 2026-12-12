@@ -9,6 +9,7 @@ from decimal import ROUND_HALF_EVEN, Decimal
 from opendv.grounding.kernel import calibration
 from opendv.grounding.kernel.lexical import STOPWORDS
 from opendv.grounding.spi import KnowledgeSource
+from opendv.models._ident_split import split_unicode_identifier
 from opendv.models.grounding_spi import RecallHit
 
 _PRIMARY_NAME_CUTOFF = 0.55
@@ -19,16 +20,33 @@ _SCALED_DESC_BASE = 0.52
 _SCALED_DESC_GAIN = 0.10
 _MAX_DESC_QUERY_TOKENS = 12
 _DEC_FOUR = Decimal("0.0001")
-_CAMEL_1 = re.compile(r"([a-z0-9])([A-Z])")
-_CAMEL_2 = re.compile(r"([A-Z]+)([A-Z][a-z])")
-_TOKEN_RE = re.compile(r"[A-Za-z0-9]+")
+_ERP_MNEMONIC_RE = re.compile(
+    r"(?i)^(?:(?:zz|yy)[a-z0-9]{2,6}|"
+    r"(?:ebeln|ebelp|waers|erdat|aedat|laufd|laufi|augdt|augbl|shkzg|bschl|koart|blart|budat|bldat))$"
+)
 
 
 def _split_desc_tokens(text: str) -> list[str]:
-    if not text:
-        return []
-    s = _CAMEL_2.sub(r"\1 \2", _CAMEL_1.sub(r"\1 \2", text.strip()))
-    return [t.lower() for t in _TOKEN_RE.findall(s)]
+    return split_unicode_identifier(text, split_digits=False)
+
+
+def is_cryptic_or_opaque_identifier(column_name: str) -> bool:
+    """Return True for synthetic col/field placeholders and cryptic ERP mnemonics."""
+    s = column_name.strip()
+    if calibration._OPAQUE_RE.fullmatch(s):
+        return True
+    if (
+        2 <= len(s) <= 8
+        and s.isascii()
+        and s.isalnum()
+        and any(c.isalpha() for c in s)
+        and len(_split_desc_tokens(s)) == 1
+    ):
+        alpha_chars = [ch for ch in s if ch.isalpha()]
+        vowel_ratio = sum(1 for ch in alpha_chars if ch in "aeiouyAEIOUY") / len(alpha_chars)
+        if vowel_ratio < 0.25 or (len(s) <= 4 and s.isupper()) or _ERP_MNEMONIC_RE.fullmatch(s):
+            return True
+    return False
 
 
 def should_run_description_recall(
@@ -41,7 +59,7 @@ def should_run_description_recall(
     """Return True only when secondary BM25 description recall is permitted and gated open."""
     if not enable_description_recall or not cleaned_description or not cleaned_description.strip():
         return False
-    is_opaque = bool(calibration._OPAQUE_RE.fullmatch(column_name.strip()))
+    is_opaque = is_cryptic_or_opaque_identifier(column_name)
     return primary_top1_name_score < _PRIMARY_NAME_CUTOFF or (
         is_opaque and primary_top1_name_score < _OPAQUE_NAME_CUTOFF
     )
@@ -108,6 +126,7 @@ def recall_by_description(
 __all__ = [
     "DescriptionRecallMatch",
     "build_description_query",
+    "is_cryptic_or_opaque_identifier",
     "recall_by_description",
     "scale_description_score",
     "should_run_description_recall",

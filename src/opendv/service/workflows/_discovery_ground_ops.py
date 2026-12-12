@@ -12,8 +12,13 @@ from opendv.grounding.providers.fibo.knowledge_source import FiboKnowledgeSource
 from opendv.grounding.providers.fibo.loader import FiboPackQueryAdapter
 from opendv.grounding.providers.glossary.knowledge_source import GlossaryKnowledgeSource
 from opendv.grounding.providers.glossary.loader import load_glossary
+from opendv.grounding.providers.pack import (
+    BUNDLED_REFERENCE_PACK_IDS,
+    ReferencePackKnowledgeSource,
+)
 from opendv.grounding.spi import KnowledgeSource
 from opendv.grounding.unstructured import UnstructuredGroundingEngine
+from opendv.models._project_staging import REFERENCE_PACK_ID_RE
 from opendv.models.document_ir import DOC_SOURCE_KINDS, SourceBlob
 from opendv.models.errors import ErrorCode, OpenDVError
 from opendv.models.grounding import (
@@ -42,6 +47,7 @@ from opendv.service._mcp_grounding_helpers import (
 from opendv.service._mcp_ports import load_source_profiles_for_wave
 from opendv.service.parsing_svc import ParsingService, _summarize_document_map
 from opendv.service.readiness import HarnessReadinessService
+from opendv.service.reference_pack_ops import resolve_reference_pack_loader
 from opendv.service.secrets import KeyringSecretStore
 from opendv.service.settings_store import SettingsStore
 from opendv.service.workflows._discovery_wave_ops import (
@@ -144,6 +150,35 @@ async def bootstrap_project_glossary(
     )
 
 
+def _resolve_req_reference_pack_source(
+    ref_pack: str,
+    *,
+    state_dir: Path,
+    matcher: FiboPackQueryAdapter,
+) -> KnowledgeSource:
+    clean_ref = ref_pack.strip()
+    if not clean_ref:
+        raise OpenDVError(
+            "reference_pack must be non-blank.",
+            error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
+        )
+    is_pack_id = clean_ref in BUNDLED_REFERENCE_PACK_IDS or (
+        bool(REFERENCE_PACK_ID_RE.fullmatch(clean_ref))
+        and ".." not in clean_ref
+        and not clean_ref.lower().endswith(".json")
+        and not Path(clean_ref).is_file()
+    )
+    if is_pack_id:
+        if clean_ref == "fibo-core":
+            packs_idx = state_dir / "packs" / "fibo-core" / "packs_index.json"
+            if not packs_idx.is_file():
+                return FiboKnowledgeSource(loader=matcher.loader)
+        loader = resolve_reference_pack_loader(clean_ref, state_dir=state_dir)
+        return ReferencePackKnowledgeSource(loader=loader)
+    loader = resolve_reference_pack_loader("custom", pack_path=clean_ref, state_dir=state_dir)
+    return ReferencePackKnowledgeSource(loader=loader)
+
+
 def resolve_ground_ontology_inputs(
     *,
     project_service: ProjectService,
@@ -233,6 +268,12 @@ def resolve_ground_ontology_inputs(
         base_source = FiboKnowledgeSource(pack_bytes=fibo_pack_bytes)
     elif req.fibo_pack is not None:
         base_source = FiboKnowledgeSource(pack_path=req.fibo_pack)
+    elif req.reference_pack is not None:
+        base_source = _resolve_req_reference_pack_source(
+            req.reference_pack,
+            state_dir=settings.state_dir,
+            matcher=matcher,
+        )
     elif req.knowledge_source == "auto" and glossary_bytes is not None:
         base_source = GlossaryKnowledgeSource(glossary_bytes=glossary_bytes)
     elif req.knowledge_source == "auto" and req.glossary_path is not None:
@@ -254,6 +295,7 @@ def resolve_ground_ontology_inputs(
             req.project_id,
             knowledge_source=req.knowledge_source,
             fibo_loader=matcher.loader,
+            state_dir=settings.state_dir,
         )
     else:
         base_source = FiboKnowledgeSource(loader=matcher.loader)

@@ -4,12 +4,17 @@ from __future__ import annotations
 
 import hashlib
 import re
-from pathlib import Path
 from typing import Literal
 
 from pydantic import Field, field_validator, model_validator
 
-from opendv.models._project_staging import ReviewFlagKind, TentativeMatchSpec
+from opendv.models._project_staging import (
+    ReviewFlagKind,
+    TentativeMatchSpec,
+    TrustedWorkspaceSpec,
+    compute_workspace_agents_sha256,
+    validate_reference_pack_id,
+)
 from opendv.models.diagnostics import (
     DocumentCitationRef,
     ExternalMcpEvidenceRef,
@@ -92,6 +97,7 @@ _PATCH_NULLABLE_FIELDS: frozenset[str] = frozenset(
         "business_context_hints",
         "glossary_yaml",
         "glossary_label",
+        "reference_pack_id",
     }
 )
 
@@ -110,14 +116,6 @@ def _validate_model_override_entry(target: str, model_id: str) -> str:
 
 def _validate_model_overrides_map(overrides: dict[str, str]) -> dict[str, str]:
     return {k: _validate_model_override_entry(k, v) for k, v in overrides.items()}
-
-
-class TrustedWorkspaceSpec(StrictModel):
-    """Approved workspace override pack digest recorded in OS user-state settings."""
-
-    workspace_root: str
-    agent_pack_sha256: str
-    trusted_at: str
 
 
 class WorkspaceSettings(StrictModel):
@@ -172,6 +170,7 @@ class ProjectSettingsSnapshot(StrictModel):
     secret_precedence: SecretPrecedence = "store_first"
     discovery_mode: DiscoveryMode = "incremental_new"
     domain_mode: DomainMode = "fibo"
+    reference_pack_id: str | None = None
     modeling_preferences: ModelingPreferences = Field(default_factory=ModelingPreferences)
     business_context_hints: str | None = Field(default=None, max_length=12_000)
     proving_sample_rows: int = Field(default=200, ge=1, le=5000)
@@ -183,30 +182,16 @@ class ProjectSettingsSnapshot(StrictModel):
     def _check_model_overrides(cls, v: dict[str, str]) -> dict[str, str]:
         return _validate_model_overrides_map(v)
 
+    @field_validator("reference_pack_id")
+    @classmethod
+    def _check_reference_pack_id(cls, v: str | None) -> str | None:
+        return validate_reference_pack_id(v)
+
     @model_validator(mode="after")
     def _validate_strict_tier_lock(self) -> ProjectSettingsSnapshot:
         if self.cegar_policy == "strict" and self.v7_critic_tier != "FRONTIER_CRITIC":
             raise ValueError("v7_critic_tier must be FRONTIER_CRITIC when cegar_policy is strict")
         return self
-
-
-def compute_workspace_agents_sha256(workspace_root: Path) -> str | None:
-    """Compute canonical SHA-256 over .opendv/agents override SKILL.md and modeling guide."""
-    override_root = workspace_root / ".opendv" / "agents"
-    if not override_root.is_dir():
-        return None
-    candidates: list[Path] = [p for p in override_root.glob("*/SKILL.md") if p.is_file()]
-    guide = override_root / "dv2-modeling-guide.md"
-    if guide.is_file():
-        candidates.append(guide)
-    if not candidates:
-        return None
-    by_rel = {p.relative_to(override_root).as_posix(): p for p in candidates}
-    hasher = hashlib.sha256()
-    for rel in sorted(by_rel):
-        text_lf = by_rel[rel].read_text(encoding="utf-8").replace("\r\n", "\n").replace("\r", "\n")
-        hasher.update(rel.encode("utf-8") + b"\x00" + text_lf.encode("utf-8") + b"\x00")
-    return hasher.hexdigest()
 
 
 class ProjectSettingsPatchReq(StrictModel):
@@ -222,6 +207,7 @@ class ProjectSettingsPatchReq(StrictModel):
     secret_precedence: SecretPrecedence | None = None
     discovery_mode: DiscoveryMode | None = None
     domain_mode: DomainMode | None = None
+    reference_pack_id: str | None = None
     model_overrides: dict[str, str | None] | None = None
     modeling_preferences: ModelingPreferences | None = None
     business_context_hints: str | None = Field(default=None, max_length=12_000)
@@ -230,6 +216,11 @@ class ProjectSettingsPatchReq(StrictModel):
     auto_approve_ocr: bool | None = None
     glossary_yaml: str | None = Field(default=None, max_length=2_097_152)
     glossary_label: str | None = None
+
+    @field_validator("reference_pack_id")
+    @classmethod
+    def _check_reference_pack_id(cls, v: str | None) -> str | None:
+        return validate_reference_pack_id(v)
 
     @model_validator(mode="after")
     def _validate_patch(self) -> ProjectSettingsPatchReq:

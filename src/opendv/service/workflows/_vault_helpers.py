@@ -205,7 +205,8 @@ def load_verifier_inputs(
 
     clusters: list[tuple[str, Sequence[str]]] = []
     if all_tables:
-        clustered = cluster_tables(all_tables)
+        all_ovs = [o for p in profiles for o in p.pk_containment_overlaps]
+        clustered = cluster_tables(all_tables, containment_overlaps=all_ovs)
         by_cluster: dict[str, list[str]] = {}
         for tid, cid in clustered.table_to_cluster.items():
             by_cluster.setdefault(cid, []).append(tid)

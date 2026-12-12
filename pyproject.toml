@@ -67,6 +67,7 @@ artifacts = [
     "src/opendv/grounding/providers/fibo/fibo-core-pack.json",
     "src/opendv/grounding/providers/fibo/fibo_calibration.json",
     "src/opendv/grounding/providers/glossary/example_glossary.yaml",
+    "src/opendv/grounding/providers/pack/packs/*.json",
 ]
 
 [tool.hatch.build.targets.wheel.force-include]

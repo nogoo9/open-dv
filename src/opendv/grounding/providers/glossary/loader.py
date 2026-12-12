@@ -14,6 +14,7 @@ import yaml
 from pydantic import ValidationError
 
 from opendv.grounding.providers.glossary._ref_resolution import resolve_term_key
+from opendv.grounding.structured.validators import PATTERN_VALIDATORS
 from opendv.models.errors import ErrorCode, OpenDVError
 from opendv.models.grounding_ext import (
     GlossaryDocument,
@@ -429,7 +430,9 @@ _GLOSSARY_REF_FIELDS: Final[tuple[str, ...]] = (
     "target_entity",
     "identifies",
     "played_by",
+    "inverse_of",
 )
+_GLOSSARY_LIST_REF_FIELDS: Final[tuple[str, ...]] = ("parents", "disjoint_with")
 
 
 def _local_ref_key(ref: str, *, term_id: str, field_name: str) -> str | None:
@@ -446,53 +449,66 @@ def _local_ref_key(ref: str, *, term_id: str, field_name: str) -> str | None:
     return val
 
 
+def _resolve_or_raise(
+    ref: str, tid: str, fld: str, terms: dict[str, GlossaryTermSpec]
+) -> str | None:
+    if (key := _local_ref_key(ref, term_id=tid, field_name=fld)) is None:
+        return None
+    if (canon := resolve_term_key(key, terms)) is None:
+        raise OpenDVError(
+            f"Glossary term '{tid}' field '{fld}' references unknown term '{ref}'.",
+            error_code=ErrorCode.ONT_EVO_CONTRACT_VIOLATION,
+        )
+    return canon
+
+
 def validate_glossary_references(document: GlossaryDocument) -> list[str]:
     """Validate internal term references and parent acyclicity; return non-fatal warnings."""
-    terms = document.terms
-    warnings: list[str] = []
-
-    for term_id in sorted(terms):
-        spec = terms[term_id]
-        for field_name in _GLOSSARY_REF_FIELDS:
-            ref_val = getattr(spec, field_name)
-            if ref_val is None:
-                continue
-            key = _local_ref_key(ref_val, term_id=term_id, field_name=field_name)
-            if key is not None and resolve_term_key(key, terms) is None:
-                raise OpenDVError(
-                    f"Glossary term '{term_id}' field '{field_name}' "
-                    f"references unknown term '{ref_val}'.",
-                    error_code=ErrorCode.ONT_EVO_CONTRACT_VIOLATION,
-                )
-        if spec.played_by is not None and spec.kind not in ("party_role", "relationship", None):
-            warnings.append(f"Glossary term '{term_id}' sets played_by with kind='{spec.kind}'.")
-        if spec.kind == "relationship" and (
-            spec.domain_entity is None or spec.target_entity is None
-        ):
-            warnings.append(
-                f"Glossary relationship '{term_id}' omits domain_entity or target_entity."
+    terms, warnings = document.terms, []
+    for tid in sorted(terms):
+        sp = terms[tid]
+        for fld in _GLOSSARY_REF_FIELDS:
+            if (rv := getattr(sp, fld)) is not None:
+                _resolve_or_raise(rv, tid, fld, terms)
+        for fld in _GLOSSARY_LIST_REF_FIELDS:
+            for rv in getattr(sp, fld):
+                if _resolve_or_raise(rv, tid, fld, terms) == tid and fld == "disjoint_with":
+                    raise OpenDVError(
+                        f"Glossary term '{tid}' cannot be disjoint_with itself.",
+                        error_code=ErrorCode.ONT_EVO_CONTRACT_VIOLATION,
+                    )
+        if sp.validator_id is not None and sp.validator_id not in PATTERN_VALIDATORS:
+            raise OpenDVError(
+                f"Glossary term '{tid}' unknown validator_id '{sp.validator_id}'.",
+                error_code=ErrorCode.ONT_EVO_CONTRACT_VIOLATION,
             )
+        if sp.played_by is not None and sp.kind not in ("party_role", "relationship", None):
+            warnings.append(f"Glossary term '{tid}' sets played_by with kind='{sp.kind}'.")
+        if sp.kind == "relationship" and (sp.domain_entity is None or sp.target_entity is None):
+            warnings.append(f"Glossary relationship '{tid}' omits domain_entity or target_entity.")
 
     state: dict[str, int] = {}
     stack: list[str] = []
 
     def _visit(node: str) -> None:
-        st = state.get(node, 0)
-        if st == 2:
+        if (st := state.get(node, 0)) == 2:
             return
         if st == 1:
-            cycle = [*stack[stack.index(node) :], node]
+            cyc = [*stack[stack.index(node) :], node]
             raise OpenDVError(
-                f"Glossary parent cycle detected: {' -> '.join(cycle)}",
+                f"Glossary parent cycle detected: {' -> '.join(cyc)}",
                 error_code=ErrorCode.ONT_EVO_CONTRACT_VIOLATION,
             )
         state[node] = 1
         stack.append(node)
-        parent_ref = terms[node].parent
-        if parent_ref is not None:
-            p_key = _local_ref_key(parent_ref, term_id=node, field_name="parent")
-            canon = resolve_term_key(p_key, terms) if p_key is not None else None
-            if canon is not None:
+        ts = terms[node]
+        refs = [
+            *([("parent", ts.parent)] if ts.parent is not None else []),
+            *(("parents", p) for p in ts.parents),
+        ]
+        for fld, p_ref in refs:
+            pk = _local_ref_key(p_ref, term_id=node, field_name=fld)
+            if pk is not None and (canon := resolve_term_key(pk, terms)) is not None:
                 _visit(canon)
         stack.pop()
         state[node] = 2

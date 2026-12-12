@@ -13,6 +13,7 @@ from opendv.grounding.structured.profiler import compute_column_shape_stats
 from opendv.models.errors import ErrorCode, OpenDVError
 from opendv.models.modeling_preferences import (
     SURROGATE_BK_RE,
+    PkContainmentOverlap,
     ValueFreqItem,
 )
 from opendv.models.sources import (
@@ -219,10 +220,14 @@ def _to_table_profile(
     )
 
 
-def _assign_clusters(tables: list[TableProfile]) -> list[TableProfile]:
+def _assign_clusters(
+    tables: list[TableProfile],
+    *,
+    containment_overlaps: Sequence[PkContainmentOverlap] = (),
+) -> list[TableProfile]:
     if not tables:
         return tables
-    clustering = cluster_tables(tables)
+    clustering = cluster_tables(tables, containment_overlaps=containment_overlaps)
     return [
         tbl.model_copy(update={"cluster_id": clustering.table_to_cluster.get(tbl.table_id)})
         for tbl in tables
@@ -402,20 +407,12 @@ def profile_source_with_metadata(
         rows_by_table[tbl_prof.table_id] = tokenized_rows
         sample_flags[tbl_prof.table_id] = is_complete
 
-    clustered_tables = _assign_clusters(table_profiles)
-    fingerprint = _compute_schema_fingerprint(clustered_tables)
-    profile = SourceProfile(
-        source_id=source_id,
-        schema_fingerprint=fingerprint,
-        table_count=len(clustered_tables),
-        tables=clustered_tables,
-    )
-
+    fingerprint = _compute_schema_fingerprint(table_profiles)
     capped_digest_keys: dict[str, list[str]] = {}
     target_digests, capped_table_ids = collect_local_target_key_digests(
         kind,
         uri_or_path,
-        clustered_tables,
+        table_profiles,
         sample_flags,
         effective_salt=effective_salt,
         timeout_seconds=profile_timeout_seconds,
@@ -424,17 +421,31 @@ def profile_source_with_metadata(
     )
 
     containment_diag = None
-    if len(clustered_tables) >= 1:
+    overlaps: list[PkContainmentOverlap] = []
+    if len(table_profiles) >= 1:
+        pre_profile = SourceProfile(
+            source_id=source_id,
+            schema_fingerprint=fingerprint,
+            table_count=len(table_profiles),
+            tables=table_profiles,
+        )
         overlaps, containment_diag = compute_pk_containment_overlaps_with_diagnostics(
-            [profile],
+            [pre_profile],
             rows_by_table,
             table_sample_flags=sample_flags,
             target_key_digests_by_table=target_digests,
             digest_salt=effective_salt,
             capped_target_tables=capped_table_ids,
         )
-        if overlaps:
-            profile = profile.model_copy(update={"pk_containment_overlaps": overlaps})
+
+    clustered_tables = _assign_clusters(table_profiles, containment_overlaps=overlaps)
+    profile = SourceProfile(
+        source_id=source_id,
+        schema_fingerprint=fingerprint,
+        table_count=len(clustered_tables),
+        tables=clustered_tables,
+        pk_containment_overlaps=overlaps,
+    )
 
     cat_bundle, sidecar_report = build_combined_descriptions(
         source_id,

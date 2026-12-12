@@ -251,7 +251,10 @@ async def bootstrap_glossary_phase_a(
                 agent_id="glossary-bootstrapper",
                 step="step4",
                 prompt=_build_shard_prompt(
-                    shard, prior_feedback=prior_feedback, repair_error=repair_error
+                    shard,
+                    prior_feedback=prior_feedback,
+                    repair_error=repair_error,
+                    accumulated_terms=accumulated_terms,
                 ),
                 system_instructions=(
                     "Synthesize concise domain glossary terms from table summaries, "

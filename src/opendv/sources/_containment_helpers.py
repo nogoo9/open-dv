@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import re
+import unicodedata
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import lru_cache
 from typing import Any, Final, Literal
 
+from opendv.models._ident_split import split_unicode_identifier
 from opendv.models.key_digests import (
     canonicalize_key_value,
     digest_scalar,
@@ -18,14 +20,15 @@ from opendv.models.modeling_preferences import SURROGATE_BK_RE, PkContainmentOve
 from opendv.models.sources import ColumnProfile, TableProfile
 from opendv.models.vault_ir import DecimalType, map_sql_to_portable_type
 
-_COL_SUFFIX_RE: Final[re.Pattern[str]] = re.compile(r"(?:_id|_key|_code|_pk|_num|_no|_sk|id)$")
+_COL_SUFFIX_RE: Final[re.Pattern[str]] = re.compile(
+    r"(?:_id|_key|_code|_pk|_num|_no|_sk|id)$", re.IGNORECASE
+)
 _SKIP_SHAPES: Final[frozenset[str]] = frozenset({"ISO_DATE", "ISO_TIMESTAMP", "FREE_TEXT"})
 _SKIP_PORTABLE: Final[frozenset[str]] = frozenset(
     {"BOOLEAN", "DATE32", "TIMESTAMP_UTC_US", "JSON_DOCUMENT"}
 )
 _FK_SUFFIXES: Final[tuple[str, ...]] = ("_id", "_key", "_code", "_pk", "_num", "_no", "_sk")
 _TOK_RE: Final[re.Pattern[str]] = re.compile(r"[^a-z0-9]+")
-_CAMEL_RE: Final[re.Pattern[str]] = re.compile(r"([a-z0-9])([A-Z])")
 _SELF_HIERARCHY_NAME_RE: Final[re.Pattern[str]] = re.compile(
     r"(?:reports_?to|supervisor|manager|mgr|parent|superior|ancestor|boss|"
     r"mentor|sponsor|referrer|approver|managed_by|owned_by|referred_by|"
@@ -50,28 +53,48 @@ class ColEntry:
     is_complete: bool
     is_target: bool
     type_family: str
+    numeric_norm_digests: set[int] = field(default_factory=set)
+    has_zero_padded_digits: bool = False
+
+
+def normalize_zero_padded_int_text(canon: str, *, is_pk: bool) -> str | None:
+    """Normalize zero-padded ASCII digit string for numeric bridge containment."""
+    if not canon or not canon.isascii() or not canon.isdigit() or len(canon) > 38:
+        return None
+    norm = canon.lstrip("0") or "0"
+    if not is_pk and norm == "0":
+        return None
+    return norm
 
 
 @lru_cache(maxsize=4096)
 def _table_stems(table_name: str) -> tuple[str, ...]:
+    norm = unicodedata.normalize("NFC", table_name)
     stems: set[str] = set()
-    for tok in _TOK_RE.split(table_name.lower()):
+    for tok in split_unicode_identifier(norm, split_digits=False):
         if not tok:
             continue
         stems.add(tok)
-        if tok.endswith("ies") and len(tok) > 3:
+        if tok.isascii() and tok.endswith("ies") and len(tok) > 3:
             stems.add(tok[:-3] + "y")
-        elif tok.endswith("s") and len(tok) > 2:
+        elif tok.isascii() and tok.endswith("s") and len(tok) > 2:
             stems.add(tok[:-1])
     return tuple(stems)
 
 
 @lru_cache(maxsize=4096)
 def _col_stem_candidates(col_name: str) -> tuple[str, ...]:
-    col_stem = _COL_SUFFIX_RE.sub("", col_name.strip().lower())
+    norm = unicodedata.normalize("NFC", col_name.strip())
+    stripped = _COL_SUFFIX_RE.sub("", norm)
+    col_stem = stripped.lower()
     if len(col_stem) < 2:
         return ()
-    return (col_stem, *(t for t in _TOK_RE.split(col_stem) if len(t) >= 3))
+    sub_toks = tuple(
+        t
+        for t in split_unicode_identifier(stripped, split_digits=False)
+        if len(t) >= 3 or (len(t) >= 2 and not t.isascii())
+    )
+    return tuple(dict.fromkeys((col_stem, *sub_toks)))
 
 
 @lru_cache(maxsize=65536)
@@ -198,21 +221,34 @@ def to_overlap_dto(
 def _is_non_fk_measure_int(col_name: str, format_shape: str | None) -> bool:
     if format_shape != "INT_SEQ" or has_fk_suffix(col_name):
         return False
-    snake = _CAMEL_RE.sub(r"\1_\2", col_name.strip()).lower()
-    return any(_INT_MEASURE_RE.match(t) for t in _TOK_RE.split(snake) if t)
+    norm = unicodedata.normalize("NFC", col_name.strip())
+    return any(_INT_MEASURE_RE.match(t) for t in split_unicode_identifier(norm, split_digits=False))
 
 
-def is_int_seq_coincidence(left: ColEntry, right: ColEntry, reverse_overlap: float) -> bool:
-    """Return True if an INT_SEQ overlap is an integer coincidence trap."""
+def is_int_seq_coincidence(
+    left: ColEntry,
+    right: ColEntry,
+    reverse_overlap: float,
+    *,
+    via_numeric_norm: bool = False,
+) -> bool:
+    """Return True if an INT_SEQ or zero-padded overlap is an integer coincidence trap."""
+    _ = reverse_overlap
     lc, rc = left.col, right.col
-    if lc.format_shape != "INT_SEQ":
+    if not (lc.format_shape == "INT_SEQ" or left.has_zero_padded_digits or via_numeric_norm):
         return False
-    ln, rn = lc.col_name.strip(), rc.col_name.strip()
+    ln = unicodedata.normalize("NFC", lc.col_name.strip())
+    rn = unicodedata.normalize("NFC", rc.col_name.strip())
     if lc.fk_ref == f"{right.table.table_name}.{rc.col_name}":
         return False
     if left.table.table_id == right.table.table_id:
         return not _SELF_HIERARCHY_NAME_RE.search(lc.col_name)
-    if not (rc.is_pk or rc.surrogate_score >= 0.75 or rc.format_shape == "INT_SEQ"):
+    if not (
+        rc.is_pk
+        or rc.surrogate_score >= 0.75
+        or rc.format_shape == "INT_SEQ"
+        or right.has_zero_padded_digits
+    ):
         return False
     if _is_non_fk_measure_int(lc.col_name, lc.format_shape):
         return True
@@ -220,29 +256,30 @@ def is_int_seq_coincidence(left: ColEntry, right: ColEntry, reverse_overlap: flo
     if matches_table_stem(right.table.table_name, lc.col_name):
         return False
 
+    l_digests = left.numeric_norm_digests or left.digests
     if lc.shape_stats is not None:
         left_distinct_ratio = lc.shape_stats.distinct_ratio
     elif left.raw_texts:
-        left_distinct_ratio = len(left.digests) / len(left.raw_texts)
+        left_distinct_ratio = len(l_digests) / len(left.raw_texts)
     else:
         left_distinct_ratio = lc.distinct_count_est / max(1, left.table.row_count_est)
 
     same_non_surr_name = ln.lower() == rn.lower() and not SURROGATE_BK_RE.fullmatch(ln)
     if left_distinct_ratio >= 0.95 and not same_non_surr_name:
         return True
-    if len(left.digests) <= 10:
+    if len(l_digests) <= 10:
         if (
             SURROGATE_BK_RE.fullmatch(rn)
             or rc.surrogate_score >= 0.75
             or not has_fk
-            or (len(left.digests) <= 4 and not same_non_surr_name)
+            or (len(l_digests) <= 4 and not same_non_surr_name)
         ):
             return True
         if (
             not same_non_surr_name
-            and rc.format_shape == "INT_SEQ"
+            and (rc.format_shape == "INT_SEQ" or right.has_zero_padded_digits or via_numeric_norm)
             and left.raw_texts
-            and all(t.isdigit() and 1 <= int(t) <= 10 for t in left.raw_texts)
+            and all(t.isascii() and t.isdigit() and 1 <= int(t) <= 10 for t in left.raw_texts)
         ):
             return True
     return False
@@ -290,6 +327,7 @@ __all__ = [
     "is_target_col",
     "matches_table_stem",
     "normalize_salt",
+    "normalize_zero_padded_int_text",
     "right_rank",
     "self_hierarchy_valid",
     "should_skip_column",

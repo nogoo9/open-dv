@@ -3613,7 +3613,7 @@ export interface components {
              * @description Deterministic contradiction check ID.
              * @enum {string}
              */
-            check_id: "ENUM_DOMAIN_MISMATCH" | "BK_UNIQUENESS_OR_LOCK" | "POPULATED_COL_DEPRECATION" | "KEYLESS_VALUE_OBJECT_SPLIT" | "PII_DISMISSAL";
+            check_id: "ENUM_DOMAIN_MISMATCH" | "BK_UNIQUENESS_OR_LOCK" | "POPULATED_COL_DEPRECATION" | "KEYLESS_VALUE_OBJECT_SPLIT" | "PII_DISMISSAL" | "RELATIONSHIP_CONTAINMENT_MISMATCH";
             /** @description Optional verified document citation backing the prose claim. */
             citation?: components["schemas"]["DocumentCitationRef"] | null;
             /**
@@ -4364,49 +4364,49 @@ export interface components {
         EnrichmentRetrievalMetrics: {
             /**
              * Abbreviations Mined Count
-             * @description Unique corpus abbreviation pairs mined during indexing.
+             * @description Abbreviation pairs mined.
              * @default 0
              */
             abbreviations_mined_count: number;
             /**
              * Blocks Dropped Pii
-             * @description Blocks dropped due to PII/redacted-placeholder overlap.
+             * @description Blocks dropped for PII overlap.
              * @default 0
              */
             blocks_dropped_pii: number;
             /**
              * Blocks Returned
-             * @description Blocks returned after capping.
+             * @description Blocks returned.
              * @default 0
              */
             blocks_returned: number;
             /**
              * Blocks Scanned
-             * @description Document blocks evaluated.
+             * @description Blocks evaluated.
              * @default 0
              */
             blocks_scanned: number;
             /**
              * Blocks Shrunk Pii
-             * @description Blocks segmented cleanly around PII/attribution spans without full drop.
+             * @description Blocks segmented around PII/attribution spans.
              * @default 0
              */
             blocks_shrunk_pii: number;
             /**
              * Blocks Stripped Boilerplate
-             * @description Repeating PDF header/footer/page-number blocks suppressed during indexing.
+             * @description Boilerplate blocks stripped.
              * @default 0
              */
             blocks_stripped_boilerplate: number;
             /**
              * Blocks Trimmed Budget
-             * @description Blocks omitted after priority-tiered packet budget trimming.
+             * @description Blocks omitted after budget trimming.
              * @default 0
              */
             blocks_trimmed_budget: number;
             /**
              * Control Chars Scrubbed
-             * @description Benign zero-width or control characters stripped during egress sanitization.
+             * @description Control characters stripped during sanitization.
              * @default 0
              */
             control_chars_scrubbed: number;
@@ -4418,25 +4418,25 @@ export interface components {
             docs_indexed: number;
             /**
              * Ocr Pages Approved Missing Receipt
-             * @description Approved scan pages missing an OCR receipt artifact.
+             * @description Approved pages missing OCR receipt.
              * @default 0
              */
             ocr_pages_approved_missing_receipt: number;
             /**
              * Ocr Pages Hydrated
-             * @description Approved OCR pages hydrated onto document blocks.
+             * @description Approved OCR pages hydrated.
              * @default 0
              */
             ocr_pages_hydrated: number;
             /**
              * Pages Skipped Unapproved Scan
-             * @description Scanned pages excluded because they were not in approved_scan_pages.
+             * @description Unapproved scanned pages skipped.
              * @default 0
              */
             pages_skipped_unapproved_scan: number;
             /**
              * Windows Synthesized
-             * @description Topical windows synthesized for heading-less document blocks.
+             * @description Topical windows synthesized.
              * @default 0
              */
             windows_synthesized: number;
@@ -4989,6 +4989,8 @@ export interface components {
             allowed_values?: string[];
             /** Definition */
             definition: string;
+            /** Disjoint With */
+            disjoint_with?: string[];
             /** Domain Entity */
             domain_entity?: string | null;
             /** Expected Type */
@@ -4997,12 +4999,16 @@ export interface components {
             identifier_scope?: ("global_standard" | "enterprise_sor" | "local_source") | null;
             /** Identifies */
             identifies?: string | null;
+            /** Inverse Of */
+            inverse_of?: string | null;
             /** Kind */
             kind?: ("entity" | "party_role" | "event" | "agreement" | "identifier" | "attribute" | "code" | "temporal" | "quantity_measure" | "relationship") | null;
             /** Label */
             label: string;
             /** Parent */
             parent?: string | null;
+            /** Parents */
+            parents?: string[];
             /** Pattern */
             pattern?: string | null;
             /** Pii Category Hint */
@@ -5013,6 +5019,8 @@ export interface components {
             role?: string | null;
             /** Target Entity */
             target_entity?: string | null;
+            /** Validator Id */
+            validator_id?: string | null;
         };
         /**
          * GraphAOntology
@@ -5476,6 +5484,8 @@ export interface components {
             policy?: components["schemas"]["GroundingPolicy"] | null;
             /** Project Id */
             project_id?: string | null;
+            /** Reference Pack */
+            reference_pack?: string | null;
             request?: components["schemas"]["GroundingRequest"] | null;
         };
         /**
@@ -7378,6 +7388,8 @@ export interface components {
             proving_sample_rows?: number | null;
             /** Real Row Proving */
             real_row_proving?: boolean | null;
+            /** Reference Pack Id */
+            reference_pack_id?: string | null;
             /** Secret Precedence */
             secret_precedence?: ("store_first" | "env_first") | null;
             /** Timeout Seconds */
@@ -7446,6 +7458,8 @@ export interface components {
              * @default true
              */
             real_row_proving: boolean;
+            /** Reference Pack Id */
+            reference_pack_id?: string | null;
             /**
              * Secret Precedence
              * @default store_first
@@ -8028,7 +8042,7 @@ export interface components {
             matched_channels?: string[];
             /**
              * Page Content Sha256
-             * @description SHA-256 digest of the canonical normalized page text.
+             * @description Normalized page text SHA-256.
              */
             page_content_sha256: string;
             /**
@@ -8043,12 +8057,12 @@ export interface components {
             pool_source?: ("direct_pool" | "cross_cutting_policy" | "lexical_fallback") | null;
             /**
              * Raw Char End
-             * @description Optional canonical exclusive end character offset on the normalized page.
+             * @description Optional normalized page exclusive end offset.
              */
             raw_char_end?: number | null;
             /**
              * Raw Char Start
-             * @description Optional canonical start character offset on the normalized page.
+             * @description Optional normalized page start offset.
              */
             raw_char_start?: number | null;
             /**
@@ -8058,7 +8072,7 @@ export interface components {
             score: number;
             /**
              * Span Modified By Pii Shrink
-             * @description True when PII/attribution prefix stripping modified block text.
+             * @description True when PII stripping modified text.
              * @default false
              */
             span_modified_by_pii_shrink: boolean;

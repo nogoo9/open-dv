@@ -333,6 +333,9 @@ def apply_stateless_enrichment_deltas(
     """Verify enrichment deltas via Gate V4/Gate 3 and apply eligible ops onto GraphAOntology."""
     _, parsed_docs, app_by_id = parse_stateless_enrichment_docs(doc_paths, approved_scan_pages)
     table_profiles = [t for p in profile_bundle.profiles for t in p.tables]
+    overlaps = profile_bundle.pk_containment_overlaps or [
+        ov for p in profile_bundle.profiles for ov in p.pk_containment_overlaps
+    ]
     enr_proj = verify_and_classify_enrichment_deltas(
         enrichment_deltas,
         existing_ontology=updated_ont,
@@ -343,6 +346,8 @@ def apply_stateless_enrichment_deltas(
         actor="agent",
         table_profiles=table_profiles,
         ontology_waivers=ontology_waivers,
+        profiles=profile_bundle.profiles,
+        containment_overlaps=overlaps,
     )
     to_apply = list(enr_proj.auto_staged_deltas)
     if steward_control == "off":

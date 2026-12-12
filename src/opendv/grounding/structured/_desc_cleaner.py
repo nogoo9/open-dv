@@ -3,18 +3,18 @@
 from __future__ import annotations
 
 import re
+import unicodedata
 from collections import Counter, defaultdict
 from collections.abc import Iterable, Sequence
 from collections.abc import Set as AbstractSet
 from dataclasses import dataclass
 
 from opendv.grounding.kernel.pii_core import sanitize_untrusted_text
+from opendv.models._ident_split import split_unicode_camel_and_script
 from opendv.models.grounding import GroundingRequest, TableEvidence
 from opendv.models.grounding_ext import CatalogDescriptionBundle
 
-_WORD_SPAN_RE = re.compile(r"[A-Za-z0-9]+")
-_CAMEL_1 = re.compile(r"([a-z0-9])([A-Z])")
-_CAMEL_2 = re.compile(r"([A-Z]+)([A-Z][a-z])")
+_WORD_SPAN_RE = re.compile(r"[^\W_]+")
 _DF_MIN_TABLES = 2
 _DF_MIN_DESCRIBED_COLS = 15
 _DF_BOILERPLATE_RATIO = 0.35
@@ -57,8 +57,9 @@ def _protected_ngram_set(
     for lbl in (*table_names, *active_glossary_labels):
         if not lbl:
             continue
-        raw_toks = [m.group(0).lower() for m in _WORD_SPAN_RE.finditer(lbl)]
-        camel = _CAMEL_2.sub(r"\1 \2", _CAMEL_1.sub(r"\1 \2", lbl))
+        norm_lbl = unicodedata.normalize("NFC", lbl)
+        raw_toks = [m.group(0).lower() for m in _WORD_SPAN_RE.finditer(norm_lbl)]
+        camel = split_unicode_camel_and_script(norm_lbl, split_digits=False)
         camel_toks = [m.group(0).lower() for m in _WORD_SPAN_RE.finditer(camel)]
         for toks in (raw_toks, camel_toks):
             for n in (2, 3):
@@ -83,7 +84,9 @@ def compute_boilerplate_stoplist(
     tbl_df: dict[str, set[str]] = defaultdict(set)
 
     for tk, text in col_descs:
-        words = [m.group(0).lower() for m in _WORD_SPAN_RE.finditer(text)]
+        words = [
+            m.group(0).lower() for m in _WORD_SPAN_RE.finditer(unicodedata.normalize("NFC", text))
+        ]
         seen: set[str] = set()
         for n in (2, 3):
             for i in range(len(words) - n + 1):
@@ -135,6 +138,7 @@ def strip_boilerplate_spans(text: str | None, stoplist: AbstractSet[str]) -> str
     """Remove overlapping 2-3 word boilerplate n-gram spans from text in a single pass."""
     if not text or not text.strip():
         return None
+    text = unicodedata.normalize("NFC", text)
     if not stoplist:
         return text.strip() or None
 

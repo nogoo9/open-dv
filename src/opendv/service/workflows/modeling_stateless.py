@@ -73,6 +73,7 @@ from opendv.service.workflows._run_adapters import (
 )
 from opendv.service.workflows._source_docs import DOC_SOURCE_KINDS, as_source_kind
 from opendv.sources import (
+    cluster_tables,
     compute_pk_containment_overlaps_with_diagnostics,
     get_source_adapter,
     profile_source_with_metadata,
@@ -237,9 +238,16 @@ def profile_sources_stateless(
             by_left: dict[str, list[PkContainmentOverlap]] = {}
             for ov in overlaps:
                 by_left.setdefault(ov.left_source_id, []).append(ov)
+            cmap = cluster_tables(
+                [t for p in profiles for t in p.tables], containment_overlaps=overlaps
+            ).table_to_cluster
             profiles = [
                 p.model_copy(
                     update={
+                        "tables": [
+                            t.model_copy(update={"cluster_id": cmap.get(t.table_id, t.cluster_id)})
+                            for t in p.tables
+                        ],
                         "pk_containment_overlaps": list(
                             {
                                 (
@@ -250,7 +258,7 @@ def profile_sources_stateless(
                                 ): o
                                 for o in (*p.pk_containment_overlaps, *by_left.get(p.source_id, ()))
                             }.values()
-                        )
+                        ),
                     }
                 )
                 for p in profiles

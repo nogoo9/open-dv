@@ -6,6 +6,7 @@ from collections.abc import Mapping
 from collections.abc import Set as AbstractSet
 from typing import Any
 
+from opendv.grounding.providers.pack.loader import get_bundled_reference_pack_digests
 from opendv.models.errors import ErrorCode, OpenDVError
 from opendv.models.events import GroundingReceipt
 from opendv.models.grounding_ext import PinnedGlossaryRevision
@@ -15,6 +16,8 @@ from opendv.models.sources import DocumentMap
 from opendv.project.core.service import ProjectService
 from opendv.service._mcp_ports import list_all_project_artifacts
 from opendv.service._project_glossary import get_active_glossary
+
+_FIBO_PACK_ID_ALIASES: frozenset[str] = frozenset({"fibo-core", "fibo_v2", "fibo"})
 
 
 def resolve_document_map(source_row: Mapping[str, Any]) -> DocumentMap | None:
@@ -102,13 +105,25 @@ def verify_pack_digest(
     *,
     expected_fibo_sha256: str | None = None,
     allowed_glossary_digests: AbstractSet[str] = frozenset(),
+    allowed_reference_pack_digests: Mapping[str, str] | None = None,
 ) -> bool:
     """Verify receipt.reference_pack_sha256 strictly scoped by reference_pack_id."""
     got = receipt.reference_pack_sha256.strip().lower()
     if receipt.reference_pack_id == "glossary":
         return got in allowed_glossary_digests
-    if expected_fibo_sha256 is not None:
+    is_fibo_alias = receipt.reference_pack_id in _FIBO_PACK_ID_ALIASES
+    if is_fibo_alias and expected_fibo_sha256 is not None:
         return got == expected_fibo_sha256.strip().lower()
+    ref_digests = (
+        allowed_reference_pack_digests
+        if allowed_reference_pack_digests is not None
+        else get_bundled_reference_pack_digests()
+    )
+    expected_pack_sha = ref_digests.get(receipt.reference_pack_id)
+    if expected_pack_sha is None and is_fibo_alias:
+        expected_pack_sha = ref_digests.get("fibo-core")
+    if expected_pack_sha is not None:
+        return got == expected_pack_sha.strip().lower()
     return False
 
 
@@ -170,6 +185,7 @@ def verify_grounding_receipt_binding(
     doc_maps_by_id: Mapping[str, DocumentMap] | None = None,
     active_glossary_digests: AbstractSet[str] = frozenset(),
     expected_fibo_sha256: str | None = None,
+    allowed_reference_pack_digests: Mapping[str, str] | None = None,
 ) -> None:
     """Fail closed unless a non-null grounding_receipt_id matches server receipt + scope."""
     rid = mapping.grounding_receipt_id
@@ -201,13 +217,26 @@ def verify_grounding_receipt_binding(
             f"Grounding receipt '{rid}' mismatch on '{concept.concept_uri}'.",
             error_code=ErrorCode.ONT_EVO_CONTRACT_VIOLATION,
         )
-    if rcpt.reference_pack_id == "glossary" and not verify_pack_digest(
+    bundled_digests = get_bundled_reference_pack_digests()
+    should_check_digest = (
+        rcpt.reference_pack_id == "glossary"
+        or expected_fibo_sha256 is not None
+        or allowed_reference_pack_digests is not None
+        or (rcpt.reference_pack_id != "fibo-core" and rcpt.reference_pack_id in bundled_digests)
+    )
+    if should_check_digest and not verify_pack_digest(
         rcpt,
         expected_fibo_sha256=expected_fibo_sha256,
         allowed_glossary_digests=active_glossary_digests,
+        allowed_reference_pack_digests=(
+            allowed_reference_pack_digests
+            if allowed_reference_pack_digests is not None
+            else bundled_digests
+        ),
     ):
+        kind_label = "Glossary" if rcpt.reference_pack_id == "glossary" else "Reference pack"
         raise OpenDVError(
-            f"Glossary grounding receipt '{rid}' SHA mismatch on '{concept.concept_uri}'.",
+            f"{kind_label} grounding receipt '{rid}' SHA mismatch on '{concept.concept_uri}'.",
             error_code=ErrorCode.ONT_EVO_CONTRACT_VIOLATION,
         )
     if not verify_receipt_target_scope(

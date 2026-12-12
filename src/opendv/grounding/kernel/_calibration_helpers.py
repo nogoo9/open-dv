@@ -9,6 +9,7 @@ from collections.abc import Mapping, Sequence
 from collections.abc import Set as AbstractSet
 from typing import TYPE_CHECKING
 
+from opendv.models._ident_split import split_unicode_identifier
 from opendv.models.grounding import (
     ArchetypeKind,
     CandidateMapping,
@@ -47,11 +48,7 @@ def _sigmoid(x: float) -> float:
 
 
 def _split_tokens(text: str) -> list[str]:
-    if not text:
-        return []
-    s = re.sub(r"([a-z0-9])([A-Z])", r"\1 \2", text.strip())
-    s = re.sub(r"([A-Z]+)([A-Z][a-z])", r"\1 \2", s)
-    return [t.lower() for t in re.findall(r"[A-Za-z0-9]+", s)]
+    return split_unicode_identifier(text, split_digits=False)
 
 
 def normalize_property_label(label: str) -> list[str]:
