@@ -834,9 +834,24 @@ EXPECTED_PUBLIC_AM_FINGERPRINTS: dict[str, tuple[str, str]] = {
 }
 
 def test_all_13_structural_validators_valid_and_invalid() -> None:
-    """All 13 check-digit and format validators enforce strict validity."""
-    assert len(STRUCTURAL_PATTERN_KEYS) == 13
+    """All core 13 and expanded 29 check-digit/format validators enforce strict validity."""
+    assert len(STRUCTURAL_PATTERN_KEYS) == 29
     assert set(PATTERN_VALIDATORS) == set(STRUCTURAL_PATTERN_KEYS)
+    assert {
+        "iso_17442_lei",
+        "iso_6166_isin",
+        "cusip",
+        "sedol",
+        "iban",
+        "aba_routing",
+        "swift_bic",
+        "figi",
+        "iso_4217_ccy",
+        "iso_3166_country",
+        "uuid_v4",
+        "iso_date",
+        "iso_timestamp",
+    } <= set(STRUCTURAL_PATTERN_KEYS)
 
     # 1. LEI (ISO 17442)
     assert is_valid_lei("5493001KJTIIGC8Y1R12") is True

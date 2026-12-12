@@ -1044,6 +1044,9 @@
               },
               {
                 "$ref": "#/components/schemas/MapType-Input"
+              },
+              {
+                "$ref": "#/components/schemas/StructType-Input"
               }
             ],
             "title": "Element Type"
@@ -1088,6 +1091,9 @@
               },
               {
                 "$ref": "#/components/schemas/MapType-Output"
+              },
+              {
+                "$ref": "#/components/schemas/StructType-Output"
               }
             ],
             "title": "Element Type"
@@ -2923,6 +2929,9 @@
               },
               {
                 "$ref": "#/components/schemas/MapType-Output"
+              },
+              {
+                "$ref": "#/components/schemas/StructType-Output"
               }
             ],
             "default": "UTF8_STRING",
@@ -3475,6 +3484,7 @@
           "kind": {
             "enum": [
               "amount_currency",
+              "quantity_uom",
               "effective_interval",
               "composite_key",
               "alternative_keys"
@@ -3943,6 +3953,9 @@
               },
               {
                 "$ref": "#/components/schemas/MapType-Input"
+              },
+              {
+                "$ref": "#/components/schemas/StructType-Input"
               }
             ],
             "description": "Portable physical-neutral logical type.",
@@ -4098,6 +4111,9 @@
               },
               {
                 "$ref": "#/components/schemas/MapType-Output"
+              },
+              {
+                "$ref": "#/components/schemas/StructType-Output"
               }
             ],
             "description": "Portable physical-neutral logical type.",
@@ -5423,7 +5439,7 @@
       },
       "DraftBridgeSpec": {
         "additionalProperties": false,
-        "description": "Draft Zone Z3 multi-hop Bridge specification.",
+        "description": "Draft Zone Z3 multi-hop or bounded recursive hal_* Bridge specification.",
         "properties": {
           "bridge_name": {
             "description": "Zone Z3 Bridge table name (brg_*).",
@@ -5436,9 +5452,34 @@
             "items": {
               "$ref": "#/components/schemas/BridgeHopSpec"
             },
-            "minItems": 1,
             "title": "Hops",
             "type": "array"
+          },
+          "max_recursion_depth": {
+            "anyOf": [
+              {
+                "maximum": 32.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Bounded maximum recursion depth (1..32) when recursive_hal_link is set.",
+            "title": "Max Recursion Depth"
+          },
+          "recursive_hal_link": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Optional hierarchical hal_* Link name for bounded recursive BOM traversal.",
+            "title": "Recursive Hal Link"
           },
           "root_hub": {
             "description": "Anchor Hub name from which bridge hops originate.",
@@ -5449,8 +5490,7 @@
         },
         "required": [
           "bridge_name",
-          "root_hub",
-          "hops"
+          "root_hub"
         ],
         "title": "DraftBridgeSpec",
         "type": "object"
@@ -5499,6 +5539,9 @@
               },
               {
                 "$ref": "#/components/schemas/MapType-Output"
+              },
+              {
+                "$ref": "#/components/schemas/StructType-Output"
               }
             ],
             "description": "Portable physical-neutral logical type.",
@@ -5690,6 +5733,48 @@
         "title": "DraftLinkSpec",
         "type": "object"
       },
+      "DraftPitSpec": {
+        "additionalProperties": false,
+        "description": "Explicit Draft Zone-3 Hub-PIT or Link-PIT specification.",
+        "properties": {
+          "pit_name": {
+            "description": "Zone Z3 PIT table name (pit_*).",
+            "minLength": 1,
+            "title": "Pit Name",
+            "type": "string"
+          },
+          "root_entity": {
+            "description": "Root Hub or Link entity name.",
+            "minLength": 1,
+            "title": "Root Entity",
+            "type": "string"
+          },
+          "root_entity_kind": {
+            "default": "HUB",
+            "description": "Whether root_entity is a HUB or LINK.",
+            "enum": [
+              "HUB",
+              "LINK"
+            ],
+            "title": "Root Entity Kind",
+            "type": "string"
+          },
+          "target_satellites": {
+            "description": "Target non-MAS Satellites tracked in this PIT.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Target Satellites",
+            "type": "array"
+          }
+        },
+        "required": [
+          "pit_name",
+          "root_entity"
+        ],
+        "title": "DraftPitSpec",
+        "type": "object"
+      },
       "DraftSatelliteSpec": {
         "additionalProperties": false,
         "description": "Draft Satellite specification emitted by Step 6 agent synthesis.",
@@ -5863,6 +5948,46 @@
         "title": "DraftSourceBinding",
         "type": "object"
       },
+      "DraftStagingSpec": {
+        "additionalProperties": false,
+        "description": "Draft Zone-1 staging UNNEST and structured extraction declarations for a table.",
+        "properties": {
+          "lateral_unnests": {
+            "description": "Ordered Zone-1 LATERAL UNNEST specifications.",
+            "items": {
+              "$ref": "#/components/schemas/LateralUnnestSpec"
+            },
+            "title": "Lateral Unnests",
+            "type": "array"
+          },
+          "source_id": {
+            "description": "Source system identifier.",
+            "minLength": 1,
+            "title": "Source Id",
+            "type": "string"
+          },
+          "structured_extracts": {
+            "description": "Ordered Zone-1 JSON-Path and Struct field extractions.",
+            "items": {
+              "$ref": "#/components/schemas/StructuredExtractSpec"
+            },
+            "title": "Structured Extracts",
+            "type": "array"
+          },
+          "table_id": {
+            "description": "Source table identifier.",
+            "minLength": 1,
+            "title": "Table Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source_id",
+          "table_id"
+        ],
+        "title": "DraftStagingSpec",
+        "type": "object"
+      },
       "DraftVaultIR": {
         "additionalProperties": false,
         "description": "Pre-L1/L2 Draft Vault IR authored by Step 6 agent runs.",
@@ -5927,6 +6052,14 @@
             "title": "Pending Clarifications",
             "type": "array"
           },
+          "pits": {
+            "description": "Explicit Zone Z3 Hub-PIT and Link-PIT specifications.",
+            "items": {
+              "$ref": "#/components/schemas/DraftPitSpec"
+            },
+            "title": "Pits",
+            "type": "array"
+          },
           "project_id": {
             "description": "Project identifier.",
             "minLength": 1,
@@ -5939,6 +6072,14 @@
               "$ref": "#/components/schemas/DraftSatelliteSpec"
             },
             "title": "Satellites",
+            "type": "array"
+          },
+          "staging_specs": {
+            "description": "Zone-1 LATERAL UNNEST and structured extraction declarations.",
+            "items": {
+              "$ref": "#/components/schemas/DraftStagingSpec"
+            },
+            "title": "Staging Specs",
             "type": "array"
           },
           "wave_number": {
@@ -6392,6 +6533,9 @@
                   },
                   {
                     "$ref": "#/components/schemas/MapType-Output"
+                  },
+                  {
+                    "$ref": "#/components/schemas/StructType-Output"
                   }
                 ]
               },
@@ -8725,6 +8869,9 @@
               },
               {
                 "$ref": "#/components/schemas/MapType-Output"
+              },
+              {
+                "$ref": "#/components/schemas/StructType-Output"
               }
             ],
             "title": "Logical Type"
@@ -8843,6 +8990,9 @@
               },
               {
                 "$ref": "#/components/schemas/MapType-Output"
+              },
+              {
+                "$ref": "#/components/schemas/StructType-Output"
               }
             ],
             "title": "Declared Logical Type"
@@ -8870,6 +9020,9 @@
               },
               {
                 "$ref": "#/components/schemas/MapType-Output"
+              },
+              {
+                "$ref": "#/components/schemas/StructType-Output"
               },
               {
                 "const": "unknown",
@@ -8962,6 +9115,60 @@
           "bkcc_policy"
         ],
         "title": "KeyAuthorityPattern",
+        "type": "object"
+      },
+      "LateralUnnestSpec": {
+        "additionalProperties": false,
+        "description": "Declarative SQL-injection-free Zone-1 LATERAL UNNEST/JSON array flattening spec.",
+        "properties": {
+          "json_array_path": {
+            "default": [],
+            "description": "Optional safe JSON key path segments locating the array to unnest.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Json Array Path",
+            "type": "array"
+          },
+          "ordinality_col": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Optional 1-based ordinality output column name.",
+            "title": "Ordinality Col"
+          },
+          "outer": {
+            "default": false,
+            "description": "True for LEFT/OUTER LATERAL preservation of empty/NULL arrays.",
+            "title": "Outer",
+            "type": "boolean"
+          },
+          "source_col": {
+            "description": "In-scope Z0 or earlier Z1 column identifier to unnest.",
+            "minLength": 1,
+            "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+            "title": "Source Col",
+            "type": "string"
+          },
+          "unnest_alias": {
+            "description": "Identifier alias bound to each unnested element (never 'src' or '_b').",
+            "minLength": 1,
+            "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+            "title": "Unnest Alias",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source_col",
+          "unnest_alias"
+        ],
+        "title": "LateralUnnestSpec",
         "type": "object"
       },
       "LeaseRecord": {
@@ -9695,6 +9902,9 @@
                 },
                 {
                   "$ref": "#/components/schemas/MapType-Output"
+                },
+                {
+                  "$ref": "#/components/schemas/StructType-Output"
                 }
               ]
             },
@@ -9930,6 +10140,9 @@
                 },
                 {
                   "$ref": "#/components/schemas/MapType-Output"
+                },
+                {
+                  "$ref": "#/components/schemas/StructType-Output"
                 }
               ]
             },
@@ -10039,6 +10252,9 @@
               },
               {
                 "$ref": "#/components/schemas/MapType-Input"
+              },
+              {
+                "$ref": "#/components/schemas/StructType-Input"
               }
             ],
             "title": "Key Type"
@@ -10072,6 +10288,9 @@
               },
               {
                 "$ref": "#/components/schemas/MapType-Input"
+              },
+              {
+                "$ref": "#/components/schemas/StructType-Input"
               }
             ],
             "title": "Value Type"
@@ -10111,6 +10330,9 @@
               },
               {
                 "$ref": "#/components/schemas/MapType-Output"
+              },
+              {
+                "$ref": "#/components/schemas/StructType-Output"
               }
             ],
             "title": "Key Type"
@@ -10144,6 +10366,9 @@
               },
               {
                 "$ref": "#/components/schemas/MapType-Output"
+              },
+              {
+                "$ref": "#/components/schemas/StructType-Output"
               }
             ],
             "title": "Value Type"
@@ -13158,6 +13383,19 @@
             "title": "Hops",
             "type": "array"
           },
+          "max_recursion_depth": {
+            "anyOf": [
+              {
+                "maximum": 32.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Recursion Depth"
+          },
           "object_kind": {
             "enum": [
               "PIT",
@@ -13169,6 +13407,26 @@
           "object_name": {
             "minLength": 1,
             "title": "Object Name",
+            "type": "string"
+          },
+          "recursive_hal_link": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recursive Hal Link"
+          },
+          "root_entity_kind": {
+            "default": "HUB",
+            "enum": [
+              "HUB",
+              "LINK"
+            ],
+            "title": "Root Entity Kind",
             "type": "string"
           },
           "root_hub": {
@@ -18115,6 +18373,13 @@
             "title": "Hash Recipes",
             "type": "array"
           },
+          "lateral_unnests": {
+            "items": {
+              "$ref": "#/components/schemas/LateralUnnestSpec"
+            },
+            "title": "Lateral Unnests",
+            "type": "array"
+          },
           "projected_fields": {
             "items": {
               "$ref": "#/components/schemas/IRField"
@@ -18129,6 +18394,13 @@
           "source_table_id": {
             "title": "Source Table Id",
             "type": "string"
+          },
+          "structured_extracts": {
+            "items": {
+              "$ref": "#/components/schemas/StructuredExtractSpec"
+            },
+            "title": "Structured Extracts",
+            "type": "array"
           },
           "view_name": {
             "minLength": 1,
@@ -18353,6 +18625,172 @@
         "title": "StoreDiagnostics",
         "type": "object"
       },
+      "StructField-Input": {
+        "additionalProperties": false,
+        "description": "Named typed field inside a StructType.",
+        "properties": {
+          "field_type": {
+            "anyOf": [
+              {
+                "enum": [
+                  "FIXED_BINARY_32",
+                  "UTF8_STRING",
+                  "INT32",
+                  "INT64",
+                  "DATE32",
+                  "TIMESTAMP_UTC_US",
+                  "BOOLEAN",
+                  "JSON_DOCUMENT"
+                ],
+                "type": "string"
+              },
+              {
+                "$ref": "#/components/schemas/DecimalType"
+              },
+              {
+                "$ref": "#/components/schemas/ArrayType-Input"
+              },
+              {
+                "$ref": "#/components/schemas/MapType-Input"
+              },
+              {
+                "$ref": "#/components/schemas/StructType-Input"
+              }
+            ],
+            "description": "Portable physical-neutral logical type of this struct field.",
+            "title": "Field Type"
+          },
+          "name": {
+            "description": "Field identifier inside StructType.",
+            "minLength": 1,
+            "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+            "title": "Name",
+            "type": "string"
+          },
+          "nullable": {
+            "default": true,
+            "description": "Whether NULL values are permitted for this struct field.",
+            "title": "Nullable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "field_type"
+        ],
+        "title": "StructField",
+        "type": "object"
+      },
+      "StructField-Output": {
+        "additionalProperties": false,
+        "description": "Named typed field inside a StructType.",
+        "properties": {
+          "field_type": {
+            "anyOf": [
+              {
+                "enum": [
+                  "FIXED_BINARY_32",
+                  "UTF8_STRING",
+                  "INT32",
+                  "INT64",
+                  "DATE32",
+                  "TIMESTAMP_UTC_US",
+                  "BOOLEAN",
+                  "JSON_DOCUMENT"
+                ],
+                "type": "string"
+              },
+              {
+                "$ref": "#/components/schemas/DecimalType"
+              },
+              {
+                "$ref": "#/components/schemas/ArrayType-Output"
+              },
+              {
+                "$ref": "#/components/schemas/MapType-Output"
+              },
+              {
+                "$ref": "#/components/schemas/StructType-Output"
+              }
+            ],
+            "description": "Portable physical-neutral logical type of this struct field.",
+            "title": "Field Type"
+          },
+          "name": {
+            "description": "Field identifier inside StructType.",
+            "minLength": 1,
+            "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+            "title": "Name",
+            "type": "string"
+          },
+          "nullable": {
+            "default": true,
+            "description": "Whether NULL values are permitted for this struct field.",
+            "title": "Nullable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "field_type"
+        ],
+        "title": "StructField",
+        "type": "object"
+      },
+      "StructType-Input": {
+        "additionalProperties": false,
+        "description": "Ordered named-field struct logical type.",
+        "properties": {
+          "fields": {
+            "description": "Ordered named fields inside the struct.",
+            "items": {
+              "$ref": "#/components/schemas/StructField-Input"
+            },
+            "minItems": 1,
+            "title": "Fields",
+            "type": "array"
+          },
+          "kind": {
+            "const": "STRUCT",
+            "default": "STRUCT",
+            "description": "Discriminant tag for StructType.",
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "fields"
+        ],
+        "title": "StructType",
+        "type": "object"
+      },
+      "StructType-Output": {
+        "additionalProperties": false,
+        "description": "Ordered named-field struct logical type.",
+        "properties": {
+          "fields": {
+            "description": "Ordered named fields inside the struct.",
+            "items": {
+              "$ref": "#/components/schemas/StructField-Output"
+            },
+            "minItems": 1,
+            "title": "Fields",
+            "type": "array"
+          },
+          "kind": {
+            "const": "STRUCT",
+            "default": "STRUCT",
+            "description": "Discriminant tag for StructType.",
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "fields"
+        ],
+        "title": "StructType",
+        "type": "object"
+      },
       "StructuredEnrichmentPacket": {
         "additionalProperties": false,
         "description": "Bounded PII-safe document evidence packet anchored to one structured cluster.",
@@ -18396,6 +18834,102 @@
           "cluster_id"
         ],
         "title": "StructuredEnrichmentPacket",
+        "type": "object"
+      },
+      "StructuredExtractSpec": {
+        "additionalProperties": false,
+        "description": "Declarative SQL-injection-free Zone-1 JSON-Path or Struct field projection spec.",
+        "properties": {
+          "extract_kind": {
+            "default": "JSON_PATH",
+            "description": "Extraction mechanism: JSON_PATH or native STRUCT_FIELD.",
+            "enum": [
+              "JSON_PATH",
+              "STRUCT_FIELD"
+            ],
+            "title": "Extract Kind",
+            "type": "string"
+          },
+          "is_pii": {
+            "default": false,
+            "description": "Whether extracted values contain PII.",
+            "title": "Is Pii",
+            "type": "boolean"
+          },
+          "logical_type": {
+            "anyOf": [
+              {
+                "enum": [
+                  "FIXED_BINARY_32",
+                  "UTF8_STRING",
+                  "INT32",
+                  "INT64",
+                  "DATE32",
+                  "TIMESTAMP_UTC_US",
+                  "BOOLEAN",
+                  "JSON_DOCUMENT"
+                ],
+                "type": "string"
+              },
+              {
+                "$ref": "#/components/schemas/DecimalType"
+              },
+              {
+                "$ref": "#/components/schemas/ArrayType-Output"
+              },
+              {
+                "$ref": "#/components/schemas/MapType-Output"
+              },
+              {
+                "$ref": "#/components/schemas/StructType-Output"
+              }
+            ],
+            "default": "UTF8_STRING",
+            "description": "Target PortableLogicalType of the extracted Zone-1 column.",
+            "title": "Logical Type"
+          },
+          "nullable": {
+            "default": true,
+            "description": "Whether extracted values may be NULL.",
+            "title": "Nullable",
+            "type": "boolean"
+          },
+          "path_segments": {
+            "default": [],
+            "description": "Ordered safe field/key/index segments (bool forbidden, int >= 0).",
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "title": "Path Segments",
+            "type": "array"
+          },
+          "source_ref": {
+            "description": "In-scope Z0 column or declared unnest_alias to extract from.",
+            "minLength": 1,
+            "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+            "title": "Source Ref",
+            "type": "string"
+          },
+          "target_col": {
+            "description": "Projected Zone-1 staging view output column name.",
+            "minLength": 1,
+            "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+            "title": "Target Col",
+            "type": "string"
+          }
+        },
+        "required": [
+          "target_col",
+          "source_ref"
+        ],
+        "title": "StructuredExtractSpec",
         "type": "object"
       },
       "TableAnchorCandidate": {
@@ -19207,6 +19741,9 @@
                 "$ref": "#/components/schemas/MapType-Input"
               },
               {
+                "$ref": "#/components/schemas/StructType-Input"
+              },
+              {
                 "type": "null"
               }
             ],
@@ -19400,6 +19937,9 @@
               },
               {
                 "$ref": "#/components/schemas/MapType-Output"
+              },
+              {
+                "$ref": "#/components/schemas/StructType-Output"
               },
               {
                 "type": "null"

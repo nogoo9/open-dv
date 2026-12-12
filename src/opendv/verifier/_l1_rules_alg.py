@@ -8,6 +8,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 
 from opendv.models.diagnostics import KeyTierEnum
+from opendv.models.domain_packs import is_tier1_global_bk_column
 from opendv.models.ir_kernel import resolve_bkcc
 from opendv.models.project import EvolutionLockSpec
 from opendv.models.sources import ColumnProfile, SourceProfile, TableProfile
@@ -31,9 +32,6 @@ _TIER_RANK: dict[KeyTierEnum, int] = {
     "TIER_2_ENTERPRISE_SOR": 2,
     "TIER_3_LOCAL_SCOPED": 3,
 }
-_TIER1_HINTS: frozenset[str] = frozenset(
-    {"lei", "lei_code", "isin", "mic", "figi", "iban", "swift_bic", "bic"}
-)
 _TEMPORAL_PRIORITY: tuple[str, ...] = (
     "applied_dts",
     "effective_from",
@@ -161,8 +159,15 @@ def apply_alg_a4_bkcc_and_sparse_fks(
             if is_locked:
                 new_bks.append(bk)
                 continue
+            cp = col_idx.get((bk.table_id, bk.col_name))
+            pats = cp.shape_stats.structural_patterns if (cp and cp.shape_stats) else None
             tier: KeyTierEnum = (
-                "TIER_1_GLOBAL_STANDARD" if bk.col_name.lower() in _TIER1_HINTS else bk.key_tier
+                "TIER_1_GLOBAL_STANDARD"
+                if (
+                    bk.key_tier == "TIER_1_GLOBAL_STANDARD"
+                    or is_tier1_global_bk_column(bk.col_name, pats)
+                )
+                else bk.key_tier
             )
             if tier == "TIER_1_GLOBAL_STANDARD":
                 resolved, bkcc_col = "GLOBAL", None

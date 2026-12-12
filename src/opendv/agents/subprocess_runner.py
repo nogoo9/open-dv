@@ -347,6 +347,7 @@ class SubprocessHarnessRunner(AgentHarnessPort):
                         or len(schema_json) > 4096
                         or '"$ref":"#/$defs/ArrayType"' in schema_json
                         or '"$ref":"#/$defs/MapType"' in schema_json
+                        or '"$ref":"#/$defs/StructType"' in schema_json
                     )
                     if is_complex_schema:
                         inline_agy_schema = schema_json

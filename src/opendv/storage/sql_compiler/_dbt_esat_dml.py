@@ -32,16 +32,28 @@ def rewrite_dbt_vault_refs(
     dialect: DbtSqlDialect = "duckdb",
 ) -> str:
     """Rewrite qualified Z2/Z3 vault table references into dbt `{{ ref(...) }}` calls."""
+    cte_names: set[str] = {
+        m.group(1).strip('"`[]').lower()
+        for m in re.finditer(
+            r"(?:(?:\bWITH(?:\s+RECURSIVE)?)\s+|,\s*)([\"`\[]?[A-Za-z_][A-Za-z0-9_]*[\"`\]]?)\s+AS\s*\(",
+            sql,
+            flags=re.IGNORECASE,
+        )
+    }
     ref_map: dict[str, str] = {}
     for h in ir.hubs:
-        if not h.is_planned_concept:
+        if not h.is_planned_concept and h.hub_name.lower() not in cte_names:
             ref_map[qualify_name(h.zone_id, h.hub_name, aliases, dialect)] = h.hub_name
     for lk in ir.links:
-        ref_map[qualify_name(lk.zone_id, lk.link_name, aliases, dialect)] = lk.link_name
+        if lk.link_name.lower() not in cte_names:
+            ref_map[qualify_name(lk.zone_id, lk.link_name, aliases, dialect)] = lk.link_name
     for s in ir.satellites:
-        ref_map[qualify_name(s.zone_id, s.sat_name, aliases, dialect)] = s.sat_name
+        if s.sat_name.lower() not in cte_names:
+            ref_map[qualify_name(s.zone_id, s.sat_name, aliases, dialect)] = s.sat_name
     out = sql
     for q_name, logical_name in sorted(ref_map.items(), key=lambda kv: len(kv[0]), reverse=True):
+        if q_name.lower() in cte_names:
+            continue
         repl = f"{{{{ ref({jinja_str(logical_name)}) }}}}"
         out = re.sub(
             rf"(?<![A-Za-z0-9_\"\`\]]){re.escape(q_name)}(?![A-Za-z0-9_\"\`\[])",

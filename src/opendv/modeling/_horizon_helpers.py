@@ -11,7 +11,7 @@ from opendv.models.project import HorizonAssumptionSpec
 from opendv.models.wire_dtos_discovery import HoldAnswersReq
 
 _ENTITY_COL_RE = re.compile(r"\b([a-z][a-z0-9_]*)\.([a-z][a-z0-9_]*)\b")
-_DV_ENTITY_RE = re.compile(r"\b((?:hub|lnk|t_lnk|sat|mas|esat|ref|brg|pit|sal)_[a-z0-9_]+)\b")
+_DV_ENTITY_RE = re.compile(r"\b((?:hub|lnk|t_lnk|hal|sat|mas|esat|ref|brg|pit|sal)_[a-z0-9_]+)\b")
 
 
 def horizon_question_dedup_key(question: HorizonQuestion) -> tuple[str, str, str]:

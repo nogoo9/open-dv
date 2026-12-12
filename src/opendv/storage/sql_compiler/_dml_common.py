@@ -11,7 +11,7 @@ import sqlglot
 from sqlglot import exp
 
 from opendv.models.project import DbtSqlDialect
-from opendv.models.vault_ir import ArrayType, DecimalType, MapType, PortableLogicalType
+from opendv.models.vault_ir import ArrayType, DecimalType, MapType, PortableLogicalType, StructType
 from opendv.models.vault_ir_certified import (
     CertifiedHubSpec,
     CertifiedLinkSpec,
@@ -101,6 +101,48 @@ def ghost_col_default_sql(
         if dialect == "redshift":
             return "JSON_PARSE('{}')"
         return f"CAST(map() AS {dt})"
+    if isinstance(ltype, StructType):
+        dt = lower_logical_type(ltype, target_id)
+        if dialect == "snowflake":
+            return "OBJECT_CONSTRUCT()"
+        if dialect == "postgres":
+            return "CAST('{}' AS JSONB)"
+        if dialect == "tsql":
+            return "CAST('{}' AS NVARCHAR(MAX))"
+        if dialect == "redshift":
+            return "JSON_PARSE('{}')"
+        if dialect == "bigquery" and dt == "JSON":
+            return "PARSE_JSON('{}')"
+        if dialect == "clickhouse":
+            ch_vals: list[str] = []
+            for sf in ltype.fields:
+                ft_ch = lower_logical_type(sf.field_type, target_id)
+                sf_null = sf.nullable and not ft_ch.startswith(
+                    ("Array(", "Map(", "Tuple(", "JSON", "Nullable(")
+                )
+                ch_vals.append(
+                    ghost_col_default_sql(
+                        sf.name, sf.field_type, sf_null, seed, target_id, dialect
+                    )
+                )
+            return f"CAST(tuple({', '.join(ch_vals)}) AS {dt})"
+        field_defs = [
+            (
+                sf,
+                ghost_col_default_sql(
+                    sf.name, sf.field_type, sf.nullable, seed, target_id, dialect
+                ),
+            )
+            for sf in ltype.fields
+        ]
+        if dialect == "duckdb":
+            args = ", ".join(f'"{sf.name}" := {v}' for sf, v in field_defs)
+            return f"CAST(STRUCT_PACK({args}) AS {dt})"
+        if dialect == "databricks":
+            args = ", ".join(f"'{sf.name}', {v}" for sf, v in field_defs)
+            return f"CAST(NAMED_STRUCT({args}) AS {dt})"
+        args = ", ".join(f"{v} AS {quote_ident(sf.name, dialect)}" for sf, v in field_defs)
+        return f"CAST(STRUCT({args}) AS {dt})"
     return f"'{seed.default_string}'"
 
 

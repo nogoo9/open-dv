@@ -15,6 +15,7 @@ from opendv.storage.prover._dyn_sat_checks import check_satellite_invariants, qu
 from opendv.storage.prover.edge_batches import AdversarialBatchSummary
 from opendv.storage.sql_compiler._scalar_exprs import predicate_to_sqlglot
 from opendv.storage.sql_compiler.ddl_builders import (
+    is_pit_bridge_excluded,
     planned_exclusion_sets,
     qualify_name,
     resolve_pit_bridge_columns,
@@ -268,7 +269,7 @@ def run_all_dyn_invariants(
 
     # DV-DYN-014: Ghost/Zero-key business metric leakage guard in Z3/Z4
     for pb in ir.pit_bridges:
-        if pb.root_hub in planned_hubs:
+        if is_pit_bridge_excluded(pb, planned_hubs, excluded_links):
             continue
         pf = qualify_name("Z3", pb.object_name, aliases)
         _, pit_root_hk, _ = resolve_pit_bridge_columns(pb, ir, 255)
@@ -309,17 +310,30 @@ def run_all_dyn_invariants(
 
     sats_by_name = {s.sat_name: s for s in ir.satellites}
     for pb in ir.pit_bridges:
-        if pb.root_hub in planned_hubs or pb.object_kind != "PIT":
+        if is_pit_bridge_excluded(pb, planned_hubs, excluded_links) or pb.object_kind != "PIT":
             continue
         pf = qualify_name("Z3", pb.object_name, aliases)
         src_root_hk, pit_root_hk, targets = resolve_pit_bridge_columns(pb, ir, 255)
         q_srhk, q_prhk = _qi(src_root_hk), _qi(pit_root_hk)
-        hub_obj = hubs_by_name.get(pb.root_hub)
-        if hub_obj is not None:
-            hf = qualify_name(hub_obj.zone_id, hub_obj.hub_name, aliases)
+        lnk_obj = (
+            links_by_name.get(pb.root_hub)
+            if (pb.root_entity_kind == "LINK" or pb.root_hub not in hubs_by_name)
+            else None
+        )
+        hub_obj = hubs_by_name.get(pb.root_hub) if lnk_obj is None else None
+        rf = (
+            qualify_name(hub_obj.zone_id, hub_obj.hub_name, aliases)
+            if hub_obj is not None
+            else (
+                qualify_name(lnk_obj.zone_id, lnk_obj.link_name, aliases)
+                if lnk_obj is not None
+                else ""
+            )
+        )
+        if rf:
             missing_pit = query_counterexamples(
                 conn,
-                f"SELECT h.{q_srhk} AS missing_pit_hk FROM {hf} AS h "
+                f"SELECT h.{q_srhk} AS missing_pit_hk FROM {rf} AS h "
                 f"LEFT JOIN {pf} AS p ON h.{q_srhk} = p.{q_prhk} "
                 f"WHERE h.{q_srhk} <> {zero_00} AND h.{q_srhk} <> {zero_ff} "
                 f"AND p.{q_prhk} IS NULL",

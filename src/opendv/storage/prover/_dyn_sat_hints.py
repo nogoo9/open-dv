@@ -19,13 +19,14 @@ from opendv.models.diagnostics import RealDataCheckStatus, RealDataRuleResult
 from opendv.models.modeling_preferences import SURROGATE_BK_RE, RemediationHint
 from opendv.models.pii_tokenizer import PII_TOKEN_RE
 from opendv.models.sources import ColumnProfile
-from opendv.models.vault_ir import ArrayType, DecimalType, MapType, PortableLogicalType
+from opendv.models.vault_ir import ArrayType, DecimalType, MapType, PortableLogicalType, StructType
 from opendv.models.vault_ir_certified import (
     CertifiedSatelliteSpec,
     CertifiedVaultIR,
     StagingViewSpec,
 )
 from opendv.storage.sql_compiler.ddl_builders import (
+    is_pit_bridge_excluded,
     planned_exclusion_sets,
 )
 from opendv.storage.sql_compiler.ddl_builders import (
@@ -216,7 +217,7 @@ def find_candidate_cdk(
             a.name in sys_cols
             or _TEMPORAL_COL_RE.search(a.name)
             or a.logical_type in _SKIP_CDK_TYPES
-            or isinstance(a.logical_type, (ArrayType, MapType))
+            or isinstance(a.logical_type, (ArrayType, MapType, StructType))
             or SURROGATE_BK_RE.match(a.name)
             or ((cp := col_profs.get(a.name)) is not None and cp.surrogate_score >= 0.75)
         ):
@@ -301,8 +302,12 @@ def collect_rule_source_table_ids(ir: CertifiedVaultIR) -> dict[str, list[str]]:
     excluded_roots = planned_hubs | excluded_links | excluded_sats
     d14_tids: list[str] = []
     for pb in ir.pit_bridges:
-        if pb.root_hub not in planned_hubs:
-            for name in (pb.root_hub, *pb.target_satellites_or_links):
+        if not is_pit_bridge_excluded(pb, planned_hubs, excluded_links):
+            for name in (
+                pb.root_hub,
+                *pb.target_satellites_or_links,
+                *(h.link_name for h in pb.hops),
+            ):
                 d14_tids.extend(ent_tids.get(name, ()))
     for mart in ir.information_marts:
         if mart.root_entity not in excluded_roots:
@@ -310,7 +315,10 @@ def collect_rule_source_table_ids(ir: CertifiedVaultIR) -> dict[str, list[str]]:
                 d14_tids.extend(ent_tids.get(name, ()))
 
     pits = [
-        pb for pb in ir.pit_bridges if pb.root_hub not in planned_hubs and pb.object_kind == "PIT"
+        pb
+        for pb in ir.pit_bridges
+        if not is_pit_bridge_excluded(pb, planned_hubs, excluded_links)
+        and pb.object_kind == "PIT"
     ]
     if pits:
         d15_tids = [
@@ -374,6 +382,8 @@ def project_pii_token_for_type(val: Any, ltype: PortableLogicalType | str) -> An
                 val, ltype.value_type
             )
         }
+    if isinstance(ltype, StructType):
+        return {sf.name: project_pii_token_for_type(val, sf.field_type) for sf in ltype.fields}
     return val
 
 

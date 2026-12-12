@@ -26,6 +26,7 @@ from opendv.models.vault_ir import (
     PredicateBranch,
     PredicateLeaf,
     PredicateNode,
+    StructType,
 )
 from opendv.models.vault_ir_certified import HashRecipeSpec, SeedRecordsSpec
 
@@ -105,6 +106,20 @@ def _canonical_json_value(value: Any, ltype: PortableLogicalType | None = None) 
         }
     if isinstance(ltype, ArrayType):
         return [_canonical_json_value(v, ltype.element_type) for v in value]
+    if isinstance(ltype, StructType):
+        if isinstance(value, Mapping):
+            return {
+                sf.name: _canonical_json_value(value.get(sf.name), sf.field_type)
+                for sf in ltype.fields
+            }
+        if isinstance(value, (list, tuple)):
+            return {
+                sf.name: _canonical_json_value(
+                    value[i] if i < len(value) else None, sf.field_type
+                )
+                for i, sf in enumerate(ltype.fields)
+            }
+        raise ValueError(f"Unsupported StructType value {value!r}")
     if isinstance(value, Mapping):
         return {_canonical_json_key(k): _canonical_json_value(v) for k, v in value.items()}
     if isinstance(value, (list, tuple)):
@@ -156,7 +171,9 @@ def format_scalar_alg_a5(
     if isinstance(value, str) and value.strip() == "":
         return None
 
-    if isinstance(logical_type, (ArrayType, MapType)) or isinstance(value, (list, Mapping)):
+    if isinstance(logical_type, (ArrayType, MapType, StructType)) or isinstance(
+        value, (list, Mapping)
+    ):
         parsed_val: Any = value
         if isinstance(value, str):
             try:

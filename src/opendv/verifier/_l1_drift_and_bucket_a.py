@@ -11,13 +11,16 @@ from collections.abc import Sequence
 from opendv.models.evolution_lock import EvolutionLockSpec
 from opendv.models.sources import ColumnProfile, SourceProfile
 from opendv.models.vault_ir import (
+    ArrayType,
     DecimalType,
     DraftField,
     DraftSatelliteSpec,
     DraftSourceBinding,
     DraftVaultIR,
+    MapType,
     PortableLogicalType,
     SatKind,
+    StructType,
     map_sql_to_portable_type,
 )
 from opendv.models.vault_ir_certified import CertifiedVaultIR
@@ -130,6 +133,23 @@ def is_lossless_type_widening(
         return (new_type.precision - new_type.scale) >= (
             old_type.precision - old_type.scale
         ) and new_type.scale >= old_type.scale
+    if isinstance(old_type, ArrayType) and isinstance(new_type, ArrayType):
+        return is_lossless_type_widening(old_type.element_type, new_type.element_type)
+    if isinstance(old_type, MapType) and isinstance(new_type, MapType):
+        return old_type.key_type == new_type.key_type and is_lossless_type_widening(
+            old_type.value_type, new_type.value_type
+        )
+    if isinstance(old_type, StructType) and isinstance(new_type, StructType):
+        if len(new_type.fields) < len(old_type.fields):
+            return False
+        for old_f, new_f in zip(old_type.fields, new_type.fields, strict=False):
+            if (
+                old_f.name != new_f.name
+                or (old_f.nullable and not new_f.nullable)
+                or not is_lossless_type_widening(old_f.field_type, new_f.field_type)
+            ):
+                return False
+        return all(f.nullable for f in new_type.fields[len(old_type.fields) :])
     return False
 
 

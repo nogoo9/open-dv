@@ -17,6 +17,7 @@ from opendv.models.vault_ir import (
     PredicateBranch,
     PredicateLeaf,
     PredicateNode,
+    StructType,
 )
 from opendv.storage.sql_compiler._collection_exprs import (
     SQL_RESERVED_KEYWORDS,
@@ -242,7 +243,7 @@ def format_scalar_sql(
     is_business_key: bool = True,
 ) -> str:
     """Render canonical Alg A.5 scalar normalization SQL for a column expression."""
-    if isinstance(logical_type, (ArrayType, MapType)):
+    if isinstance(logical_type, (ArrayType, MapType, StructType)):
         return collection_norm_sql(col_sql, logical_type, dialect)
     if logical_type == "BOOLEAN":
         return _boolean_norm_sql(col_sql, dialect)

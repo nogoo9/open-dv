@@ -76,7 +76,7 @@ class V1bIndex:
 def norm_entity_slug(name: str) -> str:
     """Normalize concept or DV2 entity names for fallback structural matching."""
     low = name.strip().lower()
-    for pfx in ("hub_", "lnk_", "t_lnk_", "sal_", "sat_", "mas_", "esat_", "ref_"):
+    for pfx in ("hub_", "lnk_", "t_lnk_", "hal_", "sal_", "sat_", "mas_", "esat_", "ref_"):
         if low.startswith(pfx):
             low = low[len(pfx) :]
             break

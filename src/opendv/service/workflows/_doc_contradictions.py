@@ -34,7 +34,7 @@ _DEPRECATION_RE: Final[re.Pattern[str]] = re.compile(
 
 def _norm_slug(name: str) -> str:
     low = name.strip().lower()
-    for pfx in ("hub_", "lnk_", "t_lnk_", "sat_", "esat_", "ref_"):
+    for pfx in ("hub_", "lnk_", "t_lnk_", "sal_", "hal_", "sat_", "mas_", "esat_", "ref_"):
         if low.startswith(pfx):
             low = low[len(pfx) :]
             break

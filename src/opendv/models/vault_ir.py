@@ -2,11 +2,27 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
-from typing import Annotated, Any, Literal, Protocol
+from collections.abc import Sequence
+from typing import Annotated, Literal, Protocol
 
 from pydantic import Field, model_validator
 
+from opendv.models._portable_type_parser import (
+    ArrayType,
+    DecimalType,
+    MapType,
+    PortableLogicalType,
+    StructField,
+    StructType,
+    format_portable_logical_type,
+    parse_sql_to_portable_type,
+)
+from opendv.models._vault_ir_z1_z3 import (
+    DraftPitSpec,
+    DraftStagingSpec,
+    LateralUnnestSpec,
+    StructuredExtractSpec,
+)
 from opendv.models.diagnostics import (
     AntiPatternJustification,
     ClarificationQuestion,
@@ -17,115 +33,9 @@ from opendv.models.diagnostics import (
 )
 
 
-class DecimalType(StrictModel):
-    """Fixed-precision decimal logical type."""
-
-    kind: Literal["DECIMAL"] = "DECIMAL"
-    precision: int = Field(ge=1, le=38)
-    scale: int = Field(ge=0, le=38)
-
-    @model_validator(mode="after")
-    def _validate_scale(self) -> DecimalType:
-        if self.scale > self.precision:
-            raise ValueError(
-                f"Decimal scale ({self.scale}) cannot exceed precision ({self.precision})"
-            )
-        return self
-
-
-class ArrayType(StrictModel):
-    """Ordered array logical type."""
-
-    kind: Literal["ARRAY"] = "ARRAY"
-    element_type: PortableLogicalType
-
-
-class MapType(StrictModel):
-    """Key-value map logical type."""
-
-    kind: Literal["MAP"] = "MAP"
-    key_type: PortableLogicalType
-    value_type: PortableLogicalType
-
-
-PortableLogicalType = (
-    Literal[
-        "FIXED_BINARY_32",
-        "UTF8_STRING",
-        "INT32",
-        "INT64",
-        "DATE32",
-        "TIMESTAMP_UTC_US",
-        "BOOLEAN",
-        "JSON_DOCUMENT",
-    ]
-    | DecimalType
-    | ArrayType
-    | MapType
-)
-
-ArrayType.model_rebuild()
-MapType.model_rebuild()
-
-_CANONICAL_PORTABLE_LOGICAL_TYPES: dict[str, PortableLogicalType] = {
-    "FIXED_BINARY_32": "FIXED_BINARY_32",
-    "UTF8_STRING": "UTF8_STRING",
-    "INT32": "INT32",
-    "INT64": "INT64",
-    "DATE32": "DATE32",
-    "TIMESTAMP_UTC_US": "TIMESTAMP_UTC_US",
-    "BOOLEAN": "BOOLEAN",
-    "JSON_DOCUMENT": "JSON_DOCUMENT",
-}
-
-
 def map_sql_to_portable_type(sql_type: str) -> PortableLogicalType:
     """Map SQL type strings or canonical PortableLogicalType literals to PortableLogicalType."""
-    upper = sql_type.strip().upper()
-    if upper in _CANONICAL_PORTABLE_LOGICAL_TYPES:
-        return _CANONICAL_PORTABLE_LOGICAL_TYPES[upper]
-    if upper.startswith(("DECIMAL", "NUMERIC")):
-        inner = upper.split("(", 1)[1].rstrip(")") if "(" in upper else "38,10"
-        parts = [p.strip() for p in inner.split(",")]
-        prec = min(38, max(1, int(parts[0]))) if parts and parts[0].isdigit() else 38
-        scale = min(prec, max(0, int(parts[1]))) if len(parts) > 1 and parts[1].isdigit() else 0
-        return DecimalType(precision=prec, scale=scale)
-    if "BOOL" in upper:
-        return "BOOLEAN"
-    if upper in ("INT", "INT4", "INTEGER", "SMALLINT", "TINYINT"):
-        return "INT32"
-    if any(tok in upper for tok in ("BIGINT", "INT8", "INT64", "HUGEINT")):
-        return "INT64"
-    if upper in ("DOUBLE", "FLOAT", "REAL", "FLOAT8", "FLOAT4"):
-        return DecimalType(precision=38, scale=10)
-    if upper == "DATE":
-        return "DATE32"
-    if "TIMESTAMP" in upper or "DATETIME" in upper:
-        return "TIMESTAMP_UTC_US"
-    if "JSON" in upper:
-        return "JSON_DOCUMENT"
-    if "BLOB" in upper or "BINARY" in upper:
-        return "FIXED_BINARY_32"
-    return "UTF8_STRING"
-
-
-def format_portable_logical_type(ltype: Any) -> str:
-    """Format a PortableLogicalType model, dict, or literal as a display string."""
-    if ltype is None or ltype == "":
-        return "UTF8_STRING"
-    if isinstance(ltype, str):
-        return ltype
-    g = ltype.get if isinstance(ltype, Mapping) else lambda k, d=None: getattr(ltype, k, d)
-    kind = g("kind")
-    if isinstance(ltype, DecimalType) or kind == "DECIMAL":
-        return f"DECIMAL({g('precision', 38)},{g('scale', 0)})"
-    if isinstance(ltype, ArrayType) or kind == "ARRAY":
-        return f"ARRAY<{format_portable_logical_type(g('element_type'))}>"
-    if isinstance(ltype, MapType) or kind == "MAP":
-        kt = format_portable_logical_type(g("key_type"))
-        vt = format_portable_logical_type(g("value_type"))
-        return f"MAP<{kt}, {vt}>"
-    return str(ltype)
+    return parse_sql_to_portable_type(sql_type)
 
 
 class PredicateLeaf(StrictModel):
@@ -392,15 +302,44 @@ class BridgeHopSpec(StrictModel):
 
 
 class DraftBridgeSpec(StrictModel):
-    """Draft Zone Z3 multi-hop Bridge specification."""
+    """Draft Zone Z3 multi-hop or bounded recursive hal_* Bridge specification."""
 
     bridge_name: str = Field(min_length=1, description="Zone Z3 Bridge table name (brg_*).")
     root_hub: str = Field(
         min_length=1, description="Anchor Hub name from which bridge hops originate."
     )
     hops: list[BridgeHopSpec] = Field(
-        min_length=1, description="Ordered sequence of connected Link hops."
+        default_factory=list, description="Ordered sequence of connected Link hops."
     )
+    recursive_hal_link: str | None = Field(
+        default=None,
+        description="Optional hierarchical hal_* Link name for bounded recursive BOM traversal.",
+    )
+    max_recursion_depth: int | None = Field(
+        default=None,
+        ge=1,
+        le=32,
+        description="Bounded maximum recursion depth (1..32) when recursive_hal_link is set.",
+    )
+
+    @model_validator(mode="after")
+    def _validate_bridge_hops_and_recursion(self) -> DraftBridgeSpec:
+        if self.recursive_hal_link is None:
+            if not self.hops:
+                raise ValueError(
+                    "DraftBridgeSpec requires >= 1 hop unless recursive_hal_link is set"
+                )
+            return self
+        if self.max_recursion_depth is None:
+            raise ValueError("DraftBridgeSpec with recursive_hal_link requires max_recursion_depth")
+        if not self.hops:
+            self.hops = [BridgeHopSpec(link_name=self.recursive_hal_link)]
+        elif len(self.hops) > 1 or self.hops[0].link_name != self.recursive_hal_link:
+            raise ValueError(
+                "Recursive DraftBridgeSpec hops must match "
+                "[BridgeHopSpec(link_name=recursive_hal_link)]"
+            )
+        return self
 
 
 class DraftShardIR(StrictModel):
@@ -424,12 +363,20 @@ class DraftVaultIR(StrictModel):
     project_id: str = Field(min_length=1, description="Project identifier.")
     ontology_version: str = Field(description="Source GraphAOntology version.")
     wave_number: int = Field(ge=1, description="Incremental modeling wave number.")
+    staging_specs: list[DraftStagingSpec] = Field(
+        default_factory=list,
+        description="Zone-1 LATERAL UNNEST and structured extraction declarations.",
+    )
     hubs: list[DraftHubSpec] = Field(default_factory=list, description="Draft Hub specifications.")
     links: list[DraftLinkSpec] = Field(
         default_factory=list, description="Draft Link specifications."
     )
     satellites: list[DraftSatelliteSpec] = Field(
         default_factory=list, description="Draft Satellite specifications."
+    )
+    pits: list[DraftPitSpec] = Field(
+        default_factory=list,
+        description="Explicit Zone Z3 Hub-PIT and Link-PIT specifications.",
     )
     bridges: list[DraftBridgeSpec] = Field(
         default_factory=list, description="Post-merge Zone Z3 multi-hop Bridge declarations."
@@ -472,10 +419,13 @@ __all__ = [
     "DraftField",
     "DraftHubSpec",
     "DraftLinkSpec",
+    "DraftPitSpec",
     "DraftSatelliteSpec",
     "DraftShardIR",
     "DraftSourceBinding",
+    "DraftStagingSpec",
     "DraftVaultIR",
+    "LateralUnnestSpec",
     "LinkKind",
     "LinkParticipantSpec",
     "MapType",
@@ -485,6 +435,9 @@ __all__ = [
     "PredicateNode",
     "SatKind",
     "SatLoadMode",
+    "StructField",
+    "StructType",
+    "StructuredExtractSpec",
     "TriageDisposition",
     "format_portable_logical_type",
     "hub_canonical_bk_cols",

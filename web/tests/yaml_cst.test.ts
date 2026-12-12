@@ -518,6 +518,7 @@ describe("Stage 2 BusinessConceptsPage, YamlCstEditor, Graph Builders & ExportIm
 					object_kind: "PIT",
 					object_name: "pit_a",
 					root_hub: "hub_a",
+					root_entity_kind: "HUB",
 					target_satellites_or_links: ["sat_a_pii"],
 					grain_cols: ["hk_a"],
 				},

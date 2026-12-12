@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from opendv.models.project import EvolutionLockSpec, TargetManifest
-from opendv.models.vault_ir import ArrayType, DecimalType, MapType, PortableLogicalType
+from opendv.models.vault_ir import ArrayType, DecimalType, MapType, PortableLogicalType, StructType
 from opendv.models.vault_ir_certified import CertifiedVaultIR, IRField
 from opendv.storage.dialects import assign_physical_aliases, lower_logical_type
 from opendv.storage.sql_compiler.ddl_builders import ZONE_SCHEMAS, planned_exclusion_sets
@@ -43,6 +43,20 @@ def _iceberg_type_json(
             "value-required": False,
             "value": _iceberg_type_json(ltype.value_type, next_id),
         }
+    if isinstance(ltype, StructType):
+        fields: list[dict[str, Any]] = []
+        for sf in ltype.fields:
+            sf_id = next_id[0]
+            next_id[0] += 1
+            fields.append(
+                {
+                    "id": sf_id,
+                    "name": sf.name,
+                    "required": not sf.nullable,
+                    "type": _iceberg_type_json(sf.field_type, next_id),
+                }
+            )
+        return {"type": "struct", "fields": fields}
     if isinstance(ltype, DecimalType):
         return f"decimal({ltype.precision},{ltype.scale})"
     return lower_logical_type(ltype, "iceberg")

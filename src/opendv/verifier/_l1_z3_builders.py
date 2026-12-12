@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING
 from opendv.models.vault_ir import (
     DecimalType,
     DraftField,
+    DraftPitSpec,
     PortableLogicalType,
     hub_canonical_bk_cols,
 )
@@ -163,6 +164,7 @@ def build_z3_z4_specs(
     *,
     prior_fids: Mapping[str, Mapping[str, int]],
     hwm_map: Mapping[str, int],
+    draft_pits: Sequence[DraftPitSpec] = (),
 ) -> tuple[list[PitBridgeSpec], list[MartViewSpec]]:
     """Build Z3 PIT / ESAT_INTERVALS and Z4 information_mart.vw_* MartViewSpec objects."""
     from opendv.verifier._l1_zone_builders import assign_ir_fields
@@ -251,6 +253,90 @@ def build_z3_z4_specs(
                 select_exprs=select_exprs,
             )
         )
+
+    for lnk_c in links_cert:
+        if lnk_c.link_kind == "TRANSACTIONAL" or any(
+            p.hub_name in planned_hubs for p in lnk_c.participants
+        ):
+            continue
+        link_pit_sats = [
+            cs
+            for cs in sats_cert
+            if cs.parent_name == lnk_c.link_name
+            and not (cs.sat_kind == "MAS" or bool(cs.child_dependent_keys))
+        ]
+        if len(link_pit_sats) >= 2:
+            lnk_slug = (
+                lnk_c.link_name.removeprefix("lnk_")
+                .removeprefix("t_lnk_")
+                .removeprefix("sal_")
+                .removeprefix("hal_")
+            )
+            pit_bridges.append(
+                PitBridgeSpec(
+                    object_name=f"pit_lnk_{lnk_slug}",
+                    object_kind="PIT",
+                    zone_id="Z3",
+                    root_hub=lnk_c.link_name,
+                    root_entity_kind="LINK",
+                    target_satellites_or_links=sorted(cs.sat_name for cs in link_pit_sats),
+                    grain_cols=[lnk_c.hk_col_name, "snapshot_dts"],
+                )
+            )
+
+    hubs_by_name = {h.hub_name: h for h in hubs_cert}
+    seen_pit_names = {pb.object_name for pb in pit_bridges}
+    seen_pit_roots = {(pb.root_hub, pb.root_entity_kind) for pb in pit_bridges}
+    for dp in draft_pits:
+        if (
+            dp.pit_name in seen_pit_names
+            or (dp.root_entity, dp.root_entity_kind) in seen_pit_roots
+        ):
+            continue
+        if dp.root_entity_kind == "LINK":
+            lnk_opt = links_by_name.get(dp.root_entity)
+            if lnk_opt is not None and any(
+                p.hub_name in planned_hubs for p in lnk_opt.participants
+            ):
+                continue
+            if lnk_opt is not None:
+                root_hk = lnk_opt.hk_col_name
+            elif dp.root_entity.startswith(("sal_", "hal_")):
+                root_hk = f"hk_{dp.root_entity}"
+            else:
+                root_hk = f"hk_{dp.root_entity.removeprefix('lnk_').removeprefix('t_lnk_')}"
+        else:
+            ch_opt = hubs_by_name.get(dp.root_entity)
+            if ch_opt is not None and ch_opt.is_planned_concept:
+                continue
+            root_hk = (
+                ch_opt.hk_col_name
+                if ch_opt is not None
+                else f"hk_{dp.root_entity.removeprefix('hub_')}"
+            )
+        targets = (
+            sorted(dict.fromkeys(dp.target_satellites))
+            if dp.target_satellites
+            else sorted(
+                cs.sat_name
+                for cs in sats_cert
+                if cs.parent_name == dp.root_entity
+                and not (cs.sat_kind == "MAS" or bool(cs.child_dependent_keys))
+            )
+        )
+        pit_bridges.append(
+            PitBridgeSpec(
+                object_name=dp.pit_name,
+                object_kind="PIT",
+                zone_id="Z3",
+                root_hub=dp.root_entity,
+                root_entity_kind=dp.root_entity_kind,
+                target_satellites_or_links=targets,
+                grain_cols=[root_hk, "snapshot_dts"],
+            )
+        )
+        seen_pit_names.add(dp.pit_name)
+        seen_pit_roots.add((dp.root_entity, dp.root_entity_kind))
 
     for sat in sats_cert:
         if sat.sat_kind == "ESAT" and sat.zone_id == "Z2":

@@ -36,6 +36,7 @@ from opendv.models.vault_ir_certified import (
     LinkParticipantHashSpec,
     SourceBindingSpec,
 )
+from opendv.storage.sql_compiler._collection_exprs import duckdb_typed_literal
 from opendv.storage.sql_compiler.ddl_builders import planned_exclusion_sets
 from opendv.storage.sql_compiler.ddl_builders import quote_cols as _qc
 
@@ -74,19 +75,12 @@ def _duckdb_sql_literal(val: Any) -> str:
     return "'" + str(val).replace("'", "''") + "'"
 
 
+def _duckdb_typed_literal(val: Any, dtype_str: str) -> str:
+    return duckdb_typed_literal(val, dtype_str, _duckdb_sql_literal)
+
+
 def _duckdb_cell_sql(val: Any, dtype_str: str) -> str:
-    if val is None:
-        return "NULL"
-    if isinstance(val, (list, tuple, Mapping)):
-        return f"CAST({_duckdb_sql_literal(val)} AS {dtype_str})"
-    dt_u = dtype_str.upper()
-    if isinstance(val, str) and dt_u.startswith(
-        ("DECIMAL", "TIMESTAMPTZ", "TIMESTAMP WITH TIME ZONE", "DATE", "JSON", "BLOB")
-    ):
-        return f"CAST({_duckdb_sql_literal(val)} AS {dtype_str})"
-    if isinstance(val, Decimal):
-        return f"CAST({_duckdb_sql_literal(val)} AS {dtype_str})"
-    return _duckdb_sql_literal(val)
+    return _duckdb_typed_literal(val, dtype_str)
 
 
 def insert_rows_duckdb(

@@ -23,17 +23,21 @@ from opendv.models.vault_ir_certified import (
     CertifiedLinkSpec,
     CertifiedSatelliteSpec,
     CertifiedVaultIR,
+    PitBridgeSpec,
     SourceBindingSpec,
 )
 from opendv.verifier._l1_drift_and_bucket_a import is_lossless_type_widening
 from opendv.verifier._v1_dag_rules import v1_diag
+
+_HubMap = Mapping[str, CertifiedHubSpec | DraftHubSpec]
+_LnkMap = Mapping[str, CertifiedLinkSpec | DraftLinkSpec]
 
 
 def source_cols_by_table(
     ir: CertifiedVaultIR,
     profiles: Sequence[SourceProfile],
 ) -> dict[str, set[str]]:
-    """Index physical source columns by table_id from profiles or bronze_tables."""
+    """Index physical and Z1 virtual columns by table_id from profiles, bronze, or staging."""
     cols_by_tbl: dict[str, set[str]] = {}
     for prof in profiles:
         for tbl in prof.tables:
@@ -41,6 +45,12 @@ def source_cols_by_table(
     for bronze in ir.bronze_tables:
         if bronze.source_table_id not in cols_by_tbl and bronze.columns:
             cols_by_tbl[bronze.source_table_id] = {c.name for c in bronze.columns}
+    for stg in ir.staging_views:
+        vcols = {se.target_col for se in stg.structured_extracts} | {
+            lu.ordinality_col for lu in stg.lateral_unnests if lu.ordinality_col is not None
+        }
+        if vcols:
+            cols_by_tbl.setdefault(stg.source_table_id, set()).update(vcols)
     return cols_by_tbl
 
 
@@ -86,22 +96,12 @@ def validate_survivorship_and_z4_types(ir: CertifiedVaultIR) -> list[VerifierDia
             clean = entry.strip()
             if not clean:
                 diags.append(
-                    v1_diag(
-                        "DV-STR-017",
-                        "BLOCKER",
-                        hub.hub_name,
-                        f"Hub {hub.hub_name} survivorship_priority contains blank entry.",
-                    )
+                    _blk("DV-STR-017", hub.hub_name, f"Hub {hub.hub_name} blank priority.")
                 )
                 continue
             if clean in seen_prio:
                 diags.append(
-                    v1_diag(
-                        "DV-STR-017",
-                        "BLOCKER",
-                        hub.hub_name,
-                        f"Hub {hub.hub_name} survivorship_priority duplicates '{clean}'.",
-                    )
+                    _blk("DV-STR-017", hub.hub_name, f"Hub {hub.hub_name} dup priority '{clean}'.")
                 )
                 continue
             seen_prio.add(clean)
@@ -111,12 +111,7 @@ def validate_survivorship_and_z4_types(ir: CertifiedVaultIR) -> list[VerifierDia
                 is_owned = (src_part, rest) in owned_pairs or (src_part, clean) in owned_pairs
             if not is_owned:
                 diags.append(
-                    v1_diag(
-                        "DV-STR-017",
-                        "BLOCKER",
-                        hub.hub_name,
-                        f"Hub {hub.hub_name} survivorship_priority '{clean}' not owned by Hub.",
-                    )
+                    _blk("DV-STR-017", hub.hub_name, f"Hub {hub.hub_name} '{clean}' not owned.")
                 )
 
         sat_by_name = {s.sat_name: s for s in hub_sats}
@@ -145,12 +140,11 @@ def validate_survivorship_and_z4_types(ir: CertifiedVaultIR) -> list[VerifierDia
             for other_pair, other_type in entries[1:]:
                 if not _types_compatible(first_type, other_type):
                     diags.append(
-                        v1_diag(
+                        _blk(
                             "DV-STR-017",
-                            "BLOCKER",
                             hub.hub_name,
-                            f"Hub {hub.hub_name} Z4 column '{attr_name}' incompatible across "
-                            f"{first_pair[0]}:{first_pair[1]} ({first_type}) and "
+                            f"Hub {hub.hub_name} Z4 '{attr_name}' incompatible: "
+                            f"{first_pair[0]}:{first_pair[1]} ({first_type}) vs "
                             f"{other_pair[0]}:{other_pair[1]} ({other_type}).",
                         )
                     )
@@ -159,139 +153,71 @@ def validate_survivorship_and_z4_types(ir: CertifiedVaultIR) -> list[VerifierDia
     return diags
 
 
+def _blk(rule: str, entity: str, msg: str) -> VerifierDiagnostic:
+    return v1_diag(rule, "BLOCKER", entity, msg)
+
+
+def _d16(entity: str, msg: str) -> VerifierDiagnostic:
+    return v1_diag("DV-STR-016", "BLOCKER", entity, msg)
+
+
 def validate_bridge_hop_chain(
     bridge_name: str,
     root_hub: str,
     hops: Sequence[BridgeHopSpec],
-    hubs_by_name: Mapping[str, CertifiedHubSpec | DraftHubSpec],
-    links_by_name: Mapping[str, CertifiedLinkSpec | DraftLinkSpec],
+    hubs_by_name: _HubMap,
+    links_by_name: _LnkMap,
     *,
     target_satellites_or_links: Sequence[str] = (),
 ) -> list[VerifierDiagnostic]:
     """Validate connected non-cyclic BridgeHopSpec chain (DV-STR-016)."""
     diags: list[VerifierDiagnostic] = []
     if root_hub not in hubs_by_name:
-        diags.append(
-            v1_diag(
-                "DV-STR-016",
-                "BLOCKER",
-                bridge_name,
-                f"Bridge {bridge_name} references unknown root_hub '{root_hub}'.",
-            )
-        )
-        return diags
+        return [_d16(bridge_name, f"Bridge {bridge_name} unknown root_hub '{root_hub}'.")]
 
     if not hops:
         if not target_satellites_or_links:
-            diags.append(
-                v1_diag("DV-STR-016", "BLOCKER", bridge_name, f"Bridge {bridge_name} has 0 hops.")
-            )
+            diags.append(_d16(bridge_name, f"Bridge {bridge_name} has 0 hops."))
         else:
             for tgt in target_satellites_or_links:
                 if tgt not in links_by_name:
-                    diags.append(
-                        v1_diag(
-                            "DV-STR-016",
-                            "BLOCKER",
-                            bridge_name,
-                            f"Bridge {bridge_name} references unknown Link '{tgt}'.",
-                        )
-                    )
+                    diags.append(_d16(bridge_name, f"Bridge {bridge_name} unknown Link '{tgt}'."))
         return diags
 
     current_hub = root_hub
     seen_edges: set[tuple[str, str, str]] = set()
     for idx, hop in enumerate(hops):
+        pfx = f"Bridge {bridge_name} hop[{idx}]"
         lnk = links_by_name.get(hop.link_name)
         if lnk is None:
-            diags.append(
-                v1_diag(
-                    "DV-STR-016",
-                    "BLOCKER",
-                    bridge_name,
-                    f"Bridge {bridge_name} hop[{idx}] unknown Link '{hop.link_name}'.",
-                )
-            )
-            break
+            return [_d16(bridge_name, f"{pfx} unknown '{hop.link_name}'.")]
 
         fk_map = {p.fk_col_name: p for p in lnk.participants}
         if hop.from_fk_col is not None:
             if hop.from_fk_col not in fk_map:
-                diags.append(
-                    v1_diag(
-                        "DV-STR-016",
-                        "BLOCKER",
-                        bridge_name,
-                        f"Bridge {bridge_name} hop[{idx}] missing from_fk_col "
-                        f"'{hop.from_fk_col}' on '{lnk.link_name}'.",
-                    )
-                )
-                break
+                return [_d16(bridge_name, f"{pfx} missing from_fk_col '{hop.from_fk_col}'.")]
             from_part = fk_map[hop.from_fk_col]
             if from_part.hub_name != current_hub:
-                diags.append(
-                    v1_diag(
-                        "DV-STR-016",
-                        "BLOCKER",
-                        bridge_name,
-                        f"Bridge {bridge_name} hop[{idx}] disconnected: '{hop.from_fk_col}' "
-                        f"targets '{from_part.hub_name}', expected '{current_hub}'.",
-                    )
-                )
-                break
+                return [_d16(bridge_name, f"{pfx} '{hop.from_fk_col}' != '{current_hub}'.")]
         else:
             matching_from = [p for p in lnk.participants if p.hub_name == current_hub]
             if hop.to_fk_col is not None and len(matching_from) > 1:
                 matching_from = [p for p in matching_from if p.fk_col_name != hop.to_fk_col]
             if len(matching_from) != 1:
                 reason = "does not connect to" if not matching_from else "needs from_fk_col for"
-                diags.append(
-                    v1_diag(
-                        "DV-STR-016",
-                        "BLOCKER",
-                        bridge_name,
-                        f"Bridge {bridge_name} hop[{idx}] '{lnk.link_name}' {reason} "
-                        f"'{current_hub}'.",
-                    )
-                )
-                break
+                return [_d16(bridge_name, f"{pfx} '{lnk.link_name}' {reason} '{current_hub}'.")]
             from_part = matching_from[0]
 
         if hop.to_fk_col is not None:
             if hop.to_fk_col not in fk_map:
-                diags.append(
-                    v1_diag(
-                        "DV-STR-016",
-                        "BLOCKER",
-                        bridge_name,
-                        f"Bridge {bridge_name} hop[{idx}] missing to_fk_col "
-                        f"'{hop.to_fk_col}' on '{lnk.link_name}'.",
-                    )
-                )
-                break
+                return [_d16(bridge_name, f"{pfx} missing to_fk_col '{hop.to_fk_col}'.")]
             to_part = fk_map[hop.to_fk_col]
             if to_part.fk_col_name == from_part.fk_col_name:
-                diags.append(
-                    v1_diag(
-                        "DV-STR-016",
-                        "BLOCKER",
-                        bridge_name,
-                        f"Bridge {bridge_name} hop[{idx}] loops on FK '{from_part.fk_col_name}'.",
-                    )
-                )
-                break
+                return [_d16(bridge_name, f"{pfx} loops on FK '{from_part.fk_col_name}'.")]
         else:
             candidates = [p for p in lnk.participants if p.fk_col_name != from_part.fk_col_name]
             if len(candidates) != 1:
-                diags.append(
-                    v1_diag(
-                        "DV-STR-016",
-                        "BLOCKER",
-                        bridge_name,
-                        f"Bridge {bridge_name} hop[{idx}] '{lnk.link_name}' needs to_fk_col.",
-                    )
-                )
-                break
+                return [_d16(bridge_name, f"{pfx} '{lnk.link_name}' needs to_fk_col.")]
             to_part = candidates[0]
 
         edge = (lnk.link_name, from_part.fk_col_name, to_part.fk_col_name)
@@ -300,18 +226,71 @@ def validate_bridge_hop_chain(
             lnk.link_kind == "HIERARCHICAL" or lnk.link_name.startswith("hal_")
         ) and from_part.hub_name == to_part.hub_name
         if rev_edge in seen_edges or (edge in seen_edges and not is_hal_self):
-            diags.append(
-                v1_diag(
-                    "DV-STR-016",
-                    "BLOCKER",
-                    bridge_name,
-                    f"Bridge {bridge_name} hop[{idx}] directed edge cycle on {edge}.",
-                )
-            )
-            break
+            return [_d16(bridge_name, f"{pfx} directed edge cycle on {edge}.")]
         seen_edges.add(edge)
         current_hub = to_part.hub_name
 
+    return diags
+
+
+def _validate_recursive_bridge_spec(
+    bridge_name: str,
+    root_hub: str,
+    rec_link_name: str | None,
+    max_depth: int | None,
+    hubs_by_name: _HubMap,
+    links_by_name: _LnkMap,
+) -> list[VerifierDiagnostic]:
+    """Validate bounded recursive hal_* Bridge specification (DV-STR-016)."""
+    diags: list[VerifierDiagnostic] = []
+    if max_depth is None or not (1 <= max_depth <= 32):
+        diags.append(_d16(bridge_name, f"Bridge {bridge_name} max_recursion_depth must be 1..32."))
+    if root_hub not in hubs_by_name:
+        diags.append(_d16(bridge_name, f"Bridge {bridge_name} unknown root_hub '{root_hub}'."))
+    if not rec_link_name or not rec_link_name.strip():
+        return [*diags, _d16(bridge_name, f"Bridge {bridge_name} needs recursive_hal_link.")]
+    lnk = links_by_name.get(rec_link_name)
+    if lnk is None:
+        return [*diags, _d16(bridge_name, f"Bridge {bridge_name} unknown link '{rec_link_name}'.")]
+    if lnk.link_kind != "HIERARCHICAL" and not lnk.link_name.startswith("hal_"):
+        diags.append(_d16(bridge_name, f"Bridge {bridge_name} '{rec_link_name}' not HIERARCHICAL."))
+    root_fks = {p.fk_col_name for p in lnk.participants if p.hub_name == root_hub and p.fk_col_name}
+    if len(root_fks) < 2 or any(p.hub_name != root_hub for p in lnk.participants):
+        diags.append(
+            _d16(
+                bridge_name,
+                f"Bridge {bridge_name} '{rec_link_name}' must self-connect '{root_hub}' (>=2 FKs).",
+            )
+        )
+    return diags
+
+
+def _validate_pit_entry(
+    pb: PitBridgeSpec,
+    hubs_by_name: Mapping[str, CertifiedHubSpec],
+    links_by_name: Mapping[str, CertifiedLinkSpec],
+    sats_by_name: Mapping[str, CertifiedSatelliteSpec],
+) -> list[VerifierDiagnostic]:
+    """Validate one PIT entry in CertifiedVaultIR.pit_bridges (DV-STR-016)."""
+    name, root, diags = pb.object_name, pb.root_hub, []
+    if pb.recursive_hal_link is not None or pb.max_recursion_depth is not None:
+        diags.append(_d16(name, f"PIT {name} cannot set recursive_hal_link."))
+    if pb.root_entity_kind == "LINK":
+        lnk = links_by_name.get(root)
+        if lnk is None or lnk.link_kind == "TRANSACTIONAL":
+            diags.append(_d16(name, f"PIT {name} invalid Link '{root}'."))
+    elif root not in hubs_by_name:
+        diags.append(_d16(name, f"PIT {name} unknown Hub '{root}'."))
+    if not pb.target_satellites_or_links:
+        return [*diags, _d16(name, f"PIT {name} needs >= 1 target Satellite.")]
+    for sat_name in pb.target_satellites_or_links:
+        sat = sats_by_name.get(sat_name)
+        if sat is None:
+            diags.append(_d16(name, f"PIT {name} unknown Sat '{sat_name}'."))
+        elif sat.parent_name != root:
+            diags.append(_d16(name, f"PIT {name} '{sat_name}' parent != '{root}'."))
+        elif sat.sat_kind == "MAS" or bool(sat.child_dependent_keys):
+            diags.append(_d16(name, f"PIT {name} cannot target MAS '{sat_name}'."))
     return diags
 
 
@@ -320,16 +299,30 @@ def validate_draft_bridge(
     hubs_by_name: Mapping[str, DraftHubSpec],
     links_by_name: Mapping[str, DraftLinkSpec],
 ) -> list[VerifierDiagnostic]:
-    """Validate a DraftBridgeSpec hop chain."""
-    return validate_bridge_hop_chain(
-        bridge.bridge_name, bridge.root_hub, bridge.hops, hubs_by_name, links_by_name
+    """Validate a DraftBridgeSpec hop chain and optional recursive HAL spec."""
+    b = bridge
+    diags = validate_bridge_hop_chain(
+        b.bridge_name, b.root_hub, b.hops, hubs_by_name, links_by_name
     )
+    if b.recursive_hal_link is not None or b.max_recursion_depth is not None:
+        diags.extend(
+            _validate_recursive_bridge_spec(
+                b.bridge_name,
+                b.root_hub,
+                b.recursive_hal_link,
+                b.max_recursion_depth,
+                hubs_by_name,
+                links_by_name,
+            )
+        )
+    return diags
 
 
 def validate_pit_bridges(ir: CertifiedVaultIR) -> list[VerifierDiagnostic]:
-    """Validate all BRIDGE entries in CertifiedVaultIR.pit_bridges."""
-    hubs_by_name: dict[str, CertifiedHubSpec] = {h.hub_name: h for h in ir.hubs}
-    links_by_name: dict[str, CertifiedLinkSpec] = {lnk.link_name: lnk for lnk in ir.links}
+    """Validate all PIT and BRIDGE entries in CertifiedVaultIR.pit_bridges."""
+    hubs = {h.hub_name: h for h in ir.hubs}
+    links = {lnk.link_name: lnk for lnk in ir.links}
+    sats = {s.sat_name: s for s in ir.satellites}
     diags: list[VerifierDiagnostic] = []
     for pb in ir.pit_bridges:
         if pb.object_kind == "BRIDGE":
@@ -338,11 +331,24 @@ def validate_pit_bridges(ir: CertifiedVaultIR) -> list[VerifierDiagnostic]:
                     pb.object_name,
                     pb.root_hub,
                     pb.hops,
-                    hubs_by_name,
-                    links_by_name,
+                    hubs,
+                    links,
                     target_satellites_or_links=pb.target_satellites_or_links,
                 )
             )
+            if pb.recursive_hal_link is not None or pb.max_recursion_depth is not None:
+                diags.extend(
+                    _validate_recursive_bridge_spec(
+                        pb.object_name,
+                        pb.root_hub,
+                        pb.recursive_hal_link,
+                        pb.max_recursion_depth,
+                        hubs,
+                        links,
+                    )
+                )
+        else:
+            diags.extend(_validate_pit_entry(pb, hubs, links, sats))
     return diags
 
 
@@ -359,12 +365,11 @@ def _check_hub_binding_match(
     hub_tbl_ids = {hsb.table_id for hsb in ref_hub.source_bindings}
     if target_tbl is not None and target_tbl not in hub_tbl_ids:
         diags.append(
-            v1_diag(
+            _blk(
                 "DV-STR-003",
-                "BLOCKER",
                 link_name,
-                f"Link {link_name} '{role_name}' target_hub_binding_table_id "
-                f"'{target_tbl}' missing on {ref_hub.hub_name}.",
+                f"Link {link_name} '{role_name}' target '{target_tbl}' "
+                f"missing on {ref_hub.hub_name}.",
             )
         )
         return
@@ -384,12 +389,10 @@ def _check_hub_binding_match(
     )
     if not resolved:
         diags.append(
-            v1_diag(
+            _blk(
                 "DV-STR-003",
-                "BLOCKER",
                 link_name,
-                f"Link {link_name} '{role_name}' binding '{sb.table_id}' cannot resolve "
-                f"Hub binding on {ref_hub.hub_name}.",
+                f"Link {link_name} '{role_name}' '{sb.table_id}' unresolved on {ref_hub.hub_name}.",
             )
         )
 
@@ -407,12 +410,10 @@ def _check_bkcc_col_exists(
         tbl_cols = src_cols_by_tbl.get(table_id)
         if tbl_cols is not None and bkcc_col not in tbl_cols:
             diags.append(
-                v1_diag(
+                _blk(
                     "DV-COL-012",
-                    "BLOCKER",
                     link_name,
-                    f"Link {link_name} '{role_name}' bkcc_col '{bkcc_col}' missing from "
-                    f"'{table_id}'.",
+                    f"Link {link_name} '{role_name}' bkcc '{bkcc_col}' missing from '{table_id}'.",
                 )
             )
 
@@ -428,47 +429,37 @@ def validate_link_participant_bindings(
 
     for lnk in ir.links:
         for sb in lnk.source_bindings:
-            for part in lnk.participants:
-                ref_hub = hubs_by_name.get(part.hub_name)
-                if ref_hub is None:
-                    continue
-                _check_hub_binding_match(
-                    lnk.link_name,
-                    part.role_name,
-                    ref_hub,
-                    sb,
-                    part.target_hub_binding_table_id,
-                    diags,
+            items: list[tuple[str, str | None, str | None, str | None, str, bool]] = [
+                (
+                    p.role_name,
+                    p.hub_name,
+                    p.target_hub_binding_table_id,
+                    p.bkcc_col,
+                    p.key_tier or hubs_by_name[p.hub_name].key_tier,
+                    False,
                 )
-                _check_bkcc_col_exists(
-                    lnk.link_name,
-                    part.role_name,
-                    part.bkcc_col,
-                    part.key_tier or ref_hub.key_tier,
-                    sb.table_id,
-                    src_cols_by_tbl,
-                    diags,
-                )
-            if sb.hash_recipe is None:
-                continue
-            for ps in sb.hash_recipe.participant_specs:
-                if not ps.is_degenerate and ps.hub_name and ps.hub_name in hubs_by_name:
-                    _check_hub_binding_match(
-                        lnk.link_name,
+                for p in lnk.participants
+                if p.hub_name in hubs_by_name
+            ]
+            if sb.hash_recipe is not None:
+                items.extend(
+                    (
                         ps.role_name,
-                        hubs_by_name[ps.hub_name],
-                        sb,
+                        ps.hub_name,
                         ps.target_hub_binding_table_id,
-                        diags,
+                        ps.bkcc_col,
+                        ps.key_tier,
+                        ps.is_degenerate,
+                    )
+                    for ps in sb.hash_recipe.participant_specs
+                )
+            for role, hname, tgt_tbl, bkcc, tier, is_deg in items:
+                if not is_deg and hname and hname in hubs_by_name:
+                    _check_hub_binding_match(
+                        lnk.link_name, role, hubs_by_name[hname], sb, tgt_tbl, diags
                     )
                 _check_bkcc_col_exists(
-                    lnk.link_name,
-                    ps.role_name,
-                    ps.bkcc_col,
-                    ps.key_tier,
-                    sb.table_id,
-                    src_cols_by_tbl,
-                    diags,
+                    lnk.link_name, role, bkcc, tier, sb.table_id, src_cols_by_tbl, diags
                 )
     return diags
 

@@ -9,6 +9,7 @@ import re
 from collections.abc import Mapping, Sequence
 
 from opendv.models.diagnostics import AntiPatternJustification, VerifierDiagnostic
+from opendv.models.domain_packs import is_standard_domain_entity_id
 from opendv.models.modeling_preferences import SURROGATE_BK_RE, ModelingPreferences
 from opendv.models.ontology import GraphAOntology
 from opendv.models.policy import CEGAR_POLICY_SPECS, CegarPolicy
@@ -26,9 +27,6 @@ from opendv.verifier._v6b_ontology_ap import (
 )
 
 _ENUM_LOOKUP_RE = re.compile(r"(?i)(?:_code|_status|_type|_tier|_grade|_category)$")
-_KNOWN_STANDARD_ENTITY_IDS: frozenset[str] = frozenset(
-    {"lei", "lei_code", "isin", "cusip", "sedol", "mic", "figi", "iban", "swift_bic", "bic", "cik"}
-)
 _FORBIDDEN_Z1_EXPR_RE = re.compile(
     r"(?i)(?:\bJOIN\b|\bGROUP\s+BY\b|\bHAVING\b|\bWHERE\b|\bCASE\b[\s\S]*?\bWHEN\b|\bUNION\b)"
 )
@@ -248,8 +246,21 @@ def lint_vault_antipatterns(
                         severity=sev,
                     )
                 )
-            is_tier1_or_entity_id = bk.col_name.lower() in _KNOWN_STANDARD_ENTITY_IDS or (
-                bk.col_name.lower().endswith("_id") and not SURROGATE_BK_RE.search(bk.col_name)
+            is_tier1_or_entity_id = (
+                is_standard_domain_entity_id(
+                    bk.col_name,
+                    cp.shape_stats.structural_patterns if (cp and cp.shape_stats) else None,
+                )
+                or (
+                    bk.key_tier == "TIER_1_GLOBAL_STANDARD"
+                    and not _ENUM_LOOKUP_RE.search(bk.col_name)
+                    and not (
+                        cp is not None
+                        and cp.shape_stats is not None
+                        and cp.shape_stats.looks_like_enum
+                    )
+                )
+                or (bk.col_name.lower().endswith("_id") and not SURROGATE_BK_RE.search(bk.col_name))
             )
             if SEQ_COL_RE.search(bk.col_name) or (
                 not is_tier1_or_entity_id

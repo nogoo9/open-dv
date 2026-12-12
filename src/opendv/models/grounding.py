@@ -370,7 +370,13 @@ class TableAnchorCandidate(StrictModel):
 class ColumnPair(StrictModel):
     """Detected multi-column semantic relationship within a table."""
 
-    kind: Literal["amount_currency", "effective_interval", "composite_key", "alternative_keys"]
+    kind: Literal[
+        "amount_currency",
+        "quantity_uom",
+        "effective_interval",
+        "composite_key",
+        "alternative_keys",
+    ]
     columns: list[str]
 
 

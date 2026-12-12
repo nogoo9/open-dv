@@ -9,10 +9,12 @@ from collections.abc import Mapping, Sequence
 
 from opendv.models.diagnostics import KeyTierEnum
 from opendv.models.ir_kernel import resolve_bkcc
-from opendv.models.sources import SourceProfile
+from opendv.models.sources import ColumnProfile, SourceProfile
 from opendv.models.vault_ir import (
     DraftHubSpec,
+    DraftStagingSpec,
     PortableLogicalType,
+    format_portable_logical_type,
     hub_canonical_bk_cols,
 )
 from opendv.models.vault_ir_certified import (
@@ -153,6 +155,45 @@ def build_hash_recipes_for_hub(
     return hub_recipe, bindings
 
 
+def register_virtual_z1_columns(
+    staging_specs: Sequence[DraftStagingSpec],
+    profile_cols_by_table: dict[str, set[str]],
+    col_idx: dict[tuple[str, str], ColumnProfile],
+) -> None:
+    """Register Z1 StructuredExtractSpec target_cols and LateralUnnestSpec ordinality_cols."""
+    for spec in staging_specs:
+        tbl_cols = profile_cols_by_table.setdefault(spec.table_id, set())
+        for lu in spec.lateral_unnests:
+            if lu.ordinality_col and lu.ordinality_col not in tbl_cols:
+                tbl_cols.add(lu.ordinality_col)
+                col_idx.setdefault(
+                    (spec.table_id, lu.ordinality_col),
+                    ColumnProfile(
+                        col_name=lu.ordinality_col,
+                        sql_type="INT64",
+                        nullable=lu.outer,
+                        is_pk=False,
+                        null_ratio=0.0,
+                        distinct_count_est=0,
+                    ),
+                )
+        for se in spec.structured_extracts:
+            if se.target_col not in tbl_cols:
+                tbl_cols.add(se.target_col)
+                col_idx.setdefault(
+                    (spec.table_id, se.target_col),
+                    ColumnProfile(
+                        col_name=se.target_col,
+                        sql_type=format_portable_logical_type(se.logical_type),
+                        nullable=se.nullable,
+                        is_pk=False,
+                        null_ratio=0.0,
+                        distinct_count_est=0,
+                        pii_tags=["PII"] if se.is_pii else [],
+                    ),
+                )
+
+
 def build_z0_z1_specs(
     profiles: Sequence[SourceProfile],
     hub_recipes_by_table: Mapping[str, list[HashRecipeSpec]],
@@ -161,6 +202,7 @@ def build_z0_z1_specs(
     prior_fids: Mapping[str, Mapping[str, int]],
     hwm_map: Mapping[str, int],
     hubs: Sequence[DraftHubSpec] = (),
+    staging_specs: Sequence[DraftStagingSpec] = (),
 ) -> tuple[list[BronzeTableSpec], list[StagingViewSpec]]:
     """Build Z0 BronzeTableSpec and Z1 StagingViewSpec objects for all profiled tables."""
     aliases_by_tbl: dict[str, list[tuple[str, str]]] = {}
@@ -171,6 +213,9 @@ def build_z0_z1_specs(
                     aliases_by_tbl.setdefault(bk.table_id, []).append(
                         (bk.canonical_col_name, bk.col_name)
                     )
+    stg_specs_by_tbl: dict[str, list[DraftStagingSpec]] = {}
+    for stg_spec in staging_specs:
+        stg_specs_by_tbl.setdefault(stg_spec.table_id, []).append(stg_spec)
 
     bronze_tables: list[BronzeTableSpec] = []
     staging_views: list[StagingViewSpec] = []
@@ -201,7 +246,15 @@ def build_z0_z1_specs(
             stg_name = f"stg_{tbl.table_name}"
             lineage = {c.col_name: c.col_name for c in tbl.columns}
             stg_specs = list(b_specs)
-            spec_map = {sp[0]: sp for sp in b_specs}
+            matched_stg = stg_specs_by_tbl.get(tbl.table_id, ())
+            lat_unnests = [lu for sp in matched_stg for lu in sp.lateral_unnests]
+            str_extracts = [se for sp in matched_stg for se in sp.structured_extracts]
+            for lu in lat_unnests:
+                if lu.ordinality_col:
+                    stg_specs.append((lu.ordinality_col, "INT64", lu.outer, False, None))
+            for se in str_extracts:
+                stg_specs.append((se.target_col, se.logical_type, se.nullable, se.is_pii, None))
+            spec_map = {sp[0]: sp for sp in stg_specs}
             for canon_col, raw_col in aliases_by_tbl.get(tbl.table_id, ()):
                 lineage.setdefault(canon_col, raw_col)
                 if canon_col not in spec_map and raw_col in spec_map:
@@ -223,6 +276,8 @@ def build_z0_z1_specs(
                         prior_field_ids=prior_fids,
                         hwm_map=hwm_map,
                     ),
+                    lateral_unnests=lat_unnests,
+                    structured_extracts=str_extracts,
                 )
             )
     return bronze_tables, staging_views
@@ -238,4 +293,5 @@ __all__ = [
     "build_z3_z4_specs",
     "collect_prior_field_ids",
     "dedup_field_specs",
+    "register_virtual_z1_columns",
 ]

@@ -2146,7 +2146,7 @@ export interface components {
          */
         "ArrayType-Input": {
             /** Element Type */
-            element_type: ("FIXED_BINARY_32" | "UTF8_STRING" | "INT32" | "INT64" | "DATE32" | "TIMESTAMP_UTC_US" | "BOOLEAN" | "JSON_DOCUMENT") | components["schemas"]["DecimalType"] | components["schemas"]["ArrayType-Input"] | components["schemas"]["MapType-Input"];
+            element_type: ("FIXED_BINARY_32" | "UTF8_STRING" | "INT32" | "INT64" | "DATE32" | "TIMESTAMP_UTC_US" | "BOOLEAN" | "JSON_DOCUMENT") | components["schemas"]["DecimalType"] | components["schemas"]["ArrayType-Input"] | components["schemas"]["MapType-Input"] | components["schemas"]["StructType-Input"];
             /**
              * Kind
              * @default ARRAY
@@ -2160,7 +2160,7 @@ export interface components {
          */
         "ArrayType-Output": {
             /** Element Type */
-            element_type: ("FIXED_BINARY_32" | "UTF8_STRING" | "INT32" | "INT64" | "DATE32" | "TIMESTAMP_UTC_US" | "BOOLEAN" | "JSON_DOCUMENT") | components["schemas"]["DecimalType"] | components["schemas"]["ArrayType-Output"] | components["schemas"]["MapType-Output"];
+            element_type: ("FIXED_BINARY_32" | "UTF8_STRING" | "INT32" | "INT64" | "DATE32" | "TIMESTAMP_UTC_US" | "BOOLEAN" | "JSON_DOCUMENT") | components["schemas"]["DecimalType"] | components["schemas"]["ArrayType-Output"] | components["schemas"]["MapType-Output"] | components["schemas"]["StructType-Output"];
             /**
              * Kind
              * @default ARRAY
@@ -2887,7 +2887,7 @@ export interface components {
              * Logical Type
              * @default UTF8_STRING
              */
-            logical_type: ("FIXED_BINARY_32" | "UTF8_STRING" | "INT32" | "INT64" | "DATE32" | "TIMESTAMP_UTC_US" | "BOOLEAN" | "JSON_DOCUMENT") | components["schemas"]["DecimalType"] | components["schemas"]["ArrayType-Output"] | components["schemas"]["MapType-Output"];
+            logical_type: ("FIXED_BINARY_32" | "UTF8_STRING" | "INT32" | "INT64" | "DATE32" | "TIMESTAMP_UTC_US" | "BOOLEAN" | "JSON_DOCUMENT") | components["schemas"]["DecimalType"] | components["schemas"]["ArrayType-Output"] | components["schemas"]["MapType-Output"] | components["schemas"]["StructType-Output"];
             /** Mapped Concept Uris */
             mapped_concept_uris?: string[];
             /** Mapped Enum Uris */
@@ -3092,7 +3092,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "amount_currency" | "effective_interval" | "composite_key" | "alternative_keys";
+            kind: "amount_currency" | "quantity_uom" | "effective_interval" | "composite_key" | "alternative_keys";
         };
         /**
          * ColumnProfile
@@ -3302,7 +3302,7 @@ export interface components {
              * Logical Type
              * @description Portable physical-neutral logical type.
              */
-            logical_type: ("FIXED_BINARY_32" | "UTF8_STRING" | "INT32" | "INT64" | "DATE32" | "TIMESTAMP_UTC_US" | "BOOLEAN" | "JSON_DOCUMENT") | components["schemas"]["DecimalType"] | components["schemas"]["ArrayType-Input"] | components["schemas"]["MapType-Input"];
+            logical_type: ("FIXED_BINARY_32" | "UTF8_STRING" | "INT32" | "INT64" | "DATE32" | "TIMESTAMP_UTC_US" | "BOOLEAN" | "JSON_DOCUMENT") | components["schemas"]["DecimalType"] | components["schemas"]["ArrayType-Input"] | components["schemas"]["MapType-Input"] | components["schemas"]["StructType-Input"];
             /**
              * Name
              * @description Canonical attribute name.
@@ -3373,7 +3373,7 @@ export interface components {
              * Logical Type
              * @description Portable physical-neutral logical type.
              */
-            logical_type: ("FIXED_BINARY_32" | "UTF8_STRING" | "INT32" | "INT64" | "DATE32" | "TIMESTAMP_UTC_US" | "BOOLEAN" | "JSON_DOCUMENT") | components["schemas"]["DecimalType"] | components["schemas"]["ArrayType-Output"] | components["schemas"]["MapType-Output"];
+            logical_type: ("FIXED_BINARY_32" | "UTF8_STRING" | "INT32" | "INT64" | "DATE32" | "TIMESTAMP_UTC_US" | "BOOLEAN" | "JSON_DOCUMENT") | components["schemas"]["DecimalType"] | components["schemas"]["ArrayType-Output"] | components["schemas"]["MapType-Output"] | components["schemas"]["StructType-Output"];
             /**
              * Name
              * @description Canonical attribute name.
@@ -3966,7 +3966,7 @@ export interface components {
         };
         /**
          * DraftBridgeSpec
-         * @description Draft Zone Z3 multi-hop Bridge specification.
+         * @description Draft Zone Z3 multi-hop or bounded recursive hal_* Bridge specification.
          */
         DraftBridgeSpec: {
             /**
@@ -3978,7 +3978,17 @@ export interface components {
              * Hops
              * @description Ordered sequence of connected Link hops.
              */
-            hops: components["schemas"]["BridgeHopSpec"][];
+            hops?: components["schemas"]["BridgeHopSpec"][];
+            /**
+             * Max Recursion Depth
+             * @description Bounded maximum recursion depth (1..32) when recursive_hal_link is set.
+             */
+            max_recursion_depth?: number | null;
+            /**
+             * Recursive Hal Link
+             * @description Optional hierarchical hal_* Link name for bounded recursive BOM traversal.
+             */
+            recursive_hal_link?: string | null;
             /**
              * Root Hub
              * @description Anchor Hub name from which bridge hops originate.
@@ -4004,7 +4014,7 @@ export interface components {
              * Logical Type
              * @description Portable physical-neutral logical type.
              */
-            logical_type: ("FIXED_BINARY_32" | "UTF8_STRING" | "INT32" | "INT64" | "DATE32" | "TIMESTAMP_UTC_US" | "BOOLEAN" | "JSON_DOCUMENT") | components["schemas"]["DecimalType"] | components["schemas"]["ArrayType-Output"] | components["schemas"]["MapType-Output"];
+            logical_type: ("FIXED_BINARY_32" | "UTF8_STRING" | "INT32" | "INT64" | "DATE32" | "TIMESTAMP_UTC_US" | "BOOLEAN" | "JSON_DOCUMENT") | components["schemas"]["DecimalType"] | components["schemas"]["ArrayType-Output"] | components["schemas"]["MapType-Output"] | components["schemas"]["StructType-Output"];
             /**
              * Name
              * @description Logical column name.
@@ -4112,6 +4122,34 @@ export interface components {
             source_bindings?: components["schemas"]["DraftSourceBinding"][];
         };
         /**
+         * DraftPitSpec
+         * @description Explicit Draft Zone-3 Hub-PIT or Link-PIT specification.
+         */
+        DraftPitSpec: {
+            /**
+             * Pit Name
+             * @description Zone Z3 PIT table name (pit_*).
+             */
+            pit_name: string;
+            /**
+             * Root Entity
+             * @description Root Hub or Link entity name.
+             */
+            root_entity: string;
+            /**
+             * Root Entity Kind
+             * @description Whether root_entity is a HUB or LINK.
+             * @default HUB
+             * @enum {string}
+             */
+            root_entity_kind: "HUB" | "LINK";
+            /**
+             * Target Satellites
+             * @description Target non-MAS Satellites tracked in this PIT.
+             */
+            target_satellites?: string[];
+        };
+        /**
          * DraftSatelliteSpec
          * @description Draft Satellite specification emitted by Step 6 agent synthesis.
          */
@@ -4205,6 +4243,32 @@ export interface components {
             table_id: string;
         };
         /**
+         * DraftStagingSpec
+         * @description Draft Zone-1 staging UNNEST and structured extraction declarations for a table.
+         */
+        DraftStagingSpec: {
+            /**
+             * Lateral Unnests
+             * @description Ordered Zone-1 LATERAL UNNEST specifications.
+             */
+            lateral_unnests?: components["schemas"]["LateralUnnestSpec"][];
+            /**
+             * Source Id
+             * @description Source system identifier.
+             */
+            source_id: string;
+            /**
+             * Structured Extracts
+             * @description Ordered Zone-1 JSON-Path and Struct field extractions.
+             */
+            structured_extracts?: components["schemas"]["StructuredExtractSpec"][];
+            /**
+             * Table Id
+             * @description Source table identifier.
+             */
+            table_id: string;
+        };
+        /**
          * DraftVaultIR
          * @description Pre-L1/L2 Draft Vault IR authored by Step 6 agent runs.
          */
@@ -4252,6 +4316,11 @@ export interface components {
              */
             pending_clarifications?: components["schemas"]["ClarificationQuestion"][];
             /**
+             * Pits
+             * @description Explicit Zone Z3 Hub-PIT and Link-PIT specifications.
+             */
+            pits?: components["schemas"]["DraftPitSpec"][];
+            /**
              * Project Id
              * @description Project identifier.
              */
@@ -4261,6 +4330,11 @@ export interface components {
              * @description Draft Satellite specifications.
              */
             satellites?: components["schemas"]["DraftSatelliteSpec"][];
+            /**
+             * Staging Specs
+             * @description Zone-1 LATERAL UNNEST and structured extraction declarations.
+             */
+            staging_specs?: components["schemas"]["DraftStagingSpec"][];
             /**
              * Wave Number
              * @description Incremental modeling wave number.
@@ -4491,7 +4565,7 @@ export interface components {
             /** Locked Source Column Types */
             locked_source_column_types?: {
                 [key: string]: {
-                    [key: string]: ("FIXED_BINARY_32" | "UTF8_STRING" | "INT32" | "INT64" | "DATE32" | "TIMESTAMP_UTC_US" | "BOOLEAN" | "JSON_DOCUMENT") | components["schemas"]["DecimalType"] | components["schemas"]["ArrayType-Output"] | components["schemas"]["MapType-Output"];
+                    [key: string]: ("FIXED_BINARY_32" | "UTF8_STRING" | "INT32" | "INT64" | "DATE32" | "TIMESTAMP_UTC_US" | "BOOLEAN" | "JSON_DOCUMENT") | components["schemas"]["DecimalType"] | components["schemas"]["ArrayType-Output"] | components["schemas"]["MapType-Output"] | components["schemas"]["StructType-Output"];
                 };
             };
             /** Locked Source Columns */
@@ -5416,7 +5490,7 @@ export interface components {
             /** Is Pii */
             is_pii: boolean;
             /** Logical Type */
-            logical_type: ("FIXED_BINARY_32" | "UTF8_STRING" | "INT32" | "INT64" | "DATE32" | "TIMESTAMP_UTC_US" | "BOOLEAN" | "JSON_DOCUMENT") | components["schemas"]["DecimalType"] | components["schemas"]["ArrayType-Output"] | components["schemas"]["MapType-Output"];
+            logical_type: ("FIXED_BINARY_32" | "UTF8_STRING" | "INT32" | "INT64" | "DATE32" | "TIMESTAMP_UTC_US" | "BOOLEAN" | "JSON_DOCUMENT") | components["schemas"]["DecimalType"] | components["schemas"]["ArrayType-Output"] | components["schemas"]["MapType-Output"] | components["schemas"]["StructType-Output"];
             /** Name */
             name: string;
             /** Nullable */
@@ -5451,9 +5525,9 @@ export interface components {
          */
         InferredValueProfile: {
             /** Declared Logical Type */
-            declared_logical_type: ("FIXED_BINARY_32" | "UTF8_STRING" | "INT32" | "INT64" | "DATE32" | "TIMESTAMP_UTC_US" | "BOOLEAN" | "JSON_DOCUMENT") | components["schemas"]["DecimalType"] | components["schemas"]["ArrayType-Output"] | components["schemas"]["MapType-Output"];
+            declared_logical_type: ("FIXED_BINARY_32" | "UTF8_STRING" | "INT32" | "INT64" | "DATE32" | "TIMESTAMP_UTC_US" | "BOOLEAN" | "JSON_DOCUMENT") | components["schemas"]["DecimalType"] | components["schemas"]["ArrayType-Output"] | components["schemas"]["MapType-Output"] | components["schemas"]["StructType-Output"];
             /** Inferred Logical Type */
-            inferred_logical_type: ("FIXED_BINARY_32" | "UTF8_STRING" | "INT32" | "INT64" | "DATE32" | "TIMESTAMP_UTC_US" | "BOOLEAN" | "JSON_DOCUMENT") | components["schemas"]["DecimalType"] | components["schemas"]["ArrayType-Output"] | components["schemas"]["MapType-Output"] | "unknown";
+            inferred_logical_type: ("FIXED_BINARY_32" | "UTF8_STRING" | "INT32" | "INT64" | "DATE32" | "TIMESTAMP_UTC_US" | "BOOLEAN" | "JSON_DOCUMENT") | components["schemas"]["DecimalType"] | components["schemas"]["ArrayType-Output"] | components["schemas"]["MapType-Output"] | components["schemas"]["StructType-Output"] | "unknown";
             /** Masked Count */
             masked_count: number;
             /** Non Null Count */
@@ -5492,6 +5566,39 @@ export interface components {
              * @enum {string}
              */
             tier: "TIER_1_GLOBAL_STANDARD" | "TIER_2_ENTERPRISE_SOR" | "TIER_3_LOCAL_SCOPED";
+        };
+        /**
+         * LateralUnnestSpec
+         * @description Declarative SQL-injection-free Zone-1 LATERAL UNNEST/JSON array flattening spec.
+         */
+        LateralUnnestSpec: {
+            /**
+             * Json Array Path
+             * @description Optional safe JSON key path segments locating the array to unnest.
+             * @default []
+             */
+            json_array_path: string[];
+            /**
+             * Ordinality Col
+             * @description Optional 1-based ordinality output column name.
+             */
+            ordinality_col?: string | null;
+            /**
+             * Outer
+             * @description True for LEFT/OUTER LATERAL preservation of empty/NULL arrays.
+             * @default false
+             */
+            outer: boolean;
+            /**
+             * Source Col
+             * @description In-scope Z0 or earlier Z1 column identifier to unnest.
+             */
+            source_col: string;
+            /**
+             * Unnest Alias
+             * @description Identifier alias bound to each unnested element (never 'src' or '_b').
+             */
+            unnest_alias: string;
         };
         /**
          * LeaseRecord
@@ -5738,7 +5845,7 @@ export interface components {
             };
             /** Bk Types */
             bk_types?: {
-                [key: string]: ("FIXED_BINARY_32" | "UTF8_STRING" | "INT32" | "INT64" | "DATE32" | "TIMESTAMP_UTC_US" | "BOOLEAN" | "JSON_DOCUMENT") | components["schemas"]["DecimalType"] | components["schemas"]["ArrayType-Output"] | components["schemas"]["MapType-Output"];
+                [key: string]: ("FIXED_BINARY_32" | "UTF8_STRING" | "INT32" | "INT64" | "DATE32" | "TIMESTAMP_UTC_US" | "BOOLEAN" | "JSON_DOCUMENT") | components["schemas"]["DecimalType"] | components["schemas"]["ArrayType-Output"] | components["schemas"]["MapType-Output"] | components["schemas"]["StructType-Output"];
             };
             /** Bkcc Cols */
             bkcc_cols?: {
@@ -5820,7 +5927,7 @@ export interface components {
             };
             /** Attr Types */
             attr_types?: {
-                [key: string]: ("FIXED_BINARY_32" | "UTF8_STRING" | "INT32" | "INT64" | "DATE32" | "TIMESTAMP_UTC_US" | "BOOLEAN" | "JSON_DOCUMENT") | components["schemas"]["DecimalType"] | components["schemas"]["ArrayType-Output"] | components["schemas"]["MapType-Output"];
+                [key: string]: ("FIXED_BINARY_32" | "UTF8_STRING" | "INT32" | "INT64" | "DATE32" | "TIMESTAMP_UTC_US" | "BOOLEAN" | "JSON_DOCUMENT") | components["schemas"]["DecimalType"] | components["schemas"]["ArrayType-Output"] | components["schemas"]["MapType-Output"] | components["schemas"]["StructType-Output"];
             };
             /**
              * Child Dependent Keys
@@ -5860,7 +5967,7 @@ export interface components {
          */
         "MapType-Input": {
             /** Key Type */
-            key_type: ("FIXED_BINARY_32" | "UTF8_STRING" | "INT32" | "INT64" | "DATE32" | "TIMESTAMP_UTC_US" | "BOOLEAN" | "JSON_DOCUMENT") | components["schemas"]["DecimalType"] | components["schemas"]["ArrayType-Input"] | components["schemas"]["MapType-Input"];
+            key_type: ("FIXED_BINARY_32" | "UTF8_STRING" | "INT32" | "INT64" | "DATE32" | "TIMESTAMP_UTC_US" | "BOOLEAN" | "JSON_DOCUMENT") | components["schemas"]["DecimalType"] | components["schemas"]["ArrayType-Input"] | components["schemas"]["MapType-Input"] | components["schemas"]["StructType-Input"];
             /**
              * Kind
              * @default MAP
@@ -5868,7 +5975,7 @@ export interface components {
              */
             kind: "MAP";
             /** Value Type */
-            value_type: ("FIXED_BINARY_32" | "UTF8_STRING" | "INT32" | "INT64" | "DATE32" | "TIMESTAMP_UTC_US" | "BOOLEAN" | "JSON_DOCUMENT") | components["schemas"]["DecimalType"] | components["schemas"]["ArrayType-Input"] | components["schemas"]["MapType-Input"];
+            value_type: ("FIXED_BINARY_32" | "UTF8_STRING" | "INT32" | "INT64" | "DATE32" | "TIMESTAMP_UTC_US" | "BOOLEAN" | "JSON_DOCUMENT") | components["schemas"]["DecimalType"] | components["schemas"]["ArrayType-Input"] | components["schemas"]["MapType-Input"] | components["schemas"]["StructType-Input"];
         };
         /**
          * MapType
@@ -5876,7 +5983,7 @@ export interface components {
          */
         "MapType-Output": {
             /** Key Type */
-            key_type: ("FIXED_BINARY_32" | "UTF8_STRING" | "INT32" | "INT64" | "DATE32" | "TIMESTAMP_UTC_US" | "BOOLEAN" | "JSON_DOCUMENT") | components["schemas"]["DecimalType"] | components["schemas"]["ArrayType-Output"] | components["schemas"]["MapType-Output"];
+            key_type: ("FIXED_BINARY_32" | "UTF8_STRING" | "INT32" | "INT64" | "DATE32" | "TIMESTAMP_UTC_US" | "BOOLEAN" | "JSON_DOCUMENT") | components["schemas"]["DecimalType"] | components["schemas"]["ArrayType-Output"] | components["schemas"]["MapType-Output"] | components["schemas"]["StructType-Output"];
             /**
              * Kind
              * @default MAP
@@ -5884,7 +5991,7 @@ export interface components {
              */
             kind: "MAP";
             /** Value Type */
-            value_type: ("FIXED_BINARY_32" | "UTF8_STRING" | "INT32" | "INT64" | "DATE32" | "TIMESTAMP_UTC_US" | "BOOLEAN" | "JSON_DOCUMENT") | components["schemas"]["DecimalType"] | components["schemas"]["ArrayType-Output"] | components["schemas"]["MapType-Output"];
+            value_type: ("FIXED_BINARY_32" | "UTF8_STRING" | "INT32" | "INT64" | "DATE32" | "TIMESTAMP_UTC_US" | "BOOLEAN" | "JSON_DOCUMENT") | components["schemas"]["DecimalType"] | components["schemas"]["ArrayType-Output"] | components["schemas"]["MapType-Output"] | components["schemas"]["StructType-Output"];
         };
         /**
          * MartViewSpec
@@ -6946,6 +7053,8 @@ export interface components {
             grain_cols: string[];
             /** Hops */
             hops?: components["schemas"]["BridgeHopSpec"][];
+            /** Max Recursion Depth */
+            max_recursion_depth?: number | null;
             /**
              * Object Kind
              * @enum {string}
@@ -6953,6 +7062,14 @@ export interface components {
             object_kind: "PIT" | "BRIDGE";
             /** Object Name */
             object_name: string;
+            /** Recursive Hal Link */
+            recursive_hal_link?: string | null;
+            /**
+             * Root Entity Kind
+             * @default HUB
+             * @enum {string}
+             */
+            root_entity_kind: "HUB" | "LINK";
             /** Root Hub */
             root_hub: string;
             /** Target Satellites Or Links */
@@ -8855,12 +8972,16 @@ export interface components {
             };
             /** Hash Recipes */
             hash_recipes?: components["schemas"]["HashRecipeSpec"][];
+            /** Lateral Unnests */
+            lateral_unnests?: components["schemas"]["LateralUnnestSpec"][];
             /** Projected Fields */
             projected_fields?: components["schemas"]["IRField"][];
             /** Source Id */
             source_id: string;
             /** Source Table Id */
             source_table_id: string;
+            /** Structured Extracts */
+            structured_extracts?: components["schemas"]["StructuredExtractSpec"][];
             /** View Name */
             view_name: string;
             /**
@@ -8963,6 +9084,86 @@ export interface components {
             total_projects: number;
         };
         /**
+         * StructField
+         * @description Named typed field inside a StructType.
+         */
+        "StructField-Input": {
+            /**
+             * Field Type
+             * @description Portable physical-neutral logical type of this struct field.
+             */
+            field_type: ("FIXED_BINARY_32" | "UTF8_STRING" | "INT32" | "INT64" | "DATE32" | "TIMESTAMP_UTC_US" | "BOOLEAN" | "JSON_DOCUMENT") | components["schemas"]["DecimalType"] | components["schemas"]["ArrayType-Input"] | components["schemas"]["MapType-Input"] | components["schemas"]["StructType-Input"];
+            /**
+             * Name
+             * @description Field identifier inside StructType.
+             */
+            name: string;
+            /**
+             * Nullable
+             * @description Whether NULL values are permitted for this struct field.
+             * @default true
+             */
+            nullable: boolean;
+        };
+        /**
+         * StructField
+         * @description Named typed field inside a StructType.
+         */
+        "StructField-Output": {
+            /**
+             * Field Type
+             * @description Portable physical-neutral logical type of this struct field.
+             */
+            field_type: ("FIXED_BINARY_32" | "UTF8_STRING" | "INT32" | "INT64" | "DATE32" | "TIMESTAMP_UTC_US" | "BOOLEAN" | "JSON_DOCUMENT") | components["schemas"]["DecimalType"] | components["schemas"]["ArrayType-Output"] | components["schemas"]["MapType-Output"] | components["schemas"]["StructType-Output"];
+            /**
+             * Name
+             * @description Field identifier inside StructType.
+             */
+            name: string;
+            /**
+             * Nullable
+             * @description Whether NULL values are permitted for this struct field.
+             * @default true
+             */
+            nullable: boolean;
+        };
+        /**
+         * StructType
+         * @description Ordered named-field struct logical type.
+         */
+        "StructType-Input": {
+            /**
+             * Fields
+             * @description Ordered named fields inside the struct.
+             */
+            fields: components["schemas"]["StructField-Input"][];
+            /**
+             * Kind
+             * @description Discriminant tag for StructType.
+             * @default STRUCT
+             * @constant
+             */
+            kind: "STRUCT";
+        };
+        /**
+         * StructType
+         * @description Ordered named-field struct logical type.
+         */
+        "StructType-Output": {
+            /**
+             * Fields
+             * @description Ordered named fields inside the struct.
+             */
+            fields: components["schemas"]["StructField-Output"][];
+            /**
+             * Kind
+             * @description Discriminant tag for StructType.
+             * @default STRUCT
+             * @constant
+             */
+            kind: "STRUCT";
+        };
+        /**
          * StructuredEnrichmentPacket
          * @description Bounded PII-safe document evidence packet anchored to one structured cluster.
          */
@@ -8989,6 +9190,53 @@ export interface components {
             cross_cutting_block_ids?: string[];
             /** @description Retrieval and privacy/OCR gating telemetry counters. */
             metrics?: components["schemas"]["EnrichmentRetrievalMetrics"];
+        };
+        /**
+         * StructuredExtractSpec
+         * @description Declarative SQL-injection-free Zone-1 JSON-Path or Struct field projection spec.
+         */
+        StructuredExtractSpec: {
+            /**
+             * Extract Kind
+             * @description Extraction mechanism: JSON_PATH or native STRUCT_FIELD.
+             * @default JSON_PATH
+             * @enum {string}
+             */
+            extract_kind: "JSON_PATH" | "STRUCT_FIELD";
+            /**
+             * Is Pii
+             * @description Whether extracted values contain PII.
+             * @default false
+             */
+            is_pii: boolean;
+            /**
+             * Logical Type
+             * @description Target PortableLogicalType of the extracted Zone-1 column.
+             * @default UTF8_STRING
+             */
+            logical_type: ("FIXED_BINARY_32" | "UTF8_STRING" | "INT32" | "INT64" | "DATE32" | "TIMESTAMP_UTC_US" | "BOOLEAN" | "JSON_DOCUMENT") | components["schemas"]["DecimalType"] | components["schemas"]["ArrayType-Output"] | components["schemas"]["MapType-Output"] | components["schemas"]["StructType-Output"];
+            /**
+             * Nullable
+             * @description Whether extracted values may be NULL.
+             * @default true
+             */
+            nullable: boolean;
+            /**
+             * Path Segments
+             * @description Ordered safe field/key/index segments (bool forbidden, int >= 0).
+             * @default []
+             */
+            path_segments: (string | number)[];
+            /**
+             * Source Ref
+             * @description In-scope Z0 column or declared unnest_alias to extract from.
+             */
+            source_ref: string;
+            /**
+             * Target Col
+             * @description Projected Zone-1 staging view output column name.
+             */
+            target_col: string;
         };
         /**
          * TableAnchorCandidate
@@ -9291,7 +9539,7 @@ export interface components {
             /** Is Pii */
             is_pii?: boolean | null;
             /** Logical Type */
-            logical_type?: ("FIXED_BINARY_32" | "UTF8_STRING" | "INT32" | "INT64" | "DATE32" | "TIMESTAMP_UTC_US" | "BOOLEAN" | "JSON_DOCUMENT") | components["schemas"]["DecimalType"] | components["schemas"]["ArrayType-Input"] | components["schemas"]["MapType-Input"] | null;
+            logical_type?: ("FIXED_BINARY_32" | "UTF8_STRING" | "INT32" | "INT64" | "DATE32" | "TIMESTAMP_UTC_US" | "BOOLEAN" | "JSON_DOCUMENT") | components["schemas"]["DecimalType"] | components["schemas"]["ArrayType-Input"] | components["schemas"]["MapType-Input"] | components["schemas"]["StructType-Input"] | null;
             /** Nullable */
             nullable?: boolean | null;
             /** Op Id */
@@ -9337,7 +9585,7 @@ export interface components {
             /** Is Pii */
             is_pii?: boolean | null;
             /** Logical Type */
-            logical_type?: ("FIXED_BINARY_32" | "UTF8_STRING" | "INT32" | "INT64" | "DATE32" | "TIMESTAMP_UTC_US" | "BOOLEAN" | "JSON_DOCUMENT") | components["schemas"]["DecimalType"] | components["schemas"]["ArrayType-Output"] | components["schemas"]["MapType-Output"] | null;
+            logical_type?: ("FIXED_BINARY_32" | "UTF8_STRING" | "INT32" | "INT64" | "DATE32" | "TIMESTAMP_UTC_US" | "BOOLEAN" | "JSON_DOCUMENT") | components["schemas"]["DecimalType"] | components["schemas"]["ArrayType-Output"] | components["schemas"]["MapType-Output"] | components["schemas"]["StructType-Output"] | null;
             /** Nullable */
             nullable?: boolean | null;
             /** Op Id */

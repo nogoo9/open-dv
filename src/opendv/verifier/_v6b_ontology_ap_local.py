@@ -10,6 +10,7 @@ import re
 from collections.abc import Mapping, Sequence
 
 from opendv.models.diagnostics import AntiPatternJustification, VerifierDiagnostic
+from opendv.models.domain_packs import is_standard_domain_entity_id
 from opendv.models.enrichment import TableRoleHint, TableRoleKind
 from opendv.models.modeling_preferences import PkContainmentOverlap
 from opendv.models.ontology import CanonicalBusinessConcept
@@ -25,7 +26,10 @@ SEQ_COL_RE = re.compile(r"(?i)(?:^line_no$|^seq_no$|^item_idx$|_seq$|_line_no$)"
 METRIC_COL_RE = re.compile(r"(?i)(?:_amt$|_amount$|_pct$|_qty$|_rate$)")
 FLOAT_SQL_RE = re.compile(r"(?i)^(?:DOUBLE|FLOAT|REAL|FLOAT4|FLOAT8)$")
 ID_GROUP_RE = re.compile(
-    r"(?i)(?:_id$|_uid$|_key$|_code$|_cd$|_num$|_nbr$|_no$|_ref$|_cik$|_ticker$|_cusip$|_lei$|_mrn$|_npi$|_sku$)"
+    r"(?i)(?:_id$|_uid$|_key$|_code$|_cd$|_num$|_nbr$|_no$|_ref$|_cik$|_ticker$|_cusip$|"
+    r"_lei$|_isin$|_figi$|_sedol$|_iban$|_bic$|_mrn$|_npi$|_loinc$|_ndc$|_sku$|_gtin$|"
+    r"_gln$|_sscc$|_vin$|_duns$|_mpn$|_imei$|_iccid$|_imsi$|_msisdn$|_matnr$|_kunnr$|"
+    r"_lifnr$|_vbeln$|_ebeln$|_belnr$|_pernr$|_aufnr$)"
 )
 CODE_COL_RE = re.compile(
     r"(?i)(?:_code|_cd|_status|_sts|_type|_typ|_tier|_grade|_category|_cat|_lvl|_level|_flg|_flag|_ind)$"
@@ -316,9 +320,17 @@ def check_concept_local_antipatterns(
             is_explicit_id = bool(ID_GROUP_RE.search(tb.col_name)) and not bool(
                 CODE_COL_RE.search(tb.col_name)
             )
+            is_std_id = is_standard_domain_entity_id(
+                tb.col_name,
+                cp.shape_stats.structural_patterns if (cp and cp.shape_stats) else None,
+            )
+            is_tier1_entity = is_std_id or (
+                c.key_authority_tier == "TIER_1_GLOBAL_STANDARD" and not is_code_col
+            )
             small_entity = _is_small_unique_entity(c, tp, cp, is_code_col=is_code_col)
             unlinked_text_wrapper = bool(
-                len(c.attributes) <= 2
+                not is_tier1_entity
+                and len(c.attributes) <= 2
                 and not c.external_mappings
                 and cp is not None
                 and not cp.is_pk
@@ -326,7 +338,8 @@ def check_concept_local_antipatterns(
                 and cp.sql_type.upper().split("(", 1)[0] in ("VARCHAR", "TEXT", "CHAR", "STRING")
             )
             is_small_lookup = (
-                not small_entity
+                not is_tier1_entity
+                and not small_entity
                 and cp is not None
                 and cp.distinct_count_est <= 50
                 and not cp.is_pk
@@ -337,7 +350,8 @@ def check_concept_local_antipatterns(
                 )
             )
             local_enum_wrap = bool(
-                not small_entity
+                not is_tier1_entity
+                and not small_entity
                 and not is_explicit_id
                 and is_code_col
                 and cp is not None

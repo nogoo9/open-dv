@@ -11,22 +11,11 @@ from opendv.grounding.kernel.calibration import (
     normalize_property_label,
 )
 from opendv.grounding.spi import KnowledgeSource
+from opendv.models.domain_packs import get_foreign_role_prefixes
 from opendv.models.grounding import ColumnEvidence, InferredValueProfile
 from opendv.models.grounding_spi import BackendReasoningResult, RecallHit
 
-FOREIGN_ROLE_PREFIXES: Final[tuple[str, ...]] = (
-    "custodian_",
-    "counterparty_",
-    "issuer_",
-    "advisor_",
-    "broker_",
-    "auditor_",
-    "parent_",
-    "ultimate_",
-    "manager_",
-    "executing_",
-    "prime_",
-)
+FOREIGN_ROLE_PREFIXES: Final[tuple[str, ...]] = get_foreign_role_prefixes()
 
 
 def build_candidate_channel_inputs(
@@ -113,7 +102,7 @@ def build_candidate_channel_inputs(
         )
         lt = normalize_property_label(lbl)
         at = [normalize_property_label(a) for a in als if a.strip()]
-        is_q = ct != lt and (len(ct) > len(lt) or clow.startswith(FOREIGN_ROLE_PREFIXES))
+        is_q = ct != lt and (len(ct) > len(lt) or clow.startswith(get_foreign_role_prefixes()))
         cands.append(
             CandidateChannelInputs(
                 eid,

@@ -78,6 +78,9 @@
             },
             {
               "$ref": "#/$defs/MapType"
+            },
+            {
+              "$ref": "#/$defs/StructType"
             }
           ],
           "title": "Element Type"
@@ -866,6 +869,9 @@
             },
             {
               "$ref": "#/$defs/MapType"
+            },
+            {
+              "$ref": "#/$defs/StructType"
             }
           ],
           "description": "Portable physical-neutral logical type.",
@@ -1113,6 +1119,9 @@
             },
             {
               "$ref": "#/$defs/MapType"
+            },
+            {
+              "$ref": "#/$defs/StructType"
             }
           ],
           "title": "Logical Type"
@@ -1135,6 +1144,61 @@
         "is_pii"
       ],
       "title": "IRField",
+      "type": "object"
+    },
+    "LateralUnnestSpec": {
+      "additionalProperties": false,
+      "description": "Declarative SQL-injection-free Zone-1 LATERAL UNNEST/JSON array flattening spec.",
+      "properties": {
+        "json_array_path": {
+          "default": [],
+          "description": "Optional safe JSON key path segments locating the array to unnest.",
+          "items": {
+            "type": "string"
+          },
+          "title": "Json Array Path",
+          "type": "array"
+        },
+        "ordinality_col": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Optional 1-based ordinality output column name.",
+          "title": "Ordinality Col"
+        },
+        "outer": {
+          "default": false,
+          "description": "True for LEFT/OUTER LATERAL preservation of empty/NULL arrays.",
+          "title": "Outer",
+          "type": "boolean"
+        },
+        "source_col": {
+          "description": "In-scope Z0 or earlier Z1 column identifier to unnest.",
+          "minLength": 1,
+          "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+          "title": "Source Col",
+          "type": "string"
+        },
+        "unnest_alias": {
+          "description": "Identifier alias bound to each unnested element (never 'src' or '_b').",
+          "minLength": 1,
+          "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+          "title": "Unnest Alias",
+          "type": "string"
+        }
+      },
+      "required": [
+        "source_col",
+        "unnest_alias"
+      ],
+      "title": "LateralUnnestSpec",
       "type": "object"
     },
     "LinkParticipantHashSpec": {
@@ -1539,6 +1603,9 @@
             },
             {
               "$ref": "#/$defs/MapType"
+            },
+            {
+              "$ref": "#/$defs/StructType"
             }
           ],
           "title": "Key Type"
@@ -1572,6 +1639,9 @@
             },
             {
               "$ref": "#/$defs/MapType"
+            },
+            {
+              "$ref": "#/$defs/StructType"
             }
           ],
           "title": "Value Type"
@@ -1705,6 +1775,20 @@
           "title": "Hops",
           "type": "array"
         },
+        "max_recursion_depth": {
+          "anyOf": [
+            {
+              "maximum": 32,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Max Recursion Depth"
+        },
         "object_kind": {
           "enum": [
             "PIT",
@@ -1716,6 +1800,27 @@
         "object_name": {
           "minLength": 1,
           "title": "Object Name",
+          "type": "string"
+        },
+        "recursive_hal_link": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Recursive Hal Link"
+        },
+        "root_entity_kind": {
+          "default": "HUB",
+          "enum": [
+            "HUB",
+            "LINK"
+          ],
+          "title": "Root Entity Kind",
           "type": "string"
         },
         "root_hub": {
@@ -2077,6 +2182,13 @@
           "title": "Hash Recipes",
           "type": "array"
         },
+        "lateral_unnests": {
+          "items": {
+            "$ref": "#/$defs/LateralUnnestSpec"
+          },
+          "title": "Lateral Unnests",
+          "type": "array"
+        },
         "projected_fields": {
           "items": {
             "$ref": "#/$defs/IRField"
@@ -2091,6 +2203,13 @@
         "source_table_id": {
           "title": "Source Table Id",
           "type": "string"
+        },
+        "structured_extracts": {
+          "items": {
+            "$ref": "#/$defs/StructuredExtractSpec"
+          },
+          "title": "Structured Extracts",
+          "type": "array"
         },
         "view_name": {
           "minLength": 1,
@@ -2111,6 +2230,185 @@
         "col_lineage_mappings"
       ],
       "title": "StagingViewSpec",
+      "type": "object"
+    },
+    "StructField": {
+      "additionalProperties": false,
+      "description": "Named typed field inside a StructType.",
+      "properties": {
+        "field_type": {
+          "anyOf": [
+            {
+              "enum": [
+                "FIXED_BINARY_32",
+                "UTF8_STRING",
+                "INT32",
+                "INT64",
+                "DATE32",
+                "TIMESTAMP_UTC_US",
+                "BOOLEAN",
+                "JSON_DOCUMENT"
+              ],
+              "type": "string"
+            },
+            {
+              "$ref": "#/$defs/DecimalType"
+            },
+            {
+              "$ref": "#/$defs/ArrayType"
+            },
+            {
+              "$ref": "#/$defs/MapType"
+            },
+            {
+              "$ref": "#/$defs/StructType"
+            }
+          ],
+          "description": "Portable physical-neutral logical type of this struct field.",
+          "title": "Field Type"
+        },
+        "name": {
+          "description": "Field identifier inside StructType.",
+          "minLength": 1,
+          "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+          "title": "Name",
+          "type": "string"
+        },
+        "nullable": {
+          "default": true,
+          "description": "Whether NULL values are permitted for this struct field.",
+          "title": "Nullable",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "name",
+        "field_type"
+      ],
+      "title": "StructField",
+      "type": "object"
+    },
+    "StructType": {
+      "additionalProperties": false,
+      "description": "Ordered named-field struct logical type.",
+      "properties": {
+        "fields": {
+          "description": "Ordered named fields inside the struct.",
+          "items": {
+            "$ref": "#/$defs/StructField"
+          },
+          "minItems": 1,
+          "title": "Fields",
+          "type": "array"
+        },
+        "kind": {
+          "const": "STRUCT",
+          "default": "STRUCT",
+          "description": "Discriminant tag for StructType.",
+          "title": "Kind",
+          "type": "string"
+        }
+      },
+      "required": [
+        "fields"
+      ],
+      "title": "StructType",
+      "type": "object"
+    },
+    "StructuredExtractSpec": {
+      "additionalProperties": false,
+      "description": "Declarative SQL-injection-free Zone-1 JSON-Path or Struct field projection spec.",
+      "properties": {
+        "extract_kind": {
+          "default": "JSON_PATH",
+          "description": "Extraction mechanism: JSON_PATH or native STRUCT_FIELD.",
+          "enum": [
+            "JSON_PATH",
+            "STRUCT_FIELD"
+          ],
+          "title": "Extract Kind",
+          "type": "string"
+        },
+        "is_pii": {
+          "default": false,
+          "description": "Whether extracted values contain PII.",
+          "title": "Is Pii",
+          "type": "boolean"
+        },
+        "logical_type": {
+          "anyOf": [
+            {
+              "enum": [
+                "FIXED_BINARY_32",
+                "UTF8_STRING",
+                "INT32",
+                "INT64",
+                "DATE32",
+                "TIMESTAMP_UTC_US",
+                "BOOLEAN",
+                "JSON_DOCUMENT"
+              ],
+              "type": "string"
+            },
+            {
+              "$ref": "#/$defs/DecimalType"
+            },
+            {
+              "$ref": "#/$defs/ArrayType"
+            },
+            {
+              "$ref": "#/$defs/MapType"
+            },
+            {
+              "$ref": "#/$defs/StructType"
+            }
+          ],
+          "default": "UTF8_STRING",
+          "description": "Target PortableLogicalType of the extracted Zone-1 column.",
+          "title": "Logical Type"
+        },
+        "nullable": {
+          "default": true,
+          "description": "Whether extracted values may be NULL.",
+          "title": "Nullable",
+          "type": "boolean"
+        },
+        "path_segments": {
+          "default": [],
+          "description": "Ordered safe field/key/index segments (bool forbidden, int >= 0).",
+          "items": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              }
+            ]
+          },
+          "title": "Path Segments",
+          "type": "array"
+        },
+        "source_ref": {
+          "description": "In-scope Z0 column or declared unnest_alias to extract from.",
+          "minLength": 1,
+          "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+          "title": "Source Ref",
+          "type": "string"
+        },
+        "target_col": {
+          "description": "Projected Zone-1 staging view output column name.",
+          "minLength": 1,
+          "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+          "title": "Target Col",
+          "type": "string"
+        }
+      },
+      "required": [
+        "target_col",
+        "source_ref"
+      ],
+      "title": "StructuredExtractSpec",
       "type": "object"
     }
   },

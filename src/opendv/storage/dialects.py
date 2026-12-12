@@ -234,11 +234,17 @@ def assign_physical_aliases(
             (ir.wave_number, pb.zone_id, pb.object_name)
             for pb in ir.pit_bridges
             if pb.root_hub not in planned_hubs
+            and pb.root_hub not in excluded_links
             and not (
                 pb.object_kind == "BRIDGE"
-                and any(
-                    lk in excluded_links
-                    for lk in ([h.link_name for h in pb.hops] or pb.target_satellites_or_links)
+                and (
+                    (pb.recursive_hal_link is not None and pb.recursive_hal_link in excluded_links)
+                    or any(
+                        lk in excluded_links
+                        for lk in (
+                            [h.link_name for h in pb.hops] or pb.target_satellites_or_links
+                        )
+                    )
                 )
             )
         ),

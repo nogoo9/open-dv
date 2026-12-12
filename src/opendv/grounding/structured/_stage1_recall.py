@@ -9,14 +9,16 @@ from typing import Final
 from opendv.grounding.kernel.calibration import CandidateChannelInputs, ColumnCalibrationContext
 from opendv.grounding.spi import KnowledgeSource
 from opendv.grounding.structured import steward_context as sc
-from opendv.grounding.structured._candidate_inputs import (
-    FOREIGN_ROLE_PREFIXES,
-    build_candidate_channel_inputs,
-)
+from opendv.grounding.structured._candidate_inputs import build_candidate_channel_inputs
 from opendv.grounding.structured._desc_cleaner import CleanedDescriptionResult
 from opendv.grounding.structured._desc_recall import (
     recall_by_description,
     should_run_description_recall,
+)
+from opendv.models.domain_packs import (
+    get_checksum_validator_keys,
+    get_corroboration_required_validator_keys,
+    has_foreign_role_prefix,
 )
 from opendv.models.grounding import (
     ColumnEvidence,
@@ -27,16 +29,6 @@ from opendv.models.grounding import (
 from opendv.models.grounding_spi import RecallHit, TableReasoningContext
 from opendv.models.modeling_preferences import PkContainmentOverlap
 
-_CHK_PAT: Final[frozenset[str]] = frozenset({
-    *sc.NON_PII_BK_PATTERNS[:5],
-    "iban",
-    "aba_routing",
-})
-_NOCHK_PAT: Final[frozenset[str]] = frozenset({
-    "swift_bic",
-    "iso_4217_ccy",
-    "iso_3166_country",
-})
 _FK_HINT_KINDS: Final[frozenset[str | None]] = frozenset({
     "foreign_key",
     "composite_fk",
@@ -56,6 +48,7 @@ def is_fk_column(
     col: ColumnEvidence,
     *,
     containment_hints: Sequence[PkContainmentOverlap] = (),
+    table_name: str | None = None,
 ) -> bool:
     """Return True if column is FK via declared fk_ref > containment_hints > role prefix."""
     if col.fk_ref:
@@ -67,7 +60,7 @@ def is_fk_column(
         left_cols = ov.left_cols or ([ov.left_col] if ov.left_col else [])
         if clow in {c.strip().lower() for c in left_cols if c}:
             return True
-    return clow.startswith(FOREIGN_ROLE_PREFIXES)
+    return has_foreign_role_prefix(col.column_name, table_name=table_name, is_pk=col.is_pk)
 
 
 def merge_recall_hits(dst: dict[str, RecallHit], hits: Sequence[RecallHit]) -> None:
@@ -219,8 +212,8 @@ def recall_column_stage1(
         merge_recall_hits(mm, shits)
         merged = sorted(mm.values(), key=lambda h: (-h.raw_score, h.entry_id))[:25]
         evl = source.evaluate_structured_candidates(col, prof, merged, table_context=st.tctx)
-        chk = any(pats.get(k, 0.0) >= 0.50 for k in _CHK_PAT)
-        nochk = any(pats.get(k, 0.0) >= 0.50 for k in _NOCHK_PAT)
+        chk = any(pats.get(k, 0.0) >= 0.50 for k in get_checksum_validator_keys())
+        nochk = any(pats.get(k, 0.0) >= 0.50 for k in get_corroboration_required_validator_keys())
         has_surf = chk or nochk or bool(shits)
         cands = build_candidate_channel_inputs(
             source,

@@ -26,6 +26,7 @@ from opendv.grounding.structured._stage1_recall import (
     prepare_table_stage1,
     recall_column_stage1,
 )
+from opendv.models.domain_packs import get_non_pii_bk_validator_keys
 from opendv.models.errors import ErrorCode, OpenDVError
 from opendv.models.grounding import (
     ColumnEvidence,
@@ -124,8 +125,9 @@ class ColumnGroundingEngine:
         col: ColumnEvidence,
         *,
         containment_hints: Sequence[PkContainmentOverlap] = (),
+        table_name: str | None = None,
     ) -> bool:
-        return is_fk_column(col, containment_hints=containment_hints)
+        return is_fk_column(col, containment_hints=containment_hints, table_name=table_name)
 
     @staticmethod
     def _merge(dst: dict[str, RecallHit], hits: Sequence[RecallHit]) -> None:
@@ -164,7 +166,10 @@ class ColumnGroundingEngine:
         if (
             d.base_ctx.prescreen_category
             or sh.surrogate_kind in ("monotonic_int", "random_uuid_v4")
-            or p.pii_tags or d.is_fk_hint or self._is_fk(c) or _SEQ_RE.search(c.column_name.strip())
+            or p.pii_tags
+            or d.is_fk_hint
+            or self._is_fk(c, table_name=d.table_name)
+            or _SEQ_RE.search(c.column_name.strip())
         ):
             return False
         if c.is_pk:
@@ -176,7 +181,7 @@ class ColumnGroundingEngine:
             if u is None or tu is None or self._aligns(u, tu, ta, tp):
                 return True
         return sh.surrogate_kind == "prefixed_operational_id" or any(
-            sh.structural_patterns.get(k, 0.0) >= 0.90 for k in sc.NON_PII_BK_PATTERNS
+            sh.structural_patterns.get(k, 0.0) >= 0.90 for k in get_non_pii_bk_validator_keys()
         )
 
     def _reconcile_anchors(
@@ -184,7 +189,8 @@ class ColumnGroundingEngine:
     ) -> list[TableAnchorCandidate]:
         act = [d for d in drafts if not d.base_ctx.prescreen_category]
         uok = any(
-            not (d.is_fk_hint or self._is_fk(d.column)) and not d.profile.pii_tags
+            not (d.is_fk_hint or self._is_fk(d.column, table_name=d.table_name))
+            and not d.profile.pii_tags
             and (d.column.is_pk or d.profile.shape.distinct_ratio >= 0.95)
             and d.symbolic_outcome.status in ("MATCHED", "AMBIGUOUS")
             for d in act
@@ -207,7 +213,7 @@ class ColumnGroundingEngine:
                 c = d.column
                 cols.append(c.column_name)
                 probs.append(t.confidence.point)
-                if d.is_fk_hint or self._is_fk(c):
+                if d.is_fk_hint or self._is_fk(c, table_name=d.table_name):
                     fc += 1
                 elif c.is_pk or d.profile.shape.distinct_ratio >= 0.95:
                     ok = True
@@ -277,7 +283,7 @@ class ColumnGroundingEngine:
                 cleaned_descs.column_descriptions.get((st.tkey, cn))
                 if cleaned_descs is not None else None
             )
-            fk_hint = self._is_fk(col, containment_hints=tbl.containment_hints)
+            fk_hint = self._is_fk(col, containment_hints=tbl.containment_hints, table_name=tn)
             drafts.append(ColumnSymbolicDraft(
                 st.tkey, tn, col, st.profs[cn], bc, cands, out,
                 bc.prescreen_category is None and out.fast_path_eligible,

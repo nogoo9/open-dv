@@ -125,9 +125,12 @@ class DbtEmitter:
                 ),
                 stg.view_name,
             )
-            select_jinja = select_body.replace(
-                f"FROM {qualify_name('Z0', bronze_tbl, aliases, dbt_dialect)} AS src",
-                f"FROM {{{{ source('bronze', {jinja_str(bronze_tbl)}) }}}} AS src",
+            bronze_q = qualify_name("Z0", bronze_tbl, aliases, dbt_dialect)
+            source_jinja = f"{{{{ source('bronze', {jinja_str(bronze_tbl)}) }}}}"
+            select_jinja = (
+                select_body
+                .replace(f"FROM {bronze_q} AS src", f"FROM {source_jinja} AS src")
+                .replace(f"FROM {bronze_q} AS _b", f"FROM {source_jinja} AS _b")
             )
             files[f"models/Z1_staging/{stg.view_name}.sql"] = (
                 "{{ config(materialized='view') }}\n\n" + select_jinja + "\n"

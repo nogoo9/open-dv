@@ -5,6 +5,7 @@ Zero PE hardcoding; strictly Layer 2a (opendv.models, duckdb, stdlib).
 
 from __future__ import annotations
 
+import json
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
@@ -25,6 +26,7 @@ from opendv.models.vault_ir import (
     PredicateBranch,
     PredicateLeaf,
     PredicateNode,
+    StructType,
 )
 from opendv.models.vault_ir_certified import CertifiedLinkSpec, CertifiedVaultIR, LoadSemanticsSpec
 from opendv.storage.prover._batch_probes import (
@@ -74,7 +76,7 @@ def decollide_masked_pii(
 
 
 def _coerce_sample_val(
-    raw: str | None,
+    raw: Any,
     ltype: PortableLogicalType,
     col_name: str,
     row_idx: int,
@@ -110,6 +112,21 @@ def _coerce_sample_val(
             return [_coerce_sample_val(raw, ltype.element_type, col_name, row_idx, is_pk=False)]
         if isinstance(ltype, MapType):
             return raw if isinstance(raw, dict) else {}
+        if isinstance(ltype, StructType):
+            if isinstance(raw, str):
+                try:
+                    obj: Any = json.loads(raw)
+                except json.JSONDecodeError:
+                    obj = {}
+            else:
+                obj = raw
+            m = obj if isinstance(obj, Mapping) else {}
+            return {
+                sf.name: _coerce_sample_val(
+                    m.get(sf.name), sf.field_type, f"{col_name}_{sf.name}", row_idx, is_pk=False
+                )
+                for sf in ltype.fields
+            }
         return raw
 
     if isinstance(ltype, ArrayType):
@@ -120,6 +137,13 @@ def _coerce_sample_val(
         k = _coerce_sample_val(None, ltype.key_type, f"{col_name}_k", row_idx, is_pk=False)
         v = _coerce_sample_val(None, ltype.value_type, f"{col_name}_v", row_idx, is_pk=False)
         return {k: v}
+    if isinstance(ltype, StructType):
+        return {
+            sf.name: _coerce_sample_val(
+                None, sf.field_type, f"{col_name}_{sf.name}", row_idx, is_pk=False
+            )
+            for sf in ltype.fields
+        }
     if ltype == "BOOLEAN":
         return row_idx % 2 == 0
     if ltype in ("INT32", "INT64"):

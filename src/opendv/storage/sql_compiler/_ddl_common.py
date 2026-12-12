@@ -147,7 +147,7 @@ def col_def_sql(
         include_tsql_collation=(dialect == "tsql"),
     )
     if dialect == "clickhouse":
-        if field.nullable and not str(dtype).startswith(("Array(", "Map(", "JSON")):
+        if field.nullable and not str(dtype).startswith(("Array(", "Map(", "Tuple(", "JSON")):
             return f"{qname} Nullable({dtype})"
         return f"{qname} {dtype}"
     null_kw = "" if field.nullable else " NOT NULL"
@@ -209,14 +209,34 @@ def is_pit_bridge_excluded(
     excluded_links: set[str],
 ) -> bool:
     """Return True when a PIT/Bridge references a planned Hub or excluded Link."""
-    if pb.root_hub in planned_hubs:
+    if pb.root_hub in planned_hubs or pb.root_hub in excluded_links:
         return True
     if pb.object_kind == "BRIDGE":
+        if pb.recursive_hal_link is not None and pb.recursive_hal_link in excluded_links:
+            return True
         hop_links = (
             [h.link_name for h in pb.hops] if pb.hops else list(pb.target_satellites_or_links)
         )
         return any(lk in excluded_links for lk in hop_links)
     return False
+
+
+def _resolve_root_hk(pb: PitBridgeSpec, ir: CertifiedVaultIR) -> str:
+    hub = next((h for h in ir.hubs if h.hub_name == pb.root_hub), None)
+    lnk_root = (
+        next((lk for lk in ir.links if lk.link_name == pb.root_hub), None)
+        if (pb.root_entity_kind == "LINK" or hub is None)
+        else None
+    )
+    if lnk_root is not None:
+        return lnk_root.hk_col_name
+    if hub is not None:
+        return hub.hk_col_name
+    if pb.root_entity_kind == "LINK" or pb.root_hub.startswith(("lnk_", "t_lnk_", "sal_", "hal_")):
+        if pb.root_hub.startswith(("sal_", "hal_")):
+            return f"hk_{pb.root_hub}"
+        return f"hk_{pb.root_hub.removeprefix('lnk_').removeprefix('t_lnk_')}"
+    return f"hk_{pb.root_hub.removeprefix('hub_')}"
 
 
 def resolve_bridge_hop_columns(
@@ -226,12 +246,11 @@ def resolve_bridge_hop_columns(
 ) -> tuple[str, str, list[BridgeHopColumnSpec]]:
     """Return (src_root_hk, brg_root_hk, hop_specs) across pb.hops or target links."""
     used: set[str] = set()
-    hub = next((h for h in ir.hubs if h.hub_name == pb.root_hub), None)
-    src_root_hk = (
-        hub.columns[0].name if (hub and hub.columns) else f"hk_{pb.root_hub.removeprefix('hub_')}"
-    )
+    src_root_hk = _resolve_root_hk(pb, ir)
     brg_root_hk = truncate_identifier_utf8(src_root_hk, max_ident_bytes, used)
     used.add("load_dts")
+    if pb.recursive_hal_link is not None:
+        used.add("recursion_depth")
 
     hops = (
         list(pb.hops)
@@ -281,7 +300,19 @@ def resolve_bridge_hop_columns(
 
         from_fk = hop.from_fk_col
         if from_fk is None:
-            p_from = next((p for p in lnk.participants if p.hub_name == anchor_hub), None)
+            if pb.recursive_hal_link is not None:
+                p_from = next(
+                    (
+                        p
+                        for p in lnk.participants
+                        if p.role_name.upper() in ("PARENT", "ASSEMBLY", "SUPER", "ANCESTOR")
+                    ),
+                    None,
+                )
+            else:
+                p_from = None
+            if p_from is None:
+                p_from = next((p for p in lnk.participants if p.hub_name == anchor_hub), None)
             if p_from is None and lnk.participants:
                 p_from = lnk.participants[0]
             from_fk = p_from.fk_col_name if p_from is not None else src_root_hk
@@ -344,10 +375,7 @@ def resolve_pit_bridge_columns(
 ) -> tuple[str, str, list[tuple[str, str, str, str | None, PortableLogicalType]]]:
     """Return (src_root_hk, pit_root_hk, [(tgt, hk_or_fk_col, ldts_col, app_col, app_ltype)])."""
     used: set[str] = set()
-    hub = next((h for h in ir.hubs if h.hub_name == pb.root_hub), None)
-    src_root_hk = (
-        hub.columns[0].name if (hub and hub.columns) else f"hk_{pb.root_hub.removeprefix('hub_')}"
-    )
+    src_root_hk = _resolve_root_hk(pb, ir)
     pit_root_hk = truncate_identifier_utf8(src_root_hk, max_ident_bytes, used)
     out: list[tuple[str, str, str, str | None, PortableLogicalType]] = []
     if pb.object_kind == "PIT":

@@ -8,8 +8,9 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import Literal
 
+from opendv.models.ontology import GraphAOntology
 from opendv.models.project import EvolutionLockSpec
-from opendv.models.sources import ColumnProfile, SourceProfile
+from opendv.models.sources import ColumnProfile, SourceProfile, TableProfile
 from opendv.models.vault_ir import (
     DraftField,
     DraftVaultIR,
@@ -29,6 +30,7 @@ from opendv.models.vault_ir_certified import (
     SourceBindingSpec,
     ZoneId,
 )
+from opendv.verifier._l1_alg_a2 import materialize_bound_ontology_enums
 from opendv.verifier._l1_hub_promote_helpers import promote_draft_hubs
 from opendv.verifier._l1_link_promote_helpers import (
     build_link_binding_hash_recipe,
@@ -44,6 +46,7 @@ from opendv.verifier._l1_zone_builders import (
     build_z3_z4_specs,
     collect_prior_field_ids,
     dedup_field_specs,
+    register_virtual_z1_columns,
 )
 
 
@@ -65,6 +68,8 @@ def promote_draft_to_certified(
     draft: DraftVaultIR,
     *,
     profiles: Sequence[SourceProfile] = (),
+    ontology: GraphAOntology | None = None,
+    low_cardinality_strategy: Literal["auto_ref_table", "keep_in_satellite"] = "auto_ref_table",
     locks: EvolutionLockSpec | None = None,
     prior_ir: CertifiedVaultIR | None = None,
     ref_tables: Sequence[RefTableSpec] = (),
@@ -80,12 +85,15 @@ def promote_draft_to_certified(
     dedup_map = dedup_order_cols_by_sat or {}
     hub_recipes_by_table: dict[str, list[HashRecipeSpec]] = {}
     col_idx: dict[tuple[str, str], ColumnProfile] = {}
+    tbl_idx: dict[str, TableProfile] = {}
     profile_cols_by_table: dict[str, set[str]] = {}
     for prof in profiles:
         for tbl in prof.tables:
+            tbl_idx[tbl.table_id] = tbl
             profile_cols_by_table[tbl.table_id] = {c.col_name for c in tbl.columns}
             for col in tbl.columns:
                 col_idx[(tbl.table_id, col.col_name)] = col
+    register_virtual_z1_columns(draft.staging_specs, profile_cols_by_table, col_idx)
 
     hubs_cert = promote_draft_hubs(
         draft.hubs,
@@ -103,8 +111,17 @@ def promote_draft_to_certified(
             skipped_sal_links.add(lnk.link_name)
             continue
 
-        slug = lnk.link_name.removeprefix("lnk_").removeprefix("t_lnk_").removeprefix("sal_")
-        hk_col = f"hk_{lnk.link_name}" if lnk.link_name.startswith("sal_") else f"hk_{slug}"
+        slug = (
+            lnk.link_name.removeprefix("lnk_")
+            .removeprefix("t_lnk_")
+            .removeprefix("sal_")
+            .removeprefix("hal_")
+        )
+        hk_col = (
+            f"hk_{lnk.link_name}"
+            if lnk.link_name.startswith(("sal_", "hal_"))
+            else f"hk_{slug}"
+        )
         zone: ZoneId = (
             "Z3" if lnk.link_kind == "SAME_AS" or lnk.link_name.startswith("sal_") else "Z2"
         )
@@ -233,6 +250,7 @@ def promote_draft_to_certified(
         )
 
     hub_names = {h.hub_name for h in draft.hubs}
+    link_cert_by_name = {lnk.link_name: lnk for lnk in links_cert}
     link_kind_by_name = {lnk.link_name: lnk.link_kind for lnk in links_cert}
     sats_cert: list[CertifiedSatelliteSpec] = []
     for sat in draft.satellites:
@@ -241,11 +259,15 @@ def promote_draft_to_certified(
         sb0 = sat.source_bindings[0] if sat.source_bindings else None
         src_id = sb0.source_id if sb0 else "unknown_source"
         tbl_id = sb0.table_id if sb0 else sat.sat_name
-        parent_hk = (
-            f"hk_{sat.parent_name.removeprefix('hub_')}"
-            if sat.parent_name in hub_names
-            else f"hk_{sat.parent_name.removeprefix('lnk_').removeprefix('t_lnk_')}"
-        )
+        p_ent = hub_cert_by_name.get(sat.parent_name) or link_cert_by_name.get(sat.parent_name)
+        if p_ent is not None:
+            parent_hk = p_ent.hk_col_name
+        elif sat.parent_name in hub_names:
+            parent_hk = f"hk_{sat.parent_name.removeprefix('hub_')}"
+        elif sat.parent_name.startswith(("sal_", "hal_")):
+            parent_hk = f"hk_{sat.parent_name}"
+        else:
+            parent_hk = f"hk_{sat.parent_name.removeprefix('lnk_').removeprefix('t_lnk_')}"
         sat_cmaps = sb0.col_mappings if sb0 is not None else {}
         applied_excl: set[str] = set()
         if sat.applied_dts_col:
@@ -460,6 +482,7 @@ def promote_draft_to_certified(
         prior_fids=prior_fids,
         hwm_map=hwm_map,
         hubs=draft.hubs,
+        staging_specs=draft.staging_specs,
     )
     pit_bridges, marts = build_z3_z4_specs(
         hubs_cert,
@@ -467,6 +490,7 @@ def promote_draft_to_certified(
         links_cert,
         prior_fids=prior_fids,
         hwm_map=hwm_map,
+        draft_pits=draft.pits,
     )
     bridge_specs = lower_draft_bridges(draft.bridges, hubs_cert, links_cert)
     pit_bridges = [*pit_bridges, *bridge_specs]
@@ -497,6 +521,19 @@ def promote_draft_to_certified(
             locked_entities=locked_ents,
         )
 
+    final_ref_tables = (
+        materialize_bound_ontology_enums(
+            ontology,
+            ref_tables,
+            draft.hubs,
+            col_idx,
+            tbl_idx,
+            max_enum_cardinality=0 if low_cardinality_strategy == "keep_in_satellite" else 50,
+        )
+        if ontology is not None
+        else list(ref_tables)
+    )
+
     return CertifiedVaultIR(
         project_id=draft.project_id,
         ontology_version=draft.ontology_version,
@@ -506,7 +543,7 @@ def promote_draft_to_certified(
         hubs=hubs_cert,
         links=links_cert,
         satellites=sats_cert,
-        reference_tables=list(ref_tables),
+        reference_tables=final_ref_tables,
         pit_bridges=pit_bridges,
         information_marts=marts,
         seed_records=SeedRecordsSpec(),

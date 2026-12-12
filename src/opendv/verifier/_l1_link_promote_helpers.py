@@ -10,6 +10,7 @@ from collections.abc import Mapping, Sequence
 from opendv.models.diagnostics import KeyTierEnum
 from opendv.models.sources import ColumnProfile
 from opendv.models.vault_ir import (
+    BridgeHopSpec,
     DraftBridgeSpec,
     DraftLinkSpec,
     DraftSourceBinding,
@@ -382,6 +383,55 @@ def should_emit_sal(lnk: DraftLinkSpec) -> bool:
     )
 
 
+_PARENT_ROLES: frozenset[str] = frozenset({"PARENT", "ASSEMBLY", "SUPER", "ANCESTOR"})
+_CHILD_ROLES: frozenset[str] = frozenset({"CHILD", "COMPONENT", "SUB", "DESCENDANT"})
+
+
+def _resolve_recursive_hal_fks(
+    lnk: CertifiedLinkSpec | None,
+    hop: BridgeHopSpec,
+    root_hk: str,
+) -> tuple[str, str]:
+    from_fk = hop.from_fk_col
+    to_fk = hop.to_fk_col
+    if lnk is None or len(lnk.participants) < 2:
+        return from_fk or root_hk, to_fk or root_hk
+    parts = lnk.participants
+    if from_fk is None:
+        p_from = next(
+            (
+                p
+                for p in parts
+                if p.role_name.strip().upper() in _PARENT_ROLES and p.fk_col_name != to_fk
+            ),
+            None,
+        )
+        if p_from is None:
+            if to_fk is not None:
+                p_from = next((p for p in parts if p.fk_col_name != to_fk), parts[0])
+            elif (
+                parts[0].role_name.strip().upper() in _CHILD_ROLES
+                and parts[1].role_name.strip().upper() not in _CHILD_ROLES
+            ):
+                p_from = parts[1]
+            else:
+                p_from = parts[0]
+        from_fk = p_from.fk_col_name
+    if to_fk is None:
+        p_to = next(
+            (
+                p
+                for p in parts
+                if p.role_name.strip().upper() in _CHILD_ROLES and p.fk_col_name != from_fk
+            ),
+            None,
+        )
+        if p_to is None:
+            p_to = next((p for p in parts if p.fk_col_name != from_fk), parts[1])
+        to_fk = p_to.fk_col_name
+    return from_fk, to_fk
+
+
 def lower_draft_bridges(
     draft_bridges: Sequence[DraftBridgeSpec],
     hubs_cert: Sequence[CertifiedHubSpec],
@@ -401,28 +451,67 @@ def lower_draft_bridges(
 
     bridges: list[PitBridgeSpec] = []
     for brg in draft_bridges:
-        if brg.root_hub in planned_hubs or any(hop.link_name in excluded_links for hop in brg.hops):
+        if (
+            brg.root_hub in planned_hubs
+            or (brg.recursive_hal_link and brg.recursive_hal_link in excluded_links)
+            or any(hop.link_name in excluded_links for hop in brg.hops)
+        ):
             continue
 
         root_hub_spec = active_hubs.get(brg.root_hub)
         root_hk = (
-            root_hub_spec.columns[0].name
-            if (root_hub_spec is not None and root_hub_spec.columns)
+            root_hub_spec.hk_col_name
+            if root_hub_spec is not None
             else f"hk_{brg.root_hub.removeprefix('hub_')}"
         )
+
+        if brg.recursive_hal_link is not None:
+            rec_lnk = brg.recursive_hal_link
+            hop0 = brg.hops[0] if brg.hops else BridgeHopSpec(link_name=rec_lnk)
+            lnk = active_links.get(rec_lnk)
+            if lnk is not None:
+                l_hk = lnk.hk_col_name
+            elif rec_lnk.startswith(("sal_", "hal_")):
+                l_hk = f"hk_{rec_lnk}"
+            else:
+                l_hk = f"hk_{rec_lnk.removeprefix('lnk_').removeprefix('t_lnk_')}"
+            from_fk, to_fk = _resolve_recursive_hal_fks(lnk, hop0, root_hk)
+            bridges.append(
+                PitBridgeSpec(
+                    object_name=brg.bridge_name,
+                    object_kind="BRIDGE",
+                    zone_id="Z3",
+                    root_hub=brg.root_hub,
+                    target_satellites_or_links=[rec_lnk],
+                    grain_cols=[root_hk, l_hk, to_fk, "recursion_depth"],
+                    hops=[BridgeHopSpec(link_name=rec_lnk, from_fk_col=from_fk, to_fk_col=to_fk)],
+                    traversed_hk_cols=[to_fk],
+                    recursive_hal_link=rec_lnk,
+                    max_recursion_depth=brg.max_recursion_depth,
+                )
+            )
+            continue
+
         cur_hub = brg.root_hub
         traversed_hks: list[str] = []
         link_hks: list[str] = []
 
         for hop in brg.hops:
             lnk = active_links.get(hop.link_name)
-            lnk_slug = hop.link_name.removeprefix("lnk_").removeprefix("t_lnk_").removeprefix(
-                "sal_"
+            lnk_slug = (
+                hop.link_name.removeprefix("lnk_")
+                .removeprefix("t_lnk_")
+                .removeprefix("sal_")
+                .removeprefix("hal_")
             )
             if lnk is None:
-                link_hks.append(f"hk_{lnk_slug}")
+                link_hks.append(
+                    f"hk_{hop.link_name}"
+                    if hop.link_name.startswith(("sal_", "hal_"))
+                    else f"hk_{lnk_slug}"
+                )
                 continue
-            l_hk = lnk.columns[0].name if lnk.columns else f"hk_{lnk_slug}"
+            l_hk = lnk.hk_col_name
             link_hks.append(l_hk)
             p_in = (
                 next((p for p in lnk.participants if p.fk_col_name == hop.from_fk_col), None)

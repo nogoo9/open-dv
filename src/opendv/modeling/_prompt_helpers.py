@@ -10,6 +10,7 @@ from typing import Any
 
 import opendv.models as m
 from opendv.modeling.token_utils import count_tokens
+from opendv.models.domain_packs import is_candidate_alt_bk_column
 from opendv.models.pii_tokenizer import strip_pii_spans
 
 MAX_ATTR_DESCRIPTION_TOKENS = 4_000
@@ -109,11 +110,14 @@ def scan_fragility_surface(
             if pr <= 19 and pr != 18:
                 narrow.append(((pr, r := f"{sn}.{a.name}"), r))
     mod = {b.col_name for h in ir.hubs for b in h.business_keys}
-    suf = ("_isin", "_lei", "_cik")
     alts = [
         (
             (
-                0 if cn.endswith(suf) else 1 if c.is_pk and c.surrogate_score < 0.75 else 2,
+                0
+                if is_candidate_alt_bk_column(cn)
+                else 1
+                if c.is_pk and c.surrogate_score < 0.75
+                else 2,
                 not c.is_pk,
                 r := f"{t.table_id}.{cn}",
             ),
@@ -122,7 +126,7 @@ def scan_fragility_surface(
         for t in _tbls(profiles)
         for c in t.columns
         for cn in (c.col_name,)
-        if (c.is_pk or cn.endswith((*suf, "_id"))) and cn not in mod
+        if (c.is_pk or is_candidate_alt_bk_column(cn) or cn.endswith("_id")) and cn not in mod
     ]
     return m.FragilitySurfaceSummary(**{
         k: [v for _, v in sorted(xs)][:cap]
