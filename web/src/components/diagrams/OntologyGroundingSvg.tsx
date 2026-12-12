@@ -43,18 +43,24 @@ function CardBox({ c }: { readonly c: CardSpec }): React.JSX.Element {
 				stroke={c.stroke}
 				strokeWidth="1.6"
 			/>
-			{c.lines.map(([txt, fill, bold], i) => (
-				<text
-					key={`${c.y}-${i}-${txt}`}
-					x={c.x + 8}
-					y={c.y + (LINE_YS[i] ?? 20)}
-					fill={fill}
-					fontSize="11.5"
-					fontWeight={bold ? "700" : undefined}
-				>
-					{txt}
-				</text>
-			))}
+			{(() => {
+				let linePos = 0;
+				return c.lines.map(([txt, fill, bold]) => {
+					const idx = linePos++;
+					return (
+						<text
+							key={`${c.y}-ln-${idx}`}
+							x={c.x + 8}
+							y={c.y + (LINE_YS[idx] ?? 20)}
+							fill={fill}
+							fontSize="11.5"
+							fontWeight={bold ? "700" : undefined}
+						>
+							{txt}
+						</text>
+					);
+				});
+			})()}
 		</g>
 	);
 }

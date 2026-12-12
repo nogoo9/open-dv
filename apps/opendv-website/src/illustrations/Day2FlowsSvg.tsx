@@ -31,7 +31,13 @@ export function Day2View2Svg(): React.JSX.Element {
 				DATA LOSS)
 			</text>
 
-			<g data-trace-btn="pb-domain" aria-pressed="true">
+			{/* biome-ignore lint/a11y/useSemanticElements: HTML <button> is invalid inside SVG <g> */}
+			<g
+				data-trace-btn="pb-domain"
+				role="button"
+				tabIndex={0}
+				aria-pressed="true"
+			>
 				<rect
 					x="22"
 					y="48"
@@ -59,7 +65,13 @@ export function Day2View2Svg(): React.JSX.Element {
 				</text>
 			</g>
 
-			<g data-trace-btn="pb-ext" aria-pressed="false">
+			{/* biome-ignore lint/a11y/useSemanticElements: HTML <button> is invalid inside SVG <g> */}
+			<g
+				data-trace-btn="pb-ext"
+				role="button"
+				tabIndex={0}
+				aria-pressed="false"
+			>
 				<rect
 					x="294"
 					y="48"
@@ -87,7 +99,13 @@ export function Day2View2Svg(): React.JSX.Element {
 				</text>
 			</g>
 
-			<g data-trace-btn="pb-sal" aria-pressed="false">
+			{/* biome-ignore lint/a11y/useSemanticElements: HTML <button> is invalid inside SVG <g> */}
+			<g
+				data-trace-btn="pb-sal"
+				role="button"
+				tabIndex={0}
+				aria-pressed="false"
+			>
 				<rect
 					x="566"
 					y="48"
@@ -115,7 +133,13 @@ export function Day2View2Svg(): React.JSX.Element {
 				</text>
 			</g>
 
-			<g data-trace-btn="pb-restatement" aria-pressed="false">
+			{/* biome-ignore lint/a11y/useSemanticElements: HTML <button> is invalid inside SVG <g> */}
+			<g
+				data-trace-btn="pb-restatement"
+				role="button"
+				tabIndex={0}
+				aria-pressed="false"
+			>
 				<rect
 					x="838"
 					y="48"

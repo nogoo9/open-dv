@@ -49,7 +49,7 @@ export function ConceptAttributesList({
 	onSelectAttribute,
 }: ConceptAttributesListProps) {
 	return (
-		<div className="stack-xs" aria-label="Concept Attributes">
+		<section className="stack-xs" aria-label="Concept Attributes">
 			<strong className="text-xs text-muted">
 				Attributes ({attributes.length})
 			</strong>
@@ -82,7 +82,7 @@ export function ConceptAttributesList({
 					))}
 				</div>
 			)}
-		</div>
+		</section>
 	);
 }
 
@@ -137,7 +137,7 @@ export function ConnectedConceptsPanel({
 	};
 
 	return (
-		<div className="stack-xs" aria-label="Connected Concepts">
+		<section className="stack-xs" aria-label="Connected Concepts">
 			<strong className="text-xs text-muted">
 				Connected Concepts ({totalConnected})
 			</strong>
@@ -189,7 +189,7 @@ export function ConnectedConceptsPanel({
 					)}
 				</div>
 			)}
-		</div>
+		</section>
 	);
 }
 

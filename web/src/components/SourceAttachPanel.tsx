@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import { api, parseProblemDetails } from "../api/client";
-import { type ProblemDetails, inferUploadKind } from "../api/openapi";
+import { inferUploadKind, type ProblemDetails } from "../api/openapi";
 import { useProjectStore } from "../store/projectStore";
 
 export const UPLOAD_WINDOW_SIZE = 2;

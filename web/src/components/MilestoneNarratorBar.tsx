@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { type RunStateResp, isRunLiveStatus } from "../api/openapi";
+import { isRunLiveStatus, type RunStateResp } from "../api/openapi";
 import { useProjectStore } from "../store/projectStore";
 import { RunControlDialog, type RunControlMode } from "./RunControlDialog";
 

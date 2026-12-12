@@ -26,7 +26,13 @@ export function VaultView2Svg(): React.JSX.Element {
 				</marker>
 			</defs>
 
-			<g data-trace-btn="trace-triage" aria-pressed="true">
+			{/* biome-ignore lint/a11y/useSemanticElements: HTML <button> is invalid inside SVG <g> */}
+			<g
+				data-trace-btn="trace-triage"
+				role="button"
+				tabIndex={0}
+				aria-pressed="true"
+			>
 				<rect
 					x="10"
 					y="10"
@@ -123,7 +129,13 @@ export function VaultView2Svg(): React.JSX.Element {
 				markerEnd="url(#vlt-v2-arr)"
 			/>
 
-			<g data-trace-btn="trace-hub" aria-pressed="false">
+			{/* biome-ignore lint/a11y/useSemanticElements: HTML <button> is invalid inside SVG <g> */}
+			<g
+				data-trace-btn="trace-hub"
+				role="button"
+				tabIndex={0}
+				aria-pressed="false"
+			>
 				<rect
 					x="212"
 					y="42"
@@ -145,7 +157,13 @@ export function VaultView2Svg(): React.JSX.Element {
 				</text>
 			</g>
 
-			<g data-trace-btn="trace-link" aria-pressed="false">
+			{/* biome-ignore lint/a11y/useSemanticElements: HTML <button> is invalid inside SVG <g> */}
+			<g
+				data-trace-btn="trace-link"
+				role="button"
+				tabIndex={0}
+				aria-pressed="false"
+			>
 				<rect
 					x="422"
 					y="42"
@@ -167,7 +185,13 @@ export function VaultView2Svg(): React.JSX.Element {
 				</text>
 			</g>
 
-			<g data-trace-btn="trace-sat" aria-pressed="false">
+			{/* biome-ignore lint/a11y/useSemanticElements: HTML <button> is invalid inside SVG <g> */}
+			<g
+				data-trace-btn="trace-sat"
+				role="button"
+				tabIndex={0}
+				aria-pressed="false"
+			>
 				<rect
 					x="212"
 					y="146"
@@ -189,7 +213,13 @@ export function VaultView2Svg(): React.JSX.Element {
 				</text>
 			</g>
 
-			<g data-trace-btn="trace-biz" aria-pressed="false">
+			{/* biome-ignore lint/a11y/useSemanticElements: HTML <button> is invalid inside SVG <g> */}
+			<g
+				data-trace-btn="trace-biz"
+				role="button"
+				tabIndex={0}
+				aria-pressed="false"
+			>
 				<rect
 					x="656"
 					y="10"
@@ -243,7 +273,13 @@ export function VaultView2Svg(): React.JSX.Element {
 				</text>
 			</g>
 
-			<g data-trace-btn="trace-mart" aria-pressed="false">
+			{/* biome-ignore lint/a11y/useSemanticElements: HTML <button> is invalid inside SVG <g> */}
+			<g
+				data-trace-btn="trace-mart"
+				role="button"
+				tabIndex={0}
+				aria-pressed="false"
+			>
 				<rect
 					x="940"
 					y="10"

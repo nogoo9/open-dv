@@ -107,9 +107,12 @@ def _resolve_rule_meta(
                 rule_meta = catalog.driver_rules[ref_index]
         elif 0 <= ref_index < len(catalog.driver_rules):
             rule_meta = catalog.driver_rules[ref_index]
-    elif isinstance(raw_rule_index, int) and not isinstance(raw_rule_index, bool):
-        if 0 <= raw_rule_index < len(catalog.driver_rules):
-            rule_meta = catalog.driver_rules[raw_rule_index]
+    elif (
+        isinstance(raw_rule_index, int)
+        and not isinstance(raw_rule_index, bool)
+        and 0 <= raw_rule_index < len(catalog.driver_rules)
+    ):
+        rule_meta = catalog.driver_rules[raw_rule_index]
 
     resolved_id = (
         raw_rule_id

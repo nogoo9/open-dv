@@ -62,7 +62,11 @@ export function ArtifactTerminal({
 				</span>
 				<span className="dia-pill-dark">NO RAW DATA UPLOAD</span>
 			</div>
-			<div className="dia-terminal-tabs" aria-label="Inspect artifact JSON">
+			<div
+				className="dia-terminal-tabs"
+				role="toolbar"
+				aria-label="Inspect artifact JSON"
+			>
 				{artifacts.map((art) => (
 					<button
 						key={art.id}

@@ -266,6 +266,10 @@ def test_codeql_pages_and_dependabot_hardening() -> None:
 
     assert DEPENDABOT_YML_PATH.is_file(), f"Missing {DEPENDABOT_YML_PATH}"
     dep = yaml.safe_load(DEPENDABOT_YML_PATH.read_text(encoding="utf-8"))
+    meg = dep["multi-ecosystem-groups"]["monthly-dependencies"]
+    assert meg["schedule"]["interval"] == "monthly"
+    assert meg["open-pull-requests-limit"] == 1
+    assert set(meg["update-types"]) == {"major", "minor", "patch"}
     updates = dep["updates"]
     ecosystems = {(u["package-ecosystem"], u["directory"]): u for u in updates}
     assert ("npm", "/web") not in ecosystems
@@ -278,8 +282,8 @@ def test_codeql_pages_and_dependabot_hardening() -> None:
     ):
         assert key in ecosystems, f"Dependabot missing {key}"
         entry = ecosystems[key]
-        assert entry["schedule"]["interval"] == "weekly"
-        assert entry["open-pull-requests-limit"] == 3
+        assert entry["multi-ecosystem-group"] == "monthly-dependencies"
+        assert entry["patterns"] == ["*"]
         assert entry["cooldown"]["default-days"] == 7
 
 

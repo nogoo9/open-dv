@@ -204,7 +204,7 @@ export function VaultRunPreviewView({
 	const zoneCounts = preview?.zone_counts ?? {};
 
 	return (
-		<div className="stack-md" aria-label="Live Draft Preview">
+		<section className="stack-md" aria-label="Live Draft Preview">
 			<output className="banner banner-warn row-between">
 				<span>
 					<strong>
@@ -421,6 +421,6 @@ export function VaultRunPreviewView({
 					</div>
 				</>
 			)}
-		</div>
+		</section>
 	);
 }

@@ -17,12 +17,12 @@ import {
 import { ContradictionCards } from "./ContradictionCards";
 import { EvidencePreviewPane } from "./EvidencePreviewPane";
 import { ExtractedEvidenceTentativeSection } from "./ExtractedEvidenceTentativeSection";
-import { TermHint } from "./TermHint";
 import {
 	describeGroundingPath,
 	formatOpSummary,
 	formatOpTooltip,
 } from "./ontologyEvidenceHelpers";
+import { TermHint } from "./TermHint";
 
 export interface ExtractedEvidenceInspectorPaneProps {
 	projectId: string;
@@ -134,7 +134,7 @@ export function ExtractedEvidenceInspectorPane({
 						contradictions={selectedDetail.contradictions ?? []}
 						onSelectCitation={onSelectCitation}
 					/>
-					<div
+					<section
 						className="card-subtle stack-sm"
 						aria-label="Original Source Evidence"
 					>
@@ -203,15 +203,24 @@ export function ExtractedEvidenceInspectorPane({
 								</span>
 							) : (
 								<div className="row gap-sm" style={{ flexWrap: "wrap" }}>
-									{(selectedDetail.staged_ops ?? []).map((op, idx) => (
-										<span
-											key={`${idx}-${String(op.op_type ?? "op")}`}
-											className="pill mono"
-											title={formatOpTooltip(op)}
-										>
-											{formatOpSummary(op)}
-										</span>
-									))}
+									{(() => {
+										const seenOps = new Map<string, number>();
+										return (selectedDetail.staged_ops ?? []).map((op) => {
+											const base = `${String(op.op_type ?? "op")}:${formatOpSummary(op)}`;
+											const occ = (seenOps.get(base) ?? 0) + 1;
+											seenOps.set(base, occ);
+											const opKey = occ === 1 ? base : `${base}#${occ}`;
+											return (
+												<span
+													key={opKey}
+													className="pill mono"
+													title={formatOpTooltip(op)}
+												>
+													{formatOpSummary(op)}
+												</span>
+											);
+										});
+									})()}
 								</div>
 							)}
 						</div>
@@ -277,9 +286,9 @@ export function ExtractedEvidenceInspectorPane({
 								/>
 							</div>
 						)}
-					</div>
+					</section>
 
-					<div
+					<section
 						className="card-cream stack-sm"
 						style={{ borderLeft: "3px solid var(--primary)" }}
 						aria-label="Steward-Edited Description"
@@ -318,7 +327,7 @@ export function ExtractedEvidenceInspectorPane({
 									: "Queue Description Edit"}
 							</button>
 						</div>
-					</div>
+					</section>
 				</div>
 			) : (
 				<p className="text-sm text-muted">

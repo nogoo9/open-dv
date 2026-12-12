@@ -18,7 +18,6 @@ import type {
 } from "../api/openapi";
 import { useProjectStore } from "../store/projectStore";
 import { ColumnAccountabilitySections } from "./ColumnAccountabilitySections";
-import { TermHint } from "./TermHint";
 import {
 	autoPrependStagedConcept,
 	buildManualBindOps,
@@ -26,6 +25,7 @@ import {
 	colPairKey,
 	undoManualColumnAction,
 } from "./ontologyQueueHelpers";
+import { TermHint } from "./TermHint";
 
 export interface ColumnAccountabilityPanelProps {
 	projectId: string;

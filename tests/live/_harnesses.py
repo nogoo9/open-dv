@@ -81,10 +81,9 @@ def pinned_models(harness: HarnessName | None = None) -> dict[str, str]:
         if model := os.environ.get("OPENDV_CLAUDE_MODEL", "").strip():
             for key in out:
                 out[key] = model
-    elif prov == "gemini":
-        if model := os.environ.get("OPENDV_GEMINI_MODEL", "").strip():
-            for key in out:
-                out[key] = model
+    elif prov == "gemini" and (model := os.environ.get("OPENDV_GEMINI_MODEL", "").strip()):
+        for key in out:
+            out[key] = model
     return out
 
 

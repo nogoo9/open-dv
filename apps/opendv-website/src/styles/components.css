@@ -60,6 +60,7 @@
 	position: fixed;
 	inset: auto;
 	inset-block-start: 4.5rem;
+	/* biome-ignore lint/suspicious/noDuplicateProperties: fallback for browsers without CSS Anchor Positioning */
 	inset-block-start: anchor(--menu-button bottom);
 	inset-inline-end: 1rem;
 	inline-size: min(84dvw, 21rem);
@@ -95,8 +96,10 @@
 	text-decoration: none;
 	font-size: 0.875rem;
 	font-weight: 500;
-	transition: color 150ms ease, background-color 150ms ease, border-color 150ms
-		ease;
+	transition:
+		color 150ms ease,
+		background-color 150ms ease,
+		border-color 150ms ease;
 }
 
 .site-menu a:hover {
@@ -302,8 +305,10 @@
 	line-height: 1;
 	text-decoration: none;
 	cursor: pointer;
-	transition: background-color 150ms ease, border-color 150ms ease, color 150ms
-		ease;
+	transition:
+		background-color 150ms ease,
+		border-color 150ms ease,
+		color 150ms ease;
 }
 
 .btn-primary {
@@ -746,7 +751,9 @@
 .pin-btn[aria-pressed="true"] {
 	background: var(--surface-dark);
 	color: var(--on-dark);
-	box-shadow: 0 0 0 3px var(--primary), 0 4px 12px rgba(20, 20, 19, 0.4);
+	box-shadow:
+		0 0 0 3px var(--primary),
+		0 4px 12px rgba(20, 20, 19, 0.4);
 }
 
 .pin-detail-list {

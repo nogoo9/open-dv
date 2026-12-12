@@ -121,9 +121,13 @@ export function ExtractedEvidenceTree({
 			setLoadingUris((prev) => ({ ...prev, [conceptUri]: true }));
 			void api
 				.getOntologyConceptDetail(projectId, conceptUri)
-				.then((res) =>
-					setDetailCache((prev) => ({ ...prev, [conceptUri]: res })),
-				)
+				.then((res) => {
+					detailCacheRef.current = {
+						...detailCacheRef.current,
+						[conceptUri]: res,
+					};
+					setDetailCache((prev) => ({ ...prev, [conceptUri]: res }));
+				})
 				.catch((err) => setDetailProblem(parseProblemDetails(err)))
 				.finally(() => {
 					inflightRef.current.delete(conceptUri);
@@ -291,6 +295,7 @@ export function ExtractedEvidenceTree({
 								<div
 									key={item.concept_uri}
 									role="treeitem"
+									tabIndex={selectedUri === item.concept_uri ? 0 : -1}
 									aria-expanded={expanded}
 									aria-selected={selectedUri === item.concept_uri}
 									className={

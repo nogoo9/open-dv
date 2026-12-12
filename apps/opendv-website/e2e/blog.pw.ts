@@ -14,6 +14,7 @@ const BLOG_SLUGS = [
 	"ontology-enriching-unstructured-docs",
 	"ontology-governance-steward-handoff",
 	"ontology-lifecycle-glossary",
+	"v2-1-2-release",
 	"v2-1-1-release",
 	"v2-1-0-release",
 	"v2-0-0-release",
@@ -91,6 +92,13 @@ test.describe("Open-DV engineering blog E2E", () => {
 			page
 				.locator(
 					'[data-blog-section="resources"] a[href="/open-dv/blog/ontology-lifecycle-glossary/"]',
+				)
+				.first(),
+		).toBeVisible();
+		await expect(
+			page
+				.locator(
+					'[data-blog-section="releases"] a[href="/open-dv/blog/v2-1-2-release/"]',
 				)
 				.first(),
 		).toBeVisible();

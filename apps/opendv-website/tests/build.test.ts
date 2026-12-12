@@ -1,8 +1,8 @@
 import { beforeAll, describe, expect, test } from "bun:test";
 import {
 	existsSync,
-	readFileSync,
 	readdirSync,
+	readFileSync,
 	rmSync,
 	statSync,
 } from "node:fs";
@@ -227,6 +227,7 @@ describe("@opendv/website static build & invariants", () => {
 		expect(aboutHtml).toContain('data-team-card="bibi"');
 		expect(wpHtml).toContain("DV-AP-007");
 		expect(blogHtml).toContain('data-blog-section="releases"');
+		expect(blogHtml).toContain('href="/open-dv/blog/v2-1-2-release/"');
 		expect(blogHtml).toContain('href="/open-dv/blog/v2-1-1-release/"');
 		expect(blogHtml).toContain('href="/open-dv/blog/v2-1-0-release/"');
 		expect(blogHtml).toContain('href="/open-dv/blog/v2-0-0-release/"');

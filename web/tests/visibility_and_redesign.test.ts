@@ -80,6 +80,7 @@ const { VaultFragilityTab } = await import(
 const { SampleRowProofTab } = await import(
 	"../src/components/SampleRowProofTab"
 );
+
 import type { ProjectState } from "../src/api/openapi";
 
 const origFetch = globalThis.fetch;

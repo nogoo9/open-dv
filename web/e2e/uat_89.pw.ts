@@ -1,7 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { type Page, type TestInfo, expect, test } from "@playwright/test";
+import { expect, type Page, type TestInfo, test } from "@playwright/test";
 
 const publicAmDir = resolve(
 	dirname(fileURLToPath(import.meta.url)),
@@ -242,7 +242,7 @@ function baseWorkspaceRoutes(
 	const pfx = `/api/v1/projects/${pid}`;
 	const hasVault = Boolean(o.ir);
 	return {
-		"/api/v1/health": { status: "ok", version: "2.1.1" },
+		"/api/v1/health": { status: "ok", version: "2.1.2" },
 		"/api/v1/settings": JSON.parse(
 			'{"schema_version":"2.0","harness_provider":"agy","cegar_policy":"balanced","v7_critic_tier":"FRONTIER_CRITIC","dbt_sql_dialect":"duckdb","secret_backend":"user_state_file","secret_precedence":"store_first","updated_at":"2026-12-01T00:00:00Z"}',
 		),

@@ -169,7 +169,11 @@ export function DiagramShell({
 			<div data-view-panel={data.views[0]?.id ?? "v1"}>
 				<div className="diagram-toolbar">
 					{hasTracks ? (
-						<div className="dia-ctrl-group" aria-label="Track filter">
+						<div
+							className="dia-ctrl-group"
+							role="toolbar"
+							aria-label="Track filter"
+						>
 							{(["all", "tables", "docs"] as const).map((trk) => (
 								<button
 									key={trk}
@@ -240,7 +244,11 @@ export function DiagramShell({
 				</p>
 
 				{data.colTraces?.length ? (
-					<div className="dia-coltrace-bar" aria-label="Trace column lineage">
+					<div
+						className="dia-coltrace-bar"
+						role="toolbar"
+						aria-label="Trace column lineage"
+					>
 						<strong style={{ fontSize: "0.78rem" }}>Column Trace:</strong>
 						{data.colTraces.map((ct, i) => (
 							<button

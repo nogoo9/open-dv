@@ -1,4 +1,4 @@
-# `open-dv` — Data Vault 2.0 Modeller, Prover & Multi-Dialect Compiler (`2.1.1`)
+# `open-dv` — Data Vault 2.0 Modeller, Prover & Multi-Dialect Compiler (`2.1.2`)
 
 [![PyPI version](https://img.shields.io/pypi/v/open-dv-py.svg?color=2d7a4f&label=PyPI%20open-dv-py)](https://pypi.org/project/open-dv-py/)
 [![OpenSSF Scorecard](https://api.securityscorecards.dev/projects/github.com/nogoo9/open-dv/badge)](https://scorecard.dev/viewer/?uri=github.com/nogoo9/open-dv)

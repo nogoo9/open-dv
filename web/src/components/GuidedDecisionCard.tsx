@@ -232,14 +232,19 @@ export function GuidedDecisionCard({
 			{(card.sample_evidence ?? []).length > 0 && (
 				<div className="card-subtle stack-sm">
 					<div className="field-label">Sample Evidence</div>
-					{(card.sample_evidence ?? []).map((row, idx) => (
-						<div
-							key={`${card.card_id}-ev-${idx}`}
-							className="card-cream text-sm"
-						>
-							{row}
-						</div>
-					))}
+					{(() => {
+						const seenRows = new Map<string, number>();
+						return (card.sample_evidence ?? []).map((row) => {
+							const occ = (seenRows.get(row) ?? 0) + 1;
+							seenRows.set(row, occ);
+							const rowKey = `${card.card_id}-ev-${row}#${occ}`;
+							return (
+								<div key={rowKey} className="card-cream text-sm">
+									{row}
+								</div>
+							);
+						});
+					})()}
 				</div>
 			)}
 

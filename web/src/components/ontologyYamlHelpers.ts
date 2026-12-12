@@ -1,4 +1,4 @@
-import { LineCounter, isMap, parseDocument } from "yaml";
+import { isMap, LineCounter, parseDocument } from "yaml";
 import { api } from "../api/client";
 import type {
 	CanonicalBusinessConcept,

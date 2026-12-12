@@ -72,15 +72,18 @@ describe("Open-DV multi-part blog series invariants", () => {
 		expect(glossary?.entry.category).toBe("Resources");
 		expect(glossary?.ast.chapters.length).toBeGreaterThanOrEqual(8);
 
+		const rel212 = posts.find((p) => p.entry.slug === "v2-1-2-release");
 		const rel211 = posts.find((p) => p.entry.slug === "v2-1-1-release");
 		const rel210 = posts.find((p) => p.entry.slug === "v2-1-0-release");
 		const rel200 = posts.find((p) => p.entry.slug === "v2-0-0-release");
+		expect(rel212?.entry.category).toBe("Releases");
+		expect(rel212?.entry.lifecycle).toBe("point-in-time");
 		expect(rel211?.entry.category).toBe("Releases");
 		expect(rel211?.entry.lifecycle).toBe("point-in-time");
 		expect(rel210?.entry.category).toBe("Releases");
 		expect(rel210?.entry.lifecycle).toBe("point-in-time");
 		expect(rel200?.entry.category).toBe("Releases");
 		expect(rel200?.entry.lifecycle).toBe("point-in-time");
-		expect(BLOG_POSTS).toHaveLength(16);
+		expect(BLOG_POSTS).toHaveLength(17);
 	});
 });

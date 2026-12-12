@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, parseProblemDetails } from "../api/client";
 import { useProjectStore } from "../store/projectStore";
-import { YamlCodeEditor } from "./YamlCodeEditor";
 import {
 	checkYamlCstSyntax,
 	enterConflictRebaseState,
 } from "./ontologyYamlHelpers";
+import { YamlCodeEditor } from "./YamlCodeEditor";
 
+export type { YamlCstCheckResult } from "./ontologyYamlHelpers";
 export {
 	applyOntologyPreviewOp,
 	applyOntologyPreviewOps,
@@ -17,7 +18,6 @@ export {
 	hasPendingStagedCandidates,
 	pendingStagedCandidateIds,
 } from "./ontologyYamlHelpers";
-export type { YamlCstCheckResult } from "./ontologyYamlHelpers";
 
 export function ConflictRebaseBanner({
 	projectId,

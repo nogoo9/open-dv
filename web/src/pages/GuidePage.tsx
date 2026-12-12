@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import type { GuideBlock, GuideDocAst } from "../build-static";
 import { GuideMarkdownView } from "../components/GuideMarkdownView";
-import { GUIDE_TABS, GUIDE_TAB_BY_ID, type GuideTab } from "../store/guideTabs";
+import { GUIDE_TAB_BY_ID, GUIDE_TABS, type GuideTab } from "../store/guideTabs";
 import { parseAppRoute, useProjectStore } from "../store/projectStore";
 
 function splitGuideChapters(blocks: readonly GuideBlock[]): {

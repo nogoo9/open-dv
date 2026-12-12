@@ -3,8 +3,8 @@ import {
 	cpSync,
 	existsSync,
 	mkdirSync,
-	readFileSync,
 	readdirSync,
+	readFileSync,
 	rmSync,
 	writeFileSync,
 } from "node:fs";
@@ -16,11 +16,11 @@ import { SITE_ROUTES } from "./data/site-data";
 import { getBasePath, withBase } from "./lib/base-path";
 import { loadPublishedBlogPosts } from "./lib/blog-loader";
 import {
-	type SitemapUrlEntry,
 	buildRedirectHtml,
 	buildRobotsTxt,
 	buildRssXml,
 	buildSitemapXml,
+	type SitemapUrlEntry,
 } from "./lib/site-artifacts";
 import { AboutPage } from "./pages/AboutPage";
 import { BlogIndexPage } from "./pages/BlogIndexPage";

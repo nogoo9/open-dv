@@ -1,13 +1,13 @@
 import {
-	LineCounter,
-	type Node,
-	type Pair,
-	type YAMLMap,
 	isMap,
 	isPair,
 	isScalar,
 	isSeq,
+	LineCounter,
+	type Node,
+	type Pair,
 	parseDocument,
+	type YAMLMap,
 } from "yaml";
 import type { GlossaryPatchOp } from "../api/openapi";
 

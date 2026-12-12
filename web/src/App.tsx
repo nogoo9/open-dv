@@ -1,4 +1,4 @@
-import { Suspense, lazy, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { CatPawIcon } from "./components/CatPawIcon";
 import { ExportImportModal } from "./components/ExportImportModal";
@@ -13,10 +13,10 @@ import { SettingsHub } from "./pages/SettingsHub";
 import { SetupDataPage } from "./pages/SetupDataPage";
 import { VaultModelPage } from "./pages/VaultModelPage";
 import {
-	type WorkspaceStage,
 	isExemptIntraRouteChange,
 	parseAppRoute,
 	useProjectStore,
+	type WorkspaceStage,
 } from "./store/projectStore";
 
 const GuidePage = lazy(() =>

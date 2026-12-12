@@ -2,9 +2,9 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import {
+	compileGuideMarkdown,
 	type GuideBlock,
 	type GuideInlineSpan,
-	compileGuideMarkdown,
 } from "../../../web/src/build-static";
 import { compileBlogMarkdown } from "../src/lib/blog-compiler";
 

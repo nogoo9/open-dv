@@ -5,8 +5,8 @@ import { withBase } from "../lib/base-path";
 import {
 	type BlogBlock,
 	type BlogInline,
-	type MathElementNode,
 	inlinePlainText,
+	type MathElementNode,
 } from "../lib/blog-ast";
 import { YoutubeFacade } from "./YoutubeFacade";
 
@@ -135,6 +135,8 @@ function InlineNodes({
 							</a>
 						);
 					}
+					default:
+						return null;
 				}
 			})}
 		</>
@@ -334,13 +336,11 @@ function BlockList({
 					}
 					case "code":
 						return (
-							<pre
-								key={k}
-								className="code-block mono"
-								aria-label={`${b.language} code snippet`}
-							>
-								<code>{b.text}</code>
-							</pre>
+							<section key={k} aria-label={`${b.language} code snippet`}>
+								<pre className="code-block mono">
+									<code>{b.text}</code>
+								</pre>
+							</section>
 						);
 					case "math_block":
 						return (
@@ -430,6 +430,8 @@ function BlockList({
 								/>
 							</div>
 						);
+					default:
+						return null;
 				}
 			})}
 		</>

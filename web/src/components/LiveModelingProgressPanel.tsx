@@ -4,8 +4,8 @@ import {
 	type ModelingProgressPayload,
 } from "../api/openapi";
 import {
-	MODELING_RECENT_ITEMS_CAP,
 	isModelingProgressPayload,
+	MODELING_RECENT_ITEMS_CAP,
 } from "../store/modelingProgressSelectors";
 import { useProjectStore } from "../store/projectStore";
 
@@ -417,11 +417,21 @@ export function LiveModelingProgressPanel() {
 										+{overflowCount} earlier items
 									</li>
 								)}
-								{recentItems.map((item, idx) => (
-									<li key={`${idx}-${item}`} className="mono text-xs">
-										{item}
-									</li>
-								))}
+								{(() => {
+									const seenFeed = new Map<string, number>();
+									return recentItems.map((item) => {
+										const occ = (seenFeed.get(item) ?? 0) + 1;
+										seenFeed.set(item, occ);
+										return (
+											<li
+												key={occ === 1 ? item : `${item}#${occ}`}
+												className="mono text-xs"
+											>
+												{item}
+											</li>
+										);
+									});
+								})()}
 							</ul>
 						</div>
 					)}

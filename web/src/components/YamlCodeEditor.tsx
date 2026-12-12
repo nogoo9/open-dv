@@ -490,6 +490,7 @@ export function YamlCodeEditor({
 				(readOnly ? (
 					<pre
 						id={id}
+						role="document"
 						aria-label={ariaLabel}
 						className="code-block mono"
 						style={{

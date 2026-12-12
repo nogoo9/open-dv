@@ -199,7 +199,7 @@ flowchart TD
 ### 6. Website Pipeline (`.github/workflows/pages.yml`), Dependabot & GitHub Repo Controls
 
 *   **`pages.yml`:** Adds `"release/**"` to `pull_request.branches: [main, "release/**"]` (replacing duplicate website tests in `ci.yml` while keeping `deploy` limited to `main` pushes and `workflow_dispatch`), splits concurrency (`pages-pr-<N>` with `cancel-in-progress: true` on `pull_request` vs. `pages-deploy` with `cancel-in-progress: false` for `main` pushes and `workflow_dispatch`), keeps the `build` job display name `Build, Test & Verify Website`, adds `timeout-minutes: 20` (`build`) / `10` (`deploy`), SHA-pins all Actions with `persist-credentials: false`, and uploads `apps/opendv-website/test-results/` on `if: failure()`.
-*   **`.github/dependabot.yml`:** Four weekly grouped version-update entries with `open-pull-requests-limit: 3` and `cooldown: { default-days: 7 }` (GitHub Dependabot security updates for vulnerable dependencies bypass this version-update cooldown):
+*   **`.github/dependabot.yml`:** Combined monthly multi-ecosystem group (`monthly-dependencies` with `schedule: { interval: "monthly" }`, `open-pull-requests-limit: 1`, `update-types: [major, minor, patch]`) unifying four entries with `patterns: ["*"]` and `cooldown: { default-days: 7 }` (GitHub Dependabot security updates for vulnerable dependencies bypass this version-update cooldown; `/web` ignores `typescript >= 7.0.0` while `openapi-typescript` requires JS `ts.factory`):
     *   `uv` at `/`
     *   `bun` at `/web`
     *   `bun` at `/apps/opendv-website`
@@ -446,7 +446,7 @@ All external `uses:` entries across `.github/workflows/{ci,codeql,pages,workflow
 #### 14. `.github/dependabot.yml` (Create)
 
 *   **Type / Scope**: GitHub Dependabot Supply-Chain Configuration
-*   **Proposed Changes**: Configure 4 weekly update entries (`uv` at `/`, `bun` at `/web`, `bun` at `/apps/opendv-website`, `github-actions` at `/`), each with `open-pull-requests-limit: 3`, `cooldown: { default-days: 7 }`, and `minor-and-patch` update grouping.
+*   **Proposed Changes**: Configure a combined `monthly-dependencies` multi-ecosystem group (`schedule: { interval: "monthly" }`, `open-pull-requests-limit: 1`, `update-types: [major, minor, patch]`) covering 4 entries (`uv` at `/`, `bun` at `/web` with `typescript >= 7.0.0` ignored for `openapi-typescript`, `bun` at `/apps/opendv-website`, `github-actions` at `/`), each with `patterns: ["*"]` and `cooldown: { default-days: 7 }`.
 
 #### 15. `tests/architecture/test_ci_and_wheel_packaging.py` (Modify)
 
@@ -457,7 +457,7 @@ All external `uses:` entries across `.github/workflows/{ci,codeql,pages,workflow
     *   Verify `ci.yml` limits `push.branches` to `["main"]`, omits duplicate `apps/opendv-website` checks, and defines `static-gate` (locked `pip-audit`), `semgrep`, `pytest` (`shard_index: [1, 2, 3, 4]` invoking `scripts/run_pytest_shard.py`), `package-and-e2e` (wheel/sdist + Playwright E2E + failure trace upload), and `CI Gate` (`if: always()`).
     *   Verify `codeql.yml` uses `codeql-action` v4 SHA, sets `output: sarif-results` + conditional fork-safe `upload`, invokes `scripts/check_sarif_gate.py`, omits deleted `codeql-config.yml`, and exposes `CodeQL Gate`.
     *   Verify `pages.yml` includes `"release/**"` on `pull_request.branches`, uses separate PR and deploy concurrency groups, runs `apps/opendv-website` build/unit/E2E checks + trace upload, and exposes `Build, Test & Verify Website`.
-    *   Verify `.github/codeql/` no longer exists and `.github/dependabot.yml` configures `uv`, `bun` (not `npm`), and `github-actions` with weekly schedule and 7-day cooldown.
+    *   Verify `.github/codeql/` no longer exists and `.github/dependabot.yml` configures `uv`, `bun` (not `npm`), and `github-actions` in a combined monthly `multi-ecosystem-groups` schedule with 7-day cooldown.
     *   Verify `workflow.yml` invokes `scripts/verify_distribution.py`, keeps `verify-and-build` read-only, runs `publish-pypi` before `publish-release`, verifies PyPI digest parity and runs `actions/attest-build-provenance` in `publish-release`, and keeps `validate-tag` stable-tag `origin/main` ancestry check intact.
 
 #### 16. `tests/scripts/test_ci_release_scripts.py` (Create)

@@ -183,20 +183,34 @@ export function HoldQuestionCard({
 								</thead>
 							)}
 							<tbody>
-								{body.map((r, ri) => (
-									<tr key={`${ri}-${r.join("|")}`} {...A.r}>
-										{r.map((v, ci) => (
-											<td
-												key={`${ri}-${ci}-${hdr[ci] ?? ""}`}
-												{...A.c}
-												data-label={hdr[ci] ?? `Col ${ci + 1}`}
-												className="mono"
-											>
-												{v}
-											</td>
-										))}
-									</tr>
-								))}
+								{(() => {
+									const seenRows = new Map<string, number>();
+									return body.map((r) => {
+										const rowSig = r.join("|");
+										const occ = (seenRows.get(rowSig) ?? 0) + 1;
+										seenRows.set(rowSig, occ);
+										const rowKey = `${rowSig}#${occ}`;
+										let colPos = 0;
+										return (
+											<tr key={rowKey} {...A.r}>
+												{r.map((v) => {
+													const ci = colPos++;
+													const colHdr = hdr[ci] ?? `Col ${ci + 1}`;
+													return (
+														<td
+															key={`${rowKey}:c${ci}:${colHdr}`}
+															{...A.c}
+															data-label={colHdr}
+															className="mono"
+														>
+															{v}
+														</td>
+													);
+												})}
+											</tr>
+										);
+									});
+								})()}
 							</tbody>
 						</table>
 					</div>

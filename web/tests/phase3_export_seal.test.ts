@@ -46,6 +46,7 @@ const { createRoot } = await import("react-dom/client");
 const { api } = await import("../src/api/client");
 const { TargetDdlPanel } = await import("../src/components/TargetDdlPanel");
 const { WaveSealBar } = await import("../src/components/WaveSealBar");
+
 import type { ProjectState } from "../src/api/openapi";
 
 const origFetch = globalThis.fetch;

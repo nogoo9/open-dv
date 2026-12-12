@@ -148,7 +148,13 @@ export function VaultView3Svg(): React.JSX.Element {
 				markerEnd="url(#vlt-v3-arr)"
 			/>
 
-			<g data-comp-btn="comp-job-runner" aria-pressed="true">
+			{/* biome-ignore lint/a11y/useSemanticElements: HTML <button> is invalid inside SVG <g> */}
+			<g
+				data-comp-btn="comp-job-runner"
+				role="button"
+				tabIndex={0}
+				aria-pressed="true"
+			>
 				<rect
 					x="20"
 					y="42"
@@ -179,7 +185,13 @@ export function VaultView3Svg(): React.JSX.Element {
 				</text>
 			</g>
 
-			<g data-comp-btn="comp-drafter" aria-pressed="false">
+			{/* biome-ignore lint/a11y/useSemanticElements: HTML <button> is invalid inside SVG <g> */}
+			<g
+				data-comp-btn="comp-drafter"
+				role="button"
+				tabIndex={0}
+				aria-pressed="false"
+			>
 				<rect
 					x="196"
 					y="42"
@@ -210,7 +222,13 @@ export function VaultView3Svg(): React.JSX.Element {
 				</text>
 			</g>
 
-			<g data-comp-btn="comp-autofixer" aria-pressed="false">
+			{/* biome-ignore lint/a11y/useSemanticElements: HTML <button> is invalid inside SVG <g> */}
+			<g
+				data-comp-btn="comp-autofixer"
+				role="button"
+				tabIndex={0}
+				aria-pressed="false"
+			>
 				<rect
 					x="388"
 					y="42"
@@ -241,7 +259,13 @@ export function VaultView3Svg(): React.JSX.Element {
 				</text>
 			</g>
 
-			<g data-comp-btn="comp-linter" aria-pressed="false">
+			{/* biome-ignore lint/a11y/useSemanticElements: HTML <button> is invalid inside SVG <g> */}
+			<g
+				data-comp-btn="comp-linter"
+				role="button"
+				tabIndex={0}
+				aria-pressed="false"
+			>
 				<rect
 					x="562"
 					y="42"
@@ -272,7 +296,13 @@ export function VaultView3Svg(): React.JSX.Element {
 				</text>
 			</g>
 
-			<g data-comp-btn="comp-sandbox" aria-pressed="false">
+			{/* biome-ignore lint/a11y/useSemanticElements: HTML <button> is invalid inside SVG <g> */}
+			<g
+				data-comp-btn="comp-sandbox"
+				role="button"
+				tabIndex={0}
+				aria-pressed="false"
+			>
 				<rect
 					x="738"
 					y="42"
@@ -303,7 +333,13 @@ export function VaultView3Svg(): React.JSX.Element {
 				</text>
 			</g>
 
-			<g data-comp-btn="comp-compiler" aria-pressed="false">
+			{/* biome-ignore lint/a11y/useSemanticElements: HTML <button> is invalid inside SVG <g> */}
+			<g
+				data-comp-btn="comp-compiler"
+				role="button"
+				tabIndex={0}
+				aria-pressed="false"
+			>
 				<rect
 					x="928"
 					y="42"

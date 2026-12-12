@@ -10,6 +10,7 @@ import {
 	type CertifiedVaultIR,
 	type FreshnessEnvelope,
 	type GuidedRunView,
+	isRunLiveStatus,
 	type OntologyBundleResp,
 	type OntologyGlossaryResp,
 	type ProblemDetails,
@@ -19,17 +20,16 @@ import {
 	type RunStreamEvent,
 	type VaultStatusResp,
 	type VaultVerifyResp,
-	isRunLiveStatus,
 } from "../api/openapi";
 import {
-	type ModelingProgressState,
 	analyzeStep6Batch,
 	foldModelingBatch,
+	type ModelingProgressState,
 } from "./modelingProgressSelectors";
 import { resolveCertifiedWaveId } from "./selectors";
 import {
-	type DiscoveryProgressState,
 	analyzeStep4Batch,
+	type DiscoveryProgressState,
 	foldDiscoveryBatch,
 	mergeMilestoneEvents,
 } from "./visibilitySelectors";

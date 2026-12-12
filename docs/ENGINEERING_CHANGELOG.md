@@ -2,6 +2,13 @@
 
 Non-product engineering milestones for `open-dv` (`apps/opendv-website/`, `tests/`, `docs/`, `.agents/`, and CI/CD workflows). Product and runtime code changes live in [`CHANGELOG.md`](../CHANGELOG.md).
 
+## [v2.1.2] - 2026-12-12
+
+### Release Parity & Dependabot Monthly Automation
+- Bumped synchronized platform version to `2.1.2` across `pyproject.toml`, `src/opendv/__init__.py`, `web/package.json`, `uv.lock`, `web/bun.lock`, `schemas/v2/`, [`docs/16-cli-reference.md`](16-cli-reference.md), [`docs/ARCHITECTURE.md`](ARCHITECTURE.md), [`README.md`](../README.md), [`AGENTS.md`](../AGENTS.md), [`CLAUDE.md`](../CLAUDE.md), `web/e2e/uat_89.pw.ts`, and [`CHANGELOG.md`](../CHANGELOG.md).
+- Reconfigured [`.github/dependabot.yml`](../.github/dependabot.yml) to a single combined monthly `multi-ecosystem-groups` schedule (`monthly-dependencies` across `uv`, `bun` `/web` and `/apps/opendv-website`, and `github-actions`, with 7-day cooldown, `open-pull-requests-limit: 1`, and `typescript >=7.0.0` ignored in `/web` while `openapi-typescript` requires JS `ts.factory`), resolving open Dependabot PRs `#270`–`#277` and updating [`tests/architecture/test_ci_and_wheel_packaging.py`](../tests/architecture/test_ci_and_wheel_packaging.py) and [`docs/designs/cicd-security-and-resilience.md`](designs/cicd-security-and-resilience.md).
+- Upgraded dev/test/website tooling (`pypdf>=7.2.0`, `ruff>=0.17.6`, `pylint>=4.1.5`, `pytest-asyncio>=1.5.0`, `@biomejs/biome@^2.6.10` across `web/` and `apps/opendv-website/`, `typescript@^6.0.3` in `web/` and `^7.0.2` in `apps/opendv-website/`, `@playwright/test` `^1.65.2` / `1.65.2`, `@types/react@^19.3.3`), resolved Ruff `SIM102` diagnostics (`scripts/check_sarif_gate.py`, `tests/live/_harnesses.py`), aligned `tests/storage/test_11_target_eval_gate.py` with DuckDB `2.0.1` parser semantics, fixed the `web/tests/guide.test.ts` cross-file `currentUrl` leak, and published the `v2.1.2` release post on `apps/opendv-website/`.
+
 ## [v2.1.1] - 2026-12-12
 
 ### Release Parity & Security Posture

@@ -19,7 +19,7 @@ export function TargetsSection(): React.JSX.Element {
 					</div>
 				</div>
 
-				<div
+				<section
 					className="target-chip-grid"
 					aria-label="11 supported storage targets"
 				>
@@ -28,7 +28,7 @@ export function TargetsSection(): React.JSX.Element {
 							{t.label}
 						</span>
 					))}
-				</div>
+				</section>
 
 				<div className="card" data-tabs-group="dialects">
 					<div

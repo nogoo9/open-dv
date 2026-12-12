@@ -132,13 +132,11 @@ export function GuideMarkdownView({
 				}
 				if (b.kind === "code") {
 					return (
-						<pre
-							key={k}
-							className="code-block mono"
-							aria-label={`${b.language} code snippet`}
-						>
-							<code>{b.text}</code>
-						</pre>
+						<section key={k} aria-label={`${b.language} code snippet`}>
+							<pre className="code-block mono">
+								<code>{b.text}</code>
+							</pre>
+						</section>
 					);
 				}
 				if (b.kind === "list") {

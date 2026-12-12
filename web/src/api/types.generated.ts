@@ -2222,7 +2222,10 @@ export interface components {
         };
         /** Body_enqueue_stage1_upload_api_v1_projects__project_id__stage1_upload_post */
         Body_enqueue_stage1_upload_api_v1_projects__project_id__stage1_upload_post: {
-            /** File */
+            /**
+             * File
+             * Format: binary
+             */
             file: string;
             /**
              * Include Catalog Comments
@@ -2236,7 +2239,10 @@ export interface components {
         };
         /** Body_upload_source_api_v1_projects__project_id__sources_upload_post */
         Body_upload_source_api_v1_projects__project_id__sources_upload_post: {
-            /** File */
+            /**
+             * File
+             * Format: binary
+             */
             file: string;
             /**
              * Include Catalog Comments

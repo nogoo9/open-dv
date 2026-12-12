@@ -1,11 +1,13 @@
 import {
-	type VersionLookupOptions,
 	resolveCliSubcommandCount,
 	resolveOpenDvVersion,
+	type VersionLookupOptions,
 } from "../lib/version";
 import type { StorageTargetSpec, WhatsNewCard } from "./diagram-schema";
 import dialectSamples from "./fixtures/dialect-sql-samples.json";
+
 export { LOCAL_GUARANTEES, QUICKSTART_MODES } from "./site-quickstart-data";
+
 import type {
 	DialectTabSample,
 	DocRef,
@@ -103,12 +105,12 @@ export const PRIMARY_NAV_LINKS: readonly NavLinkSpec[] = [
 
 export const WHATS_NEW_CARDS: readonly WhatsNewCard[] = [
 	{
-		id: "whats-new-v2-1-1",
-		badge: "v2.1.1 Release",
-		title: "What's New in v2.1.1",
+		id: "whats-new-v2-1-2",
+		badge: "v2.1.2 Release",
+		title: "What's New in v2.1.2",
 		summary:
-			"Cold-start glossary isolation, full Critic IR visibility, composite-BK sharded merge + frozen hub guards, post-steer V7 ratchet, and OpenSSF Scorecard hardening.",
-		href: "/blog/v2-1-1-release/",
+			"Upgraded runtime dependencies (DuckDB 2.0, FastAPI, Pydantic, React Flow 13), detail-cache race and ARIA fixes, and combined monthly Dependabot updates.",
+		href: "/blog/v2-1-2-release/",
 		ctaLabel: "Read Changelog →",
 	},
 	{

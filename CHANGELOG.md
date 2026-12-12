@@ -8,6 +8,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [2.1.2] - 2026-12-12
+
+### Changed
+
+- **Runtime Dependencies & OpenAPI Contracts (`pyproject.toml`, `web/package.json`, `schemas/v2/openapi.json`):** Upgraded Python runtime floors (`duckdb>=2.0.1`, `sqlglot>=30.38.0`, `pydantic>=2.14.4`, `pyyaml>=6.0.4`, `fastapi>=0.165.1`, `uvicorn>=0.55.0`, `python-multipart>=0.0.34`, `liteparse>=2.22.0,<2.23`, `httpx>=0.29.0`, `typer>=0.29.3`, plus optional `databricks-sql-connector>=4.10.0`, `anthropic>=2.17.0`, and `google-genai>=3.7.0`), upgraded Web Workbench dependencies (`@xyflow/react@^13.0.3`, `elkjs@^0.12.2`), and regenerated `schemas/v2/openapi.json` (`"format": "binary"` on multipart file upload fields) and `web/src/api/types.generated.ts`.
+
+### Fixed
+
+- **Extracted Evidence Detail Cache Race (`web/src/components/ExtractedEvidenceTree.tsx`):** Updated `detailCacheRef.current` synchronously before clearing `inflightRef` so rapid expand/collapse interactions do not trigger duplicate `getOntologyConceptDetail` requests.
+- **Web Workbench Accessibility & Lint Compliance (`web/src/`):** Replaced non-semantic labeled containers with `<section>`, added explicit `role="note"` / `role="document"` and roving `tabIndex` on `role="treeitem"` rows, replaced array-index keys with deterministic content-occurrence keys, and simplified the nested attribute guard in `src/opendv/service/_mcp_concept_binding_guard.py`.
+
 ## [2.1.1] - 2026-12-12
 
 ### Fixed

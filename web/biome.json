@@ -1,15 +1,13 @@
 {
-	"$schema": "https://biomejs.dev/schemas/1.9.4/schema.json",
-	"organizeImports": {
-		"enabled": true
-	},
+	"$schema": "https://biomejs.dev/schemas/2.6.10/schema.json",
+	"assist": { "actions": { "source": { "organizeImports": "on" } } },
 	"linter": {
 		"enabled": true,
 		"rules": {
-			"recommended": true
+			"preset": "recommended"
 		}
 	},
 	"files": {
-		"ignore": ["src/api/types.generated.ts", "dist/**"]
+		"includes": ["**", "!**/src/api/types.generated.ts", "!**/dist/**"]
 	}
 }

@@ -1,8 +1,8 @@
 import type * as T from "./ingestionTypes";
 import {
+	buildApiRoute as br,
 	type DoctorResponse,
 	API_ROUTES as R,
-	buildApiRoute as br,
 } from "./openapi";
 import { SseStreamParser } from "./sse";
 

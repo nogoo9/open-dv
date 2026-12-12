@@ -4,12 +4,12 @@ import type {
 	OntologyConceptSummary,
 } from "../api/openapi";
 import { ColumnAccountabilityRowActions } from "./ColumnAccountabilityRowActions";
-import { TermHint } from "./TermHint";
 import {
 	colEntryKey,
 	colPairKey,
 	formatExclusionCategoryLabel,
 } from "./ontologyQueueHelpers";
+import { TermHint } from "./TermHint";
 
 export interface ColumnAccountabilitySectionsProps {
 	needsConfirmEntries: readonly ColumnAccountabilityEntry[];

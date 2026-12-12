@@ -4,8 +4,8 @@ import {
 	type DbtSqlDialect,
 	type EmitterDefectReport,
 	type MigrationApplyResp,
-	STATIC_11_TARGETS,
 	type SqlQueryResult,
+	STATIC_11_TARGETS,
 	type TargetManifest,
 	type VerifierDiagnostic,
 	type WaveRecord,
@@ -420,6 +420,7 @@ export function CompileExportPage() {
 								<div className="row-between">
 									<strong className="text-sm">{t.display_name}</strong>
 									<span
+										role="note"
 										className="pill mono"
 										title={t.verification_tier}
 										aria-label={t.verification_tier}
