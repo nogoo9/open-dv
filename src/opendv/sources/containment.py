@@ -18,10 +18,13 @@ from opendv.sources._containment_helpers import (
     canonicalize_key_value,
     digest_scalar,
     digest_tuple,
+    infer_edge_cardinality,
+    is_fk_sentinel_value,
     is_int_seq_coincidence,
     is_target_col,
     matches_table_stem,
     normalize_salt,
+    normalize_zero_padded_int_text,
     right_rank,
     self_hierarchy_valid,
     should_skip_column,
@@ -39,6 +42,8 @@ class _EvalCandidate:
     is_declared_fk: bool
     edge_kind: Literal["foreign_key", "self_table_hierarchy", "composite_fk", "lookup"]
     confidence_tier: Literal["HIGH", "MEDIUM", "LOW_SUPPRESSED"]
+    compared_hashes: int
+    right_distinct: int
 
 
 def _extract_col_digests(
@@ -47,24 +52,32 @@ def _extract_col_digests(
     *,
     salt_bytes: bytes,
     digest_cache: dict[str, int] | None = None,
-) -> tuple[set[int], list[str]]:
+) -> tuple[set[int], list[str], int, int]:
     digests: set[int] = set()
     raw_texts: list[str] = []
+    valid_row_count = 0
+    sentinel_filtered_count = 0
     col_name = col.col_name
     sql_type = col.sql_type
     format_shape = col.format_shape
     is_pk = col.is_pk
     is_dec = isinstance(map_sql_to_portable_type(sql_type), DecimalType)
     for row in rows:
+        raw_val = row.get(col_name)
+        if not is_pk and is_fk_sentinel_value(raw_val, col):
+            sentinel_filtered_count += 1
+            continue
         canon = canonicalize_key_value(
-            row.get(col_name),
+            raw_val,
             sql_type=sql_type,
             format_shape=format_shape,
             is_pk=is_pk,
             is_decimal_type=is_dec,
+            col=col,
         )
         if canon is None:
             continue
+        valid_row_count += 1
         raw_texts.append(canon)
         if digest_cache is not None:
             d = digest_cache.get(canon)
@@ -74,7 +87,7 @@ def _extract_col_digests(
             digests.add(d)
         else:
             digests.add(digest_scalar(canon, salt_bytes=salt_bytes))
-    return digests, raw_texts
+    return digests, raw_texts, valid_row_count, sentinel_filtered_count
 
 
 def compute_pk_containment_overlaps_with_diagnostics(
@@ -117,12 +130,42 @@ def compute_pk_containment_overlaps_with_diagnostics(
                 if is_tgt and not is_complete and pre_digests:
                     digests = {int(d) for d in pre_digests}
                     raw_texts: list[str] = []
+                    valid_rows = tbl.row_count_est
+                    sentinel_cnt = 0
                 else:
-                    digests, raw_texts = _extract_col_digests(
+                    digests, raw_texts, valid_rows, sentinel_cnt = _extract_col_digests(
                         rows, col, salt_bytes=salt_bytes, digest_cache=digest_cache
                     )
                 if not digests:
                     continue
+                fam = type_family(col)
+                norm_digests: set[int] = set()
+                has_zp = False
+                if not col.pii_tags:
+                    if (
+                        fam == "STRING"
+                        and raw_texts
+                        and all(t.isascii() and t.isdigit() for t in raw_texts)
+                        and any(len(t) > 1 and t[0] == "0" for t in raw_texts)
+                    ):
+                        nvals = [
+                            nv
+                            for t in raw_texts
+                            if (nv := normalize_zero_padded_int_text(t, is_pk=col.is_pk))
+                            is not None
+                        ]
+                        if nvals and len(set(nvals)) == len(digests):
+                            has_zp = True
+                            for nv in set(nvals):
+                                nd = digest_cache.get(nv)
+                                if nd is None:
+                                    nd = digest_scalar(nv, salt_bytes=salt_bytes)
+                                    digest_cache[nv] = nd
+                                norm_digests.add(nd)
+                    elif fam == "NUMERIC" and (
+                        not raw_texts or all(t.isascii() and t.isdigit() for t in raw_texts)
+                    ):
+                        norm_digests = set(digests)
                 entry = ColEntry(
                     source_id=prof.source_id,
                     table=tbl,
@@ -131,7 +174,11 @@ def compute_pk_containment_overlaps_with_diagnostics(
                     raw_texts=raw_texts,
                     is_complete=is_complete,
                     is_target=is_tgt,
-                    type_family=type_family(col),
+                    type_family=fam,
+                    numeric_norm_digests=norm_digests,
+                    has_zero_padded_digits=has_zp,
+                    valid_row_count=valid_rows,
+                    sentinel_filtered_count=sentinel_cnt,
                 )
                 col_entries.append(entry)
                 col_by_tbl[tbl.table_id][col.col_name] = entry
@@ -140,10 +187,13 @@ def compute_pk_containment_overlaps_with_diagnostics(
     has_pii_targets = any(t.col.pii_tags for t in target_list)
     has_pii_lefts = any(e.col.pii_tags for e in col_entries)
     inverted_index: dict[int, list[int]] = defaultdict(list)
+    norm_inverted_index: dict[int, list[int]] = defaultdict(list)
     pii_target_inverted_index: dict[int, list[int]] = defaultdict(list)
     for t_idx, tgt in enumerate(target_list):
         for d in tgt.digests:
             inverted_index[d].append(t_idx)
+        for nd in tgt.numeric_norm_digests:
+            norm_inverted_index[nd].append(t_idx)
         if has_pii_lefts and not tgt.col.pii_tags and tgt.raw_texts:
             tok_tgt_digests = {
                 digest_scalar(tok, salt_bytes=salt_bytes)
@@ -169,6 +219,8 @@ def compute_pk_containment_overlaps_with_diagnostics(
         reverse_overlap: float,
         reason: str,
         edge_kind: Literal["foreign_key", "self_table_hierarchy", "composite_fk", "lookup"],
+        compared_hashes: int | None = None,
+        right_distinct: int | None = None,
     ) -> None:
         suppression_counts[reason] += 1
         suppressed_records.append(
@@ -180,14 +232,15 @@ def compute_pk_containment_overlaps_with_diagnostics(
                 right.table.table_id,
                 [right.col.col_name],
                 overlap_ratio=overlap_ratio,
-                compared_hashes=len(left.digests),
+                compared_hashes=len(left.digests) if compared_hashes is None else compared_hashes,
                 reverse_overlap=reverse_overlap,
-                right_distinct=len(right.digests),
+                right_distinct=len(right.digests) if right_distinct is None else right_distinct,
                 left_is_complete=left.is_complete,
                 right_is_complete=right.is_complete,
                 edge_kind=edge_kind,
                 confidence_tier="LOW_SUPPRESSED",
                 suppression_reasons=[reason],
+                sentinel_filtered_count=left.sentinel_filtered_count,
             )
         )
 
@@ -196,6 +249,18 @@ def compute_pk_containment_overlaps_with_diagnostics(
         for d in left.digests:
             for t_idx in inverted_index.get(d, ()):
                 hits[t_idx] += 1
+
+        norm_hits: Counter[int] = Counter()
+        if left.numeric_norm_digests:
+            for nd in left.numeric_norm_digests:
+                for t_idx in norm_inverted_index.get(nd, ()):
+                    rt = target_list[t_idx]
+                    if (
+                        (left.has_zero_padded_digits and rt.type_family == "NUMERIC")
+                        or (left.type_family == "NUMERIC" and rt.has_zero_padded_digits)
+                        or (left.has_zero_padded_digits and rt.has_zero_padded_digits)
+                    ):
+                        norm_hits[t_idx] += 1
 
         pii_probe_hits: Counter[int] = Counter()
         if has_pii_targets and not left.col.pii_tags and left.raw_texts:
@@ -213,7 +278,7 @@ def compute_pk_containment_overlaps_with_diagnostics(
                 for t_idx in pii_target_inverted_index.get(d, ()):
                     pii_probe_hits[t_idx] += 1
 
-        probed_targets = set(hits.keys()) | set(pii_probe_hits.keys())
+        probed_targets = set(hits.keys()) | set(norm_hits.keys()) | set(pii_probe_hits.keys())
         if not left.col.is_pk:
             for t_idx, right in enumerate(target_list):
                 if t_idx in probed_targets or left.table.table_id == right.table.table_id:
@@ -241,9 +306,17 @@ def compute_pk_containment_overlaps_with_diagnostics(
                 if is_self
                 else ("lookup" if right.table.row_count_est <= 25 else "foreign_key")
             )
-            shared = max(hits.get(t_idx, 0), pii_probe_hits.get(t_idx, 0))
-            overlap_ratio = shared / len(left.digests)
-            rev_overlap = shared / len(right.digests)
+            via_numeric_norm = norm_hits.get(t_idx, 0) > hits.get(t_idx, 0)
+            if via_numeric_norm:
+                shared = norm_hits[t_idx]
+                left_denom = len(left.numeric_norm_digests)
+                right_denom = len(right.numeric_norm_digests or right.digests)
+            else:
+                shared = max(hits.get(t_idx, 0), pii_probe_hits.get(t_idx, 0))
+                left_denom = len(left.digests)
+                right_denom = len(right.digests)
+            overlap_ratio = shared / left_denom
+            rev_overlap = shared / right_denom
             pair_label = (
                 f"{left.table.table_id}.{left.col.col_name}"
                 f"->{right.table.table_id}.{right.col.col_name}"
@@ -262,10 +335,12 @@ def compute_pk_containment_overlaps_with_diagnostics(
                         reverse_overlap=rev_overlap,
                         reason="pii_asymmetry",
                         edge_kind=edge_kind,
+                        compared_hashes=left_denom,
+                        right_distinct=right_denom,
                     )
                 continue
 
-            if left.type_family != right.type_family:
+            if left.type_family != right.type_family and not via_numeric_norm:
                 if overlap_ratio >= 0.50:
                     _record_suppressed(
                         left,
@@ -274,6 +349,8 @@ def compute_pk_containment_overlaps_with_diagnostics(
                         reverse_overlap=rev_overlap,
                         reason="type_family_mismatch",
                         edge_kind=edge_kind,
+                        compared_hashes=left_denom,
+                        right_distinct=right_denom,
                     )
                 continue
 
@@ -293,11 +370,13 @@ def compute_pk_containment_overlaps_with_diagnostics(
                         reverse_overlap=rev_overlap,
                         reason="sampled_mismatch",
                         edge_kind=edge_kind,
+                        compared_hashes=left_denom,
+                        right_distinct=right_denom,
                     )
                 continue
 
             min_hashes = 2 if (is_self or right.table.row_count_est <= 25) else 5
-            if len(left.digests) < min_hashes:
+            if left_denom < min_hashes:
                 _record_suppressed(
                     left,
                     right,
@@ -305,6 +384,8 @@ def compute_pk_containment_overlaps_with_diagnostics(
                     reverse_overlap=rev_overlap,
                     reason="below_min_hashes",
                     edge_kind=edge_kind,
+                    compared_hashes=left_denom,
+                    right_distinct=right_denom,
                 )
                 continue
 
@@ -318,10 +399,14 @@ def compute_pk_containment_overlaps_with_diagnostics(
                     reverse_overlap=rev_overlap,
                     reason="identity_alias_copy",
                     edge_kind=edge_kind,
+                    compared_hashes=left_denom,
+                    right_distinct=right_denom,
                 )
                 continue
 
-            if is_int_seq_coincidence(left, right, rev_overlap):
+            if is_int_seq_coincidence(
+                left, right, rev_overlap, via_numeric_norm=via_numeric_norm
+            ):
                 _record_suppressed(
                     left,
                     right,
@@ -329,6 +414,8 @@ def compute_pk_containment_overlaps_with_diagnostics(
                     reverse_overlap=rev_overlap,
                     reason="int_seq_coincidence",
                     edge_kind=edge_kind,
+                    compared_hashes=left_denom,
+                    right_distinct=right_denom,
                 )
                 continue
 
@@ -344,6 +431,8 @@ def compute_pk_containment_overlaps_with_diagnostics(
                     reverse_overlap=rev_overlap,
                     reason=reason,
                     edge_kind=edge_kind,
+                    compared_hashes=left_denom,
+                    right_distinct=right_denom,
                 )
                 continue
 
@@ -359,6 +448,8 @@ def compute_pk_containment_overlaps_with_diagnostics(
                 is_declared_fk=is_declared,
                 edge_kind=edge_kind,
                 confidence_tier=tier,
+                compared_hashes=left_denom,
+                right_distinct=right_denom,
             )
 
     final_single: list[PkContainmentOverlap] = []
@@ -373,13 +464,28 @@ def compute_pk_containment_overlaps_with_diagnostics(
         if rev is not None:
             consumed_reverse.add(rev_key)
             r_fwd = right_rank(
-                cand.right.table, cand.right.col, len(cand.right.digests), cand.overlap_ratio
+                cand.right.table, cand.right.col, cand.right_distinct, cand.overlap_ratio
             )
             r_rev = right_rank(
-                rev.right.table, rev.right.col, len(rev.right.digests), rev.overlap_ratio
+                rev.right.table, rev.right.col, rev.right_distinct, rev.overlap_ratio
             )
             if r_rev > r_fwd:
                 chosen = rev
+        l_sole_pk = chosen.left.col.is_pk and sum(
+            1 for c in chosen.left.table.columns if c.is_pk
+        ) == 1
+        r_full_pk = chosen.right.col.is_pk and sum(
+            1 for c in chosen.right.table.columns if c.is_pk
+        ) == 1
+        card = infer_edge_cardinality(
+            left_distinct=chosen.compared_hashes,
+            left_valid_rows=chosen.left.valid_row_count,
+            left_is_sole_pk=l_sole_pk,
+            right_distinct=chosen.right_distinct,
+            right_valid_rows=chosen.right.valid_row_count,
+            right_is_full_pk=r_full_pk,
+            right_pk_uniqueness=chosen.right.table.pk_uniqueness_ratio,
+        )
         final_single.append(
             to_overlap_dto(
                 chosen.left.source_id,
@@ -389,13 +495,15 @@ def compute_pk_containment_overlaps_with_diagnostics(
                 chosen.right.table.table_id,
                 [chosen.right.col.col_name],
                 overlap_ratio=chosen.overlap_ratio,
-                compared_hashes=len(chosen.left.digests),
+                compared_hashes=chosen.compared_hashes,
                 reverse_overlap=chosen.reverse_overlap,
-                right_distinct=len(chosen.right.digests),
+                right_distinct=chosen.right_distinct,
                 left_is_complete=chosen.left.is_complete,
                 right_is_complete=chosen.right.is_complete,
                 edge_kind=chosen.edge_kind,
                 confidence_tier=chosen.confidence_tier,
+                sentinel_filtered_count=chosen.left.sentinel_filtered_count,
+                inferred_cardinality=card,
             )
         )
 

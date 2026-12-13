@@ -17,6 +17,7 @@ from opendv.grounding.kernel._lexical_config import (
     LexicalWeightsConfig,
     load_lexical_matcher_config,
 )
+from opendv.models._ident_split import split_unicode_camel_and_script
 from opendv.models.errors import ErrorCode, OpenDVError
 from opendv.models.grounding import OriginKind
 from opendv.models.grounding_spi import KnowledgeItem, RecallHit
@@ -25,11 +26,9 @@ _ONE: Final[Decimal] = Decimal("1.0")
 _HALF: Final[Decimal] = Decimal("0.5")
 _ZERO: Final[Decimal] = Decimal("0.0")
 _FOUR_DECIMALS: Final[Decimal] = Decimal("0.0001")
-_LEX_CAMEL_1_RE: Final[re.Pattern[str]] = re.compile(r"([a-z0-9])([A-Z])")
-_LEX_CAMEL_2_RE: Final[re.Pattern[str]] = re.compile(r"([A-Z]+)([A-Z][a-z])")
 _LEX_SEP_RE: Final[re.Pattern[str]] = re.compile(r"[-_/.,\\]+")
 _LEX_TOK_RE: Final[re.Pattern[str]] = re.compile(r"\b[^\W_]+\b")
-_LEX_RAW_RE: Final[re.Pattern[str]] = re.compile(r"[A-Za-z0-9_]+")
+_LEX_RAW_RE: Final[re.Pattern[str]] = re.compile(r"\w+")
 
 STOPWORDS: Final[frozenset[str]] = frozenset(
     {
@@ -214,8 +213,7 @@ class LexicalIndex:
             return []
 
         normalized = unicodedata.normalize("NFC", text)
-        s = _LEX_CAMEL_1_RE.sub(r"\1 \2", normalized)
-        s = _LEX_CAMEL_2_RE.sub(r"\1 \2", s)
+        s = split_unicode_camel_and_script(normalized, split_digits=False)
         s = _LEX_SEP_RE.sub(" ", s)
         raw_tokens = _LEX_TOK_RE.findall(s)
         lowered = [t.lower() for t in raw_tokens]

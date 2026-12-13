@@ -17,11 +17,13 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 
 from opendv.models.project import EvolutionLockSpec, TargetManifest
-from opendv.models.vault_ir import ArrayType, DecimalType, MapType, PortableLogicalType
+from opendv.models.vault_ir import ArrayType, DecimalType, MapType, PortableLogicalType, StructType
 from opendv.models.vault_ir_certified import CertifiedVaultIR, IRField, SeedRecordsSpec
 from opendv.storage.dialects import assign_physical_aliases, get_dialect_profile, lower_logical_type
+from opendv.storage.sql_compiler._business_sat_compiler import resolve_bv_sat_columns
 from opendv.storage.sql_compiler.ddl_builders import (
     ZONE_SCHEMAS,
+    excluded_business_sat_names,
     is_pit_bridge_excluded,
     planned_exclusion_sets,
     resolve_bridge_hop_columns,
@@ -36,6 +38,13 @@ def _to_arrow_type(ltype: PortableLogicalType) -> pa.DataType:
         return pa.list_(_to_arrow_type(ltype.element_type))
     if isinstance(ltype, MapType):
         return pa.map_(_to_arrow_type(ltype.key_type), _to_arrow_type(ltype.value_type))
+    if isinstance(ltype, StructType):
+        return pa.struct(
+            [
+                pa.field(sf.name, _to_arrow_type(sf.field_type), nullable=sf.nullable)
+                for sf in ltype.fields
+            ]
+        )
     mapping: dict[str, pa.DataType] = {
         "FIXED_BINARY_32": pa.binary(32),
         "UTF8_STRING": pa.string(),
@@ -101,7 +110,55 @@ def _coerce_arrow_value(val: Any, ltype: PortableLogicalType) -> Any:
             (_coerce_arrow_value(k, ltype.key_type), _coerce_arrow_value(v, ltype.value_type))
             for k, v in pairs
         ]
+    if isinstance(ltype, StructType):
+        if isinstance(val, str):
+            try:
+                val = json.loads(val)
+            except json.JSONDecodeError:
+                val = {}
+        if isinstance(val, Mapping):
+            return {
+                sf.name: _coerce_arrow_value(val.get(sf.name), sf.field_type)
+                for sf in ltype.fields
+            }
+        if isinstance(val, (list, tuple)):
+            return {
+                sf.name: _coerce_arrow_value(val[i] if i < len(val) else None, sf.field_type)
+                for i, sf in enumerate(ltype.fields)
+            }
+        return {sf.name: _coerce_arrow_value(None, sf.field_type) for sf in ltype.fields}
     return str(val) if not isinstance(val, str) else val
+
+
+def _seed_type_default(
+    ltype: PortableLogicalType,
+    nullable: bool,
+    seed: SeedRecordsSpec,
+    *,
+    is_error: bool = False,
+) -> Any:
+    if nullable:
+        return None
+    if ltype == "FIXED_BINARY_32":
+        return bytes.fromhex(seed.error_hk_hex if is_error else seed.unknown_hk_hex)
+    if ltype == "TIMESTAMP_UTC_US":
+        return _coerce_arrow_value(seed.ghost_load_dts, "TIMESTAMP_UTC_US")
+    if ltype == "DATE32":
+        return date(1900, 1, 1)
+    if ltype == "BOOLEAN":
+        return False
+    if ltype in ("INT32", "INT64"):
+        return -2 if is_error else seed.default_num
+    if isinstance(ltype, DecimalType):
+        return Decimal("-2" if is_error else str(seed.default_num))
+    if isinstance(ltype, (ArrayType, MapType)):
+        return []
+    if isinstance(ltype, StructType):
+        return {
+            sf.name: _seed_type_default(sf.field_type, sf.nullable, seed, is_error=is_error)
+            for sf in ltype.fields
+        }
+    return "ERROR" if is_error else seed.default_string
 
 
 def _seed_value(
@@ -121,25 +178,7 @@ def _seed_value(
         return _coerce_arrow_value(seed.ghost_load_dts, "TIMESTAMP_UTC_US")
     if col.name == "rec_src":
         return seed.ghost_rec_src
-    if col.nullable:
-        return None
-    if col.logical_type == "FIXED_BINARY_32":
-        return bytes.fromhex(seed.error_hk_hex if is_error else seed.unknown_hk_hex)
-    if col.logical_type == "TIMESTAMP_UTC_US":
-        return _coerce_arrow_value(seed.ghost_load_dts, "TIMESTAMP_UTC_US")
-    if col.logical_type == "DATE32":
-        return date(1900, 1, 1)
-    if col.logical_type == "BOOLEAN":
-        return False
-    if col.logical_type in ("INT32", "INT64"):
-        return -2 if is_error else seed.default_num
-    if isinstance(col.logical_type, DecimalType):
-        return Decimal("-2" if is_error else str(seed.default_num))
-    if isinstance(col.logical_type, ArrayType):
-        return []
-    if isinstance(col.logical_type, MapType):
-        return []
-    return "ERROR" if is_error else seed.default_string
+    return _seed_type_default(col.logical_type, col.nullable, seed, is_error=is_error)
 
 
 def _build_arrow_table(
@@ -254,6 +293,23 @@ class ParquetEmitter:
             _write_table(rel, sat.columns, rows)
             manifest_tables.append({"entity": sat.sat_name, "zone": sat.zone_id})
 
+        # Z3 Business Rule Satellites
+        excluded_bv = excluded_business_sat_names(ir, planned_hubs, excluded_links, excluded_sats)
+        for bv in ir.business_rule_sats:
+            if bv.sat_name in excluded_bv:
+                continue
+            phys = aliases.get(bv.sat_name, bv.sat_name)
+            rel = f"{ZONE_SCHEMAS[bv.zone_id]}/{phys}/wave=W{wave:03d}/part-00000.zstd.parquet"
+            bv_cols = resolve_bv_sat_columns(bv)
+            parent_hk = bv_cols[0].name if bv_cols else bv.parent_hk_col
+            ghost = {
+                c.name: _seed_value(c, ir.seed_records, is_error=False, parent_hk_name=parent_hk)
+                for c in bv_cols
+            }
+            rows = [ghost, *data_map.get(bv.sat_name, ())]
+            _write_table(rel, bv_cols, rows)
+            manifest_tables.append({"entity": bv.sat_name, "zone": bv.zone_id})
+
         # Z3 Derived PIT / Bridge -> z3_derived/<name>/latest/part-00000.zstd.parquet
         max_ident = get_dialect_profile("parquet").max_ident_bytes
         for pb in ir.pit_bridges:
@@ -349,6 +405,17 @@ class ParquetEmitter:
                             )
                         )
                         fid += 1
+                if pb.recursive_hal_link is not None:
+                    pb_cols.append(
+                        IRField(
+                            field_id=fid,
+                            name="recursion_depth",
+                            logical_type="INT32",
+                            nullable=False,
+                            is_pii=False,
+                        )
+                    )
+                    fid += 1
                 pb_cols.append(
                     IRField(
                         field_id=fid,

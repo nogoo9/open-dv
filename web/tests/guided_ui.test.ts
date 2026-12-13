@@ -320,6 +320,7 @@ const mkIr = (): CertifiedVaultIR => ({
 			object_kind: "PIT",
 			object_name: "pit_custody_acct_daily",
 			root_hub: "hub_custody_account",
+			root_entity_kind: "HUB",
 			target_satellites_or_links: ["sat_custody_pii"],
 			grain_cols: ["hk_acct", "snapshot_dts"],
 		},

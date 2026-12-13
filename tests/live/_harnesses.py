@@ -30,10 +30,10 @@ ALL_HARNESSES: tuple[HarnessName, ...] = ("agy", "claude-cli", "claude", "gemini
 
 _PINNED_MODELS: dict[HarnessName, dict[str, str]] = {
     "agy": {
-        "STANDARD_WORKER": "gemini-3.8-flash-low",
-        "FRONTIER_CRITIC": "gemini-3.8-flash-high",
-        "ontology-first-mate": "gemini-3.8-flash-high",
-        "ship-vault": "gemini-3.8-flash-high",
+        "STANDARD_WORKER": "Gemini 4 Hydrogen (Low)",
+        "FRONTIER_CRITIC": "Gemini 4 Carbon (Medium)",
+        "ontology-first-mate": "Gemini 4 Carbon (Medium)",
+        "ship-vault": "Gemini 4 Carbon (Medium)",
     },
     "claude-cli": {
         "STANDARD_WORKER": MODEL_TIER_DEFAULTS["claude-cli"]["STANDARD_WORKER"],
@@ -307,7 +307,7 @@ def external_mode1_argv(
             "--output-format",
             "json",
             "--model",
-            os.environ.get("OPENDV_AGY_FAST_MODEL", "").strip() or "gemini-3.8-flash-medium",
+            os.environ.get("OPENDV_AGY_FAST_MODEL", "").strip() or "Gemini 4 Carbon (Medium)",
             "--print-timeout",
             "900s",
             f"--print={prompt}",

@@ -87,6 +87,16 @@ class HorizonActionReq(StrictModel):
     wave_id: str | None = None
 
 
+class SemanticCriticSubscores(StrictModel):
+    """Multi-axis M-MAD rubric subscores (0..100) bounding Gate V7 headline scores."""
+
+    entity_grain_fidelity: int = Field(ge=0, le=100)
+    relationship_role_semantics: int = Field(ge=0, le=100)
+    temporal_bitemporal_rigor: int = Field(ge=0, le=100)
+    privacy_governance_isolation: int = Field(ge=0, le=100)
+    analytical_survivorship_readiness: int = Field(ge=0, le=100)
+
+
 class SemanticCriticVerdict(StrictModel):
     """V7 Semantic Critic scoring verdict."""
 
@@ -94,6 +104,11 @@ class SemanticCriticVerdict(StrictModel):
     findings: list[str] = Field(default_factory=list)
     accepted_waiver_ids: list[str] = Field(default_factory=list)
     interrupt_questions: list[ClarificationQuestion] = Field(default_factory=list, max_length=3)
+    subscores: SemanticCriticSubscores | None = None
+    rejected_waivers: dict[str, str] = Field(default_factory=dict)
+    audited_cluster_count: int = Field(default=1, ge=1)
+    entity_coverage_ratio: float = Field(default=1.0, ge=0.0, le=1.0)
+    cross_provider_paired: bool = False
 
 
 class AttemptSnapshotSpec(StrictModel):
@@ -397,6 +412,7 @@ __all__ = [
     "MigrationApplyResp",
     "ModelSpecResp",
     "ProfileBundle",
+    "SemanticCriticSubscores",
     "SemanticCriticVerdict",
     "SqlQueryReq",
     "SqlQueryResult",

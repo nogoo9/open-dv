@@ -36,6 +36,7 @@ async def run_v8_horizon_review(
     prior_result: DVModelingResult,
     *,
     harness: ModelingHarnessPort | None = None,
+    secondary_critic_harness: ModelingHarnessPort | None = None,
     prover: IRRuntimeProver | None = None,
     event_sink: ModelingEventSink | None = None,
     control_reader: ModelingControlReader | None = None,
@@ -119,6 +120,7 @@ async def run_v8_horizon_review(
         policy=prior_result.policy,
         budget=effective_budget,
         harness=ctx.harness,
+        secondary_critic_harness=secondary_critic_harness or request.secondary_critic_harness,
         horizon_assumptions=assumptions,
         src_fingerprint=ctx.src_fp,
         turns_used=prior_result.turns_used,
@@ -143,6 +145,7 @@ async def run_v8_horizon_review(
         sanitize_text=request.sanitize_text,
         on_draft_preview=request.on_draft_preview,
         wave_number=prior_result.wave_number,
+        active_modeling_decisions=request.active_modeling_decisions,
     )
     total_turns = prior_result.turns_used + horizon_out.turns_added
     total_tokens = prior_result.tokens_used + horizon_out.tokens_added

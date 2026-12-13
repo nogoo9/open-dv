@@ -47,7 +47,6 @@ _ZERO_WIDTH_BIDI_RE: Final[re.Pattern[str]] = re.compile(
     r"[\u200b-\u200f\u202a-\u202e\u2060\u2066-\u2069\ufeff\u180e\u00ad\u061c]"
 )
 _CTRL_CHARS_RE: Final[re.Pattern[str]] = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]")
-_HTML_COMMENT_RE: Final[re.Pattern[str]] = re.compile(r"<!--[\s\S]*?-->")
 _HTML_BLOCK_TAGS: Final[str] = (
     r"br|p|div|li|ul|ol|tr|td|th|h[1-6]|hr|section|article|header|footer|table|thead|tbody"
 )
@@ -135,6 +134,27 @@ def _strip_redaction_placeholders_with_count(text: str) -> tuple[str, int]:
     return cleaned, total
 
 
+def _strip_html_comments(text: str) -> str:
+    """Linear O(N) HTML comment stripper avoiding regex backtracking on unclosed '<!--'."""
+    if "<!--" not in text:
+        return text
+    out: list[str] = []
+    pos = 0
+    n = len(text)
+    while pos < n:
+        start = text.find("<!--", pos)
+        if start == -1:
+            out.append(text[pos:])
+            break
+        end = text.find("-->", start + 4)
+        if end == -1:
+            out.append(text[pos:])
+            break
+        out.extend((text[pos:start], " "))
+        pos = end + 3
+    return "".join(out)
+
+
 def _normalize_lines(text: str) -> str:
     lines = [re.sub(r"[ \t]{2,}", " ", line).strip() for line in text.splitlines()]
     if len(lines) > 1:
@@ -157,7 +177,7 @@ def sanitize_untrusted_text_detailed(
     cleaned = html.unescape(text).replace("\u00a0", " ")
     cleaned, n_zw = _ZERO_WIDTH_BIDI_RE.subn("", cleaned)
     cleaned, n_ctl = _CTRL_CHARS_RE.subn("", cleaned)
-    cleaned = _HTML_COMMENT_RE.sub(" ", cleaned)
+    cleaned = _strip_html_comments(cleaned)
     cleaned = _HTML_BLOCK_TAG_RE.sub(" ", cleaned)
     cleaned = _HTML_INLINE_TAG_RE.sub("", cleaned)
     if strip_uris:

@@ -8,10 +8,12 @@ from __future__ import annotations
 import re
 from collections.abc import Mapping, Sequence
 
+from opendv.models.domain_packs import is_standard_domain_entity_id
 from opendv.models.ontology import GraphAOntology
 from opendv.models.project import EvolutionLockSpec
 from opendv.models.sources import ColumnProfile, SourceProfile, TableProfile
 from opendv.models.vault_ir import (
+    DraftBridgeSpec,
     DraftField,
     DraftHubSpec,
     DraftLinkSpec,
@@ -25,9 +27,6 @@ from opendv.verifier._l1_alg_a1 import build_profile_indexes
 from opendv.verifier._l1_link_promote_helpers import resolve_participant_src_cols
 
 _ENUM_SUFFIX_RE = re.compile(r"(?i)(?:_code|_status|_type|_tier|_grade|_category)$")
-_TIER1_REF_EXEMPT: frozenset[str] = frozenset(
-    {"lei", "lei_code", "isin", "cusip", "figi", "iban", "swift_bic", "bic"}
-)
 
 
 def _is_enum_hub_candidate(
@@ -39,6 +38,14 @@ def _is_enum_hub_candidate(
 ) -> tuple[bool, str, dict[str, str]]:
     if not hub.business_keys:
         return False, "", {}
+    for bk in hub.business_keys:
+        col = col_idx.get((bk.table_id, bk.col_name))
+        pats = col.shape_stats.structural_patterns if (col and col.shape_stats) else None
+        if is_standard_domain_entity_id(bk.col_name, pats) or (
+            (hub.key_tier == "TIER_1_GLOBAL_STANDARD" or bk.key_tier == "TIER_1_GLOBAL_STANDARD")
+            and not _ENUM_SUFFIX_RE.search(bk.col_name)
+        ):
+            return False, "", {}
     slug = hub.hub_name.removeprefix("hub_")
     expected_ref = f"ref_{slug}"
     if ontology is not None:
@@ -60,7 +67,7 @@ def _is_enum_hub_candidate(
     for bk in hub.business_keys:
         col = col_idx.get((bk.table_id, bk.col_name))
         _ = tbl_idx.get(bk.table_id)
-        if col is None or col.is_pk or bk.col_name.lower() in _TIER1_REF_EXEMPT:
+        if col is None or col.is_pk:
             all_enum_shaped = False
             break
         if col.distinct_count_est <= 0 or col.distinct_count_est > max_enum_cardinality:
@@ -101,6 +108,104 @@ def _resolve_demoted_fk_pairs(
             attr_col = canon_cols[idx_c] if idx_c < len(canon_cols) else src_col
             pairs.append((attr_col, src_col))
     return pairs
+
+
+def materialize_bound_ontology_enums(
+    ontology: GraphAOntology | None,
+    existing_refs: Sequence[RefTableSpec],
+    retained_hubs: Sequence[DraftHubSpec],
+    col_idx: Mapping[tuple[str, str], ColumnProfile],
+    tbl_idx: Mapping[str, TableProfile],
+    *,
+    max_enum_cardinality: int = 50,
+) -> list[RefTableSpec]:
+    """Auto-materialize bound GraphAOntology.enumerations missing from existing RefTableSpecs."""
+    if ontology is None or max_enum_cardinality <= 0 or not ontology.enumerations:
+        return list(existing_refs)
+    wave = set(tbl_idx.keys())
+    bound_concepts = [
+        c
+        for c in ontology.concepts
+        if not c.is_planned_deferral
+        and any(not wave or tb.table_id in wave for tb in c.table_bindings)
+    ]
+    bound_c_uris = {c.concept_uri for c in bound_concepts}
+    attr_col_by_enum: dict[str, str] = {}
+    for c in bound_concepts:
+        for a in c.attributes:
+            if a.enum_uri and a.enum_uri not in attr_col_by_enum:
+                attr_col_by_enum[a.enum_uri] = a.name
+    for r in ontology.relationships:
+        if (
+            not r.is_planned_deferral
+            and (not wave or not r.source_table_id or r.source_table_id in wave)
+            and r.source_concept_uri in bound_c_uris
+            and r.target_concept_uri in bound_c_uris
+        ):
+            for la in r.link_attributes:
+                if la.enum_uri and la.enum_uri not in attr_col_by_enum:
+                    attr_col_by_enum[la.enum_uri] = la.name
+
+    out = list(existing_refs)
+    seen_uris = {rt.enum_uri for rt in out}
+    seen_names = {rt.ref_name.strip().casefold() for rt in out}
+    hub_slugs = {h.hub_name.removeprefix("hub_").strip().casefold() for h in retained_hubs}
+    cap = max(max_enum_cardinality, 50)
+
+    for en in ontology.enumerations:
+        etbs = [tb for tb in en.source_table_bindings if not wave or tb.table_id in wave]
+        if not etbs and en.enum_uri not in attr_col_by_enum:
+            continue
+        raw_tgt = en.target_reference_table.strip()
+        if raw_tgt:
+            ref_name = raw_tgt if raw_tgt.lower().startswith("ref_") else f"ref_{raw_tgt}"
+        else:
+            slug = (
+                re.sub(r"[^a-z0-9]+", "_", en.enumeration_name.strip().lower()).strip("_") or "enum"
+            )
+            ref_name = slug if slug.startswith("ref_") else f"ref_{slug}"
+        ref_cf = ref_name.casefold()
+        if en.enum_uri in seen_uris or ref_cf in seen_names:
+            continue
+        if ref_name[4:].casefold() in hub_slugs:
+            continue
+        if any(
+            (cp := col_idx.get((tb.table_id, tb.col_name))) is not None
+            and cp.distinct_count_est > cap
+            for tb in etbs
+        ):
+            continue
+        code_col = (
+            etbs[0].col_name.strip()
+            if (etbs and etbs[0].col_name.strip())
+            else attr_col_by_enum.get(en.enum_uri, f"{ref_name[4:]}_code")
+        )
+        label_col = f"{code_col}_label" if code_col != "label" else "code_label"
+        codes = dict(en.codes)
+        if not codes:
+            for tb in etbs:
+                cp = col_idx.get((tb.table_id, tb.col_name))
+                if cp is not None:
+                    for val in cp.sample_values:
+                        if (
+                            val is not None
+                            and val != "<MASKED_PII>"
+                            and not val.startswith("<PII:")
+                        ):
+                            codes[val] = val
+        out.append(
+            RefTableSpec(
+                ref_name=ref_name,
+                enum_uri=en.enum_uri,
+                zone_id="Z0",
+                code_col=code_col,
+                label_col=label_col,
+                codes=codes,
+            )
+        )
+        seen_uris.add(en.enum_uri)
+        seen_names.add(ref_cf)
+    return out
 
 
 def apply_alg_a2_ref_demotion(
@@ -144,8 +249,17 @@ def apply_alg_a2_ref_demotion(
             )
         )
 
+    ref_tables = materialize_bound_ontology_enums(
+        ontology,
+        ref_tables,
+        retained_hubs,
+        col_idx,
+        tbl_idx,
+        max_enum_cardinality=max_enum_cardinality,
+    )
+
     if not demoted:
-        return draft, []
+        return draft, ref_tables
 
     deleted_sat_remap = {
         s.sat_name: demoted[s.parent_name] for s in draft.satellites if s.parent_name in demoted
@@ -331,12 +445,43 @@ def apply_alg_a2_ref_demotion(
         else:
             updated_triage.append(entry)
 
+    retained_lnk_names = {lnk.link_name for lnk in retained_links}
+    retained_sat_names = {s.sat_name for s in retained_sats}
+    retained_pits = [
+        p.model_copy(
+            update={
+                "target_satellites": [
+                    sn for sn in p.target_satellites if sn in retained_sat_names
+                ]
+            }
+        )
+        for p in draft.pits
+        if p.root_entity not in demoted and p.root_entity not in link_remap
+    ]
+    retained_bridges: list[DraftBridgeSpec] = []
+    for brg in draft.bridges:
+        if brg.root_hub in demoted:
+            continue
+        if brg.recursive_hal_link is not None:
+            if brg.recursive_hal_link in retained_lnk_names:
+                retained_bridges.append(brg)
+            continue
+        kept_hops = []
+        for hop in brg.hops:
+            if hop.link_name not in retained_lnk_names:
+                break
+            kept_hops.append(hop)
+        if kept_hops:
+            retained_bridges.append(brg.model_copy(update={"hops": kept_hops}))
+
     return (
         draft.model_copy(
             update={
                 "hubs": retained_hubs,
                 "links": retained_links,
                 "satellites": retained_sats,
+                "pits": retained_pits,
+                "bridges": retained_bridges,
                 "column_triage": updated_triage,
             }
         ),
@@ -344,4 +489,4 @@ def apply_alg_a2_ref_demotion(
     )
 
 
-__all__ = ["apply_alg_a2_ref_demotion"]
+__all__ = ["apply_alg_a2_ref_demotion", "materialize_bound_ontology_enums"]

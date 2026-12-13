@@ -79,6 +79,7 @@ export function buildEffectiveOps(
 			table_bindings: c.table_bindings ?? [],
 			source_citations: c.source_citations ?? [],
 			mcp_evidence: c.mcp_evidence ?? [],
+			is_planned_deferral: c.is_planned_deferral ?? false,
 			rationale: "Promote staged discovery candidate",
 		}));
 	return [...stagedOps, ...pendingOps];
@@ -148,6 +149,7 @@ export function applyOntologyPreviewOp(
 								table_bindings: op.table_bindings ?? [],
 								source_citations: op.source_citations ?? [],
 								mcp_evidence: op.mcp_evidence ?? [],
+								is_planned_deferral: op.is_planned_deferral ?? false,
 							},
 						],
 					};

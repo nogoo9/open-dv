@@ -182,6 +182,8 @@ class IRProverReport(StrictModel):
     counterexamples: list[dict[str, str | int | float | None]]
     schema_proof_results: dict[str, bool] = Field(default_factory=dict)
     real_data_proof_results: dict[str, RealDataRuleResult] = Field(default_factory=dict)
+    cq_proof_results: dict[str, bool] = Field(default_factory=dict)
+    metamorphic_results: dict[str, bool] = Field(default_factory=dict)
 
 
 __all__ = [

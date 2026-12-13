@@ -81,6 +81,7 @@ async def run_v8_outer_loop(
     profiles: Sequence[SourceProfile], locks: EvolutionLockSpec | None,
     prior_ir: CertifiedVaultIR | None, prover: IRRuntimeProver | None, policy: CegarPolicy,
     budget: HarnessBudget, harness: ModelingHarnessPort,
+    secondary_critic_harness: ModelingHarnessPort | None = None,
     horizon_assumptions: Sequence[HorizonAssumptionSpec], src_fingerprint: str,
     turns_used: int, tokens_used: int, token_count_source: str, seq_ref: list[int],
     event_sink: ModelingEventSink | None, checkpoint_store: ModelingCheckpointStore | None,
@@ -157,6 +158,7 @@ async def run_v8_outer_loop(
         v, vr = await run_v8_horizon_critic(
             run_id=run_id, ir=bc, profiles=profiles, locks=locks,
             horizon_assumptions=assumptions, policy=policy, budget=budget, harness=harness,
+            secondary_critic_harness=secondary_critic_harness,
             model_overrides=model_overrides, modeling_preferences=modeling_preferences,
             business_context_hints=business_context_hints, guide_markdown=guide_markdown,
             pack_loader=pack_loader, event_sink=event_sink,
@@ -215,13 +217,20 @@ async def run_v8_outer_loop(
     fb_ref = fb_ref or f"sha256:{sha256_jcs(bc.model_dump(mode='json'))}"
     fb_draft, fb_cert = fb_draft or bd, fb_cert or bc
     vctx = verifier_ctx
-    sd, sc, bres = run_l1_codemods(
-        bd, profiles=profiles, ontology=vctx.ontology, locks=locks, prior_ir=prior_ir,
-        bucket_a_ops=v.bucket_a_ops, cdc_volatility_by_table=vctx.cdc_volatility_by_table,
-        fk_turnover_by_table=vctx.fk_turnover_by_table,
-        entity_count_overrides=vctx.entity_count_overrides,
-        modeling_preferences=modeling_preferences,
-    )
+    try:
+        sd, sc, bres = run_l1_codemods(
+            bd, profiles=profiles, ontology=vctx.ontology, locks=locks, prior_ir=prior_ir,
+            bucket_a_ops=v.bucket_a_ops, cdc_volatility_by_table=vctx.cdc_volatility_by_table,
+            fk_turnover_by_table=vctx.fk_turnover_by_table,
+            entity_count_overrides=vctx.entity_count_overrides,
+            modeling_preferences=modeling_preferences,
+        )
+    except ValueError:
+        return _hold(v, [_q(
+            "hq-v8-regression", "Horizon auto-steer regressed symbolic gates",
+            "Bucket A steer had incomplete operator parameters; prior candidate retained.",
+            "accept_best", "Accept retained schema", "Retains prior passing candidate.",
+        )], {"v8_regression_ratchet": True})
     if bres is not None and bres.requires_bucket_b:
         esc_b = deduplicate_horizon_questions(bres.bucket_b_escalations, ak)
         return _hold(v, esc_b or bres.bucket_b_escalations, {"v8_bucket_b_escalation": True})
@@ -244,7 +253,9 @@ async def run_v8_outer_loop(
     ) = await evaluate_v7_and_v6b(
         run_id=run_id, draft_l1=sd, cert_ir=sc, report=sr, base_ctx=vctx,
         profiles=profiles, ontology=vctx.ontology, policy=policy, budget=budget,
-        harness=harness, v7_critic_tier=v7_critic_tier, model_overrides=model_overrides,
+        harness=harness, secondary_critic_harness=secondary_critic_harness,
+        turns_used_offset=turns_used + ta, tokens_used_offset=tokens_used + ka,
+        v7_critic_tier=v7_critic_tier, model_overrides=model_overrides,
         modeling_preferences=modeling_preferences or ModelingPreferences(),
         business_context_hints=business_context_hints, guide_markdown=guide_markdown,
         pack_loader=pack_loader, horizon_assumptions=assumptions, prior_v8_verdict=v,
@@ -289,6 +300,7 @@ async def run_v8_step(ctx: Any, best: Any) -> HorizonOutcome:
         verifier_report=best.report, verifier_ctx=ctx.base_ctx, profiles=req.profiles,
         locks=req.wave.evolution_locks, prior_ir=req.wave.prior_certified_ir, prover=ctx.prover,
         policy=req.policy, budget=ctx.budget, harness=ctx.harness,
+        secondary_critic_harness=req.secondary_critic_harness,
         horizon_assumptions=ctx.assumptions, src_fingerprint=ctx.src_fp,
         turns_used=ctx.turns_used, tokens_used=ctx.tokens_used, token_count_source=ctx.tok_source,
         seq_ref=ctx.seq_ref, event_sink=ctx.sink, checkpoint_store=ctx.cp_store,

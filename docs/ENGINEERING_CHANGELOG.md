@@ -2,6 +2,20 @@
 
 Non-product engineering milestones for `open-dv` (`apps/opendv-website/`, `tests/`, `docs/`, `.agents/`, and CI/CD workflows). Product and runtime code changes live in [`CHANGELOG.md`](../CHANGELOG.md).
 
+## [v2.2.0] - 2026-12-13
+
+### Release Parity & Issue #279 Multi-Domain Synchronization
+- Bumped synchronized platform version to `2.2.0` across `pyproject.toml`, `src/opendv/__init__.py`, `web/package.json`, `uv.lock`, `web/bun.lock`, `schemas/v2/`, [`README.md`](../README.md), [`AGENTS.md`](../AGENTS.md), [`CLAUDE.md`](../CLAUDE.md), [`docs/ARCHITECTURE.md`](ARCHITECTURE.md), [`SECURITY.md`](../SECURITY.md), [`ROADMAP.md`](../ROADMAP.md), [`docs/research/agentic-ontology-dv2-research.md`](research/agentic-ontology-dv2-research.md), `web/e2e/uat_89.pw.ts`, and [`CHANGELOG.md`](../CHANGELOG.md).
+- Updated [`ROADMAP.md`](../ROADMAP.md) to record Issue `#279` Phases 1–3 (`Slices 1.1–3.4`) under `Delivered in v2.2.0 (2026-12)` while keeping `2027` milestones focused on OpenSSF Engineering Hardening and ecosystem/scale extensions.
+
+### 5-Domain Evaluation Matrix & Phase 1–3 Verification Suites (`tests/`)
+- Added the end-to-end 5-Domain Evaluation Matrix (`tests/benchmarks/test_phase3_five_domain_evaluation_matrix.py` with domain builders and fault/conformal/CQ/critic harnesses under `tests/benchmarks/_five_domain_*.py`) spanning Asset Management (`FIBO`), Healthcare (`FHIR + OMOP`), Manufacturing (`ISA-95 + GS1`), Telecom (`TMF SID`), and SAP ERP (`erp_sap`).
+- Added comprehensive Phase 1–3 offline unit and integration suites (`tests/verifier/test_v1b_forward_ontology_alignment.py`, `tests/verifier/test_v5_evolution_hardening.py`, `tests/modeling/test_mmad_critics_and_clusters.py`, `tests/storage/test_prover_hardening_phase1.py`, `tests/storage/test_nested_unnest_linkpit_hal_bom.py`, `tests/grounding/test_domain_packs_phase2.py`, `tests/grounding/test_pack_compiler_and_runtime.py`, `tests/grounding/test_glossary_reasoning_and_check6.py`, `tests/benchmarks/test_phase3_fastrfd_aind_querylog_catalogs.py`, `tests/benchmarks/test_phase3_conformal_and_hybrid_recall.py`, `tests/benchmarks/test_phase3_cq_metamorphic_and_bv_sats.py`) and verified Tier-1/Tier-2 live E2E coverage across provider harnesses.
+
+### Component Docs, Guides & Website (`docs/`, `apps/opendv-website/`)
+- Updated `REQ-DOC-01` component suites ([`docs/components/grounding/`](components/grounding/README.md), [`docs/components/modeling/`](components/modeling/README.md)), built-in Workbench guides ([`docs/guide/introduction.md`](guide/introduction.md), [`docs/guide/technical-whitepaper.md`](guide/technical-whitepaper.md), [`docs/guide/ontology-lifecycle-glossary.md`](guide/ontology-lifecycle-glossary.md)), and agent skill catalogs (`.agents/skills/`).
+- Updated `apps/opendv-website/` with the `v2.2.0` release announcement post, HomePage `#whats-new` highlights, and deep-dive blog series updates covering Phases 1–3.
+
 ## [v2.1.2] - 2026-12-12
 
 ### Release Parity & Dependabot Monthly Automation

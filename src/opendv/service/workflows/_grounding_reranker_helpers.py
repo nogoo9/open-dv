@@ -7,9 +7,9 @@ from collections.abc import Mapping, Sequence
 from collections.abc import Set as AbstractSet
 
 from opendv.grounding.kernel.pii_core import RE_PII_COLUMN, strip_pii_spans
-from opendv.grounding.structured.steward_context import FOREIGN_ROLE_PREFIXES
 from opendv.models import ontology_deltas as od
 from opendv.models.diagnostics import ClarificationQuestion, KeyTierEnum
+from opendv.models.domain_packs import has_foreign_role_prefix, resolve_domain_key_authority
 from opendv.models.errors import ErrorCode, OpenDVError
 from opendv.models.grounding import ColumnGroundingResult, SemanticContext, TableGroundingResult
 from opendv.models.grounding_spi import RerankColumnPacket, TableRerankAssignment
@@ -21,8 +21,6 @@ from opendv.verifier._v6b_ontology_ap import SOURCE_PREFIX_RE
 
 _PII_EX = re.compile(r"(?i)(?:national_?id|bank_?account|cc_?pan)")
 _ANCHOR_ARCHETYPES = frozenset({"entity", "agreement", "event_occurrence", "party_role"})
-_T1 = ("LEI", "ISIN", "FIGI", "BIC", "MIC", "IBAN")
-_T2 = ("CUSIP", "CIK", "SEDOL", "ABA")
 _ENUM_SUF = ("_code", "_cd", "_status", "_type", "_tier", "_grade")
 _TIER_RANK: dict[KeyTierEnum, int] = {
     "TIER_1_GLOBAL_STANDARD": 1,
@@ -85,15 +83,12 @@ def is_foreign_fk_column(
     lo = cn.strip().lower()
     if lo in {c.strip().lower() for c in containment_fk_cols}:
         return True
-    if lo.startswith(("parent_", "ultimate_", "manager_")):
+    has_role = has_foreign_role_prefix(cn, is_pk=bool(cp and cp.is_pk))
+    if lo.startswith(("parent_", "ultimate_", "manager_")) and has_role:
         return True
     if not allow_role_prefix:
         return False
-    return (
-        not (cp and cp.is_pk)
-        and lo.startswith(FOREIGN_ROLE_PREFIXES)
-        and not (ent and curi and ent == curi)
-    )
+    return has_role and not (ent and curi and ent == curi)
 
 
 def looks_like_enum_column(
@@ -127,18 +122,11 @@ def resolve_key_authority(
     cn: str,
     sem: SemanticContext | None,
 ) -> tuple[KeyTierEnum, str | None, str]:
-    au, parts = ((sem.standard_authority or "").upper() if sem else ""), cn.upper().split("_")
-    for k in _T1:
-        if k in au or k in parts:
-            return ("TIER_1_GLOBAL_STANDARD", "GLOBAL", au or k)
-    for k in _T2:
-        if k in au or k in parts:
-            return ("TIER_2_ENTERPRISE_SOR", au or k, au or k)
-    if sem and sem.identifier_scope == "global_standard":
-        return ("TIER_1_GLOBAL_STANDARD", "GLOBAL", au or "GLOBAL")
-    if sem and sem.identifier_scope == "enterprise_sor":
-        return ("TIER_2_ENTERPRISE_SOR", au or "SOR", au or "SOR")
-    return ("TIER_3_LOCAL_SCOPED", None, au or "LOCAL")
+    return resolve_domain_key_authority(
+        cn,
+        standard_authority=sem.standard_authority if sem else None,
+        identifier_scope=sem.identifier_scope if sem else None,
+    )
 
 
 def build_projected_attribute(
@@ -282,27 +270,21 @@ def resolve_assignment_packet_index(
     by_col: dict[str, list[int]],
 ) -> int:
     cn = assignment.column_name
-    if assignment.signature_id is not None:
-        idx = by_sig_col.get((assignment.signature_id, cn))
-        if idx is None:
-            raise _aef(
-                f"Rerank assignment unknown (signature_id={assignment.signature_id}, column={cn})."
-            )
-        return idx
-    if assignment.table_id is not None:
-        idx = by_tid_col.get((assignment.table_id, cn))
-        if idx is None:
-            raise _aef(f"Rerank assignment unknown (table_id={assignment.table_id}, column={cn}).")
-        return idx
-    if assignment.table_name is not None:
-        matches = by_tname_col.get((assignment.table_name, cn), [])
+    for label, val, idx_map in (
+        ("signature_id", assignment.signature_id, by_sig_col),
+        ("table_id", assignment.table_id, by_tid_col),
+    ):
+        if val is not None:
+            if (idx := idx_map.get((val, cn))) is None:
+                raise _aef(f"Rerank assignment unknown ({label}={val}, column={cn}).")
+            return idx
+    if (tn := assignment.table_name) is not None:
+        matches = by_tname_col.get((tn, cn), [])
         if not matches:
-            raise _aef(
-                f"Rerank assignment unknown (table_name={assignment.table_name}, column={cn})."
-            )
+            raise _aef(f"Rerank assignment unknown (table_name={tn}, column={cn}).")
         if len(matches) > 1:
             raise _aef(
-                f"Ambiguous rerank assignment (table_name={assignment.table_name}, column={cn}); "
+                f"Ambiguous rerank assignment (table_name={tn}, column={cn}); "
                 "specify signature_id or table_id."
             )
         return matches[0]

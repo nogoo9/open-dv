@@ -227,7 +227,7 @@ class TestJsonHasherAndVectors:
         genesis_data = json.loads(GENESIS_VECTOR_PATH.read_text(encoding="utf-8"))
         validated_genesis = GraphAOntology.model_validate(genesis_data)
         expected_genesis_sha = (
-            "75870503b649f6ad1575c0440dbb2f020d59e04c9f5b0201f79fc80345d5d696"
+            "d97df9a1c389c7c59f9982e3bef6d6d09563be9db2d1edac6ff5096fdd35e843"
         )
         assert sha256_jcs(genesis_data) == expected_genesis_sha
         assert sha256_jcs(validated_genesis) == expected_genesis_sha

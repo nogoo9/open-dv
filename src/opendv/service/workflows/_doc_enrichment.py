@@ -91,7 +91,10 @@ def build_cluster_anchor_inventories(
         if len(source_profiles) == 1 and all(t.cluster_id for t in all_tables):
             cmap = {t.table_id: t.cluster_id or "cluster_001" for t in all_tables}
         else:
-            cmap = cluster_tables(all_tables).table_to_cluster
+            eff_ovs = list(containment_overlaps) or [
+                o for p in source_profiles for o in p.pk_containment_overlaps
+            ]
+            cmap = cluster_tables(all_tables, containment_overlaps=eff_ovs).table_to_cluster
         groups: dict[str, list[str]] = {}
         for t in all_tables:
             groups.setdefault(cmap.get(t.table_id, "cluster_001"), []).append(t.table_id)

@@ -8,9 +8,11 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING
 
+from opendv.models.business_vault import BusinessRuleSatSpec, DraftBusinessRuleSatSpec
 from opendv.models.vault_ir import (
     DecimalType,
     DraftField,
+    DraftPitSpec,
     PortableLogicalType,
     hub_canonical_bk_cols,
 )
@@ -19,6 +21,7 @@ from opendv.models.vault_ir_certified import (
     CertifiedLinkSpec,
     CertifiedSatelliteSpec,
     MartViewSpec,
+    PhysicalLayoutHints,
     PitBridgeSpec,
 )
 from opendv.verifier._l1_drift_and_bucket_a import (
@@ -163,6 +166,7 @@ def build_z3_z4_specs(
     *,
     prior_fids: Mapping[str, Mapping[str, int]],
     hwm_map: Mapping[str, int],
+    draft_pits: Sequence[DraftPitSpec] = (),
 ) -> tuple[list[PitBridgeSpec], list[MartViewSpec]]:
     """Build Z3 PIT / ESAT_INTERVALS and Z4 information_mart.vw_* MartViewSpec objects."""
     from opendv.verifier._l1_zone_builders import assign_ir_fields
@@ -252,6 +256,90 @@ def build_z3_z4_specs(
             )
         )
 
+    for lnk_c in links_cert:
+        if lnk_c.link_kind == "TRANSACTIONAL" or any(
+            p.hub_name in planned_hubs for p in lnk_c.participants
+        ):
+            continue
+        link_pit_sats = [
+            cs
+            for cs in sats_cert
+            if cs.parent_name == lnk_c.link_name
+            and not (cs.sat_kind == "MAS" or bool(cs.child_dependent_keys))
+        ]
+        if len(link_pit_sats) >= 2:
+            lnk_slug = (
+                lnk_c.link_name.removeprefix("lnk_")
+                .removeprefix("t_lnk_")
+                .removeprefix("sal_")
+                .removeprefix("hal_")
+            )
+            pit_bridges.append(
+                PitBridgeSpec(
+                    object_name=f"pit_lnk_{lnk_slug}",
+                    object_kind="PIT",
+                    zone_id="Z3",
+                    root_hub=lnk_c.link_name,
+                    root_entity_kind="LINK",
+                    target_satellites_or_links=sorted(cs.sat_name for cs in link_pit_sats),
+                    grain_cols=[lnk_c.hk_col_name, "snapshot_dts"],
+                )
+            )
+
+    hubs_by_name = {h.hub_name: h for h in hubs_cert}
+    seen_pit_names = {pb.object_name for pb in pit_bridges}
+    seen_pit_roots = {(pb.root_hub, pb.root_entity_kind) for pb in pit_bridges}
+    for dp in draft_pits:
+        if (
+            dp.pit_name in seen_pit_names
+            or (dp.root_entity, dp.root_entity_kind) in seen_pit_roots
+        ):
+            continue
+        if dp.root_entity_kind == "LINK":
+            lnk_opt = links_by_name.get(dp.root_entity)
+            if lnk_opt is not None and any(
+                p.hub_name in planned_hubs for p in lnk_opt.participants
+            ):
+                continue
+            if lnk_opt is not None:
+                root_hk = lnk_opt.hk_col_name
+            elif dp.root_entity.startswith(("sal_", "hal_")):
+                root_hk = f"hk_{dp.root_entity}"
+            else:
+                root_hk = f"hk_{dp.root_entity.removeprefix('lnk_').removeprefix('t_lnk_')}"
+        else:
+            ch_opt = hubs_by_name.get(dp.root_entity)
+            if ch_opt is not None and ch_opt.is_planned_concept:
+                continue
+            root_hk = (
+                ch_opt.hk_col_name
+                if ch_opt is not None
+                else f"hk_{dp.root_entity.removeprefix('hub_')}"
+            )
+        targets = (
+            sorted(dict.fromkeys(dp.target_satellites))
+            if dp.target_satellites
+            else sorted(
+                cs.sat_name
+                for cs in sats_cert
+                if cs.parent_name == dp.root_entity
+                and not (cs.sat_kind == "MAS" or bool(cs.child_dependent_keys))
+            )
+        )
+        pit_bridges.append(
+            PitBridgeSpec(
+                object_name=dp.pit_name,
+                object_kind="PIT",
+                zone_id="Z3",
+                root_hub=dp.root_entity,
+                root_entity_kind=dp.root_entity_kind,
+                target_satellites_or_links=targets,
+                grain_cols=[root_hk, "snapshot_dts"],
+            )
+        )
+        seen_pit_names.add(dp.pit_name)
+        seen_pit_roots.add((dp.root_entity, dp.root_entity_kind))
+
     for sat in sats_cert:
         if sat.sat_kind == "ESAT" and sat.zone_id == "Z2":
             lnk = links_by_name.get(sat.parent_name)
@@ -263,7 +351,74 @@ def build_z3_z4_specs(
     return pit_bridges, marts
 
 
+def promote_business_rule_sats(
+    draft_bv_sats: Sequence[DraftBusinessRuleSatSpec],
+    hubs_cert: Sequence[CertifiedHubSpec],
+    links_cert: Sequence[CertifiedLinkSpec],
+    *,
+    prior_fids: Mapping[str, Mapping[str, int]],
+    hwm_map: Mapping[str, int],
+    prior_bv_sats: Sequence[BusinessRuleSatSpec] = (),
+) -> list[BusinessRuleSatSpec]:
+    """Promote DraftBusinessRuleSatSpec list into Zone-3 BusinessRuleSatSpec objects."""
+    if not draft_bv_sats:
+        return []
+    from opendv.verifier._l1_zone_builders import assign_ir_fields
+
+    eff_prior_fids: dict[str, Mapping[str, int]] = {
+        b.sat_name: {c.name: c.field_id for c in b.columns} for b in prior_bv_sats if b.columns
+    }
+    eff_prior_fids.update(prior_fids)
+    hub_hk_map = {h.hub_name: h.hk_col_name for h in hubs_cert}
+    link_hk_map = {lk.link_name: lk.hk_col_name for lk in links_cert}
+    out: list[BusinessRuleSatSpec] = []
+    for bv in draft_bv_sats:
+        parent_hk = hub_hk_map.get(bv.parent_name) or link_hk_map.get(bv.parent_name)
+        if parent_hk is None:
+            if bv.parent_name.startswith("hub_"):
+                parent_hk = f"hk_{bv.parent_name.removeprefix('hub_')}"
+            elif bv.parent_name.startswith(("sal_", "hal_")):
+                parent_hk = f"hk_{bv.parent_name}"
+            else:
+                parent_hk = f"hk_{bv.parent_name.removeprefix('lnk_').removeprefix('t_lnk_')}"
+        specs: list[FieldSpec] = [
+            (parent_hk, "FIXED_BINARY_32", False, False, "HASH_KEY"),
+            ("load_dts", "TIMESTAMP_UTC_US", False, False, "AUDIT_DTS"),
+            ("rec_src", "UTF8_STRING", False, False, "AUDIT_SRC"),
+            ("hash_diff", "FIXED_BINARY_32", False, False, "HASH_DIFF"),
+            *(
+                (cf.name, cf.logical_type, cf.nullable, cf.is_pii, None)
+                for cf in bv.computed_fields
+            ),
+        ]
+        out.append(
+            BusinessRuleSatSpec(
+                sat_name=bv.sat_name,
+                zone_id="Z3",
+                parent_name=bv.parent_name,
+                parent_hk_col=parent_hk,
+                rule_id=bv.rule_id,
+                inputs=list(bv.inputs),
+                filter_predicate=bv.filter_predicate,
+                computed_fields=list(bv.computed_fields),
+                columns=assign_ir_fields(
+                    bv.sat_name,
+                    specs,
+                    prior_field_ids=eff_prior_fids,
+                    hwm_map=hwm_map,
+                ),
+                physical_hints=PhysicalLayoutHints(
+                    cluster_by_cols=[parent_hk, "load_dts"],
+                    iceberg_tags={"zone": "Z3", "sat_kind": "BUSINESS_RULE"},
+                ),
+                rationale=bv.rationale,
+            )
+        )
+    return out
+
+
 __all__ = [
     "_build_esat_interval_mart",
     "build_z3_z4_specs",
+    "promote_business_rule_sats",
 ]

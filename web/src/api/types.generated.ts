@@ -1741,6 +1741,11 @@ export interface components {
             };
             /** Governance Tags */
             governance_tags?: string[];
+            /**
+             * Is Planned Deferral
+             * @default false
+             */
+            is_planned_deferral: boolean;
             /** Key Authority Patterns */
             key_authority_patterns?: components["schemas"]["KeyAuthorityPattern"][];
             /**
@@ -1798,6 +1803,11 @@ export interface components {
             };
             /** Governance Tags */
             governance_tags?: string[];
+            /**
+             * Is Planned Deferral
+             * @default false
+             */
+            is_planned_deferral: boolean;
             /** Key Authority Patterns */
             key_authority_patterns?: components["schemas"]["KeyAuthorityPattern"][];
             /**
@@ -2131,12 +2141,61 @@ export interface components {
             waiver_id: string;
         };
         /**
+         * ApproximateFdCluster
+         * @description Empirical approximate functional dependency cluster X -> {Y_1, ..., Y_k} (g3 <= epsilon).
+         */
+        ApproximateFdCluster: {
+            /**
+             * Dependent Cols
+             * @description Ordered non-PK dependent column names determined by determinant_cols.
+             */
+            dependent_cols: string[];
+            /**
+             * Determinant Cols
+             * @description Ordered unary (|X|=1) or binary (|X|=2) sub-entity determinant column names.
+             */
+            determinant_cols: string[];
+            /**
+             * Distinct Determinant Count
+             * @description Distinct non-null non-sentinel determinant tuple count in sampled rows.
+             */
+            distinct_determinant_count: number;
+            /**
+             * G3 Error By Col
+             * @description Per-dependent-column g3 error e(X -> Y) in [0.0, 1.0].
+             */
+            g3_error_by_col?: {
+                [key: string]: number;
+            };
+            /**
+             * Max G3 Error
+             * @description Worst-case Kivinen-Mannila g3 error across dependent_cols in [0.0, 1.0].
+             */
+            max_g3_error: number;
+            /**
+             * Sampled Row Count
+             * @description Total sampled row count N evaluated.
+             */
+            sampled_row_count: number;
+            /**
+             * Support Ratio
+             * @description Fraction of sampled rows carrying non-null non-sentinel determinant values.
+             * @default 1
+             */
+            support_ratio: number;
+            /**
+             * Table Id
+             * @description Optional owning TableProfile.table_id when hoisted into cluster packets.
+             */
+            table_id?: string | null;
+        };
+        /**
          * ArrayType
          * @description Ordered array logical type.
          */
         "ArrayType-Input": {
             /** Element Type */
-            element_type: ("FIXED_BINARY_32" | "UTF8_STRING" | "INT32" | "INT64" | "DATE32" | "TIMESTAMP_UTC_US" | "BOOLEAN" | "JSON_DOCUMENT") | components["schemas"]["DecimalType"] | components["schemas"]["ArrayType-Input"] | components["schemas"]["MapType-Input"];
+            element_type: ("FIXED_BINARY_32" | "UTF8_STRING" | "INT32" | "INT64" | "DATE32" | "TIMESTAMP_UTC_US" | "BOOLEAN" | "JSON_DOCUMENT") | components["schemas"]["DecimalType"] | components["schemas"]["ArrayType-Input"] | components["schemas"]["MapType-Input"] | components["schemas"]["StructType-Input"];
             /**
              * Kind
              * @default ARRAY
@@ -2150,7 +2209,7 @@ export interface components {
          */
         "ArrayType-Output": {
             /** Element Type */
-            element_type: ("FIXED_BINARY_32" | "UTF8_STRING" | "INT32" | "INT64" | "DATE32" | "TIMESTAMP_UTC_US" | "BOOLEAN" | "JSON_DOCUMENT") | components["schemas"]["DecimalType"] | components["schemas"]["ArrayType-Output"] | components["schemas"]["MapType-Output"];
+            element_type: ("FIXED_BINARY_32" | "UTF8_STRING" | "INT32" | "INT64" | "DATE32" | "TIMESTAMP_UTC_US" | "BOOLEAN" | "JSON_DOCUMENT") | components["schemas"]["DecimalType"] | components["schemas"]["ArrayType-Output"] | components["schemas"]["MapType-Output"] | components["schemas"]["StructType-Output"];
             /**
              * Kind
              * @default ARRAY
@@ -2192,6 +2251,26 @@ export interface components {
             ir_sha256: string;
             /** V7 Score */
             v7_score?: number | null;
+        };
+        /**
+         * BinaryArithExpr
+         * @description Binary arithmetic expression supporting safe division (DIV_SAFE -> NULLIF(..., 0)).
+         */
+        BinaryArithExpr: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            expr_kind: "BINARY_ARITH";
+            /** Left */
+            left: components["schemas"]["ColRefExpr"] | components["schemas"]["LiteralExpr"] | components["schemas"]["BinaryArithExpr"] | components["schemas"]["CoalesceExpr"] | components["schemas"]["CaseWhenExpr"] | components["schemas"]["CastExpr"];
+            /**
+             * Op
+             * @enum {string}
+             */
+            op: "ADD" | "SUB" | "MUL" | "DIV_SAFE";
+            /** Right */
+            right: components["schemas"]["ColRefExpr"] | components["schemas"]["LiteralExpr"] | components["schemas"]["BinaryArithExpr"] | components["schemas"]["CoalesceExpr"] | components["schemas"]["CaseWhenExpr"] | components["schemas"]["CastExpr"];
         };
         /**
          * BlindSpotSignal
@@ -2319,6 +2398,30 @@ export interface components {
             target_hub?: string | null;
         };
         /**
+         * BusinessComputedFieldSpec
+         * @description Computed payload attribute materialized in a Zone-3 BusinessRuleSatSpec.
+         */
+        BusinessComputedFieldSpec: {
+            /** Description */
+            description?: string | null;
+            /** Expr */
+            expr: components["schemas"]["ColRefExpr"] | components["schemas"]["LiteralExpr"] | components["schemas"]["BinaryArithExpr"] | components["schemas"]["CoalesceExpr"] | components["schemas"]["CaseWhenExpr"] | components["schemas"]["CastExpr"];
+            /**
+             * Is Pii
+             * @default false
+             */
+            is_pii: boolean;
+            /** Logical Type */
+            logical_type: ("FIXED_BINARY_32" | "UTF8_STRING" | "INT32" | "INT64" | "DATE32" | "TIMESTAMP_UTC_US" | "BOOLEAN" | "JSON_DOCUMENT") | components["schemas"]["DecimalType"] | components["schemas"]["ArrayType-Output"] | components["schemas"]["MapType-Output"] | components["schemas"]["StructType-Output"];
+            /** Name */
+            name: string;
+            /**
+             * Nullable
+             * @default true
+             */
+            nullable: boolean;
+        };
+        /**
          * BusinessKeyPart
          * @description Source column contributing to a Hub business key and its BKCC tier.
          */
@@ -2359,6 +2462,63 @@ export interface components {
              * @description Source table identifier.
              */
             table_id: string;
+        };
+        /**
+         * BusinessRuleSatSpec
+         * @description Certified Zone-3 Business Vault rule Satellite specification (bv_sat_*).
+         */
+        BusinessRuleSatSpec: {
+            /** Columns */
+            columns?: components["schemas"]["IRField"][];
+            /** Computed Fields */
+            computed_fields: components["schemas"]["BusinessComputedFieldSpec"][];
+            /** Filter Predicate */
+            filter_predicate?: (components["schemas"]["PredicateBranch"] | components["schemas"]["PredicateLeaf"]) | null;
+            /** Inputs */
+            inputs: components["schemas"]["BusinessSatInputSpec"][];
+            /** Parent Hk Col */
+            parent_hk_col: string;
+            /** Parent Name */
+            parent_name: string;
+            physical_hints?: components["schemas"]["PhysicalLayoutHints"];
+            /**
+             * Rationale
+             * @default
+             */
+            rationale: string;
+            /** Rule Id */
+            rule_id: string;
+            /** Sat Name */
+            sat_name: string;
+            /**
+             * Zone Id
+             * @default Z3
+             * @constant
+             */
+            zone_id: "Z3";
+        };
+        /**
+         * BusinessSatInputSpec
+         * @description Declared Zone-2/Zone-3 upstream entity input for a BusinessRuleSatSpec.
+         */
+        BusinessSatInputSpec: {
+            /** Alias */
+            alias: string;
+            /** Entity Name */
+            entity_name: string;
+            /**
+             * Join Kind
+             * @default LEFT
+             * @enum {string}
+             */
+            join_kind: "ANCHOR" | "INNER" | "LEFT";
+            /** Join On Hk Col */
+            join_on_hk_col?: string | null;
+            /**
+             * Latest Only
+             * @default true
+             */
+            latest_only: boolean;
         };
         /**
          * CandidateMapping
@@ -2441,6 +2601,12 @@ export interface components {
              */
             governance_tags?: string[];
             /**
+             * Is Planned Deferral
+             * @description True when concept realization in Vault IR is intentionally deferred to a future wave.
+             * @default false
+             */
+            is_planned_deferral: boolean;
+            /**
              * Key Authority Patterns
              * @description Key authority patterns across sources.
              */
@@ -2476,6 +2642,46 @@ export interface components {
              * @description Grounded source table/column bindings.
              */
             table_bindings?: components["schemas"]["ConceptTableBinding"][];
+        };
+        /**
+         * CaseWhenBranch
+         * @description Single WHEN <PredicateNode> THEN <BusinessExprNode> branch.
+         */
+        CaseWhenBranch: {
+            /** Then Expr */
+            then_expr: components["schemas"]["ColRefExpr"] | components["schemas"]["LiteralExpr"] | components["schemas"]["BinaryArithExpr"] | components["schemas"]["CoalesceExpr"] | components["schemas"]["CaseWhenExpr"] | components["schemas"]["CastExpr"];
+            /** When Predicate */
+            when_predicate: components["schemas"]["PredicateBranch"] | components["schemas"]["PredicateLeaf"];
+        };
+        /**
+         * CaseWhenExpr
+         * @description Searched CASE WHEN ... ELSE ... END expression AST.
+         */
+        CaseWhenExpr: {
+            /** Branches */
+            branches: components["schemas"]["CaseWhenBranch"][];
+            /** Else Expr */
+            else_expr: components["schemas"]["ColRefExpr"] | components["schemas"]["LiteralExpr"] | components["schemas"]["BinaryArithExpr"] | components["schemas"]["CoalesceExpr"] | components["schemas"]["CaseWhenExpr"] | components["schemas"]["CastExpr"];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            expr_kind: "CASE_WHEN";
+        };
+        /**
+         * CastExpr
+         * @description Explicit type cast to a PortableLogicalType.
+         */
+        CastExpr: {
+            /** Expr */
+            expr: components["schemas"]["ColRefExpr"] | components["schemas"]["LiteralExpr"] | components["schemas"]["BinaryArithExpr"] | components["schemas"]["CoalesceExpr"] | components["schemas"]["CaseWhenExpr"] | components["schemas"]["CastExpr"];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            expr_kind: "CAST";
+            /** Target Type */
+            target_type: ("FIXED_BINARY_32" | "UTF8_STRING" | "INT32" | "INT64" | "DATE32" | "TIMESTAMP_UTC_US" | "BOOLEAN" | "JSON_DOCUMENT") | components["schemas"]["DecimalType"] | components["schemas"]["ArrayType-Output"] | components["schemas"]["MapType-Output"] | components["schemas"]["StructType-Output"];
         };
         /**
          * CatalogCounts
@@ -2564,6 +2770,8 @@ export interface components {
             business_keys?: components["schemas"]["BusinessKeyPart"][];
             /** Columns */
             columns?: components["schemas"]["IRField"][];
+            /** Concept Uri */
+            concept_uri?: string | null;
             hash_recipe?: components["schemas"]["HashRecipeSpec"] | null;
             /** Hub Name */
             hub_name: string;
@@ -2615,6 +2823,8 @@ export interface components {
             /** Participants */
             participants: components["schemas"]["LinkParticipantSpec"][];
             physical_hints: components["schemas"]["PhysicalLayoutHints"];
+            /** Relationship Uri */
+            relationship_uri?: string | null;
             /** Source Bindings */
             source_bindings?: components["schemas"]["SourceBindingSpec"][];
             /**
@@ -2688,6 +2898,8 @@ export interface components {
         CertifiedVaultIR: {
             /** Bronze Tables */
             bronze_tables?: components["schemas"]["BronzeTableSpec"][];
+            /** Business Rule Sats */
+            business_rule_sats?: components["schemas"]["BusinessRuleSatSpec"][];
             /** Column Triage */
             column_triage?: components["schemas"]["ColumnTriageEntry"][];
             /** Hubs */
@@ -2851,6 +3063,34 @@ export interface components {
             rationale: string;
         };
         /**
+         * CoalesceExpr
+         * @description Ordered COALESCE expression over one or more BusinessExprNode arguments.
+         */
+        CoalesceExpr: {
+            /** Args */
+            args: (components["schemas"]["ColRefExpr"] | components["schemas"]["LiteralExpr"] | components["schemas"]["BinaryArithExpr"] | components["schemas"]["CoalesceExpr"] | components["schemas"]["CaseWhenExpr"] | components["schemas"]["CastExpr"])[];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            expr_kind: "COALESCE";
+        };
+        /**
+         * ColRefExpr
+         * @description Typed column reference scoped to a declared BusinessSatInputSpec alias.
+         */
+        ColRefExpr: {
+            /** Column Name */
+            column_name: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            expr_kind: "COL_REF";
+            /** Source Alias */
+            source_alias: string;
+        };
+        /**
          * ColumnAccountabilityEntry
          * @description Per-column Stage 2 mapping and exclusion accountability status.
          */
@@ -2867,7 +3107,7 @@ export interface components {
              * Logical Type
              * @default UTF8_STRING
              */
-            logical_type: ("FIXED_BINARY_32" | "UTF8_STRING" | "INT32" | "INT64" | "DATE32" | "TIMESTAMP_UTC_US" | "BOOLEAN" | "JSON_DOCUMENT") | components["schemas"]["DecimalType"] | components["schemas"]["ArrayType-Output"] | components["schemas"]["MapType-Output"];
+            logical_type: ("FIXED_BINARY_32" | "UTF8_STRING" | "INT32" | "INT64" | "DATE32" | "TIMESTAMP_UTC_US" | "BOOLEAN" | "JSON_DOCUMENT") | components["schemas"]["DecimalType"] | components["schemas"]["ArrayType-Output"] | components["schemas"]["MapType-Output"] | components["schemas"]["StructType-Output"];
             /** Mapped Concept Uris */
             mapped_concept_uris?: string[];
             /** Mapped Enum Uris */
@@ -3031,6 +3271,10 @@ export interface components {
             choices?: components["schemas"]["CandidateMapping"][];
             /** Column Name */
             column_name: string;
+            /** Conformal Quantile Used */
+            conformal_quantile_used?: number | null;
+            /** Conformal Set Ids */
+            conformal_set_ids?: string[];
             /**
              * Execution Mode Used
              * @enum {string}
@@ -3045,6 +3289,11 @@ export interface components {
             no_match_detail?: string | null;
             /** No Match Probability */
             no_match_probability: number;
+            /**
+             * Null In Conformal Set
+             * @default false
+             */
+            null_in_conformal_set: boolean;
             /** Review Reason */
             review_reason?: ("competing_candidates" | "wide_confidence_interval" | "elevated_null_probability" | "unverified_masked_values" | "close_match_nuance") | null;
             /** Selection Rule Applied */
@@ -3072,7 +3321,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "amount_currency" | "effective_interval" | "composite_key" | "alternative_keys";
+            kind: "amount_currency" | "quantity_uom" | "effective_interval" | "composite_key" | "alternative_keys";
         };
         /**
          * ColumnProfile
@@ -3215,6 +3464,70 @@ export interface components {
             target_ref?: string | null;
         };
         /**
+         * CompetencyQuestionSpec
+         * @description Formal business competency question governing CQ2Onto coverage and CQ2SQL proving.
+         */
+        CompetencyQuestionSpec: {
+            /**
+             * Aggregation Grain Uris
+             * @description Concept URIs defining GROUP BY grain when agg_fn != 'NONE'.
+             */
+            aggregation_grain_uris?: string[];
+            /**
+             * Anchor Concept Uri
+             * @description Primary anchor CanonicalBusinessConcept URI.
+             */
+            anchor_concept_uri: string;
+            /**
+             * As Of Timestamp
+             * @description Optional ISO-8601 UTC snapshot timestamp for AS_OF_PIT/BITEMPORAL_AS_AT.
+             */
+            as_of_timestamp?: string | null;
+            /**
+             * Cq Id
+             * @description Unique competency question identifier (CQ-*).
+             */
+            cq_id: string;
+            /**
+             * Filter Predicates
+             * @description Optional typed PredicateNode filter AST over concept attributes.
+             */
+            filter_predicates?: (components["schemas"]["PredicateBranch"] | components["schemas"]["PredicateLeaf"]) | null;
+            /**
+             * Question Text
+             * @description Natural-language business competency question.
+             */
+            question_text: string;
+            /**
+             * Rationale
+             * @description Business or regulatory rationale for answering this competency question.
+             * @default
+             */
+            rationale: string;
+            /**
+             * Required Attributes
+             * @description Concept or relationship attributes projected or aggregated by this question.
+             */
+            required_attributes?: components["schemas"]["CqRequiredAttributeRef"][];
+            /**
+             * Required Concept Uris
+             * @description Required CanonicalBusinessConcept URIs (anchor auto-included).
+             */
+            required_concept_uris?: string[];
+            /**
+             * Required Relationship Uris
+             * @description Explicit OntologyRelationship URIs traversed for path disambiguation.
+             */
+            required_relationship_uris?: string[];
+            /**
+             * Temporal Mode
+             * @description Temporal semantics required to answer this question.
+             * @default CURRENT
+             * @enum {string}
+             */
+            temporal_mode: "CURRENT" | "AS_OF_PIT" | "BITEMPORAL_AS_AT" | "INTERVAL_HISTORY";
+        };
+        /**
          * ConceptAttrSpec
          * @description Flattened attribute specification on an ontology concept detail response.
          */
@@ -3282,7 +3595,7 @@ export interface components {
              * Logical Type
              * @description Portable physical-neutral logical type.
              */
-            logical_type: ("FIXED_BINARY_32" | "UTF8_STRING" | "INT32" | "INT64" | "DATE32" | "TIMESTAMP_UTC_US" | "BOOLEAN" | "JSON_DOCUMENT") | components["schemas"]["DecimalType"] | components["schemas"]["ArrayType-Input"] | components["schemas"]["MapType-Input"];
+            logical_type: ("FIXED_BINARY_32" | "UTF8_STRING" | "INT32" | "INT64" | "DATE32" | "TIMESTAMP_UTC_US" | "BOOLEAN" | "JSON_DOCUMENT") | components["schemas"]["DecimalType"] | components["schemas"]["ArrayType-Input"] | components["schemas"]["MapType-Input"] | components["schemas"]["StructType-Input"];
             /**
              * Name
              * @description Canonical attribute name.
@@ -3318,6 +3631,11 @@ export interface components {
              * @description Domain synonyms for the column.
              */
             synonyms?: string[];
+            /**
+             * Temporal Role
+             * @description Optional business or technical temporal role classification.
+             */
+            temporal_role?: ("bitemporal_effective" | "valid_at" | "valid_from" | "valid_to" | "event_timestamp" | "technical_audit") | null;
         };
         /**
          * ConceptAttribute
@@ -3348,7 +3666,7 @@ export interface components {
              * Logical Type
              * @description Portable physical-neutral logical type.
              */
-            logical_type: ("FIXED_BINARY_32" | "UTF8_STRING" | "INT32" | "INT64" | "DATE32" | "TIMESTAMP_UTC_US" | "BOOLEAN" | "JSON_DOCUMENT") | components["schemas"]["DecimalType"] | components["schemas"]["ArrayType-Output"] | components["schemas"]["MapType-Output"];
+            logical_type: ("FIXED_BINARY_32" | "UTF8_STRING" | "INT32" | "INT64" | "DATE32" | "TIMESTAMP_UTC_US" | "BOOLEAN" | "JSON_DOCUMENT") | components["schemas"]["DecimalType"] | components["schemas"]["ArrayType-Output"] | components["schemas"]["MapType-Output"] | components["schemas"]["StructType-Output"];
             /**
              * Name
              * @description Canonical attribute name.
@@ -3384,14 +3702,27 @@ export interface components {
              * @description Domain synonyms for the column.
              */
             synonyms?: string[];
+            /**
+             * Temporal Role
+             * @description Optional business or technical temporal role classification.
+             */
+            temporal_role?: ("bitemporal_effective" | "valid_at" | "valid_from" | "valid_to" | "event_timestamp" | "technical_audit") | null;
         };
         /**
          * ConceptMemorySpec
-         * @description User-pinned or muted term preference stored in revisions.
+         * @description User-pinned or muted term preference and optional online calibration observation.
          */
         ConceptMemorySpec: {
+            /** Calibration Buffer Scores */
+            calibration_buffer_scores?: number[];
+            /** Calibration Domain Key */
+            calibration_domain_key?: string | null;
             /** Concept Uri */
             concept_uri?: string | null;
+            /** Observed Nonconformity Score */
+            observed_nonconformity_score?: number | null;
+            /** Predicted Probability At Label */
+            predicted_probability_at_label?: number | null;
             /**
              * State
              * @enum {string}
@@ -3405,8 +3736,14 @@ export interface components {
          * @description Update term pin/mute state in ConceptMemory.
          */
         ConceptMemoryUpdate: {
+            /** Calibration Domain Key */
+            calibration_domain_key?: string | null;
             /** Concept Uri */
             concept_uri?: string | null;
+            /** Observed Nonconformity Score */
+            observed_nonconformity_score?: number | null;
+            /** Predicted Probability At Label */
+            predicted_probability_at_label?: number | null;
             /**
              * State
              * @enum {string}
@@ -3583,7 +3920,7 @@ export interface components {
              * @description Deterministic contradiction check ID.
              * @enum {string}
              */
-            check_id: "ENUM_DOMAIN_MISMATCH" | "BK_UNIQUENESS_OR_LOCK" | "POPULATED_COL_DEPRECATION" | "KEYLESS_VALUE_OBJECT_SPLIT" | "PII_DISMISSAL";
+            check_id: "ENUM_DOMAIN_MISMATCH" | "BK_UNIQUENESS_OR_LOCK" | "POPULATED_COL_DEPRECATION" | "KEYLESS_VALUE_OBJECT_SPLIT" | "PII_DISMISSAL" | "RELATIONSHIP_CONTAINMENT_MISMATCH";
             /** @description Optional verified document citation backing the prose claim. */
             citation?: components["schemas"]["DocumentCitationRef"] | null;
             /**
@@ -3617,6 +3954,29 @@ export interface components {
              * @description Profiled table identifier involved.
              */
             table_id: string;
+        };
+        /**
+         * CqRequiredAttributeRef
+         * @description Attribute reference required to project or aggregate a CompetencyQuestionSpec.
+         */
+        CqRequiredAttributeRef: {
+            /**
+             * Agg Fn
+             * @description Optional SQL aggregation function applied in CQ2SQL.
+             * @default NONE
+             * @enum {string}
+             */
+            agg_fn: "NONE" | "COUNT" | "COUNT_DISTINCT" | "SUM" | "AVG" | "MIN" | "MAX";
+            /**
+             * Attribute Name
+             * @description Required canonical attribute name on the concept or relationship.
+             */
+            attribute_name: string;
+            /**
+             * Concept Uri
+             * @description Owning concept URI (or OntologyRelationship URI for link_attributes).
+             */
+            concept_uri: string;
         };
         /**
          * DecimalType
@@ -3936,7 +4296,7 @@ export interface components {
         };
         /**
          * DraftBridgeSpec
-         * @description Draft Zone Z3 multi-hop Bridge specification.
+         * @description Draft Zone Z3 multi-hop or bounded recursive hal_* Bridge specification.
          */
         DraftBridgeSpec: {
             /**
@@ -3948,12 +4308,45 @@ export interface components {
              * Hops
              * @description Ordered sequence of connected Link hops.
              */
-            hops: components["schemas"]["BridgeHopSpec"][];
+            hops?: components["schemas"]["BridgeHopSpec"][];
+            /**
+             * Max Recursion Depth
+             * @description Bounded maximum recursion depth (1..32) when recursive_hal_link is set.
+             */
+            max_recursion_depth?: number | null;
+            /**
+             * Recursive Hal Link
+             * @description Optional hierarchical hal_* Link name for bounded recursive BOM traversal.
+             */
+            recursive_hal_link?: string | null;
             /**
              * Root Hub
              * @description Anchor Hub name from which bridge hops originate.
              */
             root_hub: string;
+        };
+        /**
+         * DraftBusinessRuleSatSpec
+         * @description Pre-L1 Draft specification for a Zone-3 Business Vault rule Satellite (bv_sat_*).
+         */
+        DraftBusinessRuleSatSpec: {
+            /** Computed Fields */
+            computed_fields: components["schemas"]["BusinessComputedFieldSpec"][];
+            /** Filter Predicate */
+            filter_predicate?: (components["schemas"]["PredicateBranch"] | components["schemas"]["PredicateLeaf"]) | null;
+            /** Inputs */
+            inputs: components["schemas"]["BusinessSatInputSpec"][];
+            /** Parent Name */
+            parent_name: string;
+            /**
+             * Rationale
+             * @default
+             */
+            rationale: string;
+            /** Rule Id */
+            rule_id: string;
+            /** Sat Name */
+            sat_name: string;
         };
         /**
          * DraftField
@@ -3974,7 +4367,7 @@ export interface components {
              * Logical Type
              * @description Portable physical-neutral logical type.
              */
-            logical_type: ("FIXED_BINARY_32" | "UTF8_STRING" | "INT32" | "INT64" | "DATE32" | "TIMESTAMP_UTC_US" | "BOOLEAN" | "JSON_DOCUMENT") | components["schemas"]["DecimalType"] | components["schemas"]["ArrayType-Output"] | components["schemas"]["MapType-Output"];
+            logical_type: ("FIXED_BINARY_32" | "UTF8_STRING" | "INT32" | "INT64" | "DATE32" | "TIMESTAMP_UTC_US" | "BOOLEAN" | "JSON_DOCUMENT") | components["schemas"]["DecimalType"] | components["schemas"]["ArrayType-Output"] | components["schemas"]["MapType-Output"] | components["schemas"]["StructType-Output"];
             /**
              * Name
              * @description Logical column name.
@@ -4001,6 +4394,11 @@ export interface components {
              * @description Contributing business key parts across sources.
              */
             business_keys?: components["schemas"]["BusinessKeyPart"][];
+            /**
+             * Concept Uri
+             * @description Optional explicit GraphAOntology concept URI realized by this Hub.
+             */
+            concept_uri?: string | null;
             /**
              * Hub Name
              * @description Zone Z2 Hub table name (hub_*).
@@ -4066,10 +4464,43 @@ export interface components {
              */
             participants: components["schemas"]["LinkParticipantSpec"][];
             /**
+             * Relationship Uri
+             * @description Optional explicit GraphAOntology relationship URI realized by this Link.
+             */
+            relationship_uri?: string | null;
+            /**
              * Source Bindings
              * @description Source table lineage bindings feeding this Link.
              */
             source_bindings?: components["schemas"]["DraftSourceBinding"][];
+        };
+        /**
+         * DraftPitSpec
+         * @description Explicit Draft Zone-3 Hub-PIT or Link-PIT specification.
+         */
+        DraftPitSpec: {
+            /**
+             * Pit Name
+             * @description Zone Z3 PIT table name (pit_*).
+             */
+            pit_name: string;
+            /**
+             * Root Entity
+             * @description Root Hub or Link entity name.
+             */
+            root_entity: string;
+            /**
+             * Root Entity Kind
+             * @description Whether root_entity is a HUB or LINK.
+             * @default HUB
+             * @enum {string}
+             */
+            root_entity_kind: "HUB" | "LINK";
+            /**
+             * Target Satellites
+             * @description Target non-MAS Satellites tracked in this PIT.
+             */
+            target_satellites?: string[];
         };
         /**
          * DraftSatelliteSpec
@@ -4165,6 +4596,32 @@ export interface components {
             table_id: string;
         };
         /**
+         * DraftStagingSpec
+         * @description Draft Zone-1 staging UNNEST and structured extraction declarations for a table.
+         */
+        DraftStagingSpec: {
+            /**
+             * Lateral Unnests
+             * @description Ordered Zone-1 LATERAL UNNEST specifications.
+             */
+            lateral_unnests?: components["schemas"]["LateralUnnestSpec"][];
+            /**
+             * Source Id
+             * @description Source system identifier.
+             */
+            source_id: string;
+            /**
+             * Structured Extracts
+             * @description Ordered Zone-1 JSON-Path and Struct field extractions.
+             */
+            structured_extracts?: components["schemas"]["StructuredExtractSpec"][];
+            /**
+             * Table Id
+             * @description Source table identifier.
+             */
+            table_id: string;
+        };
+        /**
          * DraftVaultIR
          * @description Pre-L1/L2 Draft Vault IR authored by Step 6 agent runs.
          */
@@ -4174,6 +4631,11 @@ export interface components {
              * @description Post-merge Zone Z3 multi-hop Bridge declarations.
              */
             bridges?: components["schemas"]["DraftBridgeSpec"][];
+            /**
+             * Business Rule Sats
+             * @description Zone Z3 expressive Business Vault Satellite specifications (bv_sat_*).
+             */
+            business_rule_sats?: components["schemas"]["DraftBusinessRuleSatSpec"][];
             /**
              * Column Triage
              * @description 100% source column triage ledger.
@@ -4212,6 +4674,11 @@ export interface components {
              */
             pending_clarifications?: components["schemas"]["ClarificationQuestion"][];
             /**
+             * Pits
+             * @description Explicit Zone Z3 Hub-PIT and Link-PIT specifications.
+             */
+            pits?: components["schemas"]["DraftPitSpec"][];
+            /**
              * Project Id
              * @description Project identifier.
              */
@@ -4221,6 +4688,11 @@ export interface components {
              * @description Draft Satellite specifications.
              */
             satellites?: components["schemas"]["DraftSatelliteSpec"][];
+            /**
+             * Staging Specs
+             * @description Zone-1 LATERAL UNNEST and structured extraction declarations.
+             */
+            staging_specs?: components["schemas"]["DraftStagingSpec"][];
             /**
              * Wave Number
              * @description Incremental modeling wave number.
@@ -4250,49 +4722,49 @@ export interface components {
         EnrichmentRetrievalMetrics: {
             /**
              * Abbreviations Mined Count
-             * @description Unique corpus abbreviation pairs mined during indexing.
+             * @description Abbreviation pairs mined.
              * @default 0
              */
             abbreviations_mined_count: number;
             /**
              * Blocks Dropped Pii
-             * @description Blocks dropped due to PII/redacted-placeholder overlap.
+             * @description Blocks dropped for PII overlap.
              * @default 0
              */
             blocks_dropped_pii: number;
             /**
              * Blocks Returned
-             * @description Blocks returned after capping.
+             * @description Blocks returned.
              * @default 0
              */
             blocks_returned: number;
             /**
              * Blocks Scanned
-             * @description Document blocks evaluated.
+             * @description Blocks evaluated.
              * @default 0
              */
             blocks_scanned: number;
             /**
              * Blocks Shrunk Pii
-             * @description Blocks segmented cleanly around PII/attribution spans without full drop.
+             * @description Blocks segmented around PII/attribution spans.
              * @default 0
              */
             blocks_shrunk_pii: number;
             /**
              * Blocks Stripped Boilerplate
-             * @description Repeating PDF header/footer/page-number blocks suppressed during indexing.
+             * @description Boilerplate blocks stripped.
              * @default 0
              */
             blocks_stripped_boilerplate: number;
             /**
              * Blocks Trimmed Budget
-             * @description Blocks omitted after priority-tiered packet budget trimming.
+             * @description Blocks omitted after budget trimming.
              * @default 0
              */
             blocks_trimmed_budget: number;
             /**
              * Control Chars Scrubbed
-             * @description Benign zero-width or control characters stripped during egress sanitization.
+             * @description Control characters stripped during sanitization.
              * @default 0
              */
             control_chars_scrubbed: number;
@@ -4304,25 +4776,25 @@ export interface components {
             docs_indexed: number;
             /**
              * Ocr Pages Approved Missing Receipt
-             * @description Approved scan pages missing an OCR receipt artifact.
+             * @description Approved pages missing OCR receipt.
              * @default 0
              */
             ocr_pages_approved_missing_receipt: number;
             /**
              * Ocr Pages Hydrated
-             * @description Approved OCR pages hydrated onto document blocks.
+             * @description Approved OCR pages hydrated.
              * @default 0
              */
             ocr_pages_hydrated: number;
             /**
              * Pages Skipped Unapproved Scan
-             * @description Scanned pages excluded because they were not in approved_scan_pages.
+             * @description Unapproved scanned pages skipped.
              * @default 0
              */
             pages_skipped_unapproved_scan: number;
             /**
              * Windows Synthesized
-             * @description Topical windows synthesized for heading-less document blocks.
+             * @description Topical windows synthesized.
              * @default 0
              */
             windows_synthesized: number;
@@ -4428,6 +4900,14 @@ export interface components {
             locked_hub_bks?: {
                 [key: string]: string[];
             };
+            /** Locked Hub Specs */
+            locked_hub_specs?: {
+                [key: string]: components["schemas"]["LockedHubGrainSpec"];
+            };
+            /** Locked Link Specs */
+            locked_link_specs?: {
+                [key: string]: components["schemas"]["LockedLinkGrainSpec"];
+            };
             /** Locked Links */
             locked_links?: {
                 [key: string]: string[];
@@ -4435,6 +4915,16 @@ export interface components {
             /** Locked Sat Hash Diffs */
             locked_sat_hash_diffs?: {
                 [key: string]: string[];
+            };
+            /** Locked Sat Specs */
+            locked_sat_specs?: {
+                [key: string]: components["schemas"]["LockedSatelliteSpec"];
+            };
+            /** Locked Source Column Types */
+            locked_source_column_types?: {
+                [key: string]: {
+                    [key: string]: ("FIXED_BINARY_32" | "UTF8_STRING" | "INT32" | "INT64" | "DATE32" | "TIMESTAMP_UTC_US" | "BOOLEAN" | "JSON_DOCUMENT") | components["schemas"]["DecimalType"] | components["schemas"]["ArrayType-Output"] | components["schemas"]["MapType-Output"] | components["schemas"]["StructType-Output"];
+                };
             };
             /** Locked Source Columns */
             locked_source_columns?: {
@@ -4857,6 +5347,8 @@ export interface components {
             allowed_values?: string[];
             /** Definition */
             definition: string;
+            /** Disjoint With */
+            disjoint_with?: string[];
             /** Domain Entity */
             domain_entity?: string | null;
             /** Expected Type */
@@ -4865,12 +5357,16 @@ export interface components {
             identifier_scope?: ("global_standard" | "enterprise_sor" | "local_source") | null;
             /** Identifies */
             identifies?: string | null;
+            /** Inverse Of */
+            inverse_of?: string | null;
             /** Kind */
             kind?: ("entity" | "party_role" | "event" | "agreement" | "identifier" | "attribute" | "code" | "temporal" | "quantity_measure" | "relationship") | null;
             /** Label */
             label: string;
             /** Parent */
             parent?: string | null;
+            /** Parents */
+            parents?: string[];
             /** Pattern */
             pattern?: string | null;
             /** Pii Category Hint */
@@ -4881,6 +5377,8 @@ export interface components {
             role?: string | null;
             /** Target Entity */
             target_entity?: string | null;
+            /** Validator Id */
+            validator_id?: string | null;
         };
         /**
          * GraphAOntology
@@ -4892,6 +5390,11 @@ export interface components {
              * @description Human-confirmed source column exclusions recorded in Stage 2.
              */
             column_exclusions?: components["schemas"]["ColumnExclusionSpec"][];
+            /**
+             * Competency Questions
+             * @description Formal Stage-2 competency questions verified by CQ2Onto (ONT-AP-006) and CQ2SQL.
+             */
+            competency_questions?: components["schemas"]["CompetencyQuestionSpec"][];
             /**
              * Concepts
              * @description Canonical Business Concepts in the domain.
@@ -4928,6 +5431,8 @@ export interface components {
              * @default 0.9
              */
             ci_level: number;
+            /** Conformal Alpha */
+            conformal_alpha?: number | null;
             /**
              * Cumulative Mass Target
              * @default 0.9
@@ -4943,6 +5448,10 @@ export interface components {
              * @default true
              */
             enable_table_context: boolean;
+            /** Matched Min Lower Bound */
+            matched_min_lower_bound?: number | null;
+            /** Matched Min Top1 Probability */
+            matched_min_top1_probability?: number | null;
             /**
              * Max Choices
              * @default 3
@@ -4961,6 +5470,11 @@ export interface components {
             no_match_threshold: number;
             /** Skip Reason */
             skip_reason?: string | null;
+            /**
+             * Use Conformal Sets
+             * @default false
+             */
+            use_conformal_sets: boolean;
         };
         /**
          * GroundingRequest
@@ -5344,6 +5858,8 @@ export interface components {
             policy?: components["schemas"]["GroundingPolicy"] | null;
             /** Project Id */
             project_id?: string | null;
+            /** Reference Pack */
+            reference_pack?: string | null;
             request?: components["schemas"]["GroundingRequest"] | null;
         };
         /**
@@ -5358,7 +5874,7 @@ export interface components {
             /** Is Pii */
             is_pii: boolean;
             /** Logical Type */
-            logical_type: ("FIXED_BINARY_32" | "UTF8_STRING" | "INT32" | "INT64" | "DATE32" | "TIMESTAMP_UTC_US" | "BOOLEAN" | "JSON_DOCUMENT") | components["schemas"]["DecimalType"] | components["schemas"]["ArrayType-Output"] | components["schemas"]["MapType-Output"];
+            logical_type: ("FIXED_BINARY_32" | "UTF8_STRING" | "INT32" | "INT64" | "DATE32" | "TIMESTAMP_UTC_US" | "BOOLEAN" | "JSON_DOCUMENT") | components["schemas"]["DecimalType"] | components["schemas"]["ArrayType-Output"] | components["schemas"]["MapType-Output"] | components["schemas"]["StructType-Output"];
             /** Name */
             name: string;
             /** Nullable */
@@ -5393,9 +5909,9 @@ export interface components {
          */
         InferredValueProfile: {
             /** Declared Logical Type */
-            declared_logical_type: ("FIXED_BINARY_32" | "UTF8_STRING" | "INT32" | "INT64" | "DATE32" | "TIMESTAMP_UTC_US" | "BOOLEAN" | "JSON_DOCUMENT") | components["schemas"]["DecimalType"] | components["schemas"]["ArrayType-Output"] | components["schemas"]["MapType-Output"];
+            declared_logical_type: ("FIXED_BINARY_32" | "UTF8_STRING" | "INT32" | "INT64" | "DATE32" | "TIMESTAMP_UTC_US" | "BOOLEAN" | "JSON_DOCUMENT") | components["schemas"]["DecimalType"] | components["schemas"]["ArrayType-Output"] | components["schemas"]["MapType-Output"] | components["schemas"]["StructType-Output"];
             /** Inferred Logical Type */
-            inferred_logical_type: ("FIXED_BINARY_32" | "UTF8_STRING" | "INT32" | "INT64" | "DATE32" | "TIMESTAMP_UTC_US" | "BOOLEAN" | "JSON_DOCUMENT") | components["schemas"]["DecimalType"] | components["schemas"]["ArrayType-Output"] | components["schemas"]["MapType-Output"] | "unknown";
+            inferred_logical_type: ("FIXED_BINARY_32" | "UTF8_STRING" | "INT32" | "INT64" | "DATE32" | "TIMESTAMP_UTC_US" | "BOOLEAN" | "JSON_DOCUMENT") | components["schemas"]["DecimalType"] | components["schemas"]["ArrayType-Output"] | components["schemas"]["MapType-Output"] | components["schemas"]["StructType-Output"] | "unknown";
             /** Masked Count */
             masked_count: number;
             /** Non Null Count */
@@ -5434,6 +5950,39 @@ export interface components {
              * @enum {string}
              */
             tier: "TIER_1_GLOBAL_STANDARD" | "TIER_2_ENTERPRISE_SOR" | "TIER_3_LOCAL_SCOPED";
+        };
+        /**
+         * LateralUnnestSpec
+         * @description Declarative SQL-injection-free Zone-1 LATERAL UNNEST/JSON array flattening spec.
+         */
+        LateralUnnestSpec: {
+            /**
+             * Json Array Path
+             * @description Optional safe JSON key path segments locating the array to unnest.
+             * @default []
+             */
+            json_array_path: string[];
+            /**
+             * Ordinality Col
+             * @description Optional 1-based ordinality output column name.
+             */
+            ordinality_col?: string | null;
+            /**
+             * Outer
+             * @description True for LEFT/OUTER LATERAL preservation of empty/NULL arrays.
+             * @default false
+             */
+            outer: boolean;
+            /**
+             * Source Col
+             * @description In-scope Z0 or earlier Z1 column identifier to unnest.
+             */
+            source_col: string;
+            /**
+             * Unnest Alias
+             * @description Identifier alias bound to each unnested element (never 'src' or '_b').
+             */
+            unnest_alias: string;
         };
         /**
          * LeaseRecord
@@ -5652,6 +6201,21 @@ export interface components {
             unknown_predicate?: (components["schemas"]["PredicateBranch"] | components["schemas"]["PredicateLeaf"]) | null;
         };
         /**
+         * LiteralExpr
+         * @description Typed scalar literal expression inside a BusinessExprNode AST.
+         */
+        LiteralExpr: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            expr_kind: "LITERAL";
+            /** Logical Type */
+            logical_type?: ("FIXED_BINARY_32" | "UTF8_STRING" | "INT32" | "INT64" | "DATE32" | "TIMESTAMP_UTC_US" | "BOOLEAN" | "JSON_DOCUMENT") | components["schemas"]["DecimalType"] | components["schemas"]["ArrayType-Output"] | components["schemas"]["MapType-Output"] | components["schemas"]["StructType-Output"] | null;
+            /** Value */
+            value?: string | number | boolean | null;
+        };
+        /**
          * LoadSemanticsSpec
          * @description Storage-neutral ingestion filter and intra-batch deduplication specification.
          */
@@ -5666,12 +6230,143 @@ export interface components {
             source_table_id: string;
         };
         /**
+         * LockedHubGrainSpec
+         * @description Sealed physical and per-binding Business Key grain, KeyTier, BKCC, and type contract.
+         */
+        LockedHubGrainSpec: {
+            /** Binding Bk Tuples */
+            binding_bk_tuples?: {
+                [key: string]: string[];
+            };
+            /** Binding Key Tiers */
+            binding_key_tiers?: {
+                [key: string]: "TIER_1_GLOBAL_STANDARD" | "TIER_2_ENTERPRISE_SOR" | "TIER_3_LOCAL_SCOPED";
+            };
+            /** Bk Types */
+            bk_types?: {
+                [key: string]: ("FIXED_BINARY_32" | "UTF8_STRING" | "INT32" | "INT64" | "DATE32" | "TIMESTAMP_UTC_US" | "BOOLEAN" | "JSON_DOCUMENT") | components["schemas"]["DecimalType"] | components["schemas"]["ArrayType-Output"] | components["schemas"]["MapType-Output"] | components["schemas"]["StructType-Output"];
+            };
+            /** Bkcc Cols */
+            bkcc_cols?: {
+                [key: string]: string | null;
+            };
+            /** Bkcc Literals */
+            bkcc_literals?: {
+                [key: string]: string | null;
+            };
+            /**
+             * Canonical Bk Tuple
+             * @default []
+             */
+            canonical_bk_tuple: string[];
+            /**
+             * Key Tier
+             * @enum {string}
+             */
+            key_tier: "TIER_1_GLOBAL_STANDARD" | "TIER_2_ENTERPRISE_SOR" | "TIER_3_LOCAL_SCOPED";
+        };
+        /**
+         * LockedLinkGrainSpec
+         * @description Sealed Link kind, ordered role participants, degenerate keys, and driving Hub.
+         */
+        LockedLinkGrainSpec: {
+            /**
+             * Degenerate Keys
+             * @default []
+             */
+            degenerate_keys: string[];
+            /** Driving Hub */
+            driving_hub?: string | null;
+            /**
+             * Link Kind
+             * @enum {string}
+             */
+            link_kind: "STANDARD" | "TRANSACTIONAL" | "SAME_AS" | "HIERARCHICAL" | "UNSTRUCTURED_EXTRACTION_LINK";
+            /**
+             * Participants
+             * @default []
+             */
+            participants: components["schemas"]["LockedLinkParticipantSpec"][];
+        };
+        /**
+         * LockedLinkParticipantSpec
+         * @description Ordered Hub role participant contract inside a sealed Link (preserving self-links).
+         */
+        LockedLinkParticipantSpec: {
+            /** Bkcc Col */
+            bkcc_col?: string | null;
+            /** Bkcc Literal */
+            bkcc_literal?: string | null;
+            /** Fk Col Name */
+            fk_col_name: string;
+            /** Hub Name */
+            hub_name: string;
+            /** Is Nullable */
+            is_nullable?: boolean | null;
+            /** Key Tier */
+            key_tier?: ("TIER_1_GLOBAL_STANDARD" | "TIER_2_ENTERPRISE_SOR" | "TIER_3_LOCAL_SCOPED") | null;
+            /** Role Name */
+            role_name: string;
+            /**
+             * Source Col Names
+             * @default []
+             */
+            source_col_names: string[];
+        };
+        /**
+         * LockedSatelliteSpec
+         * @description Sealed Satellite structural, temporal, hash-diff, and attribute type/nullability lock.
+         */
+        LockedSatelliteSpec: {
+            /** Applied Dts Col */
+            applied_dts_col?: string | null;
+            /** Attr Nullability */
+            attr_nullability?: {
+                [key: string]: boolean;
+            };
+            /** Attr Types */
+            attr_types?: {
+                [key: string]: ("FIXED_BINARY_32" | "UTF8_STRING" | "INT32" | "INT64" | "DATE32" | "TIMESTAMP_UTC_US" | "BOOLEAN" | "JSON_DOCUMENT") | components["schemas"]["DecimalType"] | components["schemas"]["ArrayType-Output"] | components["schemas"]["MapType-Output"] | components["schemas"]["StructType-Output"];
+            };
+            /**
+             * Child Dependent Keys
+             * @default []
+             */
+            child_dependent_keys: string[];
+            /** Companion Epoch */
+            companion_epoch?: number | null;
+            /**
+             * Driving Keys
+             * @default []
+             */
+            driving_keys: string[];
+            /** Extends Sat Name */
+            extends_sat_name?: string | null;
+            /**
+             * Hash Diff Cols
+             * @default []
+             */
+            hash_diff_cols: string[];
+            /**
+             * Is Bitemporal
+             * @default false
+             */
+            is_bitemporal: boolean;
+            /** Parent Name */
+            parent_name: string;
+            /**
+             * Sat Kind
+             * @enum {string}
+             */
+            sat_kind: "STANDARD" | "MAS" | "ESAT" | "PII" | "AI_PROVENANCE_SATELLITE" | "EXT";
+        };
+        /**
          * MapType
          * @description Key-value map logical type.
          */
         "MapType-Input": {
             /** Key Type */
-            key_type: ("FIXED_BINARY_32" | "UTF8_STRING" | "INT32" | "INT64" | "DATE32" | "TIMESTAMP_UTC_US" | "BOOLEAN" | "JSON_DOCUMENT") | components["schemas"]["DecimalType"] | components["schemas"]["ArrayType-Input"] | components["schemas"]["MapType-Input"];
+            key_type: ("FIXED_BINARY_32" | "UTF8_STRING" | "INT32" | "INT64" | "DATE32" | "TIMESTAMP_UTC_US" | "BOOLEAN" | "JSON_DOCUMENT") | components["schemas"]["DecimalType"] | components["schemas"]["ArrayType-Input"] | components["schemas"]["MapType-Input"] | components["schemas"]["StructType-Input"];
             /**
              * Kind
              * @default MAP
@@ -5679,7 +6374,7 @@ export interface components {
              */
             kind: "MAP";
             /** Value Type */
-            value_type: ("FIXED_BINARY_32" | "UTF8_STRING" | "INT32" | "INT64" | "DATE32" | "TIMESTAMP_UTC_US" | "BOOLEAN" | "JSON_DOCUMENT") | components["schemas"]["DecimalType"] | components["schemas"]["ArrayType-Input"] | components["schemas"]["MapType-Input"];
+            value_type: ("FIXED_BINARY_32" | "UTF8_STRING" | "INT32" | "INT64" | "DATE32" | "TIMESTAMP_UTC_US" | "BOOLEAN" | "JSON_DOCUMENT") | components["schemas"]["DecimalType"] | components["schemas"]["ArrayType-Input"] | components["schemas"]["MapType-Input"] | components["schemas"]["StructType-Input"];
         };
         /**
          * MapType
@@ -5687,7 +6382,7 @@ export interface components {
          */
         "MapType-Output": {
             /** Key Type */
-            key_type: ("FIXED_BINARY_32" | "UTF8_STRING" | "INT32" | "INT64" | "DATE32" | "TIMESTAMP_UTC_US" | "BOOLEAN" | "JSON_DOCUMENT") | components["schemas"]["DecimalType"] | components["schemas"]["ArrayType-Output"] | components["schemas"]["MapType-Output"];
+            key_type: ("FIXED_BINARY_32" | "UTF8_STRING" | "INT32" | "INT64" | "DATE32" | "TIMESTAMP_UTC_US" | "BOOLEAN" | "JSON_DOCUMENT") | components["schemas"]["DecimalType"] | components["schemas"]["ArrayType-Output"] | components["schemas"]["MapType-Output"] | components["schemas"]["StructType-Output"];
             /**
              * Kind
              * @default MAP
@@ -5695,7 +6390,7 @@ export interface components {
              */
             kind: "MAP";
             /** Value Type */
-            value_type: ("FIXED_BINARY_32" | "UTF8_STRING" | "INT32" | "INT64" | "DATE32" | "TIMESTAMP_UTC_US" | "BOOLEAN" | "JSON_DOCUMENT") | components["schemas"]["DecimalType"] | components["schemas"]["ArrayType-Output"] | components["schemas"]["MapType-Output"];
+            value_type: ("FIXED_BINARY_32" | "UTF8_STRING" | "INT32" | "INT64" | "DATE32" | "TIMESTAMP_UTC_US" | "BOOLEAN" | "JSON_DOCUMENT") | components["schemas"]["DecimalType"] | components["schemas"]["ArrayType-Output"] | components["schemas"]["MapType-Output"] | components["schemas"]["StructType-Output"];
         };
         /**
          * MartViewSpec
@@ -5840,6 +6535,13 @@ export interface components {
              * @enum {string}
              */
             clarify_mode: "auto" | "ask_on_ambiguity";
+            /**
+             * Cross Provider Critics
+             * @description Pair V7/V8 critics with an orthogonal model family when available.
+             * @default auto
+             * @enum {string}
+             */
+            cross_provider_critics: "auto" | "required" | "disabled";
             /**
              * Disabled V6B Blocks
              * @description Valid V6b rule IDs downgraded from blocking under non-strict policies.
@@ -6328,6 +7030,12 @@ export interface components {
              */
             grain_semantics: string;
             /**
+             * Is Planned Deferral
+             * @description True when relationship realization in Vault IR is intentionally deferred to a future wave.
+             * @default false
+             */
+            is_planned_deferral: boolean;
+            /**
              * Link Attributes
              * @description Optional junction/transactional link payload attributes.
              */
@@ -6434,6 +7142,12 @@ export interface components {
              * @description Unit-of-Work grain definition for the relationship.
              */
             grain_semantics: string;
+            /**
+             * Is Planned Deferral
+             * @description True when relationship realization in Vault IR is intentionally deferred to a future wave.
+             * @default false
+             */
+            is_planned_deferral: boolean;
             /**
              * Link Attributes
              * @description Optional junction/transactional link payload attributes.
@@ -6738,6 +7452,8 @@ export interface components {
             grain_cols: string[];
             /** Hops */
             hops?: components["schemas"]["BridgeHopSpec"][];
+            /** Max Recursion Depth */
+            max_recursion_depth?: number | null;
             /**
              * Object Kind
              * @enum {string}
@@ -6745,6 +7461,14 @@ export interface components {
             object_kind: "PIT" | "BRIDGE";
             /** Object Name */
             object_name: string;
+            /** Recursive Hal Link */
+            recursive_hal_link?: string | null;
+            /**
+             * Root Entity Kind
+             * @default HUB
+             * @enum {string}
+             */
+            root_entity_kind: "HUB" | "LINK";
             /** Root Hub */
             root_hub: string;
             /** Target Satellites Or Links */
@@ -6784,6 +7508,11 @@ export interface components {
              */
             edge_scope?: ("intra_source" | "cross_source") | null;
             /**
+             * Inferred Cardinality
+             * @description Empirical FK-to-target cardinality inferred over non-sentinel rows.
+             */
+            inferred_cardinality?: ("ONE_TO_ONE" | "MANY_TO_ONE" | "ONE_TO_MANY" | "MANY_TO_MANY") | null;
+            /**
              * Left Col
              * @description Candidate FK column name.
              */
@@ -6808,6 +7537,12 @@ export interface components {
              * @description Table ID of the candidate FK column.
              */
             left_table_id: string;
+            /**
+             * Orphan Ratio
+             * @description Fraction of distinct non-sentinel left hashes absent from right hashes.
+             * @default 0
+             */
+            orphan_ratio: number;
             /**
              * Overlap Ratio
              * @description Fraction of distinct left hashes contained in right hashes.
@@ -6849,6 +7584,12 @@ export interface components {
              */
             right_table_id: string;
             /**
+             * Sentinel Filtered Count
+             * @description Non-null left FK row occurrences excluded as sentinels prior to overlap.
+             * @default 0
+             */
+            sentinel_filtered_count: number;
+            /**
              * Suppression Reasons
              * @description Deterministic reasons if edge was downgraded or suppressed.
              */
@@ -6869,18 +7610,20 @@ export interface components {
         };
         /**
          * PredicateLeaf
-         * @description Atomic filter/sentinel predicate leaf node.
+         * @description Atomic filter/sentinel predicate leaf node across 10 SQL operators.
          */
         PredicateLeaf: {
             /** Column */
             column: string;
             /** Literal */
             literal?: string | number | boolean | null;
+            /** Literals */
+            literals?: (string | number | boolean)[];
             /**
              * @description discriminator enum property added by openapi-typescript
              * @enum {string}
              */
-            op: "EQ" | "IS_NOT_NULL";
+            op: "EQ" | "GT" | "GTE" | "IN" | "IS_NOT_NULL" | "IS_NULL" | "LT" | "LTE" | "NEQ" | "NOT_IN";
         };
         /**
          * ProblemDetails
@@ -7053,6 +7796,8 @@ export interface components {
             proving_sample_rows?: number | null;
             /** Real Row Proving */
             real_row_proving?: boolean | null;
+            /** Reference Pack Id */
+            reference_pack_id?: string | null;
             /** Secret Precedence */
             secret_precedence?: ("store_first" | "env_first") | null;
             /** Timeout Seconds */
@@ -7121,6 +7866,8 @@ export interface components {
              * @default true
              */
             real_row_proving: boolean;
+            /** Reference Pack Id */
+            reference_pack_id?: string | null;
             /**
              * Secret Precedence
              * @default store_first
@@ -7260,6 +8007,107 @@ export interface components {
              * @enum {string}
              */
             status: "MISSING_PREREQ" | "CONFIGURED_UNVERIFIED" | "VERIFIED" | "AUTH_FAILED";
+        };
+        /**
+         * QueryLogDerivedMetricHint
+         * @description Literal-redacted derived business metric mined from CASE WHEN or arithmetic projections.
+         */
+        QueryLogDerivedMetricHint: {
+            /**
+             * Expression Kind
+             * @description Whether derived from CASE WHEN branching or arithmetic operators.
+             * @enum {string}
+             */
+            expression_kind: "case_when" | "arithmetic";
+            /**
+             * Metric Alias
+             * @description PII-scrubbed business alias.
+             */
+            metric_alias: string;
+            /**
+             * Occurrence Count
+             * @default 1
+             */
+            occurrence_count: number;
+            /**
+             * Sanitized Formula
+             * @description Literal-redacted, PII-scrubbed SQL template (max 256 chars).
+             */
+            sanitized_formula: string;
+            /**
+             * Source Column Refs
+             * @description Sorted 'table_id.col_name' inputs referenced by the expression.
+             */
+            source_column_refs: string[];
+        };
+        /**
+         * QueryLogJoinHint
+         * @description Empirical equi-join and role-playing alias hint mined from read-only SQL query logs.
+         */
+        QueryLogJoinHint: {
+            /**
+             * Join Kind
+             * @description Normalized SQL join type (INNER, LEFT).
+             * @default INNER
+             */
+            join_kind: string;
+            /**
+             * Left Cols
+             * @description Ordered left join key column names.
+             */
+            left_cols: string[];
+            /**
+             * Left Role Alias
+             * @description Semantic role-playing table alias on left side (e.g. 'issuer').
+             */
+            left_role_alias?: string | null;
+            /**
+             * Left Table Id
+             * @description Resolved left TableProfile.table_id or raw table name.
+             */
+            left_table_id: string;
+            /**
+             * Occurrence Count
+             * @description Observed query count.
+             * @default 1
+             */
+            occurrence_count: number;
+            /**
+             * Right Cols
+             * @description Ordered right join key column names.
+             */
+            right_cols: string[];
+            /**
+             * Right Role Alias
+             * @description Semantic role-playing table alias on right side (e.g. 'custodian').
+             */
+            right_role_alias?: string | null;
+            /**
+             * Right Table Id
+             * @description Resolved right TableProfile.table_id or raw table name.
+             */
+            right_table_id: string;
+        };
+        /**
+         * QueryLogSurvivorshipHint
+         * @description Ordered column fallback priority mined from SQL COALESCE/NVL/IFNULL expressions.
+         */
+        QueryLogSurvivorshipHint: {
+            /**
+             * Occurrence Count
+             * @default 1
+             */
+            occurrence_count: number;
+            /**
+             * Ordered Column Refs
+             * @description Priority-ordered 'table_id.col_name' references inside COALESCE.
+             */
+            ordered_column_refs: string[];
+            /**
+             * Target Alias
+             * @description PII-scrubbed SELECT business alias of the COALESCE expression.
+             */
+            target_alias?: string | null;
         };
         /**
          * ReadinessResponse
@@ -7703,7 +8551,7 @@ export interface components {
             matched_channels?: string[];
             /**
              * Page Content Sha256
-             * @description SHA-256 digest of the canonical normalized page text.
+             * @description Normalized page text SHA-256.
              */
             page_content_sha256: string;
             /**
@@ -7718,12 +8566,12 @@ export interface components {
             pool_source?: ("direct_pool" | "cross_cutting_policy" | "lexical_fallback") | null;
             /**
              * Raw Char End
-             * @description Optional canonical exclusive end character offset on the normalized page.
+             * @description Optional normalized page exclusive end offset.
              */
             raw_char_end?: number | null;
             /**
              * Raw Char Start
-             * @description Optional canonical start character offset on the normalized page.
+             * @description Optional normalized page start offset.
              */
             raw_char_start?: number | null;
             /**
@@ -7733,7 +8581,7 @@ export interface components {
             score: number;
             /**
              * Span Modified By Pii Shrink
-             * @description True when PII/attribution prefix stripping modified block text.
+             * @description True when PII stripping modified text.
              * @default false
              */
             span_modified_by_pii_shrink: boolean;
@@ -8326,6 +9174,21 @@ export interface components {
              */
             pk_containment_overlaps?: components["schemas"]["PkContainmentOverlap"][];
             /**
+             * Query Log Derived Metrics
+             * @description PII-scrubbed CASE WHEN and arithmetic derived metric hints from SQL logs.
+             */
+            query_log_derived_metrics?: components["schemas"]["QueryLogDerivedMetricHint"][];
+            /**
+             * Query Log Join Hints
+             * @description Empirical equi-join and role-alias hints mined from SQL query logs.
+             */
+            query_log_join_hints?: components["schemas"]["QueryLogJoinHint"][];
+            /**
+             * Query Log Survivorship Hints
+             * @description Column survivorship priority orders mined from SQL COALESCE expressions.
+             */
+            query_log_survivorship_hints?: components["schemas"]["QueryLogSurvivorshipHint"][];
+            /**
              * Schema Fingerprint
              * @description Canonical source schema fingerprint.
              */
@@ -8647,12 +9510,16 @@ export interface components {
             };
             /** Hash Recipes */
             hash_recipes?: components["schemas"]["HashRecipeSpec"][];
+            /** Lateral Unnests */
+            lateral_unnests?: components["schemas"]["LateralUnnestSpec"][];
             /** Projected Fields */
             projected_fields?: components["schemas"]["IRField"][];
             /** Source Id */
             source_id: string;
             /** Source Table Id */
             source_table_id: string;
+            /** Structured Extracts */
+            structured_extracts?: components["schemas"]["StructuredExtractSpec"][];
             /** View Name */
             view_name: string;
             /**
@@ -8755,10 +9622,95 @@ export interface components {
             total_projects: number;
         };
         /**
+         * StructField
+         * @description Named typed field inside a StructType.
+         */
+        "StructField-Input": {
+            /**
+             * Field Type
+             * @description Portable physical-neutral logical type of this struct field.
+             */
+            field_type: ("FIXED_BINARY_32" | "UTF8_STRING" | "INT32" | "INT64" | "DATE32" | "TIMESTAMP_UTC_US" | "BOOLEAN" | "JSON_DOCUMENT") | components["schemas"]["DecimalType"] | components["schemas"]["ArrayType-Input"] | components["schemas"]["MapType-Input"] | components["schemas"]["StructType-Input"];
+            /**
+             * Name
+             * @description Field identifier inside StructType.
+             */
+            name: string;
+            /**
+             * Nullable
+             * @description Whether NULL values are permitted for this struct field.
+             * @default true
+             */
+            nullable: boolean;
+        };
+        /**
+         * StructField
+         * @description Named typed field inside a StructType.
+         */
+        "StructField-Output": {
+            /**
+             * Field Type
+             * @description Portable physical-neutral logical type of this struct field.
+             */
+            field_type: ("FIXED_BINARY_32" | "UTF8_STRING" | "INT32" | "INT64" | "DATE32" | "TIMESTAMP_UTC_US" | "BOOLEAN" | "JSON_DOCUMENT") | components["schemas"]["DecimalType"] | components["schemas"]["ArrayType-Output"] | components["schemas"]["MapType-Output"] | components["schemas"]["StructType-Output"];
+            /**
+             * Name
+             * @description Field identifier inside StructType.
+             */
+            name: string;
+            /**
+             * Nullable
+             * @description Whether NULL values are permitted for this struct field.
+             * @default true
+             */
+            nullable: boolean;
+        };
+        /**
+         * StructType
+         * @description Ordered named-field struct logical type.
+         */
+        "StructType-Input": {
+            /**
+             * Fields
+             * @description Ordered named fields inside the struct.
+             */
+            fields: components["schemas"]["StructField-Input"][];
+            /**
+             * Kind
+             * @description Discriminant tag for StructType.
+             * @default STRUCT
+             * @constant
+             */
+            kind: "STRUCT";
+        };
+        /**
+         * StructType
+         * @description Ordered named-field struct logical type.
+         */
+        "StructType-Output": {
+            /**
+             * Fields
+             * @description Ordered named fields inside the struct.
+             */
+            fields: components["schemas"]["StructField-Output"][];
+            /**
+             * Kind
+             * @description Discriminant tag for StructType.
+             * @default STRUCT
+             * @constant
+             */
+            kind: "STRUCT";
+        };
+        /**
          * StructuredEnrichmentPacket
          * @description Bounded PII-safe document evidence packet anchored to one structured cluster.
          */
         StructuredEnrichmentPacket: {
+            /**
+             * Approx Fd Clusters
+             * @description Empirical approximate FD sub-entity clusters across tables in this cluster.
+             */
+            approx_fd_clusters?: components["schemas"]["ApproximateFdCluster"][];
             /**
              * Blind Spots
              * @description Structural blind spots targeted by this enrichment packet.
@@ -8781,6 +9733,53 @@ export interface components {
             cross_cutting_block_ids?: string[];
             /** @description Retrieval and privacy/OCR gating telemetry counters. */
             metrics?: components["schemas"]["EnrichmentRetrievalMetrics"];
+        };
+        /**
+         * StructuredExtractSpec
+         * @description Declarative SQL-injection-free Zone-1 JSON-Path or Struct field projection spec.
+         */
+        StructuredExtractSpec: {
+            /**
+             * Extract Kind
+             * @description Extraction mechanism: JSON_PATH or native STRUCT_FIELD.
+             * @default JSON_PATH
+             * @enum {string}
+             */
+            extract_kind: "JSON_PATH" | "STRUCT_FIELD";
+            /**
+             * Is Pii
+             * @description Whether extracted values contain PII.
+             * @default false
+             */
+            is_pii: boolean;
+            /**
+             * Logical Type
+             * @description Target PortableLogicalType of the extracted Zone-1 column.
+             * @default UTF8_STRING
+             */
+            logical_type: ("FIXED_BINARY_32" | "UTF8_STRING" | "INT32" | "INT64" | "DATE32" | "TIMESTAMP_UTC_US" | "BOOLEAN" | "JSON_DOCUMENT") | components["schemas"]["DecimalType"] | components["schemas"]["ArrayType-Output"] | components["schemas"]["MapType-Output"] | components["schemas"]["StructType-Output"];
+            /**
+             * Nullable
+             * @description Whether extracted values may be NULL.
+             * @default true
+             */
+            nullable: boolean;
+            /**
+             * Path Segments
+             * @description Ordered safe field/key/index segments (bool forbidden, int >= 0).
+             * @default []
+             */
+            path_segments: (string | number)[];
+            /**
+             * Source Ref
+             * @description In-scope Z0 column or declared unnest_alias to extract from.
+             */
+            source_ref: string;
+            /**
+             * Target Col
+             * @description Projected Zone-1 staging view output column name.
+             */
+            target_col: string;
         };
         /**
          * TableAnchorCandidate
@@ -8933,6 +9932,11 @@ export interface components {
          */
         TableProfile: {
             /**
+             * Approx Fd Clusters
+             * @description Empirical g3 <= epsilon approximate functional dependency sub-entity clusters.
+             */
+            approx_fd_clusters?: components["schemas"]["ApproximateFdCluster"][];
+            /**
              * Best Non Surrogate Bk Candidate Col
              * @description Highest-scoring non-surrogate natural BK candidate column.
              */
@@ -9083,7 +10087,7 @@ export interface components {
             /** Is Pii */
             is_pii?: boolean | null;
             /** Logical Type */
-            logical_type?: ("FIXED_BINARY_32" | "UTF8_STRING" | "INT32" | "INT64" | "DATE32" | "TIMESTAMP_UTC_US" | "BOOLEAN" | "JSON_DOCUMENT") | components["schemas"]["DecimalType"] | components["schemas"]["ArrayType-Input"] | components["schemas"]["MapType-Input"] | null;
+            logical_type?: ("FIXED_BINARY_32" | "UTF8_STRING" | "INT32" | "INT64" | "DATE32" | "TIMESTAMP_UTC_US" | "BOOLEAN" | "JSON_DOCUMENT") | components["schemas"]["DecimalType"] | components["schemas"]["ArrayType-Input"] | components["schemas"]["MapType-Input"] | components["schemas"]["StructType-Input"] | null;
             /** Nullable */
             nullable?: boolean | null;
             /** Op Id */
@@ -9108,6 +10112,8 @@ export interface components {
             standard_property_uri?: string | null;
             /** Synonyms Add */
             synonyms_add?: string[];
+            /** Temporal Role */
+            temporal_role?: ("bitemporal_effective" | "valid_at" | "valid_from" | "valid_to" | "event_timestamp" | "technical_audit") | null;
         };
         /**
          * UpdateAttributeMetadata
@@ -9127,7 +10133,7 @@ export interface components {
             /** Is Pii */
             is_pii?: boolean | null;
             /** Logical Type */
-            logical_type?: ("FIXED_BINARY_32" | "UTF8_STRING" | "INT32" | "INT64" | "DATE32" | "TIMESTAMP_UTC_US" | "BOOLEAN" | "JSON_DOCUMENT") | components["schemas"]["DecimalType"] | components["schemas"]["ArrayType-Output"] | components["schemas"]["MapType-Output"] | null;
+            logical_type?: ("FIXED_BINARY_32" | "UTF8_STRING" | "INT32" | "INT64" | "DATE32" | "TIMESTAMP_UTC_US" | "BOOLEAN" | "JSON_DOCUMENT") | components["schemas"]["DecimalType"] | components["schemas"]["ArrayType-Output"] | components["schemas"]["MapType-Output"] | components["schemas"]["StructType-Output"] | null;
             /** Nullable */
             nullable?: boolean | null;
             /** Op Id */
@@ -9152,6 +10158,8 @@ export interface components {
             standard_property_uri?: string | null;
             /** Synonyms Add */
             synonyms_add?: string[];
+            /** Temporal Role */
+            temporal_role?: ("bitemporal_effective" | "valid_at" | "valid_from" | "valid_to" | "event_timestamp" | "technical_audit") | null;
         };
         /**
          * UpdateEnumerationMetadata

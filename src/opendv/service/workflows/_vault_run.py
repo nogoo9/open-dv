@@ -36,6 +36,7 @@ from opendv.service.workflows._run_adapters import (
     record_run_state,
     release_project_job_lease,
     resolve_harness,
+    resolve_secondary_critic_harness,
 )
 from opendv.service.workflows._vault_decisions import (
     load_effective_active_decisions,
@@ -233,6 +234,16 @@ def prepare_build_turn_and_lease(
         injected_harness=injected_harness,
         readiness_service=readiness_service,
     )
+    secondary_harness = (
+        None
+        if effective_policy == "symbolic_only"
+        else resolve_secondary_critic_harness(
+            snap,
+            secret_store,
+            injected_harness=injected_harness,
+            readiness_service=readiness_service,
+        )
+    )
     budget = coalesce_snapshot_budget(CEGAR_POLICY_SPECS[effective_policy].budget, snap)
     modeling_req = build_initial_modeling_request(
         project_service,
@@ -242,6 +253,7 @@ def prepare_build_turn_and_lease(
         run_id=eff_run_id,
         req=req,
         harness=raw_harness,
+        secondary_critic_harness=secondary_harness,
         secret_store=secret_store,
         trusted_workspaces=ws_settings.trusted_workspaces,
         model_overrides=dict(snap.model_overrides) or None,
@@ -318,6 +330,16 @@ def prepare_horizon_and_lease(
         injected_harness=injected_harness,
         readiness_service=readiness_service,
     )
+    secondary_harness = (
+        None
+        if prior_res.policy == "symbolic_only"
+        else resolve_secondary_critic_harness(
+            view.settings_snapshot,
+            secret_store,
+            injected_harness=injected_harness,
+            readiness_service=readiness_service,
+        )
+    )
     ont_rev_id, target_wave_id, modeling_req = prepare_resume_cegar_request(
         project_service,
         runtime_store,
@@ -327,6 +349,7 @@ def prepare_horizon_and_lease(
         policy=prior_res.policy,
         harness=harness,
         prior_res=prior_res,
+        secondary_critic_harness=secondary_harness,
         secret_store=secret_store,
         trusted_workspaces=ws_settings.trusted_workspaces,
         model_overrides=dict(view.settings_snapshot.model_overrides) or None,
@@ -452,6 +475,16 @@ def prepare_resume_and_lease(
         injected_harness=injected_harness,
         readiness_service=readiness_service,
     )
+    secondary_harness = (
+        None
+        if eff_policy == "symbolic_only"
+        else resolve_secondary_critic_harness(
+            view.settings_snapshot,
+            secret_store,
+            injected_harness=injected_harness,
+            readiness_service=readiness_service,
+        )
+    )
     ont_rev_id, target_wave_id, modeling_req = prepare_resume_cegar_request(
         project_service,
         runtime_store,
@@ -461,6 +494,7 @@ def prepare_resume_and_lease(
         policy=eff_policy,
         harness=harness,
         prior_res=prior_res,
+        secondary_critic_harness=secondary_harness,
         ckpt_store=ckpt_store,
         checkpoint=ckpt,
         hold_answers=req,

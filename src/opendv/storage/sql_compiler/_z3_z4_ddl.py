@@ -64,8 +64,19 @@ def build_pit_bridge_ddl(
             cols.append(f"{quote_ident(hop.brg_link_hk_col, dialect)} {t_bin}{nn}")
             if hop.brg_to_hub_hk_col is not None:
                 cols.append(f"{quote_ident(hop.brg_to_hub_hk_col, dialect)} {t_bin}{nn}")
+        if pb.recursive_hal_link is not None:
+            t_int32 = lower_logical_type("INT32", profile.target_id)
+            cols.append(f"recursion_depth {t_int32}{nn}")
         cols.append(f"load_dts {t_ts}{nn}")
-        pk_cols = [root_hk, *(hop.brg_link_hk_col for hop in hop_specs)]
+        if pb.recursive_hal_link is not None:
+            pk_cols = [
+                root_hk,
+                *(hop.brg_link_hk_col for hop in hop_specs),
+                *(hop.brg_to_hub_hk_col for hop in hop_specs if hop.brg_to_hub_hk_col is not None),
+                "recursion_depth",
+            ]
+        else:
+            pk_cols = [root_hk, *(hop.brg_link_hk_col for hop in hop_specs)]
 
     q_pk = quote_cols(pk_cols, dialect)
     all_defs = (

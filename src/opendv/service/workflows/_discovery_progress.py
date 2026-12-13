@@ -38,6 +38,18 @@ DiscoveryItemKind = Literal["shard", "table", "document", "batch", "concept"]
 _MAX_PROGRESS_FRAMES: Final[int] = 250
 _MAX_PROGRESS_PAYLOAD_BYTES: Final[int] = 8192
 _MAX_RECENT_ITEMS: Final[int] = 50
+_PRIOR_TERM_KIND_RANK: Final[dict[str, int]] = {
+    "entity": 0,
+    "code": 1,
+    "party_role": 2,
+    "agreement": 2,
+    "event": 2,
+    "relationship": 3,
+    "identifier": 4,
+    "attribute": 5,
+    "temporal": 5,
+    "quantity_measure": 5,
+}
 
 
 @dataclass
@@ -217,6 +229,9 @@ def item_to_term_spec(item: BootstrapTermItem) -> GlossaryTermSpec:
         domain_entity=item.domain_entity,
         target_entity=item.target_entity,
         parent=item.parent,
+        parents=list(item.parents),
+        disjoint_with=list(item.disjoint_with),
+        inverse_of=item.inverse_of,
         expected_type=item.expected_type,
         identifies=item.identifies,
         identifier_scope=item.identifier_scope,
@@ -227,6 +242,7 @@ def item_to_term_spec(item: BootstrapTermItem) -> GlossaryTermSpec:
         ),
         allowed_values=list(item.allowed_values),
         pattern=item.pattern,
+        validator_id=item.validator_id,
         played_by=item.played_by,
         role=item.role,
     )
@@ -252,6 +268,9 @@ def prune_post_llm_terms(terms: Mapping[str, GlossaryTermSpec]) -> dict[str, Glo
             spec.identifies,
             spec.played_by,
             spec.parent,
+            *spec.parents,
+            *spec.disjoint_with,
+            spec.inverse_of,
         ):
             if ref:
                 protected_refs.add(_normalize_ref_id(ref).casefold())
@@ -315,6 +334,7 @@ def build_shard_prompt(
     *,
     prior_feedback: str | None,
     repair_error: str | None,
+    accumulated_terms: Mapping[str, GlossaryTermSpec] | None = None,
 ) -> str:
     """Construct the Phase-A shard prompt for a GlossaryBootstrapPacket."""
     payload: dict[str, object] = {
@@ -332,6 +352,15 @@ def build_shard_prompt(
         payload["table_role_hints"] = [h.model_dump(mode="json") for h in shard.table_role_hints]
     if shard.doc_excerpts:
         payload["doc_excerpts"] = list(shard.doc_excerpts)
+    if accumulated_terms:
+        prioritized = sorted(
+            accumulated_terms.items(),
+            key=lambda kv: (_PRIOR_TERM_KIND_RANK.get(kv[1].kind or "", 6), kv[0]),
+        )[:150]
+        payload["prior_minted_terms"] = [
+            {"term_id": tid, "label": spec.label, "kind": spec.kind}
+            for tid, spec in prioritized
+        ]
     parts = [
         "Draft a domain glossary matching BootstrapDraftOutput(terms=[BootstrapTermItem...]).",
         "Focus on domain concepts (`entity`, `party_role`, `event`, `agreement`, `code`, "
@@ -344,6 +373,11 @@ def build_shard_prompt(
         TERM_ID_PROMPT_RULE,
         f"Shard packet JSON:\n{json.dumps(payload, separators=(',', ':'))}",
     ]
+    if accumulated_terms:
+        parts.append(
+            "Reuse IDs from `prior_minted_terms` for `domain_entity`, `target_entity`, "
+            "`identifies`, and `parent`/`parents` rather than minting duplicate entity/code terms."
+        )
     if prior_feedback:
         parts.append(f"Steward rejection feedback to address:\n{prior_feedback}")
     if repair_error:

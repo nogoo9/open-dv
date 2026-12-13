@@ -30,6 +30,7 @@ const DEFAULT_PREFS: ModelingPreferences = {
 	max_interrupt_rounds: 2,
 	max_survey_questions: 5,
 	disabled_v6b_blocks: [],
+	cross_provider_critics: "auto",
 };
 
 const V6B_RULE_OPTIONS = [

@@ -127,6 +127,14 @@ class GroundingPolicy(StrictModel):
     no_match_threshold: float = Field(default=0.65, ge=0.0, le=1.0)
     enable_table_context: bool = True
     enable_description_recall: bool = True
+    use_conformal_sets: bool = False
+    conformal_alpha: float | None = Field(default=None, gt=0.0, lt=1.0, allow_inf_nan=False)
+    matched_min_top1_probability: float | None = Field(
+        default=None, ge=0.0, le=1.0, allow_inf_nan=False
+    )
+    matched_min_lower_bound: float | None = Field(
+        default=None, ge=0.0, le=1.0, allow_inf_nan=False
+    )
 
     @model_validator(mode="after")
     def _validate_skip_reason(self) -> GroundingPolicy:
@@ -181,6 +189,7 @@ class OntologyGroundReq(StrictModel):
     project_id: str | None = None
     knowledge_source: Literal["fibo", "glossary", "auto"] = "auto"
     fibo_pack: str | None = None
+    reference_pack: str | None = None
     glossary_path: str | None = None
     policy: GroundingPolicy | None = None
     approved_scan_pages: dict[str, list[int]] = Field(default_factory=dict)
@@ -220,8 +229,14 @@ class OntologyGroundReq(StrictModel):
                 "glossary_path must be non-blank when knowledge_source == 'glossary' "
                 "and request is provided"
             )
-        if self.fibo_pack is not None and self.glossary_path is not None:
-            raise ValueError("Specify at most one of fibo_pack or glossary_path")
+        if self.reference_pack is not None and not self.reference_pack.strip():
+            raise ValueError("reference_pack must be non-blank when provided")
+        if self.knowledge_source == "glossary" and self.reference_pack is not None:
+            raise ValueError("reference_pack must be None when knowledge_source == 'glossary'")
+        if sum(
+            x is not None for x in (self.fibo_pack, self.reference_pack, self.glossary_path)
+        ) > 1:
+            raise ValueError("Specify at most one of fibo_pack, reference_pack, or glossary_path")
         if self.request is not None and self.policy is not None:
             if "policy" in self.request.model_fields_set and self.policy != self.request.policy:
                 raise ValueError(
@@ -344,6 +359,11 @@ class ColumnGroundingResult(StrictModel):
     execution_mode_used: GroundingExecutionMode
     selection_rule_applied: str
     grounding_receipt_id: str | None = None
+    conformal_set_ids: list[str] = Field(default_factory=list)
+    null_in_conformal_set: bool = False
+    conformal_quantile_used: float | None = Field(
+        default=None, ge=0.0, le=1.0, allow_inf_nan=False
+    )
 
 
 class TableAnchorCandidate(StrictModel):
@@ -370,7 +390,13 @@ class TableAnchorCandidate(StrictModel):
 class ColumnPair(StrictModel):
     """Detected multi-column semantic relationship within a table."""
 
-    kind: Literal["amount_currency", "effective_interval", "composite_key", "alternative_keys"]
+    kind: Literal[
+        "amount_currency",
+        "quantity_uom",
+        "effective_interval",
+        "composite_key",
+        "alternative_keys",
+    ]
     columns: list[str]
 
 

@@ -14,6 +14,10 @@ from opendv.grounding.kernel.pii_core import (
     detect_pii_in_value,
 )
 from opendv.grounding.structured.validators import compute_structural_patterns
+from opendv.models.domain_packs import (
+    get_monotonic_int_exempt_keys,
+    get_surrogate_prefix_exempt_keys,
+)
 from opendv.models.sources import CanonicalSentinel, ColumnShapeStats, SurrogateKind
 
 _STRING_SENTINEL_TOKENS: Final[tuple[CanonicalSentinel, ...]] = (
@@ -57,13 +61,6 @@ _SQL_NUMERIC_RE: Final[re.Pattern[str]] = re.compile(
     r"INT2|INT4|INT8|INT16|INT32|INT64|INT128|"
     r"UINT8|UINT16|UINT32|UINT64|UINT128|"
     r"FLOAT|FLOAT4|FLOAT8|FLOAT32|FLOAT64|DOUBLE|REAL|DECIMAL|NUMERIC|NUMBER)\b"
-)
-_STANDARD_FINANCIAL_KEYS: Final[tuple[str, ...]] = (
-    "iso_6166_isin",
-    "figi",
-    "iban",
-    "swift_bic",
-    "sedol",
 )
 
 
@@ -125,7 +122,14 @@ def _infer_surrogate_kind(
     if structural_patterns.get("uuid_v4", 0.0) >= _SURROGATE_MIN_RATIO:
         return "random_uuid_v4"
 
-    if not is_continuous_float and distinct_ratio >= _SURROGATE_MIN_RATIO:
+    if (
+        not is_continuous_float
+        and distinct_ratio >= _SURROGATE_MIN_RATIO
+        and not any(
+            structural_patterns.get(k, 0.0) >= _SURROGATE_MIN_RATIO
+            for k in get_monotonic_int_exempt_keys()
+        )
+    ):
         parsed_ints = [
             int(v.strip())
             for v in clean_values
@@ -136,11 +140,11 @@ def _infer_surrogate_kind(
             if inc_pairs / float(len(parsed_ints) - 1) >= _SURROGATE_MIN_RATIO:
                 return "monotonic_int"
 
-    max_fin_pat = max(
-        (structural_patterns.get(k, 0.0) for k in _STANDARD_FINANCIAL_KEYS),
+    max_exempt_pat = max(
+        (structural_patterns.get(k, 0.0) for k in get_surrogate_prefix_exempt_keys()),
         default=0.0,
     )
-    if max_fin_pat < _SURROGATE_MIN_RATIO:
+    if max_exempt_pat < _SURROGATE_MIN_RATIO:
         prefixed_count = sum(
             1 for v in clean_values if _PREFIXED_OP_ID_RE.fullmatch(v.strip())
         )

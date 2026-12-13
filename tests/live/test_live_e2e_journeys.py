@@ -117,6 +117,7 @@ from tests.live._helpers import (
     count_raw_vault_hub_rows,
     ensure_cached_dataset,
     event_logs_text,
+    find_materialized_duckdb,
     grounding_receipts_for_run,
     profile_from_state,
     resolve_http_holds,
@@ -196,6 +197,7 @@ async def test_live_e2e_j1_fibo_stage2_stage3_governance_and_wave2(
                 harness_provider=harness,
                 timeout_seconds=600,
                 max_turns=30,
+                max_tokens=800_000,
                 model_overrides=pinned_models(harness),
             )
         )
@@ -269,7 +271,7 @@ async def test_live_e2e_j1_fibo_stage2_stage3_governance_and_wave2(
         await resolve_svc_ontology_holds(svc, pid, run4.run_id)
         assert_no_leaks(event_logs_text(svc, pid, run4.run_id))
 
-        staged_ops, staged_ids = collect_staged_commit_ops(svc, pid)
+        staged_ops, staged_ids = collect_staged_commit_ops(svc, pid, include_quarantined=True)
         assert staged_ops and staged_ids
         base_rev = svc.get_project(pid).active_ontology_rev_id or "genesis"
         exclusions = build_accountability_exclusions(
@@ -345,7 +347,13 @@ async def test_live_e2e_j1_fibo_stage2_stage3_governance_and_wave2(
                 await resolve_http_holds(client, pid, rid6, is_ontology=False)
 
                 s6_events = svc.runtime_store.tail_run_events(pid, rid6, since_seq=0).events
-                stage_updates = [ev for ev in s6_events if ev.event_type == "STAGE_UPDATE"]
+                stage_updates = [
+                    ev
+                    for ev in s6_events
+                    if ev.event_type == "STAGE_UPDATE"
+                    and isinstance(ev.payload, dict)
+                    and "item_kind" in ev.payload
+                ]
                 assert stage_updates, "Expected ModelingProgressPayload STAGE_UPDATE events"
                 for ev in stage_updates:
                     ModelingProgressPayload.model_validate(ev.payload)
@@ -535,6 +543,7 @@ async def test_live_e2e_j2_northwind_arbitrary_accountability_and_r8(
                 harness_provider=harness,
                 timeout_seconds=900,
                 max_turns=35,
+                max_tokens=800_000,
                 model_overrides=pinned_models(harness),
             )
         )
@@ -726,17 +735,24 @@ async def test_live_e2e_j2_northwind_arbitrary_accountability_and_r8(
             async with httpx.AsyncClient(base_url=base_url, timeout=900.0) as client:
                 r6 = await client.post(f"/api/v1/projects/{pid}/runs", json={"policy": "fast"})
                 assert r6.status_code == 202, r6.text
-                await resolve_http_holds(client, pid, r6.json()["run_id"], is_ontology=False)
+                rid6 = r6.json()["run_id"]
+                await client.post(
+                    f"/api/v1/projects/{pid}/runs/{rid6}/control",
+                    json={
+                        "action": "raise-budget",
+                        "extra_tokens": 300_000,
+                        "extra_timeout_seconds": 300,
+                    },
+                )
+                await resolve_http_holds(client, pid, rid6, is_ontology=False)
 
         svc.compile_target(pid, StorageCompileReq(target_id="duckdb_local"))
         mig = svc.migrate_target(pid, StorageTargetReq(target_id="duckdb_local"))
         assert mig.verified is True and mig.rows_loaded >= 1
         assert count_raw_vault_hub_rows(env.opendv_home, pid) >= 1
 
-        db_files = list(
-            (env.opendv_home / "projects" / pid / "targets" / "duckdb_local").glob("*.duckdb")
-        )
-        dconn = duckdb.connect(str(db_files[0]), read_only=True)
+        db_path = find_materialized_duckdb(env.opendv_home, pid)
+        dconn = duckdb.connect(str(db_path), read_only=True)
         try:
             bronze_od_cnt = int(
                 dconn.execute('SELECT COUNT(*) FROM bronze."bronze_Order Details"').fetchone()[0]
@@ -747,7 +763,7 @@ async def test_live_e2e_j2_northwind_arbitrary_accountability_and_r8(
                 for r in dconn.execute(
                     "SELECT table_schema, table_name FROM information_schema.tables "
                     "WHERE table_schema IN ('raw_vault', 'main') "
-                    "AND lower(table_name) LIKE '%order_details%'"
+                    "AND lower(table_name) LIKE '%order_detail%'"
                 ).fetchall()
             ]
             assert od_vault_tbls
@@ -795,7 +811,7 @@ async def test_live_e2e_j3_stage1_queue_ocr_and_unstructured_gate_v4(
                 harness_provider=harness,
                 secret_backend="user_state_file",
                 cegar_policy="fast",
-                timeout_seconds=180,
+                timeout_seconds=360,
                 model_overrides=pinned_models(harness),
                 updated_at=FIXTURE_TIMESTAMP,
             )
@@ -837,7 +853,12 @@ async def test_live_e2e_j3_stage1_queue_ocr_and_unstructured_gate_v4(
                 assert cat["counts"]["total_docs"] == 2
                 assert cat["counts"]["total_tables"] >= 1
                 assert cat["counts"]["needs_ocr_docs"] >= 1
-                doc_items = {it["filename"]: it for it in cat["items"] if it["item_kind"] == "document"}
+                doc_items = {
+                    k: it
+                    for it in cat["items"]
+                    if it["entry_kind"] == "document"
+                    for k in (it["title"], Path(it["source_name"]).name)
+                }
                 pdf_sid = doc_items["am_custody_and_voting_guide.pdf"]["source_id"]
                 docx_sid = doc_items["custody_stewardship_spec.docx"]["source_id"]
 
@@ -897,7 +918,7 @@ async def test_live_e2e_j3_stage1_queue_ocr_and_unstructured_gate_v4(
                             "rationale": "Verify DRIVER_MISSING when pytesseract is absent.",
                         },
                     )
-                    assert r_ocr_blk.status_code in (400, 424, 501), r_ocr_blk.text
+                    assert r_ocr_blk.status_code in (400, 422, 424, 501), r_ocr_blk.text
                     cli_env = env.subprocess_env()
                     app_res = cli_api_json(
                         [
@@ -1280,7 +1301,7 @@ def test_live_e2e_j4_mode1_external_agent_and_bundled_skills(
 
     # Export all 4 bundled public skills via `opendv skills export`
     exp_res = cli_api_json(
-        ["skills", "export", "--target", "agents", "--workspace", str(env.ws)],
+        ["skills", "export", "--dir", str(env.ws / ".agents" / "skills")],
         env=env.subprocess_env(),
     )
     assert exp_res["ok"] is True

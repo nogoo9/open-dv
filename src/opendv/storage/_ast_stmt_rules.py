@@ -8,7 +8,7 @@ from __future__ import annotations
 from sqlglot import exp
 
 RAW_VAULT_PREFIXES: tuple[str, ...] = (
-    "hub_", "lnk_", "t_lnk_", "sat_", "mas_", "esat_", "sts_", "rts_",
+    "hub_", "lnk_", "t_lnk_", "hal_", "sat_", "mas_", "esat_", "sts_", "rts_",
 )
 SAT_PREFIXES: tuple[str, ...] = ("sat_", "mas_", "esat_", "sts_", "rts_")
 RAW_VAULT_SCHEMAS: frozenset[str] = frozenset({"raw_vault"})

@@ -24,11 +24,11 @@ def isolate_parity_storage(
     home_dir.mkdir(parents=True, exist_ok=True)
     monkeypatch.setenv("OPENDV_HOME", str(home_dir))
     monkeypatch.setenv("OPENDV_WORKSPACE_ROOTS", f"{tmp_path}{os.pathsep}{REPO_ROOT}")
-    if (
-        request.node.get_closest_marker("live_provider") is None
-        and "OPENDV_AGY_CLI_BIN" not in os.environ
-    ):
-        monkeypatch.setenv("OPENDV_AGY_CLI_BIN", "disabled")
+    if request.node.get_closest_marker("live_provider") is None:
+        if "OPENDV_AGY_CLI_BIN" not in os.environ:
+            monkeypatch.setenv("OPENDV_AGY_CLI_BIN", "disabled")
+        if "OPENDV_CLAUDE_CLI_BIN" not in os.environ:
+            monkeypatch.setenv("OPENDV_CLAUDE_CLI_BIN", "disabled")
 
 
 @pytest.fixture

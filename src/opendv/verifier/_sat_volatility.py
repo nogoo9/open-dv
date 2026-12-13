@@ -6,12 +6,34 @@ import math
 from collections.abc import Mapping, Sequence
 
 from opendv.models.sources import ColumnProfile, TableProfile
-from opendv.models.vault_ir import DraftField
+from opendv.models.vault_ir import (
+    ArrayType,
+    DraftField,
+    MapType,
+    PortableLogicalType,
+    StructType,
+)
 
 _HIGH_FREQ_HINT_RE_PREFIXES: tuple[str, ...] = ("daily_", "intraday_", "realtime_", "live_")
 _STATIC_HINT_RE_SUFFIXES: tuple[str, ...] = ("_date", "_code")
 _STATIC_HINT_SUBSTRS: tuple[str, ...] = ("_country", "_tier", "_cycle", "_family")
 _BYTES_PER_MB = 1024 * 1024
+
+
+def _logical_type_width(ltype: PortableLogicalType) -> float:
+    """Estimate serialized byte width recursively for scalar and nested logical types."""
+    if isinstance(ltype, StructType):
+        return max(8.0, sum(_logical_type_width(sf.field_type) for sf in ltype.fields))
+    if isinstance(ltype, ArrayType):
+        return 4.0 * _logical_type_width(ltype.element_type)
+    if isinstance(ltype, MapType):
+        return 4.0 * (_logical_type_width(ltype.key_type) + _logical_type_width(ltype.value_type))
+    if isinstance(ltype, str):
+        if ltype in ("INT32", "DATE32", "BOOLEAN"):
+            return 4.0
+        if ltype in ("INT64", "TIMESTAMP_UTC_US"):
+            return 8.0
+    return 32.0
 
 
 def _estimate_avg_width(field: DraftField, col_prof: ColumnProfile | None) -> float:
@@ -20,13 +42,7 @@ def _estimate_avg_width(field: DraftField, col_prof: ColumnProfile | None) -> fl
         lengths = [len(v.encode("utf-8")) for v in col_prof.sample_values if v is not None]
         if lengths:
             return max(8.0, float(sum(lengths)) / len(lengths))
-    ltype = field.logical_type
-    if isinstance(ltype, str):
-        if ltype in ("INT32", "DATE32", "BOOLEAN"):
-            return 4.0
-        if ltype in ("INT64", "TIMESTAMP_UTC_US"):
-            return 8.0
-    return 32.0
+    return _logical_type_width(field.logical_type)
 
 
 def _infer_lambda(
@@ -98,5 +114,6 @@ __all__ = [
     "_BYTES_PER_MB",
     "_estimate_avg_width",
     "_infer_lambda",
+    "_logical_type_width",
     "estimate_sat_write_amplification",
 ]

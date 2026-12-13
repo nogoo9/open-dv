@@ -63,7 +63,7 @@ def _make_deterministic_vault_harness(
     accepted_waiver_ids: list[str],
 ) -> DeterministicMockHarness:
     return DeterministicMockHarness(
-        model_id="gemini-3.8-flash-high",
+        model_id="Gemini 4 Hydrogen (High)",
         selector=build_deterministic_vault_selector(
             draft_ir=draft_ir,
             v7_score=96,

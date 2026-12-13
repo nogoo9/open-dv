@@ -68,10 +68,12 @@ from opendv.service.workflows._modeling_stateless_helpers import (
 from opendv.service.workflows._run_adapters import (
     ServiceModelingPackLoader,
     resolve_harness,
+    resolve_secondary_critic_harness,
     wrap_modeling_harness,
 )
 from opendv.service.workflows._source_docs import DOC_SOURCE_KINDS, as_source_kind
 from opendv.sources import (
+    cluster_tables,
     compute_pk_containment_overlaps_with_diagnostics,
     get_source_adapter,
     profile_source_with_metadata,
@@ -236,9 +238,16 @@ def profile_sources_stateless(
             by_left: dict[str, list[PkContainmentOverlap]] = {}
             for ov in overlaps:
                 by_left.setdefault(ov.left_source_id, []).append(ov)
+            cmap = cluster_tables(
+                [t for p in profiles for t in p.tables], containment_overlaps=overlaps
+            ).table_to_cluster
             profiles = [
                 p.model_copy(
                     update={
+                        "tables": [
+                            t.model_copy(update={"cluster_id": cmap.get(t.table_id, t.cluster_id)})
+                            for t in p.tables
+                        ],
                         "pk_containment_overlaps": list(
                             {
                                 (
@@ -249,7 +258,7 @@ def profile_sources_stateless(
                                 ): o
                                 for o in (*p.pk_containment_overlaps, *by_left.get(p.source_id, ()))
                             }.values()
-                        )
+                        ),
                     }
                 )
                 for p in profiles
@@ -506,10 +515,27 @@ async def run_model_stateless(
         )
         adapted_harness = wrap_modeling_harness(raw_harness)
 
+    adapted_secondary: ModelingHarnessPort | None
+    if req.secondary_critic_harness is not None:
+        adapted_secondary = wrap_modeling_harness(req.secondary_critic_harness)
+    elif injected_harness is None and req.harness is None:
+        sec_settings = ws_settings.model_copy(
+            update={"modeling_preferences": req.modeling_preferences}
+        )
+        raw_sec = resolve_secondary_critic_harness(
+            sec_settings,
+            secret_store,
+            model_overrides=eff_overrides,
+        )
+        adapted_secondary = wrap_modeling_harness(raw_sec) if raw_sec is not None else None
+    else:
+        adapted_secondary = None
+
     prover = req.prover if req.policy == "symbolic_only" else (req.prover or DuckDbProverAdapter())
     eff_req = req.model_copy(
         update={
             "harness": adapted_harness,
+            "secondary_critic_harness": adapted_secondary,
             "pack_loader": pack_loader,
             "prover": prover,
             "guide_markdown": guide_text,

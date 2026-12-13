@@ -6,7 +6,7 @@ export const ONTOLOGY_DEEP_DIVE_POSTS: readonly BlogPostEntry[] = [
 		title:
 			"Concepts, Attributes, Enumerations & Links: Modeling Business Meaning Before SQL",
 		summary:
-			"Walk through real Asset Management tables and Healthcare EHR feeds to see how a Semantic Graph separates core Concepts, descriptive Attributes, reference Enumerations, and role-playing Links before generating any warehouse SQL.",
+			"Walk through real Asset Management, Healthcare, Manufacturing, Telecom, and SAP ERP feeds to see how 6 DomainPacks, 5 JCS reference packs, and CQ2Onto separate Concepts, Attributes, Enumerations, and Links before generating warehouse SQL.",
 		publishedAt: "2026-12-11",
 		author: "Eterna2",
 		category: "Architecture",
@@ -25,7 +25,7 @@ export const ONTOLOGY_DEEP_DIVE_POSTS: readonly BlogPostEntry[] = [
 		title:
 			"Structured Profiling, Privacy-Preserving Join Discovery & Calibrated Grounding",
 		summary:
-			"Trace real columns from local pre-masking shape profiling and salted overlap discovery through five-signal calibrated matching, deterministic projection, and domain onboarding modes.",
+			"Trace real columns from 29 local validators, FastRFD key discovery, sentinel-filtered AIND composite joins, SAP DDIC/query-log mining, and HybridRecallIndex + Split Conformal calibration through deterministic projection across 5 reference packs.",
 		publishedAt: "2026-12-11",
 		author: "Eterna2",
 		category: "Architecture",
@@ -44,7 +44,7 @@ export const ONTOLOGY_DEEP_DIVE_POSTS: readonly BlogPostEntry[] = [
 		title:
 			"Structured-Anchored Document Enrichment, Soft Pooling & Verifiable Citations",
 		summary:
-			"Follow a wide 31-column ESG table and custody policy documents through local scan gating, table-anchored block retrieval, PII isolation, and verbatim citation verification.",
+			"Follow wide tables and domain prose across all 5 industry verticals through local scan gating, AcronymContextGuardSpec table-anchored retrieval, PII-gated enum isolation, and verbatim citation verification.",
 		publishedAt: "2026-12-11",
 		author: "Eterna2",
 		category: "Architecture",
@@ -63,7 +63,7 @@ export const ONTOLOGY_DEEP_DIVE_POSTS: readonly BlogPostEntry[] = [
 		title:
 			"Layered Precedence, Contradiction Firewalls, Steward Control & Downstream Handoff",
 		summary:
-			"Trace layered vocabulary precedence, prose-vs.-schema contradiction firewalls, tiered steward approval, atomic commits, compact modeling handoff, and additive evolution.",
+			"Trace layered vocabulary precedence, GlossaryKnowledgeSource DAG/validator reasoning, Checks 1–6 contradiction firewalls (including relationship containment), steward control, CAS commits, and Stage-3 Gate V1b + CQ2Onto handoff.",
 		publishedAt: "2026-12-11",
 		author: "Eterna2",
 		category: "Architecture",
@@ -85,7 +85,7 @@ export const AGENTIC_DV2_MODELING_POSTS: readonly BlogPostEntry[] = [
 		title:
 			"Agentic Data Vault 2.0 Modeling (Part 1): Context, Holds, and Declarative Synthesis",
 		summary:
-			"Trace a 5-table online-retail dataset through zero-PII context assembly, pre-synthesis architectural surveys, declarative IR generation, waiver anti-forgery, and human-in-the-loop holds.",
+			"Trace online-retail and nested payload modeling through zero-PII flagged compaction, pre-synthesis architectural surveys, declarative StructType/Zone-1 UNNEST and BusinessRuleSatSpec IR, waiver anti-forgery, and steward holds.",
 		publishedAt: "2026-12-08",
 		author: "Eterna2",
 		category: "Architecture",
@@ -104,7 +104,7 @@ export const AGENTIC_DV2_MODELING_POSTS: readonly BlogPostEntry[] = [
 		title:
 			"Agentic Data Vault 2.0 Modeling (Part 2): Fixpoint Rewrites, Anti-Patterns, and Proofs",
 		summary:
-			"Walk through deterministic fixpoint rewrites, Dual Zero Key referential safety, auto-generated Point-in-Time bridges, policy auditing, and two-track in-memory analytical proofs.",
+			"Walk through deterministic fixpoint rewrites, Link-PITs and recursive hal_* BOM bridges, Gate V1b forward alignment, EVAL-AST-01, and hardened DuckDB proofs (salted RI, bitemporal restatements, CQ2SQL, and MR-1..3).",
 		publishedAt: "2026-12-08",
 		author: "Eterna2",
 		category: "Architecture",
@@ -123,7 +123,7 @@ export const AGENTIC_DV2_MODELING_POSTS: readonly BlogPostEntry[] = [
 		title:
 			"Agentic Data Vault 2.0 Modeling (Part 3): Critics, Hash Canonicalization, SQL & Evolution",
 		summary:
-			"Follow error-energy convergence, semantic readiness critics, cross-dialect hash canonicalization, 4-zone Data Vault SQL architecture, and non-breaking Wave-2 schema evolution.",
+			"Follow error-energy convergence, M-MAD anti-sycophancy critics and >80-entity cluster partitioning, StructType RFC 8785 Alg A.5 hashing across 11 targets, and hardened Wave-2 V5 grain/type locks + Alg A.9a guards.",
 		publishedAt: "2026-12-08",
 		author: "Eterna2",
 		category: "Architecture",

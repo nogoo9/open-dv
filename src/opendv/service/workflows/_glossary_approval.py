@@ -64,8 +64,12 @@ def _check_term_pii_free(term_id: str, spec: GlossaryTermSpec) -> None:
         spec.label,
         spec.definition,
         spec.role or "",
+        spec.inverse_of or "",
+        spec.validator_id or "",
         *spec.aliases,
         *spec.allowed_values,
+        *spec.parents,
+        *spec.disjoint_with,
     ]
     for val in fields_to_scan:
         if not val:

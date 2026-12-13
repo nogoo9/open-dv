@@ -8,6 +8,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 
 from opendv.models.diagnostics import KeyTierEnum
+from opendv.models.domain_packs import is_tier1_global_bk_column
 from opendv.models.ir_kernel import resolve_bkcc
 from opendv.models.project import EvolutionLockSpec
 from opendv.models.sources import ColumnProfile, SourceProfile, TableProfile
@@ -25,15 +26,18 @@ from opendv.models.vault_ir import (
 )
 from opendv.verifier._l1_alg_a1 import L1CodemodOptions, build_profile_indexes
 from opendv.verifier._l1_alg_a2 import apply_alg_a2_ref_demotion
+from opendv.verifier._l1_link_promote_helpers import (
+    is_part_locked_false,
+    is_self_hierarchy_link,
+    resolve_participant_nullable,
+    resolve_participant_src_cols,
+)
 
 _TIER_RANK: dict[KeyTierEnum, int] = {
     "TIER_1_GLOBAL_STANDARD": 1,
     "TIER_2_ENTERPRISE_SOR": 2,
     "TIER_3_LOCAL_SCOPED": 3,
 }
-_TIER1_HINTS: frozenset[str] = frozenset(
-    {"lei", "lei_code", "isin", "mic", "figi", "iban", "swift_bic", "bic"}
-)
 _TEMPORAL_PRIORITY: tuple[str, ...] = (
     "applied_dts",
     "effective_from",
@@ -146,7 +150,8 @@ def apply_alg_a4_bkcc_and_sparse_fks(
 ) -> tuple[DraftVaultIR, dict[str, PredicateNode]]:
     """Alg A.4: normalize 3-tier BKCC, canonicalize sal_*, and preserve nullable STANDARD Links."""
     opts = options or L1CodemodOptions()
-    col_idx, _ = build_profile_indexes(profiles)
+    col_idx, tbl_idx = build_profile_indexes(profiles)
+    tbl_cols_by_id = {tid: {c.col_name for c in t.columns} for tid, t in tbl_idx.items()}
     locked_hubs = locks.locked_hub_bks if locks else {}
     locked_links = locks.locked_links if locks else {}
 
@@ -161,8 +166,15 @@ def apply_alg_a4_bkcc_and_sparse_fks(
             if is_locked:
                 new_bks.append(bk)
                 continue
+            cp = col_idx.get((bk.table_id, bk.col_name))
+            pats = cp.shape_stats.structural_patterns if (cp and cp.shape_stats) else None
             tier: KeyTierEnum = (
-                "TIER_1_GLOBAL_STANDARD" if bk.col_name.lower() in _TIER1_HINTS else bk.key_tier
+                "TIER_1_GLOBAL_STANDARD"
+                if (
+                    bk.key_tier == "TIER_1_GLOBAL_STANDARD"
+                    or is_tier1_global_bk_column(bk.col_name, pats)
+                )
+                else bk.key_tier
             )
             if tier == "TIER_1_GLOBAL_STANDARD":
                 resolved, bkcc_col = "GLOBAL", None
@@ -198,6 +210,33 @@ def apply_alg_a4_bkcc_and_sparse_fks(
                 lnk.model_copy(update={"participants": _normalize_sal(lnk.participants)})
             )
             continue
+        if is_self_hierarchy_link(lnk) and lnk.source_bindings:
+            new_parts: list[LinkParticipantSpec] = []
+            changed = False
+            for p in lnk.participants:
+                if (
+                    p.is_nullable is False
+                    and not is_part_locked_false(lnk, p, locks)
+                    and any(
+                        resolve_participant_nullable(
+                            p,
+                            b.table_id,
+                            resolve_participant_src_cols(
+                                p, b, tbl_cols_by_id.get(b.table_id, set())
+                            )
+                            or [p.fk_col_name],
+                            col_idx,
+                            self_hierarchy=True,
+                            locked_false=False,
+                        )
+                        for b in lnk.source_bindings
+                    )
+                ):
+                    p = p.model_copy(update={"is_nullable": True})
+                    changed = True
+                new_parts.append(p)
+            if changed:
+                lnk = lnk.model_copy(update={"participants": new_parts})
         if lnk.link_kind not in ("STANDARD", "TRANSACTIONAL"):
             updated_links.append(lnk)
             continue

@@ -45,7 +45,7 @@ from opendv.service.workflows._discovery_run_ctx import (
 )
 from opendv.service.workflows._discovery_run_ctx import (
     build_eff_ont_and_attrs,
-    normalize_step4_raw_op,
+    normalize_step4_raw_ops,
     validate_step4_additive_op,
 )
 from opendv.service.workflows._discovery_run_ctx import (
@@ -113,39 +113,40 @@ def stage_coordinator_proposed_ops(
 
     promoted_ops: list[ClientAdditiveOp] = []
     for raw in proposed_ops:
-        item = validate_step4_additive_op(
-            normalize_step4_raw_op(
-                resolve_bare_urns(raw, c_names, e_names, c_low, e_low),
-                knowledge_source=knowledge_source, reference_pack_id=reference_pack_id,
-                reference_pack_sha256=reference_pack_sha256,
-            ),
-            run_id=run_id,
-        )
-        op = item.op
-        if op.op_type == "AddConcept":
-            known_attrs.setdefault(op.concept_uri, set()).update(a.name for a in op.attributes)
-        elif op.op_type == "AddAttribute":
-            known_attrs.setdefault(op.concept_uri, set()).add(op.attribute.name)
-        elif (
-            op.op_type == "UpdateAttributeMetadata"
-            and op.attribute_name not in known_attrs.get(op.concept_uri, set())
+        resolved = resolve_bare_urns(raw, c_names, e_names, c_low, e_low)
+        for norm_dict in normalize_step4_raw_ops(
+            resolved,
+            knowledge_source=knowledge_source,
+            reference_pack_id=reference_pack_id,
+            reference_pack_sha256=reference_pack_sha256,
         ):
-            known_attrs.setdefault(op.concept_uri, set()).add(op.attribute_name)
-            is_bk = bool(op.is_business_key)
-            item = ClientAdditiveOp(op=AddAttribute(
-                op_id=op.op_id, rationale=op.rationale, concept_uri=op.concept_uri,
-                attribute=ConceptAttribute(
-                    name=op.attribute_name, logical_type=op.logical_type or "UTF8_STRING",
-                    sql_type_hint=op.sql_type_hint or "TEXT",
-                    nullable=op.nullable if op.nullable is not None else not is_bk,
-                    is_business_key=is_bk, is_pii=bool(op.is_pii), pii_category=op.pii_category,
-                    enum_uri=op.enum_uri, standard_property_uri=op.standard_property_uri,
-                    description=op.description or "", synonyms=list(op.synonyms_add),
-                    source_citations=list(op.source_citations_add),
-                ),
-            ))
-        promoted_ops.append(item)
-    coord_propose_ontology_delta(broker.context, promoted_ops)
+            item = validate_step4_additive_op(norm_dict, run_id=run_id)
+            op = item.op
+            if op.op_type == "AddConcept":
+                known_attrs.setdefault(op.concept_uri, set()).update(a.name for a in op.attributes)
+            elif op.op_type == "AddAttribute":
+                known_attrs.setdefault(op.concept_uri, set()).add(op.attribute.name)
+            elif (
+                op.op_type == "UpdateAttributeMetadata"
+                and op.attribute_name not in known_attrs.get(op.concept_uri, set())
+            ):
+                known_attrs.setdefault(op.concept_uri, set()).add(op.attribute_name)
+                is_bk = bool(op.is_business_key)
+                item = ClientAdditiveOp(op=AddAttribute(
+                    op_id=op.op_id, rationale=op.rationale, concept_uri=op.concept_uri,
+                    attribute=ConceptAttribute(
+                        name=op.attribute_name, logical_type=op.logical_type or "UTF8_STRING",
+                        sql_type_hint=op.sql_type_hint or "TEXT",
+                        nullable=op.nullable if op.nullable is not None else not is_bk,
+                        is_business_key=is_bk, is_pii=bool(op.is_pii), pii_category=op.pii_category,
+                        enum_uri=op.enum_uri, standard_property_uri=op.standard_property_uri,
+                        description=op.description or "", synonyms=list(op.synonyms_add),
+                        source_citations=list(op.source_citations_add),
+                    ),
+                ))
+            promoted_ops.append(item)
+    if promoted_ops:
+        coord_propose_ontology_delta(broker.context, promoted_ops)
 
 
 def merge_steward_answers(

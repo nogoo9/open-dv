@@ -437,7 +437,8 @@ export function buildVaultCanvasGraph(
 					badge: `Z3 ${p.object_kind}`,
 				}),
 			);
-			pushEdge(`h:${p.root_hub}`, `p:${p.object_name}`);
+			const pitRootId = parentNodeId(p.root_hub);
+			if (pitRootId) pushEdge(pitRootId, `p:${p.object_name}`);
 			for (const t of p.target_satellites_or_links) {
 				if (satNames.has(t)) pushEdge(`s:${t}`, `p:${p.object_name}`);
 				else if (linkNames.has(t)) pushEdge(`l:${t}`, `p:${p.object_name}`);

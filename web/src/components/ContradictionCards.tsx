@@ -9,6 +9,7 @@ const CHECK_TITLES: Record<ContradictionProvenance["check_id"], string> = {
 	POPULATED_COL_DEPRECATION: "Populated Column Deprecation Claim",
 	KEYLESS_VALUE_OBJECT_SPLIT: "Keyless Multi-Column Split",
 	PII_DISMISSAL: "Sensitivity Safeguard Preserved",
+	RELATIONSHIP_CONTAINMENT_MISMATCH: "Relationship Values vs. Observed Data",
 };
 
 export interface ContradictionCardsProps {

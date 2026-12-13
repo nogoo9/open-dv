@@ -4,7 +4,7 @@
   "title": "Open-DV V2 Baseline Digests Schema",
   "type": "object",
   "additionalProperties": false,
-  "required": ["catalog_version", "fibo_core_pack", "starter_packs"],
+  "required": ["catalog_version", "fibo_core_pack", "reference_packs", "starter_packs"],
   "properties": {
     "$schema": { "type": "string" },
     "catalog_version": { "type": "string", "pattern": "^2\\.\\d+\\.\\d+$" },
@@ -26,6 +26,29 @@
         "concept_count": { "type": "integer", "minimum": 1 },
         "property_count": { "type": "integer", "minimum": 1 },
         "individual_count": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "reference_packs": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "path",
+          "sha256",
+          "pack_schema_version",
+          "concept_count",
+          "property_count",
+          "individual_count"
+        ],
+        "properties": {
+          "path": { "type": "string", "minLength": 1 },
+          "sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+          "pack_schema_version": { "type": "string", "const": "2.0.0" },
+          "concept_count": { "type": "integer", "minimum": 1 },
+          "property_count": { "type": "integer", "minimum": 0 },
+          "individual_count": { "type": "integer", "minimum": 0 }
+        }
       }
     },
     "starter_packs": {

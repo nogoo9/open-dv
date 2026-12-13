@@ -5,19 +5,21 @@ Zero duckdb, sqlglot, or opendv.sources imports.
 
 from __future__ import annotations
 
+import inspect
 from collections.abc import Sequence
+from typing import Any, cast
 
 from opendv.models.diagnostics import (
     AntiPatternJustification,
     IRProverReport,
     VerifierDiagnostic,
 )
+from opendv.models.evolution_lock import EvolutionLockSpec
 from opendv.models.policy import (
     CEGAR_POLICY_SPECS,
     compute_cegar_energy,
     compute_deterministic_energy,
 )
-from opendv.models.project import EvolutionLockSpec
 from opendv.models.vault_ir_certified import CertifiedVaultIR
 from opendv.verifier._v2_v3_checks import (
     verify_v2_hash_and_bkcc,
@@ -25,6 +27,12 @@ from opendv.verifier._v2_v3_checks import (
 )
 from opendv.verifier._v4_unstructured import verify_v4_unstructured
 from opendv.verifier._v5_evolution import verify_v5_evolution
+from opendv.verifier._v5_lock_specs import (
+    extract_locked_hub_grain,
+    extract_locked_link_grain,
+    extract_locked_sat_spec,
+    extract_locked_source_column_types,
+)
 from opendv.verifier.ports import IRRuntimeProver, VerifierContext, VerifierReport
 from opendv.verifier.v1_structure import verify_v1_structure
 from opendv.verifier.v6b_antipatterns import (
@@ -48,6 +56,28 @@ def _merge_justifications(
             seen.add(key)
             merged.append(just)
     return merged
+
+
+def _collect_optional_prover_kwargs(
+    prover: IRRuntimeProver,
+    context: VerifierContext,
+) -> dict[str, Any]:
+    """Inspect prover.prove and return optional Slice-1.3 digest/salt kwargs when accepted."""
+    try:
+        params = inspect.signature(prover.prove).parameters
+    except (TypeError, ValueError):
+        return {}
+    has_var_kw = any(p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values())
+    optional_keys = (
+        "target_key_digests_by_table",
+        "capped_digest_keys_by_table",
+        "proving_salt",
+    )
+    return {
+        kw: getattr(context, kw, None)
+        for kw in optional_keys
+        if has_var_kw or kw in params
+    }
 
 
 def build_evolution_lock_from_certified(ir: CertifiedVaultIR) -> EvolutionLockSpec:
@@ -94,6 +124,18 @@ def build_evolution_lock_from_certified(ir: CertifiedVaultIR) -> EvolutionLockSp
         locked_sat_hash_diffs=locked_sat_hd,
         iceberg_high_water_marks=hwms,
         sat_epochs=sat_epochs,
+        locked_hub_specs={
+            h.hub_name: extract_locked_hub_grain(h, ir)
+            for h in ir.hubs
+            if not h.is_planned_concept
+        },
+        locked_link_specs={
+            lnk.link_name: extract_locked_link_grain(lnk) for lnk in ir.links
+        },
+        locked_sat_specs={
+            sat.sat_name: extract_locked_sat_spec(sat) for sat in ir.satellites
+        },
+        locked_source_column_types=extract_locked_source_column_types(ir),
     )
 
 
@@ -109,11 +151,18 @@ def run_v1_to_v6_gates(
     effective_blocking_rules = resolve_effective_v6b_blocking_rules(
         context.policy, context.modeling_preferences
     )
-    merged_justifications = _merge_justifications(
-        ir.justifications, context.persisted_waivers
-    )
+    merged_justifications = _merge_justifications(ir.justifications, context.persisted_waivers)
 
-    v1 = verify_v1_structure(ir, profiles=context.profiles, ontology=context.ontology)
+    v1 = verify_v1_structure(
+        ir,
+        profiles=context.profiles,
+        ontology=context.ontology,
+        justifications=merged_justifications,
+        ontology_waivers=context.ontology_waivers,
+        active_modeling_decisions=context.active_modeling_decisions,
+        modeling_preferences=context.modeling_preferences,
+        evolution_locks=context.evolution_locks,
+    )
     v2 = verify_v2_hash_and_bkcc(ir)
     v3 = verify_v3_sentinels_and_temporal(ir)
     v4 = verify_v4_unstructured(ir, context)
@@ -131,14 +180,26 @@ def run_v1_to_v6_gates(
     prover_report: IRProverReport | None = None
 
     if prover is not None:
-        prover_report = prover.prove(
-            ir,
-            context.profiles,
-            policy=context.policy,
-            source_rows_by_table=context.source_rows_by_table,
-            table_sample_flags=context.table_sample_flags,
-            real_row_proving=context.real_row_proving,
-        )
+        extra_prove_kwargs = _collect_optional_prover_kwargs(prover, context)
+        if extra_prove_kwargs:
+            prover_report = cast(Any, prover).prove(
+                ir,
+                context.profiles,
+                policy=context.policy,
+                source_rows_by_table=context.source_rows_by_table,
+                table_sample_flags=context.table_sample_flags,
+                real_row_proving=context.real_row_proving,
+                **extra_prove_kwargs,
+            )
+        else:
+            prover_report = prover.prove(
+                ir,
+                context.profiles,
+                policy=context.policy,
+                source_rows_by_table=context.source_rows_by_table,
+                table_sample_flags=context.table_sample_flags,
+                real_row_proving=context.real_row_proving,
+            )
         for rule_id, passed_flag in sorted(prover_report.dyn_results.items()):
             if not passed_flag:
                 v1_v6_diags.append(
@@ -179,9 +240,7 @@ def run_v1_to_v6_gates(
         )
     v6b_all = [*v6b_diags, *v6_empirical]
 
-    v1_v6_fail = len(
-        {(d.rule_id, d.entity_name) for d in v1_v6_diags if d.severity != "ADVISORY"}
-    )
+    v1_v6_fail = len({(d.rule_id, d.entity_name) for d in v1_v6_diags if d.severity != "ADVISORY"})
     v6b_fail, waived_cnt, advisory_cnt = evaluate_v6b_accounting(
         v6b_all,
         justifications=merged_justifications,

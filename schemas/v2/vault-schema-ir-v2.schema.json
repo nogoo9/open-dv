@@ -78,6 +78,9 @@
             },
             {
               "$ref": "#/$defs/MapType"
+            },
+            {
+              "$ref": "#/$defs/StructType"
             }
           ],
           "title": "Element Type"
@@ -93,6 +96,103 @@
         "element_type"
       ],
       "title": "ArrayType",
+      "type": "object"
+    },
+    "BinaryArithExpr": {
+      "additionalProperties": false,
+      "description": "Binary arithmetic expression supporting safe division (DIV_SAFE -> NULLIF(..., 0)).",
+      "properties": {
+        "expr_kind": {
+          "const": "BINARY_ARITH",
+          "default": "BINARY_ARITH",
+          "title": "Expr Kind",
+          "type": "string"
+        },
+        "left": {
+          "discriminator": {
+            "mapping": {
+              "BINARY_ARITH": "#/$defs/BinaryArithExpr",
+              "CASE_WHEN": "#/$defs/CaseWhenExpr",
+              "CAST": "#/$defs/CastExpr",
+              "COALESCE": "#/$defs/CoalesceExpr",
+              "COL_REF": "#/$defs/ColRefExpr",
+              "LITERAL": "#/$defs/LiteralExpr"
+            },
+            "propertyName": "expr_kind"
+          },
+          "oneOf": [
+            {
+              "$ref": "#/$defs/ColRefExpr"
+            },
+            {
+              "$ref": "#/$defs/LiteralExpr"
+            },
+            {
+              "$ref": "#/$defs/BinaryArithExpr"
+            },
+            {
+              "$ref": "#/$defs/CoalesceExpr"
+            },
+            {
+              "$ref": "#/$defs/CaseWhenExpr"
+            },
+            {
+              "$ref": "#/$defs/CastExpr"
+            }
+          ],
+          "title": "Left"
+        },
+        "op": {
+          "enum": [
+            "ADD",
+            "SUB",
+            "MUL",
+            "DIV_SAFE"
+          ],
+          "title": "Op",
+          "type": "string"
+        },
+        "right": {
+          "discriminator": {
+            "mapping": {
+              "BINARY_ARITH": "#/$defs/BinaryArithExpr",
+              "CASE_WHEN": "#/$defs/CaseWhenExpr",
+              "CAST": "#/$defs/CastExpr",
+              "COALESCE": "#/$defs/CoalesceExpr",
+              "COL_REF": "#/$defs/ColRefExpr",
+              "LITERAL": "#/$defs/LiteralExpr"
+            },
+            "propertyName": "expr_kind"
+          },
+          "oneOf": [
+            {
+              "$ref": "#/$defs/ColRefExpr"
+            },
+            {
+              "$ref": "#/$defs/LiteralExpr"
+            },
+            {
+              "$ref": "#/$defs/BinaryArithExpr"
+            },
+            {
+              "$ref": "#/$defs/CoalesceExpr"
+            },
+            {
+              "$ref": "#/$defs/CaseWhenExpr"
+            },
+            {
+              "$ref": "#/$defs/CastExpr"
+            }
+          ],
+          "title": "Right"
+        }
+      },
+      "required": [
+        "op",
+        "left",
+        "right"
+      ],
+      "title": "BinaryArithExpr",
       "type": "object"
     },
     "BridgeHopSpec": {
@@ -177,6 +277,111 @@
       "title": "BronzeTableSpec",
       "type": "object"
     },
+    "BusinessComputedFieldSpec": {
+      "additionalProperties": false,
+      "description": "Computed payload attribute materialized in a Zone-3 BusinessRuleSatSpec.",
+      "properties": {
+        "description": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Description"
+        },
+        "expr": {
+          "discriminator": {
+            "mapping": {
+              "BINARY_ARITH": "#/$defs/BinaryArithExpr",
+              "CASE_WHEN": "#/$defs/CaseWhenExpr",
+              "CAST": "#/$defs/CastExpr",
+              "COALESCE": "#/$defs/CoalesceExpr",
+              "COL_REF": "#/$defs/ColRefExpr",
+              "LITERAL": "#/$defs/LiteralExpr"
+            },
+            "propertyName": "expr_kind"
+          },
+          "oneOf": [
+            {
+              "$ref": "#/$defs/ColRefExpr"
+            },
+            {
+              "$ref": "#/$defs/LiteralExpr"
+            },
+            {
+              "$ref": "#/$defs/BinaryArithExpr"
+            },
+            {
+              "$ref": "#/$defs/CoalesceExpr"
+            },
+            {
+              "$ref": "#/$defs/CaseWhenExpr"
+            },
+            {
+              "$ref": "#/$defs/CastExpr"
+            }
+          ],
+          "title": "Expr"
+        },
+        "is_pii": {
+          "default": false,
+          "title": "Is Pii",
+          "type": "boolean"
+        },
+        "logical_type": {
+          "anyOf": [
+            {
+              "enum": [
+                "FIXED_BINARY_32",
+                "UTF8_STRING",
+                "INT32",
+                "INT64",
+                "DATE32",
+                "TIMESTAMP_UTC_US",
+                "BOOLEAN",
+                "JSON_DOCUMENT"
+              ],
+              "type": "string"
+            },
+            {
+              "$ref": "#/$defs/DecimalType"
+            },
+            {
+              "$ref": "#/$defs/ArrayType"
+            },
+            {
+              "$ref": "#/$defs/MapType"
+            },
+            {
+              "$ref": "#/$defs/StructType"
+            }
+          ],
+          "title": "Logical Type"
+        },
+        "name": {
+          "minLength": 1,
+          "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+          "title": "Name",
+          "type": "string"
+        },
+        "nullable": {
+          "default": true,
+          "title": "Nullable",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "name",
+        "logical_type",
+        "expr"
+      ],
+      "title": "BusinessComputedFieldSpec",
+      "type": "object"
+    },
     "BusinessKeyPart": {
       "additionalProperties": false,
       "description": "Source column contributing to a Hub business key and its BKCC tier.",
@@ -248,6 +453,386 @@
       "title": "BusinessKeyPart",
       "type": "object"
     },
+    "BusinessRuleSatSpec": {
+      "additionalProperties": false,
+      "description": "Certified Zone-3 Business Vault rule Satellite specification (bv_sat_*).",
+      "properties": {
+        "columns": {
+          "items": {
+            "$ref": "#/$defs/IRField"
+          },
+          "title": "Columns",
+          "type": "array"
+        },
+        "computed_fields": {
+          "items": {
+            "$ref": "#/$defs/BusinessComputedFieldSpec"
+          },
+          "minItems": 1,
+          "title": "Computed Fields",
+          "type": "array"
+        },
+        "filter_predicate": {
+          "anyOf": [
+            {
+              "discriminator": {
+                "mapping": {
+                  "AND": "#/$defs/PredicateBranch",
+                  "EQ": "#/$defs/PredicateLeaf",
+                  "GT": "#/$defs/PredicateLeaf",
+                  "GTE": "#/$defs/PredicateLeaf",
+                  "IN": "#/$defs/PredicateLeaf",
+                  "IS_NOT_NULL": "#/$defs/PredicateLeaf",
+                  "IS_NULL": "#/$defs/PredicateLeaf",
+                  "LT": "#/$defs/PredicateLeaf",
+                  "LTE": "#/$defs/PredicateLeaf",
+                  "NEQ": "#/$defs/PredicateLeaf",
+                  "NOT_IN": "#/$defs/PredicateLeaf",
+                  "OR": "#/$defs/PredicateBranch"
+                },
+                "propertyName": "op"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/PredicateBranch"
+                },
+                {
+                  "$ref": "#/$defs/PredicateLeaf"
+                }
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Filter Predicate"
+        },
+        "inputs": {
+          "items": {
+            "$ref": "#/$defs/BusinessSatInputSpec"
+          },
+          "minItems": 1,
+          "title": "Inputs",
+          "type": "array"
+        },
+        "parent_hk_col": {
+          "minLength": 1,
+          "pattern": "^hk_[a-z0-9_]+$",
+          "title": "Parent Hk Col",
+          "type": "string"
+        },
+        "parent_name": {
+          "minLength": 1,
+          "pattern": "^(?:hub|lnk)_[a-z0-9_]+$",
+          "title": "Parent Name",
+          "type": "string"
+        },
+        "physical_hints": {
+          "$ref": "#/$defs/PhysicalLayoutHints"
+        },
+        "rationale": {
+          "default": "",
+          "title": "Rationale",
+          "type": "string"
+        },
+        "rule_id": {
+          "minLength": 1,
+          "title": "Rule Id",
+          "type": "string"
+        },
+        "sat_name": {
+          "minLength": 1,
+          "pattern": "^bv_sat_[a-z0-9_]+$",
+          "title": "Sat Name",
+          "type": "string"
+        },
+        "zone_id": {
+          "const": "Z3",
+          "default": "Z3",
+          "title": "Zone Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "sat_name",
+        "parent_name",
+        "parent_hk_col",
+        "rule_id",
+        "inputs",
+        "computed_fields"
+      ],
+      "title": "BusinessRuleSatSpec",
+      "type": "object"
+    },
+    "BusinessSatInputSpec": {
+      "additionalProperties": false,
+      "description": "Declared Zone-2/Zone-3 upstream entity input for a BusinessRuleSatSpec.",
+      "properties": {
+        "alias": {
+          "minLength": 1,
+          "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+          "title": "Alias",
+          "type": "string"
+        },
+        "entity_name": {
+          "minLength": 1,
+          "pattern": "^(?:hub|lnk|sat|esat|pit|brg|sal|bv_sat)_[a-z0-9_]+$",
+          "title": "Entity Name",
+          "type": "string"
+        },
+        "join_kind": {
+          "default": "LEFT",
+          "enum": [
+            "ANCHOR",
+            "INNER",
+            "LEFT"
+          ],
+          "title": "Join Kind",
+          "type": "string"
+        },
+        "join_on_hk_col": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Join On Hk Col"
+        },
+        "latest_only": {
+          "default": true,
+          "title": "Latest Only",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "alias",
+        "entity_name"
+      ],
+      "title": "BusinessSatInputSpec",
+      "type": "object"
+    },
+    "CaseWhenBranch": {
+      "additionalProperties": false,
+      "description": "Single WHEN <PredicateNode> THEN <BusinessExprNode> branch.",
+      "properties": {
+        "then_expr": {
+          "discriminator": {
+            "mapping": {
+              "BINARY_ARITH": "#/$defs/BinaryArithExpr",
+              "CASE_WHEN": "#/$defs/CaseWhenExpr",
+              "CAST": "#/$defs/CastExpr",
+              "COALESCE": "#/$defs/CoalesceExpr",
+              "COL_REF": "#/$defs/ColRefExpr",
+              "LITERAL": "#/$defs/LiteralExpr"
+            },
+            "propertyName": "expr_kind"
+          },
+          "oneOf": [
+            {
+              "$ref": "#/$defs/ColRefExpr"
+            },
+            {
+              "$ref": "#/$defs/LiteralExpr"
+            },
+            {
+              "$ref": "#/$defs/BinaryArithExpr"
+            },
+            {
+              "$ref": "#/$defs/CoalesceExpr"
+            },
+            {
+              "$ref": "#/$defs/CaseWhenExpr"
+            },
+            {
+              "$ref": "#/$defs/CastExpr"
+            }
+          ],
+          "title": "Then Expr"
+        },
+        "when_predicate": {
+          "discriminator": {
+            "mapping": {
+              "AND": "#/$defs/PredicateBranch",
+              "EQ": "#/$defs/PredicateLeaf",
+              "GT": "#/$defs/PredicateLeaf",
+              "GTE": "#/$defs/PredicateLeaf",
+              "IN": "#/$defs/PredicateLeaf",
+              "IS_NOT_NULL": "#/$defs/PredicateLeaf",
+              "IS_NULL": "#/$defs/PredicateLeaf",
+              "LT": "#/$defs/PredicateLeaf",
+              "LTE": "#/$defs/PredicateLeaf",
+              "NEQ": "#/$defs/PredicateLeaf",
+              "NOT_IN": "#/$defs/PredicateLeaf",
+              "OR": "#/$defs/PredicateBranch"
+            },
+            "propertyName": "op"
+          },
+          "oneOf": [
+            {
+              "$ref": "#/$defs/PredicateBranch"
+            },
+            {
+              "$ref": "#/$defs/PredicateLeaf"
+            }
+          ],
+          "title": "When Predicate"
+        }
+      },
+      "required": [
+        "when_predicate",
+        "then_expr"
+      ],
+      "title": "CaseWhenBranch",
+      "type": "object"
+    },
+    "CaseWhenExpr": {
+      "additionalProperties": false,
+      "description": "Searched CASE WHEN ... ELSE ... END expression AST.",
+      "properties": {
+        "branches": {
+          "items": {
+            "$ref": "#/$defs/CaseWhenBranch"
+          },
+          "minItems": 1,
+          "title": "Branches",
+          "type": "array"
+        },
+        "else_expr": {
+          "discriminator": {
+            "mapping": {
+              "BINARY_ARITH": "#/$defs/BinaryArithExpr",
+              "CASE_WHEN": "#/$defs/CaseWhenExpr",
+              "CAST": "#/$defs/CastExpr",
+              "COALESCE": "#/$defs/CoalesceExpr",
+              "COL_REF": "#/$defs/ColRefExpr",
+              "LITERAL": "#/$defs/LiteralExpr"
+            },
+            "propertyName": "expr_kind"
+          },
+          "oneOf": [
+            {
+              "$ref": "#/$defs/ColRefExpr"
+            },
+            {
+              "$ref": "#/$defs/LiteralExpr"
+            },
+            {
+              "$ref": "#/$defs/BinaryArithExpr"
+            },
+            {
+              "$ref": "#/$defs/CoalesceExpr"
+            },
+            {
+              "$ref": "#/$defs/CaseWhenExpr"
+            },
+            {
+              "$ref": "#/$defs/CastExpr"
+            }
+          ],
+          "title": "Else Expr"
+        },
+        "expr_kind": {
+          "const": "CASE_WHEN",
+          "default": "CASE_WHEN",
+          "title": "Expr Kind",
+          "type": "string"
+        }
+      },
+      "required": [
+        "branches",
+        "else_expr"
+      ],
+      "title": "CaseWhenExpr",
+      "type": "object"
+    },
+    "CastExpr": {
+      "additionalProperties": false,
+      "description": "Explicit type cast to a PortableLogicalType.",
+      "properties": {
+        "expr": {
+          "discriminator": {
+            "mapping": {
+              "BINARY_ARITH": "#/$defs/BinaryArithExpr",
+              "CASE_WHEN": "#/$defs/CaseWhenExpr",
+              "CAST": "#/$defs/CastExpr",
+              "COALESCE": "#/$defs/CoalesceExpr",
+              "COL_REF": "#/$defs/ColRefExpr",
+              "LITERAL": "#/$defs/LiteralExpr"
+            },
+            "propertyName": "expr_kind"
+          },
+          "oneOf": [
+            {
+              "$ref": "#/$defs/ColRefExpr"
+            },
+            {
+              "$ref": "#/$defs/LiteralExpr"
+            },
+            {
+              "$ref": "#/$defs/BinaryArithExpr"
+            },
+            {
+              "$ref": "#/$defs/CoalesceExpr"
+            },
+            {
+              "$ref": "#/$defs/CaseWhenExpr"
+            },
+            {
+              "$ref": "#/$defs/CastExpr"
+            }
+          ],
+          "title": "Expr"
+        },
+        "expr_kind": {
+          "const": "CAST",
+          "default": "CAST",
+          "title": "Expr Kind",
+          "type": "string"
+        },
+        "target_type": {
+          "anyOf": [
+            {
+              "enum": [
+                "FIXED_BINARY_32",
+                "UTF8_STRING",
+                "INT32",
+                "INT64",
+                "DATE32",
+                "TIMESTAMP_UTC_US",
+                "BOOLEAN",
+                "JSON_DOCUMENT"
+              ],
+              "type": "string"
+            },
+            {
+              "$ref": "#/$defs/DecimalType"
+            },
+            {
+              "$ref": "#/$defs/ArrayType"
+            },
+            {
+              "$ref": "#/$defs/MapType"
+            },
+            {
+              "$ref": "#/$defs/StructType"
+            }
+          ],
+          "title": "Target Type"
+        }
+      },
+      "required": [
+        "expr",
+        "target_type"
+      ],
+      "title": "CastExpr",
+      "type": "object"
+    },
     "CertifiedHubSpec": {
       "additionalProperties": false,
       "description": "Certified Zone Z2 Hub specification.",
@@ -272,6 +857,18 @@
           },
           "title": "Columns",
           "type": "array"
+        },
+        "concept_uri": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Concept Uri"
         },
         "hash_recipe": {
           "anyOf": [
@@ -443,6 +1040,18 @@
         },
         "physical_hints": {
           "$ref": "#/$defs/PhysicalLayoutHints"
+        },
+        "relationship_uri": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Relationship Uri"
         },
         "source_bindings": {
           "items": {
@@ -650,6 +1259,91 @@
       "title": "CertifiedSatelliteSpec",
       "type": "object"
     },
+    "CoalesceExpr": {
+      "additionalProperties": false,
+      "description": "Ordered COALESCE expression over one or more BusinessExprNode arguments.",
+      "properties": {
+        "args": {
+          "items": {
+            "discriminator": {
+              "mapping": {
+                "BINARY_ARITH": "#/$defs/BinaryArithExpr",
+                "CASE_WHEN": "#/$defs/CaseWhenExpr",
+                "CAST": "#/$defs/CastExpr",
+                "COALESCE": "#/$defs/CoalesceExpr",
+                "COL_REF": "#/$defs/ColRefExpr",
+                "LITERAL": "#/$defs/LiteralExpr"
+              },
+              "propertyName": "expr_kind"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/$defs/ColRefExpr"
+              },
+              {
+                "$ref": "#/$defs/LiteralExpr"
+              },
+              {
+                "$ref": "#/$defs/BinaryArithExpr"
+              },
+              {
+                "$ref": "#/$defs/CoalesceExpr"
+              },
+              {
+                "$ref": "#/$defs/CaseWhenExpr"
+              },
+              {
+                "$ref": "#/$defs/CastExpr"
+              }
+            ]
+          },
+          "minItems": 1,
+          "title": "Args",
+          "type": "array"
+        },
+        "expr_kind": {
+          "const": "COALESCE",
+          "default": "COALESCE",
+          "title": "Expr Kind",
+          "type": "string"
+        }
+      },
+      "required": [
+        "args"
+      ],
+      "title": "CoalesceExpr",
+      "type": "object"
+    },
+    "ColRefExpr": {
+      "additionalProperties": false,
+      "description": "Typed column reference scoped to a declared BusinessSatInputSpec alias.",
+      "properties": {
+        "column_name": {
+          "minLength": 1,
+          "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+          "title": "Column Name",
+          "type": "string"
+        },
+        "expr_kind": {
+          "const": "COL_REF",
+          "default": "COL_REF",
+          "title": "Expr Kind",
+          "type": "string"
+        },
+        "source_alias": {
+          "minLength": 1,
+          "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+          "title": "Source Alias",
+          "type": "string"
+        }
+      },
+      "required": [
+        "source_alias",
+        "column_name"
+      ],
+      "title": "ColRefExpr",
+      "type": "object"
+    },
     "ColumnTriageEntry": {
       "additionalProperties": false,
       "description": "100% column triage ledger entry.",
@@ -842,6 +1536,9 @@
             },
             {
               "$ref": "#/$defs/MapType"
+            },
+            {
+              "$ref": "#/$defs/StructType"
             }
           ],
           "description": "Portable physical-neutral logical type.",
@@ -938,7 +1635,15 @@
                 "mapping": {
                   "AND": "#/$defs/PredicateBranch",
                   "EQ": "#/$defs/PredicateLeaf",
+                  "GT": "#/$defs/PredicateLeaf",
+                  "GTE": "#/$defs/PredicateLeaf",
+                  "IN": "#/$defs/PredicateLeaf",
                   "IS_NOT_NULL": "#/$defs/PredicateLeaf",
+                  "IS_NULL": "#/$defs/PredicateLeaf",
+                  "LT": "#/$defs/PredicateLeaf",
+                  "LTE": "#/$defs/PredicateLeaf",
+                  "NEQ": "#/$defs/PredicateLeaf",
+                  "NOT_IN": "#/$defs/PredicateLeaf",
                   "OR": "#/$defs/PredicateBranch"
                 },
                 "propertyName": "op"
@@ -1010,7 +1715,15 @@
                 "mapping": {
                   "AND": "#/$defs/PredicateBranch",
                   "EQ": "#/$defs/PredicateLeaf",
+                  "GT": "#/$defs/PredicateLeaf",
+                  "GTE": "#/$defs/PredicateLeaf",
+                  "IN": "#/$defs/PredicateLeaf",
                   "IS_NOT_NULL": "#/$defs/PredicateLeaf",
+                  "IS_NULL": "#/$defs/PredicateLeaf",
+                  "LT": "#/$defs/PredicateLeaf",
+                  "LTE": "#/$defs/PredicateLeaf",
+                  "NEQ": "#/$defs/PredicateLeaf",
+                  "NOT_IN": "#/$defs/PredicateLeaf",
                   "OR": "#/$defs/PredicateBranch"
                 },
                 "propertyName": "op"
@@ -1089,6 +1802,9 @@
             },
             {
               "$ref": "#/$defs/MapType"
+            },
+            {
+              "$ref": "#/$defs/StructType"
             }
           ],
           "title": "Logical Type"
@@ -1111,6 +1827,61 @@
         "is_pii"
       ],
       "title": "IRField",
+      "type": "object"
+    },
+    "LateralUnnestSpec": {
+      "additionalProperties": false,
+      "description": "Declarative SQL-injection-free Zone-1 LATERAL UNNEST/JSON array flattening spec.",
+      "properties": {
+        "json_array_path": {
+          "default": [],
+          "description": "Optional safe JSON key path segments locating the array to unnest.",
+          "items": {
+            "type": "string"
+          },
+          "title": "Json Array Path",
+          "type": "array"
+        },
+        "ordinality_col": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Optional 1-based ordinality output column name.",
+          "title": "Ordinality Col"
+        },
+        "outer": {
+          "default": false,
+          "description": "True for LEFT/OUTER LATERAL preservation of empty/NULL arrays.",
+          "title": "Outer",
+          "type": "boolean"
+        },
+        "source_col": {
+          "description": "In-scope Z0 or earlier Z1 column identifier to unnest.",
+          "minLength": 1,
+          "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+          "title": "Source Col",
+          "type": "string"
+        },
+        "unnest_alias": {
+          "description": "Identifier alias bound to each unnested element (never 'src' or '_b').",
+          "minLength": 1,
+          "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+          "title": "Unnest Alias",
+          "type": "string"
+        }
+      },
+      "required": [
+        "source_col",
+        "unnest_alias"
+      ],
+      "title": "LateralUnnestSpec",
       "type": "object"
     },
     "LinkParticipantHashSpec": {
@@ -1148,7 +1919,15 @@
                 "mapping": {
                   "AND": "#/$defs/PredicateBranch",
                   "EQ": "#/$defs/PredicateLeaf",
+                  "GT": "#/$defs/PredicateLeaf",
+                  "GTE": "#/$defs/PredicateLeaf",
+                  "IN": "#/$defs/PredicateLeaf",
                   "IS_NOT_NULL": "#/$defs/PredicateLeaf",
+                  "IS_NULL": "#/$defs/PredicateLeaf",
+                  "LT": "#/$defs/PredicateLeaf",
+                  "LTE": "#/$defs/PredicateLeaf",
+                  "NEQ": "#/$defs/PredicateLeaf",
+                  "NOT_IN": "#/$defs/PredicateLeaf",
                   "OR": "#/$defs/PredicateBranch"
                 },
                 "propertyName": "op"
@@ -1231,7 +2010,15 @@
                 "mapping": {
                   "AND": "#/$defs/PredicateBranch",
                   "EQ": "#/$defs/PredicateLeaf",
+                  "GT": "#/$defs/PredicateLeaf",
+                  "GTE": "#/$defs/PredicateLeaf",
+                  "IN": "#/$defs/PredicateLeaf",
                   "IS_NOT_NULL": "#/$defs/PredicateLeaf",
+                  "IS_NULL": "#/$defs/PredicateLeaf",
+                  "LT": "#/$defs/PredicateLeaf",
+                  "LTE": "#/$defs/PredicateLeaf",
+                  "NEQ": "#/$defs/PredicateLeaf",
+                  "NOT_IN": "#/$defs/PredicateLeaf",
                   "OR": "#/$defs/PredicateBranch"
                 },
                 "propertyName": "op"
@@ -1297,7 +2084,15 @@
                 "mapping": {
                   "AND": "#/$defs/PredicateBranch",
                   "EQ": "#/$defs/PredicateLeaf",
+                  "GT": "#/$defs/PredicateLeaf",
+                  "GTE": "#/$defs/PredicateLeaf",
+                  "IN": "#/$defs/PredicateLeaf",
                   "IS_NOT_NULL": "#/$defs/PredicateLeaf",
+                  "IS_NULL": "#/$defs/PredicateLeaf",
+                  "LT": "#/$defs/PredicateLeaf",
+                  "LTE": "#/$defs/PredicateLeaf",
+                  "NEQ": "#/$defs/PredicateLeaf",
+                  "NOT_IN": "#/$defs/PredicateLeaf",
                   "OR": "#/$defs/PredicateBranch"
                 },
                 "propertyName": "op"
@@ -1393,7 +2188,15 @@
                 "mapping": {
                   "AND": "#/$defs/PredicateBranch",
                   "EQ": "#/$defs/PredicateLeaf",
+                  "GT": "#/$defs/PredicateLeaf",
+                  "GTE": "#/$defs/PredicateLeaf",
+                  "IN": "#/$defs/PredicateLeaf",
                   "IS_NOT_NULL": "#/$defs/PredicateLeaf",
+                  "IS_NULL": "#/$defs/PredicateLeaf",
+                  "LT": "#/$defs/PredicateLeaf",
+                  "LTE": "#/$defs/PredicateLeaf",
+                  "NEQ": "#/$defs/PredicateLeaf",
+                  "NOT_IN": "#/$defs/PredicateLeaf",
                   "OR": "#/$defs/PredicateBranch"
                 },
                 "propertyName": "op"
@@ -1425,6 +2228,75 @@
       "title": "LinkParticipantSpec",
       "type": "object"
     },
+    "LiteralExpr": {
+      "additionalProperties": false,
+      "description": "Typed scalar literal expression inside a BusinessExprNode AST.",
+      "properties": {
+        "expr_kind": {
+          "const": "LITERAL",
+          "default": "LITERAL",
+          "title": "Expr Kind",
+          "type": "string"
+        },
+        "logical_type": {
+          "anyOf": [
+            {
+              "enum": [
+                "FIXED_BINARY_32",
+                "UTF8_STRING",
+                "INT32",
+                "INT64",
+                "DATE32",
+                "TIMESTAMP_UTC_US",
+                "BOOLEAN",
+                "JSON_DOCUMENT"
+              ],
+              "type": "string"
+            },
+            {
+              "$ref": "#/$defs/DecimalType"
+            },
+            {
+              "$ref": "#/$defs/ArrayType"
+            },
+            {
+              "$ref": "#/$defs/MapType"
+            },
+            {
+              "$ref": "#/$defs/StructType"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Logical Type"
+        },
+        "value": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "integer"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Value"
+        }
+      },
+      "title": "LiteralExpr",
+      "type": "object"
+    },
     "LoadSemanticsSpec": {
       "additionalProperties": false,
       "description": "Storage-neutral ingestion filter and intra-batch deduplication specification.",
@@ -1443,7 +2315,15 @@
                 "mapping": {
                   "AND": "#/$defs/PredicateBranch",
                   "EQ": "#/$defs/PredicateLeaf",
+                  "GT": "#/$defs/PredicateLeaf",
+                  "GTE": "#/$defs/PredicateLeaf",
+                  "IN": "#/$defs/PredicateLeaf",
                   "IS_NOT_NULL": "#/$defs/PredicateLeaf",
+                  "IS_NULL": "#/$defs/PredicateLeaf",
+                  "LT": "#/$defs/PredicateLeaf",
+                  "LTE": "#/$defs/PredicateLeaf",
+                  "NEQ": "#/$defs/PredicateLeaf",
+                  "NOT_IN": "#/$defs/PredicateLeaf",
                   "OR": "#/$defs/PredicateBranch"
                 },
                 "propertyName": "op"
@@ -1515,6 +2395,9 @@
             },
             {
               "$ref": "#/$defs/MapType"
+            },
+            {
+              "$ref": "#/$defs/StructType"
             }
           ],
           "title": "Key Type"
@@ -1548,6 +2431,9 @@
             },
             {
               "$ref": "#/$defs/MapType"
+            },
+            {
+              "$ref": "#/$defs/StructType"
             }
           ],
           "title": "Value Type"
@@ -1681,6 +2567,20 @@
           "title": "Hops",
           "type": "array"
         },
+        "max_recursion_depth": {
+          "anyOf": [
+            {
+              "maximum": 32,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Max Recursion Depth"
+        },
         "object_kind": {
           "enum": [
             "PIT",
@@ -1692,6 +2592,27 @@
         "object_name": {
           "minLength": 1,
           "title": "Object Name",
+          "type": "string"
+        },
+        "recursive_hal_link": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Recursive Hal Link"
+        },
+        "root_entity_kind": {
+          "default": "HUB",
+          "enum": [
+            "HUB",
+            "LINK"
+          ],
+          "title": "Root Entity Kind",
           "type": "string"
         },
         "root_hub": {
@@ -1739,7 +2660,15 @@
               "mapping": {
                 "AND": "#/$defs/PredicateBranch",
                 "EQ": "#/$defs/PredicateLeaf",
+                "GT": "#/$defs/PredicateLeaf",
+                "GTE": "#/$defs/PredicateLeaf",
+                "IN": "#/$defs/PredicateLeaf",
                 "IS_NOT_NULL": "#/$defs/PredicateLeaf",
+                "IS_NULL": "#/$defs/PredicateLeaf",
+                "LT": "#/$defs/PredicateLeaf",
+                "LTE": "#/$defs/PredicateLeaf",
+                "NEQ": "#/$defs/PredicateLeaf",
+                "NOT_IN": "#/$defs/PredicateLeaf",
                 "OR": "#/$defs/PredicateBranch"
               },
               "propertyName": "op"
@@ -1774,7 +2703,7 @@
     },
     "PredicateLeaf": {
       "additionalProperties": false,
-      "description": "Atomic filter/sentinel predicate leaf node.",
+      "description": "Atomic filter/sentinel predicate leaf node across 10 SQL operators.",
       "properties": {
         "column": {
           "minLength": 1,
@@ -1802,9 +2731,37 @@
           "default": null,
           "title": "Literal"
         },
+        "literals": {
+          "items": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "boolean"
+              }
+            ]
+          },
+          "title": "Literals",
+          "type": "array"
+        },
         "op": {
           "enum": [
             "EQ",
+            "NEQ",
+            "GT",
+            "GTE",
+            "LT",
+            "LTE",
+            "IN",
+            "NOT_IN",
+            "IS_NULL",
             "IS_NOT_NULL"
           ],
           "title": "Op",
@@ -2053,6 +3010,13 @@
           "title": "Hash Recipes",
           "type": "array"
         },
+        "lateral_unnests": {
+          "items": {
+            "$ref": "#/$defs/LateralUnnestSpec"
+          },
+          "title": "Lateral Unnests",
+          "type": "array"
+        },
         "projected_fields": {
           "items": {
             "$ref": "#/$defs/IRField"
@@ -2067,6 +3031,13 @@
         "source_table_id": {
           "title": "Source Table Id",
           "type": "string"
+        },
+        "structured_extracts": {
+          "items": {
+            "$ref": "#/$defs/StructuredExtractSpec"
+          },
+          "title": "Structured Extracts",
+          "type": "array"
         },
         "view_name": {
           "minLength": 1,
@@ -2088,6 +3059,185 @@
       ],
       "title": "StagingViewSpec",
       "type": "object"
+    },
+    "StructField": {
+      "additionalProperties": false,
+      "description": "Named typed field inside a StructType.",
+      "properties": {
+        "field_type": {
+          "anyOf": [
+            {
+              "enum": [
+                "FIXED_BINARY_32",
+                "UTF8_STRING",
+                "INT32",
+                "INT64",
+                "DATE32",
+                "TIMESTAMP_UTC_US",
+                "BOOLEAN",
+                "JSON_DOCUMENT"
+              ],
+              "type": "string"
+            },
+            {
+              "$ref": "#/$defs/DecimalType"
+            },
+            {
+              "$ref": "#/$defs/ArrayType"
+            },
+            {
+              "$ref": "#/$defs/MapType"
+            },
+            {
+              "$ref": "#/$defs/StructType"
+            }
+          ],
+          "description": "Portable physical-neutral logical type of this struct field.",
+          "title": "Field Type"
+        },
+        "name": {
+          "description": "Field identifier inside StructType.",
+          "minLength": 1,
+          "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+          "title": "Name",
+          "type": "string"
+        },
+        "nullable": {
+          "default": true,
+          "description": "Whether NULL values are permitted for this struct field.",
+          "title": "Nullable",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "name",
+        "field_type"
+      ],
+      "title": "StructField",
+      "type": "object"
+    },
+    "StructType": {
+      "additionalProperties": false,
+      "description": "Ordered named-field struct logical type.",
+      "properties": {
+        "fields": {
+          "description": "Ordered named fields inside the struct.",
+          "items": {
+            "$ref": "#/$defs/StructField"
+          },
+          "minItems": 1,
+          "title": "Fields",
+          "type": "array"
+        },
+        "kind": {
+          "const": "STRUCT",
+          "default": "STRUCT",
+          "description": "Discriminant tag for StructType.",
+          "title": "Kind",
+          "type": "string"
+        }
+      },
+      "required": [
+        "fields"
+      ],
+      "title": "StructType",
+      "type": "object"
+    },
+    "StructuredExtractSpec": {
+      "additionalProperties": false,
+      "description": "Declarative SQL-injection-free Zone-1 JSON-Path or Struct field projection spec.",
+      "properties": {
+        "extract_kind": {
+          "default": "JSON_PATH",
+          "description": "Extraction mechanism: JSON_PATH or native STRUCT_FIELD.",
+          "enum": [
+            "JSON_PATH",
+            "STRUCT_FIELD"
+          ],
+          "title": "Extract Kind",
+          "type": "string"
+        },
+        "is_pii": {
+          "default": false,
+          "description": "Whether extracted values contain PII.",
+          "title": "Is Pii",
+          "type": "boolean"
+        },
+        "logical_type": {
+          "anyOf": [
+            {
+              "enum": [
+                "FIXED_BINARY_32",
+                "UTF8_STRING",
+                "INT32",
+                "INT64",
+                "DATE32",
+                "TIMESTAMP_UTC_US",
+                "BOOLEAN",
+                "JSON_DOCUMENT"
+              ],
+              "type": "string"
+            },
+            {
+              "$ref": "#/$defs/DecimalType"
+            },
+            {
+              "$ref": "#/$defs/ArrayType"
+            },
+            {
+              "$ref": "#/$defs/MapType"
+            },
+            {
+              "$ref": "#/$defs/StructType"
+            }
+          ],
+          "default": "UTF8_STRING",
+          "description": "Target PortableLogicalType of the extracted Zone-1 column.",
+          "title": "Logical Type"
+        },
+        "nullable": {
+          "default": true,
+          "description": "Whether extracted values may be NULL.",
+          "title": "Nullable",
+          "type": "boolean"
+        },
+        "path_segments": {
+          "default": [],
+          "description": "Ordered safe field/key/index segments (bool forbidden, int >= 0).",
+          "items": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              }
+            ]
+          },
+          "title": "Path Segments",
+          "type": "array"
+        },
+        "source_ref": {
+          "description": "In-scope Z0 column or declared unnest_alias to extract from.",
+          "minLength": 1,
+          "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+          "title": "Source Ref",
+          "type": "string"
+        },
+        "target_col": {
+          "description": "Projected Zone-1 staging view output column name.",
+          "minLength": 1,
+          "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+          "title": "Target Col",
+          "type": "string"
+        }
+      },
+      "required": [
+        "target_col",
+        "source_ref"
+      ],
+      "title": "StructuredExtractSpec",
+      "type": "object"
     }
   },
   "$id": "https://opendv.dev/schemas/v2/vault-schema-ir-v2.schema.json",
@@ -2100,6 +3250,13 @@
         "$ref": "#/$defs/BronzeTableSpec"
       },
       "title": "Bronze Tables",
+      "type": "array"
+    },
+    "business_rule_sats": {
+      "items": {
+        "$ref": "#/$defs/BusinessRuleSatSpec"
+      },
+      "title": "Business Rule Sats",
       "type": "array"
     },
     "column_triage": {

@@ -192,6 +192,35 @@ def verify_expected_sha(expected_sha256: str, computed_sha256: str) -> None:
         )
 
 
+def _verify_spec_against_baseline(
+    spec: Mapping[str, Any],
+    resolved_path: Path,
+    computed_sha256: str,
+    class_count: int,
+    property_count: int,
+    individual_count: int,
+    *,
+    label: str = "Pack",
+) -> None:
+    """Verify pack SHA-256 and entity counts against a baseline digest spec object."""
+    expected_sha = spec.get("sha256")
+    if not isinstance(expected_sha, str) or expected_sha.lower() != computed_sha256.lower():
+        raise ReferenceOntologyCorruptError(
+            f"{label} SHA-256 '{computed_sha256}' mismatches baseline "
+            f"'{expected_sha}' ({resolved_path})"
+        )
+    if spec.get("concept_count") != class_count:
+        raise ReferenceOntologyCorruptError(
+            f"{label} concept_count {class_count} mismatches "
+            f"baseline '{spec.get('concept_count')}'"
+        )
+    for fld, actual in (("property_count", property_count), ("individual_count", individual_count)):
+        if fld in spec and spec[fld] != actual:
+            raise ReferenceOntologyCorruptError(
+                f"{label} {fld} {actual} mismatches '{spec[fld]}'"
+            )
+
+
 def verify_pack_against_baselines(
     resolved_path: Path,
     computed_sha256: str,
@@ -200,6 +229,25 @@ def verify_pack_against_baselines(
     individual_count: int,
 ) -> None:
     """Verify package-bundled fibo-core-pack.json against schemas/v2/baseline-digests.json."""
+    verify_reference_pack_against_baselines(
+        "fibo-core",
+        resolved_path,
+        computed_sha256,
+        class_count,
+        property_count,
+        individual_count,
+    )
+
+
+def verify_reference_pack_against_baselines(
+    pack_id: str,
+    resolved_path: Path,
+    computed_sha256: str,
+    class_count: int,
+    property_count: int,
+    individual_count: int,
+) -> None:
+    """Verify a bundled reference pack against schemas/v2/baseline-digests.json."""
     baseline_path = find_baseline_digests_path()
     if baseline_path is None:
         return
@@ -209,31 +257,34 @@ def verify_pack_against_baselines(
         raise ReferenceOntologyCorruptError(
             f"Baseline digests at {baseline_path} corrupted: {err}"
         ) from err
-
-    fibo_spec = baseline_data.get("fibo_core_pack") if isinstance(baseline_data, dict) else None
-    if not isinstance(fibo_spec, dict):
+    if not isinstance(baseline_data, dict):
         raise ReferenceOntologyCorruptError(
-            f"Baseline digests missing 'fibo_core_pack' in {baseline_path}"
+            f"Baseline digests at {baseline_path} must be a JSON object"
         )
-    expected_sha = fibo_spec.get("sha256")
-    if not isinstance(expected_sha, str) or expected_sha.lower() != computed_sha256:
-        raise ReferenceOntologyCorruptError(
-            f"Pack SHA-256 '{computed_sha256}' mismatches baseline "
-            f"'{expected_sha}' ({resolved_path})"
-        )
-    if fibo_spec.get("concept_count") != class_count:
-        raise ReferenceOntologyCorruptError(
-            f"Pack concept_count {class_count} mismatches "
-            f"baseline '{fibo_spec.get('concept_count')}'"
-        )
-    if "property_count" in fibo_spec and fibo_spec["property_count"] != property_count:
-        raise ReferenceOntologyCorruptError(
-            f"Pack property_count {property_count} mismatches '{fibo_spec['property_count']}'"
-        )
-    if "individual_count" in fibo_spec and fibo_spec["individual_count"] != individual_count:
-        raise ReferenceOntologyCorruptError(
-            f"Pack individual_count {individual_count} mismatches '{fibo_spec['individual_count']}'"
-        )
+    if pack_id == "fibo-core":
+        spec = baseline_data.get("fibo_core_pack")
+        if not isinstance(spec, dict):
+            raise ReferenceOntologyCorruptError(
+                f"Baseline digests missing 'fibo_core_pack' in {baseline_path}"
+            )
+        label = "Pack"
+    else:
+        ref_packs = baseline_data.get("reference_packs")
+        if not isinstance(ref_packs, dict) or not isinstance(ref_packs.get(pack_id), dict):
+            raise ReferenceOntologyCorruptError(
+                f"Baseline digests missing reference_packs['{pack_id}'] in {baseline_path}"
+            )
+        spec = ref_packs[pack_id]
+        label = f"Reference pack '{pack_id}'"
+    _verify_spec_against_baseline(
+        spec,
+        resolved_path,
+        computed_sha256,
+        class_count,
+        property_count,
+        individual_count,
+        label=label,
+    )
 
 
 def _assert_str_list(val: Mapping[str, Any], field: str, kind: str, uri: str) -> None:
@@ -246,6 +297,8 @@ def _assert_str_list(val: Mapping[str, Any], field: str, kind: str, uri: str) ->
 
 def validate_pack_v2_data(
     data: Any,
+    *,
+    allow_empty_properties: bool = True,
 ) -> tuple[
     dict[str, Any],
     dict[str, dict[str, Any]],
@@ -267,7 +320,7 @@ def validate_pack_v2_data(
         or not isinstance(individuals, dict)
         or not isinstance(metadata, dict)
         or not classes
-        or not properties
+        or (not allow_empty_properties and not properties)
     ):
         raise ReferenceOntologyCorruptError(
             "Pack v2 must contain non-empty 'classes', 'properties', 'individuals', and 'metadata'"
@@ -459,4 +512,5 @@ __all__ = [
     "validate_pack_v2_data",
     "verify_expected_sha",
     "verify_pack_against_baselines",
+    "verify_reference_pack_against_baselines",
 ]

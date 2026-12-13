@@ -18,6 +18,16 @@ from opendv.models.diagnostics import VerifierDiagnostic
 from opendv.models.project import EvolutionLockSpec
 from opendv.models.vault_ir_certified import CertifiedVaultIR
 from opendv.storage import _sql_ast_checks as _chk
+from opendv.storage._ast_bv_and_zone_rules import (
+    ZoneIoTuple,
+    check_zone_bypass_io,
+    extract_stmt_zone_io,
+)
+from opendv.storage._ast_z1_z3_rules import (
+    check_hash_expr_purity,
+    check_sat_dv_ast_006,
+    is_safe_z1_lateral_unnest,
+)
 from opendv.storage._sql_ast_ir_checks import check_ir_ast_parity, is_hex_wrapper, unwrap_parens
 from opendv.storage.dialects import assign_physical_aliases, get_dialect_profile
 
@@ -30,16 +40,7 @@ _TOKEN_SCAN_RE = re.compile(
 
 _EXEC_FUNCS: frozenset[str] = frozenset({"EXEC", "EXECUTE", "EXECUTE_IMMEDIATE"})
 
-_NONDETERMINISTIC_FUNCS: frozenset[str] = frozenset(
-    {
-        "NOW", "CURRENT_TIMESTAMP", "SYSDATE", "GETDATE", "GETUTCDATE",
-        "RANDOM", "RAND", "UUID", "GEN_RANDOM_UUID", "NEWID",
-    }
-)
-
 _CHAR_LEN_FUNCS: frozenset[str] = frozenset({"STRLEN", "CHAR_LENGTH", "CHARACTER_LENGTH"})
-
-_BYTE_LEN_FUNCS: frozenset[str] = frozenset({"OCTET_LENGTH", "BYTE_LENGTH", "DATALENGTH", "LENGTH"})
 
 _FORBIDDEN_STMT_NODES: tuple[type[exp.Expr], ...] = tuple(
     c
@@ -61,8 +62,6 @@ _FORBIDDEN_STMT_NODES: tuple[type[exp.Expr], ...] = tuple(
     if c is not None
 )
 
-_HASH_DIGEST_FUNCS: frozenset[str] = _chk.HASH_DIGEST_FUNCS
-
 _has_steward_approved_guard = _chk.has_steward_approved_guard
 _is_zero_key_system_seed = _chk.is_zero_key_system_seed
 
@@ -83,51 +82,6 @@ def _diag(
         waivable=False,
         message=message,
     )
-
-
-def _check_hash_expr_purity(
-    alias_node: exp.Alias,
-    dialect: str,
-    entity_label: str,
-    diags: list[tuple[str, str, str]],
-) -> None:
-    alias_name = alias_node.alias.lower()
-    expr_body = alias_node.this
-    if isinstance(expr_body, (exp.Column, exp.Literal)):
-        return
-
-    has_byte_len = False
-    has_null_token = False
-    has_hash_func = False
-    has_cols = False
-    for sub in expr_body.walk():
-        if isinstance(sub, exp.Column):
-            has_cols = True
-        elif isinstance(sub, (exp.Func, exp.Anonymous, exp.CurrentTimestamp)):
-            if isinstance(sub, exp.CurrentTimestamp):
-                msg = f"Non-deterministic timestamp inside hash expression '{alias_name}'."
-                diags.append(("DV-AST-004", entity_label, msg))
-                continue
-            fname = _chk.func_name(sub)
-            if fname in _HASH_DIGEST_FUNCS:
-                has_hash_func = True
-            if fname in _NONDETERMINISTIC_FUNCS:
-                msg = f"Non-deterministic function {fname}() forbidden inside '{alias_name}'."
-                diags.append(("DV-AST-004", entity_label, msg))
-            if fname in _CHAR_LEN_FUNCS or (fname == "LENGTH" and dialect != "clickhouse"):
-                msg = f"Char-length function {fname}() forbidden in Alg A.5 '{alias_name}'."
-                diags.append(("DV-AST-002", entity_label, msg))
-            if fname in _BYTE_LEN_FUNCS and (fname != "LENGTH" or dialect == "clickhouse"):
-                has_byte_len = True
-        elif isinstance(sub, exp.Literal) and sub.is_string and sub.this in ("-1:^^", "-2:^^"):
-            has_null_token = True
-
-    if has_cols and has_hash_func and not has_byte_len:
-        msg = f"Hash expression '{alias_name}' missing UTF-8 byte-length prefix."
-        diags.append(("DV-AST-002", entity_label, msg))
-    if has_cols and has_hash_func and not has_null_token:
-        msg = f"Hash expression '{alias_name}' missing '-1:^^' null token."
-        diags.append(("DV-AST-003", entity_label, msg))
 
 
 @lru_cache(maxsize=16)
@@ -160,28 +114,6 @@ def _split_sql_statements(sql: str, *, track_blocks: bool = False) -> list[str]:
     return chunks
 
 
-def _check_sat_dv_ast_006(
-    stmt: exp.Insert | exp.Merge,
-    rv_targets: list[exp.Table],
-    diags: list[tuple[str, str, str]],
-) -> None:
-    sat_targets = [t for t in rv_targets if (t.name or "").lower().startswith(_chk.SAT_PREFIXES)]
-    if not sat_targets:
-        return
-    sat_lbl = _chk.table_label(sat_targets[0])
-    selects, pivots, bad_outer_join = _chk.iter_query_and_cte_selects(stmt)
-    has_piv = any(not p.args.get("unpivot") for p in pivots)
-    has_sel = any(
-        sel.args.get("group") is not None
-        or sel.args.get("having") is not None
-        or _chk.select_has_scalar_aggregate(sel)
-        for sel in selects
-    )
-    if bad_outer_join or has_piv or has_sel:
-        msg = f"Top-level GROUP BY/HAVING or scalar aggregate forbidden on {sat_lbl}."
-        diags.append(("DV-AST-006", sat_lbl, msg))
-
-
 def _inspect_statement(
     stmt: exp.Expr,
     dialect: str,
@@ -190,6 +122,7 @@ def _inspect_statement(
     dml_targets: list[tuple[str, bool]],
     hd_case_folds: list[tuple[str, str, tuple[str, ...]]],
     view_windows: list[tuple[str, tuple[str, ...]]],
+    zone_io: list[ZoneIoTuple],
     string_token_starts: frozenset[int] = frozenset(),
 ) -> None:
     if isinstance(stmt, (exp.Alias, exp.Column)):
@@ -244,7 +177,9 @@ def _inspect_statement(
             lat_target = sub.this
             while isinstance(lat_target, (exp.Subquery, exp.Paren)):
                 lat_target = lat_target.this
-            if not isinstance(lat_target, (exp.Select, exp.SetOperation)):
+            if not isinstance(lat_target, (exp.Select, exp.SetOperation)) and not (
+                is_safe_z1_lateral_unnest(sub, stmt)
+            ):
                 lbl = sub.sql(dialect=dialect)[:80]
                 diags.append(
                     ("EVAL-AST-01", lbl, f"External LATERAL/APPLY expression forbidden: {lbl}.")
@@ -257,7 +192,7 @@ def _inspect_statement(
             aname = sub.alias
             aname_low = aname.lower()
             if aname_low[:3] == "hk_" or aname_low[:9] == "hash_diff":
-                _check_hash_expr_purity(sub, dialect, _chk.table_label(tbl_ctx), diags)
+                check_hash_expr_purity(sub, dialect, _chk.table_label(tbl_ctx), diags)
             if (aname_low == "hash_diff" or aname_low.startswith("hash_diff__")) and sub.this:
                 for ul in sub.this.find_all(exp.Upper, exp.Lower):
                     if ul.this is not None and not is_hex_wrapper(ul.this):
@@ -328,7 +263,7 @@ def _inspect_statement(
                     if is_del_var or when.find(exp.Update, exp.Delete) is not None:
                         msg = f"MERGE WHEN MATCHED UPDATE/DELETE forbidden on Z2 {lbl}."
                         diags.append(("EVAL-AST-01", lbl, msg))
-                _check_sat_dv_ast_006(sub, rv_targets, diags)
+                check_sat_dv_ast_006(sub, rv_targets, diags)
         elif isinstance(sub, exp.Alter):
             _chk.check_alter_stmt(sub, diags)
         elif isinstance(sub, exp.Insert):
@@ -368,7 +303,8 @@ def _inspect_statement(
                     ):
                         msg = f"INSERT ON CONFLICT UPDATE forbidden on Z2 Raw Vault {lbl}."
                         diags.append(("EVAL-AST-01", lbl, msg))
-                _check_sat_dv_ast_006(sub, rv_targets, diags)
+                check_sat_dv_ast_006(sub, rv_targets, diags)
+    zone_io.extend(extract_stmt_zone_io(stmt))
 
 
 @lru_cache(maxsize=2048)
@@ -381,6 +317,7 @@ def _verify_chunk_cached(
     tuple[tuple[str, bool], ...],
     tuple[tuple[str, str, tuple[str, ...]], ...],
     tuple[tuple[str, tuple[str, ...]], ...],
+    tuple[ZoneIoTuple, ...],
 ]:
     tokenizer, parser = _get_dialect_tools(dialect)
     try:
@@ -388,7 +325,7 @@ def _verify_chunk_cached(
         statements = parser.parse(tokens, chunk)
     except (sqlglot_errors.ParseError, sqlglot_errors.TokenError, ValueError) as exc:
         err_d = ("EVAL-AST-01", "sql_ast", f"SQL parse failure in {dialect}: {exc}")
-        return ((err_d,), (), (), (), ())
+        return ((err_d,), (), (), (), (), ())
 
     string_token_starts = frozenset(t.start for t in tokens if t.token_type == TokenType.STRING)
     diags: list[tuple[str, str, str]] = []
@@ -396,6 +333,7 @@ def _verify_chunk_cached(
     dml_targets: list[tuple[str, bool]] = []
     hd_case_folds: list[tuple[str, str, tuple[str, ...]]] = []
     view_windows: list[tuple[str, tuple[str, ...]]] = []
+    zone_io: list[ZoneIoTuple] = []
     for stmt in statements:
         if stmt is not None:
             _inspect_statement(
@@ -406,6 +344,7 @@ def _verify_chunk_cached(
                 dml_targets,
                 hd_case_folds,
                 view_windows,
+                zone_io,
                 string_token_starts,
             )
     return (
@@ -414,6 +353,7 @@ def _verify_chunk_cached(
         tuple(dml_targets),
         tuple(hd_case_folds),
         tuple(view_windows),
+        tuple(zone_io),
     )
 
 
@@ -442,9 +382,10 @@ class SqlAstVerifier:
         dml_targets_all: list[tuple[str, bool]] = []
         hd_folds_all: list[tuple[str, str, tuple[str, ...]]] = []
         view_windows_all: list[tuple[str, tuple[str, ...]]] = []
+        zone_io_all: list[ZoneIoTuple] = []
 
         for chunk in _split_sql_statements(sql, track_blocks=(dialect == "tsql")):
-            cdiags, ctables, cdml, chd_folds, cwin = _verify_chunk_cached(dialect, chunk)
+            cdiags, ctables, cdml, chd_folds, cwin, czio = _verify_chunk_cached(dialect, chunk)
             diags.extend(_diag(r, e, m) for r, e, m in cdiags)
             for tname in ctables:
                 if (canon_name := planned_hub_map.get(tname)) is not None:
@@ -453,6 +394,12 @@ class SqlAstVerifier:
             dml_targets_all.extend(cdml)
             hd_folds_all.extend(chd_folds)
             view_windows_all.extend(cwin)
+            zone_io_all.extend(czio)
+
+        if zone_io_all:
+            z_diags: list[tuple[str, str, str]] = []
+            check_zone_bypass_io(zone_io_all, ir, z_diags)
+            diags.extend(_diag(r, e, m) for r, e, m in z_diags)
 
         if ir is not None and (hd_folds_all or view_windows_all):
             aliases = physical_aliases or assign_physical_aliases(

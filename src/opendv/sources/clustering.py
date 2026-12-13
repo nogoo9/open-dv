@@ -8,7 +8,7 @@ from collections import defaultdict
 from collections.abc import Mapping, Sequence
 from typing import Final, Literal
 
-from opendv.models.modeling_preferences import TableClusterResult
+from opendv.models.modeling_preferences import PkContainmentOverlap, TableClusterResult
 from opendv.models.sources import TableIndexEntry, TableProfile
 
 NUM_PERMS: Final[int] = 125
@@ -153,8 +153,12 @@ def _split_oversized_component(
     )
 
 
-def cluster_tables(tables: Sequence[TableProfile]) -> TableClusterResult:
-    """Cluster TableProfiles deterministically using 125-perm MinHash + PK/FK edges."""
+def cluster_tables(
+    tables: Sequence[TableProfile],
+    *,
+    containment_overlaps: Sequence[PkContainmentOverlap] = (),
+) -> TableClusterResult:
+    """Cluster TableProfiles deterministically via MinHash + PK/FK + containment edges."""
     if not tables:
         return TableClusterResult(clusters=[], table_to_cluster={}, shard_groups={})
 
@@ -225,6 +229,30 @@ def cluster_tables(tables: Sequence[TableProfile]) -> TableClusterResult:
                 w = max(adj[src_g].get(dst_g, 0.0), 2.0)
                 adj[src_g][dst_g] = w
                 adj[dst_g][src_g] = w
+
+    # Union with PK containment overlaps (HIGH: 2.0, MEDIUM: 1.5; ignore LOW_SUPPRESSED)
+    ref_to_group: dict[str, str] = {}
+    for t in sorted_tables:
+        grp = collapse_shard_name(t.table_name)
+        ref_to_group[t.table_id] = grp
+        ref_to_group[t.table_name] = grp
+    for ov in containment_overlaps:
+        if ov.confidence_tier == "LOW_SUPPRESSED":
+            continue
+        edge_w = (
+            2.0
+            if (
+                ov.confidence_tier == "HIGH"
+                or (ov.confidence_tier is None and ov.overlap_ratio >= 0.90)
+            )
+            else 1.5
+        )
+        ov_src_g = ref_to_group.get(ov.left_table_id)
+        ov_dst_g = ref_to_group.get(ov.right_table_id)
+        if ov_src_g and ov_dst_g and ov_src_g != ov_dst_g:
+            w = max(adj[ov_src_g].get(ov_dst_g, 0.0), edge_w)
+            adj[ov_src_g][ov_dst_g] = w
+            adj[ov_dst_g][ov_src_g] = w
 
     # Connected components
     visited: set[str] = set()
@@ -313,12 +341,13 @@ def build_table_index_entries(
     badge_map: dict[str, Literal["NEW", "UPDATED", "UNCHANGED"]] | None = None,
     modeled_version: str | None = None,
     precomputed_clusters: Mapping[str, str] | None = None,
+    containment_overlaps: Sequence[PkContainmentOverlap] = (),
 ) -> list[TableIndexEntry]:
     """Produce deterministic MinHash-clustered TableIndexEntry DTOs for Step 3a."""
     cluster_map = (
         precomputed_clusters
         if precomputed_clusters is not None
-        else cluster_tables(tables).table_to_cluster
+        else cluster_tables(tables, containment_overlaps=containment_overlaps).table_to_cluster
     )
     entries: list[TableIndexEntry] = []
     for tbl in sorted(tables, key=lambda t: t.table_name):

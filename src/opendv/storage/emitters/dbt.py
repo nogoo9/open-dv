@@ -15,6 +15,10 @@ from opendv.models.project import DbtSqlDialect, EvolutionLockSpec, TargetManife
 from opendv.models.vault_ir import hub_canonical_bk_cols
 from opendv.models.vault_ir_certified import CertifiedVaultIR
 from opendv.storage.dialects import assign_physical_aliases, get_dialect_profile
+from opendv.storage.sql_compiler._business_sat_compiler import (
+    build_business_sat_select_sql,
+    resolve_bv_sat_columns,
+)
 from opendv.storage.sql_compiler._ddl_common import (
     is_pit_bridge_excluded,
     jinja_str,
@@ -28,6 +32,7 @@ from opendv.storage.sql_compiler._z3_z4_dml import (
 from opendv.storage.sql_compiler.ddl_builders import (
     build_mart_view_ddl,
     build_staging_view_ddl,
+    excluded_business_sat_names,
     planned_exclusion_sets,
     resolve_staging_hd_col_map,
 )
@@ -125,9 +130,12 @@ class DbtEmitter:
                 ),
                 stg.view_name,
             )
-            select_jinja = select_body.replace(
-                f"FROM {qualify_name('Z0', bronze_tbl, aliases, dbt_dialect)} AS src",
-                f"FROM {{{{ source('bronze', {jinja_str(bronze_tbl)}) }}}} AS src",
+            bronze_q = qualify_name("Z0", bronze_tbl, aliases, dbt_dialect)
+            source_jinja = f"{{{{ source('bronze', {jinja_str(bronze_tbl)}) }}}}"
+            select_jinja = (
+                select_body
+                .replace(f"FROM {bronze_q} AS src", f"FROM {source_jinja} AS src")
+                .replace(f"FROM {bronze_q} AS _b", f"FROM {source_jinja} AS _b")
             )
             files[f"models/Z1_staging/{stg.view_name}.sql"] = (
                 "{{ config(materialized='view') }}\n\n" + select_jinja + "\n"
@@ -246,6 +254,21 @@ class DbtEmitter:
             )
             z3_models.append(
                 {"name": pb.object_name, "columns": [{"name": c} for c in pb_cols]}
+            )
+
+        # Z3 Business Rule Satellites (bv_sat_*)
+        excluded_bv = excluded_business_sat_names(ir, planned_hubs, excluded_links, excluded_sats)
+        for bv in ir.business_rule_sats:
+            if bv.sat_name in excluded_bv:
+                continue
+            select_sql = build_business_sat_select_sql(bv, ir, profile, aliases)
+            select_jinja = rewrite_dbt_vault_refs(select_sql, ir, aliases, dialect=dbt_dialect)
+            files[f"models/Z3_business_vault/{bv.sat_name}.sql"] = (
+                "{{ config(materialized='table') }}\n\n" + select_jinja + "\n"
+            )
+            bv_cols = resolve_bv_sat_columns(bv)
+            z3_models.append(
+                {"name": bv.sat_name, "columns": [{"name": c.name} for c in bv_cols]}
             )
 
         # Z3 ESAT_INTERVALS & Z4 Information Marts

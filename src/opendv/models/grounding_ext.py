@@ -44,12 +44,16 @@ class GlossaryTermSpec(StrictModel):
     domain_entity: str | None = None
     target_entity: str | None = None
     parent: str | None = None
+    parents: list[str] = Field(default_factory=list)
+    disjoint_with: list[str] = Field(default_factory=list)
+    inverse_of: str | None = None
     expected_type: GlossaryExpectedType | None = None
     identifies: str | None = None
     identifier_scope: Literal["global_standard", "enterprise_sor", "local_source"] | None = None
     pii_category_hint: str | None = None
     allowed_values: list[str] = Field(default_factory=list)
     pattern: str | None = None
+    validator_id: str | None = None
     played_by: str | None = None
     role: str | None = None
 
@@ -77,7 +81,16 @@ class RawDescriptionEntry(StrictModel):
     table_id: str
     column_name: str | None = None
     raw_text: str
-    origin: Literal["catalog_comment", "sidecar_csv", "sidecar_xlsx", "sidecar_md"]
+    origin: Literal[
+        "catalog_comment",
+        "sidecar_csv",
+        "sidecar_xlsx",
+        "sidecar_md",
+        "sidecar_sql",
+        "sidecar_json",
+        "sap_ddic",
+        "query_log_alias",
+    ]
     origin_locator: str
     pii_spans_stripped: int = Field(default=0, ge=0)
 

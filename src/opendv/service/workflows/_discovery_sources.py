@@ -249,7 +249,11 @@ class DiscoverySourcesHelper:
                 sidecar_paths=resolved_sidecars,
                 include_catalog_comments=req.include_catalog_comments,
             )
-            tables_index = build_table_index_entries(profile.tables, source_id)
+            tables_index = build_table_index_entries(
+                profile.tables,
+                source_id,
+                containment_overlaps=profile.pk_containment_overlaps,
+            )
         elif kind in DOC_SOURCE_KINDS:
             local_path = resolve_local_source_path(
                 req.uri_or_filename,
@@ -302,7 +306,11 @@ class DiscoverySourcesHelper:
                 sidecar_paths=resolved_sidecars,
                 include_catalog_comments=req.include_catalog_comments,
             )
-            tables_index = build_table_index_entries(profile.tables, source_id)
+            tables_index = build_table_index_entries(
+                profile.tables,
+                source_id,
+                containment_overlaps=profile.pk_containment_overlaps,
+            )
 
         cfg = ConnectorConfigPayload(
             adapter_id=adapter_spec.adapter_id,
@@ -394,7 +402,11 @@ class DiscoverySourcesHelper:
                     real_row_proving=real_row,
                     include_catalog_comments=include_catalog_comments,
                 )
-            tables_index = build_table_index_entries(profile.tables, source_id)
+            tables_index = build_table_index_entries(
+                profile.tables,
+                source_id,
+                containment_overlaps=profile.pk_containment_overlaps,
+            )
 
         cfg = ConnectorConfigPayload(
             adapter_id=adapter_id,

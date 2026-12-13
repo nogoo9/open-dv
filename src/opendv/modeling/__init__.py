@@ -38,6 +38,7 @@ from opendv.modeling.prompts import scan_fragility_surface
 from opendv.modeling.review import run_v8_horizon_review
 from opendv.modeling.verify_mode import verify_draft_vault
 from opendv.models.modeling_preferences import ModelingPreferences
+from opendv.models.wire_dtos_vault import SemanticCriticSubscores
 
 __all__ = [
     "MODEL_ENV_OVERRIDES",
@@ -58,6 +59,7 @@ __all__ = [
     "ModelingTurnResult",
     "ResolvedModelingModel",
     "RoleKind",
+    "SemanticCriticSubscores",
     "VerifyDraftRequest",
     "VerifyDraftResult",
     "WaveEvolutionInput",

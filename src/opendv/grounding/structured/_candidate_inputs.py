@@ -11,22 +11,11 @@ from opendv.grounding.kernel.calibration import (
     normalize_property_label,
 )
 from opendv.grounding.spi import KnowledgeSource
+from opendv.models.domain_packs import get_foreign_role_prefixes
 from opendv.models.grounding import ColumnEvidence, InferredValueProfile
 from opendv.models.grounding_spi import BackendReasoningResult, RecallHit
 
-FOREIGN_ROLE_PREFIXES: Final[tuple[str, ...]] = (
-    "custodian_",
-    "counterparty_",
-    "issuer_",
-    "advisor_",
-    "broker_",
-    "auditor_",
-    "parent_",
-    "ultimate_",
-    "manager_",
-    "executing_",
-    "prime_",
-)
+FOREIGN_ROLE_PREFIXES: Final[tuple[str, ...]] = get_foreign_role_prefixes()
 
 
 def build_candidate_channel_inputs(
@@ -49,6 +38,7 @@ def build_candidate_channel_inputs(
     is_bool: bool,
     desc_scores: Mapping[str, float] | None = None,
     desc_details: Mapping[str, str] | None = None,
+    dense_scores: Mapping[str, float] | None = None,
 ) -> list[CandidateChannelInputs]:
     """Assemble calibrated channel inputs for merged recall candidates."""
     has_bic = prof.shape.structural_patterns.get("swift_bic", 0.0) >= 0.50
@@ -113,7 +103,7 @@ def build_candidate_channel_inputs(
         )
         lt = normalize_property_label(lbl)
         at = [normalize_property_label(a) for a in als if a.strip()]
-        is_q = ct != lt and (len(ct) > len(lt) or clow.startswith(FOREIGN_ROLE_PREFIXES))
+        is_q = ct != lt and (len(ct) > len(lt) or clow.startswith(get_foreign_role_prefixes()))
         cands.append(
             CandidateChannelInputs(
                 eid,
@@ -142,6 +132,7 @@ def build_candidate_channel_inputs(
                 d_lex,
                 d_only,
                 d_det,
+                dense_scores.get(eid) if dense_scores is not None else None,
             )
         )
     return cands

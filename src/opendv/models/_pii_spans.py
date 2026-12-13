@@ -5,8 +5,14 @@ from __future__ import annotations
 import collections
 import math
 import re
-from collections.abc import Set as AbstractSet
 from typing import Final
+
+from opendv.models._ident_split import (
+    DDL_STOPWORDS as DDL_STOPWORDS,
+)
+from opendv.models._ident_split import (
+    split_identifier_tokens as split_identifier_tokens,
+)
 
 MASKED_PII_TOKEN: Final[str] = "<MASKED_PII>"
 REDACTED_LEAK_RE: Final[re.Pattern[str]] = re.compile(r"(?:<MASKED_PII>|\[REDACTED_)")
@@ -58,6 +64,7 @@ _TOKEN_STRIP_CHARS = ",;()[]{}'\"<>"
 
 _EXEMPT_DOMAIN_CODE_CONTEXT_RE: Final[re.Pattern[str]] = re.compile(
     r"(?i)\b(?:icd[- ]?(?:9|10)(?:\s*cm)?|cpt|ndc|npi|loinc|rxnorm|hcpcs|drg|"
+    r"gtin|gln|sscc|ean|upc|duns|imei|iccid|imsi|"
     r"tracking(?:\s*(?:id|no|nbr|number|#))?|waybill|awb|"
     r"shipment(?:\s*(?:id|no|nbr|#))?|parcel)\b"
 )
@@ -66,52 +73,17 @@ _EXPLICIT_PII_LABEL_RE: Final[re.Pattern[str]] = re.compile(
     r"|card|pan|visa|mastercard|amex)\b"
 )
 _ZERO_WIDTH_RE: Final[re.Pattern[str]] = re.compile(r"[\u200b-\u200f\u2060\ufeff\u00ad]")
-_IDENT_CAMEL_SPLIT_RE: Final[re.Pattern[str]] = re.compile(
-    r"(?<=[a-z])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])|(?<=[A-Za-z])(?=\d)|(?<=\d)(?=[A-Za-z])"
+
+_IBAN_LEN_SPEC: Final[str] = (
+    "AL28 AD24 AT20 AZ28 BH22 BY28 BE16 BA20 BR29 BG22 CR22 HR21 CY28 CZ24 DK18 DO28 "
+    "TL23 EE20 FO18 FI18 FR27 GE22 DE22 GI23 GR27 GL18 GT28 HU28 IS26 IQ23 IE22 IL23 "
+    "IT27 JO30 KZ20 XK20 KW30 LV21 LB28 LI21 LT20 LU20 MK19 MT31 MR27 MU30 MC27 MD24 "
+    "ME22 NL18 NO15 PK24 PS29 PL28 PT25 QA29 RO24 LC32 SM27 ST25 SA24 RS22 SC31 SK24 "
+    "SI20 ES24 SE24 CH21 TN24 TR26 UA29 AE23 GB22 VA22 VG24"
 )
-
-DDL_STOPWORDS: Final[frozenset[str]] = frozenset({
-    "id", "cd", "flg", "ind", "sts", "nbr", "num",
-    "dt", "ts", "dts", "tms", "key", "pk", "fk", "bk", "hk", "sk",
-    "tbl", "col", "fld", "hdr", "dtl", "mstr", "rec", "row", "val",
-    "src", "tgt", "sys", "vw", "tmp", "stg",
-})
-
 _IBAN_COUNTRY_LENGTHS: Final[dict[str, int]] = {
-    "AL": 28, "AD": 24, "AT": 20, "AZ": 28, "BH": 22, "BY": 28, "BE": 16, "BA": 20,
-    "BR": 29, "BG": 22, "CR": 22, "HR": 21, "CY": 28, "CZ": 24, "DK": 18, "DO": 28,
-    "TL": 23, "EE": 20, "FO": 18, "FI": 18, "FR": 27, "GE": 22, "DE": 22, "GI": 23,
-    "GR": 27, "GL": 18, "GT": 28, "HU": 28, "IS": 26, "IQ": 23, "IE": 22, "IL": 23,
-    "IT": 27, "JO": 30, "KZ": 20, "XK": 20, "KW": 30, "LV": 21, "LB": 28, "LI": 21,
-    "LT": 20, "LU": 20, "MK": 19, "MT": 31, "MR": 27, "MU": 30, "MC": 27, "MD": 24,
-    "ME": 22, "NL": 18, "NO": 15, "PK": 24, "PS": 29, "PL": 28, "PT": 25, "QA": 29,
-    "RO": 24, "LC": 32, "SM": 27, "ST": 25, "SA": 24, "RS": 22, "SC": 31, "SK": 24,
-    "SI": 20, "ES": 24, "SE": 24, "CH": 21, "TN": 24, "TR": 26, "UA": 29, "AE": 23,
-    "GB": 22, "VA": 22, "VG": 24,
+    tok[:2]: int(tok[2:]) for tok in _IBAN_LEN_SPEC.split()
 }
-
-
-def split_identifier_tokens(
-    identifier: str,
-    *,
-    drop_stopwords: bool = False,
-    stopwords: AbstractSet[str] = DDL_STOPWORDS,
-) -> list[str]:
-    """Split camelCase, PascalCase, snake_case, kebab-case, spaced, and dotted identifiers."""
-    if not identifier:
-        return []
-    tokens: list[str] = []
-    for chunk in re.split(r"[^A-Za-z0-9]+", identifier):
-        if not chunk:
-            continue
-        for sub in _IDENT_CAMEL_SPLIT_RE.split(chunk):
-            low = sub.lower()
-            if not low:
-                continue
-            if drop_stopwords and low in stopwords:
-                continue
-            tokens.append(low)
-    return tokens
 
 
 def compute_shannon_entropy(text: str) -> float:
@@ -233,11 +205,14 @@ def find_pipe_table_aba_spans(text: str) -> list[tuple[int, int]]:
     return spans
 
 
-def _is_domain_code_exempt(text: str, start: int, end: int) -> bool:
-    """Return True if a +-32-char window indicates a medical/tracking ID without PII labels."""
+def _is_domain_code_exempt(
+    text: str, start: int, end: int, *, col_name: str | None = None
+) -> bool:
+    """Return True if a +-32-char window or col_name indicates a domain code without PII labels."""
     ctx = text[max(0, start - 32) : min(len(text), end + 32)]
-    return bool(_EXEMPT_DOMAIN_CODE_CONTEXT_RE.search(ctx)) and not bool(
-        _EXPLICIT_PII_LABEL_RE.search(ctx)
+    combined = f"{col_name.replace('_', ' ')} {ctx}" if col_name else ctx
+    return bool(_EXEMPT_DOMAIN_CODE_CONTEXT_RE.search(combined)) and not bool(
+        _EXPLICIT_PII_LABEL_RE.search(combined)
     )
 
 
@@ -267,30 +242,29 @@ def _scan_tagged_spans(
     for m in RE_ABA_DIGITS.finditer(text):
         if is_valid_aba_routing(m.group(0)):
             ctx = text[max(0, m.start() - 32) : min(len(text), m.end() + 32)]
-            if RE_ABA_CONTEXT.search(ctx) and not _is_domain_code_exempt(text, m.start(), m.end()):
+            if RE_ABA_CONTEXT.search(ctx) and not _is_domain_code_exempt(
+                text, m.start(), m.end(), col_name=col_name
+            ):
                 tagged.append((m.start(), m.end(), "ABA_ROUTING"))
     for s, e in find_pipe_table_aba_spans(text):
         tagged.append((s, e, "ABA_ROUTING"))
-    for m in RE_SSN.finditer(text):
-        if not _is_domain_code_exempt(text, m.start(), m.end()):
-            tagged.append((m.start(), m.end(), "SSN"))
-    for m in RE_EIN.finditer(text):
-        if not _is_domain_code_exempt(text, m.start(), m.end()):
-            tagged.append((m.start(), m.end(), "EIN"))
+    for tag, rx in (("SSN", RE_SSN), ("EIN", RE_EIN), ("PHONE", RE_PHONE)):
+        for m in rx.finditer(text):
+            if not _is_domain_code_exempt(text, m.start(), m.end(), col_name=col_name):
+                tagged.append((m.start(), m.end(), tag))
     for m in RE_EMAIL.finditer(text):
         tagged.append((m.start(), m.end(), "EMAIL"))
-    for m in RE_PHONE.finditer(text):
-        if not _is_domain_code_exempt(text, m.start(), m.end()):
-            tagged.append((m.start(), m.end(), "PHONE"))
     for m in RE_IBAN.finditer(text):
         if is_valid_iban(m.group(0)):
             tagged.append((m.start(), m.end(), "IBAN"))
     for m in RE_CC_PAN.finditer(text):
-        if is_valid_luhn(m.group(0)) and not _is_domain_code_exempt(text, m.start(), m.end()):
+        if is_valid_luhn(m.group(0)) and not _is_domain_code_exempt(
+            text, m.start(), m.end(), col_name=col_name
+        ):
             tagged.append((m.start(), m.end(), "CC_PAN"))
     if not exempt_high_entropy and not is_non_credential_digest_column(col_name):
         for m in RE_HEX_64.finditer(text):
-            if not _is_domain_code_exempt(text, m.start(), m.end()):
+            if not _is_domain_code_exempt(text, m.start(), m.end(), col_name=col_name):
                 tagged.append((m.start(), m.end(), "HEX_64"))
         secret_tokens = set(find_high_entropy_tokens(text))
         if secret_tokens:
@@ -301,7 +275,7 @@ def _scan_tagged_spans(
                     lead = len(raw_tok) - len(raw_tok.lstrip(_TOKEN_STRIP_CHARS))
                     s_idx = m.start() + lead
                     e_idx = s_idx + len(stripped)
-                    if not _is_domain_code_exempt(text, s_idx, e_idx):
+                    if not _is_domain_code_exempt(text, s_idx, e_idx, col_name=col_name):
                         tagged.append((s_idx, e_idx, "HIGH_ENTROPY_SECRET"))
     if include_redacted_leaks:
         for m in REDACTED_LEAK_RE.finditer(text):

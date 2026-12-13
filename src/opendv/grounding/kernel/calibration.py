@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import math
 import re
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from typing import Literal
+from typing import Final, Literal
 
 from opendv.grounding.kernel._calibration_helpers import (
     _CHANNELS,
@@ -17,11 +17,16 @@ from opendv.grounding.kernel._calibration_helpers import (
     compute_logit_normal_ci,
     compute_phi_agent,
     compute_phi_anchor,
+    compute_phi_dense,
     compute_phi_lex,
     compute_sigma_disagree,
     compute_sigma_eff,
     normalize_column_tokens,
     normalize_property_label,
+)
+from opendv.grounding.kernel._conformal import (
+    is_conformal_mode_active,
+    select_conformal_outcome,
 )
 from opendv.models.grounding import (
     CandidateMapping,
@@ -39,6 +44,13 @@ from opendv.models.grounding import (
 from opendv.models.grounding_spi import CalibrationParams, TableRerankAssignment
 
 _OPAQUE_RE = re.compile(r"(?i)^(?:[a-z]|(?:col|c|f|field|attr|column|var|v)_?\d+)$")
+_DEFAULT_DENSE_CHANNEL_WEIGHT: Final[float] = 1.4
+
+
+def _channel_weight(weights: Mapping[str, float], channel: str) -> float:
+    if channel == "dense":
+        return weights.get("dense", _DEFAULT_DENSE_CHANNEL_WEIGHT)
+    return weights.get(channel, 0.0)
 
 
 @dataclass(frozen=True, slots=True)
@@ -69,6 +81,7 @@ class CandidateChannelInputs:
     desc_lex_score: float = 0.0
     desc_only_rescue: bool = False
     desc_lex_detail: str = ""
+    dense_score: float | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -87,6 +100,7 @@ class ColumnCalibrationContext:
     is_fast_pathed: bool = False
     prescreen_category: Literal["system_audit_metadata", "technical_surrogate"] | None = None
     prescreen_detail: str | None = None
+    dense_enabled: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -119,6 +133,9 @@ class CalibrationOutcome:
     steward_summary: str
     scored_candidates: list[ScoredCandidate]
     has_any_hard_veto: bool
+    conformal_set_ids: tuple[str, ...] = ()
+    null_in_conformal_set: bool = False
+    conformal_quantile_used: float | None = None
 
 
 def determine_suggested_predicate(
@@ -174,6 +191,8 @@ def compute_observed_channels(
         obs.add("anchor")
     if ctx.rerank_assignment is not None:
         obs.add("agent")
+    if ctx.dense_enabled and any(c.dense_score is not None for c in candidates):
+        obs.add("dense")
     return frozenset(obs)
 
 
@@ -185,6 +204,8 @@ def compute_active_channels(
         active.add("surface")
     if ctx.anchor_enabled:
         active.add("anchor")
+    if ctx.dense_enabled:
+        active.add("dense")
     if ctx.rerank_expected and not ctx.is_fast_pathed:
         active.add("agent")
     return frozenset(active)
@@ -207,7 +228,11 @@ def softmax_with_null(
         compute_phi_agent(0, asgn, w_agent=w_ag)[1]
         if "agent" in m_obs and asgn is not None else 0.0
     )
-    s_null = params.s_null_base + params.gamma_null * sum(w.get(m, 0.0) for m in m_obs) + s_abs
+    s_null = (
+        params.s_null_base
+        + params.gamma_null * sum(_channel_weight(w, m) for m in m_obs)
+        + s_abs
+    )
 
     staged: list[tuple[CandidateChannelInputs, float, dict[str, float], frozenset[str]]] = []
     for idx, c in enumerate(active):
@@ -219,11 +244,15 @@ def softmax_with_null(
             "shape_range": _clamp(c.shape_range_score),
             "anchor": compute_phi_anchor(c.base_anchor_score, c.inverse_direction_score),
         }
+        if "dense" in m_obs and c.dense_score is not None:
+            raw["dense"] = compute_phi_dense(c.dense_score)
         if "agent" in m_obs and asgn is not None:
             r_idx = idx if c.rerank_index is None else c.rerank_index
             raw["agent"], _ = compute_phi_agent(r_idx, asgn, w_agent=w_ag)
         phi = {m: raw[m] for m in _CHANNELS if m in m_obs and m in raw}
-        staged.append((c, params.beta_0 + sum(w.get(m, 0.0) * phi[m] for m in phi), phi, m_act))
+        staged.append(
+            (c, params.beta_0 + sum(_channel_weight(w, m) * phi[m] for m in phi), phi, m_act)
+        )
 
     temp = max(_EPS, params.T)
     s_n, s_cs = s_null / temp, [row[1] / temp for row in staged]
@@ -245,11 +274,17 @@ def softmax_with_null(
             if use_desc
             else f"lexical_score={c.lex_score:.3f}"
         )
-        dets = {"lex": lex_detail, "surface": c.surface_detail,
-                "shape_range": c.shape_detail, "anchor": c.anchor_detail}
+        dense_detail = f"dense_cosine={c.dense_score:.3f}" if c.dense_score is not None else ""
+        dets = {
+            "lex": lex_detail,
+            "surface": c.surface_detail,
+            "shape_range": c.shape_detail,
+            "anchor": c.anchor_detail,
+            "dense": dense_detail,
+        }
         contribs = [
             EvidenceContribution(
-                channel=ch, score=phi[ch], weight=w.get(ch, 0.0),
+                channel=ch, score=phi[ch], weight=_channel_weight(w, ch),
                 detail=dets.get(ch) or f"{ch.split('_')[0]}_phi={phi[ch]:.2f}",
             )
             for ch in phi
@@ -311,6 +346,20 @@ def select_and_calibrate(
     fast_ok = ctx.prescreen_category is None and check_fast_path_eligible(
         ctx, scored, params, any_hard_veto=any_veto
     )
+    if is_conformal_mode_active(params, policy):
+        return select_conformal_outcome(
+            ctx,
+            scored,
+            p_null,
+            any_veto,
+            params,
+            policy,
+            fast_ok=fast_ok,
+            infer_no_match_fn=infer_no_match_category,
+            to_mapping_fn=lambda r, sc, st: _to_mapping(r, sc, st, ctx, params, policy.ci_level),
+            build_summary_fn=build_steward_summary,
+            outcome_cls=CalibrationOutcome,
+        )
     reason: ReviewReason | None = None
     choices: list[CandidateMapping] = []
     cat: NoMatchCategory | None = None
@@ -373,7 +422,8 @@ __all__ = [
     "CalibrationOutcome", "CandidateChannelInputs", "ColumnCalibrationContext", "ScoredCandidate",
     "build_steward_summary", "check_fast_path_eligible", "compute_active_channels",
     "compute_logit_normal_ci", "compute_observed_channels", "compute_phi_agent",
-    "compute_phi_anchor", "compute_phi_lex", "compute_sigma_disagree", "compute_sigma_eff",
-    "determine_suggested_predicate", "infer_no_match_category", "normalize_column_tokens",
-    "normalize_property_label", "select_and_calibrate", "softmax_with_null",
+    "compute_phi_anchor", "compute_phi_dense", "compute_phi_lex", "compute_sigma_disagree",
+    "compute_sigma_eff", "determine_suggested_predicate", "infer_no_match_category",
+    "normalize_column_tokens", "normalize_property_label", "select_and_calibrate",
+    "softmax_with_null",
 ]

@@ -1,4 +1,4 @@
-# `open-dv` — Data Vault 2.0 Modeller, Prover & Multi-Dialect Compiler (`2.1.2`)
+# `open-dv` — Data Vault 2.0 Modeller, Prover & Multi-Dialect Compiler (`2.2.0`)
 
 [![PyPI version](https://img.shields.io/pypi/v/open-dv-py.svg?color=2d7a4f&label=PyPI%20open-dv-py)](https://pypi.org/project/open-dv-py/)
 [![OpenSSF Scorecard](https://api.securityscorecards.dev/projects/github.com/nogoo9/open-dv/badge)](https://scorecard.dev/viewer/?uri=github.com/nogoo9/open-dv)
@@ -69,12 +69,12 @@ Watch all **7 live feature tutorials with voiceover and closed captions** at [**
 | **Stage 3 · Vault Model & Proof** | **Stage 4 · Compile & Export** |
 | ![Stage 3: Vault Model & Proof](apps/opendv-website/public/screenshots/stage-3-vault-proof.webp)<br/>Inspect `Z0–Z4` lineage, deterministic Rule Scorecard, Sample-Row Proof, and Gate V8 verdicts. | ![Stage 4: Compile & Export](apps/opendv-website/public/screenshots/stage-4-compile-seal.webp)<br/>Seal certified waves, run live DuckDB queries, and export across 11 warehouse targets. |
 
-### Governance Controls Across Stages 1–3
+### Capabilities & Governance Controls Across Stages 1–4
 
-- **Stage 1 (`Setup & Data`):** Async multi-file upload queue, eager local Tesseract OCR for scanned PDFs, and a harmonized source & evidence catalog.
-- **Stage 2 (`Business Concepts`):** `"document_scan"` structured-anchored document enrichment (`Checks 1–5` contradictions, `--steward-control`), `TermHint` hover glossary definitions, CodeMirror YAML glossary editor with scalable visual preview, **100% column accountability gate** (every column explicitly modeled or omitted with rationale), tentative relationship confirmation, and a focused concept graph.
-- **Stage 3 (`Vault Model & Proof`):** Live modeling progress telemetry, read-only `Z0–Z4` run preview, generalized human-in-the-loop interrupts, and persisted `MODELING_DECISION` overrides with a Decisions tab and rebuild cue.
-- **Stage 4 (`Compile & Export`):** Certified wave sealing (`EvolutionLockSpec`), live DuckDB sample-row verification, and multi-target DDL/dbt/Iceberg export.
+- **Stage 1 (`Setup & Data`):** Async multi-file upload queue, eager local Tesseract OCR for scanned PDFs, harmonized source & evidence catalog, `FastRFD` stripped-partition functional/composite key discovery, `AIND` sentinel-filtered & zero-lexical composite FK containment, SAP DDIC (`DD02T`/`DD03L`/`DD04T`/`DD07T`/`DD08L`) & Oracle/Postgres/Snowflake/JSON/SQL-comment catalog sidecar parsers, and `sqlglot` AST query-log equi-join mining.
+- **Stage 2 (`Business Concepts`):** `6` pluggable `DomainPack`s (`common`, `finance`, `healthcare`, `manufacturing`, `telecom`, `erp_sap` with `29` deterministic validators), `5` wheel-bundled reference ontology packs (`FIBO`, `FHIR R4 + OMOP CDM v5.4`, `ISA-95 + GS1 EPCIS`, `TM Forum SID`, `Schema.org B2B`) compiled via [`scripts/vendor_pack.py`](scripts/vendor_pack.py) (`OWL/RDFS`, `SKOS`, `LinkML`), `GlossaryKnowledgeSource` hierarchy/domain-range/validator reasoning, Split Conformal Prediction + structural active learning, `"document_scan"` structured-anchored enrichment (`Checks 1–6` contradictions including Check 6 relationship-containment mismatch, `--steward-control`), `CompetencyQuestionSpec` (`CQ2Onto` `ONT-AP-006`), `TermHint` hover glossary definitions, CodeMirror YAML glossary editor with live visual preview, **100% column accountability gate**, and tentative relationship confirmation.
+- **Stage 3 (`Vault Model & Proof`):** Live modeling progress telemetry, read-only `Z0–Z4` run preview, forward ontology alignment `Gate V1b` (`DV-STR-018..023`, including non-waivable `DV-STR-021` PII isolation), hardened `V5` grain/column-type locks & `Alg A.9a` lossless-widening `EVO-03` guard, `M-MAD` multi-critic panel (`>80`-entity 1-hop Hub-cluster partitioning, `V6b` waiver firewall, optional `cross_provider_critics`), hardened `:memory:` `DuckDBProver` (`>5,000`-row salted key-digest RI, retroactive bitemporal restatements `DV-DYN-008`/`DV-DYN-015`, metamorphic probes `MR-1..MR-3`, `CQ2SQL` verification), generalized human-in-the-loop interrupts, and persisted `MODELING_DECISION` overrides with a Decisions tab and rebuild cue.
+- **Stage 4 (`Compile & Export`):** Certified wave sealing (`EvolutionLockSpec`), live DuckDB sample-row verification, and deterministic 11-target DDL/dbt/Iceberg/Parquet export supporting nested/hierarchical & Business Vault IR (`StructType` across all 11 targets, declarative Zone-1 `LateralUnnestSpec` & `StructuredExtractSpec`, `Link-PIT`s `pit_lnk_*`, cycle-safe bounded recursive `hal_*` BOM Bridges, and 11-target `BusinessRuleSatSpec` guarded by `EVAL-AST-01`).
 
 | Workbench Surface | Route | Purpose |
 | :--- | :--- | :--- |

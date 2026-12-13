@@ -5,13 +5,14 @@ from __future__ import annotations
 import hashlib
 import logging
 import re
-from collections.abc import Sequence
+from collections.abc import Collection, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
 import opendv.modeling.token_utils as tu
 import opendv.models as m
 from opendv.modeling._interrupt_policy import format_decision_for_prompt
+from opendv.modeling._mmad_critics import scrub_serialized_value
 from opendv.modeling._prompt_helpers import (
     CompactColumnTuple,
     _compact_ir,
@@ -109,6 +110,20 @@ def _load_pack_text(agent_id: str, pack_loader: _ML = None) -> str:
     return (raw.split(sep, 1)[1] if raw.startswith("---\n") and sep in raw else raw).strip()
 
 
+def _ser_prior_v7(v: m.SemanticCriticVerdict) -> Any:
+    raw = v.model_dump(mode="json")
+    for k, default in (
+        ("subscores", None),
+        ("rejected_waivers", {}),
+        ("audited_cluster_count", 1),
+        ("entity_coverage_ratio", 1.0),
+        ("cross_provider_paired", False),
+    ):
+        if raw.get(k) == default:
+            raw.pop(k, None)
+    return scrub_serialized_value(raw)
+
+
 def _assemble(payload: dict[str, Any], hints: str | None, floor: str) -> str:
     body = tu.compact_json_dumps(payload)
     txt = tu.format_untrusted_business_context(validate_business_context_hints(hints))
@@ -200,8 +215,14 @@ def build_ship_vault_prompt(
             ("remediation_hints", _jl(rem[:25]) if rem else None),
             ("repair_skill_guidance", repair_snippets),
             ("horizon_assumptions", _jl(horizon_assumptions) if horizon_assumptions else None),
-            ("prior_v7_verdict", _j(prior_v7_verdict) if prior_v7_verdict else None),
-            ("prior_v8_verdict", _j(prior_v8_verdict) if prior_v8_verdict else None),
+            (
+                "prior_v7_verdict",
+                _ser_prior_v7(prior_v7_verdict) if prior_v7_verdict else None,
+            ),
+            (
+                "prior_v8_verdict",
+                scrub_serialized_value(_j(prior_v8_verdict)) if prior_v8_verdict else None,
+            ),
             (
                 "prior_draft_summary",
                 {
@@ -251,16 +272,17 @@ def _finalize_critic(
     prior_v8: _V8,
     floor: str,
     ontology: m.GraphAOntology | None = None,
+    boundary_hubs: set[str] | None = None,
 ) -> str:
     g_txt, _ = resolve_modeling_guide(guide_md, loader)
     a7 = build_compact_7tuple_summary(profiles)
     base |= {
         "modeling_preferences": _j(prefs or m.ModelingPreferences()),
         "modeling_guide": g_txt,
-        "ir_summary": _compact_ir(ir),
+        "ir_summary": _compact_ir(ir, boundary_hubs=boundary_hubs),
         "remediation_hints": _jl(rem),
         "horizon_assumptions": _jl(assumptions),
-        "prior_v8_verdict": _j(prior_v8) if prior_v8 else None,
+        "prior_v8_verdict": scrub_serialized_value(_j(prior_v8)) if prior_v8 else None,
         "graph_b_columns_7tuple": a7,
     }
     out = _assemble(base, hints, floor)
@@ -279,10 +301,25 @@ def _finalize_critic(
         for t in _tbls(profiles)
     ]
     v6b = base.get("v6b_diagnostics", ())
+    just_ents = {j.entity_name for j in ir.justifications if j.entity_name}
+    just_wids = {j.waiver_id for j in ir.justifications if j.waiver_id}
+    just_pairs = {(j.rule_id, j.entity_name) for j in ir.justifications}
+
+    def _matches_just(d: Mapping[str, Any]) -> bool:
+        ename = d.get("entity_name")
+        rid = d.get("rule_id")
+        swid = d.get("suggested_waiver_id")
+        return (
+            (isinstance(ename, str) and ename in just_ents)
+            or (isinstance(rid, str) and isinstance(ename, str) and (rid, ename) in just_pairs)
+            or (isinstance(swid, str) and swid in just_wids)
+        )
+
     for lim, mfc, mts, ecap in ((24, 250, 200, 150), (8, 60, 80, 80)):
         frag = scan_fragility_surface(ir, profiles, locks, compact_limit_per_kind=lim)
         ents = (
             {d["entity_name"] for d in v6b}
+            | just_ents
             | set(frag.bitemporal_gaps)
             | {
                 h.hub_name
@@ -313,7 +350,9 @@ def _finalize_critic(
         comp = base | {
             "compaction_mode": "wide_catalog_summary",
             "fragility_surface": _j(frag),
-            "ir_summary": _compact_ir(ir, comp=True, fl=ents, cap=ecap),
+            "ir_summary": _compact_ir(
+                ir, comp=True, fl=ents, cap=ecap, boundary_hubs=boundary_hubs
+            ),
             "graph_b_columns_7tuple": {
                 "flagged_columns_7tuple": [c for c in a7 if c[0] in ft][:mfc],
                 "table_summaries": sums[:mts],
@@ -322,7 +361,9 @@ def _finalize_critic(
         if compact_ont is not None:
             comp["ontology"] = compact_ont
         if v6b:
-            comp["v6b_diagnostics"] = v6b[:40]
+            pri_v6b = [d for d in v6b if _matches_just(d)]
+            rest_v6b = [d for d in v6b if not _matches_just(d)]
+            comp["v6b_diagnostics"] = [*pri_v6b, *rest_v6b[: max(0, 40 - len(pri_v6b))]]
         out = _assemble(comp, hints, floor)
         if tu.count_tokens(out) <= _C:
             return out
@@ -344,13 +385,20 @@ def build_v7_prompt(
     prior_v8_verdict: _V8 = None,
     active_modeling_decisions: Sequence[ProjectModelingDecision] = (),
     answered_dedup_keys: Sequence[str] = (),
+    cluster_id: str | None = None,
+    boundary_hubs: Collection[str] | None = None,
 ) -> str:
     """V7 critic prompt."""
+    b_hubs = set(boundary_hubs) if boundary_hubs else None
     base: dict[str, Any] = {
         "gate": "V7",
         "ontology": _compact_ont(ontology),
         "v6b_diagnostics": _jl(verifier_report.v6b_diagnostics),
     }
+    if cluster_id is not None:
+        base["cluster_id"] = cluster_id
+    if b_hubs:
+        base["boundary_hubs"] = sorted(b_hubs)
     if active_modeling_decisions:
         base["active_modeling_decisions"] = [
             format_decision_for_prompt(d) for d in active_modeling_decisions
@@ -371,6 +419,7 @@ def build_v7_prompt(
         prior_v8_verdict,
         "v7_floor",
         ontology=ontology,
+        boundary_hubs=b_hubs,
     )
 
 

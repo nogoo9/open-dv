@@ -328,16 +328,30 @@ class ProjectionState:
         *,
         edge: LogicalFkEdge | None = None,
     ) -> str | None:
-        sem = c.choices[0].semantic_context if c.choices else None
+        sem = c.choices[0].semantic_context if (c.status == "MATCHED" and c.choices) else None
         cand = (
             (sem.played_by_uri if sem else None)
             or (sem.target_entity_uri if sem else None)
             or (sem.identified_entity_uri if sem else None)
         )
+        if edge is not None and (res := self._resolve_target_table_concept(edge.right_table_id)):
+            if sem is not None and (pb_raw := sem.played_by_uri):
+                pb = self.pby.get(pb_raw) or (
+                    pb_raw if pb_raw in self.cn else self.s2u.get(pb_raw)
+                )
+                if pb and pb != res and (
+                    self.cns.get(res, {}).get("played_by_uri") == pb_raw
+                    or self.cns.get(pb, {}).get("played_by_uri") == pb_raw
+                    or any(
+                        (co.concept_uri == res and co.parent_concept_uri == pb)
+                        or (co.concept_uri == pb and co.parent_concept_uri == res)
+                        for co in self.ont.concepts
+                    )
+                ):
+                    return pb
+            return res
         if cand and (cand in self.cn or cand in self.s2u):
             return cand if cand in self.cn else self.s2u[cand]
-        if edge is not None and (res := self._resolve_target_table_concept(edge.right_table_id)):
-            return res
         if self.c_idx is not None:
             col_cf = c.column_name.casefold()
             for candidate_edge in logical_fks_for_table(self.c_idx, tid):

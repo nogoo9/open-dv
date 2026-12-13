@@ -452,6 +452,7 @@ describe("Stage 2 Explorer layer='all', ExtractedEvidenceTree, Inspector & Accou
 			concept_name: "MarginCall",
 			description: "Initial staged margin call",
 			key_authority_tier: "TIER_2_ENTERPRISE_SOR" as const,
+			is_planned_deferral: false,
 			rationale: "Staged extraction",
 		};
 		const stagedDetail = mkDetail(stagedSummary, {
@@ -466,6 +467,7 @@ describe("Stage 2 Explorer layer='all', ExtractedEvidenceTree, Inspector & Accou
 		// Pre-seed equivalent stagedOp with reordered keys -> must deduplicate instead of duplicating
 		const reorderedExisting = {
 			rationale: "Staged extraction",
+			is_planned_deferral: false,
 			key_authority_tier: "TIER_2_ENTERPRISE_SOR",
 			description: "Initial staged margin call",
 			concept_name: "MarginCall",
@@ -890,6 +892,7 @@ describe("Stage 2 Explorer layer='all', ExtractedEvidenceTree, Inspector & Accou
 						concept_name: "Settlement",
 						description: "Trade settlement",
 						key_authority_tier: "TIER_2_ENTERPRISE_SOR",
+						is_planned_deferral: false,
 						rationale: "Staged extraction",
 					},
 				],
@@ -1726,6 +1729,7 @@ describe("Stage 2 Explorer layer='all', ExtractedEvidenceTree, Inspector & Accou
 					target_link: "lnk_t_c",
 					grain_semantics: "Per trade",
 					description: "Ccy",
+					is_planned_deferral: false,
 				},
 				rationale: "rel",
 			},
@@ -1784,6 +1788,7 @@ describe("Stage 2 Explorer layer='all', ExtractedEvidenceTree, Inspector & Accou
 				concept_name: "Trade",
 				description: "Trade",
 				key_authority_tier: "TIER_2_ENTERPRISE_SOR",
+				is_planned_deferral: false,
 				rationale: "concept",
 			},
 		]);

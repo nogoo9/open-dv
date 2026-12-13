@@ -178,8 +178,8 @@ def test_uat_v25_agt_01_pack_loader_and_trusted_workspace_overrides(tmp_path: Pa
 def test_uat_v25_agt_02_model_tier_matrix_and_zero_legacy_remap() -> None:
     """UAT-V25-AGT-02: Native (provider, ModelTier) defaults, env overrides, strict V7 lock."""
     expected_defaults = {
-        ("agy", "FRONTIER_CRITIC"): "gemini-4-argon-high",
-        ("agy", "STANDARD_WORKER"): "gemini-3.8-flash-high",
+        ("agy", "FRONTIER_CRITIC"): "Gemini 4 Neon (High)",
+        ("agy", "STANDARD_WORKER"): "Gemini 4 Carbon (Medium)",
         ("gemini", "FRONTIER_CRITIC"): "gemini-2.5-pro",
         ("gemini", "STANDARD_WORKER"): "gemini-2.5-flash",
         ("claude-cli", "FRONTIER_CRITIC"): "claude-opus-4-6",
@@ -226,7 +226,7 @@ def test_uat_v25_agt_02_model_tier_matrix_and_zero_legacy_remap() -> None:
         env={},
     )
     assert v8_locked.tier == "FRONTIER_CRITIC"
-    assert v8_locked.model_id == "gemini-4-argon-high"
+    assert v8_locked.model_id == "Gemini 4 Neon (High)"
 
     with pytest.raises(OpenDVError) as exc_lock:
         enforce_v7_tier_lock("strict", "STANDARD_WORKER")
@@ -248,7 +248,7 @@ async def test_uat_v25_agt_03_subprocess_flags_env_allowlist_unwrap_and_reaping(
     # 1. agy command contract (short vs oversized > 7500, no unsupported mcp/tools flags)
     agy_short_cmd, agy_short_stdin = build_agy_command(
         "agy.exe",
-        model_id="gemini-3.8-flash-high",
+        model_id="Gemini 4 Hydrogen (High)",
         prompt="short prompt",
     )
     assert "--print=short prompt" in agy_short_cmd
@@ -259,7 +259,7 @@ async def test_uat_v25_agt_03_subprocess_flags_env_allowlist_unwrap_and_reaping(
     long_prompt = "X" * (_MAX_CLI_FLAG_CHARS + 50)
     agy_long_cmd, agy_long_stdin = build_agy_command(
         "agy.exe",
-        model_id="gemini-3.8-flash-high",
+        model_id="Gemini 4 Hydrogen (High)",
         prompt=long_prompt,
     )
     assert "--input-format" in agy_long_cmd
@@ -2250,4 +2250,113 @@ def test_cli_json_fence_and_prose_stripping_fail_closed() -> None:
             cli_label="agy CLI",
         )
     assert exc_bad.value.error_code == ErrorCode.AGENT_EXECUTION_FAILED
+
+
+def test_normalize_step4_raw_ops_and_stage_coordinator_col_less_bindings(tmp_path: Path) -> None:
+    """Col-less AddTableBinding and AddAttribute(table_bindings=...) normalize and stage safely."""
+    from opendv.models.wire_dtos_discovery import ProjectInitReq
+    from opendv.service import OpenDVService
+    from opendv.service._mcp_tools import BrokerToolContext
+    from opendv.service.workflows._discovery_run_ctx import (
+        normalize_step4_raw_op,
+        normalize_step4_raw_ops,
+        validate_step4_additive_op,
+    )
+    from opendv.service.workflows._discovery_run_post import stage_coordinator_proposed_ops
+
+    # (a) Standalone AddTableBinding missing col_name with attribute_name -> col_name inferred
+    tb_with_attr = normalize_step4_raw_ops(
+        {
+            "op_type": "AddTableBinding",
+            "concept_uri": "urn:am:Product",
+            "table_id": "src-1:Products",
+            "attribute_name": "sku",
+        }
+    )
+    assert len(tb_with_attr) == 1
+    tb_op = validate_step4_additive_op(tb_with_attr[0], run_id="r-tb").op
+    assert tb_op.op_type == "AddTableBinding"
+    assert tb_op.binding.source_id == "src-1"
+    assert tb_op.binding.table_id == "src-1:Products"
+    assert tb_op.binding.col_name == "sku"
+    assert tb_op.binding.attribute_name == "sku"
+
+    # (b) Standalone AddTableBinding missing both col_name and attribute_name -> dropped ([])
+    col_less_tb = {
+        "op_type": "AddTableBinding",
+        "concept_uri": "urn:am:Product",
+        "table_id": "src-1:Products",
+    }
+    assert normalize_step4_raw_ops(col_less_tb) == []
+    assert normalize_step4_raw_op(col_less_tb) == col_less_tb
+
+    # (c) AddAttribute with table_bindings=[{"table_id": "src-1:Products"}] -> expands binding
+    attr_ops = normalize_step4_raw_ops(
+        {
+            "op_type": "AddAttribute",
+            "concept_uri": "urn:am:Product",
+            "attribute": {"name": "sku", "logical_type": "UTF8_STRING"},
+            "table_bindings": [{"table_id": "src-1:Products"}],
+        }
+    )
+    assert len(attr_ops) == 2
+    norm_attr = validate_step4_additive_op(attr_ops[0], run_id="r-tb").op
+    norm_tb = validate_step4_additive_op(attr_ops[1], run_id="r-tb").op
+    assert norm_attr.op_type == "AddAttribute" and norm_attr.attribute.name == "sku"
+    assert norm_tb.op_type == "AddTableBinding"
+    assert norm_tb.binding.source_id == "src-1"
+    assert norm_tb.binding.table_id == "src-1:Products"
+    assert norm_tb.binding.attribute_name == "sku"
+    assert norm_tb.binding.col_name == "sku"
+
+    # End-to-end stage_coordinator_proposed_ops handles empty/dropped batches & expanded ops
+    svc = OpenDVService(tmp_path / "ws", state_dir=tmp_path / "state")
+    svc.init_project(ProjectInitReq(project_id="p-norm", domain_namespace="am"))
+    ctx = BrokerToolContext(
+        project_id="p-norm",
+        run_id="r-norm",
+        project_service=svc.project_service,
+        runtime_store=svc.runtime_store,
+    )
+    broker_stub = type("_Broker", (), {"context": ctx})()
+
+    # Only an unrecoverable col-less AddTableBinding -> drops cleanly without staging or error
+    stage_coordinator_proposed_ops(
+        broker=broker_stub,  # type: ignore[arg-type]
+        run_id="r-norm",
+        proposed_ops=[col_less_tb],
+        reference_pack_id=None,
+        reference_pack_sha256=None,
+    )
+    assert svc.get_ontology_bundle("p-norm").staged_candidates == []
+
+    # Mixed batch: AddConcept + AddAttribute(table_bindings=[...]) + unrecoverable AddTableBinding
+    stage_coordinator_proposed_ops(
+        broker=broker_stub,  # type: ignore[arg-type]
+        run_id="r-norm",
+        proposed_ops=[
+            {
+                "op_type": "AddConcept",
+                "concept_uri": "urn:am:Product",
+                "concept_name": "Product",
+            },
+            {
+                "op_type": "AddAttribute",
+                "concept_uri": "urn:am:Product",
+                "attribute": {"name": "sku", "logical_type": "UTF8_STRING"},
+                "table_bindings": [{"table_id": "src-1:Products"}],
+            },
+            col_less_tb,
+        ],
+        reference_pack_id=None,
+        reference_pack_sha256=None,
+    )
+    staged_ops = [
+        op for cand in svc.get_ontology_bundle("p-norm").staged_candidates for op in cand.staged_ops
+    ]
+    tb_staged = [op for op in staged_ops if op.op_type == "AddTableBinding"]
+    assert len(tb_staged) == 1
+    assert tb_staged[0].binding.source_id == "src-1"
+    assert tb_staged[0].binding.col_name == "sku"
+    assert tb_staged[0].binding.attribute_name == "sku"
 

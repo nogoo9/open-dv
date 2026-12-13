@@ -293,7 +293,7 @@ class SubprocessHarnessRunner(AgentHarnessPort):
             and request.agent_id in ("grounding-reranker", "glossary-bootstrapper", "document_scan")
             and resolved.source == "default"
         ):
-            resolved = resolved.model_copy(update={"model_id": "gemini-3.8-flash-low"})
+            resolved = resolved.model_copy(update={"model_id": "Gemini 4 Hydrogen (Low)"})
         child_env = build_isolated_child_env(
             provider=self._provider,
             step=request.step,
@@ -347,6 +347,7 @@ class SubprocessHarnessRunner(AgentHarnessPort):
                         or len(schema_json) > 4096
                         or '"$ref":"#/$defs/ArrayType"' in schema_json
                         or '"$ref":"#/$defs/MapType"' in schema_json
+                        or '"$ref":"#/$defs/StructType"' in schema_json
                     )
                     if is_complex_schema:
                         inline_agy_schema = schema_json

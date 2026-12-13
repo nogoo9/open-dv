@@ -550,7 +550,7 @@ def test_duckdb_prover_implements_port_and_passes_15_dv_dyn_on_ds_cegar_12trap()
     assert v_rep_bad.prover_report is not None
     assert v_rep_bad.prover_report.dyn_results["DV-DYN-004"] is False
 
-    # Direct Batches 1..4 verification: 3-row A->B->A boomerang + Batch 4 +31d restatement & PIT rebuild
+    # Direct Batches 1..4 verification: 3-row A->B->A boomerang + Batch 4 (4a +31d, 4b -15d, 4c same-applied_dts)
     bundle = SqlGlotVaultCompiler("duckdb_local").compile(ir)
     conn = duckdb.connect(":memory:")
     try:
@@ -562,9 +562,9 @@ def test_duckdb_prover_implements_port_and_passes_15_dv_dyn_on_ds_cegar_12trap()
         b4_bronze_cnt = conn.execute("SELECT COUNT(*) FROM bronze.bronze_trd").fetchone()
         b4_sat_cnt = conn.execute("SELECT COUNT(*) FROM raw_vault.sat_trade_bitemp").fetchone()
         b4_pit_cnt = conn.execute("SELECT COUNT(*) FROM business_vault.pit_trade").fetchone()
-        assert b4_bronze_cnt and int(b4_bronze_cnt[0]) == 3  # 2 Batch-1 + 1 Batch-4 restatement
-        assert b4_sat_cnt and int(b4_sat_cnt[0]) == 4  # 1 Ghost + 2 Batch-1 + 1 Batch-4
-        assert b4_pit_cnt and int(b4_pit_cnt[0]) == 5  # rebuilt PIT includes +31d snapshot
+        assert b4_bronze_cnt and int(b4_bronze_cnt[0]) == 4  # 2 Batch-1 + 4a (+31d) + 4b (-15d); 4c updates MAX row
+        assert b4_sat_cnt and int(b4_sat_cnt[0]) == 6  # 1 Ghost + 2 Batch-1 + 4a + 4b + 4c (+3h restatement)
+        assert b4_pit_cnt and int(b4_pit_cnt[0]) == 6  # rebuilt PIT includes +31d (4a) and -15d (4b) snapshots
     finally:
         conn.close()
 

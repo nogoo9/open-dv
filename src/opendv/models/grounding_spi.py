@@ -5,6 +5,7 @@ Intentionally excluded from `opendv.models.__init__` to respect the D16 token bu
 
 from __future__ import annotations
 
+import math
 from copy import deepcopy
 from decimal import Decimal
 from typing import Any, Literal
@@ -12,6 +13,7 @@ from typing import Any, Literal
 from pydantic import Field, model_validator
 from pydantic.json_schema import DEFAULT_REF_TEMPLATE, GenerateJsonSchema, JsonSchemaMode
 
+from opendv.models._pii_spans import find_pii_spans
 from opendv.models.diagnostics import StrictModel
 from opendv.models.document_ir import ParsedDocumentIR
 from opendv.models.grounding import (
@@ -22,6 +24,7 @@ from opendv.models.grounding import (
     SemanticContext,
     TableAnchorCandidate,
 )
+from opendv.models.pii_tokenizer import has_redacted_placeholder
 
 _MAX_RERANK_CANDIDATES = 15
 _MAX_RESCUE_TERM_LEN = 64
@@ -61,6 +64,19 @@ class CalibrationParams(StrictModel):
     ambiguous_null_threshold: float = 0.25
     min_tail_probability: float = 0.03
     max_effective_sample_count: int = 200
+    conformal_alpha: float = Field(default=0.10, gt=0.0, lt=1.0, allow_inf_nan=False)
+    conformal_quantile: float | None = Field(default=None, ge=0.0, le=1.0, allow_inf_nan=False)
+    conformal_calibration_scores: tuple[float, ...] = ()
+
+    @model_validator(mode="after")
+    def _validate_conformal_scores(self) -> CalibrationParams:
+        """Validate all conformal_calibration_scores are finite values in [0.0, 1.0]."""
+        for idx, score in enumerate(self.conformal_calibration_scores):
+            if not math.isfinite(score) or score < 0.0 or score > 1.0:
+                raise ValueError(
+                    f"conformal_calibration_scores[{idx}] must be finite in [0.0, 1.0], got {score}"
+                )
+        return self
 
     @classmethod
     def analytic_defaults(cls) -> CalibrationParams:
@@ -152,6 +168,7 @@ class RerankColumnPacket(StrictModel):
     untrusted_description: str | None = None
     inferred_value_profile: InferredValueProfile
     pii_tags: list[str] = Field(default_factory=list)
+    fk_neighbors: list[str] = Field(default_factory=list)
     candidates: list[RerankCandidateSummary]
 
     @model_validator(mode="after")
@@ -161,11 +178,31 @@ class RerankColumnPacket(StrictModel):
                 f"RerankColumnPacket candidates ({len(self.candidates)}) "
                 f"exceeds maximum {_MAX_RERANK_CANDIDATES}"
             )
-        if self.inferred_value_profile.shape.observed_enum_values:
-            raise ValueError(
-                "RerankColumnPacket requires inferred_value_profile.shape.observed_enum_values "
-                "to be empty"
-            )
+        if enum_vals := self.inferred_value_profile.shape.observed_enum_values:
+            if (
+                self.pii_tags
+                or self.inferred_value_profile.pii_tags
+                or self.inferred_value_profile.shape.pii_suppressed
+            ):
+                raise ValueError(
+                    "RerankColumnPacket requires empty observed_enum_values "
+                    "when PII-tagged or pii_suppressed=True"
+                )
+            for ev in enum_vals:
+                if (
+                    not ev
+                    or not ev.strip()
+                    or has_redacted_placeholder(ev)
+                    or find_pii_spans(ev, col_name=self.column_name, include_redacted_leaks=True)
+                ):
+                    raise ValueError(
+                        "RerankColumnPacket observed_enum_values contains PII or placeholder"
+                    )
+        for nb in self.fk_neighbors:
+            if has_redacted_placeholder(nb) or find_pii_spans(
+                nb, exempt_high_entropy=True, include_redacted_leaks=True
+            ):
+                raise ValueError("RerankColumnPacket fk_neighbors contains PII or placeholder")
         return self
 
 

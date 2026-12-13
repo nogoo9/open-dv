@@ -223,6 +223,31 @@ def assign_physical_aliases(
         for lk in ir.links
         if any(p.hub_name in planned_hubs for p in lk.participants)
     }
+    excluded_sats = {
+        sat.sat_name
+        for sat in ir.satellites
+        if sat.parent_name in planned_hubs or sat.parent_name in excluded_links
+    }
+    excluded_bv_sats: set[str] = set()
+    changed = True
+    while changed:
+        changed = False
+        for bv in ir.business_rule_sats:
+            if bv.sat_name in excluded_bv_sats:
+                continue
+            if (
+                bv.parent_name in planned_hubs
+                or bv.parent_name in excluded_links
+                or any(
+                    inp.entity_name in planned_hubs
+                    or inp.entity_name in excluded_links
+                    or inp.entity_name in excluded_sats
+                    or inp.entity_name in excluded_bv_sats
+                    for inp in bv.inputs
+                )
+            ):
+                excluded_bv_sats.add(bv.sat_name)
+                changed = True
     entities: list[tuple[int, str, str]] = [
         *((ir.wave_number, b.zone_id, b.table_name) for b in ir.bronze_tables),
         *((ir.wave_number, r.zone_id, r.ref_name) for r in ir.reference_tables),
@@ -231,14 +256,25 @@ def assign_physical_aliases(
         *((ir.wave_number, lk.zone_id, lk.link_name) for lk in ir.links),
         *((ir.wave_number, sat.zone_id, sat.sat_name) for sat in ir.satellites),
         *(
+            (ir.wave_number, bv.zone_id, bv.sat_name)
+            for bv in ir.business_rule_sats
+            if bv.sat_name not in excluded_bv_sats
+        ),
+        *(
             (ir.wave_number, pb.zone_id, pb.object_name)
             for pb in ir.pit_bridges
             if pb.root_hub not in planned_hubs
+            and pb.root_hub not in excluded_links
             and not (
                 pb.object_kind == "BRIDGE"
-                and any(
-                    lk in excluded_links
-                    for lk in ([h.link_name for h in pb.hops] or pb.target_satellites_or_links)
+                and (
+                    (pb.recursive_hal_link is not None and pb.recursive_hal_link in excluded_links)
+                    or any(
+                        lk in excluded_links
+                        for lk in (
+                            [h.link_name for h in pb.hops] or pb.target_satellites_or_links
+                        )
+                    )
                 )
             )
         ),

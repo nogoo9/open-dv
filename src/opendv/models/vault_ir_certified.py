@@ -6,6 +6,12 @@ from typing import Literal
 
 from pydantic import Field, model_validator
 
+from opendv.models._vault_ir_z1_z3 import (
+    IRField,
+    PhysicalLayoutHints,
+    _assert_monotonic_field_ids,
+)
+from opendv.models.business_vault import BusinessRuleSatSpec
 from opendv.models.diagnostics import (
     AntiPatternJustification,
     DocumentCitationRef,
@@ -18,38 +24,17 @@ from opendv.models.vault_ir import (
     BusinessKeyPart,
     ColumnTriageEntry,
     DraftField,
+    LateralUnnestSpec,
     LinkKind,
     LinkParticipantSpec,
-    PortableLogicalType,
     PredicateNode,
     SatKind,
     SatLoadMode,
+    StructuredExtractSpec,
     hub_canonical_bk_cols,
 )
 
 ZoneId = Literal["Z0", "Z1", "Z2", "Z3", "Z4"]
-
-
-class IRField(StrictModel):
-    """Physical column definition with monotonic field_id for Iceberg/DDL stability."""
-
-    field_id: int = Field(ge=1)
-    name: str = Field(min_length=1)
-    logical_type: PortableLogicalType
-    nullable: bool
-    is_pii: bool
-    classification_tag: str | None = None
-
-
-def _assert_monotonic_field_ids(fields: list[IRField], label: str) -> None:
-    prev = 0
-    for field in fields:
-        if field.field_id <= prev:
-            raise ValueError(
-                f"{label} IRField.field_id must be strictly increasing "
-                f"(got {field.field_id} after {prev})"
-            )
-        prev = field.field_id
 
 
 class LinkParticipantHashSpec(StrictModel):
@@ -119,14 +104,6 @@ class SourceBindingSpec(StrictModel):
     mcp_evidence: list[ExternalMcpEvidenceRef] = Field(default_factory=list)
 
 
-class PhysicalLayoutHints(StrictModel):
-    """Optional clustering, partitioning, and Iceberg tagging metadata."""
-
-    cluster_by_cols: list[str] = Field(default_factory=list)
-    partition_grain: str | None = None
-    iceberg_tags: dict[str, str] = Field(default_factory=dict)
-
-
 class SchemaWaveDelta(StrictModel):
     """Wave-to-wave structural delta summary across CertifiedVaultIR revisions."""
 
@@ -149,6 +126,7 @@ class CertifiedHubSpec(StrictModel):
     """Certified Zone Z2 Hub specification."""
 
     hub_name: str = Field(min_length=1)
+    concept_uri: str | None = None
     zone_id: ZoneId = "Z2"
     business_keys: list[BusinessKeyPart] = Field(default_factory=list)
     key_tier: KeyTierEnum
@@ -160,6 +138,13 @@ class CertifiedHubSpec(StrictModel):
     hash_recipe: HashRecipeSpec | None = None
     load_semantics: LoadSemanticsSpec | None = None
     physical_hints: PhysicalLayoutHints | None = None
+
+    @property
+    def hk_col_name(self) -> str:
+        """Return canonical primary hash-key column name for this Hub."""
+        return (
+            self.columns[0].name if self.columns else f"hk_{self.hub_name.removeprefix('hub_')}"
+        )
 
     @model_validator(mode="after")
     def _validate_certified_hub(self) -> CertifiedHubSpec:
@@ -175,6 +160,7 @@ class CertifiedLinkSpec(StrictModel):
     """Certified Zone Z2 Link specification."""
 
     link_name: str = Field(min_length=1)
+    relationship_uri: str | None = None
     zone_id: ZoneId = "Z2"
     link_kind: LinkKind
     participants: list[LinkParticipantSpec]
@@ -186,6 +172,15 @@ class CertifiedLinkSpec(StrictModel):
     hash_recipe: HashRecipeSpec | None = None
     load_semantics: LoadSemanticsSpec | None = None
     physical_hints: PhysicalLayoutHints
+
+    @property
+    def hk_col_name(self) -> str:
+        """Return canonical primary hash-key column name for this Link."""
+        if self.columns:
+            return self.columns[0].name
+        if self.link_name.startswith(("sal_", "hal_")):
+            return f"hk_{self.link_name}"
+        return f"hk_{self.link_name.removeprefix('lnk_').removeprefix('t_lnk_')}"
 
     @model_validator(mode="after")
     def _validate_field_ids(self) -> CertifiedLinkSpec:
@@ -248,12 +243,45 @@ class StagingViewSpec(StrictModel):
     col_lineage_mappings: dict[str, str]
     hash_recipes: list[HashRecipeSpec] = Field(default_factory=list)
     projected_fields: list[IRField] = Field(default_factory=list)
+    lateral_unnests: list[LateralUnnestSpec] = Field(default_factory=list)
+    structured_extracts: list[StructuredExtractSpec] = Field(default_factory=list)
 
     @model_validator(mode="after")
-    def _validate_field_ids(self) -> StagingViewSpec:
-        _assert_monotonic_field_ids(
-            self.projected_fields, f"StagingViewSpec({self.view_name})"
+    def _validate_staging_spec(self) -> StagingViewSpec:
+        _assert_monotonic_field_ids(self.projected_fields, f"StagingViewSpec({self.view_name})")
+        if not self.lateral_unnests and not self.structured_extracts:
+            return self
+        virtual_cols = {
+            lu.ordinality_col for lu in self.lateral_unnests if lu.ordinality_col
+        } | {se.target_col for se in self.structured_extracts}
+        in_scope: set[str] = (
+            set(self.col_lineage_mappings.keys())
+            | set(self.col_lineage_mappings.values())
+            | {pf.name for pf in self.projected_fields if pf.name not in virtual_cols}
         )
+        seen_aliases: set[str] = set()
+        for lu in self.lateral_unnests:
+            if lu.unnest_alias in seen_aliases:
+                raise ValueError(
+                    f"StagingViewSpec({self.view_name}): duplicate unnest_alias "
+                    f"{lu.unnest_alias!r}"
+                )
+            if lu.source_col not in in_scope:
+                raise ValueError(
+                    f"StagingViewSpec({self.view_name}): lateral_unnest source_col "
+                    f"{lu.source_col!r} is not in scope"
+                )
+            seen_aliases.add(lu.unnest_alias)
+            in_scope.add(lu.unnest_alias)
+            if lu.ordinality_col:
+                in_scope.add(lu.ordinality_col)
+        for se in self.structured_extracts:
+            if se.source_ref not in in_scope:
+                raise ValueError(
+                    f"StagingViewSpec({self.view_name}): structured_extract source_ref "
+                    f"{se.source_ref!r} is not in scope"
+                )
+            in_scope.add(se.target_col)
         return self
 
 
@@ -275,10 +303,25 @@ class PitBridgeSpec(StrictModel):
     object_kind: Literal["PIT", "BRIDGE"]
     zone_id: Literal["Z3"] = "Z3"
     root_hub: str
+    root_entity_kind: Literal["HUB", "LINK"] = "HUB"
     target_satellites_or_links: list[str]
     grain_cols: list[str]
     hops: list[BridgeHopSpec] = Field(default_factory=list)
     traversed_hk_cols: list[str] = Field(default_factory=list)
+    recursive_hal_link: str | None = None
+    max_recursion_depth: int | None = Field(default=None, ge=1, le=32)
+
+    @model_validator(mode="after")
+    def _validate_pit_bridge_fields(self) -> PitBridgeSpec:
+        if (self.recursive_hal_link is not None) != (self.max_recursion_depth is not None):
+            raise ValueError(
+                "PitBridgeSpec requires recursive_hal_link and max_recursion_depth together"
+            )
+        if self.recursive_hal_link is not None and self.object_kind != "BRIDGE":
+            raise ValueError(
+                "PitBridgeSpec with recursive_hal_link must have object_kind='BRIDGE'"
+            )
+        return self
 
 
 class MartViewSpec(StrictModel):
@@ -313,6 +356,7 @@ class CertifiedVaultIR(StrictModel):
     satellites: list[CertifiedSatelliteSpec] = Field(default_factory=list)
     reference_tables: list[RefTableSpec] = Field(default_factory=list)
     pit_bridges: list[PitBridgeSpec] = Field(default_factory=list)
+    business_rule_sats: list[BusinessRuleSatSpec] = Field(default_factory=list)
     information_marts: list[MartViewSpec] = Field(default_factory=list)
     seed_records: SeedRecordsSpec = Field(default_factory=SeedRecordsSpec)
     column_triage: list[ColumnTriageEntry] = Field(default_factory=list)

@@ -66,8 +66,21 @@ class CompositeKnowledgeSource:
 
     @property
     def calibration_params(self) -> CalibrationParams | None:
-        """Return first non-None child calibration_params in priority order."""
+        """Prefer reference-pack calibration ('class' anchors) when present, else priority order."""
+        for s in self._sources:
+            if s.calibration_params and "class" in s.metadata.anchor_entry_kinds:
+                return s.calibration_params
         return next((s.calibration_params for s in self._sources if s.calibration_params), None)
+
+    @property
+    def glossary_labels(self) -> frozenset[str]:
+        """Return union of active glossary labels exposed by child sources."""
+        out: set[str] = set()
+        for s in self._sources:
+            labels: object = getattr(s, "glossary_labels", ())
+            if isinstance(labels, Sequence | AbstractSet) and not isinstance(labels, str | bytes):
+                out.update(str(lbl) for lbl in labels)
+        return frozenset(out)
 
     def resolve_entry_source(self, entry_id: str) -> KnowledgeSourceMetadata | None:
         """Return owning child KnowledgeSourceMetadata for entry_id, or None."""
@@ -175,6 +188,29 @@ class CompositeKnowledgeSource:
         if owner is not None:
             return owner.score(query, entry_id)
         return max((s.score(query, entry_id) for s in self._sources), default=_ZERO_DEC)
+
+    @property
+    def has_dense_embedder(self) -> bool:
+        """Return True if any child KnowledgeSource has an attached DenseEmbedderPort."""
+        return any(bool(getattr(s, "has_dense_embedder", False)) for s in self._sources)
+
+    def dense_score(self, query: str, entry_id: str) -> float | None:
+        """Delegate dense cosine scoring to owning child or max across dense children."""
+        owner = next((s for s in self._sources if s.get_item(entry_id) is not None), None)
+        if owner is not None:
+            fn = getattr(owner, "dense_score", None)
+            if callable(fn) and (res := fn(query, entry_id)) is not None:
+                return float(res)
+            return None
+        scores: list[float] = []
+        for s in self._sources:
+            if (
+                getattr(s, "has_dense_embedder", False)
+                and callable(fn := getattr(s, "dense_score", None))
+                and (res := fn(query, entry_id)) is not None
+            ):
+                scores.append(float(res))
+        return max(scores) if scores else None
 
     def vocabulary_terms(self) -> tuple[str, ...]:
         """Return deduplicated union of vocabulary terms across child sources."""

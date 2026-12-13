@@ -20,10 +20,10 @@ Every project moves through four transparent stages inside a single browser work
 
 [diagram:workflow-4stage]
 
-1. **Setup & Data.** Connect your AI harness (`agy`, `claude-cli`, `claude`, or `gemini`) inside `/projects/:id/setup`, choose a domain mode, attach structured sources (`sqlite`, `duckdb`, `parquet`, `csv`, `xlsx`, `databricks_uc`) and reference documents (`pdf`, `markdown`, `docx`), approve any scanned pages requiring OCR, and inspect local tables and masked text before synthesis.
-2. **Business Concepts.** Build canonical concepts (`Graph A`) grounded in local source profiles (`Graph B`) and structured document scans (`"document_scan"`, block indexing, soft pooling, and steward contradiction staging) inside `/projects/:id/concepts`. Inspect committed entities or staged proposals, explore local concept neighborhoods, hover `TermHint` field definitions, and consult `/guide?tab=glossary` alongside Steward-pinned glossary terms.
-3. **Vault Model & Proof.** Run the deterministic 3-Loop Counterexample-Guided Abstraction Refinement (CEGAR) builder across Zones `Z0`–`Z4` inside `/projects/:id/vault`. Configure modeling strategies, inspect static rule verdicts (`V1–V6b` and opt-in `V8`), verify evolution safety, and execute bounded `:memory:` DuckDB Sample-Row Proofs end-to-end.
-4. **Compile & Export.** Lower the storage-neutral `CertifiedVaultIR` inside `/projects/:id/export` to 11 warehouse and table targets (`duckdb_local`, `databricks_uc`, `snowflake`, `postgres`, `bigquery`, `sqlserver_fabric`, `redshift`, `clickhouse`, `iceberg`, `parquet`, and `dbt`), query materialized DuckDB tables live, seal releases (`Wave 1`, `Wave 2`), or export portable `.opendv.zip` bundles.
+1. **Setup & Data.** Connect your AI harness (`agy`, `claude-cli`, `claude`, or `gemini`) inside `/projects/:id/setup`, choose a domain pack or ontology mode, attach structured sources (`sqlite`, `duckdb`, `parquet`, `csv`, `xlsx`, `databricks_uc`), SAP DDIC or DB catalog/SQL comment sidecars, SQL query logs, and reference documents (`pdf`, `markdown`, `docx`), approve any scanned pages requiring OCR, and run local `FastRFD` dependency discovery, `AIND` composite foreign-key containment, and `sqlglot` query-log equi-join mining before synthesis.
+2. **Business Concepts.** Build canonical concepts (`Graph A`) grounded in local source profiles (`Graph B`), `6` pluggable `DomainPack`s (`29` structural/check-digit validators), `5` wheel-bundled JCS reference ontology packs, Split Conformal Prediction sets preserving the `0.65` Path-A floor, structured document scans (`"document_scan"`, block indexing, soft pooling, and steward Checks 1–6 contradiction staging), and formal `CompetencyQuestionSpec` (`CQ2Onto`) coverage inside `/projects/:id/concepts`. Inspect committed entities or staged proposals, explore local concept neighborhoods, hover `TermHint` field definitions, and consult `/guide?tab=glossary` alongside Steward-pinned glossary terms.
+3. **Vault Model & Proof.** Run the deterministic 3-Loop Counterexample-Guided Abstraction Refinement (CEGAR) builder across Zones `Z0`–`Z4` inside `/projects/:id/vault`. Enforce Forward Ontology Alignment `Gate V1b` (`DV-STR-018..023`), static rule verdicts (`V1–V6b`), `M-MAD` multi-critic `V7` rubric scoring, opt-in `V8` Horizon foresight, hardened `V5` evolution locks, and bounded `:memory:` DuckDB proofs spanning Sample-Row `DV-DYN-001..015`, `CQ2SQL` execution, and metamorphic invariance (`MR-1..MR-3`).
+4. **Compile & Export.** Lower the storage-neutral `CertifiedVaultIR`—including nested `StructType` attributes, declarative Zone-1 `UNNEST` and structured extractions, `Link-PIT`s (`pit_lnk_*`), cycle-safe bounded recursive `hal_*` BOM Bridges, and `BusinessRuleSatSpec` (`bv_sat_*`)—inside `/projects/:id/export` to 11 warehouse and table targets (`duckdb_local`, `databricks_uc`, `snowflake`, `postgres`, `bigquery`, `sqlserver_fabric`, `redshift`, `clickhouse`, `iceberg`, `parquet`, and `dbt`), query materialized DuckDB tables live, seal releases (`Wave 1`, `Wave 2`), or export portable `.opendv.zip` bundles.
 
 ## Understanding Zones Z0–Z4
 
@@ -34,18 +34,19 @@ Open-DV compiles every certified model across five well-defined warehouse zones:
 | Zone | Role | Examples |
 | --- | --- | --- |
 | Z0 · Bronze & Ref | Raw source mirrors and static lookup tables | `brz_crm_customers`, `ref_currency_code` |
-| Z1 · Staging | Normalized keys, `BKCC` scopes, and `SAT_HASH_DIFF` views | `stg_crm_customers` |
-| Z2 · Raw Vault | Auditable Hubs, Links, and Satellites (`STANDARD`, `PII`, `MAS`, `ESAT`) | `hub_customer`, `sat_customer_pii`, `lnk_order` |
-| Z3 · Business Vault | Point-in-Time (`pit_*`) and Bridge (`brg_*`) query helpers | `pit_customer`, `brg_account_portfolio` |
+| Z1 · Staging | Normalized keys, `BKCC` scopes, declarative `UNNEST` / extraction (`LateralUnnestSpec`, `StructuredExtractSpec`), and `SAT_HASH_DIFF` views | `stg_crm_customers` |
+| Z2 · Raw Vault | Auditable Hubs, Links (including `hal_*` hierarchies), and Satellites (`STANDARD`, `PII`, `MAS`, `ESAT`, nested `StructType`) | `hub_customer`, `sat_customer_pii`, `lnk_order` |
+| Z3 · Business Vault | Hub/Link Point-in-Time (`pit_*`, `pit_lnk_*`), cycle-safe recursive `hal_*` BOM Bridges (`brg_*`), and `BusinessRuleSatSpec` (`bv_sat_*`) | `pit_customer`, `pit_lnk_order`, `brg_bom_rollup`, `bv_sat_margin` |
 | Z4 · Information Mart | Clean reporting projections (`vw_*`) joining current state and metrics | `vw_customer_current` |
 
 ## Choosing a Domain Mode
 
-Pick the grounding mode in Stage 1 (`Setup & Data`) that matches how your organization maintains definitions:
+Pick the domain pack, bundled reference ontology, or grounding mode in Stage 1 (`Setup & Data`) that matches how your organization maintains definitions:
 
-- **Financial mode.** Grounds columns against the bundled Financial Industry Business Ontology (`FIBO` / `fibo`) pack with live `Ask FIBO` interactive Q&A. Built for banking, asset management, insurance, and capital markets.
-- **Enterprise glossary mode.** Bootstraps or imports a Steward-approved YAML domain glossary (`glossary`) before concept discovery (`Phase A Draft -> Pin -> Phase B Grounding`) so extracted entities follow company naming and key authority standards.
-- **Arbitrary cold start.** Infers business concepts (`arbitrary`) directly from source table clusters, catalog descriptions, sidecar dictionaries, and attached domain notes—suiting SaaS, retail, manufacturing, logistics, or healthcare catalogs with no pre-built ontology.
+- **Six pluggable DomainPacks.** Register `common`, `finance`, `healthcare`, `manufacturing`, `telecom`, and `erp_sap` across `29` pure-stdlib structural and check-digit validators, paired-column rules (`amount_currency`, `quantity_uom`), foreign role prefixes, and context-guarded acronym expansions across industries.
+- **Five wheel-bundled reference ontology packs.** Ship offline as deterministic RFC 8785 JCS packs for `fibo` and `reference_pack` grounding: `FIBO` (`fibo-core`), `FHIR R4 + OMOP CDM v5.4` (`fhir-omop-core`), `ISA-95 + GS1 EPCIS` (`isa95-gs1-core`), `TM Forum SID` (`tmf-sid-core`), and `Schema.org B2B` (`schemaorg-b2b`), backed by Split Conformal Prediction sets and interactive Q&A.
+- **Enterprise glossary mode.** Bootstraps or imports a Steward-approved YAML domain glossary (`glossary`) before concept discovery (`Phase A Draft -> Pin -> Phase B Grounding`) with DAG hierarchy, domain/range, and validator reasoning (`GlossaryKnowledgeSource`) so extracted entities follow company naming and key authority standards.
+- **Arbitrary cold start.** Infers business concepts (`arbitrary`) directly from `FastRFD` dependency clusters, `AIND` foreign-key containment, catalog descriptions, SAP DDIC or sidecar dictionaries, SQL query logs, and attached domain notes—suiting custom domains with no pre-built ontology.
 
 ## Day-2 Evolution Without Rewrites
 

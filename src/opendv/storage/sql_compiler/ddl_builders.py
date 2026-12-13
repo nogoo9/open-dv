@@ -35,6 +35,7 @@ from opendv.storage.sql_compiler._ddl_common import (
     to_sqlglot_ident,
     wrap_replace_view,
 )
+from opendv.storage.sql_compiler._z1_extract_exprs import compile_z1_inner_subquery
 from opendv.storage.sql_compiler._z3_z4_ddl import (
     build_esat_intervals_view_ddl,
     build_mart_view_ddl,
@@ -140,6 +141,12 @@ def build_staging_view_ddl(
     stg_full = qualify_name("Z1", stg.view_name, aliases, dialect)
     col_types: dict[str, PortableLogicalType] = {c.name: c.logical_type for c in bronze.columns}
     col_names = {c.name for c in bronze.columns}
+    if stg.lateral_unnests or stg.structured_extracts:
+        from_clause, z1_types, z1_names = compile_z1_inner_subquery(stg, bronze, profile, aliases)
+        col_types.update(z1_types)
+        col_names.update(z1_names)
+    else:
+        from_clause = f"{bronze_full} AS src"
 
     hub_tier_by_name = {h.hub_name: h.key_tier for h in ir.hubs if not h.is_planned_concept}
     hub_binding_tiers: dict[tuple[str, str], str] = {}
@@ -201,6 +208,14 @@ def build_staging_view_ddl(
             projections.append(f"src.{quote_ident(pf.name, dialect)}")
             projected_names.add(pf.name)
 
+    for vcol in (
+        *(lu.ordinality_col for lu in stg.lateral_unnests if lu.ordinality_col),
+        *(se.target_col for se in stg.structured_extracts),
+    ):
+        if vcol not in projected_names and vcol in col_names:
+            projections.append(f"src.{quote_ident(vcol, dialect)}")
+            projected_names.add(vcol)
+
     if "load_dts" not in projected_names:
         ts_type = lower_logical_type("TIMESTAMP_UTC_US", profile.target_id)
         ts_src = "now64(6, 'UTC')" if dialect == "clickhouse" else "CURRENT_TIMESTAMP"
@@ -237,7 +252,7 @@ def build_staging_view_ddl(
         )
         projections.append(f"{expr_sql} AS {quote_ident(alias_col, dialect)}")
 
-    select_sql = f"SELECT\n    {',\n    '.join(projections)}\nFROM {bronze_full} AS src"
+    select_sql = f"SELECT\n    {',\n    '.join(projections)}\nFROM {from_clause}"
     return wrap_replace_view(stg_full, select_sql, profile)
 
 
@@ -298,6 +313,36 @@ def build_sat_ddl(
     )
 
 
+def excluded_business_sat_names(
+    ir: CertifiedVaultIR,
+    planned_hubs: set[str],
+    excluded_links: set[str],
+    excluded_sats: set[str],
+) -> set[str]:
+    """Return transitive set of BusinessRuleSatSpec names referencing planned concepts."""
+    excluded_bv: set[str] = set()
+    changed = True
+    while changed:
+        changed = False
+        for bv in ir.business_rule_sats:
+            if bv.sat_name in excluded_bv:
+                continue
+            if (
+                bv.parent_name in planned_hubs
+                or bv.parent_name in excluded_links
+                or any(
+                    inp.entity_name in planned_hubs
+                    or inp.entity_name in excluded_links
+                    or inp.entity_name in excluded_sats
+                    or inp.entity_name in excluded_bv
+                    for inp in bv.inputs
+                )
+            ):
+                excluded_bv.add(bv.sat_name)
+                changed = True
+    return excluded_bv
+
+
 def compile_full_ddl(
     ir: CertifiedVaultIR,
     profile: SqlDialectProfile,
@@ -328,6 +373,13 @@ def compile_full_ddl(
     for pb in ir.pit_bridges:
         if not is_pit_bridge_excluded(pb, planned_hubs, excluded_links):
             stmts.extend(build_pit_bridge_ddl(pb, ir, profile, aliases))
+    excluded_bv = excluded_business_sat_names(ir, planned_hubs, excluded_links, excluded_sats)
+    if excluded_bv or ir.business_rule_sats:
+        from opendv.storage.sql_compiler._business_sat_compiler import build_business_sat_ddl
+
+        for bv in ir.business_rule_sats:
+            if bv.sat_name not in excluded_bv:
+                stmts.append(build_business_sat_ddl(bv, profile, aliases))
     for mart in ir.information_marts:
         if (
             mart.root_entity not in planned_hubs
@@ -353,6 +405,7 @@ __all__ = [
     "build_schema_ddl",
     "build_staging_view_ddl",
     "compile_full_ddl",
+    "excluded_business_sat_names",
     "is_pit_bridge_excluded",
     "planned_exclusion_sets",
     "qualify_name",

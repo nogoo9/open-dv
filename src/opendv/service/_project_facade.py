@@ -306,6 +306,9 @@ class _ProjectFacadeMixin:
             term=req.term.strip(),
             state=req.state,
             concept_uri=req.concept_uri,
+            observed_nonconformity_score=req.observed_nonconformity_score,
+            predicted_probability_at_label=req.predicted_probability_at_label,
+            calibration_domain_key=req.calibration_domain_key,
         )
         term_hash = sha256_jcs({"term": spec.term.lower()})[:8]
         rev_key = f"MEM-{term_hash}"

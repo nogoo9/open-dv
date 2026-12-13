@@ -146,13 +146,7 @@ def check_v1_dag_rules(ir: CertifiedVaultIR) -> list[VerifierDiagnostic]:
     hub_hk_owners = {
         f"hk_{oh.hub_name.removeprefix('hub_')}": oh.hub_name for oh in ir.hubs
     }
-    link_hk_owners = {
-        (
-            "hk_"
-            f"{ol.link_name.removeprefix('lnk_').removeprefix('t_lnk_').removeprefix('sal_')}"
-        ): ol.link_name
-        for ol in ir.links
-    }
+    link_hk_owners = {ol.hk_col_name: ol.link_name for ol in ir.links}
     for h in ir.hubs:
         ref_graph.add_node(h.hub_name, kind="HUB")
         zone_graph.add_node(h.hub_name, zone=h.zone_id)

@@ -7,6 +7,7 @@ from typing import Literal
 
 from pydantic import Field
 
+from opendv.models.competency import CompetencyQuestionSpec
 from opendv.models.diagnostics import (
     DocumentCitationRef,
     ExternalMcpEvidenceRef,
@@ -14,6 +15,15 @@ from opendv.models.diagnostics import (
     StrictModel,
 )
 from opendv.models.vault_ir import PortableLogicalType
+
+TemporalRole = Literal[
+    "bitemporal_effective",
+    "valid_at",
+    "valid_from",
+    "valid_to",
+    "event_timestamp",
+    "technical_audit",
+]
 
 
 class KeyAuthorityPattern(StrictModel):
@@ -42,6 +52,10 @@ class ConceptAttribute(StrictModel):
     enum_uri: str | None = Field(
         default=None, description="Optional reference enumeration URI for domain values."
     )
+    temporal_role: TemporalRole | None = Field(
+        default=None,
+        description="Optional business or technical temporal role classification.",
+    )
     standard_property_uri: str | None = Field(
         default=None, description="Optional external standard property URI (e.g. FIBO)."
     )
@@ -50,9 +64,7 @@ class ConceptAttribute(StrictModel):
         max_length=512,
         description="Optional business description of the attribute.",
     )
-    synonyms: list[str] = Field(
-        default_factory=list, description="Domain synonyms for the column."
-    )
+    synonyms: list[str] = Field(default_factory=list, description="Domain synonyms for the column.")
     source_citations: list[DocumentCitationRef] = Field(
         default_factory=list, description="Gate V4 document citations."
     )
@@ -127,6 +139,12 @@ class CanonicalBusinessConcept(StrictModel):
     mcp_evidence: list[ExternalMcpEvidenceRef] = Field(
         default_factory=list, description="External MCP evidence receipts supporting this CBC."
     )
+    is_planned_deferral: bool = Field(
+        default=False,
+        description=(
+            "True when concept realization in Vault IR is intentionally deferred to a future wave."
+        ),
+    )
 
 
 class OntologyRelationship(StrictModel):
@@ -172,6 +190,13 @@ class OntologyRelationship(StrictModel):
     )
     source_citations: list[DocumentCitationRef] = Field(
         default_factory=list, description="Gate V4 document citations."
+    )
+    is_planned_deferral: bool = Field(
+        default=False,
+        description=(
+            "True when relationship realization in Vault IR is intentionally deferred to a future "
+            "wave."
+        ),
     )
 
 
@@ -232,6 +257,12 @@ class GraphAOntology(StrictModel):
         default_factory=list,
         description="Human-confirmed source column exclusions recorded in Stage 2.",
     )
+    competency_questions: list[CompetencyQuestionSpec] = Field(
+        default_factory=list,
+        description=(
+            "Formal Stage-2 competency questions verified by CQ2Onto (ONT-AP-006) and CQ2SQL."
+        ),
+    )
 
 
 __all__ = [
@@ -247,4 +278,5 @@ __all__ = [
     "KeyTierEnum",
     "OntologyEnumeration",
     "OntologyRelationship",
+    "TemporalRole",
 ]

@@ -80,13 +80,11 @@ def enforce_monotonic_packet_privacy(
         prof = pkt.inferred_value_profile
         merged_pii = sorted(set(pkt.pii_tags) | set(prof.pii_tags))
         sh = prof.shape
-        if merged_pii:
+        if merged_pii or sh.pii_suppressed:
             sh = sh.model_copy(update={
                 "pii_suppressed": True, "length_min": None, "length_max": None,
                 "numeric_min": None, "numeric_max": None, "observed_enum_values": [],
             })
-        elif sh.observed_enum_values:
-            sh = sh.model_copy(update={"observed_enum_values": []})
         sanitized.append(pkt.model_copy(update={
             "pii_tags": merged_pii,
             "inferred_value_profile": prof.model_copy(update={"pii_tags": merged_pii, "shape": sh}),
@@ -134,6 +132,10 @@ def scan_rerank_fields_for_pii(
             _no_pii(pkt.steward_note, col=pkt.column_name)
         if pkt.untrusted_description:
             _no_pii(pkt.untrusted_description, col=pkt.column_name)
+        for ev in pkt.inferred_value_profile.shape.observed_enum_values:
+            _no_pii(ev, col=pkt.column_name)
+        for nb in pkt.fk_neighbors:
+            _no_pii(nb, exempt=True)
         for c in pkt.candidates:
             for v in (c.label, c.definition, c.semantic_hint or ""):
                 _no_pii(v, exempt=True)
@@ -199,8 +201,11 @@ def build_rerank_prompt(
             "pii_tags": list(p.pii_tags),
             "shape": {
                 "distinct_ratio": sh.distinct_ratio, "surrogate_kind": sh.surrogate_kind,
-                "structural_patterns": sh.structural_patterns, "pii_suppressed": sh.pii_suppressed,
+                "structural_patterns": sh.structural_patterns,
+                "observed_enum_values": [esc(v) for v in sh.observed_enum_values],
+                "pii_suppressed": sh.pii_suppressed,
             },
+            "fk_neighbors": [esc(nb) for nb in p.fk_neighbors],
             "candidates": [
                 {
                     "index": c.index, "label": esc(c.label), "entry_kind": c.entry_kind,

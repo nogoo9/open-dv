@@ -29,6 +29,7 @@ from opendv.models.project import EvolutionLockSpec
 from opendv.models.sources import DocumentMap, SourceProfile
 from opendv.service.citations import ensure_no_redacted_placeholder
 from opendv.service.workflows._ontology_grounding import (
+    ATTR_SCALAR_PATCH_FIELDS,
     GROUNDING_MIN_CONFIDENCE,
     apply_add_source_citation,
     apply_update_attribute_metadata,
@@ -52,17 +53,7 @@ from opendv.service.workflows._ontology_human_ops import (
 )
 from opendv.service.workflows._receipt_verification import verify_grounding_receipt_binding
 
-ATTR_METADATA_FIELDS: tuple[str, ...] = (
-    "logical_type",
-    "sql_type_hint",
-    "nullable",
-    "is_business_key",
-    "is_pii",
-    "pii_category",
-    "enum_uri",
-    "standard_property_uri",
-    "description",
-)
+ATTR_METADATA_FIELDS: tuple[str, ...] = (*ATTR_SCALAR_PATCH_FIELDS, "description")
 
 _ADDITIVE_OP_ORDER: dict[str, int] = {
     "AddConcept": 0,
@@ -194,24 +185,7 @@ def _apply_additive_op(
                 context=f"Concept '{op.concept_uri}' attribute '{attr.name}' description",
                 detector=detect_pii_in_value,
             )
-        new_c = CanonicalBusinessConcept(
-            concept_uri=op.concept_uri,
-            concept_name=op.concept_name,
-            description=op.description,
-            parent_concept_uri=op.parent_concept_uri,
-            key_authority_tier=op.key_authority_tier,
-            key_authority_patterns=list(op.key_authority_patterns),
-            bkcc_default=op.bkcc_default,
-            governance_tags=list(op.governance_tags),
-            governance_constraints=dict(op.governance_constraints),
-            attributes=list(op.attributes),
-            synonyms=list(op.synonyms),
-            external_mappings=list(op.external_mappings),
-            table_bindings=list(op.table_bindings),
-            source_citations=list(op.source_citations),
-            mcp_evidence=list(op.mcp_evidence),
-        )
-        concepts[op.concept_uri] = rescore_concept(new_c, bm25)
+        concepts[op.concept_uri] = rescore_concept(op.to_concept(), bm25)
     elif op.op_type == "AddAttribute":
         c = require_concept(concepts, op.concept_uri)
         if any(a.name == op.attribute.name for a in c.attributes):

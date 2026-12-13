@@ -203,6 +203,101 @@ class ColumnProfile(StrictModel):
     )
 
 
+class ApproximateFdCluster(StrictModel):
+    """Empirical approximate functional dependency cluster X -> {Y_1, ..., Y_k} (g3 <= epsilon)."""
+
+    table_id: str | None = Field(
+        default=None,
+        description="Optional owning TableProfile.table_id when hoisted into cluster packets.",
+    )
+    determinant_cols: list[str] = Field(
+        min_length=1,
+        max_length=2,
+        description="Ordered unary (|X|=1) or binary (|X|=2) sub-entity determinant column names.",
+    )
+    dependent_cols: list[str] = Field(
+        min_length=2,
+        description="Ordered non-PK dependent column names determined by determinant_cols.",
+    )
+    max_g3_error: float = Field(
+        ge=0.0,
+        le=1.0,
+        allow_inf_nan=False,
+        description="Worst-case Kivinen-Mannila g3 error across dependent_cols in [0.0, 1.0].",
+    )
+    g3_error_by_col: dict[str, float] = Field(
+        default_factory=dict,
+        description="Per-dependent-column g3 error e(X -> Y) in [0.0, 1.0].",
+    )
+    distinct_determinant_count: int = Field(
+        ge=2,
+        description="Distinct non-null non-sentinel determinant tuple count in sampled rows.",
+    )
+    sampled_row_count: int = Field(
+        ge=1,
+        description="Total sampled row count N evaluated.",
+    )
+    support_ratio: float = Field(
+        default=1.0,
+        ge=0.0,
+        le=1.0,
+        allow_inf_nan=False,
+        description="Fraction of sampled rows carrying non-null non-sentinel determinant values.",
+    )
+
+
+class QueryLogJoinHint(StrictModel):
+    """Empirical equi-join and role-playing alias hint mined from read-only SQL query logs."""
+
+    left_table_id: str = Field(description="Resolved left TableProfile.table_id or raw table name.")
+    left_cols: list[str] = Field(min_length=1, description="Ordered left join key column names.")
+    right_table_id: str = Field(
+        description="Resolved right TableProfile.table_id or raw table name."
+    )
+    right_cols: list[str] = Field(min_length=1, description="Ordered right join key column names.")
+    join_kind: str = Field(default="INNER", description="Normalized SQL join type (INNER, LEFT).")
+    left_role_alias: str | None = Field(
+        default=None,
+        description="Semantic role-playing table alias on left side (e.g. 'issuer').",
+    )
+    right_role_alias: str | None = Field(
+        default=None,
+        description="Semantic role-playing table alias on right side (e.g. 'custodian').",
+    )
+    occurrence_count: int = Field(default=1, ge=1, description="Observed query count.")
+
+
+class QueryLogSurvivorshipHint(StrictModel):
+    """Ordered column fallback priority mined from SQL COALESCE/NVL/IFNULL expressions."""
+
+    target_alias: str | None = Field(
+        default=None,
+        description="PII-scrubbed SELECT business alias of the COALESCE expression.",
+    )
+    ordered_column_refs: list[str] = Field(
+        min_length=2,
+        description="Priority-ordered 'table_id.col_name' references inside COALESCE.",
+    )
+    occurrence_count: int = Field(default=1, ge=1)
+
+
+class QueryLogDerivedMetricHint(StrictModel):
+    """Literal-redacted derived business metric mined from CASE WHEN or arithmetic projections."""
+
+    metric_alias: str = Field(min_length=1, description="PII-scrubbed business alias.")
+    expression_kind: Literal["case_when", "arithmetic"] = Field(
+        description="Whether derived from CASE WHEN branching or arithmetic operators.",
+    )
+    source_column_refs: list[str] = Field(
+        min_length=1,
+        description="Sorted 'table_id.col_name' inputs referenced by the expression.",
+    )
+    sanitized_formula: str = Field(
+        description="Literal-redacted, PII-scrubbed SQL template (max 256 chars).",
+    )
+    occurrence_count: int = Field(default=1, ge=1)
+
+
 class TableProfile(StrictModel):
     """Physical table profile inside SourceProfile."""
 
@@ -230,6 +325,12 @@ class TableProfile(StrictModel):
         default=None,
         description="Assigned deterministic cluster identifier.",
     )
+    approx_fd_clusters: list[ApproximateFdCluster] = Field(
+        default_factory=list,
+        description=(
+            "Empirical g3 <= epsilon approximate functional dependency sub-entity clusters."
+        ),
+    )
 
 
 class SourceProfile(StrictModel):
@@ -242,6 +343,18 @@ class SourceProfile(StrictModel):
     pk_containment_overlaps: list[PkContainmentOverlap] = Field(
         default_factory=list,
         description="Asymmetric FK-to-PK local containment overlaps across sources.",
+    )
+    query_log_join_hints: list[QueryLogJoinHint] = Field(
+        default_factory=list,
+        description="Empirical equi-join and role-alias hints mined from SQL query logs.",
+    )
+    query_log_survivorship_hints: list[QueryLogSurvivorshipHint] = Field(
+        default_factory=list,
+        description="Column survivorship priority orders mined from SQL COALESCE expressions.",
+    )
+    query_log_derived_metrics: list[QueryLogDerivedMetricHint] = Field(
+        default_factory=list,
+        description="PII-scrubbed CASE WHEN and arithmetic derived metric hints from SQL logs.",
     )
 
 
@@ -335,6 +448,7 @@ class ExternalMcpServerSpec(StrictModel):
 
 
 __all__ = [
+    "ApproximateFdCluster",
     "CanonicalSentinel",
     "ColumnProfile",
     "ColumnShapeStats",
@@ -346,6 +460,9 @@ __all__ = [
     "OutlineNode",
     "PageMapSpec",
     "PageTextView",
+    "QueryLogDerivedMetricHint",
+    "QueryLogJoinHint",
+    "QueryLogSurvivorshipHint",
     "SourceKind",
     "SourceProfile",
     "SourceStatus",

@@ -246,19 +246,6 @@ def load_project_grounding_inputs(
                 table_id_map[tbl.table_id] = tbl.table_id
                 table_id_map.setdefault(tbl.table_name, tbl.table_id)
 
-    cluster_map: dict[str, str]
-    if not table_profiles:
-        cluster_map = {}
-    elif len(view.sources) == 1 and all(tbl.cluster_id for tbl in table_profiles):
-        cluster_map = {tbl.table_id: tbl.cluster_id or "cluster_0" for tbl in table_profiles}
-    else:
-        cluster_map = cluster_tables(table_profiles).table_to_cluster
-    cluster_groups: dict[str, list[str]] = {}
-    for tbl in table_profiles:
-        cid = cluster_map.get(tbl.table_id) or tbl.cluster_id or "cluster_0"
-        cluster_groups.setdefault(cid, []).append(tbl.table_id)
-    cluster_shards = [(cid, sorted(tids)) for cid, tids in sorted(cluster_groups.items())]
-
     catalog_metadata = load_catalog_bundles_from_port(project_service, project_id)
     if runtime_store is not None and source_profiles:
         overlaps, diagnostics = get_or_compute_project_containment(
@@ -275,6 +262,21 @@ def load_project_grounding_inputs(
         )
     else:
         overlaps, diagnostics = [], ContainmentDiagnostics()
+
+    cluster_map: dict[str, str]
+    if not table_profiles:
+        cluster_map = {}
+    elif len(view.sources) == 1 and all(tbl.cluster_id for tbl in table_profiles):
+        cluster_map = {tbl.table_id: tbl.cluster_id or "cluster_0" for tbl in table_profiles}
+    else:
+        cluster_map = cluster_tables(
+            table_profiles, containment_overlaps=overlaps
+        ).table_to_cluster
+    cluster_groups: dict[str, list[str]] = {}
+    for tbl in table_profiles:
+        cid = cluster_map.get(tbl.table_id) or tbl.cluster_id or "cluster_0"
+        cluster_groups.setdefault(cid, []).append(tbl.table_id)
+    cluster_shards = [(cid, sorted(tids)) for cid, tids in sorted(cluster_groups.items())]
 
     return (
         view,

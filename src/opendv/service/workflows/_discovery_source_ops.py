@@ -358,7 +358,11 @@ def reattach_source_op(
             profile_timeout_seconds=cfg.profile_timeout_seconds,
             access_token=access_token,
         )
-        tables_index = build_table_index_entries(new_profile.tables, source_id)
+        tables_index = build_table_index_entries(
+            new_profile.tables,
+            source_id,
+            containment_overlaps=new_profile.pk_containment_overlaps,
+        )
     elif kind in DOC_SOURCE_KINDS:
         if req.uri_or_filename is None and cfg.uploaded_relpath:
             _, raw_bytes, att_sha = resolve_doc_source_with_digest(
@@ -486,7 +490,11 @@ def reattach_source_op(
                     f"Reattached table '{table_id}' omits locked columns: {missing_cols}",
                     error_code=ErrorCode.SOURCE_COMMITTED_IN_VAULT,
                 )
-        tables_index = build_table_index_entries(new_profile.tables, source_id)
+        tables_index = build_table_index_entries(
+            new_profile.tables,
+            source_id,
+            containment_overlaps=new_profile.pk_containment_overlaps,
+        )
 
     updated_cfg = ConnectorConfigPayload(
         adapter_id=cfg.adapter_id,

@@ -33,6 +33,9 @@ class BootstrapShardColumn(StrictModel):
     is_pk: bool
     cleaned_description: str | None = None
     containment_targets: list[str] = Field(default_factory=list)
+    distinct_ratio: float | None = Field(default=None, ge=0.0, le=1.0, allow_inf_nan=False)
+    observed_enum_values: list[str] = Field(default_factory=list)
+    fk_neighbors: list[str] = Field(default_factory=list)
 
 
 class BootstrapTermItem(StrictModel):
@@ -46,12 +49,16 @@ class BootstrapTermItem(StrictModel):
     domain_entity: str | None = None
     target_entity: str | None = None
     parent: str | None = None
+    parents: list[str] = Field(default_factory=list)
+    disjoint_with: list[str] = Field(default_factory=list)
+    inverse_of: str | None = None
     expected_type: GlossaryExpectedType | None = None
     identifies: str | None = None
     identifier_scope: Literal["global_standard", "enterprise_sor", "local_source"] | None = None
     pii_category_hint: str | None = None
     allowed_values: list[str] = Field(default_factory=list)
     pattern: str | None = None
+    validator_id: str | None = None
     played_by: str | None = None
     role: str | None = None
 

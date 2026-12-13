@@ -12,6 +12,7 @@ from typing import Any, Literal
 from pydantic import ValidationError
 
 from opendv.grounding.providers.fibo.loader import get_bundled_fibo_pack_sha256
+from opendv.grounding.providers.pack.loader import get_bundled_reference_pack_digests
 from opendv.models._security_guards import _is_reparse_or_symlink
 from opendv.models.errors import ErrorCode, OpenDVError
 from opendv.models.grounding_ext import PinnedGlossaryRevision
@@ -70,19 +71,14 @@ def _resolve_renamed_project_id(base_id: str, existing: set[str]) -> str:
 
 
 def _rename_duckdb_in_staging(
-    staging_dir: Path,
-    orig_pid: str,
-    resolved_pid: str,
-    *,
-    stop_roots: Sequence[Path] = (),
+    staging_dir: Path, orig_pid: str, resolved_pid: str, *, stop_roots: Sequence[Path] = (),
 ) -> None:
     if orig_pid == resolved_pid:
         return
     duck_dir = staging_dir / "targets" / "duckdb_local"
     if not duck_dir.is_dir():
         return
-    orig_db = duck_dir / f"{orig_pid}.duckdb"
-    new_db = duck_dir / f"{resolved_pid}.duckdb"
+    orig_db, new_db = duck_dir / f"{orig_pid}.duckdb", duck_dir / f"{resolved_pid}.duckdb"
     if orig_db.is_file():
         replace_with_retry(orig_db, new_db)
     tm_path = duck_dir / "target_manifest.json"
@@ -96,16 +92,13 @@ def _rename_duckdb_in_staging(
             ) from exc
         updated_tm = rewrite_target_manifest_for_rename(tm, orig_pid, resolved_pid)
         atomic_write_bytes(
-            tm_path,
-            (updated_tm.model_dump_json(indent=2) + "\n").encode("utf-8"),
+            tm_path, (updated_tm.model_dump_json(indent=2) + "\n").encode("utf-8"),
             stop_roots=stop_roots,
         )
 
 
 def _local_binary_present(
-    source_root: Path,
-    source_id: str,
-    expected_sha256: str | None,
+    source_root: Path, source_id: str, expected_sha256: str | None,
 ) -> bool:
     src_dir = source_root / "sources" / source_id
     if not src_dir.is_dir():
@@ -113,25 +106,18 @@ def _local_binary_present(
     files = [p for p in src_dir.rglob("*") if p.is_file()]
     if not files:
         return False
-    if expected_sha256 is None:
-        return True
-    return any(sha256_file(p) == expected_sha256 for p in files)
+    return expected_sha256 is None or any(sha256_file(p) == expected_sha256 for p in files)
 
 
 def _write_staged_target_manifest(
-    staging_dir: Path,
-    target_manifest: TargetManifest,
-    proj_stops: Sequence[Path],
+    staging_dir: Path, target_manifest: TargetManifest, proj_stops: Sequence[Path],
 ) -> None:
     tm_dest = staging_dir / "targets" / "duckdb_local" / "target_manifest.json"
     reject_symlinks_on_path_and_ancestors(tm_dest.parent, stop_roots=proj_stops)
     tm_dest.parent.mkdir(parents=True, exist_ok=True)
     validate_containment(staging_dir, tm_dest)
     fd = safe_open_no_follow(
-        tm_dest,
-        os.O_WRONLY | os.O_CREAT | os.O_EXCL,
-        0o600,
-        stop_roots=proj_stops,
+        tm_dest, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600, stop_roots=proj_stops,
     )
     try:
         tm_raw = os.fdopen(fd, "wb")
@@ -144,16 +130,9 @@ def _write_staged_target_manifest(
 
 
 def _build_sources_and_readiness(
-    snapshot: BundleProjectSnapshot,
-    prevalidated: PrevalidatedBundle,
-    prelock_staging: Path,
-    secret_store: Any,
-) -> tuple[
-    list[SourceMutation],
-    list[str],
-    list[str],
-    dict[str, str | None],
-]:
+    snapshot: BundleProjectSnapshot, prevalidated: PrevalidatedBundle,
+    prelock_staging: Path, secret_store: Any,
+) -> tuple[list[SourceMutation], list[str], list[str], dict[str, str | None]]:
     sources_by_id = {s.source_id: s for s in prevalidated.sources}
     missing_secret_refs: list[str] = []
     missing_source_ids: list[str] = []
@@ -164,12 +143,9 @@ def _build_sources_and_readiness(
     for src in snapshot.sources:
         authored_src = sources_by_id.get(src.source_id, src)
         cfg = (
-            authored_src.connector_config
-            or src.connector_config
+            authored_src.connector_config or src.connector_config
             or ConnectorConfigPayload(
-                adapter_id=src.kind,
-                display_name=src.kind,
-                uri_or_path=src.uri_or_filename,
+                adapter_id=src.kind, display_name=src.kind, uri_or_path=src.uri_or_filename,
             )
         )
         src_missing_secrets: list[str] = []
@@ -177,9 +153,7 @@ def _build_sources_and_readiness(
             resolved_secret = (
                 secret_store.get_secret(
                     s_key, project_precedence=snapshot.settings_snapshot.secret_precedence
-                )
-                if secret_store is not None
-                else None
+                ) if secret_store is not None else None
             )
             if resolved_secret is None:
                 src_missing_secrets.append(s_key)
@@ -200,8 +174,7 @@ def _build_sources_and_readiness(
         )
         has_binary = (
             _local_binary_present(prelock_staging, src.source_id, binary_sha)
-            if requires_binary
-            else True
+            if requires_binary else True
         )
 
         if src_missing_secrets:
@@ -219,24 +192,20 @@ def _build_sources_and_readiness(
         t_idx = (
             [
                 t.model_dump(mode="json")
-                for t in build_table_index_entries(prof.tables, src.source_id)
+                for t in build_table_index_entries(
+                    prof.tables, src.source_id, containment_overlaps=prof.pk_containment_overlaps
+                )
             ]
-            if prof is not None
-            else []
+            if prof is not None else []
         )
         mutations.append(
             SourceMutation(
-                action="upsert",
-                source_id=src.source_id,
-                kind=src.kind,
-                uri_or_filename=src.uri_or_filename,
-                binary_sha256=binary_sha,
-                connector_config=cfg.model_dump(mode="json"),
-                status=status,
+                action="upsert", source_id=src.source_id, kind=src.kind,
+                uri_or_filename=src.uri_or_filename, binary_sha256=binary_sha,
+                connector_config=cfg.model_dump(mode="json"), status=status,
                 table_count=prof.table_count if prof is not None else src.table_count,
                 page_count=dm.page_count if dm is not None else (src.page_count or 0),
-                tables_index=t_idx,
-                approved_scan_pages=approved_pages,
+                tables_index=t_idx, approved_scan_pages=approved_pages,
                 attached_at=src.attached_at,
             )
         )
@@ -267,13 +236,10 @@ def _verify_imported_receipts(
     missing_set = set(missing_source_ids)
     for ocr_rec in prevalidated.ocr_receipts:
         dm = prevalidated.doc_maps_by_id.get(ocr_rec.doc_id)
-        page_match = (
-            dm is not None
-            and any(
-                p.page_number == ocr_rec.page_number
-                and p.canonical_text_sha256 == ocr_rec.content_sha256
-                for p in dm.pages
-            )
+        page_match = dm is not None and any(
+            p.page_number == ocr_rec.page_number
+            and p.canonical_text_sha256 == ocr_rec.content_sha256
+            for p in dm.pages
         )
         bin_match = (
             ocr_rec.source_binary_sha256 is None
@@ -281,8 +247,7 @@ def _verify_imported_receipts(
         )
         explicit_revs = prevalidated.explicit_dm_revs_by_doc.get(ocr_rec.doc_id)
         dm_rev_match = (
-            ocr_rec.document_map_rev_id is None
-            or not explicit_revs
+            ocr_rec.document_map_rev_id is None or not explicit_revs
             or ocr_rec.document_map_rev_id in explicit_revs
         )
         if ocr_rec.doc_id in missing_set or not page_match or not bin_match or not dm_rev_match:
@@ -290,6 +255,7 @@ def _verify_imported_receipts(
 
     if prevalidated.grounding_receipts:
         bundled_sha = get_bundled_fibo_pack_sha256()
+        bundled_ref_digests = get_bundled_reference_pack_digests()
         table_fp_map = {
             t.table_id: prof.schema_fingerprint
             for prof in prevalidated.profiles_by_src.values()
@@ -297,12 +263,10 @@ def _verify_imported_receipts(
         }
         glossary_digests = _bundled_glossary_digests(prevalidated)
         doc_maps_by_id: dict[str, DocumentMap] = dict(prevalidated.doc_maps_by_id)
-        absent_doc_ids: set[str] = set(missing_set)
+        absent_doc_ids = set(missing_set)
         for src in prevalidated.sources:
-            dm_src = prevalidated.doc_maps_by_id.get(src.source_id)
-            if dm_src is not None:
-                doc_maps_by_id[src.source_id] = dm_src
-                doc_maps_by_id[dm_src.doc_id] = dm_src
+            if (dm_src := prevalidated.doc_maps_by_id.get(src.source_id)) is not None:
+                doc_maps_by_id[src.source_id] = doc_maps_by_id[dm_src.doc_id] = dm_src
                 if src.source_id in missing_set:
                     absent_doc_ids.add(dm_src.doc_id)
         for g_rec in prevalidated.grounding_receipts:
@@ -310,27 +274,21 @@ def _verify_imported_receipts(
                 g_rec,
                 expected_fibo_sha256=bundled_sha,
                 allowed_glossary_digests=glossary_digests,
+                allowed_reference_pack_digests=bundled_ref_digests,
             )
             scope_ok = verify_receipt_target_scope(
-                g_rec,
-                None,
-                table_fp_map=table_fp_map,
-                doc_maps_by_id=doc_maps_by_id,
-                absent_doc_ids=absent_doc_ids,
+                g_rec, None, table_fp_map=table_fp_map,
+                doc_maps_by_id=doc_maps_by_id, absent_doc_ids=absent_doc_ids,
             )
-            if g_rec.knowledge_source_kind == "pinned_glossary" or not (
-                digest_ok and scope_ok
-            ):
+            if g_rec.knowledge_source_kind == "pinned_glossary" or not (digest_ok and scope_ok):
                 unverified_receipt_ids.append(g_rec.receipt_id)
 
     return unverified_receipt_ids
 
 
 def _move_duckdb_target_post_commit(
-    prelock_staging: Path,
-    runtime_store: RuntimeCoordinationStore,
-    resolved_pid: str,
-    proj_stops: Sequence[Path],
+    prelock_staging: Path, runtime_store: RuntimeCoordinationStore,
+    resolved_pid: str, proj_stops: Sequence[Path],
 ) -> None:
     duck_staging = prelock_staging / "targets" / "duckdb_local"
     if not duck_staging.is_dir():
@@ -353,14 +311,9 @@ def _move_duckdb_target_post_commit(
 
 
 def import_project_bundle(
-    project_service: ProjectService,
-    runtime_store: RuntimeCoordinationStore,
-    bundle_path: Path,
-    *,
-    secret_store: Any = None,
-    projects_root: Path | None = None,
-    conflict: ConflictPolicy = "fail",
-    trust_workspace: bool = False,
+    project_service: ProjectService, runtime_store: RuntimeCoordinationStore, bundle_path: Path,
+    *, secret_store: Any = None, projects_root: Path | None = None,
+    conflict: ConflictPolicy = "fail", trust_workspace: bool = False,
     stop_roots: Sequence[Path] = (),
 ) -> ImportReadinessReport:
     """Verify and import an .opendv.zip archive atomically via ProjectService."""
@@ -407,26 +360,18 @@ def import_project_bundle(
             )
             effective_projects_root.mkdir(parents=True, exist_ok=True)
             proj_stops = build_stop_roots([effective_projects_root])
-
-            needs_staging = (
-                bool(verified.binary_entries) or prevalidated.target_manifest is not None
-            )
-            if needs_staging:
+            if verified.binary_entries or prevalidated.target_manifest is not None:
                 prelock_staging.mkdir(parents=True, exist_ok=True)
                 if verified.binary_entries:
                     safe_extract_binary_entries(
-                        bundle_path,
-                        verified.binary_entries,
-                        prelock_staging,
-                        stop_roots=proj_stops,
-                        zf=zf,
+                        bundle_path, verified.binary_entries, prelock_staging,
+                        stop_roots=proj_stops, zf=zf,
                     )
                 if prevalidated.target_manifest is not None:
                     _write_staged_target_manifest(
                         prelock_staging, prevalidated.target_manifest, proj_stops
                     )
 
-        # 2. Acquire _registry.lock -> <resolved_pid>.lock and atomically replace/create
         reg_lock = project_service._locks_dir / "_registry.lock"
         with locked_file_access(
             reg_lock, owner_only=True, stop_roots=project_service._stop_roots
@@ -435,8 +380,7 @@ def import_project_bundle(
             if effective_projects_root.is_dir():
                 for item in effective_projects_root.iterdir():
                     if (
-                        not item.name.startswith(".")
-                        and not _is_reparse_or_symlink(item)
+                        not item.name.startswith(".") and not _is_reparse_or_symlink(item)
                         and item.is_dir()
                     ):
                         existing_ids.add(item.name)
@@ -474,59 +418,41 @@ def import_project_bundle(
                         prelock_staging, orig_pid, resolved_pid, stop_roots=proj_stops
                     )
 
-                (
-                    source_mutations,
-                    missing_secret_refs,
-                    missing_source_ids,
-                    source_binary_sha_by_id,
-                ) = _build_sources_and_readiness(
-                    snapshot, prevalidated, prelock_staging, secret_store
+                s_muts, missing_secret_refs, missing_source_ids, src_sha_map = (
+                    _build_sources_and_readiness(
+                        snapshot, prevalidated, prelock_staging, secret_store
+                    )
                 )
                 unverified_receipt_ids = _verify_imported_receipts(
-                    prevalidated, missing_source_ids, source_binary_sha_by_id
+                    prevalidated, missing_source_ids, src_sha_map
                 )
 
                 waves = list(prevalidated.waves)
                 if not waves:
                     now_iso = utc_now_iso()
-                    waves = [
-                        WaveRecord(
-                            wave_id="wave-1",
-                            wave_number=1,
-                            status="OPEN",
-                            ontology_rev_id=snapshot.active_ontology_rev_id,
-                            active_vault_ir_rev_id=snapshot.active_vault_ir_rev_id,
-                            created_at=now_iso,
-                            updated_at=now_iso,
-                        )
-                    ]
+                    waves = [WaveRecord(
+                        wave_id="wave-1", wave_number=1, status="OPEN",
+                        ontology_rev_id=snapshot.active_ontology_rev_id,
+                        active_vault_ir_rev_id=snapshot.active_vault_ir_rev_id,
+                        created_at=now_iso, updated_at=now_iso,
+                    )]
                 open_wave = next((w for w in waves if w.status == "OPEN"), None)
                 latest_sealed = max(
                     (w for w in waves if w.status == "SEALED"),
-                    key=lambda w: w.wave_number,
-                    default=None,
+                    key=lambda w: w.wave_number, default=None,
                 )
                 default_wave_id = (
-                    open_wave.wave_id
-                    if open_wave is not None
+                    open_wave.wave_id if open_wave is not None
                     else (latest_sealed.wave_id if latest_sealed is not None else "wave-1")
                 )
-
                 artifact_ops = build_artifact_write_ops(
                     artifact_envelopes=prevalidated.artifact_envelopes,
-                    prelock_staging=prelock_staging,
-                    default_wave_id=default_wave_id,
+                    prelock_staging=prelock_staging, default_wave_id=default_wave_id,
                 )
-
                 project_service.replace_project(
-                    resolved_pid,
-                    snapshot.domain_namespace,
-                    snapshot.settings_snapshot,
-                    waves=waves,
-                    pins=prevalidated.wave_pins,
-                    sources=source_mutations,
-                    artifacts=artifact_ops,
-                    allow_new=(resolved_conflict != "replaced"),
+                    resolved_pid, snapshot.domain_namespace, snapshot.settings_snapshot,
+                    waves=waves, pins=prevalidated.wave_pins, sources=s_muts,
+                    artifacts=artifact_ops, allow_new=(resolved_conflict != "replaced"),
                 )
 
                 # 3. Strictly post-commit: move --full-demo DuckDB target into .runtime/
@@ -545,12 +471,9 @@ def import_project_bundle(
         readiness_flags.append("METADATA_ONLY_BINARY_ABSENT")
 
     return ImportReadinessReport(
-        project_id=resolved_pid,
-        resolved_conflict=resolved_conflict,
-        readiness_flags=readiness_flags,
-        missing_secret_refs=missing_secret_refs,
-        missing_source_ids=missing_source_ids,
-        unverified_receipt_ids=unverified_receipt_ids,
+        project_id=resolved_pid, resolved_conflict=resolved_conflict,
+        readiness_flags=readiness_flags, missing_secret_refs=missing_secret_refs,
+        missing_source_ids=missing_source_ids, unverified_receipt_ids=unverified_receipt_ids,
         audit_claim_notice=(
             "Imported audit logs and external/OCR receipts are producer-asserted claims "
             "protected only by unkeyed bundle SHA-256; verify source digests out-of-band."

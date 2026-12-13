@@ -8,7 +8,7 @@ from __future__ import annotations
 from typing import Literal
 
 from opendv.models.project import DbtSqlDialect
-from opendv.models.vault_ir import ArrayType, DecimalType, MapType, PortableLogicalType
+from opendv.models.vault_ir import ArrayType, DecimalType, MapType, PortableLogicalType, StructType
 
 TargetId = Literal[
     "duckdb_local",
@@ -185,6 +185,8 @@ def _has_nested_collection(ltype: PortableLogicalType) -> bool:
             or _has_nested_collection(ltype.key_type)
             or _has_nested_collection(ltype.value_type)
         )
+    if isinstance(ltype, StructType):
+        return any(_has_nested_collection(sf.field_type) for sf in ltype.fields)
     return False
 
 
@@ -226,7 +228,7 @@ def lower_logical_type(
         if tid == "snowflake":
             return "ARRAY"
         if tid == "postgres":
-            if isinstance(ltype.element_type, (ArrayType, MapType)):
+            if isinstance(ltype.element_type, (ArrayType, MapType, StructType)):
                 return "JSONB"
             return f"{lower_logical_type(ltype.element_type, tid)}[]"
         if tid == "sqlserver_fabric":
@@ -259,6 +261,39 @@ def lower_logical_type(
         if tid == "clickhouse":
             return f"Map({kt},{vt})"
         return f"map<{kt},{vt}>"
+
+    if isinstance(ltype, StructType):
+        if tid == "bigquery" and _has_nested_collection(ltype):
+            return "JSON"
+        if tid == "snowflake":
+            return "OBJECT"
+        if tid == "postgres":
+            return "JSONB"
+        if tid == "sqlserver_fabric":
+            return "NVARCHAR(MAX)"
+        if tid == "redshift":
+            return "SUPER"
+        if tid == "clickhouse":
+            ch_parts: list[str] = []
+            for sf in ltype.fields:
+                ft_ch = lower_logical_type(sf.field_type, tid)
+                if sf.nullable and not ft_ch.startswith(
+                    ("Array(", "Map(", "Tuple(", "JSON", "Nullable(")
+                ):
+                    ft_ch = f"Nullable({ft_ch})"
+                ch_parts.append(f"{sf.name} {ft_ch}")
+            return f"Tuple({', '.join(ch_parts)})"
+        if tid in ("duckdb_local", "bigquery"):
+            parts = [f"{sf.name} {lower_logical_type(sf.field_type, tid)}" for sf in ltype.fields]
+            return (
+                f"STRUCT({', '.join(parts)})"
+                if tid == "duckdb_local"
+                else f"STRUCT<{', '.join(parts)}>"
+            )
+        parts = [f"{sf.name}: {lower_logical_type(sf.field_type, tid)}" for sf in ltype.fields]
+        if tid == "databricks_uc":
+            return f"STRUCT<{', '.join(parts)}>"
+        return f"struct<{', '.join(parts)}>"
 
     base = _SCALAR_TYPE_MATRIX[tid][str(ltype)]
     if include_tsql_collation and tid == "sqlserver_fabric" and ltype == "UTF8_STRING":

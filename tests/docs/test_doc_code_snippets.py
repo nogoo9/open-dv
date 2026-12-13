@@ -170,7 +170,7 @@ def test_active_v2_docs_exist_and_genesis_vector_validates() -> None:
     validated = GraphAOntology.model_validate(genesis)
     assert (
         sha256_jcs(validated)
-        == "75870503b649f6ad1575c0440dbb2f020d59e04c9f5b0201f79fc80345d5d696"
+        == "d97df9a1c389c7c59f9982e3bef6d6d09563be9db2d1edac6ff5096fdd35e843"
     )
 
     bm25_cfg = json.loads(BM25_MATCHER_PATH.read_text(encoding="utf-8"))

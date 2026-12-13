@@ -8,12 +8,13 @@ import itertools
 import math
 import re
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Final
 
 from opendv.models.grounding_ext import CatalogDescriptionBundle, SidecarMatchReport
 from opendv.models.grounding_packets import ContainmentDiagnostics
 from opendv.models.json_hasher import sha256_jcs
+from opendv.models.key_digests import MAX_DIGESTS_PER_KEY, normalize_salt
 from opendv.models.modeling_preferences import SURROGATE_BK_RE, ColumnFormatShape
 from opendv.models.sources import SourceKind, SourceProfile, TableProfile
 from opendv.sources._extractors_files import (
@@ -41,7 +42,6 @@ _FLOAT_SQL_BASES: Final[frozenset[str]] = frozenset(
 )
 _SEMANTIC_DELIMITERS: Final[tuple[str, ...]] = ("-", "_", "/", ".")
 _LOCAL_KEY_KINDS: Final[frozenset[str]] = frozenset({"sqlite", "duckdb", "parquet", "csv"})
-_MAX_DIGESTS_PER_KEY: Final[int] = 10_000
 _MAX_GLOBAL_TARGET_DIGESTS: Final[int] = 1_000_000
 
 
@@ -56,6 +56,7 @@ class ProfileWithMetadataResult:
     catalog_description_bundle: CatalogDescriptionBundle | None = None
     sidecar_report: SidecarMatchReport | None = None
     containment_diagnostics: ContainmentDiagnostics | None = None
+    table_capped_digest_keys: dict[str, list[str]] = field(default_factory=dict)
 
 
 def _classify_format_shape(values: Sequence[str], sql_type: str) -> ColumnFormatShape:
@@ -113,10 +114,6 @@ def _compute_surrogate_score(
     return round(min(1.0, score), 4)
 
 
-def _normalize_salt_bytes(salt: bytes | str) -> bytes:
-    return salt.encode("utf-8") if isinstance(salt, str) else salt
-
-
 def _hash_extracted_key_group(
     cols: Sequence[str],
     raw_tuples: Sequence[tuple[Any, ...]],
@@ -164,6 +161,7 @@ def collect_local_target_key_digests(
     effective_salt: bytes | str,
     timeout_seconds: int,
     run_with_timeout_fn: Any,
+    capped_keys_out: dict[str, list[str]] | None = None,
 ) -> tuple[dict[str, dict[str, list[int]]], set[str]]:
     """Compute bounded post-TableProfile local target_key_digests for incomplete tables."""
     if kind not in _LOCAL_KEY_KINDS:
@@ -199,11 +197,11 @@ def collect_local_target_key_digests(
         kind,
         uri_or_path,
         table_key_specs,
-        max_keys=_MAX_DIGESTS_PER_KEY,
+        max_keys=MAX_DIGESTS_PER_KEY,
         query_timeout_seconds=float(timeout_seconds),
     )
 
-    salt_bytes = _normalize_salt_bytes(effective_salt)
+    salt_bytes = normalize_salt(effective_salt)
     digests_by_table: dict[str, dict[str, list[int]]] = {}
     capped_table_ids: set[str] = set()
     global_budget = _MAX_GLOBAL_TARGET_DIGESTS
@@ -218,6 +216,10 @@ def collect_local_target_key_digests(
             raw_tuples, was_capped = tbl_raw.get(key_str, ([], False))
             if was_capped:
                 capped_table_ids.add(tbl.table_id)
+                if capped_keys_out is not None:
+                    keys = capped_keys_out.setdefault(tbl.table_id, [])
+                    if key_str not in keys:
+                        keys.append(key_str)
             hashed = _hash_extracted_key_group(
                 key_group,
                 raw_tuples,
@@ -229,6 +231,10 @@ def collect_local_target_key_digests(
                 continue
             if len(hashed) > global_budget:
                 capped_table_ids.add(tbl.table_id)
+                if capped_keys_out is not None:
+                    keys = capped_keys_out.setdefault(tbl.table_id, [])
+                    if key_str not in keys:
+                        keys.append(key_str)
                 if global_budget > 0:
                     tbl_digests[key_str] = hashed[:global_budget]
                     global_budget = 0
@@ -290,7 +296,7 @@ def build_combined_descriptions(
 
 def compute_salt_bytes_digest(salt: bytes | str) -> str:
     """Return hex SHA-256 of salt bytes for internal parity verification."""
-    return hmac.new(_normalize_salt_bytes(salt), b"opendv", hashlib.sha256).hexdigest()[:16]
+    return hmac.new(normalize_salt(salt), b"opendv", hashlib.sha256).hexdigest()[:16]
 
 
 __all__ = [

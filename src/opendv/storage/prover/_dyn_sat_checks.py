@@ -212,8 +212,10 @@ def check_satellite_invariants(
                 conn,
                 f"SELECT {q_phk} AS parent_hk, load_dts FROM ("
                 f"SELECT {q_phk}, load_dts, hash_diff, "
-                f"LAG(hash_diff) OVER (PARTITION BY {part_csv} ORDER BY {eff_order}) AS _prev "
-                f"FROM {sf} WHERE {q_phk} <> {zero_00}) AS w WHERE _prev = hash_diff",
+                f"LAG(hash_diff) OVER (PARTITION BY {part_csv} ORDER BY {eff_order}) AS _prev, "
+                f"LAG(load_dts) OVER (PARTITION BY {part_csv} ORDER BY {eff_order}) AS _prev_ldts "
+                f"FROM {sf} WHERE {q_phk} <> {zero_00} AND {q_phk} <> {zero_ff}) AS w "
+                f"WHERE _prev = hash_diff AND load_dts >= _prev_ldts",
                 pii_cols,
             )
             if red:

@@ -315,6 +315,103 @@ def resolve_harness(
     return runner
 
 
+def resolve_secondary_critic_harness(
+    settings: WorkspaceSettings | ProjectSettingsSnapshot,
+    secret_store: KeyringSecretStore,
+    *,
+    injected_harness: AgentHarnessPort | None = None,
+    injected_secondary_harness: AgentHarnessPort | None = None,
+    model_overrides: Mapping[str, str] | None = None,
+    stream_fn: SubprocessStreamFn | None = None,
+    readiness_service: HarnessReadinessService | None = None,
+    which_fn: Callable[[str], str | None] | None = None,
+    find_spec_fn: Callable[[str], object | None] | None = None,
+) -> AgentHarnessPort | None:
+    """Resolve optional orthogonal critic harness for V7/V8 cross-provider pairing."""
+    mode = settings.modeling_preferences.cross_provider_critics
+    if mode == "disabled":
+        return None
+
+    def _family(p: HarnessProvider | str) -> str:
+        norm = str(p).strip().lower()
+        if norm in ("agy", "gemini"):
+            return "gemini"
+        if norm in ("claude", "claude-cli"):
+            return "claude"
+        return norm
+
+    primary: HarnessProvider | str = (
+        injected_harness.provider_name
+        if injected_harness is not None
+        else settings.harness_provider
+    )
+
+    if injected_secondary_harness is not None:
+        if mode == "required" and _family(primary) == _family(
+            injected_secondary_harness.provider_name
+        ):
+            raise OpenDVError(
+                "cross_provider_critics='required' requires an orthogonal critic provider family.",
+                error_code=ErrorCode.AGENT_NOT_CONFIGURED,
+            )
+        return injected_secondary_harness
+
+    if injected_harness is not None:
+        if mode == "required":
+            raise OpenDVError(
+                "cross_provider_critics='required' requires a secondary critic harness "
+                "when using an injected harness.",
+                error_code=ErrorCode.AGENT_NOT_CONFIGURED,
+            )
+        return None
+
+    pair_candidates: dict[str, tuple[HarnessProvider, ...]] = {
+        "gemini": ("claude", "claude-cli"),
+        "claude": ("gemini", "agy"),
+    }
+    candidates = pair_candidates.get(_family(primary), ())
+    statuses = _statuses_or_none(readiness_service)
+    parent_env = secret_store.effective_env()
+    for cand in candidates:
+        if statuses is not None and statuses.get(cand) in ("MISSING_PREREQ", "AUTH_FAILED"):
+            continue
+        if mode == "auto" and cand in ("claude-cli", "agy"):
+            verified = statuses is not None and statuses.get(cand) == "VERIFIED"
+            if cand == "claude-cli":
+                ant_key, _ = secret_store.get_secret_with_source(
+                    "ANTHROPIC_API_KEY", project_precedence=settings.secret_precedence
+                )
+                explicit = bool(
+                    ant_key
+                    or is_claude_bedrock_env(parent_env)
+                    or (parent_env.get("OPENDV_CLAUDE_CLI_BIN") or "").strip()
+                )
+            else:
+                explicit = bool((parent_env.get("OPENDV_AGY_CLI_BIN") or "").strip())
+            if not (verified or explicit):
+                continue
+        cand_settings = settings.model_copy(update={"harness_provider": cand})
+        try:
+            return resolve_harness(
+                cand_settings,
+                secret_store,
+                model_overrides=model_overrides,
+                stream_fn=stream_fn,
+                readiness_service=readiness_service,
+                which_fn=which_fn,
+                find_spec_fn=find_spec_fn,
+            )
+        except OpenDVError:
+            continue
+
+    if mode == "required":
+        raise OpenDVError(
+            "cross_provider_critics='required' but no orthogonal critic provider is available.",
+            error_code=ErrorCode.AGENT_NOT_CONFIGURED,
+        )
+    return None
+
+
 class ServiceModelingHarnessAdapter(ModelingHarnessPort):
     """Layer-4 adapter bridging AgentHarnessPort to Layer-3 ModelingHarnessPort."""
 
@@ -427,5 +524,6 @@ __all__ = [
     "duckdb_write_lease_key",
     "release_project_job_lease",
     "resolve_harness",
+    "resolve_secondary_critic_harness",
     "wrap_modeling_harness",
 ]

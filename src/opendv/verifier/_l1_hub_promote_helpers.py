@@ -1,9 +1,11 @@
-"""Private helpers for PROMOTE_HUB_BK_TO_IMMUTABLE (locked SAL routing and Link grain sync).
+"""Private helpers for Hub promotion (Draft->Certified Hub lowering and locked SAL routing).
 
 Zero duckdb, sqlglot, or opendv.sources imports.
 """
 
 from __future__ import annotations
+
+from collections.abc import Mapping, Sequence
 
 from opendv.models.diagnostics import HorizonQuestion
 from opendv.models.project import EvolutionLockSpec
@@ -16,7 +18,19 @@ from opendv.models.vault_ir import (
     LinkParticipantSpec,
     hub_canonical_bk_cols,
 )
+from opendv.models.vault_ir_certified import (
+    CertifiedHubSpec,
+    HashRecipeSpec,
+    LoadSemanticsSpec,
+    PhysicalLayoutHints,
+)
 from opendv.models.wire_dtos_vault import BucketAOperatorCall
+from opendv.verifier._l1_zone_builders import (
+    FieldSpec,
+    assign_ir_fields,
+    build_hash_recipes_for_hub,
+    dedup_field_specs,
+)
 
 
 def build_brk01_escalation(
@@ -220,6 +234,7 @@ def apply_locked_promote_hub_bk(
         hubs.append(
             DraftHubSpec(
                 hub_name=canonical_hub,
+                concept_uri=target_hub_spec.concept_uri,
                 business_keys=canon_bks,
                 key_tier="TIER_1_GLOBAL_STANDARD",
                 source_bindings=canon_bindings,
@@ -230,9 +245,7 @@ def apply_locked_promote_hub_bk(
         existing_bk_keys = {(bk.table_id, bk.col_name) for bk in existing_canon.business_keys}
         missing_bks = [bk for bk in canon_bks if (bk.table_id, bk.col_name) not in existing_bk_keys]
         existing_bind_tids = {sb.table_id for sb in existing_canon.source_bindings}
-        missing_bindings = [
-            sb for sb in canon_bindings if sb.table_id not in existing_bind_tids
-        ]
+        missing_bindings = [sb for sb in canon_bindings if sb.table_id not in existing_bind_tids]
         canon_locked_bad = (
             locks is not None
             and canonical_hub in locks.locked_hub_bks
@@ -374,9 +387,7 @@ def sync_unlocked_hub_links(
         new_bindings: list[DraftSourceBinding] = []
         for sb in lnk.source_bindings:
             new_maps = {
-                k: v
-                for k, v in sb.col_mappings.items()
-                if k not in old_part_cols or k in kept_cols
+                k: v for k, v in sb.col_mappings.items() if k not in old_part_cols or k in kept_cols
             }
             hub_sb = promoted_hub_bindings.get(sb.table_id)
             mapped_new = (
@@ -392,4 +403,71 @@ def sync_unlocked_hub_links(
     return updated_links, []
 
 
-__all__ = ["apply_locked_promote_hub_bk", "sync_unlocked_hub_links"]
+def promote_draft_hubs(
+    draft_hubs: Sequence[DraftHubSpec],
+    *,
+    prior_field_ids: Mapping[str, Mapping[str, int]],
+    hwm_map: Mapping[str, int],
+    hub_recipes_by_table: dict[str, list[HashRecipeSpec]],
+) -> list[CertifiedHubSpec]:
+    """Promote DraftHubSpecs into CertifiedHubSpecs, propagating concept_uri and HUB_HK recipes."""
+    hubs_cert: list[CertifiedHubSpec] = []
+    for h in draft_hubs:
+        if h.attributes:
+            raise ValueError(
+                f"INV-05 violation: DraftHubSpec '{h.hub_name}' must have empty attributes."
+            )
+        slug = h.hub_name.removeprefix("hub_")
+        hk_col = f"hk_{slug}"
+        hub_recipe, bindings_h = build_hash_recipes_for_hub(h)
+        for bh in bindings_h:
+            if bh.hash_recipe is not None:
+                hub_recipes_by_table.setdefault(bh.table_id, []).append(bh.hash_recipe)
+        canon_bk_cols = hub_canonical_bk_cols(h)
+        col_specs_h: list[FieldSpec] = [
+            (hk_col, "FIXED_BINARY_32", False, False, "HASH_KEY"),
+            ("bkcc", "UTF8_STRING", False, False, "BKCC"),
+            ("load_dts", "TIMESTAMP_UTC_US", False, False, "AUDIT_DTS"),
+            ("rec_src", "UTF8_STRING", False, False, "AUDIT_SRC"),
+            *((col, "UTF8_STRING", False, False, "BUSINESS_KEY") for col in canon_bk_cols),
+        ]
+        ir_cols = assign_ir_fields(
+            h.hub_name,
+            dedup_field_specs(col_specs_h),
+            prior_field_ids=prior_field_ids,
+            hwm_map=hwm_map,
+        )
+        hints = (
+            None
+            if h.is_planned_concept
+            else PhysicalLayoutHints(cluster_by_cols=[hk_col], iceberg_tags={"zone": "Z2"})
+        )
+        hubs_cert.append(
+            CertifiedHubSpec(
+                hub_name=h.hub_name,
+                concept_uri=h.concept_uri,
+                zone_id="Z2",
+                business_keys=list(h.business_keys),
+                key_tier=h.key_tier,
+                source_bindings=bindings_h,
+                attributes=[],
+                is_planned_concept=h.is_planned_concept,
+                survivorship_priority=list(h.survivorship_priority),
+                columns=ir_cols,
+                hash_recipe=hub_recipe,
+                load_semantics=(
+                    LoadSemanticsSpec(source_table_id=bindings_h[0].table_id)
+                    if bindings_h and not h.is_planned_concept
+                    else None
+                ),
+                physical_hints=hints,
+            )
+        )
+    return hubs_cert
+
+
+__all__ = [
+    "apply_locked_promote_hub_bk",
+    "promote_draft_hubs",
+    "sync_unlocked_hub_links",
+]

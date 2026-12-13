@@ -9,6 +9,7 @@ from collections.abc import Mapping, Sequence
 from collections.abc import Set as AbstractSet
 from typing import TYPE_CHECKING
 
+from opendv.models._ident_split import split_unicode_identifier
 from opendv.models.grounding import (
     ArchetypeKind,
     CandidateMapping,
@@ -24,7 +25,7 @@ if TYPE_CHECKING:
 
 _EPS = 1e-6
 _CLOSE_PROB = 0.45
-_CHANNELS = ("lex", "surface", "shape_range", "anchor", "agent")
+_CHANNELS = ("lex", "surface", "shape_range", "anchor", "dense", "agent")
 _JARGON_RE = re.compile(
     r"(?i)(?<![A-Za-z0-9])(DV-(?:STR|DYN|COL|AST|EVO|AP|G)-\d*|ONT-(?:AP|EVO)-\d+"
     r"|ALG\.?\s*A\.[1-9][ab]?|EVAL-(?:AST|RUN|FMT)-\d+|(?:TRAP|BRK|KEY|TMP|INV|EVO)-\d+"
@@ -47,11 +48,7 @@ def _sigmoid(x: float) -> float:
 
 
 def _split_tokens(text: str) -> list[str]:
-    if not text:
-        return []
-    s = re.sub(r"([a-z0-9])([A-Z])", r"\1 \2", text.strip())
-    s = re.sub(r"([A-Z]+)([A-Z][a-z])", r"\1 \2", s)
-    return [t.lower() for t in re.findall(r"[A-Za-z0-9]+", s)]
+    return split_unicode_identifier(text, split_digits=False)
 
 
 def normalize_property_label(label: str) -> list[str]:
@@ -98,6 +95,11 @@ def compute_phi_lex(lex_score: float) -> float:
 
 def compute_phi_anchor(base_anchor: float, inverse_direction_score: float) -> float:
     return _clamp(base_anchor + inverse_direction_score)
+
+
+def compute_phi_dense(dense_score: float) -> float:
+    """Map dense cosine score in [0.0, 1.0] into [-1.0, 1.0]."""
+    return _clamp(2.0 * max(0.0, dense_score) - 1.0)
 
 
 def compute_phi_agent(
@@ -158,6 +160,7 @@ __all__ = [
     "compute_logit_normal_ci",
     "compute_phi_agent",
     "compute_phi_anchor",
+    "compute_phi_dense",
     "compute_phi_lex",
     "compute_sigma_disagree",
     "compute_sigma_eff",

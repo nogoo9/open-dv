@@ -17,15 +17,15 @@ from opendv.models._ir_kernel_links import (
     compute_participant_link_prehash,
     execute_participant_link_recipe,
 )
+from opendv.models._predicate_eval import evaluate_predicate_node
 from opendv.models.diagnostics import KeyTierEnum
 from opendv.models.vault_ir import (
     ArrayType,
     DecimalType,
     MapType,
     PortableLogicalType,
-    PredicateBranch,
-    PredicateLeaf,
     PredicateNode,
+    StructType,
 )
 from opendv.models.vault_ir_certified import HashRecipeSpec, SeedRecordsSpec
 
@@ -105,6 +105,20 @@ def _canonical_json_value(value: Any, ltype: PortableLogicalType | None = None) 
         }
     if isinstance(ltype, ArrayType):
         return [_canonical_json_value(v, ltype.element_type) for v in value]
+    if isinstance(ltype, StructType):
+        if isinstance(value, Mapping):
+            return {
+                sf.name: _canonical_json_value(value.get(sf.name), sf.field_type)
+                for sf in ltype.fields
+            }
+        if isinstance(value, (list, tuple)):
+            return {
+                sf.name: _canonical_json_value(
+                    value[i] if i < len(value) else None, sf.field_type
+                )
+                for i, sf in enumerate(ltype.fields)
+            }
+        raise ValueError(f"Unsupported StructType value {value!r}")
     if isinstance(value, Mapping):
         return {_canonical_json_key(k): _canonical_json_value(v) for k, v in value.items()}
     if isinstance(value, (list, tuple)):
@@ -156,7 +170,9 @@ def format_scalar_alg_a5(
     if isinstance(value, str) and value.strip() == "":
         return None
 
-    if isinstance(logical_type, (ArrayType, MapType)) or isinstance(value, (list, Mapping)):
+    if isinstance(logical_type, (ArrayType, MapType, StructType)) or isinstance(
+        value, (list, Mapping)
+    ):
         parsed_val: Any = value
         if isinstance(value, str):
             try:
@@ -268,23 +284,7 @@ def resolve_bkcc(
 
 def evaluate_predicate(node: PredicateNode, row: Mapping[str, Any]) -> bool:
     """Evaluate a PredicateNode AST against a single row mapping."""
-    if isinstance(node, PredicateBranch):
-        if node.op == "AND":
-            return all(evaluate_predicate(child, row) for child in node.children)
-        return any(evaluate_predicate(child, row) for child in node.children)
-
-    if isinstance(node, PredicateLeaf):
-        val = row.get(node.column)
-        if node.op == "IS_NOT_NULL":
-            return val is not None
-        # EQ: guard Python's bool == int equivalence (True == 1, False == 0)
-        if val is None or node.literal is None:
-            return False
-        if isinstance(val, bool) != isinstance(node.literal, bool):
-            return False
-        return bool(val == node.literal)
-
-    raise TypeError(f"Unsupported predicate node: {type(node).__name__}")
+    return evaluate_predicate_node(node, row)
 
 
 def _is_sentinel_value(value: Any, sentinel: str) -> bool:

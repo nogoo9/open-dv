@@ -6,7 +6,14 @@ from collections.abc import Mapping, Sequence
 from collections.abc import Set as AbstractSet
 from typing import Literal
 
-from opendv.grounding.kernel.pii_core import sanitize_untrusted_text
+from opendv.grounding.kernel.pii_core import (
+    MASKED_PII_TOKEN,
+    detect_pii_in_column_name,
+    detect_pii_in_value,
+    find_pii_spans,
+    has_redacted_placeholder,
+    sanitize_untrusted_text,
+)
 from opendv.grounding.structured._desc_cleaner import (
     compute_boilerplate_stoplist_from_bundles,
     sanitize_description,
@@ -139,6 +146,70 @@ def _clean_descriptions_by_col(
     return tbl_descs, col_descs
 
 
+def _clean_desc_no_placeholder(
+    text: str | None,
+    *,
+    col_name: str | None = None,
+    exempt_high_entropy: bool = False,
+) -> str | None:
+    if text is None:
+        return None
+    s = str(text).strip()
+    if not s or s == MASKED_PII_TOKEN or has_redacted_placeholder(s):
+        return None
+    if detect_pii_in_value(s, col_name=col_name, exempt_high_entropy=exempt_high_entropy):
+        return None
+    if find_pii_spans(
+        s,
+        col_name=col_name,
+        exempt_high_entropy=exempt_high_entropy,
+        include_redacted_leaks=True,
+    ):
+        return None
+    return s
+
+
+def _safe_observed_enum_values(col: ColumnProfile) -> list[str]:
+    shape = col.shape_stats
+    if shape is None:
+        return []
+    if (
+        bool(col.pii_tags)
+        or shape.pii_suppressed
+        or bool(detect_pii_in_column_name(col.col_name))
+    ):
+        return []
+    raw_vals = shape.observed_enum_values[:30]
+    if not raw_vals:
+        return []
+    cleaned: list[str] = []
+    for v in raw_vals:
+        sv = _clean_desc_no_placeholder(v, col_name=col.col_name)
+        if sv is None:
+            return []
+        cleaned.append(sv)
+    return cleaned
+
+
+def _resolve_fk_ref_target(
+    fk_ref: str,
+    known_tids: AbstractSet[str],
+    tids_by_name_low: Mapping[str, list[str]],
+) -> tuple[list[str], list[str]] | None:
+    ref = fk_ref.strip()
+    if "(" in ref and ref.endswith(")"):
+        tpart, cpart = ref[:-1].split("(", 1)
+        cnames = [c.strip() for c in cpart.split(",") if c.strip()]
+    elif "." in ref:
+        tpart, cpart = ref.rsplit(".", 1)
+        cnames = [cpart.strip()] if cpart.strip() else []
+    else:
+        return None
+    tclean = tpart.strip()
+    tids = [tclean] if tclean in known_tids else list(tids_by_name_low.get(tclean.lower(), ()))
+    return (tids, cnames) if (tids and cnames) else None
+
+
 def build_bootstrap_packets(
     table_profiles: Sequence[TableProfile],
     *,
@@ -161,16 +232,24 @@ def build_bootstrap_packets(
 
     fallback_clusters: dict[str, str] = {}
     if any(not t.cluster_id for t in table_profiles):
-        clustered = cluster_tables(list(table_profiles))
+        clustered = cluster_tables(
+            list(table_profiles), containment_overlaps=containment_overlaps
+        )
         fallback_clusters = dict(clustered.table_to_cluster)
 
     tbl_descs, col_descs = _clean_descriptions_by_col(
         table_profiles, catalog_metadata, existing_glossary_labels
     )
 
+    known_tids: set[str] = {t.table_id for t in table_profiles}
+    tids_by_name_low: dict[str, list[str]] = {}
+    for t in table_profiles:
+        tids_by_name_low.setdefault(t.table_name.strip().lower(), []).append(t.table_id)
+
     valid_overlaps = [ov for ov in containment_overlaps if ov.confidence_tier != "LOW_SUPPRESSED"]
     containment_cols_by_tid: dict[str, set[str]] = {}
     targets_by_tid_col: dict[tuple[str, str], list[str]] = {}
+    neighbors_by_tid_col: dict[tuple[str, str], set[str]] = {}
     edges_by_tid: dict[str, list[PkContainmentOverlap]] = {}
     for ov in valid_overlaps:
         lcols = ov.left_cols or [ov.left_col]
@@ -179,8 +258,35 @@ def build_bootstrap_packets(
         containment_cols_by_tid.setdefault(ov.right_table_id, set()).update(rcols)
         edges_by_tid.setdefault(ov.left_table_id, []).append(ov)
         tgt_label = f"{ov.right_table_id}({','.join(rcols)})"
+        out_nb = f"-> {tgt_label}"
+        in_nb = f"<- {ov.left_table_id}({','.join(lcols)})"
         for lc in lcols:
             targets_by_tid_col.setdefault((ov.left_table_id, lc), []).append(tgt_label)
+            neighbors_by_tid_col.setdefault((ov.left_table_id, lc.strip().lower()), set()).add(
+                out_nb
+            )
+        for rc in rcols:
+            neighbors_by_tid_col.setdefault((ov.right_table_id, rc.strip().lower()), set()).add(
+                in_nb
+            )
+
+    for t in table_profiles:
+        for col in t.columns:
+            if not col.fk_ref:
+                continue
+            ref_str = col.fk_ref.strip()
+            neighbors_by_tid_col.setdefault((t.table_id, col.col_name.strip().lower()), set()).add(
+                f"-> {ref_str}"
+            )
+            resolved_fk = _resolve_fk_ref_target(ref_str, known_tids, tids_by_name_low)
+            if resolved_fk is not None:
+                tgt_tids, tgt_cnames = resolved_fk
+                in_ref = f"<- {t.table_id}({col.col_name})"
+                for tgt_tid in tgt_tids:
+                    for tgt_c in tgt_cnames:
+                        neighbors_by_tid_col.setdefault(
+                            (tgt_tid, tgt_c.strip().lower()), set()
+                        ).add(in_ref)
 
     by_cluster: dict[str, list[tuple[TableProfile, list[ColumnProfile]]]] = {}
     for tbl in sorted(table_profiles, key=lambda t: t.table_id):
@@ -226,6 +332,32 @@ def build_bootstrap_packets(
             for col in cols:
                 targets = sorted(set(targets_by_tid_col.get((tbl.table_id, col.col_name), ())))
                 cdesc = col_descs.get((tbl.table_id, col.col_name))
+                distinct_ratio: float | None = (
+                    col.shape_stats.distinct_ratio
+                    if col.shape_stats is not None
+                    else (
+                        round(
+                            min(1.0, max(0.0, col.distinct_count_est / float(tbl.row_count_est))),
+                            6,
+                        )
+                        if tbl.row_count_est > 0
+                        else None
+                    )
+                )
+                obs_enums = _safe_observed_enum_values(col)
+                raw_nbs = neighbors_by_tid_col.get((tbl.table_id, col.col_name.strip().lower()), ())
+                fk_neighbors = sorted(
+                    {
+                        clean_nb
+                        for nb in raw_nbs
+                        if (
+                            clean_nb := _clean_desc_no_placeholder(
+                                nb, exempt_high_entropy=True
+                            )
+                        )
+                        is not None
+                    }
+                )[:8]
                 sig_hash = sha256_jcs(
                     {
                         "col_name": col.col_name,
@@ -234,6 +366,9 @@ def build_bootstrap_packets(
                         "nullable": col.nullable,
                         "cleaned_description": cdesc,
                         "containment_targets": targets,
+                        "distinct_ratio": distinct_ratio,
+                        "observed_enum_values": obs_enums,
+                        "fk_neighbors": fk_neighbors,
                     }
                 )[:12]
                 if sig_hash not in sig_map:
@@ -248,6 +383,9 @@ def build_bootstrap_packets(
                         is_pk=col.is_pk,
                         cleaned_description=cdesc,
                         containment_targets=targets,
+                        distinct_ratio=distinct_ratio,
+                        observed_enum_values=obs_enums,
+                        fk_neighbors=fk_neighbors,
                     )
                 elif col.col_name not in sig_cols[sig_hash] and len(sig_cols[sig_hash]) < 5:
                     sig_cols[sig_hash].append(col.col_name)

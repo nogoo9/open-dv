@@ -93,6 +93,7 @@ from opendv.models.grounding_packets import (
     RerankResultBundle,
 )
 from opendv.models.grounding_spi import (
+    CalibrationParams,
     TableRerankAssignment,
     TableRerankResult,
 )
@@ -1982,7 +1983,7 @@ class _BenchmarkLifecycleHarness:
                 return AgentTurnResult(
                     agent_id=request.agent_id,
                     provider="agy",
-                    model_id="gemini-3.8-flash-low",
+                    model_id="Gemini 4 Hydrogen (Low)",
                     structured_output={
                         "patch_sha256": "0" * 64,
                         "base_glossary_sha256": "0" * 64,
@@ -2006,7 +2007,7 @@ class _BenchmarkLifecycleHarness:
             return AgentTurnResult(
                 agent_id=request.agent_id,
                 provider="agy",
-                model_id="gemini-3.8-flash-low",
+                model_id="Gemini 4 Hydrogen (Low)",
                 structured_output=BootstrapDraftOutput(
                     terms=[
                         BootstrapTermItem(
@@ -2059,7 +2060,7 @@ class _BenchmarkLifecycleHarness:
             return AgentTurnResult(
                 agent_id=request.agent_id,
                 provider="agy",
-                model_id="gemini-3.8-flash-low",
+                model_id="Gemini 4 Hydrogen (Low)",
                 structured_output=TableRerankResult(assignments=assignments),
                 text_output="",
                 turns_used=1,
@@ -2068,7 +2069,7 @@ class _BenchmarkLifecycleHarness:
         return AgentTurnResult(
             agent_id=request.agent_id,
             provider="agy",
-            model_id="gemini-3.8-flash-high",
+            model_id="Gemini 4 Hydrogen (High)",
             structured_output={"summary": "Step 4 completed."},
             text_output="Step 4 completed.",
             turns_used=1,
@@ -2195,6 +2196,7 @@ async def test_cuj_lifecycle_quarantine_checkpoint_resume_and_wave2_cap(
             gnd_req,
             source=ks,
             harness=harness,
+            calibration=CalibrationParams.analytic_defaults(),
             budget=HarnessBudget(max_turns=1, max_tokens=50_000, timeout_seconds=120),
             checkpoint_fn=lambda bmap, _ids: pb_ckpt.update(bmap),
             checkpoint_on_budget_exhausted=True,
@@ -2205,6 +2207,7 @@ async def test_cuj_lifecycle_quarantine_checkpoint_resume_and_wave2_cap(
         gnd_req,
         source=ks,
         harness=harness,
+        calibration=CalibrationParams.analytic_defaults(),
         budget=STEP4_DEFAULT_BUDGET,
         prior_batch_results=pb_ckpt,
         checkpoint_on_budget_exhausted=True,

@@ -55,9 +55,9 @@ export type BlogPostEntry = BlogLifecycleMeta & {
 
 export const BLOG_SERIES_INTROS: Readonly<Record<string, string>> = {
 	"ontology-deep-dive":
-		"Contrast SEC 13F Asset Management (FIBO) with Healthcare EHR onboarding across four ByteByteGo-style architectural walkthroughs: semantic separation & four structural gates (Part 1), local profiling, privacy-preserving join discovery & calibrated matching (Part 2), table-anchored document enrichment & citation verification (Part 3), and layered precedence, contradiction firewalls & downstream handoff (Part 4).",
+		"Contrast Asset Management (FIBO), Healthcare EHR (FHIR/OMOP), Manufacturing (ISA-95/GS1), Telecom (TMF SID), and SAP ERP across four ByteByteGo-style walkthroughs: 6 DomainPacks, 5 reference packs & CQ2Onto (Part 1), FastRFD/AIND, DDIC/query-log mining & Split Conformal calibration (Part 2), PII-safe document enrichment (Part 3), and Checks 1–6, Glossary reasoning & Gate V1b handoff (Part 4).",
 	"agentic-dv2-modeling":
-		"Trace one 5-table online-retail dataset through a governed agentic Data Vault 2.0 pipeline across three ByteByteGo-style architectural walkthroughs: zero-PII context assembly, declarative synthesis & steward holds (Part 1), deterministic fixpoint rewrites, Dual Zero Key integrity & two-track analytical proofs (Part 2), and error-energy refinement, hash canonicalization, 4-zone SQL & Wave-2 evolution (Part 3).",
+		"Trace governed agentic Data Vault 2.0 modeling across three ByteByteGo-style architectural walkthroughs: zero-PII flagged compaction, StructType/Zone-1 UNNEST & declarative BusinessRuleSatSpec (Part 1), Gate V1b, EVAL-AST-01, Link-PIT/hal_* BOMs & salted/bitemporal/CQ2SQL/MR-1..3 proofs (Part 2), and M-MAD anti-sycophancy critics, StructType Alg A.5 hashing & hardened V5/Alg A.9a locks (Part 3).",
 };
 
 export const BLOG_POSTS: readonly BlogPostEntry[] = [
@@ -84,7 +84,7 @@ export const BLOG_POSTS: readonly BlogPostEntry[] = [
 		title:
 			"Data Vault 2.0 Modeling Anti-Patterns and How Open-DV Enforces Them",
 		summary:
-			"Engineering rationale and four-layer enforcement behind ONT-AP-001..005, DV-AP-001..012, and foundational AP-01..15 invariants across L1 codemods, Gate V6b, and DuckDB probes.",
+			"Engineering rationale and multi-layer enforcement behind ONT-AP-001..006, Gate V1b (DV-STR-018..023), EVAL-AST-01, DV-AP-001..012, and foundational AP-01..15 invariants across L1 codemods, M-MAD/V6b, V5 locks, and DuckDB probes.",
 		publishedAt: "2026-12-06",
 		author: "Eterna2",
 		category: "Architecture",
@@ -109,7 +109,7 @@ export const BLOG_POSTS: readonly BlogPostEntry[] = [
 		slug: "ontology-lifecycle-glossary",
 		title: "Open-DV Ontology Lifecycle Glossary",
 		summary:
-			"Canonical field-by-field reference defining Lifecycle terms, GraphAOntology, ConceptAttribute, Relationships vs Enumerations, 3-Tier BKCC, Domain Modes, Checks 1–5, and all 36 OntologyDelta operations.",
+			"Canonical field-by-field reference defining Lifecycle terms, GraphAOntology, CompetencyQuestionSpec, ConceptAttribute, Relationships vs Enumerations, 3-Tier BKCC, DomainPacks & Split Conformal Prediction, FastRFD/AIND, Checks 1–6, and all 36 OntologyDelta operations.",
 		publishedAt: "2026-12-11",
 		author: "Eterna2",
 		category: "Resources",
@@ -135,6 +135,20 @@ export const BLOG_POSTS: readonly BlogPostEntry[] = [
 		},
 		lifecycle: "evergreen",
 		ogImage: "/screenshots/stage-3-vault-proof.webp",
+	},
+	{
+		slug: "v2-2-0-release",
+		title:
+			"Open-DV v2.2.0 Changelog: Multi-Domain Packs, Forward V1b, Empirical Discovery, Conformal Calibration, CQ2SQL & M-MAD Critics",
+		summary:
+			"Major V2 release introducing 6 pluggable DomainPacks (29 validators), 5 JCS reference packs, FastRFD/AIND/query-log discovery, Split Conformal calibration, CQ2Onto->CQ2SQL, Gate V1b, M-MAD critics, StructType/Link-PIT/hal_* BOMs, BusinessRuleSatSpec, and the 5-domain evaluation matrix.",
+		publishedAt: "2026-12-13",
+		author: "Eterna2",
+		category: "Releases",
+		source: { kind: "local" },
+		lifecycle: "point-in-time",
+		openDvVersion: "v2.2.0",
+		ogImage: "/video/opendv-intro-poster.webp",
 	},
 	{
 		slug: "v2-1-2-release",

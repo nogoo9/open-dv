@@ -93,7 +93,7 @@ def _alter_add_column_sql(
     if (
         dialect == "clickhouse"
         and col.nullable
-        and not dtype_str.startswith(("Array(", "Map(", "JSON"))
+        and not dtype_str.startswith(("Array(", "Map(", "Tuple(", "JSON"))
     ):
         dtype_str = f"Nullable({dtype_str})"
     col_def = exp.ColumnDef(
@@ -120,9 +120,15 @@ def _pit_bridge_schema_sig(
 ) -> tuple[object, ...]:
     if pb.object_kind == "PIT":
         _, root_hk, targets = resolve_pit_bridge_columns(pb, ir, max_ident_bytes)
-        return ("PIT", root_hk, tuple(targets))
+        return ("PIT", pb.root_entity_kind, root_hk, tuple(targets))
     _, root_hk, hops = resolve_bridge_hop_columns(pb, ir, max_ident_bytes)
-    return ("BRIDGE", root_hk, tuple((h.brg_link_hk_col, h.brg_to_hub_hk_col) for h in hops))
+    return (
+        "BRIDGE",
+        root_hk,
+        tuple((h.brg_link_hk_col, h.brg_to_hub_hk_col) for h in hops),
+        pb.recursive_hal_link,
+        pb.max_recursion_depth,
+    )
 
 
 class WaveMigrator:

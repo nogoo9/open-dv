@@ -12,7 +12,7 @@ V8Mode = Literal["off", "on_demand", "auto"]
 
 VALID_V6B_RULE_IDS: frozenset[str] = frozenset(
     {
-        *(f"ONT-AP-00{i}" for i in range(1, 6)),
+        *(f"ONT-AP-00{i}" for i in range(1, 7)),
         *(f"DV-AP-{i:03d}" for i in range(1, 13)),
     }
 )

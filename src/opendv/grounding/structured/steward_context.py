@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import unicodedata
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from functools import lru_cache
@@ -21,7 +22,14 @@ from opendv.grounding.structured._candidate_inputs import (
     FOREIGN_ROLE_PREFIXES,
     build_candidate_channel_inputs,
 )
+from opendv.grounding.structured._paired_columns import detect_paired_columns_impl
 from opendv.grounding.structured.profiler import compute_column_shape_stats
+from opendv.models._ident_split import split_unicode_identifier
+from opendv.models.domain_packs import (
+    AcronymContextGuardSpec,
+    get_acronym_context_guards,
+    get_non_pii_bk_validator_keys,
+)
 from opendv.models.grounding import (
     ColumnEvidence,
     ColumnPair,
@@ -29,44 +37,19 @@ from opendv.models.grounding import (
     InferredValueProfile,
     TableEvidence,
 )
-from opendv.models.vault_ir import DecimalType, map_sql_to_portable_type
+from opendv.models.vault_ir import map_sql_to_portable_type
 
-_SEC_TRIGGERS: Final[frozenset[str]] = frozenset({
-    "filing", "cik", "13f", "10k", "edgar", "regulator",
-})
-_SEC_EXCLUSIONS: Final[frozenset[str]] = frozenset({
-    "second", "seconds", "sector", "security_id",
-})
-_SEC_INJECTED: Final[frozenset[str]] = frozenset({"securities", "exchange", "commission"})
-_KEEP_TEMP: Final[frozenset[str]] = frozenset({
+_KEEP_TEMP = frozenset({
     "created_at", "updated_at", "applied_dts", "effective_from", "effective_to", "as_of_date",
 })
-_AUDIT_COLS: Final[frozenset[str]] = frozenset({
+_AUDIT_COLS = frozenset({
     "load_end_dts", "end_dts", "is_current", "is_current_flag", "load_dts", "rec_src",
     "record_source", "hash_diff", "row_hash", "etl_load_dts", "etl_run_id", "etl_run_digest",
     "etl_batch_id", "etl_snapshot_ts", "source_row_etag", "ingestion_ts", "ingested_at",
     "loaded_at",
 })
-NON_PII_BK_PATTERNS: Final[tuple[str, ...]] = (
-    "iso_17442_lei", "iso_6166_isin", "cusip", "sedol", "figi", "swift_bic",
-)
-_AMT_TOKS: Final[frozenset[str]] = frozenset({
-    "amt", "amount", "price", "nav", "value", "balance", "fee", "margin", "exposure",
-    "accrual", "cash", "pledge", "principal", "notional",
-})
-_NON_CCY_TOKS: Final[frozenset[str]] = frozenset({
-    "pct", "bps", "ratio", "qty", "shares", "count", "err", "var", "turnover", "rate",
-})
-_CCY_TOKS: Final[frozenset[str]] = frozenset({"ccy", "currency", "curr"})
-_INTERVALS: Final[tuple[tuple[str, str], ...]] = (
-    ("effective_from", "effective_to"), ("effective_start_date", "effective_end_date"),
-    ("valid_from", "valid_to"), ("valid_from_dts", "valid_to_dts"),
-    ("start_date", "end_date"), ("from_date", "to_date"), ("open_date", "close_date"),
-)
-_RAW_ID_RE = re.compile(r"[A-Za-z0-9_]+")
-_IDENT_ALNUM_RE = re.compile(r"[A-Za-z0-9]+")
-_CAMEL_1 = re.compile(r"([a-z0-9])([A-Z])")
-_CAMEL_2 = re.compile(r"([A-Z]+)([A-Z][a-z])")
+NON_PII_BK_PATTERNS: Final[tuple[str, ...]] = get_non_pii_bk_validator_keys()
+_RAW_ID_RE = re.compile(r"\w+")
 _SRC_PREF_RE = re.compile(r"(?i)^(?:hub_)?(?:sfdc|sap|erp|crm|csv|parquet|tbl)_")
 
 
@@ -87,8 +70,7 @@ class StewardTableContext:
 
 @lru_cache(maxsize=8192)
 def _split_ident_tokens_cached(text: str) -> tuple[str, ...]:
-    s = _CAMEL_2.sub(r"\1 \2", _CAMEL_1.sub(r"\1 \2", text.strip()))
-    return tuple(t.lower() for t in _IDENT_ALNUM_RE.findall(s))
+    return tuple(split_unicode_identifier(text, split_digits=False))
 
 
 def split_ident_tokens(text: str) -> list[str]:
@@ -127,7 +109,15 @@ def strip_uris_and_pii(text: str, *, col_name: str | None = None, max_len: int =
 
 
 def _raw_toks(parts: Sequence[str]) -> frozenset[str]:
-    return frozenset(t.lower() for p in parts for t in _RAW_ID_RE.findall(p))
+    return frozenset(
+        t.lower() for p in parts for t in _RAW_ID_RE.findall(unicodedata.normalize("NFC", p))
+    )
+
+
+def _guard_allows(guard: AcronymContextGuardSpec, toks: frozenset[str]) -> bool:
+    trigs = frozenset(t.lower() for t in guard.trigger_tokens)
+    excls = frozenset(t.lower() for t in guard.exclusion_tokens)
+    return bool(toks & trigs) and not bool(toks & excls)
 
 
 def extract_steward_table_context(
@@ -146,7 +136,11 @@ def extract_steward_table_context(
     }
     cols = [c.column_name for c in table.columns]
     toks = _raw_toks([table.table_name, *cols, *tn, *gn, *on, *(n for n in cn.values() if n)])
-    sec_ok = bool(toks & _SEC_TRIGGERS) and not bool(toks & _SEC_EXCLUSIONS)
+    sec_ok = any(
+        _guard_allows(g, toks)
+        for g in get_acronym_context_guards()
+        if g.acronym.lower() == "sec"
+    )
     ctx_txt = " ".join(p for p in (table.table_name, *cols, *tn, *on, *gn) if p)[:2000].rstrip()
     return StewardTableContext(
         table.table_id or table.table_name, table.table_name, tn, gn, on, cn, toks, sec_ok, ctx_txt
@@ -178,10 +172,23 @@ def build_column_query(
     )
     cctx = " ".join(p for p in (sctx.context_text, cn or "", *snips) if p)
     exp = source.expand_query_terms(ct, context_text=cctx)
-    if "sec" in ct and not sctx.sec_expansion_allowed:
-        rc = _raw_toks([cctx])
-        if not (bool(rc & _SEC_TRIGGERS) and not bool(rc & _SEC_EXCLUSIONS)):
-            exp = [t for t in exp if t.lower() not in _SEC_INJECTED]
+    rc: frozenset[str] | None = None
+    for guard in get_acronym_context_guards():
+        acr = guard.acronym.lower()
+        if acr not in ct:
+            continue
+        table_ok = (
+            sctx.sec_expansion_allowed
+            if acr == "sec"
+            else _guard_allows(guard, sctx.raw_context_tokens)
+        )
+        if table_ok:
+            continue
+        if rc is None:
+            rc = _raw_toks([cctx])
+        if not _guard_allows(guard, rc):
+            injected = frozenset(t.lower() for t in guard.injected_expansion_tokens)
+            exp = [t for t in exp if t.lower() not in injected]
     utoks = list(dict.fromkeys(t.lower() for t in exp if t.strip()))
     return (col.column_name.strip(), utoks, rnote)
 
@@ -249,7 +256,10 @@ def profile_column_evidence(
     if decl == "UTF8_STRING":
         if sh.structural_patterns.get("iso_timestamp", 0.0) >= 0.90:
             inf, tc = ("TIMESTAMP_UTC_US", 0.95)
-        elif sh.structural_patterns.get("iso_date", 0.0) >= 0.90:
+        elif (
+            sh.structural_patterns.get("iso_date", 0.0) >= 0.90
+            or sh.structural_patterns.get("sap_dats", 0.0) >= 0.90
+        ):
             inf, tc = ("DATE32", 0.95)
     return (InferredValueProfile(
         observed_sample_count=len(col.sample_values), non_null_count=len(nn), masked_count=mk,
@@ -258,72 +268,25 @@ def profile_column_evidence(
     ), unm)
 
 
-def _pref(toks: Sequence[str], suffixes: frozenset[str]) -> str | None:
-    return "_".join(toks[:-1]) if toks and toks[-1] in suffixes else None
-
-
 def detect_paired_columns(
-    table: TableEvidence, profs: Mapping[str, InferredValueProfile],
-    top_ch: Mapping[str, str | None], prescr: Mapping[str, str | None],
-    *, include_sole_ccy: bool = False, include_alt_keys: bool = False,
+    table: TableEvidence,
+    profs: Mapping[str, InferredValueProfile],
+    top_ch: Mapping[str, str | None],
+    prescr: Mapping[str, str | None],
+    *,
+    include_sole_ccy: bool = False,
+    include_alt_keys: bool = False,
 ) -> list[ColumnPair]:
-    pairs: list[ColumnPair] = []
-    act = [c for c in table.columns if prescr.get(c.column_name) is None]
-    if len(pks := [c for c in act if c.is_pk]) >= 2:
-        opks = sorted(pks, key=lambda c: (c.pk_ord is None, c.pk_ord or 0, c.column_name))
-        pairs.append(ColumnPair(kind="composite_key", columns=[c.column_name for c in opks]))
-    by_low = {c.column_name.strip().lower(): c.column_name for c in act}
-    pairs.extend(
-        ColumnPair(kind="effective_interval", columns=[by_low[s], by_low[e]])
-        for s, e in _INTERVALS if s in by_low and e in by_low
+    return detect_paired_columns_impl(
+        table,
+        profs,
+        top_ch,
+        prescr,
+        include_sole_ccy=include_sole_ccy,
+        include_alt_keys=include_alt_keys,
+        split_fn=split_ident_tokens,
+        sing_fn=_singularize,
     )
-    toks_m = {c.column_name: split_ident_tokens(c.column_name) for c in act}
-    ccys, amts = [], []
-    for c in act:
-        cn, tks = c.column_name, toks_m[c.column_name]
-        loc = (top_ch.get(cn) or "").rsplit("/", 1)[-1]
-        if (
-            profs[cn].shape.structural_patterns.get("iso_4217_ccy", 0.0) >= 0.80
-            or loc in ("Currency", "CurrencyIdentifier") or (tks and tks[-1] in _CCY_TOKS)
-        ):
-            ccys.append(cn)
-            continue
-        dt, ts = profs[cn].declared_logical_type, set(tks)
-        if (
-            (dt in ("INT32", "INT64") or isinstance(dt, DecimalType))
-            and not (ts & _NON_CCY_TOKS)
-            and ((ts & _AMT_TOKS) or loc in ("MonetaryAmount", "MonetaryPrice"))
-        ):
-            amts.append(cn)
-    ma: set[str] = set()
-    for an in amts:
-        if ap := _pref(toks_m[an], _AMT_TOKS):
-            for cn in ccys:
-                if _pref(toks_m[cn], _CCY_TOKS) == ap:
-                    pairs.append(ColumnPair(kind="amount_currency", columns=[an, cn]))
-                    ma.add(an)
-                    break
-    if include_sole_ccy and len(ccys) == 1:
-        pairs.extend(
-            ColumnPair(kind="amount_currency", columns=[an, ccys[0]]) for an in amts if an not in ma
-        )
-    if include_alt_keys:
-        owners = [
-            c.column_name for c in act
-            if not c.fk_ref and not profs[c.column_name].pii_tags
-            and not c.column_name.strip().lower().startswith(FOREIGN_ROLE_PREFIXES)
-            and (c.is_pk or profs[c.column_name].shape.distinct_ratio >= 0.95)
-            and (
-                c.is_pk or profs[c.column_name].shape.surrogate_kind == "prefixed_operational_id"
-                or any(
-                    profs[c.column_name].shape.structural_patterns.get(k, 0.0) >= 0.90
-                    for k in NON_PII_BK_PATTERNS
-                )
-            )
-        ]
-        if len(owners) >= 2:
-            pairs.append(ColumnPair(kind="alternative_keys", columns=owners))
-    return pairs
 
 
 __all__ = [

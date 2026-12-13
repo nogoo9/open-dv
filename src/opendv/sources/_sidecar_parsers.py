@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import csv
 import io
+import json
 import re
 from bisect import bisect_left, bisect_right
 from collections.abc import Sequence
@@ -12,68 +13,37 @@ from typing import Any, Final, Literal
 
 from opendv.models.errors import ErrorCode, OpenDVError
 from opendv.models.sources import TableProfile
+from opendv.sources._sql_comment_lexer import lex_sql_comment_statements
 from opendv.sources._zip_xml_guard import get_xlsx_read_errors, open_validated_xlsx_workbook
 
-SidecarOrigin = Literal["sidecar_csv", "sidecar_xlsx", "sidecar_md"]
+SidecarOrigin = Literal[
+    "sidecar_csv",
+    "sidecar_xlsx",
+    "sidecar_md",
+    "sidecar_sql",
+    "sidecar_json",
+    "sap_ddic",
+]
 
-_TABLE_HEADER_ALIASES: Final[frozenset[str]] = frozenset(
-    {
-        "table",
-        "table_name",
-        "tablename",
-        "entity",
-        "entity_name",
-        "object",
-        "object_name",
-        "dataset",
-    }
-)
-_COLUMN_HEADER_ALIASES: Final[frozenset[str]] = frozenset(
-    {
-        "column",
-        "column_name",
-        "columnname",
-        "field",
-        "field_name",
-        "fieldname",
-        "attribute",
-        "attribute_name",
-        "col",
-        "col_name",
-        "variable_name",
-        "name_of_data_element",
-    }
-)
-_DESC_HEADER_ALIASES: Final[frozenset[str]] = frozenset(
-    {
-        "description",
-        "desc",
-        "definition",
-        "comment",
-        "comments",
-        "notes",
-        "note",
-        "label",
-        "business_definition",
-        "meaning",
-    }
-)
-_COVER_SHEET_NAMES: Final[frozenset[str]] = frozenset(
-    {
-        "cover",
-        "toc",
-        "contents",
-        "table_of_contents",
-        "readme",
-        "overview",
-        "index",
-        "notes",
-        "legend",
-    }
-)
-_GFM_SEP_RE: Final[re.Pattern[str]] = re.compile(
-    r"^\|?(?:\s*:?-{3,}:?\s*\|)+\s*:?-{3,}:?\s*\|?$"
-)
+_TABLE_HEADER_ALIASES: Final[frozenset[str]] = frozenset({
+    "table", "table_name", "tablename", "entity", "entity_name", "object", "object_name",
+    "dataset", "relname", "tabname", "view_name", "relation", "relation_name",
+})
+_COLUMN_HEADER_ALIASES: Final[frozenset[str]] = frozenset({
+    "column", "column_name", "columnname", "field", "field_name", "fieldname", "attribute",
+    "attribute_name", "col", "col_name", "variable_name", "name_of_data_element",
+    "attname", "colname",
+})
+_DESC_HEADER_ALIASES: Final[frozenset[str]] = frozenset({
+    "description", "desc", "definition", "comment", "comments", "notes", "note", "label",
+    "business_definition", "meaning", "col_description", "obj_description", "pg_description",
+    "column_comment", "table_comment", "remarks", "remark", "ddtext", "scrtext_l",
+    "reptext", "documentation",
+})
+_COVER_SHEET_NAMES: Final[frozenset[str]] = frozenset({
+    "cover", "toc", "contents", "table_of_contents", "readme", "overview",
+    "index", "notes", "legend",
+})
 _MD_HEADING_RE: Final[re.Pattern[str]] = re.compile(r"^\s{0,3}#{1,6}\s+(\S.*)$")
 _FENCE_RE: Final[re.Pattern[str]] = re.compile(r"^\s*(```+|~~~+)")
 _PIPE_SPLIT_RE: Final[re.Pattern[str]] = re.compile(r"(?<!\\)\|")
@@ -82,14 +52,10 @@ _XLSX_HEADER_SCAN_ROWS: Final[int] = 15
 
 def strip_ident_quotes(text: str) -> str:
     """Strip surrounding SQL brackets/quotes from dot-separated identifier segments."""
-    parts: list[str] = []
+    parts = []
     for seg in text.strip().split("."):
         s = seg.strip()
-        if len(s) >= 2 and (
-            (s[0] == "[" and s[-1] == "]")
-            or (s[0] == '"' and s[-1] == '"')
-            or (s[0] == "`" and s[-1] == "`")
-        ):
+        if len(s) >= 2 and s[0] + s[-1] in ("[]", '""', "``"):
             s = s[1:-1].strip()
         if s:
             parts.append(s)
@@ -131,19 +97,16 @@ def _map_header_indices(headers: Sequence[str]) -> dict[str, int] | None:
 
 
 def _detect_csv_delimiter(text: str, filename: str) -> str:
-    sample_lines = [ln for ln in text.splitlines()[:10] if ln.strip()]
-    sample = "\n".join(sample_lines)
-    if sample:
+    slines = [ln for ln in text.splitlines()[:10] if ln.strip()]
+    if slines:
         try:
-            dialect = csv.Sniffer().sniff(sample, delimiters=",\t;")
-            if dialect.delimiter in (",", "\t", ";"):
-                return dialect.delimiter
+            d = csv.Sniffer().sniff("\n".join(slines), delimiters=",\t;")
+            if d.delimiter in (",", "\t", ";"):
+                return d.delimiter
         except csv.Error:
             pass
-        first = sample_lines[0]
-        counts = {delim: first.count(delim) for delim in ("\t", ";", ",")}
-        best = max(counts, key=lambda d: counts[d])
-        if counts[best] > 0:
+        best = max(("\t", ";", ","), key=slines[0].count)
+        if slines[0].count(best) > 0:
             return best
     return "\t" if filename.lower().endswith(".tsv") else ","
 
@@ -157,40 +120,35 @@ def _collect_tabular_rows(
     locator_prefix: str,
     warnings: list[str],
 ) -> list[tuple[str, str | None, str, SidecarOrigin, str]]:
-    idx_tbl = roles.get("table")
-    idx_col = roles.get("column")
-    idx_desc = roles["description"]
-    accumulated: dict[tuple[str, str | None], tuple[str, str, str, str | None]] = {}
-    order: list[tuple[str, str | None]] = []
-
-    for row_num, row in enumerate(raw_rows, start=1):
-        desc_val = row[idx_desc].strip() if idx_desc < len(row) else ""
-        if not desc_val:
+    it, ic, idesc = roles.get("table"), roles.get("column"), roles["description"]
+    acc: dict[tuple[str, str | None], tuple[str, str, str, str | None]] = {}
+    for rnum, row in enumerate(raw_rows, start=1):
+        desc = row[idesc].strip() if idesc < len(row) else ""
+        tbl = (row[it].strip() if it is not None and it < len(row) else "") or fallback_table
+        if not desc or not tbl:
             continue
-        tbl_val = (
-            row[idx_tbl].strip() if (idx_tbl is not None and idx_tbl < len(row)) else ""
-        ) or fallback_table
-        if not tbl_val:
-            continue
-        col_raw = row[idx_col].strip() if (idx_col is not None and idx_col < len(row)) else ""
-        col_val: str | None = col_raw or None
-        key = (norm_underscore(tbl_val), norm_underscore(col_val) if col_val else None)
-        locator = f"{locator_prefix}:row={row_num}"
-        if key in accumulated:
-            prev_desc, prev_loc, first_tbl, first_col = accumulated[key]
-            accumulated[key] = (f"{prev_desc} | {desc_val}", prev_loc, first_tbl, first_col)
+        col = (row[ic].strip() if ic is not None and ic < len(row) else "") or None
+        key = (norm_underscore(tbl), norm_underscore(col) if col else None)
+        if key in acc:
+            p_desc, p_loc, f_tbl, f_col = acc[key]
+            acc[key] = (f"{p_desc} | {desc}", p_loc, f_tbl, f_col)
             warnings.append(
-                f"Duplicate sidecar entry for ({tbl_val}, {col_val or '<table_desc>'}) "
+                f"Duplicate sidecar entry for ({tbl}, {col or '<table_desc>'}) "
                 f"in {locator_prefix}; concatenated descriptions."
             )
         else:
-            accumulated[key] = (desc_val, locator, tbl_val, col_val)
-            order.append(key)
+            acc[key] = (desc, f"{locator_prefix}:row={rnum}", tbl, col)
+    return [(v[2], v[3], v[0], origin, v[1]) for v in acc.values()]
 
-    return [
-        (accumulated[k][2], accumulated[k][3], accumulated[k][0], origin, accumulated[k][1])
-        for k in order
-    ]
+
+def _decode_utf8_text(raw_bytes: bytes, filename: str, label: str) -> str:
+    try:
+        return raw_bytes.decode("utf-8-sig")
+    except UnicodeDecodeError as err:
+        raise OpenDVError(
+            f"{label} sidecar '{filename}' must be UTF-8 encoded: {err}",
+            error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
+        ) from err
 
 
 def parse_csv_sidecar(
@@ -199,13 +157,7 @@ def parse_csv_sidecar(
     warnings: list[str],
 ) -> list[tuple[str, str | None, str, SidecarOrigin, str]]:
     """Parse a UTF-8 CSV/TSV sidecar dictionary."""
-    try:
-        text = raw_bytes.decode("utf-8-sig")
-    except UnicodeDecodeError as err:
-        raise OpenDVError(
-            f"CSV sidecar '{filename}' must be UTF-8 encoded: {err}",
-            error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
-        ) from err
+    text = _decode_utf8_text(raw_bytes, filename, "CSV")
     delim = _detect_csv_delimiter(text, filename)
     rows = [[str(c) for c in row] for row in csv.reader(io.StringIO(text), delimiter=delim)]
     if not rows:
@@ -241,84 +193,54 @@ def parse_xlsx_sidecar(
             if norm_underscore(sheet_name) in _COVER_SHEET_NAMES and sheet_matches_table is None:
                 continue
 
-            raw_cells: dict[tuple[int, int], Any] = getattr(ws, "_cells", {})
-            rows_map: dict[int, dict[int, Any]] = {}
-            populated_cols_set: set[int] = set()
-            max_pop_col = 0
-            for (r_idx, c_idx), cell in raw_cells.items():
-                val = getattr(cell, "value", None)
-                if val is not None:
-                    rows_map.setdefault(r_idx, {})[c_idx] = val
-                    populated_cols_set.add(c_idx)
-                    if c_idx > max_pop_col:
-                        max_pop_col = c_idx
+            rc: dict[tuple[int, int], Any] = getattr(ws, "_cells", {})
+            rmap: dict[int, dict[int, Any]] = {}
+            pcols_s: set[int] = set()
+            max_c = 0
+            for (ri, ci), cell in rc.items():
+                if (val := getattr(cell, "value", None)) is not None:
+                    rmap.setdefault(ri, {})[ci] = val
+                    pcols_s.add(ci)
+                    max_c = max(max_c, ci)
+            if not rmap:
+                continue
+            prows, pcols = sorted(rmap), sorted(pcols_s)
+            for mr in ws.merged_cells.ranges:
+                tc = rc.get((mr.min_row, mr.min_col))
+                tv = getattr(tc, "value", None) if tc is not None else None
+                cend = min(mr.max_col, max_c)
+                if tv is None or cend < mr.min_col:
+                    continue
+                lo, hi = bisect_left(pcols, mr.min_col), bisect_right(pcols, cend)
+                if mc := pcols[lo:hi]:
+                    for rr in prows:
+                        if rr > mr.max_row:
+                            break
+                        if rr >= mr.min_row:
+                            for cc in mc:
+                                rmap[rr].setdefault(cc, tv)
 
-            if not rows_map:
+            hrow, roles, scols = None, None, []
+            for ri in prows:
+                if ri > _XLSX_HEADER_SCAN_ROWS:
+                    break
+                cols_i = sorted(rmap[ri])
+                if cand := _map_header_indices([str(rmap[ri][c]).strip() for c in cols_i]):
+                    hrow, scols, roles = ri, cols_i, cand
+                    break
+            if hrow is None or roles is None:
                 continue
 
-            populated_rows = sorted(rows_map)
-            populated_cols = sorted(populated_cols_set)
-            for mrange in ws.merged_cells.ranges:
-                top_cell = raw_cells.get((mrange.min_row, mrange.min_col))
-                top_val = getattr(top_cell, "value", None) if top_cell is not None else None
-                if top_val is None:
-                    continue
-                col_end = min(mrange.max_col, max_pop_col)
-                if col_end < mrange.min_col:
-                    continue
-                c_lo = bisect_left(populated_cols, mrange.min_col)
-                c_hi = bisect_right(populated_cols, col_end)
-                merge_cols = populated_cols[c_lo:c_hi]
-                if not merge_cols:
-                    continue
-                for rr in populated_rows:
-                    if rr < mrange.min_row:
-                        continue
-                    if rr > mrange.max_row:
-                        break
-                    row_dict = rows_map[rr]
-                    for cc in merge_cols:
-                        row_dict.setdefault(cc, top_val)
-
-            header_row_idx: int | None = None
-            roles: dict[str, int] | None = None
-            selected_cols: list[int] = []
-            for r_idx in populated_rows:
-                if r_idx > _XLSX_HEADER_SCAN_ROWS:
-                    break
-                row_cols = rows_map[r_idx]
-                sorted_cols = sorted(row_cols)
-                row_vals = [str(row_cols[c_idx]).strip() for c_idx in sorted_cols]
-                cand_roles = _map_header_indices(row_vals)
-                if cand_roles is not None:
-                    header_row_idx = r_idx
-                    selected_cols = [sorted_cols[idx] for idx in range(len(sorted_cols))]
-                    roles = cand_roles
-                    break
-
-            if header_row_idx is None or roles is None:
-                continue
-
-            data_rows: list[list[str]] = []
-            for r_idx in populated_rows:
-                if r_idx <= header_row_idx:
-                    continue
-                row_cols = rows_map[r_idx]
-                vals = [
-                    "" if (v := row_cols.get(c_idx)) is None else str(v)
-                    for c_idx in selected_cols
-                ]
-                if any(cell.strip() for cell in vals):
-                    data_rows.append(vals)
-
+            drows = []
+            for ri in prows:
+                if ri > hrow:
+                    vals = ["" if rmap[ri].get(c) is None else str(rmap[ri][c]) for c in scols]
+                    if any(c.strip() for c in vals):
+                        drows.append(vals)
             records.extend(
                 _collect_tabular_rows(
-                    data_rows,
-                    roles,
-                    fallback_table=sheet_name,
-                    origin="sidecar_xlsx",
-                    locator_prefix=f"{filename}#{sheet_name}",
-                    warnings=warnings,
+                    drows, roles, fallback_table=sheet_name, origin="sidecar_xlsx",
+                    locator_prefix=f"{filename}#{sheet_name}", warnings=warnings,
                 )
             )
         return records
@@ -335,18 +257,27 @@ def parse_xlsx_sidecar(
 
 
 def _split_gfm_row(line: str) -> list[str]:
-    stripped = line.strip()
-    if stripped.startswith("|"):
-        stripped = stripped[1:]
-    if stripped.endswith("|") and not stripped.endswith("\\|"):
-        stripped = stripped[:-1]
-    cells: list[str] = []
-    for part in _PIPE_SPLIT_RE.split(stripped):
-        cell = part.replace("\\|", "|").strip()
-        if len(cell) >= 2 and cell.startswith("`") and cell.endswith("`"):
-            cell = cell[1:-1].strip()
-        cells.append(cell)
-    return cells
+    s = line.strip()
+    s = s[1:] if s.startswith("|") else s
+    s = s[:-1] if s.endswith("|") and not s.endswith("\\|") else s
+    return [
+        c[1:-1].strip() if len(c) >= 2 and c[0] == "`" == c[-1] else c
+        for c in (p.replace("\\|", "|").strip() for p in _PIPE_SPLIT_RE.split(s))
+    ]
+
+
+def _is_gfm_sep_row(line: str) -> bool:
+    s = line.strip()
+    if "|" not in s:
+        return False
+    cells = _split_gfm_row(s)
+    if len(cells) < 2:
+        return False
+    for cell in cells:
+        core = cell.removeprefix(":").removesuffix(":")
+        if len(core) < 3 or any(ch != "-" for ch in core):
+            return False
+    return True
 
 
 def parse_markdown_sidecar(
@@ -355,76 +286,138 @@ def parse_markdown_sidecar(
     warnings: list[str],
 ) -> list[tuple[str, str | None, str, SidecarOrigin, str]]:
     """Parse strict GFM pipe-tables outside fenced code blocks with heading fallback."""
-    try:
-        text = raw_bytes.decode("utf-8-sig")
-    except UnicodeDecodeError as err:
-        raise OpenDVError(
-            f"Markdown sidecar '{filename}' must be UTF-8 encoded: {err}",
-            error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
-        ) from err
-
-    lines = text.splitlines()
+    lines = _decode_utf8_text(raw_bytes, filename, "Markdown").splitlines()
     records: list[tuple[str, str | None, str, SidecarOrigin, str]] = []
-    in_fence = False
-    fence_char = ""
-    fence_len = 0
-    current_heading = ""
-    i = 0
-    table_idx = 0
-
+    in_fence, f_ch, f_len, heading, i, t_idx = False, "", 0, "", 0, 0
     while i < len(lines):
-        line = lines[i]
-        fence_m = _FENCE_RE.match(line)
-        if fence_m:
-            marker = fence_m.group(1)
+        ln = lines[i]
+        if fm := _FENCE_RE.match(ln):
+            mk = fm.group(1)
             if not in_fence:
-                in_fence, fence_char, fence_len = True, marker[0], len(marker)
-            elif marker[0] == fence_char and len(marker) >= fence_len:
+                in_fence, f_ch, f_len = True, mk[0], len(mk)
+            elif mk[0] == f_ch and len(mk) >= f_len:
                 in_fence = False
-            i += 1
-            continue
-        if in_fence:
-            i += 1
-            continue
-
-        head_m = _MD_HEADING_RE.match(line)
-        if head_m:
-            current_heading = head_m.group(1).rstrip().rstrip("#").strip()
-            i += 1
-            continue
-
-        if "|" in line and i + 1 < len(lines) and _GFM_SEP_RE.match(lines[i + 1].strip()):
-            roles = _map_header_indices(_split_gfm_row(line))
-            sep_cells = _split_gfm_row(lines[i + 1])
-            i += 2
-            body_rows: list[list[str]] = []
-            while i < len(lines):
-                row_line = lines[i].strip()
-                if (
-                    not row_line
-                    or "|" not in row_line
-                    or _FENCE_RE.match(lines[i])
-                    or _MD_HEADING_RE.match(lines[i])
+        elif not in_fence:
+            if hm := _MD_HEADING_RE.match(ln):
+                heading = hm.group(1).rstrip().rstrip("#").strip()
+            elif "|" in ln and i + 1 < len(lines) and _is_gfm_sep_row(lines[i + 1]):
+                roles, sep = _map_header_indices(_split_gfm_row(ln)), _split_gfm_row(lines[i + 1])
+                i += 2
+                body: list[list[str]] = []
+                while i < len(lines) and (rl := lines[i].strip()) and "|" in rl and not (
+                    _FENCE_RE.match(lines[i]) or _MD_HEADING_RE.match(lines[i])
                 ):
-                    break
-                body_rows.append(_split_gfm_row(row_line))
-                i += 1
-            if roles is not None and len(sep_cells) >= 2:
-                table_idx += 1
-                records.extend(
-                    _collect_tabular_rows(
-                        body_rows,
-                        roles,
-                        fallback_table=current_heading or Path(filename).stem,
-                        origin="sidecar_md",
-                        locator_prefix=f"{filename}#tbl{table_idx}",
-                        warnings=warnings,
+                    body.append(_split_gfm_row(rl))
+                    i += 1
+                if roles is not None and len(sep) >= 2:
+                    t_idx += 1
+                    records.extend(
+                        _collect_tabular_rows(
+                            body, roles, fallback_table=heading or Path(filename).stem,
+                            origin="sidecar_md", locator_prefix=f"{filename}#tbl{t_idx}",
+                            warnings=warnings,
+                        )
                     )
-                )
-            continue
+                continue
         i += 1
-
     return records
+
+
+def _extract_json_records(p: Any) -> list[dict[str, Any]]:
+    if isinstance(p, list):
+        return [r for r in p if isinstance(r, dict)]
+    if not isinstance(p, dict):
+        return []
+    if isinstance(res := p.get("results"), list):
+        return [
+            x for it in res if isinstance(it, dict)
+            for x in (it["items"] if isinstance(it.get("items"), list) else [it])
+            if isinstance(x, dict)
+        ]
+    for k in ("items", "rows", "columns"):
+        if isinstance(sub := p.get(k), list):
+            return [r for r in sub if isinstance(r, dict)]
+    return [p]
+
+
+def _parse_json_dicts(raw_bytes: bytes, fn: str) -> list[dict[str, Any]]:
+    text = _decode_utf8_text(raw_bytes, fn, "JSON").strip()
+    if not text:
+        return []
+    if not fn.lower().endswith((".jsonl", ".ndjson")):
+        try:
+            return _extract_json_records(json.loads(text))
+        except json.JSONDecodeError as err:
+            if "\n" not in text:
+                raise OpenDVError(
+                    f"Invalid JSON sidecar '{fn}': {err}",
+                    error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
+                ) from err
+    dicts: list[dict[str, Any]] = []
+    for lno, ln in enumerate(text.splitlines(), start=1):
+        if s := ln.strip():
+            try:
+                dicts.extend(_extract_json_records(json.loads(s)))
+            except json.JSONDecodeError as err:
+                raise OpenDVError(
+                    f"Invalid JSON at line {lno} in '{fn}': {err}",
+                    error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
+                ) from err
+    return dicts
+
+
+def parse_json_sidecar(
+    raw_bytes: bytes, filename: str, warnings: list[str]
+) -> list[tuple[str, str | None, str, SidecarOrigin, str]]:
+    """Parse .json or .jsonl catalog exports (Snowflake, Oracle SQLcl, Postgres JSON)."""
+    if not (dicts := _parse_json_dicts(raw_bytes, filename)):
+        return []
+    hdrs = list(dict.fromkeys(str(k) for d in dicts for k in d))
+    if (roles := _map_header_indices(hdrs)) is None:
+        warnings.append(f"No recognized dictionary keys in JSON sidecar '{filename}'.")
+        return []
+    rows = [["" if (v := d.get(h)) is None else str(v) for h in hdrs] for d in dicts]
+    return _collect_tabular_rows(
+        rows, roles, fallback_table=Path(filename).stem,
+        origin="sidecar_json", locator_prefix=filename, warnings=warnings,
+    )
+
+
+def parse_sql_comment_sidecar(
+    raw_bytes: bytes, filename: str, warnings: list[str]
+) -> list[tuple[str, str | None, str, SidecarOrigin, str]]:
+    """Parse .sql COMMENT ON TABLE/VIEW/MATERIALIZED VIEW/COLUMN scripts safely."""
+    out: list[tuple[str, str | None, str, SidecarOrigin, str]] = []
+    stmts = lex_sql_comment_statements(_decode_utf8_text(raw_bytes, filename, "SQL"))
+
+    for idx, st in enumerate(stmts, start=1):
+        if len(st) < 6 or st[:2] != [("W", "COMMENT"), ("W", "ON")]:
+            continue
+        ow = st[2][1] if st[2][0] == "W" else ""
+        if ow in ("TABLE", "VIEW", "COLUMN"):
+            is_col, pos = (ow == "COLUMN"), 3
+        elif ow == "MATERIALIZED" and st[3] == ("W", "VIEW"):
+            is_col, pos = False, 4
+        else:
+            continue
+        parts: list[str] = []
+        while pos < len(st) and st[pos][0] in ("W", "I"):
+            parts.append(st[pos][1].strip())
+            has_dot = pos + 1 < len(st) and st[pos + 1][0] == "."
+            pos += 2 if has_dot else 1
+            if not has_dot:
+                break
+        if not parts or pos + 2 != len(st) or st[pos] != ("W", "IS"):
+            continue
+        vt = st[pos + 1]
+        if vt == ("W", "NULL") or vt[0] != "S" or not (desc := vt[1].strip()):
+            continue
+        if is_col and len(parts) < 2:
+            warnings.append(f"Unqualified column target in {filename}:stmt={idx}.")
+            continue
+        rt, rc = (".".join(parts[:-1]), parts[-1]) if is_col else (".".join(parts), None)
+        out.append((rt, rc, desc, "sidecar_sql", f"{filename}:stmt={idx}"))
+    return out
 
 
 __all__ = [
@@ -432,7 +425,9 @@ __all__ = [
     "norm_squash",
     "norm_underscore",
     "parse_csv_sidecar",
+    "parse_json_sidecar",
     "parse_markdown_sidecar",
+    "parse_sql_comment_sidecar",
     "parse_xlsx_sidecar",
     "strip_ident_quotes",
 ]

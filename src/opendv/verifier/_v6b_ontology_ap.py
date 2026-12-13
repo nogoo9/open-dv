@@ -1,4 +1,4 @@
-"""Gate V6b upstream ontology anti-patterns (ONT-AP-001..005) & shared PII regexes.
+"""Gate V6b upstream ontology anti-patterns (ONT-AP-001..006) & shared PII regexes.
 
 Zero duckdb, sqlglot, or opendv.sources imports.
 """
@@ -16,6 +16,7 @@ from opendv.models.pii_tokenizer import split_identifier_tokens
 from opendv.models.policy import CEGAR_POLICY_SPECS, VALID_V6B_RULE_IDS, CegarPolicy
 from opendv.models.project import OntologyWaiverSpec
 from opendv.models.sources import ColumnProfile, SourceProfile, TableProfile
+from opendv.verifier._cq_ontology_coverage import verify_cq_ontology_coverage
 from opendv.verifier._v6b_ontology_ap_local import (
     CODE_COL_RE,
     FLOAT_SQL_RE,
@@ -126,7 +127,7 @@ def lint_ontology_antipatterns(
     justifications: Sequence[AntiPatternJustification] = (),
     ontology_waivers: Sequence[OntologyWaiverSpec] = (),
 ) -> list[VerifierDiagnostic]:
-    """Detect upstream ONT-AP-001..005 smells on (GraphAOntology, SourceProfile)."""
+    """Detect upstream ONT-AP-001..006 smells on (GraphAOntology, SourceProfile)."""
     diags: list[VerifierDiagnostic] = []
     col_idx, tbl_idx = index_profiles(profiles)
     enum_names = {e.enumeration_name.lower() for e in ontology.enumerations}
@@ -235,6 +236,8 @@ def lint_ontology_antipatterns(
                         )
                     )
                     break
+
+    diags.extend(verify_cq_ontology_coverage(ontology))
 
     if policy is not None:
         return apply_v6b_governance(
@@ -347,23 +350,7 @@ def lint_local_op_antipatterns(
     seen_uris: set[str] = set()
     for op in ops:
         if op.op_type == "AddConcept" and op.concept_uri not in concepts_by_uri:
-            concepts_by_uri[op.concept_uri] = CanonicalBusinessConcept(
-                concept_uri=op.concept_uri,
-                concept_name=op.concept_name,
-                description=op.description,
-                parent_concept_uri=op.parent_concept_uri,
-                key_authority_tier=op.key_authority_tier,
-                key_authority_patterns=list(op.key_authority_patterns),
-                bkcc_default=op.bkcc_default,
-                governance_tags=list(op.governance_tags),
-                governance_constraints=dict(op.governance_constraints),
-                attributes=list(op.attributes),
-                synonyms=list(op.synonyms),
-                external_mappings=list(op.external_mappings),
-                table_bindings=list(op.table_bindings),
-                source_citations=list(op.source_citations),
-                mcp_evidence=list(op.mcp_evidence),
-            )
+            concepts_by_uri[op.concept_uri] = op.to_concept()
         elif op.op_type == "AddEnumeration":
             enum_names.add(op.enumeration.enumeration_name.lower())
         elif isinstance(uri := getattr(op, "concept_uri", None), str) and uri in concepts_by_uri:

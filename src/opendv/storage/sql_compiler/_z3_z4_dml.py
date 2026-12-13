@@ -7,6 +7,8 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 
+from opendv.models.project import DbtSqlDialect
+from opendv.models.vault_ir import PortableLogicalType
 from opendv.models.vault_ir_certified import (
     CertifiedVaultIR,
     PitBridgeSpec,
@@ -33,7 +35,30 @@ from opendv.storage.sql_compiler._dml_common import (
     ghost_col_default_sql,
     ts_literal_sql,
 )
+from opendv.storage.sql_compiler._recursive_bridge_dml import (
+    build_recursive_hal_bridge_select_sql,
+    format_recursive_bridge_insert_sql,
+)
 from opendv.storage.sql_compiler.dialect_hashing import zero_key_hex_sql
+
+
+def _eff_ts_expr(
+    expr: str,
+    app_col: str | None,
+    app_ltype: PortableLogicalType,
+    t_ts: str,
+    dialect: DbtSqlDialect,
+) -> str:
+    if app_col and app_ltype == "DATE32":
+        return f"CAST({expr} AS {t_ts})"
+    if app_col and app_ltype == "UTF8_STRING":
+        cast_fn = (
+            "TRY_CAST"
+            if dialect in ("duckdb", "snowflake", "bigquery", "databricks")
+            else "CAST"
+        )
+        return f"{cast_fn}({expr} AS {t_ts})"
+    return expr
 
 
 def build_pit_bridge_select_sql(
@@ -44,8 +69,26 @@ def build_pit_bridge_select_sql(
     aliases: Mapping[str, str],
 ) -> tuple[list[str], str] | None:
     """Build column list and SELECT query for Z3 PIT or multi-hop Bridge tables."""
+    if pb.object_kind == "BRIDGE" and pb.recursive_hal_link is not None:
+        return build_recursive_hal_bridge_select_sql(pb, ir, profile, aliases)
+
     dialect = profile.sqlglot_dialect or "duckdb"
-    hub_full = qualify_name("Z2", pb.root_hub, aliases, dialect)
+    hubs_by_name = {h.hub_name: h for h in ir.hubs}
+    links_by_name = {lk.link_name: lk for lk in ir.links}
+    root_zone = "Z2"
+    if pb.object_kind == "PIT":
+        lnk_root = (
+            links_by_name.get(pb.root_hub)
+            if (pb.root_entity_kind == "LINK" or pb.root_hub not in hubs_by_name)
+            else None
+        )
+        if lnk_root is not None:
+            root_zone = lnk_root.zone_id
+        elif (hub_root := hubs_by_name.get(pb.root_hub)) is not None:
+            root_zone = hub_root.zone_id
+    elif (hub_root := hubs_by_name.get(pb.root_hub)) is not None:
+        root_zone = hub_root.zone_id
+    hub_full = qualify_name(root_zone, pb.root_hub, aliases, dialect)
     zero_00 = zero_key_hex_sql(dialect, is_error=False)
     zero_ff = zero_key_hex_sql(dialect, is_error=True)
     ghost_ts = ts_literal_sql(seed.ghost_load_dts, profile.target_id, dialect)
@@ -71,12 +114,15 @@ def build_pit_bridge_select_sql(
             q_phk = _qi(s.columns[0].name, dialect)
             eff_col = s.applied_dts_col if (s.is_bitemporal and s.applied_dts_col) else "load_dts"
             q_eff = _qi(eff_col, dialect)
-            snap_expr = (
-                f"CAST({q_eff} AS {t_ts})" if (app_col and app_ltype == "DATE32") else q_eff
+            snap_expr = _eff_ts_expr(q_eff, app_col, app_ltype, t_ts, dialect)
+            null_flt = (
+                f" AND {snap_expr} IS NOT NULL"
+                if (app_col and app_ltype == "UTF8_STRING")
+                else ""
             )
             snap_parts.append(
                 f"SELECT {q_phk} AS _hk, {snap_expr} AS _snap FROM {s_full} "
-                f"WHERE {q_phk} <> {zero_00} AND {q_phk} <> {zero_ff}"
+                f"WHERE {q_phk} <> {zero_00} AND {q_phk} <> {zero_ff}{null_flt}"
             )
         union_kw = (
             "\n    UNION DISTINCT\n    "
@@ -114,17 +160,13 @@ def build_pit_bridge_select_sql(
                 )
                 sel_exprs.append(f"COALESCE({alias_s}._s_app, {ghost_app}) AS {q_appc}")
                 extra_sel = f", sat.{_qi(s.applied_dts_col, dialect)} AS _s_app"
-            eff_cmp = (
-                f"CAST(sat.{q_eff} AS {t_ts})"
-                if (app_col and app_ltype == "DATE32")
-                else f"sat.{q_eff}"
-            )
+            eff_cmp = _eff_ts_expr(f"sat.{q_eff}", app_col, app_ltype, t_ts, dialect)
             joins.append(
                 f"LEFT JOIN (\n"
                 f"    SELECT p._hk AS _p_hk, p._snap AS _p_snap, "
                 f"sat.{q_phk} AS _s_hk, sat.load_dts AS _s_dts{extra_sel},\n"
                 f"           ROW_NUMBER() OVER (PARTITION BY p._hk, p._snap "
-                f"ORDER BY sat.{q_eff} DESC, sat.load_dts DESC) AS _rn\n"
+                f"ORDER BY {eff_cmp} DESC, sat.load_dts DESC) AS _rn\n"
                 f"    FROM (\n    {snap_union}\n    ) AS p\n"
                 f"    INNER JOIN {s_full} AS sat ON sat.{q_phk} = p._hk "
                 f"AND {eff_cmp} <= p._snap AND sat.{q_phk} <> {zero_00}\n"
@@ -200,8 +242,10 @@ def build_pit_bridge_dml(
     cols, select_sql = built
     dialect = profile.sqlglot_dialect or "duckdb"
     pb_full = qualify_name("Z3", pb.object_name, aliases, dialect)
-    settings = "\nSETTINGS join_use_nulls = 1" if dialect == "clickhouse" else ""
     trunc_stmt = assert_clean_dml(f"TRUNCATE TABLE {pb_full}", dialect)
+    if pb.object_kind == "BRIDGE" and pb.recursive_hal_link is not None:
+        return [trunc_stmt, format_recursive_bridge_insert_sql(pb_full, cols, select_sql, profile)]
+    settings = "\nSETTINGS join_use_nulls = 1" if dialect == "clickhouse" else ""
     ins_stmt = assert_clean_dml(
         f"INSERT INTO {pb_full} ({_qc(cols, dialect)})\n{select_sql}{settings}",
         dialect,

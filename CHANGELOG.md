@@ -8,6 +8,42 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [2.2.0] - 2026-12-13
+
+### Added
+
+- **Stage 1 Empirical Dependency Discovery, Sidecar Parsers & Query-Log Mining (`#279`, Phase 3):**
+  - Added `FastRFD` stripped-partition approximate functional/composite key discovery (`src/opendv/sources/fast_rfd.py`) and `AIND` sentinel-filtered & zero-lexical composite foreign-key containment (`src/opendv/sources/containment.py`, `src/opendv/sources/_containment_composite.py`, `src/opendv/sources/clustering.py`).
+  - Added SAP DDIC (`DD02T`/`DD03L`/`DD04T`/`DD07T`/`DD08L`) catalog ingestion (`src/opendv/sources/_sap_ddic_parser.py`) and Oracle/Postgres/Snowflake/JSON/SQL-comment sidecar parsers (`src/opendv/sources/_sidecar_parsers.py`, `src/opendv/sources/sidecar_dict.py`).
+  - Added `sqlglot` AST query-log equi-join mining (`src/opendv/storage/query_log_miner.py`, `src/opendv/service/workflows/_query_log_enrichment.py`) feeding empirical join hypotheses into Stage 2 grounding.
+- **Stage 2 Pluggable Domain Packs, Multi-Standard Pack Compiler & Glossary Reasoning (`#279`, Phase 2):**
+  - Extracted domain-specific role prefixes, UOMs, Tier-1 ID heuristics, and `29` deterministic validators into `6` pluggable `DomainPack`s (`common`, `finance`, `healthcare`, `manufacturing`, `telecom`, `erp_sap`) under `src/opendv/models/domain_packs.py`, `_domain_pack_builtins.py`, `_domain_pack_verticals.py`, and `_domain_validators.py`.
+  - Added a unified multi-standard pack compiler (`scripts/vendor_pack.py` and `scripts/_pack_frontends/{_owl_rdfs,_skos,_linkml}.py`) and `5` wheel-bundled JCS reference ontology packs (`FIBO`, `FHIR R4 + OMOP CDM v5.4`, `ISA-95 + GS1 EPCIS`, `TM Forum SID`, `Schema.org B2B`) served by `src/opendv/grounding/providers/pack/` and `src/opendv/service/reference_pack_ops.py`.
+  - Added `GlossaryKnowledgeSource` DAG hierarchy, domain/range, disjoint/inverse, and validator reasoning (`src/opendv/grounding/providers/glossary/_reasoning.py`) plus deterministic Check 6 relationship-containment contradiction detection (`src/opendv/service/workflows/_doc_contradictions_rel.py`).
+- **Stage 2 Hybrid Recall, Split Conformal Prediction, Active Learning & `CQ2Onto` (`#279`, Phase 3):**
+  - Added `HybridRecallIndex` combining character n-gram lexical matching (`src/opendv/grounding/kernel/char_ngram.py`) with `DenseEmbedderPort` embeddings, distribution-free Split Conformal Prediction (`src/opendv/grounding/kernel/_conformal.py`), and structural active-learning hold routing (`src/opendv/service/workflows/_active_learning.py`).
+  - Added `CompetencyQuestionSpec` (`src/opendv/models/competency.py`) and deterministic `CQ2Onto` ontology coverage checking (`src/opendv/verifier/_cq_ontology_coverage.py`, `ONT-AP-006`).
+- **Stage 3 Forward Ontology Alignment (`Gate V1b`), Hardened `V5` Evolution & `M-MAD` Critics (`#279`, Phase 1):**
+  - Added forward ontology alignment `Gate V1b` (`src/opendv/verifier/_v1b_ontology_alignment.py`, `src/opendv/verifier/_v1b_tier_temporal.py`) checking `DV-STR-018..023`, including non-waivable `DV-STR-021` PII isolation (enforced under `gate="V1"`), Concept/Relationship coverage, key-authority tier fidelity, temporal role preservation, and `parent_concept_uri` hierarchy preservation.
+  - Hardened `V5` wave evolution locks (`src/opendv/verifier/_v5_evolution.py`, `src/opendv/verifier/_v5_lock_specs.py`, `src/opendv/models/evolution_lock.py`) with ordered composite key tuples, explicit `bkcc_*` and `applied_dts_col` locks, and `Alg A.9a` lossless-widening `EVO-03` type checks (`src/opendv/models/_portable_type_parser.py`).
+  - Upgraded `V7`/`V8` critics with `M-MAD` anti-sycophancy panels (`src/opendv/modeling/_mmad_critics.py`, `SemanticCriticSubscores`, deterministic floor gating), `V6b` waiver firewall (`src/opendv/modeling/_waiver_rubric.py`), `>80`-entity 1-hop Hub-cluster partitioning (`src/opendv/modeling/_critic_partitioner.py`), and optional `cross_provider_critics` anonymization (`src/opendv/modeling/prompts.py`).
+- **Stage 3–4 Hardened `DuckDBProver`, Nested/BOM IR & Business Rule Satellites (`#279`, Phases 1–3):**
+  - Hardened `:memory:` `DuckDBProver` (`src/opendv/storage/prover/duckdb_prover.py`) with `target_key_digests` salted `>5,000`-row RI verification (`_digest_ri_prover.py`, `src/opendv/models/key_digests.py`), retroactive bitemporal restatement probes (`_bitemporal_probes.py`, `DV-DYN-008`/`DV-DYN-015`), dirty-Bronze BK canonicalization (`_dirty_probes.py`), executable `CQ2SQL` competency verification (`_cq_sql_prover.py`), and metamorphic probes `MR-1..MR-3` (`_metamorphic_probes.py`).
+  - Added nested/hierarchical Vault IR & 11-target SQL compilation (`StructType` across all 11 targets, declarative Zone-1 `LateralUnnestSpec` & `StructuredExtractSpec` via `src/opendv/storage/sql_compiler/_z1_extract_exprs.py`, `Link-PIT`s `pit_lnk_*`, and cycle-safe bounded recursive `hal_*` BOM Bridges via `_recursive_bridge_dml.py` and `verifier/_v1_bridge_rules.py`).
+  - Added declarative Business Vault `BusinessRuleSatSpec` (`src/opendv/models/business_vault.py`, `src/opendv/models/_predicate_eval.py`, `src/opendv/storage/sql_compiler/_business_sat_compiler.py`) compiled across all 11 targets with AST zone-bypass enforcement (`EVAL-AST-01`, `src/opendv/storage/_ast_bv_and_zone_rules.py`).
+
+### Changed
+
+- **Ontology Grounding & Modeling Contracts (`schemas/v2/`):** Updated `schemas/v2/openapi.json`, `schemas/v2/vault-schema-ir-v2.schema.json`, `schemas/v2/baseline-digests.json`, and `web/src/api/types.generated.ts` to cover `DomainPack`s, reference packs, `CompetencyQuestionSpec`, `EvolutionLockSpec`, `KeyDigest`, Zone-1 `LateralUnnestSpec`/`StructuredExtractSpec`, `Link-PIT`s, recursive `hal_*` Bridges, and `BusinessRuleSatSpec`.
+- **Stage 1–3 Grounding & Verifier Refactoring:** Replaced hardcoded finance role prefixes and validators in `src/opendv/grounding/structured/validators.py` and `src/opendv/grounding/providers/glossary/knowledge_source.py` with domain-pack-driven resolution and composite scoring; upgraded `src/opendv/grounding/unstructured/_anchors.py` and `src/opendv/sources/profiler.py` for non-ASCII/ERP identifiers (`src/opendv/models/_ident_split.py`) and paired-column detection (`src/opendv/grounding/structured/_paired_columns.py`).
+- **Default `agy` Harness Model Tiers (`src/opendv/agents/ports.py`, `src/opendv/modeling/ports.py`, `src/opendv/agents/subprocess_runner.py`):** Updated default `agy` CLI model tiers to target `Gemini 4 Neon (High)` (`FRONTIER_CRITIC`), `Gemini 4 Carbon (Medium)` (`STANDARD_WORKER`), and `Gemini 4 Hydrogen (Low)` (`grounding-reranker`, `glossary-bootstrapper`, `document_scan`), and extended `_MODEL_ANON_RE` in `src/opendv/modeling/_mmad_critics.py` to scrub `Gemini 4` display model names.
+
+### Fixed
+
+- **DuckDB Pass-1 RI Masking & Composite MAS Hints (`src/opendv/storage/prover/`):** Eliminated Pass-1 hub seeding from edges that masked broken keyspaces during RI verification and surfaced composite `MultiActiveSat` `CDK` hints in `_dyn_sat_hints.py`.
+- **FIBO & Glossary Knowledge Source Hygiene (`src/opendv/grounding/providers/`):** Deduplicated shared scoring/loading helpers across FIBO and vertical packs while preserving `8 MiB` glossary/pack size caps and `"draft_glossary"` quarantine invariants.
+- **Live E2E Grounding, Verifier & Workbench Hardening (`src/opendv/grounding/`, `src/opendv/verifier/`, `src/opendv/modeling/`, `src/opendv/service/`, `web/`):** Eliminated alphabetical tie-break and zero-column anchor score inflation in `ColumnGroundingEngine`, harmonized Gate `V1b` (`DV-STR-018`/`019`) with associative composite-BK Links, Steward-excluded/severed bridges, and `Alg A.2` reference demotion (including dangling PIT/Bridge cleanup), guarded incomplete Horizon `V8` `BucketAOperatorCall` payloads under `v8_regression_ratchet`, normalized column-less Step-4 operations, added an ASCII/LRU fast path in `split_unicode_identifier()`, and refreshed Stage 4 project state on immediate Stage 3 completion in `CompileExportPage.tsx`.
+
 ## [2.1.2] - 2026-12-12
 
 ### Changed

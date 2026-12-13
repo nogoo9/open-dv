@@ -430,6 +430,11 @@ def retrieve_for_cluster(
         cluster_id=inventory.cluster_id,
         blind_spots=list(inventory.blind_spots),
         blocks=returned,
+        approx_fd_clusters=[
+            fd.model_copy(update={"table_id": fd.table_id or tbl.table_id})
+            for tbl in inventory.tables
+            for fd in tbl.approx_fd_clusters
+        ],
         metrics=EnrichmentRetrievalMetrics(
             docs_indexed=index.docs_indexed,
             blocks_scanned=index.blocks_scanned,
