@@ -947,3 +947,42 @@ def test_slice31_dto_backward_compatibility_defaults() -> None:
     assert legacy_overlap.sentinel_filtered_count == 0
     assert legacy_overlap.orphan_ratio == 0.0
     assert legacy_overlap.inferred_cardinality is None
+
+
+def test_sql_comment_sidecar_linear_lexer_resists_redos_and_parses_dialects() -> None:
+    """Linear O(N) SQL comment lexer parses PG/Oracle/MSSQL comments and resists unclosed-delimiter ReDoS."""
+    import time
+    from opendv.sources._sidecar_parsers import parse_sql_comment_sidecar
+
+    sql = (
+        b"/* multi\nline */ -- header\n"
+        b"COMMENT ON MATERIALIZED VIEW [dbo].[mv_sales] IS E'Daily\\tsales ''rollup''';\n"
+        b"COMMENT ON COLUMN `analytics`.`mv_sales`.`amt` IS $tag$Gross $ amount$tag$;\n"
+        b"COMMENT ON COLUMN dbo.mv_sales.note IS Q'{Curly {note}}';\n"
+        b"COMMENT ON COLUMN dbo.mv_sales.code IS q'!Bang !code!';\n"
+        b"COMMENT ON TABLE dbo.mv_sales IS N'National string';\n"
+    )
+    warns: list[str] = []
+    parsed = parse_sql_comment_sidecar(sql, "comments.sql", warns)
+    assert warns == []
+    assert [p[:3] for p in parsed] == [
+        ("dbo.mv_sales", None, "Daily\tsales 'rollup'"),
+        ("analytics.mv_sales", "amt", "Gross $ amount"),
+        ("dbo.mv_sales", "note", "Curly {note}"),
+        ("dbo.mv_sales", "code", "Bang !code"),
+        ("dbo.mv_sales", None, "National string"),
+    ]
+
+    adversarial_payloads = [
+        b"$A$" + (b"$a$a" * 20_000),
+        b"Q'[" + (b"q'[a" * 20_000),
+        b"Q'{{" + (b"q'{{a" * 20_000),
+        b"Q'(" + (b"q'(a" * 20_000),
+        b"Q'<" + (b"q'<a" * 20_000),
+        b"Q'!" + (b"q'!a" * 20_000),
+        b"[" + (b"[\\" * 20_000),
+    ]
+    t0 = time.perf_counter()
+    for idx, payload in enumerate(adversarial_payloads):
+        assert parse_sql_comment_sidecar(payload, f"adv_{idx}.sql", []) == []
+    assert (time.perf_counter() - t0) < 0.25

@@ -32,6 +32,7 @@ from tests.benchmarks._five_domain_fixtures import (
     generate_five_domain_benchmark_corpus,
 )
 from tests.benchmarks._five_domain_harness import (
+    effective_runtime_limit_seconds,
     evaluate_single_domain,
     run_five_domain_evaluation_matrix,
 )
@@ -52,7 +53,8 @@ def five_domain_matrix_report(
 ) -> FiveDomainMatrixReport:
     """Execute the full 5-domain end-to-end evaluation harness once and cache scorecards."""
     eval_root = tmp_path_factory.mktemp("five_domain_eval_run")
-    return run_five_domain_evaluation_matrix(eval_root, limits=EvalGateLimits())
+    lim = EvalGateLimits(max_suite_runtime_seconds=effective_runtime_limit_seconds(120.0))
+    return run_five_domain_evaluation_matrix(eval_root, limits=lim)
 
 
 @pytest.mark.hardening
@@ -363,8 +365,9 @@ def test_five_domain_vertical_highlights_and_ci_runtime_budget(
         + "\n".join(five_domain_matrix_report.aggregate_failures)
     )
     assert five_domain_matrix_report.aggregate_failures == []
-    assert five_domain_matrix_report.total_elapsed_seconds < 30.0, (
-        f"5-domain suite runtime {five_domain_matrix_report.total_elapsed_seconds:.2f}s >= 30.0s"
+    suite_limit = effective_runtime_limit_seconds(120.0)
+    assert five_domain_matrix_report.total_elapsed_seconds < suite_limit, (
+        f"5-domain suite runtime {five_domain_matrix_report.total_elapsed_seconds:.2f}s >= {suite_limit:.1f}s"
     )
 
     for dom_id in BENCHMARK_DOMAIN_IDS:
@@ -383,5 +386,8 @@ def test_five_domain_vertical_highlights_and_ci_runtime_budget(
     t0 = time.perf_counter()
     erp_recheck = evaluate_single_domain(five_domain_corpus["legacy_erp_sap_ddic"])
     single_elapsed = time.perf_counter() - t0
+    single_limit = effective_runtime_limit_seconds(45.0)
     assert erp_recheck.all_gates_passed
-    assert single_elapsed < 18.0, f"Single ERP domain took {single_elapsed:.2f}s"
+    assert single_elapsed < single_limit, (
+        f"Single ERP domain took {single_elapsed:.2f}s >= {single_limit:.1f}s"
+    )

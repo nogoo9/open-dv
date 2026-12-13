@@ -13,6 +13,7 @@ from typing import Any, Final, Literal
 
 from opendv.models.errors import ErrorCode, OpenDVError
 from opendv.models.sources import TableProfile
+from opendv.sources._sql_comment_lexer import lex_sql_comment_statements
 from opendv.sources._zip_xml_guard import get_xlsx_read_errors, open_validated_xlsx_workbook
 
 SidecarOrigin = Literal[
@@ -43,9 +44,6 @@ _COVER_SHEET_NAMES: Final[frozenset[str]] = frozenset({
     "cover", "toc", "contents", "table_of_contents", "readme", "overview",
     "index", "notes", "legend",
 })
-_GFM_SEP_RE: Final[re.Pattern[str]] = re.compile(
-    r"^\|?(?:\s*:?-{3,}:?\s*\|)+\s*:?-{3,}:?\s*\|?$"
-)
 _MD_HEADING_RE: Final[re.Pattern[str]] = re.compile(r"^\s{0,3}#{1,6}\s+(\S.*)$")
 _FENCE_RE: Final[re.Pattern[str]] = re.compile(r"^\s*(```+|~~~+)")
 _PIPE_SPLIT_RE: Final[re.Pattern[str]] = re.compile(r"(?<!\\)\|")
@@ -268,6 +266,20 @@ def _split_gfm_row(line: str) -> list[str]:
     ]
 
 
+def _is_gfm_sep_row(line: str) -> bool:
+    s = line.strip()
+    if "|" not in s:
+        return False
+    cells = _split_gfm_row(s)
+    if len(cells) < 2:
+        return False
+    for cell in cells:
+        core = cell.removeprefix(":").removesuffix(":")
+        if len(core) < 3 or any(ch != "-" for ch in core):
+            return False
+    return True
+
+
 def parse_markdown_sidecar(
     raw_bytes: bytes,
     filename: str,
@@ -288,7 +300,7 @@ def parse_markdown_sidecar(
         elif not in_fence:
             if hm := _MD_HEADING_RE.match(ln):
                 heading = hm.group(1).rstrip().rstrip("#").strip()
-            elif "|" in ln and i + 1 < len(lines) and _GFM_SEP_RE.match(lines[i + 1].strip()):
+            elif "|" in ln and i + 1 < len(lines) and _is_gfm_sep_row(lines[i + 1]):
                 roles, sep = _map_header_indices(_split_gfm_row(ln)), _split_gfm_row(lines[i + 1])
                 i += 2
                 body: list[list[str]] = []
@@ -371,50 +383,12 @@ def parse_json_sidecar(
     )
 
 
-_SQL_TOK_RE: Final[re.Pattern[str]] = re.compile(
-    r"--[^\n]*|/\*[\s\S]*?\*/|\$([A-Za-z_]\w*|)\$(?P<sd>[\s\S]*?)\$\1\$"
-    r"|[qQ]'\[(?P<sq1>[\s\S]*?)\]'|[qQ]'\{(?P<sq2>[\s\S]*?)\}'"
-    r"|[qQ]'\((?P<sq3>[\s\S]*?)\)'|[qQ]'<(?P<sq4>[\s\S]*?)>'"
-    r"|[qQ]'([^\s\[{(<])(?P<sq5>[\s\S]*?)\7'|[eE]'(?P<se>(?:\\.|''|[^'\\])*)'"
-    r"|[nN]?'(?P<ss>(?:''|[^'])*)'|\"(?P<idq>(?:\"\"|[^\"])*)\""
-    r"|`(?P<ibt>(?:``|[^`])*)`|\[(?P<ibr>[^\]]*)\]"
-    r"|(?P<wd>[A-Za-z_][A-Za-z0-9_$#]*)|(?P<dt>\.)|(?P<sm>;)|(?P<ot>\S)"
-)
-_E_ESC_RE: Final[re.Pattern[str]] = re.compile(r"\\(.)")
-_E_ESC_MAP: Final[dict[str, str]] = {"n": "\n", "t": "\t", "r": "\r"}
-_SQL_KW: Final[frozenset[str]] = frozenset({
-    "COMMENT", "ON", "TABLE", "VIEW", "MATERIALIZED", "COLUMN", "IS", "NULL"
-})
-
-
 def parse_sql_comment_sidecar(
     raw_bytes: bytes, filename: str, warnings: list[str]
 ) -> list[tuple[str, str | None, str, SidecarOrigin, str]]:
     """Parse .sql COMMENT ON TABLE/VIEW/MATERIALIZED VIEW/COLUMN scripts safely."""
     out: list[tuple[str, str | None, str, SidecarOrigin, str]] = []
-    stmts: list[list[tuple[str, str]]] = [[]]
-    for m in _SQL_TOK_RE.finditer(_decode_utf8_text(raw_bytes, filename, "SQL")):
-        if (grp := m.lastgroup) is None:
-            continue
-        if grp == "sm":
-            if stmts[-1]:
-                stmts.append([])
-            continue
-        val = m.group(grp)
-        if grp == "ss":
-            tok = ("S", val.replace("''", "'"))
-        elif grp == "se":
-            tok = ("S", _E_ESC_RE.sub(lambda e: _E_ESC_MAP.get(e[1], e[1]), val).replace("''", "'"))
-        elif grp.startswith("s"):
-            tok = ("S", val)
-        elif grp in ("idq", "ibt", "ibr"):
-            tok = ("I", val.replace('""', '"') if grp == "idq" else val.replace("``", "`"))
-        elif grp == "wd":
-            u = val.upper()
-            tok = ("W", u if u in _SQL_KW else val)
-        else:
-            tok = ("." if grp == "dt" else "O", val)
-        stmts[-1].append(tok)
+    stmts = lex_sql_comment_statements(_decode_utf8_text(raw_bytes, filename, "SQL"))
 
     for idx, st in enumerate(stmts, start=1):
         if len(st) < 6 or st[:2] != [("W", "COMMENT"), ("W", "ON")]:

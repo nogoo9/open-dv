@@ -178,9 +178,10 @@ def _res(
 def probe_mr1_permutation_and_microbatch_invariance(
     ir: CertifiedVaultIR, profiles: Sequence[SourceProfile] = (), *,
     source_rows_by_table: _Rows = None, dml_override: Sequence[str] | None = None,
+    compiled_bundle: CompiledSqlBundle | None = None,
 ) -> MetamorphicRelationResult:
     """MR-1: Assert canonical, reversed, and 2-batch loads converge identically."""
-    b = SqlGlotVaultCompiler("duckdb_local").compile(ir)
+    b = compiled_bundle or SqlGlotVaultCompiler("duckdb_local").compile(ir)
     ra, al = prepare_bronze_rows(ir, profiles, source_rows_by_table), b.physical_aliases
     dml, snaps = _norm_dml(dml_override, ir, b), list[_Snap]()
     for batches in (
@@ -205,9 +206,10 @@ def probe_mr2_k_step_idempotency_and_monotonic_append(
     ir: CertifiedVaultIR, profiles: Sequence[SourceProfile] = (), *,
     source_rows_by_table: _Rows = None, disjoint_append_rows_by_table: _Rows = None,
     k_replays: int = 3, dml_override: Sequence[str] | None = None,
+    compiled_bundle: CompiledSqlBundle | None = None,
 ) -> MetamorphicRelationResult:
     """MR-2: Assert k-step replay has zero delta and disjoint append is monotonic."""
-    b = SqlGlotVaultCompiler("duckdb_local").compile(ir)
+    b = compiled_bundle or SqlGlotVaultCompiler("duckdb_local").compile(ir)
     al, dml, da = b.physical_aliases, _norm_dml(dml_override, ir, b), disjoint_append_rows_by_table
     init_r = prepare_bronze_rows(ir, profiles, source_rows_by_table)
     app_r = prepare_bronze_rows(ir, profiles, da, tag="" if da is not None else "MR2_APPEND")
@@ -329,10 +331,11 @@ def _sat_err(
 def probe_mr3_attribute_order_hash_diff_invariance(
     ir: CertifiedVaultIR, profiles: Sequence[SourceProfile] = (),
     *, source_rows_by_table: _Rows = None,
+    compiled_bundle: CompiledSqlBundle | None = None,
 ) -> MetamorphicRelationResult:
     """MR-3: Assert reversed attribute declarations yield identical 32-byte hash_diff."""
     ip, comp = _permute_ir(ir), SqlGlotVaultCompiler("duckdb_local")
-    bo, bp = comp.compile(ir), comp.compile(ip)
+    bo, bp = (compiled_bundle or comp.compile(ir)), comp.compile(ip)
     rows = prepare_bronze_rows(ir, profiles, source_rows_by_table)
     co, cp = open_duckdb_conn(), open_duckdb_conn()
     try:

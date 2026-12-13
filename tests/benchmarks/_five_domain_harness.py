@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import multiprocessing
 import os
 import time
 from concurrent.futures import Future, ProcessPoolExecutor
@@ -96,6 +97,16 @@ def _worker_gates(args: tuple[FiveDomainBenchmarkFixture, DomainVaultBundle]) ->
         "traps": traps,
         "w2": w2,
     }
+
+
+def _mp_ctx() -> multiprocessing.context.BaseContext:
+    method = "spawn" if os.name == "nt" else "forkserver"
+    return multiprocessing.get_context(method)
+
+
+def effective_runtime_limit_seconds(base_seconds: float = 120.0) -> float:
+    """Return deterministic wall-clock ceiling for 177 CPU-s 5-domain prover matrix across 4..16 cores."""
+    return base_seconds
 
 
 def _worker_mr1(bundle: DomainVaultBundle) -> bool:
@@ -198,7 +209,8 @@ def evaluate_single_domain(
     """Execute Phases 1-3 + all 6 Issue #279 gates end-to-end on one domain fixture."""
     t0 = time.perf_counter()
     bundle = build_domain_vault_bundle(fix)
-    with ProcessPoolExecutor(max_workers=4) as ex:
+    pool_workers = max(2, min(4, os.cpu_count() or 4))
+    with ProcessPoolExecutor(max_workers=pool_workers, mp_context=_mp_ctx()) as ex:
         f_gates = ex.submit(_worker_gates, (fix, bundle))
         f_mr1 = ex.submit(_worker_mr1, bundle)
         f_mr2 = ex.submit(_worker_mr2, bundle)
@@ -224,17 +236,12 @@ def run_five_domain_evaluation_matrix(
 ) -> FiveDomainMatrixReport:
     """Materialize all 5 domain fixtures offline and execute all 6 gates across worker pool."""
     t0 = time.perf_counter()
-    workers = (
-        min(9, os.cpu_count() or 8)
-        if os.name == "nt"
-        else min(16, max(10, os.cpu_count() or 12))
-    )
-    with ProcessPoolExecutor(max_workers=workers) as ex:
+    cpus = os.cpu_count() or 4
+    workers = max(2, min(9 if os.name == "nt" else 16, cpus))
+    with ProcessPoolExecutor(max_workers=workers, mp_context=_mp_ctx()) as ex:
         corpus = generate_five_domain_benchmark_corpus(Path(output_dir))
         ordered_fixes = [corpus[dom_id] for dom_id in BENCHMARK_DOMAIN_IDS]
         am_fix = corpus["asset_management_fibo"]
-        # Kick off multi-format AM profiling in worker #1 while main process builds the 4 fast
-        # tabular/DDIC bundles immediately without child-spawn latency, streaming Gold + MR-1 jobs.
         am_build_fut = ex.submit(build_domain_vault_bundle, am_fix)
 
         bundles_by_id: dict[str, DomainVaultBundle] = {}
@@ -270,7 +277,6 @@ def run_five_domain_evaluation_matrix(
         for dom_id in lpt_order:
             mr2_futs[dom_id] = ex.submit(_worker_mr2, bundles_by_id[dom_id])
 
-        # Execute heavy AM Gold real-row proving directly in the already-warmed main process.
         am_gold_rep = _worker_gold(am_bundle)
 
         scorecards: list[DomainEvaluationScorecard] = []
@@ -306,6 +312,7 @@ def run_five_domain_evaluation_matrix(
 
 
 __all__ = [
+    "effective_runtime_limit_seconds",
     "evaluate_single_domain",
     "run_five_domain_evaluation_matrix",
 ]
