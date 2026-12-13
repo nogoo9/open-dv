@@ -1986,7 +1986,7 @@ async def test_agy_reranker_defaults_to_flash_low_and_respects_override(
     runner_override = SubprocessHarnessRunner(
         provider="agy",
         binary_path=str(fake_bin),
-        env={"OPENDV_AGY_FAST_MODEL": "gemini-3.8-flash-medium"},
+        env={"OPENDV_AGY_FAST_MODEL": "Gemini 4 Hydrogen (Medium)"},
         stream_fn=_fake_stream,
     )
     await runner_override.run_turn(
@@ -1999,7 +1999,7 @@ async def test_agy_reranker_defaults_to_flash_low_and_respects_override(
             role_kind="none",
         )
     )
-    assert seen_models == ["gemini-3.8-flash-low", "gemini-3.8-flash-medium"]
+    assert seen_models == ["Gemini 4 Hydrogen (Low)", "Gemini 4 Hydrogen (Medium)"]
 
 def test_validate_table_rerank_result_rejects_empty_and_incomplete_batches() -> None:
     pkts = [_sample_packet("col_a"), _sample_packet("col_b")]

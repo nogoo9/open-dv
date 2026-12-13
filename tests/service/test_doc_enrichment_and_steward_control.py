@@ -971,6 +971,84 @@ def test_step4_raw_op_normalizer_handles_non_mcp_llm_aliases() -> None:
         )
     assert exc_bad.value.error_code == ErrorCode.ONT_EVO_CONTRACT_VIOLATION
 
+    # Fix 3: AddConcept table_bindings missing col_name infer from BK/attrs or drop cleanly
+    ac_bk = validate_step4_additive_op(
+        normalize_step4_raw_op(
+            {
+                "op_type": "AddConcept",
+                "concept_uri": "urn:am:Issuer",
+                "concept_name": "Issuer",
+                "attributes": [{"name": "cik", "is_business_key": True}],
+                "table_bindings": [{"source_id": "src-sec", "table_id": "src-sec:issuers"}],
+            }
+        ),
+        run_id="r-fix3",
+    ).op
+    assert ac_bk.op_type == "AddConcept"
+    assert [(b.table_id, b.col_name) for b in ac_bk.table_bindings] == [("src-sec:issuers", "cik")]
+
+    ac_comp_bk = validate_step4_additive_op(
+        normalize_step4_raw_op(
+            {
+                "op_type": "AddConcept",
+                "concept_uri": "urn:am:Issuer",
+                "concept_name": "Issuer",
+                "attributes": [
+                    {"name": "tenant_id", "is_business_key": True},
+                    {"name": "cik", "is_business_key": True},
+                ],
+                "table_bindings": [{"table_id": "src-sec:issuers"}],
+            }
+        ),
+        run_id="r-fix3",
+    ).op
+    assert ac_comp_bk.op_type == "AddConcept"
+    assert [(b.source_id, b.col_name) for b in ac_comp_bk.table_bindings] == [
+        ("src-sec", "tenant_id"),
+        ("src-sec", "cik"),
+    ]
+
+    ac_non_bk = validate_step4_additive_op(
+        normalize_step4_raw_op(
+            {
+                "op_type": "AddConcept",
+                "concept_uri": "urn:am:Issuer",
+                "concept_name": "Issuer",
+                "attributes": [{"name": "issuer_name", "is_business_key": False}],
+                "table_bindings": [{"source_id": "src-sec", "table_id": "src-sec:issuers"}],
+            }
+        ),
+        run_id="r-fix3",
+    ).op
+    assert ac_non_bk.op_type == "AddConcept"
+    assert [b.col_name for b in ac_non_bk.table_bindings] == ["issuer_name"]
+
+    ac_no_attrs = validate_step4_additive_op(
+        normalize_step4_raw_op(
+            {
+                "op_type": "AddConcept",
+                "concept_uri": "urn:am:Issuer",
+                "concept_name": "Issuer",
+                "attributes": [],
+                "table_bindings": [{"source_id": "src-sec", "table_id": "src-sec:issuers"}],
+            }
+        ),
+        run_id="r-fix3",
+    ).op
+    assert ac_no_attrs.op_type == "AddConcept" and ac_no_attrs.table_bindings == []
+
+    tb_pk_fb = validate_step4_additive_op(
+        normalize_step4_raw_op(
+            {
+                "op_type": "AddTableBinding",
+                "concept_uri": "urn:am:Issuer",
+                "binding": {"table_id": "src-sec:issuers", "business_key": "cik"},
+            }
+        ),
+        run_id="r-fix3",
+    ).op
+    assert tb_pk_fb.op_type == "AddTableBinding" and tb_pk_fb.binding.col_name == "cik"
+
     from opendv.service.workflows._discovery_run_post import _resolve_bare_urns
 
     c_names = {"proxyballot": "urn:am:Proxyballot", "issuer": "urn:am:Issuer"}

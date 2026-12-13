@@ -3209,3 +3209,161 @@ def test_heldout_multiformat_unstructured_benchmark_metrics(tmp_path: Path) -> N
     assert table_header_recall >= 0.80, f"table_header_recall={table_header_recall:.3f}"
     assert v4_citation_pass_rate == 1.0
     assert pii_leak_count == 0
+
+
+def test_projection_target_of_prefers_physical_edge_and_matched_status() -> None:
+    """Fix 2: target_of ignores non-MATCHED noisy BM25 choices and prioritizes physical edge."""
+    from opendv.service.workflows._containment_projection import LogicalFkEdge
+
+    ci = gm.ConfidenceInterval(
+        point=0.45, lower=0.30, upper=0.60, level=0.90, calibration_mode="analytic_logit_normal"
+    )
+    ivp = InferredValueProfile(
+        observed_sample_count=10,
+        non_null_count=10,
+        masked_count=0,
+        declared_logical_type="INT64",
+        inferred_logical_type="INT64",
+        type_confidence=0.95,
+        shape=ColumnShapeStats(profiled_non_null_count=10, distinct_ratio=0.5),
+    )
+    noisy_emp = gm.CandidateMapping(
+        rank=1,
+        entry_id="urn:opendv:glossary:employee_id",
+        label="EmployeeID",
+        entry_kind="datatype_property",
+        origin_kind="draft_glossary",
+        confidence=ci,
+        suggested_predicate="skos:closeMatch",
+        semantic_context=SemanticContext(
+            archetype="entity",
+            identified_entity_uri="urn:opendv:nw:Employee",
+            target_entity_uri="urn:opendv:nw:Employee",
+        ),
+    )
+    ont = GraphAOntology(
+        ontology_version="0.1.0",
+        domain_namespace="nw",
+        concepts=[
+            CanonicalBusinessConcept(
+                concept_uri="urn:opendv:nw:Customer",
+                concept_name="Customer",
+                description="Customer.",
+                key_authority_tier="TIER_2_ENTERPRISE_SOR",
+                table_bindings=[
+                    ConceptTableBinding(
+                        source_id="nw", table_id="nw:customers", col_name="CustomerID"
+                    )
+                ],
+            ),
+            CanonicalBusinessConcept(
+                concept_uri="urn:opendv:nw:Employee",
+                concept_name="Employee",
+                description="Employee.",
+                key_authority_tier="TIER_2_ENTERPRISE_SOR",
+                table_bindings=[
+                    ConceptTableBinding(
+                        source_id="nw", table_id="nw:employees", col_name="EmployeeID"
+                    )
+                ],
+            ),
+            CanonicalBusinessConcept(
+                concept_uri="urn:opendv:nw:LegalEntity",
+                concept_name="LegalEntity",
+                description="Legal entity.",
+                key_authority_tier="TIER_1_GLOBAL_STANDARD",
+            ),
+            CanonicalBusinessConcept(
+                concept_uri="urn:opendv:nw:CustomerRole",
+                concept_name="CustomerRole",
+                description="Role.",
+                parent_concept_uri="urn:opendv:nw:LegalEntity",
+                key_authority_tier="TIER_2_ENTERPRISE_SOR",
+                table_bindings=[
+                    ConceptTableBinding(
+                        source_id="nw", table_id="nw:cust_roles", col_name="RoleID"
+                    )
+                ],
+            ),
+        ],
+    )
+    resp = gm.GroundingResponse(
+        knowledge_source_id="glossary",
+        knowledge_source_version="1",
+        knowledge_source_sha256="a" * 64,
+        engine_version="2.0",
+        mode_used="deterministic_only",
+        tables=[],
+    )
+    st = ProjectionState(
+        ont=ont,
+        resp=resp,
+        cps={},
+        tmap={},
+        rcpts={},
+        locks=[],
+    )
+    st.tc["nw:customers"] = "urn:opendv:nw:Customer"
+    st.tc["nw:employees"] = "urn:opendv:nw:Employee"
+    st.tc["nw:cust_roles"] = "urn:opendv:nw:CustomerRole"
+
+    edge_cust = LogicalFkEdge(
+        left_cols=("CustomerID",),
+        right_table_id="nw:customers",
+        right_cols=("CustomerID",),
+        target_is_ap12=False,
+        edge_kind="foreign_key",
+        overlap=None,
+    )
+    # 1. NO_MATCH with noisy top-1 Employee choice + physical edge to Customers -> Customer
+    col_no_match = gm.ColumnGroundingResult(
+        table_name="Orders",
+        column_name="CustomerID",
+        status="NO_MATCH",
+        no_match_probability=0.80,
+        steward_summary="No match",
+        inferred_value_profile=ivp,
+        execution_mode_used="deterministic_only",
+        selection_rule_applied="abstain",
+        choices=[noisy_emp],
+    )
+    assert st.target_of(col_no_match, None, "nw:orders", edge=edge_cust) == "urn:opendv:nw:Customer"
+
+    # 2. MATCHED generic Employee concept cannot override physical edge to Customers
+    col_matched_wrong = col_no_match.model_copy(update={"status": "MATCHED"})
+    assert (
+        st.target_of(col_matched_wrong, None, "nw:orders", edge=edge_cust)
+        == "urn:opendv:nw:Customer"
+    )
+
+    # 3. MATCHED played_by_uri to supertype LegalEntity overrides role edge when subtype matches
+    role_edge = LogicalFkEdge(
+        left_cols=("RoleID",),
+        right_table_id="nw:cust_roles",
+        right_cols=("RoleID",),
+        target_is_ap12=False,
+        edge_kind="foreign_key",
+        overlap=None,
+    )
+    role_cand = noisy_emp.model_copy(
+        update={
+            "semantic_context": SemanticContext(
+                archetype="party_role", played_by_uri="urn:opendv:nw:LegalEntity"
+            )
+        }
+    )
+    col_role = col_matched_wrong.model_copy(update={"column_name": "RoleID", "choices": [role_cand]})
+    assert st.target_of(col_role, None, "nw:orders", edge=role_edge) == "urn:opendv:nw:LegalEntity"
+
+    # 4. When edge is None: MATCHED resolves cand, while NO_MATCH falls through to cp.fk_ref
+    assert st.target_of(col_matched_wrong, None, "nw:orders") == "urn:opendv:nw:Employee"
+    cp_fk = ColumnProfile(
+        col_name="CustomerID",
+        sql_type="INTEGER",
+        nullable=False,
+        is_pk=False,
+        null_ratio=0.0,
+        distinct_count_est=10,
+        fk_ref="nw:customers(CustomerID)",
+    )
+    assert st.target_of(col_no_match, cp_fk, "nw:orders") == "urn:opendv:nw:Customer"

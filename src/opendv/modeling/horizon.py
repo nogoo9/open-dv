@@ -217,13 +217,20 @@ async def run_v8_outer_loop(
     fb_ref = fb_ref or f"sha256:{sha256_jcs(bc.model_dump(mode='json'))}"
     fb_draft, fb_cert = fb_draft or bd, fb_cert or bc
     vctx = verifier_ctx
-    sd, sc, bres = run_l1_codemods(
-        bd, profiles=profiles, ontology=vctx.ontology, locks=locks, prior_ir=prior_ir,
-        bucket_a_ops=v.bucket_a_ops, cdc_volatility_by_table=vctx.cdc_volatility_by_table,
-        fk_turnover_by_table=vctx.fk_turnover_by_table,
-        entity_count_overrides=vctx.entity_count_overrides,
-        modeling_preferences=modeling_preferences,
-    )
+    try:
+        sd, sc, bres = run_l1_codemods(
+            bd, profiles=profiles, ontology=vctx.ontology, locks=locks, prior_ir=prior_ir,
+            bucket_a_ops=v.bucket_a_ops, cdc_volatility_by_table=vctx.cdc_volatility_by_table,
+            fk_turnover_by_table=vctx.fk_turnover_by_table,
+            entity_count_overrides=vctx.entity_count_overrides,
+            modeling_preferences=modeling_preferences,
+        )
+    except ValueError:
+        return _hold(v, [_q(
+            "hq-v8-regression", "Horizon auto-steer regressed symbolic gates",
+            "Bucket A steer had incomplete operator parameters; prior candidate retained.",
+            "accept_best", "Accept retained schema", "Retains prior passing candidate.",
+        )], {"v8_regression_ratchet": True})
     if bres is not None and bres.requires_bucket_b:
         esc_b = deduplicate_horizon_questions(bres.bucket_b_escalations, ak)
         return _hold(v, esc_b or bres.bucket_b_escalations, {"v8_bucket_b_escalation": True})

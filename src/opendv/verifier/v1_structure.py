@@ -10,10 +10,10 @@ from collections.abc import Sequence
 from opendv.models.diagnostics import AntiPatternJustification, VerifierDiagnostic
 from opendv.models.modeling_decisions import ProjectModelingDecision
 from opendv.models.modeling_preferences import ModelingPreferences
-from opendv.models.ontology import GraphAOntology
+from opendv.models.ontology import CanonicalBusinessConcept, GraphAOntology
 from opendv.models.project import EvolutionLockSpec, OntologyWaiverSpec
 from opendv.models.sources import SourceProfile
-from opendv.models.vault_ir_certified import CertifiedVaultIR
+from opendv.models.vault_ir_certified import CertifiedHubSpec, CertifiedVaultIR
 from opendv.verifier._v1_bridge_rules import (
     are_hubs_sal_connected,
     source_cols_by_table,
@@ -22,6 +22,7 @@ from opendv.verifier._v1_bridge_rules import (
     validate_survivorship_and_z4_types,
 )
 from opendv.verifier._v1_dag_rules import check_v1_dag_rules, v1_diag
+from opendv.verifier._v1b_link_helpers import are_hubs_linked_subentities
 from opendv.verifier._v1b_ontology_alignment import (
     norm_entity_slug,
     verify_v1b_forward_ontology_alignment,
@@ -115,6 +116,94 @@ def _validate_hub_inv05_and_raw_bks(
     return diags
 
 
+def _index_ontology_concepts(
+    ontology: GraphAOntology,
+) -> tuple[
+    dict[str, CanonicalBusinessConcept],
+    dict[str, CanonicalBusinessConcept],
+    dict[tuple[str, str, str], CanonicalBusinessConcept],
+]:
+    return (
+        {c.concept_uri: c for c in ontology.concepts},
+        {norm_entity_slug(c.concept_name): c for c in ontology.concepts},
+        {
+            (tb.source_id, tb.table_id, tb.col_name): c
+            for c in ontology.concepts
+            for tb in c.table_bindings
+        },
+    )
+
+
+def _match_hub_concept(
+    h: CertifiedHubSpec,
+    concepts_by_uri: dict[str, CanonicalBusinessConcept],
+    concept_by_slug: dict[str, CanonicalBusinessConcept],
+    concept_by_binding: dict[tuple[str, str, str], CanonicalBusinessConcept],
+) -> CanonicalBusinessConcept | None:
+    if h.concept_uri is not None:
+        return concepts_by_uri.get(h.concept_uri)
+    matched = concept_by_slug.get(norm_entity_slug(h.hub_name))
+    if matched is not None:
+        return matched
+    for bk in h.business_keys:
+        matched = concept_by_binding.get((bk.source_id, bk.table_id, bk.col_name))
+        if matched is not None:
+            return matched
+    return None
+
+
+def _matched_hub_uri_for_excl(
+    h: CertifiedHubSpec,
+    ontology: GraphAOntology,
+    concepts_by_uri: dict[str, CanonicalBusinessConcept],
+    concept_by_slug: dict[str, CanonicalBusinessConcept],
+    concept_by_binding: dict[tuple[str, str, str], CanonicalBusinessConcept],
+) -> str | None:
+    matched_c = _match_hub_concept(h, concepts_by_uri, concept_by_slug, concept_by_binding)
+    if matched_c is not None:
+        return matched_c.concept_uri
+    if h.concept_uri is not None:
+        return h.concept_uri
+    for c in ontology.concepts:
+        for bk in h.business_keys:
+            for tb in c.table_bindings:
+                if (
+                    tb.table_id == bk.table_id
+                    and tb.col_name.casefold() == bk.col_name.casefold()
+                    and (not tb.source_id or not bk.source_id or tb.source_id == bk.source_id)
+                ):
+                    return c.concept_uri
+    return None
+
+
+def _is_steward_excluded_key_only_hub(
+    h: CertifiedHubSpec,
+    src_cols_by_tbl: dict[str, set[str]],
+    excl_keys: set[tuple[str, str]],
+    active_rel_concepts: set[str],
+    matched_uri: str | None,
+) -> bool:
+    hub_tables = {b.table_id for b in h.business_keys} | {sb.table_id for sb in h.source_bindings}
+    if not hub_tables:
+        return False
+    bk_keys = {
+        (b.table_id, b.col_name.casefold()) for b in h.business_keys
+    } | {
+        (b.table_id, b.canonical_col_name.casefold())
+        for b in h.business_keys
+        if b.canonical_col_name
+    }
+    for tid in hub_tables:
+        cols = src_cols_by_tbl.get(tid)
+        if not cols:
+            return False
+        for col in cols:
+            key = (tid, col.casefold())
+            if key not in bk_keys and key not in excl_keys:
+                return False
+    return matched_uri is None or matched_uri not in active_rel_concepts
+
+
 def verify_v1_structure(
     ir: CertifiedVaultIR,
     *,
@@ -128,6 +217,37 @@ def verify_v1_structure(
 ) -> list[VerifierDiagnostic]:
     """Run Gate V1 symbolic DAG topology and column triage checks."""
     diags = check_v1_dag_rules(ir)
+    ont_index = _index_ontology_concepts(ontology) if ontology is not None else None
+    if (
+        ontology is not None
+        and ontology.column_exclusions
+        and ont_index is not None
+        and any(d.rule_id == "DV-STR-013" for d in diags)
+    ):
+        hubs_by_name = {h.hub_name: h for h in ir.hubs}
+        src_cols_by_tbl = source_cols_by_table(ir, profiles)
+        excl_keys = {(e.table_id, e.col_name.casefold()) for e in ontology.column_exclusions}
+        active_rel_concepts = {
+            u
+            for r in ontology.relationships
+            if not r.is_planned_deferral
+            for u in (r.source_concept_uri, r.target_concept_uri)
+        }
+        diags = [
+            d
+            for d in diags
+            if not (
+                d.rule_id == "DV-STR-013"
+                and (h := hubs_by_name.get(d.entity_name)) is not None
+                and _is_steward_excluded_key_only_hub(
+                    h,
+                    src_cols_by_tbl,
+                    excl_keys,
+                    active_rel_concepts,
+                    _matched_hub_uri_for_excl(h, ontology, *ont_index),
+                )
+            )
+        ]
     diags.extend(_validate_hub_inv05_and_raw_bks(ir, profiles))
     diags.extend(validate_survivorship_and_z4_types(ir))
     diags.extend(validate_pit_bridges(ir))
@@ -266,25 +386,10 @@ def verify_v1_structure(
                 )
 
     # ANTI_SILO_VIOLATION & DV-G4-001 (ontology grounding check)
-    if ontology is not None:
-        concepts_by_uri = {c.concept_uri: c for c in ontology.concepts}
-        concept_by_slug = {norm_entity_slug(c.concept_name): c for c in ontology.concepts}
-        concept_by_binding = {
-            (tb.source_id, tb.table_id, tb.col_name): c
-            for c in ontology.concepts
-            for tb in c.table_bindings
-        }
+    if ontology is not None and ont_index is not None:
         uri_to_hubs: dict[str, list[str]] = {}
         for h in ir.hubs:
-            if h.concept_uri is not None:
-                matched_c = concepts_by_uri.get(h.concept_uri)
-            else:
-                matched_c = concept_by_slug.get(norm_entity_slug(h.hub_name))
-                if matched_c is None:
-                    for bk in h.business_keys:
-                        matched_c = concept_by_binding.get((bk.source_id, bk.table_id, bk.col_name))
-                        if matched_c is not None:
-                            break
+            matched_c = _match_hub_concept(h, *ont_index)
             if matched_c is None:
                 if not h.is_planned_concept and not h.hub_name.endswith("_canonical"):
                     diags.append(
@@ -300,7 +405,11 @@ def verify_v1_structure(
 
         for uri, mapped_hubs in uri_to_hubs.items():
             non_canon = [hn for hn in mapped_hubs if not hn.endswith("_canonical")]
-            if len(non_canon) > 1 and not are_hubs_sal_connected(ir, non_canon):
+            if (
+                len(non_canon) > 1
+                and not are_hubs_sal_connected(ir, non_canon)
+                and not are_hubs_linked_subentities(ir, non_canon)
+            ):
                 diags.append(
                     v1_diag(
                         "ANTI_SILO_VIOLATION",

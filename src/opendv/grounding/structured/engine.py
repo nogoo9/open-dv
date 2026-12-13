@@ -95,27 +95,43 @@ class ColumnGroundingEngine:
     ) -> list[_g.TableAnchorCandidate]:
         rq, eq = sc.build_table_anchor_query(tbl, sctx, self._source)
         hits: dict[str, gs.RecallHit] = {}
-        for q in dict.fromkeys((rq, eq)):
-            if q.strip():
-                s1.merge_recall_hits(
-                    hits, self._source.recall_by_text(q, entry_kinds=kinds, top_k=10)
-                )
-        out: list[_g.TableAnchorCandidate] = []
+        rq_scores: dict[str, float] = {}
+        if rq.strip():
+            rh = self._source.recall_by_text(rq, entry_kinds=kinds, top_k=10)
+            s1.merge_recall_hits(hits, rh)
+            rq_scores = {h.entry_id: float(h.raw_score) for h in rh}
+        if eq.strip() and eq != rq:
+            s1.merge_recall_hits(
+                hits, self._source.recall_by_text(eq, entry_kinds=kinds, top_k=10)
+            )
+        rq_norm = " ".join(rq.lower().split())
+        scored: list[tuple[bool, _g.TableAnchorCandidate]] = []
         for h in hits.values():
             if (it := self._source.get_item(h.entry_id)) and (
                 arch := it.semantic_context.archetype
             ) in _ANCHOR_ARCH:
-                cf = float(h.raw_score)
-                out.append(_g.TableAnchorCandidate(
-                    entry_id=h.entry_id, label=it.label, archetype=arch,
-                    origin_kind=h.origin_kind, confidence=cf,
-                    replaces_uris=list(it.replaces_uris), suggested_predicate=(
-                        "skos:exactMatch" if cf >= 0.85
-                        else ("skos:closeMatch" if cf >= 0.55 else "skos:relatedMatch")
+                cf = (
+                    rq_scores[h.entry_id]
+                    if h.entry_id in rq_scores
+                    else 0.88 * float(h.raw_score)
+                )
+                lbl_sing = " ".join(
+                    sc._singularize(t) for t in sc.split_ident_tokens(it.label)
+                )
+                exact_lbl = bool(rq_norm) and lbl_sing == rq_norm
+                scored.append((
+                    not exact_lbl,
+                    _g.TableAnchorCandidate(
+                        entry_id=h.entry_id, label=it.label, archetype=arch,
+                        origin_kind=h.origin_kind, confidence=cf,
+                        replaces_uris=list(it.replaces_uris), suggested_predicate=(
+                            "skos:exactMatch" if cf >= 0.85
+                            else ("skos:closeMatch" if cf >= 0.55 else "skos:relatedMatch")
+                        ),
                     ),
                 ))
-        out.sort(key=lambda a: (-a.confidence, a.entry_id))
-        return out[:5]
+        scored.sort(key=lambda item: (item[0], -item[1].confidence, item[1].entry_id))
+        return [item[1] for item in scored[:5]]
 
     def _is_owner_bk(
         self, d: ColumnSymbolicDraft, tu: str | None, ta: set[str], tp: set[str]
@@ -148,7 +164,7 @@ class ColumnGroundingEngine:
             and (d.column.is_pk or d.profile.shape.distinct_ratio >= 0.95)
             and d.symbolic_outcome.status in ("MATCHED", "AMBIGUOUS") for d in act
         )
-        rec: list[_g.TableAnchorCandidate] = []
+        rec: list[tuple[bool, bool, _g.TableAnchorCandidate]] = []
         for a in anchors:
             aid = a.entry_id
             aset, play = set(self._source.get_ancestors(aid, max_depth=8)), self._played(aid)
@@ -168,17 +184,25 @@ class ColumnGroundingEngine:
                     fc += 1
                 elif d.column.is_pk or d.profile.shape.distinct_ratio >= 0.95:
                     ok = True
-            cf = max(
-                0.0, min(1.0, 0.5 * a.confidence + 0.5 * sum(probs) / n - 0.25 * fc / n)
-            ) if (n := len(probs)) else a.confidence
+            cf = (
+                max(0.0, min(1.0, 0.5 * a.confidence + 0.5 * sum(probs) / n - 0.25 * fc / n))
+                if (n := len(probs))
+                else (0.65 * a.confidence if uok else a.confidence)
+            )
             if cf >= 0.55 and (ok or uok):
-                rec.append(a.model_copy(update={
-                    "confidence": cf,
-                    "suggested_predicate": "skos:exactMatch" if cf >= 0.85 else "skos:closeMatch",
-                    "supporting_columns": cols,
-                }))
-        rec.sort(key=lambda x: (-x.confidence, x.entry_id))
-        return rec
+                rec.append((
+                    not ok,
+                    not bool(cols),
+                    a.model_copy(update={
+                        "confidence": cf,
+                        "suggested_predicate": (
+                            "skos:exactMatch" if cf >= 0.85 else "skos:closeMatch"
+                        ),
+                        "supporting_columns": cols,
+                    }),
+                ))
+        rec.sort(key=lambda item: (item[0], item[1], -item[2].confidence, item[2].entry_id))
+        return [item[2] for item in rec]
 
     def _assign_packet(self, d: ColumnSymbolicDraft) -> gs.RerankColumnPacket:
         return s1.assign_rerank_packet(self._source, d)

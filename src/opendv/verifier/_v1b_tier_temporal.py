@@ -17,6 +17,7 @@ from opendv.models.vault_ir_certified import (
     CertifiedSatelliteSpec,
     SourceBindingSpec,
 )
+from opendv.verifier._v1b_link_helpers import is_concept_severed_by_exclusions
 from opendv.verifier._v1b_ontology_alignment import (
     V1bScope,
     v1b_diag,
@@ -338,6 +339,8 @@ def check_v1b_tier_and_temporal(
             idx.hubs.get(c.concept_uri, []),
             idx.cfam[c.concept_uri],
         )
+        if not chubs and is_concept_severed_by_exclusions(c, c_tbs, idx.ir, idx.ont, idx.cols):
+            continue
         for a in c.attributes:
             if a.temporal_role not in ("bitemporal_effective", "valid_at"):
                 continue

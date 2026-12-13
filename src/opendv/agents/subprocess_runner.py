@@ -293,7 +293,7 @@ class SubprocessHarnessRunner(AgentHarnessPort):
             and request.agent_id in ("grounding-reranker", "glossary-bootstrapper", "document_scan")
             and resolved.source == "default"
         ):
-            resolved = resolved.model_copy(update={"model_id": "gemini-3.8-flash-low"})
+            resolved = resolved.model_copy(update={"model_id": "Gemini 4 Hydrogen (Low)"})
         child_env = build_isolated_child_env(
             provider=self._provider,
             step=request.step,

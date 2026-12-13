@@ -8,6 +8,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 
 from opendv.models.diagnostics import KeyTierEnum
+from opendv.models.project import EvolutionLockSpec
 from opendv.models.sources import ColumnProfile
 from opendv.models.vault_ir import (
     BridgeHopSpec,
@@ -53,7 +54,17 @@ def sanitize_link_col_mappings(
         matched = next((r for r in hub_recipes if cand_cols & set(r.source_columns)), None)
         if matched is None:
             hub_hk = f"hk_{part.hub_name.removeprefix('hub_')}"
-            matched = next((r for r in hub_recipes if r.target_col == hub_hk), None)
+            if part_by_fk.get(hub_hk, part) is part:
+                sc = set(part.source_col_names)
+                matched = next(
+                    (
+                        r
+                        for r in hub_recipes
+                        if r.target_col == hub_hk
+                        and (not sc or not r.source_columns or sc == set(r.source_columns))
+                    ),
+                    None,
+                )
         if matched is not None and matched.target_col != k:
             out[k] = matched.target_col
     return out
@@ -166,22 +177,86 @@ def resolve_participant_src_cols(
     return resolved
 
 
+def is_self_hierarchy_link(lnk: DraftLinkSpec) -> bool:
+    """Return True for HIERARCHICAL or single-Hub self-ref non-SAME_AS links."""
+    if lnk.link_kind == "SAME_AS" or lnk.link_name.startswith("sal_"):
+        return False
+    if lnk.link_kind == "HIERARCHICAL" or lnk.link_name.startswith("hal_"):
+        return True
+    hubs = {p.hub_name for p in lnk.participants if p.hub_name.strip()}
+    return len(lnk.participants) >= 2 and len(hubs) == 1
+
+
+def is_part_locked_false(
+    lnk: DraftLinkSpec, part: LinkParticipantSpec, locks: EvolutionLockSpec | None
+) -> bool:
+    """Return True if EvolutionLockSpec seals this participant's nullability as False."""
+    if not locks:
+        return False
+    if ls := locks.locked_link_specs.get(lnk.link_name):
+        ms = [x for x in ls.participants if x.role_name == part.role_name]
+        lp = next((x for x in ms if x.fk_col_name == part.fk_col_name), ms[0] if ms else None)
+        return lp is not None and lp.is_nullable is False
+    return lnk.link_name in locks.locked_links and part.is_nullable is False
+
+
 def resolve_participant_nullable(
     part: LinkParticipantSpec,
     tbl_id: str,
     src_cols: Sequence[str],
     col_idx: Mapping[tuple[str, str], ColumnProfile],
+    *,
+    self_hierarchy: bool = False,
+    locked_false: bool = False,
 ) -> bool:
-    """Resolve tri-state is_nullable (False mandatory, True nullable, None -> null_ratio > 0)."""
-    if part.is_nullable is False:
-        return False
+    """Resolve tri-state is_nullable (forcing True on nullable self-hierarchy FKs)."""
     if part.is_nullable is True:
         return True
-    if not tbl_id:
-        return False
-    return any(
+    has_null = bool(tbl_id) and any(
         (cp := col_idx.get((tbl_id, sc))) is not None and cp.null_ratio > 0.0 for sc in src_cols
     )
+    if part.is_nullable is False:
+        return bool(self_hierarchy and not locked_false and has_null)
+    return has_null
+
+
+def _part_bkcc(
+    part: LinkParticipantSpec,
+    lb: DraftSourceBinding | None,
+    hub: CertifiedHubSpec | None,
+    tbl_cols: set[str],
+    local_fb: bool,
+) -> tuple[SourceBindingSpec | None, HashRecipeSpec | None, KeyTierEnum, str | None, str | None]:
+    hb = resolve_hub_binding_for_participant(part, lb, hub)
+    rec = hb.hash_recipe if (hb and hb.hash_recipe) else (hub.hash_recipe if hub else None)
+    tier: KeyTierEnum = (
+        part.key_tier
+        or (hb.key_tier if hb else None)
+        or (hub.key_tier if hub else "TIER_2_ENTERPRISE_SOR")
+    )
+    if tier == "TIER_1_GLOBAL_STANDARD":
+        return hb, rec, tier, None, "GLOBAL"
+    rc = (
+        rec.bkcc_col
+        if (rec and rec.bkcc_col and (not tbl_cols or rec.bkcc_col in tbl_cols))
+        else None
+    )
+    col = part.bkcc_col if part.bkcc_col is not None else rc
+    lit: str | None = (
+        part.bkcc_value.strip().upper()
+        if (part.bkcc_value and part.bkcc_value.strip())
+        else (rec.bkcc_literal if (rec and rec.bkcc_literal) else None)
+    )
+    if lit is None:
+        if local_fb and tier == "TIER_3_LOCAL_SCOPED":
+            lit = (
+                (lb.source_id.strip().upper() or lb.table_id.strip().upper() or "LOCAL")
+                if lb
+                else "LOCAL"
+            )
+        else:
+            lit = None if (not local_fb and col is not None) else "GLOBAL"
+    return hb, rec, tier, col, lit
 
 
 def build_link_binding_hash_recipe(
@@ -192,61 +267,33 @@ def build_link_binding_hash_recipe(
     hub_cert_by_name: Mapping[str, CertifiedHubSpec],
     col_idx: Mapping[tuple[str, str], ColumnProfile],
     tbl_cols: set[str],
+    locks: EvolutionLockSpec | None = None,
 ) -> HashRecipeSpec:
     """Build per-Link-binding HashRecipeSpec with ordered LinkParticipantHashSpecs."""
     tbl_id = link_binding.table_id if link_binding is not None else ""
-    src_id = link_binding.source_id if link_binding is not None else ""
+    self_hier = is_self_hierarchy_link(lnk)
     part_specs: list[LinkParticipantHashSpec] = []
 
     for part in lnk.participants:
-        src_cols = resolve_participant_src_cols(part, link_binding, tbl_cols)
-        if not src_cols:
-            src_cols = [part.fk_col_name]
+        src_cols = resolve_participant_src_cols(part, link_binding, tbl_cols) or [part.fk_col_name]
         ref_hub = hub_cert_by_name.get(part.hub_name)
-        matched_hb = resolve_hub_binding_for_participant(part, link_binding, ref_hub)
-        hb_recipe = (
-            matched_hb.hash_recipe
-            if matched_hb is not None and matched_hb.hash_recipe is not None
-            else (ref_hub.hash_recipe if ref_hub is not None else None)
+        matched_hb, hb_recipe, eff_tier, bkcc_col, bkcc_lit = _part_bkcc(
+            part, link_binding, ref_hub, tbl_cols, True
         )
-        eff_tier: KeyTierEnum = (
-            part.key_tier
-            or (matched_hb.key_tier if matched_hb is not None else None)
-            or (ref_hub.key_tier if ref_hub is not None else "TIER_2_ENTERPRISE_SOR")
+        unk_pred = part.unknown_predicate or (
+            _remap_hub_predicate(hb_recipe.unknown_predicate, ref_hub, matched_hb, src_cols)
+            if hb_recipe is not None
+            else None
         )
-        if eff_tier == "TIER_1_GLOBAL_STANDARD":
-            bkcc_lit: str | None = "GLOBAL"
-            bkcc_col: str | None = None
-        else:
-            raw_hb_bkcc_col = (
-                hb_recipe.bkcc_col
-                if hb_recipe is not None
-                and hb_recipe.bkcc_col
-                and (not tbl_cols or hb_recipe.bkcc_col in tbl_cols)
-                else None
-            )
-            bkcc_col = part.bkcc_col if part.bkcc_col is not None else raw_hb_bkcc_col
-            if part.bkcc_value and part.bkcc_value.strip():
-                bkcc_lit = part.bkcc_value.strip().upper()
-            elif hb_recipe is not None and hb_recipe.bkcc_literal:
-                bkcc_lit = hb_recipe.bkcc_literal
-            elif eff_tier == "TIER_3_LOCAL_SCOPED":
-                bkcc_lit = src_id.strip().upper() or tbl_id.strip().upper() or "LOCAL"
-            else:
-                bkcc_lit = "GLOBAL"
-
-        unk_pred = part.unknown_predicate
-        if unk_pred is None and hb_recipe is not None:
-            unk_pred = _remap_hub_predicate(
-                hb_recipe.unknown_predicate, ref_hub, matched_hb, src_cols
-            )
-        err_pred = part.error_predicate
-        if err_pred is None and hb_recipe is not None:
-            err_pred = _remap_hub_predicate(
-                hb_recipe.error_predicate, ref_hub, matched_hb, src_cols
-            )
-
-        resolved_null = resolve_participant_nullable(part, tbl_id, src_cols, col_idx)
+        err_pred = part.error_predicate or (
+            _remap_hub_predicate(hb_recipe.error_predicate, ref_hub, matched_hb, src_cols)
+            if hb_recipe is not None
+            else None
+        )
+        resolved_null = resolve_participant_nullable(
+            part, tbl_id, src_cols, col_idx,
+            self_hierarchy=self_hier, locked_false=is_part_locked_false(lnk, part, locks),
+        )
         part_specs.append(
             LinkParticipantHashSpec(
                 hub_name=part.hub_name,
@@ -306,6 +353,8 @@ def synthesize_link_fk_recipe(
     ref_hub: CertifiedHubSpec | None,
     col_idx: Mapping[tuple[str, str], ColumnProfile],
     tbl_cols: set[str],
+    self_hierarchy: bool = False,
+    locked_false: bool = False,
 ) -> HashRecipeSpec | None:
     """Synthesize a missing Link participant HUB_HK recipe on a staging table."""
 
@@ -323,38 +372,10 @@ def synthesize_link_fk_recipe(
     if not fk_src_cols:
         return None
 
-    matched_hb = resolve_hub_binding_for_participant(participant, link_binding, ref_hub)
-    hub_recipe = (
-        matched_hb.hash_recipe
-        if matched_hb is not None and matched_hb.hash_recipe is not None
-        else (ref_hub.hash_recipe if ref_hub is not None else None)
-    )
-    eff_tier: KeyTierEnum = (
-        participant.key_tier
-        or (matched_hb.key_tier if matched_hb is not None else None)
-        or (ref_hub.key_tier if ref_hub is not None else "TIER_2_ENTERPRISE_SOR")
-    )
-    if eff_tier == "TIER_1_GLOBAL_STANDARD":
-        bkcc_col: str | None = None
-        bkcc_lit: str | None = "GLOBAL"
-    else:
-        raw_hb_col = (
-            hub_recipe.bkcc_col
-            if hub_recipe is not None
-            and hub_recipe.bkcc_col
-            and (not tbl_cols or hub_recipe.bkcc_col in tbl_cols)
-            else None
-        )
-        bkcc_col = participant.bkcc_col if participant.bkcc_col is not None else raw_hb_col
-        if participant.bkcc_value and participant.bkcc_value.strip():
-            bkcc_lit = participant.bkcc_value.strip().upper()
-        elif hub_recipe is not None and hub_recipe.bkcc_literal:
-            bkcc_lit = hub_recipe.bkcc_literal
-        else:
-            bkcc_lit = None if bkcc_col is not None else "GLOBAL"
-
+    _, _, _, bkcc_col, bkcc_lit = _part_bkcc(participant, link_binding, ref_hub, tbl_cols, False)
     resolved_null = resolve_participant_nullable(
-        participant, link_binding.table_id, fk_src_cols, col_idx
+        participant, link_binding.table_id, fk_src_cols, col_idx,
+        self_hierarchy=self_hierarchy, locked_false=locked_false,
     )
     return HashRecipeSpec(
         target_col=needed_col,
@@ -392,20 +413,19 @@ def _resolve_recursive_hal_fks(
     hop: BridgeHopSpec,
     root_hk: str,
 ) -> tuple[str, str]:
-    from_fk = hop.from_fk_col
-    to_fk = hop.to_fk_col
+    from_fk, to_fk = hop.from_fk_col, hop.to_fk_col
     if lnk is None or len(lnk.participants) < 2:
         return from_fk or root_hk, to_fk or root_hk
     parts = lnk.participants
-    if from_fk is None:
-        p_from = next(
-            (
-                p
-                for p in parts
-                if p.role_name.strip().upper() in _PARENT_ROLES and p.fk_col_name != to_fk
-            ),
+
+    def _pick(roles: frozenset[str], excl: str | None) -> LinkParticipantSpec | None:
+        return next(
+            (p for p in parts if p.role_name.strip().upper() in roles and p.fk_col_name != excl),
             None,
         )
+
+    if from_fk is None:
+        p_from = _pick(_PARENT_ROLES, to_fk)
         if p_from is None:
             if to_fk is not None:
                 p_from = next((p for p in parts if p.fk_col_name != to_fk), parts[0])
@@ -418,18 +438,17 @@ def _resolve_recursive_hal_fks(
                 p_from = parts[0]
         from_fk = p_from.fk_col_name
     if to_fk is None:
-        p_to = next(
-            (
-                p
-                for p in parts
-                if p.role_name.strip().upper() in _CHILD_ROLES and p.fk_col_name != from_fk
-            ),
-            None,
+        p_to = _pick(_CHILD_ROLES, from_fk) or next(
+            (p for p in parts if p.fk_col_name != from_fk), parts[1]
         )
-        if p_to is None:
-            p_to = next((p for p in parts if p.fk_col_name != from_fk), parts[1])
         to_fk = p_to.fk_col_name
     return from_fk, to_fk
+
+
+def _link_hk_name(name: str) -> str:
+    if name.startswith(("sal_", "hal_")):
+        return f"hk_{name}"
+    return f"hk_{name.removeprefix('lnk_').removeprefix('t_lnk_')}"
 
 
 def lower_draft_bridges(
@@ -469,12 +488,7 @@ def lower_draft_bridges(
             rec_lnk = brg.recursive_hal_link
             hop0 = brg.hops[0] if brg.hops else BridgeHopSpec(link_name=rec_lnk)
             lnk = active_links.get(rec_lnk)
-            if lnk is not None:
-                l_hk = lnk.hk_col_name
-            elif rec_lnk.startswith(("sal_", "hal_")):
-                l_hk = f"hk_{rec_lnk}"
-            else:
-                l_hk = f"hk_{rec_lnk.removeprefix('lnk_').removeprefix('t_lnk_')}"
+            l_hk = lnk.hk_col_name if lnk is not None else _link_hk_name(rec_lnk)
             from_fk, to_fk = _resolve_recursive_hal_fks(lnk, hop0, root_hk)
             bridges.append(
                 PitBridgeSpec(
@@ -498,18 +512,8 @@ def lower_draft_bridges(
 
         for hop in brg.hops:
             lnk = active_links.get(hop.link_name)
-            lnk_slug = (
-                hop.link_name.removeprefix("lnk_")
-                .removeprefix("t_lnk_")
-                .removeprefix("sal_")
-                .removeprefix("hal_")
-            )
             if lnk is None:
-                link_hks.append(
-                    f"hk_{hop.link_name}"
-                    if hop.link_name.startswith(("sal_", "hal_"))
-                    else f"hk_{lnk_slug}"
-                )
+                link_hks.append(_link_hk_name(hop.link_name))
                 continue
             l_hk = lnk.hk_col_name
             link_hks.append(l_hk)

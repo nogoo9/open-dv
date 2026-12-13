@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import unicodedata
 from collections.abc import Set as AbstractSet
+from functools import lru_cache
 from typing import Final
 
 DDL_STOPWORDS: Final[frozenset[str]] = frozenset({
@@ -16,6 +17,14 @@ DDL_STOPWORDS: Final[frozenset[str]] = frozenset({
 
 def _char_class(ch: str) -> str:
     """Classify a single Unicode character into 'D', 'U', 'L', or 'O'."""
+    if ch.isascii():
+        if ch.isdigit():
+            return "D"
+        if ch.isupper():
+            return "U"
+        if ch.islower():
+            return "L"
+        return "O"
     if ch.isdigit() or unicodedata.category(ch).startswith("N"):
         return "D"
     if ch.isupper() or unicodedata.category(ch) == "Lt":
@@ -71,11 +80,33 @@ def split_unicode_camel_and_script(text: str, *, split_digits: bool = False) -> 
     return "".join(out)
 
 
+@lru_cache(maxsize=16384)
+def _split_unicode_identifier_cached(text: str, split_digits: bool) -> tuple[str, ...]:
+    normalized = text if text.isascii() else unicodedata.normalize("NFC", text)
+    tokens: list[str] = []
+    i = 0
+    n = len(normalized)
+    while i < n:
+        if normalized[i].isalnum():
+            j = i + 1
+            while j < n and normalized[j].isalnum():
+                j += 1
+            for sub in _split_alnum_run(normalized[i:j], split_digits=split_digits):
+                if sub:
+                    tokens.append(sub.lower())
+            i = j
+        else:
+            i += 1
+    return tuple(tokens)
+
+
 def split_unicode_identifier(text: str, *, split_digits: bool = False) -> list[str]:
     """Split an identifier into lowercased Unicode NFC tokens on separators, camelCase, & script."""
     if not text:
         return []
-    normalized = unicodedata.normalize("NFC", text)
+    if len(text) <= 256:
+        return list(_split_unicode_identifier_cached(text, split_digits))
+    normalized = text if text.isascii() else unicodedata.normalize("NFC", text)
     tokens: list[str] = []
     i = 0
     n = len(normalized)

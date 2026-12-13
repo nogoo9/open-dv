@@ -1983,7 +1983,7 @@ class _BenchmarkLifecycleHarness:
                 return AgentTurnResult(
                     agent_id=request.agent_id,
                     provider="agy",
-                    model_id="gemini-3.8-flash-low",
+                    model_id="Gemini 4 Hydrogen (Low)",
                     structured_output={
                         "patch_sha256": "0" * 64,
                         "base_glossary_sha256": "0" * 64,
@@ -2007,7 +2007,7 @@ class _BenchmarkLifecycleHarness:
             return AgentTurnResult(
                 agent_id=request.agent_id,
                 provider="agy",
-                model_id="gemini-3.8-flash-low",
+                model_id="Gemini 4 Hydrogen (Low)",
                 structured_output=BootstrapDraftOutput(
                     terms=[
                         BootstrapTermItem(
@@ -2060,7 +2060,7 @@ class _BenchmarkLifecycleHarness:
             return AgentTurnResult(
                 agent_id=request.agent_id,
                 provider="agy",
-                model_id="gemini-3.8-flash-low",
+                model_id="Gemini 4 Hydrogen (Low)",
                 structured_output=TableRerankResult(assignments=assignments),
                 text_output="",
                 turns_used=1,
@@ -2069,7 +2069,7 @@ class _BenchmarkLifecycleHarness:
         return AgentTurnResult(
             agent_id=request.agent_id,
             provider="agy",
-            model_id="gemini-3.8-flash-high",
+            model_id="Gemini 4 Hydrogen (High)",
             structured_output={"summary": "Step 4 completed."},
             text_output="Step 4 completed.",
             turns_used=1,

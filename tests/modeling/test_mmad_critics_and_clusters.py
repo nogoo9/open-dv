@@ -593,7 +593,7 @@ async def test_mmad_floor_gating_overrides_inflated_headline_on_privacy_and_axis
     profiles, ontology, draft = _build_small_modeling_fixture()
     sycophantic_port = _RecordingModelingPort(
         provider="agy",
-        model_id="gemini-4-argon-high",
+        model_id="Gemini 4 Neon (High)",
         responder=lambda req: (
             draft
             if req.agent_id == "ship-vault"
@@ -950,7 +950,7 @@ async def test_over_80_entity_cluster_partitioning_full_coverage_and_tail_defect
     )
     primary_port = _RecordingModelingPort(
         provider="agy",
-        model_id="gemini-4-argon-high",
+        model_id="Gemini 4 Neon (High)",
         responder=lambda _req: None,
     )
     draft_stub = DraftVaultIR(
@@ -1013,14 +1013,15 @@ async def test_cross_provider_critic_pairing_modes_factory_and_anonymization(
     from opendv.service.workflows._harness_factory import resolve_secondary_critic_harness
 
     raw_text = (
-        "Synthesized by Gemini (gemini-4-argon-high / gemini-2.5-pro) via Google DeepMind agy; "
+        "Synthesized by Gemini (Gemini 4 Neon (High) / gemini-2.5-pro) via Google DeepMind agy; "
         "audited by Claude claude-opus-4-6 on Anthropic claude-cli for hub_account, "
         "sat_account_pii, and rule DV-AP-009."
     )
     scrubbed = anonymize_critic_payload(raw_text)
     for forbidden in (
         "Gemini",
-        "gemini-4-argon-high",
+        "Gemini 4 Neon (High)",
+        "Neon",
         "gemini-2.5-pro",
         "Google DeepMind",
         "Claude",
@@ -1029,6 +1030,13 @@ async def test_cross_provider_critic_pairing_modes_factory_and_anonymization(
         "claude-cli",
     ):
         assert forbidden.lower() not in scrubbed.lower()
+    for active_model in (
+        "Gemini 4 Neon (High)",
+        "Gemini 4 Carbon (Medium)",
+        "Gemini 4 Hydrogen (High)",
+        "Gemini 4 Hydrogen (Low)",
+    ):
+        assert anonymize_critic_payload(f"Model {active_model} review") == "Model [REDACTED_MODEL] review"
     # Schema and rule identifiers MUST survive unscathed
     assert "hub_account" in scrubbed
     assert "sat_account_pii" in scrubbed
@@ -1040,7 +1048,7 @@ async def test_cross_provider_critic_pairing_modes_factory_and_anonymization(
 
     primary_gemini = _RecordingModelingPort(
         provider="agy",
-        model_id="gemini-4-argon-high",
+        model_id="Gemini 4 Neon (High)",
         responder=lambda req: (
             draft
             if req.agent_id == "ship-vault"

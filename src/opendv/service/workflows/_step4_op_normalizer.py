@@ -167,7 +167,11 @@ def _expand_table_bindings(raw_b: dict[str, Any]) -> list[dict[str, Any]]:
     cols = raw_b.get("source_anchor_col_names") or raw_b.get("col_names")
     if not base.get("col_name") and isinstance(cols, list) and cols:
         return [{**base, "col_name": str(col)} for col in cols]
-    if not base.get("col_name"):
+    if not str(base.get("col_name") or "").strip():
+        for k in ("pk_col", "key_col", "business_key", "primary_key", "attribute_name"):
+            if isinstance(val := raw_b.get(k), str) and val.strip():
+                base["col_name"] = val.strip()
+                return [base]
         for k, val in raw_b.items():
             pick = val[0] if isinstance(val, list) and val else val
             if "col" in k and isinstance(pick, str) and pick.strip():
@@ -190,23 +194,29 @@ def _norm_add_attr_op(op: dict[str, Any]) -> list[dict[str, Any]]:
         op["attribute"] = _normalize_attr_dict(attr_in)
     if not isinstance(raw_tbs, list):
         return [op]
-    aname = str(op["attribute"].get("name") or "")
+    aname = str(op["attribute"].get("name") or "").strip()
     rat = {"rationale": op["rationale"]} if op.get("rationale") else {}
+    tbs = [
+        b
+        for item in raw_tbs
+        if isinstance(item, dict)
+        for b in _expand_table_bindings(
+            {**item, "attribute_name": aname}
+            if aname and not item.get("attribute_name")
+            else dict(item)
+        )
+        if str(b.get("col_name") or "").strip()
+    ]
     return [
         op,
         *(
             {
                 "op_type": "AddTableBinding",
                 "concept_uri": op.get("concept_uri", ""),
-                "binding": (
-                    {**item, "attribute_name": aname}
-                    if aname and not item.get("attribute_name")
-                    else dict(item)
-                ),
+                "binding": b,
                 **rat,
             }
-            for item in raw_tbs
-            if isinstance(item, dict)
+            for b in tbs
         ),
     ]
 
@@ -320,21 +330,41 @@ def normalize_step4_raw_ops(
         op["external_mappings"] = [_ext(x) for x in op["external_mappings"] if isinstance(x, dict)]
     if isinstance(op.get("mapping"), dict):
         op["mapping"] = _ext(op["mapping"])
+    if isinstance(op.get("attributes"), list):
+        op["attributes"] = [
+            _normalize_attr_dict(x) for x in op["attributes"] if isinstance(x, dict)
+        ]
     if isinstance(op.get("table_bindings"), list):
-        op["table_bindings"] = [
+        expanded_tbs = [
             tb
             for b in op["table_bindings"]
             if isinstance(b, dict)
             for tb in _expand_table_bindings(b)
         ]
+        if op_type == "AddConcept":
+            attrs = [a for a in op.get("attributes", []) if isinstance(a, dict)]
+            bk_cols = [
+                str(a["name"]).strip()
+                for a in attrs
+                if a.get("is_business_key") and str(a.get("name") or "").strip()
+            ]
+            fb_cols = bk_cols or (
+                [str(attrs[0]["name"]).strip()]
+                if attrs and str(attrs[0].get("name") or "").strip()
+                else []
+            )
+            fixed_tbs: list[dict[str, Any]] = []
+            for tb in expanded_tbs:
+                if str(tb.get("col_name") or "").strip():
+                    fixed_tbs.append(tb)
+                else:
+                    fixed_tbs.extend({**tb, "col_name": col} for col in fb_cols)
+            expanded_tbs = fixed_tbs
+        op["table_bindings"] = expanded_tbs
     if op_type != "AddTableBinding" and isinstance(op.get("binding"), dict):
         op["binding"] = _expand_table_bindings(op["binding"])[0]
     elif isinstance(op.get("table_binding"), dict):
         op["binding"] = _expand_table_bindings(op.pop("table_binding"))[0]
-    if isinstance(op.get("attributes"), list):
-        op["attributes"] = [
-            _normalize_attr_dict(x) for x in op["attributes"] if isinstance(x, dict)
-        ]
     if isinstance(sc := op.get("source_citations"), list):
         op["source_citations"] = _normalize_citations_list(sc)
     out_ops: list[dict[str, Any]] | None = None
@@ -345,7 +375,8 @@ def normalize_step4_raw_ops(
         for k in [k for k in op if k in ("source_id", "table_id", "attribute_name") or "col" in k]:
             rb.setdefault(k, op.pop(k))
         op.pop("description", None)
-        out_ops = [{**op, "binding": b} for b in _expand_table_bindings(rb)]
+        expanded = [b for b in _expand_table_bindings(rb) if str(b.get("col_name") or "").strip()]
+        out_ops = [{**op, "binding": b} for b in expanded]
     elif op_type == "AddExternalMapping" and "mapping" not in op:
         fm = {k: op.pop(k) for k in (*ExternalMapping.model_fields, "mapping_uri") if k in op}
         op.pop("description", None)
@@ -385,12 +416,13 @@ def normalize_step4_raw_op(
     reference_pack_sha256: str | None = None,
 ) -> dict[str, Any]:
     """Normalize minor LLM JSON omissions on Step 4 additive op dict before validation."""
-    return normalize_step4_raw_ops(
+    ops = normalize_step4_raw_ops(
         raw,
         knowledge_source=knowledge_source,
         reference_pack_id=reference_pack_id,
         reference_pack_sha256=reference_pack_sha256,
-    )[0]
+    )
+    return ops[0] if ops else dict(raw)
 
 
 def validate_step4_additive_op(norm_op: dict[str, Any], *, run_id: str) -> ClientAdditiveOp:

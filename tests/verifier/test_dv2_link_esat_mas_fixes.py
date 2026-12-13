@@ -1615,3 +1615,142 @@ def test_satellite_aliased_col_mappings_hash_diff_and_duckdb_prover() -> None:
         real_row_proving=True,
     )
     assert all(rep.dyn_results.values()), (rep.dyn_results, rep.counterexamples)
+
+
+def test_self_hierarchy_nullable_parent_fk_overrides_false_and_passes_dv_dyn_003() -> None:
+    """Fix 4: Self-hierarchy Links force is_nullable=True on nullable parent FK unless locked."""
+    from opendv.models.evolution_lock import LockedLinkGrainSpec, LockedLinkParticipantSpec
+    from opendv.storage import DuckDbProverAdapter
+
+    prof = SourceProfile(
+        source_id="nw",
+        schema_fingerprint="fp_emp_hier",
+        table_count=1,
+        tables=[
+            TableProfile(
+                table_id="nw:employees",
+                table_name="employees",
+                row_count_est=9,
+                columns=[
+                    _col("EmployeeID", sql_type="INT64", is_pk=True, nullable=False, null_ratio=0.0),
+                    _col("ReportsTo", sql_type="INT64", nullable=True, null_ratio=0.11),
+                ],
+            )
+        ],
+    )
+    hub_emp = DraftHubSpec(
+        hub_name="hub_employee",
+        key_tier="TIER_2_ENTERPRISE_SOR",
+        business_keys=[
+            BusinessKeyPart(
+                table_id="nw:employees",
+                col_name="EmployeeID",
+                source_id="nw",
+                key_tier="TIER_2_ENTERPRISE_SOR",
+                bkcc_value="NW",
+            )
+        ],
+        source_bindings=[
+            DraftSourceBinding(
+                source_id="nw",
+                table_id="nw:employees",
+                col_mappings={"EmployeeID": "EmployeeID"},
+            )
+        ],
+    )
+    from typing import Literal
+
+    cases: tuple[tuple[str, Literal["STANDARD", "HIERARCHICAL"]], ...] = (
+        ("hal_employees_reportsto", "STANDARD"),
+        ("hal_employees_reportsto", "HIERARCHICAL"),
+        ("lnk_employees_reportsto", "STANDARD"),
+    )
+    for link_name, link_kind in cases:
+        lnk = DraftLinkSpec(
+            link_name=link_name,
+            link_kind=link_kind,
+            participants=[
+                LinkParticipantSpec(
+                    hub_name="hub_employee",
+                    role_name="subordinate",
+                    fk_col_name="hk_employee",
+                    source_col_names=["EmployeeID"],
+                    is_nullable=False,
+                ),
+                LinkParticipantSpec(
+                    hub_name="hub_employee",
+                    role_name="manager",
+                    fk_col_name="hk_manager",
+                    source_col_names=["ReportsTo"],
+                    is_nullable=False,
+                ),
+            ],
+            source_bindings=[
+                DraftSourceBinding(
+                    source_id="nw",
+                    table_id="nw:employees",
+                    col_mappings={"hk_employee": "hk_employee", "hk_manager": "hk_manager"},
+                )
+            ],
+        )
+        draft = DraftVaultIR(
+            project_id="p_hier",
+            ontology_version="1.0",
+            wave_number=1,
+            hubs=[hub_emp],
+            links=[lnk],
+            column_triage=_triage_profiles([prof]),
+        )
+        _, cert, _ = run_l1_codemods(draft, profiles=[prof])
+        cert_lnk = cert.links[0]
+        assert [p.is_nullable for p in cert_lnk.participants] == [False, True]
+        assert cert_lnk.hash_recipe is not None
+        assert [ps.is_nullable for ps in cert_lnk.hash_recipe.participant_specs] == [False, True]
+        stg = next(s for s in cert.staging_views if s.source_table_id == "nw:employees")
+        by_tgt = {r.target_col: r for r in stg.hash_recipes}
+        assert by_tgt["hk_employee"].is_optional_inapplicable is False
+        assert by_tgt["hk_manager"].is_optional_inapplicable is True
+
+        if link_kind == "STANDARD":
+            rep = DuckDbProverAdapter().prove(cert, [prof])
+            assert rep.dyn_results["DV-DYN-003"] is True, rep.counterexamples
+
+        # EvolutionLockSpec explicitly locking manager is_nullable=False preserves False
+        lock = EvolutionLockSpec(
+            wave_number=1,
+            locked_links={link_name: ["hub_employee"]},
+            locked_link_specs={
+                link_name: LockedLinkGrainSpec(
+                    link_kind=link_kind,
+                    participants=(
+                        LockedLinkParticipantSpec(
+                            hub_name="hub_employee",
+                            role_name="subordinate",
+                            fk_col_name="hk_employee",
+                            source_col_names=("EmployeeID",),
+                            is_nullable=False,
+                        ),
+                        LockedLinkParticipantSpec(
+                            hub_name="hub_employee",
+                            role_name="manager",
+                            fk_col_name="hk_manager",
+                            source_col_names=("ReportsTo",),
+                            is_nullable=False,
+                        ),
+                    ),
+                )
+            },
+        )
+        locked_a4, _ = apply_alg_a4_bkcc_and_sparse_fks(draft, [prof], locks=lock)
+        assert [p.is_nullable for p in locked_a4.links[0].participants] == [False, False]
+        col_idx = {("nw:employees", c.col_name): c for c in prof.tables[0].columns}
+        locked_rec = build_link_binding_hash_recipe(
+            lnk,
+            lnk.source_bindings[0],
+            hk_col="hk_hal_employees_reportsto",
+            hub_cert_by_name={},
+            col_idx=col_idx,
+            tbl_cols={"EmployeeID", "ReportsTo"},
+            locks=lock,
+        )
+        assert [ps.is_nullable for ps in locked_rec.participant_specs] == [False, False]

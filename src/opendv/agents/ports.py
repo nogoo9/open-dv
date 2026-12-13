@@ -24,8 +24,8 @@ RoleKind = Literal["coord", "scout", "none"]
 
 MODEL_TIER_DEFAULTS: dict[HarnessProvider, dict[ModelTier, str]] = {
     "agy": {
-        "FRONTIER_CRITIC": "gemini-4-argon-high",
-        "STANDARD_WORKER": "gemini-3.8-flash-high",
+        "FRONTIER_CRITIC": "Gemini 4 Neon (High)",
+        "STANDARD_WORKER": "Gemini 4 Carbon (Medium)",
     },
     "gemini": {
         "FRONTIER_CRITIC": "gemini-2.5-pro",

@@ -1,7 +1,4 @@
-"""Gate V1b: Deterministic Forward Ontology Alignment (Graph A -> Graph C, DV-STR-018..023).
-
-Zero duckdb, sqlglot, opendv.sources, opendv.modeling, or opendv.service imports.
-"""
+"""Gate V1b: Forward Ontology Alignment (DV-STR-018..023). Layer-1 pure."""
 
 from __future__ import annotations
 
@@ -27,6 +24,11 @@ from opendv.models.ontology import (
 from opendv.models.project import EvolutionLockSpec, OntologyWaiverSpec
 from opendv.models.sources import ColumnProfile, SourceProfile
 from opendv.models.vault_ir_certified import CertifiedHubSpec, CertifiedLinkSpec, CertifiedVaultIR
+from opendv.verifier._v1b_link_helpers import (
+    is_concept_link_realized,
+    is_rel_blocked_by_exclusions,
+    norm_entity_slug,
+)
 from opendv.verifier._v6b_ontology_ap_local import index_profiles, waiver_id
 
 _KW_SPEC: dict[str, str] = {
@@ -71,16 +73,6 @@ class V1bIndex:
     cfam: dict[str, set[str]]
     prefs: ModelingPreferences | None
     locks: EvolutionLockSpec | None
-
-
-def norm_entity_slug(name: str) -> str:
-    """Normalize concept or DV2 entity names for fallback structural matching."""
-    low = name.strip().lower()
-    for pfx in ("hub_", "lnk_", "t_lnk_", "hal_", "sal_", "sat_", "mas_", "esat_", "ref_"):
-        if low.startswith(pfx):
-            low = low[len(pfx) :]
-            break
-    return re.sub(r"[-_ ]", "", low.removesuffix("_canonical"))
 
 
 def _cfs(vals: Iterable[str]) -> set[str]:
@@ -202,17 +194,14 @@ def _build_idx(
         matched = [
             h
             for h in np_hubs
-            if (
-                h.concept_uri == c.concept_uri
-                if h.concept_uri is not None
-                else norm_entity_slug(h.hub_name) == c_slug
-                or any(
-                    tb.table_id == bk.table_id
-                    and tb.col_name.casefold() == bk.col_name.casefold()
-                    and (not tb.source_id or not bk.source_id or tb.source_id == bk.source_id)
-                    for bk in h.business_keys
-                    for tb in bk_tbs
-                )
+            if h.concept_uri == c.concept_uri
+            or (h.concept_uri is None and norm_entity_slug(h.hub_name) == c_slug)
+            or any(
+                tb.table_id == bk.table_id
+                and tb.col_name.casefold() == bk.col_name.casefold()
+                and (not tb.source_id or not bk.source_id or tb.source_id == bk.source_id)
+                for bk in h.business_keys
+                for tb in bk_tbs
             )
         ]
         if matched:
@@ -224,6 +213,7 @@ def _build_idx(
         for r in ont.relationships
         if not r.is_planned_deferral
         and (not wave or not r.source_table_id or r.source_table_id in wave)
+        and not is_rel_blocked_by_exclusions(r, ont, cols)
         and r.source_concept_uri in uris
         and r.target_concept_uri in uris
     ]
@@ -245,19 +235,16 @@ def _check_018(idx: V1bIndex) -> list[tuple[VerifierDiagnostic, V1bScope]]:
         } | ({f"hub_{snake}"} if snake else set())
         tbls = {tb.table_id for tb in idx.c_tbs[c.concept_uri]}
         for h in chubs:
-            tbls.update(b.table_id for b in h.source_bindings)
-            tbls.update(b.table_id for b in h.business_keys)
-        scope = V1bScope(frozenset(names), frozenset(tbls))
-        if not chubs:
-            d = v1b_diag(
-                "DV-STR-018",
-                "ERROR",
-                c.concept_name,
-                f"Concept '{c.concept_name}' lacks Hub.",
-                c.concept_uri,
-                waivable=True,
+            tbls.update(
+                (b.table_id for b in h.source_bindings), (b.table_id for b in h.business_keys)
             )
-            out.append((d, scope))
+        scope = V1bScope(frozenset(names), frozenset(tbls))
+        err18: tuple[str, str] | None = None
+        if not chubs:
+            if not is_concept_link_realized(
+                c, idx.c_tbs[c.concept_uri], idx.ir, idx.ont, idx.cols
+            ):
+                err18 = (c.concept_name, f"Concept '{c.concept_name}' lacks Hub.")
         elif (
             (pu := c.parent_concept_uri)
             and (phubs := idx.hubs.get(pu))
@@ -269,15 +256,15 @@ def _check_018(idx: V1bIndex) -> list[tuple[VerifierDiagnostic, V1bScope]]:
                 and ({p.hub_name for p in k.participants} & pf)
                 for k in idx.ir.links
             ):
-                d = v1b_diag(
-                    "DV-STR-018",
-                    "ERROR",
+                err18 = (
                     chubs[0].hub_name,
                     f"Hub '{chubs[0].hub_name}' unlinked to '{idx.by_uri[pu].concept_name}'.",
-                    c.concept_uri,
-                    waivable=True,
                 )
-                out.append((d, scope))
+        if err18 is not None:
+            out.append((
+                v1b_diag("DV-STR-018", "ERROR", err18[0], err18[1], c.concept_uri, waivable=True),
+                scope,
+            ))
     return out
 
 
@@ -291,33 +278,39 @@ def _link_covers(k: CertifiedLinkSpec, sf: set[str], tf: set[str], self_ref: boo
 
 def v1b_rel_cands(idx: V1bIndex, rel: OntologyRelationship) -> list[CertifiedLinkSpec]:
     """Resolve candidate CertifiedLinkSpecs realizing `rel` (URI, target_link, or structural)."""
-    links = idx.ir.links
-    if exp := [k for k in links if k.relationship_uri == rel.relationship_uri]:
-        return exp
-    if tgt := rel.target_link.strip():
-        tcf, tsl = tgt.casefold(), norm_entity_slug(tgt)
-        named = [
-            k
-            for k in links
-            if k.relationship_uri is None
-            and (
-                k.link_name.strip().casefold() == tcf
-                or (tsl and norm_entity_slug(k.link_name) == tsl)
-            )
-        ]
-        if named:
-            return named
+    tgt = rel.target_link.strip()
+    tcf, tsl = tgt.casefold(), (norm_entity_slug(tgt) if tgt else "")
     sf = idx.cfam.get(rel.source_concept_uri, set())
     tf = idx.cfam.get(rel.target_concept_uri, set())
     self_r = rel.source_concept_uri == rel.target_concept_uri or (bool(sf) and sf == tf)
-    return [
-        k
-        for k in links
-        if k.relationship_uri is None
-        and k.link_kind != "SAME_AS"
-        and not k.link_name.startswith("sal_")
-        and _link_covers(k, sf, tf, self_r)
-    ]
+    rmap = {r.relationship_uri: r for r in idx.rels}
+    pair = {rel.source_concept_uri, rel.target_concept_uri}
+    exp, named, struct = [], [], []
+    for k in idx.ir.links:
+        if k.relationship_uri == rel.relationship_uri:
+            exp.append(k)
+        elif tgt and (
+            k.link_name.strip().casefold() == tcf or (tsl and norm_entity_slug(k.link_name) == tsl)
+        ):
+            named.append(k)
+        elif (
+            k.link_kind != "SAME_AS"
+            and not k.link_name.startswith("sal_")
+            and _link_covers(k, sf, tf, self_r)
+            and (
+                k.relationship_uri is None
+                or (ot := rmap.get(k.relationship_uri)) is None
+                or {ot.source_concept_uri, ot.target_concept_uri} == pair
+                or all(p.hub_name in (sf | tf) for p in k.participants)
+                or (
+                    bool(rel.source_table_id)
+                    and ot.source_table_id == rel.source_table_id
+                    and any(sb.table_id == rel.source_table_id for sb in k.source_bindings)
+                )
+            )
+        ):
+            struct.append(k)
+    return [*exp, *named, *struct]
 
 
 def _check_019(idx: V1bIndex) -> list[tuple[VerifierDiagnostic, V1bScope]]:
@@ -333,13 +326,8 @@ def _check_019(idx: V1bIndex) -> list[tuple[VerifierDiagnostic, V1bScope]]:
         names = {
             x
             for x in (
-                rel.relationship_name,
-                rel.relationship_uri,
-                rel.target_link.strip(),
-                sc.concept_name,
-                sc.concept_uri,
-                tc.concept_name,
-                tc.concept_uri,
+                rel.relationship_name, rel.relationship_uri, rel.target_link.strip(),
+                sc.concept_name, sc.concept_uri, tc.concept_name, tc.concept_uri,
                 *(k.link_name for k in cands),
             )
             if x
@@ -372,16 +360,14 @@ def _check_019(idx: V1bIndex) -> list[tuple[VerifierDiagnostic, V1bScope]]:
                     *(k.source_bindings if tx else ()),
                     *(b for s in sats for b in s.source_bindings),
                 ]
-                realized = _cfs(
-                    [
-                        *k.degenerate_keys,
-                        *(a.name for a in k.attributes if tx),
-                        *(a.name for s in sats for a in s.attributes),
-                        *(dk for s in sats for dk in s.child_dependent_keys),
-                        *(s.applied_dts_col for s in sats if s.applied_dts_col),
-                        *(x for sb in sbs for kv in sb.col_mappings.items() for x in kv),
-                    ]
-                )
+                realized = _cfs((
+                    *k.degenerate_keys,
+                    *(a.name for a in k.attributes if tx),
+                    *(a.name for s in sats for a in s.attributes),
+                    *(dk for s in sats for dk in s.child_dependent_keys),
+                    *(s.applied_dts_col for s in sats if s.applied_dts_col),
+                    *(x for sb in sbs for kv in sb.col_mappings.items() for x in kv),
+                ))
                 if missing := [n for n in req if n.strip().casefold() not in realized]:
                     err = f"Link '{k.link_name}' missing {missing}."
             if err is None:
@@ -390,12 +376,8 @@ def _check_019(idx: V1bIndex) -> list[tuple[VerifierDiagnostic, V1bScope]]:
             first_err = first_err or err
         if not ok:
             d = v1b_diag(
-                "DV-STR-019",
-                "ERROR",
-                ent,
-                first_err or "Link mismatch.",
-                rel.relationship_uri,
-                waivable=True,
+                "DV-STR-019", "ERROR", ent, first_err or "Link mismatch.",
+                rel.relationship_uri, waivable=True,
             )
             out.append((d, V1bScope(frozenset(names), frozenset(tbls))))
     return out
@@ -406,37 +388,51 @@ def _check_020(idx: V1bIndex) -> list[tuple[VerifierDiagnostic, V1bScope]]:
         return []
     refs: dict[str, tuple[set[str], set[str]]] = {}
     for c in idx.concepts:
-        ctbls = {tb.table_id for tb in idx.c_tbs[c.concept_uri]}
         for a in c.attributes:
             if a.enum_uri:
                 b = refs.setdefault(a.enum_uri, (set(), set()))
                 b[0].update((c.concept_name, c.concept_uri))
-                b[1].update(ctbls)
+                b[1].update(tb.table_id for tb in idx.c_tbs[c.concept_uri])
     for r in idx.rels:
-        rtbls = {r.source_table_id} if r.source_table_id else set()
         for la in r.link_attributes:
             if la.enum_uri:
                 b = refs.setdefault(la.enum_uri, (set(), set()))
                 b[0].update((r.relationship_name, r.relationship_uri))
-                b[1].update(rtbls)
+                b[1].update({r.source_table_id} if r.source_table_id else ())
+    hbks = [
+        (
+            norm_entity_slug(h.hub_name),
+            {sb.table_id for sb in h.source_bindings},
+            {b.col_name.casefold() for b in h.business_keys},
+        )
+        for h in idx.ir.hubs
+        if not h.is_planned_concept
+    ]
     out: list[tuple[VerifierDiagnostic, V1bScope]] = []
     for en in idx.ont.enumerations:
         etbs = v1b_tbs(en.source_table_bindings, idx.wave)
         tcf = en.target_reference_table.strip().casefold()
+        esl, tsl = norm_entity_slug(en.enumeration_name), (norm_entity_slug(tcf) if tcf else "")
         has_ref = any(
             rt.enum_uri == en.enum_uri or (tcf and rt.ref_name.strip().casefold() == tcf)
             for rt in idx.ir.reference_tables
+        ) or any(
+            (esl and hsl == esl)
+            or (tsl and hsl == tsl)
+            or any(tb.table_id in htids and tb.col_name.casefold() in hbk for tb in etbs)
+            for hsl, htids, hbk in hbks
         )
         if (etbs or en.enum_uri in refs) and not has_ref:
             ent = en.target_reference_table or en.enumeration_name
             rc, rt = refs.get(en.enum_uri, (set(), set()))
             msg = f"Enum '{en.enumeration_name}' lacks '{ent}'."
-            d = v1b_diag("DV-STR-020", "WARN", ent, msg, en.enum_uri, waivable=True)
-            scope = V1bScope(
-                frozenset({ent, en.enumeration_name, en.enum_uri} | rc),
-                frozenset({tb.table_id for tb in etbs} | rt),
-            )
-            out.append((d, scope))
+            out.append((
+                v1b_diag("DV-STR-020", "WARN", ent, msg, en.enum_uri, waivable=True),
+                V1bScope(
+                    frozenset({ent, en.enumeration_name, en.enum_uri} | rc),
+                    frozenset({tb.table_id for tb in etbs} | rt),
+                ),
+            ))
     return out
 
 
@@ -466,11 +462,7 @@ def verify_v1b_forward_ontology_alignment(
             d
             for d, st in (*_check_018(idx), *_check_019(idx), *_check_020(idx), *d022)
             if not _is_waived_or_decided(
-                d,
-                st,
-                ir.justifications,
-                justifications,
-                ontology_waivers,
+                d, st, ir.justifications, justifications, ontology_waivers,
                 active_modeling_decisions,
             )
         ),

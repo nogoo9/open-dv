@@ -4074,7 +4074,7 @@ async def test_ship_vault_synthesis_retries_once_on_invalid_structured_json(tmp_
             return ModelingTurnResult(
                 agent_id=request.agent_id,
                 provider="agy",
-                model_id="gemini-3.8-flash-high",
+                model_id="Gemini 4 Hydrogen (High)",
                 structured_output=item,
                 turns_used=1,
                 total_tokens=100,

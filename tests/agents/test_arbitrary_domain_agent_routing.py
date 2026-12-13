@@ -59,7 +59,7 @@ def _make_agy_fake_stream(
 async def test_agy_glossary_bootstrapper_fast_model_routing_and_precedence(
     tmp_path: Path,
 ) -> None:
-    """glossary-bootstrapper routes to gemini-3.8-flash-low by default and honors overrides."""
+    """glossary-bootstrapper routes to Gemini 4 Hydrogen (Low) by default and honors overrides."""
     fake_bin = tmp_path / "agy.exe"
     fake_bin.write_text("stub", encoding="utf-8")
 
@@ -116,17 +116,17 @@ async def test_agy_glossary_bootstrapper_fast_model_routing_and_precedence(
         assert start_ev.payload["model_id"] == res.model_id
         return res.model_id, cmds[0]
 
-    # 1. Default routing: glossary-bootstrapper & grounding-reranker -> gemini-3.8-flash-low
+    # 1. Default routing: glossary-bootstrapper & grounding-reranker -> Gemini 4 Hydrogen (Low)
     boot_model, boot_cmd = await _run(agent_id="glossary-bootstrapper")
-    assert boot_model == "gemini-3.8-flash-low"
-    assert boot_cmd[boot_cmd.index("--model") + 1] == "gemini-3.8-flash-low"
+    assert boot_model == "Gemini 4 Hydrogen (Low)"
+    assert boot_cmd[boot_cmd.index("--model") + 1] == "Gemini 4 Hydrogen (Low)"
 
     rerank_model, _ = await _run(agent_id="grounding-reranker")
-    assert rerank_model == "gemini-3.8-flash-low"
+    assert rerank_model == "Gemini 4 Hydrogen (Low)"
 
-    # Standard packs stay on gemini-3.8-flash-high
+    # Standard packs stay on Gemini 4 Carbon (Medium)
     mate_model, _ = await _run(agent_id="ontology-first-mate")
-    assert mate_model == "gemini-3.8-flash-high"
+    assert mate_model == "Gemini 4 Carbon (Medium)"
 
     # 2. OPENDV_AGY_FAST_MODEL env override wins over default
     env_model, _ = await _run(

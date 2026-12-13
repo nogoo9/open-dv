@@ -77,7 +77,12 @@ export function CompileExportPage() {
 	useEffect(() => {
 		if (!pid) return;
 		const ac = new AbortController();
-		if (proj?.active_vault_ir_rev_id && !vaultIr) {
+		if (!proj?.active_vault_ir_rev_id) {
+			void api
+				.getProject(pid, ac.signal)
+				.then((p) => !ac.signal.aborted && setProj(p))
+				.catch(() => undefined);
+		} else if (!vaultIr) {
 			void api
 				.getVaultIr(pid, ac.signal)
 				.then((ir) => !ac.signal.aborted && setIr(ir))
@@ -87,7 +92,15 @@ export function CompileExportPage() {
 			(err) => !ac.signal.aborted && setErr(parseProblemDetails(err)),
 		);
 		return () => ac.abort();
-	}, [pid, proj?.active_vault_ir_rev_id, vaultIr, setIr, refresh, setErr]);
+	}, [
+		pid,
+		proj?.active_vault_ir_rev_id,
+		vaultIr,
+		setIr,
+		setProj,
+		refresh,
+		setErr,
+	]);
 
 	const gate = deriveGate();
 	const staleOnt = Boolean(

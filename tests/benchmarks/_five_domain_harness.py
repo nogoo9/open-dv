@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import os
 import time
-from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures import Future, ProcessPoolExecutor
 from pathlib import Path
 from typing import Any
 
@@ -198,13 +198,12 @@ def evaluate_single_domain(
     """Execute Phases 1-3 + all 6 Issue #279 gates end-to-end on one domain fixture."""
     t0 = time.perf_counter()
     bundle = build_domain_vault_bundle(fix)
-    with ProcessPoolExecutor(max_workers=5) as ex:
-        f_gold = ex.submit(_worker_gold, bundle)
+    with ProcessPoolExecutor(max_workers=4) as ex:
         f_gates = ex.submit(_worker_gates, (fix, bundle))
         f_mr1 = ex.submit(_worker_mr1, bundle)
         f_mr2 = ex.submit(_worker_mr2, bundle)
         f_mr3 = ex.submit(_worker_mr3, bundle)
-        gold_rep = f_gold.result()
+        gold_rep = _worker_gold(bundle)
         gates = f_gates.result()
         mr_verdicts = (f_mr1.result(), f_mr2.result(), f_mr3.result())
     return _finalize_scorecard(
@@ -225,33 +224,68 @@ def run_five_domain_evaluation_matrix(
 ) -> FiveDomainMatrixReport:
     """Materialize all 5 domain fixtures offline and execute all 6 gates across worker pool."""
     t0 = time.perf_counter()
-    corpus = generate_five_domain_benchmark_corpus(Path(output_dir))
-    ordered_fixes = [corpus[dom_id] for dom_id in BENCHMARK_DOMAIN_IDS]
-    workers = min(16, max(10, os.cpu_count() or 12))
+    workers = (
+        min(9, os.cpu_count() or 8)
+        if os.name == "nt"
+        else min(16, max(10, os.cpu_count() or 12))
+    )
     with ProcessPoolExecutor(max_workers=workers) as ex:
-        bundles = list(ex.map(build_domain_vault_bundle, ordered_fixes))
-        # Submit heaviest single-process Gold prover jobs first so long tails start immediately.
-        gold_futs = [ex.submit(_worker_gold, b) for b in bundles]
-        mr1_futs = [ex.submit(_worker_mr1, b) for b in bundles]
-        mr2_futs = [ex.submit(_worker_mr2, b) for b in bundles]
-        mr3_futs = [ex.submit(_worker_mr3, b) for b in bundles]
-        gates_futs = [
-            ex.submit(_worker_gates, (fx, b)) for fx, b in zip(ordered_fixes, bundles, strict=True)
-        ]
+        corpus = generate_five_domain_benchmark_corpus(Path(output_dir))
+        ordered_fixes = [corpus[dom_id] for dom_id in BENCHMARK_DOMAIN_IDS]
+        am_fix = corpus["asset_management_fibo"]
+        # Kick off multi-format AM profiling in worker #1 while main process builds the 4 fast
+        # tabular/DDIC bundles immediately without child-spawn latency, streaming Gold + MR-1 jobs.
+        am_build_fut = ex.submit(build_domain_vault_bundle, am_fix)
+
+        bundles_by_id: dict[str, DomainVaultBundle] = {}
+        gold_futs: dict[str, Future[IRProverReport]] = {}
+        mr1_futs: dict[str, Future[bool]] = {}
+        gates_futs: dict[str, Future[dict[str, Any]]] = {}
+        mr3_futs: dict[str, Future[bool]] = {}
+        mr2_futs: dict[str, Future[bool]] = {}
+
+        fast_order = (
+            "legacy_erp_sap_ddic",
+            "telecom_saas_tmf",
+            "manufacturing_isa95_gs1",
+            "healthcare_fhir_omop",
+        )
+        for dom_id in fast_order:
+            b = build_domain_vault_bundle(corpus[dom_id])
+            bundles_by_id[dom_id] = b
+            gold_futs[dom_id] = ex.submit(_worker_gold, b)
+            mr1_futs[dom_id] = ex.submit(_worker_mr1, b)
+
+        am_bundle = am_build_fut.result()
+        bundles_by_id["asset_management_fibo"] = am_bundle
+        mr1_futs["asset_management_fibo"] = ex.submit(_worker_mr1, am_bundle)
+
+        lpt_order = ("legacy_erp_sap_ddic", "asset_management_fibo", *fast_order[1:])
+        for dom_id in lpt_order:
+            gates_futs[dom_id] = ex.submit(
+                _worker_gates, (corpus[dom_id], bundles_by_id[dom_id])
+            )
+        for dom_id in lpt_order:
+            mr3_futs[dom_id] = ex.submit(_worker_mr3, bundles_by_id[dom_id])
+        for dom_id in lpt_order:
+            mr2_futs[dom_id] = ex.submit(_worker_mr2, bundles_by_id[dom_id])
+
+        # Execute heavy AM Gold real-row proving directly in the already-warmed main process.
+        am_gold_rep = _worker_gold(am_bundle)
+
         scorecards: list[DomainEvaluationScorecard] = []
-        for fx, b, fg, ft, f1, f2, f3 in zip(
-            ordered_fixes,
-            bundles,
-            gold_futs,
-            gates_futs,
-            mr1_futs,
-            mr2_futs,
-            mr3_futs,
-            strict=True,
-        ):
-            gold_rep = fg.result()
-            gates = ft.result()
-            mr_verdicts = (f1.result(), f2.result(), f3.result())
+        for fx in ordered_fixes:
+            dom_id = fx.domain_id
+            b = bundles_by_id[dom_id]
+            gold_rep = (
+                am_gold_rep if dom_id == "asset_management_fibo" else gold_futs[dom_id].result()
+            )
+            gates = gates_futs[dom_id].result()
+            mr_verdicts = (
+                mr1_futs[dom_id].result(),
+                mr2_futs[dom_id].result(),
+                mr3_futs[dom_id].result(),
+            )
             scorecards.append(
                 _finalize_scorecard(
                     fx,

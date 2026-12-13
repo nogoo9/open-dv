@@ -13,6 +13,7 @@ from opendv.models.ontology import GraphAOntology
 from opendv.models.project import EvolutionLockSpec
 from opendv.models.sources import ColumnProfile, SourceProfile, TableProfile
 from opendv.models.vault_ir import (
+    DraftBridgeSpec,
     DraftField,
     DraftHubSpec,
     DraftLinkSpec,
@@ -444,12 +445,43 @@ def apply_alg_a2_ref_demotion(
         else:
             updated_triage.append(entry)
 
+    retained_lnk_names = {lnk.link_name for lnk in retained_links}
+    retained_sat_names = {s.sat_name for s in retained_sats}
+    retained_pits = [
+        p.model_copy(
+            update={
+                "target_satellites": [
+                    sn for sn in p.target_satellites if sn in retained_sat_names
+                ]
+            }
+        )
+        for p in draft.pits
+        if p.root_entity not in demoted and p.root_entity not in link_remap
+    ]
+    retained_bridges: list[DraftBridgeSpec] = []
+    for brg in draft.bridges:
+        if brg.root_hub in demoted:
+            continue
+        if brg.recursive_hal_link is not None:
+            if brg.recursive_hal_link in retained_lnk_names:
+                retained_bridges.append(brg)
+            continue
+        kept_hops = []
+        for hop in brg.hops:
+            if hop.link_name not in retained_lnk_names:
+                break
+            kept_hops.append(hop)
+        if kept_hops:
+            retained_bridges.append(brg.model_copy(update={"hops": kept_hops}))
+
     return (
         draft.model_copy(
             update={
                 "hubs": retained_hubs,
                 "links": retained_links,
                 "satellites": retained_sats,
+                "pits": retained_pits,
+                "bridges": retained_bridges,
                 "column_triage": updated_triage,
             }
         ),

@@ -40,6 +40,7 @@ from opendv.models.vault_ir_certified import (
     IRField,
     MartViewSpec,
     RefTableSpec,
+    SourceBindingSpec,
 )
 from opendv.service.workflows._visibility_scorecard import _V1_V5_RULE_CATALOG
 from opendv.verifier import VerifierContext, promote_draft_to_certified, run_v1_to_v6_gates
@@ -1982,6 +1983,174 @@ def test_dv_str_023_temporal_role_bitemporal_esat_and_human_user_excluded_column
     assert d_excl_hub[0].entity_name == "hub_customer"
 
 
+def test_steward_excluded_key_only_hub_resolves_dv_str_013_vs_023() -> None:
+    """Key-only Hub whose remaining column is Steward-excluded clears DV-STR-013 and DV-STR-023."""
+    tid = "am_db:institutional_filers"
+    profiles = [
+        SourceProfile(
+            source_id="am_db",
+            schema_fingerprint="fp-am",
+            table_count=1,
+            tables=[
+                TableProfile(
+                    table_id=tid,
+                    table_name="institutional_filers",
+                    row_count_est=50,
+                    columns=[
+                        _col("filer_cik", is_pk=True),
+                        _col("filer_name"),
+                    ],
+                )
+            ],
+        )
+    ]
+    ontology = GraphAOntology(
+        ontology_version="1.0.0",
+        domain_namespace="asset_management",
+        concepts=[
+            CanonicalBusinessConcept(
+                concept_uri="urn:am:InstitutionalFiler",
+                concept_name="InstitutionalFiler",
+                description="SEC 13F institutional investment manager.",
+                key_authority_tier="TIER_2_ENTERPRISE_SOR",
+                bkcc_default="SEC_CIK",
+                attributes=[_attr("filer_cik", is_bk=True)],
+                table_bindings=[
+                    ConceptTableBinding(
+                        source_id="am_db",
+                        table_id=tid,
+                        col_name="filer_cik",
+                        attribute_name="filer_cik",
+                    )
+                ],
+            )
+        ],
+        column_exclusions=[
+            ColumnExclusionSpec(
+                source_id="am_db",
+                table_id=tid,
+                col_name="filer_name",
+                category="user_excluded",
+                rationale="Steward excluded filer_name from the initial Vault release.",
+                confirmed_by="human",
+            )
+        ],
+    )
+    cert = promote_draft_to_certified(
+        DraftVaultIR(
+            project_id="proj-key-only",
+            ontology_version="1.0.0",
+            wave_number=1,
+            hubs=[
+                DraftHubSpec(
+                    hub_name="hub_institutionalfiler",
+                    concept_uri="urn:am:InstitutionalFiler",
+                    key_tier="TIER_2_ENTERPRISE_SOR",
+                    business_keys=[
+                        BusinessKeyPart(
+                            source_id="am_db",
+                            table_id=tid,
+                            col_name="filer_cik",
+                            key_tier="TIER_2_ENTERPRISE_SOR",
+                            bkcc_value="SEC_CIK",
+                        )
+                    ],
+                    source_bindings=[
+                        DraftSourceBinding(
+                            source_id="am_db",
+                            table_id=tid,
+                            col_mappings={"filer_cik": "filer_cik"},
+                        )
+                    ],
+                )
+            ],
+            column_triage=[
+                ColumnTriageEntry(
+                    table_id=tid,
+                    col_name="filer_cik",
+                    disposition="MODELED",
+                    target_ref="hub_institutionalfiler",
+                ),
+                ColumnTriageEntry(
+                    table_id=tid,
+                    col_name="filer_name",
+                    disposition="OMITTED_INTENTIONALLY",
+                    rationale="Excluded by Steward in GraphAOntology column_exclusions.",
+                ),
+            ],
+        )
+    )
+
+    diags_clean = verify_v1_structure(cert, profiles=profiles, ontology=ontology)
+    assert not [d for d in diags_clean if d.rule_id in ("DV-STR-013", "DV-STR-023")]
+    assert diags_clean == []
+
+    # Preserves DV-STR-013 when ontology is None
+    diags_no_ont = verify_v1_structure(cert, profiles=profiles, ontology=None)
+    assert [d.rule_id for d in diags_no_ont if d.rule_id == "DV-STR-013"] == ["DV-STR-013"]
+
+    # Preserves DV-STR-013 when a non-excluded descriptive column is left unattached
+    profiles_with_extra = [
+        profiles[0].model_copy(
+            update={
+                "tables": [
+                    profiles[0].tables[0].model_copy(
+                        update={
+                            "columns": [
+                                *profiles[0].tables[0].columns,
+                                _col("filer_city"),
+                            ]
+                        }
+                    )
+                ]
+            }
+        )
+    ]
+    cert_with_extra = cert.model_copy(
+        update={
+            "column_triage": [
+                *cert.column_triage,
+                ColumnTriageEntry(
+                    table_id=tid,
+                    col_name="filer_city",
+                    disposition="OMITTED_INTENTIONALLY",
+                    rationale="Omitted without Steward exclusion in GraphAOntology.",
+                ),
+            ]
+        }
+    )
+    diags_unexcluded = verify_v1_structure(
+        cert_with_extra, profiles=profiles_with_extra, ontology=ontology
+    )
+    assert any(
+        d.rule_id == "DV-STR-013" and d.entity_name == "hub_institutionalfiler"
+        for d in diags_unexcluded
+    )
+
+    # Preserves DV-STR-013 when a non-deferred OntologyRelationship touches the Hub's concept
+    ont_with_rel = ontology.model_copy(
+        update={
+            "relationships": [
+                OntologyRelationship(
+                    relationship_uri="urn:am:rel:filer_parent",
+                    relationship_name="filer_parent",
+                    source_concept_uri="urn:am:InstitutionalFiler",
+                    target_concept_uri="urn:am:InstitutionalFiler",
+                    cardinality="MANY_TO_ONE",
+                    target_link="lnk_filer_parent",
+                    grain_semantics="Parent filer hierarchy.",
+                    description="Parent filer relationship.",
+                )
+            ]
+        }
+    )
+    diags_with_rel = verify_v1_structure(cert, profiles=profiles, ontology=ont_with_rel)
+    assert any(
+        d.rule_id == "DV-STR-013" and d.entity_name == "hub_institutionalfiler"
+        for d in diags_with_rel
+    )
+
+
 def test_v1b_rules_registered_in_scorecard_and_antipattern_catalog() -> None:
     """DV-STR-018..023 are registered under Gate V1 in _V1_V5_RULE_CATALOG and skill catalog."""
     v1_catalog_ids = {rid for gate, rid, _ in _V1_V5_RULE_CATALOG if gate == "V1"}
@@ -2005,3 +2174,363 @@ def test_v1b_rules_registered_in_scorecard_and_antipattern_catalog() -> None:
         assert any(_row_matches_rule(cell0, rid) for cell0 in col0_cells), (
             f"{rid} missing from antipattern-catalog.md"
         )
+
+
+def test_v1b_rel_cands_sibling_shared_target_link_and_enum_realized_by_hub() -> None:
+    """Regression: v1b_rel_cands handles sibling/multi-FK links; _check_020 skips Hub enums."""
+    ontology, profiles, certified = _build_bijective_alignment_fixture()
+
+    # 1a-1. Sibling grounded-projection + coordinator relationships sharing one canonical Link
+    rel_proj_ord = OntologyRelationship(
+        relationship_uri="urn:enterprise:rel:src_orders_customer_code",
+        relationship_name="orders_customer_code",
+        source_concept_uri="urn:enterprise:Order",
+        target_concept_uri="urn:enterprise:Customer",
+        cardinality="MANY_TO_ONE",
+        target_link="lnk_orders",
+        grain_semantics="Grounded projection FK on orders.",
+        description="Grounded projection relationship.",
+        source_table_id="erp:orders",
+        source_anchor_col_names=["order_number"],
+        source_col_names=["customer_code"],
+        target_col_names=["customer_code"],
+    )
+    # 1a-2. Multi-FK Orders: both Customer & Employee FKs got target_link='lnk_orders'
+    rel_emp_proj = OntologyRelationship(
+        relationship_uri="urn:enterprise:rel:src_orders_employee_code",
+        relationship_name="orders_employee_code",
+        source_concept_uri="urn:enterprise:Order",
+        target_concept_uri="urn:enterprise:Employee",
+        cardinality="MANY_TO_ONE",
+        target_link="lnk_orders",
+        grain_semantics="Order handled by employee.",
+        description="Orders employee FK sharing target_link.",
+        source_table_id="erp:orders",
+        source_anchor_col_names=["order_number"],
+        source_col_names=["employee_code"],
+        target_col_names=["employee_code"],
+    )
+    lnk_ord_emp = next(k for k in certified.links if k.link_name == "lnk_order_customer").model_copy(
+        update={
+            "link_name": "lnk_order_employee",
+            "relationship_uri": "urn:enterprise:rel:order_employee_coord",
+            "participants": [
+                LinkParticipantSpec(
+                    hub_name="hub_order",
+                    role_name="order",
+                    fk_col_name="hk_order",
+                    source_col_names=["order_number"],
+                ),
+                LinkParticipantSpec(
+                    hub_name="hub_employee",
+                    role_name="employee",
+                    fk_col_name="hk_employee",
+                    source_col_names=["employee_code"],
+                ),
+            ],
+        }
+    )
+    ont_multi = ontology.model_copy(
+        update={"relationships": [*ontology.relationships, rel_proj_ord, rel_emp_proj]}
+    )
+    ir_multi = certified.model_copy(update={"links": [*certified.links, lnk_ord_emp]})
+    diags_ok = verify_v1_structure(ir_multi, profiles=profiles, ontology=ont_multi)
+    assert not [d for d in diags_ok if d.rule_id == "DV-STR-019"], diags_ok
+
+    # Genuinely dropped Order -> Employee still fires DV-STR-019 even with target_link='lnk_orders'
+    ir_dropped_emp = certified.model_copy(
+        update={
+            "links": [
+                k.model_copy(update={"link_name": "lnk_orders"})
+                if k.link_name == "lnk_order_customer"
+                else k
+                for k in certified.links
+            ],
+            "satellites": [
+                s.model_copy(update={"parent_name": "lnk_orders"})
+                if s.parent_name == "lnk_order_customer"
+                else s
+                for s in certified.satellites
+            ],
+        }
+    )
+    diags_drop = [
+        d
+        for d in verify_v1_structure(ir_dropped_emp, profiles=profiles, ontology=ont_multi)
+        if d.rule_id == "DV-STR-019"
+    ]
+    assert len(diags_drop) == 1
+    assert diags_drop[0].concept_uri == "urn:enterprise:rel:src_orders_employee_code"
+
+    # 1b. Enumeration realized by a first-class non-planned Hub (no ref_employee) skips DV-STR-020
+    enum_emp = OntologyEnumeration(
+        enum_uri="urn:enterprise:enum:Employee",
+        enumeration_name="Employee",
+        target_reference_table="ref_employee",
+        codes={"E1": "Alice"},
+        description="Employee lookup retained as Hub.",
+        source_table_bindings=[
+            ConceptTableBinding(source_id="hr", table_id="hr:employees", col_name="employee_code")
+        ],
+    )
+    ont_hub_enum = ontology.model_copy(update={"enumerations": [*ontology.enumerations, enum_emp]})
+    diags_enum = [
+        d
+        for d in verify_v1_structure(certified, profiles=profiles, ontology=ont_hub_enum)
+        if d.rule_id == "DV-STR-020"
+    ]
+    assert not diags_enum, diags_enum
+
+    # Unrelated SegmentCode without ref_segment_code STILL triggers DV-STR-020
+    ir_no_ref = certified.model_copy(update={"reference_tables": []})
+    diags_seg = [
+        d
+        for d in verify_v1_structure(ir_no_ref, profiles=profiles, ontology=ont_hub_enum)
+        if d.rule_id == "DV-STR-020"
+    ]
+    assert [d.concept_uri for d in diags_seg] == ["urn:enterprise:enum:SegmentCode"]
+
+
+def test_v1b_associative_link_concept_bridge_exclusion_and_nary_same_table_link() -> None:
+    """Associative composite-BK Link concepts, excluded 2-col bridges, and same-table N-ary Links pass V1b."""
+    ontology, profiles, certified = _build_bijective_alignment_fixture()
+
+    # 1. Associative composite-BK concept (OrderDetail) realized as an N>=2 Hub Link passes DV-STR-018
+    od_tid = "erp:order_details"
+    od_prof = SourceProfile(
+        source_id="erp2",
+        schema_fingerprint="fp-erp2",
+        table_count=2,
+        tables=[
+            TableProfile(
+                table_id=od_tid,
+                table_name="order_details",
+                row_count_est=100,
+                columns=[
+                    _col("order_number", is_pk=True),
+                    _col("employee_code", is_pk=True),
+                ],
+            ),
+            TableProfile(
+                table_id="erp2:emp_cust_bridge",
+                table_name="emp_cust_bridge",
+                row_count_est=0,
+                columns=[_col("employee_code", is_pk=True), _col("customer_code", is_pk=True)],
+            ),
+        ],
+    )
+    od_concept = CanonicalBusinessConcept(
+        concept_uri="urn:enterprise:OrderDetail",
+        concept_name="OrderDetail",
+        description="Associative line item realized by Link.",
+        key_authority_tier="TIER_2_ENTERPRISE_SOR",
+        attributes=[_attr("order_number", is_bk=True), _attr("employee_code", is_bk=True)],
+        table_bindings=[
+            ConceptTableBinding(
+                source_id="erp2", table_id=od_tid, col_name="order_number", attribute_name="order_number"
+            ),
+            ConceptTableBinding(
+                source_id="erp2", table_id=od_tid, col_name="employee_code", attribute_name="employee_code"
+            ),
+        ],
+    )
+    bridge_rel = OntologyRelationship(
+        relationship_uri="urn:enterprise:rel:emp_cust_bridge",
+        relationship_name="emp_cust_bridge",
+        source_concept_uri="urn:enterprise:Employee",
+        target_concept_uri="urn:enterprise:Customer",
+        cardinality="MANY_TO_MANY",
+        target_link="lnk_emp_has_cust",
+        source_table_id=None,
+        grain_semantics="Excluded empty bridge with source_table_id=None.",
+        description="Coordinator M:N relationship backed only by excluded 2-col bridge.",
+    )
+    same_tbl_rel = OntologyRelationship(
+        relationship_uri="urn:enterprise:rel:order_handled_by_emp",
+        relationship_name="order_handled_by_emp",
+        source_concept_uri="urn:enterprise:Order",
+        target_concept_uri="urn:enterprise:Employee",
+        cardinality="MANY_TO_ONE",
+        target_link="lnk_order_emp",
+        source_table_id="erp:orders",
+        grain_semantics="Consolidated on Orders header N-ary link.",
+        description="Consolidated with order_customer on erp:orders.",
+    )
+    ont_ext = ontology.model_copy(
+        update={
+            "concepts": [*ontology.concepts, od_concept],
+            "relationships": [*ontology.relationships, bridge_rel, same_tbl_rel],
+            "column_exclusions": [
+                *ontology.column_exclusions,
+                ColumnExclusionSpec(
+                    source_id="erp2",
+                    table_id="erp2:emp_cust_bridge",
+                    col_name="customer_code",
+                    category="user_excluded",
+                    rationale="Steward excluded empty bridge FK column.",
+                    confirmed_by="human",
+                ),
+            ],
+        }
+    )
+    lnk_od = next(k for k in certified.links if k.link_name == "lnk_order_customer").model_copy(
+        update={
+            "link_name": "lnk_order_details",
+            "relationship_uri": None,
+            "participants": [
+                LinkParticipantSpec(
+                    hub_name="hub_order",
+                    role_name="order",
+                    fk_col_name="hk_order",
+                    source_col_names=["order_number"],
+                ),
+                LinkParticipantSpec(
+                    hub_name="hub_employee",
+                    role_name="employee",
+                    fk_col_name="hk_employee",
+                    source_col_names=["employee_code"],
+                ),
+            ],
+            "source_bindings": [
+                SourceBindingSpec(
+                    source_id="erp2",
+                    table_id=od_tid,
+                    col_mappings={"hk_order": "order_number", "hk_employee": "employee_code"},
+                )
+            ],
+        }
+    )
+    nary_ord = next(k for k in certified.links if k.link_name == "lnk_order_customer").model_copy(
+        update={
+            "participants": [
+                *next(k for k in certified.links if k.link_name == "lnk_order_customer").participants,
+                LinkParticipantSpec(
+                    hub_name="hub_employee",
+                    role_name="employee",
+                    fk_col_name="hk_employee",
+                    source_col_names=["customer_code"],
+                ),
+            ]
+        }
+    )
+    ir_ext = certified.model_copy(
+        update={
+            "links": [
+                nary_ord if k.link_name == "lnk_order_customer" else k for k in [*certified.links, lnk_od]
+            ]
+        }
+    )
+    diags = verify_v1_structure(ir_ext, profiles=[*profiles, od_prof], ontology=ont_ext)
+    assert not [d for d in diags if d.rule_id in ("DV-STR-018", "DV-STR-019")], diags
+
+
+def test_dv_str_018_exempts_concept_severed_by_steward_column_exclusions() -> None:
+    """DV-STR-018 exempts a concept whose sole bridge was severed by human user_excluded columns."""
+    ontology, profiles, certified = _build_bijective_alignment_fixture()
+    demo_tid = "erp2:customer_demographics"
+    bridge_tid = "erp2:customer_demo_bridge"
+    demo_prof = SourceProfile(
+        source_id="erp2",
+        schema_fingerprint="fp-erp2-demo",
+        table_count=2,
+        tables=[
+            TableProfile(
+                table_id=demo_tid,
+                table_name="customer_demographics",
+                row_count_est=0,
+                columns=[_col("demo_type_id", is_pk=True), _col("demo_desc", nullable=True)],
+            ),
+            TableProfile(
+                table_id=bridge_tid,
+                table_name="customer_demo_bridge",
+                row_count_est=0,
+                columns=[_col("customer_code"), _col("demo_type_id")],
+            ),
+        ],
+    )
+    demo_concept = CanonicalBusinessConcept(
+        concept_uri="urn:enterprise:CustomerDemographic",
+        concept_name="CustomerDemographic",
+        description="Demographic classification severed by bridge exclusion.",
+        key_authority_tier="TIER_3_LOCAL_SCOPED",
+        attributes=[_attr("demo_type_id", is_bk=True), _attr("demo_desc")],
+        table_bindings=[
+            ConceptTableBinding(
+                source_id="erp2",
+                table_id=demo_tid,
+                col_name="demo_type_id",
+                attribute_name="demo_type_id",
+            ),
+            ConceptTableBinding(
+                source_id="erp2",
+                table_id=demo_tid,
+                col_name="demo_desc",
+                attribute_name="demo_desc",
+            ),
+        ],
+    )
+    demo_rel = OntologyRelationship(
+        relationship_uri="urn:enterprise:rel:customer_has_demo",
+        relationship_name="has_demographic",
+        source_concept_uri="urn:enterprise:Customer",
+        target_concept_uri="urn:enterprise:CustomerDemographic",
+        cardinality="MANY_TO_MANY",
+        target_link="lnk_customer_demo",
+        source_table_id=bridge_tid,
+        source_col_names=["customer_code"],
+        target_col_names=["demo_type_id"],
+        grain_semantics="Customer to demographic bridge.",
+        description="Customer demographic bridge.",
+    )
+    ont_severed = ontology.model_copy(
+        update={
+            "concepts": [*ontology.concepts, demo_concept],
+            "relationships": [*ontology.relationships, demo_rel],
+            "column_exclusions": [
+                *ontology.column_exclusions,
+                ColumnExclusionSpec(
+                    source_id="erp2",
+                    table_id=bridge_tid,
+                    col_name="demo_type_id",
+                    category="user_excluded",
+                    rationale="Steward excluded empty bridge FK column.",
+                    confirmed_by="human",
+                ),
+            ],
+        }
+    )
+
+    # Without OMITTED_INTENTIONALLY triage on demo_tid columns, DV-STR-018 still fires
+    d_untriaged = [
+        d
+        for d in verify_v1_structure(
+            certified, profiles=[*profiles, demo_prof], ontology=ont_severed
+        )
+        if d.rule_id == "DV-STR-018"
+    ]
+    assert len(d_untriaged) == 1 and d_untriaged[0].entity_name == "CustomerDemographic"
+
+    # With explicit OMITTED_INTENTIONALLY triage, DV-STR-018 and DV-STR-019 both pass cleanly
+    ir_triaged = certified.model_copy(
+        update={
+            "column_triage": [
+                *certified.column_triage,
+                ColumnTriageEntry(
+                    table_id=demo_tid,
+                    col_name="demo_type_id",
+                    disposition="OMITTED_INTENTIONALLY",
+                    rationale="Severed 0-row table after bridge FK exclusion prevents Hub silo.",
+                ),
+                ColumnTriageEntry(
+                    table_id=demo_tid,
+                    col_name="demo_desc",
+                    disposition="OMITTED_INTENTIONALLY",
+                    rationale="Severed 0-row table after bridge FK exclusion prevents Hub silo.",
+                ),
+            ]
+        }
+    )
+    diags_ok = verify_v1_structure(
+        ir_triaged, profiles=[*profiles, demo_prof], ontology=ont_severed
+    )
+    assert not [d for d in diags_ok if d.rule_id in ("DV-STR-018", "DV-STR-019")], diags_ok

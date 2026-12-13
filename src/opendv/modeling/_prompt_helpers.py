@@ -190,11 +190,18 @@ def _clean_desc(text: str | None, limit: int) -> str:
     return strip_pii_spans(text).strip()[:limit].rstrip() if text else ""
 
 
+def _tr(a: m.ConceptAttribute) -> str | None:
+    t = a.temporal_role
+    return t if t is not None and str(t) != "regular" else None
+
+
 def _proj_attr(a: m.ConceptAttribute, *, compact: bool) -> dict[str, Any]:
     out: dict[str, Any] = {
         "name": a.name, "logical_type": _j(a.logical_type), "is_business_key": a.is_business_key,
         "is_pii": a.is_pii, "pii_category": a.pii_category, "enum_uri": a.enum_uri,
     }
+    if t := _tr(a):
+        out["temporal_role"] = t
     if not compact:
         out["description"] = _clean_desc(a.description, 100)
         out["synonyms"] = list(a.synonyms[:3])
@@ -236,7 +243,7 @@ def _proj_concept(
         },
         "attributes": [
             _proj_attr(a, compact=compact) for a in c.attributes
-            if a.is_business_key or a.is_pii or a.enum_uri is not None
+            if a.is_business_key or a.is_pii or a.enum_uri is not None or _tr(a)
             or a.description or a.synonyms
         ],
     }
@@ -256,8 +263,8 @@ def _compact_ont(
 ) -> dict[str, Any]:
     if ont is None:
         return {"concepts": [], "relationships": [], "enumerations": []}
+    aids = set(active_table_ids or ())
     if active_table_ids is not None:
-        aids = set(active_table_ids)
         bu = {
             c.concept_uri
             for c in ont.concepts
@@ -276,6 +283,11 @@ def _compact_ont(
         if compact
         else _select_budgeted_attr_descriptions(concepts, budget_tokens=max_attr_desc_tokens)
     )
+    excl = [
+        f"{e.table_id}.{e.col_name}" for e in ont.column_exclusions
+        if e.category == "user_excluded" and e.confirmed_by == "human"
+        and (active_table_ids is None or e.table_id in aids)
+    ]
     return {
         "ontology_version": ont.ontology_version,
         "concepts": [_proj_concept(c, compact=compact, attr_descriptions=dmap[i])
@@ -286,6 +298,7 @@ def _compact_ont(
              "codes": dict(list(e.codes.items())[:codes])}
             for e in ont.enumerations
         ],
+        **({"user_excluded_columns": excl} if excl else {}),
     }
 
 

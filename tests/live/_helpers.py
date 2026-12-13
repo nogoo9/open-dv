@@ -18,9 +18,10 @@ from opendv.models.policy import STEP4_DEFAULT_BUDGET
 from opendv.models.project import ProjectSettingsPatchReq
 from opendv.models.project_spi import ArtifactKind
 from opendv.models.sources import DocumentMap, SourceProfile
-from opendv.models.wire_dtos_discovery import ProjectInitReq, SourceAttachReq
+from opendv.models.wire_dtos_discovery import GlossaryApproveReq, ProjectInitReq, SourceAttachReq
 from opendv.models.wire_dtos_visibility import OntologyAccountabilityPreviewReq
 from opendv.service import OpenDVService, ParsingService
+from opendv.service._glossary_store import get_staged_glossary_draft
 from opendv.service.mcp_broker import JobMcpBroker
 from opendv.service.workflows._ontology_knowledge_ctx import (
     KnowledgeSourceQueryAdapter,
@@ -142,6 +143,7 @@ def collect_staged_commit_ops(
     project_id: str,
     *,
     include_tentative: bool = False,
+    include_quarantined: bool = False,
 ) -> tuple[list[Any], list[str]]:
     """Collect, order, and deduplicate live-run staged_candidate delta_ops for Step 5 commit."""
     bundle = svc.get_ontology_bundle(project_id)
@@ -166,7 +168,9 @@ def collect_staged_commit_ops(
         if op.op_type == "AddConcept"
     }
     existing_uris = {c.concept_uri for c in bundle.ontology.concepts}
-    rejected_b2_uris = b2_concept_uris - grounded_uris - existing_uris
+    rejected_b2_uris: set[str] = (
+        set() if include_quarantined else (b2_concept_uris - grounded_uris - existing_uris)
+    )
     op_order = {
         "AddConcept": 0,
         "AddEnumeration": 1,
@@ -179,17 +183,20 @@ def collect_staged_commit_ops(
         "AddRelationship": 8,
         "SetConceptGovernanceTags": 9,
     }
-    accepted_candidates = [
-        sc
-        for sc in active
-        if not (
-            sc.grounding_path == "PATH_B2"
-            and any(
-                op.op_type == "AddConcept" and op.concept_uri in rejected_b2_uris
-                for op in sc.staged_ops
+    accepted_candidates = sorted(
+        [
+            sc
+            for sc in active
+            if not (
+                sc.grounding_path == "PATH_B2"
+                and any(
+                    op.op_type == "AddConcept" and op.concept_uri in rejected_b2_uris
+                    for op in sc.staged_ops
+                )
             )
-        )
-    ]
+        ],
+        key=lambda sc: (1 if sc.grounding_path == "PATH_B2" else 0),
+    )
 
     def _refs_rejected(op: Any) -> bool:
         if op.op_type == "AddRelationship":
@@ -203,20 +210,59 @@ def collect_staged_commit_ops(
     raw_ops = [op for sc in accepted_candidates for op in sc.staged_ops if not _refs_rejected(op)]
     raw_ops.sort(key=lambda o: op_order.get(o.op_type, 10))
     commit_ops: list[Any] = []
-    seen_c: set[str] = set()
+    seen_c: set[str] = set(existing_uris)
+    owned_bks: dict[tuple[str, str], str] = {}
+    if include_quarantined:
+        for c in bundle.ontology.concepts:
+            c_bks = {a.name for a in c.attributes if a.is_business_key}
+            for tb in c.table_bindings:
+                if tb.table_id and (
+                    not c_bks or tb.attribute_name in c_bks or tb.col_name in c_bks
+                ):
+                    owned_bks.setdefault((tb.table_id, tb.col_name.casefold()), c.concept_uri)
+    alias_uri: dict[str, str] = {}
     seen_r: set[str] = set()
     seen_e: set[str] = set()
     seen_b: set[tuple[str, str, str]] = set()
     seen_a: set[tuple[str, str]] = set()
     for op in raw_ops:
         if op.op_type == "AddConcept":
-            if op.concept_uri in seen_c:
+            if op.concept_uri in seen_c or op.concept_uri in alias_uri:
                 continue
+            if include_quarantined:
+                op_bks = {a.name for a in op.attributes if a.is_business_key}
+                bk_pairs = {
+                    (b.table_id, b.col_name.casefold())
+                    for b in op.table_bindings
+                    if b.table_id
+                    and (not op_bks or b.attribute_name in op_bks or b.col_name in op_bks)
+                }
+                if bk_pairs and bk_pairs.issubset(owned_bks.keys()):
+                    alias_uri[op.concept_uri] = owned_bks[sorted(bk_pairs)[0]]
+                    continue
+                for bp in bk_pairs:
+                    owned_bks.setdefault(bp, op.concept_uri)
             seen_c.add(op.concept_uri)
             for b in op.table_bindings:
                 seen_b.add((op.concept_uri, b.table_id, b.col_name))
             for a in op.attributes:
                 seen_a.add((op.concept_uri, a.name))
+        elif op.op_type == "AddRelationship":
+            rel = op.relationship
+            src_u = alias_uri.get(rel.source_concept_uri, rel.source_concept_uri)
+            tgt_u = alias_uri.get(rel.target_concept_uri, rel.target_concept_uri)
+            if src_u == tgt_u and rel.source_concept_uri != rel.target_concept_uri:
+                continue
+            if (src_u, tgt_u) != (rel.source_concept_uri, rel.target_concept_uri):
+                rel = rel.model_copy(
+                    update={"source_concept_uri": src_u, "target_concept_uri": tgt_u}
+                )
+                op = op.model_copy(update={"relationship": rel})
+            if rel.relationship_uri in seen_r:
+                continue
+            seen_r.add(rel.relationship_uri)
+        elif getattr(op, "concept_uri", None) in alias_uri:
+            continue
         elif op.op_type == "AddTableBinding":
             bk = (op.concept_uri, op.binding.table_id, op.binding.col_name)
             if bk in seen_b:
@@ -227,10 +273,6 @@ def collect_staged_commit_ops(
             if ak in seen_a:
                 continue
             seen_a.add(ak)
-        elif op.op_type == "AddRelationship":
-            if op.relationship.relationship_uri in seen_r:
-                continue
-            seen_r.add(op.relationship.relationship_uri)
         elif op.op_type == "AddEnumeration":
             if op.enumeration.enum_uri in seen_e:
                 continue
@@ -354,6 +396,20 @@ async def resolve_svc_ontology_holds(svc: OpenDVService, project_id: str, run_id
     for _ in range(6):
         if cur.status != "HOLD_CHECKPOINTED":
             break
+        if cur.phase == "glossary_approval":
+            draft = get_staged_glossary_draft(svc.project_service, project_id)
+            assert draft is not None
+            _, resumed = svc.discovery.approve_glossary(
+                project_id,
+                GlossaryApproveReq(
+                    expected_draft_sha256=draft.draft_sha256,
+                    approved_by="steward",
+                ),
+            )
+            cur = await svc.discovery.resume_glossary_approved_run(
+                project_id, resumed or run_id
+            )
+            continue
         answers = {
             q.question_id: (
                 q.recommended_answer
@@ -388,13 +444,19 @@ async def resolve_svc_vault_holds(svc: OpenDVService, project_id: str, run_id: s
     return cur
 
 
+def find_materialized_duckdb(opendv_home: Path, project_id: str) -> Path:
+    """Locate the materialized ``duckdb_local`` database under ``.runtime/projects`` or legacy ``projects``."""
+    for base in (opendv_home / ".runtime" / "projects", opendv_home / "projects"):
+        db_files = sorted((base / project_id / "targets" / "duckdb_local").glob("*.duckdb"))
+        if db_files:
+            return db_files[0]
+    raise AssertionError(f"Missing materialized .duckdb for {project_id}")
+
+
 def count_raw_vault_hub_rows(opendv_home: Path, project_id: str) -> int:
     """Connect read-only to materialized DuckDB and return row count of the first hub_* table."""
-    db_files = list(
-        (opendv_home / "projects" / project_id / "targets" / "duckdb_local").glob("*.duckdb")
-    )
-    assert db_files, f"Missing materialized .duckdb for {project_id}"
-    dconn = duckdb.connect(str(db_files[0]), read_only=True)
+    db_path = find_materialized_duckdb(opendv_home, project_id)
+    dconn = duckdb.connect(str(db_path), read_only=True)
     try:
         hub_tbls = [
             (r[0], r[1])
@@ -465,6 +527,7 @@ __all__ = [
     "count_raw_vault_hub_rows",
     "ensure_cached_dataset",
     "event_logs_text",
+    "find_materialized_duckdb",
     "grounding_receipts_for_run",
     "make_step4_broker",
     "profile_from_state",
