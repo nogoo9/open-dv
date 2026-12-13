@@ -14,6 +14,7 @@ const BLOG_SLUGS = [
 	"ontology-enriching-unstructured-docs",
 	"ontology-governance-steward-handoff",
 	"ontology-lifecycle-glossary",
+	"v2-2-0-release",
 	"v2-1-2-release",
 	"v2-1-1-release",
 	"v2-1-0-release",
@@ -63,7 +64,7 @@ test.describe("Open-DV engineering blog E2E", () => {
 			}),
 		});
 		await expect(ontSection.locator(".section-intro")).toContainText(
-			"SEC 13F Asset Management (FIBO) with Healthcare EHR",
+			"Asset Management (FIBO), Healthcare EHR",
 		);
 		for (const partNum of [1, 2, 3, 4]) {
 			await expect(ontSection).toContainText(`Part ${partNum} of 4`);
@@ -75,7 +76,7 @@ test.describe("Open-DV engineering blog E2E", () => {
 			}),
 		});
 		await expect(modSection.locator(".section-intro")).toContainText(
-			"online-retail dataset",
+			"Data Vault 2.0 modeling",
 		);
 		for (const partNum of [1, 2, 3]) {
 			await expect(modSection).toContainText(`Part ${partNum} of 3`);
@@ -92,6 +93,13 @@ test.describe("Open-DV engineering blog E2E", () => {
 			page
 				.locator(
 					'[data-blog-section="resources"] a[href="/open-dv/blog/ontology-lifecycle-glossary/"]',
+				)
+				.first(),
+		).toBeVisible();
+		await expect(
+			page
+				.locator(
+					'[data-blog-section="releases"] a[href="/open-dv/blog/v2-2-0-release/"]',
 				)
 				.first(),
 		).toBeVisible();

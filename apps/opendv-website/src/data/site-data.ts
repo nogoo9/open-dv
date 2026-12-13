@@ -105,12 +105,12 @@ export const PRIMARY_NAV_LINKS: readonly NavLinkSpec[] = [
 
 export const WHATS_NEW_CARDS: readonly WhatsNewCard[] = [
 	{
-		id: "whats-new-v2-1-2",
-		badge: "v2.1.2 Release",
-		title: "What's New in v2.1.2",
+		id: "whats-new-v2-2-0",
+		badge: "v2.2.0 Release",
+		title: "What's New in v2.2.0",
 		summary:
-			"Upgraded runtime dependencies (DuckDB 2.0, FastAPI, Pydantic, React Flow 13), detail-cache race and ARIA fixes, and combined monthly Dependabot updates.",
-		href: "/blog/v2-1-2-release/",
+			"6 DomainPacks (29 validators), 5 JCS packs, FastRFD/AIND/query-log discovery, Split Conformal calibration, CQ2Onto->CQ2SQL, Gate V1b, M-MAD critics, and BusinessRuleSatSpec.",
+		href: "/blog/v2-2-0-release/",
 		ctaLabel: "Read Changelog →",
 	},
 	{

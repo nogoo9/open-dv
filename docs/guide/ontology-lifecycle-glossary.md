@@ -6,7 +6,7 @@ This reference defines the plain-English vocabulary, Graph A schema objects, gro
 
 Open-DV separates user-facing workflow stages from internal pipeline steps, Stage-2 discovery phases, and wave lifecycle states.
 
-| Term | Scope | Meaning in Open-DV v2.1.0 |
+| Term | Scope | Meaning in Open-DV v2.2.0 |
 | :--- | :--- | :--- |
 | Stage 1 to Stage 4 | Web Workbench UI | User-facing workflow: Stage 1 Setup, Stage 2 Concepts, Stage 3 Vault, Stage 4 Export. |
 | Step 1 to Step 7 | Internal Engine / Docs | Internal service pipeline phases (for example Step 4 Discovery, Step 5 Explorer, Step 6 Modeling, Step 7 Storage Emitters). |
@@ -14,12 +14,12 @@ Open-DV separates user-facing workflow stages from internal pipeline steps, Stag
 | Document Scan (`document_scan`) | Stage-2 Pre-Phase | `#269` knowledge-first discovery phase that indexes attached documents into `DocumentBlockIndex` before Phase A or Phase B (zero LLM calls when no docs are attached). |
 | Phase A, Hold, Phase B | Cold-Start `arbitrary` Mode | Phase A drafts `BootstrapDraftOutput` (`0` server receipts); Hold (`HOLD_CHECKPOINTED`) awaits human glossary approval; Phase B grounds tables and docs against the pinned overlay. |
 | Wave-1 (`OPEN`) | Initial Baseline | First baseline modeling wave where sources attach, Graph A commits, and `VaultSchemaIR v2.0` builds. |
-| `CERTIFIED` and `SEALED` | Wave Verification States | `CERTIFIED` means symbolic `V1..V6b` and DuckDB `V6` proofs passed; `SEALED` freezes committed ontology/IR pins behind `EvolutionLockSpec`. |
+| `CERTIFIED` and `SEALED` | Wave Verification States | `CERTIFIED` means symbolic `V1..V6b` (including Gate `V1b` forward alignment), `M-MAD` `V7`, and DuckDB `V6` proofs passed; `SEALED` freezes committed ontology/IR pins behind `EvolutionLockSpec`. |
 | Wave-2 (`Wave N+1`) | Additive Schema Evolution | Subsequent wave auto-opened after a wave is sealed; requires non-destructive changes (`sat_*_ext_*`, `CAST(NULL AS ...)` projections, `sal_*`). |
 
 - **Graph A** (`GraphAOntology`): Business-semantic model committed in Stage 2 before physical SQL DDL or Data Vault tables exist in Stage 3 (`Graph B` / `CertifiedVaultIR`).
 - **Two-Layer Storage**: Durable revisions, waves, and `23` `ArtifactKind` items live in `project.sqlite`; transient job leases, logs, and `RUNTIME_USER_VERSION = 4` coordination tables (`22` `RuntimeCoordinationStore` methods) live in `.runtime/runtime.sqlite`.
-- **Anti-Pattern Codes**: Synchronous Stage-2 and Mode-1 checks enforce `ONT-AP-001..003` (keyless concepts, single-source silo concepts, low-cardinality concept vs. enumeration splits); Stage-3 Gate `V6b` enforces `ONT-AP-001..005` plus `DV-AP-001..012` (`balanced` blocks `DV-AP-001, 003, 009, 010, 011`).
+- **Anti-Pattern Codes**: Synchronous Stage-2 and Mode-1 checks enforce `ONT-AP-001..006` (keyless concepts, single-source silo concepts, low-cardinality splits, radial starbursts, and `CQ2Onto` competency coverage `ONT-AP-006`); Stage-3 Gate `V6b` enforces `ONT-AP-001..006` plus `DV-AP-001..012` (`balanced` blocks `DV-AP-001, 003, 009, 010, 011`).
 
 ## 2. Core Graph A Objects and Fields
 
@@ -35,6 +35,7 @@ The root Stage-2 model in `src/opendv/models/ontology.py` is `GraphAOntology`, s
 | `relationships` | list of `OntologyRelationship` | Unit-of-Work relationships (Link candidates and role-playing links). |
 | `enumerations` | list of `OntologyEnumeration` | Bounded reference code vocabularies (`ref_*` candidates). |
 | `column_exclusions` | list of `ColumnExclusionSpec` | Human-confirmed column exclusions satisfying 100% column accountability. |
+| `competency_questions` | list of `CompetencyQuestionSpec` | Formal Stage-2 competency questions verified by `CQ2Onto` (`ONT-AP-006`) and DuckDB `CQ2SQL` proving. |
 
 ### CanonicalBusinessConcept Fields
 
@@ -57,6 +58,25 @@ A `CanonicalBusinessConcept` (CBC) represents an enduring business entity identi
 | `table_bindings` | list of `ConceptTableBinding` | Source tables and columns bound to this concept. |
 | `source_citations` | list of `DocumentCitationRef` | Exact Gate `V4` character-span document citations supporting this concept. |
 | `mcp_evidence` | list of `ExternalMcpEvidenceRef` | External Model Context Protocol query receipts when external lookup tools contributed evidence. |
+| `is_planned_deferral` | `bool` (default `false`) | Marks a concept whose realization in Vault IR is intentionally deferred to a future wave, exempting it from Gate `V1b` Hub errors while blocking active `CompetencyQuestionSpec` references (`ONT-AP-006`). |
+
+### CompetencyQuestionSpec Fields (`CQ2Onto` & `ONT-AP-006`)
+
+Defined in `src/opendv/models/competency.py`, `CompetencyQuestionSpec` declares formal business questions verified structurally by `ONT-AP-006` (`src/opendv/verifier/_cq_ontology_coverage.py` NetworkX Steiner connectivity) and dynamically by `CQ2SQL` (`src/opendv/storage/prover/_cq_sql_prover.py`).
+
+| Field | Type | Meaning |
+| :--- | :--- | :--- |
+| `cq_id` | `str` (`^CQ-[A-Za-z0-9_-]{1,60}$`) | Unique competency question identifier. |
+| `question_text` | `str` (`10..512` chars) | Natural-language business or regulatory question. |
+| `anchor_concept_uri` | `str` | Primary anchor `CanonicalBusinessConcept` URI (auto-included in `required_concept_uris`). |
+| `required_concept_uris` | list of `str` | Required concept URIs forming the Steiner join scope. |
+| `required_relationship_uris` | list of `str` | Explicit `OntologyRelationship` URIs traversed for path disambiguation. |
+| `required_attributes` | list of `CqRequiredAttributeRef` | Concept or link attributes projected or aggregated (`agg_fn`: `NONE`, `COUNT`, `COUNT_DISTINCT`, `SUM`, `AVG`, `MIN`, `MAX`). |
+| `filter_predicates` | `PredicateNode` or `null` | Optional typed filter AST checked against declared concept/relationship owners. |
+| `aggregation_grain_uris` | list of `str` | Concept URIs defining `GROUP BY` grain when aggregation is requested. |
+| `temporal_mode` | `CqTemporalMode` | Temporal evaluation mode: `CURRENT`, `AS_OF_PIT`, `BITEMPORAL_AS_AT`, or `INTERVAL_HISTORY`. |
+| `as_of_timestamp` | `str` or `null` | Optional ISO-8601 UTC snapshot timestamp for `AS_OF_PIT` or `BITEMPORAL_AS_AT`. |
+| `rationale` | `str` | Business or regulatory justification (`<= 512` chars). |
 
 ## 3. Attributes, Table Bindings, and Column Exclusions
 
@@ -74,6 +94,7 @@ Stage 2 accounts for 100% of profiled non-ignored columns through either `Concep
 | `is_pii` | `bool` | True when deterministic PII scanners or stewards classify the field as sensitive (`PII_DISMISSAL` blocks agents from flipping `true` to `false`). |
 | `pii_category` | `str` or `null` | Optional PII category label (for example `email`, `ssn`, `iban`, `phone`). |
 | `enum_uri` | `str` or `null` | Optional URI linking to an `OntologyEnumeration` when values come from a bounded code set. |
+| `temporal_role` | `TemporalRole` or `null` | Optional business/technical temporal role (`bitemporal_effective`, `valid_at`, `valid_from`, `valid_to`, `event_timestamp`, `technical_audit`) enforced by Gate `V1b` `DV-STR-023`. |
 | `standard_property_uri` | `str` or `null` | Optional external standard property URI (such as a FIBO data property). |
 | `description` | `str` or `null` | Optional business description (up to `512` characters) enriched from comments or docs. |
 | `synonyms` | list of `str` | Domain synonyms observed across sources. |
@@ -124,6 +145,7 @@ Associations between concepts become `OntologyRelationship` records (future Link
 | `source_anchor_col_name` / `source_anchor_col_names` | `str` or list of `str` | Optional origin anchor columns when the driving Hub key differs from the FK. |
 | `link_attributes` | list of `ConceptAttribute` | Optional payload attributes owned directly by transactional (`t_lnk_*`) links. |
 | `source_citations` | list of `DocumentCitationRef` | Gate `V4` document citations supporting the relationship grain. |
+| `is_planned_deferral` | `bool` (default `false`) | Marks a relationship intentionally deferred to a future wave, exempting it from Gate `V1b` `DV-STR-019` while blocking active `CompetencyQuestionSpec` traversal (`ONT-AP-006`). |
 
 ### OntologyEnumeration Fields
 
@@ -151,25 +173,37 @@ Raw source keys frequently collide across independent upstream systems (such as 
 - **KeyAuthorityPattern Fields**: `tier` (`KeyTierEnum`), `authority_name` (`str`), `column_patterns` (list of matching column patterns), and `bkcc_policy` (string rule specifying collision code derivation).
 - **Dual Zero Keys** (`-1` and `-2`): Deterministic Data Vault 2.0 hashing reserves `-1` (all-zeros hash `'0'*64`) for missing or unknown foreign keys and `-2` (all-`f` hash `'f'*64`) for upstream invalid or error keys, paired with null token `'-1:^^'` inside length-prefixed `<octet_len>:<val>` serialization.
 
-## 6. Grounding Paths, Receipts, and Domain Modes
+## 6. Grounding Paths, Packs, Discovery Terms, and Conformal Sets
 
-Grounding aligns source table metadata and document passages to business concepts across three Domain Modes without trusting unverified LLM guesses.
+Grounding aligns source table metadata and document passages to business meanings across pluggable DomainPacks, five bundled JCS reference packs, three Domain Modes, empirical discovery signals, and distribution-free Split Conformal Prediction without trusting unverified LLM guesses.
 
-### Domain Modes (`domain_mode`)
+### Domain Modes (`domain_mode`), Pluggable DomainPacks, and Reference Packs
 
-| Domain Mode | Knowledge Provider Stack | Hold Behavior |
+| Domain Mode / Pack | Knowledge Provider Stack | Hold & Compiler Behavior |
 | :--- | :--- | :--- |
-| `fibo` | Bundled EDM Council FIBO Pack v2 (`2,240` classes, `767` properties, `942` individuals) under `OverlayKnowledgeSource`. | Proceeds directly through matching with high-confidence FIBO `Path A` pins or empirical `Path B1`. |
-| `glossary` | User-supplied YAML glossary (`<= 8 MiB` local / `<= 2 MiB` HTTP) layered over FIBO in `OverlayKnowledgeSource`. | Proceeds directly once custom glossary terms validate (`validate_glossary_references`). |
-| `arbitrary` | Cold-start domains (Healthcare EHR, Retail, Logistics) with zero pre-existing taxonomy. | Runs `Phase A` (`BootstrapDraftOutput`, `origin_kind="draft_glossary"`, `0` receipts) -> pauses at steward Hold -> runs `Phase B` once pinned. |
+| `fibo` (`fibo-core`) | Bundled EDM Council FIBO Pack v2 (`2,240` classes, `767` properties, `942` individuals) under `FiboKnowledgeSource` & `OverlayKnowledgeSource`. | Proceeds directly through matching with high-confidence FIBO `Path A` pins or empirical `Path B1`. |
+| Vertical Reference Packs (`reference_pack`) | `4` additional wheel-bundled JCS packs compiled offline via `scripts/vendor_pack.py` (OWL/RDFS, SKOS, LinkML) and served by `ReferencePackKnowledgeSource`: `fhir-omop-core` (`FHIR R4 + OMOP CDM v5.4`), `isa95-gs1-core` (`ISA-95 + GS1 EPCIS`), `tmf-sid-core` (`TM Forum SID`), and `schemaorg-b2b` (`Schema.org B2B`). | Proceeds directly through matching with domain-pack `Path A` pins and `PACK_ID_SPECS` / `PACK_PII_MAP` rules. |
+| `glossary` | User-supplied YAML glossary (`<= 8 MiB` local / `<= 2 MiB` HTTP) with DAG closure, `domain`/`range`/`played_by`, symmetric `disjoint_with`/`inverse_of`, and validator reasoning (`GlossaryKnowledgeSource` & `_reasoning.py`). | Proceeds directly once custom glossary terms and `validator_id` references validate (`validate_glossary_references`). |
+| `arbitrary` | Cold-start domains with zero pre-existing taxonomy, guided by `6` Layer-1 `DomainPack`s (`common`, `finance`, `healthcare`, `manufacturing`, `telecom`, `erp_sap` across `29` `DOMAIN_VALIDATOR_FUNCTIONS`). | Runs `Phase A` (`BootstrapDraftOutput`, `origin_kind="draft_glossary"`, `0` receipts) -> pauses at steward Hold -> runs `Phase B` once pinned. |
 
-### Grounding Paths (`Path A`, `Path B1`, `Path B2`) and Provenance
+- **Pluggable DomainPacks** (`DomainPackSpec` in `src/opendv/models/domain_packs.py`): Layer-1 registry (`BUILTIN_DOMAIN_PACK_IDS` plus runtime `register_domain_pack`) bundling `29` pure-stdlib structural/check-digit validators (`DOMAIN_VALIDATOR_FUNCTIONS`), `PairedColumnRuleSpec` (`amount_currency`, `quantity_uom`), foreign role prefixes, and `AcronymContextGuardSpec`.
+- **Multi-Standard Pack Compiler** (`scripts/vendor_pack.py`): Offline build-time compiler (`scripts/_pack_frontends/{_owl_rdfs,_skos,_linkml}.py`) translating OWL/RDFS, SKOS, and LinkML sources into deterministic RFC 8785 JCS Pack v2 (`2.0.0`) JSON assets registered in `schemas/v2/baseline-digests.json` (`5` total bundled packs including `fibo-core`).
+- **Hybrid Recall** (`HybridRecallIndex` in `src/opendv/grounding/kernel/char_ngram.py`): Composes posting-list BM25 (`LexicalIndex`), boundary-padded character `3/4`-gram TF-IDF cosine (`CharNgramIndex` with anti-diluted Reciprocal Rank Fusion `RRF_RANK_CONSTANT = 60` and `SUBWORD_SCORE_CAP = 0.6400`), and optional `DenseEmbedderPort` (`DenseRecallIndex`).
 
-- **Path A (Standard Alignment)**: Matches a column or table anchor directly to a pinned FIBO or YAML class using `ExternalMapping` (`mapping_type` = `skos:exactMatch` or `skos:closeMatch`, quantized confidence `>= 0.65`) and mints a `GroundingReceipt`.
+### Grounding Paths, Provenance, and Split Conformal Prediction
+
+- **Path A (Standard Alignment)**: Matches a column or table anchor directly to a pinned reference pack or YAML class using `ExternalMapping` (`mapping_type` = `skos:exactMatch` or `skos:closeMatch`, quantized confidence `>= 0.65`) and mints a `GroundingReceipt`.
 - **Path B1 (Empirical / Document-Supported)**: Grounds concepts when domain packs have no exact standard class, combining `ColumnShapeStats`, composite `PkContainmentOverlap`, sidecar/catalog descriptions, and Gate `V4`-verified `DocumentCitationRef` evidence.
 - **Path B2 (Quarantined Hold / Clarification)**: Suspends ambiguous candidates (`ReviewReason`: `competing_candidates`, `wide_confidence_interval`, `elevated_null_probability`, `unverified_masked_values`, `close_match_nuance`) for human resolution before commit.
-- `OverlayKnowledgeSource`: 3-layer precedence resolver merging pinned Wave overlays above active custom YAML glossaries and the base FIBO Pack v2.
-- **GroundingReceipt Quarantine Rules**: Unapproved Phase-A drafts carry `origin_kind="draft_glossary"` and produce zero `server_verified` receipts; bundles imported via `.opendv.zip` mark pins `"imported_unverified"` until confirmed (`opendv ontology glossary --action confirm`). Rejects `skos:relatedMatch` predicates in `ExternalMapping`.
+- **Split Conformal Prediction** (`ConformalPredictionSet` in `src/opendv/grounding/kernel/_conformal.py`): Outputs finite-sample prediction sets (`conformal_set_ids`, `null_in_conformal_set`, and `conformal_quantile_used` on `ColumnGroundingResult` plus `ConformalCalibrationMetrics`) via quantile `S_{(ceil((n+1)(1-alpha)))}` over `(K+1)` nonconformity scores `s(x, y) = 1 - p_hat(y | x)`. Singleton candidate sets still enforce `PATH_A_RECEIPT_FLOOR = 0.65` before emitting `MATCHED` receipts, while multi-member sets route into structural active learning (`_active_learning.py`, weighting `pk_or_determinant = 3.0`, `fk_or_aind = 2.0`, `descriptive = 1.0`).
+- **Overlay Precedence & Quarantine** (`OverlayKnowledgeSource`): 3-layer resolver merging pinned Wave overlays above active custom YAML glossaries and the base reference pack; unapproved Phase-A drafts carry `origin_kind="draft_glossary"` (`0` receipts), `.opendv.zip` imports mark pins `"imported_unverified"` until confirmed, and `skos:relatedMatch` is rejected on `ExternalMapping`.
+
+### Empirical Discovery Terms: FastRFD, AIND, Sidecars, and Query-Log Mining
+
+- **FastRFD** (`src/opendv/sources/fast_rfd.py`): Pure-Python stripped-partition approximate functional dependency miner populating `TableProfile.approx_fd_clusters` (`ApproximateFdCluster`). Discovers unary (`|X|=1`) and wide-table minimal binary (`|X|=2`) determinants satisfying Kivinen-Mannila `g3` error `e(X -> Y) <= epsilon` (`DEFAULT_G3_EPSILON = 0.02`) over up to `2,000` sampled rows while excluding `MASKED_PII_TOKEN` and null/sentinel strings.
+- **AIND** (`src/opendv/sources/containment.py`, `_containment_composite.py`): Approximate Inclusion Dependency discovery over salted value/tuple digests (`PkContainmentOverlap`). Filters FK sentinels (`-1`, `-2`, `'N/A'`, `'UNKNOWN'`) and evaluates single-column plus zero-lexical composite (`arity 2..4`) `FK -> PK` containment prior to table clustering.
+- **SAP DDIC & Catalog Sidecars** (`src/opendv/sources/_sap_ddic_parser.py`, `_sidecar_parsers.py`): Extracts table/column labels, domain enums, and composite check-table FKs from offline SAP DDIC tables (`DD02T`, `DD03L`, `DD03M`, `DD04T`, `DD07T`, `DD08L`, `DD05S`) alongside Oracle, Postgres, Snowflake, Databricks UC, JSON, SQL `COMMENT ON`, CSV, XLSX, and GFM Markdown dictionaries.
+- **SQL Query-Log AST Mining** (`src/opendv/storage/query_log_miner.py`, `_query_log_enrichment.py`): Dialect-tolerant `sqlglot` AST miner across `DEFAULT_DIALECT_FALLBACKS` producing `QueryLogMineResult` (`QueryLogJoinHint`, role aliases, survivorship hints, and derived metric hints) with Layer-1 PII literal scrubbing.
 
 ## 7. Unstructured Enrichment, Steward Control, and Contradictions
 
@@ -194,13 +228,13 @@ Introduced in `#269` (`src/opendv/models/enrichment.py`), structured-anchored en
 
 | `--steward-control` Value | Mode-1 & Mode-2 Behavior |
 | :--- | :--- |
-| `structural` (default) | Completes Stage 2 in one pass; stages `HIGH_STRUCTURAL` proposals and Checks 1–4 contradictions for steward sign-off. |
+| `structural` (default) | Completes Stage 2 in one pass; stages `HIGH_STRUCTURAL` proposals and Checks 1–6 contradictions for steward sign-off. |
 | `all` | Pauses (`HOLD_CHECKPOINTED`) whenever any `HIGH_STRUCTURAL` enrichment delta is proposed before committing Graph A. |
 | `off` | Auto-applies verified non-conflicting deltas without staging structural holds; `PII_DISMISSAL` and unresolved Gate `V4` citations remain hard-blocked in every mode. |
 
-### Deterministic Contradictions (Checks 1 to 5)
+### Deterministic Contradictions (Checks 1 to 6)
 
-Before Graph A accepts document-derived proposals, server verification runs five deterministic prose-vs.-schema checks:
+Before Graph A accepts document-derived proposals, server verification runs six deterministic prose-vs.-schema checks (`ContradictionCheckKind` in `src/opendv/service/workflows/_doc_contradictions.py` and `_doc_contradictions_rel.py`):
 
 | Check Kind (`ContradictionCheckKind`) | Trigger Condition | Outcome |
 | :--- | :--- | :--- |
@@ -209,6 +243,7 @@ Before Graph A accepts document-derived proposals, server verification runs five
 | Check 3 (`POPULATED_COL_DEPRECATION`) | Prose calls a column "unused/deprecated" while profiling shows populated non-null data. | Quarantined as `PROSE_SCHEMA_CONTRADICTION`. |
 | Check 4 (`KEYLESS_VALUE_OBJECT_SPLIT`) | Proposal introduces a standalone Concept without business-key evidence (`ONT-AP-001` parity). | Quarantined as `PROSE_SCHEMA_CONTRADICTION`. |
 | Check 5 (`PII_DISMISSAL`) | Proposal sets `UpdateAttributeMetadata(is_pii=False)` on a column flagged PII (`is_pii=True`). | Hard-blocked unconditionally across all `--steward-control` settings. |
+| Check 6 (`RELATIONSHIP_CONTAINMENT_MISMATCH`) | Proposed `AddRelationship` joins incompatible type families, disjoint ranges/value domains, UUID mismatches, or `AIND` overlap `< 0.05` / `type_family_mismatch` containment. | Quarantined as `PROSE_SCHEMA_CONTRADICTION` (waivable with human rationale). |
 
 ## 8. The 36 OntologyDelta Operations and Stage-3 Handoff
 

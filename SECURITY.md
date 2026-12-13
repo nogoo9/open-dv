@@ -2,12 +2,13 @@
 
 ## Supported Versions
 
-Security fixes are released for the latest `2.1.x` release line:
+Security fixes are released for the latest `2.2.x` release line:
 
 | Version | Supported |
 | :--- | :--- |
-| `2.1.x` | Supported |
-| `2.0.x` | Upgrade to latest `2.1.x` |
+| `2.2.x` | Supported |
+| `2.1.x` | Upgrade to latest `2.2.x` |
+| `2.0.x` | Upgrade to latest `2.2.x` |
 | `< 2.0` | Unsupported (legacy V1 archived) |
 
 ## Reporting a Vulnerability

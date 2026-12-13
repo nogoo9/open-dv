@@ -2,7 +2,7 @@
 
 Open-DV V2 pairs bounded AI agents with deterministic compilers to build, verify, and evolve Data Vault 2.0 warehouses. Agents propose business semantics and declarative plans from redacted metadata, while Python verifiers and an in-memory DuckDB sandbox prove every rule before emitting SQL, dbt, or Apache Iceberg definitions.
 
-> Architecture Specification · Version 2.1.0 · Apache-2.0 License · Audience: Data Platform Architects, Analytics Engineers, AI Infrastructure Engineers, and Compliance Officers
+> Architecture Specification · Version 2.2.0 · Apache-2.0 License · Audience: Data Platform Architects, Analytics Engineers, AI Infrastructure Engineers, and Compliance Officers
 
 ## Executive Summary
 
@@ -12,11 +12,11 @@ Open-DV takes a different path by separating exploration from certification. AI 
 
 | Responsibility | Proposed by AI Agents | Certified by Python & DuckDB |
 | --- | --- | --- |
-| Domain Discovery | Cluster tables, locate policy rules, and propose `_AOps` deltas. | Local overlap profiling, 9-pattern PII masking, and server receipts. |
-| Ambiguity Resolution | Flag tied or zero-overlap candidate keys and pause. | Checkpointed `HOLD_CHECKPOINTED` prompts for human sign-off. |
-| Vault Design | Propose Hubs, Links, Satellites, and triage in JSON IR. | `L1` codemods, `V1–V5` and `V6b` graph rules, and full column accounting. |
-| Runtime Correctness | Repair failing drafts from compact `ProblemDetails` feedback. | Ephemeral `:memory:` DuckDB `2x` batch proof (`DV-DYN-001..015`). |
-| Multi-Wave Stability | Plan companion extensions and Same-As Links for new feeds. | Immutable `LOCK-W001` locks, `EVO-01..08`, and `FreshnessEnvelope`. |
+| Domain Discovery | Cluster tables, locate policy rules, author `CompetencyQuestionSpec` (`CQ2Onto`), and propose `_AOps` deltas. | `FastRFD` & `AIND` discovery, SAP DDIC/catalog & SQL query-log mining, `6` `DomainPack`s (`29` validators), `5` JCS packs, Split Conformal sets, and Checks 1–6. |
+| Ambiguity Resolution | Flag tied or multi-member conformal candidate sets and pause. | Structural active learning & checkpointed `HOLD_CHECKPOINTED` prompts for human sign-off. |
+| Vault Design | Propose Hubs, Links, Satellites, Zone-1 extractions, `pit_lnk_*`, recursive `hal_*`, `bv_sat_*`, and triage in JSON IR. | `L1` codemods, `V1–V5` + `Gate V1b` (`DV-STR-018..023`), `V6b` (`ONT-AP-001..006`, `DV-AP-001..012`), `M-MAD` critics, and full column accounting. |
+| Runtime Correctness | Repair failing drafts from compact `ProblemDetails` feedback. | Ephemeral `:memory:` DuckDB proof (`DV-DYN-001..015`), salted `>5,000`-row RI, retroactive bitemporal probes, `CQ2SQL`, and `MR-1..MR-3`. |
+| Multi-Wave Stability | Plan companion extensions and Same-As Links for new feeds. | Hardened `LOCK-W001` grain/type locks, `Alg A.9a` lossless-widening `EVO-03` guard, `EVO-01..08`, and `FreshnessEnvelope`. |
 
 ## Why Naive Data Modeling Breaks
 
@@ -51,7 +51,7 @@ Mixing raw files, business glossaries, and dialect SQL inside a single prompt ma
 
 ### Graph A: Business Ontology
 
-`GraphAOntology` is the shared business contract holding Concepts, Relationships, Enumerations, Key Authority Tiers, and Source Citations inside `project.sqlite` and `graph_a.json`. It stores zero table names, hash recipes, or SQL engine assumptions.
+`GraphAOntology` is the shared business contract holding Concepts, Relationships, Enumerations, Key Authority Tiers, Source Citations, and formal `CompetencyQuestionSpec` (`competency_questions`) inside `project.sqlite` and `graph_a.json`. Concepts and relationships may set `is_planned_deferral=True` for intentional multi-wave deferral while storing zero table names, hash recipes, or SQL engine assumptions.
 
 Instead of letting agents rewrite raw ontology files, every edit must go through 36 typed `OntologyDelta` operations (`_AOps`) checked by Compare-And-Swap optimistic hashes (`base_sha256`) over canonical RFC 8785 JSON (`sha256_jcs`):
 
@@ -81,7 +81,10 @@ Instead of letting agents rewrite raw ontology files, every edit must go through
 
 Graph B collects deterministic evidence on-device so raw customer data never leaves the local machine in an LLM prompt.
 
-- **Structured profiling.** Runs `src/opendv/sources/profiler.py` across 6 formats (`sqlite`, `duckdb`, `parquet`, `csv`, `xlsx`, `databricks_uc`) to measure null rates, uniqueness, string shapes (`FIXED_DIGITS_10`, `ALPHANUM_9`), multi-column foreign-key containment (`pk_containment_overlaps` across arities 2 to 4), and up to 5 redacted samples. Nine local PII recognizers scrub sensitive fields to `<MASKED_PII>`.
+- **Structured profiling and empirical discovery.** Runs `src/opendv/sources/profiler.py` across 6 formats (`sqlite`, `duckdb`, `parquet`, `csv`, `xlsx`, `databricks_uc`) to measure null rates, uniqueness, string shapes (`FIXED_DIGITS_10`, `ALPHANUM_9`), and up to 5 redacted samples scrubbed by nine local PII recognizers (`<MASKED_PII>`).
+- **FastRFD approximate functional dependencies.** `src/opendv/sources/fast_rfd.py` runs pure-Python stripped-partition discovery over up to `2,000` sampled rows (sentinel-filtered) to detect unary (`|X|=1`) and minimal wide-table binary (`|X|=2`) determinants satisfying Kivinen-Mannila `g3` error `e(X -> Y) <= 0.02` (`ApproximateFdCluster`).
+- **AIND sentinel-filtered and composite containment.** `src/opendv/sources/containment.py` and `_containment_composite.py` compute salted single-column and zero-lexical composite (`arity 2..4`) `FK -> PK` containment overlaps (`PkContainmentOverlap`) while filtering FK sentinels (`-1`, `-2`, `'N/A'`, `'UNKNOWN'`) before table clustering.
+- **SAP DDIC, catalog sidecars, and SQL query-log mining.** `sources/_sap_ddic_parser.py` joins `DD02T`, `DD03L`, `DD03M`, `DD04T`, `DD07T`, `DD08L`, and `DD05S` tables for labels, domain enums, and composite check-table FKs; `sources/_sidecar_parsers.py` & `descriptions.py` extract Oracle, Postgres, Snowflake, Databricks UC, SQLite DDL, Parquet KV, JSON, SQL `COMMENT ON`, CSV, XLSX, and GFM Markdown metadata; and `storage/query_log_miner.py` parses read-only SQL logs via dialect-tolerant `sqlglot` ASTs (`DEFAULT_DIALECT_FALLBACKS`) into equi-join hints (`QueryLogJoinHint`), role aliases, survivorship hints, and derived metric hints with PII literal scrubbing.
 - **Document parsing.** Runs `src/opendv/parsing/` locally across `.pdf`, `.docx`, `.md`, and `.txt` via `liteparse`, `python-docx`, and `Pillow` inside archive guards (`BoundedZipReader`). Every page stores a canonical SHA-256 hash alongside redacted text, pausing scanned images until a human approves OCR (`approved_scan_pages`).
 
 ```json
@@ -110,11 +113,11 @@ Every backend package under `src/opendv/` obeys a strict downward dependency DAG
 
 | Layer | Packages | Responsibility & Boundary |
 | --- | --- | --- |
-| Layer 1 · Core Contracts | `models/` | Pydantic v2 `StrictModel` DTOs, RFC 8785 hashing, archive guards, 36 `ErrorCode`s, and 8 `CliExitCode`s. Imports only stdlib and Pydantic. |
-| Layer 2 · Domain Engines | `project/`, `grounding/`, `sources/`, `parsing/`, `verifier/`, `storage/` | SQLite WAL stores, FIBO and Glossary SPI, 6 source adapters, document parsing, `L1` and `V1–V6b` gates, SQLGlot emitters, and `:memory:` DuckDB prover. |
-| Layer 3 · AI Orchestration | `agents/`, `modeling/` | Harness adapters (`agy`, `claude-cli`, `claude`, `gemini`), `Budget Meter`, read-only scouts, CEGAR loop, sharding, and `V7`/`V8` critics. |
-| Layer 4 · Workflow Facade | `service/` | Unified `OpenDVService`, CAS concurrency, `FreshnessEnvelope`, `.opendv.zip` v2 bundles, OS keyring secrets, paginated visibility endpoints, and SSE streams. |
-| Layer 5 · Thin Transports | `api/`, `cli/` | Loopback FastAPI + SSE server (`:8420`), 100-subcommand `opendv` CLI (`cli-spec.json`), and 37-tool `stdio` MCP server (`opendv mcp serve`). |
+| Layer 1 · Core Contracts | `models/` | Pydantic v2 `StrictModel` DTOs (`domain_packs.py`, `competency.py`, `business_vault.py`, `evolution_lock.py`, `key_digests.py`, `_portable_type_parser.py` `StructType`), RFC 8785 hashing, archive guards, 36 `ErrorCode`s, and 8 `CliExitCode`s. Imports only stdlib and Pydantic. |
+| Layer 2 · Domain Engines | `project/`, `grounding/`, `sources/`, `parsing/`, `verifier/`, `storage/` | SQLite WAL stores, `5` bundled JCS reference packs, `HybridRecallIndex`, Split Conformal, `FastRFD`, `AIND`, SAP DDIC/sidecars, SQL query-log miner, `L1`, `V1–V6b` + `V1b` gates, SQLGlot emitters, `EVAL-AST-01`, and `:memory:` DuckDB prover (`CQ2SQL`, `MR-1..MR-3`). |
+| Layer 3 · AI Orchestration | `agents/`, `modeling/` | Harness adapters (`agy`, `claude-cli`, `claude`, `gemini`), `Budget Meter`, read-only scouts, CEGAR loop, sharding, `M-MAD` multi-critic panel (`_mmad_critics.py`, `_waiver_rubric.py`, `_critic_partitioner.py`), and `V8` critics. |
+| Layer 4 · Workflow Facade | `service/` | Unified `OpenDVService`, CAS concurrency, structural active learning (`_active_learning.py`), Checks 1–6 contradictions, `FreshnessEnvelope`, `.opendv.zip` v2 bundles, OS keyring secrets, paginated visibility endpoints, and SSE streams. |
+| Layer 5 · Thin Transports | `api/`, `cli/` | Loopback FastAPI + SSE server (`:8420`), 100-subcommand `opendv` CLI (`cli-spec.json`), and unified `stdio` MCP server (`opendv mcp serve`). |
 
 ## 2. Three-Tier Key Authority & BKCC Resolution
 
@@ -128,23 +131,24 @@ Identical identifier strings do not guarantee identical entities across enterpri
 | `TIER_2_ENTERPRISE_SOR` | Enterprise master or internal system-of-record sequence keys. | Dynamic source column or SOR literal. | Sources under the same master authority merge cleanly; outsiders stay separate. |
 | `TIER_3_LOCAL_SCOPED` | Source-local IDs or role-scoped keys such as `sec_13f.cik`. | Per-source namespace literal such as `7:SEC_13F`. | Isolates colliding numeric strings across feeds even with identical formatting. |
 
-### Three Domain Grounding Modes
+### Cross-Domain Packs, Grounding Modes & Conformal Calibration
 
-Open-DV matches tables and documents to business meanings across three modes backed by a synchronous Layer-2 `KnowledgeSource` SPI and Layer-4 agentic reranking (`src/opendv/grounding/`):
+Open-DV generalizes across regulated and commercial industries through Layer-1 `DomainPack`s, compiled reference packs, hybrid subword/dense recall, Split Conformal Prediction, and synchronous `KnowledgeSource` providers (`src/opendv/grounding/`):
 
-- **Financial ontology.** `fibo` ships offline as FIBO Pack v2 (`master_2026Q3`) containing 2,240 classes, 767 properties, and 942 individuals across 9 modules. Calibrated Logit-Normal scores issue server-signed `GroundingReceipt` tokens above `0.65`, while near-ties like Filer (`0.61`) vs. Issuer (`0.34`) on `cik` pause for steward choice.
-- **Enterprise glossary.** `glossary` loads YAML or Excel vocabularies (capped at `8 MiB` local / `2 MiB` HTTP), strips glossary boilerplate (`_desc_cleaner.py`), and ranks terms with calibrated BM25 bounds (`[0.52, 0.62]`).
-- **Arbitrary domain cold start.** `arbitrary` operates with zero pre-built taxonomy. Phase A proposes a compact `< 4,096`-byte `BootstrapDraftOutput` held behind `HOLD_CHECKPOINTED` approval; Phase B binds columns and multi-column foreign keys against the approved project glossary persisted in `.opendv.zip`.
-
-Policy rules in custody PDFs, clinical notes, or domain manuals ground through `ground_documents` and structured `"document_scan"` enrichment (`src/opendv/grounding/`). After local parsing removes repeating headers and synthesizes topical windows, Stage 2 scores intact blocks against cluster anchors via `ClusterAnchorInventory`, soft pooling, and bounded `browse_documents` / `opendv ontology docs` queries (`<= 48 KiB`), verifies every verbatim `DocumentCitationRef` through Gate `V4`, and stages `Checks 1–5` contradictions under `--steward-control` (`structural`, `all`, or `off`) while rejecting `<MASKED_PII>` tokens (`UNREDACTED_SCAN_BLOCKED`, `CITATION_SPAN_UNRESOLVED`).
+- **Six pluggable DomainPacks and 29 validators.** `src/opendv/models/domain_packs.py` registers `common`, `finance`, `healthcare`, `manufacturing`, `telecom`, and `erp_sap` (`BUILTIN_DOMAIN_PACK_IDS` plus custom `register_domain_pack`), supplying `29` pure-stdlib structural and check-digit validators (`DOMAIN_VALIDATOR_FUNCTIONS`), `PairedColumnRuleSpec` (`amount_currency`, `quantity_uom`), foreign role prefixes, and `AcronymContextGuardSpec`.
+- **Multi-standard compiler and five bundled JCS packs.** Build-time `scripts/vendor_pack.py` compiles OWL/RDFS, SKOS, and LinkML sources (`scripts/_pack_frontends/`) into deterministic RFC 8785 JCS Pack v2 (`2.0.0`) assets registered in `schemas/v2/baseline-digests.json`: `fibo-core` (`FIBO` `master_2026Q3`: `2,240` classes, `767` properties, `942` individuals), `fhir-omop-core` (`FHIR R4 + OMOP CDM v5.4`), `isa95-gs1-core` (`ISA-95 + GS1 EPCIS`), `tmf-sid-core` (`TM Forum SID`), and `schemaorg-b2b` (`Schema.org B2B`), served by `FiboKnowledgeSource` and `ReferencePackKnowledgeSource`.
+- **Enterprise glossary reasoning.** `GlossaryKnowledgeSource` & `_reasoning.py` load YAML or Excel vocabularies (`<= 8 MiB` local / `<= 2 MiB` HTTP), evaluate `8`-hop ancestor DAG closures, `domain`/`range`/`played_by` alignment, symmetric `disjoint_with`/`inverse_of` constraints, table-context hints, and `validator_id` surface checks alongside opacity-gated description recall (`[0.52, 0.62]`).
+- **Arbitrary domain cold start.** `arbitrary` operates with zero pre-built taxonomy: Phase A proposes a compact `< 4,096`-byte `BootstrapDraftOutput` held behind `HOLD_CHECKPOINTED` approval; Phase B binds columns and multi-column foreign keys against the approved project glossary persisted in `.opendv.zip`.
+- **Hybrid recall and Split Conformal active learning.** `HybridRecallIndex` (`kernel/char_ngram.py`) fuses posting-list BM25 (`LexicalIndex`), boundary-padded character `3/4`-gram TF-IDF cosine (`CharNgramIndex`, `RRF_RANK_CONSTANT = 60`, `SUBWORD_SCORE_CAP = 0.6400`), and optional `DenseEmbedderPort` (`DenseRecallIndex`). `kernel/_conformal.py` (`ConformalPredictionSet`) computes finite-sample split conformal prediction sets `C_{1-alpha}(x)` over `(K+1)` candidate + null probabilities (`s(x, y) = 1 - p_hat(y | x)`) while enforcing the `0.6500` (`PATH_A_RECEIPT_FLOOR`) receipt floor; uncertain sets feed `service/workflows/_active_learning.py` weighted by structural role (`pk_or_determinant = 3.0`, `fk_or_aind = 2.0`, `descriptive = 1.0`).
+- **Document enrichment Checks 1–6 and CQ2Onto coverage.** Structured `"document_scan"` enrichment pairs `ClusterAnchorInventory`, soft pooling, `<= 48 KiB` `browse_documents` queries, and Gate `V4` citation checks (`UNREDACTED_SCAN_BLOCKED`, `CITATION_SPAN_UNRESOLVED`) with six deterministic contradiction gates (`Checks 1–5` plus Check 6 `RELATIONSHIP_CONTAINMENT_MISMATCH` in `_doc_contradictions_rel.py`) and `CompetencyQuestionSpec` `CQ2Onto` NetworkX Steiner coverage (`ONT-AP-006` in `_cq_ontology_coverage.py`).
 
 The diagram below traces how structured column overlap profiling and policy document spans converge through a Clarification Hold into a verified `Graph A`:
 
 [diagram:ontology-grounding]
 
-### Algorithm A.5 Cryptographic Key Framing
+### Algorithm A.5 Cryptographic Key Framing & Nested StructType JCS
 
-Algorithm A.5 prevents delimiter collisions and cross-engine `NULL` bugs (`dialect_hashing.py`). Each normalized natural key part is formatted as `<utf8_octet_len>:<upper_trimmed_val>`, joined with `'||'`, mapped to `'-1:^^'` for nulls and `'-2:^^'` for errors, and hashed via `UNHEX(SHA256(...))`:
+Algorithm A.5 prevents delimiter collisions and cross-engine `NULL` bugs (`dialect_hashing.py` & `models/ir_kernel.py`). Each normalized natural key part is formatted as `<utf8_octet_len>:<upper_trimmed_val>`, joined with `'||'`, mapped to `'-1:^^'` for nulls and `'-2:^^'` for errors, and hashed via `UNHEX(SHA256(...))`. Nested `StructType` (plus `ArrayType` and `MapType`) fields normalize recursively via `format_scalar_alg_a5`—normalizing nested `Decimal`s, `DATE32`, UTC `TIMESTAMP_UTC_US`, `BOOLEAN`s, and ordered `StructField`s into canonical RFC 8785 JCS UTF-8 JSON (`sort_keys=True, separators=(",", ":"), ensure_ascii=False`) prior to byte-length prefixing and 11-target SQL lowering (`_collection_exprs.py`):
 
 ```sql
 -- DuckDB Algorithm A.5 Hub key & zero/error sentinels (TIER_3 vs TIER_1)
@@ -189,15 +193,22 @@ Open-DV treats AI agents as creative proposers and deterministic verifiers as th
 
 | Gate | Implementation | Deterministic Checks |
 | --- | --- | --- |
-| `L1` | `verifier/l1_codemods.py` | Merges shards, attaches Alg A.5 key recipes and `-1`/`-2` sentinels, marks untouched columns `UNRESOLVED`. |
-| `V1` | `verifier/v1_structure.py` | Checks bipartite Hub-to-Link-to-Hub closure and 100% column triage (`DV-COL-001`) across all source tables. |
+| `L1` | `verifier/l1_codemods.py`, `_l1_z3_builders.py`, `_l1_drift_and_bucket_a.py` | Merges shards, attaches Alg A.5 recipes and `-1`/`-2` sentinels, builds `pit_lnk_*` / Z3 views, runs `Alg A.9a` lossless-widening `EVO-03` guard, and marks untouched columns `UNRESOLVED`. |
+| `V1 / V1b` | `verifier/v1_structure.py`, `_v1b_ontology_alignment.py`, `_v1b_tier_temporal.py` | Checks bipartite Hub-to-Link-to-Hub closure, `DV-COL-001`, Bridge/Link-PIT `DV-STR-016`, survivorship `DV-STR-017`, and Forward Alignment `Gate V1b` (`DV-STR-018..023` emitted under `gate="V1"`, including non-waivable `DV-STR-021` PII isolation). |
 | `V2` | `verifier/v2_5_gates.py` | Verifies `HUB_HK`, `LINK_HK`, and `SAT_HASH_DIFF` completeness, `BKCC` rules, and approved concept binding. |
 | `V3` | `verifier/_v2_v3_checks.py` | Enforces `INV-05` (no descriptive attributes on Hubs), append-only Raw Satellites, role uniqueness, and Ghost records. |
 | `V4` | `verifier/_v4_unstructured.py` | Verifies verbatim citation hashes (`DocumentCitationRef`), OCR approvals, and external MCP receipts. |
-| `V5` | `verifier/_v5_evolution.py` | Enforces `DV-EVO-001..008`, monotonic `IRField.field_id` ordering, and identifier byte caps (`postgres` 63 B, `redshift` 127 B, `sqlserver_fabric` 128 B). |
-| `V6` | `storage/prover/duckdb_prover.py` | Executes `:memory:` DuckDB batch proof (`DV-DYN-001..015`): `2x` idempotent reload (`Δrows = 0`), Ghost joins, delta suppression, and zero PII exposure. |
-| `V6b` | `verifier/_v6b_vault_ap.py` | Audits `ONT-AP-001..005` and `DV-AP-001..012`, enforcing Transactional Link immutability (`DV-AP-007`), mandatory PII Satellite separation (`DV-AP-009`), and steward waivers. |
-| `V7 / V8` | `modeling/critics.py`, `horizon.py` | Semantic (`V7`) and opt-in Horizon foresight (`V8`) critics report temporal/structural risks without modifying certified state unasked. |
+| `V5` | `verifier/_v5_evolution.py`, `_v5_lock_specs.py` | Enforces `DV-EVO-001..008`, hardened `LockedHubGrainSpec` / `LockedLinkGrainSpec` / `LockedSatelliteSpec` & `locked_source_column_types`, Iceberg HWM ordering, and engine identifier byte caps (`postgres` 63 B, `redshift` 127 B, `sqlserver_fabric` 128 B). |
+| `V6` | `storage/prover/duckdb_prover.py`, `_digest_ri_prover.py`, `_bitemporal_probes.py`, `_dirty_probes.py`, `_cq_sql_prover.py`, `_metamorphic_probes.py` | Executes `:memory:` DuckDB batch proof (`DV-DYN-001..015`), Pass-1 cross-keyspace seeding, `>5,000`-row salted `target_key_digests` RI, retroactive bitemporal restatements (`DV-DYN-008`/`015`), dirty-Bronze parity, composite MAS `CDK` hints, `CQ2SQL`, `EVAL-AST-01`, and `MR-1..MR-3`. |
+| `V6b` | `verifier/_v6b_vault_ap.py`, `_cq_ontology_coverage.py` | Audits `ONT-AP-001..006` (`CQ2Onto`) and `DV-AP-001..012`, enforcing Transactional Link immutability (`DV-AP-007`), mandatory PII Satellite separation (`DV-AP-009`), and steward waivers. |
+| `V7 / V8` | `modeling/critics.py`, `_mmad_critics.py`, `_waiver_rubric.py`, `_critic_partitioner.py`, `horizon.py` | `M-MAD` multi-critic `V7` panel (`SemanticCriticSubscores`, floor gating, `V6b` waiver firewall, `>80`-entity 1-hop Hub-cluster partitioning, blind `cross_provider_critics` pairing) and opt-in Horizon foresight (`V8`). |
+
+### Forward Alignment V1b, Hardened V5, M-MAD Critics & DuckDB Prover
+
+- **Forward Ontology Alignment Gate V1b** (`DV-STR-018..023`). Emitted under `gate="V1"`, `verify_v1b_forward_ontology_alignment` ensures every non-deferred `GraphAOntology` concept binds a Hub and parent link (`DV-STR-018`), every relationship realizes a valid Link with self-ref roles and link attributes (`DV-STR-019`), enumerations emit `ref_*` tables unless `keep_in_satellite` (`DV-STR-020`), `is_pii=True` or inherited `PII_ISOLATION` constraints never leak unmasked outside `sat_*_pii` (`DV-STR-021`, unconditionally non-waivable across Hubs, Links, Satellites, and Z4 Marts), Tier-1 concepts never silently downgrade without SAL bridging (`DV-STR-022`), and `temporal_role` or `user_excluded` columns never drop or leak (`DV-STR-023`).
+- **Hardened V5 Locks and Alg A.9a Lossless-Widening Guard.** `EvolutionLockSpec` (`models/evolution_lock.py`) locks ordered per-binding Hub BKs/KeyTiers/BKCCs/types (`LockedHubGrainSpec`), directional Link `participant_specs` & degenerate keys (`LockedLinkGrainSpec`), Satellite `hash_diff_cols`/CDKs/driving keys/types/nullability (`LockedSatelliteSpec`), and `locked_source_column_types`, while `Alg A.9a` (`is_lossless_type_widening`) blocks incompatible `EVO-03` type drift on retained Satellites and routes incompatible additions into `sat_*_ext_v{N}`.
+- **M-MAD Multi-Critic Panel** (Gate `V7`). `SemanticCriticSubscores` scores 5 axes (`entity_grain_fidelity`, `relationship_role_semantics`, `temporal_bitemporal_rigor`, `privacy_governance_isolation`, `analytical_survivorship_readiness`). `apply_mmad_rubric_gate` caps headline scores at `min(score, round(mean(axes)), min(axes) + 15)` and `<= min(84, v7_floor - 1)` on any axis `< 70` (or `privacy_governance_isolation < 85`); `evaluate_agent_waiver_firewall` blocks agent waivers on `DV-AP-009`, active Steward conflicts, or short/evasive rationales (`< 30` non-whitespace chars or `< 4` distinct words); `partition_vault_for_critic` splits `>80`-entity IRs into disjoint `<= 75`-entity 1-hop Hub-cluster neighborhoods requiring `entity_coverage_ratio == 1.0`; and `cross_provider_critics` pairs orthogonal model families (`gemini`/`agy` vs. `claude`/`claude-cli`) with `[REDACTED_MODEL]` scrubbing.
+- **Hardened In-Memory DuckDB Prover** (`:memory:`). `DuckDbProverAdapter` pairs Pass-1 cross-keyspace safe Hub seeding (`seed_pass1_hub_rows_from_edges`), salted `target_key_digests` RI checks (`_digest_ri_prover.py`) for tables exceeding the `5,000`-row sample cap, Batch-4a (`+31d` forward), 4b (`-15d` retroactive), and 4c (same-`applied_dts` restatement) bitemporal probes verifying `DV-DYN-008` and `DV-DYN-015`, dirty-Bronze Alg A.5 parity (`_dirty_probes.py`), 1..3-col composite MAS `CDK` hints (`_dyn_sat_hints.py`), read-only `CQ2SQL` execution (`_cq_sql_prover.py`), and metamorphic invariance (`MR-1` permutation/micro-batch, `MR-2` `k`-step replay & monotonic append, `MR-3` attribute declaration order invariance).
 
 ### The 15 Non-Negotiable Architecture Invariants
 
@@ -252,10 +263,17 @@ Enterprise catalogs can span thousands of tables. Open-DV keeps both interactive
 | Zone | Physical Objects | Governance Role |
 | --- | --- | --- |
 | Z0 · Bronze & Reference | `brz_*`, `ref_*` | Immutable source mirrors plus static reference tables such as `ref_investment_discretion`. |
-| Z1 · Staging | `staging.stg_*` views | Normalizes whitespace/case, applies `-1:^^` and `-2:^^` sentinels, attaches `BKCC`, and computes Algorithm A.5 hashes. |
-| Z2 · Raw Vault | `hub_*`, `lnk_*`, `sal_*`, `sat_*`, `mas_*`, `esat_*`, `sat_*_pii` | Append-only system of record honoring `INV-05` and mandatory `DV-AP-009` separation for PII attributes. |
-| Z3 · Business Vault | `pit_*`, `brg_*`, `bsat_*`, `vw_<esat>_intervals` | Point-in-Time indices, bridge tables, and policy metrics—strictly excluding `sat_*_pii`. |
+| Z1 · Staging | `staging.stg_*` views | Normalizes whitespace/case, flattens arrays/structs via `LateralUnnestSpec` & `StructuredExtractSpec`, applies `-1:^^` and `-2:^^` sentinels, attaches `BKCC`, and computes Algorithm A.5 hashes. |
+| Z2 · Raw Vault | `hub_*`, `lnk_*`, `sal_*`, `hal_*`, `sat_*`, `mas_*`, `esat_*`, `sat_*_pii` | Append-only system of record honoring `INV-05`, nested `StructType` payloads, and mandatory `DV-AP-009` / `DV-STR-021` separation for PII attributes. |
+| Z3 · Business Vault | `pit_*`, `pit_lnk_*`, `brg_*`, `bv_sat_*`, `vw_<esat>_intervals` | Hub/Link Point-in-Time indices, multi-hop and bounded recursive `hal_*` BOM bridges, and `BusinessRuleSatSpec` policy metrics—strictly excluding `sat_*_pii` and guarding against Z0/Z1 bypasses (`EVAL-AST-01`). |
 | Z4 · Information Mart | `information_mart.vw_*` views | Consumption projections joining natural keys, decoded lookups, and Z3 metrics without binary hashes or PII. |
+
+### Nested, Hierarchical & Business Vault IR
+
+- **Nested StructType and collection types.** `StructType`, `ArrayType`, and `MapType` (`models/_portable_type_parser.py`) preserve nested semantics across all 11 targets (native structs/rows/tuples in SQL engines plus Iceberg `StructType` and Parquet schemas) and serialize deterministically via RFC 8785 JCS before Alg A.5 hashing.
+- **Declarative Zone-1 flattening.** `StagingViewSpec` accepts SQL-injection-free `LateralUnnestSpec` (compiling to `CROSS`/`LEFT LATERAL UNNEST`, `LATERAL FLATTEN`, `LATERAL VIEW EXPLODE`/`POSEXPLODE`, `OPENJSON`, or `ARRAY JOIN` across 8 SQL dialects) and `StructuredExtractSpec` (`JSON_PATH` / `STRUCT_FIELD`), verified statically by `_ast_z1_z3_rules.py`.
+- **Link-PITs and cycle-safe recursive BOM Bridges.** `PitBridgeSpec` supports `root_entity_kind="LINK"` (`pit_lnk_*`) to align multi-Satellite non-transactional Links, and bounded recursive `hal_*` BOM Bridges (`recursive_hal_link`, `max_recursion_depth` in `1..32`) compiled via `_recursive_bridge_dml.py` using `WITH RECURSIVE` (or T-SQL `WITH`), zero-key filtering, and `|hex|` `_visited_path` cycle prevention across all 8 SQL dialects.
+- **11-target BusinessRuleSatSpec and EVAL-AST-01.** `BusinessRuleSatSpec` (`bv_sat_*` in `models/business_vault.py`) replaces hand-written Zone-3 SQL with a typed `BusinessExprNode` AST (`ColRefExpr`, `LiteralExpr`, `BinaryArithExpr` with `DIV_SAFE`, `CoalesceExpr`, `CaseWhenExpr`, `CastExpr`) compiled across 8 SQL dialects, dbt, Iceberg, and Parquet (`_business_sat_compiler.py`) while `_ast_bv_and_zone_rules.py` (`EVAL-AST-01`) blocks any Zone-0 Bronze or Zone-1 Staging bypass into Z2/Z3/Z4 objects.
 
 ### Scaling Mechanics for Large Catalogs
 

@@ -5,6 +5,9 @@
 >
 > The robust solution is a **Neuro-Symbolic Three-Graph Architecture** grounded in: (1) a **domain-independent foundational upper ontology (UFO/OntoUML/BFO)** isomorphic to Data Vault 2.0; (2) **empirical dependency discovery** (Approximate FDs/INDs + SQL query-log mining) before LLM naming; (3) **distribution-free Conformal Prediction & Active Learning**; (4) **pluggable LinkML/OWL/SHACL domain packs**; (5) **bidirectional Graph A $\leftrightarrow$ Graph C algebraic & semantic alignment**; and (6) **multi-layer verification** combining DuckDB empirical proofs, SMT/Datalog/Metamorphic checks, Competency Question (`CQ2SQL`) tests, and anonymized cross-family critics.
 
+> [!NOTE]
+> **Implementation Status (`v2.2.0`):** Phases 1–3 (`Slices 1.1–3.4`) described in these research notes shipped in `v2.2.0` (`#279` — see [`CHANGELOG.md`](../../CHANGELOG.md) and [`ROADMAP.md`](../../ROADMAP.md)) and are verified end-to-end by the 5-Domain Evaluation Matrix in [`tests/benchmarks/test_phase3_five_domain_evaluation_matrix.py`](../../tests/benchmarks/test_phase3_five_domain_evaluation_matrix.py).
+
 ---
 
 ## Executive Summary & Target Architecture
