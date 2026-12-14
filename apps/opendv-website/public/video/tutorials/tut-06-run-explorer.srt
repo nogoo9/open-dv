@@ -1,39 +1,39 @@
 1
-00:00:00,000 --> 00:00:05,958
-Every agent turn in Open-DV is recorded in an append-only Last-Event-ID ledger.
+00:00:00,000 --> 00:00:05,799
+Every agent turn in Open-DV is recorded in an append-only Last-Event-ID event ledger.
 
 2
-00:00:05,958 --> 00:00:11,389
-Open the Runs tab to inspect historical or live Discovery and Vault runs
+00:00:05,799 --> 00:00:10,848
+Open Runs from the top bar to audit historical or live Discovery and Vault
 
 3
-00:00:11,389 --> 00:00:14,330
-without mutating your active workspace.
+00:00:10,848 --> 00:00:13,850
+runs without mutating your active workspace.
 
 4
-00:00:14,680 --> 00:00:19,660
+00:00:14,200 --> 00:00:18,972
 Zooming into Attempt IR and Gate Diffs lets engineers trace exactly how the
 
 5
-00:00:19,660 --> 00:00:24,706
-CEGAR synthesis loop converged: which declarative draft was proposed on each
+00:00:18,972 --> 00:00:23,681
+three-loop CEGAR synthesis converged: which declarative draft each attempt
 
 6
-00:00:24,706 --> 00:00:29,353
-attempt, which deterministic gate flagged a defect, and how the repair
+00:00:23,681 --> 00:00:28,516
+proposed, which deterministic gate flagged a defect, and how the next repair
 
 7
-00:00:29,353 --> 00:00:30,150
+00:00:28,516 --> 00:00:29,280
 resolved it.
 
 8
-00:00:30,500 --> 00:00:36,034
-Finally, the Receipts and Redaction tabs expose every external MCP call
+00:00:29,630 --> 00:00:35,396
+Finally, the Receipts and Redaction tabs expose every external MCP tool call
 
 9
-00:00:36,034 --> 00:00:41,647
-hash, token spend, and masked PII hit count—all exportable as .jsonl for
+00:00:35,396 --> 00:00:40,706
+hash, token and turn budget spend, and exact masked PII hit counts—all
 
 10
-00:00:41,647 --> 00:00:43,050
-compliance review.
+00:00:40,706 --> 00:00:44,120
+downloadable as NDJSON for compliance review.

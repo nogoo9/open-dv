@@ -167,7 +167,7 @@ describe("@opendv/website static build & invariants", () => {
 			walkFiles(DIST_DIR).filter((f) => /\.(?:mp4|mov|webm)$/i.test(f)),
 		).toEqual([]);
 
-		expect(WORKBENCH_TUTORIALS).toHaveLength(7);
+		expect(WORKBENCH_TUTORIALS).toHaveLength(8);
 		for (const tut of WORKBENCH_TUTORIALS) {
 			for (const p of [tut.posterPath, tut.vttPath, tut.srtPath]) {
 				const fp = join(DIST_DIR, p.replace(/^\//, ""));
@@ -217,7 +217,7 @@ describe("@opendv/website static build & invariants", () => {
 		const wpHtml = readDist("blog", "technical-whitepaper", "index.html");
 		expect(homeHtml).toContain("ellipse");
 		expect(readDist("favicon.svg")).toContain("ellipse");
-		expect(tutHtml).toContain("Showing 7 of 7 tutorials");
+		expect(tutHtml).toContain("Showing 8 of 8 tutorials");
 		for (const tut of WORKBENCH_TUTORIALS) {
 			expect(tutHtml).toContain(`data-tutorial-card="${tut.id}"`);
 			const ytId = (youtubeIds as Record<string, string>)[tut.id];

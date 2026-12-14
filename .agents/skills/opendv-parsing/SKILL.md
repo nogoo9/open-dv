@@ -149,3 +149,11 @@ MCP defaults & spillover behavior:
 | `ARCHIVE_SECURITY_VIOLATION` | `2` | Traversal, symlink, UNC, Windows ADS `:`, `--allow-root` escape, or XML `DOCTYPE`/`ENTITY` in `.docx`. |
 | `ARCHIVE_SIZE_LIMIT_EXCEEDED` | `2` | Input `> 250 MiB`, `> max_pages`, `> 40_000_000` render pixels, or `.docx` zip-bomb limit (`500` entries / `250 MiB` / `100.0` ratio above `1 MiB`). |
 | `RESOURCE_NOT_FOUND` | `3` | Missing local input file or `ir.json` path. |
+
+---
+
+## Interactive Co-Pilot & Shell Hygiene
+
+- **Managed Project Sessions:** For guided interactive project creation, source attachment (`source attach` / `source note` / `source approve-scan`), Stage 2–3 Holds, and DuckDB materialization, switch to [`opendv-copilot`](../opendv-copilot/SKILL.md).
+- **Cross-Platform Shell & Python (macOS / Linux / Windows):** Use `uv run python - <<'PY'` in `bash`/`zsh` or `@' ... '@ | uv run python -` in Windows PowerShell when querying `chunks.jsonl` with `duckdb`, avoiding bare `python` or fragile inline quote escaping.
+- **Readable Peeks:** Summarize extracted chunk tables (`page_number`, `block_id`, `redacted`, `snippet`) in a concise Markdown table rather than printing full IR JSON blobs.

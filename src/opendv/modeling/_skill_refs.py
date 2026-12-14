@@ -13,6 +13,7 @@ import opendv.modeling.token_utils as tu
 from opendv.models.errors import ErrorCode, OpenDVError
 
 PUBLIC_SKILL_NAMES: tuple[str, ...] = (
+    "opendv-copilot",
     "data-vault-2-modeling",
     "opendv-modeling",
     "opendv-grounding",

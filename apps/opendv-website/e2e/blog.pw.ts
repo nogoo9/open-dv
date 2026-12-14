@@ -207,7 +207,7 @@ test.describe("Open-DV engineering blog E2E", () => {
 
 		await page.goto("/open-dv/walkthrough/");
 		await page.waitForURL(/\/open-dv\/tutorials\/$/);
-		await expect(page.locator("[data-tutorial-card]")).toHaveCount(7);
+		await expect(page.locator("[data-tutorial-card]")).toHaveCount(8);
 		health.assertClean();
 	});
 });

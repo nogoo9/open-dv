@@ -1,0 +1,251 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Open-DV Interactive CLI · Real Live PTY</title>
+  <link rel="stylesheet" href="/vendor/xterm/css/xterm.css" />
+  <style>
+    *, *::before, *::after {
+      box-sizing: border-box;
+    }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #141413;
+      color: #eceae4;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+    #app {
+      display: flex;
+      flex-direction: column;
+      width: 100vw;
+      height: 100vh;
+      background: #141413;
+    }
+    #titlebar {
+      height: 32px;
+      min-height: 32px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 16px;
+      background: #1c1c1a;
+      border-bottom: 1px solid #2a2a27;
+      user-select: none;
+    }
+    .dots {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      width: 96px;
+    }
+    .dot {
+      width: 11px;
+      height: 11px;
+      border-radius: 50%;
+    }
+    .dot.red { background: #e05d53; }
+    .dot.amber { background: #e6aa3e; }
+    .dot.green { background: #4cb866; }
+    #title-text {
+      font-size: 12px;
+      font-weight: 500;
+      letter-spacing: 0.02em;
+      color: #b7b3a8;
+    }
+    #clock {
+      width: 96px;
+      text-align: right;
+      font-family: "Cascadia Mono", "Cascadia Code", "JetBrains Mono", Consolas, monospace;
+      font-size: 12px;
+      color: #8b877d;
+      font-variant-numeric: tabular-nums;
+    }
+    #terminal-wrap {
+      flex: 1 1 auto;
+      width: 100%;
+      height: calc(100vh - 32px);
+      padding: 14px 18px;
+      overflow: hidden;
+      background: #141413;
+    }
+    #terminal {
+      width: 100%;
+      height: 100%;
+    }
+    .xterm-viewport::-webkit-scrollbar {
+      width: 8px;
+    }
+    .xterm-viewport::-webkit-scrollbar-thumb {
+      background: #2f2e2b;
+      border-radius: 4px;
+    }
+  </style>
+</head>
+<body>
+  <div id="app">
+    <div id="titlebar">
+      <div class="dots">
+        <span class="dot red"></span>
+        <span class="dot amber"></span>
+        <span class="dot green"></span>
+      </div>
+      <div id="title-text">Open-DV Interactive CLI · Real Live PTY</div>
+      <div id="clock">00:00</div>
+    </div>
+    <div id="terminal-wrap">
+      <div id="terminal"></div>
+    </div>
+  </div>
+
+  <script type="module">
+    import { Terminal } from "/vendor/xterm/lib/xterm.mjs";
+    import { FitAddon } from "/vendor/addon-fit/lib/addon-fit.mjs";
+
+    const clockEl = document.getElementById("clock");
+    const t0 = performance.now();
+    setInterval(() => {
+      const secs = Math.floor((performance.now() - t0) / 1000);
+      const mm = String(Math.floor(secs / 60)).padStart(2, "0");
+      const ss = String(secs % 60).padStart(2, "0");
+      clockEl.textContent = `${mm}:${ss}`;
+    }, 250);
+
+    const term = new Terminal({
+      fontFamily: '"Cascadia Mono", "Cascadia Code", "JetBrains Mono", "Fira Code", Consolas, monospace',
+      fontSize: 16,
+      lineHeight: 1.28,
+      scrollback: 10000,
+      cursorBlink: true,
+      cursorStyle: "block",
+      allowProposedApi: false,
+      theme: {
+        background: "#141413",
+        foreground: "#eceae4",
+        cursor: "#e6b86a",
+        cursorAccent: "#141413",
+        selectionBackground: "rgba(230, 184, 106, 0.28)",
+        black: "#1d1d1b",
+        red: "#e06c75",
+        green: "#73c991",
+        yellow: "#e5c07b",
+        blue: "#61afef",
+        magenta: "#c678dd",
+        cyan: "#56b6c2",
+        white: "#dcdfe4",
+        brightBlack: "#6c6960",
+        brightRed: "#f28b94",
+        brightGreen: "#8fe0aa",
+        brightYellow: "#f0d191",
+        brightBlue: "#82c4ff",
+        brightMagenta: "#d895ee",
+        brightCyan: "#73d0dc",
+        brightWhite: "#ffffff",
+      },
+    });
+
+    const fitAddon = new FitAddon();
+    term.loadAddon(fitAddon);
+    term.open(document.getElementById("terminal"));
+    fitAddon.fit();
+    term.focus();
+
+    let lastWriteMs = performance.now();
+    let wsReady = false;
+    window.__ready = false;
+
+    const proto = location.protocol === "https:" ? "wss:" : "ws:";
+    const ws = new WebSocket(`${proto}//${location.host}/ws`);
+
+    function sendResize() {
+      if (ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({ type: "resize", cols: term.cols, rows: term.rows }));
+      }
+    }
+
+    function bufferToText(startRow, endRow) {
+      const buf = term.buffer.active;
+      const lines = [];
+      let current = "";
+      for (let i = startRow; i < endRow; i += 1) {
+        const line = buf.getLine(i);
+        if (!line) continue;
+        const txt = line.translateToString(true);
+        if (line.isWrapped && lines.length > 0) {
+          lines[lines.length - 1] += line.translateToString(true);
+        } else {
+          current = txt;
+          lines.push(current);
+        }
+      }
+      return lines.join("\n");
+    }
+
+    window.__getTerminalText = () => {
+      const buf = term.buffer.active;
+      return bufferToText(0, buf.length);
+    };
+
+    window.__getVisibleText = () => {
+      const buf = term.buffer.active;
+      const start = buf.viewportY;
+      const end = Math.min(buf.length, start + term.rows);
+      return bufferToText(start, end);
+    };
+
+    window.__getLastWriteMs = () => lastWriteMs;
+    window.__getDims = () => ({ cols: term.cols, rows: term.rows });
+    window.__sendRaw = (data) => {
+      if (ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({ type: "input", data: String(data) }));
+      }
+    };
+
+    ws.addEventListener("open", () => {
+      fitAddon.fit();
+      sendResize();
+      wsReady = true;
+    });
+
+    ws.addEventListener("message", (event) => {
+      lastWriteMs = performance.now();
+      let msg;
+      try {
+        msg = JSON.parse(event.data);
+      } catch {
+        term.write(event.data, () => {
+          lastWriteMs = performance.now();
+        });
+        return;
+      }
+      if (msg && msg.type === "output" && typeof msg.data === "string") {
+        term.write(msg.data, () => {
+          lastWriteMs = performance.now();
+          if (wsReady && !window.__ready) {
+            const text = window.__getVisibleText().trim();
+            if (text.length > 0) {
+              window.__ready = true;
+            }
+          }
+        });
+      }
+    });
+
+    term.onData((data) => {
+      if (ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({ type: "input", data }));
+      }
+    });
+
+    window.addEventListener("resize", () => {
+      fitAddon.fit();
+      sendResize();
+    });
+  </script>
+</body>
+</html>

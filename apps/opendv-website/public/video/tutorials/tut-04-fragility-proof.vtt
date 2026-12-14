@@ -1,49 +1,65 @@
 WEBVTT
 
 1
-00:00:00.000 --> 00:00:03.841
-A schema that passes Wave 1 can still break six months later.
+00:00:00.000 --> 00:00:04.757
+A schema that passes Wave 1 can still break six months later when upstream
 
 2
-00:00:03.841 --> 00:00:08.375
-Open the Constraint and Limit Fragility tab to run Gate V8—our proactive
+00:00:04.757 --> 00:00:05.721
+systems change.
 
 3
-00:00:08.375 --> 00:00:13.160
-Horizon Critic that stress-tests your model against future business changes.
+00:00:05.721 --> 00:00:10.350
+Open Constraint and Limit Fragility to run Gate V8—our proactive Horizon
 
 4
-00:00:13.510 --> 00:00:18.236
-The output separates safe evolutions from real breakages: nullable
+00:00:10.350 --> 00:00:14.786
+Critic that stress-tests your model against realistic future business
 
 5
-00:00:18.236 --> 00:00:23.677
-attributes and new ESG feeds absorb natively via companion Satellites, while
+00:00:14.786 --> 00:00:15.300
+changes.
 
 6
-00:00:23.677 --> 00:00:28.546
-fragile constraints—like locked cardinalities or missing bi-temporal
+00:00:15.650 --> 00:00:20.911
+The fragility view pairs a Tier-B V8 Horizon Verdict—summarizing evolutions
 
 7
-00:00:28.546 --> 00:00:32.770
-columns—surface with concrete fixes before you seal Wave 1.
+00:00:20.911 --> 00:00:25.961
+absorbed natively alongside Bucket A ops and Bucket B questions—with the
 
 8
-00:00:33.120 --> 00:00:39.041
-Finally, Sample-Row Proof executes the generated Z0-to-Z4 SQL inside an
+00:00:25.961 --> 00:00:31.152
+Tier-A Structural Fragility ledger and EVO-01 through 08 guarantees so you
 
 9
-00:00:39.041 --> 00:00:43.544
-isolated in-memory DuckDB sandbox on real masked rows.
+00:00:31.152 --> 00:00:35.290
+catch key-tier or cardinality limits before sealing Wave 1.
 
 10
-00:00:43.544 --> 00:00:49.882
-Zooming into the result confirms deterministic SHA-256 hash keys, -1 Unknown
+00:00:35.640 --> 00:00:41.444
+Finally, Sample-Row Proof compiles and runs your Z0-to-Z4 SQL inside an
 
 11
-00:00:49.882 --> 00:00:56.053
-and -2 Error zero-keys, and masked PII columns—actual runtime proof, not a
+00:00:41.444 --> 00:00:47.575
+isolated one-hundred-twenty-eight-megabyte in-memory DuckDB sandbox on real
 
 12
-00:00:56.053 --> 00:00:56.720
-dry run.
+00:00:47.575 --> 00:00:48.556
+masked rows.
+
+13
+00:00:48.556 --> 00:00:54.033
+Zooming into the output confirms length-prefixed SHA-256 hash keys,
+
+14
+00:00:54.033 --> 00:01:00.245
+minus-one Unknown and minus-two Error Zero-Keys, Ghost seeds, and masked PII
+
+15
+00:01:00.245 --> 00:01:06.376
+columns—complementing Gate V6's automated bitemporal and metamorphic replay
+
+16
+00:01:06.376 --> 00:01:07.030
+checks.

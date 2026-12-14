@@ -306,3 +306,11 @@ Check the exit code, `status`, `next_action`, and `remediation_hints` in `verify
 | **`5`** | `UNCERTIFIED_DRAFT` | `WAIVE_OR_ADJUST_PREFERENCES` | Either remediate the `V6b` finding, add an audited `AntiPatternJustification` into `justifications` (`draft.json`) or `persisted_waivers` (`req.json`), or adjust non-strict `modeling_preferences` (`disabled_v6b_blocks`) and re-run. |
 | **`5`** | `HOLD_CHECKPOINTED` | `ASK_HUMAN_HOLD` | (Mode 2) Present `pending_questions` (`ClarificationQuestion` / `HorizonQuestion`) to the user, populate `resume` (`hold_answers`, `answered_question_ids`, or `revert_to_pre_steer: true`) in `req.json`, and re-run `opendv model run`. |
 | **`2`** / **`1`** | `FAILED` | `FAILED` | Fix malformed JSON/flags, guide trust errors (`UNTRUSTED_WORKSPACE_OVERRIDE`), or missing runtime credentials. |
+
+---
+
+## Interactive Co-Pilot & Shell Hygiene
+
+- **Guided Mode-2 Sessions:** For end-to-end interactive terminal runs (`project init` -> `vault build` -> `vault hold` -> `storage migrate` -> `storage query`), use [`opendv-copilot`](../opendv-copilot/SKILL.md).
+- **Cross-Platform Shell & Python (macOS / Linux / Windows):** Write `--input`, `--draft-ir`, and `--answers-json` payloads as clean files (`req.json`, `draft_ir.json`, `answers.json`), and invoke `uv run python` for `SqlGlotVaultCompiler` or DuckDB inspection helpers across `bash`/`zsh` and PowerShell.
+- **Readable Peeks:** Summarize Hubs, Links, PII/Effectivity Satellites, Gate Scorecard verdicts, and query rows in concise Markdown tables.
