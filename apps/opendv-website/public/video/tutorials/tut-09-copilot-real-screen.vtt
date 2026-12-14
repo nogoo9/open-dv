@@ -1,0 +1,133 @@
+WEBVTT
+
+1
+00:00:03.333 --> 00:00:08.228
+Welcome to the Open-DV pure-CLI co-pilot walkthrough, captured live from a
+
+2
+00:00:08.228 --> 00:00:09.948
+real interactive terminal.
+
+3
+00:00:09.948 --> 00:00:14.976
+We list Open-DV's five bundled skills, export them into Claude Code, inspect
+
+4
+00:00:14.976 --> 00:00:20.003
+our four asset-management source files in data, and launch Claude with modal
+
+5
+00:00:20.003 --> 00:00:24.303
+widgets disabled so every checkpoint renders cleanly in Markdown.
+
+6
+00:00:24.714 --> 00:00:29.231
+Loaded with opendv-copilot, the agent runs doctor --probe to verify
+
+7
+00:00:29.231 --> 00:00:34.354
+harnesses and parsing capabilities, explains the three grounding modes—fibo,
+
+8
+00:00:34.354 --> 00:00:38.264
+glossary, and arbitrary—and pauses for our project choice.
+
+9
+00:00:45.381 --> 00:00:50.279
+At Checkpoint 1, we initialize am_copilot in asset_management using fibo
+
+10
+00:00:50.279 --> 00:00:55.245
+mode, disable cross-provider critics to stay on the verified agy harness,
+
+11
+00:00:55.245 --> 00:01:00.212
+and attach SQLite, Parquet, PDF, and Markdown sources—producing a Catalog
+
+12
+00:01:00.212 --> 00:01:04.021
+table that flags scanned page four of the custody guide.
+
+13
+00:01:13.713 --> 00:01:18.779
+Next, we approve scanned page four and run Stage 2 ontology discovery.
+
+14
+00:01:18.779 --> 00:01:24.133
+Open-DV pauses at two real Clarification Holds—Security's business key and
+
+15
+00:01:24.133 --> 00:01:29.416
+Filer versus Issuer CIK—while Claude inspects real source rows locally in
+
+16
+00:01:29.416 --> 00:01:32.093
+DuckDB before presenting our options.
+
+17
+00:01:54.779 --> 00:02:00.662
+We answer the holds by separating filer_cik and issuer cik into distinct
+
+18
+00:02:00.662 --> 00:02:06.546
+collision scopes, validate full coverage across all fifty-eight columns,
+
+19
+00:02:06.546 --> 00:02:12.348
+commit Graph A zero-point-one-point-zero, and launch the Balanced vault
+
+20
+00:02:12.348 --> 00:02:16.679
+build, pausing cleanly at Steward Interrupt V7-Q-001.
+
+21
+00:03:49.254 --> 00:03:54.889
+Applying the initial five-binary-link suggestion triggers Open-DV's
+
+22
+00:03:54.889 --> 00:04:01.112
+non-waivable structural gate V1 DV-STR-011 for chasm risk and stops safely
+
+23
+00:04:01.112 --> 00:04:07.419
+as an uncertified draft, prompting us to unify the ESG relationships into a
+
+24
+00:04:07.419 --> 00:04:10.194
+single six-way unit-of-work link.
+
+25
+00:05:24.437 --> 00:05:30.933
+Resuming the session, Claude supersedes the sticky five-link decision with
+
+26
+00:05:30.933 --> 00:05:36.024
+dec-15c795fb and commits Graph A zero-point-one-point-one.
+
+27
+00:05:36.024 --> 00:05:42.344
+Rebuilding in Balanced mode clears DV-STR-011 and pauses at four Horizon
+
+28
+00:05:42.344 --> 00:05:48.577
+design interrupts—HQ-01 through HQ-04—grounded with live source counts.
+
+29
+00:07:17.680 --> 00:07:22.402
+Submitting our four Horizon answers certifies Wave 1 revision
+
+30
+00:07:22.402 --> 00:07:28.207
+wave-1-c0355a87 with forty-eight entities across Bronze through Information
+
+31
+00:07:28.207 --> 00:07:33.160
+Marts and seventy-four passing checks with zero blocking errors.
+
+32
+00:07:33.160 --> 00:07:38.888
+Finally, storage compile, storage migrate loading two hundred twenty-seven
+
+33
+00:07:38.888 --> 00:07:44.770
+rows, and storage query let us peek directly at live holdings inside DuckDB.

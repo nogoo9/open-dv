@@ -332,3 +332,11 @@ uv run opendv --json ontology glossary --project my_domain --action confirm --ex
 | **`4`** / `REVISION_CONFLICT` | Stale `--expected-sha256` / `If-Match` or `RerankResultBundle` hash mismatch | Re-read current `draft_sha256` / `request_sha256` / `knowledge_source_sha256` and retry. |
 | **`5`** / `HOLD_CHECKPOINTED` | Managed Mode-2 Phase A paused at `glossary_approval` (`0` receipts) or `--steward-control all` paused on `HIGH_STRUCTURAL` delta | Present `draft_glossary_yaml` + `coverage_preview` (or `ClarificationQuestion`s) to steward and run `--action approve\|reject` or `ontology answer`. |
 | **`2`** / `ONT_EVO_CONTRACT_VIOLATION` | Draft glossary JSON passed to `--glossary`, tampered receipt, unconfirmed `imported_unverified` pin, or agent `UpdateAttributeMetadata(is_pii=False)` | Run `--action approve` (Mode 1) or `--action confirm` (Mode 2 imported `.opendv.zip`) first; never propose `is_pii=False` as an agent. |
+
+---
+
+## Interactive Co-Pilot & Shell Hygiene
+
+- **Guided Mode-2 Sessions:** When interactively creating a project (`--domain-mode fibo|glossary|arbitrary`), attaching sources, and resolving Clarification Holds with a user in `agy` or Claude Code, follow [`opendv-copilot`](../opendv-copilot/SKILL.md).
+- **Cross-Platform Shell & Python (macOS / Linux / Windows):** Pass JSON payloads as files (e.g., `--answers-json answers.json`) and use `uv run python` (heredoc in `bash`/`zsh` or `@' ... '@ | uv run python -` in PowerShell) instead of bare system `python` when inspecting `profile_bundle.json` or `graph_a.yaml`.
+- **Readable Peeks:** Present `profile_bundle.json` tables, PII columns, containment overlaps, and `P1–P4` steward questions as concise Markdown tables instead of raw JSON dumps.

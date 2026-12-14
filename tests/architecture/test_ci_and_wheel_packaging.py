@@ -314,6 +314,7 @@ def test_pyproject_wheel_packaging_configuration() -> None:
     assert "src/opendv/grounding/providers/glossary/example_glossary.yaml" in artifacts
     assert wheel_cfg["force-include"]["schemas/v2"] == "opendv/schemas/v2"
     for public_skill in (
+        "opendv-copilot",
         "data-vault-2-modeling",
         "opendv-modeling",
         "opendv-grounding",

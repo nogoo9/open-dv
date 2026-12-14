@@ -159,22 +159,22 @@ test.describe("Open-DV website E2E", () => {
 		).toBeDisabled();
 
 		await page.goto("/open-dv/tutorials/");
-		await expect(page.locator("[data-tutorial-card]")).toHaveCount(7);
+		await expect(page.locator("[data-tutorial-card]")).toHaveCount(8);
 		await expect(
 			page.locator(
 				"[data-tutorial-card] .youtube-facade [data-youtube-trigger]",
 			),
-		).toHaveCount(7);
+		).toHaveCount(8);
 		await expect(page.locator("[data-tutorial-card] video")).toHaveCount(0);
 		await page
 			.locator('[data-transcript-filter="true"]')
 			.fill("Clarification Hold");
 		await expect(page.locator('[data-transcript-count="true"]')).toContainText(
-			"Showing 1 of 7 tutorials",
+			"Showing 2 of 8 tutorials",
 		);
 		await page.locator('[data-transcript-filter="true"]').fill("");
 		await expect(page.locator('[data-transcript-count="true"]')).toContainText(
-			"Showing 7 of 7 tutorials",
+			"Showing 8 of 8 tutorials",
 		);
 		health.assertClean();
 		await health.allowYoutubeAfterPassiveLoad();

@@ -1,43 +1,79 @@
 1
-00:00:00,000 --> 00:00:04,041
-Start by creating a local project and choosing a grounding mode.
+00:00:00,000 --> 00:00:02,469
+Welcome to Open-DV two-point-two.
 
 2
-00:00:04,041 --> 00:00:08,524
-For asset management, we select the bundled FIBO Pack so business terms
+00:00:02,469 --> 00:00:08,006
+Start by creating an isolated local project and choosing a grounding mode.
 
 3
-00:00:08,524 --> 00:00:13,260
-anchor to an established financial ontology—while keeping every source file
+00:00:08,006 --> 00:00:13,169
+For asset management, we select Financial with the bundled FIBO Pack,
 
 4
-00:00:13,260 --> 00:00:14,270
-on your machine.
+00:00:13,169 --> 00:00:18,107
+alongside Enterprise Glossary governance and Arbitrary Cold Start.
 
 5
-00:00:14,620 --> 00:00:20,250
-Next, attach structured and unstructured sources together: our SEC 13F and
+00:00:18,107 --> 00:00:23,120
+Under the hood, Open-DV ships five wheel-bundled reference ontology
 
 6
-00:00:20,250 --> 00:00:25,576
-Treasury SQLite database, an ESG stewardship Parquet file, and a plain
+00:00:23,120 --> 00:00:28,657
+packs—FIBO, FHIR/OMOP, ISA-95/GS1, TM Forum SID, and Schema.org B2B—paired
 
 7
-00:00:25,576 --> 00:00:27,630
-Markdown governance policy.
+00:00:28,657 --> 00:00:33,520
+with six built-in DomainPacks across common, finance, healthcare,
 
 8
-00:00:27,980 --> 00:00:33,681
-Look closely at the profiled output: Open-DV indexes all seven tables and 31
+00:00:33,520 --> 00:00:36,214
+manufacturing, telecom, and SAP ERP.
 
 9
-00:00:33,681 --> 00:00:39,233
-ESG columns locally, flags sensitive fields like stewardship_officer_email
+00:00:36,214 --> 00:00:41,826
+API keys stay in your OS keyring, and the local Workbench binds strictly to
 
 10
-00:00:39,233 --> 00:00:43,209
-for masking, and keeps raw rows out of agent prompts.
+00:00:41,826 --> 00:00:44,220
+loopback with zero login tokens.
 
 11
-00:00:43,209 --> 00:00:48,010
-Now Stage 2 has both schema statistics and written policy rules.
+00:00:44,570 --> 00:00:49,688
+Next, attach structured and unstructured sources together: our SEC 13F and
+
+12
+00:00:49,688 --> 00:00:54,530
+Treasury SQLite database, an ESG stewardship Parquet file, and a plain
+
+13
+00:00:54,530 --> 00:00:56,398
+Markdown governance policy.
+
+14
+00:00:56,398 --> 00:01:02,000
+Every source stays on your machine while Open-DV prepares deterministic profiles.
+
+15
+00:01:02,350 --> 00:01:07,557
+Look closely at the profiled output: Python profiles all six SQLite tables
+
+16
+00:01:07,557 --> 00:01:12,834
+plus thirty-one ESG columns locally—running empirical functional-dependency
+
+17
+00:01:12,834 --> 00:01:18,040
+and containment checks while indexing policy sections like the stewardship
+
+18
+00:01:18,040 --> 00:01:21,418
+officer email requirement in our Markdown notes.
+
+19
+00:01:21,418 --> 00:01:26,765
+The catalog tracks PII counts and column shapes locally so zero raw PII rows
+
+20
+00:01:26,765 --> 00:01:29,650
+ever leave your machine in agent prompts.

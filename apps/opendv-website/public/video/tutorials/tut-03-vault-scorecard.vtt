@@ -1,49 +1,73 @@
 WEBVTT
 
 1
-00:00:00.000 --> 00:00:06.057
-In Stage 3, choose a verification policy—Balanced enables both deterministic
+00:00:00.000 --> 00:00:05.349
+In Stage 3, pick Balanced in the Build Policy selector and open Modeling
 
 2
-00:00:06.057 --> 00:00:10.202
-gates and live DuckDB proving—and click Build Vault.
+00:00:05.349 --> 00:00:10.623
+Strategies to inspect hub integration, link cardinality, downgraded V6b
 
 3
-00:00:10.202 --> 00:00:16.100
-The AI planner drafts declarative Vault IR JSON, never raw hand-coded DDL.
+00:00:10.623 --> 00:00:14.709
+blocks, and V6 real-row proving—then click Build Vault.
 
 4
-00:00:16.450 --> 00:00:21.576
-Filtering by Zone Z2 reveals ten Hubs, one Link, and eleven Satellites.
+00:00:14.709 --> 00:00:19.984
+Notice the crucial boundary: the AI planner drafts declarative Vault IR
 
 5
-00:00:21.576 --> 00:00:26.197
-Notice how sensitive stewardship fields from our policy doc were
+00:00:19.984 --> 00:00:25.110
+JSON, while deterministic Python compilers generate all physical SQL.
 
 6
-00:00:26.197 --> 00:00:29.085
-automatically split into a dedicated PII
+00:00:25.460 --> 00:00:30.765
+Filtering Zone Z2 reveals ten Hubs, one Link, and eleven Satellites across
 
 7
-00:00:29.085 --> 00:00:34.499
-Satellite—sat_proxy_ballot_pii—while multi-row mandate rules compile into a
+00:00:30.765 --> 00:00:32.701
+our five-zone architecture.
 
 8
-00:00:34.499 --> 00:00:36.160
-Multi-Active Satellite.
+00:00:32.701 --> 00:00:37.218
+Look at sat_proxy_ballot_pii: sensitive stewardship fields like
 
 9
-00:00:36.510 --> 00:00:43.170
-Under Rule Scorecard, every table is audited against deterministic gates V1 through V6b.
+00:00:37.218 --> 00:00:42.022
+steward_review_required automatically isolated into a dedicated PII
 
 10
-00:00:43.170 --> 00:00:48.922
-Instead of trusting model prose, you see exact pass counts for hash recipes,
+00:00:42.022 --> 00:00:47.470
+Satellite excluded from Z4 marts, while multi-row mandate rules compile into
 
 11
-00:00:48.922 --> 00:00:53.992
-ghost keys, and PII isolation—with audited Steward waivers only for
+00:00:47.470 --> 00:00:52.632
+mas_mandate_rule_core with child dependent keys—and Scoped SQL shows the
 
 12
-00:00:53.992 --> 00:00:55.960
-explicitly waivable rules.
+00:00:52.632 --> 00:00:55.070
+deterministic SHA-256 hash recipe.
+
+13
+00:00:55.420 --> 00:01:01.731
+Under Rule Scorecard, every table is checked against deterministic gates V1
+
+14
+00:01:01.731 --> 00:01:07.958
+through V6b—including Gate V1b forward ontology alignment rules DV-STR-018
+
+15
+00:01:07.958 --> 00:01:14.101
+through 023 under gate V1 and non-waivable PII isolation under DV-STR-021
+
+16
+00:01:14.101 --> 00:01:15.279
+and DV-AP-009.
+
+17
+00:01:15.279 --> 00:01:21.001
+Any manual Steward overrides live in the Decisions tab, triggering a
+
+18
+00:01:21.001 --> 00:01:24.030
+stale-rebuild cue until re-verified.

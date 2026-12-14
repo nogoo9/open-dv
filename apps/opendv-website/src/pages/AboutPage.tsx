@@ -108,8 +108,8 @@ export function AboutPage({
 							<p className="eyebrow">Explore Open-DV</p>
 							<h2>See what the collective built</h2>
 							<p className="section-intro">
-								Watch the 7 live Workbench feature tutorials or read the full
-								Data Vault 2.0 formal whitepaper.
+								Watch the 8 live Workbench &amp; terminal feature tutorials or
+								read the full Data Vault 2.0 formal whitepaper.
 							</p>
 						</div>
 						<div className="btn-row">

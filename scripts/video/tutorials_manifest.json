@@ -8,44 +8,44 @@
     {
       "id": "tut-01-setup-profiling",
       "number": 1,
-      "stageLabel": "Stage 1 · Setup & Sources",
-      "title": "Project Setup, FIBO Grounding & Local Source Profiling",
-      "summary": "Create an isolated project, anchor to the bundled FIBO financial pack, attach SQLite, Parquet, and Markdown policy files locally, and verify catalog profiling before any LLM prompt runs.",
+      "stageLabel": "Stage 1 · Setup & Data",
+      "title": "Project Setup, Grounding Modes & Local Source Profiling",
+      "summary": "Create an isolated project, anchor to the bundled FIBO financial pack (alongside Enterprise Glossary, Arbitrary Cold Start, 5 reference ontology packs, and 6 DomainPacks), attach SQLite, Parquet, and Markdown policy files locally, and inspect catalog profiling before any LLM prompt runs.",
       "routeHint": "/projects/am-ibor-w1/setup",
       "keyMetric": "7 tables · 1 doc · 0 raw PII rows sent off-wire",
       "interactions": [
         "Click + New Project, set Project ID am-ibor-w1, namespace asset_management, and mode fibo.",
-        "Confirm Financial (FIBO Pack v2) and enter optional Business Context Hints.",
+        "Confirm Financial (FIBO Pack v2) alongside Enterprise Glossary & Arbitrary Cold Start, and save Business Context Hints.",
         "Use Path / Databricks to attach am_sec_treasury_ibor.sqlite and am_esg_stewardship_proxy.parquet.",
-        "Use Upload File to attach am_stewardship_domain_notes.md and inspect the Catalog Table Preview."
+        "Use Upload Files to attach am_stewardship_domain_notes.md and inspect the Catalog Table Preview."
       ],
       "outputAnalysis": [
-        "All 6 SQLite tables (issuers, securities, institutional_filers, holdings_13f, treasury_rates, yield_curves) plus the 31-column ESG Parquet file profile deterministically in Python.",
-        "Sensitive fields such as stewardship_officer_email are tagged locally for masking before Stage 2 runs.",
-        "Document mapping indexes section spans in am_stewardship_domain_notes.md so Stage 2 quotes exact policy rules."
+        "All 6 SQLite tables (issuers, securities, institutional_filers, holdings_13f, treasury_rates, yield_curves) plus the 31-column ESG Parquet file (30 rows) profile deterministically in Python.",
+        "Document mapping indexes section spans in am_stewardship_domain_notes.md (including the stewardship_officer_email requirement), while sensitive attributes stay isolated off-wire.",
+        "OS keyring stores provider API keys (KeyringSecretStore) and loopback 127.0.0.1:8420 requires no tokens while failing closed on non-loopback binds (exit 40)."
       ],
       "beats": [
         {
           "id": "1a-create-mode",
-          "label": "Create Project & Grounding Mode",
-          "narration": "Start by creating a local project and choosing a grounding mode. For asset management, we select the bundled FIBO Pack so business terms anchor to an established financial ontology—while keeping every source file on your machine.",
+          "label": "Create Project, Grounding Modes & Context Hints",
+          "narration": "Welcome to Open-DV two-point-two. Start by creating an isolated local project and choosing a grounding mode. For asset management, we select Financial with the bundled FIBO Pack, alongside Enterprise Glossary governance and Arbitrary Cold Start. Under the hood, Open-DV ships five wheel-bundled reference ontology packs—FIBO, FHIR/OMOP, ISA-95/GS1, TM Forum SID, and Schema.org B2B—paired with six built-in DomainPacks across common, finance, healthcare, manufacturing, telecom, and SAP ERP. API keys stay in your OS keyring, and the local Workbench binds strictly to loopback with zero login tokens.",
           "zoom": null
         },
         {
           "id": "1b-attach-sources",
           "label": "Attach Real Structured & Policy Sources",
-          "narration": "Next, attach structured and unstructured sources together: our SEC 13F and Treasury SQLite database, an ESG stewardship Parquet file, and a plain Markdown governance policy.",
+          "narration": "Next, attach structured and unstructured sources together: our SEC 13F and Treasury SQLite database, an ESG stewardship Parquet file, and a plain Markdown governance policy. Every source stays on your machine while Open-DV prepares deterministic profiles.",
           "zoom": null
         },
         {
           "id": "1c-zoom-catalog",
-          "label": "Zoom: Catalog & Local PII Masking Preview",
-          "narration": "Look closely at the profiled output: Open-DV indexes all seven tables and 31 ESG columns locally, flags sensitive fields like stewardship_officer_email for masking, and keeps raw rows out of agent prompts. Now Stage 2 has both schema statistics and written policy rules.",
+          "label": "Zoom: Catalog & Local Privacy Fence",
+          "narration": "Look closely at the profiled output: Python profiles all six SQLite tables plus thirty-one ESG columns locally—running empirical functional-dependency and containment checks while indexing policy sections like the stewardship officer email requirement in our Markdown notes. The catalog tracks PII counts and column shapes locally so zero raw PII rows ever leave your machine in agent prompts.",
           "zoom": {
             "rectKey": "catalog-preview",
             "scale": 1.62,
-            "calloutTitle": "Local Catalog & PII Fence",
-            "calloutBody": "7 tables + 31 ESG cols indexed locally · sensitive contact attributes flagged off-wire."
+            "calloutTitle": "Local Catalog & Privacy Fence",
+            "calloutBody": "7 tables + 31 ESG cols indexed locally · policy spans mapped without off-wire row leaks."
           }
         }
       ]
@@ -54,32 +54,32 @@
       "id": "tut-02-ontology-holds",
       "number": 2,
       "stageLabel": "Stage 2 · Business Concepts",
-      "title": "Ontology Discovery, Clarification Holds, Ask FIBO & Evidence Grounding",
-      "summary": "Run concept discovery, resolve an ambiguous SEC cik Clarification Hold with real sample rows, verify FIBO IRIs via BM25 search, and commit Graph A with quoted policy citations.",
+      "title": "Ontology Discovery, Clarification Holds, Ask FIBO & Column Coverage",
+      "summary": "Run concept discovery, resolve an ambiguous SEC cik Clarification Hold with real sample rows, verify FIBO IRIs via Ask FIBO, inspect Extracted Evidence & Column Coverage, and commit Graph A with quoted policy citations.",
       "routeHint": "/projects/am-ibor-w1/concepts",
-      "keyMetric": "11 grounded concepts · 0% cik overlap disambiguated",
+      "keyMetric": "11 grounded concepts · 100% column coverage · 0% cik split",
       "interactions": [
         "Click Discover Business Concepts and watch the Milestone Narrator pause at STEP4 · HOLD_CHECKPOINTED.",
-        "Open Draft Glossary & Holds to compare Berkshire Filer CIK vs Apple Issuer CIK and submit the Recommended answer.",
-        "Inspect Ask FIBO BM25 hits for Financial Security and review verbatim policy quotes in Extracted Evidence.",
-        "Click Accept All Grounded -> Validate & Save, then inspect Institutional Filer in Ontology Explorer & Focused Concept Graph."
+        "Open Draft Glossary & Holds to compare Berkshire Filer CIK vs Apple Issuer CIK and click Submit Answer & Resume Discovery →.",
+        "Inspect Ask FIBO hits for Financial Security, review Extracted Evidence citations, and open Column Coverage to verify 100% column accountability.",
+        "Click Accept All Ready -> Validate & Save, then inspect Institutional Filer in Ontology Explorer & Focused Concept Graph."
       ],
       "outputAnalysis": [
-        "The Hold card prevents a classic financial modeling bug: holdings_13f.filer_cik (0001067983) and issuers.cik (0000320193) share 0% value overlap and receive distinct BKCC collision scopes.",
-        "Accepted candidates commit an immutable Graph A revision (ont-0.1.0) linking 11 canonical concepts to FIBO skos:exactMatch URIs and Markdown citations.",
-        "Structured table bindings map column grain and types before Stage 3 generates any Data Vault structure."
+        "The Hold card prevents a classic financial modeling bug: holdings_13f.filer_cik (0001067983) and issuers.cik (0000320193) share 0% value overlap and receive distinct TIER_3_LOCAL_SCOPED BKCC collision scopes.",
+        "Column Coverage (Column Coverage & Exclusions modal) enforces 100% column accountability across mapped, staged, and Steward-excluded columns before commit.",
+        "Accepted candidates commit an immutable Graph A revision (ont-0.1.0) via CAS OntologyDelta linking 11 canonical concepts to FIBO skos:exactMatch URIs and Markdown citations."
       ],
       "beats": [
         {
           "id": "2a-discovery-hold",
           "label": "Discovery Pause on Clarification Hold",
-          "narration": "In Stage 2, the discovery agent scans table profiles and policy prose to propose business concepts. When it detects two cik columns with zero value overlap, it stops cleanly at a Clarification Hold instead of guessing.",
+          "narration": "In Stage 2, the discovery agent reads your local schema profiles and policy prose to propose business concepts. When it detects two CIK columns across holdings and issuers with zero value overlap, it pauses cleanly at a Clarification Hold instead of guessing.",
           "zoom": null
         },
         {
           "id": "2b-zoom-hold",
           "label": "Zoom: Hold Evidence Table & BKCC Split",
-          "narration": "Zooming into the Hold card shows real sample rows side by side: Berkshire Hathaway's filer CIK versus Apple's issuer CIK. Confirming this split assigns a scoped collision key so filers and issuers never merge into the same Hub.",
+          "narration": "Zooming into the Hold card shows real sample rows side by side: Berkshire Hathaway's filer CIK versus Apple's issuer CIK. Confirming this split assigns distinct Tier-3 locally scoped collision keys so filers and issuers never merge into the same Hub.",
           "zoom": {
             "rectKey": "hold-card",
             "scale": 1.68,
@@ -89,13 +89,13 @@
         },
         {
           "id": "2c-zoom-graph-a",
-          "label": "Ask FIBO, Evidence & Zoom: Committed Graph A",
-          "narration": "You can verify standard IRIs anytime in Ask FIBO, inspect verbatim policy citations under Extracted Evidence, and commit the batch. The locked Graph A output gives us eleven grounded concepts—complete with FIBO mappings and source bindings—before a single line of SQL is written.",
+          "label": "Ask FIBO, Column Coverage & Zoom: Committed Graph A",
+          "narration": "You can look up standard IRIs anytime in Ask FIBO, audit verbatim policy citations under Extracted Evidence—where Checks 1 through 6 catch prose-versus-schema contradictions—and open Column Coverage to verify one hundred percent column accountability before saving. The committed Graph A revision locks eleven grounded concepts with FIBO mappings and source bindings before a single line of SQL is written.",
           "zoom": {
             "rectKey": "graph-a-explorer",
             "scale": 1.58,
             "calloutTitle": "Committed Graph A (11 Concepts)",
-            "calloutBody": "FIBO skos:exactMatch + quoted policy spans + table bindings locked in ont-0.1.0."
+            "calloutBody": "FIBO skos:exactMatch + quoted policy spans + 100% column coverage in ont-0.1.0."
           }
         }
       ]
@@ -103,48 +103,48 @@
     {
       "id": "tut-03-vault-scorecard",
       "number": 3,
-      "stageLabel": "Stage 3 · Vault Model & Scorecard",
-      "title": "3-Loop CEGAR Synthesis, Zone Explorer & V1–V6b Rule Scorecard",
-      "summary": "Configure Balanced CEGAR verification, synthesize Zones Z0 through Z4, inspect automatic PII and Multi-Active Satellite isolation in Z2, and audit every V1–V6b rule check.",
+      "stageLabel": "Stage 3 · Vault Model & Proof",
+      "title": "3-Loop CEGAR Synthesis, Zone Explorer, Decisions & Rule Scorecard",
+      "summary": "Select Balanced Build Policy, inspect Modeling Strategies & V6 Proving, synthesize Zones Z0 through Z4, inspect automatic PII and Multi-Active Satellite isolation in Z2, audit V1–V6b rules, and review Decisions.",
       "routeHint": "/projects/am-ibor-w1/vault?tab=scorecard",
       "keyMetric": "10 Hubs · 1 Link · 11 Satellites · Z0–Z4 verified",
       "interactions": [
-        "Review Balanced policy in Modeling Strategies and click Build Vault to run the 3-Loop CEGAR pipeline.",
-        "Filter entities across Z0–Z4, click sat_proxy_ballot_pii, and inspect Columns, Scoped SQL, and Zone Flow Graph.",
-        "Switch to Rule Scorecard, filter gates V1 through V6b, and click Re-Verify (V6)."
+        "Verify Balanced in Build Policy, open Modeling Strategies & V6 Proving, and click Build Vault to run the 3-Loop CEGAR pipeline.",
+        "Filter entities across Z0–Z4, click sat_proxy_ballot_pii, and inspect Scoped SQL and mas_mandate_rule_core.",
+        "Switch to Rule Scorecard, filter gates V1 through V6b (including Gate V1b DV-STR-018..023 and DV-AP-009), click Re-Verify (V6), and inspect Decisions."
       ],
       "outputAnalysis": [
-        "AI drafts declarative Vault IR JSON, while the deterministic compiler synthesizes 7 Z0 Bronze tables, 7 Z1 Staging views, 10 Hubs, 1 Link, 11 Satellites, 1 PIT, and 10 Z4 Information Mart views.",
+        "AI drafts declarative VaultSchemaIR v2.0 JSON, while the deterministic compiler synthesizes 7 Z0 Bronze tables, 7 Z1 Staging views, 10 Hubs, 1 Link, 11 Satellites, 1 PIT, and 10 Z4 Information Mart views.",
         "steward_review_required and voting governance columns isolate cleanly into sat_proxy_ballot_pii, and multi-row mandate policies compile into mas_mandate_rule_core with child dependent keys.",
-        "Rule Scorecard replaces prose assurances with deterministic PASS/FAIL gates (such as DV-AP-007 PII isolation) and auditable Steward waiver workflows."
+        "Rule Scorecard audits deterministic PASS/FAIL checks across Gate V1b forward ontology alignment (DV-STR-018..023 under gate V1), non-waivable DV-STR-021 / V6b DV-AP-009 PII isolation, and persisted Decisions overrides."
       ],
       "beats": [
         {
           "id": "3a-build-vault",
-          "label": "Policy Selection & Build Vault",
-          "narration": "In Stage 3, choose a verification policy—Balanced enables both deterministic gates and live DuckDB proving—and click Build Vault. The AI planner drafts declarative Vault IR JSON, never raw hand-coded DDL.",
+          "label": "Policy Selection, Strategies & Build Vault",
+          "narration": "In Stage 3, pick Balanced in the Build Policy selector and open Modeling Strategies to inspect hub integration, link cardinality, downgraded V6b blocks, and V6 real-row proving—then click Build Vault. Notice the crucial boundary: the AI planner drafts declarative Vault IR JSON, while deterministic Python compilers generate all physical SQL.",
           "zoom": null
         },
         {
           "id": "3b-zoom-z2-split",
           "label": "Zoom: Z2 Raw Vault PII & MAS Split",
-          "narration": "Filtering by Zone Z2 reveals ten Hubs, one Link, and eleven Satellites. Notice how sensitive stewardship fields from our policy doc were automatically split into a dedicated PII Satellite—sat_proxy_ballot_pii—while multi-row mandate rules compile into a Multi-Active Satellite.",
+          "narration": "Filtering Zone Z2 reveals ten Hubs, one Link, and eleven Satellites across our five-zone architecture. Look at sat_proxy_ballot_pii: sensitive stewardship fields like steward_review_required automatically isolated into a dedicated PII Satellite excluded from Z4 marts, while multi-row mandate rules compile into mas_mandate_rule_core with child dependent keys—and Scoped SQL shows the deterministic SHA-256 hash recipe.",
           "zoom": {
             "rectKey": "z2-pii-split",
             "scale": 1.62,
             "calloutTitle": "Automatic Z2 PII & MAS Isolation",
-            "calloutBody": "sat_proxy_ballot_pii isolated from core voting attributes; mas_mandate_rule_core tracks multi-active rules."
+            "calloutBody": "sat_proxy_ballot_pii isolated from Z4 marts; mas_mandate_rule_core tracks multi-active rules."
           }
         },
         {
           "id": "3c-zoom-scorecard",
-          "label": "Zoom: Deterministic V1–V6b Scorecard",
-          "narration": "Under Rule Scorecard, every table is audited against deterministic gates V1 through V6b. Instead of trusting model prose, you see exact pass counts for hash recipes, ghost keys, and PII isolation—with audited Steward waivers only for explicitly waivable rules.",
+          "label": "Zoom: V1–V6b Rule Scorecard & Decisions",
+          "narration": "Under Rule Scorecard, every table is checked against deterministic gates V1 through V6b—including Gate V1b forward ontology alignment rules DV-STR-018 through 023 under gate V1 and non-waivable PII isolation under DV-STR-021 and DV-AP-009. Any manual Steward overrides live in the Decisions tab, triggering a stale-rebuild cue until re-verified.",
           "zoom": {
             "rectKey": "scorecard-matrix",
             "scale": 1.68,
             "calloutTitle": "V1–V6b Symbolic Verification",
-            "calloutBody": "Hash-key determinism, Ghost seeds, and DV-AP-007 PII isolation audited per table."
+            "calloutBody": "Gate V1b alignment, Ghost seeds, and DV-STR-021 / DV-AP-009 PII isolation audited per table."
           }
         }
       ]
@@ -154,45 +154,45 @@
       "number": 4,
       "stageLabel": "Stage 3 · Gate V8 & DuckDB Proof",
       "title": "Proactive Schema Breakage Analysis (Gate V8) & Sample-Row DuckDB Proof",
-      "summary": "Stress-test your Wave 1 Vault against future business changes with the Tier-A Structural Fragility ledger and Tier-B V8 Horizon Critic, then prove Z0–Z4 SQL on real masked rows inside :memory: DuckDB.",
-      "routeHint": "/projects/am-ibor-w1/vault?tab=proof",
-      "keyMetric": "V8 Score 94 · Real :memory: DuckDB proof",
+      "summary": "Stress-test your Wave 1 Vault against future business changes with Tier-A Structural Fragility and Tier-B V8 Horizon Critic, then prove Z0–Z4 SQL on real masked rows inside :memory: DuckDB.",
+      "routeHint": "/projects/am-ibor-w1/vault?tab=fragility",
+      "keyMetric": "V8 Horizon Critic · Real :memory: DuckDB proof",
       "interactions": [
         "Open Constraint & Limit Fragility, trigger Run Horizon Review (V8), filter fragility categories, and inspect EVO-01..08 cards.",
         "Switch to Sample-Row Proof, choose Masked Real Source, and click Run Sample-Row Proof."
       ],
       "outputAnalysis": [
-        "Gate V8 distinguishes changes absorbed natively (like nullable CUSIP history and additive ESG feeds) from breaking business shapes such as locked cardinalities or missing bi-temporal applied_dts columns.",
+        "Gate V8 pairs Tier-B V8 Horizon Verdict counts (absorbed_natively, bucket_a_ops, bucket_b_questions) with the deterministic Tier-A Structural Fragility ledger and EVO-01..08 guarantees.",
         "Sample-Row Proof executes compiled Z0–Z4 SQL inside an isolated 128 MB :memory: DuckDB slice over public_am rows.",
-        "Output rows concretely display UNHEX(SHA256) hash keys, -1 Unknown / -2 Error Zero-Keys, Ghost boundary seeds, and Masked column badges."
+        "Output rows display length-prefixed SHA-256 hash keys (Alg A.5), -1 Unknown (0x00..00) / -2 Error (0xFF..FF) Dual Zero-Keys, Ghost boundary seeds, and <MASKED_PII> badges."
       ],
       "beats": [
         {
           "id": "4a-run-horizon",
           "label": "Run Gate V8 Horizon Review",
-          "narration": "A schema that passes Wave 1 can still break six months later. Open the Constraint and Limit Fragility tab to run Gate V8—our proactive Horizon Critic that stress-tests your model against future business changes.",
+          "narration": "A schema that passes Wave 1 can still break six months later when upstream systems change. Open Constraint and Limit Fragility to run Gate V8—our proactive Horizon Critic that stress-tests your model against realistic future business changes.",
           "zoom": null
         },
         {
           "id": "4b-zoom-fragility",
           "label": "Zoom: V8 Horizon Verdict & Breakage Matrix",
-          "narration": "The output separates safe evolutions from real breakages: nullable attributes and new ESG feeds absorb natively via companion Satellites, while fragile constraints—like locked cardinalities or missing bi-temporal columns—surface with concrete fixes before you seal Wave 1.",
+          "narration": "The fragility view pairs a Tier-B V8 Horizon Verdict—summarizing evolutions absorbed natively alongside Bucket A ops and Bucket B questions—with the Tier-A Structural Fragility ledger and EVO-01 through 08 guarantees so you catch key-tier or cardinality limits before sealing Wave 1.",
           "zoom": {
             "rectKey": "v8-fragility",
             "scale": 1.65,
-            "calloutTitle": "Gate V8 Horizon Critic (94/100)",
-            "calloutBody": "Flags breaking business shapes upfront alongside EVO-01..08 safe wave guarantees."
+            "calloutTitle": "Gate V8 Horizon & Tier-A Fragility",
+            "calloutBody": "Summarizes natively absorbed changes alongside Bucket A/B findings and EVO-01..08 rules."
           }
         },
         {
           "id": "4c-zoom-proof",
           "label": "Zoom: :memory: DuckDB Sample-Row Proof",
-          "narration": "Finally, Sample-Row Proof executes the generated Z0-to-Z4 SQL inside an isolated in-memory DuckDB sandbox on real masked rows. Zooming into the result confirms deterministic SHA-256 hash keys, -1 Unknown and -2 Error zero-keys, and masked PII columns—actual runtime proof, not a dry run.",
+          "narration": "Finally, Sample-Row Proof compiles and runs your Z0-to-Z4 SQL inside an isolated one-hundred-twenty-eight-megabyte in-memory DuckDB sandbox on real masked rows. Zooming into the output confirms length-prefixed SHA-256 hash keys, minus-one Unknown and minus-two Error Zero-Keys, Ghost seeds, and masked PII columns—complementing Gate V6's automated bitemporal and metamorphic replay checks.",
           "zoom": {
             "rectKey": "duckdb-proof",
             "scale": 1.68,
             "calloutTitle": "Live :memory: DuckDB Row Proof",
-            "calloutBody": "Verifies SHA-256 keys, -1/-2 Zero-Keys, Ghost seeds, and <MASKED_PII> transforms."
+            "calloutBody": "Verifies Alg A.5 SHA-256 keys, -1/-2 Zero-Keys, Ghost seeds, and <MASKED_PII> transforms."
           }
         }
       ]
@@ -200,32 +200,32 @@
     {
       "id": "tut-05-compile-seal",
       "number": 5,
-      "stageLabel": "Stage 4 · Compile & Seal",
+      "stageLabel": "Stage 4 · Compile & Export",
       "title": "Multi-Target Compilation, Live DuckDB Querying & Wave Sealing",
       "summary": "Emit SQL and dbt packages across 11 storage dialects from one certified Vault IR, materialize public_am rows locally into DuckDB, query the Information Mart, and seal Wave 1.",
       "routeHint": "/projects/am-ibor-w1/export",
-      "keyMetric": "11 targets compiled · Wave 1 sealed (lock-1)",
+      "keyMetric": "11 targets compiled · Wave 1 sealed (wave-1)",
       "interactions": [
         "Click Compile All 11 Targets and compare DuckDB Local, Snowflake, and dbt (automate_dv) generated artifacts.",
         "Select DuckDB Local, click Materialize Target, and execute a live SELECT against information_mart.vw_holding_current.",
-        "Click Seal Wave (wave-1) -> Confirm Seal to freeze an immutable Evolution Lock and unlock Export .opendv.zip."
+        "Click Seal Wave (wave-1) -> Confirm Seal (wave-1) to freeze an immutable Evolution Lock and unlock Export .opendv.zip."
       ],
       "outputAnalysis": [
-        "All 11 targets (DuckDB, Databricks, Snowflake, PostgreSQL, BigQuery, SQL Server, Redshift, ClickHouse, Iceberg, Parquet, dbt) compile deterministically from wave-1 Vault IR.",
+        "All 11 targets (8 SQL dialects plus Iceberg, Parquet, and dbt) compile deterministically from wave-1 Vault IR.",
         "Materialize Target loads real public_am holdings and ESG records into local DuckDB tables and enables ad-hoc verification queries in the Workbench.",
-        "Sealing writes an immutable Evolution Lock (lock-1), ensuring future Wave 2/3 schemas remain strictly additive."
+        "Sealing writes an immutable Evolution Lock pinning composite keys, BKCC scopes, and Alg A.9a lossless-widening types so future Wave 2/3 schemas remain strictly additive."
       ],
       "beats": [
         {
           "id": "5a-compile-targets",
           "label": "Compile Across 11 SQL & dbt Targets",
-          "narration": "In Stage 4, one certified Vault IR compiles deterministically across eleven targets—from DuckDB, Snowflake, BigQuery, and Databricks to a ready-to-run dbt automate_dv project.",
+          "narration": "In Stage 4, one verified Vault IR compiles deterministically across eleven storage targets—eight SQL dialects including DuckDB, Snowflake, BigQuery, Postgres, and Databricks, plus Iceberg, Parquet, and a ready-to-run dbt automate_dv project.",
           "zoom": null
         },
         {
           "id": "5b-zoom-sql",
           "label": "Zoom: Materialized DuckDB & Live Query Rows",
-          "narration": "Click Materialize Target to build and populate a real local DuckDB warehouse from your public_am files, then query it right inside the Workbench. Here our vw_holding_current Information Mart returns live holdings joined cleanly across Hubs and Satellites.",
+          "narration": "Click Materialize Target to build and populate a local DuckDB warehouse directly from your public_am files, then query it right inside the Workbench. Here vw_holding_current returns live holdings joined cleanly across Hubs and Satellites, with sensitive PII columns kept strictly out of Z4 views.",
           "zoom": {
             "rectKey": "materialize-sql",
             "scale": 1.65,
@@ -236,12 +236,12 @@
         {
           "id": "5c-zoom-seal",
           "label": "Zoom: Evolution Lock & Wave 1 Seal",
-          "narration": "Once validated, sealing Wave 1 writes an immutable Evolution Lock. Future Wave 2 feeds—like EU LEI Same-As Links or restated NAVs—can only append new Satellites and Links, guaranteeing zero destructive ALTER rewrites. Export a .opendv.zip bundle to hand off the full reproducible project.",
+          "narration": "Once verified, sealing Wave 1 writes an immutable Evolution Lock pinning composite Hub and Link keys, BKCC scopes, and lossless-widening column types. Future Wave 2 feeds can only append new Satellites and Links with zero destructive ALTER rewrites—and Export .opendv.zip packages the reproducible project without keyring secrets.",
           "zoom": {
             "rectKey": "wave-seal-lock",
             "scale": 1.6,
             "calloutTitle": "Immutable Evolution Lock (wave-1)",
-            "calloutBody": "Pins ontology & Hub keys so Wave 2/3 schemas stay strictly append-only."
+            "calloutBody": "Pins ontology, Hub keys & Alg A.9a type widths so Wave 2/3 schemas stay strictly append-only."
           }
         }
       ]
@@ -262,19 +262,19 @@
       "outputAnalysis": [
         "Attempt IR & Gate Diffs record each CEGAR iteration's proposed Vault IR hash, deterministic gate diagnostics, and energy/score convergence.",
         "Broker & MCP Receipts log SHA-256 content hashes and excerpts for every external FIBO or document tool lookup.",
-        "Redaction & Budget Telemetry counts exact <MASKED_PII> substitutions alongside turn, token, and elapsed time budgets—all exportable to NDJSON (.jsonl)."
+        "Redaction & Budget Telemetry counts exact <MASKED_PII> Tokens Observed alongside turn, token, and elapsed time budgets—all exportable to NDJSON (.jsonl)."
       ],
       "beats": [
         {
           "id": "6a-timeline",
           "label": "Last-Event-ID Timeline & Run Switcher",
-          "narration": "Every agent turn in Open-DV is recorded in an append-only Last-Event-ID ledger. Open the Runs tab to inspect historical or live Discovery and Vault runs without mutating your active workspace.",
+          "narration": "Every agent turn in Open-DV is recorded in an append-only Last-Event-ID event ledger. Open Runs from the top bar to audit historical or live Discovery and Vault runs without mutating your active workspace.",
           "zoom": null
         },
         {
           "id": "6b-zoom-attempts",
           "label": "Zoom: Attempt IR & Deterministic Gate Diffs",
-          "narration": "Zooming into Attempt IR and Gate Diffs lets engineers trace exactly how the CEGAR synthesis loop converged: which declarative draft was proposed on each attempt, which deterministic gate flagged a defect, and how the repair resolved it.",
+          "narration": "Zooming into Attempt IR and Gate Diffs lets engineers trace exactly how the three-loop CEGAR synthesis converged: which declarative draft each attempt proposed, which deterministic gate flagged a defect, and how the next repair resolved it.",
           "zoom": {
             "rectKey": "attempt-diffs",
             "scale": 1.62,
@@ -285,7 +285,7 @@
         {
           "id": "6c-zoom-telemetry",
           "label": "Zoom: MCP Receipts & PII Redaction Telemetry",
-          "narration": "Finally, the Receipts and Redaction tabs expose every external MCP call hash, token spend, and masked PII hit count—all exportable as .jsonl for compliance review.",
+          "narration": "Finally, the Receipts and Redaction tabs expose every external MCP tool call hash, token and turn budget spend, and exact masked PII hit counts—all downloadable as NDJSON for compliance review.",
           "zoom": {
             "rectKey": "redaction-telemetry",
             "scale": 1.65,
@@ -300,30 +300,30 @@
       "number": 7,
       "stageLabel": "Day-2 · Wave 2 Evolution",
       "title": "Wave 2 Additive Evolution: EU LEI Same-As Links & Bi-Temporal NAV Restatements",
-      "summary": "Re-open evolution cleanly after Wave 1 is sealed by attaching EU custody LEI Parquet and bi-temporal NAV restatement CSVs, inspecting W002-only additions, and querying restated closes in DuckDB.",
+      "summary": "Re-open evolution cleanly after Wave 1 is sealed by attaching EU custody LEI Parquet and bi-temporal NAV restatement CSVs, inspecting W002-only additions, and querying all 3 restated closes in DuckDB.",
       "routeHint": "/projects/am-ibor-w1/vault",
-      "keyMetric": "W002 append-only · 216.28 vs 245.00 NAV history preserved",
+      "keyMetric": "W002 append-only · 3 applied_dts NAV rows preserved",
       "interactions": [
-        "From Project Hub (wave-1 SEALED), click + Attach New Source (Wave N+1) and attach all 4 Wave 2 public_am datasets.",
+        "From Project Hub (Latest Sealed: wave-1), click + Attach New Source (Wave N+1) and attach all 4 Wave 2 public_am datasets.",
         "Run Build Vault for wave-2 and toggle Current Wave Changes Only in Stage 3 Zone Explorer.",
         "Compile & materialize DuckDB Local in Stage 4 and query raw_vault.sat_nav_bitemp ordered by applied_dts."
       ],
       "outputAnalysis": [
         "Current Wave Changes Only isolates W002 additions—hub_issuer_lei, hub_security_isin, Same-As Link sal_issuer, hub_fund_nav, sat_nav_bitemp, and mas_allocations—while Wave 1 W001 tables keep their Evolution Lock intact.",
-        "Querying raw_vault.sat_nav_bitemp returns both AM-CORE-EQ 2026-10-20 closes: 216.2800 (INITIAL_CLOSE) and 245.0000 (DIVIDEND_ACCRUAL_RESTATEMENT) side by side across applied_dts.",
-        "The emitted V002_migrate.sql migration uses strictly additive CREATE IF NOT EXISTS statements with zero destructive ALTER TABLE rewrites."
+        "Querying raw_vault.sat_nav_bitemp returns all 3 AM-CORE-EQ 2026-10-20 closes ordered by applied_dts: 216.2800 (INITIAL_CLOSE), 245.0000 (DIVIDEND_ACCRUAL_RESTATEMENT), and 156.2500 (LATE_PRICING_ADJUSTMENT).",
+        "The emitted migrations/V002_migrate.sql script uses additive CREATE TABLE IF NOT EXISTS and non-destructive ADD COLUMN / lossless-widening statements with zero DROP or destructive ALTER rewrites."
       ],
       "beats": [
         {
           "id": "7a-attach-wave2",
           "label": "Open Wave 2 & Attach New Sources",
-          "narration": "After sealing Wave 1, return to the Project Hub and click Attach New Source to open Wave 2. Here we attach European custody LEIs, bi-temporal NAV restatements, OTC collateral, and prime allocations without modifying a single Wave 1 table.",
+          "narration": "After sealing Wave 1, return to the Project Hub and click Attach New Source to open Wave 2. Here we attach European custody LEIs, bi-temporal NAV restatements, OTC collateral, and prime allocations without altering a single Wave 1 table.",
           "zoom": null
         },
         {
           "id": "7b-zoom-w002",
           "label": "Zoom: W002 Additions & Same-As Link",
-          "narration": "Running Build Vault in Wave 2 appends new structures alongside the sealed model. Filtering by Current Wave Changes highlights our new ISO LEI and ISIN Hubs, a sal_issuer Same-As Link connecting them, and sat_nav_bitemp tracking bi-temporal applied_dts—all tagged W002 while W001 remains untouched.",
+          "narration": "Running Build Vault in Wave 2 appends new structures alongside the sealed model. Toggling Current Wave Changes Only isolates our new ISO LEI and ISIN Hubs, a sal_issuer Same-As Link connecting them, and sat_nav_bitemp tracking bi-temporal applied_dts—all tagged W002 while W001 stays locked.",
           "zoom": {
             "rectKey": "w002-changes",
             "scale": 1.62,
@@ -334,12 +334,12 @@
         {
           "id": "7c-zoom-nav-query",
           "label": "Zoom: Bi-Temporal NAV Restatements in DuckDB",
-          "narration": "Materializing Wave 2 in DuckDB and querying sat_nav_bitemp proves both the original 216.28 close and the restated 245.00 dividend accrual coexist by applied_dts with zero overwrites—and V002_migrate.sql stays strictly additive.",
+          "narration": "Materializing Wave 2 in DuckDB and querying sat_nav_bitemp returns all three coexisting closes ordered by applied_dts—the initial 216.28 close, the restated 245.00 dividend accrual, and the 156.25 late pricing adjustment—with zero overwrites, while V002_migrate.sql remains strictly additive.",
           "zoom": {
             "rectKey": "w2-nav-query",
             "scale": 1.65,
             "calloutTitle": "Bi-Temporal Auditability (Zero Overwrites)",
-            "calloutBody": "216.2800 INITIAL_CLOSE & 245.0000 DIVIDEND_ACCRUAL_RESTATEMENT preserved by applied_dts."
+            "calloutBody": "216.2800 INITIAL_CLOSE, 245.0000 DIVIDEND_ACCRUAL & 156.2500 LATE_PRICING preserved by applied_dts."
           }
         }
       ]

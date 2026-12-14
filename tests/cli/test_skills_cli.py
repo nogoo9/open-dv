@@ -65,6 +65,10 @@ def test_cli_skills_list_and_export(tmp_path: Path, monkeypatch: pytest.MonkeyPa
     assert res_exp.exit_code == 0, res_exp.output
     exp_data = json.loads(res_exp.output)["data"]
     assert exp_data["exported_skills"] == list(PUBLIC_SKILL_NAMES)
+    assert (out_dir / "opendv-copilot" / "SKILL.md").is_file()
+    assert (
+        out_dir / "opendv-copilot" / "references" / "steward-holds-and-peeks.md"
+    ).is_file()
     assert (out_dir / "data-vault-2-modeling" / "SKILL.md").is_file()
     assert (
         out_dir / "data-vault-2-modeling" / "references" / "worked-examples.md"

@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
 import { delimiter, join, resolve } from "node:path";
 
 const require = createRequire(
@@ -13,7 +14,7 @@ const { chromium } = require("@playwright/test");
 
 const REPO_ROOT = resolve(import.meta.dirname, "../..");
 const CACHE_ROOT = join(REPO_ROOT, ".dev", "video-cache", "tutorials");
-const LIVE_TMP = join(CACHE_ROOT, "workbench-tmp");
+const LIVE_TMP = join(tmpdir(), "odv-tut-wb");
 const FRAMES_ROOT = join(CACHE_ROOT, "frames");
 const META_OUT = join(CACHE_ROOT, "capture-meta.json");
 const PORT = 18421;
@@ -112,9 +113,27 @@ async function attachPathSource(page, kind, relPath) {
 	await moveAndClick(page, page.getByRole("button", { name: "Path / Databricks" }));
 	await page.getByLabel("Source kind").selectOption(kind);
 	await page.getByLabel("Workspace path or URI").fill(relPath);
-	await moveAndClick(page, page.getByRole("button", { name: "Attach", exact: true }));
+	const attachBtn = page.getByRole("button", { name: "Attach", exact: true });
+	await waitVisible(attachBtn);
+	await moveCursorTo(page, attachBtn);
+	const respPromise = page.waitForResponse(
+		(res) => res.url().includes("/sources") && res.request().method() === "POST",
+		{ timeout: 15_000 },
+	);
+	await page.evaluate(() => {
+		document.getElementById("__tut_cursor")?.classList.add("clicking");
+	});
+	await attachBtn.click();
+	const resp = await respPromise;
+	if (!resp.ok()) {
+		throw new Error(`POST /sources failed (${resp.status()}): ${await resp.text()}`);
+	}
+	await page.waitForTimeout(180);
+	await page.evaluate(() => {
+		document.getElementById("__tut_cursor")?.classList.remove("clicking");
+	});
 	const baseName = relPath.split("/").pop() ?? relPath;
-	await waitVisible(page.locator("main .pill").getByText(baseName).first());
+	await waitVisible(page.locator("main table").getByText(baseName).first());
 }
 
 async function measureRect(locator) {
@@ -299,12 +318,12 @@ async function main() {
 				async () => {
 					await attachPathSource(page, "sqlite", "public_am/am_sec_treasury_ibor.sqlite");
 					await attachPathSource(page, "parquet", "public_am/am_esg_stewardship_proxy.parquet");
-					await moveAndClick(page, page.getByRole("button", { name: "Upload File" }));
+					await moveAndClick(page, page.getByRole("button", { name: /Upload Files?/i }));
 					await page
-						.getByLabel("Upload source file")
+						.getByLabel(/Upload source files?/i)
 						.setInputFiles(join(PUBLIC_AM_DIR, "am_stewardship_domain_notes.md"));
 					await moveAndClick(page, page.getByRole("button", { name: "Upload & Profile" }));
-					await waitVisible(page.locator("main .pill").getByText(/am_stewardship_domain_notes\.md/).first());
+					await waitVisible(page.locator("main table").getByText(/am_stewardship_domain_notes\.md/).first());
 					await page.waitForTimeout(450);
 				},
 			);
@@ -363,7 +382,7 @@ async function main() {
 			[
 				"2c-zoom-graph-a",
 				async ({ markZoom }) => {
-					await moveAndClick(page, page.getByRole("button", { name: "Ask FIBO" }));
+					await moveAndClick(page, page.getByRole("button", { name: "Ask FIBO", exact: true }));
 					await waitVisible(page.getByLabel("FIBO search query"));
 					await page.getByLabel("FIBO search query").fill("Financial Security");
 					await moveAndClick(page, page.getByRole("button", { name: "Search FIBO" }));
@@ -371,8 +390,12 @@ async function main() {
 					await page.waitForTimeout(550);
 					await moveAndClick(page, page.locator("dialog[open]").getByRole("button", { name: "Close" }));
 					await moveAndClick(page, page.getByRole("tab", { name: "Extracted Evidence" }));
-					await waitVisible(page.getByRole("button", { name: "Accept All Grounded" }));
-					await moveAndClick(page, page.getByRole("button", { name: "Accept All Grounded" }));
+					await waitVisible(page.getByRole("button", { name: /Accept All Ready/i }));
+					await moveAndClick(page, page.getByRole("button", { name: /Accept All Ready/i }));
+					await moveAndClick(page, page.getByRole("button", { name: /^Column Coverage/ }));
+					await waitVisible(page.getByRole("heading", { name: /Column Coverage & Exclusions/i }));
+					await page.waitForTimeout(550);
+					await moveAndClick(page, page.locator("dialog[open]").getByRole("button", { name: "Close" }));
 					await moveAndClick(page, page.getByRole("button", { name: "Validate & Save" }));
 					await page.getByText(/unsaved edit\(s\)/i).waitFor({ state: "hidden", timeout: 15_000 });
 					await moveAndClick(page, page.getByRole("tab", { name: "Ontology Explorer" }));
@@ -423,8 +446,10 @@ async function main() {
 				async ({ markZoom }) => {
 					await moveAndClick(page, page.getByRole("tab", { name: "Rule Scorecard" }));
 					await waitVisible(page.getByRole("button", { name: "Re-Verify (V6)" }));
+					await page.getByLabel("Filter gate").selectOption("V1");
+					await page.waitForTimeout(350);
 					await page.getByLabel("Filter gate").selectOption("V6b");
-					await page.waitForTimeout(400);
+					await page.waitForTimeout(350);
 					await page.getByLabel("Filter gate").selectOption("");
 					await moveAndClick(page, page.getByRole("button", { name: "Re-Verify (V6)" }));
 					await waitVisible(page.locator("main table tbody tr").first());
@@ -518,7 +543,7 @@ async function main() {
 			"tut-05-compile-seal",
 			"5b-zoom-sql",
 			async ({ markZoom }) => {
-				await moveAndClick(page, page.getByRole("button", { name: "Materialize Target" }));
+				await moveAndClick(page, page.getByRole("button", { name: "Materialize Target", exact: true }));
 				await waitVisible(page.getByText(/Loaded \d+ rows/i), 25_000);
 				await page
 					.getByLabel("DuckDB SQL query")
@@ -620,23 +645,83 @@ async function main() {
 		await moveAndClick(page, page.getByRole("button", { name: "Continue to Business Concepts →" }));
 		await waitVisible(page.getByRole("heading", { name: /Stage 2 · Business Concepts/i }));
 		await moveAndClick(page, page.getByRole("button", { name: "Discover Business Concepts" }));
+		await page.waitForTimeout(500);
 		await waitVisible(page.getByText(/STEP4 · COMPLETED/i), 25_000);
 		await moveAndClick(page, page.getByRole("tab", { name: "Extracted Evidence" }));
-		await waitVisible(page.getByRole("button", { name: "Accept All Grounded" }));
-		for (const name of [
-			"Issuer LEI",
-			"Security ISIN",
-			"Fund NAV",
-			"OTC Collateral",
-			"Prime Allocation",
-		]) {
-			const card = page
-				.locator("main div.card-subtle, main div.card-selected", { hasText: name })
-				.first();
-			await waitVisible(card, 10_000);
-			await card.getByRole("button", { name: "Accept", exact: true }).click();
+		await waitVisible(page.getByRole("button", { name: /^Accept All Ready/i }));
+		const acceptReadyBtn = page.getByRole("button", { name: /^Accept All Ready/i });
+		if (await acceptReadyBtn.isEnabled().catch(() => false)) {
+			await moveAndClick(page, acceptReadyBtn);
+			await page.waitForTimeout(450);
 		}
+		const treeItems = page.locator('[role="treeitem"]');
+		const itemCount = await treeItems.count();
+		for (let idx = 0; idx < itemCount; idx++) {
+			const item = treeItems.nth(idx);
+			const itemTxt = await item.innerText().catch(() => "");
+			if (/Quarantined/i.test(itemTxt)) {
+				const disBtn = item.getByRole("button", { name: "Dismiss", exact: true });
+				if (await disBtn.isEnabled().catch(() => false)) {
+					await disBtn.click();
+					await page.waitForTimeout(250);
+				}
+				continue;
+			}
+			const accItemBtn = item.getByRole("button", { name: "Accept", exact: true });
+			if (await accItemBtn.isEnabled().catch(() => false)) {
+				await accItemBtn.click();
+				await page.waitForTimeout(250);
+			}
+		}
+		await page.getByRole("button", { name: /^Column Coverage/i }).click();
+		const accDlg = page.locator("dialog[open]");
+		await waitVisible(accDlg, 10_000);
+		await accDlg.getByText("Loading column coverage...").waitFor({ state: "hidden", timeout: 15_000 });
+		const confirmSuggBtn = accDlg.getByRole("button", { name: /^Confirm Selected Exclusions/i });
+		if (await confirmSuggBtn.isEnabled().catch(() => false)) {
+			await confirmSuggBtn.click();
+			await page.waitForTimeout(350);
+		}
+		const needsConfirmSection = accDlg.locator("section").filter({
+			has: page.getByRole("heading", { name: /^Needs Confirmation/i }),
+		});
+		for (let guard = 0; guard < 40; guard++) {
+			const cBtn = needsConfirmSection.getByRole("button", { name: "Confirm", exact: true }).first();
+			if (!(await cBtn.isVisible().catch(() => false))) break;
+			if (!(await cBtn.isEnabled().catch(() => false))) break;
+			await cBtn.click();
+			await page.waitForTimeout(300);
+		}
+		const unmappedSection = accDlg.locator("section").filter({
+			has: page.getByRole("heading", { name: /^Unmapped Columns/i }),
+		});
+		for (let guard = 0; guard < 40; guard++) {
+			const exBtn = unmappedSection.getByRole("button", { name: "Exclude", exact: true }).first();
+			if (!(await exBtn.isVisible().catch(() => false))) break;
+			if (!(await exBtn.isEnabled().catch(() => false))) break;
+			await exBtn.click();
+			const ratInput = unmappedSection
+				.locator('input[placeholder*="Steward exclusion rationale"]')
+				.first();
+			await waitVisible(ratInput, 5_000);
+			await ratInput.fill("Steward Wave 2 column exclusion approved for public_am tutorial");
+			await unmappedSection.getByRole("button", { name: "Confirm Exclude", exact: true }).first().click();
+			await page.waitForTimeout(300);
+		}
+		await accDlg.getByRole("button", { name: "Close", exact: true }).click();
+		await accDlg.waitFor({ state: "hidden", timeout: 5_000 });
+
 		await moveAndClick(page, page.getByRole("button", { name: "Validate & Save" }));
+		const w2WaiverBox = page.getByLabel("Grounding waiver rationale");
+		await w2WaiverBox.waitFor({ state: "visible", timeout: 6_000 }).catch(() => {});
+		if (await w2WaiverBox.isVisible().catch(() => false)) {
+			await w2WaiverBox.fill("Steward Wave 2 grounding waiver approved for public_am tutorial");
+			await page.getByRole("button", { name: "Confirm Grounding Waiver & Save", exact: true }).click();
+		}
+		const errBanner = page.locator("main .banner-danger").first();
+		if (await errBanner.isVisible().catch(() => false)) {
+			throw new Error(`Wave 2 Validate & Save error: ${await errBanner.innerText()}`);
+		}
 		await page.getByText(/unsaved edit\(s\)/i).waitFor({ state: "hidden", timeout: 15_000 });
 		await moveAndClick(page, page.getByRole("button", { name: "Continue to Vault Model →" }));
 		await waitVisible(page.getByRole("heading", { name: /Stage 3 · Vault Model & Proof/i }));
@@ -655,7 +740,9 @@ async function main() {
 			"7b-zoom-w002",
 			async ({ markZoom }) => {
 				await moveAndClick(page, page.getByRole("button", { name: /^(Build|Rebuild) Vault$/i }));
+				await page.waitForTimeout(600);
 				await waitVisible(page.getByText(/STEP6 · COMPLETED/i), 30_000);
+				await page.waitForTimeout(450);
 				await moveAndClick(page, page.getByRole("button", { name: "Current Wave Changes Only" }));
 				await page.waitForTimeout(450);
 				await moveAndClick(page, page.getByRole("button", { name: "Z2", exact: true }));
@@ -676,7 +763,7 @@ async function main() {
 				await waitVisible(page.getByRole("heading", { name: /Stage 4 · Compile SQL/i }));
 				await moveAndClick(page, page.getByRole("button", { name: /Compile Selected \(duckdb_local\)/i }));
 				await waitVisible(page.getByText(/wave wave-2|wave 2/i).first(), 20_000).catch(() => {});
-				await moveAndClick(page, page.getByRole("button", { name: "Materialize Target" }));
+				await moveAndClick(page, page.getByRole("button", { name: "Materialize Target", exact: true }));
 				await waitVisible(page.getByText(/\(wave 2/i), 25_000);
 				await page
 					.getByLabel("DuckDB SQL query")

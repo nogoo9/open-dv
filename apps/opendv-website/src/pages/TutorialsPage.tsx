@@ -19,8 +19,8 @@ export function TutorialsPage({
 
 	return (
 		<DocumentShell
-			title="Workbench Feature Tutorials — open-dv"
-			description="7 live-recorded, voiced Open-DV V2 Workbench tutorials on the SEC Asset-Management Sample Dataset with zoomed output commentary and closed captions."
+			title="Feature Tutorials — open-dv"
+			description="8 live-recorded, voiced Open-DV v2.2.0 tutorials covering the 4-Stage Web Workbench and Pure-CLI Co-Pilot (Claude Code + opendv-copilot) workflow with zoomed output commentary and closed captions."
 			canonicalPath={SITE_ROUTES.tutorials}
 			activeRoute="tutorials"
 			allowYoutubeCsp={hasYoutube}
@@ -30,16 +30,25 @@ export function TutorialsPage({
 			<section className="band tour-hero-band" data-video-scope="tutorials">
 				<div className="wrap">
 					<p className="eyebrow">
-						Live App Tutorials · SEC Asset-Management Sample Dataset
+						Live App &amp; Pure-CLI Co-Pilot Tutorials · SEC Asset-Management
+						&amp; v2.2.0 Playlist
 					</p>
 					<h1 className="display-title">
 						Use Open-DV end to end, <em>feature by feature</em>
 					</h1>
 					<p className="lede">
-						Seven short, voiced tutorials recorded against the live Workbench
-						and the SEC Asset-Management Sample Dataset—zooming into each
-						stage&apos;s verifiable output with English <code>.vtt</code> closed
-						captions.
+						Eight short, voiced tutorials recorded against the live Workbench
+						and the Pure-CLI Co-Pilot (<code>Claude Code</code> +{" "}
+						<code>opendv-copilot</code>) workflow—zooming into each stage&apos;s
+						verifiable output with English <code>.vtt</code> closed captions.{" "}
+						<a
+							href="https://www.youtube.com/playlist?list=PLLllCgqXPINo"
+							target="_blank"
+							rel="noreferrer"
+						>
+							Watch the open-dv-py (v2.2.0) YouTube playlist
+						</a>
+						.
 					</p>
 
 					<div className="tutorial-toolbar card-subtle">
@@ -114,24 +123,28 @@ export function TutorialsPage({
 												triggerLabel="Play Tutorial Video (privacy-enhanced YouTube)"
 											/>
 										) : (
-											<video
-												id={vidId}
-												controls
-												preload="metadata"
-												poster={posterUrl}
+											<figure
+												className="tutorial-poster-fallback"
+												data-local-video-pending={tut.id}
 											>
-												<source
-													src={withBase(tut.videoPath, basePath)}
-													type="video/mp4"
+												<img
+													src={posterUrl}
+													alt={`${tut.title} zoomed output preview`}
+													width={1280}
+													height={720}
+													loading="lazy"
 												/>
-												<track
-													kind="captions"
-													srcLang="en"
-													label="English"
-													src={withBase(tut.vttPath, basePath)}
-													default
-												/>
-											</video>
+												<figcaption
+													className="text-sm text-muted"
+													style={{ padding: "0.75rem 1rem" }}
+												>
+													Local MP4 rendered via{" "}
+													<code>scripts/video/render_tutorials.mjs</code> ·{" "}
+													<a href={withBase(tut.vttPath, basePath)}>
+														English .vtt captions
+													</a>
+												</figcaption>
+											</figure>
 										)}
 									</div>
 

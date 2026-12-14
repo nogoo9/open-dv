@@ -19,6 +19,7 @@ from tests.api._api_test_helpers import (  # noqa: E402
     build_wave1_am_draft,
     build_wave1_commit_ops,
     build_wave2_am_draft,
+    build_wave2_commit_ops,
     load_project_profiles,
 )
 from tests.helpers.fake_external_mcp import LoopbackFakeExternalMcpServer  # noqa: E402
@@ -30,11 +31,9 @@ from opendv.models import WorkspaceSettings  # noqa: E402
 from opendv.models.diagnostics import ClarificationQuestion  # noqa: E402
 from opendv.models.errors import OpenDVError  # noqa: E402
 from opendv.models.ontology import (  # noqa: E402
-    ConceptTableBinding,
     ExternalMapping,
     ExternalMcpEvidenceRef,
 )
-from opendv.models.ontology_deltas import AddConcept  # noqa: E402
 from opendv.models.wire_dtos_discovery import FiboQueryReq, ScoutDigest  # noqa: E402
 from opendv.models.wire_dtos_vault import HorizonCriticVerdict, SemanticCriticVerdict  # noqa: E402
 from opendv.service.app_service import OpenDVService  # noqa: E402
@@ -159,83 +158,15 @@ def _selector(req):
         w2_alloc = next((s for s in srcs if "prime_allocations" in s.uri_or_filename), None)
         if proj.latest_sealed_wave_id and w2_eu and w2_nav and w2_otc and w2_alloc:
             w2_ops = [
-                AddConcept(
-                    concept_uri="urn:asset_mgmt:IssuerLei",
-                    concept_name="Issuer LEI",
-                    description="ISO 17442 Legal Entity Identifier from EU custody.",
-                    key_authority_tier="TIER_1_GLOBAL_STANDARD",
-                    bkcc_default="GLOBAL",
-                    table_bindings=[
-                        ConceptTableBinding(
-                            source_id=w2_eu.source_id,
-                            table_id=f"{w2_eu.source_id}:wave2_eu_custody_lei_and_drift",
-                            col_name="lei_code",
-                        )
-                    ],
-                ).model_dump(mode="json"),
-                AddConcept(
-                    concept_uri="urn:asset_mgmt:SecurityIsin",
-                    concept_name="Security ISIN",
-                    description="ISO 6166 global security identifier.",
-                    key_authority_tier="TIER_1_GLOBAL_STANDARD",
-                    bkcc_default="GLOBAL",
-                    table_bindings=[
-                        ConceptTableBinding(
-                            source_id=w2_eu.source_id,
-                            table_id=f"{w2_eu.source_id}:wave2_eu_custody_lei_and_drift",
-                            col_name="isin",
-                        )
-                    ],
-                ).model_dump(mode="json"),
-                AddConcept(
-                    concept_uri="urn:asset_mgmt:FundNav",
-                    concept_name="Fund NAV",
-                    description="Bi-temporal restated fund net asset value.",
-                    key_authority_tier="TIER_2_ENTERPRISE_SOR",
-                    bkcc_default="FUND_ADMIN",
-                    table_bindings=[
-                        ConceptTableBinding(
-                            source_id=w2_nav.source_id,
-                            table_id=f"{w2_nav.source_id}:wave2_bitemporal_nav_restatements",
-                            col_name="fund_code",
-                        )
-                    ],
-                ).model_dump(mode="json"),
-                AddConcept(
-                    concept_uri="urn:asset_mgmt:OtcCollateral",
-                    concept_name="OTC Collateral",
-                    description="Bilateral OTC collateral identified by UTI.",
-                    key_authority_tier="TIER_1_GLOBAL_STANDARD",
-                    bkcc_default="GLOBAL",
-                    table_bindings=[
-                        ConceptTableBinding(
-                            source_id=w2_otc.source_id,
-                            table_id=f"{w2_otc.source_id}:wave2_ambiguous_otc_collateral",
-                            col_name="uti_id",
-                        )
-                    ],
-                ).model_dump(mode="json"),
-                AddConcept(
-                    concept_uri="urn:asset_mgmt:PrimeAllocation",
-                    concept_name="Prime Allocation",
-                    description="Prime brokerage multi-active block allocation.",
-                    key_authority_tier="TIER_2_ENTERPRISE_SOR",
-                    bkcc_default="PRIME",
-                    table_bindings=[
-                        ConceptTableBinding(
-                            source_id=w2_alloc.source_id,
-                            table_id=f"{w2_alloc.source_id}:prime_allocations_w2",
-                            col_name="block_id",
-                        )
-                    ],
-                ).model_dump(mode="json"),
+                op.model_dump(mode="json")
+                for op in build_wave2_commit_ops([s.model_dump(mode="json") for s in srcs])
             ]
             return MockTurnScript(
                 structured_output={
                     "proposed_ops": w2_ops,
                     "clarification_questions": [],
                     "summary": (
-                        "Staged Wave 2 EU LEI, Security ISIN, Bi-Temporal Fund NAV, "
+                        "Staged Wave 2 EU Custody & LEI, Security ISIN, Bi-Temporal Fund NAV, "
                         "OTC Collateral, and Prime Allocation concepts."
                     ),
                 }
@@ -304,9 +235,7 @@ def _selector(req):
         }
         draft_fn = build_wave2_am_draft if w2_req <= tnames else build_wave1_am_draft
         return MockTurnScript(
-            structured_output=draft_fn(
-                pid, bundle.ontology.ontology_version, profs
-            )
+            structured_output=draft_fn(pid, bundle.ontology.ontology_version, profs)
         )
     if req.agent_id == "dv-semantic-critic":
         return MockTurnScript(
@@ -346,9 +275,7 @@ def main() -> None:
         svc.update_settings(
             WorkspaceSettings(secret_backend="user_state_file", harness_provider="agy")
         )
-        svc.upsert_mcp_server(
-            mcp.server_spec(allow_scout_calls=True, allow_document_pages=True)
-        )
+        svc.upsert_mcp_server(mcp.server_spec(allow_scout_calls=True, allow_document_pages=True))
         uvicorn.run(create_app(svc), host="127.0.0.1", port=PORT, log_level="warning")
     finally:
         mcp.stop()
