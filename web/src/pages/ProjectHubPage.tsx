@@ -154,8 +154,9 @@ export function ProjectHubPage() {
 						</span>
 					</div>
 					<p className="text-sm text-muted" style={{ margin: 0 }}>
-						Explore Z0–Z4 entities, V1–V6b scorecard, constraint fragility, and
-						bounded <code>:memory:</code> DuckDB Sample-Row Proofs.
+						Explore Z0–Z4 entities, V1–V6b scorecard, model score, lock-in
+						constraints, and bounded <code>:memory:</code> DuckDB Sample-Row
+						Proofs.
 					</p>
 					<div>
 						<button

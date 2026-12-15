@@ -1259,6 +1259,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{project_id}/vault/constraints": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Vault Constraints
+         * @description Return managed Vault lock-in constraints and EVO-01..08 guarantees.
+         */
+        get: operations["get_vault_constraints_api_v1_projects__project_id__vault_constraints_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{project_id}/vault/entities": {
         parameters: {
             query?: never;
@@ -1285,23 +1305,6 @@ export interface paths {
         };
         /** Get Vault Entity Detail */
         get: operations["get_vault_entity_detail_api_v1_projects__project_id__vault_entities__entity_name__get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/projects/{project_id}/vault/fragility": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Get Vault Fragility */
-        get: operations["get_vault_fragility_api_v1_projects__project_id__vault_fragility_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1355,6 +1358,26 @@ export interface paths {
         put?: never;
         /** Run Sample Proof */
         post: operations["run_sample_proof_api_v1_projects__project_id__vault_sample_proof_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/vault/score": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Vault Score
+         * @description Return managed 6-pillar Vault model quality score report.
+         */
+        get: operations["get_vault_score_api_v1_projects__project_id__vault_score_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -3886,29 +3909,109 @@ export interface components {
             secret_ref: boolean;
         };
         /**
-         * ConstraintFragilityItem
-         * @description Tier-A deterministic schema evolution fragility item.
+         * ConstraintFinding
+         * @description Single deterministic structural lock-in risk or commitment finding.
          */
-        ConstraintFragilityItem: {
-            /** Breaking Business Shape */
-            breaking_business_shape: string;
+        ConstraintFinding: {
+            /** Assumption Id */
+            assumption_id?: string | null;
+            /** Assumption Scope Tag */
+            assumption_scope_tag?: ("entity_scoped" | "legacy_brk_scope") | null;
+            /** Attribute Name */
+            attribute_name?: string | null;
             /**
-             * Category
+             * Blast Radius
              * @enum {string}
              */
-            category: "HUB_KEY_TIER" | "SINGLE_ACTIVE_SAT" | "CARDINALITY_LOCK" | "LINK_ARITY" | "NUMERIC_PRECISION" | "BITEMPORAL_GAP" | "DEMOTED_NATURAL_KEY" | "CLOSED_ENUM";
-            /** Constraint Anchor */
-            constraint_anchor: string;
+            blast_radius: "IRREVERSIBLE_REKEY" | "NEW_STRUCTURE_REQUIRED" | "DOWNSTREAM_QUERY_DEBT" | "ADDITIVE_MITIGABLE";
+            /** Breaking Business Shape */
+            breaking_business_shape: string;
+            /** Concept Uri */
+            concept_uri?: string | null;
+            /**
+             * Defect Family
+             * @enum {string}
+             */
+            defect_family: "HUB_KEY_TIER" | "DEMOTED_NATURAL_KEY" | "WEAK_DEPENDENT_HUB" | "LINK_ARITY" | "TRANSACTIONAL_LINK_MUTABILITY" | "OPTIONAL_LINK_ZERO_KEY_RISK" | "SAL_TEMPORAL_GAP" | "SINGLE_ACTIVE_SAT" | "FAT_OR_MIXED_VELOCITY_SAT" | "BITEMPORAL_GAP" | "QUERY_FANOUT_NO_PIT" | "NUMERIC_PRECISION" | "CLOSED_ENUM";
+            /**
+             * Domain
+             * @enum {string}
+             */
+            domain: "HUB_IDENTITY_KEYS" | "LINK_GRAIN_RELATIONSHIPS" | "SATELLITE_GRANULARITY_HISTORY" | "HASHING_SENTINELS_TYPES";
             /** Entity Name */
             entity_name: string;
+            /**
+             * Entity Role
+             * @enum {string}
+             */
+            entity_role: "bronze" | "ref" | "staging" | "hub" | "link" | "t_link" | "sal" | "sat" | "sat_ext" | "sat_ai" | "mas" | "esat" | "sat_pii" | "pit" | "bridge" | "mart_view";
+            /** Finding Id */
+            finding_id: string;
+            /**
+             * Governance Status
+             * @default ACTIVE
+             * @enum {string}
+             */
+            governance_status: "ACTIVE" | "WAIVED" | "ACCEPTED";
             /** Impact */
             impact: string;
-            /** Item Id */
-            item_id: string;
-            /** Limit Summary */
-            limit_summary: string;
-            /** Recommended Fix */
-            recommended_fix: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "RISK" | "COMMITMENT";
+            /** Recommended Action */
+            recommended_action: string;
+            /** Related Verifier Rule Ids */
+            related_verifier_rule_ids?: string[];
+            /** Rule Id */
+            rule_id: string;
+            /**
+             * Severity
+             * @enum {string}
+             */
+            severity: "BLOCKER" | "HIGH" | "MEDIUM" | "LOW" | "INFO";
+            /**
+             * Signal Source
+             * @enum {string}
+             */
+            signal_source: "ontology" | "profile" | "lexical" | "structural";
+            /** Summary */
+            summary: string;
+            /** Title */
+            title: string;
+            /** Waiver Id */
+            waiver_id?: string | null;
+        };
+        /**
+         * ConstraintsReport
+         * @description Unfiltered deterministic lock-in & structural constraint evaluation report.
+         */
+        ConstraintsReport: {
+            /** By Blast Radius */
+            by_blast_radius: {
+                [key: string]: number;
+            };
+            /** Commitment Count */
+            commitment_count: number;
+            /** Evo Guarantees */
+            evo_guarantees: components["schemas"]["EvoGuaranteeItem"][];
+            /** Findings */
+            findings: components["schemas"]["ConstraintFinding"][];
+            horizon_summary: components["schemas"]["V8HorizonSummary"];
+            input_coverage: components["schemas"]["InputCoverage"];
+            /** Ir Sha256 */
+            ir_sha256: string;
+            /** Risk Count */
+            risk_count: number;
+            /**
+             * Schema Version
+             * @default 1
+             * @constant
+             */
+            schema_version: 1;
+            /** Wave Number */
+            wave_number: number;
         };
         /**
          * ContradictionProvenance
@@ -3993,6 +4096,51 @@ export interface components {
             precision: number;
             /** Scale */
             scale: number;
+        };
+        /**
+         * DeductionItem
+         * @description Single deduplicated penalty deduction inside a scoring pillar.
+         */
+        DeductionItem: {
+            /** Assumption Scope Tag */
+            assumption_scope_tag?: ("entity_scoped" | "legacy_brk_scope") | null;
+            /** Deduction Id */
+            deduction_id: string;
+            /** Defect Family */
+            defect_family: string;
+            /** Entity Name */
+            entity_name: string;
+            /**
+             * Governance Status
+             * @default ACTIVE
+             * @enum {string}
+             */
+            governance_status: "ACTIVE" | "WAIVED" | "ACCEPTED";
+            /**
+             * Pillar
+             * @enum {string}
+             */
+            pillar: "structural_purity" | "evolution" | "auditability" | "volatility_privacy" | "temporal_query" | "verification";
+            /** Points Deducted */
+            points_deducted: number;
+            /** Raw Points */
+            raw_points: number;
+            /** Related Rule Ids */
+            related_rule_ids?: string[];
+            /** Rule Id */
+            rule_id: string;
+            /**
+             * Severity
+             * @enum {string}
+             */
+            severity: "BLOCKER" | "HIGH" | "MEDIUM" | "LOW" | "INFO";
+            /**
+             * Source Engine
+             * @enum {string}
+             */
+            source_engine: "constraints" | "verifier";
+            /** Summary */
+            summary: string;
         };
         /**
          * DegradedProjectEntry
@@ -4827,6 +4975,31 @@ export interface components {
             source_cols?: string[];
             /** Sql Type */
             sql_type: string;
+        };
+        /**
+         * EntityScore
+         * @description Weighted quality score summary for a single Data Vault entity.
+         */
+        EntityScore: {
+            /** Active Deduction Count */
+            active_deduction_count: number;
+            /** Entity Name */
+            entity_name: string;
+            /**
+             * Entity Role
+             * @enum {string}
+             */
+            entity_role: "bronze" | "ref" | "staging" | "hub" | "link" | "t_link" | "sal" | "sat" | "sat_ext" | "sat_ai" | "mas" | "esat" | "sat_pii" | "pit" | "bridge" | "mart_view";
+            /** Highest Severity */
+            highest_severity?: ("BLOCKER" | "HIGH" | "MEDIUM" | "LOW" | "INFO") | null;
+            /** Pillar Scores */
+            pillar_scores: {
+                [key: string]: number;
+            };
+            /** Raw Score Before Waivers */
+            raw_score_before_waivers?: number | null;
+            /** Score */
+            score: number;
         };
         /**
          * ErrorCode
@@ -5923,6 +6096,26 @@ export interface components {
             shape: components["schemas"]["ColumnShapeStats"];
             /** Type Confidence */
             type_confidence: number;
+        };
+        /**
+         * InputCoverage
+         * @description Weighted evidence completeness summary across optional runtime/design inputs.
+         */
+        InputCoverage: {
+            /** Has Matched V6 Prover */
+            has_matched_v6_prover: boolean;
+            /** Has Matched V8 Horizon */
+            has_matched_v8_horizon: boolean;
+            /** Has Ontology */
+            has_ontology: boolean;
+            /** Has Profiles */
+            has_profiles: boolean;
+            /** Has Symbolic Verifier */
+            has_symbolic_verifier: boolean;
+            /** Missing Inputs */
+            missing_inputs?: string[];
+            /** Ratio */
+            ratio: number;
         };
         /**
          * KeyAuthorityPattern
@@ -7405,6 +7598,34 @@ export interface components {
             partition_grain?: string | null;
         };
         /**
+         * PillarScore
+         * @description Scored or status-gated quality pillar rollup.
+         */
+        PillarScore: {
+            /** Applicable Entities */
+            applicable_entities: number;
+            /** Deduction Count */
+            deduction_count: number;
+            /** Deductions */
+            deductions?: components["schemas"]["DeductionItem"][];
+            /**
+             * Pillar
+             * @enum {string}
+             */
+            pillar: "structural_purity" | "evolution" | "auditability" | "volatility_privacy" | "temporal_query" | "verification";
+            /** Raw Score Before Waivers */
+            raw_score_before_waivers?: number | null;
+            /** Score */
+            score?: number | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "SCORED" | "PARTIAL" | "NOT_EVALUATED" | "NOT_APPLICABLE";
+            /** Weight */
+            weight: number;
+        };
+        /**
          * PinnedGlossaryRevision
          * @description Immutable steward-pinned or bundle-imported glossary revision.
          */
@@ -8171,6 +8392,24 @@ export interface components {
              * @default false
              */
             requires_tty: boolean;
+        };
+        /**
+         * RemediationCluster
+         * @description Grouped remediation opportunity ranked by recoverable score points.
+         */
+        RemediationCluster: {
+            /** Affected Entities */
+            affected_entities: string[];
+            /** Cluster Id */
+            cluster_id: string;
+            /** Defect Family */
+            defect_family: string;
+            /** Recommended Action */
+            recommended_action: string;
+            /** Recoverable Points */
+            recoverable_points: number;
+            /** Root Target */
+            root_target: string;
         };
         /**
          * RemoveAttribute
@@ -10216,6 +10455,22 @@ export interface components {
             standard_property_uri?: string | null;
         };
         /**
+         * V8HorizonSummary
+         * @description Digest-matched Horizon V8 gate status summary for constraints and scoring.
+         */
+        V8HorizonSummary: {
+            /** Run Id */
+            run_id?: string | null;
+            /** Stale Reason */
+            stale_reason?: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "AVAILABLE" | "NOT_RUN" | "EXPIRED_RUNTIME" | "LOCKED_SEALED" | "STALE";
+            verdict?: components["schemas"]["HorizonCriticVerdict"] | null;
+        };
+        /**
          * ValidationBumpSpec
          * @description Proposed SemVer bump computed during ontology validation.
          */
@@ -10299,6 +10554,17 @@ export interface components {
             wave_id?: string | null;
         };
         /**
+         * VaultConstraintsResp
+         * @description Cross-surface envelope for Vault lock-in constraints (managed REST or stateless CLI).
+         */
+        VaultConstraintsResp: {
+            freshness?: components["schemas"]["FreshnessEnvelope"] | null;
+            /** Items */
+            items: components["schemas"]["ConstraintFinding"][];
+            page?: components["schemas"]["PageMeta"] | null;
+            report: components["schemas"]["ConstraintsReport"];
+        };
+        /**
          * VaultEntitiesPageResp
          * @description Paginated Data Vault entity catalog response.
          */
@@ -10369,26 +10635,6 @@ export interface components {
              * @enum {string}
              */
             zone: "Z0" | "Z1" | "Z2" | "Z3" | "Z4";
-        };
-        /**
-         * VaultFragilityResp
-         * @description Constraint Fragility & Future-Proofing lens with opt-in Tier-B V8 status.
-         */
-        VaultFragilityResp: {
-            freshness: components["schemas"]["FreshnessEnvelope"];
-            /** Items */
-            items: components["schemas"]["ConstraintFragilityItem"][];
-            page: components["schemas"]["PageMeta"];
-            /** Safe Absorptions */
-            safe_absorptions: components["schemas"]["EvoGuaranteeItem"][];
-            /**
-             * Tier B V8 Status
-             * @enum {string}
-             */
-            tier_b_v8_status: "AVAILABLE" | "NOT_RUN" | "EXPIRED_RUNTIME" | "LOCKED_SEALED";
-            /** V8 Run Id */
-            v8_run_id?: string | null;
-            v8_verdict?: components["schemas"]["HorizonCriticVerdict"] | null;
         };
         /**
          * VaultLineageResp
@@ -10477,6 +10723,58 @@ export interface components {
             zone_counts: {
                 [key: string]: number;
             };
+        };
+        /**
+         * VaultScoreReport
+         * @description Full 6-pillar deterministic Vault quality evaluation report.
+         */
+        VaultScoreReport: {
+            /** Accepted Count */
+            accepted_count: number;
+            /** Caps Applied */
+            caps_applied?: string[];
+            /** Deductions */
+            deductions: components["schemas"]["DeductionItem"][];
+            /** Entity Scores */
+            entity_scores: components["schemas"]["EntityScore"][];
+            /**
+             * Grade
+             * @enum {string}
+             */
+            grade: "A" | "B" | "C" | "D" | "F" | "PROVISIONAL_B" | "PROVISIONAL_C" | "PROVISIONAL_D" | "PROVISIONAL_F" | "INCOMPLETE";
+            input_coverage: components["schemas"]["InputCoverage"];
+            /** Ir Sha256 */
+            ir_sha256: string;
+            /** Legacy Brk Scope Count */
+            legacy_brk_scope_count: number;
+            /** Overall Score */
+            overall_score: number;
+            /** Pillars */
+            pillars: components["schemas"]["PillarScore"][];
+            /** Raw Score Before Waivers */
+            raw_score_before_waivers?: number | null;
+            /** Remediation Clusters */
+            remediation_clusters: components["schemas"]["RemediationCluster"][];
+            /**
+             * Schema Version
+             * @default 1
+             * @constant
+             */
+            schema_version: 1;
+            v8_horizon_summary: components["schemas"]["V8HorizonSummary"];
+            /** Waived Count */
+            waived_count: number;
+        };
+        /**
+         * VaultScoreResp
+         * @description Cross-surface envelope for Vault quality score (managed REST or stateless CLI).
+         */
+        VaultScoreResp: {
+            /** Entity Items */
+            entity_items: components["schemas"]["EntityScore"][];
+            freshness?: components["schemas"]["FreshnessEnvelope"] | null;
+            page?: components["schemas"]["PageMeta"] | null;
+            report: components["schemas"]["VaultScoreReport"];
         };
         /**
          * VaultScorecardResp
@@ -13616,6 +13914,47 @@ export interface operations {
             };
         };
     };
+    get_vault_constraints_api_v1_projects__project_id__vault_constraints_get: {
+        parameters: {
+            query?: {
+                wave_id?: string | null;
+                kind?: ("RISK" | "COMMITMENT") | null;
+                domain?: ("HUB_IDENTITY_KEYS" | "LINK_GRAIN_RELATIONSHIPS" | "SATELLITE_GRANULARITY_HISTORY" | "HASHING_SENTINELS_TYPES") | null;
+                severity?: ("BLOCKER" | "HIGH" | "MEDIUM" | "LOW" | "INFO") | null;
+                entity?: string | null;
+                q?: string | null;
+                include_commitments?: boolean;
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VaultConstraintsResp"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_vault_entities_api_v1_projects__project_id__vault_entities_get: {
         parameters: {
             query?: {
@@ -13678,44 +14017,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["VaultEntityDetailResp"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_vault_fragility_api_v1_projects__project_id__vault_fragility_get: {
-        parameters: {
-            query?: {
-                wave_id?: string | null;
-                category?: string | null;
-                entity?: string | null;
-                q?: string | null;
-                limit?: number;
-                offset?: number;
-            };
-            header?: never;
-            path: {
-                project_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["VaultFragilityResp"];
                 };
             };
             /** @description Validation Error */
@@ -13823,6 +14124,44 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SampleProofResp"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_vault_score_api_v1_projects__project_id__vault_score_get: {
+        parameters: {
+            query?: {
+                wave_id?: string | null;
+                pillar?: ("structural_purity" | "evolution" | "auditability" | "volatility_privacy" | "temporal_query" | "verification") | null;
+                entity?: string | null;
+                ignore_waivers?: boolean;
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VaultScoreResp"];
                 };
             };
             /** @description Validation Error */

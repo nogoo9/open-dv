@@ -96,9 +96,13 @@ export const TERM_GLOSSARY = {
 		title: "Horizon Review (V8)",
 		hint: "Tier-B V8 check that tests whether your current Vault design can safely absorb likely future business changes without breaking existing tables.",
 	},
-	fragility: {
-		title: "Structural Fragility",
-		hint: "Tier-A structural risks where a key choice, cardinality, or precision limit could break if future source data shifts.",
+	lock_in_constraints: {
+		title: "Lock-In Constraints",
+		hint: "Strict structural or architectural constraints that prevent breaking schema drifts or invalid relationships across vault waves.",
+	},
+	model_score: {
+		title: "Model Score",
+		hint: "Quantitative quality and readiness rating measuring model completeness, constraint coverage, and verification health across Z0–Z4 layers.",
 	},
 	evo_guarantees: {
 		title: "Safe Evolution Guarantees (EVO-01..08)",

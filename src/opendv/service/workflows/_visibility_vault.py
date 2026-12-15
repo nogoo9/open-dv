@@ -8,8 +8,8 @@ from typing import Any, get_args
 from opendv.models.errors import ErrorCode, OpenDVError
 from opendv.models.project import DbtSqlDialect
 from opendv.models.vault_ir_certified import CertifiedVaultIR
+from opendv.models.vault_signals import DvEntityRole, resolve_dv_entity_role
 from opendv.models.wire_dtos_visibility import (
-    DvEntityRole,
     EntityColumnSpec,
     VaultEntitiesPageResp,
     VaultEntityDetailResp,
@@ -27,14 +27,6 @@ from opendv.storage.dialects import lower_logical_type
 from opendv.storage.sql_compiler.entity_ddl import compile_entity_scoped_sql
 
 _VALID_DIALECTS: frozenset[str] = frozenset(get_args(DbtSqlDialect))
-_SAT_KIND_TO_ROLE: dict[str, DvEntityRole] = {
-    "STANDARD": "sat",
-    "EXT": "sat_ext",
-    "AI_PROVENANCE": "sat_ai",
-    "MAS": "mas",
-    "ESAT": "esat",
-    "PII": "sat_pii",
-}
 
 
 def _ir_dict_summaries(ir_payload: Mapping[str, Any], wave_number: int) -> list[VaultEntitySummary]:
@@ -123,10 +115,7 @@ def _ir_dict_summaries(ir_payload: Mapping[str, Any], wave_number: int) -> list[
         is_planned = any(
             isinstance(p, Mapping) and str(p.get("hub_name") or "") in planned_hubs for p in parts
         )
-        kind = str(lk.get("link_kind") or "STANDARD")
-        role: DvEntityRole = (
-            "sal" if kind == "SAME_AS" else ("t_link" if kind == "TRANSACTIONAL" else "link")
-        )
+        role: DvEntityRole = resolve_dv_entity_role(lk)
         out.append(
             VaultEntitySummary(
                 entity_name=name,
@@ -145,8 +134,7 @@ def _ir_dict_summaries(ir_payload: Mapping[str, Any], wave_number: int) -> list[
         name = str(sat.get("sat_name") or "")
         cols = sat.get("columns") or []
         parent = str(sat.get("parent_name") or "")
-        skind = str(sat.get("sat_kind") or "STANDARD")
-        role = _SAT_KIND_TO_ROLE.get(skind, "sat")
+        role = resolve_dv_entity_role(sat)
         is_planned = parent in planned_hubs
         out.append(
             VaultEntitySummary(
@@ -164,17 +152,37 @@ def _ir_dict_summaries(ir_payload: Mapping[str, Any], wave_number: int) -> list[
                 ),
             )
         )
+    for bv in ir_payload.get("business_rule_sats") or ():
+        if not isinstance(bv, Mapping):
+            continue
+        name = str(bv.get("sat_name") or "")
+        cols = bv.get("columns") or bv.get("computed_fields") or []
+        parent = str(bv.get("parent_name") or "")
+        out.append(
+            VaultEntitySummary(
+                entity_name=name,
+                zone="Z3",
+                dv_role=resolve_dv_entity_role(bv),
+                parent_or_hub=parent or None,
+                col_count=len(cols),
+                is_pii=any(isinstance(c, Mapping) and c.get("is_pii") for c in cols),
+                is_planned_concept=(parent in planned_hubs),
+                wave_tag=w_tag,
+                plain_summary=(
+                    f"Business-rule derived satellite attached to {safe_entity_label(parent)}."
+                ),
+            )
+        )
     for pb in ir_payload.get("pit_bridges") or ():
         if not isinstance(pb, Mapping):
             continue
         name = str(pb.get("object_name") or "")
         root = str(pb.get("root_hub") or "")
-        kind = str(pb.get("object_kind") or "PIT")
         out.append(
             VaultEntitySummary(
                 entity_name=name,
                 zone="Z3",
-                dv_role="bridge" if kind == "BRIDGE" else "pit",
+                dv_role=resolve_dv_entity_role(pb),
                 parent_or_hub=root or None,
                 col_count=len(pb.get("grain_cols") or []) + len(pb.get("traversed_hk_cols") or []),
                 is_pii=False,

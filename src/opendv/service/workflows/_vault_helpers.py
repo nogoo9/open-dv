@@ -14,7 +14,7 @@ from opendv.models.project import (
     HorizonAssumptionSpec,
     OntologyWaiverSpec,
 )
-from opendv.models.project_spi import ArtifactKind, WaveRecord
+from opendv.models.project_spi import ArtifactKind, ProjectView, WaveRecord
 from opendv.models.sources import DocumentMap, SourceProfile
 from opendv.models.vault_ir_certified import CertifiedVaultIR
 from opendv.project.core.service import ProjectService
@@ -49,11 +49,12 @@ from opendv.sources import cluster_tables
 from opendv.verifier import VerifierContext
 
 
-def _load_wave_waivers_and_assumptions(
+def load_wave_waivers_and_assumptions(
     project_service: ProjectService,
     project_id: str,
     target_wave: WaveRecord | None,
 ) -> tuple[list[HorizonAssumptionSpec], list[OntologyWaiverSpec], list[AntiPatternJustification]]:
+    """Load wave-scoped HorizonAssumptionSpec, OntologyWaiverSpec, and VAULT_WAIVER artifacts."""
     assumptions: list[HorizonAssumptionSpec] = []
     ont_waivers: list[OntologyWaiverSpec] = []
     vault_waivers: list[AntiPatternJustification] = []
@@ -106,6 +107,32 @@ def _load_wave_waivers_and_assumptions(
     return assumptions, ont_waivers, vault_waivers
 
 
+_load_wave_waivers_and_assumptions = load_wave_waivers_and_assumptions
+
+
+def resolve_wave_ontology_rev_id(
+    project_service: ProjectService,
+    project_id: str,
+    view: ProjectView,
+    target_wave: WaveRecord | None,
+) -> str | None:
+    """Resolve ontology revision ID for target_wave (using sealed pin when SEALED)."""
+    if target_wave is not None and target_wave.status == "SEALED":
+        ont_pin = resolve_sealed_wave_pin(
+            project_service, project_id, target_wave.wave_id, role="ontology"
+        )
+        return (
+            ont_pin.revision_id
+            if ont_pin is not None
+            else (target_wave.ontology_rev_id or view.active_ontology_rev_id)
+        )
+    return (
+        target_wave.ontology_rev_id
+        if target_wave is not None and target_wave.ontology_rev_id is not None
+        else view.active_ontology_rev_id
+    )
+
+
 def load_verifier_inputs(
     project_service: ProjectService,
     runtime_store: RuntimeCoordinationStore,
@@ -132,21 +159,7 @@ def load_verifier_inputs(
     target_wave, prior_wave = resolve_target_and_prior_wave(view, wave_id)
     eff_wave_id = target_wave.wave_id if target_wave is not None else None
 
-    if target_wave is not None and target_wave.status == "SEALED":
-        ont_pin = resolve_sealed_wave_pin(
-            project_service, project_id, target_wave.wave_id, role="ontology"
-        )
-        ont_rev_id = (
-            ont_pin.revision_id
-            if ont_pin is not None
-            else (target_wave.ontology_rev_id or view.active_ontology_rev_id)
-        )
-    else:
-        ont_rev_id = (
-            target_wave.ontology_rev_id
-            if target_wave is not None and target_wave.ontology_rev_id is not None
-            else view.active_ontology_rev_id
-        )
+    ont_rev_id = resolve_wave_ontology_rev_id(project_service, project_id, view, target_wave)
     if ont_rev_id is None:
         raise OpenDVError(
             f"Project '{project_id}' requires committed Graph A before Vault synthesis.",
@@ -231,7 +244,7 @@ def load_verifier_inputs(
             project_service, project_id, prior_wave.wave_id, prior_ir
         )
 
-    assumptions, ont_waivers, vault_waivers = _load_wave_waivers_and_assumptions(
+    assumptions, ont_waivers, vault_waivers = load_wave_waivers_and_assumptions(
         project_service, project_id, target_wave
     )
     eff_real_row = (
@@ -286,12 +299,14 @@ __all__ = [
     "build_vault_status",
     "load_cegar_result",
     "load_verifier_inputs",
+    "load_wave_waivers_and_assumptions",
     "map_cegar_status_to_run_status",
     "persist_cegar_result",
     "prepare_resume_cegar_request",
     "resolve_evolution_lock_for_wave",
     "resolve_pre_steer_fallback",
     "resolve_step6_v7_tier",
+    "resolve_wave_ontology_rev_id",
     "save_cegar_result",
     "save_horizon_assumption_revision",
 ]

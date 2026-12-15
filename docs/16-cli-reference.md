@@ -28,6 +28,35 @@ List built-in and workspace agent packs.
 
 - **HTTP Route:** `GET /api/v1/agents`
 
+### `opendv constraints analyze`
+
+Analyze pre-seal Vault lock-in constraints in stateless --ir or managed --project mode.
+
+- **HTTP Route:** `GET /api/v1/projects/{project_id}/vault/constraints`
+
+| Option | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `--ir` | `path` | no | — | Path to standalone CertifiedVaultIR JSON (stateless mode). |
+| `--project` | `string` | no | — | Managed project identifier. |
+| `--profile` | `path` | no | — | Optional SourceProfile JSON path (--ir mode). |
+| `--ontology` | `path` | no | — | Optional GraphAOntology JSON path (--ir mode). |
+| `--locks` | `path` | no | — | Optional EvolutionLockSpec JSON path (--ir mode). |
+| `--wave` | `string` | no | — | Target wave identifier (--project mode). |
+| `--kind` | `string` | no | — | Filter by kind: RISK or COMMITMENT. |
+| `--domain` | `string` | no | — | Filter by constraint domain. |
+| `--severity` | `string` | no | — | Filter by severity: BLOCKER, HIGH, MEDIUM, LOW, INFO. |
+| `--entity` | `string` | no | — | Filter by target entity name. |
+| `--q` | `string` | no | — | Search query over rule ID, entity, title, or summary. |
+| `--include-commitments` | `boolean` | no | `True` | Include neutral COMMITMENT inventory items. |
+| `--limit` | `integer` | no | `50` | Page size (1..200). |
+| `--offset` | `integer` | no | `0` | Pagination offset. |
+
+### `opendv constraints spec`
+
+Emit static CON-* constraint rule catalog, domains, and EVO-01..08 guarantees.
+
+- **Execution:** Local / In-process
+
 ### `opendv doctor`
 
 Run Layer-4 diagnostic checks across service health, agent harnesses, and MCP servers.
@@ -74,17 +103,17 @@ Unregister an external MCP server.
 
 ### `opendv mcp serve`
 
-Serve the Open-DV lifecycle, state, and/or stateless parsing MCP server over stdio.
+Serve the Open-DV lifecycle, state, parsing, and/or analysis MCP server over stdio.
 
 - **Execution:** Local / In-process
 
 | Option | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
 | `--transport` | `string` | no | `stdio` | MCP transport (stdio). |
-| `--profile` | `choice` | no | `project` | Tool profile: project, state, parsing, or all. |
+| `--profile` | `choice` | no | `project` | Tool profile: project, state, parsing, analysis, or all. |
 | `--capability` | `choice` | no | `read_only` | Capability tier: read_only, agent_stage, or steward_full. |
 | `--project` | `string` | no | — | Project identifier (required for project and all, optional for state). |
-| `--allow-root` | `string` | no | — | Repeatable allowed root directory for parsing MCP tools. |
+| `--allow-root` | `string` | no | — | Repeatable allowed root directory for parsing or analysis MCP tools. |
 | `--allow-unredacted` | `boolean` | no | — | Allow unredacted parse_extract or parse_render_page calls. |
 | `--max-inline-bytes` | `integer` | no | — | Maximum inline MCP response bytes before spillover (>= 1). |
 | `--spill-dir` | `path` | no | — | Directory for oversized MCP parsing payload spillover. |
@@ -667,6 +696,50 @@ Show wave details and pinned artifact revisions.
 | `--project` | `string` | yes | — | Project identifier. |
 | `--wave` | `string` | yes | — | Wave identifier. |
 
+### `opendv score evaluate`
+
+Evaluate 6-pillar Vault model quality score in stateless --ir or managed --project mode.
+
+- **HTTP Route:** `GET /api/v1/projects/{project_id}/vault/score`
+
+| Option | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `--ir` | `path` | no | — | Path to standalone CertifiedVaultIR JSON (stateless mode). |
+| `--project` | `string` | no | — | Managed project identifier. |
+| `--profile` | `path` | no | — | Optional SourceProfile JSON path (--ir mode). |
+| `--ontology` | `path` | no | — | Optional GraphAOntology JSON path (--ir mode). |
+| `--locks` | `path` | no | — | Optional EvolutionLockSpec JSON path (--ir mode). |
+| `--wave` | `string` | no | — | Target wave identifier (--project mode). |
+| `--pillar` | `string` | no | — | Filter entity_items by scoring pillar. |
+| `--entity` | `string` | no | — | Filter entity_items by entity name. |
+| `--min-score` | `number` | no | — | Fail with exit 2 if evaluated score < min-score. |
+| `--ignore-waivers` | `boolean` | no | `False` | Evaluate raw score ignoring waivers/acceptances. |
+| `--limit` | `integer` | no | `50` | Page size (1..200). |
+| `--offset` | `integer` | no | `0` | Pagination offset. |
+
+### `opendv score simulate`
+
+Simulate candidate Bucket-A patches on standalone DraftVaultIR or managed project draft.
+
+- **Execution:** Local / In-process
+
+| Option | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `--patches` | `path` | yes | — | Path to JSON array of PatchCandidateInput objects. |
+| `--draft-ir` | `path` | no | — | Path to standalone DraftVaultIR JSON (stateless mode). |
+| `--ir` | `path` | no | — | Optional baseline CertifiedVaultIR JSON (stateless mode). |
+| `--project` | `string` | no | — | Managed project identifier. |
+| `--wave` | `string` | no | — | Target wave identifier (--project mode). |
+| `--profile` | `path` | no | — | Optional SourceProfile JSON path (stateless mode). |
+| `--ontology` | `path` | no | — | Optional GraphAOntology JSON path (stateless mode). |
+| `--locks` | `path` | no | — | Optional EvolutionLockSpec JSON path (stateless mode). |
+
+### `opendv score spec`
+
+Emit static specification of 6 scoring pillars, severity weights, and grades.
+
+- **Execution:** Local / In-process
+
 ### `opendv secrets delete`
 
 Delete a stored secret key.
@@ -1163,21 +1236,6 @@ Inspect one Data Vault entity with plain-English explainer and scoped DDL/DML.
 | `--entity-name` | `argument:string` | yes | — | Target Vault entity name. |
 | `--project` | `string` | yes | — | Project identifier. |
 | `--dialect` | `string` | no | `duckdb` | Target SQL dialect. |
-
-### `opendv vault fragility`
-
-Inspect deterministic Tier-A constraint fragility and EVO-01..08 guarantees.
-
-- **HTTP Route:** `GET /api/v1/projects/{project_id}/vault/fragility`
-
-| Option | Type | Required | Default | Description |
-| --- | --- | --- | --- | --- |
-| `--project` | `string` | yes | — | Project identifier. |
-| `--category` | `string` | no | — | Fragility category filter. |
-| `--entity` | `string` | no | — | Entity name filter. |
-| `--q` | `string` | no | — | Search query. |
-| `--limit` | `integer` | no | `50` | Page size (1..200). |
-| `--offset` | `integer` | no | `0` | Pagination offset. |
 
 ### `opendv vault hold`
 

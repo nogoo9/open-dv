@@ -21,6 +21,13 @@ KeyTierEnum = Literal[
 
 GateId = Literal["ONT", "V1", "V2", "V3", "V4", "V5", "V6", "V6b", "V7", "V8"]
 DiagnosticSeverity = Literal["BLOCKER", "ERROR", "WARN", "ADVISORY"]
+BlastRadiusTier = Literal[
+    "IRREVERSIBLE_REKEY",
+    "NEW_STRUCTURE_REQUIRED",
+    "DOWNSTREAM_QUERY_DEBT",
+    "ADDITIVE_MITIGABLE",
+]
+ConstraintSeverity = Literal["BLOCKER", "HIGH", "MEDIUM", "LOW", "INFO"]
 RealDataCheckStatus = Literal[
     "PASS_FULL",
     "PASS_SAMPLE_BOUNDED",
@@ -188,9 +195,11 @@ class IRProverReport(StrictModel):
 
 __all__ = [
     "AntiPatternJustification",
+    "BlastRadiusTier",
     "BucketAOperator",
     "BucketAOperatorCall",
     "ClarificationQuestion",
+    "ConstraintSeverity",
     "DiagnosticSeverity",
     "DocumentCitationRef",
     "EmitterDefectReport",

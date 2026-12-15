@@ -32,9 +32,11 @@ from opendv.cli._mcp_resources import (
 )
 from opendv.cli.main import app
 from opendv.cli.mcp_stdio import (
+    MANAGED_ANALYSIS_MCP_TOOL_NAMES,
     MCP_TOOL_NAMES,
     PARSING_MCP_TOOL_NAMES,
     STATE_MCP_TOOL_NAMES,
+    STATELESS_ANALYSIS_MCP_TOOL_NAMES,
     _read_bounded_stdin_line,
     create_mcp_stdio_server,
     run_mcp_stdio_server,
@@ -242,6 +244,25 @@ def test_mcp_flag_validation_precedence_and_transport(
         assert c_miss == int(CliExitCode.VALIDATION_ERROR)
         assert e_miss.error_code == ErrorCode.SYNTAX_INVALID_ARGUMENT
 
+    for cap in ("agent_stage", "steward_full"):
+        c_ana, e_ana = _run_cli_json(
+            ["mcp", "serve", "--profile", "analysis", "--capability", cap],
+            capsys,
+        )
+        assert c_ana == int(CliExitCode.VALIDATION_ERROR)
+        assert e_ana.error_code == ErrorCode.CAPABILITY_DENIED
+
+    for extra in (
+        ["--project", "p1"],
+        ["--allow-unredacted"],
+        ["--no-allow-unredacted"],
+        ["--max-inline-bytes", "1024"],
+        ["--spill-dir", str(tmp_path / "sp")],
+    ):
+        c_ana_bad, e_ana_bad = _run_cli_json(["mcp", "serve", "--profile", "analysis", *extra], capsys)
+        assert c_ana_bad == int(CliExitCode.VALIDATION_ERROR)
+        assert e_ana_bad.error_code == ErrorCode.SYNTAX_INVALID_ARGUMENT
+
     # --allow-unredacted on parsing/all requires steward_full -> 403 CAPABILITY_DENIED
     for cap in ("read_only", "agent_stage"):
         c_cap, e_cap = _run_cli_json(
@@ -327,8 +348,8 @@ def test_mcp_profile_capability_matrix_and_denial(
             prob_cross = _parse_tool_exc(denied_cross.value)
             assert prob_cross.error_code == ErrorCode.CAPABILITY_DENIED
 
-        # project: 9 / 13 / 17
-        for cap, expected_count in (("read_only", 9), ("agent_stage", 13), ("steward_full", 17)):
+        # project: 12 / 16 / 20
+        for cap, expected_count in (("read_only", 12), ("agent_stage", 16), ("steward_full", 20)):
             srv = create_mcp_stdio_server(
                 profile="project",
                 capability=cap,  # type: ignore[arg-type]
@@ -384,8 +405,18 @@ def test_mcp_profile_capability_matrix_and_denial(
             await p_full.call_tool("parse_extract", {"uri": "missing.pdf", "redact": False})
         assert _parse_tool_exc(exc_need_flag.value).error_code == ErrorCode.SYNTAX_INVALID_ARGUMENT
 
-        # all (pinned): 21 / 25 / 36
-        for cap, expected_count in (("read_only", 21), ("agent_stage", 25), ("steward_full", 36)):
+        # analysis: 3 stateless tools under read_only
+        ana_srv = create_mcp_stdio_server(
+            profile="analysis",
+            capability="read_only",
+            allow_roots=[ws],
+            workspace_root=ws,
+            state_dir=state_root,
+        )
+        assert {t.name for t in await ana_srv.list_tools()} == set(STATELESS_ANALYSIS_MCP_TOOL_NAMES)
+
+        # all (pinned, without analysis_allow_roots): 24 / 28 / 39; stateless analysis tools denied
+        for cap, expected_count in (("read_only", 24), ("agent_stage", 28), ("steward_full", 39)):
             all_srv = create_mcp_stdio_server(
                 profile="all",
                 capability=cap,  # type: ignore[arg-type]
@@ -397,6 +428,26 @@ def test_mcp_profile_capability_matrix_and_denial(
             names = {t.name for t in await all_srv.list_tools()}
             assert len(names) == expected_count
             assert "project_list" not in names
+            assert set(MANAGED_ANALYSIS_MCP_TOOL_NAMES).issubset(names)
+            assert not set(STATELESS_ANALYSIS_MCP_TOOL_NAMES) & names
+            with pytest.raises(ToolError) as exc_stateless_denied:
+                await all_srv.call_tool("constraints_analyze", {"ir_path": "ir.json"})
+            assert _parse_tool_exc(exc_stateless_denied.value).error_code == ErrorCode.CAPABILITY_DENIED
+
+        # all (pinned, WITH analysis_allow_roots): 27 / 31 / 42
+        for cap, expected_count in (("read_only", 27), ("agent_stage", 31), ("steward_full", 42)):
+            all_with_ana = create_mcp_stdio_server(
+                profile="all",
+                capability=cap,  # type: ignore[arg-type]
+                project_id="p1",
+                workspace_root=ws,
+                state_dir=state_root,
+                service=svc,
+                analysis_allow_roots=[ws],
+            )
+            names_with = {t.name for t in await all_with_ana.list_tools()}
+            assert len(names_with) == expected_count
+            assert set(STATELESS_ANALYSIS_MCP_TOOL_NAMES).issubset(names_with)
 
     asyncio.run(_verify_matrix())
     svc.close()

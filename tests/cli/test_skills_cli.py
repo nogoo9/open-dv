@@ -59,6 +59,7 @@ def test_cli_skills_list_and_export(tmp_path: Path, monkeypatch: pytest.MonkeyPa
     assert res_list.exit_code == 0, res_list.output
     list_env = json.loads(res_list.output)
     assert [item["name"] for item in list_env["data"]] == list(PUBLIC_SKILL_NAMES)
+    assert len(PUBLIC_SKILL_NAMES) == 7
 
     out_dir = tmp_path / "exported_skills"
     res_exp = runner.invoke(app, ["--json", "skills", "export", "--dir", str(out_dir)])
@@ -66,6 +67,8 @@ def test_cli_skills_list_and_export(tmp_path: Path, monkeypatch: pytest.MonkeyPa
     exp_data = json.loads(res_exp.output)["data"]
     assert exp_data["exported_skills"] == list(PUBLIC_SKILL_NAMES)
     assert (out_dir / "opendv-copilot" / "SKILL.md").is_file()
+    assert (out_dir / "opendv-constraints" / "SKILL.md").is_file()
+    assert (out_dir / "opendv-scoring" / "SKILL.md").is_file()
     assert (
         out_dir / "opendv-copilot" / "references" / "steward-holds-and-peeks.md"
     ).is_file()

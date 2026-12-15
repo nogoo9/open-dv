@@ -1,4 +1,4 @@
-"""Unified Open-DV MCP stdio server (project, state, parsing, and all profiles)."""
+"""Unified Open-DV MCP stdio server (project, state, parsing, analysis, and all profiles)."""
 
 from __future__ import annotations
 
@@ -28,6 +28,14 @@ from opendv.cli._mcp_stdio_framing import (
 from opendv.cli._mcp_stdio_framing import (
     _read_bounded_stdin_line as _read_bounded_stdin_line,
 )
+from opendv.cli._mcp_surface_analysis import (
+    ANALYSIS_MCP_TOOL_NAMES,
+    MANAGED_ANALYSIS_MCP_TOOL_NAMES,
+    STATELESS_ANALYSIS_MCP_TOOL_NAMES,
+    allowed_stateless_analysis_tools,
+    register_managed_analysis_mcp_tools,
+    register_stateless_analysis_mcp_tools,
+)
 from opendv.cli._mcp_surface_lifecycle import (
     MCP_TOOL_NAMES,
     allowed_lifecycle_tools,
@@ -48,6 +56,7 @@ from opendv.service._mcp_parse_tools import (
 from opendv.service.os_platform import resolve_user_state_dir
 from opendv.service.parsing_svc import ParsingService
 from opendv.service.secrets import scoped_env_first
+from opendv.service.vault_analysis_svc import VaultAnalysisService
 
 
 class OpenDVMCPServer(MCPServer):
@@ -160,6 +169,7 @@ def _validate_mcp_serve_args(
     capability: McpCapability,
     project_id: str | None,
     allow_roots: Sequence[Path] | None,
+    analysis_allow_roots: Sequence[Path] | None,
     allow_unredacted: bool,
     max_inline_bytes: int | None,
     spill_dir: Path | None,
@@ -169,7 +179,7 @@ def _validate_mcp_serve_args(
             f"Unsupported MCP transport '{transport}'; only 'stdio' is supported.",
             error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
         )
-    if profile not in ("project", "state", "parsing", "all"):
+    if profile not in ("project", "state", "parsing", "analysis", "all"):
         raise OpenDVError(
             f"Unsupported MCP profile '{profile}'.",
             error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
@@ -188,6 +198,7 @@ def _validate_mcp_serve_args(
         if (
             allow_unredacted
             or allow_roots is not None
+            or analysis_allow_roots is not None
             or max_inline_bytes is not None
             or spill_dir is not None
         ):
@@ -207,17 +218,34 @@ def _validate_mcp_serve_args(
                 error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
             )
     elif profile == "parsing":
-        if project_id is not None:
+        if project_id is not None or analysis_allow_roots is not None:
             raise OpenDVError(
                 "--project cannot be passed with --profile parsing.",
                 error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
             )
-    else:
-        if project_id is None or not project_id.strip():
+    elif profile == "analysis":
+        if (
+            project_id is not None
+            or allow_unredacted
+            or max_inline_bytes is not None
+            or spill_dir is not None
+        ):
             raise OpenDVError(
-                "--project is required for --profile all.",
+                "--profile analysis accepts only --allow-root; --project, "
+                "--allow-unredacted, --max-inline-bytes, and --spill-dir are forbidden.",
                 error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
             )
+        if capability != "read_only":
+            raise OpenDVError(
+                "--profile analysis requires --capability read_only.",
+                error_code=ErrorCode.CAPABILITY_DENIED,
+                context={"capability": capability},
+            )
+    elif profile == "all" and (project_id is None or not project_id.strip()):
+        raise OpenDVError(
+            "--project is required for --profile all.",
+            error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
+        )
 
     if allow_unredacted and capability != "steward_full":
         raise OpenDVError(
@@ -232,24 +260,38 @@ def _compute_denied_tools(
     profile: McpProfile,
     capability: McpCapability,
     pinned_project: bool,
+    allow_analysis_roots: bool = False,
 ) -> set[str]:
     denied: set[str] = set()
     allowed: set[str] = set()
-    if profile in ("project", "all"):
+    if profile == "project":
         denied.update(MCP_TOOL_NAMES)
         allowed.update(allowed_lifecycle_tools(capability))
-    if profile in ("state", "all"):
+    elif profile == "state":
         denied.update(STATE_MCP_TOOL_NAMES)
         allowed.update(allowed_state_tools(capability, pinned_project=pinned_project))
+    elif profile == "parsing":
+        pass
+    elif profile == "analysis":
+        denied.update(STATELESS_ANALYSIS_MCP_TOOL_NAMES)
+        allowed.update(allowed_stateless_analysis_tools(capability))
+    elif profile == "all":
+        denied.update(MCP_TOOL_NAMES)
+        allowed.update(allowed_lifecycle_tools(capability))
+        denied.update(STATE_MCP_TOOL_NAMES)
+        allowed.update(allowed_state_tools(capability, pinned_project=pinned_project))
+        denied.update(STATELESS_ANALYSIS_MCP_TOOL_NAMES)
+        if allow_analysis_roots:
+            allowed.update(allowed_stateless_analysis_tools(capability))
     return denied - allowed
 
 
 def _build_instructions(
     *, profile: McpProfile, capability: McpCapability, project_id: str | None
 ) -> str:
-    if profile == "parsing":
+    if profile in ("parsing", "analysis"):
         return (
-            f"Open-DV V2 stateless parsing MCP server (capability={capability}). "
+            f"Open-DV V2 stateless {profile} MCP server (capability={capability}). "
             "Errors carry structured ProblemDetails JSON."
         )
     scope = f"pinned to project '{project_id}'" if project_id is not None else "workspace-scoped"
@@ -268,19 +310,22 @@ def create_mcp_stdio_server(
     state_dir: Path | None = None,
     service: OpenDVService | None = None,
     parsing_service: ParsingService | None = None,
+    analysis_service: VaultAnalysisService | None = None,
     allow_roots: Sequence[Path] | None = None,
+    analysis_allow_roots: Sequence[Path] | None = None,
     allow_unredacted: bool = False,
     max_inline_bytes: int | None = None,
     spill_dir: Path | None = None,
     transport: str = "stdio",
 ) -> OpenDVMCPServer:
-    """Create unified Open-DV stdio MCP server across project, state, parsing, or all profiles."""
+    """Create unified Open-DV stdio MCP server across project, state, parsing, analysis, or all."""
     _validate_mcp_serve_args(
         transport=transport,
         profile=profile,
         capability=capability,
         project_id=project_id,
         allow_roots=allow_roots,
+        analysis_allow_roots=analysis_allow_roots,
         allow_unredacted=allow_unredacted,
         max_inline_bytes=max_inline_bytes,
         spill_dir=spill_dir,
@@ -291,10 +336,21 @@ def create_mcp_stdio_server(
     if profile in ("project", "state", "all"):
         svc = service if service is not None else OpenDVService(resolved_root, state_dir=state_dir)
 
+    eff_analysis_roots: list[Path] | None = None
+    if profile == "analysis":
+        eff_analysis_roots = (
+            list(analysis_allow_roots)
+            if analysis_allow_roots is not None
+            else (list(allow_roots) if allow_roots is not None else [resolved_root])
+        )
+    elif profile == "all" and analysis_allow_roots is not None:
+        eff_analysis_roots = list(analysis_allow_roots)
+
     denied_tools = _compute_denied_tools(
         profile=profile,
         capability=capability,
         pinned_project=project_id is not None,
+        allow_analysis_roots=eff_analysis_roots is not None,
     )
     mcp = OpenDVMCPServer(
         name="opendv",
@@ -311,6 +367,9 @@ def create_mcp_stdio_server(
     if profile in ("project", "all"):
         assert project_id is not None and svc is not None
         register_lifecycle_mcp_tools(
+            mcp, svc=svc, project_id=project_id, capability=capability
+        )
+        register_managed_analysis_mcp_tools(
             mcp, svc=svc, project_id=project_id, capability=capability
         )
 
@@ -349,6 +408,22 @@ def create_mcp_stdio_server(
             capability=capability,
         )
 
+    if eff_analysis_roots is not None:
+        a_svc = (
+            analysis_service
+            if analysis_service is not None
+            else VaultAnalysisService(
+                workspace_root=resolved_root,
+                allowed_roots=eff_analysis_roots,
+            )
+        )
+        register_stateless_analysis_mcp_tools(
+            mcp,
+            analysis_service=a_svc,
+            allow_roots=eff_analysis_roots,
+            capability=capability,
+        )
+
     return mcp
 
 
@@ -360,6 +435,7 @@ def run_mcp_stdio_server(
     workspace_root: Path | str | None = None,
     state_dir: Path | None = None,
     allow_roots: Sequence[Path] | None = None,
+    analysis_allow_roots: Sequence[Path] | None = None,
     allow_unredacted: bool = False,
     max_inline_bytes: int | None = None,
     spill_dir: Path | None = None,
@@ -373,6 +449,7 @@ def run_mcp_stdio_server(
         capability=capability,
         project_id=project_id,
         allow_roots=allow_roots,
+        analysis_allow_roots=analysis_allow_roots,
         allow_unredacted=allow_unredacted,
         max_inline_bytes=max_inline_bytes,
         spill_dir=spill_dir,
@@ -393,6 +470,7 @@ def run_mcp_stdio_server(
                 state_dir=state_dir,
                 service=svc,
                 allow_roots=allow_roots,
+                analysis_allow_roots=analysis_allow_roots,
                 allow_unredacted=allow_unredacted,
                 max_inline_bytes=max_inline_bytes,
                 spill_dir=spill_dir,
@@ -405,8 +483,11 @@ def run_mcp_stdio_server(
 
 
 __all__ = [
+    "ANALYSIS_MCP_TOOL_NAMES",
+    "MANAGED_ANALYSIS_MCP_TOOL_NAMES",
     "MCP_TOOL_NAMES",
     "PARSING_MCP_TOOL_NAMES",
+    "STATELESS_ANALYSIS_MCP_TOOL_NAMES",
     "STATE_MCP_TOOL_NAMES",
     "OpenDVMCPServer",
     "create_mcp_stdio_server",

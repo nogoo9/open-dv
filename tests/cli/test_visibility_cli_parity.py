@@ -134,7 +134,8 @@ def test_cli_visibility_in_process_parity(
         ],
         ["vault", "lineage", "--project", "proj-vis"],
         ["vault", "scorecard", "--project", "proj-vis"],
-        ["vault", "fragility", "--project", "proj-vis"],
+        ["constraints", "analyze", "--project", "proj-vis"],
+        ["score", "evaluate", "--project", "proj-vis"],
         ["vault", "sample-proof", "--project", "proj-vis", "--mode", "synthetic"],
         ["vault", "preview", "--project", "proj-vis", "--run", "run-cli-preview"],
         [
@@ -183,7 +184,8 @@ def test_cli_visibility_remote_http_parity(tmp_path: Path) -> None:
     )
     assert cli.get_vault_lineage("proj-vis").page.total >= 0
     assert cli.get_vault_scorecard("proj-vis").page.total >= 15
-    assert len(cli.get_vault_fragility("proj-vis").safe_absorptions) == 8
+    assert len(cli.get_vault_constraints("proj-vis").report.evo_guarantees) == 8
+    assert len(cli.get_vault_score("proj-vis").report.pillars) == 6
     assert (
         cli.run_sample_proof("proj-vis", SampleProofReq(sample_data_mode="synthetic")).cache_status
         == "COMPUTED"

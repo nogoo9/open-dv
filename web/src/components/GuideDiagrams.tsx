@@ -468,9 +468,9 @@ export function GuideDiagram({
 					))}
 				</svg>
 				<figcaption className="text-xs text-muted">
-					Gate V8 Frontier Horizon Critic: deterministic fragility scanning
-					paired with 4-bucket breakage triage, bounded Bucket-A auto-steer, and
-					human Lock-In vs. Flexible holds before Wave 1 seals.
+					Gate V8 Frontier Horizon Critic: deterministic constraint &amp; score
+					scanning paired with 4-bucket breakage triage, bounded Bucket-A
+					auto-steer, and human Lock-In vs. Flexible holds before Wave 1 seals.
 				</figcaption>
 			</figure>
 		);

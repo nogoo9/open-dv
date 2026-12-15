@@ -10,7 +10,6 @@ from pydantic import Field, field_validator, model_validator
 from opendv.models.diagnostics import (
     DocumentCitationRef,
     ExternalMcpEvidenceRef,
-    HorizonCriticVerdict,
     StrictModel,
 )
 from opendv.models.enrichment import ContradictionProvenance, EnrichmentRiskTier
@@ -20,29 +19,12 @@ from opendv.models.ontology_deltas import OntologyDelta
 from opendv.models.project import DbtSqlDialect, ReviewFlagKind, TentativeMatchSpec
 from opendv.models.sources import TableIndexEntry
 from opendv.models.vault_ir import PortableLogicalType, format_portable_logical_type
+from opendv.models.vault_signals import DvEntityRole
 
 OntologyGroundingSource = Literal["fibo", "glossary", "inferred", "mixed"]
 SourceOriginKind = Literal["structured", "unstructured", "mixed"]
 UiConfidenceTier = Literal["HIGH_CONFIDENCE", "NEEDS_REVIEW", "CUSTOM_CONCEPT", "QUARANTINED"]
 VaultZoneId = Literal["Z0", "Z1", "Z2", "Z3", "Z4"]
-DvEntityRole = Literal[
-    "bronze",
-    "ref",
-    "staging",
-    "hub",
-    "link",
-    "t_link",
-    "sal",
-    "sat",
-    "sat_ext",
-    "sat_ai",
-    "mas",
-    "esat",
-    "sat_pii",
-    "pit",
-    "bridge",
-    "mart_view",
-]
 MatchConfidence = Literal["exact_column", "table_level_inferred"]
 ScorecardGateId = Literal["V1", "V2", "V3", "V4", "V5", "V6", "V6b"]
 ScorecardStatus = Literal[
@@ -53,26 +35,6 @@ ScorecardStatus = Literal[
     "SKIPPED",
     "DISABLED_BY_USER",
     "NOT_APPLICABLE",
-]
-FragilityCategory = Literal[
-    "HUB_KEY_TIER",
-    "SINGLE_ACTIVE_SAT",
-    "CARDINALITY_LOCK",
-    "LINK_ARITY",
-    "NUMERIC_PRECISION",
-    "BITEMPORAL_GAP",
-    "DEMOTED_NATURAL_KEY",
-    "CLOSED_ENUM",
-]
-EvoRuleId = Literal[
-    "EVO-01",
-    "EVO-02",
-    "EVO-03",
-    "EVO-04",
-    "EVO-05",
-    "EVO-06",
-    "EVO-07",
-    "EVO-08",
 ]
 SampleRowAnnotation = Literal[
     "NORMAL",
@@ -433,40 +395,6 @@ class VaultScorecardResp(StrictModel):
     summary_counts: dict[str, int]
 
 
-class ConstraintFragilityItem(StrictModel):
-    """Tier-A deterministic schema evolution fragility item."""
-
-    item_id: str
-    category: FragilityCategory
-    entity_name: str
-    constraint_anchor: str
-    limit_summary: str
-    breaking_business_shape: str
-    impact: str
-    recommended_fix: str
-
-
-class EvoGuaranteeItem(StrictModel):
-    """Documented EVO-01..08 safe non-breaking absorption guarantee."""
-
-    evo_id: EvoRuleId
-    title: str
-    mechanism: str
-    applies_to_entities: list[str] = Field(default_factory=list)
-
-
-class VaultFragilityResp(StrictModel):
-    """Constraint Fragility & Future-Proofing lens with opt-in Tier-B V8 status."""
-
-    freshness: FreshnessEnvelope
-    page: PageMeta
-    items: list[ConstraintFragilityItem]
-    safe_absorptions: list[EvoGuaranteeItem]
-    tier_b_v8_status: Literal["AVAILABLE", "NOT_RUN", "EXPIRED_RUNTIME", "LOCKED_SEALED"]
-    v8_run_id: str | None = None
-    v8_verdict: HorizonCriticVerdict | None = None
-
-
 class SampleProofReq(StrictModel):
     """Request payload for Stage 3 :memory: DuckDB Sample-Row Proof trace."""
 
@@ -527,12 +455,8 @@ __all__ = [
     "ColumnAccountabilityState",
     "ConceptAttrSpec",
     "ConceptRelSpec",
-    "ConstraintFragilityItem",
     "DvEntityRole",
     "EntityColumnSpec",
-    "EvoGuaranteeItem",
-    "EvoRuleId",
-    "FragilityCategory",
     "FreshnessEnvelope",
     "LineageEdgeSpec",
     "LineageNodeSpec",
@@ -561,7 +485,6 @@ __all__ = [
     "VaultEntitiesPageResp",
     "VaultEntityDetailResp",
     "VaultEntitySummary",
-    "VaultFragilityResp",
     "VaultLineageResp",
     "VaultScorecardResp",
     "VaultZoneId",

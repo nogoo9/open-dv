@@ -294,9 +294,13 @@ def test_visibility_endpoints_and_spa_security(tmp_path: Path) -> None:
     assert lin.status_code == 200
     assert len(lin.json()["nodes"]) <= 60
 
-    fr = client.get("/api/v1/projects/proj-vis/vault/fragility")
-    assert fr.status_code == 200
-    assert len(fr.json()["safe_absorptions"]) == 8
+    con = client.get("/api/v1/projects/proj-vis/vault/constraints")
+    assert con.status_code == 200
+    assert len(con.json()["report"]["evo_guarantees"]) == 8
+
+    sc = client.get("/api/v1/projects/proj-vis/vault/score")
+    assert sc.status_code == 200
+    assert len(sc.json()["report"]["pillars"]) == 6
 
     # Uncached stale sample-proof miss after glossary drift
     sp_stale = client.post(

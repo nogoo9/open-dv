@@ -19,7 +19,6 @@ from opendv.models import (
     TableIndexPageResp,
     VaultEntitiesPageResp,
     VaultEntityDetailResp,
-    VaultFragilityResp,
     VaultLineageResp,
     VaultScorecardResp,
     VaultZoneId,
@@ -185,16 +184,6 @@ class CliVisibilityMixin:
             VaultScorecardResp,
             "GET",
             proj_route(project_id, "/vault/scorecard"),
-            params=params,
-        )
-
-    def get_vault_fragility(self, project_id: str, **filters: Any) -> VaultFragilityResp:
-        params = _clean_params(filters)
-        return self._call(
-            lambda s: s.get_vault_fragility(project_id, **filters),
-            VaultFragilityResp,
-            "GET",
-            proj_route(project_id, "/vault/fragility"),
             params=params,
         )
 

@@ -56,8 +56,8 @@ const { CompileExportPage } = await import("../src/pages/CompileExportPage");
 const { VaultZoneExplorerTab } = await import(
 	"../src/components/VaultZoneExplorerTab"
 );
-const { VaultFragilityTab } = await import(
-	"../src/components/VaultFragilityTab"
+const { VaultConstraintsTab } = await import(
+	"../src/components/VaultConstraintsTab"
 );
 const { RunExplorerPage } = await import("../src/pages/RunExplorerPage");
 const { SettingsHub } = await import("../src/pages/SettingsHub");
@@ -691,7 +691,7 @@ describe("Track C Guided UX, Observatory, Step 7, Explorers & Settings", () => {
 
 		useProjectStore.setState({
 			activeProject: mkProject(),
-			currentUrl: "/projects/am-ibor-2026/vault?tab=fragility",
+			currentUrl: "/projects/am-ibor-2026/vault?tab=constraints",
 			activeStep6Run: fastCompleted,
 			activeRunPolicy: "fast",
 			guidedView: gvFast,
@@ -709,18 +709,39 @@ describe("Track C Guided UX, Observatory, Step 7, Explorers & Settings", () => {
 					body: init.body ? JSON.parse(String(init.body)) : null,
 				});
 			}
-			if (url.includes("/vault/fragility")) {
+			if (url.includes("/vault/constraints")) {
 				return new Response(
 					JSON.stringify({
-						tier_b_v8_status: "NOT_RUN",
-						v8_run_id: "run6-fast",
-						v8_verdict: {
-							score: 92,
-							classification: "REASONABLY_STABLE",
-							absorbed_natively: ["BRK-01"],
-							bucket_a_ops: [],
-							bucket_b_questions: [],
-							bucket_c_watchlist: ["Watch feed"],
+						report: {
+							schema_version: 1,
+							ir_sha256: "abc",
+							wave_number: 2,
+							input_coverage: {
+								ratio: 1,
+								has_profiles: true,
+								has_ontology: true,
+								has_symbolic_verifier: true,
+								has_matched_v6_prover: true,
+								has_matched_v8_horizon: false,
+								missing_inputs: [],
+							},
+							risk_count: 0,
+							commitment_count: 0,
+							by_blast_radius: {},
+							findings: [],
+							evo_guarantees: [],
+							horizon_summary: {
+								status: "NOT_RUN",
+								run_id: "run6-fast",
+								verdict: {
+									score: 92,
+									classification: "REASONABLY_STABLE",
+									absorbed_natively: ["BRK-01"],
+									bucket_a_ops: [],
+									bucket_b_questions: [],
+									bucket_c_watchlist: ["Watch feed"],
+								},
+							},
 						},
 						items: [],
 						page: { limit: 50, offset: 0, total: 0, has_more: false },
@@ -740,7 +761,7 @@ describe("Track C Guided UX, Observatory, Step 7, Explorers & Settings", () => {
 		}) as unknown as typeof fetch;
 
 		const { container, unmount } = mount(
-			createElement(VaultFragilityTab, { projectId: "am-ibor-2026" }),
+			createElement(VaultConstraintsTab, { projectId: "am-ibor-2026" }),
 		);
 		await flush();
 

@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 
+from opendv.constraints import get_constraints_spec
 from opendv.modeling._skill_refs import (
     PRIMARY_DV2_SKILL,
     PUBLIC_SKILL_NAMES,
@@ -70,7 +71,8 @@ def test_antipattern_catalog_covers_all_emitted_src_rules() -> None:
 
 @pytest.mark.architecture
 def test_public_skills_frontmatter_and_relative_links() -> None:
-    """Assert all 4 bundled public skills exist with valid frontmatter and resolved links."""
+    """Assert all 7 bundled public skills exist with valid frontmatter and resolved links."""
+    assert len(PUBLIC_SKILL_NAMES) == 7
     skills_root = REPO_ROOT / ".agents" / "skills"
     link_re = re.compile(r"\[[^\]]+\]\(([^)#]+)(?:#[^)]+)?\)")
     broken_links: list[str] = []
@@ -97,3 +99,8 @@ def test_public_skills_frontmatter_and_relative_links() -> None:
                     )
 
     assert not broken_links, f"Broken markdown links in public skills: {broken_links}"
+
+    constraints_md = (skills_root / "opendv-constraints" / "SKILL.md").read_text(encoding="utf-8")
+    spec = get_constraints_spec()
+    missing_con = [r["rule_id"] for r in spec.rules if r["rule_id"] not in constraints_md]
+    assert not missing_con, f"CON-* rules missing from opendv-constraints/SKILL.md: {missing_con}"

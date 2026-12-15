@@ -136,7 +136,8 @@ uv run opendv --json vault hold --project am_copilot --run run_456 --answers-jso
 ```bash
 uv run opendv --json vault entities list --project am_copilot
 uv run opendv --json vault scorecard --project am_copilot
-uv run opendv --json vault fragility --project am_copilot
+uv run opendv --json constraints analyze --project am_copilot
+uv run opendv --json score evaluate --project am_copilot
 uv run opendv --json vault sample-proof --project am_copilot
 uv run opendv --json vault decisions list --project am_copilot
 ```
@@ -167,5 +168,7 @@ Route focused, stateless tasks (zero `.opendv/` writes) directly to the matching
 | Parse PDFs/DOCX/Markdown, enforce `MODEL_EGRESS` redaction, stream `chunks.jsonl` | [`opendv-parsing`](../opendv-parsing/SKILL.md) |
 | Profile CSVs + sidecars, validate/approve glossary YAML, project `graph_a.yaml` | [`opendv-grounding`](../opendv-grounding/SKILL.md) |
 | Author/verify `DraftVaultIR` against DuckDB (`exit 5` -> `exit 0` `CERTIFIED_FAST`) | [`opendv-modeling`](../opendv-modeling/SKILL.md) |
+| Audit pre-seal DV 2.0 lock-in constraints (`CON-*`, `EVO-01..08`, blast radius) | [`opendv-constraints`](../opendv-constraints/SKILL.md) |
+| Evaluate 6-pillar DV 2.0 quality scores (`--min-score`) & simulate Bucket-A patches | [`opendv-scoring`](../opendv-scoring/SKILL.md) |
 | Vendor-neutral DV 2.0 theory, 3-Tier BKCC, Dual Zero Keys, and rule catalog | [`data-vault-2-modeling`](../data-vault-2-modeling/SKILL.md) |
 | Hold answer JSON format, compact table templates & Windows shell tips | [`steward-holds-and-peeks.md`](references/steward-holds-and-peeks.md) |

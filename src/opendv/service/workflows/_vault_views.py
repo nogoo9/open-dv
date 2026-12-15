@@ -7,6 +7,7 @@ from typing import Literal
 from pydantic import ValidationError
 
 from opendv.modeling._interrupt_policy import attach_conflicting_decision_ids
+from opendv.models.constraints import ConstraintsReport
 from opendv.models.diagnostics import (
     AntiPatternJustification,
     ClarificationQuestion,
@@ -17,6 +18,7 @@ from opendv.models.modeling_preferences import NextActionEnum
 from opendv.models.ontology import GraphAOntology
 from opendv.models.project import StagedCandidateSpec
 from opendv.models.project_spi import ArtifactKind
+from opendv.models.scoring import VaultScoreReport
 from opendv.models.vault_ir_certified import CertifiedVaultIR
 from opendv.models.wire_dtos_discovery import RunStateResp
 from opendv.models.wire_dtos_vault import (
@@ -375,6 +377,19 @@ def build_vault_guided_view(
                 contradictions_total += len(cand.contradictions)
         doc_telemetry["contradictions_count"] = contradictions_total
 
+    score_report: VaultScoreReport | None = None
+    constraints_report: ConstraintsReport | None = None
+    if cert_ir is not None:
+        from opendv.service.vault_analysis_svc import VaultAnalysisService
+
+        constraints_report, score_report = VaultAnalysisService().evaluate_reports_managed(
+            project_service,
+            runtime_store,
+            project_id,
+            wave_id=dec_wave_id,
+            ir_override=cert_ir,
+        )
+
     return translator.translate_run_view(
         run_state,
         certified_ir=cert_ir,
@@ -399,6 +414,8 @@ def build_vault_guided_view(
         advisories=cegar_res.advisories if cegar_res is not None else (),
         document_scan_summary=doc_scan_summary,
         doc_telemetry=doc_telemetry or None,
+        score_report=score_report,
+        constraints_report=constraints_report,
     )
 
 

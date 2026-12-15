@@ -17,7 +17,6 @@ from opendv.modeling._horizon_helpers import (
     resolve_s606_resume_action,
     with_revert_option,
 )
-from opendv.modeling._interrupt_policy import evaluate_steered_report
 from opendv.modeling._modeling_progress import (
     OnLiveStateFn,
     emit_horizon_progress,
@@ -26,6 +25,7 @@ from opendv.modeling._modeling_progress import (
 )
 from opendv.modeling.critics import evaluate_v7_and_v6b, run_v8_horizon_critic
 from opendv.modeling.models import make_v8_low_score_question
+from opendv.modeling.patch_simulator import verify_bucket_a_codemods
 from opendv.modeling.ports import (
     ModelingCheckpointStore,
     ModelingEventSink,
@@ -47,7 +47,6 @@ from opendv.models.wire_dtos_vault import (
     HorizonCriticVerdict,
     SemanticCriticVerdict,
 )
-from opendv.verifier.l1_codemods import run_l1_codemods
 from opendv.verifier.ports import IRRuntimeProver, VerifierContext, VerifierReport
 
 
@@ -218,12 +217,18 @@ async def run_v8_outer_loop(
     fb_draft, fb_cert = fb_draft or bd, fb_cert or bc
     vctx = verifier_ctx
     try:
-        sd, sc, bres = run_l1_codemods(
-            bd, profiles=profiles, ontology=vctx.ontology, locks=locks, prior_ir=prior_ir,
-            bucket_a_ops=v.bucket_a_ops, cdc_volatility_by_table=vctx.cdc_volatility_by_table,
-            fk_turnover_by_table=vctx.fk_turnover_by_table,
-            entity_count_overrides=vctx.entity_count_overrides,
+        bver = verify_bucket_a_codemods(
+            bd,
+            bucket_a_ops=v.bucket_a_ops,
+            verifier_ctx=vctx,
+            locks=locks,
+            prior_ir=prior_ir,
             modeling_preferences=modeling_preferences,
+            best_cert=bc,
+            v7_verdict=v7_verdict,
+            prover=prover,
+            active_decisions=active_modeling_decisions,
+            apply_wave_delta=False,
         )
     except ValueError:
         return _hold(v, [_q(
@@ -231,13 +236,14 @@ async def run_v8_outer_loop(
             "Bucket A steer had incomplete operator parameters; prior candidate retained.",
             "accept_best", "Accept retained schema", "Retains prior passing candidate.",
         )], {"v8_regression_ratchet": True})
+    bres = bver.bucket_result
     if bres is not None and bres.requires_bucket_b:
         esc_b = deduplicate_horizon_questions(bres.bucket_b_escalations, ak)
         return _hold(v, esc_b or bres.bucket_b_escalations, {"v8_bucket_b_escalation": True})
 
-    sd, sc, sr = evaluate_steered_report(
-        sd, sc, bc, v7_verdict, vctx, prover=prover, active_decisions=active_modeling_decisions,
-    )
+    sd, sc = bver.draft_ir, bver.certified_ir
+    assert bver.verifier_report is not None
+    sr = bver.verifier_report
     if (
         sr.v1_v6_fail_count > 0 or sr.deterministic_energy > 0
         or (policy == "strict" and sr.v6b_fail_count > 0)

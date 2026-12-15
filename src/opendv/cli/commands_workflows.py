@@ -22,7 +22,6 @@ from opendv.cli._commands_visibility import (
     ontology_concepts_app,
     resolve_commit_exclusions,
     vault_entities_app,
-    vault_fragility,
     vault_lineage,
     vault_sample_proof,
     vault_scorecard,
@@ -291,7 +290,6 @@ vault_app.add_typer(decisions_app, name="decisions")
 vault_app.command("lineage")(vault_lineage)
 vault_app.command("preview")(vault_preview)
 vault_app.command("scorecard")(vault_scorecard)
-vault_app.command("fragility")(vault_fragility)
 vault_app.command("sample-proof")(vault_sample_proof)
 
 

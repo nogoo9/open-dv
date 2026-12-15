@@ -14,15 +14,23 @@ import { ModelingStrategyDialog } from "../components/ModelingStrategyDialog";
 import { RemediationList } from "../components/RemediationList";
 import { SampleRowProofTab } from "../components/SampleRowProofTab";
 import { TermHint } from "../components/TermHint";
+import { VaultConstraintsTab } from "../components/VaultConstraintsTab";
 import { VaultDecisionsTab } from "../components/VaultDecisionsTab";
-import { VaultFragilityTab } from "../components/VaultFragilityTab";
 import { VaultHoldCardsSection } from "../components/VaultHoldCardsSection";
+import { VaultReadinessHeader } from "../components/VaultReadinessHeader";
 import { VaultRunPreviewView } from "../components/VaultRunPreviewView";
 import { VaultScorecardTab } from "../components/VaultScorecardTab";
+import { VaultScoreTab } from "../components/VaultScoreTab";
 import { VaultZoneExplorerTab } from "../components/VaultZoneExplorerTab";
 import { parseAppRoute, useProjectStore } from "../store/projectStore";
 
-type VaultTab = "model" | "scorecard" | "fragility" | "proof" | "decisions";
+type VaultTab =
+	| "model"
+	| "score"
+	| "constraints"
+	| "scorecard"
+	| "proof"
+	| "decisions";
 
 const POLICIES: readonly CegarPolicy[] = [
 	"balanced",
@@ -59,13 +67,18 @@ export function VaultModelPage() {
 	);
 	const rawTab = route.query.get("tab") ?? "model";
 	const activeTab: VaultTab =
+		rawTab === "score" ||
+		rawTab === "constraints" ||
 		rawTab === "scorecard" ||
-		rawTab === "fragility" ||
 		rawTab === "proof" ||
 		rawTab === "decisions"
 			? rawTab
-			: "model";
+			: rawTab === "fragility"
+				? "constraints"
+				: "model";
 	const focusDecisionId = route.query.get("decision");
+	const focusEntityParam = route.query.get("focus_entity");
+	const queryStr = route.query.toString();
 
 	const [selectedEntity, setSelectedEntity] = useState<string | null>(null);
 	const [modelLens, setModelLens] = useState<"certified" | "preview">(
@@ -109,11 +122,41 @@ export function VaultModelPage() {
 		};
 	}, [pid, activeStep6Run?.status, bumpVisibilityRefresh, setActiveProject]);
 
+	useEffect(() => {
+		if (!pid || rawTab !== "fragility") return;
+		const nextQuery = new URLSearchParams(queryStr);
+		nextQuery.set("tab", "constraints");
+		navigate(
+			`/projects/${encodeURIComponent(pid)}/vault?${nextQuery.toString()}`,
+			{
+				replace: true,
+				bypassDirtyGuard: true,
+			},
+		);
+	}, [pid, rawTab, queryStr, navigate]);
+
+	useEffect(() => {
+		if (focusEntityParam) {
+			setSelectedEntity(focusEntityParam);
+			setModelLens("certified");
+		}
+	}, [focusEntityParam]);
+
 	const switchTab = (tab: VaultTab) => {
 		if (!pid) return;
 		navigate(`/projects/${encodeURIComponent(pid)}/vault?tab=${tab}`, {
 			bypassDirtyGuard: true,
 		});
+	};
+
+	const focusEntityInModel = (entityName: string) => {
+		if (!pid) return;
+		setSelectedEntity(entityName);
+		setModelLens("certified");
+		navigate(
+			`/projects/${encodeURIComponent(pid)}/vault?tab=model&focus_entity=${encodeURIComponent(entityName)}`,
+			{ bypassDirtyGuard: true },
+		);
 	};
 
 	const switchToDecision = (decisionId: string) => {
@@ -393,6 +436,14 @@ export function VaultModelPage() {
 				/>
 			)}
 
+			<VaultReadinessHeader
+				key={`hdr-${pid}`}
+				projectId={pid}
+				hasVaultIr={Boolean(proj.active_vault_ir_rev_id)}
+				onOpenScoreTab={() => switchTab("score")}
+				onOpenConstraintsTab={() => switchTab("constraints")}
+			/>
+
 			<div
 				className="tab-strip"
 				role="tablist"
@@ -400,10 +451,11 @@ export function VaultModelPage() {
 			>
 				{(
 					[
-						["model", "Model, Zones & Lineage"],
+						["model", "Model"],
+						["score", "Model Score"],
+						["constraints", "Lock-In & Constraints"],
 						["scorecard", "Rule Scorecard"],
-						["fragility", "Constraint & Limit Fragility"],
-						["proof", "Sample-Row Proof"],
+						["proof", "Sample Proofs"],
 						["decisions", `Decisions (${activeDecisionCount})`],
 					] as const
 				).map(([id, label]) => (
@@ -493,13 +545,26 @@ export function VaultModelPage() {
 							)}
 						</div>
 					)}
+					{activeTab === "score" && (
+						<VaultScoreTab
+							key={`score-${pid}`}
+							projectId={pid}
+							onFocusEntity={focusEntityInModel}
+						/>
+					)}
+					{activeTab === "constraints" && (
+						<VaultConstraintsTab
+							key={`constraints-${pid}`}
+							projectId={pid}
+							onFocusEntity={focusEntityInModel}
+						/>
+					)}
 					{activeTab === "scorecard" && (
 						<VaultScorecardTab
 							projectId={pid}
 							onNavigateDecision={switchToDecision}
 						/>
 					)}
-					{activeTab === "fragility" && <VaultFragilityTab projectId={pid} />}
 					{activeTab === "proof" && (
 						<SampleRowProofTab
 							projectId={pid}

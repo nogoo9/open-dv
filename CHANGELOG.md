@@ -8,6 +8,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+
+- **Vault Lock-In Constraints, 6-Pillar Model Quality Scoring & Bucket-A Patch Simulation:**
+  - Added Layer-1 contracts (`src/opendv/models/{vault_signals,sat_volatility,constraints,scoring}.py`) and Layer-2 deterministic engines (`src/opendv/constraints/` across 13 `CON-*` rules and `EVO-01..08`, and `src/opendv/scoring/` across 6 pillars with `(pillar, entity_name, defect_family)` deduplication, coverage-gated grades, Blocker score cap `<= 74.0`, and remediation clusters).
+  - Added deterministic Bucket-A patch simulator (`src/opendv/modeling/patch_simulator.py`) and dual-mode Layer-4 `VaultAnalysisService` (`src/opendv/service/vault_analysis_svc.py`, `_app_service_analysis.py`).
+  - Added REST routes `GET /api/v1/projects/{project_id}/vault/constraints` and `GET /api/v1/projects/{project_id}/vault/score`, dual-mode CLI groups `opendv constraints {spec, analyze}` and `opendv score {spec, evaluate, simulate}` (with `--min-score` / `--ignore-waivers`), stdio MCP `--profile analysis` (`constraints_analyze`, `score_evaluate`, `simulate_patch_plan`) + managed MCP tools (`vault_constraints`, `vault_score`, `vault_simulate`), and bundled skills `opendv-constraints` and `opendv-scoring`.
+
+### Removed (Breaking)
+
+- **Legacy Vault Fragility Surface:** Removed `GET /api/v1/projects/{project_id}/vault/fragility`, `opendv vault fragility`, `OpenDVService.get_vault_fragility()`, `src/opendv/service/workflows/_visibility_fragility.py`, and Layer-1 DTOs `VaultFragilityResp`, `FragilityCategory`, and `ConstraintFragilityItem` in favor of `/vault/constraints`, `/vault/score`, `opendv constraints`, and `opendv score`.
+
 ## [2.2.0] - 2026-12-13
 
 ### Added

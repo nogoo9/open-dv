@@ -27,6 +27,7 @@ from opendv.cli.mcp_stdio import (
     MCP_TOOL_NAMES,
     PARSING_MCP_TOOL_NAMES,
     STATE_MCP_TOOL_NAMES,
+    STATELESS_ANALYSIS_MCP_TOOL_NAMES,
     create_mcp_stdio_server,
 )
 from opendv.models import (
@@ -443,7 +444,7 @@ def test_cuj2_mcp_profiles_17_6_23_and_flag_rejection(
             workspace_root=ws,
             state_dir=state_dir,
         )
-        assert len(await ro_srv.list_tools()) == 9
+        assert len(await ro_srv.list_tools()) == 12
 
         proj_srv = create_mcp_stdio_server(
             profile="project",
@@ -453,7 +454,7 @@ def test_cuj2_mcp_profiles_17_6_23_and_flag_rejection(
             state_dir=state_dir,
         )
         proj_tools = {t.name for t in await proj_srv.list_tools()}
-        assert len(proj_tools) == 17
+        assert len(proj_tools) == 20
         assert proj_tools == set(MCP_TOOL_NAMES)
 
         all_params = StdioServerParameters(
@@ -481,9 +482,12 @@ def test_cuj2_mcp_profiles_17_6_23_and_flag_rejection(
             listed = await sess.list_tools()
             all_names = {t.name for t in listed.tools}
             expected_all = (
-                set(MCP_TOOL_NAMES) | set(STATE_MCP_TOOL_NAMES) | set(PARSING_MCP_TOOL_NAMES)
+                set(MCP_TOOL_NAMES)
+                | set(STATE_MCP_TOOL_NAMES)
+                | set(PARSING_MCP_TOOL_NAMES)
+                | set(STATELESS_ANALYSIS_MCP_TOOL_NAMES)
             ) - {"project_list"}
-            assert len(all_names) == 36
+            assert len(all_names) == 42
             assert all_names == expected_all
             err_proj, proj_data, _ = await _call_mcp_tool(sess, "project_get", {})
             assert err_proj is False and proj_data["project_id"] == "mcp-p1"

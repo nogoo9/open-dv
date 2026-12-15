@@ -7,17 +7,17 @@ Open-DV is a neuro-symbolic Data Vault 2.0 modeling, evolution, and verification
 | Metric | Value | Source of Truth |
 | :--- | :--- | :--- |
 | `Version` | `2.2.0` | `opendv.__version__` (`src/opendv/__init__.py`) |
-| `CLI Subcommands` | `100` | `schemas/v2/cli-spec.json` (`subcommands`) |
-| `CLI Top-Level Entries` | `14` | `12` Typer groups + `2` root commands (`serve`, `doctor`) |
+| `CLI Subcommands` | `104` | `schemas/v2/cli-spec.json` (`subcommands`) |
+| `CLI Top-Level Entries` | `16` | `14` Typer groups + `2` root commands (`serve`, `doctor`) |
 | `Storage Targets` | `11` | `8` SQL dialects + `dbt`, `iceberg`, `parquet` (`src/opendv/storage/`) |
 | `ArtifactKinds` | `23` | `ArtifactKind` enum (`src/opendv/models/project_spi.py`) |
 | `Runtime DB Version` | `4` | `RUNTIME_USER_VERSION` (`src/opendv/project/stores/_sqlite_ddl.py`) |
 | `Runtime DB Tables` | `7` | `RUNTIME_DDL` in `.runtime/runtime.sqlite` |
 | `ErrorCodes` | `36` | `ErrorCode` enum (`src/opendv/models/errors.py`) |
 | `Harnesses` | `4` | `agy`, `claude-cli`, `claude`, `gemini` (`src/opendv/agents/ports.py`) |
-| `Bundled Public Skills` | `5` | `opendv/skills/` wheel force-includes (`pyproject.toml`) |
+| `Bundled Public Skills` | `7` | `opendv/skills/` wheel force-includes (`pyproject.toml`) |
 
-Imports flow strictly downward across the 5 layers of `src/opendv/` (`models` -> `project` / `parsing` / `grounding` / `sources` / `verifier` / `storage` -> `modeling` / `agents` -> `service` -> `api` / `cli`). Non-`service` layers never import `opendv.project`, and `cli` never imports `api`.
+Imports flow strictly downward across the 5 layers of `src/opendv/` (`models` -> `project` / `parsing` / `grounding` / `sources` / `constraints` / `scoring` / `verifier` / `storage` -> `modeling` / `agents` -> `service` -> `api` / `cli`). Non-`service` layers never import `opendv.project`, `constraints/` and `scoring/` have zero peer imports, and `cli` never imports `api`.
 
 ```mermaid
 flowchart TB
@@ -59,9 +59,9 @@ The React 19 Workbench maps four user-facing lifecycle stages onto the internal 
 | Surface | Entry Command | Scope & Notes |
 | :--- | :--- | :--- |
 | **Web Workbench** | `uv run opendv serve` | Loopback FastAPI + W3C SSE (`127.0.0.1:8420`) serving the React 19 SPA (`web/`): Projects Landing, Project Hub, 4 Stages, Run Explorer, Guide (`/guide?tab=intro|whitepaper|glossary`, [`docs/guide/ontology-lifecycle-glossary.md`](./guide/ontology-lifecycle-glossary.md)), and Settings. |
-| **Unified CLI** | `uv run opendv` | `100` leaf subcommands across `14` top-level entries (`12` Typer groups + `serve`, `doctor`) supporting in-process execution, `--api-url`, and `--json` `ProblemDetails`. |
-| **Stdio MCP Server** | `uv run opendv mcp serve` | Unified `stdio` Model Context Protocol server (`--profile project|state|parsing|all --capability read_only|agent_stage|steward_full`) with `opendv://` resources. |
-| **Bundled Public Skills** | `uv run opendv skills list` | `5` wheel-bundled skills (`opendv-copilot`, `data-vault-2-modeling`, `opendv-modeling`, `opendv-grounding`, `opendv-parsing`) exported via `opendv skills export` for external agents. |
+| **Unified CLI** | `uv run opendv` | `104` leaf subcommands across `16` top-level entries (`14` Typer groups + `serve`, `doctor`) supporting in-process execution, `--api-url`, and `--json` `ProblemDetails`. |
+| **Stdio MCP Server** | `uv run opendv mcp serve` | Unified `stdio` Model Context Protocol server (`--profile project|state|parsing|analysis|all --capability read_only|agent_stage|steward_full`) with `opendv://` resources. |
+| **Bundled Public Skills** | `uv run opendv skills list` | `7` wheel-bundled skills (`opendv-copilot`, `data-vault-2-modeling`, `opendv-modeling`, `opendv-grounding`, `opendv-parsing`, `opendv-constraints`, `opendv-scoring`) exported via `opendv skills export` for external agents. |
 
 ## 4. Component, Schema & Design Deep-Links
 
@@ -70,6 +70,8 @@ The React 19 Workbench maps four user-facing lifecycle stages onto the internal 
 | **Unstructured Parsing** | [`parsing/README.md`](./components/parsing/README.md) | [`parsing/user-guide.md`](./components/parsing/user-guide.md) | [`parsing/contributor-guide.md`](./components/parsing/contributor-guide.md) |
 | **Ontology Grounding** | [`grounding/README.md`](./components/grounding/README.md) | [`grounding/user-guide.md`](./components/grounding/user-guide.md) | [`grounding/contributor-guide.md`](./components/grounding/contributor-guide.md) |
 | **DV 2.0 Modeling** | [`modeling/README.md`](./components/modeling/README.md) | [`modeling/user-guide.md`](./components/modeling/user-guide.md) | [`modeling/contributor-guide.md`](./components/modeling/contributor-guide.md) |
+| **Vault Constraints** | [`constraints/README.md`](./components/constraints/README.md) | [`constraints/user-guide.md`](./components/constraints/user-guide.md) | [`constraints/contributor-guide.md`](./components/constraints/contributor-guide.md) |
+| **Vault Scoring** | [`scoring/README.md`](./components/scoring/README.md) | [`scoring/user-guide.md`](./components/scoring/user-guide.md) | [`scoring/contributor-guide.md`](./components/scoring/contributor-guide.md) |
 | **Project State & Bundles** | [`project/README.md`](./components/project/README.md) | [`project/user-guide.md`](./components/project/user-guide.md) | [`project/contributor-guide.md`](./components/project/contributor-guide.md) |
 | **Contracts & CLI** | [`schemas/v2/`](../schemas/v2/) | [`16-cli-reference.md`](./16-cli-reference.md) | [`cli-spec.json`](../schemas/v2/cli-spec.json) · [`openapi.json`](../schemas/v2/openapi.json) |
 | **Historical Design Index** | [`designs/SITEMAP.md`](./designs/SITEMAP.md) | [`platform-workflow-vision.md`](./designs/platform-workflow-vision.md) | See [`docs/designs/SITEMAP.md`](./designs/SITEMAP.md) for active and point-in-time design records |

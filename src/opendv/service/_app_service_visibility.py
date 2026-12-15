@@ -24,13 +24,11 @@ from opendv.models.wire_dtos_visibility import (
     SampleProofResp,
     VaultEntitiesPageResp,
     VaultEntityDetailResp,
-    VaultFragilityResp,
     VaultLineageResp,
     VaultScorecardResp,
     VaultZoneId,
 )
 from opendv.service.workflows._visibility_accountability import preview_ontology_accountability
-from opendv.service.workflows._visibility_fragility import get_vault_fragility
 from opendv.service.workflows._visibility_lineage import get_vault_lineage
 from opendv.service.workflows._visibility_ontology import (
     get_ontology_accountability,
@@ -209,29 +207,6 @@ class _AppServiceVisibilityMixin:
             q=q,
             gate=gate,
             status=status,
-        )
-
-    def get_vault_fragility(
-        self,
-        project_id: str,
-        *,
-        wave_id: str | None = None,
-        category: str | None = None,
-        entity: str | None = None,
-        q: str | None = None,
-        limit: int = 50,
-        offset: int = 0,
-    ) -> VaultFragilityResp:
-        return get_vault_fragility(
-            self.project_service,
-            self.runtime_store,
-            project_id,
-            limit=limit,
-            offset=offset,
-            wave_id=wave_id,
-            q=q,
-            entity=entity,
-            category=category,
         )
 
     async def run_sample_proof(self, project_id: str, req: SampleProofReq) -> SampleProofResp:

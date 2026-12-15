@@ -1328,7 +1328,7 @@ test.describe("Open-DV V2 Redesigned Workbench 3-Viewport E2E", () => {
 			page.getByRole("heading", { name: /Stage 2 · Business Concepts/i }),
 		).toBeVisible();
 
-		// 4. Stage 3: ModelingStrategyDialog, Build Vault, Zone Explorer, Scorecard, Fragility & Sample-Row Proof
+		// 4. Stage 3: ModelingStrategyDialog, Build Vault, Zone Explorer, Scorecard, Constraints & Sample Proofs
 		await page
 			.getByRole("button", { name: "Continue to Vault Model →" })
 			.click();
@@ -1359,17 +1359,20 @@ test.describe("Open-DV V2 Redesigned Workbench 3-Viewport E2E", () => {
 		});
 		await shot(page, testInfo, "04_stage3_vault.png");
 
+		await page.getByRole("tab", { name: "Model Score" }).click();
+		await expect(page.getByText(/6-Pillar Breakdown/i)).toBeVisible();
+
 		await page.getByRole("tab", { name: "Rule Scorecard" }).click();
 		await expect(
 			page.getByRole("button", { name: /Re-Verify/i }),
 		).toBeVisible();
 
-		await page
-			.getByRole("tab", { name: "Constraint & Limit Fragility" })
-			.click();
-		await expect(page.getByText(/Tier-A Structural Fragility/i)).toBeVisible();
+		await page.getByRole("tab", { name: "Lock-In & Constraints" }).click();
+		await expect(
+			page.getByText(/Lock-In & Structural Constraints/i),
+		).toBeVisible();
 
-		await page.getByRole("tab", { name: "Sample-Row Proof" }).click();
+		await page.getByRole("tab", { name: "Sample Proofs" }).click();
 		await page.getByRole("button", { name: "Run Sample-Row Proof" }).click();
 		await expect(
 			page.locator("main").getByText(/COMPUTED|CACHE_HIT/i),
