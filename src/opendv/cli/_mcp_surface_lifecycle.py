@@ -13,7 +13,11 @@ from opendv.cli._mcp_resources import (
     redact_source_summary,
     resolve_scoped_project_id,
 )
-from opendv.cli._mcp_surface_analysis import MANAGED_ANALYSIS_MCP_TOOL_NAMES
+from opendv.cli._mcp_surface_analysis import (
+    MANAGED_AGENT_ANALYSIS_MCP_TOOL_NAMES,
+    MANAGED_ANALYSIS_MCP_TOOL_NAMES,
+    MANAGED_READ_ONLY_ANALYSIS_MCP_TOOL_NAMES,
+)
 from opendv.models import (
     CegarPolicy,
     ConceptMemorySpec,
@@ -88,7 +92,7 @@ LIFECYCLE_READ_ONLY_TOOLS: frozenset[str] = frozenset(
         "vault_status",
         "vault_verify",
         "storage_query",
-        *MANAGED_ANALYSIS_MCP_TOOL_NAMES,
+        *MANAGED_READ_ONLY_ANALYSIS_MCP_TOOL_NAMES,
     }
 )
 LIFECYCLE_AGENT_STAGE_TOOLS: frozenset[str] = LIFECYCLE_READ_ONLY_TOOLS | frozenset(
@@ -97,6 +101,7 @@ LIFECYCLE_AGENT_STAGE_TOOLS: frozenset[str] = LIFECYCLE_READ_ONLY_TOOLS | frozen
         "ontology_construct",
         "vault_build",
         "storage_compile",
+        *MANAGED_AGENT_ANALYSIS_MCP_TOOL_NAMES,
     }
 )
 LIFECYCLE_STEWARD_TOOLS: frozenset[str] = frozenset(MCP_TOOL_NAMES)

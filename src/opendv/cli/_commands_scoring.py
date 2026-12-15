@@ -2,18 +2,28 @@
 
 from __future__ import annotations
 
+import asyncio
 from pathlib import Path
 from typing import TYPE_CHECKING, Annotated, Any, get_args
 
 import typer
 
 from opendv.cli._client_analysis import validate_dual_mode_analysis_args
-from opendv.cli._output import CliHandledError
+from opendv.cli._output import (
+    CliHandledError,
+    coerce_str_dict,
+    format_run_summary,
+    parse_csv_or_json_list,
+    parse_json_arg,
+)
 from opendv.cli.commands_core import run_cli_action
+from opendv.models import HorizonActionReq, RunStateResp
 from opendv.models.errors import ErrorCode, OpenDVError
 from opendv.models.scoring import (
     PatchSimulationReport,
     PillarId,
+    PreSealBriefReq,
+    PreSealBriefResp,
     ScoreSpecResp,
     VaultScoreResp,
 )
@@ -84,6 +94,22 @@ def _fmt_simulate_resp(res: PatchSimulationReport) -> str:
             f"  {item.patch_id}: {item.status} | before={item.score_before} | "
             f"after={item.score_after} | delta={item.score_delta}"
         )
+    return "\n".join(lines)
+
+
+def _fmt_brief_resp(res: PreSealBriefResp) -> str:
+    lines = [
+        f"Pre-Seal Brief [{res.cache_status}] | wave={res.wave_id} | "
+        f"model={res.telemetry.provider}:{res.telemetry.model_id} | "
+        f"tokens={res.telemetry.tokens_used}",
+        res.executive_summary,
+    ]
+    for risk in res.top_risks_explained:
+        lines.append(f"  Risk: {risk}")
+    for note in res.tradeoff_notes:
+        lines.append(f"  Tradeoff: {note}")
+    for act in res.recommended_actions:
+        lines.append(f"  Action: {act}")
     return "\n".join(lines)
 
 
@@ -288,4 +314,164 @@ def score_simulate(
     run_cli_action(ctx, _run, plain_formatter=_fmt_simulate_resp)
 
 
-__all__ = ["score_app"]
+@score_app.command("brief")
+def score_brief(
+    ctx: typer.Context,
+    ir: Annotated[
+        Path | None,
+        typer.Option("--ir", help="Path to standalone CertifiedVaultIR JSON (stateless mode)."),
+    ] = None,
+    project: Annotated[
+        str | None,
+        typer.Option("--project", help="Managed project identifier."),
+    ] = None,
+    profile: Annotated[
+        Path | None,
+        typer.Option("--profile", help="Optional SourceProfile JSON path (--ir mode)."),
+    ] = None,
+    ontology: Annotated[
+        Path | None,
+        typer.Option("--ontology", help="Optional GraphAOntology JSON path (--ir mode)."),
+    ] = None,
+    locks: Annotated[
+        Path | None,
+        typer.Option("--locks", help="Optional EvolutionLockSpec JSON path (--ir mode)."),
+    ] = None,
+    wave: Annotated[
+        str | None,
+        typer.Option("--wave", help="Target wave identifier (--project mode)."),
+    ] = None,
+    force_refresh: Annotated[
+        bool,
+        typer.Option("--force-refresh", help="Bypass cached brief and regenerate."),
+    ] = False,
+    workspace: Annotated[
+        Path | None,
+        typer.Option("--workspace", help="Trusted workspace override root (--ir mode)."),
+    ] = None,
+) -> None:
+    """Generate opt-in plain-English Pre-Seal Executive Brief in --ir or --project mode."""
+
+    def _run(client: CliClient) -> PreSealBriefResp:
+        is_stateless = validate_dual_mode_analysis_args(
+            ir=ir,
+            project=project,
+            profile=profile,
+            ontology=ontology,
+            locks=locks,
+            wave=wave,
+            is_remote=client.is_remote,
+        )
+        if is_stateless:
+            assert ir is not None
+            return asyncio.run(
+                VaultAnalysisService().generate_pre_seal_brief_stateless(
+                    ir,
+                    profile_path=profile,
+                    ontology_path=ontology,
+                    locks_path=locks,
+                    workspace_root=workspace,
+                )
+            )
+        if workspace is not None:
+            raise OpenDVError(
+                "--workspace is only supported with --ir.",
+                error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
+            )
+        assert project is not None
+        return client.generate_pre_seal_brief(
+            project, PreSealBriefReq(wave_id=wave, force_refresh=force_refresh)
+        )
+
+    run_cli_action(ctx, _run, plain_formatter=_fmt_brief_resp)
+
+
+def execute_vault_horizon(
+    ctx: typer.Context,
+    *,
+    project: str,
+    run: str | None,
+    action: str,
+    assumptions_json: str | None,
+    notes: str,
+    added_fields: str | None,
+    entity_names: str | None,
+    brk_code: str | None,
+    wave: str | None,
+    wait: bool,
+) -> None:
+    """Execute vault horizon steering (--run) or project-level ratification (no --run)."""
+
+    def _run(client: CliClient) -> Any:
+        payload_obj = parse_json_arg(
+            assumptions_json, label="--assumptions-json", expect_type=dict
+        )
+        parsed_answers: dict[str, str] = {}
+        parsed_notes = notes
+        parsed_fields = parse_csv_or_json_list(added_fields, label="--added-fields")
+        parsed_entities = parse_csv_or_json_list(entity_names, label="--entity-names")
+        parsed_brk = brk_code
+        if payload_obj is not None:
+            if any(
+                k in payload_obj
+                for k in ("answers", "notes", "added_fields", "entity_names", "brk_code")
+            ):
+                raw_ans = payload_obj.get("answers")
+                if raw_ans is not None:
+                    if not isinstance(raw_ans, dict):
+                        raise OpenDVError(
+                            "'answers' inside --assumptions-json must be an object.",
+                            error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
+                        )
+                    parsed_answers = coerce_str_dict(raw_ans, label="--assumptions-json.answers")
+                if not parsed_notes and isinstance(payload_obj.get("notes"), str):
+                    parsed_notes = payload_obj["notes"]
+                if not parsed_fields and isinstance(payload_obj.get("added_fields"), list):
+                    parsed_fields = [str(x) for x in payload_obj["added_fields"]]
+                if not parsed_entities and isinstance(payload_obj.get("entity_names"), list):
+                    parsed_entities = [str(x) for x in payload_obj["entity_names"]]
+                if parsed_brk is None and isinstance(payload_obj.get("brk_code"), str):
+                    parsed_brk = payload_obj["brk_code"]
+            else:
+                parsed_answers = coerce_str_dict(payload_obj, label="--assumptions-json")
+        req = HorizonActionReq(
+            action=action,  # type: ignore[arg-type]
+            answers=parsed_answers,
+            notes=parsed_notes,
+            added_fields=parsed_fields,
+            wave_id=wave,
+            entity_names=parsed_entities,
+            brk_code=parsed_brk,
+        )
+        if run is not None:
+            if not run.strip():
+                raise OpenDVError(
+                    "--run must not be blank when provided.",
+                    error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
+                )
+            return client.submit_horizon_steering(project, run, req, wait=wait)
+        if action != "accept":
+            raise OpenDVError(
+                "Horizon ratification without --run only supports --action accept.",
+                error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
+            )
+        if wait:
+            raise OpenDVError(
+                "--wait cannot be used without --run.",
+                error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
+            )
+        return client.submit_horizon_ratification(project, req)
+
+    run_cli_action(
+        ctx,
+        _run,
+        plain_formatter=lambda res: (
+            format_run_summary(res)
+            if isinstance(res, RunStateResp)
+            else f"Ratified {res.assumption_id} ({res.brk_code}): {res.steward_decision} "
+            f"| entities={', '.join(res.entity_names) or '-'}"
+        ),
+    )
+
+
+__all__ = ["execute_vault_horizon", "score_app"]

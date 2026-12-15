@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
@@ -13,6 +14,8 @@ from opendv.models.errors import ErrorCode, OpenDVError
 from opendv.models.scoring import (
     PatchCandidateInput,
     PatchSimulationReport,
+    PreSealBriefReq,
+    PreSealBriefResp,
     VaultScoreResp,
 )
 
@@ -93,6 +96,23 @@ class CliAnalysisMixin(CliWorkflowMixin):
                 error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
             )
         return self.service().simulate_vault_patches(project_id, patches, wave_id=wave_id)
+
+    def generate_pre_seal_brief(
+        self,
+        project_id: str,
+        req: PreSealBriefReq | None = None,
+    ) -> PreSealBriefResp:
+        """Generate or fetch cached opt-in Pre-Seal Executive Brief."""
+        payload = req or PreSealBriefReq()
+        if self.is_remote:
+            return PreSealBriefResp.model_validate(
+                self._http(
+                    "POST",
+                    proj_route(project_id, "/vault/score/brief"),
+                    json_body=payload.model_dump(mode="json"),
+                ).json()
+            )
+        return asyncio.run(self.service().generate_pre_seal_brief(project_id, payload))
 
 
 __all__ = ["CliAnalysisMixin", "validate_dual_mode_analysis_args"]

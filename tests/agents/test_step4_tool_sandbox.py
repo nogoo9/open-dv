@@ -15,6 +15,7 @@ import pytest
 from opendv.agents import (
     _MAX_CLI_FLAG_CHARS,
     AGENT_PACK_IDS,
+    PRESEAL_BRIEF_BUDGET,
     IsolatedTempCwd,
     SdkHarnessRunner,
     SubprocessHarnessRunner,
@@ -31,6 +32,7 @@ from opendv.agents import (
     load_agent_pack,
     load_agent_pack_with_config,
     reap_process_tree,
+    resolve_budget_for_pack,
     resolve_model_for_agent,
     select_sdk_tools,
     unwrap_windows_npm_shim,
@@ -48,7 +50,7 @@ from opendv.agents.ports import AgentTurnRequest
 from opendv.models.diagnostics import ClarificationQuestion
 from opendv.models.errors import ErrorCode, OpenDVError
 from opendv.models.events import ControlSignalRecord, RunCheckpointRecord
-from opendv.models.policy import STEP4_DEFAULT_BUDGET
+from opendv.models.policy import STEP4_DEFAULT_BUDGET, HarnessBudget
 from opendv.models.project import TrustedWorkspaceSpec
 from opendv.models.vault_ir import DraftShardIR, DraftVaultIR
 from opendv.models.wire_dtos_discovery import HoldAnswersReq, ScoutDigest
@@ -70,10 +72,10 @@ PUBLIC_AM = REPO_ROOT / "data" / "public_am"
 
 
 def test_uat_v25_agt_01_pack_loader_and_trusted_workspace_overrides(tmp_path: Path) -> None:
-    """UAT-V25-AGT-01: Load 6 single-format Markdown packs and enforce workspace trust digest."""
+    """UAT-V25-AGT-01: Load 7 single-format Markdown packs and enforce workspace trust digest."""
     summaries = list_agent_packs()
     assert [s.agent_id for s in summaries] == list(AGENT_PACK_IDS)
-    assert len(summaries) == 6
+    assert len(summaries) == 7
     assert all(s.source == "builtin" for s in summaries)
 
     expected_meta = {
@@ -83,6 +85,7 @@ def test_uat_v25_agt_01_pack_loader_and_trusted_workspace_overrides(tmp_path: Pa
         "ship-vault": ("step6", "STANDARD_WORKER"),
         "dv-semantic-critic": ("step6", "FRONTIER_CRITIC"),
         "dv-horizon-critic": ("step6", "FRONTIER_CRITIC"),
+        "dv-preseal-brief": ("step6", "STANDARD_WORKER"),
     }
     for agent_id, (stage, tier) in expected_meta.items():
         detail, cfg = load_agent_pack_with_config(agent_id)
@@ -227,6 +230,19 @@ def test_uat_v25_agt_02_model_tier_matrix_and_zero_legacy_remap() -> None:
     )
     assert v8_locked.tier == "FRONTIER_CRITIC"
     assert v8_locked.model_id == "Gemini 4 Neon (High)"
+
+    brief_tier = resolve_model_for_agent(
+        "agy",
+        "STANDARD_WORKER",
+        agent_id="dv-preseal-brief",
+        cegar_policy="strict",
+        env={},
+    )
+    assert brief_tier.tier == "STANDARD_WORKER"
+    assert brief_tier.model_id == "Gemini 4 Carbon (Medium)"
+    assert HarnessBudget(max_turns=1, max_tokens=24_000, timeout_seconds=90) == PRESEAL_BRIEF_BUDGET
+    assert resolve_budget_for_pack("dv-preseal-brief") == PRESEAL_BRIEF_BUDGET
+    assert resolve_budget_for_pack("ontology-first-mate") == STEP4_DEFAULT_BUDGET
 
     with pytest.raises(OpenDVError) as exc_lock:
         enforce_v7_tier_lock("strict", "STANDARD_WORKER")

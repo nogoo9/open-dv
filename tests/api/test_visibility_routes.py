@@ -6,6 +6,7 @@ import hashlib
 import sqlite3
 from pathlib import Path
 
+import pytest
 from fastapi.testclient import TestClient
 
 from opendv.api.server import create_app
@@ -159,7 +160,9 @@ def _seed_project(tmp_path: Path) -> tuple[OpenDVService, TestClient, str]:
     return svc, client, wid
 
 
-def test_visibility_endpoints_and_spa_security(tmp_path: Path) -> None:
+def test_visibility_endpoints_and_spa_security(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     svc, client, wid = _seed_project(tmp_path)
 
     # SPA routes & CSP headers
@@ -301,6 +304,42 @@ def test_visibility_endpoints_and_spa_security(tmp_path: Path) -> None:
     sc = client.get("/api/v1/projects/proj-vis/vault/score")
     assert sc.status_code == 200
     assert len(sc.json()["report"]["pillars"]) == 6
+
+    # Brief fails closed when harness is unconfigured; horizon/ratify enforces brk_code & open wave
+    with monkeypatch.context() as mp:
+        mp.setenv("PATH", "")
+        for env_key in (
+            "ANTHROPIC_API_KEY",
+            "GEMINI_API_KEY",
+            "GOOGLE_API_KEY",
+            "OPENDV_CLAUDE_BIN",
+            "OPENDV_AGY_BIN",
+            "CLAUDE_CODE_USE_BEDROCK",
+        ):
+            mp.delenv(env_key, raising=False)
+        brief_unconf = client.post("/api/v1/projects/proj-vis/vault/score/brief")
+    assert brief_unconf.status_code == 422
+    assert brief_unconf.json()["error_code"] in ("AGENT_NOT_CONFIGURED", "DRIVER_MISSING")
+
+    bad_ratify = client.post(
+        "/api/v1/projects/proj-vis/vault/horizon/ratify",
+        json={"action": "accept", "brk_code": "   ", "entity_names": ["hub_customer"]},
+    )
+    assert bad_ratify.status_code == 400
+    assert bad_ratify.json()["error_code"] == "SYNTAX_INVALID_ARGUMENT"
+
+    ok_ratify = client.post(
+        "/api/v1/projects/proj-vis/vault/horizon/ratify",
+        json={
+            "action": "accept",
+            "brk_code": "BRK-02",
+            "entity_names": ["hub_customer"],
+            "notes": "Accept customer key scope",
+        },
+    )
+    assert ok_ratify.status_code == 201
+    assert ok_ratify.json()["brk_code"] == "BRK-02"
+    assert ok_ratify.json()["entity_names"] == ["hub_customer"]
 
     # Uncached stale sample-proof miss after glossary drift
     sp_stale = client.post(

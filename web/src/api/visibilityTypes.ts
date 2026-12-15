@@ -115,8 +115,14 @@ export type VaultScoreReport = S["VaultScoreReport"];
 export type ScoreGrade = VaultScoreReport["grade"];
 export type VaultScoreResp = S["VaultScoreResp"];
 export type EvoGuaranteeItem = S["EvoGuaranteeItem"];
+export type PromotedConstraintFinding = S["PromotedConstraintFinding"];
+export type HorizonActionReq = S["HorizonActionReq"];
+export type HorizonAssumptionSpec = S["HorizonAssumptionSpec"];
 export type V8HorizonSummary = S["V8HorizonSummary"];
 export type HorizonGateState = V8HorizonSummary["status"];
+export type LlmTelemetryMeta = S["LlmTelemetryMeta"];
+export type PreSealBriefReq = S["PreSealBriefReq"];
+export type PreSealBriefResp = S["PreSealBriefResp"];
 export type SampleProofReq = S["SampleProofReq"];
 export type SampleProofResp = S["SampleProofResp"];
 export type SampleProofTableTrace = S["SampleProofTableTrace"];
@@ -140,6 +146,8 @@ export const VISIBILITY_ROUTES = {
 	vaultScorecard: `${P}/vault/scorecard`,
 	vaultConstraints: `${P}/vault/constraints`,
 	vaultScore: `${P}/vault/score`,
+	vaultScoreBrief: `${P}/vault/score/brief`,
+	vaultHorizonRatify: `${P}/vault/horizon/ratify`,
 	vaultSampleProof: `${P}/vault/sample-proof`,
 	runPreview: `${P}/runs/{rid}/preview`,
 	modelingDecisions: `${P}/decisions`,

@@ -696,6 +696,23 @@ Show wave details and pinned artifact revisions.
 | `--project` | `string` | yes | — | Project identifier. |
 | `--wave` | `string` | yes | — | Wave identifier. |
 
+### `opendv score brief`
+
+Generate opt-in plain-English Pre-Seal Executive Brief in --ir or --project mode.
+
+- **HTTP Route:** `POST /api/v1/projects/{project_id}/vault/score/brief`
+
+| Option | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `--ir` | `path` | no | — | Path to standalone CertifiedVaultIR JSON (stateless mode). |
+| `--project` | `string` | no | — | Managed project identifier. |
+| `--profile` | `path` | no | — | Optional SourceProfile JSON path (--ir mode). |
+| `--ontology` | `path` | no | — | Optional GraphAOntology JSON path (--ir mode). |
+| `--locks` | `path` | no | — | Optional EvolutionLockSpec JSON path (--ir mode). |
+| `--wave` | `string` | no | — | Target wave identifier (--project mode). |
+| `--force-refresh` | `boolean` | no | `False` | Bypass cached brief and regenerate. |
+| `--workspace` | `path` | no | — | Trusted workspace override root (--ir mode). |
+
 ### `opendv score evaluate`
 
 Evaluate 6-pillar Vault model quality score in stateless --ir or managed --project mode.
@@ -1252,18 +1269,20 @@ Submit decision answers on a Step 6 HOLD_CHECKPOINTED run.
 
 ### `opendv vault horizon`
 
-Accept, steer, or revert provisional horizon assumptions for a Step 6 run.
+Accept, steer, or revert horizon assumptions (or ratify directly without --run).
 
 - **HTTP Route:** `POST /api/v1/projects/{project_id}/runs/{rid}/horizon`
 
 | Option | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
 | `--project` | `string` | yes | — | Project identifier. |
-| `--run` | `string` | yes | — | Run identifier. |
 | `--action` | `string` | yes | — | accept, steer, or revert. |
+| `--run` | `string` | no | — | Run identifier (omit for project-level ratification). |
 | `--assumptions-json` | `string` | no | — | JSON object (or file) with horizon assumption answers or steering payload. |
 | `--notes` | `string` | no | `` |  |
 | `--added-fields` | `string` | no | — |  |
+| `--entity-names` | `string` | no | — | Comma-separated or JSON list of entity names. |
+| `--brk-code` | `string` | no | — | Breakability code (e.g. BRK-01) for ratification. |
 | `--wave` | `string` | no | — | Target wave identifier. |
 | `--wait` | `boolean` | no | `False` | Poll until run finishes or pauses. |
 

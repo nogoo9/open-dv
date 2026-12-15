@@ -283,6 +283,23 @@ class RuntimeCoordinationStore(Protocol):
         """Persist or refresh an O(1) run-scoped DraftPreviewRecord JSON row."""
         ...
 
+    def get_pre_seal_brief(self, project_id: str, cache_key: str) -> str | None:
+        """Return cached PreSealBriefResp JSON for (project_id, cache_key) or None."""
+        ...
+
+    def upsert_pre_seal_brief(
+        self,
+        project_id: str,
+        *,
+        cache_key: str,
+        wave_id: str,
+        vault_ir_sha256: str,
+        payload_json: str,
+        max_entries_per_project: int = 32,
+    ) -> None:
+        """Store or refresh cached PreSealBriefResp JSON with per-project LRU pruning."""
+        ...
+
     def runtime_project_dir(self, project_id: str) -> Path:
         """Resolve and return the containment-checked volatile runtime directory for project_id."""
         ...

@@ -153,8 +153,8 @@ def _verify_wheel_archive(
             for n in names
             if n.startswith("opendv/agents/packs/") and n.endswith("/SKILL.md")
         )
-        if len(packs) != 6:
-            raise AssertionError(f"Expected 6 SKILL.md packs in wheel, got {len(packs)}: {packs}")
+        if len(packs) != 7:
+            raise AssertionError(f"Expected 7 SKILL.md packs in wheel, got {len(packs)}: {packs}")
 
 
 def _verify_sdist_archive(
@@ -216,9 +216,9 @@ def _verify_sdist_archive(
             for n in file_names
             if n.startswith(f"{src_prefix}/agents/packs/") and n.endswith("/SKILL.md")
         )
-        if len(sdist_packs) != 6:
+        if len(sdist_packs) != 7:
             raise AssertionError(
-                f"Expected 6 SKILL.md packs in sdist, got {len(sdist_packs)}: {sdist_packs}"
+                f"Expected 7 SKILL.md packs in sdist, got {len(sdist_packs)}: {sdist_packs}"
             )
 
         bpe_member_name = f"{prefix}/src/{BPE_REL_PATH}"
@@ -340,8 +340,8 @@ def _run_wheel_smoke_test(wheel_path: Path) -> None:
 
         agents_resp = _run_cli_json(opendv_exe, ["agents", "list"], cwd=work_dir, env=env)
         agents_data = agents_resp.get("data")
-        if not isinstance(agents_data, list) or len(agents_data) != 6:
-            raise AssertionError(f"Expected 6 agents from wheel CLI, got {agents_data!r}")
+        if not isinstance(agents_data, list) or len(agents_data) != 7:
+            raise AssertionError(f"Expected 7 agents from wheel CLI, got {agents_data!r}")
 
         skills_resp = _run_cli_json(opendv_exe, ["skills", "list"], cwd=work_dir, env=env)
         skills_data = skills_resp.get("data")

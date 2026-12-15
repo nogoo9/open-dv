@@ -76,7 +76,11 @@ class _DeductionAccumulator:
             self.assumption_scope_tag = None
         elif other.governance_status == "ACCEPTED" or self.governance_status == "ACCEPTED":
             self.governance_status = "ACCEPTED"
-            self.assumption_scope_tag = self.assumption_scope_tag or other.assumption_scope_tag
+            self.assumption_scope_tag = (
+                "entity_scoped"
+                if "entity_scoped" in (self.assumption_scope_tag, other.assumption_scope_tag)
+                else (self.assumption_scope_tag or other.assumption_scope_tag)
+            )
 
 
 def collect_ir_entities(ir: CertifiedVaultIR) -> dict[str, DvEntityRole]:
@@ -114,15 +118,24 @@ def resolve_diagnostic_governance(
     if not diag.waivable:
         return "ACTIVE", None
     mapped_df = VERIFIER_RULE_TO_DEFECT_FAMILY.get(diag.rule_id)
-    for ha in horizon_assumptions:
-        if ha.steward_decision != "ACCEPT" or ha.assumption_id == "ha-hq-v8-low-score":
-            continue
-        brk = ha.brk_code.strip().upper()
-        if diag.rule_id in BRK_TO_VERIFIER_RULES.get(brk, frozenset()) or (
-            mapped_df is not None
-            and mapped_df in BRK_TO_DEFECT_FAMILIES.get(brk, frozenset())
-        ):
-            return "ACCEPTED", "legacy_brk_scope"
+    brk_matches = [
+        ha
+        for ha in horizon_assumptions
+        if ha.steward_decision == "ACCEPT"
+        and ha.assumption_id != "ha-hq-v8-low-score"
+        and (
+            diag.rule_id in BRK_TO_VERIFIER_RULES.get(ha.brk_code.strip().upper(), frozenset())
+            or (
+                mapped_df is not None
+                and mapped_df
+                in BRK_TO_DEFECT_FAMILIES.get(ha.brk_code.strip().upper(), frozenset())
+            )
+        )
+    ]
+    if any(ha.entity_names and diag.entity_name in ha.entity_names for ha in brk_matches):
+        return "ACCEPTED", "entity_scoped"
+    if any(not ha.entity_names for ha in brk_matches):
+        return "ACCEPTED", "legacy_brk_scope"
     return "ACTIVE", None
 
 

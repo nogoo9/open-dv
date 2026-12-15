@@ -350,7 +350,7 @@ def test_pyproject_wheel_packaging_configuration() -> None:
     ).is_file()
     assert (SRC_OPENDV_DIR / "agents" / "packs" / "dv2-modeling-guide.md").is_file()
     pack_skills = sorted((SRC_OPENDV_DIR / "agents" / "packs").glob("*/SKILL.md"))
-    assert len(pack_skills) == 6
+    assert len(pack_skills) == 7
     assert (REPO_ROOT / "schemas" / "v2" / "openapi.json").is_file()
 
 

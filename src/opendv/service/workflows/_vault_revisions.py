@@ -5,6 +5,7 @@ from __future__ import annotations
 import contextlib
 import re
 import uuid
+from collections.abc import Sequence
 from datetime import UTC, datetime
 from typing import Literal
 
@@ -114,17 +115,34 @@ def save_horizon_assumption_revision(
     wave_id: str | None = None,
     holder_run_id: str | None = None,
     expected_lease_epoch: int | None = None,
+    brk_code: str | None = None,
+    entity_names: Sequence[str] = (),
 ) -> HorizonAssumptionSpec:
     """Persist Steward Accept/Steer HorizonAssumptionSpec artifact atomically under project_lock."""
+    raw_brk = brk_code if brk_code is not None else req.brk_code
+    if raw_brk is not None:
+        eff_brk = raw_brk.strip()
+        if not eff_brk:
+            raise OpenDVError(
+                "Horizon assumption brk_code must not be blank.",
+                error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
+            )
+    else:
+        eff_brk = "BRK-01"
+    raw_entities = entity_names if entity_names else req.entity_names
+    eff_entities = list(
+        dict.fromkeys(e.strip() for e in raw_entities if isinstance(e, str) and e.strip())
+    )
     decision: Literal["ACCEPT", "STEER"] = "ACCEPT" if req.action == "accept" else "STEER"
     assumption = HorizonAssumptionSpec(
         assumption_id=f"ha-{uuid.uuid4().hex[:8]}",
-        brk_code="BRK-01",
+        brk_code=eff_brk,
         title=f"Steward Horizon {decision}",
         notes=req.notes or f"Steward selected {req.action}",
         steward_decision=decision,
         selected_option_ids=[req.action],
         added_fields=list(req.added_fields),
+        entity_names=eff_entities,
     )
     with project_service.project_lock(project_id):
         view = project_service.get_project_view(project_id)

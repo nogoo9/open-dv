@@ -27,6 +27,10 @@ from opendv.modeling._prompt_helpers import (
     scan_fragility_surface,
 )
 from opendv.modeling._skill_refs import REPAIR_SKILL_MAX_TOKENS, build_repair_skill_snippets
+from opendv.modeling._v8_helpers import (
+    build_v8_prompt_context,
+    enforce_v8_ceiling_and_pii_fence,
+)
 from opendv.modeling.ports import ModelingPackLoader
 from opendv.models.modeling_decisions import ProjectModelingDecision
 from opendv.models.pii_tokenizer import REDACTED_LEAK_RE, detect_pii_in_value
@@ -430,6 +434,7 @@ def build_v8_prompt(
     locks: _EL,
     horizon_assumptions: _HA,
     *,
+    ontology: m.GraphAOntology | None = None,
     modeling_preferences: _MP = None,
     business_context_hints: str | None = None,
     guide_markdown: str | None = None,
@@ -437,13 +442,21 @@ def build_v8_prompt(
     remediation_hints: _RH = (),
     prior_v8_verdict: _V8 = None,
 ) -> str:
-    """V8 critic prompt."""
-    return _finalize_critic(
+    """V8 critic prompt with reserved sub-budgets, ontology/citation fence, and PII check."""
+    v8_ctx, _ = build_v8_prompt_context(
+        ir,
+        profiles,
+        locks,
+        horizon_assumptions,
+        ontology=ontology,
+    )
+    prompt = _finalize_critic(
         {
             "gate": "V8",
             "brk_definitions": BRK_DEFINITIONS,
             "fragility_surface": _j(fragility),
             "evolution_locks": _j(locks) if locks else None,
+            **v8_ctx,
         },
         ir,
         profiles,
@@ -456,7 +469,9 @@ def build_v8_prompt(
         horizon_assumptions,
         prior_v8_verdict,
         "evolution",
+        ontology=ontology,
     )
+    return enforce_v8_ceiling_and_pii_fence(prompt)
 
 
 __all__ = [

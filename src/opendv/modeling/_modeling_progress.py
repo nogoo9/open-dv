@@ -88,15 +88,22 @@ def stage_payload(
     *,
     energy_e: int = 0,
     status: str = "RUNNING",
+    steering_score_before: float | None = None,
+    steering_score_after: float | None = None,
 ) -> dict[str, Any]:
     """Build a Step 6 STAGE_UPDATE narrator payload carrying stage_id and status."""
-    return {
+    payload: dict[str, Any] = {
         "stage_id": stage_id,
         "stage": stage_label_for(stage_id, attempt),
         "attempt": attempt,
         "energy_e": energy_e,
         "status": status,
     }
+    if steering_score_before is not None:
+        payload["steering_score_before"] = steering_score_before
+    if steering_score_after is not None:
+        payload["steering_score_after"] = steering_score_after
+    return payload
 
 
 def gate_stream_payload(report: Any) -> dict[str, Any]:

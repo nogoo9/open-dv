@@ -1313,6 +1313,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{project_id}/vault/horizon/ratify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ratify Horizon Assumption
+         * @description Persist Steward acceptance of a V8 Horizon assumption with entity_names & brk_code.
+         */
+        post: operations["ratify_horizon_assumption_api_v1_projects__project_id__vault_horizon_ratify_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{project_id}/vault/ir": {
         parameters: {
             query?: never;
@@ -1378,6 +1398,26 @@ export interface paths {
         get: operations["get_vault_score_api_v1_projects__project_id__vault_score_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/vault/score/brief": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Generate Pre Seal Brief
+         * @description Generate or return cached opt-in Pre-Seal Executive Brief.
+         */
+        post: operations["generate_pre_seal_brief_api_v1_projects__project_id__vault_score_brief_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -5944,6 +5984,10 @@ export interface components {
             answers?: {
                 [key: string]: string;
             };
+            /** Brk Code */
+            brk_code?: string | null;
+            /** Entity Names */
+            entity_names?: string[];
             /**
              * Notes
              * @default
@@ -5951,6 +5995,31 @@ export interface components {
             notes: string;
             /** Wave Id */
             wave_id?: string | null;
+        };
+        /**
+         * HorizonAssumptionSpec
+         * @description Persisted Steward acceptance/steering record for a Horizon BRK assumption.
+         */
+        HorizonAssumptionSpec: {
+            /** Added Fields */
+            added_fields?: string[];
+            /** Assumption Id */
+            assumption_id: string;
+            /** Brk Code */
+            brk_code: string;
+            /** Entity Names */
+            entity_names?: string[];
+            /** Notes */
+            notes: string;
+            /** Selected Option Ids */
+            selected_option_ids?: string[];
+            /**
+             * Steward Decision
+             * @enum {string}
+             */
+            steward_decision: "ACCEPT" | "STEER";
+            /** Title */
+            title: string;
         };
         /**
          * HorizonCriticVerdict
@@ -5970,6 +6039,15 @@ export interface components {
              * @enum {string}
              */
             classification: "REASONABLY_STABLE" | "NEEDS_STEER" | "HUMAN_REVIEW_REQUIRED";
+            /** Evaluated Ir Sha256 */
+            evaluated_ir_sha256?: string | null;
+            /** Promoted Constraints */
+            promoted_constraints?: components["schemas"]["PromotedConstraintFinding"][];
+            /**
+             * Promoted Rejected Count
+             * @default 0
+             */
+            promoted_rejected_count: number;
             /** Score */
             score: number;
         };
@@ -5996,6 +6074,8 @@ export interface components {
         HorizonQuestion: {
             /** Brk Code */
             brk_code: string;
+            /** Entity Names */
+            entity_names?: string[];
             /** Impact Summary */
             impact_summary: string;
             /** Options */
@@ -6407,6 +6487,20 @@ export interface components {
             logical_type?: ("FIXED_BINARY_32" | "UTF8_STRING" | "INT32" | "INT64" | "DATE32" | "TIMESTAMP_UTC_US" | "BOOLEAN" | "JSON_DOCUMENT") | components["schemas"]["DecimalType"] | components["schemas"]["ArrayType-Output"] | components["schemas"]["MapType-Output"] | components["schemas"]["StructType-Output"] | null;
             /** Value */
             value?: string | number | boolean | null;
+        };
+        /**
+         * LlmTelemetryMeta
+         * @description Execution telemetry metadata for opt-in LLM narrative generation.
+         */
+        LlmTelemetryMeta: {
+            /** Elapsed Ms */
+            elapsed_ms: number;
+            /** Model Id */
+            model_id: string;
+            /** Provider */
+            provider: string;
+            /** Tokens Used */
+            tokens_used: number;
         };
         /**
          * LoadSemanticsSpec
@@ -7817,6 +7911,47 @@ export interface components {
             suppression_reasons?: string[];
         };
         /**
+         * PreSealBriefReq
+         * @description Request payload for opt-in Pre-Seal Executive Brief generation.
+         */
+        PreSealBriefReq: {
+            /**
+             * Force Refresh
+             * @default false
+             */
+            force_refresh: boolean;
+            /** Wave Id */
+            wave_id?: string | null;
+        };
+        /**
+         * PreSealBriefResp
+         * @description Response payload for opt-in Pre-Seal Executive Brief generation.
+         */
+        PreSealBriefResp: {
+            /** Cache Key */
+            cache_key: string;
+            /**
+             * Cache Status
+             * @enum {string}
+             */
+            cache_status: "hit" | "miss" | "bypass";
+            /** Executive Summary */
+            executive_summary: string;
+            /** Generated At */
+            generated_at: string;
+            /** Project Id */
+            project_id?: string | null;
+            /** Recommended Actions */
+            recommended_actions: string[];
+            telemetry: components["schemas"]["LlmTelemetryMeta"];
+            /** Top Risks Explained */
+            top_risks_explained: string[];
+            /** Tradeoff Notes */
+            tradeoff_notes: string[];
+            /** Wave Id */
+            wave_id: string;
+        };
+        /**
          * PredicateBranch
          * @description Boolean conjunction or disjunction over PredicateNode children.
          */
@@ -8185,6 +8320,49 @@ export interface components {
             ok: boolean;
             /** Project Id */
             project_id: string;
+        };
+        /**
+         * PromotedConstraintFinding
+         * @description Anchor-verified V8 Horizon finding promoted into Stage-3 constraints.
+         */
+        PromotedConstraintFinding: {
+            /**
+             * Anchor Kind
+             * @enum {string}
+             */
+            anchor_kind: "finding_id" | "citation" | "ontology_concept" | "ontology_relationship" | "ontology_enum";
+            /** Attribute Name */
+            attribute_name?: string | null;
+            /**
+             * Blast Radius
+             * @enum {string}
+             */
+            blast_radius: "IRREVERSIBLE_REKEY" | "NEW_STRUCTURE_REQUIRED" | "DOWNSTREAM_QUERY_DEBT" | "ADDITIVE_MITIGABLE";
+            /** Brk Code */
+            brk_code: string;
+            /** Citation Doc Id */
+            citation_doc_id?: string | null;
+            /** Citation Page */
+            citation_page?: number | null;
+            /** Citation Quote */
+            citation_quote?: string | null;
+            /** Concept Uri */
+            concept_uri?: string | null;
+            /** Entity Name */
+            entity_name?: string | null;
+            /** Finding Id */
+            finding_id: string;
+            /** Rationale */
+            rationale: string;
+            /** Relationship Uri */
+            relationship_uri?: string | null;
+            /**
+             * Severity
+             * @enum {string}
+             */
+            severity: "BLOCKER" | "HIGH" | "MEDIUM" | "LOW" | "INFO";
+            /** Title */
+            title: string;
         };
         /**
          * ProviderReadinessRecord
@@ -10459,6 +10637,8 @@ export interface components {
          * @description Digest-matched Horizon V8 gate status summary for constraints and scoring.
          */
         V8HorizonSummary: {
+            /** Promoted Constraints */
+            promoted_constraints?: components["schemas"]["PromotedConstraintFinding"][];
             /** Run Id */
             run_id?: string | null;
             /** Stale Reason */
@@ -14030,6 +14210,41 @@ export interface operations {
             };
         };
     };
+    ratify_horizon_assumption_api_v1_projects__project_id__vault_horizon_ratify_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HorizonActionReq"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HorizonAssumptionSpec"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_vault_ir_api_v1_projects__project_id__vault_ir_get: {
         parameters: {
             query?: {
@@ -14162,6 +14377,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["VaultScoreResp"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    generate_pre_seal_brief_api_v1_projects__project_id__vault_score_brief_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["PreSealBriefReq"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PreSealBriefResp"];
                 };
             };
             /** @description Validation Error */

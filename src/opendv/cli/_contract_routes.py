@@ -105,6 +105,7 @@ _CLI_HTTP_ROUTES: dict[str, tuple[str | None, str | None]] = {
     "score spec": (None, None),
     "score evaluate": ("GET", "/api/v1/projects/{project_id}/vault/score"),
     "score simulate": (None, None),
+    "score brief": ("POST", "/api/v1/projects/{project_id}/vault/score/brief"),
     "storage compile": ("POST", "/api/v1/projects/{project_id}/storage/compile"),
     "storage export": ("GET", "/api/v1/projects/{project_id}/storage/targets/{target_id}/bundle"),
     "storage migrate": ("POST", "/api/v1/projects/{project_id}/storage/migrate"),

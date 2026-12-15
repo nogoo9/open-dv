@@ -1,5 +1,5 @@
 import type { CSSProperties, MouseEvent } from "react";
-import type { PillarId, ScoreGrade } from "../api/openapi";
+import type { ConstraintSeverity, PillarId, ScoreGrade } from "../api/openapi";
 
 export const PILL_LINK_STYLE: CSSProperties = {
 	color: "var(--primary-ink)",
@@ -41,8 +41,21 @@ export function gradePillClass(grade: ScoreGrade): string {
 	return "pill-warn";
 }
 
+export function sevPillClass(sev: ConstraintSeverity): string {
+	if (sev === "BLOCKER" || sev === "HIGH") return "pill-err";
+	if (sev === "MEDIUM") return "pill-warn";
+	return "pill-sal";
+}
+
 export function entityModelHref(projectId: string, entityName: string): string {
 	return `/projects/${encodeURIComponent(projectId)}/vault?tab=model&focus_entity=${encodeURIComponent(entityName)}`;
+}
+
+export function readWaveIdFromUrl(urlStr: string): string | undefined {
+	return (
+		new URL(urlStr || "/", "http://localhost").searchParams.get("wave_id") ||
+		undefined
+	);
 }
 
 export function openEntityInModel(

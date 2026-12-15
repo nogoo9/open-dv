@@ -85,6 +85,7 @@ class HorizonAssumptionSpec(StrictModel):
     steward_decision: Literal["ACCEPT", "STEER"]
     selected_option_ids: list[str] = Field(default_factory=list)
     added_fields: list[str] = Field(default_factory=list)
+    entity_names: list[str] = Field(default_factory=list)
 
 
 class ConceptMemorySpec(StrictModel):

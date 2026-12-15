@@ -779,3 +779,102 @@ def test_mcp_analysis_containment_pagination_and_64k_cap(
         assert big_res["total_bytes"] > 65_536
 
     asyncio.run(_run())
+
+
+def test_score_brief_and_horizon_ratify_cli_and_mcp_gating(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Verify `opendv score brief`, `--run`-less `vault horizon` guards, and `vault_brief` MCP."""
+    state_root = tmp_path / "user_state"
+    state_root.mkdir(parents=True, exist_ok=True)
+    monkeypatch.setenv("LOCALAPPDATA", str(state_root))
+    monkeypatch.setenv("XDG_STATE_HOME", str(state_root))
+    monkeypatch.setenv("HOME", str(state_root))
+    monkeypatch.setenv("OPENDV_HOME", str(tmp_path / "ws"))
+    monkeypatch.delenv("OPENDV_API_URL", raising=False)
+
+    ir_path, _, prof_path, ont_path, _, _, _ = _build_stateless_fixtures(tmp_path)
+    runner = CliRunner()
+    app = build_cli_app()
+
+    # 1. `opendv score brief` fails closed without harness and rejects invalid flag combinations
+    with monkeypatch.context() as mp:
+        mp.setenv("PATH", "")
+        for env_key in (
+            "ANTHROPIC_API_KEY",
+            "GEMINI_API_KEY",
+            "GOOGLE_API_KEY",
+            "OPENDV_CLAUDE_BIN",
+            "OPENDV_AGY_BIN",
+            "CLAUDE_CODE_USE_BEDROCK",
+        ):
+            mp.delenv(env_key, raising=False)
+        r_no_harness = runner.invoke(
+            app,
+            [
+                "--json",
+                "score",
+                "brief",
+                "--ir",
+                str(ir_path),
+                "--profile",
+                str(prof_path),
+                "--ontology",
+                str(ont_path),
+            ],
+        )
+    assert r_no_harness.exit_code != 0
+    assert json.loads(r_no_harness.output)["error_code"] in (
+        ErrorCode.AGENT_NOT_CONFIGURED.value,
+        ErrorCode.DRIVER_MISSING.value,
+    )
+
+    for bad_brief in (
+        ["--json", "score", "brief", "--project", "p1", "--workspace", str(tmp_path)],
+        ["--json", "score", "brief", "--ir", str(ir_path), "--project", "p1"],
+    ):
+        r_bad = runner.invoke(app, bad_brief)
+        assert r_bad.exit_code == int(CliExitCode.VALIDATION_ERROR)
+        assert json.loads(r_bad.output)["error_code"] == ErrorCode.SYNTAX_INVALID_ARGUMENT.value
+
+    # 2. `--run`-less `opendv vault horizon` rejects steer/revert/--wait/missing brk_code
+    svc, _, _ = _seed_project(tmp_path)
+    try:
+        for bad_hor in (
+            ["--json", "vault", "horizon", "--project", "proj-vis", "--action", "steer", "--brk-code", "BRK-01"],
+            ["--json", "vault", "horizon", "--project", "proj-vis", "--action", "revert", "--brk-code", "BRK-01"],
+            ["--json", "vault", "horizon", "--project", "proj-vis", "--action", "accept", "--brk-code", "BRK-01", "--wait"],
+            ["--json", "vault", "horizon", "--project", "proj-vis", "--action", "accept"],
+        ):
+            r_h = runner.invoke(app, bad_hor)
+            assert r_h.exit_code == int(CliExitCode.VALIDATION_ERROR), bad_hor
+            assert json.loads(r_h.output)["error_code"] == ErrorCode.SYNTAX_INVALID_ARGUMENT.value
+
+        # 3. `vault_brief` MCP tool denied under `read_only` and available under `agent_stage`
+        async def _check_mcp() -> None:
+            ro_srv = create_mcp_stdio_server(
+                profile="project",
+                capability="read_only",
+                project_id="proj-vis",
+                workspace_root=tmp_path / "ws",
+                state_dir=state_root,
+                service=svc,
+            )
+            assert "vault_brief" not in {t.name for t in await ro_srv.list_tools()}
+            with pytest.raises(ToolError) as exc_ro:
+                await ro_srv.call_tool("vault_brief", {})
+            assert _parse_mcp_problem(exc_ro.value).error_code == ErrorCode.CAPABILITY_DENIED
+
+            ag_srv = create_mcp_stdio_server(
+                profile="project",
+                capability="agent_stage",
+                project_id="proj-vis",
+                workspace_root=tmp_path / "ws",
+                state_dir=state_root,
+                service=svc,
+            )
+            assert "vault_brief" in {t.name for t in await ag_srv.list_tools()}
+
+        asyncio.run(_check_mcp())
+    finally:
+        svc.close()

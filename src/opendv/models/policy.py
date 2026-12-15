@@ -26,6 +26,7 @@ AGENT_PACK_IDS: tuple[str, ...] = (
     "ship-vault",
     "dv-semantic-critic",
     "dv-horizon-critic",
+    "dv-preseal-brief",
 )
 VALID_MODEL_OVERRIDE_TARGETS: frozenset[str] = frozenset(
     {*(str(t) for t in get_args(ModelTier)), *AGENT_PACK_IDS, "document_scan"}

@@ -158,22 +158,30 @@ def _apply_governance(
             )
             continue
 
+        brk_matches = [
+            ha
+            for ha in accepted_assumptions
+            if finding.defect_family
+            in _BRK_FAMILIES.get(ha.brk_code.strip().upper(), ())
+        ]
         matched_ha = next(
             (
                 ha
-                for ha in accepted_assumptions
-                if finding.defect_family
-                in _BRK_FAMILIES.get(ha.brk_code.strip().upper(), ())
+                for ha in brk_matches
+                if ha.entity_names and finding.entity_name in ha.entity_names
             ),
             None,
-        )
+        ) or next((ha for ha in brk_matches if not ha.entity_names), None)
         if matched_ha is not None:
+            scope_tag: Literal["entity_scoped", "legacy_brk_scope"] = (
+                "entity_scoped" if matched_ha.entity_names else "legacy_brk_scope"
+            )
             governed.append(
                 finding.model_copy(
                     update={
                         "governance_status": "ACCEPTED",
                         "assumption_id": matched_ha.assumption_id,
-                        "assumption_scope_tag": "legacy_brk_scope",
+                        "assumption_scope_tag": scope_tag,
                     }
                 )
             )

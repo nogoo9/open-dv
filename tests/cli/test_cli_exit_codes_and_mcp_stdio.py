@@ -836,7 +836,7 @@ def test_cli_04_stdio_mcp_17_tools_end_to_end_and_error_survival(
             tools_resp = await session.list_tools()
             listed_names = [t.name for t in tools_resp.tools]
             assert listed_names == list(MCP_TOOL_NAMES)
-            assert len(listed_names) == 20
+            assert len(listed_names) == 21
 
             # Lifecycle read & memory tools
             proj = _decode_result(await session.call_tool("project_get", {}))
@@ -1089,7 +1089,7 @@ def test_cli_05_contract_exports_and_markdown_reference() -> None:
 
     top_groups = {cmd["path"][0] for cmd in cli_spec["subcommands"]}
     assert len(top_groups) == 16
-    assert len(cli_spec["subcommands"]) == 104
+    assert len(cli_spec["subcommands"]) == 105
     assert top_groups == {
         "serve",
         "doctor",
@@ -1264,7 +1264,7 @@ def test_cli_06_stdio_mcp_profiles_and_capability_matrix(
                 | set(PARSING_MCP_TOOL_NAMES)
                 | set(STATELESS_ANALYSIS_MCP_TOOL_NAMES)
             ) - {"project_list"}
-            assert len(a_tools) == 42
+            assert len(a_tools) == 43
             assert set(a_tools) == expected_all
             proj_res = await sess_a.call_tool("project_get", {})
             assert not proj_res.is_error

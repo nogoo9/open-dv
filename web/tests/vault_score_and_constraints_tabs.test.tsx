@@ -45,6 +45,12 @@ const { gradePillClass } = await import(
 const { VaultConstraintsTab } = await import(
 	"../src/components/VaultConstraintsTab"
 );
+const { VaultHorizonAdvisoriesPanel } = await import(
+	"../src/components/VaultHorizonAdvisoriesPanel"
+);
+const { VaultPreSealBriefPanel } = await import(
+	"../src/components/VaultPreSealBriefPanel"
+);
 const { VaultReadinessHeader } = await import(
 	"../src/components/VaultReadinessHeader"
 );
@@ -54,6 +60,8 @@ const { useProjectStore } = await import("../src/store/projectStore");
 
 import type {
 	ConstraintsReport,
+	HorizonAssumptionSpec,
+	PreSealBriefResp,
 	ProjectState,
 	VaultConstraintsResp,
 	VaultScoreReport,
@@ -264,6 +272,7 @@ const mkConstraintsReport = (
 		verdict: {
 			score: 88,
 			classification: "NEEDS_STEER",
+			promoted_rejected_count: 0,
 			absorbed_natively: ["BRK-01"],
 			bucket_a_ops: [
 				{
@@ -316,13 +325,15 @@ const findBtn = (
 	) as unknown as HTMLButtonElement | undefined;
 
 const setNativeValue = (
-	el: HTMLInputElement | HTMLSelectElement,
+	el: HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement,
 	val: string,
 ) => {
 	const proto =
 		el.tagName === "SELECT"
 			? win.HTMLSelectElement.prototype
-			: win.HTMLInputElement.prototype;
+			: el.tagName === "TEXTAREA"
+				? win.HTMLTextAreaElement.prototype
+				: win.HTMLInputElement.prototype;
 	const setter = Object.getOwnPropertyDescriptor(proto, "value")?.set;
 	if (setter) setter.call(el, val);
 	else el.value = val;
@@ -843,6 +854,7 @@ describe("Phase 1E Stage-3 Score & Lock-In Constraints Tabs", () => {
 				verdict: {
 					score: 88,
 					classification: "NEEDS_STEER",
+					promoted_rejected_count: 0,
 					absorbed_natively: ["BRK-01"],
 					bucket_a_ops: [
 						{
@@ -952,5 +964,874 @@ describe("Phase 1E Stage-3 Score & Lock-In Constraints Tabs", () => {
 		expect(
 			FORBIDDEN_GUIDED_JARGON.test("Account Hub uses an immutable key."),
 		).toBe(false);
+	});
+});
+
+describe("Phase 2D Pre-Seal Brief & Horizon Ratification", () => {
+	test("VaultScoreTab generates and refreshes opt-in Pre-Seal Brief with narrative, cache_status, and telemetry", async () => {
+		const briefBodies: unknown[] = [];
+		let callCount = 0;
+		globalThis.fetch = (async (
+			input: RequestInfo | URL,
+			init?: RequestInit,
+		) => {
+			const url = String(input);
+			if (url.includes("/vault/score/brief")) {
+				callCount += 1;
+				briefBodies.push(init?.body ? JSON.parse(String(init.body)) : null);
+				const resp: PreSealBriefResp = {
+					project_id: "p-v2",
+					wave_id: "wave-1",
+					cache_key: "ck-1",
+					cache_status: callCount === 1 ? "miss" : "hit",
+					generated_at: "2026-12-15T20:00:00Z",
+					executive_summary:
+						"Vault score is 72/100; address sequential Hub key before sealing.",
+					top_risks_explained: [
+						"hub_account uses sequential surrogate key (CON-HUB-003).",
+					],
+					tradeoff_notes: [
+						"Two accepted assumptions reduce non-blocking volatility deductions.",
+					],
+					recommended_actions: [
+						"Promote natural account number to hub_account business key.",
+					],
+					telemetry: {
+						provider: "claude",
+						model_id: "claude-sonnet-4-5",
+						tokens_used: 1420,
+						elapsed_ms: 830,
+					},
+				};
+				return new Response(JSON.stringify(resp));
+			}
+			if (url.includes("/vault/score")) {
+				const report = mkScoreReport();
+				return new Response(
+					JSON.stringify({
+						report,
+						entity_items: report.entity_scores,
+						page: { limit: 50, offset: 0, total: 2, has_more: false },
+						freshness: mkFreshness(),
+					} satisfies VaultScoreResp),
+				);
+			}
+			return new Response("{}");
+		}) as unknown as typeof fetch;
+
+		const m = mount(createElement(VaultScoreTab, { projectId: "p-v2" }));
+		try {
+			await flushUntil(() =>
+				(m.container.textContent ?? "").includes("hub_account"),
+			);
+			const genBtn = findBtn(
+				m.container,
+				"Generate Pre-Seal Brief (Uses LLM · Budgeted)",
+			);
+			expect(genBtn).toBeTruthy();
+			flushSync(() => genBtn?.click());
+
+			await flushUntil(() =>
+				(m.container.textContent ?? "").includes(
+					"Vault score is 72/100; address sequential Hub key before sealing.",
+				),
+			);
+			const txt = m.container.textContent ?? "";
+			expect(txt).toContain(
+				"hub_account uses sequential surrogate key (CON-HUB-003).",
+			);
+			expect(txt).toContain(
+				"Two accepted assumptions reduce non-blocking volatility deductions.",
+			);
+			expect(txt).toContain(
+				"Promote natural account number to hub_account business key.",
+			);
+			expect(txt).toContain("cache: miss");
+			expect(txt).toContain("provider: claude");
+			expect(txt).toContain("model: claude-sonnet-4-5");
+			expect(txt).toContain("1420 tokens");
+			expect(txt).toContain("830 ms");
+			expect(briefBodies[0]).toEqual({ force_refresh: false });
+
+			const refreshBtn = findBtn(m.container, "Refresh Brief");
+			expect(refreshBtn).toBeTruthy();
+			flushSync(() => refreshBtn?.click());
+			await flushUntil(() =>
+				(m.container.textContent ?? "").includes("cache: hit"),
+			);
+			expect(briefBodies[1]).toEqual({ force_refresh: true });
+		} finally {
+			m.unmount();
+		}
+	});
+
+	test("VaultScoreTab renders inline role=alert banner on 422 AGENT_NOT_CONFIGURED", async () => {
+		globalThis.fetch = (async (input: RequestInfo | URL) => {
+			const url = String(input);
+			if (url.includes("/vault/score/brief")) {
+				return new Response(
+					JSON.stringify({
+						error_code: "AGENT_NOT_CONFIGURED",
+						status: 422,
+						title: "Agent Not Configured",
+						detail: "No LLM harness provider configured for Pre-Seal Brief.",
+					}),
+					{ status: 422 },
+				);
+			}
+			if (url.includes("/vault/score")) {
+				const report = mkScoreReport();
+				return new Response(
+					JSON.stringify({
+						report,
+						entity_items: report.entity_scores,
+						page: { limit: 50, offset: 0, total: 2, has_more: false },
+						freshness: mkFreshness(),
+					} satisfies VaultScoreResp),
+				);
+			}
+			return new Response("{}");
+		}) as unknown as typeof fetch;
+
+		const m = mount(createElement(VaultScoreTab, { projectId: "p-v2" }));
+		try {
+			await flushUntil(() =>
+				(m.container.textContent ?? "").includes("hub_account"),
+			);
+			flushSync(() => findBtn(m.container, "Generate Pre-Seal Brief")?.click());
+			await flushUntil(
+				() => m.container.querySelector('[role="alert"]') !== null,
+			);
+			const alertText =
+				m.container.querySelector('[role="alert"]')?.textContent ?? "";
+			expect(alertText).toContain("AGENT_NOT_CONFIGURED");
+			expect(alertText).toContain(
+				"No LLM harness provider configured for Pre-Seal Brief.",
+			);
+			expect(alertText).toContain("Settings");
+		} finally {
+			m.unmount();
+		}
+	});
+
+	test("VaultConstraintsTab renders promoted V8 constraints, pre-fills & submits ratification, and triggers refresh", async () => {
+		let constraintsFetches = 0;
+		let refreshCallbacks = 0;
+		const ratifyBodies: unknown[] = [];
+		const focused: string[] = [];
+
+		const reportWithPromoted = mkConstraintsReport({
+			horizon_summary: {
+				status: "AVAILABLE",
+				run_id: "run6-1",
+				verdict: mkConstraintsReport().horizon_summary.verdict,
+				promoted_constraints: [
+					{
+						finding_id: "prom-1",
+						title: "Custodian feed lacks sub-account split",
+						blast_radius: "NEW_STRUCTURE_REQUIRED",
+						severity: "HIGH",
+						brk_code: "BRK-04",
+						anchor_kind: "citation",
+						citation_doc_id: "custody-policy-pdf",
+						citation_page: 7,
+						citation_quote: "Sub-accounts settle independently overnight.",
+						entity_name: "sat_account_profile",
+						rationale: "Overnight settlement implies separate satellite grain.",
+					},
+				],
+			},
+		});
+
+		globalThis.fetch = (async (
+			input: RequestInfo | URL,
+			init?: RequestInit,
+		) => {
+			const url = String(input);
+			if (url.includes("/vault/horizon/ratify")) {
+				ratifyBodies.push(init?.body ? JSON.parse(String(init.body)) : null);
+				const spec: HorizonAssumptionSpec = {
+					assumption_id: "ha-1",
+					brk_code: "BRK-04",
+					entity_names: ["sat_account_profile", "hub_account"],
+					notes: "Accepted overnight batch granularity for Wave 1.",
+					steward_decision: "ACCEPT",
+					title: "Accepted BRK-04 trade-off",
+				};
+				return new Response(JSON.stringify(spec), { status: 201 });
+			}
+			if (url.includes("/vault/constraints")) {
+				constraintsFetches += 1;
+				return new Response(
+					JSON.stringify({
+						report: reportWithPromoted,
+						items: [],
+						page: { limit: 50, offset: 0, total: 0, has_more: false },
+						freshness: mkFreshness(),
+					} satisfies VaultConstraintsResp),
+				);
+			}
+			return new Response("{}");
+		}) as unknown as typeof fetch;
+
+		useProjectStore.setState({
+			activeProject: mkProject({ open_wave_id: "wave-1" }),
+			currentUrl: "/projects/p-v2/vault?tab=constraints",
+		});
+
+		const m = mount(
+			createElement(VaultConstraintsTab, {
+				projectId: "p-v2",
+				onFocusEntity: (e) => focused.push(e),
+				onRefresh: () => {
+					refreshCallbacks += 1;
+				},
+			}),
+		);
+		try {
+			await flushUntil(() =>
+				(m.container.textContent ?? "").includes(
+					"Custodian feed lacks sub-account split",
+				),
+			);
+			const advisory = m.container.querySelector(
+				'section[aria-label="AI Advisory Opt-In Horizon Review"]',
+			);
+			expect(advisory).toBeTruthy();
+			const advTxt = advisory?.textContent ?? "";
+			expect(advTxt).toContain("NEW_STRUCTURE_REQUIRED");
+			expect(advTxt).toContain("HIGH");
+			expect(advTxt).toContain("BRK-04");
+			expect(advTxt).toContain("citation");
+			expect(advTxt).toContain("custody-policy-pdf p.7");
+			expect(advTxt).toContain(
+				"Overnight settlement implies separate satellite grain.",
+			);
+
+			const entLink = advisory?.querySelector(
+				'a[href*="focus_entity=sat_account_profile"]',
+			) as unknown as HTMLAnchorElement | null;
+			expect(entLink).toBeTruthy();
+			flushSync(() => entLink?.click());
+			expect(focused).toEqual(["sat_account_profile"]);
+
+			// Click row "Ratify Trade-Off" button to pre-fill brk_code and entity_names
+			const prefillBtn = findBtn(m.container, "Ratify Trade-Off");
+			expect(prefillBtn).toBeTruthy();
+			flushSync(() => prefillBtn?.click());
+
+			const brkSel = m.container.querySelector(
+				'select[aria-label="Breaking change code"]',
+			) as unknown as HTMLSelectElement;
+			expect(brkSel.value).toBe("BRK-04");
+
+			// Also manually toggle hub_account checkbox and fill notes
+			const checkboxes = Array.from(
+				m.container.querySelectorAll(
+					'form[aria-label="Ratify Accepted Trade-Off"] input[type="checkbox"]',
+				),
+			) as unknown as HTMLInputElement[];
+			const hubCb = checkboxes.find((cb) =>
+				cb.parentElement?.textContent?.includes("hub_account"),
+			);
+			expect(hubCb).toBeTruthy();
+			flushSync(() => hubCb?.click());
+
+			const notesBox = m.container.querySelector(
+				'textarea[aria-label="Ratification notes"]',
+			) as unknown as HTMLTextAreaElement;
+			flushSync(() =>
+				setNativeValue(
+					notesBox,
+					"Accepted overnight batch granularity for Wave 1.",
+				),
+			);
+
+			const fetchesBefore = constraintsFetches;
+			const submitBtn = findBtn(m.container, "Ratify Accepted Trade-Off");
+			flushSync(() => submitBtn?.click());
+
+			await flushUntil(() => ratifyBodies.length === 1);
+			expect(ratifyBodies[0]).toEqual({
+				action: "accept",
+				entity_names: ["sat_account_profile", "hub_account"],
+				brk_code: "BRK-04",
+				notes: "Accepted overnight batch granularity for Wave 1.",
+				wave_id: "wave-1",
+			});
+			await flushUntil(() => constraintsFetches > fetchesBefore);
+			expect(refreshCallbacks).toBe(1);
+			expect(m.container.textContent).toContain("Ratified BRK-04");
+		} finally {
+			m.unmount();
+		}
+	});
+
+	test("VaultConstraintsTab displays inline role=alert banners on 409 WAVE_SEALED and 409 PROJECT_JOB_ACTIVE", async () => {
+		let mode: "WAVE_SEALED" | "PROJECT_JOB_ACTIVE" = "WAVE_SEALED";
+		globalThis.fetch = (async (input: RequestInfo | URL) => {
+			const url = String(input);
+			if (url.includes("/vault/horizon/ratify")) {
+				const detail =
+					mode === "WAVE_SEALED"
+						? "Wave 'wave-1' is already sealed."
+						: "Project 'p-v2' has an active job lease.";
+				return new Response(
+					JSON.stringify({
+						error_code: mode,
+						status: 409,
+						title: mode,
+						detail,
+					}),
+					{ status: 409 },
+				);
+			}
+			if (url.includes("/vault/constraints")) {
+				return new Response(
+					JSON.stringify({
+						report: mkConstraintsReport(),
+						items: [],
+						page: { limit: 50, offset: 0, total: 0, has_more: false },
+						freshness: mkFreshness(),
+					} satisfies VaultConstraintsResp),
+				);
+			}
+			return new Response("{}");
+		}) as unknown as typeof fetch;
+
+		const m = mount(createElement(VaultConstraintsTab, { projectId: "p-v2" }));
+		try {
+			await flushUntil(() =>
+				(m.container.textContent ?? "").includes("Ratify Accepted Trade-Off"),
+			);
+
+			flushSync(() =>
+				findBtn(m.container, "Ratify Accepted Trade-Off")?.click(),
+			);
+			await flushUntil(() =>
+				(
+					m.container.querySelector('[role="alert"]')?.textContent ?? ""
+				).includes("WAVE_SEALED"),
+			);
+			expect(
+				m.container.querySelector('[role="alert"]')?.textContent,
+			).toContain("Wave 'wave-1' is already sealed.");
+
+			mode = "PROJECT_JOB_ACTIVE";
+			flushSync(() =>
+				findBtn(m.container, "Ratify Accepted Trade-Off")?.click(),
+			);
+			await flushUntil(() =>
+				(
+					m.container.querySelector('[role="alert"]')?.textContent ?? ""
+				).includes("PROJECT_JOB_ACTIVE"),
+			);
+			expect(
+				m.container.querySelector('[role="alert"]')?.textContent,
+			).toContain("Project 'p-v2' has an active job lease.");
+		} finally {
+			m.unmount();
+		}
+	});
+
+	test("VaultScoreTab & VaultPreSealBriefPanel render cache_status=bypass, 422 DRIVER_MISSING, and reset brief on irSha256 change", async () => {
+		let mode: "bypass" | "driver_missing" = "bypass";
+		let currentIrSha = "sha-ir-1";
+
+		globalThis.fetch = (async (input: RequestInfo | URL) => {
+			const url = String(input);
+			if (url.includes("/vault/score/brief")) {
+				if (mode === "driver_missing") {
+					return new Response(
+						JSON.stringify({
+							error_code: "DRIVER_MISSING",
+							status: 422,
+							title: "Driver Missing",
+							detail: "Configured CLI driver is not installed on PATH.",
+						}),
+						{ status: 422 },
+					);
+				}
+				return new Response(
+					JSON.stringify({
+						project_id: "p-v2",
+						wave_id: "wave-1",
+						cache_key: "ck-bypass",
+						cache_status: "bypass",
+						generated_at: "2026-12-15T20:05:00Z",
+						executive_summary: "Bypass brief summary for wave-1.",
+						top_risks_explained: ["Risk A"],
+						tradeoff_notes: [],
+						recommended_actions: ["Action A"],
+						telemetry: {
+							provider: "claude",
+							model_id: "claude-sonnet-4-5",
+							tokens_used: 900,
+							elapsed_ms: 410,
+						},
+					} satisfies PreSealBriefResp),
+				);
+			}
+			if (url.includes("/vault/score")) {
+				const report = mkScoreReport({ ir_sha256: currentIrSha });
+				return new Response(
+					JSON.stringify({
+						report,
+						entity_items: report.entity_scores,
+						page: { limit: 50, offset: 0, total: 2, has_more: false },
+						freshness: mkFreshness(),
+					} satisfies VaultScoreResp),
+				);
+			}
+			return new Response("{}");
+		}) as unknown as typeof fetch;
+
+		const m = mount(createElement(VaultScoreTab, { projectId: "p-v2" }));
+		try {
+			await flushUntil(() =>
+				(m.container.textContent ?? "").includes("hub_account"),
+			);
+			flushSync(() => findBtn(m.container, "Generate Pre-Seal Brief")?.click());
+			await flushUntil(() =>
+				(m.container.textContent ?? "").includes("cache: bypass"),
+			);
+			expect(m.container.textContent).toContain(
+				"Bypass brief summary for wave-1.",
+			);
+			expect(findBtn(m.container, "Refresh Brief")).toBeTruthy();
+
+			// Changing ir_sha256 resets stale brief back to initial generate button
+			currentIrSha = "sha-ir-2";
+			flushSync(() => useProjectStore.getState().bumpVisibilityRefresh());
+			await flushUntil(
+				() => !(m.container.textContent ?? "").includes("cache: bypass"),
+			);
+			expect(
+				findBtn(m.container, "Generate Pre-Seal Brief (Uses LLM · Budgeted)"),
+			).toBeTruthy();
+
+			// 422 DRIVER_MISSING shows inline role=alert banner with driver hint
+			mode = "driver_missing";
+			flushSync(() => findBtn(m.container, "Generate Pre-Seal Brief")?.click());
+			await flushUntil(
+				() => m.container.querySelector('[role="alert"]') !== null,
+			);
+			const alertTxt =
+				m.container.querySelector('[role="alert"]')?.textContent ?? "";
+			expect(alertTxt).toContain("DRIVER_MISSING");
+			expect(alertTxt).toContain("driver/CLI");
+		} finally {
+			m.unmount();
+		}
+	});
+
+	test("VaultConstraintsTab displays 400 SYNTAX_INVALID_ARGUMENT banner on ratify & renders Nit 1/2 badges/labels", async () => {
+		globalThis.fetch = (async (input: RequestInfo | URL) => {
+			const url = String(input);
+			if (url.includes("/vault/horizon/ratify")) {
+				return new Response(
+					JSON.stringify({
+						error_code: "SYNTAX_INVALID_ARGUMENT",
+						status: 400,
+						title: "Invalid Argument",
+						detail: "Notes must not exceed schema constraints.",
+					}),
+					{ status: 400 },
+				);
+			}
+			if (url.includes("/vault/constraints")) {
+				const report = mkConstraintsReport({
+					horizon_summary: {
+						status: "AVAILABLE",
+						run_id: "run6-1",
+						verdict: {
+							score: 85,
+							classification: "NEEDS_STEER",
+							promoted_rejected_count: 0,
+							absorbed_natively: [],
+							bucket_a_ops: [],
+							bucket_b_questions: [
+								{
+									question_id: "hq-b",
+									brk_code: "BRK-05",
+									title: "Temporal alignment",
+									prompt: "Confirm link grain.",
+									impact_summary: "Impacts link_trade.",
+									entity_names: ["lnk_trade"],
+									options: [],
+								},
+							],
+							bucket_c_watchlist: ["Watch feed A", "Watch feed A"],
+						},
+						promoted_constraints: [
+							{
+								finding_id: "prom-dup",
+								title: "Vault-wide attribute drift",
+								blast_radius: "ADDITIVE_MITIGABLE",
+								severity: "MEDIUM",
+								brk_code: "BRK-05",
+								anchor_kind: "ontology_concept",
+								entity_name: null,
+								attribute_name: "settlement_ccy",
+								concept_uri: "fibo:Currency",
+								relationship_uri: "fibo:hasCurrency",
+								rationale: "Currency representation differs.",
+							},
+							{
+								finding_id: "prom-dup",
+								title: "Vault-wide attribute drift duplicate",
+								blast_radius: "ADDITIVE_MITIGABLE",
+								severity: "MEDIUM",
+								brk_code: "BRK-05",
+								anchor_kind: "ontology_concept",
+								entity_name: null,
+								attribute_name: "settlement_ccy",
+								rationale: "Duplicate row check.",
+							},
+						],
+					},
+				});
+				return new Response(
+					JSON.stringify({
+						report,
+						items: [],
+						page: { limit: 50, offset: 0, total: 0, has_more: false },
+						freshness: mkFreshness(),
+					} satisfies VaultConstraintsResp),
+				);
+			}
+			return new Response("{}");
+		}) as unknown as typeof fetch;
+
+		const m = mount(createElement(VaultConstraintsTab, { projectId: "p-v2" }));
+		try {
+			await flushUntil(() =>
+				(m.container.textContent ?? "").includes("Vault-wide attribute drift"),
+			);
+			const txt = m.container.textContent ?? "";
+			// Nit 2: entity_names from bucket_b_questions included, legend shows wave-scope hint, null entity_name renders anchor badges
+			expect(txt).toContain("lnk_trade");
+			expect(txt).toContain("0 selected — applies at wave scope");
+			expect(txt).toContain("settlement_ccy");
+			expect(txt).toContain("fibo:Currency");
+			expect(txt).toContain("fibo:hasCurrency");
+			// Nit 1: duplicate watchlist and promoted items render cleanly
+			expect(txt).toContain("Vault-wide attribute drift duplicate");
+
+			flushSync(() =>
+				findBtn(m.container, "Ratify Accepted Trade-Off")?.click(),
+			);
+			await flushUntil(() =>
+				(
+					m.container.querySelector('[role="alert"]')?.textContent ?? ""
+				).includes("SYNTAX_INVALID_ARGUMENT"),
+			);
+			expect(
+				m.container.querySelector('[role="alert"]')?.textContent,
+			).toContain("Notes must not exceed schema constraints.");
+		} finally {
+			m.unmount();
+		}
+	});
+
+	test("?wave_id=w1 query passes wave_id to getVaultScore, getVaultConstraints, brief & ratify, and clears stale data on wave switch", async () => {
+		const seenScoreUrls: string[] = [];
+		const seenConstUrls: string[] = [];
+		const briefBodies: unknown[] = [];
+		const ratifyBodies: unknown[] = [];
+
+		globalThis.fetch = (async (
+			input: RequestInfo | URL,
+			init?: RequestInit,
+		) => {
+			const url = String(input);
+			if (url.includes("/vault/score/brief")) {
+				briefBodies.push(init?.body ? JSON.parse(String(init.body)) : null);
+				const req = (briefBodies[briefBodies.length - 1] ?? {}) as {
+					wave_id?: string;
+				};
+				return new Response(
+					JSON.stringify({
+						project_id: "p-v2",
+						wave_id: req.wave_id ?? "w1",
+						cache_key: "ck-w",
+						cache_status: "miss",
+						generated_at: "2026-12-15T20:10:00Z",
+						executive_summary: `Brief for ${req.wave_id ?? "none"}`,
+						top_risks_explained: [],
+						tradeoff_notes: [],
+						recommended_actions: [],
+						telemetry: {
+							provider: "claude",
+							model_id: "claude-sonnet-4-5",
+							tokens_used: 500,
+							elapsed_ms: 200,
+						},
+					} satisfies PreSealBriefResp),
+				);
+			}
+			if (url.includes("/vault/score")) {
+				seenScoreUrls.push(url);
+				const wave = new URL(url, "http://localhost").searchParams.get(
+					"wave_id",
+				);
+				const report = mkScoreReport({
+					overall_score: wave === "w2" ? 91 : 72,
+				});
+				return new Response(
+					JSON.stringify({
+						report,
+						entity_items: report.entity_scores,
+						page: { limit: 50, offset: 0, total: 2, has_more: false },
+						freshness: mkFreshness(),
+					} satisfies VaultScoreResp),
+				);
+			}
+			if (url.includes("/vault/horizon/ratify")) {
+				ratifyBodies.push(init?.body ? JSON.parse(String(init.body)) : null);
+				return new Response(
+					JSON.stringify({
+						assumption_id: "ha-w1",
+						brk_code: "BRK-01",
+						entity_names: [],
+						notes: "Wave 1 note",
+						steward_decision: "ACCEPT",
+						title: "Accepted BRK-01",
+					} satisfies HorizonAssumptionSpec),
+					{ status: 201 },
+				);
+			}
+			if (url.includes("/vault/constraints")) {
+				seenConstUrls.push(url);
+				return new Response(
+					JSON.stringify({
+						report: mkConstraintsReport(),
+						items: [],
+						page: { limit: 50, offset: 0, total: 0, has_more: false },
+						freshness: mkFreshness(),
+					} satisfies VaultConstraintsResp),
+				);
+			}
+			return new Response("{}");
+		}) as unknown as typeof fetch;
+
+		useProjectStore.setState({
+			activeProject: mkProject({ open_wave_id: "open-fallback" }),
+			currentUrl: "/projects/p-v2/vault?tab=score&wave_id=w1",
+		});
+
+		const scoreMount = mount(
+			createElement(VaultScoreTab, { projectId: "p-v2" }),
+		);
+		try {
+			await flushUntil(() =>
+				(scoreMount.container.textContent ?? "").includes("Overall: 72 / 100"),
+			);
+			expect(seenScoreUrls.some((u) => u.includes("wave_id=w1"))).toBe(true);
+
+			flushSync(() =>
+				findBtn(scoreMount.container, "Generate Pre-Seal Brief")?.click(),
+			);
+			await flushUntil(() =>
+				(scoreMount.container.textContent ?? "").includes("Brief for w1"),
+			);
+			expect(briefBodies[0]).toEqual({ force_refresh: false, wave_id: "w1" });
+
+			// Switch ?wave_id=w1 -> ?wave_id=w2 -> refetches score with wave_id=w2 and clears stale w1 brief
+			flushSync(() => {
+				useProjectStore
+					.getState()
+					.navigate("/projects/p-v2/vault?tab=score&wave_id=w2", {
+						bypassDirtyGuard: true,
+					});
+			});
+			await flushUntil(() =>
+				(scoreMount.container.textContent ?? "").includes("Overall: 91 / 100"),
+			);
+			expect(seenScoreUrls.some((u) => u.includes("wave_id=w2"))).toBe(true);
+			expect(scoreMount.container.textContent).not.toContain("Brief for w1");
+		} finally {
+			scoreMount.unmount();
+		}
+
+		useProjectStore.setState({
+			activeProject: mkProject({ open_wave_id: "open-fallback" }),
+			currentUrl: "/projects/p-v2/vault?tab=constraints&wave_id=w1",
+		});
+		const constMount = mount(
+			createElement(VaultConstraintsTab, { projectId: "p-v2" }),
+		);
+		try {
+			await flushUntil(() =>
+				seenConstUrls.some((u) => u.includes("wave_id=w1")),
+			);
+			flushSync(() =>
+				findBtn(constMount.container, "Ratify Accepted Trade-Off")?.click(),
+			);
+			await flushUntil(() => ratifyBodies.length === 1);
+			expect(ratifyBodies[0]).toMatchObject({ wave_id: "w1" });
+		} finally {
+			constMount.unmount();
+		}
+	});
+
+	test("waveId hydration preserves inputs while waveId switch resets brief/ratification state and aborts in-flight requests via AbortSignal", async () => {
+		const briefSignals: AbortSignal[] = [];
+		const ratifySignals: AbortSignal[] = [];
+		let resolveBrief!: (r: Response) => void;
+		let resolveRatify!: (r: Response) => void;
+
+		globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
+			const url = String(input);
+			if (url.includes("/vault/score/brief")) {
+				if (init?.signal) briefSignals.push(init.signal);
+				return new Promise<Response>((res) => {
+					resolveBrief = res;
+				});
+			}
+			if (url.includes("/vault/horizon/ratify")) {
+				if (init?.signal) ratifySignals.push(init.signal);
+				return new Promise<Response>((res) => {
+					resolveRatify = res;
+				});
+			}
+			return Promise.resolve(new Response("{}"));
+		}) as unknown as typeof fetch;
+
+		const container = win.document.createElement("div");
+		win.document.body.appendChild(container);
+		const root = createRoot(container as unknown as Element);
+		try {
+			// 1. Mount VaultPreSealBriefPanel with waveId=null, trigger brief, switch w1 -> w2 aborts signal & clears state
+			flushSync(() =>
+				root.render(
+					createElement(VaultPreSealBriefPanel, {
+						projectId: "p-v2",
+						waveId: "w1",
+					}),
+				),
+			);
+			flushSync(() => findBtn(container, "Generate Pre-Seal Brief")?.click());
+			expect(briefSignals.length).toBe(1);
+			expect(briefSignals[0]?.aborted).toBe(false);
+
+			flushSync(() =>
+				root.render(
+					createElement(VaultPreSealBriefPanel, {
+						projectId: "p-v2",
+						waveId: "w2",
+					}),
+				),
+			);
+			expect(briefSignals[0]?.aborted).toBe(true);
+			// Settle old response after abort -> must remain ignored
+			resolveBrief(
+				new Response(
+					JSON.stringify({
+						project_id: "p-v2",
+						wave_id: "w1",
+						cache_key: "ck-stale",
+						cache_status: "miss",
+						generated_at: "2026-12-15T20:10:00Z",
+						executive_summary: "Stale w1 narrative",
+						top_risks_explained: [],
+						tradeoff_notes: [],
+						recommended_actions: [],
+						telemetry: {
+							provider: "claude",
+							model_id: "claude-sonnet-4-5",
+							tokens_used: 100,
+							elapsed_ms: 50,
+						},
+					} satisfies PreSealBriefResp),
+				),
+			);
+			await flush();
+			expect(container.textContent).not.toContain("Stale w1 narrative");
+
+			// 2. Mount VaultHorizonAdvisoriesPanel with waveId=null, fill notes, hydrate null -> "w1" preserves notes!
+			flushSync(() =>
+				root.render(
+					createElement(VaultHorizonAdvisoriesPanel, {
+						projectId: "p-v2",
+						entityOptions: ["hub_account"],
+						waveId: null,
+					}),
+				),
+			);
+			const notesBox = container.querySelector(
+				'textarea[aria-label="Ratification notes"]',
+			) as unknown as HTMLTextAreaElement;
+			flushSync(() => setNativeValue(notesBox, "Draft user note"));
+			expect(notesBox.value).toBe("Draft user note");
+
+			flushSync(() =>
+				root.render(
+					createElement(VaultHorizonAdvisoriesPanel, {
+						projectId: "p-v2",
+						entityOptions: ["hub_account"],
+						waveId: "w1",
+					}),
+				),
+			);
+			await flush();
+			expect(
+				(
+					container.querySelector(
+						'textarea[aria-label="Ratification notes"]',
+					) as unknown as HTMLTextAreaElement
+				).value,
+			).toBe("Draft user note");
+
+			// Start ratify on w1, then switch w1 -> w2 -> aborts ratify signal and resets notes
+			flushSync(() => findBtn(container, "Ratify Accepted Trade-Off")?.click());
+			expect(ratifySignals.length).toBe(1);
+			expect(ratifySignals[0]?.aborted).toBe(false);
+
+			flushSync(() =>
+				root.render(
+					createElement(VaultHorizonAdvisoriesPanel, {
+						projectId: "p-v2",
+						entityOptions: ["hub_account"],
+						waveId: "w2",
+					}),
+				),
+			);
+			await flushUntil(
+				() =>
+					(
+						container.querySelector(
+							'textarea[aria-label="Ratification notes"]',
+						) as unknown as HTMLTextAreaElement
+					).value === "",
+			);
+			expect(ratifySignals[0]?.aborted).toBe(true);
+			expect(
+				(
+					container.querySelector(
+						'textarea[aria-label="Ratification notes"]',
+					) as unknown as HTMLTextAreaElement
+				).value,
+			).toBe("");
+
+			resolveRatify(
+				new Response(
+					JSON.stringify({
+						assumption_id: "ha-stale",
+						brk_code: "BRK-01",
+						entity_names: [],
+						notes: "Stale",
+						steward_decision: "ACCEPT",
+						title: "Stale",
+					} satisfies HorizonAssumptionSpec),
+					{ status: 201 },
+				),
+			);
+			await flush();
+			expect(container.textContent).not.toContain("Ratified BRK-01");
+		} finally {
+			flushSync(() => root.unmount());
+			container.remove();
+		}
 	});
 });

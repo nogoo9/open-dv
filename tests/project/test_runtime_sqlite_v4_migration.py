@@ -176,7 +176,7 @@ def test_runtime_sqlite_upgrades_v1_v2_v3_to_v4_atomically(
         assert (
             int(conn_v4.execute("PRAGMA user_version").fetchone()[0])
             == RUNTIME_USER_VERSION
-            == 4
+            == 5
         )
         idx = conn_v4.execute(
             "SELECT name FROM sqlite_master WHERE type='index' AND name='idx_run_state_proj_kind'"

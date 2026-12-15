@@ -23,6 +23,7 @@ from opendv.models import (
     VaultScorecardResp,
     VaultZoneId,
 )
+from opendv.models._project_staging import HorizonAssumptionSpec
 from opendv.models.modeling_decisions import (
     ModelingDecisionCreateReq,
     ModelingDecisionPatchReq,
@@ -30,7 +31,7 @@ from opendv.models.modeling_decisions import (
     ModelingDecisionStatus,
     ProjectModelingDecision,
 )
-from opendv.models.wire_dtos_vault import VaultRunPreviewResp
+from opendv.models.wire_dtos_vault import HorizonActionReq, VaultRunPreviewResp
 from opendv.models.wire_dtos_visibility import ColumnAccountabilityResp
 
 if TYPE_CHECKING:
@@ -282,4 +283,18 @@ class CliVisibilityMixin:
             "PATCH",
             proj_route(project_id, f"/decisions/{esc_did}"),
             json_body=payload.model_dump(mode="json"),
+        )
+
+    def submit_horizon_ratification(
+        self,
+        project_id: str,
+        req: HorizonActionReq,
+    ) -> HorizonAssumptionSpec:
+        """Persist project-scoped Steward acceptance of a Horizon assumption."""
+        return self._call(
+            lambda s: s.ratify_horizon_assumption(project_id, req),
+            HorizonAssumptionSpec,
+            "POST",
+            proj_route(project_id, "/vault/horizon/ratify"),
+            json_body=req.model_dump(mode="json"),
         )

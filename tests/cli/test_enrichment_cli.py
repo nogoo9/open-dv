@@ -115,10 +115,10 @@ def _write_scanned_quote_pdf(path: Path, text: str) -> None:
     path.write_bytes(out_buf.getvalue())
 
 
-def test_cli_subcommand_count_is_104() -> None:
-    """Closed 104-subcommand CLI contract includes constraints/score and `ontology docs` commands."""
+def test_cli_subcommand_count_is_105() -> None:
+    """Closed 105-subcommand CLI contract includes constraints/score brief and `ontology docs`."""
     spec = build_cli_spec()
-    assert len(spec["subcommands"]) == 104
+    assert len(spec["subcommands"]) == 105
 
 
 def test_cli_ontology_ground_profile_doc_json_plain_and_scan_gating(

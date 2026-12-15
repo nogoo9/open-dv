@@ -104,6 +104,7 @@ def record_horizon_assumptions_from_answers(
             assumption_id=aid, brk_code=q.brk_code, title=q.title, notes=ans,
             steward_decision="STEER" if dec == "STEER" else "ACCEPT",
             selected_option_ids=[ans], added_fields=extra,
+            entity_names=list(q.entity_names),
         )
         if aid in idx_by_id:
             updated[idx_by_id[aid]] = spec
@@ -128,14 +129,15 @@ def with_revert_option(question: HorizonQuestion) -> HorizonQuestion:
 
 def _q(
     qid: str, title: str, prompt: str, opt_id: str, opt_label: str, impact: str,
+    *, brk_code: str = "BRK-01", entity_names: Sequence[str] = (),
 ) -> HorizonQuestion:
     return HorizonQuestion(
-        question_id=qid, brk_code="BRK-01", title=title, prompt=prompt,
+        question_id=qid, brk_code=brk_code, title=title, prompt=prompt,
         options=[HorizonOptionSpec(
             option_id=opt_id, label=opt_label,
             description="Proceed with choice.", implications="Updates S6-06 horizon state.",
         )],
-        impact_summary=impact,
+        impact_summary=impact, entity_names=list(entity_names),
     )
 
 

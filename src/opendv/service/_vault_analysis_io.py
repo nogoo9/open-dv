@@ -6,18 +6,38 @@ import json
 import os
 from collections.abc import Sequence
 from pathlib import Path
-from typing import Any, Final
+from typing import Any, Final, Literal
 
 from pydantic import ValidationError
 
-from opendv.models.constraints import ConstraintDomain, ConstraintFinding, ConstraintKind
-from opendv.models.diagnostics import ConstraintSeverity
+from opendv.constraints import analyze_constraints
+from opendv.modeling._interrupt_policy import attach_conflicting_decision_ids
+from opendv.models.constraints import (
+    ConstraintDomain,
+    ConstraintFinding,
+    ConstraintKind,
+    ConstraintsReport,
+)
+from opendv.models.diagnostics import (
+    AntiPatternJustification,
+    ConstraintSeverity,
+    HorizonCriticVerdict,
+    IRProverReport,
+    VerifierDiagnostic,
+)
 from opendv.models.errors import ErrorCode, OpenDVError
 from opendv.models.evolution_lock import EvolutionLockSpec
+from opendv.models.modeling_decisions import ProjectModelingDecision
 from opendv.models.ontology import GraphAOntology
-from opendv.models.scoring import EntityScore, PatchCandidateInput, PillarId
+from opendv.models.project import HorizonAssumptionSpec, OntologyWaiverSpec
+from opendv.models.scoring import EntityScore, PatchCandidateInput, PillarId, VaultScoreReport
 from opendv.models.sources import SourceProfile
+from opendv.models.vault_ir_certified import CertifiedVaultIR
+from opendv.models.vault_signals import build_vault_signal_index
+from opendv.scoring import evaluate_model_score
 from opendv.service.parsing_svc import resolve_local_source_blob
+from opendv.service.workflows._vault_analysis_context import VaultAnalysisContext
+from opendv.verifier import VerifierContext, run_v1_to_v6_gates
 
 MAX_ANALYSIS_INPUT_FILE_BYTES: Final[int] = 33_554_432
 MAX_ANALYSIS_CUMULATIVE_BYTES: Final[int] = 67_108_864
@@ -251,12 +271,109 @@ def filter_entity_scores(
     return filtered, facets
 
 
+def run_symbolic_gates(
+    ir: CertifiedVaultIR,
+    ctx: VerifierContext,
+    *,
+    active_decisions: Sequence[ProjectModelingDecision] = (),
+) -> list[VerifierDiagnostic]:
+    """Run deterministic V1-V6b symbolic gates with decision-conflict annotations."""
+    rep = run_v1_to_v6_gates(ir, ctx, prover=None, include_v6b=True)
+    if active_decisions:
+        attach_conflicting_decision_ids(
+            rep, ir, ontology=ctx.ontology, active_decisions=active_decisions
+        )
+    return list(rep.all_diagnostics)
+
+
+def evaluate_constraints_and_score_core(
+    ir: CertifiedVaultIR,
+    *,
+    profiles: Sequence[SourceProfile],
+    ontology: GraphAOntology | None,
+    locks: EvolutionLockSpec | None,
+    persisted_waivers: Sequence[AntiPatternJustification],
+    ontology_waivers: Sequence[OntologyWaiverSpec],
+    horizon_assumptions: Sequence[HorizonAssumptionSpec],
+    verifier_diagnostics: Sequence[VerifierDiagnostic],
+    prover_report: IRProverReport | None,
+    prover_matched_sha: bool,
+    v8_run_id: str | None,
+    v8_verdict: HorizonCriticVerdict | None,
+    v8_ir_sha256: str | None,
+    wave_status: Literal["OPEN", "SEALED"],
+    ignore_waivers: bool,
+) -> tuple[ConstraintsReport, VaultScoreReport]:
+    """Evaluate ConstraintsReport and VaultScoreReport from supplied Layer-1 inputs."""
+    constraints_report = analyze_constraints(
+        ir,
+        profiles,
+        ontology=ontology,
+        locks=locks,
+        justifications=persisted_waivers,
+        horizon_assumptions=horizon_assumptions,
+        v8_run_id=v8_run_id,
+        v8_verdict=v8_verdict,
+        v8_ir_sha256=v8_ir_sha256,
+        wave_status=wave_status,
+        verifier_diagnostics=verifier_diagnostics,
+        has_symbolic_verifier=True,
+        prover_matched_sha=prover_matched_sha,
+    )
+    signal_index = build_vault_signal_index(ir, profiles, ontology, locks)
+    score_report = evaluate_model_score(
+        ir,
+        signal_index,
+        constraints_report,
+        verifier_diagnostics,
+        prover_report=prover_report,
+        justifications=persisted_waivers,
+        ontology_waivers=ontology_waivers,
+        horizon_assumptions=horizon_assumptions,
+        v8_summary=constraints_report.horizon_summary,
+        has_symbolic_verifier=True,
+        ignore_waivers=ignore_waivers,
+    )
+    return constraints_report, score_report
+
+
+def evaluate_managed_from_ctx(
+    ctx: VaultAnalysisContext,
+    *,
+    ignore_waivers: bool = False,
+) -> tuple[ConstraintsReport, VaultScoreReport]:
+    """Run symbolic gates and evaluate constraints/score from VaultAnalysisContext."""
+    sym_diags = run_symbolic_gates(
+        ctx.ir, ctx.verifier_ctx, active_decisions=ctx.active_decisions
+    )
+    return evaluate_constraints_and_score_core(
+        ctx.ir,
+        profiles=ctx.profiles,
+        ontology=ctx.ontology,
+        locks=ctx.locks,
+        persisted_waivers=ctx.persisted_waivers,
+        ontology_waivers=ctx.ontology_waivers,
+        horizon_assumptions=ctx.horizon_assumptions,
+        verifier_diagnostics=sym_diags,
+        prover_report=ctx.prover_report,
+        prover_matched_sha=ctx.prover_matched_sha,
+        v8_run_id=ctx.v8_run_id,
+        v8_verdict=ctx.v8_verdict,
+        v8_ir_sha256=ctx.v8_ir_sha256,
+        wave_status=ctx.wave_status,
+        ignore_waivers=ignore_waivers,
+    )
+
+
 __all__ = [
     "MAX_ANALYSIS_CUMULATIVE_BYTES",
     "MAX_ANALYSIS_INPUT_FILE_BYTES",
+    "evaluate_constraints_and_score_core",
+    "evaluate_managed_from_ctx",
     "filter_constraints",
     "filter_entity_scores",
     "load_optional_analysis_inputs",
     "load_patch_candidates",
     "read_bounded_json",
+    "run_symbolic_gates",
 ]

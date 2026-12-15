@@ -18,7 +18,7 @@ Open-DV separates user-facing workflow stages from internal pipeline steps, Stag
 | Wave-2 (`Wave N+1`) | Additive Schema Evolution | Subsequent wave auto-opened after a wave is sealed; requires non-destructive changes (`sat_*_ext_*`, `CAST(NULL AS ...)` projections, `sal_*`). |
 
 - **Graph A** (`GraphAOntology`): Business-semantic model committed in Stage 2 before physical SQL DDL or Data Vault tables exist in Stage 3 (`Graph B` / `CertifiedVaultIR`).
-- **Two-Layer Storage**: Durable revisions, waves, and `23` `ArtifactKind` items live in `project.sqlite`; transient job leases, logs, and `RUNTIME_USER_VERSION = 4` coordination tables (`22` `RuntimeCoordinationStore` methods) live in `.runtime/runtime.sqlite`.
+- **Two-Layer Storage**: Durable revisions, waves, and `23` `ArtifactKind` items live in `project.sqlite`; transient job leases, logs, and `RUNTIME_USER_VERSION = 5` coordination tables (`24` `RuntimeCoordinationStore` methods) live in `.runtime/runtime.sqlite`.
 - **Anti-Pattern Codes**: Synchronous Stage-2 and Mode-1 checks enforce `ONT-AP-001..006` (keyless concepts, single-source silo concepts, low-cardinality splits, radial starbursts, and `CQ2Onto` competency coverage `ONT-AP-006`); Stage-3 Gate `V6b` enforces `ONT-AP-001..006` plus `DV-AP-001..012` (`balanced` blocks `DV-AP-001, 003, 009, 010, 011`).
 
 ## 2. Core Graph A Objects and Fields

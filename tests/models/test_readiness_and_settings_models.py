@@ -77,13 +77,14 @@ def test_remediation_dtos_and_problem_details_forwarding() -> None:
 
 def test_agent_pack_ids_and_model_override_targets_consistency() -> None:
     """AGENT_PACK_IDS and VALID_MODEL_OVERRIDE_TARGETS stay consistent across Layers 1 and 3."""
-    assert len(AGENT_PACK_IDS) == 6
+    assert len(AGENT_PACK_IDS) == 7
+    assert "dv-preseal-brief" in AGENT_PACK_IDS
     assert PACK_LOADER_IDS == AGENT_PACK_IDS
     assert models.AGENT_PACK_IDS == AGENT_PACK_IDS
     assert frozenset(
         {"FRONTIER_CRITIC", "STANDARD_WORKER", *AGENT_PACK_IDS, "document_scan"}
     ) == VALID_MODEL_OVERRIDE_TARGETS
-    assert len(VALID_MODEL_OVERRIDE_TARGETS) == 9
+    assert len(VALID_MODEL_OVERRIDE_TARGETS) == 10
 
 
 def test_workspace_and_project_settings_bounds_and_model_overrides() -> None:
@@ -257,3 +258,95 @@ def test_wire_dtos_readiness_and_revoke_validation() -> None:
     assert DoctorResponse.model_validate_json(doc_with_store.model_dump_json()) == doc_with_store
     with pytest.raises(ValidationError):
         DoctorResponse.model_validate({**doc.model_dump(), "extra_field": 1})
+
+
+def test_pr2_layer1_models_strict_validation() -> None:
+    """PR 2 Layer-1 DTOs enforce defaults, bounds, and StrictModel extra='forbid'."""
+    from opendv.models.constraints import V8HorizonSummary
+    from opendv.models.diagnostics import (
+        HorizonCriticVerdict,
+        HorizonQuestion,
+        PromotedConstraintFinding,
+    )
+    from opendv.models.scoring import LlmTelemetryMeta, PreSealBriefReq, PreSealBriefResp
+    from opendv.models.wire_dtos_vault import HorizonActionReq
+
+    promoted = PromotedConstraintFinding(
+        finding_id="prom-1",
+        title="Unresolved contract effective date",
+        entity_name="sat_contract",
+        blast_radius="ADDITIVE_MITIGABLE",
+        severity="MEDIUM",
+        brk_code="BRK-07",
+        anchor_kind="citation",
+        citation_doc_id="doc-1",
+        citation_page=3,
+        citation_quote="Effective date varies per amendment",
+        rationale="Document cites retroactive amendment dates.",
+    )
+    hq = HorizonQuestion(
+        question_id="hq-1",
+        brk_code="BRK-07",
+        title="Track bitemporal dates?",
+        prompt="Confirm",
+        options=[],
+        impact_summary="Affects sat_contract",
+        entity_names=["sat_contract"],
+    )
+    assert hq.entity_names == ["sat_contract"]
+
+    verdict = HorizonCriticVerdict(
+        score=88,
+        classification="NEEDS_STEER",
+        bucket_b_questions=[hq],
+        promoted_constraints=[promoted],
+        promoted_rejected_count=1,
+        evaluated_ir_sha256="a" * 64,
+    )
+    assert verdict.promoted_rejected_count == 1
+
+    summary = V8HorizonSummary(
+        status="AVAILABLE",
+        run_id="run-1",
+        verdict=verdict,
+        promoted_constraints=[promoted],
+    )
+    assert len(summary.promoted_constraints) == 1
+
+    req_act = HorizonActionReq(
+        action="accept",
+        entity_names=["sat_contract"],
+        brk_code="BRK-07",
+    )
+    assert req_act.entity_names == ["sat_contract"]
+    assert req_act.brk_code == "BRK-07"
+
+    brief_req = PreSealBriefReq()
+    assert brief_req.wave_id is None
+    assert brief_req.force_refresh is False
+
+    brief_resp = PreSealBriefResp(
+        project_id="proj-1",
+        wave_id="wave-001",
+        cache_key="b" * 64,
+        cache_status="miss",
+        executive_summary="Ready for review.",
+        top_risks_explained=["hub_a uses local key"],
+        tradeoff_notes=["Retains flexibility for wave 2"],
+        recommended_actions=["Ratify BRK-01 for hub_a"],
+        telemetry=LlmTelemetryMeta(
+            provider="agy",
+            model_id="Gemini 4 Carbon (Medium)",
+            tokens_used=450,
+            elapsed_ms=820,
+        ),
+        generated_at="2026-01-01T00:00:00+00:00",
+    )
+    assert brief_resp.telemetry.tokens_used == 450
+
+    with pytest.raises(ValidationError):
+        PromotedConstraintFinding.model_validate({**promoted.model_dump(), "extra_field": 1})
+    with pytest.raises(ValidationError):
+        PreSealBriefResp.model_validate({**brief_resp.model_dump(), "extra_field": 1})
+    with pytest.raises(ValidationError):
+        HorizonCriticVerdict(score=90, classification="REASONABLY_STABLE", promoted_rejected_count=-1)

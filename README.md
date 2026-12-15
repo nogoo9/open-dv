@@ -90,7 +90,7 @@ Watch all **8 live Workbench & Pure-CLI Co-Pilot tutorials with voiceover and cl
 ```mermaid
 flowchart LR
     WB["1. Web Workbench<br/>uv run opendv serve (:8420)"] --> CORE["Shared 4-Stage Engine<br/>Grounding + CEGAR + DuckDB Proof"]
-    CLI["2. Unified CLI (104 subcommands)<br/>uv run opendv ..."] --> CORE
+    CLI["2. Unified CLI (105 subcommands)<br/>uv run opendv ..."] --> CORE
     MCP["3. Stdio MCP Server<br/>uv run opendv mcp serve"] --> CORE
     SKILLS["4. Standalone Agent Skills<br/>uv run opendv skills export"] --> EXT["External Coding Agents<br/>(Zero Project DB Required)"]
 ```
@@ -114,7 +114,7 @@ uv run opendv --json settings show
 uv run opendv serve --host 127.0.0.1 --port 8420
 ```
 
-### Path 2: Unified CLI (`104` Subcommands Across `16` Top-Level Entries)
+### Path 2: Unified CLI (`105` Subcommands Across `16` Top-Level Entries)
 
 Run end-to-end projects on the bundled Asset Management sample dataset ([`data/public_am/`](data/public_am/) — full walkthrough in [`examples/v2_asset_management/README.md`](examples/v2_asset_management/README.md)):
 
@@ -155,11 +155,11 @@ uv run opendv --json ontology project --grounding grounding_resp.json --profile 
 uv run opendv --json model verify --input req.json --draft-ir draft_ir.json --profile profile.json
 ```
 
-All `104` leaf CLI subcommands across `16` top-level entries are documented in [`docs/16-cli-reference.md`](docs/16-cli-reference.md) (including `--api-url http://127.0.0.1:8420` remote proxying).
+All `105` leaf CLI subcommands across `16` top-level entries are documented in [`docs/16-cli-reference.md`](docs/16-cli-reference.md) (including `--api-url http://127.0.0.1:8420` remote proxying).
 
 ### Path 3: Stdio MCP Server (`opendv mcp serve`)
 
-Expose scoped project, runtime state, stateless parsing, or stateless analysis tools (`43` tools) and read-only skill resources to `agy`, `claude-cli`, `claude`, and `gemini`:
+Expose scoped project, runtime state, stateless parsing, or stateless analysis tools (`44` tools) and read-only skill resources to `agy`, `claude-cli`, `claude`, and `gemini`:
 
 ```bash
 uv run opendv mcp serve --profile project --capability read_only --project am_demo

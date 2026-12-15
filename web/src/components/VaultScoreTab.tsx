@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { api, parseProblemDetails } from "../api/client";
 import type {
 	ConstraintSeverity,
@@ -10,6 +10,7 @@ import type {
 } from "../api/openapi";
 import { useProjectStore } from "../store/projectStore";
 import { TermHint } from "./TermHint";
+import { VaultPreSealBriefPanel } from "./VaultPreSealBriefPanel";
 import {
 	ENTITY_PILLARS,
 	entityModelHref,
@@ -18,6 +19,7 @@ import {
 	openEntityInModel,
 	PILL_LINK_STYLE,
 	PILLAR_LABELS,
+	readWaveIdFromUrl,
 } from "./vaultAnalysisHelpers";
 
 export interface VaultScoreTabProps {
@@ -76,6 +78,10 @@ export function VaultScoreTab({
 	const refreshTick = useProjectStore((s) => s.visibilityRefreshTick);
 	const setLatestFreshness = useProjectStore((s) => s.setLatestFreshness);
 	const navigate = useProjectStore((s) => s.navigate);
+	const activeProject = useProjectStore((s) => s.activeProject);
+	const currentUrl = useProjectStore((s) => s.currentUrl);
+	const urlWaveId = readWaveIdFromUrl(currentUrl);
+	const effectiveWaveId = urlWaveId ?? activeProject?.open_wave_id ?? null;
 
 	const [pillar, setPillar] = useState<"" | PillarId>("");
 	const [entityFilter, setEntityFilter] = useState("");
@@ -84,15 +90,25 @@ export function VaultScoreTab({
 	const [offset, setOffset] = useState(0);
 	const [data, setData] = useState<VaultScoreResp | null>(null);
 	const [problem, setProblem] = useState<ProblemDetails | null>(null);
+	const prevContextRef = useRef({ projectId, urlWaveId });
 
 	useEffect(() => {
 		void refreshTick;
+		if (
+			prevContextRef.current.projectId !== projectId ||
+			prevContextRef.current.urlWaveId !== urlWaveId
+		) {
+			prevContextRef.current = { projectId, urlWaveId };
+			setData(null);
+			setProblem(null);
+		}
 		if (!projectId) return;
 		const ac = new AbortController();
 		void api
 			.getVaultScore(
 				projectId,
 				{
+					wave_id: urlWaveId,
 					pillar: pillar || undefined,
 					ignore_waivers: ignoreWaivers,
 					limit: 50,
@@ -112,6 +128,7 @@ export function VaultScoreTab({
 		return () => ac.abort();
 	}, [
 		projectId,
+		urlWaveId,
 		pillar,
 		ignoreWaivers,
 		offset,
@@ -259,6 +276,12 @@ export function VaultScoreTab({
 					</div>
 				)}
 			</section>
+
+			<VaultPreSealBriefPanel
+				projectId={projectId}
+				waveId={effectiveWaveId}
+				irSha256={report?.ir_sha256 ?? null}
+			/>
 
 			{report && (
 				<section className="panel stack-sm" aria-label="6-Pillar Breakdown">

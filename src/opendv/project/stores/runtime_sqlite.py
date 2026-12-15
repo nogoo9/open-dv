@@ -24,14 +24,22 @@ from opendv.project.stores._runtime_queries import (
     append_run_event_tx,
     check_duckdb_lease_conflicts,
     get_draft_preview_query,
+    get_pre_seal_brief_query,
+    get_sample_proof_query,
+    get_verify_receipt_query,
+    has_table,
     is_lease_row_live,
     lease_conflict_error,
     list_run_states_query,
+    purge_project_runtime_tables_tx,
     row_to_lease,
     row_to_run_state,
     tail_run_events_query,
     upsert_draft_preview_tx,
+    upsert_pre_seal_brief_tx,
     upsert_run_state_tx,
+    upsert_sample_proof_tx,
+    upsert_verify_receipt_tx,
 )
 from opendv.project.stores._sqlite_ddl import (
     RUNTIME_DDL,
@@ -423,30 +431,15 @@ class SqliteRuntimeStore:
 
     @staticmethod
     def _has_table(conn: sqlite3.Connection, table_name: str) -> bool:
-        row = conn.execute(
-            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?",
-            (table_name,),
-        ).fetchone()
-        return row is not None
+        return has_table(conn, table_name)
 
     def get_sample_proof(self, project_id: str, cache_key: str) -> str | None:
         pid = self._validate_pid(project_id)
         if not self.db_path.is_file():
             return None
-
-        def _query(conn: sqlite3.Connection) -> str | None:
-            if not self._has_table(conn, "sample_proof_cache"):
-                return None
-            row = conn.execute(
-                "SELECT payload_json FROM sample_proof_cache "
-                "WHERE project_id = ? AND cache_key = ?",
-                (pid, cache_key),
-            ).fetchone()
-            return str(row["payload_json"]) if row is not None else None
-
         return run_ro_query(
             self.db_path,
-            _query,
+            lambda c: get_sample_proof_query(c, pid, cache_key),
             stop_roots=self.stop_roots,
             recovery_lock_path=self.recovery_lock_path,
             project_id=pid,
@@ -465,18 +458,14 @@ class SqliteRuntimeStore:
         with rw_transaction(
             self.db_path, stop_roots=self.stop_roots, init_ddl=RUNTIME_DDL, project_id=pid
         ) as conn:
-            conn.execute(
-                """
-                INSERT INTO sample_proof_cache (
-                    project_id, cache_key, wave_id, vault_ir_sha256, payload_json, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?)
-                ON CONFLICT(project_id, cache_key) DO UPDATE SET
-                    wave_id = excluded.wave_id,
-                    vault_ir_sha256 = excluded.vault_ir_sha256,
-                    payload_json = excluded.payload_json,
-                    updated_at = excluded.updated_at
-                """,
-                (pid, cache_key, wave_id, vault_ir_sha256, payload_json, utc_now_iso()),
+            upsert_sample_proof_tx(
+                conn,
+                pid,
+                cache_key=cache_key,
+                wave_id=wave_id,
+                vault_ir_sha256=vault_ir_sha256,
+                payload_json=payload_json,
+                updated_at=utc_now_iso(),
             )
 
     def get_verify_receipt(
@@ -485,20 +474,9 @@ class SqliteRuntimeStore:
         pid = self._validate_pid(project_id)
         if not self.db_path.is_file():
             return None
-
-        def _query(conn: sqlite3.Connection) -> str | None:
-            if not self._has_table(conn, "wave_verify_receipts"):
-                return None
-            row = conn.execute(
-                "SELECT report_json FROM wave_verify_receipts "
-                "WHERE project_id = ? AND wave_id = ? AND ir_sha256 = ?",
-                (pid, wave_id, ir_sha256),
-            ).fetchone()
-            return str(row["report_json"]) if row is not None else None
-
         return run_ro_query(
             self.db_path,
-            _query,
+            lambda c: get_verify_receipt_query(c, pid, wave_id, ir_sha256),
             stop_roots=self.stop_roots,
             recovery_lock_path=self.recovery_lock_path,
             project_id=pid,
@@ -516,16 +494,13 @@ class SqliteRuntimeStore:
         with rw_transaction(
             self.db_path, stop_roots=self.stop_roots, init_ddl=RUNTIME_DDL, project_id=pid
         ) as conn:
-            conn.execute(
-                """
-                INSERT INTO wave_verify_receipts (
-                    project_id, wave_id, ir_sha256, report_json, verified_at
-                ) VALUES (?, ?, ?, ?, ?)
-                ON CONFLICT(project_id, wave_id, ir_sha256) DO UPDATE SET
-                    report_json = excluded.report_json,
-                    verified_at = excluded.verified_at
-                """,
-                (pid, wave_id, ir_sha256, report_json, utc_now_iso()),
+            upsert_verify_receipt_tx(
+                conn,
+                pid,
+                wave_id=wave_id,
+                ir_sha256=ir_sha256,
+                report_json=report_json,
+                verified_at=utc_now_iso(),
             )
 
     def get_draft_preview(self, project_id: str, run_id: str) -> str | None:
@@ -566,6 +541,48 @@ class SqliteRuntimeStore:
                 updated_at=updated_at,
             )
 
+    def get_pre_seal_brief(self, project_id: str, cache_key: str) -> str | None:
+        pid = self._validate_pid(project_id)
+        if not self.db_path.is_file():
+            return None
+        return run_ro_query(
+            self.db_path,
+            lambda c: get_pre_seal_brief_query(c, pid, cache_key),
+            stop_roots=self.stop_roots,
+            recovery_lock_path=self.recovery_lock_path,
+            project_id=pid,
+        )
+
+    def upsert_pre_seal_brief(
+        self,
+        project_id: str,
+        *,
+        cache_key: str,
+        wave_id: str,
+        vault_ir_sha256: str,
+        payload_json: str,
+        max_entries_per_project: int = 32,
+    ) -> None:
+        pid = self._validate_pid(project_id)
+        if max_entries_per_project < 1:
+            raise OpenDVError(
+                f"max_entries_per_project must be >= 1, got {max_entries_per_project}.",
+                error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
+            )
+        with rw_transaction(
+            self.db_path, stop_roots=self.stop_roots, init_ddl=RUNTIME_DDL, project_id=pid
+        ) as conn:
+            upsert_pre_seal_brief_tx(
+                conn,
+                pid,
+                cache_key=cache_key,
+                wave_id=wave_id,
+                vault_ir_sha256=vault_ir_sha256,
+                payload_json=payload_json,
+                updated_at=utc_now_iso(),
+                max_entries_per_project=max_entries_per_project,
+            )
+
     def runtime_project_dir(self, project_id: str) -> Path:
         pid = self._validate_pid(project_id)
         target = self.projects_runtime_dir / pid
@@ -592,17 +609,7 @@ class SqliteRuntimeStore:
             with rw_transaction(
                 self.db_path, stop_roots=self.stop_roots, project_id=pid
             ) as conn:
-                for table in (
-                    "leases",
-                    "control_signals",
-                    "run_events",
-                    "run_state_records",
-                    "run_draft_previews",
-                    "sample_proof_cache",
-                    "wave_verify_receipts",
-                ):
-                    if self._has_table(conn, table):
-                        conn.execute(f"DELETE FROM {table} WHERE project_id = ?", (pid,))
+                purge_project_runtime_tables_tx(conn, pid)
         self.remove_runtime_project_dir(pid)
 
     def close(self) -> None:

@@ -185,10 +185,42 @@ class PatchSimulationReport(StrictModel):
     results: list[PatchCandidateResult] = Field(default_factory=list)
 
 
+class LlmTelemetryMeta(StrictModel):
+    """Execution telemetry metadata for opt-in LLM narrative generation."""
+
+    provider: str
+    model_id: str
+    tokens_used: int = Field(ge=0)
+    elapsed_ms: int = Field(ge=0)
+
+
+class PreSealBriefReq(StrictModel):
+    """Request payload for opt-in Pre-Seal Executive Brief generation."""
+
+    wave_id: str | None = None
+    force_refresh: bool = False
+
+
+class PreSealBriefResp(StrictModel):
+    """Response payload for opt-in Pre-Seal Executive Brief generation."""
+
+    project_id: str | None = None
+    wave_id: str
+    cache_key: str
+    cache_status: Literal["hit", "miss", "bypass"]
+    executive_summary: str
+    top_risks_explained: list[str]
+    tradeoff_notes: list[str]
+    recommended_actions: list[str]
+    telemetry: LlmTelemetryMeta
+    generated_at: str
+
+
 __all__ = [
     "DeductionItem",
     "EntityScore",
     "InputCoverage",
+    "LlmTelemetryMeta",
     "PatchCandidateInput",
     "PatchCandidateResult",
     "PatchCandidateStatus",
@@ -197,6 +229,8 @@ __all__ = [
     "PillarId",
     "PillarScore",
     "PillarStatus",
+    "PreSealBriefReq",
+    "PreSealBriefResp",
     "RemediationCluster",
     "ScoreGrade",
     "ScoreSpecResp",

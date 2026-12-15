@@ -22,6 +22,8 @@ from opendv.models.scoring import (
     PatchCandidateInput,
     PatchSimulationReport,
     PillarId,
+    PreSealBriefReq,
+    PreSealBriefResp,
     VaultScoreResp,
 )
 from opendv.service import OpenDVService
@@ -33,10 +35,15 @@ STATELESS_ANALYSIS_MCP_TOOL_NAMES: tuple[str, ...] = (
     "score_evaluate",
     "simulate_patch_plan",
 )
-MANAGED_ANALYSIS_MCP_TOOL_NAMES: tuple[str, ...] = (
+MANAGED_READ_ONLY_ANALYSIS_MCP_TOOL_NAMES: tuple[str, ...] = (
     "vault_constraints",
     "vault_score",
     "vault_simulate",
+)
+MANAGED_AGENT_ANALYSIS_MCP_TOOL_NAMES: tuple[str, ...] = ("vault_brief",)
+MANAGED_ANALYSIS_MCP_TOOL_NAMES: tuple[str, ...] = (
+    *MANAGED_READ_ONLY_ANALYSIS_MCP_TOOL_NAMES,
+    *MANAGED_AGENT_ANALYSIS_MCP_TOOL_NAMES,
 )
 ANALYSIS_MCP_TOOL_NAMES: tuple[str, ...] = (
     *STATELESS_ANALYSIS_MCP_TOOL_NAMES,
@@ -54,8 +61,9 @@ def allowed_stateless_analysis_tools(capability: McpCapability) -> set[str]:
 
 
 def allowed_managed_analysis_tools(capability: McpCapability) -> set[str]:
-    """Return allowed managed analysis tools (all PR-1 tools are read_only)."""
-    _ = capability
+    """Return allowed managed analysis tools for the requested capability tier."""
+    if capability == "read_only":
+        return set(MANAGED_READ_ONLY_ANALYSIS_MCP_TOOL_NAMES)
     return set(MANAGED_ANALYSIS_MCP_TOOL_NAMES)
 
 
@@ -306,10 +314,35 @@ def register_managed_analysis_mcp_tools(
 
             return await run_mcp_async("vault_simulate", _dispatch())
 
+    if "vault_brief" in allowed:
+
+        @mcp.tool(
+            name="vault_brief",
+            description="Generate or fetch cached opt-in Pre-Seal Executive Brief.",
+        )
+        async def vault_brief(
+            wave_id: str | None = None,
+            force_refresh: bool = False,
+        ) -> PreSealBriefResp | dict[str, Any]:
+            async def _dispatch() -> PreSealBriefResp | dict[str, Any]:
+                res = await svc.generate_pre_seal_brief(
+                    project_id,
+                    PreSealBriefReq(wave_id=wave_id, force_refresh=force_refresh),
+                )
+                return bound_json_payload(  # type: ignore[no-any-return]
+                    res,
+                    summary=f"vault_brief for '{project_id}' (> 64 KiB).",
+                    hint="Inspect brief fields via REST or CLI.",
+                )
+
+            return await run_mcp_async("vault_brief", _dispatch())
+
 
 __all__ = [
     "ANALYSIS_MCP_TOOL_NAMES",
+    "MANAGED_AGENT_ANALYSIS_MCP_TOOL_NAMES",
     "MANAGED_ANALYSIS_MCP_TOOL_NAMES",
+    "MANAGED_READ_ONLY_ANALYSIS_MCP_TOOL_NAMES",
     "STATELESS_ANALYSIS_MCP_TOOL_NAMES",
     "allowed_managed_analysis_tools",
     "allowed_stateless_analysis_tools",

@@ -23,6 +23,7 @@ from opendv.modeling._modeling_progress import (
     notify_live_state,
     stage_payload,
 )
+from opendv.modeling._v8_anchor import compute_steering_model_score
 from opendv.modeling.critics import evaluate_v7_and_v6b, run_v8_horizon_critic
 from opendv.modeling.models import make_v8_low_score_question
 from opendv.modeling.patch_simulator import verify_bucket_a_codemods
@@ -37,6 +38,7 @@ from opendv.models.events import RunCheckpointRecord
 from opendv.models.json_hasher import sha256_jcs
 from opendv.models.modeling_decisions import ProjectModelingDecision
 from opendv.models.modeling_preferences import ModelingPreferences
+from opendv.models.ontology import GraphAOntology
 from opendv.models.policy import CEGAR_POLICY_SPECS, CegarPolicy, HarnessBudget, ModelTier
 from opendv.models.project import EvolutionLockSpec, HorizonAssumptionSpec
 from opendv.models.sources import SourceProfile
@@ -71,6 +73,8 @@ class HorizonOutcome:
     pre_steer_fallback_certified_ir: CertifiedVaultIR | None = None
     answered_horizon_keys: list[str] = field(default_factory=list)
     v7_verdict: SemanticCriticVerdict | None = None
+    steering_score_before: float | None = None
+    steering_score_after: float | None = None
 
 
 async def run_v8_outer_loop(
@@ -99,6 +103,7 @@ async def run_v8_outer_loop(
     on_draft_preview: Callable[[DraftPreviewRecord], None] | None = None, wave_number: int = 1,
     active_modeling_decisions: Sequence[ProjectModelingDecision] = (),
     prior_v8_verdict: HorizonCriticVerdict | None = None,
+    ontology: GraphAOntology | None = None,
 ) -> HorizonOutcome:
     """Execute bounded V8 Horizon outer loop (<= 1 steer, <= 1 post-steer V8 pass)."""
     assumptions = list(horizon_assumptions)
@@ -119,6 +124,9 @@ async def run_v8_outer_loop(
     )
     cur_v7 = v7_verdict
     v7s = v7_verdict.score if v7_verdict else None
+    eff_ontology = ontology if ontology is not None else verifier_ctx.ontology
+    steer_before: float | None = None
+    steer_after: float | None = None
 
     def _out(
         status: Literal["PROCEED", "HOLD_CHECKPOINTED"], v: HorizonCriticVerdict,
@@ -130,7 +138,8 @@ async def run_v8_outer_loop(
             turns_added=ta, tokens_added=ka, token_count_source=tok_src, checkpoint=cp,
             pre_steer_fallback_ref=fb_ref, pre_steer_fallback_draft_ir=fb_draft,
             pre_steer_fallback_certified_ir=fb_cert, answered_horizon_keys=ak,
-            v7_verdict=cur_v7,
+            v7_verdict=cur_v7, steering_score_before=steer_before,
+            steering_score_after=steer_after,
         )
 
     def _hold(
@@ -157,7 +166,7 @@ async def run_v8_outer_loop(
         v, vr = await run_v8_horizon_critic(
             run_id=run_id, ir=bc, profiles=profiles, locks=locks,
             horizon_assumptions=assumptions, policy=policy, budget=budget, harness=harness,
-            secondary_critic_harness=secondary_critic_harness,
+            secondary_critic_harness=secondary_critic_harness, ontology=eff_ontology,
             model_overrides=model_overrides, modeling_preferences=modeling_preferences,
             business_context_hints=business_context_hints, guide_markdown=guide_markdown,
             pack_loader=pack_loader, event_sink=event_sink,
@@ -216,6 +225,12 @@ async def run_v8_outer_loop(
     fb_ref = fb_ref or f"sha256:{sha256_jcs(bc.model_dump(mode='json'))}"
     fb_draft, fb_cert = fb_draft or bd, fb_cert or bc
     vctx = verifier_ctx
+    pre_steer_score = compute_steering_model_score(
+        bc, br, v, profiles=profiles, locks=locks, ontology=eff_ontology,
+        justifications=list(vctx.persisted_waivers),
+        ontology_waivers=list(vctx.ontology_waivers),
+        horizon_assumptions=assumptions, run_id=run_id,
+    )
     try:
         bver = verify_bucket_a_codemods(
             bd,
@@ -294,6 +309,20 @@ async def run_v8_outer_loop(
     bd, bc, br = sd, sc, sr
 
     v = await _call_v8(refresh_preview=True)
+    steer_before = pre_steer_score
+    steer_after = compute_steering_model_score(
+        bc, br, v, profiles=profiles, locks=locks, ontology=eff_ontology,
+        justifications=list(vctx.persisted_waivers),
+        ontology_waivers=list(vctx.ontology_waivers),
+        horizon_assumptions=assumptions, run_id=run_id,
+    )
+    emit_run_event(
+        event_sink, seq_ref, run_id=run_id, event_type="STAGE_UPDATE",
+        payload=stage_payload(
+            "S6-06", attempt, energy_e=br.energy_e, status="STEERED",
+            steering_score_before=steer_before, steering_score_after=steer_after,
+        ),
+    )
     return _hold_if_needed(v, is_post=True) or _out("PROCEED", v)
 
 
@@ -321,7 +350,7 @@ async def run_v8_step(ctx: Any, best: Any) -> HorizonOutcome:
         on_live_state=ctx.on_live_state, attempt=len(ctx.attempts), max_attempts=max_att,
         sanitize_text=req.sanitize_text, on_draft_preview=req.on_draft_preview,
         wave_number=ctx.wave_number, active_modeling_decisions=req.active_modeling_decisions,
-        prior_v8_verdict=ctx.prior_v8_verdict,
+        prior_v8_verdict=ctx.prior_v8_verdict, ontology=req.ontology,
     )
 
 

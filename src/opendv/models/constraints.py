@@ -10,6 +10,7 @@ from opendv.models.diagnostics import (
     BlastRadiusTier,
     ConstraintSeverity,
     HorizonCriticVerdict,
+    PromotedConstraintFinding,
     StrictModel,
 )
 from opendv.models.vault_signals import DefectFamily, DvEntityRole, InputCoverage
@@ -86,6 +87,7 @@ class V8HorizonSummary(StrictModel):
     run_id: str | None = None
     verdict: HorizonCriticVerdict | None = None
     stale_reason: str | None = None
+    promoted_constraints: list[PromotedConstraintFinding] = Field(default_factory=list)
 
 
 class ConstraintsReport(StrictModel):

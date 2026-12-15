@@ -212,6 +212,22 @@ export function createVisibilityApi(apiRequest: ReqFn) {
 		) => g<T.VaultConstraintsResp>(sub(pid, R.vaultConstraints), s, query),
 		getVaultScore: (pid: string, query: VaultScoreQuery = {}, s?: S) =>
 			g<T.VaultScoreResp>(sub(pid, R.vaultScore), s, query),
+		postPreSealBrief: (
+			pid: string,
+			req: Partial<T.PreSealBriefReq> = {},
+			s?: S,
+		): Promise<T.PreSealBriefResp> =>
+			p<T.PreSealBriefResp>(
+				sub(pid, R.vaultScoreBrief),
+				{ force_refresh: false, ...req },
+				s,
+			),
+		postHorizonRatify: (
+			pid: string,
+			req: T.HorizonActionReq,
+			s?: S,
+		): Promise<T.HorizonAssumptionSpec> =>
+			p<T.HorizonAssumptionSpec>(sub(pid, R.vaultHorizonRatify), req, s),
 		runSampleProof: (pid: string, b: T.SampleProofReq, s?: S) =>
 			p<T.SampleProofResp>(sub(pid, R.vaultSampleProof), b, s),
 		getVaultRunPreview: (

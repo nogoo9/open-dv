@@ -10,15 +10,19 @@ import type {
 } from "../api/openapi";
 import { useProjectStore } from "../store/projectStore";
 import { TermHint } from "./TermHint";
+import { VaultHorizonAdvisoriesPanel } from "./VaultHorizonAdvisoriesPanel";
 import {
 	entityModelHref,
 	openEntityInModel,
 	PILL_LINK_STYLE,
+	readWaveIdFromUrl,
+	sevPillClass,
 } from "./vaultAnalysisHelpers";
 
 export interface VaultConstraintsTabProps {
 	projectId: string;
 	onFocusEntity?: (entityName: string) => void;
+	onRefresh?: () => void;
 }
 
 const DOMAINS: readonly ConstraintDomain[] = [
@@ -43,12 +47,6 @@ const BLAST_TIERS: readonly BlastRadiusTier[] = [
 	"ADDITIVE_MITIGABLE",
 ];
 
-function sevPillClass(sev: ConstraintSeverity): string {
-	if (sev === "BLOCKER" || sev === "HIGH") return "pill-err";
-	if (sev === "MEDIUM") return "pill-warn";
-	return "pill-sal";
-}
-
 function readUrlFilters(urlStr: string) {
 	const sp = new URL(urlStr, "http://localhost").searchParams;
 	const k = sp.get("kind");
@@ -70,14 +68,15 @@ function readUrlFilters(urlStr: string) {
 export function VaultConstraintsTab({
 	projectId,
 	onFocusEntity,
+	onRefresh,
 }: VaultConstraintsTabProps) {
 	const currentUrl = useProjectStore((s) => s.currentUrl);
+	const activeProject = useProjectStore((s) => s.activeProject);
 	const refreshTick = useProjectStore((s) => s.visibilityRefreshTick);
-	const runControlAction = useProjectStore((s) => s.runControlAction);
-	const bumpVisibilityRefresh = useProjectStore((s) => s.bumpVisibilityRefresh);
 	const setLatestFreshness = useProjectStore((s) => s.setLatestFreshness);
 	const navigate = useProjectStore((s) => s.navigate);
-	const announce = useProjectStore((s) => s.announce);
+	const urlWaveId = readWaveIdFromUrl(currentUrl);
+	const prevContextRef = useRef({ projectId, urlWaveId });
 
 	const initial = readUrlFilters(currentUrl);
 	const [kind, setKind] = useState<ConstraintKind>(initial.kind);
@@ -89,7 +88,6 @@ export function VaultConstraintsTab({
 	const [q, setQ] = useState(initial.q);
 	const [offset, setOffset] = useState(0);
 	const [data, setData] = useState<VaultConstraintsResp | null>(null);
-	const [busy, setBusy] = useState(false);
 	const [problem, setProblem] = useState<ProblemDetails | null>(null);
 
 	const localStateRef = useRef({
@@ -149,12 +147,21 @@ export function VaultConstraintsTab({
 
 	useEffect(() => {
 		void refreshTick;
+		if (
+			prevContextRef.current.projectId !== projectId ||
+			prevContextRef.current.urlWaveId !== urlWaveId
+		) {
+			prevContextRef.current = { projectId, urlWaveId };
+			setData(null);
+			setProblem(null);
+		}
 		if (!projectId) return;
 		const ac = new AbortController();
 		void api
 			.getVaultConstraints(
 				projectId,
 				{
+					wave_id: urlWaveId,
 					kind,
 					domain: domain || undefined,
 					severity: severity || undefined,
@@ -178,6 +185,7 @@ export function VaultConstraintsTab({
 		return () => ac.abort();
 	}, [
 		projectId,
+		urlWaveId,
 		kind,
 		domain,
 		severity,
@@ -188,26 +196,10 @@ export function VaultConstraintsTab({
 		setLatestFreshness,
 	]);
 
-	const triggerHorizonReview = async () => {
-		const runId = data?.report.horizon_summary?.run_id;
-		if (!runId || busy) return;
-		setBusy(true);
-		setProblem(null);
-		try {
-			await runControlAction("step6", runId, { action: "horizon-review" });
-			bumpVisibilityRefresh();
-			announce("polite", "Completed Opt-In V8 Horizon Review.");
-		} catch (err) {
-			setProblem(parseProblemDetails(err));
-		} finally {
-			setBusy(false);
-		}
-	};
-
 	const report = data?.report;
 	const items = data?.items ?? [];
 	const horizon = report?.horizon_summary;
-	const verdict = horizon?.verdict ?? null;
+	const effectiveWaveId = urlWaveId ?? activeProject?.open_wave_id ?? null;
 
 	const entityOptions = useMemo(() => {
 		const names = new Set<string>();
@@ -453,119 +445,14 @@ export function VaultConstraintsTab({
 				)}
 			</section>
 
-			<section
-				className="panel stack-sm"
-				aria-label="AI Advisory Opt-In Horizon Review"
-			>
-				<div className="row-between" style={{ gap: 10 }}>
-					<div className="stack-xs">
-						<h3 className="h2-serif term-label">
-							AI Advisory (Opt-In) · Horizon Review (V8)
-							<TermHint term="horizon_review" />
-						</h3>
-						<div className="row" style={{ gap: 6 }}>
-							<span className="pill mono">{horizon?.status ?? "NOT_RUN"}</span>
-							<span className="pill">
-								Opt-In AI Advisory · Never blocks wave seal
-							</span>
-						</div>
-					</div>
-					<div className="row">
-						{horizon?.status === "NOT_RUN" && horizon.run_id && (
-							<button
-								type="button"
-								className="btn btn-primary btn-sm"
-								disabled={busy}
-								onClick={() => void triggerHorizonReview()}
-							>
-								{busy ? "Evaluating..." : "Run Horizon Review (V8)"}
-							</button>
-						)}
-						{horizon?.status === "EXPIRED_RUNTIME" && (
-							<span className="pill pill-warn">
-								Runtime log pruned — Rebuild Vault to inspect V8
-							</span>
-						)}
-						{horizon?.status === "STALE" && (
-							<span className="pill pill-warn">
-								{horizon.stale_reason || "Vault IR changed since last V8 run"}
-							</span>
-						)}
-						{horizon?.status === "LOCKED_SEALED" && (
-							<span className="pill">Wave sealed — Horizon review locked</span>
-						)}
-					</div>
-				</div>
-
-				{verdict && (
-					<div className="card-subtle stack-xs">
-						<div className="row-between">
-							<strong className="text-sm">V8 Horizon Verdict</strong>
-							<span className="pill mono">
-								{verdict.classification} ({verdict.score}/100)
-							</span>
-						</div>
-						<div className="text-sm">
-							{`${verdict.absorbed_natively?.length ?? 0} absorbed natively · ${verdict.bucket_a_ops?.length ?? 0} Bucket A ops · ${verdict.bucket_b_questions?.length ?? 0} Bucket B questions`}
-						</div>
-						{(verdict.bucket_a_ops?.length ?? 0) > 0 && (
-							<div className="row" style={{ gap: 6 }}>
-								{(() => {
-									const seen = new Map<string, number>();
-									return verdict.bucket_a_ops?.map((op) => {
-										const targetEnt = op.target_hub ?? op.sat_name ?? null;
-										const base = `${op.operator}-${targetEnt ?? "none"}-${op.table_id ?? ""}-${op.source_column ?? ""}-${JSON.stringify(op.params ?? {})}`;
-										const n = seen.get(base) ?? 0;
-										seen.set(base, n + 1);
-										return (
-											<span key={`${base}#${n}`} className="pill mono">
-												{op.operator}
-												{targetEnt && (
-													<>
-														{" "}
-														<a
-															href={entityModelHref(projectId, targetEnt)}
-															style={PILL_LINK_STYLE}
-															onClick={(e) =>
-																openEntityInModel(
-																	e,
-																	projectId,
-																	targetEnt,
-																	navigate,
-																	onFocusEntity,
-																)
-															}
-														>
-															{targetEnt}
-														</a>
-													</>
-												)}
-											</span>
-										);
-									});
-								})()}
-							</div>
-						)}
-						{(verdict.bucket_b_questions?.length ?? 0) > 0 && (
-							<ul className="text-sm" style={{ margin: 0 }}>
-								{verdict.bucket_b_questions?.map((bq) => (
-									<li key={bq.question_id}>
-										<strong className="mono">{bq.brk_code}</strong> {bq.title}:{" "}
-										<span className="text-muted">{bq.impact_summary}</span>
-									</li>
-								))}
-							</ul>
-						)}
-						{(verdict.bucket_c_watchlist?.length ?? 0) > 0 && (
-							<ul className="text-sm text-muted" style={{ margin: 0 }}>
-								{verdict.bucket_c_watchlist?.map((w) => (
-									<li key={w}>{w}</li>
-								))}
-							</ul>
-						)}
-					</div>
-				)}
-			</section>
+			<VaultHorizonAdvisoriesPanel
+				projectId={projectId}
+				horizon={horizon}
+				entityOptions={entityOptions}
+				waveId={effectiveWaveId}
+				onFocusEntity={onFocusEntity}
+				onRefresh={onRefresh}
+			/>
 
 			<section className="panel stack-sm">
 				<h3 className="h2-serif term-label">

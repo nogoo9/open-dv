@@ -432,7 +432,7 @@ only-include = [
         "src/opendv/grounding/providers/glossary/example_glossary.yaml": b"terms: []\n",
         "src/opendv/agents/packs/dv2-modeling-guide.md": b"# guide\n",
     }
-    for i in range(6):
+    for i in range(7):
         sample_files[f"src/opendv/agents/packs/pack_{i}/SKILL.md"] = b"# pack\n"
 
     for rel, content in sample_files.items():

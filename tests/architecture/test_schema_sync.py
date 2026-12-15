@@ -35,7 +35,7 @@ def test_v2_contracts_match_exporters() -> None:
     live_spec = build_cli_spec()
     assert spec == live_spec
     cmd_paths = {" ".join(cmd["path"]) for cmd in spec["subcommands"]}
-    assert len(cmd_paths) == 104
+    assert len(cmd_paths) == 105
     assert {
         "project init",
         "project verify",
@@ -62,6 +62,7 @@ def test_v2_contracts_match_exporters() -> None:
         "score spec",
         "score evaluate",
         "score simulate",
+        "score brief",
         "storage compile",
         "mcp serve",
         "doctor",
@@ -80,6 +81,7 @@ def test_v2_contracts_match_exporters() -> None:
         "vault sample-proof",
         "constraints analyze",
         "score evaluate",
+        "score brief",
     ):
         assert by_path[vis_cmd]["http_method"] in ("GET", "POST")
         assert by_path[vis_cmd]["http_route"]

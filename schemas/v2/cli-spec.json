@@ -3060,6 +3060,97 @@
       ]
     },
     {
+      "help": "Generate opt-in plain-English Pre-Seal Executive Brief in --ir or --project mode.",
+      "http_method": "POST",
+      "http_route": "/api/v1/projects/{project_id}/vault/score/brief",
+      "options": [
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--ir",
+          "help": "Path to standalone CertifiedVaultIR JSON (stateless mode).",
+          "name": "ir",
+          "required": false,
+          "short": null,
+          "type": "path"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--project",
+          "help": "Managed project identifier.",
+          "name": "project",
+          "required": false,
+          "short": null,
+          "type": "string"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--profile",
+          "help": "Optional SourceProfile JSON path (--ir mode).",
+          "name": "profile",
+          "required": false,
+          "short": null,
+          "type": "path"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--ontology",
+          "help": "Optional GraphAOntology JSON path (--ir mode).",
+          "name": "ontology",
+          "required": false,
+          "short": null,
+          "type": "path"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--locks",
+          "help": "Optional EvolutionLockSpec JSON path (--ir mode).",
+          "name": "locks",
+          "required": false,
+          "short": null,
+          "type": "path"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--wave",
+          "help": "Target wave identifier (--project mode).",
+          "name": "wave",
+          "required": false,
+          "short": null,
+          "type": "string"
+        },
+        {
+          "choices": null,
+          "default": false,
+          "flag": "--force-refresh",
+          "help": "Bypass cached brief and regenerate.",
+          "name": "force_refresh",
+          "required": false,
+          "short": null,
+          "type": "boolean"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--workspace",
+          "help": "Trusted workspace override root (--ir mode).",
+          "name": "workspace",
+          "required": false,
+          "short": null,
+          "type": "path"
+        }
+      ],
+      "path": [
+        "score",
+        "brief"
+      ]
+    },
+    {
       "help": "Evaluate 6-pillar Vault model quality score in stateless --ir or managed --project mode.",
       "http_method": "GET",
       "http_route": "/api/v1/projects/{project_id}/vault/score",
@@ -5332,7 +5423,7 @@
       ]
     },
     {
-      "help": "Accept, steer, or revert provisional horizon assumptions for a Step 6 run.",
+      "help": "Accept, steer, or revert horizon assumptions (or ratify directly without --run).",
       "http_method": "POST",
       "http_route": "/api/v1/projects/{project_id}/runs/{rid}/horizon",
       "options": [
@@ -5349,9 +5440,9 @@
         {
           "choices": null,
           "default": null,
-          "flag": "--run",
-          "help": "Run identifier.",
-          "name": "run",
+          "flag": "--action",
+          "help": "accept, steer, or revert.",
+          "name": "action",
           "required": true,
           "short": null,
           "type": "string"
@@ -5359,10 +5450,10 @@
         {
           "choices": null,
           "default": null,
-          "flag": "--action",
-          "help": "accept, steer, or revert.",
-          "name": "action",
-          "required": true,
+          "flag": "--run",
+          "help": "Run identifier (omit for project-level ratification).",
+          "name": "run",
+          "required": false,
           "short": null,
           "type": "string"
         },
@@ -5392,6 +5483,26 @@
           "flag": "--added-fields",
           "help": "",
           "name": "added_fields",
+          "required": false,
+          "short": null,
+          "type": "string"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--entity-names",
+          "help": "Comma-separated or JSON list of entity names.",
+          "name": "entity_names",
+          "required": false,
+          "short": null,
+          "type": "string"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--brk-code",
+          "help": "Breakability code (e.g. BRK-01) for ratification.",
+          "name": "brk_code",
           "required": false,
           "short": null,
           "type": "string"

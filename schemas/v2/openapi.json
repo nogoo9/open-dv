@@ -10258,6 +10258,24 @@
             "title": "Answers",
             "type": "object"
           },
+          "brk_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Brk Code"
+          },
+          "entity_names": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Entity Names",
+            "type": "array"
+          },
           "notes": {
             "default": "",
             "title": "Notes",
@@ -10279,6 +10297,66 @@
           "action"
         ],
         "title": "HorizonActionReq",
+        "type": "object"
+      },
+      "HorizonAssumptionSpec": {
+        "additionalProperties": false,
+        "description": "Persisted Steward acceptance/steering record for a Horizon BRK assumption.",
+        "properties": {
+          "added_fields": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Added Fields",
+            "type": "array"
+          },
+          "assumption_id": {
+            "title": "Assumption Id",
+            "type": "string"
+          },
+          "brk_code": {
+            "title": "Brk Code",
+            "type": "string"
+          },
+          "entity_names": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Entity Names",
+            "type": "array"
+          },
+          "notes": {
+            "title": "Notes",
+            "type": "string"
+          },
+          "selected_option_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Selected Option Ids",
+            "type": "array"
+          },
+          "steward_decision": {
+            "enum": [
+              "ACCEPT",
+              "STEER"
+            ],
+            "title": "Steward Decision",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "assumption_id",
+          "brk_code",
+          "title",
+          "notes",
+          "steward_decision"
+        ],
+        "title": "HorizonAssumptionSpec",
         "type": "object"
       },
       "HorizonCriticVerdict": {
@@ -10321,6 +10399,30 @@
             ],
             "title": "Classification",
             "type": "string"
+          },
+          "evaluated_ir_sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Evaluated Ir Sha256"
+          },
+          "promoted_constraints": {
+            "items": {
+              "$ref": "#/components/schemas/PromotedConstraintFinding"
+            },
+            "title": "Promoted Constraints",
+            "type": "array"
+          },
+          "promoted_rejected_count": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Promoted Rejected Count",
+            "type": "integer"
           },
           "score": {
             "maximum": 100.0,
@@ -10384,6 +10486,13 @@
           "brk_code": {
             "title": "Brk Code",
             "type": "string"
+          },
+          "entity_names": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Entity Names",
+            "type": "array"
           },
           "impact_summary": {
             "title": "Impact Summary",
@@ -11635,6 +11744,38 @@
           }
         },
         "title": "LiteralExpr",
+        "type": "object"
+      },
+      "LlmTelemetryMeta": {
+        "additionalProperties": false,
+        "description": "Execution telemetry metadata for opt-in LLM narrative generation.",
+        "properties": {
+          "elapsed_ms": {
+            "minimum": 0.0,
+            "title": "Elapsed Ms",
+            "type": "integer"
+          },
+          "model_id": {
+            "title": "Model Id",
+            "type": "string"
+          },
+          "provider": {
+            "title": "Provider",
+            "type": "string"
+          },
+          "tokens_used": {
+            "minimum": 0.0,
+            "title": "Tokens Used",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "provider",
+          "model_id",
+          "tokens_used",
+          "elapsed_ms"
+        ],
+        "title": "LlmTelemetryMeta",
         "type": "object"
       },
       "LoadSemanticsSpec": {
@@ -15624,6 +15765,109 @@
         "title": "PkContainmentOverlap",
         "type": "object"
       },
+      "PreSealBriefReq": {
+        "additionalProperties": false,
+        "description": "Request payload for opt-in Pre-Seal Executive Brief generation.",
+        "properties": {
+          "force_refresh": {
+            "default": false,
+            "title": "Force Refresh",
+            "type": "boolean"
+          },
+          "wave_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Wave Id"
+          }
+        },
+        "title": "PreSealBriefReq",
+        "type": "object"
+      },
+      "PreSealBriefResp": {
+        "additionalProperties": false,
+        "description": "Response payload for opt-in Pre-Seal Executive Brief generation.",
+        "properties": {
+          "cache_key": {
+            "title": "Cache Key",
+            "type": "string"
+          },
+          "cache_status": {
+            "enum": [
+              "hit",
+              "miss",
+              "bypass"
+            ],
+            "title": "Cache Status",
+            "type": "string"
+          },
+          "executive_summary": {
+            "title": "Executive Summary",
+            "type": "string"
+          },
+          "generated_at": {
+            "title": "Generated At",
+            "type": "string"
+          },
+          "project_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Id"
+          },
+          "recommended_actions": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Recommended Actions",
+            "type": "array"
+          },
+          "telemetry": {
+            "$ref": "#/components/schemas/LlmTelemetryMeta"
+          },
+          "top_risks_explained": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Top Risks Explained",
+            "type": "array"
+          },
+          "tradeoff_notes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Tradeoff Notes",
+            "type": "array"
+          },
+          "wave_id": {
+            "title": "Wave Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "wave_id",
+          "cache_key",
+          "cache_status",
+          "executive_summary",
+          "top_risks_explained",
+          "tradeoff_notes",
+          "recommended_actions",
+          "telemetry",
+          "generated_at"
+        ],
+        "title": "PreSealBriefResp",
+        "type": "object"
+      },
       "PredicateBranch": {
         "additionalProperties": false,
         "description": "Boolean conjunction or disjunction over PredicateNode children.",
@@ -16852,6 +17096,148 @@
           "checked_pins"
         ],
         "title": "ProjectVerifyReport",
+        "type": "object"
+      },
+      "PromotedConstraintFinding": {
+        "additionalProperties": false,
+        "description": "Anchor-verified V8 Horizon finding promoted into Stage-3 constraints.",
+        "properties": {
+          "anchor_kind": {
+            "enum": [
+              "finding_id",
+              "citation",
+              "ontology_concept",
+              "ontology_relationship",
+              "ontology_enum"
+            ],
+            "title": "Anchor Kind",
+            "type": "string"
+          },
+          "attribute_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Attribute Name"
+          },
+          "blast_radius": {
+            "enum": [
+              "IRREVERSIBLE_REKEY",
+              "NEW_STRUCTURE_REQUIRED",
+              "DOWNSTREAM_QUERY_DEBT",
+              "ADDITIVE_MITIGABLE"
+            ],
+            "title": "Blast Radius",
+            "type": "string"
+          },
+          "brk_code": {
+            "title": "Brk Code",
+            "type": "string"
+          },
+          "citation_doc_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Citation Doc Id"
+          },
+          "citation_page": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Citation Page"
+          },
+          "citation_quote": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Citation Quote"
+          },
+          "concept_uri": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Concept Uri"
+          },
+          "entity_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entity Name"
+          },
+          "finding_id": {
+            "title": "Finding Id",
+            "type": "string"
+          },
+          "rationale": {
+            "title": "Rationale",
+            "type": "string"
+          },
+          "relationship_uri": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Relationship Uri"
+          },
+          "severity": {
+            "enum": [
+              "BLOCKER",
+              "HIGH",
+              "MEDIUM",
+              "LOW",
+              "INFO"
+            ],
+            "title": "Severity",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "finding_id",
+          "title",
+          "blast_radius",
+          "severity",
+          "brk_code",
+          "anchor_kind",
+          "rationale"
+        ],
+        "title": "PromotedConstraintFinding",
         "type": "object"
       },
       "ProviderReadinessRecord": {
@@ -22486,6 +22872,13 @@
         "additionalProperties": false,
         "description": "Digest-matched Horizon V8 gate status summary for constraints and scoring.",
         "properties": {
+          "promoted_constraints": {
+            "items": {
+              "$ref": "#/components/schemas/PromotedConstraintFinding"
+            },
+            "title": "Promoted Constraints",
+            "type": "array"
+          },
           "run_id": {
             "anyOf": [
               {
@@ -29222,6 +29615,56 @@
         "summary": "Get Vault Entity Detail"
       }
     },
+    "/api/v1/projects/{project_id}/vault/horizon/ratify": {
+      "post": {
+        "description": "Persist Steward acceptance of a V8 Horizon assumption with entity_names & brk_code.",
+        "operationId": "ratify_horizon_assumption_api_v1_projects__project_id__vault_horizon_ratify_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HorizonActionReq"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HorizonAssumptionSpec"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Ratify Horizon Assumption"
+      }
+    },
     "/api/v1/projects/{project_id}/vault/ir": {
       "get": {
         "operationId": "get_vault_ir_api_v1_projects__project_id__vault_ir_get",
@@ -29602,6 +30045,63 @@
           }
         },
         "summary": "Get Vault Score"
+      }
+    },
+    "/api/v1/projects/{project_id}/vault/score/brief": {
+      "post": {
+        "description": "Generate or return cached opt-in Pre-Seal Executive Brief.",
+        "operationId": "generate_pre_seal_brief_api_v1_projects__project_id__vault_score_brief_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/PreSealBriefReq"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PreSealBriefResp"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Generate Pre Seal Brief"
       }
     },
     "/api/v1/projects/{project_id}/vault/scorecard": {

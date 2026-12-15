@@ -61,7 +61,20 @@ uv run opendv --json score simulate --draft-ir path/to/draft_ir.json --patches p
 
 ### Supported Flags & Outcomes
 - `--patches <json_path>`, `--draft-ir <path>`, `--project <id>`, `--wave <id>`, `--ir`, `--profile`, `--ontology`, `--locks`.
-- **Patch Simulation Outcomes (`PatchSimulationReportStatus` / `PatchCandidateStatus`):** `UNSIMULATABLE_NO_DRAFT_IR`, `UNSIMULATABLE_STALE_DRAFT`, `APPLIED_VERIFIED`, `REJECTED_NOOP`, `REJECTED_INVALID_PARAMS`, `ESCALATED_BUCKET_B`, `REJECTED_SYMBOLIC_REGRESSION`, `SKIPPED_TIMEOUT`, `TIMED_OUT`.
+- **Patch Simulation Outcomes (`PatchSimulationReportStatus` / `PatchCandidateStatus`):** `READY`, `UNSIMULATABLE_NO_DRAFT_IR`, `UNSIMULATABLE_STALE_DRAFT`, `APPLIED_VERIFIED`, `REJECTED_NOOP`, `REJECTED_INVALID_PARAMS`, `ESCALATED_BUCKET_B`, `REJECTED_SYMBOLIC_REGRESSION`, `SKIPPED_TIMEOUT`, `TIMED_OUT`.
+
+---
+
+## Step 3b: Generate Opt-In Pre-Seal Brief (`score brief`)
+
+Translate the `VaultScoreReport`, top-3 `RISK` constraints, `V8HorizonSummary`, and sanitized concept descriptions into an executive steward brief (`422 AGENT_NOT_CONFIGURED` / `DRIVER_MISSING` when no LLM harness is configured):
+
+```bash
+uv run opendv --json score brief --project <id>
+uv run opendv --json score brief --ir path/to/vault_ir.json --profile profiles.json --ontology ont.json
+```
+
+- Supported flags: `--ir <path> | --project <id>`, `--profile <path>`, `--ontology <path>`, `--locks <path>`, `--wave <id>`, `--force-refresh`, `--workspace <path>`.
 
 ---
 
@@ -88,8 +101,8 @@ uv run opendv --json score simulate --draft-ir path/to/draft_ir.json --patches p
 ## Step 6: MCP Tool Integration
 
 - **Stateless MCP (`--profile analysis --allow-root <dir>`):** Exposes `score_evaluate` and `simulate_patch_plan` (strictly standalone IR/plan evaluation; rejects `--project`).
-- **Managed MCP (`--profile project --project <id>` / `--profile all --project <id>`):** Exposes `vault_score` and `vault_simulate` (managed project scoring and simulation).
-- MCP defaults: `limit=25`, `max 100`, `include_commitments=False`, `65,536`-byte payload cap.
+- **Managed MCP (`--profile project --project <id>` / `--profile all --project <id>`):** Exposes `vault_score` and `vault_simulate` (`read_only`), plus `vault_brief` (`agent_stage` / `steward_full`).
+- MCP defaults: `limit=25`, `max 100`, `65,536`-byte payload cap.
 
 ---
 

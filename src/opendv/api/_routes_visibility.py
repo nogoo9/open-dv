@@ -4,15 +4,17 @@ from __future__ import annotations
 
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Query, Request
+from fastapi import APIRouter, Body, Query, Request
 
+from opendv.models._project_staging import HorizonAssumptionSpec
 from opendv.models.constraints import (
     ConstraintDomain,
     ConstraintKind,
     VaultConstraintsResp,
 )
 from opendv.models.diagnostics import ConstraintSeverity
-from opendv.models.scoring import PillarId, VaultScoreResp
+from opendv.models.scoring import PillarId, PreSealBriefReq, PreSealBriefResp, VaultScoreResp
+from opendv.models.wire_dtos_vault import HorizonActionReq
 from opendv.models.wire_dtos_visibility import (
     ColumnAccountabilityResp,
     OntologyAccountabilityPreviewReq,
@@ -261,6 +263,36 @@ def get_vault_score(
         pillar=pillar,
         wave_id=wave_id,
     )
+
+
+@router.post(
+    "/projects/{project_id}/vault/score/brief",
+    response_model=PreSealBriefResp,
+)
+async def generate_pre_seal_brief(
+    request: Request,
+    project_id: str,
+    body: Annotated[PreSealBriefReq | None, Body()] = None,
+) -> PreSealBriefResp:
+    """Generate or return cached opt-in Pre-Seal Executive Brief."""
+    return await get_service(request).generate_pre_seal_brief(
+        project_id,
+        body or PreSealBriefReq(),
+    )
+
+
+@router.post(
+    "/projects/{project_id}/vault/horizon/ratify",
+    response_model=HorizonAssumptionSpec,
+    status_code=201,
+)
+def ratify_horizon_assumption(
+    request: Request,
+    project_id: str,
+    body: HorizonActionReq,
+) -> HorizonAssumptionSpec:
+    """Persist Steward acceptance of a V8 Horizon assumption with entity_names & brk_code."""
+    return get_service(request).ratify_horizon_assumption(project_id, body)
 
 
 @router.post(

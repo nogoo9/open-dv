@@ -5,17 +5,16 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Sequence
 from pathlib import Path
-from typing import Literal
+from weakref import WeakKeyDictionary
 
 from pydantic import ValidationError
 
+from opendv.agents import AgentHarnessPort
 from opendv.constraints import analyze_constraints, evaluate_horizon_v8, get_constraints_spec
-from opendv.modeling._interrupt_policy import attach_conflicting_decision_ids
 from opendv.modeling.patch_simulator import (
     DEFAULT_PATCH_SIMULATION_TIMEOUT_SECONDS,
     simulate_patch_plan,
 )
-from opendv.models._project_staging import HorizonAssumptionSpec
 from opendv.models.constraints import (
     ConstraintDomain,
     ConstraintKind,
@@ -23,22 +22,16 @@ from opendv.models.constraints import (
     ConstraintsSpecResp,
     VaultConstraintsResp,
 )
-from opendv.models.diagnostics import (
-    AntiPatternJustification,
-    ConstraintSeverity,
-    HorizonCriticVerdict,
-    IRProverReport,
-    VerifierDiagnostic,
-)
+from opendv.models.diagnostics import ConstraintSeverity, VerifierDiagnostic
 from opendv.models.errors import ErrorCode, OpenDVError
 from opendv.models.evolution_lock import EvolutionLockSpec
-from opendv.models.modeling_decisions import ProjectModelingDecision
 from opendv.models.ontology import GraphAOntology
-from opendv.models.project import OntologyWaiverSpec
 from opendv.models.scoring import (
     PatchCandidateInput,
     PatchSimulationReport,
     PillarId,
+    PreSealBriefReq,
+    PreSealBriefResp,
     ScoreSpecResp,
     VaultScoreReport,
     VaultScoreResp,
@@ -46,116 +39,28 @@ from opendv.models.scoring import (
 from opendv.models.sources import SourceProfile
 from opendv.models.vault_ir import DraftVaultIR
 from opendv.models.vault_ir_certified import CertifiedVaultIR
-from opendv.models.vault_signals import build_vault_signal_index
 from opendv.project.core.service import ProjectService
 from opendv.project.spi import RuntimeCoordinationStore
-from opendv.scoring import evaluate_model_score, get_score_spec
+from opendv.scoring import get_score_spec
+from opendv.service._pre_seal_brief import run_managed_pre_seal_brief, run_stateless_pre_seal_brief
 from opendv.service._vault_analysis_io import (
     MAX_ANALYSIS_CUMULATIVE_BYTES,
     MAX_ANALYSIS_INPUT_FILE_BYTES,
+    evaluate_constraints_and_score_core,
+    evaluate_managed_from_ctx,
     filter_constraints,
     filter_entity_scores,
     load_optional_analysis_inputs,
     load_patch_candidates,
     read_bounded_json,
+    run_symbolic_gates,
 )
-from opendv.service.workflows._vault_analysis_context import (
-    VaultAnalysisContext,
-    load_vault_analysis_context,
-)
+from opendv.service.readiness import HarnessReadinessService
+from opendv.service.secrets import KeyringSecretStore
+from opendv.service.settings_store import SettingsStore
+from opendv.service.workflows._vault_analysis_context import load_vault_analysis_context
 from opendv.service.workflows._visibility_freshness import build_page_meta, validate_page_bounds
-from opendv.verifier import VerifierContext, run_v1_to_v6_gates
-
-
-def _run_symbolic_gates(
-    ir: CertifiedVaultIR,
-    ctx: VerifierContext,
-    *,
-    active_decisions: Sequence[ProjectModelingDecision] = (),
-) -> list[VerifierDiagnostic]:
-    rep = run_v1_to_v6_gates(ir, ctx, prover=None, include_v6b=True)
-    if active_decisions:
-        attach_conflicting_decision_ids(
-            rep, ir, ontology=ctx.ontology, active_decisions=active_decisions
-        )
-    return list(rep.all_diagnostics)
-
-
-def _evaluate_constraints_and_score_core(
-    ir: CertifiedVaultIR,
-    *,
-    profiles: Sequence[SourceProfile],
-    ontology: GraphAOntology | None,
-    locks: EvolutionLockSpec | None,
-    persisted_waivers: Sequence[AntiPatternJustification],
-    ontology_waivers: Sequence[OntologyWaiverSpec],
-    horizon_assumptions: Sequence[HorizonAssumptionSpec],
-    verifier_diagnostics: Sequence[VerifierDiagnostic],
-    prover_report: IRProverReport | None,
-    prover_matched_sha: bool,
-    v8_run_id: str | None,
-    v8_verdict: HorizonCriticVerdict | None,
-    v8_ir_sha256: str | None,
-    wave_status: Literal["OPEN", "SEALED"],
-    ignore_waivers: bool,
-) -> tuple[ConstraintsReport, VaultScoreReport]:
-    constraints_report = analyze_constraints(
-        ir,
-        profiles,
-        ontology=ontology,
-        locks=locks,
-        justifications=persisted_waivers,
-        horizon_assumptions=horizon_assumptions,
-        v8_run_id=v8_run_id,
-        v8_verdict=v8_verdict,
-        v8_ir_sha256=v8_ir_sha256,
-        wave_status=wave_status,
-        verifier_diagnostics=verifier_diagnostics,
-        has_symbolic_verifier=True,
-        prover_matched_sha=prover_matched_sha,
-    )
-    signal_index = build_vault_signal_index(ir, profiles, ontology, locks)
-    score_report = evaluate_model_score(
-        ir,
-        signal_index,
-        constraints_report,
-        verifier_diagnostics,
-        prover_report=prover_report,
-        justifications=persisted_waivers,
-        ontology_waivers=ontology_waivers,
-        horizon_assumptions=horizon_assumptions,
-        v8_summary=constraints_report.horizon_summary,
-        has_symbolic_verifier=True,
-        ignore_waivers=ignore_waivers,
-    )
-    return constraints_report, score_report
-
-
-def _evaluate_managed_from_ctx(
-    ctx: VaultAnalysisContext,
-    *,
-    ignore_waivers: bool = False,
-) -> tuple[ConstraintsReport, VaultScoreReport]:
-    sym_diags = _run_symbolic_gates(
-        ctx.ir, ctx.verifier_ctx, active_decisions=ctx.active_decisions
-    )
-    return _evaluate_constraints_and_score_core(
-        ctx.ir,
-        profiles=ctx.profiles,
-        ontology=ctx.ontology,
-        locks=ctx.locks,
-        persisted_waivers=ctx.persisted_waivers,
-        ontology_waivers=ctx.ontology_waivers,
-        horizon_assumptions=ctx.horizon_assumptions,
-        verifier_diagnostics=sym_diags,
-        prover_report=ctx.prover_report,
-        prover_matched_sha=ctx.prover_matched_sha,
-        v8_run_id=ctx.v8_run_id,
-        v8_verdict=ctx.v8_verdict,
-        v8_ir_sha256=ctx.v8_ir_sha256,
-        wave_status=ctx.wave_status,
-        ignore_waivers=ignore_waivers,
-    )
+from opendv.verifier import VerifierContext
 
 
 class VaultAnalysisService:
@@ -173,6 +78,9 @@ class VaultAnalysisService:
         self.allowed_roots: tuple[Path | str, ...] | None = (
             tuple(allowed_roots) if allowed_roots is not None else None
         )
+        self._brief_semaphores: WeakKeyDictionary[
+            asyncio.AbstractEventLoop, asyncio.Semaphore
+        ] = WeakKeyDictionary()
 
     def get_constraints_spec(self) -> ConstraintsSpecResp:
         """Return static catalog specification for CON-* rules, domains, and EVO-01..08."""
@@ -226,7 +134,7 @@ class VaultAnalysisService:
             evolution_locks=locks,
             real_row_proving=False,
         )
-        sym_diags = _run_symbolic_gates(ir, v_ctx)
+        sym_diags = run_symbolic_gates(ir, v_ctx)
         return ir, profiles, ontology, locks, sym_diags
 
     def analyze_stateless(
@@ -302,7 +210,7 @@ class VaultAnalysisService:
             locks_path=locks_path,
             allowed_roots=allowed_roots,
         )
-        _, score_report = _evaluate_constraints_and_score_core(
+        _, score_report = evaluate_constraints_and_score_core(
             ir,
             profiles=profiles,
             ontology=ontology,
@@ -441,7 +349,7 @@ class VaultAnalysisService:
             limit=limit,
             offset=offset,
         )
-        sym_diags = _run_symbolic_gates(
+        sym_diags = run_symbolic_gates(
             ctx.ir, ctx.verifier_ctx, active_decisions=ctx.active_decisions
         )
         report = analyze_constraints(
@@ -500,7 +408,7 @@ class VaultAnalysisService:
             limit=limit,
             offset=offset,
         )
-        _, score_report = _evaluate_managed_from_ctx(ctx, ignore_waivers=ignore_waivers)
+        _, score_report = evaluate_managed_from_ctx(ctx, ignore_waivers=ignore_waivers)
         filtered, facets = filter_entity_scores(
             score_report.entity_scores,
             pillar=pillar,
@@ -533,7 +441,7 @@ class VaultAnalysisService:
             wave_id=wave_id,
             ir_override=ir_override,
         )
-        return _evaluate_managed_from_ctx(ctx, ignore_waivers=False)
+        return evaluate_managed_from_ctx(ctx, ignore_waivers=False)
 
     def simulate_managed(
         self,
@@ -602,6 +510,81 @@ class VaultAnalysisService:
             wave_id=wave_id,
             waive_all_v6b=waive_all_v6b,
             timeout_seconds=timeout_seconds,
+        )
+
+    async def generate_pre_seal_brief_managed(
+        self,
+        project_service: ProjectService,
+        runtime_store: RuntimeCoordinationStore,
+        secret_store: KeyringSecretStore,
+        project_id: str,
+        req: PreSealBriefReq | None = None,
+        *,
+        settings_store: SettingsStore | None = None,
+        injected_harness: AgentHarnessPort | None = None,
+        readiness_service: HarnessReadinessService | None = None,
+    ) -> PreSealBriefResp:
+        """Generate or return cached opt-in Pre-Seal Executive Brief for a managed project."""
+        return await run_managed_pre_seal_brief(
+            project_service,
+            runtime_store,
+            secret_store,
+            project_id,
+            req or PreSealBriefReq(),
+            evaluate_ctx_fn=evaluate_managed_from_ctx,
+            workspace_root=self.workspace_root,
+            settings_store=settings_store,
+            injected_harness=injected_harness,
+            readiness_service=readiness_service,
+            semaphore_holder=self._brief_semaphores,
+        )
+
+    async def generate_pre_seal_brief_stateless(
+        self,
+        ir_path: Path | str,
+        *,
+        profile_path: Path | str | None = None,
+        ontology_path: Path | str | None = None,
+        locks_path: Path | str | None = None,
+        workspace_root: Path | str | None = None,
+        state_dir: Path | str | None = None,
+        injected_harness: AgentHarnessPort | None = None,
+        allowed_roots: Sequence[Path | str] | None = None,
+    ) -> PreSealBriefResp:
+        """Generate stateless Pre-Seal Executive Brief with zero disk cache."""
+        ir, profiles, ontology, locks, sym_diags = self._load_stateless_ir_and_inputs(
+            ir_path,
+            profile_path=profile_path,
+            ontology_path=ontology_path,
+            locks_path=locks_path,
+            allowed_roots=allowed_roots,
+        )
+        constraints_report, score_report = evaluate_constraints_and_score_core(
+            ir,
+            profiles=profiles,
+            ontology=ontology,
+            locks=locks,
+            persisted_waivers=(),
+            ontology_waivers=(),
+            horizon_assumptions=(),
+            verifier_diagnostics=sym_diags,
+            prover_report=None,
+            prover_matched_sha=False,
+            v8_run_id=None,
+            v8_verdict=None,
+            v8_ir_sha256=None,
+            wave_status="OPEN",
+            ignore_waivers=False,
+        )
+        return await run_stateless_pre_seal_brief(
+            ir,
+            ontology=ontology,
+            constraints_report=constraints_report,
+            score_report=score_report,
+            workspace_root=workspace_root,
+            state_dir=state_dir,
+            injected_harness=injected_harness,
+            semaphore_holder=self._brief_semaphores,
         )
 
 

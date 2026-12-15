@@ -625,6 +625,53 @@ def test_cli_vault_decisions_and_no_interrupts_hold_formatting(
                     "proj-s3-cli", d3.decision_id, ModelingDecisionPatchReq(action="revoke")
                 )
                 assert d3_rev.status == "REVOKED"
+
+                # Horizon ratification without --run via CLI + --api-url + CliClient
+                r_rat_local = runner.invoke(
+                    app,
+                    [
+                        "--json",
+                        "vault",
+                        "horizon",
+                        "--project",
+                        "proj-s3-cli",
+                        "--action",
+                        "accept",
+                        "--brk-code",
+                        "BRK-03",
+                        "--entity-names",
+                        "hub_account,sat_account_core",
+                        "--notes",
+                        "Ratify via CLI",
+                    ],
+                )
+                assert r_rat_local.exit_code == 0, r_rat_local.stdout
+                rat_local = json.loads(r_rat_local.stdout)["data"]
+                assert rat_local["brk_code"] == "BRK-03"
+                assert rat_local["entity_names"] == ["hub_account", "sat_account_core"]
+
+                r_rat_remote = runner.invoke(
+                    app,
+                    [
+                        "--api-url",
+                        api_url,
+                        "--json",
+                        "vault",
+                        "horizon",
+                        "--project",
+                        "proj-s3-cli",
+                        "--action",
+                        "accept",
+                        "--brk-code",
+                        "BRK-04",
+                        "--entity-names",
+                        '["hub_account"]',
+                    ],
+                )
+                assert r_rat_remote.exit_code == 0, r_rat_remote.stdout
+                rat_remote = json.loads(r_rat_remote.stdout)["data"]
+                assert rat_remote["brk_code"] == "BRK-04"
+                assert rat_remote["entity_names"] == ["hub_account"]
             finally:
                 remote_client.close()
     finally:

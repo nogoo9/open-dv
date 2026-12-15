@@ -6,7 +6,7 @@ description: >-
   interactive project creation, attaching structured and unstructured files,
   resolving Stage 2 ontology Clarification Holds, handling Stage 3 DV 2.0
   Steward Interrupts, compiling DuckDB/dbt SQL, peeking at live query results,
-  and routing stateless Mode-1 tasks to the 4 specialist Open-DV skills.
+  and routing stateless Mode-1 tasks to the 6 specialist Open-DV skills.
 ---
 
 # Open-DV Co-Pilot Skill (`agy` / Claude Code Pure-CLI Guide)
@@ -34,7 +34,7 @@ Guide a first-time user through setup, or verify an existing environment first:
 # 1. Install open-dv-py from PyPI (for scanned PDFs, add [ocr] + Tesseract via brew/apt/winget)
 uv tool install open-dv-py
 
-# 2. Export all 5 Open-DV skills into your coding agent's skills folder
+# 2. Export all 7 Open-DV skills into your coding agent's skills folder
 uv run opendv skills export --target agents --force
 uv run opendv skills export --target claude --force
 # Optional global install (macOS/Linux: "$HOME/.agents/skills" or "$HOME/.claude/skills";

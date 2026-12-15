@@ -17,6 +17,7 @@ from opendv.cli._commands_glossary_cli import (
     ontology_spec,
 )
 from opendv.cli._commands_grounding import ontology_fibo_sync, ontology_ground
+from opendv.cli._commands_scoring import execute_vault_horizon
 from opendv.cli._commands_visibility import (
     ontology_accountability,
     ontology_concepts_app,
@@ -29,7 +30,6 @@ from opendv.cli._commands_visibility import (
 from opendv.cli._output import (
     coerce_str_dict,
     format_run_summary,
-    parse_csv_or_json_list,
     parse_json_arg,
     read_text_arg,
 )
@@ -38,7 +38,6 @@ from opendv.models import (
     ErrorCode,
     FiboQueryReq,
     HoldAnswersReq,
-    HorizonActionReq,
     OntologyCommitReq,
     OntologyConstructReq,
     OntologyValidateReq,
@@ -414,8 +413,11 @@ def vault_control(
 def vault_horizon(
     ctx: typer.Context,
     project: ProjectOpt,
-    run: RunOpt,
     action: Annotated[str, typer.Option("--action", help="accept, steer, or revert.")],
+    run: Annotated[
+        str | None,
+        typer.Option("--run", help="Run identifier (omit for project-level ratification)."),
+    ] = None,
     assumptions_json: Annotated[
         str | None,
         typer.Option(
@@ -425,42 +427,23 @@ def vault_horizon(
     ] = None,
     notes: Annotated[str, typer.Option("--notes")] = "",
     added_fields: Annotated[str | None, typer.Option("--added-fields")] = None,
+    entity_names: Annotated[
+        str | None,
+        typer.Option("--entity-names", help="Comma-separated or JSON list of entity names."),
+    ] = None,
+    brk_code: Annotated[
+        str | None,
+        typer.Option("--brk-code", help="Breakability code (e.g. BRK-01) for ratification."),
+    ] = None,
     wave: WaveOpt = None,
     wait: WaitOpt = False,
 ) -> None:
-    """Accept, steer, or revert provisional horizon assumptions for a Step 6 run."""
-
-    def _run(client: CliClient) -> Any:
-        payload_obj = parse_json_arg(assumptions_json, label="--assumptions-json", expect_type=dict)
-        parsed_answers: dict[str, str] = {}
-        parsed_notes = notes
-        parsed_fields = parse_csv_or_json_list(added_fields, label="--added-fields")
-        if payload_obj is not None:
-            if any(k in payload_obj for k in ("answers", "notes", "added_fields")):
-                raw_ans = payload_obj.get("answers")
-                if raw_ans is not None:
-                    if not isinstance(raw_ans, dict):
-                        raise OpenDVError(
-                            "'answers' inside --assumptions-json must be an object.",
-                            error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
-                        )
-                    parsed_answers = coerce_str_dict(raw_ans, label="--assumptions-json.answers")
-                if not parsed_notes and isinstance(payload_obj.get("notes"), str):
-                    parsed_notes = payload_obj["notes"]
-                if not parsed_fields and isinstance(payload_obj.get("added_fields"), list):
-                    parsed_fields = [str(x) for x in payload_obj["added_fields"]]
-            else:
-                parsed_answers = coerce_str_dict(payload_obj, label="--assumptions-json")
-        req = HorizonActionReq(
-            action=action,  # type: ignore[arg-type]
-            answers=parsed_answers,
-            notes=parsed_notes,
-            added_fields=parsed_fields,
-            wave_id=wave,
-        )
-        return client.submit_horizon_steering(project, run, req, wait=wait)
-
-    run_cli_action(ctx, _run, plain_formatter=format_run_summary)
+    """Accept, steer, or revert horizon assumptions (or ratify directly without --run)."""
+    execute_vault_horizon(
+        ctx, project=project, run=run, action=action, assumptions_json=assumptions_json,
+        notes=notes, added_fields=added_fields, entity_names=entity_names,
+        brk_code=brk_code, wave=wave, wait=wait,
+    )
 
 
 @vault_app.command("status")
