@@ -38,6 +38,7 @@
 - [v2.1.0 Release Plan](v2.1.0-release-readiness-and-consolidation.md) (Approved) - ARCHITECTURE.md, tests/live/, workflow.yml.
 - [v2.1.0 Final Docs, Glossary & Blog Overhaul](v2.1.0-final-docs-glossary-and-blog-overhaul.md) (Approved, 2026-12-11, Eterna2) - Final 2.1.0 parity, Ontology Lifecycle Glossary (site + /guide), 4-part ontology series, screenshots & skills.
 - [CI/CD Hardening & Resilience](cicd-security-and-resilience.md) (Approved; 2026-12-11; Eterna2) - CI/CD workflows, GitHub rulesets, scripts, pack loader; Phase 0 alerts, SHA pinning, SARIF gate, sharded CI, PyPI-first CD.
+- [Vault Constraints & Scoring Components](vault-constraints-and-scoring-components.md) (Approved; 2026-12-15; Eterna2) - Layer-2 `constraints/` & `scoring/`, `simulate_patch_plan()`, dual-mode CLI/REST, `--profile analysis` MCP, upgraded `V8`, `runtime.sqlite`-cached `dv-preseal-brief`, Stage-3 tabs & PR 1–2 staging.
 
 ## 2. Active Domain Mathematics, Hardening Guardrails & Active ADRs
 

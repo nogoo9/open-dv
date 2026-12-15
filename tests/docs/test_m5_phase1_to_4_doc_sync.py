@@ -64,6 +64,7 @@ ALL_DESIGN_DOCS = (
     "docs/designs/v2.1.0-release-readiness-and-consolidation.md",
     "docs/designs/cicd-security-and-resilience.md",
     "docs/designs/v2.1.0-final-docs-glossary-and-blog-overhaul.md",
+    "docs/designs/vault-constraints-and-scoring-components.md",
 )
 
 HISTORICAL_AND_THEORY_DOCS = [
