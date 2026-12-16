@@ -80,6 +80,19 @@ export const BLOG_POSTS: readonly BlogPostEntry[] = [
 	...ONTOLOGY_DEEP_DIVE_POSTS,
 	...AGENTIC_DV2_MODELING_POSTS,
 	{
+		slug: "end-to-end-reasoning-across-stages",
+		title:
+			"How Multi-Stage Reasoning Builds a Robust Data Vault 2.0 Model: From Raw Sources to Wave Seal",
+		summary:
+			"End-to-end architectural walkthrough with an interactive 6-stage explorer showing why each reasoning strategy—empirical profiling, ontology grounding, L1 defaults, DuckDB CEGAR proofs, advisory CON-* scoring, and pure AST emitters—lives at its exact stage.",
+		publishedAt: "2026-12-16",
+		author: "Eterna2",
+		category: "Architecture",
+		source: { kind: "local" },
+		lifecycle: "evergreen",
+		ogImage: "/screenshots/stage-3-vault-proof.webp",
+	},
+	{
 		slug: "vault-lock-in-constraints-and-scoring",
 		title:
 			"Lock-In Constraints, 6-Pillar Model Scoring & Horizon V8: Evaluating Data Vault 2.0 Before Wave Seal",

@@ -5,7 +5,7 @@ Zero duckdb, sqlglot, or opendv.sources imports.
 
 from __future__ import annotations
 
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Literal
 
@@ -14,10 +14,14 @@ from opendv.models.project import EvolutionLockSpec
 from opendv.models.sources import ColumnProfile, SourceProfile, TableProfile
 from opendv.models.vault_ir import (
     ColumnTriageEntry,
+    DecimalType,
     DraftField,
+    DraftLinkSpec,
     DraftSatelliteSpec,
+    DraftSourceBinding,
     DraftVaultIR,
 )
+from opendv.models.vault_ir_certified import CertifiedVaultIR
 from opendv.verifier._sat_volatility import (
     _BYTES_PER_MB,
     _infer_lambda,
@@ -45,6 +49,8 @@ class L1CodemodOptions:
     multi_source_hub_strategy: Literal[
         "unified_canonical_when_same_arity", "companion_hub_with_sal"
     ] = "unified_canonical_when_same_arity"
+    auto_sal_esat: bool = True
+    widen_narrow_numerics: bool = False
     waived_ap007_entities: frozenset[str] = frozenset()
     waived_ap008_entities: frozenset[str] = frozenset()
 
@@ -371,8 +377,118 @@ def apply_alg_a1_satellite_split(
     return draft.model_copy(update={"satellites": out_sats, "column_triage": updated_triage})
 
 
+def widen_unlocked_narrow_numerics(
+    draft: DraftVaultIR,
+    locks: EvolutionLockSpec | None = None,
+    prior_ir: CertifiedVaultIR | None = None,
+    *,
+    options: L1CodemodOptions | None = None,
+) -> DraftVaultIR:
+    """Widen INT32 and Decimal(<18) on unlocked, non-CDK Satellite attributes."""
+    opts = options or L1CodemodOptions()
+    if not opts.widen_narrow_numerics:
+        return draft
+    locked_sats: set[str] = set()
+    if locks is not None:
+        locked_sats.update(locks.locked_sat_specs.keys())
+        locked_sats.update(locks.locked_sat_hash_diffs.keys())
+    if prior_ir is not None:
+        locked_sats.update(s.sat_name for s in prior_ir.satellites)
+
+    changed_any = False
+    out_sats: list[DraftSatelliteSpec] = []
+    for sat in draft.satellites:
+        if sat.sat_name in locked_sats or sat.sat_kind == "AI_PROVENANCE_SATELLITE":
+            out_sats.append(sat)
+            continue
+        cdk_set = set(sat.child_dependent_keys)
+        new_attrs: list[DraftField] = []
+        sat_changed = False
+        for attr in sat.attributes:
+            if attr.name in cdk_set:
+                new_attrs.append(attr)
+                continue
+            if attr.logical_type == "INT32":
+                new_attrs.append(attr.model_copy(update={"logical_type": "INT64"}))
+                sat_changed = True
+            elif isinstance(attr.logical_type, DecimalType) and attr.logical_type.precision < 18:
+                new_attrs.append(
+                    attr.model_copy(
+                        update={
+                            "logical_type": DecimalType(
+                                precision=18, scale=attr.logical_type.scale
+                            )
+                        }
+                    )
+                )
+                sat_changed = True
+            else:
+                new_attrs.append(attr)
+        if sat_changed:
+            changed_any = True
+            out_sats.append(sat.model_copy(update={"attributes": new_attrs}))
+        else:
+            out_sats.append(sat)
+    return draft.model_copy(update={"satellites": out_sats}) if changed_any else draft
+
+
+def build_sal_esat_specs(
+    lnk: DraftLinkSpec,
+    tbl_idx: Mapping[str, TableProfile],
+    used_names: set[str],
+    detect_applied_dts: Callable[[TableProfile | None, set[str]], str | None],
+) -> list[DraftSatelliteSpec]:
+    """Build Z3 provenance/effectivity ESAT specs for each source binding of a SAL link."""
+    src_cnts: dict[str, int] = {}
+    for sb in lnk.source_bindings:
+        src_cnts[sb.source_id] = src_cnts.get(sb.source_id, 0) + 1
+    driving_fk = lnk.participants[0].fk_col_name
+    p_cols_all = {c for p in lnk.participants for c in (p.source_col_names or [p.fk_col_name])}
+    out: list[DraftSatelliteSpec] = []
+    for sb in lnk.source_bindings:
+        t_slug = sb.table_id.split(":", 1)[-1].split(".")[-1]
+        if len(lnk.source_bindings) == 1:
+            base = f"esat_{lnk.link_name}"
+        elif sb.source_id:
+            base = (
+                f"esat_{lnk.link_name}_{sb.source_id}_{t_slug}"
+                if src_cnts.get(sb.source_id, 0) > 1
+                else f"esat_{lnk.link_name}_{sb.source_id}"
+            )
+        else:
+            base = f"esat_{lnk.link_name}_{t_slug}"
+        sat_name, idx = base, 2
+        while sat_name in used_names:
+            sat_name, idx = f"{base}_{idx}", idx + 1
+        used_names.add(sat_name)
+        p_cols = {sb.col_mappings.get(c, c) for c in p_cols_all} | p_cols_all
+        app_col = detect_applied_dts(tbl_idx.get(sb.table_id), p_cols)
+        out.append(
+            DraftSatelliteSpec(
+                sat_name=sat_name,
+                sat_kind="ESAT",
+                parent_name=lnk.link_name,
+                source_bindings=[
+                    DraftSourceBinding(
+                        source_id=sb.source_id,
+                        table_id=sb.table_id,
+                        col_mappings={app_col: app_col} if app_col else {},
+                    )
+                ],
+                is_bitemporal=app_col is not None,
+                applied_dts_col=app_col,
+                load_mode="APPEND_WITH_EFFECTIVITY",
+                driving_keys=[driving_fk],
+                attributes=[],
+            )
+        )
+    return out
+
+
 __all__ = [
     "L1CodemodOptions",
     "apply_alg_a1_satellite_split",
     "build_profile_indexes",
+    "build_sal_esat_specs",
+    "widen_unlocked_narrow_numerics",
 ]

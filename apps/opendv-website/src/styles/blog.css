@@ -436,3 +436,182 @@
 	font-weight: 600;
 	color: var(--ink);
 }
+
+/* Interactive E2E Multi-Stage Reasoning Explorer */
+.stage-explorer {
+	margin: 0 0 2.5rem;
+	padding: 1.35rem;
+	border-radius: var(--radius-lg);
+	background: var(--surface-soft);
+	border: 1px solid var(--border-strong);
+}
+
+.stage-explorer-head {
+	margin-block-end: 1rem;
+}
+
+.stage-explorer-title {
+	margin: 0 0 0.35rem;
+	font-size: 1.25rem;
+	line-height: 1.3;
+	color: var(--ink);
+}
+
+.stage-explorer-sub {
+	margin: 0;
+	font-size: 0.94rem;
+	color: var(--ink-muted);
+}
+
+.stage-panel-card {
+	background: var(--bg-canvas);
+	display: grid;
+	gap: 0.9rem;
+}
+
+.stage-panel-top {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: 0.5rem;
+}
+
+.stage-panel-heading {
+	margin: 0;
+	font-size: 1.08rem;
+	color: var(--ink);
+}
+
+.stage-mode-pill {
+	display: inline-block;
+	padding: 0.2rem 0.65rem;
+	border-radius: 999px;
+	font-family: var(--font-mono);
+	font-size: 0.74rem;
+	font-weight: 700;
+}
+
+.stage-mode-pill--empirical {
+	background: var(--sal-fill);
+	color: var(--sal-ink);
+	border: 1px solid var(--sal-stroke);
+}
+
+.stage-mode-pill--llm {
+	background: var(--gold-fill);
+	color: var(--primary-ink);
+	border: 1px solid var(--primary);
+}
+
+.stage-mode-pill--symbolic {
+	background: #eef1f4;
+	color: #1f2937;
+	border: 1px solid #9aa5b1;
+}
+
+.stage-mode-pill--advisory {
+	background: #fdf5e6;
+	color: var(--sat-ink);
+	border: 1px solid var(--sat-stroke);
+}
+
+.stage-rule-row {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.4rem;
+}
+
+.stage-rule-chip {
+	padding: 0.18rem 0.55rem;
+	border-radius: 6px;
+	background: var(--surface-soft);
+	border: 1px solid var(--border);
+	font-family: var(--font-mono);
+	font-size: 0.75rem;
+	color: var(--body-strong);
+}
+
+.stage-panel-summary {
+	margin: 0;
+	font-size: 0.95rem;
+	line-height: 1.6;
+	color: var(--body);
+}
+
+.stage-why-grid {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: 0.75rem;
+}
+
+@media (min-width: 46rem) {
+	.stage-why-grid {
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+	}
+}
+
+.stage-why-card {
+	padding: 0.85rem 1rem;
+	border-radius: var(--radius);
+	background: var(--surface-soft);
+	border: 1px solid var(--border-soft);
+	border-inline-start: 3px solid var(--sal-ink);
+}
+
+.stage-why-card--warn {
+	border-inline-start-color: var(--primary-ink);
+}
+
+.stage-why-card h4 {
+	margin: 0 0 0.35rem;
+	font-size: 0.84rem;
+	text-transform: uppercase;
+	letter-spacing: 0.04em;
+	color: var(--ink);
+}
+
+.stage-why-card p {
+	margin: 0;
+	font-size: 0.88rem;
+	line-height: 1.55;
+	color: var(--body);
+}
+
+.stage-trace-wrap {
+	overflow-x: auto;
+	border: 1px solid var(--border);
+	border-radius: var(--radius);
+}
+
+.stage-trace-table {
+	width: 100%;
+	border-collapse: collapse;
+	font-size: 0.85rem;
+	text-align: left;
+}
+
+.stage-trace-table th,
+.stage-trace-table td {
+	padding: 0.55rem 0.75rem;
+	border-block-end: 1px solid var(--border-soft);
+	vertical-align: top;
+}
+
+.stage-trace-table th {
+	background: var(--surface-soft);
+	font-size: 0.78rem;
+	text-transform: uppercase;
+	letter-spacing: 0.04em;
+	color: var(--ink-muted);
+}
+
+.stage-trace-table tr:last-child td {
+	border-block-end: 0;
+}
+
+.stage-source-line {
+	margin: 0;
+	font-size: 0.8rem;
+	color: var(--ink-muted);
+}

@@ -2744,3 +2744,350 @@ def test_merge_draft_shards_preserves_composite_bk_order_sat_priority_and_valida
     )
     assert validate_frozen_shared_hub_keys(merged_ab, shard_reordered, prov_map) == ["hub_order"]
 
+
+def test_con_lnk_004_auto_sal_esat_and_opt_out() -> None:
+    """L1 auto-attaches Z3 esat_sal_* on SAME_AS links by default unless already covered or disabled."""
+    from opendv.constraints import analyze_constraints
+
+    xref_tid = "mdm:customer_xref"
+    prof = SourceProfile(
+        source_id="mdm",
+        schema_fingerprint="sal_esat_fp",
+        table_count=1,
+        tables=[
+            TableProfile(
+                table_id=xref_tid,
+                table_name="customer_xref",
+                row_count_est=3,
+                columns=[
+                    ColumnProfile(
+                        col_name="crm_id",
+                        sql_type="VARCHAR",
+                        nullable=False,
+                        is_pk=True,
+                        null_ratio=0.0,
+                        distinct_count_est=3,
+                        sample_values=["C1", "C2", "C3"],
+                    ),
+                    ColumnProfile(
+                        col_name="erp_id",
+                        sql_type="VARCHAR",
+                        nullable=False,
+                        is_pk=False,
+                        null_ratio=0.0,
+                        distinct_count_est=3,
+                        sample_values=["E1", "E2", "E3"],
+                    ),
+                    ColumnProfile(
+                        col_name="updated_at",
+                        sql_type="TIMESTAMP",
+                        nullable=False,
+                        is_pk=False,
+                        null_ratio=0.0,
+                        distinct_count_est=2,
+                        sample_values=["2026-01-01T00:00:00Z", "2026-01-02T00:00:00Z"],
+                    ),
+                ],
+            )
+        ],
+    )
+    sal_draft = DraftVaultIR(
+        project_id="p_sal_esat",
+        ontology_version="1.0.0",
+        wave_number=1,
+        hubs=[
+            DraftHubSpec(
+                hub_name="hub_crm_cust",
+                key_tier="TIER_2_ENTERPRISE_SOR",
+                business_keys=[
+                    BusinessKeyPart(
+                        table_id=xref_tid,
+                        col_name="crm_id",
+                        source_id="mdm",
+                        key_tier="TIER_2_ENTERPRISE_SOR",
+                        bkcc_value="CRM",
+                    )
+                ],
+                source_bindings=[
+                    DraftSourceBinding(
+                        source_id="mdm",
+                        table_id=xref_tid,
+                        col_mappings={"crm_id": "crm_id"},
+                    )
+                ],
+            ),
+            DraftHubSpec(
+                hub_name="hub_erp_cust",
+                key_tier="TIER_2_ENTERPRISE_SOR",
+                business_keys=[
+                    BusinessKeyPart(
+                        table_id=xref_tid,
+                        col_name="erp_id",
+                        source_id="mdm",
+                        key_tier="TIER_2_ENTERPRISE_SOR",
+                        bkcc_value="ERP",
+                    )
+                ],
+                source_bindings=[
+                    DraftSourceBinding(
+                        source_id="mdm",
+                        table_id=xref_tid,
+                        col_mappings={"erp_id": "erp_id"},
+                    )
+                ],
+            ),
+        ],
+        links=[
+            DraftLinkSpec(
+                link_name="sal_cust",
+                link_kind="SAME_AS",
+                participants=[
+                    LinkParticipantSpec(
+                        hub_name="hub_crm_cust",
+                        role_name="MASTER",
+                        fk_col_name="hk_crm_cust",
+                        source_col_names=["crm_id"],
+                    ),
+                    LinkParticipantSpec(
+                        hub_name="hub_erp_cust",
+                        role_name="DUPLICATE",
+                        fk_col_name="hk_erp_cust",
+                        source_col_names=["erp_id"],
+                    ),
+                ],
+                source_bindings=[
+                    DraftSourceBinding(
+                        source_id="mdm",
+                        table_id=xref_tid,
+                        col_mappings={"crm_id": "crm_id", "erp_id": "erp_id"},
+                    )
+                ],
+            )
+        ],
+        column_triage=_triage_all([prof]),
+    )
+
+    # 1. Default run_l1_codemods attaches Zone-3 esat_sal_cust & eliminates CON-LNK-004
+    _, cert_default, _ = run_l1_codemods(sal_draft, profiles=[prof])
+    esat_sal = next((s for s in cert_default.satellites if s.parent_name == "sal_cust"), None)
+    assert esat_sal is not None
+    assert esat_sal.sat_name == "esat_sal_cust"
+    assert esat_sal.sat_kind == "ESAT"
+    assert esat_sal.zone_id == "Z3"
+    assert esat_sal.driving_keys == ["hk_crm_cust"]
+    assert esat_sal.applied_dts_col == "updated_at"
+    assert [f for f in analyze_constraints(cert_default, profiles=[prof]).findings if f.rule_id == "CON-LNK-004"] == []
+
+    # Passes V1-V6 DuckDB prover cleanly (with companion_hub_with_sal prefs matching SAL fixture)
+    from opendv.models.modeling_preferences import ModelingPreferences
+
+    rep = run_v1_to_v6_gates(
+        cert_default,
+        VerifierContext(
+            profiles=[prof],
+            modeling_preferences=ModelingPreferences(multi_source_hub_strategy="companion_hub_with_sal"),
+        ),
+        prover=DuckDbProverAdapter(),
+    )
+    assert rep.v1_v6_diagnostics == []
+    assert rep.v6b_fail_count == 0
+    assert rep.passed is True
+
+    # 2. Explicit opt-out or esat_mode="off" skips auto attachment
+    _, cert_off, _ = run_l1_codemods(
+        sal_draft,
+        profiles=[prof],
+        options=L1CodemodOptions(auto_sal_esat=False),
+    )
+    assert [s for s in cert_off.satellites if s.parent_name == "sal_cust"] == []
+
+    _, cert_mode_off, _ = run_l1_codemods(
+        sal_draft,
+        profiles=[prof],
+        options=L1CodemodOptions(esat_mode="off"),
+    )
+    assert [s for s in cert_mode_off.satellites if s.parent_name == "sal_cust"] == []
+
+    # 3. Pre-existing companion Satellite on sal_cust prevents duplicate esat_sal_cust
+    covered_draft = sal_draft.model_copy(
+        update={
+            "satellites": [
+                DraftSatelliteSpec(
+                    sat_name="sat_sal_cust_meta",
+                    sat_kind="STANDARD",
+                    parent_name="sal_cust",
+                    source_bindings=[
+                        DraftSourceBinding(
+                            source_id="mdm",
+                            table_id=xref_tid,
+                            col_mappings={"updated_at": "updated_at"},
+                        )
+                    ],
+                    attributes=[
+                        DraftField(
+                            name="updated_at",
+                            logical_type="TIMESTAMP_UTC_US",
+                            nullable=False,
+                            is_pii=False,
+                        )
+                    ],
+                )
+            ]
+        }
+    )
+    _, cert_covered, _ = run_l1_codemods(covered_draft, profiles=[prof])
+    assert [s.sat_name for s in cert_covered.satellites if s.parent_name == "sal_cust"] == [
+        "sat_sal_cust_meta"
+    ]
+
+
+def test_con_typ_001_opt_in_numeric_widening_preserves_locks_cdks_and_ai_prov() -> None:
+    """Default preserves explicit INT32/DEC(<18); opt-in widens unlocked non-CDK, non-AI_PROV numerics."""
+    from opendv.constraints import analyze_constraints
+
+    tbl_id = "erp:orders"
+    prof = SourceProfile(
+        source_id="erp",
+        schema_fingerprint="typ_widen_fp",
+        table_count=1,
+        tables=[
+            TableProfile(
+                table_id=tbl_id,
+                table_name="orders",
+                row_count_est=5,
+                columns=[
+                    ColumnProfile(col_name="order_id", sql_type="VARCHAR", nullable=False, is_pk=True, null_ratio=0.0, distinct_count_est=5),
+                    ColumnProfile(col_name="qty", sql_type="INTEGER", nullable=True, is_pk=False, null_ratio=0.0, distinct_count_est=4),
+                    ColumnProfile(col_name="amt", sql_type="DECIMAL(10,2)", nullable=True, is_pk=False, null_ratio=0.0, distinct_count_est=5),
+                    ColumnProfile(col_name="line_no", sql_type="INTEGER", nullable=False, is_pk=False, null_ratio=0.0, distinct_count_est=3),
+                    ColumnProfile(col_name="line_qty", sql_type="INTEGER", nullable=True, is_pk=False, null_ratio=0.0, distinct_count_est=4),
+                ],
+            )
+        ],
+    )
+    draft = DraftVaultIR(
+        project_id="p_typ_widen",
+        ontology_version="1.0.0",
+        wave_number=1,
+        hubs=[
+            DraftHubSpec(
+                hub_name="hub_order",
+                key_tier="TIER_2_ENTERPRISE_SOR",
+                business_keys=[
+                    BusinessKeyPart(
+                        table_id=tbl_id,
+                        col_name="order_id",
+                        source_id="erp",
+                        key_tier="TIER_2_ENTERPRISE_SOR",
+                        bkcc_value="ERP",
+                    )
+                ],
+                source_bindings=[
+                    DraftSourceBinding(source_id="erp", table_id=tbl_id, col_mappings={"order_id": "order_id"})
+                ],
+            )
+        ],
+        satellites=[
+            DraftSatelliteSpec(
+                sat_name="sat_order",
+                sat_kind="STANDARD",
+                parent_name="hub_order",
+                source_bindings=[
+                    DraftSourceBinding(source_id="erp", table_id=tbl_id, col_mappings={"qty": "qty", "amt": "amt"})
+                ],
+                attributes=[
+                    DraftField(name="qty", logical_type="INT32", nullable=True, is_pii=False),
+                    DraftField(name="amt", logical_type=DecimalType(precision=10, scale=2), nullable=True, is_pii=False),
+                ],
+            ),
+            DraftSatelliteSpec(
+                sat_name="mas_order_lines",
+                sat_kind="MAS",
+                parent_name="hub_order",
+                child_dependent_keys=["line_no"],
+                source_bindings=[
+                    DraftSourceBinding(source_id="erp", table_id=tbl_id, col_mappings={"line_no": "line_no", "line_qty": "line_qty"})
+                ],
+                attributes=[
+                    DraftField(name="line_no", logical_type="INT32", nullable=False, is_pii=False),
+                    DraftField(name="line_qty", logical_type="INT32", nullable=True, is_pii=False),
+                ],
+            ),
+            DraftSatelliteSpec(
+                sat_name="sat_order_prov",
+                sat_kind="AI_PROVENANCE_SATELLITE",
+                parent_name="hub_order",
+                source_bindings=[
+                    DraftSourceBinding(source_id="erp", table_id=tbl_id, col_mappings={"order_id": "order_id"})
+                ],
+                attributes=[
+                    DraftField(name="confidence_score", logical_type=DecimalType(precision=5, scale=4), nullable=False, is_pii=False),
+                ],
+            ),
+        ],
+        column_triage=_triage_all([prof]),
+    )
+
+    # 1. Default leaves explicit INT32 / DECIMAL(10,2) intact
+    _, cert_default, _ = run_l1_codemods(draft, profiles=[prof])
+    sat_def = {a.name: a.logical_type for a in next(s for s in cert_default.satellites if s.sat_name == "sat_order").attributes}
+    assert sat_def["qty"] == "INT32"
+    assert sat_def["amt"] == DecimalType(precision=10, scale=2)
+
+    # 2. Opt-in widen_narrow_numerics=True widens unlocked non-CDK, non-AI_PROV attributes
+    _, cert_widen, _ = run_l1_codemods(
+        draft,
+        profiles=[prof],
+        options=L1CodemodOptions(widen_narrow_numerics=True),
+    )
+    sat_wide = {a.name: a.logical_type for a in next(s for s in cert_widen.satellites if s.sat_name == "sat_order").attributes}
+    assert sat_wide["qty"] == "INT64"
+    assert sat_wide["amt"] == DecimalType(precision=18, scale=2)
+
+    mas_wide = {a.name: a.logical_type for a in next(s for s in cert_widen.satellites if s.sat_name == "mas_order_lines").attributes}
+    assert mas_wide["line_no"] == "INT32"  # CDK preserved
+    assert mas_wide["line_qty"] == "INT64"  # non-CDK widened
+
+    prov_wide = {a.name: a.logical_type for a in next(s for s in cert_widen.satellites if s.sat_name == "sat_order_prov").attributes}
+    assert prov_wide["confidence_score"] == DecimalType(precision=5, scale=4)  # AI_PROVENANCE_SATELLITE preserved
+
+    con_typ_attrs = [
+        f.attribute_name
+        for f in analyze_constraints(cert_widen, profiles=[prof]).findings
+        if f.rule_id == "CON-TYP-001"
+    ]
+    assert sorted(con_typ_attrs) == ["confidence_score", "line_no"]
+
+    # 3. Locked Satellites remain untouched even with widen_narrow_numerics=True
+    locks = build_evolution_lock_from_certified(cert_default)
+    _, cert_locked, _ = run_l1_codemods(
+        draft.model_copy(update={"wave_number": 2}),
+        profiles=[prof],
+        locks=locks,
+        prior_ir=cert_default,
+        options=L1CodemodOptions(widen_narrow_numerics=True),
+    )
+    sat_locked = {a.name: a.logical_type for a in next(s for s in cert_locked.satellites if s.sat_name == "sat_order").attributes}
+    assert sat_locked["qty"] == "INT32"
+    assert sat_locked["amt"] == DecimalType(precision=10, scale=2)
+    assert verify_v5_evolution(cert_locked, locks=locks, prior_ir=cert_default) == []
+
+
+def test_con_hub_002_skill_prompts_and_guide_budget() -> None:
+    """Stage-2/3 agent skills carry CON-HUB-002/LNK-004/TYP-001 guidance under token cap."""
+    from opendv.modeling.prompts import MAX_MODELING_GUIDE_TOKENS, resolve_modeling_guide
+    from opendv.modeling.token_utils import count_tokens
+
+    packs_dir = REPO_ROOT / "src" / "opendv" / "agents" / "packs"
+    first_mate = (packs_dir / "ontology-first-mate" / "SKILL.md").read_text(encoding="utf-8")
+    scout = (packs_dir / "table-cluster-scout" / "SKILL.md").read_text(encoding="utf-8")
+    ship_vault = (packs_dir / "ship-vault" / "SKILL.md").read_text(encoding="utf-8")
+    assert "CON-HUB-002" in first_mate
+    assert "CON-HUB-002" in scout
+    assert "CON-LNK-004" in ship_vault and "CON-TYP-001" in ship_vault
+
+    guide_txt, _ = resolve_modeling_guide()
+    assert "CON-LNK-004" in guide_txt and "CON-TYP-001" in guide_txt
+    assert count_tokens(guide_txt) <= MAX_MODELING_GUIDE_TOKENS
+
+

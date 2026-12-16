@@ -17,7 +17,11 @@ from opendv.models.sources import SourceProfile
 from opendv.models.vault_ir import DraftVaultIR, PredicateNode
 from opendv.models.vault_ir_certified import CertifiedVaultIR, RefTableSpec
 from opendv.models.wire_dtos_vault import BucketAOperatorCall
-from opendv.verifier._l1_alg_a1 import L1CodemodOptions, apply_alg_a1_satellite_split
+from opendv.verifier._l1_alg_a1 import (
+    L1CodemodOptions,
+    apply_alg_a1_satellite_split,
+    widen_unlocked_narrow_numerics,
+)
 from opendv.verifier._l1_bucket_a import apply_bucket_a_operators
 from opendv.verifier._l1_drift_and_bucket_a import apply_alg_a9a_schema_drift
 from opendv.verifier._l1_promote import promote_draft_to_certified
@@ -157,6 +161,12 @@ def run_l1_codemods(
             cdc_volatility_by_table=cdc_volatility_by_table,
             entity_count_overrides=entity_count_overrides,
             protected_sat_names=protected_split_sats,
+        )
+        working = widen_unlocked_narrow_numerics(
+            working,
+            locks,
+            prior_ir=prior_ir,
+            options=opts,
         )
 
         if _draft_digest(working) == before_sha:

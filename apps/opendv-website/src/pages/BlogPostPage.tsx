@@ -1,6 +1,7 @@
 import type React from "react";
 import { BlogMarkdownView } from "../components/BlogMarkdownView";
 import { DocumentShell } from "../components/Layout";
+import { StageReasoningExplorer } from "../components/StageReasoningExplorer";
 import { SITE_META, SITE_ROUTES } from "../data/site-data";
 import { withBase } from "../lib/base-path";
 import type { CompiledBlogPost } from "../lib/blog-loader";
@@ -179,6 +180,10 @@ export function BlogPostPage({
 										Open-DV {snapshotLabel}
 									</a>
 								</aside>
+							) : null}
+
+							{entry.slug === "end-to-end-reasoning-across-stages" ? (
+								<StageReasoningExplorer />
 							) : null}
 
 							<article className="guide-content">
