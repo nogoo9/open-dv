@@ -105,12 +105,12 @@ export const PRIMARY_NAV_LINKS: readonly NavLinkSpec[] = [
 
 export const WHATS_NEW_CARDS: readonly WhatsNewCard[] = [
 	{
-		id: "whats-new-v2-2-0",
-		badge: "v2.2.0 Release",
-		title: "What's New in v2.2.0",
+		id: "whats-new-v2-3-0",
+		badge: "v2.3.0 Release",
+		title: "What's New in v2.3.0",
 		summary:
-			"6 DomainPacks (29 validators), 5 JCS packs, FastRFD/AIND/query-log discovery, Split Conformal calibration, CQ2Onto->CQ2SQL, Gate V1b, M-MAD critics, and BusinessRuleSatSpec.",
-		href: "/blog/v2-2-0-release/",
+			"Lock-In Constraints (CON-* & EVO-01..08), 6-Pillar Model Quality Score with PatchSimulator, Horizon V8 & Pre-Seal Brief, and L1 esat_sal_* crosswalk defaults.",
+		href: "/blog/v2-3-0-release/",
 		ctaLabel: "Read Changelog →",
 	},
 	{
