@@ -1834,4 +1834,82 @@ describe("Phase 2D Pre-Seal Brief & Horizon Ratification", () => {
 			container.remove();
 		}
 	});
+
+	test("VaultScoreTab renders expandable score guide and hover/expandable explainers for all 6 pillars", async () => {
+		const report = mkScoreReport({ overall_score: 86.5, grade: "B" });
+		const resp: VaultScoreResp = {
+			freshness: mkFreshness(),
+			page: { total: 2, limit: 50, offset: 0, has_more: false },
+			report,
+			entity_items: report.entity_scores,
+		};
+
+		globalThis.fetch = ((input: RequestInfo | URL) => {
+			const url = String(input);
+			if (url.includes("/vault/score")) {
+				return Promise.resolve(
+					new Response(JSON.stringify(resp), { status: 200 }),
+				);
+			}
+			return Promise.resolve(new Response("{}", { status: 404 }));
+		}) as unknown as typeof fetch;
+
+		const container = document.createElement("div");
+		document.body.appendChild(container);
+		const root = createRoot(container);
+
+		try {
+			flushSync(() =>
+				root.render(createElement(VaultScoreTab, { projectId: "p-explain" })),
+			);
+			await flushUntil(() =>
+				(container.textContent ?? "").includes("6-Pillar Breakdown"),
+			);
+
+			const scoreGuideSummary = Array.from(
+				container.querySelectorAll("summary"),
+			).find((el) =>
+				el.textContent?.includes("How is Model Quality Score calculated"),
+			);
+			expect(scoreGuideSummary).toBeTruthy();
+			const scoreGuideText =
+				scoreGuideSummary?.parentElement?.textContent ?? "";
+			expect(scoreGuideText).toContain("Blocker -25");
+			expect(scoreGuideText).toContain("High -15");
+			expect(scoreGuideText).toContain("Medium -8");
+			expect(scoreGuideText).toContain("Low -3");
+			expect(scoreGuideText).toContain("caps the overall score at 74");
+			expect(scoreGuideText).toContain("PROVISIONAL");
+			expect(scoreGuideText).toContain("INCOMPLETE");
+
+			const expectedPillarHints = [
+				"Explain Structural Purity (25%)",
+				"Explain Evolution (25%)",
+				"Explain Auditability (15%)",
+				"Explain Volatility & Privacy (15%)",
+				"Explain Temporal & Query (10%)",
+				"Explain Verification (10%)",
+			];
+			for (const label of expectedPillarHints) {
+				expect(
+					container.querySelector(`button[aria-label="${label}"]`),
+				).toBeTruthy();
+			}
+
+			const pillarSummaries = Array.from(
+				container.querySelectorAll("summary"),
+			).filter((el) =>
+				el.textContent?.includes("Why this matters & how it's scored"),
+			);
+			expect(pillarSummaries).toHaveLength(6);
+			for (const summary of pillarSummaries) {
+				const detailsText = summary.parentElement?.textContent ?? "";
+				expect(detailsText).toContain("Why it matters:");
+				expect(detailsText).toContain("How it's scored:");
+			}
+		} finally {
+			flushSync(() => root.unmount());
+			container.remove();
+		}
+	});
 });

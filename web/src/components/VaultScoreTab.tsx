@@ -12,6 +12,11 @@ import { useProjectStore } from "../store/projectStore";
 import { TermHint } from "./TermHint";
 import { VaultPreSealBriefPanel } from "./VaultPreSealBriefPanel";
 import {
+	PILLAR_TERM_KEYS,
+	VaultPillarExplainer,
+	VaultScoreHowItWorks,
+} from "./VaultScoreGuide";
+import {
 	ENTITY_PILLARS,
 	entityModelHref,
 	fmtScore,
@@ -275,6 +280,7 @@ export function VaultScoreTab({
 						))}
 					</div>
 				)}
+				<VaultScoreHowItWorks />
 			</section>
 
 			<VaultPreSealBriefPanel
@@ -298,8 +304,9 @@ export function VaultScoreTab({
 									}
 								>
 									<div className="row-between">
-										<strong className="text-sm">
+										<strong className="text-sm term-label">
 											{PILLAR_LABELS[p.pillar] ?? p.pillar}
+											<TermHint term={PILLAR_TERM_KEYS[p.pillar]} />
 										</strong>
 										<span className="pill mono">
 											{Math.round(p.weight * 100)}% wt
@@ -334,6 +341,7 @@ export function VaultScoreTab({
 											<span className="text-sm">Vault-wide gate</span>
 										)}
 									</div>
+									<VaultPillarExplainer pillar={p.pillar} />
 								</div>
 							);
 						})}

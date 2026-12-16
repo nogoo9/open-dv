@@ -101,8 +101,32 @@ export const TERM_GLOSSARY = {
 		hint: "Strict structural or architectural constraints that prevent breaking schema drifts or invalid relationships across vault waves.",
 	},
 	model_score: {
-		title: "Model Score",
-		hint: "Quantitative quality and readiness rating measuring model completeness, constraint coverage, and verification health across Z0–Z4 layers.",
+		title: "Model Quality Score",
+		hint: "A 0–100 advisory health rating (Grades A–F) combining six weighted Data Vault pillars. Higher scores mean fewer structural risks, safer future changes, and stronger automated proofs. Any unwaived Blocker caps the score at 74.",
+	},
+	pillar_structural_purity: {
+		title: "Structural Purity (25%)",
+		hint: "Measures how cleanly core business IDs (Hubs), relationships (Links), and descriptions (Satellites) stay separated so tables are easy to join and never need expensive rewrites.",
+	},
+	pillar_evolution: {
+		title: "Evolution (25%)",
+		hint: "Measures how safely the warehouse absorbs new data sources and changing business rules without breaking existing tables—driven by durable business keys and non-breaking extensions.",
+	},
+	pillar_auditability: {
+		title: "Auditability (15%)",
+		hint: "Measures whether full history, source lineage, and load timestamps are preserved across Satellites and Reference tables for compliance, debugging, and reproducing past reports.",
+	},
+	pillar_volatility_privacy: {
+		title: "Volatility & Privacy (15%)",
+		hint: "Measures whether fast-changing attributes and sensitive personal data (PII) sit in dedicated Satellites so updates stay fast and privacy masking or deletion stays simple.",
+	},
+	pillar_temporal_query: {
+		title: "Temporal & Query (10%)",
+		hint: 'Measures how well the model supports accurate point-in-time ("as-of") reporting and fast BI queries without slow multi-table join fan-outs.',
+	},
+	pillar_verification: {
+		title: "Verification (10%)",
+		hint: "Vault-wide automated proof score combining symbolic design checks (70%), DuckDB sample-row SQL proofs (20%), and Horizon V8 future-change review (10%).",
 	},
 	evo_guarantees: {
 		title: "Safe Evolution Guarantees (EVO-01..08)",
