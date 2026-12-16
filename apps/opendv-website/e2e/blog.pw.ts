@@ -7,6 +7,7 @@ const BLOG_SLUGS = [
 	"agentic-modeling-symbolic-firewall",
 	"agentic-modeling-critics-and-evolution",
 	"dv2-agent-reference-guide",
+	"end-to-end-reasoning-across-stages",
 	"vault-lock-in-constraints-and-scoring",
 	"data-vault-2-introduction",
 	"data-vault-modeling-antipatterns",
@@ -202,6 +203,38 @@ test.describe("Open-DV engineering blog E2E", () => {
 		await page.keyboard.press("Escape");
 		await expect(dlg).toBeHidden();
 		await expect(page.locator("[data-mermaid-figure]")).toHaveCount(7);
+		health.assertClean();
+	});
+
+	test("end-to-end-reasoning-across-stages explorer switches all 6 tabs cleanly", async ({
+		page,
+	}) => {
+		const health = trackHealth(page);
+		await page.setViewportSize({ width: 1280, height: 900 });
+		await page.goto("/open-dv/blog/end-to-end-reasoning-across-stages/");
+
+		const explorer = page.locator("#stage-reasoning-explorer");
+		await expect(explorer).toBeVisible();
+		await expect(explorer.locator('[role="tab"]')).toHaveCount(6);
+		await expect(
+			explorer.locator('#stage-tab-profile[aria-selected="true"]'),
+		).toBeVisible();
+
+		await explorer.locator("#stage-tab-synthesis").click();
+		await expect(explorer.locator("#stage-tab-synthesis")).toHaveAttribute(
+			"aria-selected",
+			"true",
+		);
+		await expect(explorer.locator("#stage-panel-synthesis")).toBeVisible();
+		await expect(explorer.locator("#stage-panel-synthesis")).toContainText(
+			"esat_sal_customer",
+		);
+
+		await explorer.locator("#stage-tab-advisory").click();
+		await expect(explorer.locator("#stage-panel-advisory")).toBeVisible();
+		await expect(explorer.locator("#stage-panel-advisory")).toContainText(
+			"CON-LNK-003",
+		);
 		health.assertClean();
 	});
 

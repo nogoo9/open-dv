@@ -1,0 +1,177 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="760" viewBox="0 0 1200 760" role="img" aria-labelledby="ms-pipe-title ms-pipe-desc">
+  <title id="ms-pipe-title">Open-DV Multi-Stage Reasoning Pipeline Across Stages 1 to 4</title>
+  <desc id="ms-pipe-desc">Six-stage architecture diagram showing how Empirical Profiling, Neuro-Symbolic Ontology Grounding, L0/L1 Synthesis, V1 to V6b CEGAR DuckDB Verification, V7/V8 Critics and Lock-In Scoring, and Stage 4 Pure AST Emitters combine to build an audit-proof Data Vault 2.0 schema.</desc>
+  <defs>
+    <marker id="arr-teal" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#145349" />
+    </marker>
+    <marker id="arr-terra" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#8f442d" />
+    </marker>
+    <marker id="arr-slate" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#2c3e50" />
+    </marker>
+    <marker id="arr-amber" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#8a5a00" />
+    </marker>
+  </defs>
+
+  <!-- Canvas -->
+  <rect x="0" y="0" width="1200" height="760" rx="16" fill="#faf9f5" stroke="#e6dfd8" stroke-width="1.5" />
+
+  <!-- Title Bar -->
+  <rect x="24" y="20" width="142" height="24" rx="12" fill="#145349" />
+  <text x="95" y="36" text-anchor="middle" fill="#faf9f5" font-family="'JetBrains Mono', monospace" font-size="11" font-weight="700">E2E ARCHITECTURE</text>
+  <text x="180" y="38" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="19" font-weight="700">Six-Layer Multi-Stage Reasoning Across Open-DV</text>
+  <text x="24" y="60" fill="#57554f" font-family="'DM Sans', system-ui, sans-serif" font-size="12.5">Each concern sits at the earliest stage that holds the required evidence without prematurely over-locking valid business designs.</text>
+
+  <!-- Legend Bar -->
+  <rect x="24" y="74" width="1152" height="36" rx="8" fill="#f4f1ea" stroke="#e2dbd1" stroke-width="1" />
+  <rect x="38" y="83" width="18" height="18" rx="4" fill="#e8f4f2" stroke="#145349" stroke-width="1.2" />
+  <text x="64" y="96" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="11.5" font-weight="600">Deterministic / Empirical</text>
+  <rect x="255" y="83" width="18" height="18" rx="4" fill="#fbf2ee" stroke="#8f442d" stroke-width="1.2" />
+  <text x="281" y="96" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="11.5" font-weight="600">Neuro-Symbolic LLM</text>
+  <rect x="445" y="83" width="18" height="18" rx="4" fill="#eef1f4" stroke="#2c3e50" stroke-width="1.2" />
+  <text x="471" y="96" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="11.5" font-weight="600">Symbolic Firewall &amp; DuckDB Prover</text>
+  <rect x="720" y="83" width="18" height="18" rx="4" fill="#fdf5e6" stroke="#8a5a00" stroke-width="1.2" />
+  <text x="746" y="96" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="11.5" font-weight="600">Human-in-the-Loop &amp; Advisory</text>
+  <text x="1160" y="96" text-anchor="end" fill="#57554f" font-family="'JetBrains Mono', monospace" font-size="10.5">Three-Graph Boundary: B -&gt; A -&gt; C</text>
+
+  <!-- ================= ROW 1: STAGE 1, STAGE 2, STAGE 3A ================= -->
+  <!-- Stage 1 -->
+  <rect x="24" y="130" width="356" height="232" rx="12" fill="#e8f4f2" stroke="#145349" stroke-width="1.5" />
+  <rect x="40" y="144" width="118" height="22" rx="11" fill="#145349" />
+  <text x="99" y="159" text-anchor="middle" fill="#faf9f5" font-family="'JetBrains Mono', monospace" font-size="10.5" font-weight="700">STAGE 1 · SOURCE</text>
+  <text x="168" y="159" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="14" font-weight="700">Profile &amp; PII Fence</text>
+
+  <rect x="40" y="176" width="324" height="122" rx="8" fill="#ffffff" stroke="#c8dfd9" stroke-width="1" />
+  <text x="52" y="196" fill="#145349" font-family="'JetBrains Mono', monospace" font-size="11" font-weight="700">MODE: EMPIRICAL + FAIL-CLOSED PRIVACY</text>
+  <text x="52" y="216" fill="#262522" font-family="'DM Sans', system-ui, sans-serif" font-size="11.5">• ColumnShapeStats (nulls, cardinality, surrogate)</text>
+  <text x="52" y="234" fill="#262522" font-family="'DM Sans', system-ui, sans-serif" font-size="11.5">• FastRFD / AIND keys &amp; PK overlaps (arity 2..4)</text>
+  <text x="52" y="252" fill="#262522" font-family="'DM Sans', system-ui, sans-serif" font-size="11.5">• 29 structural validators (LEI, ISIN, IBAN, SSN)</text>
+  <text x="52" y="270" fill="#262522" font-family="'DM Sans', system-ui, sans-serif" font-size="11.5">• Mask &lt;MASKED_PII&gt; + suppress high-entropy</text>
+  <text x="52" y="288" fill="#57554f" font-family="'DM Sans', system-ui, sans-serif" font-size="11">Zero LLM egress · runs locally on raw files/tables</text>
+
+  <rect x="40" y="308" width="324" height="40" rx="8" fill="#f4f1ea" stroke="#d5cdc2" stroke-width="1" />
+  <text x="52" y="325" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="11" font-weight="700">OUTPUT: Graph B (SourceProfile)</text>
+  <text x="52" y="341" fill="#57554f" font-family="'DM Sans', system-ui, sans-serif" font-size="11">Trace: email masked · credit_limit INT32 · partner_id NULL</text>
+
+  <!-- Arrow S1 -> S2 -->
+  <line x1="380" y1="246" x2="416" y2="246" stroke="#145349" stroke-width="2" marker-end="url(#arr-teal)" />
+
+  <!-- Stage 2 -->
+  <rect x="422" y="130" width="356" height="232" rx="12" fill="#fbf2ee" stroke="#8f442d" stroke-width="1.5" />
+  <rect x="438" y="144" width="126" height="22" rx="11" fill="#8f442d" />
+  <text x="501" y="159" text-anchor="middle" fill="#faf9f5" font-family="'JetBrains Mono', monospace" font-size="10.5" font-weight="700">STAGE 2 · ONTOLOGY</text>
+  <text x="574" y="159" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="14" font-weight="700">Semantic Grounding</text>
+
+  <rect x="438" y="176" width="324" height="122" rx="8" fill="#ffffff" stroke="#ebd4ca" stroke-width="1" />
+  <text x="450" y="196" fill="#8f442d" font-family="'JetBrains Mono', monospace" font-size="11" font-weight="700">MODE: NEURO-SYMBOLIC + STEWARD HOLD</text>
+  <text x="450" y="216" fill="#262522" font-family="'DM Sans', system-ui, sans-serif" font-size="11.5">• 5-channel logit + Split Conformal calibration (τ)</text>
+  <text x="450" y="234" fill="#262522" font-family="'DM Sans', system-ui, sans-serif" font-size="11.5">• Span-grounded PDFs (doc_id, page, char_start..end)</text>
+  <text x="450" y="252" fill="#262522" font-family="'DM Sans', system-ui, sans-serif" font-size="11.5">• ONT-AP-001..006 checks + CQ2Onto coverage</text>
+  <text x="450" y="270" fill="#8a5a00" font-family="'DM Sans', system-ui, sans-serif" font-size="11.5" font-weight="600">• CON-HUB-002 hint: flag LEI/ISIN + Captain Hold</text>
+  <text x="450" y="288" fill="#57554f" font-family="'DM Sans', system-ui, sans-serif" font-size="11">36-op OntologyDelta + CAS SHA-256 commit gate</text>
+
+  <rect x="438" y="308" width="324" height="40" rx="8" fill="#f4f1ea" stroke="#d5cdc2" stroke-width="1" />
+  <text x="450" y="325" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="11" font-weight="700">OUTPUT: Graph A (_compact_ont)</text>
+  <text x="450" y="341" fill="#57554f" font-family="'DM Sans', system-ui, sans-serif" font-size="11">Trace: lei_code flagged as Hub/SAL candidate before vaulting</text>
+
+  <!-- Arrow S2 -> S3A -->
+  <line x1="778" y1="246" x2="814" y2="246" stroke="#8f442d" stroke-width="2" marker-end="url(#arr-terra)" />
+
+  <!-- Stage 3A -->
+  <rect x="820" y="130" width="356" height="232" rx="12" fill="#fbf2ee" stroke="#8f442d" stroke-width="1.5" />
+  <rect x="836" y="144" width="126" height="22" rx="11" fill="#8f442d" />
+  <text x="899" y="159" text-anchor="middle" fill="#faf9f5" font-family="'JetBrains Mono', monospace" font-size="10.5" font-weight="700">STAGE 3A · L0 + L1</text>
+  <text x="972" y="159" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="14" font-weight="700">Synthesis &amp; Fixpoint</text>
+
+  <rect x="836" y="176" width="324" height="122" rx="8" fill="#ffffff" stroke="#ebd4ca" stroke-width="1" />
+  <text x="848" y="196" fill="#8f442d" font-family="'JetBrains Mono', monospace" font-size="11" font-weight="700">L0 ZERO-SQL IR (OBJ-01) -&gt; 3-PASS L1</text>
+  <text x="848" y="216" fill="#262522" font-family="'DM Sans', system-ui, sans-serif" font-size="11.5">• L0 JSON DraftVaultIR + S6-05 HIGH_LOCK_IN hold</text>
+  <text x="848" y="234" fill="#145349" font-family="'DM Sans', system-ui, sans-serif" font-size="11.5" font-weight="600">• L1 A.9a -&gt; A.4 (BKCC) -&gt; A.2 (ref_*) -&gt; A.3 -&gt; A.1</text>
+  <text x="848" y="252" fill="#145349" font-family="'DM Sans', system-ui, sans-serif" font-size="11.5">• Auto Z3 crosswalk history esat_sal_* (CON-LNK-004)</text>
+  <text x="848" y="270" fill="#8f442d" font-family="'DM Sans', system-ui, sans-serif" font-size="11.5">• L0 wide numerics default + opt-in widen (CON-TYP-001)</text>
+  <text x="848" y="288" fill="#57554f" font-family="'DM Sans', system-ui, sans-serif" font-size="11">• Isolate is_pii to sat_*_pii · 100% column triage</text>
+
+  <rect x="836" y="308" width="324" height="40" rx="8" fill="#f4f1ea" stroke="#d5cdc2" stroke-width="1" />
+  <text x="848" y="325" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="11" font-weight="700">OUTPUT: Graph C (CertifiedVaultIR)</text>
+  <text x="848" y="341" fill="#57554f" font-family="'DM Sans', system-ui, sans-serif" font-size="11">Trace: esat_sal_cust + wide BIGINT guide + sat_*_pii</text>
+
+  <!-- Vertical Hand-off S3A -> S3B -->
+  <path d="M 998 362 L 998 408" stroke="#2c3e50" stroke-width="2" marker-end="url(#arr-slate)" />
+  <text x="1008" y="391" fill="#2c3e50" font-family="'JetBrains Mono', monospace" font-size="10.5" font-weight="700">Zero-SQL IR enters Prover</text>
+
+  <!-- ================= ROW 2: STAGE 4 (left), STAGE 3C (mid), STAGE 3B (right) ================= -->
+  <!-- Stage 3B (Right) -->
+  <rect x="820" y="414" width="356" height="236" rx="12" fill="#eef1f4" stroke="#2c3e50" stroke-width="1.5" />
+  <rect x="836" y="428" width="132" height="22" rx="11" fill="#2c3e50" />
+  <text x="902" y="443" text-anchor="middle" fill="#faf9f5" font-family="'JetBrains Mono', monospace" font-size="10.5" font-weight="700">STAGE 3B · PROVER</text>
+  <text x="978" y="443" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="14" font-weight="700">CEGAR Firewall</text>
+
+  <rect x="836" y="460" width="324" height="126" rx="8" fill="#ffffff" stroke="#cdd5de" stroke-width="1" />
+  <text x="848" y="480" fill="#2c3e50" font-family="'JetBrains Mono', monospace" font-size="11" font-weight="700">MODE: SYMBOLIC GATES + :MEMORY: DUCKDB</text>
+  <text x="848" y="500" fill="#262522" font-family="'DM Sans', system-ui, sans-serif" font-size="11.5">• V1–V5: DAG, BKCC, Alg A.5 hash, U1–U4, Wave Locks</text>
+  <text x="848" y="518" fill="#262522" font-family="'DM Sans', system-ui, sans-serif" font-size="11.5">• V1b: forward ontology-to-vault accountability</text>
+  <text x="848" y="536" fill="#262522" font-family="'DM Sans', system-ui, sans-serif" font-size="11.5">• V6 DuckDB probes: orphans, Δrows=0, CQ2SQL, MR-1..3</text>
+  <text x="848" y="554" fill="#262522" font-family="'DM Sans', system-ui, sans-serif" font-size="11.5">• V6b anti-patterns: DV-AP-001..012 blockers</text>
+  <text x="848" y="572" fill="#57554f" font-family="'DM Sans', system-ui, sans-serif" font-size="11">Error energy E = 100·(V1..V6) + 10·V6b + V7_gap</text>
+
+  <rect x="836" y="596" width="324" height="40" rx="8" fill="#f4f1ea" stroke="#d5cdc2" stroke-width="1" />
+  <text x="848" y="613" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="11" font-weight="700">GATE RESULT: E_struct == 0</text>
+  <text x="848" y="629" fill="#57554f" font-family="'DM Sans', system-ui, sans-serif" font-size="11">Blocks silo Hubs (DV-AP-001) &amp; PII leaks (DV-AP-009)</text>
+
+  <!-- CEGAR Feedback Arrow S3B -> S3A (right margin loop) -->
+  <path d="M 1176 532 L 1188 532 L 1188 246 L 1176 246" fill="none" stroke="#8f442d" stroke-width="2" stroke-dasharray="5,4" marker-end="url(#arr-terra)" />
+  <text x="1166" y="392" text-anchor="end" fill="#8f442d" font-family="'JetBrains Mono', monospace" font-size="10" font-weight="700">CEGAR Repair (E &gt; 0)</text>
+
+  <!-- Arrow S3B -> S3C (Right to Center) -->
+  <line x1="820" y1="532" x2="784" y2="532" stroke="#2c3e50" stroke-width="2" marker-end="url(#arr-slate)" />
+
+  <!-- Stage 3C (Center) -->
+  <rect x="422" y="414" width="356" height="236" rx="12" fill="#fdf5e6" stroke="#8a5a00" stroke-width="1.5" />
+  <rect x="438" y="428" width="138" height="22" rx="11" fill="#8a5a00" />
+  <text x="507" y="443" text-anchor="middle" fill="#faf9f5" font-family="'JetBrains Mono', monospace" font-size="10.5" font-weight="700">STAGE 3C · ADVISORY</text>
+  <text x="585" y="443" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="14" font-weight="700">Critics &amp; Scoring</text>
+
+  <rect x="438" y="460" width="324" height="126" rx="8" fill="#ffffff" stroke="#ecd9b4" stroke-width="1" />
+  <text x="450" y="480" fill="#8a5a00" font-family="'JetBrains Mono', monospace" font-size="11" font-weight="700">MODE: M-MAD CRITICS + LAYER-2 SCORING</text>
+  <text x="450" y="500" fill="#262522" font-family="'DM Sans', system-ui, sans-serif" font-size="11.5">• V7 semantic &amp; waiver critic (anti-sycophancy)</text>
+  <text x="450" y="518" fill="#262522" font-family="'DM Sans', system-ui, sans-serif" font-size="11.5">• 13 CON-* lock-in tiers + EVO-01..08 safe paths</text>
+  <text x="450" y="536" fill="#262522" font-family="'DM Sans', system-ui, sans-serif" font-size="11.5">• 6-Pillar score (deduped vs V6b) + What-If sim</text>
+  <text x="450" y="554" fill="#262522" font-family="'DM Sans', system-ui, sans-serif" font-size="11.5">• Valid trade-offs (optional FKs, 1:1 Sats) stay advisory</text>
+  <text x="450" y="572" fill="#57554f" font-family="'DM Sans', system-ui, sans-serif" font-size="11">Horizon V8 anchor promotion + Pre-Seal Brief</text>
+
+  <rect x="438" y="596" width="324" height="40" rx="8" fill="#f4f1ea" stroke="#d5cdc2" stroke-width="1" />
+  <text x="450" y="613" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="11" font-weight="700">OUTPUT: Risk Inventory + Grade A-F</text>
+  <text x="450" y="629" fill="#57554f" font-family="'DM Sans', system-ui, sans-serif" font-size="11">No wave-seal block · human accepts Day-2 trade-offs</text>
+
+  <!-- Arrow S3C -> S4 (Center to Left) -->
+  <line x1="422" y1="532" x2="386" y2="532" stroke="#8a5a00" stroke-width="2" marker-end="url(#arr-amber)" />
+
+  <!-- Stage 4 (Left) -->
+  <rect x="24" y="414" width="356" height="236" rx="12" fill="#e8f4f2" stroke="#145349" stroke-width="1.5" />
+  <rect x="40" y="428" width="128" height="22" rx="11" fill="#145349" />
+  <text x="104" y="443" text-anchor="middle" fill="#faf9f5" font-family="'JetBrains Mono', monospace" font-size="10.5" font-weight="700">STAGE 4 · RELEASE</text>
+  <text x="178" y="443" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="14" font-weight="700">AST Emitters &amp; Seal</text>
+
+  <rect x="40" y="460" width="324" height="126" rx="8" fill="#ffffff" stroke="#c8dfd9" stroke-width="1" />
+  <text x="52" y="480" fill="#145349" font-family="'JetBrains Mono', monospace" font-size="11" font-weight="700">MODE: PURE DETERMINISTIC AST COMPILER</text>
+  <text x="52" y="500" fill="#262522" font-family="'DM Sans', system-ui, sans-serif" font-size="11.5">• Lowers CertifiedVaultIR across 11 dialect targets</text>
+  <text x="52" y="518" fill="#262522" font-family="'DM Sans', system-ui, sans-serif" font-size="11.5">• Emits Alg A.5 SHA256 + -1/-2 zero-key templates</text>
+  <text x="52" y="536" fill="#262522" font-family="'DM Sans', system-ui, sans-serif" font-size="11.5">• EVAL-AST-01 firewall (blocks UPDATE/DROP/Z1 bypass)</text>
+  <text x="52" y="554" fill="#262522" font-family="'DM Sans', system-ui, sans-serif" font-size="11.5">• Wave Seal locks Hub BKs, Links, Sat hash_diffs</text>
+  <text x="52" y="572" fill="#57554f" font-family="'DM Sans', system-ui, sans-serif" font-size="11">Freezes Wave 1 EvolutionLockSpec + Iceberg field_ids</text>
+
+  <rect x="40" y="596" width="324" height="40" rx="8" fill="#f4f1ea" stroke="#d5cdc2" stroke-width="1" />
+  <text x="52" y="613" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="11" font-weight="700">ARTIFACT: Z0–Z4 SQL/dbt + .opendv.zip</text>
+  <text x="52" y="629" fill="#57554f" font-family="'DM Sans', system-ui, sans-serif" font-size="11">Snowflake, Databricks, DuckDB, BigQuery, dbt, Iceberg...</text>
+
+  <!-- Bottom Wave-2 Evolution Loop + Architectural Thesis Banner -->
+  <rect x="24" y="672" width="1152" height="68" rx="10" fill="#f4f1ea" stroke="#d5cdc2" stroke-width="1.2" />
+  <path d="M 202 650 L 202 696 L 780 696" fill="none" stroke="#145349" stroke-width="1.8" stroke-dasharray="5,4" />
+  <rect x="40" y="683" width="166" height="22" rx="6" fill="#145349" />
+  <text x="123" y="698" text-anchor="middle" fill="#faf9f5" font-family="'JetBrains Mono', monospace" font-size="10.5" font-weight="700">WAVE 2+ FEEDBACK LOOP</text>
+  <text x="218" y="698" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="12" font-weight="600">Sealed EvolutionLockSpec feeds Stage 3A Alg A.9a -&gt; routes new Wave-2 columns to sat_*_ext_v2 (zero historical re-hash).</text>
+  <text x="40" y="724" fill="#57554f" font-family="'DM Sans', system-ui, sans-serif" font-size="11.5">Design Law: LLMs propose concepts &amp; declarative IR JSON; Deterministic compilers normalize safe defaults; DuckDB falsifies; Humans own ambiguous business trade-offs.</text>
+</svg>

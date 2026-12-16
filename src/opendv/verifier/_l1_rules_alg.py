@@ -24,13 +24,18 @@ from opendv.models.vault_ir import (
     PredicateLeaf,
     PredicateNode,
 )
-from opendv.verifier._l1_alg_a1 import L1CodemodOptions, build_profile_indexes
+from opendv.verifier._l1_alg_a1 import (
+    L1CodemodOptions,
+    build_profile_indexes,
+    build_sal_esat_specs,
+)
 from opendv.verifier._l1_alg_a2 import apply_alg_a2_ref_demotion
 from opendv.verifier._l1_link_promote_helpers import (
     is_part_locked_false,
     is_self_hierarchy_link,
     resolve_participant_nullable,
     resolve_participant_src_cols,
+    should_emit_sal,
 )
 
 _TIER_RANK: dict[KeyTierEnum, int] = {
@@ -374,11 +379,30 @@ def apply_alg_a3_esat_and_mas(
         for sb in s.source_bindings
     }
     existing_parents = {s.parent_name for s in draft.satellites if s.sat_kind == "ESAT"}
+    existing_any_sat_parents = {s.parent_name for s in draft.satellites} | {
+        b.parent_name for b in draft.business_rule_sats
+    }
     used_names = {s.sat_name for s in draft.satellites}
     updated_links: list[DraftLinkSpec] = []
     added_sats: list[DraftSatelliteSpec] = []
 
     for lnk in draft.links:
+        if lnk.link_kind == "SAME_AS":
+            if (
+                opts.auto_sal_esat
+                and opts.esat_mode != "off"
+                and lnk.source_bindings
+                and should_emit_sal(lnk)
+                and lnk.link_name not in existing_any_sat_parents
+            ):
+                added = build_sal_esat_specs(lnk, tbl_idx, used_names, _detect_applied_dts)
+                added_sats.extend(added)
+                for sb in lnk.source_bindings:
+                    existing_keys.add((lnk.link_name, sb.source_id, sb.table_id))
+                existing_parents.add(lnk.link_name)
+                existing_any_sat_parents.add(lnk.link_name)
+            updated_links.append(lnk)
+            continue
         if (
             lnk.link_kind == "TRANSACTIONAL"
             and not opts.allow_transactional_links

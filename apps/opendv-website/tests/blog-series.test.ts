@@ -1,6 +1,9 @@
 import { describe, expect, test } from "bun:test";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { BLOG_POSTS, BLOG_SERIES_INTROS } from "../src/data/blog-data";
 import { loadPublishedBlogPosts } from "../src/lib/blog-loader";
+import { BlogPostPage } from "../src/pages/BlogPostPage";
 
 describe("Open-DV multi-part blog series invariants", () => {
 	test("registers keyed series intros and contiguous parts for both 4-part and 3-part series", () => {
@@ -94,6 +97,27 @@ describe("Open-DV multi-part blog series invariants", () => {
 		expect(constraintsPost?.entry.category).toBe("Architecture");
 		expect(constraintsPost?.entry.lifecycle).toBe("evergreen");
 		expect(constraintsPost?.ast.hasMermaid).toBe(false);
-		expect(BLOG_POSTS).toHaveLength(19);
+
+		const e2eReasoningPost = posts.find(
+			(p) => p.entry.slug === "end-to-end-reasoning-across-stages",
+		);
+		expect(e2eReasoningPost?.entry.category).toBe("Architecture");
+		expect(e2eReasoningPost?.entry.lifecycle).toBe("evergreen");
+		expect(BLOG_POSTS).toHaveLength(20);
+		if (!e2eReasoningPost) {
+			throw new Error("Missing end-to-end-reasoning-across-stages post");
+		}
+		const e2eHtml = renderToStaticMarkup(
+			createElement(BlogPostPage, {
+				post: e2eReasoningPost,
+				allPosts: posts,
+				basePath: "/open-dv",
+			}),
+		);
+		expect(e2eHtml).toContain('id="stage-reasoning-explorer"');
+		expect([...e2eHtml.matchAll(/role="tab"/g)].length).toBe(6);
+		expect([...e2eHtml.matchAll(/role="tabpanel"/g)].length).toBe(6);
+		expect(e2eHtml).toContain("multi-stage-reasoning-pipeline.svg");
+		expect(e2eHtml).toContain("stage-placement-decision-matrix.svg");
 	});
 });

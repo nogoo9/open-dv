@@ -13,6 +13,7 @@ Resolve every modeling decision strictly in this precedence order:
   - When `multi_source_hub_strategy == "unified_canonical_when_same_arity"`, merge sources representing the same core business concept with compatible keyspaces and same BK arity into one canonical `hub_*`, mapping positional `BusinessKeyPart` (`col_name`, `canonical_col_name`, `key_tier`, `bkcc_value` / `bkcc_col`) and `source_bindings[*].col_mappings`.
   - When `multi_source_hub_strategy == "companion_hub_with_sal"`, or when BK arities/keyspaces are incompatible, keep separate companion Hubs and connect them via a verified `SAME_AS` (`sal_*`) crosswalk Link.
   - `sal_*` uses directional `(hk_master, hk_duplicate)` ordering (`KEY-05` / `DV-STR-015`) whenever Hubs or key tiers differ, and symmetric canonical deduplication only when Hub and tier match.
+  - Pair every `SAME_AS` (`sal_*`) Link with a Zone-3 provenance/effectivity Satellite (`esat_sal_*` or `sat_sal_*`; `L1` auto-attaches `esat_sal_*` when omitted) to avoid `CON-LNK-004` audit gaps.
 - **3-Tier BKCC & Surrogate Keys:**
   - `TIER_1_GLOBAL_STANDARD`: Global standard codes (ISO/LEI/FIGI/CUSIP/CIK); suppresses `bkcc_col`.
   - `TIER_2_ENTERPRISE_SOR`: Enterprise master/SOR keys with explicit `bkcc_value` or `bkcc_col`.
@@ -40,6 +41,7 @@ Resolve every modeling decision strictly in this precedence order:
 - **PII Isolation (`sat_*_pii`):** Route all `is_pii=True` columns into dedicated `sat_kind="PII"` (`sat_*_pii`) Satellites. `sat_*_pii` is excluded from `Z4` `vw_<hub>_current`.
 - **Additive Wave-2+ Evolution (`evolution_locks`):** Never modify locked Hub BKs, Link participants, or locked Satellite `hash_diff` columns. Route newly added columns on locked tables to `sat_*_ext_vN` (`sat_kind="EXT"`, `extends_sat_name`, `companion_epoch`). For `MAS` extensions (`mas_*_ext_vN`), copy `child_dependent_keys` and CDK bindings.
 - **Reference Tables (`ref_*` in `Z0`):** When `low_cardinality_strategy == "auto_ref_table"`, route static low-cardinality code/lookup enumerations to non-historized `Z0` `ref_*` tables; when `"keep_in_satellite"`, retain them in the owning Satellite.
+- **Overflow-Safe Satellite Numerics (`CON-TYP-001`):** Default unlocked non-CDK, non-`AI_PROVENANCE_SATELLITE` numeric Satellite attributes to wide overflow-safe types (`INT64`, `DECIMAL(18+, scale)`) rather than narrow `INT32`/`DECIMAL(<18)` (opt-in `L1` widening or Bucket-A `WIDEN_TYPE_TO_DECIMAL` available without mutating sealed or `AI_PROVENANCE_SATELLITE` schemas).
 
 ## 5. Business Vault (`brg_*` & Survivorship)
 - **Multi-Hop Bridges (`DraftBridgeSpec`):** Model `brg_*` in `Z3` for recurring 2–4 hop analytical paths (`root_hub`, ordered `BridgeHopSpec` `hops` with `link_name` and explicit `from_fk_col`/`to_fk_col` for role-aliased Links). Paths must be connected and edge-acyclic (except `hal_*` hierarchy self-links). Bridges execute `LEFT JOIN` chains guarded against `0x00..00` / `0xFF..FF` zero keys.

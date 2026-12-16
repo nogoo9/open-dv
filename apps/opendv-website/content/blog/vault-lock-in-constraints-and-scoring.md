@@ -9,7 +9,7 @@ Earlier versions of Open-DV surfaced a flat "fragility" checklist. Mixing irreve
 
 ![Lock-In Constraints Engine vs 6-Pillar Model Quality Scoring Architecture](/images/blog/vault-lock-in-constraints-and-scoring/constraints-vs-scoring-architecture.svg "Separating irreversible architectural lock-in findings and EVO-01..08 safe evolution guarantees from scale-invariant 6-pillar scoring, blocker caps, and Bucket-A simulation.")
 
-> **Advisory by design:** Both **Lock-In & Constraints** and **Model Quality Score** are advisory lenses rather than deployment blockers—they never halt wave sealing or force over-engineering on small datasets. Hard invariants continue to live in Symbolic Gates `V1–V6b` and Gate `V5`. *(For how those enforcement gates work, see [Data Vault 2.0 Modeling Anti-Patterns](/blog/data-vault-modeling-antipatterns/) and [Agentic Modeling Part 3](/blog/agentic-modeling-critics-and-evolution/).)*
+> **Advisory by design:** Both **Lock-In & Constraints** and **Model Quality Score** are advisory lenses rather than deployment blockers—they never halt wave sealing or force over-engineering on small datasets. Proactive defaults—`L1` auto-attaching Zone-3 `esat_sal_*` for `CON-LNK-004`, Stage-3A `L0` synthesis / Bucket-A widening guidance for `CON-TYP-001`, and Stage-2 `CON-HUB-002` external-key prompts—prevent avoidable slips upstream, while hard invariants continue to live in Symbolic Gates `V1–V6b` and Gate `V5`. *(See [Multi-Stage Reasoning End-to-End](/blog/end-to-end-reasoning-across-stages/), [Data Vault 2.0 Modeling Anti-Patterns](/blog/data-vault-modeling-antipatterns/), and [Agentic Modeling Part 3](/blog/agentic-modeling-critics-and-evolution/).)*
 
 ---
 

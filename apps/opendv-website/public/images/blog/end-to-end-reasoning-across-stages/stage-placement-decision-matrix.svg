@@ -1,0 +1,129 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="700" viewBox="0 0 1200 700" role="img" aria-labelledby="sp-mat-title sp-mat-desc">
+  <title id="sp-mat-title">Stage Placement Decision Matrix: Why Here and Not Elsewhere</title>
+  <desc id="sp-mat-desc">Seven concrete enterprise signals from CRM, ERP, Order, and Policy PDF inputs mapped to their exact Open-DV stage, showing what breaks if a concern is pushed too early or deferred too late.</desc>
+  <defs>
+    <marker id="sp-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#8f442d" />
+    </marker>
+  </defs>
+
+  <rect x="0" y="0" width="1200" height="700" rx="16" fill="#faf9f5" stroke="#e6dfd8" stroke-width="1.5" />
+
+  <!-- Header -->
+  <rect x="24" y="20" width="154" height="24" rx="12" fill="#8f442d" />
+  <text x="101" y="36" text-anchor="middle" fill="#faf9f5" font-family="'JetBrains Mono', monospace" font-size="11" font-weight="700">PLACEMENT MATRIX</text>
+  <text x="190" y="38" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="19" font-weight="700">Why Here — And What Breaks If You Move It?</text>
+  <text x="24" y="60" fill="#57554f" font-family="'DM Sans', system-ui, sans-serif" font-size="12.5">Tracing 7 concrete dataset signals shows why Open-DV splits empirical profiling, LLM synthesis, deterministic L1 defaults, DuckDB proofs, and advisory scoring.</text>
+
+  <!-- Column Headers -->
+  <rect x="24" y="78" width="1152" height="36" rx="8" fill="#181715" />
+  <text x="40" y="100" fill="#faf9f5" font-family="'JetBrains Mono', monospace" font-size="11" font-weight="700">1. RUNNING DATASET SIGNAL</text>
+  <text x="295" y="100" fill="#faf9f5" font-family="'JetBrains Mono', monospace" font-size="11" font-weight="700">2. OWNED STAGE &amp; STRATEGY</text>
+  <text x="595" y="100" fill="#faf9f5" font-family="'JetBrains Mono', monospace" font-size="11" font-weight="700">3. IF MOVED TOO EARLY / TOO STRICT</text>
+  <text x="895" y="100" fill="#faf9f5" font-family="'JetBrains Mono', monospace" font-size="11" font-weight="700">4. IF DEFERRED TOO LATE / ADVISORY</text>
+
+  <!-- Row 1: email PII -->
+  <rect x="24" y="122" width="1152" height="72" rx="8" fill="#ffffff" stroke="#e2dbd1" stroke-width="1" />
+  <rect x="34" y="132" width="244" height="52" rx="6" fill="#e8f4f2" />
+  <text x="44" y="151" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="11.5" font-weight="700">crm_accounts.email</text>
+  <text x="44" y="169" fill="#57554f" font-family="'DM Sans', system-ui, sans-serif" font-size="11">Personal PII inside operational feed</text>
+
+  <rect x="292" y="132" width="286" height="52" rx="6" fill="#eef1f4" />
+  <text x="302" y="151" fill="#145349" font-family="'DM Sans', system-ui, sans-serif" font-size="11.5" font-weight="700">Stage 1 Mask + Stage 3A sat_*_pii + V6b</text>
+  <text x="302" y="169" fill="#262522" font-family="'DM Sans', system-ui, sans-serif" font-size="11">Sanitized before LLM; hard-blocked in Z4 (DV-AP-009)</text>
+
+  <text x="595" y="151" fill="#57554f" font-family="'DM Sans', system-ui, sans-serif" font-size="11.5">Cannot be too early — privacy fence must wrap</text>
+  <text x="595" y="169" fill="#57554f" font-family="'DM Sans', system-ui, sans-serif" font-size="11.5">before outbound LLM prompts ever run.</text>
+  <text x="895" y="151" fill="#8f442d" font-family="'DM Sans', system-ui, sans-serif" font-size="11.5" font-weight="600">Breaks compliance: raw emails leak to external</text>
+  <text x="895" y="169" fill="#8f442d" font-family="'DM Sans', system-ui, sans-serif" font-size="11.5">LLMs or mix into Zone-4 vw_*_current marts.</text>
+
+  <!-- Row 2: lei_code (CON-HUB-002) -->
+  <rect x="24" y="202" width="1152" height="72" rx="8" fill="#ffffff" stroke="#e2dbd1" stroke-width="1" />
+  <rect x="34" y="212" width="244" height="52" rx="6" fill="#fbf2ee" />
+  <text x="44" y="231" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="11.5" font-weight="700">crm_accounts.lei_code</text>
+  <text x="44" y="249" fill="#57554f" font-family="'DM Sans', system-ui, sans-serif" font-size="11">Global 20-char LEI alongside internal cust_id</text>
+
+  <rect x="292" y="212" width="286" height="52" rx="6" fill="#fbf2ee" />
+  <text x="302" y="231" fill="#8f442d" font-family="'DM Sans', system-ui, sans-serif" font-size="11.5" font-weight="700">Stage 2 Soft Prompt + Captain Hold</text>
+  <text x="302" y="249" fill="#262522" font-family="'DM Sans', system-ui, sans-serif" font-size="11">Prompts steward confirmation before vault design</text>
+
+  <text x="595" y="231" fill="#8f442d" font-family="'DM Sans', system-ui, sans-serif" font-size="11.5" font-weight="600">Breaks key uniqueness: auto-promoting a</text>
+  <text x="595" y="249" fill="#8f442d" font-family="'DM Sans', system-ui, sans-serif" font-size="11.5">78%-populated LEI fails on missing rows.</text>
+  <text x="895" y="231" fill="#57554f" font-family="'DM Sans', system-ui, sans-serif" font-size="11.5">If only flagged post-seal, Day-2 feeds keyed by</text>
+  <text x="895" y="249" fill="#57554f" font-family="'DM Sans', system-ui, sans-serif" font-size="11.5">LEI pay expensive retroactive SAL join debt.</text>
+
+  <!-- Row 3: sal_customer (CON-LNK-004) -->
+  <rect x="24" y="282" width="1152" height="72" rx="8" fill="#ffffff" stroke="#e2dbd1" stroke-width="1" />
+  <rect x="34" y="292" width="244" height="52" rx="6" fill="#e8f4f2" />
+  <text x="44" y="311" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="11.5" font-weight="700">sal_customer (CRM &lt;-&gt; ERP)</text>
+  <text x="44" y="329" fill="#57554f" font-family="'DM Sans', system-ui, sans-serif" font-size="11">Same-As crosswalk linking two customer Hubs</text>
+
+  <rect x="292" y="292" width="286" height="52" rx="6" fill="#e8f4f2" />
+  <text x="302" y="311" fill="#145349" font-family="'DM Sans', system-ui, sans-serif" font-size="11.5" font-weight="700">Stage 3A L1 Auto Crosswalk Timeline</text>
+  <text x="302" y="329" fill="#262522" font-family="'DM Sans', system-ui, sans-serif" font-size="11">Alg A.3 auto-attaches Z3 esat_sal_customer</text>
+
+  <text x="595" y="311" fill="#57554f" font-family="'DM Sans', system-ui, sans-serif" font-size="11.5">In Stage 2, crosswalk Link entities do not exist</text>
+  <text x="595" y="329" fill="#57554f" font-family="'DM Sans', system-ui, sans-serif" font-size="11.5">yet; forcing LLMs to write boilerplate adds noise.</text>
+  <text x="895" y="311" fill="#8f442d" font-family="'DM Sans', system-ui, sans-serif" font-size="11.5" font-weight="600">Audit blind spot: SAL shows two IDs merged,</text>
+  <text x="895" y="329" fill="#8f442d" font-family="'DM Sans', system-ui, sans-serif" font-size="11.5">but cannot prove when or by which rule.</text>
+
+  <!-- Row 4: credit_limit INT32 (CON-TYP-001) -->
+  <rect x="24" y="362" width="1152" height="72" rx="8" fill="#ffffff" stroke="#e2dbd1" stroke-width="1" />
+  <rect x="34" y="372" width="244" height="52" rx="6" fill="#e8f4f2" />
+  <text x="44" y="391" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="11.5" font-weight="700">credit_limit INT32 / DEC(10,2)</text>
+  <text x="44" y="409" fill="#57554f" font-family="'DM Sans', system-ui, sans-serif" font-size="11">Unlocked Wave-1 descriptive numeric column</text>
+
+  <rect x="292" y="372" width="286" height="52" rx="6" fill="#fbf2ee" />
+  <text x="302" y="391" fill="#8f442d" font-family="'DM Sans', system-ui, sans-serif" font-size="11.5" font-weight="700">Stage 3A L0 Default + Bucket-A Widen</text>
+  <text x="302" y="409" fill="#262522" font-family="'DM Sans', system-ui, sans-serif" font-size="11">L0 prefers BIGINT; PatchSimulator widens explicitly</text>
+
+  <text x="595" y="391" fill="#8f442d" font-family="'DM Sans', system-ui, sans-serif" font-size="11.5" font-weight="600">Blind L1 widening breaks AI_PROVENANCE</text>
+  <text x="595" y="409" fill="#8f442d" font-family="'DM Sans', system-ui, sans-serif" font-size="11.5">(DECIMAL(5,4) fails V4) &amp; locked waves (V5).</text>
+  <text x="895" y="391" fill="#57554f" font-family="'DM Sans', system-ui, sans-serif" font-size="11.5">Overflow risk: Day-2 totals &gt;$99.9M or &gt;2.1B</text>
+  <text x="895" y="409" fill="#57554f" font-family="'DM Sans', system-ui, sans-serif" font-size="11.5">insert-fail downstream pipelines after seal.</text>
+
+  <!-- Row 5: Silo Hubs (DV-AP-001) -->
+  <rect x="24" y="442" width="1152" height="72" rx="8" fill="#ffffff" stroke="#e2dbd1" stroke-width="1" />
+  <rect x="34" y="452" width="244" height="52" rx="6" fill="#eef1f4" />
+  <text x="44" y="471" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="11.5" font-weight="700">hub_crm_cust + hub_erp_cust</text>
+  <text x="44" y="489" fill="#57554f" font-family="'DM Sans', system-ui, sans-serif" font-size="11">Duplicate source-prefixed Hubs for same entity</text>
+
+  <rect x="292" y="452" width="286" height="52" rx="6" fill="#eef1f4" />
+  <text x="302" y="471" fill="#2c3e50" font-family="'DM Sans', system-ui, sans-serif" font-size="11.5" font-weight="700">Stage 3B V6b Blocker + DuckDB CEGAR</text>
+  <text x="302" y="489" fill="#262522" font-family="'DM Sans', system-ui, sans-serif" font-size="11">Raises error energy +10 (DV-AP-001); L0 merges/SALs</text>
+
+  <text x="595" y="471" fill="#57554f" font-family="'DM Sans', system-ui, sans-serif" font-size="11.5">Stage 1 only sees isolated tables, not whether</text>
+  <text x="595" y="489" fill="#57554f" font-family="'DM Sans', system-ui, sans-serif" font-size="11.5">companion Hubs carry a valid SAL bridge yet.</text>
+  <text x="895" y="471" fill="#8f442d" font-family="'DM Sans', system-ui, sans-serif" font-size="11.5" font-weight="600">Broken warehouse: source silos ship into prod</text>
+  <text x="895" y="489" fill="#8f442d" font-family="'DM Sans', system-ui, sans-serif" font-size="11.5">if demoted to an advisory warning in Stage 3C.</text>
+
+  <!-- Row 6: partner_id NULL & esg_score (CON-LNK-003 / CON-SAT-001) -->
+  <rect x="24" y="522" width="1152" height="72" rx="8" fill="#ffffff" stroke="#e2dbd1" stroke-width="1" />
+  <rect x="34" y="532" width="244" height="52" rx="6" fill="#fdf5e6" />
+  <text x="44" y="551" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="11.5" font-weight="700">partner_id NULL &amp; esg_score 1:1</text>
+  <text x="44" y="569" fill="#57554f" font-family="'DM Sans', system-ui, sans-serif" font-size="11">Optional Link FK (-2) &amp; single-active Satellite</text>
+
+  <rect x="292" y="532" width="286" height="52" rx="6" fill="#fdf5e6" />
+  <text x="302" y="551" fill="#8a5a00" font-family="'DM Sans', system-ui, sans-serif" font-size="11.5" font-weight="700">Stage 3C Advisory CON-* + Pre-Seal Brief</text>
+  <text x="302" y="569" fill="#262522" font-family="'DM Sans', system-ui, sans-serif" font-size="11">CON-LNK-003 &amp; CON-SAT-001 stay advisory, never block</text>
+
+  <text x="595" y="551" fill="#8f442d" font-family="'DM Sans', system-ui, sans-serif" font-size="11.5" font-weight="600">Severe over-engineering: auto-forcing mas_*</text>
+  <text x="595" y="569" fill="#8f442d" font-family="'DM Sans', system-ui, sans-serif" font-size="11.5">for every 1:1 sat or banning NULL FKs breaks UX.</text>
+  <text x="895" y="551" fill="#57554f" font-family="'DM Sans', system-ui, sans-serif" font-size="11.5">Still visible before seal via Pre-Seal Brief &amp;</text>
+  <text x="895" y="569" fill="#57554f" font-family="'DM Sans', system-ui, sans-serif" font-size="11.5">Horizon V8 if business plans multi-provider feeds.</text>
+
+  <!-- Row 7: Dialect SQL (SHA256 / QUALIFY / CLUSTER BY) -->
+  <rect x="24" y="602" width="1152" height="72" rx="8" fill="#ffffff" stroke="#e2dbd1" stroke-width="1" />
+  <rect x="34" y="612" width="244" height="52" rx="6" fill="#e8f4f2" />
+  <text x="44" y="631" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="11.5" font-weight="700">SHA256('-1:^^') &amp; Dialect SQL</text>
+  <text x="44" y="649" fill="#57554f" font-family="'DM Sans', system-ui, sans-serif" font-size="11">Alg A.5 length-prefix hashing + Snowflake/dbt DDL</text>
+
+  <rect x="292" y="612" width="286" height="52" rx="6" fill="#e8f4f2" />
+  <text x="302" y="631" fill="#145349" font-family="'DM Sans', system-ui, sans-serif" font-size="11.5" font-weight="700">Stage 4 Pure AST Emitters (11 Targets)</text>
+  <text x="302" y="649" fill="#262522" font-family="'DM Sans', system-ui, sans-serif" font-size="11">Deterministic lowering verified by EVAL-AST-01</text>
+
+  <text x="595" y="631" fill="#8f442d" font-family="'DM Sans', system-ui, sans-serif" font-size="11.5" font-weight="600">Hash drift &amp; SQL hallucinations: if Stage 2/3</text>
+  <text x="595" y="649" fill="#8f442d" font-family="'DM Sans', system-ui, sans-serif" font-size="11.5">LLMs emit raw SQL, one typo breaks every lineage.</text>
+  <text x="895" y="631" fill="#57554f" font-family="'DM Sans', system-ui, sans-serif" font-size="11.5">Zero portability if uncompiled: Wave Seal locks</text>
+  <text x="895" y="649" fill="#57554f" font-family="'DM Sans', system-ui, sans-serif" font-size="11.5">one target-neutral IR across all 11 engines.</text>
+</svg>
