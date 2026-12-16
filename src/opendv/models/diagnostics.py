@@ -21,6 +21,13 @@ KeyTierEnum = Literal[
 
 GateId = Literal["ONT", "V1", "V2", "V3", "V4", "V5", "V6", "V6b", "V7", "V8"]
 DiagnosticSeverity = Literal["BLOCKER", "ERROR", "WARN", "ADVISORY"]
+BlastRadiusTier = Literal[
+    "IRREVERSIBLE_REKEY",
+    "NEW_STRUCTURE_REQUIRED",
+    "DOWNSTREAM_QUERY_DEBT",
+    "ADDITIVE_MITIGABLE",
+]
+ConstraintSeverity = Literal["BLOCKER", "HIGH", "MEDIUM", "LOW", "INFO"]
 RealDataCheckStatus = Literal[
     "PASS_FULL",
     "PASS_SAMPLE_BOUNDED",
@@ -102,6 +109,32 @@ class HorizonQuestion(StrictModel):
     prompt: str
     options: list[HorizonOptionSpec]
     impact_summary: str
+    entity_names: list[str] = Field(default_factory=list)
+
+
+class PromotedConstraintFinding(StrictModel):
+    """Anchor-verified V8 Horizon finding promoted into Stage-3 constraints."""
+
+    finding_id: str
+    title: str
+    entity_name: str | None = None
+    attribute_name: str | None = None
+    concept_uri: str | None = None
+    relationship_uri: str | None = None
+    blast_radius: BlastRadiusTier
+    severity: ConstraintSeverity
+    brk_code: str
+    anchor_kind: Literal[
+        "finding_id",
+        "citation",
+        "ontology_concept",
+        "ontology_relationship",
+        "ontology_enum",
+    ]
+    citation_doc_id: str | None = None
+    citation_page: int | None = None
+    citation_quote: str | None = None
+    rationale: str
 
 
 BucketAOperator = Literal[
@@ -134,6 +167,9 @@ class HorizonCriticVerdict(StrictModel):
     bucket_a_ops: list[BucketAOperatorCall] = Field(default_factory=list)
     bucket_b_questions: list[HorizonQuestion] = Field(default_factory=list)
     bucket_c_watchlist: list[str] = Field(default_factory=list)
+    promoted_constraints: list[PromotedConstraintFinding] = Field(default_factory=list)
+    promoted_rejected_count: int = Field(default=0, ge=0)
+    evaluated_ir_sha256: str | None = None
 
 
 class VerifierDiagnostic(StrictModel):
@@ -188,9 +224,11 @@ class IRProverReport(StrictModel):
 
 __all__ = [
     "AntiPatternJustification",
+    "BlastRadiusTier",
     "BucketAOperator",
     "BucketAOperatorCall",
     "ClarificationQuestion",
+    "ConstraintSeverity",
     "DiagnosticSeverity",
     "DocumentCitationRef",
     "EmitterDefectReport",
@@ -201,6 +239,7 @@ __all__ = [
     "HorizonQuestion",
     "IRProverReport",
     "KeyTierEnum",
+    "PromotedConstraintFinding",
     "RealDataCheckStatus",
     "RealDataRuleResult",
     "StrictModel",

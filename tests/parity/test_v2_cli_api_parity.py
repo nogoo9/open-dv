@@ -502,7 +502,7 @@ async def test_uat_v26_e2e_01_w001_to_w002_3way_parity(
                 await mcp.initialize()
                 listed = await mcp.list_tools()
                 assert {t.name for t in listed.tools} == set(MCP_TOOL_NAMES)
-                assert len(listed.tools) == 17
+                assert len(listed.tools) == 21
 
                 err, mcp_proj = await _mcp_json(mcp, "project_get")
                 assert not err and mcp_proj["project_id"] == pid

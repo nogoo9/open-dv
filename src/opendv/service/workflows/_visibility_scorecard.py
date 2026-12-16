@@ -6,14 +6,8 @@ from collections.abc import Sequence
 from typing import Literal
 
 from opendv.modeling._interrupt_policy import attach_conflicting_decision_ids
-from opendv.models.diagnostics import AntiPatternJustification, IRProverReport, VerifierDiagnostic
-from opendv.models.events import OcrPageReceipt
+from opendv.models.diagnostics import IRProverReport, VerifierDiagnostic
 from opendv.models.modeling_preferences import ModelingPreferences
-from opendv.models.ontology import GraphAOntology
-from opendv.models.project import EvolutionLockSpec, OntologyWaiverSpec
-from opendv.models.project_spi import ArtifactKind
-from opendv.models.sources import DocumentMap
-from opendv.models.vault_ir_certified import CertifiedVaultIR
 from opendv.models.wire_dtos_visibility import (
     ScorecardCheckRow,
     ScorecardGateId,
@@ -22,18 +16,9 @@ from opendv.models.wire_dtos_visibility import (
 )
 from opendv.project.core.service import ProjectService
 from opendv.project.spi import RuntimeCoordinationStore
-from opendv.service._mcp_ports import list_all_project_artifacts, load_source_profiles_for_wave
-from opendv.service.workflows._run_adapters import list_project_runs
-from opendv.service.workflows._vault_decisions import load_effective_active_decisions
-from opendv.service.workflows._vault_revisions import (
-    load_cegar_result,
-    resolve_evolution_lock_for_wave,
-)
-from opendv.service.workflows._visibility_freshness import (
-    build_page_meta,
-    prepare_vault_read_context,
-)
-from opendv.verifier import VerifierContext, VerifierReport, run_v1_to_v6_gates
+from opendv.service.workflows._vault_analysis_context import load_vault_analysis_context
+from opendv.service.workflows._visibility_freshness import build_page_meta
+from opendv.verifier import run_v1_to_v6_gates
 
 _V1_V5_RULE_CATALOG: tuple[tuple[ScorecardGateId, str, str], ...] = (
     *[
@@ -80,109 +65,6 @@ _WAIVABLE_V1_RULES: frozenset[str] = frozenset(
 )
 
 
-def _load_lightweight_context(
-    project_service: ProjectService,
-    project_id: str,
-    wave_id: str | None,
-) -> VerifierContext:
-    """Build lightweight VerifierContext skipping MinHash clustering & DuckDB sample I/O."""
-    view = project_service.get_project_view(project_id)
-    ont: GraphAOntology | None = None
-    if view.active_ontology_rev_id:
-        env = project_service.get_artifact(
-            project_id, revision_id=view.active_ontology_rev_id, include_payload=True
-        )
-        if isinstance(env.payload, dict):
-            ont = GraphAOntology.model_validate(env.payload)
-    _, loaded_profiles = load_source_profiles_for_wave(project_service, project_id, wave_id=wave_id)
-    profiles = [p for p in loaded_profiles if p.tables]
-    doc_maps = [
-        DocumentMap.model_validate(a.payload)
-        for a in list_all_project_artifacts(
-            project_service,
-            project_id,
-            kind=ArtifactKind.DOCUMENT_MAP,
-            is_active_only=True,
-            include_payload=True,
-        )
-        if isinstance(a.payload, dict)
-    ]
-    ocr_receipts = [
-        OcrPageReceipt.model_validate(a.payload)
-        for a in list_all_project_artifacts(
-            project_service,
-            project_id,
-            kind=ArtifactKind.OCR_RECEIPT,
-            is_active_only=False,
-            include_payload=True,
-        )
-        if isinstance(a.payload, dict)
-    ]
-    persisted_waivers = [
-        AntiPatternJustification.model_validate(a.payload)
-        for a in list_all_project_artifacts(
-            project_service,
-            project_id,
-            kind=ArtifactKind.VAULT_WAIVER,
-            is_active_only=True,
-            include_payload=True,
-        )
-        if isinstance(a.payload, dict) and (wave_id is None or a.wave_id in (wave_id, None))
-    ]
-    ont_waivers = [
-        OntologyWaiverSpec.model_validate(a.payload)
-        for a in list_all_project_artifacts(
-            project_service,
-            project_id,
-            kind=ArtifactKind.ONTOLOGY_WAIVER,
-            is_active_only=True,
-            include_payload=True,
-        )
-        if isinstance(a.payload, dict)
-    ]
-    locks: EvolutionLockSpec | None = None
-    if wave_id:
-        locks = resolve_evolution_lock_for_wave(project_service, project_id, wave_id, None)
-    active_decisions = load_effective_active_decisions(project_service, project_id, wave_id=wave_id)
-    return VerifierContext(
-        profiles=profiles,
-        ontology=ont,
-        evolution_locks=locks,
-        prior_certified_ir=None,
-        document_maps=doc_maps,
-        ocr_receipts=ocr_receipts,
-        ontology_waivers=ont_waivers,
-        policy=view.settings_snapshot.cegar_policy,
-        modeling_preferences=view.settings_snapshot.modeling_preferences,
-        persisted_waivers=persisted_waivers,
-        active_modeling_decisions=tuple(active_decisions),
-        real_row_proving=False,
-    )
-
-
-def _load_wave_v6_report(
-    project_service: ProjectService,
-    runtime_store: RuntimeCoordinationStore,
-    project_id: str,
-    wave_id: str | None,
-    wave_number: int,
-    ir_sha256: str,
-) -> VerifierReport | None:
-    if wave_id:
-        rcpt_json = runtime_store.get_verify_receipt(project_id, wave_id, ir_sha256)
-        if rcpt_json:
-            return VerifierReport.model_validate_json(rcpt_json)
-
-    step6_runs = list_project_runs(
-        runtime_store, project_id, step="step6", project_service=project_service
-    )
-    for rs in step6_runs:
-        res = load_cegar_result(runtime_store, project_id, rs.run_id)
-        if res is not None and res.wave_number == wave_number:
-            return res.verifier_report
-    return None
-
-
 def _union_conflicts(diags: Sequence[VerifierDiagnostic]) -> list[str]:
     return sorted({did for d in diags for did in d.conflicting_decision_ids})
 
@@ -200,16 +82,21 @@ def get_vault_scorecard(
     offset: int = 0,
 ) -> VaultScorecardResp:
     """Evaluate symbolic V1-V5/V6b checks + wave-matched V6 runtime invariants."""
-    clean_pid, eff_limit, eff_offset, target_wave, ir_env, freshness = prepare_vault_read_context(
-        project_service, project_id, wave_id=wave_id, limit=limit, offset=offset
+    analysis_ctx = load_vault_analysis_context(
+        project_service,
+        runtime_store,
+        project_id,
+        wave_id=wave_id,
+        limit=limit,
+        offset=offset,
+        include_docs=True,
     )
-    ir = CertifiedVaultIR.model_validate(ir_env.payload)
-    eff_wave_id = target_wave.wave_id if target_wave else wave_id
-    ctx = _load_lightweight_context(project_service, clean_pid, eff_wave_id)
+    ir = analysis_ctx.ir
+    eff_limit, eff_offset = analysis_ctx.limit, analysis_ctx.offset
+    freshness = analysis_ctx.freshness
+    ctx = analysis_ctx.verifier_ctx
+    active_decisions = analysis_ctx.active_decisions
     report = run_v1_to_v6_gates(ir, ctx, prover=None, include_v6b=True)
-    active_decisions = list(ctx.active_modeling_decisions) or load_effective_active_decisions(
-        project_service, clean_pid, wave_id=eff_wave_id
-    )
     attach_conflicting_decision_ids(
         report, ir, ontology=ctx.ontology, active_decisions=active_decisions
     )
@@ -326,14 +213,7 @@ def get_vault_scorecard(
             )
         )
 
-    v6_report = _load_wave_v6_report(
-        project_service,
-        runtime_store,
-        clean_pid,
-        eff_wave_id,
-        ir.wave_number,
-        ir_env.content_sha256,
-    )
+    v6_report = analysis_ctx.v6_report
     if v6_report is not None:
         v6_report = v6_report.model_copy(deep=True)
         attach_conflicting_decision_ids(

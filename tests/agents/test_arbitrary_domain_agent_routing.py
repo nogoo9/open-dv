@@ -63,9 +63,10 @@ async def test_agy_glossary_bootstrapper_fast_model_routing_and_precedence(
     fake_bin = tmp_path / "agy.exe"
     fake_bin.write_text("stub", encoding="utf-8")
 
-    # Sanity guard: policy pack lists stay intact (6 packs, 9 override targets incl. document_scan)
-    assert len(AGENT_PACK_IDS) == 6
-    assert len(VALID_MODEL_OVERRIDE_TARGETS) == 9
+    # Sanity guard: policy pack lists stay intact (7 packs, 10 override targets incl. document_scan)
+    assert len(AGENT_PACK_IDS) == 7
+    assert "dv-preseal-brief" in AGENT_PACK_IDS
+    assert len(VALID_MODEL_OVERRIDE_TARGETS) == 10
 
     draft_payload = {
         "terms": [

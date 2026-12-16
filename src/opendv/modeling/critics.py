@@ -17,6 +17,7 @@ from opendv.modeling._modeling_progress import (
     emit_ctx_progress,
     stage_label_for,
 )
+from opendv.modeling._v8_anchor import validate_v8_promoted_constraints
 from opendv.modeling._waiver_rubric import (
     audit_v6b_justifications,
     finalize_v6b_report_and_draft,
@@ -113,6 +114,7 @@ async def run_v8_horizon_critic(
     budget: HarnessBudget,
     harness: ModelingHarnessPort,
     secondary_critic_harness: ModelingHarnessPort | None = None,
+    ontology: GraphAOntology | None = None,
     model_overrides: Mapping[str, str] | None = None,
     modeling_preferences: ModelingPreferences | None = None,
     business_context_hints: str | None = None,
@@ -128,11 +130,11 @@ async def run_v8_horizon_critic(
     )
     guide, _ = resolve_modeling_guide(guide_markdown, pack_loader)
     sys_inst = _load_pack_text("dv-horizon-critic", pack_loader=pack_loader)
-    frag = fragility_summary or scan_fragility_surface(ir, profiles, locks)
+    frag = fragility_summary or scan_fragility_surface(ir, profiles, locks, ontology)
     prompt = build_v8_prompt(
-        ir, frag, profiles, locks, horizon_assumptions, modeling_preferences=prefs,
-        business_context_hints=business_context_hints, guide_markdown=guide,
-        pack_loader=pack_loader,
+        ir, frag, profiles, locks, horizon_assumptions, ontology=ontology,
+        modeling_preferences=prefs, business_context_hints=business_context_hints,
+        guide_markdown=guide, pack_loader=pack_loader,
     )
     ovr = model_overrides or {}
     v8_ovr = (ovr.get("dv-horizon-critic") or ovr.get("FRONTIER_CRITIC") or "").strip() or None
@@ -151,7 +153,16 @@ async def run_v8_horizon_critic(
     raw = parse_critic_verdict(
         res, HorizonCriticVerdict, agent_id="dv-horizon-critic", run_id=run_id
     )
-    return anonymize_horizon_verdict(normalize_horizon_verdict(raw)), res
+    normalized = normalize_horizon_verdict(raw)
+    anchored = validate_v8_promoted_constraints(
+        normalized,
+        ir=ir,
+        profiles=profiles,
+        locks=locks,
+        horizon_assumptions=horizon_assumptions,
+        ontology=ontology,
+    )
+    return anonymize_horizon_verdict(anchored), res
 
 
 async def evaluate_v7_and_v6b(

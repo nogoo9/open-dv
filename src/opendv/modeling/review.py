@@ -146,6 +146,7 @@ async def run_v8_horizon_review(
         on_draft_preview=request.on_draft_preview,
         wave_number=prior_result.wave_number,
         active_modeling_decisions=request.active_modeling_decisions,
+        ontology=request.ontology,
     )
     total_turns = prior_result.turns_used + horizon_out.turns_added
     total_tokens = prior_result.tokens_used + horizon_out.tokens_added
@@ -171,7 +172,10 @@ async def run_v8_horizon_review(
                 "draft_ir": horizon_out.draft_ir,
                 "verifier_report": horizon_out.verifier_report,
                 "fragility_summary": scan_fragility_surface(
-                    horizon_out.certified_ir, request.profiles, request.wave.evolution_locks
+                    horizon_out.certified_ir,
+                    request.profiles,
+                    request.wave.evolution_locks,
+                    request.ontology,
                 ),
                 "v8_verdict": horizon_out.v8_verdict,
                 "v7_verdict": horizon_out.v7_verdict or prior_result.v7_verdict,
@@ -198,6 +202,8 @@ async def run_v8_horizon_review(
             prior_result.attempts_used,
             energy_e=horizon_out.verifier_report.energy_e,
             status="CERTIFIED",
+            steering_score_before=horizon_out.steering_score_before,
+            steering_score_after=horizon_out.steering_score_after,
         ),
     )
     notify_live_state(
@@ -238,7 +244,7 @@ async def run_v8_horizon_review(
             "evolution_lock": evo_lock,
             "verifier_report": horizon_out.verifier_report,
             "fragility_summary": scan_fragility_surface(
-                sealed_ir, request.profiles, request.wave.evolution_locks
+                sealed_ir, request.profiles, request.wave.evolution_locks, request.ontology
             ),
             "v8_verdict": horizon_out.v8_verdict,
             "v7_verdict": horizon_out.v7_verdict or prior_result.v7_verdict,

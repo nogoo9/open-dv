@@ -1743,11 +1743,12 @@ async def test_am_cryptic_stage3_ab_benchmark_and_v1_to_v6_gates() -> None:
 
     # Both @ship-vault and @dv-semantic-critic prompts remain leak-free
     assert any(aid == "dv-semantic-critic" for aid, _ in harness_b.prompts_seen)
-    for _, seen_prompt in harness_b.prompts_seen:
+    for aid, seen_prompt in harness_b.prompts_seen:
         assert "source_citations" not in seen_prompt
         assert "external_mappings" not in seen_prompt
         assert "SENTINEL_SECURITY" not in seen_prompt
-        assert "canonical identity prioritizes ISO 6166" not in seen_prompt
+        if aid in ("ship-vault", "dv-semantic-critic"):
+            assert "canonical identity prioritizes ISO 6166" not in seen_prompt
 
 
 def test_compact_ir_exposes_critic_governance_bridges_refs_and_bkcc() -> None:

@@ -1,4 +1,4 @@
-"""Layer-5 unified stdio MCP domain lifecycle tool surface (17 tools)."""
+"""Layer-5 unified stdio MCP domain lifecycle tool surface (20 tools)."""
 
 from __future__ import annotations
 
@@ -12,6 +12,11 @@ from opendv.cli._mcp_resources import (
     bound_json_payload,
     redact_source_summary,
     resolve_scoped_project_id,
+)
+from opendv.cli._mcp_surface_analysis import (
+    MANAGED_AGENT_ANALYSIS_MCP_TOOL_NAMES,
+    MANAGED_ANALYSIS_MCP_TOOL_NAMES,
+    MANAGED_READ_ONLY_ANALYSIS_MCP_TOOL_NAMES,
 )
 from opendv.models import (
     CegarPolicy,
@@ -51,7 +56,7 @@ from opendv.service._mcp_parse_tools import (
     run_mcp_sync,
 )
 
-MCP_TOOL_NAMES: tuple[str, ...] = (
+_BASE_LIFECYCLE_TOOL_NAMES: tuple[str, ...] = (
     "project_get",
     "source_list",
     "evidence_tables_index",
@@ -71,6 +76,11 @@ MCP_TOOL_NAMES: tuple[str, ...] = (
     "storage_query",
 )
 
+MCP_TOOL_NAMES: tuple[str, ...] = (
+    *_BASE_LIFECYCLE_TOOL_NAMES,
+    *MANAGED_ANALYSIS_MCP_TOOL_NAMES,
+)
+
 LIFECYCLE_READ_ONLY_TOOLS: frozenset[str] = frozenset(
     {
         "project_get",
@@ -82,6 +92,7 @@ LIFECYCLE_READ_ONLY_TOOLS: frozenset[str] = frozenset(
         "vault_status",
         "vault_verify",
         "storage_query",
+        *MANAGED_READ_ONLY_ANALYSIS_MCP_TOOL_NAMES,
     }
 )
 LIFECYCLE_AGENT_STAGE_TOOLS: frozenset[str] = LIFECYCLE_READ_ONLY_TOOLS | frozenset(
@@ -90,6 +101,7 @@ LIFECYCLE_AGENT_STAGE_TOOLS: frozenset[str] = LIFECYCLE_READ_ONLY_TOOLS | frozen
         "ontology_construct",
         "vault_build",
         "storage_compile",
+        *MANAGED_AGENT_ANALYSIS_MCP_TOOL_NAMES,
     }
 )
 LIFECYCLE_STEWARD_TOOLS: frozenset[str] = frozenset(MCP_TOOL_NAMES)

@@ -3,23 +3,19 @@
 from __future__ import annotations
 
 import json
-import re
 from collections import Counter
 from collections.abc import Collection, Iterable, Sequence
 from typing import Any
 
 import opendv.models as m
+from opendv.constraints import scan_fragility_surface as scan_fragility_surface
 from opendv.modeling.token_utils import count_tokens
-from opendv.models.domain_packs import is_candidate_alt_bk_column
 from opendv.models.pii_tokenizer import strip_pii_spans
 
 MAX_ATTR_DESCRIPTION_TOKENS = 4_000
 
 CompactColumnTuple = tuple[str, str, str, int | None, str | None, float, str | None]
-_MAS_RE = re.compile(r"(?i)(?:_seq|_line|_item|_ord|_idx|status|state|type)$")
-_TEMP_RE = re.compile(r"(?i)(?:_at|_dts|_date|effective|valid|applied|as_of)")
 _SP = Sequence[m.SourceProfile]
-_EL = m.EvolutionLockSpec | None
 
 
 def _j(x: Any) -> Any:
@@ -53,92 +49,6 @@ def build_compact_7tuple_summary(profiles: _SP) -> list[CompactColumnTuple]:
         for t in _tbls(profiles)
         for c in t.columns
     ]
-
-
-def scan_fragility_surface(
-    ir: m.CertifiedVaultIR,
-    profiles: _SP,
-    locks: _EL = None,
-    *,
-    compact_limit_per_kind: int | None = None,
-) -> m.FragilitySurfaceSummary:
-    """Fragility surface scan."""
-    cap = max(0, compact_limit_per_kind) if compact_limit_per_kind is not None else None
-    tmap = {"TIER_3_LOCAL_SCOPED": 0, "TIER_2_ENTERPRISE_SOR": 1}
-    hubs = [
-        (
-            (
-                tmap.get(h.key_tier, 2),
-                not any(m.SURROGATE_BK_RE.search(b.col_name) for b in bks),
-                s,
-            ),
-            s,
-        )
-        for h in ir.hubs
-        if not h.is_planned_concept
-        for bks in (h.business_keys,)
-        for s in (f"{h.hub_name}({h.key_tier}):{','.join(b.col_name for b in bks)}",)
-    ]
-    if locks:
-        hubs += [
-            ((3, True, s), s)
-            for hn, cols in sorted(locks.locked_hub_bks.items())
-            for s in (f"LOCKED:{hn}:{','.join(cols)}",)
-        ]
-    links = [
-        ((-len(ps), not any(p.is_nullable for p in ps), s), s)
-        for k in ir.links
-        for ps in (k.participants,)
-        for s in (
-            f"{k.link_name}[{k.link_kind}]:"
-            f"{','.join(f'{p.role_name}->{p.hub_name}' for p in ps)}",
-        )
-    ]
-    sas: list[Any] = []
-    narrow: list[Any] = []
-    gaps: list[Any] = []
-    for s in ir.satellites:
-        sn, attrs = s.sat_name, s.attributes
-        if s.sat_kind == "STANDARD" and not s.child_dependent_keys:
-            v, n = f"{sn}->{s.parent_name}", -len(attrs)
-            sas.append(((not any(_MAS_RE.search(a.name) for a in attrs), n, v), v))
-            if not s.is_bitemporal and not s.applied_dts_col:
-                gaps.append(((not any(_TEMP_RE.search(a.name) for a in attrs), n, sn), sn))
-        for a in attrs:
-            lt = a.logical_type
-            pr = lt.precision if isinstance(lt, m.DecimalType) else 19 if lt == "INT32" else 99
-            if pr <= 19 and pr != 18:
-                narrow.append(((pr, r := f"{sn}.{a.name}"), r))
-    mod = {b.col_name for h in ir.hubs for b in h.business_keys}
-    alts = [
-        (
-            (
-                0
-                if is_candidate_alt_bk_column(cn)
-                else 1
-                if c.is_pk and c.surrogate_score < 0.75
-                else 2,
-                not c.is_pk,
-                r := f"{t.table_id}.{cn}",
-            ),
-            r,
-        )
-        for t in _tbls(profiles)
-        for c in t.columns
-        for cn in (c.col_name,)
-        if (c.is_pk or is_candidate_alt_bk_column(cn) or cn.endswith("_id")) and cn not in mod
-    ]
-    return m.FragilitySurfaceSummary(**{
-        k: [v for _, v in sorted(xs)][:cap]
-        for k, xs in (
-            ("hub_bks", hubs),
-            ("link_arities", links),
-            ("single_active_sats", sas),
-            ("narrow_numeric_cols", narrow),
-            ("bitemporal_gaps", gaps),
-            ("candidate_alt_bks", alts),
-        )
-    })
 
 
 def _partition_concept_bindings(

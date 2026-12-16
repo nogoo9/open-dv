@@ -107,7 +107,6 @@ export type AttemptSnapshotSpec = S["AttemptSnapshotSpec"];
 export type ClarificationQuestion = S["ClarificationQuestion"];
 export type HorizonQuestion = S["HorizonQuestion"];
 export type HorizonOptionSpec = S["HorizonOptionSpec"];
-export type HorizonActionReq = S["HorizonActionReq"];
 export type HorizonCriticVerdict = S["HorizonCriticVerdict"];
 export type BucketAOperatorCall = S["BucketAOperatorCall"];
 export type ExternalMcpReceipt = S["ExternalMcpReceipt"];

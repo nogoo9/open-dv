@@ -90,7 +90,7 @@ Watch all **8 live Workbench & Pure-CLI Co-Pilot tutorials with voiceover and cl
 ```mermaid
 flowchart LR
     WB["1. Web Workbench<br/>uv run opendv serve (:8420)"] --> CORE["Shared 4-Stage Engine<br/>Grounding + CEGAR + DuckDB Proof"]
-    CLI["2. Unified CLI (100 subcommands)<br/>uv run opendv ..."] --> CORE
+    CLI["2. Unified CLI (105 subcommands)<br/>uv run opendv ..."] --> CORE
     MCP["3. Stdio MCP Server<br/>uv run opendv mcp serve"] --> CORE
     SKILLS["4. Standalone Agent Skills<br/>uv run opendv skills export"] --> EXT["External Coding Agents<br/>(Zero Project DB Required)"]
 ```
@@ -114,7 +114,7 @@ uv run opendv --json settings show
 uv run opendv serve --host 127.0.0.1 --port 8420
 ```
 
-### Path 2: Unified CLI (`100` Subcommands Across `14` Top-Level Entries)
+### Path 2: Unified CLI (`105` Subcommands Across `16` Top-Level Entries)
 
 Run end-to-end projects on the bundled Asset Management sample dataset ([`data/public_am/`](data/public_am/) — full walkthrough in [`examples/v2_asset_management/README.md`](examples/v2_asset_management/README.md)):
 
@@ -155,11 +155,11 @@ uv run opendv --json ontology project --grounding grounding_resp.json --profile 
 uv run opendv --json model verify --input req.json --draft-ir draft_ir.json --profile profile.json
 ```
 
-All `100` leaf CLI subcommands across `14` top-level entries are documented in [`docs/16-cli-reference.md`](docs/16-cli-reference.md) (including `--api-url http://127.0.0.1:8420` remote proxying).
+All `105` leaf CLI subcommands across `16` top-level entries are documented in [`docs/16-cli-reference.md`](docs/16-cli-reference.md) (including `--api-url http://127.0.0.1:8420` remote proxying).
 
 ### Path 3: Stdio MCP Server (`opendv mcp serve`)
 
-Expose scoped project, runtime state, or stateless parsing tools (`37` tools) and read-only skill resources to `agy`, `claude-cli`, `claude`, and `gemini`:
+Expose scoped project, runtime state, stateless parsing, or stateless analysis tools (`44` tools) and read-only skill resources to `agy`, `claude-cli`, `claude`, and `gemini`:
 
 ```bash
 uv run opendv mcp serve --profile project --capability read_only --project am_demo
@@ -170,10 +170,10 @@ uv run opendv mcp serve --profile project --capability read_only --project am_de
 Adopt Open-DV's interactive co-pilot (`opendv-copilot`), Data Vault 2.0 modeling discipline, and deterministic CLI workflows directly inside `agy`, Claude Code, or Cursor:
 
 ```bash
-# List all 5 bundled public Agent Skills and reference guides
+# List all 7 bundled public Agent Skills and reference guides
 uv run opendv --json skills list
 
-# Export all 5 skills to .agents/skills/ for agy (or --target claude / cursor)
+# Export all 7 skills to .agents/skills/ for agy (or --target claude / cursor)
 uv run opendv skills export --target agents --force
 ```
 
@@ -219,6 +219,8 @@ All targets are compiled from verified `VaultSchemaIR v2.0` ASTs under [`src/ope
 | **Ontology Grounding (`opendv.grounding`)** | [`README`](docs/components/grounding/README.md) | [`User Guide`](docs/components/grounding/user-guide.md) | [`Contributor Guide`](docs/components/grounding/contributor-guide.md) | [`FIBO Pack v2`](docs/designs/ontology-grounding-engine-and-fibo-pack.md) · [`Arbitrary Domain`](docs/designs/arbitrary-domain-grounding-and-glossary-bootstrap.md) · [`Unstructured Step 4`](docs/designs/unstructured-ontology-grounding-and-step4-unification.md) · [`Structured-Anchored`](docs/designs/structured-anchored-unstructured-enrichment.md) · [`Generalized Enrichment`](docs/designs/generalize-unstructured-document-enrichment.md) |
 | **DV 2.0 Modeling (`opendv.modeling`)** | [`README`](docs/components/modeling/README.md) | [`User Guide`](docs/components/modeling/user-guide.md) | [`Contributor Guide`](docs/components/modeling/contributor-guide.md) | [`DV 2.0 Modeling & Governance`](docs/designs/dv2-modeling-engine-and-governance.md) |
 | **Unstructured Parsing (`opendv.parsing`)** | [`README`](docs/components/parsing/README.md) | [`User Guide`](docs/components/parsing/user-guide.md) | [`Contributor Guide`](docs/components/parsing/contributor-guide.md) | [`Unstructured Parsing Engine`](docs/designs/unstructured-parsing-engine.md) |
+| **Vault Constraints (`opendv.constraints`)** | [`README`](docs/components/constraints/README.md) | [`User Guide`](docs/components/constraints/user-guide.md) | [`Contributor Guide`](docs/components/constraints/contributor-guide.md) | [`Constraints & Scoring Spec`](docs/designs/vault-constraints-and-scoring-components.md) |
+| **Vault Scoring (`opendv.scoring`)** | [`README`](docs/components/scoring/README.md) | [`User Guide`](docs/components/scoring/user-guide.md) | [`Contributor Guide`](docs/components/scoring/contributor-guide.md) | [`Constraints & Scoring Spec`](docs/designs/vault-constraints-and-scoring-components.md) |
 
 ### Platform Specs, Skills & Codebase Layout
 
@@ -227,7 +229,7 @@ All targets are compiled from verified `VaultSchemaIR v2.0` ASTs under [`src/ope
 - **Built-In Guide & Whitepaper:** [`docs/guide/introduction.md`](docs/guide/introduction.md) · [`docs/guide/technical-whitepaper.md`](docs/guide/technical-whitepaper.md) · [`docs/guide/ontology-lifecycle-glossary.md`](docs/guide/ontology-lifecycle-glossary.md)
 - **Scenarios, Blueprints & CLI Reference:** [`docs/16-cli-reference.md`](docs/16-cli-reference.md) · [`docs/29-discovery-grounding-and-evolution-scenarios.md`](docs/29-discovery-grounding-and-evolution-scenarios.md) · [`docs/30-enterprise-dv2-modeling-and-loop-engineering.md`](docs/30-enterprise-dv2-modeling-and-loop-engineering.md) · [`docs/31-v2-e2e-requirements-gaps-and-uat-spec.md`](docs/31-v2-e2e-requirements-gaps-and-uat-spec.md) · [`docs/32-v2-user-experience-and-scenario-guide.md`](docs/32-v2-user-experience-and-scenario-guide.md)
 - **DV 2.0 Rules & Theory:** [`docs/DV2_AGENT_REFERENCE_GUIDE.md`](docs/DV2_AGENT_REFERENCE_GUIDE.md) · [`docs/00`](docs/00-mission-vision-and-functional-requirements.md) · [`01`](docs/01-core-modelling-spec.md) · [`02`](docs/02-schema-stability-and-evolution.md) · [`04`](docs/04-unstructured-and-multimodal-dv2.md) · [`05`](docs/05-elm-calculus-and-reference-algorithms.md) · [`14`](docs/14-end-to-end-consistency-and-scenarios-audit.md) · [`24`](docs/24-ontology-studio-engineering-learnings.md)
-- **External & Repo Agent Skills:** [`.agents/skills/opendv-copilot/`](.agents/skills/opendv-copilot/SKILL.md) · [`.agents/skills/data-vault-2-modeling/`](.agents/skills/data-vault-2-modeling/SKILL.md) · [`.agents/skills/opendv-grounding/`](.agents/skills/opendv-grounding/SKILL.md) · [`.agents/skills/opendv-modeling/`](.agents/skills/opendv-modeling/SKILL.md) · [`.agents/skills/opendv-parsing/`](.agents/skills/opendv-parsing/SKILL.md) · [`.agents/skills/opendv-website-regen/`](.agents/skills/opendv-website-regen/SKILL.md)
+- **External & Repo Agent Skills:** [`.agents/skills/opendv-copilot/`](.agents/skills/opendv-copilot/SKILL.md) · [`.agents/skills/data-vault-2-modeling/`](.agents/skills/data-vault-2-modeling/SKILL.md) · [`.agents/skills/opendv-grounding/`](.agents/skills/opendv-grounding/SKILL.md) · [`.agents/skills/opendv-modeling/`](.agents/skills/opendv-modeling/SKILL.md) · [`.agents/skills/opendv-parsing/`](.agents/skills/opendv-parsing/SKILL.md) · [`.agents/skills/opendv-constraints/`](.agents/skills/opendv-constraints/SKILL.md) · [`.agents/skills/opendv-scoring/`](.agents/skills/opendv-scoring/SKILL.md) · [`.agents/skills/opendv-website-regen/`](.agents/skills/opendv-website-regen/SKILL.md)
 - **Team & Collective:** [opendv.nogoo9.xyz/about/](https://opendv.nogoo9.xyz/about/) (13 cats, 2 humans, plus Claude, Gemini & Google Antigravity)
 - **Governance, Security & Core Directories:** [`CONTRIBUTING.md`](CONTRIBUTING.md) · [`GOVERNANCE.md`](GOVERNANCE.md) · [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md) · [`ROADMAP.md`](ROADMAP.md) · [`SECURITY.md`](SECURITY.md) · [`docs/SECURITY_ASSURANCE.md`](docs/SECURITY_ASSURANCE.md) · [`LICENSE`](LICENSE) · [`src/opendv/`](src/opendv/) (5-layer Python package), [`web/`](web/) (React 19 Workbench), [`schemas/v2/`](schemas/v2/) (OpenAPI/CLI/error contracts), and [`docs/archive/`](docs/archive/README.md) (archived V1 docs & mockups).
 

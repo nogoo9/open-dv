@@ -437,7 +437,9 @@ def verify_draft_vault(
         prior_ir=request.wave.prior_certified_ir,
         locks=request.wave.evolution_locks,
     )
-    fragility = scan_fragility_surface(cert_ir, request.profiles, request.wave.evolution_locks)
+    fragility = scan_fragility_surface(
+        cert_ir, request.profiles, request.wave.evolution_locks, request.ontology
+    )
 
     is_certified = report.passed and report.v1_v6_fail_count == 0 and report.v6b_fail_count == 0
     status: Literal["CERTIFIED_FAST", "UNCERTIFIED_DRAFT"] = (

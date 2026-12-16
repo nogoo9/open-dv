@@ -19,7 +19,7 @@ from opendv.project._os.locks import locked_file_access
 from opendv.project._os.proc_fs import check_wal_filesystem_safe
 
 USER_VERSION: Final[int] = 1
-RUNTIME_USER_VERSION: Final[int] = 4
+RUNTIME_USER_VERSION: Final[int] = 5
 _BUSY_TIMEOUT_MS: Final[int] = 5000
 
 _SQLITE_BUSY_CODES: Final[frozenset[int]] = frozenset({5, 6})
@@ -129,6 +129,24 @@ PROJECT_DDL: Final[tuple[str, ...]] = (
     "CREATE INDEX IF NOT EXISTS idx_sources_status ON sources(status)",
 )
 
+_PRE_SEAL_BRIEF_V5_DDL: Final[tuple[str, ...]] = (
+    """
+    CREATE TABLE IF NOT EXISTS pre_seal_brief_cache (
+        project_id TEXT NOT NULL,
+        cache_key TEXT NOT NULL,
+        wave_id TEXT NOT NULL,
+        vault_ir_sha256 TEXT NOT NULL,
+        payload_json TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        PRIMARY KEY (project_id, cache_key)
+    )
+    """,
+    """
+    CREATE INDEX IF NOT EXISTS idx_pre_seal_brief_proj_lru
+    ON pre_seal_brief_cache(project_id, updated_at)
+    """,
+)
+
 RUNTIME_DDL: Final[tuple[str, ...]] = (
     """
     CREATE TABLE IF NOT EXISTS leases (
@@ -227,6 +245,7 @@ RUNTIME_DDL: Final[tuple[str, ...]] = (
         PRIMARY KEY (project_id, run_id)
     )
     """,
+    *_PRE_SEAL_BRIEF_V5_DDL,
 )
 
 
@@ -387,7 +406,7 @@ def _rebuild_run_state_records_v4(conn: sqlite3.Connection) -> None:
 
 
 def ensure_wal_schema(conn: sqlite3.Connection, ddl: tuple[str, ...], db_name: str) -> None:
-    """Initialize DDL on empty DBs, upgrade runtime v1..v3 -> v4, and verify user_version."""
+    """Initialize DDL on empty DBs, upgrade runtime v1..v4 -> v5, and verify user_version."""
     target_version = RUNTIME_USER_VERSION if ddl is RUNTIME_DDL else USER_VERSION
     ver_row = conn.execute("PRAGMA user_version").fetchone()
     version = int(ver_row[0]) if ver_row is not None else 0
@@ -408,6 +427,11 @@ def ensure_wal_schema(conn: sqlite3.Connection, ddl: tuple[str, ...], db_name: s
         for stmt in ddl:
             conn.execute(stmt)
         _rebuild_run_state_records_v4(conn)
+        conn.execute(f"PRAGMA user_version = {RUNTIME_USER_VERSION}")
+        return
+    if ddl is RUNTIME_DDL and version == 4:
+        for stmt in _PRE_SEAL_BRIEF_V5_DDL:
+            conn.execute(stmt)
         conn.execute(f"PRAGMA user_version = {RUNTIME_USER_VERSION}")
         return
     if version != target_version:

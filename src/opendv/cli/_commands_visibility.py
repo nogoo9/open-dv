@@ -16,7 +16,6 @@ from opendv.models import (
     SampleProofResp,
     VaultEntitiesPageResp,
     VaultEntityDetailResp,
-    VaultFragilityResp,
     VaultLineageResp,
     VaultScorecardResp,
 )
@@ -99,13 +98,6 @@ def _fmt_scorecard(res: VaultScorecardResp) -> str:
     for row in res.checks:
         lines.append(f"  [{row.gate}:{row.status}] {row.rule_id} - {row.plain_reason}")
     return "\n".join(lines)
-
-
-def _fmt_fragility(res: VaultFragilityResp) -> str:
-    return (
-        f"Fragility ({res.page.total} items, V8={res.tier_b_v8_status}, "
-        f"EVO={len(res.safe_absorptions)})"
-    )
 
 
 def _fmt_sample_proof(res: SampleProofResp) -> str:
@@ -415,27 +407,6 @@ def vault_scorecard(
     )
 
 
-def vault_fragility(
-    ctx: typer.Context,
-    project: ProjectOpt,
-    category: Annotated[
-        str | None, typer.Option("--category", help="Fragility category filter.")
-    ] = None,
-    entity: Annotated[str | None, typer.Option("--entity", help="Entity name filter.")] = None,
-    q: Annotated[str | None, typer.Option("--q", help="Search query.")] = None,
-    limit: Annotated[int, typer.Option("--limit", help="Page size (1..200).")] = 50,
-    offset: Annotated[int, typer.Option("--offset", help="Pagination offset.")] = 0,
-) -> None:
-    """Inspect deterministic Tier-A constraint fragility and EVO-01..08 guarantees."""
-    run_cli_action(
-        ctx,
-        lambda c: c.get_vault_fragility(
-            project, category=category, entity=entity, q=q, limit=limit, offset=offset
-        ),
-        plain_formatter=_fmt_fragility,
-    )
-
-
 def vault_sample_proof(
     ctx: typer.Context,
     project: ProjectOpt,
@@ -479,7 +450,6 @@ __all__ = [
     "ontology_concepts_app",
     "resolve_commit_exclusions",
     "vault_entities_app",
-    "vault_fragility",
     "vault_lineage",
     "vault_sample_proof",
     "vault_scorecard",

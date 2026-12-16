@@ -328,7 +328,9 @@ def build_result(
         next_action=resolve_next_action(status=status, report=rep),
         policy=req.policy, wave_number=ctx.wave_number, attempts_used=len(ctx.attempts),
         certified_ir=c_ir, draft_ir=d_ir, evolution_lock=evolution_lock, verifier_report=rep,
-        fragility_summary=scan_fragility_surface(c_ir, req.profiles, req.wave.evolution_locks)
+        fragility_summary=scan_fragility_surface(
+            c_ir, req.profiles, req.wave.evolution_locks, req.ontology
+        )
         if c_ir else None,
         v7_verdict=best.v7_verdict if best else None, v8_verdict=v8_verdict,
         anti_pattern_justifications=justs, pending_questions=list(pending_questions),

@@ -145,8 +145,8 @@ Stage 3 Mode-2 synthesis targets `DraftVaultIR`, validated via `StrictModel(extr
 - `P2`: `nx.all_simple_paths(..., cutoff=4)` length `>= 3` (`brg_*` prompt).
 - `P3`: `fk_turnover > 0.0` (`0.12` on `carrier_code`), `_MUT_RE` (`updated_at`), or sample reassignment (`SHP-901`) — notably stricter than `L1` `Alg A.3`'s `> 0.05` threshold.
 - `P4`: `surrogate_score >= 0.75` (`crm_customers.id`) and `2 <= distinct <= 20` (`auto_ref_table`).
-Answers persist via `record_decisions_from_hold_answers()` ([`_vault_decisions.py`](https://github.com/nogoo9/open-dv/blob/main/src/opendv/modeling/_vault_decisions.py)) as `ProjectModelingDecision` (`origin="survey_clarification"`).
+Answers persist via `record_decisions_from_hold_answers()` ([`_vault_decisions.py`](https://github.com/nogoo9/open-dv/blob/main/src/opendv/service/workflows/_vault_decisions.py)) as `ProjectModelingDecision` (`origin="survey_clarification"`).
 
 #### Note 4: Waiver Anti Forgery and S605 Hold
 - **Waiver Reset:** Executed in [`src/opendv/modeling/engine.py`](https://github.com/nogoo9/open-dv/blob/main/src/opendv/modeling/engine.py#L325-L330) before `S6-05`, `L1`, or `V7` run, forcing `actor="agent"` and `reviewed_by_v7=False`.
-- **`S6-05` Hold:** Implemented in [`_s605_hold.py`](https://github.com/nogoo9/open-dv/blob/main/src/opendv/modeling/_s605_hold.py). `ModelingPreferences.max_interrupt_rounds` (default `2`, range `0..4`) reserves `1` round for `V7` whenever `>= 2`. Resuming sets `skip_synthesis = False` (`engine.py:275-335`) and re-invokes `run_ship_vault_synthesis` with `hold_answers` and `prior_draft_ir`.
+- **`S6-05` Hold:** Implemented in [`_s605_hold.py`](https://github.com/nogoo9/open-dv/blob/main/src/opendv/modeling/_s605_hold.py). `ModelingPreferences.max_interrupt_rounds` (default `2`, range `0..4`) reserves `1` round for `V7` whenever `>= 2`. Resuming sets `skip_synthesis = False` (`engine.py:262-335`) and re-invokes `run_ship_vault_synthesis` with `hold_answers` and `prior_draft_ir`.

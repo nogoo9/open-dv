@@ -773,14 +773,19 @@ sys.exit(99)
 
 args = sys.argv[1:]
 schema = {{}}
+prompt = ""
 for i, a in enumerate(args):
     if a == "--json-schema" and i + 1 < len(args):
         raw = args[i + 1]
         schema = json.loads(pathlib.Path(raw).read_text(encoding="utf-8")) if os.path.isfile(raw) else json.loads(raw)
+    elif a.startswith("--print="):
+        prompt = a[len("--print="):]
+if not prompt and not sys.stdin.isatty():
+    prompt = sys.stdin.read()
 title = schema.get("title", "")
-if "SemanticCriticVerdict" in title:
+if "SemanticCriticVerdict" in title or '"title":"SemanticCriticVerdict"' in prompt or '"title": "SemanticCriticVerdict"' in prompt:
     payload = {{"score": 95, "findings": [], "accepted_waiver_ids": []}}
-elif "HorizonCriticVerdict" in title:
+elif "HorizonCriticVerdict" in title or '"title":"HorizonCriticVerdict"' in prompt or '"title": "HorizonCriticVerdict"' in prompt:
     payload = {{
         "score": 95,
         "classification": "REASONABLY_STABLE",

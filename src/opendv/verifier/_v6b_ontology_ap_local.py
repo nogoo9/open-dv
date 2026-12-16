@@ -9,7 +9,7 @@ import hashlib
 import re
 from collections.abc import Mapping, Sequence
 
-from opendv.models.diagnostics import AntiPatternJustification, VerifierDiagnostic
+from opendv.models.diagnostics import VerifierDiagnostic
 from opendv.models.domain_packs import is_standard_domain_entity_id
 from opendv.models.enrichment import TableRoleHint, TableRoleKind
 from opendv.models.modeling_preferences import PkContainmentOverlap
@@ -20,9 +20,9 @@ from opendv.models.pii_tokenizer import (
 )
 from opendv.models.project import OntologyWaiverSpec
 from opendv.models.sources import ColumnProfile, SourceProfile, TableProfile
+from opendv.models.vault_signals import SEQ_COL_RE, is_diagnostic_waived
 
 SOURCE_PREFIX_RE = re.compile(r"(?i)^(?:hub_)?(?:sfdc|sap|erp|crm|csv|parquet|tbl)_")
-SEQ_COL_RE = re.compile(r"(?i)(?:^line_no$|^seq_no$|^item_idx$|_seq$|_line_no$)")
 METRIC_COL_RE = re.compile(r"(?i)(?:_amt$|_amount$|_pct$|_qty$|_rate$)")
 FLOAT_SQL_RE = re.compile(r"(?i)^(?:DOUBLE|FLOAT|REAL|FLOAT4|FLOAT8)$")
 ID_GROUP_RE = re.compile(
@@ -93,34 +93,6 @@ def is_sensitive_col(
 ) -> bool:
     """Return True if column name, profile PII tags, or explicit flag indicate PII."""
     return explicit_pii or bool(col and col.pii_tags) or bool(RE_PII_COLUMN.search(col_name))
-
-
-def is_diagnostic_waived(
-    diag: VerifierDiagnostic,
-    *,
-    justifications: Sequence[AntiPatternJustification] = (),
-    ontology_waivers: Sequence[OntologyWaiverSpec] = (),
-) -> bool:
-    """Return True if a V6b diagnostic is waived by justifications or OntologyWaiverSpecs."""
-    if not diag.waivable:
-        return False
-    for just in justifications:
-        if (just.actor == "human" or just.reviewed_by_v7) and (
-            (just.rule_id == diag.rule_id and just.entity_name == diag.entity_name)
-            or (diag.suggested_waiver_id is not None and just.waiver_id == diag.suggested_waiver_id)
-        ):
-            return True
-    if diag.rule_id.startswith("ONT-AP-"):
-        for ow in ontology_waivers:
-            if ow.rule_id == diag.rule_id and (
-                (diag.concept_uri is not None and ow.concept_uri == diag.concept_uri)
-                or (
-                    diag.suggested_waiver_id is not None
-                    and ow.waiver_id == diag.suggested_waiver_id
-                )
-            ):
-                return True
-    return False
 
 
 def is_code_like_column(col_name: str, cp: ColumnProfile | None = None) -> bool:

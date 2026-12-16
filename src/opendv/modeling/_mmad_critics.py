@@ -162,11 +162,27 @@ def anonymize_horizon_verdict(verdict: HorizonCriticVerdict) -> HorizonCriticVer
         )
         for q in verdict.bucket_b_questions
     ]
+    scrubbed_promoted = [
+        pc.model_copy(
+            update={
+                "title": anonymize_critic_payload(pc.title),
+                "rationale": anonymize_critic_payload(pc.rationale),
+                "citation_quote": (
+                    anonymize_critic_payload(pc.citation_quote)
+                    if pc.citation_quote is not None
+                    else None
+                ),
+                "brk_code": anonymize_critic_payload(pc.brk_code),
+            }
+        )
+        for pc in verdict.promoted_constraints
+    ]
     return verdict.model_copy(
         update={
             "absorbed_natively": [anonymize_critic_payload(x) for x in verdict.absorbed_natively],
             "bucket_c_watchlist": [anonymize_critic_payload(x) for x in verdict.bucket_c_watchlist],
             "bucket_b_questions": scrubbed_questions,
+            "promoted_constraints": scrubbed_promoted,
         }
     )
 

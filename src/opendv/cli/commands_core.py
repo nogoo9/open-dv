@@ -262,6 +262,7 @@ class McpProfileOpt(StrEnum):
     PROJECT = "project"
     STATE = "state"
     PARSING = "parsing"
+    ANALYSIS = "analysis"
     ALL = "all"
 
 
@@ -279,7 +280,7 @@ def mcp_serve(
     transport: Annotated[str, typer.Option("--transport", help="MCP transport (stdio).")] = "stdio",
     profile: Annotated[
         McpProfileOpt,
-        typer.Option("--profile", help="Tool profile: project, state, parsing, or all."),
+        typer.Option("--profile", help="Tool profile: project, state, parsing, analysis, or all."),
     ] = McpProfileOpt.PROJECT,
     capability: Annotated[
         McpCapabilityOpt,
@@ -299,7 +300,7 @@ def mcp_serve(
         list[Path] | None,
         typer.Option(
             "--allow-root",
-            help="Repeatable allowed root directory for parsing MCP tools.",
+            help="Repeatable allowed root directory for parsing or analysis MCP tools.",
         ),
     ] = None,
     allow_unredacted: Annotated[
@@ -324,7 +325,7 @@ def mcp_serve(
         ),
     ] = None,
 ) -> None:
-    """Serve the Open-DV lifecycle, state, and/or stateless parsing MCP server over stdio."""
+    """Serve the Open-DV lifecycle, state, parsing, and/or analysis MCP server over stdio."""
     opts = cli_context(ctx)
 
     def _fail_arg(message: str) -> None:
@@ -352,9 +353,23 @@ def mcp_serve(
     elif profile == McpProfileOpt.PARSING:
         if project is not None:
             _fail_arg("--project cannot be passed with --profile parsing.")
-    else:
-        if project is None or not project.strip():
-            _fail_arg("--project is required for `opendv mcp serve --profile all`.")
+    elif profile == McpProfileOpt.ANALYSIS:
+        if project is not None or any(
+            val is not None for val in (allow_unredacted, max_inline_bytes, spill_dir)
+        ):
+            _fail_arg(
+                "--profile analysis accepts only --allow-root; --project, "
+                "--allow-unredacted, --max-inline-bytes, and --spill-dir are forbidden."
+            )
+        if capability != McpCapabilityOpt.READ_ONLY:
+            err = OpenDVError(
+                "--profile analysis requires --capability read_only.",
+                error_code=ErrorCode.CAPABILITY_DENIED,
+                context={"capability": capability.value},
+            )
+            raise typer.Exit(code=render_error(err, json_mode=opts.json_mode))
+    elif profile == McpProfileOpt.ALL and (project is None or not project.strip()):
+        _fail_arg("--project is required for `opendv mcp serve --profile all`.")
 
     if allow_unredacted and capability != McpCapabilityOpt.STEWARD_FULL:
         err = OpenDVError(
@@ -369,11 +384,22 @@ def mcp_serve(
     from opendv.service.secrets import scoped_env_first
 
     eff_allow_roots: list[Path] | None = None
+    eff_analysis_roots: list[Path] | None = None
     eff_allow_unredacted = False
     eff_max_inline_bytes: int | None = None
     eff_spill_dir: Path | None = None
-    if profile in (McpProfileOpt.PARSING, McpProfileOpt.ALL):
+    if profile == McpProfileOpt.PARSING:
         eff_allow_roots = list(allow_root) if allow_root is not None else [Path.cwd()]
+        eff_allow_unredacted = bool(allow_unredacted) if allow_unredacted is not None else False
+        eff_max_inline_bytes = max_inline_bytes if max_inline_bytes is not None else 65_536
+        eff_spill_dir = (
+            spill_dir if spill_dir is not None else (resolve_user_state_dir() / "parse_spill")
+        )
+    elif profile == McpProfileOpt.ANALYSIS:
+        eff_analysis_roots = list(allow_root) if allow_root is not None else [Path.cwd()]
+    elif profile == McpProfileOpt.ALL:
+        eff_allow_roots = list(allow_root) if allow_root is not None else [Path.cwd()]
+        eff_analysis_roots = list(allow_root) if allow_root is not None else None
         eff_allow_unredacted = bool(allow_unredacted) if allow_unredacted is not None else False
         eff_max_inline_bytes = max_inline_bytes if max_inline_bytes is not None else 65_536
         eff_spill_dir = (
@@ -387,6 +413,7 @@ def mcp_serve(
                 capability=capability.value,
                 project_id=project,
                 allow_roots=eff_allow_roots,
+                analysis_allow_roots=eff_analysis_roots,
                 allow_unredacted=eff_allow_unredacted,
                 max_inline_bytes=eff_max_inline_bytes,
                 spill_dir=eff_spill_dir,

@@ -65,11 +65,22 @@ export type VaultScorecardQuery = {
 	limit?: number;
 	offset?: number;
 };
-export type VaultFragilityQuery = {
+export type VaultConstraintsQuery = {
 	wave_id?: string;
-	category?: T.ConstraintFragilityItem["category"] | string;
+	kind?: T.ConstraintKind;
+	domain?: T.ConstraintDomain;
+	severity?: T.ConstraintSeverity;
 	entity?: string;
 	q?: string;
+	include_commitments?: boolean;
+	limit?: number;
+	offset?: number;
+};
+export type VaultScoreQuery = {
+	wave_id?: string;
+	pillar?: T.PillarId;
+	entity?: string;
+	ignore_waivers?: boolean;
 	limit?: number;
 	offset?: number;
 };
@@ -194,8 +205,29 @@ export function createVisibilityApi(apiRequest: ReqFn) {
 			g<T.VaultLineageResp>(sub(pid, R.vaultLineage), s, query),
 		getVaultScorecard: (pid: string, query: VaultScorecardQuery = {}, s?: S) =>
 			g<T.VaultScorecardResp>(sub(pid, R.vaultScorecard), s, query),
-		getVaultFragility: (pid: string, query: VaultFragilityQuery = {}, s?: S) =>
-			g<T.VaultFragilityResp>(sub(pid, R.vaultFragility), s, query),
+		getVaultConstraints: (
+			pid: string,
+			query: VaultConstraintsQuery = {},
+			s?: S,
+		) => g<T.VaultConstraintsResp>(sub(pid, R.vaultConstraints), s, query),
+		getVaultScore: (pid: string, query: VaultScoreQuery = {}, s?: S) =>
+			g<T.VaultScoreResp>(sub(pid, R.vaultScore), s, query),
+		postPreSealBrief: (
+			pid: string,
+			req: Partial<T.PreSealBriefReq> = {},
+			s?: S,
+		): Promise<T.PreSealBriefResp> =>
+			p<T.PreSealBriefResp>(
+				sub(pid, R.vaultScoreBrief),
+				{ force_refresh: false, ...req },
+				s,
+			),
+		postHorizonRatify: (
+			pid: string,
+			req: T.HorizonActionReq,
+			s?: S,
+		): Promise<T.HorizonAssumptionSpec> =>
+			p<T.HorizonAssumptionSpec>(sub(pid, R.vaultHorizonRatify), req, s),
 		runSampleProof: (pid: string, b: T.SampleProofReq, s?: S) =>
 			p<T.SampleProofResp>(sub(pid, R.vaultSampleProof), b, s),
 		getVaultRunPreview: (

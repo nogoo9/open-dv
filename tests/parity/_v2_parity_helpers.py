@@ -613,9 +613,17 @@ st = json.loads(state_file.read_text(encoding="utf-8"))
 title = schema.get("title", "")
 active_wave = int(spec.get("active_wave", 1))
 
-if "SemanticCriticVerdict" in title or '"title": "SemanticCriticVerdict"' in prompt:
+if (
+    "SemanticCriticVerdict" in title
+    or '"title": "SemanticCriticVerdict"' in prompt
+    or '"title":"SemanticCriticVerdict"' in prompt
+):
     payload = {{"score": 95, "findings": [], "accepted_waiver_ids": []}}
-elif "HorizonCriticVerdict" in title or '"title": "HorizonCriticVerdict"' in prompt:
+elif (
+    "HorizonCriticVerdict" in title
+    or '"title": "HorizonCriticVerdict"' in prompt
+    or '"title":"HorizonCriticVerdict"' in prompt
+):
     if active_wave >= 2 and spec.get("v8_w2_first_hold") and st.get("w2_horizon_calls", 0) == 0:
         st["w2_horizon_calls"] = 1
         state_file.write_text(json.dumps(st), encoding="utf-8")

@@ -77,6 +77,8 @@ artifacts = [
 ".agents/skills/opendv-modeling" = "opendv/skills/opendv-modeling"
 ".agents/skills/opendv-grounding" = "opendv/skills/opendv-grounding"
 ".agents/skills/opendv-parsing" = "opendv/skills/opendv-parsing"
+".agents/skills/opendv-constraints" = "opendv/skills/opendv-constraints"
+".agents/skills/opendv-scoring" = "opendv/skills/opendv-scoring"
 
 [tool.hatch.build.targets.sdist]
 only-include = [
@@ -87,6 +89,8 @@ only-include = [
     ".agents/skills/opendv-modeling",
     ".agents/skills/opendv-grounding",
     ".agents/skills/opendv-parsing",
+    ".agents/skills/opendv-constraints",
+    ".agents/skills/opendv-scoring",
     "pyproject.toml",
     "README.md",
     "CHANGELOG.md",

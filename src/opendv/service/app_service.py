@@ -76,6 +76,7 @@ from opendv.models.wire_dtos_vault import (
 )
 from opendv.models.wire_dtos_visibility import TableIndexPageResp
 from opendv.project import ProjectService, SqliteProjectStore, SqliteRuntimeStore
+from opendv.service._app_service_analysis import _AppServiceAnalysisMixin
 from opendv.service._app_service_glossary import _AppServiceGlossaryMixin
 from opendv.service._app_service_ingestion import _AppServiceIngestionMixin
 from opendv.service._app_service_storage import _AppServiceStorageMixin
@@ -92,6 +93,7 @@ from opendv.service.readiness import HarnessReadinessService
 from opendv.service.secrets import KeyringSecretStore
 from opendv.service.settings_store import SettingsStore
 from opendv.service.settings_svc import SettingsService
+from opendv.service.vault_analysis_svc import VaultAnalysisService
 from opendv.service.workflows._run_adapters import (
     list_project_runs,
     load_latest_run_state,
@@ -109,6 +111,7 @@ class OpenDVService(
     _AppServiceGlossaryMixin,
     _AppServiceStorageMixin,
     _AppServiceVisibilityMixin,
+    _AppServiceAnalysisMixin,
 ):
     """Headless application service unifying Steps 1-7 over ProjectService and RuntimeStore."""
 
@@ -204,6 +207,7 @@ class OpenDVService(
             runtime_store=self.runtime_store,
             workspace_root=self.workspace_root,
         )
+        self.vault_analysis = VaultAnalysisService(workspace_root=self.workspace_root)
 
     # ------------------------------------------------------------------
     # System, Settings, Secrets, MCP Servers, Agent Packs, & Telemetry

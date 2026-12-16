@@ -20,6 +20,7 @@ FORBIDDEN_GUIDED_JARGON: re.Pattern[str] = re.compile(
     r"|ONT-(?:AP|EVO)-\d+"
     r"|ALG\.?\s*A\.[1-9][ab]?"
     r"|EVAL-(?:AST|RUN|FMT)-\d+"
+    r"|CON-(?:HUB|LNK|SAT|TYP)-\d+"
     r"|(?:TRAP|BRK|KEY|TMP|INV|EVO)-\d+"
     r"|BKCC|CDK|CEGAR|SQLGlot|Hash[\s_]*Diff|TIER_U3"
     r")(?![A-Za-z0-9])"
@@ -37,6 +38,7 @@ _GLOSS_SPECS: tuple[tuple[str, str], ...] = (
     (r"ONT-EVO-\d+", "business concept compatibility rule"),
     (r"ALG\.?\s*A\.[1-9][ab]?", "modeling heuristic"),
     (r"EVAL-(?:AST|RUN|FMT)-\d+", "evaluation check"),
+    (r"CON-(?:HUB|LNK|SAT|TYP)-\d+", "schema lock-in check"),
     (r"TRAP-\d+", "modeling pitfall check"),
     (r"BRK-\d+", "future schema risk"),
     (r"KEY-\d+", "key policy rule"),

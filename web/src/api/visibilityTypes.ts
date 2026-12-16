@@ -96,11 +96,33 @@ export type ModelingDecisionCreateReq = S["ModelingDecisionCreateReq"];
 export type ModelingDecisionPatchReq = S["ModelingDecisionPatchReq"];
 export type ModelingDecisionsListResp = S["ModelingDecisionsListResp"];
 export type ModelingDecisionStatus = ProjectModelingDecision["status"];
-export type ConstraintFragilityItem = S["ConstraintFragilityItem"];
+export type ConstraintFinding = S["ConstraintFinding"];
+export type ConstraintsReport = S["ConstraintsReport"];
+export type VaultConstraintsResp = S["VaultConstraintsResp"];
+export type ConstraintKind = ConstraintFinding["kind"];
+export type ConstraintDomain = ConstraintFinding["domain"];
+export type ConstraintSeverity = ConstraintFinding["severity"];
+export type BlastRadiusTier = ConstraintFinding["blast_radius"];
+export type GovernanceStatus = ConstraintFinding["governance_status"];
+export type InputCoverage = S["InputCoverage"];
+export type PillarScore = S["PillarScore"];
+export type PillarId = PillarScore["pillar"];
+export type PillarStatus = PillarScore["status"];
+export type DeductionItem = S["DeductionItem"];
+export type EntityScore = S["EntityScore"];
+export type RemediationCluster = S["RemediationCluster"];
+export type VaultScoreReport = S["VaultScoreReport"];
+export type ScoreGrade = VaultScoreReport["grade"];
+export type VaultScoreResp = S["VaultScoreResp"];
 export type EvoGuaranteeItem = S["EvoGuaranteeItem"];
-export type FragilityItem = ConstraintFragilityItem;
-export type SafeAbsorptionRule = EvoGuaranteeItem;
-export type VaultFragilityResp = S["VaultFragilityResp"];
+export type PromotedConstraintFinding = S["PromotedConstraintFinding"];
+export type HorizonActionReq = S["HorizonActionReq"];
+export type HorizonAssumptionSpec = S["HorizonAssumptionSpec"];
+export type V8HorizonSummary = S["V8HorizonSummary"];
+export type HorizonGateState = V8HorizonSummary["status"];
+export type LlmTelemetryMeta = S["LlmTelemetryMeta"];
+export type PreSealBriefReq = S["PreSealBriefReq"];
+export type PreSealBriefResp = S["PreSealBriefResp"];
 export type SampleProofReq = S["SampleProofReq"];
 export type SampleProofResp = S["SampleProofResp"];
 export type SampleProofTableTrace = S["SampleProofTableTrace"];
@@ -122,7 +144,10 @@ export const VISIBILITY_ROUTES = {
 	vaultEntityDetail: `${P}/vault/entities/{entity_name}`,
 	vaultLineage: `${P}/vault/lineage`,
 	vaultScorecard: `${P}/vault/scorecard`,
-	vaultFragility: `${P}/vault/fragility`,
+	vaultConstraints: `${P}/vault/constraints`,
+	vaultScore: `${P}/vault/score`,
+	vaultScoreBrief: `${P}/vault/score/brief`,
+	vaultHorizonRatify: `${P}/vault/horizon/ratify`,
 	vaultSampleProof: `${P}/vault/sample-proof`,
 	runPreview: `${P}/runs/{rid}/preview`,
 	modelingDecisions: `${P}/decisions`,
@@ -209,7 +234,7 @@ export const STATIC_11_TARGETS: readonly StaticTargetMeta[] = (
 }));
 
 export const FORBIDDEN_GUIDED_JARGON =
-	/(?<![A-Za-z0-9])(DV-(?:STR|DYN|COL|AST|EVO|AP|G)-\d*|ONT-(?:AP|EVO)-\d+|ALG\.?\s*A\.[1-9][ab]?|EVAL-(?:AST|RUN|FMT)-\d+|(?:TRAP|BRK|KEY|TMP|INV|EVO)-\d+|BKCC|CDK|CEGAR|SQLGlot|Hash[\s_]*Diff|TIER_U3)(?![A-Za-z0-9])/i;
+	/(?<![A-Za-z0-9])(DV-(?:STR|DYN|COL|AST|EVO|AP|G)-\d*|ONT-(?:AP|EVO)-\d+|ALG\.?\s*A\.[1-9][ab]?|EVAL-(?:AST|RUN|FMT)-\d+|CON-(?:HUB|LNK|SAT|TYP)-\d+|(?:TRAP|BRK|KEY|TMP|INV|EVO)-\d+|BKCC|CDK|CEGAR|SQLGlot|Hash[\s_]*Diff|TIER_U3)(?![A-Za-z0-9])/i;
 
 export interface BudgetCaps {
 	readonly max_turns: number;

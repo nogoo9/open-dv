@@ -74,8 +74,8 @@ const { VaultZoneExplorerTab } = await import(
 const { VaultScorecardTab } = await import(
 	"../src/components/VaultScorecardTab"
 );
-const { VaultFragilityTab } = await import(
-	"../src/components/VaultFragilityTab"
+const { VaultConstraintsTab } = await import(
+	"../src/components/VaultConstraintsTab"
 );
 const { SampleRowProofTab } = await import(
 	"../src/components/SampleRowProofTab"
@@ -418,7 +418,7 @@ describe("Redesign Views · Landing, Hub, Strategy, Stages 2-3 & Built-In Guide"
 		ev.unmount();
 	});
 
-	test("Stage 3 ZoneExplorer, Scorecard, Fragility & SampleRowProofTab render live endpoints", async () => {
+	test("Stage 3 ZoneExplorer, Scorecard, Constraints & SampleRowProofTab render live endpoints", async () => {
 		const posted: string[] = [];
 		globalThis.fetch = (async (
 			input: RequestInfo | URL,
@@ -508,23 +508,53 @@ describe("Redesign Views · Landing, Hub, Strategy, Stages 2-3 & Built-In Guide"
 			if (url.endsWith("/vault/waivers") && init?.method === "POST") {
 				return new Response(JSON.stringify({ waiver_id: "w-1" }));
 			}
-			if (url.includes("/vault/fragility")) {
+			if (url.includes("/vault/constraints")) {
 				return new Response(
 					JSON.stringify({
-						tier_b_v8_status: "NOT_RUN",
-						v8_run_id: "run6-1",
-						v8_verdict: null,
+						report: {
+							schema_version: 1,
+							ir_sha256: "abc",
+							wave_number: 1,
+							input_coverage: {
+								ratio: 1,
+								has_profiles: true,
+								has_ontology: true,
+								has_symbolic_verifier: true,
+								has_matched_v6_prover: true,
+								has_matched_v8_horizon: false,
+								missing_inputs: [],
+							},
+							risk_count: 1,
+							commitment_count: 0,
+							by_blast_radius: { NEW_STRUCTURE_REQUIRED: 1 },
+							findings: [],
+							evo_guarantees: [],
+							horizon_summary: {
+								status: "NOT_RUN",
+								run_id: "run6-1",
+								verdict: null,
+							},
+						},
 						items: [
 							{
-								item_id: "f-1",
-								category: "SINGLE_ACTIVE_SAT",
+								finding_id: "f-1",
+								rule_id: "CON-SAT-001",
+								kind: "RISK",
+								domain: "SATELLITE_GRANULARITY_HISTORY",
+								defect_family: "SINGLE_ACTIVE_SAT",
+								blast_radius: "NEW_STRUCTURE_REQUIRED",
+								severity: "HIGH",
 								entity_name: "sat_account_profile",
-								limit_summary: "Unbounded attribute fanout",
+								entity_role: "sat",
+								signal_source: "ontology",
+								title: "Single-active satellite fanout",
+								summary: "Unbounded attribute fanout",
 								breaking_business_shape: "Mixed change cadence",
-								recommended_fix: "Split high-churn columns",
+								impact: "Rewrite required for multi-active keys",
+								recommended_action: "Split high-churn columns",
+								governance_status: "ACTIVE",
 							},
 						],
-						safe_absorptions: [],
 						page: { limit: 50, offset: 0, total: 1, has_more: false },
 						freshness: {
 							is_stale: false,
@@ -592,7 +622,7 @@ describe("Redesign Views · Landing, Hub, Strategy, Stages 2-3 & Built-In Guide"
 		sm.unmount();
 
 		const fm = mount(
-			createElement(VaultFragilityTab, { projectId: "am-ibor-2026" }),
+			createElement(VaultConstraintsTab, { projectId: "am-ibor-2026" }),
 		);
 		await flushUntil(
 			() =>

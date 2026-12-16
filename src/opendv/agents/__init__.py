@@ -45,6 +45,8 @@ from opendv.agents.pack_loader import (
 from opendv.agents.ports import (
     MODEL_ENV_OVERRIDES,
     MODEL_TIER_DEFAULTS,
+    PACK_DEFAULT_BUDGETS,
+    PRESEAL_BRIEF_BUDGET,
     AgentHarnessPort,
     AgentTurnRequest,
     AgentTurnResult,
@@ -55,6 +57,7 @@ from opendv.agents.ports import (
     RunEventSink,
     ScoutToolDispatcher,
     enforce_v7_tier_lock,
+    resolve_budget_for_pack,
     resolve_model_for_agent,
 )
 from opendv.agents.sdk_runner import (
@@ -83,6 +86,8 @@ __all__ = [
     "AGENT_PACK_IDS",
     "MODEL_ENV_OVERRIDES",
     "MODEL_TIER_DEFAULTS",
+    "PACK_DEFAULT_BUDGETS",
+    "PRESEAL_BRIEF_BUDGET",
     "_MAX_CLI_FLAG_CHARS",
     "AgentHarnessPort",
     "AgentPackConfig",
@@ -134,6 +139,7 @@ __all__ = [
     "probe_claude_sdk",
     "probe_gemini_sdk",
     "reap_process_tree",
+    "resolve_budget_for_pack",
     "resolve_cli_binary",
     "resolve_model_for_agent",
     "resolve_sdk_api_key",

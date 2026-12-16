@@ -18,6 +18,8 @@ TARGET_DIRS = [
     "src/opendv/grounding",
     "src/opendv/agents",
     "src/opendv/project",
+    "src/opendv/constraints",
+    "src/opendv/scoring",
 ]
 
 

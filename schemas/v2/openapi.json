@@ -5562,64 +5562,306 @@
         "title": "ConnectorFieldSpec",
         "type": "object"
       },
-      "ConstraintFragilityItem": {
+      "ConstraintFinding": {
         "additionalProperties": false,
-        "description": "Tier-A deterministic schema evolution fragility item.",
+        "description": "Single deterministic structural lock-in risk or commitment finding.",
         "properties": {
+          "assumption_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Assumption Id"
+          },
+          "assumption_scope_tag": {
+            "anyOf": [
+              {
+                "enum": [
+                  "entity_scoped",
+                  "legacy_brk_scope"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Assumption Scope Tag"
+          },
+          "attribute_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Attribute Name"
+          },
+          "blast_radius": {
+            "enum": [
+              "IRREVERSIBLE_REKEY",
+              "NEW_STRUCTURE_REQUIRED",
+              "DOWNSTREAM_QUERY_DEBT",
+              "ADDITIVE_MITIGABLE"
+            ],
+            "title": "Blast Radius",
+            "type": "string"
+          },
           "breaking_business_shape": {
             "title": "Breaking Business Shape",
             "type": "string"
           },
-          "category": {
+          "concept_uri": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Concept Uri"
+          },
+          "defect_family": {
             "enum": [
               "HUB_KEY_TIER",
-              "SINGLE_ACTIVE_SAT",
-              "CARDINALITY_LOCK",
-              "LINK_ARITY",
-              "NUMERIC_PRECISION",
-              "BITEMPORAL_GAP",
               "DEMOTED_NATURAL_KEY",
+              "WEAK_DEPENDENT_HUB",
+              "LINK_ARITY",
+              "TRANSACTIONAL_LINK_MUTABILITY",
+              "OPTIONAL_LINK_ZERO_KEY_RISK",
+              "SAL_TEMPORAL_GAP",
+              "SINGLE_ACTIVE_SAT",
+              "FAT_OR_MIXED_VELOCITY_SAT",
+              "BITEMPORAL_GAP",
+              "QUERY_FANOUT_NO_PIT",
+              "NUMERIC_PRECISION",
               "CLOSED_ENUM"
             ],
-            "title": "Category",
+            "title": "Defect Family",
             "type": "string"
           },
-          "constraint_anchor": {
-            "title": "Constraint Anchor",
+          "domain": {
+            "enum": [
+              "HUB_IDENTITY_KEYS",
+              "LINK_GRAIN_RELATIONSHIPS",
+              "SATELLITE_GRANULARITY_HISTORY",
+              "HASHING_SENTINELS_TYPES"
+            ],
+            "title": "Domain",
             "type": "string"
           },
           "entity_name": {
             "title": "Entity Name",
             "type": "string"
           },
+          "entity_role": {
+            "enum": [
+              "bronze",
+              "ref",
+              "staging",
+              "hub",
+              "link",
+              "t_link",
+              "sal",
+              "sat",
+              "sat_ext",
+              "sat_ai",
+              "mas",
+              "esat",
+              "sat_pii",
+              "pit",
+              "bridge",
+              "mart_view"
+            ],
+            "title": "Entity Role",
+            "type": "string"
+          },
+          "finding_id": {
+            "title": "Finding Id",
+            "type": "string"
+          },
+          "governance_status": {
+            "default": "ACTIVE",
+            "enum": [
+              "ACTIVE",
+              "WAIVED",
+              "ACCEPTED"
+            ],
+            "title": "Governance Status",
+            "type": "string"
+          },
           "impact": {
             "title": "Impact",
             "type": "string"
           },
-          "item_id": {
-            "title": "Item Id",
+          "kind": {
+            "enum": [
+              "RISK",
+              "COMMITMENT"
+            ],
+            "title": "Kind",
             "type": "string"
           },
-          "limit_summary": {
-            "title": "Limit Summary",
+          "recommended_action": {
+            "title": "Recommended Action",
             "type": "string"
           },
-          "recommended_fix": {
-            "title": "Recommended Fix",
+          "related_verifier_rule_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Related Verifier Rule Ids",
+            "type": "array"
+          },
+          "rule_id": {
+            "title": "Rule Id",
             "type": "string"
+          },
+          "severity": {
+            "enum": [
+              "BLOCKER",
+              "HIGH",
+              "MEDIUM",
+              "LOW",
+              "INFO"
+            ],
+            "title": "Severity",
+            "type": "string"
+          },
+          "signal_source": {
+            "enum": [
+              "ontology",
+              "profile",
+              "lexical",
+              "structural"
+            ],
+            "title": "Signal Source",
+            "type": "string"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "waiver_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Waiver Id"
           }
         },
         "required": [
-          "item_id",
-          "category",
+          "finding_id",
+          "rule_id",
+          "kind",
+          "domain",
+          "defect_family",
+          "blast_radius",
+          "severity",
           "entity_name",
-          "constraint_anchor",
-          "limit_summary",
+          "entity_role",
+          "signal_source",
+          "title",
+          "summary",
           "breaking_business_shape",
           "impact",
-          "recommended_fix"
+          "recommended_action"
         ],
-        "title": "ConstraintFragilityItem",
+        "title": "ConstraintFinding",
+        "type": "object"
+      },
+      "ConstraintsReport": {
+        "additionalProperties": false,
+        "description": "Unfiltered deterministic lock-in & structural constraint evaluation report.",
+        "properties": {
+          "by_blast_radius": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "propertyNames": {
+              "enum": [
+                "IRREVERSIBLE_REKEY",
+                "NEW_STRUCTURE_REQUIRED",
+                "DOWNSTREAM_QUERY_DEBT",
+                "ADDITIVE_MITIGABLE"
+              ]
+            },
+            "title": "By Blast Radius",
+            "type": "object"
+          },
+          "commitment_count": {
+            "minimum": 0.0,
+            "title": "Commitment Count",
+            "type": "integer"
+          },
+          "evo_guarantees": {
+            "items": {
+              "$ref": "#/components/schemas/EvoGuaranteeItem"
+            },
+            "title": "Evo Guarantees",
+            "type": "array"
+          },
+          "findings": {
+            "items": {
+              "$ref": "#/components/schemas/ConstraintFinding"
+            },
+            "title": "Findings",
+            "type": "array"
+          },
+          "horizon_summary": {
+            "$ref": "#/components/schemas/V8HorizonSummary"
+          },
+          "input_coverage": {
+            "$ref": "#/components/schemas/InputCoverage"
+          },
+          "ir_sha256": {
+            "title": "Ir Sha256",
+            "type": "string"
+          },
+          "risk_count": {
+            "minimum": 0.0,
+            "title": "Risk Count",
+            "type": "integer"
+          },
+          "schema_version": {
+            "const": 1,
+            "default": 1,
+            "title": "Schema Version",
+            "type": "integer"
+          },
+          "wave_number": {
+            "minimum": 1.0,
+            "title": "Wave Number",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "ir_sha256",
+          "wave_number",
+          "input_coverage",
+          "risk_count",
+          "commitment_count",
+          "by_blast_radius",
+          "findings",
+          "evo_guarantees",
+          "horizon_summary"
+        ],
+        "title": "ConstraintsReport",
         "type": "object"
       },
       "ContradictionProvenance": {
@@ -5778,6 +6020,119 @@
           "scale"
         ],
         "title": "DecimalType",
+        "type": "object"
+      },
+      "DeductionItem": {
+        "additionalProperties": false,
+        "description": "Single deduplicated penalty deduction inside a scoring pillar.",
+        "properties": {
+          "assumption_scope_tag": {
+            "anyOf": [
+              {
+                "enum": [
+                  "entity_scoped",
+                  "legacy_brk_scope"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Assumption Scope Tag"
+          },
+          "deduction_id": {
+            "title": "Deduction Id",
+            "type": "string"
+          },
+          "defect_family": {
+            "title": "Defect Family",
+            "type": "string"
+          },
+          "entity_name": {
+            "title": "Entity Name",
+            "type": "string"
+          },
+          "governance_status": {
+            "default": "ACTIVE",
+            "enum": [
+              "ACTIVE",
+              "WAIVED",
+              "ACCEPTED"
+            ],
+            "title": "Governance Status",
+            "type": "string"
+          },
+          "pillar": {
+            "enum": [
+              "structural_purity",
+              "evolution",
+              "auditability",
+              "volatility_privacy",
+              "temporal_query",
+              "verification"
+            ],
+            "title": "Pillar",
+            "type": "string"
+          },
+          "points_deducted": {
+            "minimum": 0.0,
+            "title": "Points Deducted",
+            "type": "number"
+          },
+          "raw_points": {
+            "minimum": 0.0,
+            "title": "Raw Points",
+            "type": "number"
+          },
+          "related_rule_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Related Rule Ids",
+            "type": "array"
+          },
+          "rule_id": {
+            "title": "Rule Id",
+            "type": "string"
+          },
+          "severity": {
+            "enum": [
+              "BLOCKER",
+              "HIGH",
+              "MEDIUM",
+              "LOW",
+              "INFO"
+            ],
+            "title": "Severity",
+            "type": "string"
+          },
+          "source_engine": {
+            "enum": [
+              "constraints",
+              "verifier"
+            ],
+            "title": "Source Engine",
+            "type": "string"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "string"
+          }
+        },
+        "required": [
+          "deduction_id",
+          "pillar",
+          "entity_name",
+          "defect_family",
+          "source_engine",
+          "rule_id",
+          "severity",
+          "raw_points",
+          "points_deducted",
+          "summary"
+        ],
+        "title": "DeductionItem",
         "type": "object"
       },
       "DegradedProjectEntry": {
@@ -7405,6 +7760,108 @@
           "role"
         ],
         "title": "EntityColumnSpec",
+        "type": "object"
+      },
+      "EntityScore": {
+        "additionalProperties": false,
+        "description": "Weighted quality score summary for a single Data Vault entity.",
+        "properties": {
+          "active_deduction_count": {
+            "minimum": 0.0,
+            "title": "Active Deduction Count",
+            "type": "integer"
+          },
+          "entity_name": {
+            "title": "Entity Name",
+            "type": "string"
+          },
+          "entity_role": {
+            "enum": [
+              "bronze",
+              "ref",
+              "staging",
+              "hub",
+              "link",
+              "t_link",
+              "sal",
+              "sat",
+              "sat_ext",
+              "sat_ai",
+              "mas",
+              "esat",
+              "sat_pii",
+              "pit",
+              "bridge",
+              "mart_view"
+            ],
+            "title": "Entity Role",
+            "type": "string"
+          },
+          "highest_severity": {
+            "anyOf": [
+              {
+                "enum": [
+                  "BLOCKER",
+                  "HIGH",
+                  "MEDIUM",
+                  "LOW",
+                  "INFO"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Highest Severity"
+          },
+          "pillar_scores": {
+            "additionalProperties": {
+              "maximum": 100.0,
+              "minimum": 0.0,
+              "type": "number"
+            },
+            "propertyNames": {
+              "enum": [
+                "structural_purity",
+                "evolution",
+                "auditability",
+                "volatility_privacy",
+                "temporal_query",
+                "verification"
+              ]
+            },
+            "title": "Pillar Scores",
+            "type": "object"
+          },
+          "raw_score_before_waivers": {
+            "anyOf": [
+              {
+                "maximum": 100.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Raw Score Before Waivers"
+          },
+          "score": {
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Score",
+            "type": "number"
+          }
+        },
+        "required": [
+          "entity_name",
+          "entity_role",
+          "score",
+          "pillar_scores",
+          "active_deduction_count"
+        ],
+        "title": "EntityScore",
         "type": "object"
       },
       "ErrorCode": {
@@ -9801,6 +10258,24 @@
             "title": "Answers",
             "type": "object"
           },
+          "brk_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Brk Code"
+          },
+          "entity_names": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Entity Names",
+            "type": "array"
+          },
           "notes": {
             "default": "",
             "title": "Notes",
@@ -9822,6 +10297,66 @@
           "action"
         ],
         "title": "HorizonActionReq",
+        "type": "object"
+      },
+      "HorizonAssumptionSpec": {
+        "additionalProperties": false,
+        "description": "Persisted Steward acceptance/steering record for a Horizon BRK assumption.",
+        "properties": {
+          "added_fields": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Added Fields",
+            "type": "array"
+          },
+          "assumption_id": {
+            "title": "Assumption Id",
+            "type": "string"
+          },
+          "brk_code": {
+            "title": "Brk Code",
+            "type": "string"
+          },
+          "entity_names": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Entity Names",
+            "type": "array"
+          },
+          "notes": {
+            "title": "Notes",
+            "type": "string"
+          },
+          "selected_option_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Selected Option Ids",
+            "type": "array"
+          },
+          "steward_decision": {
+            "enum": [
+              "ACCEPT",
+              "STEER"
+            ],
+            "title": "Steward Decision",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "assumption_id",
+          "brk_code",
+          "title",
+          "notes",
+          "steward_decision"
+        ],
+        "title": "HorizonAssumptionSpec",
         "type": "object"
       },
       "HorizonCriticVerdict": {
@@ -9864,6 +10399,30 @@
             ],
             "title": "Classification",
             "type": "string"
+          },
+          "evaluated_ir_sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Evaluated Ir Sha256"
+          },
+          "promoted_constraints": {
+            "items": {
+              "$ref": "#/components/schemas/PromotedConstraintFinding"
+            },
+            "title": "Promoted Constraints",
+            "type": "array"
+          },
+          "promoted_rejected_count": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Promoted Rejected Count",
+            "type": "integer"
           },
           "score": {
             "maximum": 100.0,
@@ -9927,6 +10486,13 @@
           "brk_code": {
             "title": "Brk Code",
             "type": "string"
+          },
+          "entity_names": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Entity Names",
+            "type": "array"
           },
           "impact_summary": {
             "title": "Impact Summary",
@@ -10314,6 +10880,55 @@
           "shape"
         ],
         "title": "InferredValueProfile",
+        "type": "object"
+      },
+      "InputCoverage": {
+        "additionalProperties": false,
+        "description": "Weighted evidence completeness summary across optional runtime/design inputs.",
+        "properties": {
+          "has_matched_v6_prover": {
+            "title": "Has Matched V6 Prover",
+            "type": "boolean"
+          },
+          "has_matched_v8_horizon": {
+            "title": "Has Matched V8 Horizon",
+            "type": "boolean"
+          },
+          "has_ontology": {
+            "title": "Has Ontology",
+            "type": "boolean"
+          },
+          "has_profiles": {
+            "title": "Has Profiles",
+            "type": "boolean"
+          },
+          "has_symbolic_verifier": {
+            "title": "Has Symbolic Verifier",
+            "type": "boolean"
+          },
+          "missing_inputs": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Missing Inputs",
+            "type": "array"
+          },
+          "ratio": {
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Ratio",
+            "type": "number"
+          }
+        },
+        "required": [
+          "ratio",
+          "has_profiles",
+          "has_ontology",
+          "has_symbolic_verifier",
+          "has_matched_v6_prover",
+          "has_matched_v8_horizon"
+        ],
+        "title": "InputCoverage",
         "type": "object"
       },
       "KeyAuthorityPattern": {
@@ -11129,6 +11744,38 @@
           }
         },
         "title": "LiteralExpr",
+        "type": "object"
+      },
+      "LlmTelemetryMeta": {
+        "additionalProperties": false,
+        "description": "Execution telemetry metadata for opt-in LLM narrative generation.",
+        "properties": {
+          "elapsed_ms": {
+            "minimum": 0.0,
+            "title": "Elapsed Ms",
+            "type": "integer"
+          },
+          "model_id": {
+            "title": "Model Id",
+            "type": "string"
+          },
+          "provider": {
+            "title": "Provider",
+            "type": "string"
+          },
+          "tokens_used": {
+            "minimum": 0.0,
+            "title": "Tokens Used",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "provider",
+          "model_id",
+          "tokens_used",
+          "elapsed_ms"
+        ],
+        "title": "LlmTelemetryMeta",
         "type": "object"
       },
       "LoadSemanticsSpec": {
@@ -14630,6 +15277,92 @@
         "title": "PhysicalLayoutHints",
         "type": "object"
       },
+      "PillarScore": {
+        "additionalProperties": false,
+        "description": "Scored or status-gated quality pillar rollup.",
+        "properties": {
+          "applicable_entities": {
+            "minimum": 0.0,
+            "title": "Applicable Entities",
+            "type": "integer"
+          },
+          "deduction_count": {
+            "minimum": 0.0,
+            "title": "Deduction Count",
+            "type": "integer"
+          },
+          "deductions": {
+            "items": {
+              "$ref": "#/components/schemas/DeductionItem"
+            },
+            "title": "Deductions",
+            "type": "array"
+          },
+          "pillar": {
+            "enum": [
+              "structural_purity",
+              "evolution",
+              "auditability",
+              "volatility_privacy",
+              "temporal_query",
+              "verification"
+            ],
+            "title": "Pillar",
+            "type": "string"
+          },
+          "raw_score_before_waivers": {
+            "anyOf": [
+              {
+                "maximum": 100.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Raw Score Before Waivers"
+          },
+          "score": {
+            "anyOf": [
+              {
+                "maximum": 100.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Score"
+          },
+          "status": {
+            "enum": [
+              "SCORED",
+              "PARTIAL",
+              "NOT_EVALUATED",
+              "NOT_APPLICABLE"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "weight": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 1.0,
+            "title": "Weight",
+            "type": "number"
+          }
+        },
+        "required": [
+          "pillar",
+          "weight",
+          "status",
+          "applicable_entities",
+          "deduction_count"
+        ],
+        "title": "PillarScore",
+        "type": "object"
+      },
       "PinnedGlossaryRevision": {
         "additionalProperties": false,
         "description": "Immutable steward-pinned or bundle-imported glossary revision.",
@@ -15030,6 +15763,109 @@
           "compared_hashes"
         ],
         "title": "PkContainmentOverlap",
+        "type": "object"
+      },
+      "PreSealBriefReq": {
+        "additionalProperties": false,
+        "description": "Request payload for opt-in Pre-Seal Executive Brief generation.",
+        "properties": {
+          "force_refresh": {
+            "default": false,
+            "title": "Force Refresh",
+            "type": "boolean"
+          },
+          "wave_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Wave Id"
+          }
+        },
+        "title": "PreSealBriefReq",
+        "type": "object"
+      },
+      "PreSealBriefResp": {
+        "additionalProperties": false,
+        "description": "Response payload for opt-in Pre-Seal Executive Brief generation.",
+        "properties": {
+          "cache_key": {
+            "title": "Cache Key",
+            "type": "string"
+          },
+          "cache_status": {
+            "enum": [
+              "hit",
+              "miss",
+              "bypass"
+            ],
+            "title": "Cache Status",
+            "type": "string"
+          },
+          "executive_summary": {
+            "title": "Executive Summary",
+            "type": "string"
+          },
+          "generated_at": {
+            "title": "Generated At",
+            "type": "string"
+          },
+          "project_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Id"
+          },
+          "recommended_actions": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Recommended Actions",
+            "type": "array"
+          },
+          "telemetry": {
+            "$ref": "#/components/schemas/LlmTelemetryMeta"
+          },
+          "top_risks_explained": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Top Risks Explained",
+            "type": "array"
+          },
+          "tradeoff_notes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Tradeoff Notes",
+            "type": "array"
+          },
+          "wave_id": {
+            "title": "Wave Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "wave_id",
+          "cache_key",
+          "cache_status",
+          "executive_summary",
+          "top_risks_explained",
+          "tradeoff_notes",
+          "recommended_actions",
+          "telemetry",
+          "generated_at"
+        ],
+        "title": "PreSealBriefResp",
         "type": "object"
       },
       "PredicateBranch": {
@@ -16262,6 +17098,148 @@
         "title": "ProjectVerifyReport",
         "type": "object"
       },
+      "PromotedConstraintFinding": {
+        "additionalProperties": false,
+        "description": "Anchor-verified V8 Horizon finding promoted into Stage-3 constraints.",
+        "properties": {
+          "anchor_kind": {
+            "enum": [
+              "finding_id",
+              "citation",
+              "ontology_concept",
+              "ontology_relationship",
+              "ontology_enum"
+            ],
+            "title": "Anchor Kind",
+            "type": "string"
+          },
+          "attribute_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Attribute Name"
+          },
+          "blast_radius": {
+            "enum": [
+              "IRREVERSIBLE_REKEY",
+              "NEW_STRUCTURE_REQUIRED",
+              "DOWNSTREAM_QUERY_DEBT",
+              "ADDITIVE_MITIGABLE"
+            ],
+            "title": "Blast Radius",
+            "type": "string"
+          },
+          "brk_code": {
+            "title": "Brk Code",
+            "type": "string"
+          },
+          "citation_doc_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Citation Doc Id"
+          },
+          "citation_page": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Citation Page"
+          },
+          "citation_quote": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Citation Quote"
+          },
+          "concept_uri": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Concept Uri"
+          },
+          "entity_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entity Name"
+          },
+          "finding_id": {
+            "title": "Finding Id",
+            "type": "string"
+          },
+          "rationale": {
+            "title": "Rationale",
+            "type": "string"
+          },
+          "relationship_uri": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Relationship Uri"
+          },
+          "severity": {
+            "enum": [
+              "BLOCKER",
+              "HIGH",
+              "MEDIUM",
+              "LOW",
+              "INFO"
+            ],
+            "title": "Severity",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "finding_id",
+          "title",
+          "blast_radius",
+          "severity",
+          "brk_code",
+          "anchor_kind",
+          "rationale"
+        ],
+        "title": "PromotedConstraintFinding",
+        "type": "object"
+      },
       "ProviderReadinessRecord": {
         "additionalProperties": false,
         "description": "Per-provider readiness snapshot merging Tier-1 prerequisites, cache, and active-run state.",
@@ -16688,6 +17666,50 @@
           "label"
         ],
         "title": "RemediationAction",
+        "type": "object"
+      },
+      "RemediationCluster": {
+        "additionalProperties": false,
+        "description": "Grouped remediation opportunity ranked by recoverable score points.",
+        "properties": {
+          "affected_entities": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Affected Entities",
+            "type": "array"
+          },
+          "cluster_id": {
+            "title": "Cluster Id",
+            "type": "string"
+          },
+          "defect_family": {
+            "title": "Defect Family",
+            "type": "string"
+          },
+          "recommended_action": {
+            "title": "Recommended Action",
+            "type": "string"
+          },
+          "recoverable_points": {
+            "minimum": 0.0,
+            "title": "Recoverable Points",
+            "type": "number"
+          },
+          "root_target": {
+            "title": "Root Target",
+            "type": "string"
+          }
+        },
+        "required": [
+          "cluster_id",
+          "defect_family",
+          "root_target",
+          "affected_entities",
+          "recoverable_points",
+          "recommended_action"
+        ],
+        "title": "RemediationCluster",
         "type": "object"
       },
       "RemoveAttribute": {
@@ -21846,6 +22868,67 @@
         "title": "UpdateRelationshipMetadata",
         "type": "object"
       },
+      "V8HorizonSummary": {
+        "additionalProperties": false,
+        "description": "Digest-matched Horizon V8 gate status summary for constraints and scoring.",
+        "properties": {
+          "promoted_constraints": {
+            "items": {
+              "$ref": "#/components/schemas/PromotedConstraintFinding"
+            },
+            "title": "Promoted Constraints",
+            "type": "array"
+          },
+          "run_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run Id"
+          },
+          "stale_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stale Reason"
+          },
+          "status": {
+            "enum": [
+              "AVAILABLE",
+              "NOT_RUN",
+              "EXPIRED_RUNTIME",
+              "LOCKED_SEALED",
+              "STALE"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "verdict": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HorizonCriticVerdict"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "title": "V8HorizonSummary",
+        "type": "object"
+      },
       "ValidationBumpSpec": {
         "additionalProperties": false,
         "description": "Proposed SemVer bump computed during ontology validation.",
@@ -22054,6 +23137,48 @@
         "title": "VaultBuildReq",
         "type": "object"
       },
+      "VaultConstraintsResp": {
+        "additionalProperties": false,
+        "description": "Cross-surface envelope for Vault lock-in constraints (managed REST or stateless CLI).",
+        "properties": {
+          "freshness": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FreshnessEnvelope"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ConstraintFinding"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "page": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PageMeta"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "report": {
+            "$ref": "#/components/schemas/ConstraintsReport"
+          }
+        },
+        "required": [
+          "report",
+          "items"
+        ],
+        "title": "VaultConstraintsResp",
+        "type": "object"
+      },
       "VaultEntitiesPageResp": {
         "additionalProperties": false,
         "description": "Paginated Data Vault entity catalog response.",
@@ -22246,72 +23371,6 @@
           "plain_summary"
         ],
         "title": "VaultEntitySummary",
-        "type": "object"
-      },
-      "VaultFragilityResp": {
-        "additionalProperties": false,
-        "description": "Constraint Fragility & Future-Proofing lens with opt-in Tier-B V8 status.",
-        "properties": {
-          "freshness": {
-            "$ref": "#/components/schemas/FreshnessEnvelope"
-          },
-          "items": {
-            "items": {
-              "$ref": "#/components/schemas/ConstraintFragilityItem"
-            },
-            "title": "Items",
-            "type": "array"
-          },
-          "page": {
-            "$ref": "#/components/schemas/PageMeta"
-          },
-          "safe_absorptions": {
-            "items": {
-              "$ref": "#/components/schemas/EvoGuaranteeItem"
-            },
-            "title": "Safe Absorptions",
-            "type": "array"
-          },
-          "tier_b_v8_status": {
-            "enum": [
-              "AVAILABLE",
-              "NOT_RUN",
-              "EXPIRED_RUNTIME",
-              "LOCKED_SEALED"
-            ],
-            "title": "Tier B V8 Status",
-            "type": "string"
-          },
-          "v8_run_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "V8 Run Id"
-          },
-          "v8_verdict": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/HorizonCriticVerdict"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        },
-        "required": [
-          "freshness",
-          "page",
-          "items",
-          "safe_absorptions",
-          "tier_b_v8_status"
-        ],
-        "title": "VaultFragilityResp",
         "type": "object"
       },
       "VaultLineageResp": {
@@ -22546,6 +23605,171 @@
           "lineage"
         ],
         "title": "VaultRunPreviewResp",
+        "type": "object"
+      },
+      "VaultScoreReport": {
+        "additionalProperties": false,
+        "description": "Full 6-pillar deterministic Vault quality evaluation report.",
+        "properties": {
+          "accepted_count": {
+            "minimum": 0.0,
+            "title": "Accepted Count",
+            "type": "integer"
+          },
+          "caps_applied": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Caps Applied",
+            "type": "array"
+          },
+          "deductions": {
+            "items": {
+              "$ref": "#/components/schemas/DeductionItem"
+            },
+            "title": "Deductions",
+            "type": "array"
+          },
+          "entity_scores": {
+            "items": {
+              "$ref": "#/components/schemas/EntityScore"
+            },
+            "title": "Entity Scores",
+            "type": "array"
+          },
+          "grade": {
+            "enum": [
+              "A",
+              "B",
+              "C",
+              "D",
+              "F",
+              "PROVISIONAL_B",
+              "PROVISIONAL_C",
+              "PROVISIONAL_D",
+              "PROVISIONAL_F",
+              "INCOMPLETE"
+            ],
+            "title": "Grade",
+            "type": "string"
+          },
+          "input_coverage": {
+            "$ref": "#/components/schemas/InputCoverage"
+          },
+          "ir_sha256": {
+            "title": "Ir Sha256",
+            "type": "string"
+          },
+          "legacy_brk_scope_count": {
+            "minimum": 0.0,
+            "title": "Legacy Brk Scope Count",
+            "type": "integer"
+          },
+          "overall_score": {
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Overall Score",
+            "type": "number"
+          },
+          "pillars": {
+            "items": {
+              "$ref": "#/components/schemas/PillarScore"
+            },
+            "title": "Pillars",
+            "type": "array"
+          },
+          "raw_score_before_waivers": {
+            "anyOf": [
+              {
+                "maximum": 100.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Raw Score Before Waivers"
+          },
+          "remediation_clusters": {
+            "items": {
+              "$ref": "#/components/schemas/RemediationCluster"
+            },
+            "title": "Remediation Clusters",
+            "type": "array"
+          },
+          "schema_version": {
+            "const": 1,
+            "default": 1,
+            "title": "Schema Version",
+            "type": "integer"
+          },
+          "v8_horizon_summary": {
+            "$ref": "#/components/schemas/V8HorizonSummary"
+          },
+          "waived_count": {
+            "minimum": 0.0,
+            "title": "Waived Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "ir_sha256",
+          "overall_score",
+          "grade",
+          "waived_count",
+          "accepted_count",
+          "legacy_brk_scope_count",
+          "input_coverage",
+          "pillars",
+          "entity_scores",
+          "deductions",
+          "remediation_clusters",
+          "v8_horizon_summary"
+        ],
+        "title": "VaultScoreReport",
+        "type": "object"
+      },
+      "VaultScoreResp": {
+        "additionalProperties": false,
+        "description": "Cross-surface envelope for Vault quality score (managed REST or stateless CLI).",
+        "properties": {
+          "entity_items": {
+            "items": {
+              "$ref": "#/components/schemas/EntityScore"
+            },
+            "title": "Entity Items",
+            "type": "array"
+          },
+          "freshness": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FreshnessEnvelope"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "page": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PageMeta"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "report": {
+            "$ref": "#/components/schemas/VaultScoreReport"
+          }
+        },
+        "required": [
+          "report",
+          "entity_items"
+        ],
+        "title": "VaultScoreResp",
         "type": "object"
       },
       "VaultScorecardResp": {
@@ -27972,6 +29196,192 @@
         "summary": "List Target Files"
       }
     },
+    "/api/v1/projects/{project_id}/vault/constraints": {
+      "get": {
+        "description": "Return managed Vault lock-in constraints and EVO-01..08 guarantees.",
+        "operationId": "get_vault_constraints_api_v1_projects__project_id__vault_constraints_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "wave_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Wave Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "kind",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "RISK",
+                    "COMMITMENT"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Kind"
+            }
+          },
+          {
+            "in": "query",
+            "name": "domain",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "HUB_IDENTITY_KEYS",
+                    "LINK_GRAIN_RELATIONSHIPS",
+                    "SATELLITE_GRANULARITY_HISTORY",
+                    "HASHING_SENTINELS_TYPES"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Domain"
+            }
+          },
+          {
+            "in": "query",
+            "name": "severity",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "BLOCKER",
+                    "HIGH",
+                    "MEDIUM",
+                    "LOW",
+                    "INFO"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Severity"
+            }
+          },
+          {
+            "in": "query",
+            "name": "entity",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Entity"
+            }
+          },
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Q"
+            }
+          },
+          {
+            "in": "query",
+            "name": "include_commitments",
+            "required": false,
+            "schema": {
+              "default": true,
+              "title": "Include Commitments",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VaultConstraintsResp"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Vault Constraints"
+      }
+    },
     "/api/v1/projects/{project_id}/vault/entities": {
       "get": {
         "operationId": "list_vault_entities_api_v1_projects__project_id__vault_entities_get",
@@ -28205,9 +29615,10 @@
         "summary": "Get Vault Entity Detail"
       }
     },
-    "/api/v1/projects/{project_id}/vault/fragility": {
-      "get": {
-        "operationId": "get_vault_fragility_api_v1_projects__project_id__vault_fragility_get",
+    "/api/v1/projects/{project_id}/vault/horizon/ratify": {
+      "post": {
+        "description": "Persist Steward acceptance of a V8 Horizon assumption with entity_names & brk_code.",
+        "operationId": "ratify_horizon_assumption_api_v1_projects__project_id__vault_horizon_ratify_post",
         "parameters": [
           {
             "in": "path",
@@ -28217,101 +29628,24 @@
               "title": "Project Id",
               "type": "string"
             }
-          },
-          {
-            "in": "query",
-            "name": "wave_id",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Wave Id"
-            }
-          },
-          {
-            "in": "query",
-            "name": "category",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Category"
-            }
-          },
-          {
-            "in": "query",
-            "name": "entity",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Entity"
-            }
-          },
-          {
-            "in": "query",
-            "name": "q",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Q"
-            }
-          },
-          {
-            "in": "query",
-            "name": "limit",
-            "required": false,
-            "schema": {
-              "default": 50,
-              "maximum": 200,
-              "minimum": 1,
-              "title": "Limit",
-              "type": "integer"
-            }
-          },
-          {
-            "in": "query",
-            "name": "offset",
-            "required": false,
-            "schema": {
-              "default": 0,
-              "minimum": 0,
-              "title": "Offset",
-              "type": "integer"
-            }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HorizonActionReq"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
-          "200": {
+          "201": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/VaultFragilityResp"
+                  "$ref": "#/components/schemas/HorizonAssumptionSpec"
                 }
               }
             },
@@ -28328,7 +29662,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Get Vault Fragility"
+        "summary": "Ratify Horizon Assumption"
       }
     },
     "/api/v1/projects/{project_id}/vault/ir": {
@@ -28582,6 +29916,192 @@
           }
         },
         "summary": "Run Sample Proof"
+      }
+    },
+    "/api/v1/projects/{project_id}/vault/score": {
+      "get": {
+        "description": "Return managed 6-pillar Vault model quality score report.",
+        "operationId": "get_vault_score_api_v1_projects__project_id__vault_score_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "wave_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Wave Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "pillar",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "structural_purity",
+                    "evolution",
+                    "auditability",
+                    "volatility_privacy",
+                    "temporal_query",
+                    "verification"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Pillar"
+            }
+          },
+          {
+            "in": "query",
+            "name": "entity",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Entity"
+            }
+          },
+          {
+            "in": "query",
+            "name": "ignore_waivers",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Ignore Waivers",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VaultScoreResp"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Vault Score"
+      }
+    },
+    "/api/v1/projects/{project_id}/vault/score/brief": {
+      "post": {
+        "description": "Generate or return cached opt-in Pre-Seal Executive Brief.",
+        "operationId": "generate_pre_seal_brief_api_v1_projects__project_id__vault_score_brief_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/PreSealBriefReq"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PreSealBriefResp"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Generate Pre Seal Brief"
       }
     },
     "/api/v1/projects/{project_id}/vault/scorecard": {

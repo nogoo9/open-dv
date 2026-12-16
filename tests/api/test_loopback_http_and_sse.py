@@ -208,6 +208,15 @@ async def test_uat_v26_api_02_content_type_415_413_bodyless_and_dual_routes(
             return MockTurnScript(
                 structured_output=HorizonCriticVerdict(score=92, classification="REASONABLY_STABLE")
             )
+        if req.agent_id == "dv-preseal-brief":
+            return MockTurnScript(
+                structured_output={
+                    "executive_summary": "Model quality is healthy with manageable pre-seal trade-offs.",
+                    "top_risks_explained": ["Review Hub key tier commitments before sealing."],
+                    "tradeoff_notes": ["Waived rules are preserved in raw score reporting."],
+                    "recommended_actions": ["Verify PIT readiness for multi-satellite hubs."],
+                }
+            )
         return MockTurnScript(text_output="{}")
 
     svc = _make_svc(tmp_path, harness=DeterministicMockHarness(selector=_sel))
@@ -681,6 +690,15 @@ async def test_uat_v26_api_05_step4_step6_202_runs_logs_pause_and_sse_replay(
             return MockTurnScript(
                 structured_output=HorizonCriticVerdict(score=93, classification="REASONABLY_STABLE")
             )
+        if req.agent_id == "dv-preseal-brief":
+            return MockTurnScript(
+                structured_output={
+                    "executive_summary": "Model quality is healthy with manageable pre-seal trade-offs.",
+                    "top_risks_explained": ["Review Hub key tier commitments before sealing."],
+                    "tradeoff_notes": ["Waived rules are preserved in raw score reporting."],
+                    "recommended_actions": ["Verify PIT readiness for multi-satellite hubs."],
+                }
+            )
         return MockTurnScript(text_output="{}")
 
     svc = _make_svc(tmp_path, harness=DeterministicMockHarness(selector=_sel, on_turn=_barrier_on_turn))
@@ -841,10 +859,10 @@ async def test_uat_v26_api_05_step4_step6_202_runs_logs_pause_and_sse_replay(
 async def test_uat_v26_api_06_all_70_routes_scale_200_and_public_am_w001_w002(
     tmp_path: Path,
 ) -> None:
-    # Verify OpenAPI schema exposes exactly 108 operations and expected schemas
+    # Verify OpenAPI schema exposes exactly 111 operations and expected schemas
     schema = _cached_openapi_schema()
     op_count = sum(len(methods) for methods in schema["paths"].values())
-    assert op_count == 108
+    assert op_count == 111
     for comp in (
         "OntologyAccountabilityPreviewReq",
         "ProjectImportPathReq",
@@ -1009,6 +1027,15 @@ async def test_uat_v26_api_06_all_70_routes_scale_200_and_public_am_w001_w002(
                     ]
                 }
             )
+        if req.agent_id == "dv-preseal-brief":
+            return MockTurnScript(
+                structured_output={
+                    "executive_summary": "Model quality is healthy with manageable pre-seal trade-offs.",
+                    "top_risks_explained": ["Review Hub key tier commitments before sealing."],
+                    "tradeoff_notes": ["Waived rules are preserved in raw score reporting."],
+                    "recommended_actions": ["Verify PIT readiness for multi-satellite hubs."],
+                }
+            )
         return MockTurnScript(text_output="{}")
 
     state_dir = tmp_path / "state"
@@ -1060,7 +1087,7 @@ async def test_uat_v26_api_06_all_70_routes_scale_200_and_public_am_w001_w002(
                 _walk_routes(list(route.routes), f"{prefix}{sub_prefix}")
 
     _walk_routes(list(app.routes))
-    assert len(expected_ops) == 108
+    assert len(expected_ops) == 111
     called_ops: set[tuple[str, str]] = set()
 
     def _mark(method: str, path_tmpl: str) -> None:
@@ -1101,7 +1128,7 @@ async def test_uat_v26_api_06_all_70_routes_scale_200_and_public_am_w001_w002(
 
             agents = (await client.get("/api/v1/agents")).json()
             _mark("GET", "/api/v1/agents")
-            assert len(agents) == 6
+            assert len(agents) == 7
             assert (await client.get(f"/api/v1/agents/{agents[0]['agent_id']}")).status_code == 200
             _mark("GET", "/api/v1/agents/{agent_id}")
 
@@ -1773,8 +1800,28 @@ async def test_uat_v26_api_06_all_70_routes_scale_200_and_public_am_w001_w002(
             _mark("GET", "/api/v1/projects/{project_id}/vault/lineage")
             assert (await client.get("/api/v1/projects/am-e2e/vault/scorecard")).status_code == 200
             _mark("GET", "/api/v1/projects/{project_id}/vault/scorecard")
-            assert (await client.get("/api/v1/projects/am-e2e/vault/fragility")).status_code == 200
-            _mark("GET", "/api/v1/projects/{project_id}/vault/fragility")
+            assert (await client.get("/api/v1/projects/am-e2e/vault/constraints")).status_code == 200
+            _mark("GET", "/api/v1/projects/{project_id}/vault/constraints")
+            assert (await client.get("/api/v1/projects/am-e2e/vault/score")).status_code == 200
+            _mark("GET", "/api/v1/projects/{project_id}/vault/score")
+            r_brief = await client.post(
+                "/api/v1/projects/am-e2e/vault/score/brief",
+                json={},
+            )
+            assert r_brief.status_code == 200
+            assert r_brief.json()["cache_status"] == "miss"
+            _mark("POST", "/api/v1/projects/{project_id}/vault/score/brief")
+            r_ratify = await client.post(
+                "/api/v1/projects/glossary-smoke/vault/horizon/ratify",
+                json={
+                    "action": "accept",
+                    "brk_code": "BRK-01",
+                    "entity_names": ["hub_widget"],
+                    "notes": "Smoke ratify open wave",
+                },
+            )
+            assert r_ratify.status_code == 201
+            _mark("POST", "/api/v1/projects/{project_id}/vault/horizon/ratify")
             assert (
                 await client.post(
                     "/api/v1/projects/am-e2e/vault/sample-proof",
@@ -1902,6 +1949,15 @@ async def test_remediation_step4_step6_stream_seq_monotonicity(tmp_path: Path) -
         if req.agent_id == "dv-horizon-critic":
             return MockTurnScript(
                 structured_output=HorizonCriticVerdict(score=93, classification="REASONABLY_STABLE")
+            )
+        if req.agent_id == "dv-preseal-brief":
+            return MockTurnScript(
+                structured_output={
+                    "executive_summary": "Model quality is healthy with manageable pre-seal trade-offs.",
+                    "top_risks_explained": ["Review Hub key tier commitments before sealing."],
+                    "tradeoff_notes": ["Waived rules are preserved in raw score reporting."],
+                    "recommended_actions": ["Verify PIT readiness for multi-satellite hubs."],
+                }
             )
         return MockTurnScript(text_output="{}")
 
@@ -2076,6 +2132,15 @@ async def test_remediation_step6_pause_resume_and_zero_await_crash(tmp_path: Pat
         if req.agent_id == "dv-horizon-critic":
             return MockTurnScript(
                 structured_output=HorizonCriticVerdict(score=93, classification="REASONABLY_STABLE")
+            )
+        if req.agent_id == "dv-preseal-brief":
+            return MockTurnScript(
+                structured_output={
+                    "executive_summary": "Model quality is healthy with manageable pre-seal trade-offs.",
+                    "top_risks_explained": ["Review Hub key tier commitments before sealing."],
+                    "tradeoff_notes": ["Waived rules are preserved in raw score reporting."],
+                    "recommended_actions": ["Verify PIT readiness for multi-satellite hubs."],
+                }
             )
         return MockTurnScript(text_output="{}")
 
@@ -2429,6 +2494,15 @@ async def test_remediation_s6_05_s6_06_resume_payload_and_step4_isolation(tmp_pa
             return MockTurnScript(
                 structured_output=HorizonCriticVerdict(score=93, classification="REASONABLY_STABLE")
             )
+        if req.agent_id == "dv-preseal-brief":
+            return MockTurnScript(
+                structured_output={
+                    "executive_summary": "Model quality is healthy with manageable pre-seal trade-offs.",
+                    "top_risks_explained": ["Review Hub key tier commitments before sealing."],
+                    "tradeoff_notes": ["Waived rules are preserved in raw score reporting."],
+                    "recommended_actions": ["Verify PIT readiness for multi-satellite hubs."],
+                }
+            )
         return MockTurnScript(text_output="{}")
 
     svc = _make_svc(tmp_path, harness=DeterministicMockHarness(selector=_sel, on_turn=_sync_on_turn))
@@ -2720,6 +2794,15 @@ async def test_r4_active_run_resume_does_not_clobber_lease_and_horizon_no_rev_le
             return MockTurnScript(
                 structured_output=HorizonCriticVerdict(score=93, classification="REASONABLY_STABLE")
             )
+        if req.agent_id == "dv-preseal-brief":
+            return MockTurnScript(
+                structured_output={
+                    "executive_summary": "Model quality is healthy with manageable pre-seal trade-offs.",
+                    "top_risks_explained": ["Review Hub key tier commitments before sealing."],
+                    "tradeoff_notes": ["Waived rules are preserved in raw score reporting."],
+                    "recommended_actions": ["Verify PIT readiness for multi-satellite hubs."],
+                }
+            )
         return MockTurnScript(text_output="{}")
 
     svc = _make_svc(tmp_path, harness=DeterministicMockHarness(selector=_sel, on_turn=_lease_barrier_on_turn))
@@ -2953,6 +3036,15 @@ async def test_r4_certified_fast_in_place_horizon_upgrade_wave1_and_wave2(
                         else "HUMAN_REVIEW_REQUIRED"
                     ),
                 )
+            )
+        if req.agent_id == "dv-preseal-brief":
+            return MockTurnScript(
+                structured_output={
+                    "executive_summary": "Model quality is healthy with manageable pre-seal trade-offs.",
+                    "top_risks_explained": ["Review Hub key tier commitments before sealing."],
+                    "tradeoff_notes": ["Waived rules are preserved in raw score reporting."],
+                    "recommended_actions": ["Verify PIT readiness for multi-satellite hubs."],
+                }
             )
         return MockTurnScript(text_output="{}")
 
@@ -3219,6 +3311,15 @@ async def test_r5_post_waiver_wave2_horizon_preserves_locks_and_isolates_low_sco
                     ),
                 )
             )
+        if req.agent_id == "dv-preseal-brief":
+            return MockTurnScript(
+                structured_output={
+                    "executive_summary": "Model quality is healthy with manageable pre-seal trade-offs.",
+                    "top_risks_explained": ["Review Hub key tier commitments before sealing."],
+                    "tradeoff_notes": ["Waived rules are preserved in raw score reporting."],
+                    "recommended_actions": ["Verify PIT readiness for multi-satellite hubs."],
+                }
+            )
         return MockTurnScript(text_output="{}")
 
     mock_harness = DeterministicMockHarness(selector=_sel)
@@ -3445,6 +3546,15 @@ async def test_r5_horizon_assumptions_pause_watermark_and_out_of_order_active_wa
                         else "HUMAN_REVIEW_REQUIRED"
                     ),
                 )
+            )
+        if req.agent_id == "dv-preseal-brief":
+            return MockTurnScript(
+                structured_output={
+                    "executive_summary": "Model quality is healthy with manageable pre-seal trade-offs.",
+                    "top_risks_explained": ["Review Hub key tier commitments before sealing."],
+                    "tradeoff_notes": ["Waived rules are preserved in raw score reporting."],
+                    "recommended_actions": ["Verify PIT readiness for multi-satellite hubs."],
+                }
             )
         return MockTurnScript(text_output="{}")
 

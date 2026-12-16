@@ -4,8 +4,17 @@ from __future__ import annotations
 
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Query, Request
+from fastapi import APIRouter, Body, Query, Request
 
+from opendv.models._project_staging import HorizonAssumptionSpec
+from opendv.models.constraints import (
+    ConstraintDomain,
+    ConstraintKind,
+    VaultConstraintsResp,
+)
+from opendv.models.diagnostics import ConstraintSeverity
+from opendv.models.scoring import PillarId, PreSealBriefReq, PreSealBriefResp, VaultScoreResp
+from opendv.models.wire_dtos_vault import HorizonActionReq
 from opendv.models.wire_dtos_visibility import (
     ColumnAccountabilityResp,
     OntologyAccountabilityPreviewReq,
@@ -16,7 +25,6 @@ from opendv.models.wire_dtos_visibility import (
     SampleProofResp,
     VaultEntitiesPageResp,
     VaultEntityDetailResp,
-    VaultFragilityResp,
     VaultLineageResp,
     VaultScorecardResp,
 )
@@ -200,28 +208,91 @@ def get_vault_scorecard(
 
 
 @router.get(
-    "/projects/{project_id}/vault/fragility",
-    response_model=VaultFragilityResp,
+    "/projects/{project_id}/vault/constraints",
+    response_model=VaultConstraintsResp,
 )
-def get_vault_fragility(
+def get_vault_constraints(
     request: Request,
     project_id: str,
-    wave_id: str | None = Query(default=None),
-    category: str | None = Query(default=None),
-    entity: str | None = Query(default=None),
-    q: str | None = Query(default=None),
+    wave_id: Annotated[str | None, Query()] = None,
+    kind: Annotated[ConstraintKind | None, Query()] = None,
+    domain: Annotated[ConstraintDomain | None, Query()] = None,
+    severity: Annotated[ConstraintSeverity | None, Query()] = None,
+    entity: Annotated[str | None, Query()] = None,
+    q: Annotated[str | None, Query()] = None,
+    include_commitments: Annotated[bool, Query()] = True,
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
     offset: Annotated[int, Query(ge=0)] = 0,
-) -> VaultFragilityResp:
-    return get_service(request).get_vault_fragility(
+) -> VaultConstraintsResp:
+    """Return managed Vault lock-in constraints and EVO-01..08 guarantees."""
+    return get_service(request).get_vault_constraints(
         project_id,
-        wave_id=wave_id,
-        category=category,
-        entity=entity,
-        q=q,
         limit=limit,
         offset=offset,
+        include_commitments=include_commitments,
+        q=q,
+        entity=entity,
+        severity=severity,
+        domain=domain,
+        kind=kind,
+        wave_id=wave_id,
     )
+
+
+@router.get(
+    "/projects/{project_id}/vault/score",
+    response_model=VaultScoreResp,
+)
+def get_vault_score(
+    request: Request,
+    project_id: str,
+    wave_id: Annotated[str | None, Query()] = None,
+    pillar: Annotated[PillarId | None, Query()] = None,
+    entity: Annotated[str | None, Query()] = None,
+    ignore_waivers: Annotated[bool, Query()] = False,
+    limit: Annotated[int, Query(ge=1, le=200)] = 50,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> VaultScoreResp:
+    """Return managed 6-pillar Vault model quality score report."""
+    return get_service(request).get_vault_score(
+        project_id,
+        limit=limit,
+        offset=offset,
+        ignore_waivers=ignore_waivers,
+        entity=entity,
+        pillar=pillar,
+        wave_id=wave_id,
+    )
+
+
+@router.post(
+    "/projects/{project_id}/vault/score/brief",
+    response_model=PreSealBriefResp,
+)
+async def generate_pre_seal_brief(
+    request: Request,
+    project_id: str,
+    body: Annotated[PreSealBriefReq | None, Body()] = None,
+) -> PreSealBriefResp:
+    """Generate or return cached opt-in Pre-Seal Executive Brief."""
+    return await get_service(request).generate_pre_seal_brief(
+        project_id,
+        body or PreSealBriefReq(),
+    )
+
+
+@router.post(
+    "/projects/{project_id}/vault/horizon/ratify",
+    response_model=HorizonAssumptionSpec,
+    status_code=201,
+)
+def ratify_horizon_assumption(
+    request: Request,
+    project_id: str,
+    body: HorizonActionReq,
+) -> HorizonAssumptionSpec:
+    """Persist Steward acceptance of a V8 Horizon assumption with entity_names & brk_code."""
+    return get_service(request).ratify_horizon_assumption(project_id, body)
 
 
 @router.post(

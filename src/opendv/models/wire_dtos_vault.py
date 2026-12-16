@@ -85,6 +85,8 @@ class HorizonActionReq(StrictModel):
     notes: str = ""
     added_fields: list[str] = Field(default_factory=list)
     wave_id: str | None = None
+    entity_names: list[str] = Field(default_factory=list)
+    brk_code: str | None = None
 
 
 class SemanticCriticSubscores(StrictModel):

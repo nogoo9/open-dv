@@ -367,3 +367,164 @@ def upsert_run_state_tx(
     )
     if record.record_kind == "document_scan_pool":
         prune_document_scan_pools_tx(conn, project_id)
+
+
+def has_table(conn: sqlite3.Connection, table_name: str) -> bool:
+    """Return True if table_name exists in sqlite_master."""
+    row = conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?",
+        (table_name,),
+    ).fetchone()
+    return row is not None
+
+
+def get_pre_seal_brief_query(
+    conn: sqlite3.Connection,
+    project_id: str,
+    cache_key: str,
+) -> str | None:
+    """Return cached PreSealBriefResp JSON for (project_id, cache_key) or None."""
+    if not has_table(conn, "pre_seal_brief_cache"):
+        return None
+    row = conn.execute(
+        "SELECT payload_json FROM pre_seal_brief_cache WHERE project_id = ? AND cache_key = ?",
+        (project_id, cache_key),
+    ).fetchone()
+    return str(row["payload_json"]) if row is not None else None
+
+
+def upsert_pre_seal_brief_tx(
+    conn: sqlite3.Connection,
+    project_id: str,
+    *,
+    cache_key: str,
+    wave_id: str,
+    vault_ir_sha256: str,
+    payload_json: str,
+    updated_at: str,
+    max_entries_per_project: int,
+) -> None:
+    """Upsert cached PreSealBriefResp JSON and prune oldest rows beyond max_entries_per_project."""
+    conn.execute(
+        """
+        INSERT INTO pre_seal_brief_cache (
+            project_id, cache_key, wave_id, vault_ir_sha256, payload_json, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?)
+        ON CONFLICT(project_id, cache_key) DO UPDATE SET
+            wave_id = excluded.wave_id,
+            vault_ir_sha256 = excluded.vault_ir_sha256,
+            payload_json = excluded.payload_json,
+            updated_at = excluded.updated_at
+        """,
+        (project_id, cache_key, wave_id, vault_ir_sha256, payload_json, updated_at),
+    )
+    conn.execute(
+        """
+        DELETE FROM pre_seal_brief_cache
+        WHERE project_id = ?
+          AND cache_key NOT IN (
+              SELECT cache_key FROM pre_seal_brief_cache
+              WHERE project_id = ?
+              ORDER BY updated_at DESC, cache_key DESC
+              LIMIT ?
+          )
+        """,
+        (project_id, project_id, max_entries_per_project),
+    )
+
+
+def get_sample_proof_query(
+    conn: sqlite3.Connection,
+    project_id: str,
+    cache_key: str,
+) -> str | None:
+    """Return cached SampleProofResp JSON for (project_id, cache_key) or None."""
+    if not has_table(conn, "sample_proof_cache"):
+        return None
+    row = conn.execute(
+        "SELECT payload_json FROM sample_proof_cache WHERE project_id = ? AND cache_key = ?",
+        (project_id, cache_key),
+    ).fetchone()
+    return str(row["payload_json"]) if row is not None else None
+
+
+def upsert_sample_proof_tx(
+    conn: sqlite3.Connection,
+    project_id: str,
+    *,
+    cache_key: str,
+    wave_id: str,
+    vault_ir_sha256: str,
+    payload_json: str,
+    updated_at: str,
+) -> None:
+    """Insert or refresh cached SampleProofResp JSON in sample_proof_cache."""
+    conn.execute(
+        """
+        INSERT INTO sample_proof_cache (
+            project_id, cache_key, wave_id, vault_ir_sha256, payload_json, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?)
+        ON CONFLICT(project_id, cache_key) DO UPDATE SET
+            wave_id = excluded.wave_id,
+            vault_ir_sha256 = excluded.vault_ir_sha256,
+            payload_json = excluded.payload_json,
+            updated_at = excluded.updated_at
+        """,
+        (project_id, cache_key, wave_id, vault_ir_sha256, payload_json, updated_at),
+    )
+
+
+def get_verify_receipt_query(
+    conn: sqlite3.Connection,
+    project_id: str,
+    wave_id: str,
+    ir_sha256: str,
+) -> str | None:
+    """Return persisted VerifierReport JSON for (project_id, wave_id, ir_sha256)."""
+    if not has_table(conn, "wave_verify_receipts"):
+        return None
+    row = conn.execute(
+        "SELECT report_json FROM wave_verify_receipts "
+        "WHERE project_id = ? AND wave_id = ? AND ir_sha256 = ?",
+        (project_id, wave_id, ir_sha256),
+    ).fetchone()
+    return str(row["report_json"]) if row is not None else None
+
+
+def upsert_verify_receipt_tx(
+    conn: sqlite3.Connection,
+    project_id: str,
+    *,
+    wave_id: str,
+    ir_sha256: str,
+    report_json: str,
+    verified_at: str,
+) -> None:
+    """Persist or refresh wave-scoped VerifierReport JSON in wave_verify_receipts."""
+    conn.execute(
+        """
+        INSERT INTO wave_verify_receipts (
+            project_id, wave_id, ir_sha256, report_json, verified_at
+        ) VALUES (?, ?, ?, ?, ?)
+        ON CONFLICT(project_id, wave_id, ir_sha256) DO UPDATE SET
+            report_json = excluded.report_json,
+            verified_at = excluded.verified_at
+        """,
+        (project_id, wave_id, ir_sha256, report_json, verified_at),
+    )
+
+
+def purge_project_runtime_tables_tx(conn: sqlite3.Connection, project_id: str) -> None:
+    """Delete all runtime SQLite rows belonging to project_id across existing tables."""
+    for table in (
+        "leases",
+        "control_signals",
+        "run_events",
+        "run_state_records",
+        "run_draft_previews",
+        "sample_proof_cache",
+        "wave_verify_receipts",
+        "pre_seal_brief_cache",
+    ):
+        if has_table(conn, table):
+            conn.execute(f"DELETE FROM {table} WHERE project_id = ?", (project_id,))

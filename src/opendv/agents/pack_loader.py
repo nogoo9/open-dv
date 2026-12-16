@@ -231,7 +231,7 @@ def list_agent_packs(
     *,
     trusted_workspaces: Sequence[TrustedWorkspaceSpec] = (),
 ) -> list[AgentPackSummary]:
-    """List summaries for all 6 canonical agent packs (enforcing workspace trust if overridden)."""
+    """List summaries for all 7 canonical agent packs (enforcing workspace trust if overridden)."""
     if workspace_root is not None:
         verify_workspace_override_trust(workspace_root, trusted_workspaces)
     summaries: list[AgentPackSummary] = []

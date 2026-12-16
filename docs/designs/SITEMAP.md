@@ -10,8 +10,8 @@
 
 - [`ARCHITECTURE.md`](../ARCHITECTURE.md) - Living DAG, 4-Stage/Steps 1-7, SQLite stores, surfaces.
 - [`AGENTS.md`](../../AGENTS.md) · [`CLAUDE.md`](../../CLAUDE.md) · [`DESIGN.md`](../../DESIGN.md) - 15 DV 2.0 invariants, agent entrypoint, AA tokens.
-- Components: [`parsing`](../components/parsing/README.md) · [`grounding`](../components/grounding/README.md) · [`modeling`](../components/modeling/README.md) · [`project`](../components/project/README.md)
-- [`16-cli-reference.md`](../16-cli-reference.md) (100 subcommands / 14 entries) · [`29`](../29-discovery-grounding-and-evolution-scenarios.md)-[`32`](../32-v2-user-experience-and-scenario-guide.md) (V2 guides)
+- Components: [`parsing`](../components/parsing/README.md) · [`grounding`](../components/grounding/README.md) · [`modeling`](../components/modeling/README.md) · [`constraints`](../components/constraints/README.md) · [`scoring`](../components/scoring/README.md) · [`project`](../components/project/README.md)
+- [`16-cli-reference.md`](../16-cli-reference.md) (105 subcommands / 16 entries) · [`29`](../29-discovery-grounding-and-evolution-scenarios.md)-[`32`](../32-v2-user-experience-and-scenario-guide.md) (V2 guides)
 - Research Notes: [Agentic Ontology Discovery & Verified DV 2.0](../research/agentic-ontology-dv2-research.md)
 
 ## 1B. Historical Feature Design Records
@@ -38,6 +38,7 @@
 - [v2.1.0 Release Plan](v2.1.0-release-readiness-and-consolidation.md) (Approved) - ARCHITECTURE.md, tests/live/, workflow.yml.
 - [v2.1.0 Final Docs, Glossary & Blog Overhaul](v2.1.0-final-docs-glossary-and-blog-overhaul.md) (Approved, 2026-12-11, Eterna2) - Final 2.1.0 parity, Ontology Lifecycle Glossary (site + /guide), 4-part ontology series, screenshots & skills.
 - [CI/CD Hardening & Resilience](cicd-security-and-resilience.md) (Approved; 2026-12-11; Eterna2) - CI/CD workflows, GitHub rulesets, scripts, pack loader; Phase 0 alerts, SHA pinning, SARIF gate, sharded CI, PyPI-first CD.
+- [Vault Constraints & Scoring Components](vault-constraints-and-scoring-components.md) (Approved; 2026-12-15; Eterna2) - Layer-2 `constraints/` & `scoring/`, `simulate_patch_plan()`, dual-mode CLI/REST, `--profile analysis` MCP, upgraded `V8`, `runtime.sqlite`-cached `dv-preseal-brief`, Stage-3 tabs & PR 1–2 staging.
 
 ## 2. Active Domain Mathematics, Hardening Guardrails & Active ADRs
 

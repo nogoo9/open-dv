@@ -10,6 +10,7 @@ from typing import Any
 import pytest
 import yaml
 
+from opendv.modeling._skill_refs import PUBLIC_SKILL_NAMES
 from tests.architecture.conftest import REPO_ROOT
 
 CI_YML_PATH = REPO_ROOT / ".github" / "workflows" / "ci.yml"
@@ -313,13 +314,8 @@ def test_pyproject_wheel_packaging_configuration() -> None:
     assert "src/opendv/grounding/providers/fibo/fibo_calibration.json" in artifacts
     assert "src/opendv/grounding/providers/glossary/example_glossary.yaml" in artifacts
     assert wheel_cfg["force-include"]["schemas/v2"] == "opendv/schemas/v2"
-    for public_skill in (
-        "opendv-copilot",
-        "data-vault-2-modeling",
-        "opendv-modeling",
-        "opendv-grounding",
-        "opendv-parsing",
-    ):
+    assert len(PUBLIC_SKILL_NAMES) == 7
+    for public_skill in PUBLIC_SKILL_NAMES:
         src_rel = f".agents/skills/{public_skill}"
         assert wheel_cfg["force-include"][src_rel] == f"opendv/skills/{public_skill}"
         assert (REPO_ROOT / src_rel / "SKILL.md").is_file()
@@ -354,7 +350,7 @@ def test_pyproject_wheel_packaging_configuration() -> None:
     ).is_file()
     assert (SRC_OPENDV_DIR / "agents" / "packs" / "dv2-modeling-guide.md").is_file()
     pack_skills = sorted((SRC_OPENDV_DIR / "agents" / "packs").glob("*/SKILL.md"))
-    assert len(pack_skills) == 6
+    assert len(pack_skills) == 7
     assert (REPO_ROOT / "schemas" / "v2" / "openapi.json").is_file()
 
 

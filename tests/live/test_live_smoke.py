@@ -106,8 +106,10 @@ async def test_live_smoke_public_am_full_stack_and_skills(
         skills_env = cli_api_json(["skills", "list"], env=cli_env)
         assert skills_env["ok"] is True
         skill_names = {item["name"] for item in skills_env["data"]}
-        assert len(skill_names) == 4
+        assert len(skill_names) == 7
         assert "data-vault-2-modeling" in skill_names
+        assert "opendv-constraints" in skill_names
+        assert "opendv-scoring" in skill_names
 
         with run_loopback_api_server(svc) as base_url:
             async with httpx.AsyncClient(base_url=base_url, timeout=300.0) as client:
@@ -219,7 +221,40 @@ async def test_live_smoke_public_am_full_stack_and_skills(
 
                 ir_resp = await client.get(f"/api/v1/projects/{pid}/vault/ir")
                 assert ir_resp.status_code == 200, ir_resp.text
-                assert len(ir_resp.json()["hubs"]) >= 1
+                hubs = ir_resp.json()["hubs"]
+                assert len(hubs) >= 1
+
+                c_resp = await client.get(f"/api/v1/projects/{pid}/vault/constraints")
+                assert c_resp.status_code == 200, c_resp.text
+                c_report = c_resp.json()["report"]
+                assert "findings" in c_report and "evo_guarantees" in c_report
+
+                s_resp = await client.get(f"/api/v1/projects/{pid}/vault/score")
+                assert s_resp.status_code == 200, s_resp.text
+                assert len(s_resp.json()["report"]["pillars"]) == 6
+
+                b1_resp = await client.post(
+                    f"/api/v1/projects/{pid}/vault/score/brief",
+                    json={"force_refresh": False},
+                )
+                assert b1_resp.status_code == 200, b1_resp.text
+                b1 = b1_resp.json()
+                assert b1["cache_status"] == "miss"
+                assert b1["executive_summary"].strip()
+                assert b1["telemetry"]["provider"] == harness
+
+                b2_resp = await client.post(
+                    f"/api/v1/projects/{pid}/vault/score/brief",
+                    json={"force_refresh": False},
+                )
+                assert b2_resp.status_code == 200, b2_resp.text
+                assert b2_resp.json()["cache_status"] == "hit"
+
+                cli_b = cli_api_json(
+                    ["--api-url", base_url, "score", "brief", "--project", pid],
+                    env=cli_env,
+                )
+                assert cli_b["data"]["cache_status"] == "hit"
 
                 cli_api_json(
                     [
@@ -287,6 +322,29 @@ async def test_live_smoke_public_am_full_stack_and_skills(
                         getattr(q_res.content[0], "text", "{}") if q_res.content else "{}"
                     )
                     assert len(q_payload["rows"]) >= 1
+
+                cli_c = cli_api_json(
+                    ["--api-url", base_url, "constraints", "analyze", "--project", pid],
+                    env=cli_env,
+                )
+                assert cli_c["ok"] is True
+                cli_s = cli_api_json(
+                    ["--api-url", base_url, "score", "evaluate", "--project", pid],
+                    env=cli_env,
+                )
+                assert len(cli_s["data"]["report"]["pillars"]) == 6
+
+                r_resp = await client.post(
+                    f"/api/v1/projects/{pid}/vault/horizon/ratify",
+                    json={
+                        "action": "accept",
+                        "brk_code": "BRK-02",
+                        "entity_names": [hubs[0]["hub_name"]],
+                        "notes": "Live smoke accepted trade-off",
+                    },
+                )
+                assert r_resp.status_code == 201, r_resp.text
+                assert r_resp.json()["steward_decision"] == "ACCEPT"
 
                 logs_txt = (await client.get(f"/api/v1/projects/{pid}/runs/{s6_rid}/logs")).text
                 assert canary_secret not in logs_txt

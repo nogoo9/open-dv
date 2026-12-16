@@ -60,7 +60,7 @@ MCP_MAX_RESPONSE_BYTES = 65_536
 MCP_MAX_INPUT_BYTES = 2_097_152
 MCP_MAX_CONCRETE_RESOURCES = 25
 
-McpProfile = Literal["project", "state", "parsing", "all"]
+McpProfile = Literal["project", "state", "parsing", "analysis", "all"]
 McpCapability = Literal["read_only", "agent_stage", "steward_full"]
 
 

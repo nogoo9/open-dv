@@ -61,6 +61,22 @@ MODEL_ENV_OVERRIDES: dict[HarnessProvider, dict[ModelTier, str]] = {
 }
 
 
+PRESEAL_BRIEF_BUDGET = HarnessBudget(max_turns=1, max_tokens=24_000, timeout_seconds=90)
+
+PACK_DEFAULT_BUDGETS: dict[str, HarnessBudget] = {
+    "dv-preseal-brief": PRESEAL_BRIEF_BUDGET,
+}
+
+
+def resolve_budget_for_pack(
+    agent_id: str,
+    *,
+    fallback: HarnessBudget = STEP4_DEFAULT_BUDGET,
+) -> HarnessBudget:
+    """Return canonical HarnessBudget for agent_id, falling back to fallback."""
+    return PACK_DEFAULT_BUDGETS.get(agent_id, fallback)
+
+
 class ResolvedModel(StrictModel):
     """Resolved model selection for a provider, tier, and optional override."""
 
@@ -304,6 +320,8 @@ class AgentHarnessPort(Protocol):
 __all__ = [
     "MODEL_ENV_OVERRIDES",
     "MODEL_TIER_DEFAULTS",
+    "PACK_DEFAULT_BUDGETS",
+    "PRESEAL_BRIEF_BUDGET",
     "AgentHarnessPort",
     "AgentTurnRequest",
     "AgentTurnResult",
@@ -315,5 +333,6 @@ __all__ = [
     "ScoutToolDispatcher",
     "enforce_v7_tier_lock",
     "merge_model_overrides",
+    "resolve_budget_for_pack",
     "resolve_model_for_agent",
 ]

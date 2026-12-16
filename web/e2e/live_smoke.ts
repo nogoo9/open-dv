@@ -693,6 +693,40 @@ async function runLiveSmoke(): Promise<void> {
 				"Vault IR: Not built",
 				{ timeout: 20_000 },
 			);
+
+			// Exercise PR 1 + PR 2 Model Score, Opt-In Pre-Seal Brief, and Lock-In & Constraints tabs
+			await page.getByRole("tab", { name: /Model Score/i }).click();
+			await expect(
+				page.getByRole("button", {
+					name: /Generate Pre-Seal Brief/i,
+				}),
+			).toBeEnabled({ timeout: 20_000 });
+			await assertCleanLayout(page, "Live Model Score");
+			const [briefResp] = await Promise.all([
+				page.waitForResponse(
+					(res) =>
+						/\/vault\/score\/brief(\?|$)/.test(res.url()) &&
+						res.request().method() === "POST",
+					{ timeout: 120_000 },
+				),
+				page.getByRole("button", { name: /Generate Pre-Seal Brief/i }).click(),
+			]);
+			expect(briefResp.status(), "POST /vault/score/brief status").toBe(200);
+			await expect(page.getByText(/cache:\s*miss/i)).toBeVisible({
+				timeout: 15_000,
+			});
+			await expect(
+				page.getByRole("heading", { name: "Executive Summary" }),
+			).toBeVisible({ timeout: 10_000 });
+
+			await page.getByRole("tab", { name: /Lock-In & Constraints/i }).click();
+			await expect(
+				page.getByRole("heading", {
+					name: /Lock-In & Structural Constraints/i,
+				}),
+			).toBeVisible({ timeout: 15_000 });
+			await assertCleanLayout(page, "Live Constraints");
+
 			await expect(
 				page.getByRole("button", { name: "Continue to Compile & Export →" }),
 			).toBeEnabled({ timeout: 20_000 });

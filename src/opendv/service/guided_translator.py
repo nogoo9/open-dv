@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import Literal
 
+from opendv.models.constraints import ConstraintsReport
 from opendv.models.diagnostics import (
     ClarificationQuestion,
     HorizonOptionSpec,
@@ -14,6 +15,7 @@ from opendv.models.diagnostics import (
 from opendv.models.errors import ErrorCode, ProblemDetails
 from opendv.models.events import RunCheckpointRecord
 from opendv.models.policy import CegarPolicy
+from opendv.models.scoring import VaultScoreReport
 from opendv.models.vault_ir import DraftVaultIR
 from opendv.models.vault_ir_certified import CertifiedVaultIR
 from opendv.models.wire_dtos_discovery import RunStateResp
@@ -193,6 +195,8 @@ class GuidedUxTranslator:
         advisories: Sequence[ClarificationQuestion] = (),
         document_scan_summary: DocumentScanPoolSummary | None = None,
         doc_telemetry: Mapping[str, int] | None = None,
+        score_report: VaultScoreReport | None = None,
+        constraints_report: ConstraintsReport | None = None,
     ) -> GuidedRunView:
         """Build a jargon-free GuidedRunView while keeping raw telemetry in technical_drawer."""
         active_ir: CertifiedVaultIR | DraftVaultIR | None = certified_ir or draft_ir
@@ -289,6 +293,30 @@ class GuidedUxTranslator:
                         finding, "step6_v6b_waiver", field="summary", entity_label="this model"
                     )
                 )
+        if score_report is not None:
+            score_line = sanitize_with_inline_glosses(
+                f"Model quality score: {score_report.overall_score}/100 "
+                f"(Grade {score_report.grade})",
+                fallback=f"Model quality score: {score_report.overall_score}/100",
+            )
+            if score_line:
+                plain_highlights.append(score_line)
+        if constraints_report is not None:
+            top_risks = [
+                f
+                for f in constraints_report.findings
+                if f.kind == "RISK" and f.governance_status == "ACTIVE"
+            ][:3]
+            for risk_finding in top_risks:
+                clean_risk = sanitize_with_inline_glosses(
+                    risk_finding.summary,
+                    fallback=(
+                        f"Schema lock-in review noted for "
+                        f"{safe_entity_label(risk_finding.entity_name)}."
+                    ),
+                )
+                if clean_risk:
+                    plain_highlights.append(clean_risk)
 
         watchlist: list[str] = []
         seen_watch: set[str] = set()

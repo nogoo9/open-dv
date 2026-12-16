@@ -105,6 +105,10 @@ const EXEMPT_QUERY_KEYS = new Set([
 	"entity",
 	"focus_entity",
 	"decision",
+	"kind",
+	"domain",
+	"severity",
+	"pillar",
 ]);
 
 export const createInitialOntologyState = (): OntologyEditorState => ({

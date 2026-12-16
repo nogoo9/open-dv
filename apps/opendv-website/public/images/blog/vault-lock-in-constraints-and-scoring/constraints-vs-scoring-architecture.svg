@@ -1,0 +1,106 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="630" viewBox="0 0 1120 630" role="img" aria-labelledby="cs-arch-title cs-arch-desc">
+  <title id="cs-arch-title">Open-DV Lock-In Constraints and 6-Pillar Model Scoring Architecture</title>
+  <desc id="cs-arch-desc">Two-lane architecture diagram: Top lane shows CertifiedVaultIR, SourceProfile, GraphAOntology, and V1 to V8 receipts feeding Layer-2 constraints and scoring engines; bottom lane shows concrete Data Vault entity evaluations, blast radius tiers, blocker cap, and WAIVED vs ACCEPTED governance.</desc>
+  <defs>
+    <marker id="cs-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#8f442d" />
+    </marker>
+    <marker id="cs-teal" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#145349" />
+    </marker>
+    <marker id="cs-green" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#1b5e2d" />
+    </marker>
+  </defs>
+
+  <rect x="0" y="0" width="1120" height="630" rx="16" fill="#faf9f5" stroke="#e6dfd8" stroke-width="1.5" />
+  <rect x="24" y="20" width="118" height="24" rx="12" fill="#145349" />
+  <text x="83" y="36" text-anchor="middle" fill="#faf9f5" font-family="'JetBrains Mono', monospace" font-size="11" font-weight="700">LAYER 2 ENGINES</text>
+  <text x="154" y="38" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="18" font-weight="700">Lock-In Constraints vs. 6-Pillar Model Quality Scoring</text>
+  <text x="24" y="60" fill="#57554f" font-family="'DM Sans', system-ui, sans-serif" font-size="12.5">Top: Shared evidence inputs feeding two independent deterministic engines · Bottom: Entity blast radius, weighted score math &amp; transparent governance.</text>
+
+  <!-- TOP LANE: Inputs -> Constraints Engine + Scoring Engine -->
+  <rect x="24" y="78" width="1072" height="270" rx="12" fill="#f5f0e8" stroke="#d5cdc2" stroke-width="1.2" />
+  <text x="42" y="100" fill="#8f442d" font-family="'JetBrains Mono', monospace" font-size="11.5" font-weight="700">TOP LANE · ADVISORY EVALUATION PIPELINE (ZERO WAVE-SEAL BLOCKING · ZERO PEER IMPORTS)</text>
+
+  <!-- Box 1: Evidence Inputs -->
+  <rect x="40" y="114" width="248" height="220" rx="8" fill="#ffffff" stroke="#cc785c" stroke-width="1.5" />
+  <text x="54" y="135" fill="#8f442d" font-family="'JetBrains Mono', monospace" font-size="11" font-weight="700">1. Multi-Graph Evidence</text>
+  <text x="54" y="156" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="10">• CertifiedVaultIR (Graph C)</text>
+  <text x="54" y="174" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="10">• SourceProfile (Graph B, 30%)</text>
+  <text x="54" y="192" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="10">• GraphAOntology (Graph A, 30%)</text>
+  <text x="54" y="210" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="10">• V1–V6b Symbolic (25%)</text>
+  <text x="54" y="228" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="10">• DuckDB V6 Prover (10%)</text>
+  <text x="54" y="246" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="10">• V8 Horizon Digest (5%)</text>
+  <text x="54" y="272" fill="#57554f" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5">Plus active Steward waivers</text>
+  <text x="54" y="288" fill="#57554f" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5">&amp; HorizonAssumptionSpecs.</text>
+  <text x="54" y="314" fill="#145349" font-family="'JetBrains Mono', monospace" font-size="9.5">Works in --project OR --ir mode</text>
+
+  <line x1="288" y1="184" x2="322" y2="184" stroke="#8f442d" stroke-width="2" marker-end="url(#cs-arr)" />
+  <line x1="288" y1="264" x2="322" y2="264" stroke="#145349" stroke-width="2" marker-end="url(#cs-teal)" />
+
+  <!-- Box 2: Constraints Engine -->
+  <rect x="326" y="114" width="356" height="220" rx="8" fill="#fff8ee" stroke="#e8a55a" stroke-width="1.6" />
+  <text x="340" y="135" fill="#8a5112" font-family="'JetBrains Mono', monospace" font-size="11" font-weight="700">2. src/opendv/constraints/ Engine</text>
+  <text x="340" y="156" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5" font-weight="700">Splits findings into two explicit kinds:</text>
+  <text x="340" y="176" fill="#8f442d" font-family="'JetBrains Mono', monospace" font-size="10">• RISK (13 CON-HUB/LNK/SAT/TYP-*)</text>
+  <text x="340" y="194" fill="#145349" font-family="'JetBrains Mono', monospace" font-size="10">• COMMITMENT (neutral locked choices)</text>
+  <text x="340" y="216" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="9.5">4 Blast Radius Tiers:</text>
+  <text x="340" y="233" fill="#3d3d3a" font-family="'JetBrains Mono', monospace" font-size="9.5">  IRREVERSIBLE_REKEY &gt; NEW_STRUCTURE &gt;</text>
+  <text x="340" y="249" fill="#3d3d3a" font-family="'JetBrains Mono', monospace" font-size="9.5">  DOWNSTREAM_QUERY_DEBT &gt; ADDITIVE_MITIGABLE</text>
+  <text x="340" y="271" fill="#1b5e2d" font-family="'JetBrains Mono', monospace" font-size="10" font-weight="700">+ EVO-01..08 Safe Evolution Guarantees</text>
+  <text x="340" y="290" fill="#57554f" font-family="'DM Sans', system-ui, sans-serif" font-size="10">Pairs with V8 Horizon PromotedConstraintFinding</text>
+  <text x="340" y="314" fill="#8a5112" font-family="'JetBrains Mono', monospace" font-size="9.5">Breaking business shape + repair guidance</text>
+
+  <line x1="682" y1="224" x2="716" y2="224" stroke="#1b5e2d" stroke-width="2" marker-end="url(#cs-green)" />
+
+  <!-- Box 3: Scoring Engine & Simulator -->
+  <rect x="720" y="114" width="358" height="220" rx="8" fill="#eef8f5" stroke="#5db8a6" stroke-width="1.5" />
+  <text x="734" y="135" fill="#145349" font-family="'JetBrains Mono', monospace" font-size="11" font-weight="700">3. src/opendv/scoring/ Engine</text>
+  <text x="734" y="156" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="10">Deduplicate (entity, family) -&gt; worst sev:</text>
+  <text x="734" y="173" fill="#8c2323" font-family="'JetBrains Mono', monospace" font-size="9.5">Blocker -25 · High -15 · Med -8 · Low -3</text>
+  <text x="734" y="194" fill="#145349" font-family="'JetBrains Mono', monospace" font-size="10" font-weight="700">6 Weighted Pillars (Scale-Invariant):</text>
+  <text x="734" y="211" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="9.5">25% Purity · 25% Evolution · 15% Auditability</text>
+  <text x="734" y="227" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="9.5">15% Volatility/PII · 10% Temporal · 10% Verify</text>
+  <text x="734" y="249" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="9.5">Calibrate: min(weighted, BLOCKER_CAP=74)</text>
+  <text x="734" y="266" fill="#3d3d3a" font-family="'JetBrains Mono', monospace" font-size="9.5">Coverage &lt; 80% -&gt; PROVISIONAL (&lt; 50% INCOMP.)</text>
+  <text x="734" y="288" fill="#1b5e2d" font-family="'JetBrains Mono', monospace" font-size="9.5">+ Root-cause clusters &amp; Bucket-A</text>
+  <text x="734" y="314" fill="#145349" font-family="'JetBrains Mono', monospace" font-size="9.5">  PatchSimulator (what-if delta preview)</text>
+
+  <!-- BOTTOM LANE: Concrete Worked Entities -->
+  <rect x="24" y="366" width="1072" height="240" rx="12" fill="#f5f0e8" stroke="#1b5e2d" stroke-width="1.5" />
+  <text x="42" y="390" fill="#1b5e2d" font-family="'JetBrains Mono', monospace" font-size="11.5" font-weight="700">BOTTOM LANE · WORKED ENTITY EXAMPLES, GOVERNANCE TRANSPARENCY &amp; RECOVERABLE POINTS</text>
+
+  <!-- Box 4: Constraint Examples -->
+  <rect x="40" y="406" width="340" height="184" rx="8" fill="#ffffff" stroke="#cc785c" stroke-width="1.5" />
+  <text x="54" y="428" fill="#8f442d" font-family="'JetBrains Mono', monospace" font-size="11" font-weight="700">Lock-In Examples by Blast Radius</text>
+  <text x="54" y="450" fill="#8c2323" font-family="'JetBrains Mono', monospace" font-size="9.5">• [IRREVERSIBLE_REKEY] hub_customer:</text>
+  <text x="54" y="466" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="10">  CON-HUB-001 mutable/surrogate BK lacks BKCC</text>
+  <text x="54" y="488" fill="#8a5112" font-family="'JetBrains Mono', monospace" font-size="9.5">• [NEW_STRUCTURE_REQUIRED] sat_order:</text>
+  <text x="54" y="504" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="10">  CON-SAT-001 single-active holds _line/_seq</text>
+  <text x="54" y="526" fill="#145349" font-family="'JetBrains Mono', monospace" font-size="9.5">• [DOWNSTREAM_QUERY_DEBT] hub_issuer:</text>
+  <text x="54" y="542" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="10">  CON-SAT-004 3+ Sats missing Z3 pit_issuer</text>
+  <text x="54" y="566" fill="#1b5e2d" font-family="'JetBrains Mono', monospace" font-size="9.5">• [EVO-06 COMMITMENT] companion epochs v1+</text>
+
+  <!-- Box 5: Pillar 6 Formula + Governance -->
+  <rect x="396" y="406" width="336" height="184" rx="8" fill="#181715" />
+  <text x="410" y="428" fill="#5db8a6" font-family="'JetBrains Mono', monospace" font-size="11" font-weight="700">Verification Pillar &amp; Governance</text>
+  <text x="410" y="450" fill="#faf9f5" font-family="'JetBrains Mono', monospace" font-size="9.5">Pillar 6 (10% overall weight):</text>
+  <text x="410" y="467" fill="#e8a55a" font-family="'JetBrains Mono', monospace" font-size="9.5">  70% Symbolic + 20% DuckDB V6 + 10% V8</text>
+  <text x="410" y="490" fill="#faf9f5" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5">Transparent Governance Statuses:</text>
+  <text x="410" y="509" fill="#5db872" font-family="'JetBrains Mono', monospace" font-size="9.5">• WAIVED   : Justification / OntWaiver</text>
+  <text x="410" y="526" fill="#5db8a6" font-family="'JetBrains Mono', monospace" font-size="9.5">• ACCEPTED : Entity-scoped Horizon ruling</text>
+  <text x="410" y="545" fill="#d5cdc2" font-family="'DM Sans', system-ui, sans-serif" font-size="10">Always paired with Compare Raw baseline</text>
+  <text x="410" y="566" fill="#e8a55a" font-family="'JetBrains Mono', monospace" font-size="9.5">legacy_brk_scope flagged for older waves</text>
+
+  <!-- Box 6: Remediation & Simulation -->
+  <rect x="748" y="406" width="330" height="184" rx="8" fill="#eef8f1" stroke="#5db872" stroke-width="1.5" />
+  <text x="762" y="428" fill="#1b5e2d" font-family="'JetBrains Mono', monospace" font-size="11" font-weight="700">Simulation &amp; Actionable Clusters</text>
+  <text x="762" y="450" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5">Groups related findings by root cause:</text>
+  <text x="762" y="470" fill="#145349" font-family="'JetBrains Mono', monospace" font-size="9.5">• WIDEN_TYPE_TO_DECIMAL -&gt; +6.2 overall pts</text>
+  <text x="762" y="487" fill="#145349" font-family="'JetBrains Mono', monospace" font-size="9.5">• SPLIT_HIGH_FREQ_OR_PII_SAT -&gt; L1 verified</text>
+  <text x="762" y="504" fill="#145349" font-family="'JetBrains Mono', monospace" font-size="9.5">• SET_BKCC / INJECT_MAS_CDK -&gt; 0 regressions</text>
+  <text x="762" y="528" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="10">PatchSimulator clones DraftVaultIR in memory,</text>
+  <text x="762" y="544" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="10">re-runs L1 + V1–V6b, and measures exact gain.</text>
+  <text x="762" y="568" fill="#1b5e2d" font-family="'JetBrains Mono', monospace" font-size="9.5">CLI: opendv score simulate --patches p.json</text>
+</svg>

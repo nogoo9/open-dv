@@ -63,6 +63,167 @@
       ]
     },
     {
+      "help": "Analyze pre-seal Vault lock-in constraints in stateless --ir or managed --project mode.",
+      "http_method": "GET",
+      "http_route": "/api/v1/projects/{project_id}/vault/constraints",
+      "options": [
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--ir",
+          "help": "Path to standalone CertifiedVaultIR JSON (stateless mode).",
+          "name": "ir",
+          "required": false,
+          "short": null,
+          "type": "path"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--project",
+          "help": "Managed project identifier.",
+          "name": "project",
+          "required": false,
+          "short": null,
+          "type": "string"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--profile",
+          "help": "Optional SourceProfile JSON path (--ir mode).",
+          "name": "profile",
+          "required": false,
+          "short": null,
+          "type": "path"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--ontology",
+          "help": "Optional GraphAOntology JSON path (--ir mode).",
+          "name": "ontology",
+          "required": false,
+          "short": null,
+          "type": "path"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--locks",
+          "help": "Optional EvolutionLockSpec JSON path (--ir mode).",
+          "name": "locks",
+          "required": false,
+          "short": null,
+          "type": "path"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--wave",
+          "help": "Target wave identifier (--project mode).",
+          "name": "wave",
+          "required": false,
+          "short": null,
+          "type": "string"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--kind",
+          "help": "Filter by kind: RISK or COMMITMENT.",
+          "name": "kind",
+          "required": false,
+          "short": null,
+          "type": "string"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--domain",
+          "help": "Filter by constraint domain.",
+          "name": "domain",
+          "required": false,
+          "short": null,
+          "type": "string"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--severity",
+          "help": "Filter by severity: BLOCKER, HIGH, MEDIUM, LOW, INFO.",
+          "name": "severity",
+          "required": false,
+          "short": null,
+          "type": "string"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--entity",
+          "help": "Filter by target entity name.",
+          "name": "entity",
+          "required": false,
+          "short": null,
+          "type": "string"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--q",
+          "help": "Search query over rule ID, entity, title, or summary.",
+          "name": "q",
+          "required": false,
+          "short": null,
+          "type": "string"
+        },
+        {
+          "choices": null,
+          "default": true,
+          "flag": "--include-commitments",
+          "help": "Include neutral COMMITMENT inventory items.",
+          "name": "include_commitments",
+          "required": false,
+          "short": null,
+          "type": "boolean"
+        },
+        {
+          "choices": null,
+          "default": 50,
+          "flag": "--limit",
+          "help": "Page size (1..200).",
+          "name": "limit",
+          "required": false,
+          "short": null,
+          "type": "integer"
+        },
+        {
+          "choices": null,
+          "default": 0,
+          "flag": "--offset",
+          "help": "Pagination offset.",
+          "name": "offset",
+          "required": false,
+          "short": null,
+          "type": "integer"
+        }
+      ],
+      "path": [
+        "constraints",
+        "analyze"
+      ]
+    },
+    {
+      "help": "Emit static CON-* constraint rule catalog, domains, and EVO-01..08 guarantees.",
+      "http_method": null,
+      "http_route": null,
+      "options": [],
+      "path": [
+        "constraints",
+        "spec"
+      ]
+    },
+    {
       "help": "Run Layer-4 diagnostic checks across service health, agent harnesses, and MCP servers.",
       "http_method": "GET",
       "http_route": "/api/v1/system/doctor",
@@ -215,7 +376,7 @@
       ]
     },
     {
-      "help": "Serve the Open-DV lifecycle, state, and/or stateless parsing MCP server over stdio.",
+      "help": "Serve the Open-DV lifecycle, state, parsing, and/or analysis MCP server over stdio.",
       "http_method": null,
       "http_route": null,
       "options": [
@@ -234,11 +395,12 @@
             "project",
             "state",
             "parsing",
+            "analysis",
             "all"
           ],
           "default": "project",
           "flag": "--profile",
-          "help": "Tool profile: project, state, parsing, or all.",
+          "help": "Tool profile: project, state, parsing, analysis, or all.",
           "name": "profile",
           "required": false,
           "short": null,
@@ -272,7 +434,7 @@
           "choices": null,
           "default": null,
           "flag": "--allow-root",
-          "help": "Repeatable allowed root directory for parsing MCP tools.",
+          "help": "Repeatable allowed root directory for parsing or analysis MCP tools.",
           "name": "allow_root",
           "required": false,
           "short": null,
@@ -2898,6 +3060,329 @@
       ]
     },
     {
+      "help": "Generate opt-in plain-English Pre-Seal Executive Brief in --ir or --project mode.",
+      "http_method": "POST",
+      "http_route": "/api/v1/projects/{project_id}/vault/score/brief",
+      "options": [
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--ir",
+          "help": "Path to standalone CertifiedVaultIR JSON (stateless mode).",
+          "name": "ir",
+          "required": false,
+          "short": null,
+          "type": "path"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--project",
+          "help": "Managed project identifier.",
+          "name": "project",
+          "required": false,
+          "short": null,
+          "type": "string"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--profile",
+          "help": "Optional SourceProfile JSON path (--ir mode).",
+          "name": "profile",
+          "required": false,
+          "short": null,
+          "type": "path"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--ontology",
+          "help": "Optional GraphAOntology JSON path (--ir mode).",
+          "name": "ontology",
+          "required": false,
+          "short": null,
+          "type": "path"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--locks",
+          "help": "Optional EvolutionLockSpec JSON path (--ir mode).",
+          "name": "locks",
+          "required": false,
+          "short": null,
+          "type": "path"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--wave",
+          "help": "Target wave identifier (--project mode).",
+          "name": "wave",
+          "required": false,
+          "short": null,
+          "type": "string"
+        },
+        {
+          "choices": null,
+          "default": false,
+          "flag": "--force-refresh",
+          "help": "Bypass cached brief and regenerate.",
+          "name": "force_refresh",
+          "required": false,
+          "short": null,
+          "type": "boolean"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--workspace",
+          "help": "Trusted workspace override root (--ir mode).",
+          "name": "workspace",
+          "required": false,
+          "short": null,
+          "type": "path"
+        }
+      ],
+      "path": [
+        "score",
+        "brief"
+      ]
+    },
+    {
+      "help": "Evaluate 6-pillar Vault model quality score in stateless --ir or managed --project mode.",
+      "http_method": "GET",
+      "http_route": "/api/v1/projects/{project_id}/vault/score",
+      "options": [
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--ir",
+          "help": "Path to standalone CertifiedVaultIR JSON (stateless mode).",
+          "name": "ir",
+          "required": false,
+          "short": null,
+          "type": "path"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--project",
+          "help": "Managed project identifier.",
+          "name": "project",
+          "required": false,
+          "short": null,
+          "type": "string"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--profile",
+          "help": "Optional SourceProfile JSON path (--ir mode).",
+          "name": "profile",
+          "required": false,
+          "short": null,
+          "type": "path"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--ontology",
+          "help": "Optional GraphAOntology JSON path (--ir mode).",
+          "name": "ontology",
+          "required": false,
+          "short": null,
+          "type": "path"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--locks",
+          "help": "Optional EvolutionLockSpec JSON path (--ir mode).",
+          "name": "locks",
+          "required": false,
+          "short": null,
+          "type": "path"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--wave",
+          "help": "Target wave identifier (--project mode).",
+          "name": "wave",
+          "required": false,
+          "short": null,
+          "type": "string"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--pillar",
+          "help": "Filter entity_items by scoring pillar.",
+          "name": "pillar",
+          "required": false,
+          "short": null,
+          "type": "string"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--entity",
+          "help": "Filter entity_items by entity name.",
+          "name": "entity",
+          "required": false,
+          "short": null,
+          "type": "string"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--min-score",
+          "help": "Fail with exit 2 if evaluated score < min-score.",
+          "name": "min_score",
+          "required": false,
+          "short": null,
+          "type": "number"
+        },
+        {
+          "choices": null,
+          "default": false,
+          "flag": "--ignore-waivers",
+          "help": "Evaluate raw score ignoring waivers/acceptances.",
+          "name": "ignore_waivers",
+          "required": false,
+          "short": null,
+          "type": "boolean"
+        },
+        {
+          "choices": null,
+          "default": 50,
+          "flag": "--limit",
+          "help": "Page size (1..200).",
+          "name": "limit",
+          "required": false,
+          "short": null,
+          "type": "integer"
+        },
+        {
+          "choices": null,
+          "default": 0,
+          "flag": "--offset",
+          "help": "Pagination offset.",
+          "name": "offset",
+          "required": false,
+          "short": null,
+          "type": "integer"
+        }
+      ],
+      "path": [
+        "score",
+        "evaluate"
+      ]
+    },
+    {
+      "help": "Simulate candidate Bucket-A patches on standalone DraftVaultIR or managed project draft.",
+      "http_method": null,
+      "http_route": null,
+      "options": [
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--patches",
+          "help": "Path to JSON array of PatchCandidateInput objects.",
+          "name": "patches",
+          "required": true,
+          "short": null,
+          "type": "path"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--draft-ir",
+          "help": "Path to standalone DraftVaultIR JSON (stateless mode).",
+          "name": "draft_ir",
+          "required": false,
+          "short": null,
+          "type": "path"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--ir",
+          "help": "Optional baseline CertifiedVaultIR JSON (stateless mode).",
+          "name": "ir",
+          "required": false,
+          "short": null,
+          "type": "path"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--project",
+          "help": "Managed project identifier.",
+          "name": "project",
+          "required": false,
+          "short": null,
+          "type": "string"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--wave",
+          "help": "Target wave identifier (--project mode).",
+          "name": "wave",
+          "required": false,
+          "short": null,
+          "type": "string"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--profile",
+          "help": "Optional SourceProfile JSON path (stateless mode).",
+          "name": "profile",
+          "required": false,
+          "short": null,
+          "type": "path"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--ontology",
+          "help": "Optional GraphAOntology JSON path (stateless mode).",
+          "name": "ontology",
+          "required": false,
+          "short": null,
+          "type": "path"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--locks",
+          "help": "Optional EvolutionLockSpec JSON path (stateless mode).",
+          "name": "locks",
+          "required": false,
+          "short": null,
+          "type": "path"
+        }
+      ],
+      "path": [
+        "score",
+        "simulate"
+      ]
+    },
+    {
+      "help": "Emit static specification of 6 scoring pillars, severity weights, and grades.",
+      "http_method": null,
+      "http_route": null,
+      "options": [],
+      "path": [
+        "score",
+        "spec"
+      ]
+    },
+    {
       "help": "Delete a stored secret key.",
       "http_method": "DELETE",
       "http_route": "/api/v1/secrets/{key}",
@@ -4887,77 +5372,6 @@
       ]
     },
     {
-      "help": "Inspect deterministic Tier-A constraint fragility and EVO-01..08 guarantees.",
-      "http_method": "GET",
-      "http_route": "/api/v1/projects/{project_id}/vault/fragility",
-      "options": [
-        {
-          "choices": null,
-          "default": null,
-          "flag": "--project",
-          "help": "Project identifier.",
-          "name": "project",
-          "required": true,
-          "short": null,
-          "type": "string"
-        },
-        {
-          "choices": null,
-          "default": null,
-          "flag": "--category",
-          "help": "Fragility category filter.",
-          "name": "category",
-          "required": false,
-          "short": null,
-          "type": "string"
-        },
-        {
-          "choices": null,
-          "default": null,
-          "flag": "--entity",
-          "help": "Entity name filter.",
-          "name": "entity",
-          "required": false,
-          "short": null,
-          "type": "string"
-        },
-        {
-          "choices": null,
-          "default": null,
-          "flag": "--q",
-          "help": "Search query.",
-          "name": "q",
-          "required": false,
-          "short": null,
-          "type": "string"
-        },
-        {
-          "choices": null,
-          "default": 50,
-          "flag": "--limit",
-          "help": "Page size (1..200).",
-          "name": "limit",
-          "required": false,
-          "short": null,
-          "type": "integer"
-        },
-        {
-          "choices": null,
-          "default": 0,
-          "flag": "--offset",
-          "help": "Pagination offset.",
-          "name": "offset",
-          "required": false,
-          "short": null,
-          "type": "integer"
-        }
-      ],
-      "path": [
-        "vault",
-        "fragility"
-      ]
-    },
-    {
       "help": "Submit decision answers on a Step 6 HOLD_CHECKPOINTED run.",
       "http_method": "POST",
       "http_route": "/api/v1/projects/{project_id}/runs/{rid}/decisions",
@@ -5009,7 +5423,7 @@
       ]
     },
     {
-      "help": "Accept, steer, or revert provisional horizon assumptions for a Step 6 run.",
+      "help": "Accept, steer, or revert horizon assumptions (or ratify directly without --run).",
       "http_method": "POST",
       "http_route": "/api/v1/projects/{project_id}/runs/{rid}/horizon",
       "options": [
@@ -5026,9 +5440,9 @@
         {
           "choices": null,
           "default": null,
-          "flag": "--run",
-          "help": "Run identifier.",
-          "name": "run",
+          "flag": "--action",
+          "help": "accept, steer, or revert.",
+          "name": "action",
           "required": true,
           "short": null,
           "type": "string"
@@ -5036,10 +5450,10 @@
         {
           "choices": null,
           "default": null,
-          "flag": "--action",
-          "help": "accept, steer, or revert.",
-          "name": "action",
-          "required": true,
+          "flag": "--run",
+          "help": "Run identifier (omit for project-level ratification).",
+          "name": "run",
+          "required": false,
           "short": null,
           "type": "string"
         },
@@ -5069,6 +5483,26 @@
           "flag": "--added-fields",
           "help": "",
           "name": "added_fields",
+          "required": false,
+          "short": null,
+          "type": "string"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--entity-names",
+          "help": "Comma-separated or JSON list of entity names.",
+          "name": "entity_names",
+          "required": false,
+          "short": null,
+          "type": "string"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--brk-code",
+          "help": "Breakability code (e.g. BRK-01) for ratification.",
+          "name": "brk_code",
           "required": false,
           "short": null,
           "type": "string"

@@ -19,11 +19,11 @@ from opendv.models import (
     TableIndexPageResp,
     VaultEntitiesPageResp,
     VaultEntityDetailResp,
-    VaultFragilityResp,
     VaultLineageResp,
     VaultScorecardResp,
     VaultZoneId,
 )
+from opendv.models._project_staging import HorizonAssumptionSpec
 from opendv.models.modeling_decisions import (
     ModelingDecisionCreateReq,
     ModelingDecisionPatchReq,
@@ -31,7 +31,7 @@ from opendv.models.modeling_decisions import (
     ModelingDecisionStatus,
     ProjectModelingDecision,
 )
-from opendv.models.wire_dtos_vault import VaultRunPreviewResp
+from opendv.models.wire_dtos_vault import HorizonActionReq, VaultRunPreviewResp
 from opendv.models.wire_dtos_visibility import ColumnAccountabilityResp
 
 if TYPE_CHECKING:
@@ -188,16 +188,6 @@ class CliVisibilityMixin:
             params=params,
         )
 
-    def get_vault_fragility(self, project_id: str, **filters: Any) -> VaultFragilityResp:
-        params = _clean_params(filters)
-        return self._call(
-            lambda s: s.get_vault_fragility(project_id, **filters),
-            VaultFragilityResp,
-            "GET",
-            proj_route(project_id, "/vault/fragility"),
-            params=params,
-        )
-
     def run_sample_proof(self, project_id: str, req: SampleProofReq) -> SampleProofResp:
         if self.is_remote:
             return SampleProofResp.model_validate(
@@ -293,4 +283,18 @@ class CliVisibilityMixin:
             "PATCH",
             proj_route(project_id, f"/decisions/{esc_did}"),
             json_body=payload.model_dump(mode="json"),
+        )
+
+    def submit_horizon_ratification(
+        self,
+        project_id: str,
+        req: HorizonActionReq,
+    ) -> HorizonAssumptionSpec:
+        """Persist project-scoped Steward acceptance of a Horizon assumption."""
+        return self._call(
+            lambda s: s.ratify_horizon_assumption(project_id, req),
+            HorizonAssumptionSpec,
+            "POST",
+            proj_route(project_id, "/vault/horizon/ratify"),
+            json_body=req.model_dump(mode="json"),
         )
