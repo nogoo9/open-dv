@@ -87,6 +87,13 @@ describe("Open-DV multi-part blog series invariants", () => {
 		expect(rel210?.entry.lifecycle).toBe("point-in-time");
 		expect(rel200?.entry.category).toBe("Releases");
 		expect(rel200?.entry.lifecycle).toBe("point-in-time");
-		expect(BLOG_POSTS).toHaveLength(18);
+
+		const constraintsPost = posts.find(
+			(p) => p.entry.slug === "vault-lock-in-constraints-and-scoring",
+		);
+		expect(constraintsPost?.entry.category).toBe("Architecture");
+		expect(constraintsPost?.entry.lifecycle).toBe("evergreen");
+		expect(constraintsPost?.ast.hasMermaid).toBe(false);
+		expect(BLOG_POSTS).toHaveLength(19);
 	});
 });

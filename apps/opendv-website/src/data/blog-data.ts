@@ -80,6 +80,19 @@ export const BLOG_POSTS: readonly BlogPostEntry[] = [
 	...ONTOLOGY_DEEP_DIVE_POSTS,
 	...AGENTIC_DV2_MODELING_POSTS,
 	{
+		slug: "vault-lock-in-constraints-and-scoring",
+		title:
+			"Lock-In Constraints, 6-Pillar Model Scoring & Horizon V8: Evaluating Data Vault 2.0 Before Wave Seal",
+		summary:
+			"How Open-DV splits legacy fragility alerts into deterministic lock-in constraints (CON-*, blast radius tiers, EVO-01..08), scale-invariant 6-pillar scoring with Blocker Caps & PatchSimulator, anchored Horizon V8 promotion, and a cached opt-in Pre-Seal Executive Brief.",
+		publishedAt: "2026-12-16",
+		author: "Eterna2",
+		category: "Architecture",
+		source: { kind: "local" },
+		lifecycle: "evergreen",
+		ogImage: "/screenshots/stage-3-vault-proof.webp",
+	},
+	{
 		slug: "data-vault-modeling-antipatterns",
 		title:
 			"Data Vault 2.0 Modeling Anti-Patterns and How Open-DV Enforces Them",

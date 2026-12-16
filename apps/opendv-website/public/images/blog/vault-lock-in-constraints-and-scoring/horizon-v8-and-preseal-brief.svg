@@ -1,0 +1,112 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="630" viewBox="0 0 1120 630" role="img" aria-labelledby="hv8-brief-title hv8-brief-desc">
+  <title id="hv8-brief-title">Horizon V8 Anchored Promotion and Cached Pre-Seal Executive Brief</title>
+  <desc id="hv8-brief-desc">Two-lane architecture diagram: Top lane shows Horizon V8 critic anchor validation, PromotedConstraintFinding surface, steering score delta, and entity-scoped ratification; bottom lane shows Opt-In Pre-Seal Brief worker, PII egress firewall, 32-row SQLite v5 LRU cache, and 4 delivery surfaces.</desc>
+  <defs>
+    <marker id="hb-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#8f442d" />
+    </marker>
+    <marker id="hb-teal" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#145349" />
+    </marker>
+    <marker id="hb-green" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#1b5e2d" />
+    </marker>
+  </defs>
+
+  <rect x="0" y="0" width="1120" height="630" rx="16" fill="#faf9f5" stroke="#e6dfd8" stroke-width="1.5" />
+  <rect x="24" y="20" width="96" height="24" rx="12" fill="#8f442d" />
+  <text x="72" y="36" text-anchor="middle" fill="#faf9f5" font-family="'JetBrains Mono', monospace" font-size="11" font-weight="700">LLM TIERS A &amp; B</text>
+  <text x="132" y="38" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="18" font-weight="700">Horizon V8 Anchored Promotion &amp; Opt-In Pre-Seal Brief</text>
+  <text x="24" y="60" fill="#57554f" font-family="'DM Sans', system-ui, sans-serif" font-size="12.5">Top: Tier-A semantic Horizon V8 findings pinned to real anchors · Bottom: Tier-B plain-English brief behind PII firewalls and SQLite v5 LRU cache.</text>
+
+  <!-- TOP LANE: Horizon V8 -->
+  <rect x="24" y="78" width="1072" height="266" rx="12" fill="#f5f0e8" stroke="#d5cdc2" stroke-width="1.2" />
+  <text x="42" y="100" fill="#8f442d" font-family="'JetBrains Mono', monospace" font-size="11.5" font-weight="700">TOP LANE · TIER A HORIZON V8 SEMANTIC PROMOTION &amp; ENTITY-SCOPED RATIFICATION</text>
+
+  <!-- Step 1: Horizon Input -->
+  <rect x="40" y="114" width="320" height="216" rx="8" fill="#ffffff" stroke="#cc785c" stroke-width="1.5" />
+  <text x="54" y="135" fill="#8f442d" font-family="'JetBrains Mono', monospace" font-size="11" font-weight="700">1. dv-horizon-critic (32k Sub-Budgets)</text>
+  <text x="54" y="156" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5">Receives deterministic surface + bounded</text>
+  <text x="54" y="172" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5">policy excerpts &amp; Graph A anchors:</text>
+  <text x="54" y="193" fill="#145349" font-family="'JetBrains Mono', monospace" font-size="9.5">• ConstraintFinding rules (CON-*)</text>
+  <text x="54" y="210" fill="#145349" font-family="'JetBrains Mono', monospace" font-size="9.5">• Verbatim quotes (&lt;= 14k tokens, wrapped</text>
+  <text x="54" y="226" fill="#145349" font-family="'JetBrains Mono', monospace" font-size="9.5">  in &lt;untrusted_document_evidence&gt;)</text>
+  <text x="54" y="244" fill="#145349" font-family="'JetBrains Mono', monospace" font-size="9.5">• Reverse priority trim (preserves IR+surface)</text>
+  <text x="54" y="268" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="10">Outputs Bucket A ops, entity-scoped Bucket B</text>
+  <text x="54" y="284" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="10">questions, and promoted_constraints[].</text>
+  <text x="54" y="310" fill="#8f442d" font-family="'JetBrains Mono', monospace" font-size="9.5">M-MAD scrubs model names &amp; PII placeholders</text>
+
+  <line x1="360" y1="222" x2="394" y2="222" stroke="#145349" stroke-width="2" marker-end="url(#hb-teal)" />
+
+  <!-- Step 2: Anchor Validation -->
+  <rect x="398" y="114" width="336" height="216" rx="8" fill="#eef8f5" stroke="#5db8a6" stroke-width="1.5" />
+  <text x="412" y="135" fill="#145349" font-family="'JetBrains Mono', monospace" font-size="11" font-weight="700">2. Deterministic Anchor Validator (_v8_anchor)</text>
+  <text x="412" y="156" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5">Every PromotedConstraintFinding must cite</text>
+  <text x="412" y="172" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5">one verified local anchor or it is rejected:</text>
+  <text x="412" y="193" fill="#1b5e2d" font-family="'JetBrains Mono', monospace" font-size="9.5">✓ finding_id / entity_name in Vault IR</text>
+  <text x="412" y="210" fill="#1b5e2d" font-family="'JetBrains Mono', monospace" font-size="9.5">✓ citation (doc_id + page + &gt;=8 non-ws chars)</text>
+  <text x="412" y="227" fill="#1b5e2d" font-family="'JetBrains Mono', monospace" font-size="9.5">✓ ontology_concept / relationship / enum</text>
+  <text x="412" y="250" fill="#8c2323" font-family="'JetBrains Mono', monospace" font-size="9.5">✗ Unverified URIs, short quotes, PII -&gt; DROP</text>
+  <text x="412" y="268" fill="#57554f" font-family="'DM Sans', system-ui, sans-serif" font-size="10">Rejected count logged on verdict (0 silent drops)</text>
+  <text x="412" y="294" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="9.5">Bucket-A auto-steer logs Model Score telemetry:</text>
+  <text x="412" y="311" fill="#145349" font-family="'JetBrains Mono', monospace" font-size="9.5">  steering_score_before -&gt; steering_score_after</text>
+
+  <line x1="734" y1="222" x2="768" y2="222" stroke="#8f442d" stroke-width="2" marker-end="url(#hb-arr)" />
+
+  <!-- Step 3: Ratification & Stale Detection -->
+  <rect x="772" y="114" width="306" height="216" rx="8" fill="#fff8ee" stroke="#e8a55a" stroke-width="1.6" stroke-dasharray="5,3" />
+  <text x="786" y="135" fill="#8a5112" font-family="'JetBrains Mono', monospace" font-size="11" font-weight="700">3. Steward Ratification &amp; Digest Gate</text>
+  <text x="786" y="156" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="9.5">POST /vault/horizon/ratify (HTTP 201):</text>
+  <text x="786" y="174" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="10">Records HorizonAssumptionSpec scoped to</text>
+  <text x="786" y="190" fill="#145349" font-family="'JetBrains Mono', monospace" font-size="9.5">  (brk_code, entity_names[]) -&gt; ACCEPTED</text>
+  <text x="786" y="213" fill="#8c2323" font-family="'JetBrains Mono', monospace" font-size="9.5">Guards: 409 WAVE_SEALED / PROJECT_JOB_ACTIVE</text>
+  <text x="786" y="236" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5" font-weight="700">V8HorizonSummary Digest States:</text>
+  <text x="786" y="254" fill="#1b5e2d" font-family="'JetBrains Mono', monospace" font-size="9.5">• AVAILABLE : Exact ir_sha256 match</text>
+  <text x="786" y="270" fill="#8a5112" font-family="'JetBrains Mono', monospace" font-size="9.5">• STALE     : Upstream IR drifted after V8</text>
+  <text x="786" y="286" fill="#57554f" font-family="'JetBrains Mono', monospace" font-size="9.5">• NOT_RUN | EXPIRED_RUNTIME | LOCKED_SEALED</text>
+  <text x="786" y="311" fill="#8a5112" font-family="'DM Sans', system-ui, sans-serif" font-size="10">Zero stale V8 claims shown on rebuilt IR</text>
+
+  <!-- BOTTOM LANE: Opt-In Pre-Seal Brief -->
+  <rect x="24" y="362" width="1072" height="244" rx="12" fill="#f5f0e8" stroke="#1b5e2d" stroke-width="1.5" />
+  <text x="42" y="386" fill="#1b5e2d" font-family="'JetBrains Mono', monospace" font-size="11.5" font-weight="700">BOTTOM LANE · TIER B OPT-IN PRE-SEAL EXECUTIVE BRIEF, PII FIREWALL &amp; 32-ROW LRU CACHE</text>
+
+  <!-- Box 4: Opt-In Trigger & Firewall -->
+  <rect x="40" y="402" width="340" height="188" rx="8" fill="#181715" />
+  <text x="54" y="424" fill="#5db8a6" font-family="'JetBrains Mono', monospace" font-size="11" font-weight="700">4. Pre-Seal Firewall &amp; Budgeted Worker</text>
+  <text x="54" y="446" fill="#faf9f5" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5">Never auto-runs on page load (strictly opt-in):</text>
+  <text x="54" y="466" fill="#e8a55a" font-family="'JetBrains Mono', monospace" font-size="9.5">• Budget: 24k tokens · 90s timeout (&lt;= 2 conc.)</text>
+  <text x="54" y="484" fill="#faf9f5" font-family="'JetBrains Mono', monospace" font-size="9.5">• Inputs: Score + Constraints + Compact Ont</text>
+  <text x="54" y="502" fill="#5db872" font-family="'JetBrains Mono', monospace" font-size="9.5">• Egress firewall BEFORE anonymization:</text>
+  <text x="54" y="519" fill="#d5cdc2" font-family="'JetBrains Mono', monospace" font-size="9">  detect_pii_in_value(exempt_high_entropy=True)</text>
+  <text x="54" y="536" fill="#d5cdc2" font-family="'JetBrains Mono', monospace" font-size="9">  ensure_no_redacted_placeholder -&gt; 400 fail closed</text>
+  <text x="54" y="558" fill="#a09d96" font-family="'DM Sans', system-ui, sans-serif" font-size="10">Returns executive_summary, top_risks_explained,</text>
+  <text x="54" y="574" fill="#a09d96" font-family="'DM Sans', system-ui, sans-serif" font-size="10">tradeoff_notes &amp; recommended_actions</text>
+
+  <line x1="380" y1="496" x2="412" y2="496" stroke="#1b5e2d" stroke-width="2" marker-end="url(#hb-green)" />
+
+  <!-- Box 5: SQLite v5 Cache -->
+  <rect x="416" y="402" width="320" height="188" rx="8" fill="#ffffff" stroke="#cc785c" stroke-width="1.5" />
+  <text x="430" y="424" fill="#8f442d" font-family="'JetBrains Mono', monospace" font-size="11" font-weight="700">5. SQLite v5 Cache vs. Stateless Mode</text>
+  <text x="430" y="446" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="9.5">Table: pre_seal_brief_cache (32-row LRU)</text>
+  <text x="430" y="466" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="10">Composite key pins exact snapshot:</text>
+  <text x="430" y="483" fill="#145349" font-family="'JetBrains Mono', monospace" font-size="9">(project, wave, ir_sha256, ont_sha256,</text>
+  <text x="430" y="498" fill="#145349" font-family="'JetBrains Mono', monospace" font-size="9"> horizon_sha256, provider, model_id, prompt)</text>
+  <text x="430" y="520" fill="#1b5e2d" font-family="'JetBrains Mono', monospace" font-size="9.5">• --project mode: hit / miss (force_refresh)</text>
+  <text x="430" y="537" fill="#8a5112" font-family="'JetBrains Mono', monospace" font-size="9.5">• --ir stateless : bypass (zero DB writes)</text>
+  <text x="430" y="560" fill="#57554f" font-family="'DM Sans', system-ui, sans-serif" font-size="10">Workspace pack overrides verified against</text>
+  <text x="430" y="575" fill="#57554f" font-family="'DM Sans', system-ui, sans-serif" font-size="10">SettingsStore + OS KeyringSecretStore.</text>
+
+  <line x1="736" y1="496" x2="768" y2="496" stroke="#145349" stroke-width="2" marker-end="url(#hb-teal)" />
+
+  <!-- Box 6: 4 Delivery Surfaces -->
+  <rect x="772" y="402" width="306" height="188" rx="8" fill="#eef8f1" stroke="#5db872" stroke-width="1.5" />
+  <text x="786" y="424" fill="#1b5e2d" font-family="'JetBrains Mono', monospace" font-size="11" font-weight="700">6. Four Identical Delivery Surfaces</text>
+  <text x="786" y="446" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5" font-weight="700">• Web Workbench Stage 3:</text>
+  <text x="786" y="462" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="10">  Model Score (+ explainers &amp; Brief) +</text>
+  <text x="786" y="476" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="10">  Lock-In &amp; Constraints (+ V8 &amp; Ratify)</text>
+  <text x="786" y="497" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5" font-weight="700">• Unified Dual-Mode CLI (--ir | --project):</text>
+  <text x="786" y="513" fill="#145349" font-family="'JetBrains Mono', monospace" font-size="9">  opendv constraints|score analyze|eval|brief</text>
+  <text x="786" y="534" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5" font-weight="700">• Stdio MCP (--profile analysis):</text>
+  <text x="786" y="550" fill="#145349" font-family="'JetBrains Mono', monospace" font-size="9">  vault_constraints|score|simulate|brief</text>
+  <text x="786" y="572" fill="#8f442d" font-family="'JetBrains Mono', monospace" font-size="9">• Skills: opendv-constraints &amp; -scoring</text>
+</svg>

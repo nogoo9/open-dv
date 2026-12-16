@@ -50,7 +50,7 @@ Data teams often ask where `open-dv` sits relative to **AutomateDV** and **datav
 | :--- | :--- | :--- |
 | **Role in Stack** | Downstream dbt macro libraries executing human-authored Vault YAML | End-to-end modeler, prover, and multi-target compiler (`Steps 1–7`) |
 | **Ontology, Docs & PII Discovery** | Not included; human designs keys and splits manually | Profiles tables locally, parses policy PDFs/DOCX (`liteparse`), triggers clarification holds, and isolates `sat_*_pii` automatically |
-| **Pre-Deployment Verification** | Compiles whatever YAML is supplied | Runs **3-Loop CEGAR** (`L1` codemods, `17` `Gate V6b` anti-pattern linters, `:memory:` DuckDB `V6` proofs, and `V8` Horizon Critic) |
+| **Pre-Deployment Verification** | Compiles whatever YAML is supplied | Runs **3-Loop CEGAR** (`L1` codemods, `18` `Gate V6b` anti-pattern checks, `:memory:` DuckDB `V6` proofs, and `V8` Horizon Critic) |
 | **Hash Canonicalization** | Relies on user macro configuration | Always generates injective length-prefixed `Algorithm A.5` hashing (`<byte_len>:<val>\|\|'-1:^^'`) in `Z1` staging SQL |
 | **Day-2 Multi-Wave Locks** | Managed by team discipline | Enforces `EvolutionLockSpec` (`Gate V5`), routing Wave 2+ changes into `sat_*_ext_vN` and `sal_*` without mutating deployed BKs |
 | **Target Platforms** | Requires dbt + warehouse adapter | Targets `11` engines: `dbt` (pinning `datavault-uk/automate_dv` `0.11.x`) plus direct SQL/formats across DuckDB, Snowflake, Databricks, BigQuery, Postgres, SQL Server/Fabric, Redshift, ClickHouse, Iceberg, and Parquet |
@@ -64,7 +64,7 @@ Once the core Hubs, Links, Satellites, and `Z0`–`Z4` zone boundaries are clear
 - **[Data Vault 2.0 Modeling Anti-Patterns](/blog/data-vault-modeling-antipatterns/):** How `open-dv` turns common DV 2.0 mistakes into executable `L1`, `Gate V6b`, and DuckDB checks.
 - **[Ontology Construction Deep Dive (Part 1)](/blog/ontology-concepts-attributes-enums/):** How `open-dv` separates Concepts, Attributes, Enumerations, and Role Links across tables and PDFs before modeling starts ([Ontology Lifecycle Glossary](/blog/ontology-lifecycle-glossary/)).
 - **[Open-DV V2 Technical Whitepaper](/blog/technical-whitepaper/):** Full specification of Three-Graph Separation, `BKCC`, 3-Loop CEGAR (`V1`–`V8`), and all 11 emitters.
-- **[7 Narrated Workbench Tutorials](/tutorials/):** Step-by-step walkthrough of `open-dv` running on real SEC 13F, Treasury, ESG Parquet, and Markdown policy data.
+- **[8 Narrated Tutorials](/tutorials/):** Step-by-step walkthrough of `open-dv` (`7` Workbench modules + `1` Pure-CLI Co-Pilot guide) running on real SEC 13F, Treasury, ESG Parquet, and Markdown policy data.
 
 ## References and Further Reading
 

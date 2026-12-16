@@ -7,6 +7,7 @@ const BLOG_SLUGS = [
 	"agentic-modeling-symbolic-firewall",
 	"agentic-modeling-critics-and-evolution",
 	"dv2-agent-reference-guide",
+	"vault-lock-in-constraints-and-scoring",
 	"data-vault-2-introduction",
 	"data-vault-modeling-antipatterns",
 	"ontology-concepts-attributes-enums",
@@ -37,6 +38,13 @@ test.describe("Open-DV engineering blog E2E", () => {
 		).toBeVisible();
 		await expect(
 			page.locator('a[href="/open-dv/blog/technical-whitepaper/"]').first(),
+		).toBeVisible();
+		await expect(
+			page
+				.locator(
+					'a[href="/open-dv/blog/vault-lock-in-constraints-and-scoring/"]',
+				)
+				.first(),
 		).toBeVisible();
 		await expect(
 			page

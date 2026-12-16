@@ -16,7 +16,7 @@ Open-DV takes a different path by separating exploration from certification. AI 
 | Ambiguity Resolution | Flag tied or multi-member conformal candidate sets and pause. | Structural active learning & checkpointed `HOLD_CHECKPOINTED` prompts for human sign-off. |
 | Vault Design | Propose Hubs, Links, Satellites, Zone-1 extractions, `pit_lnk_*`, recursive `hal_*`, `bv_sat_*`, and triage in JSON IR. | `L1` codemods, `V1–V5` + `Gate V1b` (`DV-STR-018..023`), `V6b` (`ONT-AP-001..006`, `DV-AP-001..012`), `M-MAD` critics, and full column accounting. |
 | Runtime Correctness | Repair failing drafts from compact `ProblemDetails` feedback. | Ephemeral `:memory:` DuckDB proof (`DV-DYN-001..015`), salted `>5,000`-row RI, retroactive bitemporal probes, `CQ2SQL`, and `MR-1..MR-3`. |
-| Multi-Wave Stability | Plan companion extensions and Same-As Links for new feeds. | Hardened `LOCK-W001` grain/type locks, `Alg A.9a` lossless-widening `EVO-03` guard, `EVO-01..08`, and `FreshnessEnvelope`. |
+| Multi-Wave Stability | Plan companion extensions and Same-As Links for new feeds. | Hardened `LOCK-W001` grain/type locks, `Alg A.9a` lossless-widening `DV-EVO-007` guard, `EVO-01..08`, and `FreshnessEnvelope`. |
 
 ## Why Naive Data Modeling Breaks
 
@@ -114,10 +114,10 @@ Every backend package under `src/opendv/` obeys a strict downward dependency DAG
 | Layer | Packages | Responsibility & Boundary |
 | --- | --- | --- |
 | Layer 1 · Core Contracts | `models/` | Pydantic v2 `StrictModel` DTOs (`domain_packs.py`, `competency.py`, `business_vault.py`, `evolution_lock.py`, `key_digests.py`, `_portable_type_parser.py` `StructType`), RFC 8785 hashing, archive guards, 36 `ErrorCode`s, and 8 `CliExitCode`s. Imports only stdlib and Pydantic. |
-| Layer 2 · Domain Engines | `project/`, `grounding/`, `sources/`, `parsing/`, `verifier/`, `storage/` | SQLite WAL stores, `5` bundled JCS reference packs, `HybridRecallIndex`, Split Conformal, `FastRFD`, `AIND`, SAP DDIC/sidecars, SQL query-log miner, `L1`, `V1–V6b` + `V1b` gates, SQLGlot emitters, `EVAL-AST-01`, and `:memory:` DuckDB prover (`CQ2SQL`, `MR-1..MR-3`). |
+| Layer 2 · Domain Engines | `project/`, `grounding/`, `sources/`, `parsing/`, `constraints/`, `scoring/`, `verifier/`, `storage/` | SQLite WAL stores, `5` bundled JCS reference packs, `HybridRecallIndex`, Split Conformal, `FastRFD`, `AIND`, SAP DDIC/sidecars, SQL query-log miner, Lock-In Constraints & 6-Pillar Scoring, `L1`, `V1–V6b` + `V1b` gates, SQLGlot emitters, `EVAL-AST-01`, and `:memory:` DuckDB prover (`CQ2SQL`, `MR-1..MR-3`). |
 | Layer 3 · AI Orchestration | `agents/`, `modeling/` | Harness adapters (`agy`, `claude-cli`, `claude`, `gemini`), `Budget Meter`, read-only scouts, CEGAR loop, sharding, `M-MAD` multi-critic panel (`_mmad_critics.py`, `_waiver_rubric.py`, `_critic_partitioner.py`), and `V8` critics. |
-| Layer 4 · Workflow Facade | `service/` | Unified `OpenDVService`, CAS concurrency, structural active learning (`_active_learning.py`), Checks 1–6 contradictions, `FreshnessEnvelope`, `.opendv.zip` v2 bundles, OS keyring secrets, paginated visibility endpoints, and SSE streams. |
-| Layer 5 · Thin Transports | `api/`, `cli/` | Loopback FastAPI + SSE server (`:8420`), 100-subcommand `opendv` CLI (`cli-spec.json`), and unified `stdio` MCP server (`opendv mcp serve`). |
+| Layer 4 · Workflow Facade | `service/` | Unified `OpenDVService`, CAS concurrency, structural active learning (`_active_learning.py`), Checks 1–6 contradictions, `FreshnessEnvelope`, `.opendv.zip` v2 bundles, OS keyring secrets, paginated visibility endpoints, opt-in Pre-Seal Brief, and SSE streams. |
+| Layer 5 · Thin Transports | `api/`, `cli/` | Loopback FastAPI + SSE server (`:8420`), `105`-subcommand `opendv` CLI (`cli-spec.json`), and unified `stdio` MCP server (`opendv mcp serve`). |
 
 ## 2. Three-Tier Key Authority & BKCC Resolution
 
@@ -140,7 +140,7 @@ Open-DV generalizes across regulated and commercial industries through Layer-1 `
 - **Enterprise glossary reasoning.** `GlossaryKnowledgeSource` & `_reasoning.py` load YAML or Excel vocabularies (`<= 8 MiB` local / `<= 2 MiB` HTTP), evaluate `8`-hop ancestor DAG closures, `domain`/`range`/`played_by` alignment, symmetric `disjoint_with`/`inverse_of` constraints, table-context hints, and `validator_id` surface checks alongside opacity-gated description recall (`[0.52, 0.62]`).
 - **Arbitrary domain cold start.** `arbitrary` operates with zero pre-built taxonomy: Phase A proposes a compact `< 4,096`-byte `BootstrapDraftOutput` held behind `HOLD_CHECKPOINTED` approval; Phase B binds columns and multi-column foreign keys against the approved project glossary persisted in `.opendv.zip`.
 - **Hybrid recall and Split Conformal active learning.** `HybridRecallIndex` (`kernel/char_ngram.py`) fuses posting-list BM25 (`LexicalIndex`), boundary-padded character `3/4`-gram TF-IDF cosine (`CharNgramIndex`, `RRF_RANK_CONSTANT = 60`, `SUBWORD_SCORE_CAP = 0.6400`), and optional `DenseEmbedderPort` (`DenseRecallIndex`). `kernel/_conformal.py` (`ConformalPredictionSet`) computes finite-sample split conformal prediction sets `C_{1-alpha}(x)` over `(K+1)` candidate + null probabilities (`s(x, y) = 1 - p_hat(y | x)`) while enforcing the `0.6500` (`PATH_A_RECEIPT_FLOOR`) receipt floor; uncertain sets feed `service/workflows/_active_learning.py` weighted by structural role (`pk_or_determinant = 3.0`, `fk_or_aind = 2.0`, `descriptive = 1.0`).
-- **Document enrichment Checks 1–6 and CQ2Onto coverage.** Structured `"document_scan"` enrichment pairs `ClusterAnchorInventory`, soft pooling, `<= 48 KiB` `browse_documents` queries, and Gate `V4` citation checks (`UNREDACTED_SCAN_BLOCKED`, `CITATION_SPAN_UNRESOLVED`) with six deterministic contradiction gates (`Checks 1–5` plus Check 6 `RELATIONSHIP_CONTAINMENT_MISMATCH` in `_doc_contradictions_rel.py`) and `CompetencyQuestionSpec` `CQ2Onto` NetworkX Steiner coverage (`ONT-AP-006` in `_cq_ontology_coverage.py`).
+- **Document enrichment Checks 1–6 and CQ2Onto coverage.** Structured `"document_scan"` enrichment pairs `ClusterAnchorInventory`, soft pooling, `<= 64 KiB` `browse_documents` queries (paired with `<= 48 KiB` enrichment packets), and Gate `V4` citation checks (`UNREDACTED_SCAN_BLOCKED`, `CITATION_SPAN_UNRESOLVED`) with six deterministic contradiction gates (`Checks 1–5` plus Check 6 `RELATIONSHIP_CONTAINMENT_MISMATCH` in `_doc_contradictions_rel.py`) and `CompetencyQuestionSpec` `CQ2Onto` NetworkX Steiner coverage (`ONT-AP-006` in `_cq_ontology_coverage.py`).
 
 The diagram below traces how structured column overlap profiling and policy document spans converge through a Clarification Hold into a verified `Graph A`:
 
@@ -193,12 +193,12 @@ Open-DV treats AI agents as creative proposers and deterministic verifiers as th
 
 | Gate | Implementation | Deterministic Checks |
 | --- | --- | --- |
-| `L1` | `verifier/l1_codemods.py`, `_l1_z3_builders.py`, `_l1_drift_and_bucket_a.py` | Merges shards, attaches Alg A.5 recipes and `-1`/`-2` sentinels, builds `pit_lnk_*` / Z3 views, runs `Alg A.9a` lossless-widening `EVO-03` guard, and marks untouched columns `UNRESOLVED`. |
+| `L1` | `verifier/l1_codemods.py`, `_l1_z3_builders.py`, `_l1_drift_and_bucket_a.py` | Merges shards, attaches Alg A.5 recipes and `-1`/`-2` sentinels, builds `pit_lnk_*` / Z3 views, runs `Alg A.9a` lossless-widening `DV-EVO-007` guard, and marks untouched columns `UNRESOLVED`. |
 | `V1 / V1b` | `verifier/v1_structure.py`, `_v1b_ontology_alignment.py`, `_v1b_tier_temporal.py` | Checks bipartite Hub-to-Link-to-Hub closure, `DV-COL-001`, Bridge/Link-PIT `DV-STR-016`, survivorship `DV-STR-017`, and Forward Alignment `Gate V1b` (`DV-STR-018..023` emitted under `gate="V1"`, including non-waivable `DV-STR-021` PII isolation). |
 | `V2` | `verifier/v2_5_gates.py` | Verifies `HUB_HK`, `LINK_HK`, and `SAT_HASH_DIFF` completeness, `BKCC` rules, and approved concept binding. |
 | `V3` | `verifier/_v2_v3_checks.py` | Enforces `INV-05` (no descriptive attributes on Hubs), append-only Raw Satellites, role uniqueness, and Ghost records. |
 | `V4` | `verifier/_v4_unstructured.py` | Verifies verbatim citation hashes (`DocumentCitationRef`), OCR approvals, and external MCP receipts. |
-| `V5` | `verifier/_v5_evolution.py`, `_v5_lock_specs.py` | Enforces `DV-EVO-001..008`, hardened `LockedHubGrainSpec` / `LockedLinkGrainSpec` / `LockedSatelliteSpec` & `locked_source_column_types`, Iceberg HWM ordering, and engine identifier byte caps (`postgres` 63 B, `redshift` 127 B, `sqlserver_fabric` 128 B). |
+| `V5` | `verifier/_v5_evolution.py`, `_v5_lock_specs.py` | Enforces `DV-EVO-001..004, 006..008`, hardened `LockedHubGrainSpec` / `LockedLinkGrainSpec` / `LockedSatelliteSpec` & `locked_source_column_types`, Iceberg HWM ordering, and engine identifier byte caps (`postgres` 63 B, `redshift` 127 B, `sqlserver_fabric` 128 B). |
 | `V6` | `storage/prover/duckdb_prover.py`, `_digest_ri_prover.py`, `_bitemporal_probes.py`, `_dirty_probes.py`, `_cq_sql_prover.py`, `_metamorphic_probes.py` | Executes `:memory:` DuckDB batch proof (`DV-DYN-001..015`), Pass-1 cross-keyspace seeding, `>5,000`-row salted `target_key_digests` RI, retroactive bitemporal restatements (`DV-DYN-008`/`015`), dirty-Bronze parity, composite MAS `CDK` hints, `CQ2SQL`, `EVAL-AST-01`, and `MR-1..MR-3`. |
 | `V6b` | `verifier/_v6b_vault_ap.py`, `_cq_ontology_coverage.py` | Audits `ONT-AP-001..006` (`CQ2Onto`) and `DV-AP-001..012`, enforcing Transactional Link immutability (`DV-AP-007`), mandatory PII Satellite separation (`DV-AP-009`), and steward waivers. |
 | `V7 / V8` | `modeling/critics.py`, `_mmad_critics.py`, `_waiver_rubric.py`, `_critic_partitioner.py`, `horizon.py` | `M-MAD` multi-critic `V7` panel (`SemanticCriticSubscores`, floor gating, `V6b` waiver firewall, `>80`-entity 1-hop Hub-cluster partitioning, blind `cross_provider_critics` pairing) and opt-in Horizon foresight (`V8`). |
@@ -206,7 +206,7 @@ Open-DV treats AI agents as creative proposers and deterministic verifiers as th
 ### Forward Alignment V1b, Hardened V5, M-MAD Critics & DuckDB Prover
 
 - **Forward Ontology Alignment Gate V1b** (`DV-STR-018..023`). Emitted under `gate="V1"`, `verify_v1b_forward_ontology_alignment` ensures every non-deferred `GraphAOntology` concept binds a Hub and parent link (`DV-STR-018`), every relationship realizes a valid Link with self-ref roles and link attributes (`DV-STR-019`), enumerations emit `ref_*` tables unless `keep_in_satellite` (`DV-STR-020`), `is_pii=True` or inherited `PII_ISOLATION` constraints never leak unmasked outside `sat_*_pii` (`DV-STR-021`, unconditionally non-waivable across Hubs, Links, Satellites, and Z4 Marts), Tier-1 concepts never silently downgrade without SAL bridging (`DV-STR-022`), and `temporal_role` or `user_excluded` columns never drop or leak (`DV-STR-023`).
-- **Hardened V5 Locks and Alg A.9a Lossless-Widening Guard.** `EvolutionLockSpec` (`models/evolution_lock.py`) locks ordered per-binding Hub BKs/KeyTiers/BKCCs/types (`LockedHubGrainSpec`), directional Link `participant_specs` & degenerate keys (`LockedLinkGrainSpec`), Satellite `hash_diff_cols`/CDKs/driving keys/types/nullability (`LockedSatelliteSpec`), and `locked_source_column_types`, while `Alg A.9a` (`is_lossless_type_widening`) blocks incompatible `EVO-03` type drift on retained Satellites and routes incompatible additions into `sat_*_ext_v{N}`.
+- **Hardened V5 Locks and Alg A.9a Lossless-Widening Guard.** `EvolutionLockSpec` (`models/evolution_lock.py`) locks ordered per-binding Hub BKs/KeyTiers/BKCCs/types (`LockedHubGrainSpec`), directional Link `participant_specs` & degenerate keys (`LockedLinkGrainSpec`), Satellite `hash_diff_cols`/CDKs/driving keys/types/nullability (`LockedSatelliteSpec`), and `locked_source_column_types`, while `Alg A.9a` (`is_lossless_type_widening`) enforces `DV-EVO-007` on retained Satellites and routes incompatible additions into `sat_*_ext_v{N}` (`EVO-06`).
 - **M-MAD Multi-Critic Panel** (Gate `V7`). `SemanticCriticSubscores` scores 5 axes (`entity_grain_fidelity`, `relationship_role_semantics`, `temporal_bitemporal_rigor`, `privacy_governance_isolation`, `analytical_survivorship_readiness`). `apply_mmad_rubric_gate` caps headline scores at `min(score, round(mean(axes)), min(axes) + 15)` and `<= min(84, v7_floor - 1)` on any axis `< 70` (or `privacy_governance_isolation < 85`); `evaluate_agent_waiver_firewall` blocks agent waivers on `DV-AP-009`, active Steward conflicts, or short/evasive rationales (`< 30` non-whitespace chars or `< 4` distinct words); `partition_vault_for_critic` splits `>80`-entity IRs into disjoint `<= 75`-entity 1-hop Hub-cluster neighborhoods requiring `entity_coverage_ratio == 1.0`; and `cross_provider_critics` pairs orthogonal model families (`gemini`/`agy` vs. `claude`/`claude-cli`) with `[REDACTED_MODEL]` scrubbing.
 - **Hardened In-Memory DuckDB Prover** (`:memory:`). `DuckDbProverAdapter` pairs Pass-1 cross-keyspace safe Hub seeding (`seed_pass1_hub_rows_from_edges`), salted `target_key_digests` RI checks (`_digest_ri_prover.py`) for tables exceeding the `5,000`-row sample cap, Batch-4a (`+31d` forward), 4b (`-15d` retroactive), and 4c (same-`applied_dts` restatement) bitemporal probes verifying `DV-DYN-008` and `DV-DYN-015`, dirty-Bronze Alg A.5 parity (`_dirty_probes.py`), 1..3-col composite MAS `CDK` hints (`_dyn_sat_hints.py`), read-only `CQ2SQL` execution (`_cq_sql_prover.py`), and metamorphic invariance (`MR-1` permutation/micro-batch, `MR-2` `k`-step replay & monotonic append, `MR-3` attribute declaration order invariance).
 
@@ -216,7 +216,7 @@ Every change to `open-dv` obeys fifteen invariants tracked in `AGENTS.md`:
 
 - **Vault correctness:** Zero unverified LLM SQL (`1`), 100% column triage (`2`), Algorithm A.5 keys with `BKCC` and `-1`/`-2` sentinels (`3`), `INSERT`-only Raw Vault `INV-01..06` (`4`), and additive Day-2 schema evolution (`5`).
 - **Provenance & privacy:** Span-grounded document quotes (`6`), fail-closed `<MASKED_PII>` masking `FR-INT-02` (`7`), and guarded read-only ingestion adapters (`13`).
-- **Architecture & runtime discipline:** `StrictModel` / RFC 8785 determinism (`8`), exporter-only `schemas/v2/` generation (`9`), strict 5-layer downward DAG (`10`), typed `ProblemDetails` across 36 `ErrorCode`s (`11`), unified 100-command `opendv` CLI (`12`), lease-fenced `Graph A` locks `409 PROJECT_JOB_ACTIVE` (`14`), and 4-doc component parity (`15`).
+- **Architecture & runtime discipline:** `StrictModel` / RFC 8785 determinism (`8`), exporter-only `schemas/v2/` generation (`9`), strict 5-layer downward DAG (`10`), typed `ProblemDetails` across 36 `ErrorCode`s (`11`), unified `105`-command `opendv` CLI (`12`), lease-fenced `Graph A` locks `409 PROJECT_JOB_ACTIVE` (`14`), and 4-doc component parity (`15`).
 
 ## 4. Day-2 Wave Evolution & EVO-01..08 Guarantees
 
@@ -239,14 +239,14 @@ The wave architecture below contrasts locked Wave 1 tables against additive Wave
 
 | Guarantee | Day-2 Scenario | Deterministic Mechanism |
 | --- | --- | --- |
-| `EVO-01` | New entities arrive in later feeds such as Wave 2 ESG. | Appends new Hubs, Links, and Satellites cleanly alongside Wave 1 structures. |
-| `EVO-02` | Alternate IDs appear such as EU LEI alongside US CUSIP. | Keeps locked Hub BKs intact (`DV-EVO-003`) and bridges entities via Same-As Link `sal_issuer_lei`. |
-| `EVO-03` | Extra columns arrive on an existing sealed feed such as `sub_advisor_code`. | Blocks in-place column mutation (`DV-EVO-006`) and spawns companion `sat_holding_ext_w2` (`epoch=2`). |
-| `EVO-04` | Numeric or text types widen such as `INT` to `BIGINT`. | Permits verified SQLGlot `_alter_widen_column_sql`; blocks narrowing (`DV-EVO-007`) and `NOT NULL` tightening (`DV-EVO-008`). |
-| `EVO-05` | Multi-valued attributes share one parent key. | Emits Multi-Active Satellites (`mas_*`) keyed by sub-sequence without inflating Hub cardinality. |
-| `EVO-06` | Link validity periods or accounting restatements occur. | Emits Effectivity Satellites (`esat_*`) and appends bi-temporal records (`as_of_date`, `applied_dts`). |
-| `EVO-07` | Downstream reporting needs fast multi-wave joins. | Extends Zone 3 `pit_*` and `brg_*` helpers anchored on Ghost records (`1900-01-01`). |
-| `EVO-08` | BI views evolve across engines and Iceberg tables. | Expands Information Mart views (`vw_*`) additively with monotonic `field_id` numbers above HWM. |
+| `EVO-01` | Additional source columns arrive on an existing feed. | Routes additive attributes to a companion/new Satellite without altering locked Hubs. |
+| `EVO-02` | Alternate IDs or feeds arrive (e.g. EU LEI alongside US CUSIP). | Connects new sources to locked Hubs via multi-source Links / Same-As Links `sal_issuer_lei` without altering prior feeds. |
+| `EVO-03` | Descriptive business attributes change or multi-valued rates vary over time. | Versions attribute history via insert-only Satellites (`sat_*`, `mas_*`, `esat_*`), `load_dts`, and lossless widening (`DV-EVO-007`). |
+| `EVO-04` | Net-new business concepts or relationships arrive (such as Wave 2 ESG). | Appends new Hubs and Links alongside locked entities with zero schema break. |
+| `EVO-05` | Regulated PII columns require selective masking or erasure. | Isolates sensitive fields into `sat_*_pii` for selective crypto-shredding or redaction. |
+| `EVO-06` | Extra columns widen a sealed feed such as `sub_advisor_code`. | Blocks in-place column mutation (`DV-EVO-006`) and splits companion `sat_*_ext_w2` epochs while freezing prior `hash_diff`s. |
+| `EVO-07` | Downstream reporting needs faster multi-Satellite historical joins. | Rebuilds Zone 3 `pit_*` and `brg_*` indexes from immutable Zone 2 tables anchored on Ghost records (`1900-01-01`). |
+| `EVO-08` | Analytical views evolve across engines and Iceberg tables. | Refreshes Zone 4 `vw_*` mart projections additively without rewriting historical tables or regressing Iceberg HWM `field_id`s. |
 
 ### Continuous Freshness Tracking
 
@@ -277,7 +277,7 @@ Enterprise catalogs can span thousands of tables. Open-DV keeps both interactive
 
 ### Scaling Mechanics for Large Catalogs
 
-- **Cursor-paginated read slices.** Queries `project.sqlite` server-side via `_visibility_ontology.py` and `_visibility_vault.py` with `PageMeta` limits (`<= 200`) and 3-hop neighborhoods (`<= 60` nodes), keeping every HTTP payload under `150 KB`.
+- **Cursor-paginated read slices.** Queries `project.sqlite` server-side via `service/workflows/_visibility_ontology.py` and `service/workflows/_visibility_vault.py` with `PageMeta` limits (`<= 200`) and 3-hop neighborhoods (`<= 60` nodes), keeping every HTTP payload under `150 KB` (while standalone `constraints/` and `scoring/` Layer-2 engines power `GET /vault/constraints`, `GET /vault/score`, and `POST /vault/score/brief`).
 - **Sharded Vault synthesis.** Splits large schemas via `modeling/_sharding.py` into domain clusters (`DraftShardIR`) sharing common Hub anchors before `l1_codemods.py` merges them deterministically.
 - **Entity-scoped DDL.** Compiles DDL on demand via `entity_ddl.py` for any selected Hub, Link, Satellite, or Mart view across 8 dialects without rebuilding the full project.
 - **Bounded in-memory sample-row proving.** Executes masked real rows or synthetic `-1`/`-2` edge cases across `Z0 -> Z4` inside an ephemeral `:memory:` DuckDB connection (`sample_proof.py`) strictly bounded to 20 tables, 15 rows per table, `128 MB` RAM, and a `10s` timeout.
@@ -296,13 +296,13 @@ Every DDL statement, staging view, merge/insert script, and migration script low
 
 A warehouse plan can pass every static validation rule and DuckDB test today and still lock your team into a costly migration next year. Once `LOCK-W001` seals Wave 1, structural choices such as a mutable business key, a narrow numeric column, or a single-active Satellite missing a child dependent key cannot be changed in place without breaking immutable lineage.
 
-To surface those risks before they freeze, Open-DV pairs a deterministic Python scanner (`scan_fragility_surface` in `src/opendv/modeling/_prompt_helpers.py`) with an isolated, zero-tool frontier critic agent (`@dv-horizon-critic`, Gate `V8`, running on `ModelTier.FRONTIER_CRITIC`).
+To surface those risks before they freeze, Open-DV pairs a deterministic Python scanner (`scan_fragility_surface` in `src/opendv/constraints/surface.py`) with an isolated, zero-tool frontier critic agent (`@dv-horizon-critic`, Gate `V8`, running on `ModelTier.FRONTIER_CRITIC`).
 
 [diagram:horizon-breakage]
 
-### Eight Future-Wave Breakage Classes (BRK-01 to BRK-08)
+### Future-Wave Breakage Classes (Deterministic `BRK-01..07` + V8 / Scoring `BRK-08`)
 
-Rather than asking an LLM to hallucinate vague architectural advice, `scan_fragility_surface` computes six concrete schema vectors—`hub_bks`, `candidate_alt_bks`, `link_arities`, `single_active_sats`, `narrow_numeric_cols`, and `bitemporal_gaps`—so the critic inspects real fragility evidence across eight failure classes:
+Rather than asking an LLM to hallucinate vague architectural advice, `scan_fragility_surface` and the deterministic constraints engine (`src/opendv/constraints/engine.py`) evaluate `BRK-01..07` (including `BRK-02b`) across concrete schema vectors—`hub_bks`, `candidate_alt_bks`, `link_arities`, `single_active_sats`, `narrow_numeric_cols`, and `bitemporal_gaps`—while Gate `V8` and 6-pillar scoring (`scoring/_role_maps.py`) additionally cover `BRK-08` (PII boundary exposure):
 
 | Breakage Code | Schema Risk Targeted | What Static Scans & Gate V8 Inspect |
 | --- | --- | --- |
@@ -319,7 +319,7 @@ Rather than asking an LLM to hallucinate vague architectural advice, `scan_fragi
 
 An unconstrained reviewer tends to cry wolf on patterns Data Vault already handles safely, or else rewrite certified models unpredictably. Inside `src/opendv/modeling/critics.py` and `horizon.py`, Gate `V8` enforces four strict guards:
 
-- **Absorbed natively filter.** Never penalizes additive extensions that Data Vault 2.0 absorbs cleanly in Wave 2+ (`sat_*_ext`, `sal_*` crosswalks, `sat_*_pii`, `EVO-02`, and `EVO-03`); records them in `absorbed_natively`.
+- **Absorbed natively filter.** Never penalizes additive extensions that Data Vault 2.0 absorbs cleanly in Wave 2+ (`sat_*_ext`, `sal_*` crosswalks, `sat_*_pii`, `EVO-02`, and `EVO-06`); records them in `absorbed_natively`.
 - **Bucket A deterministic steer.** For unambiguous, evidence-backed technical hardening, emits closed `BucketAOperator` calls (`SET_BKCC`, `WIDEN_TYPE_TO_DECIMAL`, `SPLIT_HIGH_FREQ_OR_PII_SAT`, `PROMOTE_COLUMN_TO_HUB`, `PROMOTE_HUB_BK_TO_IMMUTABLE`, `INJECT_MAS_CDK`) applied directly before `L1` and `V1–V6` verification (`horizon_auto_steers_used <= 1`).
 - **Bucket B human roadmap hold.** Whenever future stability hinges on an unobserved product or data roadmap decision, stops immediately (`0` retries) in `HOLD_CHECKPOINTED` (`S6-06`) and presents plain-English Lock-In vs. Flexible choices (`GuidedDecisionCard`).
 - **Bucket C watchlist and fast-path.** Non-blocking monitoring items land in `GuidedReadinessBrief.watchlist`; designs scoring `>= 85` with empty Bucket A and Bucket B fast-path cleanly to `REASONABLY_STABLE`.
@@ -333,7 +333,7 @@ Before freezing Wave 1 on a portfolio dataset, `@dv-horizon-critic` returns a st
   "score": 74,
   "classification": "HUMAN_REVIEW_REQUIRED",
   "absorbed_natively": [
-    "Additional ESG columns on existing filings absorb cleanly via sat_holding_ext_w2 (EVO-03).",
+    "Additional ESG columns on existing filings absorb cleanly via sat_holding_ext_w2 (EVO-06).",
     "EU LEI identifiers bridge via sal_issuer_lei without modifying hub_issuer (EVO-02)."
   ],
   "bucket_a_ops": [
@@ -362,11 +362,12 @@ Before freezing Wave 1 on a portfolio dataset, `@dv-horizon-critic` returns a st
 }
 ```
 
-When Bucket B triggers an `S6-06` hold (`POST /api/v1/projects/{id}/runs/{rid}/horizon`), the steward picks one of three reversible paths:
+When Bucket B triggers an `S6-06` hold (`POST /api/v1/projects/{id}/runs/{rid}/horizon`), the steward picks `Accept` or `Steer` (plus optional `Revert` of a prior steer), and can also ratify entity-scoped Horizon trade-offs in `Lock-In & Constraints` via `POST /api/v1/projects/{id}/vault/horizon/ratify`:
 
-- **Accept.** Records the ruling in `HorizonAssumptionSpec` (`horizon_assumptions`) and suppresses duplicate questions across reruns using canonical `(brk_code, entity_name, column_name)` keys.
-- **Steer.** Snapshots `pre_steer_fallback_certified_ir`, applies the steered operator through at most one post-steer `V8` re-score, and re-certifies every rule in `L1–V6`.
+- **Accept.** Records the ruling in `HorizonAssumptionSpec` (`horizon_assumptions`) and suppresses duplicate questions across reruns using canonical `(brk_code, entity_name, column_name)` or entity-scoped `entity_names` keys.
+- **Steer.** Snapshots `pre_steer_fallback_certified_ir`, applies the steered operator through at most one post-steer `V8` re-score (logging `steering_score_before` / `steering_score_after`), and re-certifies every rule in `L1–V6`.
 - **Revert.** Restores the exact `pre_steer_fallback_certified_ir` snapshot immediately with zero re-synthesis cost if steered changes are declined.
+- **Anchor Promotion & Opt-In Brief.** `_v8_anchor.py` validates quote/IR/ontology anchors before promoting `PromotedConstraintFinding` items into `constraints/horizon_v8.py`, while `POST /api/v1/projects/{id}/vault/score/brief` (`pre_seal_brief_cache` in `runtime.sqlite` v5) generates on-demand plain-English pre-seal executive briefs.
 
 ## 7. End-to-End Case Study: Multi-Wave Asset Management
 
@@ -455,7 +456,7 @@ Tracing `HLD_BRK_001` (`AAPL`) and `HLD_BRK_005` (`CVX`) step by step shows how 
 | `13f.cik` | `0001067983` (Berkshire) | `10:0001067983||7:SEC_13F` -> `filer_hk` | `hub_filer` (`TIER_3_LOCAL_SCOPED`) | Joined via `brg_filer_exposure` to `vw_holdings_current` |
 | `cusip` | `037833100` (`AAPL`) / `166764100` (`CVX`) | `9:037833100||6:GLOBAL` -> `issuer_hk` | `hub_issuer` + `lnk_holding` | Merged across SEC 13F & ESG feeds |
 | `shares`, `market_value_usd` | `300000000`, `69000000000` (`AAPL`) | `9:300000000||11:69000000000` -> `sat_hashdiff` | `sat_holding_position` (append-only) | `vw_holdings_current` metrics (`weight_pct`) |
-| `carbon_intensity_tco2e_per_musd` | `400.22` (`CVX`, `HARD_BREACH`) | Bound to `ENG` rule threshold `> 350.0` | `hub_stewardship_case` | `bsat_holding_rules` breach flag |
+| `carbon_intensity_tco2e_per_musd` | `400.22` (`CVX`, `HARD_BREACH`) | Bound to `ENG` rule threshold `> 350.0` | `hub_stewardship_case` | `bv_sat_holding_rules` breach flag |
 | `stewardship_officer_email` | `<MASKED_PII>` | Passed off core Satellite hash | `sat_contact_pii` (quarantined by `DV-AP-009`) | Strictly excluded from Z3 & Z4 Mart views |
 
 ### Phase 4: In-Memory DuckDB Proof & Wave 1 Seal
@@ -491,7 +492,7 @@ AM-CORE-EQ,INST_A,2026-10-20,2026-10-20T18:00:00Z,216.28,216280000.00,INITIAL_CL
 AM-CORE-EQ,INST_A,2026-10-20,2026-11-20T09:30:00Z,245.0,245000000.00,DIVIDEND_ACCRUAL_RESTATEMENT
 ```
 
-Under `LOCK-W001`, Gate `V5` blocks in-place table edits cleanly (`DV-EVO-006`). Instead, `WaveMigrator` emits additive `+W002` and `+W003` tables (`sat_holding_ext_w2` at `epoch=2`, `sal_issuer_lei` bridging US CUSIPs to EU LEIs via `EVO-02`, and bi-temporal `sat_fund_nav` via `EVO-06`) so auditors can query both initial closes and restated balances at any point in time:
+Under `LOCK-W001`, Gate `V5` blocks in-place table edits cleanly (`DV-EVO-006`). Instead, `WaveMigrator` emits additive `+W002` and `+W003` tables (`sat_holding_ext_w2` at `epoch=2` via `EVO-06`, `sal_issuer_lei` bridging US CUSIPs to EU LEIs via `EVO-02`, and bi-temporal `sat_fund_nav` via `EVO-03`) so auditors can query both initial closes and restated balances at any point in time:
 
 ```sql
 -- Bi-temporal NAV audit query over insert-only Z2 sat_fund_nav
@@ -510,7 +511,7 @@ Regulated financial, healthcare, and air-gapped environments cannot risk raw dat
 - **Archive and connector hardening.** Routes path and HTTP adapters through `_security_guards.py` and `_zip_xml_guard.py` for SSRF checks, workspace containment (`OPENDV_WORKSPACE_ROOTS`), zip-bomb caps, and XML External Entity (`XXE`) guards.
 - **Separated durable and runtime SQLite WAL state.** Approved contracts (`Graph A`, `WaveRecord` locks, `CertifiedVaultIR`) reside in `.opendv/projects/<id>/project.sqlite`, while SSE `run_events`, active TTL leases, and verification receipts live separately in `.opendv/.runtime/runtime.sqlite` behind single-writer lease fencing (`409 PROJECT_JOB_ACTIVE`).
 - **Loopback default and OS keyring.** Credentials sit outside project folders in `KeyringSecretStore` so `.opendv.zip` exports stay clean. The embedded server binds strictly to `127.0.0.1:8420`, refusing `0.0.0.0` without explicit `--allow-remote-unauthenticated` (`exit 40` otherwise).
-- **Scoped MCP capabilities.** `opendv mcp serve` restricts exposed tools by profile (`project`, `state`, `parsing`, `all`) and capability tier (`read_only`, `agent_stage`, `steward_full`), rejecting out-of-scope mutations with `403 CAPABILITY_DENIED`.
+- **Scoped MCP capabilities.** `opendv mcp serve` restricts exposed tools by profile (`project`, `state`, `parsing`, `analysis`, `all`) and capability tier (`read_only`, `agent_stage`, `steward_full`), rejecting out-of-scope mutations with `403 CAPABILITY_DENIED`.
 
 ## 9. Architectural Trade-Offs & Non-Goals
 
@@ -520,7 +521,7 @@ Every platform trades short-term convenience for long-term reliability. Open-DV 
 | --- | --- | --- | --- |
 | IR-first compilation (`VaultSchemaIR`) + AST emitters | Direct LLM-authored dbt Jinja or Snowflake DDL | New Vault patterns update both Pydantic schemas and `sql_compiler/` emitters. | Structural elimination of delimiter bugs, dialect drift, and `UPDATE`/`DROP` edits. |
 | Companion `EXT` and `SAL` tables | In-place `ALTER TABLE ADD COLUMN` | Multi-wave Z3/Z4 views left-join companion `sat_*_ext_vN` and `sal_*` tables. | Preserves historical `SAT_HASH_DIFF` hashes and Iceberg `field_id` locks without backfills. |
-| Ephemeral `:memory:` DuckDB probing | Dry-running retries on production cloud clusters | Local proofs cannot detect live warehouse RBAC errors pre-deployment. | Sub-second offline verification (`128 MB` cap) without exposing production credentials. |
+| Ephemeral `:memory:` DuckDB probing | Dry-running retries on production cloud clusters | Local proofs cannot detect live warehouse RBAC errors pre-deployment. | Sub-second offline verification (`512 MB` `DuckDbProverAdapter` Gate `V6` / `128 MB` `sample_proof.py`) without exposing production credentials. |
 | Dual SQLite WAL planes (`project.sqlite` + `runtime.sqlite`) | Mandatory Postgres + Redis server stack | Multi-writer web hosts serialize active jobs; team sync uses Git or `.opendv.zip`. | Zero-infra desktop startup (`uv run opendv serve`) and portable single-archive exports. |
 
 ### Explicit Non-Goals
