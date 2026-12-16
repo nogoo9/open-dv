@@ -84,7 +84,7 @@ export const BLOG_POSTS: readonly BlogPostEntry[] = [
 		title:
 			"Lock-In Constraints, 6-Pillar Model Scoring & Horizon V8: Evaluating Data Vault 2.0 Before Wave Seal",
 		summary:
-			"How Open-DV splits legacy fragility alerts into deterministic lock-in constraints (CON-*, blast radius tiers, EVO-01..08), scale-invariant 6-pillar scoring with Blocker Caps & PatchSimulator, anchored Horizon V8 promotion, and a cached opt-in Pre-Seal Executive Brief.",
+			"Illustrated plain-English walkthrough of all 13 Data Vault lock-in constraints (CON-HUB/LNK/SAT/TYP-*, Blast Radius tiers, EVO-01..08 guarantees), scale-invariant 6-pillar scoring with Blocker Caps & PatchSimulator, and anchored Horizon V8 promotion.",
 		publishedAt: "2026-12-16",
 		author: "Eterna2",
 		category: "Architecture",

@@ -43,8 +43,8 @@
   <rect x="326" y="114" width="356" height="220" rx="8" fill="#fff8ee" stroke="#e8a55a" stroke-width="1.6" />
   <text x="340" y="135" fill="#8a5112" font-family="'JetBrains Mono', monospace" font-size="11" font-weight="700">2. src/opendv/constraints/ Engine</text>
   <text x="340" y="156" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5" font-weight="700">Splits findings into two explicit kinds:</text>
-  <text x="340" y="176" fill="#8f442d" font-family="'JetBrains Mono', monospace" font-size="10">• RISK (CON-001..009 · lock-in fragility)</text>
-  <text x="340" y="194" fill="#145349" font-family="'JetBrains Mono', monospace" font-size="10">• COMMITMENT (INV-001.. · intentional locks)</text>
+  <text x="340" y="176" fill="#8f442d" font-family="'JetBrains Mono', monospace" font-size="10">• RISK (13 CON-HUB/LNK/SAT/TYP-*)</text>
+  <text x="340" y="194" fill="#145349" font-family="'JetBrains Mono', monospace" font-size="10">• COMMITMENT (neutral locked choices)</text>
   <text x="340" y="216" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="9.5">4 Blast Radius Tiers:</text>
   <text x="340" y="233" fill="#3d3d3a" font-family="'JetBrains Mono', monospace" font-size="9.5">  IRREVERSIBLE_REKEY &gt; NEW_STRUCTURE &gt;</text>
   <text x="340" y="249" fill="#3d3d3a" font-family="'JetBrains Mono', monospace" font-size="9.5">  DOWNSTREAM_QUERY_DEBT &gt; ADDITIVE_MITIGABLE</text>
@@ -75,11 +75,11 @@
   <rect x="40" y="406" width="340" height="184" rx="8" fill="#ffffff" stroke="#cc785c" stroke-width="1.5" />
   <text x="54" y="428" fill="#8f442d" font-family="'JetBrains Mono', monospace" font-size="11" font-weight="700">Lock-In Examples by Blast Radius</text>
   <text x="54" y="450" fill="#8c2323" font-family="'JetBrains Mono', monospace" font-size="9.5">• [IRREVERSIBLE_REKEY] hub_customer:</text>
-  <text x="54" y="466" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="10">  CON-001 mutable/surrogate BK lacks BKCC</text>
+  <text x="54" y="466" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="10">  CON-HUB-001 mutable/surrogate BK lacks BKCC</text>
   <text x="54" y="488" fill="#8a5112" font-family="'JetBrains Mono', monospace" font-size="9.5">• [NEW_STRUCTURE_REQUIRED] sat_order:</text>
-  <text x="54" y="504" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="10">  CON-004 single-active holds _line/_seq</text>
+  <text x="54" y="504" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="10">  CON-SAT-001 single-active holds _line/_seq</text>
   <text x="54" y="526" fill="#145349" font-family="'JetBrains Mono', monospace" font-size="9.5">• [DOWNSTREAM_QUERY_DEBT] hub_issuer:</text>
-  <text x="54" y="542" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="10">  3+ Satellites missing Z3 pit_issuer</text>
+  <text x="54" y="542" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="10">  CON-SAT-004 3+ Sats missing Z3 pit_issuer</text>
   <text x="54" y="566" fill="#1b5e2d" font-family="'JetBrains Mono', monospace" font-size="9.5">• [EVO-06 COMMITMENT] companion epochs v1+</text>
 
   <!-- Box 5: Pillar 6 Formula + Governance -->

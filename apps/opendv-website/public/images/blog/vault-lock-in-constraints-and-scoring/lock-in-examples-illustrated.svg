@@ -1,0 +1,82 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="630" viewBox="0 0 1120 630" role="img" aria-labelledby="li-ex-title li-ex-desc">
+  <title id="li-ex-title">Four Data Vault Lock-In Blast Radius Tiers Illustrated With Everyday Examples</title>
+  <desc id="li-ex-desc">2x2 visual storyboard contrasting Day 1 baseline schemas against Day 2 business changes across all four BlastRadiusTier severities: IRREVERSIBLE_REKEY, NEW_STRUCTURE_REQUIRED, DOWNSTREAM_QUERY_DEBT, and ADDITIVE_MITIGABLE.</desc>
+
+  <rect x="0" y="0" width="1120" height="630" rx="16" fill="#faf9f5" stroke="#e6dfd8" stroke-width="1.5" />
+  <rect x="24" y="18" width="142" height="24" rx="12" fill="#8f442d" />
+  <text x="95" y="34" text-anchor="middle" fill="#faf9f5" font-family="'JetBrains Mono', monospace" font-size="11" font-weight="700">13 LOCK-IN RULES</text>
+  <text x="178" y="36" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="18" font-weight="700">What Locks You In? Day 1 (Looks Fine) vs. Day 2 (Real Change)</text>
+  <text x="24" y="58" fill="#57554f" font-family="'DM Sans', system-ui, sans-serif" font-size="12.5">Four Blast Radius Tiers sorted by cost to fix after sealing Wave 1 — concrete everyday business scenarios for non-modelers.</text>
+
+  <!-- Card 1: Top-Left IRREVERSIBLE_REKEY -->
+  <rect x="24" y="76" width="526" height="258" rx="12" fill="#fdf3f0" stroke="#cc785c" stroke-width="1.6" />
+  <rect x="40" y="92" width="184" height="22" rx="6" fill="#8f442d" />
+  <text x="132" y="107" text-anchor="middle" fill="#faf9f5" font-family="'JetBrains Mono', monospace" font-size="10.5" font-weight="700">1. IRREVERSIBLE_REKEY</text>
+  <text x="234" y="107" fill="#8f442d" font-family="'DM Sans', system-ui, sans-serif" font-size="12" font-weight="700">Breaking Rebuild · Re-hashes Child Tables</text>
+
+  <text x="40" y="134" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="11.5" font-weight="700">CON-HUB-001 · Silent Customer ID Collision (Auto-Increment / No BKCC)</text>
+  <text x="40" y="152" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5">Day 1: CRM uses customer.id = 100 (Alice). Looks 100% unique.</text>
+  <text x="40" y="169" fill="#8c2323" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5">Day 2: Acquire a partner whose ERP also has customer.id = 100 (Bob) -&gt;</text>
+  <text x="40" y="185" fill="#8c2323" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5">Alice &amp; Bob hash to one Hub key! Fixing needs full child-table re-key.</text>
+
+  <line x1="40" y1="200" x2="534" y2="200" stroke="#e6c8be" stroke-width="1" />
+  <text x="40" y="220" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="11.5" font-weight="700">CON-HUB-003 · Status or Line Number Modeled as Core Hub</text>
+  <text x="40" y="238" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5">Day 1: Turn order_status ('OPEN') or line_no = 1 into hub_status / hub_line.</text>
+  <text x="40" y="255" fill="#8c2323" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5">Day 2: Millions of unrelated orders collide on one giant '1' super-hub.</text>
+  <text x="40" y="282" fill="#145349" font-family="'JetBrains Mono', monospace" font-size="10">Safe Day-1 Fix: Attach source BKCC ('CRM'/'ERP') or demote to ref_* / MAS CDK.</text>
+  <text x="40" y="316" fill="#57554f" font-family="'JetBrains Mono', monospace" font-size="9.5">Cost to fix after seal: Must mint new Hub / re-hash every downstream Link &amp; Sat.</text>
+
+  <!-- Card 2: Top-Right NEW_STRUCTURE_REQUIRED -->
+  <rect x="570" y="76" width="526" height="258" rx="12" fill="#fff8ee" stroke="#e8a55a" stroke-width="1.6" />
+  <rect x="586" y="92" width="212" height="22" rx="6" fill="#8a5112" />
+  <text x="692" y="107" text-anchor="middle" fill="#faf9f5" font-family="'JetBrains Mono', monospace" font-size="10.5" font-weight="700">2. NEW_STRUCTURE_REQUIRED</text>
+  <text x="808" y="107" fill="#8a5112" font-family="'DM Sans', system-ui, sans-serif" font-size="12" font-weight="700">New Table + Load Split</text>
+
+  <text x="586" y="134" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="11.5" font-weight="700">CON-SAT-001 · Single-Row Assumption Breaks on Multi-Item Updates</text>
+  <text x="586" y="152" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5">Day 1: One phone number or one ESG score arrives per company batch.</text>
+  <text x="586" y="169" fill="#8a5112" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5">Day 2: Customer has Work + Mobile phones, or MSCI + Sustainalytics arrive</text>
+  <text x="586" y="185" fill="#8a5112" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5">together -&gt; (hk, load_dts) hits a primary-key collision until split to mas_*.</text>
+
+  <line x1="586" y1="200" x2="1080" y2="200" stroke="#edd8bb" stroke-width="1" />
+  <text x="586" y="220" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="11.5" font-weight="700">CON-LNK-001 &amp; CON-LNK-002 · Rigid Link Arity &amp; Event Mutability</text>
+  <text x="586" y="238" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5">• 4-way Link breaks when a 5th entity (Warehouse) enters; need new Link.</text>
+  <text x="586" y="255" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5">• Transactional t_lnk_* forbids Satellites — later status edits force new Link.</text>
+  <text x="586" y="282" fill="#145349" font-family="'JetBrains Mono', monospace" font-size="10">Safe Day-1 Fix: Declare MAS Child Key (phone_type) or standard lnk_* + esat_*.</text>
+  <text x="586" y="316" fill="#57554f" font-family="'JetBrains Mono', monospace" font-size="9.5">Cost to fix after seal: Keep Wave-1 table frozen; build &amp; union new mas_*/lnk_*.</text>
+
+  <!-- Card 3: Bottom-Left DOWNSTREAM_QUERY_DEBT -->
+  <rect x="24" y="352" width="526" height="258" rx="12" fill="#eef8f5" stroke="#5db8a6" stroke-width="1.6" />
+  <rect x="40" y="368" width="212" height="22" rx="6" fill="#145349" />
+  <text x="146" y="383" text-anchor="middle" fill="#faf9f5" font-family="'JetBrains Mono', monospace" font-size="10.5" font-weight="700">3. DOWNSTREAM_QUERY_DEBT</text>
+  <text x="262" y="383" fill="#145349" font-family="'DM Sans', system-ui, sans-serif" font-size="12" font-weight="700">Slow Joins &amp; View Rewrites</text>
+
+  <text x="40" y="410" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="11.5" font-weight="700">CON-SAT-004 · Query Fan-Out Without Point-in-Time (PIT) Table</text>
+  <text x="40" y="428" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5">Day 1: Customer has 4 Satellites (CRM, Billing, Risk, Support). Loads fast.</text>
+  <text x="40" y="445" fill="#145349" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5">Day 2: BI dashboards run slow 4-way outer joins until pit_customer is added.</text>
+
+  <line x1="40" y1="460" x2="534" y2="460" stroke="#cbe6e0" stroke-width="1" />
+  <text x="40" y="479" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="11.5" font-weight="700">CON-HUB-002 · CON-LNK-003 · CON-LNK-004 (Hidden Keys &amp; Missing Dates)</text>
+  <text x="40" y="497" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5">• CON-HUB-002: Standard LEI/ISIN buried in a Satellite — joins require scanning.</text>
+  <text x="40" y="514" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5">• CON-LNK-003: Optional carrier is NULL (unshipped) -&gt; queries see -2 sentinel.</text>
+  <text x="40" y="531" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5">• CON-LNK-004: Same-As Link matches IDs cleanly but has no Satellite audit trail.</text>
+  <text x="40" y="556" fill="#145349" font-family="'JetBrains Mono', monospace" font-size="10">Safe Mitigation: Add Z3 pit_* index, sal_* Satellite, or promote standard BK.</text>
+  <text x="40" y="588" fill="#57554f" font-family="'JetBrains Mono', monospace" font-size="9.5">Cost to fix after seal: Raw Vault data stays valid; Z3/Z4 views pay query complexity.</text>
+
+  <!-- Card 4: Bottom-Right ADDITIVE_MITIGABLE -->
+  <rect x="570" y="352" width="526" height="258" rx="12" fill="#eef8f1" stroke="#5db872" stroke-width="1.6" />
+  <rect x="586" y="368" width="184" height="22" rx="6" fill="#1b5e2d" />
+  <text x="678" y="383" text-anchor="middle" fill="#faf9f5" font-family="'JetBrains Mono', monospace" font-size="10.5" font-weight="700">4. ADDITIVE_MITIGABLE</text>
+  <text x="780" y="383" fill="#1b5e2d" font-family="'DM Sans', system-ui, sans-serif" font-size="12" font-weight="700">Cheaply Absorbed Later</text>
+
+  <text x="586" y="410" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="11.5" font-weight="700">CON-SAT-002 (Mixed Velocity) &amp; CON-SAT-003 (No Business Effective Date)</text>
+  <text x="586" y="428" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5">• CON-SAT-002: Live login counter sits beside rarely edited company address -&gt;</text>
+  <text x="586" y="445" fill="#1b5e2d" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5">  copies static text on every click! Mitigate cleanly via fast/slow Satellite split.</text>
+  <text x="586" y="463" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5">• CON-SAT-003: Tracks only ETL load_dts (missing applied_dts for restatements).</text>
+
+  <line x1="586" y1="477" x2="1080" y2="477" stroke="#c8e3ce" stroke-width="1" />
+  <text x="586" y="497" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="11.5" font-weight="700">CON-TYP-001 (Narrow Numbers) &amp; CON-TYP-002 (Fixed Ref Codes)</text>
+  <text x="586" y="515" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5">• CON-TYP-001: order_total fits DECIMAL(10,2) today; overflows at $100M+.</text>
+  <text x="586" y="532" fill="#3d3d3a" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5">• CON-TYP-002: Neutral COMMITMENT pinning closed currency/tier lookup list.</text>
+  <text x="586" y="556" fill="#1b5e2d" font-family="'JetBrains Mono', monospace" font-size="10">Safe Mitigation: Lossless widen (DV-EVO-007), companion sat_*_ext (EVO-06).</text>
+  <text x="586" y="588" fill="#57554f" font-family="'JetBrains Mono', monospace" font-size="9.5">Cost to fix after seal: Zero Hub/Link changes — append-only extensions handle it.</text>
+</svg>
