@@ -75,11 +75,14 @@ describe("Open-DV multi-part blog series invariants", () => {
 		expect(glossary?.entry.category).toBe("Resources");
 		expect(glossary?.ast.chapters.length).toBeGreaterThanOrEqual(8);
 
+		const rel230 = posts.find((p) => p.entry.slug === "v2-3-0-release");
 		const rel220 = posts.find((p) => p.entry.slug === "v2-2-0-release");
 		const rel212 = posts.find((p) => p.entry.slug === "v2-1-2-release");
 		const rel211 = posts.find((p) => p.entry.slug === "v2-1-1-release");
 		const rel210 = posts.find((p) => p.entry.slug === "v2-1-0-release");
 		const rel200 = posts.find((p) => p.entry.slug === "v2-0-0-release");
+		expect(rel230?.entry.category).toBe("Releases");
+		expect(rel230?.entry.lifecycle).toBe("point-in-time");
 		expect(rel220?.entry.category).toBe("Releases");
 		expect(rel220?.entry.lifecycle).toBe("point-in-time");
 		expect(rel212?.entry.category).toBe("Releases");
@@ -103,7 +106,7 @@ describe("Open-DV multi-part blog series invariants", () => {
 		);
 		expect(e2eReasoningPost?.entry.category).toBe("Architecture");
 		expect(e2eReasoningPost?.entry.lifecycle).toBe("evergreen");
-		expect(BLOG_POSTS).toHaveLength(20);
+		expect(BLOG_POSTS).toHaveLength(21);
 		if (!e2eReasoningPost) {
 			throw new Error("Missing end-to-end-reasoning-across-stages post");
 		}

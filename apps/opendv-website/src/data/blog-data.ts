@@ -163,6 +163,20 @@ export const BLOG_POSTS: readonly BlogPostEntry[] = [
 		ogImage: "/screenshots/stage-3-vault-proof.webp",
 	},
 	{
+		slug: "v2-3-0-release",
+		title:
+			"Open-DV v2.3.0 Changelog: Lock-In Constraints, 6-Pillar Model Scoring, Horizon V8 & Multi-Stage Defaults",
+		summary:
+			"Release v2.3.0 introducing standalone Lock-In Constraints (CON-*, EVO-01..08), scale-invariant 6-Pillar Model Quality Scoring with PatchSimulator, anchored Horizon V8 & Pre-Seal Brief, L1 esat_sal_* crosswalk defaults, and plain-English Stage-3 UI explainers.",
+		publishedAt: "2026-12-16",
+		author: "Eterna2",
+		category: "Releases",
+		source: { kind: "local" },
+		lifecycle: "point-in-time",
+		openDvVersion: "v2.3.0",
+		ogImage: "/video/opendv-intro-poster.webp",
+	},
+	{
 		slug: "v2-2-0-release",
 		title:
 			"Open-DV v2.2.0 Changelog: Multi-Domain Packs, Forward V1b, Empirical Discovery, Conformal Calibration, CQ2SQL & M-MAD Critics",

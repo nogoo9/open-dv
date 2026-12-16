@@ -8,16 +8,22 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [2.3.0] - 2026-12-16
+
 ### Added
 
-- **Vault Lock-In Constraints, 6-Pillar Model Quality Scoring & Bucket-A Patch Simulation:**
+- **Vault Lock-In Constraints, 6-Pillar Model Quality Scoring & Bucket-A Patch Simulation (`#283`):**
   - Added Layer-1 contracts (`src/opendv/models/{vault_signals,sat_volatility,constraints,scoring}.py`) and Layer-2 deterministic engines (`src/opendv/constraints/` across 13 `CON-*` rules and `EVO-01..08`, and `src/opendv/scoring/` across 6 pillars with `(pillar, entity_name, defect_family)` deduplication, coverage-gated grades, Blocker score cap `<= 74.0`, and remediation clusters).
   - Added deterministic Bucket-A patch simulator (`src/opendv/modeling/patch_simulator.py`) and dual-mode Layer-4 `VaultAnalysisService` (`src/opendv/service/vault_analysis_svc.py`, `_app_service_analysis.py`).
-  - Added REST routes `GET /api/v1/projects/{project_id}/vault/constraints` and `GET /api/v1/projects/{project_id}/vault/score`, dual-mode CLI groups `opendv constraints {spec, analyze}` and `opendv score {spec, evaluate, simulate}` (with `--min-score` / `--ignore-waivers`), stdio MCP `--profile analysis` (`constraints_analyze`, `score_evaluate`, `simulate_patch_plan`) + managed MCP tools (`vault_constraints`, `vault_score`, `vault_simulate`), and bundled skills `opendv-constraints` and `opendv-scoring`.
-- **Upgraded Gate `V8`, Horizon Ratification & Opt-In Pre-Seal Executive Brief:**
+  - Added REST routes `GET /api/v1/projects/{project_id}/vault/constraints` and `GET /api/v1/projects/{project_id}/vault/score`, dual-mode CLI groups `opendv constraints {spec, analyze}` and `opendv score {spec, evaluate, simulate}` (with `--min-score` / `--ignore-waivers`), stdio MCP `--profile analysis` (`constraints_analyze`, `score_evaluate`, `simulate_patch_plan`) + managed MCP tools (`vault_constraints`, `vault_score`, `vault_simulate`), plain-English Stage-3 UI Model Score / Pillar explainers, and bundled skills `opendv-constraints` and `opendv-scoring`.
+- **Upgraded Gate `V8`, Horizon Ratification & Opt-In Pre-Seal Executive Brief (`#283`):**
   - Upgraded Gate `V8` (`@dv-horizon-critic`) with `GraphAOntology` descriptions, PII/injection-fenced citations (`</untrusted_document_evidence>` escaping + `REDACTED_LEAK_RE`), anchored `promoted_constraints` validation, `M-MAD` anonymization, and deterministic `steering_score_before` / `steering_score_after` telemetry.
   - Added project-scoped Horizon ratification (`POST /api/v1/projects/{project_id}/vault/horizon/ratify` with `409 WAVE_SEALED` / `PROJECT_JOB_ACTIVE` guards) and updated `opendv vault horizon` (`--run` optional, `--entity-names`, `--brk-code`) and `_vault_revisions.py::save_horizon_assumption_revision()`.
   - Added `dv-preseal-brief` agent pack (`src/opendv/agents/packs/dv-preseal-brief/SKILL.md`), `.runtime/runtime.sqlite` schema `v5` (`pre_seal_brief_cache` with `32`-row LRU eviction), `POST /api/v1/projects/{project_id}/vault/score/brief`, `opendv score brief` (`--project` / `--ir`), and `vault_brief` MCP tool (`agent_stage` / `steward_full`).
+- **Proactive Multi-Stage Lock-In Defaults & Stage-2 External-Key Prompts (`#284`):**
+  - Added `build_sal_esat_specs()` (`auto_sal_esat=True` default) in `src/opendv/verifier/_l1_alg_a1.py` and `apply_alg_a3_esat_and_mas()` (`_l1_rules_alg.py`) to auto-attach Zone-3 `esat_sal_*` provenance/effectivity Satellites on bare `SAME_AS` (`sal_*`) Links (`CON-LNK-004`).
+  - Added opt-in `widen_unlocked_narrow_numerics()` (`widen_narrow_numerics=False` default, preserving locked Satellites, `MAS` CDKs, and `AI_PROVENANCE_SATELLITE`) paired with wide-numeric guidance (`CON-TYP-001`) in `dv2-modeling-guide.md` and `ship-vault/SKILL.md`.
+  - Updated `ontology-first-mate/SKILL.md` and `table-cluster-scout/SKILL.md` to surface non-PK standard external identifiers (`LEI`, `ISIN`, `CUSIP`, `IBAN`, `SKU`, etc.) for steward confirmation via `Captain Hold` (`CON-HUB-002`).
 
 ### Removed (Breaking)
 

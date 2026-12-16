@@ -2,6 +2,15 @@
 
 Non-product engineering milestones for `open-dv` (`apps/opendv-website/`, `tests/`, `docs/`, `.agents/`, and CI/CD workflows). Product and runtime code changes live in [`CHANGELOG.md`](../CHANGELOG.md).
 
+## [v2.3.0] - 2026-12-16
+
+### Release Parity Synchronization (`#283`, `#284`)
+- Bumped synchronized platform version to `2.3.0` across `pyproject.toml`, `src/opendv/__init__.py`, `web/package.json`, `uv.lock`, `schemas/v2/`, [`docs/16-cli-reference.md`](16-cli-reference.md), [`docs/ARCHITECTURE.md`](ARCHITECTURE.md), [`README.md`](../README.md), [`AGENTS.md`](../AGENTS.md), [`CLAUDE.md`](../CLAUDE.md), `web/e2e/uat_89.pw.ts`, and [`CHANGELOG.md`](../CHANGELOG.md).
+
+### Website & Engineering Blogs (`apps/opendv-website/`)
+- Published `/blog/vault-lock-in-constraints-and-scoring/` explaining all 13 `CON-*` rules, 4 `BlastRadiusTier`s, `EVO-01..08`, 6-Pillar scoring, and Horizon `V8` anchor promotion with two SVGs and plain-English Stage-3 explainers (`#283`).
+- Published `/blog/end-to-end-reasoning-across-stages/` featuring an interactive 6-stage explorer (`StageReasoningExplorer.tsx`, `stage-reasoning-data.ts`), two SVGs, and Playwright E2E coverage (`#284`).
+
 ## [v2.2.0] - 2026-12-13
 
 ### Release Parity & Issue #279 Multi-Domain Synchronization
