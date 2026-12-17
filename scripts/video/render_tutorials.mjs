@@ -1,5 +1,6 @@
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import {
+	copyFileSync,
 	existsSync,
 	mkdirSync,
 	readFileSync,
@@ -19,7 +20,24 @@ const require = createRequire(
 );
 const { chromium } = require("@playwright/test");
 
+function resolveUploadPackDir(repoRoot) {
+	const override = process.env.OPENDV_YOUTUBE_UPLOAD_PACK_DIR?.trim();
+	if (override) return resolve(override);
+	try {
+		const raw = execFileSync("git", ["-C", repoRoot, "rev-parse", "--git-common-dir"], {
+			encoding: "utf-8",
+		}).trim();
+		if (raw) {
+			return join(resolve(repoRoot, raw, ".."), ".dev", "youtube-upload-pack");
+		}
+	} catch {
+		// Fall back to repoRoot/.dev/youtube-upload-pack when not inside a git worktree
+	}
+	return join(repoRoot, ".dev", "youtube-upload-pack");
+}
+
 const REPO_ROOT = resolve(import.meta.dirname, "../..");
+const OUT_UPLOAD_DIR = resolveUploadPackDir(REPO_ROOT);
 const CACHE_ROOT = join(REPO_ROOT, ".dev", "video-cache", "tutorials");
 const FRAMES_ROOT = join(CACHE_ROOT, "frames");
 const SEGS_ROOT = join(CACHE_ROOT, "segs");
@@ -181,6 +199,7 @@ async function main() {
 	);
 
 	mkdirSync(PUB_TUT_DIR, { recursive: true });
+	mkdirSync(OUT_UPLOAD_DIR, { recursive: true });
 	mkdirSync(SEGS_ROOT, { recursive: true });
 
 	const { server, port } = await startStaticServer();
@@ -207,7 +226,7 @@ async function main() {
 			const skipEncode = postersOnly || (onlySet && !onlySet.has(tut.id));
 			const fps = 30;
 			const totalFrames = Math.max(1, Math.round(tl.durationSec * fps));
-			const outMp4 = join(PUB_TUT_DIR, `${tut.id}.mp4`);
+			const outMp4 = join(OUT_UPLOAD_DIR, `${tut.id}.mp4`);
 			const posterWebp = join(PUB_TUT_DIR, `${tut.id}-poster.webp`);
 			const posterPng = join(SEGS_ROOT, `${tut.id}-poster.png`);
 
@@ -269,6 +288,11 @@ async function main() {
 					"85",
 					posterWebp,
 				]);
+				copyFileSync(posterWebp, join(OUT_UPLOAD_DIR, `${tut.id}-poster.webp`));
+				const srtPath = join(PUB_TUT_DIR, `${tut.id}.srt`);
+				if (existsSync(srtPath)) {
+					copyFileSync(srtPath, join(OUT_UPLOAD_DIR, `${tut.id}.srt`));
+				}
 			}
 
 			if (!skipEncode) {

@@ -64,6 +64,11 @@ export function WhyOpenDvSection(): React.JSX.Element {
 				<div className="primitive-grid">
 					{VAULT_PRIMITIVES.map((v) => (
 						<article key={v.id} className="card-subtle">
+							{v.roleBadge ? (
+								<div style={{ marginBlockEnd: "0.45rem" }}>
+									<span className="badge badge-gold">{v.roleBadge}</span>
+								</div>
+							) : null}
 							<h3>{v.title}</h3>
 							<p style={{ margin: "0 0 0.75rem", lineHeight: 1.62 }}>
 								{v.plainRole}

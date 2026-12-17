@@ -7,38 +7,48 @@
 	},
 	"intro": [
 		{
-			"id": "intro-problem",
-			"title": "Why Multi-Source Schemas & Updates Break",
-			"summary": "Why colliding cik columns, PDF rules, and UPDATE-in-place lose history.",
-			"narration": "When SEC holdings and security master files both use a column named cik, naive SQL merges different entities. Worse, UPDATE-in-place overwrites historical market values.",
-			"fallbackSec": 16,
+			"id": "intro-trap",
+			"title": "The Real Trap: Collisions, PII Leaks & Lost History",
+			"summary": "Unchecked AI SQL merges unrelated companies, exposes officer emails, and overwrites audited fund closes.",
+			"narration": "Ask AI to unify portfolio holdings, ESG policy PDFs, and fund closes—and unchecked SQL merges unrelated companies, leaks officer emails, and overwrites audited history.",
+			"fallbackSec": 11,
 			"urlPath": "/open-dv/#why",
 			"focusSelector": "#why"
 		},
 		{
-			"id": "intro-ontology",
-			"title": "Agree on Shared Meaning Before Writing SQL",
-			"summary": "Profile tables locally, quote policy PDFs, pause on holds, and lock Graph A.",
-			"narration": "Open-DV scans your tables and custody guides locally, pauses when an ID is ambiguous, and locks an approved business ontology before generating a single table.",
-			"fallbackSec": 17,
+			"id": "intro-split",
+			"title": "AI Speed Without AI Liability",
+			"summary": "Raw data stays masked locally; AI drafts blueprints only while deterministic compilers prove every rule.",
+			"narration": "Open-DV delivers AI speed without AI liability. Raw data stays masked locally, AI proposes structured blueprints only, and deterministic compilers prove every rule before SQL exists.",
+			"fallbackSec": 11,
+			"urlPath": "/open-dv/#risk-compare",
+			"focusSelector": "#risk-compare"
+		},
+		{
+			"id": "intro-hold",
+			"title": "Human Sign-Off on Ambiguous IDs & 100% Coverage",
+			"summary": "Pause once on conflicting ID columns, confirm business intent, and account for every source column.",
+			"narration": "When two feeds reuse an ID column with conflicting meanings, Open-DV pauses once for human sign-off, locks shared business intent, and accounts for every column.",
+			"fallbackSec": 12,
 			"urlPath": "/open-dv/?ontology=hold#how-it-works",
 			"focusSelector": "[data-stepper-root='ontology']"
 		},
 		{
-			"id": "intro-vault",
-			"title": "Synthesize 5-Zone Data Vault & Prove in DuckDB",
-			"summary": "Compile Z0-Z4 SQL/dbt deterministically and catch faults with symbolic + DuckDB proofs.",
-			"narration": "An AI planner drafts declarative JSON, while deterministic verifiers and an in-memory DuckDB sandbox prove key isolation, PII splitting, and 2x idempotency.",
-			"fallbackSec": 18,
+			"id": "intro-score-proof",
+			"title": "Model Graph, 13 Lock-In Checks, 6-Pillar Score & DuckDB",
+			"summary": "Map the Vault graph, isolate privacy tables, review 13 anti-lock-in checks across 6 pillars, and prove zero duplicates.",
+			"narration": "Next, Open-DV maps your Data Vault model graph, quarantines emails into privacy tables, scores thirteen anti-lock-in checks across six quality pillars, and proves zero duplicates twice in DuckDB.",
+			"fallbackSec": 17,
 			"urlPath": "/open-dv/?zones=proof&fault=v6b-pii-mixed#strategy",
 			"focusSelector": "[data-stepper-root='vault']"
 		},
 		{
-			"id": "intro-evolution",
-			"title": "Evolve Across Waves Without Breaking Views",
-			"summary": "Add ESG metrics, EU LEI Same-As Links, and bi-temporal NAV restatements additively.",
-			"narration": "As new waves bring ESG scores, European LEIs, or restated NAV prices, Open-DV appends companion Satellites and Same-As Links without altering Wave 1 tables.",
-			"fallbackSec": 17,
+			"id": "intro-ship-cta",
+			"title": "11 Targets, Zero-Rewrite Evolution & Local Install",
+			"summary": "Compile across 11 platforms and append European custodians or restated closes with zero rewrites.",
+			"narration": "Compile once across eleven platforms including Snowflake, Databricks, BigQuery, dbt, and Iceberg. When European custodians or restated prices arrive later, Open-DV appends with zero rewrites. Try it locally today.",
+			"fallbackSec": 14,
+			"tailSilenceSec": 1.5,
 			"urlPath": "/open-dv/?wave=w3#resilience",
 			"focusSelector": "[data-stepper-root='day2']"
 		}

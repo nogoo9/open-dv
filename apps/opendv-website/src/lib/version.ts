@@ -65,3 +65,31 @@ export function resolveCliSubcommandCount(opts?: {
 	}
 	return parsed.subcommands.length;
 }
+
+/**
+ * Resolve distinct top-level CLI entry count from `schemas/v2/cli-spec.json`.
+ */
+export function resolveCliEntryCount(opts?: {
+	readonly cliSpecPath?: string | undefined;
+}): number {
+	const cliSpecPath =
+		opts?.cliSpecPath ??
+		resolve(import.meta.dir, "../../../..", "schemas", "v2", "cli-spec.json");
+	const parsed = JSON.parse(readFileSync(cliSpecPath, "utf-8")) as {
+		readonly subcommands?:
+			| readonly { readonly path?: readonly string[] | undefined }[]
+			| undefined;
+	};
+	if (!Array.isArray(parsed.subcommands) || parsed.subcommands.length === 0) {
+		throw new Error(`Missing subcommands array in ${cliSpecPath}.`);
+	}
+	const entries = new Set(
+		parsed.subcommands
+			.map((cmd) => cmd.path?.[0])
+			.filter((name): name is string => Boolean(name)),
+	);
+	if (entries.size === 0) {
+		throw new Error(`Missing top-level CLI entries in ${cliSpecPath}.`);
+	}
+	return entries.size;
+}

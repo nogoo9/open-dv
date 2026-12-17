@@ -180,8 +180,15 @@ export const VAULT_DIAGRAM: DiagramSectionData = {
 			sampleRows: [sampleProof.duckdbProof],
 			formalSpec: {
 				summary:
-					"Runs L1 codemods, V1–V5, V6 DuckDB dynamic checks (DV-DYN-001..015), V6b anti-patterns, and V7/V8 critics.",
-				ruleCodes: ["L1", "V1–V6b", "DV-DYN-001..015", "V7/V8"],
+					"Runs L1 codemods, V1/V1b–V5, V6 DuckDB checks (DV-DYN-001..015), V6b anti-patterns, 13 CON-* Lock-In Constraints, 6-pillar Model Score + PatchSimulator, and M-MAD V7/V8 critics.",
+				ruleCodes: [
+					"L1",
+					"V1/V1b–V6b",
+					"DV-DYN-001..015",
+					"CON-*",
+					"6-Pillar Score",
+					"V7/V8",
+				],
 				whitepaperAnchor: "#3-3-loop-cegar-synthesis-verification-stack",
 			},
 		},

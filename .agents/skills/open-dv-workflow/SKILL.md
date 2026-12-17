@@ -27,7 +27,7 @@ description: >-
 
 - **`uv`**: Ensure `uv` is available on `PATH`. Execute every Python script and `opendv` CLI call via `uv run` (never bare `python` or `python3`).
 - **`KeyringSecretStore` / env**: Configure provider API keys or catalog credentials via `uv run opendv secrets set <NAME> --prompt` (secrets are never written to `project.sqlite` or `.opendv.zip`).
-- **`chrome-devtools`** *(plus built-in `browser` subagent)*: Use when verifying screens in `:8420` (`Project Hub`, `Setup`, `Concepts`, `Vault`, `Export`, `Run Explorer`, `Guide`, `Settings`).
+- **`chrome-devtools`** *(plus built-in `browser` subagent)*: Use when verifying screens in `:8420` (`Project Hub`, `Setup`, `Concepts`, `Vault`, `Export`, `Run Explorer`, `Guide`, `Settings`), and with Remote Chrome in [youtube-uploader](../youtube-uploader/SKILL.md) for YouTube Studio uploads.
 
 See [Web Workbench & Unified CLI Playbook](./references/ui_and_dual_cli_playbook.md), [Multi-Wave Evolution Continuation](./references/multi_wave_contract_continuation.md), and [Q&A Knowledge Index](./references/opendv_qa_knowledge_index.md).
 

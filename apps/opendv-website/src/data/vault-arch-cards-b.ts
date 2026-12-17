@@ -11,8 +11,8 @@ export const VAULT_COMPONENTS_B: readonly EngineComponentCard[] = [
 			"Think of ESLint for Data Vault: fast static rules inspect the JSON blueprint in milliseconds without booting a database.",
 		responsibilities: [
 			"Blocks bad warehouse designs: direct Hub-to-Hub joins (must use a Link), colliding ID keys, or UNRESOLVED columns.",
-			"Locks prior waves so Wave 2 can never break Wave 1 tables or drop existing columns.",
-			"Catches privacy and anti-pattern leaks—like an email column hiding inside a core financial Satellite.",
+			"Enforces forward ontology alignment (Gate V1b DV-STR-018..023) and evaluates 13 CON-* Lock-In Constraints against EVO-01..08.",
+			"Locks prior waves so Wave 2 can never break Wave 1 tables or drop existing columns, and isolates PII inside sat_*_pii.",
 		],
 		guardrail:
 			"Guardrail: Never runs SQL on live data; core structural errors cannot be skipped or waived.",
@@ -35,11 +35,11 @@ export const VAULT_COMPONENTS_B: readonly EngineComponentCard[] = [
 		problemPath:
 			"If any rule fails, triggers Auto-Retry. If budget runs out, blocks SQL export and displays diagnostics in Run Log.",
 		techNote:
-			"Under the hood: V1 (DV-COL-001), V2–V5 (Alg A.9b, EVO-01..08 locks), V6b (17 anti-patterns incl. DV-AP-009).",
+			"Under the hood: V1/V1b (DV-COL-001, DV-STR-018..023), V2–V5 (Alg A.9b, EVO-01..08 locks), V6b (17 anti-patterns), 13 CON-* Lock-In rules (Layer 2).",
 		formalSpec: {
 			summary:
-				"17 anti-pattern checks (DV-AP-001..017) plus structural & evolutionary locks.",
-			ruleCodes: ["V1–V5", "V6b", "DV-AP-009"],
+				"Forward V1b ontology alignment, 17 anti-pattern checks (DV-AP-001..017), 13 CON-* Lock-In rules, & evolutionary locks.",
+			ruleCodes: ["V1/V1b–V5", "V6b", "CON-*", "DV-AP-009"],
 			whitepaperAnchor: "#3-3-loop-cegar-synthesis-verification-stack",
 		},
 	},
@@ -55,7 +55,7 @@ export const VAULT_COMPONENTS_B: readonly EngineComponentCard[] = [
 		responsibilities: [
 			"Compiles temporary SQL, loads 3–4 masked sample rows in an isolated :memory: DuckDB, and verifies zero syntax errors.",
 			"Runs the exact same load a SECOND time to prove idempotency (re-running inserts 0 duplicate rows).",
-			"Optionally runs AI design critics to tighten Business Vault bridges and multi-wave compatibility.",
+			"Computes the 6-pillar Model Quality Score with Bucket-A PatchSimulator and runs M-MAD V7/V8 Horizon critics.",
 		],
 		guardrail:
 			"Guardrail: Runs strictly inside an ephemeral :memory: DuckDB sandbox—never touches production databases or unmasked PII.",
@@ -79,11 +79,16 @@ export const VAULT_COMPONENTS_B: readonly EngineComponentCard[] = [
 		problemPath:
 			"If Run 2 creates duplicate rows or a SQL runtime error occurs, blocks certification and sends the DuckDB error to Retry.",
 		techNote:
-			"Under the hood: V6 :memory: DuckDB prover (DV-DYN-001..015), SQLGlot AST guard, V7/V8 Horizon critics.",
+			"Under the hood: V6 :memory: DuckDB prover (DV-DYN-001..015), 6-Pillar Model Score + PatchSimulator, SQLGlot AST guard, M-MAD V7/V8 critics.",
 		formalSpec: {
 			summary:
-				"Dynamic DuckDB proof closes the gap between static graph validity and executable SQL semantics.",
-			ruleCodes: ["V6", "DV-DYN-001..015", "CertifiedVaultIR"],
+				"Dynamic DuckDB proof, 6-pillar quality scoring, and M-MAD critics close the gap between static validity and runtime semantics.",
+			ruleCodes: [
+				"V6",
+				"DV-DYN-001..015",
+				"6-Pillar Score",
+				"CertifiedVaultIR",
+			],
 			whitepaperAnchor: "#5-10k-table-scale-memory-sample-row-proof-11-targets",
 		},
 	},

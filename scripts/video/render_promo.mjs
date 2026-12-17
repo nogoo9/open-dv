@@ -27,12 +27,6 @@ const MIME = {
 	".png": "image/png",
 };
 
-const LIVE_CLIP_SPEC = {
-	"intro-ontology": { dir: "live-ontology", startFrac: 0.34, endFrac: 1.0, winStart: 7.0, winEnd: 11.15 },
-	"intro-vault": { dir: "live-vault", startFrac: 0.81, endFrac: 1.0, winStart: 7.6, winEnd: 11.99 },
-	"intro-evolution": { dir: "live-export", startFrac: 0.65, endFrac: 1.0, winStart: 6.2, winEnd: 10.4 },
-};
-
 function startStaticServer(fontsDir, liveDir) {
 	const stageHtml = readFileSync(join(import.meta.dirname, "promo_stage.html"));
 	const server = createServer((req, res) => {
@@ -67,18 +61,6 @@ function startStaticServer(fontsDir, liveDir) {
 			resolveStart({ server, port: addr.port });
 		});
 	});
-}
-
-function loadLiveSlice(liveDir, spec) {
-	if (!spec) return [];
-	const dir = join(liveDir, spec.dir);
-	if (!existsSync(dir)) return [];
-	const files = readdirSync(dir)
-		.filter((f) => f.endsWith(".jpg"))
-		.sort();
-	const sIdx = Math.floor(files.length * spec.startFrac);
-	const eIdx = Math.max(sIdx + 1, Math.floor(files.length * spec.endFrac));
-	return files.slice(sIdx, eIdx).map((f) => `/live-frames/${spec.dir}/${f}`);
 }
 
 function encodeSegmentFromStdin(wavPath, durationSec, outMp4, crf) {
@@ -165,27 +147,37 @@ async function main() {
 		await page.goto(origin, { waitUntil: "networkidle" });
 		await page.evaluate(() => document.fonts.ready);
 
-		if (job.posterWebp) {
+		if (job.posterWebp || job.thumbnailPng) {
 			const posterPng = join(job.segDir, "poster.png");
 			await page.evaluate(() => window.renderPoster());
 			await page.screenshot({ path: posterPng });
-			await runFfmpegSync([
-				"-y",
-				"-i",
-				posterPng,
-				"-vf",
-				"scale=1280:720:flags=lanczos",
-				"-quality",
-				"85",
-				job.posterWebp,
-			]);
+			if (job.posterWebp) {
+				await runFfmpegSync([
+					"-y",
+					"-i",
+					posterPng,
+					"-vf",
+					"scale=1280:720:flags=lanczos",
+					"-quality",
+					"85",
+					job.posterWebp,
+				]);
+			}
+			if (job.thumbnailPng) {
+				await runFfmpegSync([
+					"-y",
+					"-i",
+					posterPng,
+					"-vf",
+					"scale=1280:720:flags=lanczos",
+					job.thumbnailPng,
+				]);
+			}
 		}
 
 		for (const crf of [24, 28]) {
 			const segPaths = [];
 			for (const seg of job.segments) {
-				const spec = LIVE_CLIP_SPEC[seg.id];
-				const liveSlice = loadLiveSlice(job.liveDir, spec);
 				const fps = 30;
 				const totalFrames = Math.max(1, Math.round(seg.durationSec * fps));
 				const segMp4 = join(job.segDir, `${seg.id}.mp4`);
@@ -201,24 +193,22 @@ async function main() {
 
 				for (let f = 0; f < totalFrames; f++) {
 					const tSec = f / fps;
-					let liveUrl = "";
-					if (spec && liveSlice.length && tSec >= spec.winStart && tSec < spec.winEnd) {
-						const frac = (tSec - spec.winStart) / Math.max(0.01, spec.winEnd - spec.winStart);
-						const idx = Math.min(liveSlice.length - 1, Math.floor(frac * liveSlice.length));
-						liveUrl = liveSlice[idx];
-					}
 					await page.evaluate(
-						async ([sid, t, dur, lUrl]) => {
-							window.renderFrame(sid, t, dur, lUrl);
-							const img = document.querySelector("img.win-img");
-							if (img && lUrl && !img.complete) {
-								await new Promise((r) => {
-									img.onload = r;
-									img.onerror = r;
-								});
-							}
+						async ([sid, t, dur]) => {
+							window.renderFrame(sid, t, dur);
+							const imgs = [...document.querySelectorAll("#app img")];
+							await Promise.all(
+								imgs.map((img) =>
+									img.complete
+										? Promise.resolve()
+										: new Promise((r) => {
+												img.onload = r;
+												img.onerror = r;
+											}),
+								),
+							);
 						},
-						[seg.id, tSec, seg.durationSec, liveUrl],
+						[seg.id, tSec, seg.durationSec],
 					);
 					const { data } = await cdp.send("Page.captureScreenshot", {
 						format: "jpeg",
@@ -241,6 +231,7 @@ async function main() {
 				`${segPaths.map((p) => `file '${p.replaceAll("\\", "/")}'`).join("\n")}\n`,
 				"utf-8",
 			);
+			const voiceOnlyMp4 = join(job.segDir, `voice-only-crf${crf}.mp4`);
 			await runFfmpegSync([
 				"-y",
 				"-f",
@@ -251,6 +242,41 @@ async function main() {
 				listPath,
 				"-c",
 				"copy",
+				voiceOnlyMp4,
+			]);
+
+			const totalDur = job.segments.reduce((s, x) => s + x.durationSec, 0);
+			const tickTimesSec = [3.6, 7.4];
+			let acc = 0;
+			for (const seg of job.segments) {
+				if (acc > 0.5) tickTimesSec.push(acc);
+				acc += seg.durationSec;
+			}
+			const tickInputs = tickTimesSec.map((ts, idx) => {
+				const ms = Math.round(ts * 1000);
+				const freq = idx < 2 ? 640 : 880;
+				return `sine=f=${freq}:d=0.045,afade=t=out:st=0.008:d=0.037,adelay=${ms}:all=1[tk${idx}]`;
+			});
+			const tickMix = `${tickTimesSec.map((_, i) => `[tk${i}]`).join("")}amix=inputs=${tickTimesSec.length}:normalize=0,volume=0.08[ticks]`;
+			const padFilter = `sine=f=110:d=${totalDur.toFixed(2)}[s1];sine=f=164.81:d=${totalDur.toFixed(2)}[s2];sine=f=220:d=${totalDur.toFixed(2)}[s3];[s1][s2][s3]amix=inputs=3:normalize=0,lowpass=f=540,tremolo=f=0.22:d=0.18,afade=t=in:st=0:d=1.5,afade=t=out:st=${Math.max(1, totalDur - 2.5).toFixed(2)}:d=2.5,volume=0.035[pad]`;
+			const filterGraph = `${padFilter};${tickInputs.join(";")};${tickMix};[0:a][pad][ticks]amix=inputs=3:duration=first:normalize=0,alimiter=limit=0.92[aout]`;
+
+			await runFfmpegSync([
+				"-y",
+				"-i",
+				voiceOnlyMp4,
+				"-filter_complex",
+				filterGraph,
+				"-map",
+				"0:v",
+				"-map",
+				"[aout]",
+				"-c:v",
+				"copy",
+				"-c:a",
+				"aac",
+				"-b:a",
+				"128k",
 				"-movflags",
 				"+faststart",
 				job.outMp4,

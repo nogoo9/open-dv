@@ -1,4 +1,5 @@
 import {
+	resolveCliEntryCount,
 	resolveCliSubcommandCount,
 	resolveOpenDvVersion,
 	type VersionLookupOptions,
@@ -34,6 +35,7 @@ export const getSiteVersion = (opts?: VersionLookupOptions): string =>
 	resolveOpenDvVersion(opts);
 
 const CLI_SUBCOMMAND_COUNT = resolveCliSubcommandCount();
+const CLI_ENTRY_COUNT = resolveCliEntryCount();
 
 export const SITE_META: SiteMeta = {
 	name: "open-dv",
@@ -92,7 +94,7 @@ export const DOC_REFS: readonly DocRef[] = [
 		id: "docs/16",
 		label: "Unified CLI & MCP Reference",
 		path: "16-cli-reference.md",
-		topic: `Unified Typer opendv CLI (${CLI_SUBCOMMAND_COUNT} subcommands across 14 entries) & stdio MCP (schemas/v2/cli-spec.json)`,
+		topic: `Unified Typer opendv CLI (${CLI_SUBCOMMAND_COUNT} subcommands across ${CLI_ENTRY_COUNT} entries) & stdio MCP (schemas/v2/cli-spec.json)`,
 	},
 ];
 
@@ -106,24 +108,24 @@ export const PRIMARY_NAV_LINKS: readonly NavLinkSpec[] = [
 export const WHATS_NEW_CARDS: readonly WhatsNewCard[] = [
 	{
 		id: "whats-new-v2-3-0",
-		badge: "v2.3.0 Release",
+		badge: "v2.3.0 · Governance & Scoring",
 		title: "What's New in v2.3.0",
 		summary:
-			"Lock-In Constraints (CON-* & EVO-01..08), 6-Pillar Model Quality Score with PatchSimulator, Horizon V8 & Pre-Seal Brief, and L1 esat_sal_* crosswalk defaults.",
+			"13 Lock-In Checks & 8 Evolution Guarantees, 6-Pillar Model Quality Score with PatchSimulator, Horizon V8 & Pre-Seal Brief, and automatic Same-As Link history.",
 		href: "/blog/v2-3-0-release/",
 		ctaLabel: "Read Changelog →",
 	},
 	{
 		id: "current-architecture",
-		badge: "Architecture",
+		badge: "Architects · 5-Layer Core",
 		title: "Current System Architecture",
-		summary: `5-layer Python core, 4-stage Workbench mapping, ${CLI_SUBCOMMAND_COUNT} CLI subcommands across 14 entries, and Data Vault 2.0 invariants.`,
+		summary: `5-layer Python core, 4-stage Workbench mapping, ${CLI_SUBCOMMAND_COUNT} CLI subcommands across ${CLI_ENTRY_COUNT} entries, and Data Vault 2.0 invariants.`,
 		href: "/blog/architecture/",
 		ctaLabel: "Explore Architecture & Guide →",
 	},
 	{
 		id: "agentic-dv2-series",
-		badge: "3-Part Series",
+		badge: "Engineers · 3-Part Walkthrough",
 		title: "Agentic DV 2.0 Modeling (3-Part Series)",
 		summary:
 			"Trace one 5-table dataset from profiling and human holds through deterministic codemods, DuckDB proofs, and Wave-2 evolution.",
@@ -170,23 +172,23 @@ export const WHY_FAILURE_MODES: readonly FailureModeCard[] = [
 export const AGENTIC_PILLARS: readonly LifecyclePillar[] = [
 	{
 		id: "pillar-ontology",
-		title: "1. Reconcile Concepts Before SQL",
+		title: "1. Agree on Meaning Before SQL",
 		summary:
-			"Profile tables and PDFs locally, pause at Clarification Holds on ambiguous IDs, and enforce 100% column accountability.",
+			"Profile tables & PDFs locally across 5 industry packs and 6 DomainPacks, pause on colliding keys, and enforce 100% column accountability.",
 		href: "#how-it-works",
 	},
 	{
 		id: "pillar-proof",
-		title: "2. AI Plans JSON; Firewall Proves SQL",
+		title: "2. AI Plans Blueprints; Math Proves SQL",
 		summary:
-			"Agents emit declarative Data Vault IR while symbolic checks and :memory: DuckDB prove every row and invariant.",
+			"Agents draft declarative Data Vault Blueprints while symbolic gates, 6-Pillar Model Scoring, 13 Lock-In Rules, and :memory: DuckDB prove every invariant.",
 		href: "#strategy",
 	},
 	{
 		id: "pillar-waves",
 		title: "3. Seal Waves & Evolve Additively",
 		summary:
-			"Freeze certified Wave 1 keys and onboard new feeds and restatements additively without ALTER IN-PLACE rewrites.",
+			"Freeze certified Wave 1 keys behind WAVE LOCK and onboard new feeds and restatements additively with zero ALTER rewrites.",
 		href: "#resilience",
 	},
 ];
@@ -194,13 +196,15 @@ export const AGENTIC_PILLARS: readonly LifecyclePillar[] = [
 export const VAULT_PRIMITIVES: readonly VaultPrimitiveCard[] = [
 	{
 		id: "hub",
+		roleBadge: "Identity",
 		title: "Hub · Unique Business Keys",
 		plainRole:
-			"Stores distinct canonical keys (filer CIK, issuer CUSIP) plus BKCC scope—zero mutable attributes.",
+			"Stores distinct canonical keys (filer CIK, issuer CUSIP) plus Business Key Collision Code (BKCC) scope—zero mutable attributes.",
 		sqlPattern: "hub_filer(hub_filer_hk, filer_cik, bkcc, load_dts)",
 	},
 	{
 		id: "link",
+		roleBadge: "Relationships",
 		title: "Link / Same-As · Relationships",
 		plainRole:
 			"Connects Hubs via hash keys (lnk_holding) or bridges new ID regimes (sal_issuer_lei) safely.",
@@ -208,6 +212,7 @@ export const VAULT_PRIMITIVES: readonly VaultPrimitiveCard[] = [
 	},
 	{
 		id: "sat",
+		roleBadge: "Append-Only History",
 		title: "Satellite / EXT · Append-Only History",
 		plainRole:
 			"Records every share, NAV, or ESG snapshot by timestamp + change hash; EXT adds new epoch columns.",
@@ -216,6 +221,7 @@ export const VAULT_PRIMITIVES: readonly VaultPrimitiveCard[] = [
 	},
 	{
 		id: "pii",
+		roleBadge: "Isolated Privacy",
 		title: "PII Satellite · Isolated Privacy Zone",
 		plainRole:
 			"Moves emails and contact attributes out of analytical Satellites into strict privacy-isolated tables.",
