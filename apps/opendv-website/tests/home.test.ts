@@ -1,11 +1,15 @@
 import { describe, expect, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { QUICKSTART_MODES, WHATS_NEW_CARDS } from "../src/data/site-data";
+import {
+	QUICKSTART_MODES,
+	SITE_ROUTES,
+	WHATS_NEW_CARDS,
+} from "../src/data/site-data";
 import { withBase } from "../src/lib/base-path";
 import { loadPublishedBlogPosts } from "../src/lib/blog-loader";
 import { rewriteRepoDocHref } from "../src/lib/repo-doc-helpers";
-import { resolveOpenDvVersion } from "../src/lib/version";
+import { resolveCliEntryCount, resolveOpenDvVersion } from "../src/lib/version";
 import { HomePage } from "../src/pages/HomePage";
 
 describe("Open-DV HomePage splash architecture", () => {
@@ -27,6 +31,22 @@ describe("Open-DV HomePage splash architecture", () => {
 
 		expect(prefixedHtml).toContain('id="whats-new"');
 		expect(prefixedHtml).toContain("Core 4-Stage Workflow Overview");
+		expect(prefixedHtml).toContain(
+			`href="${withBase(SITE_ROUTES.whitepaper, "/open-dv")}"`,
+		);
+		expect(prefixedHtml).toContain("0% Unverified LLM SQL");
+		expect(prefixedHtml).toContain("6-Pillar Score");
+		expect(resolveCliEntryCount()).toBeGreaterThanOrEqual(16);
+		expect(prefixedHtml).toContain(`${resolveCliEntryCount()} entries`);
+		expect(prefixedHtml).not.toContain("14 entries");
+		for (const badge of [
+			"Identity",
+			"Relationships",
+			"Append-Only History",
+			"Isolated Privacy",
+		]) {
+			expect(prefixedHtml).toContain(badge);
+		}
 
 		for (const card of WHATS_NEW_CARDS) {
 			expect(prefixedHtml).toContain(card.title.replaceAll("'", "&#x27;"));
@@ -61,6 +81,12 @@ describe("Open-DV HomePage splash architecture", () => {
 		expect(html).toContain(
 			"uv run opendv skills export --skill data-vault-2-modeling --target agents",
 		);
+		expect(html).toContain(
+			"uv run opendv skills export --skill opendv-scoring --target claude",
+		);
+		expect(html).toContain(
+			"uv run opendv --json constraints analyze --project am_demo",
+		);
 	});
 
 	test("compiles v2.3.0 release post and living architecture Resource and links them from #whats-new", () => {
@@ -81,6 +107,27 @@ describe("Open-DV HomePage splash architecture", () => {
 		).toBe(resolveOpenDvVersion());
 		expect(arch?.entry.category).toBe("Resources");
 		expect(arch?.ast.hasMermaid).toBe(true);
+	});
+
+	test("renders interactive RiskCompare, ScoreSimulator, and collapsible DiagramShell internals", () => {
+		const html = renderToStaticMarkup(
+			createElement(HomePage, {
+				basePath: "/open-dv",
+				siteOrigin: "https://nogoo9.github.io",
+			}),
+		);
+
+		expect(html).toContain('id="risk-compare"');
+		for (const id of ["collision", "update", "pii"] as const) {
+			expect(html).toContain(`id="risk-tab-${id}"`);
+			expect(html).toContain(`id="risk-panel-${id}"`);
+		}
+		expect(html).toContain('id="score-simulator"');
+		expect(html).toContain('id="score-tab-before"');
+		expect(html).toContain('id="score-tab-after"');
+		expect(html).toContain("BLOCKER_CAP = 74.0");
+		expect(html).toContain("CON-LNK-004");
+		expect(html).toContain('class="code-disclosure"');
 	});
 
 	test("rewriteRepoDocHref rejects dangerous URL schemes including vbscript:", () => {

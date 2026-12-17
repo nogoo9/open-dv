@@ -75,19 +75,12 @@ function StepDetailCard({
 					</p>
 				</div>
 			</details>
-		</div>
-	);
-
-	return (
-		<div
-			className="gate-readout dia-panel-fade"
-			data-step-detail={step.id}
-			hidden={!isFirst}
-		>
 			{inlineTerminal && step.codeSnippet ? (
-				<div className="dia-split-2" style={{ marginTop: 0 }}>
-					{left}
-					<div className="dia-terminal">
+				<details className="code-disclosure">
+					<summary>
+						Inspect JSON / SQL Internals · {step.codeTitle ?? step.title}
+					</summary>
+					<div className="dia-terminal" style={{ marginBlockStart: "0.6rem" }}>
 						<div className="dia-terminal-head">
 							<span
 								className="mono-code"
@@ -101,10 +94,18 @@ function StepDetailCard({
 						</div>
 						<pre>{step.codeSnippet}</pre>
 					</div>
-				</div>
-			) : (
-				left
-			)}
+				</details>
+			) : null}
+		</div>
+	);
+
+	return (
+		<div
+			className="gate-readout dia-panel-fade"
+			data-step-detail={step.id}
+			hidden={!isFirst}
+		>
+			{left}
 		</div>
 	);
 }

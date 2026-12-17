@@ -1,17 +1,21 @@
 WEBVTT
 
 1
-00:00:00.000 --> 00:00:13.000
-When SEC holdings and security master files both use a column named cik, naive SQL merges different entities. Worse, UPDATE-in-place overwrites historical market values.
+00:00:00.000 --> 00:00:14.000
+Ask AI to unify portfolio holdings, ESG policy PDFs, and fund closes—and unchecked SQL merges unrelated companies, leaks officer emails, and overwrites audited history.
 
 2
-00:00:13.000 --> 00:00:24.000
-Open-DV scans your tables and custody guides locally, pauses when an ID is ambiguous, and locks an approved business ontology before generating a single table.
+00:00:14.000 --> 00:00:28.000
+Open-DV delivers AI speed without AI liability. Raw data stays masked locally, AI proposes structured blueprints only, and deterministic compilers prove every rule before SQL exists.
 
 3
-00:00:24.000 --> 00:00:36.000
-An AI planner drafts declarative JSON, while deterministic verifiers and an in-memory DuckDB sandbox prove key isolation, PII splitting, and 2x idempotency.
+00:00:28.000 --> 00:00:40.000
+When two feeds reuse an ID column with conflicting meanings, Open-DV pauses once for human sign-off, locks shared business intent, and accounts for every column.
 
 4
-00:00:36.000 --> 00:00:49.000
-As new waves bring ESG scores, European LEIs, or restated NAV prices, Open-DV appends companion Satellites and Same-As Links without altering Wave 1 tables.
+00:00:40.000 --> 00:00:54.000
+Next, Open-DV maps your Data Vault model graph, quarantines emails into privacy tables, scores thirteen anti-lock-in checks across six quality pillars, and proves zero duplicates twice in DuckDB.
+
+5
+00:00:54.000 --> 00:01:11.000
+Compile once across eleven platforms including Snowflake, Databricks, BigQuery, dbt, and Iceberg. When European custodians or restated prices arrive later, Open-DV appends with zero rewrites. Try it locally today.

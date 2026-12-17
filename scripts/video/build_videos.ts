@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { buildSite } from "../../apps/opendv-website/src/build";
 import {
@@ -20,11 +20,24 @@ interface ManifestSchema {
 	readonly walkthrough: readonly VideoSceneSpec[];
 }
 
+function resolveUploadPackDir(repoRoot: string): string {
+	const override = process.env.OPENDV_YOUTUBE_UPLOAD_PACK_DIR?.trim();
+	if (override) return resolve(override);
+	const gitCommon = Bun.spawnSync(["git", "-C", repoRoot, "rev-parse", "--git-common-dir"]);
+	if (gitCommon.exitCode === 0) {
+		const raw = gitCommon.stdout.toString("utf-8").trim();
+		if (raw) {
+			return join(resolve(repoRoot, raw, ".."), ".dev", "youtube-upload-pack");
+		}
+	}
+	return join(repoRoot, ".dev", "youtube-upload-pack");
+}
+
 const REPO_ROOT = resolve(import.meta.dir, "../..");
 const SITE_ROOT = join(REPO_ROOT, "apps", "opendv-website");
 const CACHE_ROOT = join(REPO_ROOT, ".dev", "video-cache");
-const OUT_DEV_DIR = join(REPO_ROOT, ".dev", "video-out");
-const INTRO_MAX_BYTES = 6 * 1024 * 1024;
+const OUT_DEV_DIR = resolveUploadPackDir(REPO_ROOT);
+const INTRO_MAX_BYTES = 10 * 1024 * 1024;
 
 function parseArgs(argv: readonly string[]): {
 	target: "intro" | "walkthrough" | "all";
@@ -83,9 +96,10 @@ async function runTarget(
 	);
 
 	const pubVideoDir = join(SITE_ROOT, "public", "video");
+	mkdirSync(OUT_DEV_DIR, { recursive: true });
 	const outMp4 =
 		name === "intro"
-			? join(pubVideoDir, "opendv-intro-1080p30.mp4")
+			? join(OUT_DEV_DIR, "opendv-intro-1080p30.mp4")
 			: join(OUT_DEV_DIR, "opendv-walkthrough-1080p30.mp4");
 
 	if (name === "intro") {
@@ -108,6 +122,7 @@ async function runTarget(
 				segDir,
 				outMp4,
 				posterWebp: join(pubVideoDir, "opendv-intro-poster.webp"),
+				thumbnailPng: join(pubVideoDir, "youtube-thumbnail-1280x720.png"),
 				maxBytes: INTRO_MAX_BYTES,
 				segments: scenes.map((s, idx) => ({
 					id: s.id,
@@ -146,6 +161,21 @@ async function runTarget(
 			? join(pubVideoDir, "youtube-chapters.txt")
 			: undefined,
 	);
+	copyFileSync(
+		join(pubVideoDir, `opendv-${name}-en.srt`),
+		join(OUT_DEV_DIR, `opendv-${name}-en.srt`),
+	);
+	if (name === "intro") {
+		const thumbPath = join(pubVideoDir, "youtube-thumbnail-1280x720.png");
+		if (existsSync(thumbPath)) {
+			copyFileSync(thumbPath, join(OUT_DEV_DIR, "youtube-thumbnail-1280x720.png"));
+		}
+	} else {
+		const chaptersPath = join(pubVideoDir, "youtube-chapters.txt");
+		if (existsSync(chaptersPath)) {
+			copyFileSync(chaptersPath, join(OUT_DEV_DIR, "youtube-chapters.txt"));
+		}
+	}
 	updateChaptersManifest(
 		join(SITE_ROOT, "src", "data", "video-chapters.json"),
 		name,

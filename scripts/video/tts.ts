@@ -15,6 +15,7 @@ export interface VideoSceneSpec {
 	readonly summary: string;
 	readonly narration: string;
 	readonly fallbackSec: number;
+	readonly tailSilenceSec?: number | undefined;
 	readonly urlPath?: string | undefined;
 	readonly focusSelector?: string | undefined;
 	readonly workbenchRoute?: string | undefined;
@@ -62,6 +63,8 @@ export function synthesizeSceneAudio(
 	options: { readonly silentFallback: boolean },
 ): AudioClipResult {
 	mkdirSync(cacheDir, { recursive: true });
+	const tailPad =
+		scene.tailSilenceSec && scene.tailSilenceSec > 0 ? scene.tailSilenceSec : 0;
 	const digest = createHash("sha256")
 		.update(
 			JSON.stringify({
@@ -70,6 +73,7 @@ export function synthesizeSceneAudio(
 				speakingRate: narrator.speakingRate,
 				targetLufs: narrator.targetLufs,
 				narration: scene.narration,
+				tailSilenceSec: tailPad,
 				silentFallback: options.silentFallback,
 				fallbackSec: options.silentFallback ? scene.fallbackSec : null,
 			}),
@@ -89,7 +93,7 @@ export function synthesizeSceneAudio(
 				"-i",
 				"anullsrc=r=24000:cl=mono",
 				"-t",
-				String(scene.fallbackSec),
+				String(scene.fallbackSec + tailPad),
 				"-acodec",
 				"pcm_s16le",
 				normWav,
@@ -105,12 +109,16 @@ export function synthesizeSceneAudio(
 				"--out",
 				rawWav,
 			]);
+			const af =
+				tailPad > 0
+					? `loudnorm=I=${narrator.targetLufs}:TP=-1.5:LRA=11,apad=pad_dur=${tailPad}`
+					: `loudnorm=I=${narrator.targetLufs}:TP=-1.5:LRA=11`;
 			runBin("ffmpeg", [
 				"-y",
 				"-i",
 				rawWav,
 				"-af",
-				`loudnorm=I=${narrator.targetLufs}:TP=-1.5:LRA=11`,
+				af,
 				"-ar",
 				"24000",
 				"-ac",

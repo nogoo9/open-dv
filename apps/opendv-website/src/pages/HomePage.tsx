@@ -5,6 +5,8 @@ import { Day2DiagramSection } from "../sections/Day2DiagramSection";
 import { HeroSection } from "../sections/HeroSection";
 import { OntologyDiagramSection } from "../sections/OntologyDiagramSection";
 import { QuickStartSection } from "../sections/QuickStartSection";
+import { RiskCompareSection } from "../sections/RiskCompareSection";
+import { ScoreSimulatorSection } from "../sections/ScoreSimulatorSection";
 import { TargetsSection } from "../sections/TargetsSection";
 import { VaultDiagramSection } from "../sections/VaultDiagramSection";
 import { WhatsNewSection } from "../sections/WhatsNewSection";
@@ -31,10 +33,12 @@ export function HomePage({
 			<HeroSection {...(basePath !== undefined ? { basePath } : {})} />
 			<WhatsNewSection {...(basePath !== undefined ? { basePath } : {})} />
 			<WhyOpenDvSection />
+			<RiskCompareSection />
 			<OntologyDiagramSection
 				{...(basePath !== undefined ? { basePath } : {})}
 			/>
 			<VaultDiagramSection {...(basePath !== undefined ? { basePath } : {})} />
+			<ScoreSimulatorSection />
 			<Day2DiagramSection {...(basePath !== undefined ? { basePath } : {})} />
 			<TargetsSection />
 			<QuickStartSection />

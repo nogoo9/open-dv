@@ -101,12 +101,21 @@ test.describe("Open-DV website E2E", () => {
 			vault.locator('[data-fault-panel="v6b-pii-mixed"]'),
 		).toBeVisible();
 
-		// Formal spec disclosure links to /blog/technical-whitepaper/
+		// Formal spec & collapsible technical internals link cleanly
 		const disc = vault.locator("details.spec-disclosure").first();
 		await disc.locator("summary").click();
 		await expect(
 			disc.locator('a[href*="/open-dv/blog/technical-whitepaper/#"]'),
 		).toBeVisible();
+		const codeDisc = vault.locator("details.code-disclosure").first();
+		await codeDisc.locator("summary").click();
+		await expect(codeDisc.locator("pre")).toBeVisible();
+
+		// Interactive Risk Comparison & 6-Pillar Score Simulator tabs
+		await page.locator("#risk-tab-pii").click();
+		await expect(page.locator("#risk-panel-pii")).toBeVisible();
+		await page.locator("#score-tab-after").click();
+		await expect(page.locator("#score-panel-after")).toBeVisible();
 
 		// SVG Lightbox preserves prefixed marker IDs
 		await vault.locator('[data-lightbox-open="vault"]').click();

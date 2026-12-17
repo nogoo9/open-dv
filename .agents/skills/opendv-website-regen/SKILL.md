@@ -47,7 +47,7 @@ Stop after Phase 2, share your concise delta findings, and confirm these decisio
 2. **Narrative & Emphasis:** Which newly discovered features, architectural diagrams, or case-study snippets should be highlighted?
 3. **Media & Branding Policy:**
    - Keep existing videos as-is (default unless a major UI/workflow release requires re-recording).
-   - Recapture static Workbench screenshots (`apps/opendv-website/public/screenshots/`) vs re-record narrated/subtitled tutorials (`scripts/video/`).
+   - Recapture static Workbench screenshots (`apps/opendv-website/public/screenshots/`) vs re-record narrated/subtitled tutorials (`scripts/video/`), keeping rendered `.mp4` binaries (and upload companions) in gitignored `open-dv/.dev/youtube-upload-pack/` (shared across main repo and worktrees via `git rev-parse --git-common-dir`) and uploading via the [youtube-uploader](../youtube-uploader/SKILL.md) skill (Remote Chrome `chrome-devtools-mcp` + YouTube Studio).
    - Any brand mark, favicon, or team/collective updates.
 4. **Hosting Target:** Root custom domain (`OPENDV_SITE_BASE_PATH=/`, e.g., `opendv.nogoo9.xyz`) vs subpath preview (`OPENDV_SITE_BASE_PATH=/open-dv`).
 
@@ -66,7 +66,7 @@ Apply approved updates while enforcing every project constraint:
   - Keep bundled client hydration (`dist/assets/hydrate.js`) under **`15,360` bytes**.
 - **Zero Passive External Requests (`e2e/website.pw.ts`):**
   - Localize all images, portraits, logos/SVGs, fonts, and CSS/JS under `apps/opendv-website/public/` or inline SVG. Passive page loads must trigger zero external HTTP requests.
-  - Keep zero self-hosted MP4/WebM videos inside `public/video/` (keep `.vtt`/`.srt` tracks and `.webp` posters local; embed video via privacy-enhanced `youtube-nocookie.com` facades resolved from `src/lib/youtube.ts`).
+  - Keep zero self-hosted MP4/WebM videos inside `public/video/` (keep `.mp4` renders in gitignored `open-dv/.dev/youtube-upload-pack/`, keep `.vtt`/`.srt` tracks and `.webp` posters local in `public/video/` while mirroring upload copies to `youtube-upload-pack/`, upload videos via Remote Chrome + YouTube Studio per [youtube-uploader](../youtube-uploader/SKILL.md), and embed via privacy-enhanced `youtube-nocookie.com` facades resolved from `src/lib/youtube.ts` / `src/data/youtube-ids.json`).
 - **No Version Bump for Website-Only Updates:** Regenerating `apps/opendv-website/` or publishing non-release blog posts deploys via [`.github/workflows/pages.yml`](../../../.github/workflows/pages.yml) and does **not** require bumping `pyproject.toml`, `web/package.json`, or `README.md:1`, adding a [`CHANGELOG.md`](../../../CHANGELOG.md) release entry, or creating a git tag (see [`.agents/rules/release-version-and-tagging.md`](../../../.agents/rules/release-version-and-tagging.md)).
 - **Sync Repository Entrypoints:**
   - Keep `README.md` aligned with the website headline capabilities, screenshots, links, and skill catalog.

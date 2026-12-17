@@ -65,7 +65,7 @@ export const BLOG_POSTS: readonly BlogPostEntry[] = [
 		slug: "technical-whitepaper",
 		title: "Open-DV V2 Technical Whitepaper",
 		summary:
-			"Authoritative specification of Three-Graph Separation, 5-Layer Downward DAG, KeyTierEnum & BKCC, 3-Loop CEGAR V1–V8 Verification, Day-2 Evolution, and 11 Storage Targets.",
+			"Executive & architectural specification of Three-Graph Separation, 5-Layer DAG, BKCC key scoping, 3-Loop CEGAR proving, 13 Lock-In Constraints, 6-Pillar Quality Scoring, Day-2 evolution, and 11 compilation targets.",
 		publishedAt: "2026-12-06",
 		author: "Eterna2",
 		category: "Whitepaper",

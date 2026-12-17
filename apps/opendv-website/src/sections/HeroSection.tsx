@@ -18,27 +18,25 @@ export function HeroSection({
 			<div className="wrap">
 				<div className="split">
 					<div>
-						<p className="eyebrow">
-							4-Stage Data Vault 2.0 Workbench &amp; Compiler
-						</p>
+						<p className="eyebrow">Local-First · Apache-2.0 · Data Vault 2.0</p>
 						<h1 className="display-title">
-							Build and evolve a <em>verified</em> Data Vault warehouse
+							AI speed without <em>unverified</em> warehouse SQL
 						</h1>
 						<p className="lede">
-							Ingest CSV, Parquet, Excel, and PDFs, reconcile business concepts
-							with 100% column accountability, and prove Data Vault 2.0 SQL on
-							real rows inside in-memory DuckDB.
+							Profile tables and policy PDFs locally, resolve ambiguous keys
+							with human stewards, and prove Data Vault 2.0 SQL across 11
+							targets before a single table ships.
 						</p>
 
 						<div className="btn-row">
-							<a
-								className="btn btn-primary"
-								href={withBase(SITE_ROUTES.tutorials, basePath)}
-							>
-								Watch Workbench Tutorials
-							</a>
-							<a className="btn btn-secondary" href="#quick-start">
+							<a className="btn btn-primary" href="#quick-start">
 								Quick Start
+							</a>
+							<a
+								className="btn btn-secondary"
+								href={withBase(SITE_ROUTES.whitepaper, basePath)}
+							>
+								Read Whitepaper
 							</a>
 						</div>
 
@@ -53,42 +51,34 @@ export function HeroSection({
 							</button>
 						</div>
 
-						<div className="hero-pillars">
-							<div className="hero-pillar">
-								<h3>Across Sources</h3>
-								<p>
-									Profile tables and PDFs locally; resolve key collisions before
-									SQL.
-								</p>
-							</div>
-							<div className="hero-pillar">
-								<h3>Accountable + Proven</h3>
-								<p>
-									AI drafts declarative IR; deterministic gates + DuckDB prove
-									the SQL.
-								</p>
-							</div>
-							<div className="hero-pillar">
-								<h3>Across Waves</h3>
-								<p>
-									Seal certified models and evolve additively with zero ALTER
-									rewrites.
-								</p>
-							</div>
-						</div>
+						<p
+							style={{
+								margin: "0.75rem 0 0",
+								fontSize: "0.9rem",
+								color: "var(--ink-muted)",
+							}}
+						>
+							Or{" "}
+							<a
+								href={withBase(SITE_ROUTES.tutorials, basePath)}
+								style={{ fontWeight: 500 }}
+							>
+								watch 8 live Workbench tutorials →
+							</a>
+						</p>
 					</div>
 
 					<div className="card" data-video-scope="intro">
 						<h2 style={{ fontSize: "1.35rem", marginBottom: "0.5rem" }}>
-							Core 4-Stage Workflow Overview (60–90s)
+							Core 4-Stage Workflow Overview (65s)
 						</h2>
 						{ytId ? (
 							<YoutubeFacade
 								ytId={ytId}
-								title="Open-DV V2 Voiced Introduction"
+								title="Open-DV v2.3.0 Voiced Introduction (65s)"
 								posterUrl={posterUrl}
-								posterAlt="Open-DV V2 voiced introduction preview"
-								triggerLabel="Play 60–90s Introduction (YouTube)"
+								posterAlt="Open-DV v2.3.0 voiced introduction preview"
+								triggerLabel="Play 65s Introduction (YouTube)"
 								radius="8px"
 							/>
 						) : (
@@ -131,6 +121,37 @@ export function HeroSection({
 								</button>
 							))}
 						</div>
+					</div>
+				</div>
+
+				<div className="hero-pillars">
+					<div className="hero-pillar">
+						<h3>0% Unverified LLM SQL</h3>
+						<p>
+							AI drafts declarative blueprints locally; deterministic AST
+							compilers emit production SQL.
+						</p>
+					</div>
+					<div className="hero-pillar">
+						<h3>100% Column Accountability</h3>
+						<p>
+							Every column is mapped, justified, or isolated into non-waivable
+							PII tables before build.
+						</p>
+					</div>
+					<div className="hero-pillar">
+						<h3>6-Pillar Score &amp; 13 Lock-In Rules</h3>
+						<p>
+							Grade model health (A–F), simulate fixes in memory, and block
+							re-keying traps before seal.
+						</p>
+					</div>
+					<div className="hero-pillar">
+						<h3>11 Export Targets, Zero Rewrites</h3>
+						<p>
+							Compile once to Snowflake, Databricks, BigQuery, dbt, or Iceberg;
+							evolve additively by wave.
+						</p>
 					</div>
 				</div>
 			</div>

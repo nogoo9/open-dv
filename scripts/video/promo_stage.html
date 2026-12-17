@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8" />
-<title>Open-DV Promo Renderer</title>
+<title>Open-DV Cinema Promo Renderer</title>
 <style>
 @font-face { font-family: "Instrument Serif"; font-style: normal; font-weight: 400; src: url("/fonts/instrument-serif-latin.woff2") format("woff2"); }
 @font-face { font-family: "Instrument Serif"; font-style: italic; font-weight: 400; src: url("/fonts/instrument-serif-italic-latin.woff2") format("woff2"); }
@@ -12,80 +12,57 @@
 * { box-sizing: border-box; margin: 0; padding: 0; }
 html, body {
   width: 1920px; height: 1080px; overflow: hidden;
-  background: #faf9f5; color: #141413;
+  background: #11100f; color: #141413;
   font-family: "DM Sans", sans-serif;
   -webkit-font-smoothing: antialiased;
 }
-.stage {
-  position: relative; width: 1920px; height: 1080px;
+.mono { font-family: "JetBrains Mono", monospace; }
+.serif { font-family: "Instrument Serif", serif; }
+.stage { position: relative; width: 1920px; height: 1080px; overflow: hidden; background: #faf9f5; }
+.cream-bg {
   background-color: #faf9f5;
   background-image: radial-gradient(#dcd4c8 1.2px, transparent 1.2px);
-  background-size: 28px 28px;
-  padding: 46px 72px 54px;
-  display: flex; flex-direction: column;
+  background-size: 32px 32px;
 }
-.topbar {
-  display: flex; align-items: center; justify-content: space-between;
-  height: 52px; border-bottom: 1px solid #e6dfd8; padding-bottom: 16px;
+.dark-bg {
+  background: radial-gradient(1200px 700px at 78% 18%, rgba(204, 120, 92, 0.16), transparent 65%),
+              radial-gradient(900px 600px at 18% 85%, rgba(198, 69, 69, 0.14), transparent 60%),
+              #11100f;
+  color: #faf9f5;
 }
-.brand { display: flex; align-items: center; gap: 12px; font-weight: 700; font-size: 24px; letter-spacing: -0.02em; }
-.badge-ver { font-family: "JetBrains Mono", monospace; font-size: 15px; background: #efe9de; border: 1px solid #d5cdc2; padding: 4px 12px; border-radius: 999px; color: #57554f; }
-.nav-steps { display: flex; gap: 10px; }
-.nav-pill {
-  font-family: "JetBrains Mono", monospace; font-size: 14px; font-weight: 600;
-  padding: 7px 16px; border-radius: 999px; border: 1px solid #d5cdc2;
-  background: #faf9f5; color: #57554f;
+.glass-pill {
+  display: inline-flex; align-items: center; gap: 12px;
+  padding: 11px 24px; border-radius: 999px;
+  font-family: "JetBrains Mono", monospace; font-size: 17px; font-weight: 700;
 }
-.nav-pill.on { background: #181715; color: #faf9f5; border-color: #181715; }
-.headline-row { margin-top: 26px; display: flex; align-items: flex-end; justify-content: space-between; gap: 32px; }
-.eyebrow { font-family: "JetBrains Mono", monospace; font-size: 16px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; color: #a9583e; margin-bottom: 8px; }
-.h1 { font-family: "Instrument Serif", serif; font-size: 64px; line-height: 1.03; font-weight: 400; letter-spacing: -0.02em; color: #141413; }
-.h1 em { font-style: italic; color: #a9583e; }
-.sub-pill { font-family: "JetBrains Mono", monospace; font-size: 16px; padding: 10px 18px; border-radius: 999px; background: #181715; color: #faf9f5; white-space: nowrap; }
-.canvas { flex: 1; position: relative; margin-top: 26px; }
-.card {
-  background: #ffffff; border: 2px solid #d5cdc2; border-radius: 18px;
-  padding: 26px 30px; box-shadow: 0 14px 36px rgba(24, 23, 21, 0.06);
-}
-.card-dark {
-  background: #181715; color: #faf9f5; border: 2px solid #33312d;
-  border-radius: 18px; padding: 26px 30px; box-shadow: 0 18px 44px rgba(24, 23, 21, 0.16);
-}
-.card-teal { background: #eef8f5; border: 2px solid #5db8a6; border-radius: 18px; padding: 24px 28px; }
-.card-amber { background: #fff8ee; border: 2px solid #e8a55a; border-radius: 18px; padding: 24px 28px; }
-.card-green { background: #eef8f1; border: 2px solid #5db872; border-radius: 18px; padding: 24px 28px; }
-.card-red { background: #fdf2f2; border: 2px solid #c64545; border-radius: 18px; padding: 24px 28px; }
-.mono { font-family: "JetBrains Mono", monospace; }
+.glass-dark { background: rgba(24, 23, 21, 0.94); color: #faf9f5; border: 1.5px solid rgba(255, 255, 255, 0.16); box-shadow: 0 20px 50px rgba(0, 0, 0, 0.35); }
+.glass-light { background: rgba(255, 255, 255, 0.94); color: #141413; border: 1.5px solid #d5cdc2; box-shadow: 0 18px 44px rgba(24, 23, 21, 0.08); }
+.card-elev { background: #ffffff; border: 2px solid #d5cdc2; border-radius: 24px; box-shadow: 0 26px 64px rgba(24, 23, 21, 0.09); }
+.card-obs { background: #181715; color: #faf9f5; border: 1.5px solid #35312c; border-radius: 22px; box-shadow: 0 32px 80px rgba(0, 0, 0, 0.45); }
 .tag {
-  display: inline-block; font-family: "JetBrains Mono", monospace; font-size: 13px;
-  font-weight: 700; padding: 5px 12px; border-radius: 999px; text-transform: uppercase; letter-spacing: 0.04em;
+  display: inline-flex; align-items: center; gap: 8px;
+  font-family: "JetBrains Mono", monospace; font-size: 15px; font-weight: 700;
+  padding: 7px 16px; border-radius: 999px; text-transform: uppercase; letter-spacing: 0.05em;
 }
-.tag-red { background: #fbe5e5; color: #8c2323; border: 1px solid #efb6b6; }
-.tag-teal { background: #dff4f0; color: #0b5d56; border: 1px solid #8dd3c7; }
-.tag-gold { background: #fdf2dc; color: #7c510d; border: 1px solid #e7c683; }
-.tag-green { background: #e1f5e7; color: #165933; border: 1px solid #9bd1ae; }
-.tag-dark { background: #2f2c27; color: #faf9f5; border: 1px solid #4a453d; }
-.live-shell {
-  display: grid; grid-template-columns: 440px 1fr; gap: 32px; height: 100%; align-items: stretch;
-}
-.win-frame {
-  background: #181715; border-radius: 18px; border: 2px solid #33312d;
-  overflow: hidden; display: flex; flex-direction: column;
-  box-shadow: 0 24px 60px rgba(24, 23, 21, 0.22);
+.tag-red { background: #fbe5e5; color: #8c2323; border: 1.5px solid #efb6b6; }
+.tag-dark-red { background: rgba(198, 69, 69, 0.22); color: #ff9c9c; border: 1.5px solid #c64545; }
+.tag-teal { background: #dff4f0; color: #0b5d56; border: 1.5px solid #5db8a6; }
+.tag-gold { background: #fdf2dc; color: #8f442d; border: 1.5px solid #cc785c; }
+.tag-green { background: #e1f5e7; color: #165933; border: 1.5px solid #5db872; }
+.win-flat {
+  width: 1620px; height: 955px; margin: 0 auto;
+  background: #181715; border-radius: 20px; border: 2px solid #3a3630; overflow: hidden;
+  display: flex; flex-direction: column;
+  box-shadow: 0 32px 88px rgba(24, 23, 21, 0.24);
 }
 .win-bar {
-  height: 44px; background: #252320; border-bottom: 1px solid #3a3630;
-  display: flex; align-items: center; justify-content: space-between; padding: 0 18px;
+  height: 44px; background: #22201d; border-bottom: 1px solid #38342e;
+  display: flex; align-items: center; justify-content: space-between; padding: 0 22px; flex-shrink: 0;
 }
-.dots { display: flex; gap: 8px; }
-.dot { width: 12px; height: 12px; border-radius: 50%; }
-.win-title { font-family: "JetBrains Mono", monospace; font-size: 14px; color: #e6dfd8; }
-.live-badge { font-family: "JetBrains Mono", monospace; font-size: 12px; font-weight: 700; background: #cc785c; color: #fff; padding: 3px 10px; border-radius: 999px; }
-.win-img { width: 100%; flex: 1; object-fit: cover; object-position: top center; display: block; background: #faf9f5; }
-.footer-bar {
-  height: 6px; width: 100%; background: #e6dfd8; border-radius: 999px; overflow: hidden; margin-top: 22px;
-}
-.footer-fill { height: 100%; background: #cc785c; border-radius: 999px; }
+.dots { display: flex; gap: 9px; }
+.dot { width: 13px; height: 13px; border-radius: 50%; }
+.win-viewport-flat { position: relative; width: 1620px; height: 911px; overflow: hidden; background: #faf9f5; }
+.win-viewport-flat img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; display: block; }
 </style>
 </head>
 <body>
@@ -94,408 +71,454 @@ html, body {
 const clamp = (v, lo = 0, hi = 1) => Math.max(lo, Math.min(hi, v));
 const prog = (t, a, b) => clamp((t - a) / Math.max(0.001, b - a));
 const easeOut = (p) => 1 - Math.pow(1 - clamp(p), 3);
+const easeInOut = (p) => { const x = clamp(p); return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2; };
+const backOut = (p) => { const x = clamp(p), c1 = 1.70158, c3 = c1 + 1; return 1 + c3 * Math.pow(x - 1, 3) + c1 * Math.pow(x - 1, 2); };
 
-function topHeader(activeIdx, eyebrow, titleHtml, rightPill, progressRatio) {
-  const pills = ["01 Motivation", "02 Agentic Ontology", "03 Vault & Proof", "04 Day-2 Stability"];
+function catPawSvg(size, fill = "#141413") {
+  return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="${fill}" aria-hidden="true"><ellipse cx="4.8" cy="10.4" rx="2.05" ry="2.75" transform="rotate(-24 4.8 10.4)"/><ellipse cx="9.3" cy="6.4" rx="2.15" ry="2.95" transform="rotate(-10 9.3 6.4)"/><ellipse cx="14.7" cy="6.4" rx="2.15" ry="2.95" transform="rotate(10 14.7 6.4)"/><ellipse cx="19.2" cy="10.4" rx="2.05" ry="2.75" transform="rotate(24 19.2 10.4)"/><path d="M12 11.2c-2.65 0-4.95 1.95-5.75 4.45-.58 1.8.65 3.65 2.55 3.65 1.15 0 2.08-.45 3.2-.45s2.05.45 3.2.45c1.9 0 3.13-1.85 2.55-3.65-.8-2.5-3.1-4.45-5.75-4.45Z"/></svg>`;
+}
+
+function topFloatingBrand(dark = false) {
   return `
-    <div class="topbar">
-      <div class="brand">
-        <svg width="28" height="28" viewBox="0 0 24 24" fill="none"><rect x="1" y="1" width="22" height="22" rx="6" fill="#faf9f5" stroke="#d5cdc2" stroke-width="1.5"/><g stroke="#141413" stroke-width="2.1" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/><line x1="7" y1="7" x2="17" y2="17"/><line x1="17" y1="7" x2="7" y2="17"/></g></svg>
-        <span>open-dv</span><span class="badge-ver">v2.0</span>
+    <div style="position:absolute;top:28px;left:56px;right:56px;display:flex;align-items:center;justify-content:space-between;z-index:20;">
+      <div style="display:flex;align-items:center;gap:12px;">
+        ${catPawSvg(28, dark ? "#faf9f5" : "#141413")}
+        <span style="font-size:24px;font-weight:700;letter-spacing:-0.02em;color:${dark ? "#faf9f5" : "#141413"};">open-dv</span>
+        <span class="mono" style="font-size:15px;padding:4px 12px;border-radius:999px;background:${dark ? "#26231f" : "#efe9de"};border:1px solid ${dark ? "#443e37" : "#d5cdc2"};color:${dark ? "#d6cfc2" : "#57554f"};">v2.3.0</span>
       </div>
-      <div class="nav-steps">
-        ${pills.map((p, i) => `<span class="nav-pill ${i === activeIdx ? "on" : ""}">${p}</span>`).join("")}
-      </div>
-    </div>
-    <div class="headline-row">
-      <div><div class="eyebrow">${eyebrow}</div><h1 class="h1">${titleHtml}</h1></div>
-      ${rightPill ? `<div class="sub-pill">${rightPill}</div>` : ""}
     </div>
   `;
 }
 
-function liveWindow(title, badge, liveUrl, bullets) {
+function stillShowcase(title, badge, badgeBg, layers, captionHtml, wrapOpacity = 1) {
   return `
-    <div class="live-shell">
-      <div class="card" style="display:flex;flex-direction:column;justify-content:space-between;background:#f5f0e8;">
-        <div>
-          <span class="tag tag-teal">${badge}</span>
-          <h2 style="font-family:'Instrument Serif',serif;font-size:40px;font-weight:400;margin:16px 0 18px;line-height:1.1;">Inside the live Open-DV Workbench</h2>
-          <div style="display:grid;gap:14px;">
-            ${bullets.map((b, i) => `
-              <div style="background:#ffffff;border:1.5px solid #d5cdc2;border-radius:12px;padding:14px 16px;">
-                <div class="mono" style="font-size:13px;font-weight:700;color:#a9583e;margin-bottom:4px;">0${i + 1} · ${b[0]}</div>
-                <div style="font-size:17px;color:#3d3d3a;line-height:1.35;">${b[1]}</div>
-              </div>
-            `).join("")}
-          </div>
-        </div>
-        <div class="mono" style="font-size:14px;color:#57554f;">http://127.0.0.1:8420 · Real React + DuckDB Runtime</div>
-      </div>
-      <div class="win-frame">
+    <div class="stage cream-bg" style="padding:74px 60px 36px;display:flex;flex-direction:column;justify-content:center;align-items:center;">
+      ${topFloatingBrand(false)}
+      <div class="win-flat" style="opacity:${wrapOpacity};">
         <div class="win-bar">
           <div class="dots"><span class="dot" style="background:#e06c60;"></span><span class="dot" style="background:#e8a55a;"></span><span class="dot" style="background:#5db872;"></span></div>
-          <div class="win-title">${title}</div>
-          <div class="live-badge">LIVE WORKBENCH</div>
+          <div class="mono" style="font-size:15px;color:#e6dfd8;">${title}</div>
+          <span class="tag" style="background:${badgeBg};color:#fff;font-size:12px;padding:4px 12px;border:none;">${badge}</span>
         </div>
-        <img class="win-img" src="${liveUrl || ""}" alt="Live Workbench" />
+        <div class="win-viewport-flat">
+          ${layers.map(([src, op]) => `<img src="${src}" alt="${title}" style="opacity:${op};" />`).join("")}
+        </div>
+      </div>
+      <div class="glass-pill glass-dark" style="position:absolute;bottom:22px;z-index:25;opacity:${wrapOpacity};">
+        ${captionHtml}
       </div>
     </div>
   `;
 }
 
-function renderScene1(t, d) {
-  const c1 = easeOut(prog(t, 0.2, 1.3));
-  const c2 = easeOut(prog(t, 0.7, 1.8));
-  const joinP = easeOut(prog(t, 2.0, 3.2));
-  const crashP = easeOut(prog(t, 3.3, 4.4));
-  const timeP = easeOut(prog(t, 5.4, 6.8));
-  const wipeP = easeOut(prog(t, 7.6, 8.9));
-  const ctaP = easeOut(prog(t, 10.2, 11.4));
+// BEAT 1 (~11s): Option 1 Live AI Prompt Crash (Plain-English Holdings + ESG PDFs + Fund Closes)
+function renderTrap(t, d) {
+  const promptStr = "Unify portfolio holdings, ESG policy PDFs, and restated fund closes.";
+  const typedLen = Math.floor(promptStr.length * easeOut(prog(t, 0.15, 2.2)));
+  const cursorOn = Math.floor(t * 3.5) % 2 === 0;
+  const sqlP = easeOut(prog(t, 2.1, 3.1));
+  const beamP = easeInOut(prog(t, 2.6, 4.0));
+  const crashP = backOut(prog(t, 3.8, 4.6));
+  const shockP = prog(t, 3.85, 5.0);
+  const piiP = backOut(prog(t, 4.3, 5.0));
+  const updateZoom = easeInOut(prog(t, 5.2, 6.2));
+  const strikeP = easeOut(prog(t, 5.9, 6.8));
+  const jitter = (t >= 5.9 && t <= 6.5) ? Math.sin(t * 58) * 6 : 0;
+  const wipeP = easeInOut(prog(t, Math.max(7.6, d - 2.6), Math.max(8.8, d - 1.2)));
+  const creamHead = easeOut(prog(t, Math.max(8.1, d - 2.1), Math.max(9.2, d - 0.8)));
 
+  const collisionOp = 1 - easeInOut(prog(t, 5.0, 5.7));
+  const updateOp = easeOut(prog(t, 5.15, 5.85));
+
+  const darkScene = `
+    <div class="stage dark-bg" style="padding:106px 80px 64px;display:flex;flex-direction:column;gap:26px;">
+      ${topFloatingBrand(true)}
+      <div style="display:flex;align-items:center;justify-content:space-between;background:#191715;border:1.5px solid #3c3630;border-radius:18px;padding:20px 28px;box-shadow:0 18px 44px rgba(0,0,0,0.4);">
+        <div style="display:flex;align-items:center;gap:16px;font-size:23px;" class="mono">
+          <span style="color:#cc785c;font-weight:700;">AI Prompt &gt;</span>
+          <span style="color:#faf9f5;">${promptStr.slice(0, typedLen)}<span style="display:inline-block;width:12px;height:26px;background:#cc785c;vertical-align:middle;margin-left:3px;opacity:${cursorOn ? 1 : 0};"></span></span>
+        </div>
+        <span class="tag tag-dark-red" style="opacity:${sqlP};">UNCHECKED AUTO-SQL</span>
+      </div>
+
+      <div style="position:relative;flex:1;">
+        <div style="position:absolute;inset:0;opacity:${collisionOp};display:flex;flex-direction:column;justify-content:space-between;">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:20px;opacity:${sqlP};">
+            <div class="mono" style="flex:1;background:#0d0c0b;border:1.5px solid #2e2a26;border-radius:16px;padding:18px 24px;font-size:19px;color:#a09d96;">
+              <span style="color:#cc785c;">SELECT</span> * <span style="color:#cc785c;">FROM</span> holdings <span style="color:#ff7a7a;font-weight:700;">JOIN security_master ON holdings.id = master.id;</span>
+            </div>
+            <span class="tag tag-dark-red" style="opacity:${piiP};font-size:16px;padding:14px 22px;">OFFICER EMAIL LEAKED TO BI</span>
+          </div>
+          <div style="position:relative;display:grid;grid-template-columns:1fr 320px 1fr;gap:24px;align-items:center;flex:1;margin-top:18px;">
+            <div class="card-obs" style="padding:32px;border-color:${crashP > 0.3 ? "#c64545" : "#35312c"};">
+              <span class="tag tag-gold">INSTITUTIONAL HOLDINGS</span>
+              <div class="mono" style="font-size:32px;font-weight:700;color:#e8a55a;margin:18px 0 8px;">Manager ID = 0001067983</div>
+              <div style="font-size:22px;color:#d6cfc2;">Asset Manager · Berkshire Hathaway</div>
+            </div>
+            <div style="position:relative;height:220px;display:flex;align-items:center;justify-content:center;">
+              <svg width="320" height="220" viewBox="0 0 320 220" style="overflow:visible;">
+                <path d="M-20,110 C70,40 110,110 160,110" fill="none" stroke="#c64545" stroke-width="5" stroke-dasharray="220" stroke-dashoffset="${220 * (1 - beamP)}" />
+                <path d="M340,110 C250,180 210,110 160,110" fill="none" stroke="#c64545" stroke-width="5" stroke-dasharray="220" stroke-dashoffset="${220 * (1 - beamP)}" />
+                <circle cx="160" cy="110" r="${20 + shockP * 95}" fill="none" stroke="#ff6b6b" stroke-width="4" opacity="${Math.max(0, 1 - shockP)}" />
+              </svg>
+              <div style="position:absolute;transform:scale(${crashP});opacity:${crashP};background:#c64545;color:#fff;padding:18px 26px;border-radius:16px;text-align:center;box-shadow:0 20px 50px rgba(198,69,69,0.5);">
+                <div class="mono" style="font-size:21px;font-weight:700;">0% OVERLAP</div>
+                <div style="font-size:18px;margin-top:4px;color:#ffe4e4;">Companies corrupted</div>
+              </div>
+            </div>
+            <div class="card-obs" style="padding:32px;border-color:${crashP > 0.3 ? "#c64545" : "#35312c"};">
+              <span class="tag tag-teal">CORPORATE MASTER</span>
+              <div class="mono" style="font-size:32px;font-weight:700;color:#5db8a6;margin:18px 0 8px;">Company ID = 0000320193</div>
+              <div style="font-size:22px;color:#d6cfc2;">Corporate Issuer · Apple Inc.</div>
+            </div>
+          </div>
+        </div>
+
+        <div style="position:absolute;inset:0;opacity:${updateOp};transform:scale(${0.92 + 0.1 * updateZoom}) translateX(${jitter}px);display:flex;align-items:center;justify-content:center;">
+          <div class="card-obs" style="width:100%;max-width:1340px;padding:44px 52px;border-color:#c64545;">
+            <div class="mono" style="font-size:22px;color:#ff8a8a;margin-bottom:20px;">UPDATE raw_holdings SET fund_close = 245.00 WHERE as_of = &apos;2026-10-20&apos;;</div>
+            <div style="display:grid;grid-template-columns:1fr 110px 1fr;gap:28px;align-items:center;" class="mono">
+              <div style="background:#0d0c0b;border:1.5px solid #443e37;border-radius:16px;padding:28px;">
+                <div style="font-size:20px;color:#a09d96;margin-bottom:8px;">Oct 20 Audited Close</div>
+                <div style="font-size:50px;font-weight:700;color:${strikeP > 0.2 ? "#c64545" : "#faf9f5"};text-decoration:${strikeP > 0.2 ? "line-through" : "none"};">$216.28</div>
+              </div>
+              <div style="text-align:center;font-size:46px;color:#c64545;">→</div>
+              <div style="background:#3a1414;border:2px solid #ff6b6b;border-radius:16px;padding:28px;">
+                <div style="font-size:46px;font-weight:700;color:#ffffff;">$245.00</div>
+                <div style="font-size:21px;font-weight:700;color:#ffb4b4;margin-top:8px;">AUDIT HISTORY ERASED</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  `;
+
+  if (wipeP <= 0.001) return darkScene;
+  const xCut = 100 - wipeP * 100;
   return `
-    ${topHeader(0, "01 · Motivation · Why Naive Pipelines Break", "Same column name, <em>different</em> business truth", "Before Open-DV: Raw SQL guesswork", t / d)}
-    <div class="canvas" style="display:grid;grid-template-rows:1fr 1fr;gap:26px;">
-      <div style="display:grid;grid-template-columns:1fr 340px 1fr;gap:24px;align-items:center;">
-        <div class="card" style="opacity:${c1};transform:translateX(${(1 - c1) * -40}px);height:100%;">
-          <span class="tag tag-gold">CSV 1 · HOLDINGS</span>
-          <div class="mono" style="font-size:20px;font-weight:700;margin:12px 0 10px;">sec_13f_holdings.csv</div>
-          <div class="mono" style="background:#181715;color:#faf9f5;padding:16px 20px;border-radius:12px;font-size:19px;line-height:1.55;">
-            <div style="color:#e8a55a;font-weight:700;">cik   = '0001067983' &nbsp;← Asset Manager</div>
-            <div>cusip = '037833100' &nbsp;&nbsp;(Berkshire 13F)</div>
-          </div>
-        </div>
-        <div style="display:flex;flex-direction:column;align-items:center;gap:12px;">
-          <div class="mono" style="opacity:${joinP};font-size:17px;font-weight:700;color:#8c2323;background:#fdf2f2;border:2px dashed #c64545;padding:12px 18px;border-radius:12px;text-align:center;">
-            SELECT * JOIN ON cik<br/><span style="font-size:14px;font-weight:500;">(0 shared values · 0% overlap!)</span>
-          </div>
-          <div style="opacity:${crashP};transform:scale(${0.92 + 0.08 * crashP});background:#8c2323;color:#fff;padding:14px 20px;border-radius:14px;font-weight:700;font-size:19px;text-align:center;box-shadow:0 12px 26px rgba(140,35,35,0.28);">
-            SILENT KEY COLLISION<br/><span class="mono" style="font-size:14px;font-weight:400;">Filer &amp; Issuer corrupt each other</span>
-          </div>
-        </div>
-        <div class="card" style="opacity:${c2};transform:translateX(${(1 - c2) * 40}px);height:100%;">
-          <span class="tag tag-teal">CSV 2 · SECURITY MASTER</span>
-          <div class="mono" style="font-size:20px;font-weight:700;margin:12px 0 10px;">sec_security_master.csv</div>
-          <div class="mono" style="background:#181715;color:#faf9f5;padding:16px 20px;border-radius:12px;font-size:19px;line-height:1.55;">
-            <div style="color:#5db8a6;font-weight:700;">cik   = '0000320193' &nbsp;← Public Company</div>
-            <div>ticker = 'AAPL' &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;(Apple Inc.)</div>
-          </div>
-        </div>
-      </div>
-
-      <div class="card" style="opacity:${timeP};transform:translateY(${(1 - timeP) * 30}px);display:grid;grid-template-columns:1.1fr 0.9fr;gap:28px;align-items:center;background:#fff8ee;border-color:#e6cfa9;">
-        <div>
-          <span class="tag tag-red">MUTABLE UPDATES DESTROY AUDIT TRAILS</span>
-          <div style="font-size:30px;font-weight:700;margin:12px 0 14px;">When Oct 20 NAV restates on Nov 20, plain UPDATE erases history</div>
-          <div style="display:flex;align-items:center;gap:20px;" class="mono">
-            <div style="background:#fff;border:2px solid #d5cdc2;padding:14px 20px;border-radius:12px;font-size:20px;position:relative;">
-              Oct 20 NAV: <strong style="${wipeP > 0.3 ? "text-decoration:line-through;color:#8c2323;" : "color:#141413;"}">$216.28</strong>
-            </div>
-            <div style="font-size:26px;font-weight:700;color:#8c2323;opacity:${wipeP};">→</div>
-            <div style="opacity:${wipeP};background:#fdf2f2;border:2px solid #c64545;padding:14px 20px;border-radius:12px;font-size:20px;color:#8c2323;">
-              UPDATE SET nav = 245.00 <span style="display:block;font-size:14px;">Prior figure gone forever</span>
-            </div>
-          </div>
-        </div>
-        <div class="card-dark" style="opacity:${0.25 + 0.75 * ctaP};transform:translateY(${(1 - ctaP) * 14}px);display:flex;flex-direction:column;justify-content:center;height:100%;">
-          <div class="mono" style="color:#cc785c;font-size:14px;font-weight:700;margin-bottom:8px;">OPEN-DV APPROACH</div>
-          <div style="font-family:'Instrument Serif',serif;font-size:38px;line-height:1.12;">Agree on business meaning with AI + humans <em>before</em> compiling immutable Vault SQL.</div>
-        </div>
-      </div>
-    </div>
-    <div class="footer-bar"><div class="footer-fill" style="width:${(t / d) * 100}%"></div></div>
-  `;
-}
-
-function renderScene2(t, d, liveUrl) {
-  if (t >= 7.0 && liveUrl) {
-    return `
-      ${topHeader(1, "02 · Agentic Concept Modeling · Live App", "Resolving the <em>cik</em> trap in real Workbench UI", "Graph A · Business Contract", t / d)}
-      <div class="canvas">${liveWindow("Stage 2 · Business Concepts · Clarification Hold", "HUMAN HOLD RESOLVED", liveUrl, [
-        ["Privacy-First Profiling", "Local scanners spot 0% cik overlap and mask contact_email before any AI prompt."],
-        ["Interactive Hold Card", "Ambiguous cik (0.61 vs 0.34) pauses for one human confirmation instead of guessing."],
-        ["Verified Graph A Contract", "Signed FIBO receipts & PDF quote hashes lock before Stage 3 Vault synthesis."]
-      ])}</div>
-      <div class="footer-bar"><div class="footer-fill" style="width:${(t / d) * 100}%"></div></div>
-    `;
-  }
-  const s1 = easeOut(prog(t, 0.15, 1.3));
-  const s2 = easeOut(prog(t, 1.5, 2.8));
-  const s3 = easeOut(prog(t, 2.9, 4.2));
-  const clickP = easeOut(prog(t, 4.3, 5.2));
-  const s4 = easeOut(prog(t, 5.1, 6.4));
-
-  return `
-    ${topHeader(1, "02 · Agentic Concept Modeling", "Local PII shield, <em>FIBO matching</em> &amp; Clarification Hold", "0% raw data sent to LLM", t / d)}
-    <div class="canvas" style="display:grid;grid-template-columns:1fr 1.18fr 1fr;gap:26px;align-items:stretch;">
-      <div class="card-teal" style="opacity:${s1};transform:translateY(${(1 - s1) * 24}px);display:flex;flex-direction:column;justify-content:space-between;">
-        <div>
-          <span class="tag tag-teal">STEP 1 · ON-DEVICE PRIVACY SHIELD</span>
-          <h2 style="font-size:28px;margin:14px 0 12px;">Tables + Policy PDFs Scanned Locally</h2>
-          <div style="background:#fff;border:1.5px solid #99d5cc;border-radius:12px;padding:16px;margin-bottom:14px;" class="mono">
-            <div style="font-size:15px;color:#0b5d56;font-weight:700;">SourceProfile Overlaps</div>
-            <div style="font-size:17px;margin-top:6px;">cusip uniqueness: <strong>0.99</strong><br/>13f.cik vs master.cik: <strong style="color:#8c2323;">0.00!</strong></div>
-          </div>
-          <div style="background:#181715;color:#faf9f5;border-radius:12px;padding:16px;" class="mono">
-            <div style="font-size:14px;color:#e8a55a;">Custody Guide PDF (p.4)</div>
-            <div style="font-size:15px;margin-top:6px;">"When carbon &gt; 350.0, open case... Notify <span style="background:#8f442d;padding:2px 6px;border-radius:4px;">&lt;MASKED_PII&gt;</span>"</div>
-          </div>
-        </div>
-        <div class="mono" style="font-size:14px;color:#0b5d56;font-weight:700;">No unredacted rows leave your machine</div>
-      </div>
-
-      <div class="card-amber" style="opacity:${s2};transform:translateY(${(1 - s2) * 24}px);display:flex;flex-direction:column;justify-content:space-between;">
-        <div>
-          <span class="tag tag-gold">STEP 2 · READ-ONLY SCOUTS &amp; CLARIFICATION HOLD</span>
-          <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:14px 0;">
-            <div style="background:#eef8f1;border:1.5px solid #5db872;border-radius:12px;padding:14px;" class="mono">
-              <div style="font-size:13px;color:#165933;font-weight:700;">cusip → fibo:CUSIP</div>
-              <div style="font-size:22px;font-weight:700;color:#165933;margin-top:4px;">0.96 MATCH</div>
-            </div>
-            <div style="background:#fdf2f2;border:1.5px solid #c64545;border-radius:12px;padding:14px;" class="mono">
-              <div style="font-size:13px;color:#8c2323;font-weight:700;">cik → 0.61 vs 0.34</div>
-              <div style="font-size:22px;font-weight:700;color:#8c2323;margin-top:4px;">AMBIGUOUS</div>
-            </div>
-          </div>
-          <div style="opacity:${s3};transform:scale(${0.95 + 0.05 * s3});background:#ffffff;border:2px solid #cc785c;border-radius:14px;padding:18px;box-shadow:0 12px 28px rgba(204,120,92,0.16);">
-            <div class="mono" style="font-size:14px;font-weight:700;color:#a9583e;">CLARIFICATION HOLD · HUMAN ASKED ONCE</div>
-            <div style="font-size:21px;font-weight:700;margin:8px 0 14px;">Split 13f.cik from security_master.cik?</div>
-            <div style="display:flex;align-items:center;justify-content:space-between;background:${clickP > 0.5 ? "#0d9488" : "#181715"};color:#fff;padding:12px 18px;border-radius:10px;font-weight:700;font-size:17px;">
-              <span>${clickP > 0.5 ? "✓ Confirmed: InstitutionalFiler (SEC_13F)" : "Split: InstitutionalFiler (SEC_13F)"}</span>
-              <span class="mono" style="font-size:13px;">[Enter]</span>
-            </div>
-          </div>
-        </div>
-        <div class="mono" style="font-size:14px;color:#7c510d;">Coordinator pauses via ask_domain_clarification instead of guessing</div>
-      </div>
-
-      <div class="card-dark" style="opacity:${s4};transform:translateY(${(1 - s4) * 24}px);display:flex;flex-direction:column;justify-content:space-between;">
-        <div>
-          <span class="tag tag-green">STEP 3 · SEALED GRAPH A</span>
-          <h2 style="font-family:'Instrument Serif',serif;font-size:34px;font-weight:400;margin:14px 0 14px;color:#faf9f5;">Canonical Business Contract</h2>
-          <div style="display:grid;gap:12px;" class="mono">
-            <div style="background:#252320;border:1px solid #444038;border-radius:12px;padding:14px 16px;">
-              <span style="color:#e8a55a;font-weight:700;">InstitutionalFiler</span>
-              <div style="font-size:14px;color:#d6cfc2;margin-top:4px;">key: filer_cik · TIER_3 (SEC_13F)</div>
-            </div>
-            <div style="background:#252320;border:1px solid #444038;border-radius:12px;padding:14px 16px;">
-              <span style="color:#5db8a6;font-weight:700;">Issuer</span> ↔ <span style="color:#5db872;font-weight:700;">SecurityHolding</span>
-              <div style="font-size:14px;color:#d6cfc2;margin-top:4px;">key: cusip · rcpt_cusip_9821</div>
-            </div>
-            <div style="background:#252320;border:1px solid #444038;border-radius:12px;padding:14px 16px;">
-              <span style="color:#cc785c;font-weight:700;">StewardshipEngagementCase</span>
-              <div style="font-size:14px;color:#d6cfc2;margin-top:4px;">Policy cite: p.4 · email: is_pii=true</div>
-            </div>
-          </div>
-        </div>
-        <div class="mono" style="font-size:14px;color:#5db872;font-weight:700;">sha256_jcs sealed → Zero SQL written yet</div>
-      </div>
-    </div>
-    <div class="footer-bar"><div class="footer-fill" style="width:${(t / d) * 100}%"></div></div>
-  `;
-}
-
-function renderScene3(t, d, liveUrl) {
-  if (t >= 7.6 && liveUrl) {
-    return `
-      ${topHeader(2, "03 · Synthesize & Prove · Live App", "Auditable Z0–Z4 tables + <em>DuckDB Proof</em>", ":memory: DuckDB Verified", t / d)}
-      <div class="canvas">${liveWindow("Stage 3 · Vault Model & Bounded DuckDB Sample-Row Proof", "2X IDEMPOTENCY CERTIFIED", liveUrl, [
-        ["5-Zone Separation", "Raw keys stay in Hubs/Links; metrics append in Satellites; PII lives in sat_*_pii."],
-        ["Symbolic Gates V1–V6b", "Enforces 100% column accounting, Zero Keys (-1/-2), and zero Hub-to-Hub shortcuts."],
-        ["Live :memory: DuckDB Proof", "Compiles real rows (HLD_BRK_001 AAPL) twice to certify zero duplicate inserts."]
-      ])}</div>
-      <div class="footer-bar"><div class="footer-fill" style="width:${(t / d) * 100}%"></div></div>
-    `;
-  }
-  const p1 = easeOut(prog(t, 0.2, 1.4));
-  const p2 = easeOut(prog(t, 1.8, 3.3));
-  const catchP = easeOut(prog(t, 3.0, 4.6));
-  const p3 = easeOut(prog(t, 4.8, 6.4));
-
-  return `
-    ${topHeader(2, "03 · Agentic CEGAR Verification", "AI drafts JSON. <em>Deterministic gates &amp; DuckDB</em> prove it.", "Agents never write raw SQL", t / d)}
-    <div class="canvas" style="display:grid;grid-template-columns:0.92fr 1.15fr 0.93fr;gap:26px;align-items:stretch;">
-      <div class="card" style="opacity:${p1};transform:translateY(${(1 - p1) * 24}px);display:flex;flex-direction:column;justify-content:space-between;">
-        <div>
-          <span class="tag tag-gold">LOOP 1 · AI BLUEPRINT DRAFTER</span>
-          <h2 style="font-size:28px;margin:14px 0 12px;">Declarative JSON Only</h2>
-          <div class="mono" style="background:#181715;color:#faf9f5;padding:18px;border-radius:14px;font-size:15px;line-height:1.58;">
-{
-  "hubs": ["hub_filer", "hub_issuer"],
-  "links": ["lnk_holding"],
-  "sats": [
-    "sat_holding_position",
-    <span style="color:#e8a55a;">// contact_email mixed in?</span>
-  ]
-}</div>
-        </div>
-        <div class="mono" style="font-size:15px;color:#57554f;">AI cannot run SQL or touch prod DBs</div>
-      </div>
-
-      <div class="card-red" style="opacity:${p2};transform:translateY(${(1 - p2) * 24}px);display:flex;flex-direction:column;justify-content:space-between;background:#fdf4f0;border-color:#cc785c;">
-        <div>
-          <span class="tag tag-red">LOOP 2 · GATE V6B CATCHES PII LEAK</span>
-          <h2 style="font-size:28px;margin:14px 0 12px;">Auto-Split PII Before Compile</h2>
-          <div style="background:#fff;border:2px solid #c64545;border-radius:14px;padding:16px;margin-bottom:16px;" class="mono">
-            <div style="font-size:14px;color:#8c2323;font-weight:700;">[BLOCKER] V6b DV-AP-009</div>
-            <div style="font-size:17px;margin-top:6px;">contact_email routed into sat_holding_position</div>
-          </div>
-          <div style="opacity:${catchP};transform:translateY(${(1 - catchP) * 14}px);display:grid;grid-template-columns:1fr 1fr;gap:14px;" class="mono">
-            <div style="background:#eef8f5;border:2px solid #5db8a6;border-radius:12px;padding:14px;">
-              <div style="font-size:13px;color:#0b5d56;font-weight:700;">CORE SAT → BI MART</div>
-              <div style="font-size:15px;margin-top:4px;">sat_holding_position<br/>(shares, value only)</div>
-            </div>
-            <div style="background:#181715;border:2px solid #cc785c;border-radius:12px;padding:14px;color:#faf9f5;">
-              <div style="font-size:13px;color:#e8a55a;font-weight:700;">QUARANTINED PII</div>
-              <div style="font-size:15px;margin-top:4px;">sat_contact_pii<br/>(blocked from Z3/Z4)</div>
-            </div>
-          </div>
-        </div>
-        <div class="mono" style="font-size:14px;color:#8f442d;font-weight:700;">Alg A.5 byte-length hashes + Zero Keys (-1, -2)</div>
-      </div>
-
-      <div class="card-green" style="opacity:${p3};transform:translateY(${(1 - p3) * 24}px);display:flex;flex-direction:column;justify-content:space-between;">
-        <div>
-          <span class="tag tag-green">LOOP 3 · DUCKDB SAMPLE PROOF</span>
-          <h2 style="font-size:28px;margin:14px 0 12px;">Execute Twice in Memory</h2>
-          <div class="mono" style="background:#181715;color:#faf9f5;padding:18px;border-radius:14px;font-size:16px;line-height:1.65;">
-            <div>duckdb :memory: (HLD_BRK_001)</div>
-            <div style="color:#5db8a6;">Run 1 → hub=1  lnk=1  mart=1</div>
-            <div style="color:#5db8a6;">Run 2 → hub=1  lnk=1  mart=1</div>
-            <div style="border-top:1px solid #333;margin-top:10px;padding-top:10px;color:#5db872;font-weight:700;">
-              ✓ DELTA = 0 DUPLICATES<br/>✓ PII IN MART = 0 ROWS
-            </div>
-          </div>
-        </div>
-        <div class="mono" style="font-size:15px;color:#165933;font-weight:700;">Only CertifiedVaultIR compiles to 11 targets</div>
-      </div>
-    </div>
-    <div class="footer-bar"><div class="footer-fill" style="width:${(t / d) * 100}%"></div></div>
-  `;
-}
-
-function renderScene4(t, d, liveUrl) {
-  if (t >= 10.4) {
-    const endP = easeOut(prog(t, 10.4, 11.4));
-    return `
-      <div style="height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;opacity:${endP};transform:scale(${0.97 + 0.03 * endP});">
-        <div style="display:flex;align-items:center;gap:14px;margin-bottom:24px;">
-          <svg width="42" height="42" viewBox="0 0 24 24" fill="none"><rect x="1" y="1" width="22" height="22" rx="6" fill="#faf9f5" stroke="#d5cdc2" stroke-width="1.5"/><g stroke="#141413" stroke-width="2.1" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/><line x1="7" y1="7" x2="17" y2="17"/><line x1="17" y1="7" x2="7" y2="17"/></g></svg>
-          <span style="font-size:38px;font-weight:700;letter-spacing:-0.02em;">open-dv</span>
-          <span class="badge-ver" style="font-size:18px;">v2.0 · Apache-2.0</span>
-        </div>
-        <h1 style="font-family:'Instrument Serif',serif;font-size:84px;line-height:1.03;font-weight:400;max-width:1300px;margin-bottom:26px;">
-          Agreed meaning. <em>Proven</em> 5-zone Vault. Zero breaking rewrites.
+    <div class="stage">
+      ${darkScene}
+      <div class="stage cream-bg" style="position:absolute;inset:0;clip-path:inset(0 0 0 ${xCut}%);display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:80px;border-left:10px solid #cc785c;">
+        ${topFloatingBrand(false)}
+        <div class="glass-pill glass-light" style="margin-bottom:28px;color:#a9583e;">0% Unverified LLM SQL</div>
+        <h1 class="serif" style="font-size:108px;line-height:1.0;font-weight:400;max-width:1380px;opacity:${creamHead};transform:translateY(${(1 - creamHead) * 26}px);">
+          AI speed without <em>AI liability</em>.
         </h1>
-        <div class="card-dark mono" style="font-size:28px;padding:22px 42px;border-radius:16px;margin-bottom:28px;">
-          <span style="color:#e8a55a;">$</span> uv sync &amp;&amp; uv run opendv serve
-        </div>
-        <div class="mono" style="font-size:18px;color:#57554f;">DuckDB · Snowflake · Databricks · BigQuery · Postgres · Redshift · Iceberg · dbt</div>
-      </div>
-    `;
-  }
-  if (t >= 6.2 && liveUrl) {
-    return `
-      ${topHeader(3, "04 · Day-2 Stability · Live Export & Seal", "Compile 11 targets &amp; seal <em>LOCK-W001</em>", "0 ALTER IN-PLACE · 0 DROP", t / d)}
-      <div class="canvas">${liveWindow("Stage 4 · Compile SQL / dbt, Run DuckDB & Seal Wave", "SEALED WAVE SNAPSHOT", liveUrl, [
-        ["11 Warehouse Targets", "Emit dialect-verified SQL for DuckDB, Snowflake, BigQuery, Databricks, or dbt."],
-        ["Live Materialization", "Load sample data and query raw_vault tables right inside the Workbench."],
-        ["Cryptographic Wave Seal", "LOCK-W001 freezes business keys and field IDs so Wave 2/3 can only append."]
-      ])}</div>
-      <div class="footer-bar"><div class="footer-fill" style="width:${(t / d) * 100}%"></div></div>
-    `;
-  }
-  const w1 = easeOut(prog(t, 0.15, 1.3));
-  const w2 = easeOut(prog(t, 1.7, 3.2));
-  const w3 = easeOut(prog(t, 3.5, 5.2));
-
-  return `
-    ${topHeader(3, "04 · Stable Over Time", "New waves append safely. <em>Sealed history never breaks.</em>", "Gate V5 · DV-EVO-001..008", t / d)}
-    <div class="canvas" style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:26px;align-items:stretch;">
-      <div class="card-dark" style="opacity:${w1};transform:translateY(${(1 - w1) * 24}px);display:flex;flex-direction:column;justify-content:space-between;">
-        <div>
-          <span class="tag tag-dark" style="background:#cc785c;color:#fff;border-color:#cc785c;">WAVE 1 · SEALED BASELINE</span>
-          <h2 style="font-family:'Instrument Serif',serif;font-size:38px;font-weight:400;margin:14px 0 12px;color:#faf9f5;">Locked Behind LOCK-W001</h2>
-          <div style="display:grid;gap:12px;" class="mono">
-            <div style="background:#252320;border:1px solid #444038;border-radius:12px;padding:14px;">hub_filer &amp; hub_issuer (locked BKs)</div>
-            <div style="background:#252320;border:1px solid #444038;border-radius:12px;padding:14px;">sat_holding_position (hashdiff pinned)</div>
-            <div style="background:#252320;border:1px solid #444038;border-radius:12px;padding:14px;">vw_holdings_current (BI view stable)</div>
-          </div>
-        </div>
-        <div class="mono" style="background:#eef8f1;color:#165933;padding:12px 16px;border-radius:10px;font-size:16px;font-weight:700;text-align:center;">
-          0 ALTER TABLE · 0 DROPPED COLS
-        </div>
-      </div>
-
-      <div class="card-teal" style="opacity:${w2};transform:translateY(${(1 - w2) * 24}px);display:flex;flex-direction:column;justify-content:space-between;">
-        <div>
-          <span class="tag tag-teal">WAVE 2 · +W002 ADDITIVE ESG &amp; EXT</span>
-          <h2 style="font-family:'Instrument Serif',serif;font-size:38px;font-weight:400;margin:14px 0 12px;">Companion Extensions</h2>
-          <div style="display:grid;gap:12px;" class="mono">
-            <div style="background:#fff;border:1.5px solid #5db8a6;border-radius:12px;padding:14px;"><strong>+ hub_stewardship_case</strong><div style="font-size:14px;color:#57554f;">ESG carbon &gt; 350.0 alerts</div></div>
-            <div style="background:#fff;border:1.5px solid #cc785c;border-radius:12px;padding:14px;"><strong>+ sat_stewardship_contact_pii</strong><div style="font-size:14px;color:#8f442d;">DV-AP-009 isolated PII</div></div>
-            <div style="background:#fff;border:1.5px solid #e8a55a;border-radius:12px;padding:14px;"><strong>+ sat_holding_ext_w2</strong><div style="font-size:14px;color:#7c510d;">EXT companion (epoch=2)</div></div>
-          </div>
-        </div>
-        <div class="mono" style="font-size:15px;color:#0b5d56;font-weight:700;">Old SAT_HASH_DIFF stays 100% intact</div>
-      </div>
-
-      <div class="card-green" style="opacity:${w3};transform:translateY(${(1 - w3) * 24}px);display:flex;flex-direction:column;justify-content:space-between;">
-        <div>
-          <span class="tag tag-green">WAVE 3 · +W003 EU LEI &amp; BI-TEMPORAL</span>
-          <h2 style="font-family:'Instrument Serif',serif;font-size:38px;font-weight:400;margin:14px 0 12px;">Crosswalk &amp; Restatements</h2>
-          <div style="display:grid;gap:12px;" class="mono">
-            <div style="background:#fff;border:1.5px solid #5db872;border-radius:12px;padding:14px;">
-              <strong>+ sal_issuer_lei</strong>
-              <div style="font-size:14px;color:#165933;">US CUSIP ↔ EU LEI (Same-As Link)</div>
-            </div>
-            <div style="background:#181715;color:#faf9f5;border-radius:12px;padding:16px;font-size:14px;line-height:1.6;">
-              <div style="color:#e8a55a;font-weight:700;">sat_fund_nav (Both rows kept!)</div>
-              <div>Oct 20 · applied Oct 20 → <strong>216.28</strong></div>
-              <div style="color:#5db872;">Oct 20 · applied Nov 20 → <strong>245.00</strong></div>
-            </div>
-          </div>
-        </div>
-        <div class="mono" style="font-size:15px;color:#165933;font-weight:700;">Point-in-time audits &amp; live views both work</div>
       </div>
     </div>
-    <div class="footer-bar"><div class="footer-fill" style="width:${(t / d) * 100}%"></div></div>
+  `;
+}
+
+// BEAT 2 (~11s): Animated Architecture Pipeline + Traveling Packets
+function renderSplit(t) {
+  const c1 = backOut(prog(t, 0.15, 1.3));
+  const c2 = backOut(prog(t, 1.4, 2.6));
+  const c3 = backOut(prog(t, 2.7, 3.9));
+  const strip = easeOut(prog(t, 4.1, 5.3));
+  const pkt1 = (t * 0.65) % 1;
+  const pkt2 = ((t * 0.65) + 0.5) % 1;
+
+  return `
+    <div class="stage cream-bg" style="padding:100px 76px 52px;display:flex;flex-direction:column;justify-content:space-between;">
+      ${topFloatingBrand(false)}
+      <div style="text-align:center;margin-bottom:10px;">
+        <div class="mono" style="font-size:17px;font-weight:700;color:#a9583e;letter-spacing:0.08em;text-transform:uppercase;margin-bottom:10px;">Why Open-DV Works</div>
+        <h1 class="serif" style="font-size:74px;font-weight:400;line-height:1.04;">AI proposes blueprints. <em>Math proves every rule.</em></h1>
+      </div>
+      <div style="position:relative;display:grid;grid-template-columns:repeat(3,1fr);gap:34px;align-items:stretch;">
+        <svg viewBox="0 0 1768 120" style="position:absolute;top:50%;left:0;width:100%;height:120px;transform:translateY(-50%);pointer-events:none;z-index:1;">
+          <line x1="560" y1="60" x2="620" y2="60" stroke="#5db8a6" stroke-width="4" stroke-dasharray="10 8" />
+          <circle cx="${560 + pkt1 * 60}" cy="60" r="8" fill="#0b5d56" />
+          <line x1="1148" y1="60" x2="1208" y2="60" stroke="#cc785c" stroke-width="4" stroke-dasharray="10 8" />
+          <circle cx="${1148 + pkt2 * 60}" cy="60" r="8" fill="#a9583e" />
+        </svg>
+        <div class="card-elev" style="z-index:2;padding:38px;background:#eef8f5;border-color:#5db8a6;opacity:${c1};transform:translateY(${(1 - c1) * 32}px);">
+          <span class="tag tag-teal">01 · PROPOSE</span>
+          <h2 class="serif" style="font-size:48px;font-weight:400;margin:20px 0 14px;">AI Proposes Blueprints</h2>
+          <p style="font-size:22px;line-height:1.5;color:#252523;">Scans locally masked metadata only. Agents never generate or run unchecked database SQL.</p>
+          <div class="mono" style="margin-top:26px;background:#ffffff;border:1.5px solid #99d5cc;padding:14px 18px;border-radius:14px;font-size:18px;color:#0b5d56;font-weight:700;">Shield Active: PII Masked Locally</div>
+        </div>
+        <div class="card-obs" style="z-index:2;padding:38px;opacity:${c2};transform:translateY(${(1 - c2) * 32}px);">
+          <span class="tag" style="background:#cc785c;color:#fff;border:none;">02 · PROVE</span>
+          <h2 class="serif" style="font-size:48px;font-weight:400;margin:20px 0 14px;color:#faf9f5;">Math Proves Every Rule</h2>
+          <p style="font-size:22px;line-height:1.5;color:#d6cfc2;">Deterministic gates, 13 Lock-In checks, and DuckDB prove every table before SQL compiles.</p>
+          <div class="mono" style="margin-top:26px;background:#26231f;border:1px solid #443e37;padding:14px 18px;border-radius:14px;font-size:18px;color:#e8a55a;font-weight:700;">Compilers Emit 100% of SQL</div>
+        </div>
+        <div class="card-elev" style="z-index:2;padding:38px;background:#fff8ee;border-color:#e8a55a;opacity:${c3};transform:translateY(${(1 - c3) * 32}px);">
+          <span class="tag tag-gold">03 · GOVERN</span>
+          <h2 class="serif" style="font-size:48px;font-weight:400;margin:20px 0 14px;">Humans Govern Meaning</h2>
+          <p style="font-size:22px;line-height:1.5;color:#252523;">Conflicting IDs pause cleanly for one steward sign-off instead of silent guesswork.</p>
+          <div class="mono" style="margin-top:26px;background:#ffffff;border:1.5px solid #e7c683;padding:14px 18px;border-radius:14px;font-size:18px;color:#8f442d;font-weight:700;">100% Column Coverage Enforced</div>
+        </div>
+      </div>
+      <div class="card-elev" style="opacity:${strip};transform:translateY(${(1 - strip) * 18}px);padding:24px 36px;display:flex;align-items:center;justify-content:space-between;background:#ffffff;">
+        <div style="font-size:22px;font-weight:700;color:#141413;">Finance · Healthcare · Manufacturing · Telecom · B2B &amp; ERP</div>
+        <span class="tag tag-green" style="font-size:16px;">0% Raw Customer Rows Leave Local</span>
+      </div>
+    </div>
+  `;
+}
+
+// BEAT 3 (~12s): Radial Meters -> Flat Zero-Zoom Stage 2 Clarification Hold Screenshot
+function renderHold(t, d) {
+  const stillStart = 2.6;
+  if (t >= stillStart) {
+    const fade = easeOut(prog(t, stillStart, stillStart + 0.45));
+    return stillShowcase(
+      "Stage 2 · Business Concepts & Clarification Hold",
+      "HUMAN STEWARD CHECKPOINT",
+      "#cc785c",
+      [["/live-frames/stills/still-hold.png", 1]],
+      "Real Clarification Hold Scenario · Confirm conflicting ID meanings once before SQL exists",
+      fade,
+    );
+  }
+  const meterP = easeOut(prog(t, 0.15, 1.9));
+  const arcLen = 2 * Math.PI * 54;
+  return `
+    <div class="stage cream-bg" style="padding:108px 80px 64px;display:flex;flex-direction:column;justify-content:space-between;">
+      ${topFloatingBrand(false)}
+      <div style="text-align:center;">
+        <div class="mono" style="font-size:17px;font-weight:700;color:#a9583e;letter-spacing:0.08em;text-transform:uppercase;margin-bottom:10px;">Clarification Hold</div>
+        <h1 class="serif" style="font-size:74px;font-weight:400;">Auto-binds matching keys. <em>Pauses when IDs conflict.</em></h1>
+      </div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:38px;flex:1;align-items:center;">
+        <div class="card-elev" style="padding:44px;background:#eef8f1;border-color:#5db872;display:flex;align-items:center;gap:36px;">
+          <svg width="140" height="140" viewBox="0 0 140 140">
+            <circle cx="70" cy="70" r="54" fill="none" stroke="#d1ebd9" stroke-width="14" />
+            <circle cx="70" cy="70" r="54" fill="none" stroke="#165933" stroke-width="14" stroke-dasharray="${arcLen}" stroke-dashoffset="${arcLen * (1 - 0.96 * meterP)}" transform="rotate(-90 70 70)" stroke-linecap="round" />
+            <text x="70" y="78" text-anchor="middle" font-family="JetBrains Mono" font-size="26" font-weight="700" fill="#165933">${Math.round(96 * meterP)}%</text>
+          </svg>
+          <div>
+            <span class="tag tag-green">AUTO-VERIFIED KEY</span>
+            <div class="mono" style="font-size:30px;font-weight:700;margin:14px 0 8px;">Security ID · 96% Match</div>
+            <p style="font-size:21px;color:#3d3d3a;">Shared security identifier linked safely across feeds.</p>
+          </div>
+        </div>
+        <div class="card-elev" style="padding:44px;background:#fdf2f2;border-color:#c64545;display:flex;align-items:center;gap:36px;">
+          <svg width="140" height="140" viewBox="0 0 140 140">
+            <circle cx="70" cy="70" r="54" fill="none" stroke="#f5d2d2" stroke-width="14" />
+            <text x="70" y="78" text-anchor="middle" font-family="JetBrains Mono" font-size="26" font-weight="700" fill="#8c2323">0.00</text>
+          </svg>
+          <div>
+            <span class="tag tag-red">HUMAN PAUSE TRIGGERED</span>
+            <div class="mono" style="font-size:30px;font-weight:700;margin:14px 0 8px;">Manager ID ≠ Company ID</div>
+            <p style="font-size:21px;color:#3d3d3a;">Halts code generation until a steward confirms intent.</p>
+          </div>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+// BEAT 4 (~17s): PII Split + Score Gauge -> 3 Crisp Flat Zero-Zoom Stills (Model Graph -> Lock-In Constraints -> Model Score)
+function renderScoreProof(t, d) {
+  const splitEnd = 3.6;
+  if (t >= splitEnd) {
+    const rem = d - splitEnd;
+    const tLocal = t - splitEnd;
+    const s1 = rem * 0.34;
+    const s2 = rem * 0.68;
+    const fadeIn = easeOut(prog(t, splitEnd, splitEnd + 0.45));
+
+    if (tLocal < s1) {
+      return stillShowcase(
+        "Stage 3 · Live Data Vault Model Graph (Z0–Z4 Zones)",
+        "MODEL GRAPH VIEW",
+        "#0b5d56",
+        [["/live-frames/stills/still-graph.png", 1]],
+        "Interactive Z0–Z4 Data Vault Graph · Hubs, Links, Satellites & Isolated PII separated cleanly",
+        fadeIn,
+      );
+    }
+    if (tLocal < s2) {
+      const b = easeInOut(prog(tLocal, s1, s1 + 0.45));
+      return stillShowcase(
+        "Stage 3 · 13 Lock-In Constraints & Blast-Radius Review",
+        "ANTI-LOCK-IN AUDIT",
+        "#a9583e",
+        [
+          ["/live-frames/stills/still-graph.png", 1 - b],
+          ["/live-frames/stills/still-constraints.png", b],
+        ],
+        "13 Deterministic Lock-In Constraints · Catch re-keying traps before production loads",
+      );
+    }
+    const b = easeInOut(prog(tLocal, s2, s2 + 0.45));
+    return stillShowcase(
+      "Stage 3 · 6-Pillar Model Quality Score & DuckDB 2× Proof",
+      "GRADE & SAMPLE PROOF",
+      "#165933",
+      [
+        ["/live-frames/stills/still-constraints.png", 1 - b],
+        ["/live-frames/stills/still-score.png", b],
+      ],
+      "6-Pillar Quality Score + Remediation Clusters · Proved twice in DuckDB (0 duplicates)",
+    );
+  }
+
+  const splitP = easeInOut(prog(t, 0.15, 1.8));
+  const fixP = easeOut(prog(t, 1.6, 3.3));
+  const scoreVal = Math.round(74 + 20 * fixP);
+  const arcLen = 2 * Math.PI * 76;
+  const gaugeColor = fixP > 0.45 ? "#0b5d56" : "#cc785c";
+  const pkt = (t * 0.7) % 1;
+
+  return `
+    <div class="stage cream-bg" style="padding:106px 76px 56px;display:flex;flex-direction:column;justify-content:space-between;">
+      ${topFloatingBrand(false)}
+      <div style="text-align:center;">
+        <div class="mono" style="font-size:17px;font-weight:700;color:#a9583e;letter-spacing:0.08em;text-transform:uppercase;margin-bottom:8px;">Automated Governance Triad</div>
+        <h1 class="serif" style="font-size:70px;font-weight:400;">Isolate PII. Score health. <em>Prove twice in memory.</em></h1>
+      </div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:34px;flex:1;align-items:stretch;margin-top:20px;">
+        <div class="card-elev" style="padding:36px;display:flex;flex-direction:column;justify-content:space-between;background:#ffffff;">
+          <span class="tag tag-gold">AUTO-SPLIT PRIVACY STREAM</span>
+          <svg viewBox="0 0 760 270" style="width:100%;height:260px;">
+            <path d="M40,135 L320,135" stroke="#181715" stroke-width="5" />
+            <path d="M320,135 C420,135 440,65 560,65" fill="none" stroke="#5db8a6" stroke-width="5" stroke-dasharray="280" stroke-dashoffset="${280 * (1 - splitP)}" />
+            <path d="M320,135 C420,135 440,205 560,205" fill="none" stroke="#c64545" stroke-width="5" stroke-dasharray="280" stroke-dashoffset="${280 * (1 - splitP)}" />
+            <circle cx="${320 + pkt * 240}" cy="${135 - pkt * 70}" r="8" fill="#0b5d56" />
+            <circle cx="${320 + pkt * 240}" cy="${135 + pkt * 70}" r="8" fill="#c64545" />
+            <rect x="560" y="34" width="180" height="62" rx="14" fill="#eef8f5" stroke="#5db8a6" stroke-width="2" />
+            <text x="650" y="72" text-anchor="middle" font-family="JetBrains Mono" font-size="18" font-weight="700" fill="#0b5d56">BI Analytics</text>
+            <rect x="560" y="174" width="180" height="62" rx="14" fill="#fdf2f2" stroke="#c64545" stroke-width="2" />
+            <text x="650" y="212" text-anchor="middle" font-family="JetBrains Mono" font-size="18" font-weight="700" fill="#8c2323">sat_*_pii Vault</text>
+          </svg>
+          <div class="mono" style="font-size:20px;font-weight:700;color:#165933;">✓ PII Rows Exposed in BI Marts = 0</div>
+        </div>
+        <div class="card-elev" style="padding:36px;display:flex;flex-direction:column;justify-content:space-between;background:#ffffff;">
+          <span class="tag ${fixP > 0.45 ? "tag-teal" : "tag-gold"}">6-PILLAR SCORE &amp; 13 ANTI-LOCK-IN CHECKS</span>
+          <div style="display:flex;align-items:center;gap:36px;">
+            <svg width="190" height="190" viewBox="0 0 190 190">
+              <circle cx="95" cy="95" r="76" fill="none" stroke="#e6dfd8" stroke-width="18" />
+              <circle cx="95" cy="95" r="76" fill="none" stroke="${gaugeColor}" stroke-width="18" stroke-dasharray="${arcLen}" stroke-dashoffset="${arcLen * (1 - scoreVal / 100)}" transform="rotate(-90 95 95)" stroke-linecap="round" />
+              <text x="95" y="96" text-anchor="middle" font-family="JetBrains Mono" font-size="44" font-weight="700" fill="${gaugeColor}">${scoreVal}</text>
+              <text x="95" y="128" text-anchor="middle" font-family="DM Sans" font-size="20" font-weight="700" fill="#57554f">${fixP > 0.45 ? "GRADE A" : "CAP 74 · C"}</text>
+            </svg>
+            <div style="display:grid;gap:14px;flex:1;">
+              <div style="opacity:${fixP};background:#eef8f5;border:1.5px solid #5db8a6;border-radius:14px;padding:14px 18px;">
+                <div class="mono" style="font-size:18px;font-weight:700;color:#0b5d56;">+12 pts · Eliminate Same-As Join Gaps</div>
+              </div>
+              <div style="opacity:${fixP};background:#eef8f5;border:1.5px solid #5db8a6;border-radius:14px;padding:14px 18px;">
+                <div class="mono" style="font-size:18px;font-weight:700;color:#0b5d56;">+8 pts · Prevent Numeric Precision Overflow</div>
+              </div>
+            </div>
+          </div>
+          <div class="mono" style="font-size:19px;color:#57554f;">DuckDB In-Memory 2× Execution → Zero Duplicates</div>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+// BEAT 5 (~15.5s): Flat Zero-Zoom Stage 4 11-Target Export Still -> Day-2 Evolution Split -> Keynote End Card
+function renderShipCta(t, d) {
+  const winEnd = Math.min(5.8, d * 0.36);
+  const endStart = Math.max(winEnd + 4.4, d - 5.2);
+
+  if (t >= endStart) {
+    const endP = easeOut(prog(t, endStart, endStart + 1.0));
+    return `
+      <div class="stage cream-bg" style="display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:80px;">
+        <div style="opacity:${endP};transform:translateY(${(1 - endP) * 20}px);display:flex;flex-direction:column;align-items:center;">
+          <div style="display:flex;align-items:center;gap:14px;margin-bottom:26px;">
+            ${catPawSvg(44)}
+            <span style="font-size:40px;font-weight:700;letter-spacing:-0.02em;">open-dv</span>
+            <span class="mono" style="font-size:18px;padding:6px 14px;border-radius:999px;background:#efe9de;border:1px solid #d5cdc2;color:#57554f;">v2.3.0 · Apache-2.0</span>
+          </div>
+          <h1 class="serif" style="font-size:94px;line-height:1.01;font-weight:400;max-width:1440px;margin-bottom:32px;">
+            AI speed without <em>AI liability</em>.
+          </h1>
+          <div class="card-obs mono" style="font-size:30px;padding:24px 46px;border-radius:18px;margin-bottom:28px;border-color:#cc785c;">
+            <span style="color:#e8a55a;">$</span> uv tool install open-dv-py &amp;&amp; opendv serve
+          </div>
+          <div class="mono" style="font-size:21px;color:#57554f;">Local Web Workbench · 105-Command CLI · AI Agent Skills (opendv-copilot)</div>
+        </div>
+      </div>
+    `;
+  }
+
+  if (t < winEnd) {
+    return stillShowcase(
+      "Stage 4 · 11 Storage & Format Targets · DuckDB Materialized",
+      "11 EXPORT TARGETS",
+      "#165933",
+      [["/live-frames/stills/still-export.png", 1]],
+      "Snowflake · Databricks · BigQuery · dbt · Iceberg · DuckDB · Postgres · Redshift · ClickHouse · Fabric · Parquet",
+      1,
+    );
+  }
+
+  const wP = backOut(prog(t, winEnd, winEnd + 1.1));
+  const arcP = easeInOut(prog(t, winEnd + 1.0, winEnd + 2.2));
+  return `
+    <div class="stage cream-bg" style="padding:108px 80px 64px;display:flex;flex-direction:column;justify-content:space-between;">
+      ${topFloatingBrand(false)}
+      <div style="text-align:center;">
+        <div class="mono" style="font-size:17px;font-weight:700;color:#0b5d56;letter-spacing:0.08em;text-transform:uppercase;margin-bottom:8px;">Additive Day-2 Evolution</div>
+        <h1 class="serif" style="font-size:74px;font-weight:400;">New custodians &amp; restated prices append. <em>Zero rewrites.</em></h1>
+      </div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:36px;flex:1;align-items:center;">
+        <div class="card-obs" style="padding:42px;opacity:${wP};transform:translateY(${(1 - wP) * 28}px);">
+          <span class="tag" style="background:#cc785c;color:#fff;border:none;">WAVE 1 SEALED BASELINE</span>
+          <h2 class="serif" style="font-size:44px;font-weight:400;margin:18px 0 16px;color:#faf9f5;">Keys &amp; Hashes Frozen Forever</h2>
+          <p style="font-size:22px;color:#d6cfc2;line-height:1.5;">Existing BI marts and Wave 1 identifiers never suffer breaking table rewrites.</p>
+          <div class="mono" style="margin-top:26px;background:#165933;color:#e1f5e7;padding:14px 20px;border-radius:12px;font-size:19px;font-weight:700;">0 ALTER TABLE · 0 DROPPED COLUMNS</div>
+        </div>
+        <div class="card-elev" style="padding:42px;background:#eef8f5;border-color:#5db8a6;opacity:${arcP};transform:translateY(${(1 - arcP) * 24}px);">
+          <span class="tag tag-teal">WAVE 2 ADDITIVE EXTENSION</span>
+          <div class="mono" style="font-size:28px;font-weight:700;color:#0b5d56;margin:18px 0 14px;">European Custodian ↔ US Holding</div>
+          <div class="card-obs mono" style="padding:20px 24px;font-size:20px;line-height:1.65;">
+            <div style="color:#e8a55a;">Oct 20 Initial Close → $216.28</div>
+            <div style="color:#5db872;">Nov 20 Restated Close → $245.00</div>
+          </div>
+        </div>
+      </div>
+    </div>
   `;
 }
 
 window.renderPoster = () => {
   document.getElementById("app").innerHTML = `
-    <div style="height:100%;display:flex;flex-direction:column;justify-content:space-between;">
-      <div class="topbar">
-        <div class="brand">
-          <svg width="32" height="32" viewBox="0 0 24 24" fill="none"><rect x="1" y="1" width="22" height="22" rx="6" fill="#faf9f5" stroke="#d5cdc2" stroke-width="1.5"/><g stroke="#141413" stroke-width="2.1" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/><line x1="7" y1="7" x2="17" y2="17"/><line x1="17" y1="7" x2="7" y2="17"/></g></svg>
-          <span style="font-size:28px;">open-dv</span><span class="badge-ver">v2.0</span>
-        </div>
-        <div class="sub-pill">60s Product &amp; Architecture Film</div>
-      </div>
-      <div style="margin:auto 0;">
-        <div class="eyebrow" style="font-size:20px;margin-bottom:16px;">Agentic Data Vault 2.0 Compiler &amp; Lifecycle Manager</div>
-        <h1 style="font-family:'Instrument Serif',serif;font-size:96px;line-height:1.0;font-weight:400;max-width:1550px;margin-bottom:44px;">
-          Model business concepts with <em>agents</em>.<br/>Prove every table. Evolve safely.
+    <div class="stage cream-bg" style="padding:72px 84px;display:grid;grid-template-columns:1.08fr 0.92fr;gap:52px;align-items:center;">
+      ${topFloatingBrand(false)}
+      <div>
+        <span class="tag tag-gold" style="margin-bottom:22px;">65s Product Film · v2.3.0</span>
+        <h1 class="serif" style="font-size:94px;line-height:0.99;font-weight:400;margin-bottom:28px;">
+          AI speed without <em>AI liability</em>.
         </h1>
-        <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:24px;">
-          <div class="card"><span class="tag tag-red">01 Motivation</span><h3 style="font-size:24px;margin-top:12px;">Stop Key Collisions &amp; Destructive Updates</h3></div>
-          <div class="card-amber"><span class="tag tag-gold">02 Agentic Hold</span><h3 style="font-size:24px;margin-top:12px;">Disambiguate IDs Before Writing SQL</h3></div>
-          <div class="card-teal"><span class="tag tag-teal">03 DuckDB Proof</span><h3 style="font-size:24px;margin-top:12px;">Catch PII Leaks &amp; Prove 2x Loads</h3></div>
-          <div class="card-green"><span class="tag tag-green">04 Day-2 Locks</span><h3 style="font-size:24px;margin-top:12px;">Append ESG, LEI &amp; Restatements</h3></div>
+        <p style="font-size:26px;line-height:1.45;color:#3d3d3a;max-width:740px;">
+          See how Open-DV resolves ID collisions, maps your Vault model graph, screens 13 Lock-In checks, and proves SQL twice in DuckDB.
+        </p>
+      </div>
+      <div class="card-obs" style="padding:36px;transform:rotate(-1.2deg);border-color:#cc785c;">
+        <div style="display:flex;justify-content:space-between;margin-bottom:22px;" class="mono">
+          <span class="tag tag-dark-red">PRE-FLIGHT AUDIT</span>
+          <span style="color:#5db872;font-weight:700;">GRADE A · 94 / 100</span>
+        </div>
+        <div class="mono" style="background:#0d0c0b;border:1px solid #35312c;border-radius:14px;padding:18px 20px;font-size:18px;margin-bottom:16px;color:#ff9c9c;text-decoration:line-through;line-height:1.5;">
+          JOIN ON id → 0% OVERLAP · CORRUPTED<br/>
+          Officer Email Exposed in Analytics Mart
+        </div>
+        <div class="mono" style="background:#102924;border:1.5px solid #5db8a6;border-radius:14px;padding:20px;font-size:18px;color:#aef0df;line-height:1.6;">
+          ✓ Human Hold Resolved · 100% Column Coverage<br/>
+          ✓ 13 Lock-In Checks · DuckDB 2× Verified<br/>
+          ✓ Snowflake · Databricks · dbt · Iceberg
         </div>
       </div>
-      <div class="mono" style="font-size:18px;color:#57554f;">Featuring simplified motion diagrams &amp; live Open-DV Workbench walkthrough clips</div>
     </div>
   `;
 };
 
-window.renderFrame = (sceneId, tSec, durationSec, liveUrl) => {
+window.renderFrame = (sceneId, tSec, durationSec) => {
   const el = document.getElementById("app");
-  if (sceneId === "intro-problem") el.innerHTML = renderScene1(tSec, durationSec);
-  else if (sceneId === "intro-ontology") el.innerHTML = renderScene2(tSec, durationSec, liveUrl);
-  else if (sceneId === "intro-vault") el.innerHTML = renderScene3(tSec, durationSec, liveUrl);
-  else el.innerHTML = renderScene4(tSec, durationSec, liveUrl);
+  if (sceneId === "intro-trap") el.innerHTML = renderTrap(tSec, durationSec);
+  else if (sceneId === "intro-split") el.innerHTML = renderSplit(tSec, durationSec);
+  else if (sceneId === "intro-hold") el.innerHTML = renderHold(tSec, durationSec);
+  else if (sceneId === "intro-score-proof") el.innerHTML = renderScoreProof(tSec, durationSec);
+  else el.innerHTML = renderShipCta(tSec, durationSec);
 };
 window.renderPoster();
 </script>

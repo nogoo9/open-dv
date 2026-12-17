@@ -13,10 +13,10 @@ const firstEsg = w2?.rows[0] ?? {};
 export const DOMAIN_MODES: readonly DomainModeSpec[] = [
 	{
 		id: "fibo",
-		label: "FIBO Pack v2",
+		label: "5 Reference Packs + 6 DomainPacks",
 		cliFlag: "--domain-mode fibo",
 		summary:
-			"Grounds columns against 2,240 financial industry classes, 767 properties, and 942 individuals offline.",
+			"Grounds columns offline via bundled JCS packs (FIBO, FHIR/OMOP, ISA-95/GS1, TMF SID, Schema.org) and 29 domain validators.",
 	},
 	{
 		id: "glossary",

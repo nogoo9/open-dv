@@ -9,7 +9,7 @@ export const QUICKSTART_MODES: readonly QuickStartModeTab[] = [
 			"Install open-dv-py from PyPI or run from source, inspect tables and PDFs locally, answer holds, and run DuckDB proofs.",
 		commands: [
 			"uv tool install open-dv-py && opendv --json doctor",
-			"uv run opendv secrets set",
+			"uv run opendv secrets set GEMINI_API_KEY --prompt",
 			"uv run opendv serve --host 127.0.0.1 --port 8420",
 		],
 	},
@@ -19,8 +19,9 @@ export const QUICKSTART_MODES: readonly QuickStartModeTab[] = [
 		summary:
 			"Script reproducible projects, switch domain modes, verify gates in CI, and export portable ZIP bundles.",
 		commands: [
-			"uv run opendv project init --project am_demo --domain-mode fibo",
+			"uv run opendv project init --project am_demo --namespace am_custody --domain-mode fibo",
 			"uv run opendv --json vault verify --project am_demo",
+			"uv run opendv --json score evaluate --project am_demo",
 			"uv run opendv project export --project am_demo --out am_demo.opendv.zip",
 		],
 	},
@@ -28,21 +29,22 @@ export const QUICKSTART_MODES: readonly QuickStartModeTab[] = [
 		id: "mcp",
 		label: "MCP & Stateless CI",
 		summary:
-			"Run local document parsing or expose scoped project state to agy, Claude, and Gemini agents via stdio MCP.",
+			"Run stateless Lock-In audits, parse documents locally, or expose scoped project state to agy, Claude, and Gemini agents via stdio MCP.",
 		commands: [
-			"uv run opendv mcp serve",
+			"uv run opendv mcp serve --profile analysis",
+			"uv run opendv --json constraints analyze --project am_demo",
 			"uv run opendv --json parse inspect data/public_am/am_custody_and_voting_guide.pdf",
-			"uv run opendv --json ontology docs --action sections --doc data/public_am/am_custody_and_voting_guide.pdf",
 		],
 	},
 	{
 		id: "skills",
 		label: "Standalone Skills",
 		summary:
-			"Export the bundled data-vault-2-modeling and open-dv skills into external coding agents with zero project DB required.",
+			"Export 7 bundled skills (including opendv-copilot, opendv-constraints, and opendv-scoring) into coding agents with zero project DB required.",
 		commands: [
 			"uv run opendv skills list",
 			"uv run opendv skills export --skill data-vault-2-modeling --target agents",
+			"uv run opendv skills export --skill opendv-scoring --target claude",
 		],
 	},
 ];

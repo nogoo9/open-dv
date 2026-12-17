@@ -48,7 +48,7 @@ uv run opendv --json doctor --probe
 - **Optional scanned-PDF OCR:** Install system Tesseract (`brew install tesseract` on macOS, `sudo apt install tesseract-ocr` on Debian/Ubuntu, or `winget install UB-Mannheim.TesseractOCR` on Windows) alongside `open-dv-py[ocr]`.
 
 If `doctor --probe` reports missing provider auth (`PROBLEM` / `remediation.actions`):
-- **API-key harness (fast, avoids nested CLI spawning inside `agy`/`claude`):** Have the human run `opendv secrets set --key GEMINI_API_KEY --prompt` (or `ANTHROPIC_API_KEY`) in a TTY, then configure `uv run opendv --json settings set --harness-provider gemini` (or `claude`).
+- **API-key harness (fast, avoids nested CLI spawning inside `agy`/`claude`):** Have the human run `opendv secrets set GEMINI_API_KEY --prompt` (or `ANTHROPIC_API_KEY`) in a TTY, then configure `uv run opendv --json settings set --harness-provider gemini` (or `claude`).
 - **Existing CLI harness (uses signed-in CLI quota):** `uv run opendv --json settings set --harness-provider agy` (or `claude-cli`).
 
 ---

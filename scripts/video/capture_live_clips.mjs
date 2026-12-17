@@ -53,7 +53,7 @@ async function attachPathSource(page, kind, relPath) {
 	await page.getByLabel("Workspace path or URI").fill(relPath);
 	await page.getByRole("button", { name: "Attach", exact: true }).click();
 	const baseName = relPath.split("/").pop() ?? relPath;
-	await waitVisible(page.locator("main .pill").getByText(baseName).first());
+	await waitVisible(page.locator("main table").getByText(baseName).first());
 }
 
 async function recordClip(page, clipName, actionFn) {
@@ -144,13 +144,13 @@ async function main() {
 
 		await attachPathSource(page, "sqlite", "public_am/am_sec_treasury_ibor.sqlite");
 		await attachPathSource(page, "parquet", "public_am/am_esg_stewardship_proxy.parquet");
-		await page.getByRole("button", { name: "Upload File" }).click();
+		await page.getByRole("button", { name: /Upload Files?/i }).click();
 		await page
-			.getByLabel("Upload source file")
+			.getByLabel(/Upload source files?/i)
 			.setInputFiles(join(PUBLIC_AM_DIR, "am_stewardship_domain_notes.md"));
 		await page.getByRole("button", { name: "Upload & Profile" }).click();
 		await waitVisible(
-			page.locator("main .pill").getByText(/am_stewardship_domain_notes\.md/).first(),
+			page.locator("main table").getByText(/am_stewardship_domain_notes\.md/).first(),
 		);
 
 		// Stage 2 live clip: Discovery + Hold + Extracted Evidence + Ontology Explorer
@@ -172,7 +172,7 @@ async function main() {
 			await waitVisible(page.getByText(/STEP4 · COMPLETED/i), 25_000);
 			await page.getByRole("tab", { name: "Extracted Evidence" }).click();
 			await page.waitForTimeout(550);
-			await page.getByRole("button", { name: "Accept All Grounded" }).click();
+			await page.getByRole("button", { name: /Accept All Ready/i }).click();
 			await page.waitForTimeout(350);
 			await page.getByRole("button", { name: "Validate & Save" }).click();
 			await page.getByText(/unsaved edit\(s\)/i).waitFor({ state: "hidden", timeout: 15_000 });
@@ -189,9 +189,38 @@ async function main() {
 			await waitVisible(page.getByText(/STEP6 · COMPLETED/i), 30_000);
 			await page.getByRole("button", { name: "Z2", exact: true }).click();
 			await page.waitForTimeout(700);
-			await page.getByRole("tab", { name: "Rule Scorecard" }).click();
-			await page.waitForTimeout(700);
-			await page.getByRole("tab", { name: "Sample-Row Proof" }).click();
+			await page.evaluate(() => window.scrollTo(0, 0));
+			await page.waitForTimeout(200);
+			const stage3ShotPng = join(OUT_ROOT, "stage-3-vault-proof.png");
+			await page.screenshot({ path: stage3ShotPng, type: "png" });
+			const stage3ShotWebp = join(
+				REPO_ROOT,
+				"apps",
+				"opendv-website",
+				"public",
+				"screenshots",
+				"stage-3-vault-proof.webp",
+			);
+			await new Promise((res, rej) => {
+				const ff = spawn(
+					"ffmpeg",
+					["-y", "-i", stage3ShotPng, "-vf", "scale=1280:720:flags=lanczos", "-quality", "85", stage3ShotWebp],
+					{ stdio: ["ignore", "ignore", "pipe"] },
+				);
+				let err = "";
+				ff.stderr.on("data", (d) => {
+					err += d.toString();
+				});
+				ff.on("close", (code) => {
+					if (code === 0) res();
+					else rej(new Error(`ffmpeg stage3 webp failed (${code}): ${err}`));
+				});
+			});
+			await page.getByRole("tab", { name: "Model Score" }).click();
+			await page.waitForTimeout(850);
+			await page.getByRole("tab", { name: "Lock-In & Constraints" }).click();
+			await page.waitForTimeout(850);
+			await page.getByRole("tab", { name: "Sample Proofs" }).click();
 			await page.getByRole("button", { name: "Run Sample-Row Proof" }).click();
 			await waitVisible(page.locator("main").getByText(/COMPUTED|CACHE_HIT/i), 15_000);
 			await page.waitForTimeout(750);
@@ -205,7 +234,7 @@ async function main() {
 			await page.getByRole("button", { name: /Compile Selected \(duckdb_local\)/i }).click();
 			await waitVisible(page.getByText(/Generated Files:/i), 20_000);
 			await page.waitForTimeout(550);
-			await page.getByRole("button", { name: "Materialize Target" }).click();
+			await page.getByRole("button", { name: "Materialize Target", exact: true }).click();
 			await waitVisible(page.getByText(/Loaded \d+ rows/i), 25_000);
 			const sqlInput = page.getByLabel("DuckDB SQL query");
 			await sqlInput.fill(

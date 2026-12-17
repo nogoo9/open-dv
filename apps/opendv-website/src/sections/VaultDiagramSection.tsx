@@ -24,7 +24,9 @@ export function VaultDiagramSection({
 						<p className="prose">
 							Step a single SEC 13F position from immutable Bronze through
 							Business Vault PITs and Consumption Marts, then inject real
-							modeling faults to see symbolic gates and DuckDB repairs.
+							modeling faults to see symbolic gates (incl. Gate V1b), 6-pillar
+							Model Quality Score, 13 CON-* Lock-In Constraints, and DuckDB
+							repairs.
 						</p>
 					</div>
 				</div>
@@ -39,8 +41,8 @@ export function VaultDiagramSection({
 
 				<div className="blog-go-deeper">
 					<span>
-						<strong>Go Deeper:</strong> Inspect the full 3-Loop CEGAR (V1–V8)
-						verifier equations and Z0–Z4 synthesis rules.
+						<strong>Go Deeper:</strong> Inspect the full 3-Loop CEGAR (V1–V8),
+						Lock-In Constraints, and 6-pillar Model Score equations.
 					</span>
 					<a href={withBase(SITE_ROUTES.whitepaper, basePath)}>
 						Read the V2 Technical Whitepaper →

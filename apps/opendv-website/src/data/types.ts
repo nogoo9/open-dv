@@ -39,6 +39,7 @@ export interface LifecyclePillar {
 
 export interface VaultPrimitiveCard {
 	readonly id: string;
+	readonly roleBadge?: string | undefined;
 	readonly title: string;
 	readonly plainRole: string;
 	readonly sqlPattern: string;

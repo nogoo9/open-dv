@@ -1,44 +1,54 @@
 {
 	"intro": [
 		{
-			"id": "intro-problem",
+			"id": "intro-trap",
 			"number": 1,
 			"timestamp": "00:00",
 			"startSec": 0,
-			"endSec": 13,
-			"title": "Why Multi-Source Schemas & Updates Break",
-			"summary": "Why colliding cik columns, PDF rules, and UPDATE-in-place lose history.",
-			"transcript": "When SEC holdings and security master files both use a column named cik, naive SQL merges different entities. Worse, UPDATE-in-place overwrites historical market values."
+			"endSec": 14,
+			"title": "The Real Trap: Collisions, PII Leaks & Lost History",
+			"summary": "Unchecked AI SQL merges unrelated companies, exposes officer emails, and overwrites audited fund closes.",
+			"transcript": "Ask AI to unify portfolio holdings, ESG policy PDFs, and fund closes—and unchecked SQL merges unrelated companies, leaks officer emails, and overwrites audited history."
 		},
 		{
-			"id": "intro-ontology",
+			"id": "intro-split",
 			"number": 2,
-			"timestamp": "00:13",
-			"startSec": 13,
-			"endSec": 24,
-			"title": "Agree on Shared Meaning Before Writing SQL",
-			"summary": "Profile tables locally, quote policy PDFs, pause on holds, and lock Graph A.",
-			"transcript": "Open-DV scans your tables and custody guides locally, pauses when an ID is ambiguous, and locks an approved business ontology before generating a single table."
+			"timestamp": "00:14",
+			"startSec": 14,
+			"endSec": 28,
+			"title": "AI Speed Without AI Liability",
+			"summary": "Raw data stays masked locally; AI drafts blueprints only while deterministic compilers prove every rule.",
+			"transcript": "Open-DV delivers AI speed without AI liability. Raw data stays masked locally, AI proposes structured blueprints only, and deterministic compilers prove every rule before SQL exists."
 		},
 		{
-			"id": "intro-vault",
+			"id": "intro-hold",
 			"number": 3,
-			"timestamp": "00:24",
-			"startSec": 24,
-			"endSec": 36,
-			"title": "Synthesize 5-Zone Data Vault & Prove in DuckDB",
-			"summary": "Compile Z0-Z4 SQL/dbt deterministically and catch faults with symbolic + DuckDB proofs.",
-			"transcript": "An AI planner drafts declarative JSON, while deterministic verifiers and an in-memory DuckDB sandbox prove key isolation, PII splitting, and 2x idempotency."
+			"timestamp": "00:28",
+			"startSec": 28,
+			"endSec": 40,
+			"title": "Human Sign-Off on Ambiguous IDs & 100% Coverage",
+			"summary": "Pause once on conflicting ID columns, confirm business intent, and account for every source column.",
+			"transcript": "When two feeds reuse an ID column with conflicting meanings, Open-DV pauses once for human sign-off, locks shared business intent, and accounts for every column."
 		},
 		{
-			"id": "intro-evolution",
+			"id": "intro-score-proof",
 			"number": 4,
-			"timestamp": "00:36",
-			"startSec": 36,
-			"endSec": 49,
-			"title": "Evolve Across Waves Without Breaking Views",
-			"summary": "Add ESG metrics, EU LEI Same-As Links, and bi-temporal NAV restatements additively.",
-			"transcript": "As new waves bring ESG scores, European LEIs, or restated NAV prices, Open-DV appends companion Satellites and Same-As Links without altering Wave 1 tables."
+			"timestamp": "00:40",
+			"startSec": 40,
+			"endSec": 54,
+			"title": "Model Graph, 13 Lock-In Checks, 6-Pillar Score & DuckDB",
+			"summary": "Map the Vault graph, isolate privacy tables, review 13 anti-lock-in checks across 6 pillars, and prove zero duplicates.",
+			"transcript": "Next, Open-DV maps your Data Vault model graph, quarantines emails into privacy tables, scores thirteen anti-lock-in checks across six quality pillars, and proves zero duplicates twice in DuckDB."
+		},
+		{
+			"id": "intro-ship-cta",
+			"number": 5,
+			"timestamp": "00:54",
+			"startSec": 54,
+			"endSec": 71,
+			"title": "11 Targets, Zero-Rewrite Evolution & Local Install",
+			"summary": "Compile across 11 platforms and append European custodians or restated closes with zero rewrites.",
+			"transcript": "Compile once across eleven platforms including Snowflake, Databricks, BigQuery, dbt, and Iceberg. When European custodians or restated prices arrive later, Open-DV appends with zero rewrites. Try it locally today."
 		}
 	],
 	"walkthrough": [

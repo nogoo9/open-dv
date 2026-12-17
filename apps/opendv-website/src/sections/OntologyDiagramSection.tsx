@@ -23,7 +23,9 @@ export function OntologyDiagramSection({
 						<p className="prose">
 							Inspect every step on the bundled <code>public_am</code>{" "}
 							micro-slice, switch across three views, or onboard any domain via
-							FIBO, a YAML/Excel sidecar, or auto-bootstrapped terms.
+							5 bundled reference packs &amp; 6 DomainPacks (Finance,
+							Healthcare, Manufacturing, Telecom, B2B, SAP ERP), a YAML/Excel
+							sidecar, or auto-bootstrapped terms.
 						</p>
 					</div>
 				</div>

@@ -248,8 +248,14 @@
 
 @media (min-width: 44rem) {
 	.hero-pillars {
-		grid-template-columns: repeat(3, minmax(0, 1fr));
+		grid-template-columns: repeat(2, minmax(0, 1fr));
 		gap: 1.5rem;
+	}
+}
+
+@media (min-width: 64rem) {
+	.hero-pillars {
+		grid-template-columns: repeat(4, minmax(0, 1fr));
 	}
 }
 
@@ -1067,6 +1073,52 @@ dialog::backdrop {
 	padding-block-start: 0.5rem;
 	border-block-start: 1px solid var(--border);
 	font-size: 0.9rem;
+}
+
+.code-disclosure {
+	margin-block-start: 0.75rem;
+	border: 1px solid var(--border);
+	border-radius: var(--radius);
+	background: var(--bg-canvas);
+	padding: 0.55rem 0.95rem;
+}
+
+.code-disclosure summary {
+	display: flex;
+	align-items: center;
+	min-block-size: 44px;
+	font-size: 0.9rem;
+	font-weight: 500;
+	color: var(--ink);
+	cursor: pointer;
+}
+
+.score-pillar-list {
+	display: grid;
+	gap: 0.8rem;
+}
+
+.score-pillar-row {
+	display: grid;
+	gap: 0.25rem;
+}
+
+.score-bar-track {
+	block-size: 0.5rem;
+	border-radius: 999px;
+	background: var(--border);
+	overflow: hidden;
+}
+
+.score-bar-fill {
+	block-size: 100%;
+	border-radius: 999px;
+	background: var(--primary);
+	transition: width 180ms ease;
+}
+
+.score-bar-fill-after {
+	background: var(--accent-teal);
 }
 
 /* Whitepaper Editorial Layout (Anthropic Research / Engineering Reference) */
