@@ -37,6 +37,11 @@ from opendv.project._os.acl import (
     replace_with_retry,
     set_owner_only_permissions,
 )
+from opendv.project.stores._sqlite_merkle import (
+    DECOMPOSABLE_KINDS,
+    deconstruct_to_merkle,
+    write_entity_lookup,
+)
 
 _VALID_SOURCE_KINDS: Final[frozenset[str]] = frozenset(get_args(SourceKind))
 _VALID_SOURCE_STATUSES: Final[frozenset[str]] = frozenset(get_args(SourceStatus))
@@ -436,7 +441,21 @@ def insert_artifact_row(
                 deactivated_revs,
             )
     is_active = 0 if policy.mutability == "append_only" else 1
-    payload_json = dumps_jcs_bytes(op.payload).decode("utf-8") if op.payload is not None else None
+    manifest = None
+    payload_json: str | None
+    if op.payload is not None and op.kind in DECOMPOSABLE_KINDS:
+        manifest, payload_json, _ = deconstruct_to_merkle(
+            conn,
+            op.revision_id,
+            op.kind,
+            op.payload,
+            write_lookup=False,
+            logical_content_sha256=op.content_sha256,
+        )
+    else:
+        payload_json = (
+            dumps_jcs_bytes(op.payload).decode("utf-8") if op.payload is not None else None
+        )
     prov_json = op.input_provenance.model_dump_json() if op.input_provenance is not None else None
     try:
         conn.execute(
@@ -468,6 +487,15 @@ def insert_artifact_row(
             f"Artifact write conflict on '{op.revision_id}' ({op.kind}:{op.key}): {exc}",
             error_code=ErrorCode.REVISION_CONFLICT,
         ) from exc
+    if manifest is not None:
+        try:
+            write_entity_lookup(conn, op.revision_id, manifest)
+        except sqlite3.IntegrityError as exc:
+            raise OpenDVError(
+                f"Failed to index Merkle entity_lookup for '{op.revision_id}': {exc}",
+                error_code=ErrorCode.INTERNAL_SERVER_ERROR,
+                context={"revision_id": op.revision_id, "reason": "SQLITE_CORRUPT"},
+            ) from exc
     return deactivated_revs
 
 

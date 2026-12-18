@@ -1,4 +1,4 @@
-"""SQLite schemas, ?mode=ro URI recovery, and ephemeral connection helpers."""
+"""SQLite schema checks, ?mode=ro URI recovery, and ephemeral connection helpers."""
 
 from __future__ import annotations
 
@@ -14,239 +14,22 @@ from opendv.models._security_guards import (
     _is_reparse_or_symlink,
     reject_symlinks_on_path_and_ancestors,
 )
-from opendv.models.errors import ErrorCode, OpenDVError
+from opendv.models.errors import LEGACY_SQLITE_SCHEMA_RESET_REQUIRED, ErrorCode, OpenDVError
 from opendv.project._os.locks import locked_file_access
 from opendv.project._os.proc_fs import check_wal_filesystem_safe
+from opendv.project.stores._sqlite_schema_ddl import (
+    _PRE_SEAL_BRIEF_V5_DDL,
+    _SHARD_CACHE_V6_DDL,
+    PROJECT_DDL,
+    RUNTIME_DDL,
+    RUNTIME_USER_VERSION,
+    USER_VERSION,
+)
 
-USER_VERSION: Final[int] = 1
-RUNTIME_USER_VERSION: Final[int] = 5
 _BUSY_TIMEOUT_MS: Final[int] = 5000
-
 _SQLITE_BUSY_CODES: Final[frozenset[int]] = frozenset({5, 6})
 _SQLITE_CORRUPT_CODES: Final[frozenset[int]] = frozenset({11, 24, 26})
 _SQLITE_WAL_RECOVER_CODES: Final[frozenset[int]] = frozenset({8, 10, 14})
-
-PROJECT_DDL: Final[tuple[str, ...]] = (
-    """
-    CREATE TABLE IF NOT EXISTS projects (
-        project_id TEXT PRIMARY KEY,
-        domain_namespace TEXT NOT NULL,
-        open_wave_id TEXT,
-        latest_sealed_wave_id TEXT,
-        active_ontology_rev_id TEXT,
-        active_vault_ir_rev_id TEXT,
-        settings_snapshot_json TEXT NOT NULL,
-        lease_fence_epoch INTEGER NOT NULL DEFAULT 0,
-        deleting_at TEXT,
-        created_at TEXT NOT NULL,
-        updated_at TEXT NOT NULL
-    )
-    """,
-    """
-    CREATE TABLE IF NOT EXISTS waves (
-        wave_id TEXT PRIMARY KEY,
-        wave_number INTEGER NOT NULL UNIQUE,
-        status TEXT NOT NULL CHECK (status IN ('OPEN', 'SEALED')),
-        certification_status TEXT CHECK (
-            certification_status IN ('CERTIFIED_FAST', 'CERTIFIED')
-            OR certification_status IS NULL
-        ),
-        ontology_rev_id TEXT,
-        active_vault_ir_rev_id TEXT,
-        evolution_lock_rev_id TEXT,
-        frozen_consent_json TEXT,
-        sealed_at TEXT,
-        created_at TEXT NOT NULL,
-        updated_at TEXT NOT NULL
-    )
-    """,
-    "CREATE UNIQUE INDEX IF NOT EXISTS idx_waves_single_open "
-    "ON waves(status) WHERE status = 'OPEN'",
-    """
-    CREATE TABLE IF NOT EXISTS artifacts (
-        seq_id INTEGER PRIMARY KEY AUTOINCREMENT,
-        revision_id TEXT NOT NULL UNIQUE,
-        kind TEXT NOT NULL,
-        artifact_key TEXT NOT NULL,
-        wave_id TEXT REFERENCES waves(wave_id) ON DELETE SET NULL,
-        run_id TEXT,
-        parent_rev_id TEXT,
-        content_sha256 TEXT NOT NULL,
-        payload_json TEXT,
-        input_provenance_json TEXT,
-        attachment_ref TEXT,
-        metadata_json TEXT NOT NULL,
-        is_active INTEGER NOT NULL DEFAULT 1,
-        created_at TEXT NOT NULL
-    )
-    """,
-    """
-    CREATE UNIQUE INDEX IF NOT EXISTS idx_artifacts_active_key
-    ON artifacts(kind, artifact_key) WHERE is_active = 1
-    """,
-    """
-    CREATE INDEX IF NOT EXISTS idx_artifacts_kind_wave_seq
-    ON artifacts(kind, wave_id, seq_id)
-    """,
-    """
-    CREATE INDEX IF NOT EXISTS idx_artifacts_run_seq
-    ON artifacts(run_id, seq_id) WHERE run_id IS NOT NULL
-    """,
-    """
-    CREATE TABLE IF NOT EXISTS wave_pinned_revisions (
-        wave_id TEXT NOT NULL REFERENCES waves(wave_id) ON DELETE CASCADE,
-        revision_id TEXT NOT NULL REFERENCES artifacts(revision_id),
-        role TEXT NOT NULL,
-        source_id TEXT,
-        PRIMARY KEY (wave_id, revision_id, role)
-    )
-    """,
-    """
-    CREATE INDEX IF NOT EXISTS idx_wave_pins_revision
-    ON wave_pinned_revisions(revision_id)
-    """,
-    """
-    CREATE INDEX IF NOT EXISTS idx_wave_pins_source
-    ON wave_pinned_revisions(source_id, wave_id) WHERE source_id IS NOT NULL
-    """,
-    """
-    CREATE TABLE IF NOT EXISTS sources (
-        source_id TEXT PRIMARY KEY,
-        kind TEXT NOT NULL,
-        uri_or_filename TEXT NOT NULL,
-        binary_sha256 TEXT,
-        connector_config_json TEXT NOT NULL,
-        status TEXT NOT NULL,
-        table_count INTEGER NOT NULL DEFAULT 0,
-        page_count INTEGER NOT NULL DEFAULT 0,
-        active_profile_rev_id TEXT,
-        active_doc_map_rev_id TEXT,
-        tables_index_json TEXT NOT NULL,
-        approved_scan_pages_json TEXT NOT NULL DEFAULT '[]',
-        attached_at TEXT NOT NULL
-    )
-    """,
-    "CREATE INDEX IF NOT EXISTS idx_sources_status ON sources(status)",
-)
-
-_PRE_SEAL_BRIEF_V5_DDL: Final[tuple[str, ...]] = (
-    """
-    CREATE TABLE IF NOT EXISTS pre_seal_brief_cache (
-        project_id TEXT NOT NULL,
-        cache_key TEXT NOT NULL,
-        wave_id TEXT NOT NULL,
-        vault_ir_sha256 TEXT NOT NULL,
-        payload_json TEXT NOT NULL,
-        updated_at TEXT NOT NULL,
-        PRIMARY KEY (project_id, cache_key)
-    )
-    """,
-    """
-    CREATE INDEX IF NOT EXISTS idx_pre_seal_brief_proj_lru
-    ON pre_seal_brief_cache(project_id, updated_at)
-    """,
-)
-
-RUNTIME_DDL: Final[tuple[str, ...]] = (
-    """
-    CREATE TABLE IF NOT EXISTS leases (
-        lease_key TEXT PRIMARY KEY,
-        project_id TEXT NOT NULL,
-        lease_kind TEXT NOT NULL CHECK (
-            lease_kind IN ('active_job_lease', 'duckdb_write', 'duckdb_export_read')
-        ),
-        target_id TEXT,
-        holder_run_id TEXT NOT NULL,
-        holder_pid INTEGER NOT NULL,
-        process_start_ts INTEGER NOT NULL,
-        host_id TEXT NOT NULL,
-        lease_epoch INTEGER NOT NULL DEFAULT 0,
-        harness_provider TEXT,
-        step TEXT,
-        heartbeat_at TEXT NOT NULL,
-        expires_at TEXT NOT NULL
-    )
-    """,
-    "CREATE INDEX IF NOT EXISTS idx_leases_project ON leases(project_id, lease_kind)",
-    """
-    CREATE TABLE IF NOT EXISTS control_signals (
-        seq INTEGER PRIMARY KEY AUTOINCREMENT,
-        project_id TEXT NOT NULL,
-        run_id TEXT NOT NULL,
-        signal_id TEXT NOT NULL UNIQUE,
-        payload_json TEXT NOT NULL,
-        created_at TEXT NOT NULL
-    )
-    """,
-    "CREATE INDEX IF NOT EXISTS idx_ctrl_proj_run_seq ON control_signals(project_id, run_id, seq)",
-    """
-    CREATE TABLE IF NOT EXISTS run_events (
-        project_id TEXT NOT NULL,
-        run_id TEXT NOT NULL,
-        seq INTEGER NOT NULL,
-        ts TEXT NOT NULL,
-        event_type TEXT NOT NULL,
-        step TEXT NOT NULL,
-        payload_json TEXT NOT NULL,
-        PRIMARY KEY (project_id, run_id, seq)
-    )
-    """,
-    """
-    CREATE TABLE IF NOT EXISTS run_state_records (
-        project_id TEXT NOT NULL,
-        run_id TEXT NOT NULL,
-        record_kind TEXT NOT NULL CHECK (
-            record_kind IN (
-                'run_state',
-                'run_checkpoint',
-                'attempt_snapshot',
-                'cegar_result',
-                'document_scan_pool'
-            )
-        ),
-        seq INTEGER NOT NULL DEFAULT 0,
-        attempt_id TEXT,
-        payload_json TEXT NOT NULL,
-        updated_at TEXT NOT NULL,
-        PRIMARY KEY (project_id, run_id, record_kind, seq)
-    )
-    """,
-    """
-    CREATE INDEX IF NOT EXISTS idx_run_state_proj_kind
-    ON run_state_records(project_id, record_kind, updated_at)
-    """,
-    """
-    CREATE TABLE IF NOT EXISTS sample_proof_cache (
-        project_id TEXT NOT NULL,
-        cache_key TEXT NOT NULL,
-        wave_id TEXT NOT NULL,
-        vault_ir_sha256 TEXT NOT NULL,
-        payload_json TEXT NOT NULL,
-        updated_at TEXT NOT NULL,
-        PRIMARY KEY (project_id, cache_key)
-    )
-    """,
-    """
-    CREATE TABLE IF NOT EXISTS wave_verify_receipts (
-        project_id TEXT NOT NULL,
-        wave_id TEXT NOT NULL,
-        ir_sha256 TEXT NOT NULL,
-        report_json TEXT NOT NULL,
-        verified_at TEXT NOT NULL,
-        PRIMARY KEY (project_id, wave_id, ir_sha256)
-    )
-    """,
-    """
-    CREATE TABLE IF NOT EXISTS run_draft_previews (
-        project_id TEXT NOT NULL,
-        run_id TEXT NOT NULL,
-        payload_json TEXT NOT NULL,
-        updated_at TEXT NOT NULL,
-        PRIMARY KEY (project_id, run_id)
-    )
-    """,
-    *_PRE_SEAL_BRIEF_V5_DDL,
-)
 
 
 def utc_now() -> datetime:
@@ -405,16 +188,34 @@ def _rebuild_run_state_records_v4(conn: sqlite3.Connection) -> None:
     )
 
 
+def assert_project_merkle_schema(conn: sqlite3.Connection, db_name: str) -> None:
+    """Fail closed on pre-Phase-1A USER_VERSION=1 project DBs missing Merkle tables."""
+    ver = conn.execute("PRAGMA user_version").fetchone()
+    if ver is None or int(ver[0]) != USER_VERSION:
+        return
+    tbls = {
+        str(r[0])
+        for r in conn.execute(
+            "SELECT name FROM sqlite_master WHERE type='table' "
+            "AND name IN ('projects','artifacts','entity_blobs','entity_lookup')"
+        )
+    }
+    if tbls and not ({"entity_blobs", "entity_lookup"} <= tbls):
+        raise OpenDVError(
+            f"Legacy project DB '{db_name}' (user_version=1) is missing Merkle tables "
+            "('entity_blobs'/'entity_lookup'); reset the workspace to re-initialize.",
+            error_code=ErrorCode.INTERNAL_SERVER_ERROR,
+            context={"reason": LEGACY_SQLITE_SCHEMA_RESET_REQUIRED},
+        )
+
+
 def ensure_wal_schema(conn: sqlite3.Connection, ddl: tuple[str, ...], db_name: str) -> None:
-    """Initialize DDL on empty DBs, upgrade runtime v1..v4 -> v5, and verify user_version."""
+    """Initialize empty DBs, chain runtime v1..v5 -> v6, and verify user_version."""
     target_version = RUNTIME_USER_VERSION if ddl is RUNTIME_DDL else USER_VERSION
     ver_row = conn.execute("PRAGMA user_version").fetchone()
     version = int(ver_row[0]) if ver_row is not None else 0
     if version == 0:
-        has_tables = conn.execute(
-            "SELECT 1 FROM sqlite_master WHERE type = 'table' LIMIT 1"
-        ).fetchone()
-        if has_tables is not None:
+        if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' LIMIT 1").fetchone():
             raise OpenDVError(
                 f"Incompatible schema in '{db_name}': user_version=0 on non-empty DB.",
                 error_code=ErrorCode.INTERNAL_SERVER_ERROR,
@@ -423,15 +224,18 @@ def ensure_wal_schema(conn: sqlite3.Connection, ddl: tuple[str, ...], db_name: s
             conn.execute(stmt)
         conn.execute(f"PRAGMA user_version = {target_version}")
         return
-    if ddl is RUNTIME_DDL and version in (1, 2, 3):
-        for stmt in ddl:
-            conn.execute(stmt)
-        _rebuild_run_state_records_v4(conn)
-        conn.execute(f"PRAGMA user_version = {RUNTIME_USER_VERSION}")
-        return
-    if ddl is RUNTIME_DDL and version == 4:
-        for stmt in _PRE_SEAL_BRIEF_V5_DDL:
-            conn.execute(stmt)
+    if ddl is RUNTIME_DDL and 1 <= version < RUNTIME_USER_VERSION:
+        if version < 4:
+            for stmt in ddl:
+                conn.execute(stmt)
+            _rebuild_run_state_records_v4(conn)
+            version = 4
+        if version < 5:
+            for stmt in _PRE_SEAL_BRIEF_V5_DDL:
+                conn.execute(stmt)
+        if version < 6:
+            for stmt in _SHARD_CACHE_V6_DDL:
+                conn.execute(stmt)
         conn.execute(f"PRAGMA user_version = {RUNTIME_USER_VERSION}")
         return
     if version != target_version:
@@ -439,6 +243,8 @@ def ensure_wal_schema(conn: sqlite3.Connection, ddl: tuple[str, ...], db_name: s
             f"Unsupported schema user_version={version} in '{db_name}'.",
             error_code=ErrorCode.INTERNAL_SERVER_ERROR,
         )
+    if ddl is PROJECT_DDL:
+        assert_project_merkle_schema(conn, db_name)
 
 
 def recover_wal_readonly(
@@ -482,6 +288,7 @@ def run_ro_query[T](
         conn: sqlite3.Connection | None = None
         try:
             conn = open_sqlite_conn(db_path, read_only=True, ensure_wal=False)
+            assert_project_merkle_schema(conn, db_path.name)
             return fn(conn)
         except sqlite3.Error as exc:
             if attempt == 0 and is_wal_recovery_error(exc):
@@ -525,6 +332,8 @@ def rw_transaction(
         conn.execute("BEGIN IMMEDIATE")
         if init_ddl is not None:
             ensure_wal_schema(conn, init_ddl, db_path.name)
+        else:
+            assert_project_merkle_schema(conn, db_path.name)
         yield conn
         conn.execute("COMMIT")
     except OpenDVError:
@@ -547,6 +356,7 @@ __all__ = [
     "RUNTIME_DDL",
     "RUNTIME_USER_VERSION",
     "USER_VERSION",
+    "assert_project_merkle_schema",
     "build_ro_uri",
     "check_db_symlinks",
     "ensure_wal_schema",

@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+
 from pydantic import ValidationError
 
+from opendv.models.conformance import EnterpriseConformancePack, MountedEntityContractSpec
 from opendv.models.events import ExternalMcpReceipt, GroundingReceipt, OcrPageReceipt
 from opendv.models.grounding_ext import CatalogDescriptionBundle, PinnedGlossaryRevision
 from opendv.models.json_hasher import CanonicalizationError
+from opendv.models.merkle import MerkleArtifactManifest
 from opendv.models.modeling_decisions import ProjectModelingDecision
 from opendv.models.pii_tokenizer import REDACTED_LEAK_RE, detect_pii_in_value
 from opendv.models.project import BundleProjectSnapshot, TargetManifest
@@ -29,9 +33,15 @@ from opendv.service.bundles._bundle_schema import (
     _sec_invalid,
     _validate_pinned_glossary_obj,
     _verify_jcs_digest,
+    build_pass2_leaf_validator,
     parse_json,
     parse_json_list,
     parse_jsonl,
+    validate_merkle_artifact_envelope,
+)
+from opendv.service.bundles._streaming_jsonl import (
+    DECOMPOSABLE_ARTIFACT_KINDS,
+    is_merkle_manifest_dict,
 )
 from opendv.service.bundles.zip_guard import TARGET_MANIFEST_ENTRY
 
@@ -109,15 +119,34 @@ def _validate_sources_json(
 
 
 def _validate_artifacts_entries(
-    entries: dict[str, bytes],
+    entries: Mapping[str, bytes],
     orig_pid: str,
     resolved_pid: str,
-) -> tuple[list[ArtifactEnvelope], set[str]]:
+    *,
+    verified_blob_kinds: Mapping[str, str] | None = None,
+) -> tuple[
+    list[ArtifactEnvelope],
+    set[str],
+    dict[str, str],
+    dict[str, str],
+    dict[str, list[str]],
+    dict[str, list[str]],
+    frozenset[str],
+    frozenset[str],
+    bool,
+]:
     envelopes: list[ArtifactEnvelope] = []
     artifact_rev_ids: set[str] = set()
+    seen_orig_rev_ids: set[str] = set()
+    rev_remap: dict[str, str] = {}
+    merkle_sp_manifests: dict[str, tuple[bool, MerkleArtifactManifest]] = {}
+    source_profile_blob_shas: set[str] = set()
+    catalog_blob_shas: set[str] = set()
+    has_merkle_sp = False
+
     for name, raw_bytes in sorted(entries.items()):
         lower_name = name.lower()
-        if not lower_name.startswith("artifacts/"):
+        if not lower_name.startswith("artifacts/") or lower_name.startswith("artifacts/blobs/"):
             continue
         if lower_name.endswith(".json"):
             parsed = parse_json(raw_bytes, None, name)
@@ -140,34 +169,91 @@ def _validate_artifacts_entries(
                     raise _sec_invalid(
                         f"Non-binary artifact '{art.revision_id}' in '{name}' missing payload."
                     )
-                _verify_jcs_digest(item.get("payload"), art.content_sha256, name)
-            if art.kind == ArtifactKind.TARGET_MANIFEST and art.payload is not None:
-                TargetManifest.model_validate(art.payload)
-            elif art.kind == ArtifactKind.PROJECT_GLOSSARY and art.payload is not None:
-                _validate_pinned_glossary_obj(
-                    PinnedGlossaryRevision.model_validate(art.payload), art.key
-                )
-            elif art.kind == ArtifactKind.CATALOG_DESCRIPTIONS and art.payload is not None:
-                CatalogDescriptionBundle.model_validate(art.payload)
-            elif art.kind == ArtifactKind.MODELING_DECISION and art.payload is not None:
-                _validate_modeling_decision_payload(
-                    ProjectModelingDecision.model_validate(art.payload), name
-                )
-            if art.revision_id in artifact_rev_ids:
+                if art.kind in DECOMPOSABLE_ARTIFACT_KINDS and is_merkle_manifest_dict(art.payload):
+                    manifest = validate_merkle_artifact_envelope(art, name, verified_blob_kinds)
+                    if art.kind == ArtifactKind.SOURCE_PROFILE:
+                        has_merkle_sp = True
+                        for m_map in manifest.sorted_leaves.values():
+                            source_profile_blob_shas.update(m_map.values())
+                        prev = merkle_sp_manifests.get(art.key)
+                        if prev is None or (art.is_active and not prev[0]):
+                            merkle_sp_manifests[art.key] = (art.is_active, manifest)
+                    elif art.kind == ArtifactKind.CATALOG_DESCRIPTIONS:
+                        for m_map in manifest.sorted_leaves.values():
+                            catalog_blob_shas.update(m_map.values())
+                else:
+                    _verify_jcs_digest(item.get("payload"), art.content_sha256, name)
+                    if art.kind == ArtifactKind.TARGET_MANIFEST:
+                        TargetManifest.model_validate(art.payload)
+                    elif art.kind == ArtifactKind.PROJECT_GLOSSARY:
+                        _validate_pinned_glossary_obj(
+                            PinnedGlossaryRevision.model_validate(art.payload), art.key
+                        )
+                    elif art.kind == ArtifactKind.CATALOG_DESCRIPTIONS:
+                        CatalogDescriptionBundle.model_validate(art.payload)
+                    elif art.kind == ArtifactKind.MODELING_DECISION:
+                        _validate_modeling_decision_payload(
+                            ProjectModelingDecision.model_validate(art.payload), name
+                        )
+                    elif art.kind == ArtifactKind.CONFORMANCE_SNAPSHOT:
+                        EnterpriseConformancePack.model_validate(art.payload)
+                    elif art.kind == ArtifactKind.MOUNTED_CONTRACT:
+                        MountedEntityContractSpec.model_validate(art.payload)
+            orig_rev = art.revision_id
+            if orig_rev in seen_orig_rev_ids:
                 continue
+            seen_orig_rev_ids.add(orig_rev)
             renamed_art = rename_artifact_envelope(art, orig_pid, resolved_pid)
+            if renamed_art.revision_id != orig_rev:
+                rev_remap[orig_rev] = renamed_art.revision_id
             envelopes.append(renamed_art)
             artifact_rev_ids.add(renamed_art.revision_id)
-    return envelopes, artifact_rev_ids
+
+    if rev_remap:
+        envelopes = [
+            env.model_copy(update={"parent_rev_id": rev_remap[env.parent_rev_id]})
+            if env.parent_rev_id is not None and env.parent_rev_id in rev_remap
+            else env
+            for env in envelopes
+        ]
+
+    table_fp_map: dict[str, str] = {}
+    active_src_by_table_sha: dict[str, list[str]] = {}
+    active_src_by_overlap_sha: dict[str, list[str]] = {}
+    for src_id, (_is_act, manifest) in merkle_sp_manifests.items():
+        fp = str(manifest.header.get("schema_fingerprint", ""))
+        for tid, esha in manifest.sorted_leaves.get("table_profile", {}).items():
+            table_fp_map[tid] = fp
+            src_list = active_src_by_table_sha.setdefault(esha, [])
+            if src_id not in src_list:
+                src_list.append(src_id)
+        for _tid, esha in manifest.sorted_leaves.get("table_overlap_slice", {}).items():
+            ov_list = active_src_by_overlap_sha.setdefault(esha, [])
+            if src_id not in ov_list:
+                ov_list.append(src_id)
+
+    return (
+        envelopes,
+        artifact_rev_ids,
+        rev_remap,
+        table_fp_map,
+        active_src_by_table_sha,
+        active_src_by_overlap_sha,
+        frozenset(source_profile_blob_shas),
+        frozenset(catalog_blob_shas),
+        has_merkle_sp,
+    )
 
 
 def _validate_waves_and_pins(
-    entries: dict[str, bytes],
+    entries: Mapping[str, bytes],
     *,
     rev_ids: set[str],
     source_ids: set[str],
     artifact_envelopes: list[ArtifactEnvelope],
+    rev_remap: Mapping[str, str] | None = None,
 ) -> tuple[list[WaveRecord], list[WavePinOp]]:
+    remap = rev_remap or {}
     waves: list[WaveRecord] = []
     wave_ids: set[str] = set()
     wave_numbers: set[int] = set()
@@ -175,6 +261,13 @@ def _validate_waves_and_pins(
         open_count = 0
         for item in parse_json_list(entries["waves.json"], "waves.json"):
             wave = WaveRecord.model_validate(item)
+            if (
+                wave.active_vault_ir_rev_id is not None
+                and wave.active_vault_ir_rev_id in remap
+            ):
+                wave = wave.model_copy(
+                    update={"active_vault_ir_rev_id": remap[wave.active_vault_ir_rev_id]}
+                )
             if wave.wave_id in wave_ids:
                 raise _sec_invalid(f"Duplicate wave_id '{wave.wave_id}' in 'waves.json'.")
             if wave.wave_number in wave_numbers:
@@ -202,6 +295,8 @@ def _validate_waves_and_pins(
             )
         for item in raw_pins:
             pin = WavePinOp.model_validate(item)
+            if pin.revision_id in remap:
+                pin = pin.model_copy(update={"revision_id": remap[pin.revision_id]})
             if pin.wave_id not in wave_ids:
                 raise _sec_invalid(f"Wave pin references unknown wave '{pin.wave_id}'.")
             if pin.revision_id not in rev_ids:
@@ -245,8 +340,10 @@ def _merge_artifact_derived_records(
     for env in artifact_envelopes:
         if env.payload is None:
             continue
-        if env.kind == ArtifactKind.SOURCE_PROFILE and (
-            env.is_active or env.key not in profiles_by_src
+        if (
+            env.kind == ArtifactKind.SOURCE_PROFILE
+            and not is_merkle_manifest_dict(env.payload)
+            and (env.is_active or env.key not in profiles_by_src)
         ):
             profiles_by_src[env.key] = SourceProfile.model_validate(env.payload)
         elif env.kind == ArtifactKind.DOCUMENT_MAP:
@@ -280,17 +377,33 @@ def _merge_artifact_derived_records(
 
 
 def prevalidate_bundle_entries(
-    entries: dict[str, bytes],
+    entries: Mapping[str, bytes],
     orig_pid: str,
     resolved_pid: str,
     *,
     snapshot: BundleProjectSnapshot | None = None,
+    verified_blob_kinds: Mapping[str, str] | None = None,
+    extra_rev_ids: frozenset[str] = frozenset(),
+    extra_rev_remap: Mapping[str, str] | None = None,
+    extra_source_ids: frozenset[str] = frozenset(),
 ) -> PrevalidatedBundle:
     """Validate canonical v2 bundle entries before disk or DB writes."""
     try:
-        sources_list = _validate_sources_json(entries, snapshot)
+        sources_list = _validate_sources_json(dict(entries), snapshot)
         source_digests = validate_source_digests(entries.get("source_digests.json"))
-        artifact_envelopes, rev_ids = _validate_artifacts_entries(entries, orig_pid, resolved_pid)
+        (
+            artifact_envelopes,
+            rev_ids,
+            rev_remap,
+            table_fp_map,
+            active_src_by_table_sha,
+            active_src_by_overlap_sha,
+            source_profile_blob_shas,
+            catalog_blob_shas,
+            has_merkle_sp,
+        ) = _validate_artifacts_entries(
+            entries, orig_pid, resolved_pid, verified_blob_kinds=verified_blob_kinds
+        )
         (
             profiles_by_src,
             doc_maps_by_id,
@@ -300,18 +413,21 @@ def prevalidate_bundle_entries(
             explicit_dm_revs_by_doc,
         ) = _merge_artifact_derived_records(artifact_envelopes)
 
+        merged_rev_remap = {**(extra_rev_remap or {}), **rev_remap}
         source_ids = (
             {s.source_id for s in sources_list}
             | ({s.source_id for s in snapshot.sources} if snapshot is not None else set())
             | set(profiles_by_src)
             | set(source_digests)
             | {e.key for e in artifact_envelopes if e.kind == ArtifactKind.SOURCE_PROFILE}
+            | set(extra_source_ids)
         )
         waves, wave_pins = _validate_waves_and_pins(
             entries,
-            rev_ids=rev_ids,
+            rev_ids=rev_ids | set(extra_rev_ids),
             source_ids=source_ids,
             artifact_envelopes=artifact_envelopes,
+            rev_remap=merged_rev_remap,
         )
 
         target_manifest: TargetManifest | None = None
@@ -341,12 +457,20 @@ def prevalidate_bundle_entries(
         target_manifest=target_manifest,
         artifact_envelopes=artifact_envelopes,
         explicit_dm_revs_by_doc=explicit_dm_revs_by_doc,
+        table_fp_map=table_fp_map,
+        merkle_rev_remap=merged_rev_remap,
+        active_src_by_table_sha=active_src_by_table_sha,
+        active_src_by_overlap_sha=active_src_by_overlap_sha,
+        source_profile_blob_shas=source_profile_blob_shas,
+        catalog_blob_shas=catalog_blob_shas,
+        has_merkle_source_profiles=has_merkle_sp,
     )
 
 
 __all__ = [
     "PrevalidatedBundle",
     "SourceDigestEntry",
+    "build_pass2_leaf_validator",
     "make_revision_id",
     "parse_json",
     "parse_json_list",

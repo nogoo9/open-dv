@@ -3,9 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import json
-import os
-import zipfile
 from pathlib import Path
 from typing import Any
 
@@ -25,13 +22,8 @@ from opendv.cli._mcp_resources import (
 )
 from opendv.cli._mcp_surface_lifecycle import register_shared_read_tools
 from opendv.models import ProjectInitReq, ProjectSettingsPatchReq
-from opendv.models._security_guards import (
-    MAX_ARCHIVE_ENTRIES,
-    build_stop_roots,
-    safe_open_no_follow,
-    stream_zip_member_bounded,
-    validate_zip_member_info,
-)
+from opendv.models._security_guards import build_stop_roots
+from opendv.models.conformance import EnterpriseConformancePack, MountedEntityContractSpec
 from opendv.models.diagnostics import AntiPatternJustification
 from opendv.models.errors import ErrorCode, OpenDVError
 from opendv.models.events import (
@@ -46,6 +38,7 @@ from opendv.models.grounding_ext import (
     GlossaryPatchProposal,
     PinnedGlossaryRevision,
 )
+from opendv.models.merkle import DECOMPOSABLE_ARTIFACT_KINDS
 from opendv.models.ontology import GraphAOntology
 from opendv.models.project import (
     ConceptMemorySpec,
@@ -76,6 +69,7 @@ from opendv.models.vault_ir_certified import CertifiedVaultIR
 from opendv.service import OpenDVService
 from opendv.service._mcp_parse_tools import run_mcp_sync
 from opendv.service.bundles import ConflictPolicy
+from opendv.service.bundles.zip_guard import peek_bundle_project_id
 from opendv.service.os_platform import validate_workspace_containment
 
 _ARTIFACT_PAYLOAD_MODELS: dict[ArtifactKind, type[BaseModel]] = {
@@ -99,6 +93,8 @@ _ARTIFACT_PAYLOAD_MODELS: dict[ArtifactKind, type[BaseModel]] = {
     ArtifactKind.CATALOG_DESCRIPTIONS: CatalogDescriptionBundle,
     ArtifactKind.GLOSSARY_DRAFT: GlossaryDraftBundle,
     ArtifactKind.GLOSSARY_PATCH: GlossaryPatchProposal,
+    ArtifactKind.CONFORMANCE_SNAPSHOT: EnterpriseConformancePack,
+    ArtifactKind.MOUNTED_CONTRACT: MountedEntityContractSpec,
 }
 
 
@@ -126,6 +122,19 @@ def validate_artifact_payload(kind: ArtifactKind, payload: dict[str, Any]) -> di
     if ARTIFACT_KIND_POLICIES[kind].is_binary:
         raise OpenDVError(
             f"Binary artifact kind '{kind}' cannot be written via artifact_put.",
+            error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
+            context={"artifact_kind": str(kind)},
+        )
+    if payload.get("envelope_version") == "merkle_v1":
+        if kind not in DECOMPOSABLE_ARTIFACT_KINDS:
+            raise OpenDVError(
+                f"Artifact kind '{kind}' does not support merkle_v1 manifests.",
+                error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
+                context={"artifact_kind": str(kind)},
+            )
+        raise OpenDVError(
+            f"Raw merkle_v1 manifest writes are not permitted via artifact_put for '{kind}'; "
+            "submit the full domain payload.",
             error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
             context={"artifact_kind": str(kind)},
         )
@@ -177,64 +186,11 @@ def _inspect_pinned_bundle_project_id(
     svc: OpenDVService, bundle_path: str, pinned_project_id: str
 ) -> None:
     """Safely read manifest.json project_id and deny cross-project imports when pinned."""
-
-    def _sec(msg: str) -> OpenDVError:
-        return OpenDVError(msg, error_code=ErrorCode.ARCHIVE_SECURITY_VIOLATION)
-
     roots: list[Path] = [svc.workspace_root, svc.opendv_home]
     resolved = validate_workspace_containment(
         svc.resolve_bundle_path(bundle_path), allowed_roots=roots
     )
-    try:
-        fd = safe_open_no_follow(resolved, os.O_RDONLY, stop_roots=build_stop_roots(roots))
-    except FileNotFoundError as exc:
-        raise OpenDVError(
-            f"Bundle not found: {resolved}", error_code=ErrorCode.RESOURCE_NOT_FOUND
-        ) from exc
-    except OSError as exc:
-        raise _sec(f"Cannot open bundle '{resolved.name}': {exc}") from exc
-
-    buf = bytearray()
-    try:
-        stream = os.fdopen(fd, "rb")
-    except Exception:
-        os.close(fd)
-        raise
-    try:
-        with stream, zipfile.ZipFile(stream, "r") as zf:
-            infos = zf.infolist()
-            if len(infos) > MAX_ARCHIVE_ENTRIES:
-                raise _sec("Archive entry limit exceeded.")
-            seen: set[str] = set()
-            m_info = next(
-                (
-                    i
-                    for i in infos
-                    if validate_zip_member_info(i, seen_normalized=seen)[0].as_posix()
-                    == "manifest.json"
-                ),
-                None,
-            )
-            if m_info is None:
-                raise _sec("Archive missing manifest.json.")
-            stream_zip_member_bounded(
-                zf,
-                m_info,
-                rel_posix="manifest.json",
-                zip_disk_size=os.fstat(stream.fileno()).st_size,
-                max_total_bytes=4 * 1024 * 1024,
-                on_chunk=buf.extend,
-            )
-    except (zipfile.BadZipFile, OSError) as exc:
-        raise _sec(f"Invalid .opendv.zip: {exc}") from exc
-
-    try:
-        obj = json.loads(bytes(buf).decode("utf-8"))
-    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-        raise _sec(f"Invalid manifest.json: {exc}") from exc
-    bundle_pid = obj.get("project_id") if isinstance(obj, dict) else None
-    if not isinstance(bundle_pid, str) or not bundle_pid:
-        raise _sec("Invalid manifest.json project_id.")
+    bundle_pid = peek_bundle_project_id(resolved, stop_roots=build_stop_roots(roots))
     if bundle_pid != pinned_project_id:
         raise OpenDVError(
             f"Tool 'project_import' is pinned to '{pinned_project_id}', not '{bundle_pid}'.",

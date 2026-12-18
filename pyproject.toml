@@ -220,6 +220,7 @@ markers = [
     "live_e2e: Tier-2 live-provider end-to-end user journey tests (agy default)",
     "live_parity: Tier-3 live-provider cross-harness parity tests (agy, claude-cli, claude, gemini)",
     "architecture: Architecture, import contract, and no-duplication tests",
+    "benchmark: Scale and latency benchmark tests",
 ]
 pythonpath = ["src"]
 testpaths = ["tests"]

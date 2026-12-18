@@ -117,12 +117,36 @@ class AttemptSnapshotSpec(StrictModel):
     """Per-attempt CEGAR snapshot persisted in events_and_receipts."""
 
     attempt: int = Field(ge=0)
-    ir_sha256: str
+    ir_sha256: str | None = None
     energy_e: int | None = None
     v7_score: int | None = None
     diagnostics: list[VerifierDiagnostic] = Field(default_factory=list)
-    draft_ir: DraftVaultIR
+    draft_ir: DraftVaultIR | None = None
+    entity_counts: dict[str, int] = Field(default_factory=dict)
+    summary_json: dict[str, Any] = Field(default_factory=dict)
     horizon_verdict: HorizonCriticVerdict | None = None
+
+
+def draft_ir_snapshot_meta(draft_ir: DraftVaultIR) -> tuple[dict[str, int], dict[str, Any]]:
+    """Compute compact entity_counts and summary_json metadata for a DraftVaultIR."""
+    counts = {
+        "staging_specs": len(draft_ir.staging_specs),
+        "hubs": len(draft_ir.hubs),
+        "links": len(draft_ir.links),
+        "satellites": len(draft_ir.satellites),
+        "pits": len(draft_ir.pits),
+        "bridges": len(draft_ir.bridges),
+        "business_rule_sats": len(draft_ir.business_rule_sats),
+        "mounted_contracts": len(draft_ir.mounted_contracts),
+        "column_triage": len(draft_ir.column_triage),
+    }
+    summary: dict[str, Any] = {
+        "project_id": draft_ir.project_id,
+        "ontology_version": draft_ir.ontology_version,
+        "wave_number": draft_ir.wave_number,
+        "entity_counts": counts,
+    }
+    return counts, summary
 
 
 class GuidedEntityCardSpec(StrictModel):
@@ -362,7 +386,8 @@ class DraftPreviewRecord(StrictModel):
     v1_v6_fail_count: int = Field(default=0, ge=0)
     v6b_fail_count: int = Field(default=0, ge=0)
     v7_score: int | None = None
-    certified_ir: dict[str, Any]
+    certified_ir: dict[str, Any] | None = None
+    ir_sha256: str | None = None
     updated_at: str
 
 
@@ -427,4 +452,5 @@ __all__ = [
     "VaultStatusResp",
     "VaultVerifyResp",
     "WaiverSubmitReq",
+    "draft_ir_snapshot_meta",
 ]

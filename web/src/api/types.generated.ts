@@ -2306,12 +2306,20 @@ export interface components {
             attempt: number;
             /** Diagnostics */
             diagnostics?: components["schemas"]["VerifierDiagnostic"][];
-            draft_ir: components["schemas"]["DraftVaultIR"];
+            draft_ir?: components["schemas"]["DraftVaultIR"] | null;
             /** Energy E */
             energy_e?: number | null;
+            /** Entity Counts */
+            entity_counts?: {
+                [key: string]: number;
+            };
             horizon_verdict?: components["schemas"]["HorizonCriticVerdict"] | null;
             /** Ir Sha256 */
-            ir_sha256: string;
+            ir_sha256?: string | null;
+            /** Summary Json */
+            summary_json?: {
+                [key: string]: unknown;
+            };
             /** V7 Score */
             v7_score?: number | null;
         };
@@ -2979,6 +2987,10 @@ export interface components {
             justifications?: components["schemas"]["AntiPatternJustification"][];
             /** Links */
             links?: components["schemas"]["CertifiedLinkSpec"][];
+            /** Logical Ports */
+            logical_ports?: components["schemas"]["LogicalPortContractSpec"][];
+            /** Mounted Contracts */
+            mounted_contracts?: components["schemas"]["MountedEntityContractSpec"][];
             /** Ontology Version */
             ontology_version: string;
             /** Pit Bridges */
@@ -4852,6 +4864,11 @@ export interface components {
              */
             links?: components["schemas"]["DraftLinkSpec"][];
             /**
+             * Mounted Contracts
+             * @description Pinned upstream mounted entity contracts.
+             */
+            mounted_contracts?: components["schemas"]["MountedEntityContractSpec"][];
+            /**
              * Ontology Version
              * @description Source GraphAOntology version.
              */
@@ -4991,6 +5008,35 @@ export interface components {
              * @description Cluster IDs that matched zero document blocks.
              */
             zero_match_clusters?: string[];
+        };
+        /**
+         * EnterpriseHubContractSpec
+         * @description Git-versioned Enterprise Hub contract pairing glossary, grain lock, and witness vectors.
+         */
+        EnterpriseHubContractSpec: {
+            /** Concept Uri */
+            concept_uri: string;
+            /** Contract Epoch */
+            contract_epoch: number;
+            /** Exported Ports */
+            exported_ports?: components["schemas"]["LogicalPortContractSpec"][];
+            glossary_term: components["schemas"]["GlossaryTermSpec"];
+            grain_lock: components["schemas"]["LockedHubGrainSpec"];
+            hash_recipe: components["schemas"]["HashRecipeSpec"];
+            /** Hub Name */
+            hub_name: string;
+            /** Owner Project Id */
+            owner_project_id: string;
+            /**
+             * Status
+             * @default ACTIVE
+             * @enum {string}
+             */
+            status: "ACTIVE" | "DEPRECATED" | "SUPERSEDED";
+            /** Target Schema Hint */
+            target_schema_hint: string;
+            /** Witness Vectors */
+            witness_vectors?: components["schemas"]["WitnessVectorSpec"][];
         };
         /**
          * EntityColumnSpec
@@ -6648,6 +6694,26 @@ export interface components {
             sat_kind: "STANDARD" | "MAS" | "ESAT" | "PII" | "AI_PROVENANCE_SATELLITE" | "EXT";
         };
         /**
+         * LogicalPortContractSpec
+         * @description Backward-compatible Zone-2/3 Logical Port view contract exported by a domain.
+         */
+        LogicalPortContractSpec: {
+            /** Contract Sha256 */
+            contract_sha256: string;
+            /** Entity Name */
+            entity_name: string;
+            /** Exposed Fields */
+            exposed_fields?: components["schemas"]["IRField"][];
+            /** Parent Hk Col */
+            parent_hk_col: string;
+            /** Port View Name */
+            port_view_name: string;
+            /** Upstream Project Id */
+            upstream_project_id: string;
+            /** Upstream Wave Number */
+            upstream_wave_number: number;
+        };
+        /**
          * MapType
          * @description Key-value map logical type.
          */
@@ -6971,6 +7037,30 @@ export interface components {
              * @default null
              */
             v7_score: number | null;
+        };
+        /**
+         * MountedEntityContractSpec
+         * @description Copy-on-pin upstream entity mount embedded inside consumer Vault IR.
+         */
+        MountedEntityContractSpec: {
+            /** Contract Epoch */
+            contract_epoch: number;
+            /** Contract Sha256 */
+            contract_sha256: string;
+            /** Entity Name */
+            entity_name: string;
+            hub_contract?: components["schemas"]["EnterpriseHubContractSpec"] | null;
+            /** Logical Ports */
+            logical_ports?: components["schemas"]["LogicalPortContractSpec"][];
+            /**
+             * Mount Role
+             * @enum {string}
+             */
+            mount_role: "EXTERNAL_READ_ONLY" | "HUB_FEEDER";
+            /** Upstream Project Id */
+            upstream_project_id: string;
+            /** Upstream Wave Number */
+            upstream_wave_number: number;
         };
         /**
          * OntologyAccountabilityPreviewReq
@@ -10411,10 +10501,19 @@ export interface components {
          */
         TargetManifest: {
             /**
+             * Carried Forward Entity Count
+             * @default 0
+             */
+            carried_forward_entity_count: number;
+            /**
              * Certification Status
              * @enum {string}
              */
             certification_status: "CERTIFIED" | "CERTIFIED_FAST";
+            /** Conformance Registry Sha256 */
+            conformance_registry_sha256?: string | null;
+            /** Estate Sql Pack Sha256 */
+            estate_sql_pack_sha256?: string | null;
             /** Eval Receipts */
             eval_receipts?: string[];
             /** Generated Files */
@@ -10423,10 +10522,26 @@ export interface components {
             last_compiled_wave: number;
             /** Last Materialized Wave */
             last_materialized_wave?: number | null;
+            /** Mounted Contract Digests */
+            mounted_contract_digests?: {
+                [key: string]: string;
+            };
             /** Physical Aliases */
             physical_aliases?: {
                 [key: string]: string;
             };
+            /** Proof Scope */
+            proof_scope?: ("FULL_LOCAL" | "DELTA_SUBGRAPH" | "ESTATE_WAREHOUSE_PUSHDOWN") | null;
+            /**
+             * Proved Entity Count
+             * @default 0
+             */
+            proved_entity_count: number;
+            /**
+             * Stubbed Boundary Hub Count
+             * @default 0
+             */
+            stubbed_boundary_hub_count: number;
             /** Target Id */
             target_id: string;
             /**
@@ -11082,7 +11197,7 @@ export interface components {
              * Role
              * @enum {string}
              */
-            role: "ontology" | "vault_ir" | "evolution_lock" | "horizon_assumption" | "concept_memory" | "project_glossary" | "staged_candidate" | "ontology_proposal" | "vault_waiver" | "ontology_waiver" | "source_profile" | "document_map" | "source_attachment" | "ocr_receipt" | "modeling_decision";
+            role: "ontology" | "vault_ir" | "evolution_lock" | "horizon_assumption" | "concept_memory" | "project_glossary" | "staged_candidate" | "ontology_proposal" | "vault_waiver" | "ontology_waiver" | "source_profile" | "document_map" | "source_attachment" | "ocr_receipt" | "modeling_decision" | "conformance_snapshot" | "mounted_contract";
             /** Source Id */
             source_id?: string | null;
             /** Wave Id */
@@ -11136,6 +11251,20 @@ export interface components {
             sealed_at: string;
             /** Wave Id */
             wave_id: string;
+        };
+        /**
+         * WitnessVectorSpec
+         * @description Synthetic, PII-free Algorithm A.5 test vector attached to an Enterprise Hub contract.
+         */
+        WitnessVectorSpec: {
+            /** Bkcc Literal */
+            bkcc_literal?: string | null;
+            /** Expected Hk Hex */
+            expected_hk_hex: string;
+            /** Inputs */
+            inputs: {
+                [key: string]: string;
+            };
         };
         /**
          * WorkspaceSeedSummary

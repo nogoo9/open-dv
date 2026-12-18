@@ -69,6 +69,7 @@ from opendv.service.workflows._run_telemetry import (
     signal_run_preflight_ready,
     tail_run_logs,
 )
+from opendv.service.workflows._runtime_ir_blobs import compact_attempt_snapshot
 
 
 def validate_project_id_or_error(project_id: str) -> str:
@@ -136,8 +137,7 @@ class ServiceRunEventSink(RunEventSink):
     def _tail_highest_seq(self, run_id: str) -> int:
         if run_id in self._last_seq_by_run:
             return self._last_seq_by_run[run_id]
-        page = self._runtime_store.tail_run_events(self._project_id, run_id, since_seq=0)
-        highest = max((ev.seq for ev in page.events), default=0)
+        highest = self._runtime_store.max_run_event_seq(self._project_id, run_id)
         self._last_seq_by_run[run_id] = highest
         return highest
 
@@ -247,7 +247,13 @@ class ServiceRunCheckpointStore(RunCheckpointStore):
         return RunCheckpointRecord.model_validate_json(rec.payload_json) if rec else None
 
     def save_attempt_snapshot(self, run_id: str, snapshot: AttemptSnapshotSpec) -> None:
-        self._save_run_record("attempt_snapshot", run_id, snapshot)
+        compact = compact_attempt_snapshot(
+            snapshot,
+            self._runtime_store,
+            self._project_id,
+            project_service=self._project_service,
+        )
+        self._save_run_record("attempt_snapshot", run_id, compact)
 
     def release_active_lease(self, run_id: str) -> None:
         lease_key = active_job_lease_key(self._project_id)

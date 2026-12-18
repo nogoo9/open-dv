@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import hashlib
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 
 from opendv.models._security_guards import ARCHIVE_STREAM_CHUNK_BYTES
 from opendv.models.errors import ErrorCode, OpenDVError
@@ -13,14 +13,26 @@ from opendv.models.project_spi import (
     ARTIFACT_KIND_POLICIES,
     ArtifactEnvelope,
     ArtifactKind,
+    ArtifactWriteOp,
+    CommitResult,
     InputProvenance,
     ProjectChangeSet,
     ProjectVerifyReport,
+    ProjectView,
     WaveMutation,
+    WavePinOp,
     WaveSealResp,
 )
-from opendv.project.core._leases import preflight_seal_fencing
-from opendv.project.core._policies import audit_records_to_write_ops
+from opendv.project.core._leases import (
+    enrich_job_active_error,
+    preflight_commit_fencing,
+    preflight_seal_fencing,
+)
+from opendv.project.core._policies import (
+    audit_records_to_write_ops,
+    build_derived_heads_and_mutations,
+    validate_sealed_wave_and_source_guards,
+)
 from opendv.project.core.waves import (
     build_input_provenance,
     build_seal_audit_record,
@@ -29,6 +41,7 @@ from opendv.project.core.waves import (
     utc_now_iso,
     verify_seal_provenance,
 )
+from opendv.project.core.waves import open_next_wave_if_needed as compute_next_wave_open
 from opendv.project.spi import ProjectStore, RuntimeCoordinationStore
 
 
@@ -157,8 +170,41 @@ def seal_wave_under_lock(
         is_active_only=True,
         include_payload=True,
     )
+    conformance_snaps = list_all_artifacts(
+        project_store,
+        project_id,
+        kind=ArtifactKind.CONFORMANCE_SNAPSHOT,
+        is_active_only=True,
+        include_payload=True,
+    )
+    mounted_contracts = list_all_artifacts(
+        project_store,
+        project_id,
+        kind=ArtifactKind.MOUNTED_CONTRACT,
+        is_active_only=True,
+        include_payload=True,
+    )
+    for conf_art in (*conformance_snaps, *mounted_contracts):
+        if conf_art.payload is None or sha256_jcs(conf_art.payload) != conf_art.content_sha256:
+            raise OpenDVError(
+                f"Cannot seal wave '{target_id}': active '{conf_art.kind}' revision "
+                f"'{conf_art.revision_id}' failed JCS digest validation.",
+                error_code=ErrorCode.REVISION_CONFLICT,
+                context={
+                    "wave_id": target_id,
+                    "revision_id": conf_art.revision_id,
+                    "reason": "conformance_provenance_drift",
+                },
+            )
     enriched_by_rev = {
-        d.revision_id: d for d in (*doc_maps, *glossaries, *modeling_decisions)
+        d.revision_id: d
+        for d in (
+            *doc_maps,
+            *glossaries,
+            *modeling_decisions,
+            *conformance_snaps,
+            *mounted_contracts,
+        )
     }
     enriched_active = [enriched_by_rev.get(a.revision_id, a) for a in active_artifacts]
 
@@ -297,8 +343,91 @@ def verify_project_under_lock(
     )
 
 
+def commit_changeset_under_lock(
+    project_store: ProjectStore,
+    runtime_store: RuntimeCoordinationStore,
+    pid: str,
+    changeset: ProjectChangeSet,
+    all_writes: Sequence[ArtifactWriteOp],
+    *,
+    holder_run_id: str | None,
+) -> CommitResult:
+    """Execute fenced changeset commit under `<project_id>.lock`."""
+    view = project_store.get_project_view(pid)
+    evicted_expired = preflight_commit_fencing(
+        project_store, runtime_store, view, changeset, holder_run_id=holder_run_id
+    )
+    validate_sealed_wave_and_source_guards(
+        view, changeset, normalized_writes=all_writes,
+        list_wave_pins_fn=project_store.list_wave_pins,
+    )
+    needs_src_heads = any(
+        op.kind in (ArtifactKind.SOURCE_PROFILE, ArtifactKind.DOCUMENT_MAP) for op in all_writes
+    )
+    active_src_arts = (
+        [
+            *list_all_artifacts(
+                project_store, pid, kind=ArtifactKind.SOURCE_PROFILE, is_active_only=True
+            ),
+            *list_all_artifacts(
+                project_store, pid, kind=ArtifactKind.DOCUMENT_MAP, is_active_only=True
+            ),
+        ]
+        if needs_src_heads
+        else []
+    )
+    wave_mutations, derived_heads = build_derived_heads_and_mutations(
+        view, changeset, normalized_writes=all_writes, active_source_artifacts=active_src_arts
+    )
+    effective_bump = evicted_expired if holder_run_id is None else changeset.bump_lease_epoch
+    effective_cs = changeset.model_copy(
+        update={
+            "bump_lease_epoch": effective_bump,
+            "wave_mutations": wave_mutations,
+            "artifact_writes": list(all_writes),
+        }
+    )
+    try:
+        res = project_store.commit_changeset(effective_cs, derived_heads=derived_heads)
+    except OpenDVError as exc:
+        raise enrich_job_active_error(exc, runtime_store, pid) from exc
+    if holder_run_id is None and evicted_expired:
+        runtime_store.release_lease(pid, lease_key=f"active_job_lease:{pid}")
+    return res
+
+
+def open_next_wave_under_lock(
+    project_store: ProjectStore,
+    view: ProjectView,
+    *,
+    allow_auto_open: bool,
+) -> tuple[WaveMutation, list[WavePinOp]] | None:
+    """Compute Wave N+1 open mutation & inherited pins when no wave is currently OPEN."""
+    if view.open_wave_id is not None:
+        return None
+    if not allow_auto_open:
+        raise OpenDVError(
+            f"Project '{view.project_id}' has no OPEN wave and auto-open is disallowed.",
+            error_code=ErrorCode.VERIFICATION_GATE_FAILED,
+            context={"project_id": view.project_id, "reason": "no_open_wave"},
+        )
+    active_artifacts = list_all_artifacts(project_store, view.project_id, is_active_only=True)
+    modeling_decisions = list_all_artifacts(
+        project_store, view.project_id, kind=ArtifactKind.MODELING_DECISION,
+        is_active_only=True, include_payload=True,
+    )
+    if modeling_decisions:
+        by_rev = {d.revision_id: d for d in modeling_decisions}
+        active_artifacts = [by_rev.get(a.revision_id, a) for a in active_artifacts]
+    return compute_next_wave_open(
+        view, allow_auto_open=allow_auto_open, active_artifacts=active_artifacts
+    )
+
+
 __all__ = [
+    "commit_changeset_under_lock",
     "list_all_artifacts",
+    "open_next_wave_under_lock",
     "seal_wave_under_lock",
     "verify_project_under_lock",
 ]

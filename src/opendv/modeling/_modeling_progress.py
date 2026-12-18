@@ -8,6 +8,7 @@ from datetime import UTC, datetime
 from typing import Any, Final, Literal
 
 from opendv.models.events import ModelingProgressPayload, RunStreamEvent
+from opendv.models.json_hasher import sha256_jcs
 from opendv.models.pii_tokenizer import mask_pipe_tables_in_text, strip_pii_spans
 from opendv.models.vault_ir_certified import CertifiedVaultIR
 from opendv.models.wire_dtos_vault import DraftPreviewRecord
@@ -312,6 +313,7 @@ def serialize_draft_preview(
     updated_at: str | None = None,
 ) -> DraftPreviewRecord:
     """Construct a DraftPreviewRecord snapshot from a post-L1 CertifiedVaultIR."""
+    ir_dict = cert_ir.model_dump(mode="json")
     return DraftPreviewRecord(
         run_id=run_id,
         wave_number=max(1, wave_number),
@@ -321,7 +323,8 @@ def serialize_draft_preview(
         v1_v6_fail_count=max(0, v1_v6_fail_count),
         v6b_fail_count=max(0, v6b_fail_count),
         v7_score=v7_score,
-        certified_ir=cert_ir.model_dump(mode="json"),
+        certified_ir=ir_dict,
+        ir_sha256=sha256_jcs(ir_dict),
         updated_at=updated_at or datetime.now(tz=UTC).isoformat(),
     )
 

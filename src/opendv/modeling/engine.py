@@ -43,7 +43,11 @@ from opendv.models.json_hasher import sha256_jcs
 from opendv.models.policy import CEGAR_POLICY_SPECS
 from opendv.models.vault_ir import DraftVaultIR
 from opendv.models.vault_ir_certified import CertifiedVaultIR
-from opendv.models.wire_dtos_vault import AttemptSnapshotSpec, SemanticCriticVerdict
+from opendv.models.wire_dtos_vault import (
+    AttemptSnapshotSpec,
+    SemanticCriticVerdict,
+    draft_ir_snapshot_meta,
+)
 from opendv.verifier.hint_survey import survey_modeling_hints
 from opendv.verifier.l1_codemods import run_l1_codemods
 from opendv.verifier.ports import IRRuntimeProver, VerifierReport
@@ -360,10 +364,12 @@ async def model_vault(
         if v7_v is not None:
             sync_ctx_live_state(ctx, "v7_critic", attempt_idx)
         ir_sha = sha256_jcs(cert_ir.model_dump(mode="json"))
+        e_counts, s_json = draft_ir_snapshot_meta(draft_l1)
         snap = AttemptSnapshotSpec(
             attempt=attempt_idx, ir_sha256=ir_sha, energy_e=energy_e,
             v7_score=v7_v.score if v7_v else None,
             diagnostics=report.all_diagnostics, draft_ir=draft_l1,
+            entity_counts=e_counts, summary_json=s_json,
         )
         ctx.attempts.append(snap)
         if ctx.cp_store is not None:

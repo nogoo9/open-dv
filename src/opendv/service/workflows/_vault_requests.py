@@ -51,6 +51,7 @@ from opendv.service.workflows._run_adapters import (
     wrap_modeling_harness,
 )
 from opendv.service.workflows._run_telemetry import update_live_run_state
+from opendv.service.workflows._runtime_ir_blobs import compact_draft_preview
 from opendv.service.workflows._vault_decisions import load_effective_active_decisions
 from opendv.service.workflows._vault_revisions import resolve_pre_steer_fallback
 from opendv.storage.prover.duckdb_prover import DuckDbProverAdapter
@@ -114,13 +115,18 @@ def _build_live_state_callback(
 def _build_draft_preview_callback(
     runtime_store: RuntimeCoordinationStore,
     project_id: str,
+    *,
+    project_service: ProjectService | None = None,
 ) -> Callable[[DraftPreviewRecord], None]:
     def _on_draft_preview(rec: DraftPreviewRecord) -> None:
+        compact = compact_draft_preview(
+            rec, runtime_store, project_id, project_service=project_service
+        )
         runtime_store.upsert_draft_preview(
             project_id,
-            rec.run_id,
-            rec.model_dump_json(),
-            updated_at=rec.updated_at,
+            compact.run_id,
+            compact.model_dump_json(),
+            updated_at=compact.updated_at,
         )
 
     return _on_draft_preview
@@ -220,7 +226,9 @@ def _assemble_modeling_request(
         on_live_state=on_live_state
         or _build_live_state_callback(runtime_store, view.project_id, run_id),
         on_draft_preview=on_draft_preview
-        or _build_draft_preview_callback(runtime_store, view.project_id),
+        or _build_draft_preview_callback(
+            runtime_store, view.project_id, project_service=project_service
+        ),
         sanitize_text=sanitize_text or _sanitize_modeling_text,
         interrupts_mode=interrupts_mode,
         active_modeling_decisions=list(active_modeling_decisions),

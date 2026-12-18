@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from enum import IntEnum, StrEnum
+from types import MappingProxyType
 from typing import Any, Literal
 
 from pydantic import Field
@@ -414,6 +415,20 @@ ERROR_MAPPINGS: dict[ErrorCode, ErrorMappingEntry] = {
     entry.error_code: entry for entry in _ENTRIES
 }
 
+CONFORMANCE_CONTRACT_VIOLATION = "conformance_contract_violation"
+MOUNTED_EPOCH_SUPERSEDED = "mounted_epoch_superseded"
+LEGACY_SQLITE_SCHEMA_RESET_REQUIRED = "legacy_sqlite_schema_reset_required"
+PAYLOAD_INLINE_LIMIT_EXCEEDED = "payload_inline_limit_exceeded"
+
+PROBLEM_REASON_ERROR_CODES: MappingProxyType[str, ErrorCode] = MappingProxyType(
+    {
+        CONFORMANCE_CONTRACT_VIOLATION: ErrorCode.VERIFICATION_GATE_FAILED,
+        MOUNTED_EPOCH_SUPERSEDED: ErrorCode.REVISION_CONFLICT,
+        LEGACY_SQLITE_SCHEMA_RESET_REQUIRED: ErrorCode.INTERNAL_SERVER_ERROR,
+        PAYLOAD_INLINE_LIMIT_EXCEEDED: ErrorCode.ARCHIVE_SIZE_LIMIT_EXCEEDED,
+    }
+)
+
 
 class RemediationAction(StrictModel):
     """Executable or manual operator action attached to an ErrorRemediation."""
@@ -581,7 +596,12 @@ def export_error_codes_catalog() -> dict[str, Any]:
 
 
 __all__ = [
+    "CONFORMANCE_CONTRACT_VIOLATION",
     "ERROR_MAPPINGS",
+    "LEGACY_SQLITE_SCHEMA_RESET_REQUIRED",
+    "MOUNTED_EPOCH_SUPERSEDED",
+    "PAYLOAD_INLINE_LIMIT_EXCEEDED",
+    "PROBLEM_REASON_ERROR_CODES",
     "VALID_EXIT_CODES",
     "CliEnvelope",
     "CliExitCode",

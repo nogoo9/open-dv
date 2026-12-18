@@ -41,6 +41,7 @@ from opendv.service.workflows._run_adapters import (
     load_latest_run_state,
     validate_project_id_or_error,
 )
+from opendv.service.workflows._runtime_ir_blobs import hydrate_draft_preview
 from opendv.service.workflows._vault_decisions import load_effective_active_decisions
 from opendv.service.workflows._vault_revisions import load_cegar_result
 from opendv.service.workflows._visibility_freshness import (
@@ -444,6 +445,12 @@ def build_vault_run_preview(
             error_code=ErrorCode.RESOURCE_NOT_FOUND,
         )
     rec = DraftPreviewRecord.model_validate_json(raw_preview)
+    rec = hydrate_draft_preview(rec, runtime_store, clean_pid, project_service=project_service)
+    if rec.certified_ir is None:
+        raise OpenDVError(
+            f"Draft preview IR blob for run '{run_id}' in project '{clean_pid}' is unavailable.",
+            error_code=ErrorCode.RESOURCE_NOT_FOUND,
+        )
     ir_payload = rec.certified_ir
     summaries = _ir_dict_summaries(ir_payload, rec.wave_number)
 

@@ -1248,7 +1248,14 @@
             "type": "array"
           },
           "draft_ir": {
-            "$ref": "#/components/schemas/DraftVaultIR"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DraftVaultIR"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "energy_e": {
             "anyOf": [
@@ -1261,6 +1268,13 @@
             ],
             "title": "Energy E"
           },
+          "entity_counts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Entity Counts",
+            "type": "object"
+          },
           "horizon_verdict": {
             "anyOf": [
               {
@@ -1272,8 +1286,20 @@
             ]
           },
           "ir_sha256": {
-            "title": "Ir Sha256",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ir Sha256"
+          },
+          "summary_json": {
+            "additionalProperties": true,
+            "title": "Summary Json",
+            "type": "object"
           },
           "v7_score": {
             "anyOf": [
@@ -1288,9 +1314,7 @@
           }
         },
         "required": [
-          "attempt",
-          "ir_sha256",
-          "draft_ir"
+          "attempt"
         ],
         "title": "AttemptSnapshotSpec",
         "type": "object"
@@ -1919,7 +1943,7 @@
           },
           "parent_name": {
             "minLength": 1,
-            "pattern": "^(?:hub|lnk)_[a-z0-9_]+$",
+            "pattern": "^(?:hub|lnk|sal|hal|t_lnk)_[a-z0-9_]+$",
             "title": "Parent Name",
             "type": "string"
           },
@@ -1972,7 +1996,7 @@
           },
           "entity_name": {
             "minLength": 1,
-            "pattern": "^(?:hub|lnk|sat|esat|pit|brg|sal|bv_sat)_[a-z0-9_]+$",
+            "pattern": "^(?:hub|lnk|t_lnk|hal|sat|mas|esat|pit|brg|sal|bv_sat|ref|vw_port)_[a-z0-9_]+$",
             "title": "Entity Name",
             "type": "string"
           },
@@ -3168,6 +3192,20 @@
               "$ref": "#/components/schemas/CertifiedLinkSpec"
             },
             "title": "Links",
+            "type": "array"
+          },
+          "logical_ports": {
+            "items": {
+              "$ref": "#/components/schemas/LogicalPortContractSpec"
+            },
+            "title": "Logical Ports",
+            "type": "array"
+          },
+          "mounted_contracts": {
+            "items": {
+              "$ref": "#/components/schemas/MountedEntityContractSpec"
+            },
+            "title": "Mounted Contracts",
             "type": "array"
           },
           "ontology_version": {
@@ -6937,7 +6975,7 @@
           },
           "parent_name": {
             "minLength": 1,
-            "pattern": "^(?:hub|lnk)_[a-z0-9_]+$",
+            "pattern": "^(?:hub|lnk|sal|hal|t_lnk)_[a-z0-9_]+$",
             "title": "Parent Name",
             "type": "string"
           },
@@ -7520,6 +7558,14 @@
             "title": "Links",
             "type": "array"
           },
+          "mounted_contracts": {
+            "description": "Pinned upstream mounted entity contracts.",
+            "items": {
+              "$ref": "#/components/schemas/MountedEntityContractSpec"
+            },
+            "title": "Mounted Contracts",
+            "type": "array"
+          },
           "ontology_version": {
             "description": "Source GraphAOntology version.",
             "title": "Ontology Version",
@@ -7718,6 +7764,78 @@
           }
         },
         "title": "EnrichmentRetrievalMetrics",
+        "type": "object"
+      },
+      "EnterpriseHubContractSpec": {
+        "additionalProperties": false,
+        "description": "Git-versioned Enterprise Hub contract pairing glossary, grain lock, and witness vectors.",
+        "properties": {
+          "concept_uri": {
+            "title": "Concept Uri",
+            "type": "string"
+          },
+          "contract_epoch": {
+            "minimum": 0.0,
+            "title": "Contract Epoch",
+            "type": "integer"
+          },
+          "exported_ports": {
+            "items": {
+              "$ref": "#/components/schemas/LogicalPortContractSpec"
+            },
+            "title": "Exported Ports",
+            "type": "array"
+          },
+          "glossary_term": {
+            "$ref": "#/components/schemas/GlossaryTermSpec"
+          },
+          "grain_lock": {
+            "$ref": "#/components/schemas/LockedHubGrainSpec"
+          },
+          "hash_recipe": {
+            "$ref": "#/components/schemas/HashRecipeSpec"
+          },
+          "hub_name": {
+            "title": "Hub Name",
+            "type": "string"
+          },
+          "owner_project_id": {
+            "title": "Owner Project Id",
+            "type": "string"
+          },
+          "status": {
+            "default": "ACTIVE",
+            "enum": [
+              "ACTIVE",
+              "DEPRECATED",
+              "SUPERSEDED"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "target_schema_hint": {
+            "title": "Target Schema Hint",
+            "type": "string"
+          },
+          "witness_vectors": {
+            "items": {
+              "$ref": "#/components/schemas/WitnessVectorSpec"
+            },
+            "title": "Witness Vectors",
+            "type": "array"
+          }
+        },
+        "required": [
+          "hub_name",
+          "concept_uri",
+          "glossary_term",
+          "contract_epoch",
+          "grain_lock",
+          "hash_recipe",
+          "owner_project_id",
+          "target_schema_hint"
+        ],
+        "title": "EnterpriseHubContractSpec",
         "type": "object"
       },
       "EntityColumnSpec": {
@@ -12220,6 +12338,54 @@
         "title": "LockedSatelliteSpec",
         "type": "object"
       },
+      "LogicalPortContractSpec": {
+        "additionalProperties": false,
+        "description": "Backward-compatible Zone-2/3 Logical Port view contract exported by a domain.",
+        "properties": {
+          "contract_sha256": {
+            "title": "Contract Sha256",
+            "type": "string"
+          },
+          "entity_name": {
+            "title": "Entity Name",
+            "type": "string"
+          },
+          "exposed_fields": {
+            "items": {
+              "$ref": "#/components/schemas/IRField"
+            },
+            "title": "Exposed Fields",
+            "type": "array"
+          },
+          "parent_hk_col": {
+            "title": "Parent Hk Col",
+            "type": "string"
+          },
+          "port_view_name": {
+            "title": "Port View Name",
+            "type": "string"
+          },
+          "upstream_project_id": {
+            "title": "Upstream Project Id",
+            "type": "string"
+          },
+          "upstream_wave_number": {
+            "minimum": 1.0,
+            "title": "Upstream Wave Number",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "port_view_name",
+          "upstream_project_id",
+          "upstream_wave_number",
+          "entity_name",
+          "parent_hk_col",
+          "contract_sha256"
+        ],
+        "title": "LogicalPortContractSpec",
+        "type": "object"
+      },
       "MapType-Input": {
         "additionalProperties": false,
         "description": "Key-value map logical type.",
@@ -12990,6 +13156,69 @@
           "total"
         ],
         "title": "ModelingProgressPayload",
+        "type": "object"
+      },
+      "MountedEntityContractSpec": {
+        "additionalProperties": false,
+        "description": "Copy-on-pin upstream entity mount embedded inside consumer Vault IR.",
+        "properties": {
+          "contract_epoch": {
+            "minimum": 0.0,
+            "title": "Contract Epoch",
+            "type": "integer"
+          },
+          "contract_sha256": {
+            "title": "Contract Sha256",
+            "type": "string"
+          },
+          "entity_name": {
+            "title": "Entity Name",
+            "type": "string"
+          },
+          "hub_contract": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EnterpriseHubContractSpec"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "logical_ports": {
+            "items": {
+              "$ref": "#/components/schemas/LogicalPortContractSpec"
+            },
+            "title": "Logical Ports",
+            "type": "array"
+          },
+          "mount_role": {
+            "enum": [
+              "EXTERNAL_READ_ONLY",
+              "HUB_FEEDER"
+            ],
+            "title": "Mount Role",
+            "type": "string"
+          },
+          "upstream_project_id": {
+            "title": "Upstream Project Id",
+            "type": "string"
+          },
+          "upstream_wave_number": {
+            "minimum": 1.0,
+            "title": "Upstream Wave Number",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "upstream_project_id",
+          "upstream_wave_number",
+          "entity_name",
+          "mount_role",
+          "contract_epoch",
+          "contract_sha256"
+        ],
+        "title": "MountedEntityContractSpec",
         "type": "object"
       },
       "OntologyAccountabilityPreviewReq": {
@@ -16568,7 +16797,7 @@
           "max_turns": {
             "anyOf": [
               {
-                "maximum": 500.0,
+                "maximum": 50000.0,
                 "minimum": 1.0,
                 "type": "integer"
               },
@@ -16662,7 +16891,7 @@
           "timeout_seconds": {
             "anyOf": [
               {
-                "maximum": 7200.0,
+                "maximum": 86400.0,
                 "minimum": 1.0,
                 "type": "integer"
               },
@@ -16784,7 +17013,7 @@
           "max_turns": {
             "anyOf": [
               {
-                "maximum": 500.0,
+                "maximum": 50000.0,
                 "minimum": 1.0,
                 "type": "integer"
               },
@@ -16839,7 +17068,7 @@
           "timeout_seconds": {
             "anyOf": [
               {
-                "maximum": 7200.0,
+                "maximum": 86400.0,
                 "minimum": 1.0,
                 "type": "integer"
               },
@@ -18684,7 +18913,7 @@
           "extra_timeout_seconds": {
             "anyOf": [
               {
-                "maximum": 7200.0,
+                "maximum": 86400.0,
                 "minimum": 1.0,
                 "type": "integer"
               },
@@ -18709,7 +18938,7 @@
           "extra_turns": {
             "anyOf": [
               {
-                "maximum": 500.0,
+                "maximum": 50000.0,
                 "minimum": 1.0,
                 "type": "integer"
               },
@@ -22136,6 +22365,12 @@
         "additionalProperties": false,
         "description": "Step 7 per-target compilation and materialization manifest.",
         "properties": {
+          "carried_forward_entity_count": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Carried Forward Entity Count",
+            "type": "integer"
+          },
           "certification_status": {
             "enum": [
               "CERTIFIED",
@@ -22143,6 +22378,28 @@
             ],
             "title": "Certification Status",
             "type": "string"
+          },
+          "conformance_registry_sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Conformance Registry Sha256"
+          },
+          "estate_sql_pack_sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Estate Sql Pack Sha256"
           },
           "eval_receipts": {
             "items": {
@@ -22174,12 +22431,47 @@
             ],
             "title": "Last Materialized Wave"
           },
+          "mounted_contract_digests": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Mounted Contract Digests",
+            "type": "object"
+          },
           "physical_aliases": {
             "additionalProperties": {
               "type": "string"
             },
             "title": "Physical Aliases",
             "type": "object"
+          },
+          "proof_scope": {
+            "anyOf": [
+              {
+                "enum": [
+                  "FULL_LOCAL",
+                  "DELTA_SUBGRAPH",
+                  "ESTATE_WAREHOUSE_PUSHDOWN"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Proof Scope"
+          },
+          "proved_entity_count": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Proved Entity Count",
+            "type": "integer"
+          },
+          "stubbed_boundary_hub_count": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Stubbed Boundary Hub Count",
+            "type": "integer"
           },
           "target_id": {
             "title": "Target Id",
@@ -24166,7 +24458,9 @@
               "document_map",
               "source_attachment",
               "ocr_receipt",
-              "modeling_decision"
+              "modeling_decision",
+              "conformance_snapshot",
+              "mounted_contract"
             ],
             "title": "Role",
             "type": "string"
@@ -24348,6 +24642,40 @@
         "title": "WaveSealResp",
         "type": "object"
       },
+      "WitnessVectorSpec": {
+        "additionalProperties": false,
+        "description": "Synthetic, PII-free Algorithm A.5 test vector attached to an Enterprise Hub contract.",
+        "properties": {
+          "bkcc_literal": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bkcc Literal"
+          },
+          "expected_hk_hex": {
+            "title": "Expected Hk Hex",
+            "type": "string"
+          },
+          "inputs": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Inputs",
+            "type": "object"
+          }
+        },
+        "required": [
+          "inputs",
+          "expected_hk_hex"
+        ],
+        "title": "WitnessVectorSpec",
+        "type": "object"
+      },
       "WorkspaceSeedSummary": {
         "additionalProperties": false,
         "description": "Discovered domain seed ontology under the active workspace.",
@@ -24442,7 +24770,7 @@
           "max_turns": {
             "anyOf": [
               {
-                "maximum": 500.0,
+                "maximum": 50000.0,
                 "minimum": 1.0,
                 "type": "integer"
               },
@@ -24496,7 +24824,7 @@
           "timeout_seconds": {
             "anyOf": [
               {
-                "maximum": 7200.0,
+                "maximum": 86400.0,
                 "minimum": 1.0,
                 "type": "integer"
               },

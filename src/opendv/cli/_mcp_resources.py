@@ -13,48 +13,26 @@ from mcp.server.mcpserver.exceptions import ResourceError
 from mcp.types import Resource as MCPResource
 from pydantic import BaseModel, ValidationError
 
+from opendv.cli._mcp_masking import mask_artifact_envelope
 from opendv.cli._mcp_redaction import (
-    _MCP_SQL_KEYS as _MCP_SQL_KEYS,
+    SECRET_KEY_RE,
+    redact_connector_config,
+    redact_source_summary,
 )
-from opendv.cli._mcp_redaction import (
-    SECRET_KEY_RE as SECRET_KEY_RE,
-)
-from opendv.cli._mcp_redaction import (
-    _redact_dict_secrets as _redact_dict_secrets,
-)
-from opendv.cli._mcp_redaction import (
-    _redact_uri_userinfo as _redact_uri_userinfo,
-)
-from opendv.cli._mcp_redaction import (
-    redact_connector_config as redact_connector_config,
-)
-from opendv.cli._mcp_redaction import (
-    redact_source_summary as redact_source_summary,
-)
+from opendv.cli._mcp_redaction import _redact_dict_secrets as _redact_dict_secrets
+from opendv.cli._mcp_redaction import _redact_uri_userinfo as _redact_uri_userinfo
 from opendv.cli._mcp_skill_resources import (
     build_skill_concrete_resources,
     register_skill_mcp_resources,
 )
 from opendv.models.errors import ErrorCode, OpenDVError
-from opendv.models.events import OcrPageReceipt
-from opendv.models.pii_tokenizer import (
-    detect_pii_in_column_name,
-    mask_cell_value,
-    mask_pii_text,
-    redact_pii_value_frequencies,
-)
 from opendv.models.project_spi import (
     ARTIFACT_KIND_POLICIES,
     ArtifactEnvelope,
     ArtifactKind,
 )
-from opendv.models.sources import (
-    DocumentMap,
-    SourceProfile,
-)
 from opendv.service import OpenDVService
 from opendv.service._mcp_parse_tools import raise_mcp_tool_error
-from opendv.service._mcp_scout_tools import _mask_table_profile
 
 MCP_MAX_RESPONSE_BYTES = 65_536
 MCP_MAX_INPUT_BYTES = 2_097_152
@@ -145,159 +123,6 @@ def bound_json_payload(
     if json_byte_len(value) <= max_bytes:
         return value
     return build_truncated_descriptor(value, summary=summary, hint=hint)
-
-
-def _approved_pages_for_doc(
-    svc: OpenDVService,
-    project_id: str,
-    doc_id: str,
-    env: ArtifactEnvelope,
-    *,
-    document_map_rev_id: str | None = None,
-) -> set[int]:
-    def _from_map(consent: dict[str, list[int]] | None) -> set[int]:
-        mapping = consent or {}
-        if env.key in mapping:
-            return set(mapping[env.key])
-        if doc_id in mapping:
-            return set(mapping[doc_id])
-        return set()
-
-    def _from_sources() -> set[int]:
-        sources = svc.list_sources(project_id)
-        src = next((s for s in sources if s.source_id == env.key), None)
-        if src is None:
-            src = next((s for s in sources if s.source_id == doc_id), None)
-        return set(src.approved_scan_pages) if src is not None else set()
-
-    waves = svc.list_waves(project_id)
-    if env.wave_id is not None:
-        wave = next((w for w in waves if w.wave_id == env.wave_id), None)
-        if wave is None:
-            return set()
-        if wave.status == "SEALED":
-            return _from_map(wave.frozen_source_consent)
-        return _from_sources()
-
-    if document_map_rev_id is not None:
-        try:
-            dm_env = svc.get_artifact(project_id, revision_id=document_map_rev_id)
-        except OpenDVError as exc:
-            if exc.error_code != ErrorCode.RESOURCE_NOT_FOUND:
-                raise
-        else:
-            if dm_env.wave_id is not None:
-                dm_wave = next((w for w in waves if w.wave_id == dm_env.wave_id), None)
-                if dm_wave is None:
-                    return set()
-                if dm_wave.status == "SEALED":
-                    return _from_map(dm_wave.frozen_source_consent)
-                return _from_sources()
-
-    sealed_waves = [w for w in waves if w.status == "SEALED"]
-    for sw in sealed_waves:
-        pins = svc.get_wave_detail(project_id, sw.wave_id).pinned_revisions
-        if any(p.revision_id == env.revision_id for p in pins):
-            return _from_map(sw.frozen_source_consent)
-
-    if any(w.status == "OPEN" for w in waves):
-        return _from_sources()
-    if sealed_waves:
-        latest_sealed = max(sealed_waves, key=lambda w: w.wave_number)
-        return _from_map(latest_sealed.frozen_source_consent)
-    return set()
-
-
-def _mask_source_profile_payload(payload: dict[str, Any]) -> dict[str, Any]:
-    prof = SourceProfile.model_validate(payload)
-    masked_tables = []
-    for tbl in prof.tables:
-        base_tbl = _mask_table_profile(tbl)
-        masked_cols = []
-        for orig, masked_col in zip(tbl.columns, base_tbl.columns, strict=True):
-            pii_sup = orig.shape_stats is not None and orig.shape_stats.pii_suppressed
-            name_tags = detect_pii_in_column_name(orig.col_name)
-            is_pii = bool(orig.pii_tags) or pii_sup or bool(name_tags)
-            eff_tags = list(orig.pii_tags) or name_tags or (["pii_suppressed"] if pii_sup else [])
-            masked_cols.append(
-                masked_col.model_copy(
-                    update={
-                        "sample_values": [
-                            mask_cell_value(v, col_name=orig.col_name, column_pii_tags=eff_tags)
-                            for v in masked_col.sample_values[:5]
-                        ],
-                        "top_value_frequencies": redact_pii_value_frequencies(
-                            orig.top_value_frequencies, is_pii_col=is_pii, col_name=orig.col_name
-                        ),
-                        "shape_stats": None,
-                    }
-                )
-            )
-        masked_tables.append(base_tbl.model_copy(update={"columns": masked_cols}))
-    return prof.model_copy(update={"tables": masked_tables}).model_dump(mode="json")
-
-
-def _mask_document_map_payload(
-    svc: OpenDVService, project_id: str, env: ArtifactEnvelope, payload: dict[str, Any]
-) -> dict[str, Any]:
-    dm = DocumentMap.model_validate(payload)
-    approved = _approved_pages_for_doc(svc, project_id, dm.doc_id, env)
-    masked_pages = [
-        page.model_copy(update={"heading_preview": "", "table_headers": []})
-        if page.is_scanned_or_low_density and page.page_number not in approved
-        else page.model_copy(
-            update={
-                "heading_preview": mask_pii_text(page.heading_preview),
-                "table_headers": [mask_pii_text(h) for h in page.table_headers],
-            }
-        )
-        for page in dm.pages
-    ]
-    return dm.model_copy(
-        update={"approved_scan_pages": sorted(approved), "pages": masked_pages}
-    ).model_dump(mode="json")
-
-
-def _mask_ocr_receipt_payload(
-    svc: OpenDVService, project_id: str, env: ArtifactEnvelope, payload: dict[str, Any]
-) -> dict[str, Any]:
-    rec = OcrPageReceipt.model_validate(payload)
-    approved = _approved_pages_for_doc(
-        svc, project_id, rec.doc_id, env, document_map_rev_id=rec.document_map_rev_id
-    )
-    if rec.page_number not in approved:
-        raise OpenDVError(
-            f"OCR receipt '{rec.receipt_id}' for scanned page {rec.page_number} of "
-            f"'{rec.doc_id}' requires explicit scan approval.",
-            error_code=ErrorCode.UNREDACTED_SCAN_BLOCKED,
-            context={"doc_id": rec.doc_id, "page_number": rec.page_number},
-        )
-    return rec.model_copy(
-        update={"ocr_text_masked": mask_pii_text(rec.ocr_text_masked)}
-    ).model_dump(mode="json")
-
-
-def mask_artifact_envelope(
-    svc: OpenDVService, project_id: str, env: ArtifactEnvelope
-) -> ArtifactEnvelope:
-    """Apply Layer-5 PII, secret, and scan-consent masking to an ArtifactEnvelope."""
-    if env.payload is None:
-        return env
-    if env.kind in (ArtifactKind.SOURCE_ATTACHMENT, ArtifactKind.TARGET_CONFIG):
-        return env.model_copy(update={"payload": None})
-    if env.kind == ArtifactKind.SOURCE_PROFILE:
-        masked: dict[str, Any] = _mask_source_profile_payload(env.payload)
-    elif env.kind == ArtifactKind.DOCUMENT_MAP:
-        masked = _mask_document_map_payload(svc, project_id, env, env.payload)
-    elif env.kind == ArtifactKind.OCR_RECEIPT:
-        masked = _mask_ocr_receipt_payload(svc, project_id, env, env.payload)
-    elif env.kind == ArtifactKind.MCP_RECEIPT:
-        masked = _redact_dict_secrets(env.payload, strip_keys=_MCP_SQL_KEYS)
-        if isinstance(masked.get("masked_excerpt"), str):
-            masked["masked_excerpt"] = mask_pii_text(masked["masked_excerpt"])
-    else:
-        return env
-    return env.model_copy(update={"payload": masked})
 
 
 def build_concrete_resources(

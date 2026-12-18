@@ -135,7 +135,14 @@ async def test_uat_v26_e2e_02_golden_bundle_roundtrip_and_tamper(
             "waves.json",
             "artifacts/source_profiles.json",
             "artifacts/document_maps.json",
+            "artifacts/vault_ir.json",
+            "artifacts/ontology.json",
+            "artifacts/evolution_locks.json",
         }.issubset(set(names))
+        blob_members = [n for n in names if n.startswith("artifacts/blobs/") and n.endswith(".jsonl")]
+        assert blob_members and len(blob_members) <= 64
+        vault_envs = json.loads(zf.read("artifacts/vault_ir.json").decode("utf-8"))
+        assert vault_envs and vault_envs[0]["payload"]["envelope_version"] == "merkle_v1"
         blob = b"\n".join(zf.read(n) for n in names).decode("utf-8", errors="ignore")
         assert "C:\\" not in blob
         assert "tmp-build-only" not in blob

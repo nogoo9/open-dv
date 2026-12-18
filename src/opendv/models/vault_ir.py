@@ -27,9 +27,12 @@ from opendv.models._vault_ir_z1_z3 import (
     DraftPitSpec,
     DraftStagingSpec,
     LateralUnnestSpec,
+    LinkKind,
+    SatKind,
     StructuredExtractSpec,
 )
 from opendv.models.business_vault import DraftBusinessRuleSatSpec
+from opendv.models.conformance import MountedEntityContractSpec
 from opendv.models.diagnostics import (
     AntiPatternJustification,
     ClarificationQuestion,
@@ -183,15 +186,6 @@ class DraftHubSpec(StrictModel):
         return self
 
 
-LinkKind = Literal[
-    "STANDARD",
-    "TRANSACTIONAL",
-    "SAME_AS",
-    "HIERARCHICAL",
-    "UNSTRUCTURED_EXTRACTION_LINK",
-]
-
-
 class DraftLinkSpec(StrictModel):
     """Draft Link specification emitted by Step 6 agent synthesis."""
 
@@ -218,15 +212,6 @@ class DraftLinkSpec(StrictModel):
         description="Descriptive payload attributes (valid only on TRANSACTIONAL links).",
     )
 
-
-SatKind = Literal[
-    "STANDARD",
-    "MAS",
-    "ESAT",
-    "PII",
-    "AI_PROVENANCE_SATELLITE",
-    "EXT",
-]
 
 SatLoadMode = Literal[
     "INSERT_ONLY_DELTA",
@@ -334,9 +319,17 @@ class DraftShardIR(StrictModel):
     """Cluster-sharded Draft IR synthesized before deterministic L1 merge."""
 
     cluster_id: str
+    staging_specs: list[DraftStagingSpec] = Field(
+        default_factory=list,
+        description="Zone-1 LATERAL UNNEST and structured extraction declarations.",
+    )
     hubs: list[DraftHubSpec] = Field(default_factory=list)
     links: list[DraftLinkSpec] = Field(default_factory=list)
     satellites: list[DraftSatelliteSpec] = Field(default_factory=list)
+    mounted_contracts: list[MountedEntityContractSpec] = Field(
+        default_factory=list,
+        description="Pinned upstream mounted entity contracts.",
+    )
     column_triage: list[ColumnTriageEntry] = Field(default_factory=list)
     justifications: list[AntiPatternJustification] = Field(
         default_factory=list, description="Per-shard V6b anti-pattern justifications."
@@ -372,6 +365,10 @@ class DraftVaultIR(StrictModel):
     business_rule_sats: list[DraftBusinessRuleSatSpec] = Field(
         default_factory=list,
         description="Zone Z3 expressive Business Vault Satellite specifications (bv_sat_*).",
+    )
+    mounted_contracts: list[MountedEntityContractSpec] = Field(
+        default_factory=list,
+        description="Pinned upstream mounted entity contracts.",
     )
     column_triage: list[ColumnTriageEntry] = Field(
         default_factory=list, description="100% source column triage ledger."

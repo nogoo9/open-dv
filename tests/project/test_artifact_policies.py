@@ -95,8 +95,10 @@ def test_closed_19_artifact_kind_policies_and_invalid_kind_rejection(tmp_path: P
         ArtifactKind.GLOSSARY_DRAFT: ("project", "mutable", False, "never", "append_only"),
         ArtifactKind.GLOSSARY_PATCH: ("project", "mutable", False, "never", "append_only"),
         ArtifactKind.MODELING_DECISION: ("project", "mutable", False, "core_project_state", "freeze"),
+        ArtifactKind.CONFORMANCE_SNAPSHOT: ("wave", "immutable", False, "core_project_state", "freeze"),
+        ArtifactKind.MOUNTED_CONTRACT: ("wave", "immutable", False, "core_project_state", "freeze"),
     }
-    assert len(ArtifactKind) == 23
+    assert len(ArtifactKind) == 25
     assert set(ARTIFACT_KIND_POLICIES) == set(ArtifactKind)
     assert "core.target_artifact" not in {str(k) for k in ArtifactKind}
     for kind, spec in expected.items():

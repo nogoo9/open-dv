@@ -101,7 +101,7 @@ class BusinessSatInputSpec(StrictModel):
     alias: str = Field(min_length=1, pattern=_IDENT_RE)
     entity_name: str = Field(
         min_length=1,
-        pattern=r"^(?:hub|lnk|sat|esat|pit|brg|sal|bv_sat)_[a-z0-9_]+$",
+        pattern=r"^(?:hub|lnk|t_lnk|hal|sat|mas|esat|pit|brg|sal|bv_sat|ref|vw_port)_[a-z0-9_]+$",
     )
     join_kind: Literal["ANCHOR", "INNER", "LEFT"] = "LEFT"
     join_on_hk_col: str | None = Field(default=None, pattern=_IDENT_RE)
@@ -234,7 +234,7 @@ class DraftBusinessRuleSatSpec(StrictModel):
     """Pre-L1 Draft specification for a Zone-3 Business Vault rule Satellite (bv_sat_*)."""
 
     sat_name: str = Field(min_length=1, pattern=r"^bv_sat_[a-z0-9_]+$")
-    parent_name: str = Field(min_length=1, pattern=r"^(?:hub|lnk)_[a-z0-9_]+$")
+    parent_name: str = Field(min_length=1, pattern=r"^(?:hub|lnk|sal|hal|t_lnk)_[a-z0-9_]+$")
     rule_id: str = Field(min_length=1)
     inputs: list[BusinessSatInputSpec] = Field(min_length=1)
     filter_predicate: PredicateNode | None = None
@@ -260,7 +260,7 @@ class BusinessRuleSatSpec(StrictModel):
 
     sat_name: str = Field(min_length=1, pattern=r"^bv_sat_[a-z0-9_]+$")
     zone_id: Literal["Z3"] = "Z3"
-    parent_name: str = Field(min_length=1, pattern=r"^(?:hub|lnk)_[a-z0-9_]+$")
+    parent_name: str = Field(min_length=1, pattern=r"^(?:hub|lnk|sal|hal|t_lnk)_[a-z0-9_]+$")
     parent_hk_col: str = Field(min_length=1, pattern=r"^hk_[a-z0-9_]+$")
     rule_id: str = Field(min_length=1)
     inputs: list[BusinessSatInputSpec] = Field(min_length=1)

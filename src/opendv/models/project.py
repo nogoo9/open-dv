@@ -17,6 +17,7 @@ from opendv.models._project_staging import (
     compute_workspace_agents_sha256,
     validate_reference_pack_id,
 )
+from opendv.models.conformance import ProofScopeEnum
 from opendv.models.diagnostics import (
     DocumentCitationRef,
     ExternalMcpEvidenceRef,
@@ -131,9 +132,9 @@ class WorkspaceSettings(StrictModel):
     v7_critic_tier: ModelTier = "FRONTIER_CRITIC"
     cegar_policy: CegarPolicy = "balanced"
     dbt_sql_dialect: DbtSqlDialect = "duckdb"
-    max_turns: int | None = Field(default=None, ge=1, le=500)
+    max_turns: int | None = Field(default=None, ge=1, le=50_000)
     max_tokens: int | None = Field(default=None, ge=1)
-    timeout_seconds: int | None = Field(default=None, ge=1, le=7200)
+    timeout_seconds: int | None = Field(default=None, ge=1, le=86_400)
     connection_profiles: dict[str, ConnectorConfigPayload] = Field(default_factory=dict)
     trusted_workspaces: list[TrustedWorkspaceSpec] = Field(default_factory=list)
     modeling_preferences: ModelingPreferences = Field(default_factory=ModelingPreferences)
@@ -166,9 +167,9 @@ class ProjectSettingsSnapshot(StrictModel):
     v7_critic_tier: ModelTier = "FRONTIER_CRITIC"
     cegar_policy: CegarPolicy = "balanced"
     dbt_sql_dialect: DbtSqlDialect = "duckdb"
-    max_turns: int | None = Field(default=None, ge=1, le=500)
+    max_turns: int | None = Field(default=None, ge=1, le=50_000)
     max_tokens: int | None = Field(default=None, ge=1)
-    timeout_seconds: int | None = Field(default=None, ge=1, le=7200)
+    timeout_seconds: int | None = Field(default=None, ge=1, le=86_400)
     secret_precedence: SecretPrecedence = "store_first"
     discovery_mode: DiscoveryMode = "incremental_new"
     domain_mode: DomainMode = "fibo"
@@ -203,9 +204,9 @@ class ProjectSettingsPatchReq(StrictModel):
     cegar_policy: CegarPolicy | None = None
     v7_critic_tier: ModelTier | None = None
     dbt_sql_dialect: DbtSqlDialect | None = None
-    max_turns: int | None = Field(default=None, ge=1, le=500)
+    max_turns: int | None = Field(default=None, ge=1, le=50_000)
     max_tokens: int | None = Field(default=None, ge=1)
-    timeout_seconds: int | None = Field(default=None, ge=1, le=7200)
+    timeout_seconds: int | None = Field(default=None, ge=1, le=86_400)
     secret_precedence: SecretPrecedence | None = None
     discovery_mode: DiscoveryMode | None = None
     domain_mode: DomainMode | None = None
@@ -457,6 +458,13 @@ class TargetManifest(StrictModel):
     physical_aliases: dict[str, str] = Field(default_factory=dict)
     eval_receipts: list[str] = Field(default_factory=list)
     generated_files: list[str] = Field(default_factory=list)
+    proof_scope: ProofScopeEnum | None = None
+    proved_entity_count: int = Field(default=0, ge=0)
+    stubbed_boundary_hub_count: int = Field(default=0, ge=0)
+    carried_forward_entity_count: int = Field(default=0, ge=0)
+    estate_sql_pack_sha256: str | None = None
+    conformance_registry_sha256: str | None = None
+    mounted_contract_digests: dict[str, str] = Field(default_factory=dict)
 
 
 __all__ = [

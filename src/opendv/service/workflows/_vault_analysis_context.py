@@ -31,6 +31,7 @@ from opendv.service._mcp_ports import list_all_project_artifacts, load_source_pr
 from opendv.service._wave_doc_resolve import resolve_sealed_wave_pin
 from opendv.service.workflows._discovery_wave_ops import resolve_wave_record
 from opendv.service.workflows._run_adapters import list_project_runs, validate_project_id_or_error
+from opendv.service.workflows._runtime_ir_blobs import hydrate_attempt_snapshot
 from opendv.service.workflows._vault_decisions import load_effective_active_decisions
 from opendv.service.workflows._vault_helpers import (
     load_wave_waivers_and_assumptions,
@@ -213,6 +214,9 @@ def _resolve_runtime_v6_v8_and_draft(
             if snaps:
                 latest_snap_rec = max(snaps, key=lambda r: (r.seq, r.updated_at))
                 snap = AttemptSnapshotSpec.model_validate_json(latest_snap_rec.payload_json)
+                snap = hydrate_attempt_snapshot(
+                    snap, runtime_store, project_id, project_service=project_service
+                )
                 draft_ir = snap.draft_ir
             if draft_ir is None:
                 matched_res = next(

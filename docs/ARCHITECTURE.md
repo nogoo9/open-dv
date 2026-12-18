@@ -10,9 +10,11 @@ Open-DV is a neuro-symbolic Data Vault 2.0 modeling, evolution, and verification
 | `CLI Subcommands` | `105` | `schemas/v2/cli-spec.json` (`subcommands`) |
 | `CLI Top-Level Entries` | `16` | `14` Typer groups + `2` root commands (`serve`, `doctor`) |
 | `Storage Targets` | `11` | `8` SQL dialects + `dbt`, `iceberg`, `parquet` (`src/opendv/storage/`) |
-| `ArtifactKinds` | `23` | `ArtifactKind` enum (`src/opendv/models/project_spi.py`) |
-| `Runtime DB Version` | `5` | `RUNTIME_USER_VERSION` (`src/opendv/project/stores/_sqlite_ddl.py`) |
-| `Runtime DB Tables` | `8` | `RUNTIME_DDL` in `.runtime/runtime.sqlite` |
+| `ArtifactKinds` | `25` | `ArtifactKind` enum (`src/opendv/models/project_spi.py`) |
+| `Project DB Tables` | `7` | `PROJECT_DDL` (`USER_VERSION = 1`) in `project.sqlite` |
+| `Runtime DB Version` | `6` | `RUNTIME_USER_VERSION` (`src/opendv/project/stores/_sqlite_schema_ddl.py`) |
+| `Runtime DB Tables` | `9` | `RUNTIME_DDL` in `.runtime/runtime.sqlite` |
+| `Runtime SPI Methods` | `27` | `RuntimeCoordinationStore` (`src/opendv/project/spi.py`) |
 | `ErrorCodes` | `36` | `ErrorCode` enum (`src/opendv/models/errors.py`) |
 | `Harnesses` | `4` | `agy`, `claude-cli`, `claude`, `gemini` (`src/opendv/agents/ports.py`) |
 | `Bundled Public Skills` | `7` | `opendv/skills/` wheel force-includes (`pyproject.toml`) |
@@ -25,7 +27,7 @@ flowchart TB
     L4["Layer 4: Application Orchestration<br/>service/ (OpenDVService, Stage 1-4 Workflows, Bundles, Readiness)"]
     L3["Layer 3: Agentic Synthesis<br/>modeling/ (CEGAR, Sharding, Critics) · agents/ (4 Harnesses)"]
     L2["Layer 2: Pure Domain & State Engines<br/>project/ (ProjectStore, RuntimeStore) · parsing/ · grounding/ · sources/ · constraints/ · scoring/ · verifier/ · storage/"]
-    L1["Layer 1: Pure Contracts & Security<br/>models/ (StrictModel IRs, 36 ErrorCodes, 23 ArtifactKinds, JCS, Security Guards)"]
+    L1["Layer 1: Pure Contracts & Security<br/>models/ (StrictModel IRs, 36 ErrorCodes, 25 ArtifactKinds, JCS, Security Guards)"]
     L5 --> L4
     L4 --> L3
     L4 --> L2
@@ -51,8 +53,8 @@ The React 19 Workbench maps four user-facing lifecycle stages onto the internal 
 
 ### Split SQLite Architecture
 
-*   **Durable Project Store (`project.sqlite`, `PRAGMA user_version = 1`, `5` tables):** Per-project WAL database under `.opendv/projects/<id>/project.sqlite` containing `projects`, `waves`, `wave_pinned_revisions`, `artifacts` (`23` closed `core.*` `ArtifactKind`s including `core.modeling_decision`), and `sources`, protected by OS-level file locks and `lease_fence_epoch` fencing.
-*   **Volatile Runtime Store (`.runtime/runtime.sqlite`, `PRAGMA user_version = 5`, `8` tables):** Disposable workspace coordination database under `.opendv/.runtime/runtime.sqlite` managed via `RuntimeCoordinationStore` (`24` SPI methods) across `leases`, `control_signals`, `run_events`, `run_state_records`, `sample_proof_cache`, `wave_verify_receipts`, `run_draft_previews`, and `pre_seal_brief_cache`.
+*   **Durable Project Store (`project.sqlite`, `PRAGMA user_version = 1`, `7` tables):** Per-project WAL database under `.opendv/projects/<id>/project.sqlite` containing `projects`, `waves`, `wave_pinned_revisions`, `artifacts` (`25` closed `core.*` `ArtifactKind`s including `core.modeling_decision`, `core.conformance_snapshot`, `core.mounted_contract`), `sources`, `entity_blobs`, and `entity_lookup`, protected by OS-level file locks and `lease_fence_epoch` fencing.
+*   **Volatile Runtime Store (`.runtime/runtime.sqlite`, `PRAGMA user_version = 6`, `9` tables):** Disposable workspace coordination database under `.opendv/.runtime/runtime.sqlite` managed via `RuntimeCoordinationStore` (`27` SPI methods) across `leases`, `control_signals`, `run_events`, `run_state_records`, `sample_proof_cache`, `wave_verify_receipts`, `run_draft_previews`, `pre_seal_brief_cache`, and `shard_synthesis_cache`.
 
 ## 3. Four Adoption Surfaces
 

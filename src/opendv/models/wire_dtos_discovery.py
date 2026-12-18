@@ -198,9 +198,9 @@ class RunControlReq(StrictModel):
 
     action: Literal["pause", "hint", "accept-best", "raise-budget", "horizon-review"]
     hint: str | None = None
-    extra_turns: int | None = Field(default=None, ge=1, le=500)
+    extra_turns: int | None = Field(default=None, ge=1, le=50_000)
     extra_tokens: int | None = Field(default=None, ge=1)
-    extra_timeout_seconds: int | None = Field(default=None, ge=1, le=7200)
+    extra_timeout_seconds: int | None = Field(default=None, ge=1, le=86_400)
 
 
 class HoldAnswersReq(StrictModel):

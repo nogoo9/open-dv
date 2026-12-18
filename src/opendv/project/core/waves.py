@@ -42,6 +42,8 @@ INHERITABLE_OPEN_WAVE_ROLES: Final[tuple[tuple[ArtifactKind, WavePinRole], ...]]
     (ArtifactKind.EVOLUTION_LOCK, "evolution_lock"),
     (ArtifactKind.CONCEPT_MEMORY, "concept_memory"),
     (ArtifactKind.MODELING_DECISION, "modeling_decision"),
+    (ArtifactKind.CONFORMANCE_SNAPSHOT, "conformance_snapshot"),
+    (ArtifactKind.MOUNTED_CONTRACT, "mounted_contract"),
 )
 
 _SEAL_WAVE_ARTIFACT_ROLES: Final[tuple[tuple[ArtifactKind, WavePinRole], ...]] = (
@@ -56,6 +58,8 @@ _SEAL_WAVE_ARTIFACT_ROLES: Final[tuple[tuple[ArtifactKind, WavePinRole], ...]] =
     (ArtifactKind.ONTOLOGY_PROPOSAL, "ontology_proposal"),
     (ArtifactKind.VAULT_WAIVER, "vault_waiver"),
     (ArtifactKind.ONTOLOGY_WAIVER, "ontology_waiver"),
+    (ArtifactKind.CONFORMANCE_SNAPSHOT, "conformance_snapshot"),
+    (ArtifactKind.MOUNTED_CONTRACT, "mounted_contract"),
 )
 
 _SEAL_SOURCE_ARTIFACT_ROLES: Final[tuple[tuple[ArtifactKind, WavePinRole], ...]] = (
@@ -192,6 +196,31 @@ def _resolve_glossary_rev(active_artifacts: Sequence[ArtifactEnvelope]) -> str |
     return latest.revision_id
 
 
+def _resolve_conformance_registry_sha256(
+    active_artifacts: Sequence[ArtifactEnvelope],
+) -> str | None:
+    snaps = [
+        a
+        for a in active_artifacts
+        if a.kind == ArtifactKind.CONFORMANCE_SNAPSHOT and a.is_active
+    ]
+    if not snaps:
+        return None
+    if len(snaps) == 1:
+        return snaps[0].content_sha256
+    return sha256_jcs({a.key: a.content_sha256 for a in sorted(snaps, key=lambda x: x.key)})
+
+
+def _resolve_mounted_contract_digests(
+    active_artifacts: Sequence[ArtifactEnvelope],
+) -> dict[str, str]:
+    return {
+        a.key: a.content_sha256
+        for a in sorted(active_artifacts, key=lambda x: x.key)
+        if a.kind == ArtifactKind.MOUNTED_CONTRACT and a.is_active
+    }
+
+
 def build_input_provenance(
     view: ProjectView,
     *,
@@ -295,6 +324,8 @@ def build_input_provenance(
         glossary_rev_id=_resolve_glossary_rev(active_artifacts),
         preferences_sha256=compute_preferences_sha256(view.settings_snapshot),
         settings_modeling_sha256=compute_settings_modeling_sha256(view.settings_snapshot),
+        conformance_registry_sha256=_resolve_conformance_registry_sha256(active_artifacts),
+        mounted_contract_digests=_resolve_mounted_contract_digests(active_artifacts),
     )
 
 
@@ -306,6 +337,16 @@ def verify_seal_provenance(
     wave_id: str,
 ) -> None:
     """Fail closed with 409 REVISION_CONFLICT if IR, live, or caller provenance differ."""
+    if (
+        ir_provenance.conformance_registry_sha256 != live_provenance.conformance_registry_sha256
+        or ir_provenance.mounted_contract_digests != live_provenance.mounted_contract_digests
+    ):
+        raise OpenDVError(
+            f"Cannot seal wave '{wave_id}': conformance or mounted contract digests drifted "
+            "from certified vault IR.",
+            error_code=ErrorCode.REVISION_CONFLICT,
+            context={"wave_id": wave_id, "reason": "conformance_provenance_drift"},
+        )
     if ir_provenance != live_provenance:
         raise OpenDVError(
             f"Cannot seal wave '{wave_id}': live inputs drifted from certified vault IR.",
@@ -446,7 +487,11 @@ def collect_seal_pins(
             ):
                 continue
             policy = ARTIFACT_KIND_POLICIES[art.kind]
-            if policy.scope == "project" or art.wave_id in (wave_id, None):
+            if (
+                policy.scope == "project"
+                or art.kind in (ArtifactKind.CONFORMANCE_SNAPSHOT, ArtifactKind.MOUNTED_CONTRACT)
+                or art.wave_id in (wave_id, None)
+            ):
                 _add(art.revision_id, role, None)
 
     active_gloss_rev = _resolve_glossary_rev(active_artifacts)

@@ -1041,13 +1041,15 @@ def test_cq_dto_contracts_closed_catalogs_and_golden_bundle_invariance() -> None
     assert ont_v3.competency_questions == []
 
     # Golden bundle JCS digest & hydration backward-compatibility
+    from tests.helpers.archive_builder import hydrate_bundle_artifact_payloads
+
     assert GOLDEN_BUNDLE_PATH.is_file()
     with zipfile.ZipFile(GOLDEN_BUNDLE_PATH) as zf:
         for entry_name, model_cls in (
             ("artifacts/ontology.json", GraphAOntology),
             ("artifacts/vault_ir.json", CertifiedVaultIR),
         ):
-            for env in json.loads(zf.read(entry_name)):
+            for env in hydrate_bundle_artifact_payloads(zf, entry_name):
                 raw_payload = env["payload"]
                 assert sha256_jcs(raw_payload) == env["content_sha256"]
                 hydrated = model_cls.model_validate(raw_payload)

@@ -150,8 +150,8 @@ def test_d16_barrel_exclusion_and_additive_layer1_extensions(tmp_path: Path) -> 
 
 
 def test_artifact_kind_policies_closed_and_immutable() -> None:
-    """All 23 canonical core.* ArtifactKinds have immutable static governance policies."""
-    assert len(ArtifactKind) == 23
+    """All 25 canonical core.* ArtifactKinds have immutable static governance policies."""
+    assert len(ArtifactKind) == 25
     assert isinstance(ARTIFACT_KIND_POLICIES, MappingProxyType)
     assert set(ARTIFACT_KIND_POLICIES) == set(ArtifactKind)
 
@@ -239,6 +239,20 @@ def test_artifact_kind_policies_closed_and_immutable() -> None:
         ArtifactKind.MODELING_DECISION: (
             "project",
             "mutable",
+            False,
+            "core_project_state",
+            "freeze",
+        ),
+        ArtifactKind.CONFORMANCE_SNAPSHOT: (
+            "wave",
+            "immutable",
+            False,
+            "core_project_state",
+            "freeze",
+        ),
+        ArtifactKind.MOUNTED_CONTRACT: (
+            "wave",
+            "immutable",
             False,
             "core_project_state",
             "freeze",

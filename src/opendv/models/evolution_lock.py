@@ -4,8 +4,9 @@ from __future__ import annotations
 
 from pydantic import Field
 
+from opendv.models._portable_type_parser import PortableLogicalType
+from opendv.models._vault_ir_z1_z3 import LinkKind, SatKind
 from opendv.models.diagnostics import KeyTierEnum, StrictModel
-from opendv.models.vault_ir import LinkKind, PortableLogicalType, SatKind
 
 
 class LockedHubGrainSpec(StrictModel):

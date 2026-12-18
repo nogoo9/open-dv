@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Generator, Iterable, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, contextmanager
 from pathlib import Path
-from typing import BinaryIO
+from typing import Any, BinaryIO
 
 from opendv.models._security_guards import _is_reparse_or_symlink, build_stop_roots
 from opendv.models.errors import ErrorCode, OpenDVError
@@ -40,31 +40,31 @@ from opendv.models.project_spi import (
 )
 from opendv.project._os.locks import locked_file_access
 from opendv.project._os.proc_fs import local_host_id
+from opendv.project.core._gc import (
+    gc_unpinned_blobs_op,
+    get_entity_blob_op,
+    iter_entity_blobs_for_revisions_op,
+    put_entity_blob_op,
+)
 from opendv.project.core._leases import (
     claim_lease_under_lock,
-    enrich_job_active_error,
     ensure_no_live_leases,
     force_release_lease_under_lock,
-    preflight_commit_fencing,
     release_lease_under_lock,
     renew_lease_under_lock,
 )
 from opendv.project.core._policies import (
     audit_records_to_write_ops,
-    build_derived_heads_and_mutations,
     validate_and_normalize_artifact_op,
     validate_expected_revision_keys,
-    validate_sealed_wave_and_source_guards,
 )
 from opendv.project.core._seal import (
-    list_all_artifacts,
+    commit_changeset_under_lock,
+    open_next_wave_under_lock,
     seal_wave_under_lock,
     verify_project_under_lock,
 )
 from opendv.project.core._sweep import DEFAULT_SWEEP_AGE_SECONDS, sweep_stale_workspace_dirs
-from opendv.project.core.waves import (
-    open_next_wave_if_needed as compute_next_wave_open,
-)
 from opendv.project.core.waves import utc_now_iso
 from opendv.project.spi import ProjectStore, RuntimeCoordinationStore
 
@@ -307,18 +307,21 @@ class ProjectService:
         cursor: str | None = None,
         limit: int = 50,
         include_payload: bool = False,
+        include_manifest: bool = False,
     ) -> ArtifactPage:
         """Query cursor-paginated ArtifactEnvelope rows."""
-        return self._project_store.list_artifacts(
-            self._validate_pid(project_id),
-            kind=kind,
-            wave_id=wave_id,
-            run_id=run_id,
-            is_active_only=is_active_only,
-            cursor=cursor,
-            limit=limit,
-            include_payload=include_payload,
-        )
+        kwargs: dict[str, Any] = {
+            "kind": kind,
+            "wave_id": wave_id,
+            "run_id": run_id,
+            "is_active_only": is_active_only,
+            "cursor": cursor,
+            "limit": limit,
+            "include_payload": include_payload,
+        }
+        if include_manifest:
+            kwargs["include_manifest"] = True
+        return self._project_store.list_artifacts(self._validate_pid(project_id), **kwargs)
 
     def open_attachment(
         self,
@@ -344,68 +347,10 @@ class ProjectService:
         all_writes = [*normalized_writes, *audit_records_to_write_ops(audit_records)]
 
         with self.project_lock(pid):
-            view = self._project_store.get_project_view(pid)
-            evicted_expired = preflight_commit_fencing(
-                self._project_store,
-                self._runtime_store,
-                view,
-                changeset,
+            return commit_changeset_under_lock(
+                self._project_store, self._runtime_store, pid, changeset, all_writes,
                 holder_run_id=holder_run_id,
             )
-            validate_sealed_wave_and_source_guards(
-                view,
-                changeset,
-                normalized_writes=all_writes,
-                list_wave_pins_fn=self._project_store.list_wave_pins,
-            )
-            needs_src_heads = any(
-                op.kind in (ArtifactKind.SOURCE_PROFILE, ArtifactKind.DOCUMENT_MAP)
-                for op in all_writes
-            )
-            active_src_arts = (
-                [
-                    *list_all_artifacts(
-                        self._project_store,
-                        pid,
-                        kind=ArtifactKind.SOURCE_PROFILE,
-                        is_active_only=True,
-                    ),
-                    *list_all_artifacts(
-                        self._project_store,
-                        pid,
-                        kind=ArtifactKind.DOCUMENT_MAP,
-                        is_active_only=True,
-                    ),
-                ]
-                if needs_src_heads
-                else []
-            )
-            wave_mutations, derived_heads = build_derived_heads_and_mutations(
-                view,
-                changeset,
-                normalized_writes=all_writes,
-                active_source_artifacts=active_src_arts,
-            )
-            effective_bump = (
-                evicted_expired if holder_run_id is None else changeset.bump_lease_epoch
-            )
-            effective_cs = changeset.model_copy(
-                update={
-                    "bump_lease_epoch": effective_bump,
-                    "wave_mutations": wave_mutations,
-                    "artifact_writes": all_writes,
-                }
-            )
-            try:
-                res = self._project_store.commit_changeset(
-                    effective_cs,
-                    derived_heads=derived_heads,
-                )
-            except OpenDVError as exc:
-                raise enrich_job_active_error(exc, self._runtime_store, pid) from exc
-            if holder_run_id is None and evicted_expired:
-                self._runtime_store.release_lease(pid, lease_key=f"active_job_lease:{pid}")
-            return res
 
     def open_next_wave_if_needed(
         self,
@@ -414,31 +359,8 @@ class ProjectService:
         allow_auto_open: bool,
     ) -> tuple[WaveMutation, list[WavePinOp]] | None:
         """Compute Wave N+1 open mutation & inherited pins when no wave is currently OPEN."""
-        if view.open_wave_id is not None:
-            return None
-        if not allow_auto_open:
-            raise OpenDVError(
-                f"Project '{view.project_id}' has no OPEN wave and auto-open is disallowed.",
-                error_code=ErrorCode.VERIFICATION_GATE_FAILED,
-                context={"project_id": view.project_id, "reason": "no_open_wave"},
-            )
-        active_artifacts = list_all_artifacts(
-            self._project_store, view.project_id, is_active_only=True
-        )
-        modeling_decisions = list_all_artifacts(
-            self._project_store,
-            view.project_id,
-            kind=ArtifactKind.MODELING_DECISION,
-            is_active_only=True,
-            include_payload=True,
-        )
-        if modeling_decisions:
-            by_rev = {d.revision_id: d for d in modeling_decisions}
-            active_artifacts = [by_rev.get(a.revision_id, a) for a in active_artifacts]
-        return compute_next_wave_open(
-            view,
-            allow_auto_open=allow_auto_open,
-            active_artifacts=active_artifacts,
+        return open_next_wave_under_lock(
+            self._project_store, view, allow_auto_open=allow_auto_open
         )
 
     def seal_wave(
@@ -581,6 +503,9 @@ class ProjectService:
         artifacts: Sequence[ArtifactWriteOp] = (),
         required_lease_epoch: int | None = None,
         allow_new: bool = False,
+        entity_blobs: Iterable[tuple[str, str, str, bytes]] | None = None,
+        artifact_stream: Iterable[ArtifactWriteOp] | None = None,
+        on_source_tables_index: Callable[[], Mapping[str, Sequence[dict[str, Any]]]] | None = None,
     ) -> ProjectView:
         """Atomically stage and replace (or create) a project snapshot and purge runtime state."""
         pid = self._validate_pid(project_id)
@@ -588,6 +513,15 @@ class ProjectService:
         normalized = [validate_and_normalize_artifact_op(op) for op in artifacts]
         with self.registry_and_project_lock(pid):
             ensure_no_live_leases(self._runtime_store, pid)
+            extra: dict[str, Any] = {}
+            if entity_blobs is not None:
+                extra["entity_blobs"] = entity_blobs
+            if artifact_stream is not None:
+                extra["artifact_stream"] = (
+                    validate_and_normalize_artifact_op(op) for op in artifact_stream
+                )
+            if on_source_tables_index is not None:
+                extra["on_source_tables_index"] = on_source_tables_index
             view = self._project_store.replace_project(
                 pid,
                 ns,
@@ -598,9 +532,61 @@ class ProjectService:
                 artifacts=normalized,
                 required_lease_epoch=required_lease_epoch,
                 allow_new=allow_new,
+                **extra,
             )
             self._runtime_store.purge_project_runtime_state(pid)
             return view
+
+    def put_entity_blob(
+        self,
+        project_id: str,
+        entity_sha256: str,
+        entity_kind: str,
+        entity_key: str,
+        jcs_bytes: bytes,
+        *,
+        skip_canonical_reparse: bool = False,
+    ) -> None:
+        """Persist a verified canonical JCS blob into `entity_blobs` under `project_lock`."""
+        pid = self._validate_pid(project_id)
+        with self.project_lock(pid):
+            put_entity_blob_op(
+                self._project_store, pid, entity_sha256, entity_kind, entity_key, jcs_bytes,
+                skip_canonical_reparse=skip_canonical_reparse,
+            )
+
+    def get_entity_blob(
+        self,
+        project_id: str,
+        entity_sha256: str,
+        *,
+        deep_verify: bool = False,
+    ) -> dict[str, Any] | None:
+        """Load and verify a JSON object blob from `entity_blobs` under `project_lock`."""
+        pid = self._validate_pid(project_id)
+        with self.project_lock(pid):
+            return get_entity_blob_op(
+                self._project_store, pid, entity_sha256, deep_verify=deep_verify
+            )
+
+    def iter_entity_blobs_for_revisions(
+        self, project_id: str, revision_ids: Iterable[str]
+    ) -> Generator[tuple[str, str, str, bytes], None, None]:
+        """Stream deduplicated `entity_blobs` owned by `revision_ids` under `project_lock`."""
+        pid = self._validate_pid(project_id)
+        with self.project_lock(pid):
+            yield from iter_entity_blobs_for_revisions_op(self._project_store, pid, revision_ids)
+
+    def gc_unpinned_blobs(
+        self, project_id: str, *, pinned_extra_sha256s: Sequence[str] = ()
+    ) -> int:
+        """Reap unpinned `entity_blobs` while keeping active runtime preview/attempt roots."""
+        pid = self._validate_pid(project_id)
+        with self.project_lock(pid):
+            return gc_unpinned_blobs_op(
+                self._project_store, self._runtime_store, pid,
+                pinned_extra_sha256s=pinned_extra_sha256s,
+            )
 
     def verify_project(self, project_id: str) -> ProjectVerifyReport:
         """Verify SQLite integrity, JCS digests, binary attachments, and wave invariants."""

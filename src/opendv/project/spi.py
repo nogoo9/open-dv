@@ -212,6 +212,26 @@ class RuntimeCoordinationStore(Protocol):
         """Tail RunStreamEvent entries strictly after since_seq with optional limit."""
         ...
 
+    def max_run_event_seq(self, project_id: str, run_id: str) -> int:
+        """Return highest persisted RunStreamEvent seq for (project_id, run_id), or 0."""
+        ...
+
+    def get_shard_cache(self, cache_key: str) -> bytes | None:
+        """Return cached canonical JCS bytes for shard synthesis cache_key or None."""
+        ...
+
+    def put_shard_cache(
+        self,
+        cache_key: str,
+        project_id: str,
+        run_id: str,
+        cluster_id: str,
+        input_sha256: str,
+        payload_jcs: bytes,
+    ) -> None:
+        """Insert or replace canonical JCS shard synthesis cache bytes."""
+        ...
+
     def upsert_run_state(self, record: RunStateRecord) -> None:
         """Insert or update a volatile run_state, checkpoint, snapshot, or CEGAR record."""
         ...

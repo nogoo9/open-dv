@@ -42,6 +42,10 @@ from opendv.service.workflows._run_adapters import (
     record_run_state,
     validate_project_id_or_error,
 )
+from opendv.service.workflows._runtime_ir_blobs import (
+    compact_attempt_snapshot,
+    hydrate_attempt_snapshot,
+)
 from opendv.service.workflows._vault_provenance import (
     commit_wave_artifacts,
     compute_wave_input_provenance,
@@ -76,10 +80,26 @@ def save_cegar_result(
     project_id: str,
     run_id: str,
     result: DVModelingResult,
+    *,
+    project_service: ProjectService | None = None,
 ) -> None:
     """Persist DVModelingResult inside RuntimeCoordinationStore (`record_kind='cegar_result'`)."""
     clean_pid = validate_project_id_or_error(project_id)
     clean_rid = _validate_run_id(run_id)
+    stored = (
+        result.model_copy(
+            update={
+                "attempts": [
+                    compact_attempt_snapshot(
+                        snap, runtime_store, clean_pid, project_service=project_service
+                    )
+                    for snap in result.attempts
+                ]
+            }
+        )
+        if result.attempts
+        else result
+    )
     runtime_store.upsert_run_state(
         RunStateRecord(
             project_id=clean_pid,
@@ -87,7 +107,7 @@ def save_cegar_result(
             record_kind="cegar_result",
             seq=0,
             attempt_id=None,
-            payload_json=result.model_dump_json(),
+            payload_json=stored.model_dump_json(),
             updated_at=datetime.now(tz=UTC).isoformat(),
         )
     )
@@ -426,7 +446,9 @@ def persist_cegar_result(
             holder_run_id=holder_run_id,
             expected_lease_epoch=expected_lease_epoch,
         )
-    save_cegar_result(runtime_store, project_id, run_id, result)
+    save_cegar_result(
+        runtime_store, project_id, run_id, result, project_service=project_service
+    )
 
     pending = (
         list(result.checkpoint.pending_questions)
@@ -488,11 +510,19 @@ def resolve_pre_steer_fallback(
     if target_sha:
         attempts = list(prior_res.attempts) if prior_res is not None else []
         with contextlib.suppress(OpenDVError):
-            attempts.extend(list_run_attempts(runtime_store, project_id, run_id))
+            attempts.extend(
+                list_run_attempts(
+                    runtime_store, project_id, run_id, project_service=project_service
+                )
+            )
         for snap in attempts:
             if snap.ir_sha256 == target_sha:
-                fb_draft = snap.draft_ir
-                break
+                hydrated = hydrate_attempt_snapshot(
+                    snap, runtime_store, project_id, project_service=project_service
+                )
+                fb_draft = hydrated.draft_ir
+                if fb_draft is not None:
+                    break
         if (
             prior_res is not None
             and prior_res.certified_ir is not None

@@ -6,7 +6,6 @@ import os
 import shutil
 import sqlite3
 import uuid
-from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from opendv.models._security_guards import (
@@ -20,18 +19,21 @@ from opendv.models.events import ControlSignalRecord, RunEventLogPage, RunStream
 from opendv.models.project import validate_project_id
 from opendv.models.project_spi import LeaseKind, LeaseRecord, RunRecordKind, RunStateRecord
 from opendv.project._os.acl import replace_with_retry
+from opendv.project.stores._runtime_lease_ops import claim_lease_tx, renew_lease_tx
 from opendv.project.stores._runtime_queries import (
     append_run_event_tx,
-    check_duckdb_lease_conflicts,
     get_draft_preview_query,
     get_pre_seal_brief_query,
     get_sample_proof_query,
+    get_shard_cache_query,
     get_verify_receipt_query,
     has_table,
     is_lease_row_live,
-    lease_conflict_error,
     list_run_states_query,
+    list_runtime_ir_roots_query,
+    max_run_event_seq_query,
     purge_project_runtime_tables_tx,
+    put_shard_cache_tx,
     row_to_lease,
     row_to_run_state,
     tail_run_events_query,
@@ -96,78 +98,25 @@ class SqliteRuntimeStore:
                 f"ttl_seconds must be >= 1, got {ttl_seconds}.",
                 error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
             )
-        now = utc_now()
-        now_iso = now.isoformat()
-        expires_iso = (now + timedelta(seconds=ttl_seconds)).isoformat()
-
         with rw_transaction(
             self.db_path, stop_roots=self.stop_roots, init_ddl=RUNTIME_DDL, project_id=pid
         ) as conn:
-            existing = conn.execute(
-                "SELECT * FROM leases WHERE lease_key = ?", (lease_key,)
-            ).fetchone()
-            if (
-                existing is not None
-                and str(existing["holder_run_id"]) != holder_run_id
-                and is_lease_row_live(existing, now, self.host_id)
-            ):
-                raise lease_conflict_error(
-                    f"Lease '{lease_key}' is currently active for '{existing['holder_run_id']}'.",
-                    existing,
-                    reason="lease_active",
-                )
-            check_duckdb_lease_conflicts(
+            return claim_lease_tx(
                 conn,
-                project_id=pid,
+                pid,
+                local_host_id=self.host_id,
                 lease_key=lease_key,
                 lease_kind=lease_kind,
                 target_id=target_id,
                 holder_run_id=holder_run_id,
-                now=now,
-                local_host_id=self.host_id,
+                holder_pid=holder_pid,
+                process_start_ts=process_start_ts,
+                host_id=host_id,
+                ttl_seconds=ttl_seconds,
+                harness_provider=harness_provider,
+                step=step,
+                lease_epoch=lease_epoch,
             )
-            conn.execute(
-                """
-                INSERT INTO leases (
-                    lease_key, project_id, lease_kind, target_id, holder_run_id,
-                    holder_pid, process_start_ts, host_id, lease_epoch,
-                    harness_provider, step, heartbeat_at, expires_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                ON CONFLICT(lease_key) DO UPDATE SET
-                    project_id = excluded.project_id,
-                    lease_kind = excluded.lease_kind,
-                    target_id = excluded.target_id,
-                    holder_run_id = excluded.holder_run_id,
-                    holder_pid = excluded.holder_pid,
-                    process_start_ts = excluded.process_start_ts,
-                    host_id = excluded.host_id,
-                    lease_epoch = excluded.lease_epoch,
-                    harness_provider = excluded.harness_provider,
-                    step = excluded.step,
-                    heartbeat_at = excluded.heartbeat_at,
-                    expires_at = excluded.expires_at
-                """,
-                (
-                    lease_key,
-                    pid,
-                    lease_kind,
-                    target_id,
-                    holder_run_id,
-                    holder_pid,
-                    process_start_ts,
-                    host_id,
-                    lease_epoch,
-                    harness_provider,
-                    step,
-                    now_iso,
-                    expires_iso,
-                ),
-            )
-            saved = conn.execute(
-                "SELECT * FROM leases WHERE lease_key = ?", (lease_key,)
-            ).fetchone()
-            assert saved is not None
-            return row_to_lease(saved)
 
     def renew_lease(
         self,
@@ -183,52 +132,12 @@ class SqliteRuntimeStore:
                 f"ttl_seconds must be >= 1, got {ttl_seconds}.",
                 error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
             )
-        now = utc_now()
-        now_iso = now.isoformat()
-        expires_iso = (now + timedelta(seconds=ttl_seconds)).isoformat()
-
         with rw_transaction(
             self.db_path, stop_roots=self.stop_roots, init_ddl=RUNTIME_DDL, project_id=pid
         ) as conn:
-            row = conn.execute(
-                "SELECT * FROM leases WHERE lease_key = ? AND project_id = ?",
-                (lease_key, pid),
-            ).fetchone()
-            if row is None:
-                raise OpenDVError(
-                    f"Lease '{lease_key}' does not exist for project '{pid}'.",
-                    error_code=ErrorCode.PROJECT_JOB_ACTIVE,
-                    context={"lease_key": lease_key, "reason": "lease_missing_or_expired"},
-                )
-            try:
-                exp_dt = datetime.fromisoformat(str(row["expires_at"]))
-                if exp_dt.tzinfo is None:
-                    exp_dt = exp_dt.replace(tzinfo=UTC)
-            except ValueError:
-                exp_dt = now - timedelta(seconds=1)
-            if now >= exp_dt:
-                raise lease_conflict_error(
-                    f"Lease '{lease_key}' has expired.",
-                    row,
-                    reason="lease_missing_or_expired",
-                )
-            if str(row["holder_run_id"]) != holder_run_id:
-                raise lease_conflict_error(
-                    f"Lease '{lease_key}' is held by '{row['holder_run_id']}', "
-                    f"not '{holder_run_id}'.",
-                    row,
-                    reason="holder_mismatch",
-                )
-            conn.execute(
-                "UPDATE leases SET heartbeat_at = ?, expires_at = ? "
-                "WHERE lease_key = ? AND project_id = ?",
-                (now_iso, expires_iso, lease_key, pid),
+            return renew_lease_tx(
+                conn, pid, lease_key=lease_key, holder_run_id=holder_run_id, ttl_seconds=ttl_seconds
             )
-            updated = conn.execute(
-                "SELECT * FROM leases WHERE lease_key = ?", (lease_key,)
-            ).fetchone()
-            assert updated is not None
-            return row_to_lease(updated)
 
     def release_lease(
         self,
@@ -370,6 +279,54 @@ class SqliteRuntimeStore:
         return run_ro_query(
             self.db_path,
             lambda c: tail_run_events_query(c, pid, run_id, since_seq=since_seq, limit=limit),
+            stop_roots=self.stop_roots,
+            recovery_lock_path=self.recovery_lock_path,
+            project_id=pid,
+        )
+
+    def max_run_event_seq(self, project_id: str, run_id: str) -> int:
+        pid = self._validate_pid(project_id)
+        if not self.db_path.is_file():
+            return 0
+        return run_ro_query(
+            self.db_path,
+            lambda c: max_run_event_seq_query(c, pid, run_id),
+            stop_roots=self.stop_roots,
+            recovery_lock_path=self.recovery_lock_path,
+            project_id=pid,
+        )
+
+    def get_shard_cache(self, cache_key: str) -> bytes | None:
+        if not self.db_path.is_file():
+            return None
+        return run_ro_query(
+            self.db_path,
+            lambda c: get_shard_cache_query(c, cache_key),
+            stop_roots=self.stop_roots,
+            recovery_lock_path=self.recovery_lock_path,
+        )
+
+    def put_shard_cache(
+        self, cache_key: str, project_id: str, run_id: str,
+        cluster_id: str, input_sha256: str, payload_jcs: bytes,
+    ) -> None:
+        pid = self._validate_pid(project_id)
+        with rw_transaction(
+            self.db_path, stop_roots=self.stop_roots, init_ddl=RUNTIME_DDL, project_id=pid
+        ) as conn:
+            put_shard_cache_tx(
+                conn, cache_key, pid, run_id, cluster_id,
+                input_sha256, payload_jcs, created_at=utc_now_iso(),
+            )
+
+    def list_runtime_ir_roots(self, project_id: str) -> set[str]:
+        """Return live runtime `ir_sha256` and `draft_ir_sha256` roots for `project_id`."""
+        pid = self._validate_pid(project_id)
+        if not self.db_path.is_file():
+            return set()
+        return run_ro_query(
+            self.db_path,
+            lambda c: list_runtime_ir_roots_query(c, pid),
             stop_roots=self.stop_roots,
             recovery_lock_path=self.recovery_lock_path,
             project_id=pid,

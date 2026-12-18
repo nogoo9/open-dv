@@ -6,12 +6,10 @@ import os
 import shutil
 import sqlite3
 import uuid
-from collections.abc import Iterator, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, contextmanager, suppress
 from pathlib import Path
-from typing import BinaryIO, cast
-
-from pydantic import ValidationError
+from typing import Any, BinaryIO, cast
 
 from opendv.models._security_guards import (
     _is_reparse_or_symlink,
@@ -21,6 +19,7 @@ from opendv.models._security_guards import (
     validate_containment,
 )
 from opendv.models.errors import ErrorCode, OpenDVError
+from opendv.models.merkle import MerkleEntityKind, ScopedVaultSlice
 from opendv.models.project import (
     ProjectSettingsSnapshot,
     ProjectSummary,
@@ -54,8 +53,19 @@ from opendv.project.stores._sqlite_ddl import (
 )
 from opendv.project.stores._sqlite_lifecycle import (
     collect_store_diagnostics,
+    list_projects_in_root,
     mark_deleting_and_remove_project,
     populate_staged_project,
+)
+from opendv.project.stores._sqlite_merkle import (
+    diff_revisions_except,
+    gc_unpinned_blobs,
+    get_entity_blob_for_db,
+    hydrate_scoped_slice,
+    put_entity_blob_for_db,
+)
+from opendv.project.stores._sqlite_merkle_blobs import (
+    iter_entity_blobs_for_revisions as _iter_entity_blobs_for_revisions,
 )
 from opendv.project.stores._sqlite_mutations import (
     apply_project_head_updates,
@@ -120,64 +130,7 @@ class SqliteProjectStore:
         return db_path
 
     def list_projects(self) -> list[ProjectSummary]:
-        if not self.projects_root.is_dir() or _is_reparse_or_symlink(self.projects_root):
-            return []
-        summaries: list[ProjectSummary] = []
-        for entry in self.projects_root.iterdir():
-            if entry.name.startswith(".") or _is_reparse_or_symlink(entry) or not entry.is_dir():
-                continue
-            db_path = entry / "project.sqlite"
-            if not db_path.is_file() or _is_reparse_or_symlink(db_path):
-                continue
-            try:
-                summary = run_ro_query(
-                    db_path,
-                    self._read_summary_row,
-                    stop_roots=self.stop_roots,
-                    recovery_lock_path=self.locks_dir / f"{entry.name}.lock",
-                    project_id=entry.name,
-                )
-            except (sqlite3.Error, OpenDVError, ValidationError, OSError, ValueError):
-                continue
-            if summary is not None:
-                summaries.append(summary)
-        summaries.sort(key=lambda item: item.project_id)
-        summaries.sort(key=lambda item: item.updated_at, reverse=True)
-        return summaries
-
-    def _read_summary_row(self, conn: sqlite3.Connection) -> ProjectSummary | None:
-        row = conn.execute(
-            """
-            SELECT project_id, domain_namespace, open_wave_id, latest_sealed_wave_id,
-                   active_ontology_rev_id, active_vault_ir_rev_id, deleting_at, updated_at
-            FROM projects LIMIT 1
-            """
-        ).fetchone()
-        if row is None or row["deleting_at"] is not None:
-            return None
-        return ProjectSummary(
-            project_id=str(row["project_id"]),
-            domain_namespace=str(row["domain_namespace"]),
-            active_ontology_rev_id=(
-                str(row["active_ontology_rev_id"])
-                if row["active_ontology_rev_id"] is not None
-                else None
-            ),
-            open_wave_id=(
-                str(row["open_wave_id"]) if row["open_wave_id"] is not None else None
-            ),
-            latest_sealed_wave_id=(
-                str(row["latest_sealed_wave_id"])
-                if row["latest_sealed_wave_id"] is not None
-                else None
-            ),
-            active_vault_ir_rev_id=(
-                str(row["active_vault_ir_rev_id"])
-                if row["active_vault_ir_rev_id"] is not None
-                else None
-            ),
-            updated_at=str(row["updated_at"]),
-        )
+        return list_projects_in_root(self.projects_root, self.locks_dir, self.stop_roots)
 
     def get_project_view(self, project_id: str) -> ProjectView:
         pid = self._validate_pid(project_id)
@@ -207,6 +160,7 @@ class SqliteProjectStore:
         kind: ArtifactKind | None = None,
         key: str | None = None,
         include_payload: bool = True,
+        include_manifest: bool = False,
     ) -> ArtifactEnvelope:
         pid = self._validate_pid(project_id)
         return run_ro_query(
@@ -218,6 +172,7 @@ class SqliteProjectStore:
                 kind=kind,
                 key=key,
                 include_payload=include_payload,
+                include_manifest=include_manifest,
             ),
             stop_roots=self.stop_roots,
             recovery_lock_path=self.project_lock_path(pid),
@@ -235,6 +190,7 @@ class SqliteProjectStore:
         cursor: str | None = None,
         limit: int = 50,
         include_payload: bool = False,
+        include_manifest: bool = False,
     ) -> ArtifactPage:
         pid = self._validate_pid(project_id)
         return run_ro_query(
@@ -249,6 +205,7 @@ class SqliteProjectStore:
                 cursor=cursor,
                 limit=limit,
                 include_payload=include_payload,
+                include_manifest=include_manifest,
             ),
             stop_roots=self.stop_roots,
             recovery_lock_path=self.project_lock_path(pid),
@@ -393,6 +350,9 @@ class SqliteProjectStore:
         artifacts: Sequence[ArtifactWriteOp] = (),
         required_lease_epoch: int | None = None,
         allow_new: bool = False,
+        entity_blobs: Iterable[tuple[str, str, str, bytes]] | None = None,
+        artifact_stream: Iterable[ArtifactWriteOp] | None = None,
+        on_source_tables_index: Callable[[], Mapping[str, Sequence[dict[str, Any]]]] | None = None,
     ) -> ProjectView:
         pid = self._validate_pid(project_id)
         try:
@@ -468,6 +428,9 @@ class SqliteProjectStore:
                     artifacts=artifacts,
                     new_epoch=new_epoch,
                     now_iso=now_iso,
+                    entity_blobs=entity_blobs,
+                    artifact_stream=artifact_stream,
+                    on_source_tables_index=on_source_tables_index,
                 )
 
             ckpt_conn: sqlite3.Connection | None = None
@@ -526,17 +489,97 @@ class SqliteProjectStore:
             stop_roots=self.stop_roots,
         )
 
-    def verify_project_report(self, project_id: str) -> ProjectVerifyReport:
+    def verify_project_report(
+        self, project_id: str, *, deep_verify: bool = False
+    ) -> ProjectVerifyReport:
         """Detailed verification report used by ProjectService.verify_project."""
         pid = self._validate_pid(project_id)
         proj_dir = self.project_dir(pid)
         return run_ro_query(
             self._require_project_db(pid),
-            lambda c: verify_project_db(c, pid, proj_dir, self.stop_roots),
+            lambda c: verify_project_db(c, pid, proj_dir, self.stop_roots, deep_verify=deep_verify),
             stop_roots=self.stop_roots,
             recovery_lock_path=self.project_lock_path(pid),
             project_id=pid,
         )
+
+    def hydrate_scoped_slice(
+        self,
+        project_id: str,
+        revision_id: str,
+        entity_keys_by_kind: Mapping[MerkleEntityKind, Sequence[str]],
+        *,
+        deep_verify: bool = False,
+    ) -> ScopedVaultSlice:
+        """Hydrate only requested Merkle leaf entities for a revision."""
+        pid = self._validate_pid(project_id)
+        return run_ro_query(
+            self._require_project_db(pid),
+            lambda c: hydrate_scoped_slice(
+                c, pid, revision_id, entity_keys_by_kind, deep_verify=deep_verify
+            ),
+            stop_roots=self.stop_roots,
+            recovery_lock_path=self.project_lock_path(pid),
+            project_id=pid,
+        )
+
+    def diff_revisions(
+        self, project_id: str, base_revision_id: str, target_revision_id: str
+    ) -> dict[str, list[tuple[str, str, str | None, str | None]]]:
+        """Compute entity-level revision diff via SQL EXCEPT over entity_lookup."""
+        pid = self._validate_pid(project_id)
+        return run_ro_query(
+            self._require_project_db(pid),
+            lambda c: diff_revisions_except(c, base_revision_id, target_revision_id),
+            stop_roots=self.stop_roots,
+            recovery_lock_path=self.project_lock_path(pid),
+            project_id=pid,
+        )
+
+    def put_entity_blob(
+        self,
+        project_id: str,
+        entity_sha256: str,
+        entity_kind: str,
+        entity_key: str,
+        jcs_bytes: bytes,
+        *,
+        skip_canonical_reparse: bool = False,
+    ) -> None:
+        """Persist a verified canonical JCS blob into `project.sqlite` `entity_blobs`."""
+        pid = self._validate_pid(project_id)
+        put_entity_blob_for_db(
+            self, pid, entity_sha256, entity_kind, entity_key, jcs_bytes,
+            skip_canonical_reparse=skip_canonical_reparse,
+        )
+
+    def get_entity_blob(
+        self,
+        project_id: str,
+        entity_sha256: str,
+        *,
+        deep_verify: bool = False,
+    ) -> dict[str, Any] | None:
+        """Load and SHA-256 verify a JSON object blob from `project.sqlite` `entity_blobs`."""
+        pid = self._validate_pid(project_id)
+        return get_entity_blob_for_db(self, pid, entity_sha256, deep_verify=deep_verify)
+
+    def iter_entity_blobs_for_revisions(
+        self, project_id: str, revision_ids: Iterable[str]
+    ) -> Iterator[tuple[str, str, str, bytes]]:
+        """Stream deduplicated `entity_blobs` for `revision_ids`, skipping runtime IR blobs."""
+        pid = self._validate_pid(project_id)
+        yield from _iter_entity_blobs_for_revisions(self, pid, revision_ids)
+
+    def gc_unpinned_blobs(
+        self, project_id: str, *, pinned_extra_sha256s: Iterable[str] = ()
+    ) -> int:
+        """Reap unpinned inactive Merkle revisions and unreferenced entity_blobs rows."""
+        pid = self._validate_pid(project_id)
+        with rw_transaction(
+            self._require_project_db(pid), stop_roots=self.stop_roots, project_id=pid
+        ) as conn:
+            return gc_unpinned_blobs(conn, pinned_extra_sha256s=pinned_extra_sha256s)
 
     def verify_integrity(self, project_id: str) -> tuple[bool, list[str]]:
         report = self.verify_project_report(project_id)
