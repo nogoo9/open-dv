@@ -30,6 +30,7 @@
       }
     },
     "hit_gate_cap": { "type": "string", "pattern": "^0\\.\\d{4}$" },
-    "grounding_threshold": { "type": "string", "pattern": "^0\\.\\d{4}$" }
+    "grounding_threshold": { "type": "string", "pattern": "^0\\.\\d{4}$" },
+    "conformance_hold_threshold": { "type": "string", "pattern": "^0\\.\\d{4}$" }
   }
 }

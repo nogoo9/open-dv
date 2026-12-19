@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { api, parseProblemDetails } from "../api/client";
 import type {
 	DbtSqlDialect,
+	MountedContractSummaryResp,
 	ProblemDetails,
 	VaultEntitiesPageResp,
 	VaultEntityDetailResp,
@@ -19,6 +20,10 @@ import {
 	LOD_ENTITY_THRESHOLD,
 	pickDefaultLodHub,
 } from "./lodGraphBuilders";
+import {
+	MountedContractBadge,
+	UpstreamWaveBanner,
+} from "./MountedContractBadge";
 import { TermHint } from "./TermHint";
 import { VaultEntityDetailPanel } from "./VaultEntityDetailPanel";
 
@@ -62,6 +67,15 @@ export function VaultZoneExplorerTab({
 }: VaultZoneExplorerTabProps) {
 	const refreshTick = useProjectStore((s) => s.visibilityRefreshTick);
 	const setLatestFreshness = useProjectStore((s) => s.setLatestFreshness);
+	const mountedContracts = useProjectStore((s) => s.mountedContracts);
+	const refreshMountedContracts = useProjectStore(
+		(s) => s.refreshMountedContracts,
+	);
+	const upgradeMountedContractAction = useProjectStore(
+		(s) => s.upgradeMountedContractAction,
+	);
+	const bumpVisibilityRefresh = useProjectStore((s) => s.bumpVisibilityRefresh);
+	const [mountBusy, setMountBusy] = useState(false);
 
 	const [zone, setZone] = useState<ZoneFilter>("");
 	const [waveOnly, setWaveOnly] = useState(false);
@@ -84,6 +98,25 @@ export function VaultZoneExplorerTab({
 	const autoSelectedEntityRef = useRef<string | null>(null);
 	const onSelectEntityRef = useRef(onSelectEntity);
 	onSelectEntityRef.current = onSelectEntity;
+	const pidRef = useRef(projectId);
+	pidRef.current = projectId;
+	const prevPidRef = useRef(projectId);
+
+	useEffect(() => {
+		if (prevPidRef.current !== projectId) {
+			prevPidRef.current = projectId;
+			setPageData(null);
+			setLodData(null);
+			setLodCenter(null);
+			setLineage(null);
+			setDetail(null);
+			setProblem(null);
+			setMountBusy(false);
+			setOffset(0);
+			initialPropEntityRef.current = selectedEntityRef.current;
+			autoSelectedEntityRef.current = null;
+		}
+	}, [projectId]);
 
 	useEffect(() => {
 		void refreshTick;
@@ -113,7 +146,10 @@ export function VaultZoneExplorerTab({
 				}
 			})
 			.catch((err) => {
-				if (!ac.signal.aborted) setProblem(parseProblemDetails(err));
+				if (!ac.signal.aborted) {
+					setPageData(null);
+					setProblem(parseProblemDetails(err));
+				}
 			});
 		return () => ac.abort();
 	}, [
@@ -161,7 +197,12 @@ export function VaultZoneExplorerTab({
 					.then((res) => {
 						if (!ac.signal.aborted && res) setLodData(res);
 					})
-					.catch(() => undefined);
+					.catch((err) => {
+						if (!ac.signal.aborted) {
+							setLodData(null);
+							setProblem(parseProblemDetails(err));
+						}
+					});
 			} else {
 				void api
 					.listVaultEntities(
@@ -180,7 +221,12 @@ export function VaultZoneExplorerTab({
 							setLodData(hubRes);
 						}
 					})
-					.catch(() => undefined);
+					.catch((err) => {
+						if (!ac.signal.aborted) {
+							setLodData(null);
+							setProblem(parseProblemDetails(err));
+						}
+					});
 			}
 			return () => ac.abort();
 		}
@@ -199,7 +245,12 @@ export function VaultZoneExplorerTab({
 			.then((res) => {
 				if (!ac.signal.aborted) setLineage(res);
 			})
-			.catch(() => undefined);
+			.catch((err) => {
+				if (!ac.signal.aborted) {
+					setLineage(null);
+					setProblem(parseProblemDetails(err));
+				}
+			});
 		return () => ac.abort();
 	}, [
 		projectId,
@@ -261,7 +312,47 @@ export function VaultZoneExplorerTab({
 		return { nodes, edges };
 	}, [isLodMode, lodData, totalEntities, effectiveLodCenter, lineage]);
 
+	useEffect(() => {
+		void refreshTick;
+		if (!projectId) return;
+		const ac = new AbortController();
+		void refreshMountedContracts(projectId, ac.signal);
+		return () => ac.abort();
+	}, [projectId, refreshTick, refreshMountedContracts]);
+
+	const mountedByEntity = useMemo(() => {
+		const map = new Map<string, MountedContractSummaryResp>();
+		for (const mc of mountedContracts) {
+			map.set(mc.entity_name, mc);
+			for (const lp of mc.logical_ports ?? []) {
+				map.set(lp.port_view_name, mc);
+			}
+		}
+		return map;
+	}, [mountedContracts]);
+
 	const items = pageData?.items ?? [];
+	const selectedMount = selectedEntity
+		? (mountedByEntity.get(selectedEntity) ?? null)
+		: null;
+
+	const handleUpgradeMount = async (entityName?: string) => {
+		if (!projectId || mountBusy) return;
+		const reqPid = projectId;
+		setMountBusy(true);
+		setProblem(null);
+		try {
+			await upgradeMountedContractAction(
+				reqPid,
+				entityName ? { entity_name: entityName } : {},
+			);
+			if (pidRef.current === reqPid) bumpVisibilityRefresh();
+		} catch (err) {
+			if (pidRef.current === reqPid) setProblem(parseProblemDetails(err));
+		} finally {
+			if (pidRef.current === reqPid) setMountBusy(false);
+		}
+	};
 
 	return (
 		<div className="stack-md">
@@ -270,6 +361,12 @@ export function VaultZoneExplorerTab({
 					{problem.detail}
 				</div>
 			)}
+
+			<UpstreamWaveBanner
+				mounts={mountedContracts}
+				busy={mountBusy}
+				onUpgrade={(ent) => void handleUpgradeMount(ent)}
+			/>
 
 			<div className="panel row-between" style={{ flexWrap: "wrap", gap: 8 }}>
 				<div className="row" style={{ gap: 6, flexWrap: "wrap" }}>
@@ -386,6 +483,23 @@ export function VaultZoneExplorerTab({
 												</td>
 												<td className="mono text-sm">{ent.col_count}</td>
 												<td>
+													{(() => {
+														const mc = mountedByEntity.get(ent.entity_name);
+														const upId =
+															ent.upstream_project_id ??
+															mc?.upstream_project_id;
+														const upWave =
+															ent.upstream_wave_number ??
+															mc?.upstream_wave_number;
+														const mRole = ent.mount_role ?? mc?.mount_role;
+														return upId && upWave != null ? (
+															<MountedContractBadge
+																upstreamProjectId={upId}
+																upstreamWaveNumber={upWave}
+																mountRole={mRole}
+															/>
+														) : null;
+													})()}
 													{ent.is_pii && (
 														<span className="pill pill-pii">PII</span>
 													)}
@@ -479,6 +593,7 @@ export function VaultZoneExplorerTab({
 
 				<VaultEntityDetailPanel
 					detail={detail}
+					mountedContract={selectedMount}
 					dialect={dialect}
 					onDialectChange={setDialect}
 					onSelectEntity={onSelectEntity}

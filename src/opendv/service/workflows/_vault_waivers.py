@@ -42,6 +42,10 @@ from opendv.service.workflows._vault_provenance import (
 )
 from opendv.storage.prover.duckdb_prover import DuckDbProverAdapter
 from opendv.verifier import VerifierReport, run_v1_to_v6_gates
+from opendv.verifier._v25_conf_rules import (
+    raise_for_conformance_diagnostics,
+    verify_v5_conformance,
+)
 
 
 def resolve_target_wave_for_vault_read(
@@ -376,6 +380,49 @@ def submit_vault_waiver_op(
     return justs[0]
 
 
+def _preflight_conformance_before_waiver(
+    project_service: ProjectService,
+    runtime_store: RuntimeCoordinationStore,
+    workspace_root: Path,
+    project_id: str,
+    *,
+    wave_id: str | None = None,
+    secret_store: KeyringSecretStore | None = None,
+    parsing_service: ParsingService | None = None,
+) -> None:
+    """Reject superseded mounted epochs (DV-CONF-004 -> 409) before mutating SQLite."""
+    view = project_service.get_project_view(project_id)
+    eff_wave_id, _, _ = resolve_governed_write_wave(
+        project_service, view, requested_wave_id=wave_id, allow_auto_open=False
+    )
+    target_wave = next(w for w in view.waves if w.wave_id == eff_wave_id)
+    if (
+        target_wave.status != "OPEN"
+        or target_wave.active_vault_ir_rev_id is None
+        or target_wave.certification_status is None
+    ):
+        return
+    _, _, ir = _load_vault_ir_with_digest(project_service, project_id, wave_id=eff_wave_id)
+    bundle = load_verifier_inputs_for_scaling(
+        project_service,
+        runtime_store,
+        workspace_root,
+        project_id,
+        wave_id=eff_wave_id,
+        secret_store=secret_store,
+        parsing_service=parsing_service,
+    )
+    conf_diags = verify_v5_conformance(
+        ir,
+        conformance_pack=bundle.ctx.conformance_pack,
+        mounted_contracts=bundle.ctx.mounted_contracts,
+        logical_ports=bundle.ctx.logical_ports,
+        locks=bundle.ctx.evolution_locks,
+        prior_ir=bundle.ctx.prior_certified_ir,
+    )
+    raise_for_conformance_diagnostics(conf_diags, include_contract_violations=False)
+
+
 def apply_vault_waivers_op(
     project_service: ProjectService,
     runtime_store: RuntimeCoordinationStore,
@@ -388,6 +435,15 @@ def apply_vault_waivers_op(
     parsing_service: ParsingService | None = None,
 ) -> VaultVerifyResp:
     """Apply V6b waivers onto open wave Vault IR with InputProvenance and re-verify."""
+    _preflight_conformance_before_waiver(
+        project_service,
+        runtime_store,
+        workspace_root,
+        project_id,
+        wave_id=wave_id,
+        secret_store=secret_store,
+        parsing_service=parsing_service,
+    )
     eff_wave_id, _ = _commit_waivers_atomic(
         project_service,
         project_id,

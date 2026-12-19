@@ -1593,7 +1593,7 @@
         "properties": {
           "columns": {
             "items": {
-              "$ref": "#/components/schemas/IRField"
+              "$ref": "#/components/schemas/IRField-Output"
             },
             "title": "Columns",
             "type": "array"
@@ -1879,7 +1879,7 @@
         "properties": {
           "columns": {
             "items": {
-              "$ref": "#/components/schemas/IRField"
+              "$ref": "#/components/schemas/IRField-Output"
             },
             "title": "Columns",
             "type": "array"
@@ -1897,7 +1897,7 @@
               {
                 "discriminator": {
                   "mapping": {
-                    "AND": "#/components/schemas/PredicateBranch",
+                    "AND": "#/components/schemas/PredicateBranch-Output",
                     "EQ": "#/components/schemas/PredicateLeaf",
                     "GT": "#/components/schemas/PredicateLeaf",
                     "GTE": "#/components/schemas/PredicateLeaf",
@@ -1908,13 +1908,13 @@
                     "LTE": "#/components/schemas/PredicateLeaf",
                     "NEQ": "#/components/schemas/PredicateLeaf",
                     "NOT_IN": "#/components/schemas/PredicateLeaf",
-                    "OR": "#/components/schemas/PredicateBranch"
+                    "OR": "#/components/schemas/PredicateBranch-Output"
                   },
                   "propertyName": "op"
                 },
                 "oneOf": [
                   {
-                    "$ref": "#/components/schemas/PredicateBranch"
+                    "$ref": "#/components/schemas/PredicateBranch-Output"
                   },
                   {
                     "$ref": "#/components/schemas/PredicateLeaf"
@@ -2311,7 +2311,7 @@
           "when_predicate": {
             "discriminator": {
               "mapping": {
-                "AND": "#/components/schemas/PredicateBranch",
+                "AND": "#/components/schemas/PredicateBranch-Output",
                 "EQ": "#/components/schemas/PredicateLeaf",
                 "GT": "#/components/schemas/PredicateLeaf",
                 "GTE": "#/components/schemas/PredicateLeaf",
@@ -2322,13 +2322,13 @@
                 "LTE": "#/components/schemas/PredicateLeaf",
                 "NEQ": "#/components/schemas/PredicateLeaf",
                 "NOT_IN": "#/components/schemas/PredicateLeaf",
-                "OR": "#/components/schemas/PredicateBranch"
+                "OR": "#/components/schemas/PredicateBranch-Output"
               },
               "propertyName": "op"
             },
             "oneOf": [
               {
-                "$ref": "#/components/schemas/PredicateBranch"
+                "$ref": "#/components/schemas/PredicateBranch-Output"
               },
               {
                 "$ref": "#/components/schemas/PredicateLeaf"
@@ -2742,7 +2742,7 @@
           },
           "columns": {
             "items": {
-              "$ref": "#/components/schemas/IRField"
+              "$ref": "#/components/schemas/IRField-Output"
             },
             "title": "Columns",
             "type": "array"
@@ -2761,7 +2761,7 @@
           "hash_recipe": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/HashRecipeSpec"
+                "$ref": "#/components/schemas/HashRecipeSpec-Output"
               },
               {
                 "type": "null"
@@ -2854,7 +2854,7 @@
           },
           "columns": {
             "items": {
-              "$ref": "#/components/schemas/IRField"
+              "$ref": "#/components/schemas/IRField-Output"
             },
             "title": "Columns",
             "type": "array"
@@ -2880,7 +2880,7 @@
           "hash_recipe": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/HashRecipeSpec"
+                "$ref": "#/components/schemas/HashRecipeSpec-Output"
               },
               {
                 "type": "null"
@@ -2994,7 +2994,7 @@
           },
           "columns": {
             "items": {
-              "$ref": "#/components/schemas/IRField"
+              "$ref": "#/components/schemas/IRField-Output"
             },
             "title": "Columns",
             "type": "array"
@@ -3032,7 +3032,7 @@
           "hash_recipe": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/HashRecipeSpec"
+                "$ref": "#/components/schemas/HashRecipeSpec-Output"
               },
               {
                 "type": "null"
@@ -3196,7 +3196,7 @@
           },
           "logical_ports": {
             "items": {
-              "$ref": "#/components/schemas/LogicalPortContractSpec"
+              "$ref": "#/components/schemas/LogicalPortContractSpec-Output"
             },
             "title": "Logical Ports",
             "type": "array"
@@ -4671,7 +4671,7 @@
               {
                 "discriminator": {
                   "mapping": {
-                    "AND": "#/components/schemas/PredicateBranch",
+                    "AND": "#/components/schemas/PredicateBranch-Output",
                     "EQ": "#/components/schemas/PredicateLeaf",
                     "GT": "#/components/schemas/PredicateLeaf",
                     "GTE": "#/components/schemas/PredicateLeaf",
@@ -4682,13 +4682,13 @@
                     "LTE": "#/components/schemas/PredicateLeaf",
                     "NEQ": "#/components/schemas/PredicateLeaf",
                     "NOT_IN": "#/components/schemas/PredicateLeaf",
-                    "OR": "#/components/schemas/PredicateBranch"
+                    "OR": "#/components/schemas/PredicateBranch-Output"
                   },
                   "propertyName": "op"
                 },
                 "oneOf": [
                   {
-                    "$ref": "#/components/schemas/PredicateBranch"
+                    "$ref": "#/components/schemas/PredicateBranch-Output"
                   },
                   {
                     "$ref": "#/components/schemas/PredicateLeaf"
@@ -5447,6 +5447,585 @@
         "title": "ConfidenceInterval",
         "type": "object"
       },
+      "ConformanceDiffReq": {
+        "additionalProperties": false,
+        "description": "Request payload diffing two conformance contracts.",
+        "properties": {
+          "new_contract": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EnterpriseHubContractSpec-Input"
+              },
+              {
+                "$ref": "#/components/schemas/EnterpriseCrosswalkContractSpec"
+              },
+              {
+                "$ref": "#/components/schemas/DomainOwnershipContractSpec"
+              },
+              {
+                "$ref": "#/components/schemas/PublishedDomainContract"
+              }
+            ],
+            "title": "New Contract"
+          },
+          "old_contract": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EnterpriseHubContractSpec-Input"
+              },
+              {
+                "$ref": "#/components/schemas/EnterpriseCrosswalkContractSpec"
+              },
+              {
+                "$ref": "#/components/schemas/DomainOwnershipContractSpec"
+              },
+              {
+                "$ref": "#/components/schemas/PublishedDomainContract"
+              }
+            ],
+            "title": "Old Contract"
+          }
+        },
+        "required": [
+          "old_contract",
+          "new_contract"
+        ],
+        "title": "ConformanceDiffReq",
+        "type": "object"
+      },
+      "ConformanceDiffResp": {
+        "additionalProperties": false,
+        "description": "Deterministic compatibility diff between two conformance contract versions.",
+        "properties": {
+          "added_ports": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Added Ports",
+            "type": "array"
+          },
+          "breaking_reasons": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Breaking Reasons",
+            "type": "array"
+          },
+          "changed_ports": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Changed Ports",
+            "type": "array"
+          },
+          "epoch_delta": {
+            "title": "Epoch Delta",
+            "type": "integer"
+          },
+          "is_breaking": {
+            "title": "Is Breaking",
+            "type": "boolean"
+          },
+          "new_epoch": {
+            "minimum": 0.0,
+            "title": "New Epoch",
+            "type": "integer"
+          },
+          "old_epoch": {
+            "minimum": 0.0,
+            "title": "Old Epoch",
+            "type": "integer"
+          },
+          "removed_ports": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Removed Ports",
+            "type": "array"
+          },
+          "status_change": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status Change"
+          }
+        },
+        "required": [
+          "old_epoch",
+          "new_epoch",
+          "epoch_delta",
+          "is_breaking"
+        ],
+        "title": "ConformanceDiffResp",
+        "type": "object"
+      },
+      "ConformanceProposeReq": {
+        "additionalProperties": false,
+        "description": "Request payload writing local contract proposals from a project's IR.",
+        "properties": {
+          "crosswalk_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Crosswalk Name"
+          },
+          "hub_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hub Name"
+          },
+          "project_id": {
+            "minLength": 1,
+            "title": "Project Id",
+            "type": "string"
+          },
+          "registry_path": {
+            "minLength": 1,
+            "title": "Registry Path",
+            "type": "string"
+          },
+          "target_schema_hint": {
+            "default": "vault_core",
+            "title": "Target Schema Hint",
+            "type": "string"
+          }
+        },
+        "required": [
+          "registry_path",
+          "project_id"
+        ],
+        "title": "ConformanceProposeReq",
+        "type": "object"
+      },
+      "ConformanceProposeResp": {
+        "additionalProperties": false,
+        "description": "Receipt listing contract files written by a local registry proposal.",
+        "properties": {
+          "project_id": {
+            "title": "Project Id",
+            "type": "string"
+          },
+          "proposals": {
+            "items": {
+              "$ref": "#/components/schemas/ConformancePublishResp"
+            },
+            "title": "Proposals",
+            "type": "array"
+          }
+        },
+        "required": [
+          "project_id"
+        ],
+        "title": "ConformanceProposeResp",
+        "type": "object"
+      },
+      "ConformancePublishReq": {
+        "additionalProperties": false,
+        "description": "Request payload publishing one canonical JCS contract into a registry.",
+        "properties": {
+          "contract": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EnterpriseHubContractSpec-Input"
+              },
+              {
+                "$ref": "#/components/schemas/EnterpriseCrosswalkContractSpec"
+              },
+              {
+                "$ref": "#/components/schemas/DomainOwnershipContractSpec"
+              }
+            ],
+            "title": "Contract"
+          },
+          "registry_path": {
+            "minLength": 1,
+            "title": "Registry Path",
+            "type": "string"
+          }
+        },
+        "required": [
+          "registry_path",
+          "contract"
+        ],
+        "title": "ConformancePublishReq",
+        "type": "object"
+      },
+      "ConformancePublishResp": {
+        "additionalProperties": false,
+        "description": "Publication receipt for one canonical conformance contract file.",
+        "properties": {
+          "contract_epoch": {
+            "minimum": 0.0,
+            "title": "Contract Epoch",
+            "type": "integer"
+          },
+          "contract_sha256": {
+            "title": "Contract Sha256",
+            "type": "string"
+          },
+          "contract_type": {
+            "title": "Contract Type",
+            "type": "string"
+          },
+          "git_commit_sha": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Git Commit Sha"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "registry_sha256": {
+            "title": "Registry Sha256",
+            "type": "string"
+          },
+          "relpath": {
+            "title": "Relpath",
+            "type": "string"
+          }
+        },
+        "required": [
+          "contract_type",
+          "name",
+          "relpath",
+          "contract_epoch",
+          "contract_sha256",
+          "registry_sha256"
+        ],
+        "title": "ConformancePublishResp",
+        "type": "object"
+      },
+      "ConformanceRegistryInitResp": {
+        "additionalProperties": false,
+        "description": "Response payload for conformance registry directory initialization.",
+        "properties": {
+          "directories": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Directories",
+            "type": "array"
+          },
+          "git_commit_sha": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Git Commit Sha"
+          },
+          "initialized": {
+            "default": true,
+            "title": "Initialized",
+            "type": "boolean"
+          },
+          "registry_path": {
+            "title": "Registry Path",
+            "type": "string"
+          },
+          "registry_sha256": {
+            "title": "Registry Sha256",
+            "type": "string"
+          }
+        },
+        "required": [
+          "registry_path",
+          "registry_sha256"
+        ],
+        "title": "ConformanceRegistryInitResp",
+        "type": "object"
+      },
+      "ConformanceRegistryListResp": {
+        "additionalProperties": false,
+        "description": "Full list of contracts and file digests in a conformance registry.",
+        "properties": {
+          "crosswalks": {
+            "items": {
+              "$ref": "#/components/schemas/EnterpriseCrosswalkContractSpec"
+            },
+            "title": "Crosswalks",
+            "type": "array"
+          },
+          "domains": {
+            "items": {
+              "$ref": "#/components/schemas/DomainOwnershipContractSpec"
+            },
+            "title": "Domains",
+            "type": "array"
+          },
+          "file_digests": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "File Digests",
+            "type": "object"
+          },
+          "git_commit_sha": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Git Commit Sha"
+          },
+          "hubs": {
+            "items": {
+              "$ref": "#/components/schemas/EnterpriseHubContractSpec-Output"
+            },
+            "title": "Hubs",
+            "type": "array"
+          },
+          "registry_path": {
+            "title": "Registry Path",
+            "type": "string"
+          },
+          "registry_sha256": {
+            "title": "Registry Sha256",
+            "type": "string"
+          }
+        },
+        "required": [
+          "registry_path",
+          "registry_sha256"
+        ],
+        "title": "ConformanceRegistryListResp",
+        "type": "object"
+      },
+      "ConformanceRegistryPathReq": {
+        "additionalProperties": false,
+        "description": "Request payload referencing a local Git conformance registry directory.",
+        "properties": {
+          "registry_path": {
+            "minLength": 1,
+            "title": "Registry Path",
+            "type": "string"
+          }
+        },
+        "required": [
+          "registry_path"
+        ],
+        "title": "ConformanceRegistryPathReq",
+        "type": "object"
+      },
+      "ConformanceRegistryStatusResp": {
+        "additionalProperties": false,
+        "description": "Compact summary counts, Git commit SHA, and Merkle digest for a registry.",
+        "properties": {
+          "crosswalk_count": {
+            "minimum": 0.0,
+            "title": "Crosswalk Count",
+            "type": "integer"
+          },
+          "crosswalk_names": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Crosswalk Names",
+            "type": "array"
+          },
+          "domain_count": {
+            "minimum": 0.0,
+            "title": "Domain Count",
+            "type": "integer"
+          },
+          "domain_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Domain Ids",
+            "type": "array"
+          },
+          "file_digests": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "File Digests",
+            "type": "object"
+          },
+          "git_commit_sha": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Git Commit Sha"
+          },
+          "hub_count": {
+            "minimum": 0.0,
+            "title": "Hub Count",
+            "type": "integer"
+          },
+          "hub_names": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Hub Names",
+            "type": "array"
+          },
+          "registry_path": {
+            "title": "Registry Path",
+            "type": "string"
+          },
+          "registry_sha256": {
+            "title": "Registry Sha256",
+            "type": "string"
+          }
+        },
+        "required": [
+          "registry_path",
+          "registry_sha256",
+          "hub_count",
+          "crosswalk_count",
+          "domain_count"
+        ],
+        "title": "ConformanceRegistryStatusResp",
+        "type": "object"
+      },
+      "ConformanceRegistryVerifyResp": {
+        "additionalProperties": false,
+        "description": "Verification receipt for conformance registry schemas, ownership, and witnesses.",
+        "properties": {
+          "errors": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Errors",
+            "type": "array"
+          },
+          "file_count": {
+            "minimum": 0.0,
+            "title": "File Count",
+            "type": "integer"
+          },
+          "git_commit_sha": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Git Commit Sha"
+          },
+          "registry_path": {
+            "title": "Registry Path",
+            "type": "string"
+          },
+          "registry_sha256": {
+            "title": "Registry Sha256",
+            "type": "string"
+          },
+          "valid": {
+            "title": "Valid",
+            "type": "boolean"
+          },
+          "witness_checks_passed": {
+            "minimum": 0.0,
+            "title": "Witness Checks Passed",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "valid",
+          "registry_path",
+          "registry_sha256",
+          "file_count",
+          "witness_checks_passed"
+        ],
+        "title": "ConformanceRegistryVerifyResp",
+        "type": "object"
+      },
+      "ConformanceSnapshotReq": {
+        "additionalProperties": false,
+        "description": "Request payload pinning a conformance registry snapshot onto a project wave.",
+        "properties": {
+          "registry_path": {
+            "minLength": 1,
+            "title": "Registry Path",
+            "type": "string"
+          },
+          "wave_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Wave Id"
+          }
+        },
+        "required": [
+          "registry_path"
+        ],
+        "title": "ConformanceSnapshotReq",
+        "type": "object"
+      },
+      "ConformanceSnapshotResp": {
+        "additionalProperties": false,
+        "description": "Pinned ArtifactKind.CONFORMANCE_SNAPSHOT revision receipt.",
+        "properties": {
+          "git_commit_sha": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Git Commit Sha"
+          },
+          "registry_sha256": {
+            "title": "Registry Sha256",
+            "type": "string"
+          },
+          "revision_id": {
+            "title": "Revision Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "revision_id",
+          "registry_sha256"
+        ],
+        "title": "ConformanceSnapshotResp",
+        "type": "object"
+      },
       "ConnectorAdapterSpec": {
         "additionalProperties": false,
         "description": "Static descriptor for one of the 6 structured connector adapters.",
@@ -6031,6 +6610,48 @@
           "attribute_name"
         ],
         "title": "CqRequiredAttributeRef",
+        "type": "object"
+      },
+      "CrosswalkBindingSpec": {
+        "additionalProperties": false,
+        "description": "Explicit key-mapping binding for deterministic sal_* crosswalk compilation.",
+        "properties": {
+          "left_key_cols": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Left Key Cols",
+            "type": "array"
+          },
+          "lookup_ref_table": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lookup Ref Table"
+          },
+          "right_key_cols": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Right Key Cols",
+            "type": "array"
+          },
+          "source_entity": {
+            "title": "Source Entity",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source_entity",
+          "left_key_cols",
+          "right_key_cols"
+        ],
+        "title": "CrosswalkBindingSpec",
         "type": "object"
       },
       "DecimalType": {
@@ -6904,6 +7525,41 @@
         "title": "DocumentTableGroundingResult",
         "type": "object"
       },
+      "DomainOwnershipContractSpec": {
+        "additionalProperties": false,
+        "description": "Declared Zone-2 table and Hub ownership boundary for a domain project.",
+        "properties": {
+          "contract_epoch": {
+            "minimum": 0.0,
+            "title": "Contract Epoch",
+            "type": "integer"
+          },
+          "owned_hubs": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Owned Hubs",
+            "type": "array"
+          },
+          "owned_tables": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Owned Tables",
+            "type": "array"
+          },
+          "project_id": {
+            "title": "Project Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "project_id",
+          "contract_epoch"
+        ],
+        "title": "DomainOwnershipContractSpec",
+        "type": "object"
+      },
       "DraftBridgeSpec": {
         "additionalProperties": false,
         "description": "Draft Zone Z3 multi-hop or bounded recursive hal_* Bridge specification.",
@@ -6979,7 +7635,7 @@
               {
                 "discriminator": {
                   "mapping": {
-                    "AND": "#/components/schemas/PredicateBranch",
+                    "AND": "#/components/schemas/PredicateBranch-Output",
                     "EQ": "#/components/schemas/PredicateLeaf",
                     "GT": "#/components/schemas/PredicateLeaf",
                     "GTE": "#/components/schemas/PredicateLeaf",
@@ -6990,13 +7646,13 @@
                     "LTE": "#/components/schemas/PredicateLeaf",
                     "NEQ": "#/components/schemas/PredicateLeaf",
                     "NOT_IN": "#/components/schemas/PredicateLeaf",
-                    "OR": "#/components/schemas/PredicateBranch"
+                    "OR": "#/components/schemas/PredicateBranch-Output"
                   },
                   "propertyName": "op"
                 },
                 "oneOf": [
                   {
-                    "$ref": "#/components/schemas/PredicateBranch"
+                    "$ref": "#/components/schemas/PredicateBranch-Output"
                   },
                   {
                     "$ref": "#/components/schemas/PredicateLeaf"
@@ -7810,7 +8466,55 @@
         "title": "EnrichmentRetrievalMetrics",
         "type": "object"
       },
-      "EnterpriseHubContractSpec": {
+      "EnterpriseCrosswalkContractSpec": {
+        "additionalProperties": false,
+        "description": "Git-versioned Same-As Link (sal_*) crosswalk contract across Enterprise Hubs.",
+        "properties": {
+          "contract_epoch": {
+            "minimum": 0.0,
+            "title": "Contract Epoch",
+            "type": "integer"
+          },
+          "crosswalk_bindings": {
+            "items": {
+              "$ref": "#/components/schemas/CrosswalkBindingSpec"
+            },
+            "title": "Crosswalk Bindings",
+            "type": "array"
+          },
+          "left_hub": {
+            "title": "Left Hub",
+            "type": "string"
+          },
+          "right_hub": {
+            "title": "Right Hub",
+            "type": "string"
+          },
+          "sal_name": {
+            "title": "Sal Name",
+            "type": "string"
+          },
+          "status": {
+            "default": "ACTIVE",
+            "enum": [
+              "ACTIVE",
+              "DEPRECATED",
+              "SUPERSEDED"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "sal_name",
+          "left_hub",
+          "right_hub",
+          "contract_epoch"
+        ],
+        "title": "EnterpriseCrosswalkContractSpec",
+        "type": "object"
+      },
+      "EnterpriseHubContractSpec-Input": {
         "additionalProperties": false,
         "description": "Git-versioned Enterprise Hub contract pairing glossary, grain lock, and witness vectors.",
         "properties": {
@@ -7825,7 +8529,7 @@
           },
           "exported_ports": {
             "items": {
-              "$ref": "#/components/schemas/LogicalPortContractSpec"
+              "$ref": "#/components/schemas/LogicalPortContractSpec-Input"
             },
             "title": "Exported Ports",
             "type": "array"
@@ -7834,10 +8538,82 @@
             "$ref": "#/components/schemas/GlossaryTermSpec"
           },
           "grain_lock": {
-            "$ref": "#/components/schemas/LockedHubGrainSpec"
+            "$ref": "#/components/schemas/LockedHubGrainSpec-Input"
           },
           "hash_recipe": {
-            "$ref": "#/components/schemas/HashRecipeSpec"
+            "$ref": "#/components/schemas/HashRecipeSpec-Input"
+          },
+          "hub_name": {
+            "title": "Hub Name",
+            "type": "string"
+          },
+          "owner_project_id": {
+            "title": "Owner Project Id",
+            "type": "string"
+          },
+          "status": {
+            "default": "ACTIVE",
+            "enum": [
+              "ACTIVE",
+              "DEPRECATED",
+              "SUPERSEDED"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "target_schema_hint": {
+            "title": "Target Schema Hint",
+            "type": "string"
+          },
+          "witness_vectors": {
+            "items": {
+              "$ref": "#/components/schemas/WitnessVectorSpec"
+            },
+            "title": "Witness Vectors",
+            "type": "array"
+          }
+        },
+        "required": [
+          "hub_name",
+          "concept_uri",
+          "glossary_term",
+          "contract_epoch",
+          "grain_lock",
+          "hash_recipe",
+          "owner_project_id",
+          "target_schema_hint"
+        ],
+        "title": "EnterpriseHubContractSpec",
+        "type": "object"
+      },
+      "EnterpriseHubContractSpec-Output": {
+        "additionalProperties": false,
+        "description": "Git-versioned Enterprise Hub contract pairing glossary, grain lock, and witness vectors.",
+        "properties": {
+          "concept_uri": {
+            "title": "Concept Uri",
+            "type": "string"
+          },
+          "contract_epoch": {
+            "minimum": 0.0,
+            "title": "Contract Epoch",
+            "type": "integer"
+          },
+          "exported_ports": {
+            "items": {
+              "$ref": "#/components/schemas/LogicalPortContractSpec-Output"
+            },
+            "title": "Exported Ports",
+            "type": "array"
+          },
+          "glossary_term": {
+            "$ref": "#/components/schemas/GlossaryTermSpec"
+          },
+          "grain_lock": {
+            "$ref": "#/components/schemas/LockedHubGrainSpec-Output"
+          },
+          "hash_recipe": {
+            "$ref": "#/components/schemas/HashRecipeSpec-Output"
           },
           "hub_name": {
             "title": "Hub Name",
@@ -8091,6 +8867,108 @@
         "title": "ErrorRemediation",
         "type": "object"
       },
+      "EstateTestsReq": {
+        "additionalProperties": false,
+        "description": "Request payload for Step-7 estate verification SQL emission and optional local execution.",
+        "properties": {
+          "core_schema_override": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Core Schema Override"
+          },
+          "execute_estate_tests": {
+            "default": false,
+            "title": "Execute Estate Tests",
+            "type": "boolean"
+          },
+          "high_water_mark": {
+            "default": "1970-01-01T00:00:00Z",
+            "title": "High Water Mark",
+            "type": "string"
+          },
+          "prefix_len": {
+            "default": 8,
+            "maximum": 64.0,
+            "minimum": 1.0,
+            "title": "Prefix Len",
+            "type": "integer"
+          },
+          "target_id": {
+            "default": "duckdb_local",
+            "title": "Target Id",
+            "type": "string"
+          },
+          "wave_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Wave Id"
+          }
+        },
+        "title": "EstateTestsReq",
+        "type": "object"
+      },
+      "EstateTestsResp": {
+        "additionalProperties": false,
+        "description": "Receipt returned by POST /projects/{project_id}/storage/estate-tests.",
+        "properties": {
+          "estate_sql_pack_sha256": {
+            "title": "Estate Sql Pack Sha256",
+            "type": "string"
+          },
+          "executed": {
+            "default": false,
+            "title": "Executed",
+            "type": "boolean"
+          },
+          "files": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Files",
+            "type": "array"
+          },
+          "proof_scope": {
+            "enum": [
+              "FULL_LOCAL",
+              "DELTA_SUBGRAPH",
+              "ESTATE_WAREHOUSE_PUSHDOWN"
+            ],
+            "title": "Proof Scope",
+            "type": "string"
+          },
+          "results": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Results",
+            "type": "array"
+          },
+          "target_id": {
+            "title": "Target Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "target_id",
+          "estate_sql_pack_sha256",
+          "proof_scope"
+        ],
+        "title": "EstateTestsResp",
+        "type": "object"
+      },
       "EvidenceContribution": {
         "additionalProperties": false,
         "description": "Per-modality evidence contribution for candidate explainability.",
@@ -8214,7 +9092,7 @@
           },
           "locked_hub_specs": {
             "additionalProperties": {
-              "$ref": "#/components/schemas/LockedHubGrainSpec"
+              "$ref": "#/components/schemas/LockedHubGrainSpec-Output"
             },
             "title": "Locked Hub Specs",
             "type": "object"
@@ -8323,6 +9201,125 @@
           "wave_number"
         ],
         "title": "EvolutionLockSpec",
+        "type": "object"
+      },
+      "ExplainScopeReq": {
+        "additionalProperties": false,
+        "description": "Dry-run impact scope request for POST /projects/{project_id}/vault/explain-scope.",
+        "properties": {
+          "full_rebuild": {
+            "default": false,
+            "title": "Full Rebuild",
+            "type": "boolean"
+          },
+          "registry_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Registry Path"
+          },
+          "wave_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Wave Id"
+          }
+        },
+        "title": "ExplainScopeReq",
+        "type": "object"
+      },
+      "ExplainScopeResp": {
+        "additionalProperties": false,
+        "description": "Dry-run impact scope breakdown returned by explain_run_scope / --explain-scope.",
+        "properties": {
+          "carried_forward_entities": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Carried Forward Entities",
+            "type": "array"
+          },
+          "clean_tables": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Clean Tables",
+            "type": "array"
+          },
+          "dirty_entities": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Dirty Entities",
+            "type": "array"
+          },
+          "dirty_tables": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Dirty Tables",
+            "type": "array"
+          },
+          "estimated_shards": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Estimated Shards",
+            "type": "integer"
+          },
+          "estimated_tokens": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Estimated Tokens",
+            "type": "integer"
+          },
+          "full_rebuild": {
+            "default": false,
+            "title": "Full Rebuild",
+            "type": "boolean"
+          },
+          "has_zone3_consumer": {
+            "default": false,
+            "title": "Has Zone3 Consumer",
+            "type": "boolean"
+          },
+          "impacted_clusters": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Impacted Clusters",
+            "type": "array"
+          },
+          "invalidated_z3": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Invalidated Z3",
+            "type": "array"
+          },
+          "mounted_epoch_diffs": {
+            "items": {
+              "$ref": "#/components/schemas/MountedEpochDiff"
+            },
+            "title": "Mounted Epoch Diffs",
+            "type": "array"
+          },
+          "skip_stage3a": {
+            "default": false,
+            "title": "Skip Stage3A",
+            "type": "boolean"
+          }
+        },
+        "title": "ExplainScopeResp",
         "type": "object"
       },
       "ExternalMapping-Input": {
@@ -10207,7 +11204,7 @@
         "title": "HTTPValidationError",
         "type": "object"
       },
-      "HashRecipeSpec": {
+      "HashRecipeSpec-Input": {
         "additionalProperties": false,
         "description": "Storage-neutral Algorithm A.5 hash recipe lowered by target compilers.",
         "properties": {
@@ -10238,7 +11235,7 @@
               {
                 "discriminator": {
                   "mapping": {
-                    "AND": "#/components/schemas/PredicateBranch",
+                    "AND": "#/components/schemas/PredicateBranch-Input",
                     "EQ": "#/components/schemas/PredicateLeaf",
                     "GT": "#/components/schemas/PredicateLeaf",
                     "GTE": "#/components/schemas/PredicateLeaf",
@@ -10249,13 +11246,13 @@
                     "LTE": "#/components/schemas/PredicateLeaf",
                     "NEQ": "#/components/schemas/PredicateLeaf",
                     "NOT_IN": "#/components/schemas/PredicateLeaf",
-                    "OR": "#/components/schemas/PredicateBranch"
+                    "OR": "#/components/schemas/PredicateBranch-Input"
                   },
                   "propertyName": "op"
                 },
                 "oneOf": [
                   {
-                    "$ref": "#/components/schemas/PredicateBranch"
+                    "$ref": "#/components/schemas/PredicateBranch-Input"
                   },
                   {
                     "$ref": "#/components/schemas/PredicateLeaf"
@@ -10282,7 +11279,7 @@
           },
           "participant_specs": {
             "items": {
-              "$ref": "#/components/schemas/LinkParticipantHashSpec"
+              "$ref": "#/components/schemas/LinkParticipantHashSpec-Input"
             },
             "title": "Participant Specs",
             "type": "array"
@@ -10317,7 +11314,7 @@
               {
                 "discriminator": {
                   "mapping": {
-                    "AND": "#/components/schemas/PredicateBranch",
+                    "AND": "#/components/schemas/PredicateBranch-Input",
                     "EQ": "#/components/schemas/PredicateLeaf",
                     "GT": "#/components/schemas/PredicateLeaf",
                     "GTE": "#/components/schemas/PredicateLeaf",
@@ -10328,13 +11325,163 @@
                     "LTE": "#/components/schemas/PredicateLeaf",
                     "NEQ": "#/components/schemas/PredicateLeaf",
                     "NOT_IN": "#/components/schemas/PredicateLeaf",
-                    "OR": "#/components/schemas/PredicateBranch"
+                    "OR": "#/components/schemas/PredicateBranch-Input"
                   },
                   "propertyName": "op"
                 },
                 "oneOf": [
                   {
-                    "$ref": "#/components/schemas/PredicateBranch"
+                    "$ref": "#/components/schemas/PredicateBranch-Input"
+                  },
+                  {
+                    "$ref": "#/components/schemas/PredicateLeaf"
+                  }
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unknown Predicate"
+          }
+        },
+        "required": [
+          "target_col",
+          "recipe_kind",
+          "source_columns",
+          "sort_alphabetically"
+        ],
+        "title": "HashRecipeSpec",
+        "type": "object"
+      },
+      "HashRecipeSpec-Output": {
+        "additionalProperties": false,
+        "description": "Storage-neutral Algorithm A.5 hash recipe lowered by target compilers.",
+        "properties": {
+          "bkcc_col": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bkcc Col"
+          },
+          "bkcc_literal": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bkcc Literal"
+          },
+          "error_predicate": {
+            "anyOf": [
+              {
+                "discriminator": {
+                  "mapping": {
+                    "AND": "#/components/schemas/PredicateBranch-Output",
+                    "EQ": "#/components/schemas/PredicateLeaf",
+                    "GT": "#/components/schemas/PredicateLeaf",
+                    "GTE": "#/components/schemas/PredicateLeaf",
+                    "IN": "#/components/schemas/PredicateLeaf",
+                    "IS_NOT_NULL": "#/components/schemas/PredicateLeaf",
+                    "IS_NULL": "#/components/schemas/PredicateLeaf",
+                    "LT": "#/components/schemas/PredicateLeaf",
+                    "LTE": "#/components/schemas/PredicateLeaf",
+                    "NEQ": "#/components/schemas/PredicateLeaf",
+                    "NOT_IN": "#/components/schemas/PredicateLeaf",
+                    "OR": "#/components/schemas/PredicateBranch-Output"
+                  },
+                  "propertyName": "op"
+                },
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/PredicateBranch-Output"
+                  },
+                  {
+                    "$ref": "#/components/schemas/PredicateLeaf"
+                  }
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Predicate"
+          },
+          "is_optional_inapplicable": {
+            "default": false,
+            "title": "Is Optional Inapplicable",
+            "type": "boolean"
+          },
+          "key_columns": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Key Columns",
+            "type": "array"
+          },
+          "participant_specs": {
+            "items": {
+              "$ref": "#/components/schemas/LinkParticipantHashSpec-Output"
+            },
+            "title": "Participant Specs",
+            "type": "array"
+          },
+          "recipe_kind": {
+            "enum": [
+              "HUB_HK",
+              "LINK_HK",
+              "SAT_HASH_DIFF"
+            ],
+            "title": "Recipe Kind",
+            "type": "string"
+          },
+          "sort_alphabetically": {
+            "title": "Sort Alphabetically",
+            "type": "boolean"
+          },
+          "source_columns": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Source Columns",
+            "type": "array"
+          },
+          "target_col": {
+            "minLength": 1,
+            "title": "Target Col",
+            "type": "string"
+          },
+          "unknown_predicate": {
+            "anyOf": [
+              {
+                "discriminator": {
+                  "mapping": {
+                    "AND": "#/components/schemas/PredicateBranch-Output",
+                    "EQ": "#/components/schemas/PredicateLeaf",
+                    "GT": "#/components/schemas/PredicateLeaf",
+                    "GTE": "#/components/schemas/PredicateLeaf",
+                    "IN": "#/components/schemas/PredicateLeaf",
+                    "IS_NOT_NULL": "#/components/schemas/PredicateLeaf",
+                    "IS_NULL": "#/components/schemas/PredicateLeaf",
+                    "LT": "#/components/schemas/PredicateLeaf",
+                    "LTE": "#/components/schemas/PredicateLeaf",
+                    "NEQ": "#/components/schemas/PredicateLeaf",
+                    "NOT_IN": "#/components/schemas/PredicateLeaf",
+                    "OR": "#/components/schemas/PredicateBranch-Output"
+                  },
+                  "propertyName": "op"
+                },
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/PredicateBranch-Output"
                   },
                   {
                     "$ref": "#/components/schemas/PredicateLeaf"
@@ -10804,7 +11951,81 @@
         "title": "HttpOntologyGroundReq",
         "type": "object"
       },
-      "IRField": {
+      "IRField-Input": {
+        "additionalProperties": false,
+        "description": "Physical column definition with monotonic field_id for Iceberg/DDL stability.",
+        "properties": {
+          "classification_tag": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Classification Tag"
+          },
+          "field_id": {
+            "minimum": 1.0,
+            "title": "Field Id",
+            "type": "integer"
+          },
+          "is_pii": {
+            "title": "Is Pii",
+            "type": "boolean"
+          },
+          "logical_type": {
+            "anyOf": [
+              {
+                "enum": [
+                  "FIXED_BINARY_32",
+                  "UTF8_STRING",
+                  "INT32",
+                  "INT64",
+                  "DATE32",
+                  "TIMESTAMP_UTC_US",
+                  "BOOLEAN",
+                  "JSON_DOCUMENT"
+                ],
+                "type": "string"
+              },
+              {
+                "$ref": "#/components/schemas/DecimalType"
+              },
+              {
+                "$ref": "#/components/schemas/ArrayType-Input"
+              },
+              {
+                "$ref": "#/components/schemas/MapType-Input"
+              },
+              {
+                "$ref": "#/components/schemas/StructType-Input"
+              }
+            ],
+            "title": "Logical Type"
+          },
+          "name": {
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "nullable": {
+            "title": "Nullable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "field_id",
+          "name",
+          "logical_type",
+          "nullable",
+          "is_pii"
+        ],
+        "title": "IRField",
+        "type": "object"
+      },
+      "IRField-Output": {
         "additionalProperties": false,
         "description": "Physical column definition with monotonic field_id for Iceberg/DDL stability.",
         "properties": {
@@ -11523,7 +12744,7 @@
         "title": "LineageRowSpec",
         "type": "object"
       },
-      "LinkParticipantHashSpec": {
+      "LinkParticipantHashSpec-Input": {
         "additionalProperties": false,
         "description": "Per-participant Algorithm A.5 hash specification inside a Link HashRecipeSpec.",
         "properties": {
@@ -11554,7 +12775,7 @@
               {
                 "discriminator": {
                   "mapping": {
-                    "AND": "#/components/schemas/PredicateBranch",
+                    "AND": "#/components/schemas/PredicateBranch-Input",
                     "EQ": "#/components/schemas/PredicateLeaf",
                     "GT": "#/components/schemas/PredicateLeaf",
                     "GTE": "#/components/schemas/PredicateLeaf",
@@ -11565,13 +12786,13 @@
                     "LTE": "#/components/schemas/PredicateLeaf",
                     "NEQ": "#/components/schemas/PredicateLeaf",
                     "NOT_IN": "#/components/schemas/PredicateLeaf",
-                    "OR": "#/components/schemas/PredicateBranch"
+                    "OR": "#/components/schemas/PredicateBranch-Input"
                   },
                   "propertyName": "op"
                 },
                 "oneOf": [
                   {
-                    "$ref": "#/components/schemas/PredicateBranch"
+                    "$ref": "#/components/schemas/PredicateBranch-Input"
                   },
                   {
                     "$ref": "#/components/schemas/PredicateLeaf"
@@ -11642,7 +12863,7 @@
               {
                 "discriminator": {
                   "mapping": {
-                    "AND": "#/components/schemas/PredicateBranch",
+                    "AND": "#/components/schemas/PredicateBranch-Input",
                     "EQ": "#/components/schemas/PredicateLeaf",
                     "GT": "#/components/schemas/PredicateLeaf",
                     "GTE": "#/components/schemas/PredicateLeaf",
@@ -11653,13 +12874,170 @@
                     "LTE": "#/components/schemas/PredicateLeaf",
                     "NEQ": "#/components/schemas/PredicateLeaf",
                     "NOT_IN": "#/components/schemas/PredicateLeaf",
-                    "OR": "#/components/schemas/PredicateBranch"
+                    "OR": "#/components/schemas/PredicateBranch-Input"
                   },
                   "propertyName": "op"
                 },
                 "oneOf": [
                   {
-                    "$ref": "#/components/schemas/PredicateBranch"
+                    "$ref": "#/components/schemas/PredicateBranch-Input"
+                  },
+                  {
+                    "$ref": "#/components/schemas/PredicateLeaf"
+                  }
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unknown Predicate"
+          }
+        },
+        "required": [
+          "role_name",
+          "source_columns"
+        ],
+        "title": "LinkParticipantHashSpec",
+        "type": "object"
+      },
+      "LinkParticipantHashSpec-Output": {
+        "additionalProperties": false,
+        "description": "Per-participant Algorithm A.5 hash specification inside a Link HashRecipeSpec.",
+        "properties": {
+          "bkcc_col": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bkcc Col"
+          },
+          "bkcc_literal": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bkcc Literal"
+          },
+          "error_predicate": {
+            "anyOf": [
+              {
+                "discriminator": {
+                  "mapping": {
+                    "AND": "#/components/schemas/PredicateBranch-Output",
+                    "EQ": "#/components/schemas/PredicateLeaf",
+                    "GT": "#/components/schemas/PredicateLeaf",
+                    "GTE": "#/components/schemas/PredicateLeaf",
+                    "IN": "#/components/schemas/PredicateLeaf",
+                    "IS_NOT_NULL": "#/components/schemas/PredicateLeaf",
+                    "IS_NULL": "#/components/schemas/PredicateLeaf",
+                    "LT": "#/components/schemas/PredicateLeaf",
+                    "LTE": "#/components/schemas/PredicateLeaf",
+                    "NEQ": "#/components/schemas/PredicateLeaf",
+                    "NOT_IN": "#/components/schemas/PredicateLeaf",
+                    "OR": "#/components/schemas/PredicateBranch-Output"
+                  },
+                  "propertyName": "op"
+                },
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/PredicateBranch-Output"
+                  },
+                  {
+                    "$ref": "#/components/schemas/PredicateLeaf"
+                  }
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Predicate"
+          },
+          "hub_name": {
+            "default": "",
+            "title": "Hub Name",
+            "type": "string"
+          },
+          "is_degenerate": {
+            "default": false,
+            "title": "Is Degenerate",
+            "type": "boolean"
+          },
+          "is_nullable": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Is Nullable"
+          },
+          "key_tier": {
+            "default": "TIER_2_ENTERPRISE_SOR",
+            "enum": [
+              "TIER_1_GLOBAL_STANDARD",
+              "TIER_2_ENTERPRISE_SOR",
+              "TIER_3_LOCAL_SCOPED"
+            ],
+            "title": "Key Tier",
+            "type": "string"
+          },
+          "role_name": {
+            "title": "Role Name",
+            "type": "string"
+          },
+          "source_columns": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Source Columns",
+            "type": "array"
+          },
+          "target_hub_binding_table_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Hub Binding Table Id"
+          },
+          "unknown_predicate": {
+            "anyOf": [
+              {
+                "discriminator": {
+                  "mapping": {
+                    "AND": "#/components/schemas/PredicateBranch-Output",
+                    "EQ": "#/components/schemas/PredicateLeaf",
+                    "GT": "#/components/schemas/PredicateLeaf",
+                    "GTE": "#/components/schemas/PredicateLeaf",
+                    "IN": "#/components/schemas/PredicateLeaf",
+                    "IS_NOT_NULL": "#/components/schemas/PredicateLeaf",
+                    "IS_NULL": "#/components/schemas/PredicateLeaf",
+                    "LT": "#/components/schemas/PredicateLeaf",
+                    "LTE": "#/components/schemas/PredicateLeaf",
+                    "NEQ": "#/components/schemas/PredicateLeaf",
+                    "NOT_IN": "#/components/schemas/PredicateLeaf",
+                    "OR": "#/components/schemas/PredicateBranch-Output"
+                  },
+                  "propertyName": "op"
+                },
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/PredicateBranch-Output"
                   },
                   {
                     "$ref": "#/components/schemas/PredicateLeaf"
@@ -11713,7 +13091,7 @@
               {
                 "discriminator": {
                   "mapping": {
-                    "AND": "#/components/schemas/PredicateBranch",
+                    "AND": "#/components/schemas/PredicateBranch-Output",
                     "EQ": "#/components/schemas/PredicateLeaf",
                     "GT": "#/components/schemas/PredicateLeaf",
                     "GTE": "#/components/schemas/PredicateLeaf",
@@ -11724,13 +13102,13 @@
                     "LTE": "#/components/schemas/PredicateLeaf",
                     "NEQ": "#/components/schemas/PredicateLeaf",
                     "NOT_IN": "#/components/schemas/PredicateLeaf",
-                    "OR": "#/components/schemas/PredicateBranch"
+                    "OR": "#/components/schemas/PredicateBranch-Output"
                   },
                   "propertyName": "op"
                 },
                 "oneOf": [
                   {
-                    "$ref": "#/components/schemas/PredicateBranch"
+                    "$ref": "#/components/schemas/PredicateBranch-Output"
                   },
                   {
                     "$ref": "#/components/schemas/PredicateLeaf"
@@ -11813,7 +13191,7 @@
               {
                 "discriminator": {
                   "mapping": {
-                    "AND": "#/components/schemas/PredicateBranch",
+                    "AND": "#/components/schemas/PredicateBranch-Output",
                     "EQ": "#/components/schemas/PredicateLeaf",
                     "GT": "#/components/schemas/PredicateLeaf",
                     "GTE": "#/components/schemas/PredicateLeaf",
@@ -11824,13 +13202,13 @@
                     "LTE": "#/components/schemas/PredicateLeaf",
                     "NEQ": "#/components/schemas/PredicateLeaf",
                     "NOT_IN": "#/components/schemas/PredicateLeaf",
-                    "OR": "#/components/schemas/PredicateBranch"
+                    "OR": "#/components/schemas/PredicateBranch-Output"
                   },
                   "propertyName": "op"
                 },
                 "oneOf": [
                   {
-                    "$ref": "#/components/schemas/PredicateBranch"
+                    "$ref": "#/components/schemas/PredicateBranch-Output"
                   },
                   {
                     "$ref": "#/components/schemas/PredicateLeaf"
@@ -11969,7 +13347,7 @@
               {
                 "discriminator": {
                   "mapping": {
-                    "AND": "#/components/schemas/PredicateBranch",
+                    "AND": "#/components/schemas/PredicateBranch-Output",
                     "EQ": "#/components/schemas/PredicateLeaf",
                     "GT": "#/components/schemas/PredicateLeaf",
                     "GTE": "#/components/schemas/PredicateLeaf",
@@ -11980,13 +13358,13 @@
                     "LTE": "#/components/schemas/PredicateLeaf",
                     "NEQ": "#/components/schemas/PredicateLeaf",
                     "NOT_IN": "#/components/schemas/PredicateLeaf",
-                    "OR": "#/components/schemas/PredicateBranch"
+                    "OR": "#/components/schemas/PredicateBranch-Output"
                   },
                   "propertyName": "op"
                 },
                 "oneOf": [
                   {
-                    "$ref": "#/components/schemas/PredicateBranch"
+                    "$ref": "#/components/schemas/PredicateBranch-Output"
                   },
                   {
                     "$ref": "#/components/schemas/PredicateLeaf"
@@ -12022,7 +13400,118 @@
         "title": "LoadSemanticsSpec",
         "type": "object"
       },
-      "LockedHubGrainSpec": {
+      "LockedHubGrainSpec-Input": {
+        "additionalProperties": false,
+        "description": "Sealed physical and per-binding Business Key grain, KeyTier, BKCC, and type contract.",
+        "properties": {
+          "binding_bk_tuples": {
+            "additionalProperties": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "title": "Binding Bk Tuples",
+            "type": "object"
+          },
+          "binding_key_tiers": {
+            "additionalProperties": {
+              "enum": [
+                "TIER_1_GLOBAL_STANDARD",
+                "TIER_2_ENTERPRISE_SOR",
+                "TIER_3_LOCAL_SCOPED"
+              ],
+              "type": "string"
+            },
+            "title": "Binding Key Tiers",
+            "type": "object"
+          },
+          "bk_types": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "FIXED_BINARY_32",
+                    "UTF8_STRING",
+                    "INT32",
+                    "INT64",
+                    "DATE32",
+                    "TIMESTAMP_UTC_US",
+                    "BOOLEAN",
+                    "JSON_DOCUMENT"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "$ref": "#/components/schemas/DecimalType"
+                },
+                {
+                  "$ref": "#/components/schemas/ArrayType-Input"
+                },
+                {
+                  "$ref": "#/components/schemas/MapType-Input"
+                },
+                {
+                  "$ref": "#/components/schemas/StructType-Input"
+                }
+              ]
+            },
+            "title": "Bk Types",
+            "type": "object"
+          },
+          "bkcc_cols": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Bkcc Cols",
+            "type": "object"
+          },
+          "bkcc_literals": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Bkcc Literals",
+            "type": "object"
+          },
+          "canonical_bk_tuple": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Canonical Bk Tuple",
+            "type": "array"
+          },
+          "key_tier": {
+            "enum": [
+              "TIER_1_GLOBAL_STANDARD",
+              "TIER_2_ENTERPRISE_SOR",
+              "TIER_3_LOCAL_SCOPED"
+            ],
+            "title": "Key Tier",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key_tier"
+        ],
+        "title": "LockedHubGrainSpec",
+        "type": "object"
+      },
+      "LockedHubGrainSpec-Output": {
         "additionalProperties": false,
         "description": "Sealed physical and per-binding Business Key grain, KeyTier, BKCC, and type contract.",
         "properties": {
@@ -12395,7 +13884,7 @@
         "title": "LockedSatelliteSpec",
         "type": "object"
       },
-      "LogicalPortContractSpec": {
+      "LogicalPortContractSpec-Input": {
         "additionalProperties": false,
         "description": "Backward-compatible Zone-2/3 Logical Port view contract exported by a domain.",
         "properties": {
@@ -12409,7 +13898,55 @@
           },
           "exposed_fields": {
             "items": {
-              "$ref": "#/components/schemas/IRField"
+              "$ref": "#/components/schemas/IRField-Input"
+            },
+            "title": "Exposed Fields",
+            "type": "array"
+          },
+          "parent_hk_col": {
+            "title": "Parent Hk Col",
+            "type": "string"
+          },
+          "port_view_name": {
+            "title": "Port View Name",
+            "type": "string"
+          },
+          "upstream_project_id": {
+            "title": "Upstream Project Id",
+            "type": "string"
+          },
+          "upstream_wave_number": {
+            "minimum": 1.0,
+            "title": "Upstream Wave Number",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "port_view_name",
+          "upstream_project_id",
+          "upstream_wave_number",
+          "entity_name",
+          "parent_hk_col",
+          "contract_sha256"
+        ],
+        "title": "LogicalPortContractSpec",
+        "type": "object"
+      },
+      "LogicalPortContractSpec-Output": {
+        "additionalProperties": false,
+        "description": "Backward-compatible Zone-2/3 Logical Port view contract exported by a domain.",
+        "properties": {
+          "contract_sha256": {
+            "title": "Contract Sha256",
+            "type": "string"
+          },
+          "entity_name": {
+            "title": "Entity Name",
+            "type": "string"
+          },
+          "exposed_fields": {
+            "items": {
+              "$ref": "#/components/schemas/IRField-Output"
             },
             "title": "Exposed Fields",
             "type": "array"
@@ -12605,7 +14142,7 @@
         "properties": {
           "columns": {
             "items": {
-              "$ref": "#/components/schemas/IRField"
+              "$ref": "#/components/schemas/IRField-Output"
             },
             "title": "Columns",
             "type": "array"
@@ -13233,6 +14770,93 @@
         "title": "ModelingProgressPayload",
         "type": "object"
       },
+      "MountedContractSummaryResp": {
+        "additionalProperties": false,
+        "description": "Mounted upstream entity contract enriched with UPSTREAM_WAVE_AVAILABLE advisories.",
+        "properties": {
+          "advisories": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Advisories",
+            "type": "array"
+          },
+          "available_epoch": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Available Epoch"
+          },
+          "contract_epoch": {
+            "minimum": 0.0,
+            "title": "Contract Epoch",
+            "type": "integer"
+          },
+          "contract_sha256": {
+            "title": "Contract Sha256",
+            "type": "string"
+          },
+          "entity_name": {
+            "title": "Entity Name",
+            "type": "string"
+          },
+          "hub_contract": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EnterpriseHubContractSpec-Output"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "is_breaking_upgrade": {
+            "default": false,
+            "title": "Is Breaking Upgrade",
+            "type": "boolean"
+          },
+          "logical_ports": {
+            "items": {
+              "$ref": "#/components/schemas/LogicalPortContractSpec-Output"
+            },
+            "title": "Logical Ports",
+            "type": "array"
+          },
+          "mount_role": {
+            "enum": [
+              "EXTERNAL_READ_ONLY",
+              "HUB_FEEDER"
+            ],
+            "title": "Mount Role",
+            "type": "string"
+          },
+          "upstream_project_id": {
+            "title": "Upstream Project Id",
+            "type": "string"
+          },
+          "upstream_wave_number": {
+            "minimum": 1.0,
+            "title": "Upstream Wave Number",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "upstream_project_id",
+          "upstream_wave_number",
+          "entity_name",
+          "mount_role",
+          "contract_epoch",
+          "contract_sha256"
+        ],
+        "title": "MountedContractSummaryResp",
+        "type": "object"
+      },
       "MountedEntityContractSpec": {
         "additionalProperties": false,
         "description": "Copy-on-pin upstream entity mount embedded inside consumer Vault IR.",
@@ -13253,7 +14877,7 @@
           "hub_contract": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/EnterpriseHubContractSpec"
+                "$ref": "#/components/schemas/EnterpriseHubContractSpec-Output"
               },
               {
                 "type": "null"
@@ -13262,7 +14886,7 @@
           },
           "logical_ports": {
             "items": {
-              "$ref": "#/components/schemas/LogicalPortContractSpec"
+              "$ref": "#/components/schemas/LogicalPortContractSpec-Output"
             },
             "title": "Logical Ports",
             "type": "array"
@@ -13294,6 +14918,115 @@
           "contract_sha256"
         ],
         "title": "MountedEntityContractSpec",
+        "type": "object"
+      },
+      "MountedEpochDiff": {
+        "additionalProperties": false,
+        "description": "Epoch and port compatibility diff for one mounted upstream entity contract.",
+        "properties": {
+          "added_ports": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Added Ports",
+            "type": "array"
+          },
+          "advisory": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Advisory"
+          },
+          "available_epoch": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Available Epoch"
+          },
+          "available_wave_number": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Available Wave Number"
+          },
+          "breaking_reasons": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Breaking Reasons",
+            "type": "array"
+          },
+          "changed_ports": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Changed Ports",
+            "type": "array"
+          },
+          "entity_name": {
+            "title": "Entity Name",
+            "type": "string"
+          },
+          "is_breaking": {
+            "default": false,
+            "title": "Is Breaking",
+            "type": "boolean"
+          },
+          "mount_role": {
+            "enum": [
+              "EXTERNAL_READ_ONLY",
+              "HUB_FEEDER"
+            ],
+            "title": "Mount Role",
+            "type": "string"
+          },
+          "mounted_epoch": {
+            "minimum": 0.0,
+            "title": "Mounted Epoch",
+            "type": "integer"
+          },
+          "mounted_wave_number": {
+            "minimum": 1.0,
+            "title": "Mounted Wave Number",
+            "type": "integer"
+          },
+          "removed_ports": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Removed Ports",
+            "type": "array"
+          },
+          "upstream_project_id": {
+            "title": "Upstream Project Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "upstream_project_id",
+          "entity_name",
+          "mount_role",
+          "mounted_epoch",
+          "mounted_wave_number"
+        ],
+        "title": "MountedEpochDiff",
         "type": "object"
       },
       "OntologyAccountabilityPreviewReq": {
@@ -16230,7 +17963,7 @@
         "title": "PreSealBriefResp",
         "type": "object"
       },
-      "PredicateBranch": {
+      "PredicateBranch-Input": {
         "additionalProperties": false,
         "description": "Boolean conjunction or disjunction over PredicateNode children.",
         "properties": {
@@ -16238,7 +17971,7 @@
             "items": {
               "discriminator": {
                 "mapping": {
-                  "AND": "#/components/schemas/PredicateBranch",
+                  "AND": "#/components/schemas/PredicateBranch-Input",
                   "EQ": "#/components/schemas/PredicateLeaf",
                   "GT": "#/components/schemas/PredicateLeaf",
                   "GTE": "#/components/schemas/PredicateLeaf",
@@ -16249,13 +17982,64 @@
                   "LTE": "#/components/schemas/PredicateLeaf",
                   "NEQ": "#/components/schemas/PredicateLeaf",
                   "NOT_IN": "#/components/schemas/PredicateLeaf",
-                  "OR": "#/components/schemas/PredicateBranch"
+                  "OR": "#/components/schemas/PredicateBranch-Input"
                 },
                 "propertyName": "op"
               },
               "oneOf": [
                 {
-                  "$ref": "#/components/schemas/PredicateBranch"
+                  "$ref": "#/components/schemas/PredicateBranch-Input"
+                },
+                {
+                  "$ref": "#/components/schemas/PredicateLeaf"
+                }
+              ]
+            },
+            "title": "Children",
+            "type": "array"
+          },
+          "op": {
+            "enum": [
+              "AND",
+              "OR"
+            ],
+            "title": "Op",
+            "type": "string"
+          }
+        },
+        "required": [
+          "op",
+          "children"
+        ],
+        "title": "PredicateBranch",
+        "type": "object"
+      },
+      "PredicateBranch-Output": {
+        "additionalProperties": false,
+        "description": "Boolean conjunction or disjunction over PredicateNode children.",
+        "properties": {
+          "children": {
+            "items": {
+              "discriminator": {
+                "mapping": {
+                  "AND": "#/components/schemas/PredicateBranch-Output",
+                  "EQ": "#/components/schemas/PredicateLeaf",
+                  "GT": "#/components/schemas/PredicateLeaf",
+                  "GTE": "#/components/schemas/PredicateLeaf",
+                  "IN": "#/components/schemas/PredicateLeaf",
+                  "IS_NOT_NULL": "#/components/schemas/PredicateLeaf",
+                  "IS_NULL": "#/components/schemas/PredicateLeaf",
+                  "LT": "#/components/schemas/PredicateLeaf",
+                  "LTE": "#/components/schemas/PredicateLeaf",
+                  "NEQ": "#/components/schemas/PredicateLeaf",
+                  "NOT_IN": "#/components/schemas/PredicateLeaf",
+                  "OR": "#/components/schemas/PredicateBranch-Output"
+                },
+                "propertyName": "op"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/PredicateBranch-Output"
                 },
                 {
                   "$ref": "#/components/schemas/PredicateLeaf"
@@ -16776,6 +18560,130 @@
           "updated_at"
         ],
         "title": "ProjectModelingDecision",
+        "type": "object"
+      },
+      "ProjectMountAddReq": {
+        "additionalProperties": false,
+        "description": "Request payload mounting a PublishedDomainContract JSON or .opendv.zip into a project.",
+        "properties": {
+          "contract_file": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Contract File"
+          },
+          "entity_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entity Name"
+          },
+          "from_bundle": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "From Bundle"
+          },
+          "role": {
+            "default": "EXTERNAL_READ_ONLY",
+            "enum": [
+              "EXTERNAL_READ_ONLY",
+              "HUB_FEEDER"
+            ],
+            "title": "Role",
+            "type": "string"
+          },
+          "wave_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Wave Id"
+          }
+        },
+        "title": "ProjectMountAddReq",
+        "type": "object"
+      },
+      "ProjectMountUpgradeReq": {
+        "additionalProperties": false,
+        "description": "Request payload upgrading pinned mounted contracts inside a project.",
+        "properties": {
+          "contract_file": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Contract File"
+          },
+          "entity_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entity Name"
+          },
+          "from_bundle": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "From Bundle"
+          },
+          "registry_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Registry Path"
+          },
+          "wave_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Wave Id"
+          }
+        },
+        "title": "ProjectMountUpgradeReq",
         "type": "object"
       },
       "ProjectSettingsPatchReq": {
@@ -17738,6 +19646,52 @@
           "credential_source"
         ],
         "title": "ProviderReadinessRecord",
+        "type": "object"
+      },
+      "PublishedDomainContract": {
+        "additionalProperties": false,
+        "description": "Sealed upstream domain contract snapshot mounted by downstream consumer projects.",
+        "properties": {
+          "contract_epoch": {
+            "minimum": 0.0,
+            "title": "Contract Epoch",
+            "type": "integer"
+          },
+          "contract_sha256": {
+            "title": "Contract Sha256",
+            "type": "string"
+          },
+          "hub_contracts": {
+            "items": {
+              "$ref": "#/components/schemas/EnterpriseHubContractSpec-Input"
+            },
+            "title": "Hub Contracts",
+            "type": "array"
+          },
+          "logical_ports": {
+            "items": {
+              "$ref": "#/components/schemas/LogicalPortContractSpec-Input"
+            },
+            "title": "Logical Ports",
+            "type": "array"
+          },
+          "project_id": {
+            "title": "Project Id",
+            "type": "string"
+          },
+          "wave_number": {
+            "minimum": 1.0,
+            "title": "Wave Number",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "project_id",
+          "wave_number",
+          "contract_epoch",
+          "contract_sha256"
+        ],
+        "title": "PublishedDomainContract",
         "type": "object"
       },
       "QueryLogDerivedMetricHint": {
@@ -20329,7 +22283,7 @@
           "hash_recipe": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/HashRecipeSpec"
+                "$ref": "#/components/schemas/HashRecipeSpec-Output"
               },
               {
                 "type": "null"
@@ -21457,7 +23411,7 @@
           },
           "hash_recipes": {
             "items": {
-              "$ref": "#/components/schemas/HashRecipeSpec"
+              "$ref": "#/components/schemas/HashRecipeSpec-Output"
             },
             "title": "Hash Recipes",
             "type": "array"
@@ -21471,7 +23425,7 @@
           },
           "projected_fields": {
             "items": {
-              "$ref": "#/components/schemas/IRField"
+              "$ref": "#/components/schemas/IRField-Output"
             },
             "title": "Projected Fields",
             "type": "array"
@@ -21566,6 +23520,24 @@
         "additionalProperties": false,
         "description": "Request payload for POST /api/v1/projects/{id}/storage/compile.",
         "properties": {
+          "core_schema_override": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Core Schema Override"
+          },
+          "crosswalk_contracts": {
+            "items": {
+              "$ref": "#/components/schemas/EnterpriseCrosswalkContractSpec"
+            },
+            "title": "Crosswalk Contracts",
+            "type": "array"
+          },
           "dbt_sql_dialect": {
             "default": "duckdb",
             "enum": [
@@ -21580,6 +23552,33 @@
             ],
             "title": "Dbt Sql Dialect",
             "type": "string"
+          },
+          "execute_estate_tests": {
+            "default": false,
+            "title": "Execute Estate Tests",
+            "type": "boolean"
+          },
+          "full_rebuild": {
+            "default": false,
+            "title": "Full Rebuild",
+            "type": "boolean"
+          },
+          "high_water_mark": {
+            "default": "1970-01-01T00:00:00Z",
+            "title": "High Water Mark",
+            "type": "string"
+          },
+          "include_estate_tests": {
+            "default": false,
+            "title": "Include Estate Tests",
+            "type": "boolean"
+          },
+          "prefix_len": {
+            "default": 8,
+            "maximum": 64.0,
+            "minimum": 1.0,
+            "title": "Prefix Len",
+            "type": "integer"
           },
           "target_id": {
             "title": "Target Id",
@@ -21612,6 +23611,44 @@
         "additionalProperties": false,
         "description": "Request payload for migrate and regenerate endpoints.",
         "properties": {
+          "core_schema_override": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Core Schema Override"
+          },
+          "crosswalk_contracts": {
+            "items": {
+              "$ref": "#/components/schemas/EnterpriseCrosswalkContractSpec"
+            },
+            "title": "Crosswalk Contracts",
+            "type": "array"
+          },
+          "execute_estate_tests": {
+            "default": false,
+            "title": "Execute Estate Tests",
+            "type": "boolean"
+          },
+          "full_rebuild": {
+            "default": false,
+            "title": "Full Rebuild",
+            "type": "boolean"
+          },
+          "high_water_mark": {
+            "default": "1970-01-01T00:00:00Z",
+            "title": "High Water Mark",
+            "type": "string"
+          },
+          "include_estate_tests": {
+            "default": false,
+            "title": "Include Estate Tests",
+            "type": "boolean"
+          },
           "interrupts_mode": {
             "default": "auto",
             "enum": [
@@ -21620,6 +23657,13 @@
             ],
             "title": "Interrupts Mode",
             "type": "string"
+          },
+          "prefix_len": {
+            "default": 8,
+            "maximum": 64.0,
+            "minimum": 1.0,
+            "title": "Prefix Len",
+            "type": "integer"
           },
           "seal": {
             "default": false,
@@ -23564,6 +25608,11 @@
             ],
             "title": "Cdc Volatility By Table"
           },
+          "explain_scope": {
+            "default": false,
+            "title": "Explain Scope",
+            "type": "boolean"
+          },
           "fk_turnover_by_table": {
             "anyOf": [
               {
@@ -23854,6 +25903,21 @@
             "title": "Is Planned Concept",
             "type": "boolean"
           },
+          "mount_role": {
+            "anyOf": [
+              {
+                "enum": [
+                  "EXTERNAL_READ_ONLY",
+                  "HUB_FEEDER"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mount Role"
+          },
           "parent_or_hub": {
             "anyOf": [
               {
@@ -23868,6 +25932,29 @@
           "plain_summary": {
             "title": "Plain Summary",
             "type": "string"
+          },
+          "upstream_project_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Upstream Project Id"
+          },
+          "upstream_wave_number": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Upstream Wave Number"
           },
           "wave_tag": {
             "anyOf": [
@@ -25258,6 +27345,276 @@
         "summary": "Get Agent"
       }
     },
+    "/api/v1/conformance/registry/diff": {
+      "post": {
+        "operationId": "diff_conformance_contracts_api_v1_conformance_registry_diff_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConformanceDiffReq"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConformanceDiffResp"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Diff Conformance Contracts"
+      }
+    },
+    "/api/v1/conformance/registry/init": {
+      "post": {
+        "operationId": "init_conformance_registry_api_v1_conformance_registry_init_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConformanceRegistryPathReq"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConformanceRegistryInitResp"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Init Conformance Registry"
+      }
+    },
+    "/api/v1/conformance/registry/list": {
+      "get": {
+        "operationId": "list_conformance_contracts_api_v1_conformance_registry_list_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "registry_path",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "Registry Path",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConformanceRegistryListResp"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Conformance Contracts"
+      }
+    },
+    "/api/v1/conformance/registry/propose": {
+      "post": {
+        "operationId": "propose_conformance_from_project_api_v1_conformance_registry_propose_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConformanceProposeReq"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConformanceProposeResp"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Propose Conformance From Project"
+      }
+    },
+    "/api/v1/conformance/registry/publish": {
+      "post": {
+        "operationId": "publish_conformance_contract_api_v1_conformance_registry_publish_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConformancePublishReq"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConformancePublishResp"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Publish Conformance Contract"
+      }
+    },
+    "/api/v1/conformance/registry/status": {
+      "get": {
+        "operationId": "get_conformance_registry_status_api_v1_conformance_registry_status_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "registry_path",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "Registry Path",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConformanceRegistryStatusResp"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Conformance Registry Status"
+      }
+    },
+    "/api/v1/conformance/registry/verify": {
+      "post": {
+        "operationId": "verify_conformance_registry_api_v1_conformance_registry_verify_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConformanceRegistryPathReq"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConformanceRegistryVerifyResp"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Verify Conformance Registry"
+      }
+    },
     "/api/v1/health": {
       "get": {
         "operationId": "get_health_api_v1_health_get",
@@ -25719,6 +28076,55 @@
           }
         },
         "summary": "Export Bundle"
+      }
+    },
+    "/api/v1/projects/{project_id}/conformance/snapshot": {
+      "post": {
+        "operationId": "snapshot_conformance_registry_api_v1_projects__project_id__conformance_snapshot_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConformanceSnapshotReq"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConformanceSnapshotResp"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Snapshot Conformance Registry"
       }
     },
     "/api/v1/projects/{project_id}/decisions": {
@@ -26612,6 +29018,310 @@
           }
         },
         "summary": "Force Release Lease"
+      }
+    },
+    "/api/v1/projects/{project_id}/mounts": {
+      "get": {
+        "operationId": "list_project_mounts_api_v1_projects__project_id__mounts_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "wave_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Wave Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "registry_path",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Registry Path"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/MountedContractSummaryResp"
+                  },
+                  "title": "Response List Project Mounts Api V1 Projects  Project Id  Mounts Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Project Mounts"
+      }
+    },
+    "/api/v1/projects/{project_id}/mounts/add": {
+      "post": {
+        "operationId": "add_project_mount_api_v1_projects__project_id__mounts_add_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProjectMountAddReq"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/MountedEntityContractSpec"
+                  },
+                  "title": "Response Add Project Mount Api V1 Projects  Project Id  Mounts Add Post",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Add Project Mount"
+      }
+    },
+    "/api/v1/projects/{project_id}/mounts/diff": {
+      "get": {
+        "operationId": "diff_project_mounts_api_v1_projects__project_id__mounts_diff_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "contract_file",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Contract File"
+            }
+          },
+          {
+            "in": "query",
+            "name": "from_bundle",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "From Bundle"
+            }
+          },
+          {
+            "in": "query",
+            "name": "registry_path",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Registry Path"
+            }
+          },
+          {
+            "in": "query",
+            "name": "entity_name",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Entity Name"
+            }
+          },
+          {
+            "in": "query",
+            "name": "wave_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Wave Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/MountedEpochDiff"
+                  },
+                  "title": "Response Diff Project Mounts Api V1 Projects  Project Id  Mounts Diff Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Diff Project Mounts"
+      }
+    },
+    "/api/v1/projects/{project_id}/mounts/upgrade": {
+      "post": {
+        "operationId": "upgrade_project_mount_api_v1_projects__project_id__mounts_upgrade_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProjectMountUpgradeReq"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/MountedEntityContractSpec"
+                  },
+                  "title": "Response Upgrade Project Mount Api V1 Projects  Project Id  Mounts Upgrade Post",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Upgrade Project Mount"
       }
     },
     "/api/v1/projects/{project_id}/ontology": {
@@ -29637,6 +32347,55 @@
         "summary": "Compile Target"
       }
     },
+    "/api/v1/projects/{project_id}/storage/estate-tests": {
+      "post": {
+        "operationId": "run_storage_estate_tests_api_v1_projects__project_id__storage_estate_tests_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EstateTestsReq"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EstateTestsResp"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Run Storage Estate Tests"
+      }
+    },
     "/api/v1/projects/{project_id}/storage/migrate": {
       "post": {
         "operationId": "migrate_target_api_v1_projects__project_id__storage_migrate_post",
@@ -30432,6 +33191,62 @@
           }
         },
         "summary": "Get Vault Entity Detail"
+      }
+    },
+    "/api/v1/projects/{project_id}/vault/explain-scope": {
+      "post": {
+        "operationId": "explain_vault_scope_api_v1_projects__project_id__vault_explain_scope_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/ExplainScopeReq"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExplainScopeResp"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Explain Vault Scope"
       }
     },
     "/api/v1/projects/{project_id}/vault/horizon/ratify": {

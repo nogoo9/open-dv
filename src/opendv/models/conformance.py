@@ -18,7 +18,7 @@ from opendv.models.errors import (
 )
 from opendv.models.evolution_lock import LockedHubGrainSpec
 from opendv.models.grounding_ext import GlossaryTermSpec
-from opendv.models.pii_tokenizer import REDACTED_LEAK_RE, detect_pii_in_value
+from opendv.models.pii_tokenizer import PII_TOKEN_RE, REDACTED_LEAK_RE, detect_pii_in_value
 
 MountEmissionMode = Literal["EXTERNAL_READ_ONLY", "HUB_FEEDER"]
 ConformanceViolationReason = Literal[
@@ -52,25 +52,34 @@ class WitnessVectorSpec(StrictModel):
 
     @model_validator(mode="after")
     def _validate_pii_and_placeholders(self) -> WitnessVectorSpec:
-        """Fail closed if any witness vector field contains PII or redaction placeholders."""
+        """Fail closed if any witness vector field contains PII, tokens, or placeholders."""
         for col_name, value in self.inputs.items():
             if REDACTED_LEAK_RE.search(col_name) or REDACTED_LEAK_RE.search(value):
                 _fail_witness_violation(
                     f"WitnessVectorSpec input '{col_name}' contains a redaction placeholder."
                 )
-            if detect_pii_in_value(value, col_name=col_name):
+            if PII_TOKEN_RE.search(value):
+                _fail_witness_violation(
+                    f"WitnessVectorSpec input '{col_name}' contains a PII token placeholder."
+                )
+            # Omit col_name so digest-named keys (hk_*, *_sha256, *_digest) cannot bypass
+            # RE_HEX_64 / HIGH_ENTROPY_SECRET checks in Git-versioned witness vectors.
+            if detect_pii_in_value(value):
                 _fail_witness_violation(
                     f"WitnessVectorSpec input '{col_name}' triggered PII/secret detection."
                 )
         if self.bkcc_literal is not None and (
             REDACTED_LEAK_RE.search(self.bkcc_literal)
+            or PII_TOKEN_RE.search(self.bkcc_literal)
             or detect_pii_in_value(self.bkcc_literal)
         ):
             _fail_witness_violation(
                 "WitnessVectorSpec bkcc_literal contains PII or a redaction placeholder."
             )
-        if REDACTED_LEAK_RE.search(self.expected_hk_hex) or detect_pii_in_value(
-            self.expected_hk_hex, col_name="hk_expected"
+        if (
+            REDACTED_LEAK_RE.search(self.expected_hk_hex)
+            or PII_TOKEN_RE.search(self.expected_hk_hex)
+            or detect_pii_in_value(self.expected_hk_hex, col_name="hk_expected")
         ):
             _fail_witness_violation(
                 "WitnessVectorSpec expected_hk_hex contains PII or a redaction placeholder."

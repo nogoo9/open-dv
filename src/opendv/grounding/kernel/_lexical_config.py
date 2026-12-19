@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from decimal import Decimal
 from pathlib import Path
 
 from pydantic import Field
@@ -30,6 +31,7 @@ class LexicalMatcherConfig(StrictModel):
     weights: LexicalWeightsConfig
     hit_gate_cap: str
     grounding_threshold: str
+    conformance_hold_threshold: str = "0.8500"
 
 
 def _find_default_bm25_config_path() -> Path | None:
@@ -73,12 +75,19 @@ def load_lexical_matcher_config(config_path: Path | str | None = None) -> Lexica
         weights=LexicalWeightsConfig(w_name="2.5", w_syn="2.0", w_def="1.0"),
         hit_gate_cap="0.6400",
         grounding_threshold="0.6500",
+        conformance_hold_threshold="0.8500",
     )
+
+
+def load_conformance_hold_threshold(config_path: Path | str | None = None) -> Decimal:
+    """Return pinned Enterprise Hub conformance Steward Hold cutoff from bm25_fibo_v1.json."""
+    return Decimal(load_lexical_matcher_config(config_path).conformance_hold_threshold)
 
 
 __all__ = [
     "LexicalMatcherConfig",
     "LexicalWeightsConfig",
     "_find_default_bm25_config_path",
+    "load_conformance_hold_threshold",
     "load_lexical_matcher_config",
 ]

@@ -10,18 +10,22 @@ from typing import Any, Literal
 
 from opendv.agents.ports import AgentHarnessPort, RunEventSink
 from opendv.agents.sdk_runner import SdkHarnessRunner, load_optional_sdk_module
-from opendv.grounding.kernel.calibration import CandidateChannelInputs, select_and_calibrate
+from opendv.grounding.kernel.calibration import select_and_calibrate
 from opendv.grounding.spi import KnowledgeSource
-from opendv.grounding.structured import steward_context as sc
-from opendv.grounding.structured.engine import ColumnGroundingEngine, ColumnSymbolicDraft
+from opendv.grounding.structured.engine import ColumnGroundingEngine
 from opendv.models import grounding as gm
+from opendv.models.conformance import (
+    EnterpriseConformancePack,
+    LogicalPortContractSpec,
+    MountedEntityContractSpec,
+)
+from opendv.models.diagnostics import ClarificationQuestion
 from opendv.models.errors import ErrorCode, OpenDVError
 from opendv.models.grounding_packets import MultiTableRerankBatch
 from opendv.models.grounding_spi import (
     CalibrationParams,
     RecallHit,
     RerankColumnPacket,
-    TableReasoningContext,
     TableRerankAssignment,
     TableRerankResult,
 )
@@ -31,6 +35,14 @@ from opendv.models.policy import STEP4_DEFAULT_BUDGET, HarnessBudget
 from opendv.service.workflows._discovery_progress import (
     Step4RunMetrics,
     emit_discovery_progress,
+)
+from opendv.service.workflows._grounding_conformance import (
+    finalize_with_conformance,
+    reconcile_conformance_grounding,
+    wrap_conformance_knowledge_source,
+)
+from opendv.service.workflows._grounding_conformance import (
+    prepare_rescue_packet as _prepare_rescue_packet,
 )
 from opendv.service.workflows._grounding_orchestrator_helpers import (
     ProjectionState,
@@ -60,52 +72,6 @@ def _is_budget_exhaustion_error(exc: OpenDVError) -> bool:
         return True
     msg = str(exc).lower()
     return "budget exhausted" in msg or "max_tokens" in msg
-
-
-def _prepare_rescue_packet(
-    col_draft: ColumnSymbolicDraft,
-    tbl: gm.TableEvidence,
-    new_hits: Sequence[RecallHit],
-    *,
-    source: KnowledgeSource,
-    engine: ColumnGroundingEngine,
-    query_text: str,
-    anchors: list[gm.TableAnchorCandidate],
-    paired_columns: list[gm.ColumnPair],
-    steward_notes: list[str],
-    request: gm.GroundingRequest,
-    calibration: CalibrationParams,
-) -> RerankColumnPacket:
-    td_top = anchors[0].entry_id if anchors else None
-    tctx = TableReasoningContext(
-        table_name=tbl.table_name, table_id=tbl.table_id, anchor_hypotheses=anchors,
-        sibling_summaries=[f"{c.column_name}:{c.data_type}" for c in tbl.columns[:50]],
-        paired_columns=paired_columns, steward_notes=steward_notes,
-    )
-    hit_list = sorted(new_hits, key=lambda h: (-h.raw_score, h.entry_id))[:15]
-    evl = source.evaluate_structured_candidates(
-        col_draft.column, col_draft.profile, hit_list, table_context=tctx,
-    )
-    anc_set = set(source.get_ancestors(td_top, max_depth=8)) if td_top else set()
-    new_cands: list[CandidateChannelInputs] = sc.build_candidate_channel_inputs(
-        source, col_draft.column, col_draft.profile, hit_list,
-        {h.entry_id: float(h.raw_score) for h in hit_list}, {}, {r.entry_id: r for r in evl},
-        query_text, engine._aligns, anc_on=bool(anchors) and request.policy.enable_table_context,
-        top_uri=td_top, top_ancs=anc_set, top_played=engine._played(td_top),
-        has_chk=col_draft.base_ctx.has_checksum_pattern,
-        has_nochk=col_draft.base_ctx.has_checksumless_pattern,
-        is_bool=col_draft.is_boolean_datatype,
-    )
-    by_id: dict[str, CandidateChannelInputs] = {c.entry_id: c for c in col_draft.candidates}
-    for cand in new_cands:
-        by_id.setdefault(cand.entry_id, cand)
-    col_draft.candidates = list(by_id.values())
-    col_draft.symbolic_outcome = select_and_calibrate(
-        col_draft.base_ctx, col_draft.candidates, calibration, request.policy,
-    )
-    pkt = engine._assign_packet(col_draft)
-    col_draft.rerank_packet = pkt
-    return pkt
 
 
 def _packet_signature_id(
@@ -245,11 +211,28 @@ async def ground_columns_orchestrated(
     event_sink: RunEventSink | None = None,
     run_id: str | None = None,
     metrics: Step4RunMetrics | None = None,
+    conformance_pack: EnterpriseConformancePack | None = None,
+    mounted_contracts: Sequence[MountedEntityContractSpec] = (),
+    logical_ports: Sequence[LogicalPortContractSpec] = (),
+    hold_questions_out: list[ClarificationQuestion] | None = None,
 ) -> gm.GroundingResponse:
     """Run synchronous Stage 0-2 grounding followed by batched rerank & 1-retry rescue."""
-    engine = ColumnGroundingEngine(source, calibration=calibration)
+    eff_source = wrap_conformance_knowledge_source(
+        source,
+        conformance_pack=conformance_pack,
+        mounted_contracts=mounted_contracts,
+        logical_ports=logical_ports,
+    )
+    def _reconcile(resp: gm.GroundingResponse) -> gm.GroundingResponse:
+        return finalize_with_conformance(
+            request, resp, source=eff_source, conformance_pack=conformance_pack,
+            mounted_contracts=mounted_contracts, logical_ports=logical_ports,
+            hold_questions_out=hold_questions_out,
+        )
+
+    engine = ColumnGroundingEngine(eff_source, calibration=calibration)
     if request.policy.mode == "deterministic_only":
-        return engine.ground(request)
+        return _reconcile(engine.ground(request))
     if rerank_fn is None and harness is None:
         raise OpenDVError(
             "Agentic grounding requires a configured AgentHarnessPort or RerankFn.",
@@ -277,7 +260,7 @@ async def ground_columns_orchestrated(
         tokens_used=metrics.tokens_used if metrics else 0,
     )
     if all(not pkts for pkts in draft.rerank_packets.values()):
-        return engine.finalize(request, draft, rerank_results={})
+        return _reconcile(engine.finalize(request, draft, rerank_results={}))
 
     sem, turns_used, tokens_used, turn_lock = (
         asyncio.Semaphore(_MAX_CONCURRENT_RERANKS),
@@ -481,7 +464,7 @@ async def ground_columns_orchestrated(
             existing_ids = {c.entry_id for c in col_draft.candidates}
             new_hits: dict[str, RecallHit] = {}
             for term in terms:
-                for hit in source.recall_by_text(term, top_k=15):
+                for hit in eff_source.recall_by_text(term, top_k=15):
                     prev_h = new_hits.get(hit.entry_id)
                     if hit.entry_id not in existing_ids and (
                         prev_h is None or hit.raw_score > prev_h.raw_score
@@ -490,7 +473,7 @@ async def ground_columns_orchestrated(
             if new_hits:
                 rescue_pkts.append(_prepare_rescue_packet(
                     col_draft, tbl, list(new_hits.values()),
-                    source=source, engine=engine, query_text=" ".join(terms),
+                    source=eff_source, engine=engine, query_text=" ".join(terms),
                     anchors=td.anchors, paired_columns=td.paired_columns,
                     steward_notes=td.steward_notes, request=request,
                     calibration=engine._calibration,
@@ -511,7 +494,7 @@ async def ground_columns_orchestrated(
         tkey: TableRerankResult(assignments=list(amap.values()))
         for tkey, amap in assignments_by_table.items()
     }
-    return engine.finalize(request, draft, rerank_results=final_rerank)
+    return _reconcile(engine.finalize(request, draft, rerank_results=final_rerank))
 
 
 __all__ = [
@@ -519,5 +502,7 @@ __all__ = [
     "emit_junction_relationships",
     "ground_columns_orchestrated",
     "pack_multi_table_rerank_batches",
+    "reconcile_conformance_grounding",
     "unpack_batch_result_into_assignments",
+    "wrap_conformance_knowledge_source",
 ]

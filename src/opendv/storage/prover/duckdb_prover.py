@@ -20,11 +20,11 @@ from opendv.models.competency import (
     CqExecutionProofResult,
     MetamorphicSuiteReport,
 )
+from opendv.models.conformance import MountedEntityContractSpec
 from opendv.models.diagnostics import CqProofStatus, IRProverReport
 from opendv.models.errors import ErrorCode, OpenDVError
 from opendv.models.modeling_preferences import ProvingRowStorePort
 from opendv.models.ontology import GraphAOntology, OntologyRelationship
-from opendv.models.pii_tokenizer import RE_CC_PAN, RE_EMAIL, RE_IBAN, RE_PHONE, RE_SSN
 from opendv.models.policy import CegarPolicy
 from opendv.models.sources import SourceProfile
 from opendv.models.vault_ir import PredicateBranch, PredicateLeaf, PredicateNode
@@ -43,26 +43,16 @@ from opendv.storage.prover._metamorphic_probes import (
     run_vault_batch,
 )
 from opendv.storage.prover._micro_batch import execute_micro_batched_proof
+from opendv.storage.prover._witness_prover import (
+    prove_mounted_witness_vectors,
+    scrub_prover_exception,
+)
 from opendv.storage.sql_ast_verifier import SqlAstVerifier
 from opendv.storage.sql_compiler._ddl_common import planned_exclusion_sets
 from opendv.storage.sql_compiler.compiler import SqlGlotVaultCompiler
 from opendv.verifier.ports import IRRuntimeProver
 
 _SENT = frozenset({"0" * 64, "f" * 64, "F" * 64, "SYSTEM_SEED", "UNKNOWN"})
-_SQ_RE = re.compile(r"'(?:[^'\\]|\\.|'')*'")
-_DQ_RE = re.compile(r'"(?:[^"\\]|\\.|"")*"')
-_NUM_RE = re.compile(r"\b\d{6,}\b")
-
-
-def scrub_prover_exception(msg: str) -> str:
-    """Redact quoted literals, PII patterns, and long digit runs before 500-char truncation."""
-    for rx, rep in (
-        (_SQ_RE, "'<REDACTED>'"), (_DQ_RE, '"<REDACTED>"'), (RE_EMAIL, "<REDACTED>"),
-        (RE_SSN, "<REDACTED>"), (RE_PHONE, "<REDACTED>"), (RE_IBAN, "<REDACTED>"),
-        (RE_CC_PAN, "<REDACTED>"), (_NUM_RE, "<REDACTED>"),
-    ):
-        msg = rx.sub(rep, msg)
-    return msg[:500]
 
 
 def eval_cq_sql(
@@ -311,6 +301,20 @@ class DuckDbProverAdapter(IRRuntimeProver):
             disjoint_append_rows_by_table=disjoint_append_rows_by_table, k_replays=k_replays,
         )
 
+    def prove_witness_vectors(
+        self,
+        certified_ir: CertifiedVaultIR,
+        *,
+        mounted_contracts: Sequence[MountedEntityContractSpec] = (),
+    ) -> tuple[dict[str, bool], list[dict[str, str | int | float | None]]]:
+        """Prove mounted_contracts WitnessVectorSpecs offline in :memory: DuckDB."""
+        return prove_mounted_witness_vectors(
+            certified_ir, mounted_contracts=mounted_contracts,
+            memory_limit=self.memory_limit, threads=self.threads,
+            timed_conn=self._timed_conn, timeout_seconds=self.timeout_seconds,
+            scrub_fn=scrub_prover_exception,
+        )
+
     def prove(
         self, certified_ir: CertifiedVaultIR, profiles: Sequence[SourceProfile], *,
         policy: CegarPolicy = "balanced",
@@ -327,9 +331,14 @@ class DuckDbProverAdapter(IRRuntimeProver):
         prior_cq_statuses: Mapping[str, CqProofStatus] | None = None,
         carried_forward_cq_ids: Collection[str] = (),
         run_metamorphic: bool = False,
+        mounted_contracts: Sequence[MountedEntityContractSpec] = (),
     ) -> IRProverReport:
         """Execute micro-batched (<=200-table) AST, schema_proof, real_data_proof, & CQ checks."""
-        return execute_micro_batched_proof(
+        # Fail closed on WitnessVectorSpec PII/placeholder violations before micro-batch DuckDB.
+        w_dyn, w_ce = self.prove_witness_vectors(
+            certified_ir, mounted_contracts=mounted_contracts
+        )
+        report = execute_micro_batched_proof(
             certified_ir, profiles,
             compiler=self._compiler, ast_verifier=self._ast_verifier,
             timed_conn=self._timed_conn, timeout_seconds=self.timeout_seconds,
@@ -345,6 +354,13 @@ class DuckDbProverAdapter(IRRuntimeProver):
             carried_forward_cq_ids=carried_forward_cq_ids,
             run_metamorphic=run_metamorphic,
         )
+        if not w_dyn and not w_ce:
+            return report
+        merged_dyn = dict(report.dyn_results)
+        for rid, ok in w_dyn.items():
+            merged_dyn[rid] = merged_dyn.get(rid, True) and ok
+        merged_ce = [*w_ce, *report.counterexamples][:25]
+        return report.model_copy(update={"dyn_results": merged_dyn, "counterexamples": merged_ce})
 
 
 __all__ = ["DuckDbProverAdapter", "scrub_prover_exception"]

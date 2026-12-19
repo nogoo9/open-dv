@@ -1,11 +1,17 @@
 import { useState } from "react";
-import type { DbtSqlDialect, VaultEntityDetailResp } from "../api/openapi";
+import type {
+	DbtSqlDialect,
+	MountedContractSummaryResp,
+	VaultEntityDetailResp,
+} from "../api/openapi";
 import { DIALECTS } from "../pages/step7Helpers";
+import { MountedContractBadge } from "./MountedContractBadge";
 
 type DetailTab = "overview" | "columns" | "sql" | "ir";
 
 export interface VaultEntityDetailPanelProps {
 	detail: VaultEntityDetailResp | null;
+	mountedContract?: MountedContractSummaryResp | null;
 	dialect: DbtSqlDialect;
 	onDialectChange: (dialect: DbtSqlDialect) => void;
 	onSelectEntity: (entityName: string) => void;
@@ -16,6 +22,7 @@ export interface VaultEntityDetailPanelProps {
 /** Right-hand entity inspector panel for Stage 3 Data Vault entities. */
 export function VaultEntityDetailPanel({
 	detail,
+	mountedContract = null,
 	dialect,
 	onDialectChange,
 	onSelectEntity,
@@ -34,6 +41,25 @@ export function VaultEntityDetailPanel({
 							<div className="mono text-xs text-muted">
 								{detail.summary.zone} · {detail.summary.dv_role}
 							</div>
+							{(() => {
+								const upId =
+									detail.summary.upstream_project_id ??
+									mountedContract?.upstream_project_id;
+								const upWave =
+									detail.summary.upstream_wave_number ??
+									mountedContract?.upstream_wave_number;
+								const mRole =
+									detail.summary.mount_role ?? mountedContract?.mount_role;
+								return upId && upWave != null ? (
+									<div style={{ marginTop: 4 }}>
+										<MountedContractBadge
+											upstreamProjectId={upId}
+											upstreamWaveNumber={upWave}
+											mountRole={mRole}
+										/>
+									</div>
+								) : null;
+							})()}
 						</div>
 						<div className="row" style={{ gap: 6 }}>
 							{onFocusInGraph && (

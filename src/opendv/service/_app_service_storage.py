@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Unpack
 
 from opendv.models.events import ExternalMcpReceipt
 from opendv.models.project import DbtSqlDialect, TargetManifest
@@ -17,6 +17,7 @@ from opendv.models.wire_dtos_vault import (
     TargetBundleResp,
 )
 from opendv.service.workflows._run_adapters import list_external_mcp_receipts
+from opendv.service.workflows._storage_compile import EstateTestKwargs, StorageRunKwargs
 
 if TYPE_CHECKING:
     from opendv.project import ProjectService
@@ -50,10 +51,9 @@ class _AppServiceStorageMixin:
         self,
         project_id: str,
         req: StorageCompileReq,
-        *,
-        wave_id: str | None = None,
+        **kwargs: Unpack[StorageRunKwargs],
     ) -> TargetBundleResp | list[TargetBundleResp]:
-        return self.storage.compile_target(project_id, req, wave_id=wave_id)
+        return self.storage.compile_target(project_id, req, **kwargs)
 
     def compile_all_targets(
         self,
@@ -61,13 +61,13 @@ class _AppServiceStorageMixin:
         *,
         dbt_sql_dialect: DbtSqlDialect = "duckdb",
         verify_runtime: bool = False,
-        wave_id: str | None = None,
+        **kwargs: Unpack[StorageRunKwargs],
     ) -> list[TargetBundleResp]:
         return self.storage.compile_all_targets(
             project_id,
             dbt_sql_dialect=dbt_sql_dialect,
             verify_runtime=verify_runtime,
-            wave_id=wave_id,
+            **kwargs,
         )
 
     def migrate_target(
@@ -75,19 +75,25 @@ class _AppServiceStorageMixin:
         project_id: str,
         req: StorageTargetReq,
         *,
-        wave_id: str | None = None,
         seal: bool = False,
+        **kwargs: Unpack[StorageRunKwargs],
     ) -> MigrationApplyResp:
-        return self.storage.migrate_target(project_id, req, wave_id=wave_id, seal=seal)
+        return self.storage.migrate_target(project_id, req, seal=seal, **kwargs)
 
     def regenerate_target(
         self,
         project_id: str,
         req: StorageTargetReq,
-        *,
-        wave_id: str | None = None,
+        **kwargs: Unpack[StorageRunKwargs],
     ) -> MigrationApplyResp:
-        return self.storage.regenerate_target(project_id, req, wave_id=wave_id)
+        return self.storage.regenerate_target(project_id, req, **kwargs)
+
+    def run_estate_tests(
+        self,
+        project_id: str,
+        **kwargs: Unpack[EstateTestKwargs],
+    ) -> dict[str, Any]:
+        return self.storage.run_estate_tests(project_id, **kwargs)
 
     def query_target(self, project_id: str, req: SqlQueryReq) -> SqlQueryResult:
         return self.storage.query_target(project_id, req)

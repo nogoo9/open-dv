@@ -17,8 +17,6 @@ import yaml
 from opendv.models.errors import ErrorCode, OpenDVError
 from opendv.models.project import WINDOWS_RESERVED_NAMES
 
-_EMPTY_Z0_SCHEMA_YAML = "version: 2\nsources:\n- name: bronze\n  tables: []\n"
-_HEADER_Z0_SCHEMA_YAML = "version: 2\nsources:\n- name: bronze\n  tables:\n"
 _EMPTY_MODEL_SCHEMA_YAML = "version: 2\nmodels: []\n"
 _HEADER_MODEL_SCHEMA_YAML = "version: 2\nmodels:\n"
 
@@ -205,13 +203,26 @@ class DbtOutputSink:
         relpath: str,
         *,
         is_z0_sources: bool = False,
+        source_name: str = "bronze",
+        source_schema: str | None = None,
     ) -> StreamingSchemaYamlWriter:
         """Create an incremental schema.yml writer registered for cleanup on failure."""
+        src_hdr = f"version: 2\nsources:\n- name: {source_name}\n"
+        if source_schema is not None:
+            parts = source_schema.split(".")
+            meta = (
+                {"database": parts[0], "schema": parts[1]}
+                if len(parts) == 2
+                else {"schema": source_schema}
+            )
+            src_hdr += "".join(
+                "  " + ln for ln in yaml.safe_dump(meta, sort_keys=False).splitlines(keepends=True)
+            )
         writer = StreamingSchemaYamlWriter(
             self,
             relpath,
-            empty_content=_EMPTY_Z0_SCHEMA_YAML if is_z0_sources else _EMPTY_MODEL_SCHEMA_YAML,
-            nonempty_header=_HEADER_Z0_SCHEMA_YAML if is_z0_sources else _HEADER_MODEL_SCHEMA_YAML,
+            empty_content=f"{src_hdr}  tables: []\n" if is_z0_sources else _EMPTY_MODEL_SCHEMA_YAML,
+            nonempty_header=f"{src_hdr}  tables:\n" if is_z0_sources else _HEADER_MODEL_SCHEMA_YAML,
             line_prefix="  " if is_z0_sources else "",
         )
         self._stack.callback(writer.close)

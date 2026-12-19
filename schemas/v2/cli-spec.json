@@ -2698,6 +2698,267 @@
       ]
     },
     {
+      "help": "Mount a PublishedDomainContract JSON or .opendv.zip into project.sqlite.",
+      "http_method": "POST",
+      "http_route": "/api/v1/projects/{project_id}/mounts/add",
+      "options": [
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--project",
+          "help": "Project identifier.",
+          "name": "project",
+          "required": true,
+          "short": null,
+          "type": "string"
+        },
+        {
+          "choices": [
+            "EXTERNAL_READ_ONLY",
+            "HUB_FEEDER"
+          ],
+          "default": "EXTERNAL_READ_ONLY",
+          "flag": "--role",
+          "help": "EXTERNAL_READ_ONLY or HUB_FEEDER.",
+          "name": "role",
+          "required": false,
+          "short": null,
+          "type": "choice"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--contract-file",
+          "help": "Path to a PublishedDomainContract JSON file.",
+          "name": "contract_file",
+          "required": false,
+          "short": null,
+          "type": "path"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--from-bundle",
+          "help": "Path to an exported .opendv.zip bundle.",
+          "name": "from_bundle",
+          "required": false,
+          "short": null,
+          "type": "path"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--entity",
+          "help": "Optional mounted entity name filter.",
+          "name": "entity",
+          "required": false,
+          "short": null,
+          "type": "string"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--wave",
+          "help": "Target wave identifier.",
+          "name": "wave",
+          "required": false,
+          "short": null,
+          "type": "string"
+        }
+      ],
+      "path": [
+        "project",
+        "mount",
+        "add"
+      ]
+    },
+    {
+      "help": "Diff mounted contracts against a contract file, bundle, registry, or snapshot.",
+      "http_method": "GET",
+      "http_route": "/api/v1/projects/{project_id}/mounts/diff",
+      "options": [
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--project",
+          "help": "Project identifier.",
+          "name": "project",
+          "required": true,
+          "short": null,
+          "type": "string"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--entity",
+          "help": "Optional mounted entity name filter.",
+          "name": "entity",
+          "required": false,
+          "short": null,
+          "type": "string"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--contract-file",
+          "help": "Path to a PublishedDomainContract JSON file.",
+          "name": "contract_file",
+          "required": false,
+          "short": null,
+          "type": "path"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--from-bundle",
+          "help": "Path to an exported .opendv.zip bundle.",
+          "name": "from_bundle",
+          "required": false,
+          "short": null,
+          "type": "path"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--registry-path",
+          "help": "Optional conformance registry directory.",
+          "name": "registry_path",
+          "required": false,
+          "short": null,
+          "type": "path"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--wave",
+          "help": "Target wave identifier.",
+          "name": "wave",
+          "required": false,
+          "short": null,
+          "type": "string"
+        }
+      ],
+      "path": [
+        "project",
+        "mount",
+        "diff"
+      ]
+    },
+    {
+      "help": "List mounted upstream contracts enriched with UPSTREAM_WAVE_AVAILABLE advisories.",
+      "http_method": "GET",
+      "http_route": "/api/v1/projects/{project_id}/mounts",
+      "options": [
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--project",
+          "help": "Project identifier.",
+          "name": "project",
+          "required": true,
+          "short": null,
+          "type": "string"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--wave",
+          "help": "Target wave identifier.",
+          "name": "wave",
+          "required": false,
+          "short": null,
+          "type": "string"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--registry-path",
+          "help": "Optional conformance registry directory.",
+          "name": "registry_path",
+          "required": false,
+          "short": null,
+          "type": "path"
+        }
+      ],
+      "path": [
+        "project",
+        "mount",
+        "list"
+      ]
+    },
+    {
+      "help": "Upgrade pinned mounted contracts while enforcing epoch monotonicity.",
+      "http_method": "POST",
+      "http_route": "/api/v1/projects/{project_id}/mounts/upgrade",
+      "options": [
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--project",
+          "help": "Project identifier.",
+          "name": "project",
+          "required": true,
+          "short": null,
+          "type": "string"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--entity",
+          "help": "Optional mounted entity name filter.",
+          "name": "entity",
+          "required": false,
+          "short": null,
+          "type": "string"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--contract-file",
+          "help": "Path to a PublishedDomainContract JSON file.",
+          "name": "contract_file",
+          "required": false,
+          "short": null,
+          "type": "path"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--from-bundle",
+          "help": "Path to an exported .opendv.zip bundle.",
+          "name": "from_bundle",
+          "required": false,
+          "short": null,
+          "type": "path"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--registry-path",
+          "help": "Optional conformance registry directory.",
+          "name": "registry_path",
+          "required": false,
+          "short": null,
+          "type": "path"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--wave",
+          "help": "Target wave identifier.",
+          "name": "wave",
+          "required": false,
+          "short": null,
+          "type": "string"
+        }
+      ],
+      "path": [
+        "project",
+        "mount",
+        "upgrade"
+      ]
+    },
+    {
       "help": "Atomically patch per-project execution, modeling, hints, proving, or glossary settings.",
       "http_method": "PATCH",
       "http_route": "/api/v1/projects/{project_id}/settings",
@@ -3117,6 +3378,254 @@
         "project",
         "wave",
         "show"
+      ]
+    },
+    {
+      "help": "Diff two conformance contract versions for breaking vs additive changes.",
+      "http_method": "POST",
+      "http_route": "/api/v1/conformance/registry/diff",
+      "options": [
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--old",
+          "help": "Old contract JSON string or file path.",
+          "name": "old_contract",
+          "required": true,
+          "short": null,
+          "type": "string"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--new",
+          "help": "New contract JSON string or file path.",
+          "name": "new_contract",
+          "required": true,
+          "short": null,
+          "type": "string"
+        }
+      ],
+      "path": [
+        "registry",
+        "diff"
+      ]
+    },
+    {
+      "help": "Initialize a conflict-free one-file-per-contract conformance registry directory.",
+      "http_method": "POST",
+      "http_route": "/api/v1/conformance/registry/init",
+      "options": [
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--registry-path",
+          "help": "Local Git conformance registry directory.",
+          "name": "registry_path",
+          "required": true,
+          "short": null,
+          "type": "path"
+        }
+      ],
+      "path": [
+        "registry",
+        "init"
+      ]
+    },
+    {
+      "help": "List all Hub, crosswalk, and domain contracts in a conformance registry.",
+      "http_method": "GET",
+      "http_route": "/api/v1/conformance/registry/list",
+      "options": [
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--registry-path",
+          "help": "Local Git conformance registry directory.",
+          "name": "registry_path",
+          "required": true,
+          "short": null,
+          "type": "path"
+        }
+      ],
+      "path": [
+        "registry",
+        "list"
+      ]
+    },
+    {
+      "help": "Write local contract proposals from project IR without auto-pushing Git.",
+      "http_method": "POST",
+      "http_route": "/api/v1/conformance/registry/propose",
+      "options": [
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--registry-path",
+          "help": "Local Git conformance registry directory.",
+          "name": "registry_path",
+          "required": true,
+          "short": null,
+          "type": "path"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--project",
+          "help": "Project identifier.",
+          "name": "project",
+          "required": true,
+          "short": null,
+          "type": "string"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--hub",
+          "help": "Optional Enterprise Hub name filter.",
+          "name": "hub",
+          "required": false,
+          "short": null,
+          "type": "string"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--crosswalk",
+          "help": "Optional SAME_AS crosswalk link name.",
+          "name": "crosswalk",
+          "required": false,
+          "short": null,
+          "type": "string"
+        },
+        {
+          "choices": null,
+          "default": "vault_core",
+          "flag": "--target-schema-hint",
+          "help": "Default core target schema hint.",
+          "name": "target_schema_hint",
+          "required": false,
+          "short": null,
+          "type": "string"
+        }
+      ],
+      "path": [
+        "registry",
+        "propose"
+      ]
+    },
+    {
+      "help": "Validate and atomically publish one canonical JCS contract file into a registry.",
+      "http_method": "POST",
+      "http_route": "/api/v1/conformance/registry/publish",
+      "options": [
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--registry-path",
+          "help": "Local Git conformance registry directory.",
+          "name": "registry_path",
+          "required": true,
+          "short": null,
+          "type": "path"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--contract-file",
+          "help": "Contract JSON string or file path.",
+          "name": "contract_file",
+          "required": true,
+          "short": null,
+          "type": "string"
+        }
+      ],
+      "path": [
+        "registry",
+        "publish"
+      ]
+    },
+    {
+      "help": "Pin a conformance registry snapshot into project.sqlite.",
+      "http_method": "POST",
+      "http_route": "/api/v1/projects/{project_id}/conformance/snapshot",
+      "options": [
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--registry-path",
+          "help": "Local Git conformance registry directory.",
+          "name": "registry_path",
+          "required": true,
+          "short": null,
+          "type": "path"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--project",
+          "help": "Project identifier.",
+          "name": "project",
+          "required": true,
+          "short": null,
+          "type": "string"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--wave",
+          "help": "Target wave identifier.",
+          "name": "wave",
+          "required": false,
+          "short": null,
+          "type": "string"
+        }
+      ],
+      "path": [
+        "registry",
+        "snapshot"
+      ]
+    },
+    {
+      "help": "Show contract counts, Git HEAD SHA, and Merkle digest for a conformance registry.",
+      "http_method": "GET",
+      "http_route": "/api/v1/conformance/registry/status",
+      "options": [
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--registry-path",
+          "help": "Local Git conformance registry directory.",
+          "name": "registry_path",
+          "required": true,
+          "short": null,
+          "type": "path"
+        }
+      ],
+      "path": [
+        "registry",
+        "status"
+      ]
+    },
+    {
+      "help": "Verify conformance registry JCS files, Hub ownership, and DuckDB witness vectors.",
+      "http_method": "POST",
+      "http_route": "/api/v1/conformance/registry/verify",
+      "options": [
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--registry-path",
+          "help": "Local Git conformance registry directory.",
+          "name": "registry_path",
+          "required": true,
+          "short": null,
+          "type": "path"
+        }
+      ],
+      "path": [
+        "registry",
+        "verify"
       ]
     },
     {
@@ -4789,6 +5298,76 @@
         },
         {
           "choices": null,
+          "default": false,
+          "flag": "--full-rebuild",
+          "help": "Disable incremental dirty-cone reuse.",
+          "name": "full_rebuild",
+          "required": false,
+          "short": null,
+          "type": "boolean"
+        },
+        {
+          "choices": null,
+          "default": false,
+          "flag": "--include-estate-tests",
+          "help": "Emit read-only estate SQL/dbt pack.",
+          "name": "include_estate_tests",
+          "required": false,
+          "short": null,
+          "type": "boolean"
+        },
+        {
+          "choices": null,
+          "default": false,
+          "flag": "--execute-estate-tests",
+          "help": "Opt in to local read-only duckdb_local estate SQL execution.",
+          "name": "execute_estate_tests",
+          "required": false,
+          "short": null,
+          "type": "boolean"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--core-schema-override",
+          "help": "Override core Hub schema.",
+          "name": "core_schema_override",
+          "required": false,
+          "short": null,
+          "type": "string"
+        },
+        {
+          "choices": null,
+          "default": "1970-01-01T00:00:00Z",
+          "flag": "--high-water-mark",
+          "help": "ISO-8601 UTC watermark filter.",
+          "name": "high_water_mark",
+          "required": false,
+          "short": null,
+          "type": "string"
+        },
+        {
+          "choices": null,
+          "default": 8,
+          "flag": "--prefix-len",
+          "help": "Hex prefix bucket length for estate checks (1..64).",
+          "name": "prefix_len",
+          "required": false,
+          "short": null,
+          "type": "integer"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--crosswalk",
+          "help": "EnterpriseCrosswalkContractSpec JSON string or file path (repeatable).",
+          "name": "crosswalk",
+          "required": false,
+          "short": null,
+          "type": "string"
+        },
+        {
+          "choices": null,
           "default": null,
           "flag": "--out",
           "help": "Optional output directory to copy compiled DDL artifacts.",
@@ -4801,6 +5380,87 @@
       "path": [
         "storage",
         "compile"
+      ]
+    },
+    {
+      "help": "Emit (and optionally execute on duckdb_local) Step-7 estate verification SQL checks.",
+      "http_method": "POST",
+      "http_route": "/api/v1/projects/{project_id}/storage/estate-tests",
+      "options": [
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--project",
+          "help": "Project identifier.",
+          "name": "project",
+          "required": true,
+          "short": null,
+          "type": "string"
+        },
+        {
+          "choices": null,
+          "default": "duckdb_local",
+          "flag": "--target",
+          "help": "Target dialect id.",
+          "name": "target",
+          "required": false,
+          "short": null,
+          "type": "string"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--wave",
+          "help": "Target wave identifier.",
+          "name": "wave",
+          "required": false,
+          "short": null,
+          "type": "string"
+        },
+        {
+          "choices": null,
+          "default": "1970-01-01T00:00:00Z",
+          "flag": "--high-water-mark",
+          "help": "ISO-8601 watermark filter.",
+          "name": "high_water_mark",
+          "required": false,
+          "short": null,
+          "type": "string"
+        },
+        {
+          "choices": null,
+          "default": 8,
+          "flag": "--prefix-len",
+          "help": "Hex prefix bucket length.",
+          "name": "prefix_len",
+          "required": false,
+          "short": null,
+          "type": "integer"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--core-schema-override",
+          "help": "Override core Hub schema.",
+          "name": "core_schema_override",
+          "required": false,
+          "short": null,
+          "type": "string"
+        },
+        {
+          "choices": null,
+          "default": false,
+          "flag": "--execute-estate-tests",
+          "help": "Opt in to local read-only duckdb_local estate SQL execution.",
+          "name": "execute_estate_tests",
+          "required": false,
+          "short": null,
+          "type": "boolean"
+        }
+      ],
+      "path": [
+        "storage",
+        "estate-tests"
       ]
     },
     {
@@ -4898,6 +5558,76 @@
           "required": false,
           "short": null,
           "type": "boolean"
+        },
+        {
+          "choices": null,
+          "default": false,
+          "flag": "--full-rebuild",
+          "help": "Disable incremental dirty-cone reuse.",
+          "name": "full_rebuild",
+          "required": false,
+          "short": null,
+          "type": "boolean"
+        },
+        {
+          "choices": null,
+          "default": false,
+          "flag": "--include-estate-tests",
+          "help": "Emit read-only estate SQL/dbt pack.",
+          "name": "include_estate_tests",
+          "required": false,
+          "short": null,
+          "type": "boolean"
+        },
+        {
+          "choices": null,
+          "default": false,
+          "flag": "--execute-estate-tests",
+          "help": "Opt in to local read-only duckdb_local estate SQL execution.",
+          "name": "execute_estate_tests",
+          "required": false,
+          "short": null,
+          "type": "boolean"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--core-schema-override",
+          "help": "Override core Hub schema.",
+          "name": "core_schema_override",
+          "required": false,
+          "short": null,
+          "type": "string"
+        },
+        {
+          "choices": null,
+          "default": "1970-01-01T00:00:00Z",
+          "flag": "--high-water-mark",
+          "help": "ISO-8601 UTC watermark filter.",
+          "name": "high_water_mark",
+          "required": false,
+          "short": null,
+          "type": "string"
+        },
+        {
+          "choices": null,
+          "default": 8,
+          "flag": "--prefix-len",
+          "help": "Hex prefix bucket length for estate checks (1..64).",
+          "name": "prefix_len",
+          "required": false,
+          "short": null,
+          "type": "integer"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--crosswalk",
+          "help": "EnterpriseCrosswalkContractSpec JSON string or file path (repeatable).",
+          "name": "crosswalk",
+          "required": false,
+          "short": null,
+          "type": "string"
         }
       ],
       "path": [
@@ -4980,6 +5710,76 @@
           "required": false,
           "short": null,
           "type": "string"
+        },
+        {
+          "choices": null,
+          "default": false,
+          "flag": "--full-rebuild",
+          "help": "Disable incremental dirty-cone reuse.",
+          "name": "full_rebuild",
+          "required": false,
+          "short": null,
+          "type": "boolean"
+        },
+        {
+          "choices": null,
+          "default": false,
+          "flag": "--include-estate-tests",
+          "help": "Emit read-only estate SQL/dbt pack.",
+          "name": "include_estate_tests",
+          "required": false,
+          "short": null,
+          "type": "boolean"
+        },
+        {
+          "choices": null,
+          "default": false,
+          "flag": "--execute-estate-tests",
+          "help": "Opt in to local read-only duckdb_local estate SQL execution.",
+          "name": "execute_estate_tests",
+          "required": false,
+          "short": null,
+          "type": "boolean"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--core-schema-override",
+          "help": "Override core Hub schema.",
+          "name": "core_schema_override",
+          "required": false,
+          "short": null,
+          "type": "string"
+        },
+        {
+          "choices": null,
+          "default": "1970-01-01T00:00:00Z",
+          "flag": "--high-water-mark",
+          "help": "ISO-8601 UTC watermark filter.",
+          "name": "high_water_mark",
+          "required": false,
+          "short": null,
+          "type": "string"
+        },
+        {
+          "choices": null,
+          "default": 8,
+          "flag": "--prefix-len",
+          "help": "Hex prefix bucket length for estate checks (1..64).",
+          "name": "prefix_len",
+          "required": false,
+          "short": null,
+          "type": "integer"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--crosswalk",
+          "help": "EnterpriseCrosswalkContractSpec JSON string or file path (repeatable).",
+          "name": "crosswalk",
+          "required": false,
+          "short": null,
+          "type": "string"
         }
       ],
       "path": [
@@ -4988,7 +5788,7 @@
       ]
     },
     {
-      "help": "Launch Step 6 Data Vault 2.0 synthesis (policy, wave, seal, no-interrupts).",
+      "help": "Launch Step 6 Data Vault 2.0 synthesis (policy, wave, seal, full-rebuild, explain-scope).",
       "http_method": "POST",
       "http_route": "/api/v1/projects/{project_id}/runs",
       "options": [
@@ -5041,6 +5841,36 @@
           "required": false,
           "short": null,
           "type": "boolean"
+        },
+        {
+          "choices": null,
+          "default": false,
+          "flag": "--full-rebuild",
+          "help": "Disable incremental dirty-cone reuse.",
+          "name": "full_rebuild",
+          "required": false,
+          "short": null,
+          "type": "boolean"
+        },
+        {
+          "choices": null,
+          "default": false,
+          "flag": "--explain-scope",
+          "help": "Dry-run impact scope breakdown without starting a synthesis run.",
+          "name": "explain_scope",
+          "required": false,
+          "short": null,
+          "type": "boolean"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--registry-path",
+          "help": "Optional conformance registry directory for --explain-scope mount diffs.",
+          "name": "registry_path",
+          "required": false,
+          "short": null,
+          "type": "path"
         },
         {
           "choices": null,

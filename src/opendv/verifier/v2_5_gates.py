@@ -94,6 +94,8 @@ def _collect_optional_prover_kwargs(
         kwargs["prior_ir"] = context.prior_certified_ir
     if carried_forward_cq_ids and (has_var_kw or "carried_forward_cq_ids" in params):
         kwargs["carried_forward_cq_ids"] = frozenset(carried_forward_cq_ids)
+    if context.mounted_contracts and (has_var_kw or "mounted_contracts" in params):
+        kwargs["mounted_contracts"] = list(context.mounted_contracts)
     return kwargs
 
 
@@ -181,6 +183,9 @@ def run_v1_to_v6_gates(
         active_modeling_decisions=context.active_modeling_decisions,
         modeling_preferences=context.modeling_preferences,
         evolution_locks=context.evolution_locks,
+        conformance_pack=context.conformance_pack,
+        mounted_contracts=context.mounted_contracts,
+        logical_ports=context.logical_ports,
     )
     v2 = verify_v2_hash_and_bkcc(ir)
     v3 = verify_v3_sentinels_and_temporal(ir)
@@ -192,6 +197,9 @@ def run_v1_to_v6_gates(
         cold_start_requested=context.cold_start_requested,
         policy=context.policy,
         blocking_v6b_rules=effective_blocking_rules,
+        conformance_pack=context.conformance_pack,
+        mounted_contracts=context.mounted_contracts,
+        logical_ports=context.logical_ports,
     )
 
     v1_v6_diags: list[VerifierDiagnostic] = [*v1, *v2, *v3, *v4, *v5]

@@ -8,6 +8,7 @@ from typing import Annotated
 import typer
 
 from opendv.cli._client import CliClient
+from opendv.cli._commands_registry import project_mount_app
 from opendv.cli._commands_settings_helpers import DomainModeOpt
 from opendv.cli._output import read_text_arg
 from opendv.cli.commands_core import ProjectOpt, run_cli_action
@@ -30,6 +31,7 @@ project_lease_app = typer.Typer(
 )
 project_app.add_typer(project_wave_app, name="wave")
 project_app.add_typer(project_lease_app, name="lease")
+project_app.add_typer(project_mount_app, name="mount")
 
 
 @project_app.command("init")

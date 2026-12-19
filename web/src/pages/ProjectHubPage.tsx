@@ -1,6 +1,10 @@
-import { useEffect, useState } from "react";
-import { api } from "../api/client";
-import type { WaveRecord } from "../api/openapi";
+import { useEffect, useRef, useState } from "react";
+import { api, parseProblemDetails } from "../api/client";
+import type { ProblemDetails, WaveRecord } from "../api/openapi";
+import {
+	MountedContractBadge,
+	UpstreamWaveBanner,
+} from "../components/MountedContractBadge";
 import { TermHint } from "../components/TermHint";
 import { useProjectStore } from "../store/projectStore";
 
@@ -10,11 +14,22 @@ export function ProjectHubPage() {
 	const vaultStatus = useProjectStore((s) => s.vaultStatus);
 	const latestFreshness = useProjectStore((s) => s.latestFreshness);
 	const glossaryState = useProjectStore((s) => s.glossaryState);
+	const mountedContracts = useProjectStore((s) => s.mountedContracts);
+	const refreshMountedContracts = useProjectStore(
+		(s) => s.refreshMountedContracts,
+	);
+	const upgradeMountedContractAction = useProjectStore(
+		(s) => s.upgradeMountedContractAction,
+	);
 	const navigate = useProjectStore((s) => s.navigate);
 
 	const [waves, setWaves] = useState<WaveRecord[]>([]);
+	const [mountBusy, setMountBusy] = useState(false);
+	const [mountProblem, setMountProblem] = useState<ProblemDetails | null>(null);
 
 	const pid = proj?.project_id ?? "";
+	const pidRef = useRef(pid);
+	pidRef.current = pid;
 	const isBrandNewEmpty =
 		Boolean(proj) &&
 		sources.length === 0 &&
@@ -33,16 +48,39 @@ export function ProjectHubPage() {
 	}, [pid, isBrandNewEmpty, navigate]);
 
 	useEffect(() => {
+		setWaves([]);
+		setMountProblem(null);
+		setMountBusy(false);
 		if (!pid) return;
 		const ac = new AbortController();
 		void api
 			.listWaves(pid, ac.signal)
 			.then((w) => {
-				if (!ac.signal.aborted) setWaves(w);
+				if (!ac.signal.aborted && pidRef.current === pid) setWaves(w);
 			})
-			.catch(() => undefined);
+			.catch(() => {
+				if (!ac.signal.aborted && pidRef.current === pid) setWaves([]);
+			});
+		void refreshMountedContracts(pid, ac.signal);
 		return () => ac.abort();
-	}, [pid]);
+	}, [pid, refreshMountedContracts]);
+
+	const handleUpgradeMount = async (entityName?: string) => {
+		if (!pid || mountBusy) return;
+		const reqPid = pid;
+		setMountBusy(true);
+		setMountProblem(null);
+		try {
+			await upgradeMountedContractAction(
+				reqPid,
+				entityName ? { entity_name: entityName } : {},
+			);
+		} catch (err) {
+			if (pidRef.current === reqPid) setMountProblem(parseProblemDetails(err));
+		} finally {
+			if (pidRef.current === reqPid) setMountBusy(false);
+		}
+	};
 
 	if (!proj) {
 		return <p className="text-muted">Loading project hub...</p>;
@@ -93,6 +131,44 @@ export function ProjectHubPage() {
 					</button>
 				</div>
 			</section>
+
+			{mountProblem && (
+				<div className="banner banner-danger" role="alert">
+					{mountProblem.detail}
+				</div>
+			)}
+
+			<UpstreamWaveBanner
+				mounts={mountedContracts}
+				busy={mountBusy}
+				onUpgrade={(ent) => void handleUpgradeMount(ent)}
+			/>
+
+			{mountedContracts.length > 0 && (
+				<section className="panel stack-sm" aria-label="Mounted Contracts">
+					<div className="row-between">
+						<h2 className="h2-serif">
+							Mounted Upstream Contracts ({mountedContracts.length})
+						</h2>
+					</div>
+					<div className="row" style={{ flexWrap: "wrap", gap: 8 }}>
+						{mountedContracts.map((mc) => (
+							<div
+								key={`${mc.upstream_project_id}:${mc.entity_name}`}
+								className="row"
+								style={{ gap: 6 }}
+							>
+								<span className="mono text-sm">{mc.entity_name}</span>
+								<MountedContractBadge
+									upstreamProjectId={mc.upstream_project_id}
+									upstreamWaveNumber={mc.upstream_wave_number}
+									mountRole={mc.mount_role}
+								/>
+							</div>
+						))}
+					</div>
+				</section>
+			)}
 
 			<section className="grid-2">
 				<article className="panel stack-sm">

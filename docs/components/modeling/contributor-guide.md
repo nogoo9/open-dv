@@ -48,34 +48,52 @@ Because `src/opendv/modeling/` cannot import `opendv.agents`, `opendv.storage`, 
 | **`ModelingEventSink`** | `modeling/ports.py` | Emits monotonic Step-6 `RunStreamEvent` SSE frames | Managed run JSONL/DB sink or `None` in stateless CLI |
 | **`ModelingControlReader`** | `modeling/ports.py` | Polls `pause`, `hint`, `accept-best`, `raise-budget`, `horizon-review`, `revert` signals | Managed `RunStore` signal reader |
 | **`ModelingCheckpointStore`** | `modeling/ports.py` | Saves `RunCheckpointRecord` (`S6-02`/`S6-05`/`S6-06`) & `AttemptSnapshotSpec` | Managed `RunStore` checkpoint repository |
+| **`ShardSynthesisCachePort`** | `modeling/ports.py` | Caches/resumes completed Stage-3A shard outputs by `(run_id, cluster_id, input_sha256)` | `SqliteRuntimeStore` (`shard_synthesis_cache`) |
+| **`ProvingRowStorePort`** | `models/modeling_preferences.py` | Streams proving row samples lazily per DuckDB micro-batch (`<= 1 GiB` RAM) | `.runtime/projects/<id>/proving_samples/` adapter (`_vault_proving.py`) |
 | **`ModelingScoutDispatcher`** | `modeling/ports.py` | Optional read-only scout interface on turn ports | Not used in Step-6 zero-tool prompts (`role_kind="none"`) |
-| **`IRRuntimeProver`** | `verifier/ports.py` | Executes Gate `V6` DuckDB `schema_proof` & `real_data_proof` | `DuckDbProverAdapter` (`storage/prover/duckdb_prover.py`) |
+| **`IRRuntimeProver`** | `verifier/ports.py` | Executes Gate `V6` micro-batched DuckDB `schema_proof` & `real_data_proof` | `DuckDbProverAdapter` (`storage/prover/duckdb_prover.py`) |
 
 ---
 
 ## 2. Module-by-Module Map
 
-### Inside `src/opendv/modeling/`
+### Inside `src/opendv/modeling/` (`33` Modules)
 
 Every `.py` module below is kept strictly under `5,000` `cl100k_base` tokens (`D16`):
 
 | Module | Primary Responsibility | Key Entry Points & Symbols |
 | :--- | :--- | :--- |
 | [`__init__.py`](../../../src/opendv/modeling/__init__.py) | Public Layer-3 facade exports | Re-exports `model_vault`, `verify_draft_vault`, `run_v8_horizon_review`, DTOs, and port contracts |
-| [`models.py`](../../../src/opendv/modeling/models.py) | Component request/result/resume DTOs & state helpers | `VerifyDraftRequest`, `VerifyDraftResult`, `DVModelingRequest`, `DVModelingResult`, `WaveEvolutionInput`, `ModelingResumeInput`, `CandidateState`, `is_better_candidate`, `resolve_next_action`, `attach_wave_delta`, `preserve_v7_waivers` |
-| [`ports.py`](../../../src/opendv/modeling/ports.py) | Decoupled `Protocol` ports, turn DTOs & model routing | `ModelingHarnessPort`, `ModelingPackLoader`, `ModelingTurnRequest`, `ModelingTurnResult`, `MODEL_TIER_DEFAULTS`, `MODEL_ENV_OVERRIDES`, `resolve_model_for_agent`, `enforce_v7_tier_lock` |
+| [`models.py`](../../../src/opendv/modeling/models.py) | Component request/result/resume DTOs & state helpers | `VerifyDraftRequest`, `VerifyDraftResult`, `DVModelingRequest`, `DVModelingResult`, `WaveEvolutionInput`, `ModelingResumeInput`, `CandidateState`, `is_better_candidate`, `resolve_next_action` |
+| [`_model_helpers.py`](../../../src/opendv/modeling/_model_helpers.py) | `D16`-split candidate scoring & waiver preservation helpers | `attach_wave_delta`, `preserve_v7_waivers`, candidate comparison helpers |
+| [`ports.py`](../../../src/opendv/modeling/ports.py) | Decoupled `Protocol` ports, turn DTOs & model routing | `ModelingHarnessPort`, `ModelingPackLoader`, `ShardSynthesisCachePort`, `ModelingTurnRequest`, `ModelingTurnResult`, `MODEL_TIER_DEFAULTS`, `resolve_model_for_agent`, `enforce_v7_tier_lock` |
 | [`token_utils.py`](../../../src/opendv/modeling/token_utils.py) | Token counting & untrusted hint fencing | `DEFAULT_CONTEXT_SOFT_CEILING_TOKENS` (`40_000`), `count_tokens` (`cl100k_base`), `compact_json_dumps`, `format_untrusted_business_context` |
 | [`prompts.py`](../../../src/opendv/modeling/prompts.py) | Prompt builders, guide validation & wide-catalog compaction | `MAX_MODELING_GUIDE_TOKENS` (`2_500`), `MAX_BUSINESS_CONTEXT_HINTS_TOKENS` (`1_500`), `build_ship_vault_prompt`, `build_v7_prompt`, `build_v8_prompt`, `resolve_modeling_guide` |
-| [`_prompt_helpers.py`](../../../src/opendv/modeling/_prompt_helpers.py) | `D16`-split prompt compaction & composite serialization (re-exports `scan_fragility_surface` from `opendv.constraints`) | `CompactColumnTuple`, `build_compact_7tuple_summary`, `scan_fragility_surface`, `_compact_ont` (full composite `table_bindings`), `_select_prioritized_overlaps`, `_compact_overlap_dict` |
+| [`_prompt_helpers.py`](../../../src/opendv/modeling/_prompt_helpers.py) | `D16`-split prompt compaction & composite serialization | `CompactColumnTuple`, `build_compact_7tuple_summary`, `scan_fragility_surface`, `_compact_ont`, `_select_prioritized_overlaps`, `_compact_overlap_dict` |
+| [`_prompt_prefix.py`](../../../src/opendv/modeling/_prompt_prefix.py) | Prefix-cache static Markdown assembly & Hub preallocation ranking | `MAX_PREALLOCATED_HUBS` (`64`), `rank_preallocated_hubs`, `build_ship_vault_static_prefix` |
+| [`_skill_refs.py`](../../../src/opendv/modeling/_skill_refs.py) | Bundled skill/guide text resolution helpers | Pack reference loaders for `ship-vault` & `dv2-modeling-guide.md` |
 | [`verify_mode.py`](../../../src/opendv/modeling/verify_mode.py) | Mode-1 zero-LLM deterministic verification pipeline | `verify_draft_vault`, `validate_source_rows_pii_tokenized`, `_merge_persisted_waivers`, `_build_remediation_hints`, `_suggest_fix` |
 | [`_sharding.py`](../../../src/opendv/modeling/_sharding.py) | Deterministic wide-catalog clustering, parallel sharding & merge | `preallocate_canonical_hubs`, `resolve_cluster_assignments`, `scale_shard_budget`, `preserve_post_merge_draft`, `run_ship_vault_synthesis` |
-| [`_sharding_helpers.py`](../../../src/opendv/modeling/_sharding_helpers.py) | `D16`-split sharding grouping & composite containment pinning | `extract_containment_pins` (pins single & composite `left_col`/`left_cols`/`right_col`/`right_cols`, ignoring `LOW_SUPPRESSED`), `_split_wide_table`, `_fallback_groups` |
+| [`_sharding_exec.py`](../../../src/opendv/modeling/_sharding_exec.py) | Bounded Stage-3A shard execution, `ShardSynthesisCachePort` & retries | `run_turn_retry`, shard checkpoint read/write and fault isolation |
+| [`_sharding_helpers.py`](../../../src/opendv/modeling/_sharding_helpers.py) | `D16`-split sharding grouping & composite containment pinning | `extract_containment_pins` (single & composite overlaps, ignoring `LOW_SUPPRESSED`), `_split_wide_table`, `_fallback_groups` |
+| [`_stage3b_z3.py`](../../../src/opendv/modeling/_stage3b_z3.py) | Conditional Stage-3B Zone-3 synthesis via `K=3` Steiner subgraphs | `MAX_STAGE3B_ENTITIES_PER_TURN` (`40`), `STEINER_HOP_LIMIT` (`3`), `Z2EntitySkeleton`, `Stage3BDraftPatch`, `should_run_stage3b`, `run_stage3b_z3_synthesis` |
+| [`_decision_selection.py`](../../../src/opendv/modeling/_decision_selection.py) | Entity-prioritized `ProjectModelingDecision` ranking | Prioritizes entity/table-scoped decisions ahead of global defaults (`dropped_decision_ids`) |
+| [`_modeling_progress.py`](../../../src/opendv/modeling/_modeling_progress.py) | Unthrottled milestone SSE frames & coalesced shard progress | `ModelingProgressPayload` emission without dropping milestone `STAGE_UPDATE` transitions past `250` |
+| [`_progress_preview.py`](../../../src/opendv/modeling/_progress_preview.py) | Compact runtime draft preview builder | Builds `ir_sha256` / summary preview snapshots |
+| [`_interrupt_policy.py`](../../../src/opendv/modeling/_interrupt_policy.py) | Generalized Stage-3 human-in-the-loop interrupt policy | `S6-05` / `S6-06` interrupt routing & `--no-interrupts` policy |
+| [`_s605_hold.py`](../../../src/opendv/modeling/_s605_hold.py) | `S6-05` clarification hold state & resume helpers | `HOLD_CHECKPOINTED` pause and answer merge |
 | [`critics.py`](../../../src/opendv/modeling/critics.py) | Gate `V7` & Gate `V8` LLM critic orchestration + waiver auditing | `run_v7_semantic_critic`, `run_v8_horizon_critic`, `audit_v6b_justifications`, `evaluate_v7_and_v6b`, `score_v7_step` |
 | [`_mmad_critics.py`](../../../src/opendv/modeling/_mmad_critics.py) | M-MAD rubric floor gating, cross-provider pairing & anonymization | `MMAD_MIN_AXIS_FLOOR`, `MMAD_PRIVACY_AXIS_FLOOR`, `apply_mmad_rubric_gate`, `anonymize_critic_payload`, `merge_cluster_verdicts_core` |
 | [`_waiver_rubric.py`](../../../src/opendv/modeling/_waiver_rubric.py) | Deterministic Gate `V6b` agent waiver firewall | `MIN_AGENT_WAIVER_NON_WS_CHARS` (`30`), `MIN_AGENT_WAIVER_DISTINCT_WORDS` (`4`), `evaluate_agent_waiver_firewall` |
 | [`_critic_partitioner.py`](../../../src/opendv/modeling/_critic_partitioner.py) | `>80`-entity 1-hop Hub-cluster partitioning for Gate `V7` | `CLUSTER_REVIEW_ENTITY_TRIGGER` (`80`), `MAX_CLUSTER_OWNED_ENTITIES` (`75`), `CriticClusterPartition`, `total_core_entities` |
-| [`horizon.py`](../../../src/opendv/modeling/horizon.py) | `S6-06` `V8` Horizon outer loop, `STEER`/`REVERT` & deduplication | `run_v8_outer_loop`, `resolve_s606_resume_action`, `record_horizon_assumptions_from_answers`, `deduplicate_horizon_questions`, `make_post_steer_exhausted_question` |
+| [`_v8_partitioner.py`](../../../src/opendv/modeling/_v8_partitioner.py) | Fragility-filtered `scan_fragility_surface` partitioning for Gate `V8` | Concurrent V8 partitions (`HorizonCriticVerdict.entity_coverage_ratio`) |
+| [`_v8_anchor.py`](../../../src/opendv/modeling/_v8_anchor.py) | Anchored V8 Horizon scoring helpers | Anchored horizon metric stability |
+| [`_v8_helpers.py`](../../../src/opendv/modeling/_v8_helpers.py) | Shared V8 critic prompt & verdict normalization helpers | Horizon verdict parsing & normalization |
+| [`horizon.py`](../../../src/opendv/modeling/horizon.py) | `S6-06` `V8` Horizon outer loop, `STEER`/`REVERT` & deduplication | `run_v8_outer_loop`, `resolve_s606_resume_action`, `record_horizon_assumptions_from_answers`, `deduplicate_horizon_questions` |
+| [`_horizon_helpers.py`](../../../src/opendv/modeling/_horizon_helpers.py) | `D16`-split `S6-06` steer/revert snapshot helpers | Steer baseline capture & restoration |
+| [`patch_simulator.py`](../../../src/opendv/modeling/patch_simulator.py) | Bucket-A `PatchSimulator` impact preview | Deterministic constraint/score patch simulation |
 | [`engine.py`](../../../src/opendv/modeling/engine.py) | Mode-2 CEGAR loop (`S6-01`..`S6-07`) tying all stages together | `model_vault`, `_execute_revert`, `_seed_resumed`, `_finalize` |
+| [`_engine_stage3.py`](../../../src/opendv/modeling/_engine_stage3.py) | Stage-3A `L1` / delta overlay & conditional Stage-3B dispatch | `run_l1_and_overlay`, `maybe_run_stage3b` |
 | [`_engine_helpers.py`](../../../src/opendv/modeling/_engine_helpers.py) | Shared Mode-2 `RunCtx`, control polling, checkpoints & sealing | `RunCtx`, `init_run_ctx`, `poll_control_signals`, `save_checkpoint`, `checkpoint_result`, `seal_result` |
 | [`review.py`](../../../src/opendv/modeling/review.py) | Standalone in-place Gate `V8` upgrade over certified waves | `run_v8_horizon_review` |
 
@@ -113,9 +131,11 @@ Every `.py` module below is kept strictly under `5,000` `cl100k_base` tokens (`D
    - **Waiver integrity:** `@ship-vault` cannot forge human approvals or `V7` sign-off (`engine.py` resets `actor="agent"` and `reviewed_by_v7=False` on synthesis outputs; only `audit_v6b_justifications` flips `reviewed_by_v7=True` from `V7`'s `accepted_waiver_ids`).
    - **Candidate selection & cycle halt:** `is_better_candidate` prioritizes `(v1_v6_fail_count == 0, lowest energy_e)` while `seen_digests` halts oscillation immediately.
    - **`S6-06 STEER` & `revert` safety:** Entering `STEER` snapshots `pre_steer_fallback_*`, clears `best=None` (`skip_synthesis=False`), caps post-steer `V8` re-scoring to `<= 1` pass, ratchets on `Bucket A` regressions, and supports zero-synthesis `"revert"` restoration.
-6. **Bounded Sharding & Compaction (`40,000`-token ceiling):**
-   - `@ship-vault` shards deterministically when `> 40` tables, `> 150` columns, or `> 40,000` input tokens (`resolve_cluster_assignments`), pinning PKs/FKs/BK candidates on wide-table slices and charging `asyncio.gather` parallel shards as `1` logical turn.
-   - `V7` and `V8` stay single-pass global and switch cleanly to `wide_catalog_summary` compaction above `40,000` tokens (`prompts.py`), retaining full `col_name:type` detail on flagged/cross-source/`>= 8`-col entities.
+6. **Bounded Two-Phase Sharding, Prefix Cache & Delta Overlay:**
+   - `Stage 3A` shards deterministically when `> 40` tables, `> 150` columns, or `> 40,000` input tokens (`resolve_cluster_assignments`), runs behind `ShardSynthesisCachePort` + runner semaphores (`MAX_SDK_CONCURRENCY = 12`, `MAX_SUBPROCESS_CONCURRENCY = 3` + `HTTP 429` backoff in `agents/_runner_concurrency.py`), and places static `modeling_guide` + sorted `preallocated_hubs` (`<= 64`) ahead of per-shard payloads (`_prompt_prefix.py`).
+   - Wave-`N+1` runs execute `run_l1_codemods()` strictly on `dirty_table_ids` and splice untouched entities via `overlay_delta_onto_prior_ir()` (`_l1_delta_overlay.py`, overridden by `--full-rebuild`).
+   - `Stage 3B` (`_stage3b_z3.py`) runs conditionally (`should_run_stage3b()`) over `K=3` Steiner subgraphs (`<= 40` entities) built from `Z2EntitySkeleton`.
+   - `V7` (`_critic_partitioner.py`) and `V8` (`_v8_partitioner.py`) partition wide schemas concurrently and switch cleanly to `wide_catalog_summary` compaction above `40,000` tokens (`prompts.py`).
 7. **Provider-Agnostic Model Routing:**
    Never hardcode LLM model IDs in business logic. `resolve_model_for_agent` resolves `(provider, ModelTier)` in precedence order: `agent_override > tier_override > env_override (OPENDV_*_MODEL) > MODEL_TIER_DEFAULTS`, while `enforce_v7_tier_lock` locks `V7` to `FRONTIER_CRITIC` under `strict`.
 

@@ -70,6 +70,7 @@ from opendv.service.workflows._run_adapters import (
 )
 from opendv.service.workflows._semantic_scan_helpers import extract_phase_a_doc_excerpts_by_cluster
 from opendv.service.workflows._semantic_scan_turn import collect_phase_b_doc_enrichment
+from opendv.service.workflows._vault_conformance import load_conformance_for_wave
 from opendv.sources.grounding_adapter import source_profiles_to_grounding_request
 from opendv.verifier._v6b_ontology_ap import classify_table_role_hint
 
@@ -313,11 +314,13 @@ async def run_phase_b_grounding_snapshot(
             },
         ))
 
+    cp, mc, lp = load_conformance_for_wave(project_service, project_id, view.waves, eff_wave_id)
+    ch: list[ClarificationQuestion] = []
     raw_resp = await ground_columns_orchestrated(
         req, source=overlay, harness=harness, budget=remaining_step4_budget(budget, eff_metrics),
-        prior_batch_results=prior_batches,
-        checkpoint_fn=_ckpt_fn, checkpoint_on_budget_exhausted=True, event_sink=sink,
-        run_id=run_id, metrics=eff_metrics,
+        prior_batch_results=prior_batches, checkpoint_fn=_ckpt_fn,
+        checkpoint_on_budget_exhausted=True, event_sink=sink, run_id=run_id, metrics=eff_metrics,
+        conformance_pack=cp, mounted_contracts=mc, logical_ports=lp, hold_questions_out=ch,
     )
     updated_resp, receipts_by_id = mint_receipts_for_response(
         project_service, project_id, run_id, raw_resp, table_id_map=table_id_map,
@@ -407,11 +410,10 @@ async def run_phase_b_grounding_snapshot(
         ),
         "tentative_r8_count": len(proj_res.tentative_deltas), "ap12_decisions": decs,
     })
-    return (
-        digest,
-        base_src.metadata.source_id, base_src.metadata.sha256,
-        list(proj_res.clarification_questions),
-    )
+    qs = list(proj_res.clarification_questions)
+    seen = {q.question_id for q in qs}
+    qs.extend(q for q in ch if q.question_id not in seen)
+    return (digest, base_src.metadata.source_id, base_src.metadata.sha256, qs)
 
 
 __all__ = [

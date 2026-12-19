@@ -348,8 +348,8 @@ def test_mcp_profile_capability_matrix_and_denial(
             prob_cross = _parse_tool_exc(denied_cross.value)
             assert prob_cross.error_code == ErrorCode.CAPABILITY_DENIED
 
-        # project: 12 / 17 / 21 (vault_brief gated under agent_stage / steward_full)
-        for cap, expected_count in (("read_only", 12), ("agent_stage", 17), ("steward_full", 21)):
+        # project: 17 / 26 / 30 (vault_brief & mutating conformance tools gated)
+        for cap, expected_count in (("read_only", 17), ("agent_stage", 26), ("steward_full", 30)):
             srv = create_mcp_stdio_server(
                 profile="project",
                 capability=cap,  # type: ignore[arg-type]
@@ -415,8 +415,8 @@ def test_mcp_profile_capability_matrix_and_denial(
         )
         assert {t.name for t in await ana_srv.list_tools()} == set(STATELESS_ANALYSIS_MCP_TOOL_NAMES)
 
-        # all (pinned, without analysis_allow_roots): 24 / 29 / 40; stateless analysis tools denied
-        for cap, expected_count in (("read_only", 24), ("agent_stage", 29), ("steward_full", 40)):
+        # all (pinned, without analysis_allow_roots): 29 / 38 / 49; stateless analysis tools denied
+        for cap, expected_count in (("read_only", 29), ("agent_stage", 38), ("steward_full", 49)):
             all_srv = create_mcp_stdio_server(
                 profile="all",
                 capability=cap,  # type: ignore[arg-type]
@@ -441,8 +441,8 @@ def test_mcp_profile_capability_matrix_and_denial(
                 await all_srv.call_tool("constraints_analyze", {"ir_path": "ir.json"})
             assert _parse_tool_exc(exc_stateless_denied.value).error_code == ErrorCode.CAPABILITY_DENIED
 
-        # all (pinned, WITH analysis_allow_roots): 27 / 32 / 43
-        for cap, expected_count in (("read_only", 27), ("agent_stage", 32), ("steward_full", 43)):
+        # all (pinned, WITH analysis_allow_roots): 32 / 41 / 52
+        for cap, expected_count in (("read_only", 32), ("agent_stage", 41), ("steward_full", 52)):
             all_with_ana = create_mcp_stdio_server(
                 profile="all",
                 capability=cap,  # type: ignore[arg-type]

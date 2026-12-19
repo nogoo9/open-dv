@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 
+from opendv.models.project import EvolutionLockSpec
 from opendv.models.vault_ir import PortableLogicalType, hub_canonical_bk_cols
 from opendv.models.vault_ir_certified import (
     BronzeTableSpec,
@@ -34,6 +35,10 @@ from opendv.storage.sql_compiler._ddl_common import (
     resolve_staging_hd_col_map,
     to_sqlglot_ident,
     wrap_replace_view,
+)
+from opendv.storage.sql_compiler._federation_compiler import (
+    build_logical_port_view_ddl,
+    resolve_federation_context,
 )
 from opendv.storage.sql_compiler._z1_extract_exprs import compile_z1_inner_subquery
 from opendv.storage.sql_compiler._z3_z4_ddl import (
@@ -348,9 +353,18 @@ def compile_full_ddl(
     profile: SqlDialectProfile,
     aliases: Mapping[str, str],
     hd_col_map: Mapping[tuple[str, str], str],
+    *,
+    locks: EvolutionLockSpec | None = None,
+    core_schema_override: str | None = None,
 ) -> list[str]:
     """Compile ordered Z0 -> Z1 -> Z2 -> Z3 -> Z4 DDL statements."""
     planned_hubs, excluded_links, excluded_sats = planned_exclusion_sets(ir)
+    fed = (
+        resolve_federation_context(ir, core_schema_override=core_schema_override)
+        if (ir.mounted_contracts or ir.logical_ports)
+        else None
+    )
+    non_owner_hubs = fed.non_owner_hubs if fed is not None else frozenset()
     stmts: list[str] = list(build_schema_ddl(profile))
 
     for b in ir.bronze_tables:
@@ -361,7 +375,7 @@ def compile_full_ddl(
         stmts.extend(build_staging_view_ddl(stg, ir, profile, aliases, hd_col_map))
 
     for h in ir.hubs:
-        if h.hub_name not in planned_hubs:
+        if h.hub_name not in planned_hubs and h.hub_name not in non_owner_hubs:
             stmts.append(build_hub_ddl(h, profile, aliases))
     for lnk in ir.links:
         if lnk.link_name not in excluded_links:
@@ -369,6 +383,15 @@ def compile_full_ddl(
     for sat in ir.satellites:
         if sat.sat_name not in excluded_sats:
             stmts.append(build_sat_ddl(sat, profile, aliases))
+
+    if fed is not None:
+        for lp in fed.ports:
+            stmts.extend(
+                build_logical_port_view_ddl(
+                    lp, ir, profile, aliases,
+                    locks=locks, core_schema_override=core_schema_override,
+                )
+            )
 
     for pb in ir.pit_bridges:
         if not is_pit_bridge_excluded(pb, planned_hubs, excluded_links):
@@ -386,7 +409,11 @@ def compile_full_ddl(
             and mart.root_entity not in excluded_sats
             and mart.root_entity not in excluded_links
         ):
-            stmts.extend(build_mart_view_ddl(mart, ir, profile, aliases))
+            stmts.extend(
+                build_mart_view_ddl(
+                    mart, ir, profile, aliases, core_schema_override=core_schema_override
+                )
+            )
     return stmts
 
 

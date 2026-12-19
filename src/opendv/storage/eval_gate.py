@@ -31,6 +31,7 @@ from opendv.models.vault_ir_certified import (
 )
 from opendv.storage._eval_runtime import run_eval_runtime_checks
 from opendv.storage.dialects import SQL_TARGET_IDS, get_dialect_profile
+from opendv.storage.emitters.iceberg import check_iceberg_fields_monotonic
 from opendv.storage.sql_ast_verifier import SqlAstVerifier
 from opendv.storage.sql_compiler.ddl_builders import planned_exclusion_sets, qualify_name
 from opendv.storage.sql_compiler.dialect_hashing import compile_hash_recipe_sql
@@ -60,41 +61,6 @@ class EmitterDefectReporter:
             error_code=ErrorCode.EMITTER_VERIFICATION_FAILED,
             defect_report=report,
         )
-
-
-def _check_iceberg_type_ids(ftype: Any, seen_ids: set[int]) -> None:
-    if not isinstance(ftype, dict):
-        return
-    tname = ftype.get("type")
-    if tname == "list":
-        eid = int(ftype["element-id"])
-        if eid in seen_ids:
-            raise ValueError(f"Duplicate Iceberg list element-id={eid}")
-        seen_ids.add(eid)
-        _check_iceberg_type_ids(ftype.get("element"), seen_ids)
-    elif tname == "map":
-        kid, vid = int(ftype["key-id"]), int(ftype["value-id"])
-        if kid in seen_ids or vid in seen_ids or kid == vid:
-            raise ValueError(f"Duplicate Iceberg map key/value id={kid}/{vid}")
-        seen_ids.update((kid, vid))
-        _check_iceberg_type_ids(ftype.get("key"), seen_ids)
-        _check_iceberg_type_ids(ftype.get("value"), seen_ids)
-    elif tname == "struct":
-        _check_iceberg_fields_monotonic(ftype.get("fields", []), seen_ids, [0])
-
-
-def _check_iceberg_fields_monotonic(
-    fields: list[dict[str, Any]],
-    seen_ids: set[int],
-    prev_top_id: list[int],
-) -> None:
-    for f in fields:
-        fid = int(f["id"])
-        if fid <= prev_top_id[0] or fid in seen_ids:
-            raise ValueError(f"Non-monotonic or duplicate Iceberg field_id={fid}")
-        seen_ids.add(fid)
-        prev_top_id[0] = fid
-        _check_iceberg_type_ids(f.get("type"), seen_ids)
 
 
 class TargetEvalGate:
@@ -363,7 +329,7 @@ class TargetEvalGate:
                     errors.append(f"{rel} format-version != 2")
                 for schema in data.get("schemas", []):
                     try:
-                        _check_iceberg_fields_monotonic(schema.get("fields", []), set(), [0])
+                        check_iceberg_fields_monotonic(schema.get("fields", []), set(), [0])
                     except ValueError as exc:
                         errors.append(f"{rel}: {exc}")
             stage = "EVAL-FMT-01"
@@ -461,22 +427,37 @@ class TargetEvalGate:
         migration_sqls: Sequence[str] = (),
         source_rows_by_table: Mapping[str, Sequence[Mapping[str, Any]]] | None = None,
         physical_aliases: Mapping[str, str] | None = None,
+        include_estate_tests: bool = False,
+        core_schema_override: str | None = None,
         raise_on_error: bool = True,
     ) -> list[str]:
         """EVAL-RUN-01..04: non-circular DuckDB runtime verification vs pure-Python ir_kernel."""
         errors = run_eval_runtime_checks(
-            ir,
-            ddl_sql,
-            dml_sql,
-            migration_sqls=migration_sqls,
-            source_rows_by_table=source_rows_by_table,
-            physical_aliases=physical_aliases,
+            ir, ddl_sql, dml_sql, migration_sqls=migration_sqls,
+            source_rows_by_table=source_rows_by_table, physical_aliases=physical_aliases,
+            include_estate_tests=include_estate_tests,
+            core_schema_override=core_schema_override,
         )
         if errors and raise_on_error:
             EmitterDefectReporter.raise_emitter_defect(
                 "duckdb_local", "EVAL-RUN", "EVAL-RUN", errors[0], snippet="\n".join(errors[:5])
             )
         return errors
+
+    def verify_estate_sql_pack(
+        self, pack_sql: str, target_id: str, *, raise_on_error: bool = True
+    ) -> list[str]:
+        """Validate a Step-7 Estate Verification SQL pack as strictly read-only."""
+        from opendv.storage.emitters._estate_verify_sql import verify_estate_pack_readonly
+
+        msg = verify_estate_pack_readonly(pack_sql, target_id)
+        if msg is None:
+            return []
+        if raise_on_error:
+            EmitterDefectReporter.raise_emitter_defect(
+                target_id, "EVAL-ESTATE", "EVAL-ESTATE", msg, snippet=pack_sql[:300]
+            )
+        return [msg]
 
 
 __all__ = ["EmitterDefectReporter", "TargetEvalGate"]

@@ -32,11 +32,14 @@ from opendv.models.vault_ir_certified import CertifiedLinkSpec, CertifiedVaultIR
 from opendv.storage.prover._batch_probes import (
     MASKED_PII_TOKEN,
     detect_batch3_churn,
+    exec_bundle_ddl,
     exec_statements,
     mask_counterexamples,
     probe_batch4_bitemporal,
     probe_delimiter_and_utf8_parity,
     probe_dirty_bronze_canonicalization_parity,
+    q_fed,
+    resolve_fed,
 )
 from opendv.storage.prover._row_insert import (
     collect_downstream_cast_types,
@@ -248,10 +251,11 @@ def _table_counts(
     aliases: Mapping[str, str],
 ) -> dict[str, int]:
     planned_hubs, excluded_links, excluded_sats = planned_exclusion_sets(ir)
+    fed = resolve_fed(ir)
     counts: dict[str, int] = {}
     for h in ir.hubs:
         if h.hub_name not in planned_hubs:
-            ft = qualify_name(h.zone_id, h.hub_name, aliases)
+            ft = q_fed(h.zone_id, h.hub_name, aliases, ir, fed)
             res = conn.execute(f"SELECT COUNT(*) FROM {ft}").fetchone()
             counts[h.hub_name] = int(res[0]) if res else 0
     for lk in ir.links:
@@ -384,7 +388,7 @@ def run_adversarial_batches(
     }
 
     # Batch 1: Execute Z0..Z4 DDL, load Z0 (real/profile rows with PII de-collision), run Z2/Z3 DML
-    exec_statements(conn, bundle.ddl_statements)
+    exec_bundle_ddl(conn, bundle)
 
     eq_hints_by_tbl = _table_eq_hints(ir)
     app_cols_by_tbl: dict[str, set[str]] = {}

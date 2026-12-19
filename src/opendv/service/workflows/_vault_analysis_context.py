@@ -34,6 +34,7 @@ from opendv.service.workflows._run_adapters import list_project_runs, validate_p
 from opendv.service.workflows._runtime_ir_blobs import hydrate_attempt_snapshot
 from opendv.service.workflows._vault_decisions import load_effective_active_decisions
 from opendv.service.workflows._vault_helpers import (
+    load_conformance_and_mounts,
     load_wave_waivers_and_assumptions,
     resolve_wave_ontology_rev_id,
 )
@@ -288,6 +289,9 @@ def load_vault_analysis_context(
     horizon_assumptions, ontology_waivers, persisted_waivers = (
         load_wave_waivers_and_assumptions(project_service, clean_pid, target_wave)
     )
+    conformance_pack, mounted_contracts, logical_ports = load_conformance_and_mounts(
+        project_service, clean_pid, target_wave
+    )
     prior_wave, prior_ir = _resolve_prior_wave_and_ir(
         project_service, clean_pid, view, target_wave
     )
@@ -345,6 +349,9 @@ def load_vault_analysis_context(
         persisted_waivers=persisted_waivers,
         active_modeling_decisions=tuple(active_decisions),
         real_row_proving=False,
+        conformance_pack=conformance_pack,
+        mounted_contracts=mounted_contracts,
+        logical_ports=logical_ports,
     )
 
     (

@@ -5,8 +5,11 @@ import type {
 	FreshnessEnvelope,
 	HorizonCriticVerdict,
 	ModelingProgressPayload,
+	MountedContractSummaryResp,
+	MountedEntityContractSpec,
 	OntologyGlossaryResp,
 	ProblemDetails,
+	ProjectMountUpgradeReq,
 	ProofScopeEnum,
 	RunStreamEvent,
 	VaultStatusResp,
@@ -27,6 +30,7 @@ export type {
 export const VISIBILITY_RESET_PATCH = {
 	stage1QueueActiveDetail: null as ProblemDetails | null,
 	accountabilityDrawerOpen: false,
+	mountedContracts: [] as MountedContractSummaryResp[],
 };
 
 export interface VisibilitySlice {
@@ -34,6 +38,7 @@ export interface VisibilitySlice {
 	drawerOpen: DrawerKind;
 	glossaryState: OntologyGlossaryResp | null;
 	vaultStatus: VaultStatusResp | null;
+	mountedContracts: MountedContractSummaryResp[];
 	latestFreshness: FreshnessEnvelope | null;
 	milestoneEvents: RunStreamEvent[];
 	discoveryProgress: DiscoveryProgressState | null;
@@ -47,6 +52,12 @@ export interface VisibilitySlice {
 	bumpVisibilityRefresh: () => void;
 	refreshGlossary: (pid: string) => Promise<void>;
 	refreshVaultStatus: (pid: string) => Promise<void>;
+	refreshMountedContracts: (pid: string, signal?: AbortSignal) => Promise<void>;
+	upgradeMountedContractAction: (
+		pid: string,
+		body?: ProjectMountUpgradeReq,
+		signal?: AbortSignal,
+	) => Promise<MountedEntityContractSpec[]>;
 	setStage1QueueActiveDetail: (detail: ProblemDetails | null) => void;
 	setAccountabilityDrawerOpen: (open: boolean) => void;
 	setConfirmedExclusions: (exclusions: ColumnExclusionSpec[]) => void;
@@ -57,7 +68,10 @@ export interface VisibilitySlice {
 }
 
 export function createVisibilitySlice<
-	S extends VisibilitySlice & { ontologyState: OntologyEditorState },
+	S extends VisibilitySlice & {
+		ontologyState: OntologyEditorState;
+		activeProject?: { project_id: string } | null;
+	},
 >(
 	set: (partial: Partial<S> | ((prev: S) => Partial<S>)) => void,
 	get: () => S,
@@ -67,6 +81,7 @@ export function createVisibilitySlice<
 		drawerOpen: null,
 		glossaryState: null,
 		vaultStatus: null,
+		mountedContracts: [],
 		latestFreshness: null,
 		milestoneEvents: [],
 		discoveryProgress: null,
@@ -135,6 +150,39 @@ export function createVisibilitySlice<
 			} catch {
 				/* non-fatal status refresh */
 			}
+		},
+		refreshMountedContracts: async (pid, signal) => {
+			if (!pid) return;
+			try {
+				const list = await api.listMountedContracts(pid, {}, signal);
+				if (
+					signal?.aborted ||
+					get().activeProject?.project_id !== pid ||
+					!Array.isArray(list)
+				) {
+					return;
+				}
+				set({ mountedContracts: list } as Partial<S>);
+			} catch {
+				/* non-fatal status refresh */
+			}
+		},
+		upgradeMountedContractAction: async (pid, body = {}, signal) => {
+			const upgraded = await api.upgradeMountedContract(pid, body, signal);
+			if (signal?.aborted || get().activeProject?.project_id !== pid) {
+				return upgraded;
+			}
+			const refreshed = await api
+				.listMountedContracts(pid, {}, signal)
+				.catch(() => null);
+			if (
+				!signal?.aborted &&
+				get().activeProject?.project_id === pid &&
+				Array.isArray(refreshed)
+			) {
+				set({ mountedContracts: refreshed } as Partial<S>);
+			}
+			return upgraded;
 		},
 	};
 }

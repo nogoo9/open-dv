@@ -444,7 +444,7 @@ def test_cuj2_mcp_profiles_17_6_23_and_flag_rejection(
             workspace_root=ws,
             state_dir=state_dir,
         )
-        assert len(await ro_srv.list_tools()) == 12
+        assert len(await ro_srv.list_tools()) == 17
 
         proj_srv = create_mcp_stdio_server(
             profile="project",
@@ -454,7 +454,7 @@ def test_cuj2_mcp_profiles_17_6_23_and_flag_rejection(
             state_dir=state_dir,
         )
         proj_tools = {t.name for t in await proj_srv.list_tools()}
-        assert len(proj_tools) == 21
+        assert len(proj_tools) == 30
         assert proj_tools == set(MCP_TOOL_NAMES)
 
         all_params = StdioServerParameters(
@@ -487,7 +487,7 @@ def test_cuj2_mcp_profiles_17_6_23_and_flag_rejection(
                 | set(PARSING_MCP_TOOL_NAMES)
                 | set(STATELESS_ANALYSIS_MCP_TOOL_NAMES)
             ) - {"project_list"}
-            assert len(all_names) == 43
+            assert len(all_names) == 52
             assert all_names == expected_all
             err_proj, proj_data, _ = await _call_mcp_tool(sess, "project_get", {})
             assert err_proj is False and proj_data["project_id"] == "mcp-p1"

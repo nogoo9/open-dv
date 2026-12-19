@@ -72,6 +72,125 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/conformance/registry/diff": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Diff Conformance Contracts */
+        post: operations["diff_conformance_contracts_api_v1_conformance_registry_diff_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/conformance/registry/init": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Init Conformance Registry */
+        post: operations["init_conformance_registry_api_v1_conformance_registry_init_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/conformance/registry/list": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Conformance Contracts */
+        get: operations["list_conformance_contracts_api_v1_conformance_registry_list_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/conformance/registry/propose": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Propose Conformance From Project */
+        post: operations["propose_conformance_from_project_api_v1_conformance_registry_propose_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/conformance/registry/publish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Publish Conformance Contract */
+        post: operations["publish_conformance_contract_api_v1_conformance_registry_publish_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/conformance/registry/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Conformance Registry Status */
+        get: operations["get_conformance_registry_status_api_v1_conformance_registry_status_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/conformance/registry/verify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Verify Conformance Registry */
+        post: operations["verify_conformance_registry_api_v1_conformance_registry_verify_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/health": {
         parameters: {
             query?: never;
@@ -222,6 +341,23 @@ export interface paths {
         get: operations["export_bundle_api_v1_projects__project_id__bundle_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/conformance/snapshot": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Snapshot Conformance Registry */
+        post: operations["snapshot_conformance_registry_api_v1_projects__project_id__conformance_snapshot_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -415,6 +551,74 @@ export interface paths {
         post?: never;
         /** Force Release Lease */
         delete: operations["force_release_lease_api_v1_projects__project_id__leases__lease_key__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/mounts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Project Mounts */
+        get: operations["list_project_mounts_api_v1_projects__project_id__mounts_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/mounts/add": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Add Project Mount */
+        post: operations["add_project_mount_api_v1_projects__project_id__mounts_add_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/mounts/diff": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Diff Project Mounts */
+        get: operations["diff_project_mounts_api_v1_projects__project_id__mounts_diff_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/mounts/upgrade": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Upgrade Project Mount */
+        post: operations["upgrade_project_mount_api_v1_projects__project_id__mounts_upgrade_post"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -1140,6 +1344,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{project_id}/storage/estate-tests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Run Storage Estate Tests */
+        post: operations["run_storage_estate_tests_api_v1_projects__project_id__storage_estate_tests_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{project_id}/storage/migrate": {
         parameters: {
             query?: never;
@@ -1307,6 +1528,23 @@ export interface paths {
         get: operations["get_vault_entity_detail_api_v1_projects__project_id__vault_entities__entity_name__get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/vault/explain-scope": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Explain Vault Scope */
+        post: operations["explain_vault_scope_api_v1_projects__project_id__vault_explain_scope_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2431,7 +2669,7 @@ export interface components {
          */
         BronzeTableSpec: {
             /** Columns */
-            columns?: components["schemas"]["IRField"][];
+            columns?: components["schemas"]["IRField-Output"][];
             /** Source Id */
             source_id: string;
             /** Source Table Id */
@@ -2540,11 +2778,11 @@ export interface components {
          */
         BusinessRuleSatSpec: {
             /** Columns */
-            columns?: components["schemas"]["IRField"][];
+            columns?: components["schemas"]["IRField-Output"][];
             /** Computed Fields */
             computed_fields: components["schemas"]["BusinessComputedFieldSpec"][];
             /** Filter Predicate */
-            filter_predicate?: (components["schemas"]["PredicateBranch"] | components["schemas"]["PredicateLeaf"]) | null;
+            filter_predicate?: (components["schemas"]["PredicateBranch-Output"] | components["schemas"]["PredicateLeaf"]) | null;
             /** Inputs */
             inputs: components["schemas"]["BusinessSatInputSpec"][];
             /** Parent Hk Col */
@@ -2722,7 +2960,7 @@ export interface components {
             /** Then Expr */
             then_expr: components["schemas"]["ColRefExpr"] | components["schemas"]["LiteralExpr"] | components["schemas"]["BinaryArithExpr"] | components["schemas"]["CoalesceExpr"] | components["schemas"]["CaseWhenExpr"] | components["schemas"]["CastExpr"];
             /** When Predicate */
-            when_predicate: components["schemas"]["PredicateBranch"] | components["schemas"]["PredicateLeaf"];
+            when_predicate: components["schemas"]["PredicateBranch-Output"] | components["schemas"]["PredicateLeaf"];
         };
         /**
          * CaseWhenExpr
@@ -2840,10 +3078,10 @@ export interface components {
             /** Business Keys */
             business_keys?: components["schemas"]["BusinessKeyPart"][];
             /** Columns */
-            columns?: components["schemas"]["IRField"][];
+            columns?: components["schemas"]["IRField-Output"][];
             /** Concept Uri */
             concept_uri?: string | null;
-            hash_recipe?: components["schemas"]["HashRecipeSpec"] | null;
+            hash_recipe?: components["schemas"]["HashRecipeSpec-Output"] | null;
             /** Hub Name */
             hub_name: string;
             /**
@@ -2877,12 +3115,12 @@ export interface components {
             /** Attributes */
             attributes?: components["schemas"]["DraftField"][];
             /** Columns */
-            columns?: components["schemas"]["IRField"][];
+            columns?: components["schemas"]["IRField-Output"][];
             /** Degenerate Keys */
             degenerate_keys?: string[];
             /** Driving Hub */
             driving_hub?: string | null;
-            hash_recipe?: components["schemas"]["HashRecipeSpec"] | null;
+            hash_recipe?: components["schemas"]["HashRecipeSpec-Output"] | null;
             /**
              * Link Kind
              * @enum {string}
@@ -2917,14 +3155,14 @@ export interface components {
             /** Child Dependent Keys */
             child_dependent_keys?: string[];
             /** Columns */
-            columns?: components["schemas"]["IRField"][];
+            columns?: components["schemas"]["IRField-Output"][];
             /** Companion Epoch */
             companion_epoch?: number | null;
             /** Driving Keys */
             driving_keys?: string[];
             /** Extends Sat Name */
             extends_sat_name?: string | null;
-            hash_recipe?: components["schemas"]["HashRecipeSpec"] | null;
+            hash_recipe?: components["schemas"]["HashRecipeSpec-Output"] | null;
             /** Immutable Payload Fields */
             immutable_payload_fields?: string[];
             /**
@@ -2988,7 +3226,7 @@ export interface components {
             /** Links */
             links?: components["schemas"]["CertifiedLinkSpec"][];
             /** Logical Ports */
-            logical_ports?: components["schemas"]["LogicalPortContractSpec"][];
+            logical_ports?: components["schemas"]["LogicalPortContractSpec-Output"][];
             /** Mounted Contracts */
             mounted_contracts?: components["schemas"]["MountedEntityContractSpec"][];
             /** Ontology Version */
@@ -3568,7 +3806,7 @@ export interface components {
              * Filter Predicates
              * @description Optional typed PredicateNode filter AST over concept attributes.
              */
-            filter_predicates?: (components["schemas"]["PredicateBranch"] | components["schemas"]["PredicateLeaf"]) | null;
+            filter_predicates?: (components["schemas"]["PredicateBranch-Output"] | components["schemas"]["PredicateLeaf"]) | null;
             /**
              * Question Text
              * @description Natural-language business competency question.
@@ -3899,6 +4137,218 @@ export interface components {
             upper: number;
         };
         /**
+         * ConformanceDiffReq
+         * @description Request payload diffing two conformance contracts.
+         */
+        ConformanceDiffReq: {
+            /** New Contract */
+            new_contract: components["schemas"]["EnterpriseHubContractSpec-Input"] | components["schemas"]["EnterpriseCrosswalkContractSpec"] | components["schemas"]["DomainOwnershipContractSpec"] | components["schemas"]["PublishedDomainContract"];
+            /** Old Contract */
+            old_contract: components["schemas"]["EnterpriseHubContractSpec-Input"] | components["schemas"]["EnterpriseCrosswalkContractSpec"] | components["schemas"]["DomainOwnershipContractSpec"] | components["schemas"]["PublishedDomainContract"];
+        };
+        /**
+         * ConformanceDiffResp
+         * @description Deterministic compatibility diff between two conformance contract versions.
+         */
+        ConformanceDiffResp: {
+            /** Added Ports */
+            added_ports?: string[];
+            /** Breaking Reasons */
+            breaking_reasons?: string[];
+            /** Changed Ports */
+            changed_ports?: string[];
+            /** Epoch Delta */
+            epoch_delta: number;
+            /** Is Breaking */
+            is_breaking: boolean;
+            /** New Epoch */
+            new_epoch: number;
+            /** Old Epoch */
+            old_epoch: number;
+            /** Removed Ports */
+            removed_ports?: string[];
+            /** Status Change */
+            status_change?: string | null;
+        };
+        /**
+         * ConformanceProposeReq
+         * @description Request payload writing local contract proposals from a project's IR.
+         */
+        ConformanceProposeReq: {
+            /** Crosswalk Name */
+            crosswalk_name?: string | null;
+            /** Hub Name */
+            hub_name?: string | null;
+            /** Project Id */
+            project_id: string;
+            /** Registry Path */
+            registry_path: string;
+            /**
+             * Target Schema Hint
+             * @default vault_core
+             */
+            target_schema_hint: string;
+        };
+        /**
+         * ConformanceProposeResp
+         * @description Receipt listing contract files written by a local registry proposal.
+         */
+        ConformanceProposeResp: {
+            /** Project Id */
+            project_id: string;
+            /** Proposals */
+            proposals?: components["schemas"]["ConformancePublishResp"][];
+        };
+        /**
+         * ConformancePublishReq
+         * @description Request payload publishing one canonical JCS contract into a registry.
+         */
+        ConformancePublishReq: {
+            /** Contract */
+            contract: components["schemas"]["EnterpriseHubContractSpec-Input"] | components["schemas"]["EnterpriseCrosswalkContractSpec"] | components["schemas"]["DomainOwnershipContractSpec"];
+            /** Registry Path */
+            registry_path: string;
+        };
+        /**
+         * ConformancePublishResp
+         * @description Publication receipt for one canonical conformance contract file.
+         */
+        ConformancePublishResp: {
+            /** Contract Epoch */
+            contract_epoch: number;
+            /** Contract Sha256 */
+            contract_sha256: string;
+            /** Contract Type */
+            contract_type: string;
+            /** Git Commit Sha */
+            git_commit_sha?: string | null;
+            /** Name */
+            name: string;
+            /** Registry Sha256 */
+            registry_sha256: string;
+            /** Relpath */
+            relpath: string;
+        };
+        /**
+         * ConformanceRegistryInitResp
+         * @description Response payload for conformance registry directory initialization.
+         */
+        ConformanceRegistryInitResp: {
+            /** Directories */
+            directories?: string[];
+            /** Git Commit Sha */
+            git_commit_sha?: string | null;
+            /**
+             * Initialized
+             * @default true
+             */
+            initialized: boolean;
+            /** Registry Path */
+            registry_path: string;
+            /** Registry Sha256 */
+            registry_sha256: string;
+        };
+        /**
+         * ConformanceRegistryListResp
+         * @description Full list of contracts and file digests in a conformance registry.
+         */
+        ConformanceRegistryListResp: {
+            /** Crosswalks */
+            crosswalks?: components["schemas"]["EnterpriseCrosswalkContractSpec"][];
+            /** Domains */
+            domains?: components["schemas"]["DomainOwnershipContractSpec"][];
+            /** File Digests */
+            file_digests?: {
+                [key: string]: string;
+            };
+            /** Git Commit Sha */
+            git_commit_sha?: string | null;
+            /** Hubs */
+            hubs?: components["schemas"]["EnterpriseHubContractSpec-Output"][];
+            /** Registry Path */
+            registry_path: string;
+            /** Registry Sha256 */
+            registry_sha256: string;
+        };
+        /**
+         * ConformanceRegistryPathReq
+         * @description Request payload referencing a local Git conformance registry directory.
+         */
+        ConformanceRegistryPathReq: {
+            /** Registry Path */
+            registry_path: string;
+        };
+        /**
+         * ConformanceRegistryStatusResp
+         * @description Compact summary counts, Git commit SHA, and Merkle digest for a registry.
+         */
+        ConformanceRegistryStatusResp: {
+            /** Crosswalk Count */
+            crosswalk_count: number;
+            /** Crosswalk Names */
+            crosswalk_names?: string[];
+            /** Domain Count */
+            domain_count: number;
+            /** Domain Ids */
+            domain_ids?: string[];
+            /** File Digests */
+            file_digests?: {
+                [key: string]: string;
+            };
+            /** Git Commit Sha */
+            git_commit_sha?: string | null;
+            /** Hub Count */
+            hub_count: number;
+            /** Hub Names */
+            hub_names?: string[];
+            /** Registry Path */
+            registry_path: string;
+            /** Registry Sha256 */
+            registry_sha256: string;
+        };
+        /**
+         * ConformanceRegistryVerifyResp
+         * @description Verification receipt for conformance registry schemas, ownership, and witnesses.
+         */
+        ConformanceRegistryVerifyResp: {
+            /** Errors */
+            errors?: string[];
+            /** File Count */
+            file_count: number;
+            /** Git Commit Sha */
+            git_commit_sha?: string | null;
+            /** Registry Path */
+            registry_path: string;
+            /** Registry Sha256 */
+            registry_sha256: string;
+            /** Valid */
+            valid: boolean;
+            /** Witness Checks Passed */
+            witness_checks_passed: number;
+        };
+        /**
+         * ConformanceSnapshotReq
+         * @description Request payload pinning a conformance registry snapshot onto a project wave.
+         */
+        ConformanceSnapshotReq: {
+            /** Registry Path */
+            registry_path: string;
+            /** Wave Id */
+            wave_id?: string | null;
+        };
+        /**
+         * ConformanceSnapshotResp
+         * @description Pinned ArtifactKind.CONFORMANCE_SNAPSHOT revision receipt.
+         */
+        ConformanceSnapshotResp: {
+            /** Git Commit Sha */
+            git_commit_sha?: string | null;
+            /** Registry Sha256 */
+            registry_sha256: string;
+            /** Revision Id */
+            revision_id: string;
+        };
+        /**
          * ConnectorAdapterSpec
          * @description Static descriptor for one of the 6 structured connector adapters.
          */
@@ -4133,6 +4583,20 @@ export interface components {
              * @description Owning concept URI (or OntologyRelationship URI for link_attributes).
              */
             concept_uri: string;
+        };
+        /**
+         * CrosswalkBindingSpec
+         * @description Explicit key-mapping binding for deterministic sal_* crosswalk compilation.
+         */
+        CrosswalkBindingSpec: {
+            /** Left Key Cols */
+            left_key_cols: string[];
+            /** Lookup Ref Table */
+            lookup_ref_table?: string | null;
+            /** Right Key Cols */
+            right_key_cols: string[];
+            /** Source Entity */
+            source_entity: string;
         };
         /**
          * DecimalType
@@ -4515,6 +4979,20 @@ export interface components {
             table_caption?: string | null;
         };
         /**
+         * DomainOwnershipContractSpec
+         * @description Declared Zone-2 table and Hub ownership boundary for a domain project.
+         */
+        DomainOwnershipContractSpec: {
+            /** Contract Epoch */
+            contract_epoch: number;
+            /** Owned Hubs */
+            owned_hubs?: string[];
+            /** Owned Tables */
+            owned_tables?: string[];
+            /** Project Id */
+            project_id: string;
+        };
+        /**
          * DraftBridgeSpec
          * @description Draft Zone Z3 multi-hop or bounded recursive hal_* Bridge specification.
          */
@@ -4553,7 +5031,7 @@ export interface components {
             /** Computed Fields */
             computed_fields: components["schemas"]["BusinessComputedFieldSpec"][];
             /** Filter Predicate */
-            filter_predicate?: (components["schemas"]["PredicateBranch"] | components["schemas"]["PredicateLeaf"]) | null;
+            filter_predicate?: (components["schemas"]["PredicateBranch-Output"] | components["schemas"]["PredicateLeaf"]) | null;
             /** Inputs */
             inputs: components["schemas"]["BusinessSatInputSpec"][];
             /** Parent Name */
@@ -5030,19 +5508,70 @@ export interface components {
             zero_match_clusters?: string[];
         };
         /**
+         * EnterpriseCrosswalkContractSpec
+         * @description Git-versioned Same-As Link (sal_*) crosswalk contract across Enterprise Hubs.
+         */
+        EnterpriseCrosswalkContractSpec: {
+            /** Contract Epoch */
+            contract_epoch: number;
+            /** Crosswalk Bindings */
+            crosswalk_bindings?: components["schemas"]["CrosswalkBindingSpec"][];
+            /** Left Hub */
+            left_hub: string;
+            /** Right Hub */
+            right_hub: string;
+            /** Sal Name */
+            sal_name: string;
+            /**
+             * Status
+             * @default ACTIVE
+             * @enum {string}
+             */
+            status: "ACTIVE" | "DEPRECATED" | "SUPERSEDED";
+        };
+        /**
          * EnterpriseHubContractSpec
          * @description Git-versioned Enterprise Hub contract pairing glossary, grain lock, and witness vectors.
          */
-        EnterpriseHubContractSpec: {
+        "EnterpriseHubContractSpec-Input": {
             /** Concept Uri */
             concept_uri: string;
             /** Contract Epoch */
             contract_epoch: number;
             /** Exported Ports */
-            exported_ports?: components["schemas"]["LogicalPortContractSpec"][];
+            exported_ports?: components["schemas"]["LogicalPortContractSpec-Input"][];
             glossary_term: components["schemas"]["GlossaryTermSpec"];
-            grain_lock: components["schemas"]["LockedHubGrainSpec"];
-            hash_recipe: components["schemas"]["HashRecipeSpec"];
+            grain_lock: components["schemas"]["LockedHubGrainSpec-Input"];
+            hash_recipe: components["schemas"]["HashRecipeSpec-Input"];
+            /** Hub Name */
+            hub_name: string;
+            /** Owner Project Id */
+            owner_project_id: string;
+            /**
+             * Status
+             * @default ACTIVE
+             * @enum {string}
+             */
+            status: "ACTIVE" | "DEPRECATED" | "SUPERSEDED";
+            /** Target Schema Hint */
+            target_schema_hint: string;
+            /** Witness Vectors */
+            witness_vectors?: components["schemas"]["WitnessVectorSpec"][];
+        };
+        /**
+         * EnterpriseHubContractSpec
+         * @description Git-versioned Enterprise Hub contract pairing glossary, grain lock, and witness vectors.
+         */
+        "EnterpriseHubContractSpec-Output": {
+            /** Concept Uri */
+            concept_uri: string;
+            /** Contract Epoch */
+            contract_epoch: number;
+            /** Exported Ports */
+            exported_ports?: components["schemas"]["LogicalPortContractSpec-Output"][];
+            glossary_term: components["schemas"]["GlossaryTermSpec"];
+            grain_lock: components["schemas"]["LockedHubGrainSpec-Output"];
+            hash_recipe: components["schemas"]["HashRecipeSpec-Output"];
             /** Hub Name */
             hub_name: string;
             /** Owner Project Id */
@@ -5124,6 +5653,62 @@ export interface components {
             summary: string;
         };
         /**
+         * EstateTestsReq
+         * @description Request payload for Step-7 estate verification SQL emission and optional local execution.
+         */
+        EstateTestsReq: {
+            /** Core Schema Override */
+            core_schema_override?: string | null;
+            /**
+             * Execute Estate Tests
+             * @default false
+             */
+            execute_estate_tests: boolean;
+            /**
+             * High Water Mark
+             * @default 1970-01-01T00:00:00Z
+             */
+            high_water_mark: string;
+            /**
+             * Prefix Len
+             * @default 8
+             */
+            prefix_len: number;
+            /**
+             * Target Id
+             * @default duckdb_local
+             */
+            target_id: string;
+            /** Wave Id */
+            wave_id?: string | null;
+        };
+        /**
+         * EstateTestsResp
+         * @description Receipt returned by POST /projects/{project_id}/storage/estate-tests.
+         */
+        EstateTestsResp: {
+            /** Estate Sql Pack Sha256 */
+            estate_sql_pack_sha256: string;
+            /**
+             * Executed
+             * @default false
+             */
+            executed: boolean;
+            /** Files */
+            files?: string[];
+            /**
+             * Proof Scope
+             * @enum {string}
+             */
+            proof_scope: "FULL_LOCAL" | "DELTA_SUBGRAPH" | "ESTATE_WAREHOUSE_PUSHDOWN";
+            /** Results */
+            results?: {
+                [key: string]: unknown;
+            }[];
+            /** Target Id */
+            target_id: string;
+        };
+        /**
          * EvidenceContribution
          * @description Per-modality evidence contribution for candidate explainability.
          */
@@ -5181,7 +5766,7 @@ export interface components {
             };
             /** Locked Hub Specs */
             locked_hub_specs?: {
-                [key: string]: components["schemas"]["LockedHubGrainSpec"];
+                [key: string]: components["schemas"]["LockedHubGrainSpec-Output"];
             };
             /** Locked Link Specs */
             locked_link_specs?: {
@@ -5219,6 +5804,66 @@ export interface components {
             };
             /** Wave Number */
             wave_number: number;
+        };
+        /**
+         * ExplainScopeReq
+         * @description Dry-run impact scope request for POST /projects/{project_id}/vault/explain-scope.
+         */
+        ExplainScopeReq: {
+            /**
+             * Full Rebuild
+             * @default false
+             */
+            full_rebuild: boolean;
+            /** Registry Path */
+            registry_path?: string | null;
+            /** Wave Id */
+            wave_id?: string | null;
+        };
+        /**
+         * ExplainScopeResp
+         * @description Dry-run impact scope breakdown returned by explain_run_scope / --explain-scope.
+         */
+        ExplainScopeResp: {
+            /** Carried Forward Entities */
+            carried_forward_entities?: string[];
+            /** Clean Tables */
+            clean_tables?: string[];
+            /** Dirty Entities */
+            dirty_entities?: string[];
+            /** Dirty Tables */
+            dirty_tables?: string[];
+            /**
+             * Estimated Shards
+             * @default 0
+             */
+            estimated_shards: number;
+            /**
+             * Estimated Tokens
+             * @default 0
+             */
+            estimated_tokens: number;
+            /**
+             * Full Rebuild
+             * @default false
+             */
+            full_rebuild: boolean;
+            /**
+             * Has Zone3 Consumer
+             * @default false
+             */
+            has_zone3_consumer: boolean;
+            /** Impacted Clusters */
+            impacted_clusters?: string[];
+            /** Invalidated Z3 */
+            invalidated_z3?: string[];
+            /** Mounted Epoch Diffs */
+            mounted_epoch_diffs?: components["schemas"]["MountedEpochDiff"][];
+            /**
+             * Skip Stage3A
+             * @default false
+             */
+            skip_stage3a: boolean;
         };
         /**
          * ExternalMapping
@@ -5980,13 +6625,13 @@ export interface components {
          * HashRecipeSpec
          * @description Storage-neutral Algorithm A.5 hash recipe lowered by target compilers.
          */
-        HashRecipeSpec: {
+        "HashRecipeSpec-Input": {
             /** Bkcc Col */
             bkcc_col?: string | null;
             /** Bkcc Literal */
             bkcc_literal?: string | null;
             /** Error Predicate */
-            error_predicate?: (components["schemas"]["PredicateBranch"] | components["schemas"]["PredicateLeaf"]) | null;
+            error_predicate?: (components["schemas"]["PredicateBranch-Input"] | components["schemas"]["PredicateLeaf"]) | null;
             /**
              * Is Optional Inapplicable
              * @default false
@@ -5995,7 +6640,7 @@ export interface components {
             /** Key Columns */
             key_columns?: string[];
             /** Participant Specs */
-            participant_specs?: components["schemas"]["LinkParticipantHashSpec"][];
+            participant_specs?: components["schemas"]["LinkParticipantHashSpec-Input"][];
             /**
              * Recipe Kind
              * @enum {string}
@@ -6008,7 +6653,41 @@ export interface components {
             /** Target Col */
             target_col: string;
             /** Unknown Predicate */
-            unknown_predicate?: (components["schemas"]["PredicateBranch"] | components["schemas"]["PredicateLeaf"]) | null;
+            unknown_predicate?: (components["schemas"]["PredicateBranch-Input"] | components["schemas"]["PredicateLeaf"]) | null;
+        };
+        /**
+         * HashRecipeSpec
+         * @description Storage-neutral Algorithm A.5 hash recipe lowered by target compilers.
+         */
+        "HashRecipeSpec-Output": {
+            /** Bkcc Col */
+            bkcc_col?: string | null;
+            /** Bkcc Literal */
+            bkcc_literal?: string | null;
+            /** Error Predicate */
+            error_predicate?: (components["schemas"]["PredicateBranch-Output"] | components["schemas"]["PredicateLeaf"]) | null;
+            /**
+             * Is Optional Inapplicable
+             * @default false
+             */
+            is_optional_inapplicable: boolean;
+            /** Key Columns */
+            key_columns?: string[];
+            /** Participant Specs */
+            participant_specs?: components["schemas"]["LinkParticipantHashSpec-Output"][];
+            /**
+             * Recipe Kind
+             * @enum {string}
+             */
+            recipe_kind: "HUB_HK" | "LINK_HK" | "SAT_HASH_DIFF";
+            /** Sort Alphabetically */
+            sort_alphabetically: boolean;
+            /** Source Columns */
+            source_columns: string[];
+            /** Target Col */
+            target_col: string;
+            /** Unknown Predicate */
+            unknown_predicate?: (components["schemas"]["PredicateBranch-Output"] | components["schemas"]["PredicateLeaf"]) | null;
         };
         /**
          * HealthResp
@@ -6196,7 +6875,25 @@ export interface components {
          * IRField
          * @description Physical column definition with monotonic field_id for Iceberg/DDL stability.
          */
-        IRField: {
+        "IRField-Input": {
+            /** Classification Tag */
+            classification_tag?: string | null;
+            /** Field Id */
+            field_id: number;
+            /** Is Pii */
+            is_pii: boolean;
+            /** Logical Type */
+            logical_type: ("FIXED_BINARY_32" | "UTF8_STRING" | "INT32" | "INT64" | "DATE32" | "TIMESTAMP_UTC_US" | "BOOLEAN" | "JSON_DOCUMENT") | components["schemas"]["DecimalType"] | components["schemas"]["ArrayType-Input"] | components["schemas"]["MapType-Input"] | components["schemas"]["StructType-Input"];
+            /** Name */
+            name: string;
+            /** Nullable */
+            nullable: boolean;
+        };
+        /**
+         * IRField
+         * @description Physical column definition with monotonic field_id for Iceberg/DDL stability.
+         */
+        "IRField-Output": {
             /** Classification Tag */
             classification_tag?: string | null;
             /** Field Id */
@@ -6455,13 +7152,13 @@ export interface components {
          * LinkParticipantHashSpec
          * @description Per-participant Algorithm A.5 hash specification inside a Link HashRecipeSpec.
          */
-        LinkParticipantHashSpec: {
+        "LinkParticipantHashSpec-Input": {
             /** Bkcc Col */
             bkcc_col?: string | null;
             /** Bkcc Literal */
             bkcc_literal?: string | null;
             /** Error Predicate */
-            error_predicate?: (components["schemas"]["PredicateBranch"] | components["schemas"]["PredicateLeaf"]) | null;
+            error_predicate?: (components["schemas"]["PredicateBranch-Input"] | components["schemas"]["PredicateLeaf"]) | null;
             /**
              * Hub Name
              * @default
@@ -6487,7 +7184,45 @@ export interface components {
             /** Target Hub Binding Table Id */
             target_hub_binding_table_id?: string | null;
             /** Unknown Predicate */
-            unknown_predicate?: (components["schemas"]["PredicateBranch"] | components["schemas"]["PredicateLeaf"]) | null;
+            unknown_predicate?: (components["schemas"]["PredicateBranch-Input"] | components["schemas"]["PredicateLeaf"]) | null;
+        };
+        /**
+         * LinkParticipantHashSpec
+         * @description Per-participant Algorithm A.5 hash specification inside a Link HashRecipeSpec.
+         */
+        "LinkParticipantHashSpec-Output": {
+            /** Bkcc Col */
+            bkcc_col?: string | null;
+            /** Bkcc Literal */
+            bkcc_literal?: string | null;
+            /** Error Predicate */
+            error_predicate?: (components["schemas"]["PredicateBranch-Output"] | components["schemas"]["PredicateLeaf"]) | null;
+            /**
+             * Hub Name
+             * @default
+             */
+            hub_name: string;
+            /**
+             * Is Degenerate
+             * @default false
+             */
+            is_degenerate: boolean;
+            /** Is Nullable */
+            is_nullable?: boolean | null;
+            /**
+             * Key Tier
+             * @default TIER_2_ENTERPRISE_SOR
+             * @enum {string}
+             */
+            key_tier: "TIER_1_GLOBAL_STANDARD" | "TIER_2_ENTERPRISE_SOR" | "TIER_3_LOCAL_SCOPED";
+            /** Role Name */
+            role_name: string;
+            /** Source Columns */
+            source_columns: string[];
+            /** Target Hub Binding Table Id */
+            target_hub_binding_table_id?: string | null;
+            /** Unknown Predicate */
+            unknown_predicate?: (components["schemas"]["PredicateBranch-Output"] | components["schemas"]["PredicateLeaf"]) | null;
         };
         /**
          * LinkParticipantSpec
@@ -6508,7 +7243,7 @@ export interface components {
              * Error Predicate
              * @description Predicate matching Error (-2) sentinel participant rows.
              */
-            error_predicate?: (components["schemas"]["PredicateBranch"] | components["schemas"]["PredicateLeaf"]) | null;
+            error_predicate?: (components["schemas"]["PredicateBranch-Output"] | components["schemas"]["PredicateLeaf"]) | null;
             /**
              * Fk Col Name
              * @description Physical foreign hash-key column name in the Link.
@@ -6548,7 +7283,7 @@ export interface components {
              * Unknown Predicate
              * @description Predicate matching Unknown (-1) sentinel participant rows.
              */
-            unknown_predicate?: (components["schemas"]["PredicateBranch"] | components["schemas"]["PredicateLeaf"]) | null;
+            unknown_predicate?: (components["schemas"]["PredicateBranch-Output"] | components["schemas"]["PredicateLeaf"]) | null;
         };
         /**
          * LiteralExpr
@@ -6587,7 +7322,7 @@ export interface components {
             /** Dedup Order Cols */
             dedup_order_cols?: string[];
             /** Filter Ast */
-            filter_ast?: (components["schemas"]["PredicateBranch"] | components["schemas"]["PredicateLeaf"]) | null;
+            filter_ast?: (components["schemas"]["PredicateBranch-Output"] | components["schemas"]["PredicateLeaf"]) | null;
             /** Require Review Status */
             require_review_status?: "APPROVED" | null;
             /** Source Table Id */
@@ -6597,7 +7332,43 @@ export interface components {
          * LockedHubGrainSpec
          * @description Sealed physical and per-binding Business Key grain, KeyTier, BKCC, and type contract.
          */
-        LockedHubGrainSpec: {
+        "LockedHubGrainSpec-Input": {
+            /** Binding Bk Tuples */
+            binding_bk_tuples?: {
+                [key: string]: string[];
+            };
+            /** Binding Key Tiers */
+            binding_key_tiers?: {
+                [key: string]: "TIER_1_GLOBAL_STANDARD" | "TIER_2_ENTERPRISE_SOR" | "TIER_3_LOCAL_SCOPED";
+            };
+            /** Bk Types */
+            bk_types?: {
+                [key: string]: ("FIXED_BINARY_32" | "UTF8_STRING" | "INT32" | "INT64" | "DATE32" | "TIMESTAMP_UTC_US" | "BOOLEAN" | "JSON_DOCUMENT") | components["schemas"]["DecimalType"] | components["schemas"]["ArrayType-Input"] | components["schemas"]["MapType-Input"] | components["schemas"]["StructType-Input"];
+            };
+            /** Bkcc Cols */
+            bkcc_cols?: {
+                [key: string]: string | null;
+            };
+            /** Bkcc Literals */
+            bkcc_literals?: {
+                [key: string]: string | null;
+            };
+            /**
+             * Canonical Bk Tuple
+             * @default []
+             */
+            canonical_bk_tuple: string[];
+            /**
+             * Key Tier
+             * @enum {string}
+             */
+            key_tier: "TIER_1_GLOBAL_STANDARD" | "TIER_2_ENTERPRISE_SOR" | "TIER_3_LOCAL_SCOPED";
+        };
+        /**
+         * LockedHubGrainSpec
+         * @description Sealed physical and per-binding Business Key grain, KeyTier, BKCC, and type contract.
+         */
+        "LockedHubGrainSpec-Output": {
             /** Binding Bk Tuples */
             binding_bk_tuples?: {
                 [key: string]: string[];
@@ -6728,13 +7499,33 @@ export interface components {
          * LogicalPortContractSpec
          * @description Backward-compatible Zone-2/3 Logical Port view contract exported by a domain.
          */
-        LogicalPortContractSpec: {
+        "LogicalPortContractSpec-Input": {
             /** Contract Sha256 */
             contract_sha256: string;
             /** Entity Name */
             entity_name: string;
             /** Exposed Fields */
-            exposed_fields?: components["schemas"]["IRField"][];
+            exposed_fields?: components["schemas"]["IRField-Input"][];
+            /** Parent Hk Col */
+            parent_hk_col: string;
+            /** Port View Name */
+            port_view_name: string;
+            /** Upstream Project Id */
+            upstream_project_id: string;
+            /** Upstream Wave Number */
+            upstream_wave_number: number;
+        };
+        /**
+         * LogicalPortContractSpec
+         * @description Backward-compatible Zone-2/3 Logical Port view contract exported by a domain.
+         */
+        "LogicalPortContractSpec-Output": {
+            /** Contract Sha256 */
+            contract_sha256: string;
+            /** Entity Name */
+            entity_name: string;
+            /** Exposed Fields */
+            exposed_fields?: components["schemas"]["IRField-Output"][];
             /** Parent Hk Col */
             parent_hk_col: string;
             /** Port View Name */
@@ -6782,7 +7573,7 @@ export interface components {
          */
         MartViewSpec: {
             /** Columns */
-            columns?: components["schemas"]["IRField"][];
+            columns?: components["schemas"]["IRField-Output"][];
             /** Dedup Field Specs */
             dedup_field_specs?: string[];
             /** Joined Entities */
@@ -7074,6 +7865,39 @@ export interface components {
             v7_score: number | null;
         };
         /**
+         * MountedContractSummaryResp
+         * @description Mounted upstream entity contract enriched with UPSTREAM_WAVE_AVAILABLE advisories.
+         */
+        MountedContractSummaryResp: {
+            /** Advisories */
+            advisories?: string[];
+            /** Available Epoch */
+            available_epoch?: number | null;
+            /** Contract Epoch */
+            contract_epoch: number;
+            /** Contract Sha256 */
+            contract_sha256: string;
+            /** Entity Name */
+            entity_name: string;
+            hub_contract?: components["schemas"]["EnterpriseHubContractSpec-Output"] | null;
+            /**
+             * Is Breaking Upgrade
+             * @default false
+             */
+            is_breaking_upgrade: boolean;
+            /** Logical Ports */
+            logical_ports?: components["schemas"]["LogicalPortContractSpec-Output"][];
+            /**
+             * Mount Role
+             * @enum {string}
+             */
+            mount_role: "EXTERNAL_READ_ONLY" | "HUB_FEEDER";
+            /** Upstream Project Id */
+            upstream_project_id: string;
+            /** Upstream Wave Number */
+            upstream_wave_number: number;
+        };
+        /**
          * MountedEntityContractSpec
          * @description Copy-on-pin upstream entity mount embedded inside consumer Vault IR.
          */
@@ -7084,9 +7908,9 @@ export interface components {
             contract_sha256: string;
             /** Entity Name */
             entity_name: string;
-            hub_contract?: components["schemas"]["EnterpriseHubContractSpec"] | null;
+            hub_contract?: components["schemas"]["EnterpriseHubContractSpec-Output"] | null;
             /** Logical Ports */
-            logical_ports?: components["schemas"]["LogicalPortContractSpec"][];
+            logical_ports?: components["schemas"]["LogicalPortContractSpec-Output"][];
             /**
              * Mount Role
              * @enum {string}
@@ -7096,6 +7920,44 @@ export interface components {
             upstream_project_id: string;
             /** Upstream Wave Number */
             upstream_wave_number: number;
+        };
+        /**
+         * MountedEpochDiff
+         * @description Epoch and port compatibility diff for one mounted upstream entity contract.
+         */
+        MountedEpochDiff: {
+            /** Added Ports */
+            added_ports?: string[];
+            /** Advisory */
+            advisory?: string | null;
+            /** Available Epoch */
+            available_epoch?: number | null;
+            /** Available Wave Number */
+            available_wave_number?: number | null;
+            /** Breaking Reasons */
+            breaking_reasons?: string[];
+            /** Changed Ports */
+            changed_ports?: string[];
+            /** Entity Name */
+            entity_name: string;
+            /**
+             * Is Breaking
+             * @default false
+             */
+            is_breaking: boolean;
+            /**
+             * Mount Role
+             * @enum {string}
+             */
+            mount_role: "EXTERNAL_READ_ONLY" | "HUB_FEEDER";
+            /** Mounted Epoch */
+            mounted_epoch: number;
+            /** Mounted Wave Number */
+            mounted_wave_number: number;
+            /** Removed Ports */
+            removed_ports?: string[];
+            /** Upstream Project Id */
+            upstream_project_id: string;
         };
         /**
          * OntologyAccountabilityPreviewReq
@@ -8090,9 +8952,22 @@ export interface components {
          * PredicateBranch
          * @description Boolean conjunction or disjunction over PredicateNode children.
          */
-        PredicateBranch: {
+        "PredicateBranch-Input": {
             /** Children */
-            children: (components["schemas"]["PredicateBranch"] | components["schemas"]["PredicateLeaf"])[];
+            children: (components["schemas"]["PredicateBranch-Input"] | components["schemas"]["PredicateLeaf"])[];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            op: "AND" | "OR";
+        };
+        /**
+         * PredicateBranch
+         * @description Boolean conjunction or disjunction over PredicateNode children.
+         */
+        "PredicateBranch-Output": {
+            /** Children */
+            children: (components["schemas"]["PredicateBranch-Output"] | components["schemas"]["PredicateLeaf"])[];
             /**
              * @description discriminator enum property added by openapi-typescript
              * @enum {string}
@@ -8250,6 +9125,42 @@ export interface components {
             title: string;
             /** Updated At */
             updated_at: string;
+        };
+        /**
+         * ProjectMountAddReq
+         * @description Request payload mounting a PublishedDomainContract JSON or .opendv.zip into a project.
+         */
+        ProjectMountAddReq: {
+            /** Contract File */
+            contract_file?: string | null;
+            /** Entity Name */
+            entity_name?: string | null;
+            /** From Bundle */
+            from_bundle?: string | null;
+            /**
+             * Role
+             * @default EXTERNAL_READ_ONLY
+             * @enum {string}
+             */
+            role: "EXTERNAL_READ_ONLY" | "HUB_FEEDER";
+            /** Wave Id */
+            wave_id?: string | null;
+        };
+        /**
+         * ProjectMountUpgradeReq
+         * @description Request payload upgrading pinned mounted contracts inside a project.
+         */
+        ProjectMountUpgradeReq: {
+            /** Contract File */
+            contract_file?: string | null;
+            /** Entity Name */
+            entity_name?: string | null;
+            /** From Bundle */
+            from_bundle?: string | null;
+            /** Registry Path */
+            registry_path?: string | null;
+            /** Wave Id */
+            wave_id?: string | null;
         };
         /**
          * ProjectSettingsPatchReq
@@ -8541,6 +9452,24 @@ export interface components {
              * @enum {string}
              */
             status: "MISSING_PREREQ" | "CONFIGURED_UNVERIFIED" | "VERIFIED" | "AUTH_FAILED";
+        };
+        /**
+         * PublishedDomainContract
+         * @description Sealed upstream domain contract snapshot mounted by downstream consumer projects.
+         */
+        PublishedDomainContract: {
+            /** Contract Epoch */
+            contract_epoch: number;
+            /** Contract Sha256 */
+            contract_sha256: string;
+            /** Hub Contracts */
+            hub_contracts?: components["schemas"]["EnterpriseHubContractSpec-Input"][];
+            /** Logical Ports */
+            logical_ports?: components["schemas"]["LogicalPortContractSpec-Input"][];
+            /** Project Id */
+            project_id: string;
+            /** Wave Number */
+            wave_number: number;
         };
         /**
          * QueryLogDerivedMetricHint
@@ -9694,7 +10623,7 @@ export interface components {
             };
             /** Doc Citations */
             doc_citations?: components["schemas"]["DocumentCitationRef"][];
-            hash_recipe?: components["schemas"]["HashRecipeSpec"] | null;
+            hash_recipe?: components["schemas"]["HashRecipeSpec-Output"] | null;
             /** Key Tier */
             key_tier?: ("TIER_1_GLOBAL_STANDARD" | "TIER_2_ENTERPRISE_SOR" | "TIER_3_LOCAL_SCOPED") | null;
             load_semantics?: components["schemas"]["LoadSemanticsSpec"] | null;
@@ -10082,11 +11011,11 @@ export interface components {
                 [key: string]: string;
             };
             /** Hash Recipes */
-            hash_recipes?: components["schemas"]["HashRecipeSpec"][];
+            hash_recipes?: components["schemas"]["HashRecipeSpec-Output"][];
             /** Lateral Unnests */
             lateral_unnests?: components["schemas"]["LateralUnnestSpec"][];
             /** Projected Fields */
-            projected_fields?: components["schemas"]["IRField"][];
+            projected_fields?: components["schemas"]["IRField-Output"][];
             /** Source Id */
             source_id: string;
             /** Source Table Id */
@@ -10130,12 +11059,41 @@ export interface components {
          * @description Request payload for POST /api/v1/projects/{id}/storage/compile.
          */
         StorageCompileReq: {
+            /** Core Schema Override */
+            core_schema_override?: string | null;
+            /** Crosswalk Contracts */
+            crosswalk_contracts?: components["schemas"]["EnterpriseCrosswalkContractSpec"][];
             /**
              * Dbt Sql Dialect
              * @default duckdb
              * @enum {string}
              */
             dbt_sql_dialect: "duckdb" | "databricks" | "snowflake" | "postgres" | "bigquery" | "tsql" | "redshift" | "clickhouse";
+            /**
+             * Execute Estate Tests
+             * @default false
+             */
+            execute_estate_tests: boolean;
+            /**
+             * Full Rebuild
+             * @default false
+             */
+            full_rebuild: boolean;
+            /**
+             * High Water Mark
+             * @default 1970-01-01T00:00:00Z
+             */
+            high_water_mark: string;
+            /**
+             * Include Estate Tests
+             * @default false
+             */
+            include_estate_tests: boolean;
+            /**
+             * Prefix Len
+             * @default 8
+             */
+            prefix_len: number;
             /** Target Id */
             target_id: string;
             /**
@@ -10151,12 +11109,41 @@ export interface components {
          * @description Request payload for migrate and regenerate endpoints.
          */
         StorageTargetReq: {
+            /** Core Schema Override */
+            core_schema_override?: string | null;
+            /** Crosswalk Contracts */
+            crosswalk_contracts?: components["schemas"]["EnterpriseCrosswalkContractSpec"][];
+            /**
+             * Execute Estate Tests
+             * @default false
+             */
+            execute_estate_tests: boolean;
+            /**
+             * Full Rebuild
+             * @default false
+             */
+            full_rebuild: boolean;
+            /**
+             * High Water Mark
+             * @default 1970-01-01T00:00:00Z
+             */
+            high_water_mark: string;
+            /**
+             * Include Estate Tests
+             * @default false
+             */
+            include_estate_tests: boolean;
             /**
              * Interrupts Mode
              * @default auto
              * @enum {string}
              */
             interrupts_mode: "auto" | "advisory_only";
+            /**
+             * Prefix Len
+             * @default 8
+             */
+            prefix_len: number;
             /**
              * Seal
              * @default false
@@ -10890,6 +11877,11 @@ export interface components {
                     [key: string]: number;
                 };
             } | null;
+            /**
+             * Explain Scope
+             * @default false
+             */
+            explain_scope: boolean;
             /** Fk Turnover By Table */
             fk_turnover_by_table?: {
                 [key: string]: {
@@ -10999,10 +11991,16 @@ export interface components {
              * @default false
              */
             is_planned_concept: boolean;
+            /** Mount Role */
+            mount_role?: ("EXTERNAL_READ_ONLY" | "HUB_FEEDER") | null;
             /** Parent Or Hub */
             parent_or_hub?: string | null;
             /** Plain Summary */
             plain_summary: string;
+            /** Upstream Project Id */
+            upstream_project_id?: string | null;
+            /** Upstream Wave Number */
+            upstream_wave_number?: number | null;
             /** Wave Tag */
             wave_tag?: string | null;
             /**
@@ -11573,6 +12571,233 @@ export interface operations {
             };
         };
     };
+    diff_conformance_contracts_api_v1_conformance_registry_diff_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConformanceDiffReq"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConformanceDiffResp"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    init_conformance_registry_api_v1_conformance_registry_init_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConformanceRegistryPathReq"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConformanceRegistryInitResp"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_conformance_contracts_api_v1_conformance_registry_list_get: {
+        parameters: {
+            query: {
+                registry_path: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConformanceRegistryListResp"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    propose_conformance_from_project_api_v1_conformance_registry_propose_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConformanceProposeReq"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConformanceProposeResp"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    publish_conformance_contract_api_v1_conformance_registry_publish_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConformancePublishReq"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConformancePublishResp"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_conformance_registry_status_api_v1_conformance_registry_status_get: {
+        parameters: {
+            query: {
+                registry_path: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConformanceRegistryStatusResp"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    verify_conformance_registry_api_v1_conformance_registry_verify_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConformanceRegistryPathReq"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConformanceRegistryVerifyResp"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_health_api_v1_health_get: {
         parameters: {
             query?: never;
@@ -11939,6 +13164,41 @@ export interface operations {
                 content: {
                     "application/json": unknown;
                     "application/zip": string;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    snapshot_conformance_registry_api_v1_projects__project_id__conformance_snapshot_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConformanceSnapshotReq"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConformanceSnapshotResp"];
                 };
             };
             /** @description Validation Error */
@@ -12388,6 +13648,147 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LeaseReleaseResp"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_project_mounts_api_v1_projects__project_id__mounts_get: {
+        parameters: {
+            query?: {
+                wave_id?: string | null;
+                registry_path?: string | null;
+            };
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MountedContractSummaryResp"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    add_project_mount_api_v1_projects__project_id__mounts_add_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProjectMountAddReq"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MountedEntityContractSpec"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    diff_project_mounts_api_v1_projects__project_id__mounts_diff_get: {
+        parameters: {
+            query?: {
+                contract_file?: string | null;
+                from_bundle?: string | null;
+                registry_path?: string | null;
+                entity_name?: string | null;
+                wave_id?: string | null;
+            };
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MountedEpochDiff"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    upgrade_project_mount_api_v1_projects__project_id__mounts_upgrade_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProjectMountUpgradeReq"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MountedEntityContractSpec"][];
                 };
             };
             /** @description Validation Error */
@@ -14106,6 +15507,41 @@ export interface operations {
             };
         };
     };
+    run_storage_estate_tests_api_v1_projects__project_id__storage_estate_tests_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EstateTestsReq"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EstateTestsResp"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     migrate_target_api_v1_projects__project_id__storage_migrate_post: {
         parameters: {
             query?: never;
@@ -14446,6 +15882,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["VaultEntityDetailResp"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    explain_vault_scope_api_v1_projects__project_id__vault_explain_scope_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["ExplainScopeReq"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExplainScopeResp"];
                 };
             };
             /** @description Validation Error */

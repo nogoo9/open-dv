@@ -23,6 +23,7 @@ from opendv.models.wire_dtos_discovery import ProjectImportPathReq, SourceReatta
 from opendv.models.wire_dtos_ingestion import Stage1JobEvent
 from opendv.service.app_service import OpenDVService
 
+from ._routes_conformance import router as conformance_router
 from ._routes_ingestion import router as ingestion_router
 from ._routes_visibility import router as visibility_router
 from ._security import LoopbackAndContentTypeMiddleware, register_exception_handlers
@@ -229,6 +230,7 @@ def create_app(
     app.include_router(workflows_router, prefix="/api/v1")
     app.include_router(visibility_router, prefix="/api/v1")
     app.include_router(ingestion_router, prefix="/api/v1")
+    app.include_router(conformance_router, prefix="/api/v1")
     _mount_conditional_spa(app)
     _install_openapi_customizer(app)
     return app

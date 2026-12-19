@@ -13,6 +13,7 @@ from opendv.modeling._stage3b_z3 import (
     MAX_STAGE3B_ENTITIES_PER_TURN,
     Stage3BDraftPatch,
     Z2EntitySkeleton,
+    apply_stage3b_patch,
     build_stage3b_steiner_skeletons,
     merge_stage3b_patches,
     should_run_stage3b,
@@ -813,3 +814,160 @@ def test_stage3b_triggers_on_multibatch_sharding_and_zero_raw_table_consumer() -
         assert seen == ["Stage3BDraftPatch"]
 
     asyncio.run(_run())
+
+
+def test_stage3b_steiner_pits_bridges_bv_marts_and_patches() -> None:
+    """Exercise Stage-3B Steiner skeleton seeding across PIT/Bridge/BV/CertIR and patch merge."""
+    from opendv.models.business_vault import BusinessRuleSatSpec
+    from opendv.models.diagnostics import AntiPatternJustification
+    from opendv.models.ontology import OntologyRelationship
+    from opendv.models.vault_ir_certified import CertifiedVaultIR, PitBridgeSpec
+
+    empty_draft = DraftVaultIR(project_id="p-empty", ontology_version="1.0", wave_number=1)
+    assert build_stage3b_steiner_skeletons(empty_draft) == []
+
+    h_a = _mk_hub("hub_a", "s1:a")
+    h_b = _mk_hub("hub_b", "s1:b")
+    lnk = DraftLinkSpec(
+        link_name="lnk_ab",
+        link_kind="STANDARD",
+        relationship_uri="urn:rel:ab",
+        participants=[
+            LinkParticipantSpec(
+                hub_name="hub_a", role_name="a", fk_col_name="hk_a", source_col_names=["id"]
+            ),
+            LinkParticipantSpec(
+                hub_name="hub_b", role_name="b", fk_col_name="hk_b", source_col_names=["id"]
+            ),
+        ],
+    )
+    hal = DraftLinkSpec(
+        link_name="hal_a_hier",
+        link_kind="HIERARCHICAL",
+        participants=[
+            LinkParticipantSpec(
+                hub_name="hub_a", role_name="p", fk_col_name="hk_a_p", source_col_names=["id"]
+            ),
+            LinkParticipantSpec(
+                hub_name="hub_a", role_name="c", fk_col_name="hk_a_c", source_col_names=["id"]
+            ),
+        ],
+    )
+    pit = DraftPitSpec(pit_name="pit_a", root_entity="hub_a", target_satellites=["sat_a"])
+    brg = DraftBridgeSpec(
+        bridge_name="brg_ab",
+        root_hub="hub_a",
+        hops=[BridgeHopSpec(link_name="hal_a_hier")],
+        recursive_hal_link="hal_a_hier",
+        max_recursion_depth=4,
+    )
+    bv = DraftBusinessRuleSatSpec(
+        sat_name="bv_sat_a",
+        parent_name="hub_a",
+        rule_id="r1",
+        inputs=[BusinessSatInputSpec(alias="ha", entity_name="hub_a", join_kind="ANCHOR")],
+        computed_fields=[
+            BusinessComputedFieldSpec(
+                name="f1",
+                logical_type="UTF8_STRING",
+                expr=ColRefExpr(source_alias="ha", column_name="id"),
+            )
+        ],
+    )
+    draft = DraftVaultIR(
+        project_id="p-3b",
+        ontology_version="1.0",
+        wave_number=1,
+        hubs=[h_a, h_b],
+        links=[lnk, hal],
+        pits=[pit],
+        bridges=[brg],
+        business_rule_sats=[bv],
+    )
+    assert (
+        build_stage3b_steiner_skeletons(
+            DraftVaultIR(project_id="p-3b", ontology_version="1.0", wave_number=1, hubs=[h_a])
+        )
+        == []
+    )
+    assert build_stage3b_steiner_skeletons(draft)
+
+    ont = _mk_ont("a", "b").model_copy(
+        update={
+            "relationships": [
+                OntologyRelationship(
+                    relationship_uri="urn:rel:ab",
+                    relationship_name="a_b",
+                    source_concept_uri="urn:c:a",
+                    target_concept_uri="urn:c:b",
+                    cardinality="MANY_TO_ONE",
+                    target_link="lnk_ab",
+                    grain_semantics="One b per a.",
+                    description="Relationship between a and b.",
+                )
+            ]
+        }
+    )
+    cq = CompetencyQuestionSpec(
+        cq_id="CQ-REL-1",
+        question_text="Check a-b link",
+        anchor_concept_uri="urn:c:a",
+        required_relationship_uris=["urn:rel:ab"],
+    )
+    cert_ir = CertifiedVaultIR(
+        project_id="p-3b",
+        ontology_version="1.0",
+        wave_number=1,
+        pit_bridges=[
+            PitBridgeSpec(
+                object_name="pit_cert_a",
+                object_kind="PIT",
+                root_hub="hub_a",
+                target_satellites_or_links=["hub_b"],
+                grain_cols=["hk_a", "snapshot_dts"],
+            )
+        ],
+        business_rule_sats=[
+            BusinessRuleSatSpec(
+                sat_name=bv.sat_name,
+                parent_name=bv.parent_name,
+                parent_hk_col="hk_a",
+                rule_id=bv.rule_id,
+                inputs=bv.inputs,
+                computed_fields=bv.computed_fields,
+            )
+        ],
+    )
+    skels = build_stage3b_steiner_skeletons(
+        draft,
+        certified_ir=cert_ir,
+        ontology=ont,
+        competency_questions=[cq],
+        hop_limit=1,
+        max_entities_per_turn=3,
+    )
+    assert skels
+
+    mart = DraftMartViewSpec(mart_name="mart_ab", root_entity="hub_a")
+    just = AntiPatternJustification(
+        waiver_id="w1",
+        rule_id="DV-AP-001",
+        entity_name="hub_a",
+        rationale="Reviewed justification for unit coverage.",
+        actor="agent",
+    )
+    merged = merge_stage3b_patches(
+        [
+            Stage3BDraftPatch(
+                pits=[pit],
+                bridges=[brg],
+                business_rule_sats=[bv],
+                links=[lnk],
+                information_marts=[mart],
+                justifications=[just],
+            )
+        ]
+    )
+    updated, out_marts = apply_stage3b_patch(draft, merged)
+    assert [m.mart_name for m in out_marts] == ["mart_ab"]
+    assert updated.justifications and updated.pits and updated.bridges

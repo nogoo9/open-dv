@@ -29,7 +29,12 @@ from opendv.models.vault_ir_certified import CertifiedVaultIR
 from opendv.project.core.service import ProjectService
 from opendv.project.core.waves import build_input_provenance
 from opendv.project.stores._sqlite_ddl import open_sqlite_conn, run_ro_query
-from opendv.project.stores._sqlite_merkle import ENTITY_DIFF_EXCEPT_SQL, diff_revisions_except
+from opendv.project.stores._sqlite_merkle import (
+    ENTITY_DIFF_EXCEPT_SQL,
+    diff_revisions_except,
+    gc_unpinned_blobs,
+    hydrate_scoped_slice,
+)
 from opendv.project.stores._sqlite_queries import verify_project_db
 from opendv.project.stores.runtime_sqlite import SqliteRuntimeStore
 from opendv.project.stores.sqlite import SqliteProjectStore
@@ -841,3 +846,54 @@ def test_m1a_5000_table_heap_and_latency_benchmarks(tmp_path: Path) -> None:
     assert len(changed) == 100
     assert len(full_diff["modified"]) == 100
     assert diff_ms < 10.0, f"SQL EXCEPT wave diff took {diff_ms:.2f} ms (limit < 10 ms)"
+
+
+def test_sqlite_merkle_hydrate_scoped_slice_diff_and_gc(tmp_path: Path) -> None:
+    """Exercise hydrate_scoped_slice, add/remove revision diffs, and pinned-extra GC retention."""
+    store, _, svc = _make_env(tmp_path)
+    pid = "p-merkle"
+    svc.init_project(pid, "finance", ProjectSettingsSnapshot())
+    ir1 = _build_synthetic_ir_dict(pid, wave_number=1, num_tables=1, num_hubs=1, num_links=0, cols_per_table=1)
+    hub0 = ir1["hubs"][0]
+    hub1 = {**hub0, "hub_name": "hub_extra", "concept_uri": "urn:ent:extra"}
+    ir2 = {**ir1, "hubs": [hub1]}
+
+    for rev_id, parent_id, ir_dict in (("rev-1", None, ir1), ("rev-2", "rev-1", ir2)):
+        view = svc.get_project_view(pid)
+        wid = view.open_wave_id
+        assert wid is not None
+        prov = build_input_provenance(
+            view, active_artifacts=[], wave_artifacts=[], ocr_receipts=[], target_wave_id=wid
+        )
+        svc.commit_changeset(
+            ProjectChangeSet(
+                project_id=pid,
+                required_lease_epoch=view.lease_fence_epoch,
+                artifact_writes=[
+                    ArtifactWriteOp(
+                        revision_id=rev_id,
+                        kind=ArtifactKind.VAULT_IR,
+                        key="default",
+                        wave_id=wid,
+                        parent_rev_id=parent_id,
+                        content_sha256=sha256_jcs(ir_dict),
+                        payload=ir_dict,
+                        input_provenance=prov,
+                        metadata=_meta(rev_id),
+                    )
+                ],
+            )
+        )
+
+    with closing(open_sqlite_conn(store.project_db_path(pid), read_only=False)) as conn:
+        slc = hydrate_scoped_slice(conn, pid, "rev-2", {"hub": ["hub_extra"]}, deep_verify=True)
+        assert "hub_extra" in slc.entities["hub"]
+        d = diff_revisions_except(conn, "rev-1", "rev-2")
+        assert d["added"] and d["removed"]
+        with pytest.raises(OpenDVError) as exc_info:
+            hydrate_scoped_slice(conn, pid, "rev-missing", {"hub": ["hub_extra"]})
+        assert exc_info.value.error_code == ErrorCode.RESOURCE_NOT_FOUND
+        pinned_sha = str(
+            conn.execute("SELECT content_sha256 FROM artifacts WHERE revision_id = 'rev-2'").fetchone()[0]
+        )
+        assert gc_unpinned_blobs(conn, pinned_extra_sha256s=[pinned_sha]) >= 0

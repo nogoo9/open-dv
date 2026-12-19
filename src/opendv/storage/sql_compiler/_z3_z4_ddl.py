@@ -28,6 +28,10 @@ from opendv.storage.sql_compiler._ddl_common import (
     to_sqlglot_ident,
     wrap_replace_view,
 )
+from opendv.storage.sql_compiler._federation_compiler import (
+    qualify_federated_name,
+    resolve_federation_context,
+)
 from opendv.storage.sql_compiler.dialect_hashing import zero_key_hex_sql
 
 
@@ -251,6 +255,8 @@ def build_mart_view_ddl(
     ir: CertifiedVaultIR,
     profile: SqlDialectProfile,
     aliases: Mapping[str, str],
+    *,
+    core_schema_override: str | None = None,
 ) -> list[str]:
     """Build Z3/Z4 Information Mart or ESAT interval view DDL excluding Zero/Ghost sentinel rows."""
     if mart.view_kind == "ESAT_INTERVALS":
@@ -262,11 +268,28 @@ def build_mart_view_ddl(
     if hub is not None and hub.is_planned_concept:
         return []
 
-    root_full = qualify_name("Z2", mart.root_entity, aliases, dialect)
+    fed = (
+        resolve_federation_context(ir, core_schema_override=core_schema_override)
+        if (ir.mounted_contracts or ir.logical_ports)
+        else None
+    )
+    root_port = fed.ports_by_name.get(mart.root_entity) if fed is not None else None
+    root_full = qualify_federated_name(
+        "Z3" if root_port is not None else "Z2",
+        mart.root_entity,
+        aliases,
+        dialect,
+        ir,
+        core_schema_override=core_schema_override,
+    )
     src_root_hk = (
         hub.columns[0].name
         if (hub and hub.columns)
-        else f"hk_{mart.root_entity.removeprefix('hub_')}"
+        else (
+            root_port.parent_hk_col
+            if root_port is not None
+            else f"hk_{mart.root_entity.removeprefix('hub_')}"
+        )
     )
     q_srhk = quote_ident(src_root_hk, dialect)
     used_aliases: set[str] = set()
@@ -287,8 +310,28 @@ def build_mart_view_ddl(
     joins: list[str] = []
     for ent in mart.joined_entities:
         sat = sats_by_name.get(ent)
-        if sat is None:
+        port_j = fed.ports_by_name.get(ent) if (sat is None and fed is not None) else None
+        if sat is None and port_j is None:
             continue
+        if port_j is not None:
+            ent_full = qualify_federated_name(
+                "Z3", ent, aliases, dialect, ir, core_schema_override=core_schema_override
+            )
+            parent_hk = port_j.parent_hk_col
+            q_phk = quote_ident(parent_hk, dialect)
+            raw_ent_alias = aliases.get(ent, ent)
+            ent_alias = (
+                raw_ent_alias
+                if len(raw_ent_alias.encode("utf-8")) <= profile.max_ident_bytes
+                and raw_ent_alias not in used_aliases
+                else truncate_identifier_utf8(ent, profile.max_ident_bytes, used_aliases)
+            )
+            used_aliases.add(ent_alias)
+            alias_rewrite[ent] = ent_alias
+            q_ent = quote_ident(ent_alias, dialect)
+            joins.append(f"LEFT JOIN {ent_full} AS {q_ent} ON {q_ent}.{q_phk} = {q_root}.{q_srhk}")
+            continue
+        assert sat is not None
         sat_full = qualify_name(sat.zone_id, sat.sat_name, aliases, dialect)
         parent_hk = sat.columns[0].name if sat.columns else src_root_hk
         q_phk = quote_ident(parent_hk, dialect)

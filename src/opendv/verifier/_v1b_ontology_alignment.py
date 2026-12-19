@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 import networkx as nx  # type: ignore[import-untyped]
 
+from opendv.models.conformance import EnterpriseConformancePack, MountedEntityContractSpec
 from opendv.models.diagnostics import (
     AntiPatternJustification,
     DiagnosticSeverity,
@@ -25,30 +26,17 @@ from opendv.models.project import EvolutionLockSpec, OntologyWaiverSpec
 from opendv.models.sources import ColumnProfile, SourceProfile
 from opendv.models.vault_ir_certified import CertifiedHubSpec, CertifiedLinkSpec, CertifiedVaultIR
 from opendv.verifier._v1b_link_helpers import (
+    cfs as _cfs,
+)
+from opendv.verifier._v1b_link_helpers import (
     is_concept_link_realized,
     is_rel_blocked_by_exclusions,
+    is_v1b_waived_or_decided,
     norm_entity_slug,
 )
 from opendv.verifier._v6b_ontology_ap_local import index_profiles, waiver_id
+from opendv.verifier._v25_conf_mounts import mounted_hub_stubs_for_v1b
 
-_KW_SPEC: dict[str, str] = {
-    "DV-STR-018": (
-        "defer,omit,skip,exclude,collapse,merge,hierarchy,subtype,parent,single hub,shared hub,wave"
-    ),
-    "DV-STR-019": ("defer,omit,skip,denormaliz,relationship,link,role,hierarchy,degenerate,wave"),
-    "DV-STR-020": (
-        "keep_in_satellite,keep in satellite,satellite,defer,omit,skip,enum,reference,ref_"
-    ),
-    "DV-STR-022": (
-        "tier,bkcc,surrogate,local,scoped,key_authority,key authority,crosswalk,override"
-    ),
-}
-_V1B_DECISION_KEYWORDS: dict[str, tuple[str, ...]] = {
-    rid: tuple(raw.split(",")) for rid, raw in _KW_SPEC.items()
-}
-_FUTURE_WAVE_RE = re.compile(
-    r"(?i)\b(?:next|future|later|subsequent)\s+wave\b|\bwave[\s_-]*(?:[2-9]\d*|1\d+)\b"
-)
 _SLUG_RE = re.compile(r"[^a-z0-9]+")
 
 
@@ -73,10 +61,6 @@ class V1bIndex:
     cfam: dict[str, set[str]]
     prefs: ModelingPreferences | None
     locks: EvolutionLockSpec | None
-
-
-def _cfs(vals: Iterable[str]) -> set[str]:
-    return {s for v in vals if (s := v.strip().casefold())}
 
 
 def v1b_tbs(tbs: Sequence[ConceptTableBinding], wave: set[str]) -> list[ConceptTableBinding]:
@@ -106,75 +90,26 @@ def v1b_diag(
     )
 
 
-def _is_waived_or_decided(
-    d: VerifierDiagnostic,
-    scope: V1bScope,
-    ir_justs: Sequence[AntiPatternJustification],
-    justs: Sequence[AntiPatternJustification],
-    ont_waivers: Sequence[OntologyWaiverSpec],
-    decisions: Sequence[ProjectModelingDecision],
-) -> bool:
-    if not d.waivable:
-        return False
-    wid, uri_set = d.suggested_waiver_id, ({d.concept_uri} if d.concept_uri else set())
-    e_tgts, ow_tgts = {d.entity_name, "*"} | uri_set, {d.entity_name} | uri_set
-    if any(
-        (j.actor == "human" or j.reviewed_by_v7)
-        and ((j.rule_id == d.rule_id and j.entity_name in e_tgts) or (wid and j.waiver_id == wid))
-        for j in (*ir_justs, *justs)
-    ):
-        return True
-    if any(
-        ow.rule_id == d.rule_id and (ow.concept_uri in ow_tgts or (wid and ow.waiver_id == wid))
-        for ow in ont_waivers
-    ):
-        return True
-    t_names, t_tbls = _cfs(scope.names), _cfs(scope.tables)
-    kws, rid_cf = _V1B_DECISION_KEYWORDS.get(d.rule_id, ()), d.rule_id.casefold()
-    for dec in decisions:
-        if dec.status != "ACTIVE":
-            continue
-        s_ent, s_tbl = _cfs((*dec.scope_entities, *dec.scope_concepts)), _cfs(dec.scope_tables)
-        if not ((s_ent & t_names) or (s_tbl & t_tbls)):
-            continue
-        if wid and wid in dec.linked_waiver_ids:
-            return True
-        blob = " ".join(
-            p
-            for p in (
-                dec.risk_category,
-                dec.title,
-                dec.selected_option_id,
-                dec.selected_option_label,
-                dec.custom_direction,
-                dec.rationale,
-                dec.dedup_key,
-            )
-            if p
-        ).casefold()
-        if rid_cf in blob or any(
-            (_FUTURE_WAVE_RE.search(blob) is not None if kw == "wave" else kw in blob) for kw in kws
-        ):
-            return True
-    return False
-
-
 def _build_idx(
     ir: CertifiedVaultIR,
     ont: GraphAOntology,
     profiles: Sequence[SourceProfile],
     prefs: ModelingPreferences | None,
     locks: EvolutionLockSpec | None,
+    conformance_pack: EnterpriseConformancePack | None = None,
+    mounted_contracts: Sequence[MountedEntityContractSpec] = (),
 ) -> V1bIndex:
     cols, tbls = index_profiles(profiles)
     wave, by_uri = set(tbls.keys()), {c.concept_uri: c for c in ont.concepts}
+    mounted_stubs = mounted_hub_stubs_for_v1b(ir, mounted_contracts, conformance_pack)
+    eff_hubs = [*ir.hubs, *mounted_stubs]
     g: nx.Graph = nx.Graph()
-    g.add_nodes_from(h.hub_name for h in ir.hubs)
+    g.add_nodes_from(h.hub_name for h in eff_hubs)
     for k in ir.links:
         if k.link_kind == "SAME_AS" or k.link_name.startswith("sal_"):
             nx.add_path(g, [p.hub_name for p in k.participants if p.hub_name])
-    sal = {h.hub_name: set(nx.node_connected_component(g, h.hub_name)) for h in ir.hubs}
-    np_hubs = [h for h in ir.hubs if not h.is_planned_concept]
+    sal = {h.hub_name: set(nx.node_connected_component(g, h.hub_name)) for h in eff_hubs}
+    np_hubs = [h for h in eff_hubs if not h.is_planned_concept]
     concepts: list[CanonicalBusinessConcept] = []
     hubs: dict[str, list[CertifiedHubSpec]] = {}
     c_tbs_map: dict[str, list[ConceptTableBinding]] = {}
@@ -446,6 +381,8 @@ def verify_v1b_forward_ontology_alignment(
     active_modeling_decisions: Sequence[ProjectModelingDecision] = (),
     modeling_preferences: ModelingPreferences | None = None,
     evolution_locks: EvolutionLockSpec | None = None,
+    conformance_pack: EnterpriseConformancePack | None = None,
+    mounted_contracts: Sequence[MountedEntityContractSpec] = (),
 ) -> list[VerifierDiagnostic]:
     """Run deterministic Gate V1b forward ontology alignment rules (DV-STR-018..023)."""
     if ontology is None:
@@ -455,14 +392,17 @@ def verify_v1b_forward_ontology_alignment(
         check_v1b_tier_and_temporal,
     )
 
-    idx = _build_idx(ir, ontology, profiles, modeling_preferences, evolution_locks)
+    idx = _build_idx(
+        ir, ontology, profiles, modeling_preferences, evolution_locks,
+        conformance_pack=conformance_pack, mounted_contracts=mounted_contracts,
+    )
     d022, d023 = check_v1b_tier_and_temporal(idx)
     return [
         *(
             d
             for d, st in (*_check_018(idx), *_check_019(idx), *_check_020(idx), *d022)
-            if not _is_waived_or_decided(
-                d, st, ir.justifications, justifications, ontology_waivers,
+            if not is_v1b_waived_or_decided(
+                d, st.names, st.tables, ir.justifications, justifications, ontology_waivers,
                 active_modeling_decisions,
             )
         ),

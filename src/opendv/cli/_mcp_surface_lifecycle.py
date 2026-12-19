@@ -1,4 +1,4 @@
-"""Layer-5 unified stdio MCP domain lifecycle tool surface (20 tools)."""
+"""Layer-5 unified stdio MCP domain lifecycle tool surface (30 tools)."""
 
 from __future__ import annotations
 
@@ -17,6 +17,11 @@ from opendv.cli._mcp_surface_analysis import (
     MANAGED_AGENT_ANALYSIS_MCP_TOOL_NAMES,
     MANAGED_ANALYSIS_MCP_TOOL_NAMES,
     MANAGED_READ_ONLY_ANALYSIS_MCP_TOOL_NAMES,
+)
+from opendv.cli._mcp_surface_conformance import (
+    CONFORMANCE_AGENT_MCP_TOOL_NAMES,
+    CONFORMANCE_MCP_TOOL_NAMES,
+    CONFORMANCE_READ_ONLY_MCP_TOOL_NAMES,
 )
 from opendv.models import (
     CegarPolicy,
@@ -79,6 +84,7 @@ _BASE_LIFECYCLE_TOOL_NAMES: tuple[str, ...] = (
 MCP_TOOL_NAMES: tuple[str, ...] = (
     *_BASE_LIFECYCLE_TOOL_NAMES,
     *MANAGED_ANALYSIS_MCP_TOOL_NAMES,
+    *CONFORMANCE_MCP_TOOL_NAMES,
 )
 
 LIFECYCLE_READ_ONLY_TOOLS: frozenset[str] = frozenset(
@@ -93,6 +99,7 @@ LIFECYCLE_READ_ONLY_TOOLS: frozenset[str] = frozenset(
         "vault_verify",
         "storage_query",
         *MANAGED_READ_ONLY_ANALYSIS_MCP_TOOL_NAMES,
+        *CONFORMANCE_READ_ONLY_MCP_TOOL_NAMES,
     }
 )
 LIFECYCLE_AGENT_STAGE_TOOLS: frozenset[str] = LIFECYCLE_READ_ONLY_TOOLS | frozenset(
@@ -102,6 +109,7 @@ LIFECYCLE_AGENT_STAGE_TOOLS: frozenset[str] = LIFECYCLE_READ_ONLY_TOOLS | frozen
         "vault_build",
         "storage_compile",
         *MANAGED_AGENT_ANALYSIS_MCP_TOOL_NAMES,
+        *CONFORMANCE_AGENT_MCP_TOOL_NAMES,
     }
 )
 LIFECYCLE_STEWARD_TOOLS: frozenset[str] = frozenset(MCP_TOOL_NAMES)
@@ -406,6 +414,7 @@ def register_lifecycle_mcp_tools(
             policy: CegarPolicy | None = None,
             wave_id: str | None = None,
             seal: bool = False,
+            full_rebuild: bool = False,
         ) -> RunStateResp:
             if seal and capability != "steward_full":
                 raise raise_mcp_tool_error(
@@ -416,7 +425,9 @@ def register_lifecycle_mcp_tools(
                         context={"capability": capability, "tool": "vault_build"},
                     ),
                 )
-            req = VaultBuildReq(policy=policy, wave_id=wave_id, seal=seal)
+            req = VaultBuildReq(
+                policy=policy, wave_id=wave_id, seal=seal, full_rebuild=full_rebuild
+            )
             return await run_mcp_async(
                 "vault_build",
                 svc.build_vault(project_id, req, wave_id=wave_id, seal=seal),
@@ -509,17 +520,30 @@ def register_lifecycle_mcp_tools(
             target_id: str,
             dbt_sql_dialect: DbtSqlDialect = "duckdb",
             wave_id: str | None = None,
+            full_rebuild: bool = False,
+            include_estate_tests: bool = False,
+            execute_estate_tests: bool = False,
+            core_schema_override: str | None = None,
+            high_water_mark: str = "1970-01-01T00:00:00Z",
+            prefix_len: int = 8,
+            crosswalk_contracts: list[dict[str, Any]] | None = None,
         ) -> TargetBundleResp | list[TargetBundleResp] | dict[str, Any]:
             def _call() -> TargetBundleResp | list[TargetBundleResp] | dict[str, Any]:
-                res = svc.compile_target(
-                    project_id,
-                    StorageCompileReq(
-                        target_id=target_id,
-                        dbt_sql_dialect=dbt_sql_dialect,
-                        wave_id=wave_id,
-                    ),
-                    wave_id=wave_id,
+                req = StorageCompileReq.model_validate(
+                    {
+                        "target_id": target_id,
+                        "dbt_sql_dialect": dbt_sql_dialect,
+                        "wave_id": wave_id,
+                        "full_rebuild": full_rebuild,
+                        "include_estate_tests": include_estate_tests,
+                        "execute_estate_tests": execute_estate_tests,
+                        "core_schema_override": core_schema_override,
+                        "high_water_mark": high_water_mark,
+                        "prefix_len": prefix_len,
+                        "crosswalk_contracts": crosswalk_contracts or [],
+                    }
                 )
+                res = svc.compile_target(project_id, req, wave_id=wave_id)
                 return bound_json_payload(  # type: ignore[no-any-return]
                     res,
                     summary=f"storage_compile output for '{target_id}' exceeds 64 KB.",
@@ -538,17 +562,32 @@ def register_lifecycle_mcp_tools(
             target_id: str,
             wave_id: str | None = None,
             seal: bool = False,
+            full_rebuild: bool = False,
+            include_estate_tests: bool = False,
+            execute_estate_tests: bool = False,
+            core_schema_override: str | None = None,
+            high_water_mark: str = "1970-01-01T00:00:00Z",
+            prefix_len: int = 8,
+            crosswalk_contracts: list[dict[str, Any]] | None = None,
         ) -> MigrationApplyResp:
-            return await asyncio.to_thread(
-                run_mcp_sync,
-                "storage_migrate",
-                lambda: svc.migrate_target(
-                    project_id,
-                    StorageTargetReq(target_id=target_id, wave_id=wave_id, seal=seal),
-                    wave_id=wave_id,
-                    seal=seal,
-                ),
-            )
+            def _call() -> MigrationApplyResp:
+                req = StorageTargetReq.model_validate(
+                    {
+                        "target_id": target_id,
+                        "wave_id": wave_id,
+                        "seal": seal,
+                        "full_rebuild": full_rebuild,
+                        "include_estate_tests": include_estate_tests,
+                        "execute_estate_tests": execute_estate_tests,
+                        "core_schema_override": core_schema_override,
+                        "high_water_mark": high_water_mark,
+                        "prefix_len": prefix_len,
+                        "crosswalk_contracts": crosswalk_contracts or [],
+                    }
+                )
+                return svc.migrate_target(project_id, req, wave_id=wave_id, seal=seal)
+
+            return await asyncio.to_thread(run_mcp_sync, "storage_migrate", _call)
 
     if "storage_query" in allowed:
 

@@ -34,6 +34,8 @@ _V1_V5_RULE_CATALOG: tuple[tuple[ScorecardGateId, str, str], ...] = (
     ("V1", "DV-STR-023", "Forward temporal_role & user_excluded fidelity"),
     ("V1", "DV-COL-001", "Source column uniqueness & type soundness"),
     ("V1", "DV-COL-002", "System metadata column integrity"),
+    ("V1", "DV-CONF-002", "Unmerged shared Enterprise Hub must use TIER_3_LOCAL_SCOPED"),
+    ("V1", "DV-CONF-003", "Cross-project raw Satellite mount forbidden; require vw_port_*"),
     ("V2", "DV-COL-003", "Hash key & BKCC determinism"),
     ("V2", "DV-COL-004", "Hash-diff recipe canonical ordering"),
     ("V2", "DV-COL-005", "BKCC collision scope policy compliance"),
@@ -53,6 +55,8 @@ _V1_V5_RULE_CATALOG: tuple[tuple[ScorecardGateId, str, str], ...] = (
     ("V5", "DV-EVO-006", "Sealed source column append-only guarantee"),
     ("V5", "DV-EVO-007", "Hash-diff backwards-compatibility check"),
     ("V5", "DV-EVO-008", "PIT/Bridge rebuild determinism"),
+    ("V5", "DV-CONF-001", "Enterprise Hub grain, BKCC, and hash recipe conformance"),
+    ("V5", "DV-CONF-004", "Mounted contract epoch monotonicity and port compatibility"),
 )
 
 _V6B_RULE_TITLES: tuple[str, ...] = (

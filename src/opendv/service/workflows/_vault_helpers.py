@@ -32,6 +32,10 @@ from opendv.service.parsing_svc import ParsingService
 from opendv.service.secrets import KeyringSecretStore
 from opendv.service.workflows._discovery_wave_ops import load_doc_map_for_source
 from opendv.service.workflows._source_doc_pages import load_doc_pages_and_ocr_receipts
+from opendv.service.workflows._vault_conformance import (
+    load_conformance_and_mounts,
+    resolve_registry_hub_table_ids,
+)
 from opendv.service.workflows._vault_proving import (
     create_runtime_proving_row_store,
     load_cached_proving_samples_with_digests,
@@ -232,11 +236,21 @@ def _hydrate_verifier_inputs(
         for rcpt in matched_ocr:
             ocr_by_id.setdefault(rcpt.receipt_id, rcpt)
 
+    conformance_pack, mounted_contracts, logical_ports = load_conformance_and_mounts(
+        project_service, project_id, target_wave
+    )
+    registry_hub_table_ids = resolve_registry_hub_table_ids(
+        conformance_pack, mounted_contracts, ontology, all_tables
+    )
     clusters: list[tuple[str, Sequence[str]]] = []
     anchor_hub_clusters: frozenset[str] = frozenset()
     if all_tables:
         all_ovs = [o for p in profiles for o in p.pk_containment_overlaps]
-        clustered = cluster_tables(all_tables, containment_overlaps=all_ovs)
+        clustered = cluster_tables(
+            all_tables,
+            containment_overlaps=all_ovs,
+            registry_hub_table_ids=registry_hub_table_ids,
+        )
         by_cluster: dict[str, list[str]] = {}
         for tid, cid in clustered.table_to_cluster.items():
             by_cluster.setdefault(cid, []).append(tid)
@@ -324,6 +338,9 @@ def _hydrate_verifier_inputs(
             k: dict(v) for k, v in (cdc_volatility_by_table or {}).items()
         },
         fk_turnover_by_table={k: dict(v) for k, v in (fk_turnover_by_table or {}).items()},
+        conformance_pack=conformance_pack,
+        mounted_contracts=mounted_contracts,
+        logical_ports=logical_ports,
     )
     return VerifierInputsBundle(
         ontology=ontology,
@@ -461,6 +478,7 @@ __all__ = [
     "build_vault_guided_view",
     "build_vault_status",
     "load_cegar_result",
+    "load_conformance_and_mounts",
     "load_verifier_inputs",
     "load_verifier_inputs_for_scaling",
     "load_verifier_inputs_with_anchors",
@@ -470,6 +488,7 @@ __all__ = [
     "prepare_resume_cegar_request",
     "resolve_evolution_lock_for_wave",
     "resolve_pre_steer_fallback",
+    "resolve_registry_hub_table_ids",
     "resolve_step6_v7_tier",
     "resolve_wave_ontology_rev_id",
     "save_cegar_result",

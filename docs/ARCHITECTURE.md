@@ -7,8 +7,8 @@ Open-DV is a neuro-symbolic Data Vault 2.0 modeling, evolution, and verification
 | Metric | Value | Source of Truth |
 | :--- | :--- | :--- |
 | `Version` | `2.3.0` | `opendv.__version__` (`src/opendv/__init__.py`) |
-| `CLI Subcommands` | `105` | `schemas/v2/cli-spec.json` (`subcommands`) |
-| `CLI Top-Level Entries` | `16` | `14` Typer groups + `2` root commands (`serve`, `doctor`) |
+| `CLI Subcommands` | `118` | `schemas/v2/cli-spec.json` (`subcommands`) |
+| `CLI Top-Level Entries` | `17` | `15` Typer groups + `2` root commands (`serve`, `doctor`) |
 | `Storage Targets` | `11` | `8` SQL dialects + `dbt`, `iceberg`, `parquet` (`src/opendv/storage/`) |
 | `ArtifactKinds` | `25` | `ArtifactKind` enum (`src/opendv/models/project_spi.py`) |
 | `Project DB Tables` | `7` | `PROJECT_DDL` (`USER_VERSION = 1`) in `project.sqlite` |
@@ -23,7 +23,7 @@ Imports flow strictly downward across the 5 layers of `src/opendv/` (`models` ->
 
 ```mermaid
 flowchart TB
-    L5["Layer 5: Delivery Surfaces<br/>api/ (FastAPI + SSE :8420) · cli/ (Typer + stdio MCP)"]
+    L5["Layer 5: Delivery Surfaces<br/>api/ (FastAPI + SSE :8420) · cli/ (Typer 118 cmds / 17 entries + 53-tool stdio MCP)"]
     L4["Layer 4: Application Orchestration<br/>service/ (OpenDVService, Stage 1-4 Workflows, Bundles, Readiness)"]
     L3["Layer 3: Agentic Synthesis<br/>modeling/ (CEGAR, Sharding, Critics) · agents/ (4 Harnesses)"]
     L2["Layer 2: Pure Domain & State Engines<br/>project/ (ProjectStore, RuntimeStore) · parsing/ · grounding/ · sources/ · constraints/ · scoring/ · verifier/ · storage/"]
@@ -61,8 +61,8 @@ The React 19 Workbench maps four user-facing lifecycle stages onto the internal 
 | Surface | Entry Command | Scope & Notes |
 | :--- | :--- | :--- |
 | **Web Workbench** | `uv run opendv serve` | Loopback FastAPI + W3C SSE (`127.0.0.1:8420`) serving the React 19 SPA (`web/`): Projects Landing, Project Hub, 4 Stages, Run Explorer, Guide (`/guide?tab=intro|whitepaper|glossary`, [`docs/guide/ontology-lifecycle-glossary.md`](./guide/ontology-lifecycle-glossary.md)), and Settings. |
-| **Unified CLI** | `uv run opendv` | `105` leaf subcommands across `16` top-level entries (`14` Typer groups + `serve`, `doctor`) supporting in-process execution, `--api-url`, and `--json` `ProblemDetails`. |
-| **Stdio MCP Server** | `uv run opendv mcp serve` | Unified `stdio` Model Context Protocol server (`--profile project|state|parsing|analysis|all --capability read_only|agent_stage|steward_full`) with `opendv://` resources. |
+| **Unified CLI** | `uv run opendv` | `118` leaf subcommands across `17` top-level entries (`15` Typer groups + `serve`, `doctor`) supporting in-process execution, `--api-url`, and `--json` `ProblemDetails`. |
+| **Stdio MCP Server** | `uv run opendv mcp serve` | Unified `stdio` Model Context Protocol server (`53` unique tools across `--profile project|state|parsing|analysis|all` x `--capability read_only|agent_stage|steward_full`) with `opendv://` resources. |
 | **Bundled Public Skills** | `uv run opendv skills list` | `7` wheel-bundled skills (`opendv-copilot`, `data-vault-2-modeling`, `opendv-modeling`, `opendv-grounding`, `opendv-parsing`, `opendv-constraints`, `opendv-scoring`) exported via `opendv skills export` for external agents. |
 
 ## 4. Component, Schema & Design Deep-Links
@@ -75,5 +75,6 @@ The React 19 Workbench maps four user-facing lifecycle stages onto the internal 
 | **Vault Constraints** | [`constraints/README.md`](./components/constraints/README.md) | [`constraints/user-guide.md`](./components/constraints/user-guide.md) | [`constraints/contributor-guide.md`](./components/constraints/contributor-guide.md) |
 | **Vault Scoring** | [`scoring/README.md`](./components/scoring/README.md) | [`scoring/user-guide.md`](./components/scoring/user-guide.md) | [`scoring/contributor-guide.md`](./components/scoring/contributor-guide.md) |
 | **Project State & Bundles** | [`project/README.md`](./components/project/README.md) | [`project/user-guide.md`](./components/project/user-guide.md) | [`project/contributor-guide.md`](./components/project/contributor-guide.md) |
+| **Enterprise Conformance** | [`conformance/README.md`](./components/conformance/README.md) | [`conformance/user-guide.md`](./components/conformance/user-guide.md) | [`conformance/contributor-guide.md`](./components/conformance/contributor-guide.md) |
 | **Contracts & CLI** | [`schemas/v2/`](../schemas/v2/) | [`16-cli-reference.md`](./16-cli-reference.md) | [`cli-spec.json`](../schemas/v2/cli-spec.json) · [`openapi.json`](../schemas/v2/openapi.json) |
 | **Historical Design Index** | [`designs/SITEMAP.md`](./designs/SITEMAP.md) | [`platform-workflow-vision.md`](./designs/platform-workflow-vision.md) | See [`docs/designs/SITEMAP.md`](./designs/SITEMAP.md) for active and point-in-time design records |

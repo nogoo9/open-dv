@@ -36,6 +36,7 @@ from opendv.cli._mcp_surface_analysis import (
     register_managed_analysis_mcp_tools,
     register_stateless_analysis_mcp_tools,
 )
+from opendv.cli._mcp_surface_conformance import register_conformance_mcp_tools
 from opendv.cli._mcp_surface_lifecycle import (
     MCP_TOOL_NAMES,
     allowed_lifecycle_tools,
@@ -370,6 +371,9 @@ def create_mcp_stdio_server(
             mcp, svc=svc, project_id=project_id, capability=capability
         )
         register_managed_analysis_mcp_tools(
+            mcp, svc=svc, project_id=project_id, capability=capability
+        )
+        register_conformance_mcp_tools(
             mcp, svc=svc, project_id=project_id, capability=capability
         )
 

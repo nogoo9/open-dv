@@ -18,7 +18,7 @@ from opendv.models.vault_ir_certified import (
     CertifiedLinkSpec,
     CertifiedVaultIR,
 )
-from opendv.storage.prover._batch_probes import exec_statements
+from opendv.storage.prover._batch_probes import exec_bundle_ddl, exec_statements, q_fed, resolve_fed
 from opendv.storage.prover._digest_ri_prover import (
     DigestEdgeResult,
     evaluate_digest_link_to_hub_edge,
@@ -200,6 +200,7 @@ def _eval_ri_gates(
     truncated_parents: frozenset[str] = frozenset(),
 ) -> tuple[RealDataRuleResult, RealDataRuleResult, list[dict[str, str | int | float | None]]]:
     _, _, excluded_sats = planned_exclusion_sets(ir)
+    fed = resolve_fed(ir)
     ce: list[dict[str, str | int | float | None]] = []
 
     d7 = _RiAcc()
@@ -225,7 +226,7 @@ def _eval_ri_gates(
                 continue
             d7.ex += 1
             d7.ok = d7.ok and c_ok
-            hf, h_hk = qualify_name(hub.zone_id, hub.hub_name, aliases), hub.columns[0].name
+            hf, h_hk = q_fed(hub.zone_id, hub.hub_name, aliases, ir, fed), hub.columns[0].name
             q_hk, q_fk, q_hhk = _qi(hk), _qi(p.fk_col_name), _qi(h_hk)
             orphans = query_counterexamples(
                 conn,
@@ -290,7 +291,11 @@ def _eval_ri_gates(
                 d6.sk += 1
                 d6.skipped.append(edge)
             continue
-        pf = qualify_name(p_zone, p_name, aliases)
+        pf = (
+            q_fed(p_zone, p_name, aliases, ir, fed)
+            if p_h is not None
+            else qualify_name(p_zone, p_name, aliases)
+        )
         sf, p_hk = qualify_name(sat.zone_id, sat.sat_name, aliases), sat.columns[0].name
         q_phk, q_pkc = _qi(p_hk), _qi(pk_c)
         orphans = query_counterexamples(
@@ -360,7 +365,7 @@ def run_real_data_proof_pass(
             col_profs[tbl.table_id] = {c.col_name: c for c in tbl.columns}
             pii_cols.update(cp.col_name for cp in tbl.columns if cp.pii_tags)
 
-    exec_statements(conn, bundle.ddl_statements)
+    exec_bundle_ddl(conn, bundle)
     counts: dict[str, int] = {}
     for b in ir.bronze_tables:
         raw_rows = source_rows_by_table.get(b.source_table_id, ())

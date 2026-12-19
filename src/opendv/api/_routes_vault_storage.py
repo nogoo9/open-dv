@@ -7,7 +7,7 @@ import uuid
 from collections.abc import Iterator
 from typing import Annotated
 
-from fastapi import APIRouter, Header, Query, Request
+from fastapi import APIRouter, Body, Header, Query, Request
 from fastapi.responses import Response, StreamingResponse
 
 from opendv.models._security_guards import (
@@ -28,10 +28,16 @@ from opendv.models.modeling_decisions import (
 )
 from opendv.models.project import TargetManifest
 from opendv.models.vault_ir_certified import CertifiedVaultIR
+from opendv.models.wire_dtos_conformance import (
+    EstateTestsReq,
+    EstateTestsResp,
+    ExplainScopeReq,
+)
 from opendv.models.wire_dtos_discovery import HoldAnswersReq, RunControlReq, RunStateResp
 from opendv.models.wire_dtos_vault import (
     ArtifactFileSpec,
     AttemptSnapshotSpec,
+    ExplainScopeResp,
     GuidedRunView,
     HorizonActionReq,
     MigrationApplyResp,
@@ -49,6 +55,7 @@ from opendv.models.wire_dtos_vault import (
 from opendv.models.wire_dtos_visibility import VaultZoneId
 
 from ._route_helpers import get_service, get_task_manager
+from ._security import is_remote_request
 from .sse import SseStreamAdapter
 
 router = APIRouter()
@@ -68,6 +75,12 @@ def list_runs(
 async def build_vault(
     request: Request, project_id: str, body: VaultBuildReq
 ) -> RunStateResp:
+    if body.explain_scope:
+        raise OpenDVError(
+            "Use POST /api/v1/projects/{project_id}/vault/explain-scope "
+            "for dry-run scope explanations.",
+            error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
+        )
     svc = get_service(request)
     effective_policy = body.policy or svc.get_project(project_id).settings_snapshot.cegar_policy
     if body.seal and effective_policy in ("fast", "symbolic_only"):
@@ -268,6 +281,42 @@ def get_vault_status(
     )
 
 
+@router.post("/projects/{project_id}/vault/explain-scope", response_model=ExplainScopeResp)
+def explain_vault_scope(
+    request: Request,
+    project_id: str,
+    body: Annotated[ExplainScopeReq | None, Body()] = None,
+) -> ExplainScopeResp:
+    eff = body or ExplainScopeReq()
+    remote = is_remote_request(request)
+    if eff.registry_path is not None and remote:
+        raise OpenDVError(
+            "Local filesystem registry_path access is forbidden on remote requests.",
+            error_code=ErrorCode.LOOPBACK_ORIGIN_FORBIDDEN,
+            context={"field": "registry_path"},
+        )
+    return get_service(request).explain_run_scope(
+        project_id,
+        wave_id=eff.wave_id,
+        full_rebuild=eff.full_rebuild,
+        registry_path=eff.registry_path,
+        is_remote_request=remote,
+    )
+
+
+@router.post(
+    "/projects/{project_id}/runs/explain-scope",
+    response_model=ExplainScopeResp,
+    include_in_schema=False,
+)
+def explain_runs_scope_alias(
+    request: Request,
+    project_id: str,
+    body: Annotated[ExplainScopeReq | None, Body()] = None,
+) -> ExplainScopeResp:
+    return explain_vault_scope(request, project_id, body)
+
+
 @router.post("/projects/{project_id}/vault/verify", response_model=VaultVerifyResp)
 def verify_vault(
     request: Request,
@@ -340,7 +389,12 @@ def list_external_mcp_receipts(
 def compile_target(
     request: Request, project_id: str, body: StorageCompileReq
 ) -> TargetBundleResp | list[TargetBundleResp]:
-    return get_service(request).compile_target(project_id, body, wave_id=body.wave_id)
+    return get_service(request).compile_target(
+        project_id,
+        body,
+        wave_id=body.wave_id,
+        is_remote_request=is_remote_request(request),
+    )
 
 
 @router.post("/projects/{project_id}/storage/migrate", response_model=MigrationApplyResp)
@@ -348,7 +402,11 @@ def migrate_target(
     request: Request, project_id: str, body: StorageTargetReq
 ) -> MigrationApplyResp:
     return get_service(request).migrate_target(
-        project_id, body, wave_id=body.wave_id, seal=body.seal
+        project_id,
+        body,
+        wave_id=body.wave_id,
+        seal=body.seal,
+        is_remote_request=is_remote_request(request),
     )
 
 
@@ -359,7 +417,36 @@ def migrate_target(
 def regenerate_target(
     request: Request, project_id: str, body: StorageTargetReq
 ) -> MigrationApplyResp:
-    return get_service(request).regenerate_target(project_id, body, wave_id=body.wave_id)
+    return get_service(request).regenerate_target(
+        project_id,
+        body,
+        wave_id=body.wave_id,
+        is_remote_request=is_remote_request(request),
+    )
+
+
+@router.post("/projects/{project_id}/storage/estate-tests", response_model=EstateTestsResp)
+def run_storage_estate_tests(
+    request: Request, project_id: str, body: EstateTestsReq
+) -> EstateTestsResp:
+    remote = is_remote_request(request)
+    if body.execute_estate_tests and remote:
+        raise OpenDVError(
+            "Estate SQL execution is forbidden on remote requests.",
+            error_code=ErrorCode.LOOPBACK_ORIGIN_FORBIDDEN,
+            context={"target_id": body.target_id},
+        )
+    res = get_service(request).run_estate_tests(
+        project_id,
+        target_id=body.target_id,
+        wave_id=body.wave_id,
+        high_water_mark=body.high_water_mark,
+        prefix_len=body.prefix_len,
+        core_schema_override=body.core_schema_override,
+        execute_estate_tests=body.execute_estate_tests,
+        is_remote_request=remote,
+    )
+    return EstateTestsResp.model_validate(res)
 
 
 @router.post("/projects/{project_id}/storage/query", response_model=SqlQueryResult)

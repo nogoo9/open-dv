@@ -216,6 +216,7 @@ def _build_req_from_verifier_bundle(
         ),
         prover=DuckDbProverAdapter(),
         verifier_ctx=eff_ctx,
+        mounted_contracts=list(eff_ctx.mounted_contracts),
         event_sink=cast(
             ModelingEventSink, ServiceRunEventSink(runtime_store, view.project_id)
         ),

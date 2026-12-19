@@ -1,4 +1,4 @@
-"""Root Typer application wiring all 16 Open-DV CLI entries (14 groups + 2 commands)."""
+"""Root Typer application wiring all 17 Open-DV CLI entries (15 groups + 2 commands)."""
 
 from __future__ import annotations
 
@@ -16,6 +16,7 @@ from pydantic import ValidationError
 from opendv.cli._commands_constraints import constraints_app
 from opendv.cli._commands_parse import parse_app
 from opendv.cli._commands_project import project_app
+from opendv.cli._commands_registry import registry_app
 from opendv.cli._commands_scoring import score_app
 from opendv.cli._commands_settings import project_settings_app, settings_app
 from opendv.cli._commands_skills import skills_app
@@ -49,7 +50,7 @@ project_app.add_typer(project_settings_app, name="settings")
 
 
 def build_cli_app() -> typer.Typer:
-    """Construct the unified `opendv` Typer application with 14 Typer groups and 2 commands."""
+    """Construct the unified `opendv` Typer application with 15 Typer groups and 2 commands."""
     cli = typer.Typer(
         name="opendv",
         help="Open-DV V2 CLI for ontology discovery, Data Vault 2.0 synthesis, and storage.",
@@ -94,6 +95,7 @@ def build_cli_app() -> typer.Typer:
     cli.add_typer(mcp_app, name="mcp")
     cli.add_typer(secrets_app, name="secrets")
     cli.add_typer(project_app, name="project")
+    cli.add_typer(registry_app, name="registry")
     cli.add_typer(source_app, name="source")
     cli.add_typer(ontology_app, name="ontology")
     cli.add_typer(vault_app, name="vault")

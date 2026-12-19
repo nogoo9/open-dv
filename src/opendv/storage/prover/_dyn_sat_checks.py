@@ -18,6 +18,7 @@ from opendv.models.vault_ir_certified import (
     SourceBindingSpec,
     StagingViewSpec,
 )
+from opendv.storage.prover._batch_probes import q_fed, resolve_fed
 from opendv.storage.prover._dyn_sat_hints import (
     find_candidate_cdk,
     probe_bitemporal_applied_dts,
@@ -103,6 +104,7 @@ def check_satellite_invariants(
     stg_by_tbl = {s.source_table_id: s for s in ir.staging_views}
     zero_00 = zero_key_hex_sql("duckdb", is_error=False)
     zero_ff = zero_key_hex_sql("duckdb", is_error=True)
+    fed = resolve_fed(ir)
 
     for sat in ir.satellites:
         if sat.sat_name in excluded_sats:
@@ -167,7 +169,7 @@ def check_satellite_invariants(
         if "DV-DYN-006" not in skip_rules and not p_cross_slice:
             if p_ent_h is not None:
                 pf, pk_c = (
-                    qualify_name(p_ent_h.zone_id, p_ent_h.hub_name, aliases),
+                    q_fed(p_ent_h.zone_id, p_ent_h.hub_name, aliases, ir, fed),
                     p_ent_h.columns[0].name,
                 )
             elif p_ent_l is not None:

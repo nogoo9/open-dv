@@ -77,6 +77,7 @@ from opendv.models.wire_dtos_vault import (
 from opendv.models.wire_dtos_visibility import TableIndexPageResp
 from opendv.project import ProjectService, SqliteProjectStore, SqliteRuntimeStore
 from opendv.service._app_service_analysis import _AppServiceAnalysisMixin
+from opendv.service._app_service_conformance import _AppServiceConformanceMixin
 from opendv.service._app_service_glossary import _AppServiceGlossaryMixin
 from opendv.service._app_service_ingestion import _AppServiceIngestionMixin
 from opendv.service._app_service_storage import _AppServiceStorageMixin
@@ -112,6 +113,7 @@ class OpenDVService(
     _AppServiceStorageMixin,
     _AppServiceVisibilityMixin,
     _AppServiceAnalysisMixin,
+    _AppServiceConformanceMixin,
 ):
     """Headless application service unifying Steps 1-7 over ProjectService and RuntimeStore."""
 

@@ -11,6 +11,11 @@ from typing import Any, Protocol, runtime_checkable
 
 from pydantic import Field
 
+from opendv.models.conformance import (
+    EnterpriseConformancePack,
+    LogicalPortContractSpec,
+    MountedEntityContractSpec,
+)
 from opendv.models.diagnostics import (
     AntiPatternJustification,
     HorizonQuestion,
@@ -95,6 +100,9 @@ class VerifierContext(StrictModel):
     modeling_preferences: ModelingPreferences | None = Field(default_factory=ModelingPreferences)
     persisted_waivers: list[AntiPatternJustification] = Field(default_factory=list)
     active_modeling_decisions: tuple[ProjectModelingDecision, ...] = ()
+    conformance_pack: EnterpriseConformancePack | None = None
+    mounted_contracts: list[MountedEntityContractSpec] = Field(default_factory=list)
+    logical_ports: list[LogicalPortContractSpec] = Field(default_factory=list)
 
 
 class VerifierReport(StrictModel):

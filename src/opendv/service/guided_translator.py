@@ -29,20 +29,22 @@ from opendv.models.wire_dtos_vault import (
     SemanticCriticVerdict,
 )
 from opendv.service._guided_cards import (
+    CONFORMANCE_FALLBACK_TEMPLATES,
     FALLBACK_TEMPLATES,
     FORBIDDEN_GUIDED_JARGON,
     GUIDED_MILESTONES,
     TemplateKey,
     build_clarification_card,
+    build_conformance_card,
     build_entities_and_explainers,
     build_horizon_card,
     build_v1_v6_conflict_card,
     build_v6b_card_and_target,
     contains_forbidden_jargon,
-    explain_entity_why_and_query_hint,
     safe_entity_label,
     sanitize_or_fallback,
 )
+from opendv.service._guided_conformance import CONFORMANCE_HOLD_OPTIONS
 from opendv.service._guided_errors import (
     ERROR_UX_TRANSLATIONS,
     FORBIDDEN_TERM_GLOSSES,
@@ -58,21 +60,31 @@ CertificationLabel = Literal["UNCERTIFIED", "CERTIFIED_FAST", "CERTIFIED"]
 
 def translate_clarification_question(question: ClarificationQuestion) -> ClarificationQuestion:
     """Sanitize a Step 4/6 ClarificationQuestion so primary prompts are jargon-free."""
-    label = safe_entity_label(question.concept_name, fallback="this business concept")
+    is_conf = question.risk_category == "conformance_pattern_family"
+    label = safe_entity_label(
+        question.concept_name,
+        fallback="this shared concept" if is_conf else "this business concept",
+    )
+    tpl = (
+        CONFORMANCE_FALLBACK_TEMPLATES["conformance_hold"]
+        if is_conf
+        else FALLBACK_TEMPLATES["step4_hold"]
+    )
     clean_title = sanitize_with_inline_glosses(
         question.title,
-        fallback=FALLBACK_TEMPLATES["step4_hold"]["title"].format(entity_label=label),
+        fallback=tpl["title"].format(entity_label=label),
     )
     clean_prompt = sanitize_with_inline_glosses(
         question.prompt,
-        fallback=FALLBACK_TEMPLATES["step4_hold"]["prompt"].format(entity_label=label),
+        fallback=tpl["summary" if is_conf else "prompt"].format(entity_label=label),
     )
     clean_impact = sanitize_with_inline_glosses(
         question.impact_if_locked,
-        fallback=FALLBACK_TEMPLATES["step4_hold"]["impact"].format(entity_label=label),
+        fallback=tpl["why_it_matters" if is_conf else "impact"].format(entity_label=label),
     )
+    src_opts = question.options or (list(CONFORMANCE_HOLD_OPTIONS) if is_conf else [])
     clean_options: list[HorizonOptionSpec] = []
-    for idx, opt in enumerate(question.options):
+    for idx, opt in enumerate(src_opts):
         opt_label = sanitize_with_inline_glosses(opt.label, fallback=f"Option {idx + 1}")
         clean_options.append(
             HorizonOptionSpec(
@@ -242,6 +254,14 @@ class GuidedUxTranslator:
         seen_conflict_ids: set[str] = set()
         for diag in diagnostics:
             if (
+                diag.rule_id in ("DV-CONF-001", "DV-CONF-002", "DV-CONF-003", "DV-CONF-004")
+                and diag.severity != "ADVISORY"
+            ):
+                conf_card = build_conformance_card(diag)
+                if conf_card.card_id not in seen_conflict_ids:
+                    seen_conflict_ids.add(conf_card.card_id)
+                    decision_cards.append(conf_card)
+            elif (
                 diag.gate in ("V1", "V2", "V3", "V4", "V5", "V6")
                 and not diag.waivable
                 and diag.conflicting_decision_ids
@@ -423,6 +443,67 @@ class GuidedUxTranslator:
         )
 
 
+def explain_entity_why_and_query_hint(
+    ir: CertifiedVaultIR, entity_name: str
+) -> tuple[str, str]:
+    """Return jargon-free (why_plain_english, query_hint_sql) for any Z0-Z4 entity."""
+    label = safe_entity_label(entity_name, fallback="this table")
+    _, explainers = build_entities_and_explainers(ir)
+    if (exp := explainers.get(entity_name)) is not None:
+        why = f"{exp.business_purpose} {exp.history_protection}".strip()
+        z = (
+            "vault_bv"
+            if any(s.sat_name == entity_name and s.zone_id == "Z3" for s in ir.satellites)
+            else "vault_core"
+        )
+        hint = f"SELECT * FROM {z}.{entity_name} LIMIT 50;"
+    else:
+        why, hint = (
+            f"Structured warehouse table or view for '{label}'.",
+            f"SELECT * FROM {entity_name} LIMIT 50;",
+        )
+        zone_specs = (
+            (
+                any(b.table_name == entity_name for b in ir.bronze_tables),
+                f"Raw landed snapshot for '{label}' preserving untouched source records "
+                "before cleaning or history tracking.",
+                f"SELECT * FROM vault_raw.{entity_name} LIMIT 50;",
+            ),
+            (
+                any(r.ref_name == entity_name for r in ir.reference_tables),
+                f"Shared reference lookup codes for '{label}' so labels stay consistent "
+                "across sources.",
+                f"SELECT * FROM vault_raw.{entity_name} ORDER BY 1;",
+            ),
+            (
+                any(s.view_name == entity_name for s in ir.staging_views),
+                f"Staging preparation view for '{label}' that standardizes columns and keys.",
+                f"SELECT * FROM vault_stg.{entity_name} LIMIT 50;",
+            ),
+            (
+                any(p.object_name == entity_name for p in ir.pit_bridges),
+                f"Point-in-time or bridge lookup helper for '{label}' enabling fast "
+                "historical joins.",
+                f"SELECT * FROM vault_bv.{entity_name} LIMIT 50;",
+            ),
+            (
+                any(m.view_name == entity_name for m in ir.information_marts),
+                f"Ready-to-query analytics view for '{label}' joining core keys with "
+                "descriptive history.",
+                f"SELECT * FROM vault_mart.{entity_name} LIMIT 50;",
+            ),
+        )
+        for matched, w_txt, h_sql in zone_specs:
+            if matched:
+                why, hint = w_txt, h_sql
+                break
+    return (
+        f"Structured warehouse table or view for '{label}'."
+        if contains_forbidden_jargon(why)
+        else why
+    ), hint
+
+
 def build_guided_run_view(
     run_state: RunStateResp,
     **kwargs: object,
@@ -433,6 +514,8 @@ def build_guided_run_view(
 
 
 __all__ = [
+    "CONFORMANCE_FALLBACK_TEMPLATES",
+    "CONFORMANCE_HOLD_OPTIONS",
     "ERROR_UX_TRANSLATIONS",
     "FALLBACK_TEMPLATES",
     "FORBIDDEN_GUIDED_JARGON",
@@ -443,6 +526,7 @@ __all__ = [
     "GuidedRunView",
     "GuidedUxTranslator",
     "TemplateKey",
+    "build_conformance_card",
     "build_guided_run_view",
     "contains_forbidden_jargon",
     "sanitize_or_fallback",

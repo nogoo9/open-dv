@@ -17,6 +17,7 @@ from opendv.models.vault_ir_certified import CertifiedVaultIR
 from opendv.models.wire_dtos_discovery import HoldAnswersReq, RunControlReq, RunStateResp
 from opendv.models.wire_dtos_vault import (
     AttemptSnapshotSpec,
+    ExplainScopeResp,
     GuidedRunView,
     HorizonActionReq,
     VaultBuildReq,
@@ -34,6 +35,7 @@ from opendv.service.readiness import HarnessReadinessService
 from opendv.service.secrets import KeyringSecretStore
 from opendv.service.settings_store import SettingsStore
 from opendv.service.workflows import _vault_decisions as _vd
+from opendv.service.workflows._conformance_mount_svc import compute_explain_run_scope
 from opendv.service.workflows._run_adapters import (
     await_cancellable_preflight,
     defer_run_preflight,
@@ -63,6 +65,7 @@ from opendv.service.workflows._vault_waivers import (
     verify_vault_for_wave,
 )
 from opendv.service.workflows._visibility_freshness import enforce_max_inline_bytes
+from opendv.verifier._v25_conf_rules import raise_for_conformance_diagnostics
 
 if TYPE_CHECKING:
     from opendv.service.workflows._stage1_queue import Stage1JobManager
@@ -106,15 +109,42 @@ class VaultService:
         run_id: str | None = None,
         wave_id: str | None = None,
         seal: bool | None = None,
+        full_rebuild: bool | None = None,
     ) -> RunStateResp:
         """Execute a Step 6 CEGAR synthesis run, optionally auto-opening Wave N+1 or sealing."""
+        eff_req = (
+            req.model_copy(update={"full_rebuild": full_rebuild})
+            if full_rebuild is not None
+            else req
+        )
         return await build_vault_op(
             self._project, self._runtime, self._secrets,
             self._workspace_root, self._load_ws_settings(),
-            project_id=project_id, req=req, run_id=run_id, wave_id=wave_id, seal=seal,
+            project_id=project_id, req=eff_req, run_id=run_id, wave_id=wave_id, seal=seal,
             injected_harness=self._injected_harness,
             readiness_service=self._readiness_service,
             parsing_service=self._parsing, stage1_queue=self._stage1_queue,
+        )
+
+    def explain_run_scope(
+        self,
+        project_id: str,
+        *,
+        wave_id: str | None = None,
+        full_rebuild: bool = False,
+        registry_path: Path | str | None = None,
+        is_remote_request: bool = False,
+    ) -> ExplainScopeResp:
+        """Compute dry-run dirty/clean scope, impacted clusters, Z3 invalidations, and budget."""
+        return compute_explain_run_scope(
+            self._project,
+            self._runtime,
+            self._workspace_root,
+            project_id,
+            wave_id=wave_id,
+            full_rebuild=full_rebuild,
+            registry_path=registry_path,
+            is_remote_request=is_remote_request,
         )
 
     def get_vault_run(self, project_id: str, run_id: str) -> RunStateResp:
@@ -283,12 +313,22 @@ class VaultService:
         enforce_max_inline_bytes(ir, max_inline_bytes)
         return ir
 
-    def verify_vault(self, project_id: str, *, wave_id: str | None = None) -> VaultVerifyResp:
+    def verify_vault(
+        self,
+        project_id: str,
+        *,
+        wave_id: str | None = None,
+        include_contract_violations: bool = False,
+    ) -> VaultVerifyResp:
         """Execute deterministic V1-V6 + V6b verification, gating stale open-wave IR."""
-        return verify_vault_for_wave(
+        resp = verify_vault_for_wave(
             self._project, self._runtime, self._workspace_root, project_id,
             wave_id=wave_id, secret_store=self._secrets, parsing_service=self._parsing,
         )
+        raise_for_conformance_diagnostics(
+            resp.diagnostics, include_contract_violations=include_contract_violations
+        )
+        return resp
 
     def submit_vault_waiver(
         self,
@@ -309,10 +349,12 @@ class VaultService:
         wave_id: str | None = None,
     ) -> VaultVerifyResp:
         """Server-stamp WAIV-<sha8> waivers onto open wave CertifiedVaultIR and re-verify."""
-        return apply_vault_waivers_op(
+        resp = apply_vault_waivers_op(
             self._project, self._runtime, self._workspace_root, project_id, waivers,
             wave_id=wave_id, secret_store=self._secrets, parsing_service=self._parsing,
         )
+        raise_for_conformance_diagnostics(resp.diagnostics, include_contract_violations=False)
+        return resp
 
     def get_guided_view(self, project_id: str, run_id: str | None = None) -> GuidedRunView:
         """Project the latest Step 4/6 state into plain-English GuidedRunView."""

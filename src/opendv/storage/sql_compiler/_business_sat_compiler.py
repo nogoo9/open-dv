@@ -27,6 +27,7 @@ from opendv.storage.sql_compiler._dbt_esat_dml import (
     bv_pred_sql,
     bv_referenced_cols,
 )
+from opendv.storage.sql_compiler._federation_compiler import qualify_federated_name
 from opendv.storage.sql_compiler._sat_bitemporal_dml import sat_upsert_sql as _sat_upsert_sql
 from opendv.storage.sql_compiler.ddl_builders import _wrap_create_table
 
@@ -168,13 +169,17 @@ def build_business_sat_select_sql(
     ir: CertifiedVaultIR,
     profile: SqlDialectProfile,
     aliases: Mapping[str, str],
+    *,
+    core_schema_override: str | None = None,
 ) -> str:
     """Build derived-table SELECT (no CTEs) computing fields & Alg A.5 hash_diff."""
     d = profile.sqlglot_dialect or "duckdb"
     z0, zf = _dh.zero_key_hex_sql(d, is_error=False), _dh.zero_key_hex_sql(d, is_error=True)
     anc = next(i for i in bv_sat.inputs if i.join_kind == "ANCHOR")
     az, ahk_def, acols, _, _ = bv_input_meta(anc.entity_name, bv_sat.parent_hk_col, ir)
-    anc_full = _dc.qualify_name(az, anc.entity_name, aliases, d)
+    anc_full = qualify_federated_name(
+        az, anc.entity_name, aliases, d, ir, core_schema_override=core_schema_override
+    )
     anc_hk = anc.join_on_hk_col or ahk_def
     qa, qahk = _dc.quote_ident(anc.alias, d), _dc.quote_ident(anc_hk, d)
 
@@ -185,9 +190,10 @@ def build_business_sat_select_sql(
         if inp.join_kind == "ANCHOR":
             continue
         iz, ihk_def, icols, app, has_hd = bv_input_meta(inp.entity_name, bv_sat.parent_hk_col, ir)
-        inp_full, qi = _dc.qualify_name(iz, inp.entity_name, aliases, d), _dc.quote_ident(
-            inp.alias, d
+        inp_full = qualify_federated_name(
+            iz, inp.entity_name, aliases, d, ir, core_schema_override=core_schema_override
         )
+        qi = _dc.quote_ident(inp.alias, d)
         hk_pref = inp.join_on_hk_col
         ihk = hk_pref if (hk_pref and (not icols or hk_pref in icols)) else ihk_def
         jhk = hk_pref if (hk_pref and (not acols or hk_pref in acols)) else (
@@ -262,6 +268,8 @@ def build_business_sat_dml(
     ir: CertifiedVaultIR,
     profile: SqlDialectProfile,
     aliases: Mapping[str, str],
+    *,
+    core_schema_override: str | None = None,
 ) -> list[str]:
     """Emit Ghost seed insert + idempotent latest-hash_diff delta insert for BusinessRuleSatSpec."""
     d = profile.sqlglot_dialect or "duckdb"
@@ -278,7 +286,9 @@ def build_business_sat_dml(
     q_phk = _dc.quote_ident(bv_sat.parent_hk_col, d)
     z0, zf = _dh.zero_key_hex_sql(d, is_error=False), _dh.zero_key_hex_sql(d, is_error=True)
     all_cols, pk_cols = [c.name for c in cols_ir], [bv_sat.parent_hk_col, "load_dts"]
-    sel_sql = build_business_sat_select_sql(bv_sat, ir, profile, aliases)
+    sel_sql = build_business_sat_select_sql(
+        bv_sat, ir, profile, aliases, core_schema_override=core_schema_override
+    )
     bumped = _BUMP_1US.get(d, "({c} + INTERVAL '1 microsecond')").format(c="cur.latest_ldts")
     eff_ldts = (
         f"CASE WHEN cur.{q_phk} IS NOT NULL AND cand.load_dts <= cur.latest_ldts "

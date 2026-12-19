@@ -860,10 +860,10 @@ async def test_uat_v26_api_05_step4_step6_202_runs_logs_pause_and_sse_replay(
 async def test_uat_v26_api_06_all_70_routes_scale_200_and_public_am_w001_w002(
     tmp_path: Path,
 ) -> None:
-    # Verify OpenAPI schema exposes exactly 111 operations and expected schemas
+    # Verify OpenAPI schema exposes exactly 125 operations and expected schemas
     schema = _cached_openapi_schema()
     op_count = sum(len(methods) for methods in schema["paths"].values())
-    assert op_count == 111
+    assert op_count == 125
     for comp in (
         "OntologyAccountabilityPreviewReq",
         "ProjectImportPathReq",
@@ -1088,7 +1088,7 @@ async def test_uat_v26_api_06_all_70_routes_scale_200_and_public_am_w001_w002(
                 _walk_routes(list(route.routes), f"{prefix}{sub_prefix}")
 
     _walk_routes(list(app.routes))
-    assert len(expected_ops) == 111
+    assert len(expected_ops) == 125
     called_ops: set[tuple[str, str]] = set()
 
     def _mark(method: str, path_tmpl: str) -> None:
@@ -1871,6 +1871,38 @@ async def test_uat_v26_api_06_all_70_routes_scale_200_and_public_am_w001_w002(
             )
             assert r_ocr_bad.status_code in (404, 422)
             _mark("POST", "/api/v1/projects/{project_id}/stage1/ocr")
+
+            # --- Group 12: Enterprise Conformance, Mounts, Explain-Scope & Estate Tests (14 routes) ---
+            conf_reg = str(ws / "conf_registry")
+            missing_contract = str(ws / "missing_contract.json")
+            assert (await client.post("/api/v1/conformance/registry/init", json={"registry_path": conf_reg})).status_code == 200
+            _mark("POST", "/api/v1/conformance/registry/init")
+            assert (await client.get("/api/v1/conformance/registry/status", params={"registry_path": conf_reg})).status_code == 200
+            _mark("GET", "/api/v1/conformance/registry/status")
+            assert (await client.get("/api/v1/conformance/registry/list", params={"registry_path": conf_reg})).status_code == 200
+            _mark("GET", "/api/v1/conformance/registry/list")
+            assert (await client.post("/api/v1/conformance/registry/verify", json={"registry_path": conf_reg})).status_code == 200
+            _mark("POST", "/api/v1/conformance/registry/verify")
+            assert (await client.post("/api/v1/conformance/registry/propose", json={"registry_path": conf_reg, "project_id": "am-e2e"})).status_code in (200, 400, 422)
+            _mark("POST", "/api/v1/conformance/registry/propose")
+            assert (await client.post("/api/v1/conformance/registry/publish", json={"registry_path": conf_reg, "contract_file": missing_contract})).status_code in (400, 404, 422)
+            _mark("POST", "/api/v1/conformance/registry/publish")
+            assert (await client.post("/api/v1/conformance/registry/diff", json={"registry_path": conf_reg, "contract_file": missing_contract})).status_code in (400, 404, 422)
+            _mark("POST", "/api/v1/conformance/registry/diff")
+            assert (await client.post("/api/v1/projects/am-e2e/conformance/snapshot", json={"registry_path": conf_reg})).status_code == 200
+            _mark("POST", "/api/v1/projects/{project_id}/conformance/snapshot")
+            assert (await client.get("/api/v1/projects/am-e2e/mounts")).status_code == 200
+            _mark("GET", "/api/v1/projects/{project_id}/mounts")
+            assert (await client.post("/api/v1/projects/am-e2e/mounts/add", json={"contract_file": missing_contract, "mount_role": "EXTERNAL_READ_ONLY"})).status_code in (400, 404, 422)
+            _mark("POST", "/api/v1/projects/{project_id}/mounts/add")
+            assert (await client.post("/api/v1/projects/am-e2e/mounts/upgrade", json={"registry_path": conf_reg})).status_code in (200, 404)
+            _mark("POST", "/api/v1/projects/{project_id}/mounts/upgrade")
+            assert (await client.get("/api/v1/projects/am-e2e/mounts/diff", params={"registry_path": conf_reg})).status_code == 200
+            _mark("GET", "/api/v1/projects/{project_id}/mounts/diff")
+            assert (await client.post("/api/v1/projects/am-e2e/vault/explain-scope", json={"registry_path": conf_reg})).status_code == 200
+            _mark("POST", "/api/v1/projects/{project_id}/vault/explain-scope")
+            assert (await client.post("/api/v1/projects/am-e2e/storage/estate-tests", json={"target_id": "duckdb_local"})).status_code in (200, 400, 404)
+            _mark("POST", "/api/v1/projects/{project_id}/storage/estate-tests")
 
             # Verify zero secret leakage across endpoints
             assert secret_val not in json.dumps((await client.get("/api/v1/settings")).json())

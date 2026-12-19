@@ -7,7 +7,7 @@ from typing import Any, Literal
 
 from pydantic import Field, field_validator, model_validator
 
-from opendv.models.conformance import ProofScopeEnum
+from opendv.models.conformance import MountEmissionMode, ProofScopeEnum
 from opendv.models.diagnostics import (
     DocumentCitationRef,
     ExternalMcpEvidenceRef,
@@ -339,6 +339,9 @@ class VaultEntitySummary(StrictModel):
     is_planned_concept: bool = False
     wave_tag: str | None = None
     plain_summary: str
+    mount_role: MountEmissionMode | None = None
+    upstream_project_id: str | None = None
+    upstream_wave_number: int | None = Field(default=None, ge=1)
 
 
 class VaultEntitiesPageResp(StrictModel):

@@ -22,7 +22,12 @@ from opendv.models.ir_kernel import (
 )
 from opendv.models.vault_ir import hub_canonical_bk_cols
 from opendv.models.vault_ir_certified import CertifiedVaultIR
+from opendv.storage.emitters._estate_verify_sql import collect_estate_pack_defects
 from opendv.storage.prover.edge_batches import _insert_rows
+from opendv.storage.sql_compiler._federation_compiler import (
+    qualify_with_schema,
+    resolve_federation_context,
+)
 from opendv.storage.sql_compiler.ddl_builders import (
     ZONE_SCHEMAS,
     planned_exclusion_sets,
@@ -134,12 +139,22 @@ def run_eval_runtime_checks(
     migration_sqls: Sequence[str] = (),
     source_rows_by_table: Mapping[str, Sequence[Mapping[str, Any]]] | None = None,
     physical_aliases: Mapping[str, str] | None = None,
+    include_estate_tests: bool = False,
+    core_schema_override: str | None = None,
 ) -> list[str]:
     """Run EVAL-RUN-01..04 in isolated :memory: DuckDB and return defect strings."""
     errors: list[str] = []
     aliases: dict[str, str] = dict(physical_aliases or {})
     hd_col_map = resolve_staging_hd_col_map(ir)
     planned_hubs, excluded_links, excluded_sats = planned_exclusion_sets(ir)
+    fed = (
+        resolve_federation_context(ir, core_schema_override=core_schema_override)
+        if (ir.mounted_contracts or ir.logical_ports)
+        else None
+    )
+    non_owner_hubs = fed.non_owner_hubs if fed is not None else frozenset()
+    external_ro_hubs = fed.external_ro_hubs if fed is not None else frozenset()
+    feeder_hubs = fed.feeder_hubs if fed is not None else frozenset()
 
     conn = duckdb.connect(
         ":memory:",
@@ -266,7 +281,7 @@ def run_eval_runtime_checks(
         try:
             # EVAL-RUN-02: Zero/Ghost presence, canonical Hub BK columns, and filter parity
             for h in ir.hubs:
-                if h.hub_name in planned_hubs:
+                if h.hub_name in planned_hubs or h.hub_name in non_owner_hubs:
                     continue
                 hf = qualify_name(h.zone_id, h.hub_name, aliases)
                 hk = h.columns[0].name
@@ -311,22 +326,33 @@ def run_eval_runtime_checks(
                                 f"{actual_cnt} != {expected_pass}"
                             )
 
-            # EVAL-RUN-03: replay idempotency
+            # EVAL-RUN-03: replay idempotency (skip only EXTERNAL_READ_ONLY; check HUB_FEEDER)
+            def _hub_full(hub_obj: Any) -> str:
+                if fed is not None and hub_obj.hub_name in feeder_hubs:
+                    return qualify_with_schema(
+                        fed.hub_schemas[hub_obj.hub_name], hub_obj.hub_name, aliases, "duckdb"
+                    )
+                return qualify_name(hub_obj.zone_id, hub_obj.hub_name, aliases)
+
             before_counts: dict[str, int] = {}
             for h in ir.hubs:
-                if h.hub_name not in planned_hubs:
-                    hf = qualify_name(h.zone_id, h.hub_name, aliases)
-                    r = conn.execute(f"SELECT COUNT(*) FROM {hf}").fetchone()
+                if h.hub_name not in planned_hubs and h.hub_name not in external_ro_hubs:
+                    r = conn.execute(f"SELECT COUNT(*) FROM {_hub_full(h)}").fetchone()
                     before_counts[h.hub_name] = int(r[0]) if r else 0
             for stmt in sqlglot.parse(dml_sql, read="duckdb"):
                 if stmt is not None:
                     conn.execute(stmt.sql(dialect="duckdb"))
             for h in ir.hubs:
-                if h.hub_name not in planned_hubs:
-                    hf = qualify_name(h.zone_id, h.hub_name, aliases)
-                    r = conn.execute(f"SELECT COUNT(*) FROM {hf}").fetchone()
+                if h.hub_name not in planned_hubs and h.hub_name not in external_ro_hubs:
+                    r = conn.execute(f"SELECT COUNT(*) FROM {_hub_full(h)}").fetchone()
                     if (int(r[0]) if r else 0) != before_counts[h.hub_name]:
                         errors.append(f"EVAL-RUN-03 replay non-idempotent on {h.hub_name}")
+            if include_estate_tests:
+                errors.extend(
+                    collect_estate_pack_defects(
+                        conn, ir, aliases=aliases, core_schema_override=core_schema_override
+                    )
+                )
         except duckdb.Error as exc:
             errors.append(f"EVAL-RUN query error: {exc}")
 

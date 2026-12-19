@@ -1,9 +1,11 @@
+import { createConformanceApi } from "./conformanceClient";
 import { createIngestionApi } from "./ingestionClient";
 import type * as T from "./openapi";
 import { buildApiRoute as br, API_ROUTES as R } from "./openapi";
 import type { paths } from "./types.generated";
 import { createVisibilityApi } from "./visibilityClient";
 
+export * from "./conformanceClient";
 export * from "./ingestionClient";
 export * from "./sse";
 export * from "./visibilityClient";
@@ -309,6 +311,7 @@ export type BundleMode = "core_project_state" | "full_demo";
 export type OntExportFmt = "yaml" | "json" | "ttl";
 
 export const api = {
+	...createConformanceApi(apiRequest),
 	...createIngestionApi(apiRequest),
 	...createVisibilityApi(apiRequest),
 	getHealth: g0(R.health),
@@ -409,7 +412,8 @@ export const api = {
 		),
 	listRuns: (pid: string, step?: "step4" | "step6", s?: S) =>
 		g<T.RunStateResp[]>(sub(pid, R.runs), s, { step }),
-	buildVault: pP(R.runs),
+	buildVault: (pid: string, b: Partial<T.VaultBuildReq>, s?: S) =>
+		p<T.RunStateResp>(sub(pid, R.runs), b, s),
 	getRun: rG(R.run),
 	getRunLogs: (pid: string, rid: string, ss = 0, limit?: number, s?: S) =>
 		g<T.RunEventLogPage>(sub(pid, R.runLogs, { rid }), s, {
@@ -443,8 +447,25 @@ export const api = {
 			undefined,
 			"blob",
 		),
-	compileStorageTarget: pP(R.storageCompile),
-	migrateStorageTarget: pP(R.storageMigrate),
-	regenerateStorageTarget: pP(R.storageRegenerate),
+	compileStorageTarget: (
+		pid: string,
+		b: Partial<T.StorageCompileReq> & { target_id: string },
+		s?: S,
+	) =>
+		p<T.TargetBundleResp | T.TargetBundleResp[]>(
+			sub(pid, R.storageCompile),
+			b,
+			s,
+		),
+	migrateStorageTarget: (
+		pid: string,
+		b: Partial<T.StorageTargetReq> & { target_id: string },
+		s?: S,
+	) => p<T.MigrationApplyResp>(sub(pid, R.storageMigrate), b, s),
+	regenerateStorageTarget: (
+		pid: string,
+		b: Partial<T.StorageTargetReq> & { target_id: string },
+		s?: S,
+	) => p<T.MigrationApplyResp>(sub(pid, R.storageRegenerate), b, s),
 	queryStorage: pP(R.storageQuery),
 };

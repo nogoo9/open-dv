@@ -13,10 +13,11 @@ from opendv.models.errors import (
     ProblemDetails,
     get_error_entry,
 )
+from opendv.service._guided_conformance import resolve_conformance_problem_copy
 
 FORBIDDEN_GUIDED_JARGON: re.Pattern[str] = re.compile(
     r"(?i)(?<![A-Za-z0-9])("
-    r"DV-(?:STR|DYN|COL|AST|EVO|AP|G)-\d*"
+    r"DV-(?:STR|DYN|COL|AST|EVO|AP|G|CONF)-\d*"
     r"|ONT-(?:AP|EVO)-\d+"
     r"|ALG\.?\s*A\.[1-9][ab]?"
     r"|EVAL-(?:AST|RUN|FMT)-\d+"
@@ -34,6 +35,7 @@ _GLOSS_SPECS: tuple[tuple[str, str], ...] = (
     (r"DV-EVO-\d*", "wave compatibility rule"),
     (r"DV-AP-\d*", "design quality warning"),
     (r"DV-G-\d*", "warehouse naming rule"),
+    (r"DV-CONF-\d*", "enterprise conformance rule"),
     (r"ONT-AP-\d+", "business concept design check"),
     (r"ONT-EVO-\d+", "business concept compatibility rule"),
     (r"ALG\.?\s*A\.[1-9][ab]?", "modeling heuristic"),
@@ -147,7 +149,21 @@ def filter_jargon_free_rows(rows: Sequence[str], *, limit: int | None = None) ->
 def safe_entity_label(raw_name: str, fallback: str = "this table") -> str:
     """Convert internal hub/link/sat names into clean title-cased business labels."""
     cleaned = raw_name.strip()
-    for prefix in ("hub_", "t_lnk_", "lnk_", "sal_", "mas_", "esat_", "sat_"):
+    for prefix in (
+        "vw_port_",
+        "bv_sat_",
+        "hub_",
+        "t_lnk_",
+        "lnk_",
+        "sal_",
+        "hal_",
+        "mas_",
+        "esat_",
+        "sat_",
+        "pit_",
+        "brg_",
+        "ref_",
+    ):
         if cleaned.startswith(prefix):
             cleaned = cleaned[len(prefix) :]
             break
@@ -490,7 +506,21 @@ def translate_error_code(code: ErrorCode, *, detail: str | None = None) -> Guide
 
 def translate_problem_details(problem: ProblemDetails) -> GuidedErrorTranslation:
     """Translate an RFC 9457 ProblemDetails payload into plain-language Guided UX."""
-    return ERROR_UX_TRANSLATIONS[problem.error_code]
+    base = ERROR_UX_TRANSLATIONS[problem.error_code]
+    resolved = resolve_conformance_problem_copy(
+        problem, safe_entity_label, contains_forbidden_jargon
+    )
+    if resolved is None:
+        return base
+    title, summary, next_step, can_retry = resolved
+    return base.model_copy(
+        update={
+            "plain_title": title,
+            "plain_summary": summary,
+            "next_step": next_step,
+            "can_retry": can_retry,
+        }
+    )
 
 
 __all__ = [

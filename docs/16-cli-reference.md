@@ -609,6 +609,63 @@ List all projects in the workspace.
 
 - **HTTP Route:** `GET /api/v1/projects`
 
+### `opendv project mount add`
+
+Mount a PublishedDomainContract JSON or .opendv.zip into project.sqlite.
+
+- **HTTP Route:** `POST /api/v1/projects/{project_id}/mounts/add`
+
+| Option | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `--project` | `string` | yes | — | Project identifier. |
+| `--role` | `choice` | no | `EXTERNAL_READ_ONLY` | EXTERNAL_READ_ONLY or HUB_FEEDER. |
+| `--contract-file` | `path` | no | — | Path to a PublishedDomainContract JSON file. |
+| `--from-bundle` | `path` | no | — | Path to an exported .opendv.zip bundle. |
+| `--entity` | `string` | no | — | Optional mounted entity name filter. |
+| `--wave` | `string` | no | — | Target wave identifier. |
+
+### `opendv project mount diff`
+
+Diff mounted contracts against a contract file, bundle, registry, or snapshot.
+
+- **HTTP Route:** `GET /api/v1/projects/{project_id}/mounts/diff`
+
+| Option | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `--project` | `string` | yes | — | Project identifier. |
+| `--entity` | `string` | no | — | Optional mounted entity name filter. |
+| `--contract-file` | `path` | no | — | Path to a PublishedDomainContract JSON file. |
+| `--from-bundle` | `path` | no | — | Path to an exported .opendv.zip bundle. |
+| `--registry-path` | `path` | no | — | Optional conformance registry directory. |
+| `--wave` | `string` | no | — | Target wave identifier. |
+
+### `opendv project mount list`
+
+List mounted upstream contracts enriched with UPSTREAM_WAVE_AVAILABLE advisories.
+
+- **HTTP Route:** `GET /api/v1/projects/{project_id}/mounts`
+
+| Option | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `--project` | `string` | yes | — | Project identifier. |
+| `--wave` | `string` | no | — | Target wave identifier. |
+| `--registry-path` | `path` | no | — | Optional conformance registry directory. |
+
+### `opendv project mount upgrade`
+
+Upgrade pinned mounted contracts while enforcing epoch monotonicity.
+
+- **HTTP Route:** `POST /api/v1/projects/{project_id}/mounts/upgrade`
+
+| Option | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `--project` | `string` | yes | — | Project identifier. |
+| `--entity` | `string` | no | — | Optional mounted entity name filter. |
+| `--contract-file` | `path` | no | — | Path to a PublishedDomainContract JSON file. |
+| `--from-bundle` | `path` | no | — | Path to an exported .opendv.zip bundle. |
+| `--registry-path` | `path` | no | — | Optional conformance registry directory. |
+| `--wave` | `string` | no | — | Target wave identifier. |
+
 ### `opendv project settings set`
 
 Atomically patch per-project execution, modeling, hints, proving, or glossary settings.
@@ -701,6 +758,94 @@ Show wave details and pinned artifact revisions.
 | --- | --- | --- | --- | --- |
 | `--project` | `string` | yes | — | Project identifier. |
 | `--wave` | `string` | yes | — | Wave identifier. |
+
+### `opendv registry diff`
+
+Diff two conformance contract versions for breaking vs additive changes.
+
+- **HTTP Route:** `POST /api/v1/conformance/registry/diff`
+
+| Option | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `--old` | `string` | yes | — | Old contract JSON string or file path. |
+| `--new` | `string` | yes | — | New contract JSON string or file path. |
+
+### `opendv registry init`
+
+Initialize a conflict-free one-file-per-contract conformance registry directory.
+
+- **HTTP Route:** `POST /api/v1/conformance/registry/init`
+
+| Option | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `--registry-path` | `path` | yes | — | Local Git conformance registry directory. |
+
+### `opendv registry list`
+
+List all Hub, crosswalk, and domain contracts in a conformance registry.
+
+- **HTTP Route:** `GET /api/v1/conformance/registry/list`
+
+| Option | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `--registry-path` | `path` | yes | — | Local Git conformance registry directory. |
+
+### `opendv registry propose`
+
+Write local contract proposals from project IR without auto-pushing Git.
+
+- **HTTP Route:** `POST /api/v1/conformance/registry/propose`
+
+| Option | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `--registry-path` | `path` | yes | — | Local Git conformance registry directory. |
+| `--project` | `string` | yes | — | Project identifier. |
+| `--hub` | `string` | no | — | Optional Enterprise Hub name filter. |
+| `--crosswalk` | `string` | no | — | Optional SAME_AS crosswalk link name. |
+| `--target-schema-hint` | `string` | no | `vault_core` | Default core target schema hint. |
+
+### `opendv registry publish`
+
+Validate and atomically publish one canonical JCS contract file into a registry.
+
+- **HTTP Route:** `POST /api/v1/conformance/registry/publish`
+
+| Option | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `--registry-path` | `path` | yes | — | Local Git conformance registry directory. |
+| `--contract-file` | `string` | yes | — | Contract JSON string or file path. |
+
+### `opendv registry snapshot`
+
+Pin a conformance registry snapshot into project.sqlite.
+
+- **HTTP Route:** `POST /api/v1/projects/{project_id}/conformance/snapshot`
+
+| Option | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `--registry-path` | `path` | yes | — | Local Git conformance registry directory. |
+| `--project` | `string` | yes | — | Project identifier. |
+| `--wave` | `string` | no | — | Target wave identifier. |
+
+### `opendv registry status`
+
+Show contract counts, Git HEAD SHA, and Merkle digest for a conformance registry.
+
+- **HTTP Route:** `GET /api/v1/conformance/registry/status`
+
+| Option | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `--registry-path` | `path` | yes | — | Local Git conformance registry directory. |
+
+### `opendv registry verify`
+
+Verify conformance registry JCS files, Hub ownership, and DuckDB witness vectors.
+
+- **HTTP Route:** `POST /api/v1/conformance/registry/verify`
+
+| Option | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `--registry-path` | `path` | yes | — | Local Git conformance registry directory. |
 
 ### `opendv score brief`
 
@@ -1101,7 +1246,30 @@ Compile CertifiedVaultIR into target SQL/dbt/Databricks/Iceberg bundles.
 | `--dbt-dialect` | `string` | no | `duckdb` |  |
 | `--verify-runtime` | `boolean` | no | `False` |  |
 | `--wave` | `string` | no | — | Target wave identifier. |
+| `--full-rebuild` | `boolean` | no | `False` | Disable incremental dirty-cone reuse. |
+| `--include-estate-tests` | `boolean` | no | `False` | Emit read-only estate SQL/dbt pack. |
+| `--execute-estate-tests` | `boolean` | no | `False` | Opt in to local read-only duckdb_local estate SQL execution. |
+| `--core-schema-override` | `string` | no | — | Override core Hub schema. |
+| `--high-water-mark` | `string` | no | `1970-01-01T00:00:00Z` | ISO-8601 UTC watermark filter. |
+| `--prefix-len` | `integer` | no | `8` | Hex prefix bucket length for estate checks (1..64). |
+| `--crosswalk` | `string` | no | — | EnterpriseCrosswalkContractSpec JSON string or file path (repeatable). |
 | `--out` | `path` | no | — | Optional output directory to copy compiled DDL artifacts. |
+
+### `opendv storage estate-tests`
+
+Emit (and optionally execute on duckdb_local) Step-7 estate verification SQL checks.
+
+- **HTTP Route:** `POST /api/v1/projects/{project_id}/storage/estate-tests`
+
+| Option | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `--project` | `string` | yes | — | Project identifier. |
+| `--target` | `string` | no | `duckdb_local` | Target dialect id. |
+| `--wave` | `string` | no | — | Target wave identifier. |
+| `--high-water-mark` | `string` | no | `1970-01-01T00:00:00Z` | ISO-8601 watermark filter. |
+| `--prefix-len` | `integer` | no | `8` | Hex prefix bucket length. |
+| `--core-schema-override` | `string` | no | — | Override core Hub schema. |
+| `--execute-estate-tests` | `boolean` | no | `False` | Opt in to local read-only duckdb_local estate SQL execution. |
 
 ### `opendv storage export`
 
@@ -1128,6 +1296,13 @@ Apply certified storage schema DDL and bronze/DV2 load into local DuckDB or Parq
 | `--target` | `string` | yes | — | duckdb_local or parquet. |
 | `--wave` | `string` | no | — | Target wave identifier. |
 | `--seal` | `boolean` | no | `False` | Atomically seal target wave if CERTIFIED. |
+| `--full-rebuild` | `boolean` | no | `False` | Disable incremental dirty-cone reuse. |
+| `--include-estate-tests` | `boolean` | no | `False` | Emit read-only estate SQL/dbt pack. |
+| `--execute-estate-tests` | `boolean` | no | `False` | Opt in to local read-only duckdb_local estate SQL execution. |
+| `--core-schema-override` | `string` | no | — | Override core Hub schema. |
+| `--high-water-mark` | `string` | no | `1970-01-01T00:00:00Z` | ISO-8601 UTC watermark filter. |
+| `--prefix-len` | `integer` | no | `8` | Hex prefix bucket length for estate checks (1..64). |
+| `--crosswalk` | `string` | no | — | EnterpriseCrosswalkContractSpec JSON string or file path (repeatable). |
 
 ### `opendv storage query`
 
@@ -1152,10 +1327,17 @@ Re-verify and regenerate local storage artifacts against CertifiedVaultIR.
 | `--project` | `string` | yes | — | Project identifier. |
 | `--target` | `string` | yes | — | Target id or 'all'. |
 | `--wave` | `string` | no | — | Target wave identifier. |
+| `--full-rebuild` | `boolean` | no | `False` | Disable incremental dirty-cone reuse. |
+| `--include-estate-tests` | `boolean` | no | `False` | Emit read-only estate SQL/dbt pack. |
+| `--execute-estate-tests` | `boolean` | no | `False` | Opt in to local read-only duckdb_local estate SQL execution. |
+| `--core-schema-override` | `string` | no | — | Override core Hub schema. |
+| `--high-water-mark` | `string` | no | `1970-01-01T00:00:00Z` | ISO-8601 UTC watermark filter. |
+| `--prefix-len` | `integer` | no | `8` | Hex prefix bucket length for estate checks (1..64). |
+| `--crosswalk` | `string` | no | — | EnterpriseCrosswalkContractSpec JSON string or file path (repeatable). |
 
 ### `opendv vault build`
 
-Launch Step 6 Data Vault 2.0 synthesis (policy, wave, seal, no-interrupts).
+Launch Step 6 Data Vault 2.0 synthesis (policy, wave, seal, full-rebuild, explain-scope).
 
 - **HTTP Route:** `POST /api/v1/projects/{project_id}/runs`
 
@@ -1166,6 +1348,9 @@ Launch Step 6 Data Vault 2.0 synthesis (policy, wave, seal, no-interrupts).
 | `--wave` | `string` | no | — | Target wave identifier. |
 | `--seal` | `boolean` | no | `False` | Atomically seal target wave if CERTIFIED. |
 | `--wait` | `boolean` | no | `False` | Poll until run finishes or pauses. |
+| `--full-rebuild` | `boolean` | no | `False` | Disable incremental dirty-cone reuse. |
+| `--explain-scope` | `boolean` | no | `False` | Dry-run impact scope breakdown without starting a synthesis run. |
+| `--registry-path` | `path` | no | — | Optional conformance registry directory for --explain-scope mount diffs. |
 | `--no-interrupts` | `boolean` | no | `False` | Downgrade synthesis and V7 interrupt questions to non-blocking advisories. |
 
 ### `opendv vault control`

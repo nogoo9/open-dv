@@ -1,23 +1,26 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, parseProblemDetails } from "../api/client";
 import {
 	type DbtSqlDialect,
 	type EmitterDefectReport,
+	type EstateTestsResp,
 	type MigrationApplyResp,
+	type ProblemDetails,
 	type SqlQueryResult,
 	STATIC_11_TARGETS,
 	type TargetManifest,
 	type VerifierDiagnostic,
 	type WaveRecord,
 } from "../api/openapi";
-import { TargetDdlPanel } from "../components/TargetDdlPanel";
+import {
+	CompileTargetDetailCard,
+	type CompileTargetId,
+} from "../components/CompileTargetDetailCard";
 import { TermHint } from "../components/TermHint";
 import { WaveSealBar } from "../components/WaveSealBar";
 import { useProjectStore } from "../store/projectStore";
 import { resolveCertifiedWaveId } from "../store/selectors";
 import { DIALECTS, keyQueryRows } from "./step7Helpers";
-
-type TargetId = (typeof STATIC_11_TARGETS)[number]["target_id"];
 
 export function CompileExportPage() {
 	const proj = useProjectStore((s) => s.activeProject);
@@ -46,18 +49,54 @@ export function CompileExportPage() {
 
 	const [manifests, setManifests] = useState<TargetManifest[]>([]);
 	const [waves, setWaves] = useState<WaveRecord[]>([]);
-	const [targetId, setTargetId] = useState<TargetId>("duckdb_local");
+	const [targetId, setTargetId] = useState<CompileTargetId>("duckdb_local");
 	const [dialect, setDialect] = useState<DbtSqlDialect>(
-		proj?.settings_snapshot.dbt_sql_dialect ?? "duckdb",
+		proj?.settings_snapshot?.dbt_sql_dialect ?? "duckdb",
 	);
 	const [verifyRt, setVerifyRt] = useState(false);
+	const [includeEstate, setIncludeEstate] = useState(false);
+	const [executeEstate, setExecuteEstate] = useState(false);
+	const [estateRes, setEstateRes] = useState<EstateTestsResp | null>(null);
+	const [estateErr, setEstateErr] = useState<ProblemDetails | null>(null);
 	const [defects, setDefects] = useState<Record<string, EmitterDefectReport>>(
 		{},
 	);
 	const [verifyDiags, setVerifyDiags] = useState<VerifierDiagnostic[]>([]);
+	const [verifyDetail, setVerifyDetail] = useState<string | null>(null);
 	const [migration, setMigration] = useState<MigrationApplyResp | null>(null);
 	const [queryRes, setQueryRes] = useState<SqlQueryResult | null>(null);
 	const [busy, setBusy] = useState(false);
+	const pidRef = useRef(pid);
+	pidRef.current = pid;
+	const prevPidRef = useRef(pid);
+	const projDialect = proj?.settings_snapshot?.dbt_sql_dialect ?? "duckdb";
+
+	useEffect(() => {
+		if (prevPidRef.current !== pid) {
+			prevPidRef.current = pid;
+			setManifests([]);
+			setWaves([]);
+			setEstateRes(null);
+			setEstateErr(null);
+			setDefects({});
+			setVerifyDiags([]);
+			setVerifyDetail(null);
+			setMigration(null);
+			setQueryRes(null);
+			setIncludeEstate(false);
+			setExecuteEstate(false);
+			setDialect(projDialect);
+			setBusy(false);
+		}
+	}, [pid, projDialect]);
+
+	useEffect(() => {
+		setEstateRes(null);
+		setEstateErr(null);
+		if (targetId !== "duckdb_local") {
+			setExecuteEstate(false);
+		}
+	}, [targetId]);
 
 	const refresh = useCallback(
 		async (sig?: AbortSignal) => {
@@ -120,12 +159,6 @@ export function CompileExportPage() {
 	const locked = !gate.unlocked || staleOnt || busy;
 
 	const manMap = new Map(manifests.map((m) => [m.target_id, m]));
-	const selMeta =
-		STATIC_11_TARGETS.find((t) => t.target_id === targetId) ??
-		STATIC_11_TARGETS[0];
-	const selMetaLabel = selMeta?.display_name ?? targetId;
-	const selMetaId = selMeta?.target_id ?? targetId;
-	const selMan = manMap.get(targetId) ?? null;
 	const duckReady = manMap.get("duckdb_local")?.last_materialized_wave != null;
 
 	const onCompileErr = (err: unknown, swallow = false) => {
@@ -135,36 +168,45 @@ export function CompileExportPage() {
 			setDefects((prev) => ({ ...prev, [dr.target_id]: dr }));
 		} else if (p.error_code === "VERIFICATION_GATE_FAILED") {
 			setFailedVerify(waveId);
-			setVerifyDiags(p.diagnostics ?? []);
+			const diags = p.diagnostics ?? [];
+			setVerifyDiags(diags);
+			setVerifyDetail(diags.length === 0 ? p.detail : null);
 		} else if (!swallow) setErr(p);
 	};
 
-	const withBusy = async (fn: () => Promise<void>) => {
+	const withBusy = async (fn: (reqPid: string) => Promise<void>) => {
+		const reqPid = pid;
 		setBusy(true);
 		try {
-			await fn();
+			await fn(reqPid);
 		} catch (err) {
-			setErr(parseProblemDetails(err));
+			if (pidRef.current === reqPid) setErr(parseProblemDetails(err));
 		} finally {
-			setBusy(false);
+			if (pidRef.current === reqPid) setBusy(false);
 		}
 	};
 
 	const wid = waveId ?? undefined;
-	const compileOne = (id: string) =>
-		api.compileStorageTarget(pid, {
+	const compileOne = (reqPid: string, id: string) =>
+		api.compileStorageTarget(reqPid, {
 			target_id: id,
 			dbt_sql_dialect: dialect,
 			verify_runtime: verifyRt,
 			wave_id: wid,
+			...(includeEstate ? { include_estate_tests: true } : {}),
+			...(id === "duckdb_local" && executeEstate
+				? { execute_estate_tests: true }
+				: {}),
 		});
 
 	const compile = (id: string) =>
 		!pid || locked
 			? Promise.resolve()
-			: withBusy(async () => {
+			: withBusy(async (reqPid) => {
 					try {
-						await compileOne(id);
+						await compileOne(reqPid, id);
+						if (pidRef.current !== reqPid) return;
+						setVerifyDetail(null);
 						setDefects((prev) => {
 							if (id === "all") return {};
 							const next = { ...prev };
@@ -173,6 +215,7 @@ export function CompileExportPage() {
 						});
 						await refresh();
 					} catch (err) {
+						if (pidRef.current !== reqPid) return;
 						onCompileErr(err);
 						await refresh().catch(() => undefined);
 					}
@@ -181,37 +224,71 @@ export function CompileExportPage() {
 	const compileRemaining = () =>
 		!pid || locked
 			? Promise.resolve()
-			: withBusy(async () => {
+			: withBusy(async (reqPid) => {
 					for (const t of STATIC_11_TARGETS) {
+						if (pidRef.current !== reqPid) return;
 						if (defects[t.target_id]) continue;
 						try {
-							await compileOne(t.target_id);
+							await compileOne(reqPid, t.target_id);
 						} catch (err) {
-							onCompileErr(err, true);
+							if (pidRef.current === reqPid) onCompileErr(err, true);
 						}
 					}
-					await refresh();
+					if (pidRef.current === reqPid) await refresh();
 				});
 
 	const runMigrate = (regen: boolean) =>
-		withBusy(async () => {
+		withBusy(async (reqPid) => {
+			const effTid = regen ? "duckdb_local" : targetId;
 			const body = {
-				target_id: regen ? "duckdb_local" : targetId,
+				target_id: effTid,
 				seal: false,
 				interrupts_mode: "auto" as const,
 				wave_id: wid,
+				...(includeEstate ? { include_estate_tests: true } : {}),
+				...(effTid === "duckdb_local" && executeEstate
+					? { execute_estate_tests: true }
+					: {}),
 			};
-			setMigration(
-				await (regen
-					? api.regenerateStorageTarget(pid, body)
-					: api.migrateStorageTarget(pid, body)),
-			);
+			const out = await (regen
+				? api.regenerateStorageTarget(reqPid, body)
+				: api.migrateStorageTarget(reqPid, body));
+			if (pidRef.current !== reqPid) return;
+			setMigration(out);
 			await refresh();
 		});
 
+	const runEstatePack = () =>
+		!pid || locked
+			? Promise.resolve()
+			: withBusy(async (reqPid) => {
+					setEstateErr(null);
+					setEstateRes(null);
+					try {
+						const res = await api.runEstateTests(reqPid, {
+							target_id: targetId,
+							wave_id: wid,
+							execute_estate_tests:
+								targetId === "duckdb_local" ? executeEstate : false,
+						});
+						if (pidRef.current !== reqPid) return;
+						setEstateErr(null);
+						setEstateRes(res);
+						await refresh();
+					} catch (err) {
+						if (pidRef.current !== reqPid) return;
+						setEstateRes(null);
+						setEstateErr(parseProblemDetails(err));
+					}
+				});
+
 	const runSql = () =>
-		withBusy(async () => {
-			setQueryRes(await api.queryStorage(pid, { sql: sqlQuery, limit: 200 }));
+		withBusy(async (reqPid) => {
+			const out = await api.queryStorage(reqPid, {
+				sql: sqlQuery,
+				limit: 200,
+			});
+			if (pidRef.current === reqPid) setQueryRes(out);
 		});
 
 	const qRows = useMemo(() => keyQueryRows(queryRes), [queryRes]);
@@ -336,6 +413,9 @@ export function CompileExportPage() {
 							[{d.gate}] {d.message}
 						</div>
 					))}
+					{verifyDiags.length === 0 && verifyDetail && (
+						<div className="mono text-sm">{verifyDetail}</div>
+					)}
 				</div>
 			)}
 
@@ -373,131 +453,25 @@ export function CompileExportPage() {
 				}}
 			/>
 
-			<div className="card stack-sm">
-				<div className="row-between" style={{ flexWrap: "wrap", gap: 8 }}>
-					<h2 className="h2-serif term-label">
-						11 Storage &amp; Format Targets (
-						{manifests.filter((m) => m.last_compiled_wave != null).length}/11
-						compiled)
-						<TermHint term="verification_tier" />
-					</h2>
-					<div className="row">
-						<button
-							type="button"
-							className="btn btn-secondary"
-							disabled={locked}
-							onClick={() => void compile(targetId)}
-						>
-							Compile Selected ({selMetaId})
-						</button>
-						<button
-							type="button"
-							className="btn btn-primary"
-							disabled={locked}
-							onClick={() => void compile("all")}
-						>
-							Compile All 11 Targets
-						</button>
-					</div>
-				</div>
-
-				<div
-					style={{
-						display: "grid",
-						gridTemplateColumns: "repeat(auto-fill, minmax(210px, 1fr))",
-						gap: 8,
-					}}
-				>
-					{STATIC_11_TARGETS.map((t) => {
-						const m = manMap.get(t.target_id);
-						const active = targetId === t.target_id;
-						const bad = Boolean(defects[t.target_id]);
-						return (
-							<button
-								key={t.target_id}
-								type="button"
-								className={
-									active ? "card-selected stack-xs" : "card-subtle stack-xs"
-								}
-								style={{
-									textAlign: "left",
-									cursor: "pointer",
-									borderColor: active
-										? "var(--color-accent)"
-										: bad
-											? "var(--color-danger)"
-											: undefined,
-								}}
-								onClick={() => setTargetId(t.target_id)}
-							>
-								<div className="row-between">
-									<strong className="text-sm">{t.display_name}</strong>
-									<span
-										role="note"
-										className="pill mono"
-										title={t.verification_tier}
-										aria-label={t.verification_tier}
-									>
-										{t.verification_tier === "RUNTIME_VERIFIED"
-											? "RUNTIME"
-											: "CONTRACT"}
-									</span>
-								</div>
-								<span className="mono text-xs text-muted">
-									{bad
-										? "Defect"
-										: m?.last_compiled_wave
-											? `wave ${m.last_compiled_wave}`
-											: "Pending"}
-								</span>
-							</button>
-						);
-					})}
-				</div>
-
-				<div className="card-subtle stack-sm">
-					<div className="row-between" style={{ flexWrap: "wrap", gap: 8 }}>
-						<div>
-							<strong className="h2-serif">{selMetaLabel}</strong>{" "}
-							<span className="pill mono">{selMetaId}</span>
-						</div>
-						<div className="row">
-							<div className="term-label">
-								<button
-									type="button"
-									className="btn btn-secondary"
-									disabled={locked || !selMeta?.supports_migrate}
-									onClick={() => void runMigrate(false)}
-								>
-									Materialize Target
-								</button>
-								<TermHint term="materialize_target" />
-							</div>
-							<button
-								type="button"
-								className="btn btn-secondary"
-								disabled={locked}
-								onClick={() => void runMigrate(true)}
-							>
-								Regenerate Local DuckDB
-							</button>
-						</div>
-					</div>
-					{migration && (
-						<div className="banner text-sm mono">
-							Loaded {migration.rows_loaded} rows into {migration.target_id}{" "}
-							(wave {migration.wave_number}
-							{migration.verified ? ", verified" : ""})
-						</div>
-					)}
-					<TargetDdlPanel
-						projectId={pid}
-						targetId={targetId}
-						compiledWaveKey={selMan?.last_compiled_wave ?? null}
-						fallbackFiles={selMan?.generated_files ?? []}
-					/>
-				</div>
-			</div>
+			<CompileTargetDetailCard
+				projectId={pid}
+				targetId={targetId}
+				manifests={manifests}
+				defects={defects}
+				locked={locked}
+				busy={busy}
+				migration={migration}
+				includeEstate={includeEstate}
+				executeEstate={executeEstate}
+				estateRes={estateRes}
+				estateErr={estateErr}
+				onSelectTarget={setTargetId}
+				onCompile={(id) => void compile(id)}
+				onMigrate={(regen) => void runMigrate(regen)}
+				onIncludeEstateChange={setIncludeEstate}
+				onExecuteEstateChange={setExecuteEstate}
+				onRunEstateTests={() => void runEstatePack()}
+			/>
 
 			<div className="card stack-sm">
 				<div className="row-between">

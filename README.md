@@ -90,7 +90,7 @@ Watch all **8 live Workbench & Pure-CLI Co-Pilot tutorials with voiceover and cl
 ```mermaid
 flowchart LR
     WB["1. Web Workbench<br/>uv run opendv serve (:8420)"] --> CORE["Shared 4-Stage Engine<br/>Grounding + CEGAR + DuckDB Proof"]
-    CLI["2. Unified CLI (105 subcommands)<br/>uv run opendv ..."] --> CORE
+    CLI["2. Unified CLI (118 subcommands)<br/>uv run opendv ..."] --> CORE
     MCP["3. Stdio MCP Server<br/>uv run opendv mcp serve"] --> CORE
     SKILLS["4. Standalone Agent Skills<br/>uv run opendv skills export"] --> EXT["External Coding Agents<br/>(Zero Project DB Required)"]
 ```
@@ -114,7 +114,7 @@ uv run opendv --json settings show
 uv run opendv serve --host 127.0.0.1 --port 8420
 ```
 
-### Path 2: Unified CLI (`105` Subcommands Across `16` Top-Level Entries)
+### Path 2: Unified CLI (`118` Subcommands Across `17` Top-Level Entries)
 
 Run end-to-end projects on the bundled Asset Management sample dataset ([`data/public_am/`](data/public_am/) — full walkthrough in [`examples/v2_asset_management/README.md`](examples/v2_asset_management/README.md)):
 
@@ -155,11 +155,11 @@ uv run opendv --json ontology project --grounding grounding_resp.json --profile 
 uv run opendv --json model verify --input req.json --draft-ir draft_ir.json --profile profile.json
 ```
 
-All `105` leaf CLI subcommands across `16` top-level entries are documented in [`docs/16-cli-reference.md`](docs/16-cli-reference.md) (including `--api-url http://127.0.0.1:8420` remote proxying).
+All `118` leaf CLI subcommands across `17` top-level entries are documented in [`docs/16-cli-reference.md`](docs/16-cli-reference.md) (including `--api-url http://127.0.0.1:8420` remote proxying).
 
 ### Path 3: Stdio MCP Server (`opendv mcp serve`)
 
-Expose scoped project, runtime state, stateless parsing, or stateless analysis tools (`44` tools) and read-only skill resources to `agy`, `claude-cli`, `claude`, and `gemini`:
+Expose scoped project, runtime state, stateless parsing, or stateless analysis tools (`53` unique tools across `5` profiles, including `30` project lifecycle/conformance tools) and read-only skill resources to `agy`, `claude-cli`, `claude`, and `gemini`:
 
 ```bash
 uv run opendv mcp serve --profile project --capability read_only --project am_demo
@@ -221,6 +221,7 @@ All targets are compiled from verified `VaultSchemaIR v2.0` ASTs under [`src/ope
 | **Unstructured Parsing (`opendv.parsing`)** | [`README`](docs/components/parsing/README.md) | [`User Guide`](docs/components/parsing/user-guide.md) | [`Contributor Guide`](docs/components/parsing/contributor-guide.md) | [`Unstructured Parsing Engine`](docs/designs/unstructured-parsing-engine.md) |
 | **Vault Constraints (`opendv.constraints`)** | [`README`](docs/components/constraints/README.md) | [`User Guide`](docs/components/constraints/user-guide.md) | [`Contributor Guide`](docs/components/constraints/contributor-guide.md) | [`Constraints & Scoring Spec`](docs/designs/vault-constraints-and-scoring-components.md) |
 | **Vault Scoring (`opendv.scoring`)** | [`README`](docs/components/scoring/README.md) | [`User Guide`](docs/components/scoring/user-guide.md) | [`Contributor Guide`](docs/components/scoring/contributor-guide.md) | [`Constraints & Scoring Spec`](docs/designs/vault-constraints-and-scoring-components.md) |
+| **Enterprise Conformance (`registry` & `mount`)** | [`README`](docs/components/conformance/README.md) | [`User Guide`](docs/components/conformance/user-guide.md) | [`Contributor Guide`](docs/components/conformance/contributor-guide.md) | [`Enterprise 100k-Table Scaling`](docs/designs/enterprise-100k-table-scaling.md) |
 
 ### Platform Specs, Skills & Codebase Layout
 

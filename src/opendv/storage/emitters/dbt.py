@@ -11,24 +11,37 @@ from pathlib import Path
 
 import yaml
 
+from opendv.models.conformance import EnterpriseCrosswalkContractSpec
 from opendv.models.project import DbtSqlDialect, EvolutionLockSpec, TargetManifest
 from opendv.models.vault_ir import hub_canonical_bk_cols
 from opendv.models.vault_ir_certified import CertifiedVaultIR
 from opendv.storage.dialects import assign_physical_aliases, get_dialect_profile
+from opendv.storage.emitters._dbt_federation import (
+    build_dbt_feeder_sql,
+    emit_dbt_crosswalk_models,
+    emit_dbt_local_ports,
+    write_mounted_upstream_schema_yml,
+)
 from opendv.storage.emitters._dbt_streaming import DbtOutputSink
+from opendv.storage.emitters._estate_verify_sql import emit_estate_verification_pack
 from opendv.storage.sql_compiler._business_sat_compiler import (
     build_business_sat_select_sql,
     resolve_bv_sat_columns,
 )
+from opendv.storage.sql_compiler._dbt_ref_rewriter import rewrite_dbt_vault_refs
 from opendv.storage.sql_compiler._ddl_common import (
     is_pit_bridge_excluded,
     jinja_str,
     qualify_name,
 )
+from opendv.storage.sql_compiler._federation_compiler import (
+    build_port_descriptor_files,
+    feeder_model_name,
+    resolve_federation_context,
+)
 from opendv.storage.sql_compiler._z3_z4_dml import (
     build_dbt_esat_sql,
     build_pit_bridge_select_sql,
-    rewrite_dbt_vault_refs,
 )
 from opendv.storage.sql_compiler.ddl_builders import (
     build_mart_view_ddl,
@@ -64,12 +77,24 @@ class DbtEmitter:
         dbt_sql_dialect: DbtSqlDialect = "duckdb",
         locks: EvolutionLockSpec | None = None,
         output_dir: Path | None = None,
+        crosswalk_contracts: Sequence[EnterpriseCrosswalkContractSpec] = (),
+        core_schema_override: str | None = None,
+        include_estate_tests: bool = False,
+        high_water_mark: str = "1970-01-01T00:00:00Z",
+        prefix_len: int = 8,
     ) -> DbtBundle:
         """Emit dbt_project.yml, packages.yml, models/<zone>/*.sql, and schema.yml."""
         profile = get_dialect_profile(dbt_sql_dialect)
         dbt_dialect = profile.sqlglot_dialect or dbt_sql_dialect
         aliases = assign_physical_aliases(ir, "dbt", locks=locks)
         planned_hubs, excluded_links, excluded_sats = planned_exclusion_sets(ir)
+        fed = (
+            resolve_federation_context(ir, core_schema_override=core_schema_override)
+            if (ir.mounted_contracts or ir.logical_ports)
+            else None
+        )
+        non_owner_hubs = fed.non_owner_hubs if fed is not None else frozenset()
+        feeder_hubs = fed.feeder_hubs if fed is not None else frozenset()
         hd_col_map = resolve_staging_hd_col_map(ir, max_ident_bytes=profile.max_ident_bytes)
         z1_plain_sqls: dict[str, str] = {}
         keep_z1_plain = output_dir is None
@@ -100,18 +125,33 @@ class DbtEmitter:
             }
             sink.write_text("packages.yml", yaml.safe_dump(packages, sort_keys=False))
 
-            # Z0 sources schema (streamed entry-by-entry)
+            # Z0 sources schema (streamed entry-by-entry, including ref_* lookup tables)
             z0_writer = sink.schema_writer("models/Z0_bronze/schema.yml", is_z0_sources=True)
             bronze_by_tbl_id: dict[str, str] = {}
+            seen_z0_names: set[str] = set()
             for b in ir.bronze_tables:
                 bronze_by_tbl_id[b.source_table_id] = b.table_name
+                seen_z0_names.add(b.table_name)
                 z0_writer.write_entry(
                     {
                         "name": b.table_name,
                         "columns": [{"name": c.name} for c in b.columns],
                     }
                 )
+            for ref in ir.reference_tables:
+                if ref.ref_name not in seen_z0_names:
+                    seen_z0_names.add(ref.ref_name)
+                    z0_writer.write_entry(
+                        {
+                            "name": ref.ref_name,
+                            "columns": [{"name": ref.code_col}, {"name": ref.label_col}],
+                        }
+                    )
             z0_writer.finish()
+
+            mounted_source_map = (
+                write_mounted_upstream_schema_yml(sink, fed, ir) if fed is not None else {}
+            )
 
             # Z1 Staging (pre-hashed Alg A.5 SQL replacing automate_dv hash macros)
             z1_writer = sink.schema_writer("models/Z1_staging/schema.yml")
@@ -159,6 +199,19 @@ class DbtEmitter:
                 src_models = [
                     stg_by_tbl[sb.table_id] for sb in h.source_bindings if sb.table_id in stg_by_tbl
                 ]
+                if h.hub_name in non_owner_hubs:
+                    if h.hub_name in feeder_hubs:
+                        built_f = build_dbt_feeder_sql(
+                            h, ir, profile, mounted_source_map=mounted_source_map
+                        )
+                        if built_f is not None:
+                            f_cols, feeder_sql = built_f
+                            f_stem = feeder_model_name(h.hub_name, ir.project_id)
+                            sink.write_model_sql("Z2_raw_vault", f_stem, feeder_sql)
+                            z2_writer.write_entry(
+                                {"name": f_stem, "columns": [{"name": c} for c in f_cols]}
+                            )
+                    continue
                 if not src_models:
                     src_models = [next(iter(stg_by_tbl.values()), h.hub_name)]
                 sink.write_model_sql(
@@ -174,9 +227,11 @@ class DbtEmitter:
                     {"name": h.hub_name, "columns": [{"name": c.name} for c in h.columns]}
                 )
 
+            emitted_link_names: set[str] = set()
             for lk in ir.links:
                 if lk.link_name in excluded_links:
                     continue
+                emitted_link_names.add(lk.link_name)
                 hk = lk.columns[0].name
                 fks = [p.fk_col_name for p in lk.participants]
                 src_models = [
@@ -257,16 +312,37 @@ class DbtEmitter:
 
             z2_writer.finish()
 
+            # Local Logical Ports, port descriptors, and SELECT-only crosswalk models
+            if fed is not None:
+                emit_dbt_local_ports(
+                    sink, z3_writer, fed, ir, profile, aliases,
+                    locks=locks, core_schema_override=core_schema_override,
+                    mounted_source_map=mounted_source_map,
+                )
+                for p_rel, p_json in sorted(build_port_descriptor_files(ir).items()):
+                    sink.write_text(p_rel, p_json)
+
+            emit_dbt_crosswalk_models(
+                sink, z3_writer, emitted_link_names, crosswalk_contracts, ir, profile, aliases,
+                core_schema_override=core_schema_override,
+                fed=fed, mounted_source_map=mounted_source_map,
+            )
+
             # Z3 PITs / Bridges (SELECT-only views)
             for pb in ir.pit_bridges:
                 if is_pit_bridge_excluded(pb, planned_hubs, excluded_links):
                     continue
-                built = build_pit_bridge_select_sql(pb, ir, ir.seed_records, profile, aliases)
+                built = build_pit_bridge_select_sql(
+                    pb, ir, ir.seed_records, profile, aliases,
+                    core_schema_override=core_schema_override,
+                )
                 if built is None:
                     continue
                 pb_cols, select_sql = built
                 select_jinja = rewrite_dbt_vault_refs(
-                    select_sql, ir, aliases, dialect=dbt_dialect
+                    select_sql, ir, aliases,
+                    dialect=dbt_dialect, core_schema_override=core_schema_override,
+                    fed=fed, mounted_source_map=mounted_source_map,
                 )
                 sink.write_model_sql(
                     "Z3_business_vault",
@@ -284,9 +360,13 @@ class DbtEmitter:
             for bv in ir.business_rule_sats:
                 if bv.sat_name in excluded_bv:
                     continue
-                select_sql = build_business_sat_select_sql(bv, ir, profile, aliases)
+                select_sql = build_business_sat_select_sql(
+                    bv, ir, profile, aliases, core_schema_override=core_schema_override
+                )
                 select_jinja = rewrite_dbt_vault_refs(
-                    select_sql, ir, aliases, dialect=dbt_dialect
+                    select_sql, ir, aliases,
+                    dialect=dbt_dialect, core_schema_override=core_schema_override,
+                    fed=fed, mounted_source_map=mounted_source_map,
                 )
                 sink.write_model_sql(
                     "Z3_business_vault",
@@ -307,7 +387,9 @@ class DbtEmitter:
                     or mart.root_entity in excluded_links
                 ):
                     continue
-                ddl_list = build_mart_view_ddl(mart, ir, profile, aliases)
+                ddl_list = build_mart_view_ddl(
+                    mart, ir, profile, aliases, core_schema_override=core_schema_override
+                )
                 if not ddl_list:
                     continue
                 obj_name = mart.view_name.split(".")[-1]
@@ -318,10 +400,12 @@ class DbtEmitter:
                     "name": obj_name,
                     "columns": [{"name": c.name} for c in mart.columns],
                 }
+                select_jinja = rewrite_dbt_vault_refs(
+                    select_body, ir, aliases,
+                    dialect=dbt_dialect, core_schema_override=core_schema_override,
+                    fed=fed, mounted_source_map=mounted_source_map,
+                )
                 if mart.zone_id == "Z3" or mart.view_kind == "ESAT_INTERVALS":
-                    select_jinja = rewrite_dbt_vault_refs(
-                        select_body, ir, aliases, dialect=dbt_dialect
-                    )
                     sink.write_model_sql(
                         "Z3_business_vault",
                         obj_name,
@@ -332,12 +416,24 @@ class DbtEmitter:
                     sink.write_model_sql(
                         "Z4_information_mart",
                         obj_name,
-                        "{{ config(materialized='view') }}\n\n" + select_body + "\n",
+                        "{{ config(materialized='view') }}\n\n" + select_jinja + "\n",
                     )
                     z4_writer.write_entry(model_entry)
 
             z3_writer.finish()
             z4_writer.finish()
+
+            estate_sha: str | None = None
+            if include_estate_tests:
+                pack = emit_estate_verification_pack(
+                    ir, "dbt", dbt_sql_dialect=dbt_sql_dialect,
+                    aliases=aliases, locks=locks,
+                    high_water_mark=high_water_mark, prefix_len=prefix_len,
+                    core_schema_override=core_schema_override,
+                )
+                sink.write_text("verification/estate_verification_pack.sql", pack.sql)
+                sink.write_text("verification/estate_schema_tests.yml", pack.dbt_tests_yaml)
+                estate_sha = pack.sha256
 
             manifest = TargetManifest(
                 target_id="dbt",
@@ -348,6 +444,12 @@ class DbtEmitter:
                 physical_aliases=aliases,
                 eval_receipts=["EVAL-FMT-03"],
                 generated_files=sorted([*sink.relpaths, "target_manifest.json"]),
+                stubbed_boundary_hub_count=len(non_owner_hubs),
+                estate_sql_pack_sha256=estate_sha,
+                mounted_contract_digests={
+                    f"{mc.upstream_project_id}:{mc.entity_name}": mc.contract_sha256
+                    for mc in ir.mounted_contracts
+                },
             )
             sink.write_text("target_manifest.json", manifest.model_dump_json(indent=2) + "\n")
             files = sink.finalize_files()

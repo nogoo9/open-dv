@@ -35,6 +35,26 @@ from opendv.storage.sql_compiler.entity_ddl import compile_entity_scoped_sql
 _VALID_DIALECTS: frozenset[str] = frozenset(get_args(DbtSqlDialect))
 
 
+def _mounted_info_by_entity(ir_payload: Mapping[str, Any]) -> dict[str, dict[str, Any]]:
+    """Index mounted_contracts by entity_name and exported port_view_name."""
+    info: dict[str, dict[str, Any]] = {}
+    for mc in ir_payload.get("mounted_contracts") or ():
+        if not isinstance(mc, Mapping):
+            continue
+        ent = str(mc.get("entity_name") or "")
+        meta = {
+            "mount_role": mc.get("mount_role"),
+            "upstream_project_id": mc.get("upstream_project_id"),
+            "upstream_wave_number": mc.get("upstream_wave_number"),
+        }
+        if ent:
+            info[ent] = meta
+        for lp in mc.get("logical_ports") or ():
+            if isinstance(lp, Mapping) and lp.get("port_view_name"):
+                info[str(lp["port_view_name"])] = meta
+    return info
+
+
 def _ir_dict_summaries(
     ir_payload: Mapping[str, Any],
     wave_number: int,
@@ -43,6 +63,7 @@ def _ir_dict_summaries(
     """Build lightweight VaultEntitySummary rows from raw IR dict (zero full-IR validation)."""
     out: list[VaultEntitySummary] = []
     degs = deg_map or {}
+    mounted_map = _mounted_info_by_entity(ir_payload)
     planned_hubs = {
         str(h.get("hub_name") or "")
         for h in (ir_payload.get("hubs") or ())
@@ -108,6 +129,7 @@ def _ir_dict_summaries(
         name = str(h.get("hub_name") or "")
         cols = h.get("columns") or []
         is_planned = bool(h.get("is_planned_concept"))
+        m_meta = mounted_map.get(name)
         out.append(
             VaultEntitySummary(
                 entity_name=name,
@@ -119,6 +141,9 @@ def _ir_dict_summaries(
                 is_planned_concept=is_planned,
                 wave_tag=w_tag,
                 plain_summary=f"Core business key anchor for {safe_entity_label(name)}.",
+                mount_role=m_meta.get("mount_role") if m_meta else None,
+                upstream_project_id=m_meta.get("upstream_project_id") if m_meta else None,
+                upstream_wave_number=m_meta.get("upstream_wave_number") if m_meta else None,
             )
         )
     for lk in ir_payload.get("links") or ():

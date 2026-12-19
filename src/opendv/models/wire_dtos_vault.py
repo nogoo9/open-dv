@@ -6,6 +6,10 @@ from typing import Any, Literal
 
 from pydantic import Field, field_validator
 
+from opendv.models.conformance import (
+    EnterpriseCrosswalkContractSpec,
+    MountEmissionMode,
+)
 from opendv.models.diagnostics import (
     AntiPatternJustification,
     BucketAOperator,
@@ -52,7 +56,43 @@ class VaultBuildReq(StrictModel):
     wave_id: str | None = None
     seal: bool = False
     full_rebuild: bool = False
+    explain_scope: bool = False
     interrupts_mode: Literal["auto", "advisory_only"] = "auto"
+
+
+class MountedEpochDiff(StrictModel):
+    """Epoch and port compatibility diff for one mounted upstream entity contract."""
+
+    upstream_project_id: str
+    entity_name: str
+    mount_role: MountEmissionMode
+    mounted_epoch: int = Field(ge=0)
+    mounted_wave_number: int = Field(ge=1)
+    available_epoch: int | None = Field(default=None, ge=0)
+    available_wave_number: int | None = Field(default=None, ge=1)
+    advisory: str | None = None
+    is_breaking: bool = False
+    breaking_reasons: list[str] = Field(default_factory=list)
+    added_ports: list[str] = Field(default_factory=list)
+    removed_ports: list[str] = Field(default_factory=list)
+    changed_ports: list[str] = Field(default_factory=list)
+
+
+class ExplainScopeResp(StrictModel):
+    """Dry-run impact scope breakdown returned by explain_run_scope / --explain-scope."""
+
+    dirty_tables: list[str] = Field(default_factory=list)
+    clean_tables: list[str] = Field(default_factory=list)
+    invalidated_z3: list[str] = Field(default_factory=list)
+    estimated_shards: int = Field(default=0, ge=0)
+    estimated_tokens: int = Field(default=0, ge=0)
+    impacted_clusters: list[str] = Field(default_factory=list)
+    dirty_entities: list[str] = Field(default_factory=list)
+    carried_forward_entities: list[str] = Field(default_factory=list)
+    skip_stage3a: bool = False
+    has_zone3_consumer: bool = False
+    full_rebuild: bool = False
+    mounted_epoch_diffs: list[MountedEpochDiff] = Field(default_factory=list)
 
 
 class WaiverSubmitReq(StrictModel):
@@ -273,6 +313,13 @@ class StorageCompileReq(StrictModel):
     dbt_sql_dialect: DbtSqlDialect = "duckdb"
     verify_runtime: bool = False
     wave_id: str | None = None
+    full_rebuild: bool = False
+    include_estate_tests: bool = False
+    execute_estate_tests: bool = False
+    crosswalk_contracts: list[EnterpriseCrosswalkContractSpec] = Field(default_factory=list)
+    core_schema_override: str | None = None
+    high_water_mark: str = "1970-01-01T00:00:00Z"
+    prefix_len: int = Field(default=8, ge=1, le=64)
 
 
 class StorageTargetReq(StrictModel):
@@ -282,6 +329,13 @@ class StorageTargetReq(StrictModel):
     wave_id: str | None = None
     seal: bool = False
     interrupts_mode: Literal["auto", "advisory_only"] = "auto"
+    full_rebuild: bool = False
+    include_estate_tests: bool = False
+    execute_estate_tests: bool = False
+    crosswalk_contracts: list[EnterpriseCrosswalkContractSpec] = Field(default_factory=list)
+    core_schema_override: str | None = None
+    high_water_mark: str = "1970-01-01T00:00:00Z"
+    prefix_len: int = Field(default=8, ge=1, le=64)
 
 
 class ArtifactFileSpec(StrictModel):
@@ -430,6 +484,7 @@ __all__ = [
     "DocumentScanPoolManifest",
     "DocumentScanPoolSummary",
     "DraftPreviewRecord",
+    "ExplainScopeResp",
     "GuidedDecisionCard",
     "GuidedEntityCardSpec",
     "GuidedReadinessBrief",
@@ -443,6 +498,7 @@ __all__ = [
     "MigrationApplyResp",
     "ModelSpecResp",
     "ModelingProgressPayload",
+    "MountedEpochDiff",
     "ProfileBundle",
     "SemanticCriticSubscores",
     "SemanticCriticVerdict",

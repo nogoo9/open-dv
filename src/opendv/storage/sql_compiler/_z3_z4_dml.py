@@ -20,21 +20,21 @@ from opendv.storage.sql_compiler._dbt_esat_dml import (
     rewrite_dbt_vault_refs,
 )
 from opendv.storage.sql_compiler._ddl_common import (
-    qualify_name,
-    resolve_bridge_hop_columns,
-    resolve_pit_bridge_columns,
-)
-from opendv.storage.sql_compiler._ddl_common import (
     quote_cols as _qc,
 )
 from opendv.storage.sql_compiler._ddl_common import (
     quote_ident as _qi,
+)
+from opendv.storage.sql_compiler._ddl_common import (
+    resolve_bridge_hop_columns,
+    resolve_pit_bridge_columns,
 )
 from opendv.storage.sql_compiler._dml_common import (
     assert_clean_dml,
     ghost_col_default_sql,
     ts_literal_sql,
 )
+from opendv.storage.sql_compiler._federation_compiler import qualify_federated_name
 from opendv.storage.sql_compiler._recursive_bridge_dml import (
     build_recursive_hal_bridge_select_sql,
     format_recursive_bridge_insert_sql,
@@ -67,6 +67,8 @@ def build_pit_bridge_select_sql(
     seed: SeedRecordsSpec,
     profile: SqlDialectProfile,
     aliases: Mapping[str, str],
+    *,
+    core_schema_override: str | None = None,
 ) -> tuple[list[str], str] | None:
     """Build column list and SELECT query for Z3 PIT or multi-hop Bridge tables."""
     if pb.object_kind == "BRIDGE" and pb.recursive_hal_link is not None:
@@ -88,7 +90,9 @@ def build_pit_bridge_select_sql(
             root_zone = hub_root.zone_id
     elif (hub_root := hubs_by_name.get(pb.root_hub)) is not None:
         root_zone = hub_root.zone_id
-    hub_full = qualify_name(root_zone, pb.root_hub, aliases, dialect)
+    hub_full = qualify_federated_name(
+        root_zone, pb.root_hub, aliases, dialect, ir, core_schema_override=core_schema_override
+    )
     zero_00 = zero_key_hex_sql(dialect, is_error=False)
     zero_ff = zero_key_hex_sql(dialect, is_error=True)
     ghost_ts = ts_literal_sql(seed.ghost_load_dts, profile.target_id, dialect)
@@ -110,7 +114,10 @@ def build_pit_bridge_select_sql(
             s = sats_by_name.get(tgt)
             if s is None:
                 continue
-            s_full = qualify_name(s.zone_id, s.sat_name, aliases, dialect)
+            s_full = qualify_federated_name(
+                s.zone_id, s.sat_name, aliases, dialect, ir,
+                core_schema_override=core_schema_override,
+            )
             q_phk = _qi(s.columns[0].name, dialect)
             eff_col = s.applied_dts_col if (s.is_bitemporal and s.applied_dts_col) else "load_dts"
             q_eff = _qi(eff_col, dialect)
@@ -129,6 +136,7 @@ def build_pit_bridge_select_sql(
             if dialect in ("bigquery", "clickhouse")
             else "\n    UNION\n    "
         )
+        # Hoist snap_union once into a single CTE so PIT cost stays O(K) instead of O(K^2).
         snap_union = union_kw.join(snap_parts)
 
         cols = [root_hk, "snapshot_dts"]
@@ -146,7 +154,10 @@ def build_pit_bridge_select_sql(
                 if q_appc is not None:
                     sel_exprs.append(f"{ghost_ts} AS {q_appc}")
                 continue
-            s_full = qualify_name(s.zone_id, s.sat_name, aliases, dialect)
+            s_full = qualify_federated_name(
+                s.zone_id, s.sat_name, aliases, dialect, ir,
+                core_schema_override=core_schema_override,
+            )
             q_phk = _qi(s.columns[0].name, dialect)
             eff_col = s.applied_dts_col if (s.is_bitemporal and s.applied_dts_col) else "load_dts"
             q_eff = _qi(eff_col, dialect)
@@ -167,15 +178,16 @@ def build_pit_bridge_select_sql(
                 f"sat.{q_phk} AS _s_hk, sat.load_dts AS _s_dts{extra_sel},\n"
                 f"           ROW_NUMBER() OVER (PARTITION BY p._hk, p._snap "
                 f"ORDER BY {eff_cmp} DESC, sat.load_dts DESC) AS _rn\n"
-                f"    FROM (\n    {snap_union}\n    ) AS p\n"
+                f"    FROM snap_pts AS p\n"
                 f"    INNER JOIN {s_full} AS sat ON sat.{q_phk} = p._hk "
                 f"AND {eff_cmp} <= p._snap AND sat.{q_phk} <> {zero_00}\n"
                 f") AS {alias_s} ON {alias_s}._p_hk = pts._hk "
                 f"AND {alias_s}._p_snap = pts._snap AND {alias_s}._rn = 1"
             )
         select_sql = (
+            f"WITH snap_pts AS (\n    {snap_union}\n)\n"
             f"SELECT {', '.join(sel_exprs)}\n"
-            f"FROM (\n    {snap_union}\n) AS pts\n" + "\n".join(joins)
+            f"FROM snap_pts AS pts\n" + "\n".join(joins)
         )
         return cols, select_sql
 
@@ -202,7 +214,10 @@ def build_pit_bridge_select_sql(
                 sel_exprs.append(f"{zero_00} AS {q_bhk}")
             continue
         active_hops.add(idx)
-        l_full = qualify_name(lnk.zone_id, lnk.link_name, aliases, dialect)
+        l_full = qualify_federated_name(
+            lnk.zone_id, lnk.link_name, aliases, dialect, ir,
+            core_schema_override=core_schema_override,
+        )
         la = f"l{idx}"
         parent_alias = "h" if hop.join_parent_idx < 0 else f"l{hop.join_parent_idx}"
         q_slhk = _qi(hop.src_link_hk_col, dialect)
@@ -234,17 +249,30 @@ def build_pit_bridge_dml(
     seed: SeedRecordsSpec,
     profile: SqlDialectProfile,
     aliases: Mapping[str, str],
+    *,
+    core_schema_override: str | None = None,
 ) -> list[str]:
     """Emit steady-state TRUNCATE TABLE + INSERT batch refresh DML for Z3 PIT/Bridge."""
-    built = build_pit_bridge_select_sql(pb, ir, seed, profile, aliases)
+    built = build_pit_bridge_select_sql(
+        pb, ir, seed, profile, aliases, core_schema_override=core_schema_override
+    )
     if built is None:
         return []
     cols, select_sql = built
     dialect = profile.sqlglot_dialect or "duckdb"
-    pb_full = qualify_name("Z3", pb.object_name, aliases, dialect)
+    pb_full = qualify_federated_name(
+        "Z3", pb.object_name, aliases, dialect, ir, core_schema_override=core_schema_override
+    )
     trunc_stmt = assert_clean_dml(f"TRUNCATE TABLE {pb_full}", dialect)
     if pb.object_kind == "BRIDGE" and pb.recursive_hal_link is not None:
         return [trunc_stmt, format_recursive_bridge_insert_sql(pb_full, cols, select_sql, profile)]
+    if dialect == "tsql" and select_sql.startswith("WITH "):
+        cte_part, outer_part = select_sql.split("\nSELECT ", 1)
+        ins_stmt = assert_clean_dml(
+            f"{cte_part}\nINSERT INTO {pb_full} ({_qc(cols, dialect)})\nSELECT {outer_part};",
+            dialect,
+        )
+        return [trunc_stmt, ins_stmt]
     settings = "\nSETTINGS join_use_nulls = 1" if dialect == "clickhouse" else ""
     ins_stmt = assert_clean_dml(
         f"INSERT INTO {pb_full} ({_qc(cols, dialect)})\n{select_sql}{settings}",
