@@ -53,7 +53,7 @@ This guide covers contributors working on the cross-layer **Enterprise Conforman
   - `DV-CONF-004`: Fails closed (translated to HTTP `409 REVISION_CONFLICT`, `reason="mounted_epoch_superseded"`) on breaking `vw_port_*` column removals, non-lossless `EVO-05` type shifts, or `contract_epoch` regressions.
 - **Multi-Statement Read-Only SQL Pack Guard (`validate_readonly_query_pack`):**
   - Leaves single-statement `validate_readonly_query_sql()` unchanged for ad-hoc `storage query`.
-  - Permits strictly the per-dialect session timeout/bytes-billed preamble in `ESTATE_SQL_PREAMBLES` followed solely by read-only `SELECT` aggregate queries (`COUNT(*)` / `hk_*` prefix buckets).
+  - Permits parameterized per-dialect session timeout/bytes-billed preamble statements matching `_is_allowed_pack_preamble()` (`1..300` s / `1..1_073_741_824` bytes / `1..300_000` ms) plus ClickHouse per-query `SETTINGS max_execution_time = <1..300>`, followed solely by read-only `SELECT` / `UNION` ASTs over allowlisted functions.
 
 ---
 

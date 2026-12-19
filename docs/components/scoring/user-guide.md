@@ -8,6 +8,12 @@ The **Scoring Component** (`src/opendv/scoring/`) measures Data Vault 2.0 model 
 
 ## 1. Evaluating Scores via CLI & MCP
 
+Inspect the static 6-pillar specification, weights, and grading scale:
+
+```bash
+uv run opendv --json score spec
+```
+
 Execute stateless score evaluation against an intermediate representation JSON:
 
 ```bash
@@ -38,8 +44,8 @@ uv run opendv --json score evaluate --ir vault_ir.json --ignore-waivers
 When `--min-score` is breached, the CLI exits with exit code `2` (`CliExitCode.VALIDATION_ERROR` / `ErrorCode.VERIFICATION_GATE_FAILED`), attaching the scoring report in `CliEnvelope.data`.
 
 ### Managed & Stateless MCP Modes
-- **Stateless MCP (`--profile analysis --allow-root <dir>`):** Exposes `score_evaluate` and `simulate_patch_plan` (strictly standalone evaluation and simulation; rejects `--project`).
-- **Managed MCP (`--profile project --project <id>` / `--profile all --project <id>`):** Exposes `vault_score` and `vault_simulate` (managed project scoring and patch simulation).
+- **Stateless MCP (`--profile analysis --capability read_only --allow-root <dir>`):** Exposes 3 read-only tools (`constraints_analyze`, `score_evaluate`, `simulate_patch_plan`); forbids `--project`, `--allow-unredacted`, `--max-inline-bytes`, and `--spill-dir`.
+- **Managed MCP (`--profile project --project <id>` / `--profile all --project <id>`):** Exposes `vault_score` and `vault_simulate` (`read_only`+) plus `vault_brief` (`agent_stage` / `steward_full`).
 
 ---
 
@@ -55,9 +61,9 @@ When `--min-score` is breached, the CLI exits with exit code `2` (`CliExitCode.V
 | **`verification`** | `0.10` | Vault/run-level verification checks (`V1–V5`, `V6b`, runtime DuckDB `V6`, `V8` alignment). |
 
 ### Input Coverage & Grades
-- **Input Coverage Weights:** `profiles (0.30) + ontology (0.30) + symbolic_v1_v5_v6b (0.25) + v6_prover (0.10) + v8_horizon (0.05) = 1.00`.
+- **Input Coverage Weights:** `profiles (0.30) + ontology (0.30) + symbolic_verifier (0.25) + v6_prover (0.10) + v8_horizon (0.05) = 1.00`.
 - **Grading Scale:** `A >= 90`, `B >= 80`, `C >= 70`, `D >= 60`, `F < 60`. Scores return `PROVISIONAL_*` when coverage ratio is `0.50..0.79` (`>= 90` caps to `PROVISIONAL_B`) and `INCOMPLETE` when `< 0.50`.
-- **Blocker Cap:** Unwaived `BLOCKER` diagnostics cap `overall_score <= 74.0` (`grade <= "C"`).
+- **Blocker Cap:** Unwaived `BLOCKER` diagnostics in gates `V1–V6` cap `overall_score <= 74.0` (`grade <= "C"`).
 - **Governance:** `WAIVED` and `ACCEPTED` entries charge `0.0` points while preserving `raw_score_before_waivers`.
 
 ---
@@ -79,3 +85,21 @@ uv run opendv --json score simulate --draft-ir draft_ir.json --patches patch_pla
 - `--locks <path>`: Optional `EvolutionLockSpec` JSON file (stateless mode).
 - `--project <id>`: Managed Open-DV project identifier (simulates against active `DraftVaultIR` in runtime store).
 - `--wave <id>`: Target evolution wave identifier (`--project` mode).
+
+---
+
+## 4. Generating Pre-Seal Executive Briefs (`score brief`)
+
+Generate a plain-English pre-seal summary via `dv-preseal-brief` (cached in `runtime.sqlite` in managed mode):
+
+```bash
+uv run opendv --json score brief --project am_demo
+uv run opendv --json score brief --ir vault_ir.json --profile profile_bundle.json --ontology graph_a.json
+```
+
+### Supported Flags (`score brief`)
+- `--ir <path>` / `--project <id>`: Standalone `CertifiedVaultIR` JSON or managed project identifier.
+- `--profile <path>`, `--ontology <path>`, `--locks <path>`: Optional context files (`--ir` mode).
+- `--wave <id>`: Target wave identifier (`--project` mode).
+- `--force-refresh`: Bypass `runtime.sqlite` brief cache (`--project` mode).
+- `--workspace <dir>`: Optional workspace directory override.

@@ -299,9 +299,9 @@ uv run opendv --json ontology ground \
   --out grounding_resp.json
 
 # Browse PII-safe sections, search blocks, or read sections using pre-parsed --ir
-uv run opendv --json ontology docs --action sections --doc data/public_am/am_custody_and_voting_guide.pdf
-uv run opendv --json ontology docs --action search --ir parsed_ir.json --query "omnibus"
-uv run opendv --json ontology docs --action read --ir parsed_ir.json --section-key "<section_key>"
+uv run opendv --json ontology docs sections --doc data/public_am/am_custody_and_voting_guide.pdf
+uv run opendv --json ontology docs search --ir parsed_ir.json --query "omnibus"
+uv run opendv --json ontology docs read --ir parsed_ir.json --section "<section_key>"
 ```
 
 3. **Mode-2 Managed Step-4 enrichment (`"document_scan"`, `browse_documents`, Checks 1–6 & `--steward-control`):**
@@ -452,18 +452,18 @@ def vertical_pack_and_cq_example() -> None:
 | Subcommand | Key Flags | Purpose |
 | :--- | :--- | :--- |
 | **`ontology spec`** | `--part all\|glossary\|packets\|descriptions\|containment\|enrichment` | Prints live JSON Schemas and enrichment packet guidance for Mode-1 agents. |
-| **`ontology docs`** | `--action sections\|search\|read`, `--doc`, `[--ir]`, `[--query]`, `[--section-key]`, `[--out]` | Builds `DocumentBlockIndex`, lists clean document sections, runs lexical block search, or reads a bounded section without full Stage 2 orchestration. |
-| **`ontology glossary`** | `--action`, `--project`, `--mode cold_start\|additive_patch`, `--profile`, `--existing-glossary`, `--draft-in`, `--expected-sha256`, `--feedback`, `--approved-by`, `--approve-patch`, `--out`, `--wait` | Mode 1 (`emit-packet\|validate\|approve` without `--project`) or Mode 2 (`bootstrap\|approve\|reject\|confirm` with `--project` + CAS `--expected-sha256`). |
+| **`ontology docs`** | Subcommands `sections\|search\|read`, `--doc`, `[--ir]`, `[--query]`, `[--section]` | Builds `DocumentBlockIndex`, lists clean document sections, runs lexical block search, or reads a bounded section without full Stage 2 orchestration. |
+| **`ontology glossary`** | `--action`, `--project`, `--mode cold_start\|additive_patch`, `--profile`, `--existing-glossary`, `--draft-in`, `--expected-sha256`, `--feedback`, `--approved-by`, `--approve-patch`, `--out`, `--wait` | Mode 1 (`emit-packet\|validate\|approve` without `--project`) or Mode 2 (`bootstrap\|show\|approve\|reject\|confirm` with `--project` + CAS `--expected-sha256`). |
 | **`ontology ground`** | `--project \| --input \| --profile`, repeatable `--doc`, repeatable `--approved-scan-pages <doc_id_or_filename>:<p1,p2>`, `--knowledge-source auto\|fibo\|glossary`, `--fibo-pack`, `--glossary`, `--mode agentic\|deterministic_only`, `--skip-reason`, `--emit-rerank-packets`, `--rerank-results`, `--query-terms`, `--out` | Grounds tables and documents (`--profile --doc` emits `enrichment_packets`; `1,000` tables / `20,000` cols locally; HTTP edge limits `50` tables / `500` cols). |
-| **`ontology project`** | `--profile`, optional `--grounding`, `[--existing-ontology]`, `[--glossary\|--fibo-pack]`, repeatable `--doc`, repeatable `--approved-scan-pages`, `--enrichment-deltas`, `--steward-control structural\|all\|off`, `--out` | Projects grounded evidence, composite PK/FK containment, and Gate-`V4`-verified `EnrichmentDeltaBatch` proposals into `GraphAOntology` YAML. |
-| **`ontology construct`** | `--project`, `--discovery-mode incremental_new\|incremental_reverify\|full_rebuild`, `--hint`, `--wave`, `--steward-control structural\|all\|off`, `[--ontology-waivers]`, `--wait` | Runs full managed Stage 2 discovery (including `"document_scan"` + cluster-anchored `ground_documents`) and stages risk-tiered `OntologyDelta`s. |
+| **`ontology project`** | `--profile`, optional `--grounding`, `[--existing-ontology]`, `[--glossary\|--fibo-pack]`, repeatable `--doc`, repeatable `--approved-scan-pages`, `--enrichment-deltas`, `[--ontology-waivers]`, `--steward-control structural\|all\|off`, `--out` | Projects grounded evidence, composite PK/FK containment, and Gate-`V4`-verified `EnrichmentDeltaBatch` proposals into `GraphAOntology` YAML. |
+| **`ontology construct`** | `--project`, `--discovery-mode incremental_new\|incremental_reverify\|full_rebuild`, `--hint`, `--wave`, `--steward-control structural\|all\|off`, `--wait` | Runs full managed Stage 2 discovery (including `"document_scan"` + cluster-anchored `ground_documents`) and stages risk-tiered `OntologyDelta`s. |
 | **`ontology fibo-sync\|qa`** | `--pack-file --tag`, `--check-project [--apply-repin]` / `--query --top-k` | Installs FIBO releases, audits/repins project URIs, or searches FIBO terms. |
 | **`model profile` / `source attach`** | `--sidecar PATH`, `--include-catalog-comments` | Attaches tabular data dictionaries and DB column/table comments. |
 
 ### 5.2 REST Endpoints (`127.0.0.1:8420`)
 
-- `POST /api/v1/ontology/ground` — Standalone or project-backed grounding (`<= 50` tables / `500` cols, `<= 2 MiB` glossary upload). Local asset paths are restricted to loopback requests inside trusted workspace roots.
-- `POST /api/v1/projects/{id}/ontology/glossary/{bootstrap,approve,reject,confirm}` — Managed glossary workflow requiring `If-Match: <sha256>` on `approve`/`reject`/`confirm`.
+- `POST /api/v1/ontology/ground` — Standalone or project-backed grounding (`<= 50` tables / `500` cols, `<= 8 MiB` glossary upload). Local asset paths are restricted to loopback requests inside trusted workspace roots.
+- `POST /api/v1/projects/{id}/ontology/glossary/{bootstrap,approve,reject,confirm}` — Managed glossary workflow requiring `expected_draft_sha256` / `expected_glossary_sha256` in JSON body (optional `If-Match: <sha256>` header supported on `approve`/`reject`/`confirm`).
 
 ---
 
@@ -486,7 +486,7 @@ def vertical_pack_and_cq_example() -> None:
 | Symptom / Error Code | HTTP / Exit | Why & How To Fix |
 | :--- | :---: | :--- |
 | **`AGENT_NOT_CONFIGURED`** | `422` / `2` | `ground` ran in `agentic` mode without an API key/harness. Configure a provider (`opendv settings set`) or pass `--mode deterministic_only --skip-reason "..."`. |
-| **`SYNTAX_INVALID_ARGUMENT`** | `400` / `2` | Invalid UTF-8 BOM in JSON, `--api-url` used with Mode 1, YAML `&`/`*` anchors, ReDoS regex `pattern`, oversized glossary (`> 8 MiB` local / `> 2 MiB` HTTP), or HTTP payload `> 50` tables / `> 500` cols. |
+| **`SYNTAX_INVALID_ARGUMENT`** | `400` / `2` | Invalid UTF-8 BOM in JSON, `--api-url` used with Mode 1, YAML `&`/`*` anchors, ReDoS regex `pattern`, oversized glossary (`> 8 MiB`), or HTTP payload `> 50` tables / `> 500` cols. |
 | **`ARCHIVE_SIZE_LIMIT_EXCEEDED`** | `413` / `2` | XLSX sidecar exceeded `10 MiB` archive, `64 MiB` XML, `100:1` ratio, or `50,000` cells. Export the sheet to CSV or split it. |
 | **`HOLD_CHECKPOINTED`** | `202` / `5` | `domain_mode=arbitrary` paused for steward glossary review. Run `ontology glossary --project <id> --action approve\|reject --expected-sha256 <sha>`. |
 | **`REVISION_CONFLICT`** | `409` / `4` | Missing, `"*"`, or stale `--expected-sha256` / `If-Match`. Re-read the active draft/pin SHA-256 and retry. |

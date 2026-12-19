@@ -15,7 +15,6 @@ from opendv.agents._pii_redact import redact_telemetry_text
 from opendv.modeling import DVModelingResult
 from opendv.modeling._interrupt_policy import attach_conflicting_decision_ids
 from opendv.modeling._modeling_progress import (
-    _MAX_PROGRESS_FRAMES,
     _MAX_PROGRESS_PAYLOAD_BYTES,
     emit_modeling_progress,
 )
@@ -256,10 +255,10 @@ def test_p2_modeling_progress_payload_bounds_redaction_and_import_safety(tmp_pat
             sink, "run-p2-cap", phase="synthesis", stage_id="S6-02", attempt=1, max_attempts=3,
             item_kind="shard", item_label=f"Shard {idx}", completed=idx, total=260, seq_ref=seq_ref,
         )
-        for idx in range(1, _MAX_PROGRESS_FRAMES + 6)
+        for idx in range(1, 250 + 6)
     ]
     # Coalescing reduces intermediate shard frames (1, 11, 21, ..., 251 -> 26 frames)
-    assert emitted[0] is True and sum(emitted) < _MAX_PROGRESS_FRAMES
+    assert emitted[0] is True and sum(emitted) < 250
     # Milestone transitions emit uncapped even after >250 progress calls
     assert emit_modeling_progress(
         sink, "run-p2-cap", phase="gates", stage_id="S6-04", attempt=1, max_attempts=3,

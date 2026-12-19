@@ -19,7 +19,6 @@ ModelingStageId = Literal["S6-01", "S6-02", "S6-03", "S6-04", "S6-05", "S6-06", 
 ModelingItemKind = Literal["shard", "codemod", "gate", "critic", "attempt", "advisory"]
 OnLiveStateFn = Callable[[str, int, int, int, int], None]
 
-_MAX_PROGRESS_FRAMES: Final[int] = 250
 _MAX_PROGRESS_PAYLOAD_BYTES: Final[int] = 8192
 _MAX_RECENT_ITEMS: Final[int] = 50
 _SHARD_COALESCE_INTERVAL_SECS: Final[float] = 1.0

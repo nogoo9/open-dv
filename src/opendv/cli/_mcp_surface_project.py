@@ -39,6 +39,7 @@ from opendv.models.grounding_ext import (
     PinnedGlossaryRevision,
 )
 from opendv.models.merkle import DECOMPOSABLE_ARTIFACT_KINDS
+from opendv.models.modeling_decisions import ProjectModelingDecision
 from opendv.models.ontology import GraphAOntology
 from opendv.models.project import (
     ConceptMemorySpec,
@@ -93,6 +94,7 @@ _ARTIFACT_PAYLOAD_MODELS: dict[ArtifactKind, type[BaseModel]] = {
     ArtifactKind.CATALOG_DESCRIPTIONS: CatalogDescriptionBundle,
     ArtifactKind.GLOSSARY_DRAFT: GlossaryDraftBundle,
     ArtifactKind.GLOSSARY_PATCH: GlossaryPatchProposal,
+    ArtifactKind.MODELING_DECISION: ProjectModelingDecision,
     ArtifactKind.CONFORMANCE_SNAPSHOT: EnterpriseConformancePack,
     ArtifactKind.MOUNTED_CONTRACT: MountedEntityContractSpec,
 }

@@ -40,7 +40,7 @@ flowchart LR
 ```
 
 - **`SourceBlob` & Size Cap:** Streams files safely up to `250 MiB` (`262,144,000` bytes).
-- **`ParsedDocumentIR`:** Separates raw `pages[]` (1-based `page_number`, `canonical_text`, `canonical_text_sha256`) from `outline[]`, ordered `blocks[]` (`heading`, `paragraph`, `table`), and `ParseProvenance`.
+- **`ParsedDocumentIR`:** Separates raw `pages[]` (1-based `page_number`, `canonical_text`, `canonical_text_sha256`) from `outline[]`, ordered `blocks[]` (`heading`, `paragraph`, `list`, `table`, `figure`), and `ParseProvenance`.
 - **`ChunkRecord` JSONL:** Fixed-key records readable directly via `duckdb.sql("SELECT * FROM read_ndjson('chunks.jsonl')")`.
 - **`LOCAL_HUMAN_IO` vs. `MODEL_EGRESS`:** CLI commands keep raw text by default (`--redact` opts in); MCP tools (`opendv mcp serve`) enforce redaction by default (`--allow-unredacted` requires `--capability steward_full`).
 
@@ -51,7 +51,7 @@ flowchart LR
 | Workflow | Entry Point | `.opendv/` State? | Default Sink | Best For |
 | :--- | :--- | :---: | :--- | :--- |
 | **Mode 1: Stateless CLI** | `uv run opendv --json parse ...` | No | `LOCAL_HUMAN_IO` (`--redact` opt-in) | Local extraction, visual inspection, validation, and DuckDB `chunks.jsonl` pipelines. |
-| **Inbound MCP Server** | `uv run opendv mcp serve --profile parsing` | No | `MODEL_EGRESS` (`--allow-unredacted` opt-in under `steward_full`) | External MCP hosts (`6` parsing tools, or `36` active tools with `--profile all --capability steward_full --project <id>` across `37` unique tools). |
+| **Inbound MCP Server** | `uv run opendv mcp serve --profile parsing` | No | `MODEL_EGRESS` (`--allow-unredacted` opt-in under `steward_full`) | External MCP hosts (`6` parsing tools, or `49` active tools / `52` with `--allow-root` under `--profile all --capability steward_full --project <id>` across `53` unique tools). |
 | **Python Library SPI** | `ParsingService` / `ParsingEngine` | No | Configurable | Custom pipelines injecting `FormatParser`, `IRProjector`, or `OcrProviderFn`. |
 | **Grounding & Modeling Bridges** | `opendv ontology ground --input --doc`, `opendv model profile\|verify` | Optional | `strip_pii_spans` / `MODEL_EGRESS` | Adding document summary notes to grounding or profiling `DOC_SOURCE_KINDS` for Gate `V4`. |
 
@@ -59,7 +59,7 @@ flowchart LR
 
 ## 3. Prerequisites & Setup
 
-Core dependencies (`liteparse>=2.21.2,<2.22`, `Pillow>=10.0.0`, `python-docx`) install automatically with `uv sync`:
+Core dependencies (`liteparse>=2.22.0,<2.23`, `Pillow>=10.0.0`, `python-docx`) install automatically with `uv sync`:
 
 ```bash
 uv sync
@@ -95,7 +95,7 @@ All `opendv parse` commands reject `--api-url` and `OPENDV_API_URL` (`exit 2`, `
 
 | Flag | Default (`project`) | Default (`state` / `parsing` / `all`) | Behavior |
 | :--- | :--- | :--- | :--- |
-| `--profile` | `project` | `state`, `parsing`, or `all` | `project` = `17` lifecycle tools, `state` = `17` (`16` with `--project`), `parsing` = `6` tools, `all` = `37` unique / `36` active tools with required `--project`. |
+| `--profile` | `project` | `state`, `parsing`, `analysis`, or `all` | `project` = `17`/`26`/`30` tools, `state` = `17` (`16` pinned), `parsing` = `6` tools, `analysis` = `3` stateless read-only tools (`--allow-root` only), `all` = `49` (`52` w/ `--allow-root`) under `steward_full` (`53` unique total). |
 | `--capability` | `read_only` | `read_only` (`read_only\|agent_stage\|steward_full`) | Fail-closed capability tier; disallowed tools/flags are hidden from `tools/list` and rejected with `403 CAPABILITY_DENIED` (`--allow-unredacted` requires `steward_full`). |
 | `--project` | Required | Optional (`state`) / Forbidden (`parsing`) / Required (`all`) | Passing `--project` (even `""`) with `--profile parsing` exits `2`. |
 | `--allow-root` | Forbidden | Forbidden (`state`) / `[cwd]` (`parsing`/`all`) | Repeatable local root containment for parsing MCP tools. |
@@ -110,7 +110,8 @@ All `opendv parse` commands reject `--api-url` and `OPENDV_API_URL` (`exit 2`, `
 | Local input / `SourceBlob` size | `262,144,000` bytes (`250 MiB`) | `ARCHIVE_SIZE_LIMIT_EXCEEDED` (`2` / `413`) |
 | `.docx` archive decompression | `<= 500` entries, `<= 250 MiB` inflated, `<= 100.0` ratio above `1 MiB` | `ARCHIVE_SIZE_LIMIT_EXCEEDED` (`2` / `413`) |
 | `.docx` / virtual text slicing | `24,000` chars per `virtual_section_page` (`ChunkRecord <= 4,000` chars) | Masked *before* split |
-| Visual page render budget | `dpi <= 300` (`400`), `width_pt * height_pt * (dpi/72)^2 <= 40,000,000` px | `ARCHIVE_SIZE_LIMIT_EXCEEDED` (`2` / `413`) |
+| Visual page render DPI | `dpi <= 300` | `SYNTAX_INVALID_ARGUMENT` (`2` / `400`) |
+| Visual page render pixels | `width_pt * height_pt * (dpi/72)^2 <= 40,000,000` px | `ARCHIVE_SIZE_LIMIT_EXCEEDED` (`2` / `413`) |
 
 ---
 

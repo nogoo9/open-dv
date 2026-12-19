@@ -25,17 +25,17 @@ Layer 4: service            (Calls model_vault/verify_draft_vault & injects conc
    │
 Layer 3: modeling | agents  (Siblings: ZERO modeling -> agents or agents -> modeling imports)
    │
-Layer 2: sources | verifier | storage   (modeling imports ONLY verifier from Layer 2)
+Layer 2: sources | verifier | storage | constraints | scoring   (modeling imports verifier, constraints, scoring)
    │
 Layer 1: models             (StrictModel DTOs, VaultSchemaIR v2.0, policy specs, PII tokenizer)
 ```
 
 ### Exact Import Rules for `src/opendv/modeling/`
 
-- **Allowed internal imports:** `opendv.models.*` (Layer 1) and `opendv.verifier.*` (Layer 2) only.
+- **Allowed internal imports:** `opendv.models.*` (Layer 1) and `opendv.verifier.*`, `opendv.constraints.*`, `opendv.scoring.*` (Layer 2) only.
 - **Banned imports inside `src/opendv/modeling/` (`V2_LAYER_BANS`):**
   `opendv.sources`, `opendv.storage`, `opendv.agents`, `opendv.service`, `opendv.api`, `opendv.cli`, `duckdb`, `sqlglot`, `fastapi`, `starlette`, `typer`, `mcp`, `rdflib`, `opendv_*`.
-- **Reverse ban (must remain bidirectional):** `opendv.modeling` is banned inside `opendv.models`, `opendv.sources`, `opendv.verifier`, `opendv.storage`, sibling `opendv.agents`, `opendv.api`, and `opendv.cli`. Only Layer 4 (`opendv.service`) and tests invoke `opendv.modeling`.
+- **Reverse ban (must remain bidirectional):** `opendv.modeling` is banned inside `opendv.models`, `opendv.sources`, `opendv.verifier`, `opendv.storage`, `opendv.constraints`, `opendv.scoring`, sibling `opendv.agents`, `opendv.api`, and `opendv.cli`. Only Layer 4 (`opendv.service`) and tests invoke `opendv.modeling`.
 
 ### Dependency Injection via `ports.py`
 

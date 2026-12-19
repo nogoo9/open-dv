@@ -27,7 +27,7 @@
 - [Unstructured Step 4](unstructured-ontology-grounding-and-step4-unification.md) (Impl) - Doc grounding, Step-4 MCP.
 - [Structured-Anchored Enrichment](structured-anchored-unstructured-enrichment.md) (Status: Implemented) - Cluster-anchored 3-channel block retrieval, unified Gate V4, `--steward-control`, `_compact_ont()`.
 - [Generalize Unstructured Enrichment](generalize-unstructured-document-enrichment.md) (Implemented) - Domain-neutral "document_scan", soft pooling, Mode-1 docs CLI, metadata & ONT-AP enforcement.
-- [Project State](project-state-component.md) (Impl) - Split SQLite, wave seal, 23 kinds, .opendv.zip.
+- [Project State](project-state-component.md) (Impl) - Split SQLite, wave seal, 25 kinds, .opendv.zip.
 - [App E2E Redesign](app-e2e-experience-redesign.md) (Impl) - 4-Stage Workbench, Project Hub, /guide.
 - [Website & Video](educational-website-and-dual-video-redesign.md) (Impl) - Bun/React SSG, 3-wave diagrams, video.
 - [Engineering Blog](website-engineering-blog-and-ia-refactor.md) (Impl) - /blog/ IA refactor, workflow.yml, parity.
@@ -35,9 +35,9 @@
 - [Stage 2 Enhancements](stage-2-business-concepts-enhancements.md) (v2.1.0) - Progress SSE, visual glossary, coverage.
 - [Stage 2 Binding Fixes](stage2-binding-grounding-accountability-and-ui-fixes.md) (v2.1.0) - Backfill, r8, coverage parity.
 - [Stage 3 Visibility](stage-3-modeling-visibility-and-interrupts.md) (v2.1.0) - Telemetry, /preview, interrupts, decisions.
-- [v2.1.0 Release Plan](v2.1.0-release-readiness-and-consolidation.md) (Approved) - ARCHITECTURE.md, tests/live/, workflow.yml.
-- [v2.1.0 Final Docs, Glossary & Blog Overhaul](v2.1.0-final-docs-glossary-and-blog-overhaul.md) (Approved, 2026-12-11, Eterna2) - Final 2.1.0 parity, Ontology Lifecycle Glossary (site + /guide), 4-part ontology series, screenshots & skills.
-- [CI/CD Hardening & Resilience](cicd-security-and-resilience.md) (Approved; 2026-12-11; Eterna2) - CI/CD workflows, GitHub rulesets, scripts, pack loader; Phase 0 alerts, SHA pinning, SARIF gate, sharded CI, PyPI-first CD.
+- [v2.1.0 Release Plan](v2.1.0-release-readiness-and-consolidation.md) (Implemented) - ARCHITECTURE.md, tests/live/, workflow.yml.
+- [v2.1.0 Final Docs, Glossary & Blog Overhaul](v2.1.0-final-docs-glossary-and-blog-overhaul.md) (Implemented, 2026-12-11, Eterna2) - Final 2.1.0 parity, Ontology Lifecycle Glossary (site + /guide), 4-part ontology series, screenshots & skills.
+- [CI/CD Hardening & Resilience](cicd-security-and-resilience.md) (Implemented; 2026-12-11; Eterna2) - CI/CD workflows, GitHub rulesets, scripts, pack loader; Phase 0 alerts, SHA pinning, SARIF gate, sharded CI, PyPI-first CD.
 - [Vault Constraints & Scoring Components](vault-constraints-and-scoring-components.md) (Approved; 2026-12-15; Eterna2) - Layer-2 `constraints/` & `scoring/`, `simulate_patch_plan()`, dual-mode CLI/REST, `--profile analysis` MCP, upgraded `V8`, `runtime.sqlite`-cached `dv-preseal-brief`, Stage-3 tabs & PR 1–2 staging.
 - [Enterprise 100k-Table Scaling](enterprise-100k-table-scaling.md) (Draft; 2026-12-18; Eterna2) - `models/`, `project/`, `sources/`, `grounding/`, `verifier/`, `storage/`, `modeling/`, `service/`, `api/`, `cli/`, `web/`; in-place Merkle JCS `entity_blobs` & streaming `.opendv.zip`, `O(V + E)` super-node/IDF partitioning, conditional `Stage 3A/3B` + AIMD checkpoints, micro-batched DuckDB V6, Git Enterprise Conformance Pack (`mounted_contracts`, `HUB_FEEDER`, `vw_port_*`), Step-7 Estate Verification SQL packs & `:8420` LOD UI.
 

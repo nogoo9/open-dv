@@ -182,47 +182,105 @@ Minimal `draft.json` (`DraftVaultIR` fragment — remember Hubs keep `"attribute
 
 ```json
 {
-  "schema_version": "2.0",
+  "ir_version": "2.0",
+  "project_id": "stateless",
+  "ontology_version": "1.0.0",
   "wave_number": 1,
   "hubs": [
     {
-      "name": "hub_customer",
-      "concept_name": "Customer",
-      "business_keys": ["cust_id"],
+      "hub_name": "hub_customer",
       "key_tier": "TIER_2_ENTERPRISE_SOR",
-      "bkcc_prefix": "enterprise",
-      "col_mappings": {"erp:erp_customers": {"cust_id": "cust_id"}},
+      "business_keys": [
+        {
+          "table_id": "src_1_erp_customers:erp_customers",
+          "col_name": "cust_id",
+          "source_id": "src_1_erp_customers",
+          "key_tier": "TIER_2_ENTERPRISE_SOR",
+          "bkcc_value": "ENTERPRISE",
+          "canonical_col_name": "cust_id"
+        }
+      ],
+      "source_bindings": [
+        {
+          "source_id": "src_1_erp_customers",
+          "table_id": "src_1_erp_customers:erp_customers",
+          "col_mappings": {
+            "cust_id": "cust_id"
+          }
+        }
+      ],
       "attributes": [],
-      "survivorship_priority": ["erp", "crm"]
+      "survivorship_priority": ["src_1_erp_customers"]
     }
   ],
   "links": [],
   "satellites": [
     {
-      "name": "sat_customer_erp",
-      "parent_entity": "hub_customer",
+      "sat_name": "sat_customer_erp",
       "sat_kind": "STANDARD",
-      "source_id": "erp",
-      "table_id": "erp:erp_customers",
+      "parent_name": "hub_customer",
+      "source_bindings": [
+        {
+          "source_id": "src_1_erp_customers",
+          "table_id": "src_1_erp_customers:erp_customers",
+          "col_mappings": {
+            "legal_name": "legal_name"
+          }
+        }
+      ],
       "attributes": [
-        {"name": "legal_name", "source_col": "legal_name", "logical_type": {"kind": "StringType"}}
+        {
+          "name": "legal_name",
+          "logical_type": "UTF8_STRING",
+          "nullable": false,
+          "is_pii": false
+        }
       ]
     },
     {
-      "name": "sat_customer_erp_pii",
-      "parent_entity": "hub_customer",
+      "sat_name": "sat_customer_erp_pii",
       "sat_kind": "PII",
-      "source_id": "erp",
-      "table_id": "erp:erp_customers",
+      "parent_name": "hub_customer",
+      "source_bindings": [
+        {
+          "source_id": "src_1_erp_customers",
+          "table_id": "src_1_erp_customers:erp_customers",
+          "col_mappings": {
+            "email": "email"
+          }
+        }
+      ],
       "attributes": [
-        {"name": "email", "source_col": "email", "logical_type": {"kind": "StringType"}, "is_pii": true}
+        {
+          "name": "email",
+          "logical_type": "UTF8_STRING",
+          "nullable": true,
+          "is_pii": true,
+          "classification_tag": "EMAIL"
+        }
       ]
     }
   ],
+  "bridges": [],
   "column_triage": [
-    {"table_id": "erp:erp_customers", "col_name": "cust_id", "disposition": "HUB_BK"},
-    {"table_id": "erp:erp_customers", "col_name": "legal_name", "disposition": "SATELLITE_ATTR"},
-    {"table_id": "erp:erp_customers", "col_name": "email", "disposition": "PII_ISOLATION"}
+    {
+      "table_id": "src_1_erp_customers:erp_customers",
+      "col_name": "cust_id",
+      "disposition": "MODELED",
+      "target_ref": "hub_customer"
+    },
+    {
+      "table_id": "src_1_erp_customers:erp_customers",
+      "col_name": "legal_name",
+      "disposition": "MODELED",
+      "target_ref": "sat_customer_erp"
+    },
+    {
+      "table_id": "src_1_erp_customers:erp_customers",
+      "col_name": "email",
+      "disposition": "MODELED",
+      "target_ref": "sat_customer_erp_pii"
+    }
   ]
 }
 ```
@@ -270,7 +328,7 @@ def run_mode1_example(manifest_path: Path, draft: DraftVaultIR, ontology: GraphA
 | **`symbolic_only`** | `0` | Off | Off | Advisory only | Yes | `CERTIFIED_FAST` |
 | **`fast`** | `2` | Off | On demand | Advisory only | Yes | `CERTIFIED_FAST` |
 | **`balanced`** *(default)* | `4` | Floor `90` (`FRONTIER_CRITIC`) | `auto` | `DV-AP-001`, `003`, `009`, `010`, `011` | Yes | `CERTIFIED` |
-| **`strict`** | `6` | Floor `95` (locked) | `auto` | All `17` (`ONT-AP-001..005`, `DV-AP-001..012`) | `disabled_v6b_blocks` forbidden | `CERTIFIED` |
+| **`strict`** | `6` | Floor `95` (locked) | `auto` | All `18` (`ONT-AP-001..006`, `DV-AP-001..012`) | `disabled_v6b_blocks` forbidden | `CERTIFIED` |
 
 ### 5.2 Tier-1 `ModelingPreferences` Switches
 

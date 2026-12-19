@@ -184,7 +184,7 @@ Default is fail-closed least privilege (`--profile project --capability read_onl
 # Safe read-only inspector (no project pinned -> 10 state tools + opendv:// resources)
 uv run opendv mcp serve --transport stdio --profile state --capability read_only
 
-# Full steward session (project + state + parsing = 49 active tools by default, 52 with --analysis-allow-root)
+# Full steward session (project + state + parsing = 49 active tools without --allow-root, 52 with --allow-root)
 uv run opendv mcp serve --transport stdio --profile all --capability steward_full --project am_demo --allow-root data/public_am
 ```
 
@@ -194,10 +194,10 @@ uv run opendv mcp serve --transport stdio --profile all --capability steward_ful
 | `state` | Optional (`project_list` omitted when set) | `10` (`9` pinned) | `10` (`9` pinned) | `17` (`16` pinned) |
 | `parsing` | Forbidden (`SYNTAX_INVALID_ARGUMENT`) | `6` tools (`MODEL_EGRESS`) | `6` tools (`MODEL_EGRESS`) | `6` tools (`--allow-unredacted` allowed) |
 | `analysis` | Forbidden (`SYNTAX_INVALID_ARGUMENT`) | `3` tools | Forbidden (`CAPABILITY_DENIED`) | Forbidden (`CAPABILITY_DENIED`) |
-| `all` | Required (`--analysis-allow-root` adds `3`) | `29` (`32` w/ analysis) | `38` (`41` w/ analysis) | **`49` (`52` w/ analysis)** |
+| `all` | Required (`--allow-root` adds `3`) | `29` (`32` w/ `--allow-root`) | `38` (`41` w/ `--allow-root`) | **`49` (`52` w/ `--allow-root`)** |
 
-- **`read_only`:** Reads/validates/verifies (`registry_status`, `registry_verify`, `project_mount_list`, `project_mount_diff`, `vault_explain_scope`, `vault_score`, `vault_constraints`), runs bounded `storage_query`, exposes `6` redacted parsing tools and `opendv://` resources.
-- **`agent_stage`:** Adds `concept_memory_update`, `ontology_construct`, `vault_build` (without sealing), `storage_compile`, `vault_simulate`, `registry_init`, `registry_propose`, `project_mount_add`, and `project_mount_upgrade`. Raw `artifact_put` stays blocked (`403 CAPABILITY_DENIED`).
+- **`read_only`:** Reads/validates/verifies (`registry_status`, `registry_verify`, `project_mount_list`, `project_mount_diff`, `vault_explain_scope`, `vault_score`, `vault_constraints`, `vault_simulate`), runs bounded `storage_query`, exposes `6` redacted parsing tools and `opendv://` resources.
+- **`agent_stage`:** Adds `concept_memory_update`, `ontology_construct`, `vault_build` (without sealing), `storage_compile`, `vault_brief`, `registry_init`, `registry_propose`, `project_mount_add`, and `project_mount_upgrade`. Raw `artifact_put` stays blocked (`403 CAPABILITY_DENIED`).
 - **`steward_full`:** Unlocks all lifecycle/state writes (`seal=True`, `artifact_put`, `wave_seal`, `lease_release`, `project_init`/`delete`/`import`, `settings_patch`) while still enforcing `WAVE_SEALED`, CAS, leases, and PII guards.
 
 ### 5.2 Closed `ArtifactKind` Policies (`25` `core.*` Kinds)

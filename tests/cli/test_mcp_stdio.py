@@ -4401,3 +4401,59 @@ def test_mcp_conformance_mounted_and_source_profile_manifest_parity(
     svc.close()
 
 
+def test_mcp_artifact_put_modeling_decision_validates_strict_model(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """MCP artifact_put validates core.modeling_decision against ProjectModelingDecision instead of raising KeyError."""
+    from opendv.cli._mcp_surface_project import validate_artifact_payload
+    from opendv.models.modeling_decisions import ProjectModelingDecision
+
+    ws, state_root, _env, svc = _setup_env(tmp_path, monkeypatch)
+    pid = "mcp-decision-put"
+    svc.init_project(ProjectInitReq(project_id=pid, domain_namespace="ibor"))
+
+    decision_payload = ProjectModelingDecision(
+        decision_id="DEC-001",
+        status="ACTIVE",
+        origin="manual_steward",
+        dedup_key="hub_issuer:bk",
+        title="Prefer ISIN as primary business key",
+        created_at="2026-12-19T00:00:00Z",
+        updated_at="2026-12-19T00:00:00Z",
+    ).model_dump(mode="json")
+    assert validate_artifact_payload(ArtifactKind.MODELING_DECISION, decision_payload) == decision_payload
+
+    async def _run() -> None:
+        srv = create_mcp_stdio_server(
+            profile="state",
+            capability="steward_full",
+            project_id=pid,
+            workspace_root=ws,
+            state_dir=state_root,
+            service=svc,
+        )
+        with pytest.raises(ToolError) as exc_bad:
+            await srv.call_tool(
+                "artifact_put",
+                {"kind": "core.modeling_decision", "key": "DEC-bad", "payload": {"bad_field": 1}},
+            )
+        assert _parse_tool_exc(exc_bad.value).error_code == ErrorCode.SYNTAX_INVALID_ARGUMENT
+
+        put_ok = _decode_tool(
+            await srv.call_tool(
+                "artifact_put",
+                {"kind": "core.modeling_decision", "key": "DEC-001", "payload": decision_payload},
+            )
+        )
+        assert put_ok["payload"] == decision_payload
+
+        got = _decode_tool(
+            await srv.call_tool("artifact_get", {"kind": "core.modeling_decision", "key": "DEC-001"})
+        )
+        assert got["payload"] == decision_payload
+
+    asyncio.run(_run())
+    svc.close()
+
+
+

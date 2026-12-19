@@ -104,7 +104,7 @@ uv run opendv --json project mount upgrade --project asset_risk_bv --from-bundle
 
 ## 4. Walkthrough C: Step-7 Estate Verification SQL Packs (`--include-estate-tests`)
 
-Generate deterministic `SELECT`-only aggregate cross-domain orphan-FK, grain uniqueness, and prefix-bucketed hash-collision checks (`verification/estate_verification_pack.sql` + `dbt` `verification/estate_schema_tests.yml` data tests, distinct from `models/mounted_upstream/schema.yml`) across all `8` SQL dialects:
+Generate deterministic `SELECT`-only aggregate cross-domain orphan-FK, grain uniqueness, and prefix-bucketed hash-collision checks (`verification/estate_verification_pack.sql` across all targets, plus `dbt` `verification/estate_schema_tests.yml` data tests when `--target dbt` — distinct from `models/mounted_upstream/schema.yml`):
 
 ```bash
 # Compile target artifacts including estate verification SQL & dbt tests
@@ -123,7 +123,7 @@ uv run opendv --json storage estate-tests \
   --execute-estate-tests
 ```
 
-> **Current Execution Scope (`_storage_compile.py`):** `--execute-estate-tests` executes read-only verification SQL locally against `duckdb_local` only (recording `ProofScopeEnum` and `estate_sql_pack_sha256`). Remote warehouse targets such as `databricks_uc`, `snowflake`, and `bigquery` are **emit-only** (`--include-estate-tests` emits cost-fenced `SELECT`-only SQL and `dbt test` YAML for execution in your warehouse CI runner).
+> **Current Execution Scope (`_storage_compile.py`):** `--execute-estate-tests` executes read-only verification SQL locally against `duckdb_local` only and records `proof_scope = "ESTATE_WAREHOUSE_PUSHDOWN"` (denoting Step-7 estate SQL pack execution against the compiled SQL target, alongside `estate_sql_pack_sha256`). Remote warehouse targets such as `databricks_uc`, `snowflake`, and `bigquery` are **emit-only** (`--include-estate-tests` emits cost-fenced `SELECT`-only SQL — plus `verification/estate_schema_tests.yml` for `--target dbt` — for execution in your warehouse CI runner).
 
 ---
 
