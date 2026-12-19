@@ -24,6 +24,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   - Added conflict-free one-file-per-contract Git Enterprise Conformance Packs (`opendv registry {init,status,verify,list,publish,propose,snapshot,diff}`) with per-contract `contract_epoch`, embedded `GlossaryTermSpec` / `LockedHubGrainSpec`, and PII-free synthetic `WitnessVectorSpec` offline `Algorithm A.5` proving (`src/opendv/storage/prover/_witness_prover.py`).
   - Added copy-on-pin `mounted_contracts` (`opendv project mount {add,list,upgrade,diff}`), `DV-CONF-001..004` symbolic gates, `EXTERNAL_READ_ONLY` vs. `HUB_FEEDER` Hub DDL splitting, `TIER_3_LOCAL_SCOPED -> sal_*` crosswalk lowering, backward-compatible `vw_port_*` Logical Port views, and cost-fenced read-only Step-7 `verification/estate_verification_pack.sql` + `dbt` `verification/estate_schema_tests.yml` (`--include-estate-tests`, `--execute-estate-tests` locally on `duckdb_local`).
   - Expanded cross-surface parity to `118` CLI subcommands across `17` top-level entries, `125` OpenAPI operations, and `53` unique stdio MCP tools (adding `9` conformance tools) while keeping `ErrorCode` closed at `36` codes.
+  - Added bundled public skill `opendv-conformance` (`8` wheel-bundled skills total) and updated `opendv-copilot`, `opendv-modeling`, and `open-dv-workflow` skills for `v2.4.0` scaling and federation commands.
 
 ### Changed (Pre-GA Breaking Local Workspace Upgrade)
 

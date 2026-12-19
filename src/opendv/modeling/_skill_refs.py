@@ -20,6 +20,7 @@ PUBLIC_SKILL_NAMES: tuple[str, ...] = (
     "opendv-parsing",
     "opendv-constraints",
     "opendv-scoring",
+    "opendv-conformance",
 )
 PRIMARY_DV2_SKILL = "data-vault-2-modeling"
 REPAIR_SKILL_MAX_TOKENS = 400

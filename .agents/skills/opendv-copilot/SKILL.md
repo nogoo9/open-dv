@@ -6,7 +6,7 @@ description: >-
   interactive project creation, attaching structured and unstructured files,
   resolving Stage 2 ontology Clarification Holds, handling Stage 3 DV 2.0
   Steward Interrupts, compiling DuckDB/dbt SQL, peeking at live query results,
-  and routing stateless Mode-1 tasks to the 6 specialist Open-DV skills.
+  and routing stateless Mode-1 tasks to the 7 specialist Open-DV skills.
 ---
 
 # Open-DV Co-Pilot Skill (`agy` / Claude Code Pure-CLI Guide)
@@ -34,7 +34,7 @@ Guide a first-time user through setup, or verify an existing environment first:
 # 1. Install open-dv-py from PyPI (for scanned PDFs, add [ocr] + Tesseract via brew/apt/winget)
 uv tool install open-dv-py
 
-# 2. Export all 7 Open-DV skills into your coding agent's skills folder
+# 2. Export all 8 Open-DV skills into your coding agent's skills folder
 uv run opendv skills export --target agents --force
 uv run opendv skills export --target claude --force
 # Optional global install (macOS/Linux: "$HOME/.agents/skills" or "$HOME/.claude/skills";
@@ -159,6 +159,16 @@ uv run opendv --json project export --project am_copilot --out am_copilot.opendv
 
 ---
 
+## Optional Enterprise Scaling & Federation (`v2.4.0`)
+
+For large estates (`> 50` tables) or multi-team projects:
+- **Source selection filters:** pass `--select-pattern`, `--exclude-pattern`, or `--tables-manifest` on `source inspect` / `source attach` to scope large schemas.
+- **Wave-2 delta preview:** run `uv run opendv --json vault build --project <id> --explain-scope` before spending LLM budget (`--full-rebuild` forces a clean-slate rebuild).
+- **Step-7 Estate SQL packs:** add `--include-estate-tests` to `storage compile` (`duckdb_local` executes locally via `storage estate-tests --execute-estate-tests`; cloud targets are emit-only).
+- **Multi-team conformance:** route `opendv registry`, `opendv project mount`, `HUB_FEEDER`, and `vw_port_*` questions to [`opendv-conformance`](../opendv-conformance/SKILL.md).
+
+---
+
 ## Specialist Skills Router (Stateless Mode 1 & DV 2.0 Reference)
 
 Route focused, stateless tasks (zero `.opendv/` writes) directly to the matching specialist skill:
@@ -170,5 +180,6 @@ Route focused, stateless tasks (zero `.opendv/` writes) directly to the matching
 | Author/verify `DraftVaultIR` against DuckDB (`exit 5` -> `exit 0` `CERTIFIED_FAST`) | [`opendv-modeling`](../opendv-modeling/SKILL.md) |
 | Audit pre-seal DV 2.0 lock-in constraints (`CON-*`, `EVO-01..08`, blast radius) | [`opendv-constraints`](../opendv-constraints/SKILL.md) |
 | Evaluate 6-pillar DV 2.0 quality scores (`--min-score`) & simulate Bucket-A patches | [`opendv-scoring`](../opendv-scoring/SKILL.md) |
+| Manage Git conformance registries, copy-on-pin `mounted_contracts`, `vw_port_*`, and Estate SQL packs | [`opendv-conformance`](../opendv-conformance/SKILL.md) |
 | Vendor-neutral DV 2.0 theory, 3-Tier BKCC, Dual Zero Keys, and rule catalog | [`data-vault-2-modeling`](../data-vault-2-modeling/SKILL.md) |
 | Hold answer JSON format, compact table templates & Windows shell tips | [`steward-holds-and-peeks.md`](references/steward-holds-and-peeks.md) |

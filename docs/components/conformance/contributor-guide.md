@@ -1,6 +1,6 @@
 # Open-DV Enterprise Conformance Contributor Guide
 
-> **Component README:** [`README.md`](README.md) · **User Guide:** [`user-guide.md`](user-guide.md) · **Architecture Design:** [`enterprise-100k-table-scaling.md`](../../designs/enterprise-100k-table-scaling.md) · **Repo Constitution:** [`AGENTS.md`](../../../AGENTS.md)
+> **Component README:** [`README.md`](README.md) · **User Guide:** [`user-guide.md`](user-guide.md) · **Architecture Design:** [`enterprise-100k-table-scaling.md`](../../designs/enterprise-100k-table-scaling.md) · **Repo Constitution:** [`AGENTS.md`](../../../AGENTS.md) · **External Agent Skill:** [`../../../.agents/skills/opendv-conformance/SKILL.md`](../../../.agents/skills/opendv-conformance/SKILL.md)
 
 This guide covers contributors working on the cross-layer **Enterprise Conformance** subsystem across Layer 1 (`models/conformance.py`, `models/wire_dtos_conformance.py`), Layer 2 (`grounding/`, `verifier/`, `storage/`), Layer 4 (`service/`), and Layer 5 (`api/`, `cli/`, `web/`).
 

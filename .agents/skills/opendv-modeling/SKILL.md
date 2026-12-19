@@ -312,5 +312,6 @@ Check the exit code, `status`, `next_action`, and `remediation_hints` in `verify
 ## Interactive Co-Pilot & Shell Hygiene
 
 - **Guided Mode-2 Sessions:** For end-to-end interactive terminal runs (`project init` -> `vault build` -> `vault hold` -> `storage migrate` -> `storage query`), use [`opendv-copilot`](../opendv-copilot/SKILL.md).
+- **Enterprise Federation & Delta Waves (`v2.4.0`):** `DraftVaultIR` accepts `mounted_contracts` and `CertifiedVaultIR` emits `logical_ports` (`vw_port_*`). In managed projects, preview Wave-`N+1` cost with `opendv vault build --explain-scope` (`--full-rebuild` overrides delta overlays). For Git conformance registries, copy-on-pin mounts, and Step-7 Estate SQL packs, see [`opendv-conformance`](../opendv-conformance/SKILL.md).
 - **Cross-Platform Shell & Python (macOS / Linux / Windows):** Write `--input`, `--draft-ir`, and `--answers-json` payloads as clean files (`req.json`, `draft_ir.json`, `answers.json`), and invoke `uv run python` for `SqlGlotVaultCompiler` or DuckDB inspection helpers across `bash`/`zsh` and PowerShell.
 - **Readable Peeks:** Summarize Hubs, Links, PII/Effectivity Satellites, Gate Scorecard verdicts, and query rows in concise Markdown tables.

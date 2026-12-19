@@ -71,8 +71,8 @@ def test_antipattern_catalog_covers_all_emitted_src_rules() -> None:
 
 @pytest.mark.architecture
 def test_public_skills_frontmatter_and_relative_links() -> None:
-    """Assert all 7 bundled public skills exist with valid frontmatter and resolved links."""
-    assert len(PUBLIC_SKILL_NAMES) == 7
+    """Assert all 8 bundled public skills exist with valid frontmatter and resolved links."""
+    assert len(PUBLIC_SKILL_NAMES) == 8
     skills_root = REPO_ROOT / ".agents" / "skills"
     link_re = re.compile(r"\[[^\]]+\]\(([^)#]+)(?:#[^)]+)?\)")
     broken_links: list[str] = []
@@ -104,3 +104,7 @@ def test_public_skills_frontmatter_and_relative_links() -> None:
     spec = get_constraints_spec()
     missing_con = [r["rule_id"] for r in spec.rules if r["rule_id"] not in constraints_md]
     assert not missing_con, f"CON-* rules missing from opendv-constraints/SKILL.md: {missing_con}"
+
+    conformance_md = (skills_root / "opendv-conformance" / "SKILL.md").read_text(encoding="utf-8")
+    for rule_id in ("DV-CONF-001", "DV-CONF-002", "DV-CONF-003", "DV-CONF-004"):
+        assert rule_id in conformance_md, f"Missing {rule_id} in opendv-conformance/SKILL.md"

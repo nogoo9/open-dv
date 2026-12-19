@@ -1,6 +1,6 @@
 # Open-DV Enterprise Conformance User Guide (`registry` & `project mount`)
 
-> **Component README:** [`README.md`](README.md) · **Contributor Guide:** [`contributor-guide.md`](contributor-guide.md) · **Architecture Design:** [`enterprise-100k-table-scaling.md`](../../designs/enterprise-100k-table-scaling.md) · **Full CLI Reference:** [`16-cli-reference.md`](../../16-cli-reference.md)
+> **Component README:** [`README.md`](README.md) · **Contributor Guide:** [`contributor-guide.md`](contributor-guide.md) · **Architecture Design:** [`enterprise-100k-table-scaling.md`](../../designs/enterprise-100k-table-scaling.md) · **Full CLI Reference:** [`16-cli-reference.md`](../../16-cli-reference.md) · **External Agent Skill:** [`../../../.agents/skills/opendv-conformance/SKILL.md`](../../../.agents/skills/opendv-conformance/SKILL.md)
 
 The **Enterprise Conformance** workflow coordinates shared Data Vault 2.0 Hubs, Same-As Links (`sal_*`), and backward-compatible Logical Port views (`vw_port_*`) across independent domain teams using local Git JSON directories and copy-on-pin `.opendv.zip` snapshots—without a central server or LLM-written SQL.
 

@@ -17,7 +17,7 @@ Open-DV is a neuro-symbolic Data Vault 2.0 modeling, evolution, and verification
 | `Runtime SPI Methods` | `27` | `RuntimeCoordinationStore` (`src/opendv/project/spi.py`) |
 | `ErrorCodes` | `36` | `ErrorCode` enum (`src/opendv/models/errors.py`) |
 | `Harnesses` | `4` | `agy`, `claude-cli`, `claude`, `gemini` (`src/opendv/agents/ports.py`) |
-| `Bundled Public Skills` | `7` | `opendv/skills/` wheel force-includes (`pyproject.toml`) |
+| `Bundled Public Skills` | `8` | `opendv/skills/` wheel force-includes (`pyproject.toml`) |
 
 Imports flow strictly downward across the 5 layers of `src/opendv/` (`models` -> `project` / `parsing` / `grounding` / `sources` / `constraints` / `scoring` / `verifier` / `storage` -> `modeling` / `agents` -> `service` -> `api` / `cli`). Non-`service` layers never import `opendv.project`, `constraints/` and `scoring/` have zero peer imports, and `cli` never imports `api`.
 
@@ -63,7 +63,7 @@ The React 19 Workbench maps four user-facing lifecycle stages onto the internal 
 | **Web Workbench** | `uv run opendv serve` | Loopback FastAPI + W3C SSE (`127.0.0.1:8420`) serving the React 19 SPA (`web/`): Projects Landing, Project Hub, 4 Stages, Run Explorer, Guide (`/guide?tab=intro|whitepaper|glossary`, [`docs/guide/ontology-lifecycle-glossary.md`](./guide/ontology-lifecycle-glossary.md)), and Settings. |
 | **Unified CLI** | `uv run opendv` | `118` leaf subcommands across `17` top-level entries (`15` Typer groups + `serve`, `doctor`) supporting in-process execution, `--api-url`, and `--json` `ProblemDetails`. |
 | **Stdio MCP Server** | `uv run opendv mcp serve` | Unified `stdio` Model Context Protocol server (`53` unique tools across `--profile project|state|parsing|analysis|all` x `--capability read_only|agent_stage|steward_full`) with `opendv://` resources. |
-| **Bundled Public Skills** | `uv run opendv skills list` | `7` wheel-bundled skills (`opendv-copilot`, `data-vault-2-modeling`, `opendv-modeling`, `opendv-grounding`, `opendv-parsing`, `opendv-constraints`, `opendv-scoring`) exported via `opendv skills export` for external agents. |
+| **Bundled Public Skills** | `uv run opendv skills list` | `8` wheel-bundled skills (`opendv-copilot`, `data-vault-2-modeling`, `opendv-modeling`, `opendv-grounding`, `opendv-parsing`, `opendv-constraints`, `opendv-scoring`, `opendv-conformance`) exported via `opendv skills export` for external agents. |
 
 ## 4. Component, Schema & Design Deep-Links
 

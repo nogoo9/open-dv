@@ -10,7 +10,8 @@ When answering questions about **Open-DV V2**, run `opendv_workflow.py search-do
 | :--- | :--- |
 | **Clean-Sheet V2 Architecture, 5-Layer DAG, `ProjectStore`, `ErrorCode`s** | `docs/designs/v2-clean-sheet-architecture.md`, `docs/designs/project-state-component.md`, `src/opendv/`, `schemas/v2/error-codes.json` |
 | **Visual Design Tokens, WCAG 2.1 AA Contrast, 4-Stage UI** | `DESIGN.md`, `docs/designs/app-e2e-experience-redesign.md`, `docs/designs/v2-workbench-ui-design.md`, `web/src/styles/tokens.css`, `apps/opendv-website/src/styles/tokens.css` |
-| **Unified `opendv` CLI (`100` subcommands across `14` entries) & REST/SSE OpenAPI Contract** | `docs/16-cli-reference.md`, `schemas/v2/cli-spec.json`, `schemas/v2/openapi.json` |
+| **Unified `opendv` CLI (`118` subcommands across `17` entries) & REST/SSE OpenAPI Contract** | `docs/16-cli-reference.md`, `schemas/v2/cli-spec.json`, `schemas/v2/openapi.json` |
+| **Enterprise 100k-Table Scaling, Merkle Storage & Conformance Federation (`v2.4.0`)** | `docs/designs/enterprise-100k-table-scaling.md`, `docs/components/conformance/{README,user-guide,contributor-guide}.md`, `registry` / `project mount` |
 | **Discovery & Grounding Scenarios (`SCEN-01..09`) & PII Isolation** | `docs/29-discovery-grounding-and-evolution-scenarios.md`, `tests/parity/test_v2_scenarios_registry.py` |
 | **Enterprise DV 2.0, 3-Loop CEGAR, `VaultSchemaIR v2.0`, Horizon Critic** | `docs/30-enterprise-dv2-modeling-and-loop-engineering.md`, `docs/31-v2-e2e-requirements-gaps-and-uat-spec.md` |
 | **4-Stage Workbench User Walkthrough, Glossary & 20-Scenario Playbook** | `docs/32-v2-user-experience-and-scenario-guide.md`, `docs/guide/ontology-lifecycle-glossary.md`, `examples/v2_asset_management/README.md` |

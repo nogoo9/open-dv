@@ -40,7 +40,7 @@ export const QUICKSTART_MODES: readonly QuickStartModeTab[] = [
 		id: "skills",
 		label: "Standalone Skills",
 		summary:
-			"Export 7 bundled skills (including opendv-copilot, opendv-constraints, and opendv-scoring) into coding agents with zero project DB required.",
+			"Export 8 bundled skills (including opendv-copilot, opendv-constraints, opendv-scoring, and opendv-conformance) into coding agents with zero project DB required.",
 		commands: [
 			"uv run opendv skills list",
 			"uv run opendv skills export --skill data-vault-2-modeling --target agents",
